@@ -108,6 +108,11 @@ impl Shared {
         self.uses.get(key).and_then(|usage| usage.kind(found))
     }
 
+    /// The functions a call may reach without naming them: through a slot, or through a reference taken to them.
+    pub(super) fn blind(&self) -> &BTreeSet<FunctionKey> {
+        &self.blind
+    }
+
     /// Whether every call that may reach `key` reads its result for whether it is zero alone: every call names it, and none reads it as anything else.
     // A function a slot holds is read as its whole line is, and only a test of it says so.
     pub(super) fn read_only_as_truth(&self, key: &FunctionKey) -> bool {
@@ -830,7 +835,10 @@ pub(super) fn passed(project: &mut Project, open: &BTreeMap<FunctionKey, Open>, 
                 if let Some(theirs) = is(&kinds, key, *cell) {
                     moving |= kinds.entry((*callee, *at)).or_default().join(&theirs);
                 }
-                if vague.contains(&(*key, *cell)) && stated(facts, key, *cell).is_none() {
+                // ⚠ A cell of a function some way into which no call read shows holds what that
+                // way hands it, which nothing here says.
+                let unseen = !takes(key, *cell) || vague.contains(&(*key, *cell));
+                if unseen && stated(facts, key, *cell).is_none() {
                     moving |= vague.insert((*callee, *at));
                 }
             }

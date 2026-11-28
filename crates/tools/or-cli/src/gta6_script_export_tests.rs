@@ -293,6 +293,7 @@ fn a_project_built_in_memory_says_how_far_each_pass_is_and_counts_what_gave_no_p
             "second reading with the project: 2 program(s) to read",
             "second reading with the project: 1 of 2 program(s) done",
             "second reading with the project: 2 of 2 program(s) done",
+            "parameters typed by their calls: 0 cell(s), in 1 round(s)",
         ]
     );
 }

@@ -1497,3 +1497,36 @@ fn a_parameter_read_only_as_an_int_and_passed_on_where_it_is_read_so_is_an_int()
     assert_eq!(param(&project, 0x40, 0), Kind::F32);
     assert_eq!(param(&project, 0x30, 0), Kind::Unknown);
 }
+
+#[test]
+fn a_parameter_a_caller_hands_on_from_a_way_no_call_shows_or_as_part_of_a_value_is_of_no_one_objects_type(
+) {
+    let caller = [
+        given_object(0x10, 0xA2),
+        given_object(0x20, 0xA2),
+        given_object(0x30, 0xA2),
+        "func_000030(load_bytes(Vm.Address(locals, 0), 0, 16));".to_owned(),
+        "Native.DEMO.USE(Vm.Function(0x00000001U, 0x000040));".to_owned(),
+        "return;".to_owned(),
+    ];
+    let functions = [
+        function("void", 0x10, 1, TAKES),
+        function("void", 0x20, 1, TAKES),
+        function(
+            "void",
+            0x30,
+            2,
+            "Native.DEMO.USE(p0); Native.DEMO.USE(p1); return;",
+        ),
+        // A delegate of it may be called with anything, which it hands on.
+        function("void", 0x40, 1, "func_000020(p0); return;"),
+        function("void", 0x100, 0, &caller.join(" ")),
+    ];
+    let mut project = parts_of(&[listing(1, &functions)]);
+    project.types.insert(invented(0xA2), TypeFacts::default());
+    settle(&mut project);
+    let object = Kind::Object(invented(0xA2).to_string());
+    assert_eq!(param(&project, 0x10, 0), object);
+    assert_ne!(param(&project, 0x20, 0), object);
+    assert_ne!(param(&project, 0x30, 0), object);
+}

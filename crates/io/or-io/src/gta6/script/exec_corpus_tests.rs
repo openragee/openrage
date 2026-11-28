@@ -1050,6 +1050,377 @@ fn every_reference_to_another_program_is_one_the_project_says_another_program_ma
     assert!(found.wrong.is_empty());
 }
 
+/// The parameter cells `f` assigns, or takes the address of, and every cell from the lowest whose address it takes on: none holds for certain what a call handed.
+fn changed(f: &cfg::Function) -> BTreeSet<u32> {
+    let mut changed = BTreeSet::new();
+    let mut lowest: Option<u32> = None;
+    let mut note = |e: &Expr| {
+        if let Expr::AddrOf {
+            var: Var::Param(n), ..
+        } = e
+        {
+            changed.insert(*n);
+            lowest = Some(lowest.map_or(*n, |low| low.min(*n)));
+        }
+    };
+    let mut assigned = BTreeSet::new();
+    for block in &f.cfg.blocks {
+        for stmt in &block.stmts {
+            for target in stmt.targets() {
+                if let Var::Param(n) = target {
+                    assigned.insert(*n);
+                }
+            }
+            stmt.each_expr(&mut |top| top.walk(&mut note));
+        }
+        if let Some(e) = block.term.expr() {
+            e.walk(&mut note);
+        }
+    }
+    changed.extend(assigned);
+    if let Some(low) = lowest {
+        changed.extend(low..f.head.params.max(low));
+    }
+    changed
+}
+
+/// The parameter cells a project types by what every call hands them, and the ways the code of the listings shows into each such function.
+// ⚠ Read off the code apart from the proof: what the check takes an argument to be is only what
+// makes it, a few forms, so a cell it cannot say of is passed over, never held.
+struct Handed<'a> {
+    project: &'a Project,
+}
+
+impl Handed<'_> {
+    /// The object type the parameter cell `cell` of `key` is, where the project types it by the calls.
+    fn typed(&self, key: &FunctionKey, cell: u32) -> Option<TypeKey> {
+        if !self.project.handed.get(key)?.contains(&cell) {
+            return None;
+        }
+        let held = self.project.signatures.get(key)?;
+        let param = held
+            .params
+            .get(project::signatures::param_at(held, cell)?)?;
+        match &param.kind {
+            Kind::Object(name) => TypeKey::of_name(name),
+            _ => None,
+        }
+    }
+
+    fn any(&self, key: &FunctionKey) -> bool {
+        self.project
+            .handed
+            .get(key)
+            .is_some_and(|cells| !cells.is_empty())
+    }
+
+    /// The script object type `kind` names, where the project holds it.
+    fn object(&self, kind: &Kind) -> Option<TypeKey> {
+        let Kind::Object(name) = kind else {
+            return None;
+        };
+        TypeKey::of_name(name).filter(|ty| self.project.types.contains_key(ty))
+    }
+
+    /// The type of the object `e` is by what makes it, in `f`, whose parameters in `changed` may hold another than was handed.
+    fn made(
+        &self,
+        f: &cfg::Function,
+        changed: &BTreeSet<u32>,
+        e: &Expr,
+        depth: u32,
+    ) -> Option<TypeKey> {
+        if depth > 16 {
+            return None;
+        }
+        let project = self.project;
+        match e {
+            Expr::Sugar { e: inner, .. }
+            | Expr::Cast {
+                to: Scalar::I64 | Scalar::U64,
+                e: inner,
+            } => self.made(f, changed, inner, depth + 1),
+            Expr::NewObject(ty) => TypeKey::of(ty).filter(|ty| project.types.contains_key(ty)),
+            Expr::Var(Var::Param(n)) if !changed.contains(n) => {
+                let own = FunctionKey::new(f.head.program, f.head.at);
+                let member = project.members.get(&own).filter(|member| !member.is_static);
+                if let (0, Some(member)) = (*n, member) {
+                    return Some(member.owner);
+                }
+                let held = project.signatures.get(&own)?;
+                let param = held.params.get(project::signatures::param_at(held, *n)?)?;
+                self.object(&param.kind)
+            }
+            Expr::Load {
+                ty: Scalar::U64,
+                addr,
+                offset,
+            } => {
+                let base = self.made(f, changed, addr, depth + 1)?;
+                let field = project
+                    .field(base, *offset)
+                    .filter(|field| field.bytes == 8)?;
+                self.object(&field.kind)
+            }
+            Expr::Call {
+                callee,
+                returns: Some(1),
+                ..
+            } => match (project::signatures::key_of(f.head.program, callee), callee) {
+                (Some(key), _) => {
+                    let held = project
+                        .signatures
+                        .get(&key)
+                        .filter(|held| held.returns == 1)?;
+                    self.object(&held.result)
+                }
+                (None, Callee::Virtual { ty, slot, .. }) => {
+                    self.object(project.slot_result(TypeKey::of_name(ty)?, *slot)?)
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Holds each argument `f`'s calls hand a cell the project types by the calls, and each way `f` shows into a function so typed.
+    fn held(&self, f: &cfg::Function, found: &mut Found, at: &str) {
+        let program = f.head.program;
+        let changed = changed(f);
+        let mut note = |e: &Expr| match e {
+            Expr::FunctionRef { program, at: to } => {
+                let key = FunctionKey::new(*program, *to);
+                if self.any(&key) {
+                    let why = format!("takes a reference to func_{to:06X}, a parameter of which the project types by its calls");
+                    found.wrong("parameters the calls type, reached another way", at, &why);
+                }
+            }
+            Expr::Call { callee, args, .. } => {
+                let Some(key) = project::signatures::key_of(program, callee) else {
+                    return;
+                };
+                if !self.any(&key) {
+                    return;
+                }
+                let mut cell = Some(0u32);
+                for arg in args {
+                    let Some(start) = cell else {
+                        let why = format!(
+                            "calls func_{:06X} with arguments whose cells are not said",
+                            key.at()
+                        );
+                        found.wrong("parameters the calls type, reached another way", at, &why);
+                        break;
+                    };
+                    let width = print::cells_of(arg, &f.head);
+                    cell = width.and_then(|width| start.checked_add(width));
+                    if width != Some(1) {
+                        let parts = start..start.saturating_add(width.unwrap_or(0));
+                        if parts.clone().any(|part| self.typed(&key, part).is_some()) {
+                            let why = format!(
+                                "hands func_{:06X} part of a value of several cells",
+                                key.at()
+                            );
+                            found.wrong("arguments the calls type a cell of no type", at, &why);
+                        }
+                        continue;
+                    }
+                    let Some(want) = self.typed(&key, start) else {
+                        continue;
+                    };
+                    found.count("arguments handed to parameters the calls type", 1);
+                    let refused = match arg {
+                        Expr::Const(c) if c.bits != 0 => Some("a constant"),
+                        Expr::Var(Var::Param(n)) if changed.contains(n) => {
+                            Some("a parameter its function changes")
+                        }
+                        _ => None,
+                    };
+                    if let Some(what) = refused {
+                        let why = format!("hands func_{:06X} cell {start} {what}", key.at());
+                        found.wrong("arguments the calls type a cell of no type", at, &why);
+                        continue;
+                    }
+                    let Some(made) = self.made(f, &changed, arg, 0) else {
+                        continue;
+                    };
+                    match self.project.is_a(made, want) {
+                        true => found.count("objects handed to parameters the calls type, held", 1),
+                        false => {
+                            let why = format!("hands func_{:06X} cell {start} an object of {made}, which the project types {want}", key.at());
+                            found.wrong(
+                                "objects of another type handed to parameters the calls type",
+                                at,
+                                &why,
+                            );
+                        }
+                    }
+                }
+                let given = cell.unwrap_or(u32::MAX);
+                let mut cells = self.project.handed.get(&key).into_iter().flatten();
+                if let Some(left) = cells.find(|n| **n >= given) {
+                    let why = format!("calls func_{:06X} with {given} cell(s), and the project types cell {left} by its calls", key.at());
+                    found.wrong("parameters the calls type, reached another way", at, &why);
+                }
+            }
+            _ => {}
+        };
+        for block in &f.cfg.blocks {
+            for stmt in &block.stmts {
+                stmt.each_expr(&mut |top| top.walk(&mut note));
+            }
+            if let Some(e) = block.term.expr() {
+                e.walk(&mut note);
+            }
+        }
+    }
+
+    /// Holds the functions a slot of a type holds, which a call through the slot may reach with anything its line is handed.
+    fn slots(&self, found: &mut Found) {
+        for (ty, facts) in &self.project.types {
+            for (slot, function) in &facts.slots {
+                if self.any(function) {
+                    let why = format!("fills slot {slot} with func_{:06X}, a parameter of which the project types by its calls", function.at());
+                    found.wrong(
+                        "parameters the calls type, reached another way",
+                        &format!("{ty}"),
+                        &why,
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn every_object_handed_to_a_parameter_the_calls_type_is_of_its_type_and_no_other_way_reaches_it() {
+    let what = "the parameters a project types by their calls, against every call and reference of a folder of lifted listings";
+    let Some(paths) = listings(what) else {
+        return;
+    };
+    let Some(project) = whole_project() else {
+        or_test_support::skip_corpus(what, format!("set {PROJECT} to the project of the folder"));
+        return;
+    };
+    if project.handed.is_empty() {
+        or_test_support::skip_corpus(
+            what,
+            "the project types no parameter by its calls".to_owned(),
+        );
+        return;
+    }
+    let handed = Handed { project: &project };
+    let compiled = project.types.values().any(|facts| !facts.slots.is_empty());
+    let names = Names::default();
+    let found = each(&paths, |path| {
+        let mut found = Found::default();
+        let text = std::fs::read_to_string(path).expect("the listing is text");
+        let stem = stem(path);
+        let Ok(listing) = Listing::open(&text) else {
+            found.wrong("listings refused", &stem, "does not open");
+            return found;
+        };
+        let imported: Vec<u32> = listing
+            .imports
+            .iter()
+            .map(|import| import.program)
+            .collect();
+        let cx = Context::baseline(&names);
+        for f in listing.functions() {
+            let Ok(f) = f else {
+                found.wrong("listings refused", &stem, "a function does not read");
+                break;
+            };
+            let at = format!("{stem}: {}", f.head.name);
+            let own = FunctionKey::new(f.head.program, f.head.at);
+            if matches!(f.head.name.as_str(), "main" | "initialize") && handed.any(&own) {
+                found.wrong(
+                    "parameters the calls type, reached another way",
+                    &at,
+                    "the engine runs it",
+                );
+            }
+            // Code no listing holds may call any function of its program and of those it imports,
+            // unless the project read that code from the compiled programs, whose types state
+            // their slots as no listing does: every function there lifted or had its calls
+            // counted as code no part read, and no listing shows them here.
+            if f.head.incomplete.is_some() && (compiled || project.calls.contains_key(&own)) {
+                found.count(
+                    "functions the listing holds no body for and the project read",
+                    1,
+                );
+                continue;
+            }
+            if f.head.incomplete.is_some() {
+                let programs: BTreeSet<u32> = std::iter::once(f.head.program)
+                    .chain(imported.iter().copied())
+                    .collect();
+                let reached = project
+                    .handed
+                    .keys()
+                    .filter(|key| programs.contains(&key.program()));
+                if let Some(key) = reached.into_iter().next() {
+                    let why = format!(
+                        "holds no body, and may call func_{:06X} of program {:08X}",
+                        key.at(),
+                        key.program()
+                    );
+                    found.wrong("parameters the calls type, reached another way", &at, &why);
+                }
+                continue;
+            }
+            let Ok(mut lowered) = cfg::lower(f) else {
+                continue;
+            };
+            // As the index reads it: values whole, and the cells of each known.
+            let mut stats = Stats::default();
+            passes::values::run_in(&mut lowered, &cx, &mut stats);
+            passes::types::run_in(&mut lowered, &cx, &mut stats);
+            handed.held(&lowered, &mut found, &at);
+        }
+        found.keep(SHOWN);
+        found
+    });
+    let mut found = Found::all(found);
+    handed.slots(&mut found);
+    found.count(
+        "parameter cells the calls type",
+        project
+            .handed
+            .values()
+            .map(|cells| cells.len() as u64)
+            .sum(),
+    );
+    found.keep(SHOWN);
+    eprintln!("HANDED: {} listing(s)", paths.len());
+    found.report("HANDED");
+    assert!(found.wrong.is_empty());
+}
+
+#[test]
+#[ignore = "counts why each parameter cell the calls may type is typed or not, over the listings; run by name"]
+fn counts_why_the_calls_type_a_parameter_or_not() {
+    let what = "the census of parameters typed by their calls";
+    // The compiled programs where they are named, else the listings.
+    let named = std::env::var_os(PROGRAMS).is_some();
+    let Some(paths) = (if named {
+        programs(what)
+    } else {
+        listings(what)
+    }) else {
+        return;
+    };
+    let parts: Vec<Project> = index::parts(&paths)
+        .into_iter()
+        .filter_map(Result::ok)
+        .collect();
+    let mut project = index::merge(parts);
+    project::signatures::by_calls(&mut project);
+    for (what, n) in project::signatures::census(&project) {
+        eprintln!("CENSUS: {what}: {n}");
+    }
+}
+
 /// Takes `f` through the passes `cx` asks, writes it in the readable form and reads that back; `None` where it does not lower.
 // ⚠ The text read back is the readable form of no names list.
 fn reread(f: tree::Function, cx: &Context<'_>) -> Option<Result<(), ReparseError>> {

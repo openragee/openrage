@@ -220,6 +220,12 @@ pub struct Project {
     /// What the parts show of what is named across programs until every program is in; empty in a settled project.
     #[serde(skip)]
     pub naming: outside::Naming,
+    /// The parameter cells of each function its signature types by what every call hands them, `signatures::by_calls`; empty in a file written before it, where no cell is so typed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub handed: BTreeMap<FunctionKey, BTreeSet<u32>>,
+    /// What the calls hand each parameter, until `signatures::by_calls` has typed the cells by it; never in a file.
+    #[serde(skip)]
+    pub arguments: signatures::Arguments,
 }
 
 static EMPTY: LazyLock<Project> = LazyLock::new(Project::default);

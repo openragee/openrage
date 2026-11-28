@@ -300,9 +300,17 @@ impl Viewer {
                         .to_string(),
                     )
                 };
-                match index::open(&root, afresh, &cancel, &progress) {
+                let started = std::time::Instant::now();
+                let opened = index::open(&root, afresh, &cancel, &progress);
+                let index_seconds = started.elapsed().as_secs_f32();
+                match opened {
                     Ok(Some(opened)) if opened.index.report.maps == 0 => no_game(),
-                    Ok(Some(opened)) => Built::Index(opened.index, places(&cancel)),
+                    Ok(Some(opened)) => {
+                        let places = places(&cancel);
+                        let seconds = started.elapsed().as_secs_f32();
+                        tracing::info!(index_seconds, seconds, "the GTA VI world was opened");
+                        Built::Index(opened.index, places)
+                    }
                     Ok(None) => Built::Stopped,
                     Err(why) => Built::Failed(why),
                 }

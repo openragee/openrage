@@ -86,20 +86,19 @@ impl WorldGpu {
     }
 
     /// The meshes of the least detailed level of `model` that has something to bake, once its every
-    /// map is on the device or known never to come, each with the material the world draws it
-    /// with, and the maps of that level that have not arrived put in `absent` with whether each is
+    /// map is on the device or known never to come, each with the surface the world draws it
+    /// with, whose material is made only for a bake, and the maps of that level that have not arrived put in `absent` with whether each is
     /// read whole; what blends or lies on a surface is left out of a stand-in. A colour map no file
     /// holds is `stand_in` where its species' records state a colour, and its key put in `stood`.
     // ponytail: every map a material names is waited for, normal maps too, which a bake reads
     // nothing of; wait for those of colour and coverage alone if the bakes are seen to lag.
     fn card_meshes<'a>(
         &'a self,
-        (renderer, device): (&ViewportRenderer, &wgpu::Device),
         model: &ModelRef,
         (grey, stand_in): (&'a wgpu::TextureView, Option<&'a wgpu::TextureView>),
         absent: &mut Vec<(u64, bool)>,
         stood: &mut Vec<u64>,
-    ) -> Option<(Vec<CardMesh<'a>>, usize)> {
+    ) -> Option<(Vec<CardParts<'a>>, usize)> {
         let Some(Slot::Ready { lods, .. }) = self.models.get(model) else {
             return None;
         };
@@ -157,14 +156,7 @@ impl WorldGpu {
                         maps,
                         constants: material.constants,
                     };
-                    CardMesh {
-                        vertices,
-                        indices,
-                        base_vertex: mesh.place.base_vertex as i32,
-                        first_index: mesh.place.first_index,
-                        index_count: mesh.place.indices,
-                        material: renderer.world_surface(device, &surface),
-                    }
+                    (surface, (vertices, indices), mesh.place)
                 })
                 .collect();
             return Some((meshes, level));
@@ -277,15 +269,9 @@ impl WorldGpu {
             }
             let stand_in = colour.and_then(|colour| self.cards.views.get(&colour));
             let mut keys = Vec::new();
-            let found = self.card_meshes(
-                (&*renderer, device),
-                &model,
-                (&grey, stand_in),
-                &mut absent,
-                &mut keys,
-            );
+            let found = self.card_meshes(&model, (&grey, stand_in), &mut absent, &mut keys);
             stood.extend(keys.into_iter().zip(std::iter::repeat(colour)));
-            let Some((meshes, level)) = found else {
+            let Some((parts, level)) = found else {
                 continue;
             };
             if bakes == 0 {
@@ -308,6 +294,17 @@ impl WorldGpu {
                 (false, None) => continue,
             };
             bakes -= 1;
+            // ⚠ A material is made here, for a species that bakes: made for every species that waits for a slot of a full atlas, a frame made five hundred bind groups and dropped them.
+            let meshes: Vec<CardMesh> = (parts.into_iter())
+                .map(|(surface, (vertices, indices), place)| CardMesh {
+                    vertices,
+                    indices,
+                    base_vertex: place.base_vertex as i32,
+                    first_index: place.first_index,
+                    index_count: place.indices,
+                    material: renderer.world_surface(device, &surface),
+                })
+                .collect();
             let fits =
                 renderer.bake_card_slot(device, queue, slot, kind.centre, kind.radius, &meshes);
             if let Some((held, _)) = over {
@@ -358,6 +355,13 @@ impl WorldGpu {
         }
     }
 }
+
+/// A mesh of a species to bake: the surface it draws with, its page's buffers and its place in them.
+type CardParts<'a> = (
+    WorldSurface<'a>,
+    (&'a wgpu::Buffer, &'a wgpu::Buffer),
+    super::pages::Place,
+);
 
 /// What the far stand-ins wait for: the colour maps and the models of species to bake, and whether a species ready to bake was left for the next frame.
 pub(super) struct CardAsks {

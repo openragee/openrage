@@ -352,10 +352,12 @@ fn indexed(folder: &Path, to: &Path) -> Result<String, String> {
     let bytes = index::save(&project).map_err(|e| e.to_string())?;
     std::fs::write(to, &bytes).map_err(|e| format!("write {}: {e}", to.display()))?;
     Ok(format!(
-        "{} listing(s): a project of {} byte(s) in {}",
+        "{} listing(s): a project of {} byte(s) in {}; {} parameter cell(s) typed by their calls, in {} round(s)",
         listings.len(),
         bytes.len(),
-        to.display()
+        to.display(),
+        project.handed.values().map(|cells| cells.len()).sum::<usize>(),
+        project.arguments.rounds()
     ))
 }
 

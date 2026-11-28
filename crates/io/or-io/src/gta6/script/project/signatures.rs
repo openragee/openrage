@@ -30,11 +30,16 @@ use crate::gta6::script::print::cells_of;
 use crate::gta6::script::program::Program;
 use crate::gta6::script::Names;
 
+#[path = "signatures_arguments.rs"]
+mod arguments;
 #[path = "signatures_shared.rs"]
 mod shared;
 #[path = "signatures_sites.rs"]
 mod sites;
 
+#[cfg(test)]
+pub(crate) use arguments::census;
+pub use arguments::{by_calls, by_calls_before_fields, Arguments};
 use shared::Shared;
 pub(crate) use sites::native_key;
 use sites::{Firsts, Given, Sites, Slot, Usage, Widening};
@@ -128,6 +133,7 @@ pub fn of_function_read(project: &mut Project, f: &cfg::Function, first: FirstRe
         unread(project, f, &first.taken);
         return;
     };
+    arguments::of_function(project, f, &body);
     let names = Names::default();
     let reader = Reader::of(f, &names, &body);
     let mut result = Kind::Unknown;
@@ -267,6 +273,7 @@ pub fn absorb(into: &mut Project, from: &mut Project) {
     for (native, truth) in std::mem::take(&mut from.native_uses) {
         *into.native_uses.entry(native).or_insert(true) &= truth;
     }
+    arguments::absorb(into, from);
     into.unseen.append(&mut from.unseen);
     into.unseen_slots.append(&mut from.unseen_slots);
     into.blind_natives |= from.blind_natives;
@@ -292,6 +299,7 @@ pub fn settle(project: &mut Project) {
     shared::slot_results(project, &shared);
     shared::slot_params(project, &open, &shared);
     shared::widened(project, &open, &shared);
+    arguments::settle(project, &open, &shared);
     // ⚠ A native's result a function hands back is read as that function's result is, and is no
     // truth where a call no code names may read it.
     let mut handing: BTreeMap<u64, Vec<FunctionKey>> = BTreeMap::new();

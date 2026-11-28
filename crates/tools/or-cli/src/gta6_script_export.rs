@@ -905,6 +905,11 @@ pub(super) fn built(
         &mut project,
         typed.into_iter().filter_map(Result::ok).collect(),
     );
+    let handed: usize = project.handed.values().map(|cells| cells.len()).sum();
+    said(format!(
+        "parameters typed by their calls: {handed} cell(s), in {} round(s)",
+        project.arguments.rounds()
+    ));
     (project, stated)
 }
 

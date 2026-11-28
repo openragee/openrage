@@ -102,6 +102,12 @@ was.
   `T`, and bytes taken out of a whole variable
   are its field, read as the unsigned number they make up. A parameter every call of which, from
   functions that every call names, passes an `int` widened by its sign is read as an `int`. A
+  parameter of one cell every call of which hands an object of one line of script types, or
+  null, is of the nearest type they all are: an object made, a cast, the receiver of a member,
+  a parameter passed on, a result or a field the project types. The project settles these in
+  rounds, a parameter typed in one typing what it is passed on to in the next, and leaves
+  untyped a function a slot holds, one a reference is taken of, one code no part read may call,
+  and any cell an argument of unstated cells may fill. A
   constant of no proved kind whose bits are those of a round float keeps its bits and has the
   float written beside it as a comment, `0x3F800000 /* 1.0f */`: the bits alone prove no kind.
   `floats` writes such a constant as the float itself, `35.0f` or `0.3f`, where it is assigned,

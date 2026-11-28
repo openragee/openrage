@@ -499,6 +499,9 @@ impl Scan<'_, '_> {
                 (Some(cells), _) if cells <= SEVERAL => {
                     for taken in cell..cell.saturating_add(cells) {
                         self.narrow.insert((key, taken), false);
+                        // ⚠ A cell of the value is no argument of one cell whose kind is known.
+                        self.given.entry((key, taken)).or_default();
+                        self.vague.insert((key, taken));
                     }
                     continue;
                 }

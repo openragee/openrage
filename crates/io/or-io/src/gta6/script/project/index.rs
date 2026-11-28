@@ -209,7 +209,9 @@ pub fn typed_part(
 /// Settles the fields of `project` again with what the parts [`typed_part`] read show.
 pub fn refine(project: &mut Project, parts: Vec<Project>) {
     layouts::refine(project, parts);
-    // A field settled again may hold a type another program now reads it as.
+    // ⚠ After the fields: a field read through an object of a known type is of the type they now say.
+    signatures::by_calls(project);
+    // A field settled again, or a parameter typed, may hold a type another program now reads it as.
     outside::close(project);
 }
 
@@ -421,6 +423,9 @@ pub fn merge(parts: Vec<Project>) -> Project {
     types::settle_implemented(&mut project);
     passes::classes::settle(&mut project);
     settle_cells(&mut project);
+    // Once the members are: a receiver is of its member's type. A read of the code with the
+    // project then sees each cell so typed, and `refine` types the rest by the fields it settles.
+    signatures::by_calls_before_fields(&mut project);
     // ⚠ Last: what reaches a type outside its home is read off every table as it is settled.
     outside::settle(&mut project);
     project
@@ -517,7 +522,11 @@ pub fn build(paths: &[PathBuf]) -> Result<Project, ProjectError> {
             },
         })?);
     }
-    Ok(merge(read))
+    let mut project = merge(read);
+    // No program of a listing is read again: its fields stand as the merge settled them.
+    signatures::by_calls(&mut project);
+    outside::close(&mut project);
+    Ok(project)
 }
 
 /// What of `project` one program's decompilation reads: the programs it imports, however far, with their types and functions.
@@ -579,6 +588,8 @@ pub fn view(project: &Project, program: u32) -> Project {
         blind_natives: false,
         outside: project.outside.cut(|of| programs.contains(&of)),
         naming: outside::Naming::default(),
+        handed: cut(&project.handed, reads),
+        arguments: signatures::Arguments::default(),
     }
 }
 

@@ -14,9 +14,10 @@ use std::sync::Arc;
 use or_renderer::FlyCamera;
 use or_world::caps::WorldCaps;
 use or_world::model::{AssetKey, FrameFacts, Instances, Texture, TextureAsk, WaterQuad};
+use or_world::pick::{Picked, Ray};
 use or_world::sentence::Sentence;
 use or_world::slots::{OptionId, OptionKind, OptionValue, WeatherKind};
-use or_world::streaming::NodeState;
+use or_world::streaming::{NodeId, NodeState};
 
 use super::prefs::{Game, Prefs};
 use super::AppState;
@@ -25,7 +26,7 @@ pub mod driven;
 pub mod gta6;
 pub mod mesh;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use mesh::ArrivedModel;
 
@@ -106,6 +107,28 @@ pub struct Unread {
     pub count: usize,
 }
 
+/// What a click of the World view came to.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum Picking {
+    /// Nothing was clicked yet, or what was picked was let go.
+    #[default]
+    Nothing,
+    /// A click met nothing a person can pick, and why.
+    Missed(Reason),
+    /// What the last click met.
+    Picked(Arc<Picked>),
+}
+
+impl Picking {
+    /// What is picked.
+    pub fn picked(&self) -> Option<&Picked> {
+        match self {
+            Self::Picked(picked) => Some(picked),
+            Self::Nothing | Self::Missed(_) => None,
+        }
+    }
+}
+
 /// What a frame draws of a world: the instances a selection laid out, each naming its model.
 #[derive(Clone, Default)]
 pub struct Selection {
@@ -135,6 +158,10 @@ pub trait WorldFeed {
     fn want_textures(&mut self, asks: Vec<(f32, TextureAsk)>);
     /// The world's sheets of water, once read; `None` until then and for a world that states none.
     fn water(&self) -> Option<Arc<[WaterQuad]>> {
+        None
+    }
+    /// The node a person picked, which the frame draws apart from the rest.
+    fn picked_node(&self) -> Option<NodeId> {
         None
     }
 }
@@ -172,6 +199,27 @@ pub trait WorldSession {
     fn unread(&self) -> Vec<Unread>;
     /// What the bridge's neutral path draws; `None` where the session draws through a path of its own.
     fn feed(&mut self) -> Option<&mut dyn WorldFeed>;
+    /// Ask what stands first along `ray`: a later poll answers, and nothing is tested on the caller's thread.
+    fn click(&mut self, _ray: Ray) {}
+    /// Let go of what was picked.
+    fn clear_pick(&mut self) {}
+    /// What the last click came to, as the last poll took it.
+    fn picking(&self) -> Picking {
+        Picking::Nothing
+    }
+    /// Whether a click is still to be answered.
+    fn pick_pending(&self) -> bool {
+        false
+    }
+}
+
+/// The ray from `camera` through the place `across` and `down` a view of `aspect`, each from 0 at the left and the top to 1; `None` where the camera states no view.
+pub fn ray_through(camera: &FlyCamera, aspect: f32, across: f32, down: f32) -> Option<Ray> {
+    let to_world = camera.view_proj(aspect).inverse();
+    // Any depth inside the view lies on the ray: halfway is far from both planes.
+    let through = glam::Vec3::new(across * 2.0 - 1.0, 1.0 - down * 2.0, 0.5);
+    let point = to_world.project_point3(through);
+    Ray::along(camera.position, point - camera.position)
 }
 
 /// The session the World screen holds, and how many it has opened.

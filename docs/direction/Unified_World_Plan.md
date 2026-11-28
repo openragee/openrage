@@ -213,7 +213,7 @@ Shared code holds no test of which game it serves: a game differs at three level
 
 ### Capabilities, as data
 
-The core's `Capability` has the eight values below; what is chosen at open is an option and what is switched while open a switch, both slots. A panel section, a tool or a verb whose capability is absent is hidden or greyed with the reason.
+The core's `Capability` has the nine values below; what is chosen at open is an option and what is switched while open a switch, both slots. A panel section, a tool or a verb whose capability is absent is hidden or greyed with the reason.
 
 | Capability | GTA V | GTA VI | RDR2, expected |
 |---|---|---|---|
@@ -225,6 +225,7 @@ The core's `Capability` has the eight values below; what is chosen at open is an
 | A base to compare with, put back to and merge against | yes | no | no |
 | Its own programs | Legacy after R71f, Enhanced after R71g | after R71h | not in this programme |
 | Level sheets of water | yes, from the level's water file (`WorldInstall::water`, R71e) | not through the contract: its water is its viewer's | unmeasured |
+| A name for each node a pick meets | yes: the map file's path, the entity's place and its guid (`WorldInstall::name_of`, R71j) | no | unmeasured |
 
 ### Policies with defaults
 

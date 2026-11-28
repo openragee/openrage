@@ -173,10 +173,11 @@ pub enum Rule {
     Frame,
     Draws,
     SessionBody,
+    Named,
 }
 
 impl Rule {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::KeptLinks,
         Self::ChildNamesParent,
         Self::ParentUntilChildren,
@@ -197,6 +198,7 @@ impl Rule {
         Self::Frame,
         Self::Draws,
         Self::SessionBody,
+        Self::Named,
     ];
 
     /// The rule as a sentence, which is the name of the test that holds it.
@@ -226,6 +228,7 @@ impl Rule {
             Self::Frame => "the_look_states_a_whole_frame_at_every_hour",
             Self::Draws => "a_body_says_what_draws_each_of_its_nodes",
             Self::SessionBody => "a_sessions_body_stands_until_the_next_apply_and_no_longer",
+            Self::Named => "a_node_is_named_by_an_address_that_names_it_alone",
         }
     }
 }
@@ -1100,6 +1103,59 @@ fn session_body(fixture: &Fixture, scratch: &Path) -> Held {
     }
 }
 
+fn named(fixture: &Fixture, scratch: &Path) -> Held {
+    let opened = open(fixture, scratch)?;
+    let picks = opened.install.caps().has(Capability::Pick);
+    let (ladder, mut driver) = (&fixture.scene.ladder, opened.driver());
+    let (at, none) = (Moment::noon(fixture.scene.weather), Switched::default());
+    let mut addresses = BTreeSet::new();
+    let mut nodes: BTreeSet<NodeId> = BTreeSet::new();
+    for eye in [ladder.far, ladder.near, fixture.scene.interior.eye] {
+        let (streamed, selected) = look(&mut driver, eye, &at, &none, None, &all_ready);
+        unread(&streamed)?;
+        for node in selected.instances.node.iter().copied() {
+            if !nodes.insert(node) {
+                continue;
+            }
+            let name = match (picks, driver.name(node)) {
+                (true, Ok(name)) => name,
+                (true, Err(e)) => {
+                    return Err(format!("a pick is stated, and naming {node:?} gave: {e}"))
+                }
+                (false, Err(_)) => continue,
+                (false, Ok(name)) => {
+                    return Err(format!(
+                        "no pick is stated, and the node {node:?} is named `{}`",
+                        name.address
+                    ))
+                }
+            };
+            if name.address.is_empty() || name.file.is_empty() {
+                return Err(format!("the node {node:?} is named by no word"));
+            }
+            if !addresses.insert(name.address.clone()) {
+                return Err(format!("two nodes are named `{}`", name.address));
+            }
+            match driver.node_at(&name.address) {
+                Ok(found) if found == node => {}
+                Ok(found) => {
+                    return Err(format!(
+                        "`{}` names {node:?} and is read back as {found:?}",
+                        name.address
+                    ))
+                }
+                Err(e) => return Err(format!("`{}` is not read back: {e}", name.address)),
+            }
+        }
+    }
+    if picks && nodes.is_empty() {
+        return Err(
+            "a pick is stated, and nothing draws from the fixture's eyes to be named".into(),
+        );
+    }
+    Ok(())
+}
+
 /// Whether the world of `fixture` holds `rule`, and why not where it does not; its index is kept under `scratch`, which holds no file yet.
 pub fn check(fixture: &Fixture, rule: Rule, scratch: &Path) -> Result<(), String> {
     let run: fn(&Fixture, &Path) -> Held = match rule {
@@ -1123,6 +1179,7 @@ pub fn check(fixture: &Fixture, rule: Rule, scratch: &Path) -> Result<(), String
         Rule::Frame => frame,
         Rule::Draws => draws,
         Rule::SessionBody => session_body,
+        Rule::Named => named,
     };
     run(fixture, scratch)
 }
@@ -1174,6 +1231,7 @@ macro_rules! conformance_kit {
             the_look_states_a_whole_frame_at_every_hour => Frame,
             a_body_says_what_draws_each_of_its_nodes => Draws,
             a_sessions_body_stands_until_the_next_apply_and_no_longer => SessionBody,
+            a_node_is_named_by_an_address_that_names_it_alone => Named,
         }
     };
     (@rules $fixture:expr; $($name:ident => $rule:ident,)*) => {

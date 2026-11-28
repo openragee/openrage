@@ -17,7 +17,9 @@ use or_world::model::{AssetKey, Moment, Switched, TextureAsk};
 use or_world::streaming::NodeState;
 
 use super::driven::{DrivenSession, OwnedKeys};
-use super::{gta6, Kind, Reason, Selection, Standing, WorldKey, WorldSession};
+use super::{
+    gta6, ray_through, Kind, Picking, Reason, Selection, Standing, WorldKey, WorldSession,
+};
 use crate::state::prefs::{Game, Prefs};
 use crate::state::AppState;
 
@@ -43,13 +45,17 @@ fn over(title: FakeTitle, install: &str) -> (DrivenSession, tempfile::TempDir) {
 
 /// Where each model the session handed over ended up, as a frame would tell it.
 #[derive(Default)]
-struct Device {
+pub(crate) struct Device {
     there: Vec<AssetKey>,
     never: Vec<AssetKey>,
 }
 
 /// Poll `session` with its camera at `eye`, answering for each model as a device that takes every one, until nothing is waited for and nothing changes.
-fn at_rest(session: &mut DrivenSession, eye: Vec3, device: &mut Device) -> Arc<Selection> {
+pub(crate) fn at_rest(
+    session: &mut DrivenSession,
+    eye: Vec3,
+    device: &mut Device,
+) -> Arc<Selection> {
     let mut camera = session.camera();
     camera.position = eye;
     session.set_camera(camera);
@@ -599,4 +605,150 @@ fn a_map_a_weather_gates_is_in_under_that_weather_and_out_under_the_one_the_worl
         assert!(started.elapsed() < PATIENCE, "the clear day kept the map");
     }
     assert_eq!(session.undrawn().stand_ins, 0);
+}
+
+/// Where a camera stands to see the first child of the hand-built ladder from above, within the distance its parent gives way at.
+pub(crate) const OVER_THE_CHILD: Vec3 = Vec3::new(95.0, 0.333, 25.0);
+/// The middle of that child's one triangle, in the world.
+pub(crate) const CHILD_MIDDLE: Vec3 = Vec3::new(150.0 + 1.0 / 3.0, 1.0 / 3.0, 0.0);
+
+/// A session over the install built by hand, at rest at [`OVER_THE_CHILD`] with its camera turned a little aside of the child, and what its scratch folders live in.
+pub(crate) fn over_the_child() -> (DrivenSession, WorldKey, [tempfile::TempDir; 2]) {
+    use or_world::contract::WorldSpec;
+    let install = crate::forest_fixture::install(&[("x64a.rpf", crate::hand_built::files())]);
+    let scratch = tempfile::tempdir().expect("a scratch folder");
+    let (entry, game) = or_worlds::of_game(Game::GtaVLegacy).expect("GTA V has a title");
+    let key = WorldKey {
+        game: Game::GtaVLegacy,
+        install: install.path().to_path_buf(),
+        options: Vec::new(),
+    };
+    let spec = WorldSpec::of(game, install.path());
+    let config = scratch.path().to_path_buf();
+    let mut session = DrivenSession::open(key.clone(), entry.title, spec, OwnedKeys::None, config);
+    at_rest(&mut session, OVER_THE_CHILD, &mut Device::default());
+    let mut camera = session.camera();
+    let towards = CHILD_MIDDLE - OVER_THE_CHILD;
+    // A yaw of nought looks along +Y and a growing one turns towards -X.
+    // ⚠ Aside of it and above: seen in the middle of the view, a click mirrored across or down would meet it too.
+    camera.yaw = (-towards.x).atan2(towards.y) + 0.12;
+    camera.pitch = towards.z.atan2(towards.truncate().length()) + 0.08;
+    session.set_camera(camera);
+    (session, key, [install, scratch])
+}
+
+/// Where `point` of the world falls in a view of `aspect` through the session's camera, across and down from 0 to 1.
+pub(crate) fn seen_at(session: &dyn WorldSession, aspect: f32, point: Vec3) -> (f32, f32) {
+    let at = (session.camera().view_proj(aspect)).project_point3(point);
+    ((at.x + 1.0) / 2.0, (1.0 - at.y) / 2.0)
+}
+
+/// Poll `session` until its last click is answered.
+pub(crate) fn answered(session: &mut dyn WorldSession) -> Picking {
+    let started = Instant::now();
+    loop {
+        session.poll();
+        if !session.pick_pending() {
+            return session.picking();
+        }
+        assert!(started.elapsed() < PATIENCE, "a click was not answered");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_ray_through_a_pixel_runs_from_the_camera_through_what_that_pixel_shows() {
+    let camera = or_renderer::FlyCamera {
+        position: Vec3::new(3.0, -4.0, 20.0),
+        yaw: 0.7,
+        pitch: -0.4,
+        ..Default::default()
+    };
+    let middle = ray_through(&camera, 1.6, 0.5, 0.5).expect("a view");
+    assert_eq!(middle.origin, camera.position);
+    assert!(middle.direction.distance(camera.forward()) < 1e-4);
+    // A point along the ray through a pixel is drawn at that pixel.
+    for (across, down) in [(0.1, 0.2), (0.9, 0.5), (0.35, 0.95)] {
+        let ray = ray_through(&camera, 1.6, across, down).expect("a view");
+        let at = (camera.view_proj(1.6)).project_point3(ray.origin + ray.direction * 80.0);
+        let seen = ((at.x + 1.0) / 2.0, (1.0 - at.y) / 2.0);
+        assert!(
+            (seen.0 - across).abs() < 1e-3 && (seen.1 - down).abs() < 1e-3,
+            "{seen:?} is not ({across}, {down})"
+        );
+    }
+    // Up the view is up in the world, and to its right is the camera's right.
+    let up = ray_through(&camera, 1.6, 0.5, 0.0).expect("a view");
+    let right = ray_through(&camera, 1.6, 1.0, 0.5).expect("a view");
+    assert!(up.direction.z > middle.direction.z);
+    assert!(right.direction.dot(camera.right()) > 0.1);
+}
+
+#[test]
+fn a_click_is_answered_on_the_sessions_thread_with_the_entity_that_stands_under_it() {
+    const ASPECT: f32 = 4.0 / 3.0;
+    let (mut session, _, _folders) = over_the_child();
+    assert_eq!(session.picking(), Picking::Nothing);
+    assert_eq!(super::WorldFeed::picked_node(&session), None);
+    let (across, down) = seen_at(&session, ASPECT, CHILD_MIDDLE);
+    assert!((across - 0.5).abs() > 0.05 && (down - 0.5).abs() > 0.05);
+    assert!((0.0..1.0).contains(&across) && (0.0..1.0).contains(&down));
+    let at_child = ray_through(&session.camera(), ASPECT, across, down).expect("a view");
+
+    // The click itself tests nothing: it is asked, and a later poll takes the answer.
+    session.click(at_child);
+    assert!(session.pick_pending());
+    assert_eq!(session.picking(), Picking::Nothing);
+    let Picking::Picked(picked) = answered(&mut session) else {
+        panic!("the child was not picked: {:?}", session.picking());
+    };
+    let name = &picked.name;
+    assert!(name.file.ends_with("m_hd.ymap"), "{}", name.file);
+    assert_eq!(name.place, 0);
+    let guid = crate::hand_built::CHILD_GUIDS[0];
+    assert_eq!(
+        name.address,
+        format!("{}  entity 0  guid {guid}", name.file)
+    );
+    assert_eq!(name.archetype_name.as_deref(), Some("hd_a"));
+    assert_eq!(picked.position, Vec3::new(150.0, 0.0, 0.0));
+    assert_eq!(picked.level, or_world::streaming::Level::Hd);
+    assert_eq!(picked.by, or_world::pick::By::Triangles);
+    let away = OVER_THE_CHILD.distance(CHILD_MIDDLE);
+    assert!((picked.distance - away).abs() < 0.05, "{}", picked.distance);
+    // Its far model is the parent of the ladder, an entity of another map file.
+    let (parent, named) = picked.parent.clone().expect("a child of the ladder");
+    let named = named.expect("the parent's map is streamed");
+    assert!(named.file.ends_with("m_lod.ymap") && named.place == 0);
+    assert_eq!(parent.1, 0);
+    assert_eq!(super::WorldFeed::picked_node(&session), Some(picked.node));
+
+    // The sky lets the selection go, and says why nothing is picked.
+    let sky = ray_through(&session.camera(), ASPECT, 0.5, 0.0).expect("a view");
+    session.click(sky);
+    let Picking::Missed(Reason::Said(why)) = answered(&mut session) else {
+        panic!("the sky was picked: {:?}", session.picking());
+    };
+    assert_eq!(why.key(), "Nothing the world draws stands under the click");
+    assert_eq!(super::WorldFeed::picked_node(&session), None);
+
+    // A model the device let go is not drawn, so a click where it stood meets nothing.
+    super::WorldFeed::tell(&mut session, picked.model, NodeState::Loading);
+    session.click(at_child);
+    assert!(matches!(answered(&mut session), Picking::Missed(_)));
+    // Back on the device, it is picked again, and letting it go is at once.
+    at_rest(&mut session, OVER_THE_CHILD, &mut Device::default());
+    session.click(at_child);
+    let again = answered(&mut session);
+    assert_eq!(again.picked().map(|picked| picked.node), Some(picked.node));
+    session.clear_pick();
+    assert_eq!(session.picking(), Picking::Nothing);
+    assert_eq!(answered(&mut session), Picking::Nothing);
+    // A click the session had not answered when the selection was let go selects nothing.
+    session.click(at_child);
+    session.clear_pick();
+    for _ in 0..QUIET {
+        assert_eq!(answered(&mut session), Picking::Nothing);
+        std::thread::sleep(Duration::from_millis(15));
+    }
 }

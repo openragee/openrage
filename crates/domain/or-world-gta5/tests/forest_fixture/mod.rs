@@ -41,6 +41,7 @@ const PSC: &str = r#"<?xml version="1.0"?>
     <float name="childLodDist"/>
     <enum name="lodLevel" type="rage__eLodType"/>
     <u32 name="numChildren"/>
+    <u32 name="guid"/>
   </structdef>
   <structdef type="CMloInstanceDef" base="CEntityDef">
     <u32 name="groupId"/>
@@ -119,6 +120,7 @@ pub struct Ent {
     pub level: &'static str,
     pub num_children: u32,
     pub interior: bool,
+    pub guid: u32,
 }
 
 /// An entity of the high level with no parent that states no distance.
@@ -134,6 +136,7 @@ pub fn ent(archetype: &'static str, at: [f32; 3]) -> Ent {
         level: HD,
         num_children: 0,
         interior: false,
+        guid: 0,
     }
 }
 
@@ -167,6 +170,7 @@ pub fn entity_value(e: &Ent) -> Value {
         },
     );
     inst.set("numChildren", Value::UInt(u64::from(e.num_children)));
+    inst.set("guid", Value::UInt(u64::from(e.guid)));
     if e.interior {
         inst.set("groupId", Value::UInt(0));
     }

@@ -10730,8 +10730,8 @@ every adapter; a fake title; and architecture tests with ledgers
 
 **Where it stands.** Built, naming no game: [the contract as built](Unified_World_Plan.md#the-contract),
 and [each module with its tests](../reference/Crate_Reference.md#domain-crates) under "The world
-core". The fake title passes the kit's 20 rules
-(`crates/domain/or-world/tests/the_fake_title_passes_the_kit.rs`); each of its 26 faults breaks the
+core". The fake title passes the kit's 21 rules
+(`crates/domain/or-world/tests/the_fake_title_passes_the_kit.rs`); each of its 30 faults breaks the
 one rule it was built to break (`each_broken_fake_breaks_the_rule_it_was_built_to_break_and_no_other`)
 and fails that rule's test by the rule's name
 (`every_broken_fake_fails_the_test_of_its_rule_and_the_failure_names_the_rule`); the driver's own
@@ -10991,9 +10991,31 @@ the game's frame, the registries of layers and of panel sections, a command's ca
 command table, and placement rows as a capability, GTA VI's in place of the Map screen's world store
 ([brief](Unified_World_Plan.md#the-world-tools-built-once-r71j)).
 
-**Where it stands.** Not started. Nothing picks in a world; the overlay pass after the frame exists
-and draws lines and plain meshes; the Map screen's GTA VI store is a second index with its own kept
-file. Whether an overlay drawn after GTA VI's temporal pass carries the frame's jitter is unchecked.
+**Where it stands.** Its first tool is built, the pick and one selection, and proven on GTA V
+([selecting a thing](../features/GTA_V_World_Viewer.md#selecting-a-thing); detail in
+[Crate_Reference.md](../reference/Crate_Reference.md#the-world-session)). The core's
+`crates/domain/or-world/src/pick.rs` meets a ray with the instances of a selection, by a model's
+triangles where they are in hand and by the instance's sphere where not, and names what it met
+through the contract's new `name_of` and `node_at`, which `Capability::Pick` states
+(`a_ray_through_a_gap_between_two_meshes_of_a_model_meets_what_stands_behind`,
+`what_a_pick_met_is_named_by_an_address_the_title_reads_back_to_it`). The kit holds the name by
+the rule `a_node_is_named_by_an_address_that_names_it_alone`, the fake title and GTA V's adapter
+pass it, and GTA V's address is the words `world find` prints
+(`a_node_is_named_by_the_path_of_its_map_file_its_place_and_its_guid_there`). The session answers
+a click on its own thread and the World panel shows a Selection section where the world states
+the capability (`a_click_is_answered_on_the_sessions_thread_with_the_entity_that_stands_under_it`,
+`a_click_in_the_view_selects_what_stands_at_that_pixel_and_escape_lets_it_go`); the plain pass
+tints what is selected, with any twin a second file places at the same place.
+
+Left: the pick is a ray on the session's thread and no id pass, so it cannot meet what only a
+program of the game displaces, and meets a triangle whatever its texture cuts away; the
+selection is a tint and no outline; GTA VI states no pick, so
+nothing of its world is clickable; a selection of several, a box select and a batch's instance;
+the manipulator, a drag as an operation and Undo, which wait for
+[R71i](#r71i-one-edit-stack-for-every-title); the registries of layers and panel sections and a
+command's capability; GTA VI's placement rows in place of the Map screen's store, with the two
+files this row deletes. Whether an overlay drawn after GTA VI's temporal pass carries the frame's
+jitter is unchecked.
 
 **Depends on.** [R71c](#r71c-one-world-session-one-frame-host-and-panels-by-capability), [R71e](#r71e-the-gta-v-world-drawn-in-the-fallback-pass) and [R71i](#r71i-one-edit-stack-for-every-title).
 

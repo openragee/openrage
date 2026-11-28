@@ -90,6 +90,7 @@ fn capability_name(capability: Capability) -> &'static str {
         Capability::Base => "a base to compare with",
         Capability::OwnPrograms => "its own programs",
         Capability::Water => "sheets of water",
+        Capability::Pick => "a name for each node a pick meets",
     }
 }
 

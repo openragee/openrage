@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use super::world::WorldStep;
 use super::Shell;
-use crate::state::world_session::{Kind, Standing};
+use crate::state::world_session::{Kind, Picking, Standing};
 use crate::state::AppState;
 use crate::ui::panels::world_viewer::Capture;
 
@@ -148,6 +148,28 @@ impl Shell {
         let drawn = self.bridge.world_drawn();
         let session = state.world_session().ok_or("no world session is held")?;
         let waiting = session.waiting();
+        let picking = session.picking();
+        let picked = picking.picked().map(|picked| {
+            serde_json::json!({
+                "address": picked.name.address,
+                "file": picked.name.file,
+                "place": picked.name.place,
+                "archetype": picked.name.archetype,
+                "archetype_name": picked.name.archetype_name,
+                "position": picked.position.to_array(),
+                "level": format!("{:?}", picked.level),
+                "fade": picked.fade,
+                "twins": picked.twins.iter().map(|twin| twin.address.clone()).collect::<Vec<_>>(),
+                "sphere": picked.sphere,
+                "met_by": format!("{:?}", picked.by),
+                "distance": picked.distance,
+                "parent": picked.parent.as_ref().and_then(|(_, name)| Some(name.as_ref()?.address.clone())),
+            })
+        });
+        let missed = match &picking {
+            Picking::Missed(why) => Some(why.shown()),
+            Picking::Nothing | Picking::Picked(_) => None,
+        };
         let unread: Vec<serde_json::Value> = (session.unread().iter())
             .map(|unread| {
                 serde_json::json!({
@@ -187,6 +209,8 @@ impl Shell {
                 "lit_by_the_game": drawn.lit_by_the_game,
             },
             "unread": unread,
+            "picked": picked,
+            "missed": missed,
         });
         let text = serde_json::to_string_pretty(&json).map_err(|e| e.to_string())?;
         std::fs::write(path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;

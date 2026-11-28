@@ -67,6 +67,7 @@ mod body;
 mod index;
 mod install;
 mod models;
+mod named;
 mod source;
 mod textures;
 mod title;

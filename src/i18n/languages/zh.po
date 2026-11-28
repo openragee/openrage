@@ -17692,3 +17692,60 @@ msgstr "实体 {index} 的原型的包围盒或流送距离未知，因此地图
 
 msgid "This body was opened from its row of a GTA VI archive's tree: Save writes its edits into that row, and the archive's Save as… writes a new file, a patched copy where the body fits its entry's chunks, whose table is unchanged and which no run of the game has loaded, else a rebuilt archive, which the game refuses because only its maker can sign the table."
 msgstr "此主体是从 GTA VI 归档树中的行打开的：“保存”会把编辑写入该行，归档的“另存为…”会写入新文件：若主体能放入其条目的块，则为修补副本，其表未改变，且游戏从未运行加载过它，否则为重建的归档，游戏会拒绝它，因为只有其制作者能签名该表。"
+
+msgid "Selection"
+msgstr "选择"
+
+msgid "Click a thing in the view to select it; Escape lets it go"
+msgstr "在视图中单击某个物体以选中它；按 Escape 取消选择"
+
+msgid "Nothing the world draws stands under the click"
+msgstr "单击处没有世界绘制的任何东西"
+
+msgid "Archetype: {archetype}"
+msgstr "原型：{archetype}"
+
+msgid "Position: {x}, {y}, {z}"
+msgstr "位置：{x}, {y}, {z}"
+
+msgid "Rotation about X, Y and Z: {x}°, {y}°, {z}°"
+msgstr "绕 X、Y、Z 轴的旋转：{x}°, {y}°, {z}°"
+
+msgid "Scale: {x}, {y}, {z}"
+msgstr "缩放：{x}, {y}, {z}"
+
+msgid "Level of detail: {level}"
+msgstr "细节层次：{level}"
+
+msgid "Map file: {file}"
+msgstr "地图文件：{file}"
+
+msgid "Entity {place} of what the file places"
+msgstr "该文件所放置内容中的实体 {place}"
+
+msgid "Its far model: {archetype}, entity {place} of {file}"
+msgstr "其远景模型：{archetype}，{file} 的实体 {place}"
+
+msgid "Copies {text}"
+msgstr "复制 {text}"
+
+msgid "Copy position"
+msgstr "复制位置"
+
+msgid "Position copied"
+msgstr "已复制位置"
+
+msgid "Copy address"
+msgstr "复制地址"
+
+msgid "Address copied"
+msgstr "已复制地址"
+
+msgid "Go to it"
+msgstr "前往该处"
+
+msgid "Moves the camera to look at it"
+msgstr "移动摄像机以对准它"
+
+msgid "Placed here a second time: {address}"
+msgstr "此处被重复放置：{address}"

@@ -21,10 +21,12 @@ pub enum Capability {
     OwnPrograms = 6,
     /// Level sheets of water, each at its height.
     Water = 7,
+    /// A name for each node, which a pick of the world states what it met by.
+    Pick = 8,
 }
 
 impl Capability {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Ground,
         Self::Collision,
         Self::Placements,
@@ -33,13 +35,14 @@ impl Capability {
         Self::Base,
         Self::OwnPrograms,
         Self::Water,
+        Self::Pick,
     ];
 }
 
 /// The capabilities of one opened world, and what an instance of it carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct WorldCaps {
-    held: u8,
+    held: u16,
     /// How many words of the title's own each instance of a selection carries.
     pub instance_words: usize,
 }

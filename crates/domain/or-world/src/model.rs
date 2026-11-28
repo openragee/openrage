@@ -41,6 +41,12 @@ pub fn interior_key(map: MapId, node: u32) -> u64 {
     INTERIOR | u64::from(map.0) << 31 | u64::from(node % MOST_KEYED)
 }
 
+/// The map and the node that place the interior whose nodes stand under `key`; `None` for a map's key.
+pub fn interior_of_key(key: u64) -> Option<(MapId, u32)> {
+    let map = u32::try_from((key & !INTERIOR) >> 31).ok()?;
+    is_interior_key(key).then_some((MapId(map), (key % u64::from(MOST_KEYED)) as u32))
+}
+
 /// Whether a forest key names an interior's nodes.
 pub fn is_interior_key(key: u64) -> bool {
     key & INTERIOR != 0
@@ -757,7 +763,12 @@ mod tests {
             assert!(is_interior_key(*key) && MapId::of_key(*key).is_none());
             assert!(!keys[at + 1..].contains(key), "{key:#x} is borne twice");
         }
+        for (map, node) in [(0, 0), (1 << 31, 7), (u32::MAX, MOST_KEYED - 1)] {
+            let key = interior_key(MapId(map), node);
+            assert_eq!(interior_of_key(key), Some((MapId(map), node)));
+        }
         let map = MapId(u32::MAX);
+        assert_eq!(interior_of_key(map.key()), None);
         assert_eq!(MapId::of_key(map.key()), Some(map));
         assert!(!is_interior_key(map.key()));
     }

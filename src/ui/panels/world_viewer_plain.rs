@@ -4,14 +4,18 @@
 //! ⚠ An option is chosen at open: a change of one opens the world again, with an index of its own.
 
 use glam::Vec3;
+use or_renderer::FlyCamera;
 use or_world::caps::{Capability, WorldCaps};
+use or_world::contract::NodeName;
+use or_world::pick::Picked;
 use or_world::slots::{Choices, OptionId, OptionKind, OptionValue};
+use or_world::streaming::Level;
 
 use super::log::grouped;
 use super::world_viewer::{keys, whole_window, Capture, Pose, CLEAN, VIEW_MIN};
 use crate::render::RenderBridge;
 use crate::state::prefs::Game;
-use crate::state::world_session::{Kind, Standing, Undrawn, Unread, Waiting};
+use crate::state::world_session::{ray_through, Kind, Picking, Standing, Undrawn, Unread, Waiting};
 use crate::state::AppState;
 use crate::ui::accessible_name::named;
 use crate::ui::panels::settings::SettingsCategory;
@@ -27,6 +31,8 @@ pub enum Section {
     Blocked,
     Hour,
     GoTo,
+    /// What a click of the view picked, for a world that names what a pick meets.
+    Selection,
     /// What the title lets a person choose at open.
     Options,
     Streaming,
@@ -49,6 +55,9 @@ pub fn sections(
     }
     if open {
         out.extend([Section::Hour, Section::GoTo]);
+        if caps.has(Capability::Pick) {
+            out.push(Section::Selection);
+        }
     }
     if !options.is_empty() {
         out.push(Section::Options);
@@ -139,9 +148,175 @@ fn place_of(text: &str, from: &Pose) -> Result<Pose, String> {
     }
 }
 
+/// How far from a thing of radius `radius` the camera is put to look at it, in metres: the whole of its sphere in a field of view of 60 degrees, and never nearer than a prop is seen whole from.
+fn seen_from(radius: f32) -> f32 {
+    (radius * 2.2).max(6.0)
+}
+
+/// `camera` moved to look at `picked` the way it looks now.
+pub fn looking_at(camera: &FlyCamera, picked: &Picked) -> FlyCamera {
+    let [x, y, z, radius] = picked.sphere;
+    let mut camera = camera.clone();
+    camera.position = Vec3::new(x, y, z) - camera.forward() * seen_from(radius);
+    camera
+}
+
+/// A position as the script templates take a vector, to three decimals; as three numbers where the templates do not read.
+pub fn position_text(at: Vec3) -> String {
+    let forms = or_world_gta5::script_text::ScriptForms::built_in().ok();
+    let written = forms.and_then(|forms| forms.form("lua")?.place(at, None, 3).ok());
+    written.unwrap_or_else(|| format!("{:.3}, {:.3}, {:.3}", at.x, at.y, at.z))
+}
+
+/// A level of detail by the name the game's own depth has.
+fn level_name(level: Level) -> &'static str {
+    match level {
+        Level::Hd => "HD",
+        Level::Lod => "LOD",
+        Level::Slod1 => "SLOD1",
+        Level::Slod2 => "SLOD2",
+        Level::Slod3 => "SLOD3",
+        Level::OrphanHd => "ORPHANHD",
+        Level::Slod4 => "SLOD4",
+    }
+}
+
+/// An archetype by its name where the title knows one, and by its hash.
+fn archetype_text(name: &NodeName) -> String {
+    let hash = match u32::try_from(name.archetype) {
+        Ok(hash) => format!("0x{hash:08X}"),
+        Err(_) => format!("0x{:016X}", name.archetype),
+    };
+    match &name.archetype_name {
+        Some(word) => format!("{word} ({hash})"),
+        None => hash,
+    }
+}
+
+/// What the Selection section says of `picked`, a line each.
+pub fn selection_lines(picked: &Picked) -> Vec<String> {
+    // ⚠ Rounded before it is written, and nought added: a number just under nought is not written as a nought with a minus.
+    let number = |n: f32| format!("{:.3}", (n * 1000.0).round() / 1000.0 + 0.0);
+    let (at, scale) = (picked.position, picked.scale);
+    let (z, y, x) = picked.rotation.to_euler(glam::EulerRot::ZYX);
+    let degrees = |radians: f32| {
+        format!(
+            "{:.2}",
+            (radians.to_degrees() * 100.0).round() / 100.0 + 0.0
+        )
+    };
+    let mut lines = vec![
+        tr!(
+            "Archetype: {archetype}",
+            archetype = archetype_text(&picked.name)
+        ),
+        tr!(
+            "Position: {x}, {y}, {z}",
+            x = number(at.x),
+            y = number(at.y),
+            z = number(at.z)
+        ),
+        tr!(
+            "Rotation about X, Y and Z: {x}°, {y}°, {z}°",
+            x = degrees(x),
+            y = degrees(y),
+            z = degrees(z)
+        ),
+        tr!(
+            "Scale: {x}, {y}, {z}",
+            x = number(scale.x),
+            y = number(scale.y),
+            z = number(scale.z)
+        ),
+        tr!("Level of detail: {level}", level = level_name(picked.level)),
+        tr!("Map file: {file}", file = picked.name.file),
+        tr!(
+            "Entity {place} of what the file places",
+            place = picked.name.place
+        ),
+    ];
+    if let Some((_, Some(parent))) = &picked.parent {
+        lines.push(tr!(
+            "Its far model: {archetype}, entity {place} of {file}",
+            archetype = archetype_text(parent),
+            place = parent.place,
+            file = parent.file
+        ));
+    }
+    for twin in &picked.twins {
+        lines.push(tr!(
+            "Placed here a second time: {address}",
+            address = twin.address
+        ));
+    }
+    lines
+}
+
+/// What the Selection section asks for.
+enum Asked {
+    /// A text to the clipboard, and what the toast says of it.
+    Copy(String, String),
+    /// The camera moved to look at what is picked.
+    Look,
+}
+
+/// The Selection section: what is picked with its buttons, or why nothing is.
+fn selection(ui: &mut egui::Ui, picking: &Picking) -> Option<Asked> {
+    ui.strong(tr!("Selection"));
+    let picked = match picking {
+        Picking::Picked(picked) => picked,
+        Picking::Missed(why) => {
+            said(ui, &why.shown());
+            return None;
+        }
+        Picking::Nothing => {
+            said(
+                ui,
+                tr!("Click a thing in the view to select it; Escape lets it go"),
+            );
+            return None;
+        }
+    };
+    for line in selection_lines(picked) {
+        ui.horizontal_wrapped(|ui| said(ui, &line));
+    }
+    let mut asked = None;
+    ui.horizontal_wrapped(|ui| {
+        let position = position_text(picked.position);
+        let copies = |text: &str| tr!("Copies {text}", text = text);
+        if ui
+            .button(tr!("Copy position"))
+            .on_hover_text(copies(&position))
+            .clicked()
+        {
+            asked = Some(Asked::Copy(position, tr!("Position copied").to_string()));
+        }
+        let address = &picked.name.address;
+        if ui
+            .button(tr!("Copy address"))
+            .on_hover_text(copies(address))
+            .clicked()
+        {
+            asked = Some(Asked::Copy(
+                address.clone(),
+                tr!("Address copied").to_string(),
+            ));
+        }
+        if ui
+            .button(tr!("Go to it"))
+            .on_hover_text(tr!("Moves the camera to look at it"))
+            .clicked()
+        {
+            asked = Some(Asked::Look);
+        }
+    });
+    asked
+}
+
 /// The view: the world through the fly camera.
 pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderBridge>) {
     let held = state.panels.get::<Capture>();
+    let was_clean = held.clean;
     // A clean frame draws no control, so Escape is the way back from it.
     if held.clean && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         held.clean = false;
@@ -152,6 +327,7 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     };
     session.poll();
     let game = session.key().game;
+    let picks = session.caps().has(Capability::Pick);
 
     let (rect, response) = match clean {
         true => whole_window(ui.ctx()),
@@ -173,6 +349,21 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
         camera.look(by.x, by.y);
     }
     let over = response.hovered() || response.has_focus();
+    // A click that was no drag picks what stands under it; the ray is tested on the session's thread.
+    if let (true, true, Some(at)) = (picks, response.clicked(), response.interact_pointer_pos()) {
+        let (across, down) = (
+            (at.x - rect.left()) / rect.width().max(1.0),
+            (at.y - rect.top()) / rect.height().max(1.0),
+        );
+        let aspect = rect.width().max(1.0) / rect.height().max(1.0);
+        if let Some(ray) = ray_through(&camera, aspect, across, down) {
+            session.click(ray);
+        }
+    }
+    // ⚠ Never the Escape that left a clean frame: that one lets nothing else go.
+    if picks && !was_clean && over && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        session.clear_pick();
+    }
     let mut moving = response.dragged();
     if over {
         // ⚠ The arrows are the camera's: without the lock egui moves the keyboard to the widget beside the view.
@@ -197,7 +388,8 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
         .feed()
         .is_some_and(|feed| feed.selection().is_some_and(|selection| selection.fading));
     // The frame is drawn again while the camera moves and while anything is still arriving.
-    if moving || fading || waiting.any() || !matches!(standing, Standing::Open) {
+    let asked = session.pick_pending();
+    if moving || fading || asked || waiting.any() || !matches!(standing, Standing::Open) {
         ui.ctx().request_repaint();
     }
 
@@ -279,12 +471,14 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     let (mut hour, camera) = (session.hour(), session.camera());
     let (weathers, mut weather, undrawn) =
         (session.weathers(), session.weather(), session.undrawn());
+    let picking = session.picking();
     let opened_with = session.key().options.clone();
     let fields = state.panels.get::<Fields>();
     if fields.of != Some(game) {
         (fields.of, fields.options) = (Some(game), opened_with.clone());
     }
     let (mut go, mut reopen, mut settings) = (None, None, false);
+    let mut asked = None;
     egui::ScrollArea::vertical().show(ui, |ui| {
         for (at, section) in sections(caps, &kinds, &standing, unread.len())
             .into_iter()
@@ -349,6 +543,7 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                         said(ui, &Pose::of(&camera).line());
                     });
                 }
+                Section::Selection => asked = selection(ui, &picking),
                 Section::Options => {
                     ui.strong(tr!("Options"));
                     for kind in &kinds {
@@ -453,6 +648,15 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     if let Some(chosen) = reopen {
         state.world.choose(game, chosen);
     }
+    let look = match asked {
+        Some(Asked::Copy(text, told)) => {
+            ui.ctx().copy_text(text);
+            state.show_toast(told);
+            false
+        }
+        Some(Asked::Look) => true,
+        None => false,
+    };
     let Some(session) = state.world_session() else {
         return;
     };
@@ -464,6 +668,9 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
         let mut camera = session.camera();
         pose.put(&mut camera);
         session.set_camera(camera);
+    }
+    if let (true, Some(picked)) = (look, picking.picked()) {
+        session.set_camera(looking_at(&session.camera(), picked));
     }
 }
 
@@ -664,11 +871,240 @@ mod tests {
                 Section::Unread
             ]
         );
+        // A world that names what a pick meets shows the selection once it is open, and no other does.
+        let picks = WorldCaps::none().with(Capability::Pick);
+        assert_eq!(
+            sections(picks, &[], &Standing::Open, 0),
+            [
+                Section::Hour,
+                Section::GoTo,
+                Section::Selection,
+                Section::Streaming
+            ]
+        );
+        assert_eq!(
+            sections(picks, &[], &Standing::Opening(0.5), 0),
+            [Section::Blocked]
+        );
         // A world that states no weather gate and no option, with nothing unread, shows neither.
         assert_eq!(
             sections(WorldCaps::none(), &[], &Standing::Open, 0),
             [Section::Hour, Section::GoTo, Section::Streaming]
         );
+    }
+
+    /// One frame of the view over the whole of a window 800 by 600, with `events`.
+    fn frame(ctx: &egui::Context, state: &mut AppState, events: Vec<egui::Event>) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 600.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let _ = ctx.run_ui(input, |ui| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show_inside(ui, |ui| draw_view(ui, state, None));
+        });
+    }
+
+    /// A press and a release of the first button at `at`, then frames until the session answered.
+    fn click(ctx: &egui::Context, state: &mut AppState, at: egui::Pos2) -> Picking {
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(ctx, state, vec![egui::Event::PointerMoved(at)]);
+        frame(ctx, state, vec![button(true)]);
+        frame(ctx, state, vec![button(false)]);
+        let session = state.world_session().expect("the session is held");
+        assert!(session.pick_pending(), "the click asked nothing");
+        crate::state::world_session::tests::answered(session)
+    }
+
+    #[test]
+    fn a_click_in_the_view_selects_what_stands_at_that_pixel_and_escape_lets_it_go() {
+        use crate::state::prefs::Prefs;
+        use crate::state::world_session::tests::{over_the_child, seen_at, CHILD_MIDDLE};
+        let (session, key, _folders) = over_the_child();
+        let mut state = AppState::from_prefs(Prefs::default());
+        (state.prefs.game_paths).set(key.game, Some(key.install.clone()));
+        state.prefs.active_game = Some(key.game);
+        state.world.hold(Box::new(session));
+        let ctx = egui::Context::default();
+        frame(&ctx, &mut state, Vec::new());
+        assert_eq!(state.world.opened, 1, "the session held is the one drawn");
+        let session = state.world_session().expect("the session is held");
+        let caps = session.caps();
+        assert!(sections(caps, &[], &Standing::Open, 0).contains(&Section::Selection));
+        let (across, down) = seen_at(session, 800.0 / 600.0, CHILD_MIDDLE);
+        let child = egui::pos2(across * 800.0, down * 600.0);
+
+        let Picking::Picked(picked) = click(&ctx, &mut state, child) else {
+            panic!("the click at {child:?} picked nothing");
+        };
+        // What the panel says of it: its map file, and its place among the file's entities.
+        let lines = selection_lines(&picked);
+        let file = &picked.name.file;
+        assert!(file.ends_with("m_hd.ymap"), "{file}");
+        assert!(
+            lines.contains(&tr!("Map file: {file}", file = file)),
+            "{lines:?}"
+        );
+        assert!(lines.contains(&tr!("Entity {place} of what the file places", place = 0)));
+        assert!(lines.iter().any(|line| line.contains("hd_a")), "{lines:?}");
+        assert!(
+            lines.iter().any(|line| line.contains("m_lod.ymap")),
+            "{lines:?}"
+        );
+        assert!(lines.contains(&tr!("Level of detail: {level}", level = "HD")));
+
+        // Escape over the view lets it go; a click on the sky says why nothing is picked.
+        let escape = egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(&ctx, &mut state, vec![escape.clone()]);
+        let session = state.world_session().expect("the session is held");
+        assert_eq!(session.picking(), Picking::Nothing);
+        assert!(click(&ctx, &mut state, child).picked().is_some());
+        let sky = click(&ctx, &mut state, egui::pos2(400.0, 4.0));
+        assert!(matches!(sky, Picking::Missed(_)), "{sky:?}");
+
+        // The Escape that leaves a clean frame leaves the selection alone.
+        assert!(click(&ctx, &mut state, child).picked().is_some());
+        state.panels.get::<Capture>().clean = true;
+        frame(&ctx, &mut state, vec![escape]);
+        assert!(!state.panels.get::<Capture>().clean);
+        let session = state.world_session().expect("the session is held");
+        session.poll();
+        assert!(session.picking().picked().is_some());
+        // A drag turns the camera and picks nothing.
+        session.clear_pick();
+        let button = |at, pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let to = child + egui::vec2(60.0, 0.0);
+        frame(&ctx, &mut state, vec![button(child, true)]);
+        frame(&ctx, &mut state, vec![egui::Event::PointerMoved(to)]);
+        frame(&ctx, &mut state, vec![button(to, false)]);
+        let session = state.world_session().expect("the session is held");
+        assert!(!session.pick_pending() && session.picking() == Picking::Nothing);
+    }
+
+    #[test]
+    fn what_is_picked_is_said_a_fact_a_line_and_the_camera_goes_to_look_at_it() {
+        use or_world::model::{AssetKey, MapId};
+        let name = |file: &str, place, word: Option<&str>| NodeName {
+            file: file.to_owned(),
+            place,
+            address: format!("{file}#{place}"),
+            archetype: 0x1234_ABCD,
+            archetype_name: word.map(str::to_owned),
+        };
+        let picked = Picked {
+            node: (3, 7),
+            map: MapId(3),
+            name: name("a/near.map", 7, Some("zq_lamp")),
+            model: AssetKey(1),
+            position: Vec3::new(10.5, -20.25, 3.0),
+            rotation: glam::Quat::from_rotation_z(90f32.to_radians()),
+            scale: Vec3::new(1.0, 1.0, 2.0),
+            sphere: [10.5, -20.25, 3.0, 10.0],
+            level: Level::Slod1,
+            fade: 1.0,
+            parent: Some(((2, 0), Some(name("a/far.map", 0, None)))),
+            distance: 40.0,
+            by: or_world::pick::By::Triangles,
+            twins: Vec::new(),
+        };
+        let lines = selection_lines(&picked);
+        assert_eq!(
+            lines,
+            [
+                tr!("Archetype: {archetype}", archetype = "zq_lamp (0x1234ABCD)"),
+                tr!(
+                    "Position: {x}, {y}, {z}",
+                    x = "10.500",
+                    y = "-20.250",
+                    z = "3.000"
+                ),
+                tr!(
+                    "Rotation about X, Y and Z: {x}°, {y}°, {z}°",
+                    x = "0.00",
+                    y = "0.00",
+                    z = "90.00"
+                ),
+                tr!(
+                    "Scale: {x}, {y}, {z}",
+                    x = "1.000",
+                    y = "1.000",
+                    z = "2.000"
+                ),
+                tr!("Level of detail: {level}", level = "SLOD1"),
+                tr!("Map file: {file}", file = "a/near.map"),
+                tr!("Entity {place} of what the file places", place = 7),
+                tr!(
+                    "Its far model: {archetype}, entity {place} of {file}",
+                    archetype = "0x1234ABCD",
+                    place = 0,
+                    file = "a/far.map"
+                ),
+            ]
+        );
+        // With no parent, or one whose map is not streamed, no line names a far model.
+        let alone = Picked {
+            parent: Some(((2, 0), None)),
+            ..picked.clone()
+        };
+        assert_eq!(selection_lines(&alone).len(), lines.len() - 1);
+        // A thing a second file places at the same place is said, by that file's own address of it.
+        let twice = Picked {
+            twins: vec![name("b/again.map", 4, None)],
+            ..picked.clone()
+        };
+        assert_eq!(
+            selection_lines(&twice).last(),
+            Some(&tr!(
+                "Placed here a second time: {address}",
+                address = "b/again.map#4"
+            ))
+        );
+        assert_eq!(
+            position_text(picked.position),
+            "vector3(10.500, -20.250, 3.000)"
+        );
+
+        // The camera keeps the way it looks and stands back from the thing along it, far enough to hold its sphere.
+        let mut camera = FlyCamera {
+            position: Vec3::new(500.0, 500.0, 500.0),
+            yaw: 0.3,
+            pitch: -0.5,
+            ..Default::default()
+        };
+        camera.fov_y = 60f32.to_radians();
+        let moved = looking_at(&camera, &picked);
+        assert_eq!((moved.yaw, moved.pitch), (camera.yaw, camera.pitch));
+        let centre = Vec3::new(10.5, -20.25, 3.0);
+        let to = centre - moved.position;
+        assert!((to.length() - 22.0).abs() < 1e-3, "{}", to.length());
+        assert!(to.normalize().distance(moved.forward()) < 1e-4);
+        // A prop of no radius is still seen from a few metres off.
+        let small = Picked {
+            sphere: [0.0, 0.0, 0.0, 0.0],
+            ..picked
+        };
+        assert!((looking_at(&camera, &small).position.length() - 6.0).abs() < 1e-4);
     }
 
     #[test]

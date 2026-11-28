@@ -439,6 +439,76 @@ fn an_instance_is_laid_with_the_sphere_of_its_node_and_a_box_with_the_sphere_abo
     assert_eq!(boxes, 1);
 }
 
+/// A driver of `world` that streamed and selected from `eye` at noon, every model ready.
+fn seen_from(world: &Arc<Gta5World>, index: &Arc<Index>, eye: Vec3) -> Driver<'static> {
+    let install: Arc<dyn WorldInstall> = world.clone();
+    let mut driver = Driver::new(install, Arc::clone(index));
+    let view = driver
+        .policy()
+        .view(eye, Vec3::ZERO, std::f32::consts::FRAC_PI_4);
+    let noon = Moment::noon(hand_built::weather());
+    driver.stream(&view, &noon, &Switched::default(), None, usize::MAX);
+    driver.select(&view, &noon, &|_| NodeState::Ready);
+    driver
+}
+
+#[test]
+fn a_node_is_named_by_the_path_of_its_map_file_its_place_and_its_guid_there() {
+    let (_dir, world, index, _scratch) = scene();
+    let linked = index.title::<Linked>().expect("GTA V's link");
+    let logical = |map: &str| {
+        let row = linked.row_of(hash(map)).expect("a map of the scene");
+        linked.map(row).expect("its file").logical.clone()
+    };
+    let row = |map: &str| linked.row_of(hash(map)).expect("a map of the scene");
+
+    // The two children of the ladder, by their place in the file and the guid each states.
+    let driver = seen_from(&world, &index, hand_built::NEAR_EYE);
+    for (place, (archetype, guid)) in (0u32..).zip([("hd_a", 0), ("hd_b", 1)]) {
+        let guid = hand_built::CHILD_GUIDS[guid];
+        let node = (row("m_hd").key(), place);
+        let name = driver.name(node).expect("a child of the ladder is named");
+        let path = logical("m_hd");
+        assert_eq!(name.address, format!("{path}  entity {place}  guid {guid}"));
+        assert_eq!((name.file.as_str(), name.place), (path.as_str(), place));
+        assert_eq!(name.archetype, u64::from(hash(archetype)));
+        // Its drawable is a file of its own name, which is where the name is read from.
+        assert_eq!(name.archetype_name.as_deref(), Some(archetype));
+        assert_eq!(driver.node_at(&name.address).ok(), Some(node));
+    }
+
+    // An entity of the interior, through the instance that places the interior.
+    let driver = seen_from(&world, &index, hand_built::YARD_EYE);
+    let (yard, shop) = (logical("m_yard"), hand_built::SHOP_GUID);
+    let table = (interior_key(row("m_yard"), 0), 1);
+    let name = driver.name(table).expect("the interior is in the forest");
+    assert_eq!(
+        name.address,
+        format!("{yard}  entity 0  guid {shop}  interior entity 1")
+    );
+    assert_eq!(name.archetype_name.as_deref(), Some("table"));
+    assert_eq!(driver.node_at(&name.address).ok(), Some(table));
+    // The instance itself draws nothing and is named as an entity of its map all the same.
+    let instance = driver.name((row("m_yard").key(), 0)).expect("the instance");
+    assert_eq!(instance.address, format!("{yard}  entity 0  guid {shop}"));
+    assert_eq!(instance.archetype_name, None);
+
+    let near = logical("m_hd");
+    for bad in [
+        String::new(),
+        near.clone(),
+        format!("{near}  entity 0"),
+        format!("{near}  entity x  guid 1"),
+        format!("{near}  entity 0  guid x"),
+        format!("{near}  entity 0  guid 1  interior entity x"),
+        "levels/absent.ymap  entity 0  guid 1".to_owned(),
+    ] {
+        assert!(driver.node_at(&bad).is_err(), "`{bad}` names no node");
+    }
+    // A node past the last entity of its body is not named.
+    assert!(driver.name((row("m_yard").key(), 9)).is_err());
+}
+
 #[test]
 fn the_world_states_its_capabilities_and_a_map_that_names_itself_has_no_parent() {
     let own = MapOf {
@@ -463,7 +533,8 @@ fn the_world_states_its_capabilities_and_a_map_that_names_itself_has_no_parent()
             Capability::Collision,
             Capability::Placements,
             Capability::WeatherGate,
-            Capability::Water
+            Capability::Water,
+            Capability::Pick
         ]
     );
     let [row] = index.maps() else {

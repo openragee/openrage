@@ -537,6 +537,8 @@ fn the_world_states_its_capabilities_and_a_map_that_names_itself_has_no_parent()
             Capability::Collision,
             Capability::Placements,
             Capability::WeatherGate,
+            Capability::Edits,
+            Capability::Base,
             Capability::Water,
             Capability::Pick
         ]

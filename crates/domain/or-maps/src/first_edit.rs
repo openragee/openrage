@@ -119,6 +119,8 @@ pub enum Which {
 pub enum Change {
     /// Stand it at `position`, with the turn and the scale it has.
     Move { position: [f32; 3] },
+    /// Stand it at `pose`: where, turned how and at which scales.
+    Place { pose: PoseData },
     /// Take it out with its chain of far models, as [`crate::delete`] plans it.
     Delete,
 }
@@ -445,7 +447,7 @@ fn files_in(dir: &Path) -> Vec<String> {
 }
 
 /// The source of the content that `map` names: one called that, else the one taken from the game's file at that logical path.
-fn held_as(folder: &Path, model: &Maps, game: &dyn Game, map: &str) -> Option<String> {
+pub(crate) fn held_as(folder: &Path, model: &Maps, game: &dyn Game, map: &str) -> Option<String> {
     if named_paths(model).any(|source| source == map) {
         return Some(map.to_string());
     }
@@ -541,7 +543,7 @@ impl Beyond for Reach<'_> {
 }
 
 /// The note of every first edit: an entity is a record of a map file, and what collides for it is in another file.
-const COLLISION_STAYS: &str = "the static collision of the area is not changed, so what the object collides with stays where it was: `openrage-cli maps collision` proposes it, takes it out or moves it";
+pub const COLLISION_STAYS: &str = "the static collision of the area is not changed, so what the object collides with stays where it was: `openrage-cli maps collision` proposes it, takes it out or moves it";
 
 /// What an edit comes to, before anything is written.
 struct Prepared {
@@ -667,11 +669,14 @@ fn same_edition(place: &Place<'_>, game: &dyn Game, file: &str) -> Result<(), Re
     }
 }
 
+// ⚠ A source `session` holds is read as the operations done to it leave it: its XML on disk is behind until a flush, and an
+// entity's place there is its place in what the session holds.
 fn prepare(
     place: &Place<'_>,
     game: &dyn Game,
     edit: &Edit,
     to_write: bool,
+    mut session: Option<&mut Session>,
 ) -> Result<Prepared, Refusal> {
     let folder = if to_write {
         crate::plan::module_folder_to_edit(place.project, place.container, place.module)?
@@ -680,10 +685,13 @@ fn prepare(
         crate::plan::module_folder(&project_folder, place.module)?
     };
     let model = Maps::read(&folder)?;
-    if let Change::Move { position } = edit.change {
-        if !position.iter().all(|number| number.is_finite()) {
-            return Err(Refusal::NotFinite);
-        }
+    let stated = match edit.change {
+        Change::Move { position } => Some(position),
+        Change::Place { pose } => Some(pose.position),
+        Change::Delete => None,
+    };
+    if stated.is_some_and(|position| !position.iter().all(|number| number.is_finite())) {
+        return Err(Refusal::NotFinite);
     }
 
     let mut reach = Reach {
@@ -699,8 +707,15 @@ fn prepare(
                 file: source.clone(),
                 why,
             };
-            let cooked = crate::facts::cooked(&dir_of(&folder, source)).map_err(unread)?;
-            let map = CMapData::from_bytes(&cooked).map_err(|e| unread(e.to_string()))?;
+            let map = match session.as_deref_mut() {
+                Some(session) => {
+                    (session.map(source).cloned()).map_err(|e| unread(e.to_string()))?
+                }
+                None => {
+                    let cooked = crate::facts::cooked(&dir_of(&folder, source)).map_err(unread)?;
+                    CMapData::from_bytes(&cooked).map_err(|e| unread(e.to_string()))?
+                }
+            };
             (source.clone(), map, Vec::new())
         }
         None => {
@@ -734,17 +749,21 @@ fn prepare(
         index,
     };
 
-    let (operations, deletion, touched, mut notes, gone) = match edit.change {
-        Change::Move { position } => {
-            let pose = Pose {
-                position: Vec3::from_array(position),
-                ..pose_of(&map.entities[index])
-            };
+    let pose = match edit.change {
+        Change::Move { position } => Some(PoseData::from(Pose {
+            position: Vec3::from_array(position),
+            ..pose_of(&map.entities[index])
+        })),
+        Change::Place { pose } => Some(pose),
+        Change::Delete => None,
+    };
+    let (operations, deletion, touched, mut notes, gone) = match pose {
+        Some(pose) => {
             let place_entity = Operation::PlaceEntity {
                 source: source.clone(),
                 expects: None,
                 entity: index,
-                pose: PoseData::from(pose),
+                pose,
             };
             let touched: BTreeSet<String> =
                 held.is_none().then(|| source.clone()).into_iter().collect();
@@ -777,10 +796,12 @@ fn prepare(
             notes.push(COLLISION_STAYS.to_string());
             (vec![place_entity], None, touched, notes, 0)
         }
-        Change::Delete => {
+        None => {
             let chosen = [entity.clone()];
             let start = std::mem::take(&mut start);
-            let planned = delete::plan_reaching(&folder, start, &chosen, &mut reach);
+            let mut held = |source: &str| session.as_deref_mut()?.held_map(source);
+            let planned =
+                delete::plan_reaching_held(&folder, start, &chosen, &mut reach, &mut held);
             let (deletion, beside) = match planned {
                 Ok(planned) => planned,
                 Err(delete::Error::Beyond(said)) => {
@@ -850,7 +871,7 @@ fn prepare(
 fn told_of(edit: &Edit, prepared: &Prepared, commits_game_sources: bool) -> Told {
     let map = leaf(&edit.map);
     let line = match edit.change {
-        Change::Move { .. } => Message::of(told::MOVED),
+        Change::Move { .. } | Change::Place { .. } => Message::of(told::MOVED),
         Change::Delete => Message::counted(told::DELETED, prepared.gone),
     }
     .with("map", map);
@@ -896,7 +917,7 @@ fn record_of(place: &Place<'_>, edit: &Edit, prepared: &Prepared) -> Record {
 
 /// What `edit` would import into the content at `place` and do there, with nothing written; a map file that would not become a source refuses it as [`apply`] would.
 pub fn plan(place: &Place<'_>, game: &dyn Game, edit: &Edit) -> Result<Planned, Refusal> {
-    let prepared = prepare(place, game, edit, false)?;
+    let prepared = prepare(place, game, edit, false, None)?;
     for (_, fetched) in &prepared.imports {
         let name = leaf(&fetched.logical);
         let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
@@ -1047,9 +1068,60 @@ fn done_in_a_session(
     Ok((inverses, notes))
 }
 
-/// Import what `edit` needs into the content at `place`, apply it, and give the record of the whole; a refusal leaves the project as it was.
-pub fn apply(place: &Place<'_>, game: &dyn Game, edit: &Edit) -> Result<Record, Refusal> {
-    let prepared = prepare(place, game, edit, true)?;
+/// What [`bring_in`] made, which goes again when what follows it is refused.
+struct Brought {
+    record: Record,
+    folder: PathBuf,
+    project_folder: PathBuf,
+    /// The source folders the import made.
+    made: Vec<PathBuf>,
+    beside: Vec<Beside>,
+}
+
+impl Brought {
+    /// Remove the sources made and put the files beside them back.
+    fn undo(&self) {
+        remove(&self.made);
+        for file in &self.beside {
+            if let Err(e) = file.put_back() {
+                tracing::error!(file = %file.path.display(), error = %e, "a file an edit that was refused rewrote could not be put back");
+            }
+        }
+    }
+
+    /// The record once the operations were done or are held, with what the import rewrote beside the sources.
+    fn finished(mut self) -> Record {
+        // The ignore rules name a source taken from the game, so a repository leaves out what was just made.
+        if !self.made.is_empty() {
+            if let Err(e) = or_source::git::update(&self.project_folder) {
+                self.record.notes.push(format!(
+                    "the ignore rules of the project are not updated, so they do not leave out what was imported: {e}"
+                ));
+            }
+        }
+        self.record.rewritten = self.beside.iter().filter_map(Beside::rewritten).collect();
+        self.record.done = true;
+        self.record
+    }
+}
+
+/// Remove each folder of `made`, which an import made for an edit that was refused.
+fn remove(made: &[PathBuf]) {
+    for dir in made {
+        if let Err(e) = std::fs::remove_dir_all(dir) {
+            tracing::error!(folder = %dir.display(), error = %e, "a source made for an edit that was refused could not be removed");
+        }
+    }
+}
+
+/// Import each map file `edit` touches that the content at `place` does not hold, and tell the content of them; no operation is done.
+fn bring_in(
+    place: &Place<'_>,
+    game: &dyn Game,
+    edit: &Edit,
+    session: Option<&mut Session>,
+) -> Result<Brought, Refusal> {
+    let prepared = prepare(place, game, edit, true, session)?;
     let mut record = record_of(place, edit, &prepared);
     let folder = &prepared.folder;
     let project_folder = or_project::project_folder(place.project);
@@ -1064,13 +1136,6 @@ pub fn apply(place: &Place<'_>, game: &dyn Game, edit: &Edit) -> Result<Record, 
 
     // What the import made, removed when anything after it is refused.
     let mut made: Vec<PathBuf> = Vec::new();
-    let remove = |made: &[PathBuf]| {
-        for dir in made {
-            if let Err(e) = std::fs::remove_dir_all(dir) {
-                tracing::error!(folder = %dir.display(), error = %e, "a source made for an edit that was refused could not be removed");
-            }
-        }
-    };
     for (imported, (source, fetched)) in record.imported.iter_mut().zip(&prepared.imports) {
         let lies_at = game.lies_at(&fetched.logical);
         let incoming = Incoming {
@@ -1104,40 +1169,67 @@ pub fn apply(place: &Place<'_>, game: &dyn Game, edit: &Edit) -> Result<Record, 
         imported.digest = digest;
         imported.files = files_in(&dir);
     }
-    let undo = |made: &[PathBuf]| {
-        remove(made);
-        for file in &beside {
-            if let Err(e) = file.put_back() {
-                tracing::error!(file = %file.path.display(), error = %e, "a file an edit that was refused rewrote could not be put back");
-            }
-        }
+    let brought = Brought {
+        record,
+        folder: prepared.folder,
+        project_folder,
+        made,
+        beside,
     };
-    if !made.is_empty() {
-        if let Err(why) = import::learn(folder, &made, None) {
-            undo(&made);
+    if !brought.made.is_empty() {
+        if let Err(why) = import::learn(&brought.folder, &brought.made, None) {
+            brought.undo();
             return Err(Refusal::Io(why));
         }
     }
-    let (inverses, notes) = match done_in_a_session(folder, &prepared.operations) {
+    Ok(brought)
+}
+
+/// Import what `edit` needs into the content at `place`, apply it, and give the record of the whole; a refusal leaves the project as it was.
+pub fn apply(place: &Place<'_>, game: &dyn Game, edit: &Edit) -> Result<Record, Refusal> {
+    let mut brought = bring_in(place, game, edit, None)?;
+    let done = done_in_a_session(&brought.folder, &brought.record.operations);
+    let (inverses, notes) = match done {
         Ok(done) => done,
         Err(refused) => {
-            undo(&made);
+            brought.undo();
             return Err(Refusal::Operation(refused));
         }
     };
-    record.inverses = inverses;
-    record.notes.extend(notes);
-    // The ignore rules name a source taken from the game, so a repository leaves out what was just made.
-    if !made.is_empty() {
-        if let Err(e) = or_source::git::update(&project_folder) {
-            record.notes.push(format!(
-                "the ignore rules of the project are not updated, so they do not leave out what was imported: {e}"
-            ));
+    brought.record.inverses = inverses;
+    brought.record.notes.extend(notes);
+    Ok(brought.finished())
+}
+
+/// Import what `edit` needs into the content at `place` and do its operations in `session`, which holds them unwritten; the record, whose inverses are the session's own, the last first, and what each operation did.
+///
+/// ⚠ The import is written and the edit is not: the sources it made hold the game's files as they were until `session` is flushed.
+pub fn apply_in(
+    place: &Place<'_>,
+    game: &dyn Game,
+    edit: &Edit,
+    session: &mut Session,
+) -> Result<(Record, Vec<Done>), Refusal> {
+    let mut brought = bring_in(place, game, edit, Some(session))?;
+    // ⚠ The session read the sets when it opened, before the import told the content of a source.
+    let done = (session.reread_model()).and_then(|_| session.apply_all(&brought.record.operations));
+    let done = match done {
+        Ok(done) => done,
+        Err(refused) => {
+            for made in &brought.record.imported {
+                session.read_again(&made.source);
+            }
+            brought.undo();
+            if let Err(e) = session.reread_model() {
+                tracing::error!(error = %e, "the map sets were not read again after an edit that was refused");
+            }
+            return Err(Refusal::Operation(refused));
         }
-    }
-    record.rewritten = beside.iter().filter_map(Beside::rewritten).collect();
-    record.done = true;
-    Ok(record)
+    };
+    brought.record.inverses = done.iter().rev().map(|did| did.inverse.clone()).collect();
+    let notes = done.iter().flat_map(|did| did.notes.iter().cloned());
+    brought.record.notes.extend(notes);
+    Ok((brought.finished(), done))
 }
 
 /// Take back what `record` did in the content at `place`: the operations by their inverses, then the sources it made and the files it rewrote; all of it or nothing.
@@ -1266,6 +1358,10 @@ impl Edit {
                 position: [x, y, z],
             } => {
                 format!("move {entity} of {} to {x}, {y}, {z}", self.map)
+            }
+            Change::Place { pose } => {
+                let [x, y, z] = pose.position;
+                format!("place {entity} of {} at {x}, {y}, {z}", self.map)
             }
             Change::Delete => format!(
                 "delete {entity} of {} with its chain of far models",

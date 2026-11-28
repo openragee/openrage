@@ -50,6 +50,17 @@ impl Shell {
                 }
             }
             WorldStep::Dump(name) => self.fed_dump(state, &out.join(name))?,
+            WorldStep::Shift(by) => {
+                let session = state.world_session().ok_or("no world session is held")?;
+                let picked = session.picking().picked().cloned();
+                let picked = picked.ok_or("nothing is selected to move")?;
+                state.move_world_selection(picked.position + *by);
+            }
+            WorldStep::Delete => {
+                let session = state.world_session().ok_or("no world session is held")?;
+                (session.picking().picked()).ok_or("nothing is selected to delete")?;
+                state.delete_world_selection();
+            }
             other => {
                 return Err(format!(
                     "{other:?} is a step of the GTA VI world alone: this world is drawn through the seam"

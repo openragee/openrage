@@ -171,7 +171,13 @@ impl WorldInstall for Gta5World {
             .with(Capability::WeatherGate)
             .with(Capability::Water)
             .with(Capability::Pick)
+            .with(Capability::Edits)
+            .with(Capability::Base)
             .with_instance_words(WORDS)
+    }
+
+    fn own(&self) -> Option<&(dyn std::any::Any + Send + Sync)> {
+        Some(self)
     }
 
     fn policy(&self) -> StreamPolicy {

@@ -10,7 +10,7 @@ use or_world::contract::{EditTitle, GameId, WorldTitle};
 #[derive(Clone, Copy)]
 pub struct Entry {
     pub title: &'static dyn WorldTitle,
-    /// Its edit store; `None` where its edits do not go through the contract yet.
+    /// Its edit store; `None` where its edits do not go through the contract.
     pub edits: Option<&'static dyn EditTitle>,
 }
 
@@ -18,7 +18,7 @@ pub struct Entry {
 pub fn titles() -> [Entry; 1] {
     [Entry {
         title: &or_world_gta5::Gta5Title,
-        edits: None,
+        edits: Some(&or_maps::store::Gta5Edits),
     }]
 }
 

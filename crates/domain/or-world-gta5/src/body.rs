@@ -179,24 +179,9 @@ impl MapReader for Gta5World {
         map: MapId,
         _worker: &mut Worker,
     ) -> Result<Arc<dyn MapBody>, WorldError> {
-        let (linked, of) = map_of(index, map)?;
-        let refused = |why: Unread| unread(&of.logical, why);
-        let root = self.tree_of(of).map_err(refused)?;
-        let data = MapData::new(&root).ok_or_else(|| refused(Unread::NotAMap))?;
-        let read = read::entities_of(&linked.world, of, &data).map_err(refused)?;
-        // ⚠ Only a map that states far lights has its parent read with it, for where they stand.
-        let lit = data.lod_lights().is_some_and(|far| !far.is_empty());
-        let parent = (linked.world.parent_of(of).filter(|_| lit))
-            .filter(|parent| parent.hash != of.hash)
-            .and_then(|parent| self.tree_of(parent).ok());
-        let parent = parent.as_ref().and_then(MapData::new);
-        let beside = beside(&data, parent.as_ref());
-        // The reader names a map by the hash of its name, and the forest by its row.
-        let key_of = |key: u64| {
-            let hash = u32::try_from(key).ok()?;
-            Some(linked.row_of(hash)?.key())
-        };
-        Ok(Arc::new(Body::of(read, beside, key_of)))
+        let (_, of) = map_of(index, map)?;
+        let root = (self.tree_of(of)).map_err(|why| unread(&of.logical, why))?;
+        self.body_of(index, map, &root)
     }
 
     fn interior(
@@ -250,6 +235,44 @@ impl MapReader for Gta5World {
 }
 
 impl Gta5World {
+    /// The body of `map` as the map file `bytes` states it, in place of the file the install holds: what an edit made of the map.
+    pub fn body_from(
+        &self,
+        index: &Index,
+        map: MapId,
+        bytes: &[u8],
+    ) -> Result<Arc<dyn MapBody>, WorldError> {
+        let (_, of) = map_of(index, map)?;
+        let root = world_index::parse(bytes).ok_or_else(|| unread(&of.logical, Unread::NotAMap))?;
+        self.body_of(index, map, &root)
+    }
+
+    /// The body of `map` whose file is the value tree `root`.
+    fn body_of(
+        &self,
+        index: &Index,
+        map: MapId,
+        root: &or_io::meta::MetaInstance,
+    ) -> Result<Arc<dyn MapBody>, WorldError> {
+        let (linked, of) = map_of(index, map)?;
+        let refused = |why: Unread| unread(&of.logical, why);
+        let data = MapData::new(root).ok_or_else(|| refused(Unread::NotAMap))?;
+        let read = read::entities_of(&linked.world, of, &data).map_err(refused)?;
+        // ⚠ Only a map that states far lights has its parent read with it, for where they stand.
+        let lit = data.lod_lights().is_some_and(|far| !far.is_empty());
+        let parent = (linked.world.parent_of(of).filter(|_| lit))
+            .filter(|parent| parent.hash != of.hash)
+            .and_then(|parent| self.tree_of(parent).ok());
+        let parent = parent.as_ref().and_then(MapData::new);
+        let beside = beside(&data, parent.as_ref());
+        // The reader names a map by the hash of its name, and the forest by its row.
+        let key_of = |key: u64| {
+            let hash = u32::try_from(key).ok()?;
+            Some(linked.row_of(hash)?.key())
+        };
+        Ok(Arc::new(Body::of(read, beside, key_of)))
+    }
+
     /// The file of `map` as its value tree, read from the archive that lists it.
     fn tree_of(&self, map: &Map) -> Result<or_io::meta::MetaInstance, Unread> {
         let bytes = (self.source.open(map.archive, &map.logical)).ok_or(Unread::Absent)?;

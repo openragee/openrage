@@ -200,6 +200,8 @@ pub struct MapsWork {
     pub generation: u64,
     /// The packs an edit was made to, each held open with what Save is yet to write.
     pub(super) sessions: super::maps_session::Sessions,
+    /// What GTA V's edit store keeps between the edits the World screen makes through those sessions.
+    pub(super) world_kept: or_maps::store::Kept,
     pub tool: Mode,
     pub snap: Snapping,
     /// The placement being dragged, if one is.

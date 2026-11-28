@@ -9,6 +9,8 @@ use std::any::Any;
 
 use or_world::contract::{MapBody, NodeName, WorldError};
 use or_world::model::{interior_key, interior_of_key, AssetKey, Index, MapId};
+use or_world::sentence;
+use or_world::sentence::Sentence;
 use or_world::streaming::NodeId;
 
 use crate::body::Body;
@@ -70,29 +72,58 @@ pub(crate) fn name_of(
     })
 }
 
+/// What GTA V's edit store calls its operations, a place, a deletion and a list taken back or made again: stated in the adapter, whose sentences the language gate reads.
+pub const EDIT_LABELS: [Sentence; 3] = [
+    sentence!("Place an object"),
+    sentence!("Delete an object with its far models"),
+    sentence!("Take a change of a map back or make it again"),
+];
+
+/// What an address states, as [`name_of`] wrote it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Addressed {
+    /// The logical path of the map file.
+    pub file: String,
+    /// The entity's place in that file, or the place of the instance that places the interior.
+    pub place: u32,
+    /// The guid of that entity.
+    pub guid: u32,
+    /// The place inside the interior, for an entity of one.
+    pub inside: Option<u32>,
+}
+
+/// What `address` states; `None` where it is no map file's path with a place and a guid after it.
+pub fn entity_of_address(address: &str) -> Option<Addressed> {
+    let [entity, guid, inside] = WORDS;
+    let (rest, within) = match address.rsplit_once(inside) {
+        Some((rest, place)) => (rest, Some(place.parse::<u32>().ok()?)),
+        None => (address, None),
+    };
+    let (logical, placed) = rest.rsplit_once(entity)?;
+    let (place, stated) = placed.split_once(guid)?;
+    Some(Addressed {
+        file: logical.to_owned(),
+        place: place.parse().ok()?,
+        guid: stated.parse().ok()?,
+        inside: within,
+    })
+}
+
 /// The node `address` names, as [`name_of`] wrote it.
 pub(crate) fn node_at(index: &Index, address: &str) -> Result<NodeId, WorldError> {
     let unread = || WorldError::Unread {
         what: address.to_owned(),
         why: "it is no map file's path with `entity <place>  guid <guid>` after it".to_owned(),
     };
-    let [entity, guid, inside] = WORDS;
-    let (rest, within) = match address.rsplit_once(inside) {
-        Some((rest, place)) => (rest, Some(place.parse::<u32>().map_err(|_| unread())?)),
-        None => (address, None),
-    };
-    let (logical, placed) = rest.rsplit_once(entity).ok_or_else(unread)?;
-    let (place, stated) = placed.split_once(guid).ok_or_else(unread)?;
-    let place = place.parse::<u32>().map_err(|_| unread())?;
-    stated.parse::<u32>().map_err(|_| unread())?;
+    let stated = entity_of_address(address).ok_or_else(unread)?;
     let maps = linked(index)?.world.maps();
-    let row = maps.iter().position(|map| map.logical == logical);
+    let row = maps.iter().position(|map| map.logical == stated.file);
     let map = MapId(
         row.and_then(|row| u32::try_from(row).ok())
             .ok_or_else(unread)?,
     );
-    Ok(match within {
-        Some(node) => (interior_key(map, place), node),
-        None => (map.key(), place),
+    Ok(match stated.inside {
+        Some(node) => (interior_key(map, stated.place), node),
+        None => (map.key(), stated.place),
     })
 }

@@ -87,6 +87,11 @@ fn held_inside(
 }
 
 impl Open {
+    /// Read the facts of each of `sources` from the session from here on: an operation named it.
+    pub(super) fn named<'a>(&mut self, sources: impl Iterator<Item = &'a str>) {
+        (self.touched).extend(sources.map(|source| (source.to_string(), None)));
+    }
+
     /// Say the entity `index` of the map file `source` again in the facts kept of that file, with the extents the file states, as the session now holds them; false where they cannot be said in place, and the file is then read whole.
     ///
     /// ⚠ Only for an entity that is the same thing somewhere else. Saving a large map file and reading it again is most of what an
@@ -269,6 +274,7 @@ impl AppState {
         }
         self.workbench.show_what_the_map_sessions_hold();
         self.take_back_what_does_not_save(folder, operations, &done)?;
+        self.lay_the_map_session_over_the_world(folder, operations);
         Ok(done)
     }
 

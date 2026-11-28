@@ -74,9 +74,10 @@ mod title;
 
 pub use beside::Beside;
 pub use body::{Body, BOXED_UNDECLARED, BOXED_UNNAMED, WORDS};
-pub use index::{Holding, Linked, RULES};
+pub use index::{linked, Holding, Linked, RULES};
 pub use install::Gta5World;
 pub use models::{Bound, Material, Materials, NoModel, Opened, Outcome, BOX};
+pub use named::{entity_of_address, Addressed, EDIT_LABELS};
 pub use textures::{NoTexture, EMBEDDED};
 pub use title::{Gta5Title, ENHANCED, LEGACY, LEVEL, MODE, MULTIPLAYER, STORY, TITLE};
 

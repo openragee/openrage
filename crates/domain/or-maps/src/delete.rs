@@ -832,8 +832,19 @@ pub fn plan_reaching(
     chosen: &[At],
     beyond: &mut dyn Beyond,
 ) -> Result<(Deletion, Vec<Reached>), Error> {
+    plan_reaching_held(folder, reached, chosen, beyond, &mut |_| None)
+}
+
+/// [`plan_reaching`], with each source `held` gives read as what holds it open leaves it, in place of the file its XML on disk cooks to.
+pub(crate) fn plan_reaching_held(
+    folder: &Path,
+    reached: Vec<Reached>,
+    chosen: &[At],
+    beyond: &mut dyn Beyond,
+    held: &mut dyn FnMut(&str) -> Option<HeldMap>,
+) -> Result<(Deletion, Vec<Reached>), Error> {
     let model = Maps::read(folder)?;
-    let mut files = map_files(folder, &model, &mut |_| None)?;
+    let mut files = map_files(folder, &model, held)?;
     let own = files.len();
     files.extend(reached.into_iter().map(|reached| reached.0));
     let (mut named, mut under): (BTreeSet<u32>, BTreeSet<u32>) = Default::default();

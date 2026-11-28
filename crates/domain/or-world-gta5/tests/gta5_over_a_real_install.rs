@@ -326,7 +326,6 @@ fn the_rules_of_the_kit_that_take_no_built_scene_hold_over_a_real_install() {
         Rule::Lit,
         Rule::ChildNamesParent,
         Rule::HeldMap,
-        Rule::Caps,
     ];
     rules.extend(timed.map(|_| Rule::TimedMap));
     rules.extend(inside.map(|_| Rule::Interior));
@@ -339,6 +338,53 @@ fn the_rules_of_the_kit_that_take_no_built_scene_hold_over_a_real_install() {
             ))
         })
         .collect();
+    // ⚠ The rule of the capabilities wants the title's edit store beside the world, which the
+    // registry's crate names and this one cannot: what it asks of the ground and of the
+    // placement rows is asked here of the world itself.
+    {
+        let (world, index, _, _) = opened(
+            &fixture.world,
+            fixture.executable.as_deref().expect("an executable"),
+        );
+        let probe = or_world::collision::GroundProbe {
+            max_rise: 0.0,
+            max_drop: 20.0,
+            max_slope: slope,
+        };
+        let mut worker = or_world::contract::Worker::new();
+        let at = fixture.scene.ground.at;
+        let under = world.ground(&index, at, &probe, &mut worker);
+        let stands = under
+            .as_ref()
+            .ok()
+            .and_then(|hit| hit.as_ref())
+            .map(|hit| hit.position.z);
+        if !stands.is_some_and(|z| (z - top).abs() <= 1e-2) {
+            broken.push(format!(
+                "the ground under {at} stands at {top}, and the world answers {under:?}"
+            ));
+        }
+        let down = world.ray(&index, at, Vec3::NEG_Z, 20.0, &mut worker);
+        let met = down
+            .as_ref()
+            .ok()
+            .and_then(|hit| hit.as_ref())
+            .map(|hit| hit.position.z);
+        if !met.is_some_and(|z| (z - top).abs() <= 1e-2) {
+            broken.push(format!(
+                "a ray down from {at} meets the ground at {top}, and the world answers {down:?}"
+            ));
+        }
+        let mut rows = Vec::new();
+        let child_row = index.named(child.name).expect("the child map's row");
+        match world.indexer().placements(&index, child_row, &mut rows) {
+            Ok(()) if rows.len() == places => {}
+            other => broken.push(format!(
+                "the child map places {places}, and the world gives {} placement row(s): {other:?}",
+                rows.len()
+            )),
+        }
+    }
     // ⚠ The rule of the kept index starts from no kept file, so it builds the index of the
     // install afresh in a folder of its own, which is removed.
     let fresh = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a scratch folder");

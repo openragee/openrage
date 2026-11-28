@@ -12,6 +12,14 @@ const CTRL_SHIFT: ShortcutMods = ShortcutMods::ctrl_shift();
 /// The undo, or the redo, of the task screen on show where its row names one: Edit ▸ Undo and Redo are that command while the screen is on screen, so their keys take back what was just done there.
 fn of_the_screen(state: &AppState, undo: bool) -> Option<&'static Spec> {
     state.project_path.as_ref()?;
+    // The World screen's edits are steps of the maps' stack, as the Map screen's are.
+    if state.active_workspace == crate::ui::dock::Workspace::World {
+        return spec(if undo {
+            Action::UndoMaps
+        } else {
+            Action::RedoMaps
+        });
+    }
     let screen = crate::ui::task_screens::of_workspace_alone(state.active_workspace)?;
     let (back, forth) = screen.undo?;
     spec(if undo { back } else { forth })

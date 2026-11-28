@@ -18831,3 +18831,52 @@ msgstr "移除它们"
 
 msgid "Install"
 msgstr "安装"
+
+msgid "A project is needed to change the world: open or make one first"
+msgstr "更改世界需要一个项目：请先打开或新建一个"
+
+msgid "The world names what is selected in a way no edit reads: {address}"
+msgstr "世界对所选对象的称呼方式无法被任何编辑读取：{address}"
+
+msgid "An object inside an interior is placed by the interior's type file, which the World screen does not change yet"
+msgstr "内景中的对象由内景的类型文件放置，世界界面暂时无法更改它"
+
+msgid "{file} changed since this object was selected, so nothing was changed: click the object again"
+msgstr "选中此对象后 {file} 已更改，因此未作任何更改：请再次点击该对象"
+
+msgid "Moved {name}"
+msgstr "已移动 {name}"
+
+msgid "{map} is now a map of this project"
+msgstr "{map} 现在是此项目的地图"
+
+msgid "Where the object stands, in metres: Enter moves it there, as one step of Undo"
+msgstr "对象所在位置（米）：按 Enter 将其移到该处，作为撤销的一步"
+
+msgid "How the object is turned, in degrees about each axis: Enter turns it so, as one step of Undo"
+msgstr "对象的旋转（绕各轴的角度）：按 Enter 将其如此旋转，作为撤销的一步"
+
+msgid "Takes the object out of its map in the project, with the far models that stood for it alone, as one step of Undo"
+msgstr "将对象从项目中它的地图里取出，连同只代表它的远景模型，作为撤销的一步"
+
+msgid "A project is needed to change the world: a change goes into a project's maps, and the game's own files are never written"
+msgstr "更改世界需要一个项目：更改会进入项目的地图，游戏自身的文件绝不会被写入"
+
+msgid "Place an object"
+msgstr "放置对象"
+
+msgid "Delete an object with its far models"
+msgstr "删除对象及其远景模型"
+
+msgid "Take a change of a map back or make it again"
+msgstr "撤销或重做对地图的一次更改"
+
+msgid "Deleted {name}"
+msgid_plural "Deleted {name} with its far models: {count} objects"
+msgstr[0] "已删除 {name}"
+msgstr[1] "已删除 {name} 及其远景模型：共 {count} 个对象"
+
+msgid "{count} map of the game is now a map of this project"
+msgid_plural "{count} maps of the game are now maps of this project"
+msgstr[0] "游戏的 {count} 个地图现在是此项目的地图"
+msgstr[1] "游戏的 {count} 个地图现在是此项目的地图"

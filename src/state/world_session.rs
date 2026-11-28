@@ -13,7 +13,10 @@ use std::sync::Arc;
 
 use or_renderer::FlyCamera;
 use or_world::caps::WorldCaps;
-use or_world::model::{AssetKey, FrameFacts, Instances, Texture, TextureAsk, WaterQuad};
+use or_world::contract::{MapBody, WorldInstall};
+use or_world::model::{
+    AssetKey, FrameFacts, Index, Instances, MapId, Texture, TextureAsk, WaterQuad,
+};
 use or_world::pick::{Picked, Ray};
 use or_world::sentence::Sentence;
 use or_world::slots::{OptionId, OptionKind, OptionValue, WeatherKind};
@@ -211,7 +214,18 @@ pub trait WorldSession {
     fn pick_pending(&self) -> bool {
         false
     }
+    /// The opened world and its index, for an edit store to read; `None` until it is open and for a session that lends none.
+    fn opened(&self) -> Option<Opened> {
+        None
+    }
+    /// Draw each map of `bodies` as the body given for it in place of the install's, or as the install's again where none is given.
+    fn lay(&mut self, _bodies: Vec<(MapId, Option<Arc<dyn MapBody>>)>) {}
+    /// Say again what is picked, as the next selection draws it: an edit moved it or what stands for it.
+    fn pick_again(&mut self) {}
 }
+
+/// An opened world with the index its maps are rows of.
+pub type Opened = (Arc<dyn WorldInstall>, Arc<Index>);
 
 /// The ray from `camera` through the place `across` and `down` a view of `aspect`, each from 0 at the left and the top to 1; `None` where the camera states no view.
 pub fn ray_through(camera: &FlyCamera, aspect: f32, across: f32, down: f32) -> Option<Ray> {
@@ -229,6 +243,10 @@ pub struct Held {
     /// What a person chose at open for each game, kept while the app runs.
     pub options: Vec<(Game, Vec<(OptionId, OptionValue)>)>,
     pub opened: u64,
+    /// The session, by its count, and the project whose maps were last laid over its world.
+    pub laid_for: Option<(u64, Option<PathBuf>)>,
+    /// The maps a body of a project is laid over.
+    pub laid: Vec<MapId>,
 }
 
 impl Held {

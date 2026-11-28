@@ -19,7 +19,8 @@ use or_job::{Cancel, Progress};
 use or_renderer::FlyCamera;
 use or_world::caps::{Capability, WorldCaps};
 use or_world::contract::{
-    Keys, Opening, Refused, Worker, WorldError, WorldIndexer, WorldInstall, WorldSpec, WorldTitle,
+    Address, Applied, Base, EditError, EditSession, Envelope, Guard, Keys, MapBody, Opening,
+    Refused, Worker, WorldError, WorldIndexer, WorldSpec, WorldTitle, Written,
 };
 use or_world::driver::Driver;
 use or_world::kept::{self, Section};
@@ -36,8 +37,8 @@ use or_world::streaming::{NodeId, NodeState};
 
 use super::mesh::{arrived, ArrivedModel};
 use super::{
-    Kind, Picking, Reason, Selection, Standing, Undrawn, Unread, Waiting, WorldFeed, WorldKey,
-    WorldSession,
+    Kind, Opened, Picking, Reason, Selection, Standing, Undrawn, Unread, Waiting, WorldFeed,
+    WorldKey, WorldSession,
 };
 use crate::state::prefs::Prefs;
 
@@ -51,6 +52,8 @@ const QUEUED: usize = 256;
 const INTERIORS_A_TURN: usize = 2;
 /// How long the thread sleeps between turns while something is on its way, and while nothing is.
 const TURN: (Duration, Duration) = (Duration::from_millis(12), Duration::from_millis(120));
+/// How many turns a pick waits to be said again before it stays as it was said.
+const AGAIN_TURNS: u32 = 400;
 /// The weather a session streams under where its title names none.
 const NO_WEATHER: u64 = 0;
 /// The model of GTA V's stand-in box and any title's like it is asked of no reader: the plain pass draws no stand-in.
@@ -97,6 +100,35 @@ enum PickAsk {
     Along(Ray),
     /// To let go of what was picked.
     Clear,
+    /// What is picked said again, once a selection draws it.
+    Again,
+}
+
+/// The bodies an edit made, which the driver takes in place of the install's.
+// ⚠ Only `body` is asked of it: the store that applies and writes is the project's, on the thread that draws.
+#[derive(Default)]
+struct Laid(HashMap<MapId, Arc<dyn MapBody>>);
+
+impl EditSession for Laid {
+    fn guard(&self, _at: &Address) -> Guard {
+        Guard::Unwritten(0)
+    }
+
+    fn apply(&mut self, op: &Envelope) -> Result<Applied, EditError> {
+        Err(EditError::NoSuchOperation(op.kind))
+    }
+
+    fn body(&self, map: MapId) -> Option<Arc<dyn MapBody>> {
+        self.0.get(&map).cloned()
+    }
+
+    fn flush(&mut self) -> Result<Vec<Written>, EditError> {
+        Ok(Vec::new())
+    }
+
+    fn base(&self, _at: &Address) -> Option<Base> {
+        None
+    }
 }
 
 /// What the frames and the thread hand each other.
@@ -107,6 +139,10 @@ struct State {
     /// A click was asked and is not answered yet.
     pick_open: bool,
     picking: Picking,
+    /// The world and its index, once open.
+    opened: Option<Opened>,
+    /// The bodies an edit made since the thread last took them, `None` for a map the install's body stands for again.
+    laid: Vec<(MapId, Option<Arc<dyn MapBody>>)>,
     /// Where the camera stands and its vertical field of view; `None` until a frame was drawn.
     eye: Option<(Vec3, f32)>,
     hour: f32,
@@ -185,6 +221,7 @@ pub struct DrivenSession {
     selection: Option<Arc<Selection>>,
     picking: Picking,
     pick_open: bool,
+    opened: Option<Opened>,
 }
 
 /// A number no other session of the process bears.
@@ -221,6 +258,8 @@ impl DrivenSession {
                 pick_ask: None,
                 pick_open: false,
                 picking: Picking::Nothing,
+                opened: None,
+                laid: Vec::new(),
                 eye: None,
                 hour: 12.0,
                 weather: None,
@@ -269,6 +308,7 @@ impl DrivenSession {
             selection: None,
             picking: Picking::Nothing,
             pick_open: false,
+            opened: None,
         }
     }
 
@@ -349,6 +389,9 @@ impl WorldSession for DrivenSession {
         self.selection.clone_from(&state.selection);
         self.picking.clone_from(&state.picking);
         self.pick_open = state.pick_open;
+        if self.opened.is_none() {
+            self.opened.clone_from(&state.opened);
+        }
         drop(state);
         if moved {
             self.shared.woken.notify_all();
@@ -436,6 +479,26 @@ impl WorldSession for DrivenSession {
 
     fn pick_pending(&self) -> bool {
         self.pick_open
+    }
+
+    fn opened(&self) -> Option<Opened> {
+        self.opened.clone()
+    }
+
+    fn lay(&mut self, bodies: Vec<(MapId, Option<Arc<dyn MapBody>>)>) {
+        self.shared.state().laid.extend(bodies);
+        self.shared.woken.notify_all();
+    }
+
+    fn pick_again(&mut self) {
+        if self.picking.picked().is_none() {
+            return;
+        }
+        self.pick_open = true;
+        let mut state = self.shared.state();
+        (state.pick_ask, state.pick_open) = (Some(PickAsk::Again), true);
+        drop(state);
+        self.shared.woken.notify_all();
     }
 }
 
@@ -527,8 +590,6 @@ struct Unfed;
 impl Feed for Unfed {
     fn set(&mut self, _name: FeedName<'_>, _value: &[f32]) {}
 }
-
-type Opened = (Arc<dyn WorldInstall>, Arc<Index>);
 
 /// Open `spec` through `title` and take its index from the kept file under `config`.
 fn open(
@@ -669,6 +730,7 @@ fn run(
         let mut state = shared.state();
         (state.standing, state.caps) = (Standing::Open, install.caps());
         (state.weathers, state.water) = (weathers, water);
+        state.opened = Some((Arc::clone(&install), Arc::clone(&index)));
     }
     let maps = {
         let (install, index) = (Arc::clone(&install), Arc::clone(&index));
@@ -735,11 +797,26 @@ fn run(
     let mut texture_asks: Vec<(f32, TextureAsk)> = Vec::new();
     let (mut version, mut last) = (0u64, None::<Instances>);
     let mut undrawn = Undrawn::default();
+    let mut laid = Laid::default();
+    // What is picked and is to be said again once a selection draws it.
+    let mut again: Option<(pick::Picked, u32)> = None;
     loop {
         let (eye, hour, weather, told, asks) = {
             let mut state = shared.state();
             if state.stop {
                 return;
+            }
+            for (map, body) in std::mem::take(&mut state.laid) {
+                match body {
+                    Some(body) => laid.0.insert(map, body),
+                    None => laid.0.remove(&map),
+                };
+            }
+            // ⚠ Taken with the bodies laid and never later in a turn: asked while a turn runs, it would be answered from
+            // a selection made before the edit that asked it reached the forest.
+            if matches!(state.pick_ask, Some(PickAsk::Again)) {
+                state.pick_ask = None;
+                again = state.picking.picked().cloned().map(|was| (was, 0));
             }
             let told = std::mem::take(&mut state.told);
             let weather = state.weather.or(first_weather).unwrap_or(NO_WEATHER);
@@ -763,7 +840,7 @@ fn run(
         let moment = Moment { hour, weather };
         let view = policy.view(eye, Vec3::ZERO, fov_y);
 
-        let wanted = driver.want(&view, &moment, &switched, None);
+        let wanted = driver.want(&view, &moment, &switched, Some(&laid));
         maps.want(
             (wanted.iter().enumerate())
                 .map(|(rank, map)| (rank as f32, *map))
@@ -864,10 +941,52 @@ fn run(
         }
 
         // ⚠ Against this turn's selection and the models the device holds: what a frame does not draw is not met.
-        let asked = shared.state().pick_ask.take();
-        let answer = asked.map(|asked| match asked {
-            PickAsk::Clear => Picking::Nothing,
-            PickAsk::Along(ray) => {
+        let asked = {
+            let mut state = shared.state();
+            // What is to be said again waits for the next turn's start.
+            match state.pick_ask {
+                Some(PickAsk::Again) | None => None,
+                Some(_) => {
+                    again = None;
+                    state.pick_ask.take()
+                }
+            }
+        };
+        // ⚠ Answered only once the node draws again: a map an edit changed enters the forest afresh, and its nodes draw a turn or more later.
+        let said_again = again.as_mut().and_then(|(was, turns)| {
+            *turns += 1;
+            let at = (selected.instances.node.iter()).position(|node| *node == was.node);
+            let said = at.and_then(|at| {
+                let met = pick::Met {
+                    at,
+                    node: was.node,
+                    distance: was.distance,
+                    by: was.by,
+                };
+                pick::describe(&driver, &selected.instances, &met).ok()
+            });
+            // ⚠ Another entity stands at that place once an edit took one out before it or put one back: it is not what was picked.
+            if said
+                .as_ref()
+                .is_some_and(|now| now.name.address != was.name.address)
+            {
+                return Some(None);
+            }
+            let said = said.map(Some);
+            // What no selection draws within the turns waited stays as it was last said.
+            said.or_else(|| (*turns >= AGAIN_TURNS).then(|| Some(was.clone())))
+        });
+        if said_again.is_some() {
+            again = None;
+        }
+        let answer = said_again.map(|picked| match picked {
+            Some(picked) => Picking::Picked(Arc::new(picked)),
+            None => Picking::Nothing,
+        });
+        let answer = answer.or(asked.and_then(|asked| match asked {
+            PickAsk::Again => None,
+            PickAsk::Clear => Some(Picking::Nothing),
+            PickAsk::Along(ray) => Some({
                 let shaped = |model: AssetKey| match (ready.get(&model), shapes.get(&model)) {
                     (Some(NodeState::Ready), Some(shape)) => Shaped::Mesh(shape),
                     _ => Shaped::Unseen,
@@ -881,8 +1000,8 @@ fn run(
                         Err(why) => Picking::Missed(Reason::Told(why.to_string())),
                     },
                 }
-            }
-        });
+            }),
+        }));
 
         let changed = last.as_ref() != Some(&selected.instances);
         if changed {
@@ -896,7 +1015,7 @@ fn run(
             textures: texture_asks.len(),
         };
         let facts = install.look().frame(&moment, &mut Unfed);
-        let busy = waiting.any() || selected.fading || changed;
+        let busy = waiting.any() || selected.fading || changed || again.is_some();
         let mut state = shared.state();
         if changed {
             state.selection = Some(Arc::new(Selection {

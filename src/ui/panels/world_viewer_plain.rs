@@ -15,9 +15,11 @@ use super::log::grouped;
 use super::world_viewer::{keys, whole_window, Capture, Pose, CLEAN, VIEW_MIN};
 use crate::render::RenderBridge;
 use crate::state::prefs::Game;
+use crate::state::workbench::{pose_of_picked, NoWorldEdit};
 use crate::state::world_session::{ray_through, Kind, Picking, Standing, Undrawn, Unread, Waiting};
 use crate::state::AppState;
 use crate::ui::accessible_name::named;
+use crate::ui::commands::{self, Action};
 use crate::ui::panels::settings::SettingsCategory;
 use crate::ui::theme;
 
@@ -82,6 +84,65 @@ pub struct Fields {
     /// The game the options below are being chosen for.
     of: Option<Game>,
     options: Vec<(OptionId, OptionValue)>,
+    /// The pose being typed for what is selected.
+    typed: Option<Typed>,
+}
+
+/// The position and the turn typed for a selection, until they are applied or the selection stands elsewhere.
+#[derive(Debug, Clone, PartialEq)]
+struct Typed {
+    /// The address of what they are typed for, and where it stood when they were read from it.
+    of: (String, [f32; 6]),
+    position: [f32; 3],
+    /// Degrees about X, Y and Z, as the Selection section says the rotation.
+    turn: [f32; 3],
+}
+
+/// The rotation of `picked` as degrees about X, Y and Z, the turn about Z applied last: what the section says and what its fields take.
+fn turn_of(rotation: glam::Quat) -> [f32; 3] {
+    let (z, y, x) = rotation.to_euler(glam::EulerRot::ZYX);
+    [x.to_degrees(), y.to_degrees(), z.to_degrees()]
+}
+
+/// The rotation [`turn_of`] says as `degrees`.
+fn rotation_of([x, y, z]: [f32; 3]) -> glam::Quat {
+    let turned = glam::Quat::from_euler(
+        glam::EulerRot::ZYX,
+        z.to_radians(),
+        y.to_radians(),
+        x.to_radians(),
+    );
+    turned.normalize()
+}
+
+impl Typed {
+    /// The fields as `picked` stands.
+    fn read(picked: &Picked) -> Self {
+        let pose = pose_of_picked(picked);
+        let (position, turn) = (pose.position.to_array(), turn_of(pose.rotation));
+        let stood = [
+            position[0],
+            position[1],
+            position[2],
+            turn[0],
+            turn[1],
+            turn[2],
+        ];
+        Self {
+            of: (picked.name.address.clone(), stood),
+            position,
+            turn,
+        }
+    }
+
+    /// The pose typed, with the scales `picked` has.
+    fn pose(&self, picked: &Picked) -> or_world::transform::Pose {
+        or_world::transform::Pose {
+            position: Vec3::from_array(self.position),
+            rotation: rotation_of(self.turn),
+            ..pose_of_picked(picked)
+        }
+    }
 }
 
 impl crate::ui::panel_state::PanelState for Fields {
@@ -261,10 +322,100 @@ enum Asked {
     Copy(String, String),
     /// The camera moved to look at what is picked.
     Look,
+    /// What is picked stood elsewhere, turned as it is.
+    Move(Vec3),
+    /// What is picked stood at a pose.
+    Place(or_world::transform::Pose),
+    /// What is picked taken out of its map.
+    Delete,
+    /// A command of the app, which makes or opens a project.
+    Run(Action),
 }
 
-/// The Selection section: what is picked with its buttons, or why nothing is.
-fn selection(ui: &mut egui::Ui, picking: &Picking) -> Option<Asked> {
+/// The fields that move what is picked and the button that deletes it, greyed with the reason where `refused` gives one.
+fn change(
+    ui: &mut egui::Ui,
+    picked: &Picked,
+    refused: Option<&NoWorldEdit>,
+    typed: &mut Option<Typed>,
+) -> Option<Asked> {
+    let read = Typed::read(picked);
+    // What is selected is another thing, or stands elsewhere than when the fields were read: an edit or an Undo moved it.
+    let fields = match typed {
+        Some(fields) if fields.of == read.of => fields,
+        _ => typed.insert(read),
+    };
+    let mut asked = None;
+    let mut entered = false;
+    ui.add_enabled_ui(refused.is_none(), |ui| {
+        let mut row = |ui: &mut egui::Ui, label: &str, hint: &str, values: &mut [f32; 3], speed: f64| {
+            ui.horizontal(|ui| {
+                ui.label(label);
+                for (value, axis) in values.iter_mut().zip(["X", "Y", "Z"]) {
+                    let field = ui.add(egui::DragValue::new(value).speed(speed).prefix(format!("{axis} ")));
+                    let field = named(field, &format!("{hint} ({axis})"));
+                    let by_key = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    entered |= by_key || field.drag_stopped();
+                }
+            });
+        };
+        row(
+            ui,
+            tr!("Position"),
+            tr!("Where the object stands, in metres: Enter moves it there, as one step of Undo"),
+            &mut fields.position,
+            0.05,
+        );
+        row(
+            ui,
+            tr!("Turn"),
+            tr!("How the object is turned, in degrees about each axis: Enter turns it so, as one step of Undo"),
+            &mut fields.turn,
+            0.5,
+        );
+        let delete = ui.button(tr!("Delete")).on_hover_text(tr!(
+            "Takes the object out of its map in the project, with the far models that stood for it alone, as one step of Undo"
+        ));
+        if delete.clicked() {
+            asked = Some(Asked::Delete);
+        }
+    });
+    let stood = Typed::read(picked);
+    if entered && fields.turn != stood.turn {
+        asked = Some(Asked::Place(fields.pose(picked)));
+    } else if entered && fields.position != stood.position {
+        asked = Some(Asked::Move(Vec3::from_array(fields.position)));
+    }
+    match refused {
+        Some(NoWorldEdit::NoProject) => {
+            warned(
+                ui,
+                tr!("A project is needed to change the world: a change goes into a project's maps, and the game's own files are never written"),
+            );
+            ui.horizontal_wrapped(|ui| {
+                for action in [Action::NewProject, Action::OpenProject] {
+                    let Some(command) = commands::spec(action) else {
+                        continue;
+                    };
+                    if ui.button(crate::i18n::tr(command.label)).clicked() {
+                        asked = Some(Asked::Run(action));
+                    }
+                }
+            });
+        }
+        Some(NoWorldEdit::Said(why)) => warned(ui, why),
+        None => {}
+    }
+    asked
+}
+
+/// The Selection section: what is picked with its buttons, or why nothing is; `edits` is why it cannot be changed, for a world that states an edit store.
+fn selection(
+    ui: &mut egui::Ui,
+    picking: &Picking,
+    edits: Option<Option<&NoWorldEdit>>,
+    typed: &mut Option<Typed>,
+) -> Option<Asked> {
     ui.strong(tr!("Selection"));
     let picked = match picking {
         Picking::Picked(picked) => picked,
@@ -313,11 +464,23 @@ fn selection(ui: &mut egui::Ui, picking: &Picking) -> Option<Asked> {
             asked = Some(Asked::Look);
         }
     });
+    if let Some(refused) = edits {
+        asked = change(ui, picked, refused, typed).or(asked);
+    }
     asked
 }
 
 /// The view: the world through the fly camera.
 pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderBridge>) {
+    state.world_follows_the_project();
+    // The Undo or the Redo pressed this frame, by the keys a person bound to them.
+    let keyed = ui.input(|i| {
+        i.events.iter().find_map(|event| {
+            let press = crate::ui::shortcuts::press_of_event(event)?;
+            crate::ui::shortcuts::action_for(press.mods, press.typed, &state.prefs)
+                .filter(|action| matches!(action, Action::Undo | Action::Redo))
+        })
+    });
     let held = state.panels.get::<Capture>();
     let was_clean = held.clean;
     // A clean frame draws no control, so Escape is the way back from it.
@@ -346,6 +509,7 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     if response.clicked() || response.drag_started() {
         response.request_focus();
     }
+    let focused = response.has_focus();
     let mut camera = session.camera();
     if response.dragged() {
         let by = response.drag_delta();
@@ -372,7 +536,9 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
         // ⚠ The arrows are the camera's: without the lock egui moves the keyboard to the widget beside the view.
         crate::ui::focus_ring::reads_typed_text(ui.ctx(), response.id);
         let (along, across, up, fast) = keys(ui);
-        if (along, across, up) != (0.0, 0.0, 0.0) {
+        // A letter held with the key of a command is that command's, not a step of the camera.
+        let commanding = ui.input(|i| i.modifiers.command);
+        if !commanding && (along, across, up) != (0.0, 0.0, 0.0) {
             let dt = ui.input(|i| i.stable_dt).min(0.1);
             camera.fly(along, across, up, fast, dt);
             moving = true;
@@ -428,6 +594,11 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
             painter.rect_filled(rect, 0.0, theme::BG_L2);
         }
     }
+    // ⚠ The view holds the keyboard for the keys that fly, and the window leaves the keys of Undo and Redo to whatever holds it:
+    // pressed while the view holds it, they are run here.
+    if let (true, Some(action)) = (focused, keyed) {
+        commands::run_action(state, ui.ctx(), action);
+    }
     if clean {
         return;
     }
@@ -476,6 +647,8 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
         (session.weathers(), session.weather(), session.undrawn());
     let picking = session.picking();
     let opened_with = session.key().options.clone();
+    let refused = state.world_edit_refused();
+    let edits = caps.has(Capability::Edits).then_some(refused.as_ref());
     let fields = state.panels.get::<Fields>();
     if fields.of != Some(game) {
         (fields.of, fields.options) = (Some(game), opened_with.clone());
@@ -546,7 +719,9 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                         said(ui, &Pose::of(&camera).line());
                     });
                 }
-                Section::Selection => asked = selection(ui, &picking),
+                Section::Selection => {
+                    asked = selection(ui, &picking, edits, &mut fields.typed);
+                }
                 Section::Options => {
                     ui.strong(tr!("Options"));
                     for kind in &kinds {
@@ -658,6 +833,22 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
             false
         }
         Some(Asked::Look) => true,
+        Some(Asked::Move(to)) => {
+            state.move_world_selection(to);
+            false
+        }
+        Some(Asked::Place(pose)) => {
+            state.place_world_selection(pose);
+            false
+        }
+        Some(Asked::Delete) => {
+            state.delete_world_selection();
+            false
+        }
+        Some(Asked::Run(action)) => {
+            commands::run_action(state, ui.ctx(), action);
+            false
+        }
         None => false,
     };
     let Some(session) = state.world_session() else {
@@ -820,6 +1011,24 @@ mod tests {
         for bad in ["", "1 2", "1 2 three", "1 2 3 4", "north of the pier"] {
             assert!(place_of(bad, &pose()).is_err(), "`{bad}` should be refused");
         }
+    }
+
+    #[test]
+    fn the_turn_fields_say_a_rotation_as_the_section_says_it_and_read_back_as_that_rotation() {
+        let rotation = glam::Quat::from_euler(glam::EulerRot::ZYX, -1.14, 0.0686, -0.0426);
+        let [x, y, z] = turn_of(rotation);
+        // The section's own line reads the same three angles, in that order.
+        let (said_z, said_y, said_x) = rotation.to_euler(glam::EulerRot::ZYX);
+        assert_eq!([x, y, z], [said_x, said_y, said_z].map(f32::to_degrees));
+        assert!((z + 65.317).abs() < 1e-2, "{z}");
+        let back = rotation_of([x, y, z]);
+        assert!(
+            back.dot(rotation).abs() > 1.0 - 1e-6,
+            "{back} is not {rotation}"
+        );
+        // A turn typed about Z alone turns about Z alone.
+        let quarter = rotation_of([0.0, 0.0, 90.0]);
+        assert!((quarter * Vec3::X).distance(Vec3::Y) < 1e-5);
     }
 
     #[test]

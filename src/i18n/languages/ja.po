@@ -18831,3 +18831,52 @@ msgstr "取り除く"
 
 msgid "Install"
 msgstr "インストール"
+
+msgid "A project is needed to change the world: open or make one first"
+msgstr "ワールドを変更するにはプロジェクトが必要です: 先にプロジェクトを開くか作成してください"
+
+msgid "The world names what is selected in a way no edit reads: {address}"
+msgstr "ワールドは選択したものを、編集で読み取れない形で示しています: {address}"
+
+msgid "An object inside an interior is placed by the interior's type file, which the World screen does not change yet"
+msgstr "インテリア内のオブジェクトはインテリアのタイプファイルが配置しており、ワールド画面ではまだ変更できません"
+
+msgid "{file} changed since this object was selected, so nothing was changed: click the object again"
+msgstr "このオブジェクトを選択してから {file} が変更されたため、何も変更しませんでした: もう一度オブジェクトをクリックしてください"
+
+msgid "Moved {name}"
+msgstr "{name} を移動しました"
+
+msgid "{map} is now a map of this project"
+msgstr "{map} はこのプロジェクトのマップになりました"
+
+msgid "Where the object stands, in metres: Enter moves it there, as one step of Undo"
+msgstr "オブジェクトの位置 (メートル): Enter でそこへ移動し、元に戻すの 1 ステップになります"
+
+msgid "How the object is turned, in degrees about each axis: Enter turns it so, as one step of Undo"
+msgstr "オブジェクトの向き (各軸まわりの度数): Enter でその向きにし、元に戻すの 1 ステップになります"
+
+msgid "Takes the object out of its map in the project, with the far models that stood for it alone, as one step of Undo"
+msgstr "プロジェクト内のマップからオブジェクトを取り除きます。そのオブジェクトだけを表していた遠景モデルも一緒に、元に戻すの 1 ステップで取り除きます"
+
+msgid "A project is needed to change the world: a change goes into a project's maps, and the game's own files are never written"
+msgstr "ワールドを変更するにはプロジェクトが必要です: 変更はプロジェクトのマップに入り、ゲーム自体のファイルには決して書き込みません"
+
+msgid "Place an object"
+msgstr "オブジェクトを配置"
+
+msgid "Delete an object with its far models"
+msgstr "オブジェクトを遠景モデルごと削除"
+
+msgid "Take a change of a map back or make it again"
+msgstr "マップの変更を取り消す、またはやり直す"
+
+msgid "Deleted {name}"
+msgid_plural "Deleted {name} with its far models: {count} objects"
+msgstr[0] "{name} を削除しました"
+msgstr[1] "{name} を遠景モデルごと削除しました: オブジェクト {count} 個"
+
+msgid "{count} map of the game is now a map of this project"
+msgid_plural "{count} maps of the game are now maps of this project"
+msgstr[0] "ゲームのマップ {count} 個がこのプロジェクトのマップになりました"
+msgstr[1] "ゲームのマップ {count} 個がこのプロジェクトのマップになりました"

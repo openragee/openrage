@@ -49,7 +49,49 @@ The click is answered on the session's thread, against the triangles of the leve
 each model is drawn at, so a click through a gap between the meshes of a model selects what
 stands behind. ⚠ A triangle is met whatever its texture cuts away, so a click on the clear part
 of a leaf or a fence card selects that leaf or fence. ⚠ A thing whose model is not on the device
-yet is not drawn, and is not selected. Nothing selected can be moved or deleted yet.
+yet is not drawn, and is not selected.
+
+## Moving and deleting a thing
+
+With a project open, the Selection section moves what is selected and deletes it. The change goes
+into the project's maps and never into the game's files.
+
+| Control | What it does |
+|---|---|
+| Position | three numbers, in metres. Enter, or the end of a drag on a number, stands the object there with the turn and the scales its map file states |
+| Turn | three numbers, in degrees about X, Y and Z. Enter, or the end of a drag, turns it so |
+| Delete | takes the object out of its map, with each far model that stood for it alone; a far model that still stands for another object stays and counts one fewer |
+
+- **The first change of a map imports it.** The game's map file becomes a source of the project's
+  first maps content, which keeps the game's file as its base, and a toast names the map. The
+  import is written at once and is a step of the project's History, which Undo import takes back.
+- **A change is one step of Undo.** On the World screen the keys of Edit ▸ Undo and Redo reach
+  the same stack as the Map screen's, also while the view holds the keyboard for the keys that
+  fly, and a toast says what was moved or deleted, with how many objects a deletion took. The view draws the change at once, and what the Map screen does to the
+  same map shows in the view too.
+- **It is written when the project is saved.** Until then the source holds the game's file, and
+  Problems says the source has unsaved changes. Once saved, `openrage-cli maps changes` lists
+  that move or that deletion against the game's file.
+- **A selection the map changed under is refused.** Where another entity now stands at the
+  selected one's place in its file, nothing is changed and a toast asks for the object to be
+  clicked again; the selection is let go when an Undo or a Redo removes what it named.
+
+A world opened while a project is open draws the project's maps in place of the game's: each
+source of its first maps content that cooks to a map the install loads. ⚠ Every such source is
+read on the frame the world opens, which a large project will feel.
+
+With no project open the controls are greyed, a line says a project is needed, and **New
+project…** and **Open project…** start one. A project with no maps content of its own says so.
+
+⚠ Undo of a first change puts the object back and leaves the map in the project, holding the
+game's file again. ⚠ A map file that is not the copy the install loads is refused by name. ⚠ Where
+two map files place the same object and both stream, a change is made to the one the Selection
+names first, and the other still draws the object at its old place: at the street camera of the
+shots script a palm moved ten metres up still stands where it stood, drawn by the base game's
+copy of the heist pack's map, and is gone only once both are deleted
+([what it does not do yet](#what-it-does-not-do-yet)). ⚠ An object
+inside an interior is refused: its interior's type file places it. ⚠ What the object collides
+with stays where it was, since its collision is in another file.
 
 ## The panel
 
@@ -61,7 +103,7 @@ title's options, and none of GTA VI's own:
 | What stands in the way | the index being read with its progress, or why the world did not open | the world is not open |
 | Hour | the hour of the day: a map placed for some hours streams inside them, a model its type file states hours for is drawn inside them, and the sun stands where the hour puts it, in the south at noon | the world is open |
 | Go to | puts the camera at `X Y Z` in metres, keeping where it looks, or at a pasted camera line; the camera's own line is shown below to copy | the world is open |
-| Selection | what a click selected, with its buttons, or why nothing is selected ([selecting a thing](#selecting-a-thing)) | the world names what a pick meets |
+| Selection | what a click selected, with its buttons, or why nothing is selected ([selecting a thing](#selecting-a-thing)); where the world states an edit store, the fields that move it and the button that deletes it ([moving and deleting a thing](#moving-and-deleting-a-thing)) | the world names what a pick meets |
 | Options | the title's choices at open: for GTA V the DLC pack the mount stops at, by the name `dlclist.xml` gives it, and the map as the story or as multiplayer has it, the story's where none is chosen. **Open the world with these** opens it again | the title states an option |
 | Streaming | instances in view and draws, models and textures on the device with their megabytes, what is waited for, and how many things placed with no model named and how many instance lists in range are not drawn | the world is open |
 | Weather | the weather the world is looked at under, by the game's own word for it, or its number where a map names a weather no word is known for: a map placed for some weathers streams under them alone. A world opens on a clear day | the world states a weather gate |
@@ -131,7 +173,12 @@ noon (a street, the city from height, open country, the coast, low over the sea 
 and shoots and dumps each; its head says how it is run. It judges nothing: the shots are looked
 at. A dump also names the weather, the sheets of water and what is not drawn.
 `scripts/shots/gta5_world_pick.shots` stands at the street camera with the panel open, clicks two
-places of the view, and shoots and dumps each selection.
+places of the view, and shoots and dumps each selection. `world shift DX DY DZ` moves what is
+selected by that many metres and `world delete` deletes it, both in the project a `project FILE`
+step opened; `key z ctrl` is Undo. `scripts/shots/gta5_world_edit.shots` selects a prop at the
+street camera, moves it ten metres up, takes the move back, and deletes it and then the copy a
+second map file places, with a shot and a dump of each; its project is a scratch folder its
+head says how to make.
 
 ## What it does not do yet
 
@@ -149,10 +196,10 @@ places of the view, and shoots and dumps each selection.
   room or portal hides any.
 - **Textures of other formats.** A texture stored any other way (luminance alone, a wider or a
   floating format) is not read, and its surface is drawn grey; the panel counts them.
-- **Editing.** A thing can be selected and nothing can be moved, turned or deleted: the screen
-  is read only. No outline, no selection of several things, and no selection of a grass or prop
-  batch, which is not laid out. ⚠ The tint multiplies a surface's colour, so it shows little on a
-  dark surface.
+- **Editing beyond a move and a deletion.** No manipulator is drawn in the view, no arrow key
+  nudges, nothing is added, copied or scaled, and an object of an interior is refused. No
+  outline, no selection of several things, and no selection of a grass or prop batch, which is
+  not laid out. ⚠ The tint multiplies a surface's colour, so it shows little on a dark surface.
 - **Maps a script asks for.** A map held back until a script asks is not streamed and cannot be
   asked for from the screen ([what streams](#what-streams)).
 - **Light by night.** Nothing glows: a night frame is close to black, lit windows included.

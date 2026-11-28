@@ -39,6 +39,7 @@ mod write_filter_tracks;
 mod write_filters;
 mod write_fragment_child;
 mod write_geometry;
+mod write_geometry_replace;
 mod write_material;
 mod write_navmesh;
 mod write_navmesh_delete;
@@ -139,6 +140,9 @@ pub use write_geometry::{
     write_geometry, GeometryAt, GeometryEdit, GeometryWriteError, GeometryWritten,
 };
 pub use write_geometry::{write_geometry_cut, GeometryCut};
+pub use write_geometry_replace::{
+    replace_geometry, streamed_geometry, GeometryReplaceError, GeometryReplaced, Streamed,
+};
 pub use write_material::stated_words;
 pub use write_material::{
     shader_layout_holds, write_materials, write_materials_with, MaterialLayoutError,

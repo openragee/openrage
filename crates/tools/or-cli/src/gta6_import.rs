@@ -19,6 +19,7 @@ use or_io::gta6::headerless::{
 };
 
 mod fill;
+pub(crate) mod geometry;
 mod skin;
 
 const USAGE: &str =

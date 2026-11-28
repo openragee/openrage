@@ -6,6 +6,7 @@
 //!                                          (with `--decrypt`, a content-ciphered body is deciphered first);
 //!                                          a nested archive is written as its row's extent;
 //!                                          `--kind` keeps one kind, `--dry-run` writes nothing
+//!   `rpf9 export <archive|install> --out …` every file written out as people open it, or as stored
 //!   `rpf9 tree-install <build-root>`       every path of the install merged across its archives in
 //!                                          mount order, each from the last archive that names it
 //!   `rpf9 pack <archive>`                  every row of one archive, nested archives indented
@@ -37,6 +38,8 @@ use or_io::container::rpf::gta6_kinds::entry_kinds;
 use or_io::container::rpf::{Gta6Archive, Gta6Entry, Gta6Mount, GtaViKeys, NameResolver};
 use or_io::meta::binary::pso::string_names;
 
+#[path = "rpf9_export.rs"]
+pub(crate) mod export;
 #[path = "rpf9_find.rs"]
 mod find;
 #[path = "rpf9_install.rs"]
@@ -50,6 +53,7 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     match args.first().map(String::as_str) {
         Some("list" | "tree") => list(&args[1..]),
         Some("extract") => extract(&args[1..]),
+        Some("export") => export::run_cli(&args[1..]),
         Some("find") => find::run(&args[1..]),
         Some("tree-install") => install::tree_install(&args[1..]),
         Some("pack") => install::pack(&args[1..]),
@@ -71,8 +75,10 @@ const USAGE: &str = "\
 usage:
   openrage-cli rpf9 list <archive.rpf> [inner/path] [--names <dir>] [--keys <snapshot>] [--exe <game.exe>] [--groups] [--nested] [--strings] [--json]
   openrage-cli rpf9 extract <archive.rpf> <dest-dir> [inner/path] [--entry <selector>] [--filter <substr>] [--kind <archive|resource|media|0xNN|kind label>] [--dry-run] [--decrypt] [--strings] [--names <dir>] [--keys <snapshot>] [--exe <game.exe>]
+  openrage-cli rpf9 export <archive.rpf|install-dir> --out <dir> [--kind <kind label|0xNN>]... [--under <path>] [--as native|open] [--dds] [--jobs <n>] [--overwrite] [--dry-run] [--names <dir>] [--keys <snapshot>] [--exe <game.exe>]
+      (every file under <dir> at its archive path, a file of no name as hash_<hex>.<kind>; with --as open, the default, a texture dictionary's textures as PNG (DDS with --dds), a drawable and each drawable of a dictionary as glTF with its embedded textures beside it, an audio container's streams as WAV, a text table as JSON and metadata as XML, anything else as the archive stores it; a file already there is skipped unless --overwrite; nothing is written into an archive)
   openrage-cli rpf9 tree-install <build-root> [--names <dir>] [--keys <snapshot>] [--exe <game.exe>]
-      (mount order: the archives at the build root by path, then the folders under pack/ by the type, order and minorOrder their setups state, a folder of no setup last, though where the game mounts one was not read; packs whose type, order and minorOrder tie mount in the order of the game's pack lists, which were not found in this install, so they mount by path; a path two archives name is listed once, from the later)
+      (mount order: the archives at the build root by path, then the folders under pack/ by the type, order and minorOrder their setups state, a folder of no setup last, though where the game mounts one was not read; packs whose type, order and minorOrder tie mount in the order of the game's pack lists, every dlclist.xml an archive at the build root holds whose name is resolved, else by path; each pack mounts under its own device name, so a pack's path is listed as <deviceName>:/path and never replaces a base file of the same path here; whether the game uses the pack's copy instead is decided by its data files, which this does not read; a path two archives at one device name is listed once, from the later)
   openrage-cli rpf9 pack <archive.rpf> [--names <dir>] [--keys <snapshot>] [--exe <game.exe>]
   openrage-cli rpf9 find <install-dir> [--name <substr>] [--hash <hex>] [--kind <archive|resource|media|0xNN|kind label>] [--names <dir>] [--keys <snapshot>] [--exe <game.exe>]
   openrage-cli rpf9 census <build-root> [--names <dir>] [--keys <snapshot>] [--exe <game.exe>] [--out <dir>] [--top-only]

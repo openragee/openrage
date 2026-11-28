@@ -1,7 +1,8 @@
 //! A scanned GTA VI map's entity added or taken out on the Map screen: a job reads the bodies the
 //! archive's whole scan lists, finds the maps that name the map as a parent and its own parent map,
 //! and makes the edit across them; the map and each body it renumbers take it as one step of their
-//! own documents, which Save As writes as loose resources.
+//! own documents, which Save As writes as loose resources. A copy that keeps no link to another map,
+//! of a map with no prop or grass list, renumbers no other map, so it needs no scan.
 //!
 //! ⚠ Each body an edit renumbers is a document with a step of its own, so Undo takes the edit back
 //! one document at a time. A step holds both trees and both sections of its body.
@@ -11,16 +12,14 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use glam::{Quat, Vec3};
+use glam::Vec3;
+use or_cli::{gta6_entity_edit, Gta6Archetypes, Gta6EntityEdit, Gta6Extents};
 use or_io::container::rpf::{
     read_rpf9_body, Rpf9BodyKind, Rpf9ScanFind, Rpf9Sections, Rpf9ZlibRun,
 };
-use or_io::gta6::map::grow::{
-    add_entity_across, entities_union, lod_parent, remove_entity_across, set_entities_extents,
-    MapGrowError,
-};
+use or_io::gta6::map::grow::{lod_parent, MapGrowError};
 use or_io::gta6::map::links::{self, Links};
-use or_io::gta6::map::{self, Aabb, Entity, MapBody};
+use or_io::gta6::map::{self, MapBody};
 use or_io::meta::binary::MetaLayout;
 use or_io::meta::MetaInstance;
 use or_job::{Cancel, Progress};
@@ -32,16 +31,15 @@ use crate::state::rpf9_scan::{body_path, scanned_body, Ended as ScanEnded, Row, 
 use crate::state::workbench::{Pick, PickKind};
 use crate::state::{AppState, DocPayload, DocumentId};
 
-/// Archetype boxes in model space, by the word an entity names its archetype by.
-type Boxes = HashMap<u64, ([f32; 3], [f32; 3])>;
-
 /// The edit a job makes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Edit {
-    /// A copy of entity `from`, an orphan where `orphan`.
+    /// A copy of entity `from` standing `offset` from it, an orphan where `orphan` or where the
+    /// entity is above HD.
     Add {
         from: usize,
         orphan: bool,
+        offset: [f32; 3],
     },
     Remove(usize),
 }
@@ -72,66 +70,46 @@ pub(super) struct Made {
     pub others: Vec<(u64, Rpf9Sections, Side)>,
     /// The index of an entity added.
     pub at: Option<usize>,
+    pub extents: Gta6Extents,
+    /// The bytes of the map's two sections together, before and after.
+    pub bytes: (usize, usize),
 }
 
-/// `edit` made on `map` across `related`, each with its offset; a removal's `entitiesExtents` are
-/// the union of the boxes left where `boxes` holds every one, else kept.
+/// `edit` made on `map` across `related`, each with its offset: an addition's extents grow over
+/// the copy, and a removal's `entitiesExtents` are the union of the boxes left where `archetypes`
+/// holds every one, else kept.
 pub(super) fn make(
     map: Rpf9Sections,
     related: Vec<(u64, Rpf9Sections)>,
     edit: Edit,
-    boxes: &Boxes,
+    archetypes: &Gta6Archetypes,
 ) -> Result<Made, String> {
     let (offsets, before): (Vec<u64>, Vec<Rpf9Sections>) = related.into_iter().unzip();
-    let mut others = before.clone();
-    let mut edited = map.clone();
-    let grown = |e: MapGrowError| e.to_string();
-    let (at, changed) = match edit {
-        Edit::Add { from, orphan } => {
-            let (at, changed) =
-                add_entity_across(&mut edited, &mut others, from, orphan).map_err(grown)?;
-            (Some(at), changed)
-        }
-        Edit::Remove(index) => {
-            let changed = remove_entity_across(&mut edited, &mut others, index).map_err(grown)?;
-            let left = match map::open(&edited.virtual_section, &edited.physical) {
-                Ok(MapBody::Data(m)) => m,
-                Ok(MapBody::Types(_)) => return Err(MapGrowError::NotMapData.to_string()),
-                Err(e) => return Err(e.to_string()),
-            };
-            if let Some(union) = entities_union(&left, |e| placed(boxes, e)) {
-                set_entities_extents(&mut edited, union).map_err(grown)?;
-            }
-            (None, changed)
-        }
+    let shared = match edit {
+        Edit::Add {
+            from,
+            orphan,
+            offset,
+        } => Gta6EntityEdit::Copies {
+            from: vec![from],
+            orphan,
+            offset,
+        },
+        Edit::Remove(index) => Gta6EntityEdit::Remove(index),
     };
-    let mut out = Vec::with_capacity(changed.len());
-    for k in changed {
-        if let (Some(offset), Some(was), Some(now)) = (offsets.get(k), before.get(k), others.get(k))
-        {
-            out.push((*offset, was.clone(), side(now.clone())?));
+    let done = gta6_entity_edit(&map, &before, &shared, archetypes)?;
+    let mut out = Vec::with_capacity(done.others.len());
+    for (k, now) in done.others {
+        if let (Some(offset), Some(was)) = (offsets.get(k), before.get(k)) {
+            out.push((*offset, was.clone(), side(now)?));
         }
     }
     Ok(Made {
-        map: (map, side(edited)?),
+        map: (map, side(done.map)?),
         others: out,
-        at,
-    })
-}
-
-/// `e`'s archetype box of `boxes` scaled, turned and placed, as a map's extents hold it.
-fn placed(boxes: &Boxes, e: &Entity) -> Option<Aabb> {
-    let (lo, hi) = boxes.get(&e.archetype_word)?;
-    let scale = or_world::transform::scale_of(e.scale_xy, e.scale_z);
-    let turn = Quat::from_array(e.model_rotation()).normalize();
-    let (lo, hi) = (Vec3::from(*lo) * scale, Vec3::from(*hi) * scale);
-    let corners = or_world::transform::placed_corners(lo, hi, turn, Vec3::from(e.position));
-    let (min, max) = (corners.iter()).fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(a, b), c| {
-        (a.min(*c), b.max(*c))
-    });
-    Some(Aabb {
-        min: min.to_array(),
-        max: max.to_array(),
+        at: done.added.first().copied(),
+        extents: done.extents,
+        bytes: done.bytes,
     })
 }
 
@@ -149,15 +127,15 @@ fn starts(find: &Rpf9ScanFind) -> bool {
 }
 
 /// The map bodies at `offsets` of `archive` that name the map `name` as a parent or are the map
-/// `parent`, each read from `open` where a document holds it; the boxes of each map types body
-/// among them go to `boxes`. `None` once `cancel` is set; refused where a body does not read, as
-/// it may be one of them.
+/// `parent`, each read from `open` where a document holds it; the archetypes of each map types
+/// body among them go to `archetypes`. `None` once `cancel` is set; refused where a body does not
+/// read, as it may be one of them.
 fn related(
     archive: &Path,
     offsets: &[u64],
     open: &HashMap<u64, Rpf9Sections>,
     (name, parent): (u32, Option<u32>),
-    boxes: &mut Boxes,
+    archetypes: &mut Gta6Archetypes,
     (cancel, progress): (&Cancel, &Progress),
 ) -> Result<Option<Vec<(u64, Rpf9Sections)>>, String> {
     let file = File::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
@@ -188,7 +166,7 @@ fn related(
         let root = map::root_type(&s.virtual_section);
         if root == Some(map::C_MAP_TYPES) {
             if let Ok(MapBody::Types(t)) = map::open(&s.virtual_section, &s.physical) {
-                boxes.extend((t.archetypes.iter()).map(|a| (a.name_word, (a.bb_min, a.bb_max))));
+                archetypes.extend((t.archetypes.iter()).map(|a| (a.name_word, a.clone())));
             }
             continue;
         }
@@ -294,8 +272,8 @@ pub(super) fn stop() {
 }
 
 impl AppState {
-    /// Add a copy of the entity selected on the scanned map shown, else of its first, as a job:
-    /// an entity of a level of detail above HD is copied as an orphan.
+    /// Add a copy of the entity selected on the scanned map shown, else of its first, standing where
+    /// the view is looking, as a job: an entity of a level of detail above HD is copied as an orphan.
     pub(crate) fn add_scanned_entity(&mut self) {
         let entities = self
             .scanned_map()
@@ -305,10 +283,23 @@ impl AppState {
             Some(PickKind::Entity(i)) if entities.is_some_and(|e| i < e.len()) => i,
             _ => 0,
         };
-        let lod_level = entities.and_then(|e| e.get(from)).map(|e| e.lod_level);
-        // `LODTYPES_DEPTH_HD` and `LODTYPES_DEPTH_ORPHANHD` keep their link.
-        let orphan = lod_level.is_some_and(|l| !matches!(l, 0 | 5));
-        self.start_entity_edit(Edit::Add { from, orphan });
+        let source = entities.and_then(|e| e.get(from)).map(|e| e.position);
+        let work = &self.workbench.maps;
+        let mut at = work.camera.target;
+        if work.snap.grid_on {
+            at.x = (at.x / work.snap.grid).round() * work.snap.grid;
+            at.y = (at.y / work.snap.grid).round() * work.snap.grid;
+        }
+        let offset = source.map_or([0.0; 3], |p| (at - Vec3::from(p)).to_array());
+        let offset = match offset.iter().all(|v| v.is_finite()) {
+            true => offset,
+            false => [0.0; 3],
+        };
+        self.start_entity_edit(Edit::Add {
+            from,
+            orphan: false,
+            offset,
+        });
     }
 
     /// Take the entity selected out of the scanned map shown, as a job.
@@ -363,19 +354,33 @@ impl AppState {
             Some(DocPayload::Meta(meta)) => meta.headerless_sections().ok_or_else(not_read)??,
             _ => return Err(not_read()),
         };
-        let name = match map::open(&map_sections.virtual_section, &map_sections.physical) {
-            Ok(MapBody::Data(m)) => m.name,
-            Ok(MapBody::Types(_)) => return Err(MapGrowError::NotMapData.to_string()),
-            Err(e) => return Err(e.to_string()),
-        };
         let index = match edit {
             Edit::Add { from, .. } => from,
             Edit::Remove(index) => index,
         };
+        let (name, lists, level) =
+            match map::open(&map_sections.virtual_section, &map_sections.physical) {
+                Ok(MapBody::Data(m)) => (
+                    m.name,
+                    m.prop_lists.len() + m.grass_lists.len(),
+                    m.entities.get(index).map(|e| e.lod_level),
+                ),
+                Ok(MapBody::Types(_)) => return Err(MapGrowError::NotMapData.to_string()),
+                Err(e) => return Err(e.to_string()),
+            };
         let parent =
             (lod_parent(&map_sections, index).map_err(|e| e.to_string())?).map(|(name, _)| name);
+        // A copy goes after every index another map can name but those into the map's lists, and
+        // one that keeps no link to another map changes no count there.
+        let alone = match edit {
+            Edit::Add { orphan, .. } => {
+                let keeps_link = !orphan && level.is_some_and(|l| matches!(l, 0 | 5));
+                lists == 0 && (parent.is_none() || !keeps_link)
+            }
+            Edit::Remove(_) => false,
+        };
         // A loose map file holds no other body.
-        let offsets = match archive == path {
+        let offsets = match archive == path || alone {
             true => Vec::new(),
             false => (self.whole_scan_offsets(&archive)).ok_or_else(|| {
                 tr!(
@@ -408,9 +413,9 @@ impl AppState {
                 }
             }
         }
-        let mut boxes = Boxes::new();
+        let mut archetypes = Gta6Archetypes::new();
         self.each_known_archetype(|a| {
-            boxes.insert(a.name_word, (a.bb_min, a.bb_max));
+            archetypes.insert(a.name_word, a.clone());
         });
         let (cancel, progress) = (Cancel::new(), Progress::new());
         let ended: Arc<Mutex<Option<Ended>>> = Arc::default();
@@ -424,20 +429,20 @@ impl AppState {
         };
         std::thread::spawn(move || {
             let outcome = (|| -> Ended {
-                let mut boxes = boxes;
+                let mut archetypes = archetypes;
                 let keys = (name, parent);
                 let found = related(
                     &archive,
                     &offsets,
                     &open,
                     keys,
-                    &mut boxes,
+                    &mut archetypes,
                     (&cancel, &progress),
                 )?;
                 let Some(found) = found else {
                     return Ok(None);
                 };
-                make(map_sections, found, edit, &boxes).map(Some)
+                make(map_sections, found, edit, &archetypes).map(Some)
             })();
             *ended.lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
         });
@@ -522,14 +527,19 @@ impl AppState {
             };
             self.pick_shown(None, None, Some(pick));
         }
-        Ok(match renumbered.is_empty() {
+        let extents = extents_said(made.extents);
+        if made.extents == Gta6Extents::PositionOnly {
+            self.show_warning_toast(extents.clone());
+        }
+        let edit = match renumbered.is_empty() {
             true => label,
             false => tr!(
                 "{edit}. The maps it renumbers are open as documents of their own, each with this edit as one step: {maps}",
                 edit = label,
                 maps = renumbered.join(", ")
             ),
-        })
+        };
+        Ok(format!("{edit}. {extents} {}", length_said(made.bytes)))
     }
 
     /// The body at `path`, which `before` holds, opened as a document behind the one shown.
@@ -579,6 +589,40 @@ impl AppState {
             document.history.seal();
         }
         Ok(())
+    }
+}
+
+/// What an edit made of the map's stored extents, as the job list says it.
+fn extents_said(extents: Gta6Extents) -> String {
+    match extents {
+        Gta6Extents::Kept => tr!("The map's extents already hold it.").to_string(),
+        Gta6Extents::Grown => tr!("The map's extents grew to hold it.").to_string(),
+        Gta6Extents::PositionOnly => tr!("The box or stream distance of the archetype added is not known, so the map's extents were grown to hold its position only.").to_string(),
+        Gta6Extents::Recomputed => {
+            tr!("The map's entitiesExtents are recomputed over the boxes left.").to_string()
+        }
+        Gta6Extents::BoxNotKnown => tr!("The map's entitiesExtents are kept: the box of an entity left is in no open or found map types body.").to_string(),
+    }
+}
+
+/// Whether the body grew or shrank, by its two sections' bytes before and after, and so which kind
+/// of archive the archive's Save as… writes.
+fn length_said((before, after): (usize, usize)) -> String {
+    match after.cmp(&before) {
+        std::cmp::Ordering::Greater => tr!(
+            "The body grew from {before} to {after} bytes, so the archive's Save as… writes a rebuilt archive, which the game refuses because only its maker can sign the table: a patched copy keeps every length its entry's chunks state.",
+            before = before,
+            after = after
+        ),
+        std::cmp::Ordering::Less => tr!(
+            "The body shrank from {before} to {after} bytes, so the archive's Save as… writes a rebuilt archive, which the game refuses because only its maker can sign the table: a patched copy keeps every length its entry's chunks state.",
+            before = before,
+            after = after
+        ),
+        std::cmp::Ordering::Equal => tr!(
+            "The body keeps its length of {bytes} bytes, so the archive's Save as… writes a patched copy where it deflates into its entry's chunks, whose table is unchanged and which no run of the game has loaded, else a rebuilt archive, which the game refuses because only its maker can sign the table.",
+            bytes = before
+        ),
     }
 }
 
@@ -643,39 +687,26 @@ mod tests {
     }
 
     #[test]
-    fn an_entity_s_box_is_its_archetype_s_scaled_turned_and_placed_or_none_when_not_held() {
-        let mut e = Entity {
-            interior: false,
-            id: 1,
-            // A quarter turn about z, stored as its conjugate.
-            rotation: [
-                0.0,
-                0.0,
-                -std::f32::consts::FRAC_1_SQRT_2,
-                std::f32::consts::FRAC_1_SQRT_2,
-            ],
-            archetype_word: 7,
-            position: [10.0, 0.0, 0.0],
-            archetype_name: 3,
-            flags: 0,
-            scale_xy: 2.0,
-            scale_z: 1.0,
-            parent_index: -1,
-            hash_e74c3c23: -1,
-            lod_dist: -1.0,
-            child_lod_dist: 0.0,
-            num_children: 0,
-            tint_value: 0,
-            priority_level: 0,
-            lod_level: 5,
-        };
-        let boxes = Boxes::from([(7, ([-1.0, -2.0, 0.0], [1.0, 2.0, 3.0]))]);
-        let b = placed(&boxes, &e).expect("held");
-        let near = |a: [f32; 3], w: [f32; 3]| (0..3).all(|i| (a[i] - w[i]).abs() < 1e-4);
-        assert!(near(b.min, [6.0, -2.0, 0.0]), "{b:?}");
-        assert!(near(b.max, [14.0, 2.0, 3.0]), "{b:?}");
-        e.archetype_word = 8;
-        assert_eq!(placed(&boxes, &e), None);
+    fn the_edit_says_whether_the_body_grew_and_so_which_kind_of_archive_its_save_ends_in() {
+        let grew = length_said((10, 26));
+        assert!(grew.contains("grew from 10 to 26 bytes"), "{grew}");
+        assert!(
+            grew.contains("rebuilt archive, which the game refuses"),
+            "{grew}"
+        );
+        let shrank = length_said((26, 10));
+        assert!(shrank.contains("shrank from 26 to 10 bytes"), "{shrank}");
+        assert!(shrank.contains("rebuilt archive"), "{shrank}");
+        let kept = length_said((10, 10));
+        assert!(kept.contains("keeps its length of 10 bytes"), "{kept}");
+        assert!(kept.contains("patched copy where it deflates"), "{kept}");
+        assert!(kept.contains("no run of the game"), "{kept}");
+        let only = extents_said(Gta6Extents::PositionOnly);
+        assert!(only.contains("position only"), "{only}");
+        assert_ne!(
+            extents_said(Gta6Extents::Kept),
+            extents_said(Gta6Extents::Grown)
+        );
     }
 
     #[test]
@@ -686,7 +717,8 @@ mod tests {
             Err(e) => e.to_string(),
             Ok(_) => panic!("four zero bytes read as a map"),
         };
-        let refused = make(sections(0), Vec::new(), Edit::Remove(0), &Boxes::new());
+        let none = Gta6Archetypes::new();
+        let refused = make(sections(0), Vec::new(), Edit::Remove(0), &none);
         assert_eq!(refused.err(), Some(why.clone()));
         let refused = make(
             sections(0),
@@ -694,15 +726,16 @@ mod tests {
             Edit::Add {
                 from: 0,
                 orphan: true,
+                offset: [0.0; 3],
             },
-            &Boxes::new(),
+            &none,
         );
         assert_eq!(refused.err(), Some(why));
     }
 
     #[test]
     fn the_map_screen_adds_and_removes_on_a_scanned_map_only_where_the_edit_can_start() {
-        use or_io::gta6::map::MapData;
+        use or_io::gta6::map::{Aabb, MapData};
 
         let _serial = crate::ui::theme::serial();
         let dir = tempfile::tempdir().expect("a scratch directory");

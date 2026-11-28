@@ -93,6 +93,10 @@ impl AppState {
         kind: Batch,
         folder: PathBuf,
     ) {
+        let gta6 = super::gta6_modding::batch_export::Gta6ExportChoice::of(kind);
+        if self.gta6_batch_export(doc, rows, folder.clone(), gta6) {
+            return;
+        }
         let inputs = self.batch_inputs(doc, rows, kind);
         let Some(DocPayload::Rpf(rpf)) = self.document(doc).map(|d| &d.payload) else {
             return;

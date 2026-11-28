@@ -50,8 +50,18 @@ fn install() -> tempfile::TempDir {
     dir
 }
 
+/// The paths of `tree`, each with the archive that gives it, its real size and its shadowed count.
+fn given(tree: &Tree) -> Vec<(&str, &Path, Option<u64>, usize)> {
+    (tree.paths.iter())
+        .map(|(path, g)| {
+            let archive = tree.archives[g.archive].as_path();
+            (path.as_str(), archive, g.size, g.shadowed)
+        })
+        .collect()
+}
+
 #[test]
-fn a_path_two_archives_name_is_listed_once_from_the_later_pack() {
+fn a_pack_folder_of_no_setup_keeps_its_paths_under_its_folder_and_shadows_no_base_path() {
     let dir = install();
     let root = dir.path();
     let tree = do_tree_install(root, &fixture::keys(), &resolver_of(&NAMES)).expect("the tree");
@@ -60,36 +70,134 @@ fn a_path_two_archives_name_is_listed_once_from_the_later_pack() {
         root.join("pack").join("p1").join("a.rpf"),
     );
     assert_eq!(tree.archives, vec![at_root.clone(), pack.clone()]);
+    assert_eq!(tree.devices, vec![None, Some("pack/p1".to_string())]);
     assert_eq!(tree.refused, 0);
 
-    let given: Vec<(&str, &Path, Option<u64>, usize)> = (tree.paths.iter())
-        .map(|(path, g)| {
-            let archive = tree.archives[g.archive].as_path();
-            (path.as_str(), archive, g.size, g.shadowed)
-        })
-        .collect();
     let pso = fixture::pso("zq_alpha").len() as u64;
     assert_eq!(
-        given,
+        given(&tree),
         vec![
-            ("child.rpf/inner/a.pso", pack.as_path(), Some(pso), 0),
-            ("common/shared.dat", pack.as_path(), Some(32), 1),
+            ("common/shared.dat", at_root.as_path(), Some(16), 0),
             ("only/root.dat", at_root.as_path(), Some(8), 0),
+            (
+                "pack/p1:/child.rpf/inner/a.pso",
+                pack.as_path(),
+                Some(pso),
+                0
+            ),
+            ("pack/p1:/common/shared.dat", pack.as_path(), Some(32), 0),
         ]
     );
 
     let lines = tree_lines(root, &tree);
     let shared = (lines.iter())
-        .find(|l| l.starts_with("common/shared.dat\t"))
-        .expect("the shared path is listed");
+        .find(|l| l.starts_with("pack/p1:/common/shared.dat\t"))
+        .expect("the pack's copy is listed");
     let from = Path::new("pack").join("p1").join("a.rpf");
     assert_eq!(
         shared,
-        &format!(
-            "common/shared.dat\t{}\tfile\t32\tover 1 earlier",
-            from.display()
-        )
+        &format!("pack/p1:/common/shared.dat\t{}\tfile\t32", from.display())
     );
+}
+
+/// A setup stating `device` as its device name, `name` as its name hash and `order`.
+fn device_setup_xml(device: &str, name: &str, order: i32) -> String {
+    format!(
+        "<SSetupData><deviceName>{device}</deviceName><nameHash>{name}</nameHash>\
+         <type>EXTRACONTENT_COMPAT_PACK</type><order value=\"{order}\"/></SSetupData>"
+    )
+}
+
+#[test]
+fn a_pack_path_is_keyed_by_its_device_and_never_shadows_the_base_path_of_the_same_name() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let root = dir.path();
+    let base = fixture::archive(&[("data/a.xml", Body::Raw(vec![1; 16]))]);
+    std::fs::write(root.join("base.rpf"), base).expect("write the base archive");
+    let folder = root.join("pack").join("p");
+    std::fs::create_dir_all(&folder).expect("make the pack folder");
+    let setup = device_setup_xml("dlc_p", "p", 1).into_bytes();
+    let setup_len = setup.len() as u64;
+    let pack = fixture::archive(&[
+        ("data/a.xml", Body::Raw(vec![2; 32])),
+        ("setup.xml", Body::Chunked(vec![(setup, true)])),
+    ]);
+    std::fs::write(folder.join("p.rpf"), pack).expect("write the pack archive");
+
+    let names = resolver_of(&["data/a.xml", "setup.xml"]);
+    let tree = do_tree_install(root, &fixture::keys(), &names).expect("the tree");
+    assert_eq!(tree.devices, vec![None, Some("dlc_p".to_string())]);
+    let (at_root, pack) = (root.join("base.rpf"), folder.join("p.rpf"));
+    assert_eq!(
+        given(&tree),
+        vec![
+            ("data/a.xml", at_root.as_path(), Some(16), 0),
+            ("dlc_p:/data/a.xml", pack.as_path(), Some(32), 0),
+            ("dlc_p:/setup.xml", pack.as_path(), Some(setup_len), 0),
+        ]
+    );
+}
+
+#[test]
+fn two_archives_of_one_pack_folder_share_its_device_and_the_later_gives_the_path() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let root = dir.path();
+    let folder = root.join("pack").join("p");
+    std::fs::create_dir_all(&folder).expect("make the pack folder");
+    let first = fixture::archive(&[
+        ("x", Body::Raw(vec![1; 16])),
+        (
+            "setup.xml",
+            Body::Chunked(vec![(device_setup_xml("dlc_p", "p", 1).into_bytes(), true)]),
+        ),
+    ]);
+    std::fs::write(folder.join("a.rpf"), first).expect("write the first archive");
+    let second = fixture::archive(&[("x", Body::Raw(vec![2; 48]))]);
+    std::fs::write(folder.join("b.rpf"), second).expect("write the second archive");
+
+    let names = resolver_of(&["x", "setup.xml"]);
+    let tree = do_tree_install(root, &fixture::keys(), &names).expect("the tree");
+    let device = Some("dlc_p".to_string());
+    assert_eq!(tree.devices, vec![device.clone(), device]);
+    let x = &tree.paths["dlc_p:/x"];
+    assert_eq!(
+        (&tree.archives[x.archive], x.size, x.shadowed),
+        (&folder.join("b.rpf"), Some(48), 1)
+    );
+    assert_eq!(
+        (tree.paths.keys()).filter(|p| p.ends_with("x")).count(),
+        1,
+        "one path at the one device: {:?}",
+        tree.paths.keys().collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn the_pack_lists_a_root_archive_holds_order_packs_that_tie() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let root = dir.path();
+    let a = write_pack(root, "a", 1, 1);
+    let b = write_pack(root, "b", 1, 2);
+    let names = resolver_of(&["common/shared.dat", "setup.xml", "data/dlclist.xml"]);
+    let tree = do_tree_install(root, &fixture::keys(), &names).expect("the tree");
+    assert_eq!(
+        tree.archives,
+        vec![a.clone(), b.clone()],
+        "no list: by path"
+    );
+    assert!(tree.listed.is_empty());
+
+    let list = "<SMandatoryPacksData><Paths><Item>pack:/B/</Item><Item>pack:/none/</Item>\
+                <Item>pack:/a/</Item></Paths></SMandatoryPacksData>";
+    let base = fixture::archive(&[(
+        "data/dlclist.xml",
+        Body::Chunked(vec![(list.as_bytes().to_vec(), true)]),
+    )]);
+    std::fs::write(root.join("common.rpf"), base).expect("write the root archive");
+    let tree = do_tree_install(root, &fixture::keys(), &names).expect("the tree");
+    let folder = |f: &str| root.join("pack").join(f);
+    assert_eq!(tree.listed, vec![folder("b"), folder("a")]);
+    assert_eq!(tree.archives, vec![root.join("common.rpf"), b, a]);
 }
 
 #[test]
@@ -151,12 +259,15 @@ fn the_pack_whose_setup_states_order_1_mounts_before_order_2_whatever_their_path
     assert_eq!(registry.packs.len(), 2, "both setups are read");
 
     let tree = do_tree_install(root, &fixture::keys(), &names).expect("the tree");
-    assert_eq!(tree.archives, vec![first, later.clone()]);
-    let shared = &tree.paths["common/shared.dat"];
-    assert_eq!(
-        (&tree.archives[shared.archive], shared.shadowed),
-        (&later, 1)
-    );
+    assert_eq!(tree.archives, vec![first.clone(), later.clone()]);
+    // Neither setup states a device name, so each pack is keyed by its folder and neither shadows.
+    for (key, archive) in [("pack/a", &later), ("pack/b", &first)] {
+        let shared = &tree.paths[&format!("{key}:/common/shared.dat")];
+        assert_eq!(
+            (&tree.archives[shared.archive], shared.shadowed),
+            (archive, 0)
+        );
+    }
 }
 
 fn registry_of(packs: &[(PathBuf, &str, i32)]) -> Registry {
@@ -299,9 +410,9 @@ fn packs_that_tie_fully_keep_the_order_of_the_pack_lists_and_an_unlisted_one_mou
 }
 
 #[test]
-fn of_two_packs_of_one_name_only_the_first_registered_mounts() {
-    let named = |name: &str, order| SetupData {
-        name_hash: name.to_owned(),
+fn of_two_packs_of_one_device_name_only_the_first_registered_mounts() {
+    let named = |device: &str, order| SetupData {
+        device_name: device.to_owned(),
         ..setup(SetupContentType::CompatPack, order, 0)
     };
     // The one dropped is the later registered, not the one that would mount later.
@@ -497,4 +608,35 @@ fn the_install_tree_of_the_build_merges_every_archive_in_mount_order() {
     assert!(!tree.archives[packs..].iter().any(at_root));
     assert!(!tree.paths.is_empty());
     assert!(tree.paths.values().all(|g| g.archive < tree.archives.len()));
+
+    // Each pack mounts under its own device: the root's archives at none, every pack folder at one
+    // no other folder shares, ignoring case.
+    assert_eq!(tree.devices.len(), tree.archives.len());
+    let mut device_of_folder = std::collections::BTreeMap::new();
+    for (archive, device) in tree.archives.iter().zip(&tree.devices) {
+        assert_eq!(at_root(archive), device.is_none(), "{}", archive.display());
+        if let Some(device) = device {
+            let folder = archive.parent().expect("a pack archive is in a folder");
+            let was = device_of_folder.insert(folder, device.to_ascii_lowercase());
+            assert!(was.is_none_or(|was| was == device.to_ascii_lowercase()));
+        }
+    }
+    let devices: std::collections::BTreeSet<_> = device_of_folder.values().collect();
+    assert_eq!(
+        devices.len(),
+        device_of_folder.len(),
+        "two folders share a device"
+    );
+    // No path is given by an archive of another device: a pack's copy never shadows a base path.
+    let across = (tree.paths.iter())
+        .filter(|(path, g)| match &tree.devices[g.archive] {
+            None => path.contains(":/"),
+            Some(device) => !path.starts_with(&format!("{device}:/")),
+        })
+        .count();
+    assert_eq!(across, 0, "paths shadowed across devices");
+    let base_given_by_a_pack = (tree.paths.iter())
+        .filter(|(path, g)| !path.contains(":/") && !at_root(&tree.archives[g.archive]))
+        .count();
+    assert_eq!(base_given_by_a_pack, 0);
 }

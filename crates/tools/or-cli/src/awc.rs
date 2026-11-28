@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use or_depends::audio::{AudioIndex, Filter, Resolution};
 use or_io::awc::{codec, ogg, wav, Accumulator, AwcFile, AwcKey, Codec};
+use or_media::replace::{Fitted, Length};
 use or_media::Decoders;
 use or_title::install::crawl::{self, ControlFlow};
 
@@ -58,6 +59,8 @@ struct Common {
     /// (export) The listing `rpf scan-dialogue --out` wrote, whose lines become comments.
     dialogue: Option<String>,
     filter: Filter,
+    /// (replace) `own` or `wav`: whose length the replaced stream takes.
+    length: Option<String>,
 }
 
 fn parse_common(args: &[String]) -> Result<Common, String> {
@@ -72,6 +75,7 @@ fn parse_common(args: &[String]) -> Result<Common, String> {
         wav: false,
         dialogue: None,
         filter: Filter::default(),
+        length: None,
     };
     let mut i = 0;
     while i < args.len() {
@@ -94,6 +98,7 @@ fn parse_common(args: &[String]) -> Result<Common, String> {
             "--raw" => out.raw = true,
             "--wav" => out.wav = true,
             "--dialogue" => out.dialogue = Some(value(&mut i)?),
+            "--length" => out.length = Some(value(&mut i)?),
             "--unclamped" => out.accumulator = Accumulator::Unclamped,
             "--game" => out.game = Some(PathBuf::from(value(&mut i)?)),
             "--keys" => out.keys = Some(PathBuf::from(value(&mut i)?)),
@@ -440,7 +445,7 @@ fn decoded(awc: &AwcFile, key: AwcKey, stream: usize, table: &Decoders) -> Resul
     Ok(wav::wav_from_pcm16(&pcm, info.sample_rate, info.channels))
 }
 
-/// Replace one stream's samples from a 16-bit PCM WAV and write the container out.
+/// Replace one stream's samples from a WAV fitted to it and write the container out.
 fn replace(args: &[String]) -> ExitCode {
     let common = match parse_common(args) {
         Ok(c) => c,
@@ -479,47 +484,103 @@ fn replace(args: &[String]) -> ExitCode {
         eprintln!("Error: no stream {id:08X} with samples to replace; `awc info` lists them");
         return ExitCode::FAILURE;
     };
-    let (pcm, rate, channels) = match wav::read_wav(&wave) {
-        Ok(read) => read,
+    let target = match or_media::replace::target(&awc, at) {
+        Ok(target) => target,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    // A GTA VI archive takes a body back only at its length, so its streams keep theirs.
+    let length = match common.length.as_deref() {
+        None if target.gta6 => Length::Own,
+        None => Length::Wav,
+        Some("own") => Length::Own,
+        Some("wav") => Length::Wav,
+        Some(other) => return usage_error(&format!("--length is own or wav, not {other}")),
+    };
+    let replaced = or_media::replace::replaced(&awc, at, &wave, key, length, &|_, _| true);
+    let replaced = match replaced {
+        Ok(replaced) => replaced,
         Err(e) => {
             eprintln!("Error: {wav_path}: {e}");
             return ExitCode::FAILURE;
         }
     };
-    // A GTA VI Opus stream is encoded anew, as the app's Replace encodes it.
-    let opus = (or_media::awc::streams(&awc).iter())
-        .any(|r| r.stream == at && r.info.codec == or_media::Codec::Opus);
-    let spectra = (or_media::awc::streams(&awc).iter())
-        .any(|r| r.stream == at && r.info.codec == or_media::Codec::Spectra);
-    let edited = if opus {
-        or_media::opus::replaced(&awc, at, &pcm, rate, channels).map_err(|e| e.to_string())
-    } else if spectra {
-        or_media::spectra::replaced(&awc, at, &pcm, rate, channels).map_err(|e| e.to_string())
-    } else {
-        awc.with_stream_replaced(at, &pcm, rate, channels, key)
-            .map_err(|e| e.to_string())
+    // A GTA VI container is laid where the source held every chunk when it fits, so the body keeps
+    // its length; a GTA V one is written whole, as its archive is rebuilt.
+    let written = match &replaced.extent {
+        Ok(()) if target.gta6 => (awc.in_extent(&replaced.file).map_err(|e| e.to_string()))
+            .and_then(|laid| laid.to_bytes(key).map_err(|e| e.to_string())),
+        _ => replaced.file.to_bytes(key).map_err(|e| e.to_string()),
     };
-    let written = edited.and_then(|edited| edited.to_bytes(key).map_err(|e| e.to_string()));
-    match written {
-        Ok(out) => match std::fs::write(out_path, &out) {
-            Ok(()) => {
-                println!(
-                    "replaced stream {id:08X} with {} sample(s) of {channels} channel(s) at \
-                     {rate} Hz; wrote {} byte(s) to {out_path}",
-                    pcm.len() / 2 / usize::from(channels),
-                    out.len()
-                );
-                ExitCode::SUCCESS
-            }
-            Err(e) => {
-                eprintln!("Error: write {out_path}: {e}");
-                ExitCode::FAILURE
-            }
-        },
+    let out = match written {
+        Ok(out) => out,
         Err(why) => {
             eprintln!("Error: {why}");
-            ExitCode::FAILURE
+            return ExitCode::FAILURE;
         }
+    };
+    if let Err(e) = std::fs::write(out_path, &out) {
+        eprintln!("Error: write {out_path}: {e}");
+        return ExitCode::FAILURE;
+    }
+    let t = replaced.target;
+    let samples = (or_media::awc::streams(&replaced.file).iter())
+        .find(|r| r.stream == at)
+        .map_or(t.samples, |r| r.info.frames);
+    println!(
+        "replaced stream {id:08X}, {}, with {samples} sample(s) of {} channel(s) at {} Hz; wrote \
+         {} byte(s) to {out_path}",
+        t.codec.label(),
+        t.channels,
+        t.rate,
+        out.len()
+    );
+    for fitted in &replaced.fitted {
+        println!("  {}", fitted_line(fitted));
+    }
+    if t.gta6 {
+        match &replaced.extent {
+            Ok(()) => println!(
+                "Every chunk lies where the container held it, so it keeps its length: laid into \
+                 its archive by `rpf9 patch --from <folder>` it makes a patched copy, whose table \
+                 is unchanged and which no check read in the game's code rejects, but no run of \
+                 the game was made with one."
+            ),
+            Err(why) => println!(
+                "The container does not keep its length ({why}): an archive holding it is \
+                 rebuilt, and the game refuses a rebuilt archive at mount because only its maker \
+                 can sign the table."
+            ),
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+/// What fitting the WAV to its stream did, as a line `replace` prints.
+fn fitted_line(fitted: &Fitted) -> String {
+    use or_media::resample::{KAISER_BETA, ZERO_CROSSINGS};
+    match *fitted {
+        Fitted::Mixed { from, to } => {
+            format!("mixed from {from} channel(s) to the stream's {to}")
+        }
+        Fitted::Resampled { from, to } => format!(
+            "resampled from {from} Hz to the stream's {to} Hz by a Kaiser-windowed sinc, \
+             {ZERO_CROSSINGS} zero crossings a side, beta {KAISER_BETA}"
+        ),
+        Fitted::Cut { samples } => {
+            format!("cut {samples} sample(s) per channel off its end, to the stream's own length")
+        }
+        Fitted::Padded { samples } => format!(
+            "padded with {samples} sample(s) per channel of silence, to the stream's own length"
+        ),
+        Fitted::Clipped { samples } => {
+            format!("{samples} sample(s) past 16-bit range after mixing and resampling, clipped")
+        }
+        Fitted::Bitrate { percent } => format!(
+            "encoded at {percent} % of the stream's own bit rate, so that it keeps the stream's place"
+        ),
     }
 }
 
@@ -1191,7 +1252,10 @@ fn print_usage() {
     eprintln!(
         "  openrage-cli awc export <file.awc> <out_dir> [--wav] [--dialogue <file.tsv>] [--game <dir>]"
     );
-    eprintln!("  openrage-cli awc replace <file.awc> <stream> <in.wav> <out.awc> [--game <dir>]");
+    eprintln!(
+        "  openrage-cli awc replace <file.awc> <stream> <in.wav> <out.awc> [--length own|wav]"
+    );
+    eprintln!("                           [--game <dir>]");
     eprintln!("  openrage-cli awc decode-check <file.awc>");
     eprintln!("  openrage-cli awc decode-check <archive.rpf> <offset> [--limit <bytes>]");
     eprintln!("  openrage-cli awc census [--game <dir>] [--limit <n>] [--json]");
@@ -1200,18 +1264,28 @@ fn print_usage() {
     eprintln!("  openrage-cli awc index [--class <type>] [--game <dir>] [--json]");
     eprintln!();
     eprintln!("`export` writes a multi-channel container's channels as one interleaved");
-    eprintln!("WAV, named for its source stream, 00000000. `replace` re-encodes a 16-bit");
-    eprintln!("PCM WAV into the stream `awc info` lists by that hexadecimal id, in the");
-    eprintln!("codec it has; a multi-channel stream takes a WAV of as many channels,");
-    eprintln!("and a WAV is never resampled, so an ADPCM or MP3 stream takes its own rate.");
+    eprintln!("WAV, named for its source stream, 00000000. `replace` encodes a WAV of");
+    eprintln!("8-, 16-, 24- or 32-bit integer or float samples, any rate and any channel");
+    eprintln!("count, into the stream `awc info` lists by that hexadecimal id, in the codec");
+    eprintln!("it has: its channels are mixed to the stream's and its rate resampled to");
+    eprintln!(
+        "the stream's by a Kaiser-windowed sinc of {} zero crossings a side, beta {}.",
+        or_media::resample::ZERO_CROSSINGS,
+        or_media::resample::KAISER_BETA
+    );
+    eprintln!("`--length own` cuts or pads it with silence to the stream's own length, so");
+    eprintln!("the container can keep its length and its archive be a patched copy; it is");
+    eprintln!("the default for a GTA VI stream, and `--length wav`, the WAV's length, for");
+    eprintln!("a GTA V one. An XMA stream is refused: no XMA encoder is at hand.");
     eprintln!("A GTA VI stream is Opus: `export` writes it, or each channel of a");
     eprintln!("multi-channel one, as an Ogg Opus file named for its id, with a pre-skip");
     eprintln!(
         "of {} samples that is inferred, not stated by the file; `--wav` decodes it",
         ogg::PRE_SKIP
     );
-    eprintln!("to one WAV at 48000 Hz instead. `replace` encodes a 48000 Hz WAV of its");
-    eprintln!("channels into Opus, a multi-channel source's blocks cut as the file's are.");
+    eprintln!("to one WAV at 48000 Hz instead. `replace` encodes into Opus, a multi-channel");
+    eprintln!("source's blocks cut as the file's are, and when the stream's own length does");
+    eprintln!("not fit where it was at its own bit rate, tries 80, 64 and 51 % of it.");
     eprintln!();
     eprintln!("`decode-check` decodes every GTA VI stream of a container, loose or a body of");
     eprintln!("a GTA VI archive at an offset `rpf scan` lists, in memory, writing nothing,");
@@ -1555,19 +1629,28 @@ mod tests {
         assert_eq!(&channels[1][2..4], &2i16.to_le_bytes());
     }
 
-    /// A stream the container has no samples for, a WAV of the wrong shape and a container nobody
-    /// can open each fail without writing the file.
+    /// A stream the container has no samples for, an id that is not one, a file that is not a WAV
+    /// and an XMA stream, which nothing here encodes, each fail without writing the file.
     #[test]
     fn a_replacement_that_cannot_be_made_writes_nothing() {
         let dir = tempfile::tempdir().expect("a scratch directory");
         let source = dir.path().join("pair.awc");
         std::fs::write(&source, a_pair()).expect("the container is written");
+        let xma = dir.path().join("chips.awc");
+        std::fs::write(&xma, an_xma_stream(40 * 512)).expect("the container is written");
         let mono = dir.path().join("mono.wav");
         std::fs::write(&mono, wav::wav_from_pcm16(&[0; 400], 24000, 1))
             .expect("the WAV is written");
+        let not_wav = dir.path().join("not.wav");
+        std::fs::write(&not_wav, b"not a wav").expect("the file is written");
         let out = dir.path().join("out.awc");
-        for (stream, wave) in [("0", &mono), ("1", &mono), ("zz", &mono)] {
-            let mut words = args(&[&source]);
+        for (container, stream, wave) in [
+            (&source, "1", &mono),
+            (&source, "zz", &mono),
+            (&source, "0", &not_wav),
+            (&xma, "0344F3E1", &mono),
+        ] {
+            let mut words = args(&[container]);
             words.push(stream.into());
             words.extend(args(&[wave, &out]));
             assert!(replace(&words) != ExitCode::SUCCESS, "stream {stream}");
@@ -1575,8 +1658,44 @@ mod tests {
         assert!(!out.exists());
     }
 
+    /// A mono WAV at another rate is copied to both channels and resampled to the stream's rate.
+    #[test]
+    fn a_wav_of_another_rate_and_channel_count_is_fitted_to_the_stream() {
+        let dir = tempfile::tempdir().expect("a scratch directory");
+        let source = dir.path().join("pair.awc");
+        std::fs::write(&source, a_pair()).expect("the container is written");
+        let mono = dir.path().join("mono.wav");
+        let samples: Vec<u8> = (0..1_600i32)
+            .flat_map(|i| (((i * 91) % 8000 - 4000) as i16).to_le_bytes())
+            .collect();
+        std::fs::write(&mono, wav::wav_from_pcm16(&samples, 32_000, 1)).expect("the WAV");
+        let out = dir.path().join("out.awc");
+        let mut words = args(&[&source]);
+        words.push("0".into());
+        words.extend(args(&[&mono, &out]));
+        assert!(replace(&words) == ExitCode::SUCCESS);
+        let awc = AwcFile::parse(&std::fs::read(&out).expect("written"), AwcKey::default())
+            .expect("the file parses");
+        let channels = awc
+            .decode_channels(AwcKey::default(), Accumulator::Clamped)
+            .expect("it decodes");
+        // 1,600 samples at 32 kHz are 1,200 at 24 kHz, the same in each channel.
+        assert_eq!(channels.len(), 2);
+        assert_eq!(channels[0].len(), 1_200 * 2);
+        assert_eq!(channels[0], channels[1]);
+        assert_eq!(
+            fitted_line(&Fitted::Resampled {
+                from: 32_000,
+                to: 24_000
+            }),
+            "resampled from 32000 Hz to the stream's 24000 Hz by a Kaiser-windowed sinc, 64 zero \
+             crossings a side, beta 8.6"
+        );
+    }
+
     /// A GTA VI Opus stream exports with `--wav` to the WAV its decode makes, and `replace`
-    /// encodes a 48 kHz WAV into it, refusing one at another rate without writing the file.
+    /// encodes a WAV into it at the stream's own length, or at the WAV's with `--length wav`,
+    /// resampled to 48 kHz.
     #[test]
     fn an_opus_stream_exports_to_wav_and_is_replaced_from_one() {
         use or_io::awc::opus::OpusStream;
@@ -1608,7 +1727,7 @@ mod tests {
         let want: Vec<u8> = decoded.iter().flat_map(|s| s.to_le_bytes()).collect();
         assert_eq!((rate, channels, pcm), (48_000, 1, want));
 
-        let replace_from = |rate: u32, written: &std::path::Path| {
+        let replace_from = |rate: u32, length: Option<&str>, written: &std::path::Path| {
             let samples: Vec<u8> = (0..30_011i32)
                 .flat_map(|i| (((i * 137) % 20000 - 10000) as i16).to_le_bytes())
                 .collect();
@@ -1617,22 +1736,33 @@ mod tests {
             let mut words = args(&[&source]);
             words.push("0A01".into());
             words.extend(args(&[&wave, written]));
+            if let Some(length) = length {
+                words.extend(["--length".to_string(), length.to_string()]);
+            }
             replace(&words)
         };
+        let per_channel = |written: &std::path::Path| {
+            let awc = AwcFile::parse(&std::fs::read(written).expect("written"), AwcKey::default())
+                .expect("the file parses");
+            let format = awc.streams[0]
+                .opus_format()
+                .expect("read")
+                .expect("present");
+            format.samples_per_channel
+        };
         let written = dir.path().join("new.awc");
-        assert!(replace_from(48_000, &written) == ExitCode::SUCCESS);
-        let awc = AwcFile::parse(
-            &std::fs::read(&written).expect("written"),
-            AwcKey::default(),
-        )
-        .expect("the file parses");
-        let format = awc.streams[0]
-            .opus_format()
-            .expect("read")
-            .expect("present");
-        assert_eq!(format.samples_per_channel, 30_011);
+        assert!(replace_from(48_000, Some("wav"), &written) == ExitCode::SUCCESS);
+        assert_eq!(per_channel(&written), 30_011);
+        let resampled = dir.path().join("resampled.awc");
+        assert!(replace_from(44_100, Some("wav"), &resampled) == ExitCode::SUCCESS);
+        let want = or_media::resample::resampled_len(30_011, 44_100, 48_000) as u32;
+        assert_eq!(per_channel(&resampled), want);
+        // A GTA VI stream keeps its own length unless told otherwise.
+        let own = dir.path().join("own.awc");
+        assert!(replace_from(44_100, None, &own) == ExitCode::SUCCESS);
+        assert_eq!(per_channel(&own), 1000);
         let refused = dir.path().join("refused.awc");
-        assert!(replace_from(44_100, &refused) != ExitCode::SUCCESS);
+        assert!(replace_from(48_000, Some("long"), &refused) != ExitCode::SUCCESS);
         assert!(!refused.exists());
     }
 }

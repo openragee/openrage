@@ -17749,3 +17749,1085 @@ msgstr "移动摄像机以对准它"
 
 msgid "Placed here a second time: {address}"
 msgstr "此处被重复放置：{address}"
+
+msgid "Encoding an audio stream from a WAV"
+msgstr "正在从 WAV 编码音频流"
+
+msgid "{files} files so far, {done} of {total} archives"
+msgstr "目前 {files} 个文件，{total} 个归档中的 {done} 个"
+
+msgid "The map's extents already hold it."
+msgstr "地图的范围已包含它。"
+
+msgid "The map's extents grew to hold it."
+msgstr "地图的范围已扩大以包含它。"
+
+msgid "The box or stream distance of the archetype added is not known, so the map's extents were grown to hold its position only."
+msgstr "所添加原型的包围盒或流送距离未知，因此地图的范围只扩大到包含其位置。"
+
+msgid "The map's entitiesExtents are recomputed over the boxes left."
+msgstr "地图的 entitiesExtents 按剩余的包围盒重新计算。"
+
+msgid "The map's entitiesExtents are kept: the box of an entity left is in no open or found map types body."
+msgstr "地图的 entitiesExtents 保持不变：剩余实体的包围盒不在任何已打开或找到的地图类型主体中。"
+
+msgid "The body grew from {before} to {after} bytes, so the archive's Save as… writes a rebuilt archive, which the game refuses because only its maker can sign the table: a patched copy keeps every length its entry's chunks state."
+msgstr "主体从 {before} 字节增长到 {after} 字节，因此归档的“另存为…”会写入重建的归档，游戏会拒绝它，因为只有其制作者能签名该表：修补副本会保留其条目各块所述的每个长度。"
+
+msgid "The body shrank from {before} to {after} bytes, so the archive's Save as… writes a rebuilt archive, which the game refuses because only its maker can sign the table: a patched copy keeps every length its entry's chunks state."
+msgstr "主体从 {before} 字节缩小到 {after} 字节，因此归档的“另存为…”会写入重建的归档，游戏会拒绝它，因为只有其制作者能签名该表：修补副本会保留其条目各块所述的每个长度。"
+
+msgid "The body keeps its length of {bytes} bytes, so the archive's Save as… writes a patched copy where it deflates into its entry's chunks, whose table is unchanged and which no run of the game has loaded, else a rebuilt archive, which the game refuses because only its maker can sign the table."
+msgstr "主体保持 {bytes} 字节的长度，因此归档的“另存为…”在它能压缩进其条目各块时写入修补副本（表不变，且从未有游戏运行加载过它），否则写入重建的归档，游戏会拒绝它，因为只有其制作者能签名该表。"
+
+msgid "Cannot replace the animation: {reason}"
+msgstr "无法替换动画：{reason}"
+
+msgid "Replace an animation"
+msgstr "替换动画"
+
+msgid "Animation replaced: {replaced} tracks given new values, {added} of them added, {kept} kept as read."
+msgstr "动画已替换：{replaced} 条轨道获得新值，其中 {added} 条为新增，{kept} 条保持读取时的样子。"
+
+msgid "This replacement changes the length of its clip's data, so its archive will be saved rebuilt, which the game refuses because only its maker can sign the table."
+msgstr "此替换会改变其剪辑数据的长度，因此其归档会被重建后保存，游戏会拒绝它，因为只有其制作者能签名该表。"
+
+msgid "Its clip's data keeps its length, so its archive saves as a patched copy where each changed chunk still fits; no run of the game was made with one."
+msgstr "其剪辑数据保持长度，因此只要每个改动的块仍能放下，其归档就保存为修补副本；从未用它运行过游戏。"
+
+msgid "mixed from {from} channels to the stream's {to}"
+msgstr "从 {from} 个声道混为流的 {to} 个声道"
+
+msgid "resampled from {from} Hz to the stream's {to} Hz by a Kaiser-windowed sinc of {crossings} zero crossings a side"
+msgstr "以每侧 {crossings} 个过零点的凯泽窗 sinc 从 {from} Hz 重采样为流的 {to} Hz"
+
+msgid "cut {count} sample off its end to the stream's own length"
+msgid_plural "cut {count} samples off its end to the stream's own length"
+msgstr[0] "从末尾截去 {count} 个采样，以符合流自身的长度"
+msgstr[1] "从末尾截去 {count} 个采样，以符合流自身的长度"
+
+msgid "padded with {count} sample of silence to the stream's own length"
+msgid_plural "padded with {count} samples of silence to the stream's own length"
+msgstr[0] "以 {count} 个静音采样补足到流自身的长度"
+msgstr[1] "以 {count} 个静音采样补足到流自身的长度"
+
+msgid "{count} sample past the 16-bit range clipped"
+msgid_plural "{count} samples past the 16-bit range clipped"
+msgstr[0] "超出 16 位范围的 {count} 个采样已削波"
+msgstr[1] "超出 16 位范围的 {count} 个采样已削波"
+
+msgid "encoded at {percent} % of the stream's own bit rate so that it fits where the stream was"
+msgstr "以流自身码率的 {percent} % 编码，以便放进流原来的位置"
+
+msgid "Every chunk lies where the container held it, so saving it into its archive writes a patched copy: the table is unchanged and no check read in the game's code rejects it, but no run of the game was made with one"
+msgstr "每个块都位于容器原先放置它的位置，因此把它保存进归档会写入修补副本：表不变，游戏代码中读到的任何检查都不会拒绝它，但从未用这样的副本运行过游戏"
+
+msgid "The container no longer fits where it was read ({why}), so saving it into its archive writes a rebuilt archive, which the game refuses because only its maker can sign the table"
+msgstr "容器已放不回读取它的位置（{why}），因此把它保存进归档会写入重建的归档，游戏会拒绝它，因为只有其制作者能签名该表"
+
+msgid "{count} row(s) as files people open"
+msgstr "{count} 行，按人们打开的形式写成文件"
+
+msgid "The replaced geometry does not read back."
+msgstr "替换后的几何体无法读回。"
+
+msgid "Replacing geometry {geometry} of model {model}, level {level} from {mesh}"
+msgstr "正在从 {mesh} 替换模型 {model} 第 {level} 级的几何体 {geometry}"
+
+msgid "The geometry is not replaced from {mesh}: {reason}"
+msgstr "未从 {mesh} 替换几何体：{reason}"
+
+msgid "The geometry is not replaced while a task reads the body; replace it again once it ends."
+msgstr "有任务正在读取主体时不替换几何体；它结束后请再次替换。"
+
+msgid "Replace a geometry from {mesh}"
+msgstr "从 {mesh} 替换几何体"
+
+msgid "Geometry {geometry} of model {model}, level {level} replaced from {mesh}: {lines}. Save into a copy of the archive writes a patched copy where the body still fits its entry's chunks, which a larger geometry rarely does, else a rebuilt archive, which the game refuses."
+msgstr "已从 {mesh} 替换模型 {model} 第 {level} 级的几何体 {geometry}：{lines}。保存到归档的副本时，若主体仍能放进其条目的各块则写入修补副本（更大的几何体很少能做到），否则写入游戏会拒绝的重建归档。"
+
+msgid "{folder} is in the game folder, and OpenRage writes there only when it installs a mod package"
+msgstr "{folder} 位于游戏文件夹中，OpenRage 只在安装模组包时才写入那里"
+
+msgid "{name} is in {file}, which is not under the GTA VI install {install}, so a package cannot name its archive"
+msgstr "{name} 位于 {file} 中，而它不在 GTA VI 安装 {install} 之下，因此包无法指明其归档"
+
+msgid "{name} is moved in from another archive, and a package names only the rows an archive holds"
+msgstr "{name} 是从另一个归档移入的，而包只指明归档所含的行"
+
+msgid "{name} is added to the archive, and a package replaces only the rows an archive holds"
+msgstr "{name} 是添加到归档中的，而包只替换归档所含的行"
+
+msgid "{folder} already holds a mod.json, and a package is written only into a folder that holds none"
+msgstr "{folder} 已含有 mod.json，而包只写入不含 mod.json 的文件夹"
+
+msgid "{folder} exists, and a package writes its bodies only into a new folder"
+msgstr "{folder} 已存在，而包只把主体写入新文件夹"
+
+msgid "the package was stopped, and what it wrote is removed"
+msgstr "包已停止，其写入的内容会被删除"
+
+msgid "A mod package job is running: this waits until it ends"
+msgstr "有模组包任务正在运行：这会等待它结束"
+
+msgid "Choose a GTA VI install first: a package names each archive by its path in the install"
+msgstr "请先选择一个 GTA VI 安装：包以每个归档在安装中的路径指明它"
+
+msgid "Left out of the package: {reasons}"
+msgstr "未放入包中：{reasons}"
+
+msgid "No row of an open GTA VI archive is saved into its tree, so there is nothing to package: save an edited document into its row first"
+msgstr "没有任何已打开 GTA VI 归档的行被保存到其树中，因此没有可打包的内容：请先把编辑过的文档保存到其行"
+
+msgid "No edited row can be packaged: {reasons}"
+msgstr "没有可打包的已编辑行：{reasons}"
+
+msgid "Folder of the mod package"
+msgstr "模组包的文件夹"
+
+msgid "Making the mod package {name}"
+msgstr "正在制作模组包 {name}"
+
+msgid "{done} of {total}"
+msgstr "{total} 中的 {done}"
+
+msgid "{folder} holds a mod package of {count} row: its new body and a mod.json naming its archive and row. Nothing in the game folder is written."
+msgid_plural "{folder} holds a mod package of {count} rows: their new bodies and a mod.json naming each one's archive and row. Nothing in the game folder is written."
+msgstr[0] "{folder} 中有一个含 {count} 行的模组包：其新主体，以及指明其归档和行的 mod.json。游戏文件夹中没有写入任何内容。"
+msgstr[1] "{folder} 中有一个含 {count} 行的模组包：它们的新主体，以及指明每行归档和行的 mod.json。游戏文件夹中没有写入任何内容。"
+
+msgid "The game folder at {install} holds {count} mod package as listed: {patched} archive(s) put in place as patched copies, {restored} put back to the original. OpenRage has made no run of the game with them."
+msgid_plural "The game folder at {install} holds {count} mod packages as listed: {patched} archive(s) put in place as patched copies, {restored} put back to the original. OpenRage has made no run of the game with them."
+msgstr[0] "{install} 的游戏文件夹按列表含有 {count} 个模组包：{patched} 个归档以修补副本放入，{restored} 个恢复为原件。OpenRage 未用它们运行过游戏。"
+msgstr[1] "{install} 的游戏文件夹按列表含有 {count} 个模组包：{patched} 个归档以修补副本放入，{restored} 个恢复为原件。OpenRage 未用它们运行过游戏。"
+
+msgid "The mod package job was stopped"
+msgstr "模组包任务已停止"
+
+msgid "The mod package job was refused: {reason}"
+msgstr "模组包任务被拒绝：{reason}"
+
+msgid "Take every mod package out of the game folder?"
+msgstr "要从游戏文件夹中移除所有模组包吗？"
+
+msgid "Install the mod packages into the game folder?"
+msgstr "要把模组包安装到游戏文件夹吗？"
+
+msgid "Every mod package installed in the game folder at {install} is taken out."
+msgstr "将移除 {install} 游戏文件夹中安装的每个模组包。"
+
+msgid "The game folder at {install} is brought to these packages, in this order: {packages}."
+msgstr "{install} 的游戏文件夹将按此顺序对应这些包：{packages}。"
+
+msgid "These archives of the game folder are replaced: {archives}."
+msgstr "将替换游戏文件夹中的这些归档：{archives}。"
+
+msgid "These archives of the game folder go back to their originals: {archives}."
+msgstr "游戏文件夹中的这些归档将恢复为原件：{archives}。"
+
+msgid "{count} row is changed by more than one package, and the later package in the order wins it."
+msgid_plural "{count} rows are changed by more than one package, and the later package in the order wins each."
+msgstr[0] "有 {count} 行被多个包修改，顺序中靠后的包胜出。"
+msgstr[1] "有 {count} 行被多个包修改，每行都由顺序中靠后的包胜出。"
+
+msgid "The original of each archive replaced is kept under .openrage/originals in the game folder, and taking its package out puts it back."
+msgstr "每个被替换归档的原件都保存在游戏文件夹的 .openrage/originals 下，移除其包就会把它放回。"
+
+msgid "Each archive replaced is put in place as a patched copy whose table is byte-identical to the original's, and no check read in the game's code rejects one. A body that does not fit its row refuses the whole install and nothing is moved, since only a rebuilt archive could hold it and the game refuses one because only its maker can sign the table."
+msgstr "每个被替换的归档都以修补副本放入，其表与原件逐字节相同，游戏代码中读到的任何检查都不会拒绝它。若有主体放不进其行，整个安装会被拒绝且不移动任何东西，因为只有重建的归档才能容纳它，而游戏会拒绝重建的归档，因为只有其制作者能签名该表。"
+
+msgid "OpenRage has made no run of the game with these archives, so whether the game loads them is not known."
+msgstr "OpenRage 未用这些归档运行过游戏，因此不知道游戏是否会加载它们。"
+
+msgid "there is no configuration folder to keep the list in"
+msgstr "没有可保存列表的配置文件夹"
+
+msgid "The list of mod packages is not kept: {reason}"
+msgstr "模组包列表未保存：{reason}"
+
+msgid "Folder of a mod package"
+msgstr "某个模组包的文件夹"
+
+msgid "Choose a GTA VI install first: a package is installed into one"
+msgstr "请先选择一个 GTA VI 安装：包会安装到其中"
+
+msgid "{folder} is in the list already"
+msgstr "{folder} 已在列表中"
+
+msgid "A listed package folder does not read: take it out of the list or fix it first"
+msgstr "列表中的某个包文件夹无法读取：请先把它移出列表或修复它"
+
+msgid "Installing mod packages into {install}"
+msgstr "正在把模组包安装到 {install}"
+
+msgid "Reading what the files of {install} state of each other, for Uses and Used by"
+msgstr "正在读取 {install} 中各文件彼此所述的内容，用于“使用处”和“被使用于”"
+
+msgid "Stopped: Read again reads the install"
+msgstr "已停止：“重新读取”会读取该安装"
+
+msgid "The read stopped on an internal error"
+msgstr "读取因内部错误而停止"
+
+msgid "Loading the keys and the names"
+msgstr "正在加载密钥和名称"
+
+msgid "Uses and Used by answer for {install}: {archives} archives and packs, {kept} unchanged since they were kept, {refused} not opened"
+msgstr "“使用处”和“被使用于”可用于 {install}：{archives} 个归档和包，{kept} 个自保存后未变，{refused} 个未能打开"
+
+msgid "texture"
+msgstr "纹理"
+
+msgid "texture dictionary"
+msgstr "纹理字典"
+
+msgid "drawable dictionary"
+msgstr "可绘制体字典"
+
+msgid "archetype"
+msgstr "原型"
+
+msgid "map data"
+msgstr "地图数据"
+
+msgid "physics dictionary"
+msgstr "物理字典"
+
+msgid "member"
+msgstr "成员"
+
+msgid "This file is in no GTA VI install folder"
+msgstr "此文件不在任何 GTA VI 安装文件夹中"
+
+msgid "not in the install"
+msgstr "不在安装中"
+
+msgid "{what}, inside it"
+msgstr "{what}，在其中"
+
+msgid "the list shows the first {most}"
+msgstr "列表显示前 {most} 个"
+
+msgid "A search or a save of the GTA VI texts runs: stop it first"
+msgstr "正在搜索或保存 GTA VI 文本：请先停止它"
+
+msgid "{file} is a rebuilt archive with the edited texts, which the game refuses because only its maker can sign the table it changed."
+msgstr "{file} 是含已编辑文本的重建归档，游戏会拒绝它，因为只有其制作者能签名它所改动的表。"
+
+msgid "Type a label, a hash or words to find"
+msgstr "输入要查找的标签、哈希或词语"
+
+msgid "This table was not read out of a GTA VI archive, so there is no install to search"
+msgstr "此表并非从 GTA VI 归档读取，因此没有可搜索的安装"
+
+msgid "Searching every GTA VI text table under {folder}"
+msgstr "正在搜索 {folder} 下的每个 GTA VI 文本表"
+
+msgid "No text of the keys found is edited"
+msgstr "所找到键的文本均未编辑"
+
+msgid "Saving the edited GTA VI texts into new copies of their archives"
+msgstr "正在把已编辑的 GTA VI 文本保存到其归档的新副本"
+
+msgid "The texts of {file} were not saved: {reason}"
+msgstr "{file} 的文本未保存：{reason}"
+
+msgid "{keys} keys found in {tables} GTA VI text tables"
+msgstr "在 {tables} 个 GTA VI 文本表中找到 {keys} 个键"
+
+msgid "Vehicle driving"
+msgstr "车辆驾驶"
+
+msgid "Steering"
+msgstr "转向"
+
+msgid "Steering lock"
+msgstr "最大转向角"
+
+msgid "Drive"
+msgstr "驱动"
+
+msgid "Front drive bias"
+msgstr "前轮驱动分配"
+
+msgid "Brakes"
+msgstr "刹车"
+
+msgid "Brake force"
+msgstr "刹车力"
+
+msgid "Handbrake force"
+msgstr "手刹力"
+
+msgid "Traction"
+msgstr "牵引力"
+
+msgid "Low-speed traction loss"
+msgstr "低速牵引力损失"
+
+msgid "Vehicle body"
+msgstr "车身"
+
+msgid "Mass and drag"
+msgstr "质量与阻力"
+
+msgid "Mass"
+msgstr "质量"
+
+msgid "Drag coefficient"
+msgstr "阻力系数"
+
+msgid "Vehicle damage"
+msgstr "车辆损伤"
+
+msgid "Damage taken"
+msgstr "承受的伤害"
+
+msgid "From collisions"
+msgstr "来自碰撞"
+
+msgid "From weapons"
+msgstr "来自武器"
+
+msgid "Deformation"
+msgstr "变形"
+
+msgid "To the engine"
+msgstr "对引擎"
+
+msgid "From weapons, scaled to health"
+msgstr "来自武器，按生命值缩放"
+
+msgid "Bike handling"
+msgstr "摩托车操控"
+
+msgid "Lean"
+msgstr "倾斜"
+
+msgid "Forward lean force"
+msgstr "前倾力"
+
+msgid "Backward lean force"
+msgstr "后倾力"
+
+msgid "Largest bank angle"
+msgstr "最大倾斜角"
+
+msgid "Full animation angle"
+msgstr "完整动画角度"
+
+msgid "Lean return rate"
+msgstr "倾斜回正速度"
+
+msgid "Stick lean"
+msgstr "摇杆倾斜"
+
+msgid "Balance"
+msgstr "平衡"
+
+msgid "Braking stability"
+msgstr "刹车稳定性"
+
+msgid "Steering in the air"
+msgstr "空中转向"
+
+msgid "Wheelie balance point"
+msgstr "翘头平衡点"
+
+msgid "Stoppie balance point"
+msgstr "翘尾平衡点"
+
+msgid "Wheelie steering"
+msgstr "翘头时转向"
+
+msgid "Rear balance"
+msgstr "后部平衡"
+
+msgid "Front balance"
+msgstr "前部平衡"
+
+msgid "Ground"
+msgstr "地面"
+
+msgid "Side friction"
+msgstr "侧向摩擦"
+
+msgid "Lean on the stand"
+msgstr "停车架上的倾斜"
+
+msgid "Steering on the stand"
+msgstr "停车架上的转向"
+
+msgid "Jump force"
+msgstr "跳跃力"
+
+msgid "Diving handling"
+msgstr "潜水操控"
+
+msgid "Resistance"
+msgstr "阻力"
+
+msgid "Turn resistance"
+msgstr "转向阻力"
+
+msgid "Horizontal resistance"
+msgstr "水平阻力"
+
+msgid "Vertical resistance"
+msgstr "垂直阻力"
+
+msgid "Attitude"
+msgstr "姿态"
+
+msgid "Pitch"
+msgstr "俯仰"
+
+msgid "Pitch angle"
+msgstr "俯仰角"
+
+msgid "Yaw"
+msgstr "偏航"
+
+msgid "Roll"
+msgstr "横滚"
+
+msgid "Roll stability"
+msgstr "横滚稳定性"
+
+msgid "Diving"
+msgstr "潜水"
+
+msgid "Dive speed"
+msgstr "下潜速度"
+
+msgid "Ped definition"
+msgstr "行人定义"
+
+msgid "Full-body damage clips"
+msgstr "全身受伤剪辑"
+
+msgid "Additive damage clips"
+msgstr "叠加受伤剪辑"
+
+msgid "Viseme clips"
+msgstr "视素剪辑"
+
+msgid "Sidestep clips"
+msgstr "侧步剪辑"
+
+msgid "Facial clip group"
+msgstr "面部剪辑组"
+
+msgid "Get-up set"
+msgstr "起身集"
+
+msgid "Motion task data"
+msgstr "运动任务数据"
+
+msgid "Body"
+msgstr "身体"
+
+msgid "Layout"
+msgstr "布局"
+
+msgid "Component set"
+msgstr "组件集"
+
+msgid "IK settings"
+msgstr "IK 设置"
+
+msgid "Super-LOD type"
+msgstr "超级 LOD 类型"
+
+msgid "Task data"
+msgstr "任务数据"
+
+msgid "Relationship group"
+msgstr "关系组"
+
+msgid "Perception"
+msgstr "感知"
+
+msgid "Personality"
+msgstr "性格"
+
+msgid "Brawling style"
+msgstr "斗殴风格"
+
+msgid "Unarmed weapon"
+msgstr "徒手武器"
+
+msgid "Perception range when killed"
+msgstr "被杀时的感知范围"
+
+msgid "Smallest activation impulse"
+msgstr "最小激活冲量"
+
+msgid "Ambulances respond"
+msgstr "救护车响应"
+
+msgid "Spawning preference"
+msgstr "生成偏好"
+
+msgid "Sound and effects"
+msgstr "声音与效果"
+
+msgid "Voice group"
+msgstr "语音组"
+
+msgid "Animal audio"
+msgstr "动物音频"
+
+msgid "Sexiness"
+msgstr "性感度"
+
+msgid "Population limits"
+msgstr "人口上限"
+
+msgid "Peds"
+msgstr "行人"
+
+msgid "Scenario peds"
+msgstr "场景行人"
+
+msgid "Ambient peds"
+msgstr "环境行人"
+
+msgid "Most peds"
+msgstr "最多行人数"
+
+msgid "Ped memory"
+msgstr "行人内存"
+
+msgid "Peds for vehicles"
+msgstr "用于车辆的行人"
+
+msgid "Vehicles"
+msgstr "车辆"
+
+msgid "Ambient vehicles"
+msgstr "环境车辆"
+
+msgid "Parked vehicles"
+msgstr "停放车辆"
+
+msgid "Low-priority parked vehicles"
+msgstr "低优先级停放车辆"
+
+msgid "Most vehicles"
+msgstr "最多车辆数"
+
+msgid "Most vehicles online"
+msgstr "在线最多车辆数"
+
+msgid "Most parked vehicles"
+msgstr "最多停放车辆数"
+
+msgid "Vehicle memory"
+msgstr "车辆内存"
+
+msgid "Vehicle updates a frame"
+msgstr "每帧车辆更新数"
+
+msgid "Vehicle spacing"
+msgstr "车辆间距"
+
+msgid "Creation distance"
+msgstr "生成距离"
+
+msgid "On screen"
+msgstr "屏幕内"
+
+msgid "Off screen"
+msgstr "屏幕外"
+
+msgid "On-screen cull range"
+msgstr "屏幕内剔除范围"
+
+msgid "Keyhole"
+msgstr "锁孔"
+
+msgid "Inner thickness"
+msgstr "内侧厚度"
+
+msgid "Outer thickness"
+msgstr "外侧厚度"
+
+msgid "Inner radius"
+msgstr "内半径"
+
+msgid "Outer radius"
+msgstr "外半径"
+
+msgid "Side wall thickness"
+msgstr "侧壁厚度"
+
+msgid "Removal"
+msgstr "移除"
+
+msgid "Removal rate"
+msgstr "移除速率"
+
+msgid "Removal headroom"
+msgstr "移除余量"
+
+msgid "Roads"
+msgstr "道路"
+
+msgid "Road scan distance"
+msgstr "道路扫描距离"
+
+msgid "Density rise on the player's roads"
+msgstr "玩家所在道路的密度上升"
+
+msgid "Density fall on other roads"
+msgstr "其他道路的密度下降"
+
+msgid "Update rate"
+msgstr "更新频率"
+
+msgid "Vehicle rate"
+msgstr "车辆频率"
+
+msgid "Vehicle cycles a frame"
+msgstr "每帧车辆周期数"
+
+msgid "Vehicle rate online"
+msgstr "在线车辆频率"
+
+msgid "Vehicle cycles a frame online"
+msgstr "在线每帧车辆周期数"
+
+msgid "Ped rate"
+msgstr "行人频率"
+
+msgid "Ped cycles a frame"
+msgstr "每帧行人周期数"
+
+msgid "Ped rate online"
+msgstr "在线行人频率"
+
+msgid "Ped cycles a frame online"
+msgstr "在线每帧行人周期数"
+
+msgid "Model set"
+msgstr "模型集"
+
+msgid "Model in a set"
+msgstr "集中的模型"
+
+msgid "Probability"
+msgstr "概率"
+
+msgid "Variations"
+msgstr "变体"
+
+msgid "Weapon"
+msgstr "武器"
+
+msgid "Firing"
+msgstr "射击"
+
+msgid "Fire type"
+msgstr "射击类型"
+
+msgid "Batch spread"
+msgstr "齐射散布"
+
+msgid "Bullet direction offset"
+msgstr "子弹方向偏移"
+
+msgid "Vertical launch adjustment"
+msgstr "发射垂直调整"
+
+msgid "Impact"
+msgstr "冲击"
+
+msgid "Fragment impulse"
+msgstr "碎片冲量"
+
+msgid "Right fist damage scale"
+msgstr "右拳伤害倍率"
+
+msgid "Aiming"
+msgstr "瞄准"
+
+msgid "Torso aim limit"
+msgstr "躯干瞄准极限"
+
+msgid "Vehicle attack angle"
+msgstr "车辆攻击角度"
+
+msgid "Lock-on to aircraft in flight"
+msgstr "锁定飞行中的飞行器"
+
+msgid "Capsule radius growth"
+msgstr "胶囊半径增长"
+
+msgid "Links"
+msgstr "链接"
+
+msgid "Collision audio"
+msgstr "碰撞音频"
+
+msgid "Pickup"
+msgstr "拾取"
+
+msgid "Vehicle weapon"
+msgstr "车载武器"
+
+msgid "Movement idle"
+msgstr "移动待机"
+
+msgid "Weapon flags"
+msgstr "武器标志"
+
+msgid "Weapon force"
+msgstr "武器力度"
+
+msgid "Force"
+msgstr "力度"
+
+msgid "On peds"
+msgstr "对行人"
+
+msgid "On vehicles"
+msgstr "对车辆"
+
+msgid "On helicopters in flight"
+msgstr "对飞行中的直升机"
+
+msgid "Projectile force"
+msgstr "抛射物力度"
+
+msgid "Strength limit"
+msgstr "强度上限"
+
+msgid "Falloff"
+msgstr "衰减"
+
+msgid "Falloff start"
+msgstr "衰减起点"
+
+msgid "Falloff end"
+msgstr "衰减终点"
+
+msgid "Falloff floor"
+msgstr "衰减下限"
+
+msgid "Weapon ranges"
+msgstr "武器射程"
+
+msgid "Ranges"
+msgstr "射程"
+
+msgid "Weapon range"
+msgstr "武器射程"
+
+msgid "Lock-on range"
+msgstr "锁定距离"
+
+msgid "Sound range for AI"
+msgstr "AI 听觉距离"
+
+msgid "Blast range for AI"
+msgstr "AI 爆炸范围"
+
+msgid "Weapon timing"
+msgstr "武器时间"
+
+msgid "Spin"
+msgstr "旋转"
+
+msgid "Spin-up time"
+msgstr "旋转加速时间"
+
+msgid "Spin time"
+msgstr "旋转时间"
+
+msgid "Spin-down time"
+msgstr "旋转减速时间"
+
+msgid "Shots"
+msgstr "射击次数"
+
+msgid "Cached fire window"
+msgstr "缓存射击窗口"
+
+msgid "Alternate wait"
+msgstr "交替等待"
+
+msgid "Weapon reload"
+msgstr "武器换弹"
+
+msgid "Reload"
+msgstr "换弹"
+
+msgid "In a vehicle"
+msgstr "在车辆中"
+
+msgid "Animation rate"
+msgstr "动画速率"
+
+msgid "Head shots"
+msgstr "爆头"
+
+msgid "Distance"
+msgstr "距离"
+
+msgid "Nearest, by AI"
+msgstr "最近，AI"
+
+msgid "Farthest, by AI"
+msgstr "最远，AI"
+
+msgid "Nearest, by the player"
+msgstr "最近，玩家"
+
+msgid "Farthest, by the player"
+msgstr "最远，玩家"
+
+msgid "Damage timing"
+msgstr "伤害时间"
+
+msgid "Damage time"
+msgstr "伤害时间点"
+
+msgid "On foot"
+msgstr "步行"
+
+msgid "Head shot in a vehicle"
+msgstr "车内爆头"
+
+msgid "The text table is laid out again within the {len} bytes of its section ({reason}), so its row keeps its size: a save into its archive is a patched copy where each changed chunk still fits, else a rebuilt archive, which the game refuses because only its maker can sign the table."
+msgstr "文本表在其节的 {len} 字节内重新排布（{reason}），因此其行保持大小：保存进归档时，若每个改动的块仍能放下则为修补副本，否则为重建的归档，游戏会拒绝它，因为只有其制作者能签名该表。"
+
+msgid "The table holds no key {key}"
+msgstr "表中没有键 {key}"
+
+msgid "GTA VI texts"
+msgstr "GTA VI 文本"
+
+msgid "GTA VI mod package"
+msgstr "GTA VI 模组包"
+
+msgid "Narrow it with kind:drawable, ext:ytd, in:x64a.rpf, hash:1a2b3c, size:>1mb or size:<10kb"
+msgstr "可用 kind:drawable、ext:ytd、in:x64a.rpf、hash:1a2b3c、size:>1mb 或 size:<10kb 缩小范围"
+
+msgid "The best {shown} of {total} files found"
+msgstr "找到的 {total} 个文件中最佳的 {shown} 个"
+
+msgid "Not understood, and left out: {words}"
+msgstr "无法理解，已略去：{words}"
+
+msgid "Writes every file of the rows into a folder you pick as people open it: textures as pictures, models as glTF with the textures they embed beside them, audio as WAV, text tables as JSON and metadata as XML; any other file as the archive stores it. A file already in the folder is kept. Nothing is written into the archive."
+msgstr "把这些行的每个文件按人们打开的形式写入你选择的文件夹：纹理为图片，模型为 glTF 并在旁边放其嵌入的纹理，音频为 WAV，文本表为 JSON，元数据为 XML；其他文件按归档存储的样子写出。文件夹中已有的文件会保留。不向归档写入任何内容。"
+
+msgid "As files people open…"
+msgstr "按人们打开的形式写成文件…"
+
+msgid "As files people open, textures as DDS…"
+msgstr "按人们打开的形式写成文件，纹理为 DDS…"
+
+msgid "Replaces this stream's samples from a WAV of any rate, depth and channel count, mixed and resampled to the stream's own; a GTA VI stream keeps its own length, the WAV cut or padded with silence, so its archive can save as a patched copy"
+msgstr "从任意采样率、位深和声道数的 WAV 替换此流的采样，并混音、重采样为流自身的规格；GTA VI 的流保持自身长度，WAV 会被截断或以静音补足，使其归档可保存为修补副本"
+
+msgid "Replacing the animation…"
+msgstr "正在替换动画…"
+
+msgid "A glTF animation or an animation of another clip dictionary replaces the one picked: each curve's node is a bone, matched by the hash of its name, each track is sampled at the animation's frames and written in the cheapest channel that holds it within 0.0001, and a track no curve gives is kept as read."
+msgstr "用 glTF 动画或另一个剪辑字典中的动画替换所选动画：每条曲线的节点是一根骨骼，按其名称的哈希匹配；每条轨道在动画的各帧上采样，并写入能在 0.0001 以内保持它的最省的通道；没有曲线提供的轨道保持读取时的样子。"
+
+msgid "Add the tracks the animation lacks"
+msgstr "添加动画缺少的轨道"
+
+msgid "Replace from a file…"
+msgstr "从文件替换…"
+
+msgid "Replace this geometry from glTF…"
+msgstr "从 glTF 替换此几何体…"
+
+msgid "Read a .glb or .gltf on a worker and replace this geometry from its only primitive, or the one whose mesh names this geometry, as one step to undo or save."
+msgstr "在后台读取 .glb 或 .gltf，并用其唯一的图元或其网格指明此几何体的图元替换此几何体，作为一步可撤销或保存的操作。"
+
+msgid "The geometry keeps its vertex declaration, shader, palette and level: the mesh's vertices are stored in the channels it declares, and its counts, boxes and texel densities are derived again. A mesh that needs a channel the geometry lacks, a bone its palette lacks, or more than 65,536 vertices is refused. Save into a copy of the archive writes a patched copy where the body still fits its entry's chunks, which a larger geometry rarely does, else a rebuilt archive, which the game refuses."
+msgstr "几何体保留其顶点声明、着色器、调色板和级别：网格的顶点存入它声明的通道，其计数、包围盒和纹素密度重新推导。若网格需要几何体没有的通道、调色板没有的骨骼，或超过 65,536 个顶点，则被拒绝。保存到归档的副本时，若主体仍能放进其条目的各块则写入修补副本（更大的几何体很少能做到），否则写入游戏会拒绝的重建归档。"
+
+msgid "It states no name of another file"
+msgstr "它没有给出其他文件的名称"
+
+msgid "Used by"
+msgstr "被使用于"
+
+msgid "No file the index read states a name it holds"
+msgstr "索引读取的文件中没有一个给出它所含的名称"
+
+msgid "Reading what the install's files state of each other…"
+msgstr "正在读取安装中各文件彼此所述的内容…"
+
+msgid "Double-click to open {at}"
+msgstr "双击以打开 {at}"
+
+msgid "Add or remove a key"
+msgstr "添加或删除键"
+
+msgid "Label, or 0x and its hash"
+msgstr "标签，或 0x 加其哈希"
+
+msgid "A key added or removed changes the table's blocks, so the table is laid out again: a save into a copy of its archive is a patched copy only while the table still fits its row, else a rebuilt archive, which the game refuses because only its maker can sign the table."
+msgstr "添加或删除键会改变表的块，因此表会重新排布：保存到其归档的副本时，只有表仍能放进其行时才是修补副本，否则为重建的归档，游戏会拒绝它，因为只有其制作者能签名该表。"
+
+msgid "Add key {key}"
+msgstr "添加键 {key}"
+
+msgid "Key {key} is added, so the table's row grows: a save into a copy of its archive is a patched copy only while the table still fits its row, else a rebuilt archive, which the game refuses because only its maker can sign the table."
+msgstr "已添加键 {key}，因此表的行会变大：保存到其归档的副本时，只有表仍能放进其行时才是修补副本，否则为重建的归档，游戏会拒绝它，因为只有其制作者能签名该表。"
+
+msgid "Remove key {key}"
+msgstr "删除键 {key}"
+
+msgid "Key {key} is removed, so the table is laid out again: a save into a copy of its archive is a patched copy only while the table still fits its row, else a rebuilt archive, which the game refuses because only its maker can sign the table."
+msgstr "已删除键 {key}，因此表会重新排布：保存到其归档的副本时，只有表仍能放进其行时才是修补副本，否则为重建的归档，游戏会拒绝它，因为只有其制作者能签名该表。"
+
+msgid "Search every language of the install"
+msgstr "搜索安装的每种语言"
+
+msgid "Label, hash or words"
+msgstr "标签、哈希或词语"
+
+msgid "Reads every text table of every archive of the install, nested archives included, as a job: a key is found by its label, its hash or words of one of its texts, case and accents ignored, and shown with its text in every language. A double-click on a language opens that table at the key."
+msgstr "作为任务读取安装中每个归档（含嵌套归档）的每个文本表：按标签、哈希或其某段文本中的词语查找键，不区分大小写和重音，并显示其在每种语言中的文本。双击某种语言会在该键处打开那个表。"
+
+msgid "Folder for the new copies of the archives"
+msgstr "存放归档新副本的文件夹"
+
+msgid "Searching; the job list shows how far."
+msgstr "正在搜索；任务列表会显示进度。"
+
+msgid "{keys} keys found for {query} in {tables} text tables under {folder}; {refused} tables or archives were not read."
+msgstr "在 {folder} 下的 {tables} 个文本表中为 {query} 找到 {keys} 个键；有 {refused} 个表或归档未能读取。"
+
+msgid "More keys were found than the {most} kept: add words to find fewer."
+msgstr "找到的键多于保留的 {most} 个：请添加词语以减少结果。"
+
+msgid "This key holds grammatical variants: open its table to edit each form."
+msgstr "此键含有语法变体：请打开其表来编辑每种形式。"
+
+msgid "The first {shown} keys are shown: add words to find fewer."
+msgstr "显示前 {shown} 个键：请添加词语以减少结果。"
+
+msgid "Save the edits into new copies of their archives"
+msgstr "把编辑保存到其归档的新副本"
+
+msgid "Writes each archive holding an edited line once, as a new file in a folder you pick: each language's table goes into its own row. The copy is patched, its table byte-identical, where every table still fits its row; no check read in the game's code rejects that, though the game has not been run with it. Else the copy is rebuilt, which the game refuses because only its maker can sign the table."
+msgstr "把每个含已编辑行的归档作为新文件写入你选择的文件夹，每个只写一次：每种语言的表放进各自的行。若每个表仍能放进其行，副本即为表逐字节相同的修补副本；游戏代码中读到的任何检查都不会拒绝它，但从未用它运行过游戏。否则副本会被重建，游戏会拒绝它，因为只有其制作者能签名该表。"
+
+msgid "Typed form"
+msgstr "类型化表单"
+
+msgid "All fields"
+msgstr "所有字段"
+
+msgid "This structure is no longer in the document."
+msgstr "此结构已不在文档中。"
+
+msgid "{kind}: {name}"
+msgstr "{kind}：{name}"
+
+msgid "Search members"
+msgstr "搜索成员"
+
+msgid "{label}, base"
+msgstr "{label}，基础"
+
+msgid "Other"
+msgstr "其他"
+
+msgid "{count} member this file does not set is listed under All fields."
+msgid_plural "{count} members this file does not set are listed under All fields."
+msgstr[0] "此文件未设置的 {count} 个成员列在“所有字段”中。"
+msgstr[1] "此文件未设置的 {count} 个成员列在“所有字段”中。"
+
+msgid "From {min} to {max}"
+msgstr "从 {min} 到 {max}"
+
+msgid "{count} flag set"
+msgid_plural "{count} flags set"
+msgstr[0] "已设置 {count} 个标志"
+msgstr[1] "已设置 {count} 个标志"
+
+msgid "GTA VI mod packages"
+msgstr "GTA VI 模组包"
+
+msgid "Each package is a folder of new bodies and a mod.json naming the archive and row each replaces."
+msgstr "每个包是一个装有新主体的文件夹，外加一个 mod.json，指明每个主体所替换的归档和行。"
+
+msgid "Make a package from the edits…"
+msgstr "用编辑制作包…"
+
+msgid "Write every row saved into an open GTA VI archive's tree into a package folder; nothing in the game folder is written"
+msgstr "把已保存到打开的 GTA VI 归档树中的每一行写入包文件夹；不向游戏文件夹写入任何内容"
+
+msgid "Add a package folder…"
+msgstr "添加包文件夹…"
+
+msgid "Install the list…"
+msgstr "安装列表…"
+
+msgid "Bring the game folder to the list, after one question"
+msgstr "询问一次后，使游戏文件夹与列表一致"
+
+msgid "Take every package out…"
+msgstr "移除所有包…"
+
+msgid "Put back the original of every archive a package replaced, after one question"
+msgstr "询问一次后，放回被包替换的每个归档的原件"
+
+msgid "No mod package is installed in the game folder."
+msgstr "游戏文件夹中未安装模组包。"
+
+msgid "Installed now, in order: {packages}"
+msgstr "当前已安装（按顺序）：{packages}"
+
+msgid "What the game folder holds installed does not read: {reason}"
+msgstr "无法读取游戏文件夹中已安装的内容：{reason}"
+
+msgid "No package is in the list. Add a package folder, or make one from the edits."
+msgstr "列表中没有包。请添加包文件夹，或用编辑制作一个。"
+
+msgid "{count} row"
+msgid_plural "{count} rows"
+msgstr[0] "{count} 行"
+msgstr[1] "{count} 行"
+
+msgid "Take it out of the list; the game folder changes only at Install"
+msgstr "将其移出列表；游戏文件夹只在“安装”时才改变"
+
+msgid "By {author}"
+msgstr "作者：{author}"
+
+msgid "Rows two packages change"
+msgstr "两个包都修改的行"
+
+msgid "The later package in the list wins each."
+msgstr "每一行都由列表中靠后的包胜出。"
+
+msgid "{archive}: {row} is changed by {packages}; {winner} wins"
+msgstr "{archive}：{row} 被 {packages} 修改；{winner} 胜出"
+
+msgid "Make a mod package"
+msgstr "制作模组包"
+
+msgid "{count} edited row is written into the package, with a mod.json naming its archive and row. Only rows saved into their tree are packaged: save a document with unsaved edits into its row first."
+msgid_plural "{count} edited rows are written into the package, with a mod.json naming each one's archive and row. Only rows saved into their tree are packaged: save a document with unsaved edits into its row first."
+msgstr[0] "将 {count} 个已编辑行写入包中，并附上指明其归档和行的 mod.json。只有保存到其树中的行才会打包：请先把有未保存编辑的文档保存到其行。"
+msgstr[1] "将 {count} 个已编辑行写入包中，并附上指明每行归档和行的 mod.json。只有保存到其树中的行才会打包：请先把有未保存编辑的文档保存到其行。"
+
+msgid "Choose a folder and make it…"
+msgstr "选择文件夹并制作…"
+
+msgid "Take them out"
+msgstr "移除它们"
+
+msgid "Install"
+msgstr "安装"

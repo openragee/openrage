@@ -3,7 +3,9 @@
 
 use std::sync::Arc;
 
-use or_io::awc::wav::{self, read_wav};
+use or_io::awc::wav;
+#[cfg(test)]
+use or_io::awc::wav::read_wav;
 use or_io::awc::{ogg, AwcFile, AwcKey};
 use or_media::{Codec, Decoders, MediaError};
 
@@ -55,6 +57,12 @@ impl AwcDocument {
 
     pub fn held_bytes(&self) -> usize {
         self.bytes.len()
+    }
+
+    /// The container as it was opened, before any edit; `None` until a key has parsed it.
+    pub fn as_opened(&self) -> Option<AwcFile> {
+        let (_, key) = self.parsed.as_ref()?;
+        AwcFile::parse(&self.bytes, *key).ok()
     }
 }
 
@@ -351,6 +359,14 @@ impl AppState {
         }
     }
 
+    /// The container of `doc` as it was opened, before any edit.
+    fn awc_as_opened(&self, doc: DocumentId) -> Option<AwcFile> {
+        match self.document(doc).map(|d| &d.payload) {
+            Some(DocPayload::Awc(awc)) => awc.as_opened(),
+            _ => None,
+        }
+    }
+
     /// The parsed container, once the AWC key, if it needs one, has unscrambled it.
     pub fn awc_file(&mut self, doc: DocumentId) -> Result<&AwcFile, String> {
         self.awc_file_mut(doc).map(|file| &*file)
@@ -473,6 +489,7 @@ impl AppState {
     }
 
     /// Replace a stream's samples from a `.wav` file's bytes, re-encoded to the stream's codec.
+    #[cfg(test)]
     pub fn awc_replace(
         &mut self,
         doc: DocumentId,

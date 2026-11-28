@@ -15,6 +15,7 @@ pub(super) fn replaced(
     pcm: &[u8],
     rate: u32,
     channels: u16,
+    scale: f64,
     watch: Watch<'_>,
 ) -> Result<AwcFile, MediaError> {
     let refuse = |why: String| Err(MediaError::Encode(why));
@@ -64,7 +65,12 @@ pub(super) fn replaced(
         let packets = if kept {
             group.packets.clone()
         } else {
-            encode_ticked(&own, group.channels, Settings::of(group), &tick)?
+            encode_ticked(
+                &own,
+                group.channels,
+                Settings::of(group).scaled(scale),
+                &tick,
+            )?
         };
         new.push(OpusStream {
             id: group.id,

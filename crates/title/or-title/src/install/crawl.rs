@@ -60,6 +60,17 @@ impl Found<'_> {
             } => archive.resource_entry(entry_index).is_some(),
         }
     }
+
+    /// The archive that holds this file and its entry there; `None` for a loose file.
+    pub fn entry(&self) -> Option<(&RpfArchive, u32)> {
+        match self.source {
+            Source::Loose(_) => None,
+            Source::Entry {
+                archive,
+                entry_index,
+            } => Some((archive.as_ref(), entry_index)),
+        }
+    }
 }
 
 pub const LOOSE: &str = "<loose>";

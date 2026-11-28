@@ -417,11 +417,13 @@ fn held(kind: JobKind) -> Held {
         JobKind::TextureCalibration => {
             Held::By("a_calibration_of_texture_decoding_is_a_job_that_stops_when_asked")
         }
+        JobKind::TextSearch => Held::By("a_text_search_is_a_job_the_list_shows_and_stops"),
+        JobKind::ModPackage => Held::By("a_mod_package_job_is_listed_and_the_list_stops_it"),
     }
 }
 
 /// Every kind of job there is.
-const EVERY: [JobKind; 30] = [
+const EVERY: [JobKind; 32] = [
     JobKind::Extraction,
     JobKind::Defragment,
     JobKind::OverlayCopy,
@@ -452,6 +454,8 @@ const EVERY: [JobKind; 30] = [
     JobKind::AudioLinks,
     JobKind::OpusAudio,
     JobKind::TextureCalibration,
+    JobKind::TextSearch,
+    JobKind::ModPackage,
 ];
 
 #[test]
@@ -492,6 +496,8 @@ fn the_kinds_the_list_test_runs_are_those_no_other_test_holds() {
         include_str!("gta6_audio_links_tests.rs"),
         include_str!("opus_on_a_worker.rs"),
         include_str!("gta6_bcpack_calibration.rs"),
+        include_str!("gta6_modding/text_search_tests.rs"),
+        include_str!("gta6_modding/mod_package_tests.rs"),
     ];
     for test in named {
         let defined = sources

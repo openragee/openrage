@@ -10,7 +10,7 @@ description = "What an asset needs and where it is placed, resolved over a mount
 
 [dependencies]
 # `.ymap`, `.ytyp` and `_manifest.ymf` arrive as value trees.
-or-io = { workspace = true, features = ["awc", "meta", "rel"] }
+or-io = { workspace = true, features = ["awc", "gta6", "meta", "rel"] }
 # ⚠ The mount a dependency is resolved over: a dependency is a name until something says which file in which
 # archive that name is, and only a mount knows.
 or-title.workspace = true

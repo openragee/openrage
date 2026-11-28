@@ -27,6 +27,7 @@ pub mod maps;
 pub mod menu;
 pub mod meta_editor;
 pub mod mods;
+pub mod mods_gta6;
 pub mod new_project;
 pub mod overlay_copy;
 pub mod particles;

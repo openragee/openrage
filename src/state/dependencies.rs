@@ -121,6 +121,8 @@ pub struct Dependencies {
     held: usize,
     /// Held while an index read mounts, kept across every install and every drop.
     turn: Arc<Mutex<()>>,
+    /// The reference index of a GTA VI install, which no GTA V install or replaced file drops.
+    pub(crate) gta6: super::gta6_modding::references::Gta6Refs,
 }
 
 impl Dependencies {
@@ -148,6 +150,7 @@ impl Dependencies {
         *self = Self {
             install,
             turn: Arc::clone(&self.turn),
+            gta6: std::mem::take(&mut self.gta6),
             ..Self::default()
         };
     }
@@ -169,7 +172,7 @@ impl Dependencies {
                 format!("Reading the bounds of {}, for Uses", leaf(&self.boxes_of)),
                 &read.progress,
             ),
-            _ => return None,
+            _ => return self.gta6.job(),
         };
         Some(RunningJob {
             kind: JobKind::Dependencies,
@@ -223,7 +226,8 @@ impl Dependencies {
         let index = self.index.take_if(reading).is_some();
         let maps = self.placements.take_if(reading).is_some();
         let bounds = self.boxes.take_if(reading).is_some();
-        index || maps || bounds
+        let gta6 = self.gta6.cancel();
+        index || maps || bounds || gta6
     }
 
     /// The boxes the map `file` needs, read on a worker the first time it is asked.
@@ -370,6 +374,7 @@ impl AppState {
             };
             self.jobs.record(JobKind::Dependencies, outcome, said);
         }
+        self.poll_gta6_refs();
     }
 }
 

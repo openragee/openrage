@@ -1,7 +1,9 @@
 //! A pack texture replaced from an image file: any import format decoded, resampled to the
 //! texture's size only when asked, and encoded into its own format with its mips made from the top
 //! one; or a DDS of the texture's own format and size whose mips are copied block for block. The
-//! entry, its key and every other row stay as they were, so a save is the same dictionary.
+//! entry, its key and every other row stay as they were, so a save is the same dictionary. OpenRage
+//! has an encoder for none of the BCPack coder's modes, so a coded texture's rows are written as
+//! zlib streams of the same blocks: the row table states a codec per row.
 
 use std::path::{Path, PathBuf};
 
@@ -30,6 +32,13 @@ pub enum AuthorError {
          {kind}), which OpenRage does not encode, so it is not replaced"
     )]
     BcPack { index: usize, kind: u8 },
+    #[error(
+        "texture {index} is a cube, an array or a volume stored through the BCPack coder as \
+         BC{kind} blocks, which OpenRage does not encode: a slice is written back with the other \
+         slices of its rows, and those would be kept from a read of BC{kind} that is not exact, \
+         so it is not replaced"
+    )]
+    BcPackSlices { index: usize, kind: u8 },
     #[error(
         "the image is {}x{}, and texture {index} is {width}x{height}: a replacement keeps the \
          texture's size unless the image is resampled to it", got.0, got.1
@@ -60,6 +69,14 @@ pub fn bcpack_kind(pack: &TexturePack, index: usize) -> Option<u8> {
         .find(|&kind| bcpack::lane_widths(kind).is_some())
 }
 
+/// Why texture `index`, stored through the BCPack coder, is not replaced: only a cube, an array or a volume is refused.
+pub fn coded_refusal(pack: &TexturePack, index: usize) -> Option<AuthorError> {
+    let kind = bcpack_kind(pack, index)?;
+    let entry = pack.entries.get(index)?;
+    let flat = matches!((entry.dimension, entry.slices), (1 | 5, 1));
+    (!flat).then_some(AuthorError::BcPackSlices { index, kind })
+}
+
 /// Slice `slice` of texture `index` replaced from the image at `image` as `how` says; the mips it holds.
 pub fn replace_from_image(
     pack: &mut TexturePack,
@@ -70,8 +87,8 @@ pub fn replace_from_image(
 ) -> Result<u32, AuthorError> {
     let count = pack.entries.len();
     let entry = *(pack.entries.get(index)).ok_or(TtpfError::NoSuchTexture { index, count })?;
-    if let Some(kind) = bcpack_kind(pack, index) {
-        return Err(AuthorError::BcPack { index, kind });
+    if let Some(refused) = coded_refusal(pack, index) {
+        return Err(refused);
     }
     let (width, height) = (entry.width, entry.height);
     let failed = |source| AuthorError::Image {

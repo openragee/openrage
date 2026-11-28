@@ -472,7 +472,7 @@ impl Walked {
             .flatten()
             .collect();
         rows.sort_by_key(|c| c.size);
-        rows.retain(|c| keep(*c));
+        rows.retain(|c| keep(c));
         let picked = spread(rows.len(), rows.len()).into_iter();
         picked.map(|i| rows[i].clone()).collect()
     }

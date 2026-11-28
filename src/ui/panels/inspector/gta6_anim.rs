@@ -13,6 +13,7 @@ mod face;
 mod matcher;
 mod motion_detail;
 mod play;
+mod replace;
 mod timeline;
 mod values;
 
@@ -90,6 +91,7 @@ pub(super) fn draw_gta6_anim(ui: &mut egui::Ui, state: &mut AppState, doc_id: Do
     cuts::draw_camera_cuts(ui, doc_id, &resource);
     play::draw_play(ui, state, doc_id, &resource);
     edit::draw_edit(ui, state, doc_id, &resource);
+    replace::draw_replace(ui, state, doc_id, &resource);
     for (s, set) in resource.sets.iter().enumerate() {
         egui::CollapsingHeader::new(tr!(
             "Set {name} ({count})",

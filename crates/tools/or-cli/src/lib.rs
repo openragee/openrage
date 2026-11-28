@@ -48,6 +48,7 @@ mod gta6_meta_census;
 mod gta6_meta_import;
 mod gta6_meta_names;
 mod gta6_mission;
+mod gta6_mod;
 mod gta6_model;
 mod gta6_motion_detail;
 mod gta6_name_pool;
@@ -69,6 +70,7 @@ mod gta6_rdna_diff;
 mod gta6_rdna_limits;
 mod gta6_rdna_pairs;
 mod gta6_rdna_run;
+mod gta6_refs;
 mod gta6_relayout;
 mod gta6_resource;
 mod gta6_save;
@@ -154,9 +156,14 @@ mod world_select;
 
 pub use depends::DependencyIndex;
 pub use dlc::{create_dlc_pack, dlc_pack_of_folder, dlc_refusals};
+pub use gta6_anim::{replace_gta6_animation, AnimReplace as Gta6AnimReplace};
 pub use gta6_export::carry_images as gta6_carry_images;
 pub use gta6_export::{scene as gta6_scene, Names as Gta6Names};
+pub use gta6_import::geometry::{replace_gta6_geometry, GeometryReplace};
 pub use gta6_import::{replace_gta6_mesh, replace_gta6_mesh_with};
+pub use gta6_map_entity::place::{
+    gta6_entity_edit, Gta6Archetypes, Gta6EntityEdit, Gta6EntityEdited, Gta6Extents, Gta6Placement,
+};
 pub use gta6_model::{replace_gta6_model, ModelLods, ModelReplace};
 pub use gta6_name_pool::listing as gta6_name_pool;
 pub use gta6_shading::Frame as Gta6Frame;
@@ -183,6 +190,10 @@ pub use or_shader_front::rdna_bind::terrain as gta6_terrain;
 pub use project_resource::check_resource_folder;
 pub use project_server::{check_build_against, check_server_folder, BuildCheck, BuildConcerns};
 pub use retarget::{retarget_file, Retargeted, CONVERTED as RETARGETED};
+pub use rpf9::export::{
+    run as gta6_bulk_export, BulkExport as Gta6BulkExport, BulkRoot as Gta6BulkRoot,
+    BulkSummary as Gta6BulkSummary, Tally as Gta6BulkTally,
+};
 pub use script::listing as script_listing;
 pub use script::provenance as script_provenance;
 pub use script::source as script_source;
@@ -343,6 +354,16 @@ pub fn run(args: &[String]) -> ExitCode {
         "ttpf" => ttpf::run(rest),
         "gta6-save" => gta6_save::run(rest),
         "gta6-project" => with_cli_tracing(|| gta6_project::run(rest)),
+        "gta6" if rest.first().is_some_and(|w| w == "anim") => {
+            with_cli_tracing(|| gta6_anim::run(&rest[1..]))
+        }
+        "gta6" if rest.first().is_some_and(|w| w == "mod") => gta6_mod::run(&rest[1..]),
+        "gta6" if rest.first().is_some_and(|w| w == "text") => {
+            with_cli_tracing(|| gta6_text::run(&rest[1..]))
+        }
+        "gta6" if rest.first().is_some_and(|w| w == "refs") => {
+            with_cli_tracing_at("warn", || gta6_refs::run(&rest[1..]))
+        }
         "keys" => with_cli_tracing(|| gta6_keys::run(rest)),
         "hashes" => with_cli_tracing_at("warn", || gta6_hashes::run(rest)),
         "gta6-mission" => gta6_mission::run(rest),
@@ -458,6 +479,15 @@ fn print_usage() {
     eprintln!("  gta6-save  GTA VI saves: info, get or set a value of a story save, key of a name");
     eprintln!(
         "  gta6-project  A GTA VI mod as a project: build edits into copies of its archives, check, revert"
+    );
+    eprintln!(
+        "  gta6 anim  GTA VI animations: replace one of a clip dictionary from a glTF or another dictionary"
+    );
+    eprintln!(
+        "  gta6 mod   GTA VI mod packages: pack, conflicts, install as patched copies, list, uninstall"
+    );
+    eprintln!(
+        "  gta6 text  GTA VI text tables: find a key or words in every language of an install; set, add or remove a key"
     );
     eprintln!(
         "  gta6-mission  The mission state tables in an inflated body of a GTA VI script archive"

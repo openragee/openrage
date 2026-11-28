@@ -24,6 +24,8 @@ mod open;
 mod rows;
 #[path = "index_scan.rs"]
 mod scan;
+#[path = "index_scan_table.rs"]
+mod scan_table;
 #[path = "index_states.rs"]
 mod states;
 use or_io::gta6::map::index_types as types;

@@ -138,9 +138,9 @@ pub use rpf9_scan::EMPTY_ARCHIVE_PLACEHOLDER;
 #[cfg(feature = "gta6")]
 pub use rpf9_scan::{
     extract_rpf9_body, read_rpf9_body, seal_rpf9_scan, starts_stored_rpf9_resource,
-    unseal_rpf9_scan, Rpf9Block, Rpf9BodyKind, Rpf9Content, Rpf9Family, Rpf9Resource, Rpf9Role,
-    Rpf9Scan, Rpf9ScanCarry, Rpf9ScanError, Rpf9ScanFind, Rpf9Signature, Rpf9Walk, Rpf9ZlibRun,
-    RPF9_MISSING_RUN, RPF9_SLOT,
+    unseal_rpf9_scan, Rpf9Block, Rpf9BodyKind, Rpf9BodyReader, Rpf9Content, Rpf9Family,
+    Rpf9Resource, Rpf9Role, Rpf9Scan, Rpf9ScanCarry, Rpf9ScanError, Rpf9ScanFind, Rpf9Signature,
+    Rpf9Walk, Rpf9ZlibRun, RPF9_MISSING_RUN, RPF9_SLOT,
 };
 #[cfg(feature = "gta6")]
 pub use rpf9_scan::{rpf9_block_streams, rpf9_names_by_count_at, Rpf9NamesByCount};

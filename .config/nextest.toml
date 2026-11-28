@@ -254,6 +254,9 @@ not (
   | binary_id(=or-depends::gta6_refs_of_the_build)
   | binary_id(=or-world-gta5::the_models_of_a_real_install)
   | binary_id(=or-world-gta5::the_world_index_of_a_real_install)
+  | (binary_id(=or-world-gta6) & (
+      test(/^index::scan_table::tests::/)
+    ))
   | binary_id(=or-interchange::decimation)
   | binary_id(=or-interchange::every_corpus_drawable_comes_back)
   | binary_id(=or-interchange::every_corpus_drawable_exports)

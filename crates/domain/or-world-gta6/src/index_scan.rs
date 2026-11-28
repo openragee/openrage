@@ -54,7 +54,7 @@ pub(super) struct Shard {
 
 impl Shard {
     /// Keep what the body `find`, whose first bytes are `bytes`, gives the index.
-    fn take(&mut self, find: &Rpf9ScanFind, bytes: &[u8]) {
+    pub(super) fn take(&mut self, find: &Rpf9ScanFind, bytes: &[u8]) {
         self.offsets.push(find.offset);
         let run = match find.kind {
             Rpf9BodyKind::Archive(_) => return self.archives.push(find.offset),
@@ -207,7 +207,7 @@ impl Shard {
         // later body's stand.
     }
 
-    fn append(&mut self, mut more: Shard) {
+    pub(super) fn append(&mut self, mut more: Shard) {
         self.maps.append(&mut more.maps);
         self.archetypes.append(&mut more.archetypes);
         self.lights.append(&mut more.lights);

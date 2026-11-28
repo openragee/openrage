@@ -42,10 +42,11 @@ pub(super) trait Disk: Sync {
         keys: Option<&GtaViKeys>,
         stopped: &dyn Fn() -> bool,
     ) -> Option<Mount>;
-    /// Everything the archive at `path` gives the index; `None` once `cancel` is set.
+    /// Everything the archive at `path` gives the index, through its tables where `keys` open them; `None` once `cancel` is set.
     fn scan(
         &self,
         path: &Path,
+        keys: Option<&GtaViKeys>,
         cancel: &Cancel,
         reached: &(dyn Fn(u64) + Sync),
     ) -> io::Result<Option<Shard>>;
@@ -74,9 +75,19 @@ impl Disk for OnDisk {
     fn scan(
         &self,
         path: &Path,
+        keys: Option<&GtaViKeys>,
         cancel: &Cancel,
         reached: &(dyn Fn(u64) + Sync),
     ) -> io::Result<Option<Shard>> {
+        // ⚠ By its tables an archive gives up its rows in seconds, and by every byte of it in minutes.
+        if let Some(keys) = keys {
+            match super::scan_table::scan_by_table(path, keys, cancel, reached) {
+                Ok(found) => return Ok(found),
+                Err(error) => {
+                    tracing::info!(path = %path.display(), %error, "an archive is not read by its tables, and every byte of it is read")
+                }
+            }
+        }
         scan::scan_archive(path, cancel, reached)
     }
 
@@ -394,7 +405,7 @@ impl<'a> Install<'a> {
             let now = self.done.fetch_add(step, Ordering::Relaxed) + step;
             self.progress.reached(now.min(total), total);
         };
-        match self.disk.scan(path, self.cancel, &reached) {
+        match self.disk.scan(path, self.keys, self.cancel, &reached) {
             Ok(Some(shard)) => Ok(Some(Rows::of(shard))),
             Ok(None) => Err(WorldError::Cancelled),
             Err(error) => {

@@ -476,6 +476,7 @@ pub fn refresh_with(
             at.push_back((input.stamp, section));
         }
     }
+    let started = std::time::Instant::now();
     let (mut read, mut in_part) = (Vec::new(), Vec::new());
     let mut archives = Vec::with_capacity(now.archives.len());
     for (at, input) in now.archives.iter().enumerate() {
@@ -494,6 +495,7 @@ pub fn refresh_with(
             }
         });
     }
+    let rows_seconds = started.elapsed().as_secs_f32();
     let (whole, derived) = match whole.filter(|_| read.is_empty()) {
         Some(whole) => (whole, false),
         None => {
@@ -505,7 +507,9 @@ pub fn refresh_with(
     if matches!(verdict, Verdict::Current) && derived {
         verdict = Verdict::Changed;
     }
+    let derived_seconds = started.elapsed().as_secs_f32() - rows_seconds;
     let index = indexer.link(&archives, &whole)?;
+    let linked_seconds = started.elapsed().as_secs_f32() - rows_seconds - derived_seconds;
     let mut report = Report {
         verdict,
         read,
@@ -538,6 +542,16 @@ pub fn refresh_with(
         };
         report.not_kept = kept.keep(file).err();
     }
+    let seconds = started.elapsed().as_secs_f32();
+    tracing::info!(
+        title,
+        archives_read = report.read.len(),
+        rows_seconds,
+        derived_seconds,
+        linked_seconds,
+        seconds,
+        "a world index was opened"
+    );
     Ok((index, report))
 }
 

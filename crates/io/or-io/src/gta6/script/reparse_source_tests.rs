@@ -830,6 +830,25 @@ fn a_field_stored_by_its_name_reads_as_the_store_through_a_variable_or_a_field()
     reads_back_alone(&whole, "p0.f_18.f_10 = p1;", "p0.f_20.f_10 = p1;");
     let narrow = stored(store(StoreKind::I32, int(3)), &[]);
     reads_back_alone(&narrow, "p0.f_18.f_10 = 3;", "p0.f_18.f_10 = 4;");
+    // Whole cells of a value of several, through such a field.
+    let cells = stored(
+        Stmt::StoreBytes {
+            addr: through(),
+            offset: 0x10,
+            bytes: 16,
+            value: local(2),
+        },
+        &[two_cells(2)],
+    );
+    let (text, read) = round_trip(&cells);
+    assert_eq!(read, Ok(()), "{text}");
+    assert!(text.contains("f_10 = local_2;"), "{text}");
+    let other = text.replace("f_10 = local_2;", "f_18 = local_2;");
+    let read = agrees_source(&cells, &other, Options::default(), false);
+    assert!(
+        matches!(read, Err(ReparseError::Differs { .. })),
+        "{read:?}\n{other}"
+    );
 }
 
 #[test]
@@ -1546,4 +1565,47 @@ fn a_handler_joined_to_the_delegate_its_place_holds_reads_as_the_place_added_to(
         "{text}"
     );
     assert_eq!(read, Ok(()), "{text}");
+}
+
+#[test]
+fn a_string_reads_as_its_text_where_the_project_read_the_programs_strings() {
+    use crate::gta6::script::project::ProgramInfo;
+    let own = 0x1122_3344;
+    let held = |offset: u32| {
+        function(vec![tree::Stmt::Return(Some(Expr::StringConstant {
+            program: own,
+            offset,
+        }))])
+    };
+    let mut project = crate::gta6::script::Project::default();
+    let mut info = ProgramInfo {
+        program: own,
+        ..ProgramInfo::default()
+    };
+    info.strings.insert(8, String::new());
+    info.strings.insert(16, "zq text".to_owned());
+    project.programs.insert(own, info);
+    let names = Names::default();
+    let cx = crate::gta6::script::Context::new(&names, &project, Options::default());
+    let read = |f: &tree::Function, text: &str| {
+        agrees_source_with(f, text, Options::default(), false, &project)
+    };
+    for (offset, written) in [(8, "return \"\";"), (16, "return \"zq text\";")] {
+        let f = held(offset);
+        let mut text = String::new();
+        print::function_in(&mut text, &f, &cx);
+        assert!(text.contains(written), "{text}");
+        assert_eq!(read(&f, &text), Ok(()), "{text}");
+        let other = text.replace(written, "return \"zq other\";");
+        assert!(
+            matches!(read(&f, &other), Err(ReparseError::Differs { .. })),
+            "{other}"
+        );
+    }
+    // A string the project read no text of goes by its offset.
+    let f = held(24);
+    let mut text = String::new();
+    print::function_in(&mut text, &f, &cx);
+    assert!(text.contains("return String_18;"), "{text}");
+    assert_eq!(read(&f, &text), Ok(()), "{text}");
 }

@@ -17749,3 +17749,1085 @@ msgstr "Sposta la telecamera per guardarla"
 
 msgid "Placed here a second time: {address}"
 msgstr "Collocato qui una seconda volta: {address}"
+
+msgid "Encoding an audio stream from a WAV"
+msgstr "Codifica di un flusso audio da un WAV"
+
+msgid "{files} files so far, {done} of {total} archives"
+msgstr "{files} file finora, {done} di {total} archivi"
+
+msgid "The map's extents already hold it."
+msgstr "L'estensione della mappa lo contiene già."
+
+msgid "The map's extents grew to hold it."
+msgstr "L'estensione della mappa è cresciuta per contenerlo."
+
+msgid "The box or stream distance of the archetype added is not known, so the map's extents were grown to hold its position only."
+msgstr "Il riquadro o la distanza di streaming dell'archetipo aggiunto non è noto, quindi l'estensione della mappa è stata allargata solo per contenerne la posizione."
+
+msgid "The map's entitiesExtents are recomputed over the boxes left."
+msgstr "Gli entitiesExtents della mappa vengono ricalcolati sui riquadri rimasti."
+
+msgid "The map's entitiesExtents are kept: the box of an entity left is in no open or found map types body."
+msgstr "Gli entitiesExtents della mappa restano: il riquadro di un'entità rimasta non è in nessun corpo di tipi di mappa aperto o trovato."
+
+msgid "The body grew from {before} to {after} bytes, so the archive's Save as… writes a rebuilt archive, which the game refuses because only its maker can sign the table: a patched copy keeps every length its entry's chunks state."
+msgstr "Il corpo è cresciuto da {before} a {after} byte, quindi Salva con nome… dell'archivio scrive un archivio ricostruito, che il gioco rifiuta perché solo il suo autore può firmare la tabella: una copia modificata conserva ogni lunghezza indicata dai blocchi della sua voce."
+
+msgid "The body shrank from {before} to {after} bytes, so the archive's Save as… writes a rebuilt archive, which the game refuses because only its maker can sign the table: a patched copy keeps every length its entry's chunks state."
+msgstr "Il corpo si è ridotto da {before} a {after} byte, quindi Salva con nome… dell'archivio scrive un archivio ricostruito, che il gioco rifiuta perché solo il suo autore può firmare la tabella: una copia modificata conserva ogni lunghezza indicata dai blocchi della sua voce."
+
+msgid "The body keeps its length of {bytes} bytes, so the archive's Save as… writes a patched copy where it deflates into its entry's chunks, whose table is unchanged and which no run of the game has loaded, else a rebuilt archive, which the game refuses because only its maker can sign the table."
+msgstr "Il corpo mantiene la sua lunghezza di {bytes} byte, quindi Salva con nome… dell'archivio scrive una copia modificata se si comprime nei blocchi della sua voce, con la tabella invariata e che nessuna esecuzione del gioco ha caricato, altrimenti un archivio ricostruito, che il gioco rifiuta perché solo il suo autore può firmare la tabella."
+
+msgid "Cannot replace the animation: {reason}"
+msgstr "Impossibile sostituire l'animazione: {reason}"
+
+msgid "Replace an animation"
+msgstr "Sostituire un'animazione"
+
+msgid "Animation replaced: {replaced} tracks given new values, {added} of them added, {kept} kept as read."
+msgstr "Animazione sostituita: {replaced} tracce con valori nuovi, {added} delle quali aggiunte, {kept} mantenute come lette."
+
+msgid "This replacement changes the length of its clip's data, so its archive will be saved rebuilt, which the game refuses because only its maker can sign the table."
+msgstr "Questa sostituzione cambia la lunghezza dei dati della sua clip, quindi il suo archivio sarà salvato ricostruito, cosa che il gioco rifiuta perché solo il suo autore può firmare la tabella."
+
+msgid "Its clip's data keeps its length, so its archive saves as a patched copy where each changed chunk still fits; no run of the game was made with one."
+msgstr "I dati della sua clip mantengono la lunghezza, quindi il suo archivio si salva come copia modificata dove ogni blocco cambiato entra ancora; nessuna esecuzione del gioco è stata fatta con essa."
+
+msgid "mixed from {from} channels to the stream's {to}"
+msgstr "mixato da {from} canali ai {to} del flusso"
+
+msgid "resampled from {from} Hz to the stream's {to} Hz by a Kaiser-windowed sinc of {crossings} zero crossings a side"
+msgstr "ricampionato da {from} Hz ai {to} Hz del flusso con una sinc a finestra di Kaiser di {crossings} attraversamenti dello zero per lato"
+
+msgid "cut {count} sample off its end to the stream's own length"
+msgid_plural "cut {count} samples off its end to the stream's own length"
+msgstr[0] "{count} campione tagliato alla fine, alla lunghezza propria del flusso"
+msgstr[1] "{count} campioni tagliati alla fine, alla lunghezza propria del flusso"
+
+msgid "padded with {count} sample of silence to the stream's own length"
+msgid_plural "padded with {count} samples of silence to the stream's own length"
+msgstr[0] "riempito con {count} campione di silenzio fino alla lunghezza propria del flusso"
+msgstr[1] "riempito con {count} campioni di silenzio fino alla lunghezza propria del flusso"
+
+msgid "{count} sample past the 16-bit range clipped"
+msgid_plural "{count} samples past the 16-bit range clipped"
+msgstr[0] "{count} campione oltre l'intervallo a 16 bit limitato"
+msgstr[1] "{count} campioni oltre l'intervallo a 16 bit limitati"
+
+msgid "encoded at {percent} % of the stream's own bit rate so that it fits where the stream was"
+msgstr "codificato al {percent} % del bitrate proprio del flusso perché entri dove stava il flusso"
+
+msgid "Every chunk lies where the container held it, so saving it into its archive writes a patched copy: the table is unchanged and no check read in the game's code rejects it, but no run of the game was made with one"
+msgstr "Ogni blocco si trova dove il contenitore lo teneva, quindi salvarlo nel suo archivio scrive una copia modificata: la tabella è invariata e nessun controllo letto nel codice del gioco la rifiuta, ma nessuna esecuzione del gioco è stata fatta con una"
+
+msgid "The container no longer fits where it was read ({why}), so saving it into its archive writes a rebuilt archive, which the game refuses because only its maker can sign the table"
+msgstr "Il contenitore non entra più dove è stato letto ({why}), quindi salvarlo nel suo archivio scrive un archivio ricostruito, che il gioco rifiuta perché solo il suo autore può firmare la tabella"
+
+msgid "{count} row(s) as files people open"
+msgstr "{count} riga/e come file che si aprono"
+
+msgid "The replaced geometry does not read back."
+msgstr "La geometria sostituita non si rilegge."
+
+msgid "Replacing geometry {geometry} of model {model}, level {level} from {mesh}"
+msgstr "Sostituzione della geometria {geometry} del modello {model}, livello {level}, da {mesh}"
+
+msgid "The geometry is not replaced from {mesh}: {reason}"
+msgstr "La geometria non viene sostituita da {mesh}: {reason}"
+
+msgid "The geometry is not replaced while a task reads the body; replace it again once it ends."
+msgstr "La geometria non viene sostituita mentre un'attività legge il corpo; sostituiscila di nuovo quando finisce."
+
+msgid "Replace a geometry from {mesh}"
+msgstr "Sostituire una geometria da {mesh}"
+
+msgid "Geometry {geometry} of model {model}, level {level} replaced from {mesh}: {lines}. Save into a copy of the archive writes a patched copy where the body still fits its entry's chunks, which a larger geometry rarely does, else a rebuilt archive, which the game refuses."
+msgstr "Geometria {geometry} del modello {model}, livello {level}, sostituita da {mesh}: {lines}. Salvare in una copia dell'archivio scrive una copia modificata se il corpo entra ancora nei blocchi della sua voce, cosa che una geometria più grande fa di rado, altrimenti un archivio ricostruito, che il gioco rifiuta."
+
+msgid "{folder} is in the game folder, and OpenRage writes there only when it installs a mod package"
+msgstr "{folder} è nella cartella del gioco, e OpenRage vi scrive solo quando installa un pacchetto mod"
+
+msgid "{name} is in {file}, which is not under the GTA VI install {install}, so a package cannot name its archive"
+msgstr "{name} è in {file}, che non è sotto l'installazione di GTA VI {install}, quindi un pacchetto non può nominarne l'archivio"
+
+msgid "{name} is moved in from another archive, and a package names only the rows an archive holds"
+msgstr "{name} è stato spostato da un altro archivio, e un pacchetto nomina solo le righe che un archivio contiene"
+
+msgid "{name} is added to the archive, and a package replaces only the rows an archive holds"
+msgstr "{name} è stato aggiunto all'archivio, e un pacchetto sostituisce solo le righe che un archivio contiene"
+
+msgid "{folder} already holds a mod.json, and a package is written only into a folder that holds none"
+msgstr "{folder} contiene già un mod.json, e un pacchetto si scrive solo in una cartella che non ne ha"
+
+msgid "{folder} exists, and a package writes its bodies only into a new folder"
+msgstr "{folder} esiste, e un pacchetto scrive i suoi corpi solo in una cartella nuova"
+
+msgid "the package was stopped, and what it wrote is removed"
+msgstr "il pacchetto è stato fermato, e ciò che ha scritto viene rimosso"
+
+msgid "A mod package job is running: this waits until it ends"
+msgstr "È in corso un'attività di pacchetto mod: questo aspetta che finisca"
+
+msgid "Choose a GTA VI install first: a package names each archive by its path in the install"
+msgstr "Scegli prima un'installazione di GTA VI: un pacchetto nomina ogni archivio con il suo percorso nell'installazione"
+
+msgid "Left out of the package: {reasons}"
+msgstr "Escluso dal pacchetto: {reasons}"
+
+msgid "No row of an open GTA VI archive is saved into its tree, so there is nothing to package: save an edited document into its row first"
+msgstr "Nessuna riga di un archivio di GTA VI aperto è salvata nel suo albero, quindi non c'è nulla da impacchettare: salva prima un documento modificato nella sua riga"
+
+msgid "No edited row can be packaged: {reasons}"
+msgstr "Nessuna riga modificata può essere impacchettata: {reasons}"
+
+msgid "Folder of the mod package"
+msgstr "Cartella del pacchetto mod"
+
+msgid "Making the mod package {name}"
+msgstr "Creazione del pacchetto mod {name}"
+
+msgid "{done} of {total}"
+msgstr "{done} di {total}"
+
+msgid "{folder} holds a mod package of {count} row: its new body and a mod.json naming its archive and row. Nothing in the game folder is written."
+msgid_plural "{folder} holds a mod package of {count} rows: their new bodies and a mod.json naming each one's archive and row. Nothing in the game folder is written."
+msgstr[0] "{folder} contiene un pacchetto mod di {count} riga: il suo nuovo corpo e un mod.json che ne nomina l'archivio e la riga. Nella cartella del gioco non viene scritto nulla."
+msgstr[1] "{folder} contiene un pacchetto mod di {count} righe: i loro nuovi corpi e un mod.json che nomina l'archivio e la riga di ciascuna. Nella cartella del gioco non viene scritto nulla."
+
+msgid "The game folder at {install} holds {count} mod package as listed: {patched} archive(s) put in place as patched copies, {restored} put back to the original. OpenRage has made no run of the game with them."
+msgid_plural "The game folder at {install} holds {count} mod packages as listed: {patched} archive(s) put in place as patched copies, {restored} put back to the original. OpenRage has made no run of the game with them."
+msgstr[0] "La cartella del gioco in {install} contiene {count} pacchetto mod come elencato: {patched} archivio/i messi al loro posto come copie modificate, {restored} riportati all'originale. OpenRage non ha eseguito il gioco con essi."
+msgstr[1] "La cartella del gioco in {install} contiene {count} pacchetti mod come elencato: {patched} archivio/i messi al loro posto come copie modificate, {restored} riportati all'originale. OpenRage non ha eseguito il gioco con essi."
+
+msgid "The mod package job was stopped"
+msgstr "L'attività del pacchetto mod è stata fermata"
+
+msgid "The mod package job was refused: {reason}"
+msgstr "L'attività del pacchetto mod è stata rifiutata: {reason}"
+
+msgid "Take every mod package out of the game folder?"
+msgstr "Togliere ogni pacchetto mod dalla cartella del gioco?"
+
+msgid "Install the mod packages into the game folder?"
+msgstr "Installare i pacchetti mod nella cartella del gioco?"
+
+msgid "Every mod package installed in the game folder at {install} is taken out."
+msgstr "Ogni pacchetto mod installato nella cartella del gioco in {install} viene tolto."
+
+msgid "The game folder at {install} is brought to these packages, in this order: {packages}."
+msgstr "La cartella del gioco in {install} viene portata a questi pacchetti, in quest'ordine: {packages}."
+
+msgid "These archives of the game folder are replaced: {archives}."
+msgstr "Questi archivi della cartella del gioco vengono sostituiti: {archives}."
+
+msgid "These archives of the game folder go back to their originals: {archives}."
+msgstr "Questi archivi della cartella del gioco tornano ai loro originali: {archives}."
+
+msgid "{count} row is changed by more than one package, and the later package in the order wins it."
+msgid_plural "{count} rows are changed by more than one package, and the later package in the order wins each."
+msgstr[0] "{count} riga è cambiata da più di un pacchetto, e il pacchetto successivo nell'ordine la vince."
+msgstr[1] "{count} righe sono cambiate da più di un pacchetto, e il pacchetto successivo nell'ordine vince ciascuna."
+
+msgid "The original of each archive replaced is kept under .openrage/originals in the game folder, and taking its package out puts it back."
+msgstr "L'originale di ogni archivio sostituito è conservato in .openrage/originals nella cartella del gioco, e togliere il suo pacchetto lo rimette al suo posto."
+
+msgid "Each archive replaced is put in place as a patched copy whose table is byte-identical to the original's, and no check read in the game's code rejects one. A body that does not fit its row refuses the whole install and nothing is moved, since only a rebuilt archive could hold it and the game refuses one because only its maker can sign the table."
+msgstr "Ogni archivio sostituito viene messo al suo posto come copia modificata con la tabella identica byte per byte a quella dell'originale, e nessun controllo letto nel codice del gioco ne rifiuta una. Un corpo che non entra nella sua riga fa rifiutare l'intera installazione e nulla viene spostato, poiché solo un archivio ricostruito potrebbe contenerlo e il gioco lo rifiuta perché solo il suo autore può firmare la tabella."
+
+msgid "OpenRage has made no run of the game with these archives, so whether the game loads them is not known."
+msgstr "OpenRage non ha eseguito il gioco con questi archivi, quindi non si sa se il gioco li carica."
+
+msgid "there is no configuration folder to keep the list in"
+msgstr "non c'è una cartella di configurazione in cui conservare l'elenco"
+
+msgid "The list of mod packages is not kept: {reason}"
+msgstr "L'elenco dei pacchetti mod non viene conservato: {reason}"
+
+msgid "Folder of a mod package"
+msgstr "Cartella di un pacchetto mod"
+
+msgid "Choose a GTA VI install first: a package is installed into one"
+msgstr "Scegli prima un'installazione di GTA VI: un pacchetto si installa in una"
+
+msgid "{folder} is in the list already"
+msgstr "{folder} è già nell'elenco"
+
+msgid "A listed package folder does not read: take it out of the list or fix it first"
+msgstr "Una cartella di pacchetto in elenco non si legge: toglila dall'elenco o correggila prima"
+
+msgid "Installing mod packages into {install}"
+msgstr "Installazione dei pacchetti mod in {install}"
+
+msgid "Reading what the files of {install} state of each other, for Uses and Used by"
+msgstr "Lettura di ciò che i file di {install} indicano gli uni degli altri, per Utilizzi e Usato da"
+
+msgid "Stopped: Read again reads the install"
+msgstr "Fermato: Rileggi legge l'installazione"
+
+msgid "The read stopped on an internal error"
+msgstr "La lettura si è fermata per un errore interno"
+
+msgid "Loading the keys and the names"
+msgstr "Caricamento delle chiavi e dei nomi"
+
+msgid "Uses and Used by answer for {install}: {archives} archives and packs, {kept} unchanged since they were kept, {refused} not opened"
+msgstr "Utilizzi e Usato da rispondono per {install}: {archives} archivi e pacchetti, {kept} invariati da quando sono stati conservati, {refused} non aperti"
+
+msgid "texture"
+msgstr "texture"
+
+msgid "texture dictionary"
+msgstr "dizionario di texture"
+
+msgid "drawable dictionary"
+msgstr "dizionario di drawable"
+
+msgid "archetype"
+msgstr "archetipo"
+
+msgid "map data"
+msgstr "dati di mappa"
+
+msgid "physics dictionary"
+msgstr "dizionario di fisica"
+
+msgid "member"
+msgstr "membro"
+
+msgid "This file is in no GTA VI install folder"
+msgstr "Questo file non è in nessuna cartella d'installazione di GTA VI"
+
+msgid "not in the install"
+msgstr "non nell'installazione"
+
+msgid "{what}, inside it"
+msgstr "{what}, al suo interno"
+
+msgid "the list shows the first {most}"
+msgstr "l'elenco mostra i primi {most}"
+
+msgid "A search or a save of the GTA VI texts runs: stop it first"
+msgstr "È in corso una ricerca o un salvataggio dei testi di GTA VI: fermalo prima"
+
+msgid "{file} is a rebuilt archive with the edited texts, which the game refuses because only its maker can sign the table it changed."
+msgstr "{file} è un archivio ricostruito con i testi modificati, che il gioco rifiuta perché solo il suo autore può firmare la tabella che ha cambiato."
+
+msgid "Type a label, a hash or words to find"
+msgstr "Digita un'etichetta, un hash o parole da trovare"
+
+msgid "This table was not read out of a GTA VI archive, so there is no install to search"
+msgstr "Questa tabella non è stata letta da un archivio di GTA VI, quindi non c'è un'installazione in cui cercare"
+
+msgid "Searching every GTA VI text table under {folder}"
+msgstr "Ricerca in ogni tabella di testo di GTA VI sotto {folder}"
+
+msgid "No text of the keys found is edited"
+msgstr "Nessun testo delle chiavi trovate è modificato"
+
+msgid "Saving the edited GTA VI texts into new copies of their archives"
+msgstr "Salvataggio dei testi modificati di GTA VI in nuove copie dei loro archivi"
+
+msgid "The texts of {file} were not saved: {reason}"
+msgstr "I testi di {file} non sono stati salvati: {reason}"
+
+msgid "{keys} keys found in {tables} GTA VI text tables"
+msgstr "{keys} chiavi trovate in {tables} tabelle di testo di GTA VI"
+
+msgid "Vehicle driving"
+msgstr "Guida del veicolo"
+
+msgid "Steering"
+msgstr "Sterzo"
+
+msgid "Steering lock"
+msgstr "Angolo di sterzata"
+
+msgid "Drive"
+msgstr "Trazione"
+
+msgid "Front drive bias"
+msgstr "Ripartizione della trazione anteriore"
+
+msgid "Brakes"
+msgstr "Freni"
+
+msgid "Brake force"
+msgstr "Forza frenante"
+
+msgid "Handbrake force"
+msgstr "Forza del freno a mano"
+
+msgid "Traction"
+msgstr "Aderenza"
+
+msgid "Low-speed traction loss"
+msgstr "Perdita di aderenza a bassa velocità"
+
+msgid "Vehicle body"
+msgstr "Carrozzeria del veicolo"
+
+msgid "Mass and drag"
+msgstr "Massa e resistenza aerodinamica"
+
+msgid "Mass"
+msgstr "Massa"
+
+msgid "Drag coefficient"
+msgstr "Coefficiente di resistenza"
+
+msgid "Vehicle damage"
+msgstr "Danni del veicolo"
+
+msgid "Damage taken"
+msgstr "Danno subito"
+
+msgid "From collisions"
+msgstr "Dalle collisioni"
+
+msgid "From weapons"
+msgstr "Dalle armi"
+
+msgid "Deformation"
+msgstr "Deformazione"
+
+msgid "To the engine"
+msgstr "Al motore"
+
+msgid "From weapons, scaled to health"
+msgstr "Dalle armi, scalato sulla salute"
+
+msgid "Bike handling"
+msgstr "Guida della moto"
+
+msgid "Lean"
+msgstr "Inclinazione"
+
+msgid "Forward lean force"
+msgstr "Forza di inclinazione in avanti"
+
+msgid "Backward lean force"
+msgstr "Forza di inclinazione all'indietro"
+
+msgid "Largest bank angle"
+msgstr "Massimo angolo di piega"
+
+msgid "Full animation angle"
+msgstr "Angolo dell'animazione completa"
+
+msgid "Lean return rate"
+msgstr "Velocità di ritorno dell'inclinazione"
+
+msgid "Stick lean"
+msgstr "Inclinazione con lo stick"
+
+msgid "Balance"
+msgstr "Equilibrio"
+
+msgid "Braking stability"
+msgstr "Stabilità in frenata"
+
+msgid "Steering in the air"
+msgstr "Sterzo in aria"
+
+msgid "Wheelie balance point"
+msgstr "Punto di equilibrio dell'impennata"
+
+msgid "Stoppie balance point"
+msgstr "Punto di equilibrio dello stoppie"
+
+msgid "Wheelie steering"
+msgstr "Sterzo in impennata"
+
+msgid "Rear balance"
+msgstr "Equilibrio posteriore"
+
+msgid "Front balance"
+msgstr "Equilibrio anteriore"
+
+msgid "Ground"
+msgstr "Terreno"
+
+msgid "Side friction"
+msgstr "Attrito laterale"
+
+msgid "Lean on the stand"
+msgstr "Inclinazione sul cavalletto"
+
+msgid "Steering on the stand"
+msgstr "Sterzo sul cavalletto"
+
+msgid "Jump force"
+msgstr "Forza di salto"
+
+msgid "Diving handling"
+msgstr "Guida in immersione"
+
+msgid "Resistance"
+msgstr "Resistenza"
+
+msgid "Turn resistance"
+msgstr "Resistenza alla rotazione"
+
+msgid "Horizontal resistance"
+msgstr "Resistenza orizzontale"
+
+msgid "Vertical resistance"
+msgstr "Resistenza verticale"
+
+msgid "Attitude"
+msgstr "Assetto"
+
+msgid "Pitch"
+msgstr "Beccheggio"
+
+msgid "Pitch angle"
+msgstr "Angolo di beccheggio"
+
+msgid "Yaw"
+msgstr "Imbardata"
+
+msgid "Roll"
+msgstr "Rollio"
+
+msgid "Roll stability"
+msgstr "Stabilità di rollio"
+
+msgid "Diving"
+msgstr "Immersione"
+
+msgid "Dive speed"
+msgstr "Velocità di immersione"
+
+msgid "Ped definition"
+msgstr "Definizione di ped"
+
+msgid "Full-body damage clips"
+msgstr "Clip di danno a corpo intero"
+
+msgid "Additive damage clips"
+msgstr "Clip di danno additive"
+
+msgid "Viseme clips"
+msgstr "Clip di visemi"
+
+msgid "Sidestep clips"
+msgstr "Clip di passo laterale"
+
+msgid "Facial clip group"
+msgstr "Gruppo di clip facciali"
+
+msgid "Get-up set"
+msgstr "Set per rialzarsi"
+
+msgid "Motion task data"
+msgstr "Dati dell'attività di movimento"
+
+msgid "Body"
+msgstr "Corpo"
+
+msgid "Layout"
+msgstr "Disposizione"
+
+msgid "Component set"
+msgstr "Set di componenti"
+
+msgid "IK settings"
+msgstr "Impostazioni IK"
+
+msgid "Super-LOD type"
+msgstr "Tipo di super-LOD"
+
+msgid "Task data"
+msgstr "Dati delle attività"
+
+msgid "Relationship group"
+msgstr "Gruppo di relazioni"
+
+msgid "Perception"
+msgstr "Percezione"
+
+msgid "Personality"
+msgstr "Personalità"
+
+msgid "Brawling style"
+msgstr "Stile di rissa"
+
+msgid "Unarmed weapon"
+msgstr "Arma a mani nude"
+
+msgid "Perception range when killed"
+msgstr "Portata di percezione alla morte"
+
+msgid "Smallest activation impulse"
+msgstr "Impulso minimo di attivazione"
+
+msgid "Ambulances respond"
+msgstr "Intervengono le ambulanze"
+
+msgid "Spawning preference"
+msgstr "Preferenza di comparsa"
+
+msgid "Sound and effects"
+msgstr "Suono ed effetti"
+
+msgid "Voice group"
+msgstr "Gruppo di voci"
+
+msgid "Animal audio"
+msgstr "Audio animale"
+
+msgid "Sexiness"
+msgstr "Fascino"
+
+msgid "Population limits"
+msgstr "Limiti di popolazione"
+
+msgid "Peds"
+msgstr "Ped"
+
+msgid "Scenario peds"
+msgstr "Ped di scenario"
+
+msgid "Ambient peds"
+msgstr "Ped ambientali"
+
+msgid "Most peds"
+msgstr "Numero massimo di ped"
+
+msgid "Ped memory"
+msgstr "Memoria dei ped"
+
+msgid "Peds for vehicles"
+msgstr "Ped per i veicoli"
+
+msgid "Vehicles"
+msgstr "Veicoli"
+
+msgid "Ambient vehicles"
+msgstr "Veicoli ambientali"
+
+msgid "Parked vehicles"
+msgstr "Veicoli parcheggiati"
+
+msgid "Low-priority parked vehicles"
+msgstr "Veicoli parcheggiati a bassa priorità"
+
+msgid "Most vehicles"
+msgstr "Numero massimo di veicoli"
+
+msgid "Most vehicles online"
+msgstr "Numero massimo di veicoli online"
+
+msgid "Most parked vehicles"
+msgstr "Numero massimo di veicoli parcheggiati"
+
+msgid "Vehicle memory"
+msgstr "Memoria dei veicoli"
+
+msgid "Vehicle updates a frame"
+msgstr "Aggiornamenti dei veicoli per fotogramma"
+
+msgid "Vehicle spacing"
+msgstr "Distanza tra i veicoli"
+
+msgid "Creation distance"
+msgstr "Distanza di creazione"
+
+msgid "On screen"
+msgstr "Sullo schermo"
+
+msgid "Off screen"
+msgstr "Fuori dallo schermo"
+
+msgid "On-screen cull range"
+msgstr "Portata di eliminazione sullo schermo"
+
+msgid "Keyhole"
+msgstr "Buco della serratura"
+
+msgid "Inner thickness"
+msgstr "Spessore interno"
+
+msgid "Outer thickness"
+msgstr "Spessore esterno"
+
+msgid "Inner radius"
+msgstr "Raggio interno"
+
+msgid "Outer radius"
+msgstr "Raggio esterno"
+
+msgid "Side wall thickness"
+msgstr "Spessore della parete laterale"
+
+msgid "Removal"
+msgstr "Rimozione"
+
+msgid "Removal rate"
+msgstr "Ritmo di rimozione"
+
+msgid "Removal headroom"
+msgstr "Margine di rimozione"
+
+msgid "Roads"
+msgstr "Strade"
+
+msgid "Road scan distance"
+msgstr "Distanza di ricerca delle strade"
+
+msgid "Density rise on the player's roads"
+msgstr "Aumento di densità sulle strade del giocatore"
+
+msgid "Density fall on other roads"
+msgstr "Calo di densità sulle altre strade"
+
+msgid "Update rate"
+msgstr "Frequenza di aggiornamento"
+
+msgid "Vehicle rate"
+msgstr "Frequenza dei veicoli"
+
+msgid "Vehicle cycles a frame"
+msgstr "Cicli dei veicoli per fotogramma"
+
+msgid "Vehicle rate online"
+msgstr "Frequenza dei veicoli online"
+
+msgid "Vehicle cycles a frame online"
+msgstr "Cicli dei veicoli per fotogramma online"
+
+msgid "Ped rate"
+msgstr "Frequenza dei ped"
+
+msgid "Ped cycles a frame"
+msgstr "Cicli dei ped per fotogramma"
+
+msgid "Ped rate online"
+msgstr "Frequenza dei ped online"
+
+msgid "Ped cycles a frame online"
+msgstr "Cicli dei ped per fotogramma online"
+
+msgid "Model set"
+msgstr "Set di modelli"
+
+msgid "Model in a set"
+msgstr "Modello in un set"
+
+msgid "Probability"
+msgstr "Probabilità"
+
+msgid "Variations"
+msgstr "Varianti"
+
+msgid "Weapon"
+msgstr "Arma"
+
+msgid "Firing"
+msgstr "Fuoco"
+
+msgid "Fire type"
+msgstr "Tipo di fuoco"
+
+msgid "Batch spread"
+msgstr "Dispersione per raffica"
+
+msgid "Bullet direction offset"
+msgstr "Scostamento della direzione del proiettile"
+
+msgid "Vertical launch adjustment"
+msgstr "Correzione verticale del lancio"
+
+msgid "Impact"
+msgstr "Impatto"
+
+msgid "Fragment impulse"
+msgstr "Impulso sui frammenti"
+
+msgid "Right fist damage scale"
+msgstr "Scala del danno del pugno destro"
+
+msgid "Aiming"
+msgstr "Mira"
+
+msgid "Torso aim limit"
+msgstr "Limite di mira del busto"
+
+msgid "Vehicle attack angle"
+msgstr "Angolo di attacco dal veicolo"
+
+msgid "Lock-on to aircraft in flight"
+msgstr "Aggancio degli aerei in volo"
+
+msgid "Capsule radius growth"
+msgstr "Aumento del raggio della capsula"
+
+msgid "Links"
+msgstr "Collegamenti"
+
+msgid "Collision audio"
+msgstr "Audio di collisione"
+
+msgid "Pickup"
+msgstr "Raccolta"
+
+msgid "Vehicle weapon"
+msgstr "Arma del veicolo"
+
+msgid "Movement idle"
+msgstr "Inattività in movimento"
+
+msgid "Weapon flags"
+msgstr "Flag dell'arma"
+
+msgid "Weapon force"
+msgstr "Forza dell'arma"
+
+msgid "Force"
+msgstr "Forza"
+
+msgid "On peds"
+msgstr "Sui ped"
+
+msgid "On vehicles"
+msgstr "Sui veicoli"
+
+msgid "On helicopters in flight"
+msgstr "Sugli elicotteri in volo"
+
+msgid "Projectile force"
+msgstr "Forza del proiettile"
+
+msgid "Strength limit"
+msgstr "Limite di forza"
+
+msgid "Falloff"
+msgstr "Attenuazione"
+
+msgid "Falloff start"
+msgstr "Inizio dell'attenuazione"
+
+msgid "Falloff end"
+msgstr "Fine dell'attenuazione"
+
+msgid "Falloff floor"
+msgstr "Minimo dell'attenuazione"
+
+msgid "Weapon ranges"
+msgstr "Portate dell'arma"
+
+msgid "Ranges"
+msgstr "Portate"
+
+msgid "Weapon range"
+msgstr "Portata dell'arma"
+
+msgid "Lock-on range"
+msgstr "Portata di aggancio"
+
+msgid "Sound range for AI"
+msgstr "Portata del suono per l'IA"
+
+msgid "Blast range for AI"
+msgstr "Portata dell'esplosione per l'IA"
+
+msgid "Weapon timing"
+msgstr "Tempi dell'arma"
+
+msgid "Spin"
+msgstr "Rotazione"
+
+msgid "Spin-up time"
+msgstr "Tempo di avvio della rotazione"
+
+msgid "Spin time"
+msgstr "Tempo di rotazione"
+
+msgid "Spin-down time"
+msgstr "Tempo di arresto della rotazione"
+
+msgid "Shots"
+msgstr "Colpi"
+
+msgid "Cached fire window"
+msgstr "Finestra di fuoco memorizzata"
+
+msgid "Alternate wait"
+msgstr "Attesa alternata"
+
+msgid "Weapon reload"
+msgstr "Ricarica dell'arma"
+
+msgid "Reload"
+msgstr "Ricarica"
+
+msgid "In a vehicle"
+msgstr "In un veicolo"
+
+msgid "Animation rate"
+msgstr "Velocità dell'animazione"
+
+msgid "Head shots"
+msgstr "Colpi alla testa"
+
+msgid "Distance"
+msgstr "Distanza"
+
+msgid "Nearest, by AI"
+msgstr "La più vicina, dall'IA"
+
+msgid "Farthest, by AI"
+msgstr "La più lontana, dall'IA"
+
+msgid "Nearest, by the player"
+msgstr "La più vicina, dal giocatore"
+
+msgid "Farthest, by the player"
+msgstr "La più lontana, dal giocatore"
+
+msgid "Damage timing"
+msgstr "Tempi del danno"
+
+msgid "Damage time"
+msgstr "Tempo del danno"
+
+msgid "On foot"
+msgstr "A piedi"
+
+msgid "Head shot in a vehicle"
+msgstr "Colpo alla testa in un veicolo"
+
+msgid "The text table is laid out again within the {len} bytes of its section ({reason}), so its row keeps its size: a save into its archive is a patched copy where each changed chunk still fits, else a rebuilt archive, which the game refuses because only its maker can sign the table."
+msgstr "La tabella di testo viene ridisposta entro i {len} byte della sua sezione ({reason}), quindi la sua riga mantiene la dimensione: un salvataggio nel suo archivio è una copia modificata se ogni blocco cambiato entra ancora, altrimenti un archivio ricostruito, che il gioco rifiuta perché solo il suo autore può firmare la tabella."
+
+msgid "The table holds no key {key}"
+msgstr "La tabella non contiene la chiave {key}"
+
+msgid "GTA VI texts"
+msgstr "Testi di GTA VI"
+
+msgid "GTA VI mod package"
+msgstr "Pacchetto mod di GTA VI"
+
+msgid "Narrow it with kind:drawable, ext:ytd, in:x64a.rpf, hash:1a2b3c, size:>1mb or size:<10kb"
+msgstr "Restringi con kind:drawable, ext:ytd, in:x64a.rpf, hash:1a2b3c, size:>1mb o size:<10kb"
+
+msgid "The best {shown} of {total} files found"
+msgstr "I migliori {shown} di {total} file trovati"
+
+msgid "Not understood, and left out: {words}"
+msgstr "Non compreso, e tralasciato: {words}"
+
+msgid "Writes every file of the rows into a folder you pick as people open it: textures as pictures, models as glTF with the textures they embed beside them, audio as WAV, text tables as JSON and metadata as XML; any other file as the archive stores it. A file already in the folder is kept. Nothing is written into the archive."
+msgstr "Scrive ogni file delle righe in una cartella che scegli così come lo si apre: texture come immagini, modelli come glTF con accanto le texture che incorporano, audio come WAV, tabelle di testo come JSON e metadati come XML; ogni altro file come lo memorizza l'archivio. Un file già presente nella cartella viene mantenuto. Nell'archivio non viene scritto nulla."
+
+msgid "As files people open…"
+msgstr "Come file che si aprono…"
+
+msgid "As files people open, textures as DDS…"
+msgstr "Come file che si aprono, texture come DDS…"
+
+msgid "Replaces this stream's samples from a WAV of any rate, depth and channel count, mixed and resampled to the stream's own; a GTA VI stream keeps its own length, the WAV cut or padded with silence, so its archive can save as a patched copy"
+msgstr "Sostituisce i campioni di questo flusso da un WAV di qualunque frequenza, profondità e numero di canali, mixato e ricampionato su quelli del flusso; un flusso di GTA VI mantiene la propria lunghezza, con il WAV tagliato o riempito di silenzio, perché il suo archivio possa salvarsi come copia modificata"
+
+msgid "Replacing the animation…"
+msgstr "Sostituzione dell'animazione…"
+
+msgid "A glTF animation or an animation of another clip dictionary replaces the one picked: each curve's node is a bone, matched by the hash of its name, each track is sampled at the animation's frames and written in the cheapest channel that holds it within 0.0001, and a track no curve gives is kept as read."
+msgstr "Un'animazione glTF o un'animazione di un altro dizionario di clip sostituisce quella scelta: il nodo di ogni curva è un osso, abbinato con l'hash del suo nome, ogni traccia è campionata ai fotogrammi dell'animazione e scritta nel canale più economico che la contiene entro 0.0001, e una traccia che nessuna curva dà viene mantenuta come letta."
+
+msgid "Add the tracks the animation lacks"
+msgstr "Aggiungere le tracce che mancano all'animazione"
+
+msgid "Replace from a file…"
+msgstr "Sostituisci da un file…"
+
+msgid "Replace this geometry from glTF…"
+msgstr "Sostituisci questa geometria da glTF…"
+
+msgid "Read a .glb or .gltf on a worker and replace this geometry from its only primitive, or the one whose mesh names this geometry, as one step to undo or save."
+msgstr "Leggere un .glb o .gltf in background e sostituire questa geometria dalla sua unica primitiva, o da quella la cui mesh nomina questa geometria, come un unico passo da annullare o salvare."
+
+msgid "The geometry keeps its vertex declaration, shader, palette and level: the mesh's vertices are stored in the channels it declares, and its counts, boxes and texel densities are derived again. A mesh that needs a channel the geometry lacks, a bone its palette lacks, or more than 65,536 vertices is refused. Save into a copy of the archive writes a patched copy where the body still fits its entry's chunks, which a larger geometry rarely does, else a rebuilt archive, which the game refuses."
+msgstr "La geometria mantiene la dichiarazione dei vertici, lo shader, la palette e il livello: i vertici della mesh sono memorizzati nei canali che dichiara, e i conteggi, i riquadri e le densità di texel vengono ricavati di nuovo. Viene rifiutata una mesh che richiede un canale che la geometria non ha, un osso che manca alla sua palette o più di 65,536 vertici. Salvare in una copia dell'archivio scrive una copia modificata se il corpo entra ancora nei blocchi della sua voce, cosa che una geometria più grande fa di rado, altrimenti un archivio ricostruito, che il gioco rifiuta."
+
+msgid "It states no name of another file"
+msgstr "Non indica il nome di nessun altro file"
+
+msgid "Used by"
+msgstr "Usato da"
+
+msgid "No file the index read states a name it holds"
+msgstr "Nessun file letto dall'indice indica un nome che contiene"
+
+msgid "Reading what the install's files state of each other…"
+msgstr "Lettura di ciò che i file dell'installazione indicano gli uni degli altri…"
+
+msgid "Double-click to open {at}"
+msgstr "Doppio clic per aprire {at}"
+
+msgid "Add or remove a key"
+msgstr "Aggiungere o rimuovere una chiave"
+
+msgid "Label, or 0x and its hash"
+msgstr "Etichetta, o 0x e il suo hash"
+
+msgid "A key added or removed changes the table's blocks, so the table is laid out again: a save into a copy of its archive is a patched copy only while the table still fits its row, else a rebuilt archive, which the game refuses because only its maker can sign the table."
+msgstr "Una chiave aggiunta o rimossa cambia i blocchi della tabella, quindi la tabella viene ridisposta: un salvataggio in una copia del suo archivio è una copia modificata solo finché la tabella entra ancora nella sua riga, altrimenti un archivio ricostruito, che il gioco rifiuta perché solo il suo autore può firmare la tabella."
+
+msgid "Add key {key}"
+msgstr "Aggiungi la chiave {key}"
+
+msgid "Key {key} is added, so the table's row grows: a save into a copy of its archive is a patched copy only while the table still fits its row, else a rebuilt archive, which the game refuses because only its maker can sign the table."
+msgstr "La chiave {key} è aggiunta, quindi la riga della tabella cresce: un salvataggio in una copia del suo archivio è una copia modificata solo finché la tabella entra ancora nella sua riga, altrimenti un archivio ricostruito, che il gioco rifiuta perché solo il suo autore può firmare la tabella."
+
+msgid "Remove key {key}"
+msgstr "Rimuovi la chiave {key}"
+
+msgid "Key {key} is removed, so the table is laid out again: a save into a copy of its archive is a patched copy only while the table still fits its row, else a rebuilt archive, which the game refuses because only its maker can sign the table."
+msgstr "La chiave {key} è rimossa, quindi la tabella viene ridisposta: un salvataggio in una copia del suo archivio è una copia modificata solo finché la tabella entra ancora nella sua riga, altrimenti un archivio ricostruito, che il gioco rifiuta perché solo il suo autore può firmare la tabella."
+
+msgid "Search every language of the install"
+msgstr "Cerca in ogni lingua dell'installazione"
+
+msgid "Label, hash or words"
+msgstr "Etichetta, hash o parole"
+
+msgid "Reads every text table of every archive of the install, nested archives included, as a job: a key is found by its label, its hash or words of one of its texts, case and accents ignored, and shown with its text in every language. A double-click on a language opens that table at the key."
+msgstr "Legge ogni tabella di testo di ogni archivio dell'installazione, archivi annidati compresi, come un'attività: una chiave si trova con la sua etichetta, il suo hash o parole di uno dei suoi testi, ignorando maiuscole e accenti, e viene mostrata con il suo testo in ogni lingua. Un doppio clic su una lingua apre quella tabella alla chiave."
+
+msgid "Folder for the new copies of the archives"
+msgstr "Cartella per le nuove copie degli archivi"
+
+msgid "Searching; the job list shows how far."
+msgstr "Ricerca in corso; l'elenco delle attività mostra a che punto è."
+
+msgid "{keys} keys found for {query} in {tables} text tables under {folder}; {refused} tables or archives were not read."
+msgstr "{keys} chiavi trovate per {query} in {tables} tabelle di testo sotto {folder}; {refused} tabelle o archivi non sono stati letti."
+
+msgid "More keys were found than the {most} kept: add words to find fewer."
+msgstr "Sono state trovate più chiavi delle {most} conservate: aggiungi parole per trovarne meno."
+
+msgid "This key holds grammatical variants: open its table to edit each form."
+msgstr "Questa chiave contiene varianti grammaticali: apri la sua tabella per modificare ogni forma."
+
+msgid "The first {shown} keys are shown: add words to find fewer."
+msgstr "Sono mostrate le prime {shown} chiavi: aggiungi parole per trovarne meno."
+
+msgid "Save the edits into new copies of their archives"
+msgstr "Salva le modifiche in nuove copie dei loro archivi"
+
+msgid "Writes each archive holding an edited line once, as a new file in a folder you pick: each language's table goes into its own row. The copy is patched, its table byte-identical, where every table still fits its row; no check read in the game's code rejects that, though the game has not been run with it. Else the copy is rebuilt, which the game refuses because only its maker can sign the table."
+msgstr "Scrive una volta ogni archivio che contiene una riga modificata, come nuovo file in una cartella che scegli: la tabella di ogni lingua va nella sua riga. La copia è modificata, con la tabella identica byte per byte, se ogni tabella entra ancora nella sua riga; nessun controllo letto nel codice del gioco la rifiuta, anche se il gioco non è stato eseguito con essa. Altrimenti la copia è ricostruita, cosa che il gioco rifiuta perché solo il suo autore può firmare la tabella."
+
+msgid "Typed form"
+msgstr "Modulo tipizzato"
+
+msgid "All fields"
+msgstr "Tutti i campi"
+
+msgid "This structure is no longer in the document."
+msgstr "Questa struttura non è più nel documento."
+
+msgid "{kind}: {name}"
+msgstr "{kind}: {name}"
+
+msgid "Search members"
+msgstr "Cerca membri"
+
+msgid "{label}, base"
+msgstr "{label}, base"
+
+msgid "Other"
+msgstr "Altro"
+
+msgid "{count} member this file does not set is listed under All fields."
+msgid_plural "{count} members this file does not set are listed under All fields."
+msgstr[0] "{count} membro che questo file non imposta è elencato in Tutti i campi."
+msgstr[1] "{count} membri che questo file non imposta sono elencati in Tutti i campi."
+
+msgid "From {min} to {max}"
+msgstr "Da {min} a {max}"
+
+msgid "{count} flag set"
+msgid_plural "{count} flags set"
+msgstr[0] "{count} flag impostato"
+msgstr[1] "{count} flag impostati"
+
+msgid "GTA VI mod packages"
+msgstr "Pacchetti mod di GTA VI"
+
+msgid "Each package is a folder of new bodies and a mod.json naming the archive and row each replaces."
+msgstr "Ogni pacchetto è una cartella di nuovi corpi e un mod.json che nomina l'archivio e la riga che ciascuno sostituisce."
+
+msgid "Make a package from the edits…"
+msgstr "Crea un pacchetto dalle modifiche…"
+
+msgid "Write every row saved into an open GTA VI archive's tree into a package folder; nothing in the game folder is written"
+msgstr "Scrivere ogni riga salvata nell'albero di un archivio di GTA VI aperto in una cartella di pacchetto; nella cartella del gioco non viene scritto nulla"
+
+msgid "Add a package folder…"
+msgstr "Aggiungi una cartella di pacchetto…"
+
+msgid "Install the list…"
+msgstr "Installa l'elenco…"
+
+msgid "Bring the game folder to the list, after one question"
+msgstr "Portare la cartella del gioco all'elenco, dopo una domanda"
+
+msgid "Take every package out…"
+msgstr "Togli ogni pacchetto…"
+
+msgid "Put back the original of every archive a package replaced, after one question"
+msgstr "Rimettere l'originale di ogni archivio che un pacchetto ha sostituito, dopo una domanda"
+
+msgid "No mod package is installed in the game folder."
+msgstr "Nessun pacchetto mod è installato nella cartella del gioco."
+
+msgid "Installed now, in order: {packages}"
+msgstr "Installati ora, in ordine: {packages}"
+
+msgid "What the game folder holds installed does not read: {reason}"
+msgstr "Ciò che la cartella del gioco contiene di installato non si legge: {reason}"
+
+msgid "No package is in the list. Add a package folder, or make one from the edits."
+msgstr "Nessun pacchetto è nell'elenco. Aggiungi una cartella di pacchetto, o creane uno dalle modifiche."
+
+msgid "{count} row"
+msgid_plural "{count} rows"
+msgstr[0] "{count} riga"
+msgstr[1] "{count} righe"
+
+msgid "Take it out of the list; the game folder changes only at Install"
+msgstr "Toglierlo dall'elenco; la cartella del gioco cambia solo con Installa"
+
+msgid "By {author}"
+msgstr "Di {author}"
+
+msgid "Rows two packages change"
+msgstr "Righe che due pacchetti cambiano"
+
+msgid "The later package in the list wins each."
+msgstr "Il pacchetto successivo nell'elenco vince ciascuna."
+
+msgid "{archive}: {row} is changed by {packages}; {winner} wins"
+msgstr "{archive}: {row} è cambiata da {packages}; vince {winner}"
+
+msgid "Make a mod package"
+msgstr "Crea un pacchetto mod"
+
+msgid "{count} edited row is written into the package, with a mod.json naming its archive and row. Only rows saved into their tree are packaged: save a document with unsaved edits into its row first."
+msgid_plural "{count} edited rows are written into the package, with a mod.json naming each one's archive and row. Only rows saved into their tree are packaged: save a document with unsaved edits into its row first."
+msgstr[0] "{count} riga modificata viene scritta nel pacchetto, con un mod.json che ne nomina l'archivio e la riga. Si impacchettano solo le righe salvate nel loro albero: salva prima nella sua riga un documento con modifiche non salvate."
+msgstr[1] "{count} righe modificate vengono scritte nel pacchetto, con un mod.json che nomina l'archivio e la riga di ciascuna. Si impacchettano solo le righe salvate nel loro albero: salva prima nella sua riga un documento con modifiche non salvate."
+
+msgid "Choose a folder and make it…"
+msgstr "Scegli una cartella e crealo…"
+
+msgid "Take them out"
+msgstr "Toglili"
+
+msgid "Install"
+msgstr "Installa"

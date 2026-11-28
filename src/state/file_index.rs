@@ -3,12 +3,22 @@
 //! every archive read.
 //!
 //! ⚠ Walked off the UI thread, and what a first walk has found is usable while
-//! it runs. A walk again reopens only the archives on disk whose size or time
-//! changed, so it is cheap enough to follow every tree edit and save.
+//! it runs. A walk again reopens only the archives on disk whose size or table
+//! changed, so it is cheap enough to follow every tree edit and save. A folder's
+//! index is kept on disk between runs ([`kept`]), and the next start lists it at
+//! once while its archives are checked.
+
+mod facts;
+mod kept;
+mod query;
+mod search;
+#[cfg(test)]
+mod searching_every_archive;
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -16,8 +26,10 @@ use std::time::SystemTime;
 use or_io::container::rpf::crypto::RpfCryptoProvider;
 use or_io::container::rpf::RpfVersion;
 use or_io::gta6::hash::name_hash64;
-use or_io::hash::string_hash;
 use or_title::install::crawl::{self, ControlFlow, LOOSE};
+
+pub use facts::Facts;
+pub use search::Search;
 
 use super::document::DocumentId;
 use super::jobs::{file_name, JobKind, Outcome, RunningJob, Then};
@@ -28,19 +40,27 @@ use super::{AppState, DocPayload, DocumentKind};
 /// How many paths a first walk hands over at a time.
 const BATCH: usize = 4096;
 
-/// What an archive on disk was when it was walked.
+/// What an archive on disk was when it was walked: its size, its time, and the hash of its table,
+/// which says whether it changed when its time cannot be trusted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Stamp {
     len: u64,
     modified: Option<SystemTime>,
+    table: Option<u64>,
 }
 
-fn stamp_of(path: &Path) -> Option<Stamp> {
-    let meta = std::fs::metadata(path).ok()?;
-    Some(Stamp {
-        len: meta.len(),
-        modified: meta.modified().ok(),
-    })
+impl Stamp {
+    /// Whether the archive is the one `before` was: the same size and the same table.
+    fn same_as(&self, before: &Stamp) -> bool {
+        self.len == before.len && self.table.is_some() && self.table == before.table
+    }
+}
+
+/// How far a walk has come through the archives on disk.
+#[derive(Debug, Default)]
+struct Progress {
+    done: AtomicUsize,
+    total: AtomicUsize,
 }
 
 /// One root's files.
@@ -49,6 +69,8 @@ fn stamp_of(path: &Path) -> Option<Stamp> {
 pub struct Listing {
     /// Every file's path below the root; an archive on disk is followed by what it holds.
     pub files: Vec<Box<str>>,
+    /// What the walk read of each file, at the file's place; one past its end is not known.
+    pub facts: Vec<Facts>,
     /// Each archive on disk the walk opened, by its path below the root.
     stamps: HashMap<Box<str>, Stamp>,
     /// What the walk could not open or read.
@@ -66,6 +88,7 @@ impl Listing {
         let rpf9: usize = self.rpf9.iter().map(|path| path.len()).sum();
         self.files.capacity() * std::mem::size_of::<Box<str>>()
             + paths
+            + self.facts.capacity() * std::mem::size_of::<Facts>()
             + hash_table_bytes::<(Box<str>, Stamp)>(self.stamps.capacity())
             + stamped
             + self.warnings.capacity() * std::mem::size_of::<String>()
@@ -94,6 +117,11 @@ pub struct Root {
     seen: Option<Seen>,
     /// Asked to walk again while a walk was running.
     stale: bool,
+    /// Where a folder's index is kept between runs; `None` for an archive or with no configuration folder.
+    kept: Option<PathBuf>,
+    /// Whether it is walked with keys, which a kept index must have been walked with too.
+    keys: bool,
+    progress: Arc<Progress>,
 }
 
 struct Walk {
@@ -108,16 +136,18 @@ impl Drop for Walk {
 }
 
 enum Message {
-    /// Paths a first walk found, in its order.
-    Found(Vec<Box<str>>),
+    /// Paths a first walk found, in its order, and what it read of each.
+    Found(Vec<Box<str>>, Vec<Facts>),
     /// A first walk's end: the archives it opened, what it could not, and which are GTA VI's.
     Finished {
         stamps: HashMap<Box<str>, Stamp>,
         warnings: Vec<String>,
         rpf9: HashSet<Box<str>>,
     },
-    /// A walk again's whole listing.
-    Replaced(Listing),
+    /// The index kept from the last run, listed while its archives are checked.
+    Kept(Arc<Listing>),
+    /// A walk again's whole listing, and whether it differs from the one it walked again.
+    Replaced(Listing, bool),
 }
 
 enum Source {
@@ -126,7 +156,14 @@ enum Source {
 }
 
 impl Root {
-    fn new(path: PathBuf, doc: Option<DocumentId>, archive: bool, seen: Option<Seen>) -> Self {
+    fn new(
+        path: PathBuf,
+        doc: Option<DocumentId>,
+        archive: bool,
+        seen: Option<Seen>,
+        kept: Option<PathBuf>,
+        keys: bool,
+    ) -> Self {
         Self {
             path,
             doc,
@@ -137,6 +174,9 @@ impl Root {
             walk: None,
             seen,
             stale: false,
+            kept,
+            keys,
+            progress: Arc::default(),
         }
     }
 
@@ -147,8 +187,29 @@ impl Root {
     fn start(&mut self, source: Source) {
         let previous = self.walked.then(|| Arc::clone(&self.listing));
         let root = self.path.clone();
+        // A first walk takes the index kept from the last run, if one was, and checks it.
+        let kept_at = self.kept.clone().filter(|_| previous.is_none());
+        let keys = self.keys;
+        let progress = Arc::new(Progress::default());
+        self.progress = Arc::clone(&progress);
         self.start_with(move |tx, stop| match source {
-            Source::Disk(provider) => walk_disk(&root, provider, previous, tx, stop),
+            Source::Disk(provider) => {
+                let taken = kept_at.and_then(|path| kept::take(&path, &root, keys));
+                let trust_time = taken.is_none();
+                let previous = previous.or_else(|| {
+                    let taken = Arc::new(taken?);
+                    let _ = tx.send(Message::Kept(Arc::clone(&taken)));
+                    Some(taken)
+                });
+                let walk = Walking {
+                    root: &root,
+                    trust_time,
+                    progress: &progress,
+                    tx,
+                    cancel: stop,
+                };
+                walk_disk(&walk, provider, previous);
+            }
             Source::Archive(mounted) => walk_archive(&root, &mounted, tx),
         });
     }
@@ -171,9 +232,14 @@ impl Root {
     /// Take what the walk found; how many files a first walk found, once it has ended.
     fn drain(&mut self) -> Option<usize> {
         let walk = self.walk.as_ref()?;
+        let mut changed = false;
         let finished = loop {
             match walk.rx.try_recv() {
-                Ok(Message::Found(paths)) => Arc::make_mut(&mut self.listing).files.extend(paths),
+                Ok(Message::Found(paths, facts)) => {
+                    let listing = Arc::make_mut(&mut self.listing);
+                    listing.files.extend(paths);
+                    listing.facts.extend(facts);
+                }
                 Ok(Message::Finished {
                     stamps,
                     warnings,
@@ -183,11 +249,17 @@ impl Root {
                     listing.stamps = stamps;
                     listing.warnings = warnings;
                     listing.rpf9 = rpf9;
+                    changed = true;
                     break true;
                 }
-                Ok(Message::Replaced(listing)) => {
+                Ok(Message::Kept(listing)) => {
+                    self.listing = listing;
+                    self.generation += 1;
+                }
+                Ok(Message::Replaced(listing, differs)) => {
                     self.listing = Arc::new(listing);
                     self.generation += 1;
+                    changed = differs;
                     break true;
                 }
                 Err(TryRecvError::Empty) => return None,
@@ -201,9 +273,23 @@ impl Root {
             }
         };
         self.walk = None;
+        if let Some(path) = self.kept.as_ref().filter(|_| finished && changed) {
+            let listing = Arc::clone(&self.listing);
+            kept::save_in_background(path.clone(), self.path.clone(), self.keys, listing);
+        }
         let first = !std::mem::replace(&mut self.walked, true);
         (first && finished).then(|| self.listing.files.len())
     }
+}
+
+/// What a walk of a folder on disk reads with and tells.
+struct Walking<'a> {
+    root: &'a Path,
+    /// Whether an archive whose size and time are as they were is taken as it was, its table unread.
+    trust_time: bool,
+    progress: &'a Progress,
+    tx: &'a Sender<Message>,
+    cancel: &'a AtomicBool,
 }
 
 /// What the index should hold this frame: one root, and its document if one is open.
@@ -212,6 +298,7 @@ struct Wanted {
     doc: Option<DocumentId>,
     archive: bool,
     seen: Option<Seen>,
+    kept: Option<PathBuf>,
 }
 
 #[derive(Default)]
@@ -251,17 +338,31 @@ impl FileIndex {
         self.roots.iter().flat_map(|root| &root.listing.warnings)
     }
 
-    /// A first walk in flight, as the job list draws it; a walk again is too short to list.
+    /// A first walk, or the check of a kept index, as the job list draws it; a walk again is not listed.
     pub fn job(&self) -> Option<RunningJob> {
         let mut first = self.roots.iter().filter(|r| r.is_walking() && !r.walked);
         let root = first.next()?;
         let files =
             root.listing.files.len() + first.map(|other| other.listing.files.len()).sum::<usize>();
+        let total = root.progress.total.load(Ordering::Relaxed);
+        let done = root.progress.done.load(Ordering::Relaxed).min(total);
+        let (fraction, detail) = match total {
+            0 => (None, format!("{files} files so far")),
+            _ => (
+                Some(done as f32 / total as f32),
+                tr!(
+                    "{files} files so far, {done} of {total} archives",
+                    files = files,
+                    done = done,
+                    total = total
+                ),
+            ),
+        };
         Some(RunningJob {
             kind: JobKind::FileIndex,
             doing: format!("Listing every file of {}", file_name(&root.path)),
-            fraction: None,
-            detail: format!("{files} files so far"),
+            fraction,
+            detail,
             stopping: false,
         })
     }
@@ -286,7 +387,7 @@ impl FileIndex {
     /// A walk of `path` that does `work` in place of reading it.
     #[cfg(test)]
     pub fn walk_with(&mut self, path: PathBuf, work: impl FnOnce(&AtomicBool) + Send + 'static) {
-        let mut root = Root::new(path, None, false, None);
+        let mut root = Root::new(path, None, false, None, None, false);
         root.start_with(move |_, stop| work(stop));
         self.roots.push(root);
     }
@@ -300,7 +401,14 @@ impl FileIndex {
         for want in wanted {
             let Some(at) = self.roots.iter().position(|root| root.path == want.path) else {
                 walk.push(self.roots.len());
-                let root = Root::new(want.path, want.doc, want.archive, want.seen);
+                let root = Root::new(
+                    want.path,
+                    want.doc,
+                    want.archive,
+                    want.seen,
+                    want.kept,
+                    self.keys,
+                );
                 self.roots.push(root);
                 continue;
             };
@@ -316,85 +424,7 @@ impl FileIndex {
         }
         walk
     }
-
-    /// The files `query` names: by the hash of their name first, then by their
-    /// name, fuzzily, recent ones first; at most `limit`, and the recent ones
-    /// alone for an empty query.
-    pub fn find(
-        &self,
-        query: &str,
-        scope: Scope,
-        install: Option<&Path>,
-        recent: &[Offer],
-        limit: usize,
-    ) -> Vec<Offer> {
-        let in_scope = |root: &Path, path: &str| match scope {
-            Scope::All => true,
-            Scope::BaseGame | Scope::Overlay => {
-                install == Some(root) && in_overlay(path) == (scope == Scope::Overlay)
-            }
-        };
-        let letters = fuzzy_letters(query);
-        if letters.is_empty() {
-            return recent
-                .iter()
-                .filter(|offer| in_scope(&offer.root, &offer.path))
-                .take(limit)
-                .cloned()
-                .collect();
-        }
-        let hashes = hashes_named(query);
-        let hash64 = hash64_named(query);
-        let recency: HashMap<(&Path, &str), usize> = recent
-            .iter()
-            .enumerate()
-            .map(|(at, offer)| ((offer.root.as_path(), offer.path.as_str()), at))
-            .collect();
-        let mut found: Vec<(Rank, &Path)> = Vec::new();
-        for root in &self.roots {
-            for path in root.listing.files.iter().map(|path| &**path) {
-                if !in_scope(&root.path, path) {
-                    continue;
-                }
-                let leaf = leaf_of(path);
-                let stem = leaf.rsplit_once('.').map_or(leaf, |(stem, _)| stem);
-                let named = !hashes.is_empty()
-                    && [leaf, stem]
-                        .iter()
-                        .any(|name| hashes.contains(&string_hash(name.as_bytes())));
-                let named = named
-                    || hash64.is_some_and(|start| {
-                        (names64_of(&root.listing.rpf9, path).into_iter().flatten())
-                            .any(|hash| starts(start, hash))
-                    });
-                let Some(score) = fuzzy_score(&letters, leaf).or(named.then_some(0)) else {
-                    continue;
-                };
-                let recent = recency
-                    .get(&(root.path.as_path(), path))
-                    .copied()
-                    .unwrap_or(usize::MAX);
-                found.push(((!named, recent, -score, leaf.len(), leaf, path), &root.path));
-            }
-        }
-        if found.len() > limit {
-            found.select_nth_unstable_by(limit, |a, b| a.0.cmp(&b.0));
-            found.truncate(limit);
-        }
-        found.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-        found
-            .into_iter()
-            .map(|((.., path), root)| Offer {
-                root: root.to_path_buf(),
-                path: path.to_string(),
-            })
-            .collect()
-    }
 }
-
-/// Where a file Go to File finds sorts, ascending: a file a hash names, then
-/// the recent, the best score, the shortest name, the name and the path.
-type Rank<'a> = (bool, usize, i32, usize, &'a str, &'a str);
 
 /// Which files Go to File looks through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -496,8 +526,8 @@ fn starts((value, digits): (u64, u32), hash: u64) -> bool {
 /// The name hashes a GTA VI row at `path` may have: the one its `hash_` name states, and its name's
 /// inside its innermost archive, with and without the `.rpf` a nested archive's name is given;
 /// none for a row of no GTA VI archive, so a GTA V row is found as before.
-// ponytail: hashed from the tree's name, so a row whose stated name the tree had to change (a
-// numbered duplicate, a `\` or a blank part) is not found; keep the table's hash in the index if that matters.
+// ⚠ Hashed from the tree's name, so a row whose stated name the tree had to change (a numbered
+// duplicate, a `\` or a blank part) is found only by the hash its table states, which a walk keeps.
 fn names64_of(rpf9: &HashSet<Box<str>>, path: &str) -> [Option<u64>; 3] {
     let gta6 = rpf9.contains("") || top_archive(path).is_some_and(|top| rpf9.contains(top));
     if !gta6 {
@@ -611,27 +641,31 @@ fn tree_path(container: &str, path: &str) -> Box<str> {
 /// Walk a folder on disk and the archives in it, reopening only those that
 /// changed since `previous`; a first walk streams what it finds.
 fn walk_disk(
-    root: &Path,
+    walk: &Walking<'_>,
     provider: Arc<dyn RpfCryptoProvider>,
     previous: Option<Arc<Listing>>,
-    tx: &Sender<Message>,
-    cancel: &AtomicBool,
 ) {
+    let (root, tx, cancel) = (walk.root, walk.tx, walk.cancel);
+    (walk.progress.total).store(archives_on_disk(root, cancel), Ordering::Relaxed);
     let mut warnings = Vec::new();
     let mut stamps: HashMap<Box<str>, Stamp> = HashMap::new();
     let mut kept: HashSet<Box<str>> = HashSet::new();
     let mut rpf9: HashSet<Box<str>> = HashSet::new();
     let mut found: Vec<Box<str>> = Vec::new();
+    let mut facts: Vec<Facts> = Vec::new();
+    let mut reopened = false;
     let streams = previous.is_none();
     let outcome = crawl::crawl_where(
         root,
         provider,
         &mut warnings,
         &mut |path| {
+            walk.progress.done.fetch_add(1, Ordering::Relaxed);
             let rel: Box<str> = crawl::display_rel(root, path).into();
-            let stamp = stamp_of(path);
             let before = previous.as_ref().and_then(|p| p.stamps.get(&rel));
-            let unchanged = stamp.is_some() && before == stamp.as_ref();
+            let stamp = kept::stamp_of(path, before, walk.trust_time);
+            let unchanged = stamp.is_some_and(|now| before.is_some_and(|b| now.same_as(b)));
+            reopened |= !unchanged;
             let gta6 = match previous.as_ref().filter(|_| unchanged) {
                 Some(previous) => previous.rpf9.contains(&rel),
                 None => is_rpf9(path),
@@ -652,8 +686,10 @@ fn walk_disk(
                 return ControlFlow::Break(());
             }
             found.push(tree_path(file.container, file.path));
+            facts.push(facts::of(file, root));
             if streams && found.len() >= BATCH {
-                let _ = tx.send(Message::Found(std::mem::take(&mut found)));
+                let paths = std::mem::take(&mut found);
+                let _ = tx.send(Message::Found(paths, std::mem::take(&mut facts)));
             }
             ControlFlow::Continue(())
         },
@@ -662,7 +698,7 @@ fn walk_disk(
         return;
     }
     let Some(previous) = previous else {
-        let _ = tx.send(Message::Found(found));
+        let _ = tx.send(Message::Found(found, facts));
         let _ = tx.send(Message::Finished {
             stamps,
             warnings,
@@ -678,26 +714,50 @@ fn walk_disk(
             .filter(|warning| kept.iter().any(|archive| warning.contains(&**archive)))
             .cloned(),
     );
-    let files = with_kept_archives(found, &previous, &kept);
-    let _ = tx.send(Message::Replaced(Listing {
+    let changed = reopened || stamps.len() != previous.stamps.len();
+    let (files, facts) = with_kept_archives(found, facts, &previous, &kept);
+    let changed = changed || files != previous.files;
+    let listing = Listing {
         files,
+        facts,
         stamps,
         warnings,
         rpf9,
-    }));
+    };
+    let _ = tx.send(Message::Replaced(listing, changed));
 }
 
-/// `found`, with what each archive in `kept` held in `previous` put back after it.
+/// How many archives there are on disk below `root`, which a walk opens one by one.
+fn archives_on_disk(root: &Path, cancel: &AtomicBool) -> usize {
+    let (mut folders, mut archives) = (vec![root.to_path_buf()], 0);
+    while let Some(folder) = folders.pop() {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if ends_rpf(&entry.file_name().to_string_lossy()) {
+                archives += 1;
+            }
+        }
+    }
+    archives
+}
+
+/// `found` and its `facts`, with what each archive in `kept` held in `previous` put back after it.
 fn with_kept_archives(
     found: Vec<Box<str>>,
+    facts: Vec<Facts>,
     previous: &Listing,
     kept: &HashSet<Box<str>>,
-) -> Vec<Box<str>> {
+) -> (Vec<Box<str>>, Vec<Facts>) {
     if kept.is_empty() {
-        return found;
+        return (found, facts);
     }
     let files = &previous.files;
-    let mut held: HashMap<&str, &[Box<str>]> = HashMap::new();
+    let mut held: HashMap<&str, Range<usize>> = HashMap::new();
     let mut at = 0;
     while at < files.len() {
         let archive = &files[at];
@@ -710,16 +770,22 @@ fn with_kept_archives(
             .iter()
             .position(|file| !file.starts_with(&inside))
             .map_or(files.len(), |n| at + n);
-        held.insert(archive, &files[at..end]);
+        held.insert(archive, at..end);
         at = end;
     }
-    let mut out = Vec::with_capacity(found.len() + held.values().map(|h| h.len()).sum::<usize>());
-    for path in found {
-        let inside = held.get(&*path).copied();
+    let size = found.len() + held.values().map(|h| h.len()).sum::<usize>();
+    let (mut out, mut out_facts) = (Vec::with_capacity(size), Vec::with_capacity(size));
+    let fact = |of: &[Facts], at: usize| of.get(at).copied().unwrap_or(Facts::UNKNOWN);
+    for (at, path) in found.into_iter().enumerate() {
+        let inside = held.get(&*path).cloned();
         out.push(path);
-        out.extend(inside.into_iter().flatten().cloned());
+        out_facts.push(fact(&facts, at));
+        for kept_at in inside.into_iter().flatten() {
+            out.push(files[kept_at].clone());
+            out_facts.push(fact(&previous.facts, kept_at));
+        }
     }
-    out
+    (out, out_facts)
 }
 
 /// Walk an archive opened as a document, through the archive the document holds.
@@ -740,12 +806,14 @@ fn walk_archive(root: &Path, mounted: &Mounted, tx: &Sender<Message>) {
         true => HashSet::from([Box::from("")]),
         false => HashSet::new(),
     };
-    let _ = tx.send(Message::Replaced(Listing {
+    let listing = Listing {
         files,
+        facts: Vec::new(),
         stamps: HashMap::new(),
         warnings,
         rpf9,
-    }));
+    };
+    let _ = tx.send(Message::Replaced(listing, true));
 }
 
 impl AppState {
@@ -789,6 +857,8 @@ impl AppState {
     }
 
     fn index_roots(&self) -> Vec<Wanted> {
+        let config = super::prefs::config_root();
+        let kept_for = |path: &Path| config.as_deref().map(|config| kept::path_for(config, path));
         let mut wanted: Vec<Wanted> = Vec::new();
         for doc in self
             .documents
@@ -799,16 +869,18 @@ impl AppState {
                 continue;
             };
             let unsaved = rpf.session.dirty_archive_ids().len();
+            let archive = !matches!(doc.kind, DocumentKind::GameRoot | DocumentKind::Folder);
             wanted.push(Wanted {
                 path: path.clone(),
                 doc: Some(doc.id),
-                archive: !matches!(doc.kind, DocumentKind::GameRoot | DocumentKind::Folder),
+                archive,
                 seen: Some((
                     doc.edit_epoch(),
                     doc.dirty,
                     unsaved,
                     rpf.session.nodes.len(),
                 )),
+                kept: (!archive).then(|| kept_for(path)).flatten(),
             });
         }
         if let Some(install) = self.prefs.active_game_root() {
@@ -818,6 +890,7 @@ impl AppState {
                     doc: None,
                     archive: false,
                     seen: None,
+                    kept: kept_for(install),
                 });
             }
         }
@@ -827,6 +900,8 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
+    use or_io::hash::string_hash;
+
     use super::*;
 
     #[test]
@@ -841,7 +916,7 @@ mod tests {
 
     /// An index of one root on disk whose listing holds `files`, `rpf9` naming its GTA VI archives.
     fn index_of(files: &[&str], rpf9: &[&str]) -> FileIndex {
-        let mut root = Root::new(PathBuf::from("install"), None, false, None);
+        let mut root = Root::new(PathBuf::from("install"), None, false, None, None, false);
         root.listing = Arc::new(Listing {
             files: files.iter().map(|&file| Box::from(file)).collect(),
             rpf9: rpf9.iter().map(|&archive| Box::from(archive)).collect(),
@@ -854,7 +929,7 @@ mod tests {
     }
 
     fn found(index: &FileIndex, query: &str) -> Vec<String> {
-        let offers = index.find(query, Scope::All, None, &[], 50);
+        let offers = index.search(query, Scope::All, None, &[], 50).offers;
         offers.into_iter().map(|offer| offer.path).collect()
     }
 
@@ -940,15 +1015,9 @@ mod tests {
             .expect("a file")
             .save(dir.path().join("five.rpf"))
             .expect("saved");
-        let (tx, rx) = channel();
         let provider: Arc<dyn RpfCryptoProvider> = Arc::new(NoOpCryptoProvider::new());
-        walk_disk(dir.path(), provider, None, &tx, &AtomicBool::new(false));
-        drop(tx);
-        let rpf9 = rx.iter().find_map(|message| match message {
-            Message::Finished { rpf9, .. } => Some(rpf9),
-            _ => None,
-        });
-        assert_eq!(rpf9, Some(HashSet::from([Box::from("six.rpf")])));
+        let (listing, _) = super::searching_every_archive::walked(dir.path(), provider, None, true);
+        assert_eq!(listing.rpf9, HashSet::from([Box::from("six.rpf")]));
     }
 
     /// Every row of the build's smallest archives is found by the name hash its table states,
@@ -1028,13 +1097,24 @@ mod tests {
             ]
             .map(Box::from)
             .to_vec(),
+            facts: (1..=6)
+                .map(|size| Facts::new(Some(size), None, None))
+                .collect(),
             ..Listing::default()
         };
         let kept: HashSet<Box<str>> = HashSet::from([Box::from("a.rpf")]);
         let found: Vec<Box<str>> = ["b.rpf", "b.rpf/new.ydr", "a.rpf", "a.rpfx"]
             .map(Box::from)
             .to_vec();
-        let files = with_kept_archives(found, &previous, &kept);
+        let found_facts = [10, 20, 30]
+            .map(|size| Facts::new(Some(size), None, None))
+            .to_vec();
+        let (files, facts) = with_kept_archives(found, found_facts, &previous, &kept);
+        assert_eq!(
+            facts.iter().map(|facts| facts.size()).collect::<Vec<_>>(),
+            [Some(10), Some(20), Some(30), Some(2), Some(3), None],
+            "a kept archive's rows keep their facts, and a row read with none has none"
+        );
         assert_eq!(
             files.iter().map(|f| &**f).collect::<Vec<_>>(),
             [

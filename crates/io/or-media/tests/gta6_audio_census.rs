@@ -279,6 +279,217 @@ fn report(platform: Platform, build: &Build) -> Vec<String> {
     wrong
 }
 
+/// A message with its digits masked, so refusals that differ only by a count tally together.
+fn masked(message: impl std::fmt::Display) -> String {
+    (message.to_string().chars())
+        .map(|c| if c.is_ascii_digit() { '#' } else { c })
+        .collect()
+}
+
+/// What replacing the build's streams from their own decode came to.
+#[derive(Default)]
+struct Replacing {
+    containers: usize,
+    streams: usize,
+    outcomes: BTreeMap<String, usize>,
+    wrong: Vec<String>,
+}
+
+/// Streams replaced at most, the longest replaced in samples per channel, and the walk's bound.
+const REPLACED: usize = 60;
+const LONGEST: u64 = 20 * 48_000;
+const REPLACE_DEADLINE: Duration = Duration::from_secs(200);
+
+/// Each stream of the container `body` replaced by its own decode, held to its own length.
+fn replace_each(st: &mut Replacing, body: &[u8], what: &str) {
+    use or_media::replace::{replaced, target, Length};
+    let Ok(file) = AwcFile::parse(body, AwcKey::default()) else {
+        return;
+    };
+    st.containers += 1;
+    let rows = or_media::awc::streams(&file);
+    for i in 0..file.streams.len() {
+        let Some(row) = rows.iter().find(|r| r.stream == i) else {
+            *st.outcomes.entry("no samples".into()).or_default() += 1;
+            continue;
+        };
+        let codec = row.info.codec.label();
+        let mut tally = |outcome: String| {
+            *st.outcomes
+                .entry(format!("{codec}: {outcome}"))
+                .or_default() += 1;
+        };
+        let wanted = match target(&file, i) {
+            Ok(wanted) => wanted,
+            Err(why) => {
+                tally(format!("refused: {}", masked(why)));
+                continue;
+            }
+        };
+        if wanted.samples > LONGEST {
+            tally("longer than this test replaces".into());
+            continue;
+        }
+        let decoded = or_media::awc::open(&file, AwcKey::default(), i)
+            .and_then(|source| source.audio(&Decoders::new()))
+            .and_then(|mut audio| audio.read_all_i16());
+        let pcm: Vec<u8> = match decoded {
+            Ok(pcm) => pcm.iter().flat_map(|s| s.to_le_bytes()).collect(),
+            Err(why) => {
+                tally(format!("does not decode: {}", masked(why)));
+                continue;
+            }
+        };
+        st.streams += 1;
+        let wav = or_io::awc::wav::wav_from_pcm16(&pcm, wanted.rate, wanted.channels);
+        let r = match replaced(&file, i, &wav, AwcKey::default(), Length::Own, &|_, _| true) {
+            Ok(r) => r,
+            Err(why) => {
+                tally(format!("replace refused: {}", masked(why)));
+                continue;
+            }
+        };
+        if let Err(why) = &r.extent {
+            tally(format!("grows past its extent: {}", masked(why)));
+            continue;
+        }
+        let laid = (file.in_extent(&r.file).map_err(|e| e.to_string()))
+            .and_then(|laid| laid.to_bytes(AwcKey::default()).map_err(|e| e.to_string()));
+        let Ok(out) = laid else {
+            st.wrong
+                .push(format!("{what}, stream {i}: said in extent and not laid"));
+            continue;
+        };
+        let spans = |bytes: &[u8], f: &AwcFile, s: usize| -> Vec<Vec<u8>> {
+            (f.streams[s].chunks.iter())
+                .map(|c| bytes[c.offset as usize..c.offset as usize + c.payload.len()].to_vec())
+                .collect()
+        };
+        match AwcFile::parse(&out, AwcKey::default()) {
+            Ok(read) if out.len() == body.len() => {
+                let moved = (0..file.streams.len())
+                    .filter(|s| *s != i)
+                    .any(|s| spans(&out, &read, s) != spans(body, &file, s));
+                if moved {
+                    st.wrong.push(format!(
+                        "{what}, stream {i}: another stream's bytes changed"
+                    ));
+                }
+            }
+            Ok(_) => st
+                .wrong
+                .push(format!("{what}, stream {i}: its length changed")),
+            Err(e) => st
+                .wrong
+                .push(format!("{what}, stream {i}: does not reparse: {e}")),
+        }
+        tally("laid in extent".into());
+    }
+}
+
+/// Every clear stored `ADAT` body of `mount` and of every archive nested in it, to `each` until it
+/// says stop.
+fn each_body(
+    file: &mut File,
+    keys: &GtaViKeys,
+    mount: &Gta6Mount,
+    depth: usize,
+    each: &mut dyn FnMut(&[u8], u32) -> bool,
+) -> bool {
+    let extras = mount.archive.entry_extras();
+    for (entry, extra) in mount.archive.entries.iter().zip(&extras) {
+        if entry.kind() == Some(Gta6Class::NestedArchive) {
+            if depth < MAX_DEPTH {
+                if let Ok(child) = mount.open_nested(&mut *file, entry, keys) {
+                    if !each_body(file, keys, &child, depth + 1, each) {
+                        return false;
+                    }
+                }
+            }
+            continue;
+        }
+        let (Some(start), Some(real)) = (mount.absolute_start(entry), entry.real) else {
+            continue;
+        };
+        if entry.cipher.is_some() || extra.nested.is_some() || !(16..=CAP).contains(&real) {
+            continue;
+        }
+        let mut head = [0u8; 4];
+        let read =
+            (file.seek(SeekFrom::Start(start)).ok()).and_then(|_| file.read_exact(&mut head).ok());
+        if read.is_none() || &head != b"ADAT" {
+            continue;
+        }
+        let mut body = vec![0u8; real as usize];
+        if file.seek(SeekFrom::Start(start)).is_err() || file.read_exact(&mut body).is_err() {
+            continue;
+        }
+        if !each(&body, entry.index) {
+            return false;
+        }
+    }
+    true
+}
+
+/// The build's streams replaced from their own decode through `or_media::replace`, held to their own
+/// length: each lies in its container's extents with every other stream's bytes kept, grows past
+/// them, or is refused by name. Install-gated: it only reads the build.
+#[test]
+fn the_builds_streams_replaced_from_their_own_decode_keep_their_extents_or_say_why() {
+    const BUILD_ENV: &str = "OPENRAGE_GTA6_BUILD";
+    let what = "GTA VI streams replaced from their own decode";
+    let (Some(snapshot), Some(build)) = (env_path(GTA6_SNAPSHOT_ENV), env_path(BUILD_ENV)) else {
+        skip_install(
+            what,
+            format_args!("set {GTA6_SNAPSHOT_ENV} and {BUILD_ENV}"),
+        );
+        return;
+    };
+    let keys = GtaViKeys::from_file(&snapshot).expect("the key snapshot parses");
+    let archives = build_archives(&build);
+    assert!(!archives.is_empty(), "{BUILD_ENV} holds no archive");
+    let started = Instant::now();
+    let mut st = Replacing::default();
+    for path in &archives {
+        let Ok(mut file) = File::open(path) else {
+            continue;
+        };
+        let Ok(mount) = Gta6Mount::open_root(&mut file, &keys) else {
+            continue;
+        };
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+        let mut each = |body: &[u8], entry: u32| {
+            let at = format!(
+                "entry {entry} of {}",
+                name.as_deref().unwrap_or("an archive")
+            );
+            replace_each(&mut st, body, &at);
+            st.streams < REPLACED && started.elapsed() < REPLACE_DEADLINE
+        };
+        if !each_body(&mut file, &keys, &mount, 0, &mut each) {
+            break;
+        }
+    }
+    println!(
+        "{} container(s), {} stream(s) replaced in {:.0?}",
+        st.containers,
+        st.streams,
+        started.elapsed()
+    );
+    for (outcome, n) in &st.outcomes {
+        println!("  {n} x {outcome}");
+    }
+    for wrong in st.wrong.iter().take(20) {
+        eprintln!("  {wrong}");
+    }
+    assert!(st.streams > 0, "no stream of the build was replaced");
+    assert!(
+        st.wrong.is_empty(),
+        "{} replace(s) went wrong",
+        st.wrong.len()
+    );
+}
+
 #[test]
 fn codecs_only_one_build_states_are_named_and_shared_ones_line_up() {
     // Pure logic: the set difference the cross-build summary prints, over hand-made tallies.

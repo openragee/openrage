@@ -1600,6 +1600,8 @@ mod write_in_extent;
 mod write_mapped;
 #[path = "anim/write_relayout_tests.rs"]
 mod write_relayout;
+#[path = "anim/write_replace_tests.rs"]
+mod write_replace;
 
 #[test]
 fn one_sampler_gives_every_dof_at_every_frame_what_a_sample_alone_gives() {

@@ -37,6 +37,7 @@ mod gta6_drawable;
 mod gta6_meta_ids;
 mod gta6_move;
 mod gta6_particles;
+mod gta6_refs;
 pub(crate) mod gta6_text;
 mod height_map_cell;
 mod hex;
@@ -422,6 +423,7 @@ pub(crate) mod rows {
         selection: Option<u64>,
     ) {
         draw_rpf(ui, state, doc_id, selection);
+        super::gta6_refs::draw(ui, state, doc_id, selection);
     }
 
     pub(crate) fn bik(

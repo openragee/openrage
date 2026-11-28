@@ -479,8 +479,10 @@ pub(super) fn replace(
     let Some(index) = ttpf.index_of(name) else {
         return Some(Err(tr!("{name} is not in this pack", name = name)));
     };
-    if let Some(refused) = bcpack_refusal(&ttpf.pack, index) {
-        return Some(Err(refused));
+    // A coded texture's rows are written as zlib streams of its own blocks; only a coded cube,
+    // array or volume is refused.
+    if let Some(refused) = or_io::gta6::ttpf_author::coded_refusal(&ttpf.pack, index) {
+        return Some(Err(refused.to_string()));
     }
     let before = ttpf.pack.replaced_mut().clone();
     let slice = shown.unwrap_or(0);
@@ -501,8 +503,8 @@ pub(super) fn replace(
     Some(Ok(((tr!("Replace {name}", name = name), change), edit)))
 }
 
-/// Why texture `index` is not replaced, where it is stored through the BCPack coder OpenRage does
-/// not encode.
+/// Why texture `index` is not given another size, format or mips, where it is stored through the
+/// BCPack coder OpenRage does not encode.
 pub(super) fn bcpack_refusal(
     pack: &or_io::gta6::ttpf::TexturePack,
     index: usize,

@@ -101,7 +101,7 @@ pub(super) fn draw_awc(ui: &mut egui::Ui, state: &mut AppState, doc_id: Document
                         }
                         if ui
                             .button(format!("{} Replace", ph::SWAP))
-                            .on_hover_text("Replace this stream's samples from a 16-bit PCM WAV")
+                            .on_hover_text(tr!("Replaces this stream's samples from a WAV of any rate, depth and channel count, mixed and resampled to the stream's own; a GTA VI stream keeps its own length, the WAV cut or padded with silence, so its archive can save as a patched copy"))
                             .clicked()
                         {
                             action = Some(Action::Replace(row.stream));
@@ -144,7 +144,7 @@ pub(super) fn draw_awc(ui: &mut egui::Ui, state: &mut AppState, doc_id: Document
         Some(Action::Play(stream)) => state.awc_play(doc_id, stream).map(|()| None),
         Some(Action::Export(stream, name)) => export(state, doc_id, stream, &name, opus(stream)),
         Some(Action::ExportOgg(stream)) => export_ogg(state, doc_id, stream),
-        Some(Action::Replace(stream)) => replace(state, doc_id, stream, opus(stream)),
+        Some(Action::Replace(stream)) => replace(state, doc_id, stream),
         Some(Action::OpenAnimation(stream)) => {
             state.awc_open_animation(doc_id, stream).map(|()| None)
         }
@@ -228,22 +228,17 @@ fn export_ogg(
     )))
 }
 
+/// Every codec's replace runs on a worker, which says what fitting the WAV did once it ends.
 fn replace(
     state: &mut AppState,
     doc_id: DocumentId,
     stream: usize,
-    opus: bool,
 ) -> Result<Option<String>, String> {
     let Some(path) = crate::platform::file_dialogs::ask("Replace Stream from WAV", |dialog| {
         dialog.add_filter("WAV", &["wav"]).pick_file()
     }) else {
         return Ok(None);
     };
-    if opus {
-        state.awc_opus_replace(doc_id, stream, path)?;
-        return Ok(None);
-    }
-    let wav = std::fs::read(&path).map_err(|e| format!("Read error: {e}"))?;
-    state.awc_replace(doc_id, stream, &wav)?;
-    Ok(Some(format!("Replaced the stream from {}", path.display())))
+    state.awc_replace_from(doc_id, stream, path)?;
+    Ok(None)
 }

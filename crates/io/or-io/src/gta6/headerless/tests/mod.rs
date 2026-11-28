@@ -29,6 +29,7 @@ mod write_filters;
 mod write_geometry;
 mod write_geometry_cut;
 mod write_geometry_per_geometry;
+mod write_geometry_replace;
 mod write_material;
 mod write_skeleton;
 

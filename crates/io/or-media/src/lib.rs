@@ -20,6 +20,8 @@ mod decoders;
 mod error;
 mod info;
 pub mod opus;
+pub mod replace;
+pub mod resample;
 pub mod spectra;
 mod stream;
 mod transform;

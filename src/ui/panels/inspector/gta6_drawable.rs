@@ -6,6 +6,7 @@ mod bound_reshape_edit;
 mod collision_edit;
 mod filter_edit;
 mod filter_entries;
+mod geometry_replace;
 mod head;
 mod material_edit;
 mod material_layout;
@@ -127,6 +128,7 @@ pub(super) fn draw_gta6_drawable(
     });
     ui.add_space(crate::ui::theme::SPACING_TIGHT);
     selected::draw(ui, state, doc_id, selection);
+    geometry_replace::draw(ui, state, doc_id, selection);
     bone_edit::draw(ui, state, doc_id, selection);
     let row_height = ui.spacing().interact_size.y;
 

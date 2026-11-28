@@ -9,7 +9,7 @@ use or_io::gta5::text::Gxt2;
 use or_io::gta5::File as _;
 use or_io::gta6::audio_data::{AudioData, AudioFields, AudioItem};
 use or_io::gta6::audio_links::{layout, ItemLayout};
-use or_io::gta6::text::{TextItem, TextTable};
+use or_io::gta6::text::{Rewrite, TextItem, TextTable};
 
 use super::document::DocPayload;
 
@@ -32,15 +32,9 @@ impl Gta6TextDocument {
                 e = e
             )
         })?;
-        let rows = (table.entries.iter().enumerate())
-            .flat_map(|(i, e)| match &e.item {
-                TextItem::Text(_) => vec![(i, None)],
-                TextItem::Variants(v) => (0..v.forms.len()).map(|f| (i, Some(f))).collect(),
-            })
-            .collect();
         Ok(Self {
+            rows: rows_of(&table),
             table,
-            rows,
             edited: false,
             section: virtual_section.to_vec(),
         })
@@ -48,16 +42,41 @@ impl Gta6TextDocument {
 
     /// The table over the section it was read from, at its length; else laid out again, and why.
     pub fn written(&self) -> Result<(Vec<u8>, Option<String>), String> {
-        let why = match self.table.to_section_over(&self.section) {
-            Ok(section) => return Ok((section, None)),
-            Err(why) => why.to_string(),
+        let rewritten = (self.table.rewrite(&self.section)).map_err(|e| e.to_string())?;
+        let said = match rewritten.how {
+            Rewrite::Over => None,
+            Rewrite::Within => Some(tr!(
+                "The text table is laid out again within the {len} bytes of its section ({reason}), so its row keeps its size: a save into its archive is a patched copy where each changed chunk still fits, else a rebuilt archive, which the game refuses because only its maker can sign the table.",
+                len = self.section.len(),
+                reason = rewritten.why
+            )),
+            Rewrite::Grown => Some(tr!(
+                "The text table is laid out again at another length ({reason}), so a save into its archive writes a rebuilt archive, which the game refuses because only its maker can sign the table.",
+                reason = rewritten.why
+            )),
         };
-        let section = self.table.to_section().map_err(|e| e.to_string())?;
-        let said = tr!(
-            "The text table is laid out again at another length ({reason}), so a save into its archive writes a rebuilt archive, which the game refuses because only its maker can sign the table.",
-            reason = why
-        );
-        Ok((section, Some(said)))
+        Ok((rewritten.section, said))
+    }
+
+    /// Adds `key` holding `text` where the game's probing finds it; refused for a key it holds.
+    pub fn add_entry(&mut self, key: u32, text: String) -> Result<(), String> {
+        (self.table.insert(key, TextItem::Text(text))).map_err(|e| e.to_string())?;
+        self.rows = rows_of(&self.table);
+        self.edited = true;
+        Ok(())
+    }
+
+    /// Takes `key` out; refused for a key it does not hold.
+    pub fn remove_entry(&mut self, key: u32) -> Result<(), String> {
+        if self.table.remove(key).is_none() {
+            return Err(tr!(
+                "The table holds no key {key}",
+                key = format!("{key:#010X}")
+            ));
+        }
+        self.rows = rows_of(&self.table);
+        self.edited = true;
+        Ok(())
     }
 
     /// The key and text of row `row`.
@@ -110,6 +129,16 @@ impl Gta6TextDocument {
         }
         gxt2.to_bytes().map_err(|e| e.to_string())
     }
+}
+
+/// Each text's row in the view: its entry, and its form in a variant entry.
+fn rows_of(table: &TextTable) -> Vec<(usize, Option<usize>)> {
+    (table.entries.iter().enumerate())
+        .flat_map(|(i, e)| match &e.item {
+            TextItem::Text(_) => vec![(i, None)],
+            TextItem::Variants(v) => (0..v.forms.len()).map(|f| (i, Some(f))).collect(),
+        })
+        .collect()
 }
 
 /// The text table row's `edited_sections`: the table over its own section, once a text was changed.
@@ -371,6 +400,29 @@ mod tests {
         assert_eq!(audio.items[0].key, 0x1234_5678);
         assert_eq!(audio.items[0].waves[0].stream_id(), 0x42);
         assert_eq!(audio.laid_out(&[0]), 1);
+    }
+
+    #[test]
+    fn an_entry_added_grows_the_row_and_removed_again_saves_the_first_bytes() {
+        let section = table(true).to_section().expect("written");
+        let mut doc = Gta6TextDocument::open(&section).expect("it opens");
+        let key = or_io::gta6::text::key_of("MADE_UP_ADDED_LABEL");
+        doc.add_entry(key, "a line added".into()).expect("added");
+        assert!(doc.edited);
+        assert_eq!(doc.rows.len(), 5);
+        assert!(
+            doc.add_entry(key, "again".into()).is_err(),
+            "a key is added once"
+        );
+        let (grown, said) = doc.written().expect("written");
+        assert!(said.is_some_and(|s| s.contains("laid out again")));
+        let again = Gta6TextDocument::open(&grown).expect("it opens");
+        assert!(again.table.find(key).is_some(), "the key added is found");
+
+        doc.remove_entry(key).expect("removed");
+        assert!(doc.remove_entry(key).is_err(), "a key is removed once");
+        assert_eq!(doc.rows.len(), 4);
+        assert_eq!(doc.written().expect("written"), (section, None));
     }
 
     #[test]

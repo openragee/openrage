@@ -1,0 +1,12 @@
+//! What a mod of a GTA VI install is made with: replacing whole assets, packaging and installing
+//! changes, typed forms, finding and exporting files. One line per child module.
+pub(crate) mod anim_replace;
+pub(crate) mod audio_replace;
+pub(crate) mod batch_export;
+pub(crate) mod mod_package;
+pub(crate) mod mod_package_install;
+pub(crate) mod model_replace;
+pub(crate) mod references;
+pub(crate) mod text_search;
+pub(crate) mod texture_replace;
+pub(crate) mod typed_forms;

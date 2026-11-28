@@ -392,3 +392,61 @@ fn lower_levels_are_left_and_named_or_take_the_level_0_mesh_where_the_shader_mat
         ["lod2 left as the drawable holds them: the glTF names none of their geometries"]
     );
 }
+
+#[test]
+fn model_replace_geometry_writes_one_geometry_and_says_which_archive_putting_it_back_makes() {
+    let dir = tempfile::tempdir().expect("a scratch directory");
+    let sections = body();
+    let mut scene = exported(&sections);
+    let p = &mut scene.objects[0].meshes[0].primitives[0];
+    p.positions.push([1.0, 1.0, 0.0]);
+    p.normals.push([0.0, 0.0, 1.0]);
+    p.uvs[0].push([1.0, 1.0]);
+    p.indices.extend([1, 3, 2]);
+    let edited = p.clone();
+    let (input, mesh, out) = (
+        dir.path().join("tri.rsc"),
+        dir.path().join("tri.glb"),
+        dir.path().join("new.rsc"),
+    );
+    let resource = write_rpf9_resource(&sections).expect("written");
+    fs::write(&input, &resource).expect("written");
+    fs::write(&mesh, gltf::write(&scene, "tri", Container::Glb).primary).expect("written");
+    let line = |geometry: &str| {
+        let mut args = words(&[input.as_path()]);
+        args.extend(["--geometry".to_string(), geometry.to_string()]);
+        args.extend(["--from".to_string(), mesh.to_string_lossy().into_owned()]);
+        args.extend(["--out".to_string(), out.to_string_lossy().into_owned()]);
+        args
+    };
+
+    let read = super::geometry::options(&line("0")).expect("read");
+    let lines = super::geometry::replace(&read).expect("replaced");
+    assert!(
+        lines[1].contains("3 vertices in, 4 out, 2 triangles"),
+        "{lines:?}"
+    );
+    assert_eq!(
+        lines.last().map(String::as_str),
+        Some(super::geometry::ARCHIVE)
+    );
+    let saved = fs::read(&out).expect("the new file");
+    let (find, bytes) = read_rpf9_body(Cursor::new(&saved), 0, u64::MAX).expect("it reads");
+    let g = only(&Rpf9Sections::of(&find, &bytes).expect("a resource"));
+    assert_eq!(g.vertex_count, 4);
+    assert_eq!(g.positions.as_ref().expect("positions"), &edited.positions);
+    assert_eq!(fs::read(&input).expect("read"), resource);
+
+    let past = super::geometry::options(&line("0/0/1")).expect("read");
+    let refused = super::geometry::replace(&past).expect_err("refused");
+    assert!(refused.contains("lod0/model0/geometry1"), "{refused}");
+    let past = super::geometry::options(&line("3")).expect("read");
+    let refused = super::geometry::replace(&past).expect_err("refused");
+    assert!(refused.contains("no geometry 3"), "{refused}");
+    let refused = super::geometry::options(&line("1/2")).expect_err("refused");
+    assert!(refused.contains("N or L/M/G"), "{refused}");
+    let mut no_from = line("0");
+    no_from.drain(3..5);
+    let refused = super::geometry::options(&no_from).expect_err("refused");
+    assert!(refused.contains("--from"), "{refused}");
+}

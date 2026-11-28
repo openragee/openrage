@@ -47,9 +47,10 @@ pub(super) fn held(
 }
 
 /// The GTA VI drawable row's `edited_sections`: its materials, physics, bones and embedded
-/// textures edited in place, then its geometry replaced from glTF.
+/// textures edited in place, then its geometry replaced from glTF, then one geometry at a time.
 #[cfg(not(test))]
-pub(super) const DRAWABLE: Option<EditedSectionsFn> = Some(super::gta6_gltf_import::edited_save);
+pub(super) const DRAWABLE: Option<EditedSectionsFn> =
+    Some(super::gta6_modding::model_replace::edited_save);
 #[cfg(test)]
 pub(super) const DRAWABLE: Option<EditedSectionsFn> = Some(tests::held);
 

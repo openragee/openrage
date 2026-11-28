@@ -18,6 +18,7 @@
 pub mod audio;
 pub mod census;
 pub mod export;
+pub mod gta6_refs;
 pub mod resolve;
 pub mod rules;
 

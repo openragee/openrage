@@ -5,6 +5,9 @@ use crate::state::gltf::Model;
 use crate::ui::commands::{self, Action, Command, Hits, Target};
 use crate::ui::panels::search;
 
+#[path = "gta6_batch_export.rs"]
+mod gta6_batch_export;
+
 pub(super) fn draw_rpf(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
     super::defrag::draw_defrag(ui.ctx(), state);
     let pattern = super::ui_state(state).filter.clone();
@@ -535,6 +538,7 @@ fn more_extract_menu(
 
     let node_id = node.id;
     let mut chosen: Option<(BodyForm, TypeFilter)> = None;
+    let mut gta6_dds: Option<bool> = None;
 
     crate::ui::commands::submenu(ui, tr!("More extract options"), |ui| {
         if node.is_dir() && nodes.len() == 1 {
@@ -616,7 +620,9 @@ fn more_extract_menu(
             chosen = Some((BodyForm::AsStored, TypeFilter::All));
             ui.close_kind(egui::UiKind::Menu);
         }
+        gta6_dds = gta6_batch_export::items(ui, state, doc_id, &nodes);
     });
+    gta6_batch_export::run(state, doc_id, &nodes, gta6_dds);
 
     let Some((form, filter)) = chosen else {
         return;

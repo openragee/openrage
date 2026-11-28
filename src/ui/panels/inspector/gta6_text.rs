@@ -11,6 +11,9 @@ use super::*;
 #[path = "gta6_audio_slots.rs"]
 mod slots;
 
+#[path = "gta6_text_entries.rs"]
+mod entries;
+
 /// The audio game data row of the capability table: read-only, its items listed by class.
 pub(crate) const AUDIO_DATA_CAPABILITIES: capabilities::FormatCapabilities =
     capabilities::FormatCapabilities {
@@ -54,6 +57,7 @@ pub(super) fn draw_text_table(ui: &mut egui::Ui, state: &mut AppState, doc_id: D
             .small()
             .color(theme::TEXT_SECONDARY),
     );
+    entries::draw(ui, state, doc_id);
 }
 
 /// What a click in the audio game data view asks for.

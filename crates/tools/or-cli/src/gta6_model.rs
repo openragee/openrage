@@ -18,6 +18,8 @@ use or_io::gta6::headerless::{
     Geometry, SkeletonOwner,
 };
 
+mod geometry;
+
 const USAGE: &str =
     "usage: openrage-cli model replace <resource> <mesh.glb|mesh.gltf> --out <new file> \
 [--entry <code>] [--lods left|replaced] [--fill-missing] [--limit <bytes>]";
@@ -305,6 +307,9 @@ fn slots(d: &Drawable, scene: &Scene) -> Vec<String> {
 
 pub(crate) fn run(args: &[String]) -> ExitCode {
     match args.split_first() {
+        Some((verb, rest)) if verb == "replace" && rest.iter().any(|a| a == "--geometry") => {
+            geometry::run(rest)
+        }
         Some((verb, rest)) if verb == "replace" => {
             let options = match options(rest) {
                 Ok(options) => options,
@@ -329,6 +334,7 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
         }
         Some((word, _)) if matches!(word.as_str(), "-h" | "--help" | "help") => {
             eprintln!("{USAGE}");
+            eprintln!("{}", geometry::USAGE);
             ExitCode::SUCCESS
         }
         _ => {

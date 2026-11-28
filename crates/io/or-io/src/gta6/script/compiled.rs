@@ -244,6 +244,10 @@ impl<'a> Compiled<'a> {
 #[path = "disasm.rs"]
 pub mod disasm;
 
+/// A function of a compiled script laid again from a listing, and a native call pointed at another native.
+#[path = "compiled_edit.rs"]
+pub mod edit;
+
 /// The tail call the code patcher writes over a function; a linear decode ends at it.
 pub const TAIL_CALL: u16 = 0x1F9;
 

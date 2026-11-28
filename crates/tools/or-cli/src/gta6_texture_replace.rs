@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use or_io::gta6::hash::name_hash64;
 use or_io::gta6::ttpf::TexturePack;
-use or_io::gta6::ttpf_author::{replace_from_image, Replace};
+use or_io::gta6::ttpf_author::{bcpack_kind, replace_from_image, Replace};
 
 const USAGE: &str = "usage: texture replace <dict.ttpf> <name|#index|hash_KEY> <image> \
                      --out <new.ttpf> [--resize] [--dds-mips] [--slice N] \
@@ -66,6 +66,7 @@ fn replace(args: &[String]) -> Result<(), String> {
     let mut pack = TexturePack::open(&input).map_err(|e| format!("{}: {e}", input.display()))?;
     let index = index_of(&pack, name)
         .ok_or_else(|| format!("no texture '{name}' in {}", input.display()))?;
+    let coded = bcpack_kind(&pack, index);
     let srgb = pack.entries[index].format().is_some_and(|f| f.is_srgb());
     let how = Replace {
         build: opts.build_options(srgb),
@@ -79,8 +80,21 @@ fn replace(args: &[String]) -> Result<(), String> {
         "texture {index} ({name}) replaced with {mips} mip(s), its name and key kept; wrote {}",
         output.display()
     );
+    if let Some(kind) = coded {
+        println!("{}", coded_note(kind));
+    }
     println!("{STRUCTURAL}");
     Ok(())
+}
+
+/// Said after a texture stored through the BCPack coder's mode `kind` is replaced.
+fn coded_note(kind: u8) -> String {
+    format!(
+        "The texture was stored through the BCPack coder as BC{kind} blocks, for which OpenRage \
+         has no encoder: its rows are written as zlib streams of BC{kind} blocks, a codec the \
+         pack's row table states row by row, so the pack is larger. Put back into its archive, it \
+         is a patched copy only where rpf9 fits says each chunk still fits."
+    )
 }
 
 /// `pack` saved to `output` through a file beside it renamed over it, so an output that is the input under another path is never truncated while its rows are read.
@@ -120,7 +134,10 @@ fn print_usage() {
     eprintln!("  --dds-mips  copy a DDS's own mips block for block: the DDS must be of the");
     eprintln!("              texture's format and size and hold at least as many mips");
     eprintln!("  --slice N   a cube's face, an array's slice or a one-level volume's z-plane");
-    eprintln!("A texture stored through the BCPack coder is refused by name. {STRUCTURAL}");
+    eprintln!("A texture stored through the BCPack coder, which OpenRage does not encode, is");
+    eprintln!("written as zlib rows of its own BC format. Refused by name: a coded cube, array or");
+    eprintln!("volume, and a picture for a format with no encoder in this build (BC6H, and BC7");
+    eprintln!("without bc7-encode), which takes a DDS of its blocks with --dds-mips. {STRUCTURAL}");
 }
 
 pub fn run(args: &[String]) -> ExitCode {

@@ -56,6 +56,10 @@ pub enum JobKind {
     OpusAudio,
     /// The coder's tables of GTA VI texture packs fitted from the packs of a folder.
     TextureCalibration,
+    /// Every GTA VI text table of an install searched in every language, or a key's edits saved.
+    TextSearch,
+    /// A GTA VI mod package written from the edits, or the packages installed into the game folder.
+    ModPackage,
 }
 
 impl JobKind {
@@ -91,6 +95,8 @@ impl JobKind {
             Self::AudioLinks => tr!("GTA VI audio links"),
             Self::OpusAudio => tr!("Opus audio"),
             Self::TextureCalibration => tr!("GTA VI texture calibration"),
+            Self::TextSearch => tr!("GTA VI texts"),
+            Self::ModPackage => tr!("GTA VI mod package"),
         }
     }
 }
@@ -226,6 +232,7 @@ impl AppState {
             self.project_read_job(),
             self.project_import_job(),
             self.project_reopen_job(),
+            self.mod_package_job(),
         ]
         .into_iter()
         .flatten()
@@ -241,6 +248,7 @@ impl AppState {
         .chain(super::gta6_dialogue::job())
         .chain(self.awc_opus_job())
         .chain(super::gta6_install_scan::job())
+        .chain(super::gta6_modding::text_search::job())
         .chain(super::ttpf_document::calibration::job())
         .chain(super::rpf_archive_open::tree_verbs::plan_job::jobs())
         .collect()
@@ -378,6 +386,13 @@ impl AppState {
                 super::ttpf_document::calibration::stop();
                 false
             }
+            // ⚠ Its end is said once its worker sees the stop, by `poll_gta6_text_search`.
+            JobKind::TextSearch => {
+                super::gta6_modding::text_search::stop();
+                false
+            }
+            // ⚠ Its end is said once its worker sees the stop, by `poll_mod_packages`.
+            JobKind::ModPackage => self.stop_mod_package(),
         };
         if dropped {
             self.jobs.record(
@@ -468,6 +483,7 @@ impl AppState {
         self.poll_conversion();
         self.poll_dlc_pack();
         self.poll_gltf();
+        self.poll_gta6_geometry_replaces();
         self.poll_dependencies();
         self.poll_compare();
         self.poll_workbench();
@@ -481,6 +497,8 @@ impl AppState {
         self.poll_texture_calibration();
         self.poll_table_opens();
         self.poll_archive_saves();
+        self.poll_gta6_text_search();
+        self.poll_mod_packages();
     }
 
     fn poll_search(&mut self) {

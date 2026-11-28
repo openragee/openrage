@@ -153,6 +153,17 @@ fn no_facts() -> FrameFacts {
     }
 }
 
+impl State {
+    /// Hand the frames what a turn met for the ask it took.
+    // ⚠ Never where a frame asked again or let go while the turn ran: the answer is then of a click
+    // no longer wanted, and after a let go and a second click it would show for a turn.
+    fn answer_pick(&mut self, answer: Picking) {
+        if self.pick_ask.is_none() {
+            (self.picking, self.pick_open) = (answer, false);
+        }
+    }
+}
+
 /// A session whose world a title of the registry opened.
 pub struct DrivenSession {
     key: WorldKey,
@@ -894,11 +905,8 @@ fn run(
                 fading: selected.fading,
             }));
         }
-        // A frame that let the pick go while this turn ran is not answered with what the turn met.
-        if let (Some(answer), false) = (answer, matches!(state.pick_ask, Some(PickAsk::Clear))) {
-            state.picking = answer;
-            // A click made while this turn ran is still to be answered.
-            state.pick_open = matches!(state.pick_ask, Some(PickAsk::Along(_)));
+        if let Some(answer) = answer {
+            state.answer_pick(answer);
         }
         state.models.extend(arrived_models);
         state.textures.extend(arrived_textures);
@@ -913,5 +921,38 @@ fn run(
         {
             drop(shared.woken.wait_timeout(state, turn));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use glam::Vec3;
+
+    use super::*;
+    use crate::state::world_session::tests::over_the_child;
+
+    #[test]
+    fn an_answer_of_a_click_a_frame_asked_past_or_let_go_is_not_handed_to_the_frames() {
+        let (session, _, _folders) = over_the_child();
+        let ray = Ray::along(Vec3::ZERO, Vec3::X).expect("a direction");
+        let met = || Picking::Missed(Reason::Told("a turn's answer".to_owned()));
+        // ⚠ Under one hold of the lock, so the session's thread takes no ask between the lines.
+        let mut state = session.shared.state();
+        // A second click while the turn ran: the first's answer is dropped, and a click is still open.
+        (state.pick_ask, state.pick_open) = (Some(PickAsk::Along(ray)), true);
+        state.answer_pick(met());
+        assert_eq!((&state.picking, state.pick_open), (&Picking::Nothing, true));
+        // Let go while the turn ran: nothing is picked and nothing is open.
+        (state.pick_ask, state.pick_open) = (Some(PickAsk::Clear), false);
+        state.answer_pick(met());
+        assert_eq!(
+            (&state.picking, state.pick_open),
+            (&Picking::Nothing, false)
+        );
+        // Nothing asked since: the answer stands and the click is closed.
+        (state.pick_ask, state.pick_open) = (None, true);
+        state.answer_pick(met());
+        assert_eq!((&state.picking, state.pick_open), (&met(), false));
+        state.picking = Picking::Nothing;
     }
 }

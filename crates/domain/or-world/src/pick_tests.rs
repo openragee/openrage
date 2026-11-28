@@ -383,3 +383,68 @@ fn a_model_whose_box_is_entered_first_is_not_met_before_a_nearer_triangle_of_ano
     assert_eq!(met.node, (0, 1));
     assert!((met.distance - 20.0).abs() < 1e-4, "{}", met.distance);
 }
+
+/// A square of side 1 in the plane x = `x` of a model's own space, about the X axis.
+fn facing(x: f32) -> [Vec3; 4] {
+    let corners = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)];
+    corners.map(|(y, z)| Vec3::new(x, y, z))
+}
+
+#[test]
+fn an_instance_turned_and_scaled_is_met_where_its_rows_put_its_triangles() {
+    let mut lod = ShapeLod::until(1000.0);
+    lod.push(facing(1.0), &[0, 1, 2, 0, 2, 3]);
+    let shape = Shape { lods: vec![lod] };
+    // Scaled by 3 along its own X, turned a quarter about Z, which carries +X to +Y, then stood at x = 10.
+    let turn = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+    let (scale, stands) = (Vec3::new(3.0, 1.0, 1.0), Vec3::new(10.0, 0.0, 0.0));
+    let placed = Affine3A::from_scale_rotation_translation(scale, turn, stands);
+    let (m, t) = (placed.matrix3, placed.translation);
+    let mut instances = Instances::of_width(0);
+    instances.push(crate::model::Instance {
+        node: (0, 0),
+        model: AssetKey(1),
+        rows: [
+            [m.x_axis.x, m.y_axis.x, m.z_axis.x, t.x],
+            [m.x_axis.y, m.y_axis.y, m.z_axis.y, t.y],
+            [m.x_axis.z, m.y_axis.z, m.z_axis.z, t.z],
+        ],
+        sphere: [10.0, 0.0, 0.0, 4.0],
+        fade: 1.0,
+        words: &[],
+    });
+    let shaped = |_| Shaped::Mesh(&shape);
+    // The square stands in the plane y = 3, from x = 9.5 to 10.5.
+    let south = |x: f32| ray([x, 20.0, 0.2], [0.0, -1.0, 0.0]);
+    let met = pick(&south(10.3), &instances, shaped).expect("the square, turned to face +Y");
+    assert!((met.distance - 17.0).abs() < 1e-4, "{}", met.distance);
+    assert_eq!(pick(&south(10.7), &instances, shaped), None);
+    // Where the rows read the other way about would put it, there is nothing.
+    let west = ray([30.0, 0.0, 0.2], [-1.0, 0.0, 0.0]);
+    assert_eq!(pick(&west, &instances, shaped), None);
+}
+
+#[test]
+fn a_triangle_behind_where_the_ray_starts_is_not_met() {
+    // One model of two squares 10 m apart, and a ray that starts between them, inside the model's box.
+    let mut lod = ShapeLod::until(1000.0);
+    lod.push(facing(-5.0), &[0, 1, 2, 0, 2, 3]);
+    lod.push(facing(5.0), &[0, 1, 2, 0, 2, 3]);
+    let shape = Shape { lods: vec![lod] };
+    let mut instances = Instances::of_width(0);
+    instances.push(crate::model::Instance {
+        node: (0, 0),
+        model: AssetKey(1),
+        rows: crate::model::rows_at(Vec3::ZERO),
+        sphere: [0.0, 0.0, 0.0, 6.0],
+        fade: 1.0,
+        words: &[],
+    });
+    let shaped = |_| Shaped::Mesh(&shape);
+    let between = pick(&ray([2.0, 0.0, 0.0], [1.0, 0.0, 0.0]), &instances, shaped);
+    let met = between.expect("the square ahead");
+    assert!((met.distance - 3.0).abs() < 1e-5, "{}", met.distance);
+    // Past both, looking away, nothing is ahead.
+    let past = ray([8.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
+    assert_eq!(pick(&past, &instances, shaped), None);
+}

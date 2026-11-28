@@ -155,10 +155,12 @@ pub enum Fault {
     WaterAskew,
     /// Every node of a body is named as the body's first.
     NameShared,
+    /// Its capabilities state no pick, and it names a node.
+    PickUnstated,
 }
 
 impl Fault {
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::LinkForgets,
         Self::ParentUnlinked,
         Self::ChildrenMiscounted,
@@ -189,6 +191,7 @@ impl Fault {
         Self::WeatherTwice,
         Self::WaterAskew,
         Self::NameShared,
+        Self::PickUnstated,
     ];
 }
 
@@ -1128,7 +1131,9 @@ impl WorldInstall for Install {
         if !has(Fault::WaterUnstated) {
             caps = caps.with(Capability::Water);
         }
-        caps = caps.with(Capability::Pick);
+        if !has(Fault::PickUnstated) {
+            caps = caps.with(Capability::Pick);
+        }
         match has(Fault::CapsLie) {
             true => caps,
             false => caps.with(Capability::Placements),

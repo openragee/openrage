@@ -10731,7 +10731,7 @@ every adapter; a fake title; and architecture tests with ledgers
 **Where it stands.** Built, naming no game: [the contract as built](Unified_World_Plan.md#the-contract),
 and [each module with its tests](../reference/Crate_Reference.md#domain-crates) under "The world
 core". The fake title passes the kit's 21 rules
-(`crates/domain/or-world/tests/the_fake_title_passes_the_kit.rs`); each of its 30 faults breaks the
+(`crates/domain/or-world/tests/the_fake_title_passes_the_kit.rs`); each of its 31 faults breaks the
 one rule it was built to break (`each_broken_fake_breaks_the_rule_it_was_built_to_break_and_no_other`)
 and fails that rule's test by the rule's name
 (`every_broken_fake_fails_the_test_of_its_rule_and_the_failure_names_the_rule`); the driver's own

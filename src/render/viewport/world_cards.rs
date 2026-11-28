@@ -43,6 +43,8 @@ pub(super) struct Cards {
     views: HashMap<[u8; 3], wgpu::TextureView>,
     /// The colour each species id's records state, worked out once a table.
     by_id: HashMap<usize, Option<[u8; 3]>>,
+    /// What the last frame asked for, and the selection and the device's changes it asked it for.
+    asked: Option<((u64, u64), CardAsks)>,
 }
 
 impl Cards {
@@ -199,9 +201,16 @@ impl WorldGpu {
             .map(|(at, _)| at as u32)
             .collect();
         // Setting the lists shows none of them.
-        if fresh || shown != self.cards.shown {
+        let reshown = fresh || shown != self.cards.shown;
+        if reshown {
             renderer.show_card_lists(&shown);
             self.cards.shown = shown;
+        }
+        // ⚠ What bakes and what is waited for follow the lists shown and what is on the device: a frame that changed neither asks as the last did, and goes over no species.
+        let asked_for = (selected.version, self.changes);
+        match &self.cards.asked {
+            Some((was, asks)) if !reshown && *was == asked_for => return asks.clone(),
+            _ => {}
         }
 
         let species = &selected.species;
@@ -339,7 +348,7 @@ impl WorldGpu {
         }
         // ⚠ A palette is read texel by texel: a smaller copy of it moves every column.
         let whole = (self.budgets.as_ref()).map_or(BAKED_PIXELS, |budgets| budgets.most_side);
-        CardAsks {
+        let asks = CardAsks {
             // Asked for after everything the camera sees, at the size a frame of the atlas needs.
             textures: (absent.into_iter())
                 .map(|(key, read_whole)| {
@@ -352,7 +361,10 @@ impl WorldGpu {
                 .collect(),
             models,
             more,
-        }
+        };
+        // A species left for the next frame is asked about again then.
+        self.cards.asked = (!more).then(|| (asked_for, asks.clone()));
+        asks
     }
 }
 
@@ -364,6 +376,7 @@ type CardParts<'a> = (
 );
 
 /// What the far stand-ins wait for: the colour maps and the models of species to bake, and whether a species ready to bake was left for the next frame.
+#[derive(Clone)]
 pub(super) struct CardAsks {
     pub textures: Vec<(f32, u64, u32)>,
     pub models: Vec<(f32, ModelRef)>,

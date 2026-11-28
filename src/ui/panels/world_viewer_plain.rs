@@ -262,13 +262,9 @@ pub fn selection_lines(picked: &Picked) -> Vec<String> {
     // ⚠ Rounded before it is written, and nought added: a number just under nought is not written as a nought with a minus.
     let number = |n: f32| format!("{:.3}", (n * 1000.0).round() / 1000.0 + 0.0);
     let (at, scale) = (picked.position, picked.scale);
-    let (z, y, x) = picked.rotation.to_euler(glam::EulerRot::ZYX);
-    let degrees = |radians: f32| {
-        format!(
-            "{:.2}",
-            (radians.to_degrees() * 100.0).round() / 100.0 + 0.0
-        )
-    };
+    // ⚠ The angles the Turn fields take: a line that read the rotation another way would say other numbers than a person types.
+    let [x, y, z] = turn_of(picked.rotation);
+    let degrees = |degrees: f32| format!("{:.2}", (degrees * 100.0).round() / 100.0 + 0.0);
     let mut lines = vec![
         tr!(
             "Archetype: {archetype}",
@@ -324,8 +320,8 @@ enum Asked {
     Look,
     /// What is picked stood elsewhere, turned as it is.
     Move(Vec3),
-    /// What is picked stood at a pose.
-    Place(or_world::transform::Pose),
+    /// What is picked stood at a place and turned.
+    Turn(Vec3, glam::Quat),
     /// What is picked taken out of its map.
     Delete,
     /// A command of the app, which makes or opens a project.
@@ -382,7 +378,8 @@ fn change(
     });
     let stood = Typed::read(picked);
     if entered && fields.turn != stood.turn {
-        asked = Some(Asked::Place(fields.pose(picked)));
+        let pose = fields.pose(picked);
+        asked = Some(Asked::Turn(pose.position, pose.rotation));
     } else if entered && fields.position != stood.position {
         asked = Some(Asked::Move(Vec3::from_array(fields.position)));
     }
@@ -837,8 +834,8 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
             state.move_world_selection(to);
             false
         }
-        Some(Asked::Place(pose)) => {
-            state.place_world_selection(pose);
+        Some(Asked::Turn(to, turned)) => {
+            state.turn_world_selection(to, turned);
             false
         }
         Some(Asked::Delete) => {
@@ -1017,10 +1014,7 @@ mod tests {
     fn the_turn_fields_say_a_rotation_as_the_section_says_it_and_read_back_as_that_rotation() {
         let rotation = glam::Quat::from_euler(glam::EulerRot::ZYX, -1.14, 0.0686, -0.0426);
         let [x, y, z] = turn_of(rotation);
-        // The section's own line reads the same three angles, in that order.
-        let (said_z, said_y, said_x) = rotation.to_euler(glam::EulerRot::ZYX);
-        assert_eq!([x, y, z], [said_x, said_y, said_z].map(f32::to_degrees));
-        assert!((z + 65.317).abs() < 1e-2, "{z}");
+        assert!((z - (-1.14f32).to_degrees()).abs() < 1e-3, "{z}");
         let back = rotation_of([x, y, z]);
         assert!(
             back.dot(rotation).abs() > 1.0 - 1e-6,

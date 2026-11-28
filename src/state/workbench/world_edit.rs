@@ -11,7 +11,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use or_maps::first_edit::COLLISION_STAYS;
 use or_maps::operation::Operation;
 use or_maps::store::{self, World};
@@ -41,7 +41,8 @@ enum WorldChange {
     // ⚠ Not a pose read back from where it is drawn: a turn that went through a matrix is another turn in its last bits, and the
     // source would state a turn nobody made.
     Move(Vec3),
-    Place(Pose),
+    /// Stood and turned, with the scales its file states: a scale read back from a drawn matrix is no longer the file's either.
+    Turn(Vec3, Quat),
     Delete,
 }
 
@@ -91,9 +92,9 @@ impl AppState {
         self.edit_world_selection(WorldChange::Move(position));
     }
 
-    /// Stand what the World screen has selected at `pose`, as one step of Undo.
-    pub fn place_world_selection(&mut self, pose: Pose) {
-        self.edit_world_selection(WorldChange::Place(pose));
+    /// Stand what the World screen has selected at `position` turned by `rotation`, scaled as it is, as one step of Undo.
+    pub fn turn_world_selection(&mut self, position: Vec3, rotation: Quat) {
+        self.edit_world_selection(WorldChange::Turn(position, rotation));
     }
 
     /// Take what the World screen has selected out of its map with the far models that stood for it alone, as one step of Undo.
@@ -144,7 +145,9 @@ impl AppState {
             let archetype = picked.name.archetype;
             let envelope = match change {
                 WorldChange::Move(to) => store::move_to(&at, archetype, to.to_array(), guard),
-                WorldChange::Place(pose) => store::place(&at, archetype, pose.into(), guard),
+                WorldChange::Turn(to, turned) => {
+                    store::turn_to(&at, archetype, to.to_array(), turned.to_array(), guard)
+                }
                 WorldChange::Delete => store::delete(&at, archetype, guard),
             };
             let stepped = store::apply_in(
@@ -171,7 +174,7 @@ impl AppState {
 
         let name = called(&picked);
         let label = match change {
-            WorldChange::Move(_) | WorldChange::Place(_) => tr!("Moved {name}", name = name),
+            WorldChange::Move(_) | WorldChange::Turn(..) => tr!("Moved {name}", name = name),
             WorldChange::Delete => {
                 let told = stepped
                     .record

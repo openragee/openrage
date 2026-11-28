@@ -52,3 +52,14 @@ fn a_move_flushed_with_a_schema_snapshot_installed_is_that_move_against_the_game
     }
     flushed::a_move_flushed_is_that_move_and_its_inverse_flushed_is_no_change();
 }
+
+#[test]
+fn a_delete_with_its_chain_and_its_inverse_with_a_schema_snapshot_installed_leave_the_sources_as_imported(
+) {
+    if !installed(
+        "a_delete_with_its_chain_and_its_inverse_with_a_schema_snapshot_installed_leave_the_sources_as_imported",
+    ) {
+        return;
+    }
+    flushed::a_delete_with_its_chain_and_its_inverse_leave_the_sources_as_imported();
+}

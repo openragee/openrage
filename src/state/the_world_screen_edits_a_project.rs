@@ -13,7 +13,7 @@ use or_maps::changes::{source_changes, EntityChange, SourceChanges};
 use super::front_door::{NewProject, Template};
 use super::the_map_screen_holds_a_session::{said, save, sources};
 use super::the_wardrobe_workspace::bare;
-use super::workbench::NoWorldEdit;
+use super::workbench::{pose_of_picked, NoWorldEdit};
 use super::world_session::tests::{
     answered, at_rest, over_the_child, seen_at, Device, CHILD_MIDDLE, OVER_THE_CHILD,
 };
@@ -223,6 +223,43 @@ fn a_move_of_the_selection_is_one_step_of_undo_drawn_at_once_and_written_when_th
     later.project_path = None;
     later.world_follows_the_project();
     assert!(stands_at(&rested(&mut later), stood));
+}
+
+#[test]
+fn a_turn_typed_again_and_again_is_drawn_as_typed_and_written_as_a_turn_alone() {
+    let _english = crate::i18n::pin("en");
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, _folders) = world(dir.path(), true);
+    let picked = click(&mut state, CHILD_MIDDLE);
+    let stood = pose_of_picked(&picked);
+    // ⚠ Many turns: a scale read back from a turned matrix is one only for some of them.
+    let turns: Vec<glam::Quat> = (1..=16)
+        .map(|step| {
+            let by = step as f32;
+            glam::Quat::from_euler(glam::EulerRot::ZYX, by * 0.37, by * 0.11, by * -0.05)
+        })
+        .collect();
+    for &turn in &turns {
+        // The pose a frame reads back from what is drawn, as the panel's fields make one.
+        let now = answered(session(&mut state));
+        let now = now.picked().expect("the child stays picked");
+        state.turn_world_selection(pose_of_picked(now).position, turn);
+        assert_eq!(errors(&state), Vec::<String>::new());
+        rested(&mut state);
+        let drawn = answered(session(&mut state));
+        let drawn = drawn.picked().expect("the child stays picked").rotation;
+        assert!(drawn.dot(turn).abs() > 1.0 - 1e-6, "{drawn} is not {turn}");
+    }
+    save(&mut state);
+    let written = changes(&state, "m_hd.metadata.src");
+    let [kept] = written.changed.as_slice() else {
+        panic!("{} entities changed", written.changed.len());
+    };
+    let [EntityChange::Turned { from, to }] = kept.changes.as_slice() else {
+        panic!("a turn alone was typed: {:?}", kept.changes);
+    };
+    assert!(glam::Quat::from_array(*from).dot(stood.rotation).abs() > 1.0 - 1e-6);
+    assert!(glam::Quat::from_array(*to).dot(turns[15]).abs() > 1.0 - 1e-6);
 }
 
 #[test]

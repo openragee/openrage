@@ -1,7 +1,8 @@
 //! `rpf9 tree-install`: every path of an install, merged across its archives in the order the game
-//! mounts them, and `rpf9 pack`: one archive printed whole, each nested archive indented under its row.
+//! mounts them, each pack under its own device, and `rpf9 pack`: one archive printed whole, each
+//! nested archive indented under its row.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -9,10 +10,11 @@ use std::process::ExitCode;
 use or_io::container::rpf::gta6_chunk_table::{cell_offset, decode};
 use or_io::container::rpf::gta6_kinds::entry_kinds;
 use or_io::container::rpf::{
-    Gta6Archive, Gta6Class, Gta6Entry, Gta6EntryExtra, Gta6Mount, GtaViKeys, NameResolver,
+    read_rpf9_body, Gta6Archive, Gta6Class, Gta6Entry, Gta6EntryExtra, Gta6Mount, GtaViKeys,
+    NameResolver,
 };
-use or_title::dlc::{SetupContentType, SetupData};
-use or_title::gta6_mount::table::Table;
+use or_title::dlc::{DlcList, SetupContentType, SetupData};
+use or_title::gta6_mount::table::{Entry, Table};
 use or_title::gta6_mount::{read_documents_by_table, Document, Registry};
 
 use super::{
@@ -20,7 +22,7 @@ use super::{
 };
 
 /// The archive that gives a path (its place in [`Tree::archives`]), the path's kind and real size,
-/// and how many archives mounted before it also name the path.
+/// and how many archives mounted before it at the same device also name the path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Given {
     pub(super) archive: usize,
@@ -29,12 +31,17 @@ pub(super) struct Given {
     pub(super) shadowed: usize,
 }
 
-/// An install's paths, each given by the last archive in mount order that names it.
+/// An install's paths, a pack's under its device as `<device>:/path`, each given by the last archive
+/// in mount order at that device that names it.
 #[derive(Debug, Default)]
 pub(super) struct Tree {
     /// The archives, in mount order.
     pub(super) archives: Vec<PathBuf>,
+    /// The device each of [`Tree::archives`] mounts at, as [`device_of`] gives it.
+    pub(super) devices: Vec<Option<String>>,
     pub(super) paths: BTreeMap<String, Given>,
+    /// The folders the install's pack lists name, in the order they register them.
+    pub(super) listed: Vec<PathBuf>,
     /// Archives and nested tables that could not be opened.
     pub(super) refused: usize,
 }
@@ -55,13 +62,31 @@ pub(super) fn tree_install(args: &[String]) -> ExitCode {
                 println!("{line}");
             }
             let shared = tree.paths.values().filter(|g| g.shadowed > 0).count();
+            let base = (tree.paths.values())
+                .filter(|g| tree.devices.get(g.archive).is_some_and(Option::is_none))
+                .count();
+            let devices = tree.devices.iter().flatten().collect::<BTreeSet<_>>().len();
             eprintln!(
-                "{} path(s) from {} archive(s) in mount order; {shared} named by more than one \
-                 archive; {} table(s) could not be opened",
+                "{} path(s) from {} archive(s) in mount order: {base} of the base, listed with no \
+                 device as the base's start-up devices were not read, and {} under {devices} pack \
+                 device(s), each pack under its own, so no pack path replaces a base path here; \
+                 {shared} named by more than one archive at the same device; {} table(s) could \
+                 not be opened",
                 tree.paths.len(),
                 tree.archives.len(),
+                tree.paths.len() - base,
                 tree.refused
             );
+            match tree.listed.len() {
+                0 => eprintln!(
+                    "no pack list was found in an archive at the build root, so packs whose type, \
+                     order and minorOrder tie mount by path"
+                ),
+                n => eprintln!(
+                    "the pack lists name {n} folder(s) under pack/, and packs whose type, order \
+                     and minorOrder tie mount in that order"
+                ),
+            }
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -124,9 +149,91 @@ fn keys_and_names(common: &Common) -> Result<(GtaViKeys, NameResolver), ExitCode
 
 // --- tree-install -----------------------------------------------------------
 
-/// The longest entry read for a pack's setup, which is a few lines of XML.
+/// The longest entry read for a pack's setup or a pack list, each a few lines of XML.
 // ponytail: a size bound, so a pack of many gigabytes is not inflated whole to find its setup.
 const SETUP_LIMIT: u64 = 64 << 10;
+
+/// The file name of a list the game registers packs from.
+const PACK_LIST: &str = "dlclist.xml";
+
+/// The folders under `pack/` the install's pack lists name, in the order they register them: every
+/// entry of a root archive whose resolved name ends in [`PACK_LIST`], each name read once from the
+/// first archive by path that holds it, the shallower path first, and each of its items naming the
+/// pack folder whose name is the item's last path component, ignoring case; an item that names no
+/// folder of `archives` is passed over, and a list whose name is not resolved names none.
+// ponytail: the base's start-up devices were not read, so a list is sought in every root archive
+// rather than only in the one the base mounts first.
+pub(super) fn pack_lists(
+    root: &Path,
+    archives: &[PathBuf],
+    keys: &GtaViKeys,
+    resolver: &NameResolver,
+) -> Vec<PathBuf> {
+    let mut at_root: Vec<&PathBuf> = (archives.iter())
+        .filter(|path| path.parent() == Some(root))
+        .collect();
+    at_root.sort();
+    let mut lists: BTreeMap<(usize, String), (&PathBuf, Entry)> = BTreeMap::new();
+    for path in at_root {
+        let Ok(table) = Table::open(path, keys) else {
+            continue;
+        };
+        for entry in table.entries() {
+            let Some(name) = resolver.lookup(entry.word) else {
+                continue;
+            };
+            let name = name.to_ascii_lowercase();
+            if name.rsplit('/').next() == Some(PACK_LIST) {
+                let depth = name.matches('/').count();
+                lists.entry((depth, name)).or_insert((path, *entry));
+            }
+        }
+    }
+    let folders: BTreeSet<&Path> = (archives.iter())
+        .filter_map(|path| path.parent())
+        .filter(|folder| *folder != root)
+        .collect();
+    let mut listed = Vec::new();
+    for ((_, list), (path, entry)) in lists {
+        let items = match list_items(path, &entry) {
+            Ok(items) => items,
+            Err(e) => {
+                eprintln!(
+                    "  {}: the pack list {list} is not read: {e}",
+                    path.display()
+                );
+                continue;
+            }
+        };
+        for item in items {
+            let leaf = (item.trim_end_matches(['/', '\\']))
+                .rsplit(['/', '\\', ':'])
+                .next()
+                .unwrap_or_default();
+            let folder = (folders.iter()).find(|folder| {
+                (folder.file_name()).is_some_and(|name| name.eq_ignore_ascii_case(leaf))
+            });
+            if let Some(folder) = folder {
+                listed.push(folder.to_path_buf());
+            }
+        }
+    }
+    listed
+}
+
+/// The paths a pack list's items state, read from its entry `entry` of the archive at `path`.
+fn list_items(path: &Path, entry: &Entry) -> Result<Vec<String>, String> {
+    if entry.ciphered {
+        return Err("its bytes are under a cipher of their own".to_string());
+    }
+    if entry.stated > SETUP_LIMIT {
+        return Err(format!("it states {} bytes", entry.stated));
+    }
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    let (_, body) = read_rpf9_body(&file, entry.offset, SETUP_LIMIT).map_err(|e| e.to_string())?;
+    let list = DlcList::parse(&body).map_err(|e| e.to_string())?;
+    Ok(list.paths.into_iter().map(|item| item.value).collect())
+}
 
 /// The packs the setups in the archives of `archives` under `pack/` state, each read through the
 /// archive's table; an archive whose table or documents do not read gives no pack.
@@ -180,9 +287,9 @@ fn mount_key(setup: &SetupData) -> (u8, i32, i32) {
 /// start-up), each by path; then the folders under `pack/` by the [`mount_key`] of the setup each
 /// holds, a folder of no setup after every other; packs that tie in the order of `listed`, the pack
 /// folders in the order the game's pack lists register them, a folder it does not name after every
-/// one it does; then by path, as are the archives of one folder. A folder whose every setup is named
-/// as one registered before it (in that order, ignoring case) is dropped, as the game drops a pack
-/// of a name it holds.
+/// one it does; then by path, as are the archives of one folder. A folder whose every setup states
+/// the device name of one registered before it (in that order, ignoring case) is dropped, as the
+/// game drops a pack of a name it holds, so two packs never mount at one device.
 pub(super) fn mount_order(
     root: &Path,
     mut archives: Vec<PathBuf>,
@@ -201,12 +308,13 @@ pub(super) fn mount_order(
             .unwrap_or(usize::MAX)
     };
     // ponytail: the first registered of two packs of one name is kept; the game keeps one by a bit
-    // of the pack (+0x1F8) that was not read.
+    // of the pack (+0x1F8) that was not read. The name is the setup's device name, which the game
+    // takes unless a field of the pack whose source was not read (+0x1C8) is set.
     let mut packs: Vec<_> = registry.packs.iter().collect();
     packs.sort_by_key(|pack| (registered(&pack.archive), pack.archive.clone()));
     let (mut names, mut kept, mut repeated) = (HashSet::new(), HashSet::new(), HashSet::new());
     for pack in packs {
-        let name = pack.setup.name_hash.to_ascii_lowercase();
+        let name = pack.setup.device_name.to_ascii_lowercase();
         match name.is_empty() || names.insert(name) {
             true => kept.insert(pack.archive.parent()),
             false => repeated.insert(pack.archive.parent()),
@@ -232,8 +340,31 @@ pub(super) fn mount_order(
     archives
 }
 
-/// Every path of the install at `root`, a nested archive's entries under its name as a folder, each
-/// given by the last archive in [`mount_order`] that names it.
+/// The device the archive `archive` mounts at: `None` for an archive at `root`, the base, whose
+/// start-up devices were not read; for an archive of a pack folder, the first device name a setup of
+/// that folder states, the game's `<deviceName>:/`, or the folder's path under `root` where none
+/// states one, so that folder's paths stay apart from the base's and every other pack's.
+// ponytail: `<deviceName>_common:/` and `<deviceName>_platform:/` (and the `CRC` twins) are the same
+// pack's `common/` and platform folders again, so they hold no second copy and are not listed.
+pub(super) fn device_of(root: &Path, archive: &Path, registry: &Registry) -> Option<String> {
+    let folder = archive.parent().filter(|folder| *folder != root)?;
+    let named = (registry.packs.iter())
+        .filter(|pack| pack.archive.parent() == Some(folder))
+        .map(|pack| pack.setup.device_name.as_str())
+        .find(|name| !name.is_empty());
+    Some(named.map_or_else(
+        || {
+            let under = folder.strip_prefix(root).unwrap_or(folder);
+            under.to_string_lossy().replace('\\', "/")
+        },
+        str::to_owned,
+    ))
+}
+
+/// Every path of the install at `root`, a pack's under `<device>:/` as [`device_of`] names it and a
+/// nested archive's entries under its name as a folder, each given by the last archive in
+/// [`mount_order`] at its device that names it, as the game serves a path from the last device
+/// mounted at one prefix that has it.
 pub(super) fn do_tree_install(
     root: &Path,
     keys: &GtaViKeys,
@@ -241,14 +372,21 @@ pub(super) fn do_tree_install(
 ) -> Result<Tree, String> {
     let found = build_archives(root);
     let registry = pack_registry(root, &found, keys);
-    // ponytail: the game's two pack lists were not found in the build, so no folder is listed and
-    // packs that tie mount by path.
-    let archives = mount_order(root, found, &registry, &[]);
+    let listed = pack_lists(root, &found, keys, resolver);
+    let archives = mount_order(root, found, &registry, &listed);
     if archives.is_empty() {
         return Err(format!("no .rpf under {}", root.display()));
     }
-    let mut tree = Tree::default();
+    let mut tree = Tree {
+        listed,
+        ..Tree::default()
+    };
     for (at, path) in archives.iter().enumerate() {
+        let device = device_of(root, path, &registry);
+        let prefix = device
+            .as_ref()
+            .map_or_else(String::new, |d| format!("{d}:/"));
+        tree.devices.push(device);
         let mut file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
         match Gta6Mount::open_root(&mut file, keys) {
             Ok(mut mount) => {
@@ -260,7 +398,7 @@ pub(super) fn do_tree_install(
                     tree: &mut tree,
                     archive: at,
                 };
-                merge.mount(&mount, "", 0);
+                merge.mount(&mount, &prefix, 0);
             }
             Err(e) => {
                 eprintln!("  {}: {e}", path.display());
@@ -322,7 +460,7 @@ impl Merge<'_> {
 }
 
 /// One line per path: the path, the archive that gives it (relative to `root`), its kind and real
-/// size, and how many earlier archives it is over.
+/// size, and how many earlier archives at its device it is over.
 pub(super) fn tree_lines(root: &Path, tree: &Tree) -> Vec<String> {
     (tree.paths.iter())
         .map(|(path, given)| {

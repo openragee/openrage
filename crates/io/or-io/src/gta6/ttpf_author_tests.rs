@@ -108,31 +108,123 @@ fn an_image_of_another_size_is_refused_unless_it_is_resampled_to_the_texture() {
     assert!(is_red(&texture));
 }
 
+/// A texture of format `code` in one 4 KiB tile, its one body stored through the coder's mode `kind` in a stream nothing reads.
+fn coded(code: u16, kind: u8) -> Spec {
+    let (width, height) = match format(code).element_bytes() {
+        8 => (128, 64),
+        _ => (64, 64),
+    };
+    let body = Body::Coded {
+        kind,
+        decoded: 0x1000,
+    };
+    spec(width, height, code, 1, 1, vec![body])
+}
+
 #[test]
-fn a_bcpack_coded_texture_is_refused_by_name() {
-    for kind in [1, 3, 5, 7] {
-        let coded = spec(
-            128,
-            64,
-            0x238,
-            1,
-            1,
-            vec![Body::Coded {
-                kind,
-                decoded: 0x1000,
-            }],
+fn a_bcpack_coded_texture_is_replaced_in_zlib_rows_of_its_own_format() {
+    let bc7 = crate::authoring::is_encodable(crate::codec::texture::GrcTextureFormat::BC7);
+    // The coder's mode, the texture's format code, and the channels its blocks hold.
+    for (kind, code, channels) in [
+        (1, 0x238, 3),
+        (3, 0x268, 3),
+        (4, 0x280, 1),
+        (5, 0x298, 2),
+        (7, 0x310, 3),
+    ] {
+        let (dir, mut pack) = pack_of(&[bc1(), coded(code, kind)]);
+        let (width, height) = (pack.entries[1].width, pack.entries[1].height);
+        let small = red_png(dir.path(), width / 2, height / 2);
+        let resize = Replace {
+            resize: true,
+            ..linear()
+        };
+        let replaced = replace_from_image(&mut pack, 1, 0, &small, &resize);
+        if kind == 7 && !bc7 {
+            assert!(
+                matches!(
+                    replaced,
+                    Err(AuthorError::Ttpf(TtpfError::ReplaceFormat { index: 1, .. }))
+                ),
+                "{replaced:?}"
+            );
+            continue;
+        }
+        assert_eq!(replaced.expect("replaced"), 1, "BC{kind}");
+        let saved = saved_and_opened(&pack, dir.path());
+        assert_eq!(
+            saved.entries[1], pack.entries[1],
+            "BC{kind}: the entry is as it was"
         );
-        let (dir, mut pack) = pack_of(&[bc1(), coded]);
-        let png = red_png(dir.path(), 128, 64);
-        let refused = replace_from_image(&mut pack, 1, 0, &png, &linear())
-            .expect_err("a BCPack texture is not replaced");
+        let rows = saved.rows_of(1).expect("its rows");
         assert!(
-            matches!(refused, AuthorError::BcPack { index: 1, kind: k } if k == kind),
-            "{refused:?}"
+            saved.rows[rows].iter().all(|row| row.kind == KIND_ZLIB),
+            "BC{kind}: zlib rows"
         );
-        assert!(refused.to_string().contains("BCPack"), "{refused}");
-        replace_from_image(&mut pack, 0, 0, &png, &linear()).expect("a zlib or stored one is");
+        let texture = saved.texture(1).expect("reads with no table of the coder");
+        assert_eq!((texture.width, texture.height), (width, height));
+        let image = decode_level(&texture, 0).expect("decodes");
+        let red = |p: &[u8]| p[0] > 0xF0 && p[1..channels].iter().all(|&c| c < 0x10);
+        assert!(
+            image.data.chunks(4).all(red),
+            "BC{kind}: the image's pixels"
+        );
     }
+}
+
+#[test]
+fn a_bc6h_coded_texture_takes_a_dds_of_its_blocks_and_refuses_a_picture_by_name() {
+    let (dir, mut pack) = pack_of(&[bc1(), coded(0x2F8, 6)]);
+    let png = red_png(dir.path(), 64, 64);
+    let refused = replace_from_image(&mut pack, 1, 0, &png, &linear());
+    assert!(
+        matches!(
+            refused,
+            Err(AuthorError::Ttpf(TtpfError::ReplaceFormat { index: 1, .. }))
+        ),
+        "{refused:?}"
+    );
+    let mine = blocks(16, 16, 16, 6);
+    let texture = Texture {
+        width: 64,
+        height: 64,
+        format: format(0x2F8),
+        levels: 1,
+        faces: 1,
+        pixels: mine.clone(),
+    };
+    let dds = dir.path().join("bc6h.dds");
+    (to_dds(&texture).and_then(|d| d.save(&dds))).expect("the DDS is written");
+    let copy = Replace {
+        dds_mips: true,
+        ..linear()
+    };
+    assert_eq!(
+        replace_from_image(&mut pack, 1, 0, &dds, &copy).expect("copied"),
+        1
+    );
+    let saved = saved_and_opened(&pack, dir.path());
+    let rows = saved.rows_of(1).expect("its rows");
+    assert!(saved.rows[rows].iter().all(|row| row.kind == KIND_ZLIB));
+    assert!(
+        saved.texture(1).expect("reads").pixels == mine,
+        "block for block"
+    );
+}
+
+#[test]
+fn a_coded_cube_array_or_volume_is_refused_by_its_mode_s_name() {
+    let mut array = coded(0x238, 3);
+    (array.dimension, array.slices, array.tile_mode) = (5, 2, 0);
+    let (dir, mut pack) = pack_of(&[bc1(), array]);
+    let png = red_png(dir.path(), 128, 64);
+    let refused = replace_from_image(&mut pack, 1, 1, &png, &linear()).expect_err("refused");
+    assert!(
+        matches!(refused, AuthorError::BcPackSlices { index: 1, kind: 3 }),
+        "{refused:?}"
+    );
+    assert!(refused.to_string().contains("BC3"), "{refused}");
+    replace_from_image(&mut pack, 0, 0, &png, &linear()).expect("a stored texture is replaced");
 }
 
 #[test]
@@ -180,5 +272,91 @@ fn a_dds_of_the_texture_s_format_has_its_blocks_copied_and_another_format_is_ref
     assert!(
         matches!(refused, Err(AuthorError::DdsMips { index: 1, .. })),
         "{refused:?}"
+    );
+}
+
+/// A few coded 2D textures of each mode in the Xbox build's loose packs, of a format the tree
+/// encodes, replaced in memory and read back through their new zlib rows; nothing is written.
+#[test]
+fn coded_textures_of_the_xbox_build_read_back_as_the_picture_they_are_replaced_from() {
+    /// The largest range replaced, and the most textures of one mode.
+    const LARGEST: u64 = 16 << 20;
+    const EACH_MODE: usize = 4;
+    let root = std::env::var_os("OPENRAGE_GTA6_BUILD")
+        .map(PathBuf::from)
+        .filter(|root| root.join("data").is_dir() && !root.join("eboot.bin").is_file());
+    let Some(root) = root else {
+        or_test_support::skip_install(
+            "coded textures of an Xbox build replaced in memory",
+            format_args!("set OPENRAGE_GTA6_BUILD to an Xbox build"),
+        );
+        return;
+    };
+    let (mut packs, mut folders) = (Vec::new(), vec![root]);
+    while let Some(folder) = folders.pop() {
+        for path in (std::fs::read_dir(&folder).into_iter().flatten().flatten()).map(|e| e.path()) {
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "ttpf") {
+                packs.push(path);
+            }
+        }
+    }
+    packs.sort();
+    let build = linear().build;
+    let mut replaced: std::collections::BTreeMap<u8, usize> = Default::default();
+    let mut refused: std::collections::BTreeMap<String, usize> = Default::default();
+    for path in &packs {
+        let mut pack = match TexturePack::open(path) {
+            Ok(pack) => pack,
+            Err(e) => {
+                *refused.entry(format!("pack: {e}")).or_default() += 1;
+                continue;
+            }
+        };
+        for index in 0..pack.entries.len() {
+            let Some(kind) = crate::gta6::ttpf_author::bcpack_kind(&pack, index) else {
+                continue;
+            };
+            let entry = pack.entries[index];
+            let (Some(range), Some(format)) = (pack.range_of(index), entry.format()) else {
+                continue;
+            };
+            let flat = matches!((entry.dimension, entry.slices), (1 | 5, 1));
+            if replaced.get(&kind).is_some_and(|&n| n >= EACH_MODE)
+                || !flat
+                || range.end - range.start > LARGEST
+                || !crate::authoring::is_encodable(format.stored())
+            {
+                continue;
+            }
+            let image = RgbaImage {
+                width: entry.width,
+                height: entry.height,
+                data: [0xFF, 0, 0, 0xFF].repeat((entry.width * entry.height) as usize),
+                is_srgb: false,
+            };
+            if let Err(e) = pack.replace(index, &image, &build) {
+                *refused
+                    .entry(e.to_string().chars().take(60).collect())
+                    .or_default() += 1;
+                continue;
+            }
+            let at = format!("{} texture {index}", path.display());
+            let texture = pack.texture(index).unwrap_or_else(|e| panic!("{at}: {e}"));
+            let top = decode_level(&texture, 0).unwrap_or_else(|e| panic!("{at}: {e}"));
+            assert!(top.data.chunks(4).all(|p| p[0] > 0xF0), "{at}");
+            pack.save_layout().unwrap_or_else(|e| panic!("{at}: {e}"));
+            *replaced.entry(kind).or_default() += 1;
+            *pack.replaced_mut() = Replaced::default();
+        }
+    }
+    println!(
+        "{} packs: coded textures replaced by mode {replaced:?}, refused {refused:?}",
+        packs.len()
+    );
+    assert!(
+        !replaced.is_empty(),
+        "no coded texture of the build was replaced"
     );
 }

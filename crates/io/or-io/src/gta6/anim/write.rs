@@ -13,7 +13,13 @@ mod channels;
 mod clips;
 mod mapped;
 mod relayout;
+mod replace;
 mod stored;
+
+pub use replace::{
+    frame_times, replace_animation, tracks_of, ReplaceTrack, Replaced, Replacement,
+    REPLACE_TOLERANCE,
+};
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

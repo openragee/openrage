@@ -830,6 +830,30 @@ impl Texts {
 /// Character blocks, and each text's block and offset in them.
 type Packed = (Vec<Vec<u8>>, Vec<(usize, usize)>);
 
+/// How [`TextTable::rewrite`] wrote a table for the section it was read from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rewrite {
+    /// Over the section's blocks, every other byte kept.
+    Over,
+    /// Laid out again at the section's length, so its row states the same size.
+    Within,
+    /// Laid out again at the length it needs, so its row grows or shrinks.
+    Grown,
+}
+
+/// A table written for its section: the new section, how, and why its blocks were not kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rewritten {
+    pub section: Vec<u8>,
+    pub how: Rewrite,
+    /// Empty for [`Rewrite::Over`].
+    pub why: String,
+}
+
+#[path = "text_edit.rs"]
+mod edit;
+pub use edit::{fold, key_of, TextQuery};
+
 impl TextTable {
     /// The entry of `label`, whose key is its hash with `A` to `Z` folded to lower case.
     pub fn get(&self, label: &str) -> Option<&TextEntry> {
@@ -869,6 +893,51 @@ impl TextTable {
 
     /// The virtual section of this table as one page, which [`read`] returns as this table.
     pub fn to_section(&self) -> Result<Vec<u8>> {
+        self.laid_out(0)
+    }
+
+    /// The virtual section of this table as one page of exactly `len` bytes, the length of the
+    /// section it was read from; refused where its blocks need more.
+    pub fn to_section_within(&self, len: usize) -> Result<Vec<u8>> {
+        let section = self.laid_out(len)?;
+        if section.len() != len {
+            return Err(TextTableError::Unwritable(format!(
+                "laid out again it needs {} bytes, more than the {len} its section holds",
+                section.len()
+            )));
+        }
+        Ok(section)
+    }
+
+    /// This table written for `original`, the section it was read from: over its blocks where they
+    /// keep their sizes, else laid out again at its length, else at the length it needs.
+    pub fn rewrite(&self, original: &[u8]) -> Result<Rewritten> {
+        let over = match self.to_section_over(original) {
+            Ok(section) => {
+                return Ok(Rewritten {
+                    section,
+                    how: Rewrite::Over,
+                    why: String::new(),
+                })
+            }
+            Err(why) => why.to_string(),
+        };
+        if let Ok(section) = self.to_section_within(original.len()) {
+            return Ok(Rewritten {
+                section,
+                how: Rewrite::Within,
+                why: over,
+            });
+        }
+        Ok(Rewritten {
+            section: self.to_section()?,
+            how: Rewrite::Grown,
+            why: over,
+        })
+    }
+
+    /// The section laid out as one page, at least `at_least` bytes long.
+    fn laid_out(&self, at_least: usize) -> Result<Vec<u8>> {
         let (chars, places) = self.pack(usize::MAX)?;
         if chars.is_empty() {
             return Err(TextTableError::Unwritable(
@@ -880,7 +949,7 @@ impl TextTable {
         let variant = kinds.iter().any(|k| k.0 == VARIANT);
         kinds.extend(chars.iter().map(|c| (CHARS, c.len())));
         let data = self.data_blocks(&kinds, &chars, &places)?;
-        self.reads_back(lay_out(&kinds, &data, variant)?)
+        self.reads_back(lay_out(&kinds, &data, variant, at_least)?)
     }
 
     /// This table written over `original`, the section of a table, at the blocks it states: every
@@ -1080,8 +1149,13 @@ impl TextTable {
 
 /// A section of `blocks` (kind and size, ids from 1) holding `data`: the header, the data blocks,
 /// the block table and the block map by size, largest first; then the class table, the member
-/// arrays, the enums and an empty string table.
-fn lay_out(blocks: &[(u32, usize)], data: &[Vec<u8>], variant: bool) -> Result<Vec<u8>> {
+/// arrays, the enums and an empty string table; zeros after them up to `at_least` bytes.
+fn lay_out(
+    blocks: &[(u32, usize)],
+    data: &[Vec<u8>],
+    variant: bool,
+    at_least: usize,
+) -> Result<Vec<u8>> {
     const BLOCK_TABLE: usize = usize::MAX;
     const BLOCK_MAP: usize = usize::MAX - 1;
     let mut items: Vec<(usize, usize)> = (0..blocks.len()).map(|i| (i, blocks[i].1)).collect();
@@ -1125,6 +1199,7 @@ fn lay_out(blocks: &[(u32, usize)], data: &[Vec<u8>], variant: bool) -> Result<V
     } else {
         end.next_multiple_of(STREAM)
     };
+    let len = len.max(at_least);
     if len > 0x0FFF_FFFF {
         return Err(TextTableError::Unwritable(format!(
             "its {len} bytes pass what a pointer reaches"

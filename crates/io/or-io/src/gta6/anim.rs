@@ -43,6 +43,10 @@ pub use motion::{
 };
 pub use signature::{clip_signatures, dof_signature};
 pub use write::{edit, edit_in_extent, reencode, rename_clip, AnimEdit};
+pub use write::{
+    frame_times, replace_animation, tracks_of, ReplaceTrack, Replaced, Replacement,
+    REPLACE_TOLERANCE,
+};
 
 use crate::codec::anim::channel::{
     reconstruct_component, ChannelFormat, DecodedChannel, FORMAT_COUNT,

@@ -16,6 +16,8 @@ use super::json::{component, Document};
 use super::BASIS_ROTATION;
 use crate::scene::{Bone, Dropped, LodSlot, Mesh, Object, Primitive, Scene};
 
+pub mod animation;
+
 /// Why a glTF document could not be read as a mesh.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadError(pub String);

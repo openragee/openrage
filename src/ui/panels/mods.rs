@@ -29,9 +29,13 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
     };
 
     let mut asked = Asked::default();
+    let gta6 = state.prefs.active_game.is_some_and(|g| g.is_gta_vi());
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
+            if gta6 {
+                super::mods_gta6::draw(ui, state);
+            }
             ui.horizontal(|ui| {
                 if ui
                     .button(tr!("{icon} Refresh", icon = ph::ARROW_CLOCKWISE))
@@ -146,6 +150,9 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
         state.ask_toggle_mod(&name);
     }
     draw_question(ui.ctx(), state);
+    if gta6 {
+        super::mods_gta6::draw_questions(ui.ctx(), state);
+    }
 }
 
 fn heading(ui: &mut egui::Ui, title: &str, hover: &str) {

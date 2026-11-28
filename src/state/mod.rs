@@ -207,6 +207,7 @@ mod gta6_map_extents;
 pub(crate) mod gta6_material_declared;
 pub(crate) mod gta6_material_layout;
 mod gta6_meta_save;
+pub(crate) mod gta6_modding;
 mod gta6_morph;
 mod gta6_name_pool;
 pub(crate) mod gta6_names;

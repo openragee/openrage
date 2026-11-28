@@ -201,6 +201,16 @@ impl NativeAddresses {
         given
     }
 
+    /// Every address whose native [`Self::name_of`] names `name`, rising.
+    pub fn addresses_named(&self, name: &str) -> Vec<u32> {
+        let mut found: Vec<u32> = (self.by_address.keys())
+            .copied()
+            .filter(|address| self.name_of(*address) == Some(name))
+            .collect();
+        found.sort_unstable();
+        found
+    }
+
     /// How many addresses are declared.
     pub fn len(&self) -> usize {
         self.by_address.len()

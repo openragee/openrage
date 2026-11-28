@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use or_io::awc::replace::{opus_peak_windows, NotInExtent, Refused};
-use or_io::awc::{AwcChunkKind, AwcFile, AwcKey, Codec};
+use or_io::awc::{AwcChunkKind, AwcFile, AwcKey, AwcStream, Codec};
 use or_io::container::rpf::{
     plan_patch, BodyPatch, Gta6Class, Gta6Mount, GtaViKeys, GTA6_SNAPSHOT_ENV,
 };
@@ -108,6 +108,18 @@ fn by_itself(awc: &AwcFile, i: usize) -> Option<Result<AwcFile, Refused>> {
     None
 }
 
+/// What a stream `by_itself` has no writer for holds, so the count says which kinds are left.
+fn without_writer(s: &AwcStream) -> String {
+    match s.coded_format() {
+        // `or-media` encodes codec 2, by its transform, which this crate has not.
+        Ok(Some(format)) if format.codec == Codec::SPECTRA => "codec 2".into(),
+        Ok(Some(format)) => format.codec.label(),
+        _ if s.chunk(AwcChunkKind::OpusFormat).is_some() => "a record of another codec".into(),
+        _ if s.format().is_some() || s.stream_format().is_some() => "GTA V's format".into(),
+        _ => "no samples (no format of its own)".into(),
+    }
+}
+
 #[derive(Default)]
 struct State {
     started: Option<Instant>,
@@ -144,9 +156,10 @@ fn measure(
     let what = format!("entry {entry} of the archive at {:#x}", mount.base);
     for i in 0..awc.streams.len() {
         let Some(edited) = by_itself(&awc, i) else {
+            let kind = without_writer(&awc.streams[i]);
             tally(
                 &mut st.outcomes,
-                "no writer here for this stream's kind".into(),
+                format!("no writer here for this stream's kind: {kind}"),
             );
             continue;
         };

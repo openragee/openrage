@@ -43,13 +43,13 @@ enum Relayout {
 /// A channel of a block: its directory section and entry, its constant words, and where its
 /// `width` bits lie in each frame as read, or the value each frame takes in their place.
 #[derive(Debug, Clone)]
-struct Channel {
-    section: usize,
-    index: u16,
-    words: Vec<u32>,
-    width: usize,
-    bit: usize,
-    frames: Option<Vec<u64>>,
+pub(super) struct Channel {
+    pub(super) section: usize,
+    pub(super) index: u16,
+    pub(super) words: Vec<u32>,
+    pub(super) width: usize,
+    pub(super) bit: usize,
+    pub(super) frames: Option<Vec<u64>>,
 }
 
 fn unwritten(why: impl Into<String>) -> AnimError {
@@ -414,7 +414,10 @@ fn bits_in(words: &[u32], bit: usize, width: usize) -> u64 {
 /// The section and the constant words that hold a DOF of type `kind` at `value`: a rotation's x,
 /// y and z with w made positive, a vector's x, y and z, one float, or a type 3's two floats.
 // Each channel is its section, the component its directory entry adds to `DOF × 4`, and its words.
-fn constant_words(kind: u32, value: [f32; 4]) -> Result<Vec<(usize, u16, Vec<u32>)>, String> {
+pub(super) fn constant_words(
+    kind: u32,
+    value: [f32; 4],
+) -> Result<Vec<(usize, u16, Vec<u32>)>, String> {
     if value.iter().any(|v| !v.is_finite()) {
         return Err(format!("the value {value:?} is not finite"));
     }
@@ -441,7 +444,7 @@ fn constant_words(kind: u32, value: [f32; 4]) -> Result<Vec<(usize, u16, Vec<u32
 
 /// Each channel of block `stream`, in its directory's order, which is the order its constants
 /// and frame bits are consumed in.
-fn channels_of(stream: &CrBlockStream, dofs: usize) -> Result<Vec<Channel>, Bad> {
+pub(super) fn channels_of(stream: &CrBlockStream, dofs: usize) -> Result<Vec<Channel>, Bad> {
     let bad = |why: String| Bad::Layout(why);
     let dir = directory(stream, dofs)?;
     if dir.end != (stream.channel_offset as usize).wrapping_sub(BLOCK_HEAD) {
@@ -514,7 +517,11 @@ fn channels_of(stream: &CrBlockStream, dofs: usize) -> Result<Vec<Channel>, Bad>
 /// `dofs`: their constants, their frame bits packed in that order, the directory padded with
 /// `4 × DOFs`, and an entry `{section | component << 8, constant word, frame bit}` for each
 /// channel of a mover track, translation first.
-fn encode(stream: &CrBlockStream, channels: &[Channel], dofs: &[Dof]) -> Result<Vec<u8>, Bad> {
+pub(super) fn encode(
+    stream: &CrBlockStream,
+    channels: &[Channel],
+    dofs: &[Dof],
+) -> Result<Vec<u8>, Bad> {
     let bad = |why: &str| Bad::Layout(why.to_string());
     let frames = usize::from(stream.num_frames);
     let read_size = usize::from(stream.frame_size);

@@ -7,6 +7,7 @@ mod picker;
 mod presets;
 mod reference;
 mod text_names;
+mod typed_form;
 mod widgets;
 
 use crate::state::{gta_install_root_from_prefs, reference_names, AppState, Change, DocPayload};
@@ -126,10 +127,12 @@ fn draw_visual_view(ui: &mut egui::Ui, state: &mut AppState, doc_id: crate::stat
     let read_only = doc
         .read_only
         .filter(|why| *why != crate::state::rpf9_scan::READ_ONLY_BODY);
+    let revision = doc.history.at();
     let DocPayload::Meta(meta) = &mut doc.payload else {
         return;
     };
     let meta_is_gta_vi = meta.is_gta_vi_body();
+    let typed = meta_is_gta_vi || meta.gta6_library;
 
     let mut dirty = false;
     egui::ScrollArea::vertical()
@@ -198,6 +201,10 @@ fn draw_visual_view(ui: &mut egui::Ui, state: &mut AppState, doc_id: crate::stat
                 ui.add_space(theme::SPACING_SNUG);
             }
 
+            let at = (doc_id, revision);
+            if typed_form::draw(ui, &ctx, typed, at, &fields, &mut parsed.instance, &mut dirty) {
+                return;
+            }
             widgets::draw_struct(ui, &ctx, &fields, &mut parsed.instance, &mut dirty);
         });
 

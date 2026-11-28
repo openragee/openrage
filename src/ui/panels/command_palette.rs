@@ -1,8 +1,9 @@
 //! One box for files and commands, as VS Code's Quick Open: Go to File finds a
-//! file of the install and of the open folders by name, fuzzily, or by the hash
-//! of its name, and a `>` turns the box into the command palette.
+//! file of the install and of the open folders, every archive in them included,
+//! by the words of its path, the hash of its name, its kind, extension, archive
+//! or size, and a `>` turns the box into the command palette.
 
-use crate::state::file_index::{fuzzy_letters, fuzzy_score, Offer, Scope};
+use crate::state::file_index::{fuzzy_letters, fuzzy_score, Offer, Scope, Search};
 use crate::state::navigation::Arrival;
 use crate::state::AppState;
 use crate::ui::commands::{self, Command};
@@ -32,7 +33,7 @@ pub struct CommandPalette {
     /// The query the box opens with, put in on the next frame it draws.
     opening: Option<&'static str>,
     /// The files listed, what they were found for, and when.
-    offers: Option<(Asked, std::time::Instant, Vec<Offer>)>,
+    offers: Option<(Asked, std::time::Instant, Search)>,
 }
 
 /// What a list of files was found for; a change to any of it finds them again.
@@ -247,7 +248,9 @@ fn draw_files(
 
     state.tick_file_index();
     draw_index_status(ui, state);
-    let offers = offers(ui.ctx(), state, query);
+    let found = offers(ui.ctx(), state, query);
+    draw_problems(ui, &found.problems);
+    let offers = found.offers;
     if offers.is_empty() {
         let hint = if query.trim().is_empty() {
             let example = or_io::hash::string_hash(b"adder");
@@ -261,6 +264,11 @@ fn draw_files(
             tr!("No file matches").to_string()
         };
         ui.label(egui::RichText::new(hint).color(crate::ui::theme::TEXT_SECONDARY));
+        if query.trim().is_empty() {
+            ui.label(secondary(tr!(
+                "Narrow it with kind:drawable, ext:ytd, in:x64a.rpf, hash:1a2b3c, size:>1mb or size:<10kb"
+            )));
+        }
         // ⚠ Enter leaves a field of one line: with nothing to open yet the keys go back to it, so Enter opens once the index has caught up.
         let entered = keys && ui.input(|i| i.key_pressed(egui::Key::Enter));
         return (false, scoped || entered);
@@ -283,6 +291,13 @@ fn draw_files(
                 }
             }
         });
+    if found.total > offers.len() {
+        ui.label(secondary(tr!(
+            "The best {shown} of {total} files found",
+            shown = offers.len(),
+            total = found.total
+        )));
+    }
     ui.label(
         egui::RichText::new(tr!("Enter opens · Shift+Enter reveals in Files"))
             .small()
@@ -294,6 +309,29 @@ fn draw_files(
         go(state, offers[row].clone(), reveal);
     }
     (chose, scoped)
+}
+
+/// A small line in the secondary colour.
+fn secondary(text: impl Into<String>) -> egui::RichText {
+    egui::RichText::new(text.into())
+        .small()
+        .color(crate::ui::theme::TEXT_SECONDARY)
+}
+
+/// What of the query was not understood, which the search left out.
+fn draw_problems(ui: &mut egui::Ui, problems: &[String]) {
+    if problems.is_empty() {
+        return;
+    }
+    let said = tr!(
+        "Not understood, and left out: {words}",
+        words = problems.join(" ")
+    );
+    ui.label(
+        egui::RichText::new(said)
+            .small()
+            .color(crate::ui::theme::WARNING),
+    );
 }
 
 /// How far the index has come, where its results are listed.
@@ -340,7 +378,7 @@ fn draw_index_status(ui: &mut egui::Ui, state: &AppState) {
 
 /// The files `query` finds in the scope, found again when the query or the
 /// scope changed, and at most every [`REFIND`] while only the index grew.
-fn offers(ctx: &egui::Context, state: &mut AppState, query: &str) -> Vec<Offer> {
+fn offers(ctx: &egui::Context, state: &mut AppState, query: &str) -> Search {
     let index = &state.file_index;
     let palette = state.panels.get::<CommandPalette>();
     let asked = Asked {
@@ -359,7 +397,7 @@ fn offers(ctx: &egui::Context, state: &mut AppState, query: &str) -> Vec<Offer> 
         }
     }
     let install = state.prefs.active_game_root().map(|root| root.as_path());
-    let found = index.find(query, palette.scope, install, &palette.recent_files, SHOWN);
+    let found = index.search(query, palette.scope, install, &palette.recent_files, SHOWN);
     palette.offers = Some((asked, std::time::Instant::now(), found.clone()));
     found
 }
@@ -453,14 +491,15 @@ pub(crate) fn draw_matches_of(
         return Found::default();
     }
     state.tick_file_index();
-    let offers = offers(ui.ctx(), state, query);
+    let found = offers(ui.ctx(), state, query);
+    let offers = found.offers;
     let scope = state.panels.get::<CommandPalette>().scope;
     // ⚠ A scope that finds nothing keeps its list, or the chip that widens it again would go with the rows.
     if offers.is_empty() && scope == Scope::All {
         return Found::default();
     }
     let (mut chosen, mut picked) = (None, None);
-    let title = tr!("{count} found by name or hash", count = offers.len());
+    let title = tr!("{count} found by name or hash", count = found.total);
     egui::CollapsingHeader::new(egui::RichText::new(title).small())
         .id_salt("files_matches_of_the_index")
         .default_open(false)

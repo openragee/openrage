@@ -261,3 +261,6 @@ fn the_clips_of_a_sample_of_the_build_state_the_signature_their_fields_give() {
     );
     assert!(t.edited > 0, "no clip of the sample took an edit");
 }
+
+#[path = "replace_build_tests.rs"]
+mod replace;

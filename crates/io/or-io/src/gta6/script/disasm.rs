@@ -54,6 +54,11 @@ fn values<'a>(
 
 /// The code offset a jump or branch goes to: its signed displacement past the opcode word.
 pub fn target(ins: &Instruction) -> Option<usize> {
+    usize::try_from(signed_target(ins)?).ok()
+}
+
+/// The place a jump or branch goes to, before the code's start where it is negative.
+fn signed_target(ins: &Instruction) -> Option<i64> {
     let row = op(ins.opcode)?;
     let (field, value, _) = values(row, ins).find(|(field, _, _)| field.0 == "rel")?;
     let disp = match field.1 {
@@ -61,7 +66,15 @@ pub fn target(ins: &Instruction) -> Option<usize> {
         Type::S32 => i64::from(value as u32 as i32),
         _ => return None,
     };
-    usize::try_from(i64::try_from(ins.offset).ok()? + 2 + disp).ok()
+    Some(i64::try_from(ins.offset).ok()? + 2 + disp)
+}
+
+/// A code offset as a listing prints a target, a minus before one below the code's start.
+fn place(at: i64) -> String {
+    match u64::try_from(at) {
+        Ok(at) => format!("{at:#08X}"),
+        Err(_) => format!("-{:#08X}", at.unsigned_abs()),
+    }
 }
 
 /// What a conditional branch tests: `a` is the deeper operand, `b` the top.
@@ -158,7 +171,7 @@ fn operand(
         },
         "import" => format!("import {v}"),
         "rel" => {
-            let to = target(ins).map_or_else(|| "?".to_owned(), |t| format!("{t:#08X}"));
+            let to = signed_target(ins).map_or_else(|| "?".to_owned(), place);
             match condition(row.act) {
                 Some(test) => format!("if {test} -> {to}"),
                 None => format!("-> {to}"),
@@ -168,10 +181,14 @@ fn operand(
         "args" | "params" => format!("args {v}"),
         "locals" => format!("locals {}", BASE_LOCALS + v),
         "returns" => format!("results {v}"),
-        "align_log2" => format!("align {}", 1u64.checked_shl(v as u32).unwrap_or(0)),
-        "rva" => match natives.and_then(|t| t.name_of(v as u32)) {
-            Some(name) => name.to_owned(),
-            None => format!("{v:#010X}"),
+        // A shift past the 64 bits of a number has no alignment to print, so its operand prints.
+        "align_log2" if v >= 64 => format!("align_log2 {v}"),
+        "align_log2" => format!("align {}", 1u64 << v),
+        // A name two addresses share prints as the address, so the assembler reads it back as one.
+        // ponytail: each name is counted over the whole table, a name-to-count map if listings grow slow.
+        "rva" => match natives.and_then(|t| Some((t, t.name_of(v as u32)?))) {
+            Some((t, name)) if t.addresses_named(name).len() == 1 => name.to_owned(),
+            _ => format!("{v:#010X}"),
         },
         "type" => format!("type {v:#X}"),
         "table" => format!("table {v:#X}"),
@@ -215,6 +232,58 @@ fn standing(row: &Spec) -> &'static str {
     }
 }
 
+/// The mnemonic a line shows: the table's, or `op_XXX` for an opcode of which only the length is known.
+fn shown(ins: &Instruction) -> String {
+    match op(ins.opcode) {
+        Some(row) => row.name.to_owned(),
+        None => format!("op_{:03X}", ins.opcode),
+    }
+}
+
+/// One instruction's line: its offset, its opcode, its mnemonic, its operands and how far its meaning is established.
+fn line(ins: &Instruction, natives: Option<&NativeAddresses>) -> String {
+    let text = format!(
+        "  {:06X}  {:03X}  {:<24} {}",
+        ins.offset,
+        ins.opcode,
+        shown(ins),
+        operands(ins, natives)
+    );
+    format!("{}{}", text.trim_end(), op(ins.opcode).map_or("", standing))
+}
+
+/// The function at code offset `at` up to `end` as a listing the assembler reads back; a decode that stops is the error.
+pub fn function_listing(
+    program: &Compiled,
+    at: usize,
+    end: usize,
+    natives: Option<&NativeAddresses>,
+) -> Result<String, CompiledError> {
+    let mut body = String::new();
+    let mut count = 0;
+    for ins in program.instructions() {
+        let ins = ins?;
+        if ins.offset >= end {
+            break;
+        }
+        if ins.offset >= at {
+            count += 1;
+            let _ = writeln!(body, "{}", line(&ins, natives));
+        }
+    }
+    let mut text = String::new();
+    let _ = writeln!(
+        text,
+        "; program {:#010X}, function {at:#08X}: {count} instructions in bytes {at:#X} to {end:#X}",
+        program.header.hash
+    );
+    text.push_str("; a line's offset is its label: a target `-> 0x...` that is one goes where that line is laid, any other is a code offset\n");
+    text.push_str("; a line may drop its offset and opcode columns, and `NAME:` alone on a line labels the next instruction\n");
+    let _ = writeln!(text, "function {at:#08X}:");
+    text.push_str(&body);
+    Ok(text)
+}
+
 /// The whole code region as a listing, each native named where `natives` maps its address; a decode that stops is the error.
 pub fn listing(
     program: &Compiled,
@@ -231,17 +300,7 @@ pub fn listing(
             let _ = writeln!(body, "\nfunction {:#08X}:", ins.offset);
         }
         named += usize::from(row.is_some());
-        let shown = match row {
-            Some(row) => row.name.to_owned(),
-            None => format!("op_{:03X}", ins.opcode),
-        };
-        let line = format!(
-            "  {:06X}  {:03X}  {shown:<24} {}",
-            ins.offset,
-            ins.opcode,
-            operands(&ins, natives)
-        );
-        let _ = writeln!(body, "{}{}", line.trim_end(), row.map_or("", standing));
+        let _ = writeln!(body, "{}", line(&ins, natives));
     }
     let mut text = String::new();
     let _ = writeln!(
@@ -270,6 +329,10 @@ pub fn listing(
         named,
     })
 }
+
+/// A listing read back to the bytes it prints.
+#[path = "compiled_asm.rs"]
+pub mod asm;
 
 #[cfg(test)]
 #[path = "disasm_tests.rs"]

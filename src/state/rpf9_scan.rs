@@ -452,6 +452,7 @@ pub(super) fn read_body(path: &Path, archive: &Path, offset: u64) -> Result<DocP
     // A body opened anew holds none of the edits a closed document of it kept, through either door.
     super::gta6_gltf_import::forget(path);
     super::gta6_embedded_edit::forget(path);
+    super::gta6_modding::model_replace::forget(path);
     // A content-ciphered entry the archive explorer opened left a decrypt request here, keyed by
     // this synthetic path; the decipher runs on this worker, not the UI thread. The clear reader
     // below reads only bytes stored in the clear.

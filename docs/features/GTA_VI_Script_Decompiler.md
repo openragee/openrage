@@ -30,6 +30,25 @@ the program's tables (`compiled.rs` and `disasm.rs`, which read the one instruct
 `opcode.rs`), so it lists a body the container reader refuses. It names a native by the address
 table the user's listings gave; it lifts nothing.
 
+### Editing a compiled program
+
+`compiled_asm.rs` reads a listing back to the bytes it prints, the exact inverse of the
+disassembler: every opcode assembles from its own line to the same bytes. A line's offset column
+is its label, so a target that names one goes where that line is laid and any other stays the
+code offset it names; a line may also be a mnemonic and operands alone, and `NAME:` labels the
+next line. `compiled_edit.rs` lays a function again from such a listing. One no longer than the
+function is laid in its place and padded with no-ops, so the body keeps its length and goes into
+a patched copy. A longer one is laid after the last function, before the eight zero bytes every
+program's code ends with, and the old entry becomes a jump to it: the code grows into the zero
+bytes before the next section, or the whole code region is laid again at the body's end, where
+the build keeps two programs' code too. Such a body goes into a patched copy only where
+`rpf9 fits` says the entry's chunks have room, else into a rebuilt archive, which the game
+refuses at mount. A switch's cases are counted from the switch, so their table in the pooled data
+is written again, and refused where another switch shares it. A native call is pointed only at a
+native the program already calls with the same counts: a row of the program's native table is
+enciphered by a rule not decoded, so none can be added. No run of the game was made with an
+edited program.
+
 ⚠ A compiled program stores **no identifier as text**, only hashes, and calls a native by the
 address of its handler. Every name in the output therefore comes from a list the user supplies,
 and a hash no list names stays a hash.
@@ -355,6 +374,8 @@ with the key snapshot `rpf9` takes).
 | `script natives --unnamed <program\|folder>... [--project <file>]` | each native no list names, with its calls and the kinds of their arguments, so that a list can be written where it names most |
 | `script lifted <listing.ysc.cs>` | source from a lifted listing |
 | `script compiled <file>` | the instruction listing read with none of the program's tables |
+| `script compiled <file> --disasm-function <f>` and `--replace-function <f> --from <listing> --out <new>` | one function as a listing, and a listing assembled in its place; see [Editing a compiled program](#editing-a-compiled-program) |
+| `script compiled <file> --set-native-call <offset> <native> --out <new>` | one native call pointed at another native the program calls with the same counts |
 
 [MCP_Server.md](../reference/MCP_Server.md) says how an agent reads a script a function at a
 time through the `cli` tool.

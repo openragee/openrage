@@ -17749,3 +17749,1085 @@ msgstr "カメラを移動してそれを映します"
 
 msgid "Placed here a second time: {address}"
 msgstr "ここに重ねて配置されています：{address}"
+
+msgid "Encoding an audio stream from a WAV"
+msgstr "WAV から音声ストリームをエンコードしています"
+
+msgid "{files} files so far, {done} of {total} archives"
+msgstr "これまでに {files} ファイル、アーカイブ {total} 個中 {done} 個"
+
+msgid "The map's extents already hold it."
+msgstr "マップの範囲はすでにそれを含んでいます。"
+
+msgid "The map's extents grew to hold it."
+msgstr "マップの範囲はそれを含むように広がりました。"
+
+msgid "The box or stream distance of the archetype added is not known, so the map's extents were grown to hold its position only."
+msgstr "追加したアーキタイプのボックスやストリーミング距離が不明なため、マップの範囲はその位置だけを含むように広げました。"
+
+msgid "The map's entitiesExtents are recomputed over the boxes left."
+msgstr "マップの entitiesExtents は残ったボックスから計算し直されます。"
+
+msgid "The map's entitiesExtents are kept: the box of an entity left is in no open or found map types body."
+msgstr "マップの entitiesExtents はそのままです。残ったエンティティのボックスが、開いている、または見つかったマップタイプの本体にありません。"
+
+msgid "The body grew from {before} to {after} bytes, so the archive's Save as… writes a rebuilt archive, which the game refuses because only its maker can sign the table: a patched copy keeps every length its entry's chunks state."
+msgstr "本体が {before} バイトから {after} バイトに増えたため、アーカイブの「名前を付けて保存…」は再構築されたアーカイブを書き込みます。テーブルに署名できるのは作成者だけなので、ゲームはそれを拒否します。パッチ済みコピーはエントリのチャンクが示す長さをすべて保ちます。"
+
+msgid "The body shrank from {before} to {after} bytes, so the archive's Save as… writes a rebuilt archive, which the game refuses because only its maker can sign the table: a patched copy keeps every length its entry's chunks state."
+msgstr "本体が {before} バイトから {after} バイトに縮んだため、アーカイブの「名前を付けて保存…」は再構築されたアーカイブを書き込みます。テーブルに署名できるのは作成者だけなので、ゲームはそれを拒否します。パッチ済みコピーはエントリのチャンクが示す長さをすべて保ちます。"
+
+msgid "The body keeps its length of {bytes} bytes, so the archive's Save as… writes a patched copy where it deflates into its entry's chunks, whose table is unchanged and which no run of the game has loaded, else a rebuilt archive, which the game refuses because only its maker can sign the table."
+msgstr "本体は {bytes} バイトの長さを保つため、アーカイブの「名前を付けて保存…」は、エントリのチャンクに圧縮して収まればテーブルが変わらないパッチ済みコピー（ゲームを実行して読み込んだことはありません）を、収まらなければ再構築されたアーカイブを書き込みます。テーブルに署名できるのは作成者だけなので、ゲームは後者を拒否します。"
+
+msgid "Cannot replace the animation: {reason}"
+msgstr "アニメーションを置き換えられません: {reason}"
+
+msgid "Replace an animation"
+msgstr "アニメーションを置き換える"
+
+msgid "Animation replaced: {replaced} tracks given new values, {added} of them added, {kept} kept as read."
+msgstr "アニメーションを置き換えました: {replaced} 本のトラックに新しい値、そのうち {added} 本を追加、{kept} 本は読み込んだまま。"
+
+msgid "This replacement changes the length of its clip's data, so its archive will be saved rebuilt, which the game refuses because only its maker can sign the table."
+msgstr "この置き換えはクリップのデータの長さを変えるため、アーカイブは再構築して保存されます。テーブルに署名できるのは作成者だけなので、ゲームはそれを拒否します。"
+
+msgid "Its clip's data keeps its length, so its archive saves as a patched copy where each changed chunk still fits; no run of the game was made with one."
+msgstr "クリップのデータは長さを保つため、変更した各チャンクが収まる限りアーカイブはパッチ済みコピーとして保存されます。それを使ってゲームを実行したことはありません。"
+
+msgid "mixed from {from} channels to the stream's {to}"
+msgstr "{from} チャンネルからストリームの {to} チャンネルにミックス"
+
+msgid "resampled from {from} Hz to the stream's {to} Hz by a Kaiser-windowed sinc of {crossings} zero crossings a side"
+msgstr "カイザー窓付き sinc（片側 {crossings} 個のゼロ交差）で {from} Hz からストリームの {to} Hz にリサンプリング"
+
+msgid "cut {count} sample off its end to the stream's own length"
+msgid_plural "cut {count} samples off its end to the stream's own length"
+msgstr[0] "ストリーム自身の長さに合わせて末尾から {count} サンプルを切り詰め"
+msgstr[1] "ストリーム自身の長さに合わせて末尾から {count} サンプルを切り詰め"
+
+msgid "padded with {count} sample of silence to the stream's own length"
+msgid_plural "padded with {count} samples of silence to the stream's own length"
+msgstr[0] "ストリーム自身の長さまで {count} サンプルの無音で埋め"
+msgstr[1] "ストリーム自身の長さまで {count} サンプルの無音で埋め"
+
+msgid "{count} sample past the 16-bit range clipped"
+msgid_plural "{count} samples past the 16-bit range clipped"
+msgstr[0] "16 ビットの範囲を超えた {count} サンプルをクリップ"
+msgstr[1] "16 ビットの範囲を超えた {count} サンプルをクリップ"
+
+msgid "encoded at {percent} % of the stream's own bit rate so that it fits where the stream was"
+msgstr "元の位置に収まるよう、ストリーム自身のビットレートの {percent} % でエンコード"
+
+msgid "Every chunk lies where the container held it, so saving it into its archive writes a patched copy: the table is unchanged and no check read in the game's code rejects it, but no run of the game was made with one"
+msgstr "すべてのチャンクがコンテナにあった位置にあるため、アーカイブに保存するとパッチ済みコピーが書き込まれます。テーブルは変わらず、ゲームのコードで読み取った検査のどれもそれを拒否しませんが、それを使ってゲームを実行したことはありません"
+
+msgid "The container no longer fits where it was read ({why}), so saving it into its archive writes a rebuilt archive, which the game refuses because only its maker can sign the table"
+msgstr "コンテナは読み込んだ位置にもう収まらないため（{why}）、アーカイブに保存すると再構築されたアーカイブが書き込まれます。テーブルに署名できるのは作成者だけなので、ゲームはそれを拒否します"
+
+msgid "{count} row(s) as files people open"
+msgstr "{count} 行を普段開く形式のファイルとして"
+
+msgid "The replaced geometry does not read back."
+msgstr "置き換えたジオメトリを読み戻せません。"
+
+msgid "Replacing geometry {geometry} of model {model}, level {level} from {mesh}"
+msgstr "モデル {model}、レベル {level} のジオメトリ {geometry} を {mesh} から置き換えています"
+
+msgid "The geometry is not replaced from {mesh}: {reason}"
+msgstr "ジオメトリは {mesh} から置き換えられません: {reason}"
+
+msgid "The geometry is not replaced while a task reads the body; replace it again once it ends."
+msgstr "タスクが本体を読み込んでいる間はジオメトリを置き換えません。終わったらもう一度置き換えてください。"
+
+msgid "Replace a geometry from {mesh}"
+msgstr "{mesh} からジオメトリを置き換える"
+
+msgid "Geometry {geometry} of model {model}, level {level} replaced from {mesh}: {lines}. Save into a copy of the archive writes a patched copy where the body still fits its entry's chunks, which a larger geometry rarely does, else a rebuilt archive, which the game refuses."
+msgstr "モデル {model}、レベル {level} のジオメトリ {geometry} を {mesh} から置き換えました: {lines}。アーカイブのコピーに保存すると、本体がエントリのチャンクにまだ収まればパッチ済みコピー（大きいジオメトリではまれです）、そうでなければゲームが拒否する再構築されたアーカイブを書き込みます。"
+
+msgid "{folder} is in the game folder, and OpenRage writes there only when it installs a mod package"
+msgstr "{folder} はゲームフォルダの中にあります。OpenRage がそこに書き込むのは Mod パッケージをインストールするときだけです"
+
+msgid "{name} is in {file}, which is not under the GTA VI install {install}, so a package cannot name its archive"
+msgstr "{name} は {file} の中にあり、それは GTA VI のインストール {install} の下にないため、パッケージはそのアーカイブを指定できません"
+
+msgid "{name} is moved in from another archive, and a package names only the rows an archive holds"
+msgstr "{name} は別のアーカイブから移されたもので、パッケージはアーカイブが持つ行だけを指定します"
+
+msgid "{name} is added to the archive, and a package replaces only the rows an archive holds"
+msgstr "{name} はアーカイブに追加されたもので、パッケージはアーカイブが持つ行だけを置き換えます"
+
+msgid "{folder} already holds a mod.json, and a package is written only into a folder that holds none"
+msgstr "{folder} にはすでに mod.json があります。パッケージは mod.json のないフォルダにだけ書き込まれます"
+
+msgid "{folder} exists, and a package writes its bodies only into a new folder"
+msgstr "{folder} はすでにあります。パッケージは本体を新しいフォルダにだけ書き込みます"
+
+msgid "the package was stopped, and what it wrote is removed"
+msgstr "パッケージは停止され、書き込んだものは削除されます"
+
+msgid "A mod package job is running: this waits until it ends"
+msgstr "Mod パッケージのジョブが実行中です。終わるまでお待ちください"
+
+msgid "Choose a GTA VI install first: a package names each archive by its path in the install"
+msgstr "先に GTA VI のインストールを選んでください。パッケージは各アーカイブをインストール内のパスで指定します"
+
+msgid "Left out of the package: {reasons}"
+msgstr "パッケージから除外: {reasons}"
+
+msgid "No row of an open GTA VI archive is saved into its tree, so there is nothing to package: save an edited document into its row first"
+msgstr "開いている GTA VI アーカイブの行はどれもツリーに保存されていないため、パッケージにするものがありません。先に編集した文書をその行に保存してください"
+
+msgid "No edited row can be packaged: {reasons}"
+msgstr "パッケージにできる編集済みの行がありません: {reasons}"
+
+msgid "Folder of the mod package"
+msgstr "Mod パッケージのフォルダ"
+
+msgid "Making the mod package {name}"
+msgstr "Mod パッケージ {name} を作成しています"
+
+msgid "{done} of {total}"
+msgstr "{total} 中 {done}"
+
+msgid "{folder} holds a mod package of {count} row: its new body and a mod.json naming its archive and row. Nothing in the game folder is written."
+msgid_plural "{folder} holds a mod package of {count} rows: their new bodies and a mod.json naming each one's archive and row. Nothing in the game folder is written."
+msgstr[0] "{folder} に {count} 行の Mod パッケージがあります: その新しい本体と、アーカイブと行を示す mod.json です。ゲームフォルダには何も書き込みません。"
+msgstr[1] "{folder} に {count} 行の Mod パッケージがあります: それぞれの新しい本体と、各行のアーカイブと行を示す mod.json です。ゲームフォルダには何も書き込みません。"
+
+msgid "The game folder at {install} holds {count} mod package as listed: {patched} archive(s) put in place as patched copies, {restored} put back to the original. OpenRage has made no run of the game with them."
+msgid_plural "The game folder at {install} holds {count} mod packages as listed: {patched} archive(s) put in place as patched copies, {restored} put back to the original. OpenRage has made no run of the game with them."
+msgstr[0] "{install} のゲームフォルダには一覧どおり {count} 個の Mod パッケージがあります: {patched} 個のアーカイブをパッチ済みコピーとして配置し、{restored} 個を元に戻しました。OpenRage はそれらでゲームを実行していません。"
+msgstr[1] "{install} のゲームフォルダには一覧どおり {count} 個の Mod パッケージがあります: {patched} 個のアーカイブをパッチ済みコピーとして配置し、{restored} 個を元に戻しました。OpenRage はそれらでゲームを実行していません。"
+
+msgid "The mod package job was stopped"
+msgstr "Mod パッケージのジョブを停止しました"
+
+msgid "The mod package job was refused: {reason}"
+msgstr "Mod パッケージのジョブは拒否されました: {reason}"
+
+msgid "Take every mod package out of the game folder?"
+msgstr "ゲームフォルダからすべての Mod パッケージを取り除きますか？"
+
+msgid "Install the mod packages into the game folder?"
+msgstr "Mod パッケージをゲームフォルダにインストールしますか？"
+
+msgid "Every mod package installed in the game folder at {install} is taken out."
+msgstr "{install} のゲームフォルダにインストールされたすべての Mod パッケージを取り除きます。"
+
+msgid "The game folder at {install} is brought to these packages, in this order: {packages}."
+msgstr "{install} のゲームフォルダを次のパッケージにこの順序で合わせます: {packages}。"
+
+msgid "These archives of the game folder are replaced: {archives}."
+msgstr "ゲームフォルダの次のアーカイブを置き換えます: {archives}。"
+
+msgid "These archives of the game folder go back to their originals: {archives}."
+msgstr "ゲームフォルダの次のアーカイブは元に戻ります: {archives}。"
+
+msgid "{count} row is changed by more than one package, and the later package in the order wins it."
+msgid_plural "{count} rows are changed by more than one package, and the later package in the order wins each."
+msgstr[0] "{count} 行が複数のパッケージで変更され、順序の後のパッケージが優先されます。"
+msgstr[1] "{count} 行が複数のパッケージで変更され、それぞれ順序の後のパッケージが優先されます。"
+
+msgid "The original of each archive replaced is kept under .openrage/originals in the game folder, and taking its package out puts it back."
+msgstr "置き換えた各アーカイブの元のファイルはゲームフォルダの .openrage/originals に保管され、そのパッケージを取り除くと元に戻ります。"
+
+msgid "Each archive replaced is put in place as a patched copy whose table is byte-identical to the original's, and no check read in the game's code rejects one. A body that does not fit its row refuses the whole install and nothing is moved, since only a rebuilt archive could hold it and the game refuses one because only its maker can sign the table."
+msgstr "置き換える各アーカイブは、テーブルが元のものとバイト単位で同一のパッチ済みコピーとして配置され、ゲームのコードで読み取った検査のどれもそれを拒否しません。行に収まらない本体があるとインストール全体が拒否され、何も移動しません。それを収められるのは再構築されたアーカイブだけで、テーブルに署名できるのは作成者だけなので、ゲームはそれを拒否します。"
+
+msgid "OpenRage has made no run of the game with these archives, so whether the game loads them is not known."
+msgstr "OpenRage はこれらのアーカイブでゲームを実行していないため、ゲームがそれらを読み込むかどうかはわかりません。"
+
+msgid "there is no configuration folder to keep the list in"
+msgstr "一覧を保存する設定フォルダがありません"
+
+msgid "The list of mod packages is not kept: {reason}"
+msgstr "Mod パッケージの一覧は保存されません: {reason}"
+
+msgid "Folder of a mod package"
+msgstr "Mod パッケージのフォルダ"
+
+msgid "Choose a GTA VI install first: a package is installed into one"
+msgstr "先に GTA VI のインストールを選んでください。パッケージはそこにインストールされます"
+
+msgid "{folder} is in the list already"
+msgstr "{folder} はすでに一覧にあります"
+
+msgid "A listed package folder does not read: take it out of the list or fix it first"
+msgstr "一覧のパッケージフォルダが読めません。一覧から外すか、先に直してください"
+
+msgid "Installing mod packages into {install}"
+msgstr "{install} に Mod パッケージをインストールしています"
+
+msgid "Reading what the files of {install} state of each other, for Uses and Used by"
+msgstr "使用先と使用元のために、{install} のファイルが互いについて示すものを読み込んでいます"
+
+msgid "Stopped: Read again reads the install"
+msgstr "停止しました。「もう一度読む」でインストールを読み込みます"
+
+msgid "The read stopped on an internal error"
+msgstr "読み込みは内部エラーで止まりました"
+
+msgid "Loading the keys and the names"
+msgstr "キーと名前を読み込んでいます"
+
+msgid "Uses and Used by answer for {install}: {archives} archives and packs, {kept} unchanged since they were kept, {refused} not opened"
+msgstr "{install} について使用先と使用元が答えます: アーカイブとパック {archives} 個、保存後に変更のないもの {kept} 個、開けなかったもの {refused} 個"
+
+msgid "texture"
+msgstr "テクスチャ"
+
+msgid "texture dictionary"
+msgstr "テクスチャ辞書"
+
+msgid "drawable dictionary"
+msgstr "ドローアブル辞書"
+
+msgid "archetype"
+msgstr "アーキタイプ"
+
+msgid "map data"
+msgstr "マップデータ"
+
+msgid "physics dictionary"
+msgstr "物理辞書"
+
+msgid "member"
+msgstr "メンバー"
+
+msgid "This file is in no GTA VI install folder"
+msgstr "このファイルはどの GTA VI インストールフォルダにもありません"
+
+msgid "not in the install"
+msgstr "インストールにない"
+
+msgid "{what}, inside it"
+msgstr "{what}、その中"
+
+msgid "the list shows the first {most}"
+msgstr "一覧には最初の {most} 件を表示"
+
+msgid "A search or a save of the GTA VI texts runs: stop it first"
+msgstr "GTA VI のテキストの検索または保存が実行中です。先に停止してください"
+
+msgid "{file} is a rebuilt archive with the edited texts, which the game refuses because only its maker can sign the table it changed."
+msgstr "{file} は編集したテキストを含む再構築されたアーカイブです。変更したテーブルに署名できるのは作成者だけなので、ゲームはそれを拒否します。"
+
+msgid "Type a label, a hash or words to find"
+msgstr "探すラベル、ハッシュ、または語を入力してください"
+
+msgid "This table was not read out of a GTA VI archive, so there is no install to search"
+msgstr "このテーブルは GTA VI のアーカイブから読み込んだものではないため、検索するインストールがありません"
+
+msgid "Searching every GTA VI text table under {folder}"
+msgstr "{folder} 以下のすべての GTA VI テキストテーブルを検索しています"
+
+msgid "No text of the keys found is edited"
+msgstr "見つかったキーのテキストはどれも編集されていません"
+
+msgid "Saving the edited GTA VI texts into new copies of their archives"
+msgstr "編集した GTA VI のテキストをアーカイブの新しいコピーに保存しています"
+
+msgid "The texts of {file} were not saved: {reason}"
+msgstr "{file} のテキストは保存されませんでした: {reason}"
+
+msgid "{keys} keys found in {tables} GTA VI text tables"
+msgstr "{tables} 個の GTA VI テキストテーブルで {keys} 個のキーが見つかりました"
+
+msgid "Vehicle driving"
+msgstr "車両の走行"
+
+msgid "Steering"
+msgstr "ステアリング"
+
+msgid "Steering lock"
+msgstr "最大舵角"
+
+msgid "Drive"
+msgstr "駆動"
+
+msgid "Front drive bias"
+msgstr "前輪への駆動配分"
+
+msgid "Brakes"
+msgstr "ブレーキ"
+
+msgid "Brake force"
+msgstr "ブレーキ力"
+
+msgid "Handbrake force"
+msgstr "ハンドブレーキ力"
+
+msgid "Traction"
+msgstr "トラクション"
+
+msgid "Low-speed traction loss"
+msgstr "低速時のトラクション低下"
+
+msgid "Vehicle body"
+msgstr "車体"
+
+msgid "Mass and drag"
+msgstr "質量と空気抵抗"
+
+msgid "Mass"
+msgstr "質量"
+
+msgid "Drag coefficient"
+msgstr "抗力係数"
+
+msgid "Vehicle damage"
+msgstr "車両の損傷"
+
+msgid "Damage taken"
+msgstr "受けるダメージ"
+
+msgid "From collisions"
+msgstr "衝突から"
+
+msgid "From weapons"
+msgstr "武器から"
+
+msgid "Deformation"
+msgstr "変形"
+
+msgid "To the engine"
+msgstr "エンジンへ"
+
+msgid "From weapons, scaled to health"
+msgstr "武器から、体力に応じた倍率"
+
+msgid "Bike handling"
+msgstr "バイクの操縦"
+
+msgid "Lean"
+msgstr "傾き"
+
+msgid "Forward lean force"
+msgstr "前傾の力"
+
+msgid "Backward lean force"
+msgstr "後傾の力"
+
+msgid "Largest bank angle"
+msgstr "最大バンク角"
+
+msgid "Full animation angle"
+msgstr "アニメーションが最大になる角度"
+
+msgid "Lean return rate"
+msgstr "傾きの戻り速度"
+
+msgid "Stick lean"
+msgstr "スティックでの傾き"
+
+msgid "Balance"
+msgstr "バランス"
+
+msgid "Braking stability"
+msgstr "制動時の安定性"
+
+msgid "Steering in the air"
+msgstr "空中での操舵"
+
+msgid "Wheelie balance point"
+msgstr "ウィリーのバランス点"
+
+msgid "Stoppie balance point"
+msgstr "ジャックナイフのバランス点"
+
+msgid "Wheelie steering"
+msgstr "ウィリー中の操舵"
+
+msgid "Rear balance"
+msgstr "後部のバランス"
+
+msgid "Front balance"
+msgstr "前部のバランス"
+
+msgid "Ground"
+msgstr "地面"
+
+msgid "Side friction"
+msgstr "横方向の摩擦"
+
+msgid "Lean on the stand"
+msgstr "スタンドでの傾き"
+
+msgid "Steering on the stand"
+msgstr "スタンドでの操舵"
+
+msgid "Jump force"
+msgstr "ジャンプ力"
+
+msgid "Diving handling"
+msgstr "潜水時の操縦"
+
+msgid "Resistance"
+msgstr "抵抗"
+
+msgid "Turn resistance"
+msgstr "回転抵抗"
+
+msgid "Horizontal resistance"
+msgstr "水平方向の抵抗"
+
+msgid "Vertical resistance"
+msgstr "垂直方向の抵抗"
+
+msgid "Attitude"
+msgstr "姿勢"
+
+msgid "Pitch"
+msgstr "ピッチ"
+
+msgid "Pitch angle"
+msgstr "ピッチ角"
+
+msgid "Yaw"
+msgstr "ヨー"
+
+msgid "Roll"
+msgstr "ロール"
+
+msgid "Roll stability"
+msgstr "ロールの安定性"
+
+msgid "Diving"
+msgstr "潜水"
+
+msgid "Dive speed"
+msgstr "潜水速度"
+
+msgid "Ped definition"
+msgstr "ペッドの定義"
+
+msgid "Full-body damage clips"
+msgstr "全身ダメージのクリップ"
+
+msgid "Additive damage clips"
+msgstr "加算ダメージのクリップ"
+
+msgid "Viseme clips"
+msgstr "ビゼームのクリップ"
+
+msgid "Sidestep clips"
+msgstr "サイドステップのクリップ"
+
+msgid "Facial clip group"
+msgstr "顔のクリップグループ"
+
+msgid "Get-up set"
+msgstr "起き上がりのセット"
+
+msgid "Motion task data"
+msgstr "移動タスクのデータ"
+
+msgid "Body"
+msgstr "体"
+
+msgid "Layout"
+msgstr "レイアウト"
+
+msgid "Component set"
+msgstr "コンポーネントセット"
+
+msgid "IK settings"
+msgstr "IK の設定"
+
+msgid "Super-LOD type"
+msgstr "スーパー LOD の種類"
+
+msgid "Task data"
+msgstr "タスクのデータ"
+
+msgid "Relationship group"
+msgstr "関係グループ"
+
+msgid "Perception"
+msgstr "知覚"
+
+msgid "Personality"
+msgstr "性格"
+
+msgid "Brawling style"
+msgstr "格闘スタイル"
+
+msgid "Unarmed weapon"
+msgstr "素手の武器"
+
+msgid "Perception range when killed"
+msgstr "死亡時の知覚範囲"
+
+msgid "Smallest activation impulse"
+msgstr "最小の作動インパルス"
+
+msgid "Ambulances respond"
+msgstr "救急車が出動する"
+
+msgid "Spawning preference"
+msgstr "出現の優先度"
+
+msgid "Sound and effects"
+msgstr "サウンドとエフェクト"
+
+msgid "Voice group"
+msgstr "音声グループ"
+
+msgid "Animal audio"
+msgstr "動物の音声"
+
+msgid "Sexiness"
+msgstr "セクシーさ"
+
+msgid "Population limits"
+msgstr "人口の上限"
+
+msgid "Peds"
+msgstr "ペッド"
+
+msgid "Scenario peds"
+msgstr "シナリオのペッド"
+
+msgid "Ambient peds"
+msgstr "環境のペッド"
+
+msgid "Most peds"
+msgstr "ペッドの最大数"
+
+msgid "Ped memory"
+msgstr "ペッドのメモリ"
+
+msgid "Peds for vehicles"
+msgstr "車両用のペッド"
+
+msgid "Vehicles"
+msgstr "車両"
+
+msgid "Ambient vehicles"
+msgstr "環境の車両"
+
+msgid "Parked vehicles"
+msgstr "駐車中の車両"
+
+msgid "Low-priority parked vehicles"
+msgstr "優先度の低い駐車中の車両"
+
+msgid "Most vehicles"
+msgstr "車両の最大数"
+
+msgid "Most vehicles online"
+msgstr "オンラインでの車両の最大数"
+
+msgid "Most parked vehicles"
+msgstr "駐車中の車両の最大数"
+
+msgid "Vehicle memory"
+msgstr "車両のメモリ"
+
+msgid "Vehicle updates a frame"
+msgstr "1 フレームあたりの車両の更新数"
+
+msgid "Vehicle spacing"
+msgstr "車両の間隔"
+
+msgid "Creation distance"
+msgstr "生成距離"
+
+msgid "On screen"
+msgstr "画面内"
+
+msgid "Off screen"
+msgstr "画面外"
+
+msgid "On-screen cull range"
+msgstr "画面内のカリング範囲"
+
+msgid "Keyhole"
+msgstr "鍵穴"
+
+msgid "Inner thickness"
+msgstr "内側の厚さ"
+
+msgid "Outer thickness"
+msgstr "外側の厚さ"
+
+msgid "Inner radius"
+msgstr "内側の半径"
+
+msgid "Outer radius"
+msgstr "外側の半径"
+
+msgid "Side wall thickness"
+msgstr "側壁の厚さ"
+
+msgid "Removal"
+msgstr "削除"
+
+msgid "Removal rate"
+msgstr "削除の速さ"
+
+msgid "Removal headroom"
+msgstr "削除の余裕"
+
+msgid "Roads"
+msgstr "道路"
+
+msgid "Road scan distance"
+msgstr "道路を探す距離"
+
+msgid "Density rise on the player's roads"
+msgstr "プレイヤーの道路での密度上昇"
+
+msgid "Density fall on other roads"
+msgstr "ほかの道路での密度低下"
+
+msgid "Update rate"
+msgstr "更新頻度"
+
+msgid "Vehicle rate"
+msgstr "車両の頻度"
+
+msgid "Vehicle cycles a frame"
+msgstr "1 フレームあたりの車両サイクル"
+
+msgid "Vehicle rate online"
+msgstr "オンラインでの車両の頻度"
+
+msgid "Vehicle cycles a frame online"
+msgstr "オンラインでの 1 フレームあたりの車両サイクル"
+
+msgid "Ped rate"
+msgstr "ペッドの頻度"
+
+msgid "Ped cycles a frame"
+msgstr "1 フレームあたりのペッドサイクル"
+
+msgid "Ped rate online"
+msgstr "オンラインでのペッドの頻度"
+
+msgid "Ped cycles a frame online"
+msgstr "オンラインでの 1 フレームあたりのペッドサイクル"
+
+msgid "Model set"
+msgstr "モデルセット"
+
+msgid "Model in a set"
+msgstr "セット内のモデル"
+
+msgid "Probability"
+msgstr "確率"
+
+msgid "Variations"
+msgstr "バリエーション"
+
+msgid "Weapon"
+msgstr "武器"
+
+msgid "Firing"
+msgstr "射撃"
+
+msgid "Fire type"
+msgstr "射撃の種類"
+
+msgid "Batch spread"
+msgstr "一斉射撃の拡散"
+
+msgid "Bullet direction offset"
+msgstr "弾の方向のずれ"
+
+msgid "Vertical launch adjustment"
+msgstr "発射の垂直補正"
+
+msgid "Impact"
+msgstr "着弾"
+
+msgid "Fragment impulse"
+msgstr "フラグメントへの衝撃"
+
+msgid "Right fist damage scale"
+msgstr "右拳のダメージ倍率"
+
+msgid "Aiming"
+msgstr "照準"
+
+msgid "Torso aim limit"
+msgstr "胴体の照準限界"
+
+msgid "Vehicle attack angle"
+msgstr "車両からの攻撃角度"
+
+msgid "Lock-on to aircraft in flight"
+msgstr "飛行中の航空機へのロックオン"
+
+msgid "Capsule radius growth"
+msgstr "カプセル半径の増加"
+
+msgid "Links"
+msgstr "リンク"
+
+msgid "Collision audio"
+msgstr "衝突の音声"
+
+msgid "Pickup"
+msgstr "拾得物"
+
+msgid "Vehicle weapon"
+msgstr "車両の武器"
+
+msgid "Movement idle"
+msgstr "移動時の待機"
+
+msgid "Weapon flags"
+msgstr "武器のフラグ"
+
+msgid "Weapon force"
+msgstr "武器の力"
+
+msgid "Force"
+msgstr "力"
+
+msgid "On peds"
+msgstr "ペッドに"
+
+msgid "On vehicles"
+msgstr "車両に"
+
+msgid "On helicopters in flight"
+msgstr "飛行中のヘリコプターに"
+
+msgid "Projectile force"
+msgstr "弾体の力"
+
+msgid "Strength limit"
+msgstr "強さの上限"
+
+msgid "Falloff"
+msgstr "減衰"
+
+msgid "Falloff start"
+msgstr "減衰の開始"
+
+msgid "Falloff end"
+msgstr "減衰の終了"
+
+msgid "Falloff floor"
+msgstr "減衰の下限"
+
+msgid "Weapon ranges"
+msgstr "武器の射程"
+
+msgid "Ranges"
+msgstr "射程"
+
+msgid "Weapon range"
+msgstr "武器の射程"
+
+msgid "Lock-on range"
+msgstr "ロックオン距離"
+
+msgid "Sound range for AI"
+msgstr "AI に聞こえる距離"
+
+msgid "Blast range for AI"
+msgstr "AI にとっての爆発範囲"
+
+msgid "Weapon timing"
+msgstr "武器のタイミング"
+
+msgid "Spin"
+msgstr "回転"
+
+msgid "Spin-up time"
+msgstr "回転の立ち上がり時間"
+
+msgid "Spin time"
+msgstr "回転時間"
+
+msgid "Spin-down time"
+msgstr "回転の減速時間"
+
+msgid "Shots"
+msgstr "発砲"
+
+msgid "Cached fire window"
+msgstr "キャッシュされた射撃の猶予"
+
+msgid "Alternate wait"
+msgstr "交互の待ち時間"
+
+msgid "Weapon reload"
+msgstr "武器のリロード"
+
+msgid "Reload"
+msgstr "リロード"
+
+msgid "In a vehicle"
+msgstr "車両内"
+
+msgid "Animation rate"
+msgstr "アニメーションの速さ"
+
+msgid "Head shots"
+msgstr "ヘッドショット"
+
+msgid "Distance"
+msgstr "距離"
+
+msgid "Nearest, by AI"
+msgstr "最も近い距離（AI）"
+
+msgid "Farthest, by AI"
+msgstr "最も遠い距離（AI）"
+
+msgid "Nearest, by the player"
+msgstr "最も近い距離（プレイヤー）"
+
+msgid "Farthest, by the player"
+msgstr "最も遠い距離（プレイヤー）"
+
+msgid "Damage timing"
+msgstr "ダメージのタイミング"
+
+msgid "Damage time"
+msgstr "ダメージの時間"
+
+msgid "On foot"
+msgstr "徒歩"
+
+msgid "Head shot in a vehicle"
+msgstr "車両内でのヘッドショット"
+
+msgid "The text table is laid out again within the {len} bytes of its section ({reason}), so its row keeps its size: a save into its archive is a patched copy where each changed chunk still fits, else a rebuilt archive, which the game refuses because only its maker can sign the table."
+msgstr "テキストテーブルはセクションの {len} バイト内に配置し直されるため（{reason}）、その行のサイズは変わりません。アーカイブに保存すると、変更した各チャンクが収まればパッチ済みコピー、そうでなければ再構築されたアーカイブになります。テーブルに署名できるのは作成者だけなので、ゲームは後者を拒否します。"
+
+msgid "The table holds no key {key}"
+msgstr "テーブルにキー {key} はありません"
+
+msgid "GTA VI texts"
+msgstr "GTA VI のテキスト"
+
+msgid "GTA VI mod package"
+msgstr "GTA VI の Mod パッケージ"
+
+msgid "Narrow it with kind:drawable, ext:ytd, in:x64a.rpf, hash:1a2b3c, size:>1mb or size:<10kb"
+msgstr "kind:drawable、ext:ytd、in:x64a.rpf、hash:1a2b3c、size:>1mb、size:<10kb で絞り込めます"
+
+msgid "The best {shown} of {total} files found"
+msgstr "見つかった {total} ファイルのうち上位 {shown} 件"
+
+msgid "Not understood, and left out: {words}"
+msgstr "理解できなかったため除外: {words}"
+
+msgid "Writes every file of the rows into a folder you pick as people open it: textures as pictures, models as glTF with the textures they embed beside them, audio as WAV, text tables as JSON and metadata as XML; any other file as the archive stores it. A file already in the folder is kept. Nothing is written into the archive."
+msgstr "行のすべてのファイルを、選んだフォルダに普段開く形式で書き込みます。テクスチャは画像、モデルは埋め込むテクスチャを横に置いた glTF、音声は WAV、テキストテーブルは JSON、メタデータは XML、そのほかのファイルはアーカイブが保存している形のままです。フォルダにすでにあるファイルはそのまま残します。アーカイブには何も書き込みません。"
+
+msgid "As files people open…"
+msgstr "普段開く形式のファイルとして…"
+
+msgid "As files people open, textures as DDS…"
+msgstr "普段開く形式のファイルとして、テクスチャは DDS で…"
+
+msgid "Replaces this stream's samples from a WAV of any rate, depth and channel count, mixed and resampled to the stream's own; a GTA VI stream keeps its own length, the WAV cut or padded with silence, so its archive can save as a patched copy"
+msgstr "任意のレート、ビット深度、チャンネル数の WAV から、このストリームのサンプルを置き換えます。WAV はストリームに合わせてミックスとリサンプリングをします。GTA VI のストリームは自身の長さを保ち、WAV を切り詰めるか無音で埋めるので、アーカイブをパッチ済みコピーとして保存できます"
+
+msgid "Replacing the animation…"
+msgstr "アニメーションを置き換えています…"
+
+msgid "A glTF animation or an animation of another clip dictionary replaces the one picked: each curve's node is a bone, matched by the hash of its name, each track is sampled at the animation's frames and written in the cheapest channel that holds it within 0.0001, and a track no curve gives is kept as read."
+msgstr "glTF のアニメーションか、別のクリップ辞書のアニメーションで、選んだものを置き換えます。各カーブのノードはボーンで、名前のハッシュで対応づけます。各トラックはアニメーションのフレームでサンプリングし、0.0001 以内に保てる最も安価なチャンネルで書き込みます。どのカーブも与えないトラックは読み込んだまま残します。"
+
+msgid "Add the tracks the animation lacks"
+msgstr "アニメーションにないトラックを追加する"
+
+msgid "Replace from a file…"
+msgstr "ファイルから置き換える…"
+
+msgid "Replace this geometry from glTF…"
+msgstr "このジオメトリを glTF から置き換える…"
+
+msgid "Read a .glb or .gltf on a worker and replace this geometry from its only primitive, or the one whose mesh names this geometry, as one step to undo or save."
+msgstr ".glb または .gltf をバックグラウンドで読み込み、その唯一のプリミティブ、またはメッシュがこのジオメトリを名指すプリミティブからこのジオメトリを置き換えます。元に戻すか保存する 1 つの手順になります。"
+
+msgid "The geometry keeps its vertex declaration, shader, palette and level: the mesh's vertices are stored in the channels it declares, and its counts, boxes and texel densities are derived again. A mesh that needs a channel the geometry lacks, a bone its palette lacks, or more than 65,536 vertices is refused. Save into a copy of the archive writes a patched copy where the body still fits its entry's chunks, which a larger geometry rarely does, else a rebuilt archive, which the game refuses."
+msgstr "ジオメトリは頂点宣言、シェーダー、パレット、レベルを保ちます。メッシュの頂点は宣言されたチャンネルに格納し、数、ボックス、テクセル密度は導き直します。ジオメトリにないチャンネル、パレットにないボーン、または 65,536 を超える頂点を必要とするメッシュは拒否します。アーカイブのコピーに保存すると、本体がエントリのチャンクにまだ収まればパッチ済みコピー（大きいジオメトリではまれです）、そうでなければゲームが拒否する再構築されたアーカイブを書き込みます。"
+
+msgid "It states no name of another file"
+msgstr "ほかのファイルの名前を示していません"
+
+msgid "Used by"
+msgstr "使用元"
+
+msgid "No file the index read states a name it holds"
+msgstr "インデックスが読み込んだファイルで、これが持つ名前を示すものはありません"
+
+msgid "Reading what the install's files state of each other…"
+msgstr "インストールのファイルが互いについて示すものを読み込んでいます…"
+
+msgid "Double-click to open {at}"
+msgstr "ダブルクリックで {at} を開きます"
+
+msgid "Add or remove a key"
+msgstr "キーを追加または削除する"
+
+msgid "Label, or 0x and its hash"
+msgstr "ラベル、または 0x とそのハッシュ"
+
+msgid "A key added or removed changes the table's blocks, so the table is laid out again: a save into a copy of its archive is a patched copy only while the table still fits its row, else a rebuilt archive, which the game refuses because only its maker can sign the table."
+msgstr "キーを追加または削除するとテーブルのブロックが変わるため、テーブルは配置し直されます。アーカイブのコピーに保存すると、テーブルが行にまだ収まる間だけパッチ済みコピーになり、そうでなければ再構築されたアーカイブになります。テーブルに署名できるのは作成者だけなので、ゲームは後者を拒否します。"
+
+msgid "Add key {key}"
+msgstr "キー {key} を追加"
+
+msgid "Key {key} is added, so the table's row grows: a save into a copy of its archive is a patched copy only while the table still fits its row, else a rebuilt archive, which the game refuses because only its maker can sign the table."
+msgstr "キー {key} を追加したため、テーブルの行が大きくなります。アーカイブのコピーに保存すると、テーブルが行にまだ収まる間だけパッチ済みコピーになり、そうでなければ再構築されたアーカイブになります。テーブルに署名できるのは作成者だけなので、ゲームは後者を拒否します。"
+
+msgid "Remove key {key}"
+msgstr "キー {key} を削除"
+
+msgid "Key {key} is removed, so the table is laid out again: a save into a copy of its archive is a patched copy only while the table still fits its row, else a rebuilt archive, which the game refuses because only its maker can sign the table."
+msgstr "キー {key} を削除したため、テーブルは配置し直されます。アーカイブのコピーに保存すると、テーブルが行にまだ収まる間だけパッチ済みコピーになり、そうでなければ再構築されたアーカイブになります。テーブルに署名できるのは作成者だけなので、ゲームは後者を拒否します。"
+
+msgid "Search every language of the install"
+msgstr "インストールのすべての言語を検索"
+
+msgid "Label, hash or words"
+msgstr "ラベル、ハッシュ、または語"
+
+msgid "Reads every text table of every archive of the install, nested archives included, as a job: a key is found by its label, its hash or words of one of its texts, case and accents ignored, and shown with its text in every language. A double-click on a language opens that table at the key."
+msgstr "インストールのすべてのアーカイブ（入れ子のアーカイブを含む）のテキストテーブルをジョブとして読み込みます。キーはラベル、ハッシュ、またはテキストの語で、大文字小文字やアクセントを区別せずに見つかり、各言語のテキストとともに表示されます。言語をダブルクリックすると、そのテーブルをそのキーで開きます。"
+
+msgid "Folder for the new copies of the archives"
+msgstr "アーカイブの新しいコピーを置くフォルダ"
+
+msgid "Searching; the job list shows how far."
+msgstr "検索中です。ジョブ一覧に進み具合が表示されます。"
+
+msgid "{keys} keys found for {query} in {tables} text tables under {folder}; {refused} tables or archives were not read."
+msgstr "{folder} 以下の {tables} 個のテキストテーブルで {query} に {keys} 個のキーが見つかりました。{refused} 個のテーブルまたはアーカイブは読み込めませんでした。"
+
+msgid "More keys were found than the {most} kept: add words to find fewer."
+msgstr "保持できる {most} 個より多くのキーが見つかりました。語を足して絞り込んでください。"
+
+msgid "This key holds grammatical variants: open its table to edit each form."
+msgstr "このキーには文法上の変化形があります。各形を編集するにはそのテーブルを開いてください。"
+
+msgid "The first {shown} keys are shown: add words to find fewer."
+msgstr "最初の {shown} 個のキーを表示しています。語を足して絞り込んでください。"
+
+msgid "Save the edits into new copies of their archives"
+msgstr "編集をアーカイブの新しいコピーに保存"
+
+msgid "Writes each archive holding an edited line once, as a new file in a folder you pick: each language's table goes into its own row. The copy is patched, its table byte-identical, where every table still fits its row; no check read in the game's code rejects that, though the game has not been run with it. Else the copy is rebuilt, which the game refuses because only its maker can sign the table."
+msgstr "編集した行を含む各アーカイブを、選んだフォルダに新しいファイルとして一度ずつ書き込みます。各言語のテーブルはそれぞれの行に入ります。すべてのテーブルが行にまだ収まれば、テーブルがバイト単位で同一のパッチ済みコピーになり、ゲームのコードで読み取った検査のどれもそれを拒否しません（ただしゲームでは実行していません）。そうでなければコピーは再構築され、テーブルに署名できるのは作成者だけなので、ゲームはそれを拒否します。"
+
+msgid "Typed form"
+msgstr "型付きフォーム"
+
+msgid "All fields"
+msgstr "すべてのフィールド"
+
+msgid "This structure is no longer in the document."
+msgstr "この構造は文書にもうありません。"
+
+msgid "{kind}: {name}"
+msgstr "{kind}: {name}"
+
+msgid "Search members"
+msgstr "メンバーを検索"
+
+msgid "{label}, base"
+msgstr "{label}、基本"
+
+msgid "Other"
+msgstr "その他"
+
+msgid "{count} member this file does not set is listed under All fields."
+msgid_plural "{count} members this file does not set are listed under All fields."
+msgstr[0] "このファイルが設定していないメンバー {count} 個は「すべてのフィールド」にあります。"
+msgstr[1] "このファイルが設定していないメンバー {count} 個は「すべてのフィールド」にあります。"
+
+msgid "From {min} to {max}"
+msgstr "{min} から {max} まで"
+
+msgid "{count} flag set"
+msgid_plural "{count} flags set"
+msgstr[0] "{count} 個のフラグが設定済み"
+msgstr[1] "{count} 個のフラグが設定済み"
+
+msgid "GTA VI mod packages"
+msgstr "GTA VI の Mod パッケージ"
+
+msgid "Each package is a folder of new bodies and a mod.json naming the archive and row each replaces."
+msgstr "各パッケージは新しい本体のフォルダと、それぞれが置き換えるアーカイブと行を示す mod.json です。"
+
+msgid "Make a package from the edits…"
+msgstr "編集からパッケージを作る…"
+
+msgid "Write every row saved into an open GTA VI archive's tree into a package folder; nothing in the game folder is written"
+msgstr "開いている GTA VI アーカイブのツリーに保存したすべての行をパッケージフォルダに書き込みます。ゲームフォルダには何も書き込みません"
+
+msgid "Add a package folder…"
+msgstr "パッケージフォルダを追加…"
+
+msgid "Install the list…"
+msgstr "一覧をインストール…"
+
+msgid "Bring the game folder to the list, after one question"
+msgstr "確認を 1 回してから、ゲームフォルダを一覧どおりにします"
+
+msgid "Take every package out…"
+msgstr "すべてのパッケージを取り除く…"
+
+msgid "Put back the original of every archive a package replaced, after one question"
+msgstr "確認を 1 回してから、パッケージが置き換えたすべてのアーカイブの元のファイルを戻します"
+
+msgid "No mod package is installed in the game folder."
+msgstr "ゲームフォルダに Mod パッケージはインストールされていません。"
+
+msgid "Installed now, in order: {packages}"
+msgstr "現在インストール済み（順序どおり）: {packages}"
+
+msgid "What the game folder holds installed does not read: {reason}"
+msgstr "ゲームフォルダにインストールされている内容を読めません: {reason}"
+
+msgid "No package is in the list. Add a package folder, or make one from the edits."
+msgstr "一覧にパッケージがありません。パッケージフォルダを追加するか、編集から作ってください。"
+
+msgid "{count} row"
+msgid_plural "{count} rows"
+msgstr[0] "{count} 行"
+msgstr[1] "{count} 行"
+
+msgid "Take it out of the list; the game folder changes only at Install"
+msgstr "一覧から外します。ゲームフォルダが変わるのは「インストール」のときだけです"
+
+msgid "By {author}"
+msgstr "作者: {author}"
+
+msgid "Rows two packages change"
+msgstr "2 つのパッケージが変更する行"
+
+msgid "The later package in the list wins each."
+msgstr "それぞれ一覧の後のパッケージが優先されます。"
+
+msgid "{archive}: {row} is changed by {packages}; {winner} wins"
+msgstr "{archive}: {row} を {packages} が変更します。{winner} が優先されます"
+
+msgid "Make a mod package"
+msgstr "Mod パッケージを作る"
+
+msgid "{count} edited row is written into the package, with a mod.json naming its archive and row. Only rows saved into their tree are packaged: save a document with unsaved edits into its row first."
+msgid_plural "{count} edited rows are written into the package, with a mod.json naming each one's archive and row. Only rows saved into their tree are packaged: save a document with unsaved edits into its row first."
+msgstr[0] "編集した {count} 行を、アーカイブと行を示す mod.json とともにパッケージに書き込みます。パッケージにするのはツリーに保存した行だけです。未保存の編集がある文書は、先にその行に保存してください。"
+msgstr[1] "編集した {count} 行を、各行のアーカイブと行を示す mod.json とともにパッケージに書き込みます。パッケージにするのはツリーに保存した行だけです。未保存の編集がある文書は、先にその行に保存してください。"
+
+msgid "Choose a folder and make it…"
+msgstr "フォルダを選んで作る…"
+
+msgid "Take them out"
+msgstr "取り除く"
+
+msgid "Install"
+msgstr "インストール"

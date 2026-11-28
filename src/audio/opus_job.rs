@@ -5,9 +5,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use or_io::awc::opus::OpusStream;
-use or_io::awc::wav::{read_wav, wav_from_pcm16};
-use or_io::awc::AwcFile;
+#[cfg(test)]
+use or_io::awc::wav::read_wav;
+use or_io::awc::wav::wav_from_pcm16;
+use or_io::awc::{AwcFile, AwcKey};
 use or_job::{Cancel, Progress};
+use or_media::replace::{Length, Replaced};
 
 use crate::state::jobs::{JobKind, Outcome, RunningJob, Then};
 use crate::state::{AppState, DocumentId};
@@ -16,6 +19,8 @@ use crate::state::{AppState, DocumentId};
 const RATE: u32 = 48_000;
 
 /// What the worker makes of a stream.
+// One value a job, handed to its worker once: boxing its containers would buy nothing.
+#[allow(clippy::large_enum_variant)]
 enum Work {
     /// Its samples, played, or written as a WAV at the path.
     Decode {
@@ -23,10 +28,21 @@ enum Work {
         wav: Option<PathBuf>,
     },
     /// The container with stream `stream` encoded anew from the WAV file at `from`.
+    #[cfg(test)]
     Encode {
         file: AwcFile,
         stream: usize,
         from: PathBuf,
+    },
+    /// The same for a stream of any codec OpenRage encodes, the WAV fitted to it first.
+    Fit {
+        file: AwcFile,
+        stream: usize,
+        from: PathBuf,
+        key: AwcKey,
+        length: Length,
+        /// The container as it was opened, whose extents decide what a save into its archive writes.
+        as_read: Option<AwcFile>,
     },
 }
 
@@ -36,7 +52,10 @@ enum Made {
     Samples(Vec<i16>, u16),
     Written(PathBuf),
     /// The container with the stream replaced, and the WAV it was encoded from.
+    #[cfg(test)]
     Replaced(AwcFile, PathBuf),
+    /// The same, with what fitting the WAV to the stream did.
+    Fitted(Box<Replaced>, PathBuf),
 }
 
 /// One stream's decode or encode on a worker.
@@ -105,6 +124,7 @@ fn run(work: Work, watch: or_media::opus::Watch<'_>) -> Result<Made, String> {
                 .map_err(|e| tr!("Export failed: {e}", e = e))?;
             Ok(Made::Written(path))
         }
+        #[cfg(test)]
         Work::Encode { file, stream, from } => {
             let wav = std::fs::read(&from).map_err(|e| {
                 tr!(
@@ -117,6 +137,31 @@ fn run(work: Work, watch: or_media::opus::Watch<'_>) -> Result<Made, String> {
             let edited =
                 or_media::opus::replaced_watched(&file, stream, &pcm, rate, channels, watch);
             Ok(Made::Replaced(edited.map_err(|e| e.to_string())?, from))
+        }
+        Work::Fit {
+            file,
+            stream,
+            from,
+            key,
+            length,
+            as_read,
+        } => {
+            let wav = std::fs::read(&from).map_err(|e| {
+                tr!(
+                    "Read error ({file_path}): {e}",
+                    file_path = from.display(),
+                    e = e
+                )
+            })?;
+            let replaced = or_media::replace::replaced(&file, stream, &wav, key, length, watch);
+            let mut replaced = replaced.map_err(|e| e.to_string())?;
+            // An earlier edit may have moved chunks, so the extent said is the one as read.
+            if let Some(source) = as_read {
+                replaced.extent = (source.in_extent(&replaced.file))
+                    .map(|_| ())
+                    .map_err(|e| e.to_string());
+            }
+            Ok(Made::Fitted(Box::new(replaced), from))
         }
     }
 }
@@ -141,6 +186,7 @@ impl AppState {
     }
 
     /// Replaces Opus stream `stream` of `doc` from the WAV at `from`, encoded on a worker.
+    #[cfg(test)]
     pub fn awc_opus_replace(
         &mut self,
         doc: DocumentId,
@@ -151,6 +197,33 @@ impl AppState {
         let file = self.awc_file(doc)?.clone();
         let doing = tr!("Encoding an Opus stream from a WAV");
         self.start_opus(doc, stream, doing, Work::Encode { file, stream, from });
+        Ok(())
+    }
+
+    /// Replaces stream `stream` of `doc`, of any codec OpenRage encodes, from the WAV at `from`,
+    /// fitted to the stream and encoded on a worker.
+    pub fn awc_replace_from(
+        &mut self,
+        doc: DocumentId,
+        stream: usize,
+        from: PathBuf,
+    ) -> Result<(), String> {
+        self.awc_writable(doc)?;
+        let key = self.awc_key();
+        let file = self.awc_file(doc)?.clone();
+        let target = or_media::replace::target(&file, stream).map_err(|e| e.to_string())?;
+        let length = crate::state::gta6_modding::audio_replace::length_for(&target);
+        let as_read = self.awc_as_opened(doc);
+        let doing = tr!("Encoding an audio stream from a WAV");
+        let work = Work::Fit {
+            file,
+            stream,
+            from,
+            key,
+            length,
+            as_read,
+        };
+        self.start_opus(doc, stream, doing, work);
         Ok(())
     }
 
@@ -215,16 +288,29 @@ impl AppState {
                 Ok(Some((Then::OpenFolder(folder), said)))
             }
             // An edit made or undone while the worker ran is not dropped by the replace.
+            #[cfg(test)]
             Ok(Made::Replaced(..)) if at != Some(job.at) => {
                 let why = tr!(
                     "The container changed while its stream was encoded, so the replace is dropped: replace it again"
                 );
                 Err(why.to_string())
             }
+            Ok(Made::Fitted(..)) if at != Some(job.at) => {
+                let why = tr!(
+                    "The container changed while its stream was encoded, so the replace is dropped: replace it again"
+                );
+                Err(why.to_string())
+            }
+            #[cfg(test)]
             Ok(Made::Replaced(edited, from)) => {
                 let said = tr!("Replaced the stream from {path}", path = from.display());
                 let replaced = self.awc_replaced(job.doc, job.stream, edited);
                 replaced.map(|()| Some((Then::Show(job.doc), said)))
+            }
+            Ok(Made::Fitted(replaced, from)) => {
+                let said = crate::state::gta6_modding::audio_replace::said(&replaced, &from);
+                let edited = self.awc_replaced(job.doc, job.stream, replaced.file);
+                edited.map(|()| Some((Then::Show(job.doc), said)))
             }
         };
         match ended {

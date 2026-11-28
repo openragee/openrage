@@ -1,16 +1,24 @@
 //! `rpf scan-open` of a GTA VI text table and of audio game data: their structure and counts, and
-//! with `--texts` a table's texts; `rpf scan-body --gxt2` and `--rewrite` of a text table.
+//! with `--texts` a table's texts; `rpf scan-body --gxt2` and `--rewrite` of a text table; and
+//! `gta6 text`: a search of every text table of an install, and one key of a table set, added or
+//! removed.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
+use std::io::{Cursor, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use or_io::container::rpf::{
-    read_rpf9_body, write_rpf9_resource, Rpf9BodyKind, Rpf9Content, Rpf9Form, Rpf9ScanFind,
-    Rpf9Sections, Rpf9ZlibRun,
+    plan_patch, read_rpf9_body, write_planned_copy, write_rpf9_resource, BodyPatch, GtaViKeys,
+    Rpf9ArchiveWriter, Rpf9BodyKind, Rpf9Content, Rpf9Form, Rpf9ScanFind, Rpf9Sections,
+    Rpf9ZlibRun,
 };
 use or_io::gta5::text::Gxt2;
 use or_io::gta5::File as _;
 use or_io::gta6::audio_data::{AudioData, AudioFields};
-use or_io::gta6::text::{read, TextItem, TextTable};
+use or_io::gta6::text::{key_of, read, Rewrite, Rewritten, TextItem, TextQuery, TextTable};
+use or_io::gta6::text_language::{read_table, tables_of};
 
 /// A text table's header, map, blocks, probe distances and text counts.
 pub fn print_table(virtual_section: &[u8]) -> Result<(), String> {
@@ -111,17 +119,346 @@ pub fn converted(find: &Rpf9ScanFind, bytes: &[u8], gxt2: bool) -> Result<Vec<u8
 
 /// `table` over `original`, the section it was read from, at its length; else laid out again, and why.
 fn written(table: &TextTable, original: &[u8]) -> Result<(Vec<u8>, Option<String>), String> {
-    let why = match table.to_section_over(original) {
-        Ok(section) => return Ok((section, None)),
-        Err(why) => why,
+    let rewritten = table.rewrite(original).map_err(|e| e.to_string())?;
+    let said = (rewritten.how != Rewrite::Over).then(|| rewrite_said(&rewritten, original.len()));
+    Ok((rewritten.section, said))
+}
+
+/// What writing a table again as `rewritten` did to its section of `len` bytes, in one sentence.
+fn rewrite_said(rewritten: &Rewritten, len: usize) -> String {
+    let why = &rewritten.why;
+    match rewritten.how {
+        Rewrite::Over => "the table is written over the section it was read from, every block at its size, so the body keeps its length".to_owned(),
+        Rewrite::Within => format!(
+            "the table is laid out again within the {len} bytes of its section ({why}), so its row keeps its size and a patched copy can take it where each changed chunk still fits"
+        ),
+        Rewrite::Grown => format!(
+            "the table is laid out again at another length ({why}), so its row grows and an archive that takes it is rebuilt, which the game refuses because only its maker can sign the table"
+        ),
+    }
+}
+
+/// The most bytes a text table read for a verb inflates to.
+const LIMIT: u64 = 256 << 20;
+
+const USAGE: &str = "\
+usage:
+  openrage-cli gta6 text find <install-dir|archive.rpf> <words...> [--keys <snapshot>] [--exe <game.exe>] [--names <dir>]
+      (every text table of every archive, nested ones included, read for the keys whose label or 0x hash is given or one of whose texts holds every word, case and accents ignored; each key with its text in every table that holds it, a line per language)
+  openrage-cli gta6 text set <table> KEY TEXT --out <new> [--entry <path>] [--keys <snapshot>] [--exe <game.exe>] [--names <dir>]
+  openrage-cli gta6 text add <table> KEY TEXT --out <new> [--entry <path>] [...]
+  openrage-cli gta6 text remove <table> KEY --out <new> [--entry <path>] [...]
+      (KEY is a label, hashed as the game hashes one, or 0x and its hash. <table> is a loose text table, written again as the new loose file --out. With --entry it is an archive and --entry the path of its text table row, as find prints it: --out is a patched copy where the table still fits its row's chunks, which no check read in the game's code rejects though no run of the game was made with one; else a rebuilt archive, which the game refuses because only its maker can sign the table. An added or removed key changes the table's blocks, so its row is laid out again)";
+
+/// What a verb does to one key of a table.
+enum Change {
+    Set(String),
+    Add(String),
+    Remove,
+}
+
+/// `gta6 text`: find across an install, or set, add or remove one key of a table.
+pub(crate) fn run(args: &[String]) -> ExitCode {
+    let Some((verb, rest)) = args.split_first() else {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
     };
-    let section = table.to_section().map_err(|e| e.to_string())?;
-    Ok((
-        section,
-        Some(format!(
-            "the table is laid out again at another length ({why}), so an archive that takes it is rebuilt, which the game refuses because only its maker can sign the table"
-        )),
-    ))
+    let mut options = Options::default();
+    let mut words: Vec<&str> = Vec::new();
+    let mut it = rest.iter();
+    while let Some(arg) = it.next() {
+        let slot = match arg.as_str() {
+            "--keys" => &mut options.keys,
+            "--exe" => &mut options.exe,
+            "--names" => &mut options.names,
+            "--entry" => &mut options.entry,
+            "--out" => &mut options.out,
+            other if other.starts_with("--") => return usage(&format!("unknown option {other}")),
+            other => {
+                words.push(other);
+                continue;
+            }
+        };
+        match it.next() {
+            Some(value) => *slot = Some(PathBuf::from(value)),
+            None => return usage(&format!("{arg} needs a value")),
+        }
+    }
+    let done = match (verb.as_str(), words.as_slice()) {
+        ("find", [root, query @ ..]) if !query.is_empty() => {
+            find(Path::new(root), &query.join(" "), &options)
+        }
+        ("set", [table, key, text]) => edit(table, key, Change::Set((*text).to_owned()), &options),
+        ("add", [table, key, text]) => edit(table, key, Change::Add((*text).to_owned()), &options),
+        ("remove", [table, key]) => edit(table, key, Change::Remove, &options),
+        _ => return usage(&format!("`gta6 text {verb}` takes other arguments")),
+    };
+    match done {
+        Ok(said) => {
+            println!("{said}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("Error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn usage(msg: &str) -> ExitCode {
+    eprintln!("Error: {msg}");
+    eprintln!("{USAGE}");
+    ExitCode::from(2)
+}
+
+#[derive(Default)]
+struct Options {
+    keys: Option<PathBuf>,
+    exe: Option<PathBuf>,
+    names: Option<PathBuf>,
+    entry: Option<PathBuf>,
+    out: Option<PathBuf>,
+}
+
+impl Options {
+    fn keys(&self) -> Result<GtaViKeys, String> {
+        crate::gta6_keys::load(self.keys.as_deref(), self.exe.as_deref())
+    }
+}
+
+/// A key's texts as a line shows them: its text, or its forms between bars.
+fn shown(item: &TextItem) -> String {
+    match item {
+        TextItem::Text(t) => t.escape_debug().to_string(),
+        TextItem::Variants(v) => (v.forms.iter())
+            .map(|f| f.text.escape_debug().to_string())
+            .collect::<Vec<_>>()
+            .join(" | "),
+    }
+}
+
+/// One table's text of a key found: the table's language, archive and path, and the text.
+type Line = (String, PathBuf, String, String);
+
+/// The keys `query` finds in every text table under `root`, each with a line per table holding it.
+fn find(root: &Path, query: &str, options: &Options) -> Result<String, String> {
+    let query = TextQuery::new(query);
+    if query.is_empty() {
+        return Err("give the words, the label or the hash to find".into());
+    }
+    let keys = options.keys()?;
+    let resolver = crate::rpf9::load_resolver(options.names.as_deref());
+    let archives = match root.is_file() {
+        true => vec![root.to_path_buf()],
+        false => or_title::install::gta6_files::list(root).archive_paths(),
+    };
+    let mut refused = 0;
+    let mut listed = Vec::new();
+    for path in archives {
+        let Ok(mut file) = File::open(&path) else {
+            refused += 1;
+            continue;
+        };
+        let stem = path.file_stem().map(|s| s.to_string_lossy().to_lowercase());
+        let root = stem.unwrap_or_default();
+        match tables_of(&mut file, &keys, &resolver, &[], &root, &|| false) {
+            Ok(found) => {
+                refused += found.refused;
+                listed.push((path, found.tables));
+            }
+            Err(_) => refused += 1,
+        }
+    }
+    let tables: usize = listed.iter().map(|(_, t)| t.len()).sum();
+    // The keys are found first, then each one's text is read from every table that holds it.
+    let mut found: BTreeSet<u32> = BTreeSet::new();
+    let mut lines: BTreeMap<u32, Vec<Line>> = BTreeMap::new();
+    for pass in 0..2 {
+        for (path, tables) in &listed {
+            let mut file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            for table in tables {
+                let Ok((text, _)) = read_table(&mut file, &keys, table, LIMIT) else {
+                    refused += usize::from(pass == 0);
+                    continue;
+                };
+                for e in &text.entries {
+                    if pass == 0 && query.finds(e) {
+                        found.insert(e.key);
+                    } else if pass == 1 && found.contains(&e.key) {
+                        let line = (
+                            table.language.clone(),
+                            path.clone(),
+                            table.path.clone(),
+                            shown(&e.item),
+                        );
+                        lines.entry(e.key).or_default().push(line);
+                    }
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (key, mut held) in lines {
+        held.sort();
+        out.push(format!("{key:#010X}"));
+        for (language, archive, path, text) in held {
+            out.push(format!(
+                "  {language}\t{}\t{path}\t{text}",
+                archive.display()
+            ));
+        }
+    }
+    out.push(format!(
+        "{} key(s) found in {tables} text table(s); {refused} table(s) or archive(s) could not be read",
+        found.len()
+    ));
+    Ok(out.join("\n"))
+}
+
+/// `change` made to the key `label` of `table`.
+fn changed(table: &mut TextTable, label: &str, change: Change) -> Result<(), String> {
+    let key = key_of(label);
+    match change {
+        Change::Set(text) => table.set_text(key, &text).map_err(|e| e.to_string()),
+        Change::Add(text) => (table.insert(key, TextItem::Text(text))).map_err(|e| e.to_string()),
+        Change::Remove => match table.remove(key) {
+            Some(_) => Ok(()),
+            None => Err(format!("the table holds no key {key:#010X}")),
+        },
+    }
+}
+
+/// `change` made to a loose table, or with `--entry` to a table row of an archive, into `--out`.
+fn edit(table: &str, label: &str, change: Change, options: &Options) -> Result<String, String> {
+    let source = Path::new(table);
+    let out = options
+        .out
+        .as_deref()
+        .ok_or("--out names the new file to write")?;
+    if crate::rpf9_write::same_file(source, out) || out.exists() {
+        return Err(format!(
+            "{}: --out must name a new file, and the source is never written",
+            out.display()
+        ));
+    }
+    match options.entry.as_deref() {
+        None => edit_loose(source, label, change, out),
+        Some(entry) => {
+            let entry = entry.to_string_lossy().replace('\\', "/");
+            edit_in_archive(source, &entry, label, change, out, options)
+        }
+    }
+}
+
+fn edit_loose(source: &Path, label: &str, change: Change, out: &Path) -> Result<String, String> {
+    let bytes = std::fs::read(source).map_err(|e| format!("{}: {e}", source.display()))?;
+    let (find, body) = read_rpf9_body(Cursor::new(bytes), 0, LIMIT).map_err(|e| e.to_string())?;
+    let sections = Rpf9Sections::of(&find, &body)
+        .ok_or_else(|| format!("{}: holds no resource", source.display()))?;
+    let (mut table, _) = read(&sections.virtual_section).map_err(|e| e.to_string())?;
+    changed(&mut table, label, change)?;
+    let rewritten = table
+        .rewrite(&sections.virtual_section)
+        .map_err(|e| e.to_string())?;
+    let said = rewrite_said(&rewritten, sections.virtual_section.len());
+    let loose = write_rpf9_resource(&Rpf9Sections {
+        form: sections.form,
+        virtual_section: rewritten.section,
+        physical: sections.physical,
+    })
+    .map_err(|e| e.to_string())?;
+    new_file(out, &loose)?;
+    Ok(format!("{}: {said}", out.display()))
+}
+
+/// Write `bytes` to the new file `out`, never over one that exists.
+fn new_file(out: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(out)
+        .map_err(|e| format!("{}: {e}", out.display()))?;
+    file.write_all(bytes)
+        .map_err(|e| format!("{}: {e}", out.display()))
+}
+
+fn edit_in_archive(
+    archive: &Path,
+    entry: &str,
+    label: &str,
+    change: Change,
+    out: &Path,
+    options: &Options,
+) -> Result<String, String> {
+    let keys = options.keys()?;
+    let resolver = crate::rpf9::load_resolver(options.names.as_deref());
+    let mut file = File::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
+    let listed =
+        tables_of(&mut file, &keys, &resolver, &[], "", &|| false).map_err(|e| e.to_string())?;
+    let wanted = entry.trim_matches('/');
+    let Some(table) = (listed.tables.iter()).find(|t| t.path.eq_ignore_ascii_case(wanted)) else {
+        return Err(format!(
+            "no text table {entry} in {}, which holds {} text table(s): gta6 text find prints their paths",
+            archive.display(),
+            listed.tables.len()
+        ));
+    };
+    let (mut text, section) =
+        read_table(&mut file, &keys, table, LIMIT).map_err(|e| e.to_string())?;
+    changed(&mut text, label, change)?;
+    let rewritten = text.rewrite(&section).map_err(|e| e.to_string())?;
+    let said = rewrite_said(&rewritten, section.len());
+    let loose = write_rpf9_resource(&Rpf9Sections {
+        form: Rpf9Form::BlockMapped,
+        virtual_section: rewritten.section,
+        physical: Vec::new(),
+    })
+    .map_err(|e| e.to_string())?;
+    // The row stores the inflated body: the sections end to end, as a read of the loose form gives.
+    let (_, body) = read_rpf9_body(Cursor::new(&loose), 0, LIMIT).map_err(|e| e.to_string())?;
+    let patch = BodyPatch {
+        base: table.base,
+        entry: table.entry,
+        body,
+    };
+    match plan_patch(&mut file, &keys, &patch) {
+        Ok(plan) => {
+            drop(file);
+            let report =
+                write_planned_copy(archive, out, &keys, vec![plan]).map_err(|e| e.to_string())?;
+            Ok(format!(
+                "{said}. {}: a patched copy, {} chunk(s) changed, {} bytes written. {}",
+                out.display(),
+                report.chunks_changed,
+                report.bytes_written,
+                crate::rpf9::patch::PATCHED
+            ))
+        }
+        Err(refusal) => {
+            let mut writer = Rpf9ArchiveWriter::new();
+            writer.replace_resource(&table.chain, loose, None);
+            let plan = writer.plan(&mut file, &keys).map_err(|e| e.to_string())?;
+            let created = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(out)
+                .map_err(|e| format!("{}: {e}", out.display()))?;
+            let mut sink = std::io::BufWriter::new(created);
+            let written = (plan
+                .write_to(&mut file, &mut sink)
+                .map_err(|e| e.to_string()))
+            .and_then(|_| sink.flush().map_err(|e| e.to_string()));
+            drop(sink);
+            if let Err(e) = written {
+                let _ = std::fs::remove_file(out);
+                return Err(format!("{}: {e}", out.display()));
+            }
+            Ok(format!(
+                "{said}. The table does not fit its row in place ({refusal}), so {} is a rebuilt archive, which the game refuses because only its maker can sign the table.",
+                out.display()
+            ))
+        }
+    }
 }
 
 /// The virtual and the physical section of the text table `find` reads in `bytes`.
@@ -311,6 +648,60 @@ mod tests {
         let said = said.expect("it says why");
         assert!(said.contains("rebuilt"), "{said}");
         assert_eq!(texts(&read(&longer).expect("it reads").0), texts(&edited));
+    }
+
+    #[test]
+    fn a_key_set_added_and_removed_in_a_loose_table_writes_new_files_that_read_back() {
+        let dir = tempfile::tempdir().expect("a scratch directory");
+        let first = dir.path().join("first.rsc");
+        let sections = Rpf9Sections {
+            form: Rpf9Form::BlockMapped,
+            virtual_section: table(true).to_section().expect("written"),
+            physical: Vec::new(),
+        };
+        let bytes = write_rpf9_resource(&sections).expect("a loose resource");
+        std::fs::write(&first, &bytes).expect("written");
+        let opened = |path: &Path| {
+            let (find, bytes) = read_loose(std::fs::read(path).expect("it reads"));
+            table_at(&find, &bytes).expect("a text table")
+        };
+
+        let set = dir.path().join("set.rsc");
+        let said =
+            edit_loose(&first, "0x00000101", Change::Set("une lignE".into()), &set).expect("set");
+        assert!(said.contains("written over"), "{said}");
+        let item = opened(&set).find(0x101).map(|e| e.item.clone());
+        assert_eq!(item, Some(TextItem::Text("une lignE".into())));
+
+        let added = dir.path().join("added.rsc");
+        let said = edit_loose(
+            &first,
+            "MADE_UP_NEW_LABEL",
+            Change::Add("a new line".into()),
+            &added,
+        )
+        .expect("added");
+        assert!(said.contains("laid out again"), "{said}");
+        let key = key_of("made_up_new_label");
+        assert!(opened(&added).find(key).is_some(), "the key added is found");
+
+        let removed = dir.path().join("removed.rsc");
+        edit_loose(&added, "made_up_new_label", Change::Remove, &removed).expect("removed");
+        let back = opened(&removed);
+        assert!(back.find(key).is_none());
+        assert_eq!(texts(&back), texts(&table(true)));
+        let refused = edit_loose(
+            &first,
+            "0x0BADF00D",
+            Change::Remove,
+            &dir.path().join("x.rsc"),
+        );
+        assert!(refused.expect_err("no such key").contains("0x0BADF00D"));
+        assert_eq!(
+            std::fs::read(&first).expect("it reads"),
+            bytes,
+            "the source is kept"
+        );
     }
 
     /// A same-length edit of a text table of the build, written over its section, plans as a

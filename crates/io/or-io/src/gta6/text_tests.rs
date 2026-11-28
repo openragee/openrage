@@ -122,7 +122,7 @@ fn as_the_game_lays_it(t: &TextTable) -> Vec<u8> {
     let mut kinds = vec![(ENTRY, size(ENTRY)), (MAP, 16), (GROUP, size(GROUP))];
     kinds.extend(chars.iter().map(|c| (CHARS, c.len())));
     let data = t.data_blocks(&kinds, &chars, &places).expect("blocks");
-    let mut section = lay_out(&kinds, &data, false).expect("laid out");
+    let mut section = lay_out(&kinds, &data, false, 0).expect("laid out");
     let bm = (u64::from_le_bytes(section[0x08..0x10].try_into().unwrap()) - VBASE) as usize;
     section[bm + 16] = 0xAB;
     section

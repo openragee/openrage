@@ -67,6 +67,15 @@ impl Settings {
             voice,
         }
     }
+
+    /// These settings at `scale` times their bit rate, kept between the rates a stream is encoded at.
+    pub fn scaled(self, scale: f64) -> Self {
+        let bitrate = (f64::from(self.bitrate) * scale).round().max(0.0) as u64;
+        Self {
+            bitrate: bitrate.clamp(BITRATES.0, BITRATES.1) as u32,
+            ..self
+        }
+    }
 }
 
 fn layout(channels: u8) -> Result<Channels, MediaError> {
@@ -82,7 +91,7 @@ fn layout(channels: u8) -> Result<Channels, MediaError> {
 /// Told how many of a work's steps are done, of how many; `false` stops the work with an error.
 pub type Watch<'a> = &'a dyn Fn(u64, u64) -> bool;
 
-fn stopped() -> MediaError {
+pub(crate) fn stopped() -> MediaError {
     MediaError::Decode("the work was stopped".to_string())
 }
 
@@ -251,12 +260,25 @@ pub fn replaced_watched(
     channels: u16,
     watch: Watch<'_>,
 ) -> Result<AwcFile, MediaError> {
+    replaced_scaled(file, stream, pcm, rate, channels, 1.0, watch)
+}
+
+/// [`replaced_watched`], each stream or channel encoded at `scale` times the bit rate its packets show.
+pub fn replaced_scaled(
+    file: &AwcFile,
+    stream: usize,
+    pcm: &[u8],
+    rate: u32,
+    channels: u16,
+    scale: f64,
+    watch: Watch<'_>,
+) -> Result<AwcFile, MediaError> {
     let refuse = |why: String| Err(MediaError::Encode(why));
     let Some(s) = file.streams.get(stream) else {
         return refuse(format!("there is no stream {stream}"));
     };
     let Some(format) = (s.opus_format()).map_err(|e| MediaError::Encode(e.to_string()))? else {
-        return blocks::replaced(file, stream, pcm, rate, channels, watch);
+        return blocks::replaced(file, stream, pcm, rate, channels, scale, watch);
     };
     if rate != RATE {
         return refuse(format!(
@@ -295,7 +317,7 @@ pub fn replaced_watched(
         id: old.id,
         channels: k,
         samples,
-        packets: encode_ticked(&pcm, k, Settings::of(old), &tick)?,
+        packets: encode_ticked(&pcm, k, Settings::of(old).scaled(scale), &tick)?,
     };
     let heard = decode_ticked(&new, &tick)?;
     let loudness = match loudness {

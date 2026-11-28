@@ -98,9 +98,10 @@ impl MapBody for Body {
         &self.nodes
     }
 
-    fn draws(&self, _at: &Moment, out: &mut Vec<Draws>) {
-        let placed = self.placed.iter();
-        out.extend(placed.map(|placed| draws_of(&placed.what, placed.archetype)));
+    // A time archetype outside its hours draws nothing for the while, is not waited for and holds nothing back.
+    fn draws(&self, at: &Moment, out: &mut Vec<Draws>) {
+        let (placed, hour) = (self.placed.iter(), at.hour_of_day());
+        out.extend(placed.map(|placed| draws_of(&placed.what_at(hour), placed.archetype)));
     }
 
     fn lights(&self) -> &[Light] {

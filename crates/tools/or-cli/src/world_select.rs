@@ -401,8 +401,7 @@ pub(super) fn select_json(
 /// What a level and a mode leave out of what this verb reads, in its words.
 const MAPS_LEFT_OUT: super::world_ground::LeftOutWords = super::world_ground::LeftOutWords {
     with_a_pack: "their maps",
-    none_of: "map",
-    every: "one",
+    each: "map",
 };
 
 /// What `world select` says of `asked` over `game`, mounted from `root`, with its index kept in `kept`: its lines, its JSON, and why the index was not kept where it was not.

@@ -11,15 +11,15 @@ use glam::Vec3;
 
 use super::{
     ArchetypeRow, Archive, ArchiveRows, BoundRow, Counted, GroupGate, KeptState, ManifestRow,
-    MapFacts, MapRow, Report, Span, Stamp, TypeFileRow, WorldIndex, WorldSource,
+    MapFacts, MapRow, Report, Span, Stamp, Switching, TypeFileRow, WorldIndex, WorldSource,
 };
 use crate::tables::NamedBounds;
 
 const MAGIC: [u8; 4] = *b"ORWI";
 /// The version of the bytes this file writes: a change to them takes another.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 /// The version of what a build reads of each file: a change to what a row holds of the same file takes another.
-pub const RULES: u32 = 3;
+pub const RULES: u32 = 4;
 /// The most a kept index inflates to, in bytes.
 const MOST_BYTES: usize = 1 << 28;
 
@@ -138,14 +138,18 @@ impl Kept {
         })
     }
 
-    /// The index of the archives `parts` hold, in their order, with no archive read; `patches` names the folder that patches an archive, by the archive's place.
+    /// The index of the archives `parts` hold, in their order, with no archive read; `patches` names the folder that patches an archive, by the archive's place, and `switching` how the archives stand in the game.
     // ⚠ Each part's rows stand as kept, whatever its archive's stamp: the caller says they stand.
-    pub fn joined(parts: Vec<Self>, patches: &[(usize, String)]) -> WorldIndex {
+    pub fn joined(
+        parts: Vec<Self>,
+        patches: &[(usize, String)],
+        switching: Switching,
+    ) -> WorldIndex {
         let identity = parts
             .first()
             .map_or_else(String::new, |part| part.identity.clone());
         let archives = parts.into_iter().flat_map(|part| part.archives).collect();
-        WorldIndex::of_rows(identity, archives, patches)
+        WorldIndex::of_rows(identity, archives, patches, switching)
     }
 
     /// The index kept at `file`; `None` where there is no such file.
@@ -318,6 +322,7 @@ fn put_archive(out: &mut Vec<u8>, rows: &ArchiveRows) {
                 put_u32(out, archetype.asset_name);
                 put_u32(out, archetype.drawable_dictionary);
                 put_u32(out, archetype.texture_dictionary);
+                put_u32(out, archetype.time_flags);
             }
         }
         put_counted(out, &file.inside);
@@ -474,6 +479,7 @@ impl<'a> Reader<'a> {
                         asset_name: r.u32()?,
                         drawable_dictionary: r.u32()?,
                         texture_dictionary: r.u32()?,
+                        time_flags: r.u32()?,
                     })
                 })?),
                 false => None,

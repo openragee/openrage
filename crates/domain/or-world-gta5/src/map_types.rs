@@ -131,6 +131,11 @@ impl<'a> Archetype<'a> {
         field::u32_at(self.inst, keys::FLAGS).unwrap_or(0)
     }
 
+    /// `timeFlags` of a time archetype, one bit an hour it draws in with bit 0 for midnight; zero where it states none.
+    pub fn time_flags(&self) -> u32 {
+        field::u32_at(self.inst, keys::TIME_FLAGS).unwrap_or(0)
+    }
+
     pub fn bounds(&self) -> Option<Bounds> {
         Some(Bounds {
             min: field::vec3_at(self.inst, keys::BB_MIN)?.into(),

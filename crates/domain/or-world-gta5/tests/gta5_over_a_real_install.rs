@@ -1,8 +1,9 @@
 //! GTA V's world behind the contract over a real install: the adapter's selection through the
 //! core's driver held to `WorldForest`'s own loop at fixed cameras, the rules of the kit that take
-//! no built scene, a level of DLC with a kept file of its own, and how much of what a selection
-//! draws with reads: its models by how their file holds them and for which target, their
-//! textures, and the lights and occluders of its bodies.
+//! no built scene, a level of DLC with a kept file of its own, how much of what a selection
+//! draws with reads (its models by how their file holds them and for which target, their
+//! textures, and the lights and occluders of its bodies), and that no selection draws one thing
+//! by two maps or a time archetype outside its hours.
 //!
 //! ⚠ Needs an install: without one each test records a skip and has checked nothing. Each reads
 //! every map, type file and bound of the install where no index of it is kept under the build's
@@ -20,7 +21,7 @@ use glam::Vec3;
 use or_io::container::rpf::crypto::{extract_keys, Gta5RetailCryptoProvider, RpfCryptoProvider};
 use or_job::{Cancel, Progress};
 use or_title::vfs::{build_mounted_game_with, DlcCutoff, MountOptions};
-use or_title::GtaInstall;
+use or_title::{GtaInstall, MapMode};
 use or_world::contract::{GameId, Keys, Opening, WorldInstall, WorldSpec, WorldTitle};
 use or_world::driver::Driver;
 use or_world::kept::{self, Verdict};
@@ -36,7 +37,8 @@ use or_world::streaming::NodeState;
 use or_world_gta5::world_forest::read;
 use or_world_gta5::world_index::refresh;
 use or_world_gta5::{
-    Body, Gta5Title, Gta5World, Holding, Linked, Materials, BOX, ENHANCED, LEGACY, LEVEL, TITLE,
+    ArchetypeKind, Body, Gta5Title, Gta5World, Holding, Linked, Materials, BOX, ENHANCED, LEGACY,
+    LEVEL, TITLE,
 };
 use or_world_gta5::{MountedWorld, WorldCollision, WorldSource};
 
@@ -420,21 +422,155 @@ fn a_level_of_a_real_install_keeps_an_index_of_its_own_and_a_second_start_reads_
     );
 }
 
-/// The install at `root` mounted with every pack, with the keys of `exe`.
+/// The install at `root` mounted with every pack and every change set, with the keys of `exe`.
 fn mounted(root: &Path, exe: &Path) -> or_title::MountedGame {
+    mounted_as(root, exe, None)
+}
+
+/// The install at `root` mounted with every pack and the change sets `mode` runs, every one with none, with the keys of `exe`.
+fn mounted_as(root: &Path, exe: &Path, mode: Option<MapMode>) -> or_title::MountedGame {
     let keys = extract_keys(exe, &|_| {}).expect("the keys of the executable");
     let crypto: Arc<dyn RpfCryptoProvider> =
         Arc::new(Gta5RetailCryptoProvider::new(Arc::new(keys)));
     let install = GtaInstall {
         root: root.to_path_buf(),
     };
-    build_mounted_game_with(
-        &install,
-        crypto,
-        DlcCutoff::All,
-        MountOptions::install_only(),
-    )
-    .expect("the install mounts")
+    let options = MountOptions {
+        mode,
+        ..MountOptions::install_only()
+    };
+    build_mounted_game_with(&install, crypto, DlcCutoff::All, options).expect("the install mounts")
+}
+
+const ONCE: &str =
+    "nothing_is_drawn_by_two_maps_and_a_time_archetype_out_of_its_hours_at_fixed_cameras";
+
+/// What one view of [`ONCE`] came to.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct OneView {
+    instances: usize,
+    /// Instances another map draws at the same place with the same archetype at the same level.
+    twice: usize,
+    boxes: usize,
+    /// Instances of a time archetype that draw.
+    timed: usize,
+    /// Those of them drawn outside the hours their archetype states.
+    out_of_hours: usize,
+    /// Entities of a time archetype in the forest that the hour hides, within the distance they draw to.
+    hidden: usize,
+    /// The models asked for that read, of those asked, where the view's models were read.
+    models: Option<Of>,
+}
+
+#[test]
+fn nothing_is_drawn_by_two_maps_and_a_time_archetype_out_of_its_hours_at_fixed_cameras() {
+    let Some((root, id, exe)) = install(ONCE) else {
+        return;
+    };
+    let spec = WorldSpec::of(id, &root);
+    let file = kept::file_for(&config(), TITLE, &spec);
+    let mut faults = Vec::new();
+    // ⚠ One kept file serves each mode: a section holds every row of its archive, and the link leaves out what the mount's change sets turn off.
+    for mode in [MapMode::Story, MapMode::Multiplayer] {
+        let world = Arc::new(Gta5World::over(
+            mounted_as(&root, &exe, Some(mode)),
+            root.clone(),
+        ));
+        let install: &dyn WorldInstall = &*world;
+        let (index, report) =
+            kept::refresh(TITLE, &spec, install, &file).expect("the index builds");
+        assert!(report.not_kept.is_none(), "{:?}", report.not_kept);
+        let index = Arc::new(index);
+        let linked = index.title::<Linked>().expect("a GTA V link");
+        let timed = |archetype: u32| {
+            let row = linked.world.archetype(archetype)?;
+            (row.kind == ArchetypeKind::Time).then(|| row.hours())
+        };
+        let mut views = Vec::new();
+        for eye in CAMERAS {
+            for hour in [12u32, 0] {
+                let as_install: Arc<dyn WorldInstall> = world.clone();
+                let mut driver = Driver::new(as_install, Arc::clone(&index));
+                let view = (driver.policy()).view(eye, Vec3::ZERO, std::f32::consts::FRAC_PI_4);
+                let at = Moment {
+                    hour: hour as f32,
+                    weather: u64::from(or_io::string_hash(b"CLEAR")),
+                };
+                driver.stream(&view, &at, &Switched::default(), None, usize::MAX);
+                let selected = driver.select(&view, &at, &|_: AssetKey| NodeState::Ready);
+                let of = &selected.instances;
+                let mut seen = OneView {
+                    instances: of.len(),
+                    ..OneView::default()
+                };
+                // Each place something is drawn at, with the bodies that draw it there.
+                let mut places: BTreeMap<(u32, [u32; 12], u32), BTreeSet<u64>> = BTreeMap::new();
+                for at in 0..of.len() {
+                    let words = &of.words[at * of.width()..][..of.width()];
+                    let (archetype, level) = (words[0], words[1] & 0xff);
+                    seen.boxes += usize::from(words[1] & !0xff != 0);
+                    if let Some(hours) = timed(archetype) {
+                        seen.timed += 1;
+                        seen.out_of_hours += usize::from(hours & (1 << hour) == 0);
+                    }
+                    let mut rows = [0u32; 12];
+                    let numbers = of.rows[at].iter().flatten();
+                    for (bits, number) in rows.iter_mut().zip(numbers) {
+                        *bits = number.to_bits();
+                    }
+                    let drawn_by = places.entry((archetype, rows, level)).or_default();
+                    drawn_by.insert(of.node[at].0);
+                }
+                let twice = places.values().filter(|bodies| bodies.len() > 1);
+                seen.twice = twice.map(|bodies| bodies.len() - 1).sum();
+                for (_, body) in &selected.bodies {
+                    let own: &dyn Any = &**body;
+                    let own = own.downcast_ref::<Body>().expect("a body of GTA V");
+                    for (place, node) in (0u32..).zip(body.nodes()) {
+                        let Some(placed) = own.placed(place) else {
+                            continue;
+                        };
+                        let within =
+                            eye.distance(node.position) <= node.scaled(node.lod_dist, &view);
+                        let hides = timed(placed.archetype).is_some_and(|h| h & (1 << hour) == 0);
+                        seen.hidden += usize::from(within && hides);
+                    }
+                }
+                // What the maps left in the game place still draws with models the game holds: read at noon at the first two cameras.
+                if hour == 12 && CAMERAS[..2].contains(&eye) {
+                    let asks: Vec<AssetKey> = (of.models.iter().copied())
+                        .filter(|ask| *ask != BOX)
+                        .collect();
+                    let mut outcomes = Vec::new();
+                    world.read_models(&index, &asks, &mut outcomes);
+                    let mut read = Of::default();
+                    for outcome in &outcomes {
+                        read.count(outcome.model.is_ok());
+                    }
+                    seen.models = Some(read);
+                }
+                let unread = seen.models.is_some_and(|of| of.read * 100 < of.asked * 99);
+                if seen.twice > 0 || seen.out_of_hours > 0 || unread {
+                    faults.push(format!("{mode:?} at {eye}, {hour} h: {seen:?}"));
+                }
+                views.push(seen);
+            }
+        }
+        println!(
+            "{} as {}: {} maps; at the {} cameras, noon then midnight: {views:?}",
+            id.0,
+            mode.label(),
+            index.maps().len(),
+            CAMERAS.len()
+        );
+        // The measure is of something: time archetypes draw, and the hour hides some.
+        assert!(views.iter().all(|seen| seen.instances > 0), "{views:?}");
+        assert!(
+            views.iter().any(|seen| seen.timed > 0) && views.iter().any(|seen| seen.hidden > 0),
+            "{views:?}"
+        );
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
 
 /// The packs the DLC list of the install at `root` names, in its order.

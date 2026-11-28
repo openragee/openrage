@@ -7,7 +7,7 @@ use std::sync::Arc;
 use or_title::vfs::{ArchiveDevice, EntryFacts, FileDevice};
 use or_title::MountedGame;
 
-use super::{Archive, Stamp, WorldSource};
+use super::{Archive, Stamp, Switching, WorldSource};
 
 /// A mounted install and the folder it was mounted from.
 pub struct MountedWorld<'a> {
@@ -78,5 +78,9 @@ impl WorldSource for MountedWorld<'_> {
 
     fn patch_of(&self, archive: usize) -> Option<String> {
         self.game.roots.get(archive)?.patch.clone()
+    }
+
+    fn switching(&self) -> Switching {
+        Switching::of(self.game)
     }
 }

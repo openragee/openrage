@@ -22,7 +22,7 @@ pub const LEGACY: GameId = GameId("gta-v-legacy");
 pub const ENHANCED: GameId = GameId("gta-v-enhanced");
 /// The pack of the DLC list the mount stops at, by the name the list gives it; unset, every pack is mounted.
 pub const LEVEL: OptionId = OptionId(1);
-/// The map as the story has it or as multiplayer has it; unset, every change set of every pack applies.
+/// The map as the story has it or as multiplayer has it; unset, as the story has it, which is the map a game starts on.
 pub const MODE: OptionId = OptionId(2);
 /// The choice of [`MODE`] for the story's map.
 pub const STORY: u32 = 0;
@@ -61,6 +61,9 @@ fn crypto_of(keys: Keys<'_>) -> Result<Arc<dyn RpfCryptoProvider>, WorldError> {
 /// Where the mount of `world` stops and how it is made, by the world's options and layers.
 pub(crate) fn mount_of(world: &WorldSpec) -> Result<(DlcCutoff, MountOptions), WorldError> {
     let (mut cutoff, mut options) = (DlcCutoff::All, MountOptions::install_only());
+    // ⚠ Never no mode: with every change set of every pack applied the map is multiplayer's, which
+    // no game starts on.
+    options.mode = Some(MapMode::Story);
     for (id, value) in &world.options {
         match (*id, value) {
             (LEVEL, OptionValue::Named(pack)) if !pack.trim().is_empty() => {
@@ -159,10 +162,11 @@ mod tests {
     #[test]
     fn an_option_reaches_the_mount_as_the_cutoff_and_the_mode_it_names() {
         let stated = |options| mount_of(&with(options)).map_err(|e| e.to_string());
-        assert_eq!(
-            stated(Vec::new()),
-            Ok((DlcCutoff::All, MountOptions::install_only()))
-        );
+        let story = MountOptions {
+            mode: Some(MapMode::Story),
+            ..MountOptions::install_only()
+        };
+        assert_eq!(stated(Vec::new()), Ok((DlcCutoff::All, story)));
         let level = (LEVEL, OptionValue::Named(" mpheist ".to_owned()));
         for (choice, mode) in [(STORY, MapMode::Story), (MULTIPLAYER, MapMode::Multiplayer)] {
             let options = vec![level.clone(), (MODE, OptionValue::Choice(choice))];
@@ -190,5 +194,12 @@ mod tests {
         world.layers.clear();
         let (_, options) = mount_of(&world).expect("no layer");
         assert!(!options.reads_the_overlay());
+        // A world that states no mode is the story's, with the overlay as without it.
+        world.options.clear();
+        world.layers = vec![Layer {
+            path: overlay_root(&world.install),
+        }];
+        let (_, options) = mount_of(&world).expect("the one layer a mount reads");
+        assert_eq!(options.mode, Some(MapMode::Story));
     }
 }

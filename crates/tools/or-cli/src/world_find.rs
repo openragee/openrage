@@ -128,8 +128,7 @@ fn form_of(forms: &ScriptForms, id: &str) -> Result<ScriptForm, String> {
 /// What a level and a mode leave out of what this verb reads, in its words.
 const PLACED_LEFT_OUT: super::world_ground::LeftOutWords = super::world_ground::LeftOutWords {
     with_a_pack: "what they place",
-    none_of: "map",
-    every: "map and type file",
+    each: "map",
 };
 
 fn hex(hash: u32) -> String {

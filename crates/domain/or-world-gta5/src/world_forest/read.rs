@@ -2,6 +2,7 @@
 //! beside each node what it places.
 
 use glam::{Affine3A, Vec3};
+use or_world::model::EVERY_HOUR;
 use or_world::streaming::{Category, Extent, Kind, Node, ParentRef};
 
 use super::PRESTREAM;
@@ -32,6 +33,25 @@ pub struct Placed {
     /// From the model's own space to the world.
     pub to_world: Affine3A,
     pub what: What,
+    /// The hours its archetype draws in, one bit an hour with bit 0 for midnight.
+    pub hours: u32,
+}
+
+impl Placed {
+    /// What it is to a selection in the hour `hour` of the day, 0 to 23: nothing outside the hours of its archetype.
+    pub fn what_at(&self, hour: u32) -> What {
+        match self.hours & (1 << (hour % 24)) {
+            0 => What::Nothing,
+            _ => self.what,
+        }
+    }
+}
+
+/// The hours the archetype named `archetype` draws in: every hour where the index holds none.
+fn hours_of(index: &WorldIndex, archetype: u32) -> u32 {
+    index
+        .archetype(archetype)
+        .map_or(EVERY_HOUR, Archetype::hours)
 }
 
 /// A map as read: `nodes[i]` and `placed[i]` are entity `i` of the file.
@@ -169,6 +189,7 @@ pub fn entities_of(index: &WorldIndex, map: &Map, data: &MapData<'_>) -> Result<
             guid: entity.guid(),
             to_world,
             what: what_of(index, archetype, interior),
+            hours: hours_of(index, archetype),
         });
         if interior {
             read.interiors.push(at as u32);
@@ -226,6 +247,7 @@ pub fn interior(
             guid: entity.guid(),
             to_world,
             what: what_of(index, name, false),
+            hours: hours_of(index, name),
         });
     }
     Ok(read)

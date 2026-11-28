@@ -804,10 +804,11 @@ the bounds file, or none, and in both cases the files it looked in, those that
 did not read and those not loaded. A material is its `phMaterialMgr::Id` word,
 the type in its low byte, and the name the install's own table gives that type.
 `--level` and `--mode` mount as `dlc-list` does; an index at a level is kept in a
-file of its own, and a mode leaves out no bounds file, because it takes or
-leaves a pack's change sets and the index reads every bounds file of every
-archive mounted; the note names the change sets the mode did leave out
-(`a_level_leaves_out_the_bounds_of_the_packs_after_it_and_a_mode_leaves_out_none`).
+file of its own, and a mode leaves out each bounds file of an archive that no
+change set it takes turns on, since the index holds no file of such an archive
+([what streams](#what-streams-of-a-gta-v-mount)); the note says so and names the
+change sets the mode left out
+(`a_level_leaves_out_the_bounds_of_the_packs_after_it_and_the_story_those_multiplayer_alone_turns_on`).
 The flags are held through the verb itself, in a child process, by
 `a_level_a_mode_a_kept_file_and_a_fresh_read_are_taken_from_the_command_line`.
 The install suite
@@ -1206,8 +1207,10 @@ gives way, because the rules wait for as many as it states
 one whose children lie in several maps draws whole beside those the forest has
 until every one of those maps streams
 (`a_parent_whose_children_lie_in_two_maps_gives_way_once_both_are_in_the_forest`).
-Grass and prop lists, a time archetype's hours and an interior's entity sets are
-not read. `openrage-cli world select <install> <x,y,z>` says one view with every
+Grass and prop lists and an interior's entity sets are not read. An entity of a
+time archetype is selected in the hours its type file states, by the hour of the
+state the forest was last streamed under
+([what streams](#what-streams-of-a-gta-v-mount)). `openrage-cli world select <install> <x,y,z>` says one view with every
 model taken as loaded: the maps wanted and why, the count of instances at each
 level, each that stands as a box with its reason, and each file needed with
 where the mount holds it or that it lacks it; `--distance` lists only what
@@ -2000,6 +2003,119 @@ What a selection draws with is measured by `the_models_and_textures_a_selection_
 
 ⚠ The first run of the comparison differed at 6 of the 16 views of each install, and the difference was the driver's: a parent map that three wanted maps name was wanted as the parent of the last of them in the index's order, where the forest says the first. `Driver` now follows the parents of one wanted map before the next map's, which the core holds over rows of its own (`a_parent_several_wanted_maps_name_is_wanted_as_the_parent_of_the_first_in_the_indexs_order`) and an install built by hand with three maps under one parent holds over the adapter.
 
+### What streams of a GTA V mount
+
+What the index holds of a mount is what the game loads of it, by the change sets of its packs
+([R71e](../direction/Roadmap.md#r71e-the-gta-v-world-drawn-in-the-fallback-pass)). Every figure
+here is of the owner's two installs on 2026-11-28, Legacy then Enhanced.
+
+**What was wrong.** A pack that changes a part of the map carries a copy of that part's maps
+under names of its own, entity for entity with the same guids, in an archive at the base
+game's path under its own device. The index kept one copy of a name and so kept both, and
+both streamed: at the adapter's eight fixed cameras at noon, of the 43,110 instances selected
+on each install, 23,158 and 23,157 were drawn by a second map or more at the same place with
+the same archetype at the same level, up to five copies of one thing (a count made on
+2026-11-28 before the mend, by a measure the tree does not hold). The
+manifests' groups say nothing of it: neither copy is held back.
+
+**The rule**, each part taken from a measure that showed its lack:
+
+- *An archive a pack registers is off until a change set turns it on.* A pack's `content.xml`
+  registers each archive as a data file, disabled, and a change set enables it; `or-title`
+  states what the change sets a mode runs switch, in their order
+  (`MountedPack::switches`, `ArchiveSwitch`;
+  `what_a_change_set_switches_is_stated_in_its_order_off_before_on_and_a_map_groups_as_run_with_the_map`).
+  The index holds no file of an archive that is off, and none of an archive nested in a pack
+  that no data file registers. ⚠ The groups that name a pack's change sets are read from the
+  title update's copy of its `setup2.xml` where there is one: a patch that adds a change set
+  names it there alone, and read from the pack's own setup it ran in the story and before the
+  map's change sets, which left multiplayer no far light.
+- *A change set that invalidates an archive invalidates every copy of it that is on.*
+  `world_index::Switching` (`crates/domain/or-world-gta5/src/world_index/switching.rs`) runs
+  the change sets that run when a pack starts, pack after pack, then those of the map groups.
+  A copy is an archive at the same path after its device and the platform folder. The pack
+  that then enables its own copy is the one that is on, so the last pack to take a part over
+  wins. Taken by the invalidated path alone, or by the mount's order alone, doubles stayed.
+- *An invalidated archive keeps every file but the maps a copy stands in for.* A pack names
+  its copy of a map by the map's name behind a prefix (`world_index::Copies`), and such a map
+  of an invalidated archive is no map of the index; a change set also invalidates a map by its
+  name. Every other file stays. With the type files dropped, 1,549 of 2,721 instances at the
+  first camera stood as boxes; with the models dropped, 6,861 of 9,676 models did not read;
+  with every map dropped, multiplayer lost 373 maps of Legacy no pack carries a copy of, 294
+  held back until asked, 45 let in by an hour or a weather and 34 that stream by default.
+- *A map a copy stands in for still names the bounds of its place.* The packs carry no
+  collision, and a bound stands in the world by the map its stem names, so those maps are kept
+  apart for that alone (`taken_over`). Without it the ground under the road nodes was within a
+  step at 0.377 of them, where it had been at 0.963.
+
+`WorldSource::switching` hands the index the rule, and `MountedWorld` and the adapter's own
+source answer it from the mount. ⚠ A source that wraps another answers that nothing is switched
+unless it hands the question on. Every row an archive holds is still read and kept, so a kept
+file serves every mode and the link applies the rule.
+
+**The mode.** A world that states no mode is mounted as the story (`mount_of` in
+`crates/domain/or-world-gta5/src/title.rs`), where it had every change set of every pack: with
+every one, the map is multiplayer's, which no game starts on. `openrage-cli`'s world verbs keep
+no mode as every change set, and say under `--mode` what the mode leaves out.
+
+**A time archetype.** The index keeps `timeFlags` of each archetype (`Archetype::hours`), a map's
+reader hands each node the hours of its archetype, and `Body::draws` answers nothing for a node
+outside them, as `WorldForest::select` does: the two are mended alike, so their comparison
+stands as it was.
+
+**What holds it.** On installs built by hand:
+`of_a_map_and_the_copies_packs_carry_of_it_the_one_the_change_sets_leave_on_streams` (a town the
+base game, a patch, two packs in turn and a late patch each place, with a copy registered
+nowhere, a map no pack copies, a map invalidated by name, a patched map and a patched setup),
+`an_instance_of_a_time_archetype_draws_in_the_hours_its_type_file_states_and_in_no_other`, and
+the unit tests beside `Switching`. Each was seen failing with its part of the rule broken.
+On the installs, in the slow tier,
+`nothing_is_drawn_by_two_maps_and_a_time_archetype_out_of_its_hours_at_fixed_cameras` selects
+at the eight cameras at noon and at midnight, as the story and as multiplayer:
+of 4,606 and 4,601 maps as the story and 5,822 and 5,839 as multiplayer, where the index held
+11,076 and 11,052, no instance is drawn by two maps and none stands as a box at 16 of 16 views
+of each mode on each install, with 18,052 instances over the eight noon views of the story on
+each. At the camera above the city, the story at noon draws 1,007 instances, none of a time
+archetype, with 360 entities of one in range that the hour hides; at midnight 1,231, of which
+224 are of a time archetype, and the hour hides none. Every model the first two cameras ask
+for reads in both modes, 1,488 and 921 as the story.
+It was seen failing on Legacy with every archive taken as held and with the hours ignored.
+The suites that held the index to a walk of the mount hold it to the files the game holds,
+asked of the same `Switching` (`winners_held` in
+`crates/domain/or-world-gta5/tests/world_fixture/mod.rs`); the walk and its order are the
+suite's own. With every change set applied, as those suites mount, on Legacy then
+Enhanced: `the_world_index_names_everything_a_real_install_lists` holds 5,822 and 5,839 maps,
+1,702 and 1,694 type files and 13,294 and 13,307 bounds, of which all but two are carried;
+`the_ground_under_a_real_installs_road_nodes_is_within_a_step_of_them` finds ground within a
+step at 4,242 of 4,404 nodes and 4,237 of 4,403, as before the mend;
+`the_models_and_textures_a_selection_draws_with_read_at_fixed_cameras` reads 9,699 of 9,699
+models on each and 15,640 of 15,741 and 15,642 of 15,743 textures, and its bodies state 55,516
+and 56,678 far lights, one pack's where five packs' were summed; and the driver over the
+adapter and `WorldForest` select alike at 16 of 16 views
+(`the_adapter_selects_as_the_forest_does_at_fixed_cameras_of_a_real_install`). The figures
+this document gives elsewhere for those suites, dated before this rule, are of the index that
+held every copy.
+
+**Levels of detail.** No fault was found.
+`the_forest_of_a_real_install_selects_what_its_index_holds_and_no_child_whole_beside_a_parent_that_holds_the_children_it_states`
+selects at the centres of 24 maps: 54,079 instances on Legacy and 54,975 on Enhanced, none and 2
+of them boxes, and no child drawn whole beside its whole parent, whatever the parent states.
+Before the mend the same suite selected 143,035 and 139,038, each copy of a part with a far
+model of its own, which is why no copy fought another. In the shots of the screen from height and at the
+street, at noon, no far model shows through its children and no hole stands where neither
+draws.
+
+**What a world opens with on.** As the story, of the 4,606 maps of Legacy, 4,176 stream
+wherever their box is wanted, 385 are held back until asked (286 of them named by a group of a
+manifest, and together they place 10,404 of the 780,476 things the maps place), and 45 are let
+in by the hour, the weather or both; of the 4,601 of Enhanced, 4,171, 385 and 45. A camera at
+the pier streams in 220 maps by their box, 15 of them held back; one in the city 396 and 38;
+one in the country 177 and 15 (a count made on 2026-11-28 with the mend, by a measure the tree
+does not hold). The maps held back are off, as in the game before a
+script asks. ⚠ A new game's own script asks for some of them at its start, and nothing the
+index reads says which, so the screen can lack a place the game shows from its first minute;
+`WorldLook::switches` states a switch for each, and no screen shows them.
+
 **or-worlds.** The titles whose world this build opens, listed once (`titles`), in the manner of `kinds` in `crates/domain/or-content/src/lib.rs`: an `Entry` is a title and, where its edits go through the contract, its edit store, which GTA V's do not yet. ⚠ GTA V's is the one title it lists: `or-world-gta6` states no title until its readers stand behind the contract, and an entry cannot be without one. `of_game` maps a registered `Game` of `or-title` onto the core's `GameId`, which the core cannot do, having no edge to `or-title`; `of_install` does it for the game a folder is detected as. Every game a title answers for is a registered one and finds that title, and no two titles share an id or a game (`every_game_a_title_answers_for_is_registered_and_finds_its_title`, `no_two_titles_share_an_id_or_a_game`). `crates/tools/or-cli/src/world_neutral.rs` is the world verbs any title answers through it: `openrage-cli world index`, `at`, `ground`, `find` and `select` with `--neutral` open the install through the title the registry gives for it, keep its index in the core's kept file under the configuration folder, and answer by capability, a verb whose capability the world lacks being refused with what it lacks (`a_verb_whose_capability_the_world_lacks_is_refused_with_what_it_lacks`). An option is `--option <id>=<value>` by the title's number of it, which `world index --neutral` lists, and its value is read as the option's kind takes it: `on` or `off`, the number of a choice or its label in any case, or a name as it stands, digits included. A weather is the title's number, in tens or in sixteens after `0x`. They are held over the fake title (`crates/tools/or-cli/src/world_neutral_tests.rs`) and, through `or_cli::run`, over a GTA V install built by hand that the registry finds and GTA V's title opens, where `select` draws what GTA V's own verb draws (`crates/tools/or-cli/tests/the_world_verbs_answer_for_gta5_through_its_title.rs`). ⚠ Without `--neutral` the five verbs are GTA V's own, over `or-depends`, and print what the contract does not state: the files a selection needs, the bound under a point.
 
 What [R71d](../direction/Roadmap.md#r71d-the-gta-v-world-behind-the-contract-and-one-kept-file)'s row leaves to this document, beside the two crates above. The contract gained, each with the kit and the fake title: the ground under a point, a ray and a box overlap as methods of `WorldInstall` that a capability gates; a look that lists its switches from the linked index, since GTA V's switches are its files'; a kit scene that states a place with ground under it and may state no list; and a fixture that may keep a scratch folder and name the executable whose keys open it. The fake title states its ground, and its twenty-sixth fault breaks the rule of the capabilities by answering a ground it does not state. For [R71e](../direction/Roadmap.md#r71e-the-gta-v-world-drawn-in-the-fallback-pass) the contract gained, each a provided method so that no other adapter changed: `WorldInstall::water`, level sheets of water as `WaterQuad` behind `Capability::Water`; `WorldLook::weathers`, the weathers a world is looked at under as `WeatherKind`, the first the one it opens under; and `MapBody::unlaid_lists`, how many lists a body states and lays out none of. `TextureFormat` gained `Bc2` and `A8`. The kit asks water of a world that states it and refuses an answer from one that does not, and holds a look to weathers listed once, the fixture's among them, with at least one where a weather gates what streams; the fake title has a pond (`POND`) and one weather, and its three newest faults (`WaterUnstated`, `WeatherTwice`, and `WaterAskew`, a sheet whose edges are the wrong way round) break those rules. `or-depends` changed in three places and in no behaviour: `world_forest::read` and six of its items are public, and `Kept::joined` is new. Left for the owner or a later row: whether those three changes stand or move in [R71n](../direction/Roadmap.md#r71n-the-gta-v-files-moved-into-the-adapter); a name for a switch and a shared reading of a weather's name, each a change of the contract; and whether a file of an archive that does not open is read again at the next start.
@@ -2612,8 +2728,9 @@ and opens the next.
   click on a palm's trunk selected entity 237 of another, each address the path, the place and
   the guid `openrage-cli world find` printed for that model at that place. ⚠ For both, `world find`
   listed a second map file that places the same model at the same position with the same guid,
-  the file the heist pack's is a copy of: both stream, and the panel named that second file as
-  placing it a second time. Of the view's pixels, those that differ from the shot before the
+  the file the heist pack's is a copy of: both streamed then, and the panel named that second
+  file as placing it a second time. One copy of a map streams since the same day
+  ([what streams](#what-streams-of-a-gta-v-mount)). Of the view's pixels, those that differ from the shot before the
   click by more than 24 of 255 in a channel: 19,107 for the building, and for the palm none while
   the picked node alone was tinted and 3,341 once its twin was tinted with it.
 - **Measured.** On the owner's Mac on 2026-11-28, with the code as this section first described

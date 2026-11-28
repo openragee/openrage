@@ -275,6 +275,8 @@ pub struct WorldForest<'a> {
     /// The maps the tree of streaming extents cannot answer for, by their place in the index: each is asked at every view.
     loose: Vec<u32>,
     asked: u64,
+    /// The hour of the state last streamed under, 0 to 23: a time archetype draws inside its hours alone.
+    hour: u32,
 }
 
 impl<'a> WorldForest<'a> {
@@ -308,6 +310,7 @@ impl<'a> WorldForest<'a> {
             refused_interiors: HashMap::new(),
             loose,
             asked: 0,
+            hour: 0,
         }
     }
 
@@ -358,6 +361,7 @@ impl<'a> WorldForest<'a> {
     /// [`Self::stream`], reading at most `most` maps, the nearest first: the rest wait for a later call.
     pub fn stream_some(&mut self, view: &View, state: &WorldState, most: usize) -> Streamed<'a> {
         self.asked += 1;
+        self.hour = u32::from(state.hour) % 24;
         let wanted = self.wanted(view, state);
         let mut out = Streamed::default();
         // ⚠ Before any map is read: a map of this view that is held must not be the one dropped
@@ -498,7 +502,7 @@ impl<'a> WorldForest<'a> {
 
     /// What the forest draws for `view`; `ready` says where the model of an archetype stands, by the archetype's name.
     pub fn select(&mut self, view: &View, ready: &dyn Fn(u32) -> NodeState) -> Selected {
-        let (held, interiors) = (&self.held, &self.interiors);
+        let (held, interiors, hour) = (&self.held, &self.interiors, self.hour);
         let placed = |id: NodeId| -> Option<&Placed> {
             let read = match id.0 & INTERIOR {
                 0 => &held.get(&u32::try_from(id.0).ok()?)?.read,
@@ -508,7 +512,7 @@ impl<'a> WorldForest<'a> {
         };
         // A box waits for nothing, and an interior's instance has no model of its own.
         let state = |id: NodeId| match placed(id) {
-            Some(placed) => match placed.what {
+            Some(placed) => match placed.what_at(hour) {
                 What::Model(_) => ready(placed.archetype),
                 What::Box(_) => NodeState::Ready,
                 What::Interior | What::Nothing => NodeState::Absent,
@@ -526,7 +530,7 @@ impl<'a> WorldForest<'a> {
             let (Some(placed), Some(node)) = (placed(id), self.forest.node(id)) else {
                 continue;
             };
-            let model = match placed.what {
+            let model = match placed.what_at(hour) {
                 What::Model(files) => Model::Files(files),
                 What::Box(why) => Model::Box(why),
                 What::Interior | What::Nothing => continue,

@@ -13,9 +13,15 @@
 //! ⚠ A file in the folder that patches a pack ([`WorldSource::patch_of`]) lies in the title update,
 //! which mounts before every pack, and is the copy the mount opens at the pack's own path: it takes
 //! its place in the order right after the pack's archive, and keeps the logical path it is listed at.
+//!
+//! ⚠ A file of an archive the game loads no file of, and a map a pack's copy stands in for
+//! ([`WorldSource::switching`]), is read and kept like any other and is the copy of no name: a
+//! pack's copy of a map of the base game is another name's file, and a change set of the pack
+//! says which of the two the game loads.
 
 mod kept;
 mod mounted;
+mod switching;
 pub(crate) mod tree;
 
 use std::cell::Cell;
@@ -26,6 +32,7 @@ use glam::Vec3;
 use or_io::meta::binary::parse_meta_binary_full;
 use or_io::meta::{Diagnostics, ErrorMode, MetaInstance};
 use or_title::vfs::{EntryFacts, Vfs};
+use or_world::model::EVERY_HOUR;
 
 use crate::archetype_assets::Via;
 use crate::catalogue::{map_of_bound_stem, Kind};
@@ -34,6 +41,7 @@ use crate::tables::{stated_bounds, InstallTables, NamedBounds};
 
 pub use kept::{refresh, Kept, KeptError, RULES, VERSION};
 pub use mounted::MountedWorld;
+pub use switching::{Copies, Switching};
 use tree::BoxTree;
 
 /// A box, as `(min, max)`.
@@ -83,6 +91,11 @@ pub trait WorldSource {
     fn patch_of(&self, _archive: usize) -> Option<String> {
         None
     }
+
+    /// How the archives stand in the game, by what the mount's packs register and switch; every one on where the mount states nothing of it.
+    fn switching(&self) -> Switching {
+        Switching::default()
+    }
 }
 
 /// What a `.ymap` states of itself; `None` in its row where the file did not read as a map.
@@ -116,6 +129,8 @@ struct ArchetypeRow {
     asset_name: u32,
     drawable_dictionary: u32,
     texture_dictionary: u32,
+    /// `timeFlags`, which mean something of a time archetype.
+    time_flags: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -226,6 +241,18 @@ pub struct Archetype {
     pub drawable_dictionary: u32,
     /// Zero where it states none.
     pub texture_dictionary: u32,
+    /// `timeFlags`, which mean something of a time archetype: one bit an hour it draws in, bit 0 for midnight.
+    pub time_flags: u32,
+}
+
+impl Archetype {
+    /// The hours it draws in, one bit an hour with bit 0 for midnight: every hour for one that is no time archetype.
+    pub fn hours(&self) -> u32 {
+        match self.kind {
+            ArchetypeKind::Time => self.time_flags & EVERY_HOUR,
+            ArchetypeKind::Base | ArchetypeKind::Mlo => EVERY_HOUR,
+        }
+    }
 }
 
 /// One `.ybn` the mount would load.
@@ -302,6 +329,8 @@ pub struct WorldIndex {
     archives: Vec<ArchiveRows>,
     maps: Vec<Map>,
     map_by_hash: HashMap<u32, usize>,
+    /// The maps a pack's copy stands in for, of a name no map of the game has: none streams, and each names the bounds of its place.
+    taken_over: Vec<Map>,
     type_files: Vec<TypeFile>,
     type_file_by_hash: HashMap<u32, usize>,
     archetypes: HashMap<u32, Archetype>,
@@ -310,6 +339,7 @@ pub struct WorldIndex {
     redeclared: HashMap<u32, Vec<u32>>,
     /// The folder that patches a root archive, by the archive's place in mount order.
     patches: Vec<(usize, String)>,
+    switching: Switching,
     bounds: Vec<Bound>,
     bound_by_hash: HashMap<u32, usize>,
     /// The bounds whose stem names each map, by the map's hash.
@@ -371,17 +401,45 @@ fn patched_root(patches: &[(usize, String)], front: &str, logical: &str) -> Opti
     patched.map(|(root, _)| *root).max()
 }
 
-/// The rows `rows` picks of each archive, each with its logical path, in the mount's order.
+/// What says which files of a mount the game holds: the folder that patches a root archive, by the archive's place, and how the archives stand.
+type Mount<'a> = (&'a [(usize, String)], &'a Switching);
+
+/// Whether the game holds the file at `logical`, which the folder patching root archive `patched` holds where that is some: asked by the path its own pack names it at. With `on`, whether its archive is on.
+fn held(
+    archives: &[ArchiveRows],
+    (patches, switching): Mount<'_>,
+    (logical, patched): (&str, Option<usize>),
+    on: bool,
+) -> bool {
+    let own = patched.and_then(|root| {
+        let folders = patches.iter().filter(|(of, _)| *of == root);
+        let folders = folders.map(|(_, folder)| folder.as_str());
+        let rest = (folders.filter(|folder| begins(logical, folder)))
+            .find_map(|folder| logical.get(folder.len()..));
+        Some(format!("{}:/{}", archives.get(root)?.archive.device, rest?))
+    });
+    let own = own.as_deref().unwrap_or(logical);
+    match on {
+        true => switching.is_on(own),
+        false => switching.holds(own),
+    }
+}
+
+/// The rows `rows` picks of each archive that the game holds, each with its logical path, in the mount's order.
 fn ranked<'a>(
     archives: &'a [ArchiveRows],
-    patches: &[(usize, String)],
+    (patches, switching): Mount<'_>,
     rows: impl Fn(&'a ArchiveRows) -> Vec<&'a str>,
 ) -> Vec<(Rank, &'a str)> {
     let mut all = Vec::new();
     let front = shared_front(patches);
     for (a, archive) in archives.iter().enumerate() {
         for (r, logical) in rows(archive).into_iter().enumerate() {
-            let rank = match patched_root(patches, front, logical) {
+            let patched = patched_root(patches, front, logical);
+            if !held(archives, (patches, switching), (logical, patched), false) {
+                continue;
+            }
+            let rank = match patched {
                 Some(root) => (root, true, a, r),
                 None => (a, false, a, r),
             };
@@ -470,6 +528,7 @@ fn archetype_rows(bytes: &[u8]) -> Option<(Vec<ArchetypeRow>, Counted)> {
                 asset_name: archetype.asset_name(),
                 drawable_dictionary: archetype.drawable_dictionary(),
                 texture_dictionary: archetype.texture_dictionary(),
+                time_flags: archetype.time_flags(),
             }
         });
     let interiors = types
@@ -647,22 +706,49 @@ impl WorldIndex {
             opened: opened.get(),
             not_kept: None,
         };
-        (Self::of_rows(identity, archives, &patches), report)
+        let index = Self::of_rows(identity, archives, &patches, source.switching());
+        (index, report)
     }
 
-    /// Put the archives' rows together: the copy the mount would load of each file, the tables,
-    /// what carries each bound and the two trees. `patches` names the folder that patches a root archive, by its place.
-    fn of_rows(identity: String, archives: Vec<ArchiveRows>, patches: &[(usize, String)]) -> Self {
-        let maps = ranked(&archives, patches, |rows| {
+    /// Put the archives' rows together: the copy the mount would load of each file the game holds, the tables,
+    /// what carries each bound and the two trees. `patches` names the folder that patches a root archive, by its place,
+    /// and `switching` how the archives stand in the game.
+    fn of_rows(
+        identity: String,
+        archives: Vec<ArchiveRows>,
+        patches: &[(usize, String)],
+        switching: Switching,
+    ) -> Self {
+        let mount = (patches, &switching);
+        let listed_maps = ranked(&archives, mount, |rows| {
             rows.maps.iter().map(|row| row.logical.as_str()).collect()
         });
-        let type_files = ranked(&archives, patches, |rows| {
+        // ⚠ A map of an invalidated archive streams unless a copy stands in for it or a change set
+        // invalidates it by name: the packs carry a copy of what streams by default and leave the
+        // maps a script or a group lets in to the base game.
+        let front = shared_front(patches);
+        let on = |logical: &str| {
+            let patched = patched_root(patches, front, logical);
+            held(&archives, mount, (logical, patched), true)
+        };
+        let named: Vec<(String, bool)> = (listed_maps.iter())
+            .map(|(_, logical)| (leaf_and_stem(logical).1, on(logical)))
+            .collect();
+        let copies = Copies::of(named.iter().map(|(name, on)| (name.as_str(), *on)));
+        let streams = |(name, on): &(String, bool)| {
+            !switching.invalidates_map(name) && (*on || !copies.stand_in_for(name))
+        };
+        let maps: Vec<(Rank, &str)> = (listed_maps.iter().zip(&named))
+            .filter(|(_, named)| streams(named))
+            .map(|(row, _)| *row)
+            .collect();
+        let type_files = ranked(&archives, mount, |rows| {
             (rows.type_files.iter().map(|row| row.logical.as_str())).collect()
         });
-        let manifests = ranked(&archives, patches, |rows| {
+        let manifests = ranked(&archives, mount, |rows| {
             (rows.manifests.iter().map(|row| row.logical.as_str())).collect()
         });
-        let bounds = ranked(&archives, patches, |rows| {
+        let bounds = ranked(&archives, mount, |rows| {
             rows.bounds.iter().map(|row| row.logical.as_str()).collect()
         });
         // The last copy of a leaf wins, and a file takes its winner's place in the mount's order,
@@ -686,12 +772,14 @@ impl WorldIndex {
             archives: Vec::new(),
             maps: Vec::new(),
             map_by_hash: HashMap::new(),
+            taken_over: Vec::new(),
             type_files: Vec::new(),
             type_file_by_hash: HashMap::new(),
             archetypes: HashMap::new(),
             redefined: 0,
             redeclared: HashMap::new(),
             patches: patches.to_vec(),
+            switching: Switching::default(),
             bounds: Vec::new(),
             bound_by_hash: HashMap::new(),
             stem_bounds: HashMap::new(),
@@ -702,18 +790,13 @@ impl WorldIndex {
             map_tree: BoxTree::default(),
             bound_tree: BoxTree::default(),
         };
-        for &((_, _, a, r), _) in &maps {
+        let map_of = |a: usize, r: usize| {
             let row = &archives[a].maps[r];
-            let (leaf, name) = leaf_and_stem(&row.logical);
-            if map_winner.get(&leaf) != Some(&(a, r)) {
-                continue;
-            }
-            let hash = or_io::string_hash(name.as_bytes());
+            let (_, name) = leaf_and_stem(&row.logical);
             let facts = row.facts.clone();
-            index.map_by_hash.insert(hash, index.maps.len());
-            index.maps.push(Map {
+            Map {
+                hash: or_io::string_hash(name.as_bytes()),
                 name,
-                hash,
                 logical: row.logical.clone(),
                 archive: a,
                 read: facts.is_some(),
@@ -724,7 +807,24 @@ impl WorldIndex {
                 streaming: facts.as_ref().and_then(|f| f.streaming),
                 interiors: (facts.as_ref()).map_or_else(Vec::new, |f| f.interiors.clone()),
                 placed: facts.map_or_else(Vec::new, |f| f.placed),
-            });
+            }
+        };
+        for &((_, _, a, r), logical) in &maps {
+            if map_winner.get(&leaf_and_stem(logical).0) != Some(&(a, r)) {
+                continue;
+            }
+            let map = map_of(a, r);
+            index.map_by_hash.insert(map.hash, index.maps.len());
+            index.maps.push(map);
+        }
+        // ⚠ A map a pack's copy stands in for streams no more and still names the bounds of its
+        // place: the packs carry the maps of a part of the world and none of its collision.
+        let once_winner = winners(&listed_maps);
+        for &((_, _, a, r), logical) in &listed_maps {
+            let leaf = leaf_and_stem(logical).0;
+            if !map_winner.contains_key(&leaf) && once_winner.get(&leaf) == Some(&(a, r)) {
+                index.taken_over.push(map_of(a, r));
+            }
         }
         for &((_, _, a, r), _) in &type_files {
             let row = &archives[a].type_files[r];
@@ -744,6 +844,7 @@ impl WorldIndex {
                     asset_name: archetype.asset_name,
                     drawable_dictionary: archetype.drawable_dictionary,
                     texture_dictionary: archetype.texture_dictionary,
+                    time_flags: archetype.time_flags,
                 };
                 if let Some(earlier) = index.archetypes.insert(archetype.name, declared) {
                     index.redefined += 1;
@@ -803,6 +904,7 @@ impl WorldIndex {
             index.state_groups.add_map_flags(map.hash, map.flags);
         }
         index.archives = archives;
+        index.switching = switching;
         index.carry();
         index
     }
@@ -826,7 +928,7 @@ impl WorldIndex {
                 carry(bound, interior, Via::ManifestInterior);
             }
         }
-        for map in &self.maps {
+        for map in self.maps.iter().chain(&self.taken_over) {
             for found in self.stem_bounds_of(map) {
                 carry(found.name, map.hash, found.via);
             }
@@ -954,9 +1056,10 @@ impl WorldIndex {
         (self.archives.get(root)).map_or("", |rows| rows.archive.device.as_str())
     }
 
-    /// Every drawable, fragment, drawable dictionary and texture dictionary the archives list, as the root archive that lists it and its logical path, in the mount's order: the last copy of a leaf is the one the mount would load.
+    /// Every drawable, fragment, drawable dictionary and texture dictionary the archives list that the game holds, as the root archive that lists it and its logical path, in the mount's order: the last copy of a leaf is the one the mount would load.
     pub fn files(&self) -> Vec<(usize, &str)> {
-        let files = ranked(&self.archives, &self.patches, |rows| {
+        let mount = (&self.patches[..], &self.switching);
+        let files = ranked(&self.archives, mount, |rows| {
             rows.files.iter().map(String::as_str).collect()
         });
         (files.into_iter())

@@ -1,7 +1,8 @@
 //! What GTA V's world states that no rule of the kit asks and no comparison with the forest
 //! sees: a map's gate by the weather, a drawable as the model its file states, the pieces of a
 //! bound a box holds, a placement row, the link of an interior's entity, an instance's sphere,
-//! and a pack the title update patches.
+//! a pack the title update patches, the hours of a time archetype, and the one copy of a map
+//! the change sets of the packs leave in the game.
 
 mod compare;
 mod forest_fixture;
@@ -31,7 +32,10 @@ use or_world_gta5::{MountedWorld, WorldIndex};
 use forest_fixture::{
     arch, ent, install, manifest_bytes, map_around, map_file, types_file, Arch, Ent, Files, MapOf,
 };
-use world_fixture::{cube, dlc_list_bytes, hash, mount, mount_all, write_archive, write_pack};
+use world_fixture::{
+    cube, dlc_list_bytes, hash, mount, mount_all, mount_in, write_archive, write_pack,
+    write_pack_of,
+};
 
 /// The world of the install at `root` with no DLC, its index through the kept file under `scratch`, and the index `world_index` builds of the same mount by itself.
 fn opened(root: &Path, scratch: &Path) -> (Arc<Gta5World>, Arc<Index>, WorldIndex) {
@@ -671,4 +675,400 @@ fn a_kept_key_file_that_is_absent_and_an_executable_that_holds_no_key_are_refuse
     let said = refused(Keys::Executable(&empty));
     assert!(said.contains("empty.exe") && said != "it opened", "{said}");
     assert_eq!(refused(Keys::None), "it opened");
+}
+
+/// The archetypes the driver draws from `eye` in the hour `hour`, every model ready, lowest name first.
+fn drawn_at(world: &Arc<Gta5World>, index: &Arc<Index>, eye: Vec3, hour: f32) -> Vec<u32> {
+    let install: Arc<dyn WorldInstall> = world.clone();
+    let mut driver = Driver::new(install, Arc::clone(index));
+    let (view, at) = (View::at(eye, 1.0), Moment { hour, weather: 0 });
+    driver.stream(&view, &at, &Switched::default(), None, usize::MAX);
+    let selected = driver.select(&view, &at, &|_| NodeState::Ready);
+    let of = &selected.instances;
+    let mut names: Vec<u32> = (0..of.len()).map(|at| of.words[at * of.width()]).collect();
+    names.sort_unstable();
+    names
+}
+
+#[test]
+fn an_instance_of_a_time_archetype_draws_in_the_hours_its_type_file_states_and_in_no_other() {
+    let night = hand_built::NIGHT_HOURS;
+    let day = EVERY_HOUR & !night;
+    let timed = |name, lod_dist, hours| Arch {
+        hours: Some(hours),
+        ..arch(name, lod_dist)
+    };
+    let types = [
+        timed("tower_day", 400.0, day),
+        // Bit 24 says how the game swaps it and is no hour.
+        timed("tower_night", 400.0, night | 1 << 24),
+        timed("sign_far", 300.0, night),
+        arch("sign", 60.0),
+        arch("bench", 80.0),
+    ];
+    let map = map_around(
+        cube([-50.0; 3], 100.0),
+        vec![
+            ent("tower_day", [0.0, 0.0, 0.0]),
+            ent("tower_night", [0.0, 0.0, 0.0]),
+            ent("bench", [5.0, 0.0, 0.0]),
+            Ent {
+                lod_dist: 300.0,
+                child_lod_dist: 60.0,
+                level: forest_fixture::LOD,
+                num_children: 1,
+                ..ent("sign_far", [20.0, 0.0, 0.0])
+            },
+            Ent {
+                lod_dist: 60.0,
+                parent: Some((3, false)),
+                ..ent("sign", [20.0, 0.0, 0.0])
+            },
+        ],
+    );
+    let files: Files = vec![map_file("m_towers", &map), types_file("towers", &types)];
+    let dir = install(&[("x64a.rpf", files)]);
+    let scratch = tempfile::tempdir().expect("a scratch folder");
+    let (world, index, reference) = opened(dir.path(), scratch.path());
+    let linked = index.title::<Linked>().expect("a GTA V link");
+    let hours = |name: &str| linked.world.archetype(hash(name)).map(|row| row.hours());
+    assert_eq!(hours("tower_day"), Some(day));
+    assert_eq!(hours("tower_night"), Some(night));
+    assert_eq!(hours("bench"), Some(EVERY_HOUR));
+    let named = |names: &[&str]| {
+        let mut names: Vec<u32> = names.iter().map(|name| hash(name)).collect();
+        names.sort_unstable();
+        names
+    };
+    let (near, far) = (Vec3::new(0.0, 0.0, 1.0), Vec3::new(150.0, 0.0, 0.0));
+    // The last hour of the night, the first of the day, the last of the day and the first of the night.
+    let asked: [(Vec3, u8, &[&str]); 8] = [
+        (near, 12, &["tower_day", "bench", "sign"]),
+        (near, 0, &["tower_night", "bench", "sign"]),
+        (near, 5, &["tower_night", "bench", "sign"]),
+        (near, 6, &["tower_day", "bench", "sign"]),
+        (near, 19, &["tower_day", "bench", "sign"]),
+        (near, 20, &["tower_night", "bench", "sign"]),
+        // From afar the far model of the sign draws at night, and by day nothing stands for the sign.
+        (far, 12, &["tower_day"]),
+        (far, 22, &["tower_night", "sign_far"]),
+    ];
+    for (eye, hour, draws) in asked {
+        assert_eq!(
+            drawn_at(&world, &index, eye, f32::from(hour) + 0.5),
+            named(draws),
+            "at {eye}, {hour} h"
+        );
+        // And the forest's own loop selects the same.
+        let drawn = compare::compared(&world, &index, &reference, eye, (hour, "CLEAR"));
+        assert_eq!(drawn, Ok(draws.len()), "at {eye}, {hour} h");
+    }
+}
+
+/// The archive of the town's maps, as the base game and each pack hold their copy of it.
+const TOWN: &str = "levels/town.rpf";
+/// The map that places the shop's interior, which a change set invalidates by its name.
+const SHOP: &str = "town_interior_v_shop_milo_";
+
+/// A pack's content that registers its copy of the town's archive, off, with the change set `set` that turns it on, after invalidating the base game's where `takes_over`.
+fn town_content(pack: &str, set: &str, takes_over: bool) -> or_title::ContentXml {
+    use or_title::dlc::{ContentChangeSet, MapChangeSet};
+    let own = format!("dlc_{pack}:/%PLATFORM%/{TOWN}");
+    let base = format!("platform:/{TOWN}");
+    let registered = or_title::DataFileEntry {
+        filename: own.clone(),
+        file_type: "RPF_FILE".into(),
+        disabled: true,
+        ..Default::default()
+    };
+    let change = match takes_over {
+        true => ContentChangeSet {
+            name: set.into(),
+            map_change_set_data: vec![MapChangeSet {
+                associated_map: "the_level".into(),
+                files_to_invalidate: vec![base.into(), format!("{SHOP}.interior").into()],
+                files_to_enable: vec![own.into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        },
+        false => ContentChangeSet {
+            name: set.into(),
+            files_to_enable: vec![own.into()],
+            ..Default::default()
+        },
+    };
+    or_title::ContentXml {
+        data_files: vec![registered],
+        content_change_sets: vec![change],
+        ..Default::default()
+    }
+}
+
+/// `files` as an archive's writer takes them.
+fn borrowed(files: &Files) -> Vec<(&str, Vec<u8>)> {
+    let each = files.iter();
+    each.map(|(path, bytes)| (path.as_str(), bytes.clone()))
+        .collect()
+}
+
+/// An install whose town is placed by the base game, by a patch of it, by two packs that each take it over, the second after the first, and by a pack that mounts last and patches it from its start; the first pack registers one copy nowhere, and the title update patches its map and the second pack's setup.
+// The bench at the origin is in every copy, so every copy that streams draws it once more.
+fn install_of_a_town_two_packs_take_over() -> tempfile::TempDir {
+    use or_title::{ExtraTitleUpdateData, TitleUpdateMount};
+
+    let dir = tempfile::tempdir().expect("a scratch folder");
+    let root = dir.path();
+    let list = dlc_list_bytes(&["patch", "heist", "flats", "late"]);
+    write_archive(root, "common.rpf", &[("data/dlclist.xml", list)]);
+    let town = |more: &[(&'static str, f32)]| {
+        let mut entities = vec![ent("bench", [0.0; 3]), ent("lamp", [10.0, 0.0, 0.0])];
+        entities.extend(more.iter().map(|(name, x)| ent(name, [*x, 0.0, 0.0])));
+        map_around(cube([-50.0; 3], 100.0), entities)
+    };
+    let in_town = |name: &str, map: &MapOf| {
+        let (_, bytes) = map_file(name, map);
+        (format!("{TOWN}/{name}.ymap"), bytes)
+    };
+    // ⚠ The crane is declared by the base game's archive alone, which alone holds its model, and placed by the packs' maps alone.
+    let (_, types) = types_file(
+        "town",
+        &[arch("bench", 80.0), arch("lamp", 80.0), arch("crane", 80.0)],
+    );
+    let far = map_around(
+        cube([1950.0, -50.0, -50.0], 100.0),
+        vec![ent("bench", [2000.0, 0.0, 0.0])],
+    );
+    // ⚠ No pack carries a copy of the stall, which a group of the game would let in, and the packs that take the town over invalidate the shop's map by its name.
+    let lone = |x: f32| {
+        map_around(
+            cube([x - 50.0, -50.0, -50.0], 100.0),
+            vec![ent("bench", [x, 0.0, 0.0])],
+        )
+    };
+    let base: Files = vec![
+        in_town("town", &town(&[])),
+        in_town("stall", &lone(3000.0)),
+        in_town(SHOP, &lone(4000.0)),
+        (format!("{TOWN}/town.ytyp"), types),
+        // A model is named and never opened, so its bytes are none of a drawable's.
+        (format!("{TOWN}/crane.ydr"), vec![0; 16]),
+        (
+            format!("{TOWN}/town_0.ybn"),
+            world_fixture::bound_bytes(cube([-50.0; 3], 100.0)),
+        ),
+        map_file("far", &far),
+    ];
+    write_archive(root, "x64a.rpf", &borrowed(&base));
+    let nested = |(path, bytes): (String, Vec<u8>)| (format!("x64/{path}"), bytes);
+    let patch: Files = vec![nested(in_town("town", &town(&[("bench", 20.0)])))];
+    write_pack_of(
+        root,
+        ("patch", 5),
+        town_content("patch", "PATCH_STREAMING", false),
+        &[("GROUP_UPDATE_STREAMING", &["PATCH_STREAMING"])],
+        borrowed(&patch),
+    );
+    let (_, left) = map_file("lr_town", &town(&[]));
+    let heist: Files = vec![
+        nested(in_town("hei_town", &town(&[("crane", 30.0)]))),
+        ("x64/levels/left.rpf/lr_town.ymap".to_owned(), left),
+    ];
+    write_pack_of(
+        root,
+        ("heist", 10),
+        town_content("heist", "HEIST_TOWN", true),
+        &[("GROUP_MAP", &["HEIST_TOWN"])],
+        borrowed(&heist),
+    );
+    let flats: Files = vec![nested(in_town(
+        "apa_town",
+        &town(&[("crane", 30.0), ("bench", 40.0)]),
+    ))];
+    // ⚠ The pack's own setup names its change set under no group: the title update's copy of the setup does.
+    write_pack_of(
+        root,
+        ("flats", 20),
+        town_content("flats", "FLATS_TOWN", true),
+        &[],
+        borrowed(&flats),
+    );
+    // ⚠ It mounts after the packs that take the town over and its change set runs before theirs: when it starts.
+    let late: Files = vec![nested(in_town("town", &town(&[("lamp", 50.0)])))];
+    write_pack_of(
+        root,
+        ("late", 30),
+        town_content("late", "LATE_STREAMING", false),
+        &[("GROUP_UPDATE_STREAMING", &["LATE_STREAMING"])],
+        borrowed(&late),
+    );
+    // The title update's copy of the first pack's map, which answers at the pack's own path.
+    let patches = |pack: &str| TitleUpdateMount {
+        device_name: format!("dlc_{pack}"),
+        path: format!("update:/dlc_patch/{pack}/"),
+    };
+    let table = ExtraTitleUpdateData {
+        mounts: vec![patches("heist"), patches("flats")],
+    };
+    let flats_setup = or_title::SetupData {
+        name_hash: "flats".into(),
+        device_name: "dlc_flats".into(),
+        dat_file: "content.xml".into(),
+        order: 20,
+        content_change_set_groups: vec![or_title::dlc::ContentChangeSetGroup {
+            name_hash: "GROUP_MAP".into(),
+            content_change_sets: vec!["FLATS_TOWN".into()],
+        }],
+        ..Default::default()
+    };
+    let (patched, bytes) = nested(in_town(
+        "hei_town",
+        &town(&[("crane", 30.0), ("crane", 60.0)]),
+    ));
+    std::fs::create_dir_all(root.join("update")).expect("mkdir");
+    write_archive(
+        root,
+        "update/update.rpf",
+        &[
+            (
+                "common/data/ExtraTitleUpdateData.meta",
+                table.to_xml().into_bytes(),
+            ),
+            (&format!("dlc_patch/heist/{patched}"), bytes),
+            (
+                "dlc_patch/flats/setup2.xml",
+                flats_setup.to_xml().into_bytes(),
+            ),
+        ],
+    );
+    dir
+}
+
+#[test]
+fn of_a_map_and_the_copies_packs_carry_of_it_the_one_the_change_sets_leave_on_streams() {
+    use or_title::MapMode;
+    use or_world::slots::OptionValue;
+    use or_world_gta5::{LEVEL, MODE, MULTIPLAYER, STORY};
+
+    let dir = install_of_a_town_two_packs_take_over();
+    let root = dir.path();
+    let names = |names: &[&str]| {
+        let mut names: Vec<u32> = names.iter().map(|name| hash(name)).collect();
+        names.sort_unstable();
+        names
+    };
+    let eye = Vec3::new(0.0, 0.0, 1.0);
+    // A mount in each mode, held to the forest's own loop over the index `world_index` builds of it.
+    let mounted: [(Option<MapMode>, &[&str], &[&str]); 3] = [
+        // The story: the last patch's copy of the base game's map, and no copy of a pack that takes the town over.
+        (
+            Some(MapMode::Story),
+            &["town", "far", "stall", SHOP],
+            &["bench", "lamp", "lamp"],
+        ),
+        // Multiplayer: the copy of the last pack to take the town over, and neither the base game's nor the first pack's; the map no pack carries a copy of is the base game's still, and the one invalidated by name is gone.
+        (
+            Some(MapMode::Multiplayer),
+            &["apa_town", "far", "stall"],
+            &["bench", "lamp", "crane", "bench"],
+        ),
+        // Every change set of every pack: what multiplayer runs, since no pack states one for the story alone.
+        (
+            None,
+            &["apa_town", "far", "stall"],
+            &["bench", "lamp", "crane", "bench"],
+        ),
+    ];
+    for (mode, maps, draws) in mounted {
+        let scratch = tempfile::tempdir().expect("a scratch folder");
+        let world = Arc::new(Gta5World::over(mount_in(root, mode), root.to_path_buf()));
+        let spec = WorldSpec::of(LEGACY, root);
+        let file = kept::file_for(scratch.path(), TITLE, &spec);
+        let install: &dyn WorldInstall = &*world;
+        let (index, _) = kept::refresh(TITLE, &spec, install, &file).expect("the index builds");
+        let index = Arc::new(index);
+        let (reference, _) = WorldIndex::build(&MountedWorld::new(world.game(), root), None);
+        let linked = index.title::<Linked>().expect("a GTA V link");
+        for stated in [&linked.world, &reference] {
+            let mut held: Vec<u32> = stated.maps().iter().map(|map| map.hash).collect();
+            held.sort_unstable();
+            assert_eq!(held, names(maps), "{mode:?}");
+        }
+        assert_eq!(
+            drawn_at(&world, &index, eye, 12.0),
+            names(draws),
+            "{mode:?}"
+        );
+        let drawn = compare::compared(&world, &index, &reference, eye, (12, "CLEAR"));
+        assert_eq!(drawn, Ok(draws.len()), "{mode:?}");
+        // An archive whose maps a pack took over gives every other file still: the type file that declares the crane, the crane's model and the town's bound.
+        assert!(linked.world.archetype(hash("crane")).is_some(), "{mode:?}");
+        let files = linked.world.files();
+        let model = format!("platform:/{TOWN}/crane.ydr");
+        assert!(
+            files.iter().any(|(_, logical)| *logical == model),
+            "{mode:?}"
+        );
+        // And the bound the base game's map names by its stem stands in the world, whichever map streams over it.
+        let carried = linked.world.bounds_at(Vec3::ZERO);
+        assert!(
+            carried.iter().any(|at| at.bound.hash == hash("town_0")),
+            "{mode:?}"
+        );
+        // And every row read is kept, whichever the game holds.
+        assert_eq!(linked.world.shadowed(), reference.shadowed());
+        assert!(linked.world.seal().ok() == reference.seal().ok());
+    }
+    // Through the title: a world that states no mode is the story's, and the options choose.
+    let config = tempfile::tempdir().expect("a folder");
+    let (cancel, progress) = (Cancel::new(), Progress::new());
+    let opening = Opening {
+        config: config.path(),
+        keys: Keys::None,
+        cancel: &cancel,
+        progress: &progress,
+    };
+    let opened = |options: Vec<_>| {
+        let spec = WorldSpec {
+            options,
+            ..WorldSpec::of(LEGACY, root)
+        };
+        let install = Gta5Title.open(&spec, &opening).expect("the world opens");
+        let file = kept::file_for(config.path(), TITLE, &spec);
+        let (index, _) = kept::refresh(TITLE, &spec, &*install, &file).expect("the index builds");
+        let mut held: Vec<u32> = index.maps().iter().map(|row| row.name as u32).collect();
+        held.sort_unstable();
+        held
+    };
+    let multiplayer = (MODE, OptionValue::Choice(MULTIPLAYER));
+    let story = names(&["town", "far", "stall", SHOP]);
+    assert_eq!(opened(Vec::new()), story);
+    assert_eq!(opened(vec![(MODE, OptionValue::Choice(STORY))]), story);
+    assert_eq!(
+        opened(vec![multiplayer.clone()]),
+        names(&["apa_town", "far", "stall"])
+    );
+    // With the mount stopped at the first pack, that pack's copy is the one left on, as the title update patches it.
+    let level = (LEVEL, OptionValue::Named("heist".to_owned()));
+    let spec = WorldSpec {
+        options: vec![level.clone(), multiplayer.clone()],
+        ..WorldSpec::of(LEGACY, root)
+    };
+    assert_eq!(
+        opened(vec![level, multiplayer]),
+        names(&["hei_town", "far", "stall"])
+    );
+    let install = Gta5Title.open(&spec, &opening).expect("the world opens");
+    let file = kept::file_for(config.path(), TITLE, &spec);
+    let (index, _) = kept::refresh(TITLE, &spec, &*install, &file).expect("the index builds");
+    let linked = index.title::<Linked>().expect("a GTA V link");
+    let patched = linked.world.map(hash("hei_town")).expect("the pack's copy");
+    assert!(
+        patched.logical.starts_with("update:/dlc_patch/heist/"),
+        "{}",
+        patched.logical
+    );
+    let mut placed = vec![(hash("bench"), 1), (hash("crane"), 2), (hash("lamp"), 1)];
+    placed.sort_unstable();
+    assert_eq!(patched.placed, placed);
 }

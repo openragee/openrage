@@ -19,7 +19,7 @@ use or_io::meta::instance::HashedString;
 use or_io::meta::{
     build_library, write_meta_binary, BinaryFormat, MetaInstance, SchemaLibrary, Value,
 };
-use or_title::vfs::{build_mounted_game, DlcCutoff};
+use or_title::vfs::{build_mounted_game, build_mounted_game_with, DlcCutoff, MountOptions};
 use or_title::{GtaInstall, MountedGame};
 
 /// The members the world index and a search of it read, and no other: a file written from this
@@ -505,17 +505,33 @@ pub fn write_pack(
     name: &str,
     order: i32,
     data_files: Vec<or_title::DataFileEntry>,
+    files: Vec<(&str, Vec<u8>)>,
+) {
+    let content = or_title::ContentXml {
+        data_files,
+        ..Default::default()
+    };
+    write_pack_of(root, (name, order), content, &[], files);
+}
+
+/// [`write_pack`] for the pack `(name, order)` with the whole of its content, change sets among it, and the groups its setup names them under, each `(group, change sets)`.
+pub fn write_pack_of(
+    root: &Path,
+    (name, order): (&str, i32),
+    content: or_title::ContentXml,
+    groups: &[(&str, &[&str])],
     mut files: Vec<(&str, Vec<u8>)>,
 ) {
+    let group = |(group, sets): &(&str, &[&str])| or_title::dlc::ContentChangeSetGroup {
+        name_hash: (*group).into(),
+        content_change_sets: sets.iter().map(|set| (*set).into()).collect(),
+    };
     let setup = or_title::SetupData {
         name_hash: name.into(),
         device_name: format!("dlc_{name}"),
         dat_file: "content.xml".into(),
         order,
-        ..Default::default()
-    };
-    let content = or_title::ContentXml {
-        data_files,
+        content_change_set_groups: groups.iter().map(group).collect(),
         ..Default::default()
     };
     files.push(("setup2.xml", setup.to_xml().into_bytes()));
@@ -536,6 +552,20 @@ pub fn mount_all(root: &Path) -> MountedGame {
         DlcCutoff::All,
     )
     .expect("the synthetic install mounts")
+}
+
+/// The install at `root`, mounted with every pack its DLC list names and the change sets `mode` runs, every one with none.
+pub fn mount_in(root: &Path, mode: Option<or_title::MapMode>) -> MountedGame {
+    let install = GtaInstall {
+        root: root.to_path_buf(),
+    };
+    let options = MountOptions {
+        mode,
+        ..MountOptions::install_only()
+    };
+    let crypto = Arc::new(NoOpCryptoProvider::new());
+    build_mounted_game_with(&install, crypto, DlcCutoff::All, options)
+        .expect("the synthetic install mounts")
 }
 
 /// The install at `root`, mounted with no DLC.
@@ -602,14 +632,52 @@ impl or_world_gta5::WorldSource for Counting<'_> {
     fn patch_of(&self, archive: usize) -> Option<String> {
         self.source.patch_of(archive)
     }
+
+    fn switching(&self) -> or_world_gta5::world_index::Switching {
+        self.source.switching()
+    }
 }
 
-/// The copy the mount would load of each file of `extension`: its lower-case stem, and the last
+/// The copy the mount would load of each file of `extension`, whatever the game holds of its archive: its lower-case stem, and the last
 /// logical path the mount lists it under, by a walk of its root archives in their order.
 ///
 /// ⚠ A file of a folder that patches a root archive lies in the title update, which is walked before every pack, and is stacked
 /// over that archive on its device: it is taken after that archive's own files and not where the update is walked.
 fn winners(game: &MountedGame, extension: &str) -> std::collections::BTreeMap<String, String> {
+    winners_where(game, extension, &|_, _| true)
+}
+
+/// [`winners`] among the files the game holds, as the change sets of the mount's packs leave its archives: a file of an archive that is off, and a map a pack's copy stands in for or a change set invalidates by name, is the copy of no name.
+// ⚠ How an archive stands and which map a copy stands in for are asked of the index's own `Switching` and `Copies`: what is held here is that the index names the last copy the game holds, by a walk that is not the index's.
+fn winners_held(game: &MountedGame, extension: &str) -> std::collections::BTreeMap<String, String> {
+    use or_world_gta5::world_index::{Copies, Switching};
+    let switching = Switching::of(game);
+    if extension != ".ymap" {
+        return winners_where(game, extension, &|_, own| switching.holds(own));
+    }
+    // Every map of an archive that is not off, by its name, with whether its archive is on.
+    let listed = std::cell::RefCell::new(Vec::new());
+    winners_where(game, extension, &|stem, own| {
+        if switching.holds(own) {
+            (listed.borrow_mut()).push((stem.to_owned(), switching.is_on(own)));
+        }
+        false
+    });
+    let listed = listed.into_inner();
+    let copies = Copies::of(listed.iter().map(|(name, on)| (name.as_str(), *on)));
+    winners_where(game, extension, &|stem, own| {
+        let on = switching.is_on(own);
+        let stays = on || !copies.stand_in_for(stem);
+        switching.holds(own) && stays && !switching.invalidates_map(stem)
+    })
+}
+
+/// [`winners`] among the files `held` takes, each asked by its stem and the path its own pack names it at.
+fn winners_where(
+    game: &MountedGame,
+    extension: &str,
+    held: &dyn Fn(&str, &str) -> bool,
+) -> std::collections::BTreeMap<String, String> {
     use std::collections::BTreeMap;
     let folders: Vec<String> = (game.roots.iter())
         .filter_map(|root| Some(root.patch.as_ref()?.to_ascii_lowercase()))
@@ -637,12 +705,21 @@ fn winners(game: &MountedGame, extension: &str) -> std::collections::BTreeMap<St
     for root in &game.roots {
         root.for_each_entry(|facts| {
             if let (None, Some((stem, logical))) = (patching(&facts.logical), named(facts)) {
-                winners.insert(stem, logical);
+                if held(&stem, &logical) {
+                    winners.insert(stem, logical);
+                }
             }
         });
         let folder = root.patch.as_ref().map(|patch| patch.to_ascii_lowercase());
-        let patched = folder.as_ref().and_then(|folder| in_a_patch.get(folder));
-        winners.extend(patched.into_iter().flatten().cloned());
+        let patched = folder
+            .as_ref()
+            .and_then(|folder| Some((folder, in_a_patch.get(folder)?)));
+        if let Some((folder, files)) = patched {
+            // A file of the folder answers at the pack's own path.
+            let own = |logical: &str| format!("{}:/{}", root.device, &logical[folder.len()..]);
+            let files = (files.iter()).filter(|(stem, logical)| held(stem, &own(logical)));
+            winners.extend(files.cloned());
+        }
     }
     winners
 }
@@ -721,14 +798,18 @@ pub fn held_to_its_mount(mount: &dyn Fn() -> MountedGame, root: &Path, file: &Pa
     let maps = (index.maps().iter()).map(|m| (m.name.as_str(), m.logical.as_str()));
     let types = (index.type_files().iter()).map(|f| (f.name.as_str(), f.logical.as_str()));
     let bounds = (index.bounds().iter()).map(|b| (b.name.as_str(), b.logical.as_str()));
-    let (listed_maps, listed_types) = (winners(&game, ".ymap"), winners(&game, ".ytyp"));
+    let (listed_maps, listed_types) = (winners_held(&game, ".ymap"), winners_held(&game, ".ytyp"));
     assert!(
         !listed_maps.is_empty() && !listed_types.is_empty(),
         "an install with no world"
     );
     same_files("map(s)", named(maps.collect()), &listed_maps);
     same_files("type file(s)", named(types.collect()), &listed_types);
-    same_files("bound(s)", named(bounds.collect()), &winners(&game, ".ybn"));
+    same_files(
+        "bound(s)",
+        named(bounds.collect()),
+        &winners_held(&game, ".ybn"),
+    );
 
     // What the index reads of a file's own archive is what the mount opens at the path the index names.
     let maps = (index.maps().iter()).map(|m| (m.archive, m.logical.as_str()));
@@ -1035,7 +1116,7 @@ pub fn stated_by_the_files(game: &MountedGame, index: &or_world_gta5::WorldIndex
     let mut stated = Stated::default();
     // Where the maps put each interior, by its archetype.
     let mut placed: HashMap<u32, Vec<glam::Vec3>> = HashMap::new();
-    let maps: Vec<(String, String)> = winners(game, ".ymap").into_iter().collect();
+    let maps: Vec<(String, String)> = winners_held(game, ".ymap").into_iter().collect();
     // A map's name, its parent and each interior it places, with where.
     let read = each(&maps, |(_, logical)| {
         let root = parsed(logical)?;
@@ -1066,7 +1147,7 @@ pub fn stated_by_the_files(game: &MountedGame, index: &or_world_gta5::WorldIndex
     // Each archetype's first declaration, and whether a later file's differs from it.
     type Declared = (Option<(glam::Vec3, glam::Vec3)>, f32);
     let mut declared: HashMap<u32, (String, Declared, bool, bool)> = HashMap::new();
-    let type_files: Vec<(String, String)> = winners(game, ".ytyp").into_iter().collect();
+    let type_files: Vec<(String, String)> = winners_held(game, ".ytyp").into_iter().collect();
     let read = each(&type_files, |(_, logical)| {
         let root = parsed(logical)?;
         let types = or_world_gta5::MapTypes::new(&root)?;

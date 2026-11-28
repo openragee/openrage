@@ -221,7 +221,7 @@ impl WorldIndexer for Gta5World {
             let what = format!("the kept rows of archive {at}");
             parts.push(Kept::unseal(sealed).map_err(|e| unread(&what, e))?);
         }
-        let world = Kept::joined(parts, &patches);
+        let world = Kept::joined(parts, &patches, self.source.switching());
         let places = (0u32..).map(MapId).zip(world.maps());
         let by_hash: HashMap<u32, MapId> = places.map(|(id, map)| (map.hash, id)).collect();
         let rows = (world.maps().iter())

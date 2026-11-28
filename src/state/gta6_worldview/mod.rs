@@ -698,22 +698,29 @@ impl Viewer {
         self.textures.is_some()
     }
 
-    /// The next texture that arrived, with the pixels asked: `None` where none of it reads, smaller than asked where nothing larger does.
+    /// Put the models and the textures that arrived in the order they are needed in, the soonest first, for a frame to take from.
+    pub fn order_reads(&self) {
+        let (models, textures) = (&self.soon.0, &self.soon.1);
+        if let Some(pool) = &self.models {
+            pool.order(|model| models.get(model).copied().unwrap_or(f32::INFINITY));
+        }
+        if let Some(pool) = &self.textures {
+            pool.order(|(key, _)| textures.get(key).copied().unwrap_or(f32::INFINITY));
+        }
+    }
+
+    /// The next texture that arrived of those [`Self::order_reads`] put in order, with the pixels asked: `None` where none of it reads, smaller than asked where nothing larger does.
     pub fn take_texture(&mut self) -> Option<(u64, u32, Option<CpuTexture>)> {
-        let soon = &self.soon.1;
-        let ((key, pixels), texture) = (self.textures.as_ref()?)
-            .take_soonest(|(key, _)| soon.get(key).copied().unwrap_or(f32::INFINITY))?;
+        let ((key, pixels), texture) = self.textures.as_ref()?.take_next()?;
         self.stale[1] += usize::from(!self.soon.1.contains_key(&key));
         let bytes = texture.as_ref().map_or(0, CpuTexture::bytes);
         self.held.fetch_sub(bytes, Ordering::Relaxed);
         Some((key, pixels, texture))
     }
 
-    /// The next model that arrived, `None` where it did not read.
+    /// The next model that arrived of those [`Self::order_reads`] put in order, `None` where it did not read.
     pub fn take_model(&mut self) -> Option<(ModelRef, Option<CpuModel>)> {
-        let soon = &self.soon.0;
-        let (model, read) = (self.models.as_ref()?)
-            .take_soonest(|model| soon.get(model).copied().unwrap_or(f32::INFINITY))?;
+        let (model, read) = self.models.as_ref()?.take_next()?;
         self.stale[0] += usize::from(!self.soon.0.contains_key(&model));
         let bytes = read.as_ref().map_or(0, CpuModel::bytes);
         self.held.fetch_sub(bytes, Ordering::Relaxed);

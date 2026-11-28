@@ -311,6 +311,7 @@ impl RenderBridge {
         let (time, more) = budget::taking(world.was.map(|(then, _)| now.duration_since(then)));
         world.was = Some((now, eye));
 
+        viewer.order_reads();
         // The textures first, for half the time: one completes a model already on the device, where a model asks for more.
         let taking = Instant::now();
         let mut uploaded = 0u64;

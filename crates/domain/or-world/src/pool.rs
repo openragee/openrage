@@ -135,14 +135,27 @@ impl<Q: Copy + Eq + Hash + Send + 'static, A: Default + Send + 'static> Pool<Q, 
     }
 
     /// The answer that arrived whose request `soon` says is needed first, the least soonest.
-    // ponytail: every answer waiting is looked at on each take; a heap if a backlog of thousands shows in the frame.
     pub fn take_soonest(&self, soon: impl Fn(&Q) -> f32) -> Option<(Q, A)> {
+        self.order(soon);
+        self.take_next()
+    }
+
+    /// Put every answer that arrived in the order `soon` says its request is needed in, for [`Self::take_next`] to take from.
+    // ⚠ Once a frame, not once a take: with thousands read and waiting, looking at each for every take cost the frame more than putting what it took on the device.
+    pub fn order(&self, soon: impl Fn(&Q) -> f32) {
         let mut arrived = self.arrived.lock().unwrap_or_else(|p| p.into_inner());
         arrived.extend(self.answers.try_iter());
-        let first = (arrived.iter().enumerate())
-            .min_by(|a, b| soon(&a.1 .0).total_cmp(&soon(&b.1 .0)))
-            .map(|(at, _)| at)?;
-        let (request, answer, weight, answered) = arrived.swap_remove(first);
+        // The soonest last, where it is taken from: the bits of a float in the order `total_cmp` puts them.
+        arrived.sort_by_cached_key(|(request, ..)| {
+            let bits = soon(request).to_bits() as i32;
+            std::cmp::Reverse(bits ^ (((bits >> 31) as u32) >> 1) as i32)
+        });
+    }
+
+    /// The first answer of the order [`Self::order`] last put them in; `None` once they are all taken, though more arrived since.
+    pub fn take_next(&self) -> Option<(Q, A)> {
+        let mut arrived = self.arrived.lock().unwrap_or_else(|p| p.into_inner());
+        let (request, answer, weight, answered) = arrived.pop()?;
         drop(arrived);
         let waited = answered.elapsed().as_secs_f32();
         let mut stats = self.waited.lock().unwrap_or_else(|p| p.into_inner());
@@ -154,9 +167,14 @@ impl<Q: Copy + Eq + Hash + Send + 'static, A: Default + Send + 'static> Pool<Q, 
         drop(stats);
         let mut queue = self.shared.queue.lock().unwrap_or_else(|p| p.into_inner());
         queue.held.remove(&request);
+        let full = queue.waiting >= self.shared.most;
         queue.waiting = queue.waiting.saturating_sub(weight);
+        // A worker waits for an ask or for room: only a take that makes room wakes one.
+        let room = full && queue.waiting < self.shared.most;
         drop(queue);
-        self.shared.woken.notify_all();
+        if room {
+            self.shared.woken.notify_all();
+        }
         Some((request, answer))
     }
 

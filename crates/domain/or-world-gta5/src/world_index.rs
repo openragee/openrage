@@ -331,6 +331,8 @@ pub struct WorldIndex {
     map_by_hash: HashMap<u32, usize>,
     /// The maps a pack's copy stands in for, of a name no map of the game has: none streams, and each names the bounds of its place.
     taken_over: Vec<Map>,
+    /// The streaming extents of [`Self::taken_over`], by each map's place there.
+    taken_tree: BoxTree,
     type_files: Vec<TypeFile>,
     type_file_by_hash: HashMap<u32, usize>,
     archetypes: HashMap<u32, Archetype>,
@@ -773,6 +775,7 @@ impl WorldIndex {
             maps: Vec::new(),
             map_by_hash: HashMap::new(),
             taken_over: Vec::new(),
+            taken_tree: BoxTree::default(),
             type_files: Vec::new(),
             type_file_by_hash: HashMap::new(),
             archetypes: HashMap::new(),
@@ -941,6 +944,10 @@ impl WorldIndex {
         self.map_tree = BoxTree::build(self.maps.iter().enumerate().filter_map(|(at, map)| {
             let (min, max) = map.streaming?;
             Some((min, max, at as u32))
+        }));
+        self.taken_tree = BoxTree::build((0u32..).zip(&self.taken_over).filter_map(|(at, map)| {
+            let (min, max) = map.streaming?;
+            Some((min, max, at))
         }));
         // ⚠ Only a bound a map group or a map's stem carries is asked by position. A `.ybn` that
         // is an archetype's own collision states its box about the model's origin, and one an
@@ -1165,11 +1172,17 @@ impl WorldIndex {
         self.carried(&self.bound_tree.in_column(x, y, radius))
     }
 
-    /// The bounds whose file states no box, carried by a map whose streaming extents come within `radius` metres of the upright line through `x` and `y`, in the mount's order.
+    /// The bounds whose file states no box, carried by a map whose streaming extents come within `radius` metres of the upright line through `x` and `y`, in the mount's order; a map a pack's copy stands in for carries its own still.
     pub fn boxless_bounds_near_column(&self, x: f32, y: f32, radius: f32) -> Vec<BoundAt<'_>> {
         let maps = self.map_tree.in_column(x, y, radius);
-        let carried = |at: &u32| self.boxless.get(&self.maps[*at as usize].hash);
-        let mut found: Vec<u32> = maps.iter().filter_map(carried).flatten().copied().collect();
+        let maps = maps.iter().map(|at| &self.maps[*at as usize]);
+        // ⚠ A map a pack's copy stands in for streams no more and carries its bounds still.
+        let taken = self.taken_tree.in_column(x, y, radius);
+        let taken = taken.iter().map(|at| &self.taken_over[*at as usize]);
+        let carried = |map: &Map| self.boxless.get(&map.hash);
+        let mut found: Vec<u32> = (maps.chain(taken).filter_map(carried).flatten())
+            .copied()
+            .collect();
         found.sort_unstable();
         found.dedup();
         self.carried(&found)

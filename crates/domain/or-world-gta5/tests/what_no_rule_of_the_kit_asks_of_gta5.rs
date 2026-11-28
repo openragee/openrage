@@ -705,6 +705,12 @@ fn an_instance_of_a_time_archetype_draws_in_the_hours_its_type_file_states_and_i
         timed("sign_far", 300.0, night),
         arch("sign", 60.0),
         arch("bench", 80.0),
+        // An interior's own entity of a time archetype.
+        timed("glow", 120.0, night),
+        Arch {
+            interior: Some(vec![ent("glow", [1.0, 0.0, 1.0])]),
+            ..arch("flat", 80.0)
+        },
     ];
     let map = map_around(
         cube([-50.0; 3], 100.0),
@@ -723,6 +729,11 @@ fn an_instance_of_a_time_archetype_draws_in_the_hours_its_type_file_states_and_i
                 lod_dist: 60.0,
                 parent: Some((3, false)),
                 ..ent("sign", [20.0, 0.0, 0.0])
+            },
+            Ent {
+                interior: true,
+                lod_dist: 80.0,
+                ..ent("flat", [10.0, 10.0, 0.0])
             },
         ],
     );
@@ -744,11 +755,11 @@ fn an_instance_of_a_time_archetype_draws_in_the_hours_its_type_file_states_and_i
     // The last hour of the night, the first of the day, the last of the day and the first of the night.
     let asked: [(Vec3, u8, &[&str]); 8] = [
         (near, 12, &["tower_day", "bench", "sign"]),
-        (near, 0, &["tower_night", "bench", "sign"]),
-        (near, 5, &["tower_night", "bench", "sign"]),
+        (near, 0, &["tower_night", "bench", "sign", "glow"]),
+        (near, 5, &["tower_night", "bench", "sign", "glow"]),
         (near, 6, &["tower_day", "bench", "sign"]),
         (near, 19, &["tower_day", "bench", "sign"]),
-        (near, 20, &["tower_night", "bench", "sign"]),
+        (near, 20, &["tower_night", "bench", "sign", "glow"]),
         // From afar the far model of the sign draws at night, and by day nothing stands for the sign.
         (far, 12, &["tower_day"]),
         (far, 22, &["tower_night", "sign_far"]),
@@ -767,6 +778,10 @@ fn an_instance_of_a_time_archetype_draws_in_the_hours_its_type_file_states_and_i
 
 /// The archive of the town's maps, as the base game and each pack hold their copy of it.
 const TOWN: &str = "levels/town.rpf";
+/// An archive of the first pack that no data file registers.
+const LEFT: &str = "levels/left.rpf";
+/// An archive the last pack registers as on.
+const OPEN: &str = "levels/open.rpf";
 /// The map that places the shop's interior, which a change set invalidates by its name.
 const SHOP: &str = "town_interior_v_shop_milo_";
 
@@ -846,9 +861,13 @@ fn install_of_a_town_two_packs_take_over() -> tempfile::TempDir {
             vec![ent("bench", [x, 0.0, 0.0])],
         )
     };
+    let stall = MapOf {
+        flags: NOT_BY_DEFAULT,
+        ..lone(3000.0)
+    };
     let base: Files = vec![
         in_town("town", &town(&[])),
-        in_town("stall", &lone(3000.0)),
+        in_town("stall", &stall),
         in_town(SHOP, &lone(4000.0)),
         (format!("{TOWN}/town.ytyp"), types),
         // A model is named and never opened, so its bytes are none of a drawable's.
@@ -857,6 +876,8 @@ fn install_of_a_town_two_packs_take_over() -> tempfile::TempDir {
             format!("{TOWN}/town_0.ybn"),
             world_fixture::bound_bytes(cube([-50.0; 3], 100.0)),
         ),
+        // A file that states no box, which is asked wherever the map its stem names stands.
+        (format!("{TOWN}/town_1.ybn"), vec![0; 16]),
         map_file("far", &far),
     ];
     write_archive(root, "x64a.rpf", &borrowed(&base));
@@ -870,9 +891,22 @@ fn install_of_a_town_two_packs_take_over() -> tempfile::TempDir {
         borrowed(&patch),
     );
     let (_, left) = map_file("lr_town", &town(&[]));
+    // ⚠ The archive no data file registers holds a file of every kind the index reads, and the game holds none of them.
+    let (_, ghost) = types_file("left", &[arch("ghost", 80.0)]);
+    let in_left = |leaf: &str, bytes: Vec<u8>| (format!("x64/{LEFT}/{leaf}"), bytes);
     let heist: Files = vec![
         nested(in_town("hei_town", &town(&[("crane", 30.0)]))),
-        ("x64/levels/left.rpf/lr_town.ymap".to_owned(), left),
+        in_left("lr_town.ymap", left),
+        in_left("left.ytyp", ghost),
+        in_left("ghost.ydr", vec![0; 16]),
+        in_left(
+            "left_0.ybn",
+            world_fixture::bound_bytes(cube([-50.0; 3], 100.0)),
+        ),
+        in_left(
+            "_manifest.ymf",
+            manifest_bytes(&[("stall", flags::WEATHER, 0, &["RAIN"])]),
+        ),
     ];
     write_pack_of(
         root,
@@ -894,11 +928,23 @@ fn install_of_a_town_two_packs_take_over() -> tempfile::TempDir {
         borrowed(&flats),
     );
     // ⚠ It mounts after the packs that take the town over and its change set runs before theirs: when it starts.
-    let late: Files = vec![nested(in_town("town", &town(&[("lamp", 50.0)])))];
+    let (_, open) = map_file("open", &lone(6000.0));
+    let late: Files = vec![
+        nested(in_town("town", &town(&[("lamp", 50.0)]))),
+        (format!("x64/{OPEN}/open.ymap"), open),
+    ];
+    // ⚠ A second archive it registers on from the first, which no change set names.
+    let mut content = town_content("late", "LATE_STREAMING", false);
+    content.data_files.push(or_title::DataFileEntry {
+        filename: format!("dlc_late:/%PLATFORM%/{OPEN}"),
+        file_type: "RPF_FILE".into(),
+        disabled: false,
+        ..Default::default()
+    });
     write_pack_of(
         root,
         ("late", 30),
-        town_content("late", "LATE_STREAMING", false),
+        content,
         &[("GROUP_UPDATE_STREAMING", &["LATE_STREAMING"])],
         borrowed(&late),
     );
@@ -925,6 +971,8 @@ fn install_of_a_town_two_packs_take_over() -> tempfile::TempDir {
         "hei_town",
         &town(&[("crane", 30.0), ("crane", 60.0)]),
     ));
+    // ⚠ An archive nested in the title update itself, which no data file registers and the game holds: the update is no pack.
+    let (_, updated) = map_file("upd", &lone(5000.0));
     std::fs::create_dir_all(root.join("update")).expect("mkdir");
     write_archive(
         root,
@@ -935,6 +983,12 @@ fn install_of_a_town_two_packs_take_over() -> tempfile::TempDir {
                 table.to_xml().into_bytes(),
             ),
             (&format!("dlc_patch/heist/{patched}"), bytes),
+            ("x64/levels/extra.rpf/upd.ymap", updated),
+            // With a content of its own the title update stands among the mount's packs.
+            (
+                "content.xml",
+                or_title::ContentXml::default().to_xml().into_bytes(),
+            ),
             (
                 "dlc_patch/flats/setup2.xml",
                 flats_setup.to_xml().into_bytes(),
@@ -963,19 +1017,19 @@ fn of_a_map_and_the_copies_packs_carry_of_it_the_one_the_change_sets_leave_on_st
         // The story: the last patch's copy of the base game's map, and no copy of a pack that takes the town over.
         (
             Some(MapMode::Story),
-            &["town", "far", "stall", SHOP],
+            &["town", "far", "stall", SHOP, "upd", "open"],
             &["bench", "lamp", "lamp"],
         ),
         // Multiplayer: the copy of the last pack to take the town over, and neither the base game's nor the first pack's; the map no pack carries a copy of is the base game's still, and the one invalidated by name is gone.
         (
             Some(MapMode::Multiplayer),
-            &["apa_town", "far", "stall"],
+            &["apa_town", "far", "stall", "upd", "open"],
             &["bench", "lamp", "crane", "bench"],
         ),
         // Every change set of every pack: what multiplayer runs, since no pack states one for the story alone.
         (
             None,
-            &["apa_town", "far", "stall"],
+            &["apa_town", "far", "stall", "upd", "open"],
             &["bench", "lamp", "crane", "bench"],
         ),
     ];
@@ -1009,10 +1063,25 @@ fn of_a_map_and_the_copies_packs_carry_of_it_the_one_the_change_sets_leave_on_st
             files.iter().any(|(_, logical)| *logical == model),
             "{mode:?}"
         );
+        // An archive that is off gives no file: no type file, no model, no bound, and no manifest to let the stall in under a weather.
+        assert!(linked.world.archetype(hash("ghost")).is_none(), "{mode:?}");
+        assert!(linked.world.type_file(hash("left")).is_none(), "{mode:?}");
+        assert!(linked.world.bound(hash("left_0")).is_none(), "{mode:?}");
+        let off = format!("dlc_heist:/x64/{LEFT}/");
+        let of_left = (files.iter()).filter(|(_, logical)| logical.starts_with(&off));
+        assert_eq!(of_left.count(), 0, "{mode:?}");
+        let stall = index.named(u64::from(hash("stall"))).expect("a row");
+        let gate = &index.map(stall).expect("a row").gate;
+        assert!(matches!(gate, Gate::Held { .. }), "{mode:?}: {gate:?}");
         // And the bound the base game's map names by its stem stands in the world, whichever map streams over it.
         let carried = linked.world.bounds_at(Vec3::ZERO);
         assert!(
             carried.iter().any(|at| at.bound.hash == hash("town_0")),
+            "{mode:?}"
+        );
+        let boxless = linked.world.boxless_bounds_near_column(0.0, 0.0, 0.0);
+        assert!(
+            boxless.iter().any(|at| at.bound.hash == hash("town_1")),
             "{mode:?}"
         );
         // And every row read is kept, whichever the game holds.
@@ -1041,12 +1110,12 @@ fn of_a_map_and_the_copies_packs_carry_of_it_the_one_the_change_sets_leave_on_st
         held
     };
     let multiplayer = (MODE, OptionValue::Choice(MULTIPLAYER));
-    let story = names(&["town", "far", "stall", SHOP]);
+    let story = names(&["town", "far", "stall", SHOP, "upd", "open"]);
     assert_eq!(opened(Vec::new()), story);
     assert_eq!(opened(vec![(MODE, OptionValue::Choice(STORY))]), story);
     assert_eq!(
         opened(vec![multiplayer.clone()]),
-        names(&["apa_town", "far", "stall"])
+        names(&["apa_town", "far", "stall", "upd", "open"])
     );
     // With the mount stopped at the first pack, that pack's copy is the one left on, as the title update patches it.
     let level = (LEVEL, OptionValue::Named("heist".to_owned()));
@@ -1056,7 +1125,7 @@ fn of_a_map_and_the_copies_packs_carry_of_it_the_one_the_change_sets_leave_on_st
     };
     assert_eq!(
         opened(vec![level, multiplayer]),
-        names(&["hei_town", "far", "stall"])
+        names(&["hei_town", "far", "stall", "upd"])
     );
     let install = Gta5Title.open(&spec, &opening).expect("the world opens");
     let file = kept::file_for(config.path(), TITLE, &spec);

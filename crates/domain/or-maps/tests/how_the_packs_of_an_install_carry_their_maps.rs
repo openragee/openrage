@@ -33,19 +33,24 @@ fn a_pack_keeps_its_maps_in_an_archive_of_the_level_stated_as_map_data_and_asks_
     // ⚠ The pattern the layout of a story pack is built from, with no exception; among it, what keeps the cell of a singleplayer DLC
     // locked for maps: no pack turns an archive of maps on when it starts, or for the story.
     assert_eq!(departures(f), Vec::<&str>::new());
-    // Who turns an archive of maps on: a compat pack from the map group of multiplayer, a level pack from the group its update
-    // streams from, and a few from a change set no group names.
+    // Who turns an archive of maps on: a compat pack from the map group of multiplayer, and a level pack or a paid pack from the
+    // group its update streams from.
+    // ⚠ The groups are those of the title update's copy of a pack's setup where it holds one: read from the pack's own setup, the
+    // change sets of a paid pack that turn its archives of maps on are named by no group.
+    let mut as_an_update = Vec::new();
     for (by, kind) in f.turned_on_in.keys() {
-        let expected = match by {
-            by if by.starts_with(FOR_MULTIPLAYER) => SetupContentType::CompatPack,
-            by if by.starts_with(AS_AN_UPDATE) => SetupContentType::LevelPack,
-            by => {
-                assert!(by.starts_with("no group"), "{by}");
-                continue;
+        match by {
+            by if by.starts_with(FOR_MULTIPLAYER) => {
+                assert_eq!(*kind, kind_of(SetupContentType::CompatPack), "{by}");
             }
-        };
-        assert_eq!(*kind, kind_of(expected), "{by}");
+            by if by.starts_with(AS_AN_UPDATE) => as_an_update.push(kind.clone()),
+            by => assert!(by.starts_with("no group"), "{by}"),
+        }
     }
+    as_an_update.sort();
+    as_an_update.dedup();
+    let update_kinds = [SetupContentType::LevelPack, SetupContentType::PaidPack].map(kind_of);
+    assert_eq!(as_an_update, update_kinds, "{AS_AN_UPDATE}");
     // Some archives of maps sit in the folder of the level directly, which is where a build writes its own.
     assert!(f.depth.get(&0).copied().unwrap_or(0) > 0);
     // A model and a map share an archive in few of them, and a type file asked for is under the props folder in most: the two

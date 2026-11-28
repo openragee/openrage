@@ -288,8 +288,11 @@ mod tests {
 
     #[test]
     fn an_archive_of_a_pack_that_no_data_file_registers_is_not_held_and_one_of_the_base_game_is() {
-        let switching = two_packs();
+        let mut switching = two_packs();
         assert!(!switching.holds("dlc_first:/x64/levels/left.rpf/left.ymap"));
+        // The first statement of an archive stands: one registered off is not turned on by being registered again.
+        switching.register(FIRST, true);
+        assert_eq!(switching, two_packs());
         // A file of the pack's own archive, in no nested one, and a nested archive of a device that is no pack's.
         assert!(switching.is_on("dlc_first:/content.xml"));
         assert!(switching.is_on("platform:/levels/left.rpf/left.ymap"));

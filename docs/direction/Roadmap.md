@@ -10161,9 +10161,9 @@ and writing nothing to the install
 (`the_doors_of_a_map_file_of_an_install_are_listed_as_those_of_the_same_map_in_a_project`, on
 installs built by hand).
 A dozen map files of each install, spread by name, were listed with every type file read
-(`the_doors_of_maps_of_an_install_are_listed_from_the_command_line`, 2026-11-26): 12 of 11076 on
-Legacy, 834 entities and 2 doors, both by the extension; 12 of 11052 on Enhanced, 1180 entities
-and 8 doors, all by name.
+(`the_doors_of_maps_of_an_install_are_listed_from_the_command_line`, 2026-11-29, of the maps the
+game holds once the change sets of its packs have run): 12 of 5822 on Legacy, 1979 entities and
+5 doors, all by name; 12 of 5839 on Enhanced, 423 entities and no door.
 
 Left: the door tuning and its zone; a door that opens in the view; the fitted replacement; an
 interior's entity sets; the two rules that need the game; an arc held against the game's

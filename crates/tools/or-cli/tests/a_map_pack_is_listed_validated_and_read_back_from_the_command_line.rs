@@ -733,15 +733,39 @@ fn the_doors_of_maps_of_an_install_are_listed_from_the_command_line() {
         or_test_support::skip_install(WHAT, format!("{} does not mount", root.display()));
         return;
     };
-    // The last path the mount lists of each map file. ⚠ Where a title update patches a pack's file, that is the pack's own path,
-    // which answers the patched copy, and the world index lists that copy at its own path.
-    let mut winners: BTreeMap<String, String> = BTreeMap::new();
+    // The last path the mount lists of each map file the game holds. ⚠ A file of the folder that patches a pack lies in the title
+    // update and answers at the pack's own path, where the pack's own archive lists it again: it is asked at that path.
+    // ⚠ A map of an archive no change set turns on, one a pack's copy stands in for and one a change set invalidates by name is no map
+    // of the game, and the command refuses it by name: which those are is asked of the index's own `Switching` and `Copies`, and the
+    // walk is this test's.
+    use or_world_gta5::world_index::{Copies, Switching};
+    let switching = Switching::of(&game);
+    let patches: Vec<(String, &str)> = (game.roots.iter())
+        .filter_map(|root| Some((root.patch.as_ref()?.to_ascii_lowercase(), &*root.device)))
+        .collect();
+    let own = |logical: &str| {
+        let lower = logical.to_ascii_lowercase();
+        let patched = patches.iter().find(|(folder, _)| lower.starts_with(folder));
+        match patched {
+            Some((folder, device)) => format!("{device}:/{}", &logical[folder.len()..]),
+            None => logical.to_string(),
+        }
+    };
+    let mut listed: Vec<(String, String, bool)> = Vec::new();
     game.for_each_file(|logical, _, leaf| {
-        let leaf = leaf.to_ascii_lowercase();
-        if leaf.ends_with(".ymap") {
-            winners.insert(leaf, logical.to_string());
+        let (leaf, logical) = (leaf.to_ascii_lowercase(), own(logical));
+        if let (Some(name), true) = (leaf.strip_suffix(".ymap"), switching.holds(&logical)) {
+            let on = switching.is_on(&logical);
+            listed.push((name.to_string(), logical, on));
         }
     });
+    let copies = Copies::of(listed.iter().map(|(name, _, on)| (name.as_str(), *on)));
+    let mut winners: BTreeMap<String, String> = BTreeMap::new();
+    for (name, logical, on) in &listed {
+        if !switching.invalidates_map(name) && (*on || !copies.stand_in_for(name)) {
+            winners.insert(format!("{name}.ymap"), logical.clone());
+        }
+    }
     assert!(!winners.is_empty(), "the mount lists no map file");
     let every = (winners.len() / MAPS_LISTED).max(1);
     let sampled: Vec<&String> = (winners.values().step_by(every))

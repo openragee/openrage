@@ -73,7 +73,11 @@ an archetype names, is held by
 What the packs of the two installs state, as `how_the_packs_of_an_install_carry_their_maps`
 counted it on 2026-11-25, and again on 2026-11-26 with each pack counted once: the mount of the
 Enhanced install lists one pack twice, which holds no map file, so only its count of packs moved,
-from 103:
+from 103. The four rows of what turns an archive or a request on were counted again on
+2026-11-29, since the mount takes the groups of a pack from the title update's copy of its
+setup where it holds one; read from the packs' own setups, 99 and 103 archives were turned on
+by `GROUP_MAP`, 9 and 9 by a change set no group names, and 14 and 14 requests by
+`GROUP_UPDATE_STREAMING` with 1 and 1 by no group:
 
 | What | Legacy | Enhanced |
 |---|---|---|
@@ -84,9 +88,9 @@ from 103:
 | Of those, registered as an overlay | 44 | 44 |
 | Not registered, and of those at a path the base game holds an archive at too | 19, 17 | 18, 17 |
 | Holding a type file, a manifest, a model or a texture dictionary, a bound | 90, 112, 10, 10 | 94, 113, 10, 9 |
-| Turned on by `GROUP_MAP` through the list of a map, each in a compat pack | 99 | 103 |
-| Turned on by `GROUP_UPDATE_STREAMING`, each in a level pack | 34 | 34 |
-| Turned on by a change set no group names | 9 | 9 |
+| Turned on by `GROUP_MAP` through the list of a map, each in a compat pack | 100 | 104 |
+| Turned on by `GROUP_UPDATE_STREAMING`, in a level pack and in a paid pack | 34, 8 | 34, 8 |
+| Turned on by a change set no group names | 0 | 0 |
 | Turned on by `GROUP_STARTUP` or by `GROUP_MAP_SP` | 0 | 0 |
 | Registrations stating map data of an archive that holds no map file | 52 | 94 |
 | Manifests in the packs, every one `_manifest.ymf` at the top of a nested archive | 906 | 970 |
@@ -97,7 +101,7 @@ from 103:
 | Of those, under `x64/levels/gta5/props` | 517 | 522 |
 | Requests that are not persistent, and persistent | 476, 49 | 481, 49 |
 | Archives of a request, each registered disabled and persistent, and those of them registered as an overlay | 525, 8 | 530, 8 |
-| Request and archive turned on by `GROUP_STARTUP`, by `GROUP_UPDATE_STREAMING`, by no group | 510, 14, 1 | 515, 14, 1 |
+| Request and archive turned on by `GROUP_STARTUP`, by `GROUP_UPDATE_STREAMING`, by no group | 510, 15, 0 | 515, 15, 0 |
 | Type files asked for that a manifest names as needed too | 227 | 228 |
 | Type files that declare an interior, none of them asked for | 264 | 279 |
 | Of those in an archive with a manifest, and those it has an entry for | 212, 212 | 216, 216 |
@@ -111,8 +115,8 @@ game do for some and not for others.
 ⚠ **A content with a map is still locked, by one sentence.** A pack built here turns every file on
 from one change set of `GROUP_STARTUP`. No pack of either install turns an archive of maps on from
 that group, and no setup states `GROUP_MAP_SP`: the packs turn theirs on from `GROUP_MAP`, through
-the list of a map, from `GROUP_UPDATE_STREAMING` in a level pack, or in a few cases from a change
-set no group names. Which change set a story pack
+the list of a map, or from `GROUP_UPDATE_STREAMING` in a level pack and in a paid pack. Which
+change set a story pack
 states for its maps is therefore something no pack shows, and the cell stays locked until a pack
 that turns them on at start is seen to load in the game
 (`the_cell_of_a_singleplayer_dlc_says_yes_to_type_files_and_models_and_no_to_a_map_for_what_turns_it_on`).

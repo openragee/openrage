@@ -737,6 +737,54 @@ fn a_change_set_stated_for_multiplayer_applies_there_and_not_in_story_and_the_re
     );
 }
 
+#[test]
+fn the_groups_of_a_pack_are_those_of_the_title_updates_copy_of_its_setup_and_a_copy_that_does_not_parse_is_named(
+) {
+    let (_scratch, install) = install_with_modes();
+    let patches = [("delta", "update:/dlc_patch/delta/")];
+    // The title update's copy of the setup states one group: the change set the pack's own names under none, for the story's map.
+    let patched = SetupData {
+        content_change_set_groups: vec![group("GROUP_MAP_SP", &["DELTA_IN_NO_GROUP"])],
+        ..setup("delta", 10)
+    };
+    let patched = patched.to_xml();
+    let copy = "dlc_patch/delta/setup2.xml";
+    write_title_update_of(&install.root, &patches, &[(copy, patched.as_bytes())]);
+    let (_, left_out, unstated) = in_mode(&install, Some(MapMode::Multiplayer));
+    assert_eq!(left_out, ["DELTA_IN_NO_GROUP"]);
+    assert_eq!(
+        unstated,
+        [
+            "DELTA_AUTOGEN",
+            "DELTA_MAP",
+            "DELTA_MAP_SP",
+            "DELTA_ON_DEMAND"
+        ]
+    );
+
+    // A copy that does not parse leaves the pack's own groups standing, and the mount names it.
+    write_title_update_of(
+        &install.root,
+        &patches,
+        &[(copy, b"<SSetupData><deviceName>")],
+    );
+    let options = MountOptions {
+        mode: Some(MapMode::Multiplayer),
+        ..MountOptions::default()
+    };
+    let game = build_mounted_game_with(&install, crypto(), DlcCutoff::All, options)
+        .expect("the synthetic install mounts");
+    let said: Vec<_> = (game.diagnostics.messages().iter())
+        .filter(|d| d.key == or_title::vfs::keys::SETUP2_PARSE_FAILED)
+        .filter_map(|d| d.location.clone())
+        .collect();
+    assert_eq!(said, [format!("update:/{copy}")]);
+    let [pack] = game.packs.as_slice() else {
+        panic!("one pack mounts: {:?}", game.diagnostics.messages())
+    };
+    assert_eq!(pack.change_sets_left_out, ["DELTA_MAP_SP"]);
+}
+
 /// ⚠ The mount reads the title update's content document and not its setup, so it knows no group
 /// of the title update's change sets.
 #[test]

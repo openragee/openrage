@@ -836,12 +836,22 @@ fn mount_dlc(
         // the pack's own setup names it under no group.
         let patched_setup = etud.mount_for(&device).and_then(|base_path| {
             let sep = if base_path.ends_with('/') { "" } else { "/" };
-            let bytes = vfs.open(&format!("{base_path}{sep}setup2.xml"))?;
-            SetupData::parse(&bytes).ok()
+            let from = format!("{base_path}{sep}setup2.xml");
+            vfs.open(&from).map(|bytes| (bytes, from))
         });
-        if let Some(patched) = patched_setup {
-            d.setup.content_change_sets = patched.content_change_sets;
-            d.setup.content_change_set_groups = patched.content_change_set_groups;
+        match patched_setup.map(|(bytes, from)| (SetupData::parse(&bytes), from)) {
+            Some((Ok(patched), _)) => {
+                d.setup.content_change_sets = patched.content_change_sets;
+                d.setup.content_change_set_groups = patched.content_change_set_groups;
+            }
+            Some((Err(e), from)) => diagnostics.push(
+                Diagnostic::warning(
+                    keys::SETUP2_PARSE_FAILED,
+                    format!("the title update's setup2.xml did not parse; the pack's own groups stand: {e}"),
+                )
+                .at(from),
+            ),
+            None => {}
         }
         let content_bytes = match patched {
             Some((bytes, from)) => Some((bytes, from)),

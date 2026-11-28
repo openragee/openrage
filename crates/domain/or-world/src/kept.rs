@@ -455,7 +455,7 @@ fn rows_of(indexer: &dyn WorldIndexer, archives: &[usize]) -> Result<Vec<Section
     };
     let mut read: Vec<(usize, Result<Section, WorldError>)> = std::thread::scope(|scope| {
         let running: Vec<_> = (0..workers.min(archives.len()))
-            .map(|_| scope.spawn(&work))
+            .map(|_| scope.spawn(work))
             .collect();
         let joined = running.into_iter().map(|worker| worker.join());
         // A reader that panicked panics here, as it did when this thread read.

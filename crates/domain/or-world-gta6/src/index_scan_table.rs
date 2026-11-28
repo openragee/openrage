@@ -184,7 +184,7 @@ pub(super) fn scan_by_table(
             let mut shard = Shard::default();
             for leaf in *run {
                 match leaf.kind {
-                    // ⚠ A model's row is named by the word its body states, measured on every sampled drawable and fragment of both kinds: its bytes, most of an archive, are never read.
+                    // ⚠ A model's row is named by the word its body states, which the test over an install holds for every drawable and fragment of its level: its bytes, most of an archive, are never read.
                     DRAWABLE | FRAGMENT => shard.models.push((leaf.word, leaf.offset)),
                     _ => match reader.read(leaf.offset, BODY_LIMIT) {
                         Ok((find, bytes)) => shard.take(&find, &bytes),

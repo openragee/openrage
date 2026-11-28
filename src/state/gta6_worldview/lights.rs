@@ -33,6 +33,8 @@ pub use super::lights_frame::MOST;
 
 /// The bytes a map body is read to.
 const BODY_LIMIT: u64 = 256 << 20;
+/// The longest the lamps of maps that came wait for the maps still being read, before they are made.
+const RELAMP_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
 /// How far the camera moves before the wanted maps are worked out again, in metres.
 const RELOOK: f32 = 8.0;
 /// How far from the camera a map's entities may lie for their own lights to be read, in metres.
@@ -217,6 +219,8 @@ pub struct Lights {
     /// The maps the camera wants the lights of, by name, with their distance.
     wanted: HashMap<u32, f32>,
     looked_at: Option<Vec3>,
+    /// When the first map came or went whose lamps are not made yet.
+    stale: Option<std::time::Instant>,
     drawn: usize,
     /// What of the world is switched on, as the streamer is told it.
     enabled: Enabled,
@@ -324,6 +328,7 @@ impl Lights {
             loaded: HashMap::new(),
             wanted: HashMap::new(),
             looked_at: None,
+            stale: None,
             drawn: 0,
             enabled: Enabled::default(),
             reach: LodReach::default(),
@@ -370,7 +375,7 @@ impl Lights {
         self.corona_reach = Some(reach);
     }
 
-    /// Ask for the lights of the maps within reach of `eye` and take in those read since; whether any came or went.
+    /// Ask for the lights of the maps within reach of `eye` and take in those read since; whether the lamps were made again for what came or went.
     pub fn look(&mut self, eye: Vec3) -> bool {
         let mut changed = false;
         for (name, read) in self.readers.take(|| true) {
@@ -381,9 +386,13 @@ impl Lights {
                 changed = true;
             }
         }
-        if changed || self.looked_at.is_none_or(|at| at.distance(eye) >= RELOOK) {
+        // The wanted maps follow the camera and what is switched on, never what was read.
+        let moved = self.looked_at.is_none_or(|at| at.distance(eye) >= RELOOK);
+        if moved {
             self.looked_at = Some(eye);
             self.rewant(eye);
+        }
+        if changed || moved {
             let before = self.loaded.len();
             self.loaded.retain(|name, _| self.wanted.contains_key(name));
             changed |= self.loaded.len() != before;
@@ -393,10 +402,18 @@ impl Lights {
                 .collect();
             self.readers.want(asked);
         }
+        // ⚠ Made once for the maps that come together: made at each map's arrival, a camera in flight made every lamp again every frame.
+        let now = or_transport::clock::now();
         if changed {
+            self.stale.get_or_insert(now);
+        }
+        let due = (self.stale)
+            .is_some_and(|since| self.waiting() == 0 || now.duration_since(since) >= RELAMP_EVERY);
+        if due {
+            self.stale = None;
             self.relamp();
         }
-        changed
+        due
     }
 
     /// Make the lamps of the maps loaded again.

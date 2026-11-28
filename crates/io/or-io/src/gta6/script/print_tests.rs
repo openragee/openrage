@@ -2792,6 +2792,48 @@ fn a_number_whose_bits_are_a_likely_float_is_written_as_the_float_where_it_stand
 }
 
 #[test]
+fn a_calls_result_of_no_proved_kind_is_tested_bare_in_32_bits_and_against_a_long_whole() {
+    let (head, names) = (head(), Names::default());
+    let written = |cx: &Context<'_>, e: &Expr| {
+        let mut out = String::new();
+        Writer::in_context(&mut out, cx, &head).expr(e, 0)
+    };
+    let got = || native("GET", vec![Expr::Var(Var::Param(0))]);
+    let narrow = |op: BinOp| Expr::Binary {
+        op,
+        at: Kind::U32,
+        l: Box::new(Expr::cast(Scalar::U32, got())),
+        r: Box::new(int(0)),
+    };
+    let whole = Expr::Binary {
+        op: BinOp::Ne,
+        at: Kind::U64,
+        l: Box::new(got()),
+        r: Box::new(int(0)),
+    };
+    let cx = at(&names, Level::Source);
+    assert_eq!(written(&cx, &narrow(BinOp::Ne)), "DEMO.GET(p0) != 0");
+    assert_eq!(written(&cx, &narrow(BinOp::Eq)), "DEMO.GET(p0) == 0");
+    assert_eq!(written(&cx, &whole), "DEMO.GET(p0) != 0L");
+    // A variable keeps the cast that says how much of it is tested.
+    let variable = Expr::Binary {
+        op: BinOp::Ne,
+        at: Kind::U32,
+        l: Box::new(Expr::cast(Scalar::U32, Expr::Var(Var::Local(0)))),
+        r: Box::new(int(0)),
+    };
+    assert_eq!(written(&cx, &variable), "(uint)local_0 != 0");
+    // With `tests` off each is written as it was.
+    let options = Options::at(Level::Source).without(Pass::Tests);
+    let off = Context::new(&names, Project::empty(), options);
+    assert_eq!(written(&off, &narrow(BinOp::Ne)), "(uint)DEMO.GET(p0) != 0");
+    assert_eq!(written(&off, &whole), "DEMO.GET(p0) != 0");
+    let said = words(&Options::at(Level::Source)).replace("\n//   ", " ");
+    assert!(said.contains(TESTED), "{said}");
+    assert!(!words(&options).replace("\n//   ", " ").contains(TESTED));
+}
+
+#[test]
 fn two_whole_variables_compared_byte_by_byte_are_compared_with_equals_signs() {
     let mut head = head();
     for (n, kind) in [

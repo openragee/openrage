@@ -199,7 +199,7 @@ impl SaveCipher {
             | (i14[counter[14] as usize] as u32) << 8
             | i15[counter[15] as usize] as u32;
         s3 ^= rk[3];
-        let (mut u8_, mut u11, mut u10, mut u5) = (0u32, 0u32, 0u32, 0u32);
+        let (mut u8_, mut u11, mut u10, mut u5): (u32, u32, u32, u32);
         let mut ki = 4usize;
         let mut rounds = 0u32;
         loop {

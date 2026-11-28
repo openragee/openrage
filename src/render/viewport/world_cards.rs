@@ -43,6 +43,10 @@ pub(super) struct Cards {
     views: HashMap<[u8; 3], wgpu::TextureView>,
     /// The colour each species id's records state, worked out once a table.
     by_id: HashMap<usize, Option<[u8; 3]>>,
+    /// The species ready to bake that found no slot, not asked about again until the lists shown change.
+    idle: HashSet<usize>,
+    /// What the last frame asked for, and the selection and the device's changes it asked it for.
+    asked: Option<((u64, u64), CardAsks)>,
 }
 
 impl Cards {
@@ -86,20 +90,19 @@ impl WorldGpu {
     }
 
     /// The meshes of the least detailed level of `model` that has something to bake, once its every
-    /// map is on the device or known never to come, each with the material the world draws it
-    /// with, and the maps of that level that have not arrived put in `absent` with whether each is
+    /// map is on the device or known never to come, each with the surface the world draws it
+    /// with, whose material is made only for a bake, and the maps of that level that have not arrived put in `absent` with whether each is
     /// read whole; what blends or lies on a surface is left out of a stand-in. A colour map no file
     /// holds is `stand_in` where its species' records state a colour, and its key put in `stood`.
     // ponytail: every map a material names is waited for, normal maps too, which a bake reads
     // nothing of; wait for those of colour and coverage alone if the bakes are seen to lag.
     fn card_meshes<'a>(
         &'a self,
-        (renderer, device): (&ViewportRenderer, &wgpu::Device),
         model: &ModelRef,
         (grey, stand_in): (&'a wgpu::TextureView, Option<&'a wgpu::TextureView>),
         absent: &mut Vec<(u64, bool)>,
         stood: &mut Vec<u64>,
-    ) -> Option<(Vec<CardMesh<'a>>, usize)> {
+    ) -> Option<(Vec<CardParts<'a>>, usize)> {
         let Some(Slot::Ready { lods, .. }) = self.models.get(model) else {
             return None;
         };
@@ -157,14 +160,7 @@ impl WorldGpu {
                         maps,
                         constants: material.constants,
                     };
-                    CardMesh {
-                        vertices,
-                        indices,
-                        base_vertex: mesh.place.base_vertex as i32,
-                        first_index: mesh.place.first_index,
-                        index_count: mesh.place.indices,
-                        material: renderer.world_surface(device, &surface),
-                    }
+                    (surface, (vertices, indices), mesh.place)
                 })
                 .collect();
             return Some((meshes, level));
@@ -207,9 +203,18 @@ impl WorldGpu {
             .map(|(at, _)| at as u32)
             .collect();
         // Setting the lists shows none of them.
-        if fresh || shown != self.cards.shown {
+        let reshown = fresh || shown != self.cards.shown;
+        if reshown {
+            // Which species a shown list names decides who may take a slot over: every one left without is asked again.
+            self.cards.idle.clear();
             renderer.show_card_lists(&shown);
             self.cards.shown = shown;
+        }
+        // ⚠ What bakes and what is waited for follow the lists shown and what is on the device: a frame that changed neither asks as the last did, and goes over no species.
+        let asked_for = (selected.version, self.changes);
+        match &self.cards.asked {
+            Some((was, asks)) if !reshown && *was == asked_for => return asks.clone(),
+            _ => {}
         }
 
         let species = &selected.species;
@@ -220,6 +225,7 @@ impl WorldGpu {
             self.cards.slots.clear();
             self.cards.levels.clear();
             self.cards.by_id.clear();
+            self.cards.idle.clear();
         }
         // The model of each species a shown list names and no slot holds, by the nearest list that names it.
         let mut waits: HashMap<usize, f32> = HashMap::new();
@@ -244,10 +250,14 @@ impl WorldGpu {
         let (mut settled, mut absent, mut models) = (Vec::new(), Vec::new(), Vec::new());
         let mut stood = Vec::new();
         let grey = self.textures.grey(device, queue);
+        let mut idle = Vec::new();
         let mut bakes = BAKES_A_FRAME;
         let mut more = false;
         for (id, kind) in species.iter().enumerate() {
-            if kind.radius <= 0.0 || self.cards.slots.contains_key(&id) {
+            if kind.radius <= 0.0
+                || self.cards.slots.contains_key(&id)
+                || self.cards.idle.contains(&id)
+            {
                 continue;
             }
             let Some(model) = model_of(id) else {
@@ -277,15 +287,9 @@ impl WorldGpu {
             }
             let stand_in = colour.and_then(|colour| self.cards.views.get(&colour));
             let mut keys = Vec::new();
-            let found = self.card_meshes(
-                (&*renderer, device),
-                &model,
-                (&grey, stand_in),
-                &mut absent,
-                &mut keys,
-            );
+            let found = self.card_meshes(&model, (&grey, stand_in), &mut absent, &mut keys);
             stood.extend(keys.into_iter().zip(std::iter::repeat(colour)));
-            let Some((meshes, level)) = found else {
+            let Some((parts, level)) = found else {
                 continue;
             };
             if bakes == 0 {
@@ -305,9 +309,23 @@ impl WorldGpu {
                 (true, _) => self.cards.next,
                 (false, Some((_, slot))) => slot,
                 // No slot for now: left unsettled, for a later selection to give it one.
-                (false, None) => continue,
+                (false, None) => {
+                    idle.push(id);
+                    continue;
+                }
             };
             bakes -= 1;
+            // ⚠ A material is made here, for a species that bakes: made for every species that waits for a slot of a full atlas, a frame made five hundred bind groups and dropped them.
+            let meshes: Vec<CardMesh> = (parts.into_iter())
+                .map(|(surface, (vertices, indices), place)| CardMesh {
+                    vertices,
+                    indices,
+                    base_vertex: place.base_vertex as i32,
+                    first_index: place.first_index,
+                    index_count: place.indices,
+                    material: renderer.world_surface(device, &surface),
+                })
+                .collect();
             let fits =
                 renderer.bake_card_slot(device, queue, slot, kind.centre, kind.radius, &meshes);
             if let Some((held, _)) = over {
@@ -321,6 +339,7 @@ impl WorldGpu {
             }
             settled.push((id, fits.then_some(slot)));
         }
+        self.cards.idle.extend(idle);
         for (key, colour) in stood {
             if let Some(colour) = colour {
                 self.cards.stated.insert(key, colour);
@@ -342,7 +361,7 @@ impl WorldGpu {
         }
         // ⚠ A palette is read texel by texel: a smaller copy of it moves every column.
         let whole = (self.budgets.as_ref()).map_or(BAKED_PIXELS, |budgets| budgets.most_side);
-        CardAsks {
+        let asks = CardAsks {
             // Asked for after everything the camera sees, at the size a frame of the atlas needs.
             textures: (absent.into_iter())
                 .map(|(key, read_whole)| {
@@ -355,11 +374,22 @@ impl WorldGpu {
                 .collect(),
             models,
             more,
-        }
+        };
+        // A species left for the next frame is asked about again then.
+        self.cards.asked = (!more).then(|| (asked_for, asks.clone()));
+        asks
     }
 }
 
+/// A mesh of a species to bake: the surface it draws with, its page's buffers and its place in them.
+type CardParts<'a> = (
+    WorldSurface<'a>,
+    (&'a wgpu::Buffer, &'a wgpu::Buffer),
+    super::pages::Place,
+);
+
 /// What the far stand-ins wait for: the colour maps and the models of species to bake, and whether a species ready to bake was left for the next frame.
+#[derive(Clone)]
 pub(super) struct CardAsks {
     pub textures: Vec<(f32, u64, u32)>,
     pub models: Vec<(f32, ModelRef)>,

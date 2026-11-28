@@ -30,3 +30,5 @@ made-up = []
 [dev-dependencies]
 # Scratch folders the tests remove when they end.
 tempfile.workspace = true
+# What an install-gated test says when it is skipped.
+or-test-support.workspace = true

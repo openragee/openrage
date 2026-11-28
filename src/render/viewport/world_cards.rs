@@ -43,6 +43,8 @@ pub(super) struct Cards {
     views: HashMap<[u8; 3], wgpu::TextureView>,
     /// The colour each species id's records state, worked out once a table.
     by_id: HashMap<usize, Option<[u8; 3]>>,
+    /// The species ready to bake that found no slot, not asked about again until the lists shown change.
+    idle: HashSet<usize>,
     /// What the last frame asked for, and the selection and the device's changes it asked it for.
     asked: Option<((u64, u64), CardAsks)>,
 }
@@ -203,6 +205,8 @@ impl WorldGpu {
         // Setting the lists shows none of them.
         let reshown = fresh || shown != self.cards.shown;
         if reshown {
+            // Which species a shown list names decides who may take a slot over: every one left without is asked again.
+            self.cards.idle.clear();
             renderer.show_card_lists(&shown);
             self.cards.shown = shown;
         }
@@ -221,6 +225,7 @@ impl WorldGpu {
             self.cards.slots.clear();
             self.cards.levels.clear();
             self.cards.by_id.clear();
+            self.cards.idle.clear();
         }
         // The model of each species a shown list names and no slot holds, by the nearest list that names it.
         let mut waits: HashMap<usize, f32> = HashMap::new();
@@ -245,10 +250,14 @@ impl WorldGpu {
         let (mut settled, mut absent, mut models) = (Vec::new(), Vec::new(), Vec::new());
         let mut stood = Vec::new();
         let grey = self.textures.grey(device, queue);
+        let mut idle = Vec::new();
         let mut bakes = BAKES_A_FRAME;
         let mut more = false;
         for (id, kind) in species.iter().enumerate() {
-            if kind.radius <= 0.0 || self.cards.slots.contains_key(&id) {
+            if kind.radius <= 0.0
+                || self.cards.slots.contains_key(&id)
+                || self.cards.idle.contains(&id)
+            {
                 continue;
             }
             let Some(model) = model_of(id) else {
@@ -300,7 +309,10 @@ impl WorldGpu {
                 (true, _) => self.cards.next,
                 (false, Some((_, slot))) => slot,
                 // No slot for now: left unsettled, for a later selection to give it one.
-                (false, None) => continue,
+                (false, None) => {
+                    idle.push(id);
+                    continue;
+                }
             };
             bakes -= 1;
             // ⚠ A material is made here, for a species that bakes: made for every species that waits for a slot of a full atlas, a frame made five hundred bind groups and dropped them.
@@ -327,6 +339,7 @@ impl WorldGpu {
             }
             settled.push((id, fits.then_some(slot)));
         }
+        self.cards.idle.extend(idle);
         for (key, colour) in stood {
             if let Some(colour) = colour {
                 self.cards.stated.insert(key, colour);

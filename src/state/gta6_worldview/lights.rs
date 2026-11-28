@@ -276,8 +276,8 @@ impl LightFrame {
 /// How far the camera turns before the lamps are chosen again, in degrees: the cone they are chosen in is as much wider than the view.
 const TURN: f32 = 5.0;
 /// How far a camera in flight goes before its lamps are chosen again, and its distant lights, in metres.
-const CHOICE_SLACK: f32 = 2.0;
-const SPRITE_SLACK: f32 = 8.0;
+const CHOICE_SLACK: f32 = 4.0;
+const SPRITE_SLACK: f32 = 16.0;
 /// The widest screen the cone the lamps are chosen in allows for, width over height.
 const WIDEST: f32 = 2.4;
 

@@ -1936,12 +1936,16 @@ rules (the selecting half, above) emptied it: both ledgers hold nothing.
   draws in its place from afar. ⚠ A model in hand is found by its own box and never by its
   instance's sphere, since a title may state a sphere about where the instance stands
   (`a_model_is_tested_by_the_level_drawn_at_its_distance_and_by_its_own_box`); ⚠ a ray that starts
-  inside a sphere meets it at its far side. The contract gained two calls for it, with the kit,
+  inside a sphere meets it at its far side. An instance's rows are read a row of the matrix each,
+  so a turned and scaled instance is met where it is drawn
+  (`an_instance_turned_and_scaled_is_met_where_its_rows_put_its_triangles`), and a triangle behind
+  where the ray starts is not met (`a_triangle_behind_where_the_ray_starts_is_not_met`). The contract gained two calls for it, with the kit,
   the fake title and GTA V's adapter: `WorldInstall::name_of`, how a node of a body is named
   (`NodeName`: the file that places it, its place there, an address of one line, and its
   archetype), and `WorldInstall::node_at`, which reads an address back to its node;
   `Capability::Pick` states them, a world without it names nothing, and the kit's rule
-  `a_node_is_named_by_an_address_that_names_it_alone` holds both ways. `Driver::name` asks them
+  `a_node_is_named_by_an_address_that_names_it_alone` holds both ways: the fake title fails it
+  with every node named as its body's first, and with a node named while no pick is stated. `Driver::name` asks them
   for a node whose body is in the forest, and `model::interior_of_key` gives the map and the
   instance an interior's key was made of.
 - `pose` is the camera line of a script, read and written.
@@ -2540,7 +2544,9 @@ and opens the next.
   at once; the session's thread tests it against the selection of its turn, each model by the
   `Shape` kept from when it arrived while the device holds it, and a later poll takes the answer
   as `Picking`: nothing, what was picked (the core's `Picked`), or why the click met nothing.
-  `clear_pick` lets go at once, and a click not yet answered with it. The view makes the ray with
+  `clear_pick` lets go at once, and a click not yet answered with it; an answer of a click the
+  frames asked past or let go while its turn ran is dropped
+  (`an_answer_of_a_click_a_frame_asked_past_or_let_go_is_not_handed_to_the_frames`). The view makes the ray with
   `world_session::ray_through` from a click that was no drag, and Escape over the view lets go,
   but never the Escape that leaves a clean frame
   (`a_click_in_the_view_selects_what_stands_at_that_pixel_and_escape_lets_it_go`). The panel's

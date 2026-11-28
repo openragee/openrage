@@ -163,7 +163,10 @@ pub fn looking_at(camera: &FlyCamera, picked: &Picked) -> FlyCamera {
 
 /// A position as the script templates take a vector, to three decimals; as three numbers where the templates do not read.
 pub fn position_text(at: Vec3) -> String {
-    let forms = or_world_gta5::script_text::ScriptForms::built_in().ok();
+    use or_world_gta5::script_text::ScriptForms;
+    // Read once: the section writes a position at every frame it draws.
+    static FORMS: std::sync::OnceLock<Option<ScriptForms>> = std::sync::OnceLock::new();
+    let forms = FORMS.get_or_init(|| ScriptForms::built_in().ok()).as_ref();
     let written = forms.and_then(|forms| forms.form("lua")?.place(at, None, 3).ok());
     written.unwrap_or_else(|| format!("{:.3}, {:.3}, {:.3}", at.x, at.y, at.z))
 }
@@ -1018,7 +1021,12 @@ mod tests {
             name: name("a/near.map", 7, Some("zq_lamp")),
             model: AssetKey(1),
             position: Vec3::new(10.5, -20.25, 3.0),
-            rotation: glam::Quat::from_rotation_z(90f32.to_radians()),
+            rotation: glam::Quat::from_euler(
+                glam::EulerRot::ZYX,
+                30f32.to_radians(),
+                20f32.to_radians(),
+                10f32.to_radians(),
+            ),
             scale: Vec3::new(1.0, 1.0, 2.0),
             sphere: [10.5, -20.25, 3.0, 10.0],
             level: Level::Slod1,
@@ -1041,9 +1049,9 @@ mod tests {
                 ),
                 tr!(
                     "Rotation about X, Y and Z: {x}°, {y}°, {z}°",
-                    x = "0.00",
-                    y = "0.00",
-                    z = "90.00"
+                    x = "10.00",
+                    y = "20.00",
+                    z = "30.00"
                 ),
                 tr!(
                     "Scale: {x}, {y}, {z}",

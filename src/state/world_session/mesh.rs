@@ -257,4 +257,28 @@ mod tests {
         };
         assert!(arrived(&model).is_none(), "a model with no mesh left");
     }
+
+    #[test]
+    fn a_model_arrives_with_the_triangles_of_every_mesh_of_each_level_for_a_pick() {
+        let lod = |distance: f32, meshes: usize| or_world::model::Lod {
+            distance,
+            meshes: vec![triangle(true); meshes],
+        };
+        let model = Model {
+            lods: vec![lod(50.0, 2), lod(400.0, 1)],
+            title: None,
+        };
+        let arrived = arrived(&model).expect("a whole model");
+        let levels: Vec<(f32, usize)> = (arrived.shape.lods.iter())
+            .map(|lod| (lod.until, lod.triangles()))
+            .collect();
+        let drawn: Vec<(f32, usize)> = (arrived.lods.iter())
+            .map(|lod| {
+                let indices: usize = lod.meshes.iter().map(|mesh| mesh.indices.len()).sum();
+                (lod.until, indices / 3)
+            })
+            .collect();
+        assert_eq!(levels, drawn);
+        assert_eq!(levels, [(50.0, 2), (400.0, 1)]);
+    }
 }

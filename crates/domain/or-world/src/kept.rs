@@ -11,6 +11,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::UNIX_EPOCH;
 
 use crate::contract::{WorldError, WorldIndexer, WorldInstall, WorldSpec};
@@ -433,6 +434,39 @@ pub fn refresh(
     refresh_with(title, world, install.inputs(), install.indexer(), file)
 }
 
+/// The rows of each of `archives`, in their order, read as many at a time as the machine has threads; the error of the first that gave one.
+// ⚠ Side by side: read one after another, the hundred archives of an install left every core but one idle for most of a minute.
+fn rows_of(indexer: &dyn WorldIndexer, archives: &[usize]) -> Result<Vec<Section>, WorldError> {
+    let workers = std::thread::available_parallelism().map_or(4, usize::from);
+    let (next, failed) = (AtomicUsize::new(0), AtomicBool::new(false));
+    let work = || {
+        let mut out = Vec::new();
+        loop {
+            let place = next.fetch_add(1, Ordering::Relaxed);
+            let stopped = failed.load(Ordering::Relaxed);
+            let Some(at) = archives.get(place).filter(|_| !stopped) else {
+                return out;
+            };
+            let mut section = Section::new();
+            let read = indexer.rows(*at, &mut section).map(|()| section);
+            failed.fetch_or(read.is_err(), Ordering::Relaxed);
+            out.push((place, read));
+        }
+    };
+    let mut read: Vec<(usize, Result<Section, WorldError>)> = std::thread::scope(|scope| {
+        let running: Vec<_> = (0..workers.min(archives.len()))
+            .map(|_| scope.spawn(work))
+            .collect();
+        let joined = running.into_iter().map(|worker| worker.join());
+        // A reader that panicked panics here, as it did when this thread read.
+        joined
+            .flat_map(|rows| rows.unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+            .collect()
+    });
+    read.sort_unstable_by_key(|(place, _)| *place);
+    read.into_iter().map(|(_, rows)| rows).collect()
+}
+
 /// [`refresh`] for a world that is no [`WorldInstall`] yet: its inputs as they stand now, and what reads their rows.
 pub fn refresh_with(
     title: &str,
@@ -476,24 +510,27 @@ pub fn refresh_with(
             at.push_back((input.stamp, section));
         }
     }
+    let started = std::time::Instant::now();
     let (mut read, mut in_part) = (Vec::new(), Vec::new());
     let mut archives = Vec::with_capacity(now.archives.len());
     for (at, input) in now.archives.iter().enumerate() {
         let same = (carried.get_mut(&input.name).and_then(VecDeque::pop_front))
             .filter(|(stamp, _)| input.stamp.is_some() && *stamp == input.stamp);
-        archives.push(match same {
-            Some((_, section)) => section,
+        match same {
+            Some((_, section)) => archives.push(section),
             None => {
-                let mut section = Section::new();
-                indexer.rows(at, &mut section)?;
                 read.push(at);
-                if section.part {
-                    in_part.push(at);
-                }
-                section
+                archives.push(Section::new());
             }
-        });
+        }
     }
+    for (at, section) in read.iter().zip(rows_of(indexer, &read)?) {
+        if section.part {
+            in_part.push(*at);
+        }
+        archives[*at] = section;
+    }
+    let rows_seconds = started.elapsed().as_secs_f32();
     let (whole, derived) = match whole.filter(|_| read.is_empty()) {
         Some(whole) => (whole, false),
         None => {
@@ -505,7 +542,9 @@ pub fn refresh_with(
     if matches!(verdict, Verdict::Current) && derived {
         verdict = Verdict::Changed;
     }
+    let derived_seconds = started.elapsed().as_secs_f32() - rows_seconds;
     let index = indexer.link(&archives, &whole)?;
+    let linked_seconds = started.elapsed().as_secs_f32() - rows_seconds - derived_seconds;
     let mut report = Report {
         verdict,
         read,
@@ -538,6 +577,16 @@ pub fn refresh_with(
         };
         report.not_kept = kept.keep(file).err();
     }
+    let seconds = started.elapsed().as_secs_f32();
+    tracing::info!(
+        title,
+        archives_read = report.read.len(),
+        rows_seconds,
+        derived_seconds,
+        linked_seconds,
+        seconds,
+        "a world index was opened"
+    );
     Ok((index, report))
 }
 

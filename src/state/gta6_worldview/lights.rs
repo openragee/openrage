@@ -33,6 +33,8 @@ pub use super::lights_frame::MOST;
 
 /// The bytes a map body is read to.
 const BODY_LIMIT: u64 = 256 << 20;
+/// The longest the lamps of maps that came wait for the maps still being read, before they are made.
+const RELAMP_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
 /// How far the camera moves before the wanted maps are worked out again, in metres.
 const RELOOK: f32 = 8.0;
 /// How far from the camera a map's entities may lie for their own lights to be read, in metres.
@@ -217,6 +219,10 @@ pub struct Lights {
     /// The maps the camera wants the lights of, by name, with their distance.
     wanted: HashMap<u32, f32>,
     looked_at: Option<Vec3>,
+    /// When the first map came or went whose lamps are not made yet.
+    stale: Option<std::time::Instant>,
+    /// Where the camera stood at the last frame's lights.
+    eye_was: Option<Vec3>,
     drawn: usize,
     /// What of the world is switched on, as the streamer is told it.
     enabled: Enabled,
@@ -269,6 +275,9 @@ impl LightFrame {
 
 /// How far the camera turns before the lamps are chosen again, in degrees: the cone they are chosen in is as much wider than the view.
 const TURN: f32 = 5.0;
+/// How far a camera in flight goes before its lamps are chosen again, and its distant lights, in metres.
+const CHOICE_SLACK: f32 = 4.0;
+const SPRITE_SLACK: f32 = 16.0;
 /// The widest screen the cone the lamps are chosen in allows for, width over height.
 const WIDEST: f32 = 2.4;
 
@@ -324,6 +333,8 @@ impl Lights {
             loaded: HashMap::new(),
             wanted: HashMap::new(),
             looked_at: None,
+            stale: None,
+            eye_was: None,
             drawn: 0,
             enabled: Enabled::default(),
             reach: LodReach::default(),
@@ -370,7 +381,7 @@ impl Lights {
         self.corona_reach = Some(reach);
     }
 
-    /// Ask for the lights of the maps within reach of `eye` and take in those read since; whether any came or went.
+    /// Ask for the lights of the maps within reach of `eye` and take in those read since; whether the lamps were made again for what came or went.
     pub fn look(&mut self, eye: Vec3) -> bool {
         let mut changed = false;
         for (name, read) in self.readers.take(|| true) {
@@ -381,9 +392,13 @@ impl Lights {
                 changed = true;
             }
         }
-        if changed || self.looked_at.is_none_or(|at| at.distance(eye) >= RELOOK) {
+        // The wanted maps follow the camera and what is switched on, never what was read.
+        let moved = self.looked_at.is_none_or(|at| at.distance(eye) >= RELOOK);
+        if moved {
             self.looked_at = Some(eye);
             self.rewant(eye);
+        }
+        if changed || moved {
             let before = self.loaded.len();
             self.loaded.retain(|name, _| self.wanted.contains_key(name));
             changed |= self.loaded.len() != before;
@@ -393,10 +408,18 @@ impl Lights {
                 .collect();
             self.readers.want(asked);
         }
+        // ⚠ Made once for the maps that come together: made at each map's arrival, a camera in flight made every lamp again every frame.
+        let now = or_transport::clock::now();
         if changed {
+            self.stale.get_or_insert(now);
+        }
+        let due = (self.stale)
+            .is_some_and(|since| self.waiting() == 0 || now.duration_since(since) >= RELAMP_EVERY);
+        if due {
+            self.stale = None;
             self.relamp();
         }
-        changed
+        due
     }
 
     /// Make the lamps of the maps loaded again.
@@ -460,8 +483,12 @@ impl Lights {
         let turned = |was: Vec3| was.dot(view.forward) < TURN.to_radians().cos();
         let digest = digest(rooms);
         let bits = frame.bits(hour);
+        // ⚠ A camera in flight keeps what was chosen a few metres back, and one that stands is given its own place's: chosen at every step, a moving frame went over every lamp and every distant light.
+        let still = self.eye_was.replace(view.eye) == Some(view.eye);
+        let stands =
+            |at: Vec3, slack: f32| at == view.eye || (!still && at.distance(view.eye) < slack);
         let fresh = (self.chosen.as_ref()).is_some_and(|c| {
-            c.eye == view.eye
+            stands(c.eye, CHOICE_SLACK)
                 && c.hour == hour.to_bits()
                 && c.most == most
                 && c.rooms == digest
@@ -474,9 +501,9 @@ impl Lights {
         let capped = in_day_cap(frame.phase(hour));
         let vars = frame.vars.bits();
         // ⚠ Worked out over every distant light of the maps loaded, which are many: only when the eye moves, the day's cap comes or goes, the frame's variables change or the lamps change.
-        if (self.sprites.as_ref())
-            .is_none_or(|(at, was, of, _)| *at != view.eye || *was != capped || *of != vars)
-        {
+        if (self.sprites.as_ref()).is_none_or(|(at, was, of, _)| {
+            !stands(*at, SPRITE_SLACK) || *was != capped || *of != vars
+        }) {
             // A distant list's lights point the way the level-of-detail lights of the map that names it as parent do.
             let ways: HashMap<u32, &[[f32; 3]]> = (self.loaded.values())
                 .filter(|m| m.parent != 0)

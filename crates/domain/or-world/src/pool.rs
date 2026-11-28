@@ -18,7 +18,7 @@ pub fn soonest<K: Eq + Hash>(asks: impl Iterator<Item = (K, f32)>) -> HashMap<K,
 }
 
 struct Queue<Q> {
-    /// What is wanted, each with how far it is from the camera.
+    /// What is wanted, each with how far it is from the camera, the nearest last.
     wanted: Vec<(f32, Q)>,
     /// What a worker holds, or has answered and the owner has not taken yet.
     held: HashSet<Q>,
@@ -97,15 +97,16 @@ impl<Q: Copy + Eq + Hash + Send + 'static, A: Default + Send + 'static> Pool<Q, 
                             if queue.stopped {
                                 return;
                             }
-                            let nearest = (queue.wanted.iter().enumerate())
-                                .filter(|(_, (_, q))| !queue.held.contains(q))
-                                .min_by(|a, b| a.1 .0.total_cmp(&b.1 .0))
-                                .map(|(at, _)| at);
-                            let room = queue.waiting < shared.most;
-                            if let (Some(at), true) = (nearest, room) {
-                                let (_, request) = queue.wanted.swap_remove(at);
-                                queue.held.insert(request);
-                                break request;
+                            // ⚠ The nearest is the last, so a worker woken looks at one ask: twelve workers that each looked through every ask under this lock held the frame's own takes to two a millisecond.
+                            let asks = &mut *queue;
+                            while (asks.wanted.last()).is_some_and(|(_, q)| asks.held.contains(q)) {
+                                asks.wanted.pop();
+                            }
+                            if asks.waiting < shared.most {
+                                if let Some((_, request)) = asks.wanted.pop() {
+                                    asks.held.insert(request);
+                                    break request;
+                                }
                             }
                             queue = (shared.woken.wait(queue)).unwrap_or_else(|p| p.into_inner());
                         }
@@ -134,14 +135,27 @@ impl<Q: Copy + Eq + Hash + Send + 'static, A: Default + Send + 'static> Pool<Q, 
     }
 
     /// The answer that arrived whose request `soon` says is needed first, the least soonest.
-    // ponytail: every answer waiting is looked at on each take; a heap if a backlog of thousands shows in the frame.
     pub fn take_soonest(&self, soon: impl Fn(&Q) -> f32) -> Option<(Q, A)> {
+        self.order(soon);
+        self.take_next()
+    }
+
+    /// Put every answer that arrived in the order `soon` says its request is needed in, for [`Self::take_next`] to take from.
+    // ⚠ Once a frame, not once a take: with thousands read and waiting, looking at each for every take cost the frame more than putting what it took on the device.
+    pub fn order(&self, soon: impl Fn(&Q) -> f32) {
         let mut arrived = self.arrived.lock().unwrap_or_else(|p| p.into_inner());
         arrived.extend(self.answers.try_iter());
-        let first = (arrived.iter().enumerate())
-            .min_by(|a, b| soon(&a.1 .0).total_cmp(&soon(&b.1 .0)))
-            .map(|(at, _)| at)?;
-        let (request, answer, weight, answered) = arrived.swap_remove(first);
+        // The soonest last, where it is taken from: the bits of a float in the order `total_cmp` puts them.
+        arrived.sort_by_cached_key(|(request, ..)| {
+            let bits = soon(request).to_bits() as i32;
+            std::cmp::Reverse(bits ^ (((bits >> 31) as u32) >> 1) as i32)
+        });
+    }
+
+    /// The first answer of the order [`Self::order`] last put them in; `None` once they are all taken, though more arrived since.
+    pub fn take_next(&self) -> Option<(Q, A)> {
+        let mut arrived = self.arrived.lock().unwrap_or_else(|p| p.into_inner());
+        let (request, answer, weight, answered) = arrived.pop()?;
         drop(arrived);
         let waited = answered.elapsed().as_secs_f32();
         let mut stats = self.waited.lock().unwrap_or_else(|p| p.into_inner());
@@ -153,9 +167,14 @@ impl<Q: Copy + Eq + Hash + Send + 'static, A: Default + Send + 'static> Pool<Q, 
         drop(stats);
         let mut queue = self.shared.queue.lock().unwrap_or_else(|p| p.into_inner());
         queue.held.remove(&request);
+        let full = queue.waiting >= self.shared.most;
         queue.waiting = queue.waiting.saturating_sub(weight);
+        // A worker waits for an ask or for room: only a take that makes room wakes one.
+        let room = full && queue.waiting < self.shared.most;
         drop(queue);
-        self.shared.woken.notify_all();
+        if room {
+            self.shared.woken.notify_all();
+        }
         Some((request, answer))
     }
 
@@ -164,7 +183,7 @@ impl<Q: Copy + Eq + Hash + Send + 'static, A: Default + Send + 'static> Pool<Q, 
         let mut queue = self.shared.queue.lock().unwrap_or_else(|p| p.into_inner());
         let held: HashSet<K> = queue.held.iter().map(&alike).collect();
         wanted.retain(|(_, q)| queue.held.contains(q) || !held.contains(&alike(q)));
-        queue.wanted = wanted;
+        queue.wanted = nearest_last(wanted);
         drop(queue);
         self.shared.woken.notify_all();
     }
@@ -204,6 +223,7 @@ impl<Q: Copy + Eq + Hash + Send + 'static, A: Default + Send + 'static> Pool<Q, 
 
     /// Ask for `wanted`, each with its distance, in place of what was asked before.
     pub fn want(&self, wanted: Vec<(f32, Q)>) {
+        let wanted = nearest_last(wanted);
         let mut queue = self.shared.queue.lock().unwrap_or_else(|p| p.into_inner());
         queue.wanted = wanted;
         drop(queue);
@@ -234,6 +254,12 @@ impl<Q: Copy + Eq + Hash + Send + 'static, A: Default + Send + 'static> Pool<Q, 
             .map(|(request, answer, ..)| (request, answer))
             .collect()
     }
+}
+
+/// `wanted` with the nearest last, where a worker takes it from.
+fn nearest_last<Q>(mut wanted: Vec<(f32, Q)>) -> Vec<(f32, Q)> {
+    wanted.sort_by(|a, b| b.0.total_cmp(&a.0));
+    wanted
 }
 
 /// Run the calling thread below normal priority: a worker reading while the camera moves then waits for the frame's own thread and the layout's, not they for it.
@@ -317,6 +343,16 @@ mod tests {
         assert_eq!(queue.waiting, 12);
         assert_eq!(queue.wanted.len(), 1, "the third is not started");
         drop(queue);
+        let mut got = Vec::new();
+        wait_for(&pool, 3, &mut got);
+        assert_eq!(got, [1, 2, 3]);
+    }
+
+    #[test]
+    fn the_nearest_ask_is_read_first_whatever_order_it_was_asked_in() {
+        // At its most after each answer, so that one is read a take.
+        let pool: Pool<u32, u64> = Pool::bounded(1, (1, |w| *w), || (), |_, _| 1);
+        pool.want(vec![(3.0, 3), (1.0, 1), (2.0, 2)]);
         let mut got = Vec::new();
         wait_for(&pool, 3, &mut got);
         assert_eq!(got, [1, 2, 3]);

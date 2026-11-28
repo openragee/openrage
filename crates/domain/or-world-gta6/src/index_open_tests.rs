@@ -158,6 +158,7 @@ impl Disk for Made {
     fn scan(
         &self,
         path: &Path,
+        _keys: Option<&GtaViKeys>,
         _cancel: &Cancel,
         reached: &(dyn Fn(u64) + Sync),
     ) -> io::Result<Option<Shard>> {
@@ -610,7 +611,13 @@ impl Disk for Stopped {
         None
     }
 
-    fn scan(&self, _: &Path, _: &Cancel, _: &(dyn Fn(u64) + Sync)) -> io::Result<Option<Shard>> {
+    fn scan(
+        &self,
+        _: &Path,
+        _: Option<&GtaViKeys>,
+        _: &Cancel,
+        _: &(dyn Fn(u64) + Sync),
+    ) -> io::Result<Option<Shard>> {
         Ok(None)
     }
 

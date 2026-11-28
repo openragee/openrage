@@ -3619,6 +3619,7 @@ dependencies = [
  "glam",
  "or-io",
  "or-job",
+ "or-test-support",
  "or-title",
  "or-world",
  "serde",

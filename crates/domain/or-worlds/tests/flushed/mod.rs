@@ -1,15 +1,18 @@
 //! What a flush of GTA V's edit store writes, as the two suites that ask it share it: a move of the first child of the hand-built
 //! ladder, compared with the game's file, the same after its inverse, and a move made for a state the source has left.
 
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use or_job::{Cancel, Progress};
 use or_maps::changes::{source_changes, EntityChange, MapChanges, SourceChanges};
 use or_maps::store;
-use or_world::contract::{Address, EditPlace, Keys, Opening, WorldInstall};
+use or_world::contract::{Address, EditPlace, EditSession, Keys, Opening, WorldInstall};
 use or_world::kept;
+use or_world::kit::Fixture;
 use or_world::model::Index;
+use or_world_gta5::Addressed;
 
 use crate::edit_fixture::{child, fixture, TO};
 
@@ -21,8 +24,8 @@ fn changes(dir: &Path) -> MapChanges {
     }
 }
 
-/// Move the child through the store, flush, and hold the source to exactly that move; then the inverse, flushed, to no change.
-pub fn a_move_flushed_is_that_move_and_its_inverse_flushed_is_no_change() {
+/// The hand-built install's store opened over its scratch project: what keeps both alive, the project's folder and the session.
+fn opened() -> (Fixture, tempfile::TempDir, PathBuf, Box<dyn EditSession>) {
     let fixture = fixture();
     let scratch = tempfile::tempdir().expect("a scratch folder");
     let (cancel, progress) = (Cancel::new(), Progress::new());
@@ -44,7 +47,104 @@ pub fn a_move_flushed_is_that_move_and_its_inverse_flushed_is_no_change() {
         index: &index,
         folder: Some(&folder),
     };
-    let mut session = edit.title.open(&place).expect("the store opens");
+    let session = edit.title.open(&place).expect("the store opens");
+    (fixture, scratch, folder, session)
+}
+
+/// Every file under `dir` with what it holds.
+fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    let mut left = vec![dir.to_path_buf()];
+    while let Some(dir) = left.pop() {
+        for entry in std::fs::read_dir(&dir).expect("the folder lists") {
+            let path = entry.expect("an entry").path();
+            match path.is_dir() {
+                true => left.push(path),
+                false => {
+                    let held = std::fs::read(&path).expect("the file reads");
+                    found.insert(path, held);
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Delete both children of the ladder, the second with the far model that then stands for nothing; each inverse, the last first, leaves every guard and, flushed, every byte of the sources as the imports made them.
+pub fn a_delete_with_its_chain_and_its_inverse_leave_the_sources_as_imported() {
+    let (_fixture, _scratch, folder, mut session) = opened();
+    let at = child();
+    let hd = Address(at.file.clone());
+    let lod = Address("platform:/levels/m_lod.ymap".to_owned());
+    let stood = [session.guard(&hd), session.guard(&lod)];
+
+    let first = store::delete(
+        &at,
+        u64::from(crate::world_fixture::hash("hd_a")),
+        stood[0].clone(),
+    );
+    let first = session.apply(&first).expect("the first child goes");
+    // The far model stays for the second child, and its map states one child fewer.
+    assert_eq!(first.maps.len(), 2);
+    let second = Addressed {
+        guid: crate::hand_built::CHILD_GUIDS[1],
+        ..at
+    };
+    let op = store::delete(
+        &second,
+        u64::from(crate::world_fixture::hash("hd_b")),
+        session.guard(&hd),
+    );
+    let second = session
+        .apply(&op)
+        .expect("the second goes with the far model");
+    assert_eq!(second.maps.len(), 2);
+    let imported = files(&folder.join("maps"));
+    assert_ne!([session.guard(&hd), session.guard(&lod)], stood);
+
+    session.apply(&second.inverse).expect("the inverse applies");
+    session.apply(&first.inverse).expect("the inverse applies");
+    assert_eq!([session.guard(&hd), session.guard(&lod)], stood);
+    session.flush().expect("the flush writes");
+    assert!(files(&folder.join("maps")) == imported, "a byte differs");
+    for source in ["m_hd.metadata.src", "m_lod.metadata.src"] {
+        assert!(changes(&folder.join("maps").join(source)).is_empty());
+    }
+}
+
+/// A move made for a state the map file has left, in an envelope that guards another file in its place: refused, with nothing moved.
+// One of the two binaries that share this module asks it.
+#[allow(dead_code)]
+pub fn a_move_whose_envelope_guards_another_file_than_it_names_is_refused() {
+    let (_fixture, _scratch, _folder, mut session) = opened();
+
+    let at = child();
+    let address = Address(at.file.clone());
+    let archetype = u64::from(crate::world_fixture::hash("hd_a"));
+    let stood = session.guard(&address);
+    let first = store::move_to(&at, archetype, [1.0, 2.0, 3.0], stood.clone());
+    session.apply(&first).expect("the first move applies");
+    let held = session.guard(&address);
+    assert_ne!(held, stood, "the move left the file in another state");
+
+    let mut second = store::move_to(&at, archetype, [4.0, 5.0, 6.0], stood);
+    let other = Address("platform:/levels/m_lod.ymap".to_owned());
+    second.at = vec![(other.clone(), session.guard(&other))];
+    let refused = session.apply(&second);
+    assert!(
+        matches!(&refused, Err(or_world::contract::EditError::Malformed(_))),
+        "{:?}",
+        refused.map(|applied| applied.maps)
+    );
+    assert_eq!(session.guard(&address), held, "nothing was moved");
+    second.at = Vec::new();
+    assert!(session.apply(&second).is_err(), "no guard at all");
+    assert_eq!(session.guard(&address), held);
+}
+
+/// Move the child through the store, flush, and hold the source to exactly that move; then the inverse, flushed, to no change.
+pub fn a_move_flushed_is_that_move_and_its_inverse_flushed_is_no_change() {
+    let (_fixture, _scratch, folder, mut session) = opened();
 
     // The move as the World screen makes one: the turn and the scales stay the file's.
     let at = child();

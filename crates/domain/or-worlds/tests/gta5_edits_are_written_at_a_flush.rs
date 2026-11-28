@@ -11,6 +11,16 @@ mod edit_fixture;
 mod flushed;
 
 #[test]
+fn a_move_whose_envelope_guards_another_file_than_it_names_is_refused() {
+    flushed::a_move_whose_envelope_guards_another_file_than_it_names_is_refused();
+}
+
+#[test]
+fn a_delete_with_its_chain_and_its_inverse_leave_the_sources_as_imported() {
+    flushed::a_delete_with_its_chain_and_its_inverse_leave_the_sources_as_imported();
+}
+
+#[test]
 fn a_move_flushed_is_that_move_against_the_games_file_and_its_inverse_flushed_is_no_change() {
     assert!(
         !or_io::meta::has_default_library(),

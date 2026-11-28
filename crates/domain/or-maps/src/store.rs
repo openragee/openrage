@@ -240,6 +240,19 @@ pub fn move_to(at: &Addressed, archetype: u64, position: [f32; 3], guard: Guard)
     envelope(PLACE, at, archetype, Change::Move { position }, guard)
 }
 
+/// The envelope that stands the entity `at` names, of `archetype`, at `position` turned by `rotation`, scaled as its file states.
+// ⚠ What a screen with no field for a scale asks: a scale read back from where a thing is drawn is another scale in its last bits.
+pub fn turn_to(
+    at: &Addressed,
+    archetype: u64,
+    position: [f32; 3],
+    rotation: [f32; 4],
+    guard: Guard,
+) -> Envelope {
+    let change = Change::Turn { position, rotation };
+    envelope(PLACE, at, archetype, change, guard)
+}
+
 /// The envelope that takes out the entity `at` names, of `archetype`, with its chain of far models.
 pub fn delete(at: &Addressed, archetype: u64, guard: Guard) -> Envelope {
     envelope(DELETE, at, archetype, Change::Delete, guard)
@@ -382,6 +395,12 @@ pub fn apply_in(
             if (op.kind == DELETE) != (asked.change == Change::Delete) {
                 return Err(EditError::Malformed(
                     "the envelope's kind is not what its body asks".into(),
+                ));
+            }
+            // ⚠ The guards checked above are the envelope's own list: one that leaves out the file its body names guards nothing.
+            if !op.at.iter().any(|(at, _)| at.0 == asked.file) {
+                return Err(EditError::Malformed(
+                    "the envelope states no guard of the map file its body names".into(),
                 ));
             }
             let source = source_of(world, &folder, &asked.file)?;

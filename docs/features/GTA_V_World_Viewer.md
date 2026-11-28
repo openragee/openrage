@@ -59,7 +59,7 @@ into the project's maps and never into the game's files.
 | Control | What it does |
 |---|---|
 | Position | three numbers, in metres. Enter, or the end of a drag on a number, stands the object there with the turn and the scales its map file states |
-| Turn | three numbers, in degrees about X, Y and Z. Enter, or the end of a drag, turns it so |
+| Turn | three numbers, in degrees about X, Y and Z. Enter, or the end of a drag, turns it so, with the scales its map file states |
 | Delete | takes the object out of its map, with each far model that stood for it alone; a far model that still stands for another object stays and counts one fewer |
 
 - **The first change of a map imports it.** The game's map file becomes a source of the project's

@@ -119,6 +119,11 @@ pub enum Which {
 pub enum Change {
     /// Stand it at `position`, with the turn and the scale it has.
     Move { position: [f32; 3] },
+    /// Stand it at `position` turned by `rotation`, as `x, y, z, w`, with the scale it has.
+    Turn {
+        position: [f32; 3],
+        rotation: [f32; 4],
+    },
     /// Stand it at `pose`: where, turned how and at which scales.
     Place { pose: PoseData },
     /// Take it out with its chain of far models, as [`crate::delete`] plans it.
@@ -686,7 +691,7 @@ fn prepare(
     };
     let model = Maps::read(&folder)?;
     let stated = match edit.change {
-        Change::Move { position } => Some(position),
+        Change::Move { position } | Change::Turn { position, .. } => Some(position),
         Change::Place { pose } => Some(pose.position),
         Change::Delete => None,
     };
@@ -752,6 +757,11 @@ fn prepare(
     let pose = match edit.change {
         Change::Move { position } => Some(PoseData::from(Pose {
             position: Vec3::from_array(position),
+            ..pose_of(&map.entities[index])
+        })),
+        Change::Turn { position, rotation } => Some(PoseData::from(Pose {
+            position: Vec3::from_array(position),
+            rotation: glam::Quat::from_array(rotation),
             ..pose_of(&map.entities[index])
         })),
         Change::Place { pose } => Some(pose),
@@ -871,7 +881,9 @@ fn prepare(
 fn told_of(edit: &Edit, prepared: &Prepared, commits_game_sources: bool) -> Told {
     let map = leaf(&edit.map);
     let line = match edit.change {
-        Change::Move { .. } | Change::Place { .. } => Message::of(told::MOVED),
+        Change::Move { .. } | Change::Turn { .. } | Change::Place { .. } => {
+            Message::of(told::MOVED)
+        }
         Change::Delete => Message::counted(told::DELETED, prepared.gone),
     }
     .with("map", map);
@@ -1358,6 +1370,10 @@ impl Edit {
                 position: [x, y, z],
             } => {
                 format!("move {entity} of {} to {x}, {y}, {z}", self.map)
+            }
+            Change::Turn { position, .. } => {
+                let [x, y, z] = position;
+                format!("turn {entity} of {} at {x}, {y}, {z}", self.map)
             }
             Change::Place { pose } => {
                 let [x, y, z] = pose.position;

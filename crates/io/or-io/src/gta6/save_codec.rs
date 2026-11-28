@@ -194,7 +194,6 @@ pub fn lz4_compress(bytes: &[u8]) -> Vec<u8> {
     // The last literals, with no match after them.
     let literals = bytes.len() - literals_start;
     if literals > 0 {
-        let token_at = out.len();
         out.push(((literals.min(15)) as u8) << 4);
         let mut rest = literals.saturating_sub(15);
         while rest > 0 {

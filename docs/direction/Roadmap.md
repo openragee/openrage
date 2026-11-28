@@ -10861,13 +10861,25 @@ GTA V install, read only
 
 **Where it stands.** The World screen draws a GTA V install, read only, in the plain pass
 ([GTA_V_World_Viewer.md](../features/GTA_V_World_Viewer.md)). Since 2026-11-28 a noon frame reads
-as day on ground and wall (a sun that leans south, the look's ambient light, and an exposure that
-leaves GTA VI's frame untouched); the level's water is drawn flat at its heights, behind a
-capability of the contract; DXT3 and A8 textures read; the panel chooses a weather the title
-names, a clear day first; and it counts the stand-ins and instance lists not drawn. The tests and
-figures are under [the world session](../reference/Crate_Reference.md#the-world-session). Left:
-every program of the game, night-only models drawn by day, lights and occluders, instance lists,
-a pack's own water, a synthetic world drawn level by level, the instances held to R71d's capture,
+as day on ground and wall, the level's water is drawn flat, DXT3 and A8 textures read, and the
+panel chooses a weather and counts what is not drawn; those tests and figures are under
+[the world session](../reference/Crate_Reference.md#the-world-session).
+
+What streams is now what the game holds
+([what streams of a GTA V mount](../reference/Crate_Reference.md#what-streams-of-a-gta-v-mount),
+with every figure). The index reads the change sets of the packs, so one copy of a map streams
+where every copy did and about half of a view was drawn twice or more: the story's map where no
+mode is chosen, and in multiplayer the copy of the last pack to take a part over
+(`of_a_map_and_the_copies_packs_carry_of_it_the_one_the_change_sets_leave_on_streams`). An
+entity of a time archetype draws in the hours its type file states
+(`an_instance_of_a_time_archetype_draws_in_the_hours_its_type_file_states_and_in_no_other`).
+Both hold on the installs at the adapter's fixed cameras
+(`nothing_is_drawn_by_two_maps_and_a_time_archetype_out_of_its_hours_at_fixed_cameras`), and no
+child draws whole beside its far model there.
+
+Left: every program of the game and light by night; the maps a new game's script asks for,
+which stay held back with no switch on the screen; lights and occluders, instance lists, a
+pack's own water, a synthetic world drawn level by level, the instances held to R71d's capture,
 and the contract's freeze.
 
 **Depends on.** [R71c](#r71c-one-world-session-one-frame-host-and-panels-by-capability) and [R71d](#r71d-the-gta-v-world-behind-the-contract-and-one-kept-file).

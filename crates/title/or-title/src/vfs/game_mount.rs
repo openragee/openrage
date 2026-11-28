@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::dlc::{
-    ChangeSetsInMode, ContentChangeSet, ContentXml, DataFileEntry, DlcList, ExtraTitleUpdateData,
-    ListItem, MapMode, SetupData,
+    ArchiveSwitch, ChangeSetsInMode, ContentChangeSet, ContentXml, DataFileEntry, DlcList,
+    ExtraTitleUpdateData, ListItem, MapMode, SetupData,
 };
 use crate::game::Game;
 use crate::install::materials::GtaInstall;
@@ -98,6 +98,8 @@ pub struct MountedPack {
     pub change_sets_left_out: Vec<String>,
     /// The change sets no group states a mode for, applied as with no mode; empty when the mount has no mode.
     pub change_sets_unstated: Vec<String>,
+    /// The archives the change sets that apply turn off and on, in the order they state it.
+    pub switches: Vec<ArchiveSwitch>,
 }
 
 pub struct MountedGame {
@@ -198,6 +200,9 @@ impl MountRoot {
 }
 
 const MAX_NEST_DEPTH: u32 = 8;
+
+/// The device of the title update, which stands among [`MountedGame::packs`] as a pack with no setup of its own.
+pub const TITLE_UPDATE_DEVICE: &str = "update";
 
 /// One entry's facts, read from the table alone: no body read, no decryption,
 /// no inflate.
@@ -396,7 +401,7 @@ pub fn build_mounted_game_with(
             Arc::new(ArchiveDevice::new(Arc::clone(&update)).with_label(opened.label.clone())),
         );
         roots.push(MountRoot {
-            device: "update".into(),
+            device: TITLE_UPDATE_DEVICE.into(),
             archive: Arc::clone(&update),
             container: opened.label.clone(),
             origin: opened.origin,
@@ -796,7 +801,7 @@ fn mount_dlc(
         }
     }
 
-    for d in discovered {
+    for mut d in discovered {
         let device = device_of(&d.setup);
         let base_dev =
             Arc::new(ArchiveDevice::new(Arc::clone(&d.archive)).with_label(d.container.clone()));
@@ -826,6 +831,18 @@ fn mount_dlc(
             let full = format!("{base_path}{sep}{dat}");
             vfs.open(&full).map(|b| (b, full))
         });
+        // ⚠ The groups that name the change sets are the patched setup's where the title update
+        // carries one: a patch that adds a change set to a pack's content names it there, and
+        // the pack's own setup names it under no group.
+        let patched_setup = etud.mount_for(&device).and_then(|base_path| {
+            let sep = if base_path.ends_with('/') { "" } else { "/" };
+            let bytes = vfs.open(&format!("{base_path}{sep}setup2.xml"))?;
+            SetupData::parse(&bytes).ok()
+        });
+        if let Some(patched) = patched_setup {
+            d.setup.content_change_sets = patched.content_change_sets;
+            d.setup.content_change_set_groups = patched.content_change_set_groups;
+        }
         let content_bytes = match patched {
             Some((bytes, from)) => Some((bytes, from)),
             None => d
@@ -913,6 +930,7 @@ fn mount_dlc(
             source_path: d.source_path,
             change_sets_left_out: in_mode.left_out,
             change_sets_unstated: in_mode.unstated,
+            switches: in_mode.switches,
         });
     }
 
@@ -1034,7 +1052,7 @@ fn register_title_update(
     // and a mode leaves none of its change sets out.
     let setup = SetupData {
         name_hash: "TitleUpdate".to_string(),
-        device_name: "update".to_string(),
+        device_name: TITLE_UPDATE_DEVICE.to_string(),
         ..Default::default()
     };
     let in_mode = setup.change_sets_in(&change_sets, mode);
@@ -1044,12 +1062,13 @@ fn register_title_update(
     }
     packs.push(MountedPack {
         name_hash: "TitleUpdate".to_string(),
-        device_name: "update".to_string(),
+        device_name: TITLE_UPDATE_DEVICE.to_string(),
         setup,
         data_files,
         source_path: PathBuf::from("update/update.rpf"),
         change_sets_left_out: in_mode.left_out,
         change_sets_unstated: in_mode.unstated,
+        switches: in_mode.switches,
     });
 }
 

@@ -243,7 +243,7 @@ fn the_ground_under_a_position_is_asked_from_the_command_line() {
     assert_eq!(lines, expected);
     assert_eq!(kept_under(&config).len(), 1, "the index it built is kept");
 
-    // A height under the floor, as JSON, and a mode, which is said to leave nothing out.
+    // A height under the floor, as JSON, and a mode, with what it is said to leave out.
     let under = ["ground", "--json", "--game", &game, "120", "130", "4"];
     let (printed, ok) = world(&config, &under);
     assert!(ok, "{printed}");
@@ -256,7 +256,8 @@ fn the_ground_under_a_position_is_asked_from_the_command_line() {
     assert!(ok, "{printed}");
     assert_eq!(printed.lines().next(), Some(expected[0].as_str()));
     assert!(
-        printed.contains("  note: mounted as story, which leaves out no bounds file"),
+        printed
+            .contains("  note: mounted as story, which leaves out each bounds file of an archive"),
         "{printed}"
     );
     assert_eq!(
@@ -404,17 +405,19 @@ fn a_level_a_mode_a_kept_file_and_a_fresh_read_are_taken_from_the_command_line()
     assert_eq!(kept_under(&config).len(), 2, "a level keeps its own index");
 
     // A mode reaches the mount: story leaves out the change set multiplayer's group names, and
-    // the note says which. No bounds file goes with it, and a mode keeps no index of its own.
+    // the note says which. The bounds file of the archive that set alone turns on goes with it,
+    // so the story's ground is the town's own; a mode keeps no index of its own.
     let story = ask(&["120", "130", "--mode", "story"]);
     let note = story["notes"][0].as_str().expect("a note");
     assert!(
         note.ends_with("; 1 change set(s) stated for the other mode: BETA_MAP"),
         "{note}"
     );
-    assert_eq!(story["ground"], whole["ground"]);
+    assert_eq!(story["ground"], level["ground"]);
     let multiplayer = ask(&["120", "130", "--mode", "multiplayer"]);
     let note = multiplayer["notes"][0].as_str().expect("a note");
     assert!(!note.contains("change set(s)"), "{note}");
+    assert_eq!(multiplayer["ground"], whole["ground"]);
     assert_eq!(kept_under(&config).len(), 2);
 
     // `--kept` names the file, and nothing more is kept under the configuration directory.
@@ -546,13 +549,14 @@ fn where_something_is_is_asked_from_the_command_line() {
     );
     assert_eq!(kept_under(&config).len(), 2, "a level keeps its own index");
 
-    // A mode reaches the mount, and leaves out no map: the note names the change set it left.
+    // A mode reaches the mount: the story leaves out the map of the archive a change set of
+    // multiplayer alone turns on, and the note names that change set.
     let story: Vec<&str> = near.iter().chain(&["--mode", "story"]).copied().collect();
     let story = ask(&story);
-    assert_eq!(maps_of(&story), ["m_beta", "m_town"]);
+    assert_eq!(maps_of(&story), ["m_town"]);
     let note = story["notes"][0].as_str().expect("a note");
     assert!(
-        note.starts_with("mounted as story, which leaves out no map"),
+        note.starts_with("mounted as story, which leaves out each map of an archive"),
         "{note}"
     );
     assert!(

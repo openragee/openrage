@@ -513,7 +513,8 @@ fn mounted_as(root: &Path, args: &[&str]) -> MountedGame {
 }
 
 #[test]
-fn a_level_leaves_out_the_bounds_of_the_packs_after_it_and_a_mode_leaves_out_none() {
+fn a_level_leaves_out_the_bounds_of_the_packs_after_it_and_the_story_those_multiplayer_alone_turns_on(
+) {
     let (scratch, root) = install_with_packs();
     // One kept file for every level, so what one mount read is offered to the next.
     let kept = scratch.path().join("world.index");
@@ -557,16 +558,18 @@ fn a_level_leaves_out_the_bounds_of_the_packs_after_it_and_a_mode_leaves_out_non
     };
     assert_eq!(left_out("story"), [BETA_CHANGE_SET]);
     assert_eq!(left_out("multiplayer"), Vec::<String>::new());
-    // ⚠ Either way the bound in that archive answers: a mode leaves out no bounds file, and
-    // the verb says so.
-    for mode in ["story", "multiplayer"] {
+    // The archive that change set alone turns on gives the story no bounds file, so its ground
+    // is the town's own, as with the pack left out; multiplayer's is the whole's. The verb says
+    // what a mode leaves out.
+    for (mode, expected) in [("story", &level), ("multiplayer", &whole)] {
         let (lines, in_mode) = ask(&["190", "110", "--mode", mode]);
-        assert_eq!(in_mode["ground"], whole["ground"]);
-        assert_eq!(in_mode["lookedIn"], whole["lookedIn"]);
+        assert_eq!(in_mode["ground"], expected["ground"]);
+        assert_eq!(in_mode["lookedIn"], expected["lookedIn"]);
         let note = in_mode["notes"][0].as_str().expect("a note");
         assert!(
             note.starts_with(&format!(
-                "mounted as {mode}, which leaves out no bounds file"
+                "mounted as {mode}, which leaves out each bounds file of an archive no change \
+                 set of the mode turns on"
             )),
             "{note}"
         );

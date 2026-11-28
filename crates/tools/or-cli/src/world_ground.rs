@@ -110,18 +110,16 @@ pub(super) fn mount_of(args: &[String]) -> Result<(DlcCutoff, MountOptions), Str
     super::search::dlc_list_mount(None, level, mode)
 }
 
-/// What a verb says a level and a mode leave out of what it reads: with a pack (`their bounds`), what a mode leaves none of
-/// (`bounds file`), and what the index reads of every mounted pack (`one`).
+/// What a verb says a level and a mode leave out of what it reads: with a pack (`their bounds`), and each of what a mode
+/// leaves out with an archive (`bounds file`).
 pub(super) struct LeftOutWords {
     pub with_a_pack: &'static str,
-    pub none_of: &'static str,
-    pub every: &'static str,
+    pub each: &'static str,
 }
 
 const BOUNDS_LEFT_OUT: LeftOutWords = LeftOutWords {
     with_a_pack: "their bounds",
-    none_of: "bounds file",
-    every: "one",
+    each: "bounds file",
 };
 
 /// What is said of the mount a question was asked of, a line each, in the words of the verb that asks.
@@ -142,8 +140,8 @@ pub(super) fn mount_notes(
         ));
     }
     if let Some(mode) = mode {
-        // ⚠ A mode takes or leaves a pack's change sets, and the index reads no change set: it
-        // reads every file of every archive mounted.
+        // ⚠ A mode takes or leaves a pack's change sets, and the index holds no file of an archive
+        // that none of the sets taken turns on.
         let sets = game
             .packs
             .iter()
@@ -157,11 +155,10 @@ pub(super) fn mount_notes(
             ),
         };
         notes.push(format!(
-            "mounted as {}, which leaves out no {}: the index reads every {} a \
-             mounted pack holds, whatever change set would load it{left_out}",
+            "mounted as {}, which leaves out each {} of an archive no change set of the mode \
+             turns on{left_out}",
             mode.label(),
-            words.none_of,
-            words.every
+            words.each
         ));
     }
     notes

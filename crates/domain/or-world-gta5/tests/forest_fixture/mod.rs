@@ -66,6 +66,9 @@ const PSC: &str = r#"<?xml version="1.0"?>
     <string name="drawableDictionary" type="atHashString"/>
     <string name="assetName" type="atHashString"/>
   </structdef>
+  <structdef type="CTimeArchetypeDef" base="CBaseArchetypeDef">
+    <u32 name="timeFlags"/>
+  </structdef>
   <structdef type="CMloArchetypeDef" base="CBaseArchetypeDef">
     <array name="entities" type="atArray"><pointer type="CEntityDef" policy="owner"/></array>
   </structdef>
@@ -228,6 +231,8 @@ pub struct Arch {
     pub interior: Option<Vec<Ent>>,
     /// An interior's entities begin with a pointer to nothing, as a file states one badly.
     pub holed: bool,
+    /// The `timeFlags` of a time archetype, one bit an hour it draws in; `None` for an archetype that is none.
+    pub hours: Option<u32>,
 }
 
 /// An archetype drawn by a drawable of its own name, with no dictionary of either kind.
@@ -238,14 +243,16 @@ pub fn arch(name: &'static str, lod_dist: f32) -> Arch {
         files: (name, "", ""),
         interior: None,
         holed: false,
+        hours: None,
     }
 }
 
 pub fn types_bytes(name: &str, archetypes: &[Arch]) -> Vec<u8> {
     let items = archetypes.iter().map(|a| {
-        let mut inst = MetaInstance::new(match a.interior {
-            Some(_) => "CMloArchetypeDef",
-            None => "CBaseArchetypeDef",
+        let mut inst = MetaInstance::new(match (&a.interior, a.hours) {
+            (Some(_), _) => "CMloArchetypeDef",
+            (None, Some(_)) => "CTimeArchetypeDef",
+            (None, None) => "CBaseArchetypeDef",
         });
         inst.set("lodDist", Value::Float(f64::from(a.lod_dist)));
         inst.set("bbMin", Value::Vec3([-1.0; 3]));
@@ -254,6 +261,9 @@ pub fn types_bytes(name: &str, archetypes: &[Arch]) -> Vec<u8> {
         inst.set("textureDictionary", named(a.files.2));
         inst.set("drawableDictionary", named(a.files.1));
         inst.set("assetName", named(a.files.0));
+        if let (Some(hours), None) = (a.hours, &a.interior) {
+            inst.set("timeFlags", Value::UInt(u64::from(hours)));
+        }
         if let Some(entities) = &a.interior {
             let hole = a.holed.then_some(Value::Pointer(None));
             let stated = hole.into_iter().chain(entities.iter().map(entity_value));

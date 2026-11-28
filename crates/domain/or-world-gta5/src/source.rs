@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use crate::world_index::{Archive, Stamp};
+use crate::world_index::{Archive, Stamp, Switching};
 use crate::WorldSource;
 use or_title::vfs::{ArchiveDevice, EntryFacts, FileDevice};
 use or_title::MountedGame;
@@ -75,6 +75,10 @@ impl WorldSource for Source {
 
     fn patch_of(&self, archive: usize) -> Option<String> {
         self.game.roots.get(archive)?.patch.clone()
+    }
+
+    fn switching(&self) -> Switching {
+        Switching::of(&self.game)
     }
 }
 

@@ -31,11 +31,9 @@ The **Selection** section of the panel says what it is: its archetype by name wh
 holds a model file called by it, and by its hash; its position, rotation and scale; its level of
 detail; its map file by the path inside the install's archives, and its place among that file's
 entities; and, for a thing a far model stands for, that far model with its own file and place.
-⚠ Where a second map file places the same model at the same place, the section says so with that
-file's address of it, and both are tinted, since nothing on screen tells them apart. The Legacy
-install's city is drawn so in places: at the street camera of the shots script a building and a
-palm are each placed by a map file and by the heist pack's copy of it, entity for entity, and
-both copies stream ([what it does not do yet](#what-it-does-not-do-yet)).
+⚠ Where a second entity places the same model at the same place, the section says so with that
+entity's address, and both are tinted, since nothing on screen tells them apart. A pack's copy of
+a map is no such second entity: one copy of a map streams ([what streams](#what-streams)).
 
 | Button | What it does |
 |---|---|
@@ -61,16 +59,35 @@ title's options, and none of GTA VI's own:
 | Section | What it does | Shown when |
 |---|---|---|
 | What stands in the way | the index being read with its progress, or why the world did not open | the world is not open |
-| Hour | the hour of the day: a map placed for some hours streams inside them, and the sun stands where the hour puts it, in the south at noon | the world is open |
+| Hour | the hour of the day: a map placed for some hours streams inside them, a model its type file states hours for is drawn inside them, and the sun stands where the hour puts it, in the south at noon | the world is open |
 | Go to | puts the camera at `X Y Z` in metres, keeping where it looks, or at a pasted camera line; the camera's own line is shown below to copy | the world is open |
 | Selection | what a click selected, with its buttons, or why nothing is selected ([selecting a thing](#selecting-a-thing)) | the world names what a pick meets |
-| Options | the title's choices at open: for GTA V the DLC pack the mount stops at, by the name `dlclist.xml` gives it, and the map as the story or as multiplayer has it. **Open the world with these** opens it again | the title states an option |
+| Options | the title's choices at open: for GTA V the DLC pack the mount stops at, by the name `dlclist.xml` gives it, and the map as the story or as multiplayer has it, the story's where none is chosen. **Open the world with these** opens it again | the title states an option |
 | Streaming | instances in view and draws, models and textures on the device with their megabytes, what is waited for, and how many things placed with no model named and how many instance lists in range are not drawn | the world is open |
 | Weather | the weather the world is looked at under, by the game's own word for it, or its number where a map names a weather no word is known for: a map placed for some weathers streams under them alone. A world opens on a clear day | the world states a weather gate |
 | Could not be read | each reason a map, a model or a texture gave nothing, with how many | something was not read |
 
 A world opened with other options is another world: it has an index of its own, read from the
 install the first time.
+
+## What streams
+
+The world is the map a game starts on, the story's, unless **Mode** says multiplayer.
+
+- **One copy of a map.** A pack that changes a part of the map carries its own copy of that
+  part's maps under names of its own, entity for entity, and a change set of the pack turns the
+  base game's off as it turns its own on. The world reads those change sets: in the story the
+  packs' copies are not in the game, and in multiplayer the copy of the last pack to take a part
+  over is the one that streams, with the models, the type files and the collision of the base
+  game it still draws with. Before 2026-11-28 every copy streamed, and about half of what a
+  camera saw was drawn twice or more.
+- **A model for some hours.** A type file states the hours a time archetype is drawn in, and an
+  entity of one is drawn in those hours alone: the lit windows of a tower by night, and not at
+  noon.
+- **A map for some hours or weathers** streams inside them, by the group its manifest states.
+- ⚠ **A map only a script asks for** is not streamed, and the screen has no way to ask for
+  one. A new game's own script asks for some of them, and nothing the world reads says which,
+  so a place that stands in the game from its first minute can be missing here.
 
 ## How it is read and drawn
 
@@ -124,8 +141,6 @@ places of the view, and shoots and dumps each selection.
 - **Water as the game draws it.** The surface is flat, opaque and of one colour: no wave, no
   reflection, no depth, no foam at a shore, and a river that is a mesh of a map is drawn as that
   mesh. A pack's own water file (an island's) is not read.
-- **Lights that are for the night.** A far model of lit windows draws by day as by night, so some
-  towers seen from far are dark with bright windows.
 - **Lights and occluders.** A map's far lights and occluders are read and ride with its body, and
   nothing lights or culls by them.
 - **Instance lists and stand-ins.** Grass and prop batches are not laid out, so fields and verges
@@ -138,7 +153,8 @@ places of the view, and shoots and dumps each selection.
   is read only. No outline, no selection of several things, and no selection of a grass or prop
   batch, which is not laid out. ⚠ The tint multiplies a surface's colour, so it shows little on a
   dark surface.
-- **One copy of a map.** A map file and a pack's copy of it both stream, so what they place is
-  drawn twice at one place; which of the two the game loads is not decided here.
+- **Maps a script asks for.** A map held back until a script asks is not streamed and cannot be
+  asked for from the screen ([what streams](#what-streams)).
+- **Light by night.** Nothing glows: a night frame is close to black, lit windows included.
 - **A memory budget of its own.** Models and textures are let go by the budgets the GTA VI world
   uses, the longest unused first.

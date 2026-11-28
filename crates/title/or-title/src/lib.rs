@@ -29,8 +29,8 @@ pub mod vfs;
 pub use archives::{format_recovery_hint, KnownArchiveNames};
 
 pub use dlc::{
-    ContentXml, DataFileEntry, DlcList, ExtraTitleUpdateData, MapMode, SetupContentType, SetupData,
-    TitleUpdateMount,
+    ArchiveSwitch, ContentXml, DataFileEntry, DlcList, ExtraTitleUpdateData, MapMode,
+    SetupContentType, SetupData, TitleUpdateMount,
 };
 pub use game::{ContainerFamily, DlcPolicy, Game, GameId, GamePaths, GameProfile, InstallLayout};
 pub use gta5::{Gta5, InstallError};

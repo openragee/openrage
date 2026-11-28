@@ -206,8 +206,7 @@ pub(super) fn models_asked(args: &[String]) -> Result<ModelsAsked, String> {
 /// What a level and a mode leave out of what `world models` reads, in its words.
 const MODELS_LEFT_OUT: super::world_ground::LeftOutWords = super::world_ground::LeftOutWords {
     with_a_pack: "the models they declare",
-    none_of: "type file",
-    every: "map and type file",
+    each: "type file",
 };
 
 fn hex(hash: u32) -> String {

@@ -3314,11 +3314,20 @@ impl Held<'_> {
                 "VirtualFunction",
                 vec![self.sk(receiver, d)?, Sk::Name(ty.name.clone()), num(*slot)],
             ),
-            Expr::StringConstant { program, offset } => Sk::Name(self.owned(
-                *program,
-                format!("String_{offset:X}"),
-                format!("String_{program:08X}_{offset:X}"),
-            )),
+            Expr::StringConstant { program, offset } => {
+                // The text itself where the project the printer had read the program's strings.
+                let read = (self.project.filter(|_| self.sharp()))
+                    .and_then(|project| project.programs.get(program))
+                    .and_then(|info| info.strings.get(offset));
+                match read {
+                    Some(text) => Sk::Name(text.clone()),
+                    None => Sk::Name(self.owned(
+                        *program,
+                        format!("String_{offset:X}"),
+                        format!("String_{program:08X}_{offset:X}"),
+                    )),
+                }
+            }
             Expr::BuiltinGlobal(n) => call("BuiltinGlobal", vec![num(*n)]),
         })
     }
@@ -4709,7 +4718,6 @@ impl Held<'_> {
     }
 
     /// `base.f_10 = value`: the one store a field group is, through a variable or a field read as one; `None` where it reads as the statement it is.
-    // ⚠ Whole cells through a field read as a reference are a form not held yet.
     fn field_store(&self, parts: &[Stmt], d: u32) -> Result<Option<Node>, ReparseError> {
         let [store] = parts else {
             return Ok(None);
@@ -4725,8 +4733,19 @@ impl Held<'_> {
                 offset,
                 value,
             } => (kind, addr, offset, value),
+            // Whole cells through a field read as a reference: the statement the plain form
+            // holds, at the place the group writes it through.
             Stmt::StoreBytes { addr, offset, .. } if *offset != 0 && through(addr) => {
-                return Ok(Some(unread_node("a field stored by its name")));
+                let unread = || Ok(Some(unread_node("a field stored by its name")));
+                let Sk::Op("=", mut pair) = self.simple(store, d)? else {
+                    return unread();
+                };
+                if pair.len() != 2 {
+                    return unread();
+                }
+                let place = Sk::Op(".f", vec![self.sk(addr, d)?, num(*offset)]);
+                let stated = assign(place, pair.remove(1));
+                return Ok(Some(Node::held("", vec![stated], Vec::new())));
             }
             _ => return Ok(None),
         };

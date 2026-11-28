@@ -21,7 +21,7 @@ use or_renderer::{
 use or_world::model::{
     Alpha, AssetKey, FrameFacts, Surface, Texture, TextureAsk, TextureFormat, WaterQuad,
 };
-use or_world::streaming::NodeState;
+use or_world::streaming::{NodeId, NodeState};
 
 use super::budget::{may_take, taking, Budgets};
 use super::layout::{level, order};
@@ -39,6 +39,9 @@ const LEAST_RADIUS: f32 = 1.0;
 const PIXELS_BY_DISTANCE: [(f32, u32); 4] = [(30.0, 1024), (90.0, 512), (300.0, 256), (900.0, 128)];
 /// The longest side asked for past the last of those distances.
 const FAR_PIXELS: u32 = 64;
+
+/// What the colour of the instance a person picked is multiplied by: a warm light that no surface of a world has by itself.
+const PICKED_TINT: [f32; 3] = [2.2, 1.5, 0.35];
 
 /// A texture by its scope and its name.
 type MapKey = (AssetKey, u64);
@@ -115,6 +118,8 @@ pub(in crate::render::viewport) struct Plain {
     laid_for: Option<LaidFor>,
     laid: Vec<WorldInstance>,
     spheres: Vec<[f32; 4]>,
+    /// The node the session's person picked, drawn apart from the rest.
+    picked: Option<NodeId>,
     /// The sun, the exposure and the clear colour of the session's look, for the frame's end.
     look: Option<(Vec3, f32, f32, [f32; 4])>,
     /// What every instance's colour is multiplied by: the look's ambient light over the pass's own.
@@ -484,6 +489,12 @@ impl RenderBridge {
         let (width, height) = self.desired_size;
         let aspect = width.max(1) as f32 / height.max(1) as f32;
         let view_proj = camera.view_proj(aspect);
+        // What is picked is laid out again with its tint, as anything that changed on the device is.
+        let picked = feed.picked_node();
+        if plain.picked != picked {
+            plain.picked = picked;
+            plain.changes += 1;
+        }
         let Some(selection) = feed.selection() else {
             if self.renderer.has_world() {
                 (self.renderer).set_world(&self.device, &self.queue, &[], Vec::new());
@@ -741,6 +752,12 @@ impl Plain {
             seen.push((u64::from(*model) << 8 | level.min(255), away, at as u32));
         }
         seen.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        // ⚠ With every instance of its model that stands exactly where it does: a title's files may
+        // place one thing twice, and which of the two the device shows is the order they are drawn in.
+        let picked = self.picked.and_then(|picked| {
+            let at = instances.node.iter().position(|node| *node == picked)?;
+            Some((instances.model[at], instances.rows[at]))
+        });
         self.laid.clear();
         self.spheres.clear();
         let mut runs: Vec<(u32, u32, std::ops::Range<u32>, f32)> = Vec::new();
@@ -752,9 +769,18 @@ impl Plain {
                 _ => runs.push((model, level, here..here + 1, *away)),
             }
             let at = *at as usize;
+            let [r, g, b] = match picked == Some((instances.model[at], instances.rows[at])) {
+                true => PICKED_TINT,
+                false => [1.0; 3],
+            };
             self.laid.push(WorldInstance {
                 rows: instances.rows[at],
-                tint: [self.tint, self.tint, self.tint, instances.fade[at]],
+                tint: [
+                    r * self.tint,
+                    g * self.tint,
+                    b * self.tint,
+                    instances.fade[at],
+                ],
                 ambient: or_renderer::world::OUTDOORS,
                 cast_only: 0.0,
             });
@@ -1085,6 +1111,28 @@ mod tests {
             "each keeps its own fade, the nearer of a run first"
         );
         assert_eq!(plain.spheres.len(), plain.laid.len());
+        // The node a person picked is laid with the tint of a pick over the day's, and no other is.
+        let picked_by_day = PICKED_TINT.map(|c| c * 2.0);
+        plain.picked = Some((0, 2));
+        plain.lay(&instances, camera.view_proj(1.0), Vec3::ZERO);
+        let tinted: Vec<bool> = (plain.laid.iter())
+            .map(|laid| laid.tint[..3] == picked_by_day)
+            .collect();
+        assert_eq!(tinted, [false, true, false, false]);
+        assert_eq!(plain.laid[1].tint[3], 0.8, "it keeps its fade");
+        // An instance of its model laid exactly where it stands is tinted with it, and no other of that model.
+        instances.push(Instance {
+            node: (1, 0),
+            model: AssetKey(7),
+            rows: rows_at(Vec3::new(0.0, 200.0, 0.0)),
+            sphere: [0.0, 200.0, 0.0, 2.0],
+            fade: 1.0,
+            words: &[],
+        });
+        plain.lay(&instances, camera.view_proj(1.0), Vec3::ZERO);
+        let tinted = (plain.laid.iter()).filter(|laid| laid.tint[..3] == picked_by_day);
+        assert_eq!(tinted.count(), 2);
+        assert_eq!(plain.laid.len(), 5);
     }
 
     #[test]

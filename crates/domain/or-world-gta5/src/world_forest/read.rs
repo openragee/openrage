@@ -27,6 +27,8 @@ pub enum What {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Placed {
     pub archetype: u32,
+    /// The entity's `guid`, which names it in its file wherever it stands among the entities.
+    pub guid: u32,
     /// From the model's own space to the world.
     pub to_world: Affine3A,
     pub what: What,
@@ -164,6 +166,7 @@ pub fn entities_of(index: &WorldIndex, map: &Map, data: &MapData<'_>) -> Result<
         ));
         read.placed.push(Placed {
             archetype,
+            guid: entity.guid(),
             to_world,
             what: what_of(index, archetype, interior),
         });
@@ -220,6 +223,7 @@ pub fn interior(
         ));
         read.placed.push(Placed {
             archetype: name,
+            guid: entity.guid(),
             to_world,
             what: what_of(index, name, false),
         });

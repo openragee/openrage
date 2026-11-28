@@ -587,14 +587,22 @@ pub fn parent() -> Ent {
     }
 }
 
+/// The guids the two children state, and the one the interior's instance does.
+pub const CHILD_GUIDS: [u32; 2] = [0x000A_11CE, 0xB0B0_0001];
+pub const SHOP_GUID: u32 = 0x5109;
+
 /// The two children, 300 m apart, each naming entity 0 of the parent map as its parent.
 pub fn children() -> Vec<Ent> {
-    let child = |archetype, x| Ent {
+    let child = |archetype, x, guid| Ent {
         lod_dist: 40.0,
         parent: Some((0, true)),
+        guid,
         ..ent(archetype, [x, 0.0, 0.0])
     };
-    vec![child("hd_a", 150.0), child("hd_b", -150.0)]
+    vec![
+        child("hd_a", 150.0, CHILD_GUIDS[0]),
+        child("hd_b", -150.0, CHILD_GUIDS[1]),
+    ]
 }
 
 /// A map of one entity of `archetype` at `at`, held back until something asks.
@@ -615,6 +623,7 @@ pub fn files() -> Files {
     let shop = Ent {
         interior: true,
         lod_dist: 100.0,
+        guid: SHOP_GUID,
         ..ent("shop", [-5000.0, 0.0, 5.0])
     };
     let yard = map_around(cube([-5010.0, -10.0, 0.0], 20.0), vec![shop]);

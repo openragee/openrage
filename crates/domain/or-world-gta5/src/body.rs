@@ -41,6 +41,8 @@ pub struct Body {
     bytes: u64,
     /// What the map states beside its entities; nothing for an interior.
     pub beside: Beside,
+    /// The guid of the instance that places it, for an interior.
+    pub(crate) placed_by: Option<u32>,
 }
 
 impl Body {
@@ -72,6 +74,7 @@ impl Body {
             links_lost: read.links_lost,
             bytes,
             beside,
+            placed_by: None,
         }
     }
 
@@ -238,7 +241,10 @@ impl MapReader for Gta5World {
             key if key == u64::from(of.hash) => Some(map.key()),
             _ => None,
         };
-        Ok(Arc::new(Body::of(read, Beside::default(), key_of)))
+        Ok(Arc::new(Body {
+            placed_by: Some(instance.guid),
+            ..Body::of(read, Beside::default(), key_of)
+        }))
     }
 }
 

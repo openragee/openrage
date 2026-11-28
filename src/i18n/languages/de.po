@@ -17692,3 +17692,60 @@ msgstr "Der Quader oder die Streaming-Distanz des Archetyps von Entität {index}
 
 msgid "This body was opened from its row of a GTA VI archive's tree: Save writes its edits into that row, and the archive's Save as… writes a new file, a patched copy where the body fits its entry's chunks, whose table is unchanged and which no run of the game has loaded, else a rebuilt archive, which the game refuses because only its maker can sign the table."
 msgstr "Dieser Inhalt wurde aus seiner Zeile im Baum eines GTA-VI-Archivs geöffnet: Speichern schreibt seine Änderungen in diese Zeile, und Speichern unter… des Archivs schreibt eine neue Datei, eine gepatchte Kopie, wenn der Inhalt in die Chunks seines Eintrags passt, deren Tabelle unverändert ist und die noch kein Lauf des Spiels geladen hat, sonst ein neu aufgebautes Archiv, das das Spiel ablehnt, weil nur sein Hersteller die Tabelle signieren kann."
+
+msgid "Selection"
+msgstr "Auswahl"
+
+msgid "Click a thing in the view to select it; Escape lets it go"
+msgstr "Klicken Sie in der Ansicht auf etwas, um es auszuwählen; Escape hebt die Auswahl auf"
+
+msgid "Nothing the world draws stands under the click"
+msgstr "Unter dem Klick steht nichts, was die Welt zeichnet"
+
+msgid "Archetype: {archetype}"
+msgstr "Archetyp: {archetype}"
+
+msgid "Position: {x}, {y}, {z}"
+msgstr "Position: {x}, {y}, {z}"
+
+msgid "Rotation about X, Y and Z: {x}°, {y}°, {z}°"
+msgstr "Rotation um X, Y und Z: {x}°, {y}°, {z}°"
+
+msgid "Scale: {x}, {y}, {z}"
+msgstr "Skalierung: {x}, {y}, {z}"
+
+msgid "Level of detail: {level}"
+msgstr "Detailstufe: {level}"
+
+msgid "Map file: {file}"
+msgstr "Kartendatei: {file}"
+
+msgid "Entity {place} of what the file places"
+msgstr "Entität {place} dessen, was die Datei platziert"
+
+msgid "Its far model: {archetype}, entity {place} of {file}"
+msgstr "Ihr Fernmodell: {archetype}, Entität {place} von {file}"
+
+msgid "Copies {text}"
+msgstr "Kopiert {text}"
+
+msgid "Copy position"
+msgstr "Position kopieren"
+
+msgid "Position copied"
+msgstr "Position kopiert"
+
+msgid "Copy address"
+msgstr "Adresse kopieren"
+
+msgid "Address copied"
+msgstr "Adresse kopiert"
+
+msgid "Go to it"
+msgstr "Dorthin"
+
+msgid "Moves the camera to look at it"
+msgstr "Bewegt die Kamera so, dass sie darauf blickt"
+
+msgid "Placed here a second time: {address}"
+msgstr "Hier ein zweites Mal platziert: {address}"

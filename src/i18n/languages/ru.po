@@ -17859,3 +17859,60 @@ msgstr "Рамка или дистанция подгрузки архетипа
 
 msgid "This body was opened from its row of a GTA VI archive's tree: Save writes its edits into that row, and the archive's Save as… writes a new file, a patched copy where the body fits its entry's chunks, whose table is unchanged and which no run of the game has loaded, else a rebuilt archive, which the game refuses because only its maker can sign the table."
 msgstr "Это тело открыто из своей строки в дереве архива GTA VI: «Сохранить» записывает его правки в эту строку, а «Сохранить как…» архива записывает новый файл — исправленную копию, если тело умещается в блоки своей записи: её таблица не изменена, и ни один запуск игры её не загружал; иначе пересобранный архив, который игра отвергает, потому что подписать таблицу может только её создатель."
+
+msgid "Selection"
+msgstr "Выделение"
+
+msgid "Click a thing in the view to select it; Escape lets it go"
+msgstr "Щёлкните по объекту в окне просмотра, чтобы выделить его; Escape снимает выделение"
+
+msgid "Nothing the world draws stands under the click"
+msgstr "Под щелчком нет ничего, что рисует мир"
+
+msgid "Archetype: {archetype}"
+msgstr "Архетип: {archetype}"
+
+msgid "Position: {x}, {y}, {z}"
+msgstr "Позиция: {x}, {y}, {z}"
+
+msgid "Rotation about X, Y and Z: {x}°, {y}°, {z}°"
+msgstr "Поворот вокруг X, Y и Z: {x}°, {y}°, {z}°"
+
+msgid "Scale: {x}, {y}, {z}"
+msgstr "Масштаб: {x}, {y}, {z}"
+
+msgid "Level of detail: {level}"
+msgstr "Уровень детализации: {level}"
+
+msgid "Map file: {file}"
+msgstr "Файл карты: {file}"
+
+msgid "Entity {place} of what the file places"
+msgstr "Сущность {place} среди размещённого файлом"
+
+msgid "Its far model: {archetype}, entity {place} of {file}"
+msgstr "Её дальняя модель: {archetype}, сущность {place} в {file}"
+
+msgid "Copies {text}"
+msgstr "Копирует {text}"
+
+msgid "Copy position"
+msgstr "Копировать позицию"
+
+msgid "Position copied"
+msgstr "Позиция скопирована"
+
+msgid "Copy address"
+msgstr "Копировать адрес"
+
+msgid "Address copied"
+msgstr "Адрес скопирован"
+
+msgid "Go to it"
+msgstr "Перейти к ней"
+
+msgid "Moves the camera to look at it"
+msgstr "Перемещает камеру так, чтобы она смотрела на неё"
+
+msgid "Placed here a second time: {address}"
+msgstr "Размещено здесь повторно: {address}"

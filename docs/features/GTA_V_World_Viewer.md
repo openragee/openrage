@@ -20,6 +20,39 @@ time changed. A folder that is no install says why it did not open, with **Setti
 The view is flown as GTA VI's is: drag to look, W A S D or Z Q S D to move, E and C up and down,
 Shift faster, and the wheel sets the speed. The corner says what is still loading.
 
+## Selecting a thing
+
+A click in the view that is no drag selects the entity drawn under it, and the view draws it in
+a warm tint so that it is told from the rest. **Escape**, with the pointer over the view, lets
+it go; so does a click on the sky or on anything the world does not draw, and the panel then
+says that nothing stands under the click. One thing is selected at a time.
+
+The **Selection** section of the panel says what it is: its archetype by name where the install
+holds a model file called by it, and by its hash; its position, rotation and scale; its level of
+detail; its map file by the path inside the install's archives, and its place among that file's
+entities; and, for a thing a far model stands for, that far model with its own file and place.
+⚠ Where a second map file places the same model at the same place, the section says so with that
+file's address of it, and both are tinted, since nothing on screen tells them apart. The Legacy
+install's city is drawn so in places: at the street camera of the shots script a building and a
+palm are each placed by a map file and by the heist pack's copy of it, entity for entity, and
+both copies stream ([what it does not do yet](#what-it-does-not-do-yet)).
+
+| Button | What it does |
+|---|---|
+| Copy position | copies the position as the Lua script form writes one, `vector3(x, y, z)` |
+| Copy address | copies the map file's path, the entity's place and its guid, in the words `openrage-cli world find` prints a placement by and `maps edit-game` takes as `--map` and `--entity` |
+| Go to it | moves the camera to look at it the way it looks now, far enough to see the whole of it |
+
+An entity of an interior is named through the instance that places the interior: the address is
+the instance's, then `interior entity` and its place among the interior's own. ⚠ No verb takes
+that form yet.
+
+The click is answered on the session's thread, against the triangles of the level of detail
+each model is drawn at, so a click through a gap between the meshes of a model selects what
+stands behind. ⚠ A triangle is met whatever its texture cuts away, so a click on the clear part
+of a leaf or a fence card selects that leaf or fence. ⚠ A thing whose model is not on the device
+yet is not drawn, and is not selected. Nothing selected can be moved or deleted yet.
+
 ## The panel
 
 The panel beside the view shows the sections the opened world states, by its capabilities and its
@@ -30,6 +63,7 @@ title's options, and none of GTA VI's own:
 | What stands in the way | the index being read with its progress, or why the world did not open | the world is not open |
 | Hour | the hour of the day: a map placed for some hours streams inside them, and the sun stands where the hour puts it, in the south at noon | the world is open |
 | Go to | puts the camera at `X Y Z` in metres, keeping where it looks, or at a pasted camera line; the camera's own line is shown below to copy | the world is open |
+| Selection | what a click selected, with its buttons, or why nothing is selected ([selecting a thing](#selecting-a-thing)) | the world names what a pick meets |
 | Options | the title's choices at open: for GTA V the DLC pack the mount stops at, by the name `dlclist.xml` gives it, and the map as the story or as multiplayer has it. **Open the world with these** opens it again | the title states an option |
 | Streaming | instances in view and draws, models and textures on the device with their megabytes, what is waited for, and how many things placed with no model named and how many instance lists in range are not drawn | the world is open |
 | Weather | the weather the world is looked at under, by the game's own word for it, or its number where a map names a weather no word is known for: a map placed for some weathers streams under them alone. A world opens on a clear day | the world states a weather gate |
@@ -71,13 +105,16 @@ it on the device, and lays out the instances of the last selection the camera se
 one, `workspace World` shows the screen, and the `world` steps `camera`, `hour`, `clean`, `settle`
 and `dump` act on it ([screenshots](../guides/Development_Workflow.md#screenshots)). `world
 converge` is a settle here, and the other `world` steps are GTA VI's alone and refuse. A dump is
-JSON: what is waited for, what was drawn, the bytes on the device, what a frame took, and every
-reason something was not read with its count.
+JSON: what is waited for, what was drawn, the bytes on the device, what a frame took, every
+reason something was not read with its count, and what is selected with its address. A script's
+own `click X Y` at a place of the view selects as a person's click does, and `key Escape` lets go.
 
 `scripts/shots/gta5_world.shots` flies six fixed cameras of an install the environment names at
 noon (a street, the city from height, open country, the coast, low over the sea and over a lake),
 and shoots and dumps each; its head says how it is run. It judges nothing: the shots are looked
 at. A dump also names the weather, the sheets of water and what is not drawn.
+`scripts/shots/gta5_world_pick.shots` stands at the street camera with the panel open, clicks two
+places of the view, and shoots and dumps each selection.
 
 ## What it does not do yet
 
@@ -97,6 +134,11 @@ at. A dump also names the weather, the sheets of water and what is not drawn.
   room or portal hides any.
 - **Textures of other formats.** A texture stored any other way (luminance alone, a wider or a
   floating format) is not read, and its surface is drawn grey; the panel counts them.
-- **Picking, selecting and editing.** The screen is read only.
+- **Editing.** A thing can be selected and nothing can be moved, turned or deleted: the screen
+  is read only. No outline, no selection of several things, and no selection of a grass or prop
+  batch, which is not laid out. ⚠ The tint multiplies a surface's colour, so it shows little on a
+  dark surface.
+- **One copy of a map.** A map file and a pack's copy of it both stream, so what they place is
+  drawn twice at one place; which of the two the game loads is not decided here.
 - **A memory budget of its own.** Models and textures are let go by the budgets the GTA VI world
   uses, the longest unused first.

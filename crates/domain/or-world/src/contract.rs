@@ -23,7 +23,7 @@ use crate::model::{
 use crate::policy::StreamPolicy;
 use crate::sentence::Sentence;
 use crate::slots::{Extras, OptionId, OptionKind, OptionValue, SwitchKind, WeatherKind};
-use crate::streaming::Node;
+use crate::streaming::{Node, NodeId};
 
 /// A game by the id its profile registers under.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -186,6 +186,35 @@ pub trait WorldInstall: Send + Sync {
     fn water(&self, _index: &Index) -> Result<Vec<WaterQuad>, WorldError> {
         Err(WorldError::Lacks("water"))
     }
+    /// How node `node` of `body`, which stands under `key` in the forest, is named; an error where the world states no pick.
+    fn name_of(
+        &self,
+        _index: &Index,
+        _key: u64,
+        _body: &dyn MapBody,
+        _node: u32,
+    ) -> Result<NodeName, WorldError> {
+        Err(WorldError::Lacks("pick"))
+    }
+    /// The node the address `address` names, as [`Self::name_of`] wrote it; an error where it names none, or where the world states no pick.
+    fn node_at(&self, _index: &Index, _address: &str) -> Result<NodeId, WorldError> {
+        Err(WorldError::Lacks("pick"))
+    }
+}
+
+/// How a title names one node: what an edit and a person find it by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NodeName {
+    /// The file that places it, by the title's own name of the file.
+    pub file: String,
+    /// Its place among what that file places.
+    pub place: u32,
+    /// All of it as one line, which the title reads back to the node.
+    pub address: String,
+    /// The title's name of its archetype.
+    pub archetype: u64,
+    /// That name as a word, where the title knows one.
+    pub archetype_name: Option<String>,
 }
 
 /// What reads an install's rows and links them.

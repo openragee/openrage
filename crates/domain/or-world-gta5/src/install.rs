@@ -12,14 +12,15 @@ use or_title::MountedGame;
 use or_world::caps::{Capability, WorldCaps};
 use or_world::collision::{BoxOverlap, GroundProbe, Hit, OrientedBox};
 use or_world::contract::{
-    MapReader, ModelReader, Worker, WorldError, WorldIndexer, WorldInstall, WorldLook,
+    MapBody, MapReader, ModelReader, NodeName, Worker, WorldError, WorldIndexer, WorldInstall,
+    WorldLook,
 };
 use or_world::kept::{Input, Inputs, Stamp};
 use or_world::model::{Corner, Feed, FrameFacts, Gate, Index, Moment, SwitchId, WaterQuad};
 use or_world::policy::StreamPolicy;
 use or_world::sentence;
 use or_world::slots::{Extras, SwitchKind, WeatherKind};
-use or_world::streaming::Children;
+use or_world::streaming::{Children, NodeId};
 
 use crate::body::{world_of, WORDS};
 use crate::source::Source;
@@ -169,6 +170,7 @@ impl WorldInstall for Gta5World {
             .with(Capability::Placements)
             .with(Capability::WeatherGate)
             .with(Capability::Water)
+            .with(Capability::Pick)
             .with_instance_words(WORDS)
     }
 
@@ -248,6 +250,20 @@ impl WorldInstall for Gta5World {
         bounds.stream(origin.x, origin.y, level);
         let met = bounds.colliders().ray_cast(origin, direction, reach);
         Ok(met.map(|(_, hit)| hit))
+    }
+
+    fn name_of(
+        &self,
+        index: &Index,
+        key: u64,
+        body: &dyn MapBody,
+        node: u32,
+    ) -> Result<NodeName, WorldError> {
+        crate::named::name_of(index, key, body, node)
+    }
+
+    fn node_at(&self, index: &Index, address: &str) -> Result<NodeId, WorldError> {
+        crate::named::node_at(index, address)
     }
 
     fn overlap(

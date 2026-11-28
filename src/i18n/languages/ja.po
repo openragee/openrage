@@ -17692,3 +17692,60 @@ msgstr "エンティティ {index} のアーキタイプのボックスまたは
 
 msgid "This body was opened from its row of a GTA VI archive's tree: Save writes its edits into that row, and the archive's Save as… writes a new file, a patched copy where the body fits its entry's chunks, whose table is unchanged and which no run of the game has loaded, else a rebuilt archive, which the game refuses because only its maker can sign the table."
 msgstr "この本体は GTA VI アーカイブのツリーの行から開かれました。「保存」は編集をその行に書き込み、アーカイブの「名前を付けて保存…」は新しいファイルを書き込みます。本体がエントリのチャンクに収まれば、テーブルが変わらず、ゲームのどの実行でもまだ読み込まれていないパッチ済みコピーになり、そうでなければ再構築されたアーカイブになります。テーブルに署名できるのは作成者だけなので、ゲームはそれを拒否します。"
+
+msgid "Selection"
+msgstr "選択"
+
+msgid "Click a thing in the view to select it; Escape lets it go"
+msgstr "ビュー内のものをクリックして選択します。Escape で選択を解除します"
+
+msgid "Nothing the world draws stands under the click"
+msgstr "クリックした場所には、ワールドが描画するものがありません"
+
+msgid "Archetype: {archetype}"
+msgstr "アーキタイプ：{archetype}"
+
+msgid "Position: {x}, {y}, {z}"
+msgstr "位置：{x}, {y}, {z}"
+
+msgid "Rotation about X, Y and Z: {x}°, {y}°, {z}°"
+msgstr "X・Y・Z 軸まわりの回転：{x}°, {y}°, {z}°"
+
+msgid "Scale: {x}, {y}, {z}"
+msgstr "スケール：{x}, {y}, {z}"
+
+msgid "Level of detail: {level}"
+msgstr "LOD：{level}"
+
+msgid "Map file: {file}"
+msgstr "マップファイル：{file}"
+
+msgid "Entity {place} of what the file places"
+msgstr "ファイルが配置するもののうちエンティティ {place}"
+
+msgid "Its far model: {archetype}, entity {place} of {file}"
+msgstr "遠景モデル：{archetype}、{file} のエンティティ {place}"
+
+msgid "Copies {text}"
+msgstr "{text} をコピーします"
+
+msgid "Copy position"
+msgstr "位置をコピー"
+
+msgid "Position copied"
+msgstr "位置をコピーしました"
+
+msgid "Copy address"
+msgstr "アドレスをコピー"
+
+msgid "Address copied"
+msgstr "アドレスをコピーしました"
+
+msgid "Go to it"
+msgstr "そこへ移動"
+
+msgid "Moves the camera to look at it"
+msgstr "カメラを移動してそれを映します"
+
+msgid "Placed here a second time: {address}"
+msgstr "ここに重ねて配置されています：{address}"

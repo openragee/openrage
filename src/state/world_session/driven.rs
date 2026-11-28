@@ -27,15 +27,17 @@ use or_world::model::{
     AssetKey, Feed, FeedName, FrameFacts, Index, Instances, MapId, Moment, PlacementRow, Switched,
     Texture, TextureAsk, WaterQuad,
 };
+use or_world::pick::{self, Ray, Shape, Shaped};
 use or_world::pool::Pool;
 use or_world::sentence;
 use or_world::sentence::Sentence;
 use or_world::slots::{OptionKind, WeatherKind};
-use or_world::streaming::NodeState;
+use or_world::streaming::{NodeId, NodeState};
 
 use super::mesh::{arrived, ArrivedModel};
 use super::{
-    Kind, Reason, Selection, Standing, Undrawn, Unread, Waiting, WorldFeed, WorldKey, WorldSession,
+    Kind, Picking, Reason, Selection, Standing, Undrawn, Unread, Waiting, WorldFeed, WorldKey,
+    WorldSession,
 };
 use crate::state::prefs::Prefs;
 
@@ -88,9 +90,23 @@ impl<T> Read<T> {
     }
 }
 
+/// What a frame asks of the pick.
+#[derive(Debug, Clone, Copy)]
+enum PickAsk {
+    /// What stands first along the ray.
+    Along(Ray),
+    /// To let go of what was picked.
+    Clear,
+}
+
 /// What the frames and the thread hand each other.
 struct State {
     stop: bool,
+    /// The last thing a frame asked of the pick, not yet taken by the thread.
+    pick_ask: Option<PickAsk>,
+    /// A click was asked and is not answered yet.
+    pick_open: bool,
+    picking: Picking,
     /// Where the camera stands and its vertical field of view; `None` until a frame was drawn.
     eye: Option<(Vec3, f32)>,
     hour: f32,
@@ -156,6 +172,8 @@ pub struct DrivenSession {
     unread: Vec<Unread>,
     facts: FrameFacts,
     selection: Option<Arc<Selection>>,
+    picking: Picking,
+    pick_open: bool,
 }
 
 /// A number no other session of the process bears.
@@ -189,6 +207,9 @@ impl DrivenSession {
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 stop: false,
+                pick_ask: None,
+                pick_open: false,
+                picking: Picking::Nothing,
                 eye: None,
                 hour: 12.0,
                 weather: None,
@@ -235,6 +256,8 @@ impl DrivenSession {
             unread: Vec::new(),
             facts: no_facts(),
             selection: None,
+            picking: Picking::Nothing,
+            pick_open: false,
         }
     }
 
@@ -313,6 +336,8 @@ impl WorldSession for DrivenSession {
         self.unread.clone_from(&state.unread);
         self.facts = state.facts;
         self.selection.clone_from(&state.selection);
+        self.picking.clone_from(&state.picking);
+        self.pick_open = state.pick_open;
         drop(state);
         if moved {
             self.shared.woken.notify_all();
@@ -375,6 +400,32 @@ impl WorldSession for DrivenSession {
     fn feed(&mut self) -> Option<&mut dyn WorldFeed> {
         matches!(self.standing, Standing::Open).then_some(self as &mut dyn WorldFeed)
     }
+
+    fn click(&mut self, ray: Ray) {
+        self.pick_open = true;
+        let mut state = self.shared.state();
+        (state.pick_ask, state.pick_open) = (Some(PickAsk::Along(ray)), true);
+        drop(state);
+        self.shared.woken.notify_all();
+    }
+
+    // ⚠ Let go at once for the frames, and by the thread too: a click it has not answered yet is dropped with it.
+    fn clear_pick(&mut self) {
+        (self.picking, self.pick_open) = (Picking::Nothing, false);
+        let mut state = self.shared.state();
+        (state.pick_ask, state.picking) = (Some(PickAsk::Clear), Picking::Nothing);
+        state.pick_open = false;
+        drop(state);
+        self.shared.woken.notify_all();
+    }
+
+    fn picking(&self) -> Picking {
+        self.picking.clone()
+    }
+
+    fn pick_pending(&self) -> bool {
+        self.pick_open
+    }
 }
 
 impl WorldFeed for DrivenSession {
@@ -414,6 +465,10 @@ impl WorldFeed for DrivenSession {
 
     fn water(&self) -> Option<Arc<[WaterQuad]>> {
         self.water.clone()
+    }
+
+    fn picked_node(&self) -> Option<NodeId> {
+        self.picking.picked().map(|picked| picked.node)
     }
 }
 
@@ -663,6 +718,8 @@ fn run(
     let mut ready: HashMap<AssetKey, NodeState> = HashMap::new();
     // The models handed to the frames whose place on the device was not told yet.
     let mut handed: HashSet<AssetKey> = HashSet::new();
+    // The triangles of each model the frames were handed, kept until the device lets the model go.
+    let mut shapes: HashMap<AssetKey, Arc<Shape>> = HashMap::new();
     let mut refusals = Refusals::default();
     let mut texture_asks: Vec<(f32, TextureAsk)> = Vec::new();
     let (mut version, mut last) = (0u64, None::<Instances>);
@@ -679,6 +736,9 @@ fn run(
         };
         for (model, stands) in told {
             handed.remove(&model);
+            if stands != NodeState::Ready {
+                shapes.remove(&model);
+            }
             match stands {
                 NodeState::Loading => ready.remove(&model),
                 stands => ready.insert(model, stands),
@@ -731,6 +791,7 @@ fn run(
             match read.answer() {
                 Ok(model) => {
                     handed.insert(ask);
+                    shapes.insert(ask, Arc::clone(&model.shape));
                     arrived_models.push((ask, Some(model)));
                 }
                 Err(refused) => {
@@ -791,6 +852,27 @@ fn run(
             textures.want(texture_asks.clone());
         }
 
+        // ⚠ Against this turn's selection and the models the device holds: what a frame does not draw is not met.
+        let asked = shared.state().pick_ask.take();
+        let answer = asked.map(|asked| match asked {
+            PickAsk::Clear => Picking::Nothing,
+            PickAsk::Along(ray) => {
+                let shaped = |model: AssetKey| match (ready.get(&model), shapes.get(&model)) {
+                    (Some(NodeState::Ready), Some(shape)) => Shaped::Mesh(shape),
+                    _ => Shaped::Unseen,
+                };
+                match pick::pick(&ray, &selected.instances, shaped) {
+                    None => Picking::Missed(Reason::Said(sentence!(
+                        "Nothing the world draws stands under the click"
+                    ))),
+                    Some(met) => match pick::describe(&driver, &selected.instances, &met) {
+                        Ok(picked) => Picking::Picked(Arc::new(picked)),
+                        Err(why) => Picking::Missed(Reason::Told(why.to_string())),
+                    },
+                }
+            }
+        });
+
         let changed = last.as_ref() != Some(&selected.instances);
         if changed {
             version += 1;
@@ -812,6 +894,12 @@ fn run(
                 fading: selected.fading,
             }));
         }
+        // A frame that let the pick go while this turn ran is not answered with what the turn met.
+        if let (Some(answer), false) = (answer, matches!(state.pick_ask, Some(PickAsk::Clear))) {
+            state.picking = answer;
+            // A click made while this turn ran is still to be answered.
+            state.pick_open = matches!(state.pick_ask, Some(PickAsk::Along(_)));
+        }
         state.models.extend(arrived_models);
         state.textures.extend(arrived_textures);
         (state.waiting, state.facts, state.undrawn) = (waiting, facts, undrawn);
@@ -821,7 +909,8 @@ fn run(
             false => TURN.1,
         };
         // ⚠ What a frame told while this turn ran is taken by the next at once: the wait is only where nothing was.
-        if state.told.is_empty() && state.asks.is_none() && !state.stop {
+        if state.told.is_empty() && state.asks.is_none() && state.pick_ask.is_none() && !state.stop
+        {
             drop(shared.woken.wait_timeout(state, turn));
         }
     }

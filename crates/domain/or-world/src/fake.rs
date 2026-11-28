@@ -19,24 +19,24 @@ use crate::caps::{Capability, WorldCaps};
 use crate::collision::{GroundProbe, Hit, Part};
 use crate::contract::{
     Address, Applied, Base, EditError, EditPlace, EditSession, EditTitle, Envelope, GameId, Guard,
-    MapBody, MapReader, ModelReader, Opening, OperationId, OperationKind, Worker, WorldError,
-    WorldIndexer, WorldInstall, WorldLook, WorldSpec, WorldTitle, Written,
+    MapBody, MapReader, ModelReader, NodeName, Opening, OperationId, OperationKind, Worker,
+    WorldError, WorldIndexer, WorldInstall, WorldLook, WorldSpec, WorldTitle, Written,
 };
 use crate::kept::{Fnv, Input, Inputs, Section, SectionReader, Stamp};
 use crate::kit::{
     EditFixture, Fixture, Grounded, HeldBack, InteriorAt, Ladder, ListAt, Lit, Scene, Timed,
 };
 use crate::model::{
-    interior_key, rows_at, signed_fade, skipped_of, Alpha, AssetKey, Drawn, Draws, Element,
-    ElementFormat, Feed, FeedName, FrameFacts, Gate, Index, Instance, Instances, InteriorPlaced,
-    Light, LightKind, Lod, MapId, MapRow, Mesh, Model, Moment, OccluderBox, Occluders,
-    PlacementRow, Semantic, Surface, SwitchId, Texture, TextureAsk, TextureFormat, VertexLayout,
-    WaterQuad, EVERY_HOUR,
+    interior_key, interior_of_key, rows_at, signed_fade, skipped_of, Alpha, AssetKey, Drawn, Draws,
+    Element, ElementFormat, Feed, FeedName, FrameFacts, Gate, Index, Instance, Instances,
+    InteriorPlaced, Light, LightKind, Lod, MapId, MapRow, Mesh, Model, Moment, OccluderBox,
+    Occluders, PlacementRow, Semantic, Surface, SwitchId, Texture, TextureAsk, TextureFormat,
+    VertexLayout, WaterQuad, EVERY_HOUR,
 };
 use crate::policy::StreamPolicy;
 use crate::sentence;
 use crate::slots::{Choices, Extras, OptionId, OptionKind, Slot, SwitchKind, WeatherKind};
-use crate::streaming::{Category, Children, Extent, Kind, Level, MapBox, Node, ParentRef};
+use crate::streaming::{Category, Children, Extent, Kind, Level, MapBox, Node, NodeId, ParentRef};
 
 /// The game the fake title opens a world of: an id no profile registers.
 pub const GAME: GameId = GameId("fake-world");
@@ -153,10 +153,12 @@ pub enum Fault {
     WeatherTwice,
     /// Its sheet of water has its west edge east of its east edge.
     WaterAskew,
+    /// Every node of a body is named as the body's first.
+    NameShared,
 }
 
 impl Fault {
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 30] = [
         Self::LinkForgets,
         Self::ParentUnlinked,
         Self::ChildrenMiscounted,
@@ -186,6 +188,7 @@ impl Fault {
         Self::WaterUnstated,
         Self::WeatherTwice,
         Self::WaterAskew,
+        Self::NameShared,
     ];
 }
 
@@ -1125,6 +1128,7 @@ impl WorldInstall for Install {
         if !has(Fault::WaterUnstated) {
             caps = caps.with(Capability::Water);
         }
+        caps = caps.with(Capability::Pick);
         match has(Fault::CapsLie) {
             true => caps,
             false => caps.with(Capability::Placements),
@@ -1141,6 +1145,70 @@ impl WorldInstall for Install {
             true => Ok(vec![askew]),
             false => Ok(vec![POND]),
         }
+    }
+
+    // A node of a map is `label:place`, and one of an interior `label:instance/place`.
+    fn name_of(
+        &self,
+        index: &Index,
+        key: u64,
+        body: &dyn MapBody,
+        node: u32,
+    ) -> Result<NodeName, WorldError> {
+        let (map, within) = match interior_of_key(key) {
+            Some((map, instance)) => (map, Some(instance)),
+            None => (
+                MapId::of_key(key).ok_or(WorldError::Lacks("map of that key"))?,
+                None,
+            ),
+        };
+        let row = index.map(map).ok_or(WorldError::NoSuchMap(map))?;
+        let body: &dyn Any = body;
+        let what = (body.downcast_ref::<Body>())
+            .and_then(|body| body.what.get(node as usize))
+            .ok_or(WorldError::Lacks("such node in a body of the fake title"))?;
+        let place = match self.shared.has(Fault::NameShared) {
+            true => 0,
+            false => node,
+        };
+        let model = match what {
+            What::Model(model) => *model,
+            What::List(_) => CUBE,
+            What::Interior(interior) => AssetKey(*interior),
+        };
+        Ok(NodeName {
+            file: row.label.clone(),
+            place,
+            address: match within {
+                Some(instance) => format!("{}:{instance}/{place}", row.label),
+                None => format!("{}:{place}", row.label),
+            },
+            archetype: model.0,
+            archetype_name: match model {
+                CUBE => Some("cube".to_owned()),
+                SLAB => Some("slab".to_owned()),
+                _ => None,
+            },
+        })
+    }
+
+    fn node_at(&self, index: &Index, address: &str) -> Result<NodeId, WorldError> {
+        let unread = || WorldError::Unread {
+            what: address.to_owned(),
+            why: "it is no `map:place` and no `map:instance/place` of the fake world".to_owned(),
+        };
+        let (label, place) = address.rsplit_once(':').ok_or_else(unread)?;
+        let map = (0u32..)
+            .zip(index.maps())
+            .find(|(_, row)| row.label == label);
+        let (map, _) = map.ok_or_else(unread)?;
+        let number = |text: &str| text.parse::<u32>().map_err(|_| unread());
+        Ok(match place.split_once('/') {
+            Some((instance, place)) => {
+                (interior_key(MapId(map), number(instance)?), number(place)?)
+            }
+            None => (MapId(map).key(), number(place)?),
+        })
     }
 
     // The fake world's ground is level, at the height of nought everywhere.

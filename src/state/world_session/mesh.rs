@@ -4,7 +4,10 @@
 use glam::Vec3;
 use or_io::half::half_to_f32;
 use or_renderer::MeshVertex;
+use std::sync::Arc;
+
 use or_world::model::{Element, ElementFormat, Mesh, Model, Semantic, Surface};
+use or_world::pick::{Shape, ShapeLod};
 
 /// One mesh as the device's pages take it.
 #[derive(Debug, Clone)]
@@ -26,6 +29,8 @@ pub struct ArrivedLod {
 #[derive(Debug, Clone, Default)]
 pub struct ArrivedModel {
     pub lods: Vec<ArrivedLod>,
+    /// The same levels as the triangles a pick tests, which the session keeps while the device holds the model.
+    pub shape: Arc<Shape>,
 }
 
 impl ArrivedModel {
@@ -149,7 +154,26 @@ pub fn arrived(model: &Model) -> Option<ArrivedModel> {
             })
         })
         .collect();
-    (!lods.is_empty()).then_some(ArrivedModel { lods })
+    let shape = Shape {
+        lods: lods.iter().map(shape_of).collect(),
+    };
+    (!lods.is_empty()).then_some(ArrivedModel {
+        lods,
+        shape: Arc::new(shape),
+    })
+}
+
+/// The triangles of `lod`, its meshes one after another.
+fn shape_of(lod: &ArrivedLod) -> ShapeLod {
+    let mut shape = ShapeLod::until(lod.until);
+    for mesh in &lod.meshes {
+        let positions = mesh
+            .vertices
+            .iter()
+            .map(|vertex| Vec3::from(vertex.position));
+        shape.push(positions, &mesh.indices);
+    }
+    shape
 }
 
 #[cfg(test)]

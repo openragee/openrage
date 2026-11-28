@@ -43,6 +43,7 @@ fn breaks(fault: Fault) -> Rule {
         Fault::SunTwiceAUnit => Rule::Frame,
         Fault::DrawsShort => Rule::Draws,
         Fault::SessionBodyAfresh => Rule::SessionBody,
+        Fault::NameShared => Rule::Named,
     }
 }
 

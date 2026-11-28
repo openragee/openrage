@@ -15,7 +15,7 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use crate::contract::{EditSession, MapBody, Worker, WorldError, WorldInstall};
+use crate::contract::{EditSession, MapBody, NodeName, Worker, WorldError, WorldInstall};
 use crate::model::{
     interior_key, AssetKey, Drawn, Draws, Index, Instances, InteriorPlaced, MapId, Moment,
     Switched, MOST_KEYED,
@@ -586,6 +586,17 @@ impl<'w> Driver<'w> {
     /// The node `id` names, where its map or its interior is in the forest.
     pub fn node(&self, id: NodeId) -> Option<&Node> {
         self.forest.node(id)
+    }
+
+    /// How the world names the node `id`; an error where its body is not in the forest, or where the world states no pick.
+    pub fn name(&self, id: NodeId) -> Result<NodeName, WorldError> {
+        let body = (self.body(id.0)).ok_or(WorldError::Lacks("body in the forest for the node"))?;
+        (self.install).name_of(&self.index, id.0, &**body, id.1)
+    }
+
+    /// The node the address `address` names, as the world reads it back.
+    pub fn node_at(&self, address: &str) -> Result<NodeId, WorldError> {
+        self.install.node_at(&self.index, address)
     }
 
     /// How many maps and interiors are in the forest, and how many nodes.

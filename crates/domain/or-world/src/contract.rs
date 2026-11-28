@@ -200,6 +200,10 @@ pub trait WorldInstall: Send + Sync {
     fn node_at(&self, _index: &Index, _address: &str) -> Result<NodeId, WorldError> {
         Err(WorldError::Lacks("pick"))
     }
+    /// The world as its title's own type, for the title's edit store to find; `None` for a world that lends none, as one made over borrowed values.
+    fn own(&self) -> Option<&(dyn Any + Send + Sync)> {
+        None
+    }
 }
 
 /// How a title names one node: what an edit and a person find it by.
@@ -454,6 +458,8 @@ pub enum EditError {
     Malformed(String),
     #[error("the operation names `{}`, which the store does not hold", .0 .0)]
     NoSuchAddress(Address),
+    #[error("{0}")]
+    Refused(String),
     #[error("{what} could not be written: {source}")]
     Io {
         what: String,

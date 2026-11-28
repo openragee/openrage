@@ -741,7 +741,9 @@ pub(super) fn save_project_as(state: &mut AppState, _: &egui::Context) {
 
 /// Whether Save (Ctrl+S) writes the project and not the document in front: no document is open, or the Map screen shows the project's maps with an edit nothing wrote.
 fn saves_the_project(state: &AppState) -> bool {
-    let map_edits = state.active_workspace == crate::ui::dock::Workspace::Map
+    use crate::ui::dock::Workspace;
+    // The World screen's edits are held in the maps' sessions too.
+    let map_edits = matches!(state.active_workspace, Workspace::Map | Workspace::World)
         && state.workbench.maps.scanned.is_none()
         && state.map_edits_unwritten();
     state.active_document.is_none() || map_edits

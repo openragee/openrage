@@ -1,0 +1,60 @@
+# The first edits made from the GTA V World screen, at the street camera of gta5_world_pick.shots:
+# a click on a small prop, the prop moved ten metres up, Undo by its key, then the prop deleted,
+# and the copy a second map file places deleted too. Each is settled, shot and dumped. It judges
+# nothing: look at the shots, and read each dump's address and position.
+#
+#   OPENRAGE_GTA5_EDITION=<legacy or enhanced> OPENRAGE_GTA5_INSTALL=<the install's folder> \
+#       OPENRAGE_GTA5_PROJECT=<a project file in a scratch folder> \
+#       OPENRAGE_CONFIG_DIR=<a scratch folder> just shots scripts/shots/gta5_world_edit.shots OUT
+#
+# The project holds one maps content and nothing else: a file `city.openrage-proj` of
+#   { "schema": 4, "open": [], "documents": [], "outputs": [],
+#     "modules": [{ "id": "maps", "type": "maps", "path": "maps" }] }
+# beside a folder `maps` whose `maps.json` is { "format": "openrage-maps", "schema": 1, "maps": [] }.
+# The run writes the maps it imports into that folder, and nothing under the install.
+#
+# ⚠ A click is at a place of the window, so what is selected is what stands there at this size and
+# this camera in the Legacy install: at another size, or over other content, it selects other things.
+size 1600 900
+game ${OPENRAGE_GTA5_EDITION} ${OPENRAGE_GTA5_INSTALL}
+project ${OPENRAGE_GTA5_PROJECT}
+workspace World
+world hour 10
+
+world camera 215 -900 34 20 -4 60
+world settle 1200
+click 805 450
+world settle 120
+shot 1_selected
+world dump 1_selected.json
+
+world shift 0 0 10
+world settle 120
+shot 2_moved
+world dump 2_moved.json
+world camera 215 -900 34 20 14 60
+world settle 120
+shot 2_moved_looking_up
+world camera 215 -900 34 20 -4 60
+world settle 120
+
+key z ctrl
+world settle 120
+shot 3_undone
+world dump 3_undone.json
+
+click 805 450
+world settle 120
+world dump 4_before_delete.json
+world delete
+world settle 120
+shot 4_deleted
+world dump 4_deleted.json
+
+click 805 450
+world settle 120
+world dump 5_twin_selected.json
+world delete
+world settle 120
+shot 5_twin_deleted
+world dump 5_twin_deleted.json

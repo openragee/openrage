@@ -53,6 +53,7 @@ mod watch;
 mod weapons;
 mod weapons_scene;
 mod workspace_memory;
+mod world_edit;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -121,6 +122,7 @@ use watch::PackWatch;
 pub use weapons::{held_by as weapons_held, on_disk as weapons_on_disk, WeaponsRead, WeaponsWork};
 pub use weapons_scene::SceneWork;
 pub(in crate::state) use workspace_memory::remembered as remembered_workspace;
+pub use world_edit::{pose_of_picked, NoWorldEdit};
 
 /// How long a scan stays good while the Project workspace is on screen.
 pub const RESCAN_AFTER: Duration = Duration::from_secs(3);

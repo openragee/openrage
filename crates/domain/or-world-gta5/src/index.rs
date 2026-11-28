@@ -104,7 +104,7 @@ fn tree_of(bytes: &[u8]) -> Option<MetaInstance> {
 }
 
 /// What the link of GTA V made beside the rows of `index`.
-pub(crate) fn linked(index: &Index) -> Result<&Linked, WorldError> {
+pub fn linked(index: &Index) -> Result<&Linked, WorldError> {
     index.title::<Linked>().ok_or(WorldError::Lacks(
         "tables of a GTA V link: the index is another title's",
     ))

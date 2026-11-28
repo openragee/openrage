@@ -484,6 +484,16 @@ impl Session {
         self.held.values().any(Held::holds_unwritten)
     }
 
+    /// Whether `source` stands in the state `name` names, as an operation that states it would find: its digest, or a token this session gave that state, which a flush does not end.
+    pub fn stands_as(&mut self, source: &str, name: &str) -> bool {
+        self.hold(source).is_ok_and(|held| held.is(name))
+    }
+
+    /// The sources the map sets of the pack name.
+    pub fn sources(&self) -> Vec<String> {
+        super::sources_of(&self.model)
+    }
+
     /// The folder of the pack of maps the session is over.
     pub fn folder(&self) -> &Path {
         &self.folder
@@ -527,6 +537,18 @@ impl Session {
             Root::Map(map) => Ok((file, (**map).clone())),
             Root::Types(_) => Err("it is not a map file".to_string()),
         }))
+    }
+
+    /// The name of the state `source` is in: the digest of its XML, or a token of this session for a state no XML holds yet. An operation that states it applies to that state alone.
+    pub fn state_of(&mut self, source: &str) -> Result<String, Error> {
+        let held = self.hold(source).map_err(|why| Error::Source {
+            at: source.to_string(),
+            why,
+        })?;
+        Ok(match held.pending.is_empty() {
+            true => held.content.clone(),
+            false => held.state.clone(),
+        })
     }
 
     /// Whether an operation was done to `source` that no flush has written.

@@ -425,9 +425,12 @@ fn modifiers(words: &[&str]) -> Result<egui::Modifiers, String> {
     let mut held = egui::Modifiers::NONE;
     for word in words {
         match *word {
+            // ⚠ The primary modifier, which is Command alone on a Mac: with Control held too, a press that
+            // reaches egui is no shortcut of the app there.
             "ctrl" => {
-                held.ctrl = true;
                 held.command = true;
+                held.ctrl = !cfg!(target_os = "macos");
+                held.mac_cmd = cfg!(target_os = "macos");
             }
             "shift" => held.shift = true,
             "alt" => held.alt = true,
@@ -489,7 +492,8 @@ mod tests {
             panic!("a key step: {:?}", steps[5].2);
         };
         assert_eq!(*key, egui::Key::Escape);
-        assert!(modifiers.ctrl && modifiers.shift && !modifiers.alt);
+        assert!(modifiers.command && modifiers.shift && !modifiers.alt);
+        assert_eq!(modifiers.ctrl, !cfg!(target_os = "macos"));
         assert_eq!(
             steps[6].2,
             Step::Settings {

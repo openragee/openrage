@@ -10980,8 +10980,28 @@ adapter over a body the app's document owns, in place of the edits the app makes
 document; one apply verb takes any title's operations
 ([brief](Unified_World_Plan.md#one-edit-stack-r71i)).
 
-**Where it stands.** Not started. GTA V's three vocabularies and GTA VI's document steps are in
-[the plan](Unified_World_Plan.md#gta-v).
+**Where it stands.** GTA V's entity edits go through the contract; nothing else of the row is
+built ([moving and deleting a thing](../features/GTA_V_World_Viewer.md#moving-and-deleting-a-thing);
+detail in [Crate_Reference.md](../reference/Crate_Reference.md#the-world-session)).
+`crates/domain/or-maps/src/store.rs` is GTA V's store, which the registry lists: it opens over a
+project's folder, places or deletes an entity of the install through the first edit and a session
+of `or_maps::operation`, holds the edit unwritten, guards each map file, and answers each changed
+map as a body. GTA V states the capabilities of an edit store and of a base, and the kit's edit
+rules now ask it something, in `crates/domain/or-worlds/tests/gta5_passes_the_kit.rs`:
+`after_an_apply_the_selection_shows_the_change_with_nothing_flushed`,
+`a_stale_guard_refuses_the_operation`, `an_operation_and_its_inverse_leave_the_store_as_it_was`
+and `a_sessions_body_stands_until_the_next_apply_and_no_longer`, each seen failing with its part
+of the store broken. The contract gained a world's own type for its store to find and a refusal
+in the store's words.
+
+Left: the envelope's ordering rules; the trait of who keeps the steps, the app keeping them in
+the Map screen's stack; comparison, put-back and merge in the core; roads and collision behind
+the contract; every GTA VI operation, and the deletions the brief lists; the one apply verb.
+What a flush writes is held with and without a schema snapshot installed
+(`a_move_flushed_is_that_move_against_the_games_file_and_its_inverse_flushed_is_no_change`).
+⚠ The first edit's import is written at the apply and no inverse takes it back: a source that
+holds the game's file again is guarded as the game's file is. ⚠ On a real install the store ran
+through the World screen's shots alone, on Legacy on 2026-11-28, and through no install suite.
 
 **Depends on.** [R71b](#r71b-the-gta-vi-world-behind-the-contract) and [R71d](#r71d-the-gta-v-world-behind-the-contract-and-one-kept-file).
 
@@ -11003,31 +11023,36 @@ the game's frame, the registries of layers and of panel sections, a command's ca
 command table, and placement rows as a capability, GTA VI's in place of the Map screen's world store
 ([brief](Unified_World_Plan.md#the-world-tools-built-once-r71j)).
 
-**Where it stands.** Its first tool is built, the pick and one selection, and proven on GTA V
-([selecting a thing](../features/GTA_V_World_Viewer.md#selecting-a-thing); detail in
-[Crate_Reference.md](../reference/Crate_Reference.md#the-world-session)). The core's
-`crates/domain/or-world/src/pick.rs` meets a ray with the instances of a selection, by a model's
-triangles where they are in hand and by the instance's sphere where not, and names what it met
-through the contract's new `name_of` and `node_at`, which `Capability::Pick` states
-(`a_ray_through_a_gap_between_two_meshes_of_a_model_meets_what_stands_behind`,
-`what_a_pick_met_is_named_by_an_address_the_title_reads_back_to_it`). The kit holds the name by
-the rule `a_node_is_named_by_an_address_that_names_it_alone`, the fake title and GTA V's adapter
-pass it, and GTA V's address is the words `world find` prints
-(`a_node_is_named_by_the_path_of_its_map_file_its_place_and_its_guid_there`). The session answers
-a click on its own thread and the World panel shows a Selection section where the world states
-the capability (`a_click_is_answered_on_the_sessions_thread_with_the_entity_that_stands_under_it`,
-`a_click_in_the_view_selects_what_stands_at_that_pixel_and_escape_lets_it_go`); the plain pass
-tints what is selected, with any twin a second file places at the same place.
+**Where it stands.** Two tools are built, each proven on GTA V; detail is in
+[Crate_Reference.md](../reference/Crate_Reference.md#the-world-session).
 
-Left: the pick is a ray on the session's thread and no id pass, so it cannot meet what only a
-program of the game displaces, and meets a triangle whatever its texture cuts away; the
-selection is a tint and no outline; GTA VI states no pick, so
-nothing of its world is clickable; a selection of several, a box select and a batch's instance;
-the manipulator, a drag as an operation and Undo, which wait for
-[R71i](#r71i-one-edit-stack-for-every-title); the registries of layers and panel sections and a
-command's capability; GTA VI's placement rows in place of the Map screen's store, with the two
-files this row deletes. Whether an overlay drawn after GTA VI's temporal pass carries the frame's
-jitter is unchecked.
+*The pick and one selection* ([selecting a thing](../features/GTA_V_World_Viewer.md#selecting-a-thing)).
+The core's `crates/domain/or-world/src/pick.rs` meets a ray with a selection's instances, by a
+model's triangles where they are in hand, and names what it met through the contract's `name_of`
+and `node_at`, which `Capability::Pick` states. The kit holds the name
+(`a_node_is_named_by_an_address_that_names_it_alone`), the session answers a click on its own
+thread, and the World panel shows a Selection section
+(`a_click_in_the_view_selects_what_stands_at_that_pixel_and_escape_lets_it_go`); the plain pass
+tints what is selected, with any twin a second file places there.
+
+*The first edit* ([moving and deleting a thing](../features/GTA_V_World_Viewer.md#moving-and-deleting-a-thing)).
+With a project open the Selection section moves, turns and deletes what is picked through
+[R71i](#r71i-one-edit-stack-for-every-title)'s store: one step of the Map screen's Undo, drawn by
+the next selection with nothing written, and written at the project's save. It is held by
+`src/state/the_world_screen_edits_a_project.rs` on an install built by hand
+(`a_move_of_the_selection_is_one_step_of_undo_drawn_at_once_and_written_when_the_project_is_saved`,
+`a_delete_takes_the_far_model_that_stood_for_the_object_alone_in_one_step_of_undo`,
+`a_selection_the_map_changed_under_is_refused_with_its_sentence_and_changes_nothing`), and was
+shot on the Legacy install with `scripts/shots/gta5_world_edit.shots`.
+
+Left: no id pass, so a pick cannot meet what only a program of the game displaces and meets a
+triangle whatever its texture cuts away; a tint and no outline; nothing of GTA VI is clickable; a
+selection of several, a box select and a batch's instance; the manipulator in the view, a drag
+as an operation and a nudge by key; add, copy and scale; an object of an interior; the same tools
+on the fake title, which the row's check asks for; the registries of layers and panel sections
+and a command's capability; GTA VI's placement rows in place of the Map screen's store, with the
+two files this row deletes. Whether an overlay drawn after GTA VI's temporal pass carries the
+frame's jitter is unchecked.
 
 **Depends on.** [R71c](#r71c-one-world-session-one-frame-host-and-panels-by-capability), [R71e](#r71e-the-gta-v-world-drawn-in-the-fallback-pass) and [R71i](#r71i-one-edit-stack-for-every-title).
 

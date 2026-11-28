@@ -14,3 +14,12 @@ or-world.workspace = true
 or-world-gta5.workspace = true
 # The registered game a folder is detected as, which the world core has no edge to.
 or-title.workspace = true
+or-maps.workspace = true
+
+[dev-dependencies]
+glam.workspace = true
+or-io = { workspace = true, features = ["meta"] }
+or-job.workspace = true
+or-project.workspace = true
+or-test-support.workspace = true
+tempfile.workspace = true

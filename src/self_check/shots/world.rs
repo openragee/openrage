@@ -63,6 +63,10 @@ pub(super) enum WorldStep {
     Group(u32, bool),
     /// The weather the world is drawn in, as the Weather bar sets it.
     Weather(WeatherState),
+    /// What is selected moved by this many metres, in the open project.
+    Shift(glam::Vec3),
+    /// What is selected deleted, in the open project.
+    Delete,
 }
 
 /// The words `world weather` takes, each with its state.
@@ -95,6 +99,8 @@ pub(super) fn parse(rest: &str) -> Result<WorldStep, String> {
             "off" => Ok(WorldStep::Clean(false)),
             other => Err(format!("no clean `{other}`; use on or off")),
         },
+        "shift" => numbers::<3>(&args).map(|by| WorldStep::Shift(glam::Vec3::from_array(by))),
+        "delete" if args.is_empty() => Ok(WorldStep::Delete),
         "settle" => deadline(&args, SETTLE_DEADLINE).map(WorldStep::Settle),
         "converge" => deadline(&args, CONVERGE_DEADLINE).map(WorldStep::Converge),
         // ⚠ A name, not a path: a dump lands beside the shots, never in the tree.
@@ -522,6 +528,12 @@ impl Shell {
             }
             WorldStep::Weather(weather) => {
                 state.set_weather_state(*weather);
+            }
+            WorldStep::Shift(_) | WorldStep::Delete => {
+                return Err(
+                    "the GTA VI world states no edit store: nothing of it is moved or deleted"
+                        .into(),
+                );
             }
         }
         Ok(())

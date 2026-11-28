@@ -3632,9 +3632,16 @@ dependencies = [
 name = "or-worlds"
 version = "0.1.0"
 dependencies = [
+ "glam",
+ "or-io",
+ "or-job",
+ "or-maps",
+ "or-project",
+ "or-test-support",
  "or-title",
  "or-world",
  "or-world-gta5",
+ "tempfile",
 ]
 
 [[package]]

@@ -18831,3 +18831,52 @@ msgstr "Quitarlos"
 
 msgid "Install"
 msgstr "Instalar"
+
+msgid "A project is needed to change the world: open or make one first"
+msgstr "Hace falta un proyecto para cambiar el mundo: abra o cree uno primero"
+
+msgid "The world names what is selected in a way no edit reads: {address}"
+msgstr "El mundo nombra lo seleccionado de un modo que ninguna edición lee: {address}"
+
+msgid "An object inside an interior is placed by the interior's type file, which the World screen does not change yet"
+msgstr "Un objeto dentro de un interior lo coloca el archivo de tipos del interior, que la pantalla Mundo aún no cambia"
+
+msgid "{file} changed since this object was selected, so nothing was changed: click the object again"
+msgstr "{file} cambió desde que se seleccionó este objeto, así que no se cambió nada: haga clic de nuevo en el objeto"
+
+msgid "Moved {name}"
+msgstr "Se movió {name}"
+
+msgid "{map} is now a map of this project"
+msgstr "{map} es ahora un mapa de este proyecto"
+
+msgid "Where the object stands, in metres: Enter moves it there, as one step of Undo"
+msgstr "Dónde está el objeto, en metros: Intro lo mueve allí, como un solo paso de Deshacer"
+
+msgid "How the object is turned, in degrees about each axis: Enter turns it so, as one step of Undo"
+msgstr "Cómo está girado el objeto, en grados sobre cada eje: Intro lo gira así, como un solo paso de Deshacer"
+
+msgid "Takes the object out of its map in the project, with the far models that stood for it alone, as one step of Undo"
+msgstr "Quita el objeto de su mapa en el proyecto, con los modelos lejanos que solo lo representaban a él, como un solo paso de Deshacer"
+
+msgid "A project is needed to change the world: a change goes into a project's maps, and the game's own files are never written"
+msgstr "Hace falta un proyecto para cambiar el mundo: un cambio va a los mapas de un proyecto, y los archivos del juego nunca se escriben"
+
+msgid "Place an object"
+msgstr "Colocar un objeto"
+
+msgid "Delete an object with its far models"
+msgstr "Eliminar un objeto con sus modelos lejanos"
+
+msgid "Take a change of a map back or make it again"
+msgstr "Deshacer un cambio de un mapa o hacerlo de nuevo"
+
+msgid "Deleted {name}"
+msgid_plural "Deleted {name} with its far models: {count} objects"
+msgstr[0] "Se eliminó {name}"
+msgstr[1] "Se eliminó {name} con sus modelos lejanos: {count} objetos"
+
+msgid "{count} map of the game is now a map of this project"
+msgid_plural "{count} maps of the game are now maps of this project"
+msgstr[0] "{count} mapa del juego es ahora un mapa de este proyecto"
+msgstr[1] "{count} mapas del juego son ahora mapas de este proyecto"

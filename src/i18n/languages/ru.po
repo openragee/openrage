@@ -19008,3 +19008,54 @@ msgstr "Убрать"
 
 msgid "Install"
 msgstr "Установить"
+
+msgid "A project is needed to change the world: open or make one first"
+msgstr "Чтобы изменить мир, нужен проект: сначала откройте или создайте его"
+
+msgid "The world names what is selected in a way no edit reads: {address}"
+msgstr "Мир называет выбранное так, как не читает ни одна правка: {address}"
+
+msgid "An object inside an interior is placed by the interior's type file, which the World screen does not change yet"
+msgstr "Объект внутри интерьера размещается файлом типов интерьера, который экран «Мир» пока не изменяет"
+
+msgid "{file} changed since this object was selected, so nothing was changed: click the object again"
+msgstr "{file} изменился после выбора этого объекта, поэтому ничего не изменено: щёлкните объект ещё раз"
+
+msgid "Moved {name}"
+msgstr "Перемещён {name}"
+
+msgid "{map} is now a map of this project"
+msgstr "{map} теперь карта этого проекта"
+
+msgid "Where the object stands, in metres: Enter moves it there, as one step of Undo"
+msgstr "Где стоит объект, в метрах: Enter перемещает его туда одним шагом отмены"
+
+msgid "How the object is turned, in degrees about each axis: Enter turns it so, as one step of Undo"
+msgstr "Как повёрнут объект, в градусах вокруг каждой оси: Enter поворачивает его так одним шагом отмены"
+
+msgid "Takes the object out of its map in the project, with the far models that stood for it alone, as one step of Undo"
+msgstr "Убирает объект из его карты в проекте вместе с дальними моделями, которые заменяли только его, одним шагом отмены"
+
+msgid "A project is needed to change the world: a change goes into a project's maps, and the game's own files are never written"
+msgstr "Чтобы изменить мир, нужен проект: изменение попадает в карты проекта, а собственные файлы игры никогда не записываются"
+
+msgid "Place an object"
+msgstr "Разместить объект"
+
+msgid "Delete an object with its far models"
+msgstr "Удалить объект с его дальними моделями"
+
+msgid "Take a change of a map back or make it again"
+msgstr "Отменить изменение карты или повторить его"
+
+msgid "Deleted {name}"
+msgid_plural "Deleted {name} with its far models: {count} objects"
+msgstr[0] "Удалён {name}"
+msgstr[1] "Удалён {name} с его дальними моделями: {count} объекта"
+msgstr[2] "Удалён {name} с его дальними моделями: {count} объектов"
+
+msgid "{count} map of the game is now a map of this project"
+msgid_plural "{count} maps of the game are now maps of this project"
+msgstr[0] "{count} карта игры теперь карта этого проекта"
+msgstr[1] "{count} карты игры теперь карты этого проекта"
+msgstr[2] "{count} карт игры теперь карты этого проекта"

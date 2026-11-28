@@ -664,7 +664,7 @@ impl AppState {
         }
     }
 
-    fn push_maps_step(&mut self, step: Step) {
+    pub(super) fn push_maps_step(&mut self, step: Step) {
         let work = &mut self.workbench.maps;
         work.undo.push(step);
         if work.undo.len() > KEPT {

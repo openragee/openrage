@@ -52,7 +52,7 @@ pub(crate) struct Device {
 
 /// Poll `session` with its camera at `eye`, answering for each model as a device that takes every one, until nothing is waited for and nothing changes.
 pub(crate) fn at_rest(
-    session: &mut DrivenSession,
+    session: &mut dyn WorldSession,
     eye: Vec3,
     device: &mut Device,
 ) -> Arc<Selection> {
@@ -407,7 +407,7 @@ fn a_gta_v_install_opens_a_session_of_gta_vs_capabilities_whose_selection_is_the
     ] {
         assert!(session.caps().has(capability), "{capability:?}");
     }
-    assert!(!session.caps().has(Capability::Edits));
+    assert!(session.caps().has(Capability::Edits) && session.caps().has(Capability::Base));
     assert_ne!(session.caps(), gta6::CAPS);
     assert_eq!(session.option_kinds(), entry.title.options());
 }

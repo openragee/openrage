@@ -59,6 +59,7 @@ pub mod roads;
 pub mod rules;
 pub mod sample;
 pub mod scene;
+pub mod store;
 pub mod verify;
 
 pub use adopt::MapPack;

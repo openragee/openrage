@@ -1733,6 +1733,18 @@ every archive and keeps nothing.
   far stand-in claims. An archive the mount names none of the world's has a section that says it
   was not read. An archive that changed is read again and no other is
   (`a_changed_archive_alone_is_read_again`).
+- **How an archive is read.** Where the key snapshot opens its tables of contents an archive is
+  read through them (`scan_by_table` of `crates/domain/or-world-gta6/src/index_scan_table.rs`):
+  the table of every nested archive is listed, a map, a map-types body and a dictionary are read
+  where their rows place them, a run of rows a thread, and a drawable or a fragment is taken from
+  its row's name, which is the word its body states, with no byte of it read. An archive with no
+  key, with a table that does not open or whose maps do not read where their rows place them is
+  read by `scan_archive`, every byte of it. The two give the same rows
+  (`an_archive_read_by_its_tables_gives_the_rows_a_scan_of_every_byte_gives`, install-gated, which
+  failed on a fragment's word altered by one). Measured on the Xbox Series build 1.0.2.1 with a
+  release build on 32 threads at `680ae6356`, one run each, by the line the app logs when the
+  world is opened: the index with nothing kept took 6.8 s with the archives in the system's cache
+  and 15.8 s without, where the read of every byte took 101 s; with the index kept, 0.3 s.
 - **The derived section** holds what the archives decide together: which inputs are the world's,
   each map's modes from the mount's binding, the far stand-ins, the switches, the places with
   their outlines, the dictionaries and the report. A changed `fresh_game.json` makes it again and

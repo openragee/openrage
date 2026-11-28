@@ -21,8 +21,9 @@ Stop; until the index is held the view is a plain backdrop. The index is kept in
 folder under `worlds/gta6`. A later start opens no archive while the install stands as it was; an
 archive whose size or modification time changed is read again, and it alone, and **Build the index
 again** reads them all. The first start of a build that keeps the index there deletes the one an
-earlier build kept under `gta6_world` and builds it again, once, which took about three minutes on
-the build measured ([the figures](../reference/Crate_Reference.md#domain-crates)); so does the
+earlier build kept under `gta6_world` and builds it again, once, which takes seconds where the key
+snapshot opens the archives' tables of contents and minutes where every byte of them is read
+([the figures](../reference/Crate_Reference.md#domain-crates)); so does the
 first start after an update that changes what the index holds. A folder that holds no GTA VI files fails the job, and
 the view, the panel and the job list say that no GTA VI files were found in it and that the folder
 to name is the one GTA VI is installed in, which holds its `.rpf` archives.

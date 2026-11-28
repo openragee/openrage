@@ -95,6 +95,10 @@ was.
   is its one reader and takes it whole. The text then works that statement's other operands out
   before what is made, so what is made runs no call unless nothing else is worked out, and no
   argument before it calls; a local an address handed out may reach keeps its own statement.
+  `tests` writes a test against zero of a call's result of no proved kind with no cast,
+  `f(x) != 0`, where the code tests its low 32 bits, and writes the test of the whole cell
+  against `0L`, so that the two never read alike; a variable keeps the cast that says how much
+  of it is tested.
 - **Statements**: `structure`, `gotos`, `switch-on`, `for`, `conditions`. `conditions` writes a
   truth chosen by an `if` as one condition, `x = a && b`, and an `if` alone inside another as
   `if (a && b)`.

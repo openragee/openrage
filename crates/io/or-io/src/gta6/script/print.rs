@@ -95,6 +95,12 @@ const LIKELY: &str =
                       is the number whose bits are that float's, read as the float it most likely \
                       is: a reading of the bits and no proof";
 
+/// What a header says of a call's result tested against zero, where `tests` is on.
+const TESTED: &str =
+    "f(x) != 0 and f(x) == 0, of a call whose result has no proved kind, test the \
+                      low 32 bits of the result, as the code does there; a test of the whole cell \
+                      is written against 0L";
+
 /// What a header says of a constant written without the cast C# would ask for, where `signs` is on.
 const NARROW: &str = "0x89ABCDEF alone, as an argument of a native or where an int is taken, is \
                       the int of those bits, which C# writes unchecked((int)0x89ABCDEF)";
@@ -140,6 +146,9 @@ fn words(options: &Options) -> String {
     }
     if options.on(Pass::Floats) {
         said.push(LIKELY);
+    }
+    if options.on(Pass::Tests) {
+        said.push(TESTED);
     }
     if options.on(Pass::Signs) {
         said.push(NARROW);
@@ -2504,6 +2513,13 @@ impl<'a> Writer<'a> {
             _ => match (not, cond || self.is_truth(e)) {
                 (false, true) => self.spelled(e),
                 (true, true) => (format!("!{}", self.expr(e, POSTFIX)), UNARY),
+                // ⚠ Under `tests` a bare `!= 0` of a call's result is the test of its low 32 bits.
+                (false, false) if self.unproved_result(e) => {
+                    (format!("{} != 0L", self.expr(e, 8)), 7)
+                }
+                (true, false) if self.unproved_result(e) => {
+                    (format!("{} == 0L", self.expr(e, 8)), 7)
+                }
                 (false, false) => (format!("{} != 0", self.expr(e, 8)), 7),
                 (true, false) => (format!("{} == 0", self.expr(e, 8)), 7),
             },
@@ -2523,6 +2539,9 @@ impl<'a> Writer<'a> {
         };
         if let Some(typed) = typed {
             return typed;
+        }
+        if let Some(tested) = self.result_tested(op, at, l, r) {
+            return tested;
         }
         let p = op.precedence();
         let whole = matches!(at, Kind::I64 | Kind::U64 | Kind::Unknown);

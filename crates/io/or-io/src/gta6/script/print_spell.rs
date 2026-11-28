@@ -280,6 +280,53 @@ impl Writer<'_> {
         (text, binds)
     }
 
+    /// Whether `e` is a call's one-cell result of no proved kind, where `tests` is on: what a test against zero is written bare for.
+    pub(super) fn unproved_result(&self, e: &Expr) -> bool {
+        if !(self.sharp && self.options.on(Pass::Tests)) {
+            return false;
+        }
+        let mut call = bits(e);
+        while let Expr::Sugar { e: inner, .. } = call {
+            call = bits(inner);
+        }
+        let called = matches!(
+            call,
+            Expr::Call { callee, returns, .. }
+                if !matches!(callee, Callee::Intrinsic { .. }) && returns.is_none_or(|cells| cells <= 1)
+        );
+        called && self.kind_of(bits(e)) == Kind::Unknown
+    }
+
+    /// A call's result of no proved kind tested against zero, where `tests` is on: against `0` with no cast for the 32 bits the code tests, and against `0L` for the whole cell.
+    // ⚠ The two must never read alike: the first drops the cast that said 32 bits, so the second says its width.
+    pub(super) fn result_tested(
+        &mut self,
+        op: BinOp,
+        at: &Kind,
+        l: &Expr,
+        r: &Expr,
+    ) -> Option<(String, u8)> {
+        if !matches!(op, BinOp::Eq | BinOp::Ne) || !is_zero(r) {
+            return None;
+        }
+        let p = op.precedence();
+        match (at, l) {
+            (
+                Kind::I32 | Kind::U32,
+                Expr::Cast {
+                    to: Scalar::I32 | Scalar::U32,
+                    e,
+                },
+            ) if self.unproved_result(e) => {
+                Some((format!("{} {} 0", self.expr(bits(e), p), op.symbol()), p))
+            }
+            (Kind::I64 | Kind::U64 | Kind::Unknown, _) if self.unproved_result(l) => {
+                Some((format!("{} {} 0L", self.expr(bits(l), p), op.symbol()), p))
+            }
+            _ => None,
+        }
+    }
+
     /// The float literal a constant of no proved kind is written as where it stands alone and `floats` is on: `35.0f` for the number whose bits are that float's.
     pub(super) fn likely(&self, e: &Expr) -> Option<String> {
         if !(self.sharp && self.options.on(Pass::Floats)) {

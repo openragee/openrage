@@ -102,6 +102,9 @@ struct Build {
     ended: Arc<Mutex<Option<Built>>>,
 }
 
+/// What a day is worked out for: the hour, the days, the weathers, the camera's place north in hundreds of metres, whether the install's tables gave one, the exposure the frame metered, and the table of the sky's radiance.
+pub type DayFor = (u32, u32, sky::WeathersKey, i32, bool, u32, usize);
+
 impl Drop for Build {
     fn drop(&mut self) {
         self.cancel.set();
@@ -780,14 +783,15 @@ impl Viewer {
         Some((model, read))
     }
 
-    /// The day the frame is lit by, the lights around the camera, and the exposure a material's own light is given at, at the viewer's hour, exposed by the frame's own luminance where `metered` holds it.
+    /// The day the frame is lit by, the lights around the camera, and the exposure a material's own light is given at, at the viewer's hour, exposed by the frame's own luminance where `metered` holds it. The day is made only where what it is worked out for is not what `given` holds, which then holds it: no day is the day last given.
     pub fn sky(
         &mut self,
         days: f32,
         weathers: sky::Weathers,
         metered: Option<&or_renderer::viewport::Metered>,
+        given: &mut Option<DayFor>,
     ) -> (
-        Option<or_renderer::game_shaders::lighting::Day>,
+        Option<Option<or_renderer::game_shaders::lighting::Day>>,
         lights_frame::FrameLights,
         f32,
     ) {
@@ -816,15 +820,37 @@ impl Viewer {
             }),
             day_phase: moment.as_ref().map(|m| m.day_phase),
         };
-        let day = (tables.as_ref())
-            .zip(moment)
-            .map(|(tables, moment)| sky::day_of_moment(tables, moment, (hour, days), weathers, eye))
-            .map(|mut day| {
-                if let (Some(view), Some(root)) = (day.sky_view.as_mut(), self.root.as_deref()) {
-                    view.stars = sky_night::stars(root);
-                }
-                day
-            });
+        // The lights take the exposure over pi; a material's own light is a radiance and takes it whole.
+        let exposure = match moment {
+            Some(_) => scale * std::f32::consts::PI,
+            None => 1.0,
+        };
+        // ⚠ A frame that changes none of these is lit by the day it has: made every frame, the day cost one at rest three quarters of a millisecond and was dropped.
+        let day_for: DayFor = (
+            hour.to_bits(),
+            days.to_bits(),
+            weathers.key(),
+            (eye.y / 100.0).round() as i32,
+            moment.is_some(),
+            exposure.to_bits(),
+            // A sky table worked out on a worker arrives some frames after the moment that asked for it.
+            (moment.as_ref()).map_or(0, |m| Arc::as_ptr(&sky::sky_radiance(m, eye.z)) as usize),
+        );
+        let day = (*given != Some(day_for)).then(|| {
+            *given = Some(day_for);
+            (tables.as_ref())
+                .zip(moment)
+                .map(|(tables, moment)| {
+                    sky::day_of_moment(tables, moment, (hour, days), weathers, eye)
+                })
+                .map(|mut day| {
+                    if let (Some(view), Some(root)) = (day.sky_view.as_mut(), self.root.as_deref())
+                    {
+                        view.stars = sky_night::stars(root);
+                    }
+                    day
+                })
+        });
         self.day_took = started.elapsed();
         if let (Some(tables), Some(world)) = (&tables, &self.world) {
             world.set_fade(stream::fade_of(&tables.visual_settings));
@@ -855,11 +881,6 @@ impl Viewer {
                 let rooms = rooms.unwrap_or(&none);
                 lights.lights(&view, (hour, scale, lights::MOST), rooms, &light_frame)
             });
-        // The lights take the exposure over pi; a material's own light is a radiance and takes it whole.
-        let exposure = match day {
-            Some(_) => scale * std::f32::consts::PI,
-            None => 1.0,
-        };
         (day, lights, exposure)
     }
 

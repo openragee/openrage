@@ -146,17 +146,7 @@ pub struct WorldDrawn {
 /// the level-of-detail distances, the height of the screen, how far the sun's shadow is cast and how many swaps are open.
 type LaidFor = (u64, [u32; 16], u64, u32, u32, Option<u32>, usize);
 
-/// What the day was worked out for: the hour, the days, the weathers, the camera's place north
-/// in hundreds of metres, whether the install's tables gave one, and the exposure the frame metered.
-type DayFor = (
-    u32,
-    u32,
-    crate::state::gta6_world::worldview::sky::WeathersKey,
-    i32,
-    bool,
-    u32,
-    usize,
-);
+use crate::state::gta6_world::worldview::DayFor;
 
 #[derive(Default)]
 pub(super) struct WorldGpu {
@@ -373,20 +363,8 @@ impl RenderBridge {
         let lighting = Instant::now();
         let metered = self.renderer.metered();
         let weathers = viewer.weathers(weather);
-        let (day, lights, exposure) = viewer.sky(days, weathers, metered.as_ref());
-        let day_for = (
-            viewer.hour.to_bits(),
-            days.to_bits(),
-            weathers.key(),
-            (eye.y / 100.0).round() as i32,
-            day.is_some(),
-            exposure.to_bits(),
-            // A sky table worked out on a worker arrives some frames after the moment that asked for it.
-            (day.as_ref().and_then(|d| d.sky_view.as_ref()))
-                .map_or(0, |v| Arc::as_ptr(&v.radiance) as usize),
-        );
-        if world.day != Some(day_for) {
-            world.day = Some(day_for);
+        let (day, lights, exposure) = viewer.sky(days, weathers, metered.as_ref(), &mut world.day);
+        if let Some(day) = day {
             self.renderer.set_day(day);
         }
         self.renderer.set_point_lights(lights.points);

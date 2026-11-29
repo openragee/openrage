@@ -565,7 +565,7 @@ static TABLE: Mutex<Option<(SkyOf, Radiance)>> = Mutex::new(None);
 static WORK: Mutex<(Option<SkyOf>, Option<SkyOf>)> = Mutex::new((None, None));
 
 /// The sky's radiance in every way of the table at `moment` for a camera `height` metres above the sea: what the air scatters of the sun and of the moon, each of its own illuminance, tinted by the moment's sky colour. The first table is worked out at once; a later one on a worker, the last shown until it is ready.
-fn sky_radiance(moment: &Moment, height: f32) -> Radiance {
+pub(super) fn sky_radiance(moment: &Moment, height: f32) -> Radiance {
     let own = &moment.own;
     let of = SkyOf {
         height: (height.max(0.0) / HEIGHT_STEP).round() as i32,

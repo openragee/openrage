@@ -43,6 +43,8 @@ pub(super) struct Cards {
     views: HashMap<[u8; 3], wgpu::TextureView>,
     /// The colour each species id's records state, worked out once a table.
     by_id: HashMap<usize, Option<[u8; 3]>>,
+    /// The model of each species asked about, which the index is searched for once a table: a frame asks about hundreds.
+    models: HashMap<usize, Option<ModelRef>>,
     /// The species ready to bake that found no slot, not asked about again until the lists shown change.
     idle: HashSet<usize>,
     /// What the last frame asked for, and the selection and the device's changes it asked it for.
@@ -225,6 +227,7 @@ impl WorldGpu {
             self.cards.slots.clear();
             self.cards.levels.clear();
             self.cards.by_id.clear();
+            self.cards.models.clear();
             self.cards.idle.clear();
         }
         // The model of each species a shown list names and no slot holds, by the nearest list that names it.
@@ -252,6 +255,7 @@ impl WorldGpu {
         let grey = self.textures.grey(device, queue);
         let mut idle = Vec::new();
         let mut bakes = BAKES_A_FRAME;
+        let baking = std::time::Instant::now();
         let mut more = false;
         for (id, kind) in species.iter().enumerate() {
             if kind.radius <= 0.0
@@ -260,7 +264,8 @@ impl WorldGpu {
             {
                 continue;
             }
-            let Some(model) = model_of(id) else {
+            let model = *(self.cards.models.entry(id)).or_insert_with(|| model_of(id));
+            let Some(model) = model else {
                 settled.push((id, None));
                 continue;
             };
@@ -292,7 +297,8 @@ impl WorldGpu {
             let Some((parts, level)) = found else {
                 continue;
             };
-            if bakes == 0 {
+            // After its first, a frame bakes only while it has the time
+            if bakes == 0 || (bakes < BAKES_A_FRAME && baking.elapsed() > BAKING) {
                 more = true;
                 continue;
             }
@@ -400,6 +406,8 @@ pub(super) struct CardAsks {
 const ASKED_LAST: f32 = 1.0e9;
 /// The most species baked in one frame.
 const BAKES_A_FRAME: usize = 16;
+/// How long a frame goes on baking for: a bake is 64 views of a species' meshes, and sixteen of them held a frame in flight for tens of milliseconds.
+const BAKING: std::time::Duration = std::time::Duration::from_millis(2);
 /// The longest side a stand-in's colour map is asked for at: a frame of the atlas is 32 texels, a model's map a few times its size.
 const BAKED_PIXELS: u32 = 128;
 

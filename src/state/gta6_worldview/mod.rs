@@ -28,6 +28,9 @@ mod lights_distant;
 pub(crate) mod lights_frame;
 mod model;
 #[cfg(test)]
+#[path = "pick_tests.rs"]
+mod pick;
+#[cfg(test)]
 #[path = "reference_tests.rs"]
 mod reference;
 pub(crate) mod sky;
@@ -50,6 +53,7 @@ pub use texture::CpuTexture;
 
 use index::{Enabled, ModelRef, WorldIndex};
 use or_io::gta6::map::lights_lod;
+use or_world::pick::{Ray, Shape};
 use or_world::pool;
 pub(crate) use or_world_gta6::stream;
 use or_world_gta6::{interior, lights_law, lights_vars};
@@ -113,6 +117,10 @@ pub struct Viewer {
     /// The models on the device (`Some(true)`), there but held back for their textures
     /// (`Some(false)`) or known never to come (`None`), which are not asked for again.
     have: HashMap<ModelRef, Option<bool>>,
+    /// The triangles of each model the device holds, which a click is tested against.
+    shapes: HashMap<ModelRef, Arc<Shape>>,
+    /// What a person picked, which a frame draws apart from the rest.
+    pub picked: Option<stream::pick::Tinted>,
     /// How many times the world's thread was found dead and started again.
     pub world_restarts: u32,
     /// How many of those deaths named no map it had taken in: only these give the thread up.
@@ -182,6 +190,8 @@ impl Default for Viewer {
             index: None,
             world: None,
             have: HashMap::new(),
+            shapes: HashMap::new(),
+            picked: None,
             world_restarts: 0,
             unexplained: 0,
             skipped: HashSet::new(),
@@ -227,6 +237,28 @@ impl Default for Viewer {
     }
 }
 
+/// What a click of the world is answered from, as the viewer stood when the click was made.
+pub struct PickStanding {
+    selected: Arc<Selected>,
+    shapes: HashMap<ModelRef, Arc<Shape>>,
+    /// The models the device holds and the world's thread was told of, and those that never come.
+    ready: HashSet<ModelRef>,
+    bodies: stream::pick::Bodies,
+}
+
+impl PickStanding {
+    /// What `ray` meets first of what was drawn, its archetype named by `named` where a name is known.
+    pub fn pick(
+        &self,
+        ray: &Ray,
+        named: &dyn Fn(u64) -> Option<String>,
+    ) -> Result<Option<stream::pick::Found>, stream::pick::PickError> {
+        let ready = |model: ModelRef| self.ready.contains(&model);
+        let (selected, shapes) = (&self.selected, &self.shapes);
+        stream::pick::pick(ray, selected, shapes, &ready, &self.bodies, named)
+    }
+}
+
 /// The viewer, locked: the screen draws from it and the render bridge asks it what draws.
 // ponytail: one viewer for the whole app, of the install it was last opened on.
 pub fn viewer() -> MutexGuard<'static, Viewer> {
@@ -263,6 +295,7 @@ impl Viewer {
         };
         (self.index, self.world, self.models, self.failed) = (None, None, None, None);
         (self.have, self.world_restarts, self.unexplained) = (HashMap::new(), 0, 0);
+        (self.shapes, self.picked) = (HashMap::new(), None);
         self.skipped.clear();
         (self.textures, self.lights) = (None, None);
         // What the workers held goes with them, and a new world's thread is told everything again.
@@ -477,7 +510,10 @@ impl Viewer {
         self.world.as_ref()?;
         for (model, state) in models.iter() {
             match state {
-                Some(false) => self.have.remove(model),
+                Some(false) => {
+                    self.shapes.remove(model);
+                    self.have.remove(model)
+                }
                 state => self.have.insert(*model, *state),
             };
         }
@@ -668,6 +704,23 @@ impl Viewer {
     /// Say `model` is on the device though not yet told ready: it is not read again meanwhile.
     pub fn on_device(&mut self, model: ModelRef) {
         self.have.entry(model).or_insert(Some(false));
+    }
+
+    /// Hold `shape`, the triangles of `model`, for as long as the device holds the model.
+    pub fn hold_shape(&mut self, model: ModelRef, shape: Arc<Shape>) {
+        self.shapes.insert(model, shape);
+    }
+
+    /// What a click is answered from, as the viewer stands now; `None` with no world.
+    pub fn pick_standing(&self) -> Option<PickStanding> {
+        let world = self.world.as_ref()?;
+        let ready = (self.have.iter()).filter(|(_, state)| **state != Some(false));
+        Some(PickStanding {
+            selected: world.latest(),
+            shapes: self.shapes.clone(),
+            ready: ready.map(|(model, _)| *model).collect(),
+            bodies: world.bodies(),
+        })
     }
 
     /// Look at each model read and not yet taken.

@@ -18,6 +18,7 @@ use or_world::gizmo::Obb;
 
 use super::jobs::{file_name, JobKind, Outcome, RunningJob, Then};
 use super::rpf9_scan::{scanned_body, view_of, Row, View};
+use super::workbench::{Pick, PickKind};
 use super::{AppState, DocPayload};
 use crate::ui::dock::Workspace;
 
@@ -524,7 +525,36 @@ impl AppState {
             self.jobs.record(JobKind::WorldIndex, outcome, said);
         }
         self.refresh_scanned_map();
+        self.select_what_was_wanted_on_the_map();
         self.refresh_models_in_place();
+    }
+
+    /// Open the map of what the World screen holds picked on the Map screen, where its session names a document of it: what is picked is selected there once the map is read.
+    pub fn open_world_selection_on_the_map(&mut self) {
+        let document = self.world_session().and_then(|s| s.picked_document());
+        let Some((path, place)) = document else {
+            return;
+        };
+        self.workbench.maps.wanted = Some((path.clone(), place));
+        self.open_scanned_path(path, false);
+    }
+
+    /// Select what another screen asked to be shown, once the Map screen shows its map, and show that screen.
+    fn select_what_was_wanted_on_the_map(&mut self) {
+        let work = &mut self.workbench.maps;
+        let (Some((path, place)), Some(scanned)) = (&work.wanted, &work.scanned) else {
+            return;
+        };
+        if scanned.path != *path {
+            return;
+        }
+        let pick = Pick {
+            source: path.display().to_string(),
+            kind: PickKind::Entity(*place),
+        };
+        (work.selected, work.wanted) = (Some(pick), None);
+        (work.preview, work.needs_frame) = (None, true);
+        self.active_workspace = Workspace::Map;
     }
 }
 

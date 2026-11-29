@@ -20,6 +20,8 @@ use or_world::pool::Pool;
 mod census;
 #[path = "stream_grass.rs"]
 mod grass;
+#[path = "stream_pick.rs"]
+pub mod pick;
 #[path = "stream_read.rs"]
 mod read;
 #[path = "stream_slod.rs"]
@@ -54,6 +56,8 @@ pub fn fade_of(settings: &VisualSettings) -> [f32; Level::COUNT] {
 pub struct Instance {
     /// Which of the selection's models draws it.
     pub model: u32,
+    /// The map it comes from, by name, and its node's place there: an entity's own, a list's after the entities, and for what an interior draws the entity that places the interior.
+    pub node: (u32, u32),
     pub rows: Rows,
     pub centre: Vec3,
     pub radius: f32,
@@ -433,6 +437,16 @@ impl Streamer {
         }
     }
 
+    /// Take `maps` in as bodies read, where the camera of `view` wants them.
+    fn take_in(&mut self, view: &View, maps: &[or_io::gta6::map::stream::StreamMap]) {
+        self.streamed_at = Some(view.eye);
+        self.rewant(view);
+        for map in maps {
+            let read = read_map(&self.index, map);
+            self.insert(map.name, read);
+        }
+    }
+
     /// Take the map `name` in where it is still wanted; whether it was.
     fn insert(&mut self, name: u32, read: ReadMap) -> bool {
         if !self.wanted.contains_key(&name) {
@@ -530,16 +544,18 @@ impl Streamer {
         asking(&waited, &out.bands);
         out.asked = began.elapsed();
         let mut models = Models::default();
-        let instance = |model: u32, rows: Rows, drawn: &Drawn, fade: f32, tint| Instance {
-            model,
-            rows,
-            centre: place(&rows, drawn.centre),
-            radius: drawn.radius * stretch(&rows),
-            fade,
-            tint,
-            ambient: crate::ambient::OUTDOORS,
-            cast_only: false,
-        };
+        let instance =
+            |model: u32, id: NodeId, rows: Rows, drawn: &Drawn, fade: f32, tint| Instance {
+                model,
+                node: (id.0 as u32, id.1),
+                rows,
+                centre: place(&rows, drawn.centre),
+                radius: drawn.radius * stretch(&rows),
+                fade,
+                tint,
+                ambient: crate::ambient::OUTDOORS,
+                cast_only: false,
+            };
         // An entity's instance, `fade` signed; whether it has one.
         let lay_entity = |out: &mut Selected, models: &mut Models, id: NodeId, fade: f32| {
             let Some((map, drawn)) = drawn_of(id) else {
@@ -550,7 +566,7 @@ impl Streamer {
                 return false;
             };
             let model = models.ix(model);
-            (out.instances).push(instance(model, *rows, drawn, fade, [1.0; 3]));
+            (out.instances).push(instance(model, id, *rows, drawn, fade, [1.0; 3]));
             true
         };
         // A list's instances less `skipped`, `fade` signed; whether they are grass.
@@ -570,7 +586,7 @@ impl Streamer {
                 let scale = (self.forest.node(id)).map_or(1.0, |node| node.scale(view));
                 // An instance that fades by its own distance fades with its list too.
                 list.each(eye, scale, skipped, |rows, own, tint| {
-                    (out.instances).push(instance(model, rows, drawn, own * fade, tint));
+                    (out.instances).push(instance(model, id, rows, drawn, own * fade, tint));
                 });
                 matches!(list.instances, Instances::Grass(_))
             };
@@ -790,6 +806,7 @@ impl Streamer {
                         let model = models.ix(child.model);
                         (out.instances).push(Instance {
                             model,
+                            node: (*name, interior.entity as u32),
                             rows: child.rows,
                             centre: child.centre,
                             radius: child.radius,

@@ -2684,7 +2684,7 @@ and opens the next.
 | `src/state/world_session.rs` | `WorldSession`, what the screen and the panel ask (where it stands, its capabilities, its title's options, its camera and hour, what is waited for, what could not be read with its reason), and `WorldFeed`, what the bridge takes and tells back: the last selection, models and textures as plain data, the look's frame values, where a model stands on the device |
 | `src/state/world_session/driven.rs` | `DrivenSession`: a title of `or_worlds` opens the install, the core's `Driver` streams and selects on the session's thread, and maps, models and textures are read in three of the core's `Pool`s; an interior is read on that thread. Nothing is read on the thread that draws |
 | `src/state/world_session/mesh.rs` | a core `Model`, the game's vertex bytes with their layout, decoded on a reader to the vertices the plain pass draws, and to the `Shape` a pick tests |
-| `src/state/world_session/gta6.rs` | `Gta6Session`, a shell over GTA VI's viewer that hands the bridge no feed |
+| `src/state/world_session/gta6.rs` | `Gta6Session`, a shell over GTA VI's viewer that hands the bridge no feed, answers a click on a thread of its own and states `Capability::Pick` |
 | `src/render/viewport/world_plain.rs` | the bridge's path for a feed: pages of the kind the GTA VI world's are, one material a colour map and bucket, instances culled by their spheres and laid a run a model and level, the sun, the ambient light, the exposure and the clear colour from the look (`lit_by`), and the world's water as one mesh (`water_mesh`) |
 | `src/ui/panels/world_viewer_plain.rs` | the view and the panel of a fed world; `sections` lists what it shows from the capabilities, the options and where the world stands, and the Selection section holds the fields that move what is picked and the button that deletes it where the world states an edit store |
 | `src/state/workbench/world_edit.rs` | the World screen's edits: `move_world_selection`, `turn_world_selection` and `delete_world_selection` apply an envelope of GTA V's store over the session the Map workspace holds the project's maps in, keep the step in that workspace's Undo, record an import as a step of History, and hand the changed bodies to the world session |
@@ -2705,12 +2705,58 @@ and opens the next.
   but never the Escape that leaves a clean frame
   (`a_click_in_the_view_selects_what_stands_at_that_pixel_and_escape_lets_it_go`). The panel's
   Selection section is `selection_lines` with three buttons, shown where the world states
-  `Capability::Pick`, which `Gta6Session` does not. The bridge lays the picked node with
+  `Capability::Pick`. The bridge lays the picked node with
   `PICKED_TINT`, asked of the feed as `picked_node`, and with it every instance of its model laid
   exactly where it stands: `Picked::twins` names those, the panel says each, and which of two such
   the device shows is only the order they are drawn in. ⚠ A model the device let go is not drawn and
   is not met. ⚠ The position is copied through GTA V's script forms whatever the title: a title
   with script forms of its own would need a slot for them.
+- **GTA VI's pick.** GTA VI's world has no title behind the contract, so its session states
+  `Capability::Pick` itself (`gta6::CAPS`) and answers a click without a `Driver`. The viewer
+  keeps, for each model the device holds, the `Shape` its reader built with the model
+  (`CpuModel::shape`, `Viewer::hold_shape`, dropped when the bridge says the model left), and
+  `Viewer::pick_standing` hands a click the last selection, those shapes, which models are ready
+  and the maps' bodies. `Gta6Session::click` starts a thread on that and returns; the thread runs
+  `stream::pick::pick` of `crates/domain/or-world-gta6/src/stream_pick.rs`, which lays the
+  selection out as the core's columns (`columns`: an instance of a chunk a swap gates is met on
+  its side of the swap alone, and one that only casts a shadow never), calls the core's `pick`,
+  and names what was met from its map's body read again (`Bodies`): the node's place is
+  `Instance::node`, which the streamer now states for every instance it lays. `poll` takes the
+  answer as the same `Picking`, and tells the viewer what to tint (`Viewer::picked`, a `Tinted`):
+  the bridge asks the layout to lay those instances as picked (`Layout::picked`), which is
+  `or_renderer::world::PICKED` in the instance's `cast_only`, and lays the frame out again when
+  the pick changes. ⚠ The tint is not laid in the instance's own tint, as the plain pass lays
+  GTA V's: a model's own material takes none of an instance's tint, so the world's program
+  multiplies the albedo of a picked instance by `PICKED_TINT` itself, in the G-buffer and in the
+  plain modes alike. The address is the archive, the offset of the
+  map's body and the place, the words `rpf map-entity` takes. `WorldSession::picked_document`
+  names the body as the Map screen opens it, and `open_world_selection_on_the_map` opens it and
+  selects the place once the map is shown. GTA VI's panel draws the section of
+  `world_viewer_plain` through `src/ui/panels/world_viewer_selection.rs`: `selection_drawn`
+  draws it, with the button that opens the Map screen where the session names a document, and
+  `selection_done` does what it asked once the panel no longer holds the viewer. Held by
+  `a_ray_meets_the_entity_it_points_at_which_is_named_by_its_archive_its_body_and_its_place`,
+  `a_model_the_device_does_not_hold_is_not_met_and_what_stands_behind_it_is`,
+  `what_an_interior_draws_selects_the_entity_that_places_it_whole_and_a_far_model_is_named`,
+  `an_instance_a_frame_does_not_draw_is_not_met`,
+  `a_click_at_a_pixel_selects_the_entity_that_stands_there_and_a_click_on_the_sky_lets_go` (a
+  session over a viewer of its own, on a world `World::of_maps` holds by hand),
+  `what_a_person_picked_is_laid_as_picked_and_nothing_else_is_laid_otherwise_than_before`,
+  `the_program_multiplies_a_picked_instance_by_the_tint_the_renderer_states` and, on a device with
+  a pack,
+  `a_picked_instance_of_a_models_material_fills_the_g_buffer_in_the_tint_of_a_pick_and_a_tint_alone_does_not`.
+  ⚠ The shapes are a second copy of the positions and indices of every model on the device; what
+  that costs in memory is not measured. ⚠ The view's click, the panel's section and the Map
+  screen's opening are drawn by `scripts/shots/gta6_world_pick.shots` on a build, and by no test.
+  Drawn on the GTA VI build of this machine with a baked pack, 2026-11-29: a click on a building
+  of the city stop tinted it, 315,457 of the view's 986,508 pixels more than 16 levels from the
+  frame before; a click on the sky left 5,632 so, and two runs of the unselected frame differ in
+  7,647; the unselected frame of the program before the pick's change differed from the one
+  after in 7,791. **Open in the Map screen** showed the entity's map with that entity selected,
+  at the position the World panel gave. `the_world_reads_as_its_reference_says` held after the
+  change to the digests written before it, 961 of 961 on that build, 2026-11-29. ⚠ Back from the
+  Map screen the World view is over-exposed until its exposure has converged again; whether the
+  screen did so before this change was not checked.
 - **An edit.** `WorldSession::opened` lends the opened world and its index to the thread that
   draws, where the project's store applies; `lay` hands the session's thread the body of each map
   an edit changed, or none for a map the install's body stands for again, and the thread hands

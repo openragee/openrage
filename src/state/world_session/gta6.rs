@@ -3,27 +3,91 @@
 //!
 //! ⚠ The World screen and the bridge draw GTA VI through that viewer themselves: this shell
 //! answers the seam's questions from it and hands the bridge no feed.
+//!
+//! ⚠ A click is answered on a thread of its own, started by the click, against the selection
+//! the viewer held then: a later poll takes the answer, and tells the viewer what the bridge tints.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use or_renderer::FlyCamera;
 use or_world::caps::{Capability, WorldCaps};
+use or_world::pick::Ray;
+use or_world::sentence;
 use or_world::slots::OptionKind;
 
-use super::{Standing, Unread, Waiting, WorldFeed, WorldKey, WorldSession};
-use crate::state::gta6_world::worldview::viewer;
+use super::{Picking, Reason, Standing, Unread, Waiting, WorldFeed, WorldKey, WorldSession};
+use crate::state::gta6_world::worldview::stream::pick::{Found, PickError, Tinted};
+use crate::state::gta6_world::worldview::{viewer, Viewer};
+use crate::state::rpf9_scan::{body_path, View};
+
+/// What a click came to: what it met, nothing, or why what it met has no name.
+type Answer = Result<Option<Found>, PickError>;
 
 /// The session of a GTA VI build's folder.
 pub struct Gta6Session {
     key: WorldKey,
+    /// The viewer it is a shell over: the one of the process.
+    viewer: fn() -> MutexGuard<'static, Viewer>,
+    picking: Picking,
+    /// What the bridge tints, as the viewer is told at each poll.
+    tinted: Option<Tinted>,
+    /// The archive that holds the map of what is picked, the offset of the map's body and the place of what is picked in it.
+    body: Option<(PathBuf, u64, u32)>,
+    /// How many times a click was asked or let go: an answer of another count is of a click no longer wanted.
+    asked: u64,
+    /// A click was asked and is not answered yet.
+    open: bool,
+    answer: Arc<Mutex<Option<(u64, Answer)>>>,
 }
 
 impl Gta6Session {
     pub fn new(key: WorldKey) -> Self {
-        Self { key }
+        Self::over(key, viewer)
+    }
+
+    /// The session of `key` as a shell over the viewer `viewer` gives.
+    pub(crate) fn over(key: WorldKey, viewer: fn() -> MutexGuard<'static, Viewer>) -> Self {
+        Self {
+            key,
+            viewer,
+            picking: Picking::Nothing,
+            tinted: None,
+            body: None,
+            asked: 0,
+            open: false,
+            answer: Arc::default(),
+        }
+    }
+
+    /// Take the answer of the last click, where its thread gave one.
+    fn take_answer(&mut self) {
+        let answer = (self.answer.lock().unwrap_or_else(|p| p.into_inner())).take();
+        let Some((_, answer)) = answer.filter(|(asked, _)| *asked == self.asked && self.open)
+        else {
+            return;
+        };
+        self.open = false;
+        (self.picking, self.tinted, self.body) = match answer {
+            Ok(Some(found)) => (
+                Picking::Picked(Arc::new(found.picked)),
+                Some(found.tinted),
+                Some(found.body),
+            ),
+            Ok(None) => {
+                let why = sentence!("Nothing the world draws stands under the click");
+                (Picking::Missed(Reason::Said(why)), None, None)
+            }
+            Err(why) => (Picking::Missed(Reason::Told(why.to_string())), None, None),
+        };
     }
 }
 
-/// What a GTA VI world states it has: a height of the ground, from the install's height map.
-pub const CAPS: WorldCaps = WorldCaps::none().with(Capability::Ground);
+/// What a GTA VI world states it has: a height of the ground, from the install's height map, and a name for what a click meets.
+// ⚠ Stated here, in the app's shell: GTA VI's world has no title behind the contract to state it.
+pub const CAPS: WorldCaps = WorldCaps::none()
+    .with(Capability::Ground)
+    .with(Capability::Pick);
 
 impl WorldSession for Gta6Session {
     fn key(&self) -> &WorldKey {
@@ -31,13 +95,16 @@ impl WorldSession for Gta6Session {
     }
 
     fn poll(&mut self) {
-        let mut viewer = viewer();
+        self.take_answer();
+        let mut viewer = (self.viewer)();
         viewer.open(&self.key.install);
         viewer.poll();
+        // ⚠ After the open: a viewer opened on another install is made anew, with nothing picked.
+        viewer.picked = self.tinted;
     }
 
     fn standing(&self) -> Standing {
-        let viewer = viewer();
+        let viewer = (self.viewer)();
         match (viewer.building(), &viewer.failed) {
             (Some(done), _) => Standing::Opening(done),
             (None, Some(why)) => Standing::Failed(why.clone()),
@@ -55,23 +122,23 @@ impl WorldSession for Gta6Session {
     }
 
     fn camera(&self) -> FlyCamera {
-        viewer().camera.clone()
+        (self.viewer)().camera.clone()
     }
 
     fn set_camera(&mut self, camera: FlyCamera) {
-        viewer().camera = camera;
+        (self.viewer)().camera = camera;
     }
 
     fn hour(&self) -> f32 {
-        viewer().hour
+        (self.viewer)().hour
     }
 
     fn set_hour(&mut self, hour: f32) {
-        viewer().hour = hour;
+        (self.viewer)().hour = hour;
     }
 
     fn waiting(&self) -> Waiting {
-        let viewer = viewer();
+        let viewer = (self.viewer)();
         Waiting {
             maps: viewer.streaming().maps_waiting,
             models: viewer.models_waiting,
@@ -86,5 +153,47 @@ impl WorldSession for Gta6Session {
 
     fn feed(&mut self) -> Option<&mut dyn WorldFeed> {
         None
+    }
+
+    fn click(&mut self, ray: Ray) {
+        self.asked += 1;
+        // With no world selected yet there is nothing to click.
+        let Some(standing) = (self.viewer)().pick_standing() else {
+            self.open = false;
+            return;
+        };
+        self.open = true;
+        let (asked, answer) = (self.asked, Arc::clone(&self.answer));
+        let names = crate::state::gta6_names::vocabulary();
+        std::thread::spawn(move || {
+            let named = |word: u64| names.name64(word).map(str::to_string);
+            let met = || standing.pick(&ray, &named);
+            let met = or_world::pool::or_on_panic("a click of the GTA VI world", met, Ok(None));
+            *answer.lock().unwrap_or_else(|p| p.into_inner()) = Some((asked, met));
+        });
+    }
+
+    // ⚠ Let go at once, for the bridge too: a click not answered yet is dropped with it.
+    fn clear_pick(&mut self) {
+        self.asked += 1;
+        (self.picking, self.tinted, self.body, self.open) = (Picking::Nothing, None, None, false);
+        (self.viewer)().picked = None;
+    }
+
+    fn picking(&self) -> Picking {
+        self.picking.clone()
+    }
+
+    fn pick_pending(&self) -> bool {
+        self.open
+    }
+
+    fn picked_document(&self) -> Option<(PathBuf, usize)> {
+        let (archive, offset, place) = self.body.as_ref()?;
+        // A map body opens as the scan of its archive opens it: headerless, by its offset.
+        Some((
+            body_path(archive, *offset, View::Headerless),
+            *place as usize,
+        ))
     }
 }

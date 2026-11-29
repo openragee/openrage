@@ -136,6 +136,71 @@ fn an_instance_is_the_first_three_rows_of_its_matrix_and_its_tint() {
     assert_eq!(std::mem::size_of::<WorldInstance>(), 76);
 }
 
+#[test]
+fn the_program_multiplies_a_picked_instance_by_the_tint_the_renderer_states() {
+    let [r, g, b] = PICKED_TINT;
+    let stated = format!("const PICKED_TINT: vec3<f32> = vec3<f32>({r:?}, {g:?}, {b:?});");
+    assert!(shader::WORLD_SHADER.contains(&stated), "{stated}");
+}
+
+#[cfg_attr(
+    not(feature = "gpu-tests"),
+    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+)]
+#[test]
+fn a_picked_instance_of_a_models_material_fills_the_g_buffer_in_the_tint_of_a_pick_and_a_tint_alone_does_not(
+) {
+    let Some((device, queue, mut renderer)) =
+        family_frame("a_picked_instance_of_a_models_material")
+    else {
+        return;
+    };
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let maps = [(slot::colour(0), texel(&device, &queue, [255; 4]))];
+    let constants = WorldConstants {
+        flags: WorldConstants::default().flags | WorldConstants::MODEL_VERTEX,
+        ..WorldConstants::default()
+    };
+    let family = (WorldFamily::Standard, WorldBucket::Opaque);
+    let material = surface(&device, &renderer, family, &maps, constants);
+    let mut vertices = corners([0.0, 0.0], 0.5);
+    coloured(&mut vertices, (Some(&[[1.0; 4]; 4]), None), (None, None));
+    let mesh = Arc::new(WorldMesh::new(&device, &vertices, &SQUARE, material));
+    let middle = (SIZE / 2 * SIZE + SIZE / 2) as usize;
+    let mut albedo = |tint: [f32; 4], cast_only: f32| {
+        let instance = WorldInstance {
+            cast_only,
+            ..WorldInstance::of(Mat4::IDENTITY, tint)
+        };
+        let draw = WorldDraw {
+            mesh: Arc::clone(&mesh),
+            instances: 0..1,
+        };
+        renderer.set_world(&device, &queue, &[instance], vec![draw]);
+        frame(&device, &queue, &renderer, &overhead(), ShadingMode::Shaded);
+        words(&device, &queue, &renderer, middle)[0]
+    };
+    let plain = albedo(WHITE, 0.0);
+    assert!(
+        plain[0] > 200 && plain[2] > 200,
+        "a white surface: {plain:?}"
+    );
+    // A model's own material takes none of an instance's tint: the tint of a pick laid there would not show.
+    let tinted = albedo([PICKED_TINT[0], PICKED_TINT[1], PICKED_TINT[2], 1.0], 0.0);
+    assert!(near(tinted, plain, 2), "{tinted:?} against {plain:?}");
+    // Picked, it keeps its red, which the tint raises past the most a target holds, and loses most of its blue.
+    let picked = albedo(WHITE, PICKED);
+    assert!(picked[0] >= plain[0], "{picked:?} against {plain:?}");
+    assert!(picked[2] + 40 < plain[2], "{picked:?} against {plain:?}");
+    // One that only casts its shadow is still not seen: the pixel holds no surface.
+    let unseen = albedo(WHITE, 1.0);
+    assert!(
+        !near(unseen, plain, 2) && !near(unseen, picked, 2),
+        "{unseen:?}"
+    );
+    assert!(accepted(scope), "the device accepted every pass");
+}
+
 /// The members of the struct `name` the world's program declares, by name, with their offsets, and its size.
 fn declared(name: &str) -> (Vec<(String, u32)>, u32) {
     let module = naga::front::wgsl::parse_str(shader::WORLD_SHADER).expect("the WGSL parses");

@@ -79,6 +79,8 @@ pub(super) struct Layout {
     pub laid: Vec<WorldInstance>,
     /// The sphere about each instance of `laid`, `[x, y, z, radius]`, which the shadow's cascades are cast by.
     pub spheres: Vec<[f32; 4]>,
+    /// The instances of the selection a person picked, by their place, in rising order: each is laid as picked.
+    pub picked: Vec<u32>,
     /// The chunks in view the last cull left out as the occluders hide them.
     pub hidden: usize,
     /// The occluders as last drawn: a chunk they hide is not laid out.
@@ -209,6 +211,8 @@ impl Layout {
         for seen in &self.seen {
             let instance = &instances[seen.at as usize];
             let end = &mut self.ends[seen.slot as usize];
+            // ⚠ One that only casts its shadow stays unseen though it is of what was picked.
+            let picked = !instance.cast_only && self.picked.binary_search(&seen.at).is_ok();
             self.laid[*end as usize] = WorldInstance {
                 rows: instance.rows,
                 tint: [
@@ -218,7 +222,10 @@ impl Layout {
                     instance.fade,
                 ],
                 ambient: instance.ambient,
-                cast_only: f32::from(u8::from(instance.cast_only)),
+                cast_only: match picked {
+                    true => or_renderer::world::PICKED,
+                    false => f32::from(u8::from(instance.cast_only)),
+                },
             };
             // As wide as the cull takes it.
             self.spheres[*end as usize] = instance.centre.extend(instance.radius.max(0.01)).into();
@@ -270,6 +277,7 @@ mod tests {
     fn instance(model: u32, at: Vec3, fade: f32) -> Instance {
         Instance {
             model,
+            node: (0, 0),
             rows: [
                 [1.0, 0.0, 0.0, at.x],
                 [0.0, 1.0, 0.0, at.y],
@@ -308,6 +316,49 @@ mod tests {
         // A last level that ends still draws past its end, and no level is the first.
         assert_eq!(level(&[20.0, 80.0], 500.0, 1.0), 1);
         assert_eq!(level(&[], 5.0, 1.0), 0);
+    }
+
+    #[test]
+    fn what_a_person_picked_is_laid_as_picked_and_nothing_else_is_laid_otherwise_than_before() {
+        use or_renderer::world::PICKED;
+        let mut shadow = instance(0, Vec3::new(0.0, 30.0, 0.0), 1.0);
+        shadow.cast_only = true;
+        let mut grass = instance(0, Vec3::new(0.0, 20.0, 0.0), 0.5);
+        grass.tint = [0.5, 1.0, 0.25];
+        let instances = [instance(0, Vec3::new(0.0, 10.0, 0.0), 1.0), grass, shadow];
+        let chunks = [Chunk {
+            centre: Vec3::ZERO,
+            radius: 100.0,
+            from: 0,
+            to: 3,
+            gate: None,
+        }];
+        let mut layout = Layout::default();
+        let mut lay = |picked: &[u32]| {
+            layout.clear();
+            layout.model([f32::INFINITY].into_iter());
+            layout.picked = picked.to_vec();
+            layout.cull((&chunks, &[]), &instances, &view(None));
+            layout.place(&instances);
+            let at = |y: f32| (layout.laid.iter()).find(|laid| laid.rows[1][3] == y);
+            [10.0, 20.0, 30.0].map(|y| {
+                let laid = at(y).expect("it is laid");
+                (laid.tint, laid.cast_only)
+            })
+        };
+        // Nothing picked: each as its own tint, fade and shadow say.
+        let unpicked = [
+            ([1.0; 4], 0.0),
+            ([0.5, 1.0, 0.25, 0.5], 0.0),
+            ([1.0; 4], 1.0),
+        ];
+        assert_eq!(lay(&[]), unpicked);
+        // The second picked: its own tint and fade kept, and the others as they were.
+        let second = lay(&[1]);
+        assert_eq!(second[1], ([0.5, 1.0, 0.25, 0.5], PICKED));
+        assert_eq!((second[0], second[2]), (unpicked[0], unpicked[2]));
+        // One that only casts its shadow stays unseen though it is of what was picked.
+        assert_eq!(lay(&[0, 2]), [([1.0; 4], PICKED), unpicked[1], unpicked[2]]);
     }
 
     #[test]

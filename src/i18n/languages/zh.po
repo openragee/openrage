@@ -18901,3 +18901,9 @@ msgstr "未能安装 mod 加载器：{why}"
 
 msgid "The mod loader is installed in {folder}"
 msgstr "mod 加载器已安装到 {folder}"
+
+msgid "Open in the Map screen"
+msgstr "在“地图”界面中打开"
+
+msgid "Opens its map in the Map screen, with it selected there"
+msgstr "在“地图”界面中打开它所在的地图，并在其中选中它"

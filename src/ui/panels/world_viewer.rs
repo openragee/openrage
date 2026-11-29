@@ -13,6 +13,7 @@ use super::world_viewer_prefs::WorldViewerPrefs;
 use super::world_viewer_side::draw_side as draw_own_side;
 use crate::render::RenderBridge;
 use crate::state::gta6_world::worldview::{self as gta6_worldview, Viewer};
+use crate::state::world_session::ray_through;
 use crate::state::AppState;
 use crate::ui::accessible_name::named;
 use crate::ui::theme;
@@ -192,6 +193,7 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
         return;
     };
     let held = state.panels.get::<Capture>();
+    let was_clean = held.clean;
     // A clean frame draws no control, so Escape is the way back from it.
     if held.clean && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         held.clean = false;
@@ -243,9 +245,37 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     let failed = (viewer.failed.clone())
         .map(|why| tr!("The GTA VI world was not indexed: {why}", why = why));
     let speed = viewer.camera.speed;
+    let camera = viewer.camera.clone();
     drop(viewer);
-    // The frame is drawn again while the camera moves and while anything is still arriving.
-    if moving || loading.any() || building.is_some() {
+    // ⚠ Asked of the session only now: it reaches the viewer itself, which is no longer held here.
+    let mut asked = false;
+    if let Some(session) = state.world_session() {
+        // ⚠ The frame an answer is taken in is drawn once more: the panel may have been drawn before the view.
+        asked = session.pick_pending();
+        session.poll();
+        // A click that was no drag picks what stands under it; the ray is tested on a thread of the session's.
+        let at = (response.clicked())
+            .then(|| response.interact_pointer_pos())
+            .flatten();
+        if let (true, Some(at)) = (indexed, at) {
+            let (across, down) = (
+                (at.x - rect.left()) / rect.width().max(1.0),
+                (at.y - rect.top()) / rect.height().max(1.0),
+            );
+            let aspect = rect.width().max(1.0) / rect.height().max(1.0);
+            if let Some(ray) = ray_through(&camera, aspect, across, down) {
+                session.click(ray);
+            }
+        }
+        // ⚠ Never the Escape that left a clean frame: that one lets nothing else go.
+        if !was_clean && over && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            session.clear_pick();
+            asked = true;
+        }
+        asked |= session.pick_pending();
+    }
+    // The frame is drawn again while the camera moves, while anything is still arriving and while a click is unanswered.
+    if moving || asked || loading.any() || building.is_some() {
         ui.ctx().request_repaint();
     }
 

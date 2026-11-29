@@ -222,6 +222,11 @@ pub trait WorldSession {
     fn lay(&mut self, _bodies: Vec<(MapId, Option<Arc<dyn MapBody>>)>) {}
     /// Say again what is picked, as the next selection draws it: an edit moved it or what stands for it.
     fn pick_again(&mut self) {}
+
+    /// The document that holds what is picked, as the Map screen opens it, and the place of what is picked in it; `None` where nothing is picked and for a world whose maps the Map screen opens no document of.
+    fn picked_document(&self) -> Option<(PathBuf, usize)> {
+        None
+    }
 }
 
 /// An opened world with the index its maps are rows of.

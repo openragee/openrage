@@ -18901,3 +18901,9 @@ msgstr "모드 로더가 설치되지 않았습니다: {why}"
 
 msgid "The mod loader is installed in {folder}"
 msgstr "모드 로더가 {folder}에 설치되었습니다"
+
+msgid "Open in the Map screen"
+msgstr "맵 화면에서 열기"
+
+msgid "Opens its map in the Map screen, with it selected there"
+msgstr "해당 맵을 맵 화면에서 열고 거기서 선택합니다"

@@ -37,9 +37,10 @@ The World panel lists its sections in the order they are used:
 2. **Time and weather**: the hour and the weather the world is drawn at.
 3. **Camera**: **Go to**, the overhead map, where the camera stands in words, the interior and room
    it stands in, its position, its speed and the level-of-detail scale.
-4. **What streams**: the story pack, the shared minigames and the script-managed groups.
-5. **Capture**, closed until opened.
-6. **Streaming**, what is streamed in and on the device, and **Mount**, what the index holds, closed
+4. **Selection**: what a click of the view picked ([selecting a thing](#selecting-a-thing)).
+5. **What streams**: the story pack, the shared minigames and the script-managed groups.
+6. **Capture**, closed until opened.
+7. **Streaming**, what is streamed in and on the device, and **Mount**, what the index holds, closed
    until opened.
 
 The line over the view says how to fly. The corner under it says what is still loading (maps,
@@ -253,6 +254,47 @@ tables; external names take priority over local names, which take priority over 
 This vocabulary is read once on a worker. Bundled files contain plain words shared across titles;
 complete recovered paths and game file extensions stay in the user's files. A place, a map, an
 interior, a room or a script-managed group the vocabulary does not name is shown by its hash.
+
+## Selecting a thing
+
+A click in the view that is no drag selects what is drawn under it, and the view draws it in a
+warm tint. **Escape**, with the pointer over the view, lets it go; so does a click on the sky, on
+the water or on a far stand-in's card, and the panel then says that nothing the world draws stands
+under the click. One thing is selected at a time. It is the selection the GTA V World screen has
+([selecting a thing](GTA_V_World_Viewer.md#selecting-a-thing)): the same pick of the world core,
+the same **Selection** section in the panel and the same tint.
+
+The section says its archetype, by name where the names harvested from the install hold its word,
+and by the word; its position, rotation and scale; its level of detail; its map, as the archive
+that holds the map's body and the offset of the body there; its place among what that map places;
+and, where a far model stands for it, that model's own map and place.
+
+| Button | What it does |
+|---|---|
+| Copy position | copies the position as `vector3(x, y, z)` |
+| Copy address | copies the archive, the offset of the map's body and the place, the three words `openrage-cli rpf map-entity` takes after its verb |
+| Go to it | moves the camera to look at it the way it looks now, far enough to see the whole of it; a cut, as **Go to** is |
+| Open in the Map screen | opens the map's body in a tab, as the list of its archive opens it, and shows the Map screen with what is selected here selected there, where an entity is moved, turned, linked and retyped |
+
+What the place names depends on what was clicked:
+
+- **An entity**: its own place among the map's entities, the number `rpf map-entity` takes.
+- **An instance of a prop or grass list**: the list's place after the entities, which is the
+  number the Map screen gives the list's box. ⚠ The instance has no number of its own: the section
+  gives its position, and the tint shows which one it is.
+- **What an interior draws**: the entity that places the interior. Everything the interior draws is
+  tinted, and the position, rotation and scale are that entity's.
+
+The click is answered on a thread of its own, against the triangles of each model the device
+holds, so a click through a gap between the meshes of a model selects what stands behind. ⚠ A
+triangle is met whatever its texture cuts away. ⚠ A model that is not on the device is not drawn,
+and is not selected: a click cannot mean what a person does not see. ⚠ The level of detail tested
+is the one the model's own distances give at a level-of-detail scale of 1; at another scale the
+level drawn may be another. ⚠ The address holds no identifier of the entity beyond its place: the
+verbs that take the address take none.
+
+`scripts/shots/gta6_world_pick.shots` draws it: a click on a building with the panel open, the
+same thing opened in the Map screen, and a click on the sky.
 
 ## Time, weather and what streams
 

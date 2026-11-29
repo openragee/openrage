@@ -181,9 +181,16 @@ pub struct WorldInstance {
     pub rows: [[f32; 4]; 3],
     pub tint: [f32; 4],
     pub ambient: [f32; 2],
-    /// 1 where it casts its shadow and is not seen, else 0.
+    /// 1 where it casts its shadow and is not seen, [`PICKED`] where it is seen in the tint of a pick, else 0.
     pub cast_only: f32,
 }
+
+/// What [`WorldInstance::cast_only`] holds for an instance a person picked: it is seen, the colour of its surface multiplied by [`PICKED_TINT`] whatever its material makes of a tint.
+pub const PICKED: f32 = 2.0;
+// ⚠ The world's program hides an instance whose `cast_only` lies between 0.5 and 1.5, and reads a pick above that.
+const _: () = assert!(PICKED > 1.5);
+/// What the colour of the instance a person picked is multiplied by: a warm light that no surface of a world has by itself.
+pub const PICKED_TINT: [f32; 3] = [2.2, 1.5, 0.35];
 
 pub use or_world_gta6::ambient::{by_face, OUTDOORS};
 

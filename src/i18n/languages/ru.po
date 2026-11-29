@@ -19080,3 +19080,9 @@ msgstr "Загрузчик модов не установлен: {why}"
 
 msgid "The mod loader is installed in {folder}"
 msgstr "Загрузчик модов установлен в {folder}"
+
+msgid "Open in the Map screen"
+msgstr "Открыть на экране «Карта»"
+
+msgid "Opens its map in the Map screen, with it selected there"
+msgstr "Открывает его карту на экране «Карта» и выбирает его там"

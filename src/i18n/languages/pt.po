@@ -18901,3 +18901,9 @@ msgstr "O carregador de mods não foi instalado: {why}"
 
 msgid "The mod loader is installed in {folder}"
 msgstr "O carregador de mods está instalado em {folder}"
+
+msgid "Open in the Map screen"
+msgstr "Abrir na tela Mapa"
+
+msgid "Opens its map in the Map screen, with it selected there"
+msgstr "Abre o mapa dele na tela Mapa, com ele selecionado lá"

@@ -40,8 +40,7 @@ const PIXELS_BY_DISTANCE: [(f32, u32); 4] = [(30.0, 1024), (90.0, 512), (300.0, 
 /// The longest side asked for past the last of those distances.
 const FAR_PIXELS: u32 = 64;
 
-/// What the colour of the instance a person picked is multiplied by: a warm light that no surface of a world has by itself.
-const PICKED_TINT: [f32; 3] = [2.2, 1.5, 0.35];
+use or_renderer::world::PICKED_TINT;
 
 /// A texture by its scope and its name.
 type MapKey = (AssetKey, u64);

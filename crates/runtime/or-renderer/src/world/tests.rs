@@ -111,7 +111,35 @@ fn devices(test: &str) -> Vec<(wgpu::Device, wgpu::Queue)> {
             }))
             .ok()
         });
-    [Some(first), second].into_iter().flatten().collect()
+    [Some(first), second, tabled()]
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+/// A device that binds every material as one table and issues several draws by one call, where the adapter makes such a device.
+fn tabled() -> Option<(wgpu::Device, wgpu::Queue)> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        compatible_surface: None,
+        force_fallback_adapter: crate::instance::software_asked(),
+    }))
+    .ok()?;
+    let mut required_limits = wgpu::Limits::default();
+    required_limits.max_bind_groups = required_limits.max_bind_groups.max(5);
+    let table = device_needs(adapter.features(), &adapter.limits(), &mut required_limits);
+    if table.is_empty() {
+        return None;
+    }
+    let several = adapter.features() & wgpu::Features::INDIRECT_FIRST_INSTANCE;
+    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some("world-test-table"),
+        required_features: table | several,
+        required_limits,
+        ..Default::default()
+    }))
+    .ok()
 }
 
 #[test]
@@ -291,6 +319,33 @@ fn the_world_program_is_valid_and_reads_a_materials_constants_where_the_renderer
     assert_eq!(members.len(), 39);
     // The frame's light: four vectors, the night's, the lamps' rows, then the wind's
     assert_eq!(declared("Light").1 as usize, lamps::LIGHT_FLOATS * 4);
+}
+
+#[test]
+fn the_program_that_reads_a_table_is_valid_and_names_no_material_of_its_own() {
+    let text = shader::tabled();
+    let module = naga::front::wgsl::parse_str(&text).expect("the WGSL parses");
+    let flags = naga::valid::ValidationFlags::all();
+    let mut validator = naga::valid::Validator::new(flags, naga::valid::Capabilities::all());
+    (validator.validate(&module)).expect("the program is valid");
+    // One array of maps, one sampler and one buffer of records where a material bound fifteen maps and its constants
+    let bound = (module.global_variables.iter())
+        .filter(|(_, global)| global.binding.as_ref().is_some_and(|b| b.group == 1));
+    assert_eq!(bound.count(), 3);
+    // A record is the constants as a material of its own binds them, then the places of its maps
+    let record = (module.types.iter()).find_map(|(_, ty)| match &ty.inner {
+        naga::TypeInner::Struct { members, span }
+            if ty.name.as_deref() == Some("WorldMaterial") =>
+        {
+            Some((members[1].offset, *span))
+        }
+        _ => None,
+    });
+    let constants = uniform_bytes(WorldFamily::Standard, &WorldConstants::default()).len() as u32;
+    assert_eq!(record, Some((constants, constants + 64)));
+    // Every stage names the record its instance does before it reads a constant
+    let entries = text.matches("material_at = in.material_id;").count();
+    assert_eq!(entries, module.entry_points.len());
 }
 
 #[test]
@@ -585,7 +640,9 @@ fn meshes_that_are_ranges_of_one_pair_of_buffers_draw_their_own_range_and_go_out
         assert!(
             mapped != renderer.world_material(&device, Some(&red_map), None, None, mapped.bucket())
         );
-        assert_ne!(mapped.key(), opaque.key());
+        // Two materials of a table go out together, and so sort together
+        let tabled = renderer.world.table.is_some();
+        assert_eq!(mapped.key() == opaque.key(), tabled);
         let part = |nth: u32, material: &WorldMaterial| WorldDraw {
             mesh: Arc::new(WorldMesh::shared(
                 vertex_page.clone(),
@@ -607,7 +664,13 @@ fn meshes_that_are_ranges_of_one_pair_of_buffers_draw_their_own_range_and_go_out
             vec![part(0, &opaque), part(1, &opaque), part(2, &mapped)],
         );
         // The first two are one call; the third samples other maps, which the cast of a shadow has no use for
-        assert_eq!(renderer.world.batches, [0..2, 2..3]);
+        match tabled {
+            true => assert_eq!(
+                renderer.world.batches,
+                std::iter::once(0..3).collect::<Vec<_>>()
+            ),
+            false => assert_eq!(renderer.world.batches, [0..2, 2..3]),
+        }
         assert_eq!(
             renderer.world.cast_batches,
             std::iter::once(0..3).collect::<Vec<_>>()
@@ -878,7 +941,8 @@ fn shade(
 
 /// A deferred viewport for one family's test, with no shadow to write the targets it reads, or none where the machine has no adapter or no pack.
 fn family_frame(test: &str) -> Option<(wgpu::Device, wgpu::Queue, ViewportRenderer)> {
-    let (device, queue) = gpu(test)?;
+    // The families are shaded through the table where the machine binds one
+    let (device, queue) = tabled().or_else(|| gpu(test))?;
     let pack = real_pack(test)?;
     let mut renderer = deferred(&device, &queue, &pack, Vec3::new(0.3, 0.2, 0.9).normalize());
     renderer.set_shadows(false);

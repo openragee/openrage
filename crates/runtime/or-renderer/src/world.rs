@@ -24,6 +24,7 @@ mod shader;
 pub(crate) mod shadow;
 mod shadow_terrain;
 pub mod sky_dome;
+mod table;
 pub mod water;
 mod water_shader;
 
@@ -36,6 +37,7 @@ use pipelines::{ByBucket, Pipelines};
 pub use shadow::{shadow_reach, ShadowFocus, DISTANCE_MULTIPLIER, SHADOW_FAR};
 use shadow::{Cascades, CASCADES};
 pub use shadow_terrain::TerrainGrid;
+pub use table::device_needs;
 
 /// How and when a mesh of the world is drawn; declared in the order the buckets draw.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -65,7 +67,7 @@ impl WorldBucket {
 /// What a mesh of the world is drawn with: its maps and constants on the device and its bucket; a clone shares them.
 #[derive(Clone)]
 pub struct WorldMaterial {
-    maps: Arc<wgpu::BindGroup>,
+    maps: Arc<table::Handle>,
     bucket: WorldBucket,
     /// The material the G-buffer's stencil names it by, which picks the pass of the directional light that lights it.
     stencil: u32,
@@ -86,9 +88,18 @@ impl WorldMaterial {
         self.bucket
     }
 
-    /// A number two materials have in common exactly when they draw with the same maps, to sort and group draws by.
+    /// A number to sort draws by so that those one call can issue stand together: materials of a table have it in common where they are lit and glow alike, any other exactly when they draw with the same maps.
     pub fn key(&self) -> usize {
-        Arc::as_ptr(&self.maps) as usize
+        match self.maps.id {
+            Some(_) => (self.stencil as usize) << 1 | usize::from(self.glows),
+            None => Arc::as_ptr(&self.maps) as usize,
+        }
+    }
+
+    /// Whether a draw of `other` goes out in the call of a draw of this: they are one material, or two of a table that the stencil names alike.
+    fn joins(&self, other: &Self) -> bool {
+        let tabled = self.maps.id.is_some() && other.maps.id.is_some();
+        self == other || (tabled && self.bucket == other.bucket && self.stencil == other.stencil)
     }
 }
 
@@ -185,6 +196,14 @@ pub struct WorldInstance {
     pub cast_only: f32,
 }
 
+/// An instance as a draw is issued it: each draw has its own run, so that its instances name its material's record in the table.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub(crate) struct Placed {
+    instance: WorldInstance,
+    material: u32,
+}
+
 /// What [`WorldInstance::cast_only`] holds for an instance a person picked: it is seen, the colour of its surface multiplied by [`PICKED_TINT`] whatever its material makes of a tint.
 pub const PICKED: f32 = 2.0;
 // ⚠ The world's program hides an instance whose `cast_only` lies between 0.5 and 1.5, and reads a pick above that.
@@ -238,8 +257,9 @@ pub(crate) struct World {
     sampler: wgpu::Sampler,
     /// What each slot of a material samples where it names no map.
     stand_ins: [wgpu::TextureView; WORLD_MAPS],
-    /// The standard material of no map and the constants most effects state, which every such material shares.
-    plain: Arc<wgpu::BindGroup>,
+    /// Every material's maps and constants bound once, where the device binds an array of textures, and the group that binds them as the last frame set left them.
+    table: Option<RefCell<table::Table>>,
+    table_group: Option<wgpu::BindGroup>,
     /// The sun and the ambient light of the game's frame, which what blends over it is lit by, with the map of the sky glass mirrors.
     light: wgpu::Buffer,
     light_layout: wgpu::BindGroupLayout,
@@ -267,8 +287,9 @@ pub(crate) struct World {
     /// GTA VI's water, drawn over a copy of the lit frame before what blends.
     pub(crate) water: water::WaterPass,
     calls: WorldCalls,
-    /// The frame's instances as given, the sphere about each where the caller gave them, and how many sets of them came.
-    given: Vec<WorldInstance>,
+    /// The frame's instances, a run for each draw, the instance the caller gave each is of, the sphere about each where the caller gave them, and how many sets of them came.
+    given: Vec<Placed>,
+    origin: Vec<u32>,
     spheres: Vec<[f32; 4]>,
     set: u64,
     /// What each cascade of the shadow casts of the frame.
@@ -287,8 +308,8 @@ pub(crate) struct World {
     alike: RefCell<(Alike, usize)>,
 }
 
-/// The bind group made for each material's maps and constants, by [`alike`], held weakly.
-type Alike = HashMap<[u64; 2], Weak<wgpu::BindGroup>>;
+/// What was made for each material's maps and constants, by [`alike`], held weakly.
+type Alike = HashMap<[u64; 2], Weak<table::Handle>>;
 
 /// Two hashes of a material's maps and constants, which materials alike have in common.
 // ponytail: a material is taken for another of the same two 64-bit hashes; store the views themselves if one in 2^128 is too many.
@@ -300,40 +321,6 @@ fn alike(views: &[&wgpu::TextureView; WORLD_MAPS], uniform: &[u8]) -> [u64; 2] {
         uniform.hash(&mut hasher);
         views.hash(&mut hasher);
         hasher.finish()
-    })
-}
-
-/// A material as the pipelines bind it: its maps by slot, the one sampler after them, and its constants after that, the family in front.
-fn bound(
-    device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
-    sampler: &wgpu::Sampler,
-    maps: [&wgpu::TextureView; WORLD_MAPS],
-    (family, constants): (WorldFamily, &WorldConstants),
-) -> wgpu::BindGroup {
-    let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("viewport-world-material-constants"),
-        contents: &uniform_bytes(family, constants),
-        usage: wgpu::BufferUsages::UNIFORM,
-    });
-    let mut entries: Vec<wgpu::BindGroupEntry> = (maps.iter().zip(0u32..))
-        .map(|(view, binding)| wgpu::BindGroupEntry {
-            binding,
-            resource: wgpu::BindingResource::TextureView(view),
-        })
-        .collect();
-    entries.push(wgpu::BindGroupEntry {
-        binding: WORLD_MAPS as u32,
-        resource: wgpu::BindingResource::Sampler(sampler),
-    });
-    entries.push(wgpu::BindGroupEntry {
-        binding: WORLD_MAPS as u32 + 1,
-        resource: uniform.as_entire_binding(),
-    });
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("viewport-world-material-bg"),
-        layout,
-        entries: &entries,
     })
 }
 
@@ -389,14 +376,25 @@ fn fill(
     }
 }
 
-/// The runs of `draws`, which are in the order of their buckets, that one call can issue: draws side by side of one bucket, the same two buffers, the same buffer of instances by `parts` and the same material. For the cast of the shadow (`cast`) only what casts is taken, and what casts whole needs no map, so any material joins.
-fn batches(draws: &[WorldDraw], parts: &[u32], cast: bool) -> Vec<Range<u32>> {
+/// Which draws of a frame a pass issues.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Take {
+    All,
+    /// What casts the sun's shadow.
+    Cast,
+    /// What gives light of its own.
+    Glow,
+}
+
+/// The runs of `draws`, which are in the order of their buckets, that one call can issue: draws side by side of one bucket, the same two buffers, the same buffer of instances by `parts` and materials that join. For the cast of the shadow only what casts is taken, and what casts whole needs no map, so any material joins.
+fn batches(draws: &[WorldDraw], parts: &[u32], take: Take) -> Vec<Range<u32>> {
+    let cast = take == Take::Cast;
     let mut batches: Vec<Range<u32>> = Vec::new();
     let mut before: Option<(&WorldMesh, u32)> = None;
     for (at, (draw, part)) in draws.iter().zip(parts).enumerate() {
         let (at, mesh) = (at as u32, &*draw.mesh);
         let bucket = mesh.material.bucket;
-        if cast && !bucket.casts() {
+        if (cast && !bucket.casts()) || (take == Take::Glow && !mesh.material.glows) {
             continue;
         }
         let joins = before.is_some_and(|(before, was)| {
@@ -404,7 +402,8 @@ fn batches(draws: &[WorldDraw], parts: &[u32], cast: bool) -> Vec<Range<u32>> {
                 && was == *part
                 && before.vertices == mesh.vertices
                 && before.indices == mesh.indices
-                && ((cast && bucket != WorldBucket::Cutout) || before.material == mesh.material)
+                && ((cast && bucket != WorldBucket::Cutout)
+                    || before.material.joins(&mesh.material))
         });
         match batches.last_mut().filter(|last| joins && last.end == at) {
             Some(last) => last.end = at + 1,
@@ -492,13 +491,8 @@ impl World {
         });
         // Half floats, so that the normal's half is a half exactly and tilts nothing
         let stand_ins = STAND_INS.map(|texel| constant_view(device, queue, texel));
-        let plain = Arc::new(bound(
-            device,
-            &materials,
-            &sampler,
-            stand_ins.each_ref(),
-            (WorldFamily::Standard, &WorldConstants::default()),
-        ));
+        let constants = uniform_bytes(WorldFamily::Standard, &WorldConstants::default()).len();
+        let table = table::Table::new(device, constants, &stand_ins[0]);
 
         let uniform = |label, floats: usize| {
             device.create_buffer(&wgpu::BufferDescriptor {
@@ -568,11 +562,19 @@ impl World {
             (view, seen)
         });
         Self {
-            pipelines: Pipelines::new(device, camera_bgl, &materials, &light_layout, colour_format),
+            pipelines: Pipelines::new(
+                device,
+                camera_bgl,
+                // A table's draws read the program that reads the table
+                (table.as_ref()).map_or((&materials, false), |table| (&table.layout, true)),
+                &light_layout,
+                colour_format,
+            ),
             cards: cards::Cards::new(device, queue, camera_bgl, &materials, colour_format),
             water: water::WaterPass::new(device, queue, camera_bgl, &light_layout),
             calls: WorldCalls::default(),
             given: Vec::new(),
+            origin: Vec::new(),
             spheres: Vec::new(),
             set: 0,
             casting: RefCell::default(),
@@ -585,7 +587,8 @@ impl World {
             materials,
             sampler,
             stand_ins,
-            plain,
+            table: table.map(RefCell::new),
+            table_group: None,
             light,
             light_layout,
             light_group,
@@ -608,51 +611,48 @@ impl World {
     }
 
     fn material(&self, device: &wgpu::Device, surface: &WorldSurface<'_>) -> WorldMaterial {
-        let plain = surface.maps.iter().all(Option::is_none)
-            && surface.family == WorldFamily::Standard
-            && surface.constants == WorldConstants::default();
         // An emissive map gives light only outside the four-layer family, whose slot it is its fourth layer's
         let glows = surface.bucket.casts()
             && surface.family != WorldFamily::FourLayer
             && surface.maps[slot::EMISSIVE].is_some();
-        let maps = match plain {
-            true => Arc::clone(&self.plain),
-            false => {
-                // The four-layer family's slots 9 to 11 are its fourth layer's, and terrain LOD's material A reads its green as a smoothness, which material B's stand-in leaves at nought
-                let stand_in = |at: usize| match (surface.family, at) {
-                    (WorldFamily::FourLayer, 9..=11) => &self.stand_ins[at - 9],
-                    (WorldFamily::TerrainLod, at) if at == slot::material_a(0) => {
-                        &self.stand_ins[slot::MATERIAL_B[0]]
-                    }
-                    _ => &self.stand_ins[at],
-                };
-                let views = std::array::from_fn(|at| surface.maps[at].unwrap_or(stand_in(at)));
-                let mut own = surface.constants;
-                if glows {
-                    own.flags |= WorldConstants::GLOWS;
+        // The four-layer family's slots 9 to 11 are its fourth layer's, and terrain LOD's material A reads its green as a smoothness, which material B's stand-in leaves at nought
+        let stand_in = |at: usize| match (surface.family, at) {
+            (WorldFamily::FourLayer, 9..=11) => &self.stand_ins[at - 9],
+            (WorldFamily::TerrainLod, at) if at == slot::material_a(0) => {
+                &self.stand_ins[slot::MATERIAL_B[0]]
+            }
+            _ => &self.stand_ins[at],
+        };
+        let views = std::array::from_fn(|at| surface.maps[at].unwrap_or(stand_in(at)));
+        let mut own = surface.constants;
+        if glows {
+            own.flags |= WorldConstants::GLOWS;
+        }
+        let uniform = uniform_bytes(surface.family, &own);
+        // ⚠ What a material made holds its views, so a view met again under a live entry is the one it was made with.
+        let key = alike(&views, &uniform);
+        let (made, prune_at) = &mut *self.alike.borrow_mut();
+        let maps = match made.get(&key).and_then(Weak::upgrade) {
+            Some(maps) => maps,
+            None => {
+                let mut table = self.table.as_ref().map(RefCell::borrow_mut);
+                let maps = Arc::new(table::Handle::new(
+                    &self.materials,
+                    &self.sampler,
+                    views,
+                    uniform,
+                    table.as_deref_mut(),
+                ));
+                // With no table a material is drawn by its own bind group
+                if maps.id.is_none() {
+                    maps.group(device);
                 }
-                let constants = (surface.family, &own);
-                // ⚠ A bind group alive holds its views, so a view met again under a live entry is the one it was made with.
-                let key = alike(&views, &uniform_bytes(surface.family, &own));
-                let (made, prune_at) = &mut *self.alike.borrow_mut();
-                match made.get(&key).and_then(Weak::upgrade) {
-                    Some(maps) => maps,
-                    None => {
-                        let maps = Arc::new(bound(
-                            device,
-                            &self.materials,
-                            &self.sampler,
-                            views,
-                            constants,
-                        ));
-                        if made.len() >= *prune_at {
-                            made.retain(|_, group| group.strong_count() > 0);
-                            *prune_at = (2 * made.len()).max(1024);
-                        }
-                        made.insert(key, Arc::downgrade(&maps));
-                        maps
-                    }
+                if made.len() >= *prune_at {
+                    made.retain(|_, group| group.strong_count() > 0);
+                    *prune_at = (2 * made.len()).max(1024);
                 }
+                made.insert(key, Arc::downgrade(&maps));
+                maps
             }
         };
         let foliage = surface.constants.flags & WorldConstants::FOLIAGE != 0;
@@ -676,7 +676,7 @@ impl World {
         mut draws: Vec<WorldDraw>,
     ) {
         // ⚠ The device makes no buffer larger than its limit: the frame's instances are laid in as many as hold them.
-        let most = device.limits().max_buffer_size / std::mem::size_of::<WorldInstance>() as u64;
+        let most = device.limits().max_buffer_size / std::mem::size_of::<Placed>() as u64;
         self.per = most.clamp(1, u64::from(u32::MAX)) as u32;
         let instances = &instances[..instances.len().min(u32::MAX as usize)];
         self.count = instances.len() as u32;
@@ -685,16 +685,32 @@ impl World {
             draw.instances.end = draw.instances.end.min(self.count);
         }
         draws.retain(|draw| !draw.instances.is_empty() && draw.mesh.index_count > 0);
+        // Each draw is given a run of its own, whose instances name its material
+        self.given.clear();
+        self.origin.clear();
+        for draw in &mut draws {
+            let start = self.given.len() as u32;
+            let material = draw.mesh.material.maps.id.unwrap_or(0);
+            let room = (u32::MAX - start) as usize;
+            for at in draw.instances.clone().take(room) {
+                self.given.push(Placed {
+                    instance: instances[at as usize],
+                    material,
+                });
+                self.origin.push(at);
+            }
+            draw.instances = start..self.given.len() as u32;
+        }
+        if let Some(table) = &mut self.table {
+            let drawn = draws.iter().filter_map(|draw| draw.mesh.material.maps.id);
+            self.table_group = Some(table.get_mut().flush(device, queue, &self.sampler, drawn));
+        }
         // The sort keeps the order the caller gave the draws of a bucket
         draws.sort_by_key(|draw| draw.mesh.material.bucket);
         let (draws, parts) = split(draws, self.per);
-        self.batches = batches(&draws, &parts, false);
-        self.cast_batches = batches(&draws, &parts, true);
-        // A batch is of one material
-        self.glow_batches = (self.batches.iter())
-            .filter(|batch| draws[batch.start as usize].mesh.material.glows)
-            .cloned()
-            .collect();
+        self.batches = batches(&draws, &parts, Take::All);
+        self.cast_batches = batches(&draws, &parts, Take::Cast);
+        self.glow_batches = batches(&draws, &parts, Take::Glow);
         let triangles = |draw: &WorldDraw| {
             u64::from(draw.mesh.index_count / 3)
                 * u64::from(draw.instances.end - draw.instances.start)
@@ -709,7 +725,7 @@ impl World {
             ..WorldCalls::default()
         };
         if !draws.is_empty() {
-            let laid: Vec<&[WorldInstance]> = instances.chunks(self.per as usize).collect();
+            let laid: Vec<&[Placed]> = self.given.chunks(self.per as usize).collect();
             self.instances.resize_with(laid.len(), || None);
             for (slot, part) in self.instances.iter_mut().zip(laid) {
                 fill(
@@ -745,8 +761,6 @@ impl World {
         }
         (self.draws, self.parts) = (draws, parts);
         // Each cascade casts what of these reaches its tile, once the frame's cascades are known
-        self.given.clear();
-        self.given.extend_from_slice(instances);
         self.spheres.clear();
         self.set += 1;
         // ⚠ The meshes of a level draw the same run of instances: a cascade may cast an instance once for each.
@@ -774,6 +788,7 @@ impl World {
         let mut set: Option<(&wgpu::RenderPipeline, &WorldMesh)> = None;
         let mut stencil = MATERIAL_DEFAULT;
         let mut bound = None;
+        let mut maps_bound: Option<*const wgpu::BindGroup> = None;
         for batch in batches {
             let run = &self.draws[batch.start as usize..batch.end as usize];
             let Some(mesh) = run.first().map(|draw| &*draw.mesh) else {
@@ -800,9 +815,17 @@ impl World {
             if !set.is_some_and(|(_, last)| last.indices == mesh.indices) {
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
             }
-            let maps = &mesh.material.maps;
-            if !set.is_some_and(|(_, last)| Arc::ptr_eq(&last.material.maps, maps)) {
-                pass.set_bind_group(1, &**maps, &[]);
+            // A material of the table is bound with every other, once
+            let maps = match mesh.material.maps.id {
+                Some(_) => self.table_group.as_ref(),
+                None => mesh.material.maps.made(),
+            };
+            let Some(maps) = maps else {
+                continue;
+            };
+            if maps_bound != Some(std::ptr::from_ref(maps)) {
+                pass.set_bind_group(1, maps, &[]);
+                maps_bound = Some(std::ptr::from_ref(maps));
             }
             set = Some((pipeline, mesh));
             // A batch is of one material, and so names one material in the stencil
@@ -959,24 +982,28 @@ impl World {
         if instances.is_none() && !self.cards.draws_anything() {
             return;
         }
-        for (tile, (_, view)) in self.cascades.iter().enumerate() {
+        let tiled = |pass: &mut wgpu::RenderPass<'_>, tile: usize| {
             // The tiles are one above the other, the nearest cascade at the top
             let top = tile as u32 * TILE;
             pass.set_viewport(0.0, top as f32, TILE as f32, TILE as f32, 0.0, 1.0);
             pass.set_scissor_rect(0, top, TILE, TILE);
-            pass.set_bind_group(0, view, &[]);
-            if let Some(instances) = instances {
-                pass.set_vertex_buffer(1, instances.slice(..));
+            pass.set_bind_group(0, &self.cascades[tile].1, &[]);
+        };
+        // The world into every tile, then the far stand-ins into every tile: a table of materials bound for a tile stays bound for the next, which a stand-in's own maps between them would undo.
+        if let Some(instances) = instances {
+            pass.set_vertex_buffer(1, instances.slice(..));
+            for tile in 0..CASCADES {
+                tiled(pass, tile);
                 let batches = &casting.batches[tile];
-                self.record(
-                    pass,
-                    batches,
-                    &self.pipelines.cast,
-                    Some((&*casting, tile)),
-                    false,
-                );
+                let cast = Some((&*casting, tile));
+                self.record(pass, batches, &self.pipelines.cast, cast, false);
             }
-            self.cards.draw_shadow(pass);
+        }
+        if self.cards.draws_anything() {
+            for tile in 0..CASCADES {
+                tiled(pass, tile);
+                self.cards.draw_shadow(pass);
+            }
         }
     }
 }
@@ -1066,8 +1093,12 @@ impl ViewportRenderer {
 
     /// The sphere about each instance the last [`Self::set_world`] gave, `[x, y, z, radius]`, so that a cascade of the shadow casts only those that reach its tile; one with none is cast into every cascade.
     pub fn set_world_spheres(&mut self, spheres: &[[f32; 4]]) {
-        self.world.spheres.clear();
-        self.world.spheres.extend_from_slice(spheres);
+        // A draw's run holds a copy of each instance it draws, and so of its sphere; one with none reaches every tile
+        let world = &mut self.world;
+        world.spheres.clear();
+        let of = |at: &u32| spheres.get(*at as usize).copied();
+        let unknown = [0.0, 0.0, 0.0, f32::INFINITY];
+        (world.spheres).extend(world.origin.iter().map(|at| of(at).unwrap_or(unknown)));
         self.world.set += 1;
     }
 

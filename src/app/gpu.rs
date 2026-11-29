@@ -399,6 +399,12 @@ impl App {
             &adapter.limits(),
             &mut required_limits,
         );
+        // A world's materials are bound as one table where the device binds an array of textures
+        required_features |= or_renderer::world::device_needs(
+            adapter_features,
+            &adapter.limits(),
+            &mut required_limits,
+        );
         // The device's ray query, asked only where the aid for the traced shadow asks for it
         let (query_features, experimental_features) =
             or_renderer::game_shaders::trace::query::aided_device_needs(

@@ -200,6 +200,8 @@ pub(super) struct PackIndex {
     tried: HashSet<PathBuf>,
     /// The packs a worker opens, and each it has opened, which a frame then adds as a document.
     opening: Opening,
+    /// Set where documents come and go by the thousand over one folder: the index outlives each.
+    kept_across_documents: bool,
     /// The dictionaries the open archives' scans found, by their textures' keys.
     pub(super) dictionaries: super::gta6_dictionary_index::DictionaryIndex,
 }
@@ -453,8 +455,19 @@ impl AppState {
         opened
     }
 
+    /// Have `doc`'s textures come from the packs under `root`, whatever folder its file is in, and
+    /// keep the index of those packs when a document is let go.
+    pub(crate) fn serve_textures_from(&mut self, doc: DocumentId, root: &Path) {
+        (self.texture_packs.asked).insert(doc, Some(root.to_path_buf()));
+        self.texture_packs.kept_across_documents = true;
+    }
+
+    /// Whether the active GTA VI drawable binds a key nothing open holds.
+    pub(crate) fn wants_texture_packs(&self) -> bool {
+        (self.active_document()).is_some_and(|doc| !unheld_material_keys(self, doc).is_empty())
+    }
+
     /// Whether a worker still opens a pack [`Self::try_open_texture_pack`] asked for.
-    #[cfg(test)]
     pub(crate) fn texture_packs_opening(&self) -> bool {
         !self.texture_packs.opening.asked.is_empty()
     }
@@ -499,7 +512,7 @@ impl AppState {
         // A drawable that asked and closed reopens under another id, so its folder is walked again.
         let (documents, asked) = (&self.documents, self.texture_packs.asked.len());
         (self.texture_packs.asked).retain(|id, _| documents.iter().any(|d| d.id == *id));
-        if self.texture_packs.asked.len() < asked {
+        if self.texture_packs.asked.len() < asked && !self.texture_packs.kept_across_documents {
             self.texture_packs.forget();
         }
         let Some(doc) = self.active_document() else {
@@ -609,6 +622,7 @@ impl AppState {
             tried: HashSet::new(),
             opening: std::mem::take(&mut self.texture_packs.opening),
             dictionaries: std::mem::take(&mut self.texture_packs.dictionaries),
+            kept_across_documents: self.texture_packs.kept_across_documents,
         };
         let doing = tr!(
             "Indexing the GTA VI texture packs under {folder}",

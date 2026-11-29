@@ -1089,6 +1089,8 @@ fn changed(f: &cfg::Function) -> BTreeSet<u32> {
 // makes it, a few forms, so a cell it cannot say of is passed over, never held.
 struct Handed<'a> {
     project: &'a Project,
+    /// What a call through a slot runs, as the compiled programs' own tables say; `None` where no folder of them is named.
+    dispatch: Option<&'a Dispatch>,
 }
 
 impl Handed<'_> {
@@ -1183,8 +1185,13 @@ impl Handed<'_> {
         }
     }
 
-    /// Holds each argument `f`'s calls hand a cell the project types by the calls, and each way `f` shows into a function so typed.
+    /// Holds each argument `f`'s calls hand a cell the project types by the calls, and each way `f` shows into a function so typed: by name, through a slot, by a reference or a delegate.
     fn held(&self, f: &cfg::Function, found: &mut Found, at: &str) {
+        self.reached(f, true, found, at);
+    }
+
+    /// [`Handed::held`], of the calls too where `calls`.
+    fn reached(&self, f: &cfg::Function, calls: bool, found: &mut Found, at: &str) {
         let program = f.head.program;
         let changed = changed(f);
         let mut note = |e: &Expr| match e {
@@ -1195,72 +1202,29 @@ impl Handed<'_> {
                     found.wrong("parameters the calls type, reached another way", at, &why);
                 }
             }
-            Expr::Call { callee, args, .. } => {
-                let Some(key) = project::signatures::key_of(program, callee) else {
-                    return;
-                };
-                if !self.any(&key) {
-                    return;
-                }
-                let mut cell = Some(0u32);
-                for arg in args {
-                    let Some(start) = cell else {
-                        let why = format!(
-                            "calls func_{:06X} with arguments whose cells are not said",
-                            key.at()
-                        );
-                        found.wrong("parameters the calls type, reached another way", at, &why);
-                        break;
-                    };
-                    let width = print::cells_of(arg, &f.head);
-                    cell = width.and_then(|width| start.checked_add(width));
-                    if width != Some(1) {
-                        let parts = start..start.saturating_add(width.unwrap_or(0));
-                        if parts.clone().any(|part| self.typed(&key, part).is_some()) {
-                            let why = format!(
-                                "hands func_{:06X} part of a value of several cells",
-                                key.at()
-                            );
-                            found.wrong("arguments the calls type a cell of no type", at, &why);
-                        }
-                        continue;
-                    }
-                    let Some(want) = self.typed(&key, start) else {
-                        continue;
-                    };
-                    found.count("arguments handed to parameters the calls type", 1);
-                    let refused = match arg {
-                        Expr::Const(c) if c.bits != 0 => Some("a constant"),
-                        Expr::Var(Var::Param(n)) if changed.contains(n) => {
-                            Some("a parameter its function changes")
-                        }
-                        _ => None,
-                    };
-                    if let Some(what) = refused {
-                        let why = format!("hands func_{:06X} cell {start} {what}", key.at());
-                        found.wrong("arguments the calls type a cell of no type", at, &why);
-                        continue;
-                    }
-                    let Some(made) = self.made(f, &changed, arg, 0) else {
-                        continue;
-                    };
-                    match self.project.is_a(made, want) {
-                        true => found.count("objects handed to parameters the calls type, held", 1),
-                        false => {
-                            let why = format!("hands func_{:06X} cell {start} an object of {made}, which the project types {want}", key.at());
-                            found.wrong(
-                                "objects of another type handed to parameters the calls type",
-                                at,
-                                &why,
-                            );
-                        }
-                    }
-                }
-                let given = cell.unwrap_or(u32::MAX);
-                let mut cells = self.project.handed.get(&key).into_iter().flatten();
-                if let Some(left) = cells.find(|n| **n >= given) {
-                    let why = format!("calls func_{:06X} with {given} cell(s), and the project types cell {left} by its calls", key.at());
+            Expr::VirtualFunctionRef { ty, slot, .. } => {
+                for key in self.runs(TypeKey::of(ty), *slot, found) {
+                    let why = format!("takes a delegate of slot {slot}, which may run func_{:06X}, a parameter of which the project types by its calls", key.at());
                     found.wrong("parameters the calls type, reached another way", at, &why);
+                }
+            }
+            Expr::Call { callee, args, .. } if calls => {
+                let keys = match (project::signatures::key_of(program, callee), callee) {
+                    (Some(key), _) => vec![key],
+                    (None, Callee::Virtual { ty, slot, .. }) => {
+                        let runs = self.runs(TypeKey::of_name(ty), *slot, found);
+                        if !runs.is_empty() {
+                            found.count(
+                                "calls through a slot that may run a function the calls type",
+                                1,
+                            );
+                        }
+                        runs
+                    }
+                    _ => return,
+                };
+                for key in keys.into_iter().filter(|key| self.any(key)) {
+                    self.call(f, &changed, key, args, found, at);
                 }
             }
             _ => {}
@@ -1275,20 +1239,525 @@ impl Handed<'_> {
         }
     }
 
-    /// Holds the functions a slot of a type holds, which a call through the slot may reach with anything its line is handed.
-    fn slots(&self, found: &mut Found) {
-        for (ty, facts) in &self.project.types {
-            for (slot, function) in &facts.slots {
-                if self.any(function) {
-                    let why = format!("fills slot {slot} with func_{:06X}, a parameter of which the project types by its calls", function.at());
+    /// Holds every function of the compiled program at `path` as the index reads it: lifted, and taken through the first two passes where no fault leads to a handler; one that does not lift by what its instructions name.
+    fn compiled(&self, path: &Path) -> Found {
+        let mut found = Found::default();
+        let bytes = std::fs::read(path).expect("the file reads");
+        if !bytes.starts_with(&[0; 4]) {
+            found.count("files that are no program", 1);
+            return found;
+        }
+        let stem = stem(path);
+        let Some(Ok(program)) = caught(|| lift::read(&bytes, self.project)) else {
+            found.wrong("programs refused", &stem, "does not read");
+            return found;
+        };
+        let own = |at: u32| FunctionKey::new(program.program, at);
+        let engine = program.entries.iter().map(|entry| entry.at);
+        for at in engine.chain(program.main).chain(program.initialize) {
+            if self.any(&own(at)) {
+                let why = format!("the engine runs func_{at:06X}");
+                found.wrong(
+                    "parameters the calls type, reached another way",
+                    &stem,
+                    &why,
+                );
+            }
+        }
+        let Some(lifted) = caught(|| lift::program_in(&program, self.project)) else {
+            found.wrong("panics", &stem, "the lifter panicked");
+            return found;
+        };
+        let names = Names::default();
+        let cx = Context::baseline(&names);
+        for (row, one) in program.functions.iter().zip(lifted) {
+            let at = format!("{stem}: func_{:06X}", row.at);
+            let Ok(one) = one else {
+                found.count("functions not lifted", 1);
+                self.unlifted(&program, row, &mut found, &at);
+                continue;
+            };
+            // ⚠ A reference a pass takes off as dead was still taken by the code as it is.
+            self.reached(&one.function, false, &mut found, &at);
+            let mut f = one.function;
+            if one.regions.is_empty() {
+                let mut stats = Stats::default();
+                passes::values::run_in(&mut f, &cx, &mut stats);
+                passes::types::run_in(&mut f, &cx, &mut stats);
+            }
+            found.count("functions lifted", 1);
+            self.held(&f, &mut found, &at);
+        }
+        found.keep(SHOWN);
+        found
+    }
+
+    /// Holds a function that does not lift by what its instructions name: a function the calls type, or a slot that may run one, is reached by what no call read shows.
+    fn unlifted(&self, program: &Program, row: &FunctionRow, found: &mut Found, at: &str) {
+        let what = "parameters the calls type, reached another way";
+        let Ok(insns) = decode::function_in(program, self.project, row) else {
+            let mut programs: Vec<u32> = program
+                .imports
+                .iter()
+                .map(|import| import.program)
+                .collect();
+            programs.push(program.program);
+            if self
+                .project
+                .handed
+                .keys()
+                .any(|key| programs.contains(&key.program()))
+            {
+                found.wrong(
+                    what,
+                    at,
+                    "does not decode, and may call a function the calls type",
+                );
+            }
+            return;
+        };
+        let mut named: Vec<FunctionKey> = Vec::new();
+        let node = |e: &Expr, named: &mut Vec<FunctionKey>, found: &mut Found| match e {
+            Expr::FunctionRef { program, at } => named.push(FunctionKey::new(*program, *at)),
+            Expr::VirtualFunctionRef { ty, slot, .. } => {
+                named.extend(self.runs(TypeKey::of(ty), *slot, found))
+            }
+            _ => {}
+        };
+        for op in insns.iter().flat_map(|insn| &insn.ops) {
+            match op {
+                Op::Call { callee, .. } | Op::Unsized { callee, .. } => {
+                    named.extend(project::signatures::key_of(program.program, callee));
+                    if let Callee::Virtual { ty, slot, .. } = callee {
+                        named.extend(self.runs(TypeKey::of_name(ty), *slot, found));
+                    }
+                }
+                Op::VirtualFunctionRef { ty, slot } => {
+                    named.extend(self.runs(TypeKey::of(ty), *slot, found))
+                }
+                Op::Push { e, .. } => e.walk(&mut |e| node(e, &mut named, found)),
+                _ => {}
+            }
+        }
+        if let Some(key) = named.into_iter().find(|key| self.any(key)) {
+            let why = format!("does not lift, and names func_{:06X}, a parameter of which the project types by its calls", key.at());
+            found.wrong(what, at, &why);
+        }
+    }
+
+    /// The functions a call through slot `slot` of `ty` may run that the project types a cell of by the calls; with no tables to say, a slot of a type the project holds is held as no way in.
+    fn runs(&self, ty: Option<TypeKey>, slot: u32, found: &mut Found) -> Vec<FunctionKey> {
+        match self.dispatch {
+            Some(dispatch) => dispatch.runs(ty, slot),
+            None => {
+                let held = ty.and_then(|ty| self.project.slot(ty, slot));
+                if held.is_some_and(|key| self.any(&key)) {
                     found.wrong(
                         "parameters the calls type, reached another way",
-                        &format!("{ty}"),
+                        "a call through a slot",
+                        "may run a function the calls type, and no compiled programs say what else",
+                    );
+                }
+                Vec::new()
+            }
+        }
+    }
+
+    /// Holds the arguments of one call that may run `key`, a function the project types a cell of by the calls.
+    fn call(
+        &self,
+        f: &cfg::Function,
+        changed: &BTreeSet<u32>,
+        key: FunctionKey,
+        args: &[Expr],
+        found: &mut Found,
+        at: &str,
+    ) {
+        let mut cell = Some(0u32);
+        for arg in args {
+            let Some(start) = cell else {
+                let why = format!(
+                    "calls func_{:06X} with arguments whose cells are not said",
+                    key.at()
+                );
+                found.wrong("parameters the calls type, reached another way", at, &why);
+                break;
+            };
+            let width = print::cells_of(arg, &f.head);
+            cell = width.and_then(|width| start.checked_add(width));
+            if width != Some(1) {
+                let parts = start..start.saturating_add(width.unwrap_or(0));
+                if parts.clone().any(|part| self.typed(&key, part).is_some()) {
+                    let why = format!(
+                        "hands func_{:06X} part of a value of several cells",
+                        key.at()
+                    );
+                    found.wrong("arguments the calls type a cell of no type", at, &why);
+                }
+                continue;
+            }
+            let Some(want) = self.typed(&key, start) else {
+                continue;
+            };
+            found.count("arguments handed to parameters the calls type", 1);
+            let refused = match arg {
+                Expr::Const(c) if c.bits != 0 => Some("a constant"),
+                Expr::Var(Var::Param(n)) if changed.contains(n) => {
+                    Some("a parameter its function changes")
+                }
+                _ => None,
+            };
+            if let Some(what) = refused {
+                let why = format!("hands func_{:06X} cell {start} {what}", key.at());
+                found.wrong("arguments the calls type a cell of no type", at, &why);
+                continue;
+            }
+            let Some(made) = self.made(f, changed, arg, 0) else {
+                continue;
+            };
+            match self.project.is_a(made, want) {
+                true => found.count("objects handed to parameters the calls type, held", 1),
+                false => {
+                    let why = format!("hands func_{:06X} cell {start} an object of {made}, which the project types {want}", key.at());
+                    found.wrong(
+                        "objects of another type handed to parameters the calls type",
+                        at,
                         &why,
                     );
                 }
             }
         }
+        let given = cell.unwrap_or(u32::MAX);
+        let mut cells = self.project.handed.get(&key).into_iter().flatten();
+        if let Some(left) = cells.find(|n| **n >= given) {
+            let why = format!("calls func_{:06X} with {given} cell(s), and the project types cell {left} by its calls", key.at());
+            found.wrong("parameters the calls type, reached another way", at, &why);
+        }
+    }
+
+    /// Holds each function a type's table holds in a slot that the project types a cell of by the calls: only in a slot the runtime itself never calls.
+    // ⚠ The runtime calls a slot through a type of its own: any of its object type's, any of a
+    // class of its own a line runs up through, and an interface's. Read off the tables apart from
+    // the proof: the object type's slots are those any table holds one of the runtime's own
+    // methods of the object type in.
+    fn slots(&self, found: &mut Found) {
+        let Some(dispatch) = self.dispatch else {
+            for (ty, facts) in &self.project.types {
+                for (slot, function) in &facts.slots {
+                    if self.any(function) {
+                        let why = format!("fills slot {slot} with func_{:06X}, a parameter of which the project types by its calls, and no compiled programs say how the runtime reaches it", function.at());
+                        found.wrong(
+                            "parameters the calls type, reached another way",
+                            &format!("{ty}"),
+                            &why,
+                        );
+                    }
+                }
+            }
+            return;
+        };
+        found.count(
+            "slots of the runtime's object type, by its tables",
+            u64::from(dispatch.object_slots),
+        );
+        for rows in dispatch.rows.values() {
+            for row in rows {
+                for (slot, held) in (0u32..).zip(&row.vtable) {
+                    let Entry::Function(function) = held else {
+                        continue;
+                    };
+                    if !self.any(function) {
+                        continue;
+                    }
+                    found.count("slots holding a function the calls type", 1);
+                    let place = format!("{}", row.key);
+                    let why = match dispatch.reaches(row, slot) {
+                        Some(how) => how,
+                        None => continue,
+                    };
+                    let why = format!("holds func_{:06X} in slot {slot}, {why}", function.at());
+                    found.wrong(
+                        "parameters the calls type, reached by the runtime",
+                        &place,
+                        &why,
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// What one table of a compiled program holds in a slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Entry {
+    Empty,
+    Function(FunctionKey),
+    /// A method of the runtime's own type of this index.
+    Runtime(u32),
+}
+
+/// One type as a compiled program's table states it, every id resolved.
+#[derive(Clone, Debug)]
+struct Row {
+    key: TypeKey,
+    /// Whether a value of it is held in place.
+    value: bool,
+    /// `None` where it states none; a key no table or the runtime holds stays as stated.
+    base: Option<TypeKey>,
+    /// Each type its base list states past its base, with the slot its methods begin at.
+    listed: Vec<(TypeKey, u32)>,
+    vtable: Vec<Entry>,
+}
+
+/// What a call through a slot runs, as the runtime finds it in the compiled programs' own tables: by the table of the object's type.
+// ⚠ Apart from the project's proof: every table of every program, each home of a name its own.
+struct Dispatch {
+    rows: BTreeMap<TypeKey, Vec<Row>>,
+    /// The slots of the runtime's object type: past the last slot any table holds one of its methods in.
+    object_slots: u32,
+    /// The tables, by key and place, that hold a function some cell of which the project types by the calls, under each type their object is: a call through it runs the slot of its number.
+    by_class: BTreeMap<TypeKey, Vec<(TypeKey, usize)>>,
+    /// The same, under each interface their type or an ancestor lists, with the slots its methods take.
+    by_interface: BTreeMap<TypeKey, Vec<Landing>>,
+    /// The same whose line no table states whole: a call through any type may run any slot of them.
+    unknown: Vec<(TypeKey, usize)>,
+    /// The same whose line runs up to a type of the runtime that may be of, or implement, any other of the runtime's: a call through such a type may run any slot of them.
+    open: Vec<(TypeKey, usize)>,
+    /// The functions some cell of which the project types by the calls.
+    typed: BTreeSet<FunctionKey>,
+}
+
+/// A table, by key and place, and the slots of it an interface's methods take.
+type Landing = ((TypeKey, usize), std::ops::Range<u32>);
+
+/// The runtime's object type and its value type, whose lines are known: the enum type may implement the runtime's interfaces.
+const RUNTIME_ROOTS: [TypeKey; 2] = [TypeKey(0x8000_0000), TypeKey(0x8000_0001)];
+
+impl Dispatch {
+    /// The tables of every compiled program of the folder [`PROGRAMS`] names, the types of `project` naming what each imports.
+    fn of(paths: &[PathBuf], project: &Project, handed: &Handed<'_>) -> Dispatch {
+        use crate::gta6::script::program::SlotRow;
+        let mut rows: BTreeMap<TypeKey, Vec<Row>> = BTreeMap::new();
+        let mut object_slots = 0u32;
+        for path in paths {
+            let bytes = std::fs::read(path).expect("a compiled program reads");
+            let Ok(program) = Program::read(&bytes) else {
+                continue;
+            };
+            let key_of = |id: u32| -> Option<TypeKey> {
+                if id & 0x8000_0000 != 0 {
+                    return Some(TypeKey(u64::from(id)));
+                }
+                let own = program
+                    .imports
+                    .iter()
+                    .all(|import| !import.types.contains(&id));
+                match own {
+                    true => program.types.get(id as usize).map(|row| TypeKey(row.name)),
+                    false => project.type_key(program.program, id),
+                }
+            };
+            for row in &program.types {
+                let vtable = row.vtable.iter().map(|slot| match slot {
+                    SlotRow::Empty => Entry::Empty,
+                    SlotRow::Function { import, at, .. } => match program.imported(*import) {
+                        Some(of) => Entry::Function(FunctionKey::new(of, *at)),
+                        None => Entry::Empty,
+                    },
+                    SlotRow::Builtin { ty, .. } => Entry::Runtime(*ty),
+                });
+                let vtable: Vec<Entry> = vtable.collect();
+                for (slot, entry) in (1u32..).zip(&vtable) {
+                    if *entry == Entry::Runtime(0) {
+                        object_slots = object_slots.max(slot);
+                    }
+                }
+                // A base or a listed type no table resolves is one nothing is known of.
+                let unknown = TypeKey(u64::MAX);
+                let base = row.base.map(|id| key_of(id).unwrap_or(unknown));
+                let listed = (row.interfaces.iter().zip(&row.first_slots))
+                    .map(|(id, first)| (key_of(*id).unwrap_or(unknown), *first));
+                let read = Row {
+                    key: TypeKey(row.name),
+                    value: row.flags & 0x1C != 0,
+                    base,
+                    listed: listed.collect(),
+                    vtable,
+                };
+                rows.entry(read.key).or_default().push(read);
+            }
+        }
+        let mut dispatch = Dispatch {
+            rows,
+            object_slots,
+            by_class: BTreeMap::new(),
+            by_interface: BTreeMap::new(),
+            unknown: Vec::new(),
+            open: Vec::new(),
+            typed: handed.project.handed.keys().copied().collect(),
+        };
+        let mut by_class: BTreeMap<TypeKey, Vec<(TypeKey, usize)>> = BTreeMap::new();
+        let mut by_interface: BTreeMap<TypeKey, Vec<Landing>> = BTreeMap::new();
+        let (mut unknown, mut open) = (Vec::new(), Vec::new());
+        for (key, held) in &dispatch.rows {
+            for (n, row) in held.iter().enumerate() {
+                let typed = row.vtable.iter().any(|entry| match entry {
+                    Entry::Function(function) => handed.any(function),
+                    _ => false,
+                });
+                if !typed {
+                    continue;
+                }
+                let at = (*key, n);
+                let Some(line) = dispatch.line(row) else {
+                    unknown.push(at);
+                    continue;
+                };
+                // An interface's methods begin where the type's base list, or an ancestor's, says.
+                let mut firsts: BTreeMap<TypeKey, u32> = BTreeMap::new();
+                let above = line[1..].iter().filter_map(|key| dispatch.rows.get(key));
+                for table in std::iter::once(row).chain(above.flatten()) {
+                    for (listed, first) in &table.listed {
+                        firsts.entry(*listed).or_insert(*first);
+                    }
+                }
+                // An interface's methods run up to where the next one's begin, or the table ends.
+                let mut starts: Vec<u32> = firsts.values().copied().collect();
+                starts.push(row.vtable.len() as u32);
+                for (listed, first) in firsts {
+                    let end = starts.iter().copied().filter(|start| *start > first).min();
+                    let run = first..end.unwrap_or(first);
+                    by_interface.entry(listed).or_default().push((at, run));
+                }
+                let top = line.last().copied();
+                if top.is_some_and(|top| top.builtin().is_some() && !RUNTIME_ROOTS.contains(&top)) {
+                    open.push(at);
+                }
+                // A line that states no base at its top is still of the runtime's object type.
+                if top.is_some_and(|top| top.builtin().is_none()) {
+                    by_class.entry(TypeKey(0x8000_0000)).or_default().push(at);
+                }
+                // A value type's line is of the runtime's object type too, an enum's of its value type.
+                let mut line = line;
+                match top {
+                    Some(TypeKey(0x8000_0001)) => line.push(TypeKey(0x8000_0000)),
+                    Some(TypeKey(0x8000_0029)) => {
+                        line.extend([TypeKey(0x8000_0001), TypeKey(0x8000_0000)]);
+                    }
+                    _ => {}
+                }
+                for ty in line {
+                    by_class.entry(ty).or_default().push(at);
+                }
+            }
+        }
+        dispatch.by_class = by_class;
+        dispatch.by_interface = by_interface;
+        dispatch.unknown = unknown;
+        dispatch.open = open;
+        dispatch
+    }
+
+    fn row(&self, (key, n): (TypeKey, usize)) -> Option<&Row> {
+        self.rows.get(&key)?.get(n)
+    }
+
+    /// The types an object of `row`'s type is, up to the runtime's type its line runs up to, that one included; `None` where some table of the line states it otherwise than another, or not at all.
+    fn line(&self, row: &Row) -> Option<Vec<TypeKey>> {
+        let mut line = vec![row.key];
+        let mut base = row.base;
+        for _ in 0..64 {
+            let Some(at) = base else {
+                return Some(line);
+            };
+            if line.contains(&at) {
+                return None;
+            }
+            line.push(at);
+            if at.builtin().is_some() {
+                return Some(line);
+            }
+            let rows = self.rows.get(&at)?;
+            let first = rows.first()?;
+            if rows.iter().any(|other| other.base != first.base) {
+                return None;
+            }
+            base = first.base;
+        }
+        None
+    }
+
+    /// The functions a call through slot `slot` of `ty` may run, of those some cell of which the project types by the calls; any slot's of any table where `ty` is not said.
+    fn runs(&self, ty: Option<TypeKey>, slot: u32) -> Vec<FunctionKey> {
+        let mut found: BTreeSet<FunctionKey> = BTreeSet::new();
+        let mut take = |at: (TypeKey, usize), slot: Option<u32>| {
+            let Some(row) = self.row(at) else {
+                return;
+            };
+            let entries: Vec<&Entry> = match slot {
+                Some(slot) => row.vtable.get(slot as usize).into_iter().collect(),
+                None => row.vtable.iter().collect(),
+            };
+            for entry in entries {
+                if let Entry::Function(function) = entry {
+                    if self.typed.contains(function) {
+                        found.insert(*function);
+                    }
+                }
+            }
+        };
+        let Some(ty) = ty else {
+            for at in self.by_class.values().flatten().chain(&self.unknown) {
+                take(*at, None);
+            }
+            return found.into_iter().collect();
+        };
+        for at in self.by_class.get(&ty).into_iter().flatten() {
+            take(*at, Some(slot));
+        }
+        for (at, run) in self.by_interface.get(&ty).into_iter().flatten() {
+            let landed = run.start.saturating_add(slot);
+            if run.contains(&landed) {
+                take(*at, Some(landed));
+            }
+        }
+        for at in &self.unknown {
+            take(*at, None);
+        }
+        // A type of the runtime, or one no table states, may be one an open line is of.
+        if ty.builtin().is_some() || !self.rows.contains_key(&ty) {
+            for at in &self.open {
+                take(*at, None);
+            }
+        }
+        found.into_iter().collect()
+    }
+
+    /// Why the runtime itself may call what `row`'s table holds in `slot`; `None` where it never does.
+    fn reaches(&self, row: &Row, slot: u32) -> Option<String> {
+        let Some(line) = self.line(row) else {
+            return Some("of a type whose line the tables do not state whole".to_owned());
+        };
+        if row.value || line.last() != Some(&TypeKey(0x8000_0000)) {
+            return Some(format!("of a type whose line runs up to {:?}", line.last()));
+        }
+        if slot < self.object_slots {
+            return Some("a slot of the runtime's object type".to_owned());
+        }
+        let mut starts: Vec<u32> = row.listed.iter().map(|(_, first)| *first).collect();
+        starts.push(row.vtable.len() as u32);
+        starts.sort_unstable();
+        // The runtime calls through its own interfaces; a script's is called through by script code alone.
+        for (listed, first) in &row.listed {
+            let past = starts.iter().copied().find(|start| start > first);
+            let runtime = listed.builtin().is_some() || !self.rows.contains_key(listed);
+            if (*first..past.unwrap_or(u32::MAX)).contains(&slot) && runtime {
+                return Some(format!(
+                    "a slot of {listed}, an interface of the runtime the type implements"
+                ));
+            }
+        }
+        None
     }
 }
 
@@ -1309,7 +1778,37 @@ fn every_object_handed_to_a_parameter_the_calls_type_is_of_its_type_and_no_other
         );
         return;
     }
-    let handed = Handed { project: &project };
+    let unread = Handed {
+        project: &project,
+        dispatch: None,
+    };
+    // ⚠ Named or not, a slot a typed function fills is held: by the tables where they are named.
+    let dispatch = std::env::var_os(PROGRAMS)
+        .is_some()
+        .then(|| programs(what))
+        .flatten()
+        .map(|paths| Dispatch::of(&paths, &project, &unread));
+    let handed = Handed {
+        project: &project,
+        dispatch: dispatch.as_ref(),
+    };
+    // ⚠ Where the compiled programs are named, their own code is what is held: a listing names a
+    // type of the runtime by a name and not by its number, so it does not say which a call goes
+    // through.
+    if dispatch.is_some() {
+        let Some(paths) = programs(what) else {
+            return;
+        };
+        let mut found = Found::all(each(&paths, |path| handed.compiled(path)));
+        handed.slots(&mut found);
+        let cells = project.handed.values().map(|cells| cells.len() as u64);
+        found.count("parameter cells the calls type", cells.sum());
+        found.keep(SHOWN);
+        eprintln!("HANDED: {} compiled program(s)", paths.len());
+        found.report("HANDED");
+        assert!(found.wrong.is_empty());
+        return;
+    }
     let compiled = project.types.values().any(|facts| !facts.slots.is_empty());
     let names = Names::default();
     let found = each(&paths, |path| {

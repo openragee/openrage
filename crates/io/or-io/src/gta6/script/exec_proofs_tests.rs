@@ -218,6 +218,51 @@ fn a_slot_line_said_to_return_a_truth_is_held_to_what_one_of_it_returns() {
     assert_eq!(denied(&straight(1, vec![], truth), &project), None);
 }
 
+/// What a cast to the type `to` of `value` yields: the object, where it is of the type, or null.
+fn cast_to(to: &str, value: Expr) -> Expr {
+    Expr::Call {
+        callee: Callee::Intrinsic {
+            name: format!("try_cast<{to}>"),
+            ty: None,
+            wrapper: None,
+        },
+        args: vec![value],
+        returns: Some(1),
+    }
+}
+
+#[test]
+fn a_cast_hands_a_typed_parameter_an_object_of_its_type_or_null_alone() {
+    // However many seeds, and whatever the type cast to, a cast of an object of another type
+    // yields null alone.
+    for n in 0..16u64 {
+        let want = format!("type_00000000000001{n:02X}");
+        let signature = Signature {
+            params: vec![Param {
+                kind: Kind::Object(want.clone()),
+                cells: 1,
+            }],
+            returns: 0,
+            result: Kind::Unknown,
+        };
+        let mut project = Project::default();
+        project
+            .signatures
+            .insert(FunctionKey::new(PROGRAM, CALLED), signature);
+        project.types = types(&[(&want, None), (OTHER, None)]);
+        let stmts = vec![
+            set(0, made(OTHER)),
+            set(1, cast_to(&want, local(0))),
+            called(vec![local(1)]),
+        ];
+        assert_eq!(
+            denied(&straight(0, stmts, int(0)), &project),
+            None,
+            "{want}"
+        );
+    }
+}
+
 #[test]
 fn an_object_of_another_type_handed_to_a_typed_parameter_is_caught() {
     let signature = Signature {

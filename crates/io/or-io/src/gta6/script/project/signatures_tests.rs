@@ -30,10 +30,13 @@ const DECLARATIONS: &str = r#"
         public static class type_00000001000000C1
         {
             public static VmValue Method_3(VmValue p0, VmValue p1) => Vm.Virtual("type_00000001000000C1", 3, 1, p0, p1)[0];
+            public static void Method_2(VmValue p0, VmValue p1) => Vm.Virtual("type_00000001000000C1", 2, 0, p0, p1);
+            public static void Method_5(VmValue p0, VmValue p1) => Vm.Virtual("type_00000001000000C1", 5, 0, p0, p1);
         }
         public static class type_00000001000000D1
         {
             public static VmValue Method_3(VmValue p0, VmValue p1) => Vm.Virtual("type_00000001000000D1", 3, 1, p0, p1)[0];
+            public static void Method_5(VmValue p0, VmValue p1) => Vm.Virtual("type_00000001000000D1", 5, 0, p0, p1);
         }
     }
     public static class Native

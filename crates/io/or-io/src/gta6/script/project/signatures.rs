@@ -99,6 +99,7 @@ pub fn of_program(project: &mut Project, program: &Program) {
     let engine = engine.chain(program.main).chain(program.initialize);
     let called = engine.map(|at| FunctionKey::new(program.program, at));
     project.unseen.extend(called);
+    arguments::of_program(project, program);
 }
 
 /// Adds the calls one function makes, and what its code shows of its own parameters and result, where `f` is as first read.
@@ -133,7 +134,7 @@ pub fn of_function_read(project: &mut Project, f: &cfg::Function, first: FirstRe
         unread(project, f, &first.taken);
         return;
     };
-    arguments::of_function(project, f, &body);
+    arguments::of_function(project, f, &body, &first.delegates);
     let names = Names::default();
     let reader = Reader::of(f, &names, &body);
     let mut result = Kind::Unknown;
@@ -368,20 +369,23 @@ fn unread(project: &mut Project, f: &cfg::Function, taken: &[FunctionKey]) {
     let program = f.head.program;
     let mut functions: BTreeSet<FunctionKey> = BTreeSet::new();
     let mut slots: BTreeSet<u32> = BTreeSet::new();
+    let mut through: BTreeSet<(Option<TypeKey>, u32)> = BTreeSet::new();
     let mut natives: BTreeSet<u64> = BTreeSet::new();
     let mut note = |e: &Expr| match e {
         Expr::Call { callee, .. } => {
             functions.extend(key_of(program, callee));
-            if let Callee::Virtual { slot, .. } = callee {
+            if let Callee::Virtual { ty, slot, .. } = callee {
                 slots.insert(*slot);
+                through.insert((TypeKey::of_name(ty), *slot));
             }
             natives.extend(native_key(callee));
         }
         Expr::FunctionRef { program, at } => {
             functions.insert(FunctionKey::new(*program, *at));
         }
-        Expr::VirtualFunctionRef { slot, .. } => {
+        Expr::VirtualFunctionRef { ty, slot, .. } => {
             slots.insert(*slot);
+            through.insert((TypeKey::of(ty), *slot));
         }
         _ => {}
     };
@@ -396,6 +400,14 @@ fn unread(project: &mut Project, f: &cfg::Function, taken: &[FunctionKey]) {
     project.unseen.extend(functions);
     project.unseen.extend(taken.iter().copied());
     unseen_calls(project, Some((slots, natives)));
+    unseen_through(project, through);
+}
+
+/// Notes the slots code no part read calls through or takes a delegate of, each with the type it names, `None` where no key names it: a call through one may reach what that slot of that type may run.
+// ⚠ Beside `unseen_calls`, which keeps the slot's number alone: a number this names no type for is
+// still taken to be called through every type.
+pub fn unseen_through(project: &mut Project, slots: BTreeSet<(Option<TypeKey>, u32)>) {
+    arguments::unseen_through(project, slots);
 }
 
 /// The function a call reaches, where it is a function of a program: this one's, or another's by its hash and offset.

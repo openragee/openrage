@@ -710,6 +710,8 @@ pub(super) struct Firsts {
     pub(super) widening: Vec<Widening>,
     /// The functions the code takes a reference to, in key order.
     pub(super) taken: Vec<FunctionKey>,
+    /// The slots the code takes a delegate of, in order.
+    pub(super) delegates: Vec<Slot>,
 }
 
 impl Firsts {
@@ -720,10 +722,14 @@ impl Firsts {
         let first = First::of(f);
         let mut cells: BTreeMap<(FunctionKey, u32), Option<Rests>> = BTreeMap::new();
         let mut taken: BTreeSet<FunctionKey> = BTreeSet::new();
+        let mut delegates: BTreeSet<Slot> = BTreeSet::new();
         let mut visit = |e: &Expr| match e {
             Expr::Call { callee, args, .. } => first.call(callee, args, &mut cells),
             Expr::FunctionRef { program, at } => {
                 taken.insert(FunctionKey::new(*program, *at));
+            }
+            Expr::VirtualFunctionRef { ty, slot, .. } => {
+                delegates.insert((TypeKey::of(ty), *slot));
             }
             _ => {}
         };
@@ -749,6 +755,7 @@ impl Firsts {
         Firsts {
             widening: widening.collect(),
             taken: taken.into_iter().collect(),
+            delegates: delegates.into_iter().collect(),
         }
     }
 }

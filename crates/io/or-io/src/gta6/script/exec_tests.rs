@@ -1254,12 +1254,17 @@ impl<'f> Machine<'f> {
             match does(name) {
                 Does::Works => return shaped(self.yielded(of_args, returns)),
                 Does::Reads if name.starts_with("try_cast") => {
-                    let kept = mix(of_args) & 1 == 1;
-                    return Val::One(if kept {
-                        cells.first().copied().unwrap_or(0)
-                    } else {
-                        0
-                    });
+                    let given = cells.first().copied().unwrap_or(0);
+                    // ⚠ The runtime yields the object only where it is of the type cast to: an
+                    // object the run made is held to that, any other kept or not by the seed.
+                    let to = name
+                        .strip_prefix("try_cast<")
+                        .and_then(|ty| ty.strip_suffix('>'));
+                    let kept = match (self.object_type(given), to.and_then(TypeKey::of_name)) {
+                        (Some(made), Some(to)) => self.fits(made, to),
+                        _ => mix(of_args) & 1 == 1,
+                    };
+                    return Val::One(if kept { given } else { 0 });
                 }
                 Does::Reads => return shaped(self.yielded(mix2(of_args, self.calls), returns)),
                 Does::Allocates => return Val::One(self.alloc(id)),

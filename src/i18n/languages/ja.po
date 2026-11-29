@@ -6353,6 +6353,12 @@ msgstr "アセットを開く"
 msgid "Open folder"
 msgstr "フォルダーを開く"
 
+msgid "Open game files from Explorer in OpenRage?"
+msgstr "エクスプローラーからゲームファイルをOpenRageで開きますか？"
+
+msgid "Registers OpenRage for the game formats it opens, for your Windows account only. The File associations page of Settings changes it or takes it back."
+msgstr "OpenRageが開けるゲーム形式に、あなたのWindowsアカウントに限ってOpenRageを登録します。設定の「ファイルの関連付け」ページで変更や取り消しができます。"
+
 msgid "Open game files from Explorer in OpenRage, and take that back"
 msgstr "エクスプローラーからゲームファイルをOpenRageで開けるように登録し、登録を取り消します"
 

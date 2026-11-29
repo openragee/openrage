@@ -8,6 +8,7 @@ pub mod recycle_bin;
 #[cfg(any(target_os = "linux", test))]
 pub mod runtime_libraries;
 pub mod shell;
+pub mod single_instance;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 

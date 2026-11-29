@@ -6326,6 +6326,12 @@ msgstr "에셋 열기"
 msgid "Open folder"
 msgstr "폴더 열기"
 
+msgid "Open game files from Explorer in OpenRage?"
+msgstr "탐색기에서 게임 파일을 OpenRage로 여시겠습니까?"
+
+msgid "Registers OpenRage for the game formats it opens, for your Windows account only. The File associations page of Settings changes it or takes it back."
+msgstr "OpenRage가 여는 게임 형식에 대해 사용자의 Windows 계정에만 OpenRage를 등록합니다. 설정의 파일 연결 페이지에서 변경하거나 되돌릴 수 있습니다."
+
 msgid "Open game files from Explorer in OpenRage, and take that back"
 msgstr "탐색기에서 게임 파일을 OpenRage로 열 수 있게 하며, 이를 되돌릴 수도 있습니다"
 

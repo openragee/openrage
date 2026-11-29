@@ -358,14 +358,18 @@ pub(super) fn at_rest(forward: Forward, feed: Feed) -> Result<Feed, Unfed> {
 // grid and first level, the level count, the glass's remap, the ambient map's place and the
 // reflection's scale, and the probes' atlas, number, tile and cells. Not reached: +0x0 and
 // +0xDC..+0xEB in the local lights' loop (no light).
-const VIEW_LIGHTING_READ: [(u32, u32); 16] = [
+// +0x204 is a radius a glass pane fades a mask of the screen within; the frame leaves it and the
+// mask at nought, and the pane then takes neither. ⚠ At one the fade divides by nought.
+const VIEW_LIGHTING_READ: [(u32, u32); 18] = [
     (0x0, 0x10),
     (0xDC, 0xFC),
     (0x108, 0x120),
+    (0x204, 0x208),
     (0x230, 0x238),
     (0x240, 0x258),
     (0x3DC, 0x3E4),
     (0x3E8, 0x3EC),
+    (0x400, 0x408),
     (0x408, 0x410),
     (0x4B0, 0x4C0),
     (0x50C, 0x510),

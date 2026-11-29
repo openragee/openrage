@@ -1,5 +1,5 @@
 //! `openrage-cli gta6-save`: what a GTA VI save container states, a value of a story save read
-//! or replaced into a new file, a console story save completed, and the key a name hashes to.
+//! or replaced into a new file or a console story save's version folder, and the key a name hashes to.
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
@@ -14,17 +14,15 @@ use or_io::gta6::save_stats::{self, StatKey};
 const USAGE: &str = "usage: gta6-save info <file | slot> [--exe <exe>]\n       \
      gta6-save get <file | slot> <block> <path> [--exe <exe>]\n       \
      gta6-save set <file | slot> <block> <path> <json> <out> [--exe <exe>]\n       \
-     gta6-save complete <slot> <out_dir> [--missions] [--progress] [--exe <exe>]\n       \
      gta6-save key <name>...\n\
-     <slot> is a story save's version folder (SARC00xx~...\\vN) holding 0, 1 and manifest; set and \
-     complete write all three into <out>, a folder. complete sets every mission's completion \
-     counter and every story progress category, both unless one is named. Its encrypted file 0 is read with the \
-     cipher of game_scarlett_master.exe, from --exe or OPENRAGE_GTA6_EXE. \
+     <slot> is a story save's version folder (SARC00xx~...\\vN) holding 0, 1 and manifest; set \
+     writes all three into <out>, a folder. The game drops a statistics block whose values were \
+     edited, so set leaves that block alone. Its encrypted file 0 is read with the cipher of game_scarlett_master.exe, from --exe or OPENRAGE_GTA6_EXE. \
      <block> is a block's id in hex (0x...) or its name; <path> is steps joined by '/', each a \
      name, a key as the file writes it ($0x..., $x) or an array index, from inside the block";
 
 pub fn run(args: &[String]) -> ExitCode {
-    let (mut exe, mut missions, mut progress) = (None, false, false);
+    let mut exe = None;
     let mut rest = Vec::new();
     let mut it = args.iter();
     while let Some(arg) = it.next() {
@@ -33,22 +31,14 @@ pub fn run(args: &[String]) -> ExitCode {
                 Some(path) => exe = Some(path.as_str()),
                 None => return crate::usage_error(USAGE),
             },
-            "--missions" => missions = true,
-            "--progress" => progress = true,
             _ => rest.push(arg.clone()),
         }
-    }
-    if !missions && !progress {
-        (missions, progress) = (true, true);
     }
     let done = match rest.split_first() {
         Some((verb, [file])) if verb == "info" => info(file, exe),
         Some((verb, [file, block, path])) if verb == "get" => get(file, block, path, exe),
         Some((verb, [file, block, path, json, out])) if verb == "set" => {
             set(file, block, path, json, out, exe)
-        }
-        Some((verb, [slot, out])) if verb == "complete" => {
-            complete(slot, out, missions, progress, exe)
         }
         Some((verb, names)) if verb == "key" && !names.is_empty() => {
             for name in names {
@@ -426,6 +416,12 @@ fn set(
     exe: Option<&str>,
 ) -> Result<(), String> {
     let (mut story, id) = (Story::open(file, exe)?, block_id(block)?);
+    if id == save_stats::STATS_BLOCK && matches!(story, Story::Slot(_)) {
+        return Err(format!(
+            "block {id:#010X} holds the statistics, and the game drops it, every stat reset, once \
+             a value in it is edited"
+        ));
+    }
     let block = story.jsav().block_mut(id).ok_or_else(|| no_block(id))?;
     let steps = steps(block, path);
     let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
@@ -435,34 +431,6 @@ fn set(
         "wrote {out}: {size} bytes, block {id:#010X} edited at {}",
         steps.join("/")
     );
-    Ok(())
-}
-
-fn complete(
-    dir: &str,
-    out: &str,
-    missions: bool,
-    progress: bool,
-    exe: Option<&str>,
-) -> Result<(), String> {
-    let mut slot = open_slot(dir, exe)?;
-    let mut done = Vec::new();
-    if missions {
-        let changed = (slot.save.complete_all_missions()).map_err(|e| e.to_string())?;
-        done.push(format!("{changed} completion counters set from 0 to 1"));
-    }
-    if progress {
-        let raised = (slot.save.complete_progress()).map_err(|e| e.to_string())?;
-        done.push(format!(
-            "{} progress categories set to 100, {} requirement counters raised",
-            raised.categories, raised.raised
-        ));
-        if !raised.missing.is_empty() {
-            done.push(format!("not in the save: {}", raised.missing.join(", ")));
-        }
-    }
-    let size = slot.write(out)?;
-    println!("wrote {out}: file 0 of {size} bytes; {}", done.join("; "));
     Ok(())
 }
 

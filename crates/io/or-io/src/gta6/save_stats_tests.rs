@@ -39,7 +39,7 @@ fn block_text() -> String {
     format!(
         "{{\"$0x7a47cb05\":{{\"$0x0635cbd9\":{{\
          \"{}\":{{\"$data\":[{}]}},\"{}\":{{\"$data\":[{}]}},\"{}\":{{\"$data\":[{}]}},\
-         \"{FLOATS}\":{{{},\"$0x450ce2f0\":{{\"$data\":[12.5,0.0,3.0,7.5]}}}},\
+         \"$0x0d49085d\":{{{},\"$0x450ce2f0\":{{\"$data\":[12.5,0.0,3.0,7.5]}}}},\
          \"{COMPLETIONS}\":{{{},\"$0x450ce2f0\":[0, 2,0]}},\
          \"$0x085ee24c\":{{{},\"$0x450ce2f0\":{{\"$data\":[5,40]}}}}}}}}}}",
         TABLES[0],
@@ -62,52 +62,36 @@ fn a_stat_key_is_the_case_folded_joaat_the_executable_keys_stats_with() {
 }
 
 #[test]
-fn completing_writes_values_only_and_finds_each_stat_by_its_key() {
+fn each_stat_is_found_by_its_key_and_a_value_edit_leaves_every_key() {
     let mut jsav = story(&block_text());
-    let block = &jsav.code[0];
-    let mut stats = Stats::read(block).expect("the block reads");
+    let stats = Stats::read(&jsav.code[0]).expect("the block reads");
     let rob = StatKey::new("RobUniqueHold", Some("BankRobbery"), STORY);
     assert_eq!(stats.get(rob), Some(&Value::from(5)));
-    assert_eq!(stats.complete_missions(), 2);
-    let done = stats.complete_progress();
-    assert_eq!((done.categories, done.raised), (2, 1));
-    assert_eq!(done.missing.len(), PROGRESS_TARGETS.len() - 2);
-    assert!(stats
-        .set(StatKey::new("Nothing", None, STORY), Value::from(1))
-        .is_err());
+    let progress = |sub, context| StatKey::new(PROGRESS, sub, context);
+    assert_eq!(
+        stats.get(progress(Some("Story"), STORY)),
+        Some(&Value::from(12.5))
+    );
+    assert_eq!(stats.get(progress(None, STORY)), Some(&Value::from(3.0)));
+    // The same name and sub in another context is another stat.
+    let lucia = progress(Some("Story"), "CharLucia");
+    assert_eq!(stats.get(lucia), Some(&Value::from(7.5)));
+    assert_eq!(stats.get(StatKey::new("Nothing", None, STORY)), None);
+    let completions: Vec<_> = (stats.entries())
+        .filter(|(container, ..)| *container == COMPLETIONS)
+        .map(|(.., value)| value.clone())
+        .collect();
+    assert_eq!(completions, [0, 2, 0].map(Value::from));
 
-    let (before, keys) = (block.text.clone(), key_texts(block));
-    stats.write(&mut jsav.code[0]).expect("the values write");
+    // A value replaced through the block's text: the keys stay byte for byte, the stat moves with them.
+    let keys = key_texts(&jsav.code[0]);
+    let at = [ROOT[0], ROOT[1], "$0x085ee24c", VALUES, "$data", "0"];
+    jsav.code[0].set(&at, "22").expect("the value is replaced");
     assert_eq!(
         key_texts(&jsav.code[0]),
         keys,
         "no table and no index array changes"
     );
     let after = Stats::read(&jsav.code[0]).expect("the edited block reads");
-    let progress = |sub| StatKey::new(PROGRESS, sub, STORY);
-    assert_eq!(
-        after.get(progress(Some("Story"))),
-        Some(&Value::from(100.0))
-    );
-    assert_eq!(
-        after.get(progress(Some("BankRobbery"))),
-        Some(&Value::from(100.0))
-    );
-    assert_eq!(after.get(progress(None)), Some(&Value::from(3.0)));
-    // The same name and sub in another context is another stat, and is left.
-    let lucia = StatKey::new(PROGRESS, Some("Story"), "CharLucia");
-    assert_eq!(after.get(lucia), Some(&Value::from(7.5)));
     assert_eq!(after.get(rob), Some(&Value::from(22)));
-    let races = StatKey::new("UniqueRacesWon", None, STORY);
-    assert_eq!(after.get(races), Some(&Value::from(40)));
-    let completions: Vec<_> = (after.entries())
-        .filter(|(container, ..)| *container == COMPLETIONS)
-        .map(|(.., value)| value.clone())
-        .collect();
-    assert_eq!(completions, [1, 2, 1].map(Value::from));
-    assert!(
-        jsav.code[0].text.contains("[1, 2,1]"),
-        "the spacing is kept"
-    );
-    assert_ne!(jsav.code[0].text, before);
 }

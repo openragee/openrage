@@ -99,76 +99,43 @@ fn a_real_story_save_opens_and_saves_back_with_a_valid_tag() {
 }
 
 #[test]
-fn completing_a_real_story_save_writes_values_and_never_keys() {
-    use crate::gta6::save_stats::{
-        key_texts, StatKey, COMPLETIONS, FLOATS, PROGRESS, PROGRESS_TARGETS, STORY,
-    };
-    use crate::hash::string_hash_str;
-    use serde_json::Value;
-    let Some((cipher, file0, _)) = story_files("completing a real story save") else {
+fn a_real_story_save_s_stats_read_by_key_and_a_save_keeps_every_key() {
+    use crate::gta6::save_stats::{key_texts, StatKey, COMPLETIONS, PROGRESS, STORY};
+    let Some((cipher, file0, _)) = story_files("a real story save's stats") else {
         return;
     };
-    let mut story = StorySave::open(&file0, &cipher).expect("the story save opens");
+    let story = StorySave::open(&file0, &cipher).expect("the story save opens");
+    let stats = story.stats().expect("the statistics read");
+    let completions = (stats.entries())
+        .filter(|(c, ..)| *c == COMPLETIONS)
+        .count();
+    assert_eq!(
+        completions, 1579,
+        "the completion counters the mission recap reads"
+    );
+    let story_context = StatKey::new(PROGRESS, None, STORY).context;
+    assert!((stats.entries()).any(|(_, key, _)| {
+        key.name == StatKey::new(PROGRESS, None, STORY).name && key.context == story_context
+    }));
+
     let stats_block = |save: &StorySave| {
         let block = save.jsav.blocks().find(|b| b.hash == STATS_BLOCK);
         block.expect("the statistics block").clone()
     };
-    let keys = key_texts(&stats_block(&story));
-    let before = story.stats().expect("the statistics read");
-    let zeros = (before.entries())
-        .filter(|(c, _, value)| *c == COMPLETIONS && value.as_i64() == Some(0))
-        .count();
-    assert_eq!(story.complete_all_missions(), Ok(zeros));
-    let done = story.complete_progress().expect("the progress completes");
-    assert!(done.categories > 0 && done.missing.is_empty(), "{done:?}");
-
-    let written = story.save(&cipher).expect("the edited save writes");
-    let again = StorySave::open(&written, &cipher).expect("the edited save opens");
+    let written = story.save(&cipher).expect("the save writes");
+    let again = StorySave::open(&written, &cipher).expect("the written save opens");
     assert_eq!(
         key_texts(&stats_block(&again)),
-        keys,
+        key_texts(&stats_block(&story)),
         "no hash table or index array changed"
     );
-    let others = |save: &StorySave| -> Vec<Block> {
-        save.jsav
-            .blocks()
-            .filter(|b| b.hash != STATS_BLOCK)
-            .cloned()
+    assert_eq!(again.jsav, story.jsav);
+    let entries = |stats: &Stats| -> Vec<_> {
+        (stats.entries())
+            .map(|(c, key, value)| (c.to_owned(), key, value.clone()))
             .collect()
     };
-    assert_eq!(
-        others(&again),
-        others(&StorySave::open(&file0, &cipher).expect("opens"))
-    );
-
-    let after = again.stats().expect("the edited statistics read");
-    let (progress, story_context) = (string_hash_str(PROGRESS), string_hash_str(STORY));
-    let target = |key: StatKey| {
-        (PROGRESS_TARGETS.iter())
-            .find(|(name, sub, _)| StatKey::new(name, *sub, STORY) == key)
-            .map(|(.., target)| f64::from(*target))
-    };
-    for ((c, key, was), (_, key_after, is)) in before.entries().zip(after.entries()) {
-        assert_eq!(key, key_after, "a stat moved");
-        let expected = if c == COMPLETIONS && was.as_i64() == Some(0) {
-            Value::from(1)
-        } else if c == FLOATS
-            && key.name == progress
-            && key.sub != 0
-            && key.context == story_context
-        {
-            Value::from(100.0)
-        } else if let Some(target) = target(key).filter(|t| was.as_f64().is_some_and(|v| v < *t)) {
-            if was.is_f64() {
-                Value::from(target)
-            } else {
-                Value::from(target as u32)
-            }
-        } else {
-            was.clone()
-        };
-        assert_eq!(*is, expected, "{c} {key:x?}");
-    }
+    assert_eq!(entries(&again.stats().expect("reads")), entries(&stats));
 }
 
 #[test]

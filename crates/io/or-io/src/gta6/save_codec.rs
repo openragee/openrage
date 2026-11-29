@@ -17,10 +17,10 @@
 //! decompressor is the standard one.
 
 use crate::gta6::save::{
-    asav_checksum, rage_joaat_signed, AsavHeader, Block, Jsav, SaveError, ASAV_HEADER,
+    asav_checksum, rage_joaat_signed, AsavHeader, Jsav, SaveError, ASAV_HEADER,
 };
 use crate::gta6::save_crypto::SaveCipher;
-use crate::gta6::save_stats::{ProgressDone, Stats, STATS_BLOCK};
+use crate::gta6::save_stats::{Stats, STATS_BLOCK};
 
 /// Why a payload is not decoded, or not encoded.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -361,14 +361,6 @@ impl StorySave {
         Ok(out)
     }
 
-    fn stats_block(&mut self) -> Result<&mut Block, SaveError> {
-        (self.jsav.code.iter_mut().chain(&mut self.jsav.script))
-            .find(|block| block.hash == STATS_BLOCK)
-            .ok_or(SaveError::NoValue {
-                path: format!("the statistics block {STATS_BLOCK:#010x}"),
-            })
-    }
-
     /// The statistics block's stats, each found by its key.
     pub fn stats(&self) -> Result<Stats, SaveError> {
         let block = (self.jsav.blocks().find(|block| block.hash == STATS_BLOCK)).ok_or(
@@ -377,27 +369,6 @@ impl StorySave {
             },
         )?;
         Stats::read(block)
-    }
-
-    /// Write the values `stats` changed into the statistics block; every other byte is kept.
-    pub fn write_stats(&mut self, stats: &Stats) -> Result<(), SaveError> {
-        stats.write(self.stats_block()?)
-    }
-
-    /// Every completion counter at zero set to one, the others kept; how many changed.
-    pub fn complete_all_missions(&mut self) -> Result<usize, SaveError> {
-        let mut stats = self.stats()?;
-        let changed = stats.complete_missions();
-        self.write_stats(&stats)?;
-        Ok(changed)
-    }
-
-    /// Every progress category at 100 and every requirement counter raised to its target.
-    pub fn complete_progress(&mut self) -> Result<ProgressDone, SaveError> {
-        let mut stats = self.stats()?;
-        let done = stats.complete_progress();
-        self.write_stats(&stats)?;
-        Ok(done)
     }
 }
 

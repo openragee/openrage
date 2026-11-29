@@ -10861,27 +10861,31 @@ GTA V install, read only
 ([brief](Unified_World_Plan.md#the-gta-v-world-drawn-in-the-fallback-pass-r71e)).
 
 **Where it stands.** The World screen draws a GTA V install, read only, in the plain pass
-([GTA_V_World_Viewer.md](../features/GTA_V_World_Viewer.md)). Since 2026-11-28 a noon frame reads
-as day on ground and wall, the level's water is drawn flat, DXT3 and A8 textures read, and the
-panel chooses a weather and counts what is not drawn; those tests and figures are under
-[the world session](../reference/Crate_Reference.md#the-world-session).
+([GTA_V_World_Viewer.md](../features/GTA_V_World_Viewer.md)). A noon frame reads as day, the
+level's water is drawn flat, one copy of a map streams and a time archetype draws in its hours;
+those tests and figures are under
+[the world session](../reference/Crate_Reference.md#the-world-session) and
+[what streams of a GTA V mount](../reference/Crate_Reference.md#what-streams-of-a-gta-v-mount).
 
-What streams is now what the game holds
-([what streams of a GTA V mount](../reference/Crate_Reference.md#what-streams-of-a-gta-v-mount),
-with every figure). The index reads the change sets of the packs, so one copy of a map streams
-where every copy did and about half of a view was drawn twice or more: the story's map where no
-mode is chosen, and in multiplayer the copy of the last pack to take a part over
-(`of_a_map_and_the_copies_packs_carry_of_it_the_one_the_change_sets_leave_on_streams`). An
-entity of a time archetype draws in the hours its type file states
-(`an_instance_of_a_time_archetype_draws_in_the_hours_its_type_file_states_and_in_no_other`).
-Both hold on the installs at the adapter's fixed cameras
-(`nothing_is_drawn_by_two_maps_and_a_time_archetype_out_of_its_hours_at_fixed_cameras`), and no
-child draws whole beside its far model there.
+Since 2026-11-29 the frame follows the hour. The sky is a gradient with a sun disc, its colours
+the install's time cycle read at the hour and the weather
+(`the_sky_is_the_cycles_of_the_weather_at_the_hour_and_the_plain_one_where_none_is_read`), drawn
+only where a session feeds one
+(`a_fed_frame_draws_its_looks_sky_and_its_far_lights_and_a_frame_no_session_feeds_draws_neither`).
+A map's far lights are points in the hours their file lights them
+(`the_far_lights_of_the_bodies_streamed_are_handed_for_the_hours_their_files_light_them_in`), a
+surface of an emissive shader is drawn unlit
+(`a_surface_that_glows_is_drawn_unlit_with_no_tint_of_the_day_and_one_of_the_night_only_by_night`),
+and the ambient light keeps a floor by night. A grass list is a node of the forest and lays its
+instances at the place, colour and scale its file states
+(`a_grass_list_is_a_box_drawn_within_its_distance_and_lays_each_instance_it_states`); the lists of
+an install are held to the members read by
+`every_grass_list_of_an_install_reads_by_the_members_the_adapter_names`.
 
-Left: every program of the game and light by night; the maps a new game's script asks for,
-which stay held back with no switch on the screen; lights and occluders, instance lists, a
-pack's own water, a synthetic world drawn level by level, the instances held to R71d's capture,
-and the contract's freeze.
+Left: every program of the game, with its clouds, stars, moon, shadows and lamps that light a
+surface; water with depth and reflection; prop lists; the maps a new game's script asks for;
+occluders; a pack's own water; a synthetic world drawn level by level, the instances held to
+R71d's capture, and the contract's freeze.
 
 **Depends on.** [R71c](#r71c-one-world-session-one-frame-host-and-panels-by-capability) and [R71d](#r71d-the-gta-v-world-behind-the-contract-and-one-kept-file).
 

@@ -64,10 +64,12 @@ mod tests_support;
 
 mod beside;
 mod body;
+pub mod grass;
 mod index;
 mod install;
 mod models;
 mod named;
+mod sky;
 mod source;
 mod textures;
 mod title;

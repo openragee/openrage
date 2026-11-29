@@ -15,7 +15,7 @@ use or_renderer::FlyCamera;
 use or_world::caps::WorldCaps;
 use or_world::contract::{MapBody, WorldInstall};
 use or_world::model::{
-    AssetKey, FrameFacts, Index, Instances, MapId, Texture, TextureAsk, WaterQuad,
+    AssetKey, FrameFacts, Index, Instances, Light, MapId, SkyFacts, Texture, TextureAsk, WaterQuad,
 };
 use or_world::pick::{Picked, Ray};
 use or_world::sentence::Sentence;
@@ -161,6 +161,14 @@ pub trait WorldFeed {
     fn want_textures(&mut self, asks: Vec<(f32, TextureAsk)>);
     /// The world's sheets of water, once read; `None` until then and for a world that states none.
     fn water(&self) -> Option<Arc<[WaterQuad]>> {
+        None
+    }
+    /// The sky of the session's hour, where its look states one; `None` clears the frame to one colour.
+    fn sky(&self) -> Option<SkyFacts> {
+        None
+    }
+    /// The far lights of the maps streamed that are lit at the session's hour, with a number that changes when they do.
+    fn lights(&self) -> Option<(u64, Arc<[Light]>)> {
         None
     }
     /// The node a person picked, which the frame draws apart from the rest.

@@ -1,6 +1,8 @@
 //! A world drawn through the seam in the renderer's plain pass: whatever session feeds it, each
 //! model's levels go to pages of the kind the GTA VI world's do, each mesh draws with one surface
-//! of a colour map, and the frame is lit by one sun the session's look states.
+//! of a colour map, and the frame is lit by one sun the session's look states. Where the look
+//! states a sky the frame is cleared to it, the far lights of the maps streamed are drawn as
+//! points, and a surface that glows is drawn at its own colour whatever the sun.
 //!
 //! ⚠ No texture of GTA V states its colour space, so the space is the slot's: a map a surface asks
 //! for as its colour is read as sRGB, as the game's own programs read a diffuse map.
@@ -13,13 +15,15 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use glam::{Mat4, Vec3};
+use or_renderer::world::plain_sky::{PlainLight, PlainSky};
 use or_renderer::world::{WorldConstants, WorldFamily, WorldSurface, WORLD_MAPS};
 use or_renderer::{
     Frustum, MeshVertex, ShadingMode, WorldBucket, WorldDraw, WorldInstance, WorldMaterial,
     WorldMesh,
 };
 use or_world::model::{
-    Alpha, AssetKey, FrameFacts, Surface, Texture, TextureAsk, TextureFormat, WaterQuad,
+    Alpha, AssetKey, FrameFacts, Glow, Light, SkyFacts, Surface, Texture, TextureAsk,
+    TextureFormat, WaterQuad,
 };
 use or_world::streaming::{NodeId, NodeState};
 
@@ -82,7 +86,11 @@ struct Map {
 struct Material {
     colour: Option<MapKey>,
     bucket: WorldBucket,
-    /// What it draws with, and the stamp of its colour map when it was made.
+    glow: Glow,
+    /// Whether it was last made to show its own colour unlit, and the bucket it was made for.
+    glowing: bool,
+    drawn_in: WorldBucket,
+    /// What it draws with, and the stamp of its colour map when it was made, doubled, and one more where it glows.
     made: Option<(WorldMaterial, u64)>,
     making: u64,
     /// The frame a run last drew with it, and how near the nearest of that frame stood.
@@ -109,7 +117,7 @@ pub(in crate::render::viewport) struct Plain {
     asked: HashMap<MapKey, u32>,
     stamps: u64,
     materials: Vec<Material>,
-    material_of: HashMap<(Option<MapKey>, WorldBucket), u32>,
+    material_of: HashMap<(Option<MapKey>, WorldBucket, Glow), u32>,
     /// A mid grey of one pixel, made at the first layout; the inner `None` on a device that made none.
     grey: Option<Option<wgpu::TextureView>>,
     frame: u64,
@@ -123,6 +131,16 @@ pub(in crate::render::viewport) struct Plain {
     shift: Option<Mat4>,
     /// The sun, the exposure and the clear colour of the session's look, for the frame's end.
     look: Option<(Vec3, f32, f32, [f32; 4])>,
+    /// The sky of the session's look, where it states one.
+    sky: Option<PlainSky>,
+    /// Whether the surfaces that glow by night alone glow now.
+    night: bool,
+    /// The number of the far lights the renderer holds, and how many of them the camera sees.
+    lit: Option<u64>,
+    far_lights: Vec<Vec3>,
+    far_lights_seen: usize,
+    /// How many draws of the last layout show their own colour unlit.
+    glow_draws: usize,
     /// What every instance's colour is multiplied by: the look's ambient light over the pass's own.
     tint: f32,
     /// The session's water as one mesh, made when its sheets first come; the inner `None` where they hold no triangle.
@@ -184,6 +202,49 @@ const PASS_AMBIENT: f32 = 0.15;
 const LEAST_TINT: f32 = 0.05;
 /// The colour of a sheet of water before it is lit, linear.
 const WATER: [f32; 3] = [0.02, 0.11, 0.19];
+/// How far the lights of the night are on for a surface that glows by night alone to glow.
+const NIGHT_GLOWS_ABOVE: f32 = 0.5;
+/// The radius of the point a far light is drawn as, as a share of how far it lights, and the least and the most of it, in metres.
+const LIGHT_RADIUS: (f32, f32, f32) = (0.05, 0.3, 1.5);
+/// What a far light's colour is multiplied by at no intensity and what a full intensity adds to it.
+// ⚠ Chosen by eye: what the game makes of a far light's intensity byte is its programs'.
+const LIGHT_GAIN: (f32, f32) = (0.35, 0.65);
+
+/// A far light of a map as the point the plain pass draws: its colour by its intensity, as a screen holds it.
+fn point_of(light: &Light) -> PlainLight {
+    let gain = LIGHT_GAIN.0 + LIGHT_GAIN.1 * light.intensity.clamp(0.0, 1.0);
+    let [r, g, b, _] = shown(light.colour.map(|c| c * gain));
+    PlainLight {
+        position: light.position.to_array(),
+        radius: (light.range * LIGHT_RADIUS.0).clamp(LIGHT_RADIUS.1, LIGHT_RADIUS.2),
+        colour: [r, g, b],
+        pad: 0.0,
+    }
+}
+
+/// The sky `sky` states with the sun at `sun`, as the plain pass draws it: each colour as a screen holds it.
+fn sky_of(sky: &SkyFacts, sun: Vec3) -> PlainSky {
+    let held = |colour: [f32; 3]| {
+        let [r, g, b, _] = shown(colour);
+        [r, g, b]
+    };
+    PlainSky {
+        zenith: held(sky.zenith),
+        horizon: held(sky.horizon),
+        sun,
+        disc: held(sky.sun_disc),
+        disc_radius: sky.sun_radius,
+    }
+}
+
+/// Whether a surface of the glow `glow` shows its own colour unlit, by night or by day.
+fn glows(glow: Glow, night: bool) -> bool {
+    match glow {
+        Glow::None => false,
+        Glow::Always => true,
+        Glow::Night => night,
+    }
+}
 
 fn luminance(colour: [f32; 3]) -> f32 {
     0.2126 * colour[0] + 0.7152 * colour[1] + 0.0722 * colour[2]
@@ -245,7 +306,7 @@ impl Plain {
 
     fn material(&mut self, surface: &Surface) -> u32 {
         let colour = surface.colour.map(|ask| (ask.scope, ask.name));
-        let key = (colour, bucket_of(surface.alpha));
+        let key = (colour, bucket_of(surface.alpha), surface.glow);
         if let Some(found) = self.material_of.get(&key) {
             return *found;
         }
@@ -253,6 +314,9 @@ impl Plain {
         self.materials.push(Material {
             colour,
             bucket: key.1,
+            glow: key.2,
+            glowing: false,
+            drawn_in: key.1,
             made: None,
             making: 0,
             touched: 0,
@@ -433,6 +497,22 @@ impl RenderBridge {
         let (key, tint) = lit_by(&facts);
         plain.look = Some((facts.sun, key, facts.exposure, shown(facts.clear)));
         plain.tint = tint;
+        let sky = feed.sky();
+        plain.sky = sky.as_ref().map(|sky| sky_of(sky, facts.sun));
+        let night = sky.is_some_and(|sky| sky.night > NIGHT_GLOWS_ABOVE);
+        if plain.night != night {
+            plain.night = night;
+            plain.changes += 1;
+        }
+        if let Some((number, lights)) = feed.lights() {
+            if plain.lit != Some(number) {
+                plain.lit = Some(number);
+                let points: Vec<PlainLight> = lights.iter().map(point_of).collect();
+                plain.far_lights = lights.iter().map(|light| light.position).collect();
+                (self.renderer).set_plain_lights(&self.device, &self.queue, &points);
+                plain.changes += 1;
+            }
+        }
         if plain.water.is_none() {
             if let Some(quads) = feed.water() {
                 let (vertices, indices) = water_mesh(&quads);
@@ -520,6 +600,10 @@ impl RenderBridge {
         plain.laid_for = Some(key);
         let instances = &selection.instances;
         let runs = plain.lay(instances, view_proj, camera.position);
+        let frustum = Frustum::of(view_proj);
+        plain.far_lights_seen = (plain.far_lights.iter())
+            .filter(|at| frustum.sees_sphere(**at, LIGHT_RADIUS.2))
+            .count();
 
         // Each material a run draws with, with how near it is seen.
         for (model, level, _, away) in &runs.runs {
@@ -556,11 +640,13 @@ impl RenderBridge {
         // ⚠ Made once: a device that takes no texture of one pixel draws what has no map as white.
         let mut wanted: Vec<(f32, TextureAsk)> = Vec::new();
         let mut asked_now: HashSet<MapKey> = HashSet::new();
+        let night = plain.night;
         for material in &mut plain.materials {
             if material.touched != frame {
                 continue;
             }
             let pixels = pixels_at(material.away);
+            let glowing = glows(material.glow, night);
             let (mut stamp, mut view) = (0, None);
             if let Some(key) = material.colour {
                 let mut ask = |pixels: u32| {
@@ -588,6 +674,7 @@ impl RenderBridge {
                     None => ask(pixels),
                 }
             }
+            let stamp = stamp * 2 + u64::from(glowing);
             if (material.made.as_ref()).is_none_or(|(_, made_with)| *made_with != stamp) {
                 // A colour map that is not on the device is a mid grey, never the white of no map.
                 let colour = match material.colour {
@@ -596,9 +683,19 @@ impl RenderBridge {
                 };
                 let mut maps = [None; WORLD_MAPS];
                 maps[or_renderer::world::slot::colour(0)] = colour;
+                // ⚠ What glows and writes depth is drawn in the bucket that shows its colour unlit; what blends stays blended.
+                (material.glowing, material.drawn_in) = match (glowing, material.bucket) {
+                    (true, WorldBucket::Opaque | WorldBucket::Cutout) => {
+                        (true, WorldBucket::Emissive)
+                    }
+                    (glowing, bucket) => (glowing, bucket),
+                };
                 let surface = WorldSurface {
-                    family: WorldFamily::Standard,
-                    bucket: material.bucket,
+                    family: match glowing {
+                        true => WorldFamily::Emissive,
+                        false => WorldFamily::Standard,
+                    },
+                    bucket: material.drawn_in,
                     maps,
                     constants: WorldConstants::default(),
                 };
@@ -614,6 +711,9 @@ impl RenderBridge {
 
         // A draw for each mesh of each run, in the order the renderer sends most of them together.
         let mut keyed = Vec::with_capacity(runs.runs.len());
+        // The instances of each run a mesh that glows draws with, laid again past the rest with no tint of the day.
+        let mut unlit: HashMap<(u32, u32), std::ops::Range<u32>> = HashMap::new();
+        plain.glow_draws = 0;
         for (model, level, range, away) in &runs.runs {
             let Some(named) = instances.models.get(*model as usize) else {
                 continue;
@@ -647,11 +747,33 @@ impl RenderBridge {
                 let Some((drawn, _)) = &mesh.drawn else {
                     continue;
                 };
+                let instances = match material.glowing {
+                    false => range.clone(),
+                    true => {
+                        plain.glow_draws += 1;
+                        let (laid, spheres) = (&mut plain.laid, &mut plain.spheres);
+                        let again = unlit.entry((range.start, range.end)).or_insert_with(|| {
+                            let start = laid.len() as u32;
+                            for at in range.start as usize..range.end as usize {
+                                let (Some(mut copy), Some(sphere)) =
+                                    (laid.get(at).copied(), spheres.get(at).copied())
+                                else {
+                                    continue;
+                                };
+                                copy.tint = [1.0, 1.0, 1.0, copy.tint[3]];
+                                laid.push(copy);
+                                spheres.push(sphere);
+                            }
+                            start..laid.len() as u32
+                        });
+                        again.clone()
+                    }
+                };
                 keyed.push((
-                    order(material.bucket, *away, mesh.place.page, made.key()),
+                    order(material.drawn_in, *away, mesh.place.page, made.key()),
                     WorldDraw {
                         mesh: Arc::clone(drawn),
-                        instances: range.clone(),
+                        instances,
                     },
                 ));
             }
@@ -714,6 +836,23 @@ impl RenderBridge {
             self.renderer.set_background(clear);
             self.renderer.set_sky_background(false);
         }
+        // ⚠ Set every frame as the exposure is: a frame no session feeds draws no sky and no far light of a fed world.
+        let sky = fed.and(self.world.plain.sky);
+        self.renderer.set_plain_sky(&self.device, sky);
+        if fed.is_none() && self.renderer.plain_lights() > 0 {
+            (self.renderer).set_plain_lights(&self.device, &self.queue, &[]);
+            self.world.plain.lit = None;
+        }
+    }
+
+    /// How many far lights of a fed world the camera sees of how many the plain pass holds, and how many draws of its last layout show their own colour unlit.
+    pub fn world_feed_lit(&self) -> (usize, usize, usize) {
+        let plain = &self.world.plain;
+        (
+            plain.far_lights_seen,
+            plain.far_lights.len(),
+            plain.glow_draws,
+        )
     }
 
     /// Have the next frame lay a fed world out again, as though the camera had moved.
@@ -788,7 +927,7 @@ impl Plain {
             let at = *at as usize;
             let [r, g, b] = match picked == Some((instances.model[at], instances.rows[at])) {
                 true => PICKED_TINT,
-                false => [1.0; 3],
+                false => instances.tint.get(at).copied().unwrap_or([1.0; 3]),
             };
             let moved = shifted.filter(|(moved, _)| *moved == at);
             let (rows, sphere) = match moved {
@@ -940,10 +1079,26 @@ mod tests {
         assert!(lit(Vec3::Z) > lit(Vec3::NEG_Y) && lit(Vec3::NEG_Y) > lit(Vec3::Y));
     }
 
-    /// A feed of an empty selection under `facts`, with `water`.
+    /// A feed of `selection`, or of an empty one, under `facts`, with `water`, a sky, far lights and the models that arrive.
+    #[derive(Default)]
     struct Fed {
-        facts: FrameFacts,
+        facts: Option<FrameFacts>,
         water: Option<Arc<[WaterQuad]>>,
+        sky: Option<SkyFacts>,
+        lights: Option<(u64, Arc<[Light]>)>,
+        selection: Option<Arc<crate::state::world_session::Selection>>,
+        models: Vec<(AssetKey, Option<ArrivedModel>)>,
+    }
+
+    /// A noon of a white sun overhead, cleared to a blue.
+    fn noon() -> FrameFacts {
+        FrameFacts {
+            sun: Vec3::Z,
+            key: [1.0; 3],
+            ambient: [0.3; 3],
+            exposure: 1.6,
+            clear: [0.1, 0.2, 0.4],
+        }
     }
 
     impl WorldFeed for Fed {
@@ -962,13 +1117,19 @@ mod tests {
             }
         }
         fn facts(&self) -> FrameFacts {
-            self.facts
+            self.facts.unwrap_or_else(noon)
         }
         fn selection(&self) -> Option<Arc<crate::state::world_session::Selection>> {
-            Some(Arc::default())
+            Some(self.selection.clone().unwrap_or_default())
         }
         fn take_model(&mut self) -> Option<(AssetKey, Option<ArrivedModel>)> {
-            None
+            self.models.pop()
+        }
+        fn sky(&self) -> Option<SkyFacts> {
+            self.sky
+        }
+        fn lights(&self) -> Option<(u64, Arc<[Light]>)> {
+            self.lights.clone()
         }
         fn take_texture(&mut self) -> Option<(TextureAsk, Option<Texture>)> {
             None
@@ -998,16 +1159,7 @@ mod tests {
             height: -2.0,
             half: None,
         };
-        let mut fed = Fed {
-            facts: FrameFacts {
-                sun: Vec3::Z,
-                key: [1.0; 3],
-                ambient: [0.3; 3],
-                exposure: 1.6,
-                clear: [0.1, 0.2, 0.4],
-            },
-            water: None,
-        };
+        let mut fed = Fed::default();
         let plain_exposure = or_renderer::viewport::PLAIN_EXPOSURE;
         assert_eq!(bridge.renderer.plain_exposure(), plain_exposure);
 
@@ -1031,7 +1183,10 @@ mod tests {
 
         // A darker sky is another tint, so what was laid out is laid out again.
         let laid_for = bridge.world.plain.laid_for;
-        fed.facts.ambient = [0.1; 3];
+        fed.facts = Some(FrameFacts {
+            ambient: [0.1; 3],
+            ..noon()
+        });
         bridge.begin_frame();
         bridge.refresh_world_feed(&mut fed);
         assert_ne!(bridge.world.plain.laid_for, laid_for);
@@ -1041,6 +1196,264 @@ mod tests {
         bridge.begin_frame();
         bridge.light_world_feed();
         assert_eq!(bridge.renderer.plain_exposure(), plain_exposure);
+    }
+
+    /// Draw a frame of the plain pass on the device, which refuses a program or a binding it cannot take.
+    fn draw(bridge: &RenderBridge) {
+        let mut encoder = (bridge.device).create_command_encoder(&Default::default());
+        let (camera, mode) = (bridge.camera(), ShadingMode::Material);
+        (bridge.renderer).render(&mut encoder, &bridge.queue, camera, mode);
+        bridge.queue.submit([encoder.finish()]);
+    }
+
+    /// A far light at `at` of an orange, lit at full intensity as far as `range` metres.
+    fn lamp(at: Vec3, intensity: f32, range: f32) -> Light {
+        Light {
+            kind: or_world::model::LightKind::Point,
+            position: at,
+            direction: Vec3::ZERO,
+            colour: [1.0, 0.5, 0.0],
+            intensity,
+            range,
+            fade: (f32::MAX, f32::MAX),
+            hours: 1,
+        }
+    }
+
+    #[test]
+    fn a_far_light_is_a_point_of_its_colour_by_its_intensity_and_of_a_size_by_how_far_it_lights() {
+        let full = point_of(&lamp(Vec3::new(1.0, 2.0, 3.0), 1.0, 20.0));
+        assert_eq!((full.position, full.radius), ([1.0, 2.0, 3.0], 1.0));
+        let [r, g, _, _] = shown([1.0, 0.5, 0.0]);
+        assert!((full.colour[0] - r).abs() < 1e-4 && (full.colour[1] - g).abs() < 1e-4);
+        assert!(full.colour[0] > full.colour[1] && full.colour[2] == 0.0);
+        // Dimmer at no intensity and never gone; no smaller than the least and no larger than the most.
+        let dim = point_of(&lamp(Vec3::ZERO, 0.0, 1.0));
+        assert!(dim.colour[0] < full.colour[0] && dim.colour[0] > 0.3);
+        assert_eq!(dim.radius, LIGHT_RADIUS.1);
+        assert_eq!(
+            point_of(&lamp(Vec3::ZERO, 1.0, 500.0)).radius,
+            LIGHT_RADIUS.2
+        );
+        // What glows by night alone glows then, and what always glows whatever the hour.
+        assert_eq!(
+            [Glow::None, Glow::Always, Glow::Night]
+                .map(|glow| (glows(glow, false), glows(glow, true))),
+            [(false, false), (true, true), (false, true)]
+        );
+    }
+
+    #[test]
+    fn a_fed_frame_draws_its_looks_sky_and_its_far_lights_and_a_frame_no_session_feeds_draws_neither(
+    ) {
+        const WHAT: &str = "a_fed_frame_draws_its_looks_sky_and_its_far_lights";
+        let Some((device, queue)) = crate::render::test_device(WHAT) else {
+            return;
+        };
+        let mut bridge = RenderBridge::new(
+            Arc::new(device),
+            Arc::new(queue),
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+        );
+        let frame = |bridge: &mut RenderBridge, fed: &mut Fed| {
+            bridge.begin_frame();
+            bridge.refresh_world_feed(fed);
+            bridge.light_world_feed();
+        };
+        // A look that states no sky: the frame is cleared to one colour, and nothing is made for a sky.
+        let mut fed = Fed::default();
+        frame(&mut bridge, &mut fed);
+        assert_eq!(bridge.renderer.plain_sky(), None);
+        assert_eq!(bridge.renderer.plain_lights(), 0);
+
+        let sky = SkyFacts {
+            zenith: [0.1, 0.2, 0.6],
+            horizon: [0.5, 0.6, 0.8],
+            sun_disc: [1.0, 0.9, 0.7],
+            sun_radius: 0.02,
+            night: 0.0,
+        };
+        // One far light ahead of the camera, which looks along +Y, and one behind it.
+        let (ahead, behind) = (Vec3::new(0.0, 80.0, 0.0), Vec3::new(0.0, -80.0, 0.0));
+        let lamps: Arc<[Light]> = Arc::from(vec![lamp(ahead, 1.0, 20.0), lamp(behind, 1.0, 20.0)]);
+        fed.sky = Some(sky);
+        fed.lights = Some((1, Arc::clone(&lamps)));
+        frame(&mut bridge, &mut fed);
+        let drawn = bridge
+            .renderer
+            .plain_sky()
+            .expect("the look's sky is drawn");
+        assert_eq!(drawn, sky_of(&sky, Vec3::Z));
+        assert_ne!(drawn.zenith, drawn.horizon);
+        assert_eq!(drawn.sun, Vec3::Z);
+        assert_eq!(bridge.renderer.plain_lights(), 2);
+        assert_eq!(bridge.world_feed_lit(), (1, 2, 0), "one of the two is seen");
+        // The frame is drawn: the programs of the sky and of the lights are ones the device takes.
+        draw(&bridge);
+
+        // An hour that lights none of them.
+        fed.lights = Some((2, Arc::from(Vec::new())));
+        frame(&mut bridge, &mut fed);
+        assert_eq!(bridge.renderer.plain_lights(), 0);
+        fed.lights = Some((3, lamps));
+        frame(&mut bridge, &mut fed);
+        assert_eq!(bridge.renderer.plain_lights(), 2);
+
+        // A frame no session feeds: whatever draws in the plain pass then has no sky and no far light of this world.
+        bridge.begin_frame();
+        bridge.light_world_feed();
+        assert_eq!(bridge.renderer.plain_sky(), None);
+        assert_eq!(bridge.renderer.plain_lights(), 0);
+    }
+
+    #[test]
+    fn a_surface_that_glows_is_drawn_unlit_with_no_tint_of_the_day_and_one_of_the_night_only_by_night(
+    ) {
+        use crate::state::world_session::mesh::{ArrivedLod, ArrivedMesh};
+        use or_world::model::{rows_at, Instance, Instances};
+        const WHAT: &str = "a_surface_that_glows_is_drawn_unlit_with_no_tint_of_the_day";
+        let Some((device, queue)) = crate::render::test_device(WHAT) else {
+            return;
+        };
+        let mut bridge = RenderBridge::new(
+            Arc::new(device),
+            Arc::new(queue),
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+        );
+        // A model of two triangles, one a window lit by night and one a wall, 50 m ahead of the camera.
+        let mesh = |glow: Glow| ArrivedMesh {
+            vertices: [[-1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 2.0]]
+                .map(|at| MeshVertex::new(at, [0.0, -1.0, 0.0], [0.0; 2]))
+                .to_vec(),
+            indices: vec![0, 1, 2],
+            surface: Surface {
+                glow,
+                ..Surface::default()
+            },
+        };
+        let model = ArrivedModel {
+            lods: vec![ArrivedLod {
+                until: 1000.0,
+                meshes: vec![mesh(Glow::Night), mesh(Glow::None)],
+            }],
+            shape: Arc::default(),
+        };
+        let mut instances = Instances::of_width(0);
+        instances.push(Instance {
+            node: (0, 0),
+            model: AssetKey(7),
+            rows: rows_at(Vec3::new(0.0, 50.0, 0.0)),
+            sphere: [0.0, 50.0, 0.0, 3.0],
+            fade: 1.0,
+            words: &[],
+        });
+        let sky = |night: f32| SkyFacts {
+            zenith: [0.0; 3],
+            horizon: [0.1; 3],
+            sun_disc: [0.0; 3],
+            sun_radius: 0.0,
+            night,
+        };
+        let mut fed = Fed {
+            sky: Some(sky(1.0)),
+            selection: Some(Arc::new(crate::state::world_session::Selection {
+                version: 1,
+                instances,
+                fading: false,
+            })),
+            models: vec![(AssetKey(7), Some(model))],
+            ..Fed::default()
+        };
+        // Frames until the model is on the device and laid out.
+        for _ in 0..8 {
+            bridge.begin_frame();
+            bridge.refresh_world_feed(&mut fed);
+            bridge.light_world_feed();
+        }
+        let day_tint = lit_by(&noon()).1;
+        assert!(
+            day_tint > 1.5,
+            "the day's tint is no tint of one: {day_tint}"
+        );
+        let plain = &bridge.world.plain;
+        assert_eq!(bridge.world_feed_lit().2, 1, "the window alone glows");
+        let tints: Vec<[f32; 3]> = (plain.laid.iter())
+            .map(|laid| [laid.tint[0], laid.tint[1], laid.tint[2]])
+            .collect();
+        // The instance as the wall takes it, then again for the window with no tint of the day.
+        assert_eq!(tints, [[day_tint; 3], [1.0; 3]]);
+        let buckets = |plain: &Plain| -> Vec<(Glow, bool, WorldBucket)> {
+            let made = plain.materials.iter();
+            made.map(|material| (material.glow, material.glowing, material.drawn_in))
+                .collect()
+        };
+        assert_eq!(
+            buckets(plain),
+            [
+                (Glow::Night, true, WorldBucket::Emissive),
+                (Glow::None, false, WorldBucket::Opaque)
+            ]
+        );
+        draw(&bridge);
+
+        // By day the window is a surface as any other: lit, tinted by the day, in its own bucket.
+        fed.sky = Some(sky(0.0));
+        for _ in 0..2 {
+            bridge.begin_frame();
+            bridge.refresh_world_feed(&mut fed);
+            bridge.light_world_feed();
+        }
+        let plain = &bridge.world.plain;
+        assert_eq!(bridge.world_feed_lit().2, 0);
+        assert_eq!(plain.laid.len(), 1);
+        assert_eq!(
+            buckets(plain),
+            [
+                (Glow::Night, false, WorldBucket::Opaque),
+                (Glow::None, false, WorldBucket::Opaque)
+            ]
+        );
+    }
+
+    #[test]
+    fn an_instance_takes_the_colour_its_body_states_over_the_days_tint() {
+        use or_world::model::{rows_at, Instance, Instances};
+        let mut plain = Plain::default();
+        let slot = Slot::Ready {
+            lods: vec![Lod {
+                until: 1000.0,
+                meshes: Vec::new(),
+            }],
+            bytes: 0,
+            held: 0,
+        };
+        plain.models.insert(AssetKey(7), slot);
+        let mut instances = Instances::of_width(0);
+        let blade = |y: f32| Instance {
+            node: (0, 0),
+            model: AssetKey(7),
+            rows: rows_at(Vec3::new(0.0, y, 0.0)),
+            sphere: [0.0, y, 0.0, 1.0],
+            fade: 1.0,
+            words: &[],
+        };
+        instances.push_tinted(blade(20.0), [0.25, 0.5, 0.125]);
+        instances.push(blade(30.0));
+        let camera = or_renderer::FlyCamera {
+            position: Vec3::ZERO,
+            yaw: 0.0,
+            pitch: 0.0,
+            speed: 1.0,
+            fov_y: 60f32.to_radians(),
+            near: 0.5,
+            far: 5000.0,
+        };
+        plain.tint = 2.0;
+        plain.lay(&instances, camera.view_proj(1.0), Vec3::ZERO);
+        let tints: Vec<[f32; 3]> = (plain.laid.iter())
+            .map(|laid| [laid.tint[0], laid.tint[1], laid.tint[2]])
+            .collect();
+        assert_eq!(tints, [[0.5, 1.0, 0.25], [2.0; 3]]);
     }
 
     #[test]

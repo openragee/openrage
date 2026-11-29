@@ -163,7 +163,12 @@ a map or a type file built from nothing saves with no snapshot, as PSO, since an
 signature word that nothing derives; a record built into a file that arrived is conformed to the
 class that file's own table states, and to the declaration where a PSO states none
 (`an_entity_built_into_a_file_states_the_members_that_file_states`). The declaration wins over a
-snapshot there, so every machine writes the same members. A record copied from another file carries
+snapshot there, so every machine writes the same members. Read out of no save, as the copy an undo
+of a deletion puts back (`to_value`), a record built here of one of the four classes is laid out as
+declared too where a snapshot is installed, and never as the snapshot declares it, so the file made
+from nothing that held it takes it back
+(`a_record_built_here_goes_out_of_a_file_made_from_nothing_and_back_whatever_the_snapshot_declares`);
+with none installed it is refused there as before. A record copied from another file carries
 that file's tree, and a file whose table states no class for it takes it the same way: the last
 entity of a map taken out and put back, and the first of a map made from nothing
 (`the_last_entity_of_a_map_is_taken_out_and_put_back_as_it_was`,
@@ -2826,8 +2831,10 @@ and opens the next.
   save as a map file is taken back: `store::apply_in` takes its operations back where the
   body of a changed source does not cook, and `do_in_the_map_session` takes an Undo or a Redo
   back where `lay_the_map_session_over_the_world` reports such a map (`store::unsaved`), since
-  the World screen shows no pack and nothing else tries the save. That is what refuses a record
-  put back into a map made from nothing while a schema snapshot is installed
+  the World screen shows no pack and nothing else tries the save. ⚠ No test reaches either since
+  a record built in the project is laid out as declared: the session saves every step but one
+  whose inverse needs no proof and the inverse of the step done last, and refuses whole the one
+  that does not save
   ([adding and copying a thing](../features/GTA_V_World_Viewer.md#adding-and-copying-a-thing)).
 - **The manipulator.** The geometry is the core's `or_world::gizmo`, which the Map screen's scene
   draws with too; the World view paints its lines with egui over the frame's image, so no pass

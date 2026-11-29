@@ -143,19 +143,16 @@ takes the deleted one's guid; nothing in the project's own map names an entity b
 whether a game cares is not known here. ⚠ Nothing is checked against what stands there: an object can be
 added inside another.
 
-⚠ **With a metadata schema snapshot installed, Undo of a deletion in the map of added objects is
-refused**, with the reason, and nothing is changed. The record the step puts back is laid out by
-the snapshot's class of an entity, and a map file made from nothing is laid out by the narrower
-class this tree declares, which cannot hold every member of it, so the map would no longer save.
-The store takes the step back
-(`the_inverse_of_a_deletion_in_the_projects_own_map_with_a_schema_snapshot_installed_is_refused_whole`),
-and so does the Map screen's Undo when the World screen is what shows the map
-(`with_a_schema_snapshot_installed_a_put_back_that_would_not_save_is_refused_whole_and_the_project_still_saves`).
-With no snapshot installed the object is put back
-(`an_object_taken_out_of_the_projects_own_map_is_put_back_by_the_inverse_and_written`). The app
-installs a snapshot at the first metadata document it opens. Whether another step that puts a
-record back is refused the same way was not measured: a Redo of the first add into the map it
-emptied was seen to go through.
+Undo of a deletion in the map of added objects puts the object back, with or without a metadata
+schema snapshot installed, which the app installs at the first metadata document it opens: the
+record a deletion keeps of an object built in the project is laid out as this tree declares the
+class of an entity, which is how a map made from nothing lays it out, and never as a snapshot
+declares it (`an_object_taken_out_of_the_projects_own_map_is_put_back_by_the_inverse_and_written`,
+run in both suites, and
+`with_a_schema_snapshot_installed_an_undo_puts_a_deleted_added_object_back_and_the_project_saves_it`).
+A record that does hold a member the map's class lacks is refused whole and leaves the map as it
+stood
+(`an_inverse_whose_record_the_projects_own_map_cannot_hold_is_refused_whole_and_the_deletions_own_puts_the_object_back`).
 
 ### The project's own maps
 

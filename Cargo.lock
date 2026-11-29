@@ -3650,6 +3650,7 @@ dependencies = [
  "or-title",
  "or-world",
  "or-world-gta5",
+ "serde_json",
  "tempfile",
 ]
 

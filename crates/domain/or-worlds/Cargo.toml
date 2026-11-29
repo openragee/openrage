@@ -24,4 +24,6 @@ or-project.workspace = true
 # The cooker a build of a project's maps runs, for the suite that builds a resource.
 or-source.workspace = true
 or-test-support.workspace = true
+# The operations an inverse lists, read and written again by the test that widens a record of one.
+serde_json.workspace = true
 tempfile.workspace = true

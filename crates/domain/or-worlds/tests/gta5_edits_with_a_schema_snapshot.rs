@@ -66,14 +66,25 @@ fn a_delete_with_its_chain_and_its_inverse_with_a_schema_snapshot_installed_leav
 }
 
 #[test]
-fn the_inverse_of_a_deletion_in_the_projects_own_map_with_a_schema_snapshot_installed_is_refused_whole(
+fn an_inverse_whose_record_the_projects_own_map_cannot_hold_is_refused_whole_with_a_schema_snapshot_installed(
 ) {
     if !installed(
-        "the_inverse_of_a_deletion_in_the_projects_own_map_with_a_schema_snapshot_installed_is_refused_whole",
+        "an_inverse_whose_record_the_projects_own_map_cannot_hold_is_refused_whole_with_a_schema_snapshot_installed",
     ) {
         return;
     }
-    flushed::the_inverse_of_a_deletion_that_would_not_save_is_refused_and_leaves_the_map_as_it_stood();
+    flushed::an_inverse_whose_record_the_projects_own_map_cannot_hold_is_refused_whole_and_the_deletions_own_puts_the_object_back();
+}
+
+#[test]
+fn an_object_taken_out_of_the_projects_own_map_with_a_schema_snapshot_installed_is_put_back_by_the_inverse_and_written(
+) {
+    if !installed(
+        "an_object_taken_out_of_the_projects_own_map_with_a_schema_snapshot_installed_is_put_back_by_the_inverse_and_written",
+    ) {
+        return;
+    }
+    flushed::an_object_taken_out_of_the_projects_own_map_is_put_back_by_the_inverse_and_written();
 }
 
 #[test]

@@ -149,6 +149,7 @@ mod tests {
                     kit: 0xA1,
                     state: state.name,
                 }],
+                tags: Vec::new(),
             }]],
         };
         let said = lines(&body, &vocabulary, 8);

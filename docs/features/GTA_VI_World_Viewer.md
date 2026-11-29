@@ -155,6 +155,12 @@ core, gives each instance the level of detail its distance draws at, and lays th
 model and a level; when neither the camera, the selection nor what is on the device changed, it
 does nothing.
 
+The build decides a frame's cost before anything else does. A street of 3,100 draw calls, at rest
+and in flight, is 138 ms and 568 ms a frame under `just dev`, 20 ms and 75 ms under
+`just dev-fast`, and 14 ms and 59 ms in a release build (the `world perf` and `world move` steps of
+a shots script, 1280 by 720, an RTX 4090, at `main` 2127cd988 with the `editor` profile of this
+change): run the World screen with `just dev-fast`.
+
 - The occluders of the occluder maps around the camera, the largest on screen first, are drawn
   into a small depth image of their own, and a chunk whose sphere they hide is not laid out.
 - A model keeps every level of detail its drawable holds. Its meshes are written into shared pages

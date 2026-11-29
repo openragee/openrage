@@ -136,14 +136,20 @@ pub(super) fn draw_gta6_anim(ui: &mut egui::Ui, state: &mut AppState, doc_id: Do
         })
     };
     let mut open = None;
+    let mut looped = None;
     for (m, motion) in resource.motions.iter().enumerate() {
         let shown = egui::CollapsingHeader::new(&motion.name)
             .id_salt(("gta6_anim_motion", doc_id, m))
             .show(ui, |ui| draw_motion(ui, (doc_id, m), motion, &clip_named));
-        open = open.or(shown.body_returned.flatten());
+        let (opened, toggled) = shown.body_returned.unwrap_or_default();
+        open = open.or(opened);
+        looped = looped.or(toggled.map(|l| (m, l)));
     }
     if let Some(at) = open {
         state.open_found_clip(&at);
+    }
+    if let Some((motion, looped)) = looped {
+        state.set_gta6_motion_loop(doc_id, motion, looped);
     }
     if !resource.motions.is_empty() {
         egui::CollapsingHeader::new(tr!("Everything the motion reader reads"))
@@ -416,13 +422,20 @@ fn describe(record: &Record) -> String {
     format!("{}{phases}: {}", named(record.name), attributes.join(", "))
 }
 
-/// A motion's fields, clips and groups; the clip a search found whose Open was clicked.
+/// A motion's fields, clips and groups; the clip a search found whose Open was clicked, and the
+/// loop the Looped box was set to.
 fn draw_motion(
     ui: &mut egui::Ui,
     id: (DocumentId, usize),
     motion: &Motion,
     clip_named: &dyn Fn(u64) -> Option<String>,
-) -> Option<ClipAt> {
+) -> (Option<ClipAt>, Option<bool>) {
+    let mut looped = motion.looped;
+    let toggled = ui
+        .checkbox(&mut looped, tr!("Looped"))
+        .on_hover_text(tr!("Bit 0 of the motion's word at 0x54: set, the game wraps each of its clips' time across the clip's duration; clear, the time is clamped. A clip states no loop of its own."))
+        .changed()
+        .then_some(looped);
     grid(ui, &format!("gta6_anim_motion_{id:?}"), |ui| {
         row(ui, tr!("Key"), &format!("{:#010X}", motion.key));
         row(ui, tr!("Kind"), &motion.kind.to_string());
@@ -475,7 +488,7 @@ fn draw_motion(
             parameter.max
         ));
     }
-    open
+    (open, toggled)
 }
 
 /// A type-6 database's counts; [`values::draw_database`] shows its columns and rows.

@@ -122,7 +122,7 @@ fn coded(code: u16, kind: u8) -> Spec {
 }
 
 #[test]
-fn a_bcpack_coded_texture_is_replaced_in_zlib_rows_of_its_own_format() {
+fn a_bcpack_coded_texture_is_replaced_in_coded_rows_where_its_mode_encodes_else_zlib_rows() {
     let bc7 = crate::authoring::is_encodable(crate::codec::texture::GrcTextureFormat::BC7);
     // The coder's mode, the texture's format code, and the channels its blocks hold.
     for (kind, code, channels) in [
@@ -156,11 +156,19 @@ fn a_bcpack_coded_texture_is_replaced_in_zlib_rows_of_its_own_format() {
             saved.entries[1], pack.entries[1],
             "BC{kind}: the entry is as it was"
         );
+        // BC1 encodes with no table supplied; BC3, BC4 and BC5 have no encoder, and BC7 is coded
+        // only through tables the user supplied.
+        let want = if kind == 1 { 1 } else { KIND_ZLIB };
         let rows = saved.rows_of(1).expect("its rows");
         assert!(
-            saved.rows[rows].iter().all(|row| row.kind == KIND_ZLIB),
-            "BC{kind}: zlib rows"
+            saved.rows[rows].iter().all(|row| row.kind == want),
+            "BC{kind}: rows of codec kind {want}"
         );
+        match pack.recoded(1) {
+            Some(Ok(1)) => assert_eq!(kind, 1),
+            Some(Err(why)) => assert!(kind != 1 && why.contains(&format!("BC{kind}")), "{why}"),
+            other => panic!("BC{kind}: {other:?}"),
+        }
         let texture = saved.texture(1).expect("reads with no table of the coder");
         assert_eq!((texture.width, texture.height), (width, height));
         let image = decode_level(&texture, 0).expect("decodes");
@@ -170,6 +178,40 @@ fn a_bcpack_coded_texture_is_replaced_in_zlib_rows_of_its_own_format() {
             "BC{kind}: the image's pixels"
         );
     }
+}
+
+#[test]
+fn a_coded_texture_replaced_by_a_picture_of_another_size_reopens_at_its_own_size_coded() {
+    let shipped = crate::gta6::bcpack::encode::encode(1, &solid_bc1(32, 16, 0), None);
+    let body = Body::Packed {
+        kind: 1,
+        stored: shipped.expect("BC1 encodes"),
+        decoded: 0x1000,
+    };
+    let (dir, mut pack) = pack_of(&[bc1(), spec(128, 64, 0x238, 1, 1, vec![body])]);
+    let wide = red_png(dir.path(), 200, 30);
+    let resize = Replace {
+        resize: true,
+        ..linear()
+    };
+    assert_eq!(
+        replace_from_image(&mut pack, 1, 0, &wide, &resize).expect("resampled"),
+        1
+    );
+    assert_eq!(pack.recoded(1), Some(Ok(1)), "coded through BC1 again");
+    let saved = saved_and_opened(&pack, dir.path());
+    let rows = saved.rows_of(1).expect("its rows");
+    assert!(saved.rows[rows].iter().all(|row| row.kind == 1), "BC1 rows");
+    assert_eq!(saved.entries[1], pack.entries[1], "the entry is as it was");
+    let texture = saved
+        .texture(1)
+        .expect("reads through BC1's built-in tables");
+    assert_eq!((texture.width, texture.height), (128, 64));
+    assert!(is_red(&texture), "the picture's pixels within BC1's error");
+    assert!(
+        texture.pixels == pack.texture(1).expect("reads").pixels,
+        "the coded rows decode to the blocks written"
+    );
 }
 
 #[test]
@@ -305,6 +347,7 @@ fn coded_textures_of_the_xbox_build_read_back_as_the_picture_they_are_replaced_f
     packs.sort();
     let build = linear().build;
     let mut replaced: std::collections::BTreeMap<u8, usize> = Default::default();
+    let mut recoded: std::collections::BTreeMap<u8, usize> = Default::default();
     let mut refused: std::collections::BTreeMap<String, usize> = Default::default();
     for path in &packs {
         let mut pack = match TexturePack::open(path) {
@@ -347,12 +390,20 @@ fn coded_textures_of_the_xbox_build_read_back_as_the_picture_they_are_replaced_f
             let top = decode_level(&texture, 0).unwrap_or_else(|e| panic!("{at}: {e}"));
             assert!(top.data.chunks(4).all(|p| p[0] > 0xF0), "{at}");
             pack.save_layout().unwrap_or_else(|e| panic!("{at}: {e}"));
+            // BC1 encodes with no table supplied, so each of its rows is coded again.
+            match pack.recoded(index) {
+                Some(Ok(_)) => *recoded.entry(kind).or_default() += 1,
+                Some(Err(why)) if kind == 1 => panic!("{at}: BC1 not coded again: {why}"),
+                Some(Err(_)) => {}
+                None => panic!("{at}: a coded texture's rows say nothing of the coder"),
+            }
             *replaced.entry(kind).or_default() += 1;
             *pack.replaced_mut() = Replaced::default();
         }
     }
     println!(
-        "{} packs: coded textures replaced by mode {replaced:?}, refused {refused:?}",
+        "{} packs: coded textures replaced by mode {replaced:?}, coded again {recoded:?}, \
+         refused {refused:?}",
         packs.len()
     );
     assert!(

@@ -3,23 +3,32 @@
 //!
 //! ⚠ Read, never written: nothing here opens a file of the install for writing.
 //!
-//! ⚠ Only a clear 20-byte row's body is read. An enciphered body and a 24-byte row's resource are
-//! counted as unread; their names still come from their rows.
+//! An enciphered body is deciphered with the keys at hand first; one they do not decipher, and a
+//! body past [`MOST_BODY`], are counted as unread, and their names still come from their rows.
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 use or_io::container::rpf::gta6_kinds::kind_label;
 use or_io::container::rpf::{
-    read_rpf9_body, Gta6Entry, Gta6Mount, GtaViKeys, NameResolver, Rpf9Role, Rpf9Sections,
-    RPF9_SLOT,
+    read_rpf9_body, Gta6Entry, Gta6Mount, GtaViKeys, NameResolver, Rpf9BodyKind, Rpf9Form,
+    Rpf9Role, Rpf9ScanError, Rpf9ScanFind, Rpf9Sections, Rpf9Signature, RPF9_SLOT,
 };
+use or_io::gta6::anim::{read_expressions, AnimResource, EXPRESSIONS_SIGNATURE};
+use or_io::gta6::audio_data::{stamped, AudioData};
 use or_io::gta6::hash::{literal_hash64, name_hash32, name_hash64};
-use or_io::gta6::headerless::{model_shaders, read_dictionary, stated_model_word, Entry};
+use or_io::gta6::headerless::{
+    model_shaders, read_dictionary, read_dictionary_skeletons, read_drawable_with_bound,
+    read_particle_effects, read_skeleton, stated_model_word, Entry,
+};
 use or_io::gta6::map::{self, Archetype, MapBody, MapData, MapTypes};
-use or_io::gta6::TexturePack;
+use or_io::gta6::{ped_assets, ped_catalogue, TexturePack};
+use or_io::meta::binary::parse_meta_binary;
+use or_io::meta::SchemaLibrary;
 
+use super::bodies;
 use super::kept::{Archive, Kept};
 use super::{Expect, Facts, Key, Place, Stated};
 
@@ -27,8 +36,16 @@ use super::{Expect, Facts, Key, Place, Stated};
 const MOST_NESTED: usize = 8;
 /// The most a body inflates to before it is passed over, counted as unread.
 const MOST_BODY: u64 = 64 << 20;
+/// The largest 24-byte plain file read for the metadata or audio data its head may name.
+const MOST_FILE: u64 = 4 << 20;
 /// The deepest folder under the install searched for loose texture packs.
 const MOST_FOLDERS: usize = 6;
+/// The class bytes of a 24-byte row that holds a compressed resource, a PSO body, or any file.
+const RESOURCE_CLASS: u8 = 0x0B;
+const PSO_CLASSES: [u8; 2] = [0x5D, 0x5E];
+const FILE_CLASS: u8 = 0xFF;
+/// The endings of plain files that hold media, whose heads name no metadata.
+const MEDIA: [&str; 3] = ["awc", "bik", "gfx"];
 
 #[derive(Debug, thiserror::Error)]
 pub enum ReadError {
@@ -46,10 +63,20 @@ pub struct Report {
     pub kept: usize,
     /// Each archive or nested table that did not open, and why.
     pub refused: Vec<String>,
-    /// Bodies of a read kind that were enciphered, too large or did not read.
+    /// Bodies of a read kind that the keys did not decipher, that were too large or did not read.
     pub unread: usize,
     /// The bodies read through a reader, by kind.
     pub bodies: BTreeMap<String, usize>,
+    /// Enciphered bodies of a read kind the keys deciphered and that then read.
+    pub deciphered: usize,
+    /// Enciphered bodies whose key the keys at hand lack.
+    pub no_key: usize,
+    /// Enciphered bodies the keys hold a key for that did not decipher or then did not read.
+    pub not_deciphered: usize,
+    /// Resources of 24-byte rows whose sections read.
+    pub resources: usize,
+    /// Resources of 24-byte rows whose sections did not read.
+    pub resources_unread: usize,
 }
 
 /// Every file of the install at `root` read, each archive unchanged since `kept` taken from it; `progress` hears each archive and `stop` is asked between entries.
@@ -82,6 +109,23 @@ pub fn read_files(
     stop: &dyn Fn() -> bool,
     progress: &mut dyn FnMut(&str),
 ) -> Result<(Kept, Report), ReadError> {
+    let every = |_: &str| true;
+    read_files_of(root, files, keys, names, kept, &every, stop, progress)
+}
+
+/// [`read_files`] reading only the bodies whose row's kind label `bodies` takes, the rest named by their rows alone.
+// ⚠ What it returns is not the whole of what the files state, so it is never kept.
+#[allow(clippy::too_many_arguments)]
+pub fn read_files_of(
+    root: &Path,
+    files: &[PathBuf],
+    keys: &GtaViKeys,
+    names: &NameResolver,
+    kept: &Kept,
+    bodies: &dyn Fn(&str) -> bool,
+    stop: &dyn Fn() -> bool,
+    progress: &mut dyn FnMut(&str),
+) -> Result<(Kept, Report), ReadError> {
     let mut out = Kept::default();
     let mut report = Report::default();
     let total = files.len();
@@ -94,7 +138,7 @@ pub fn read_files(
         report.archives += 1;
         let read = match path.extension().and_then(|e| e.to_str()) {
             Some(e) if e.eq_ignore_ascii_case("ttpf") => read_pack(path, &file, kept, &mut report),
-            _ => read_archive(path, &file, keys, names, kept, stop, &mut report),
+            _ => read_archive(path, &file, keys, names, kept, bodies, stop, &mut report),
         };
         match read {
             Ok(archive) => out.archives.push(archive),
@@ -175,12 +219,14 @@ fn read_pack(
 }
 
 /// One archive the game mounts and every archive nested in it.
+#[allow(clippy::too_many_arguments)]
 fn read_archive(
     path: &Path,
     file: &str,
     keys: &GtaViKeys,
     names: &NameResolver,
     kept: &Kept,
+    bodies: &dyn Fn(&str) -> bool,
     stop: &dyn Fn() -> bool,
     report: &mut Report,
 ) -> Result<Archive, Refused> {
@@ -199,6 +245,7 @@ fn read_archive(
         keys,
         names,
         file,
+        bodies,
         stop,
         report,
         facts: Vec::new(),
@@ -219,6 +266,7 @@ struct Walk<'a> {
     keys: &'a GtaViKeys,
     names: &'a NameResolver,
     file: &'a str,
+    bodies: &'a dyn Fn(&str) -> bool,
     stop: &'a dyn Fn() -> bool,
     report: &'a mut Report,
     facts: Vec<Facts>,
@@ -269,18 +317,14 @@ impl Walk<'_> {
                 provides: named_provides(kind, entry.name.as_deref()),
                 states: Vec::new(),
             };
-            if READ_KINDS.contains(&kind) {
-                match self.sections(mount, entry, nested.is_some()) {
-                    Some(sections) => {
-                        read_body(kind, &sections, &mut facts);
-                        *self.report.bodies.entry(kind.to_string()).or_default() += 1;
-                    }
-                    None => self.report.unread += 1,
-                }
+            let mut entries = Vec::new();
+            if (self.bodies)(kind) {
+                self.body(mount, entry, nested.is_some(), &mut facts, &mut entries);
             }
             if !facts.provides.is_empty() || !facts.states.is_empty() {
                 self.facts.push(facts);
             }
+            self.facts.extend(entries);
         }
         Ok(())
     }
@@ -321,31 +365,134 @@ impl Walk<'_> {
         self.report.refused.push(format!("{at}: {why}"));
     }
 
-    /// The two sections of a clear 20-byte row's body, read past the slot it follows; `None` for
-    /// any other row, and for a body that does not read within [`MOST_BODY`].
-    fn sections(
+    /// What the body of `entry`, of the kind `facts` names, states and holds, through its kind's
+    /// reader; a body of no kind read is left alone, and one of a read kind that does not read is
+    /// counted as unread.
+    fn body(
         &mut self,
         mount: &Gta6Mount,
         entry: &Gta6Entry,
         headerless: bool,
-    ) -> Option<Rpf9Sections> {
-        if !headerless || entry.cipher.is_some() || entry.stored.is_some() {
-            return None;
+        facts: &mut Facts,
+        entries: &mut Vec<Facts>,
+    ) {
+        let read = match entry.class {
+            None if headerless && HEADERLESS_KINDS.contains(&facts.kind.as_str()) => {
+                let kind = facts.kind.clone();
+                (self.resource(mount, entry))
+                    .map(|(signature, s)| read_headerless(&kind, signature, &s, facts, entries))
+            }
+            Some(RESOURCE_CLASS) => {
+                let sections = self.resource(mount, entry);
+                match &sections {
+                    Some(_) => self.report.resources += 1,
+                    None => self.report.resources_unread += 1,
+                }
+                sections.map(|(_, s)| read_resource(&s, facts))
+            }
+            Some(class) if PSO_CLASSES.contains(&class) || class == FILE_CLASS => {
+                let most = if class == FILE_CLASS {
+                    MOST_FILE
+                } else {
+                    MOST_BODY
+                };
+                let media = (entry.name.as_deref())
+                    .and_then(|n| n.rsplit('.').next())
+                    .is_some_and(|e| MEDIA.iter().any(|m| m.eq_ignore_ascii_case(e)));
+                if media || entry.real.is_none_or(|real| real > most) {
+                    return;
+                }
+                self.inflated(mount, entry).map(|b| read_by_head(&b, facts))
+            }
+            _ => return,
+        };
+        match read {
+            Some(true) => *self.report.bodies.entry(facts.kind.clone()).or_default() += 1,
+            Some(false) => {}
+            None => self.report.unread += 1,
         }
-        let at = mount.absolute_start(entry)? + RPF9_SLOT;
-        let (find, bytes) = read_rpf9_body(&mut *self.source, at, MOST_BODY).ok()?;
-        Rpf9Sections::of(&find, &bytes)
+    }
+
+    /// The sections of the headerless resource `entry` holds and the signature its scan names: a
+    /// clear body read past a 20-byte row's slot, an enciphered one deciphered with the keys at hand
+    /// first; `None` where it does not read within [`MOST_BODY`] or the keys do not decipher it.
+    fn resource(
+        &mut self,
+        mount: &Gta6Mount,
+        entry: &Gta6Entry,
+    ) -> Option<(Option<Rpf9Signature>, Rpf9Sections)> {
+        let read = match entry.cipher {
+            Some(_) => {
+                let stored =
+                    mount.read_entry_deciphered_stored(&mut *self.source, entry, self.keys);
+                let read = stored.map(|stored| scanned(&stored));
+                self.deciphered(read.as_ref().map(Option::is_some));
+                read.ok().flatten()
+            }
+            None => {
+                let slot = if entry.stored.is_none() { RPF9_SLOT } else { 0 };
+                let at = mount.absolute_start(entry)? + slot;
+                read_rpf9_body(&mut *self.source, at, MOST_BODY).ok()
+            }
+        };
+        let (find, bytes) = read?;
+        let signature = match &find.kind {
+            Rpf9BodyKind::Zlib(run) => run.signature,
+            _ => None,
+        };
+        Some((signature, Rpf9Sections::of(&find, &bytes)?))
+    }
+
+    /// The whole body of a 24-byte row, inflated, deciphered first where it is enciphered.
+    fn inflated(&mut self, mount: &Gta6Mount, entry: &Gta6Entry) -> Option<Vec<u8>> {
+        let read = mount.read_entry_decrypted(&mut *self.source, entry, self.keys);
+        if entry.cipher.is_some() {
+            self.deciphered(read.as_ref().map(|_| true));
+        }
+        read.ok()
+    }
+
+    /// One enciphered body counted: deciphered and read, or not, or refused for a key the keys lack.
+    fn deciphered(&mut self, read: Result<bool, &or_io::IoError>) {
+        match read {
+            Ok(true) => self.report.deciphered += 1,
+            Err(or_io::IoError::RpfEncryptionUnsupported { .. }) => self.report.no_key += 1,
+            Ok(false) | Err(_) => self.report.not_deciphered += 1,
+        }
     }
 }
 
-/// The kinds whose bodies are read; every other kind gives only what its row names.
-const READ_KINDS: [&str; 6] = [
+/// The scan of deciphered stored bytes from their start, past the pad after the body they hold.
+fn scanned(stored: &[u8]) -> Option<(Rpf9ScanFind, Vec<u8>)> {
+    match read_rpf9_body(Cursor::new(stored), 0, MOST_BODY) {
+        Ok(read) => Some(read),
+        Err(Rpf9ScanError::Lengthened { end, .. }) => {
+            let end = usize::try_from(end).ok()?.min(stored.len());
+            read_rpf9_body(Cursor::new(&stored[..end]), 0, MOST_BODY).ok()
+        }
+        Err(_) => None,
+    }
+}
+
+/// The kinds of 20-byte row whose bodies are read; every other kind gives only what its row names.
+/// The last five hold the bodies named by their heads, an expression set or a dictionary of frame
+/// filters and animation records, which no type code was measured to name alone.
+const HEADERLESS_KINDS: [&str; 15] = [
     "drawable",
     "fragment",
     "drawable dictionary",
     "texture dictionary",
     "map data",
     "map types",
+    "clip dictionary",
+    "animation",
+    "particles",
+    "headerless metadata",
+    "frame filter dictionary",
+    "dictionary",
+    "resource 0x12",
+    "resource 0x45",
+    "resource 0x4d",
 ];
 
 /// What a file holds by its name, where its row's name is known: the hash of its last part less
@@ -363,16 +510,159 @@ pub(super) fn named_provides(kind: &str, name: Option<&str>) -> Vec<(Expect, Key
         Key::H32(name_hash32(stem.as_bytes())),
         Key::H64(name_hash64(stem.as_bytes())),
     );
+    let model = |expect| vec![(expect, h64), (Expect::Model, h64), (Expect::Model, h32)];
     match kind {
-        "drawable" => vec![(Expect::Drawable, h64)],
-        "fragment" => vec![(Expect::Fragment, h64)],
-        "drawable dictionary" => vec![(Expect::DrawableDictionary, h64)],
+        "drawable" => model(Expect::Drawable),
+        "fragment" => model(Expect::Fragment),
+        "drawable dictionary" => model(Expect::DrawableDictionary),
         "texture dictionary" => vec![(Expect::TextureDictionary, h64)],
         "clip dictionary" => vec![(Expect::ClipDictionary, h32)],
         "bound" => vec![(Expect::PhysicsDictionary, h32)],
         "map data" => vec![(Expect::Map, h32)],
+        "particles" => vec![(Expect::ParticleAsset, h64), (Expect::ParticleAsset, h32)],
         _ => Vec::new(),
     }
+}
+
+/// What the headerless body of `kind` states and holds, added to `facts`, a dictionary's entries
+/// to `entries`; `false` where its reader refuses it.
+fn read_headerless(
+    kind: &str,
+    signature: Option<Rpf9Signature>,
+    sections: &Rpf9Sections,
+    facts: &mut Facts,
+    entries: &mut Vec<Facts>,
+) -> bool {
+    let (v, p) = (&sections.virtual_section[..], &sections.physical[..]);
+    match kind {
+        "drawable"
+        | "fragment"
+        | "drawable dictionary"
+        | "texture dictionary"
+        | "map data"
+        | "map types" => {
+            read_body(kind, sections, facts);
+            true
+        }
+        "clip dictionary" | "animation" => {
+            let read = animation(sections);
+            read.as_ref()
+                .inspect(|r| bodies::animations(r, facts))
+                .is_some()
+        }
+        "particles" => {
+            let read = read_particle_effects(v, Some(p));
+            read.as_ref()
+                .inspect(|e| bodies::particles(e, facts))
+                .is_ok()
+        }
+        "headerless metadata" => metadata(sections, facts),
+        _ => by_head(signature, sections, facts, entries),
+    }
+}
+
+/// An animation resource, read as it is stored.
+fn animation(sections: &Rpf9Sections) -> Option<AnimResource> {
+    let v = &sections.virtual_section;
+    match sections.form {
+        Rpf9Form::StoredRsc8 { .. } => or_io::gta6::anim::read_stored(v).ok(),
+        Rpf9Form::BlockMapped => or_io::gta6::anim::read(v).ok(),
+    }
+}
+
+/// A body named by its head: an expression set by its signature, a dictionary by its role, whose
+/// frame filters and animation records each become an entry of `entries`.
+fn by_head(
+    signature: Option<Rpf9Signature>,
+    sections: &Rpf9Sections,
+    facts: &mut Facts,
+    entries: &mut Vec<Facts>,
+) -> bool {
+    let (v, p) = (&sections.virtual_section[..], &sections.physical[..]);
+    let Some(signature) = signature else {
+        return false;
+    };
+    if signature.to_string() == EXPRESSIONS_SIGNATURE {
+        let Ok(set) = read_expressions(v) else {
+            return false;
+        };
+        facts.kind = "expression set".to_string();
+        bodies::expressions(&set, facts);
+        return true;
+    }
+    if signature.role() != Some(Rpf9Role::Dictionary) {
+        return false;
+    }
+    let Ok(dictionary) = read_dictionary(v, Some(p)) else {
+        return false;
+    };
+    let held = bodies::filters(&dictionary, facts, entries);
+    if held {
+        facts.kind = "frame filter dictionary".to_string();
+    }
+    held
+}
+
+/// A headerless metadata body: a ped catalogue through its reader, any other through the value
+/// tree its table decodes to.
+fn metadata(sections: &Rpf9Sections, facts: &mut Facts) -> bool {
+    let (v, p) = (&sections.virtual_section[..], &sections.physical[..]);
+    if ped_catalogue::is_ped_catalogue(v) {
+        let read = ped_catalogue::open(v, p);
+        return read
+            .as_ref()
+            .inspect(|c| bodies::catalogue(c, facts))
+            .is_ok();
+    }
+    match or_io::meta::binary::rbm::gta6::open(v, p) {
+        Ok((tree, _)) => {
+            bodies::tree(&tree, facts);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// The resource of a 24-byte row: an animation stored as it is, map data or types, or other
+/// headerless metadata.
+fn read_resource(sections: &Rpf9Sections, facts: &mut Facts) -> bool {
+    if matches!(sections.form, Rpf9Form::StoredRsc8 { .. }) {
+        if let Some(read) = animation(sections) {
+            bodies::animations(&read, facts);
+            return true;
+        }
+    }
+    let (v, p) = (&sections.virtual_section[..], &sections.physical[..]);
+    match map::open(v, p) {
+        Ok(MapBody::Data(data)) => map_data(&data, facts),
+        Ok(MapBody::Types(types)) => map_types(&types, facts),
+        Err(_) => return metadata(sections, facts),
+    }
+    true
+}
+
+/// A 24-byte row's whole body by its head: a PSO's value tree, a ped asset list through its
+/// reader, audio game data; `false` for any other.
+fn read_by_head(body: &[u8], facts: &mut Facts) -> bool {
+    if body.starts_with(b"PSIN") {
+        let Ok(tree) = parse_meta_binary(&SchemaLibrary::default(), body) else {
+            return false;
+        };
+        if ped_assets::is_asset_list(body) {
+            if let Ok(list) = ped_assets::read_tree(&tree) {
+                bodies::asset_list(&list, facts);
+            }
+        }
+        bodies::tree(&tree, facts);
+        return true;
+    }
+    if stamped(body) {
+        if let Ok(data) = AudioData::read(body) {
+            bodies::sounds(&data, facts);
+            return true;
+        }
+    }
+    false
 }
 
 /// What the body of a file of `kind` states and holds, added to `facts`; a body its reader refuses adds nothing.
@@ -380,15 +670,24 @@ fn read_body(kind: &str, sections: &Rpf9Sections, facts: &mut Facts) {
     let (v, p) = (&sections.virtual_section[..], &sections.physical[..]);
     match kind {
         "drawable" | "fragment" => {
-            let (role, expect) = match kind {
-                "drawable" => (Rpf9Role::Drawable, Expect::Drawable),
-                _ => (Rpf9Role::DrawableWithBound, Expect::Fragment),
+            let (role, expect, fragment) = match kind {
+                "drawable" => (Rpf9Role::Drawable, Expect::Drawable, false),
+                _ => (Rpf9Role::DrawableWithBound, Expect::Fragment, true),
             };
             if let Ok(word) = stated_model_word(v) {
                 facts.provides.push((expect, Key::H64(word)));
+                facts.provides.push((Expect::Model, Key::H64(word)));
             }
             for (_, shaders) in model_shaders(role, v).unwrap_or_default() {
                 textures(shaders.iter().flat_map(|s| &s.texture_keys), facts);
+            }
+            if let Ok(Some(skeleton)) = read_skeleton(v, fragment) {
+                bodies::bones(&skeleton.bones, facts);
+            }
+            if fragment {
+                if let Ok(read) = read_drawable_with_bound(v, Some(p)) {
+                    bodies::children(&read.fragment, facts);
+                }
             }
         }
         "drawable dictionary" => {
@@ -401,6 +700,9 @@ fn read_body(kind: &str, sections: &Rpf9Sections, facts: &mut Facts) {
                     key: member.1,
                 });
                 textures(shaders.iter().flat_map(|s| &s.texture_keys), facts);
+            }
+            for (_, skeleton) in read_dictionary_skeletons(v).unwrap_or_default() {
+                bodies::bones(&skeleton.bones, facts);
             }
         }
         "texture dictionary" => {
@@ -497,8 +799,8 @@ pub(super) fn archetype_states(archetype: &Archetype) -> Vec<Stated> {
 }
 
 /// `states` added to `facts`, each once.
-fn add_states(states: Vec<(Expect, Key)>, facts: &mut Facts) {
-    let mut seen: std::collections::HashSet<Stated> = facts.states.iter().copied().collect();
+pub(super) fn add_states(states: Vec<(Expect, Key)>, facts: &mut Facts) {
+    let mut seen: HashSet<Stated> = facts.states.iter().copied().collect();
     for (expect, key) in states {
         let stated = Stated { expect, key };
         if seen.insert(stated) {

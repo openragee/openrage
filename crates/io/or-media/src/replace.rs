@@ -15,14 +15,17 @@ use crate::opus::{self, Watch};
 use crate::resample::{deinterleave, interleave, mix, resample, resampled_len};
 use crate::{awc, spectra, Codec, MediaError};
 
+mod from_xma;
+
 /// The fractions of its own bit rate an Opus stream held to its own length is encoded at in turn,
 /// until it lies where the stream was.
 const OPUS_SCALES: [f64; 4] = [1.0, 0.8, 0.64, 0.512];
 
-/// Why an XMA stream is not replaced.
-pub const XMA_LEFT: &str = "this stream is XMA, a perceptual codec, and no XMA encoder is in \
-                            OpenRage or among its dependencies, so it is not replaced: a PCM16, \
-                            ADPCM, MP3, Opus or codec 2 stream is";
+/// Why an XMA stream with no GTA VI format record of its own is not replaced.
+pub const XMA_LEFT: &str = "this stream is XMA with no GTA VI format record of its own: it is \
+                            GTA V's, or a channel of blocks its source's channels share in one \
+                            codec, and no XMA encoder is in OpenRage, so it is not replaced; a \
+                            GTA VI XMA stream of its own is stored anew as Opus";
 
 /// How long a replaced stream is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,10 +63,17 @@ pub enum Fitted {
     Bitrate {
         percent: u32,
     },
+    /// The stream stored anew in another codec; `granular` when it carries granular or marker
+    /// chunks whose sample positions are the old codec's.
+    Recoded {
+        from: Codec,
+        to: Codec,
+        granular: bool,
+    },
 }
 
 /// What a stream takes: its codec, rate and channels, its own samples per channel, and whether its
-/// records are GTA VI's.
+/// records are GTA VI's; `from` is the codec it has now, another than `codec` when it is recoded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Target {
     pub codec: Codec,
@@ -71,6 +81,7 @@ pub struct Target {
     pub channels: u16,
     pub samples: u64,
     pub gta6: bool,
+    pub from: Codec,
 }
 
 /// A container with one stream replaced, and what fitting the WAV to it did.
@@ -98,7 +109,7 @@ pub fn target(file: &AwcFile, stream: usize) -> Result<Target, MediaError> {
     let info = row.info;
     match info.codec {
         Codec::Pcm16 | Codec::RageAdpcm | Codec::Mp3 | Codec::Opus | Codec::Spectra => {}
-        Codec::Xma => return refuse(XMA_LEFT.to_string()),
+        Codec::Xma => return from_xma::target(s, info.sample_rate, info.frames),
         other => {
             return refuse(format!(
                 "this stream is {}, which OpenRage has no encoder for",
@@ -117,6 +128,7 @@ pub fn target(file: &AwcFile, stream: usize) -> Result<Target, MediaError> {
         channels: info.channels,
         samples,
         gta6: s.chunk(AwcChunkKind::OpusFormat).is_some() || info.codec == Codec::Opus,
+        from: info.codec,
     })
 }
 
@@ -133,6 +145,9 @@ pub fn replaced(
     let target = target(file, stream)?;
     let (samples, rate, channels) = read_wav_samples(wav).map_err(MediaError::Encode)?;
     let (pcm, mut fitted) = fit(&samples, rate, channels, &target, length, watch)?;
+    if target.from == Codec::Xma {
+        return from_xma::replaced(file, stream, &pcm, target, length, fitted, watch);
+    }
     let bytes: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
     let (rate, channels) = (target.rate, target.channels);
     let encode = |scale: f64| -> Result<(AwcFile, Result<(), NotInExtent>), MediaError> {
@@ -434,6 +449,7 @@ mod tests {
             channels: 1,
             samples: 4_410,
             gta6: true,
+            from: Codec::Pcm16,
         };
         assert_eq!(target(&file, 0).expect("a PCM16 stream"), want);
 
@@ -600,14 +616,108 @@ mod tests {
         assert!(off < 1e-4, "off by {off}");
     }
 
+    /// A GTA VI XMA stream of 64 frames in four packets, 32,000 samples heard at 32 kHz, gain −9,
+    /// with a peak chunk of 6 words, a seek table of 8 and a grain chunk.
+    fn xma_stream() -> Chunks {
+        let mut data = vec![0u8; 4 * 2048];
+        data.chunks_mut(2048).for_each(|p| p[0] = 16 << 2);
+        let mut r = record(5, 64 * 512, 32_000, 32_000);
+        r[0x0A..0x0C].copy_from_slice(&(-9i16).to_le_bytes());
+        vec![
+            (0x36, vec![7; 12]),
+            (0x55, data),
+            (0x76, r),
+            (0xA3, vec![0; 32]),
+            (0x5A, vec![0x5A; 32]),
+        ]
+    }
+
     #[test]
-    fn an_xma_stream_and_a_file_that_is_not_a_wav_are_refused_by_name() {
-        let mut packet = vec![0u8; 2048];
-        packet[0] = 4 << 2;
-        let bytes = gta_vi(&[(
-            0x0E01,
-            vec![(0x55, packet), (0x76, record(5, 2_048, 1_000, 32_000))],
-        )]);
+    fn an_xma_stream_is_stored_as_opus_that_plays_the_wav_and_keeps_every_other_byte() {
+        let other: Vec<i16> = (0..400).map(|i| (i * 13 % 900 - 450) as i16).collect();
+        let bytes = gta_vi(&[
+            (0x0E01, xma_stream()),
+            (
+                0x0E02,
+                vec![(0x55, pcm16(&other)), (0x76, record(0, 400, 400, 32_000))],
+            ),
+        ]);
+        let file = AwcFile::parse(&bytes, AwcKey::default()).expect("the container parses");
+        let want = Target {
+            codec: Codec::Opus,
+            rate: 48_000,
+            channels: 1,
+            samples: 48_000,
+            gta6: true,
+            from: Codec::Xma,
+        };
+        assert_eq!(target(&file, 0).expect("an XMA stream of its own"), want);
+
+        let x = tone(1_000.0, 48_000, 48_000, 9_000.0);
+        let r = replaced(
+            &file,
+            0,
+            &wav(&x, 48_000, 1),
+            AwcKey::default(),
+            Length::Own,
+            &going,
+        )
+        .expect("replaced");
+        let recoded = Fitted::Recoded {
+            from: Codec::Xma,
+            to: Codec::Opus,
+            granular: true,
+        };
+        assert_eq!(r.fitted[0], recoded, "{:?}", r.fitted);
+        assert!(
+            matches!(r.fitted[1], Fitted::Bitrate { .. }),
+            "{:?}",
+            r.fitted
+        );
+        assert_eq!(r.extent, Ok(()));
+        let out = (file.in_extent(&r.file).expect("in extent"))
+            .to_bytes(AwcKey::default())
+            .expect("written");
+        assert_eq!(out.len(), bytes.len());
+        let read = AwcFile::parse(&out, AwcKey::default()).expect("it reads back");
+        assert_eq!(spans(&out, &read, 1), spans(&bytes, &file, 1));
+        let grains = read.streams[0].chunk(AwcChunkKind::GranularGrains);
+        assert_eq!(grains.map(|c| c.payload.clone()), Some(vec![0x5A; 32]));
+        let format = (read.streams[0].opus_format())
+            .expect("read")
+            .expect("an Opus record");
+        assert_eq!((format.stated_rate, format.word_0a), (48_000, -9));
+
+        let row = (awc::streams(&read).into_iter())
+            .find(|row| row.stream == 0)
+            .expect("listed");
+        assert_eq!(
+            (row.info.codec, row.info.sample_rate, row.info.frames),
+            (Codec::Opus, 48_000, 48_000)
+        );
+        let heard = awc::open(&read, AwcKey::default(), 0)
+            .and_then(|source| source.audio(&crate::Decoders::new()))
+            .and_then(|mut audio| audio.read_all_i16())
+            .expect("it plays");
+        assert_eq!(heard.len(), 48_000);
+        let (mut signal, mut error) = (0.0, 0.0);
+        for (w, h) in rounded(&x)
+            .iter()
+            .zip(&heard)
+            .skip(960)
+            .take(48_000 - 1_920)
+        {
+            let (w, h) = (f64::from(*w), f64::from(*h));
+            signal += w * w;
+            error += (w - h) * (w - h);
+        }
+        let snr = 10.0 * (signal / f64::max(error, 1.0)).log10();
+        assert!(snr > 12.0, "{snr:.1} dB");
+    }
+
+    #[test]
+    fn an_xma_stream_with_no_record_of_its_own_and_a_file_that_is_not_a_wav_are_refused_by_name() {
+        let bytes = gta_v(&[(0x0123_4567, 5, 32_000, 1_000, vec![0; 2048])]);
         let file = AwcFile::parse(&bytes, AwcKey::default()).expect("the container parses");
         let x = tone(100.0, 32_000, 100, 100.0);
         let why = replaced(
@@ -620,7 +730,7 @@ mod tests {
         )
         .expect_err("refused");
         assert_eq!(why, MediaError::Encode(XMA_LEFT.to_string()));
-        assert!(XMA_LEFT.contains("perceptual"));
+        assert!(XMA_LEFT.contains("stored anew as Opus"));
 
         let pcm = gta_vi(&[(
             0x0C01,

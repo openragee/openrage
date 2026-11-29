@@ -6,6 +6,7 @@ pub(crate) mod batch_export;
 pub(crate) mod mod_package;
 pub(crate) mod mod_package_install;
 pub(crate) mod model_replace;
+pub(crate) mod motion_loop;
 pub(crate) mod references;
 pub(crate) mod text_search;
 pub(crate) mod texture_replace;

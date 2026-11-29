@@ -240,6 +240,12 @@ pub fn replace_gta6_geometry(
             .into(),
         (None, _) => "the drawable holds no per-geometry table".into(),
     });
+    if w.sign_word_kept {
+        lines.push(
+            "its row 0 word 3 kept as read: the game reads it only for whether it is above 0"
+                .into(),
+        );
+    }
     let moved = (g.positions.as_ref()).is_ok_and(|held| *held != edit.positions);
     if w.root_reboxed {
         lines.push("the drawable's box and sphere derived again".into());

@@ -3,7 +3,8 @@
 //! make.
 //!
 //! ⚠ A copy goes at the end of the entities, so no index of an entity before it moves, and the
-//! indices past them into the map's prop and grass lists are raised in each map that names it; a
+//! indices past them into the map's prop and grass lists are raised in its own map and in each map
+//! that names it; a
 //! removal lowers every index past the entity that goes, in its map and in each map that names it.
 //! No light, occluder or entity set of a map body names a map's entity by its position: an entity's
 //! lights are among its own extensions, which a copy does not take, and an entity set lists the
@@ -17,7 +18,7 @@ use or_io::gta6::map::grow::{
     add_entity_across, child_count_changed, entities_union, remove_entity_across,
     set_entities_extents,
 };
-use or_io::gta6::map::links::{self, Links, LodLink};
+use or_io::gta6::map::links::{self, Links};
 use or_io::gta6::map::{self, Aabb, Archetype, ArchetypeClass, Entity, MapBody, MapData};
 use or_io::meta::binary::rbm::gta6::read_model;
 use or_io::meta::binary::rbm::schema::RbmModel;
@@ -130,7 +131,6 @@ pub fn gta6_entity_edit(
             if !offset.iter().all(|v| v.is_finite()) {
                 return Err(NOT_FINITE.to_string());
             }
-            own_links_shifted(&m, first.entities.len(), true)?;
             let mut seen = BTreeSet::new();
             for &k in from.iter().filter(|k| seen.insert(**k)) {
                 let count = first.entities.len();
@@ -179,7 +179,6 @@ pub fn gta6_entity_edit(
                 return Err(NOT_FINITE.to_string());
             }
             let q = turn.normalize();
-            own_links_shifted(&m, first.entities.len(), true)?;
             let (k, by) = add_entity_across(&mut m, &mut work, *template, true).map_err(grown)?;
             let mut e = entity_of(&m, k)?;
             // A `CEntityDef` stores the conjugate of the quaternion that turns its model.
@@ -194,7 +193,6 @@ pub fn gta6_entity_edit(
             added.push(k);
         }
         Gta6EntityEdit::Remove(index) => {
-            own_links_shifted(&m, *index, false)?;
             changed.extend(remove_entity_across(&mut m, &mut work, *index).map_err(grown)?);
         }
     }
@@ -232,30 +230,6 @@ fn entity_of(s: &Rpf9Sections, k: usize) -> Result<Entity, String> {
 }
 
 /// The `parentIndex` of entity `k` where it names an entity of its own map (selector −1).
-/// Refused where a link in the map's own index space names an element at or past `from`, which
-/// the edit would move and the shared renumbering does not shift: an own prop list's link on a
-/// removal, and any own link into the prop or grass lists on an addition, `from` the entity count.
-fn own_links_shifted(s: &Rpf9Sections, from: usize, adding: bool) -> Result<(), String> {
-    let l = match links::open(&s.virtual_section, &s.physical) {
-        Ok((_, Ok(Links::Data(l)))) => l,
-        Ok((_, Ok(Links::Types(_)))) => return Err(NOT_DATA.to_string()),
-        Ok((_, Err(e))) | Err(e) => return Err(e.to_string()),
-    };
-    let own = |link: &&LodLink| {
-        link.map.is_none() && usize::try_from(link.parent_index).is_ok_and(|at| at >= from)
-    };
-    let entities = match adding {
-        true => l.entities.iter().filter(own).count(),
-        false => 0,
-    };
-    match entities + l.prop_lists.iter().filter(own).count() {
-        0 => Ok(()),
-        n => Err(format!(
-            "{n} link(s) of the map name an element of its own map at or past {from} by its place, which this edit would move and does not renumber, so nothing was changed"
-        )),
-    }
-}
-
 fn in_map_parent(s: &Rpf9Sections, k: usize) -> Result<Option<i16>, String> {
     match links::open(&s.virtual_section, &s.physical) {
         Ok((_, Ok(Links::Data(l)))) => Ok((l.entities.get(k))

@@ -19098,3 +19098,81 @@ msgstr "Перетащите маркер в окне просмотра, что
 
 msgid "How large the object is, across and up, where 1 is the model's own size: Enter scales it so, as one step of Undo"
 msgstr "Размер объекта, в ширину и в высоту, где 1 — собственный размер модели: Enter задаёт этот масштаб одним шагом отмены"
+
+msgid "Added a copy"
+msgid_plural "Added {count} copies"
+msgstr[0] "Добавлена {count} копия"
+msgstr[1] "Добавлены {count} копии"
+msgstr[2] "Добавлено {count} копий"
+
+msgid "the stream changed codec: stored anew as {to} in place of {from}, which the game picks a decoder for from the stream's own format record"
+msgstr "у потока сменился кодек: он заново сохранён как {to} вместо {from}; игра выбирает декодер по собственной записи формата потока"
+
+msgid "its granular and marker chunks are carried as they were, their sample positions still the old codec's"
+msgstr "его гранулярные блоки и блоки маркеров перенесены как были, их позиции сэмплов всё ещё от старого кодека"
+
+msgid "Loop a motion"
+msgstr "Зациклить движение"
+
+msgid "Stop looping a motion"
+msgstr "Снять зацикливание движения"
+
+msgid "The loop is one bit of the motion's data, so its archive saves as a patched copy where each changed chunk still fits; no run of the game was made with one."
+msgstr "Зацикливание — один бит данных движения, поэтому его архив сохраняется как исправленная копия, если каждый изменённый блок всё ещё помещается; ни одного запуска игры с такой копией не было."
+
+msgid "bone"
+msgstr "кость"
+
+msgid "skeleton"
+msgstr "скелет"
+
+msgid "sound"
+msgstr "звук"
+
+msgid "ped asset"
+msgstr "ресурс педа"
+
+msgid "expression set"
+msgstr "набор выражений"
+
+msgid "handling"
+msgstr "управляемость"
+
+msgid "particle asset"
+msgstr "ресурс частиц"
+
+msgid "no skeleton holds the {count} bone it names"
+msgid_plural "no skeleton holds all {count} bones it names"
+msgstr[0] "ни один скелет не содержит {count} кость, которую оно называет"
+msgstr[1] "ни один скелет не содержит все {count} кости, которые оно называет"
+msgstr[2] "ни один скелет не содержит все {count} костей, которые оно называет"
+
+msgid "Still looking for what was typed last"
+msgstr "Всё ещё ищется последнее введённое"
+
+msgid "Looped"
+msgstr "Зациклено"
+
+msgid "Bit 0 of the motion's word at 0x54: set, the game wraps each of its clips' time across the clip's duration; clear, the time is clamped. A clip states no loop of its own."
+msgstr "Бит 0 слова движения по смещению 0x54: если установлен, игра заворачивает время каждого его клипа по длительности клипа; если сброшен, время ограничивается. Сам клип зацикливания не указывает."
+
+msgid "Copy the entity selected a grid step east of it, a metre where the grid is off, as one job; Ctrl and a click in the list marks more"
+msgid_plural "Copy the {count} entities selected and marked, each a grid step east of its source, a metre where the grid is off, as one job"
+msgstr[0] "Копировать {count} выбранную и отмеченную сущность на шаг сетки к востоку от исходной, на метр, если сетка выключена, одной задачей"
+msgstr[1] "Копировать {count} выбранные и отмеченные сущности, каждую на шаг сетки к востоку от исходной, на метр, если сетка выключена, одной задачей"
+msgstr[2] "Копировать {count} выбранных и отмеченных сущностей, каждую на шаг сетки к востоку от исходной, на метр, если сетка выключена, одной задачей"
+
+msgid "New entity of an archetype"
+msgstr "Новая сущность архетипа"
+
+msgid "Archetype name, or its 0x name"
+msgstr "Имя архетипа или его имя 0x"
+
+msgid "Place {name}"
+msgstr "Разместить {name}"
+
+msgid "Place \"{text}\""
+msgstr "Разместить «{text}»"
+
+msgid "Places an orphan of the archetype of this name where the view is looking, made from the record of an entity of that archetype, else of the first HD one, its stream distance the archetype's. Undo takes it back"
+msgstr "Размещает сущность без родителя архетипа с этим именем там, куда смотрит вид, сделанную из записи сущности этого архетипа, иначе первой HD-сущности, с дальностью стриминга архетипа. Отмена убирает её"

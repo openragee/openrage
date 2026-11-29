@@ -581,6 +581,20 @@ fn fitted_line(fitted: &Fitted) -> String {
         Fitted::Bitrate { percent } => format!(
             "encoded at {percent} % of the stream's own bit rate, so that it keeps the stream's place"
         ),
+        Fitted::Recoded { from, to, granular } => {
+            let carried = if granular {
+                "; its granular and marker chunks are carried as they were, their sample \
+                 positions still the old codec's"
+            } else {
+                ""
+            };
+            format!(
+                "the stream changed codec: stored anew as {} in place of {}, which the game \
+                 picks a decoder for from the stream's own format record{carried}",
+                to.label(),
+                from.label()
+            )
+        }
     }
 }
 
@@ -1276,7 +1290,10 @@ fn print_usage() {
     eprintln!("`--length own` cuts or pads it with silence to the stream's own length, so");
     eprintln!("the container can keep its length and its archive be a patched copy; it is");
     eprintln!("the default for a GTA VI stream, and `--length wav`, the WAV's length, for");
-    eprintln!("a GTA V one. An XMA stream is refused: no XMA encoder is at hand.");
+    eprintln!("a GTA V one. No XMA encoder is at hand: a GTA VI XMA stream with a format");
+    eprintln!("record of its own is stored anew as mono Opus at 48000 Hz, its gain carried,");
+    eprintln!("since the game picks each stream's decoder from that record; any other XMA");
+    eprintln!("stream is refused.");
     eprintln!("A GTA VI stream is Opus: `export` writes it, or each channel of a");
     eprintln!("multi-channel one, as an Ogg Opus file named for its id, with a pre-skip");
     eprintln!(
@@ -1630,7 +1647,7 @@ mod tests {
     }
 
     /// A stream the container has no samples for, an id that is not one, a file that is not a WAV
-    /// and an XMA stream, which nothing here encodes, each fail without writing the file.
+    /// and a GTA V XMA stream, which nothing here encodes, each fail without writing the file.
     #[test]
     fn a_replacement_that_cannot_be_made_writes_nothing() {
         let dir = tempfile::tempdir().expect("a scratch directory");
@@ -1691,6 +1708,26 @@ mod tests {
             "resampled from 32000 Hz to the stream's 24000 Hz by a Kaiser-windowed sinc, 64 zero \
              crossings a side, beta 8.6"
         );
+    }
+
+    #[test]
+    fn a_recoded_stream_says_it_changed_codec_and_what_it_carried() {
+        use or_media::Codec;
+        let line = |granular| {
+            fitted_line(&Fitted::Recoded {
+                from: Codec::Xma,
+                to: Codec::Opus,
+                granular,
+            })
+        };
+        let plain = line(false);
+        assert!(plain.starts_with("the stream changed codec"), "{plain}");
+        assert!(
+            plain.contains("stored anew as Opus in place of XMA"),
+            "{plain}"
+        );
+        assert!(!plain.contains("granular"), "{plain}");
+        assert!(line(true).contains("granular and marker chunks are carried"));
     }
 
     /// A GTA VI Opus stream exports with `--wav` to the WAV its decode makes, and `replace`

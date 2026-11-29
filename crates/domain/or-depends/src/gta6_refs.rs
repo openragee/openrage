@@ -5,12 +5,18 @@
 //! words of its model, its texture dictionary and its clip and physics dictionaries. Each reader
 //! that exists says what a file states and what it holds; the [`Index`] of an install answers both
 //! directions from that, read once and kept on disk ([`kept`]).
+//!
+//! ⚠ A bone is named by many skeletons, so a file that names bones (an expression set, a frame
+//! filter, an animation record) uses only the files whose skeletons hold every one of them.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
+mod bodies;
 pub mod kept;
 pub mod read;
+
+pub use bodies::{ANIMATION_RECORD, FRAME_FILTER};
 
 #[cfg(test)]
 mod tests;
@@ -46,11 +52,29 @@ pub enum Expect {
     PhysicsDictionary,
     /// An entry of a dictionary, which the dictionary itself holds.
     Member,
+    /// A map of animations, `<dictionary>-N`, by its 32-bit key.
+    AnimationSet,
+    /// A skeleton bone, by the 32-bit hash an animation's DOF names it by.
+    Bone,
+    /// Never kept: [`Index::uses`] states it for the files that hold every bone a file names, its key the count of those bones.
+    Skeleton,
+    /// A drawable, fragment or drawable dictionary by its stem, at either width.
+    Model,
+    /// An item of audio game data, by the 32-bit hash of its name.
+    Sound,
+    /// An entry of a ped asset list, by its 64-bit key.
+    PedAsset,
+    /// An expression set, by the 32-bit key it states twice at 0x10.
+    ExpressionSet,
+    /// A vehicle handling entry, by the 32-bit hash of its name.
+    Handling,
+    /// A particle effects body, by its stem at either width.
+    ParticleAsset,
 }
 
 impl Expect {
     /// Every kind, in the order of their codes.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 19] = [
         Self::Texture,
         Self::TextureDictionary,
         Self::Drawable,
@@ -61,6 +85,15 @@ impl Expect {
         Self::ClipDictionary,
         Self::PhysicsDictionary,
         Self::Member,
+        Self::AnimationSet,
+        Self::Bone,
+        Self::Skeleton,
+        Self::Model,
+        Self::Sound,
+        Self::PedAsset,
+        Self::ExpressionSet,
+        Self::Handling,
+        Self::ParticleAsset,
     ];
 
     /// The byte a kept index writes it as.
@@ -85,6 +118,15 @@ impl Expect {
             Self::ClipDictionary => "clip dictionary",
             Self::PhysicsDictionary => "physics dictionary",
             Self::Member => "member",
+            Self::AnimationSet => "animation set",
+            Self::Bone => "bone",
+            Self::Skeleton => "skeleton",
+            Self::Model => "model",
+            Self::Sound => "sound",
+            Self::PedAsset => "ped asset",
+            Self::ExpressionSet => "expression set",
+            Self::Handling => "handling",
+            Self::ParticleAsset => "particle asset",
         }
     }
 }
@@ -94,6 +136,17 @@ impl Expect {
 pub struct Stated {
     pub expect: Expect,
     pub key: Key,
+}
+
+impl fmt::Display for Stated {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match (self.expect, self.key) {
+            (Expect::Skeleton, Key::H32(bones)) => {
+                write!(f, "skeleton holding the {bones} bones it names")
+            }
+            (expect, key) => write!(f, "{} {key}", expect.label()),
+        }
+    }
 }
 
 /// Where a file of an install is.
@@ -134,6 +187,21 @@ pub struct Facts {
     pub states: Vec<Stated>,
 }
 
+impl Facts {
+    /// The path of the file that opens it: its own, or its dictionary's for an entry the dictionary lists.
+    pub fn opens_at(&self) -> String {
+        let entry = [FRAME_FILTER, ANIMATION_RECORD].contains(&self.kind.as_str());
+        match (entry, self.place.inner.split_last()) {
+            (true, Some((_, dictionary))) => Place {
+                file: self.place.file.clone(),
+                inner: dictionary.to_vec(),
+            }
+            .path(),
+            _ => self.place.path(),
+        }
+    }
+}
+
 /// One name a file uses, and the files of the index that hold it; none where the install does not.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Use {
@@ -169,6 +237,8 @@ pub struct Index {
     /// Each file by its path, lower-cased.
     by_path: HashMap<String, usize>,
     used_by: Vec<Vec<usize>>,
+    /// For each file that names a bone some file holds: how many such bones, and the files holding every one.
+    fits: HashMap<usize, (usize, Vec<usize>)>,
 }
 
 impl Index {
@@ -183,8 +253,11 @@ impl Index {
             }
         }
         let mut used_by = vec![Vec::new(); files.len()];
+        let mut fits = HashMap::new();
         for (id, file) in files.iter().enumerate() {
-            for stated in &file.states {
+            // A bone is shared by many skeletons, so a file is a user only of those holding all its bones.
+            let named = file.states.iter().filter(|s| s.expect != Expect::Bone);
+            for stated in named {
                 for &holder in by_key
                     .get(&(stated.expect, stated.key))
                     .into_iter()
@@ -195,13 +268,30 @@ impl Index {
                     }
                 }
             }
+            let Some((bones, holders)) = fitting(&by_key, file) else {
+                continue;
+            };
+            for &holder in &holders {
+                if holder != id && used_by[holder].last() != Some(&id) {
+                    used_by[holder].push(id);
+                }
+            }
+            fits.insert(id, (bones, holders));
         }
         Self {
             files,
             by_key,
             by_path,
             used_by,
+            fits,
         }
+    }
+
+    /// The files whose skeletons hold every bone file `id` names that some file holds; none where it names no such bone.
+    pub fn fits(&self, id: usize) -> &[usize] {
+        self.fits
+            .get(&id)
+            .map_or(&[], |(_, holders)| holders.as_slice())
     }
 
     pub fn files(&self) -> &[Facts] {
@@ -248,13 +338,23 @@ impl Index {
             return Vec::new();
         };
         let mut seen = HashSet::new();
-        (file.states.iter())
-            .filter(|stated| seen.insert(**stated))
+        let mut uses: Vec<Use> = (file.states.iter())
+            .filter(|stated| stated.expect != Expect::Bone && seen.insert(**stated))
             .map(|stated| Use {
                 stated: *stated,
                 found: self.holders(stated.expect, stated.key).to_vec(),
             })
-            .collect()
+            .collect();
+        if let Some((bones, holders)) = self.fits.get(&id) {
+            uses.push(Use {
+                stated: Stated {
+                    expect: Expect::Skeleton,
+                    key: Key::H32(u32::try_from(*bones).unwrap_or(u32::MAX)),
+                },
+                found: holders.clone(),
+            });
+        }
+        uses
     }
 
     /// The files that state a name file `id` holds, itself aside.
@@ -314,4 +414,26 @@ impl Index {
         }
         steps
     }
+}
+
+/// How many bones `file` names that some file holds, and the files holding every one of them, in
+/// ascending order; `None` where it names no bone a file holds. A named bone no file holds is a
+/// control or a track, not a bone, so it does not count against a skeleton.
+fn fitting(
+    by_key: &HashMap<(Expect, Key), Vec<usize>>,
+    file: &Facts,
+) -> Option<(usize, Vec<usize>)> {
+    let mut lists: Vec<&Vec<usize>> = (file.states.iter())
+        .filter(|s| s.expect == Expect::Bone)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .filter_map(|s| by_key.get(&(Expect::Bone, s.key)))
+        .collect();
+    lists.sort_by_key(|holders| holders.len());
+    let (first, rest) = lists.split_first()?;
+    // Each holder list is built in file order, so it is sorted and searched by halves.
+    let holders = (first.iter().copied())
+        .filter(|id| rest.iter().all(|list| list.binary_search(id).is_ok()))
+        .collect();
+    Some((lists.len(), holders))
 }

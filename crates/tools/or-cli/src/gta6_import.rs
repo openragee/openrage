@@ -361,6 +361,13 @@ pub fn replace_gta6_mesh_with(
             if written.root_reboxed {
                 said.push("the drawable's box and sphere derived again".to_string());
             }
+            if written.sign_word_kept {
+                said.push(
+                    "its row 0 word 3 kept as read: the game reads it only for whether it is \
+                     above 0"
+                        .to_string(),
+                );
+            }
             if cut.pieces > 1 {
                 said.push(format!(
                     "cut into {} geometries of at most 65,536 vertices, each after the first \

@@ -23,6 +23,7 @@ mod bc1_tables;
 mod bc6h;
 mod bptc;
 pub mod calibrate;
+pub mod encode;
 #[cfg(feature = "made-up")]
 pub mod made_up;
 mod planes;

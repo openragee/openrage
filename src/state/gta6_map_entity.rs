@@ -1,4 +1,5 @@
-//! A scanned GTA VI map's entity added or taken out on the Map screen: a job reads the bodies the
+//! A scanned GTA VI map's entities copied, a new one of an archetype placed, or one taken out on the
+//! Map screen, through the edit `rpf map-entity` makes: a job reads the bodies the
 //! archive's whole scan lists, finds the maps that name the map as a parent and its own parent map,
 //! and makes the edit across them; the map and each body it renumbers take it as one step of their
 //! own documents, which Save As writes as loose resources. A copy that keeps no link to another map,
@@ -13,7 +14,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use glam::Vec3;
-use or_cli::{gta6_entity_edit, Gta6Archetypes, Gta6EntityEdit, Gta6Extents};
+use or_cli::{
+    gta6_archetype_named, gta6_entity_edit, gta6_template, Gta6Archetypes, Gta6EntityEdit,
+    Gta6Extents, Gta6Placement,
+};
 use or_io::container::rpf::{
     read_rpf9_body, Rpf9BodyKind, Rpf9ScanFind, Rpf9Sections, Rpf9ZlibRun,
 };
@@ -32,14 +36,21 @@ use crate::state::workbench::{Pick, PickKind};
 use crate::state::{AppState, DocPayload, DocumentId};
 
 /// The edit a job makes.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) enum Edit {
-    /// A copy of entity `from` standing `offset` from it, an orphan where `orphan` or where the
-    /// entity is above HD.
+    /// A copy of each entity of `from` standing `offset` from it, an orphan where `orphan` or where
+    /// the entity is above HD.
     Add {
-        from: usize,
+        from: Vec<usize>,
         orphan: bool,
         offset: [f32; 3],
+    },
+    /// An orphan of the archetype `name` (word `word`) at `at`, made from entity `template`'s record.
+    New {
+        template: usize,
+        name: u32,
+        word: u64,
+        at: Gta6Placement,
     },
     Remove(usize),
 }
@@ -91,9 +102,20 @@ pub(super) fn make(
             orphan,
             offset,
         } => Gta6EntityEdit::Copies {
-            from: vec![from],
+            from,
             orphan,
             offset,
+        },
+        Edit::New {
+            template,
+            name,
+            word,
+            at,
+        } => Gta6EntityEdit::New {
+            template,
+            name,
+            word,
+            at,
         },
         Edit::Remove(index) => Gta6EntityEdit::Remove(index),
     };
@@ -126,15 +148,15 @@ fn starts(find: &Rpf9ScanFind) -> bool {
     unsigned && find.stored_len.is_some()
 }
 
-/// The map bodies at `offsets` of `archive` that name the map `name` as a parent or are the map
-/// `parent`, each read from `open` where a document holds it; the archetypes of each map types
+/// The map bodies at `offsets` of `archive` that name the map `name` as a parent or are one of the
+/// maps `parents`, each read from `open` where a document holds it; the archetypes of each map types
 /// body among them go to `archetypes`. `None` once `cancel` is set; refused where a body does not
 /// read, as it may be one of them.
 fn related(
     archive: &Path,
     offsets: &[u64],
     open: &HashMap<u64, Rpf9Sections>,
-    (name, parent): (u32, Option<u32>),
+    (name, parents): (u32, &[u32]),
     archetypes: &mut Gta6Archetypes,
     (cancel, progress): (&Cancel, &Progress),
 ) -> Result<Option<Vec<(u64, Rpf9Sections)>>, String> {
@@ -175,7 +197,7 @@ fn related(
         }
         let named = match links::open(&s.virtual_section, &s.physical) {
             Ok((MapBody::Data(m), Ok(Links::Data(l)))) => {
-                Some(m.name) == parent || l.lod_parents.iter().any(|p| p.name == name)
+                parents.contains(&m.name) || l.lod_parents.iter().any(|p| p.name == name)
             }
             Ok((_, Err(e))) | Err(e) => return Err(unknown(e.to_string())),
             Ok(_) => false,
@@ -284,21 +306,86 @@ impl AppState {
             _ => 0,
         };
         let source = entities.and_then(|e| e.get(from)).map(|e| e.position);
-        let work = &self.workbench.maps;
-        let mut at = work.camera.target;
-        if work.snap.grid_on {
-            at.x = (at.x / work.snap.grid).round() * work.snap.grid;
-            at.y = (at.y / work.snap.grid).round() * work.snap.grid;
-        }
+        let at = self.look_point();
         let offset = source.map_or([0.0; 3], |p| (at - Vec3::from(p)).to_array());
         let offset = match offset.iter().all(|v| v.is_finite()) {
             true => offset,
             false => [0.0; 3],
         };
         self.start_entity_edit(Edit::Add {
-            from,
+            from: vec![from],
             orphan: false,
             offset,
+        });
+    }
+
+    /// Where the view is looking, on the grid where it snaps.
+    fn look_point(&self) -> Vec3 {
+        let work = &self.workbench.maps;
+        let mut at = work.camera.target;
+        if work.snap.grid_on {
+            at.x = (at.x / work.snap.grid).round() * work.snap.grid;
+            at.y = (at.y / work.snap.grid).round() * work.snap.grid;
+        }
+        at
+    }
+
+    /// Copy each entity of `from` on the scanned map shown, one grid step east of it, as one job.
+    pub(crate) fn duplicate_scanned_entities(&mut self, from: Vec<usize>) {
+        let snap = &self.workbench.maps.snap;
+        self.start_entity_edit(Edit::Add {
+            from,
+            orphan: false,
+            offset: duplicate_offset(snap.grid_on, snap.grid),
+        });
+    }
+
+    /// The archetypes a new entity of the scanned map shown may take, as (word, name).
+    // Those its entities name and every base or time archetype an open or found map types body holds.
+    pub(crate) fn new_entity_choices(&self) -> Vec<(u64, u32)> {
+        let named = (self.scanned_map().and_then(|s| s.data()).into_iter())
+            .flat_map(|m| m.entities.iter())
+            .filter(|e| !e.interior)
+            .map(|e| (e.archetype_word, e.archetype_name));
+        let mut kinds: Vec<(u64, u32)> = named.collect();
+        self.each_known_archetype(|a| {
+            if a.class != or_io::gta6::map::ArchetypeClass::Interior {
+                kinds.push((a.name_word, a.name));
+            }
+        });
+        kinds.sort_unstable();
+        kinds.dedup();
+        kinds
+    }
+
+    /// Place a new entity of the archetype `typed` names where the view is looking, as a job.
+    // `typed` is its text or a `0x` name; the record it starts from is the one `map-entity new` takes.
+    pub(crate) fn new_scanned_entity(&mut self, typed: &str) {
+        let mut archetypes = Gta6Archetypes::new();
+        self.each_known_archetype(|a| {
+            archetypes.insert(a.name_word, a.clone());
+        });
+        let Some(m) = self.scanned_map().and_then(|s| s.data()) else {
+            self.show_error_toast(tr!("No scanned GTA VI map is shown."));
+            return;
+        };
+        let asked = (gta6_archetype_named(typed, m, &archetypes))
+            .and_then(|(name, word, _)| Ok((name, word, gta6_template(m, word)?)));
+        let (name, word, template) = match asked {
+            Ok(asked) => asked,
+            Err(why) => return self.show_error_toast(why),
+        };
+        let at = Gta6Placement {
+            position: self.look_point().to_array(),
+            rotation: [0.0, 0.0, 0.0, 1.0],
+            scale_xy: 1.0,
+            scale_z: 1.0,
+        };
+        self.start_entity_edit(Edit::New {
+            template,
+            name,
+            word,
+            at,
         });
     }
 
@@ -354,29 +441,37 @@ impl AppState {
             Some(DocPayload::Meta(meta)) => meta.headerless_sections().ok_or_else(not_read)??,
             _ => return Err(not_read()),
         };
-        let index = match edit {
-            Edit::Add { from, .. } => from,
-            Edit::Remove(index) => index,
+        // A new entity is an orphan copy of its template, so it keeps no link of it.
+        let (sources, orphan) = match &edit {
+            Edit::Add { from, orphan, .. } => (from.clone(), *orphan),
+            Edit::New { .. } => (Vec::new(), true),
+            Edit::Remove(index) => (vec![*index], false),
         };
-        let (name, lists, level) =
+        let (name, lists, levels) =
             match map::open(&map_sections.virtual_section, &map_sections.physical) {
                 Ok(MapBody::Data(m)) => (
                     m.name,
                     m.prop_lists.len() + m.grass_lists.len(),
-                    m.entities.get(index).map(|e| e.lod_level),
+                    (sources.iter())
+                        .map(|k| m.entities.get(*k).map(|e| e.lod_level))
+                        .collect::<Vec<_>>(),
                 ),
                 Ok(MapBody::Types(_)) => return Err(MapGrowError::NotMapData.to_string()),
                 Err(e) => return Err(e.to_string()),
             };
-        let parent =
-            (lod_parent(&map_sections, index).map_err(|e| e.to_string())?).map(|(name, _)| name);
+        let mut parents = Vec::new();
         // A copy goes after every index another map can name but those into the map's lists, and
         // one that keeps no link to another map changes no count there.
-        let alone = match edit {
-            Edit::Add { orphan, .. } => {
-                let keeps_link = !orphan && level.is_some_and(|l| matches!(l, 0 | 5));
-                lists == 0 && (parent.is_none() || !keeps_link)
+        let mut keeps_links = false;
+        for (k, level) in sources.iter().zip(&levels) {
+            let parent = lod_parent(&map_sections, *k).map_err(|e| e.to_string())?;
+            if let Some((p, _)) = parent {
+                parents.push(p);
+                keeps_links |= !orphan && level.is_some_and(|l| matches!(l, 0 | 5));
             }
+        }
+        let alone = match edit {
+            Edit::Add { .. } | Edit::New { .. } => lists == 0 && !keeps_links,
             Edit::Remove(_) => false,
         };
         // A loose map file holds no other body.
@@ -422,7 +517,7 @@ impl AppState {
         let job = Job {
             map: path,
             revisions,
-            edit,
+            edit: edit.clone(),
             cancel: cancel.clone(),
             progress: progress.clone(),
             ended: Arc::clone(&ended),
@@ -430,7 +525,7 @@ impl AppState {
         std::thread::spawn(move || {
             let outcome = (|| -> Ended {
                 let mut archetypes = archetypes;
-                let keys = (name, parent);
+                let keys = (name, parents.as_slice());
                 let found = related(
                     &archive,
                     &offsets,
@@ -496,12 +591,19 @@ impl AppState {
         let closed = || tr!("The scanned map's document is closed.").to_string();
         let archive = (scanned_body(&job.map).map(|(a, _)| a.to_path_buf())).ok_or_else(closed)?;
         let doc = self.meta_document_at(&job.map).ok_or_else(closed)?;
-        let label = match job.edit {
+        let label = match &job.edit {
+            Edit::Add { from, .. } if from.len() > 1 => {
+                tr_n!("Added a copy", "Added {count} copies", from.len())
+            }
             Edit::Add { from, .. } => {
                 let shown = (self.scanned_map().and_then(|s| s.data()))
-                    .and_then(|m| m.entities.get(from))
+                    .and_then(|m| m.entities.get(*from.first()?))
                     .map(|e| or_maps::Name::of(e.archetype_name).shown())
                     .unwrap_or_default();
+                tr!("Added an entity of {name}", name = shown)
+            }
+            Edit::New { name, .. } => {
+                let shown = or_maps::Name::of(*name).shown();
                 tr!("Added an entity of {name}", name = shown)
             }
             Edit::Remove(index) => tr!("Removed entity {index}", index = index),
@@ -590,6 +692,12 @@ impl AppState {
         }
         Ok(())
     }
+}
+
+/// How far east a duplicate stands from its source: one grid step where the grid snaps, else a metre.
+fn duplicate_offset(grid_on: bool, grid: f32) -> [f32; 3] {
+    let step = Some(grid).filter(|g| grid_on && g.is_finite() && *g > 0.0);
+    [step.unwrap_or(1.0), 0.0, 0.0]
 }
 
 /// What an edit made of the map's stored extents, as the job list says it.
@@ -724,13 +832,34 @@ mod tests {
             sections(0),
             vec![(0x10, sections(1))],
             Edit::Add {
-                from: 0,
+                from: vec![0, 1],
                 orphan: true,
                 offset: [0.0; 3],
             },
             &none,
         );
+        assert_eq!(refused.err(), Some(why.clone()));
+        let new = Edit::New {
+            template: 0,
+            name: 1,
+            word: 2,
+            at: Gta6Placement {
+                position: [0.0; 3],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+                scale_xy: 1.0,
+                scale_z: 1.0,
+            },
+        };
+        let refused = make(sections(0), Vec::new(), new, &none);
         assert_eq!(refused.err(), Some(why));
+    }
+
+    #[test]
+    fn a_duplicate_stands_a_grid_step_east_of_its_source_or_a_metre_where_none_snaps() {
+        assert_eq!(duplicate_offset(true, 0.5), [0.5, 0.0, 0.0]);
+        assert_eq!(duplicate_offset(false, 0.5), [1.0, 0.0, 0.0]);
+        assert_eq!(duplicate_offset(true, 0.0), [1.0, 0.0, 0.0]);
+        assert_eq!(duplicate_offset(true, f32::NAN), [1.0, 0.0, 0.0]);
     }
 
     #[test]

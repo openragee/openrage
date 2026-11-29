@@ -63,7 +63,8 @@ fn replace(args: &[String]) -> Result<(), String> {
             output.display()
         ));
     }
-    let mut pack = TexturePack::open(&input).map_err(|e| format!("{}: {e}", input.display()))?;
+    // The coder's tables the user supplied, which BC6H and BC7 are coded again through.
+    let mut pack = crate::ttpf::open(&input)?;
     let index = index_of(&pack, name)
         .ok_or_else(|| format!("no texture '{name}' in {}", input.display()))?;
     let coded = bcpack_kind(&pack, index);
@@ -81,20 +82,36 @@ fn replace(args: &[String]) -> Result<(), String> {
         output.display()
     );
     if let Some(kind) = coded {
-        println!("{}", coded_note(kind));
+        println!("{}", coded_note(kind, pack.recoded(index)));
     }
     println!("{STRUCTURAL}");
     Ok(())
 }
 
-/// Said after a texture stored through the BCPack coder's mode `kind` is replaced.
-fn coded_note(kind: u8) -> String {
-    format!(
-        "The texture was stored through the BCPack coder as BC{kind} blocks, for which OpenRage \
-         has no encoder: its rows are written as zlib streams of BC{kind} blocks, a codec the \
-         pack's row table states row by row, so the pack is larger. Put back into its archive, it \
-         is a patched copy only where rpf9 fits says each chunk still fits."
-    )
+/// Said after a texture the file stored through the BCPack coder's mode `kind` is replaced, `recoded` being [`TexturePack::recoded`] of it.
+pub(crate) fn coded_note(kind: u8, recoded: Option<Result<u8, String>>) -> String {
+    const ARCHIVE: &str = "Put back into its archive, the pack is a patched copy where rpf9 fits \
+                           says each changed chunk still fits, else only a rebuilt archive holds \
+                           it, which the game refuses at mount by its table signature; no run of \
+                           the game was made with a patched copy.";
+    match recoded {
+        Some(Ok(kind)) => format!(
+            "The texture was stored through the BCPack coder as BC{kind} blocks, and its new rows \
+             are coded through it again, so each keeps its codec and a size near the one the file \
+             gave it. {ARCHIVE}"
+        ),
+        Some(Err(why)) => format!(
+            "The texture was stored through the BCPack coder as BC{kind} blocks, and its new rows \
+             are zlib streams of BC{kind} blocks, a codec the row table states row by row, so the \
+             pack is larger: {why}. {ARCHIVE}"
+        ),
+        None => format!(
+            "The texture was stored through the BCPack coder as BC{kind} blocks; given another \
+             size, format or mips, its new rows are zlib streams and the textures after it moved, \
+             so put back into its archive only a rebuilt archive holds it, which the game refuses \
+             at mount by its table signature."
+        ),
+    }
 }
 
 /// `pack` saved to `output` through a file beside it renamed over it, so an output that is the input under another path is never truncated while its rows are read.
@@ -134,7 +151,8 @@ fn print_usage() {
     eprintln!("  --dds-mips  copy a DDS's own mips block for block: the DDS must be of the");
     eprintln!("              texture's format and size and hold at least as many mips");
     eprintln!("  --slice N   a cube's face, an array's slice or a one-level volume's z-plane");
-    eprintln!("A texture stored through the BCPack coder, which OpenRage does not encode, is");
+    eprintln!("A texture stored through the BCPack coder is coded through it again where the");
+    eprintln!("encoder codes its mode (BC1; BC6H and BC7 through the tables you supplied), else");
     eprintln!("written as zlib rows of its own BC format. Refused by name: a coded cube, array or");
     eprintln!("volume, and a picture for a format with no encoder in this build (BC6H, and BC7");
     eprintln!("without bc7-encode), which takes a DDS of its blocks with --dds-mips. {STRUCTURAL}");
@@ -164,6 +182,25 @@ mod tests {
 
     fn words(w: &[&str]) -> Vec<String> {
         w.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn the_coded_note_says_how_the_rows_are_written_and_which_archive_takes_them() {
+        let coded = coded_note(1, Some(Ok(1)));
+        assert!(
+            coded.contains("coded through it again") && coded.contains("patched copy"),
+            "{coded}"
+        );
+        let zlib = coded_note(3, Some(Err("BC3 has no encoder".into())));
+        assert!(
+            zlib.contains("zlib streams of BC3") && zlib.contains("BC3 has no encoder"),
+            "{zlib}"
+        );
+        let moved = coded_note(1, None);
+        assert!(
+            moved.contains("rebuilt archive") && !moved.contains("patched copy"),
+            "{moved}"
+        );
     }
 
     #[test]

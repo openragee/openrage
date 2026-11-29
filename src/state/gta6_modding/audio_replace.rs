@@ -48,6 +48,20 @@ fn fitted(fitted: &Fitted) -> String {
             "encoded at {percent} % of the stream's own bit rate so that it fits where the stream was",
             percent = percent
         ),
+        Fitted::Recoded { from, to, granular } => {
+            let recoded = tr!(
+                "the stream changed codec: stored anew as {to} in place of {from}, which the game picks a decoder for from the stream's own format record",
+                to = to.label(),
+                from = from.label()
+            );
+            if !granular {
+                return recoded;
+            }
+            let carried = tr!(
+                "its granular and marker chunks are carried as they were, their sample positions still the old codec's"
+            );
+            format!("{recoded}; {carried}")
+        }
     }
 }
 
@@ -204,29 +218,34 @@ mod tests {
     }
 
     #[test]
-    fn an_xma_stream_is_refused_before_any_work_starts() {
+    fn an_xma_stream_is_replaced_as_opus_and_says_it_changed_codec() {
         let mut record = vec![0u8; 32];
         record[0x00..0x04].copy_from_slice(&2_048u32.to_le_bytes());
+        record[0x04..0x08].copy_from_slice(&(-1i32).to_le_bytes());
         record[0x08..0x0A].copy_from_slice(&32_000u16.to_le_bytes());
         record[0x0C..0x10].copy_from_slice(&1_000u32.to_le_bytes());
         (record[0x1C], record[0x1D]) = (5, 1);
         let mut packet = vec![0u8; 2048];
         packet[0] = 4 << 2;
-        let bytes = crate::state::opening_a_gta_vi_awc::gta_vi(
-            0xFF21,
-            &[(0x0E01, vec![(0x55, packet), (0x76, record)])],
-        );
+        let chunks = vec![(0x55, packet), (0x76, record), (0xA3, vec![0; 16])];
+        let bytes = crate::state::opening_a_gta_vi_awc::gta_vi(0xFF21, &[(0x0E01, chunks)]);
         let (dir, mut state, doc, _) = opened(&bytes);
+        let rows = state.awc_streams(doc).expect("the streams list");
+        assert_eq!(rows[0].codec, Codec::Xma);
         let wav = written(
             dir.path(),
             "any.wav",
             wav_from_pcm16(&tone(100, 3), 32_000, 1),
         );
-        let why = state.awc_replace_from(doc, 0, wav).expect_err("refused");
-        assert!(why.contains("XMA"), "{why}");
-        assert!(state
-            .running_jobs()
-            .iter()
-            .all(|job| job.kind != JobKind::OpusAudio));
+        state
+            .awc_replace_from(doc, 0, wav)
+            .expect("the replace starts");
+        let (outcome, said) = worked(&mut state);
+        assert!(matches!(outcome, Outcome::Done(_)), "{said}");
+        assert!(said.contains("the stream changed codec"), "{said}");
+        assert!(said.contains("in place of XMA"), "{said}");
+        let rows = state.awc_streams(doc).expect("listed");
+        // 1,000 samples heard at 32 kHz are 1,500 at Opus's 48 kHz.
+        assert_eq!((rows[0].codec, rows[0].samples), (Codec::Opus, 1_500));
     }
 }

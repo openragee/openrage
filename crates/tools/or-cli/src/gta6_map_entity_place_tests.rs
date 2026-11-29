@@ -393,6 +393,45 @@ fn a_new_entity_of_an_archetype_stands_where_asked_and_the_extents_grow_over_its
 }
 
 #[test]
+fn a_new_entity_of_an_archetype_named_takes_the_defaults_its_map_types_state() {
+    // The Map screen's New: the archetype by its name, the record the verb starts from, the edit.
+    let s = map_of(MAP, &[], &[entity(1, ORPHAN_HD, -1), lod_entity(2, 1)]);
+    let m = read(&s).expect("a map");
+    let archetypes = Gta6Archetypes::from([(
+        WORD,
+        archetype(ArchetypeClass::Base, WORD, 0xAAAA_0001, 300.0),
+    )]);
+    let named = super::super::archetype_named("0xAAAA0001", &m, &archetypes).expect("known");
+    assert_eq!(named, (0xAAAA_0001, WORD, true));
+    let template = super::super::template(&m, WORD).expect("a record");
+    assert_eq!(template, 0, "the first HD or ORPHANHD one");
+    let at = Gta6Placement {
+        position: [4.0, 5.0, 6.0],
+        rotation: [0.0, 0.0, 0.0, 1.0],
+        scale_xy: 1.0,
+        scale_z: 1.0,
+    };
+    let edit = Gta6EntityEdit::New {
+        template,
+        name: named.0,
+        word: named.1,
+        at,
+    };
+    let done = gta6_entity_edit(&s, &[], &edit, &archetypes).expect("added");
+    let e = &read(&done.map).expect("a map").entities[2];
+    assert_eq!((e.archetype_word, e.archetype_name), (WORD, 0xAAAA_0001));
+    assert_eq!(e.position, [4.0, 5.0, 6.0]);
+    // −1 is where the archetype's stream distance applies, and the extents reach it.
+    assert_eq!(
+        (e.lod_dist, e.lod_level, e.num_children),
+        (-1.0, ORPHAN_HD, 0)
+    );
+    assert_eq!(done.extents, Gta6Extents::Grown);
+    let grown = read(&done.map).expect("a map").streaming_extents;
+    assert_eq!(grown.max, [304.0, 305.0, 306.0]);
+}
+
+#[test]
 fn a_new_entity_whose_archetype_is_not_known_grows_the_extents_over_its_position_and_says_so() {
     let s = map_of(MAP, &[], &[entity(1, ORPHAN_HD, -1)]);
     let at = Gta6Placement {

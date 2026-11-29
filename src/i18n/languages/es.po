@@ -18919,3 +18919,78 @@ msgstr "Arrastre un tirador en la vista para cambiar el objeto como un solo paso
 
 msgid "How large the object is, across and up, where 1 is the model's own size: Enter scales it so, as one step of Undo"
 msgstr "Qué tamaño tiene el objeto, a lo ancho y a lo alto, donde 1 es el tamaño propio del modelo: Intro lo escala así, como un solo paso de Deshacer"
+
+msgid "Added a copy"
+msgid_plural "Added {count} copies"
+msgstr[0] "Se añadió una copia"
+msgstr[1] "Se añadieron {count} copias"
+
+msgid "the stream changed codec: stored anew as {to} in place of {from}, which the game picks a decoder for from the stream's own format record"
+msgstr "el flujo cambió de códec: guardado de nuevo como {to} en lugar de {from}; el juego elige el decodificador según el registro de formato propio del flujo"
+
+msgid "its granular and marker chunks are carried as they were, their sample positions still the old codec's"
+msgstr "sus fragmentos granulares y de marcadores se conservan tal como estaban, con sus posiciones de muestra aún las del códec anterior"
+
+msgid "Loop a motion"
+msgstr "Repetir en bucle un movimiento"
+
+msgid "Stop looping a motion"
+msgstr "Dejar de repetir en bucle un movimiento"
+
+msgid "The loop is one bit of the motion's data, so its archive saves as a patched copy where each changed chunk still fits; no run of the game was made with one."
+msgstr "El bucle es un bit de los datos del movimiento, así que su archivo se guarda como copia parcheada donde cada fragmento cambiado aún cabe; no se ha hecho ninguna ejecución del juego con una."
+
+msgid "bone"
+msgstr "hueso"
+
+msgid "skeleton"
+msgstr "esqueleto"
+
+msgid "sound"
+msgstr "sonido"
+
+msgid "ped asset"
+msgstr "recurso de ped"
+
+msgid "expression set"
+msgstr "conjunto de expresiones"
+
+msgid "handling"
+msgstr "manejo"
+
+msgid "particle asset"
+msgstr "recurso de partículas"
+
+msgid "no skeleton holds the {count} bone it names"
+msgid_plural "no skeleton holds all {count} bones it names"
+msgstr[0] "ningún esqueleto tiene el {count} hueso que nombra"
+msgstr[1] "ningún esqueleto tiene los {count} huesos que nombra"
+
+msgid "Still looking for what was typed last"
+msgstr "Aún se busca lo último que se escribió"
+
+msgid "Looped"
+msgstr "En bucle"
+
+msgid "Bit 0 of the motion's word at 0x54: set, the game wraps each of its clips' time across the clip's duration; clear, the time is clamped. A clip states no loop of its own."
+msgstr "Bit 0 de la palabra del movimiento en 0x54: activado, el juego hace volver al inicio el tiempo de cada uno de sus clips a lo largo de la duración del clip; desactivado, el tiempo se limita. Un clip no indica un bucle propio."
+
+msgid "Copy the entity selected a grid step east of it, a metre where the grid is off, as one job; Ctrl and a click in the list marks more"
+msgid_plural "Copy the {count} entities selected and marked, each a grid step east of its source, a metre where the grid is off, as one job"
+msgstr[0] "Copiar la entidad seleccionada un paso de cuadrícula al este, un metro si la cuadrícula está desactivada, como una sola tarea; Ctrl y un clic en la lista marcan más"
+msgstr[1] "Copiar las {count} entidades seleccionadas y marcadas, cada una un paso de cuadrícula al este de su origen, un metro si la cuadrícula está desactivada, como una sola tarea"
+
+msgid "New entity of an archetype"
+msgstr "Nueva entidad de un arquetipo"
+
+msgid "Archetype name, or its 0x name"
+msgstr "Nombre del arquetipo, o su nombre 0x"
+
+msgid "Place {name}"
+msgstr "Colocar {name}"
+
+msgid "Place \"{text}\""
+msgstr "Colocar «{text}»"
+
+msgid "Places an orphan of the archetype of this name where the view is looking, made from the record of an entity of that archetype, else of the first HD one, its stream distance the archetype's. Undo takes it back"
+msgstr "Coloca una entidad huérfana del arquetipo de este nombre donde mira la vista, hecha a partir del registro de una entidad de ese arquetipo, o si no de la primera HD, con la distancia de streaming del arquetipo. Deshacer la quita"

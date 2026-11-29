@@ -32,24 +32,28 @@ fn range(img: &mut Image, first: u16, end: u16) -> usize {
     at
 }
 
-/// [`drawable`] with texcoord 0 and its per-geometry table at +0xB0, the geometry's run two box
-/// elements; where the table lies.
-fn tabled() -> (Rpf9Sections, usize) {
-    let (mut img, mut phys, parts) = drawable([1.0, 1.0, 0.0]);
-    let uv = Stream {
-        channel: 28,
+/// [`UVS`] as texcoord channel `channel`.
+fn uvs_at(channel: u8) -> Stream {
+    Stream {
+        channel,
         code: 0x10,
         size: 8,
         bytes: UVS.iter().flatten().flat_map(|x| x.to_le_bytes()).collect(),
-    };
-    put_vertex_block(
-        &mut img,
-        &mut phys,
-        &parts,
-        3,
-        vec![float_positions(), uv],
-        None,
-    );
+    }
+}
+
+/// [`drawable`] with texcoord 0 and its per-geometry table at +0xB0, layout version 3 and 0x70
+/// bytes, the geometry's run two box elements; where the table lies.
+fn tabled() -> (Rpf9Sections, usize) {
+    tabled_with(Vec::new())
+}
+
+/// [`tabled`] with `more` streams beside the positions and texcoord 0.
+fn tabled_with(more: Vec<Stream>) -> (Rpf9Sections, usize) {
+    let (mut img, mut phys, parts) = drawable([1.0, 1.0, 0.0]);
+    let mut streams = vec![float_positions(), uvs_at(28)];
+    streams.extend(more);
+    put_vertex_block(&mut img, &mut phys, &parts, 3, streams, None);
     let densities = img.alloc(16);
     for (k, x) in DENSITY.iter().enumerate() {
         img.put(densities + 4 * k, &x.to_le_bytes());
@@ -63,13 +67,14 @@ fn tabled() -> (Rpf9Sections, usize) {
         range(&mut img, 0, 2),
         elements,
     ];
-    let table = img.alloc(0x50);
+    let table = img.alloc(0x70);
     for (i, (row, count)) in rows.iter().zip([4u16, 1, 1, 1, 2]).enumerate() {
         img.ptr(table + 16 * i, *row);
         img.u16(table + 16 * i + 8, count);
         img.u16(table + 16 * i + 0x0A, count);
     }
     img.ptr(parts.root + 0xB0, table);
+    img.bytes[parts.root + 0xB8] = 3;
     let map = img.alloc(0x30);
     (img.bytes[map + 8], img.bytes[map + 9]) = (2, 2);
     img.ptr(0x08, map);
@@ -289,4 +294,93 @@ fn each_piece_of_a_cut_takes_the_density_of_its_own_triangles() {
         "piece 0: {word0}, piece 1: {word1}"
     );
     assert!((word1 / 64.0 - 1.0).abs() < 1e-4, "piece 1: {word1}");
+}
+
+#[test]
+fn word_3_is_kept_as_read_where_its_channel_changed_and_word_0_scales() {
+    // Texcoord 3 at the ratio 4, its stored 7 at no power of 4 times it.
+    let (mut sections, table) = tabled_with(vec![uvs_at(31)]);
+    turned_box(&mut sections, table);
+    let edit = moved(&sections);
+    let mut written = sections.clone();
+    let w = write_geometry(&mut written, Rpf9Role::Drawable, None, AT, &edit).expect("written");
+    assert!(w.table_rederived && w.sign_word_kept);
+    let v = &written.virtual_section;
+    let row0 = target(v, table);
+    let words: Vec<f32> = (0..4).map(|k| f32_in(v, row0 + 4 * k)).collect();
+    assert_eq!(words, [128.0, 7.0, 7.0, 7.0]);
+
+    // Texcoord 3 of no area: word 3 counts as no positive word, so it is 0, and nothing was kept.
+    let flat = GeometryEdit {
+        uvs: vec![(31, vec![[0.25, 0.25]; 3])],
+        ..moved(&sections)
+    };
+    let mut written = sections.clone();
+    let w = write_geometry(&mut written, Rpf9Role::Drawable, None, AT, &flat).expect("written");
+    assert!(w.table_rederived && !w.sign_word_kept);
+    let row0 = target(&written.virtual_section, table);
+    assert_eq!(f32_in(&written.virtual_section, row0 + 12), 0.0);
+
+    // Without texcoord 3 nothing stands for word 3, so nothing was kept for it.
+    let (mut sections, table) = tabled();
+    turned_box(&mut sections, table);
+    let w = write_geometry(
+        &mut sections.clone(),
+        Rpf9Role::Drawable,
+        None,
+        AT,
+        &moved(&sections),
+    )
+    .expect("written");
+    assert!(w.table_rederived && !w.sign_word_kept);
+}
+
+#[test]
+fn an_older_table_layout_is_refused_by_name_and_nothing_is_written() {
+    let (mut sections, table) = tabled();
+    turned_box(&mut sections, table);
+    // The drawable's root is the image's first record.
+    assert_eq!(target(&sections.virtual_section, 0xB0), table);
+    sections.virtual_section[0xB8] = 2;
+    let edit = moved(&sections);
+    let mut written = sections.clone();
+    let refused = write_geometry(&mut written, Rpf9Role::Drawable, None, AT, &edit)
+        .expect_err("refused")
+        .to_string();
+    assert!(refused.contains("before version 3"), "{refused}");
+    assert_eq!(written, sections);
+
+    // An edit that changes nothing the table derives from leaves the table, and writes.
+    let g = geometry_in(&sections);
+    let same = GeometryEdit {
+        positions: g.positions.as_ref().expect("positions").clone(),
+        triangles: g.triangles.clone(),
+        ..GeometryEdit::default()
+    };
+    let w = write_geometry(&mut written, Rpf9Role::Drawable, None, AT, &same).expect("written");
+    assert!(!w.table_rederived);
+}
+
+#[test]
+fn a_first_element_holding_0xff_at_0x0c_is_refused_where_the_table_would_be_written() {
+    let (mut sections, table) = tabled();
+    let row4 = turned_box(&mut sections, table);
+    sections.virtual_section[row4 + 0x0C..row4 + 0x10].copy_from_slice(&0xFFu32.to_le_bytes());
+    let edit = moved(&sections);
+    let mut written = sections.clone();
+    let refused = write_geometry(&mut written, Rpf9Role::Drawable, None, AT, &edit)
+        .expect_err("refused")
+        .to_string();
+    assert!(refused.contains("0xFF at +0x0C"), "{refused}");
+    assert_eq!(written, sections);
+
+    // An edit that changes nothing the table derives from still writes.
+    let g = geometry_in(&sections);
+    let same = GeometryEdit {
+        positions: g.positions.as_ref().expect("positions").clone(),
+        triangles: g.triangles.clone(),
+        ..GeometryEdit::default()
+    };
+    let w = write_geometry(&mut written, Rpf9Role::Drawable, None, AT, &same).expect("written");
+    assert!(!w.table_rederived);
 }

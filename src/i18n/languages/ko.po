@@ -18919,3 +18919,78 @@ msgstr "뷰에서 핸들을 끌어 오브젝트를 변경하며, 실행 취소�
 
 msgid "How large the object is, across and up, where 1 is the model's own size: Enter scales it so, as one step of Undo"
 msgstr "오브젝트의 크기(가로 방향과 위 방향, 1은 모델 본래 크기): Enter 키로 그 크기로 바꾸며, 실행 취소의 한 단계가 됩니다"
+
+msgid "Added a copy"
+msgid_plural "Added {count} copies"
+msgstr[0] "사본을 추가했습니다"
+msgstr[1] "사본 {count}개를 추가했습니다"
+
+msgid "the stream changed codec: stored anew as {to} in place of {from}, which the game picks a decoder for from the stream's own format record"
+msgstr "스트림의 코덱이 바뀌었습니다: {from} 대신 {to}(으)로 새로 저장했으며, 게임은 스트림 자체의 포맷 레코드로 디코더를 고릅니다"
+
+msgid "its granular and marker chunks are carried as they were, their sample positions still the old codec's"
+msgstr "그래뉼러 청크와 마커 청크는 그대로 유지되며, 샘플 위치는 여전히 이전 코덱의 것입니다"
+
+msgid "Loop a motion"
+msgstr "모션 반복 켜기"
+
+msgid "Stop looping a motion"
+msgstr "모션 반복 끄기"
+
+msgid "The loop is one bit of the motion's data, so its archive saves as a patched copy where each changed chunk still fits; no run of the game was made with one."
+msgstr "반복은 모션 데이터의 한 비트이므로, 바뀐 각 청크가 여전히 들어가는 경우 아카이브는 패치된 사본으로 저장됩니다. 그런 사본으로 게임을 실행해 본 적은 없습니다."
+
+msgid "bone"
+msgstr "본"
+
+msgid "skeleton"
+msgstr "스켈레톤"
+
+msgid "sound"
+msgstr "사운드"
+
+msgid "ped asset"
+msgstr "ped 에셋"
+
+msgid "expression set"
+msgstr "표정 세트"
+
+msgid "handling"
+msgstr "핸들링"
+
+msgid "particle asset"
+msgstr "파티클 에셋"
+
+msgid "no skeleton holds the {count} bone it names"
+msgid_plural "no skeleton holds all {count} bones it names"
+msgstr[0] "이름을 댄 본 {count}개를 가진 스켈레톤이 없습니다"
+msgstr[1] "이름을 댄 본 {count}개를 모두 가진 스켈레톤이 없습니다"
+
+msgid "Still looking for what was typed last"
+msgstr "마지막으로 입력한 내용을 아직 찾는 중입니다"
+
+msgid "Looped"
+msgstr "반복"
+
+msgid "Bit 0 of the motion's word at 0x54: set, the game wraps each of its clips' time across the clip's duration; clear, the time is clamped. A clip states no loop of its own."
+msgstr "0x54에 있는 모션 워드의 비트 0: 켜져 있으면 게임이 각 클립의 시간을 클립 길이에 걸쳐 되돌리고, 꺼져 있으면 시간을 범위 안으로 고정합니다. 클립 자체에는 반복 설정이 없습니다."
+
+msgid "Copy the entity selected a grid step east of it, a metre where the grid is off, as one job; Ctrl and a click in the list marks more"
+msgid_plural "Copy the {count} entities selected and marked, each a grid step east of its source, a metre where the grid is off, as one job"
+msgstr[0] "선택한 엔티티를 동쪽으로 그리드 한 칸(그리드가 꺼져 있으면 1미터) 떨어뜨려 하나의 작업으로 복사합니다. 목록에서 Ctrl을 누른 채 클릭하면 더 표시합니다"
+msgstr[1] "선택하고 표시한 엔티티 {count}개를 각각 원본의 동쪽으로 그리드 한 칸(그리드가 꺼져 있으면 1미터) 떨어뜨려 하나의 작업으로 복사합니다"
+
+msgid "New entity of an archetype"
+msgstr "아키타입의 새 엔티티"
+
+msgid "Archetype name, or its 0x name"
+msgstr "아키타입 이름 또는 0x 이름"
+
+msgid "Place {name}"
+msgstr "{name} 배치"
+
+msgid "Place \"{text}\""
+msgstr "“{text}” 배치"
+
+msgid "Places an orphan of the archetype of this name where the view is looking, made from the record of an entity of that archetype, else of the first HD one, its stream distance the archetype's. Undo takes it back"
+msgstr "뷰가 바라보는 곳에 이 이름의 아키타입으로 부모 없는 엔티티를 배치합니다. 그 아키타입 엔티티의 레코드로, 없으면 첫 HD 엔티티의 레코드로 만들며, 스트리밍 거리는 아키타입의 것입니다. 실행 취소하면 되돌립니다"

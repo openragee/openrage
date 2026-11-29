@@ -76,6 +76,14 @@ fn showing(path: PathBuf, payload: DocPayload) -> AppState {
     state
 }
 
+/// Why a save was refused; a stopped one fails the test.
+fn refused(ended: Unplanned) -> String {
+    match ended {
+        Unplanned::Refused(why) => why,
+        Unplanned::Stopped => panic!("the save was stopped, not refused"),
+    }
+}
+
 /// Poll until the save says how it ended.
 fn finished(state: &mut AppState) {
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -117,6 +125,16 @@ fn an_edited_pso_body_saved_into_a_copy_reopens_with_the_edit() {
         ),
         "{:?}",
         state.toasts.iter().map(|t| &t.message).collect::<Vec<_>>()
+    );
+    // The log says the copy was saved, and where, as a tree's save does.
+    let logged = (state.jobs.ended().first()).expect("the save's end is in the list");
+    assert_eq!(logged.kind, JobKind::Save);
+    let folder = Then::OpenFolder(dir.path().to_path_buf());
+    assert_eq!(logged.outcome, Outcome::Done(folder));
+    assert!(
+        logged.said.contains(&out.display().to_string()),
+        "{}",
+        logged.said
     );
     let copy = std::fs::read(&out).expect("the copy");
     let (mount, _) = start_of(&copy, PSO);
@@ -242,9 +260,98 @@ fn a_document_opened_from_a_tree_row_names_its_archive_and_row_and_a_scanned_one
     crate::state::rpf_archive_open::tree_open::name(&state, &path, TREE, node);
     assert_eq!(
         state.tree_row_origin(9_000),
-        Some((source, PSO.to_owned())),
+        Some((source.clone(), PSO.to_owned())),
         "the inspector names the archive and the row's path"
     );
+
+    // After Save as… the rows show under the copy; with the tree closed, Details still names the
+    // copy and the row's path in it, and never the body's key.
+    let copy = dir.path().join("copy.rpf");
+    std::fs::copy(&source, &copy).expect("the copy is written");
+    crate::state::rpf_archive_open::tree_open::follow_copy(TREE, &source, &copy);
+    state.documents.retain(|d| d.id != TREE);
+    assert_eq!(
+        state.tree_row_origin(9_000),
+        Some((copy.clone(), PSO.to_owned())),
+        "the inspector names the copy and the row's path in it"
+    );
+    let shown = state.document(9_000).expect("the body").location();
+    assert!(shown.starts_with(&copy.display().to_string()), "{shown}");
+    assert_ne!(
+        shown,
+        path.display().to_string(),
+        "the body's key is not shown"
+    );
+}
+
+/// A mebibyte of words, which the writer stores as sixteen 64 KiB chunks.
+fn big() -> Vec<u8> {
+    let words = b"a mebibyte of words, chunked under its own row. ";
+    let mut body = words.repeat((1 << 20) / words.len() + 1);
+    body.truncate(1 << 20);
+    body
+}
+
+#[test]
+fn a_row_saved_on_its_own_is_a_listed_job_whose_stop_leaves_no_file_and_logs_nothing_written() {
+    use crate::state::rpf_archive_open::tree_verbs::plan_job::{jobs, stop};
+    use crate::state::rpf_archive_open::tree_verbs::tests::{archive_of, listed};
+    use or_io::container::rpf::gta6_container_write::Rpf9NewBody;
+    const BIG: &str = "data/big.bin";
+    let _serial = crate::ui::theme::serial();
+    let keys = synthetic_keys().expect("the synthetic snapshot parses");
+    let dir = tempfile::tempdir().expect("a scratch directory");
+    let source = archive_of(
+        dir.path(),
+        vec![(BIG.to_owned(), Rpf9NewBody::Chunked(big()))],
+    );
+    let (_, start) = start_of(&std::fs::read(&source).expect("the source"), BIG);
+    let out = dir.path().join("copy.rpf");
+    let worker = {
+        let (source, out) = (source.clone(), out.clone());
+        let body = vec![b'b'; 1 << 20];
+        std::thread::spawn(move || write_copy(&source, start, None, body, &out, &keys))
+    };
+    // Stopped as Cancel on the job's row stops it, as soon as the list shows it.
+    let mut seen = Vec::new();
+    while !worker.is_finished() {
+        let now = jobs();
+        if !now.is_empty() {
+            if seen.is_empty() {
+                seen = now;
+            }
+            stop();
+        }
+    }
+    let stopped = worker.join().expect("the save's worker ends");
+    assert!(matches!(stopped, Err(Unplanned::Stopped)), "{stopped:?}");
+    let [job] = seen.as_slice() else {
+        panic!("one job is listed: {seen:?}");
+    };
+    assert_eq!(job.kind, JobKind::Save);
+    assert!(job.doing.contains("source.rpf"), "{}", job.doing);
+    assert!(jobs().is_empty(), "a stopped save leaves the job list");
+    assert_eq!(listed(dir.path()), ["source.rpf"], "and no file");
+
+    // The poll says nothing was written, and shows no error.
+    let meta = MetaDocument::from_bytes(table_form_pso());
+    let mut state = showing(
+        body_path(&source, start, View::Bytes),
+        DocPayload::Meta(meta),
+    );
+    ended().push((9_000, out.clone(), Err(Unplanned::Stopped)));
+    state.poll_archive_saves();
+    let logged = (state.jobs.ended().first()).map(|e| (e.kind, e.outcome.clone()));
+    assert_eq!(
+        logged,
+        Some((JobKind::Save, Outcome::Stopped(Then::Nothing)))
+    );
+    assert!(
+        !(state.toasts.iter()).any(|t| matches!(t.toast_type, ToastType::Error)),
+        "{:?}",
+        state.toasts.iter().map(|t| &t.message).collect::<Vec<_>>()
+    );
+    assert!(!out.exists());
 }
 
 #[test]
@@ -345,16 +452,20 @@ fn the_archive_read_is_never_written_and_what_names_no_entry_is_refused() {
     let (_, start) = start_of(&before, PSO);
     let keys = synthetic_keys().expect("the synthetic snapshot parses");
 
-    let over = write_copy(&source, start, None, table_form_pso(), &source, &keys)
-        .expect_err("over the source");
+    let over = refused(
+        write_copy(&source, start, None, table_form_pso(), &source, &keys)
+            .expect_err("over the source"),
+    );
     assert!(over.contains("never written"), "{over}");
     let existing = dir.path().join("existing.rpf");
     std::fs::write(&existing, b"kept").expect("written");
     assert!(write_copy(&source, start, None, table_form_pso(), &existing, &keys).is_err());
     assert_eq!(std::fs::read(&existing).expect("kept"), b"kept");
     let none = dir.path().join("none.rpf");
-    let why = write_copy(&source, start + 4, None, table_form_pso(), &none, &keys)
-        .expect_err("no entry there");
+    let why = refused(
+        write_copy(&source, start + 4, None, table_form_pso(), &none, &keys)
+            .expect_err("no entry there"),
+    );
     assert!(why.contains("no entry"), "{why}");
     assert!(!none.exists(), "a refused save leaves no file");
 

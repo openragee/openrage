@@ -105,7 +105,7 @@ fn tally(s: &Rpf9Sections, t: &mut Tally) {
                     model,
                     geometry,
                 };
-                let (Ok(g), Some(found)) = (g, table(v, 0, at)) else {
+                let (Ok(g), Some(found)) = (g, table(v, 0, at).ok().flatten()) else {
                     continue;
                 };
                 let Ok(positions) = g.positions.as_ref() else {

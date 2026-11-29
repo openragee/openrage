@@ -228,8 +228,9 @@ impl AppState {
             kinds: choice.kinds,
             open: true,
             dds: choice.dds,
-            // ponytail: few workers bound the bodies held at once; a byte budget if 4 is still too many.
+            // A conversion holds more than the body the budget counts, so few convert at once.
             jobs: or_job::workers().min(4),
+            memory: None,
             overwrite: false,
             dry_run: false,
         };

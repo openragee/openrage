@@ -15,16 +15,22 @@
 //! recovered name, a `0x…`/`hash_…` hash or a decimal index); a part may itself hold slashes, so the
 //! longest leading part that names a nested archive is walked into. `--with` is the inflated body
 //! `rpf9 extract` writes, deciphered where the row is enciphered: the bytes go in as they are.
+//!
+//! Both say on stderr how far they are, planning row by row and then writing the copy, and
+//! `--quiet` says nothing there; stdout holds only the report. Ctrl-C stops between chunks, and a
+//! stopped patch leaves no file.
 
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{IsTerminal, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use or_io::container::rpf::gta6_patch::{plan_patch_with, write_planned_copy_with, OPTIMAL_CAP};
 use or_io::container::rpf::{
-    plan_patch, write_patched_copy, write_planned_copy, BodyPatch, Gta6Entry, Gta6Mount, GtaViKeys,
-    NameResolver, PatchPlan, PatchRefusal,
+    plan_patch, BodyPatch, Gta6Entry, Gta6Mount, GtaViKeys, NameResolver, PatchPlan, PatchRefusal,
+    PatchReport,
 };
+use or_job::Cancel;
 
 use super::{find_entry, load_resolver, take_common, usage, Common};
 
@@ -53,6 +59,7 @@ pub(super) fn run(verb: &str, args: &[String]) -> ExitCode {
     let (mut entries, mut withs) = (Vec::new(), Vec::new());
     let (mut out, mut archive): (Option<PathBuf>, Option<PathBuf>) = (None, None);
     let (mut from, mut skip_unfit): (Option<PathBuf>, bool) = (None, false);
+    let mut quiet = false;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match take_common(&mut common, arg, &mut it) {
@@ -62,6 +69,7 @@ pub(super) fn run(verb: &str, args: &[String]) -> ExitCode {
         }
         match arg.as_str() {
             "--skip-unfit" => skip_unfit = true,
+            "--quiet" => quiet = true,
             "--entry" | "--with" | "--out" | "--from" => {
                 let Some(value) = it.next() else {
                     return usage(&format!("{arg} needs a value"));
@@ -106,16 +114,33 @@ pub(super) fn run(verb: &str, args: &[String]) -> ExitCode {
         }
     };
     let resolver = load_resolver(common.names_dir.as_deref());
+    let mut err = std::io::stderr();
+    let live = err.is_terminal();
+    let stop = crate::jobs::on_interrupt();
+    let mut meter = Meter::new(&mut err, live, quiet, Some(stop));
     let result = match (from.as_deref(), verb) {
-        (Some(dir), "patch") => {
-            patch_from(&archive, dir, out.as_deref(), skip_unfit, &keys, &resolver)
-        }
-        (Some(dir), _) => fits_from(&archive, dir, &keys, &resolver),
-        (None, "patch") => {
-            patch(&archive, &pairs, out.as_deref(), &keys, &resolver).map(|r| (r, true))
-        }
-        (None, _) => fits(&archive, &pairs, &keys, &resolver),
+        (Some(dir), "patch") => patch_from(
+            &archive,
+            dir,
+            out.as_deref(),
+            skip_unfit,
+            &keys,
+            &resolver,
+            &mut meter,
+        ),
+        (Some(dir), _) => fits_from(&archive, dir, &keys, &resolver, &mut meter),
+        (None, "patch") => patch(
+            &archive,
+            &pairs,
+            out.as_deref(),
+            &keys,
+            &resolver,
+            &mut meter,
+        )
+        .map(|r| (r, true)),
+        (None, _) => fits(&archive, &pairs, &keys, &resolver, &mut meter),
     };
+    meter.end();
     match result {
         Ok((report, all_fit)) => {
             println!("{report}");
@@ -139,26 +164,141 @@ fn patch(
     out: Option<&Path>,
     keys: &GtaViKeys,
     resolver: &NameResolver,
+    meter: &mut Meter<'_>,
 ) -> Result<String, String> {
     let out = new_out(archive, out)?;
-    let mut patches = Vec::with_capacity(pairs.len());
-    let planned = plan_pairs(archive, pairs, keys, resolver)?;
-    for ((path, _), (body_patch, plan)) in pairs.iter().zip(planned) {
-        if let Err(refusal) = plan {
-            return Err(format!(
-                "{path} does not fit in place ({refusal}); nothing was written. rpf9 replace \
-                 rebuilds the archive instead, and the game refuses a rebuilt archive"
-            ));
+    let planned = plan_pairs(archive, pairs, keys, resolver, meter)?;
+    let mut plans = Vec::with_capacity(planned.len());
+    for ((path, _), (_, plan)) in pairs.iter().zip(planned) {
+        match plan {
+            Ok(plan) => plans.push(plan),
+            Err(refusal) => {
+                return Err(format!(
+                    "{path} does not fit in place ({refusal}); nothing was written. rpf9 replace \
+                     rebuilds the archive instead, and the game refuses a rebuilt archive"
+                ));
+            }
         }
-        patches.push(body_patch);
     }
-    let report = write_patched_copy(archive, out, keys, &patches).map_err(|e| e.to_string())?;
+    let report = write_copy(archive, out, keys, plans, meter)?;
     Ok(format!(
         "{}: {} chunk(s) changed, {} bytes written. {PATCHED}",
         out.display(),
         report.chunks_changed,
         report.bytes_written,
     ))
+}
+
+/// The planned copy written to the new file `out`, saying how far it is; a stop leaves no file.
+fn write_copy(
+    archive: &Path,
+    out: &Path,
+    keys: &GtaViKeys,
+    plans: Vec<PatchPlan>,
+    meter: &mut Meter<'_>,
+) -> Result<PatchReport, String> {
+    let name = out.display().to_string();
+    write_planned_copy_with(archive, out, keys, plans, &mut |done, total| {
+        meter.writing(&name, done, total)
+    })
+    .map_err(|e| e.to_string())
+}
+
+/// Where `patch` and `fits` say how far they are: one line rewritten in place on a terminal, a line
+/// a tenth elsewhere, nothing when quiet; a set `stop` ends the work between chunks.
+struct Meter<'a> {
+    sink: Option<&'a mut dyn Write>,
+    live: bool,
+    stop: Option<Cancel>,
+    /// The last line said, which a live line is padded over.
+    last: String,
+    /// Off a terminal: whether the last line was of the writing, and the tenth of its stage.
+    tenth: Option<(bool, u64)>,
+}
+
+impl<'a> Meter<'a> {
+    fn new(sink: &'a mut dyn Write, live: bool, quiet: bool, stop: Option<Cancel>) -> Self {
+        Self {
+            sink: (!quiet).then_some(sink),
+            live,
+            stop,
+            last: String::new(),
+            tenth: None,
+        }
+    }
+
+    /// Row `n` of `count` is being planned; `false` once the stop is set.
+    fn planning(&mut self, path: &str, n: usize, count: usize) -> bool {
+        let tenth = (n.saturating_sub(1) * 10 / count.max(1)) as u64;
+        self.say(false, tenth, format!("planning {path}, {n} of {count}"));
+        self.go()
+    }
+
+    /// `done` bytes of `total` copied into `file`; `false` once the stop is set.
+    fn writing(&mut self, file: &str, done: u64, total: u64) -> bool {
+        let tenth = match total {
+            0 => 10,
+            _ => done.saturating_mul(10) / total,
+        };
+        let line = format!("writing {file}, {} of {}", size(done), size(total));
+        self.say(true, tenth, line);
+        self.go()
+    }
+
+    fn go(&self) -> bool {
+        !self.stop.as_ref().is_some_and(Cancel::is_set)
+    }
+
+    fn say(&mut self, writing: bool, tenth: u64, line: String) {
+        let Some(sink) = self.sink.as_mut() else {
+            return;
+        };
+        if self.live {
+            if line == self.last {
+                return;
+            }
+            let pad = self
+                .last
+                .chars()
+                .count()
+                .saturating_sub(line.chars().count());
+            let _ = write!(sink, "\r{line}{}", " ".repeat(pad));
+            let _ = sink.flush();
+        } else {
+            if self
+                .tenth
+                .is_some_and(|(stage, said)| stage == writing && said >= tenth)
+            {
+                return;
+            }
+            self.tenth = Some((writing, tenth));
+            let _ = writeln!(sink, "{line}");
+        }
+        self.last = line;
+    }
+
+    /// The live line ended, so what is printed next starts a line of its own.
+    fn end(&mut self) {
+        if let Some(sink) = self.sink.as_mut() {
+            if self.live && !self.last.is_empty() {
+                let _ = writeln!(sink);
+            }
+        }
+    }
+}
+
+/// `bytes` in B, KiB, MiB, GiB or TiB, to a tenth past bytes.
+fn size(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["KiB", "MiB", "GiB", "TiB"];
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    let (mut value, mut unit) = (bytes as f64 / 1024.0, 0);
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    format!("{value:.1} {}", UNITS[unit])
 }
 
 /// `out` when it names a new file, which is not the source archive.
@@ -192,9 +332,10 @@ fn patch_from(
     skip_unfit: bool,
     keys: &GtaViKeys,
     resolver: &NameResolver,
+    meter: &mut Meter<'_>,
 ) -> Result<(String, bool), String> {
     let out = new_out(archive, out)?;
-    let rows = plan_folder(archive, dir, keys, resolver)?;
+    let rows = plan_folder(archive, dir, keys, resolver, meter)?;
     let mut lines = folder_table(&rows);
     let unfit: Vec<String> = rows
         .iter()
@@ -219,7 +360,7 @@ fn patch_from(
         return Ok((lines.join("\n"), false));
     }
     let count = plans.len();
-    let report = write_planned_copy(archive, out, keys, plans).map_err(|e| e.to_string())?;
+    let report = write_copy(archive, out, keys, plans, meter)?;
     lines.push(format!(
         "{}: {count} row(s) put in place, {} chunk(s) changed, {} bytes written. {PATCHED}",
         out.display(),
@@ -242,8 +383,9 @@ fn fits_from(
     dir: &Path,
     keys: &GtaViKeys,
     resolver: &NameResolver,
+    meter: &mut Meter<'_>,
 ) -> Result<(String, bool), String> {
-    let rows = plan_folder(archive, dir, keys, resolver)?;
+    let rows = plan_folder(archive, dir, keys, resolver, meter)?;
     let mut lines = folder_table(&rows);
     lines.push(format!("Nothing was written. {PATCHED}"));
     Ok((lines.join("\n"), rows.iter().all(|row| row.plan.is_ok())))
@@ -274,6 +416,7 @@ fn plan_folder(
     dir: &Path,
     keys: &GtaViKeys,
     resolver: &NameResolver,
+    meter: &mut Meter<'_>,
 ) -> Result<Vec<FolderRow>, String> {
     let files = folder_files(dir)?;
     if files.is_empty() {
@@ -305,7 +448,7 @@ fn plan_folder(
     }
     // ponytail: each row's tables are opened again by plan_pairs; cache mounts by base if a
     // folder of thousands of rows plans too slowly.
-    let planned = plan_pairs(archive, &pairs, keys, resolver)?;
+    let planned = plan_pairs(archive, &pairs, keys, resolver, meter)?;
     for ((path, _), (_, plan)) in pairs.into_iter().zip(planned) {
         let plan = plan.map(Some).map_err(|refusal| refusal.to_string());
         rows.push(FolderRow { path, plan });
@@ -380,9 +523,10 @@ fn fits(
     pairs: &[Pair],
     keys: &GtaViKeys,
     resolver: &NameResolver,
+    meter: &mut Meter<'_>,
 ) -> Result<(String, bool), String> {
     let (mut lines, mut all_fit) = (Vec::new(), true);
-    let planned = plan_pairs(archive, pairs, keys, resolver)?;
+    let planned = plan_pairs(archive, pairs, keys, resolver, meter)?;
     for ((path, _), (_, plan)) in pairs.iter().zip(planned) {
         match plan {
             Ok(plan) => {
@@ -412,16 +556,19 @@ fn fits(
     Ok((lines.join("\n"), all_fit))
 }
 
-/// Each pair's row found, its body read and its plan made, in the order given.
+/// Each pair's row found, its body read and its plan made, in the order given, saying which row is
+/// planned; a stop refuses them all.
 fn plan_pairs(
     archive: &Path,
     pairs: &[Pair],
     keys: &GtaViKeys,
     resolver: &NameResolver,
+    meter: &mut Meter<'_>,
 ) -> Result<Vec<Planned>, String> {
     let mut file = File::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
     let mut planned: Vec<Planned> = Vec::with_capacity(pairs.len());
-    for (path, with) in pairs {
+    let count = pairs.len();
+    for (at, (path, with)) in pairs.iter().enumerate() {
         let (mount, entry) = find_row(&mut file, path, keys, resolver)?;
         if planned
             .iter()
@@ -435,7 +582,20 @@ fn plan_pairs(
             entry: entry.index,
             body,
         };
-        let plan = plan_patch(&mut file, keys, &patch);
+        let n = at + 1;
+        if !meter.planning(path, n, count) {
+            return Err(format!(
+                "stopped before planning {path}; nothing was written"
+            ));
+        }
+        let plan = plan_patch_with(&mut file, keys, &patch, OPTIMAL_CAP, &mut |_, _| {
+            meter.planning(path, n, count)
+        });
+        if let Err(refusal) = &plan {
+            if matches!(refusal, PatchRefusal::Stopped { .. }) {
+                return Err(refusal.to_string());
+            }
+        }
         planned.push((patch, plan));
     }
     Ok(planned)
@@ -559,6 +719,168 @@ mod tests {
         resolver
     }
 
+    /// A meter that says nothing and is never stopped.
+    fn hushed() -> Meter<'static> {
+        Meter {
+            sink: None,
+            live: false,
+            stop: None,
+            last: String::new(),
+            tenth: None,
+        }
+    }
+
+    #[test]
+    fn sizes_are_said_in_binary_units_to_a_tenth() {
+        assert_eq!(size(0), "0 B");
+        assert_eq!(size(1023), "1023 B");
+        assert_eq!(size(1536), "1.5 KiB");
+        assert_eq!(size(5 << 20), "5.0 MiB");
+        assert_eq!(size(3 << 30), "3.0 GiB");
+    }
+
+    #[test]
+    fn off_a_terminal_the_copy_is_said_once_a_tenth() {
+        let mut said = Vec::new();
+        let mut meter = Meter::new(&mut said, false, false, None);
+        for done in 0..=100u64 {
+            assert!(meter.writing("b.rpf", done, 100));
+        }
+        meter.end();
+        let said = String::from_utf8(said).expect("text");
+        let lines: Vec<&str> = said.lines().collect();
+        assert_eq!(lines.len(), 11, "{said}");
+        assert_eq!(lines[0], "writing b.rpf, 0 B of 100 B");
+        assert_eq!(lines[1], "writing b.rpf, 10 B of 100 B");
+        assert_eq!(lines[10], "writing b.rpf, 100 B of 100 B");
+    }
+
+    #[test]
+    fn a_patch_says_each_row_it_plans_then_how_far_the_copy_is_ending_at_the_total() {
+        let (dir, source, named) = folder_source();
+        let folder = dir.path().join("mod");
+        put(&folder.join("data/body.bin"), &zeros_then_tail());
+        put(
+            &folder.join("maps/inner.rpf/data/deep.bin"),
+            &zeros_then_tail(),
+        );
+        let out = dir.path().join("b.rpf");
+        let keys = fixture::keys();
+        let mut said = Vec::new();
+        let mut meter = Meter::new(&mut said, false, false, None);
+        let (report, written) = patch_from(
+            &source,
+            &folder,
+            Some(&out),
+            false,
+            &keys,
+            &named,
+            &mut meter,
+        )
+        .expect("it patches");
+        meter.end();
+        assert!(written, "{report}");
+
+        let said = String::from_utf8(said).expect("text");
+        let lines: Vec<String> = said.lines().map(str::to_owned).collect();
+        assert!(lines.len() >= 4, "{said}");
+        assert_eq!(lines[0], "planning data/body.bin, 1 of 2", "{said}");
+        assert_eq!(
+            lines[1], "planning maps/inner.rpf/data/deep.bin, 2 of 2",
+            "{said}"
+        );
+        let name = out.display().to_string();
+        let total = size(std::fs::metadata(&source).unwrap().len());
+        assert_eq!(
+            lines[2],
+            format!("writing {name}, 0 B of {total}"),
+            "{said}"
+        );
+        let writing = format!("writing {name}, ");
+        assert!(lines[2..].iter().all(|l| l.starts_with(&writing)), "{said}");
+        assert_eq!(
+            lines[lines.len() - 1],
+            format!("writing {name}, {total} of {total}"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn on_a_terminal_the_line_is_rewritten_in_place_and_ended_once() {
+        let (dir, source, with) = staged(roomy(), &zeros_then_tail());
+        let out = dir.path().join("b.rpf");
+        let pairs = [("1".to_owned(), with)];
+        let none = NameResolver::new();
+        let mut said = Vec::new();
+        let mut meter = Meter::new(&mut said, true, false, None);
+        patch(
+            &source,
+            &pairs,
+            Some(&out),
+            &fixture::keys(),
+            &none,
+            &mut meter,
+        )
+        .expect("it patches");
+        meter.end();
+
+        let said = String::from_utf8(said).expect("text");
+        assert_eq!(said.matches('\n').count(), 1, "{said:?}");
+        assert!(said.ends_with('\n'), "{said:?}");
+        assert!(said.starts_with("\rplanning 1, 1 of 1"), "{said:?}");
+        let total = size(std::fs::metadata(&source).unwrap().len());
+        let last = said.rsplit('\r').next().unwrap_or_default().trim_end();
+        assert_eq!(
+            last,
+            format!("writing {}, {total} of {total}", out.display())
+        );
+    }
+
+    #[test]
+    fn quiet_says_nothing_and_still_writes_the_copy() {
+        let (dir, source, with) = staged(roomy(), &zeros_then_tail());
+        let pairs = [("1".to_owned(), with)];
+        let (keys, none) = (fixture::keys(), NameResolver::new());
+        for live in [false, true] {
+            let out = dir.path().join(format!("b-{live}.rpf"));
+            let mut said = Vec::new();
+            let mut meter = Meter::new(&mut said, live, true, None);
+            patch(&source, &pairs, Some(&out), &keys, &none, &mut meter).expect("it patches");
+            meter.end();
+            assert!(said.is_empty(), "{:?}", String::from_utf8_lossy(&said));
+            assert!(out.exists());
+        }
+    }
+
+    #[test]
+    fn a_stop_ends_the_patch_and_leaves_no_file() {
+        let (dir, source, with) = staged(roomy(), &zeros_then_tail());
+        let out = dir.path().join("b.rpf");
+        let pairs = [("1".to_owned(), with)];
+        let stop = Cancel::new();
+        stop.set();
+        let mut said = Vec::new();
+        let mut meter = Meter::new(&mut said, false, false, Some(stop));
+        let none = NameResolver::new();
+        let refused = patch(
+            &source,
+            &pairs,
+            Some(&out),
+            &fixture::keys(),
+            &none,
+            &mut meter,
+        )
+        .unwrap_err();
+        assert!(refused.contains("stopped"), "{refused}");
+        assert!(refused.contains("nothing was written"), "{refused}");
+        let left: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .filter(|n| n.to_string_lossy().starts_with("b.rpf"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
     /// A folder holding `a.rpf`, whose entry 1 is `data/body.bin` with `chunks`, and `body.bin`
     /// holding `with`.
     fn staged(chunks: Vec<(Vec<u8>, bool)>, with: &[u8]) -> (tempfile::TempDir, PathBuf, PathBuf) {
@@ -603,6 +925,7 @@ mod tests {
             Some(&out),
             &keys,
             &resolver_of(&["data/body.bin"]),
+            &mut hushed(),
         )
         .expect("the body goes in place");
         assert!(report.contains(PATCHED), "{report}");
@@ -630,8 +953,9 @@ mod tests {
         };
         let before = listed();
         let pairs = [("1".to_owned(), with)];
+        let none = NameResolver::new();
         let (report, all_fit) =
-            fits(&source, &pairs, &fixture::keys(), &NameResolver::new()).expect("it plans");
+            fits(&source, &pairs, &fixture::keys(), &none, &mut hushed()).expect("it plans");
         assert!(all_fit, "{report}");
         assert!(report.contains("1: fits in place"), "{report}");
         assert!(report.contains("chunk 0: "), "{report}");
@@ -645,13 +969,14 @@ mod tests {
         let (dir, source, with) = staged(vec![(vec![0u8; 4096], true)], &noise(4096));
         let keys = fixture::keys();
         let pairs = [("1".to_owned(), with)];
+        let none = NameResolver::new();
         let (report, all_fit) =
-            fits(&source, &pairs, &keys, &NameResolver::new()).expect("it plans");
+            fits(&source, &pairs, &keys, &none, &mut hushed()).expect("it plans");
         assert!(!all_fit, "{report}");
         assert!(report.contains("1: does not fit in place: "), "{report}");
 
         let out = dir.path().join("b.rpf");
-        let refused = patch(&source, &pairs, Some(&out), &keys, &NameResolver::new()).unwrap_err();
+        let refused = patch(&source, &pairs, Some(&out), &keys, &none, &mut hushed()).unwrap_err();
         assert!(refused.contains("does not fit in place"), "{refused}");
         assert!(!out.exists());
     }
@@ -667,6 +992,7 @@ mod tests {
             Some(&source),
             &fixture::keys(),
             &NameResolver::new(),
+            &mut hushed(),
         )
         .unwrap_err();
         assert!(refused.contains("never written"), "{refused}");
@@ -730,7 +1056,8 @@ mod tests {
         std::fs::write(&with, &new).unwrap();
         let out = dir.path().join("b.rpf");
         let pairs = [("maps/inner.rpf/data/deep.bin".to_owned(), with)];
-        patch(&source, &pairs, Some(&out), &keys, &named).expect("the body goes in place");
+        patch(&source, &pairs, Some(&out), &keys, &named, &mut hushed())
+            .expect("the body goes in place");
         let bytes = std::fs::read(&out).unwrap();
         let root = Gta6Mount::open_root(&mut Cursor::new(&bytes[..]), &keys).expect("it reopens");
         let child = root
@@ -814,7 +1141,8 @@ mod tests {
         std::fs::write(&with, &body).unwrap();
         let pairs = [(index.to_string(), with)];
         let resolver = NameResolver::new();
-        let (report, all_fit) = fits(&source, &pairs, &keys, &resolver).expect("it plans");
+        let (report, all_fit) =
+            fits(&source, &pairs, &keys, &resolver, &mut hushed()).expect("it plans");
         assert!(all_fit, "{report}");
         assert!(
             !report.contains(" stored under a "),
@@ -822,19 +1150,27 @@ mod tests {
         );
 
         let out = dir.path().join("copy.rpf");
-        patch(&source, &pairs, Some(&out), &keys, &resolver).expect("it patches");
+        patch(&source, &pairs, Some(&out), &keys, &resolver, &mut hushed()).expect("it patches");
         assert!(std::fs::read(&out).unwrap() == std::fs::read(&source).unwrap());
 
         // The row given back as a folder, named as `rpf9 extract` names a row with no name.
         let folder = dir.path().join("mod");
         put(&folder.join(format!("hash_{name64:016x}")), &body);
-        let (table, all_fit) = fits_from(&source, &folder, &keys, &resolver).expect("it plans");
+        let (table, all_fit) =
+            fits_from(&source, &folder, &keys, &resolver, &mut hushed()).expect("it plans");
         assert!(all_fit, "{table}");
         assert!(table.contains(": fits in place, unchanged"), "{table}");
         let from_out = dir.path().join("from.rpf");
-        let (report, written) =
-            patch_from(&source, &folder, Some(&from_out), false, &keys, &resolver)
-                .expect("it patches");
+        let (report, written) = patch_from(
+            &source,
+            &folder,
+            Some(&from_out),
+            false,
+            &keys,
+            &resolver,
+            &mut hushed(),
+        )
+        .expect("it patches");
         assert!(written, "{report}");
         assert!(std::fs::read(&from_out).unwrap() == std::fs::read(&source).unwrap());
     }
@@ -898,8 +1234,16 @@ mod tests {
         let out = dir.path().join("b.rpf");
         let keys = fixture::keys();
 
-        let (report, written) =
-            patch_from(&source, &folder, Some(&out), false, &keys, &named).expect("it patches");
+        let (report, written) = patch_from(
+            &source,
+            &folder,
+            Some(&out),
+            false,
+            &keys,
+            &named,
+            &mut hushed(),
+        )
+        .expect("it patches");
         assert!(written, "{report}");
         assert!(
             report.contains("data/body.bin: fits in place, 1 chunk(s) changed"),
@@ -926,11 +1270,20 @@ mod tests {
         let out = dir.path().join("b.rpf");
         let keys = fixture::keys();
 
-        let refused = patch_from(&source, &folder, Some(&out), true, &keys, &named).unwrap_err();
+        let refused = patch_from(
+            &source,
+            &folder,
+            Some(&out),
+            true,
+            &keys,
+            &named,
+            &mut hushed(),
+        )
+        .unwrap_err();
         assert!(refused.contains("added.bin"), "{refused}");
         assert!(refused.contains("adds none"), "{refused}");
         assert!(!out.exists());
-        assert!(fits_from(&source, &folder, &keys, &named).is_err());
+        assert!(fits_from(&source, &folder, &keys, &named, &mut hushed()).is_err());
     }
 
     #[test]
@@ -942,7 +1295,8 @@ mod tests {
         put(&folder.join("data/tight.bin"), &noise(4096));
         let keys = fixture::keys();
 
-        let (table, all_fit) = fits_from(&source, &folder, &keys, &named).expect("it plans");
+        let (table, all_fit) =
+            fits_from(&source, &folder, &keys, &named, &mut hushed()).expect("it plans");
         assert!(!all_fit, "{table}");
         assert!(
             table.contains("data/body.bin: fits in place, 1 chunk(s) changed"),
@@ -956,14 +1310,30 @@ mod tests {
         assert!(table.contains("Nothing was written."), "{table}");
 
         let out = dir.path().join("b.rpf");
-        let (report, written) =
-            patch_from(&source, &folder, Some(&out), false, &keys, &named).expect("it plans");
+        let (report, written) = patch_from(
+            &source,
+            &folder,
+            Some(&out),
+            false,
+            &keys,
+            &named,
+            &mut hushed(),
+        )
+        .expect("it plans");
         assert!(!written, "{report}");
         assert!(report.contains("Nothing was written: 1 row(s)"), "{report}");
         assert!(!out.exists());
 
-        let (report, written) =
-            patch_from(&source, &folder, Some(&out), true, &keys, &named).expect("it patches");
+        let (report, written) = patch_from(
+            &source,
+            &folder,
+            Some(&out),
+            true,
+            &keys,
+            &named,
+            &mut hushed(),
+        )
+        .expect("it patches");
         assert!(written, "{report}");
         assert!(report.contains("1 row(s) put in place"), "{report}");
         assert!(
@@ -987,7 +1357,8 @@ mod tests {
         let nested = mount.archive.entries[1].clone();
         super::super::write_nested(&mount, &mut file, &nested, &whole).expect("extracted");
 
-        let (table, all_fit) = fits_from(&source, &folder, &keys, &named).expect("it plans");
+        let (table, all_fit) =
+            fits_from(&source, &folder, &keys, &named, &mut hushed()).expect("it plans");
         assert!(all_fit, "{table}");
         assert!(
             table.contains("maps/inner.rpf: an unchanged nested archive"),
@@ -998,7 +1369,8 @@ mod tests {
         let last = changed.len() - 1;
         changed[last] ^= 1;
         std::fs::write(&whole, changed).unwrap();
-        let (table, all_fit) = fits_from(&source, &folder, &keys, &named).expect("it plans");
+        let (table, all_fit) =
+            fits_from(&source, &folder, &keys, &named, &mut hushed()).expect("it plans");
         assert!(!all_fit, "{table}");
         assert!(
             table.contains("maps/inner.rpf: does not fit in place: a nested archive changed"),

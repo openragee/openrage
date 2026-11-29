@@ -211,7 +211,7 @@ pub(crate) fn append_to_block(
 
 /// Takes `by` bytes, fewer than it holds, off the end of block `block`, and gives the section back
 /// the 16-byte room they free.
-fn shrink_block(sections: &mut Rpf9Sections, block: u32, by: usize) -> Result<()> {
+pub(crate) fn shrink_block(sections: &mut Rpf9Sections, block: u32, by: usize) -> Result<()> {
     let model = read_model(&sections.virtual_section, &sections.physical)?;
     let b = block_of(&model, block)?;
     let at = virtual_at(b, block)?;

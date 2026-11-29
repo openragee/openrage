@@ -329,6 +329,31 @@ pub fn replaced_scaled(
     edited.map_err(|e| MediaError::Encode(e.to_string()))
 }
 
+/// Mono 48 kHz `pcm` as Opus stream `id` encoded with `settings`, and its decode's peak windows;
+/// `watch` hears each frame encoded and each packet decoded.
+pub(crate) fn encoded_mono(
+    id: u32,
+    pcm: &[i16],
+    settings: Settings,
+    watch: Watch<'_>,
+) -> Result<(OpusStream, Vec<u16>), MediaError> {
+    let Ok(samples) = u32::try_from(pcm.len()) else {
+        return Err(MediaError::Encode(
+            "the WAV holds more samples than a stream states".to_string(),
+        ));
+    };
+    let frames = (pcm.len() + PADDING).div_ceil(OPUS_FRAME as usize) as u64;
+    let tick = ticks(watch, 2 * frames);
+    let new = OpusStream {
+        id,
+        channels: 1,
+        samples,
+        packets: encode_ticked(pcm, 1, settings, &tick)?,
+    };
+    let windows = peaks(&decode_ticked(&new, &tick)?, 1, samples);
+    Ok((new, windows))
+}
+
 /// The peak of each window of 4,096 sample frames from window 0: min(2·|s|, 65,535) over every
 /// channel.
 fn peaks(pcm: &[i16], channels: u8, samples: u32) -> Vec<u16> {

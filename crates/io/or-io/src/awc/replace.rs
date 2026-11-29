@@ -7,6 +7,7 @@ use super::{crypto, AwcChunkKind, AwcFile, AwcKey, MULTI_CHANNEL_PACKET};
 mod gta6_records;
 mod in_extent;
 mod opus_blocks;
+mod xma_as_opus;
 
 pub use in_extent::NotInExtent;
 

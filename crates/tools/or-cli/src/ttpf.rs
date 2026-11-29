@@ -26,7 +26,7 @@ fn calibration_dir() -> Option<PathBuf> {
 }
 
 /// The pack at `path`, its bodies that do not decode exactly drawn through a calibration that read it, if one is kept.
-fn open(path: &Path) -> Result<TexturePack, String> {
+pub(crate) fn open(path: &Path) -> Result<TexturePack, String> {
     let mut pack = TexturePack::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let tables = calibration_dir().and_then(|dir| load_cache(&dir, pack.member_key()));
     pack.set_calibration(tables.map(std::sync::Arc::new));
@@ -947,9 +947,11 @@ fn cmd_replace(args: &[String]) -> Result<(), String> {
     let mut pack = open(&input)?;
     let index = index_of(&pack, texture)
         .ok_or_else(|| format!("no texture '{texture}' in {}", input.display()))?;
-    if let Some(kind) = or_io::gta6::ttpf_author::bcpack_kind(&pack, index) {
-        return Err(or_io::gta6::ttpf_author::AuthorError::BcPack { index, kind }.to_string());
+    // A coded cube's, array's or volume's other slices would be kept from a read that is not exact.
+    if let Some(refused) = or_io::gta6::ttpf_author::coded_refusal(&pack, index) {
+        return Err(refused.to_string());
     }
+    let coded = or_io::gta6::ttpf_author::bcpack_kind(&pack, index);
     let image = or_io::authoring::texture_import::load(Path::new(image))
         .map_err(|e| format!("{image}: {e}"))?;
     let was = pack.entries[index];
@@ -1003,6 +1005,12 @@ fn cmd_replace(args: &[String]) -> Result<(), String> {
         "texture {index} replaced with {mips} mip(s); wrote {}",
         output.display()
     );
+    if let Some(kind) = coded {
+        println!(
+            "{}",
+            crate::gta6_texture_replace::coded_note(kind, pack.recoded(index))
+        );
+    }
     if pack.is_relaid() {
         println!(
             "the textures after it moved to fit its new size, format or mips: no game has been \
@@ -1111,10 +1119,13 @@ fn print_usage() {
     eprintln!("        image's size.");
     eprintln!("        Encode the image into the texture's format, size and mips, tiled as the");
     eprintln!("        pack lays it, and write a new pack to <out.ttpf>, never over the input:");
-    eprintln!("        every other row as the file stores it, the replaced rows as zlib. An");
+    eprintln!("        every other row as the file stores it, the replaced rows as zlib, or");
+    eprintln!("        through the BCPack coder again where the file stored them so and the");
+    eprintln!("        encoder codes the mode (BC1; BC6H and BC7 through supplied tables). An");
     eprintln!("        image of another size, --format or --mips plans the texture's rows anew");
     eprintln!("        as the pack's own textures of that shape have them and moves every");
-    eprintln!("        texture after it; no game has been seen to load a pack written so.");
+    eprintln!("        texture after it; no game has been seen to load a pack written so. A");
+    eprintln!("        coded cube, array or volume is refused by its mode's name.");
     eprintln!("  calibrate <folder> [--coverage]");
     eprintln!("        Fit the BCPack coder's preset and index tables for BC1, BC3, BC4, BC5,");
     eprintln!("        BC6H and BC7");

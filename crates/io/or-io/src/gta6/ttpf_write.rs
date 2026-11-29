@@ -1,6 +1,8 @@
 //! Writing a `.ttpf`: every row of a texture left alone is carried as the file stores it, codecs
-//! no reader decodes included, and a replaced texture is tiled and written as zlib rows of the
-//! sizes its entry states, so the directory, the keys and every virtual address stay as they were.
+//! no reader decodes included, and a replaced texture is tiled and written in rows of the sizes its
+//! entry states, so the directory, the keys and every virtual address stay as they were: a row the
+//! file stores through the BCPack coder is coded again where the encoder codes its mode, and every
+//! other row is a zlib stream.
 //! A pack with no rows stores its image as it is: a replaced 2D texture is tiled over its own bytes,
 //! and the file is written as it is around them.
 
@@ -13,6 +15,7 @@ use super::super::tiling_prospero;
 use super::{
     read_at, row_code_pages, Envelope, Plan, Row, TexturePack, TtpfError, HEADER_LEN, KIND_ZLIB,
 };
+use crate::codec::texture::DxgiFormat;
 
 /// A row's offset is stated in 24 bits of 256 bytes.
 const OFFSET_LIMIT: u64 = 1 << 32;
@@ -23,9 +26,13 @@ const FORCE_RUN: u32 = 3;
 /// A top level over 4 MiB is cut into rows of exactly this many of its tiled bytes.
 const TOP_ROW: u64 = 4 << 20;
 
-/// The textures replaced since the pack was opened, each as the zlib rows a save writes.
+/// The textures replaced since the pack was opened, each as zlib rows, and as the coder's rows where the file stores them through it.
+// ⚠ A read takes the zlib rows; a save of a pack whose rows have not moved takes the coded ones.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Replaced(BTreeMap<usize, Vec<Vec<u8>>>);
+pub struct Replaced(
+    BTreeMap<usize, Vec<Vec<u8>>>,
+    BTreeMap<usize, recode::Coded>,
+);
 
 /// The table a save writes, planned from the table and the replaced rows without reading a body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -151,6 +158,35 @@ impl TexturePack {
                 .get(row.checked_sub(rows.start)?)
                 .filter(|body| rows.contains(&row) && !body.is_empty())
                 .map(Vec::as_slice)
+        })
+    }
+
+    /// The codec kind and bytes a save writes for row `row` a replacement wrote: the coder's row where it was coded again and the pack's rows have not moved, else the zlib stream.
+    fn written_row(&self, row: usize) -> Option<(u8, &[u8])> {
+        let zlib = self.replaced_row(row)?;
+        let coded = (self.replaced.1.iter())
+            .filter(|_| self.moved.is_none())
+            .find_map(|(&index, coded)| {
+                let rows = self.rows_of(index)?;
+                let body = coded.bodies.get(row.checked_sub(rows.start)?)?;
+                body.as_deref().filter(|_| rows.contains(&row))
+            });
+        Some(match coded {
+            Some(body) => (self.rows[row].kind, body),
+            None => (KIND_ZLIB, zlib),
+        })
+    }
+
+    /// Of a replaced texture the file stores through the BCPack coder: its mode where a save writes each such row through the coder again, else why one is a zlib stream; `None` for any other texture.
+    pub fn recoded(&self, index: usize) -> Option<Result<u8, String>> {
+        let coded = self.replaced.1.get(&index)?;
+        let why = match self.moved {
+            Some(_) => Some(recode::MOVED.to_string()),
+            None => coded.why.clone(),
+        };
+        Some(match why {
+            Some(why) => Err(why),
+            None => Ok(coded.kind),
         })
     }
 
@@ -309,7 +345,7 @@ impl TexturePack {
         self.row_holding(&plan.rows, plan.start, plan.layout.levels[0].from())
     }
 
-    /// Tiles `levels` into texture `index`'s range and keeps each row of it as a zlib stream.
+    /// Tiles `levels` into texture `index`'s range and keeps each row of it as a zlib stream, and as the coder's row where the file stores it through the coder and the encoder codes its mode.
     fn put(&mut self, index: usize, plan: Plan, levels: &[Vec<u8>]) -> Result<(), TtpfError> {
         let Plan {
             rows,
@@ -327,6 +363,12 @@ impl TexturePack {
         }
         let element = layout.format.element_bytes();
         let mut memory = vec![0u8; len as usize];
+        let kind = self.coded_kind(&rows);
+        let signed = layout.format.dxgi() == DxgiFormat::Bc6hSf16;
+        let refused = kind.map(|kind| self.recodes(kind, signed));
+        if refused == Some(Ok(())) {
+            self.read_coded(&rows, start, &mut memory);
+        }
         for (i, (level, elements)) in layout.levels.iter().zip(levels).enumerate() {
             if elements.len() != level.width * level.height * element
                 || !place(&mut memory, level, elements, &layout.tile, element)
@@ -337,13 +379,19 @@ impl TexturePack {
                 )));
             }
         }
-        let bodies = rows
+        let bodies = (rows.clone())
             .map(|row| {
                 let at = (self.rows[row].virtual_address - start) as usize;
                 zlib(&memory[at..at + self.size(row) as usize])
             })
             .collect::<Result<_, _>>()?;
+        let coded = (kind.zip(refused))
+            .map(|(kind, refused)| self.recode(kind, &rows, start, &memory, refused.err()));
         self.replaced.0.insert(index, bodies);
+        match coded {
+            Some(coded) => self.replaced.1.insert(index, coded),
+            None => self.replaced.1.remove(&index),
+        };
         Ok(())
     }
 
@@ -414,9 +462,9 @@ impl TexturePack {
         }
         let n = self.rows.len();
         let starts = self.starts();
-        let written: Vec<Option<&[u8]>> = (0..n).map(|row| self.replaced_row(row)).collect();
+        let written: Vec<Option<(u8, &[u8])>> = (0..n).map(|row| self.written_row(row)).collect();
         let stored = |row: usize| match written[row] {
-            Some(bytes) => Ok(bytes.len() as u64),
+            Some((_, bytes)) => Ok(bytes.len() as u64),
             None => self.stored_len(row),
         };
         let mut rows = vec![self.rows[0]];
@@ -451,10 +499,9 @@ impl TexturePack {
             rule.step(start, end, offset);
             // Less than one 4 KiB page, which the pad's 12 bits hold.
             rows[i - 1].pad = (offset - end) as u16;
-            let kind = if written[i].is_some() {
-                KIND_ZLIB
-            } else {
-                self.rows[i].kind
+            let kind = match written[i] {
+                Some((kind, _)) => kind,
+                None => self.rows[i].kind,
             };
             rows.push(Row {
                 offset,
@@ -525,8 +572,8 @@ impl TexturePack {
         let zeros = [0u8; 0x1000];
         for (row, planned) in layout.rows[..layout.rows.len() - 1].iter().enumerate() {
             let carried;
-            let bytes = match self.replaced_row(row) {
-                Some(bytes) => bytes,
+            let bytes = match self.written_row(row) {
+                Some((_, bytes)) => bytes,
                 None => {
                     carried = self.carried(&mut file, row)?;
                     carried.as_slice()
@@ -540,6 +587,8 @@ impl TexturePack {
     }
 }
 
+#[path = "ttpf_recode.rs"]
+mod recode;
 #[path = "ttpf_relayout.rs"]
 mod relayout;
 #[path = "ttpf_slice.rs"]

@@ -3,7 +3,7 @@
 //! by the words of its path, the hash of its name, its kind, extension, archive
 //! or size, and a `>` turns the box into the command palette.
 
-use crate::state::file_index::{fuzzy_letters, fuzzy_score, Offer, Scope, Search};
+use crate::state::file_index::{fuzzy_letters, fuzzy_score, Offer, Scope, Search, Seeker};
 use crate::state::navigation::Arrival;
 use crate::state::AppState;
 use crate::ui::commands::{self, Command};
@@ -16,9 +16,8 @@ const COMMANDS: char = '>';
 const SHOWN: usize = 100;
 /// How many files opened from the box it remembers.
 const REMEMBERED: usize = 50;
-/// How often the files listed are found again while only the index grows: finding them reads
-/// every file of a whole install, too long for every frame of a walk.
-const REFIND: std::time::Duration = std::time::Duration::from_millis(250);
+/// How soon a frame is drawn again while a newer list of files is being found.
+const AWAITING: std::time::Duration = std::time::Duration::from_millis(30);
 
 #[derive(Default)]
 pub struct CommandPalette {
@@ -32,17 +31,6 @@ pub struct CommandPalette {
     scope: Scope,
     /// The query the box opens with, put in on the next frame it draws.
     opening: Option<&'static str>,
-    /// The files listed, what they were found for, and when.
-    offers: Option<(Asked, std::time::Instant, Search)>,
-}
-
-/// What a list of files was found for; a change to any of it finds them again.
-#[derive(Debug, Clone, PartialEq)]
-struct Asked {
-    query: String,
-    scope: Scope,
-    files: usize,
-    generations: u64,
 }
 
 impl crate::ui::panel_state::PanelState for CommandPalette {
@@ -66,7 +54,7 @@ fn open_with(state: &mut AppState, query: &'static str) {
     palette.open = true;
     palette.opening = Some(query);
     palette.highlighted = 0;
-    palette.offers = None;
+    state.file_index.forget_search();
 }
 
 pub fn draw(ctx: &egui::Context, state: &mut AppState) {
@@ -136,7 +124,7 @@ fn draw_body(ui: &mut egui::Ui, state: &mut AppState) {
     match query.strip_prefix(COMMANDS) {
         Some(command) => draw_commands(ui, state, command),
         None => {
-            draw_files(ui, state, &query, true, ROWS_TALL);
+            draw_files(ui, state, Seeker::Palette, &query, true, ROWS_TALL);
         }
     }
 }
@@ -226,6 +214,7 @@ const ROWS_TALL: f32 = 360.0;
 fn draw_files(
     ui: &mut egui::Ui,
     state: &mut AppState,
+    seeker: Seeker,
     query: &str,
     keys: bool,
     tall: f32,
@@ -248,7 +237,11 @@ fn draw_files(
 
     state.tick_file_index();
     draw_index_status(ui, state);
-    let found = offers(ui.ctx(), state, query);
+    let (found, working) = offers(ui.ctx(), state, seeker, query);
+    if working {
+        ui.add(egui::Spinner::new().size(10.0))
+            .on_hover_text(tr!("Still looking for what was typed last"));
+    }
     draw_problems(ui, &found.problems);
     let offers = found.offers;
     if offers.is_empty() {
@@ -258,7 +251,7 @@ fn draw_files(
                 "Type a file's name, such as adder, or the hash of one, such as {example}",
                 example = format!("0x{example:08X}")
             )
-        } else if state.file_index.is_walking() {
+        } else if state.file_index.is_walking() || working {
             tr!("Nothing matches yet").to_string()
         } else {
             tr!("No file matches").to_string()
@@ -376,29 +369,21 @@ fn draw_index_status(ui: &mut egui::Ui, state: &AppState) {
     }
 }
 
-/// The files `query` finds in the scope, found again when the query or the
-/// scope changed, and at most every [`REFIND`] while only the index grew.
-fn offers(ctx: &egui::Context, state: &mut AppState, query: &str) -> Search {
-    let index = &state.file_index;
+/// The last files the index's search found for `query` in the scope, and whether a newer list is
+/// being found, which draws the box again soon; the search runs off this thread.
+fn offers(
+    ctx: &egui::Context,
+    state: &mut AppState,
+    seeker: Seeker,
+    query: &str,
+) -> (Search, bool) {
     let palette = state.panels.get::<CommandPalette>();
-    let asked = Asked {
-        query: query.to_string(),
-        scope: palette.scope,
-        files: index.files(),
-        generations: index.generations(),
-    };
-    if let Some((before, at, offers)) = &palette.offers {
-        let same_question = before.query == asked.query && before.scope == asked.scope;
-        if *before == asked || (same_question && at.elapsed() < REFIND) {
-            if *before != asked {
-                ctx.request_repaint_after(REFIND);
-            }
-            return offers.clone();
-        }
-    }
     let install = state.prefs.active_game_root().map(|root| root.as_path());
-    let found = index.search(query, palette.scope, install, &palette.recent_files, SHOWN);
-    palette.offers = Some((asked, std::time::Instant::now(), found.clone()));
+    let recent = &palette.recent_files;
+    let found = (state.file_index).find(seeker, query, palette.scope, install, recent, SHOWN);
+    if found.1 {
+        ctx.request_repaint_after(AWAITING);
+    }
     found
 }
 
@@ -424,10 +409,10 @@ fn file_row(ui: &mut egui::Ui, offer: &Offer, highlighted: bool) -> egui::Respon
 fn go(state: &mut AppState, offer: Offer, reveal: bool) {
     let palette = state.panels.get::<CommandPalette>();
     palette.open = false;
-    palette.offers = None;
     palette.recent_files.retain(|known| *known != offer);
     palette.recent_files.insert(0, offer.clone());
     palette.recent_files.truncate(REMEMBERED);
+    state.file_index.forget_search();
     let then = if reveal {
         Arrival::Reveal
     } else {
@@ -450,9 +435,8 @@ pub(crate) struct Found {
 
 /// Go to File starts over under the field of Files: nothing highlighted but the first row, and the files looked for again.
 pub(crate) fn begin_finding(state: &mut AppState) {
-    let palette = state.panels.get::<CommandPalette>();
-    palette.highlighted = 0;
-    palette.offers = None;
+    state.panels.get::<CommandPalette>().highlighted = 0;
+    state.file_index.forget_search();
 }
 
 /// The first row is the highlighted one again, which a change of the words asks for.
@@ -481,7 +465,7 @@ pub(crate) fn draw_matches_of(
         }
         // ⚠ No taller than half of what the panel has left: the tree under the list keeps the rest.
         let tall = (ui.available_height() * 0.5).clamp(80.0, ROWS_TALL);
-        let (chosen, scoped) = draw_files(ui, state, query, keys, tall);
+        let (chosen, scoped) = draw_files(ui, state, Seeker::Files, query, keys, tall);
         return Found {
             ended: chosen,
             refocus: scoped,
@@ -491,7 +475,7 @@ pub(crate) fn draw_matches_of(
         return Found::default();
     }
     state.tick_file_index();
-    let found = offers(ui.ctx(), state, query);
+    let (found, _) = offers(ui.ctx(), state, Seeker::Files, query);
     let offers = found.offers;
     let scope = state.panels.get::<CommandPalette>().scope;
     // ⚠ A scope that finds nothing keeps its list, or the chip that widens it again would go with the rows.

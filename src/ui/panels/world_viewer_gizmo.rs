@@ -1,4 +1,4 @@
-//! The manipulator in the World view: the pointer and the keys handed to `crate::state::workbench`'s tool, the handles
+//! The manipulator in the World view: the pointer handed to `crate::state::workbench`'s tool, the handles
 //! painted over the frame, and the row of tools the Selection section shows.
 //!
 //! ⚠ The handles are painted by egui over the frame's image and by no pass of the renderer, so no light, exposure or
@@ -12,7 +12,7 @@ use crate::state::AppState;
 use crate::ui::accessible_name::named;
 use crate::ui::theme;
 
-/// Hand the frame's pointer and keys over `response` to the manipulator, and turn `camera` by a drag that is not its own; what comes back is whether Escape gave a drag up, whether the pointer is on a handle, and whether the view takes the keys.
+/// Hand the frame's pointer over `response` to the manipulator, and turn `camera` by a drag that is not its own; what comes back is whether Escape gave a drag up and whether the pointer is on a handle.
 pub(super) fn drive(
     ui: &egui::Ui,
     state: &mut AppState,
@@ -20,8 +20,7 @@ pub(super) fn drive(
     screen: &View,
     camera: &mut FlyCamera,
     clean: bool,
-    edits: bool,
-) -> (bool, bool, bool) {
+) -> (bool, bool) {
     state.workbench.maps.world_tool.view = Some([
         screen.origin.x,
         screen.origin.y,
@@ -59,34 +58,7 @@ pub(super) fn drive(
     }
     state.world_tool_hovers(screen, response.hover_pos().map(pixel));
     let on_a_handle = state.workbench.maps.world_tool.hovered.is_some();
-    let over = response.hovered() || response.has_focus();
-    // The tools are on the keys the plan gives them, by where a key sits: 2, 3 and 4.
-    // ⚠ Never while another widget holds the keyboard: a digit typed into a field is that field's.
-    let keyed =
-        response.has_focus() || (response.hovered() && !ui.ctx().egui_wants_keyboard_input());
-    if edits && keyed {
-        let chosen = ui.input(|i| {
-            i.events.iter().find_map(|event| match event {
-                egui::Event::Key {
-                    key,
-                    physical_key,
-                    pressed: true,
-                    repeat: false,
-                    modifiers,
-                } if modifiers.is_none() => match physical_key.unwrap_or(*key) {
-                    egui::Key::Num2 => Some(Mode::Move),
-                    egui::Key::Num3 => Some(Mode::Rotate),
-                    egui::Key::Num4 => Some(Mode::Scale),
-                    _ => None,
-                },
-                _ => None,
-            })
-        });
-        if let Some(mode) = chosen.filter(|_| !state.workbench.maps.world_tool.dragging()) {
-            state.workbench.maps.world_tool.mode = mode;
-        }
-    }
-    (gave_up, on_a_handle, over)
+    (gave_up, on_a_handle)
 }
 
 /// How wide and in what colour a line of `handle` is drawn, lit where the pointer is over it.
@@ -124,8 +96,8 @@ pub(super) fn paint(painter: &egui::Painter, state: &mut AppState, screen: &View
     }
 }
 
-/// The row of tools and what a drag does, as the Selection section shows them; the tool a person chose, where one was.
-pub(super) fn tools(ui: &mut egui::Ui, tool: Mode) -> Option<Mode> {
+/// The row of tools, what a drag does and the keys `keys` says the tools are on, as the Selection section shows them; the tool a person chose, where one was.
+pub(super) fn tools(ui: &mut egui::Ui, tool: Mode, keys: &str) -> Option<Mode> {
     let mut chosen = None;
     ui.horizontal_wrapped(|ui| {
         ui.label(egui::RichText::new(tr!("Tool")).color(theme::TEXT_SECONDARY));
@@ -147,9 +119,15 @@ pub(super) fn tools(ui: &mut egui::Ui, tool: Mode) -> Option<Mode> {
             }
         }
     });
-    ui.label(
-        egui::RichText::new(tr!("Drag a handle in the view to change the object as one step of Undo; with the view clicked, 2, 3 and 4 choose Move, Turn and Scale, and Escape gives a drag up"))
-            .color(theme::TEXT_SECONDARY),
+    let said = |ui: &mut egui::Ui, text: &str| {
+        ui.label(egui::RichText::new(text).color(theme::TEXT_SECONDARY));
+    };
+    said(
+        ui,
+        tr!("Drag a handle in the view to change the object as one step of Undo; Escape gives a drag up"),
     );
+    if !keys.is_empty() {
+        said(ui, &tr!("With the view clicked: {keys}", keys = keys));
+    }
     chosen
 }

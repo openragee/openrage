@@ -6,7 +6,7 @@ use or_world::gizmo::Mode;
 use or_world::pick::Picked;
 
 use super::world_viewer_plain::{warned, Asked};
-use crate::state::workbench::{pose_of_picked, NoWorldEdit};
+use crate::state::workbench::{pose_of_picked, NoWorldEdit, TypedPose};
 use crate::ui::accessible_name::named;
 use crate::ui::commands::{self, Action};
 
@@ -73,13 +73,37 @@ impl Typed {
     }
 }
 
-/// The tools of the manipulator, the fields that move what is picked and the button that deletes it, greyed with the reason where `refused` gives one.
+/// The one change that stands `picked` as `fields` state it: every field typed since they were read, as one step; `None` where none was.
+fn typed_change(fields: &Typed, picked: &Picked) -> Option<Asked> {
+    let stood = Typed::read(picked);
+    let (moved, turned, scaled) = (
+        fields.position != stood.position,
+        fields.turn != stood.turn,
+        fields.scale != stood.scale,
+    );
+    let pose = fields.pose(picked);
+    // ⚠ A change of one part asks for that part alone, so the parts not typed stay as the map file states them to the last bit.
+    match (moved, turned, scaled) {
+        (false, false, false) => None,
+        (true, false, false) => Some(Asked::Move(pose.position)),
+        (_, true, false) => Some(Asked::Turn(pose.position, pose.rotation)),
+        (false, false, true) => Some(Asked::Scale(fields.scale[0], fields.scale[1])),
+        (_, _, true) => Some(Asked::Typed(TypedPose {
+            position: moved.then_some(pose.position),
+            rotation: turned.then_some(pose.rotation),
+            scale: Some((fields.scale[0], fields.scale[1])),
+        })),
+    }
+}
+
+/// The tools of the manipulator with the keys `tool_keys` says they are on, the fields that move what is picked and the button that deletes it, greyed with the reason where `refused` gives one.
 pub(super) fn change(
     ui: &mut egui::Ui,
     picked: &Picked,
     refused: Option<&NoWorldEdit>,
     typed: &mut Option<Typed>,
     tool: Mode,
+    tool_keys: &str,
 ) -> Option<Asked> {
     let read = Typed::read(picked);
     // What is selected is another thing, or stands elsewhere than when the fields were read: an edit or an Undo moved it.
@@ -90,7 +114,7 @@ pub(super) fn change(
     let mut asked = None;
     let mut entered = false;
     ui.add_enabled_ui(refused.is_none(), |ui| {
-        if let Some(mode) = super::world_viewer_gizmo::tools(ui, tool) {
+        if let Some(mode) = super::world_viewer_gizmo::tools(ui, tool, tool_keys) {
             asked = Some(Asked::Tool(mode));
         }
         let mut row = |ui: &mut egui::Ui, label: &str, hint: &str, values: &mut [f32], axes: &[&str], speed: f64| {
@@ -135,14 +159,8 @@ pub(super) fn change(
             asked = Some(Asked::Delete);
         }
     });
-    let stood = Typed::read(picked);
-    if entered && fields.scale != stood.scale {
-        asked = Some(Asked::Scale(fields.scale[0], fields.scale[1]));
-    } else if entered && fields.turn != stood.turn {
-        let pose = fields.pose(picked);
-        asked = Some(Asked::Turn(pose.position, pose.rotation));
-    } else if entered && fields.position != stood.position {
-        asked = Some(Asked::Move(Vec3::from_array(fields.position)));
+    if entered {
+        asked = typed_change(fields, picked).or(asked);
     }
     match refused {
         Some(NoWorldEdit::NoProject) => {
@@ -165,4 +183,81 @@ pub(super) fn change(
         None => {}
     }
     asked
+}
+
+#[cfg(test)]
+mod tests {
+    use or_world::contract::NodeName;
+    use or_world::model::{AssetKey, MapId};
+    use or_world::streaming::Level;
+
+    use super::*;
+
+    fn picked() -> Picked {
+        Picked {
+            node: (1, 0),
+            map: MapId(1),
+            name: NodeName {
+                file: "a.map".to_owned(),
+                place: 0,
+                address: "a.map#0".to_owned(),
+                archetype: 7,
+                archetype_name: None,
+            },
+            model: AssetKey(7),
+            position: Vec3::new(10.0, 20.0, 30.0),
+            rotation: glam::Quat::from_rotation_z(0.3),
+            scale: Vec3::new(1.0, 1.0, 1.0),
+            sphere: [10.0, 20.0, 30.0, 1.0],
+            level: Level::Hd,
+            fade: 1.0,
+            parent: None,
+            distance: 5.0,
+            by: or_world::pick::By::Triangles,
+            twins: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn every_field_typed_before_one_enter_is_asked_as_one_change_and_one_part_alone_as_that_part() {
+        let picked = picked();
+        let read = Typed::read(&picked);
+        assert!(typed_change(&read, &picked).is_none(), "nothing was typed");
+
+        // A place and a scale typed together: one change that holds both, and no turn, which nobody typed.
+        let mut both = read.clone();
+        (both.position, both.scale) = ([11.0, 22.0, 33.0], [2.0, 3.0]);
+        let Some(Asked::Typed(typed)) = typed_change(&both, &picked) else {
+            panic!("a place and a scale typed together are not one change");
+        };
+        assert_eq!(typed.position, Some(Vec3::new(11.0, 22.0, 33.0)));
+        assert_eq!((typed.rotation, typed.scale), (None, Some((2.0, 3.0))));
+
+        // A turn and a scale: the turn typed, and no place.
+        let mut turned = read.clone();
+        (turned.turn, turned.scale) = ([0.0, 0.0, 90.0], [1.0, 4.0]);
+        let Some(Asked::Typed(typed)) = typed_change(&turned, &picked) else {
+            panic!("a turn and a scale typed together are not one change");
+        };
+        let now = typed.rotation.expect("the turn typed");
+        assert!(now.dot(rotation_of([0.0, 0.0, 90.0])).abs() > 1.0 - 1e-6);
+        assert_eq!((typed.position, typed.scale), (None, Some((1.0, 4.0))));
+
+        // One part typed alone asks for that part alone, so the others stay as the file states them.
+        let mut moved = read.clone();
+        moved.position[2] = 31.0;
+        assert!(matches!(typed_change(&moved, &picked), Some(Asked::Move(to)) if to.z == 31.0));
+        let mut scaled = read.clone();
+        scaled.scale[1] = 2.0;
+        assert!(matches!(
+            typed_change(&scaled, &picked),
+            Some(Asked::Scale(across, up)) if (across, up) == (1.0, 2.0)
+        ));
+        let mut place_and_turn = read;
+        (place_and_turn.position[0], place_and_turn.turn[2]) = (12.0, 45.0);
+        assert!(matches!(
+            typed_change(&place_and_turn, &picked),
+            Some(Asked::Turn(to, _)) if to.x == 12.0
+        ));
+    }
 }

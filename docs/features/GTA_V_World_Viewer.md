@@ -18,14 +18,15 @@ one file a world, so a later visit opens at once and reads again only an archive
 time changed. A folder that is no install says why it did not open, with **Settings ▸ Games…**.
 
 The view is flown as GTA VI's is: drag to look, W A S D or Z Q S D to move, E and C up and down,
-Shift faster, and the wheel sets the speed. The corner says what is still loading.
+Shift faster, and the wheel sets the speed. The corner says what is still loading. [The keys](#the-keys)
+says when the view takes a key and which of them are commands.
 
 ## Selecting a thing
 
 A click in the view that is no drag selects the entity drawn under it, and the view draws it in
-a warm tint so that it is told from the rest. **Escape**, with the pointer over the view, lets
-it go; so does a click on the sky or on anything the world does not draw, and the panel then
-says that nothing stands under the click. One thing is selected at a time.
+a warm tint so that it is told from the rest. **Escape**, while the view takes the keys, lets
+it go ([the keys](#the-keys)); so does a click on the sky or on anything the world does not draw,
+and the panel then says that nothing stands under the click. One thing is selected at a time.
 
 The **Selection** section of the panel says what it is: its archetype by name where the install
 holds a model file called by it, and by its hash; its position, rotation and scale; its level of
@@ -49,8 +50,9 @@ The click is answered on the session's thread, against the triangles of the leve
 each model is drawn at, so a click through a gap between the meshes of a model selects what
 stands behind. ⚠ A triangle is met whatever its texture cuts away, so a click on the clear part
 of a leaf or a fence card selects that leaf or fence. ⚠ A thing whose model is not on the device
-yet is not drawn, and is not selected. ⚠ An instance of a grass list has no address: a click that
-meets a blade selects nothing, the ground under the blade included, and the panel says why.
+yet is not drawn, and is not selected. An instance of a grass list has no address, so a click
+passes through a blade and selects what stands behind it, which is mostly the ground under it
+(`a_ray_passes_through_an_instance_the_world_names_none_for_and_meets_what_stands_behind`).
 
 ## Moving and deleting a thing
 
@@ -64,7 +66,11 @@ project's maps and never into the game's files.
 | Position | three numbers, in metres. Enter, or the end of a drag on a number, stands the object there with the turn and the scales its map file states |
 | Turn | three numbers, in degrees about X, Y and Z. Enter, or the end of a drag, turns it so, with the scales its map file states |
 | Scale | two numbers, across (X and Y, which a map file states as one) and up, where 1 is the model's own size. Enter, or the end of a drag, scales it so, where it stands and turned as its map file states |
-| Delete | takes the object out of its map, with each far model that stood for it alone; a far model that still stands for another object stays and counts one fewer |
+| Delete | takes the object out of its map, with each far model that stood for it alone; a far model that still stands for another object stays and counts one fewer. Edit ▸ Delete and its key do the same while the World view or its panel is the panel last clicked |
+
+Several of Position, Turn and Scale typed before one Enter are applied together, as one step of
+Undo that holds each of them
+(`a_place_and_a_scale_typed_before_one_enter_are_one_step_of_undo_that_holds_both`).
 
 - **The first change of a map imports it.** The game's map file becomes a source of the project's
   first maps content, which keeps the game's file as its base, and a toast names the map. The
@@ -106,7 +112,7 @@ one selected.
 | Control | What it does |
 |---|---|
 | Add | a model's name, answered from the game's models as it is typed: the nearest are listed under the field, the arrows choose among them, and Enter, or a click on one, adds it. A model no file of the game names is given by its hash, as `0x` and eight digits |
-| Duplicate, or Ctrl+D in the view | puts a copy of the selected object one metre along X from it, turned and scaled as it is |
+| Duplicate, or its key in the view (Ctrl+D) | puts a copy of the selected object one metre along X from it, turned and scaled as it is |
 
 - **Where it stands.** An added object stands where the middle of the view meets what the world
   draws; where it meets nothing, on the ground under the point ten metres ahead of the camera;
@@ -116,6 +122,12 @@ one selected.
   own size.
 - **It is selected at once**, with the manipulator on it, and is then moved, turned, scaled,
   copied and deleted as any object is.
+- **It is drawn as one the game places**: by the model its archetype names, whose textures are
+  found through that archetype's texture dictionary
+  (`an_added_object_is_drawn_by_the_model_its_archetype_names_as_one_the_game_places_is`). ⚠ A
+  prop of dark painted metal reads near black, as the game's own of that kind do: its colour map
+  is that dark (the smallest level of the bench the shots add is about an eighth of white), and
+  the plain pass draws no specular light over it.
 - **One step of Undo**, drawn at once and written when the project is saved, as a move is.
 - **It goes into a map of the project's own**, the source called by the project file's name and
   `_added` (`city_added.metadata.src` for `city.openrage-proj`), made empty at the first add and
@@ -192,17 +204,39 @@ blue for X, Y and Z, and yellow under the pointer.
   neither drags nor looks around.
 - **Each tool changes its own part.** A move keeps the turn and the scales the map file states, a
   turn keeps its place and its scales, and a scale keeps its place and its turn.
-- The keys are read by where they sit on the keyboard, while the view was clicked or the pointer
-  is over it and no field holds the keyboard, and the Tool row of the Selection section chooses
-  the same
-  (`a_digit_typed_into_a_field_while_the_pointer_is_over_the_view_chooses_no_tool`).
+- The keys of the tools are commands, bound by where a key sits on the keyboard
+  ([the keys](#the-keys)), and the Tool row of the Selection section chooses the same.
 - **A drag whose release the view did not see is given up**: where another screen was drawn when
   the button came up, nothing is applied and the next pointer carries nothing.
 
-⚠ The keys 2, 3 and 4 are read by the view and are no rows of the command table yet: Settings
-does not list them and they cannot be bound again. ⚠ Nothing snaps: there is no grid, no step of
+⚠ Nothing snaps: there is no grid, no step of
 a turn and no drop to the ground. ⚠ A twin a second map file places is not drawn with the drag,
 and stays where it stood after it ([moving and deleting a thing](#moving-and-deleting-a-thing)).
+
+## The keys
+
+The view takes a key while it holds the keyboard, which a click or a drag in it gives it, or while
+the pointer is over it and nothing else holds the keyboard. A field that holds the keyboard (Go
+to, Add, Position, Turn, Scale) takes its own keys: a letter typed there flies no camera and
+chooses no tool
+(`a_letter_typed_into_the_add_field_is_the_fields_and_flies_the_camera_only_once_no_field_holds_the_keyboard`).
+The wheel sets the speed whenever the pointer is over the view.
+
+| Command | Key | Where it is listed |
+|---|---|---|
+| Move tool, Turn tool, Scale tool | 2, 3, 4, by where the key sits | Settings ▸ Keyboard shortcuts, under World |
+| Duplicate the selected object | Ctrl+D | the same |
+| Select nothing in the World view | Escape | the same |
+| Delete… | Delete | Edit; it deletes the selected object while the World view or its panel is the panel last clicked |
+| Undo, Redo | Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y | Edit; they reach the maps' stack on this screen |
+
+Each is bound again in Settings as any command is, in every preset of keys, and the hints of the
+panel name the key in use
+(`a_tool_key_bound_again_chooses_the_tool_and_the_old_key_no_longer_does`,
+`the_copy_is_a_command_on_its_key_and_delete_takes_what_the_world_view_has_selected`). The first
+three rows are read by the view alone, so their keys do nothing on another screen. ⚠ The keys
+that fly, and the Escape that gives a drag up or leaves a clean frame, are no commands and cannot
+be bound again.
 
 ## The panel
 
@@ -211,17 +245,19 @@ title's options, and none of GTA VI's own:
 
 | Section | What it does | Shown when |
 |---|---|---|
-| What stands in the way | the index being read with its progress, or why the world did not open | the world is not open |
+| What stands in the way | the index being read with its progress, or why the world did not open, as a sentence in the language in use with the file and what its reader said after it | the world is not open |
 | Hour | the hour of the day: a map placed for some hours streams inside them, a model its type file states hours for is drawn inside them, the sun stands where the hour puts it, in the south at noon, and the sky, the far lights and what glows by night follow it | the world is open |
 | Go to | puts the camera at `X Y Z` in metres, keeping where it looks, or at a pasted camera line; the camera's own line is shown below to copy | the world is open |
 | Selection | what a click selected, with its buttons, or why nothing is selected ([selecting a thing](#selecting-a-thing)); where the world states an edit store, the fields that move it and the button that deletes it ([moving and deleting a thing](#moving-and-deleting-a-thing)), and the Add field and Duplicate ([adding and copying a thing](#adding-and-copying-a-thing)) | the world names what a pick meets |
-| Options | the title's choices at open: for GTA V the DLC pack the mount stops at, by the name `dlclist.xml` gives it, and the map as the story or as multiplayer has it, the story's where none is chosen. **Open the world with these** opens it again | the title states an option |
+| Options | the title's choices at open: for GTA V the DLC pack the mount stops at, by the name `dlclist.xml` gives it, and the map as the story or as multiplayer has it, the story's where none is chosen. **Open the world with these** opens it again, with the camera where it stood and at the hour it stood at | the title states an option |
 | Streaming | instances in view and draws, models and textures on the device with their megabytes, what is waited for, and how many things placed with no model named and how many instance lists of the maps loaded are not laid out (prop lists, and a grass list that did not read) | the world is open |
 | Weather | the weather the world is looked at under, by the game's own word for it, or its number where a map names a weather no word is known for: a map placed for some weathers streams under them alone. A world opens on a clear day | the world states a weather gate |
 | Could not be read | each reason a map, a model or a texture gave nothing, with how many | something was not read |
 
 A world opened with other options is another world: it has an index of its own, read from the
-install the first time.
+install the first time. A world let go while its index is still read stops at the next archive
+and keeps no file, and a world opened on a kept file another session still reads into waits for
+that one to end, so one file is never built twice at once.
 
 ## What streams
 
@@ -252,6 +288,16 @@ it on the device, and lays out the instances of the last selection the camera se
 - **Models** go to the device from the game's own vertex bytes by their layout: position, normal
   and the first texture coordinate. A mesh that states no normal takes the facing of its
   triangles.
+- **A model drawn into shadows alone is not drawn.** A level of a tree or a bush holds a second
+  model beside the one that is seen: its leaves again under a shadow proxy shader, and a hull of
+  its trunk that binds no texture. Its mask lacks the bit the seen model's has, and such a model
+  is left out
+  (`a_model_its_file_masks_out_of_what_a_camera_sees_is_no_mesh_of_the_level`). Before
+  2026-11-29 it was drawn, and showed as white patches in bushes and on palm trunks. ⚠ What the
+  bit means is measured and stated by no name: of five models of the Legacy install read by a
+  probe that is not in the tree (2026-11-29, at `6d79d9431` with this change), the mask lacked
+  it in 4 of the 4 models that hold a shadow proxy shader and in 0 of the 12 others. A mask of
+  nought is drawn.
 - **Textures** are asked smaller the farther what they draw stands, and read again larger as the
   camera nears. ⚠ No texture of GTA V states its colour space, so a map bound as a surface's
   colour is read as sRGB, as the game's programs read a diffuse map.

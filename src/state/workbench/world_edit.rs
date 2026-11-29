@@ -45,7 +45,81 @@ enum WorldChange {
     Turn(Vec3, Quat),
     /// Scaled across and up, standing and turned as its file states.
     Scale(f32, f32),
+    /// Each part typed anew, the others as its file states them: what several fields typed before one Enter ask for.
+    Typed(TypedPose),
     Delete,
+}
+
+/// The parts of a pose a person typed anew, where several were typed before one Enter.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct TypedPose {
+    pub position: Option<Vec3>,
+    pub rotation: Option<Quat>,
+    /// Across and up.
+    pub scale: Option<(f32, f32)>,
+}
+
+impl TypedPose {
+    /// The changes that state each typed part of `picked` and no other, in the order they are applied.
+    // ⚠ Never one pose stated whole: a turn or a scale nobody typed would then be written as it reads back from what is drawn,
+    // which is another number in its last bits than the one the map file states.
+    // ⚠ The scale first: it is the part a value is refused for, and a part applied before a refusal stays applied.
+    fn parts(&self, picked: &Picked) -> Vec<WorldChange> {
+        let scaled = self
+            .scale
+            .map(|(across, up)| WorldChange::Scale(across, up));
+        let stood = match (self.position, self.rotation) {
+            (position, Some(turned)) => Some(WorldChange::Turn(
+                position.unwrap_or(picked.position),
+                turned,
+            )),
+            (Some(position), None) => Some(WorldChange::Move(position)),
+            (None, None) => None,
+        };
+        scaled.into_iter().chain(stood).collect()
+    }
+}
+
+/// The envelope that makes the one change `part` of the entity `at` names; none for a change of several parts, which is made part by part.
+fn envelope_of(
+    part: WorldChange,
+    at: &or_world_gta5::Addressed,
+    archetype: u64,
+    guard: or_world::contract::Guard,
+) -> Option<or_world::contract::Envelope> {
+    Some(match part {
+        WorldChange::Move(to) => store::move_to(at, archetype, to.to_array(), guard),
+        WorldChange::Turn(to, turned) => {
+            store::turn_to(at, archetype, to.to_array(), turned.to_array(), guard)
+        }
+        WorldChange::Scale(scale_xy, scale_z) => {
+            store::scale_to(at, archetype, scale_xy, scale_z, guard)
+        }
+        WorldChange::Delete => store::delete(at, archetype, guard),
+        WorldChange::Typed(_) => return None,
+    })
+}
+
+/// `first` and then `then` as one apply: the operations of both in order, what takes them back the last first, and each map as it stands after both.
+fn joined(first: store::Stepped, then: store::Stepped) -> store::Stepped {
+    let mut bodies = then.bodies;
+    for shown in first.bodies {
+        if !bodies.iter().any(|later| later.map == shown.map) {
+            bodies.push(shown);
+        }
+    }
+    store::Stepped {
+        applied: then.applied,
+        operations: (first.operations.into_iter())
+            .chain(then.operations)
+            .collect(),
+        undo: then.undo.into_iter().chain(first.undo).collect(),
+        // The first part is the one that imports a map of the game, and says so.
+        record: first.record.or(then.record),
+        notes: first.notes.into_iter().chain(then.notes).collect(),
+        bodies,
+        added: None,
+    }
 }
 
 /// The pose `picked` stands at, as an edit states one.
@@ -110,6 +184,11 @@ impl AppState {
         self.edit_world_selection(WorldChange::Scale(scale_xy, scale_z));
     }
 
+    /// Stand, turn and scale what the World screen has selected as `typed` states each, as one step of Undo.
+    pub fn place_world_selection(&mut self, typed: TypedPose) {
+        self.edit_world_selection(WorldChange::Typed(typed));
+    }
+
     /// Take what the World screen has selected out of its map with the far models that stood for it alone, as one step of Undo.
     pub fn delete_world_selection(&mut self) {
         self.edit_world_selection(WorldChange::Delete);
@@ -147,6 +226,10 @@ impl AppState {
                 "An object inside an interior is placed by the interior's type file, which the World screen does not change yet"
             ));
         }
+        let parts = match change {
+            WorldChange::Typed(typed) => typed.parts(&picked),
+            one => vec![one],
+        };
         let done = (|| {
             let world = World::of(&*install, &index)?;
             let project = store::Project::of(&project, self.project_carried.container.clone())?;
@@ -154,30 +237,37 @@ impl AppState {
             let maps = &mut self.workbench.maps;
             let open = maps.sessions.open(&folder).map_err(EditError::Refused)?;
             let address = Address(at.file.clone());
-            let guard = store::guard_in(&world, &maps.world_kept, &mut open.session, &address);
             let archetype = picked.name.archetype;
-            let envelope = match change {
-                WorldChange::Move(to) => store::move_to(&at, archetype, to.to_array(), guard),
-                WorldChange::Turn(to, turned) => {
-                    store::turn_to(&at, archetype, to.to_array(), turned.to_array(), guard)
+            // What the parts applied came to, and why a later part was refused where one was.
+            let (mut whole, mut late) = (None::<store::Stepped>, None);
+            for part in &parts {
+                // ⚠ A guard a part: the part before it changed what the store holds of the map.
+                let guard = store::guard_in(&world, &maps.world_kept, &mut open.session, &address);
+                let Some(envelope) = envelope_of(*part, &at, archetype, guard) else {
+                    continue;
+                };
+                let kept = &mut maps.world_kept;
+                match store::apply_in(&world, &project, kept, &mut open.session, &envelope) {
+                    Ok(stepped) => {
+                        open.named(stepped.operations.iter().map(Operation::source));
+                        whole = Some(match whole.take() {
+                            Some(first) => joined(first, stepped),
+                            None => stepped,
+                        });
+                    }
+                    Err(refused) if whole.is_some() => {
+                        late = Some(refused);
+                        break;
+                    }
+                    Err(refused) => return Err(refused),
                 }
-                WorldChange::Scale(scale_xy, scale_z) => {
-                    store::scale_to(&at, archetype, scale_xy, scale_z, guard)
-                }
-                WorldChange::Delete => store::delete(&at, archetype, guard),
-            };
-            let stepped = store::apply_in(
-                &world,
-                &project,
-                &mut maps.world_kept,
-                &mut open.session,
-                &envelope,
-            )?;
-            open.named(stepped.operations.iter().map(Operation::source));
-            Ok::<_, EditError>((stepped, folder))
+            }
+            Ok::<_, EditError>((whole, folder, late))
         })();
-        let (stepped, folder) = match done {
-            Ok(done) => done,
+        let (stepped, folder, late) = match done {
+            // A change of no part changes nothing, and says nothing.
+            Ok((None, ..)) => return,
+            Ok((Some(stepped), folder, late)) => (stepped, folder, late),
             Err(EditError::Stale(Address(file))) => {
                 return self.show_error_toast(tr!(
                     "{file} changed since this object was selected, so nothing was changed: click the object again",
@@ -192,6 +282,14 @@ impl AppState {
         let label = match change {
             WorldChange::Move(_) | WorldChange::Turn(..) => tr!("Moved {name}", name = name),
             WorldChange::Scale(..) => tr!("Scaled {name}", name = name),
+            // A part refused after the scale was applied leaves the scale alone done.
+            WorldChange::Typed(typed) if typed.scale.is_none() || late.is_some() => {
+                match typed.scale {
+                    Some(_) => tr!("Scaled {name}", name = name),
+                    None => tr!("Moved {name}", name = name),
+                }
+            }
+            WorldChange::Typed(_) => tr!("Moved and scaled {name}", name = name),
             WorldChange::Delete => {
                 let told = stepped
                     .record
@@ -239,6 +337,9 @@ impl AppState {
             redo: stepped.operations,
         });
         self.show_toast(label);
+        if let Some(refused) = late {
+            self.show_error_toast(refused.to_string());
+        }
         let bodies = stepped.bodies.into_iter().map(laid).collect();
         self.show_in_the_world(bodies, change != WorldChange::Delete);
     }

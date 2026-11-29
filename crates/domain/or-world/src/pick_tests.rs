@@ -137,6 +137,26 @@ fn a_ray_meets_the_nearer_of_two_instances_by_the_triangles_of_their_model() {
 }
 
 #[test]
+fn a_ray_passes_through_an_instance_the_world_names_none_for_and_meets_what_stands_behind() {
+    let opened = open();
+    let (_, selected) = opened.seen_from(fake::NEAR_EYE);
+    let cube = opened.shape(fake::CUBE);
+    let shaped = |_| Shaped::Mesh(&cube);
+    let (west, east) = (opened.node(fake::NEAR, 0), opened.node(fake::NEAR, 1));
+    let along = ray([30.0, 0.0, 0.0], [-1.0, 0.0, 0.0]);
+    // The nearer of the two is an instance of a list, which has no address: the one behind it is met, where it stands.
+    let behind = pick_named(&along, &selected.instances, shaped, |node| node != east)
+        .expect("the ray runs on to the one behind");
+    assert_eq!((behind.node, behind.by), (west, By::Triangles));
+    assert!((behind.distance - 39.5).abs() < 1e-4, "{}", behind.distance);
+    // With nothing named along the ray, nothing is met.
+    assert_eq!(
+        pick_named(&along, &selected.instances, shaped, |_| false),
+        None
+    );
+}
+
+#[test]
 fn a_ray_through_a_gap_between_two_meshes_of_a_model_meets_what_stands_behind() {
     let opened = open();
     let (_, selected) = opened.seen_from(fake::NEAR_EYE);

@@ -29,6 +29,8 @@ pub enum Target {
     Garments(Vec<String>),
     /// A texture a document's Textures list names, which may lie in another document.
     Texture { doc: DocumentId, name: String },
+    /// What the World view has selected.
+    WorldObject,
 }
 
 /// The result list a hit is a row of.
@@ -108,6 +110,9 @@ pub fn selection(state: &AppState) -> Result<Target, &'static str> {
             let id = (state.selection.selected(doc))
                 .ok_or("Select an effect or a rule in the Outline first")?;
             Ok(Target::Particle { doc, id })
+        }
+        Some(ids::WORLD_VIEW | ids::WORLD) => {
+            super::world::selected(state).map(|()| Target::WorldObject)
         }
         Some(ids::WARDROBE) => match state.picked_garments() {
             garments if garments.is_empty() => Err(tr!("Select a garment in the Wardrobe first")),

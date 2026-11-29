@@ -17869,9 +17869,6 @@ msgstr "Это тело открыто из своей строки в дере�
 msgid "Selection"
 msgstr "Выделение"
 
-msgid "Click a thing in the view to select it; Escape lets it go"
-msgstr "Щёлкните по объекту в окне просмотра, чтобы выделить его; Escape снимает выделение"
-
 msgid "Nothing the world draws stands under the click"
 msgstr "Под щелчком нет ничего, что рисует мир"
 
@@ -19090,9 +19087,6 @@ msgstr "Открывает его карту на экране «Карта» и
 msgid "Scaled {name}"
 msgstr "Изменён масштаб {name}"
 
-msgid "Drag a handle in the view to change the object as one step of Undo; with the view clicked, 2, 3 and 4 choose Move, Turn and Scale, and Escape gives a drag up"
-msgstr "Перетащите маркер в окне просмотра, чтобы изменить объект одним шагом отмены; после щелчка по окну клавиши 2, 3 и 4 выбирают «Переместить», «Повернуть» и «Масштаб», а Esc отменяет перетаскивание"
-
 msgid "How large the object is, across and up, where 1 is the model's own size: Enter scales it so, as one step of Undo"
 msgstr "Размер объекта, в ширину и в высоту, где 1 — собственный размер модели: Enter задаёт этот масштаб одним шагом отмены"
 
@@ -19288,11 +19282,89 @@ msgstr "Модель, которая добавляется там, где це�
 msgid "No model of the game is called that"
 msgstr "Ни одна модель игры так не называется"
 
-msgid "Puts a copy of the object beside it, in the project's map of added objects, as one step of Undo (Ctrl+D in the view)"
-msgstr "Ставит копию объекта рядом с ним, в карту добавленных объектов проекта, одним шагом отмены (Ctrl+D в виде)"
-
 msgid "Waiting for where the centre of the view meets the world…"
 msgstr "Ожидание места, где центр вида встречает мир…"
 
 msgid "An added object goes into a map of the project's own, which a build for a FiveM server ships in a resource its manifest declares a map"
 msgstr "Добавленный объект попадает в собственную карту проекта, которую сборка для сервера FiveM включает в ресурс, чей манифест объявляет его картой"
+
+msgid "Drag a handle in the view to change the object as one step of Undo; Escape gives a drag up"
+msgstr "Перетащите маркер в окне просмотра, чтобы изменить объект одним шагом отмены; Esc отменяет перетаскивание"
+
+msgid "With the view clicked: {keys}"
+msgstr "После щелчка по окну просмотра: {keys}"
+
+msgid "Puts a copy of the object beside it, in the project's map of added objects, as one step of Undo"
+msgstr "Ставит копию объекта рядом с ним, в карту добавленных объектов проекта, одним шагом отмены"
+
+msgid "Click a thing in the view to select it"
+msgstr "Щёлкните по объекту в окне просмотра, чтобы выделить его"
+
+msgid "Click a thing in the view to select it; {key} lets it go"
+msgstr "Щёлкните по объекту в окне просмотра, чтобы выделить его; {key} снимает выделение"
+
+msgid "Show the World screen of a game whose world can be changed first"
+msgstr "Сначала откройте экран «Мир» игры, мир которой можно изменять"
+
+msgid "Click an object in the World view first"
+msgstr "Сначала щёлкните по объекту в окне просмотра мира"
+
+msgid "Move tool"
+msgstr "Инструмент «Переместить»"
+
+msgid "Turn tool"
+msgstr "Инструмент «Повернуть»"
+
+msgid "Scale tool"
+msgstr "Инструмент «Масштаб»"
+
+msgid "A drag of the manipulator in the World view moves the selected object"
+msgstr "Перетаскивание манипулятора в окне просмотра мира перемещает выделенный объект"
+
+msgid "A drag of the manipulator in the World view turns the selected object"
+msgstr "Перетаскивание манипулятора в окне просмотра мира поворачивает выделенный объект"
+
+msgid "A drag of the manipulator in the World view scales the selected object"
+msgstr "Перетаскивание манипулятора в окне просмотра мира масштабирует выделенный объект"
+
+msgid "Duplicate the selected object"
+msgstr "Дублировать выделенный объект"
+
+msgid "Put a copy of the object selected in the World view beside it, in the project's map of added objects"
+msgstr "Ставит копию объекта, выделенного в окне просмотра мира, рядом с ним, в карту добавленных объектов проекта"
+
+msgid "Select nothing in the World view"
+msgstr "Снять выделение в окне просмотра мира"
+
+msgid "Let go of the object selected in the World view"
+msgstr "Снимает выделение с объекта в окне просмотра мира"
+
+msgid "Moved and scaled {name}"
+msgstr "Перемещён и изменён масштаб {name}"
+
+msgid "This build opens no world of that game"
+msgstr "Эта сборка не открывает мир этой игры"
+
+msgid "An option chosen for the world is none its game takes"
+msgstr "Выбранный для мира параметр игра не принимает"
+
+msgid "A file of the world could not be read"
+msgstr "Не удалось прочитать файл мира"
+
+msgid "A file of the world does not read"
+msgstr "Файл мира не читается"
+
+msgid "The rows of the world's index do not link"
+msgstr "Строки индекса мира не связываются"
+
+msgid "The kept index of the world does not read"
+msgstr "Сохранённый индекс мира не читается"
+
+msgid "The map is no row of the world's index"
+msgstr "Карты нет среди строк индекса мира"
+
+msgid "The world does not state what was asked of it"
+msgstr "Мир не содержит того, что у него запрошено"
+
+msgid "The opening was cancelled"
+msgstr "Открытие отменено"

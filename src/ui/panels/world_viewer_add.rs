@@ -17,13 +17,14 @@ pub(super) fn row_text((hash, name): &Suggested) -> String {
     }
 }
 
-/// The Add row: the field, the models `listed` under it, and Duplicate for what is `picked`; greyed with the reason where `refused` gives one.
+/// The Add row: the field, the models `listed` under it, and Duplicate for what is `picked` with the key `copy_key` says it is on; greyed with the reason where `refused` gives one.
 pub(super) fn add(
     ui: &mut egui::Ui,
     add: &mut WorldAdd,
     listed: &[Suggested],
     refused: Option<&str>,
     picked: bool,
+    copy_key: Option<&str>,
 ) -> Option<Asked> {
     let mut asked = None;
     add.chosen = add.chosen.min(listed.len().saturating_sub(1));
@@ -72,11 +73,16 @@ pub(super) fn add(
                     .color(theme::TEXT_SECONDARY),
             );
         }
+        let hover = tr!(
+            "Puts a copy of the object beside it, in the project's map of added objects, as one step of Undo"
+        );
+        let hover = match copy_key {
+            Some(key) => format!("{hover} ({key})"),
+            None => hover.to_string(),
+        };
         let copy = ui
             .add_enabled(picked, egui::Button::new(tr!("Duplicate")))
-            .on_hover_text(tr!(
-                "Puts a copy of the object beside it, in the project's map of added objects, as one step of Undo (Ctrl+D in the view)"
-            ));
+            .on_hover_text(hover);
         if copy.clicked() {
             asked = Some(Asked::Duplicate);
         }
@@ -121,7 +127,7 @@ mod tests {
         };
         let mut asked = None;
         let _ = ctx.run_ui(input, |ui| {
-            asked = add(ui, adding, listed, None, false);
+            asked = add(ui, adding, listed, None, false, None);
         });
         asked
     }

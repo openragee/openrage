@@ -17702,9 +17702,6 @@ msgstr "Este corpo foi aberto a partir da sua linha na árvore de um archive do 
 msgid "Selection"
 msgstr "Seleção"
 
-msgid "Click a thing in the view to select it; Escape lets it go"
-msgstr "Clique em algo na vista para selecioná-lo; Escape o solta"
-
 msgid "Nothing the world draws stands under the click"
 msgstr "Nada do que o mundo desenha está sob o clique"
 
@@ -18911,9 +18908,6 @@ msgstr "Abre o mapa dele na tela Mapa, com ele selecionado lá"
 msgid "Scaled {name}"
 msgstr "{name} redimensionado"
 
-msgid "Drag a handle in the view to change the object as one step of Undo; with the view clicked, 2, 3 and 4 choose Move, Turn and Scale, and Escape gives a drag up"
-msgstr "Arraste uma alça na vista para alterar o objeto como um só passo de Anular; com a vista clicada, 2, 3 e 4 escolhem Mover, Girar e Escala, e Esc abandona um arrasto"
-
 msgid "How large the object is, across and up, where 1 is the model's own size: Enter scales it so, as one step of Undo"
 msgstr "O tamanho do objeto, na largura e na altura, em que 1 é o tamanho próprio do modelo: Enter redimensiona-o assim, como um só passo de Anular"
 
@@ -19101,11 +19095,89 @@ msgstr "O modelo a adicionar onde o centro da vista encontra o mundo: as setas e
 msgid "No model of the game is called that"
 msgstr "Nenhum modelo do jogo tem esse nome"
 
-msgid "Puts a copy of the object beside it, in the project's map of added objects, as one step of Undo (Ctrl+D in the view)"
-msgstr "Põe uma cópia do objeto ao lado dele, no mapa de objetos adicionados do projeto, como um só passo de Anular (Ctrl+D na vista)"
-
 msgid "Waiting for where the centre of the view meets the world…"
 msgstr "A aguardar onde o centro da vista encontra o mundo…"
 
 msgid "An added object goes into a map of the project's own, which a build for a FiveM server ships in a resource its manifest declares a map"
 msgstr "Um objeto adicionado vai para um mapa próprio do projeto, que uma compilação para um servidor FiveM inclui num recurso cujo manifesto o declara como mapa"
+
+msgid "Drag a handle in the view to change the object as one step of Undo; Escape gives a drag up"
+msgstr "Arraste uma alça na vista para alterar o objeto como um só passo de Anular; Esc abandona um arrasto"
+
+msgid "With the view clicked: {keys}"
+msgstr "Com a vista clicada: {keys}"
+
+msgid "Puts a copy of the object beside it, in the project's map of added objects, as one step of Undo"
+msgstr "Põe uma cópia do objeto ao lado dele, no mapa de objetos adicionados do projeto, como um só passo de Anular"
+
+msgid "Click a thing in the view to select it"
+msgstr "Clique em algo na vista para selecioná-lo"
+
+msgid "Click a thing in the view to select it; {key} lets it go"
+msgstr "Clique em algo na vista para selecioná-lo; {key} o solta"
+
+msgid "Show the World screen of a game whose world can be changed first"
+msgstr "Mostre primeiro a tela Mundo de um jogo cujo mundo possa ser alterado"
+
+msgid "Click an object in the World view first"
+msgstr "Clique primeiro em um objeto na vista do Mundo"
+
+msgid "Move tool"
+msgstr "Ferramenta Mover"
+
+msgid "Turn tool"
+msgstr "Ferramenta Girar"
+
+msgid "Scale tool"
+msgstr "Ferramenta Escala"
+
+msgid "A drag of the manipulator in the World view moves the selected object"
+msgstr "Um arrasto do manipulador na vista do Mundo move o objeto selecionado"
+
+msgid "A drag of the manipulator in the World view turns the selected object"
+msgstr "Um arrasto do manipulador na vista do Mundo gira o objeto selecionado"
+
+msgid "A drag of the manipulator in the World view scales the selected object"
+msgstr "Um arrasto do manipulador na vista do Mundo redimensiona o objeto selecionado"
+
+msgid "Duplicate the selected object"
+msgstr "Duplicar o objeto selecionado"
+
+msgid "Put a copy of the object selected in the World view beside it, in the project's map of added objects"
+msgstr "Põe uma cópia do objeto selecionado na vista do Mundo ao lado dele, no mapa de objetos adicionados do projeto"
+
+msgid "Select nothing in the World view"
+msgstr "Não selecionar nada na vista do Mundo"
+
+msgid "Let go of the object selected in the World view"
+msgstr "Solta o objeto selecionado na vista do Mundo"
+
+msgid "Moved and scaled {name}"
+msgstr "{name} movido e redimensionado"
+
+msgid "This build opens no world of that game"
+msgstr "Esta versão não abre nenhum mundo desse jogo"
+
+msgid "An option chosen for the world is none its game takes"
+msgstr "Uma opção escolhida para o mundo não é das que o jogo aceita"
+
+msgid "A file of the world could not be read"
+msgstr "Não foi possível ler um arquivo do mundo"
+
+msgid "A file of the world does not read"
+msgstr "Um arquivo do mundo não pode ser lido"
+
+msgid "The rows of the world's index do not link"
+msgstr "As linhas do índice do mundo não se ligam"
+
+msgid "The kept index of the world does not read"
+msgstr "O índice guardado do mundo não pode ser lido"
+
+msgid "The map is no row of the world's index"
+msgstr "O mapa não é nenhuma linha do índice do mundo"
+
+msgid "The world does not state what was asked of it"
+msgstr "O mundo não indica o que lhe foi pedido"
+
+msgid "The opening was cancelled"
+msgstr "A abertura foi cancelada"

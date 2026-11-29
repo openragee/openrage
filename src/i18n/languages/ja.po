@@ -17702,9 +17702,6 @@ msgstr "この本体は GTA VI アーカイブのツリーの行から開かれ�
 msgid "Selection"
 msgstr "選択"
 
-msgid "Click a thing in the view to select it; Escape lets it go"
-msgstr "ビュー内のものをクリックして選択します。Escape で選択を解除します"
-
 msgid "Nothing the world draws stands under the click"
 msgstr "クリックした場所には、ワールドが描画するものがありません"
 
@@ -18911,9 +18908,6 @@ msgstr "そのマップをマップ画面で開き、そこで選択します"
 msgid "Scaled {name}"
 msgstr "{name} をスケールしました"
 
-msgid "Drag a handle in the view to change the object as one step of Undo; with the view clicked, 2, 3 and 4 choose Move, Turn and Scale, and Escape gives a drag up"
-msgstr "ビュー内のハンドルをドラッグするとオブジェクトを変更でき、元に戻すの 1 ステップになります。ビューをクリックした状態では 2、3、4 で移動、回転、スケールを選び、Esc でドラッグを取り消します"
-
 msgid "How large the object is, across and up, where 1 is the model's own size: Enter scales it so, as one step of Undo"
 msgstr "オブジェクトの大きさ (横方向と上方向、1 がモデル本来の大きさ): Enter でその大きさにし、元に戻すの 1 ステップになります"
 
@@ -19101,11 +19095,89 @@ msgstr "ビューの中心がワールドと交わる位置に追加するモデ
 msgid "No model of the game is called that"
 msgstr "その名前のモデルはゲームにありません"
 
-msgid "Puts a copy of the object beside it, in the project's map of added objects, as one step of Undo (Ctrl+D in the view)"
-msgstr "オブジェクトのコピーをその隣に、プロジェクトの追加オブジェクト用マップへ置きます (元に戻すの 1 ステップ、ビューで Ctrl+D)"
-
 msgid "Waiting for where the centre of the view meets the world…"
 msgstr "ビューの中心がワールドと交わる位置を待っています…"
 
 msgid "An added object goes into a map of the project's own, which a build for a FiveM server ships in a resource its manifest declares a map"
 msgstr "追加したオブジェクトはプロジェクト独自のマップに入り、FiveM サーバー向けのビルドが、マニフェストでマップと宣言されたリソースに同梱します"
+
+msgid "Drag a handle in the view to change the object as one step of Undo; Escape gives a drag up"
+msgstr "ビュー内のハンドルをドラッグするとオブジェクトを変更でき、元に戻すの 1 ステップになります。Esc でドラッグを取り消します"
+
+msgid "With the view clicked: {keys}"
+msgstr "ビューをクリックした状態で: {keys}"
+
+msgid "Puts a copy of the object beside it, in the project's map of added objects, as one step of Undo"
+msgstr "オブジェクトのコピーをその隣に、プロジェクトの追加オブジェクト用マップへ置きます。元に戻すの 1 ステップになります"
+
+msgid "Click a thing in the view to select it"
+msgstr "ビュー内のものをクリックして選択します"
+
+msgid "Click a thing in the view to select it; {key} lets it go"
+msgstr "ビュー内のものをクリックして選択します。{key} で選択を解除します"
+
+msgid "Show the World screen of a game whose world can be changed first"
+msgstr "先に、ワールドを変更できるゲームのワールド画面を表示してください"
+
+msgid "Click an object in the World view first"
+msgstr "先にワールドビューでオブジェクトをクリックしてください"
+
+msgid "Move tool"
+msgstr "移動ツール"
+
+msgid "Turn tool"
+msgstr "回転ツール"
+
+msgid "Scale tool"
+msgstr "スケールツール"
+
+msgid "A drag of the manipulator in the World view moves the selected object"
+msgstr "ワールドビューでマニピュレーターをドラッグすると、選択したオブジェクトが移動します"
+
+msgid "A drag of the manipulator in the World view turns the selected object"
+msgstr "ワールドビューでマニピュレーターをドラッグすると、選択したオブジェクトが回転します"
+
+msgid "A drag of the manipulator in the World view scales the selected object"
+msgstr "ワールドビューでマニピュレーターをドラッグすると、選択したオブジェクトがスケールされます"
+
+msgid "Duplicate the selected object"
+msgstr "選択したオブジェクトを複製"
+
+msgid "Put a copy of the object selected in the World view beside it, in the project's map of added objects"
+msgstr "ワールドビューで選択したオブジェクトのコピーをその隣に、プロジェクトの追加オブジェクト用マップへ置きます"
+
+msgid "Select nothing in the World view"
+msgstr "ワールドビューの選択を解除"
+
+msgid "Let go of the object selected in the World view"
+msgstr "ワールドビューで選択したオブジェクトの選択を解除します"
+
+msgid "Moved and scaled {name}"
+msgstr "{name} を移動してスケールしました"
+
+msgid "This build opens no world of that game"
+msgstr "このビルドはそのゲームのワールドを開けません"
+
+msgid "An option chosen for the world is none its game takes"
+msgstr "ワールドに選んだオプションは、そのゲームが受け付けるものではありません"
+
+msgid "A file of the world could not be read"
+msgstr "ワールドのファイルを読み取れませんでした"
+
+msgid "A file of the world does not read"
+msgstr "ワールドのファイルを読み取れません"
+
+msgid "The rows of the world's index do not link"
+msgstr "ワールドのインデックスの行がつながりません"
+
+msgid "The kept index of the world does not read"
+msgstr "保存されているワールドのインデックスを読み取れません"
+
+msgid "The map is no row of the world's index"
+msgstr "このマップはワールドのインデックスの行にありません"
+
+msgid "The world does not state what was asked of it"
+msgstr "ワールドは求められた内容を示していません"
+
+msgid "The opening was cancelled"
+msgstr "開く処理はキャンセルされました"

@@ -56,6 +56,40 @@ pub enum WorldError {
     Cancelled,
 }
 
+impl WorldError {
+    /// Why, as a sentence the catalogs hold; what the error names beside it is [`Self::detail`].
+    pub fn sentence(&self) -> Sentence {
+        match self {
+            Self::NotItsGame(_) => crate::sentence!("This build opens no world of that game"),
+            Self::Option(_) => {
+                crate::sentence!("An option chosen for the world is none its game takes")
+            }
+            Self::Io { .. } => crate::sentence!("A file of the world could not be read"),
+            Self::Unread { .. } => crate::sentence!("A file of the world does not read"),
+            Self::Index(_) => crate::sentence!("The rows of the world's index do not link"),
+            Self::Section(_) => crate::sentence!("The kept index of the world does not read"),
+            Self::NoSuchMap(_) => crate::sentence!("The map is no row of the world's index"),
+            Self::Lacks(_) => crate::sentence!("The world does not state what was asked of it"),
+            Self::Cancelled => crate::sentence!("The opening was cancelled"),
+        }
+    }
+
+    /// What the error names that its sentence does not, in the title's own words: a file and what its reader said; empty where the sentence says it all.
+    pub fn detail(&self) -> String {
+        match self {
+            Self::NotItsGame(game) => (*game).to_owned(),
+            Self::Option(option) => format!("{option:?}"),
+            Self::Io { what, source } => format!("{what}: {source}"),
+            Self::Unread { what, why } => format!("{what}: {why}"),
+            Self::Index(fault) => fault.to_string(),
+            Self::Section(fault) => fault.to_string(),
+            Self::NoSuchMap(map) => format!("{map:?}"),
+            Self::Lacks(what) => (*what).to_owned(),
+            Self::Cancelled => String::new(),
+        }
+    }
+}
+
 /// A folder or an archive read above the install, which nothing writes to.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Layer {

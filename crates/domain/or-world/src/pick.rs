@@ -5,6 +5,8 @@
 //! ⚠ A model in hand is found by its own box and never by its instance's sphere: a title may
 //! state a sphere about where the instance stands, which does not hold a model drawn off its origin.
 
+use std::collections::HashMap;
+
 use glam::{Affine3A, Quat, Vec3, Vec3A};
 
 use crate::contract::{NodeName, WorldError};
@@ -219,6 +221,18 @@ pub fn pick<'a>(
     instances: &Instances,
     shaped: impl Fn(AssetKey) -> Shaped<'a>,
 ) -> Option<Met> {
+    pick_named(ray, instances, shaped, |_| true)
+}
+
+/// [`pick`] among the instances whose node `named` says the world names: one it names none for, an instance of a list, is passed through, so what stands behind it is met.
+pub fn pick_named<'a>(
+    ray: &Ray,
+    instances: &Instances,
+    shaped: impl Fn(AssetKey) -> Shaped<'a>,
+    named: impl Fn(NodeId) -> bool,
+) -> Option<Met> {
+    // Asked once a node: a list lays out thousands of instances of one.
+    let mut asked: HashMap<NodeId, bool> = HashMap::new();
     let mut near: Vec<Near<'_>> = Vec::new();
     for at in 0..instances.len() {
         // An instance wholly faded out draws nothing.
@@ -273,7 +287,9 @@ pub fn pick<'a>(
             }
         };
         let Some((distance, by)) = met else { continue };
-        if best.is_none_or(|best| distance < best.distance) {
+        if best.is_none_or(|best| distance < best.distance)
+            && *(asked.entry(instances.node[at])).or_insert_with(|| named(instances.node[at]))
+        {
             best = Some(Met {
                 at,
                 node: instances.node[at],

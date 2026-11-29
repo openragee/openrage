@@ -1,7 +1,7 @@
 //! Cut, Copy, Paste and Delete act on what was clicked, else on what the
 //! focused panel has selected: the rows of the Files tree or of the Files view
 //! in the centre, the records ticked in a metadata file's form, or for Delete
-//! an effect or a rule in a particle file's outline.
+//! an effect or a rule in a particle file's outline, or the object the World view has selected.
 
 use super::table::On;
 use super::target::{self, Target};
@@ -56,6 +56,7 @@ fn can_delete(state: &AppState, target: &Target) -> Result<(), &'static str> {
             "Several rows cannot be deleted at once yet: select one"
         )),
         Target::Garments(garments) => super::wardrobe::can_remove_garments(state, garments),
+        Target::WorldObject => super::world::selected(state),
         _ => chosen(state, target),
     }
 }
@@ -106,6 +107,8 @@ fn delete(state: &mut AppState, target: &Target) {
         }
         &Target::Particle { doc, id } => hierarchy::delete_particle_row(state, doc, id),
         Target::Garments(garments) => state.remove_garments(garments.clone()),
+        // Why a project refuses the change is said by the edit itself.
+        Target::WorldObject => state.delete_world_selection(),
         _ => {}
     }
 }

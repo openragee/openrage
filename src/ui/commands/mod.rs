@@ -23,6 +23,7 @@ mod tools_and_help;
 mod undo;
 mod wardrobe;
 mod weapons;
+mod world;
 
 use std::path::{Path, PathBuf};
 

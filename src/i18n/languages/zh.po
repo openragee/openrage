@@ -17702,9 +17702,6 @@ msgstr "此主体是从 GTA VI 归档树中的行打开的：“保存”会把�
 msgid "Selection"
 msgstr "选择"
 
-msgid "Click a thing in the view to select it; Escape lets it go"
-msgstr "在视图中单击某个物体以选中它；按 Escape 取消选择"
-
 msgid "Nothing the world draws stands under the click"
 msgstr "单击处没有世界绘制的任何东西"
 
@@ -18911,9 +18908,6 @@ msgstr "在“地图”界面中打开它所在的地图，并在其中选中它
 msgid "Scaled {name}"
 msgstr "已缩放 {name}"
 
-msgid "Drag a handle in the view to change the object as one step of Undo; with the view clicked, 2, 3 and 4 choose Move, Turn and Scale, and Escape gives a drag up"
-msgstr "在视图中拖动控制柄以更改对象，作为撤销的一步；点击视图后，按 2、3、4 选择移动、旋转和缩放，按 Esc 放弃拖动"
-
 msgid "How large the object is, across and up, where 1 is the model's own size: Enter scales it so, as one step of Undo"
 msgstr "对象的大小（横向和纵向，1 为模型自身大小）：按 Enter 将其缩放到该大小，作为撤销的一步"
 
@@ -19101,11 +19095,89 @@ msgstr "要添加到视图中心与世界相交处的模型：方向键在列出
 msgid "No model of the game is called that"
 msgstr "游戏中没有叫这个名称的模型"
 
-msgid "Puts a copy of the object beside it, in the project's map of added objects, as one step of Undo (Ctrl+D in the view)"
-msgstr "在对象旁边放置它的副本，放入项目的添加对象地图，作为撤销的一步（在视图中按 Ctrl+D）"
-
 msgid "Waiting for where the centre of the view meets the world…"
 msgstr "正在等待视图中心与世界相交的位置…"
 
 msgid "An added object goes into a map of the project's own, which a build for a FiveM server ships in a resource its manifest declares a map"
 msgstr "添加的对象会放入项目自有的地图，面向 FiveM 服务器的构建会将该地图放入清单声明为地图的资源中"
+
+msgid "Drag a handle in the view to change the object as one step of Undo; Escape gives a drag up"
+msgstr "在视图中拖动控制柄以更改对象，作为撤销的一步；按 Esc 放弃拖动"
+
+msgid "With the view clicked: {keys}"
+msgstr "点击视图后：{keys}"
+
+msgid "Puts a copy of the object beside it, in the project's map of added objects, as one step of Undo"
+msgstr "在对象旁边放置它的副本，放入项目的添加对象地图，作为撤销的一步"
+
+msgid "Click a thing in the view to select it"
+msgstr "在视图中单击某个物体以选中它"
+
+msgid "Click a thing in the view to select it; {key} lets it go"
+msgstr "在视图中单击某个物体以选中它；按 {key} 取消选择"
+
+msgid "Show the World screen of a game whose world can be changed first"
+msgstr "请先显示可更改其世界的游戏的“世界”界面"
+
+msgid "Click an object in the World view first"
+msgstr "请先在世界视图中单击一个对象"
+
+msgid "Move tool"
+msgstr "移动工具"
+
+msgid "Turn tool"
+msgstr "旋转工具"
+
+msgid "Scale tool"
+msgstr "缩放工具"
+
+msgid "A drag of the manipulator in the World view moves the selected object"
+msgstr "在世界视图中拖动操纵器会移动选中的对象"
+
+msgid "A drag of the manipulator in the World view turns the selected object"
+msgstr "在世界视图中拖动操纵器会旋转选中的对象"
+
+msgid "A drag of the manipulator in the World view scales the selected object"
+msgstr "在世界视图中拖动操纵器会缩放选中的对象"
+
+msgid "Duplicate the selected object"
+msgstr "创建选中对象的副本"
+
+msgid "Put a copy of the object selected in the World view beside it, in the project's map of added objects"
+msgstr "在世界视图中选中的对象旁边放置它的副本，放入项目的添加对象地图"
+
+msgid "Select nothing in the World view"
+msgstr "取消世界视图中的选择"
+
+msgid "Let go of the object selected in the World view"
+msgstr "取消对世界视图中所选对象的选择"
+
+msgid "Moved and scaled {name}"
+msgstr "已移动并缩放 {name}"
+
+msgid "This build opens no world of that game"
+msgstr "此版本无法打开该游戏的世界"
+
+msgid "An option chosen for the world is none its game takes"
+msgstr "为该世界选择的选项不是其游戏接受的选项"
+
+msgid "A file of the world could not be read"
+msgstr "无法读取该世界的一个文件"
+
+msgid "A file of the world does not read"
+msgstr "该世界的一个文件无法读取"
+
+msgid "The rows of the world's index do not link"
+msgstr "该世界索引的各行无法关联"
+
+msgid "The kept index of the world does not read"
+msgstr "保留的世界索引无法读取"
+
+msgid "The map is no row of the world's index"
+msgstr "该地图不是世界索引中的任何一行"
+
+msgid "The world does not state what was asked of it"
+msgstr "该世界没有说明所要求的内容"
+
+msgid "The opening was cancelled"
+msgstr "打开操作已取消"

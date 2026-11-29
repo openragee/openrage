@@ -90,6 +90,8 @@ pub enum Reason {
     Said(Sentence),
     /// What the reader said, in its own words.
     Told(String),
+    /// A sentence the catalogs hold, and what it is said of: a file and its reader's words.
+    SaidOf(Sentence, String),
 }
 
 impl Reason {
@@ -98,6 +100,13 @@ impl Reason {
         match self {
             Self::Said(sentence) => crate::i18n::tr(sentence.key()).to_string(),
             Self::Told(text) => text.clone(),
+            Self::SaidOf(sentence, of) => {
+                let said = crate::i18n::tr(sentence.key());
+                match of.is_empty() {
+                    true => said.to_string(),
+                    false => format!("{said} ({of})"),
+                }
+            }
         }
     }
 }
@@ -313,6 +322,11 @@ impl Held {
         self.session.as_deref_mut()
     }
 
+    /// The session held, to read alone.
+    pub fn peek(&self) -> Option<&(dyn WorldSession + 'static)> {
+        self.session.as_deref()
+    }
+
     /// The options chosen for `game`.
     pub fn options_of(&self, game: Game) -> Vec<(OptionId, OptionValue)> {
         let chosen = self.options.iter().find(|(of, _)| *of == game);
@@ -357,7 +371,15 @@ impl AppState {
     pub fn world_session(&mut self) -> Option<&mut (dyn WorldSession + 'static)> {
         let wanted = wanted(&self.prefs, &self.world);
         if self.world.key() != wanted.as_ref() {
-            // ⚠ The session held is let go first and its thread told to stop, but not waited for: one still taking its index ends when that is taken.
+            // A game's world opened again with other options is flown from where the camera stands, at the hour it stood at.
+            let stood = (self.world.peek().zip(wanted.as_ref()))
+                .filter(|(held, wanted)| {
+                    let held = held.key();
+                    !wanted.game.is_gta_vi()
+                        && (held.game, &held.install) == (wanted.game, &wanted.install)
+                })
+                .map(|(held, _)| (held.camera(), held.hour()));
+            // ⚠ The session held is let go first and its thread told to stop, but not waited for: one still taking its index ends at the next archive it reads.
             self.world.drop_session();
             if let Some(key) = wanted {
                 let session: Box<dyn WorldSession> = match key.game.is_gta_vi() {
@@ -365,6 +387,10 @@ impl AppState {
                     false => Box::new(driven::DrivenSession::of_install(key, &self.prefs)),
                 };
                 self.world.hold(session);
+                if let Some(((camera, hour), session)) = stood.zip(self.world.session()) {
+                    session.set_camera(camera);
+                    session.set_hour(hour);
+                }
             }
         }
         self.world.session()

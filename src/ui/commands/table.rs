@@ -148,6 +148,11 @@ pub enum Action {
     RemoveArchetype,
     UndoMaps,
     RedoMaps,
+    WorldToolMove,
+    WorldToolTurn,
+    WorldToolScale,
+    WorldDuplicate,
+    WorldLetGo,
     AddParticlePack,
     AddParticles,
     NewParticles,
@@ -221,6 +226,8 @@ pub enum Place {
     TextEditor,
     /// The Assets table and the Wardrobe's list, under the pointer.
     Lists,
+    /// The World view of a world drawn through the seam, while it holds the keys.
+    World,
 }
 
 impl Place {
@@ -447,6 +454,11 @@ pub const COMMANDS: &[Spec] = &[
     super::maps::REMOVE_ARCHETYPE,
     super::maps::UNDO_MAPS,
     super::maps::REDO_MAPS,
+    super::world::TOOL_MOVE,
+    super::world::TOOL_TURN,
+    super::world::TOOL_SCALE,
+    super::world::DUPLICATE,
+    super::world::LET_GO,
     super::particles::ADD_PARTICLE_PACK,
     super::particles::ADD_PARTICLES,
     super::particles::NEW_PARTICLES,

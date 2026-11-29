@@ -44,6 +44,16 @@ const BLENDED: [u8; 4] = [1, 2, 6, 7];
 const CUTOUT: u8 = 3;
 /// The alpha a cut-out surface of the plain pass draws above: the game's own threshold is its programs'.
 const CUTOUT_ABOVE: f32 = 0.5;
+/// The bit of a model's mask that is set where the model is drawn for a camera.
+const SEEN: u8 = 0x01;
+
+/// Whether a model of the mask `mask` is drawn for a camera: one whose mask names passes and not the camera's stands in for the others where shadows are drawn, and is no part of what is seen.
+// ⚠ What the bit means is measured on shipped models and stated by no name: the level of a tree or a bush that holds its shadow
+// proxy shaders, and an untextured hull of its trunk, is a model of its own whose mask lacks this bit, beside the model that is seen.
+// ⚠ A mask of nought names no pass at all, as a file built by hand has it, and is drawn.
+fn seen(mask: u8) -> bool {
+    mask == 0 || mask & SEEN != 0
+}
 /// The shaders that give light of their own at every hour, by name.
 const GLOWS: [&str; 13] = [
     "emissive",
@@ -522,7 +532,7 @@ pub(crate) fn model_of<T: Target>(
             continue;
         }
         let (mut meshes, mut drawn_by) = (Vec::new(), Vec::new());
-        for model in &lod.models {
+        for model in lod.models.iter().filter(|model| seen(model.mask)) {
             for (at, geometry) in model.geometries.iter().enumerate() {
                 let shader = model.shader_indices.get(at).copied();
                 let material = shader.and_then(|shader| materials.get(usize::from(shader)));
@@ -796,6 +806,7 @@ mod tests {
     use super::*;
     use or_io::decl::Shared;
     use or_io::gta5::drawable::gen8;
+    use or_io::gta5::{GrmModel, RmcLod};
 
     #[test]
     fn a_shader_that_gives_light_is_told_by_its_name_or_its_presets_and_by_night_where_it_says_so()
@@ -883,5 +894,46 @@ mod tests {
         let mut bare = geometry(&placed, 72, &[0, 1, 2]);
         bare.vertex_buffer.fvf = None;
         assert_eq!(why(bare), Some(NoModel::NoLayout));
+    }
+
+    #[test]
+    fn a_model_its_file_masks_out_of_what_a_camera_sees_is_no_mesh_of_the_level() {
+        use GrcDataSize::Float3;
+        use GrcFvfChannel::Position;
+        // A level of two models as a tree's has them: the one that is seen, of one mesh, and its stand-in for shadows, of two.
+        let level = |masks: [u8; 2]| {
+            let model = |mask: u8, meshes: usize| {
+                Box::new(GrmModel::<Gen8> {
+                    geometries: (0..meshes)
+                        .map(|_| Box::new(geometry(&[(Position, Float3)], 36, &[0, 1, 2])))
+                        .collect(),
+                    shader_indices: vec![0; meshes],
+                    mask,
+                    ..Default::default()
+                })
+            };
+            let mut drawable = RmcDrawable::<Gen8>::default();
+            drawable.lod_group.lods[0] = RmcLod {
+                models: vec![model(masks[0], 1), model(masks[1], 2)],
+                ..Default::default()
+            }
+            .into();
+            drawable.lod_group.lod_distances[0] = 100.0;
+            let scopes = Scopes {
+                own: AssetKey(EMBEDDED | 1),
+                shared: AssetKey(2),
+            };
+            let read = model_of(&drawable, scopes).expect("it reads");
+            let materials = (read.title.as_ref())
+                .and_then(|title| title.downcast_ref::<Materials>())
+                .expect("the title's materials");
+            assert_eq!(materials.of[0].len(), read.lods[0].meshes.len());
+            read.lods[0].meshes.len()
+        };
+        assert_eq!(level([0xFD, 0xE2]), 1, "the stand-in for shadows is drawn");
+        // A model seen and drawn into shadows too, and one whose file names no pass, are meshes of the level.
+        assert_eq!(level([0xFF, 0xFF]), 3);
+        assert_eq!(level([0x00, 0x00]), 3);
+        assert_eq!(level([0xE2, 0xE2]), 0);
     }
 }

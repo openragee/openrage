@@ -10863,7 +10863,7 @@ GTA V install, read only
 **Where it stands.** The World screen draws a GTA V install, read only, in the plain pass
 ([GTA_V_World_Viewer.md](../features/GTA_V_World_Viewer.md)). A noon frame reads as day, the
 level's water is drawn flat, one copy of a map streams and a time archetype draws in its hours;
-those tests and figures are under
+tests and figures are under
 [the world session](../reference/Crate_Reference.md#the-world-session) and
 [what streams of a GTA V mount](../reference/Crate_Reference.md#what-streams-of-a-gta-v-mount).
 
@@ -10885,8 +10885,15 @@ instances at the place, colour and scale its file states
 an install are held to the members read by
 `every_grass_list_of_an_install_reads_by_the_members_the_adapter_names`.
 
+Since the same day a model its file masks out of what a camera sees, a tree's shadow stand-in,
+is left out (`a_model_its_file_masks_out_of_what_a_camera_sees_is_no_mesh_of_the_level`).
+A world opened again keeps its camera, one kept file is built by one session
+(`a_second_build_of_a_kept_file_waits_for_the_first_and_a_cancelled_one_never_holds_it`), and why
+a world did not open is a sentence of the core's in the language in use
+(`why_a_world_did_not_open_is_said_in_the_language_in_use_with_what_its_reader_named`).
+
 Left: every program of the game, with its clouds, stars, moon, shadows and lamps that light a
-surface; water with depth and reflection; prop lists; the maps a new game's script asks for;
+surface; water with depth and reflection, or the sky's colour toward the horizon; prop lists; the maps a new game's script asks for;
 occluders; a pack's own water; a synthetic world drawn level by level, the instances held to
 R71d's capture, and the contract's freeze.
 
@@ -11035,42 +11042,41 @@ command table, and placement rows as a capability, GTA VI's in place of the Map 
 ([brief](Unified_World_Plan.md#the-world-tools-built-once-r71j)).
 
 **Where it stands.** Four tools are built, each proven on GTA V, and the pick on GTA VI too; detail is in
-[Crate_Reference.md](../reference/Crate_Reference.md#the-world-session).
+[Crate_Reference.md](../reference/Crate_Reference.md#the-world-session) and
+[GTA_V_World_Viewer.md](../features/GTA_V_World_Viewer.md).
 
-*The pick and one selection* ([selecting a thing](../features/GTA_V_World_Viewer.md#selecting-a-thing)).
-`crates/domain/or-world/src/pick.rs` meets a ray with a selection's instances by a model's
-triangles and names what it met through the contract
-(`a_node_is_named_by_an_address_that_names_it_alone`,
-`a_click_in_the_view_selects_what_stands_at_that_pixel_and_escape_lets_it_go`). GTA VI's session
-feeds the same pick (`crates/domain/or-world-gta6/src/stream_pick.rs`).
+*The pick and one selection.* `crates/domain/or-world/src/pick.rs` meets a ray with a selection's
+instances by a model's triangles and names what it met through the contract
+(`a_node_is_named_by_an_address_that_names_it_alone`); an instance the world names none for, a
+blade of a grass list, is passed through
+(`a_ray_passes_through_an_instance_the_world_names_none_for_and_meets_what_stands_behind`). GTA
+VI's session feeds the same pick.
 
-*The first edit* ([moving and deleting a thing](../features/GTA_V_World_Viewer.md#moving-and-deleting-a-thing)).
-The Selection section moves, turns, scales and deletes what is picked through
-[R71i](#r71i-one-edit-stack-for-every-title)'s store: one step of the Map screen's Undo, written
-at the project's save (`src/state/the_world_screen_edits_a_project.rs`).
+*The edits.* The Selection section moves, turns, scales and deletes what is picked through
+[R71i](#r71i-one-edit-stack-for-every-title)'s store, one step of the Map screen's Undo each
+(`src/state/the_world_screen_edits_a_project.rs`), and several fields typed before one Enter are
+one step (`a_place_and_a_scale_typed_before_one_enter_are_one_step_of_undo_that_holds_both`).
 
-*The manipulator* ([the manipulator](../features/GTA_V_World_Viewer.md#the-manipulator)).
-`or_world::gizmo` stands at the selection, painted over the frame, and a drag of a handle is one
-edit at release
-(`a_drag_of_an_arrow_moves_what_is_selected_by_the_dragged_distance_as_one_step_of_undo`,
-`escape_gives_a_drag_up_with_nothing_applied_and_keeps_the_selection`).
+*The manipulator.* `or_world::gizmo` stands at the selection, and a drag of a handle is one edit
+at release
+(`a_drag_of_an_arrow_moves_what_is_selected_by_the_dragged_distance_as_one_step_of_undo`).
 
-*Adding and copying* ([adding and copying a thing](../features/GTA_V_World_Viewer.md#adding-and-copying-a-thing)).
-The Add field lists the game's models as a name is typed and places the one chosen where the
-middle of the view meets the world, in the project's own map of added objects; Duplicate copies
-the selection beside it. Each is one step of Undo and is selected at once
-(`an_object_added_by_name_stands_under_the_middle_of_the_view_selected_and_one_undo_removes_it`,
-`an_added_object_is_moved_copied_and_deleted_like_any_other_saved_and_drawn_when_the_world_opens_again`,
-`a_copy_of_an_object_of_a_game_map_is_a_new_one_of_its_model_turn_and_scale_with_nothing_imported`,
-`the_arrows_choose_among_the_models_listed_and_enter_adds_the_one_chosen`).
-Undo of a deletion in that map puts the object back whatever schema snapshot is installed
-([how](../features/GTA_V_World_Viewer.md#adding-and-copying-a-thing)).
+*Adding and copying.* The Add field places a model of the game where the middle of the view meets
+the world, in the project's own map, and Duplicate copies the selection
+(`an_object_added_by_name_stands_under_the_middle_of_the_view_selected_and_one_undo_removes_it`).
 
-Left: an id pass; an outline; snapping, a drop to the ground, a nudge by key, and the tools' keys
-as rows of the command table; an edit of GTA VI; a selection of several and a batch's instance;
-an object of an interior; the same tools on the fake title; the registries of layers and panel
-sections and a command's capability; GTA VI's placement rows in place of the Map screen's store,
-with the two files this row deletes.
+*The keys.* The tools, the copy and letting go are rows of the command table read by the view
+(`Place::World`, `src/ui/commands/world.rs`), Edit ▸ Delete reaches the selection, and a field
+that holds the keyboard keeps its keys
+(`a_tool_key_bound_again_chooses_the_tool_and_the_old_key_no_longer_does`,
+`the_copy_is_a_command_on_its_key_and_delete_takes_what_the_world_view_has_selected`,
+`a_letter_typed_into_the_add_field_is_the_fields_and_flies_the_camera_only_once_no_field_holds_the_keyboard`).
+
+Left: an id pass; an outline; snapping, a drop to the ground and a nudge by key; the keys that fly
+as commands; an edit of GTA VI; a selection of several and a batch's instance; an object of an
+interior; the same tools on the fake title; the registries of layers and panel sections and a
+command's capability; GTA VI's placement rows in place of the Map screen's store, with the two
+files this row deletes.
 
 **Depends on.** [R71c](#r71c-one-world-session-one-frame-host-and-panels-by-capability), [R71e](#r71e-the-gta-v-world-drawn-in-the-fallback-pass) and [R71i](#r71i-one-edit-stack-for-every-title).
 

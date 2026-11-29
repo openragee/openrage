@@ -22,7 +22,7 @@ use or_renderer::MeshVertex;
 const USAGE: &str = "\
 Usage: openrage-cli photo <FOLDER> --out <DIR> [--size <PX>]
        openrage-cli photo --game [--name <GLOB>] --out <DIR> [--size <PX>]
-       openrage-cli photo --gta6 --under <PATH> [--only <FILE>] [--layers <FILE>] [--surfaces <FILE>] [--wheels <FILE>] --out <DIR> [--size <PX>]
+       openrage-cli photo --gta6 --under <PATH> [--only <FILE>] [--layers <FILE>] [--surfaces <FILE>] [--wheels <FILE>] [--parts <FILE>] --out <DIR> [--size <PX>]
 
 A <PX>-square WebP picture on a transparent background of each .ydr and .yft, named after it, and
 of each texture variation of each .ydd garment, alone, as the freemode ped of the open install
@@ -42,6 +42,8 @@ OPENRAGE_GAME_PACK folder), else with the viewport's own shading; hair is always
                  parts, in the one tone its own model holds
   --under <PATH> with --gta6, the start of the paths to take, as levels/americas/props/
   --only <FILE>  with --gta6, a file of names, one a line: no other model is taken
+  --parts <FILE>  with --gta6, a JSON object of weapon models, each with the part models its own
+                 records fit, placed before the first variant of each kind its names give
   --wheels <FILE> with --gta6, a JSON object of models, each with its wheels as [model, bone hash,
                  [axis x, y, z, angle], scale, [r, g, b]]: a vehicle it holds is drawn with them
   --surfaces <FILE> with --gta6, a JSON object of models, each with the sRGB colour of each of
@@ -89,6 +91,7 @@ enum Source {
         layers: Option<PathBuf>,
         surfaces: Option<PathBuf>,
         wheels: Option<PathBuf>,
+        parts: Option<PathBuf>,
     },
 }
 
@@ -108,6 +111,7 @@ fn options_from(args: &[String]) -> Result<Options, String> {
     let mut layers = None;
     let mut surfaces = None;
     let mut wheels = None;
+    let mut parts = None;
     let mut name = None;
     let mut out = None;
     let mut size = 128;
@@ -126,6 +130,7 @@ fn options_from(args: &[String]) -> Result<Options, String> {
             "--layers" => layers = Some(PathBuf::from(value("--layers")?)),
             "--surfaces" => surfaces = Some(PathBuf::from(value("--surfaces")?)),
             "--wheels" => wheels = Some(PathBuf::from(value("--wheels")?)),
+            "--parts" => parts = Some(PathBuf::from(value("--parts")?)),
             "--name" => name = Some(value("--name")?),
             "--out" => out = Some(PathBuf::from(value("--out")?)),
             "--size" => {
@@ -152,6 +157,7 @@ fn options_from(args: &[String]) -> Result<Options, String> {
             layers,
             surfaces,
             wheels,
+            parts,
         };
         return Ok(Options { source, out, size });
     }
@@ -160,6 +166,7 @@ fn options_from(args: &[String]) -> Result<Options, String> {
         || layers.is_some()
         || surfaces.is_some()
         || wheels.is_some()
+        || parts.is_some()
     {
         return Err("--under, --only and --layers are for --gta6".into());
     }
@@ -351,7 +358,16 @@ fn photograph_all(options: &Options) -> Result<Tally, String> {
             layers,
             surfaces,
             wheels,
+            parts,
         } => {
+            if let Some(file) = parts {
+                let wrong = |e: String| format!("{}: {e}", file.display());
+                let text = std::fs::read_to_string(file).map_err(|e| wrong(e.to_string()))?;
+                let table: std::collections::HashMap<String, Vec<String>> =
+                    serde_json::from_str(&text).map_err(|e| wrong(e.to_string()))?;
+                println!("{} weapons with the parts their records fit", table.len());
+                crate::state::gta6_weapon_parts::state_parts(table);
+            }
             if let Some(file) = wheels {
                 let wrong = |e: String| format!("{}: {e}", file.display());
                 let text = std::fs::read_to_string(file).map_err(|e| wrong(e.to_string()))?;

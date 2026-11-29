@@ -26,6 +26,16 @@ pub(crate) struct Part {
     pub resource: Resource,
 }
 
+/// The parts each weapon's own records fit, by the weapon's model, where a run was given them.
+static STATED: std::sync::OnceLock<std::collections::HashMap<String, Vec<String>>> =
+    std::sync::OnceLock::new();
+
+/// Keep `table` as the parts each weapon's records fit: they are placed before the first variants its
+/// names give, so a point two parts name takes the stated one.
+pub(crate) fn state_parts(table: std::collections::HashMap<String, Vec<String>>) {
+    let _ = STATED.set(table);
+}
+
 static PARTS: Mutex<BTreeMap<PathBuf, Arc<Vec<Part>>>> = Mutex::new(BTreeMap::new());
 
 fn held() -> MutexGuard<'static, BTreeMap<PathBuf, Arc<Vec<Part>>>> {
@@ -94,7 +104,22 @@ fn first_variants(labels: &Labels, own: &str) -> Vec<u64> {
             first.insert(kind.to_string(), (name.clone(), *offset));
         }
     }
-    first.into_values().map(|(_, offset)| offset).collect()
+    let stated = (STATED
+        .get()
+        .and_then(|table| table.get(weapon))
+        .into_iter()
+        .flatten())
+    .filter_map(|part| {
+        let wanted = format!("{part}{level}");
+        (labels.iter()).find_map(|(offset, name)| (stem(name) == wanted).then_some(*offset))
+    });
+    let mut offsets: Vec<u64> = stated.collect();
+    for (_, offset) in first.into_values() {
+        if !offsets.contains(&offset) {
+            offsets.push(offset);
+        }
+    }
+    offsets
 }
 
 /// The drawable or fragment at `offset` of `file` where it and its skeleton read.

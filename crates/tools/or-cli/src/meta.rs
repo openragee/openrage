@@ -41,6 +41,7 @@ fn format_label(bytes: &[u8]) -> &'static str {
     match or_io::meta::detect_binary_format(bytes) {
         Some(BinaryFormat::Pso) => "PSO",
         Some(BinaryFormat::Rbm) => "RBM",
+        None if bytes.get(0x10..0x14) == Some(b"0DRP") => "RBM",
         Some(BinaryFormat::Rbf) => "RBF",
         None => "XML",
     }
@@ -84,6 +85,9 @@ pub(crate) type Document = (
 /// A metadata document through the reader its leading bytes pick.
 pub(crate) fn read_instance(bytes: &[u8], mode: ErrorMode) -> Result<Document, String> {
     let mut diags = Diagnostics::new(mode);
+    if let Some(instance) = gta6_headerless(bytes) {
+        return Ok((instance?, None, diags));
+    }
     let (instance, layout) = match or_io::meta::detect_binary_format(bytes) {
         Some(_) => {
             let (i, l) =
@@ -96,6 +100,34 @@ pub(crate) fn read_instance(bytes: &[u8], mode: ErrorMode) -> Result<Document, S
         ),
     };
     Ok((instance, layout, diags))
+}
+
+/// A GTA VI headerless metadata body as `rpf9 extract` writes it, `0DRP` at 0x10; `None` for any
+/// other file.
+// ⚠ The file is the two sections back to back with no record of where they meet, so a body whose
+// block map counts a physical block is refused rather than read as one virtual section.
+fn gta6_headerless(bytes: &[u8]) -> Option<Result<MetaInstance, String>> {
+    if or_io::meta::detect_binary_format(bytes).is_some() || bytes.get(0x10..0x14) != Some(b"0DRP")
+    {
+        return None;
+    }
+    use or_io::meta::binary::rbm::gta6;
+    let read = || {
+        let facts = gta6::header_facts(bytes).map_err(|e| e.to_string())?;
+        if facts.physical_blocks != 0 {
+            return Err(format!(
+                "this headerless body has {} physical block(s), and a loose file does not say \
+                 where its virtual section ends: read it from its archive with `rpf scan-body --xml`",
+                facts.physical_blocks
+            ));
+        }
+        // The names of GTA VI's snapshot are installed by the first ask for the schema.
+        schema();
+        gta6::open(bytes, &[])
+            .map(|(instance, _)| instance)
+            .map_err(|e| format!("GTA VI's RBM reader does not read this body: {e}"))
+    };
+    Some(read())
 }
 
 /// What `meta info` prints of a document, under the name `name`.
@@ -252,6 +284,9 @@ fn xml_comes_back(bytes: &[u8]) -> Result<(), String> {
 /// The XML a file exports as: canonical for a binary container, rewritten
 /// for text.
 fn export_xml(bytes: &[u8], mode: ErrorMode) -> Result<String, String> {
+    if let Some(instance) = gta6_headerless(bytes) {
+        return or_io::meta::write_meta(&instance?).map_err(|e| e.to_string());
+    }
     let mut diags = Diagnostics::new(mode);
     if or_io::meta::detect_binary_format(bytes).is_some() {
         let (instance, layout) =

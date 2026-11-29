@@ -29,9 +29,9 @@ pub const KEY_BLOB: usize = 0x10F4;
 /// The key blob's first four bytes, `AA 38 AA 57` read little-endian.
 pub const KEY_MAGIC: u32 = 0x57AA_38AA;
 /// The RVA of the key blob in `game_scarlett_master.exe` 1.0.2.1.
-pub const KEY_BLOB_RVA: u32 = 0x66FC_060;
+pub const KEY_BLOB_RVA: u32 = 0x066F_C060;
 /// The RVA of the 16-byte counter seed in `game_scarlett_master.exe` 1.0.2.1.
-pub const IV_RVA: u32 = 0x62FD_A90;
+pub const IV_RVA: u32 = 0x062F_DA90;
 /// The RVA of the initial state's sixteen byte tables, 256 bytes each.
 pub const INIT_TABLES_RVA: u32 = 0x60C_0BE0;
 /// The RVAs of the round function's sixteen T-tables, 1024 bytes each, in the order the block

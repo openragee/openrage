@@ -141,7 +141,7 @@ pub fn lz4_compress(bytes: &[u8]) -> Vec<u8> {
         let word = u32::from_le_bytes(std::array::from_fn(|k| {
             bytes.get(at + k).copied().unwrap_or(0)
         }));
-        (word.wrapping_mul(2654435761) >> 20) as usize & (1 << 12) - 1
+        (word.wrapping_mul(2654435761) >> 20) as usize & ((1 << 12) - 1)
     };
     let mut literals_start = 0usize;
     let mut at = 0usize;
@@ -231,7 +231,7 @@ pub fn encode(jsav: &[u8], mac: [u8; MAC]) -> Vec<u8> {
     let stream = lz4_compress(jsav);
     let pad = 16 - stream.len() % 16;
     let mut payload = stream;
-    payload.extend(std::iter::repeat(pad as u8).take(pad));
+    payload.extend(std::iter::repeat_n(pad as u8, pad));
     payload.extend_from_slice(&mac);
     payload
 }

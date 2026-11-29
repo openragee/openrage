@@ -173,11 +173,10 @@ fn each_reader_s_share_of_a_playstation_5_build_stands_beside_the_xbox_series_s(
     }
     println!("{} failures; deltas: {deltas:?}", failures.len());
     assert_eq!(deltas, DELTAS, "the named differences");
-    assert!(
-        failures.len() <= UNREAD,
-        "{} bodies did not read",
-        failures.len()
-    );
+    // UNREAD is a ceiling, and at zero the comparison is one clippy calls absurd.
+    #[allow(clippy::absurd_extreme_comparisons)]
+    let within = failures.len() <= UNREAD;
+    assert!(within, "{} bodies did not read", failures.len());
 }
 
 /// The kinds whose share differs between the builds, measured.

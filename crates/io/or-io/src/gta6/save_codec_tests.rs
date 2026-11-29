@@ -17,7 +17,7 @@ fn real_save() -> Option<(Vec<u8>, Vec<u8>)> {
             Some((at, format!(r"{}\{}\0", dir, name)))
         })
         .collect::<std::collections::BTreeMap<u32, String>>();
-    let (_, newest) = versions.into_iter().last()?;
+    let (_, newest) = versions.into_iter().next_back()?;
     let file = std::fs::read(newest).ok()?;
     if !file.starts_with(b"ASAV") {
         return None;
@@ -51,7 +51,7 @@ fn a_realistic_mix_round_trips() {
     for i in 0..1000 {
         data.push(i as u8);
     }
-    data.extend(std::iter::repeat(b'A').take(5000));
+    data.extend(std::iter::repeat_n(b'A', 5000));
     for _ in 0..20 {
         data.extend_from_slice(b"{\"CodeSaveBlocks\":[\r\n");
     }

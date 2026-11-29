@@ -135,7 +135,13 @@ fn built(entries: Vec<(&str, Rpf9NewBody)>) -> Vec<u8> {
         key_id: KEY_ID,
         iv: [0x33; 16],
     };
-    let plan = build(&entries, &key, &keys()).expect("built");
+    let plan = build(
+        &entries,
+        crate::platform::Platform::XboxSeries,
+        &key,
+        &keys(),
+    )
+    .expect("built");
     let mut out = Vec::new();
     plan.write_to(&mut Cursor::new(Vec::<u8>::new()), &mut out)
         .expect("written");

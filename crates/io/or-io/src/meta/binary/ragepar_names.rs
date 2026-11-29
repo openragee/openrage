@@ -16,12 +16,11 @@
 //! - `resolved-names.tsv`: a flat `0xHHHHHHHH<TAB>name`, one recovered name per
 //!   row, each already keyed by the on-disk hash the row resolved.
 //!
-//! Neither file is ours to redistribute: both are gitignored, a clean clone has
-//! neither, and nothing is compiled in. [`installed`] finds them through
-//! [`CORPUS_DIR_ENV`], then takes the 32-bit rows of the table `hashes mine`
-//! keeps in the configuration folder a host named with [`use_config_dir`];
-//! without either this resolves nothing and the hashes show as
-//! `hash_XXXXXXXX`, exactly as a clean checkout does.
+//! Neither file is ours to redistribute: both are gitignored and a clean clone
+//! has neither. [`installed`] finds them through [`CORPUS_DIR_ENV`], then takes
+//! the 32-bit rows of the table `hashes mine` keeps in the configuration folder
+//! a host named with [`use_config_dir`], then the bundled name list
+//! (`data/gta6_parser_names.txt`, names only, hashed here) for what is left.
 //!
 //! ⚠ A member or enum-value clear name carries no numeric hash in the file, and
 //! the engine hashes those either literally or case-folded (both occur). The
@@ -142,6 +141,19 @@ impl ParserNames {
                 if !name.is_empty() {
                     self.names.entry(hash).or_insert_with(|| name.to_string());
                 }
+            }
+        }
+    }
+
+    /// Files each bundled name under its literal and its folded hash, where no earlier source named that hash.
+    fn load_bundled(&mut self) {
+        let list = include_str!("../../../data/gta6_parser_names.txt");
+        for name in list.lines().map(str::trim).filter(|n| !n.is_empty()) {
+            for hash in [
+                crate::hash::literal_string_hash(name.as_bytes()),
+                crate::hash::string_hash(name.as_bytes()),
+            ] {
+                self.names.entry(hash).or_insert_with(|| name.to_string());
             }
         }
     }
@@ -272,8 +284,8 @@ pub fn mined_table(config: &Path) -> PathBuf {
     config.join("gta6_names").join(RESOLVED_NAMES_FILE)
 }
 
-/// The recovered names of [`CORPUS_DIR_ENV`] and of the configuration folder's
-/// mined table, or `None` when neither names anything — the clean-checkout case.
+/// The recovered names of [`CORPUS_DIR_ENV`], of the configuration folder's
+/// mined table and of the bundled name list.
 ///
 /// ⚠ Resolved once: the hash index caches what this returns.
 pub fn installed() -> Option<&'static ParserNames> {
@@ -283,14 +295,15 @@ pub fn installed() -> Option<&'static ParserNames> {
 
 fn discover() -> Option<ParserNames> {
     let corpus = std::env::var_os(CORPUS_DIR_ENV).map(PathBuf::from);
-    match load_from(corpus.as_deref(), CONFIG_DIR.get().map(PathBuf::as_path)) {
-        Ok(names) if !names.is_empty() => Some(names),
-        Ok(_) => None,
+    let mut names = match load_from(corpus.as_deref(), CONFIG_DIR.get().map(PathBuf::as_path)) {
+        Ok(names) => names,
         Err(error) => {
             tracing::warn!("the recovered parser names are unusable: {error}");
-            None
+            ParserNames::default()
         }
-    }
+    };
+    names.load_bundled();
+    (!names.is_empty()).then_some(names)
 }
 
 /// The names of the corpus folder `corpus`, then the 32-bit rows of [`mined_table`] under `config` for the hashes it leaves unnamed.

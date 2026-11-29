@@ -525,8 +525,9 @@ fn one_layer(s: ptr<function, Surface>, maps: Maps, in: VsOut, tint: vec3<f32>) 
     return leaning(maps.n0, m.bumpiness.x);
 }
 
-// The texel a way picks of a cube whose six faces lie stacked down one image in the order a pack stores them, at the level `rooms` rooms to a pixel ask for.
-fn cube_stacked(t: texture_2d<f32>, dir: vec3<f32>, rooms: f32) -> vec4<f32> {
+// Where a way picks its texel of a cube whose six faces lie stacked down one image `side` texels wide in the order a pack stores them, and the level `rooms` rooms to a pixel ask for, after the two coordinates.
+// ⚠ It takes no texture: a map picked from an array is no argument of a function.
+fn cube_stacked(side: f32, dir: vec3<f32>, rooms: f32) -> vec3<f32> {
     let a = abs(dir);
     var face = 0.0;
     var st = vec2<f32>(0.0);
@@ -544,12 +545,11 @@ fn cube_stacked(t: texture_2d<f32>, dir: vec3<f32>, rooms: f32) -> vec4<f32> {
         st = vec2<f32>(select(-dir.x, dir.x, dir.z >= 0.0), -dir.y);
     }
     // A face of the cube is the wall of one room
-    let side = f32(textureDimensions(t, 0).x);
     let lod = log2(max(rooms * side, 1.0));
     // ⚠ A texel at a face's edge would be filtered with the next face down the image: the coordinate is held half a texel of the level inside its face.
     let half = 0.5 / max(side * exp2(-lod), 1.0);
     let uv = clamp(st / max(ma, 1e-6) * 0.5 + 0.5, vec2<f32>(half), vec2<f32>(1.0 - half));
-    return textureSampleLevel(t, map_smp, vec2<f32>(uv.x, (face + uv.y) / 6.0), lod);
+    return vec3<f32>(uv.x, (face + uv.y) / 6.0, lod);
 }
 
 // Where `x`, along an axis from the middle of `n` rooms each `size` long, lies in its room, from -1 to 1.
@@ -615,8 +615,10 @@ fn room_behind(in: VsOut, across: vec3<f32>, up: vec3<f32>, rooms: f32) -> Room 
     let c = cos(angle);
     let s = sin(angle);
     let dir = vec3<f32>(c * p.x - s * p.y, s * p.x + c * p.y, p.z);
-    let colour = cube_stacked(layer2_colour, dir, rooms).rgb;
-    let light = cube_stacked(layer2_normal, dir, rooms).rgb;
+    let colour_at = cube_stacked(f32(textureDimensions(layer2_colour, 0).x), dir, rooms);
+    let colour = textureSampleLevel(layer2_colour, map_smp, colour_at.xy, colour_at.z).rgb;
+    let light_at = cube_stacked(f32(textureDimensions(layer2_normal, 0).x), dir, rooms);
+    let light = textureSampleLevel(layer2_normal, map_smp, light_at.xy, light_at.z).rgb;
     let exit = middle + x.x * n + x.y * across + x.z * up;
     let near = clamp(1.0 - distance(exit, in.world_pos) / m.interior_plane.w, 0.0, 1.0);
     // The back plane, where the view meets it inside the panel and the vertex's third colour states one.
@@ -1102,3 +1104,66 @@ fn fs_cast_cutout(in: VsOut) {
     }
 }
 "#;
+
+/// What [`tabled`] binds a material by in place of its own maps and constants: every material's maps in one array, and a record of each material's constants and of the places of its maps, which a draw's instances name.
+const TABLE: &str = "struct WorldMaterial { c: Constants, maps: array<u32, 16>, };
+@group(1) @binding(0) var world_maps: binding_array<texture_2d<f32>>;
+@group(1) @binding(1) var map_smp: sampler;
+@group(1) @binding(2) var<storage, read> world_materials: array<WorldMaterial>;
+var<private> material_at: u32;
+";
+
+/// `text` with each whole word `word` that `follows` allows after it written as `with`.
+fn reworded(text: &str, word: &str, follows: impl Fn(Option<char>) -> bool, with: &str) -> String {
+    let part = |c: char| c.is_alphanumeric() || c == '_';
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(word) {
+        let before = rest[..at].chars().next_back();
+        let after = rest[at + word.len()..].chars().next();
+        let whole = !before.is_some_and(|c| part(c) || c == '.') && !after.is_some_and(part);
+        out.push_str(&rest[..at]);
+        out.push_str(if whole && follows(after) { with } else { word });
+        rest = &rest[at + word.len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// [`WORLD_SHADER`] reading each instance's material from the table of [`super::table`]: the same arithmetic, the maps and the constants those of the record the instance names.
+pub(super) fn tabled() -> String {
+    let mut maps: Vec<&str> = Vec::new();
+    let mut out = String::with_capacity(WORLD_SHADER.len() + 4096);
+    for line in WORLD_SHADER.lines() {
+        if let Some(bound) = line.strip_prefix("@group(1) @binding(") {
+            // The maps stand in the order of their bindings, which is the order of a record's places
+            let name = bound.split_once("var ").map(|(_, rest)| rest);
+            maps.extend(name.and_then(|rest| rest.strip_suffix(": texture_2d<f32>;")));
+            if bound.contains("var<uniform> m:") {
+                out.push_str(TABLE);
+            }
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+        let entry = ["fn vs_main(", "fn vs_cast(", "fn fs_"];
+        if entry.iter().any(|start| line.starts_with(start)) {
+            out.push_str("    material_at = in.material_id;\n");
+        }
+        if line.contains("@location(11) cast_only: f32,") {
+            out.push_str("    @location(12) material_id: u32,\n");
+        }
+        if line.contains("@interpolate(flat) picked: f32,") {
+            out.push_str("    @location(13) @interpolate(flat) material_id: u32,\n");
+        }
+        if line.trim_start().starts_with("out.picked = ") {
+            out.push_str("    out.material_id = in.material_id;\n");
+        }
+    }
+    for (place, map) in maps.iter().enumerate() {
+        let with = format!("world_maps[world_materials[material_at].maps[{place}]]");
+        out = reworded(&out, map, |_| true, &with);
+    }
+    let dot = |after: Option<char>| after == Some('.');
+    reworded(&out, "m", dot, "world_materials[material_at].c")
+}

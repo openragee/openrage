@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use glam::{Mat4, Vec3, Vec4};
 
-use super::{WorldDraw, WorldInstance, ARGS};
+use super::{Placed, WorldDraw, ARGS};
 
 use crate::fly::slice_sphere;
 use crate::game_shaders::deferred::Sun;
@@ -203,7 +203,7 @@ pub(crate) fn reaches(view: &Mat4, centre: Vec3, radius: f32) -> bool {
 /// What the frame gives the cast of its shadow.
 pub(super) struct Frame<'a> {
     pub draws: &'a [WorldDraw],
-    pub instances: &'a [WorldInstance],
+    pub instances: &'a [Placed],
     /// The sphere about each instance, `[x, y, z, radius]`; one with none reaches every tile.
     pub spheres: &'a [[f32; 4]],
     /// The runs of `draws` one call casts.
@@ -222,7 +222,7 @@ pub(super) struct Casting {
     /// For each cascade, each draw's instances in `instances`, and the runs of the cast that draw any.
     pub ranges: [Vec<Range<u32>>; CASCADES],
     pub batches: [Vec<Range<u32>>; CASCADES],
-    laid: Vec<WorldInstance>,
+    laid: Vec<Placed>,
     arguments: Vec<u8>,
 }
 
@@ -252,7 +252,7 @@ impl Casting {
     /// Make room for `instances` and `draws` in every cascade.
     pub(super) fn room(&mut self, device: &wgpu::Device, instances: usize, draws: usize) {
         let every = CASCADES as u64;
-        let instance = std::mem::size_of::<WorldInstance>() as u64;
+        let instance = std::mem::size_of::<Placed>() as u64;
         let usage = wgpu::BufferUsages::VERTEX;
         let label = "viewport-world-cast-instances";
         room(
@@ -292,7 +292,7 @@ impl Casting {
         (self.laid).clear();
         self.arguments.clear();
         // ⚠ The buffer is no larger than the device allows: what does not fit in it casts nothing.
-        let instance = std::mem::size_of::<WorldInstance>() as u64;
+        let instance = std::mem::size_of::<Placed>() as u64;
         let most = (self.instances.as_ref()).map_or(0, |buffer| buffer.size() / instance) as usize;
         let mut left = 0usize;
         for (cascade, view) in views.iter().enumerate() {

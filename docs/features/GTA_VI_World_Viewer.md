@@ -164,8 +164,17 @@ change): run the World screen with `just dev-fast`.
 - The occluders of the occluder maps around the camera, the largest on screen first, are drawn
   into a small depth image of their own, and a chunk whose sphere they hide is not laid out.
 - A model keeps every level of detail its drawable holds. Its meshes are written into shared pages
-  of vertices and indices, and draws of one page and one material go out together where the device
-  can draw several at once (`crates/runtime/or-renderer/src/world.rs`).
+  of vertices and indices, and draws of one page go out together where the device can draw several
+  at once (`crates/runtime/or-renderer/src/world.rs`).
+- Where the device binds an array of textures, the materials a frame draws are bound once: their
+  maps as one array and their constants as records of one buffer, which each draw's instances
+  name (`crates/runtime/or-renderer/src/world/table.rs`). A street's 3,100 calls a frame at `main` 9c8c51fd1
+  are about 35 with this change, and its frame at rest 7.6 ms where it was 11.4 ms, 6.8 ms for 12.4 ms from above and
+  5.2 ms for 7.8 ms in the country (`world perf`, the `editor` profile, 1280 by 720, an RTX 4090,
+  the same binary with `OPENRAGE_WORLD_MATERIALS=bound` and without, twice each). The array holds
+  the maps of what is drawn and no more, because the device accounts for every texture of a group
+  in each pass that binds it. Any other device binds a group a material, as that variable asks
+  for, and draws of one page and one material go out together.
 - A mesh is drawn with its whole material: its family (one, two or four layers, decal, glass, grass,
   terrain LOD, emissive), each layer's colour, normal and material maps, its lookup, tint and palette
   maps and its constants, in the bucket its shader states: opaque, cut out, emissive, decal and

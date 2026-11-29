@@ -85,10 +85,11 @@ pub enum Pass {
     Floats,
     InPlace,
     Tests,
+    HashValues,
 }
 
 impl Pass {
-    pub const ALL: [Pass; 51] = [
+    pub const ALL: [Pass; 52] = [
         Pass::Values,
         Pass::Escape,
         Pass::Forward,
@@ -140,6 +141,7 @@ impl Pass {
         Pass::Floats,
         Pass::InPlace,
         Pass::Tests,
+        Pass::HashValues,
     ];
 
     /// The four passes `decompile` has always run.
@@ -199,6 +201,7 @@ impl Pass {
             Pass::Floats => "floats",
             Pass::InPlace => "in-place",
             Pass::Tests => "tests",
+            Pass::HashValues => "hash-values",
         }
     }
 

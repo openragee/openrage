@@ -124,6 +124,11 @@ was.
   `f(x) != 0`, where the code tests its low 32 bits, and writes the test of the whole cell
   against `0L`, so that the two never read alike; a variable keeps the cast that says how much
   of it is tested.
+  `hash-values` writes a number of 32 bits as `Hash("text")` wherever it stands, a case label
+  too, where a list holds a text that hashes to it and the number is 65,536 or more and below
+  the last 65,536: a reading of the value, which a number may meet by accident, said in the
+  header and taken back with `--no hash-values`; without it only a hash a native's listed
+  parameter vouches for is written by its text.
 - **Statements**: `structure`, `gotos`, `switch-on`, `for`, `conditions`. `conditions` writes a
   truth chosen by an `if` as one condition, `x = a && b`, and an `if` alone inside another as
   `if (a && b)`.

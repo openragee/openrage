@@ -101,6 +101,11 @@ const TESTED: &str =
                       low 32 bits of the result, as the code does there; a test of the whole cell \
                       is written against 0L";
 
+/// What a header says of a number written as the hash of a text, where `hash-values` is on.
+const LISTED: &str = "Hash(\"x\") in the place of a number of 32 bits is the number a list's text \
+                      hashes to, read as that hash wherever it stands: a reading of the value, \
+                      which a number may meet by accident";
+
 /// What a header says of a constant written without the cast C# would ask for, where `signs` is on.
 const NARROW: &str = "0x89ABCDEF alone, as an argument of a native or where an int is taken, is \
                       the int of those bits, which C# writes unchecked((int)0x89ABCDEF)";
@@ -149,6 +154,9 @@ fn words(options: &Options) -> String {
     }
     if options.on(Pass::Tests) {
         said.push(TESTED);
+    }
+    if options.on(Pass::HashValues) {
+        said.push(LISTED);
     }
     if options.on(Pass::Signs) {
         said.push(NARROW);
@@ -1162,8 +1170,13 @@ impl<'a> Writer<'a> {
             let member = self.enum_member(key, value as u64);
             return member.unwrap_or_else(|| value.to_string());
         }
+        let listed = Const {
+            bits: u64::from(value as u32),
+            kind: Kind::U32,
+        };
         let text = match labels {
             Labels::Hashes => self.names.text(value as u32),
+            Labels::Hex if self.listed(&listed) => self.names.text(value as u32),
             Labels::Decimal | Labels::Hex | Labels::Members(_) => None,
         };
         match (labels, text) {

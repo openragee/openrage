@@ -117,8 +117,12 @@ blue for X, Y and Z, and yellow under the pointer.
   neither drags nor looks around.
 - **Each tool changes its own part.** A move keeps the turn and the scales the map file states, a
   turn keeps its place and its scales, and a scale keeps its place and its turn.
-- The keys are read by where they sit on the keyboard, while the pointer is over the view or the
-  view was clicked, and the Tool row of the Selection section chooses the same.
+- The keys are read by where they sit on the keyboard, while the view was clicked or the pointer
+  is over it and no field holds the keyboard, and the Tool row of the Selection section chooses
+  the same
+  (`a_digit_typed_into_a_field_while_the_pointer_is_over_the_view_chooses_no_tool`).
+- **A drag whose release the view did not see is given up**: where another screen was drawn when
+  the button came up, nothing is applied and the next pointer carries nothing.
 
 ⚠ The keys 2, 3 and 4 are read by the view and are no rows of the command table yet: Settings
 does not list them and they cannot be bound again. ⚠ Nothing snaps: there is no grid, no step of

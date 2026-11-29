@@ -38,6 +38,11 @@ pub(super) fn drive(
         }
     }
     let mut gave_up = false;
+    // ⚠ A press that ended where the view was not drawn left no release behind: its drag would follow the next pointer.
+    if state.workbench.maps.world_tool.dragging() && !response.dragged() && !response.drag_stopped()
+    {
+        state.world_drag_given_up();
+    }
     if state.workbench.maps.world_tool.dragging() {
         if let Some(at) = response.interact_pointer_pos() {
             state.world_drag_moves(screen, pixel(at));
@@ -47,9 +52,8 @@ pub(super) fn drive(
         } else if response.drag_stopped() {
             state.world_drag_ends();
         }
-    } else if !response.dragged() {
-        state.workbench.maps.world_tool.given_up = false;
-    } else if !state.workbench.maps.world_tool.given_up {
+    } else if response.dragged() {
+        // ⚠ egui ends a press's drag at Escape, so the rest of a press whose drag was given up turns nothing.
         let by = response.drag_delta();
         camera.look(by.x, by.y);
     }
@@ -57,7 +61,10 @@ pub(super) fn drive(
     let on_a_handle = state.workbench.maps.world_tool.hovered.is_some();
     let over = response.hovered() || response.has_focus();
     // The tools are on the keys the plan gives them, by where a key sits: 2, 3 and 4.
-    if edits && over {
+    // ⚠ Never while another widget holds the keyboard: a digit typed into a field is that field's.
+    let keyed =
+        response.has_focus() || (response.hovered() && !ui.ctx().egui_wants_keyboard_input());
+    if edits && keyed {
         let chosen = ui.input(|i| {
             i.events.iter().find_map(|event| match event {
                 egui::Event::Key {

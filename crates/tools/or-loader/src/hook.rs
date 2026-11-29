@@ -307,8 +307,8 @@ fn locate_vtable(base: usize, size: usize) -> Option<usize> {
     };
     for region in &regions {
         let start = region.as_ptr() as usize;
-        for (i, word) in region.chunks_exact(8).enumerate() {
-            let word = usize::from_le_bytes(word.try_into().ok()?);
+        for (i, word) in region.as_chunks::<8>().0.iter().enumerate() {
+            let word = usize::from_le_bytes(*word);
             if !opens.contains(&word) {
                 continue;
             }

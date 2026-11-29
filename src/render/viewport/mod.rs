@@ -30,6 +30,7 @@ mod world;
 
 use retarget::{anim_scene_signature, retarget_uploads};
 
+pub(crate) use day::light_as_a_studio;
 pub(crate) use framing::bound_rows;
 pub use framing::{compute_active_doc_bounds, compute_selection_bounds};
 pub use game_shaders::GameSceneReport;

@@ -278,17 +278,6 @@
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: (area, hash) -> bool: 143c1e330 scans the player ped (DAT_14ab56e38) component 144da6540 list +0x1394/+0x1398 of 12-byte {area, hash, ?} entries; scripts first add the trigger with 0x8077 (add area event trigger) on the same (area, hash) then test this; bracket _IS_GAMEMODE_CONTENT_ACTIVE..IS_POINT_IN_SCRIPT_AREA"
   },
-  "0x02A77F5F1904E205": {
-   "name": "_0x02A77F5F1904E205",
-   "confidence": "unnamed",
-   "rva": "0x04BC8820",
-   "arg_cells": 0,
-   "return_cells": 0,
-   "calls": 74,
-   "estimate": "PED::_CLEAR_POPULATION_FOCUS_OVERRIDE",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: no args: FUN_1407e1120(4) clears the priority-4 (script) override of a global position+radius (DAT_14ab56f50/f70, read by ~25 population/path functions) that 0xC8DA141170B917D8 (vec3, float) sets; co-called with INSTANTLY_FILL_PED_POPULATION, LOAD_SCENE_STOP; population rests on the co-calls"
-  },
   "0x02D2C54BC7F55EA8": {
    "name": "_0x02D2C54BC7F55EA8",
    "confidence": "unnamed",
@@ -320,17 +309,6 @@
    "estimate": "STATS::_STATS_TRACKING_UPDATE",
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: (int, int, int) -> 143334680 posts message 0xbd; gamemodes shootingrange 0xFF992F08 calls (id, 0, 0) then (id, f_24, 0)"
-  },
-  "0x0307BB72CAD44418": {
-   "name": "_0x0307BB72CAD44418",
-   "confidence": "unnamed",
-   "rva": "0x03E8CB50",
-   "arg_cells": 3,
-   "return_cells": 1,
-   "calls": 1,
-   "estimate": "ITEMDATABASE::_ITEMDATABASE_FILLOUT_ACQUIRE_COST",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: (key, &struct, 0) fills a script struct of nested types 0xA254AEE4/0xC66227DC/0xC0A91446 (0xC66227DC is also the cost entry type 0xF1F9 writes); RDR2 community name; sorts before _ITEMDATABASE_FILLOUT_AWARD_ITEM_INFO"
   },
   "0x0309AB028BDB9FDC": {
    "name": "_0x0309AB028BDB9FDC",
@@ -397,17 +375,6 @@
    "estimate": "LAW::_REPORT_PED_CRIME_WITH_ID",
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: (ped, struct, id) -> i64: 143c1b870 needs struct f_1C (crime type), f_8 and a CPed at f_C, converts f_3C minutes to game time (x60000 / 1410344a0), packs the two entity handles and calls 142af4580, the record add _SET_FACTION_CRIME_FOR_ENTITY (0xBB22) also uses; scripts build the struct (type 0xDCE6E966.., coords, search radius) and pass an id from 0xCA27, for the player and a seco"
-  },
-  "0x039B66B0C22181AA": {
-   "name": "_0x039B66B0C22181AA",
-   "confidence": "unnamed",
-   "rva": "0x04A92DC0",
-   "arg_cells": 4,
-   "return_cells": 0,
-   "calls": 1,
-   "estimate": "VEHICLE::_SET_VEHICLE_DOOR_LOCKED_IN_PLACE",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: (vehicle, door index or -1 for all, bool) -> 144a9dc10: door entries (stride 0xc0) +0x5c bits 0..2 = 4 when true, 0 when false, then refreshes the door component 144ed8740 (145461e90, 140a9ae40, 1410deb00); one call (coastguardstealhelis); sorts in SET_VEHICLE_DOOR_LATCHED..SET_VEHICLE_DOOR_OPEN; state name guessed"
   },
   "0x03A0BBFA38903B3D": {
    "name": "_0x03A0BBFA38903B3D",
@@ -748,16 +715,6 @@
    "estimate": "VEHICLE::_SET_VEHICLE_TYRE_BREAKABLE",
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: (vehicle, wheel index, bool) -> FUN_144a9bef0: wheels component FUN_14515d910, wheel by DAT_1466cea50[index], byte +0xbdc = bool; scripts pass wheels 4/5 with SET_VEHICLE_HAS_STRONG_AXLES; sorts SET_VEHICLE_TURRET_SPEED_THIS_FRAME..SET_VEHICLE_TYRE_BURST; flag meaning guessed"
-  },
-  "0x067936C0C47A72C9": {
-   "name": "_0x067936C0C47A72C9",
-   "confidence": "unnamed",
-   "rva": "0x04A859C0",
-   "arg_cells": 7,
-   "return_cells": 2,
-   "calls": 1,
-   "estimate": "PED::GET_SUITABLE_PED_IN_AREA",
-   "estimate_confidence": "low"
   },
   "0x0679B1B4C9972BAE": {
    "name": "_0x0679B1B4C9972BAE",
@@ -1804,17 +1761,6 @@
    "estimate": "STREAMING::_START_PLAYER_TELEPORT_SWITCH",
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: (&{pos, destination, entity, float +0x30, flags +0x38}): refused while switching, 14265b740 sets switch state 4; gamemodes fills it with the player's coords, model, outside flag and destination; position switch whose target 0xD152/0x2889 update; must sort after START_PLAYER_SWITCH, words invented"
-  },
-  "0x0D96F281DFAF76C5": {
-   "name": "_0x0D96F281DFAF76C5",
-   "confidence": "unnamed",
-   "rva": "0x03C180D0",
-   "arg_cells": 4,
-   "return_cells": 0,
-   "calls": 1,
-   "estimate": "GRAPHICS::_SET_PARTICLE_FX_LOOPED_DIRECTION",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: (looped fx handle, BOOL, vector) -> 142985690: fx from 142985510, its instance (144e40400(+0x18)) +0x3a0 = BOOL ? vector : 0; one call after SET_PARTICLE_FX_LOOPED_SCALE/FAR_CLIP_DIST/ALPHA with Global_190; what the vector means is unknown; sorts between the shipped LOOPED_COLOUR and LOOPED_EVOLUTION"
   },
   "0x0DA33E45F301059F": {
    "name": "_0x0DA33E45F301059F",
@@ -4033,17 +3979,6 @@
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: (compound hash, index): thunk_FUN_142afb230 -> compound record FUN_142afa5f0, bitset +0x60 or= 1<<index (never cleared); shared calls it when index >= 0, else 3DC7(hash, 1); must sort after _SET_ROUTE_IN_GPS_SLOT_ENABLED and before SET_SCRIPT_GFX_DRAW_ORDER; noun a guess"
   },
-  "0x1BBEF7CF5A536B85": {
-   "name": "_0x1BBEF7CF5A536B85",
-   "confidence": "unnamed",
-   "rva": "0x04A8ADD0",
-   "arg_cells": 1,
-   "return_cells": 1,
-   "calls": 46,
-   "estimate": "WEAPON::_IS_WEAPON_A_CAMERA",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: (weaponHash)->bool: item 140081790(hash), 1450e1330(item,0x9c) = bit 0x9c of the weapon tag bitset at item+0x74 (IS_WEAPON_A_GUN tests bit 4, _IS_WEAPON_BINOCULARS 0xcb, _IS_WEAPON_SILENT 2); call sites: current weapon is it && target ped not IS_ENTITY_OCCLUDED && _IS_PED_AIMING, listed with binoculars among non-firearms; must sort below A_GUN"
-  },
   "0x1C176B256983924E": {
    "name": "_0x1C176B256983924E",
    "confidence": "unnamed",
@@ -5185,17 +5120,6 @@
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: () -> local player ped (DAT_14ab56e38) component 0x33 +0x1080 record, when flag +0xb4 bit 2 is set its entity id +0xf8 as a handle; script checks the entity model against a list; noun is the earlier estimate"
   },
-  "0x23E46AC6F4B2895F": {
-   "name": "_0x23E46AC6F4B2895F",
-   "confidence": "unnamed",
-   "rva": "0x04A8B010",
-   "arg_cells": 1,
-   "return_cells": 1,
-   "calls": 25,
-   "estimate": "WEAPON::_IS_WEAPON_GADGET",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: (weaponHash)->bool: tag bit 0xc9 (binoculars are 0xcb); 24 of 24 call sites also test _IS_WEAPON_BINOCULARS on GET_CURRENT_PED_WEAPON; bracket (BINOCULARS,KNIFE) before 0x86E1/0x0D4F"
-  },
   "0x23E82748BCEE97B8": {
    "name": "_0x23E82748BCEE97B8",
    "confidence": "unnamed",
@@ -5896,17 +5820,6 @@
    "estimate": "PERSCHAR::_SET_PERSCHAR_JUMP_TO_COORDS",
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: (perschar,vector): FUN_144bdfc10: resolver FUN_140445600, runtime object +0x40; when every coordinate is below 100000 FUN_142857a80 -> FUN_140e8fec0 stores a position request at +0xd0 with priority 6 (only if current priority +0xc8 <= 6) and heading 0; one call, coords from 0xA84D8DCE8C50DBB3 (tag transform); bracket 0x74F8 (_SET_PERSCHAR_INVINCIBLE low) < x < 0x98EC (_SET_PERSCHAR"
-  },
-  "0x2914A92283CD0C67": {
-   "name": "_0x2914A92283CD0C67",
-   "confidence": "unnamed",
-   "rva": "0x04502180",
-   "arg_cells": 1,
-   "return_cells": 1,
-   "calls": 1,
-   "estimate": "PLAYER::_GET_TIME_SINCE_PLAYER_DAMAGED_VEHICLE",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: (player) -> int: FUN_1445161f0 = game timer - local player info (FUN_144da6540) +0x10a0 +0x3678; the named neighbours read the same object (+0x3918 HIT_PED, +0x3938 AGAINST_TRAFFIC, +0x3958 HIT_VEHICLE, +0x3978 PAVEMENT); a ride script weights it +0.5 (HIT_PED +30); sorts before DROVE_AGAINST_TRAFFIC, the event is a guess"
   },
   "0x2942C9D941FA1070": {
    "name": "_0x2942C9D941FA1070",
@@ -7275,17 +7188,6 @@
    "estimate": "ENTITY::_GET_ENTITY_HELD_OBJECT",
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: (entity) -> entity: 143c2ffd0: item component 144fa4e80 handle +0x3d0 resolved through pool table DAT_14abbe7c0 (1402a6520); called on PLAYER_PED_ID and compared with a stored object, and on a ped before SET_ENTITY_VISIBLE(x, 0); HELD sorts after GET_ENTITY_HEIGHT; meaning of +0x3d0 a guess"
-  },
-  "0x32EE013EC1515AEE": {
-   "name": "_0x32EE013EC1515AEE",
-   "confidence": "unnamed",
-   "rva": "0x044C2BC0",
-   "arg_cells": 8,
-   "return_cells": 0,
-   "calls": 2,
-   "estimate": "TASK::_SET_COMBAT_TARGET_AREA",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: (ped, ped, 2-cell, 2-cell) = 8 cells: the handler takes the lock and does nothing (compiled-out command); callers pass a ped, the player and two vectors before _SET_PED_COMBAT_STYLE_MOD / TASK_PUT_PED_DIRECTLY_INTO_COVER; name a guess"
   },
   "0x32F9620FEFF5CD24": {
    "name": "_0x32F9620FEFF5CD24",
@@ -9036,17 +8938,6 @@
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: (index) -> int: returns +0xec of the object in slot DAT_1498f7378[index]; that object is made by 0x63DA4F4BDF9233AA (143eabd20 -> 142ec2410(inventory, arg2, 1<<slot)) and destroyed by 0x9BD7612F1564857B (vfunc +0x18, slot reset), which scripts call only when this returns 0; it is not the item-collection table (DAT_1498f7140, released by _INVENTORY_RELEASE_ITEM_COLLECTION); what +0x"
   },
-  "0x3F23BABC5DC9BDD9": {
-   "name": "_0x3F23BABC5DC9BDD9",
-   "confidence": "unnamed",
-   "rva": "0x04BF7F40",
-   "arg_cells": 1,
-   "return_cells": 0,
-   "calls": 8,
-   "estimate": "AUDIO::_REMOVE_OVERRIDE_AUDIO_CATEGORY",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: (hash) -> 144851ee0: lookup in hash map DAT_149e57650/58 (0x210-byte entries) and removal; scripts pass 0x8F22D9DF/0x74D0D297; subsystem unidentified; sorts after AEE0, before A6F6"
-  },
   "0x3F29BC097139E9E0": {
    "name": "_0x3F29BC097139E9E0",
    "confidence": "unnamed",
@@ -10726,17 +10617,6 @@
    "estimate": "HUD::_SET_MISSION_HUD_ITEM_STATE",
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: (int): mission-HUD gated setter chain FUN_1444cf320 -> 1422de9b0 (DAT_149e24de0, only when +0x1bc==1 and owner +0x1b8==0) -> FUN_1423967c0 writes int +0x184 of the HUD data source and notifies the UI binding (FUN_140787a40); reset FUN_142396b50 sets it to 2; scripts pass 0..3 mapped from a hash (0xB3EAAB01->2, 0xDC1235CE->1, 0x40BC8320->3) at the end of the item block after 0xF485/"
-  },
-  "0x4983A0AA5394A213": {
-   "name": "_0x4983A0AA5394A213",
-   "confidence": "unnamed",
-   "rva": "0x04BD0660",
-   "arg_cells": 2,
-   "return_cells": 1,
-   "calls": 14,
-   "estimate": "PED::IS_PED_GESTURING",
-   "estimate_confidence": "low",
-   "estimate_evidence": "list-signature,confidence:low: ped -> FUN_140b9a7d0: component slot 0x21 (FUN_144f20ff0) holds a handle (+0x58/+0x5c) to an object in the speech-side pool (lock table 0x14ab73240) whose +0x80 mask bit 0x1e is tested (FUN_14110ee30); scripts test it on the player with IS_PED_FACING_PED; GTA V name in IS_PED_FLEEING..IS_PED_GOING_INTO_COVER (IS_PED_FULLY_ON_MOUNT does not fit)"
   },
   "0x49A52CDA1FAD0F2E": {
    "name": "_0x49A52CDA1FAD0F2E",
@@ -13745,17 +13625,6 @@
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: FUN_1444f3640(ped, int, hash, int): binary search of a sorted definition table DAT_14ab72eb8 by hash, allocates a 0x680-byte object (FUN_1418fdb70) and adds it to ped component FUN_1404dd490 (FUN_1429745b0), returns its id or -1; hash from 0x1DC671CA5DD91A31(ped,4); the subsystem is inferred from the neighbours"
   },
-  "0x5D62B2105F6B4819": {
-   "name": "_0x5D62B2105F6B4819",
-   "confidence": "unnamed",
-   "rva": "0x03E8AB80",
-   "arg_cells": 0,
-   "return_cells": 1,
-   "calls": 30,
-   "estimate": "INVENTORY::_INVENTORY_IS_LOCAL_PLAYER_INVENTORY_READY",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: () -> bool: local player ped inventory id (140d0c870 -> 1450ab0d0 vfunc +8) valid (144fd5f10) and in the player-character range (1413f4ab0), mapped by 1401036c0, then 142ee64e0 -> 142ec0660 returns byte +0x10 of inventory+0x518; scripts pair it with 0x4C1C; what +0x518/+0x10 holds is a guess"
-  },
   "0x5D7C108BC74F3DF9": {
    "name": "_0x5D7C108BC74F3DF9",
    "confidence": "unnamed",
@@ -15163,17 +15032,6 @@
    "estimate": "VEHICLE::_EJECT_VEHICLE_WINDOW",
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: (vehicle, int window) void: for vehicle types below 7 maps the index through DAT_1466cea70 (0x53..0x58, 0x51, 0x52: window part ids) and queues 142b89070(veh, part, 0.0, 0, zero offset, 9, -1), a deferred part-damage event; the script calls it with the same index straight after SMASH_VEHICLE_WINDOW; bracket after 0x053D before 0x1220 (ENABLE_)"
-  },
-  "0x68E60CFD8037E898": {
-   "name": "_0x68E60CFD8037E898",
-   "confidence": "unnamed",
-   "rva": "0x03C12890",
-   "arg_cells": 2,
-   "return_cells": 0,
-   "calls": 15,
-   "estimate": "GRAPHICS::SET_BINK_MOVIE_TIME",
-   "estimate_confidence": "high",
-   "estimate_evidence": "order: (int movie, float progress): FUN_140dc57f0 maps movie 0..7 to a slot id (DAT_14ab42de0+0x60), FUN_140051b60 finds the movie, clamps progress to 0..100 and stores +0x1cc = progress*0.01*(frames-1)+1 of frame count +0x208; same slot resolver as 1EB7/2A7C/F8D3; sits after 0x41A3 (which creates the movie from a name hash) and before VOLUME; GTA V signature (int, float) matches"
   },
   "0x68EF9B06B8871B09": {
    "name": "_0x68EF9B06B8871B09",
@@ -17288,19 +17146,6 @@
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: (location hash, hash) -> location table FUN_142f04fe0 record +8, visitor FUN_144dd1a60 with predicate 0x142efef70: any item whose +0x10 -> +0x18 equals the hash; scripts pass p->f_88 (a location) and literal hashes; must sort after 0xC214 and before 0x2DA7, and IS_LOCATION_* is ruled out by _IS_LOCKED_DOOR"
   },
-  "0x7A1B32DF74B52D9A": {
-   "name": "_0x7A1B32DF74B52D9A",
-   "confidence": "unnamed",
-   "scripthook_vi_guess": "IS_CINEMATIC_FIRST_PERSON_VEHICLE_INTERIOR_CAM_RENDERING",
-   "scripthook_vi_confidence": "inferred-medium",
-   "rva": "0x03CD3DC0",
-   "arg_cells": 0,
-   "return_cells": 1,
-   "calls": 5,
-   "estimate": "CAMERA::_IS_CINEMATIC_MODE_ACTIVE",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: () -> bool: vfunc +0x28 of the singleton 144e76200 (DAT_1499fd478, one of two vtables picked by DAT_1499fd464); gamemodes skips stat and ambient work while it is true, next to IS_PED_IN_COMBAT(player); sorts between IS_CINEMATIC_CAM_SHAKING and _IS_CLOCK_PAUSED"
-  },
   "0x7A6DF518FE8F00DA": {
    "name": "_0x7A6DF518FE8F00DA",
    "confidence": "unnamed",
@@ -17366,17 +17211,6 @@
    "estimate": "MISC::_CALL_ELEVATOR_TO_FLOOR",
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: (elevator hash, floor, BOOL): FUN_141979cb0 finds the elevator definition, FUN_142c0ff60 gets the floor record (142c0ffc0) and queues request type 3 (FUN_142bed820); floors 0..5; differs from the existing _SUMMON_ELEVATOR_TO_FLOOR by request type; address run _ATTACH_SCRIPT_AREA_TO_ENTITY.._CLEAR_ALL_SCRIPT_AREA_EVENT_TRIGGERS"
-  },
-  "0x7B3970ECBECF5106": {
-   "name": "_0x7B3970ECBECF5106",
-   "confidence": "unnamed",
-   "rva": "0x03C13C60",
-   "arg_cells": 4,
-   "return_cells": 0,
-   "calls": 6,
-   "estimate": "ENTITY::_SET_ENTITY_INITIAL_VELOCITY",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: (entity, vector): FUN_143c27310 -> component FUN_1450bb780; reads its current vector (FUN_144e40a00) and only when that is zero and the argument is not stores the argument (FUN_1401e3b80); smuggler plane scripts pass forward speed x rotation right after SET_VEHICLE_FORWARD_SPEED; bracket SET_ENTITY_HEALTH..A91F"
   },
   "0x7B4F18B61EF608EC": {
    "name": "_0x7B4F18B61EF608EC",
@@ -18068,17 +17902,6 @@
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: FUN_145a40ef0 -> FUN_141ce8b30: 0x68-byte message (FUN_145ca74d0), +0x48 = 4, posted as type 4 by FUN_141ca1cd0; shared fills style 0xEDE11BCF and a duration in seconds; sits between 0x4D21 and 0x8087 in the type-ordered run"
   },
-  "0x809AA2B646E54C41": {
-   "name": "_0x809AA2B646E54C41",
-   "confidence": "unnamed",
-   "rva": "0x04BD0F20",
-   "arg_cells": 2,
-   "return_cells": 1,
-   "calls": 2,
-   "estimate": "PED::_IS_PED_KNOCKED_DOWN",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: ped -> component FUN_144fa1860 byte +0xe64 bit 7; script: !GET_PED_CONFIG_FLAG(346) && !this; called with IS_PED_RAGDOLL, IS_PED_FALLING; earlier estimate"
-  },
   "0x80A59E1951907606": {
    "name": "_0x80A59E1951907606",
    "confidence": "unnamed",
@@ -18607,17 +18430,6 @@
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: (compound hash, int): thunk_FUN_142afb5b0 -> compound record FUN_142afa5f0 int +0x18; shared passes a date built by 0x78887E27 and the same value to BA22 right after, then reads _GET_SECONDS_SINCE_BASE_YEAR: a time stamp; what it times is a guess; sorts before _SET_ROUTE_IN_GPS_SLOT_ENABLED (6EE1)"
   },
-  "0x83EC5DAEB55542D8": {
-   "name": "_0x83EC5DAEB55542D8",
-   "confidence": "unnamed",
-   "rva": "0x04A8E980",
-   "arg_cells": 3,
-   "return_cells": 0,
-   "calls": 5,
-   "estimate": "VEHICLE::_SET_CAN_VEHICLE_GET_DIRTY",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: (vehicle, bool) -> vehicle dirt component 144ec8c40 (SET_VEHICLE_DIRT_LEVEL's) +0x10 bit 8 = !bool; airport heist scripts call it with 0 next to SET_VEHICLE_IS_STOLEN(0) and SET_DISABLE_VEHICLE_PETROL_TANK_DAMAGE; that the bit stops dirt is a guess from the component"
-  },
   "0x83F2E001054E1B01": {
    "name": "_0x83F2E001054E1B01",
    "confidence": "unnamed",
@@ -19110,17 +18922,6 @@
    "estimate": "VEHICLE::_GET_HAS_VEHICLE_STATE_TYPE",
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: CVehicle -> int: vehicle component slot 0x1C (144e9dbe0) byte +0x60 & 7 (144ec3e20), 1 when no vehicle; keysmodshoptutorial compares it with 0 and 2 for the player's vehicle; same component as 0x4D649D5A69C1BD17; between _GET_HAS_PED_GOT_WEAPON and GET_HELI_MAIN_ROTOR_HEALTH"
-  },
-  "0x86E1DE5EAF482B6F": {
-   "name": "_0x86E1DE5EAF482B6F",
-   "confidence": "unnamed",
-   "rva": "0x04A8B070",
-   "arg_cells": 1,
-   "return_cells": 1,
-   "calls": 1,
-   "estimate": "WEAPON::_IS_WEAPON_CONCEALABLE",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: (weapon hash) -> weapon item 140081790, tag bit 0xda of the bitset (1450e1330); a script hides the ped's weapons (_HIDE_PED_WEAPONS 3,1) when it holds; tag meaning guessed; bracket _IS_WEAPON_BINOCULARS..0x0D4F"
   },
   "0x86F40BC640AB7F07": {
    "name": "_0x86F40BC640AB7F07",
@@ -22100,16 +21901,6 @@
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: kept: releases slot 0x1498f7378[index] (vfunc +0x18, id -1); the slot object comes from pool 0x147ed1608 via 0x142ec2460 (filled by 0x63DA, state read by 0x3F09, committed by 0x0F6E at 0x3e896a0, parameters set by 0xDBEA), all unnamed; sits between the listing-guess names _INVENTORY_CREATE_ITEM_COLLECTION_WITH_FILTER and _INVENTORY_EQUIP_ITEM_WITH_GUID, which are not firm anchors"
   },
-  "0x9BF5426069120B2A": {
-   "name": "_0x9BF5426069120B2A",
-   "confidence": "unnamed",
-   "rva": "0x04A85A50",
-   "arg_cells": 5,
-   "return_cells": 2,
-   "calls": 1,
-   "estimate": "VEHICLE::GET_SUITABLE_VEHICLE_IN_AREA",
-   "estimate_confidence": "low"
-  },
   "0x9BFDBBCCD9146AD2": {
    "name": "_0x9BFDBBCCD9146AD2",
    "confidence": "unnamed",
@@ -22988,17 +22779,6 @@
    "estimate": "MAP::_SET_SHOW_MINIMAP_OVERRIDE",
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: (bool) -> FUN_1444ed850: minimap manager (FUN_14178a960) byte +0x488 = bool; scripts clear it beside _SET_PED_BLACKBOARD_BOOL resets; meaning a guess"
-  },
-  "0xA1F1DEE0AEDBD5CF": {
-   "name": "_0xA1F1DEE0AEDBD5CF",
-   "confidence": "unnamed",
-   "rva": "0x04A92090",
-   "arg_cells": 3,
-   "return_cells": 0,
-   "calls": 30,
-   "estimate": "VEHICLE::_SET_VEHICLE_BRAKE_MULTIPLIER",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: (vehicle, float) -> component 0xc (144ec2d10), 145299b70(comp, f, 0) writes a keyed modifier (key 0x0E83633C<<32, list +0x5c/+0x60), 0 removes it; values 1.0/0/1.5 beside STOP_BRINGING_VEHICLE_TO_HALT and _IS_VEHICLE_BROUGHT_TO_HALT; bracket SET_VEHICLE_BRAKE_LIGHTS..SET_VEHICLE_BURNOUT"
   },
   "0xA21A9B863500F9D0": {
    "name": "_0xA21A9B863500F9D0",
@@ -25220,17 +25000,6 @@
    "return_cells": 0,
    "calls": 1
   },
-  "0xB355AA74DF65D1B5": {
-   "name": "_0xB355AA74DF65D1B5",
-   "confidence": "unnamed",
-   "rva": "0x04A94B50",
-   "arg_cells": 4,
-   "return_cells": 0,
-   "calls": 1,
-   "estimate": "VEHICLE::_SET_VEHICLE_TOWING_OFFSET",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: (vehicle, 2 cells) -> 143c29630 only resolves the vehicle; both values are unused in this build (a stub); one call (hightechfishing) beside TASK_BOAT_MISSION and DETACH_ENTITY; placed in (0x965B, SET_VEHICLE_TURRET_SPEED_THIS_FRAME) after SET_VEHICLE_TOW_TRUCK_ARM_POSITION; name a guess"
-  },
   "0xB35BDC5ED8786CF9": {
    "name": "_0xB35BDC5ED8786CF9",
    "confidence": "unnamed",
@@ -25318,16 +25087,6 @@
    "estimate": "VEHICLE::_IS_JETSKI_IN_WATER",
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: CVehicle -> vehicle component 0x1A (140575280), 143cfe800: true when every element (+0x14 count) passes its check (+8 bit 2 -> vfunc +0x50); introboatchase requires it with IS_VEHICLE_DRIVEABLE and 0x4563 for its jet ski"
-  },
-  "0xB3F48E673F454605": {
-   "name": "_0xB3F48E673F454605",
-   "confidence": "unnamed",
-   "rva": "0x04C14660",
-   "arg_cells": 1,
-   "return_cells": 0,
-   "calls": 1,
-   "estimate": "NETWORK::NETWORK_ADD_TRANSITION_EVENT",
-   "estimate_confidence": "low"
   },
   "0xB4050785364D865A": {
    "name": "_0xB4050785364D865A",
@@ -26142,17 +25901,6 @@
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: (target, array, int, bool, 2-cell thread id); 1444f6ea0 calls the script event sender 141ab0880 with fixed type 0x31FFE8BB, array +0x28 and count +8; 0x17B3E5EBDB922FB6 is the full form of the same sender; words chosen to sort before EVALUATE_PED_CARRIABLE_STRUGGLE_AVAILABLE"
   },
-  "0xB91544EC9476D61C": {
-   "name": "_0xB91544EC9476D61C",
-   "confidence": "unnamed",
-   "rva": "0x04C145C0",
-   "arg_cells": 1,
-   "return_cells": 0,
-   "calls": 27,
-   "estimate": "MISC::_LOG_PLAYER_PROGRESS",
-   "estimate_confidence": "low",
-   "estimate_evidence": "the PLAYER_PROGRESS telemetry metric (x43, decoded from the metric vtable); confidence:low: pointer to an 8-int struct (hashes such as the character 0x2FE5AF54 lucia, an int, a float cast to int) -> 1459aa750 builds a record object (vtable 0x146203760) and posts it via 140bb9650 (a no-op without the sink at 0x149e24d98); callers fill it beside GET_CLOCK_*; between IS_POINT_IN_ANGLED_AREA and NETWORK_ARE_HANDLES_THE_SAME; the record kind is not identified"
-  },
   "0xB925DED879B99E58": {
    "name": "_0xB925DED879B99E58",
    "confidence": "unnamed",
@@ -26405,17 +26153,6 @@
    "estimate": "INVENTORY::_INVENTORY_REPLACE_INVENTORY_ITEM",
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: Request type 0xEF1C886300B87CD0: source guid +0x14 whose stack size clamps the count (+0x28), new item hash +0x24, pathset +0x30 from _ITEMDATABASE_GET_ITEM_PATHSET, reason +8; submitted via 142ec31f0, returns a transaction id; reads as turning an existing item into another; verb chosen to sort after MOVE and RELEASE_ITEM_COLLECTION"
-  },
-  "0xBA8FE47081B718C3": {
-   "name": "_0xBA8FE47081B718C3",
-   "confidence": "unnamed",
-   "rva": "0x04BCEBC0",
-   "arg_cells": 5,
-   "return_cells": 0,
-   "calls": 1,
-   "estimate": "PED::_GIVE_PED_OWNERSHIP_OF_OBJECT",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: (ped, object, bool) -> object (FUN_14133bbd0) flag +0x100 bit 4 = !bool; the ped is only null-checked; sorts after GIVE_PED_HASH_COMMAND; meaning of the bit unknown"
   },
   "0xBAA8C2B9A8A70C35": {
    "name": "_0xBAA8C2B9A8A70C35",
@@ -27403,17 +27140,6 @@
    "estimate": "PLAYER::_UNREGISTER_INTERACTION_CANCEL_CALLBACK",
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: (player action, delegate) -> FUN_1419e7150 -> FUN_1419e7180: class 0xD5CBB7E8 object (FUN_1409e4c30), removes the 12-byte delegate entry from list +0x8e0/+0x8e4/+0x8e8; same remover shape as 0x1398 (+0x8b0) and 0x49C4 (+0x838); event word guessed; must sort before 0x4940 and 0x1398"
-  },
-  "0xC0BFA362BBC41735": {
-   "name": "_0xC0BFA362BBC41735",
-   "confidence": "unnamed",
-   "rva": "0x04A8B130",
-   "arg_cells": 1,
-   "return_cells": 1,
-   "calls": 23,
-   "estimate": "WEAPON::_IS_WEAPON_HEAVY",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: (weaponHash)->bool: tag bit 9; scripts use 'IS_WEAPON_A_GUN || C0BF || D1DA' as an armed test and 'LONGARM || C0BF', and '!C0BF && !LAUNCHER' before _IS_WEAPON_SNIPER: a firearm class A_GUN does not cover; bracket (0x0D4F,KNIFE)"
   },
   "0xC0D92276715AAD62": {
    "name": "_0xC0D92276715AAD62",
@@ -28962,16 +28688,6 @@
    "estimate": "WEAPON::GIVE_LOADOUT_TO_PED",
    "estimate_confidence": "medium",
    "estimate_evidence": "list-signature: GTA V name, sorts between GET_WEAPONTYPE_GROUP and _GIVE_WEAPON_COLLECTION_TO_PED, untaken; CPed, two hashes (literal \"LoadOut\"/loadout_default and loadout ids like 0x066532DD), cancellation token, caller line -> returns a Task (async give through 144aa9650)"
-  },
-  "0xCAC92F6C14265773": {
-   "name": "_0xCAC92F6C14265773",
-   "confidence": "unnamed",
-   "rva": "0x04A85930",
-   "arg_cells": 7,
-   "return_cells": 2,
-   "calls": 1,
-   "estimate": "OBJECT::GET_SUITABLE_OBJECT_IN_AREA",
-   "estimate_confidence": "low"
   },
   "0xCAD100DE1C1D6C98": {
    "name": "_0xCAD100DE1C1D6C98",
@@ -34334,19 +34050,6 @@
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: () -> int: FUN_144517d40 returns +0x0 of the settings struct *DAT_149e25720 whose +0x4 and +0xC are GET_LOCAL_PLAYER_GAMEPAD_AIM_STATE and GET_LOCAL_PLAYER_AIM_STATE; scripts read it with 0x9914 and both aim states into one struct; a GTA V PAD settings getter that sorts in the bracket before 0x9914; which setting is a guess (GET_IS_USING_FPS_THIRD_PERSON_COVER / GET_IS_USING_HOOD_C"
   },
-  "0xED2A9000E44053EB": {
-   "name": "_0xED2A9000E44053EB",
-   "confidence": "unnamed",
-   "scripthook_vi_guess": "GET_NUMBER_OF_VEHICLE_COLOURS",
-   "scripthook_vi_confidence": "inferred-medium",
-   "rva": "0x04A84D60",
-   "arg_cells": 2,
-   "return_cells": 1,
-   "calls": 1,
-   "estimate": "VEHICLE::_GET_NUM_CARGO_ON_TRAILER",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: CVehicle -> attachment component 144e4f2e0: when byte +0x121 bit 4 and trailer +0xB0 are set, the trailer int +0xD00; between _GET_NUM_AVAILABLE_VEHICLE_SEATS and _GET_NUM_CARS_FROM_TRAIN_CONFIG"
-  },
   "0xED5232186B69FB6C": {
    "name": "_0xED5232186B69FB6C",
    "confidence": "unnamed",
@@ -36543,16 +36246,6 @@
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: (entity, bool): resolves class 0x9423cddb (140c51680), 14282ffd0 adds (bool) or removes the entity handle in a hash set at DAT_1478b0060/68; 22 of 24 calls pass 1 next to SET_BLOCKING_OF_NON_TEMPORARY_EVENTS / SET_VEHICLE_DOORS_LOCKED; what the set means is unread; bracket _PRELOAD_POSTFX..PROCESS_ENTITY_ATTACHMENTS"
   },
-  "0xFB5814D79144F589": {
-   "name": "_0xFB5814D79144F589",
-   "confidence": "unnamed",
-   "rva": "0x04464940",
-   "arg_cells": 0,
-   "return_cells": 0,
-   "calls": 1,
-   "estimate": "STATS::STATS_START_SESSION",
-   "estimate_confidence": "low"
-  },
   "0xFB6559CAAF4BB56B": {
    "name": "_0xFB6559CAAF4BB56B",
    "confidence": "unnamed",
@@ -36640,17 +36333,6 @@
    "estimate": "PLAYER::_GET_LIGHT_PRESET_MENU_ICON",
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: (preset u8) -> int: FUN_144517690 = light preset table entry +0; gamemodes passes it with 0x7ED12AA35AEFA0C9(preset) to headerdata.func_13F1A9 (a two-hash texture reference) for UI slot 39, so it looks like the preset icon dictionary; sorts between the preset max-intensity and name getters"
-  },
-  "0xFBAD8EC050374802": {
-   "name": "_0xFBAD8EC050374802",
-   "confidence": "unnamed",
-   "rva": "0x03C07FC0",
-   "arg_cells": 0,
-   "return_cells": 0,
-   "calls": 1,
-   "estimate": "MISC::_END_SCRIPTED_SEQUENCE",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: () -> thunk 1439d2810 zeroes DAT_14ab839d8; one call in bridgejumpers; END_SRL (the estimate) is GTA V's but nothing shows streaming; placeholder sorting END_PETROL_TRAIL_DECALS..7CD0"
   },
   "0xFBAEC2554BC03245": {
    "name": "_0xFBAEC2554BC03245",
@@ -37259,17 +36941,6 @@
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: (ped, hash array): same reset limited to the listed slots (task item compared with the array); between CAFC and RESET_ENTITY_ALPHA"
   },
-  "0xFF8B3ED722711A96": {
-   "name": "_0xFF8B3ED722711A96",
-   "confidence": "unnamed",
-   "rva": "0x03CCDDE0",
-   "arg_cells": 2,
-   "return_cells": 0,
-   "calls": 34,
-   "estimate": "STATS::CHAL_ADD_GOAL_PROGRESS_INT",
-   "estimate_confidence": "medium",
-   "estimate_evidence": "list-signature: RDR2 name, not taken, sorts in ATTACH_CAM_TO_PED_BONE..CHAL_IS_GOAL_ACTIVE; 141d25120(goal, value): key from 1401807d0(goal), posts a type-2 progress message with the value into the challenge queue 0x1492e0470+0x50 (145458010); goals live in 0x1492e0468 like CHAL_IS_GOAL_ACTIVE's; calls (goalHash, 1), like RDR's 381 calls with 1"
-  },
   "0xFFA7F63EF8C094CD": {
    "name": "_0xFFA7F63EF8C094CD",
    "confidence": "unnamed",
@@ -37402,17 +37073,6 @@
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: (entity, waypoint-recording hash, BOOL, f, f, BOOL, ...) -> bool: 143c35520 sets bit 4 of +0xe4c (FUN_144fa1860) when the last flag is set, registers the entity in manager DAT_14a922bd0 (1400158e0) and starts 142787680 with the hash; callers check GET_IS_WAYPOINT_RECORDING_LOADED first and pair it with the estimate _ADD_ENTITY_TRACKING_TRAILS; TRACK_ sorts below CREATE_TRACKED_POIN"
   },
-  "0x953D811632D7B1D0": {
-   "name": "_0x953D811632D7B1D0",
-   "confidence": "unnamed",
-   "rva": "0x03C07380",
-   "arg_cells": 1,
-   "return_cells": 0,
-   "calls": 2,
-   "estimate": "GRAPHICS::DISABLE_FAR_ARTIFICIAL_LIGHTS",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: RDR2 name, not taken, (BOOL): stores !b in DAT_146b526ec (1435d1f20), which 14082c660 ANDs into a render check; called next to DISABLE_VEHICLE_DISTANTLIGHTS(0); fits the packet bracket but not the model-verified neighbour DISABLE_IN_WATER_PTFX just before it (F < I), so one of the two is wrong"
-  },
   "0x1B73B694CB0FF758": {
    "name": "_0x1B73B694CB0FF758",
    "confidence": "unnamed",
@@ -37456,17 +37116,6 @@
    "estimate": "GRAPHICS::_ANIMPOSTFX_IS_STACKHASH_PLAYING",
    "estimate_confidence": "medium",
    "estimate_evidence": "order-audit: local: odd one out among HAS_ENTITY_CLEAR_LOS_TO_COORD < HAS_ENTITY_CLEAR_LOS_TO_ENTITY < HAS_ENTITY_COLLIDED_WITH_ANYTHING < HAS_ENTITY_TAG < ANIMPOSTFX_IS_STACKHASH_PLAYING < IS_ENTITY_A_MISSION_ENTITY < IS_ENTITY_A_PED < IS_ENTITY_A_VEHICLE < IS_ENTITY_AN_OBJECT; "
-  },
-  "0xD043456D3733248E": {
-   "name": "_0xD043456D3733248E",
-   "confidence": "unnamed",
-   "rva": "0x03C0F330",
-   "arg_cells": 2,
-   "return_cells": 1,
-   "calls": 381,
-   "estimate": "ENTITY::_IS_TRACKED_ENTITY_VISIBLE",
-   "estimate_confidence": "medium",
-   "estimate_evidence": "order-audit: local: odd one out among IS_SHOCKING_EVENT_IN_SPHERE < IS_STATE_FLAG_OF_COMPOUND_SET < IS_TEXTURE_IN_DICT < IS_TRACKED_PED_VISIBILITY_PERCENTAGE_NOT_LESS_THAN < IS_TRACKED_ENTITY_VISIBLE < IS_TRACKED_POINT_VALID < IS_TRACKED_POINT_VISIBLE < NUM_PIXELS_VISIBLE_AT_TRACKED_POINT < PIN_CLOSEST_MAP_ENTITY; "
   },
   "0x4750A74C6472A2B3": {
    "name": "_0x4750A74C6472A2B3",
@@ -37897,28 +37546,6 @@
    "estimate_confidence": "medium",
    "estimate_evidence": "order-audit: local: odd one out among HAS_PED_GOT_WEAPON < HAS_TRAIN_LOADED < HAS_VEHICLE_ASSET_LOADED < HAS_VEHICLE_GOT_PROJECTILE_ATTACHED < HIDE_PED_WEAPONS < HIDE_PED_WEAPON_FOR_SCRIPTED_CUTSCENE < INSTANTLY_FILL_VEHICLE_POPULATION < IS_AMMO_VALID < IS_BIG_VEHICLE; "
   },
-  "0x57AB07049545284F": {
-   "name": "_0x57AB07049545284F",
-   "confidence": "unnamed",
-   "rva": "0x04A8B370",
-   "arg_cells": 1,
-   "return_cells": 1,
-   "calls": 19,
-   "estimate": "WEAPON::_IS_WEAPON_NON_EXPLOSIVE_THROWABLE",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: (weaponHash)->bool: tag bit 0x2d; scripts gate 'THROWABLE && !57AB' and list it with non-firearms; old table showed it as _IS_WEAPON_KIT, which sorts below MELEE_WEAPON and cannot be here; bracket (MELEE_WEAPON,ONE_HANDED) after 0x62B3"
-  },
-  "0x6B750F9DB61BFB7C": {
-   "name": "_0x6B750F9DB61BFB7C",
-   "confidence": "unnamed",
-   "rva": "0x04A8B490",
-   "arg_cells": 1,
-   "return_cells": 1,
-   "calls": 23,
-   "estimate": "WEAPON::_IS_WEAPON_OFFHAND_ITEM",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: (weaponHash)->bool: tag bit 0x2c; scripts treat 'weapon==0 || ==0x5595784F || 6B75' as unarmed; old table showed _IS_WEAPON_KIT_2, which sorts below KNIFE and cannot be here; must sort below ONE_HANDED"
-  },
   "0x0F2D2B4ABDB00346": {
    "name": "_0x0F2D2B4ABDB00346",
    "confidence": "unnamed",
@@ -37995,17 +37622,6 @@
    "estimate": "PED::_IS_BLOODY",
    "estimate_confidence": "low",
    "estimate_evidence": "confidence:low: ped -> FUN_14062d8c0: weighted count of ped damage decals (FUN_144ef6960 on list DAT_14aaf4228[byte], flags 0x12/0x22/0x42 excluding 8, weights DAT_14aaf40a8..b0) >= threshold DAT_14aaf40b4 (parsed tuning block); siblings 0x20FE5344A5BD5052 (flags 0x14/0x24/0x44) and 0x97604F3347D5F23A (flags 0x10010/0x10020/0x10040); scripts check all three on the player before partner or bouncer "
-  },
-  "0x518ED3FC144DF729": {
-   "name": "_0x518ED3FC144DF729",
-   "confidence": "unnamed",
-   "rva": "0x04BD1DB0",
-   "arg_cells": 2,
-   "return_cells": 1,
-   "calls": 1,
-   "estimate": "PED::_IS_PED_WILLING_TO_USE_ACTION_MODE",
-   "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: ped -> FUN_140394fb0(ped, 1), the core IS_PED_USING_ACTION_MODE calls with the flag off; the flag adds FUN_14527f5c0; sorts after _IS_PED_VISIBILITY_TRACKED"
   },
   "0xC0B8505228BC3BD6": {
    "name": "_0xC0B8505228BC3BD6",
@@ -38706,17 +38322,6 @@
    "estimate_confidence": "medium",
    "estimate_evidence": "order-audit: local: odd one out among MAKE_PED_DROP_WEAPON_BY_GUID < MAKE_PED_DROP_WEAPON < MAKE_PED_RELOAD < MODIFY_VEHICLE_TOP_SPEED < REMOVE_ALL_PED_WEAPONS < MODIFY_VOLUME_LOCK_LOCATION < REMOVE_PED_WEAPONS_OF_TYPE < REQUEST_WEAPON_HIGH_DETAIL_MODEL < SET_OVERRIDE_VEHICLE_MAX_SPEED; "
   },
-  "0x9CA33D4D301EDD13": {
-   "name": "_0x9CA33D4D301EDD13",
-   "confidence": "unnamed",
-   "rva": "0x04A964D0",
-   "arg_cells": 5,
-   "return_cells": 0,
-   "calls": 1,
-   "estimate": "VEHICLE::TRIGGER_TRAIN_WHISTLE",
-   "estimate_confidence": "medium",
-   "estimate_evidence": "order-audit: local: odd one out among TEST_VERTICAL_PROBE_AGAINST_ALL_WATER < TRACK_GET_NUM_ROUTES < TRACK_GET_ROUTE_AT_INDEX < TRAIN_LEAVE_STATION < TRIGGER_TRAIN_WHISTLE < TRANSITION_SCENARIO_TO_CONDITIONAL_ANIM < TRY_GET_COOLDOWN_EXPIRY_TIME < TRY_GET_OBJECT_GUID < TRY_START_COOLDOWN; RDR2 name, untaken, sorts in the bracket after the other TRIGGER_ handlers; (train, hash, bool, bool) -> 144a99"
-  },
   "0x625203BDE08EB185": {
    "name": "_0x625203BDE08EB185",
    "confidence": "unnamed",
@@ -38750,6 +38355,17 @@
    "estimate": "TASK::TRANSITION_SCENARIO_TO_CONDITIONAL_ANIM",
    "estimate_confidence": "low",
    "estimate_evidence": "demoted 2026-11-29: the handler takes a System.Guid (2 cells), a pointer, a value and two bools and calls the Guid-map routine 141b9b970; it sits in a TRY_* run after the TRIGGER_ handlers, where TRANSITION_ cannot sort"
+  },
+  "0x9AC287AEF48E7994": {
+   "name": "_0x9AC287AEF48E7994",
+   "confidence": "unnamed",
+   "rva": "0x04A955C0",
+   "arg_cells": 1,
+   "return_cells": 1,
+   "calls": 1,
+   "estimate": "WEAPON::SHOULD_WEAPON_BE_DISCARDED_WHEN_SWAPPED",
+   "estimate_confidence": "low",
+   "estimate_evidence": "demoted 2026-11-29: the handler tests weapon info flag bit 0x4a, which the GTA VI parser schema names NoAmmoDisplay; DiscardWhenSwapped is bit 0x32"
   }
  },
  "TASK": {
@@ -41358,6 +40974,15 @@
    "return_cells": 1,
    "calls": 6,
    "evidence": "(ped, bool, bool, int, bool) -> bool: 14385f5d0 checks the ped wears an item of category 'helmets' (0x119F1244), 14384fe90 removes 'headwear' (0xF9AD1A06) and restores 'base' (0x44E21C90), then sets component +0xe48 flags; scripts call it on the player; must sort TASK_OPEN_VEHICLE_DOOR < x < TASK_POLICE (0x4BFA1E0), which rules out TASK_TAKE_OFF_HELMET"
+  },
+  "0x32EE013EC1515AEE": {
+   "name": "SET_COVER_TASK_TARGET",
+   "confidence": "exe-behaviour+list-medium",
+   "rva": "0x044C2BC0",
+   "arg_cells": 8,
+   "return_cells": 0,
+   "calls": 2,
+   "evidence": "handler takes the lock and does nothing, like the GTA V command that never shipped; 8 cells = ped, other ped, vehicle, vector as that command takes; calls pass (ped, PLAYER_PED_ID, null, null) and the other is followed by TASK_PUT_PED_DIRECTLY_INTO_COVER; rests on signature and call sites only"
   }
  },
  "PED": {
@@ -45361,6 +44986,60 @@
    "return_cells": 0,
    "calls": 2,
    "evidence": "(AI group handle, ped, bool): group from 141a0d960, ped -> 142d45ff0(group, ped, 1, bool) walks the member slots at group+0x20/+0x28 that 0x4ADBA08B32C26691 (_ADD_MEMBER_TO_AI_GROUP estimate) fills; scripts pass the same f_D48 group and a _TAG_GET_PED ped; sorts REMOVE_ENTITY_FROM_AUDIO_MIX_GROUP < x < _REMOVE_RADIO_CALLBACK"
+  },
+  "0xD043456D3733248E": {
+   "name": "IS_TRACKED_PED_VISIBLE",
+   "confidence": "exe-behaviour+list",
+   "rva": "0x03C0F330",
+   "arg_cells": 2,
+   "return_cells": 1,
+   "calls": 381,
+   "evidence": "entity (16-byte handle) -> 1407ba630, component 144edc640(+0x9c) -> 14067cd10(comp, 0x3dcccccd = 0.1f, 0,0,0), else the per-type visible bit DAT_14ab75fb0 -> bool; neighbour IS_TRACKED_PED_VISIBILITY_PERCENTAGE_NOT_LESS_THAN (0xDD4B, 143c2b4e0) runs the same resolver, component and 14067cd10 with percent*0.01, so this is the fixed-threshold tracked-visibility test the GTA V command is (IsPedVisibl"
+  },
+  "0x02A77F5F1904E205": {
+   "name": "CLEAR_POP_CONTROL_SPHERE",
+   "confidence": "exe-behaviour+list",
+   "rva": "0x04BC8820",
+   "arg_cells": 0,
+   "return_cells": 0,
+   "calls": 74,
+   "evidence": "no args; 1407e1120(4): if script-priority (4) override is active, clears byte 0x14926abee and priority 0x14926abf0 and recomputes (14275ffc0); its setter 0xC8DA141170B917D8 (vec3, r, r) via 143b6c640 stores pos, zero vel, radius, priority 4 in the population focus that ~25 population/path functions read; scripts call setter with (pos, 20, 20) beside LOAD_SCENE_START_SPHERE and the clear beside IS_"
+  },
+  "0xBA8FE47081B718C3": {
+   "name": "GIVE_PED_PICKUP_OBJECT",
+   "confidence": "exe-behaviour+list",
+   "rva": "0x04BCEBC0",
+   "arg_cells": 5,
+   "return_cells": 0,
+   "calls": 1,
+   "evidence": "(ped, object, bool): ped resolved (FUN_14526e340) and only null-checked, object resolved (FUN_14133bbd0), then object +0x100 bit 4 = !bool; the GTA V command does exactly this (object ambient-prop flag = !UseProceduralAttach, ped only checked, the give itself compiled out); 5 cells fit; helmet/weapon-component/golf/grass candidates do other things"
+  },
+  "0x4983A0AA5394A213": {
+   "name": "IS_PED_GESTURING",
+   "confidence": "exe-behaviour+list-medium",
+   "rva": "0x04BD0660",
+   "arg_cells": 2,
+   "return_cells": 1,
+   "calls": 14,
+   "evidence": "ped -> FUN_144be7bc0 -> FUN_140b9a7d0: component 0x21 (FUN_144f20ff0) handle +0x58/+0x5c to an anim/speech-side object (lock table 0x14ab73240) whose 64-bit state mask +0x80 bit 0x1e is tested (FUN_14110ee30); every call site tests the player and makes a companion reply (IS_PED_FACING_PED, beside IS_PED_JUMPING), as a gesture reaction; only candidate, sorts IS_PED_FLEEING < x < IS_PED_GOING_INTO_C"
+  },
+  "0x809AA2B646E54C41": {
+   "name": "IS_PED_LANDING",
+   "confidence": "exe-behaviour+list-medium",
+   "rva": "0x04BD0F20",
+   "arg_cells": 2,
+   "return_cells": 1,
+   "calls": 2,
+   "evidence": "ped -> FUN_145e8f0b0: component 0x25 (FUN_144fa1860) byte +0xe64 bit 7; IS_PED_JUMPING (0x4bd0ea0, the named neighbour) reads the same component (+0xe40 bit 1 / +0xe58 bit 7 via FUN_14501fbb0), so this is a jump-phase flag; scripts test it with GET_PED_CONFIG_FLAG(346) beside IS_PED_RAGDOLL/IS_PED_FALLING; IS_PED_LASSOED is an RDR2 rope state; that bit 7 is landing rather than another jump phase r"
+  },
+  "0x518ED3FC144DF729": {
+   "name": "IS_PED_WANTING_TO_USE_ACTION_MODE",
+   "confidence": "exe-behaviour+list-medium",
+   "rva": "0x04BD1DB0",
+   "arg_cells": 2,
+   "return_cells": 1,
+   "calls": 1,
+   "evidence": "ped -> FUN_144be6db0: MOV DL,1; JMP 0x140394fb0, the action-mode core that IS_PED_USING_ACTION_MODE (0x4bd1c70) also reaches via 0x140394fa0 (MOV DL,1) and that reads the move-blend component FUN_144d9f7c0; same subsystem as the GTA V command (WantsToUseActionMode); IS_PED_WEARING_HELMET reads no helmet; medium because the GTA V name is dev-only and the two handlers are now identical"
   }
  },
  "SCRIPT": {
@@ -47780,6 +47459,15 @@
    "return_cells": 0,
    "calls": 2,
    "evidence": "station hash -> 144bfafb0: station by hash in DAT_14ab5cdf8 (1409c9040, as UNFREEZE_RADIO_STATION and UNLOCK_RADIO_STATION_TRACK_LIST use), 142460ab0(station+0x360, 0) clears lock state 4 in bits 2-3 of +1 and marks radio+0x978 dirty; handler 0x4F4A39ADD16BF546 (0x4bf6dc0, just after KNOCK_PED_OFF_VEHICLE, so LOCK_) calls 142460ab0(...,1); ends the run after UNLOCK_RADIO_STATION_TRACK_LIST (X_SUFF"
+  },
+  "0x3F23BABC5DC9BDD9": {
+   "name": "REMOVE_PORTAL_SETTINGS_OVERRIDE",
+   "confidence": "exe-behaviour+list",
+   "rva": "0x04BF7F40",
+   "arg_cells": 1,
+   "return_cells": 0,
+   "calls": 8,
+   "evidence": "(hash) -> 144851ee0 looks the hash up in map DAT_149e57650/58 (0x210-byte entries) and removes it; SET_PORTAL_SETTINGS_OVERRIDE (0x7E522A2A9192BA71, core 141df5350) resolves both its hashes as audio game objects of type 0x96 and inserts into that same map; scripts remove exactly the keys they set (0x8F22D9DF, 0x391826CA, f_1B8, f_34); sorts REMOVE_MEMBER_FROM_AI_GROUP < it < REMOVE_RADIO_CALLBACK;"
   }
  },
  "VEHICLE": {
@@ -50727,6 +50415,89 @@
    "return_cells": 1,
    "calls": 2,
    "evidence": "(vehicle) -> bool: 144a98bb0 -> 1438663c0: attachment component 144e4f2e0, tow arm +0xd8 present and bit 2 of +0x121; both callers read GET_ENTITY_ATTACHED_TO_TOW_TRUCK on the vehicle when it is true"
+  },
+  "0xED2A9000E44053EB": {
+   "name": "GET_NUM_BREAKABLE_VEHICLE_LOCK_OBJECTS",
+   "confidence": "exe-behaviour+list",
+   "scripthook_vi_guess": "GET_NUMBER_OF_VEHICLE_COLOURS",
+   "scripthook_vi_confidence": "inferred-medium",
+   "rva": "0x04A84D60",
+   "arg_cells": 2,
+   "return_cells": 1,
+   "calls": 1,
+   "evidence": "144aaebd0: vehicle 140d35050 -> 145082fa0(veh+0x9c): attachment 144e4f2e0, when +0x121 bit 4 and +0xb0 set returns +0xb0 ->+0xD00; GET_BREAKABLE_VEHICLE_LOCK_OBJECT (0x46BF, 144ab3f20 -> 1401c0190) bounds its index by that same +0xD00 field; the one script loops i < this count calling GET_BREAKABLE_VEHICLE_LOCK_OBJECT(v,i) after _IS_BREAKABLE_VEHICLE_LOCK_ATTACHED; RDR2 pair; sole candidate, sorts"
+  },
+  "0xCAC92F6C14265773": {
+   "name": "GET_RANDOM_VEHICLE_BACK_BUMPER_IN_SPHERE",
+   "confidence": "exe-behaviour+list",
+   "rva": "0x04A85930",
+   "arg_cells": 7,
+   "return_cells": 2,
+   "calls": 1,
+   "evidence": "144aada30 calls the shared sphere search 144aad680(centre, radius, model, flags, mode=2, ignore) that mirrors the GTA V command's BaseGetRandomCarInSphereNoSave: 1453e2820 gathers entities in the sphere, skips the 2-cell ignored vehicle (140d35050), filters by model (1400bf810) and flags (144aad3a0), mode 2 measures from bounding-box min-Y (+0x64, the back); returns a vehicle handle; BACK sorts be"
+  },
+  "0x067936C0C47A72C9": {
+   "name": "GET_RANDOM_VEHICLE_FRONT_BUMPER_IN_SPHERE",
+   "confidence": "exe-behaviour+list",
+   "rva": "0x04A859C0",
+   "arg_cells": 7,
+   "return_cells": 2,
+   "calls": 1,
+   "evidence": "144aad9e0 is the same wrapper of 144aad680 as 0xCAC9 but mode=1, measuring from bounding-box max-Y (+0x74, the front); (centre, radius, model, flags, vehicle to ignore) -> vehicle, exactly the GTA V command's arguments and its FRONT_BUMPER_CHECK base call"
+  },
+  "0x9BF5426069120B2A": {
+   "name": "GET_RANDOM_VEHICLE_IN_SPHERE",
+   "confidence": "exe-behaviour+list",
+   "rva": "0x04A85A50",
+   "arg_cells": 5,
+   "return_cells": 2,
+   "calls": 1,
+   "evidence": "144aad620 calls the same base 144aad680 with mode 0 (vehicle position via 144dc3790) and a zero ignored vehicle, as the GTA V command calls its base with NO_BUMPER_CHECK and 0; (centre, radius, model, flags) -> vehicle; sorts after the two bumper variants at lower rvas"
+  },
+  "0x83EC5DAEB55542D8": {
+   "name": "SET_CAN_RESPRAY_VEHICLE",
+   "confidence": "exe-behaviour+list-medium",
+   "rva": "0x04A8E980",
+   "arg_cells": 3,
+   "return_cells": 0,
+   "calls": 5,
+   "evidence": "144aa35f0: vehicle (140d35050) component 0x16 (144ec8c40, the visual component that REQUEST_VEHICLE_HIGH_DETAIL_MODEL bit 7, SET_VEHICLE_LOD_MULTIPLIER +0x1c, GET_VEHICLE_DIRT_LEVEL and _SET_VEHICLE_WET_LEVEL use) +0x10 bit 8 = !bool, the inverted store of the GTA V command (bShouldNotChangeColour = !flag); scripts set 0 while setting up mission/heist vehicles beside SET_VEHICLE_IS_STOLEN(0) and S"
+  },
+  "0xA1F1DEE0AEDBD5CF": {
+   "name": "SET_VEHICLE_BRAKE",
+   "confidence": "exe-behaviour+list-medium",
+   "rva": "0x04A92090",
+   "arg_cells": 3,
+   "return_cells": 0,
+   "calls": 30,
+   "evidence": "144a9edb0 resolves the vehicle, takes control comp 144ec2d10 and calls 145299b70 with key 0x0E83633C<<32 = joaat(\"brake\"): sets a brake modifier, value 0 removes it, as the GTA V command sets the vehicle's brake; GTA VI takes a float amount (1.0, 1.5, 0 at call sites, one beside TASK_VEHICLE_TEMP_ACTION) where GTA V took a bool named fBrakeAmount; BROKEN_PARTS_DONT_AFFECT_AI_HANDLING is a plane da"
+  },
+  "0x039B66B0C22181AA": {
+   "name": "SET_VEHICLE_DOOR_OPEN_FOR_PATHFINDER",
+   "confidence": "exe-behaviour+list",
+   "rva": "0x04A92DC0",
+   "arg_cells": 4,
+   "return_cells": 0,
+   "calls": 1,
+   "evidence": "144a9dc10 (vehicle, door, bool): door == -1 loops every door entry (stride 0xc0) else finds one by index, sets/clears state 4 in bits 0..2 of +0x5c, then on comp 144ed8740: if +0x5c bit 1 calls 145461e90 (queues the entity into a pending-add list, the GTA V command's MaybeAddDynamicObject) and if +0x54 > 0 calls 140a9ae40 (updates the entity's record in a 0x6a0-stride table of at most 0x800 dynami"
+  },
+  "0xB355AA74DF65D1B5": {
+   "name": "SET_VEHICLE_TURNS_TO_FACE_COORD",
+   "confidence": "exe-behaviour+list-medium",
+   "rva": "0x04A94B50",
+   "arg_cells": 4,
+   "return_cells": 0,
+   "calls": 1,
+   "evidence": "4 cells (vehicle, 2 values) and the handler only resolves the vehicle (143c29630) and drops both values: the GTA V command (vehicle, PointAtX, PointAtY) computes a heading it never stores, so it compiles to the same no-op; the one call (hightechfishing) passes x and y of GET_ENTITY_COORDS(entity)+offset; sole candidate, sorts TOW_TRUCK_ARM_POSITION < TURNS_TO_FACE_COORD < TURRET_SPEED_THIS_FRAME"
+  },
+  "0x9CA33D4D301EDD13": {
+   "name": "TRIGGER_TRAIN_WHISTLE",
+   "confidence": "exe-behaviour+list",
+   "rva": "0x04A964D0",
+   "arg_cells": 5,
+   "return_cells": 0,
+   "calls": 1,
+   "evidence": "144a99580 (vehicle, hash, bool, bool): only vehicle type +0xfa in 12..14 (train), takes the train's lead (1408309c0), its comp 141782080 and calls 145b11e20(comp, hash, b2, b3, 1), which gates on the two bools as the RDR2 command's p2/p3; the one call passes (train, joaat(\"passing\"), 1, 0) when the train enters a volume, a whistle sequence name hashed; TRIGGER_SCRIPT_EVENT takes event data, not a "
   }
  },
  "GRAPHICS": {
@@ -51712,6 +51483,42 @@
    "return_cells": 0,
    "calls": 1,
    "evidence": "(light,int) -> FUN_144512300: entry byte +0x43, dirty +0x81; gamemodes switches on the value 1/2/3 and sets the type parameters afterwards (cone angles pi/6,pi/3 for 1; 0x96E1/0xF016 for 2 and 3)"
+  },
+  "0x953D811632D7B1D0": {
+   "name": "DISABLE_LODLIGHTS",
+   "confidence": "exe-behaviour+list-medium",
+   "rva": "0x03C07380",
+   "arg_cells": 1,
+   "return_cells": 0,
+   "calls": 2,
+   "evidence": "handler 143c350d0 XOR CL,1 then 1435d1f20 stores the byte in DAT_146b526ec (static init 1 at 145bbf22d); 14082c660 returns its AND with a render-pass test, used by the render unit at 1435cd..1435d2: enabled = !value, as the GTA V command's CLODLights::SetEnabled(!value); scripts reset it beside DISABLE_VEHICLE_DISTANTLIGHTS, DOWNWASH/IN_WATER_PTFX, REGION_VFX; sorts DISABLE_IN_WATER_PTFX < L < DIS"
+  },
+  "0xFBAD8EC050374802": {
+   "name": "END_SKIDMARK_DECALS",
+   "confidence": "exe-behaviour+list",
+   "rva": "0x03C07FC0",
+   "arg_cells": 0,
+   "return_cells": 0,
+   "calls": 1,
+   "evidence": "body identical to END_PETROL_TRAIL_DECALS (0x3c07f80, 0x40 below it): both call thunk 1439d2810, which clears trail state DAT_14ab839d8 that the trail start core 1439d2510 sets; GTA V's END_SKIDMARK_DECALS and END_PETROL_TRAIL_DECALS have the same body (end scripted trail); the one caller adds points with 0x4867B623E50FD1C3(pos, alpha) from a waypoint recording after start 0x08FF8E6019BAF963(3.0);"
+  },
+  "0x68E60CFD8037E898": {
+   "name": "SET_BINK_MOVIE_TIME",
+   "confidence": "exe-behaviour+list",
+   "rva": "0x03C12890",
+   "arg_cells": 2,
+   "return_cells": 0,
+   "calls": 15,
+   "evidence": "(int movie, float): FUN_140dc57f0 maps the script slot to a movie handle (the GTA V command's GetHandleFromScriptSlot), clamps progress 0..100 and stores frame +0x1cc = p*0.01*(frames-1)+1; only candidate, sits after the bink create (41A3) and before VOLUME"
+  },
+  "0x0D96F281DFAF76C5": {
+   "name": "SET_PARTICLE_FX_LOOPED_EMITTER_SIZE",
+   "confidence": "exe-behaviour+list",
+   "rva": "0x03C180D0",
+   "arg_cells": 4,
+   "return_cells": 0,
+   "calls": 1,
+   "evidence": "(looped fx id, BOOL, 16-byte vector) -> 142985690: looped fx 142985510 -> instance 144e40400(+0x18), +0x3a0 = BOOL ? vector : zero, the GTA V command's (id, isOverridden, overrideSize); the only call site passes 1 and Global_190 = (0.4,0.4,0.4) right after LOOPED_SCALE/FAR_CLIP_DIST/ALPHA; sorts LOOPED_COLOUR < EMITTER_SIZE < EVOLUTION; sole candidate"
   }
  },
  "MAP": {
@@ -53883,6 +53690,15 @@
    "return_cells": 1,
    "calls": 1,
    "evidence": "(attacker, victim) -> bool: the victim must be a vehicle, ped or object (type mask 0x1c), its damage component FUN_1451e6790 +0x10 is searched for the attacker (FUN_1403d1e90); called (entity, player ped); sorts GET_GROUP_SIZE < it < 0x9F5C"
+  },
+  "0x7B3970ECBECF5106": {
+   "name": "SET_ENTITY_INITIAL_VELOCITY",
+   "confidence": "exe-behaviour+list",
+   "rva": "0x03C13C60",
+   "arg_cells": 4,
+   "return_cells": 0,
+   "calls": 6,
+   "evidence": "143c27310: physics component 1450bb780, reads the current velocity (144e40a00), returns unless all three are zero and the argument is not all zero, then sets the velocity (1401e3b80 -> collider + vfunc +0x148): the GTA V command's IsZero and non-zero checks then SetVelocity; smuggler scripts pass forward speed after SET_VEHICLE_FORWARD_SPEED; lowest rva of the bracket, so the other 17 sort after I"
   }
  },
  "MISC": {
@@ -56061,6 +55877,24 @@
    "return_cells": 2,
    "calls": 1,
    "evidence": "(quaternion) -> Vector3: helper 144d033c0 scales q by sqrt(2), forms rotation-matrix terms, then rsqrt/asin/atan2 with a gimbal clamp 0.99999 (0x3f7fffef); the handler sits between _QUATERNION_MULTIPLY and _QUATERNION_TO_EULER (which has its own code), its helper next to _QUATERNION_FROM_EULER_YXZ's (144d039f0); the one call converts _QUATERNION_MULTIPLY(_QUATERNION_FROM_EULER_YXZ(...), q) back, s"
+  },
+  "0xB91544EC9476D61C": {
+   "name": "_LOG_PLAYER_PROGRESS",
+   "confidence": "exe-behaviour",
+   "rva": "0x04C145C0",
+   "arg_cells": 1,
+   "return_cells": 0,
+   "calls": 27,
+   "evidence": "handler builds a telemetry metric (1459aa750 -> 1459aa7b0) whose vtable slot 3 decodes its name PLAYER_PROGRESS (xor with i-0x87 over 16 bytes); the _LOG_ run 0x4c14430..0x4c146b0 sorts by metric name: MICROGAME_OVER < PLAYER_PROGRESS < UI_STATE"
+  },
+  "0xB3F48E673F454605": {
+   "name": "_LOG_VEHICLE_MANAGEMENT",
+   "confidence": "exe-behaviour",
+   "rva": "0x04C14660",
+   "arg_cells": 1,
+   "return_cells": 0,
+   "calls": 1,
+   "evidence": "handler builds a telemetry metric (144c1e360 -> 1426332f0) whose vtable slot 3 decodes its name VEHICLE_MANAGEMENT (add 0x65-i over 19 bytes); the _LOG_ run sorts by metric name: UI_STATE < VEHICLE_MANAGEMENT < VIBE_OVER"
   }
  },
  "INVENTORY": {
@@ -56331,6 +56165,15 @@
    "return_cells": 1,
    "calls": 1,
    "evidence": "143ea55f0 resolves two inventory ids (two 140b44d50 lookups in DAT_14a922bd8), copies two guids (1410ff7b0) and calls 142edf3b0/142ee0310: moves an item from one inventory to another and outputs the new guid; sorts after _INVENTORY_SWAP_INVENTORY_ITEM"
+  },
+  "0x5D62B2105F6B4819": {
+   "name": "INVENTORY_IS_PLAYER_INVENTORY_MIRRORING_TRANSACTIONS",
+   "confidence": "exe-behaviour+list-medium",
+   "rva": "0x03E8AB80",
+   "arg_cells": 0,
+   "return_cells": 1,
+   "calls": 30,
+   "evidence": "() -> bool: local player inventory id (player-character range, 1413f4ab0) -> linked inventory via pair table 1401036c0, paired back (142ee64a0), returns flag byte +0x10 of linked inventory+0x518 (142ec0660); the engine's player-inventory handlers 142ec0400 and 142ee5830 test the same flag and replay the operation on the linked inventory (+0x1a0 vfunc +0x40, recursive +0x190) before doing it on the"
   }
  },
  "PATH": {
@@ -58095,6 +57938,15 @@
    "return_cells": 0,
    "calls": 7,
    "evidence": "(player action, delegate) -> FUN_14450d180 -> FUN_1436cf3c0: removes the delegate from list +0x838/+0x83c/+0x840, the list 0x5223E33416987939 appends to (FUN_1436cf270 via FUN_144513cf0); unregister order ON_TRIGGERED (+0x860) < 9CC6 (+0x810) < 85D4 (+0x888) < 49C4 (+0x838) < STANDALONE matches register order 19FD < 9F9B < 738C < 5223 < STANDALONE; wave3 reads 5223 as ON_USE_END (it re-enables the"
+  },
+  "0x2914A92283CD0C67": {
+   "name": "GET_TIME_SINCE_LAST_NEAR_MISS",
+   "confidence": "exe-behaviour+list-medium",
+   "rva": "0x04502180",
+   "arg_cells": 1,
+   "return_cells": 1,
+   "calls": 1,
+   "evidence": "FUN_1445161f0: game timer DAT_14abbef40 minus player-info component (FUN_144da6540) +0x10a0 -> +0x3678, the same time-since shape as the named driving timers (sibling DROVE_ON_PAVEMENT differs only in the offset byte); like the GTA V command it reads the local player's player info and returns ms since an event; the one call site (a ride-stress script) weights it +0.5 beside HIT_PED +30, HIT_VEHICL"
   }
  },
  "WEAPON": {
@@ -58968,14 +58820,59 @@
    "calls": 2,
    "evidence": "(ped, weapon object, ammoHash) -> ped components 1450ab0d0 (inventory), 1451cada0 (0x2004b), 1450e1520; object weapon component (14133bbd0 -> 144eaa5a0), item 140c59a70, ammo index 1432efaa0(hash) -> 1425647d0 assigns it; called (PLAYER_PED_ID, placed rifle, 0x4C98087B ammo_sniper) before 0xDE70/0x2EC7 zero its ammo; sorts SET_AMMO_IN_CLIP < x < _SET_AMMO_TYPE_FOR_PED_WEAPON ('_' below end)"
   },
-  "0x9AC287AEF48E7994": {
-   "name": "SHOULD_WEAPON_BE_DISCARDED_WHEN_SWAPPED",
-   "confidence": "exe-behaviour+list-medium",
-   "rva": "0x04A955C0",
+  "0x1BBEF7CF5A536B85": {
+   "name": "_IS_WEAPON_A_FISHING_ROD",
+   "confidence": "exe-behaviour",
+   "rva": "0x04A8ADD0",
+   "arg_cells": 1,
+   "return_cells": 1,
+   "calls": 46,
+   "evidence": "the handler tests weapon info flag bit 0x9c of the weapon item (1450e1330, bitset at item+0x74); the GTA VI parser schema names bit 0x9c of CWeaponInfoFlags__Flags IsFishingRod; siblings Gun=4 (IS_WEAPON_A_GUN), Silenced=2, Binoculars=0xcb, Knife=0xd9 confirm the bit-to-flag reading"
+  },
+  "0x23E46AC6F4B2895F": {
+   "name": "_IS_WEAPON_CAMERA",
+   "confidence": "exe-behaviour",
+   "rva": "0x04A8B010",
+   "arg_cells": 1,
+   "return_cells": 1,
+   "calls": 25,
+   "evidence": "the handler tests weapon info flag bit 0xc9 of the weapon item (1450e1330, bitset at item+0x74); the GTA VI parser schema names bit 0xc9 of CWeaponInfoFlags__Flags Camera; siblings Gun=4 (IS_WEAPON_A_GUN), Silenced=2, Binoculars=0xcb, Knife=0xd9 confirm the bit-to-flag reading"
+  },
+  "0x86E1DE5EAF482B6F": {
+   "name": "_IS_WEAPON_CONCEALABLE",
+   "confidence": "exe-behaviour",
+   "rva": "0x04A8B070",
    "arg_cells": 1,
    "return_cells": 1,
    "calls": 1,
-   "evidence": "(weapon hash) -> bool: 14213b530: weapon info 140081790, then the weapon tag bitset test 1450e1330(info, 0x4a); shared.cs returns early when true, beside _GET_DEFAULT_UNARMED_WEAPON_HASH and item-database lookups; the RDR2 name (weapon hash -> BOOL) is free and the only weapon predicate in 0x77C9..0x6333 (SHOULD_USE_METRIC_MEASUREMENTS takes nothing)"
+   "evidence": "the handler tests weapon info flag bit 0xda of the weapon item (1450e1330, bitset at item+0x74); the GTA VI parser schema names bit 0xda of CWeaponInfoFlags__Flags Concealable (hash 0xC67CDB1D = joaat of the name); siblings Gun=4 (IS_WEAPON_A_GUN), Silenced=2, Binoculars=0xcb, Knife=0xd9 confirm the bit-to-flag reading"
+  },
+  "0xC0BFA362BBC41735": {
+   "name": "_IS_WEAPON_HEAVY",
+   "confidence": "exe-behaviour",
+   "rva": "0x04A8B130",
+   "arg_cells": 1,
+   "return_cells": 1,
+   "calls": 23,
+   "evidence": "the handler tests weapon info flag bit 0x9 of the weapon item (1450e1330, bitset at item+0x74); the GTA VI parser schema names bit 0x9 of CWeaponInfoFlags__Flags Heavy; siblings Gun=4 (IS_WEAPON_A_GUN), Silenced=2, Binoculars=0xcb, Knife=0xd9 confirm the bit-to-flag reading"
+  },
+  "0x57AB07049545284F": {
+   "name": "_IS_WEAPON_NON_LETHAL",
+   "confidence": "exe-behaviour",
+   "rva": "0x04A8B370",
+   "arg_cells": 1,
+   "return_cells": 1,
+   "calls": 19,
+   "evidence": "the handler tests weapon info flag bit 0x2d of the weapon item (1450e1330, bitset at item+0x74); the GTA VI parser schema names bit 0x2d of CWeaponInfoFlags__Flags NonLethal; siblings Gun=4 (IS_WEAPON_A_GUN), Silenced=2, Binoculars=0xcb, Knife=0xd9 confirm the bit-to-flag reading"
+  },
+  "0x6B750F9DB61BFB7C": {
+   "name": "_IS_WEAPON_NON_VIOLENT",
+   "confidence": "exe-behaviour",
+   "rva": "0x04A8B490",
+   "arg_cells": 1,
+   "return_cells": 1,
+   "calls": 23,
+   "evidence": "the handler tests weapon info flag bit 0x2c of the weapon item (1450e1330, bitset at item+0x74); the GTA VI parser schema names bit 0x2c of CWeaponInfoFlags__Flags NonViolent; siblings Gun=4 (IS_WEAPON_A_GUN), Silenced=2, Binoculars=0xcb, Knife=0xd9 confirm the bit-to-flag reading"
   }
  },
  "CAMERA": {
@@ -59703,6 +59600,17 @@
    "return_cells": 0,
    "calls": 3,
    "evidence": "(cam, int flag, bool): 0x143cdccd0 validates the cam in director 0x144ee7630 (0x141dd2290) and sets/clears (flag & 1) in cam +0x354; scripts call (cam, 1, 1) after ATTACH_CAM_TO_PED_BONE(head) and after SET_CAM_FOV; only bit 0 is honoured; SCRIPTED sorts after CD53 SCRIPT_ and before SET_SECONDS_"
+  },
+  "0x7A1B32DF74B52D9A": {
+   "name": "IS_CINEMATIC_IDLE_CAM_RENDERING",
+   "confidence": "exe-behaviour+list-medium",
+   "scripthook_vi_guess": "IS_CINEMATIC_FIRST_PERSON_VEHICLE_INTERIOR_CAM_RENDERING",
+   "scripthook_vi_confidence": "inferred-medium",
+   "rva": "0x03CD3DC0",
+   "arg_cells": 0,
+   "return_cells": 1,
+   "calls": 5,
+   "evidence": "Vfunc +0x28 of the cinematic interface 144e76200, the one whose +0x18 is IS_CINEMATIC_CAM_RENDERING (both read director 0x1498c1478 byte +0x3f6 bit 0); +0x28 adds a sub-mode test (+0x3f7, flags 0x60). In 0x947D... the script sets its flag when this turns true and clears it only once the player ped is no longer still (IS_PED_STILL false or vehicle speed nonzero), which is how the idle camera ends; "
   }
  },
  "CAM": {
@@ -59928,6 +59836,24 @@
    "return_cells": 0,
    "calls": 1,
    "evidence": "(float) -> 1420f30b0 calls 140f96f00 with index 0: same message 0xd6 as 0xE2A6E72E; gamemodes clamps to 99.9 and posts only when >= STAT_ID_GET_FLOAT of {0xD3526971, 0, mode}"
+  },
+  "0xFF8B3ED722711A96": {
+   "name": "CHAL_ADD_GOAL_PROGRESS_INT_BY_SCORE_ID",
+   "confidence": "exe-behaviour+list-medium",
+   "rva": "0x03CCDDE0",
+   "arg_cells": 2,
+   "return_cells": 0,
+   "calls": 34,
+   "evidence": "141d25120(hash, value) builds a single-hash key 1401807d0(&k, hash, 0, 0) and posts a type-2 progress message tagged int (BTS 0x20) to the challenge queue [0x1492e0470]+0x50 via 145458010; the float twin _CHAL_ADD_GOAL_PROGRESS_FLOAT (0x3ccdd90, 143ceaad0) is the same code tagged 0x21; one hash and no challenge hash (CHAL_IS_GOAL_ACTIVE takes chal+goal) is the BY_SCORE_ID signature (Hash, int), RD"
+  },
+  "0xFB5814D79144F589": {
+   "name": "STAT_SET_CHEAT_IS_ACTIVE",
+   "confidence": "exe-behaviour+list",
+   "rva": "0x04464940",
+   "arg_cells": 0,
+   "return_cells": 0,
+   "calls": 1,
+   "evidence": "() void: 14447bf60 = 141c9ade0(DAT_14a922f98, DL=1), which stores the bool at +0x200c and +0x2010 = (bool ? now DAT_14abbef40 : 0): exactly the GTA V command's SetCheatIsActive(true) (cheat flag plus activation timer, timer 0 when off); story000 calls it every frame from a delegate while its mode bit 8 is on, which the GTA V timer-expiry design needs; the other zero-argument candidates reset stats"
   }
  },
  "COLLECTABLE": {
@@ -63746,6 +63672,15 @@
    "return_cells": 1,
    "calls": 31,
    "evidence": "(item, p1 unused) -> int: database ready check 1452d3cd0, then 143339ba0 binary-searches DAT_14abb75a0 +0xc8 (12-byte entries) and returns +4, else -1; results feed OBJECT.SET_OBJECT_TINT_INDEX directly; sorts between GET_ITEM_PRICE_MODIFIERS and GET_PRIORITY_ACCESS_AWARD"
+  },
+  "0x0307BB72CAD44418": {
+   "name": "ITEMDATABASE_FILLOUT_ACQUIRE_COST",
+   "confidence": "exe-behaviour+list-medium",
+   "rva": "0x03E8CB50",
+   "arg_cells": 3,
+   "return_cells": 1,
+   "calls": 1,
+   "evidence": "143e9ee30 binary-searches the key in the cost table DAT_14abb9aa8 list +0x30 (40-byte entries), the same table and +0x20 count that GET_ACQUIRE_COSTS_COUNT (1420a0680) returns, resizes the script array to that count (141899e20) and fills every 0x30-byte cost entry (141907000) into the nested struct, returns bool; script (key, &struct, 0); RDR2 costtype argument absent (GTA VI 3rd arg unused, trail"
   }
  },
  "ITEMSETS": {

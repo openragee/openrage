@@ -185,10 +185,12 @@ pub fn add_entity(sections: &mut Rpf9Sections, from: usize, orphan: bool) -> Res
     Ok(count)
 }
 
-/// Removes entity `index`, whose children are all in its own map; they go parentless.
-// Its record goes with it where it ends its block, else stays as bytes nothing names. The extents
-// are kept, a box that still holds every entity left.
-pub fn remove_entity(sections: &mut Rpf9Sections, index: usize) -> Result<()> {
+/// Removes entity `index`, whose children are all in its own map; returns its record's bytes left.
+// Its children go parentless. Its record goes, the records after it in its block moving down, with
+// the padding and the block-map slot an addition took for it; where other bytes follow it in its
+// block it stays as bytes nothing names, which the count says. The extents are kept, a box that
+// still holds every entity left.
+pub fn remove_entity(sections: &mut Rpf9Sections, index: usize) -> Result<usize> {
     orphans::remove_own(sections, index, None)
 }
 
@@ -588,6 +590,20 @@ mod tests {
         entities: &[Vec<u8>],
         lists: &[Vec<u8>],
     ) -> Rpf9Sections {
+        map_shaped(name, parent, parents, entities, lists, &[], 0)
+    }
+
+    /// [`map_with_lists`] whose record block ends in `tail` after the records, and, where `filler`
+    /// is not 0, a last block of `filler` zero bytes.
+    pub(super) fn map_shaped(
+        name: u32,
+        parent: u32,
+        parents: &[u32],
+        entities: &[Vec<u8>],
+        lists: &[Vec<u8>],
+        tail: &[u8],
+        filler: usize,
+    ) -> Rpf9Sections {
         let mut root = vec![0u8; MAP_DATA_SIZE];
         put(&mut root, 0x08, &name.to_le_bytes());
         put(&mut root, 0x10, &0x2222_0000_0000_0002u64.to_le_bytes());
@@ -609,7 +625,7 @@ mod tests {
         let pointers: Vec<u8> = (0..entities.len() as u64)
             .flat_map(|k| pointer(3, k * u64::from(ENTITY_SIZE)).to_le_bytes())
             .collect();
-        let mut records = entities.concat();
+        let mut records = [entities.concat(), tail.to_vec()].concat();
         put(&mut records, 0x28, &pointer(4, 0).to_le_bytes());
         put(&mut records, 0x30, &[1, 0, 1, 0]);
         let mut blocks = vec![
@@ -644,6 +660,9 @@ mod tests {
                 &[n.to_le_bytes(), n.to_le_bytes()].concat(),
             );
             blocks.push((PROP_LIST, lists.concat()));
+        }
+        if filler > 0 {
+            blocks.push((POINTERS, vec![0; filler]));
         }
         let mut map_members = MAP_DATA.to_vec();
         map_members.extend([(0x86AA_B4BF, 0x18, 0x5C), (0x75D1_6ADF, 0x58, ARRAY)]);
@@ -720,8 +739,9 @@ mod tests {
         let copy = copied(&before, 0, before.entities[0].id + 1);
         expected.entities = vec![before.entities[1].clone(), copy];
         assert_eq!(map(&s), expected);
-        // The pointers go back to the 16 bytes they had; the copy's record stays in its block.
-        assert_eq!(s.virtual_section.len(), grown - 16);
+        // The pointers go back to the 16 bytes they had, and the records after the first move
+        // down over it, which gives its room back.
+        assert_eq!(s.virtual_section.len(), grown - 16 - ENTITY_SIZE as usize);
         assert_eq!(map(&loose(&s)), expected);
     }
 

@@ -132,6 +132,15 @@ pub(super) static DESCRIPTIONS: &[Description] = &[
             members: &[("Name", tr_key!("Name")), ("Models", tr_key!("Models"))],
         }],
     },
+    // A ped model set is a structure of its own, with the set's name and models.
+    Description {
+        title: tr_key!("Model set"),
+        structure: or_io::literal_string_hash(b"CAmbientPedModelSet"),
+        groups: &[Group {
+            heading: tr_key!("Models"),
+            members: &[("Name", tr_key!("Name")), ("Models", tr_key!("Models"))],
+        }],
+    },
     Description {
         title: tr_key!("Model in a set"),
         structure: or_io::literal_string_hash(b"CAmbientModel"),

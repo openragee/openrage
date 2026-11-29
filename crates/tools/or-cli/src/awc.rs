@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use or_depends::audio::{AudioIndex, Filter, Resolution};
 use or_io::awc::{codec, ogg, wav, Accumulator, AwcFile, AwcKey, Codec};
-use or_media::replace::{Fitted, Length};
+use or_media::replace::{Fitted, Length, XmaMarkers};
 use or_media::Decoders;
 use or_title::install::crawl::{self, ControlFlow};
 
@@ -61,6 +61,8 @@ struct Common {
     filter: Filter,
     /// (replace) `own` or `wav`: whose length the replaced stream takes.
     length: Option<String>,
+    /// (replace) `keep`, `rescale` or `drop`: what an XMA stream's marker and granular chunks become.
+    markers: Option<String>,
 }
 
 fn parse_common(args: &[String]) -> Result<Common, String> {
@@ -76,6 +78,7 @@ fn parse_common(args: &[String]) -> Result<Common, String> {
         dialogue: None,
         filter: Filter::default(),
         length: None,
+        markers: None,
     };
     let mut i = 0;
     while i < args.len() {
@@ -99,6 +102,7 @@ fn parse_common(args: &[String]) -> Result<Common, String> {
             "--wav" => out.wav = true,
             "--dialogue" => out.dialogue = Some(value(&mut i)?),
             "--length" => out.length = Some(value(&mut i)?),
+            "--markers" => out.markers = Some(value(&mut i)?),
             "--unclamped" => out.accumulator = Accumulator::Unclamped,
             "--game" => out.game = Some(PathBuf::from(value(&mut i)?)),
             "--keys" => out.keys = Some(PathBuf::from(value(&mut i)?)),
@@ -457,6 +461,14 @@ fn replace(args: &[String]) -> ExitCode {
     let Ok(id) = u32::from_str_radix(stream.trim_start_matches("0x"), 16) else {
         return usage_error("the stream is the hexadecimal id `awc info` lists, such as 0344F3E1");
     };
+    let markers = match common.markers.as_deref() {
+        None | Some("keep") => XmaMarkers::Keep,
+        Some("rescale") => XmaMarkers::Rescale,
+        Some("drop") => XmaMarkers::Drop,
+        Some(other) => {
+            return usage_error(&format!("--markers is keep, rescale or drop, not {other}"))
+        }
+    };
     let read = |what: &str, path: &String| {
         std::fs::read(path).map_err(|e| {
             eprintln!("Error: read {what} {path}: {e}");
@@ -499,7 +511,9 @@ fn replace(args: &[String]) -> ExitCode {
         Some("wav") => Length::Wav,
         Some(other) => return usage_error(&format!("--length is own or wav, not {other}")),
     };
-    let replaced = or_media::replace::replaced(&awc, at, &wave, key, length, &|_, _| true);
+    let watch = |_: u64, _: u64| true;
+    let replaced =
+        or_media::replace::replaced_with_markers(&awc, at, &wave, key, length, markers, &watch);
     let replaced = match replaced {
         Ok(replaced) => replaced,
         Err(e) => {
@@ -595,6 +609,16 @@ fn fitted_line(fitted: &Fitted) -> String {
                 from.label()
             )
         }
+        Fitted::Rescaled { markers, clamped } => format!(
+            "moved {markers} marker position(s) from the old stream's length to the new one's, \
+             {clamped} of them past the old end and so set at the new end; its granular chunks, \
+             whose layout is not read, are carried as they were"
+        ),
+        Fitted::Dropped { chunks } => format!(
+            "dropped {chunks} granular and marker chunk(s): the container's chunk shape changed, \
+             so it is not laid where the source held its chunks, and an archive holding it is \
+             rebuilt, which the game refuses at mount because only its maker can sign the table"
+        ),
     }
 }
 
@@ -1269,7 +1293,7 @@ fn print_usage() {
     eprintln!(
         "  openrage-cli awc replace <file.awc> <stream> <in.wav> <out.awc> [--length own|wav]"
     );
-    eprintln!("                           [--game <dir>]");
+    eprintln!("                           [--markers keep|rescale|drop] [--game <dir>]");
     eprintln!("  openrage-cli awc decode-check <file.awc>");
     eprintln!("  openrage-cli awc decode-check <archive.rpf> <offset> [--limit <bytes>]");
     eprintln!("  openrage-cli awc census [--game <dir>] [--limit <n>] [--json]");
@@ -1293,7 +1317,12 @@ fn print_usage() {
     eprintln!("a GTA V one. No XMA encoder is at hand: a GTA VI XMA stream with a format");
     eprintln!("record of its own is stored anew as mono Opus at 48000 Hz, its gain carried,");
     eprintln!("since the game picks each stream's decoder from that record; any other XMA");
-    eprintln!("stream is refused.");
+    eprintln!("stream is refused. Its marker and granular chunks state the XMA's sample");
+    eprintln!("positions: `--markers keep`, the default, carries them as they are;");
+    eprintln!("`rescale` moves each marker to the same share of the new length, one past");
+    eprintln!("the old end set at the new end, and carries the granular chunks, whose layout");
+    eprintln!("is not read; `drop` removes them, which changes the chunk shape, so an");
+    eprintln!("archive holding the container is rebuilt and the game refuses it at mount.");
     eprintln!("A GTA VI stream is Opus: `export` writes it, or each channel of a");
     eprintln!("multi-channel one, as an Ogg Opus file named for its id, with a pre-skip");
     eprintln!(
@@ -1728,6 +1757,31 @@ mod tests {
         );
         assert!(!plain.contains("granular"), "{plain}");
         assert!(line(true).contains("granular and marker chunks are carried"));
+        let moved = fitted_line(&Fitted::Rescaled {
+            markers: 3,
+            clamped: 1,
+        });
+        assert!(moved.starts_with("moved 3 marker position(s)"), "{moved}");
+        assert!(moved.contains("1 of them past the old end"), "{moved}");
+        let dropped = fitted_line(&Fitted::Dropped { chunks: 2 });
+        assert!(dropped.contains("chunk shape changed"), "{dropped}");
+        assert!(dropped.contains("rebuilt"), "{dropped}");
+    }
+
+    #[test]
+    fn a_markers_choice_other_than_keep_rescale_or_drop_is_refused_before_anything_is_read() {
+        let dir = tempfile::tempdir().expect("a scratch directory");
+        let (source, wave, out) = (
+            dir.path().join("none.awc"),
+            dir.path().join("none.wav"),
+            dir.path().join("out.awc"),
+        );
+        let mut words = args(&[&source]);
+        words.push("0A01".into());
+        words.extend(args(&[&wave, &out]));
+        words.extend(["--markers".to_string(), "shuffle".to_string()]);
+        assert!(replace(&words) == ExitCode::from(2));
+        assert!(!out.exists());
     }
 
     /// A GTA VI Opus stream exports with `--wav` to the WAV its decode makes, and `replace`

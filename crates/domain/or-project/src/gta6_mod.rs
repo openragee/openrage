@@ -87,7 +87,7 @@ impl fmt::Display for Conflict {
         let last = self.packages.last().map_or("", String::as_str);
         write!(
             f,
-            "{} in {} is changed by {}, and {last}, the last in the order, wins",
+            "{} in {} is changed by {}; {last}, the last in the order, wins",
             row_text(&self.row),
             self.archive,
             self.packages.join(", ")
@@ -161,7 +161,8 @@ pub enum ModError {
     #[error("{}: a kept original the mod state does not list, so nothing was moved", .0.display())]
     Unlisted(PathBuf),
     #[error(
-        "{}: left by an install that did not end; move it away, then install again. Nothing was moved",
+        "{}: left by an install that did not end, which the next install or uninstall removes. \
+         Nothing was moved",
         .0.display()
     )]
     Leftover(PathBuf),
@@ -599,6 +600,36 @@ fn copy_in_place(install: &Path, kept: &Kept) -> bool {
             .is_ok_and(|digest| digest == kept.placed_digest)
 }
 
+/// Every new, partial or moved-aside copy under `install` removed, `.openrage` left out; called only
+/// once no journal is left, when nothing names such a copy: a run moves one into place only after its
+/// journal is written, and removes the moved-aside ones once its journal is gone.
+fn clear_leftovers(install: &Path) {
+    let _ = std::fs::remove_file(beside(&journal_path(install), ".partial"));
+    let state_dir = install.join(STATE_DIR);
+    let mut folders = vec![install.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        let Ok(list) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        for item in list.flatten() {
+            let path = item.path();
+            if item.file_type().is_ok_and(|t| t.is_dir()) {
+                if path != state_dir {
+                    folders.push(path);
+                }
+                continue;
+            }
+            let name = item.file_name().to_string_lossy().into_owned();
+            if [NEW_SUFFIX, PARTIAL_SUFFIX, OLD_SUFFIX]
+                .iter()
+                .any(|suffix| name.ends_with(suffix))
+            {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+}
+
 /// Refused where a file an earlier install that did not end may have left lies beside `in_place`.
 fn no_leftovers(in_place: &Path) -> Result<(), ModError> {
     for suffix in [NEW_SUFFIX, PARTIAL_SUFFIX, OLD_SUFFIX] {
@@ -656,6 +687,7 @@ pub fn install(
     tick: &mut dyn FnMut(u64, u64) -> bool,
 ) -> Result<InstallReport, ModError> {
     recover(install)?;
+    clear_leftovers(install);
     let prepared = prepare(install, keys, packages, tick)?;
     commit(install, keys, prepared, tick)
 }
@@ -663,6 +695,7 @@ pub fn install(
 /// Move every kept original back into place and remove the mod state.
 pub fn uninstall_all(install: &Path) -> Result<(), ModError> {
     recover(install)?;
+    clear_leftovers(install);
     let state = read_state(install)?;
     no_unlisted(install, &state)?;
     for kept in state.archives.values() {
@@ -1259,11 +1292,29 @@ mod tests {
         ]);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].packages, ["one", "three"]);
-        assert!(
-            found[0].to_string().contains("three, the last"),
-            "{}",
-            found[0]
+        assert_eq!(
+            found[0].to_string(),
+            "x.bin in a.rpf is changed by one, three; three, the last in the order, wins"
         );
+    }
+
+    #[test]
+    fn a_copy_left_with_no_journal_is_removed_by_the_next_uninstall() {
+        for suffix in [NEW_SUFFIX, PARTIAL_SUFFIX, OLD_SUFFIX] {
+            let root = tempfile::tempdir().unwrap();
+            let install = root.path();
+            let a = install.join("x64/a.rpf");
+            std::fs::create_dir_all(a.parent().unwrap()).unwrap();
+            std::fs::write(&a, b"original").unwrap();
+            let left = beside(&a, suffix);
+            std::fs::write(&left, b"half a copy").unwrap();
+            assert!(matches!(no_leftovers(&a), Err(ModError::Leftover(_))));
+            uninstall_all(install).expect("nothing is installed");
+            assert!(!left.exists(), "{suffix}");
+            assert_eq!(std::fs::read(&a).unwrap(), b"original");
+            no_leftovers(&a).expect("the next install is not refused");
+            assert!(!install.join(STATE_DIR).exists(), "{suffix}");
+        }
     }
 
     #[test]

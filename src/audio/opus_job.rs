@@ -10,7 +10,7 @@ use or_io::awc::wav::read_wav;
 use or_io::awc::wav::wav_from_pcm16;
 use or_io::awc::{AwcFile, AwcKey};
 use or_job::{Cancel, Progress};
-use or_media::replace::{Length, Replaced};
+use or_media::replace::{replaced_with_markers, Length, Replaced, XmaMarkers};
 
 use crate::state::jobs::{JobKind, Outcome, RunningJob, Then};
 use crate::state::{AppState, DocumentId};
@@ -41,6 +41,7 @@ enum Work {
         from: PathBuf,
         key: AwcKey,
         length: Length,
+        markers: XmaMarkers,
         /// The container as it was opened, whose extents decide what a save into its archive writes.
         as_read: Option<AwcFile>,
     },
@@ -144,6 +145,7 @@ fn run(work: Work, watch: or_media::opus::Watch<'_>) -> Result<Made, String> {
             from,
             key,
             length,
+            markers,
             as_read,
         } => {
             let wav = std::fs::read(&from).map_err(|e| {
@@ -153,7 +155,7 @@ fn run(work: Work, watch: or_media::opus::Watch<'_>) -> Result<Made, String> {
                     e = e
                 )
             })?;
-            let replaced = or_media::replace::replaced(&file, stream, &wav, key, length, watch);
+            let replaced = replaced_with_markers(&file, stream, &wav, key, length, markers, watch);
             let mut replaced = replaced.map_err(|e| e.to_string())?;
             // An earlier edit may have moved chunks, so the extent said is the one as read.
             if let Some(source) = as_read {
@@ -208,6 +210,17 @@ impl AppState {
         stream: usize,
         from: PathBuf,
     ) -> Result<(), String> {
+        self.awc_replace_with(doc, stream, from, XmaMarkers::Keep)
+    }
+
+    /// [`Self::awc_replace_from`], an XMA stream's granular and marker chunks as `markers` says.
+    pub fn awc_replace_with(
+        &mut self,
+        doc: DocumentId,
+        stream: usize,
+        from: PathBuf,
+        markers: XmaMarkers,
+    ) -> Result<(), String> {
         self.awc_writable(doc)?;
         let key = self.awc_key();
         let file = self.awc_file(doc)?.clone();
@@ -221,6 +234,7 @@ impl AppState {
             from,
             key,
             length,
+            markers,
             as_read,
         };
         self.start_opus(doc, stream, doing, work);

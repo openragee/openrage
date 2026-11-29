@@ -8,6 +8,7 @@
 
 use or_io::awc::codec::MP3_START;
 use or_io::awc::replace::NotInExtent;
+pub use or_io::awc::replace::XmaMarkers;
 use or_io::awc::wav::read_wav_samples;
 use or_io::awc::{AwcChunkKind, AwcFile, AwcKey};
 
@@ -63,12 +64,22 @@ pub enum Fitted {
     Bitrate {
         percent: u32,
     },
-    /// The stream stored anew in another codec; `granular` when it carries granular or marker
+    /// The stream stored anew in another codec; `granular` when it still carries granular or marker
     /// chunks whose sample positions are the old codec's.
     Recoded {
         from: Codec,
         to: Codec,
         granular: bool,
+    },
+    /// `markers` marker positions moved from the old stream's length to the new one's, `clamped`
+    /// of them past the old end and so set at the new end.
+    Rescaled {
+        markers: u64,
+        clamped: u64,
+    },
+    /// `chunks` granular and marker chunks removed, which changes the container's chunk shape.
+    Dropped {
+        chunks: u64,
     },
 }
 
@@ -142,11 +153,24 @@ pub fn replaced(
     length: Length,
     watch: Watch<'_>,
 ) -> Result<Replaced, MediaError> {
+    replaced_with_markers(file, stream, wav, key, length, XmaMarkers::Keep, watch)
+}
+
+/// [`replaced`], an XMA stream's granular and marker chunks kept, rescaled or dropped by `markers`.
+pub fn replaced_with_markers(
+    file: &AwcFile,
+    stream: usize,
+    wav: &[u8],
+    key: AwcKey,
+    length: Length,
+    markers: XmaMarkers,
+    watch: Watch<'_>,
+) -> Result<Replaced, MediaError> {
     let target = target(file, stream)?;
     let (samples, rate, channels) = read_wav_samples(wav).map_err(MediaError::Encode)?;
     let (pcm, mut fitted) = fit(&samples, rate, channels, &target, length, watch)?;
     if target.from == Codec::Xma {
-        return from_xma::replaced(file, stream, &pcm, target, length, fitted, watch);
+        return from_xma::replaced(file, stream, &pcm, target, (length, markers), fitted, watch);
     }
     let bytes: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
     let (rate, channels) = (target.rate, target.channels);
@@ -713,6 +737,41 @@ mod tests {
         }
         let snr = 10.0 * (signal / f64::max(error, 1.0)).log10();
         assert!(snr > 12.0, "{snr:.1} dB");
+    }
+
+    #[test]
+    fn an_xma_streams_markers_move_or_drop_by_the_choice_and_a_drop_is_not_laid_in_extent() {
+        let mut chunks = xma_stream();
+        let marker = [7u32, 0, 16_000, 0].into_iter().flat_map(u32::to_le_bytes);
+        chunks.push((0xBD, marker.collect()));
+        let bytes = gta_vi(&[(0x0E01, chunks)]);
+        let file = AwcFile::parse(&bytes, AwcKey::default()).expect("the container parses");
+        let x = wav(&tone(1_000.0, 48_000, 48_000, 9_000.0), 48_000, 1);
+        let with = |markers| {
+            let key = AwcKey::default();
+            replaced_with_markers(&file, 0, &x, key, Length::Own, markers, &going)
+                .expect("replaced")
+        };
+        let moved = with(XmaMarkers::Rescale);
+        let rescaled = Fitted::Rescaled {
+            markers: 1,
+            clamped: 0,
+        };
+        assert!(moved.fitted.contains(&rescaled), "{:?}", moved.fitted);
+        let read = moved.file.streams[0].markers().expect("a chunk");
+        // 16,000 of the 32,000 samples heard is 24,000 of the Opus's 48,000.
+        assert_eq!(read.expect("records")[0].position, 24_000);
+
+        let dropped = with(XmaMarkers::Drop);
+        let recoded = Fitted::Recoded {
+            from: Codec::Xma,
+            to: Codec::Opus,
+            granular: false,
+        };
+        assert!(dropped.fitted.contains(&recoded), "{:?}", dropped.fitted);
+        let gone = Fitted::Dropped { chunks: 2 };
+        assert!(dropped.fitted.contains(&gone), "{:?}", dropped.fitted);
+        assert_eq!(dropped.extent, Err(NotInExtent::Shape.to_string()));
     }
 
     #[test]

@@ -196,6 +196,9 @@ pub use rpf9::export::{
     run as gta6_bulk_export, BulkExport as Gta6BulkExport, BulkRoot as Gta6BulkRoot,
     BulkSummary as Gta6BulkSummary, Tally as Gta6BulkTally,
 };
+pub use rpf9_diff::installed::{
+    changes as gta6_mod_changes, Change as Gta6ModChange, Changes as Gta6ModChanges,
+};
 pub use script::listing as script_listing;
 pub use script::provenance as script_provenance;
 pub use script::source as script_source;

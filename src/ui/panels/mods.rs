@@ -35,6 +35,10 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
         .show(ui, |ui| {
             if gta6 {
                 super::mods_gta6::draw(ui, state);
+                // The loose-mods part reads a `mods` folder, which a GTA VI install without one lacks.
+                if state.mod_manager.mods.is_empty() {
+                    return;
+                }
             }
             ui.horizontal(|ui| {
                 if ui
@@ -44,11 +48,16 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
                 {
                     asked.refresh = true;
                 }
-                ui.label(
-                    egui::RichText::new(root.display().to_string())
-                        .monospace()
-                        .color(theme::TEXT_SECONDARY),
-                );
+                let path = root.display().to_string();
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(&path)
+                            .monospace()
+                            .color(theme::TEXT_SECONDARY),
+                    )
+                    .truncate(),
+                )
+                .on_hover_text(path);
             });
             let manager = &state.mod_manager;
             let in_order: Vec<&InstalledMod> = (manager.mods.iter())

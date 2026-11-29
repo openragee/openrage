@@ -401,11 +401,15 @@ impl MetaDocument {
 
     /// Whether this is a GTA VI body, a PSO of that game or a headerless resource, whose own
     /// table states its fields.
+    // ⚠ Told by the layout, not by the checksum frame: GTA VI's own `zppp` frame is recomputed, so
+    // a test of a stale checksum is false for nearly every GTA VI body.
     pub fn is_gta_vi_body(&self) -> bool {
         use or_io::meta::binary::ContainerLayout;
-        self.keeps_a_checksum()
-            || matches!(self.layout.as_ref().map(|l| &l.container),
-                Some(ContainerLayout::Rbm(rbm)) if rbm.seal.is_none())
+        match self.layout.as_ref().map(|l| &l.container) {
+            Some(ContainerLayout::Pso(p)) => p.is_table_form() || p.is_gta6(),
+            Some(ContainerLayout::Rbm(rbm)) => rbm.seal.is_none(),
+            _ => false,
+        }
     }
 
     /// Whether this is a GTA VI headerless resource, told by its layout alone, which writes nothing.
@@ -494,5 +498,18 @@ impl MetaDocument {
                     self.source_format.label()
                 )
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MetaDocument;
+
+    #[test]
+    fn a_gta_vi_body_whose_checksum_frame_is_recomputed_is_a_gta_vi_body() {
+        let pso = crate::state::rpf_archive_open::tree_verbs::tests::table_form_pso();
+        let meta = MetaDocument::from_bytes(pso);
+        assert!(!meta.keeps_a_checksum(), "its zppp frame is recomputed");
+        assert!(meta.is_gta_vi_body(), "so its typed form is offered");
     }
 }

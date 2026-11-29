@@ -96,7 +96,7 @@ impl JobKind {
             Self::OpusAudio => tr!("Opus audio"),
             Self::TextureCalibration => tr!("GTA VI texture calibration"),
             Self::TextSearch => tr!("GTA VI texts"),
-            Self::ModPackage => tr!("GTA VI mod package"),
+            Self::ModPackage => tr!("GTA VI mod packages"),
         }
     }
 }

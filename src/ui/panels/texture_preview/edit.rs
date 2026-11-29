@@ -478,7 +478,7 @@ impl EncodeChoice {
             format: FormatChoice::Fixed(texture.format()),
             quality: EncodeQuality::default(),
             mip_levels: u32::from(texture.mip_count()).max(1),
-            srgb: true,
+            srgb: or_io::codec::texture::TextureSource::is_srgb(texture),
         }
     }
 

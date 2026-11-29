@@ -18787,9 +18787,6 @@ msgstr "В таблице нет ключа {key}"
 msgid "GTA VI texts"
 msgstr "Тексты GTA VI"
 
-msgid "GTA VI mod package"
-msgstr "Пакет мода GTA VI"
-
 msgid "Narrow it with kind:drawable, ext:ytd, in:x64a.rpf, hash:1a2b3c, size:>1mb or size:<10kb"
 msgstr "Уточните с помощью kind:drawable, ext:ytd, in:x64a.rpf, hash:1a2b3c, size:>1mb или size:<10kb"
 
@@ -19156,12 +19153,6 @@ msgstr "Зациклено"
 msgid "Bit 0 of the motion's word at 0x54: set, the game wraps each of its clips' time across the clip's duration; clear, the time is clamped. A clip states no loop of its own."
 msgstr "Бит 0 слова движения по смещению 0x54: если установлен, игра заворачивает время каждого его клипа по длительности клипа; если сброшен, время ограничивается. Сам клип зацикливания не указывает."
 
-msgid "Copy the entity selected a grid step east of it, a metre where the grid is off, as one job; Ctrl and a click in the list marks more"
-msgid_plural "Copy the {count} entities selected and marked, each a grid step east of its source, a metre where the grid is off, as one job"
-msgstr[0] "Копировать {count} выбранную и отмеченную сущность на шаг сетки к востоку от исходной, на метр, если сетка выключена, одной задачей"
-msgstr[1] "Копировать {count} выбранные и отмеченные сущности, каждую на шаг сетки к востоку от исходной, на метр, если сетка выключена, одной задачей"
-msgstr[2] "Копировать {count} выбранных и отмеченных сущностей, каждую на шаг сетки к востоку от исходной, на метр, если сетка выключена, одной задачей"
-
 msgid "New entity of an archetype"
 msgstr "Новая сущность архетипа"
 
@@ -19176,3 +19167,102 @@ msgstr "Разместить «{text}»"
 
 msgid "Places an orphan of the archetype of this name where the view is looking, made from the record of an entity of that archetype, else of the first HD one, its stream distance the archetype's. Undo takes it back"
 msgstr "Размещает сущность без родителя архетипа с этим именем там, куда смотрит вид, сделанную из записи сущности этого архетипа, иначе первой HD-сущности, с дальностью стриминга архетипа. Отмена убирает её"
+
+msgid "moved {count} marker position from the old stream's length to the new one's, {clamped} past the old end set at the new end; its granular chunks, whose layout is not read, are carried as they were"
+msgid_plural "moved {count} marker positions from the old stream's length to the new one's, {clamped} past the old end set at the new end; its granular chunks, whose layout is not read, are carried as they were"
+msgstr[0] "перенесена {count} позиция маркера с длины старого потока на длину нового, {clamped} за старым концом поставлены на новый конец; его гранулярные чанки, разметка которых не прочитана, сохранены как были"
+msgstr[1] "перенесены {count} позиции маркеров с длины старого потока на длину нового, {clamped} за старым концом поставлены на новый конец; его гранулярные чанки, разметка которых не прочитана, сохранены как были"
+msgstr[2] "перенесено {count} позиций маркеров с длины старого потока на длину нового, {clamped} за старым концом поставлены на новый конец; его гранулярные чанки, разметка которых не прочитана, сохранены как были"
+
+msgid "dropped {count} granular or marker chunk: the container's chunk shape changed, so saving it into its archive writes a rebuilt archive, which the game refuses because only its maker can sign the table"
+msgid_plural "dropped {count} granular and marker chunks: the container's chunk shape changed, so saving it into its archive writes a rebuilt archive, which the game refuses because only its maker can sign the table"
+msgstr[0] "удалён {count} гранулярный или маркерный чанк: форма чанков контейнера изменилась, поэтому сохранение в его архив записывает перестроенный архив, который игра отвергает, так как подписать таблицу может только её создатель"
+msgstr[1] "удалены {count} гранулярных и маркерных чанка: форма чанков контейнера изменилась, поэтому сохранение в его архив записывает перестроенный архив, который игра отвергает, так как подписать таблицу может только её создатель"
+msgstr[2] "удалено {count} гранулярных и маркерных чанков: форма чанков контейнера изменилась, поэтому сохранение в его архив записывает перестроенный архив, который игра отвергает, так как подписать таблицу может только её создатель"
+
+msgid "Every mod package is taken out of the game folder at {install}: {count} archive put back to its original."
+msgid_plural "Every mod package is taken out of the game folder at {install}: {count} archives put back to their originals."
+msgstr[0] "Все пакеты модов убраны из папки игры {install}: {count} архив возвращён к оригиналу."
+msgstr[1] "Все пакеты модов убраны из папки игры {install}: {count} архива возвращены к оригиналам."
+msgstr[2] "Все пакеты модов убраны из папки игры {install}: {count} архивов возвращено к оригиналам."
+
+msgid "Comparing the archives the mod packages changed under {install} with their kept originals"
+msgstr "Сравнение архивов, изменённых пакетами модов в {install}, с сохранёнными оригиналами"
+
+msgid "{count} row differs from the originals the installer kept. Nothing was written."
+msgid_plural "{count} rows differ from the originals the installer kept. Nothing was written."
+msgstr[0] "{count} строка отличается от оригиналов, сохранённых установщиком. Ничего не записано."
+msgstr[1] "{count} строки отличаются от оригиналов, сохранённых установщиком. Ничего не записано."
+msgstr[2] "{count} строк отличаются от оригиналов, сохранённых установщиком. Ничего не записано."
+
+msgid "Each original kept under .openrage/originals goes back in place, and the mod state is removed; nothing is patched."
+msgstr "Каждый оригинал, сохранённый в .openrage/originals, возвращается на место, а состояние модов удаляется; ничего не исправляется."
+
+msgid "Taking every mod package out of {install}"
+msgstr "Удаление всех пакетов модов из {install}"
+
+msgid "{name} resampled from {from} to the texture's own {to}, and stored again in coded rows through the BCPack coder with {mips} mip level(s)"
+msgstr "{name} пересчитана из {from} в собственный размер текстуры {to} и снова сохранена в закодированных строках кодером BCPack, уровней mip: {mips}"
+
+msgid "Keep them as they are"
+msgstr "Оставить как есть"
+
+msgid "Carries every chunk as it is, its positions still the XMA's, so the container keeps its chunk shape and its archive can still save as a patched copy"
+msgstr "Сохраняет каждый чанк как есть, его позиции остаются позициями XMA, поэтому контейнер сохраняет форму чанков, а его архив по-прежнему можно сохранить как исправленную копию"
+
+msgid "Move the markers to the new length"
+msgstr "Перенести маркеры на новую длину"
+
+msgid "Moves each marker to the same share of the new stream's length, one past the old end set at its end, and carries the granular chunks as they are, since their layout is not read"
+msgstr "Переносит каждый маркер на ту же долю длины нового потока, маркер за старым концом — на его конец, и сохраняет гранулярные чанки как есть, так как их разметка не прочитана"
+
+msgid "Drop them"
+msgstr "Удалить их"
+
+msgid "Removes the marker and granular chunks: the container's chunk shape changes, so saving it into its archive writes a rebuilt archive, which the game refuses because only its maker can sign the table"
+msgstr "Удаляет маркерные и гранулярные чанки: форма чанков контейнера меняется, поэтому сохранение в его архив записывает перестроенный архив, который игра отвергает, так как подписать таблицу может только её создатель"
+
+msgid "What the old stream's markers become"
+msgstr "Что станет с маркерами старого потока"
+
+msgid "This XMA stream is stored anew as Opus, and its marker and granular chunks state sample positions of the old audio. Nothing read in the game's code says how it reads them against the new stream"
+msgstr "Этот поток XMA заново сохраняется как Opus, а его маркерные и гранулярные чанки указывают позиции сэмплов старого звука. Ничто прочитанное в коде игры не говорит, как она читает их относительно нового потока"
+
+msgid "Duplicate {count} entity"
+msgid_plural "Duplicate {count} entities"
+msgstr[0] "Дублировать {count} сущность"
+msgstr[1] "Дублировать {count} сущности"
+msgstr[2] "Дублировать {count} сущностей"
+
+msgid "Copy the entity selected a grid step east of it, a metre where the grid is off, as one job; Ctrl and a click in the list, the plan or the scene marks more, Shift and a drag on the plan marks a rectangle, Escape clears the marks"
+msgid_plural "Copy the {count} entities selected and marked, each a grid step east of its source, a metre where the grid is off, as one job; Escape clears the marks"
+msgstr[0] "Копировать {count} выбранную и отмеченную сущность на шаг сетки к востоку от исходной, на метр, если сетка выключена, одной задачей; Ctrl и щелчок в списке, на плане или в сцене отмечают ещё, Shift и перетаскивание на плане отмечают прямоугольник, Esc снимает отметки"
+msgstr[1] "Копировать {count} выбранные и отмеченные сущности, каждую на шаг сетки к востоку от исходной, на метр, если сетка выключена, одной задачей; Esc снимает отметки"
+msgstr[2] "Копировать {count} выбранных и отмеченных сущностей, каждую на шаг сетки к востоку от исходной, на метр, если сетка выключена, одной задачей; Esc снимает отметки"
+
+msgid "Changes"
+msgstr "Изменения"
+
+msgid "Each row whose body differs from the original the installer kept, by the package that changed it."
+msgstr "Каждая строка, тело которой отличается от оригинала, сохранённого установщиком, по пакету, который её изменил."
+
+msgid "Compare with the kept originals"
+msgstr "Сравнить с сохранёнными оригиналами"
+
+msgid "Read each archive the packages changed beside its kept original, as a job; nothing is written"
+msgstr "Прочитать каждый архив, изменённый пакетами, рядом с сохранённым оригиналом, как задачу; ничего не записывается"
+
+msgid "No row differs from the originals the installer kept."
+msgstr "Ни одна строка не отличается от оригиналов, сохранённых установщиком."
+
+msgid "Changed by a package the list does not hold"
+msgstr "Изменено пакетом, которого нет в списке"
+
+msgid "{differ} of {total} bytes differ"
+msgstr "{differ} из {total} байт отличаются"
+
+msgid "Double-click to open it in the Files tree"
+msgstr "Дважды щёлкните, чтобы открыть её в дереве файлов"
+
+msgid "{archive} was not compared: {reason}"
+msgstr "{archive} не сравнивался: {reason}"

@@ -18614,9 +18614,6 @@ msgstr "テーブルにキー {key} はありません"
 msgid "GTA VI texts"
 msgstr "GTA VI のテキスト"
 
-msgid "GTA VI mod package"
-msgstr "GTA VI の Mod パッケージ"
-
 msgid "Narrow it with kind:drawable, ext:ytd, in:x64a.rpf, hash:1a2b3c, size:>1mb or size:<10kb"
 msgstr "kind:drawable、ext:ytd、in:x64a.rpf、hash:1a2b3c、size:>1mb、size:<10kb で絞り込めます"
 
@@ -18975,11 +18972,6 @@ msgstr "ループ"
 msgid "Bit 0 of the motion's word at 0x54: set, the game wraps each of its clips' time across the clip's duration; clear, the time is clamped. A clip states no loop of its own."
 msgstr "0x54 にあるモーションのワードのビット 0：立っていれば、ゲームは各クリップの時間をクリップの長さで折り返し、立っていなければ時間を範囲内に収めます。クリップ自身はループを持ちません。"
 
-msgid "Copy the entity selected a grid step east of it, a metre where the grid is off, as one job; Ctrl and a click in the list marks more"
-msgid_plural "Copy the {count} entities selected and marked, each a grid step east of its source, a metre where the grid is off, as one job"
-msgstr[0] "選択したエンティティを東へグリッド 1 ステップ（グリッドがオフなら 1 メートル）離して、1 つのジョブとしてコピーします。一覧で Ctrl を押しながらクリックすると他にも印を付けられます"
-msgstr[1] "選択して印を付けた {count} 個のエンティティを、それぞれ元の位置から東へグリッド 1 ステップ（グリッドがオフなら 1 メートル）離して、1 つのジョブとしてコピーします"
-
 msgid "New entity of an archetype"
 msgstr "アーキタイプの新しいエンティティ"
 
@@ -18994,3 +18986,96 @@ msgstr "「{text}」を配置"
 
 msgid "Places an orphan of the archetype of this name where the view is looking, made from the record of an entity of that archetype, else of the first HD one, its stream distance the archetype's. Undo takes it back"
 msgstr "ビューが向いている場所に、この名前のアーキタイプの親のないエンティティを配置します。そのアーキタイプのエンティティのレコードから、なければ最初の HD のものから作り、ストリーミング距離はアーキタイプのものです。元に戻すと取り除かれます"
+
+msgid "moved {count} marker position from the old stream's length to the new one's, {clamped} past the old end set at the new end; its granular chunks, whose layout is not read, are carried as they were"
+msgid_plural "moved {count} marker positions from the old stream's length to the new one's, {clamped} past the old end set at the new end; its granular chunks, whose layout is not read, are carried as they were"
+msgstr[0] "マーカー位置 {count} 個を古いストリームの長さから新しいストリームの長さへ移し、古い終端を超えた {clamped} 個は新しい終端に置きました。レイアウトが読まれていないグラニュラーチャンクはそのまま引き継ぎます"
+msgstr[1] "マーカー位置 {count} 個を古いストリームの長さから新しいストリームの長さへ移し、古い終端を超えた {clamped} 個は新しい終端に置きました。レイアウトが読まれていないグラニュラーチャンクはそのまま引き継ぎます"
+
+msgid "dropped {count} granular or marker chunk: the container's chunk shape changed, so saving it into its archive writes a rebuilt archive, which the game refuses because only its maker can sign the table"
+msgid_plural "dropped {count} granular and marker chunks: the container's chunk shape changed, so saving it into its archive writes a rebuilt archive, which the game refuses because only its maker can sign the table"
+msgstr[0] "グラニュラーとマーカーのチャンク {count} 個を削除しました。コンテナのチャンク構成が変わったため、アーカイブへの保存は再構築されたアーカイブを書き込みます。テーブルに署名できるのは作成者だけなので、ゲームはそれを拒否します"
+msgstr[1] "グラニュラーとマーカーのチャンク {count} 個を削除しました。コンテナのチャンク構成が変わったため、アーカイブへの保存は再構築されたアーカイブを書き込みます。テーブルに署名できるのは作成者だけなので、ゲームはそれを拒否します"
+
+msgid "Every mod package is taken out of the game folder at {install}: {count} archive put back to its original."
+msgid_plural "Every mod package is taken out of the game folder at {install}: {count} archives put back to their originals."
+msgstr[0] "{install} のゲームフォルダからすべての Mod パッケージを取り除きました。{count} 個のアーカイブを元に戻しました。"
+msgstr[1] "{install} のゲームフォルダからすべての Mod パッケージを取り除きました。{count} 個のアーカイブを元に戻しました。"
+
+msgid "Comparing the archives the mod packages changed under {install} with their kept originals"
+msgstr "{install} で Mod パッケージが変更したアーカイブを、保管されている元のファイルと比較しています"
+
+msgid "{count} row differs from the originals the installer kept. Nothing was written."
+msgid_plural "{count} rows differ from the originals the installer kept. Nothing was written."
+msgstr[0] "インストーラーが保管した元のファイルと異なる行が {count} 行あります。何も書き込んでいません。"
+msgstr[1] "インストーラーが保管した元のファイルと異なる行が {count} 行あります。何も書き込んでいません。"
+
+msgid "Each original kept under .openrage/originals goes back in place, and the mod state is removed; nothing is patched."
+msgstr ".openrage/originals に保管された元のファイルはそれぞれ元の場所に戻り、Mod の状態は削除されます。何もパッチしません。"
+
+msgid "Taking every mod package out of {install}"
+msgstr "{install} からすべての Mod パッケージを取り除いています"
+
+msgid "{name} resampled from {from} to the texture's own {to}, and stored again in coded rows through the BCPack coder with {mips} mip level(s)"
+msgstr "{name} を {from} からテクスチャ本来のサイズ {to} にリサンプリングし、BCPack コーダーで {mips} 個のミップレベルを持つ符号化行として保存し直しました"
+
+msgid "Keep them as they are"
+msgstr "そのまま残す"
+
+msgid "Carries every chunk as it is, its positions still the XMA's, so the container keeps its chunk shape and its archive can still save as a patched copy"
+msgstr "各チャンクをそのまま引き継ぎ、位置は XMA のままなので、コンテナはチャンク構成を保ち、そのアーカイブは引き続きパッチ済みコピーとして保存できます"
+
+msgid "Move the markers to the new length"
+msgstr "マーカーを新しい長さに合わせて移す"
+
+msgid "Moves each marker to the same share of the new stream's length, one past the old end set at its end, and carries the granular chunks as they are, since their layout is not read"
+msgstr "各マーカーを新しいストリームの長さの同じ割合の位置へ移し、古い終端を超えるものは終端に置きます。グラニュラーチャンクはレイアウトが読まれていないため、そのまま引き継ぎます"
+
+msgid "Drop them"
+msgstr "削除する"
+
+msgid "Removes the marker and granular chunks: the container's chunk shape changes, so saving it into its archive writes a rebuilt archive, which the game refuses because only its maker can sign the table"
+msgstr "マーカーとグラニュラーのチャンクを削除します。コンテナのチャンク構成が変わるため、アーカイブへの保存は再構築されたアーカイブを書き込みます。テーブルに署名できるのは作成者だけなので、ゲームはそれを拒否します"
+
+msgid "What the old stream's markers become"
+msgstr "古いストリームのマーカーの扱い"
+
+msgid "This XMA stream is stored anew as Opus, and its marker and granular chunks state sample positions of the old audio. Nothing read in the game's code says how it reads them against the new stream"
+msgstr "この XMA ストリームは Opus として保存し直され、そのマーカーとグラニュラーのチャンクは古い音声のサンプル位置を示しています。ゲームのコードで読まれた範囲には、新しいストリームに対してそれらをどう読むかを示すものはありません"
+
+msgid "Duplicate {count} entity"
+msgid_plural "Duplicate {count} entities"
+msgstr[0] "{count} 個のエンティティを複製"
+msgstr[1] "{count} 個のエンティティを複製"
+
+msgid "Copy the entity selected a grid step east of it, a metre where the grid is off, as one job; Ctrl and a click in the list, the plan or the scene marks more, Shift and a drag on the plan marks a rectangle, Escape clears the marks"
+msgid_plural "Copy the {count} entities selected and marked, each a grid step east of its source, a metre where the grid is off, as one job; Escape clears the marks"
+msgstr[0] "選択したエンティティを東へグリッド 1 ステップ（グリッドがオフなら 1 メートル）離して、1 つのジョブとしてコピーします。一覧、平面図、シーンで Ctrl を押しながらクリックすると他にも印を付け、平面図で Shift を押しながらドラッグすると矩形内に印を付けます。Esc で印を消します"
+msgstr[1] "選択して印を付けた {count} 個のエンティティを、それぞれ元の位置から東へグリッド 1 ステップ（グリッドがオフなら 1 メートル）離して、1 つのジョブとしてコピーします。Esc で印を消します"
+
+msgid "Changes"
+msgstr "変更"
+
+msgid "Each row whose body differs from the original the installer kept, by the package that changed it."
+msgstr "本体がインストーラーの保管した元のファイルと異なる各行を、それを変更したパッケージごとに示します。"
+
+msgid "Compare with the kept originals"
+msgstr "保管された元のファイルと比較"
+
+msgid "Read each archive the packages changed beside its kept original, as a job; nothing is written"
+msgstr "パッケージが変更した各アーカイブを保管された元のファイルと並べてジョブとして読みます。何も書き込みません"
+
+msgid "No row differs from the originals the installer kept."
+msgstr "インストーラーが保管した元のファイルと異なる行はありません。"
+
+msgid "Changed by a package the list does not hold"
+msgstr "一覧にないパッケージが変更"
+
+msgid "{differ} of {total} bytes differ"
+msgstr "{total} バイト中 {differ} バイトが異なります"
+
+msgid "Double-click to open it in the Files tree"
+msgstr "ダブルクリックするとファイルツリーで開きます"
+
+msgid "{archive} was not compared: {reason}"
+msgstr "{archive} は比較されませんでした: {reason}"

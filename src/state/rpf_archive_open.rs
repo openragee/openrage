@@ -52,7 +52,7 @@ fn is_rpf9(path: &Path) -> bool {
 /// handed; `None` when the app holds no keys, so the archive is refused rather than read.
 // ⚠ Waits until the names are built, so it is reached only from a load's or a tree row's worker,
 // whose loading row shows meanwhile.
-fn gta6_crypto(path: &Path) -> Option<Arc<dyn RpfCryptoProvider>> {
+pub(super) fn gta6_crypto(path: &Path) -> Option<Arc<dyn RpfCryptoProvider>> {
     use or_io::container::rpf::Gta6Context;
     // The keys are those of the build whose platform letter the archive's header states at 0x19.
     let mut head = [0u8; 0x1A];

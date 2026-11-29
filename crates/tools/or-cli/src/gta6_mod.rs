@@ -2,6 +2,9 @@
 //! packages installed into an install as patched copies, listed and uninstalled.
 //!
 //!   `gta6 mod pack <folder>`                  checks a package and writes nothing
+//!   `gta6 mod pack --from-export <dir> --against <archive|install> --out <package>`
+//!                                             the rows an edited `rpf9 export --as open` folder
+//!                                             changes, written as a new package
 //!   `gta6 mod conflicts <folder>...`          the rows two packages change, and which wins
 //!   `gta6 mod install <install> [--keys <snapshot>] [--exe <game.exe>] <folder>... [--dry-run]`
 //!   `gta6 mod list <install>`                 the packages installed, in their order
@@ -10,6 +13,7 @@
 //! An install takes the whole ordered list, the last package winning a row two change, and brings the
 //! install to exactly that list; `--dry-run` plans every body against its row and writes nothing.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -18,9 +22,35 @@ use or_project::gta6_mod::{
     PATCHED_NOTE,
 };
 
+/// The options that take a value.
+const VALUES: [&str; 10] = [
+    "--keys",
+    "--exe",
+    "--names",
+    "--from-export",
+    "--against",
+    "--out",
+    "--name",
+    "--version",
+    "--author",
+    "--about",
+];
+
+/// The options only `pack --from-export` takes.
+const PACK_ONLY: [&str; 7] = [
+    "--names",
+    "--against",
+    "--out",
+    "--name",
+    "--version",
+    "--author",
+    "--about",
+];
+
 const USAGE: &str = "\
 usage:
   openrage-cli gta6 mod pack <folder>
+  openrage-cli gta6 mod pack --from-export <dir> --against <archive|install> --out <package> [--keys <snapshot>] [--exe <game.exe>] [--names <dir>] [--name <name>] [--version <v>] [--author <who>] [--about <text>]
   openrage-cli gta6 mod conflicts <folder>...
   openrage-cli gta6 mod install <install> [--keys <snapshot>] [--exe <game.exe>] <folder>... [--dry-run]
   openrage-cli gta6 mod list <install>
@@ -37,31 +67,39 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
         return usage("give a verb");
     };
     let mut positionals = Vec::new();
-    let (mut keys, mut exe, mut dry_run) = (None, None, false);
+    let mut dry_run = false;
+    let mut values: BTreeMap<&str, String> = BTreeMap::new();
     let mut it = rest.iter();
     while let Some(arg) = it.next() {
-        let slot = match arg.as_str() {
-            "--dry-run" => {
-                dry_run = true;
-                continue;
-            }
-            "--keys" => &mut keys,
-            "--exe" => &mut exe,
+        match arg.as_str() {
+            "--dry-run" => dry_run = true,
+            flag if VALUES.contains(&flag) => match it.next() {
+                Some(value) => {
+                    values.insert(flag, value.clone());
+                }
+                None => return usage(&format!("{arg} needs a value")),
+            },
             other if other.starts_with("--") => return usage(&format!("unknown option {other}")),
-            other => {
-                positionals.push(PathBuf::from(other));
-                continue;
-            }
-        };
-        match it.next() {
-            Some(value) => *slot = Some(PathBuf::from(value)),
-            None => return usage(&format!("{arg} needs a value")),
+            other => positionals.push(PathBuf::from(other)),
         }
     }
-    if verb != "install" && (dry_run || keys.is_some() || exe.is_some()) {
-        return usage("--dry-run, --keys and --exe are for install");
+    let path = |flag: &str| values.get(flag).map(PathBuf::from);
+    let (keys, exe) = (path("--keys"), path("--exe"));
+    let packing = values.contains_key("--from-export");
+    let keyed = verb == "install" || (verb == "pack" && packing);
+    if (!keyed && (keys.is_some() || exe.is_some())) || (dry_run && verb != "install") {
+        return usage(
+            "--dry-run is for install, and --keys and --exe for install and pack --from-export",
+        );
+    }
+    if !packing && PACK_ONLY.iter().any(|flag| values.contains_key(flag)) {
+        return usage("--names, --against, --out, --name, --version, --author and --about are for pack --from-export");
     }
     let done = match (verb.as_str(), positionals.as_slice()) {
+        ("pack", []) if packing => pack_from_export(&values, keys.as_deref(), exe.as_deref()),
+        ("pack", [_, ..]) if packing => {
+            return usage("pack --from-export takes no package folder: --out names the new one")
+        }
         ("pack", [folder]) => pack(folder),
         ("conflicts", folders) if !folders.is_empty() => list_conflicts(folders),
         ("install", [target, folders @ ..]) => {
@@ -124,6 +162,39 @@ fn pack(folder: &Path) -> Result<String, String> {
         archives.len()
     ));
     Ok(lines.join("\n"))
+}
+
+/// `pack --from-export`: the rows whose files an export folder changes, against the archive or
+/// install it was exported from, as a new package named by `--name` or the package folder.
+fn pack_from_export(
+    values: &BTreeMap<&str, String>,
+    keys: Option<&Path>,
+    exe: Option<&Path>,
+) -> Result<String, String> {
+    let need = |flag: &str| {
+        (values.get(flag).map(PathBuf::from))
+            .ok_or_else(|| format!("pack --from-export needs {flag}"))
+    };
+    let (dir, against, out) = (need("--from-export")?, need("--against")?, need("--out")?);
+    let said = |flag: &str| values.get(flag).cloned().unwrap_or_default();
+    let name = match values.get("--name") {
+        Some(name) => name.clone(),
+        None => {
+            (out.file_name()).map_or_else(|| "mod".to_owned(), |n| n.to_string_lossy().into_owned())
+        }
+    };
+    let package = ModPackage {
+        name,
+        version: said("--version"),
+        author: said("--author"),
+        about: said("--about"),
+        files: Vec::new(),
+    };
+    let keys = crate::gta6_keys::load(keys, exe)?;
+    // The names the export was made with, so its files are walked under the same names.
+    let resolver = crate::rpf9::load_resolver(values.get("--names").map(Path::new));
+    let cancel = crate::jobs::on_interrupt();
+    crate::rpf9::import::pack_from_export(&dir, &against, &out, package, &keys, &resolver, &cancel)
 }
 
 fn list_conflicts(folders: &[PathBuf]) -> Result<String, String> {
@@ -226,6 +297,25 @@ mod tests {
         assert_eq!(run(&args(&["list", "a", "--dry-run"])), ExitCode::from(2));
         assert_eq!(run(&args(&["uninstall", "a", "--keys"])), ExitCode::from(2));
         assert_eq!(run(&args(&["remove", "a"])), ExitCode::from(2));
+    }
+
+    #[test]
+    fn pack_from_an_export_takes_its_own_options_and_no_package_folder() {
+        assert_eq!(run(&args(&["pack", "p", "--out", "x"])), ExitCode::from(2));
+        assert_eq!(run(&args(&["pack", "p", "--keys", "k"])), ExitCode::from(2));
+        let given = [
+            "pack",
+            "p",
+            "--from-export",
+            "e",
+            "--against",
+            "a",
+            "--out",
+            "x",
+        ];
+        assert_eq!(run(&args(&given)), ExitCode::from(2));
+        let dry = ["pack", "--from-export", "e", "--dry-run"];
+        assert_eq!(run(&args(&dry)), ExitCode::from(2));
     }
 
     #[test]

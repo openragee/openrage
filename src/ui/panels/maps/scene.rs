@@ -8,6 +8,8 @@
 //! ⚠ The geometry is `or_world::gizmo`'s and the lines are `crate::render::map_overlay`'s; this lays out the tools and turns the pointer into a
 //! ray. The set is drawn as boxes: a model is drawn where its source is found in the pack, which this view does not yet do.
 
+use std::collections::BTreeSet;
+
 use glam::{Vec2, Vec3};
 use or_world::gizmo::{self, Drag, Gizmo, Handle, Mode, View};
 use or_world::transform::Pose;
@@ -292,7 +294,8 @@ fn view(
             .interact_pointer_pos()
             .and_then(|p| screen.ray(Vec2::new(p.x, p.y)))
         {
-            pick_under(state, &ray);
+            let ctrl = ui.input(|i| i.modifiers.command);
+            pick_under(state, ui.ctx(), &ray, ctrl);
         }
     }
     if response.double_clicked() && hovered.is_none() {
@@ -318,10 +321,22 @@ fn view(
             state.workbench.maps.preview = None;
         }
     }
+    let key = super::scanned_author::marks_key(state);
+    if let (true, Some(key)) = (response.has_focus() || response.hovered(), &key) {
+        super::scanned_author::clear_on_escape(ui.ctx(), key);
+    }
 
     // The lines of the frame, then the view.
     state.workbench.maps.view = Some([rect.min.x, rect.min.y, rect.width(), rect.height()]);
+    let marks = super::scanned_author::shown_marks(ui.ctx(), key.as_ref());
+    let marked_colour = ui
+        .visuals()
+        .selection
+        .stroke
+        .color
+        .to_normalized_gamma_f32();
     let mut overlay = build_overlay(state, shown, &screen);
+    overlay.extend(marked_lines(state, &marks, marked_colour));
     overlay.extend_from_slice(crate::state::gta6_map::links::lod_lines(state));
     state.workbench.maps.overlay = overlay;
     let Some(bridge) = bridge else {
@@ -386,11 +401,13 @@ fn view(
     }
 }
 
-/// Select the box a ray meets first among those the set draws, or nothing when it meets none.
-fn pick_under(state: &mut AppState, ray: &gizmo::Ray) {
+/// Select the box a ray meets first among those the set draws, or nothing when it meets none; with
+/// `ctrl` on a scanned map, mark it or unmark it instead.
+fn pick_under(state: &mut AppState, ctx: &egui::Context, ray: &gizmo::Ray, ctrl: bool) {
     let module = state.maps_pack().map(|p| p.module.clone());
     let set = state.shown_set().map(|(_, s)| s.id.clone());
     let show_lod = state.workbench.maps.show_lod;
+    let key = super::scanned_author::marks_key(state);
     let Some(scene) = state.shown_scene() else {
         return;
     };
@@ -403,11 +420,43 @@ fn pick_under(state: &mut AppState, ray: &gizmo::Ray) {
         .collect();
     let obbs: Vec<gizmo::Obb> = boxes.iter().map(|(_, o)| *o).collect();
     let hit = gizmo::pick_entity(&obbs, ray).map(|(i, _)| boxes[i].0);
+    let index = hit.map(|at| scene.placed[at].index);
+    if super::scanned_author::marked_by_click(ctx, key.as_ref(), index, ctrl) {
+        return;
+    }
     let pick = hit.map(|at| Pick {
         source: scene.placed[at].source.clone(),
         kind: PickKind::Entity(scene.placed[at].index),
     });
     state.pick_shown(module, set, pick);
+}
+
+/// The edges of each box `marks` holds that the set draws, in `colour`, the one selected left lit.
+fn marked_lines(
+    state: &AppState,
+    marks: &BTreeSet<usize>,
+    colour: [f32; 4],
+) -> Vec<or_renderer::LineVertex> {
+    let Some(scene) = state.shown_scene() else {
+        return Vec::new();
+    };
+    let selected = state.selected_placed().map(|p| p.index);
+    let show_lod = state.workbench.maps.show_lod;
+    let mut out = Vec::new();
+    for placed in &scene.placed {
+        let drawn = show_lod || map_overlay::is_full_detail(placed.lod_level.as_deref());
+        if !drawn || !marks.contains(&placed.index) || selected == Some(placed.index) {
+            continue;
+        }
+        let corners = placed.obb.corners();
+        for a in 0..8usize {
+            for b in [a ^ 1, a ^ 2, a ^ 4].into_iter().filter(|b| a < *b) {
+                out.push(or_renderer::LineVertex::new(corners[a].to_array(), colour));
+                out.push(or_renderer::LineVertex::new(corners[b].to_array(), colour));
+            }
+        }
+    }
+    out
 }
 
 /// The lines for this frame.

@@ -66,6 +66,8 @@ pub(crate) struct Gta6Mods {
     /// The question whose yes alone touches the game folder.
     pub(crate) question: Option<super::mod_package_install::Apply>,
     pub(super) running: Option<Arc<Running>>,
+    /// The rows the installed packages changed, as the last comparison with the kept originals found them.
+    pub(crate) changes: Option<or_cli::Gta6ModChanges>,
 }
 
 impl crate::ui::panel_state::PanelState for Gta6Mods {
@@ -84,6 +86,8 @@ pub(super) enum Ended {
         patched: usize,
         restored: usize,
     },
+    /// The archives the installed packages changed were compared with their kept originals.
+    Compared(or_cli::Gta6ModChanges),
     /// The job was stopped.
     Stopped,
     /// The job was refused, saying why.
@@ -577,18 +581,40 @@ impl AppState {
                 restored,
             } => {
                 self.refresh_gta6_packages();
-                let said = tr_n!(
-                    "The game folder at {install} holds {count} mod package as listed: {patched} archive(s) put in place as patched copies, {restored} put back to the original. OpenRage has made no run of the game with them.",
-                    "The game folder at {install} holds {count} mod packages as listed: {patched} archive(s) put in place as patched copies, {restored} put back to the original. OpenRage has made no run of the game with them.",
-                    count,
-                    install = install.display(),
-                    patched = patched,
-                    restored = restored
-                );
+                // The installer moved files of the folder, so an open listing of it is read again.
+                let listings: Vec<_> = (self.documents.iter())
+                    .filter(|d| d.path.as_deref() == Some(install.as_path()))
+                    .filter_map(|d| match &d.payload {
+                        DocPayload::Rpf(rpf) => Some((d.id, rpf.session.root_id())),
+                        _ => None,
+                    })
+                    .collect();
+                for (doc, root) in listings {
+                    if let Err(why) = self.refresh_folder(doc, root) {
+                        tracing::warn!("the game folder's listing could not be read again: {why}");
+                    }
+                }
+                let said = match count {
+                    0 => tr_n!(
+                        "Every mod package is taken out of the game folder at {install}: {count} archive put back to its original.",
+                        "Every mod package is taken out of the game folder at {install}: {count} archives put back to their originals.",
+                        restored,
+                        install = install.display()
+                    ),
+                    _ => tr_n!(
+                        "The game folder at {install} holds {count} mod package as listed: {patched} archive(s) put in place as patched copies, {restored} put back to the original. OpenRage has made no run of the game with them.",
+                        "The game folder at {install} holds {count} mod packages as listed: {patched} archive(s) put in place as patched copies, {restored} put back to the original. OpenRage has made no run of the game with them.",
+                        count,
+                        install = install.display(),
+                        patched = patched,
+                        restored = restored
+                    ),
+                };
                 self.jobs
                     .record(kind, Outcome::Done(Then::Nothing), said.clone());
                 self.show_toast(said);
             }
+            Ended::Compared(changes) => self.gta6_mods_compared(changes),
             Ended::Stopped => {
                 self.refresh_gta6_packages();
                 let said = tr!("The mod package job was stopped");

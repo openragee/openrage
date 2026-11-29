@@ -145,7 +145,8 @@ pub fn grow_section_with_data(
     check_pointers(sections, &pointers)?;
     let map = map_at(&sections.virtual_section)?;
     let v = &sections.virtual_section;
-    let mut room = usize::from(v[map + 8]) + usize::from(v[map + 9]);
+    let stated = (v[map + 8], v[map + 9]);
+    let mut room = usize::from(stated.0) + usize::from(stated.1);
     let slots_end = map + 16 + 8 * room;
     // No reader reads the map, so a body whose word at 0x08 points elsewhere reads; growing it
     // would write the counts into whatever lies there. A map is told by its head, which is as
@@ -214,8 +215,15 @@ pub fn grow_section_with_data(
         room += grow / 8;
     }
     let (virtual_blocks, physical_blocks) = counts(&grown);
-    grown.virtual_section[map + 8] = virtual_blocks as u8;
-    grown.virtual_section[map + 9] = physical_blocks as u8;
+    // A section of whole pieces whose map counted an empty tail keeps that count, as the writer
+    // keeps it, so a growth undone states what the section stated before it.
+    let kept = |count: usize, len: usize, old: u8| match old {
+        2 if count == 1 && len.is_multiple_of(PHYSICAL_BLOCK) => 2,
+        _ => count as u8,
+    };
+    let (v_len, p_len) = (grown.virtual_section.len(), grown.physical.len());
+    grown.virtual_section[map + 8] = kept(virtual_blocks, v_len, stated.0);
+    grown.virtual_section[map + 9] = kept(physical_blocks, p_len, stated.1);
     *sections = grown;
     Ok(start)
 }
@@ -530,6 +538,20 @@ mod tests {
         let (again, counted) = read(&file);
         assert_eq!(counted, [2, 0]);
         assert_eq!(again, sections);
+    }
+
+    #[test]
+    fn a_section_of_whole_pieces_counting_an_empty_tail_keeps_that_count_through_a_growth_undone() {
+        let (map, at) = (0x40, 0x100);
+        let v = virtual_section(0x1_0000, map, [2, 0]);
+        let mut sections = mapped(v.clone(), Vec::new());
+        grow_section(&mut sections, &[0x08], Rpf9Section::Virtual, at, 0x40).expect("grown");
+        assert_eq!(sections.virtual_section[map + 8], 2);
+        grow_section(&mut sections, &[0x08], Rpf9Section::Virtual, at, -0x40).expect("shrunk");
+        assert_eq!(
+            sections.virtual_section, v,
+            "the count it stated comes back"
+        );
     }
 
     #[test]

@@ -170,6 +170,9 @@ pub fn draw_list(ui: &mut egui::Ui, state: &mut AppState) {
     };
     let source = scanned.path.display().to_string();
     let count = scanned.data().map_or(0, |m| m.entities.len());
+    if ui.ui_contains_pointer() {
+        super::scanned_author::clear_on_escape(ui.ctx(), &(source.clone(), count));
+    }
     let mut marks = super::scanned_author::marked(ui.ctx(), &source, count);
     let selected = state.workbench.maps.selected.clone();
     let mut chosen = None;

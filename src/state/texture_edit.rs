@@ -48,6 +48,13 @@ pub enum TextureEdit {
         name: String,
         replaced: bool,
     },
+    /// A picture of another size resampled to a coded texture's own, its rows coded again.
+    Recoded {
+        name: String,
+        from: (u32, u32),
+        to: (u32, u32),
+        mips: u32,
+    },
     Unembedded {
         name: String,
         /// Materials that now need an external dictionary.
@@ -96,6 +103,18 @@ impl TextureEdit {
                 tr!("{name} replaced the embedded copy", name = name)
             }
             Self::Embedded { name, .. } => tr!("{name} is embedded in this drawable", name = name),
+            Self::Recoded {
+                name,
+                from,
+                to,
+                mips,
+            } => tr!(
+                "{name} resampled from {from} to the texture's own {to}, and stored again in coded rows through the BCPack coder with {mips} mip level(s)",
+                name = name,
+                from = format!("{}x{}", from.0, from.1),
+                to = format!("{}x{}", to.0, to.1),
+                mips = mips
+            ),
             Self::Unembedded { name, orphaned: 0 } => {
                 tr!("{name} is no longer carried by this drawable", name = name)
             }

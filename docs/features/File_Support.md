@@ -131,7 +131,11 @@ folder's view offers the scan and the name harvest.
   holds no colour map: the game computes a weapon's colour from data no model holds, so Material
   shades a part by its normal map alone.
 - **Written.** Every write goes to a new file, never over what it read. A texture pack saves with a
-  texture replaced, and an edit to a body saves as a loose file. Which values of a model, a bound, a
+  texture replaced, and an edit to a body saves as a loose file. A texture, a geometry, an
+  animation and an audio stream are replaced from a file: a texture the pack codes is coded again
+  where the encoder codes its mode, and a GTA VI XMA stream with a format record of its own is
+  stored anew as Opus. `openrage-cli gta6 mod install` puts mod packages into an install as patched copies, each copy
+  checked against its original first and each original kept to put back. Which values of a model, a bound, a
   map or a metadata body can be edited is narrower than for GTA V, and a refusal names what it cannot
   write. A new archive is of one of two kinds, and each write says which. A patched copy puts each
   changed body in its entry's place, chunk by chunk, and keeps the table byte-identical, so its

@@ -171,6 +171,9 @@ fn canvas(ui: &mut egui::Ui, state: &mut AppState, shown: &mut MapsUi) {
     let preview = state.workbench.maps.preview;
     let snap = state.workbench.maps.snap;
     let editable = state.places_selected();
+    let key = super::scanned_author::marks_key(state);
+    let marks = super::scanned_author::shown_marks(ui.ctx(), key.as_ref());
+    let chosen = ui.visuals().selection;
 
     grid(&painter, &map);
     let visible = |placed: &Placed| show_lod || is_full_detail(placed.lod_level.as_deref());
@@ -178,7 +181,8 @@ fn canvas(ui: &mut egui::Ui, state: &mut AppState, shown: &mut MapsUi) {
         if Some(at) == selected || !visible(placed) {
             continue;
         }
-        draw_entity(&painter, &map, &placed.obb, placed, false);
+        let mark = marks.contains(&placed.index).then_some(chosen);
+        draw_entity(&painter, &map, &placed.obb, placed, false, mark);
     }
     if let Some(at) = selected {
         let placed = &scene.placed[at];
@@ -188,7 +192,7 @@ fn canvas(ui: &mut egui::Ui, state: &mut AppState, shown: &mut MapsUi) {
             obb.rotation = p.pose.rotation;
             obb.scale = Vec3::new(p.pose.scale_xy, p.pose.scale_xy, p.pose.scale_z);
         }
-        draw_entity(&painter, &map, &obb, placed, true);
+        draw_entity(&painter, &map, &obb, placed, true, None);
     }
     super::scanned::draw_on_plan(&painter, state, |w| map.to_screen(w));
     let seen = (
@@ -206,14 +210,49 @@ fn canvas(ui: &mut egui::Ui, state: &mut AppState, shown: &mut MapsUi) {
     let mut new_preview: Option<(usize, or_world::transform::Pose)> = None;
     let mut ended = false;
     let shift = ui.input(|i| i.modifiers.shift);
+    // ⚠ On a scanned map Shift and a drag marks a rectangle: only the middle button pans there.
     let pan = response.dragged_by(egui::PointerButton::Middle)
         || (response.dragged_by(egui::PointerButton::Primary)
             && shift
+            && key.is_none()
             && shown.plan_drag.is_none());
     if pan {
         let d = response.drag_delta();
         map.view.centre[0] -= d.x / map.view.pixels_per_metre;
         map.view.centre[1] += d.y / map.view.pixels_per_metre;
+    }
+    if key.is_some() && shift && response.drag_started_by(egui::PointerButton::Primary) {
+        shown.plan_marking = (response.interact_pointer_pos()).map(|at| {
+            let from = map.to_world(at);
+            (from, from)
+        });
+    }
+    if response.hovered() {
+        if let Some(key) = &key {
+            super::scanned_author::clear_on_escape(ui.ctx(), key);
+        }
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            shown.plan_marking = None;
+        }
+    }
+    if let (Some((from, mut to)), Some(key)) = (shown.plan_marking, &key) {
+        if let Some(at) = response.interact_pointer_pos() {
+            to = map.to_world(at);
+        }
+        let band = egui::Rect::from_two_pos(map.to_screen(from), map.to_screen(to));
+        let fill = chosen.bg_fill.gamma_multiply(0.35);
+        painter.rect(band, 0.0, fill, chosen.stroke, egui::StrokeKind::Inside);
+        shown.plan_marking = Some((from, to));
+        if response.drag_stopped() {
+            let points = (scene.placed.iter())
+                .filter(|p| visible(p))
+                .map(|p| (p.index, p.obb.position.truncate()));
+            super::scanned_author::mark_inside(ui.ctx(), key, from, to, points);
+            shown.plan_marking = None;
+        }
+    }
+    if key.is_none() {
+        shown.plan_marking = None;
     }
     if response.drag_started_by(egui::PointerButton::Primary) && !shift && editable {
         if let (Some(at), Some(sel)) = (response.interact_pointer_pos(), selected) {
@@ -260,11 +299,16 @@ fn canvas(ui: &mut egui::Ui, state: &mut AppState, shown: &mut MapsUi) {
                     inside(&hull, world).then(|| (i, area(&hull)))
                 })
                 .min_by(|a, b| a.1.total_cmp(&b.1));
-            (shown.world).pick(world.to_array(), map.view.pixels_per_metre, hit.is_some());
-            pick = Some(hit.map(|(i, _)| Pick {
-                source: scene.placed[i].source.clone(),
-                kind: PickKind::Entity(scene.placed[i].index),
-            }));
+            let index = hit.map(|(i, _)| scene.placed[i].index);
+            let ctrl = ui.input(|i| i.modifiers.command);
+            // Ctrl and a click marks an entity, or unmarks it, for Duplicate.
+            if !super::scanned_author::marked_by_click(ui.ctx(), key.as_ref(), index, ctrl) {
+                (shown.world).pick(world.to_array(), map.view.pixels_per_metre, hit.is_some());
+                pick = Some(hit.map(|(i, _)| Pick {
+                    source: scene.placed[i].source.clone(),
+                    kind: PickKind::Entity(scene.placed[i].index),
+                }));
+            }
         }
     }
     let module = state.maps_pack().map(|p| p.module.clone());
@@ -312,7 +356,15 @@ fn fitted(scene: &Scene, rect: egui::Rect) -> PlanView {
     }
 }
 
-fn draw_entity(painter: &egui::Painter, map: &Map, obb: &Obb, placed: &Placed, selected: bool) {
+/// One entity's footprint: lit where `selected`, in the theme's selection where `marked` holds it.
+fn draw_entity(
+    painter: &egui::Painter,
+    map: &Map,
+    obb: &Obb,
+    placed: &Placed,
+    selected: bool,
+    marked: Option<egui::style::Selection>,
+) {
     let hull = hull_of(obb);
     if hull.len() < 3 {
         return;
@@ -325,7 +377,10 @@ fn draw_entity(painter: &egui::Painter, map: &Map, obb: &Obb, placed: &Placed, s
     let base = colour(placed.lod_level.as_deref(), placed.declared);
     // A footprint below a pixel is a dot, so a far-off map is not a smear of polygons.
     if bounds.width().max(bounds.height()) < 1.5 {
-        painter.circle_filled(bounds.center(), 0.9, base);
+        match marked {
+            Some(chosen) => painter.circle_filled(bounds.center(), 2.0, chosen.stroke.color),
+            None => painter.circle_filled(bounds.center(), 0.9, base),
+        };
         return;
     }
     let (fill, stroke) = if selected {
@@ -335,6 +390,11 @@ fn draw_entity(painter: &egui::Painter, map: &Map, obb: &Obb, placed: &Placed, s
                 2.0_f32,
                 theme::graphic(egui::Color32::from_rgb(255, 235, 90)),
             ),
+        )
+    } else if let Some(chosen) = marked {
+        (
+            chosen.bg_fill.gamma_multiply(0.6),
+            egui::Stroke::new(2.0_f32, chosen.stroke.color),
         )
     } else {
         (base.gamma_multiply(0.28), egui::Stroke::new(1.0_f32, base))

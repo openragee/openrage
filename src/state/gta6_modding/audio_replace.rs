@@ -3,6 +3,8 @@
 
 use std::path::Path;
 
+use or_io::awc::replace::XMA_POSITIONED;
+use or_io::awc::AwcFile;
 use or_media::replace::{Fitted, Length, Replaced, Target};
 
 /// The length a stream is replaced at: a GTA VI stream keeps its own, so its archive can save as a
@@ -13,6 +15,16 @@ pub(crate) fn length_for(target: &Target) -> Length {
     } else {
         Length::Wav
     }
+}
+
+/// Whether stream `stream` of `file` is an XMA stream stored anew as Opus that carries chunks
+/// stating its old sample positions, so a replace asks what they become.
+pub(crate) fn asks_markers(file: &AwcFile, stream: usize) -> bool {
+    let xma = or_media::replace::target(file, stream)
+        .is_ok_and(|target| target.from == or_media::Codec::Xma);
+    let positioned = (file.streams.get(stream))
+        .is_some_and(|s| XMA_POSITIONED.iter().any(|kind| s.chunk(*kind).is_some()));
+    xma && positioned
 }
 
 /// One clause per thing fitting the WAV did.
@@ -62,6 +74,17 @@ fn fitted(fitted: &Fitted) -> String {
             );
             format!("{recoded}; {carried}")
         }
+        Fitted::Rescaled { markers, clamped } => tr_n!(
+            "moved {count} marker position from the old stream's length to the new one's, {clamped} past the old end set at the new end; its granular chunks, whose layout is not read, are carried as they were",
+            "moved {count} marker positions from the old stream's length to the new one's, {clamped} past the old end set at the new end; its granular chunks, whose layout is not read, are carried as they were",
+            markers,
+            clamped = clamped
+        ),
+        Fitted::Dropped { chunks } => tr_n!(
+            "dropped {count} granular or marker chunk: the container's chunk shape changed, so saving it into its archive writes a rebuilt archive, which the game refuses because only its maker can sign the table",
+            "dropped {count} granular and marker chunks: the container's chunk shape changed, so saving it into its archive writes a rebuilt archive, which the game refuses because only its maker can sign the table",
+            chunks
+        ),
     }
 }
 
@@ -96,6 +119,7 @@ mod tests {
 
     use or_io::awc::wav::wav_from_pcm16;
     use or_io::awc::{AwcFile, AwcKey};
+    use or_media::replace::XmaMarkers;
     use or_media::Codec;
 
     use crate::state::jobs::{JobKind, Outcome};
@@ -247,5 +271,55 @@ mod tests {
         let rows = state.awc_streams(doc).expect("listed");
         // 1,000 samples heard at 32 kHz are 1,500 at Opus's 48 kHz.
         assert_eq!((rows[0].codec, rows[0].samples), (Codec::Opus, 1_500));
+    }
+
+    #[test]
+    fn an_xma_streams_markers_are_moved_or_dropped_as_asked_and_a_drop_saves_a_rebuilt_archive() {
+        let mut record = vec![0u8; 32];
+        record[0x00..0x04].copy_from_slice(&2_048u32.to_le_bytes());
+        record[0x04..0x08].copy_from_slice(&(-1i32).to_le_bytes());
+        record[0x08..0x0A].copy_from_slice(&32_000u16.to_le_bytes());
+        record[0x0C..0x10].copy_from_slice(&1_000u32.to_le_bytes());
+        (record[0x1C], record[0x1D]) = (5, 1);
+        let mut packet = vec![0u8; 2048];
+        packet[0] = 4 << 2;
+        let marker = [7u32, 0, 500, 0].into_iter().flat_map(u32::to_le_bytes);
+        let chunks = vec![
+            (0x55, packet),
+            (0x76, record),
+            (0xA3, vec![0; 16]),
+            (0xBD, marker.collect()),
+        ];
+        let bytes = crate::state::opening_a_gta_vi_awc::gta_vi(0xFF21, &[(0x0E01, chunks)]);
+
+        let (dir, mut state, doc, _) = opened(&bytes);
+        assert!(super::asks_markers(state.awc_file(doc).expect("open"), 0));
+        let wav = written(
+            dir.path(),
+            "any.wav",
+            wav_from_pcm16(&tone(100, 3), 32_000, 1),
+        );
+        (state.awc_replace_with(doc, 0, wav.clone(), XmaMarkers::Rescale))
+            .expect("the replace starts");
+        let (outcome, said) = worked(&mut state);
+        assert!(matches!(outcome, Outcome::Done(_)), "{said}");
+        assert!(said.contains("moved 1 marker position"), "{said}");
+        let file = state.awc_file(doc).expect("the container");
+        let markers = file.streams[0]
+            .markers()
+            .expect("a chunk")
+            .expect("records");
+        // 500 of the 1,000 samples heard is 750 of the 1,500 the Opus states.
+        assert_eq!(markers[0].position, 750);
+        assert!(!super::asks_markers(file, 0), "the stream is Opus now");
+
+        let (_dropped_dir, mut state, doc, _) = opened(&bytes);
+        (state.awc_replace_with(doc, 0, wav, XmaMarkers::Drop)).expect("the replace starts");
+        let (outcome, said) = worked(&mut state);
+        assert!(matches!(outcome, Outcome::Done(_)), "{said}");
+        assert!(said.contains("chunk shape changed"), "{said}");
+        assert!(said.contains("writes a rebuilt archive"), "{said}");
+        let file = state.awc_file(doc).expect("the container");
+        assert!(file.streams[0].markers().is_none());
     }
 }

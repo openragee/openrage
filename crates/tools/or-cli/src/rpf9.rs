@@ -47,6 +47,8 @@ mod catalogue;
 pub(crate) mod export;
 #[path = "rpf9_find.rs"]
 mod find;
+#[path = "rpf9_import.rs"]
+pub(crate) mod import;
 #[path = "rpf9_install.rs"]
 mod install;
 #[path = "rpf9_patch.rs"]
@@ -70,6 +72,8 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
         Some(verb @ ("add" | "build")) => crate::rpf9_write::run(verb, &args[1..]),
         Some(verb @ ("patch" | "fits")) => patch::run(verb, &args[1..]),
         Some("verify-patch") => verify::run(&args[1..]),
+        Some("import") => import::run(&args[1..]),
+        Some("diff") => crate::rpf9_diff::run(&args[1..]),
         _ => {
             eprintln!("{USAGE}");
             ExitCode::from(2)
@@ -83,6 +87,8 @@ usage:
   openrage-cli rpf9 extract <archive.rpf> <dest-dir> [inner/path] [--entry <selector>] [--filter <substr>] [--kind <archive|resource|media|0xNN|kind label>] [--dry-run] [--decrypt] [--strings] [--names <dir>] [--keys <snapshot>] [--exe <game.exe>]
   openrage-cli rpf9 export <archive.rpf|install-dir> --out <dir> [--kind <kind label|0xNN>]... [--under <path>] [--as native|open] [--dds] [--jobs <n>] [--memory <MiB>] [--overwrite] [--dry-run] [--names <dir>] [--keys <snapshot>] [--exe <game.exe>]
       (every file under <dir> at its archive path, a file of no name as hash_<hex>.<kind>; with --as open, the default, a texture dictionary's textures as PNG (DDS with --dds), a drawable and each drawable of a dictionary as glTF with its embedded textures beside it, an audio container's streams as WAV, a text table as JSON and metadata as XML, anything else as the archive stores it; --jobs files are read side by side, never holding more than --memory MiB of bodies at once, by default a quarter of physical memory and at most 4096 MiB (1024 where it cannot be asked), a body larger than that read alone; a plain file no converter takes is written chunk by chunk; a file already there is skipped unless --overwrite; nothing is written into an archive)
+  openrage-cli rpf9 import <archive.rpf|install-dir> --from <dir> --out <dir2> [--dry-run] [--skip-unfit] [--quiet] [--names <dir>] [--keys <snapshot>] [--exe <game.exe>]
+      (the way back from rpf9 export --as open: each row is exported again and compared with its files under <dir>, an unchanged row left as it is; a changed row's body is made again, a picture through the texture replace, a glTF through the geometry replace, a WAV through the audio replace, JSON through the text table writer, XML through the metadata import, any other file as its bytes; a file no row's export writes is named, left out and fails the run; then one patched copy per changed top archive is written under <dir2>, planned as rpf9 patch --from plans, a line per row saying whether it fits or by how many bytes it does not, only when every row fits or with --skip-unfit the rows that fit; --dry-run plans and writes nothing; nothing is written under the install)
   openrage-cli rpf9 tree-install <build-root> [--names <dir>] [--keys <snapshot>] [--exe <game.exe>]
       (mount order: the archives at the build root by path, then the folders under pack/ by the type, order and minorOrder their setups state, a folder of no setup last, though where the game mounts one was not read; packs whose type, order and minorOrder tie mount in the order of the game's pack lists, every dlclist.xml an archive at the build root holds whose name is resolved, else by path; each pack mounts under its own device name, so a pack's path is listed as <deviceName>:/path and never replaces a base file of the same path here; whether the game uses the pack's copy instead is decided by its data files, which this does not read; a path two archives at one device name is listed once, from the later)
   openrage-cli rpf9 pack <archive.rpf> [--names <dir>] [--keys <snapshot>] [--exe <game.exe>]
@@ -92,6 +98,9 @@ usage:
   openrage-cli rpf9 census <build-root> [--names <dir>] [--keys <snapshot>] [--exe <game.exe>] [--out <dir>] [--top-only]
   openrage-cli rpf9 verify-patch <source.rpf> <copy.rpf> [--names <dir>] [--keys <snapshot>] [--exe <game.exe>]
       (whether the copy is a patched copy of the source: the same length, every header, table and names span of every archive byte-identical, every differing byte inside a row that reads through its table; exits 0 only for a patched copy)
+  openrage-cli rpf9 diff <a.rpf> <b.rpf> [--names <dir>] [--keys <snapshot>] [--exe <game.exe>] [--json]
+  openrage-cli rpf9 diff --installed <install> [--keys <snapshot>] [--exe <game.exe>] [--names <dir>] [--archive NAME] [--rows] [<package folder>...]
+      (--installed: for each archive a mod install changed, the rows whose inflated body differs from the original the installer kept, how many bytes differ, and the package that changed each, named from the package folders given; it only reads)
   openrage-cli rpf9 copy <archive.rpf> --out <new.rpf> [--keys <snapshot>]
   openrage-cli rpf9 replace <archive.rpf> [inner/path] --entry <selector> --with <file> --out <new.rpf> [--names <dir>] [--keys <snapshot>]
   openrage-cli rpf9 remove <archive.rpf> [inner/path] --entry <selector> --out <new.rpf> [--names <dir>] [--keys <snapshot>]

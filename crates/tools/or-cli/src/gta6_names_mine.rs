@@ -36,9 +36,13 @@ mod rules;
 use rules::{NESTED_CAP, SIBLING_CAP};
 #[path = "gta6_names_cross.rs"]
 mod cross;
+#[path = "gta6_names_joaat.rs"]
+mod joaat;
+#[path = "gta6_names_named.rs"]
+mod named;
 
 const USAGE: &str = "\
-usage: openrage-cli hashes mine <install-folder | archive.rpf> --out <file> [--names <dir>] [--keys <snapshot>] [--exe <exe>] [--listings <dir>] [--range <count>] [--max-bodies <n>|unlimited] [--max-total <n>|unlimited] [--archive <n>]...
+usage: openrage-cli hashes mine <install-folder | archive.rpf> --out <file> [--names <dir>] [--keys <snapshot>] [--exe <exe>] [--listings <dir>] [--range <count>] [--max-bodies <n>|unlimited] [--max-total <n>|unlimited] [--archive <n>]... [--rule <name>]
   Writes the names it finds to <file> as 0xHASH<TAB>name rows, after each archive as it goes;
   rows already in <file> are kept. At the end it also merges them into the names table of the
   configuration folder, which every verb, the explorer and the metadata reader read with no
@@ -49,6 +53,12 @@ usage: openrage-cli hashes mine <install-folder | archive.rpf> --out <file> [--n
   --max-total <n>    read at most <n> bodies of the whole install in each walk (default unlimited)
   --archive <n>      read the bodies of the n-th archive only, as the report numbers them; give it
                      again for more. Every archive's table is still read for its unnamed rows
+  --rule <name>      run only the named rule <name>: the tables are read, and for a rule that
+                     reads bodies, a few leaves of every table and every leaf of a table that
+                     states dialogue or audio game data. Each rule reports its candidates, the
+                     names it found and its seconds. The rules: speech, lists, text-tables,
+                     label-words, kits, kits-joaat, numbering, swap, swap2, cells, prop-sets,
+                     audio-texts
   -h, --help         print this text";
 
 const CROSS_USAGE: &str = "usage: openrage-cli hashes cross <install-folder | archive.rpf> --out <file> [--names <dir>] [--keys <snapshot>] [--exe <exe>]
@@ -173,6 +183,8 @@ struct Miner {
     siblings_capped: HashSet<usize>,
     /// Each archive walked, in walk order.
     archives: Vec<ArchiveRead>,
+    /// What the conversation bodies and audio game data read state, which the named rules use.
+    said: named::Said,
 }
 
 impl Miner {
@@ -1029,6 +1041,8 @@ struct Options {
     total: Cap,
     /// The archives whose bodies are read, by their place in walk order from 1; every one where empty.
     chosen: BTreeSet<usize>,
+    /// The one named rule `--rule` runs alone.
+    rule: Option<&'static named::Rule>,
 }
 
 fn parse(args: &[String]) -> Result<Options, String> {
@@ -1038,6 +1052,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
     let mut bodies = Cap::new(DEFAULT_BODIES, CapUnit::Count("bodies"));
     let mut total = Cap::new(0, CapUnit::Count("bodies")).lifted();
     let mut chosen = BTreeSet::new();
+    let mut rule = None;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         if let Some(v) = arg.strip_prefix("--max-bodies=") {
@@ -1068,6 +1083,14 @@ fn parse(args: &[String]) -> Result<Options, String> {
                     .ok_or("--archive needs a place in walk order, from 1")?;
                 chosen.insert(place);
             }
+            "--rule" => {
+                let name = value("a rule's name")?;
+                let name = name.to_string_lossy();
+                rule = Some(named::rule(&name).ok_or_else(|| {
+                    let names: Vec<&str> = named::RULES.iter().map(|r| r.name).collect();
+                    format!("no rule {name}: the rules are {}", names.join(", "))
+                })?);
+            }
             TOTAL_FLAG => {
                 let v = value("a count")?;
                 total = total.parse(TOTAL_FLAG, &v.to_string_lossy())?;
@@ -1096,6 +1119,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
         bodies,
         total,
         chosen,
+        rule,
     })
 }
 
@@ -1292,6 +1316,11 @@ fn mine(options: &Options) -> Result<Vec<String>, String> {
     flush_rows(&mut miner, &mut out).map_err(unwritten)?;
     miner.rules(seeds32, options.range);
     flush_rows(&mut miner, &mut out).map_err(unwritten)?;
+    if !cancel.is_set() {
+        named::read_said(&mut miner, &archives, &keys, &bounds);
+    }
+    let rule_lines = miner.named_rules(None, &cancel);
+    flush_rows(&mut miner, &mut out).map_err(unwritten)?;
     drop(out);
     let found = miner.rows;
     let rows = std::fs::read_to_string(&mining).map_err(unwritten)?;
@@ -1302,6 +1331,8 @@ fn mine(options: &Options) -> Result<Vec<String>, String> {
         merge_into_config(&miner, config);
     }
     let mut lines = miner.lines(refused);
+    lines.push(miner.said.line());
+    lines.extend(rule_lines);
     if exe.is_none() {
         lines.push(format!(
             "  executable    none read: pass --exe or set {GTA6_EXE_ENV}"
@@ -1388,6 +1419,73 @@ fn cross_names(options: &Options) -> Result<Vec<String>, String> {
     Ok(lines)
 }
 
+/// Takes every table of `archives` for its unnamed rows, no body read; how many were refused.
+fn read_tables(
+    miner: &mut Miner,
+    archives: &[PathBuf],
+    keys: &GtaViKeys,
+    resolver: &NameResolver,
+) -> usize {
+    let mut refused = 0;
+    for path in archives {
+        walk_archive(path, keys, &mut refused, &mut |_, mount, _, at| {
+            let entries = &mount.archive.entries;
+            miner.place(at, entries);
+            miner.add_table(entries, resolver);
+        });
+    }
+    refused
+}
+
+/// `hashes mine --rule`: reads every table, and the bodies `rule` reads, then runs `rule` alone.
+fn one_rule(options: &Options, rule: &named::Rule) -> Result<Vec<String>, String> {
+    let keys = crate::gta6_keys::load(options.keys.as_deref(), options.exe.as_deref())?;
+    let resolver = load_resolver(options.names.as_deref());
+    let unwritten = |e: std::io::Error| format!("{}: {e}", options.out.display());
+    let kept = match std::fs::read_to_string(&options.out) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(unwritten(e)),
+    };
+    let archives = archives(&options.install);
+    if archives.is_empty() {
+        return Err(format!("no .rpf in {}", options.install.display()));
+    }
+    let mut miner = Miner::new();
+    miner.keep_rows(&kept);
+    let refused = read_tables(&mut miner, &archives, &keys, &resolver);
+    let mut lines = vec![format!(
+        "hashes mine --rule {}: {} tables read, {refused} refused; {} entries unresolved",
+        rule.name,
+        miner.tables,
+        miner.entry.len()
+    )];
+    let cancel = super::jobs::on_interrupt();
+    if rule.reads {
+        let mut bounds = Bounds::new(options.bodies, &cancel);
+        bounds.total = options.total;
+        bounds.chosen = options.chosen.clone();
+        named::read_said(&mut miner, &archives, &keys, &bounds);
+        lines.push(miner.said.line());
+    }
+    lines.extend(miner.named_rules(Some(rule), &cancel));
+    let rows = miner.take_rows();
+    write_rows(&options.out, &kept, &rows).map_err(unwritten)?;
+    lines.push(format!(
+        "  written       {}: {} names found, after the rows it held; no archive is written",
+        options.out.display(),
+        miner.found64.len()
+    ));
+    if let Some(config) = or_title::config::config_dir() {
+        merge_into_config(&miner, &config);
+        lines.push(format!(
+            "  merged        {}: what every verb and the metadata reader read with no setting",
+            ragepar_names::mined_table(&config).display()
+        ));
+    }
+    Ok(lines)
+}
+
 pub(crate) fn run(args: &[String]) -> ExitCode {
     let split = args.split_first().map(|(verb, rest)| (verb.as_str(), rest));
     let Some((verb @ ("mine" | "cross"), rest)) = split else {
@@ -1407,10 +1505,10 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let ran = if verb == "cross" {
-        cross_names(&options)
-    } else {
-        mine(&options)
+    let ran = match (verb, options.rule) {
+        ("cross", _) => cross_names(&options),
+        (_, Some(rule)) => one_rule(&options, rule),
+        _ => mine(&options),
     };
     match ran {
         Ok(lines) => {

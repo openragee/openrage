@@ -132,6 +132,10 @@ pub(super) fn draw_awc(ui: &mut egui::Ui, state: &mut AppState, doc_id: Document
     let opus = |stream: usize| {
         (rows.iter()).any(|r| r.stream == stream && r.codec == or_media::Codec::Opus)
     };
+    // The question's answer is said on its own, whatever else this frame did.
+    if let Some(asked) = ask_markers(ui.ctx(), state, doc_id) {
+        said(state, asked);
+    }
     let outcome = match action {
         None => return,
         Some(Action::Stop) => {
@@ -144,7 +148,7 @@ pub(super) fn draw_awc(ui: &mut egui::Ui, state: &mut AppState, doc_id: Document
         Some(Action::Play(stream)) => state.awc_play(doc_id, stream).map(|()| None),
         Some(Action::Export(stream, name)) => export(state, doc_id, stream, &name, opus(stream)),
         Some(Action::ExportOgg(stream)) => export_ogg(state, doc_id, stream),
-        Some(Action::Replace(stream)) => replace(state, doc_id, stream),
+        Some(Action::Replace(stream)) => replace(ui.ctx(), state, doc_id, stream),
         Some(Action::OpenAnimation(stream)) => {
             state.awc_open_animation(doc_id, stream).map(|()| None)
         }
@@ -152,6 +156,10 @@ pub(super) fn draw_awc(ui: &mut egui::Ui, state: &mut AppState, doc_id: Document
             state.awc_put_animation(doc_id, stream).map(|()| None)
         }
     };
+    said(state, outcome);
+}
+
+fn said(state: &mut AppState, outcome: Result<Option<String>, String>) {
     match outcome {
         Ok(Some(done)) => state.show_toast(done),
         Ok(None) => {}
@@ -228,8 +236,10 @@ fn export_ogg(
     )))
 }
 
-/// Every codec's replace runs on a worker, which says what fitting the WAV did once it ends.
+/// Every codec's replace runs on a worker, which says what fitting the WAV did once it ends; an XMA
+/// stream with marker or granular chunks first asks what they become.
 fn replace(
+    ctx: &egui::Context,
     state: &mut AppState,
     doc_id: DocumentId,
     stream: usize,
@@ -239,6 +249,70 @@ fn replace(
     }) else {
         return Ok(None);
     };
+    let asks = (state.awc_file(doc_id))
+        .is_ok_and(|file| crate::state::gta6_modding::audio_replace::asks_markers(file, stream));
+    if asks {
+        ctx.data_mut(|d| d.insert_temp(markers_asked(doc_id), (stream, path)));
+        return Ok(None);
+    }
     state.awc_replace_from(doc_id, stream, path)?;
     Ok(None)
+}
+
+/// Where the stream and WAV of a replace waiting on [`ask_markers`] are kept.
+fn markers_asked(doc_id: DocumentId) -> egui::Id {
+    egui::Id::new(("awc_markers_asked", doc_id))
+}
+
+/// The one question a replace of an XMA stream with marker or granular chunks asks, and the
+/// replace it starts once answered.
+fn ask_markers(
+    ctx: &egui::Context,
+    state: &mut AppState,
+    doc_id: DocumentId,
+) -> Option<Result<Option<String>, String>> {
+    use or_media::replace::XmaMarkers;
+    let id = markers_asked(doc_id);
+    let (stream, path) = ctx.data(|d| d.get_temp::<(usize, std::path::PathBuf)>(id))?;
+    let choices = [
+        (
+            XmaMarkers::Keep,
+            tr!("Keep them as they are"),
+            tr!("Carries every chunk as it is, its positions still the XMA's, so the container keeps its chunk shape and its archive can still save as a patched copy"),
+        ),
+        (
+            XmaMarkers::Rescale,
+            tr!("Move the markers to the new length"),
+            tr!("Moves each marker to the same share of the new stream's length, one past the old end set at its end, and carries the granular chunks as they are, since their layout is not read"),
+        ),
+        (
+            XmaMarkers::Drop,
+            tr!("Drop them"),
+            tr!("Removes the marker and granular chunks: the container's chunk shape changes, so saving it into its archive writes a rebuilt archive, which the game refuses because only its maker can sign the table"),
+        ),
+    ];
+    let (mut open, mut chosen) = (true, None);
+    egui::Window::new(tr!("What the old stream's markers become"))
+        .id(id.with("window"))
+        .collapsible(false)
+        .resizable(false)
+        .pivot(egui::Align2::CENTER_CENTER)
+        .default_pos(ctx.content_rect().center())
+        .open(&mut open)
+        .show(ctx, |ui| {
+            ui.label(tr!("This XMA stream is stored anew as Opus, and its marker and granular chunks state sample positions of the old audio. Nothing read in the game's code says how it reads them against the new stream"));
+            for (markers, label, hover) in choices {
+                if ui.button(label).on_hover_text(hover).clicked() {
+                    chosen = Some(markers);
+                }
+            }
+        });
+    if chosen.is_some() || !open {
+        ctx.data_mut(|d| d.remove::<(usize, std::path::PathBuf)>(id));
+    }
+    Some(
+        state
+            .awc_replace_with(doc_id, stream, path, chosen?)
+            .map(|()| None),
+    )
 }

@@ -148,7 +148,12 @@ fn taking_every_package_out_asks_first_and_names_no_archive_replaced() {
         .expect("the question waits")
         .clone();
     assert!(asked.folders.is_empty() && asked.replaced.is_empty());
-    assert!(asked.said().join(" ").contains("taken out"));
+    let said = asked.said().join(" ");
+    assert!(said.contains("taken out"), "{said}");
+    assert!(
+        !said.contains("patched copy") && !said.contains("does not fit"),
+        "a take-out names no install sentence: {said}"
+    );
     state.answer_gta6_apply(false);
     assert!(state.mod_package_job().is_none());
     assert_eq!(files_under(install.path()), before);

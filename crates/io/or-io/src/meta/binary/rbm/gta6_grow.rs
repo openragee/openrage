@@ -21,6 +21,8 @@ const OFFSET: u64 = 0x0FFF_FFFF;
 /// The header's pointer to the data-block table, whose 16-byte records are
 /// `{u32 type, u32 size, u64 address}`.
 const BLOCK_TABLE: usize = 0x38;
+/// A section is cut into whole pieces of this many bytes and the rest, a block-map slot each.
+const PIECE: usize = 0x1_0000;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Gta6GrowError {
@@ -237,6 +239,48 @@ pub(crate) fn shrink_block(sections: &mut Rpf9Sections, block: u32, by: usize) -
     }
     set_size(sections, block, kept)?;
     Ok(())
+}
+
+/// The slots the block map the header's word at 0x08 names states, 0 where it names none.
+pub(crate) fn slots_stated(v: &[u8]) -> usize {
+    let head = word(v, 0x08);
+    let map = (head & OFFSET) as usize;
+    match head >> 28 == 5 {
+        true => (v.get(map + 8..map + 10)).map_or(0, |c| usize::from(c[0]) + usize::from(c[1])),
+        false => 0,
+    }
+}
+
+/// Takes back the 16 zero bytes a slot's growth put past the block map's slots, where the virtual
+/// section without them is cut into fewer blocks than the `stated` slots; returns whether it did.
+// The growth inserts them after the slots the map stated, which are zero as the bytes up to its
+// next 16-byte edge are, so 16 zero bytes taken at that edge leave the bytes it found.
+pub(crate) fn give_back_slot(sections: &mut Rpf9Sections, stated: usize) -> Result<bool> {
+    let v = &sections.virtual_section;
+    let head = word(v, 0x08);
+    let map = (head & OFFSET) as usize;
+    let Some(shorter) = v.len().checked_sub(16) else {
+        return Ok(false);
+    };
+    if head >> 28 != 5 || map + 16 > shorter {
+        return Ok(false);
+    }
+    let pieces = |len: usize| {
+        let len = len.next_multiple_of(16);
+        usize::from(len >= PIECE) + usize::from(!len.is_multiple_of(PIECE))
+    };
+    let virtual_need = pieces(shorter);
+    let need = virtual_need + usize::from(v[map + 9]);
+    let at = (map + 16 + 8 * need).next_multiple_of(16);
+    let pointers = based_pointers(v);
+    if need >= stated || at + 16 > v.len() || !is_free(v, &pointers, at, at + 16) {
+        return Ok(false);
+    }
+    // The map's slots end at `at` only once it states the count the shorter section needs; the
+    // growth writes the true counts at its end, and a refusal leaves the caller's copy to drop.
+    sections.virtual_section[map + 8] = virtual_need as u8;
+    grow_section(sections, &pointers, Rpf9Section::Virtual, at, -16)?;
+    Ok(true)
 }
 
 /// Whether the virtual bytes `from..to` are zero and no pointer aims into them.
@@ -592,6 +636,24 @@ pub(crate) mod tests {
             virtual_section: v,
             physical: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_slot_given_back_beside_a_physical_block_leaves_the_map_its_first_counts() {
+        // A map of one virtual and one physical slot whose virtual section grew past 64 KiB, the
+        // growth's 16 zero bytes after its first two slots, the virtual bytes back under 64 KiB.
+        let map = 0x100;
+        let mut v = vec![0u8; 0x1_0010];
+        v[0x08..0x10].copy_from_slice(&(VIRTUAL + map as u64).to_le_bytes());
+        (v[map + 8], v[map + 9]) = (2, 1);
+        let mut s = Rpf9Sections {
+            form: Rpf9Form::BlockMapped,
+            virtual_section: v,
+            physical: vec![0u8; 0x10],
+        };
+        assert!(give_back_slot(&mut s, 3).expect("it reads"));
+        assert_eq!(s.virtual_section.len(), 0x1_0000);
+        assert_eq!(slots_stated(&s.virtual_section), 2);
     }
 
     fn element(i: i32, f: f32) -> Vec<u8> {

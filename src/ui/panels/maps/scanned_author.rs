@@ -47,6 +47,77 @@ pub(super) fn set_marked(ctx: &egui::Context, source: &str, count: usize, marks:
     ctx.data_mut(|d| d.insert_temp(marked_id(source, count), marks));
 }
 
+/// The scanned map shown as its marks are kept: its path and its count of entities.
+pub(super) fn marks_key(state: &AppState) -> Option<(String, usize)> {
+    let scanned = state.scanned_map()?;
+    let count = scanned.data().map_or(0, |m| m.entities.len());
+    Some((scanned.path.display().to_string(), count))
+}
+
+/// The entities marked on the scanned map shown, none where no scanned map is shown.
+pub(super) fn shown_marks(ctx: &egui::Context, key: Option<&(String, usize)>) -> BTreeSet<usize> {
+    key.map(|(source, count)| marked(ctx, source, *count))
+        .unwrap_or_default()
+}
+
+/// Flips the mark of entity `index` where Ctrl is held and it is one of the map's under `key`;
+/// true when it did, and the click picks nothing.
+pub(super) fn marked_by_click(
+    ctx: &egui::Context,
+    key: Option<&(String, usize)>,
+    index: Option<usize>,
+    ctrl: bool,
+) -> bool {
+    let (Some((source, count)), Some(index), true) = (key, index, ctrl) else {
+        return false;
+    };
+    if index >= *count {
+        return false;
+    }
+    let mut marks = marked(ctx, source, *count);
+    if !marks.remove(&index) {
+        marks.insert(index);
+    }
+    set_marked(ctx, source, *count, marks);
+    true
+}
+
+/// The entities of `points` (each its index and where it stands on the plan) inside the
+/// rectangle from `a` to `b`, of the map's first `count`.
+fn inside(
+    a: glam::Vec2,
+    b: glam::Vec2,
+    points: impl IntoIterator<Item = (usize, glam::Vec2)>,
+    count: usize,
+) -> Vec<usize> {
+    let (lo, hi) = (a.min(b), a.max(b));
+    (points.into_iter())
+        .filter(|(k, p)| *k < count && p.cmpge(lo).all() && p.cmple(hi).all())
+        .map(|(k, _)| k)
+        .collect()
+}
+
+/// Marks every entity of `points` inside the rectangle from `a` to `b` on the map under `key`.
+pub(super) fn mark_inside(
+    ctx: &egui::Context,
+    key: &(String, usize),
+    a: glam::Vec2,
+    b: glam::Vec2,
+    points: impl IntoIterator<Item = (usize, glam::Vec2)>,
+) {
+    let (source, count) = key;
+    let mut marks = marked(ctx, source, *count);
+    marks.extend(inside(a, b, points, *count));
+    set_marked(ctx, source, *count, marks);
+}
+
+/// Clears the marks of the map under `key` where Escape was pressed this frame.
+pub(super) fn clear_on_escape(ctx: &egui::Context, key: &(String, usize)) {
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        set_marked(ctx, &key.0, key.1, BTreeSet::new());
+    }
+}
+
 /// The entities Duplicate copies: those marked and the one selected.
 fn selection(marks: BTreeSet<usize>, selected: Option<usize>, count: usize) -> Vec<usize> {
     let mut all = marks;
@@ -65,14 +136,18 @@ fn duplicate_button(ui: &mut egui::Ui, state: &mut AppState) {
         _ => None,
     };
     let from = selection(marked(ui.ctx(), &source, count), selected, count);
-    let label = tr!("Duplicate");
-    let button = ui.add_enabled(!from.is_empty(), egui::Button::new(label));
-    let hover = tr_n!(
-        "Copy the entity selected a grid step east of it, a metre where the grid is off, as one job; Ctrl and a click in the list marks more",
-        "Copy the {count} entities selected and marked, each a grid step east of its source, a metre where the grid is off, as one job",
+    let label = tr_n!(
+        "Duplicate {count} entity",
+        "Duplicate {count} entities",
         from.len()
     );
-    if named(button, label).on_hover_text(hover).clicked() {
+    let button = ui.add_enabled(!from.is_empty(), egui::Button::new(label.as_str()));
+    let hover = tr_n!(
+        "Copy the entity selected a grid step east of it, a metre where the grid is off, as one job; Ctrl and a click in the list, the plan or the scene marks more, Shift and a drag on the plan marks a rectangle, Escape clears the marks",
+        "Copy the {count} entities selected and marked, each a grid step east of its source, a metre where the grid is off, as one job; Escape clears the marks",
+        from.len()
+    );
+    if named(button, &label).on_hover_text(hover).clicked() {
         set_marked(ui.ctx(), &source, count, BTreeSet::new());
         state.duplicate_scanned_entities(from);
     }
@@ -93,9 +168,12 @@ fn completions(typed: &str, choices: &[(u32, String)], most: usize) -> Vec<(u32,
     if typed.is_empty() {
         return Vec::new();
     }
+    // An archetype no name resolves is shown by its hash, so only its hex digits are matched.
     (choices.iter())
         .filter(|(name, text)| {
-            text.to_lowercase().contains(&typed) || format!("{name:#010x}").contains(&typed)
+            let (text, hex) = (text.to_lowercase(), format!("{name:08x}"));
+            let named = text.strip_prefix("hash_") != Some(hex.as_str());
+            (named && text.contains(&typed)) || format!("0x{hex}").contains(&typed)
         })
         .take(most)
         .cloned()
@@ -247,11 +325,106 @@ mod tests {
         assert_eq!(names("prop", 1), [0xAAAA_0001], "at most the number asked");
         assert_eq!(names("cccc", 8), [0xCCCC_0003], "by its 32-bit name");
         assert!(names("  ", 8).is_empty());
+        let unnamed = [(0xB820_A777, "hash_B820A777".to_string())];
+        let found = |typed: &str| completions(typed, &unnamed, 8).len();
+        assert_eq!(
+            found("has"),
+            0,
+            "the shown prefix of an unnamed archetype is not its name"
+        );
+        assert_eq!(found("b820"), 1, "its hex digits are");
 
         let marks = BTreeSet::from([3, 1, 9]);
         assert_eq!(selection(marks.clone(), Some(1), 5), [1, 3]);
         assert_eq!(selection(marks, Some(4), 5), [1, 3, 4]);
         assert!(selection(BTreeSet::new(), None, 5).is_empty());
+    }
+
+    /// A map of five entities, as its marks are kept.
+    fn key() -> (String, usize) {
+        ("a map".to_string(), 5)
+    }
+
+    #[test]
+    fn a_ctrl_click_on_the_plan_toggles_the_mark_the_list_shows() {
+        let ctx = egui::Context::default();
+        let key = key();
+        let shown = || marked(&ctx, &key.0, key.1);
+        assert!(
+            !marked_by_click(&ctx, Some(&key), Some(3), false),
+            "a click alone picks"
+        );
+        assert!(shown().is_empty());
+        assert!(marked_by_click(&ctx, Some(&key), Some(3), true));
+        assert_eq!(shown(), BTreeSet::from([3]));
+        assert_eq!(
+            shown_marks(&ctx, Some(&key)),
+            BTreeSet::from([3]),
+            "the scene reads it too"
+        );
+        assert!(marked_by_click(&ctx, Some(&key), Some(3), true));
+        assert!(shown().is_empty(), "a second Ctrl and a click unmarks");
+        assert!(
+            !marked_by_click(&ctx, Some(&key), Some(5), true),
+            "a list, past the entities"
+        );
+        assert!(
+            !marked_by_click(&ctx, Some(&key), None, true),
+            "nothing under the pointer"
+        );
+        assert!(
+            !marked_by_click(&ctx, None, Some(1), true),
+            "no scanned map shown"
+        );
+        assert!(shown().is_empty());
+    }
+
+    #[test]
+    fn a_rectangle_marks_exactly_the_entities_inside_it() {
+        let ctx = egui::Context::default();
+        let key = key();
+        let v = glam::Vec2::new;
+        let points = [
+            (0, v(1.0, 1.0)),
+            (1, v(5.0, 5.0)),
+            (2, v(2.0, 3.0)),
+            (3, v(-1.0, 2.0)),
+            (4, v(3.0, 3.0)),
+            (7, v(2.0, 2.0)),
+        ];
+        // Dragged from its top right to its bottom left; a point on its edge is inside.
+        mark_inside(&ctx, &key, v(3.0, 3.0), v(0.0, 0.0), points);
+        assert_eq!(marked(&ctx, &key.0, key.1), BTreeSet::from([0, 2, 4]));
+        mark_inside(&ctx, &key, v(4.0, 4.0), v(6.0, 6.0), points);
+        assert_eq!(
+            marked(&ctx, &key.0, key.1),
+            BTreeSet::from([0, 1, 2, 4]),
+            "a second rectangle adds to the marks"
+        );
+    }
+
+    #[test]
+    fn escape_clears_the_marks() {
+        let ctx = egui::Context::default();
+        let key = key();
+        set_marked(&ctx, &key.0, key.1, BTreeSet::from([1, 2]));
+        let frame = |events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run_ui(input, |ui| clear_on_escape(ui.ctx(), &key));
+        };
+        frame(Vec::new());
+        assert_eq!(marked(&ctx, &key.0, key.1), BTreeSet::from([1, 2]));
+        frame(vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        assert!(marked(&ctx, &key.0, key.1).is_empty());
     }
 
     #[test]

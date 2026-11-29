@@ -52,7 +52,23 @@ pub(in crate::state) fn import(
         },
         Err(e) => return Some(Err(e.to_string())),
     };
-    super::replace(payload, name, &image, options)
+    // The line says the picture was resampled and coded again, which its own size does not show.
+    let replaced = super::replace(payload, name, &image, options)?;
+    Some(replaced.map(|(step, edit)| match edit {
+        TextureEdit::Imported { name, mips, .. } => {
+            let to = size;
+            (
+                step,
+                TextureEdit::Recoded {
+                    name,
+                    from,
+                    to,
+                    mips,
+                },
+            )
+        }
+        edit => (step, edit),
+    }))
 }
 
 /// Texture `name` of the pack `payload` is, encoded from `image`, or from its own top mip when there is none, into `choice`'s format with `options`' mips; `None` for any other document.
@@ -284,8 +300,18 @@ mod tests {
             is_srgb: false,
         };
         let (at, auto) = (TextureSource::Document, FormatChoice::Automatic);
-        (state.import_texture_over(doc, at, &name, &wide, auto, &TextureBuildOptions::default()))
-            .expect("the picture is resampled to the coded texture's size");
+        let said = (state.import_texture_over(
+            doc,
+            at,
+            &name,
+            &wide,
+            auto,
+            &TextureBuildOptions::default(),
+        ))
+        .expect("the picture is resampled to the coded texture's size")
+        .describe();
+        assert!(said.contains("resampled from"), "{said}");
+        assert!(said.contains("BCPack coder"), "{said}");
         let edited = pack_of(&state, doc);
         assert!(
             !edited.is_relaid(),

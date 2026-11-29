@@ -18614,9 +18614,6 @@ msgstr "테이블에 키 {key}이(가) 없습니다"
 msgid "GTA VI texts"
 msgstr "GTA VI 텍스트"
 
-msgid "GTA VI mod package"
-msgstr "GTA VI 모드 패키지"
-
 msgid "Narrow it with kind:drawable, ext:ytd, in:x64a.rpf, hash:1a2b3c, size:>1mb or size:<10kb"
 msgstr "kind:drawable, ext:ytd, in:x64a.rpf, hash:1a2b3c, size:>1mb 또는 size:<10kb로 좁힐 수 있습니다"
 
@@ -18975,11 +18972,6 @@ msgstr "반복"
 msgid "Bit 0 of the motion's word at 0x54: set, the game wraps each of its clips' time across the clip's duration; clear, the time is clamped. A clip states no loop of its own."
 msgstr "0x54에 있는 모션 워드의 비트 0: 켜져 있으면 게임이 각 클립의 시간을 클립 길이에 걸쳐 되돌리고, 꺼져 있으면 시간을 범위 안으로 고정합니다. 클립 자체에는 반복 설정이 없습니다."
 
-msgid "Copy the entity selected a grid step east of it, a metre where the grid is off, as one job; Ctrl and a click in the list marks more"
-msgid_plural "Copy the {count} entities selected and marked, each a grid step east of its source, a metre where the grid is off, as one job"
-msgstr[0] "선택한 엔티티를 동쪽으로 그리드 한 칸(그리드가 꺼져 있으면 1미터) 떨어뜨려 하나의 작업으로 복사합니다. 목록에서 Ctrl을 누른 채 클릭하면 더 표시합니다"
-msgstr[1] "선택하고 표시한 엔티티 {count}개를 각각 원본의 동쪽으로 그리드 한 칸(그리드가 꺼져 있으면 1미터) 떨어뜨려 하나의 작업으로 복사합니다"
-
 msgid "New entity of an archetype"
 msgstr "아키타입의 새 엔티티"
 
@@ -18994,3 +18986,96 @@ msgstr "“{text}” 배치"
 
 msgid "Places an orphan of the archetype of this name where the view is looking, made from the record of an entity of that archetype, else of the first HD one, its stream distance the archetype's. Undo takes it back"
 msgstr "뷰가 바라보는 곳에 이 이름의 아키타입으로 부모 없는 엔티티를 배치합니다. 그 아키타입 엔티티의 레코드로, 없으면 첫 HD 엔티티의 레코드로 만들며, 스트리밍 거리는 아키타입의 것입니다. 실행 취소하면 되돌립니다"
+
+msgid "moved {count} marker position from the old stream's length to the new one's, {clamped} past the old end set at the new end; its granular chunks, whose layout is not read, are carried as they were"
+msgid_plural "moved {count} marker positions from the old stream's length to the new one's, {clamped} past the old end set at the new end; its granular chunks, whose layout is not read, are carried as they were"
+msgstr[0] "마커 위치 {count}개를 이전 스트림 길이에서 새 스트림 길이로 옮기고, 이전 끝을 넘은 {clamped}개는 새 끝에 두었습니다. 레이아웃을 읽지 않은 그래뉼러 청크는 그대로 유지합니다"
+msgstr[1] "마커 위치 {count}개를 이전 스트림 길이에서 새 스트림 길이로 옮기고, 이전 끝을 넘은 {clamped}개는 새 끝에 두었습니다. 레이아웃을 읽지 않은 그래뉼러 청크는 그대로 유지합니다"
+
+msgid "dropped {count} granular or marker chunk: the container's chunk shape changed, so saving it into its archive writes a rebuilt archive, which the game refuses because only its maker can sign the table"
+msgid_plural "dropped {count} granular and marker chunks: the container's chunk shape changed, so saving it into its archive writes a rebuilt archive, which the game refuses because only its maker can sign the table"
+msgstr[0] "그래뉼러 및 마커 청크 {count}개를 제거했습니다. 컨테이너의 청크 구성이 바뀌었으므로 아카이브에 저장하면 재구성된 아카이브가 기록되며, 테이블에 서명할 수 있는 것은 제작자뿐이므로 게임은 이를 거부합니다"
+msgstr[1] "그래뉼러 및 마커 청크 {count}개를 제거했습니다. 컨테이너의 청크 구성이 바뀌었으므로 아카이브에 저장하면 재구성된 아카이브가 기록되며, 테이블에 서명할 수 있는 것은 제작자뿐이므로 게임은 이를 거부합니다"
+
+msgid "Every mod package is taken out of the game folder at {install}: {count} archive put back to its original."
+msgid_plural "Every mod package is taken out of the game folder at {install}: {count} archives put back to their originals."
+msgstr[0] "{install}의 게임 폴더에서 모든 모드 패키지를 뺐습니다. 아카이브 {count}개를 원본으로 되돌렸습니다."
+msgstr[1] "{install}의 게임 폴더에서 모든 모드 패키지를 뺐습니다. 아카이브 {count}개를 원본으로 되돌렸습니다."
+
+msgid "Comparing the archives the mod packages changed under {install} with their kept originals"
+msgstr "{install}에서 모드 패키지가 바꾼 아카이브를 보관된 원본과 비교하는 중"
+
+msgid "{count} row differs from the originals the installer kept. Nothing was written."
+msgid_plural "{count} rows differ from the originals the installer kept. Nothing was written."
+msgstr[0] "설치 프로그램이 보관한 원본과 다른 행이 {count}개 있습니다. 아무것도 쓰지 않았습니다."
+msgstr[1] "설치 프로그램이 보관한 원본과 다른 행이 {count}개 있습니다. 아무것도 쓰지 않았습니다."
+
+msgid "Each original kept under .openrage/originals goes back in place, and the mod state is removed; nothing is patched."
+msgstr ".openrage/originals에 보관된 각 원본이 제자리로 돌아가고 모드 상태가 제거됩니다. 아무것도 패치하지 않습니다."
+
+msgid "Taking every mod package out of {install}"
+msgstr "{install}에서 모든 모드 패키지를 빼는 중"
+
+msgid "{name} resampled from {from} to the texture's own {to}, and stored again in coded rows through the BCPack coder with {mips} mip level(s)"
+msgstr "{name}을(를) {from}에서 텍스처 고유 크기 {to}(으)로 리샘플링하고, BCPack 코더로 밉 레벨 {mips}개의 부호화된 행으로 다시 저장했습니다"
+
+msgid "Keep them as they are"
+msgstr "그대로 두기"
+
+msgid "Carries every chunk as it is, its positions still the XMA's, so the container keeps its chunk shape and its archive can still save as a patched copy"
+msgstr "각 청크를 그대로 유지하고 위치도 XMA의 것으로 두므로, 컨테이너는 청크 구성을 유지하고 그 아카이브는 여전히 패치된 사본으로 저장할 수 있습니다"
+
+msgid "Move the markers to the new length"
+msgstr "마커를 새 길이에 맞게 옮기기"
+
+msgid "Moves each marker to the same share of the new stream's length, one past the old end set at its end, and carries the granular chunks as they are, since their layout is not read"
+msgstr "각 마커를 새 스트림 길이의 같은 비율 위치로 옮기고, 이전 끝을 넘는 마커는 끝에 둡니다. 그래뉼러 청크는 레이아웃을 읽지 않으므로 그대로 유지합니다"
+
+msgid "Drop them"
+msgstr "제거하기"
+
+msgid "Removes the marker and granular chunks: the container's chunk shape changes, so saving it into its archive writes a rebuilt archive, which the game refuses because only its maker can sign the table"
+msgstr "마커 및 그래뉼러 청크를 제거합니다. 컨테이너의 청크 구성이 바뀌므로 아카이브에 저장하면 재구성된 아카이브가 기록되며, 테이블에 서명할 수 있는 것은 제작자뿐이므로 게임은 이를 거부합니다"
+
+msgid "What the old stream's markers become"
+msgstr "이전 스트림의 마커를 어떻게 할지"
+
+msgid "This XMA stream is stored anew as Opus, and its marker and granular chunks state sample positions of the old audio. Nothing read in the game's code says how it reads them against the new stream"
+msgstr "이 XMA 스트림은 Opus로 다시 저장되며, 그 마커 및 그래뉼러 청크는 이전 오디오의 샘플 위치를 나타냅니다. 게임 코드에서 읽은 부분 중 새 스트림에 대해 이를 어떻게 읽는지 알려 주는 것은 없습니다"
+
+msgid "Duplicate {count} entity"
+msgid_plural "Duplicate {count} entities"
+msgstr[0] "엔티티 {count}개 복제"
+msgstr[1] "엔티티 {count}개 복제"
+
+msgid "Copy the entity selected a grid step east of it, a metre where the grid is off, as one job; Ctrl and a click in the list, the plan or the scene marks more, Shift and a drag on the plan marks a rectangle, Escape clears the marks"
+msgid_plural "Copy the {count} entities selected and marked, each a grid step east of its source, a metre where the grid is off, as one job; Escape clears the marks"
+msgstr[0] "선택한 엔티티를 동쪽으로 그리드 한 칸(그리드가 꺼져 있으면 1미터) 떨어뜨려 하나의 작업으로 복사합니다. 목록, 평면도, 장면에서 Ctrl을 누른 채 클릭하면 더 표시하고, 평면도에서 Shift를 누른 채 끌면 사각형으로 표시하며, Esc로 표시를 지웁니다"
+msgstr[1] "선택하고 표시한 엔티티 {count}개를 각각 원본의 동쪽으로 그리드 한 칸(그리드가 꺼져 있으면 1미터) 떨어뜨려 하나의 작업으로 복사합니다. Esc로 표시를 지웁니다"
+
+msgid "Changes"
+msgstr "변경 사항"
+
+msgid "Each row whose body differs from the original the installer kept, by the package that changed it."
+msgstr "본문이 설치 프로그램이 보관한 원본과 다른 각 행을, 그것을 바꾼 패키지별로 보여 줍니다."
+
+msgid "Compare with the kept originals"
+msgstr "보관된 원본과 비교"
+
+msgid "Read each archive the packages changed beside its kept original, as a job; nothing is written"
+msgstr "패키지가 바꾼 각 아카이브를 보관된 원본과 나란히 작업으로 읽습니다. 아무것도 쓰지 않습니다"
+
+msgid "No row differs from the originals the installer kept."
+msgstr "설치 프로그램이 보관한 원본과 다른 행이 없습니다."
+
+msgid "Changed by a package the list does not hold"
+msgstr "목록에 없는 패키지가 바꿈"
+
+msgid "{differ} of {total} bytes differ"
+msgstr "{total}바이트 중 {differ}바이트가 다름"
+
+msgid "Double-click to open it in the Files tree"
+msgstr "두 번 클릭하면 파일 트리에서 엽니다"
+
+msgid "{archive} was not compared: {reason}"
+msgstr "{archive}은(는) 비교되지 않았습니다: {reason}"

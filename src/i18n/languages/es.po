@@ -18614,9 +18614,6 @@ msgstr "La tabla no contiene la clave {key}"
 msgid "GTA VI texts"
 msgstr "Textos de GTA VI"
 
-msgid "GTA VI mod package"
-msgstr "Paquete de mod de GTA VI"
-
 msgid "Narrow it with kind:drawable, ext:ytd, in:x64a.rpf, hash:1a2b3c, size:>1mb or size:<10kb"
 msgstr "Acótalo con kind:drawable, ext:ytd, in:x64a.rpf, hash:1a2b3c, size:>1mb o size:<10kb"
 
@@ -18975,11 +18972,6 @@ msgstr "En bucle"
 msgid "Bit 0 of the motion's word at 0x54: set, the game wraps each of its clips' time across the clip's duration; clear, the time is clamped. A clip states no loop of its own."
 msgstr "Bit 0 de la palabra del movimiento en 0x54: activado, el juego hace volver al inicio el tiempo de cada uno de sus clips a lo largo de la duración del clip; desactivado, el tiempo se limita. Un clip no indica un bucle propio."
 
-msgid "Copy the entity selected a grid step east of it, a metre where the grid is off, as one job; Ctrl and a click in the list marks more"
-msgid_plural "Copy the {count} entities selected and marked, each a grid step east of its source, a metre where the grid is off, as one job"
-msgstr[0] "Copiar la entidad seleccionada un paso de cuadrícula al este, un metro si la cuadrícula está desactivada, como una sola tarea; Ctrl y un clic en la lista marcan más"
-msgstr[1] "Copiar las {count} entidades seleccionadas y marcadas, cada una un paso de cuadrícula al este de su origen, un metro si la cuadrícula está desactivada, como una sola tarea"
-
 msgid "New entity of an archetype"
 msgstr "Nueva entidad de un arquetipo"
 
@@ -18994,3 +18986,96 @@ msgstr "Colocar «{text}»"
 
 msgid "Places an orphan of the archetype of this name where the view is looking, made from the record of an entity of that archetype, else of the first HD one, its stream distance the archetype's. Undo takes it back"
 msgstr "Coloca una entidad huérfana del arquetipo de este nombre donde mira la vista, hecha a partir del registro de una entidad de ese arquetipo, o si no de la primera HD, con la distancia de streaming del arquetipo. Deshacer la quita"
+
+msgid "moved {count} marker position from the old stream's length to the new one's, {clamped} past the old end set at the new end; its granular chunks, whose layout is not read, are carried as they were"
+msgid_plural "moved {count} marker positions from the old stream's length to the new one's, {clamped} past the old end set at the new end; its granular chunks, whose layout is not read, are carried as they were"
+msgstr[0] "se movió {count} posición de marcador de la duración del stream antiguo a la del nuevo, {clamped} más allá del final antiguo puestas en el nuevo final; sus fragmentos granulares, cuya disposición no se lee, se conservan como estaban"
+msgstr[1] "se movieron {count} posiciones de marcador de la duración del stream antiguo a la del nuevo, {clamped} más allá del final antiguo puestas en el nuevo final; sus fragmentos granulares, cuya disposición no se lee, se conservan como estaban"
+
+msgid "dropped {count} granular or marker chunk: the container's chunk shape changed, so saving it into its archive writes a rebuilt archive, which the game refuses because only its maker can sign the table"
+msgid_plural "dropped {count} granular and marker chunks: the container's chunk shape changed, so saving it into its archive writes a rebuilt archive, which the game refuses because only its maker can sign the table"
+msgstr[0] "se quitó {count} fragmento granular o de marcador: la forma de fragmentos del contenedor cambió, así que guardarlo en su archivo escribe un archivo reconstruido, que el juego rechaza porque solo su creador puede firmar la tabla"
+msgstr[1] "se quitaron {count} fragmentos granulares y de marcador: la forma de fragmentos del contenedor cambió, así que guardarlo en su archivo escribe un archivo reconstruido, que el juego rechaza porque solo su creador puede firmar la tabla"
+
+msgid "Every mod package is taken out of the game folder at {install}: {count} archive put back to its original."
+msgid_plural "Every mod package is taken out of the game folder at {install}: {count} archives put back to their originals."
+msgstr[0] "Se quitaron todos los paquetes de mod de la carpeta del juego en {install}: {count} archivo devuelto a su original."
+msgstr[1] "Se quitaron todos los paquetes de mod de la carpeta del juego en {install}: {count} archivos devueltos a sus originales."
+
+msgid "Comparing the archives the mod packages changed under {install} with their kept originals"
+msgstr "Comparando los archivos que los paquetes de mod cambiaron en {install} con sus originales guardados"
+
+msgid "{count} row differs from the originals the installer kept. Nothing was written."
+msgid_plural "{count} rows differ from the originals the installer kept. Nothing was written."
+msgstr[0] "{count} fila difiere de los originales que guardó el instalador. No se escribió nada."
+msgstr[1] "{count} filas difieren de los originales que guardó el instalador. No se escribió nada."
+
+msgid "Each original kept under .openrage/originals goes back in place, and the mod state is removed; nothing is patched."
+msgstr "Cada original guardado en .openrage/originals vuelve a su lugar y se quita el estado de los mods; no se parchea nada."
+
+msgid "Taking every mod package out of {install}"
+msgstr "Quitando todos los paquetes de mod de {install}"
+
+msgid "{name} resampled from {from} to the texture's own {to}, and stored again in coded rows through the BCPack coder with {mips} mip level(s)"
+msgstr "{name} remuestreada de {from} al tamaño propio de la textura, {to}, y guardada de nuevo en filas codificadas con el codificador BCPack con {mips} nivel(es) de mip"
+
+msgid "Keep them as they are"
+msgstr "Dejarlos como están"
+
+msgid "Carries every chunk as it is, its positions still the XMA's, so the container keeps its chunk shape and its archive can still save as a patched copy"
+msgstr "Conserva cada fragmento tal cual, con sus posiciones aún las del XMA, así que el contenedor mantiene su forma de fragmentos y su archivo aún puede guardarse como copia parcheada"
+
+msgid "Move the markers to the new length"
+msgstr "Mover los marcadores a la nueva duración"
+
+msgid "Moves each marker to the same share of the new stream's length, one past the old end set at its end, and carries the granular chunks as they are, since their layout is not read"
+msgstr "Mueve cada marcador a la misma proporción de la duración del nuevo stream, uno más allá del final antiguo a su final, y conserva los fragmentos granulares tal cual, ya que su disposición no se lee"
+
+msgid "Drop them"
+msgstr "Quitarlos"
+
+msgid "Removes the marker and granular chunks: the container's chunk shape changes, so saving it into its archive writes a rebuilt archive, which the game refuses because only its maker can sign the table"
+msgstr "Quita los fragmentos de marcador y granulares: la forma de fragmentos del contenedor cambia, así que guardarlo en su archivo escribe un archivo reconstruido, que el juego rechaza porque solo su creador puede firmar la tabla"
+
+msgid "What the old stream's markers become"
+msgstr "Qué pasa con los marcadores del stream antiguo"
+
+msgid "This XMA stream is stored anew as Opus, and its marker and granular chunks state sample positions of the old audio. Nothing read in the game's code says how it reads them against the new stream"
+msgstr "Este stream XMA se guarda de nuevo como Opus, y sus fragmentos de marcador y granulares indican posiciones de muestra del audio antiguo. Nada leído en el código del juego dice cómo los lee frente al nuevo stream"
+
+msgid "Duplicate {count} entity"
+msgid_plural "Duplicate {count} entities"
+msgstr[0] "Duplicar {count} entidad"
+msgstr[1] "Duplicar {count} entidades"
+
+msgid "Copy the entity selected a grid step east of it, a metre where the grid is off, as one job; Ctrl and a click in the list, the plan or the scene marks more, Shift and a drag on the plan marks a rectangle, Escape clears the marks"
+msgid_plural "Copy the {count} entities selected and marked, each a grid step east of its source, a metre where the grid is off, as one job; Escape clears the marks"
+msgstr[0] "Copiar la entidad seleccionada un paso de cuadrícula al este, un metro si la cuadrícula está desactivada, en una sola tarea; Ctrl y un clic en la lista, el plano o la escena marcan más, Mayús y arrastrar en el plano marcan un rectángulo, Esc borra las marcas"
+msgstr[1] "Copiar las {count} entidades seleccionadas y marcadas, cada una un paso de cuadrícula al este de su origen, un metro si la cuadrícula está desactivada, en una sola tarea; Esc borra las marcas"
+
+msgid "Changes"
+msgstr "Cambios"
+
+msgid "Each row whose body differs from the original the installer kept, by the package that changed it."
+msgstr "Cada fila cuyo cuerpo difiere del original que guardó el instalador, por el paquete que la cambió."
+
+msgid "Compare with the kept originals"
+msgstr "Comparar con los originales guardados"
+
+msgid "Read each archive the packages changed beside its kept original, as a job; nothing is written"
+msgstr "Leer cada archivo que cambiaron los paquetes junto a su original guardado, como tarea; no se escribe nada"
+
+msgid "No row differs from the originals the installer kept."
+msgstr "Ninguna fila difiere de los originales que guardó el instalador."
+
+msgid "Changed by a package the list does not hold"
+msgstr "Cambiada por un paquete que la lista no contiene"
+
+msgid "{differ} of {total} bytes differ"
+msgstr "{differ} de {total} bytes difieren"
+
+msgid "Double-click to open it in the Files tree"
+msgstr "Doble clic para abrirla en el árbol de archivos"
+
+msgid "{archive} was not compared: {reason}"
+msgstr "{archive} no se comparó: {reason}"

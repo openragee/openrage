@@ -134,6 +134,8 @@ struct Inputs {
     licences: Vec<PathBuf>,
     /// The folders of GTA VI names the editor reads with no setting, those the tree has.
     names: Vec<PathBuf>,
+    /// The GTA VI mod loader's DLL and its launcher, on Windows; empty where they are not built.
+    loader: Vec<PathBuf>,
 }
 
 fn package(target: Target, root: &Path, out: &Path, options: &Options) -> Result<Vec<PathBuf>> {
@@ -178,8 +180,14 @@ fn package(target: Target, root: &Path, out: &Path, options: &Options) -> Result
         .map(|name| root.join(name))
         .filter(|p| p.is_file())
         .collect();
+    let loader = if target == Target::Windows {
+        loader_files(root, options.bin_dir.as_deref())?
+    } else {
+        Vec::new()
+    };
     let inputs = Inputs {
         version,
+        loader,
         openrage,
         cli,
         helper,
@@ -195,10 +203,56 @@ fn package(target: Target, root: &Path, out: &Path, options: &Options) -> Result
 
     match target {
         Target::Linux => linux(&inputs, out),
-        Target::Windows => Ok(vec![windows(&inputs, out)?]),
+        Target::Windows => {
+            let mut made = vec![windows(&inputs, out)?];
+            made.extend(windows_loader(&inputs, out)?);
+            Ok(made)
+        }
         Target::Macos => macos(&inputs, out, options.sign),
     }
 }
+
+/// The files of the GTA VI mod loader, a Windows DLL and the launcher that injects it: those a
+/// `--bin-dir` holds, else built here.
+fn loader_files(root: &Path, bin_dir: Option<&Path>) -> Result<Vec<PathBuf>> {
+    let dir = match bin_dir {
+        Some(dir) => dir.to_path_buf(),
+        None => {
+            let status = Command::new("cargo")
+                .current_dir(root)
+                .args(["build", "--release", "-p", "or-loader"])
+                .status()
+                .context("could not run cargo")?;
+            if !status.success() {
+                bail!("cargo build of or-loader failed");
+            }
+            target_directory()?.join("release")
+        }
+    };
+    Ok(LOADER_FILES
+        .iter()
+        .map(|name| dir.join(name))
+        .chain([root.join("scripts").join(LOADER_INSTALLER)])
+        .filter(|p| p.is_file())
+        .collect())
+}
+
+/// The script that gives a victory clone its mods folder and copies the loader in.
+const LOADER_INSTALLER: &str = "install-gta6-mod-loader.ps1";
+
+/// What the mod loader ships as.
+const LOADER_FILES: [&str; 2] = ["or_loader.dll", "openrage-loader.exe"];
+
+/// What the mod loader's own package says, for a reader who took only it.
+const LOADER_README: &str =
+    "OpenRage mod loader for GTA VI (Xbox Series build under victory)\r\n\r\n\
+1. Copy or_loader.dll to %LOCALAPPDATA%\\victory\\mods (make the folder if it is not there).\r\n   \
+A victory build with a mods folder loads it at each start. If yours has none yet,\r\n   \
+install-gta6-mod-loader.ps1 -Victory <your victory clone> adds it and does this step;\r\n   \
+or start the game and run openrage-loader.exe.\r\n\
+2. Put mods in <game folder>\\mods\\<mod name>\\data\\<device>\\<path>.\r\n\
+3. %LOCALAPPDATA%\\victory\\mods\\oml.log says what was found and served.\r\n\r\n\
+Remove it by deleting or_loader.dll. https://github.com/openragee/openrage\r\n";
 
 /// The program the editor bakes the game's shaders with.
 const HELPER: &str = "or-shader-tool";
@@ -773,8 +827,43 @@ fn stage_windows(inputs: &Inputs, dir: &Path) -> Result<()> {
     if let Some(helper) = &inputs.helper {
         copy_executable(helper, &dir.join(format!("{HELPER}.exe")))?;
     }
+    for file in &inputs.loader {
+        if let Some(name) = file.file_name() {
+            copy_executable(file, &dir.join(name))?;
+        }
+    }
     copy_names(inputs, dir)?;
     copy_licences(inputs, dir)
+}
+
+/// The mod loader as a package of its own, for those who want it without the editor; none
+/// where the loader was not built.
+fn windows_loader(inputs: &Inputs, out: &Path) -> Result<Option<PathBuf>> {
+    if inputs.loader.is_empty() {
+        return Ok(None);
+    }
+    let name = format!("openrage-mod-loader-{}-windows-x64", inputs.version);
+    let dir = out.join(&name);
+    fresh(&dir)?;
+    for file in &inputs.loader {
+        if let Some(file_name) = file.file_name() {
+            copy_executable(file, &dir.join(file_name))?;
+        }
+    }
+    write(&dir.join("README.txt"), LOADER_README)?;
+    let archive = out.join(format!("{name}.zip"));
+    let _ = std::fs::remove_file(&archive);
+    run_tool(
+        Command::new("tar")
+            .arg("-a")
+            .arg("-c")
+            .arg("-f")
+            .arg(&archive)
+            .arg("-C")
+            .arg(out)
+            .arg(&name),
+    )?;
+    Ok(Some(archive))
 }
 
 fn windows(inputs: &Inputs, out: &Path) -> Result<PathBuf> {
@@ -980,6 +1069,7 @@ mod tests {
             types: types(),
             licences: vec![licence],
             names: Vec::new(),
+            loader: Vec::new(),
         }
     }
 

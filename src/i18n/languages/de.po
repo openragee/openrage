@@ -18893,6 +18893,9 @@ msgstr "Der Mod-Loader von OpenRage ist nicht installiert. Installieren, um mit 
 msgid "A different version of OpenRage's mod loader is installed. Install the one that came with this OpenRage."
 msgstr "Eine andere Version des Mod-Loaders von OpenRage ist installiert. Die Version installieren, die mit diesem OpenRage geliefert wurde."
 
+msgid "Detected: {emulators}."
+msgstr "Erkannt: {emulators}."
+
 msgid "The mod loader is in use: close the game, then install it again"
 msgstr "Der Mod-Loader wird verwendet: das Spiel schließen, dann erneut installieren"
 

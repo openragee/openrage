@@ -1,7 +1,7 @@
 //! The offer to install the GTA VI mod loader that came with this OpenRage, made over a folder that holds the Xbox Series build.
 //!
 //! ⚠ The loader is `or_loader.dll` beside the running executable, and it is installed by a copy
-//! into the emulator's mods folder. Both files are read on a worker, once a folder.
+//! into the mods folder of each emulator found. The files are read on a worker, once a folder.
 
 use std::collections::HashMap;
 use std::io;
@@ -15,6 +15,9 @@ use crate::state::{AppState, DocumentId};
 /// The loader's file name, beside OpenRage and in the mods folder.
 const LOADER: &str = "or_loader.dll";
 
+/// The emulators that run the Xbox Series build, each by the name of its folder under `%LOCALAPPDATA%`, which holds its `mods`.
+const EMULATORS: [&str; 2] = ["victory", "Kelvaroq"];
+
 /// What the banner over a GTA VI Xbox Series build offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoaderOffer {
@@ -22,6 +25,30 @@ pub enum LoaderOffer {
     Missing,
     /// The installed loader is not the one that came with this OpenRage.
     Differs,
+}
+
+/// An offer and the emulators it is made for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Offered {
+    pub what: LoaderOffer,
+    /// The emulators found whose loader is missing or differs, by name.
+    pub emulators: Vec<&'static str>,
+}
+
+/// One offer over what each emulator found is offered: a missing loader is said before one that differs.
+pub fn offered(
+    each: impl IntoIterator<Item = (&'static str, Option<LoaderOffer>)>,
+) -> Option<Offered> {
+    let (emulators, offers): (Vec<_>, Vec<_>) = each
+        .into_iter()
+        .filter_map(|(emulator, offer)| Some((emulator, offer?)))
+        .unzip();
+    let what = if offers.contains(&LoaderOffer::Missing) {
+        LoaderOffer::Missing
+    } else {
+        *offers.first()?
+    };
+    Some(Offered { what, emulators })
 }
 
 /// What to offer over a folder, from whether it holds the Xbox Series build and the bytes of the loader beside OpenRage and of the installed one.
@@ -51,21 +78,28 @@ fn bundled_loader() -> Option<PathBuf> {
     Some(std::env::current_exe().ok()?.parent()?.join(LOADER))
 }
 
-/// Where the emulator looks for mods.
-fn mods_folder() -> Option<PathBuf> {
+/// Where `emulator` looks for mods.
+fn mods_folder(emulator: &str) -> Option<PathBuf> {
     let local = std::env::var_os("LOCALAPPDATA")?;
-    Some(PathBuf::from(local).join("victory").join("mods"))
+    Some(PathBuf::from(local).join(emulator).join("mods"))
 }
 
-/// What to offer over `folder`, read from the disk.
-fn read_offer(folder: &Path) -> Option<LoaderOffer> {
-    // The loader and the emulator it is loaded by are Windows programs.
+/// What to offer over `folder`, read from the disk: an emulator is found when its folder is there.
+fn read_offer(folder: &Path) -> Option<Offered> {
+    // The loader and the emulators it is loaded by are Windows programs.
     if !cfg!(windows) || Game::detect_from_root(folder) != Some(Game::GtaVI) {
         return None;
     }
     let bundled = std::fs::read(bundled_loader()?).ok();
-    let installed = std::fs::read(mods_folder()?.join(LOADER)).ok();
-    loader_offer(true, bundled.as_deref(), installed.as_deref())
+    offered(EMULATORS.into_iter().filter_map(|emulator| {
+        let mods = mods_folder(emulator)?;
+        if !mods.parent()?.is_dir() {
+            return None;
+        }
+        let installed = std::fs::read(mods.join(LOADER)).ok();
+        let offer = loader_offer(true, bundled.as_deref(), installed.as_deref());
+        Some((emulator, offer))
+    }))
 }
 
 /// Why an install failed, as the toast says it.
@@ -80,15 +114,15 @@ fn failure(error: &io::Error) -> String {
 /// What is offered over each folder asked about, read off the UI thread.
 #[derive(Default)]
 pub struct LoaderOffers {
-    known: HashMap<PathBuf, Option<LoaderOffer>>,
-    reading: Option<(PathBuf, Receiver<Option<LoaderOffer>>)>,
+    known: HashMap<PathBuf, Option<Offered>>,
+    reading: Option<(PathBuf, Receiver<Option<Offered>>)>,
     /// Not now was answered in this session.
     declined: bool,
 }
 
 impl LoaderOffers {
     /// What is offered over `folder` once it has been read; a read starts the first time it is asked.
-    pub fn of(&mut self, folder: &Path) -> Option<LoaderOffer> {
+    pub fn of(&mut self, folder: &Path) -> Option<Offered> {
         if let Some((asked, receiver)) = &self.reading {
             match receiver.try_recv() {
                 Err(TryRecvError::Empty) => {}
@@ -102,7 +136,7 @@ impl LoaderOffers {
             return None;
         }
         if let Some(known) = self.known.get(folder) {
-            return *known;
+            return known.clone();
         }
         if self.reading.is_none() {
             let (tx, rx) = channel();
@@ -121,7 +155,7 @@ impl LoaderOffers {
     }
 
     /// State what is offered over `folder`, in place of a read.
-    pub fn set(&mut self, folder: &Path, offer: Option<LoaderOffer>) {
+    pub fn set(&mut self, folder: &Path, offer: Option<Offered>) {
         self.known.insert(folder.to_path_buf(), offer);
     }
 
@@ -133,29 +167,31 @@ impl LoaderOffers {
 
 impl AppState {
     /// What the banner over the folder `doc` shows offers about the mod loader.
-    pub fn loader_offer(&mut self, doc: DocumentId) -> Option<LoaderOffer> {
+    pub fn loader_offer(&mut self, doc: DocumentId) -> Option<Offered> {
         let folder = self.document(doc)?.path.clone()?;
         self.front_door.loader.of(&folder)
     }
 
-    /// Install the loader beside OpenRage into the emulator's mods folder, and say where it went or why it did not.
-    pub fn install_bundled_loader(&mut self) {
+    /// Install the loader beside OpenRage into the mods folder of each of `emulators`, and say where it went or why it did not.
+    pub fn install_bundled_loader(&mut self, emulators: &[&str]) {
         let installed = || {
-            let (bundled, mods) = bundled_loader()
-                .zip(mods_folder())
-                .ok_or(io::ErrorKind::NotFound)?;
-            install_loader(&bundled, &mods)?;
-            Ok::<_, io::Error>(mods)
-        };
-        match installed() {
-            Ok(mods) => {
-                // Read again on the next frame, which finds the two files the same.
-                self.front_door.loader.known.clear();
-                self.show_info_toast(tr!(
-                    "The mod loader is installed in {folder}",
-                    folder = mods.display()
-                ));
+            let bundled = bundled_loader().ok_or(io::ErrorKind::NotFound)?;
+            let mut folders = Vec::new();
+            for emulator in emulators {
+                let mods = mods_folder(emulator).ok_or(io::ErrorKind::NotFound)?;
+                install_loader(&bundled, &mods)?;
+                folders.push(mods.display().to_string());
             }
+            Ok::<_, io::Error>(folders.join(", "))
+        };
+        let installed = installed();
+        // Read again on the next frame: an emulator that failed is still offered.
+        self.front_door.loader.known.clear();
+        match installed {
+            Ok(folders) => self.show_info_toast(tr!(
+                "The mod loader is installed in {folder}",
+                folder = folders
+            )),
             Err(error) => self.show_error_toast(failure(&error)),
         }
     }
@@ -179,6 +215,19 @@ mod tests {
         assert_eq!(loader_offer(false, Some(ours), Some(theirs)), None);
         assert_eq!(loader_offer(false, Some(ours), Some(ours)), None);
         assert_eq!(loader_offer(false, None, None), None);
+    }
+
+    #[test]
+    fn one_offer_names_the_emulators_whose_loader_is_missing_or_differs() {
+        let (missing, differs) = (Some(LoaderOffer::Missing), Some(LoaderOffer::Differs));
+        assert_eq!(offered([]), None);
+        assert_eq!(offered([("victory", None), ("Kelvaroq", None)]), None);
+        let both = offered([("victory", differs), ("Kelvaroq", missing)]).expect("an offer");
+        assert_eq!(both.what, LoaderOffer::Missing);
+        assert_eq!(both.emulators, ["victory", "Kelvaroq"]);
+        let one = offered([("victory", None), ("Kelvaroq", differs)]).expect("an offer");
+        assert_eq!(one.what, LoaderOffer::Differs);
+        assert_eq!(one.emulators, ["Kelvaroq"]);
     }
 
     #[test]
@@ -207,8 +256,9 @@ mod tests {
     fn an_answer_stated_for_a_folder_is_given_without_a_read_until_not_now() {
         let mut offers = LoaderOffers::default();
         let folder = Path::new("a-build");
-        offers.set(folder, Some(LoaderOffer::Differs));
-        assert_eq!(offers.of(folder), Some(LoaderOffer::Differs));
+        let differs = offered([("victory", Some(LoaderOffer::Differs))]);
+        offers.set(folder, differs.clone());
+        assert_eq!(offers.of(folder), differs);
         assert!(!offers.is_reading());
         offers.decline();
         assert_eq!(offers.of(folder), None);

@@ -19072,6 +19072,9 @@ msgstr "Загрузчик модов OpenRage не установлен. Уст
 msgid "A different version of OpenRage's mod loader is installed. Install the one that came with this OpenRage."
 msgstr "Установлена другая версия загрузчика модов OpenRage. Установите ту, что поставляется с этим OpenRage."
 
+msgid "Detected: {emulators}."
+msgstr "Обнаружено: {emulators}."
+
 msgid "The mod loader is in use: close the game, then install it again"
 msgstr "Загрузчик модов используется: закройте игру, затем установите его снова"
 

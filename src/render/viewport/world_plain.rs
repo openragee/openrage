@@ -504,14 +504,15 @@ impl RenderBridge {
             plain.night = night;
             plain.changes += 1;
         }
-        if let Some((number, lights)) = feed.lights() {
-            if plain.lit != Some(number) {
-                plain.lit = Some(number);
-                let points: Vec<PlainLight> = lights.iter().map(point_of).collect();
-                plain.far_lights = lights.iter().map(|light| light.position).collect();
-                (self.renderer).set_plain_lights(&self.device, &self.queue, &points);
-                plain.changes += 1;
-            }
+        // ⚠ A session that states no far lights draws none: the renderer may hold another session's still.
+        let lights = feed.lights().unwrap_or_else(|| (0, Arc::from(Vec::new())));
+        let held = plain.far_lights.len() as u32 == self.renderer.plain_lights();
+        if plain.lit != Some(lights.0) || !held {
+            plain.lit = Some(lights.0);
+            let points: Vec<PlainLight> = lights.1.iter().map(point_of).collect();
+            plain.far_lights = lights.1.iter().map(|light| light.position).collect();
+            (self.renderer).set_plain_lights(&self.device, &self.queue, &points);
+            plain.changes += 1;
         }
         if plain.water.is_none() {
             if let Some(quads) = feed.water() {
@@ -1088,6 +1089,7 @@ mod tests {
         lights: Option<(u64, Arc<[Light]>)>,
         selection: Option<Arc<crate::state::world_session::Selection>>,
         models: Vec<(AssetKey, Option<ArrivedModel>)>,
+        session: u64,
     }
 
     /// A noon of a white sun overhead, cleared to a blue.
@@ -1103,7 +1105,7 @@ mod tests {
 
     impl WorldFeed for Fed {
         fn id(&self) -> u64 {
-            1
+            1 + self.session
         }
         fn camera(&self) -> or_renderer::FlyCamera {
             or_renderer::FlyCamera {
@@ -1304,6 +1306,161 @@ mod tests {
         bridge.light_world_feed();
         assert_eq!(bridge.renderer.plain_sky(), None);
         assert_eq!(bridge.renderer.plain_lights(), 0);
+
+        // Fed again it draws them again, and a session that states no far light draws none of the one before it.
+        frame(&mut bridge, &mut fed);
+        assert_eq!(bridge.renderer.plain_lights(), 2);
+        let mut other = Fed {
+            session: 1,
+            sky: Some(sky),
+            ..Fed::default()
+        };
+        frame(&mut bridge, &mut other);
+        assert_eq!(bridge.renderer.plain_lights(), 0);
+        assert_eq!(bridge.world_feed_lit(), (0, 0, 0));
+        // Nor does the same session once it states none.
+        frame(&mut bridge, &mut fed);
+        assert_eq!(bridge.renderer.plain_lights(), 2);
+        fed.lights = None;
+        frame(&mut bridge, &mut fed);
+        assert_eq!(bridge.renderer.plain_lights(), 0);
+    }
+
+    /// The frame the renderer draws for `camera` in `mode`, as the target holds it.
+    fn frame_of(
+        bridge: &RenderBridge,
+        camera: &or_renderer::OrbitCamera,
+        mode: ShadingMode,
+    ) -> image::RgbaImage {
+        let mut encoder = (bridge.device).create_command_encoder(&Default::default());
+        (bridge.renderer).render(&mut encoder, &bridge.queue, camera, mode);
+        bridge.queue.submit([encoder.finish()]);
+        let (w, h) = bridge.renderer.size();
+        let texture = bridge.renderer.colour_texture();
+        crate::render::read_back::rgba(&bridge.device, &bridge.queue, texture, w, h)
+            .expect("a frame")
+    }
+
+    #[test]
+    fn the_sky_and_a_far_light_reach_the_frame_at_the_colours_stated_and_a_wireframe_draws_neither()
+    {
+        use or_renderer::world::plain_sky::{light_drawn, LEAST_SHARE};
+        const WHAT: &str = "the_sky_and_a_far_light_reach_the_frame_at_the_colours_stated";
+        let Some((device, queue)) = crate::render::test_device(WHAT) else {
+            return;
+        };
+        // ⚠ A target that holds what a program writes as it writes it, so that a pixel is the colour stated.
+        let mut bridge = RenderBridge::new(
+            Arc::new(device),
+            Arc::new(queue),
+            wgpu::TextureFormat::Rgba8Unorm,
+        );
+        // The sun ahead of the camera, which looks along +Y, a little above the horizon.
+        let sun = Vec3::new(0.0, 1.0, 0.25).normalize();
+        let mut fed = Fed {
+            facts: Some(FrameFacts { sun, ..noon() }),
+            sky: Some(SkyFacts {
+                zenith: [0.01, 0.03, 0.3],
+                horizon: [0.02, 0.08, 0.12],
+                sun_disc: [0.05, 0.04, 0.02],
+                sun_radius: 0.04,
+                night: 0.0,
+            }),
+            ..Fed::default()
+        };
+        let camera = fed.camera().as_orbit();
+        let (w, h) = (640, 480);
+        bridge.set_desired_size(w, h);
+        bridge.renderer.resize(&bridge.device, w, h);
+        let view_proj = camera.view_proj(w as f32 / h as f32);
+        let eye = camera.eye();
+        let rays = (view_proj * Mat4::from_translation(eye)).inverse();
+        // The way the middle of pixel `x`, `y` looks.
+        let ray = |x: u32, y: u32| {
+            let across = (x as f32 + 0.5) / w as f32 * 2.0 - 1.0;
+            let up = 1.0 - (y as f32 + 0.5) / h as f32 * 2.0;
+            rays.project_point3(Vec3::new(across, up, 1e-3)).normalize()
+        };
+        // Two lamps under the horizon, each in the middle of a pixel: one near, and one so far that it is drawn at the least size and dimmer for it.
+        let scale = 1.0 / (camera.fov_y / 2.0).tan();
+        let far_away = scale * h as f32 / 2.0 / 1.2;
+        let (near_at, far_at) = ((w / 2 + 40, h / 2 + 60), (w / 2 - 40, h / 2 + 60));
+        let stands = |(x, y): (u32, u32), away: f32| eye + ray(x, y) * away;
+        let lamps = [
+            lamp(stands(near_at, 80.0), 0.0, 20.0),
+            lamp(stands(far_at, far_away), 0.0, 20.0),
+        ];
+        fed.lights = Some((1, Arc::from(lamps.to_vec())));
+        bridge.begin_frame();
+        bridge.refresh_world_feed(&mut fed);
+        bridge.light_world_feed();
+        let sky = bridge.renderer.plain_sky().expect("the look's sky");
+
+        let frame = frame_of(&bridge, &camera, ShadingMode::Material);
+        let bytes = |colour: [f32; 3]| colour.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as i32);
+        let held = |x: u32, y: u32| {
+            let [r, g, b, _] = frame.get_pixel(x, y).0;
+            [r, g, b].map(i32::from)
+        };
+        let alike = |a: [i32; 3], b: [i32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() <= 2);
+        // The sky is the horizon's colour at the horizon and under it, and nearer the zenith's the higher the view.
+        let (top, low) = (held(w / 2 + 9, 1), held(w / 2 + 9, h - 2));
+        assert!(alike(low, bytes(sky.horizon)), "{low:?}");
+        assert!(
+            top[2] > low[2] + 20 && top[2] < bytes(sky.zenith)[2],
+            "{top:?} {low:?}"
+        );
+        // Every pixel is the colour the sky states for the way it looks.
+        for (x, y) in [
+            (3, 1),
+            (w / 2 + 9, h / 8),
+            (w - 4, h / 4),
+            (w / 2 + 9, h / 2 - 3),
+        ] {
+            let (drawn, stated) = (held(x, y), bytes(sky.colour(ray(x, y))));
+            assert!(
+                alike(drawn, stated),
+                "at {x}, {y}: {drawn:?} for {stated:?}"
+            );
+        }
+        // The disc stands where the sun does, brighter than the sky beside it.
+        let clip = view_proj * (eye + sun * 100.0).extend(1.0);
+        let (sun_x, sun_y) = (
+            ((clip.x / clip.w + 1.0) / 2.0 * w as f32) as u32,
+            ((1.0 - clip.y / clip.w) / 2.0 * h as f32) as u32,
+        );
+        let (disc, beside) = (held(sun_x, sun_y), held(sun_x + w / 4, sun_y));
+        assert!(
+            alike(disc, bytes(sky.colour(ray(sun_x, sun_y)))),
+            "{disc:?}"
+        );
+        assert!(disc[0] > beside[0] + 40, "{disc:?} {beside:?}");
+
+        // A far light adds its colour over the sky behind it, by the share its distance leaves it.
+        let mut shares = Vec::new();
+        for (lamp, (x, y)) in lamps.iter().zip([near_at, far_at]) {
+            let point = point_of(lamp);
+            let away = (view_proj * lamp.position.extend(1.0)).w;
+            let (_, share) = light_drawn(point.radius, away, scale, h as f32);
+            let behind = sky.colour(ray(x, y));
+            let stated = bytes(std::array::from_fn(|c| behind[c] + point.colour[c] * share));
+            assert!(alike(held(x, y), stated), "{:?} for {stated:?}", held(x, y));
+            assert!(stated[0] > bytes(behind)[0] + 40);
+            shares.push(share);
+        }
+        assert!(
+            shares[0] == 1.0 && shares[1] < 0.95 && shares[1] > LEAST_SHARE,
+            "{shares:?}"
+        );
+
+        // A wireframe is drawn over the background alone.
+        let wires = frame_of(&bridge, &camera, ShadingMode::Wireframe);
+        let [r, g, b, _] = shown(noon().clear);
+        for (x, y) in [(w / 2 + 9, 1), near_at, (sun_x, sun_y)] {
+            let [red, green, blue, _] = wires.get_pixel(x, y).0;
+            let drawn = [red, green, blue].map(i32::from);
+            assert!(alike(drawn, bytes([r, g, b])), "at {x}, {y}: {drawn:?}");
+        }
     }
 
     #[test]
@@ -1331,10 +1488,13 @@ mod tests {
                 ..Surface::default()
             },
         };
+        // And a sign of glass that glows at every hour, which blends.
+        let mut sign = mesh(Glow::Always);
+        sign.surface.alpha = Alpha::Blend;
         let model = ArrivedModel {
             lods: vec![ArrivedLod {
                 until: 1000.0,
-                meshes: vec![mesh(Glow::Night), mesh(Glow::None)],
+                meshes: vec![mesh(Glow::Night), mesh(Glow::None), sign],
             }],
             shape: Arc::default(),
         };
@@ -1376,11 +1536,11 @@ mod tests {
             "the day's tint is no tint of one: {day_tint}"
         );
         let plain = &bridge.world.plain;
-        assert_eq!(bridge.world_feed_lit().2, 1, "the window alone glows");
+        assert_eq!(bridge.world_feed_lit().2, 2, "the window and the sign glow");
         let tints: Vec<[f32; 3]> = (plain.laid.iter())
             .map(|laid| [laid.tint[0], laid.tint[1], laid.tint[2]])
             .collect();
-        // The instance as the wall takes it, then again for the window with no tint of the day.
+        // The instance as the wall takes it, then once again for the window and the sign with no tint of the day.
         assert_eq!(tints, [[day_tint; 3], [1.0; 3]]);
         let buckets = |plain: &Plain| -> Vec<(Glow, bool, WorldBucket)> {
             let made = plain.materials.iter();
@@ -1391,7 +1551,9 @@ mod tests {
             buckets(plain),
             [
                 (Glow::Night, true, WorldBucket::Emissive),
-                (Glow::None, false, WorldBucket::Opaque)
+                (Glow::None, false, WorldBucket::Opaque),
+                // What blends stays blended, or it would hide what stands behind it.
+                (Glow::Always, true, WorldBucket::Blend)
             ]
         );
         draw(&bridge);
@@ -1404,13 +1566,14 @@ mod tests {
             bridge.light_world_feed();
         }
         let plain = &bridge.world.plain;
-        assert_eq!(bridge.world_feed_lit().2, 0);
-        assert_eq!(plain.laid.len(), 1);
+        assert_eq!(bridge.world_feed_lit().2, 1, "the sign glows by day too");
+        assert_eq!(plain.laid.len(), 2);
         assert_eq!(
             buckets(plain),
             [
                 (Glow::Night, false, WorldBucket::Opaque),
-                (Glow::None, false, WorldBucket::Opaque)
+                (Glow::None, false, WorldBucket::Opaque),
+                (Glow::Always, true, WorldBucket::Blend)
             ]
         );
     }

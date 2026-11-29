@@ -323,9 +323,11 @@ impl PlainExtras {
     }
 }
 
-/// The program, with the bounds of a far light's size and share written in from the constants above.
+/// The program, with the glow about the disc and the bounds of a far light's size and share written in from the constants above.
 fn shader() -> String {
     SHADER
+        .replace("GLOW_POWER", &format!("{GLOW_POWER:?}"))
+        .replace("GLOW", &format!("{GLOW:?}"))
         .replace("LEAST_PIXELS", &format!("{LEAST_PIXELS:?}"))
         .replace("MOST_PIXELS", &format!("{MOST_PIXELS:?}"))
         .replace("LEAST_SHARE", &format!("{LEAST_SHARE:?}"))
@@ -374,7 +376,7 @@ fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
     let low = 1.0 - clamp(view.z, 0.0, 1.0);
     let risen = 1.0 - low * low;
     let facing = max(dot(view, sky.sun.xyz), 0.0);
-    let disc = (smoothstep(sky.sun.w - 0.0005, sky.sun.w, facing) + 0.35 * pow(facing, 256.0)) * sky.disc.w;
+    let disc = (smoothstep(sky.sun.w - 0.0005, sky.sun.w, facing) + GLOW * pow(facing, GLOW_POWER)) * sky.disc.w;
     return vec4<f32>(mix(sky.horizon.rgb, sky.zenith.rgb, risen) + sky.disc.rgb * disc, 1.0);
 }
 

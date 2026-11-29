@@ -219,5 +219,15 @@ pub(crate) mod tests {
         let mut boxless = whole.clone();
         boxless.set("BatchAABB", Value::Null);
         assert_eq!(GrassList::read(&boxless), None);
+        // A box whose corners are the wrong way round, or are no place, puts an instance nowhere.
+        let boxed =
+            |min, max| GrassList::read(&batch("g", (min, max), &[([1, 2, 3], [4, 5, 6], 7)]));
+        assert_eq!(boxed([1.0; 3], [0.0, 2.0, 2.0]), None);
+        assert_eq!(boxed([0.0; 3], [1.0, f32::INFINITY, 1.0]), None);
+        assert_eq!(boxed([f32::NAN, 0.0, 0.0], [1.0; 3]), None);
+        assert!(
+            boxed([1.0; 3], [1.0; 3]).is_some(),
+            "a box of no size is a place still"
+        );
     }
 }

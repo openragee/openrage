@@ -189,3 +189,39 @@ pub(crate) fn beside(map: &MapData<'_>, parent: Option<&MapData<'_>>) -> Beside 
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use or_io::meta::Value;
+
+    #[test]
+    fn a_map_holds_the_grass_lists_that_read_and_counts_the_rest_with_its_prop_lists() {
+        // Two grass lists that state an archetype and nothing else, which no list reads from.
+        let mut root = crate::tests_support::map_placing("m", &[], &["bare", "bare_too"]);
+        let reads = crate::grass::tests::batch(
+            "proc_grass",
+            ([0.0; 3], [8.0; 3]),
+            &[([1, 2, 3], [4, 5, 6], 7), ([9, 9, 9], [0, 0, 0], 0)],
+        );
+        let Some(Value::Struct(instanced)) = field::get_mut(&mut root, keys::INSTANCED_DATA) else {
+            panic!("the map holds its instanced data");
+        };
+        let Some(Value::Array(grass)) = field::get_mut(instanced, keys::GRASS_INSTANCE_LIST) else {
+            panic!("the map holds its grass lists");
+        };
+        grass.insert(1, Value::Struct(Box::new(reads.clone())));
+        let props = vec![Value::Null, Value::Null, Value::Null];
+        instanced.set("PropInstanceList", Value::Array(props));
+
+        let map = MapData::new(&root).expect("a map");
+        let held = beside(&map, None);
+        assert_eq!(held.grass, [GrassList::read(&reads).expect("it reads")]);
+        assert_eq!(held.grass[0].instances.len(), 2);
+        assert_eq!(
+            held.lists,
+            2 + 3,
+            "two grass lists that did not read and three prop lists"
+        );
+    }
+}

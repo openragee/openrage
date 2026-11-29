@@ -272,7 +272,7 @@ and, where a far model stands for it, that model's own map and place.
 | Button | What it does |
 |---|---|
 | Copy position | copies the position as `vector3(x, y, z)` |
-| Copy address | copies the archive, the offset of the map's body and the place, the three words `openrage-cli rpf map-entity` takes after its verb |
+| Copy address | copies the archive, the offset of the map's body and the place, the three words `openrage-cli rpf map-entity` takes after its verb; an archive whose path holds a space is put between quotes, so that a shell still reads three |
 | Go to it | moves the camera to look at it the way it looks now, far enough to see the whole of it; a cut, as **Go to** is |
 | Open in the Map screen | opens the map's body in a tab, as the list of its archive opens it, and shows the Map screen with what is selected here selected there, where an entity is moved, turned, linked and retyped |
 

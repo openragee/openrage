@@ -2729,9 +2729,16 @@ and opens the next.
   GTA V's: a model's own material takes none of an instance's tint, so the world's program
   multiplies the albedo of a picked instance by `PICKED_TINT` itself, in the G-buffer and in the
   plain modes alike. The address is the archive, the offset of the
-  map's body and the place, the words `rpf map-entity` takes. `WorldSession::picked_document`
+  map's body and the place, the words `rpf map-entity` takes, the archive between quotes where
+  its path holds a space
+  (`an_archive_whose_path_holds_a_space_is_one_word_of_the_address`). ⚠ Each click's thread
+  leaves its answer in one place: an earlier click's thread that ends after a later one's does
+  not replace that answer, or the later click would wait for ever
+  (`the_answer_of_an_earlier_click_that_ends_last_does_not_take_the_place_of_a_later_clicks`).
+  `WorldSession::picked_document`
   names the body as the Map screen opens it, and `open_world_selection_on_the_map` opens it and
-  selects the place once the map is shown. GTA VI's panel draws the section of
+  selects the place once the map is shown; a body that never opens is let go
+  (`what_another_screen_asked_for_is_selected_once_its_map_is_shown_and_let_go_where_it_never_opens`). GTA VI's panel draws the section of
   `world_viewer_plain` through `src/ui/panels/world_viewer_selection.rs`: `selection_drawn`
   draws it, with the button that opens the Map screen where the session names a document, and
   `selection_done` does what it asked once the panel no longer holds the viewer. Held by
@@ -2739,6 +2746,7 @@ and opens the next.
   `a_model_the_device_does_not_hold_is_not_met_and_what_stands_behind_it_is`,
   `what_an_interior_draws_selects_the_entity_that_places_it_whole_and_a_far_model_is_named`,
   `an_instance_a_frame_does_not_draw_is_not_met`,
+  `what_another_node_places_exactly_where_the_picked_stands_is_named_as_its_twin`,
   `a_click_at_a_pixel_selects_the_entity_that_stands_there_and_a_click_on_the_sky_lets_go` (a
   session over a viewer of its own, on a world `World::of_maps` holds by hand),
   `what_a_person_picked_is_laid_as_picked_and_nothing_else_is_laid_otherwise_than_before`,
@@ -2746,8 +2754,9 @@ and opens the next.
   a pack,
   `a_picked_instance_of_a_models_material_fills_the_g_buffer_in_the_tint_of_a_pick_and_a_tint_alone_does_not`.
   ⚠ The shapes are a second copy of the positions and indices of every model on the device; what
-  that costs in memory is not measured. ⚠ The view's click, the panel's section and the Map
-  screen's opening are drawn by `scripts/shots/gta6_world_pick.shots` on a build, and by no test.
+  that costs in memory is not measured. ⚠ The view's click, the panel's section and the opening of
+  the map's document are drawn by `scripts/shots/gta6_world_pick.shots` on a build, and by no
+  test; nor does a test select what an interior draws through the streamer itself.
   Drawn on the GTA VI build of this machine with a baked pack, 2026-11-29: a click on a building
   of the city stop tinted it, 315,457 of the view's 986,508 pixels more than 16 levels from the
   frame before; a click on the sky left 5,632 so, and two runs of the unselected frame differ in

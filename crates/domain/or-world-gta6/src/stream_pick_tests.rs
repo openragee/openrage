@@ -105,13 +105,18 @@ fn linked() -> StreamMap {
 }
 
 fn index() -> Arc<WorldIndex> {
+    index_in("made-up.rpf")
+}
+
+/// The index of the tests, its one archive at `archive`.
+fn index_in(archive: &str) -> Arc<WorldIndex> {
     let mut row: MapRow = bytemuck::Zeroable::zeroed();
     (row.name, row.offset, row.modes) = (MAP, OFFSET, 1);
     row.boxes = [
         -500.0, -500.0, -500.0, 500.0, 500.0, 500.0, -100.0, -100.0, -100.0, 100.0, 100.0, 100.0,
     ];
     Arc::new(index_with(
-        vec![PathBuf::from("made-up.rpf")],
+        vec![PathBuf::from(archive)],
         &[
             (TREE, 400.0, Some(0x1000)),
             (LAMP, 400.0, Some(0x2000)),
@@ -412,4 +417,83 @@ fn an_instance_a_frame_does_not_draw_is_not_met() {
     let columns = columns(&selected, &|_| true);
     assert_eq!(columns.node[1], (u64::from(MAP), 1));
     assert_eq!(columns.len(), selected.instances.len());
+}
+
+#[test]
+fn an_archive_whose_path_holds_a_space_is_one_word_of_the_address() {
+    let index = index_in("a build/made-up.rpf");
+    let selected = selected(&index);
+    let bodies = Bodies::made_up(Arc::clone(&index), vec![made_up()]);
+    let shapes = shapes(&selected);
+    let found = pick(
+        &ray([0.0, 1.0, 0.0]),
+        &selected,
+        &shapes,
+        &|_| true,
+        &bodies,
+        &none,
+    )
+    .expect("named")
+    .expect("met");
+    let archive = index.archives[0].display().to_string();
+    let name = &found.picked.name;
+    assert_eq!(name.address, format!("\"{archive}\" {OFFSET:#X} 0"));
+    // The words a shell makes of it: the archive, the offset, the entity.
+    let words: Vec<&str> = (name.address.split('"'))
+        .enumerate()
+        .flat_map(|(at, part)| match at % 2 {
+            1 => vec![part],
+            _ => part.split_whitespace().collect(),
+        })
+        .collect();
+    assert_eq!(words, [archive.as_str(), "0x42000", "0"]);
+    assert_eq!(name.file, format!("{archive} {OFFSET:#X}"));
+}
+
+#[test]
+fn what_another_node_places_exactly_where_the_picked_stands_is_named_as_its_twin() {
+    let index = index();
+    let bodies = Bodies::made_up(Arc::clone(&index), vec![made_up()]);
+    let model = ModelRef {
+        archive: 0,
+        offset: 0x9000,
+        entry: None,
+    };
+    let at = [0.0, 5.0, 0.0];
+    let mut unseen = instance(0, 2, at);
+    unseen.cast_only = true;
+    // The same placement stated by two entities, by a third that only casts its shadow, and another model's.
+    let selected = Selected {
+        models: vec![
+            model,
+            ModelRef {
+                offset: 0x9100,
+                ..model
+            },
+        ],
+        instances: vec![
+            instance(0, 0, at),
+            instance(0, 1, at),
+            unseen,
+            instance(1, 3, at),
+        ],
+        ..Selected::default()
+    };
+    let shapes = shapes(&selected);
+    let found = pick(
+        &ray([0.0, 1.0, 0.0]),
+        &selected,
+        &shapes,
+        &|_| true,
+        &bodies,
+        &none,
+    )
+    .expect("named")
+    .expect("met");
+    assert_eq!(
+        found.picked.name.place, 0,
+        "the first of those at one distance"
+    );
+    let twins: Vec<u32> = found.picked.twins.iter().map(|twin| twin.place).collect();
+    assert_eq!(twins, [1]);
 }

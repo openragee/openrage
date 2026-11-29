@@ -248,8 +248,13 @@ impl Read<'_> {
         };
         // ⚠ The words `rpf map-entity` takes after its verb, in their order: the archive, the offset of the map's body, the entity.
         let file = format!("{archive} {offset:#X}");
+        // ⚠ A path that holds a space is one word of a command only between quotes.
+        let word = match archive.contains(char::is_whitespace) {
+            true => format!("\"{archive}\""),
+            false => archive.clone(),
+        };
         let name = NodeName {
-            address: format!("{file} {place}"),
+            address: format!("{word} {offset:#X} {place}"),
             file,
             place,
             archetype: stated.word,

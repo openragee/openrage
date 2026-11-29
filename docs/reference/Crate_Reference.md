@@ -2815,7 +2815,20 @@ and opens the next.
   model file called by it, on the thread that draws. Held by
   `src/state/the_world_screen_adds_and_copies.rs`, each part seen failing: a probe that meets
   nothing drawn, an added node not picked, a copy with no offset, extents not grown by the game's
-  boxes, and a world opened over a project that lays none of its own maps.
+  boxes, and a world opened over a project that lays none of its own maps. The probe's ground
+  and point-ahead answers are held on the fake title
+  (`a_probe_that_meets_nothing_drawn_comes_to_the_ground_under_the_point_ahead_else_to_that_point`),
+  the Add field's arrows and Enter through real frames
+  (`the_arrows_choose_among_the_models_listed_and_enter_adds_the_one_chosen`), and an add that
+  waits when its world is let go is let go with it
+  (`an_add_that_waits_for_its_place_is_let_go_when_the_world_is`). ⚠ Ctrl+D in the view and a
+  click on Duplicate are drawn through no test. ⚠ An edit that leaves a map the store cannot
+  save as a map file is taken back: `store::apply_in` takes its operations back where the
+  body of a changed source does not cook, and `do_in_the_map_session` takes an Undo or a Redo
+  back where `lay_the_map_session_over_the_world` reports such a map (`store::unsaved`), since
+  the World screen shows no pack and nothing else tries the save. That is what refuses a record
+  put back into a map made from nothing while a schema snapshot is installed
+  ([adding and copying a thing](../features/GTA_V_World_Viewer.md#adding-and-copying-a-thing)).
 - **The manipulator.** The geometry is the core's `or_world::gizmo`, which the Map screen's scene
   draws with too; the World view paints its lines with egui over the frame's image, so no pass
   of a title lights it. A drag changes nothing but how the frame draws the picked node:

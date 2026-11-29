@@ -199,8 +199,6 @@ pub fn a_move_flushed_is_that_move_and_its_inverse_flushed_is_no_change() {
 }
 
 /// An object added to the project's own map and flushed is in the map file a build of the project for a FiveM server streams, in a resource its manifest declares a map; the extents the file states hold the object as far as the game's type file says it is drawn.
-// ⚠ One of the two suites that share this module runs it.
-#[allow(dead_code)]
 pub fn an_object_added_to_the_projects_own_map_ships_in_a_build_for_a_fivem_server() {
     use or_io::decl::File;
     use or_maps::operation::PoseData;
@@ -267,4 +265,191 @@ pub fn an_object_added_to_the_projects_own_map_ships_in_a_build_for_a_fivem_serv
     let reach = glam::Vec3::new(high.x - low.x, high.y - low.y, high.z - low.z);
     assert!(reach.min_element() > 2.0, "{low:?} {high:?}");
     assert!(low.x < OWN_AT.x && OWN_AT.x < high.x && low.y < OWN_AT.y && OWN_AT.y < high.y);
+}
+
+/// An add goes to a map of the project's own, under a guard of that map: one into a source that holds a map of the game's, one whose envelope guards another file than its body names and one into a source the content lacks are each refused, with nothing added; and an object added after the last one was taken out states the guid that one stated, which nothing in the map then states twice.
+// ⚠ One of the two suites that share this module runs it.
+#[allow(dead_code)]
+pub fn an_add_is_refused_outside_a_map_of_the_projects_own_and_a_guid_given_again_is_stated_once() {
+    use or_io::decl::File;
+    use or_maps::operation::PoseData;
+    use or_world::contract::EditError;
+
+    let (_fixture, _scratch, folder, mut session) = opened();
+    let pose = |x: f32| PoseData {
+        position: (OWN_AT + glam::Vec3::X * x).to_array(),
+        rotation: glam::Quat::IDENTITY.to_array(),
+        scale_xy: 1.0,
+        scale_z: 1.0,
+    };
+    let own = Address(OWN_SOURCE.to_owned());
+
+    // The first move of the child makes a source of the game's map, which is no map of the project's own.
+    let at = child();
+    let archetype = u64::from(crate::world_fixture::hash("hd_a"));
+    let game = Address(at.file.clone());
+    let moved = store::move_to(&at, archetype, TO.to_array(), session.guard(&game));
+    session.apply(&moved).expect("the child moves");
+    let imported = "m_hd.metadata.src";
+    let guard = session.guard(&Address(imported.to_owned()));
+    let into_the_games = store::add(imported, "hd_a", pose(0.0), None, guard);
+    let Err(EditError::Refused(why)) = session.apply(&into_the_games) else {
+        panic!("an object was added to a map of the game's");
+    };
+    assert!(why.contains("no map of the project's own"), "{why}");
+
+    let mut elsewhere = store::add(OWN_SOURCE, "hd_a", pose(0.0), None, session.guard(&own));
+    elsewhere.at = vec![(game.clone(), session.guard(&game))];
+    assert!(matches!(
+        session.apply(&elsewhere),
+        Err(EditError::Malformed(_))
+    ));
+
+    let lacking = "no_such.metadata.src";
+    let guard = session.guard(&Address(lacking.to_owned()));
+    let nowhere = store::add(lacking, "hd_a", pose(0.0), None, guard);
+    assert!(matches!(
+        session.apply(&nowhere),
+        Err(EditError::NoSuchAddress(Address(named))) if named == lacking
+    ));
+    // Nothing went into the project's own map, which states no box while it places nothing.
+    let rows = session.own_maps();
+    assert_eq!(rows.len(), 1);
+    assert_eq!((rows[0].label.as_str(), rows[0].boxes), (OWN_SOURCE, None));
+
+    let add = |session: &mut dyn EditSession, x: f32| {
+        let op = store::add(OWN_SOURCE, "hd_a", pose(x), None, session.guard(&own));
+        session.apply(&op).expect("the object is added")
+    };
+    let first = add(&mut *session, 0.0);
+    let second = add(&mut *session, 1.0);
+    session.apply(&second.inverse).expect("the second goes");
+    let third = add(&mut *session, 2.0);
+    assert!(session.own_maps()[0].boxes.is_some());
+    session.flush().expect("the store flushes");
+    let stated = |folder: &Path| {
+        let source = folder.join("maps").join(OWN_SOURCE);
+        let bytes = or_maps::facts::cooked(&source).expect("the source cooks");
+        let map = or_io::meta::typed::CMapData::from_bytes(&bytes).expect("to a map");
+        let entities = map.entities.iter();
+        entities.map(|e| (e.guid, e.position.x)).collect::<Vec<_>>()
+    };
+    // One more than the largest guid left: the guid of the object taken out, on the one that came after.
+    assert_eq!(
+        stated(&folder),
+        [(1, OWN_AT.x), (2, OWN_AT.x + 2.0)],
+        "the first and the third, each under its own guid"
+    );
+    session.apply(&third.inverse).expect("the third goes");
+    session.apply(&first.inverse).expect("the first goes");
+    session.flush().expect("the store flushes");
+    assert_eq!(stated(&folder), []);
+}
+
+/// An object taken out of the project's own map is put back by the inverse of the deletion, drawn again and written: one built there, and one that is a copy of another.
+// ⚠ With no schema snapshot installed: the suite that installs one states what is refused there.
+#[allow(dead_code)]
+pub fn an_object_taken_out_of_the_projects_own_map_is_put_back_by_the_inverse_and_written() {
+    use or_io::decl::File;
+    use or_maps::operation::{At, PoseData};
+
+    let (_fixture, _scratch, folder, mut session) = opened();
+    let own = Address(OWN_SOURCE.to_owned());
+    let archetype = u64::from(crate::world_fixture::hash("hd_a"));
+    let add = |session: &mut dyn EditSession, x: f32, donor: Option<At>| {
+        let pose = PoseData {
+            position: (OWN_AT + glam::Vec3::X * x).to_array(),
+            rotation: glam::Quat::IDENTITY.to_array(),
+            scale_xy: 1.0,
+            scale_z: 1.0,
+        };
+        let op = store::add(OWN_SOURCE, "hd_a", pose, donor, session.guard(&own));
+        session.apply(&op).expect("the object is added")
+    };
+    let built = add(&mut *session, 0.0, None);
+    let first = At {
+        source: OWN_SOURCE.to_owned(),
+        index: 0,
+    };
+    add(&mut *session, 1.0, Some(first));
+    add(&mut *session, 2.0, None);
+    let map = built.maps[0];
+    let drawn = |session: &dyn EditSession| session.body(map).map(|body| body.nodes().len());
+    assert_eq!(drawn(&*session), Some(3));
+
+    // The last, built there, and then the copy: each goes and comes back at its place under its guid.
+    for (place, guid) in [(2, 3), (1, 2)] {
+        let at = Addressed {
+            file: OWN_SOURCE.to_owned(),
+            project: true,
+            place,
+            guid,
+            inside: None,
+        };
+        let gone = store::delete(&at, archetype, session.guard(&own));
+        let gone = session.apply(&gone).expect("the object goes");
+        assert_eq!(drawn(&*session), Some(2));
+        session
+            .apply(&gone.inverse)
+            .expect("the inverse puts it back");
+        assert_eq!(drawn(&*session), Some(3));
+    }
+    session.flush().expect("the store flushes");
+    let source = folder.join("maps").join(OWN_SOURCE);
+    let bytes = or_maps::facts::cooked(&source).expect("the source cooks");
+    let written = or_io::meta::typed::CMapData::from_bytes(&bytes).expect("to a map");
+    let stated: Vec<_> = (written.entities.iter())
+        .map(|e| (e.guid, e.position.x))
+        .collect();
+    assert_eq!(
+        stated,
+        [(1, OWN_AT.x), (2, OWN_AT.x + 1.0), (3, OWN_AT.x + 2.0)]
+    );
+}
+
+/// With a schema snapshot installed, the inverse of a deletion in the project's own map is refused, and whole: the map made from nothing states no class that holds every member the record put back was read with, so it would not save, and the session is left holding the map as the deletion left it, which still saves.
+// ⚠ A limit and no wish: the record an inverse carries is laid out by the installed snapshot's class, and a file made from nothing by the narrower one this tree declares.
+// The suite that installs a snapshot runs it.
+#[allow(dead_code)]
+pub fn the_inverse_of_a_deletion_that_would_not_save_is_refused_and_leaves_the_map_as_it_stood() {
+    use or_io::decl::File;
+    use or_maps::operation::PoseData;
+    use or_world::contract::EditError;
+
+    let (_fixture, _scratch, folder, mut session) = opened();
+    let own = Address(OWN_SOURCE.to_owned());
+    let archetype = u64::from(crate::world_fixture::hash("hd_a"));
+    let mut maps = Vec::new();
+    for x in [0.0, 1.0] {
+        let pose = PoseData {
+            position: (OWN_AT + glam::Vec3::X * x).to_array(),
+            rotation: glam::Quat::IDENTITY.to_array(),
+            scale_xy: 1.0,
+            scale_z: 1.0,
+        };
+        let op = store::add(OWN_SOURCE, "hd_a", pose, None, session.guard(&own));
+        maps = session.apply(&op).expect("the object is added").maps;
+    }
+    let at = Addressed {
+        file: OWN_SOURCE.to_owned(),
+        project: true,
+        place: 1,
+        guid: 2,
+        inside: None,
+    };
+    let gone = store::delete(&at, archetype, session.guard(&own));
+    let gone = session.apply(&gone).expect("the object goes");
+    let stood = session.guard(&own);
+    let Err(EditError::Refused(why)) = session.apply(&gone.inverse) else {
+        panic!("the inverse applied: the limit this test states is gone, and the test with it");
+    };
+    assert!(why.contains("the save would drop it"), "{why}");
+    assert_eq!(session.guard(&own), stood, "the refusal left an edit");
+    let drawn = session.body(maps[0]).map(|body| body.nodes().len());
+    assert_eq!(drawn, Some(1));
+    session.flush().expect("the store flushes");
+    let source = folder.join("maps").join(OWN_SOURCE);
+    let bytes = or_maps::facts::cooked(&source).expect("the source cooks");
+    let written = or_io::meta::typed::CMapData::from_bytes(&bytes).expect("to a map");
+    assert_eq!(written.entities.len(), 1);
 }

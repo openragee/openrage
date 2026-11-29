@@ -274,8 +274,27 @@ impl AppState {
         }
         self.workbench.show_what_the_map_sessions_hold();
         self.take_back_what_does_not_save(folder, operations, &done)?;
-        self.lay_the_map_session_over_the_world(folder, operations);
+        // ⚠ The World screen shows no pack, so nothing above tried the save: the world's own cook of the map is what tells.
+        if let Some(why) = self.lay_the_map_session_over_the_world(folder, operations) {
+            self.take_back(folder, operations, &done);
+            self.lay_the_map_session_over_the_world(folder, operations);
+            return Err(why);
+        }
         Ok(done)
+    }
+
+    /// Take `done` back in the session of the pack in `folder`, and show what it then holds of the sources `operations` name.
+    fn take_back(&mut self, folder: &Path, operations: &[Operation], done: &[Done]) {
+        let Some(open) = self.workbench.maps.sessions.0.get_mut(folder) else {
+            return;
+        };
+        let back: Vec<Operation> = (done.iter().rev().map(|did| did.inverse.clone())).collect();
+        if let Err(left) = open.session.apply_all(&back) {
+            tracing::error!(folder = %folder.display(), error = %left, "an edit of a map that does not save was not taken back");
+        }
+        let named = operations.iter().map(|o| (o.source().to_string(), None));
+        open.touched.extend(named);
+        self.workbench.show_what_the_map_sessions_hold();
     }
 
     /// Take `done` back where a source `operations` named no longer saves as the file the screen reads, and say why: the session held the edit to be sound without saving it, and the save of the project would refuse it.
@@ -295,13 +314,7 @@ impl AppState {
         let Some(why) = unsaved else {
             return Ok(());
         };
-        let back: Vec<Operation> = (done.iter().rev().map(|did| did.inverse.clone())).collect();
-        if let Err(left) = open.session.apply_all(&back) {
-            tracing::error!(folder = %folder.display(), error = %left, "an edit of a map that does not save was not taken back");
-        }
-        let named = operations.iter().map(|o| (o.source().to_string(), None));
-        open.touched.extend(named);
-        self.workbench.show_what_the_map_sessions_hold();
+        self.take_back(folder, operations, done);
         Err(why)
     }
 

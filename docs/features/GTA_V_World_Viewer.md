@@ -110,7 +110,9 @@ one selected.
 
 - **Where it stands.** An added object stands where the middle of the view meets what the world
   draws; where it meets nothing, on the ground under the point ten metres ahead of the camera;
-  and where the world answers no ground there, at that point. It stands upright at the model's
+  and where the world answers no ground there, at that point
+  (`a_probe_that_meets_nothing_drawn_comes_to_the_ground_under_the_point_ahead_else_to_that_point`,
+  on the fake title, whose ground is a plane). It stands upright at the model's
   own size.
 - **It is selected at once**, with the manipulator on it, and is then moved, turned, scaled,
   copied and deleted as any object is.
@@ -131,12 +133,29 @@ one selected.
 with, and so is an interior. ⚠ A copy is a copy of the whole record only where the selected
 object's map is a source of the project and the object stands at the highest detail with no far
 model: a copy of an object of a game map the project has not imported is a new object of the same
-model, turn and scale, and states no distance, flag or tint of the original. ⚠ A new object takes
+model, turn and scale, and states no distance, flag or tint of the original
+(`a_copy_of_an_object_of_a_game_map_is_a_new_one_of_its_model_turn_and_scale_with_nothing_imported`).
+⚠ A new object takes
 one more than the largest guid of its map, so an object added after the last one was deleted
 takes the deleted one's guid; nothing in the project's own map names an entity by its guid alone
-(an edit holds the place, the guid and the model together, and Undo names a place), and whether a
-game cares is not known here. ⚠ Nothing is checked against what stands there: an object can be
+(an edit holds the place, the guid and the model together, and Undo names a place;
+`an_add_is_refused_outside_a_map_of_the_projects_own_and_a_guid_given_again_is_stated_once`), and
+whether a game cares is not known here. ⚠ Nothing is checked against what stands there: an object can be
 added inside another.
+
+⚠ **With a metadata schema snapshot installed, Undo of a deletion in the map of added objects is
+refused**, with the reason, and nothing is changed. The record the step puts back is laid out by
+the snapshot's class of an entity, and a map file made from nothing is laid out by the narrower
+class this tree declares, which cannot hold every member of it, so the map would no longer save.
+The store takes the step back
+(`the_inverse_of_a_deletion_in_the_projects_own_map_with_a_schema_snapshot_installed_is_refused_whole`),
+and so does the Map screen's Undo when the World screen is what shows the map
+(`with_a_schema_snapshot_installed_a_put_back_that_would_not_save_is_refused_whole_and_the_project_still_saves`).
+With no snapshot installed the object is put back
+(`an_object_taken_out_of_the_projects_own_map_is_put_back_by_the_inverse_and_written`). The app
+installs a snapshot at the first metadata document it opens. Whether another step that puts a
+record back is refused the same way was not measured: a Redo of the first add into the map it
+emptied was seen to go through.
 
 ### The project's own maps
 

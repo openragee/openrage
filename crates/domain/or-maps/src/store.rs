@@ -460,6 +460,12 @@ pub fn held_bodies(world: &World<'_>, kept: &mut Kept, session: &mut Session) ->
     bodies.collect()
 }
 
+/// Why the map `source` holds, as `session` has it, does not save as a map file; `None` where it does, and for a source that is no map.
+pub fn unsaved(session: &mut Session, source: &str) -> Option<String> {
+    let map = session.map(source).ok()?;
+    map.to_bytes().err().map(|why| why.to_string())
+}
+
 /// Whether `source` cooks to a map the install does not load: a map of the project's own.
 pub fn is_own(world: &World<'_>, session: &mut Session, source: &str) -> bool {
     (session.map(source)).is_ok_and(|map| world.named(map.name.hash).is_none())
@@ -784,7 +790,16 @@ pub fn apply_in(
     }
     let (mut bodies, mut at) = (Vec::new(), Vec::new());
     for source in &sources {
-        let (file, shown) = held_body(world, kept, session, source)?;
+        let (file, shown) = match held_body(world, kept, session, source) {
+            Ok(held) => held,
+            Err(why) => {
+                // ⚠ What was done is taken back: a map that no longer saves as a file is drawn by no world and written by no save.
+                if let Err(e) = session.apply_all(&undo) {
+                    tracing::error!(error = %e, "an edit whose map does not save could not be taken back");
+                }
+                return Err(why);
+            }
+        };
         let address = Address(file);
         at.push((address.clone(), guard_in(world, kept, session, &address)));
         bodies.push(shown);

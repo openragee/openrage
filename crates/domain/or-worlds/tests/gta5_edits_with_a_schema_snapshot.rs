@@ -37,6 +37,7 @@ fn the_edit_rules_of_the_kit_hold_with_a_schema_snapshot_installed() {
         Rule::Inverse,
         Rule::SessionBody,
         Rule::Caps,
+        Rule::OwnMap,
     ] {
         let scratch = tempfile::tempdir().expect("a scratch folder");
         kit::hold(&edit_fixture::fixture(), rule, scratch.path());
@@ -62,4 +63,26 @@ fn a_delete_with_its_chain_and_its_inverse_with_a_schema_snapshot_installed_leav
         return;
     }
     flushed::a_delete_with_its_chain_and_its_inverse_leave_the_sources_as_imported();
+}
+
+#[test]
+fn the_inverse_of_a_deletion_in_the_projects_own_map_with_a_schema_snapshot_installed_is_refused_whole(
+) {
+    if !installed(
+        "the_inverse_of_a_deletion_in_the_projects_own_map_with_a_schema_snapshot_installed_is_refused_whole",
+    ) {
+        return;
+    }
+    flushed::the_inverse_of_a_deletion_that_would_not_save_is_refused_and_leaves_the_map_as_it_stood();
+}
+
+#[test]
+fn an_object_added_to_the_projects_own_map_with_a_schema_snapshot_installed_ships_in_a_build_for_a_fivem_server(
+) {
+    if !installed(
+        "an_object_added_to_the_projects_own_map_with_a_schema_snapshot_installed_ships_in_a_build_for_a_fivem_server",
+    ) {
+        return;
+    }
+    flushed::an_object_added_to_the_projects_own_map_ships_in_a_build_for_a_fivem_server();
 }

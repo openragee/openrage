@@ -102,3 +102,69 @@ pub(super) fn add(
     }
     asked
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One frame of the Add row over `listed`, with `events` as what the keyboard did, and what it asked.
+    // A key is pressed and let go within the frame: egui reads a second press of a key never let go as the first repeating.
+    fn frame(
+        ctx: &egui::Context,
+        adding: &mut WorldAdd,
+        listed: &[Suggested],
+        events: Vec<egui::Event>,
+    ) -> Option<Asked> {
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let mut asked = None;
+        let _ = ctx.run_ui(input, |ui| {
+            asked = add(ui, adding, listed, None, false);
+        });
+        asked
+    }
+
+    fn key(key: egui::Key) -> Vec<egui::Event> {
+        let event = |pressed| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        vec![event(true), event(false)]
+    }
+
+    #[test]
+    fn the_arrows_choose_among_the_models_listed_and_enter_adds_the_one_chosen() {
+        let ctx = egui::Context::default();
+        let mut adding = WorldAdd::default();
+        let listed = [(1, Some("a_one".to_owned())), (2, None), (3, None)];
+        // An arrow is the field's only while it holds the keyboard.
+        frame(&ctx, &mut adding, &listed, Vec::new());
+        frame(&ctx, &mut adding, &listed, key(egui::Key::ArrowDown));
+        assert_eq!(adding.chosen, 0);
+
+        ctx.memory_mut(|memory| memory.request_focus(egui::Id::new(FIELD)));
+        frame(&ctx, &mut adding, &listed, Vec::new());
+        for stands in [1, 2, 2] {
+            let asked = frame(&ctx, &mut adding, &listed, key(egui::Key::ArrowDown));
+            assert!(asked.is_none());
+            assert_eq!(adding.chosen, stands, "the choice stops at the last listed");
+        }
+        frame(&ctx, &mut adding, &listed, key(egui::Key::ArrowUp));
+        assert_eq!(adding.chosen, 1);
+        // The arrows left the keyboard with the field, so Enter is the field's.
+        let asked = frame(&ctx, &mut adding, &listed, key(egui::Key::Enter));
+        let Some(Asked::Add(model)) = asked else {
+            panic!("Enter added nothing");
+        };
+        assert_eq!(model, (2, None));
+
+        // A list that grew shorter holds the choice inside it.
+        frame(&ctx, &mut adding, &listed[..1], Vec::new());
+        assert_eq!(adding.chosen, 0);
+    }
+}

@@ -558,14 +558,22 @@ impl Shell {
             WorldStep::Weather(weather) => {
                 state.set_weather_state(*weather);
             }
-            WorldStep::Shift(_)
-            | WorldStep::Delete
-            | WorldStep::Add(_)
-            | WorldStep::Duplicate
-            | WorldStep::Tool(_)
-            | WorldStep::Pull(..) => {
+            WorldStep::Shift(by) => {
+                let session = state.world_session().ok_or("no world session is held")?;
+                let picked = session.picking().picked().cloned();
+                let picked = picked.ok_or("nothing is selected to move")?;
+                state.move_world_selection(picked.position + *by);
+                state.world_follows_the_documents();
+            }
+            WorldStep::Delete => {
+                let session = state.world_session().ok_or("no world session is held")?;
+                (session.picking().picked()).ok_or("nothing is selected to delete")?;
+                state.delete_world_selection();
+            }
+            WorldStep::Tool(mode) => state.workbench.maps.world_tool.mode = *mode,
+            WorldStep::Add(_) | WorldStep::Duplicate | WorldStep::Pull(..) => {
                 return Err(
-                    "the GTA VI world states no edit store: nothing of it is moved or deleted"
+                    "the GTA VI World screen adds and copies nothing, and its shots pull no handle"
                         .into(),
                 );
             }

@@ -19181,3 +19181,24 @@ msgstr "El mundo no indica lo que se le pidió"
 
 msgid "The opening was cancelled"
 msgstr "Se canceló la apertura"
+
+msgid "The World screen takes no entity of a GTA VI map out yet: Open in the Map screen removes it there, with the maps that name its map renumbered"
+msgstr "La pantalla Mundo aún no quita ninguna entidad de un mapa de GTA VI: Abrir en la pantalla Mapa la quita allí, renumerando los mapas que nombran el suyo"
+
+msgid "The world holds no map of this document"
+msgstr "El mundo no contiene ningún mapa de este documento"
+
+msgid "An entity was added to or taken out of this map, which the World screen does not draw yet: it draws the map as the build has it"
+msgstr "Se añadió o se quitó una entidad de este mapa, lo que la pantalla Mundo aún no dibuja: dibuja el mapa tal como lo tiene la build"
+
+msgid "The world names what is selected by no body of an archive"
+msgstr "El mundo no nombra lo seleccionado por ningún cuerpo de un archivo"
+
+msgid "An instance of a list of props or of grass has no record of its own, so the World screen does not move it"
+msgstr "Una instancia de una lista de objetos o de hierba no tiene registro propio, así que la pantalla Mundo no la mueve"
+
+msgid "What an interior draws is placed by the entity that places the interior, which the World screen does not move yet: Open in the Map screen moves it there"
+msgstr "Lo que dibuja un interior lo coloca la entidad que coloca el interior, que la pantalla Mundo aún no mueve: Abrir en la pantalla Mapa la mueve allí"
+
+msgid "A change made here is a step of its map's document, opened behind this screen, which Undo takes back. Saving that document into a copy of its archive writes a patched copy where the changed body fits its place, else a rebuilt archive, which the game refuses because only its maker can sign the table; Save As writes the body as a file of its own. The build's own files are never written"
+msgstr "Un cambio hecho aquí es un paso del documento de su mapa, abierto detrás de esta pantalla, que Deshacer revierte. Guardar ese documento en una copia de su archivo escribe una copia parcheada cuando el cuerpo cambiado cabe en su lugar, y si no un archivo reconstruido, que el juego rechaza porque solo su autor puede firmar la tabla; Guardar como escribe el cuerpo como un archivo propio. Los archivos de la build nunca se escriben"

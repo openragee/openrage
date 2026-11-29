@@ -19181,3 +19181,24 @@ msgstr "O mundo não indica o que lhe foi pedido"
 
 msgid "The opening was cancelled"
 msgstr "A abertura foi cancelada"
+
+msgid "The World screen takes no entity of a GTA VI map out yet: Open in the Map screen removes it there, with the maps that name its map renumbered"
+msgstr "O ecrã Mundo ainda não retira nenhuma entidade de um mapa do GTA VI: Abrir no ecrã Mapa retira-a lá, renumerando os mapas que nomeiam o seu"
+
+msgid "The world holds no map of this document"
+msgstr "O mundo não contém nenhum mapa deste documento"
+
+msgid "An entity was added to or taken out of this map, which the World screen does not draw yet: it draws the map as the build has it"
+msgstr "Foi adicionada ou retirada uma entidade deste mapa, o que o ecrã Mundo ainda não desenha: desenha o mapa tal como a build o contém"
+
+msgid "The world names what is selected by no body of an archive"
+msgstr "O mundo não nomeia o que está selecionado por nenhum corpo de um arquivo"
+
+msgid "An instance of a list of props or of grass has no record of its own, so the World screen does not move it"
+msgstr "Uma instância de uma lista de adereços ou de relva não tem registo próprio, por isso o ecrã Mundo não a move"
+
+msgid "What an interior draws is placed by the entity that places the interior, which the World screen does not move yet: Open in the Map screen moves it there"
+msgstr "O que um interior desenha é colocado pela entidade que coloca o interior, que o ecrã Mundo ainda não move: Abrir no ecrã Mapa move-a lá"
+
+msgid "A change made here is a step of its map's document, opened behind this screen, which Undo takes back. Saving that document into a copy of its archive writes a patched copy where the changed body fits its place, else a rebuilt archive, which the game refuses because only its maker can sign the table; Save As writes the body as a file of its own. The build's own files are never written"
+msgstr "Uma alteração feita aqui é um passo do documento do seu mapa, aberto atrás deste ecrã, que Anular reverte. Guardar esse documento numa cópia do seu arquivo escreve uma cópia corrigida quando o corpo alterado cabe no seu lugar, senão um arquivo reconstruído, que o jogo recusa porque só o seu autor pode assinar a tabela; Guardar como escreve o corpo como um ficheiro próprio. Os ficheiros da build nunca são escritos"

@@ -232,6 +232,8 @@ pub struct MapsWork {
     pub in_place: crate::state::gta6_map::links::InPlace,
     /// The scanned map body another screen asked to be shown, and the place in it to select once it is.
     pub wanted: Option<(PathBuf, usize)>,
+    /// The GTA VI map document the World screen last changed, by its path: the one its Undo and Redo step.
+    pub world_document: Option<PathBuf>,
 }
 
 impl Workbench {

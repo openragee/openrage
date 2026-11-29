@@ -285,6 +285,20 @@ pub trait WorldSession {
 
     /// Draw what is picked through `shift` over where its body stands it, or as its body stands it for `None`.
     fn shift_picked(&mut self, _shift: Option<glam::Mat4>) {}
+
+    /// The documents whose maps the session draws as their trees place them, each with the revision of the tree drawn; none for a world whose edits no document holds.
+    fn laid_documents(&self) -> Vec<(PathBuf, u64)> {
+        Vec::new()
+    }
+
+    /// Draw the map of the document at `path` as `tree`, the tree of that revision its document holds, places its entities, or as the install has it for `None`, and say what is picked of it again; why the map is drawn as the install has it instead, where the tree cannot be drawn.
+    fn lay_document(
+        &mut self,
+        _path: &std::path::Path,
+        _tree: Option<(u64, &or_io::meta::MetaInstance)>,
+    ) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// An opened world with the index its maps are rows of.
@@ -302,7 +316,7 @@ pub fn ray_through(camera: &FlyCamera, aspect: f32, across: f32, down: f32) -> O
 /// The session the World screen holds, and how many it has opened.
 #[derive(Default)]
 pub struct Held {
-    session: Option<Box<dyn WorldSession>>,
+    pub(super) session: Option<Box<dyn WorldSession>>,
     /// What a person chose at open for each game, kept while the app runs.
     pub options: Vec<(Game, Vec<(OptionId, OptionValue)>)>,
     pub opened: u64,

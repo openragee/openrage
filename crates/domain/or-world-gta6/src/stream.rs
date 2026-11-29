@@ -20,6 +20,8 @@ use or_world::pool::Pool;
 mod census;
 #[path = "stream_grass.rs"]
 mod grass;
+#[path = "stream_laid.rs"]
+mod laid;
 #[path = "stream_pick.rs"]
 pub mod pick;
 #[path = "stream_read.rs"]
@@ -30,6 +32,7 @@ pub mod slod;
 mod world;
 
 pub use census::Census;
+pub use laid::{Laid, LaidBody};
 pub use read::Rows;
 use read::{place, stretch, Drawn, Instances, Loaded};
 pub use read::{read_map, ReadMap};
@@ -195,6 +198,52 @@ pub struct Streamer {
     asked_at: HashMap<u32, Instant>,
     /// The maps taken in since the last selection that was made whole: what a thread that dies is taken to have died on.
     unproven: Arc<Mutex<Vec<u32>>>,
+    /// The maps an edit holds in place of an archive's, which the readers read first.
+    laid: Laid,
+    /// The archives a map laid again is read through, on the streamer's own thread.
+    files: HashMap<u32, File>,
+    /// The maps laid again while they were not loaded: a body of one that a reader was already reading is of what it held before.
+    relaid: HashSet<u32>,
+}
+
+/// The map named `name` as the streamer holds it: the body laid for it where an edit holds one, else its archive's, read through `files`.
+fn read_body(
+    index: &WorldIndex,
+    laid: &Laid,
+    files: &mut HashMap<u32, File>,
+    name: u32,
+) -> Option<ReadMap> {
+    if let Some(held) = laid.get(name) {
+        let mut read = read_map(index, &held.map);
+        if let Some(sections) = &held.sections {
+            let (virtual_section, physical) = (&sections.0, &sections.1);
+            read.loaded.interiors =
+                crate::interior::read_placed(index, files, &held.map, virtual_section, physical);
+        }
+        return Some(read);
+    }
+    let row = index.maps.get(index.map_named(name)?)?;
+    let file = match files.entry(row.archive) {
+        std::collections::hash_map::Entry::Occupied(open) => open.into_mut(),
+        std::collections::hash_map::Entry::Vacant(slot) => {
+            let path = index.archives.get(row.archive as usize)?;
+            slot.insert(File::open(path).ok()?)
+        }
+    };
+    let (find, bytes) = read_rpf9_body(&*file, row.offset, BODY_LIMIT).ok()?;
+    let Rpf9BodyKind::Zlib(Rpf9ZlibRun {
+        resource: Some(resource),
+        ..
+    }) = find.kind
+    else {
+        return None;
+    };
+    let (virtual_section, physical) = resource.sections(&bytes);
+    let map = or_io::gta6::map::stream::open(virtual_section, physical).ok()?;
+    let mut read = read_map(index, &map);
+    read.loaded.interiors =
+        crate::interior::read_placed(index, files, &map, virtual_section, physical);
+    Some(read)
 }
 
 /// The sphere that holds the spheres of `instances`.
@@ -252,7 +301,7 @@ fn hour_of(hour: f32) -> u32 {
 impl Streamer {
     #[cfg(any(test, feature = "made-up"))]
     pub fn new(index: Arc<WorldIndex>) -> Self {
-        Self::skipping(index, HashSet::new(), Arc::default())
+        Self::skipping(index, HashSet::new(), Arc::default(), Laid::default())
     }
 
     /// The maps around the camera of `index`, `skipped` never taken in, saying in `unproven` the maps it takes in until a selection is made whole.
@@ -260,35 +309,13 @@ impl Streamer {
         index: Arc<WorldIndex>,
         skipped: HashSet<u32>,
         unproven: Arc<Mutex<Vec<u32>>>,
+        laid: Laid,
     ) -> Self {
-        let shared = Arc::clone(&index);
+        let (shared, held) = (Arc::clone(&index), laid.clone());
         let readers = Pool::new(
             4,
             HashMap::<u32, File>::new,
-            move |files, name: u32| -> Option<ReadMap> {
-                let row = shared.maps.get(shared.map_named(name)?)?;
-                let file = match files.entry(row.archive) {
-                    std::collections::hash_map::Entry::Occupied(open) => open.into_mut(),
-                    std::collections::hash_map::Entry::Vacant(slot) => {
-                        let path = shared.archives.get(row.archive as usize)?;
-                        slot.insert(File::open(path).ok()?)
-                    }
-                };
-                let (find, bytes) = read_rpf9_body(&*file, row.offset, BODY_LIMIT).ok()?;
-                let Rpf9BodyKind::Zlib(Rpf9ZlibRun {
-                    resource: Some(resource),
-                    ..
-                }) = find.kind
-                else {
-                    return None;
-                };
-                let (virtual_section, physical) = resource.sections(&bytes);
-                let map = or_io::gta6::map::stream::open(virtual_section, physical).ok()?;
-                let mut read = read_map(&shared, &map);
-                read.loaded.interiors =
-                    crate::interior::read_placed(&shared, files, &map, virtual_section, physical);
-                Some(read)
-            },
+            move |files, name: u32| -> Option<ReadMap> { read_body(&shared, &held, files, name) },
         );
         let species = slod::species(&index);
         let occluders = crate::occluders::Occluders::new(Arc::clone(&index));
@@ -309,6 +336,9 @@ impl Streamer {
             streaming: Streaming::default(),
             asked_at: HashMap::new(),
             unproven,
+            laid,
+            files: HashMap::new(),
+            relaid: HashSet::new(),
         }
     }
 
@@ -348,6 +378,11 @@ impl Streamer {
                 self.streaming.map_waits += f64::from(waited);
                 self.streaming.map_wait_most = self.streaming.map_wait_most.max(waited);
             }
+            // ⚠ Read before its map was laid again, it is of the body held before: it is read afresh.
+            let read = match self.relaid.remove(&name) {
+                true => read_body(&self.index, &self.laid, &mut self.files, name),
+                false => read,
+            };
             match read {
                 Some(read) => {
                     // ⚠ Said before it is taken in: what it holds may stop the thread on its way in.
@@ -445,6 +480,30 @@ impl Streamer {
             let read = read_map(&self.index, map);
             self.insert(map.name, read);
         }
+    }
+
+    /// Read the map `name` again where it is loaded, as what is laid for it now says: an edit holds its body, or no longer does; whether what draws changed.
+    // ⚠ Read here, on the streamer's own thread, and put in the forest in the same turn: let go and asked for again, the map would be gone for the frames between, and its far model would stand in for it.
+    pub(super) fn relay(&mut self, name: u32) -> bool {
+        self.failed.remove(&name);
+        self.empty.remove(&name);
+        if !self.loaded.contains_key(&name) {
+            self.relaid.insert(name);
+            // The wanted maps are worked out again: one found empty or failed may be wanted now.
+            self.streamed_at = None;
+            return false;
+        }
+        self.loaded.remove(&name);
+        self.forest.remove(u64::from(name));
+        match read_body(&self.index, &self.laid, &mut self.files, name) {
+            Some(read) => {
+                self.insert(name, read);
+            }
+            None => {
+                self.failed.insert(name);
+            }
+        }
+        true
     }
 
     /// Take the map `name` in where it is still wanted; whether it was.

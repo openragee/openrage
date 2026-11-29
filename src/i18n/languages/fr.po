@@ -19181,3 +19181,24 @@ msgstr "Le monde n'indique pas ce qui lui a été demandé"
 
 msgid "The opening was cancelled"
 msgstr "L'ouverture a été annulée"
+
+msgid "The World screen takes no entity of a GTA VI map out yet: Open in the Map screen removes it there, with the maps that name its map renumbered"
+msgstr "L'écran Monde ne retire pas encore d'entité d'une carte de GTA VI : Ouvrir dans l'écran Carte la retire là-bas, en renumérotant les cartes qui nomment la sienne"
+
+msgid "The world holds no map of this document"
+msgstr "Le monde ne contient aucune carte de ce document"
+
+msgid "An entity was added to or taken out of this map, which the World screen does not draw yet: it draws the map as the build has it"
+msgstr "Une entité a été ajoutée à cette carte ou en a été retirée, ce que l'écran Monde ne dessine pas encore : il dessine la carte telle que le build la contient"
+
+msgid "The world names what is selected by no body of an archive"
+msgstr "Le monde ne nomme ce qui est sélectionné par aucun corps d'archive"
+
+msgid "An instance of a list of props or of grass has no record of its own, so the World screen does not move it"
+msgstr "Une instance d'une liste d'accessoires ou d'herbe n'a pas d'enregistrement propre, donc l'écran Monde ne la déplace pas"
+
+msgid "What an interior draws is placed by the entity that places the interior, which the World screen does not move yet: Open in the Map screen moves it there"
+msgstr "Ce que dessine un intérieur est placé par l'entité qui place l'intérieur, que l'écran Monde ne déplace pas encore : Ouvrir dans l'écran Carte la déplace là-bas"
+
+msgid "A change made here is a step of its map's document, opened behind this screen, which Undo takes back. Saving that document into a copy of its archive writes a patched copy where the changed body fits its place, else a rebuilt archive, which the game refuses because only its maker can sign the table; Save As writes the body as a file of its own. The build's own files are never written"
+msgstr "Une modification faite ici est une étape du document de sa carte, ouvert derrière cet écran, qu'Annuler reprend. Enregistrer ce document dans une copie de son archive écrit une copie corrigée lorsque le corps modifié tient à sa place, sinon une archive reconstruite, que le jeu refuse car seul son auteur peut signer la table ; Enregistrer sous écrit le corps dans un fichier à part. Les fichiers du build ne sont jamais écrits"

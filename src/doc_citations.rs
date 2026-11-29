@@ -71,6 +71,11 @@ const ELSEWHERE: &[(&str, &str)] = &[
         "rage_layout_tests",
         "deleted with the macro; docs cite the bare name without `!`",
     ),
+    (
+        "src/state/gta6_map_extents.rs",
+        "moved into GTA VI's adapter as crates/domain/or-world-gta6/src/edit_extents.rs; \
+         the unified world plan lists the old path among the files its row R71i deletes",
+    ),
 ];
 
 /// Paths and names deleted with `or-asset`, `or-format-api`, `or-macros`,

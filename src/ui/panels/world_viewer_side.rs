@@ -6,8 +6,9 @@ use super::log::grouped;
 use super::world_viewer::{offered, Capture, Pose};
 use super::world_viewer_map as map;
 use super::world_viewer_places::{self as places, Place};
+use super::world_viewer_plain::ViewKeys;
 use super::world_viewer_prefs::{LOD_SCALES, SPEEDS};
-use super::world_viewer_selection::{selection_done, selection_drawn};
+use super::world_viewer_selection::{selection_done, selection_drawn, Edits, SelectionTyped};
 use crate::render::RenderBridge;
 use crate::state::gta6_world::worldview::{self as gta6_worldview, Viewer};
 use crate::state::world_session::Picking;
@@ -121,6 +122,19 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
         ),
         None => (Picking::Nothing, false, false),
     };
+    let edits = match state.world_session() {
+        Some(session) => session.caps().has(Capability::Edits),
+        None => false,
+    };
+    let refused = state.world_edit_refused();
+    let tool = state.workbench.maps.world_tool.mode;
+    // ⚠ The tools' keys are the commands a person bound; this view reads Escape itself, and copies nothing.
+    let keys = ViewKeys {
+        copy: None,
+        let_go: Some(crate::ui::shortcuts::key_label(egui::Key::Escape).to_owned()),
+        ..ViewKeys::of(&state.prefs)
+    };
+    let mut typed = std::mem::take(&mut state.panels.get::<SelectionTyped>().typed);
     let mut selection = None;
     let mut viewer = gta6_worldview::viewer();
     egui::ScrollArea::vertical().show(ui, |ui| {
@@ -133,7 +147,13 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
         ui.separator();
         // The section the World screen of every title shows what is picked in.
         if picks && viewer.index.is_some() {
-            selection = Some(selection_drawn(ui, &picking, opens));
+            let edits = edits.then_some(Edits {
+                refused: refused.as_ref(),
+                typed: &mut typed,
+                tool,
+                keys: &keys,
+            });
+            selection = Some(selection_drawn(ui, &picking, opens, edits));
             ui.separator();
         }
         streams(ui, state, &mut viewer);
@@ -151,6 +171,7 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
             .show(ui, |ui| mount(ui, &mut viewer));
     });
     drop(viewer);
+    state.panels.get::<SelectionTyped>().typed = typed;
     if let Some(asked) = selection {
         // A camera put down to look at what is picked is a cut, as a place gone to is.
         if selection_done(ui.ctx(), state, &picking, asked) {

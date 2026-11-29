@@ -404,7 +404,7 @@ impl AppState {
     }
 
     /// The document holding the metadata tree of the body at `path`.
-    pub(super) fn meta_document_at(&self, path: &Path) -> Option<DocumentId> {
+    pub(crate) fn meta_document_at(&self, path: &Path) -> Option<DocumentId> {
         (self.documents.iter())
             .find(|d| d.path.as_deref() == Some(path) && matches!(d.payload, DocPayload::Meta(_)))
             .map(|d| d.id)
@@ -645,7 +645,7 @@ impl AppState {
     }
 
     /// The body at `path`, which `before` holds, opened as a document behind the one shown.
-    fn open_linked_map(
+    pub(crate) fn open_linked_map(
         &mut self,
         path: &Path,
         before: &Rpf9Sections,

@@ -46,6 +46,8 @@ pub enum PickError {
 #[derive(Clone)]
 pub struct Bodies {
     index: Arc<WorldIndex>,
+    /// The maps an edit holds in place of an archive's.
+    laid: super::Laid,
     /// The maps a made-up world holds in place of an archive's.
     #[cfg(any(test, feature = "made-up"))]
     made_up: Arc<Vec<StreamMap>>,
@@ -56,6 +58,7 @@ impl Bodies {
     pub fn of(index: Arc<WorldIndex>) -> Self {
         Self {
             index,
+            laid: super::Laid::default(),
             #[cfg(any(test, feature = "made-up"))]
             made_up: Arc::default(),
         }
@@ -66,8 +69,15 @@ impl Bodies {
     pub fn made_up(index: Arc<WorldIndex>, maps: Vec<StreamMap>) -> Self {
         Self {
             index,
+            laid: super::Laid::default(),
             made_up: Arc::new(maps),
         }
+    }
+
+    /// These bodies, each read as `laid` holds it where an edit holds one.
+    pub fn over(mut self, laid: super::Laid) -> Self {
+        self.laid = laid;
+        self
     }
 
     pub fn index(&self) -> &WorldIndex {
@@ -82,11 +92,29 @@ impl Bodies {
         Ok((archive.ok_or(PickError::NoMap(name))?.clone(), row.offset))
     }
 
-    /// The body of the map named `name`, as the streamer reads it.
+    /// The name of the map whose body lies at `offset` of `archive`.
+    pub fn named_at(&self, archive: &std::path::Path, offset: u64) -> Option<u32> {
+        let at = self.index.archives.iter().position(|a| a == archive)?;
+        let row = |row: &&crate::index::MapRow| row.archive as usize == at && row.offset == offset;
+        self.index.maps.iter().find(row).map(|row| row.name)
+    }
+
+    /// The body of the map named `name`, as the streamer reads it: the one an edit holds for it, else its archive's.
     pub fn read(&self, name: u32) -> Result<StreamMap, PickError> {
+        match self.laid.get(name) {
+            Some(held) => Ok(held.map.clone()),
+            None => Ok(self.read_install(name)?.map),
+        }
+    }
+
+    /// The body of the map named `name` as its archive holds it, whatever an edit holds for it, with its two sections.
+    pub fn read_install(&self, name: u32) -> Result<super::LaidBody, PickError> {
         #[cfg(any(test, feature = "made-up"))]
         if let Some(map) = self.made_up.iter().find(|map| map.name == name) {
-            return Ok(map.clone());
+            return Ok(super::LaidBody {
+                map: map.clone(),
+                sections: None,
+            });
         }
         let (archive, offset) = self.place(name)?;
         let unread = |why: String| PickError::Unread {
@@ -105,7 +133,12 @@ impl Bodies {
             return Err(unread("it is no resource".to_owned()));
         };
         let (virtual_section, physical) = resource.sections(&bytes);
-        or_io::gta6::map::stream::open(virtual_section, physical).map_err(|e| unread(e.to_string()))
+        let map = or_io::gta6::map::stream::open(virtual_section, physical)
+            .map_err(|e| unread(e.to_string()))?;
+        Ok(super::LaidBody {
+            map,
+            sections: Some(Arc::new((virtual_section.to_vec(), physical.to_vec()))),
+        })
     }
 }
 
@@ -135,6 +168,37 @@ impl Tinted {
         (self.whole && instance.node == self.node)
             || (model == self.model && instance.rows == self.rows)
     }
+}
+
+/// `found` as the map `map` stands its entity now: its position, turn and scales, and the rows the frame tints it by; `None` where the map no longer holds that entity, or holds another archetype there.
+// What is no entity (an instance of a list) and what an interior draws are given back as they were found.
+pub fn restated(found: &Found, map: &StreamMap) -> Option<Found> {
+    let at = found.tinted.node.1 as usize;
+    let Some(e) = map.entities.get(at) else {
+        let nodes = map.entities.len() + map.prop_lists.len() + map.grass.len();
+        return (at < nodes).then(|| found.clone());
+    };
+    if e.archetype_word != found.picked.name.archetype {
+        return None;
+    }
+    if found.tinted.whole {
+        return Some(found.clone());
+    }
+    let rows = super::read::entity_rows(e);
+    let (was, now) = (affine_of(&found.tinted.rows), affine_of(&rows));
+    let (scale, rotation, position) = now.to_scale_rotation_translation();
+    let [x, y, z, radius] = found.picked.sphere;
+    let centre = now.transform_point3(was.inverse().transform_point3(Vec3::new(x, y, z)));
+    let grown = super::stretch(&rows) / super::stretch(&found.tinted.rows).max(f32::MIN_POSITIVE);
+    let mut found = found.clone();
+    found.tinted.rows = rows;
+    (
+        found.picked.position,
+        found.picked.rotation,
+        found.picked.scale,
+    ) = (position, rotation, scale);
+    found.picked.sphere = [centre.x, centre.y, centre.z, radius * grown];
+    Some(found)
 }
 
 /// The rows of an instance as a transform.

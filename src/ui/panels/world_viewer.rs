@@ -217,17 +217,72 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     if response.clicked() || response.drag_started() {
         response.request_focus();
     }
-    if response.dragged() {
-        let by = response.drag_delta();
-        viewer.camera.look(by.x, by.y);
+    // ⚠ The manipulator is driven with the viewer let go: the edit a drag ends as reaches the viewer through the session.
+    let mut turned = viewer.camera.clone();
+    drop(viewer);
+    let aspect = rect.width().max(1.0) / rect.height().max(1.0);
+    let screen = or_world::gizmo::View {
+        view_proj: turned.view_proj(aspect),
+        origin: glam::Vec2::new(rect.left(), rect.top()),
+        size: glam::Vec2::new(rect.width().max(1.0), rect.height().max(1.0)),
+    };
+    state.world_follows_the_documents();
+    state.world_tool_settles();
+    let (gave_up, on_a_handle) =
+        super::world_viewer_gizmo::drive(ui, state, &response, &screen, &mut turned, clean);
+    // ⚠ A field that holds the keyboard takes its keys: a tool's key is read only while the view holds the keyboard itself, or the
+    // pointer is over it and nothing else does.
+    let holds_keys =
+        response.has_focus() || (response.hovered() && !ui.ctx().egui_wants_keyboard_input());
+    // The tools are commands of the World view, on the keys a person bound them to.
+    // ⚠ Escape and the keys that fly stay this view's own.
+    let tool = (holds_keys.then(|| super::world_viewer_plain::world_command(ui, &state.prefs)))
+        .flatten()
+        .filter(|action| {
+            use crate::ui::commands::Action;
+            let tools = [
+                Action::WorldToolMove,
+                Action::WorldToolTurn,
+                Action::WorldToolScale,
+            ];
+            tools.contains(action)
+        });
+    if let Some(action) = tool {
+        let enabled =
+            crate::ui::commands::of(state, action).is_some_and(|command| command.enabled.is_ok());
+        if enabled {
+            crate::ui::commands::run_action(state, ui.ctx(), action);
+        }
     }
+    // The Undo or the Redo pressed this frame, by the keys a person bound to them: the view holds the keys.
+    let keyed = ui.input(|i| {
+        i.events.iter().find_map(|event| {
+            let press = crate::ui::shortcuts::press_of_event(event)?;
+            crate::ui::shortcuts::action_for(press.mods, press.typed, &state.prefs).filter(
+                |action| {
+                    matches!(
+                        action,
+                        crate::ui::commands::Action::Undo | crate::ui::commands::Action::Redo
+                    )
+                },
+            )
+        })
+    });
+    if let (true, Some(action)) = (response.has_focus(), keyed) {
+        crate::ui::commands::run_action(state, ui.ctx(), action);
+        state.world_follows_the_documents();
+    }
+    let mut viewer = gta6_worldview::viewer();
+    viewer.camera = turned;
     let over = response.hovered() || response.has_focus();
     let mut moving = response.dragged();
     if over {
         // ⚠ The arrows are the camera's: without the lock egui moves the keyboard to the widget beside the view.
         crate::ui::focus_ring::reads_typed_text(ui.ctx(), response.id);
         let (along, across, up, fast) = keys(ui);
-        if (along, across, up) != (0.0, 0.0, 0.0) {
+        // A letter held with the key of a command is that command's, not a step of the camera.
+        let commanding = ui.input(|i| i.modifiers.command);
+        if !commanding && (along, across, up) != (0.0, 0.0, 0.0) {
             let dt = ui.input(|i| i.stable_dt).min(0.1);
             viewer.camera.fly(along, across, up, fast, dt);
             moving = true;
@@ -257,7 +312,7 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
         let at = (response.clicked())
             .then(|| response.interact_pointer_pos())
             .flatten();
-        if let (true, Some(at)) = (indexed, at) {
+        if let (true, false, Some(at)) = (indexed, on_a_handle, at) {
             let (across, down) = (
                 (at.x - rect.left()) / rect.width().max(1.0),
                 (at.y - rect.top()) / rect.height().max(1.0),
@@ -268,7 +323,8 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
             }
         }
         // ⚠ Never the Escape that left a clean frame: that one lets nothing else go.
-        if !was_clean && over && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        // ⚠ Nor the one that gave a drag of the manipulator up: what is selected stays.
+        if !was_clean && !gave_up && over && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             session.clear_pick();
             asked = true;
         }
@@ -315,6 +371,7 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     if clean {
         return;
     }
+    super::world_viewer_gizmo::paint(&painter, state, &screen);
     let line = match (building, failed) {
         (Some(done), _) => tr!(
             "Indexing the GTA VI world: {percent} %",

@@ -19181,3 +19181,24 @@ msgstr "Il mondo non indica ciò che gli è stato chiesto"
 
 msgid "The opening was cancelled"
 msgstr "L'apertura è stata annullata"
+
+msgid "The World screen takes no entity of a GTA VI map out yet: Open in the Map screen removes it there, with the maps that name its map renumbered"
+msgstr "La schermata Mondo non toglie ancora alcuna entità da una mappa di GTA VI: Apri nella schermata Mappa la toglie lì, rinumerando le mappe che nominano la sua"
+
+msgid "The world holds no map of this document"
+msgstr "Il mondo non contiene alcuna mappa di questo documento"
+
+msgid "An entity was added to or taken out of this map, which the World screen does not draw yet: it draws the map as the build has it"
+msgstr "A questa mappa è stata aggiunta o tolta un'entità, cosa che la schermata Mondo non disegna ancora: disegna la mappa come la contiene la build"
+
+msgid "The world names what is selected by no body of an archive"
+msgstr "Il mondo non nomina ciò che è selezionato con alcun corpo di un archivio"
+
+msgid "An instance of a list of props or of grass has no record of its own, so the World screen does not move it"
+msgstr "Un'istanza di una lista di oggetti o di erba non ha un record proprio, quindi la schermata Mondo non la sposta"
+
+msgid "What an interior draws is placed by the entity that places the interior, which the World screen does not move yet: Open in the Map screen moves it there"
+msgstr "Ciò che un interno disegna è posizionato dall'entità che posiziona l'interno, che la schermata Mondo non sposta ancora: Apri nella schermata Mappa la sposta lì"
+
+msgid "A change made here is a step of its map's document, opened behind this screen, which Undo takes back. Saving that document into a copy of its archive writes a patched copy where the changed body fits its place, else a rebuilt archive, which the game refuses because only its maker can sign the table; Save As writes the body as a file of its own. The build's own files are never written"
+msgstr "Una modifica fatta qui è un passo del documento della sua mappa, aperto dietro questa schermata, che Annulla riprende. Salvare quel documento in una copia del suo archivio scrive una copia corretta quando il corpo modificato sta al suo posto, altrimenti un archivio ricostruito, che il gioco rifiuta perché solo il suo autore può firmare la tabella; Salva con nome scrive il corpo come file a sé. I file della build non vengono mai scritti"

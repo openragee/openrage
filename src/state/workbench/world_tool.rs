@@ -75,6 +75,8 @@ impl AppState {
         if self.world_edit_refused().is_some() {
             return None;
         }
+        // A GTA VI entity is named by its map's body and its place there, which its document's edit takes as they are.
+        let of_documents = self.world_is_of_documents();
         let session = self.world.session()?;
         if !session.caps().has(Capability::Edits) {
             return None;
@@ -82,11 +84,10 @@ impl AppState {
         let picking = session.picking();
         let picked = picking.picked()?;
         // An object of an interior is placed by its interior's type file, which no edit of this screen changes.
-        let named = or_world_gta5::entity_of_address(&picked.name.address)?;
-        named
-            .inside
-            .is_none()
-            .then(|| (picked.name.address.clone(), pose_of_picked(picked)))
+        let takes = of_documents
+            || or_world_gta5::entity_of_address(&picked.name.address)
+                .is_some_and(|named| named.inside.is_none());
+        takes.then(|| (picked.name.address.clone(), pose_of_picked(picked)))
     }
 
     /// The manipulator at what is selected as `screen` shows it, at the pose a drag under way holds it at; `None` where nothing can be changed.

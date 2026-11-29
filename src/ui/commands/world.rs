@@ -26,6 +26,24 @@ fn a_world_to_change(state: &AppState) -> Result<(), &'static str> {
     none_if(!edits, crate::i18n::tr(NO_WORLD))
 }
 
+/// A world on show whose selection the manipulator changes: one a project changes, or a GTA VI world, whose maps' documents do.
+fn a_world_with_tools(state: &AppState) -> Result<(), &'static str> {
+    let edits = (state.world.peek()).is_some_and(|session| session.caps().has(Capability::Edits));
+    match state.world_is_of_documents() && edits {
+        true => Ok(()),
+        false => a_world_to_change(state),
+    }
+}
+
+/// Whether Delete takes out what the World view has selected: a GTA VI world refuses it with its reason.
+pub(super) fn deletes(state: &AppState) -> Result<(), &'static str> {
+    selected(state)?;
+    none_if(
+        state.world_is_of_documents(),
+        crate::i18n::tr(crate::state::GTA6_WORLD_NO_DELETE),
+    )
+}
+
 /// Something selected in the World view.
 pub(super) fn selected(state: &AppState) -> Result<(), &'static str> {
     let picked = (state.world.peek()).is_some_and(|session| session.picking().picked().is_some());
@@ -47,7 +65,7 @@ fn choose(state: &mut AppState, mode: Mode) {
 
 const TOOL: Spec = Spec {
     category: tr_key!("World"),
-    enabled: a_world_to_change,
+    enabled: a_world_with_tools,
     place: Place::World,
     by_position: true,
     ..BASE

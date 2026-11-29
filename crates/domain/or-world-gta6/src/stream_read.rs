@@ -206,6 +206,15 @@ fn list_node(
     }
 }
 
+/// The rows the entity `e` stands its model by.
+pub(super) fn entity_rows(e: &or_io::gta6::map::stream::StreamEntity) -> Rows {
+    rows_of(Mat4::from_scale_rotation_translation(
+        Vec3::new(e.scale_xy, e.scale_xy, e.scale_z),
+        Quat::from_array(e.rotation).normalize(),
+        Vec3::from(e.position),
+    ))
+}
+
 /// The nodes of `map` and what draws at each, by the archetypes and models of `index`.
 pub fn read_map(index: &WorldIndex, map: &StreamMap) -> ReadMap {
     let count = map.entities.len() + map.prop_lists.len() + map.grass.len();
@@ -261,11 +270,7 @@ pub fn read_map(index: &WorldIndex, map: &StreamMap) -> ReadMap {
             model: what.model.filter(|_| !e.interior),
             ..what
         });
-        entities.push(rows_of(Mat4::from_scale_rotation_translation(
-            Vec3::new(e.scale_xy, e.scale_xy, e.scale_z),
-            Quat::from_array(e.rotation).normalize(),
-            Vec3::from(e.position),
-        )));
+        entities.push(entity_rows(e));
     }
     let mut lists = Vec::with_capacity(map.prop_lists.len() + map.grass.len());
     for list in &map.prop_lists {

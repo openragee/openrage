@@ -19181,3 +19181,24 @@ msgstr "Die Welt gibt nicht an, was von ihr verlangt wurde"
 
 msgid "The opening was cancelled"
 msgstr "Das Öffnen wurde abgebrochen"
+
+msgid "The World screen takes no entity of a GTA VI map out yet: Open in the Map screen removes it there, with the maps that name its map renumbered"
+msgstr "Der Welt-Bildschirm entfernt noch keine Entität aus einer GTA-VI-Map: „Im Bereich „Map“ öffnen“ entfernt sie dort und nummeriert die Maps neu, die ihre Map benennen"
+
+msgid "The world holds no map of this document"
+msgstr "Die Welt enthält keine Map dieses Dokuments"
+
+msgid "An entity was added to or taken out of this map, which the World screen does not draw yet: it draws the map as the build has it"
+msgstr "Dieser Map wurde eine Entität hinzugefügt oder entnommen, was der Welt-Bildschirm noch nicht zeichnet: Er zeichnet die Map so, wie der Build sie enthält"
+
+msgid "The world names what is selected by no body of an archive"
+msgstr "Die Welt benennt die Auswahl durch keinen Körper eines Archivs"
+
+msgid "An instance of a list of props or of grass has no record of its own, so the World screen does not move it"
+msgstr "Eine Instanz einer Liste von Requisiten oder Gras hat keinen eigenen Datensatz, daher verschiebt der Welt-Bildschirm sie nicht"
+
+msgid "What an interior draws is placed by the entity that places the interior, which the World screen does not move yet: Open in the Map screen moves it there"
+msgstr "Was ein Innenraum zeichnet, wird von der Entität platziert, die den Innenraum platziert, und die verschiebt der Welt-Bildschirm noch nicht: „Im Bereich „Map“ öffnen“ verschiebt sie dort"
+
+msgid "A change made here is a step of its map's document, opened behind this screen, which Undo takes back. Saving that document into a copy of its archive writes a patched copy where the changed body fits its place, else a rebuilt archive, which the game refuses because only its maker can sign the table; Save As writes the body as a file of its own. The build's own files are never written"
+msgstr "Eine Änderung hier ist ein Schritt im Dokument ihrer Map, das hinter diesem Bildschirm geöffnet wird und den Rückgängig zurücknimmt. Wird dieses Dokument in eine Kopie seines Archivs gespeichert, entsteht eine gepatchte Kopie, wenn der geänderte Körper an seinen Platz passt, sonst ein neu aufgebautes Archiv, das das Spiel ablehnt, weil nur sein Hersteller die Tabelle signieren kann; Speichern unter schreibt den Körper als eigene Datei. Die Dateien des Builds werden nie beschrieben"

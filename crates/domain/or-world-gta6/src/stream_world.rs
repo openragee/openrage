@@ -12,6 +12,7 @@ use or_io::gta6::map::stream::StreamMap;
 
 use super::pick::Bodies;
 use super::{hour_of, Enabled, ModelRef, Selected, Streamer, WorldIndex, NOON};
+use super::{Laid, LaidBody};
 
 /// How far the camera moves before what draws is selected again, in metres.
 const RESELECT: f32 = 0.5;
@@ -69,6 +70,8 @@ struct Told {
     /// Models that came to or left the device since the last selection, with whether each is
     /// there now and `None` for one that will never be.
     models: Vec<(ModelRef, Option<bool>)>,
+    /// The maps whose laid body changed since the thread last took them.
+    relaid: Vec<u32>,
     /// Whether anything was told since the thread last took what was.
     changed: bool,
     /// How many times something was told.
@@ -104,20 +107,24 @@ pub struct World {
     thread: std::thread::JoinHandle<()>,
     /// Its maps' bodies, which a click reads again to name what it met.
     bodies: Bodies,
+    /// The maps an edit holds in place of an archive's.
+    laid: Laid,
 }
 
 impl World {
     /// The world of `index` about a camera at `eye`, its distances `scale`d, that never takes in the maps `skipped`.
     pub fn new(index: Arc<WorldIndex>, eye: Vec3, scale: f32, skipped: HashSet<u32>) -> Self {
-        let bodies = Bodies::of(Arc::clone(&index));
-        Self::with(index, eye, scale, skipped, (Vec::new(), bodies))
+        let laid = Laid::default();
+        let bodies = Bodies::of(Arc::clone(&index)).over(laid.clone());
+        Self::with(index, eye, scale, skipped, (Vec::new(), bodies), laid)
     }
 
     /// The world of `index` about a camera at `eye` that holds `maps`, made up by hand, in place of what its archives hold under their names.
     #[cfg(any(test, feature = "made-up"))]
     pub fn of_maps(index: Arc<WorldIndex>, eye: Vec3, scale: f32, maps: Vec<StreamMap>) -> Self {
-        let bodies = Bodies::made_up(Arc::clone(&index), maps.clone());
-        Self::with(index, eye, scale, HashSet::new(), (maps, bodies))
+        let laid = Laid::default();
+        let bodies = Bodies::made_up(Arc::clone(&index), maps.clone()).over(laid.clone());
+        Self::with(index, eye, scale, HashSet::new(), (maps, bodies), laid)
     }
 
     /// [`Self::new`], the thread taking `made_up` in before it streams.
@@ -127,6 +134,7 @@ impl World {
         scale: f32,
         skipped: HashSet<u32>,
         (made_up, bodies): (Vec<StreamMap>, Bodies),
+        laid: Laid,
     ) -> Self {
         let shared = Arc::new(Shared {
             told: Mutex::new(Told {
@@ -143,17 +151,39 @@ impl World {
             done: Default::default(),
         });
         let theirs = Arc::clone(&shared);
-        let thread = std::thread::spawn(move || run(index, skipped, &theirs, &made_up));
+        let held = laid.clone();
+        let thread = std::thread::spawn(move || run(index, skipped, &theirs, &made_up, held));
         Self {
             shared,
             thread,
             bodies,
+            laid,
         }
     }
 
     /// Its maps' bodies, read again by a map's name.
     pub fn bodies(&self) -> Bodies {
         self.bodies.clone()
+    }
+
+    /// Draw the map `body` holds in place of the one its archive holds under that name, and name what a click meets of it by it.
+    pub fn lay(&self, body: LaidBody) {
+        let name = body.map.name;
+        self.laid.put(name, Some(body));
+        self.relaid(name);
+    }
+
+    /// Draw the map named `name` as its archive holds it again.
+    pub fn unlay(&self, name: u32) {
+        self.laid.put(name, None);
+        self.relaid(name);
+    }
+
+    fn relaid(&self, name: u32) {
+        self.tell_of(|told| {
+            told.relaid.push(name);
+            true
+        });
     }
 
     /// The maps the thread took in since its last whole selection: for a thread that died, what it is taken to have died on.
@@ -274,8 +304,14 @@ impl Drop for World {
 /// The world's thread: stream the maps around the camera, and select again whenever the camera
 /// moved, a map came or went, a model did, the hour, the fade bands or what is switched on
 /// changed, or a fade in time is under way.
-fn run(index: Arc<WorldIndex>, skipped: HashSet<u32>, shared: &Shared, made_up: &[StreamMap]) {
-    let mut streamer = Streamer::skipping(index, skipped, Arc::clone(&shared.unproven));
+fn run(
+    index: Arc<WorldIndex>,
+    skipped: HashSet<u32>,
+    shared: &Shared,
+    made_up: &[StreamMap],
+    laid: Laid,
+) {
+    let mut streamer = Streamer::skipping(index, skipped, Arc::clone(&shared.unproven), laid);
     if !made_up.is_empty() {
         let (eye, scale) = {
             let told = shared.told.lock().unwrap_or_else(|p| p.into_inner());
@@ -288,7 +324,7 @@ fn run(index: Arc<WorldIndex>, skipped: HashSet<u32>, shared: &Shared, made_up: 
     let mut moved_at: Option<(Vec3, Instant)> = None;
     let (mut velocity, mut fading, mut version) = (Vec3::ZERO, false, 0);
     loop {
-        let (eye, scale, hour, fade, enabled, models, times) = {
+        let (eye, scale, hour, fade, enabled, models, times, relaid) = {
             let mut told = shared.told.lock().unwrap_or_else(|p| p.into_inner());
             // What was told while the last selection was made is taken at once.
             if !told.changed && !told.stopped {
@@ -300,8 +336,9 @@ fn run(index: Arc<WorldIndex>, skipped: HashSet<u32>, shared: &Shared, made_up: 
             }
             told.changed = false;
             let (enabled, models) = (told.enabled.take(), std::mem::take(&mut told.models));
+            let relaid = std::mem::take(&mut told.relaid);
             (
-                told.eye, told.scale, told.hour, told.fade, enabled, models, told.times,
+                told.eye, told.scale, told.hour, told.fade, enabled, models, told.times, relaid,
             )
         };
         let began = Instant::now();
@@ -313,6 +350,9 @@ fn run(index: Arc<WorldIndex>, skipped: HashSet<u32>, shared: &Shared, made_up: 
                 Some(false) => ready.remove(&model),
                 state => ready.insert(model, state),
             };
+        }
+        for name in relaid {
+            stale |= streamer.relay(name);
         }
         stale |= enabled.is_some_and(|enabled| streamer.set_enabled(enabled));
         stale |= streamer.set_hour(hour);

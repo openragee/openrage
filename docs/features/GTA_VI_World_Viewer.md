@@ -312,6 +312,51 @@ verbs that take the address take none.
 `scripts/shots/gta6_world_pick.shots` draws it: a click on a building with the panel open, the
 same thing opened in the Map screen, and a click on the sky.
 
+## Moving a thing
+
+An entity selected in the view is moved, turned and scaled where it is selected, with the fields
+and the manipulator the GTA V World screen has
+([moving and deleting a thing](GTA_V_World_Viewer.md#moving-and-deleting-a-thing),
+[the manipulator](GTA_V_World_Viewer.md#the-manipulator)): the same section of the panel, the same
+handles painted over the frame, the keys **2**, **3** and **4** for Move, Turn and Scale. No
+project is asked for.
+
+- **The edit lives in the map's document.** The body of the entity's map is opened as a document
+  behind the screen, as **Open in the Map screen** opens it, or the one already open is used. A
+  change is one step of that document's history, made by the placement the Map screen makes
+  (`or_world_gta6::edit`): the entity's position, turn or scales alone, and the corners of the map's
+  extents that grow to hold it. **Undo** and **Redo**, on this screen, step the document last
+  changed here.
+- **The world draws the document.** Once a frame the session draws each such map as its
+  document's tree places its entities, in place of the body its archive holds, so an edit, an
+  Undo and a move made on the Map screen all show at the next selection. Nothing is read again
+  but that map, on the streamer's own thread, and the far model does not stand in for it
+  meanwhile. A document closed gives its map back as the build has it.
+- **Saving.** Nothing is written until the document is saved, and never into the build: saving
+  it into a copy of its archive writes a patched copy where the changed body fits its place, else
+  a rebuilt archive, which the game refuses ([GTA_VI_Builds.md](GTA_VI_Builds.md#a-patched-copy));
+  Save As writes the body as a file of its own. The panel says so under the fields.
+
+Refused, each with its reason when it is tried:
+
+- **Delete.** The button is greyed and says why: taking an entity out renumbers the maps that
+  name its map, which the Map screen does across the archive's bodies.
+- **An instance of a prop or grass list**, which has no record of its own.
+- **What an interior draws**: the entity that places an interior is moved on the Map screen.
+- **A pose that is not finite**, and a tree that lacks a value the placement sets: nothing of the
+  tree changes.
+
+⚠ A drag of a handle moves the handles alone: the entity is drawn at its new place when the
+drag is let go. ⚠ The handles stand at an instance of a list too, and at what an interior draws:
+the refusal comes when the change is tried, after the map's document was opened. ⚠ A map whose document gained or lost an entity on the Map screen is drawn as
+the build has it, and a toast says so. ⚠ The archetype's box is known only where a map types
+body that states it is open or was found by the Map screen's search; elsewhere the extents grow
+to hold the position alone, and a warning says so.
+
+`scripts/shots/gta6_world_edit.shots` draws it: a click on a building with the manipulator on it
+and the panel scrolled to its tools, the building moved ten metres up, Undo by its key, Delete
+refused, and a tree of a prop list whose move is refused.
+
 ## Time, weather and what streams
 
 - **Hour** sets the hour of the day: what is placed for some hours draws inside them, and the world

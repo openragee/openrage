@@ -36,7 +36,7 @@ pub enum NoWorldEdit {
 
 /// What the World screen does to its selection.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum WorldChange {
+pub(crate) enum WorldChange {
     /// Stood elsewhere, with the turn and the scales its file states.
     // ⚠ Not a pose read back from where it is drawn: a turn that went through a matrix is another turn in its last bits, and the
     // source would state a turn nobody made.
@@ -152,6 +152,10 @@ fn leaf(logical: &str) -> &str {
 impl AppState {
     /// Why an edit of the World screen's selection would be refused before it is tried; `None` where one can be tried.
     pub fn world_edit_refused(&self) -> Option<NoWorldEdit> {
+        // A GTA VI map's document takes the edit: no project is asked for.
+        if self.world_is_of_documents() {
+            return None;
+        }
         if self.project_path.is_none() {
             return Some(NoWorldEdit::NoProject);
         }
@@ -195,6 +199,9 @@ impl AppState {
     }
 
     fn edit_world_selection(&mut self, change: WorldChange) {
+        if self.world_is_of_documents() {
+            return self.edit_gta6_world_selection(change);
+        }
         match self.world_edit_refused() {
             Some(NoWorldEdit::NoProject) => {
                 return self.show_warning_toast(tr!(

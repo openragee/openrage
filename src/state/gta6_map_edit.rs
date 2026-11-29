@@ -16,20 +16,18 @@ use glam::{Quat, Vec3};
 use or_io::gta6::map::links::Interior;
 use or_io::gta6::map::{ArchetypeClass, Entity, MapData};
 use or_io::hash::literal_string_hash as lit;
-use or_io::meta::binary::hash_index::default_hash_index;
 use or_io::meta::instance::HashedString;
 use or_io::meta::{MetaInstance, Value};
 use or_world::transform::Pose;
+#[cfg(test)]
+use or_world_gta6::edit::placement;
+use or_world_gta6::edit::{
+    self, extents, name, Refused, Set, ENTITIES, POSITION, ROTATION, SCALE_XY, SCALE_Z,
+};
 
-use super::meta_edit::value_at;
 use super::presets::MetaStep;
 use super::{AppState, Change, DocPayload, DocumentId, MetaEdit};
 
-const ENTITIES: u32 = lit(b"entities");
-const POSITION: u32 = lit(b"position");
-const ROTATION: u32 = lit(b"rotation");
-const SCALE_XY: u32 = lit(b"scaleXY");
-const SCALE_Z: u32 = lit(b"scaleZ");
 const ARCHETYPE_NAME: u32 = lit(b"archetypeName");
 /// The archetype's 64-bit name word an entity names it by.
 const ARCHETYPE_WORD: u32 = 0xC8A7_B90A;
@@ -42,12 +40,6 @@ fn number_like(stored: Option<&Value>, n: u64) -> Value {
         Some(Value::Int(_)) => Value::Int(n as i64),
         _ => Value::UInt(n),
     }
-}
-
-/// A member's name as the tree reader names it.
-fn name(hash: u32) -> String {
-    let _names = or_io::meta::binary::hash_index::title_names();
-    default_hash_index().name_or_literal(hash)
 }
 
 /// Member `member` of entity `index` in the map's tree.
@@ -71,35 +63,24 @@ fn set_name(v: &Value) -> Option<u32> {
     }
 }
 
-/// The values a placement stores: a `CEntityDef` keeps the conjugate of the quaternion that turns
-/// its model, an interior the quaternion itself.
-fn placement(interior: bool, pose: Pose) -> Result<[(u32, Value); 4], String> {
-    let q = pose.rotation.normalize();
-    let finite = pose.position.is_finite()
-        && q.is_finite()
-        && pose.scale_xy.is_finite()
-        && pose.scale_z.is_finite();
-    if !finite {
-        return Err(
-            tr!("A placement whose numbers are not all finite is not written.").to_string(),
-        );
+/// Why a map's tree did not take an edit, in the language in use.
+pub(super) fn refused_said(why: Refused) -> String {
+    match why {
+        Refused::NotFinite => {
+            tr!("A placement whose numbers are not all finite is not written.").to_string()
+        }
+        Refused::NoValue { index, member } => tr!(
+            "Entity {index} of the map's tree holds no value {member}.",
+            index = index,
+            member = member
+        ),
     }
-    let rotation = match interior {
-        true => [q.x, q.y, q.z, q.w],
-        false => [-q.x, -q.y, -q.z, q.w],
-    };
-    Ok([
-        (POSITION, Value::Vec3(pose.position.to_array())),
-        (ROTATION, Value::Vec4(rotation)),
-        (SCALE_XY, Value::Float(f64::from(pose.scale_xy))),
-        (SCALE_Z, Value::Float(f64::from(pose.scale_z))),
-    ])
 }
 
 /// `m` with each entity's placement and archetype as `tree` holds them.
 pub(super) fn synced(m: &MapData, tree: &MetaInstance) -> MapData {
     let mut m = m.clone();
-    if let Some((entities, streaming)) = super::gta6_map_extents::extents_of(tree) {
+    if let Some((entities, streaming)) = extents::extents_of(tree) {
         (m.entities_extents, m.streaming_extents) = (entities, streaming);
     }
     let Some(Value::Array(items)) = tree.get(&name(ENTITIES)) else {
@@ -196,17 +177,9 @@ impl AppState {
         let archetype = (scanned.and_then(|s| s.archetypes.get(index)))
             .and_then(Option::as_ref)
             .map(|(_, a)| a.clone());
-        let values = placement(e.interior, pose)?;
-        let tree =
-            (self.scanned_map_document().ok()).and_then(|doc| match &self.document(doc)?.payload {
-                DocPayload::Meta(meta) => meta.parsed.as_ref().map(|p| &p.instance),
-                _ => None,
-            });
-        let (root, position_only) = (tree.and_then(super::gta6_map_extents::extents_of))
-            .map_or_else(Default::default, |held| {
-                super::gta6_map_extents::grown(held, &e, archetype.as_ref(), pose)
-            });
-        self.set_scanned_entity(index, &values, &root, label)?;
+        let doc = self.scanned_map_document()?;
+        let position_only =
+            self.place_map_entity(doc, index, &e, archetype.as_ref(), pose, label)?;
         self.say_position_only(index, position_only);
         Ok(())
     }
@@ -316,12 +289,10 @@ impl AppState {
             scale_xy: e.scale_xy,
             scale_z: e.scale_z,
         };
-        let (root, position_only) = (self
-            .scanned_tree()
-            .and_then(super::gta6_map_extents::extents_of))
-        .map_or_else(Default::default, |held| {
-            super::gta6_map_extents::grown(held, &e, archetype.as_ref(), pose)
-        });
+        let (root, position_only) = (self.scanned_tree().and_then(extents::extents_of))
+            .map_or_else(Default::default, |held| {
+                extents::grown(held, &e, archetype.as_ref(), pose)
+            });
         let mut values = vec![
             (ARCHETYPE_NAME, Value::Hash(HashedString::from_hash(name))),
             (ARCHETYPE_WORD, Value::UInt(word)),
@@ -349,7 +320,20 @@ impl AppState {
             }
         }
         let label = tr!("Retyped entity {index}", index = index);
-        self.set_scanned_entity(index, &values, &root, label)?;
+        let doc = self.scanned_map_document()?;
+        let sets: Vec<Set> = (values.into_iter())
+            .map(|(member, value)| (Some(index), member, value))
+            .chain(
+                root.into_iter()
+                    .map(|(member, value)| (None, member, value)),
+            )
+            .map(|(entity, member, value)| Set {
+                entity,
+                member,
+                value,
+            })
+            .collect();
+        self.set_map_entity(doc, &sets, label)?;
         self.say_position_only(index, position_only);
         Ok(())
     }
@@ -362,17 +346,36 @@ impl AppState {
         }
     }
 
-    /// Set the members `values` of entity `index` and `root` of the map in the scanned map's tree,
-    /// one step of Undo; nothing where each already holds its value, and nothing at all where one
-    /// is not found. A value is never a structure; an array only replaces an array.
-    fn set_scanned_entity(
+    /// Stand entity `index` of the map document `doc` at `pose`, its extents grown to hold it, as one step of Undo: `e` is its record and `archetype` its archetype where one is known. Whether an extent grew to hold its position only.
+    pub(super) fn place_map_entity(
         &mut self,
+        doc: DocumentId,
         index: usize,
-        values: &[(u32, Value)],
-        root: &[(u32, Value)],
+        e: &Entity,
+        archetype: Option<&or_io::gta6::map::Archetype>,
+        pose: Pose,
+        label: String,
+    ) -> Result<bool, String> {
+        let tree = match self.document(doc).map(|d| &d.payload) {
+            Some(DocPayload::Meta(meta)) => meta.parsed.as_ref().map(|p| &p.instance),
+            _ => None,
+        };
+        let tree =
+            tree.ok_or_else(|| tr!("The scanned map's metadata did not read.").to_string())?;
+        let (sets, position_only) =
+            edit::placing(tree, index, e, archetype, pose).map_err(refused_said)?;
+        self.set_map_entity(doc, &sets, label)?;
+        Ok(position_only)
+    }
+
+    /// Set `sets` in the tree of the map document `doc`, one step of Undo; nothing where each
+    /// already holds its value, and nothing at all where one is not found.
+    pub(super) fn set_map_entity(
+        &mut self,
+        doc: DocumentId,
+        sets: &[Set],
         label: String,
     ) -> Result<(), String> {
-        let doc = self.scanned_map_document()?;
         let document = (self.document_mut(doc))
             .ok_or_else(|| tr!("The scanned map's document is closed.").to_string())?;
         // A scanned body saves its edits as a copy, so its map edits as its form does.
@@ -384,50 +387,27 @@ impl AppState {
         };
         let tree = (meta.parsed.as_mut().map(|p| &mut p.instance))
             .ok_or_else(|| tr!("The scanned map's metadata did not read.").to_string())?;
-        let path_of = |member: u32| {
-            vec![
-                MetaStep::Field(name(ENTITIES)),
-                MetaStep::Index(index),
-                MetaStep::Field(name(member)),
-            ]
-        };
-        let set: Vec<(Vec<MetaStep>, u32, &Value)> = (values.iter())
-            .map(|(member, value)| (path_of(*member), *member, value))
-            .chain(
-                (root.iter())
-                    .map(|(member, value)| (vec![MetaStep::Field(name(*member))], *member, value)),
-            )
-            .collect();
-        // Every member is found, and holds a value of its own and no structure, before any is set.
-        for (path, member, value) in &set {
-            let scalar = match (value_at(tree, path), value) {
-                // A list of names is set whole.
-                (Some(Value::Array(_)), Value::Array(_)) => true,
-                (
-                    Some(Value::Struct(_) | Value::Pointer(_) | Value::Array(_) | Value::Map(_)),
-                    _,
-                ) => false,
-                (Some(_), _) => true,
-                (None, _) => false,
-            };
-            if !scalar {
-                return Err(tr!(
-                    "Entity {index} of the map's tree holds no value {member}.",
-                    index = index,
-                    member = name(*member)
-                ));
-            }
-        }
-        let mut edits = Vec::new();
-        for (path, _, value) in set {
-            if let Some(slot) = value_at(tree, &path).filter(|slot| **slot != *value) {
-                let other = std::mem::replace(slot, value.clone());
-                edits.push(MetaEdit::Set { path, other });
-            }
-        }
-        if edits.is_empty() {
+        let undo = edit::set(tree, sets).map_err(refused_said)?;
+        if undo.is_empty() {
             return Ok(());
         }
+        let edits = (undo.into_iter())
+            .map(|was| {
+                let member = MetaStep::Field(name(was.member));
+                let path = match was.entity {
+                    Some(index) => vec![
+                        MetaStep::Field(name(ENTITIES)),
+                        MetaStep::Index(index),
+                        member,
+                    ],
+                    None => vec![member],
+                };
+                MetaEdit::Set {
+                    path,
+                    other: was.value,
+                }
+            })
+            .collect();
         meta.after_visual_edit_in_place();
         self.record(doc, label, Change::Meta(edits));
         Ok(())
@@ -915,7 +895,7 @@ mod tests {
         assert!(!warned_position_only(&state));
         let tree = state.scanned_tree().expect("the tree");
         assert_eq!(
-            super::super::gta6_map_extents::extents_of(tree),
+            super::extents::extents_of(tree),
             Some((read.entities_extents, read.streaming_extents)),
             "no extent member is set"
         );

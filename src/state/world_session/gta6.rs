@@ -83,6 +83,15 @@ impl Gta6Session {
     }
 }
 
+/// Leave `met` as the answer of the click counted `asked`, unless a later click's is held.
+// ⚠ A slower thread of an earlier click ends after a later one's: over its answer, the later click would wait for ever.
+fn answered(answer: &Mutex<Option<(u64, Answer)>>, asked: u64, met: Answer) {
+    let mut held = answer.lock().unwrap_or_else(|p| p.into_inner());
+    if held.as_ref().is_none_or(|(later, _)| *later < asked) {
+        *held = Some((asked, met));
+    }
+}
+
 /// What a GTA VI world states it has: a height of the ground, from the install's height map, and a name for what a click meets.
 // ⚠ Stated here, in the app's shell: GTA VI's world has no title behind the contract to state it.
 pub const CAPS: WorldCaps = WorldCaps::none()
@@ -169,7 +178,7 @@ impl WorldSession for Gta6Session {
             let named = |word: u64| names.name64(word).map(str::to_string);
             let met = || standing.pick(&ray, &named);
             let met = or_world::pool::or_on_panic("a click of the GTA VI world", met, Ok(None));
-            *answer.lock().unwrap_or_else(|p| p.into_inner()) = Some((asked, met));
+            answered(&answer, asked, met);
         });
     }
 
@@ -195,5 +204,31 @@ impl WorldSession for Gta6Session {
             body_path(archive, *offset, View::Headerless),
             *place as usize,
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::prefs::Game;
+
+    #[test]
+    fn the_answer_of_an_earlier_click_that_ends_last_does_not_take_the_place_of_a_later_clicks() {
+        let key = WorldKey {
+            game: Game::GtaVI,
+            install: PathBuf::from("a-build"),
+            options: Vec::new(),
+        };
+        let mut session = Gta6Session::over(key, viewer);
+        // Two clicks, the second still open; its thread ends first, then the first's.
+        (session.asked, session.open) = (2, true);
+        answered(&session.answer, 2, Ok(None));
+        answered(&session.answer, 1, Err(PickError::NoMap(7)));
+        session.take_answer();
+        assert!(!session.pick_pending(), "the later click is answered");
+        assert!(
+            matches!(session.picking(), Picking::Missed(Reason::Said(_))),
+            "by its own answer"
+        );
     }
 }

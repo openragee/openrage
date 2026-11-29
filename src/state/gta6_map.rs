@@ -541,6 +541,16 @@ impl AppState {
 
     /// Select what another screen asked to be shown, once the Map screen shows its map, and show that screen.
     fn select_what_was_wanted_on_the_map(&mut self) {
+        // ⚠ A body that did not open is let go: it would select itself the day a person opens that map.
+        if let Some((path, _)) = &self.workbench.maps.wanted {
+            let loading = self.load_receiver.as_ref().map(|(loading, _)| loading);
+            if !self.pending_loads.contains(path)
+                && loading != Some(path)
+                && self.document_holding(path, None).is_none()
+            {
+                self.workbench.maps.wanted = None;
+            }
+        }
         let work = &mut self.workbench.maps;
         let (Some((path, place)), Some(scanned)) = (&work.wanted, &work.scanned) else {
             return;

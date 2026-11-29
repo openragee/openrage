@@ -141,6 +141,13 @@ fn the_program_multiplies_a_picked_instance_by_the_tint_the_renderer_states() {
     let [r, g, b] = PICKED_TINT;
     let stated = format!("const PICKED_TINT: vec3<f32> = vec3<f32>({r:?}, {g:?}, {b:?});");
     assert!(shader::WORLD_SHADER.contains(&stated), "{stated}");
+    // The constant stated is the one used: a surface is multiplied by it where its instance says it is picked.
+    for used in [
+        "out.picked = select(0.0, 1.0, in.cast_only > 1.5);",
+        "s.albedo = s.albedo * PICKED_TINT;",
+    ] {
+        assert!(shader::WORLD_SHADER.contains(used), "{used}");
+    }
 }
 
 #[cfg_attr(

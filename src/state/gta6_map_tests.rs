@@ -381,3 +381,46 @@ fn the_world_index_is_a_job_of_its_own_and_a_folder_with_no_game_fails_naming_it
         "Stop reaches the build"
     );
 }
+
+#[test]
+fn what_another_screen_asked_for_is_selected_once_its_map_is_shown_and_let_go_where_it_never_opens()
+{
+    let _serial = crate::ui::theme::serial();
+    let dir = tempfile::tempdir().expect("a scratch directory");
+    let (map_path, lost) = (dir.path().join("0x10.rbm"), dir.path().join("0x30.rbm"));
+    keep_read(&map_path, map());
+    let mut state = AppState::new();
+    let before = state.active_workspace;
+    assert_ne!(before, Workspace::Map);
+
+    // A body nothing is opening and no document holds: what was asked of it is let go.
+    state.workbench.maps.wanted = Some((lost, 1));
+    state.select_what_was_wanted_on_the_map();
+    assert_eq!(state.workbench.maps.wanted, None);
+
+    // A body still on its way is waited for, and nothing is selected meanwhile.
+    state.workbench.maps.wanted = Some((map_path.clone(), 1));
+    state.pending_loads.push_back(map_path.clone());
+    state.select_what_was_wanted_on_the_map();
+    assert_eq!(
+        state.workbench.maps.wanted,
+        Some((map_path.clone(), 1)),
+        "it is on its way"
+    );
+    assert_eq!(state.workbench.maps.selected, None);
+    assert_eq!(state.active_workspace, before);
+
+    // Once the Map screen shows it, the entity asked for is selected there and that screen is shown.
+    state.pending_loads.clear();
+    let doc = open(&mut state, map_path.clone());
+    state.active_document = Some(doc);
+    state.refresh_scanned_map();
+    state.select_what_was_wanted_on_the_map();
+    let picked = Pick {
+        source: map_path.display().to_string(),
+        kind: PickKind::Entity(1),
+    };
+    assert_eq!(state.workbench.maps.selected, Some(picked));
+    assert_eq!(state.workbench.maps.wanted, None);
+    assert_eq!(state.active_workspace, Workspace::Map);
+}

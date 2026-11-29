@@ -649,6 +649,31 @@ fn the_sun_rises_in_the_east_stands_in_the_south_at_noon_and_sets_in_the_west() 
 }
 
 #[test]
+fn a_night_frame_keeps_a_floor_of_ambient_light_and_a_frame_is_cleared_to_its_skys_horizon() {
+    let (_dir, world, _index, _scratch) = scene();
+    let install: &dyn WorldInstall = &*world;
+    let at = |hour: f32| Moment { hour, weather: 0 };
+    let frame = |hour: f32| install.look().frame(&at(hour), &mut Unfed);
+    let sky = |hour: f32| install.look().sky(&at(hour)).expect("GTA V states a sky");
+    // The scene holds no time cycle: its sky is the plain one, darker at the zenith than at the horizon.
+    for hour in [0.0, 6.0, 12.0, 17.5, 21.0] {
+        let (frame, sky) = (frame(hour), sky(hour));
+        assert_eq!(frame.clear, sky.horizon, "{hour} h");
+        assert_ne!(sky.zenith, sky.horizon, "{hour} h");
+    }
+    assert_eq!((sky(0.0).night, sky(12.0).night), (1.0, 0.0));
+    // By night the sun lights nothing, and the ambient light is twice what the plain day's sinks to and more.
+    let (midnight, small_hours, noon) = (frame(0.0), frame(3.0), frame(12.0));
+    assert_eq!(midnight.key, [0.0; 3]);
+    let floor = midnight.ambient[0];
+    assert!((0.1..0.2).contains(&floor), "{floor}");
+    assert_eq!(small_hours.ambient, midnight.ambient);
+    // The noon of the plain day is as it was.
+    assert!((noon.ambient[0] - 0.3).abs() < 1e-6, "{:?}", noon.ambient);
+    assert!(noon.ambient[0] > 2.0 * floor);
+}
+
+#[test]
 fn a_kept_key_file_that_is_absent_and_an_executable_that_holds_no_key_are_refused() {
     let dir = install(&[("x64a.rpf", hand_built::files())]);
     let config = tempfile::tempdir().expect("a folder");

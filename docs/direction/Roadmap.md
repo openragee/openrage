@@ -10876,7 +10876,10 @@ A map's far lights are points in the hours their file lights them
 (`the_far_lights_of_the_bodies_streamed_are_handed_for_the_hours_their_files_light_them_in`), a
 surface of an emissive shader is drawn unlit
 (`a_surface_that_glows_is_drawn_unlit_with_no_tint_of_the_day_and_one_of_the_night_only_by_night`),
-and the ambient light keeps a floor by night. A grass list is a node of the forest and lays its
+and the ambient light keeps a floor by night
+(`a_night_frame_keeps_a_floor_of_ambient_light_and_a_frame_is_cleared_to_its_skys_horizon`); the sky's
+and the lights' pixels are held by
+`the_sky_and_a_far_light_reach_the_frame_at_the_colours_stated_and_a_wireframe_draws_neither`. A grass list is a node of the forest and lays its
 instances at the place, colour and scale its file states
 (`a_grass_list_is_a_box_drawn_within_its_distance_and_lays_each_instance_it_states`); the lists of
 an install are held to the members read by

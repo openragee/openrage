@@ -152,6 +152,7 @@ pub trait WorldLook: Sync {
     fn switches(&self) -> Vec<SwitchKind>;
     fn weathers(&self, index: &Index) -> Vec<WeatherKind>;   // provided: none; the first is the one a world opens under
     fn frame(&self, at: &Moment, out: &mut dyn Feed) -> FrameFacts;
+    fn sky(&self, at: &Moment) -> Option<SkyFacts>;          // provided: none, and the frame is cleared to one colour
 }
 pub trait EditTitle: Sync {
     fn operations(&self) -> Vec<OperationKind>;
@@ -171,10 +172,11 @@ pub enum Guard { Unwritten(u64), Written(Box<[u8]>) }
 pub enum Gate { Always, Held { switch: Option<SwitchId> }, When { hours: u32, weathers: Vec<u64> } }
 pub enum Draws { Model(AssetKey), StandIn, Nothing }
 pub struct Instances { pub models: Vec<AssetKey>, pub node: Vec<NodeId>, pub model: Vec<u32>,
-    pub rows: Vec<[[f32; 4]; 3]>, pub sphere: Vec<[f32; 4]>, pub fade: Vec<f32>, pub words: Vec<u32>, .. }
+    pub rows: Vec<[[f32; 4]; 3]>, pub sphere: Vec<[f32; 4]>, pub fade: Vec<f32>, pub words: Vec<u32>,
+    pub tint: Vec<[f32; 3]>, .. }
 ```
 
-Beside these, `model.rs` holds `MapId` (made by a link, never stored), `MapRow` (a name, a label, its boxes, its parents, its gate and its archive), `Drawn` (a body's key, its drawn entities, its drawn lists and the instances left out of them), `AssetKey`, `TextureAsk` (a scope, a name and the pixels wanted), `Moment`, `Switched`, `Index` (`with_title`, `title`, `named`), `InteriorPlaced`, `Light`, `Occluders`, `Model` with its `Lod`, `Mesh`, `VertexLayout` and `Surface`, `Texture`, `FrameFacts`, the `Feed` trait with `FeedName`, `PlacementRow` and `interior_key`; `contract.rs` holds `Opening` (the configuration folder, the `Keys`, a cancel and a progress), `Worker` (a reading thread's state between reads), `EditPlace` (the opened world, its index and a folder where the store is one), `Applied` (the inverse and the maps changed) and the error types; and the modules `caps`, `policy`, `slots`, `sentence`, `pose`, `driver`, `kept`, `kit` and `fake` hold the rest.
+Beside these, `model.rs` holds `MapId` (made by a link, never stored), `MapRow` (a name, a label, its boxes, its parents, its gate and its archive), `Drawn` (a body's key, its drawn entities, its drawn lists and the instances left out of them), `AssetKey`, `TextureAsk` (a scope, a name and the pixels wanted), `Moment`, `Switched`, `Index` (`with_title`, `title`, `named`), `InteriorPlaced`, `Light`, `Occluders`, `Model` with its `Lod`, `Mesh`, `VertexLayout` and `Surface` (a colour map, how it blends, a tint and its `Glow`: whether it shows its own colour unlit, always or by night), `Texture`, `FrameFacts`, `SkyFacts` (the zenith, the horizon, the sun's disc and how far the night's lights are on), the `Feed` trait with `FeedName`, `PlacementRow` and `interior_key`; `contract.rs` holds `Opening` (the configuration folder, the `Keys`, a cancel and a progress), `Worker` (a reading thread's state between reads), `EditPlace` (the opened world, its index and a folder where the store is one), `Applied` (the inverse and the maps changed) and the error types; and the modules `caps`, `policy`, `slots`, `sentence`, `pose`, `driver`, `kept`, `kit` and `fake` hold the rest.
 
 The build changed these parts; the others stand as the plan of 2026-11-26 set them: a world is a stack whose level is an option and never a switch, so two levels of one install are two sessions and two kept files (`WorldSpec::identity`); the kit opens a hand-built install with `Keys::None`; and an ask is a scope and a name, in batches the adapter groups by dictionary or pack.
 

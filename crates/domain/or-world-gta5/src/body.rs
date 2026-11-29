@@ -70,6 +70,12 @@ fn grass_node(list: &crate::grass::GrassList) -> Node {
     }
 }
 
+/// The radius of the sphere about a model's own origin that holds its box from `min` to `max`.
+// ⚠ An instance of a list states its sphere about where it stands, and a tuft stands on its origin: half the box's diagonal leaves its top outside.
+fn reach((min, max): (glam::Vec3, glam::Vec3)) -> f32 {
+    min.abs().max(max.abs()).length()
+}
+
 impl Body {
     /// `read` as a body, each parent's key turned by `key_of` from the reader's to the forest's.
     fn of(mut read: ReadMap, beside: Beside, key_of: impl Fn(u64) -> Option<u64>) -> Self {
@@ -339,7 +345,7 @@ impl Gta5World {
         beside.lists += (stated - beside.grass.len()) as u32;
         let radius = |list: &crate::grass::GrassList| {
             let span = linked.world.archetype(list.archetype).and_then(|a| a.span);
-            span.map_or(0.0, |(min, max)| (max - min).length() / 2.0)
+            span.map_or(0.0, reach)
         };
         let grass_radius: Vec<f32> = beside.grass.iter().map(radius).collect();
         // The reader names a map by the hash of its name, and the forest by its row.
@@ -372,11 +378,23 @@ mod tests {
     use glam::Vec3;
     use or_world::streaming::ListDraw;
 
-    /// A body of no entity whose one grass list is `list`, its model a sphere of 2 m.
+    /// A body of one entity, which draws nothing, and after it one grass list, `list`, its model a sphere of 2 m.
     fn of_grass(list: GrassList) -> Body {
+        let entity = Placed {
+            archetype: 0,
+            guid: 1,
+            to_world: glam::Affine3A::IDENTITY,
+            what: What::Nothing,
+            hours: or_world::model::EVERY_HOUR,
+        };
+        let stands = Node {
+            extent: Extent::Point,
+            kind: Kind::Props,
+            ..grass_node(&list)
+        };
         Body {
-            nodes: vec![grass_node(&list)],
-            placed: Vec::new(),
+            nodes: vec![stands, grass_node(&list)],
+            placed: vec![entity],
             interiors: Vec::new(),
             unleveled: 0,
             links_lost: 0,
@@ -400,8 +418,9 @@ mod tests {
         let inst = batch("proc_grass", ([0.0, 0.0, 0.0], [60.0, 80.0, 0.0]), &stated);
         let list = GrassList::read(&inst).expect("the list reads");
         let body = of_grass(list.clone());
-        let [node] = body.nodes() else {
-            panic!("one list is one node");
+        // The list's node stands after the entities' nodes.
+        let [_, node] = body.nodes() else {
+            panic!("one entity and one list are two nodes");
         };
         // Its distance is the list's, from the middle of its box, grown by half the box's diagonal.
         assert_eq!(node.extent, Extent::Box(list.min, list.max));
@@ -411,7 +430,8 @@ mod tests {
         let mut draws = Vec::new();
         body.draws(&at, &mut draws);
         let model = AssetKey(u64::from(or_io::string_hash(b"proc_grass")));
-        assert_eq!(draws, [Draws::Model(model)]);
+        assert_eq!(draws.len(), 2);
+        assert_eq!(draws[1], Draws::Model(model));
 
         let lay = |lists: &[ListDraw], skipped: &[u32]| {
             let mut out = Instances::of_width(WORDS);
@@ -427,7 +447,7 @@ mod tests {
         // A selection that draws no list of it, as one made past its distance does, lays nothing.
         assert!(lay(&[], &[]).is_empty());
         let whole = ListDraw {
-            node: (7, 0),
+            node: (7, 1),
             fade: 0.5,
             yields: false,
             skipped: 0..0,
@@ -449,6 +469,14 @@ mod tests {
         };
         let out = lay(&[left_out], &[1]);
         assert_eq!(out.len(), 2);
+        // The sphere of an instance is about where it stands, so it reaches the far corner of the model's box.
+        let tuft = (Vec3::new(-0.3, -0.4, 0.0), Vec3::new(0.3, 0.4, 1.2));
+        assert_eq!(reach(tuft), Vec3::new(0.3, 0.4, 1.2).length());
+        assert!(reach(tuft) >= tuft.1.length() && reach(tuft) >= tuft.0.length());
+        assert_eq!(
+            reach((Vec3::splat(-2.0), Vec3::ZERO)),
+            Vec3::splat(2.0).length()
+        );
         let middle = out.position(1).expect("the third instance");
         assert!(
             middle.distance(Vec3::new(30.0, 40.0, 0.0)) < 1e-2,

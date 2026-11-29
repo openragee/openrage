@@ -128,6 +128,10 @@ mod tests {
         assert!(dusk.horizon[0] > dusk.horizon[2] && noon.horizon[2] > noon.horizon[0]);
         assert_eq!((noon.night, midnight.night), (0.0, 1.0));
         assert!((dusk.night - 0.5).abs() < 1e-3);
+        // The lights of the night come on over a sun from `DUSK` above the horizon to as far under it.
+        let lit = |up: f32| night(Vec3::new(0.0, 0.0, up));
+        assert_eq!((lit(DUSK), lit(-DUSK)), (0.0, 1.0));
+        assert!((lit(DUSK / 2.0) - 0.25).abs() < 1e-6 && (lit(-DUSK / 2.0) - 0.75).abs() < 1e-6);
     }
 
     #[test]
@@ -188,5 +192,14 @@ mod tests {
             plain(sun_at(12.0))
         );
         assert_eq!(at(&cycles, None, 12.0, sun_at(12.0)), plain(sun_at(12.0)));
+        // A cycle that states no colour of a sky is no black sky.
+        cycles.add_cycles(
+            r#"<timecycle_keyframe_data><cycle name="FOGGY" regions="1"><region name="GLOBAL">
+            <fog_start> 1 1 </fog_start></region></cycle></timecycle_keyframe_data>"#,
+        );
+        assert_eq!(
+            at(&cycles, Some("FOGGY"), 12.0, sun_at(12.0)),
+            plain(sun_at(12.0))
+        );
     }
 }

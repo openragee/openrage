@@ -38,6 +38,9 @@ const KEPT: [(u32, usize, usize); 6] = [
     (0x545A_21F2, PAIRS, 0),
     (SCALED, SCALED_ROW, 0),
 ];
+/// A pair of floats, index 0 for a new weapon and 1 for a worn one, that takes a layer's
+/// roughness towards one: the record keeps it beside the scaled float.
+const TOWARDS_ROUGH: u32 = 0xCF86_F980;
 /// A float kept times the first pair's value.
 const SCALED: u32 = 0x1B0B_9800;
 /// Two pairs of floats, index 0 and 1, between which the model's own byte picks: the record
@@ -226,6 +229,13 @@ struct Layer {
     pairs: [([f32; 2], bool); 2],
 }
 
+/// The metal share layer `layer` of `record` states as a float, where its flags do not take it
+/// from its tile's map.
+pub(crate) fn metal_share(record: &[u32], layer: usize) -> f32 {
+    let stated = record.get((FLAGS + 16 * layer) / 4 + 2).copied();
+    f32::from_bits(stated.unwrap_or(0)).clamp(0.0, 1.0)
+}
+
 /// The record of `material`. `number` gives the number a pixel program picks the texture of a
 /// key by, and is asked for nought too. A value no row states is nought: the game takes it from
 /// a table of defaults, which answers nought for a name it has not.
@@ -265,6 +275,12 @@ pub(crate) fn record(
                     record[row(to, at) + dword] = kept;
                 }
             }
+            if let Some(ninth) = first(&rows.floats, TILE_NINTH) {
+                record[row(NINTH, at)] = ninth;
+            }
+            if let Some(towards) = first(&rows.floats, TOWARDS_ROUGH) {
+                record[row(SCALED_ROW, at) + 1] = towards;
+            }
             for (pair, name) in layer.pairs.iter_mut().zip([FIRST_PAIR, SECOND_PAIR]) {
                 walk(&rows.floats, name, 1, &[0, 1], |_, slot, value| {
                     (pair.0[slot], pair.1) = (f32::from_bits(value), true);
@@ -302,6 +318,22 @@ pub(crate) fn record(
             record[row(to, at) + dword] = value;
         });
     }
+    walk(&rows.floats, TILE_NINTH, LAYERS, &[0], |at, _, value| {
+        record[row(NINTH, at)] = value;
+    });
+    // ponytail: the first of the pair, a new weapon's; the second is a worn one's, mixed by a
+    // byte of the weapon that is not read.
+    walk(
+        &rows.floats,
+        TOWARDS_ROUGH,
+        LAYERS,
+        &[0, 1],
+        |at, slot, value| {
+            if slot == 0 {
+                record[row(SCALED_ROW, at) + 1] = value;
+            }
+        },
+    );
     for (pair, name) in [FIRST_PAIR, SECOND_PAIR].into_iter().enumerate() {
         walk(&rows.floats, name, LAYERS, &[0, 1], |at, slot, value| {
             let pair = &mut layers[at].pairs[pair];
@@ -331,6 +363,12 @@ pub(crate) fn record(
         record[WHOLE_COLOURS / 4 + slot] = value;
     });
     for (at, layer) in layers.iter().enumerate() {
+        // ponytail: a layer no row gives a roughness scale takes one, the whole of its tile's
+        // roughness; the game takes its own default, which is not read, and nought there makes
+        // every such layer a mirror.
+        if material.layers[at] != 0 && record[row(NINTH, at)] == 0 {
+            record[row(NINTH, at)] = 1f32.to_bits();
+        }
         if layer.flagged {
             record[row(FLAGS, at)] = (layer.tile_flags | layer.flags) & !NEVER;
         }

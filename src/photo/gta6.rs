@@ -4,6 +4,60 @@
 use super::*;
 use crate::render::meshes::MeshUpload;
 
+/// The degrees each model of the run is turned about its up axis before it is drawn.
+static TURN: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+
+pub(super) fn turn_by(degrees: i32) {
+    let _ = TURN.set(degrees);
+}
+
+/// The turn [`turn_by`] kept, in radians; none where no GTA VI run is under way.
+pub(super) fn turn() -> f32 {
+    (*TURN.get().unwrap_or(&0) as f32).to_radians()
+}
+
+/// Whether the run draws each model in Shaded, by the game's own programs.
+static SHADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(super) fn shade() {
+    SHADED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The active GTA VI model as the viewport draws it in Shaded, once its texture packs are open and
+/// its passes are translated, built and bound with their maps, or `limit` has passed.
+fn draw_shaded(
+    state: &mut AppState,
+    bridge: &mut RenderBridge,
+    size: u32,
+    limit: Duration,
+) -> Result<image::RgbaImage, String> {
+    let px = size * SUPERSAMPLE;
+    // The model alone on a clear frame: neither the sky nor a ground is drawn behind it.
+    state.drivers.world_background.colour = [0.0; 4];
+    state.drivers.world_background.sky = false;
+    state.drivers.world_background.ground = false;
+    let until = Instant::now() + limit;
+    let mut quiet = 0;
+    while quiet < 3 && Instant::now() < until {
+        state.poll_jobs();
+        state.try_open_texture_pack();
+        let packs = !state.texture_packs_opening()
+            && (state.texture_packs_indexed() > 0 || !state.wants_texture_packs());
+        let whole = !crate::render::gta6_meshlets::awaits_programs();
+        if bridge.frame_gta6(state, px) && packs && whole {
+            quiet += 1;
+        } else {
+            quiet = 0;
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    let large = bridge.read_gta6_frame(px)?;
+    if large.pixels().all(|pixel| pixel.0[3] == 0) {
+        return Err("has no geometry to draw".into());
+    }
+    Ok(shrink(&large, &framing(&large), size))
+}
+
 /// Read and keep the tables the run was given, each for the rest of the run.
 pub(super) fn take_tables(
     layers: Option<&Path>,
@@ -138,6 +192,17 @@ pub(super) fn photograph(
         println!("{} wheel models", found.len());
         let _ = WHEEL_MODELS.set(found.into_iter().map(|m| (m.name.clone(), m)).collect());
     }
+    if SHADED.load(std::sync::atomic::Ordering::Relaxed) {
+        // A part's layers come from the build's layered materials, which a worker reads once: a
+        // picture drawn before it ends shows every part with no material.
+        let until = Instant::now() + FIRST_SETTLE;
+        while crate::state::gta6_shaders::layer_index::under(&root).is_none()
+            && Instant::now() < until
+        {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        println!("the build's layered materials are read");
+    }
     let mut settle = FIRST_SETTLE;
     for model in &models {
         let target = options.out.join(format!("{}.webp", model.name));
@@ -145,8 +210,30 @@ pub(super) fn photograph(
             tally.kept += 1;
             continue;
         }
+        let shaded = SHADED.load(std::sync::atomic::Ordering::Relaxed);
+        let fitted = (WHEELS.get().zip(WHEEL_MODELS.get()))
+            .and_then(|(table, models)| Some((table.get(&model.name)?, models)))
+            .filter(|_| shaded);
+        // Each model's surfaces in its own colours: the vehicle's, and each wheel model's one tone.
+        let mut painted = std::collections::HashMap::new();
+        if let Some(ids) = SURFACES.get().and_then(|table| table.get(&model.name)) {
+            painted.insert(model.name.to_ascii_lowercase(), ids.clone());
+        }
+        for (wheel, .., tone) in fitted.iter().flat_map(|(wheels, _)| wheels.iter()) {
+            painted.insert(wheel.to_ascii_lowercase(), vec![*tone; 256]);
+        }
+        crate::render::gta6_paint::paint_with(painted);
         let made = state.hold_gta6_model(model, &root).and_then(|id| {
             state.active_document = Some(id);
+            let beside = (fitted.zip(state.document(id))).map(|((wheels, models), doc)| {
+                let read = |name: &str| {
+                    let model = models.get(name)?;
+                    let file = std::fs::File::open(&model.archive).ok()?;
+                    Some(crate::state::gta6_weapon_parts::read_part(&file, model.offset)?.1)
+                };
+                crate::render::gta6_drawable::wheel_parts(doc, wheels, &read)
+            });
+            crate::render::gta6_meshlets::show_beside(beside);
             let drawn = draw_gta6(state, bridge, id, options.size, settle);
             settle = LATER_SETTLE;
             state.let_go(&[id]);
@@ -169,6 +256,9 @@ fn draw_gta6(
     size: u32,
     limit: Duration,
 ) -> Result<image::RgbaImage, String> {
+    if SHADED.load(std::sync::atomic::Ordering::Relaxed) {
+        return draw_shaded(state, bridge, size, limit);
+    }
     let until = Instant::now() + limit;
     let mut quiet = 0;
     while quiet < 2 && state.wants_texture_packs() && Instant::now() < until {

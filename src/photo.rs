@@ -22,7 +22,7 @@ use or_renderer::MeshVertex;
 const USAGE: &str = "\
 Usage: openrage-cli photo <FOLDER> --out <DIR> [--size <PX>]
        openrage-cli photo --game [--name <GLOB>] --out <DIR> [--size <PX>]
-       openrage-cli photo --gta6 --under <PATH> [--only <FILE>] [--layers <FILE>] [--surfaces <FILE>] [--wheels <FILE>] [--parts <FILE>] --out <DIR> [--size <PX>]
+       openrage-cli photo --gta6 --under <PATH> [--only <FILE>] [--layers <FILE>] [--surfaces <FILE>] [--wheels <FILE>] [--parts <FILE>] [--turn <DEG>] [--shaded] --out <DIR> [--size <PX>]
 
 A <PX>-square WebP picture on a transparent background of each .ydr and .yft, named after it, and
 of each texture variation of each .ydd garment, alone, as the freemode ped of the open install
@@ -42,6 +42,10 @@ OPENRAGE_GAME_PACK folder), else with the viewport's own shading; hair is always
                  parts, in the one tone its own model holds
   --under <PATH> with --gta6, the start of the paths to take, as levels/americas/props/
   --only <FILE>  with --gta6, a file of names, one a line: no other model is taken
+  --turn <DEG>   with --gta6, the whole degrees each model is turned about its up axis before it
+                 is drawn: 180 shows the front of a model whose back the tile's view sees
+  --shaded       with --gta6, each model as the viewport's Shaded draws it, by the game's own
+                 programs, under the editor's sun and sky
   --parts <FILE>  with --gta6, a JSON object of weapon models, each with the part models its own
                  records fit, placed before the first variant of each kind its names give
   --wheels <FILE> with --gta6, a JSON object of models, each with its wheels as [model, bone hash,
@@ -92,6 +96,7 @@ enum Source {
         surfaces: Option<PathBuf>,
         wheels: Option<PathBuf>,
         parts: Option<PathBuf>,
+        turn: i32,
     },
 }
 
@@ -112,6 +117,7 @@ fn options_from(args: &[String]) -> Result<Options, String> {
     let mut surfaces = None;
     let mut wheels = None;
     let mut parts = None;
+    let mut turn = 0;
     let mut name = None;
     let mut out = None;
     let mut size = 128;
@@ -125,12 +131,16 @@ fn options_from(args: &[String]) -> Result<Options, String> {
         match arg.as_str() {
             "--game" => game = true,
             "--gta6" => gta6 = true,
+            "--shaded" => gta6::shade(),
             "--under" => under = Some(value("--under")?),
             "--only" => only = Some(PathBuf::from(value("--only")?)),
             "--layers" => layers = Some(PathBuf::from(value("--layers")?)),
             "--surfaces" => surfaces = Some(PathBuf::from(value("--surfaces")?)),
             "--wheels" => wheels = Some(PathBuf::from(value("--wheels")?)),
             "--parts" => parts = Some(PathBuf::from(value("--parts")?)),
+            "--turn" => {
+                turn = (value("--turn")?.parse()).map_err(|_| "--turn takes whole degrees")?;
+            }
             "--name" => name = Some(value("--name")?),
             "--out" => out = Some(PathBuf::from(value("--out")?)),
             "--size" => {
@@ -158,6 +168,7 @@ fn options_from(args: &[String]) -> Result<Options, String> {
             surfaces,
             wheels,
             parts,
+            turn,
         };
         return Ok(Options { source, out, size });
     }
@@ -361,7 +372,9 @@ fn photograph_all(options: &Options) -> Result<Tally, String> {
             surfaces,
             wheels,
             parts,
+            turn,
         } => {
+            gta6::turn_by(*turn);
             gta6::take_tables(
                 layers.as_deref(),
                 surfaces.as_deref(),
@@ -426,7 +439,7 @@ fn draw(
     let mut uploads = geometry_for(state, doc, first.selection_id);
     gta6::dress(state, doc, &mut uploads);
     // The model is turned and not the camera: the light is fixed, and the tile's view is the one that sees a prop's front.
-    let rotation = glam::Quat::from_rotation_z(lit_yaw() - TILE_YAW);
+    let rotation = glam::Quat::from_rotation_z(lit_yaw() - TILE_YAW + gta6::turn());
     for vertex in uploads.iter_mut().flat_map(|u| &mut u.vertices) {
         vertex.position = (rotation * glam::Vec3::from(vertex.position)).into();
         vertex.normal = (rotation * glam::Vec3::from(vertex.normal)).into();
@@ -1295,6 +1308,7 @@ mod tests {
                     surfaces: None,
                     wheels: None,
                     parts: Some("p.json".into()),
+                    turn: 0,
                 },
                 out: "pics".into(),
                 size: 128,

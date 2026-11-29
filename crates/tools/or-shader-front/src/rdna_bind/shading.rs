@@ -103,6 +103,10 @@ pub fn sources(
         .collect()
 }
 
+/// The heap entries a pass that reads a material's record takes for its layers' tiles, which
+/// follow the entries of the material's own numbers.
+pub const LAYER_TILE_ENTRIES: u32 = 24;
+
 /// What the renderer gives one binding of a lowered program of a model's shading pass.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Feed {
@@ -1110,12 +1114,19 @@ fn fed(
         };
         if let Feed::Heap { .. } = feed {
             let (array, row) = image_shape(&module, resource.group, resource.binding);
-            let numbers: Vec<u32> = (material.textures.iter())
+            let mut numbers: Vec<u32> = (material.textures.iter())
                 .filter(|(_, texture)| (texture.code == TEXTURE_ARRAY) == array)
                 .map(|(number, _)| *number)
                 .collect();
             if row {
                 rows.extend(&numbers);
+            }
+            // A record's layers pick their tiles' textures from the entries past every number
+            // of the material's, whatever kind of image it numbers.
+            if material.record.is_some() && !array {
+                let past = material.textures.iter().map(|(number, _)| number + 1).max();
+                let past = past.unwrap_or(0);
+                numbers.extend(past..past + LAYER_TILE_ENTRIES);
             }
             // Entry nought, then each number's: number `i` picks entry `i + 1`; then the
             // terrain's defaults, which a layer's numbers pick.

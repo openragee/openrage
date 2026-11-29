@@ -76,8 +76,15 @@ impl Index {
 }
 
 /// The member of `instance` its schema names by `hash`.
+// ⚠ By the hash and by any name that hashes to it, case kept: a member's name is its hash only until a
+// names list learns it, and a lookup by the hash's text alone then finds nothing.
 fn member(instance: &MetaInstance, hash: u32) -> Option<&Value> {
-    instance.get(&format!("hash_{hash:08X}"))
+    let stated = format!("hash_{hash:08X}");
+    let literal = |name: &str| or_io::hash::literal_string_hash(name.as_bytes());
+    let named = |name: &str| name == stated || literal(name) == hash;
+    (instance.fields.iter())
+        .find(|(name, _)| named(name))
+        .map(|(_, value)| value)
 }
 
 /// A value of at most eight bytes as the file stores it: a float by its bits.
@@ -366,32 +373,37 @@ fn build(root: &Path, kept: Option<&Kept>) -> Index {
     index
 }
 
-/// The index that serves the active GTA VI drawable and the material it wears, where the
-/// index is read; `start` has a worker read one not asked for before.
-pub(crate) fn worn(state: &crate::state::AppState, start: bool) -> Option<(Arc<Index>, Material)> {
+/// The index that serves the active GTA VI document and the material the drawable named `name`
+/// wears, the document's own or a part of its weapon, where the index is read; `start` has a
+/// worker read one not asked for before.
+pub(crate) fn worn_as(
+    state: &crate::state::AppState,
+    name: &str,
+    start: bool,
+) -> Option<(Arc<Index>, Material)> {
     let doc = state.active_document()?;
-    let crate::state::DocPayload::Gta6Drawable(resource) = &doc.payload else {
-        return None;
-    };
-    let selection = state.selection.selected(doc.id);
-    let drawable = crate::state::gta6_resource::drawable_of(resource, selection)?;
     let root = crate::state::gta6_texture_index::root_of(state, doc)?;
     let index = match start {
         true => under(&root)?,
         false => held(&root)?,
     };
-    let material = index.material_of(&drawable.name)?.clone();
+    let material = index.material_of(name)?.clone();
     Some((index, material))
 }
 
 /// The keys of the textures the layers of the active GTA VI drawable's material name, once the
 /// index that serves it is read; none for a drawable that wears no layered material.
 pub(in crate::state) fn tile_keys(state: &crate::state::AppState) -> Vec<u64> {
-    let Some((index, material)) = worn(state, false) else {
-        return Vec::new();
-    };
-    let layers = (0..LAYERS).flat_map(|layer| index.layered.textures(&material, layer));
-    layers.filter(|key| *key != 0).collect()
+    // Each drawable the view draws wears its own: a weapon's parts in place of the weapon.
+    let mut keys = Vec::new();
+    crate::render::gta6_meshlets::each_shown(state, &mut |drawable, _, _| {
+        let Some((index, material)) = worn_as(state, &drawable.name, false) else {
+            return;
+        };
+        let layers = (0..LAYERS).flat_map(|layer| index.layered.textures(&material, layer));
+        keys.extend(layers.filter(|key| *key != 0));
+    });
+    keys
 }
 
 type Slot = Arc<Mutex<Option<Arc<Index>>>>;
@@ -450,6 +462,17 @@ mod tests {
     fn map(entries: Vec<(u32, MetaInstance)>) -> Value {
         let pair = |(key, value)| (hash(key), Value::Struct(Box::new(value)));
         Value::Map(entries.into_iter().map(pair).collect())
+    }
+
+    #[test]
+    fn a_member_is_found_by_its_hash_and_by_the_name_a_list_learned_for_it() {
+        let learned = or_io::hash::literal_string_hash(b"ZqSurface");
+        let mut item = MetaInstance::new("item");
+        item.set(named(0x1234_5678), Value::UInt(1));
+        item.set("ZqSurface", Value::UInt(2));
+        assert_eq!(member(&item, 0x1234_5678), Some(&Value::UInt(1)));
+        assert_eq!(member(&item, learned), Some(&Value::UInt(2)));
+        assert_eq!(member(&item, 0x0BAD_F00D), None);
     }
 
     #[test]

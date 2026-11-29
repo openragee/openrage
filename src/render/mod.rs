@@ -10,6 +10,7 @@ pub(crate) mod gta6_instances;
 pub(crate) mod gta6_layers;
 pub(crate) mod gta6_maps;
 pub(crate) mod gta6_meshlets;
+pub(crate) mod gta6_paint;
 pub(crate) mod gta6_ped;
 pub(crate) mod gta6_shaded;
 pub(crate) mod gta6_terrain;

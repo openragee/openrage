@@ -20,6 +20,7 @@
 <p align="center">
   <a href="#download">Download</a> ·
   <a href="#quick-start">Quick start</a> ·
+  <a href="#gta-vi-mod-loader">GTA VI mods</a> ·
   <a href="#games">Games</a> ·
   <a href="#formats">Formats</a> ·
   <a href="#the-three-programs">Programs</a> ·
@@ -38,6 +39,7 @@
 - **Open** a model, a texture, an animation, an effect, a map, a sound. See it in a 3D viewport.
 - **Change it and save it**, without touching the game's own files.
 - **Build a mod**: clothing, peds, weapons, maps, effects, as a server resource, a DLC pack or an `.oiv`.
+- **Play with mods in GTA VI**: a [mod loader](#gta-vi-mod-loader) serves loose files from a `mods` folder, with no archive rewritten.
 - **Automate it** from a script, another program, an AI agent or a plugin.
 
 Works with **GTA V** (Legacy and Enhanced), **GTA VI** (Xbox Series and PlayStation 5 builds) and, for archives, **Red Dead Redemption 2**.
@@ -65,8 +67,27 @@ Get the package for your system from [the latest release](https://github.com/ope
 
 > **GTA VI?** OpenRage reads the keys from your own executable (`game_scarlett_master.exe` or `eboot.bin`). The [modding guide](docs/guides/GTA_VI_Modding.md) has the steps.
 
-## Games
+## GTA VI mod loader
 
+Drop a folder into `mods`, start the game, play. The game's archives are never rewritten, so removing a mod is deleting its folder.
+
+- **What it is.** `or_loader.dll`, loaded into the game by the emulator. When the game asks its archives for a file a mod holds, the loader answers with the mod's file.
+- **What a mod is.** A folder under `<game>\mods`, laid out as the game names its files: `mods\<mod>\data\<device>\<path>`. A file at `mods\my-mod\data\platform\packs\base\data\metapeds.zmt` answers `platform:/packs/base/data/metapeds.zmt`.
+- **Several mods.** They load in folder-name order and the last to hold a path wins it. Rename a folder to end in `.disabled` to park it.
+- **Any size.** A mod's file does not have to keep the length of the file it replaces.
+- **Other builds.** The loader finds the game's file device by the shape of its functions, and patches nothing on a build it does not recognise: the log says so.
+
+**Install** (Xbox Series build under [victory](https://github.com/trustno1-coder/VIctory-NVIDIA)):
+
+1. Get `openrage-mod-loader-<version>-windows-x64.zip` from [the latest release](https://github.com/openragee/openrage/releases/latest) and unzip it. (From source: `cargo build -p or-loader --release`.)
+2. Copy `or_loader.dll` to `%LOCALAPPDATA%\victory\mods`. A victory build with [a mods folder](https://github.com/trustno1-coder/VIctory-NVIDIA/pull/1892) loads every DLL there. If yours has none yet, `install-gta6-mod-loader.ps1 -Victory <your victory clone>` from the same zip adds it to your clone, rebuilds victory and copies the DLL; or start the game and run `openrage-loader.exe`.
+3. Start the game. `%LOCALAPPDATA%\victory\mods\oml.log` names the mods it found and every file it served.
+
+**What it serves today:** the data files the game opens by name, which is where peds, outfits, tuning and tables live. Models and textures are streamed another way and are not served yet.
+
+Making a mod, the tools that write one and the limits are in the [GTA VI modding guide](docs/guides/GTA_VI_Modding.md#the-mod-loader).
+
+## Games
 ✅ works · 🟡 in part · ❌ not yet
 
 | | GTA V Legacy | GTA V Enhanced | GTA VI | Red Dead Redemption 2 |

@@ -39,6 +39,21 @@ struct Slot {
     at: usize,
     rva: usize,
     signature: [u8; 16],
+    /// Bit `i` set: byte `i` of the signature must match. A jump's displacement is left out,
+    /// as it moves with every build.
+    mask: u16,
+}
+
+impl Slot {
+    /// Whether `head`, a function's first bytes, is this slot's function by its masked bytes.
+    fn opens_with(&self, head: &[u8]) -> bool {
+        head.len() >= self.signature.len()
+            && self
+                .signature
+                .iter()
+                .enumerate()
+                .all(|(i, b)| self.mask & (1 << i) == 0 || head[i] == *b)
+    }
 }
 
 /// The slot the game opens an in-archive file by name through.
@@ -49,6 +64,7 @@ const OPEN: Slot = Slot {
         0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0xC7, 0xC0, 0xFF, 0xFF, 0xFF, 0xFF, 0x45, 0x84, 0xC0,
         0x74,
     ],
+    mask: 0xFFFF,
 };
 /// The slot the game reads a stream through.
 const READ: Slot = Slot {
@@ -58,6 +74,7 @@ const READ: Slot = Slot {
         0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x44, 0x89, 0xCE, 0x4C, 0x89,
         0xC7,
     ],
+    mask: 0xFFFF,
 };
 /// The slot the game closes a stream through.
 const CLOSE: Slot = Slot {
@@ -67,14 +84,50 @@ const CLOSE: Slot = Slot {
         0x48, 0x83, 0xEC, 0x28, 0x48, 0x89, 0xD1, 0xE8, 0x14, 0x00, 0x00, 0x00, 0x31, 0xC0, 0x48,
         0x83,
     ],
+    mask: 0xFFFF,
+};
+/// The slot the game asks a stream's length through: a jump to the function proper.
+const SIZE: Slot = Slot {
+    at: 0x98,
+    rva: 0x49180,
+    signature: [
+        0xE9, 0x0B, 0x00, 0x00, 0x00, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC,
+        0xCC,
+    ],
+    mask: 0xFFE1,
+};
+/// The slot the game moves a stream's cursor through, by a 64-bit offset.
+const SEEK: Slot = Slot {
+    at: 0x80,
+    rva: 0x28CD3B0,
+    signature: [
+        0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0xB8, 0x38, 0x10,
+        0x00,
+    ],
+    mask: 0xFFFF,
+};
+/// The same by a 32-bit offset: it widens the offset and jumps to the 64-bit seek.
+const SEEK32: Slot = Slot {
+    at: 0x78,
+    rva: 0x28CD3A0,
+    signature: [
+        0x4D, 0x63, 0xC0, 0xE9, 0x08, 0x00, 0x00, 0x00, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC,
+        0xCC,
+    ],
+    mask: 0xFF0F,
 };
 
 /// The slots' original functions, called for every stream no mod serves.
 static ORIGINAL_OPEN: AtomicUsize = AtomicUsize::new(0);
 static ORIGINAL_READ: AtomicUsize = AtomicUsize::new(0);
 static ORIGINAL_CLOSE: AtomicUsize = AtomicUsize::new(0);
+static ORIGINAL_SIZE: AtomicUsize = AtomicUsize::new(0);
+static ORIGINAL_SEEK: AtomicUsize = AtomicUsize::new(0);
+static ORIGINAL_SEEK32: AtomicUsize = AtomicUsize::new(0);
 /// The game image's base, held once the patch lands.
 static GAME_BASE: AtomicUsize = AtomicUsize::new(0);
+/// The smallest image searched by pattern: the game is far larger, a system library smaller.
+const LEAST_GAME_IMAGE: usize = 32 << 20;
 
 /// What a served stream answers with: the name it was opened by, which the read log names,
 /// and the loose bytes. Both behind one count, for a stream read in chunks answers without
@@ -100,9 +153,9 @@ const STREAM_POSITION: usize = 0x10010;
 /// is mapped.
 pub(crate) fn wait_and_patch() {
     for tick in 0..MOST_TICKS {
-        if let Some(base) = find_game() {
+        if let Some((base, vtable, how)) = find_game() {
             let mods = game_dir().map(|dir| (dir.clone(), mods_in_order(&dir)));
-            match patch_all(base) {
+            match patch_all(vtable) {
                 Ok(()) => {
                     GAME_BASE.store(base, Ordering::Relaxed);
                     let parked = game_dir()
@@ -129,9 +182,16 @@ pub(crate) fn wait_and_patch() {
                         .unwrap_or_default();
                     let count = mods.as_ref().map(|(_, m)| m.len()).unwrap_or(0);
                     log::line(&format!(
-                        "oml: the game's slots patched at {base:#x}, {count} mod(s) in load \
-                         order ({names}), {parked} parked"
+                        "oml: the game's slots patched at {base:#x} (device table at +{:#x}, \
+                         found by {how}), {count} mod(s) in load order ({names}), {parked} parked",
+                        vtable.wrapping_sub(base)
                     ));
+                    match patch_sizes(vtable) {
+                        Ok(()) => log::line("oml: a served file may be any length"),
+                        Err(why) => log::line(&format!(
+                            "oml: {why}; a served file must keep its row's length"
+                        )),
+                    }
                     return;
                 }
                 Err(why) => {
@@ -141,7 +201,7 @@ pub(crate) fn wait_and_patch() {
             }
         }
         if tick + 1 == MOST_TICKS {
-            log::line("oml: no module of this process is the game; nothing was patched");
+            log::line("oml: no module of this process is a build this loader knows: its file device was found neither at the measured offsets nor by its functions' first bytes; nothing was patched");
             return;
         }
         unsafe { Sleep(10) };
@@ -150,7 +210,7 @@ pub(crate) fn wait_and_patch() {
 
 /// The game's base, of every module of the process: the one whose vtable's open slot already
 /// points at the open function the measured build names, by offset and first bytes.
-fn find_game() -> Option<usize> {
+fn find_game() -> Option<(usize, usize, &'static str)> {
     let mut modules = vec![std::ptr::null_mut::<core::ffi::c_void>(); MOST_MODULES];
     let mut needed = 0u32;
     let listed = unsafe {
@@ -166,13 +226,122 @@ fn find_game() -> Option<usize> {
     }
     let count = (needed as usize / std::mem::size_of::<usize>()).min(MOST_MODULES);
     modules.truncate(count);
-    for module in modules {
-        let base = module as usize;
+    for module in &modules {
+        let base = *module as usize;
         if base != 0 && is_the_game(base) {
-            return Some(base);
+            return Some((base, base.wrapping_add(VTABLE_RVA), "its measured offsets"));
+        }
+    }
+    for module in &modules {
+        let base = *module as usize;
+        if base == 0 {
+            continue;
+        }
+        if let Some(vtable) = image_size(base).and_then(|size| locate_vtable(base, size)) {
+            return Some((base, vtable, "its functions' first bytes"));
         }
     }
     None
+}
+
+/// The size of the image mapped at `base`, by its own header; `None` for a small image or
+/// what is not one.
+fn image_size(base: usize) -> Option<usize> {
+    let nt = u32::from_le_bytes(read_bytes(base.wrapping_add(0x3C), 4)?.try_into().ok()?) as usize;
+    if read_bytes(base.wrapping_add(nt), 4)? != b"PE\0\0" {
+        return None;
+    }
+    let size = u32::from_le_bytes(
+        read_bytes(base.wrapping_add(nt + 0x50), 4)?
+            .try_into()
+            .ok()?,
+    ) as usize;
+    (size >= LEAST_GAME_IMAGE).then_some(size)
+}
+
+/// The readable regions of the image `size` long at `base`.
+fn readable_regions(base: usize, size: usize) -> Vec<&'static [u8]> {
+    use windows_sys::Win32::System::Memory::{MEM_COMMIT, PAGE_GUARD, PAGE_NOACCESS};
+    let (mut at, end, mut out) = (base, base.wrapping_add(size), Vec::new());
+    while at < end {
+        let mut info = zeroed_query();
+        let asked = unsafe {
+            VirtualQuery(
+                at as *const core::ffi::c_void,
+                &mut info,
+                std::mem::size_of::<MEMORY_BASIC_INFORMATION>(),
+            )
+        };
+        if asked == 0 || info.RegionSize == 0 {
+            break;
+        }
+        let next = (info.BaseAddress as usize).wrapping_add(info.RegionSize);
+        if info.State == MEM_COMMIT
+            && info.Protect & (PAGE_NOACCESS | PAGE_GUARD) == 0
+            && info.Protect != 0
+        {
+            out.push(unsafe { std::slice::from_raw_parts(at as *const u8, next.min(end) - at) });
+        }
+        at = next;
+    }
+    out
+}
+
+/// The device's vtable in an image whose build is not the measured one: the table whose open,
+/// read and close slots each point at a function that opens with the known bytes. The open
+/// functions are found first, then the one word that points at one and has the other two at
+/// their places.
+fn locate_vtable(base: usize, size: usize) -> Option<usize> {
+    let regions = readable_regions(base, size);
+    let opens = regions
+        .iter()
+        .flat_map(|r| find_heads(r, &OPEN))
+        .collect::<Vec<_>>();
+    if opens.is_empty() {
+        return None;
+    }
+    let points_at = |at: usize, slot: &Slot| {
+        read_usize(at)
+            .and_then(|f| read_bytes(f, slot.signature.len()))
+            .is_some_and(|head| slot.opens_with(head))
+    };
+    for region in &regions {
+        let start = region.as_ptr() as usize;
+        for (i, word) in region.chunks_exact(8).enumerate() {
+            let word = usize::from_le_bytes(word.try_into().ok()?);
+            if !opens.contains(&word) {
+                continue;
+            }
+            let vtable = (start + i * 8).wrapping_sub(OPEN.at);
+            if points_at(vtable + READ.at, &READ) && points_at(vtable + CLOSE.at, &CLOSE) {
+                return Some(vtable);
+            }
+        }
+    }
+    None
+}
+
+/// The addresses in `region` where a function opens with `slot`'s bytes.
+fn find_heads(region: &[u8], slot: &Slot) -> Vec<usize> {
+    let (first, len) = (slot.signature[0], slot.signature.len());
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + len <= region.len() {
+        match region[i..region.len() - len + 1]
+            .iter()
+            .position(|b| *b == first)
+        {
+            Some(skip) => {
+                i += skip;
+                if slot.opens_with(&region[i..i + len]) {
+                    out.push(region.as_ptr() as usize + i);
+                }
+                i += 1;
+            }
+            None => break,
+        }
+    }
+    out
 }
 
 /// Whether the module at `base` is the game of the measured build: its vtable's open slot holds
@@ -240,21 +409,13 @@ fn zeroed_query() -> MEMORY_BASIC_INFORMATION {
 /// # Errors
 ///
 /// Refused, with the reason, when the slot does not hold the measured build's function.
-fn patch_slot(slot: &Slot, base: usize, hook: usize, keep: &AtomicUsize) -> Result<(), String> {
-    let at = base.wrapping_add(VTABLE_RVA + slot.at) as *mut usize;
-    let expected = base.wrapping_add(slot.rva);
+fn patch_slot(slot: &Slot, vtable: usize, hook: usize, keep: &AtomicUsize) -> Result<(), String> {
+    let at = vtable.wrapping_add(slot.at) as *mut usize;
     let current = unsafe { at.read() };
-    if current != expected {
+    // The function is known by its first bytes, not by where it lies: another build moves it.
+    if !read_bytes(current, slot.signature.len()).is_some_and(|head| slot.opens_with(head)) {
         return Err(format!(
-            "the slot at +{:#x} holds {current:#x}, not the measured build's {expected:#x}",
-            slot.at
-        ));
-    }
-    let prologue =
-        unsafe { std::slice::from_raw_parts(current as *const u8, slot.signature.len()) };
-    if prologue != slot.signature {
-        return Err(format!(
-            "the slot at +{:#x} does not open with the measured build's bytes",
+            "the slot at +{:#x} holds {current:#x}, which does not open with the known bytes",
             slot.at
         ));
     }
@@ -276,16 +437,63 @@ fn patch_slot(slot: &Slot, base: usize, hook: usize, keep: &AtomicUsize) -> Resu
 /// # Errors
 ///
 /// Refused, with the reason, when any slot does not hold the measured build's function.
-pub(crate) fn patch_all(base: usize) -> Result<(), String> {
-    patch_slot(&OPEN, base, our_open as *const () as usize, &ORIGINAL_OPEN)?;
-    patch_slot(&READ, base, our_read as *const () as usize, &ORIGINAL_READ)?;
+pub(crate) fn patch_all(vtable: usize) -> Result<(), String> {
+    patch_slot(
+        &OPEN,
+        vtable,
+        our_open as *const () as usize,
+        &ORIGINAL_OPEN,
+    )?;
+    patch_slot(
+        &READ,
+        vtable,
+        our_read as *const () as usize,
+        &ORIGINAL_READ,
+    )?;
     patch_slot(
         &CLOSE,
-        base,
+        vtable,
         our_close as *const () as usize,
         &ORIGINAL_CLOSE,
     )?;
     Ok(())
+}
+
+/// Patch the length and the two seek slots, so a served file may be any length. All three or
+/// none: a stream whose length says one thing and whose seek another would be worse than a
+/// file that must keep its row's length.
+///
+/// # Errors
+///
+/// Refused, with the reason, when any of the three does not hold the known function.
+fn patch_sizes(vtable: usize) -> Result<(), String> {
+    for slot in [&SIZE, &SEEK, &SEEK32] {
+        let current = read_usize(vtable.wrapping_add(slot.at)).unwrap_or(0);
+        if !read_bytes(current, slot.signature.len()).is_some_and(|head| slot.opens_with(head)) {
+            return Err(format!(
+                "the slot at +{:#x} is not the known function",
+                slot.at
+            ));
+        }
+    }
+    patch_slot(
+        &SIZE,
+        vtable,
+        our_size as *const () as usize,
+        &ORIGINAL_SIZE,
+    )?;
+    patch_slot(
+        &SEEK,
+        vtable,
+        our_seek as *const () as usize,
+        &ORIGINAL_SEEK,
+    )?;
+    patch_slot(
+        &SEEK32,
+        vtable,
+        our_seek32 as *const () as usize,
+        &ORIGINAL_SEEK32,
+    )
 }
 
 /// The open's replacement: for a name a loose mod stands in for, let the game make its own
@@ -419,6 +627,75 @@ unsafe extern "system" fn our_read(
         bytes.len()
     ));
     given
+}
+
+/// The length's replacement: a served stream is as long as its loose file, so a mod's file
+/// need not keep the length of the row it answers for.
+unsafe extern "system" fn our_size(
+    this: *mut core::ffi::c_void,
+    stream: *mut core::ffi::c_void,
+) -> usize {
+    if let Some(served) = answered(stream as usize) {
+        return served.bytes.len();
+    }
+    let original = ORIGINAL_SIZE.load(Ordering::Acquire);
+    let original: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> usize = unsafe { std::mem::transmute(original) };
+    original(this, stream)
+}
+
+/// Where a seek lands in a stream `len` long whose cursor is at `at`, as the game's own seek
+/// has it: from the start, the cursor or the end, never past the end; `None` for any other
+/// origin, which the game answers -1 to.
+fn seek_to(len: usize, at: usize, offset: i64, origin: u32) -> Option<usize> {
+    let from = match origin {
+        0 => 0,
+        1 => at,
+        2 => len,
+        _ => return None,
+    };
+    Some((from as u64).wrapping_add(offset as u64).min(len as u64) as usize)
+}
+
+/// The seek's replacement: a served stream's cursor moves within its loose file's length, and
+/// the game's own stream state is left alone, as the served read never uses it.
+unsafe extern "system" fn our_seek(
+    this: *mut core::ffi::c_void,
+    stream: *mut core::ffi::c_void,
+    offset: i64,
+    origin: u32,
+) -> usize {
+    if !stream.is_null() {
+        if let Some(served) = answered(stream as usize) {
+            let cursor = unsafe { (stream as *mut u8).add(STREAM_POSITION) } as *mut usize;
+            let Some(to) = seek_to(served.bytes.len(), unsafe { cursor.read() }, offset, origin)
+            else {
+                return usize::MAX;
+            };
+            unsafe { cursor.write(to) };
+            return to;
+        }
+    }
+    let original = ORIGINAL_SEEK.load(Ordering::Acquire);
+    let original: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        i64,
+        u32,
+    ) -> usize = unsafe { std::mem::transmute(original) };
+    original(this, stream, offset, origin)
+}
+
+/// The 32-bit seek's replacement: the offset widened, as the game's own does.
+unsafe extern "system" fn our_seek32(
+    this: *mut core::ffi::c_void,
+    stream: *mut core::ffi::c_void,
+    offset: i32,
+    origin: u32,
+) -> usize {
+    unsafe { our_seek(this, stream, i64::from(offset), origin) }
 }
 
 /// The close's replacement: forget what the stream was served, then close as the game does.
@@ -604,16 +881,60 @@ mod tests {
     }
 
     #[test]
+    fn a_seek_lands_within_the_loose_files_length_from_any_origin() {
+        assert_eq!(seek_to(100, 40, 10, 0), Some(10), "from the start");
+        assert_eq!(seek_to(100, 40, 10, 1), Some(50), "from the cursor");
+        assert_eq!(
+            seek_to(100, 40, 0, 2),
+            Some(100),
+            "the end, which is how a length is asked"
+        );
+        assert_eq!(seek_to(100, 40, 500, 0), Some(100), "never past the end");
+        assert_eq!(
+            seek_to(100, 40, 0, 3),
+            None,
+            "an origin the game answers -1 to"
+        );
+    }
+
+    #[test]
+    fn a_jumps_displacement_is_not_part_of_what_names_a_function() {
+        let mut head = SIZE.signature;
+        head[1..5].copy_from_slice(&[0x77, 0x66, 0x55, 0x44]);
+        assert!(
+            SIZE.opens_with(&head),
+            "another build's jump is the same function"
+        );
+        head[0] = 0x90;
+        assert!(!SIZE.opens_with(&head), "another instruction is not");
+    }
+
+    #[test]
+    fn a_table_is_found_by_its_functions_first_bytes_wherever_it_lies() {
+        // An image of one region: three functions, then a table whose slots point at them.
+        let mut image = vec![0u8; 0x400];
+        for (at, slot) in [(0x40usize, &OPEN), (0x80, &READ), (0xC0, &CLOSE)] {
+            image[at..at + 16].copy_from_slice(&slot.signature);
+        }
+        let base = image.as_ptr() as usize;
+        for (at, slot) in [(0x40usize, &OPEN), (0x80, &READ), (0xC0, &CLOSE)] {
+            let word = 0x200 + slot.at;
+            image[word..word + 8].copy_from_slice(&(base + at).to_le_bytes());
+        }
+        assert_eq!(locate_vtable(base, image.len()), Some(base + 0x200));
+    }
+
+    #[test]
     fn a_slot_pointing_elsewhere_is_refused_and_left_alone() {
         let mut page = vec![0u8; 0x1000];
         // The vtable of a fake image: the slot the patch reads sits at the page's start.
-        let base = (page.as_ptr() as usize).wrapping_sub(VTABLE_RVA + OPEN.at);
+        let vtable = (page.as_ptr() as usize).wrapping_sub(OPEN.at);
         let slot = page.as_mut_ptr() as *mut usize;
         // A foreign function: not the address the measured build names. The refusal comes before
         // any byte of it is read, so an address below the page is safe here.
         unsafe { slot.write(0x1234) };
-        let said =
-            patch_slot(&OPEN, base, 0, &ORIGINAL_OPEN).expect_err("a foreign function is refused");
+        let said = patch_slot(&OPEN, vtable, 0, &ORIGINAL_OPEN)
+            .expect_err("a foreign function is refused");
         assert!(said.contains("holds"), "{said}");
         assert_eq!(unsafe { slot.read() }, 0x1234, "the slot is left as it was");
     }

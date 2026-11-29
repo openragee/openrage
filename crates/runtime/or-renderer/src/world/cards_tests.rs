@@ -637,3 +637,42 @@ fn a_species_is_baked_with_the_words_of_its_reflection_in_the_layer_beside_its_c
     // A layer of no slot holds nothing
     assert!(layer(0).iter().all(|b| *b == 0));
 }
+
+#[cfg_attr(
+    not(feature = "gpu-tests"),
+    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+)]
+#[test]
+fn a_list_set_again_keeps_its_records_where_they_lie_and_a_new_one_takes_the_room_of_one_that_went()
+{
+    let test = "a_list_set_again_keeps_its_records_where_they_lie";
+    let Some((device, queue)) = gpu(test) else {
+        return;
+    };
+    let mut renderer =
+        ViewportRenderer::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, SIZE, SIZE);
+    let of = |records: usize| list(&vec![record(0); records], 1.0);
+    let (a, b, c, d) = (of(2), of(3), of(2), of(40_000));
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut set = |lists: &[&CardBatch]| {
+        let lists: Vec<CardBatch> = lists.iter().map(|list| (*list).clone()).collect();
+        renderer.set_card_lists(&device, &queue, &lists);
+        renderer.world.cards.spans.clone()
+    };
+    assert_eq!(set(&[&a, &b]), [0..2, 2..5]);
+    // The one that stays lies where it lay, whatever its place in the set, and the new one where the one that went lay
+    assert_eq!(set(&[&b, &c]), [2..5, 0..2]);
+    // One that fits no room left takes the end
+    let e = of(4);
+    assert_eq!(set(&[&c, &e, &b]), [0..2, 5..9, 2..5]);
+    // Past what the buffers hold, every list is laid side by side again
+    assert_eq!(set(&[&d, &b]), [0..40_000, 40_000..40_003]);
+    assert_eq!(
+        set(&[&b]),
+        std::iter::once(40_000..40_003).collect::<Vec<_>>()
+    );
+    assert!(
+        pollster::block_on(validation.pop()).is_none(),
+        "the device accepted every write"
+    );
+}

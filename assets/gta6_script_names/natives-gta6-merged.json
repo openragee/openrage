@@ -38016,28 +38016,6 @@
    "estimate_confidence": "medium",
    "estimate_evidence": "order-audit: local: odd one out among INVENTORY_GET_CHILDREN_IN_SLOT_COUNT < INVENTORY_GET_GUID_FROM_ITEMID < INVENTORY_GET_INVENTORY_ID_FROM_PED < INVENTORY_GET_INVENTORY_ID_FROM_VEHICLE < INVENTORY_GET_INVENTORY_ITEM_CHILD < INVENTORY_GET_INVENTORY_IS_VALID < INVENTORY_GET_INVENTORY_ITEM < INVENTORY_GET_INVENTORY_OF_CHARACTER < INVENTORY_GET_FULL_INVENTORY_ITEM_DATA; "
   },
-  "0x7BB997E1B75ED3F8": {
-   "name": "_0x7BB997E1B75ED3F8",
-   "confidence": "unnamed",
-   "rva": "0x044C8C30",
-   "arg_cells": 3,
-   "return_cells": 0,
-   "calls": 45,
-   "estimate": "TASK::_TASK_USE_SCRIPTED_DYNAMIC_SCHEDULE",
-   "estimate_confidence": "medium",
-   "estimate_evidence": "order-audit: local: odd one out among TASK_USE_NEAREST_SCENARIO_CHAIN_TO_COORD < TASK_USE_NEAREST_SCENARIO_TO_COORD_WARP < TASK_USE_NEAREST_SCENARIO_TO_COORD < TASK_USE_SCENARIO_POINT < TASK_USE_SCRIPTED_DYNAMIC_SCHEDULE < TASK_USE_SCRIPTED_DYNAMIC_BEHAVIOUR < TASK_SHOOT_WITH_WEAPON < TASK_VEHICLE_ADD_NEXT_DESTINATION < TASK_VEHICLE_CHASE; (ped, hash) -> FUN_1444dc6a0, script task 0xc5, next after"
-  },
-  "0x71D00491649F6893": {
-   "name": "_0x71D00491649F6893",
-   "confidence": "unnamed",
-   "rva": "0x044C8C90",
-   "arg_cells": 4,
-   "return_cells": 0,
-   "calls": 776,
-   "estimate": "TASK::_TASK_USE_SCRIPTED_DYNAMIC_BEHAVIOUR",
-   "estimate_confidence": "medium",
-   "estimate_evidence": "order-audit: local: odd one out among TASK_USE_NEAREST_SCENARIO_TO_COORD_WARP < TASK_USE_NEAREST_SCENARIO_TO_COORD < TASK_USE_SCENARIO_POINT < TASK_USE_SCRIPTED_DYNAMIC_SCHEDULE < TASK_USE_SCRIPTED_DYNAMIC_BEHAVIOUR < TASK_SHOOT_WITH_WEAPON < TASK_VEHICLE_ADD_NEXT_DESTINATION < TASK_VEHICLE_CHASE < TASK_VEHICLE_DRIVE_TO_COORD_2; (ped, hash, bool) -> FUN_1444dc4b0 resolves the hash in a registry (F"
-  },
   "0x079CC8ACD422F8FD": {
    "name": "_0x079CC8ACD422F8FD",
    "confidence": "unnamed",
@@ -39885,12 +39863,14 @@
    "calls": 20
   },
   "0xD675188DF7556A17": {
-   "name": "TASK_SHOOT_WITH_WEAPON",
-   "confidence": "listing",
+   "name": "_TASK_USE_WEAPON",
+   "confidence": "exe-behaviour",
    "rva": "0x044C8CF0",
    "arg_cells": 3,
    "return_cells": 0,
-   "calls": 528
+   "calls": 528,
+   "estimate_previous": "TASK_SHOOT_WITH_WEAPON",
+   "evidence": "the handler (via 1444dbe60) starts script task 0xc7 (MOV R8D,0xc7; CALL 141a5f680); the GTA VI parser schema ScriptTaskTypes 0xc7 is 0xE13DE5AE = case-kept joaat of SCRIPT_TASK_USE_WEAPON, sorting between USE_WALKIE_TALKIE and VEHICLE_AIM_AT_COORD; the handler sits after TASK_USE_SCHEDULE, where the earlier listing name TASK_SHOOT_WITH_WEAPON cannot sort"
   },
   "0x4259BC148557FDF6": {
    "name": "TASK_SHUFFLE_TO_NEXT_VEHICLE_SEAT",
@@ -40838,12 +40818,12 @@
   },
   "0x2532048ECA2A8720": {
    "name": "_TASK_GO_TO_ENTITY_AND_AIM_AT_HATED_ENTITIES_NEAR_COORD",
-   "confidence": "exe-behaviour-medium",
+   "confidence": "exe-behaviour",
    "rva": "0x044C6160",
    "arg_cells": 11,
    "return_cells": 0,
    "calls": 4,
-   "evidence": "(ped, entity, vector, float, float, int, int, firing pattern) = 11 cells, script task 0x58: GO_TO_COORD_AND_AIM_AT_HATED_ENTITIES_NEAR_COORD is 0x50, ANY_MEANS 0x51, EXTRA_PARAMS 0x52, GO_TO_ENTITY 0x57, so 0x58 is the next GO_TO_ENTITY_* name; scripts pass the target entity, its coords, 2.0, 25.0, 2, 4 and 0xD6FF6D61, the same shape as the 11-cell COORD variant; sorts before TASK_GO_TO_ENTITY_WHI"
+   "evidence": "proved: the handler starts script task 0x58, and the GTA VI parser schema ScriptTaskTypes 0x58 is 0x5D5637FC = case-kept joaat of SCRIPT_TASK_GO_TO_ENTITY_AND_AIM_AT_HATED_ENTITIES_NEAR_COORD. (ped, entity, vector, float, float, int, int, firing pattern) = 11 cells, script task 0x58: GO_TO_COORD_AND_AIM_AT_HATED_ENTITIES_NEAR_COORD is 0x50, ANY_MEANS 0x51, EXTRA_PARAMS 0x52, GO_TO_ENTITY 0x57, so 0x58 is the next GO_TO_ENTITY_* name; scripts pass the target entity, its coords, 2.0, 25.0, 2, 4 and 0xD6FF6D61, the same shape as the 11-cell COORD variant; sorts before TASK_GO_TO_ENTITY_WHI"
   },
   "0xBF6EE7295731A94A": {
    "name": "_TASK_PLANE_TAKE_OFF",
@@ -40983,6 +40963,24 @@
    "return_cells": 0,
    "calls": 2,
    "evidence": "handler takes the lock and does nothing, like the GTA V command that never shipped; 8 cells = ped, other ped, vehicle, vector as that command takes; calls pass (ped, PLAYER_PED_ID, null, null) and the other is followed by TASK_PUT_PED_DIRECTLY_INTO_COVER; rests on signature and call sites only"
+  },
+  "0x71D00491649F6893": {
+   "name": "_TASK_USE_SCHEDULE",
+   "confidence": "exe-behaviour",
+   "rva": "0x044C8C90",
+   "arg_cells": 4,
+   "return_cells": 0,
+   "calls": 776,
+   "evidence": "the handler starts script task 0xc4 (R8D to the task starter 141a5f680); the GTA VI parser schema ScriptTaskTypes value 0xc4 is the hash 0x63F1FE5E = case-kept joaat of SCRIPT_TASK_USE_SCHEDULE, which sorts between its named neighbours USE_SCENARIO_POINT and USE_WALKIE_TALKIE"
+  },
+  "0x7BB997E1B75ED3F8": {
+   "name": "_TASK_USE_SCHEDULE_SET",
+   "confidence": "exe-behaviour",
+   "rva": "0x044C8C30",
+   "arg_cells": 3,
+   "return_cells": 0,
+   "calls": 45,
+   "evidence": "the handler starts script task 0xc5; ScriptTaskTypes 0xc5 is 0x5BB77759 = case-kept joaat of SCRIPT_TASK_USE_SCHEDULE_SET, sorting between USE_SCHEDULE and USE_WALKIE_TALKIE; native order puts SCHEDULE_SET before SCHEDULE, as the handlers sit"
   }
  },
  "PED": {

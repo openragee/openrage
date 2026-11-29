@@ -8,6 +8,10 @@ use std::path::PathBuf;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    // The loader is a Windows library: on any other target the crate is empty and needs no stubs.
+    if env::var_os("CARGO_CFG_WINDOWS").is_none() {
+        return;
+    }
     let out = PathBuf::from(env::var("OUT_DIR").expect("the build's OUT_DIR"));
     let winmm = PathBuf::from(env::var("windir").expect("windir"))
         .join("System32")

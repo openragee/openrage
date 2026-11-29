@@ -18907,3 +18907,12 @@ msgstr "在“地图”界面中打开"
 
 msgid "Opens its map in the Map screen, with it selected there"
 msgstr "在“地图”界面中打开它所在的地图，并在其中选中它"
+
+msgid "Scaled {name}"
+msgstr "已缩放 {name}"
+
+msgid "Drag a handle in the view to change the object as one step of Undo; with the view clicked, 2, 3 and 4 choose Move, Turn and Scale, and Escape gives a drag up"
+msgstr "在视图中拖动控制柄以更改对象，作为撤销的一步；点击视图后，按 2、3、4 选择移动、旋转和缩放，按 Esc 放弃拖动"
+
+msgid "How large the object is, across and up, where 1 is the model's own size: Enter scales it so, as one step of Undo"
+msgstr "对象的大小（横向和纵向，1 为模型自身大小）：按 Enter 将其缩放到该大小，作为撤销的一步"

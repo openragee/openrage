@@ -18907,3 +18907,12 @@ msgstr "Apri nella schermata Mappa"
 
 msgid "Opens its map in the Map screen, with it selected there"
 msgstr "Apre la sua mappa nella schermata Mappa, dove viene selezionato"
+
+msgid "Scaled {name}"
+msgstr "{name} scalato"
+
+msgid "Drag a handle in the view to change the object as one step of Undo; with the view clicked, 2, 3 and 4 choose Move, Turn and Scale, and Escape gives a drag up"
+msgstr "Trascina una maniglia nella vista per modificare l'oggetto come un solo passo di Annulla; con la vista cliccata, 2, 3 e 4 scelgono Sposta, Ruota e Scala, ed Esc abbandona un trascinamento"
+
+msgid "How large the object is, across and up, where 1 is the model's own size: Enter scales it so, as one step of Undo"
+msgstr "Quanto è grande l'oggetto, in larghezza e in altezza, dove 1 è la dimensione propria del modello: Invio lo scala così, come un solo passo di Annulla"

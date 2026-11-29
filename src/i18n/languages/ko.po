@@ -18907,3 +18907,12 @@ msgstr "맵 화면에서 열기"
 
 msgid "Opens its map in the Map screen, with it selected there"
 msgstr "해당 맵을 맵 화면에서 열고 거기서 선택합니다"
+
+msgid "Scaled {name}"
+msgstr "{name} 배율 변경함"
+
+msgid "Drag a handle in the view to change the object as one step of Undo; with the view clicked, 2, 3 and 4 choose Move, Turn and Scale, and Escape gives a drag up"
+msgstr "뷰에서 핸들을 끌어 오브젝트를 변경하며, 실행 취소의 한 단계가 됩니다. 뷰를 클릭한 상태에서 2, 3, 4 키로 이동, 회전, 배율을 고르고, Esc 키로 끌기를 취소합니다"
+
+msgid "How large the object is, across and up, where 1 is the model's own size: Enter scales it so, as one step of Undo"
+msgstr "오브젝트의 크기(가로 방향과 위 방향, 1은 모델 본래 크기): Enter 키로 그 크기로 바꾸며, 실행 취소의 한 단계가 됩니다"

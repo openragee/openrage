@@ -67,6 +67,10 @@ pub(super) enum WorldStep {
     Shift(glam::Vec3),
     /// What is selected deleted, in the open project.
     Delete,
+    /// The tool of the manipulator, as its key chooses it.
+    Tool(or_world::gizmo::Mode),
+    /// The arrow of this axis at what is selected dragged this many pixels along itself, by the pointer.
+    Pull(or_world::gizmo::Axis, f32),
 }
 
 /// The words `world weather` takes, each with its state.
@@ -101,6 +105,25 @@ pub(super) fn parse(rest: &str) -> Result<WorldStep, String> {
         },
         "shift" => numbers::<3>(&args).map(|by| WorldStep::Shift(glam::Vec3::from_array(by))),
         "delete" if args.is_empty() => Ok(WorldStep::Delete),
+        "tool" => match rest {
+            "move" => Ok(WorldStep::Tool(or_world::gizmo::Mode::Move)),
+            "turn" => Ok(WorldStep::Tool(or_world::gizmo::Mode::Rotate)),
+            "scale" => Ok(WorldStep::Tool(or_world::gizmo::Mode::Scale)),
+            other => Err(format!("no tool `{other}`; use move, turn or scale")),
+        },
+        "pull" => {
+            let [axis, pixels] = args[..] else {
+                return Err("needs an axis, x, y or z, and a number of pixels".into());
+            };
+            let axis = match axis {
+                "x" => or_world::gizmo::Axis::X,
+                "y" => or_world::gizmo::Axis::Y,
+                "z" => or_world::gizmo::Axis::Z,
+                other => return Err(format!("no axis `{other}`; use x, y or z")),
+            };
+            let [pixels] = numbers::<1>(&[pixels])?;
+            Ok(WorldStep::Pull(axis, pixels))
+        }
         "settle" => deadline(&args, SETTLE_DEADLINE).map(WorldStep::Settle),
         "converge" => deadline(&args, CONVERGE_DEADLINE).map(WorldStep::Converge),
         // ⚠ A name, not a path: a dump lands beside the shots, never in the tree.
@@ -529,7 +552,7 @@ impl Shell {
             WorldStep::Weather(weather) => {
                 state.set_weather_state(*weather);
             }
-            WorldStep::Shift(_) | WorldStep::Delete => {
+            WorldStep::Shift(_) | WorldStep::Delete | WorldStep::Tool(_) | WorldStep::Pull(..) => {
                 return Err(
                     "the GTA VI world states no edit store: nothing of it is moved or deleted"
                         .into(),

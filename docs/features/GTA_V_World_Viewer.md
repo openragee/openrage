@@ -53,13 +53,16 @@ yet is not drawn, and is not selected.
 
 ## Moving and deleting a thing
 
-With a project open, the Selection section moves what is selected and deletes it. The change goes
-into the project's maps and never into the game's files.
+With a project open, the Selection section moves what is selected and deletes it, and a
+[manipulator](#the-manipulator) in the view does the same by a drag. The change goes into the
+project's maps and never into the game's files.
 
 | Control | What it does |
 |---|---|
+| Tool | Move, Turn or Scale: what a drag of the manipulator changes |
 | Position | three numbers, in metres. Enter, or the end of a drag on a number, stands the object there with the turn and the scales its map file states |
 | Turn | three numbers, in degrees about X, Y and Z. Enter, or the end of a drag, turns it so, with the scales its map file states |
+| Scale | two numbers, across (X and Y, which a map file states as one) and up, where 1 is the model's own size. Enter, or the end of a drag, scales it so, where it stands and turned as its map file states |
 | Delete | takes the object out of its map, with each far model that stood for it alone; a far model that still stands for another object stays and counts one fewer |
 
 - **The first change of a map imports it.** The game's map file becomes a source of the project's
@@ -92,6 +95,35 @@ copy of the heist pack's map, and is gone only once both are deleted
 ([what it does not do yet](#what-it-does-not-do-yet)). ⚠ An object
 inside an interior is refused: its interior's type file places it. ⚠ What the object collides
 with stays where it was, since its collision is in another file.
+
+## The manipulator
+
+With a project open that can take a change, the selected object carries a manipulator in the
+view, drawn over the frame in colours of its own, so that it shows at any hour: red, green and
+blue for X, Y and Z, and yellow under the pointer.
+
+| Tool | Key | Handles | A drag |
+|---|---|---|---|
+| Move | 2 | three arrows along the world's axes, and three squares between them | moves it along that axis, or in that plane |
+| Turn | 3 | three rings about the object's own axes | turns it about that axis |
+| Scale | 4 | three arrows with a square tip along the object's own axes, and its centre | X or Y scales across, Z scales up, the centre scales both |
+
+- **A drag that starts on a handle is the manipulator's**, and any other drag looks around as
+  before. A click on a handle selects nothing else.
+- **The object is drawn where the drag holds it** while the button is down, and nothing is
+  changed until it is let go: letting go applies one change, which is one step of Undo, as a
+  number typed in the Selection section is. A drag that ends where it began applies nothing.
+- **Escape gives a drag up** with nothing applied and keeps the selection; the rest of that press
+  neither drags nor looks around.
+- **Each tool changes its own part.** A move keeps the turn and the scales the map file states, a
+  turn keeps its place and its scales, and a scale keeps its place and its turn.
+- The keys are read by where they sit on the keyboard, while the pointer is over the view or the
+  view was clicked, and the Tool row of the Selection section chooses the same.
+
+⚠ The keys 2, 3 and 4 are read by the view and are no rows of the command table yet: Settings
+does not list them and they cannot be bound again. ⚠ Nothing snaps: there is no grid, no step of
+a turn and no drop to the ground. ⚠ A twin a second map file places is not drawn with the drag,
+and stays where it stood after it ([moving and deleting a thing](#moving-and-deleting-a-thing)).
 
 ## The panel
 
@@ -175,7 +207,11 @@ at. A dump also names the weather, the sheets of water and what is not drawn.
 `scripts/shots/gta5_world_pick.shots` stands at the street camera with the panel open, clicks two
 places of the view, and shoots and dumps each selection. `world shift DX DY DZ` moves what is
 selected by that many metres and `world delete` deletes it, both in the project a `project FILE`
-step opened; `key z ctrl` is Undo. `scripts/shots/gta5_world_edit.shots` selects a prop at the
+step opened; `key z ctrl` is Undo. `world tool move`, `turn` or `scale` chooses the manipulator's
+tool, and `world pull AXIS PIXELS` drags the arrow of the axis `x`, `y` or `z` that many pixels along
+itself with the pointer, as a person does. `scripts/shots/gta5_world_manipulator.shots` selects the same prop,
+shoots the manipulator on it, pulls it along X and shoots it again, takes that back, and shoots
+the rings and the scale handles. `scripts/shots/gta5_world_edit.shots` selects a prop at the
 street camera, moves it ten metres up, takes the move back, and deletes it and then the copy a
 second map file places, with a shot and a dump of each; its project is a scratch folder its
 head says how to make.
@@ -196,8 +232,8 @@ head says how to make.
   room or portal hides any.
 - **Textures of other formats.** A texture stored any other way (luminance alone, a wider or a
   floating format) is not read, and its surface is drawn grey; the panel counts them.
-- **Editing beyond a move and a deletion.** No manipulator is drawn in the view, no arrow key
-  nudges, nothing is added, copied or scaled, and an object of an interior is refused. No
+- **Editing beyond a move, a turn, a scale and a deletion.** Nothing is added or copied, no arrow
+  key nudges, the manipulator snaps to nothing, and an object of an interior is refused. No
   outline, no selection of several things, and no selection of a grass or prop batch, which is
   not laid out. ⚠ The tint multiplies a surface's colour, so it shows little on a dark surface.
 - **Maps a script asks for.** A map held back until a script asks is not streamed and cannot be

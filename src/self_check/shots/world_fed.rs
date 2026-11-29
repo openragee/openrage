@@ -61,6 +61,29 @@ impl Shell {
                 (session.picking().picked()).ok_or("nothing is selected to delete")?;
                 state.delete_world_selection();
             }
+            WorldStep::Tool(mode) => state.workbench.maps.world_tool.mode = *mode,
+            WorldStep::Pull(axis, pixels) => {
+                use glam::Vec2;
+                let drawn = state.workbench.maps.world_tool.view;
+                let [left, top, width, height] = drawn.ok_or("the World view was not drawn yet")?;
+                let session = state.world_session().ok_or("no world session is held")?;
+                let screen = or_world::gizmo::View {
+                    view_proj: session.camera().view_proj(width / height),
+                    origin: Vec2::new(left, top),
+                    size: Vec2::new(width, height),
+                };
+                let gizmo = (state.world_gizmo(&screen))
+                    .ok_or("nothing is selected that the open project could change")?;
+                let along = gizmo.frame * axis.direction();
+                // Clear of the squares at the arrow's root and of its head.
+                let from = screen.project(gizmo.origin + along * gizmo.reach * 0.6);
+                let tip = screen.project(gizmo.origin + along * gizmo.reach);
+                let (from, tip) = from.zip(tip).ok_or("the arrow is not in the view")?;
+                let on_screen = (tip - from).try_normalize();
+                let to = from + on_screen.ok_or("the arrow points at the camera")? * *pixels;
+                let at = |at: Vec2| egui::pos2(at.x, at.y);
+                self.drag(state, at(from), at(to), egui::Modifiers::NONE)?;
+            }
             other => {
                 return Err(format!(
                     "{other:?} is a step of the GTA VI world alone: this world is drawn through the seam"

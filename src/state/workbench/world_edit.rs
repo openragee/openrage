@@ -43,6 +43,8 @@ enum WorldChange {
     Move(Vec3),
     /// Stood and turned, with the scales its file states: a scale read back from a drawn matrix is no longer the file's either.
     Turn(Vec3, Quat),
+    /// Scaled across and up, standing and turned as its file states.
+    Scale(f32, f32),
     Delete,
 }
 
@@ -97,6 +99,11 @@ impl AppState {
         self.edit_world_selection(WorldChange::Turn(position, rotation));
     }
 
+    /// Scale what the World screen has selected by `scale_xy` across and `scale_z` up, where it stands, as one step of Undo.
+    pub fn scale_world_selection(&mut self, scale_xy: f32, scale_z: f32) {
+        self.edit_world_selection(WorldChange::Scale(scale_xy, scale_z));
+    }
+
     /// Take what the World screen has selected out of its map with the far models that stood for it alone, as one step of Undo.
     pub fn delete_world_selection(&mut self) {
         self.edit_world_selection(WorldChange::Delete);
@@ -148,6 +155,9 @@ impl AppState {
                 WorldChange::Turn(to, turned) => {
                     store::turn_to(&at, archetype, to.to_array(), turned.to_array(), guard)
                 }
+                WorldChange::Scale(scale_xy, scale_z) => {
+                    store::scale_to(&at, archetype, scale_xy, scale_z, guard)
+                }
                 WorldChange::Delete => store::delete(&at, archetype, guard),
             };
             let stepped = store::apply_in(
@@ -175,6 +185,7 @@ impl AppState {
         let name = called(&picked);
         let label = match change {
             WorldChange::Move(_) | WorldChange::Turn(..) => tr!("Moved {name}", name = name),
+            WorldChange::Scale(..) => tr!("Scaled {name}", name = name),
             WorldChange::Delete => {
                 let told = stepped
                     .record

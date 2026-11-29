@@ -124,6 +124,8 @@ pub enum Change {
         position: [f32; 3],
         rotation: [f32; 4],
     },
+    /// Scale it by `scale_xy` across and `scale_z` up, where it stands and turned as it is.
+    Scale { scale_xy: f32, scale_z: f32 },
     /// Stand it at `pose`: where, turned how and at which scales.
     Place { pose: PoseData },
     /// Take it out with its chain of far models, as [`crate::delete`] plans it.
@@ -693,6 +695,8 @@ fn prepare(
     let stated = match edit.change {
         Change::Move { position } | Change::Turn { position, .. } => Some(position),
         Change::Place { pose } => Some(pose.position),
+        // A scale is not a position: nought beside it stands for the place it leaves alone.
+        Change::Scale { scale_xy, scale_z } => Some([scale_xy, scale_z, 0.0]),
         Change::Delete => None,
     };
     if stated.is_some_and(|position| !position.iter().all(|number| number.is_finite())) {
@@ -762,6 +766,11 @@ fn prepare(
         Change::Turn { position, rotation } => Some(PoseData::from(Pose {
             position: Vec3::from_array(position),
             rotation: glam::Quat::from_array(rotation),
+            ..pose_of(&map.entities[index])
+        })),
+        Change::Scale { scale_xy, scale_z } => Some(PoseData::from(Pose {
+            scale_xy,
+            scale_z,
             ..pose_of(&map.entities[index])
         })),
         Change::Place { pose } => Some(pose),
@@ -881,7 +890,7 @@ fn prepare(
 fn told_of(edit: &Edit, prepared: &Prepared, commits_game_sources: bool) -> Told {
     let map = leaf(&edit.map);
     let line = match edit.change {
-        Change::Move { .. } | Change::Turn { .. } | Change::Place { .. } => {
+        Change::Move { .. } | Change::Turn { .. } | Change::Scale { .. } | Change::Place { .. } => {
             Message::of(told::MOVED)
         }
         Change::Delete => Message::counted(told::DELETED, prepared.gone),
@@ -1374,6 +1383,9 @@ impl Edit {
             Change::Turn { position, .. } => {
                 let [x, y, z] = position;
                 format!("turn {entity} of {} at {x}, {y}, {z}", self.map)
+            }
+            Change::Scale { scale_xy, scale_z } => {
+                format!("scale {entity} of {} by {scale_xy} and {scale_z}", self.map)
             }
             Change::Place { pose } => {
                 let [x, y, z] = pose.position;

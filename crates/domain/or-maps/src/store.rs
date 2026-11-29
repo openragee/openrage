@@ -253,6 +253,18 @@ pub fn turn_to(
     envelope(PLACE, at, archetype, change, guard)
 }
 
+/// The envelope that scales the entity `at` names, of `archetype`, by `scale_xy` across and `scale_z` up, standing and turned as its file states.
+pub fn scale_to(
+    at: &Addressed,
+    archetype: u64,
+    scale_xy: f32,
+    scale_z: f32,
+    guard: Guard,
+) -> Envelope {
+    let change = Change::Scale { scale_xy, scale_z };
+    envelope(PLACE, at, archetype, change, guard)
+}
+
 /// The envelope that takes out the entity `at` names, of `archetype`, with its chain of far models.
 pub fn delete(at: &Addressed, archetype: u64, guard: Guard) -> Envelope {
     envelope(DELETE, at, archetype, Change::Delete, guard)

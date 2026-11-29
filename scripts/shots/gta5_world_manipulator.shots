@@ -1,0 +1,44 @@
+# The manipulator of the GTA V World screen, at the street camera of gta5_world_edit.shots: a click
+# on a small prop, the arrows on it, the prop pulled along X by the pointer, that taken back by
+# Undo, then the rings of Turn and the handles of Scale. Each is settled, shot and dumped. It judges
+# nothing: look at the shots, and read each dump's position.
+#
+#   OPENRAGE_GTA5_EDITION=<legacy or enhanced> OPENRAGE_GTA5_INSTALL=<the install's folder> \
+#       OPENRAGE_GTA5_PROJECT=<a project file in a scratch folder> \
+#       OPENRAGE_CONFIG_DIR=<a scratch folder> just shots scripts/shots/gta5_world_manipulator.shots OUT
+#
+# The project is the one gta5_world_edit.shots describes at its head. The run writes the map it
+# imports into that project's folder, and nothing under the install.
+#
+# ⚠ A click is at a place of the window, so what is selected is what stands there at this size and
+# this camera in the Legacy install: at another size, or over other content, it selects other things.
+size 1600 900
+game ${OPENRAGE_GTA5_EDITION} ${OPENRAGE_GTA5_INSTALL}
+project ${OPENRAGE_GTA5_PROJECT}
+workspace World
+world hour 10
+
+world camera 215 -900 34 20 -4 60
+world settle 1200
+click 805 450
+world settle 120
+shot 1_selected_with_the_arrows
+world dump 1_selected.json
+
+world pull x 120
+world settle 120
+shot 2_pulled_along_x
+world dump 2_pulled.json
+
+key z ctrl
+world settle 120
+shot 3_undone
+world dump 3_undone.json
+
+world tool turn
+world settle 30
+shot 4_the_rings
+world tool scale
+world settle 30
+shot 5_the_scale_handles
+world tool move

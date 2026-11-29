@@ -724,6 +724,32 @@ mod tests {
     }
 
     #[test]
+    fn a_script_reads_the_tool_of_the_manipulator_and_a_pull_of_one_of_its_arrows() {
+        use super::super::world::WorldStep;
+        use or_world::gizmo::{Axis, Mode};
+
+        let steps: Vec<Step> = (parse("world tool turn\nworld pull z -40.5").expect("valid"))
+            .into_iter()
+            .map(|(_, _, step)| step)
+            .collect();
+        assert_eq!(
+            steps,
+            [
+                Step::World(WorldStep::Tool(Mode::Rotate)),
+                Step::World(WorldStep::Pull(Axis::Z, -40.5))
+            ]
+        );
+        for refused in [
+            "world tool spin",
+            "world pull w 3",
+            "world pull x",
+            "world pull x far",
+        ] {
+            assert!(parse(refused).is_err(), "{refused}");
+        }
+    }
+
+    #[test]
     fn a_script_reads_the_steps_of_a_repeatable_frame_of_the_world() {
         use super::super::compare::Compare;
         use super::super::world::WorldStep;

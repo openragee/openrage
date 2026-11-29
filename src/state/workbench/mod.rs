@@ -54,6 +54,7 @@ mod weapons;
 mod weapons_scene;
 mod workspace_memory;
 mod world_edit;
+mod world_tool;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};

@@ -167,6 +167,10 @@ pub trait WorldFeed {
     fn picked_node(&self) -> Option<NodeId> {
         None
     }
+    /// What the frame draws the picked node through, over where its body stands it: a drag not yet applied.
+    fn picked_shift(&self) -> Option<glam::Mat4> {
+        None
+    }
 }
 
 /// One world session, as the World screen, its panel and the bridge read it.
@@ -227,6 +231,9 @@ pub trait WorldSession {
     fn picked_document(&self) -> Option<(PathBuf, usize)> {
         None
     }
+
+    /// Draw what is picked through `shift` over where its body stands it, or as its body stands it for `None`.
+    fn shift_picked(&mut self, _shift: Option<glam::Mat4>) {}
 }
 
 /// An opened world with the index its maps are rows of.

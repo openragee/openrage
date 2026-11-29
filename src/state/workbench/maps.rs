@@ -202,6 +202,8 @@ pub struct MapsWork {
     pub(super) sessions: super::maps_session::Sessions,
     /// What GTA V's edit store keeps between the edits the World screen makes through those sessions.
     pub(super) world_kept: or_maps::store::Kept,
+    /// The manipulator of the World screen.
+    pub world_tool: super::world_tool::WorldTool,
     pub tool: Mode,
     pub snap: Snapping,
     /// The placement being dragged, if one is.

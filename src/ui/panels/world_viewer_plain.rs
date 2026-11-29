@@ -763,7 +763,7 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
 
 /// The Selection section with no edit store behind it, for a panel with sections of its own.
 pub(super) fn selection_alone(ui: &mut egui::Ui, picking: &Picking) -> Option<Asked> {
-    selection(ui, picking, None, &mut None)
+    selection(ui, picking, None, &mut None, Mode::default())
 }
 
 /// What a selection holds that is not drawn, a line a kind; none where everything is.

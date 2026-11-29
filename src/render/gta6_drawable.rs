@@ -946,7 +946,29 @@ pub(crate) fn bounds(req: &GeometryRequest<'_>) -> Option<(Vec3, f32)> {
         (None, Resource::Cloth(c)) => return super::gta6_cloth::bounds(c),
         _ => return None,
     };
-    let (min, max) = (Vec3::from(min), Vec3::from(max));
+    let (mut min, mut max) = (Vec3::from(min), Vec3::from(max));
+    // The parts a run draws beside the document's drawable are framed with it.
+    let beside = super::gta6_meshlets::beside();
+    for part in beside.iter().flat_map(|parts| parts.iter()) {
+        let Some(d) = drawable_of(&part.resource, None) else {
+            continue;
+        };
+        let level = drawn_level(d, req.state.preview_scene.lod);
+        let geometries = (level.flat_map(|model| model.geometries.iter())).flatten();
+        let read = geometries.filter_map(|geometry| geometry.positions.as_ref().ok());
+        if let Some((lo, hi)) = super::gta6_shaded::bounds_of(read.flatten()) {
+            for corner in 0..8 {
+                let pick = |bit: usize, a: f32, b: f32| if corner & bit == 0 { a } else { b };
+                let at = Vec3::new(
+                    pick(1, lo.x, hi.x),
+                    pick(2, lo.y, hi.y),
+                    pick(4, lo.z, hi.z),
+                );
+                let at = part.place.transform_point3(at);
+                (min, max) = (min.min(at), max.max(at));
+            }
+        }
+    }
     let radius = (max - min).length() / 2.0;
     (radius.is_finite() && radius > 0.0).then(|| ((min + max) / 2.0, radius))
 }

@@ -137,8 +137,10 @@ impl Walk<'_> {
                 continue;
             };
             let kind = kind_label(entry.class, Some(row.resource_type));
-            if (kind != "drawable" && kind != "fragment")
-                || entry.cipher.is_some()
+            if !matches!(
+                kind.as_ref(),
+                "drawable" | "fragment" | "drawable dictionary"
+            ) || entry.cipher.is_some()
                 || entry.stored.is_some()
             {
                 continue;
@@ -197,8 +199,13 @@ impl AppState {
         if !matches!(payload, super::DocPayload::Gta6Drawable(_)) {
             return Err("holds no model".into());
         }
+        // A ped's part is a dictionary of one drawable, drawn only while it is selected.
+        let entry = crate::ui::panels::selection_ids::ydd_first_entry_hash(&payload);
         let id = self.alloc_doc_id();
         self.documents.push(Document::new(id, Some(path), payload));
+        if let Some(hash) = entry {
+            (self.selection).select(id, crate::ui::panels::selection_ids::dict_entry_id(hash));
+        }
         self.serve_textures_from(id, root);
         Ok(id)
     }

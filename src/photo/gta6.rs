@@ -240,7 +240,9 @@ pub(super) fn photograph(
                 .filter(|line| !line.is_empty())
                 .collect::<std::collections::HashSet<String>>(),
         ),
-        None => None,
+        None => KITS
+            .get()
+            .map(|kits| kits.values().flatten().cloned().collect()),
     };
     let models = crate::photo_timing::time("04 gta6: models", || {
         crate::state::gta6_models(&root, under, only.as_ref())
@@ -265,6 +267,9 @@ pub(super) fn photograph(
             std::thread::sleep(Duration::from_millis(50));
         }
         println!("the build's layered materials are read");
+    }
+    if let Some(kits) = KITS.get() {
+        return photograph_kits(state, bridge, &root, models, kits, options, tally);
     }
     let mut settle = FIRST_SETTLE;
     for model in &models {
@@ -308,6 +313,91 @@ pub(super) fn photograph(
         tally.record(&model.name, made);
     }
     Ok(())
+}
+
+/// The part models of each ped kit `--kits` gave, for the run.
+static KITS: std::sync::OnceLock<BTreeMap<String, Vec<String>>> = std::sync::OnceLock::new();
+
+/// Read and keep `file`, a JSON object of ped kits, each with its part models, for the run.
+pub(super) fn kits_from(file: &Path) -> Result<(), String> {
+    let wrong = |e: String| format!("{}: {e}", file.display());
+    let text = std::fs::read_to_string(file).map_err(|e| wrong(e.to_string()))?;
+    let _ = KITS.set(serde_json::from_str(&text).map_err(|e| wrong(e.to_string()))?);
+    Ok(())
+}
+
+/// Each kit of `kits` photographed as its parts among `models`: the first found is the document,
+/// the rest are drawn beside it where they stand, as a ped's parts all share its skeleton at bind.
+fn photograph_kits(
+    state: &mut AppState,
+    bridge: &mut RenderBridge,
+    root: &Path,
+    models: Vec<crate::state::Gta6Model>,
+    kits: &BTreeMap<String, Vec<String>>,
+    options: &Options,
+    tally: &mut Tally,
+) -> Result<(), String> {
+    let models: std::collections::HashMap<_, _> =
+        models.into_iter().map(|m| (m.name.clone(), m)).collect();
+    println!("{} kits", kits.len());
+    let mut settle = FIRST_SETTLE;
+    for (kit, parts) in kits {
+        let target = options
+            .out
+            .join(format!("{}.webp", kit.to_ascii_lowercase()));
+        if target.exists() {
+            tally.kept += 1;
+            continue;
+        }
+        let mut found = parts.iter().filter_map(|part| models.get(part));
+        let Some(first) = found.next() else {
+            tally.record(kit, Err("none of its parts was found".into()));
+            continue;
+        };
+        let beside = (found.filter_map(drawable_at))
+            .map(|resource| crate::state::gta6_weapon_parts::Part {
+                place: glam::Mat4::IDENTITY,
+                resource,
+            })
+            .collect();
+        crate::render::gta6_meshlets::show_beside(Some(beside));
+        let made = state.hold_gta6_model(first, root).and_then(|id| {
+            state.active_document = Some(id);
+            let drawn = draw_gta6(state, bridge, id, options.size, settle);
+            settle = LATER_SETTLE;
+            state.let_go(&[id]);
+            drawn.and_then(|image| save(&image, &target))
+        });
+        tally.record(kit, made);
+    }
+    crate::render::gta6_meshlets::show_beside(None);
+    Ok(())
+}
+
+/// The drawable `model` is, or the first a dictionary holds.
+fn drawable_at(model: &crate::state::Gta6Model) -> Option<or_io::gta6::headerless::Resource> {
+    use or_io::container::rpf::{read_rpf9_body, Rpf9BodyKind, Rpf9ZlibRun};
+    use or_io::gta6::headerless::{self, Entry, Resource};
+    let file = std::fs::File::open(&model.archive).ok()?;
+    let (find, bytes) = read_rpf9_body(&file, model.offset, 256 << 20).ok()?;
+    let Rpf9BodyKind::Zlib(Rpf9ZlibRun {
+        resource: Some(resource),
+        signature: Some(signature),
+        ..
+    }) = find.kind
+    else {
+        return None;
+    };
+    let (virtual_section, physical) = resource.sections(&bytes);
+    match headerless::read(signature, virtual_section, Some(physical)).ok()? {
+        Resource::Dictionary(dictionary) => {
+            (dictionary.entries.into_iter()).find_map(|(_, e)| match e {
+                Ok(Entry::Drawable(drawable)) => Some(Resource::Drawable(*drawable)),
+                _ => None,
+            })
+        }
+        other => Some(other),
+    }
 }
 
 /// The active GTA VI model drawn as Material, once the texture packs its maps are in are indexed

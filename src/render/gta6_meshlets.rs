@@ -698,7 +698,7 @@ pub(crate) fn meshlets(state: &AppState) -> Option<Result<Meshlets, String>> {
             map: &|key| decoded(key, || stored(key)),
             layered: &|| gta6_layer_index::worn_as(state, name, true),
             lost: &lost,
-            ped: &|| crate::state::gta6_shaders::ped_assets::worn(state),
+            ped: &|| crate::state::gta6_shaders::ped_assets::worn(state, name),
             tile: &|| crate::state::gta6_shaders::terrain_tile::worn(state),
             game_texture: &|name| crate::state::gta6_shaders::global_textures::worn(state, name),
             skin_tones: &|| crate::state::gta6_shaders::ped_assets::skin_tones::worn(state),

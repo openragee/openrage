@@ -289,18 +289,13 @@ pub(crate) fn joined(index: &Index, name: &str) -> Option<PedTextures> {
     ped_assets::join(word, &index.catalogues, &index.lists)
 }
 
-/// What the active GTA VI drawable joins to; `None` where the document shows no such drawable
-/// in a folder. The first ask has a worker read the index of its install.
-pub(crate) fn worn(state: &crate::state::AppState) -> Option<Worn> {
+/// What the GTA VI drawable named `name` the active document shows joins to; `None` where the
+/// document is in no folder. The first ask has a worker read the index of its install.
+pub(crate) fn worn(state: &crate::state::AppState, name: &str) -> Option<Worn> {
     let doc = state.active_document()?;
-    let crate::state::DocPayload::Gta6Drawable(resource) = &doc.payload else {
-        return None;
-    };
-    let selection = state.selection.selected(doc.id);
-    let drawable = crate::state::gta6_resource::drawable_of(resource, selection)?;
     let root = crate::state::gta6_texture_index::root_of(state, doc)?;
     Some(match under(&root) {
-        Some(index) => Worn::Joined(joined(&index, &drawable.name)),
+        Some(index) => Worn::Joined(joined(&index, name)),
         None => Worn::Reading,
     })
 }

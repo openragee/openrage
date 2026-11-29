@@ -258,4 +258,24 @@ mod tests {
             at(&placed[1].1)
         );
     }
+
+    #[test]
+    fn a_part_the_weapon_s_records_fit_is_placed_before_the_first_variants() {
+        let stated = ["w_xx_stated_01_stock_02", "w_xx_absent_01"].map(str::to_string);
+        state_parts([("w_xx_stated_01".to_string(), stated.to_vec())].into());
+        let labels: Labels = [
+            (0x10, "w_xx_stated_01_nostock_01_hi"),
+            (0x20, "w_xx_stated_01_stock_01_hi"),
+            (0x30, "w_xx_stated_01_stock_02_hi"),
+            (0x40, "w_xx_stated_01_stock_02"),
+        ]
+        .into_iter()
+        .map(|(offset, name)| (offset, name.to_string()))
+        .collect();
+        // The stated stock at the weapon's level, then each kind's first: a point both name takes the stated one.
+        assert_eq!(
+            first_variants(&labels, "w_xx_stated_01_hi.#dr"),
+            [0x30, 0x10, 0x20]
+        );
+    }
 }

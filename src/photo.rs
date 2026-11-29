@@ -168,7 +168,9 @@ fn options_from(args: &[String]) -> Result<Options, String> {
         || wheels.is_some()
         || parts.is_some()
     {
-        return Err("--under, --only and --layers are for --gta6".into());
+        return Err(
+            "--under, --only, --layers, --surfaces, --wheels and --parts are for --gta6".into(),
+        );
     }
     let source = match (folder, game) {
         (Some(folder), false) if name.is_none() => Source::Folder(folder),
@@ -1474,5 +1476,43 @@ mod tests {
             hash("MP_M_SHIRTS_JBIB_000_1"),
             "the name the build gives"
         );
+    }
+
+    #[test]
+    fn a_gta_vi_build_is_photographed_under_a_path_with_the_tables_it_is_given() {
+        let args = ["--gta6", "--under", "models/weapons/", "--parts", "p.json"];
+        assert_eq!(
+            parse(&[&args[..], &["--out", "pics"]].concat()),
+            Ok(Options {
+                source: Source::Gta6 {
+                    under: "models/weapons/".into(),
+                    only: None,
+                    layers: None,
+                    surfaces: None,
+                    wheels: None,
+                    parts: Some("p.json".into()),
+                },
+                out: "pics".into(),
+                size: 128,
+            })
+        );
+        assert!(parse(&["--gta6", "--out", "pics"]).is_err(), "no --under");
+        let stray = ["props", "--wheels", "w.json", "--out", "pics"];
+        assert!(parse(&stray).is_err(), "a table with no --gta6");
+    }
+
+    #[test]
+    fn a_layers_file_holds_eight_colours_a_model_and_fewer_is_refused() {
+        let dir = tempfile::tempdir().expect("a scratch folder");
+        let file = dir.path().join("layers.json");
+        let eight = vec![[1u8, 2, 3]; 8];
+        let row = serde_json::json!({ "w_xx_part_01": { "colours": eight, "perVertex": false } });
+        std::fs::write(&file, row.to_string()).expect("written");
+        let table = layers_from(&file).expect("read");
+        let part = &table["w_xx_part_01"];
+        assert_eq!((part.colours[7], part.per_vertex), ([1, 2, 3], false));
+        let short = serde_json::json!({ "w_xx_part_01": { "colours": [[1, 2, 3]] } });
+        std::fs::write(&file, short.to_string()).expect("written");
+        assert!(layers_from(&file).is_err());
     }
 }

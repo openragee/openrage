@@ -1329,6 +1329,20 @@ mod tests {
     }
 
     #[test]
+    fn a_vertex_names_its_layer_by_fours_and_a_model_s_name_drops_its_level() {
+        for (byte, layer) in [(2u8, 0), (6, 1), (10, 2), (14, 3), (30, 7), (255, 7)] {
+            let colour = [0.0, f32::from(byte) / 255.0, 0.0, 0.0];
+            assert_eq!(layer_of(colour), layer, "byte {byte}");
+        }
+        assert_eq!(
+            model_name("w_pi_test_01_slide_01_hi.#dr"),
+            "w_pi_test_01_slide_01"
+        );
+        assert_eq!(model_name("penumbra_mid"), "penumbra");
+        assert_eq!(model_name("penumbra"), "penumbra");
+    }
+
+    #[test]
     fn every_material_key_has_a_colour_no_other_key_has() {
         let colours: std::collections::HashSet<[u32; 4]> = (0..0x8000u16)
             .map(|key| key_tint(key).map(f32::to_bits))

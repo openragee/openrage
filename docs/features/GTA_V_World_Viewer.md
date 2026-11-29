@@ -49,7 +49,8 @@ The click is answered on the session's thread, against the triangles of the leve
 each model is drawn at, so a click through a gap between the meshes of a model selects what
 stands behind. ⚠ A triangle is met whatever its texture cuts away, so a click on the clear part
 of a leaf or a fence card selects that leaf or fence. ⚠ A thing whose model is not on the device
-yet is not drawn, and is not selected.
+yet is not drawn, and is not selected. ⚠ An instance of a grass list has no address: a click that
+meets a blade selects nothing, the ground under the blade included, and the panel says why.
 
 ## Moving and deleting a thing
 
@@ -137,11 +138,11 @@ title's options, and none of GTA VI's own:
 | Section | What it does | Shown when |
 |---|---|---|
 | What stands in the way | the index being read with its progress, or why the world did not open | the world is not open |
-| Hour | the hour of the day: a map placed for some hours streams inside them, a model its type file states hours for is drawn inside them, and the sun stands where the hour puts it, in the south at noon | the world is open |
+| Hour | the hour of the day: a map placed for some hours streams inside them, a model its type file states hours for is drawn inside them, the sun stands where the hour puts it, in the south at noon, and the sky, the far lights and what glows by night follow it | the world is open |
 | Go to | puts the camera at `X Y Z` in metres, keeping where it looks, or at a pasted camera line; the camera's own line is shown below to copy | the world is open |
 | Selection | what a click selected, with its buttons, or why nothing is selected ([selecting a thing](#selecting-a-thing)); where the world states an edit store, the fields that move it and the button that deletes it ([moving and deleting a thing](#moving-and-deleting-a-thing)) | the world names what a pick meets |
 | Options | the title's choices at open: for GTA V the DLC pack the mount stops at, by the name `dlclist.xml` gives it, and the map as the story or as multiplayer has it, the story's where none is chosen. **Open the world with these** opens it again | the title states an option |
-| Streaming | instances in view and draws, models and textures on the device with their megabytes, what is waited for, and how many things placed with no model named and how many instance lists in range are not drawn | the world is open |
+| Streaming | instances in view and draws, models and textures on the device with their megabytes, what is waited for, and how many things placed with no model named and how many instance lists of the maps loaded are not laid out (prop lists, and a grass list that did not read) | the world is open |
 | Weather | the weather the world is looked at under, by the game's own word for it, or its number where a map names a weather no word is known for: a map placed for some weathers streams under them alone. A world opens on a clear day | the world states a weather gate |
 | Could not be read | each reason a map, a model or a texture gave nothing, with how many | something was not read |
 
@@ -189,7 +190,31 @@ it on the device, and lays out the instances of the last selection the camera se
   third of a right angle south of overhead, so that a wall is lit as the ground is; a face turned
   from it takes the look's ambient light. The frame is then exposed under a shoulder, because the
   game's colour maps are dark and made for a sun several times a surface's colour: asphalt and
-  roofs seen from height read as day, and white does not clip.
+  roofs seen from height read as day, and white does not clip. By night the sun lights nothing
+  and the ambient light keeps a floor, so that a shape is told from the sky.
+- **The sky** runs from the colour of its horizon to that of its zenith, with the sun's disc where
+  the sun stands by day. The colours are the install's own: the time cycle file of the weather
+  chosen, read at the hour, each colour squared and times its intensity as the file states it and
+  bent under white. ⚠ The game's sun rises at 6 h and sets at 20 h and this screen's at 6 h and
+  18 h, so the cycle is read at the hour of the game's day at which its sun stands alike: noon
+  here reads the game's 13 h, and 18 h its 20 h. ⚠ The horizon is the mean of the file's east and
+  west, so the sky is the same all the way round; there is no cloud, no star and no moon. An
+  install that holds no cycle of the weather takes a plain sky by the height of the sun.
+- **A far light** of a map that streams is drawn as a round point added over the frame, behind
+  whatever stands nearer: its colour by its intensity as its file states them, in the hours the
+  file lights it. It is drawn no smaller than a little over a pixel and dimmer the farther it
+  stands. ⚠ It lights no surface, and what the game makes of the intensity byte is not measured.
+- **A surface that glows** is drawn at its own colour whatever the sun and the hour's tint: a
+  material whose shader is one of the game's emissive ones, by the name its file states. One of
+  the shaders that glow by night alone is lit as any surface by day and glows once the sun is
+  under the horizon. ⚠ It gives no light to what stands beside it.
+- **Grass** is laid out from a map's grass lists: each list draws all its instances while the
+  camera is within the list's distance of the middle of its box, grown by half the box's diagonal,
+  each instance where the file's three shares of the box put it, in the file's colour, at a size
+  between the two numbers of the list's scale range by the instance's scale byte. ⚠ How the game
+  reads the scale byte, the ground normal and the shade byte of an instance is not measured: an
+  instance stands upright and unturned. A list whose archetype no model draws is counted with the
+  lists not laid out.
 - **Water** is the level's water file, `water.xml`: each rectangle at its height, and the half of
   one where the file cuts it, as one flat surface of one colour. A rectangle the file hides or
   leaves out is not drawn.
@@ -208,6 +233,9 @@ own `click X Y` at a place of the view selects as a person's click does, and `ke
 noon (a street, the city from height, open country, the coast, low over the sea and over a lake),
 and shoots and dumps each; its head says how it is run. It judges nothing: the shots are looked
 at. A dump also names the weather, the sheets of water and what is not drawn.
+`scripts/shots/gta5_world_hours.shots` shoots the city from height and the street at noon, at
+17.5 h and at midnight, then a lake and a field; a dump says how many far lights the camera sees
+of how many are held, and how many draws show their own colour unlit.
 `scripts/shots/gta5_world_pick.shots` stands at the street camera with the panel open, clicks two
 places of the view, and shoots and dumps each selection. `world shift DX DY DZ` moves what is
 selected by that many metres and `world delete` deletes it, both in the project a `project FILE`
@@ -222,26 +250,29 @@ head says how to make.
 
 ## What it does not do yet
 
-- **The game's own look.** No shader of the game runs: no shadow, sky, cloud, fog, emissive glow,
-  tint palette or normal map. The day is the plain one of `WorldLook::frame`, not the install's
-  time cycle, and the weather chosen changes what streams and nothing of the light.
+- **The game's own look.** No shader of the game runs: no shadow, cloud, star, moon, fog, tint
+  palette or normal map. The sun and the ambient light are the plain day's of `WorldLook::frame`;
+  the install's time cycle gives the colours of the sky alone, and the weather chosen changes
+  what streams and the sky and nothing of the light.
 - **Water as the game draws it.** The surface is flat, opaque and of one colour: no wave, no
   reflection, no depth, no foam at a shore, and a river that is a mesh of a map is drawn as that
   mesh. A pack's own water file (an island's) is not read.
-- **Lights and occluders.** A map's far lights and occluders are read and ride with its body, and
-  nothing lights or culls by them.
-- **Instance lists and stand-ins.** Grass and prop batches are not laid out, so fields and verges
-  are bare, and a thing placed whose model nothing names draws nothing; the panel counts both.
+- **Lights and occluders.** A far light is a point on the frame and lights no surface; the lights
+  a model carries (a street lamp's own) are not read; nothing culls by a map's occluders.
+- **Prop lists and stand-ins.** A map's prop lists are not laid out, and a thing placed whose
+  model nothing names draws nothing; the panel counts both. Grass does not bend, is not thinned
+  with distance, and is not placed where the game scatters it at run time over a surface.
 - **Interiors as rooms.** An interior's entities stream in within its distance and draw whole; no
   room or portal hides any.
 - **Textures of other formats.** A texture stored any other way (luminance alone, a wider or a
   floating format) is not read, and its surface is drawn grey; the panel counts them.
 - **Editing beyond a move, a turn, a scale and a deletion.** Nothing is added or copied, no arrow
   key nudges, the manipulator snaps to nothing, and an object of an interior is refused. No
-  outline, no selection of several things, and no selection of a grass or prop batch, which is
-  not laid out. ⚠ The tint multiplies a surface's colour, so it shows little on a dark surface.
+  outline, no selection of several things, and no selection of an instance of a grass list or
+  of a prop list. ⚠ The tint multiplies a surface's colour, so it shows little on a dark surface.
 - **Maps a script asks for.** A map held back until a script asks is not streamed and cannot be
   asked for from the screen ([what streams](#what-streams)).
-- **Light by night.** Nothing glows: a night frame is close to black, lit windows included.
+- **Light by night.** A night frame is lit by its far lights, by what glows and by the floor of
+  the ambient light: no lamp lights the street under it, and no window lights a wall.
 - **A memory budget of its own.** Models and textures are let go by the budgets the GTA VI world
   uses, the longest unused first.

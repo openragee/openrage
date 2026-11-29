@@ -1,6 +1,10 @@
 //! A map and an interior of GTA V as bodies of the contract: the nodes `world_forest` reads, a
 //! parent named by its map's row where the reader names it by the map's name, beside each node
 //! what it places, and what the map states beside its entities.
+//!
+//! ⚠ A map's grass lists are nodes after its entities: node `placed.len() + i` is the box of grass
+//! list `i`, which draws within the list's distance of the box's centre grown by half the box's
+//! diagonal, every instance at once.
 
 use std::any::Any;
 use std::sync::Arc;
@@ -12,10 +16,10 @@ use crate::MapData;
 use crate::WorldSource;
 use or_world::contract::{MapBody, MapReader, Worker, WorldError};
 use or_world::model::{
-    interior_key, signed_fade, AssetKey, Drawn, Draws, Index, Instance, Instances, InteriorPlaced,
-    Light, MapId, Moment, Occluders,
+    interior_key, signed_fade, skipped_of, AssetKey, Drawn, Draws, Index, Instance, Instances,
+    InteriorPlaced, Light, MapId, Moment, Occluders,
 };
-use or_world::streaming::{Node, ParentRef};
+use or_world::streaming::{Category, Extent, Kind, Level, Node, ParentRef};
 
 use crate::beside::{beside, Beside};
 use crate::index::{linked, map_of};
@@ -43,6 +47,27 @@ pub struct Body {
     pub beside: Beside,
     /// The guid of the instance that places it, for an interior.
     pub(crate) placed_by: Option<u32>,
+    /// The radius of the sphere about the model of each grass list of [`Beside::grass`], before an instance's scale.
+    grass_radius: Vec<f32>,
+}
+
+/// The node of the grass list `list`: its box, drawn within its distance of the box's centre grown by half the box's diagonal.
+fn grass_node(list: &crate::grass::GrassList) -> Node {
+    let radius = (list.max - list.min).length() / 2.0;
+    Node {
+        position: (list.min + list.max) / 2.0,
+        extent: Extent::Box(list.min, list.max),
+        lod_dist: list.lod_dist.max(0.0) + radius,
+        child_lod_dist: 0.0,
+        parent: None,
+        instance: None,
+        level: Level::OrphanHd,
+        kind: Kind::Grass,
+        category: Category::Other,
+        radius,
+        num_children: 0,
+        batch: false,
+    }
 }
 
 impl Body {
@@ -66,13 +91,16 @@ impl Body {
                 })
             })
             .collect();
+        let mut nodes = read.nodes;
+        nodes.extend(beside.grass.iter().map(grass_node));
         Self {
-            nodes: read.nodes,
+            nodes,
             placed: read.placed,
             interiors,
             unleveled: read.unleveled,
             links_lost: read.links_lost,
             bytes,
+            grass_radius: vec![0.0; beside.grass.len()],
             beside,
             placed_by: None,
         }
@@ -102,6 +130,9 @@ impl MapBody for Body {
     fn draws(&self, at: &Moment, out: &mut Vec<Draws>) {
         let (placed, hour) = (self.placed.iter(), at.hour_of_day());
         out.extend(placed.map(|placed| draws_of(&placed.what_at(hour), placed.archetype)));
+        // A grass list the body holds is one whose archetype a model draws.
+        let grass = self.beside.grass.iter();
+        out.extend(grass.map(|list| Draws::Model(AssetKey(u64::from(list.archetype)))));
     }
 
     fn lights(&self) -> &[Light] {
@@ -157,6 +188,39 @@ impl MapBody for Body {
                 fade: signed_fade(draw.fade, draw.yields),
                 words: &[placed.archetype, node.level as u32 | boxed],
             });
+        }
+        for list in drawn.lists {
+            let Some(at) = (list.node.1 as usize).checked_sub(self.placed.len()) else {
+                continue;
+            };
+            let (Some(grass), Some(radius)) =
+                (self.beside.grass.get(at), self.grass_radius.get(at))
+            else {
+                continue;
+            };
+            let skipped = skipped_of(drawn, list);
+            let fade = signed_fade(list.fade, list.yields);
+            for (instance, packed) in (0u32..).zip(&grass.instances) {
+                if skipped.contains(&instance) {
+                    continue;
+                }
+                let (t, scale) = grass.placed(packed);
+                out.push_tinted(
+                    Instance {
+                        node: list.node,
+                        model: AssetKey(u64::from(grass.archetype)),
+                        rows: [
+                            [scale, 0.0, 0.0, t.x],
+                            [0.0, scale, 0.0, t.y],
+                            [0.0, 0.0, scale, t.z],
+                        ],
+                        sphere: [t.x, t.y, t.z, radius * scale.abs()],
+                        fade,
+                        words: &[grass.archetype, Level::OrphanHd as u32],
+                    },
+                    crate::grass::tint(packed.colour),
+                );
+            }
         }
     }
 
@@ -264,13 +328,29 @@ impl Gta5World {
             .filter(|parent| parent.hash != of.hash)
             .and_then(|parent| self.tree_of(parent).ok());
         let parent = parent.as_ref().and_then(MapData::new);
-        let beside = beside(&data, parent.as_ref());
+        let mut beside = beside(&data, parent.as_ref());
+        // ⚠ A grass list whose archetype no model draws is counted with the lists not laid out, and is no node.
+        let stated = beside.grass.len();
+        let draws = |list: &crate::grass::GrassList| {
+            let what = read::what_of(&linked.world, list.archetype, false);
+            matches!(what, What::Model(_)) && list.archetype != 0
+        };
+        beside.grass.retain(draws);
+        beside.lists += (stated - beside.grass.len()) as u32;
+        let radius = |list: &crate::grass::GrassList| {
+            let span = linked.world.archetype(list.archetype).and_then(|a| a.span);
+            span.map_or(0.0, |(min, max)| (max - min).length() / 2.0)
+        };
+        let grass_radius: Vec<f32> = beside.grass.iter().map(radius).collect();
         // The reader names a map by the hash of its name, and the forest by its row.
         let key_of = |key: u64| {
             let hash = u32::try_from(key).ok()?;
             Some(linked.row_of(hash)?.key())
         };
-        Ok(Arc::new(Body::of(read, beside, key_of)))
+        Ok(Arc::new(Body {
+            grass_radius,
+            ..Body::of(read, beside, key_of)
+        }))
     }
 
     /// The file of `map` as its value tree, read from the archive that lists it.
@@ -283,4 +363,96 @@ impl Gta5World {
 /// The index GTA V's link made of `index`, for a caller that names a map by its hash.
 pub(crate) fn world_of(index: &Index) -> Result<&crate::WorldIndex, WorldError> {
     Ok(&linked(index)?.world)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::grass::{tests::batch, GrassList};
+    use glam::Vec3;
+    use or_world::streaming::ListDraw;
+
+    /// A body of no entity whose one grass list is `list`, its model a sphere of 2 m.
+    fn of_grass(list: GrassList) -> Body {
+        Body {
+            nodes: vec![grass_node(&list)],
+            placed: Vec::new(),
+            interiors: Vec::new(),
+            unleveled: 0,
+            links_lost: 0,
+            bytes: 0,
+            beside: Beside {
+                grass: vec![list],
+                ..Beside::default()
+            },
+            placed_by: None,
+            grass_radius: vec![2.0],
+        }
+    }
+
+    #[test]
+    fn a_grass_list_is_a_box_drawn_within_its_distance_and_lays_each_instance_it_states() {
+        let stated = [
+            ([0, 0, 0], [255, 255, 255], 0),
+            ([65535, 65535, 65535], [255, 0, 0], 255),
+            ([32768, 32768, 32768], [0, 0, 0], 51),
+        ];
+        let inst = batch("proc_grass", ([0.0, 0.0, 0.0], [60.0, 80.0, 0.0]), &stated);
+        let list = GrassList::read(&inst).expect("the list reads");
+        let body = of_grass(list.clone());
+        let [node] = body.nodes() else {
+            panic!("one list is one node");
+        };
+        // Its distance is the list's, from the middle of its box, grown by half the box's diagonal.
+        assert_eq!(node.extent, Extent::Box(list.min, list.max));
+        assert_eq!(node.position, Vec3::new(30.0, 40.0, 0.0));
+        assert_eq!((node.lod_dist, node.kind), (80.0 + 50.0, Kind::Grass));
+        let at = Moment::noon(0);
+        let mut draws = Vec::new();
+        body.draws(&at, &mut draws);
+        let model = AssetKey(u64::from(or_io::string_hash(b"proc_grass")));
+        assert_eq!(draws, [Draws::Model(model)]);
+
+        let lay = |lists: &[ListDraw], skipped: &[u32]| {
+            let mut out = Instances::of_width(WORDS);
+            let drawn = Drawn {
+                key: 7,
+                nodes: &[],
+                lists,
+                skipped,
+            };
+            body.lay(&drawn, &at, &mut out);
+            out
+        };
+        // A selection that draws no list of it, as one made past its distance does, lays nothing.
+        assert!(lay(&[], &[]).is_empty());
+        let whole = ListDraw {
+            node: (7, 0),
+            fade: 0.5,
+            yields: false,
+            skipped: 0..0,
+        };
+        let out = lay(std::slice::from_ref(&whole), &[]);
+        assert_eq!((out.len(), &out.models[..]), (stated.len(), &[model][..]));
+        assert_eq!(out.position(0), Some(Vec3::ZERO));
+        assert_eq!(out.position(1), Some(Vec3::new(60.0, 80.0, 0.0)));
+        // Each at the scale and the colour its file states, and all at the list's fade.
+        assert_eq!((out.rows[0][0][0], out.rows[1][2][2]), (0.5, 1.5));
+        assert_eq!((out.sphere[0][3], out.sphere[1][3]), (1.0, 3.0));
+        assert_eq!(out.tint, [[1.0; 3], [1.0, 0.0, 0.0], [0.0; 3]]);
+        assert_eq!(out.fade, [0.5; 3]);
+        assert_eq!(out.words.len(), stated.len() * WORDS);
+        // An instance the selection leaves out of the list is not laid.
+        let left_out = ListDraw {
+            skipped: 0..1,
+            ..whole
+        };
+        let out = lay(&[left_out], &[1]);
+        assert_eq!(out.len(), 2);
+        let middle = out.position(1).expect("the third instance");
+        assert!(
+            middle.distance(Vec3::new(30.0, 40.0, 0.0)) < 1e-2,
+            "{middle}"
+        );
+    }
 }

@@ -293,7 +293,7 @@ fn the_rules_of_the_kit_that_take_no_built_scene_hold_over_a_real_install() {
             eye: inside.map_or(near, |(eye, ..)| eye),
             instances: inside.map_or(0, |(_, inside, ..)| inside),
         },
-        // No map of GTA V lays out a list, so the rule of the lists is not asked.
+        // ⚠ The rule of the lists is not asked: nothing here states how many instances a grass list of the install lays.
         list: None,
         lit: Lit {
             eye: lit.0,

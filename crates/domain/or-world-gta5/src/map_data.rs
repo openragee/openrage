@@ -425,7 +425,12 @@ pub struct GrassBatch<'a> {
     inst: &'a MetaInstance,
 }
 
-impl GrassBatch<'_> {
+impl<'a> GrassBatch<'a> {
+    /// The list as its file's value tree holds it.
+    pub fn instance(&self) -> &'a MetaInstance {
+        self.inst
+    }
+
     pub fn archetype(&self) -> u32 {
         field::hash_at(self.inst, keys::ARCHETYPE_NAME).unwrap_or(0)
     }

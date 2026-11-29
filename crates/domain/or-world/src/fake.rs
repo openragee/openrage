@@ -1012,6 +1012,7 @@ fn cube(shared: &Shared) -> Mesh {
             normal: None,
             alpha: Alpha::Opaque,
             tint: [1.0; 4],
+            ..Surface::default()
         },
     }
 }

@@ -1,11 +1,12 @@
 //! What a map of GTA V states beside its entities, in the contract's terms: its far lights, its
 //! box occluders and its occlude models.
 //!
-//! ⚠ The instance lists of a map, its grass and its props, are counted and not laid out: `or_io`
-//! types no member of a map's `instancedData`, so what one instance of a list states is read by
-//! nothing in the tree.
+//! ⚠ The prop lists of a map are counted and not laid out: `or_io` types no member of one, so
+//! what an instance of a prop list states is read by nothing in the tree. Its grass lists are laid
+//! out by the body ([`crate::grass`]), and one that does not read is counted here with the props.
 
 use crate::field;
+use crate::grass::GrassList;
 use crate::keys;
 use crate::map_data::{DistantLodLight, LodLight};
 use crate::MapData;
@@ -41,8 +42,10 @@ pub struct Beside {
     pub lights_unread: u32,
     /// Occlude models the map states whose bytes are no points and triangles of them.
     pub occluders_unread: u32,
-    /// The instance lists the map states, its grass and its props, none of which is laid out.
+    /// The instance lists the map states that are not laid out: its prop lists, and each grass list that did not read.
     pub lists: u32,
+    /// The grass lists the map states that read, in the file's order.
+    pub grass: Vec<GrassList>,
 }
 
 impl Beside {
@@ -59,6 +62,7 @@ impl Beside {
                 std::mem::size_of::<OccluderBox>(),
             )
             + meshes.sum::<u64>()
+            + self.grass.iter().map(GrassList::bytes).sum::<u64>()
     }
 }
 
@@ -153,8 +157,13 @@ fn light_of(far: &LodLight, at: &DistantLodLight) -> Option<Light> {
 // map of far lights whose parent is absent states none, and the parent states none by itself.
 pub(crate) fn beside(map: &MapData<'_>, parent: Option<&MapData<'_>>) -> Beside {
     let root = map.instance();
+    let stated = map.grass_batches().count();
+    let grass: Vec<GrassList> = (map.grass_batches())
+        .filter_map(|batch| GrassList::read(batch.instance()))
+        .collect();
     let mut out = Beside {
-        lists: (map.grass_batches().count() + map.prop_batch_count()) as u32,
+        lists: (stated - grass.len() + map.prop_batch_count()) as u32,
+        grass,
         ..Beside::default()
     };
     (out.occluders.boxes).extend(field::structs_at(root, keys::BOX_OCCLUDERS).map(box_of));

@@ -4,14 +4,14 @@
 
 #![allow(dead_code)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use glam::Vec3;
 use or_world::contract::WorldInstall;
 use or_world::driver::Driver;
-use or_world::model::{is_interior_key, AssetKey, Index, MapId, Moment, Switched};
-use or_world::streaming::{NodeState, View};
+use or_world::model::{is_interior_key, AssetKey, Draws, Index, MapId, Moment, Switched};
+use or_world::streaming::{Extent, NodeState, View};
 use or_world_gta5::world_forest::{Model, NoModel};
 use or_world_gta5::WorldState;
 use or_world_gta5::{Gta5World, Linked, BOX, BOXED_UNDECLARED, BOXED_UNNAMED};
@@ -160,9 +160,29 @@ pub fn by_the_driver(
             false => NodeState::Ready,
         };
         let selected = driver.select(view, &at, &ready);
+        // ⚠ `WorldForest` lays out no grass list: the instances of a list, and a model that lists
+        // alone draw with, are the adapter's own and are left out of what the two are held to.
+        let lists: BTreeSet<_> = (selected.selection.lists.iter())
+            .map(|list| list.node)
+            .collect();
+        let (mut of_lists, mut of_entities) = (BTreeSet::new(), BTreeSet::new());
+        for (_, body) in &selected.bodies {
+            let mut told = Vec::new();
+            body.draws(&at, &mut told);
+            for (node, what) in body.nodes().iter().zip(told) {
+                let Draws::Model(model) = what else { continue };
+                match node.extent {
+                    Extent::Box(..) => of_lists.insert(model),
+                    Extent::Point => of_entities.insert(model),
+                };
+            }
+        }
         let of = &selected.instances;
         let mut rows = BTreeMap::new();
         for at in 0..of.len() {
+            if lists.contains(&of.node[at]) {
+                continue;
+            }
             let (key, entity) = of.node[at];
             let place = match is_interior_key(key) {
                 true => {
@@ -190,13 +210,10 @@ pub fn by_the_driver(
             assert!(rows.insert(place, row).is_none(), "{place:?} drawn twice");
         }
         seen.selections.push(rows);
-        seen.waiting.push(
-            selected
-                .waiting
-                .iter()
-                .map(|model| model.0 as u32)
-                .collect(),
-        );
+        let waited = (selected.waiting.iter())
+            .filter(|model| !of_lists.contains(model) || of_entities.contains(model));
+        seen.waiting
+            .push(waited.map(|model| model.0 as u32).collect());
     }
     seen
 }

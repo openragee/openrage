@@ -1,0 +1,59 @@
+# The GTA V World screen by the hour: the city from height and a street at noon, at dusk and at
+# midnight, then a lake and a field of the country at noon and at midnight. Each stop is settled,
+# then shot and dumped. It judges nothing: look at the shots. A dump says how many far lights the
+# camera sees and how many draws show their own colour unlit.
+#
+#   OPENRAGE_GTA5_EDITION=<legacy or enhanced> OPENRAGE_GTA5_INSTALL=<the install's folder> \
+#       OPENRAGE_CONFIG_DIR=<a scratch folder> just shots scripts/shots/gta5_world_hours.shots OUT
+#
+# The first run over an install takes its index, which reads every archive: several minutes.
+size 1600 900
+game ${OPENRAGE_GTA5_EDITION} ${OPENRAGE_GTA5_INSTALL}
+workspace World
+world clean on
+
+world hour 12
+world camera -150 -1700 420 0 -24 60
+world settle 1200
+shot height_noon
+world dump height_noon.json
+
+world hour 17.5
+world settle 1200
+shot height_dusk
+world dump height_dusk.json
+
+world hour 0
+world settle 1200
+shot height_midnight
+world dump height_midnight.json
+
+world camera 215 -900 34 20 -4 60
+world settle 1200
+shot street_midnight
+world dump street_midnight.json
+
+world hour 17.5
+world settle 1200
+shot street_dusk
+world dump street_dusk.json
+
+world hour 12
+world settle 1200
+shot street_noon
+world dump street_noon.json
+
+world camera 1300 4000 80 40 -15 60
+world settle 1200
+shot lake_noon
+world dump lake_noon.json
+
+world camera 2450 4950 62 200 -14 60
+world settle 1200
+shot field_noon
+world dump field_noon.json
+
+world hour 0
+world settle 1200
+shot field_midnight
+world dump field_midnight.json

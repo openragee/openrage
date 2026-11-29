@@ -261,6 +261,8 @@ pub struct ViewportRenderer {
     /// The way towards the key light of the plain modes, and its strength.
     key_light: (Vec3, f32),
     plain_exposure: f32,
+    /// The sky and the far lights of the plain pass, made when a caller first sets either.
+    pub(crate) plain: Option<crate::world::plain_sky::PlainExtras>,
     /// Whether the game's own sky is drawn where nothing else is, in place of the background colour.
     sky_background: bool,
     /// Whether the sun's shadow is cast and received by the game's passes.
@@ -718,6 +720,12 @@ impl ViewportRenderer {
             timer.begin(encoder);
         }
         let deferred = self.deferred_in(mode);
+        // ⚠ The plain pass's own sky and far lights: a frame of the game's passes draws neither.
+        let plain =
+            (self.plain.as_ref()).filter(|_| deferred.is_none() && mode != ShadingMode::Wireframe);
+        if let Some(plain) = plain {
+            plain.write(queue, view_proj, eye);
+        }
         if let Some((deferred, scene)) = deferred {
             self.render_deferred(encoder, queue, camera, aspect, deferred, scene);
         } else if let (ShadingMode::Shaded, Some(scene)) = (mode, &self.gta6_scene) {
@@ -770,6 +778,9 @@ impl ViewportRenderer {
                 multiview_mask: None,
             });
 
+            if let Some(plain) = plain {
+                plain.draw_sky(&mut pass, &self.bind_group);
+            }
             let depth_tested = self.line_count - self.lines_in_front;
             if let (Some(buffer), true) = (&self.line_buffer, depth_tested > 0) {
                 pass.set_pipeline(&self.pipeline);
@@ -782,6 +793,9 @@ impl ViewportRenderer {
             // The deferred frame has drawn the world into its G-buffer already, and a wireframe shows no surface
             if deferred.is_none() && mode != ShadingMode::Wireframe {
                 self.world.draw_forward(&mut pass, &self.bind_group);
+            }
+            if let Some(plain) = plain {
+                plain.draw_lights(&mut pass, &self.bind_group);
             }
 
             if let Some(game) = &self.game_particles {

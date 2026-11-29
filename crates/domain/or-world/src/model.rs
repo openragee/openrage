@@ -330,6 +330,8 @@ pub struct Instances {
     pub fade: Vec<f32>,
     /// The title's own words, a block of [`Self::width`] an instance.
     pub words: Vec<u32>,
+    /// What each instance's colour is multiplied by, linear: white but where its body states one.
+    pub tint: Vec<[f32; 3]>,
 }
 
 /// One instance, as a body lays it out.
@@ -379,6 +381,15 @@ impl Instances {
         self.sphere.push(instance.sphere);
         self.fade.push(instance.fade);
         self.words.extend_from_slice(instance.words);
+        self.tint.push([1.0; 3]);
+    }
+
+    /// Add one instance whose colour is multiplied by `tint`, linear: a list's instance as its file colours it.
+    pub fn push_tinted(&mut self, instance: Instance<'_>, tint: [f32; 3]) {
+        self.push(instance);
+        if let Some(last) = self.tint.last_mut() {
+            *last = tint;
+        }
     }
 
     /// The model that draws instance `at`.
@@ -475,6 +486,18 @@ pub enum Alpha {
     Blend,
 }
 
+/// Whether a surface gives light of its own, and when.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Glow {
+    /// It is lit as any surface is.
+    #[default]
+    None,
+    /// It shows its own colour whatever lights it, at every hour.
+    Always,
+    /// It shows its own colour by night, and is lit as any surface by day.
+    Night,
+}
+
 /// What the plain pass draws a mesh with where no program of the game does.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Surface {
@@ -483,6 +506,7 @@ pub struct Surface {
     pub alpha: Alpha,
     /// Linear red, green, blue and alpha its colour is multiplied by.
     pub tint: [f32; 4],
+    pub glow: Glow,
 }
 
 impl Default for Surface {
@@ -492,6 +516,7 @@ impl Default for Surface {
             normal: None,
             alpha: Alpha::Opaque,
             tint: [1.0; 4],
+            glow: Glow::None,
         }
     }
 }
@@ -584,6 +609,19 @@ pub struct FrameFacts {
     pub ambient: [f32; 3],
     pub exposure: f32,
     pub clear: [f32; 3],
+}
+
+/// The sky of a moment as the plain pass draws it: linear red, green and blue.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SkyFacts {
+    pub zenith: [f32; 3],
+    pub horizon: [f32; 3],
+    /// The colour of the sun's disc; black for none.
+    pub sun_disc: [f32; 3],
+    /// The disc's angular radius, in radians.
+    pub sun_radius: f32,
+    /// How far the lights of the night are on, 0 by day to 1 by night.
+    pub night: f32,
 }
 
 /// A corner of a level rectangle, by the compass.
@@ -813,6 +851,20 @@ mod tests {
         assert_eq!(instances.position(2), Some(at(5.0)));
         assert_eq!(instances.fade, [0.5, -0.5, 0.5]);
         assert_eq!((instances.len(), &instances.words[..]), (3, &[0, 1, 2][..]));
+        assert_eq!(instances.tint, [[1.0; 3]; 3]);
+        instances.push_tinted(
+            Instance {
+                node: (0, 3),
+                model: AssetKey(9),
+                rows: rows_at(at(6.0)),
+                sphere: [6.0, 2.0, 3.0, 1.0],
+                fade: 1.0,
+                words: &[3],
+            },
+            [0.2, 0.4, 0.6],
+        );
+        assert_eq!(instances.tint[3], [0.2, 0.4, 0.6]);
+        assert_eq!((instances.tint.len(), instances.len()), (4, 4));
     }
 
     #[test]

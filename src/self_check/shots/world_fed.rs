@@ -218,6 +218,7 @@ impl Shell {
             })
             .collect();
         let (weather, undrawn) = (session.weather(), session.undrawn());
+        let lit = self.bridge.world_feed_lit();
         let named = session
             .weathers()
             .into_iter()
@@ -228,6 +229,8 @@ impl Shell {
             "weather": named.map(|kind| kind.name),
             "water_sheets": sheets.map_or(0, |sheets| sheets.len()),
             "undrawn": { "stand_ins": undrawn.stand_ins, "lists": undrawn.lists },
+            "far_lights": { "seen": lit.0, "held": lit.1 },
+            "draws_that_glow": lit.2,
             "frame_ms_at_rest": frame_ms,
             "frame_ms_laid_out_again": relaid_ms,
             "waiting": { "maps": waiting.maps, "models": waiting.models, "textures": waiting.textures },

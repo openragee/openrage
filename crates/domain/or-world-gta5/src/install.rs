@@ -3,10 +3,12 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use crate::world_forest::streams_in;
 use crate::{WorldCollision, WorldSource};
 use glam::Vec3;
+use or_io::gta5::data::timecycle::Timecycle;
 use or_io::gta5::data::water::CWaterData;
 use or_title::MountedGame;
 use or_world::caps::{Capability, WorldCaps};
@@ -16,7 +18,9 @@ use or_world::contract::{
     WorldLook,
 };
 use or_world::kept::{Input, Inputs, Stamp};
-use or_world::model::{Corner, Feed, FrameFacts, Gate, Index, Moment, SwitchId, WaterQuad};
+use or_world::model::{
+    Corner, Feed, FrameFacts, Gate, Index, Moment, SkyFacts, SwitchId, WaterQuad,
+};
 use or_world::policy::StreamPolicy;
 use or_world::sentence;
 use or_world::slots::{Extras, SwitchKind, WeatherKind};
@@ -36,6 +40,12 @@ const FIRST_WEATHER: &str = "CLEAR";
 const DAY_EXPOSURE: f32 = 1.6;
 /// How far south of overhead the sun stands at noon, in radians: a level sun at noon lights no wall.
 const NOON_TILT: f32 = 0.6;
+/// The ambient light of the plain day with the sun at the horizon or under it, and what a sun overhead adds to it.
+const AMBIENT: (f32, f32) = (0.05, 0.25);
+/// The ambient light a night is lit by at the least, so that a shape is told from the sky by moonlight.
+const NIGHT_AMBIENT: f32 = 0.1;
+/// The share of the luminance of the sky's horizon the ambient light is at the least: a bright sky lights what the sun has left.
+const SKY_AMBIENT: f32 = 0.3;
 
 /// The way towards the sun at `hour`: it rises in the east (+X), stands in the south at noon and sets in the west.
 pub(crate) fn sun_at(hour: f32) -> Vec3 {
@@ -72,6 +82,8 @@ pub(crate) fn water_of(file: &CWaterData) -> Vec<WaterQuad> {
 pub struct Gta5World {
     pub(crate) source: Source,
     pub(crate) policy: StreamPolicy,
+    /// The install's time cycle, read when a sky is first asked for.
+    cycles: OnceLock<Timecycle>,
 }
 
 impl Gta5World {
@@ -86,7 +98,17 @@ impl Gta5World {
                 streams_in,
                 ..StreamPolicy::default()
             },
+            cycles: OnceLock::new(),
         }
+    }
+
+    /// The sky at `at`: the colours the install's time cycle states for the hour and the weather, the plain sky where it holds no cycle of that weather.
+    fn sky_at(&self, at: &Moment) -> SkyFacts {
+        let cycles =
+            (self.cycles).get_or_init(|| or_title::load_timecycle(&self.source.game.vfs).timecycle);
+        let weather = u32::try_from(at.weather).ok();
+        let weather = weather.and_then(crate::state::weather_name);
+        crate::sky::at(cycles, weather, at.hour, sun_at(at.hour))
     }
 
     /// The mount the world reads through.
@@ -149,16 +171,27 @@ impl WorldLook for Gta5World {
 
     // ⚠ The plain day and no more: the sun in the south at noon and at the horizon at 6 h and 18 h.
     // What GTA V's own cycle states of a frame is its programs', which are fed by name.
+    // The ambient light keeps a floor by night, and the frame is cleared to the horizon of the sky.
     fn frame(&self, at: &Moment, _out: &mut dyn Feed) -> FrameFacts {
         let turn = (at.hour.rem_euclid(24.0) - 12.0) / 24.0 * std::f32::consts::TAU;
         let day = turn.cos().max(0.0);
+        let sky = self.sky_at(at);
+        let [r, g, b] = sky.horizon;
+        let lit_by_sky = SKY_AMBIENT * (0.2126 * r + 0.7152 * g + 0.0722 * b);
+        let ambient = (AMBIENT.0 + AMBIENT.1 * day)
+            .max(NIGHT_AMBIENT * sky.night)
+            .max(lit_by_sky);
         FrameFacts {
             sun: sun_at(at.hour),
             key: [day; 3],
-            ambient: [0.05 + 0.25 * day; 3],
+            ambient: [ambient; 3],
             exposure: DAY_EXPOSURE,
-            clear: [0.1 * day, 0.2 * day, 0.4 * day],
+            clear: sky.horizon,
         }
+    }
+
+    fn sky(&self, at: &Moment) -> Option<SkyFacts> {
+        Some(self.sky_at(at))
     }
 }
 

@@ -591,6 +591,7 @@ fn columns(fixture: &Fixture, scratch: &Path) -> Held {
             of.rows.len(),
             of.sphere.len(),
             of.fade.len(),
+            of.tint.len(),
         ];
         if lengths.iter().any(|len| *len != count) {
             return Err(format!(
@@ -1042,6 +1043,20 @@ fn frame(fixture: &Fixture, scratch: &Path) -> Held {
         let lit = (colours.iter().flatten()).all(|part| part.is_finite() && *part >= 0.0);
         let towards = (facts.sun.length() - 1.0).abs() <= 1e-3;
         let exposed = facts.exposure.is_finite() && facts.exposure > 0.0;
+        // A sky is stated or not, and one stated is of colours a pass can draw.
+        let sky = look.sky(&at).is_none_or(|sky| {
+            let colours = [sky.zenith, sky.horizon, sky.sun_disc];
+            (colours.iter().flatten()).all(|part| part.is_finite() && *part >= 0.0)
+                && sky.sun_radius.is_finite()
+                && sky.sun_radius >= 0.0
+                && (0.0..=1.0).contains(&sky.night)
+        });
+        if !sky {
+            return Err(format!(
+                "at {hour} h the sky is {:?}: a colour is to be a number not below nought, the disc's radius too, and the night from 0 to 1",
+                look.sky(&at)
+            ));
+        }
         if !(towards && lit && exposed && fed.0) {
             return Err(format!(
                 "at {hour} h the frame is {facts:?}, and every value fed by name is a number: {}; the sun is to be a unit vector, a colour a number not below nought and the exposure above nought",

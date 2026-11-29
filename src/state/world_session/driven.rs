@@ -25,8 +25,8 @@ use or_world::contract::{
 use or_world::driver::Driver;
 use or_world::kept;
 use or_world::model::{
-    AssetKey, Feed, FeedName, FrameFacts, Instances, MapId, Moment, Switched, Texture, TextureAsk,
-    WaterQuad,
+    AssetKey, Feed, FeedName, FrameFacts, Instances, Light, MapId, Moment, SkyFacts, Switched,
+    Texture, TextureAsk, WaterQuad,
 };
 use or_world::pick::{self, Ray, Shape, Shaped};
 use or_world::pool::Pool;
@@ -36,7 +36,9 @@ use or_world::slots::{OptionKind, WeatherKind};
 use or_world::streaming::{NodeId, NodeState};
 
 mod counted;
+mod lit;
 
+use self::lit::{Gathered, Handed};
 use super::mesh::{arrived, ArrivedModel};
 use super::{
     Kind, Opened, Picking, Reason, Selection, Standing, Undrawn, Unread, Waiting, WorldFeed,
@@ -165,6 +167,7 @@ struct State {
     waiting: Waiting,
     unread: Vec<Unread>,
     facts: FrameFacts,
+    handed: Handed,
 }
 
 struct Shared {
@@ -220,6 +223,7 @@ pub struct DrivenSession {
     waiting: Waiting,
     unread: Vec<Unread>,
     facts: FrameFacts,
+    handed: Handed,
     selection: Option<Arc<Selection>>,
     picking: Picking,
     pick_open: bool,
@@ -280,6 +284,7 @@ impl DrivenSession {
                 waiting: Waiting::default(),
                 unread: Vec::new(),
                 facts: no_facts(),
+                handed: Handed::default(),
             }),
             woken: Condvar::new(),
             cancel: Cancel::new(),
@@ -309,6 +314,7 @@ impl DrivenSession {
             waiting: Waiting::default(),
             unread: Vec::new(),
             facts: no_facts(),
+            handed: Handed::default(),
             selection: None,
             picking: Picking::Nothing,
             pick_open: false,
@@ -391,6 +397,7 @@ impl WorldSession for DrivenSession {
         self.waiting = state.waiting;
         self.unread.clone_from(&state.unread);
         self.facts = state.facts;
+        self.handed.take(&state.handed);
         self.selection.clone_from(&state.selection);
         self.picking.clone_from(&state.picking);
         self.pick_open = state.pick_open;
@@ -548,6 +555,14 @@ impl WorldFeed for DrivenSession {
 
     fn water(&self) -> Option<Arc<[WaterQuad]>> {
         self.water.clone()
+    }
+
+    fn sky(&self) -> Option<SkyFacts> {
+        self.handed.sky
+    }
+
+    fn lights(&self) -> Option<(u64, Arc<[Light]>)> {
+        Some(self.handed.lights.clone())
     }
 
     fn picked_node(&self) -> Option<NodeId> {
@@ -772,6 +787,7 @@ fn run(
     let (mut version, mut last) = (0u64, None::<Instances>);
     let mut undrawn = Undrawn::default();
     let mut laid = Laid::default();
+    let mut gathered = Gathered::default();
     // What is picked and is to be said again once a selection draws it.
     let mut again: Option<(pick::Picked, u32)> = None;
     loop {
@@ -989,6 +1005,8 @@ fn run(
             textures: texture_asks.len(),
         };
         let facts = install.look().frame(&moment, &mut Unfed);
+        let sky = install.look().sky(&moment);
+        let lights = gathered.of(&selected.bodies, &moment);
         let busy = waiting.any() || selected.fading || changed || again.is_some();
         let mut state = shared.state();
         if changed {
@@ -1004,6 +1022,10 @@ fn run(
         state.models.extend(arrived_models);
         state.textures.extend(arrived_textures);
         (state.waiting, state.facts, state.undrawn) = (waiting, facts, undrawn);
+        state.handed.sky = sky;
+        if let Some(lights) = lights {
+            state.handed.lights = lights;
+        }
         state.unread = refusals.counted();
         let turn = match busy {
             true => TURN.0,

@@ -18886,3 +18886,18 @@ msgid "{count} map of the game is now a map of this project"
 msgid_plural "{count} maps of the game are now maps of this project"
 msgstr[0] "{count} mapa del juego es ahora un mapa de este proyecto"
 msgstr[1] "{count} mapas del juego son ahora mapas de este proyecto"
+
+msgid "OpenRage's mod loader is not installed. Install it to play with the mods in this build's mods folder, without changing the game's archives."
+msgstr "El cargador de mods de OpenRage no está instalado. Instálalo para jugar con los mods de la carpeta mods de esta compilación, sin cambiar los archivos comprimidos del juego."
+
+msgid "A different version of OpenRage's mod loader is installed. Install the one that came with this OpenRage."
+msgstr "Hay instalada otra versión del cargador de mods de OpenRage. Instala la que venía con este OpenRage."
+
+msgid "The mod loader is in use: close the game, then install it again"
+msgstr "El cargador de mods está en uso: cierra el juego y vuelve a instalarlo"
+
+msgid "The mod loader was not installed: {why}"
+msgstr "El cargador de mods no se instaló: {why}"
+
+msgid "The mod loader is installed in {folder}"
+msgstr "El cargador de mods está instalado en {folder}"

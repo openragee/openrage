@@ -127,6 +127,17 @@ pub(crate) fn draw_files_view(
                 crate::ui::panels::adopt_banner::draw(ui, state, &offer)
             });
     }
+    if let Some(offer) = state.loader_offer(doc) {
+        egui::Panel::top(id.with("loader_banner"))
+            .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 4)))
+            .show_inside(ui, |ui| {
+                crate::ui::panels::loader_banner::draw(ui, state, offer)
+            });
+    }
+    if state.front_door.loader.is_reading() {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(100));
+    }
     egui::Panel::top(id.with("files_view_bar"))
         .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(6, 4)))
         .show_inside(ui, |ui| bar(ui, state, &listing));

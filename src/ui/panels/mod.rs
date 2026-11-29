@@ -22,6 +22,7 @@ pub mod history;
 pub mod import_report;
 pub mod inspector;
 pub mod jobs;
+pub mod loader_banner;
 pub mod log;
 pub mod maps;
 pub mod menu;

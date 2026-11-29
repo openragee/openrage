@@ -296,23 +296,17 @@ impl AppState {
         }
     }
 
-    /// Lay what the session of the pack in `folder` holds of each source `operations` name over the world the World screen shows, where one is open: an edit, an Undo or a Redo of the Map workspace changed them.
+    /// Lay what the session of the pack in `folder` holds of each source `operations` name over the world the World screen shows, where one is open: an edit, an Undo or a Redo of the Map workspace changed them. Why a map among them no longer saves as a map file, where one does not: nothing of that map is laid.
     pub(super) fn lay_the_map_session_over_the_world(
         &mut self,
         folder: &Path,
         operations: &[Operation],
-    ) {
-        let Some((install, index)) = self.world.session().and_then(|session| session.opened())
-        else {
-            return;
-        };
-        let Ok(world) = World::of(&*install, &index) else {
-            return;
-        };
+    ) -> Option<String> {
+        let (install, index) = self.world.session().and_then(|session| session.opened())?;
+        let world = World::of(&*install, &index).ok()?;
         let maps = &mut self.workbench.maps;
-        let Ok(open) = maps.sessions.open(folder) else {
-            return;
-        };
+        let open = maps.sessions.open(folder).ok()?;
+        let mut unsaved = None;
         let mut sources: Vec<&str> = operations.iter().map(Operation::source).collect();
         sources.sort_unstable();
         sources.dedup();
@@ -322,12 +316,14 @@ impl AppState {
                 Ok(shown) => bodies.push(laid(shown)),
                 // A source of the project that is no map of the install has no place in its world.
                 Err(why) => {
-                    tracing::debug!(source, %why, "a map source is not laid over the world")
+                    tracing::debug!(source, %why, "a map source is not laid over the world");
+                    unsaved = unsaved.or_else(|| store::unsaved(&mut open.session, source));
                 }
             }
         }
         if !bodies.is_empty() {
             self.show_in_the_world(bodies, true);
         }
+        unsaved
     }
 }

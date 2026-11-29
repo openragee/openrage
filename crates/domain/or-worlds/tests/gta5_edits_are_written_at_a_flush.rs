@@ -21,6 +21,16 @@ fn an_object_added_to_the_projects_own_map_ships_in_a_build_for_a_fivem_server()
 }
 
 #[test]
+fn an_add_is_refused_outside_a_map_of_the_projects_own_and_a_guid_given_again_is_stated_once() {
+    flushed::an_add_is_refused_outside_a_map_of_the_projects_own_and_a_guid_given_again_is_stated_once();
+}
+
+#[test]
+fn an_object_taken_out_of_the_projects_own_map_is_put_back_by_the_inverse_and_written() {
+    flushed::an_object_taken_out_of_the_projects_own_map_is_put_back_by_the_inverse_and_written();
+}
+
+#[test]
 fn a_delete_with_its_chain_and_its_inverse_leave_the_sources_as_imported() {
     flushed::a_delete_with_its_chain_and_its_inverse_leave_the_sources_as_imported();
 }

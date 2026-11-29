@@ -1001,8 +1001,9 @@ fn a_map_stated_under_a_rows_name_or_id_is_not_streamed_and_one_with_no_body_say
     let unread: Vec<MapId> = streamed.unread.iter().map(|(map, _)| *map).collect();
     assert_eq!(unread, [MapId(bodiless)]);
     assert!(streamed.waiting.is_empty(), "no reader is waited for");
-    // The row the session's first map was stated under keeps the install's body.
-    assert!(driver
-        .placing(MapId(a_row))
-        .is_none_or(|held| !Arc::ptr_eq(held, &body) || MapId(a_row) == near));
+    // None of the three refused is a map of the session's own to the driver, and the row an id was taken of stays the index's.
+    for refused in [named_as_a_row, a_row, twice] {
+        assert!(driver.own(MapId(refused)).is_none(), "{refused}");
+    }
+    assert!(driver.own(MapId(bodiless)).is_some() && driver.own(MapId(parent)).is_some());
 }

@@ -120,7 +120,12 @@ impl AppState {
         if !self.workbench.maps.world_add.pending() {
             return;
         }
-        let Some(probed) = self.world.session().and_then(|session| session.probed()) else {
+        let Some(session) = self.world.session() else {
+            // The world that was asked is gone, and no other answers for it.
+            self.workbench.maps.world_add.pending = None;
+            return;
+        };
+        let Some(probed) = session.probed() else {
             return;
         };
         let Some(model) = self.workbench.maps.world_add.pending.take() else {

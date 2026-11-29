@@ -18,10 +18,12 @@ use or_world::streaming::NodeState;
 
 use super::driven::{DrivenSession, OwnedKeys};
 use super::{
-    gta6, ray_through, Kind, Picking, Reason, Selection, Standing, WorldKey, WorldSession,
+    gta6, ray_through, Kind, Picking, Probed, ProbedBy, Reason, Selection, Standing, WorldKey,
+    WorldSession,
 };
 use crate::state::prefs::{Game, Prefs};
 use crate::state::AppState;
+use or_world::pick::Ray;
 
 /// How long a test waits for a session's threads before it fails.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -751,4 +753,44 @@ fn a_click_is_answered_on_the_sessions_thread_with_the_entity_that_stands_under_
         assert_eq!(answered(&mut session), Picking::Nothing);
         std::thread::sleep(Duration::from_millis(15));
     }
+}
+
+/// What the session answers a probe along `along` from `origin`, falling back `ahead` metres along it.
+fn probed_along(session: &mut DrivenSession, origin: Vec3, along: Vec3, ahead: f32) -> Probed {
+    let ray = Ray::along(origin, along).expect("a ray");
+    session.probe(ray, ahead);
+    let started = Instant::now();
+    loop {
+        session.poll();
+        if let Some(probed) = session.probed() {
+            return probed;
+        }
+        assert!(started.elapsed() < PATIENCE, "a probe was not answered");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_probe_that_meets_nothing_drawn_comes_to_the_ground_under_the_point_ahead_else_to_that_point() {
+    let (mut session, _scratch) = over(FakeTitle::new(), "fake-install");
+    at_rest(&mut session, fake::NOWHERE, &mut Device::default());
+    // The fake's ground is the plane of nought, wherever it is asked within the probe's reach.
+    let low = fake::NOWHERE + Vec3::new(0.0, 0.0, 20.0);
+    let along = Vec3::new(3.0, 4.0, 0.0);
+    let ahead = low + along.normalize() * 10.0;
+    let probed = probed_along(&mut session, low, along, 10.0);
+    assert_eq!(probed.by, ProbedBy::Ground);
+    assert!(probed.at.distance(Vec3::new(ahead.x, ahead.y, 0.0)) < 1e-2);
+    // An answer is given once.
+    assert_eq!(session.probed(), None);
+
+    // Higher than a probe looks down, no ground answers and the point ahead stands.
+    let high = fake::NOWHERE + Vec3::new(0.0, 0.0, 5000.0);
+    let ahead = high + along.normalize() * 25.0;
+    let probed = probed_along(&mut session, high, along, 25.0);
+    assert_eq!(probed.by, ProbedBy::Ahead);
+    assert!(probed.at.distance(ahead) < 1e-2, "{}", probed.at);
+    // A probe is no click: nothing is selected and none is waited for.
+    assert_eq!(session.picking(), Picking::Nothing);
+    assert!(!session.pick_pending());
 }

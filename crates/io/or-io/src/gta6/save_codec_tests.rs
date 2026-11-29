@@ -154,7 +154,7 @@ fn the_format_round_trips_small_inputs() {
     for unique in [15usize, 19, 270, 525] {
         let mut data: Vec<u8> = (0..unique).map(|i| (i * 37 % 251) as u8).collect();
         data.extend(std::iter::repeat_n(b'a', 4 + 15 + 1));
-        data.extend_from_slice(&data[..unique].to_vec());
+        data.extend_from_within(..unique);
         data.extend(std::iter::repeat_n(b'b', 4 + 270 + 1));
         data.extend_from_slice(b"0123456789abcdef");
         let stream = lz4_compress(&data);

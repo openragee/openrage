@@ -18893,6 +18893,9 @@ msgstr "OpenRage의 모드 로더가 설치되어 있지 않습니다. 설치하
 msgid "A different version of OpenRage's mod loader is installed. Install the one that came with this OpenRage."
 msgstr "OpenRage 모드 로더의 다른 버전이 설치되어 있습니다. 이 OpenRage와 함께 제공된 것을 설치하십시오."
 
+msgid "Detected: {emulators}."
+msgstr "감지됨: {emulators}."
+
 msgid "The mod loader is in use: close the game, then install it again"
 msgstr "모드 로더가 사용 중입니다. 게임을 닫은 다음 다시 설치하십시오"
 

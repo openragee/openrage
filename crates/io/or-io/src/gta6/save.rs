@@ -398,6 +398,9 @@ pub struct Jsav {
     pub script: Vec<Block>,
     /// The text after the last block, without the zero padding.
     tail: Vec<u8>,
+    /// Whether the text ends in at least one zero: the game always writes one, adding 16 to a
+    /// text that ends on a 16-byte boundary.
+    terminated: bool,
 }
 
 impl Jsav {
@@ -453,16 +456,17 @@ impl Jsav {
             .rposition(|b| *b != 0)
             .map_or(0, |last| last + 1)];
         // The padding is checked, not kept: a save states none, so a writer can only compute it.
-        if bytes.len() != align16(at + tail.len()) {
-            return Err(SaveError::Padding {
-                at: at + tail.len(),
-            });
+        let text_end = at + tail.len();
+        let terminated = bytes.len() > text_end;
+        if bytes.len() != padded_end(text_end, terminated) {
+            return Err(SaveError::Padding { at: text_end });
         }
         let script = blocks.split_off(code);
         Ok(Self {
             code: blocks,
             script,
             tail: tail.to_vec(),
+            terminated,
         })
     }
 
@@ -502,9 +506,15 @@ impl Jsav {
             out.extend_from_slice(block.text.as_bytes());
         }
         out.extend_from_slice(&self.tail);
-        out.resize(align16(out.len()), 0);
+        out.resize(padded_end(out.len(), self.terminated), 0);
         Ok(out)
     }
+}
+
+/// Where a story save's zero padding after a text ending at `end` ends: the next 16-byte boundary,
+/// past at least one zero when the text is `terminated`.
+fn padded_end(end: usize, terminated: bool) -> usize {
+    align16(end + usize::from(terminated))
 }
 
 /// Refuse `bytes[from..to]` unless it is there and all zero.

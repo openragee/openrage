@@ -62,7 +62,7 @@ fn a_real_story_save_opens_and_saves_back_with_a_valid_tag() {
     let story = StorySave::open(&file0, &cipher).expect("the story save opens, its tag verified");
     let jsav = story.jsav.save().expect("the JSAV saves");
     // The header the game wrote restates the sizes the writer computes for it.
-    assert_eq!(story.header().size as usize, jsav.len());
+    assert_eq!(story.header().size as usize, ASAV_HEADER + jsav.len());
     assert_eq!(story.header().size_again as usize, file0.len());
 
     let written = story.save(&cipher).expect("the story save writes");
@@ -74,6 +74,7 @@ fn a_real_story_save_opens_and_saves_back_with_a_valid_tag() {
         "the JSAV bytes survive"
     );
     assert_eq!(again.header().size_again as usize, written.len());
+    assert_eq!(again.header().size as usize, ASAV_HEADER + jsav.len());
     // Only the stream's size, the checksum and the file's end are restated in the header.
     for at in (0..ASAV_HEADER).filter(|at| ![0x18, 0x160, 0x168].contains(&(at & !3))) {
         assert_eq!(written[at], file0[at], "header byte {at:#X}");

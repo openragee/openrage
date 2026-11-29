@@ -279,13 +279,13 @@ fn sha256_resume(mut state: [u32; 8], message: &[u8]) -> [u8; 32] {
     padded.push(0x80);
     padded.resize((padded.len() + 8).next_multiple_of(64) - 8, 0);
     padded.extend_from_slice(&bits.to_be_bytes());
-    let blocks: Vec<_> = (padded.chunks_exact(64))
-        .map(GenericArray::clone_from_slice)
+    let blocks: Vec<_> = (padded.as_chunks::<64>().0.iter())
+        .map(|block| GenericArray::clone_from_slice(block))
         .collect();
     sha2::compress256(&mut state, &blocks);
     let mut digest = [0u8; 32];
-    for (out, word) in digest.chunks_exact_mut(4).zip(state) {
-        out.copy_from_slice(&word.to_be_bytes());
+    for (out, word) in digest.as_chunks_mut::<4>().0.iter_mut().zip(state) {
+        *out = word.to_be_bytes();
     }
     digest
 }
@@ -349,7 +349,8 @@ impl StorySave {
         let mut put =
             |at: usize, value: u32| head[at..at + 4].copy_from_slice(&value.to_le_bytes());
         put(0x18, word(ASAV_HEADER + stream)?);
-        put(0x1C, word(jsav.len())?);
+        // The game states the unpacked size as the end it would have after the header, as at 0x18.
+        put(0x1C, word(ASAV_HEADER + jsav.len())?);
         put(0x168, word(ASAV_HEADER + body.len() + MAC)?);
         let checksum = asav_checksum(&head);
         head[0x160..0x164].copy_from_slice(&checksum.to_le_bytes());
@@ -434,7 +435,7 @@ pub fn story_meta(meta: &[u8], file0: &[u8]) -> Result<Vec<u8>, CodecError> {
     put(0x08, rage_joaat_signed(file0, 0));
     put(0x1C, header.stored_size);
     // The game refuses a file `1` whose unpacked size is stale.
-    put(0x20, word(ASAV_HEADER + header.size as usize)?);
+    put(0x20, header.size);
     let checksum = meta_checksum(out[..META].try_into().expect("META bytes"));
     out[0x0C..0x10].copy_from_slice(&checksum.to_le_bytes());
     Ok(out)

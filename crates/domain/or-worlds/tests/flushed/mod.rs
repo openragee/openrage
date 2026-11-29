@@ -347,8 +347,7 @@ pub fn an_add_is_refused_outside_a_map_of_the_projects_own_and_a_guid_given_agai
 }
 
 /// An object taken out of the project's own map is put back by the inverse of the deletion, drawn again and written: one built there, and one that is a copy of another.
-// ⚠ With no schema snapshot installed: the suite that installs one states what is refused there.
-#[allow(dead_code)]
+// ⚠ Each of the two suites that share this module runs it: with a snapshot installed the inverse was once refused.
 pub fn an_object_taken_out_of_the_projects_own_map_is_put_back_by_the_inverse_and_written() {
     use or_io::decl::File;
     use or_maps::operation::{At, PoseData};
@@ -407,14 +406,14 @@ pub fn an_object_taken_out_of_the_projects_own_map_is_put_back_by_the_inverse_an
     );
 }
 
-/// With a schema snapshot installed, the inverse of a deletion in the project's own map is refused, and whole: the map made from nothing states no class that holds every member the record put back was read with, so it would not save, and the session is left holding the map as the deletion left it, which still saves.
-// ⚠ A limit and no wish: the record an inverse carries is laid out by the installed snapshot's class, and a file made from nothing by the narrower one this tree declares.
-// The suite that installs a snapshot runs it.
-#[allow(dead_code)]
-pub fn the_inverse_of_a_deletion_that_would_not_save_is_refused_and_leaves_the_map_as_it_stood() {
+/// An inverse whose record holds a member that the class of an entity lacks in a map made from nothing is refused, and whole: the map would not save, so the session is left holding it as the deletion left it; and the inverse as the deletion made it, whose record holds no such member whatever snapshot is installed, puts the object back.
+// ⚠ Each of the two suites that share this module runs it: with a snapshot installed the record of a deletion was once laid out by the snapshot's class, with the member this test puts in by hand.
+pub fn an_inverse_whose_record_the_projects_own_map_cannot_hold_is_refused_whole_and_the_deletions_own_puts_the_object_back(
+) {
     use or_io::decl::File;
-    use or_maps::operation::PoseData;
-    use or_world::contract::EditError;
+    use or_io::meta::Value;
+    use or_maps::operation::{Operation, PoseData};
+    use or_world::contract::{EditError, Envelope};
 
     let (_fixture, _scratch, folder, mut session) = opened();
     let own = Address(OWN_SOURCE.to_owned());
@@ -439,17 +438,55 @@ pub fn the_inverse_of_a_deletion_that_would_not_save_is_refused_and_leaves_the_m
     };
     let gone = store::delete(&at, archetype, session.guard(&own));
     let gone = session.apply(&gone).expect("the object goes");
-    let stood = session.guard(&own);
-    let Err(EditError::Refused(why)) = session.apply(&gone.inverse) else {
-        panic!("the inverse applied: the limit this test states is gone, and the test with it");
+
+    let mut listed: serde_json::Value =
+        serde_json::from_slice(&gone.inverse.body).expect("an inverse is a list of operations");
+    let mut operations: Vec<Operation> =
+        serde_json::from_value(listed["operations"].take()).expect("the operations of the list");
+    let mut wider = 0;
+    for operation in &mut operations {
+        let records: Vec<&mut or_maps::operation::Record> = match operation {
+            Operation::InsertEntity { record, .. } => vec![record],
+            Operation::InsertEntities { entities, .. } => {
+                entities.iter_mut().map(|put| &mut put.record).collect()
+            }
+            _ => Vec::new(),
+        };
+        for record in records {
+            let (Value::Pointer(Some(entity)) | Value::Struct(entity)) = &mut record.0 else {
+                panic!("a record is a struct");
+            };
+            let named = |(name, _): &(String, Value)| name.as_str() == "lodLevel";
+            let stated = entity.fields.iter().any(named);
+            assert!(!stated, "the record of a deletion states `lodLevel`");
+            entity.set("lodLevel", Value::UInt(0));
+            wider += 1;
+        }
+    }
+    assert_eq!(wider, 1);
+    listed["operations"] = serde_json::to_value(&operations).expect("operations have a JSON");
+    let wider = Envelope {
+        kind: gone.inverse.kind,
+        at: gone.inverse.at.clone(),
+        body: serde_json::to_vec(&listed)
+            .expect("a list has a JSON")
+            .into(),
+    };
+    let Err(EditError::Refused(why)) = session.apply(&wider) else {
+        panic!("a record the map cannot hold was put into it");
     };
     assert!(why.contains("the save would drop it"), "{why}");
-    assert_eq!(session.guard(&own), stood, "the refusal left an edit");
-    let drawn = session.body(maps[0]).map(|body| body.nodes().len());
-    assert_eq!(drawn, Some(1));
+    let drawn = |session: &dyn EditSession| session.body(maps[0]).map(|body| body.nodes().len());
+    assert_eq!(drawn(&*session), Some(1));
+
+    // ⚠ Under the guard the deletion left, which an edit the refusal left behind would have made stale.
+    session
+        .apply(&gone.inverse)
+        .expect("the inverse puts it back");
+    assert_eq!(drawn(&*session), Some(2));
     session.flush().expect("the store flushes");
     let source = folder.join("maps").join(OWN_SOURCE);
     let bytes = or_maps::facts::cooked(&source).expect("the source cooks");
     let written = or_io::meta::typed::CMapData::from_bytes(&bytes).expect("to a map");
-    assert_eq!(written.entities.len(), 1);
+    assert_eq!(written.entities.len(), 2);
 }

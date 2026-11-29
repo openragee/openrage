@@ -1901,3 +1901,64 @@ fn the_archetype_of_a_type_file_built_from_nothing_is_taken_out_whatever_the_sna
         "the snapshot's later member is not stated"
     );
 }
+
+/// A record built here and read out of no save, as the copy an undo of a deletion puts back, states the members its class is
+/// declared with and none the installed snapshot adds, so the map and the type file made from nothing that held it take it back.
+#[test]
+fn a_record_built_here_goes_out_of_a_file_made_from_nothing_and_back_whatever_the_snapshot_declares(
+) {
+    assert!(snapshot());
+    let record_of = |value: &Value| match value {
+        Value::Pointer(Some(record)) | Value::Struct(record) => record.as_ref().clone(),
+        other => panic!("a record is a struct: {other:?}"),
+    };
+
+    let lamp = |guid: u32| {
+        let mut lamp = CEntityDef::default();
+        lamp.archetype_name = HashedString::new("prop_lamp_02b");
+        (lamp.guid, lamp.parent_index, lamp.lod_dist) = (guid, -1, 45.0);
+        (lamp.scale_xy, lamp.scale_z) = (1.0, 1.0);
+        CEntityDefAny::Base(lamp)
+    };
+    let mut made = CMapData::default();
+    made.entities.push(lamp(1));
+    let made = made.to_bytes().expect("a map made from nothing saves");
+    let mut map = CMapData::from_bytes(&made).expect("and opens");
+    map.entities.push(lamp(2));
+    let taken = map.entities[1].to_value().expect("an entity has a record");
+    assert_eq!(held(&record_of(&taken), "lodLevel"), None);
+    map.entities.remove(1);
+    let put = CEntityDefAny::from_value(&taken).expect("the record reads");
+    map.entities.push(put);
+    let back = map
+        .to_bytes()
+        .unwrap_or_else(|e| panic!("a map with its entity put back saves: {e}"));
+    let back = CMapData::from_bytes(&back).expect("reads back");
+    let guids: Vec<u32> = back.entities.iter().map(|e| e.guid).collect();
+    assert_eq!(guids, [1, 2]);
+
+    let bench = |name: &str| {
+        let mut bench = or_io::meta::CBaseArchetypeDef::default();
+        bench.name = HashedString::new(name);
+        CBaseArchetypeDefAny::Base(bench)
+    };
+    let mut made = CMapTypes::default();
+    made.archetypes.push(bench("a_bench"));
+    let made = made
+        .to_bytes()
+        .expect("a type file made from nothing saves");
+    let mut types = CMapTypes::from_bytes(&made).expect("and opens");
+    types.archetypes.push(bench("another_bench"));
+    let taken = types.archetypes[1]
+        .to_value()
+        .expect("an archetype has a record");
+    assert_eq!(held(&record_of(&taken), "aMemberOfALaterBuild"), None);
+    types.archetypes.remove(1);
+    let put = CBaseArchetypeDefAny::from_value(&taken).expect("the record reads");
+    types.archetypes.push(put);
+    let back = types
+        .to_bytes()
+        .unwrap_or_else(|e| panic!("a type file with its archetype put back saves: {e}"));
+    let back = CMapTypes::from_bytes(&back).expect("reads back");
+    assert_eq!(back.archetypes.len(), 2);
+}

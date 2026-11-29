@@ -696,10 +696,20 @@ impl Carry {
                         Ok((inst, true))
                     }
                     None => {
-                        conform(
-                            &ped_types::library(crate::meta::default_library()),
-                            &mut inst,
-                        )?;
+                        // ⚠ An installed snapshot does not lay out a record built here of a class the world family
+                        // declares: the declaration does, as in a file made from nothing. What is read out here is what
+                        // a copy carries into a document, and a member a snapshot alone states has no place there.
+                        let declared = world_types::declared();
+                        let as_declared = carried.is_none()
+                            && crate::meta::has_default_library()
+                            && declared.struct_(type_name).is_some();
+                        match as_declared {
+                            true => conform(declared, &mut inst)?,
+                            false => conform(
+                                &ped_types::library(crate::meta::default_library()),
+                                &mut inst,
+                            )?,
+                        }
                         Ok((inst, false))
                     }
                 }

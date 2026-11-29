@@ -31,6 +31,12 @@ fn an_object_taken_out_of_the_projects_own_map_is_put_back_by_the_inverse_and_wr
 }
 
 #[test]
+fn an_inverse_whose_record_the_projects_own_map_cannot_hold_is_refused_whole_and_the_deletions_own_puts_the_object_back(
+) {
+    flushed::an_inverse_whose_record_the_projects_own_map_cannot_hold_is_refused_whole_and_the_deletions_own_puts_the_object_back();
+}
+
+#[test]
 fn a_delete_with_its_chain_and_its_inverse_leave_the_sources_as_imported() {
     flushed::a_delete_with_its_chain_and_its_inverse_leave_the_sources_as_imported();
 }

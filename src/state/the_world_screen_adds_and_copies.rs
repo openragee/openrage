@@ -85,25 +85,6 @@ fn drawn_when(state: &mut AppState, holds: impl Fn(&Selection) -> bool) -> Arc<S
     }
 }
 
-/// Whether the Undo or Redo just asked put its object back; where it did not, that it was refused for the one reason known.
-// ⚠ With a schema snapshot installed in the process, which a test beside these may do at any time, a record put back into a map
-// made from nothing would not save and the step is refused whole: `with_a_schema_snapshot_installed_a_put_back_that_would_not_save_is_refused_whole_and_the_project_still_saves` states it.
-fn put_back(state: &AppState) -> bool {
-    let refused = errors(state);
-    if refused.is_empty() {
-        return true;
-    }
-    assert!(or_io::meta::has_default_library(), "{refused:?}");
-    assert!(
-        refused.iter().all(|why| why.contains(WOULD_DROP)),
-        "{refused:?}"
-    );
-    false
-}
-
-/// What the refusal of a record a map file cannot hold says.
-const WOULD_DROP: &str = "the save would drop it";
-
 fn guid_of(picked: &Picked) -> u32 {
     let named = or_world_gta5::entity_of_address(&picked.name.address);
     named.expect("an address an edit reads").guid
@@ -192,10 +173,9 @@ fn an_object_added_by_name_stands_under_the_middle_of_the_view_selected_and_one_
     assert_eq!(places(&undone).len(), before);
     assert_eq!(state.workbench.maps.undo.len(), 0);
     commands::run_action(&mut state, &egui::Context::default(), Action::Redo);
-    if put_back(&state) {
-        let again = drawn_when(&mut state, |drawn| stands_at(drawn, picked.position));
-        assert!(stands_at(&again, picked.position), "{:?}", places(&again));
-    }
+    assert_eq!(errors(&state), Vec::<String>::new());
+    let again = drawn_when(&mut state, |drawn| stands_at(drawn, picked.position));
+    assert!(stands_at(&again, picked.position), "{:?}", places(&again));
 }
 
 #[test]
@@ -245,11 +225,9 @@ fn an_added_object_is_moved_copied_and_deleted_like_any_other_saved_and_drawn_wh
     let one = drawn_when(&mut state, |drawn| !stands_at(drawn, beside));
     assert!(stands_at(&one, up) && !stands_at(&one, beside));
     undo(&mut state);
-    let copied = put_back(&state);
-    if copied {
-        let back = drawn_when(&mut state, |drawn| stands_at(drawn, beside));
-        assert!(stands_at(&back, beside), "{:?}", places(&back));
-    }
+    assert_eq!(errors(&state), Vec::<String>::new());
+    let back = drawn_when(&mut state, |drawn| stands_at(drawn, beside));
+    assert!(stands_at(&back, beside), "{:?}", places(&back));
 
     // The save writes exactly those, and no rule of a map pack says more than a note of the source.
     assert!(added_map(&state).entities.is_empty());
@@ -257,12 +235,10 @@ fn an_added_object_is_moved_copied_and_deleted_like_any_other_saved_and_drawn_wh
     assert!(!state.map_edits_unwritten());
     let map = added_map(&state);
     let written = stood(&map);
-    assert_eq!(written.len(), 1 + usize::from(copied), "{written:?}");
+    assert_eq!(written.len(), 2, "{written:?}");
     assert!(near(written[0], up), "{written:?}");
-    if copied {
-        assert!(near(written[1], beside), "{written:?}");
-        assert_ne!(map.entities[0].guid, map.entities[1].guid);
-    }
+    assert!(near(written[1], beside), "{written:?}");
+    assert_ne!(map.entities[0].guid, map.entities[1].guid);
     let highest = or_world_gta5::content_flags::content::HD;
     assert_eq!(map.content_flags & highest, highest);
     let hash = or_io::string_hash(b"hd_a");
@@ -288,10 +264,10 @@ fn an_added_object_is_moved_copied_and_deleted_like_any_other_saved_and_drawn_wh
     let (mut again, _folders) = world_over(Some(project));
     again.world_follows_the_project();
     let drawn = drawn_when(&mut again, |drawn| {
-        stands_at(drawn, up) && stands_at(drawn, beside) == copied
+        stands_at(drawn, up) && stands_at(drawn, beside)
     });
     assert!(
-        stands_at(&drawn, up) && stands_at(&drawn, beside) == copied,
+        stands_at(&drawn, up) && stands_at(&drawn, beside),
         "{:?}",
         places(&drawn)
     );
@@ -369,11 +345,11 @@ fn an_add_that_waits_for_its_place_is_let_go_when_the_world_is() {
 }
 
 #[test]
-fn with_a_schema_snapshot_installed_a_put_back_that_would_not_save_is_refused_whole_and_the_project_still_saves(
+fn with_a_schema_snapshot_installed_an_undo_puts_a_deleted_added_object_back_and_the_project_saves_it(
 ) {
     let Some(snapshot) = or_test_support::schema_snapshot() else {
         return or_test_support::skip_schema(
-            "with_a_schema_snapshot_installed_a_put_back_that_would_not_save_is_refused_whole_and_the_project_still_saves",
+            "with_a_schema_snapshot_installed_an_undo_puts_a_deleted_added_object_back_and_the_project_saves_it",
         );
     };
     // ⚠ For the process: the first install wins, as the app's own at the first metadata document does.
@@ -384,32 +360,21 @@ fn with_a_schema_snapshot_installed_a_put_back_that_would_not_save_is_refused_wh
     state.world_follows_the_project();
     look_at(&mut state, CHILD_MIDDLE);
     add(&mut state, "hd_a");
-    let first = selected(&mut state);
+    let first = selected(&mut state).position;
     state.duplicate_world_selection();
-    let copy = selected(&mut state);
+    let copy = selected(&mut state).position;
     state.delete_world_selection();
     assert_eq!(errors(&state), Vec::<String>::new());
-    let one = drawn_when(&mut state, |drawn| !stands_at(drawn, copy.position));
-    assert!(stands_at(&one, first.position) && !stands_at(&one, copy.position));
+    let one = drawn_when(&mut state, |drawn| !stands_at(drawn, copy));
+    assert!(stands_at(&one, first) && !stands_at(&one, copy));
 
-    // The Undo would put back a record the map made from nothing cannot save: refused, with the reason, and nothing put back.
+    // ⚠ The record the deletion kept is laid out as the map made from nothing lays its class out, never as the snapshot declares it.
     undo(&mut state);
-    let refused = errors(&state);
-    assert!(
-        refused.len() == 1 && refused[0].contains(WOULD_DROP),
-        "{refused:?}"
-    );
-    assert_eq!(
-        (
-            state.workbench.maps.undo.len(),
-            state.workbench.maps.redo.len()
-        ),
-        (3, 0),
-        "the step is kept to take back"
-    );
-    let still = rested(&mut state);
-    assert!(stands_at(&still, first.position) && !stands_at(&still, copy.position));
-    // The session holds the map as the deletion left it, which saves.
+    assert_eq!(errors(&state), Vec::<String>::new());
+    let steps = &state.workbench.maps;
+    assert_eq!((steps.undo.len(), steps.redo.len()), (2, 1));
+    let back = drawn_when(&mut state, |drawn| stands_at(drawn, copy));
+    assert!(stands_at(&back, first) && stands_at(&back, copy));
     save(&mut state);
-    assert_eq!(stood(&added_map(&state)).len(), 1);
+    assert_eq!(stood(&added_map(&state)).len(), 2);
 }

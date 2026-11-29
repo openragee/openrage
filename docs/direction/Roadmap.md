@@ -11063,8 +11063,8 @@ the selection beside it. Each is one step of Undo and is selected at once
 `an_added_object_is_moved_copied_and_deleted_like_any_other_saved_and_drawn_when_the_world_opens_again`,
 `a_copy_of_an_object_of_a_game_map_is_a_new_one_of_its_model_turn_and_scale_with_nothing_imported`,
 `the_arrows_choose_among_the_models_listed_and_enter_adds_the_one_chosen`).
-⚠ With a schema snapshot installed, Undo of a deletion in that map is refused whole
-([why](../features/GTA_V_World_Viewer.md#adding-and-copying-a-thing)).
+Undo of a deletion in that map puts the object back whatever schema snapshot is installed
+([how](../features/GTA_V_World_Viewer.md#adding-and-copying-a-thing)).
 
 Left: an id pass; an outline; snapping, a drop to the ground, a nudge by key, and the tools' keys
 as rows of the command table; an edit of GTA VI; a selection of several and a batch's instance;

@@ -447,3 +447,60 @@ fn the_start_rule_moves_a_forcible_row_near_a_page_end_or_after_three_unmoved_on
         "a moved row resets it"
     );
 }
+
+#[test]
+fn a_coded_bc1_texture_replaced_keeps_its_codec_and_its_row_decodes_to_the_blocks_written() {
+    use crate::gta6::bcpack::{self, encode::encode};
+    use std::io::Read as _;
+    let shipped = encode(1, &solid_bc1(32, 16, 0), None).expect("BC1 encodes");
+    let body = Body::Packed {
+        kind: 1,
+        stored: shipped,
+        decoded: 0x1000,
+    };
+    let (_dir, mut pack) = pack_of(&[filler(), spec(128, 64, 0x238, 1, 1, vec![body])]);
+    pack.replace_levels(1, &[solid_bc1(32, 16, 1)])
+        .expect("replaces");
+    assert_eq!(pack.recoded(1), Some(Ok(1)));
+    let row = pack.rows_of(1).expect("its rows").start;
+    let mut written = Vec::new();
+    let zlib = pack.replaced_row(row).expect("a replaced row");
+    (flate2::read::ZlibDecoder::new(zlib).read_to_end(&mut written)).expect("inflates");
+
+    let once = saved(&pack);
+    let (_dir, reopened) = open(&once);
+    let reopened = reopened.expect("the saved pack opens");
+    assert_eq!(reopened.rows[row].kind, 1, "the row keeps its codec");
+    let stored = stored_rows(&reopened);
+    assert!(
+        bcpack::decode(1, &stored[row], 0x1000).expect("the coded row decodes") == written,
+        "the coded row is the blocks the replacement wrote"
+    );
+    assert_eq!(
+        reopened.texture(1).expect("reads").pixels,
+        pack.texture(1).expect("reads").pixels
+    );
+    assert_eq!(reopened.entries, pack.entries);
+    assert!(saved(&reopened) == once, "saves again byte-identical");
+}
+
+#[test]
+fn a_coded_texture_of_a_mode_with_no_encoder_is_written_as_zlib_and_says_why() {
+    let coded = Body::Coded {
+        kind: 3,
+        decoded: 0x1000,
+    };
+    let (_dir, mut pack) = pack_of(&[filler(), spec(64, 64, 0x268, 1, 1, vec![coded])]);
+    pack.replace_levels(1, &[blocks(16, 16, 16, 3)])
+        .expect("replaces");
+    let why = match pack.recoded(1) {
+        Some(Err(why)) => why,
+        other => panic!("{other:?}"),
+    };
+    assert!(why.contains("BC3"), "{why}");
+    let (_dir, reopened) = open(&saved(&pack));
+    let reopened = reopened.expect("the saved pack opens");
+    let row = reopened.rows_of(1).expect("its rows").start;
+    assert_eq!(reopened.rows[row].kind, KIND_ZLIB);
+    assert_eq!(pack.recoded(0), None, "a texture not replaced");
+}

@@ -413,10 +413,11 @@ fn print_motion(motion: &Motion) -> usize {
         .collect();
     let objects: Vec<u32> = motion.parameter_objects.iter().map(|o| o.kind).collect();
     println!(
-        "    motion {:?}  key {:#010X}, kind {}, {} clip(s) by key, {} weight list(s), {} parameter(s), parameter objects of types {objects:?}; groups: {}",
+        "    motion {:?}  key {:#010X}, kind {}, {}, {} clip(s) by key, {} weight list(s), {} parameter(s), parameter objects of types {objects:?}; groups: {}",
         motion.name,
         motion.key,
         motion.kind,
+        if motion.looped { "looped" } else { "not looped" },
         motion.clips.len(),
         motion.weight_lists.len(),
         motion.parameters.len(),
@@ -789,7 +790,7 @@ fn report(resource: &AnimResource) -> serde_json::Value {
         })
         .collect();
     let motions: Vec<_> = (resource.motions.iter())
-        .map(|m| json!({ "name": m.name, "key": m.key, "kind": m.kind, "clips": m.clips, "parameters": m.parameters.len(), "groups": m.groups.len(), "read": crate::gta6_motion_detail::report(m) }))
+        .map(|m| json!({ "name": m.name, "key": m.key, "kind": m.kind, "looped": m.looped, "clips": m.clips, "parameters": m.parameters.len(), "groups": m.groups.len(), "read": crate::gta6_motion_detail::report(m) }))
         .collect();
     json!({
         "root": root, "name": resource.name, "key": resource.key, "root_word": resource.root_word,

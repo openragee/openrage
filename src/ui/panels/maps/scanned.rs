@@ -21,7 +21,7 @@ const ROW: f32 = 20.0;
 
 /// A name for people: the one the names harvested from GTA VI's archives hold for its hash, else
 /// as every map shows it.
-fn shown(state: &AppState, name: &Name) -> String {
+pub(super) fn shown(state: &AppState, name: &Name) -> String {
     let harvested = crate::state::gta6_names::name32(name.hash);
     harvested.unwrap_or_else(|| super::shown(state, name))
 }
@@ -169,6 +169,8 @@ pub fn draw_list(ui: &mut egui::Ui, state: &mut AppState) {
         return;
     };
     let source = scanned.path.display().to_string();
+    let count = scanned.data().map_or(0, |m| m.entities.len());
+    let mut marks = super::scanned_author::marked(ui.ctx(), &source, count);
     let selected = state.workbench.maps.selected.clone();
     let mut chosen = None;
     let mut opening = false;
@@ -176,13 +178,21 @@ pub fn draw_list(ui: &mut egui::Ui, state: &mut AppState) {
         .auto_shrink([false, false])
         .show_rows(ui, ROW, rows.len(), |ui, range| {
             for (index, text) in &rows[range] {
-                let on = selected
-                    .as_ref()
-                    .is_some_and(|p| p.kind == PickKind::Entity(*index));
+                let on = marks.contains(index)
+                    || selected
+                        .as_ref()
+                        .is_some_and(|p| p.kind == PickKind::Entity(*index));
                 let response = named(
                     ui.selectable_label(on, text),
                     &tr!("Entity {text}", text = text),
                 );
+                // Ctrl and a click marks an entity, or unmarks it, for Duplicate.
+                if response.clicked() && *index < count && ui.input(|i| i.modifiers.command) {
+                    if !marks.remove(index) {
+                        marks.insert(*index);
+                    }
+                    continue;
+                }
                 if response.clicked() || response.double_clicked() {
                     chosen = Some(Pick {
                         source: source.clone(),
@@ -192,6 +202,7 @@ pub fn draw_list(ui: &mut egui::Ui, state: &mut AppState) {
                 opening |= response.double_clicked();
             }
         });
+    super::scanned_author::set_marked(ui.ctx(), &source, count, marks);
     if chosen.is_some() {
         state.workbench.maps.selected = chosen;
     }
@@ -406,6 +417,7 @@ pub fn draw_selection(ui: &mut egui::Ui, state: &mut AppState) {
             ui,
             tr!("Select an entity or a list in the list, the plan or the scene to see it"),
         );
+        super::scanned_author::buttons(ui, state);
         return;
     };
     super::scanned_author::buttons(ui, state);

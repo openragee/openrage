@@ -55,6 +55,8 @@ or-shader-front.workspace = true
 sha1.workspace = true
 # The writers wgpu hands a module to on each platform, for `rpf scan-rdna --backends`.
 naga = { workspace = true, features = ["spv-out", "hlsl-out", "msl-out", "wgsl-out"] }
+# The chunks `rpf9 export` inflates one at a time, so a plain row is written in parts.
+flate2.workspace = true
 
 serde.workspace = true
 serde_json.workspace = true

@@ -104,6 +104,9 @@ mod orphans;
 // an HD or orphan source; its parent's numChildren is [`child_count_changed`]'s, in the parent map.
 pub fn add_entity(sections: &mut Rpf9Sections, from: usize, orphan: bool) -> Result<usize> {
     let mut s = sections.clone();
+    // The own-map links into the lists move up with them, written in place before the copy is read.
+    let count = map_data(&s)?.1.entities.len();
+    let mut links = orphans::own_links_raised(&mut s, count)?;
     let (model, map) = map_data(&s)?;
     let count = map.entities.len();
     let source = (map.entities.get(from)).ok_or(MapGrowError::NoEntity { index: from, count })?;
@@ -167,14 +170,24 @@ pub fn add_entity(sections: &mut Rpf9Sections, from: usize, orphan: bool) -> Res
     )?;
     let mut expected = map.clone();
     expected.entities.push(expected_entity);
+    let copied = match orphan {
+        true => LodLink {
+            map: None,
+            parent_index: -1,
+            instance: -1,
+        },
+        false => *(links.entities.get(from)).ok_or(MapGrowError::Pointer(from))?,
+    };
+    links.entities.push(copied);
     check(&s, &expected)?;
+    orphans::links_hold(&s, &links)?;
     *sections = s;
     Ok(count)
 }
 
 /// Removes entity `index`, whose children are all in its own map; they go parentless.
-// Its record stays in its block as bytes nothing names. The extents are kept, a box that still
-// holds every entity left.
+// Its record goes with it where it ends its block, else stays as bytes nothing names. The extents
+// are kept, a box that still holds every entity left.
 pub fn remove_entity(sections: &mut Rpf9Sections, index: usize) -> Result<()> {
     orphans::remove_own(sections, index, None)
 }
@@ -492,7 +505,7 @@ fn check(s: &Rpf9Sections, expected: &MapData) -> Result<()> {
 mod tests {
     use std::io::Cursor;
 
-    use super::super::{C_MAP_DATA, ENTITY, MAP_DATA, MAP_DATA_SIZE};
+    use super::super::{C_MAP_DATA, ENTITY, MAP_DATA, MAP_DATA_SIZE, PROP_LIST};
     use super::*;
     use crate::container::rpf::{read_rpf9_body, write_rpf9_resource};
     use crate::meta::binary::rbm::gta6_grow::tests::{body, member, pointer};
@@ -564,6 +577,17 @@ mod tests {
         parents: &[u32],
         entities: &[Vec<u8>],
     ) -> Rpf9Sections {
+        map_with_lists(name, parent, parents, entities, &[])
+    }
+
+    /// [`map_of`] with the prop list records `lists` in place in a block of their own.
+    pub(super) fn map_with_lists(
+        name: u32,
+        parent: u32,
+        parents: &[u32],
+        entities: &[Vec<u8>],
+        lists: &[Vec<u8>],
+    ) -> Rpf9Sections {
         let mut root = vec![0u8; MAP_DATA_SIZE];
         put(&mut root, 0x08, &name.to_le_bytes());
         put(&mut root, 0x10, &0x2222_0000_0000_0002u64.to_le_bytes());
@@ -610,6 +634,16 @@ mod tests {
                 .collect();
             blocks.push((0x4F, words));
             blocks.push((0x4A, parents.iter().flat_map(|n| n.to_le_bytes()).collect()));
+        }
+        if !lists.is_empty() {
+            let (id, n) = (blocks.len() as u64 + 1, lists.len() as u16);
+            put(&mut blocks[0].1, PROP_LISTS, &pointer(id, 0).to_le_bytes());
+            put(
+                &mut blocks[0].1,
+                PROP_LISTS + 8,
+                &[n.to_le_bytes(), n.to_le_bytes()].concat(),
+            );
+            blocks.push((PROP_LIST, lists.concat()));
         }
         let mut map_members = MAP_DATA.to_vec();
         map_members.extend([(0x86AA_B4BF, 0x18, 0x5C), (0x75D1_6ADF, 0x58, ARRAY)]);

@@ -1,7 +1,7 @@
 //! An animation resource's virtual section written again: every section-10 channel encoded anew
 //! from its steps, the block fields that follow from the constants recomputed, and an edit of a
 //! key, a clip's window, a group entry's window or a clip's name made, a DOF held over the whole
-//! clip, or a DOF added or removed.
+//! clip, a DOF added or removed, or a motion's loop bit set or cleared.
 //!
 //! ⚠ A block's hash at 0x00 follows from no rule anyone found, so an edited block carries the hash
 //! it was read with; no step of the game read so far that places or decodes a block reads it. An
@@ -83,6 +83,8 @@ pub enum AnimEdit {
     },
     /// DOF `dof` removed with its channels.
     RemoveDof { animation: AnimAt, dof: usize },
+    /// Bit 0 of the loop word of motion `motion`, by its place in [`AnimResource::motions`], set or cleared.
+    MotionLoop { motion: usize, looped: bool },
 }
 
 /// The key edit a block makes: the step at `frame` of the channel of directory entry `index`.
@@ -289,6 +291,25 @@ pub fn edit(resource: &AnimResource, edit: &AnimEdit) -> Result<AnimResource, An
             } = &mut edited.clips[clip].play
             {
                 (*s, *e, *r) = (start, end, rate);
+            }
+        }
+        AnimEdit::MotionLoop { motion, looped } => {
+            let no_motion = || AnimError::Unwritten("the resource has no such motion".into());
+            let offsets = match resource.root {
+                RootKind::MotionDictionary => s.motion_offsets()?,
+                _ => Vec::new(),
+            };
+            let at = *offsets.get(motion).ok_or_else(no_motion)?;
+            let word = super::motion::LOOP_WORD;
+            let was = s.u32("motion", at + word)?;
+            let now = if looped {
+                was | super::motion::LOOPED
+            } else {
+                was & !super::motion::LOOPED
+            };
+            out[at + word..at + word + 4].copy_from_slice(&now.to_le_bytes());
+            if let Some(m) = edited.motions.get_mut(motion) {
+                m.looped = looped;
             }
         }
     }

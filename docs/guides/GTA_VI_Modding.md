@@ -76,6 +76,7 @@ The path below opens one row, edits it, saves it into its row and saves the arch
 7. **Check the copy against its source.** `openrage-cli rpf9 verify-patch <archive.rpf> <copy.rpf>` reads both with your keys, writes nothing, and holds the copy to what a patched copy is: the same length as its source, every header, table and names span of every archive in it, nested ones included, byte-identical, every byte that differs inside the stored body of a row, and each such row reading through its table at the size its table states, deciphered where it is enciphered. It prints each changed row by its name or hash with the bytes that differ, stored and inflated, and ends with one line: a patched copy, or not one and why, naming the span that differs or the row that does not read. It exits with success only for a patched copy.
 
 File ▸ Save into a copy of the archive… saves the document's edits into a new copy of the archive it was read from in one go. With nothing edited it says so and asks nothing; otherwise it asks where, under the title "Save a copy", builds the body on a worker, and says after the write which copy it is with the same sentences as the tree's Save as…: a patched copy, the archive as it was read, or a rebuilt archive with the rows that kept it from being patched.
+As the tree's save is, it is planned and then written as a job the list shows with the row in hand and the bytes done, whose stop leaves no file and says nothing was written, and the log then names the copy.
 
 ### How the path was checked on a build
 

@@ -12,7 +12,7 @@ use super::{Expect, Facts, Key, Place, Stated};
 
 const MAGIC: &[u8; 8] = b"ORG6REFS";
 /// The version of the layout below: a change to it takes another.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// What was read of one archive or loose texture pack.
 #[derive(Debug, Clone, PartialEq, Eq)]

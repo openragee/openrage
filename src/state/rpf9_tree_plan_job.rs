@@ -15,8 +15,8 @@ use crate::state::jobs::{file_name, JobKind, RunningJob};
 /// What a plan tells its job: the row in hand, and the bytes planned of all; `false` stops it.
 pub(crate) type Tick<'a> = &'a mut dyn FnMut(&str, u64, u64) -> bool;
 
-/// The largest changed chunk the optimal parse is run over by a save with no progress and no
-/// stop, a row saved on its own through [`plan_save`]; the tree's save plans at `OPTIMAL_CAP`.
+/// The largest changed chunk the optimal parse is run over by a save of rows on their own, through
+/// [`plan_save`] or [`save_tracked`]; the tree's save plans at `OPTIMAL_CAP`.
 const SAVE_OPTIMAL_CAP: usize = 256 << 10;
 
 /// Why a tree's save gave no plan.
@@ -87,6 +87,24 @@ pub(super) fn tracked_write<T>(
             let _ = std::fs::remove_file(out);
         }
         written
+    })
+}
+
+/// Plan `replaced` into the archive at `source`, then write it into the new file `out`, each as the
+/// job a tree's save is; a stop ends it as [`Unplanned::Stopped`] and leaves no file at `out`.
+pub(crate) fn save_tracked(
+    source: &Path,
+    out: &Path,
+    keys: &GtaViKeys,
+    replaced: &[Replaced],
+    writer: Rpf9ArchiveWriter,
+) -> Result<super::Saved, Unplanned> {
+    let cap = SAVE_OPTIMAL_CAP;
+    let planned = tracked(source, |tick| {
+        plan_save_with(source, keys, replaced, Vec::new(), writer, cap, tick)
+    })?;
+    tracked_write(source, out, |tick| {
+        super::write_planned_with(source, out, keys, &planned, tick)
     })
 }
 

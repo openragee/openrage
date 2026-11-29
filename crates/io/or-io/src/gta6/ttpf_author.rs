@@ -1,9 +1,10 @@
 //! A pack texture replaced from an image file: any import format decoded, resampled to the
 //! texture's size only when asked, and encoded into its own format with its mips made from the top
 //! one; or a DDS of the texture's own format and size whose mips are copied block for block. The
-//! entry, its key and every other row stay as they were, so a save is the same dictionary. OpenRage
-//! has an encoder for none of the BCPack coder's modes, so a coded texture's rows are written as
-//! zlib streams of the same blocks: the row table states a codec per row.
+//! entry, its key and every other row stay as they were, so a save is the same dictionary. A coded
+//! texture's rows are coded again where the BCPack encoder codes its mode, and are zlib streams of
+//! the same blocks where it does not: the row table states a codec per row
+//! ([`TexturePack::recoded`] says which).
 
 use std::path::{Path, PathBuf};
 
@@ -28,15 +29,9 @@ pub struct Replace {
 #[derive(Debug, thiserror::Error)]
 pub enum AuthorError {
     #[error(
-        "texture {index} is stored through the BCPack coder as BC{kind} blocks (codec kind \
-         {kind}), which OpenRage does not encode, so it is not replaced"
-    )]
-    BcPack { index: usize, kind: u8 },
-    #[error(
         "texture {index} is a cube, an array or a volume stored through the BCPack coder as \
-         BC{kind} blocks, which OpenRage does not encode: a slice is written back with the other \
-         slices of its rows, and those would be kept from a read of BC{kind} that is not exact, \
-         so it is not replaced"
+         BC{kind} blocks: a slice is written back with the other slices of its rows, and those \
+         would be kept from a read of BC{kind} that is not exact, so it is not replaced"
     )]
     BcPackSlices { index: usize, kind: u8 },
     #[error(

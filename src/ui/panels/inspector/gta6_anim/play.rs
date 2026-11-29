@@ -212,6 +212,8 @@ pub(super) struct PlayState {
     timeline: TimelineState,
     shown: Shown,
     pose_layer: posing::PoseLayer,
+    /// The loop the open motions naming the clip played stated when the transport last took it.
+    looped_by: Option<bool>,
 }
 
 impl PanelState for PlayState {
@@ -559,6 +561,15 @@ fn advance(
         Choice::Clip(c) => resource.clips.get(c),
         Choice::Animation(_) => None,
     };
+    // A motion naming the clip states whether the game wraps its time or holds its last frame;
+    // Loop takes it each time it changes, and is the user's between.
+    let stated = clip.and_then(|c| state.gta6_clip_loop(c.key));
+    if stated != play.looped_by {
+        if let Some(looped) = stated {
+            play.transport.set_looping(looped);
+        }
+        play.looped_by = stated;
+    }
     let model = match &play.model {
         None => Err(tr!("No model is picked, so no bone is posed: pick a scanned drawable or fragment whose skeleton names the bones this animation moves.").to_string()),
         Some(Model { read: Err(why), .. }) => Err(why.clone()),

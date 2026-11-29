@@ -11,6 +11,7 @@
 use std::collections::HashMap;
 
 use super::super::write_material::based;
+use super::per_geometry::layout_holds;
 use super::{
     extremes, floats, locate, place, put, put_box, read_box, rebox, sections, u64_at, union,
     write_geometry, Corners, GeometryAt, GeometryEdit, GeometryWriteError, GeometryWritten,
@@ -577,8 +578,10 @@ struct Table {
 
 /// The table at +0xB0 where its rows read by the range rule: rows of `{array, u16 count, u16
 /// capacity, u32 0}`; row 3 a `(first, end)` pair per geometry over row 4, contiguous from 0;
-/// row 2 one per model; row 0 four words per geometry.
+/// row 2 one per model; row 0 four words per geometry. Refused where the table is of an older
+/// layout or the level slots have a gap; its bytes past the rows are left as read.
 fn table(v: &[u8], root: usize, models: &[Vec<usize>]) -> Written<Table> {
+    layout_holds(v, root)?;
     let geometries: usize = models.iter().map(Vec::len).sum();
     let read = sections(v, None, |v, _| {
         let Some(at) = v.ptr("per-geometry table", root + 0xB0)? else {

@@ -3,7 +3,9 @@
 //! moved 1 mm along x, its triangles and count kept, and written by `write_geometry` itself.
 //! Measured first by a node mirror of the writer's checks over the Xbox build 1.0.2.1, whose
 //! sample reproduced that test's 2,423 and 845 row 0 words: 562 of 1,031 geometries taken, 468
-//! refused for a row 0 word at no power of 4, 1 for a vertex in no row 4 element.
+//! refused for a row 0 word at no power of 4, 1 for a vertex in no row 4 element. With word 3
+//! kept as read, since the game reads it only for whether it is above 0, the same mirror takes
+//! 565 and refuses 465 for row 0.
 //!
 //! Install-gated, game-derived and slow (it walks nested archives); it skips without:
 //!   `OPENRAGE_GTA6_KEYS`   the `gtavi_magic.dat` key snapshot (never committed)
@@ -228,7 +230,7 @@ fn a_vertex_changing_write_over_the_sample_is_taken_or_refused_by_name() {
         t.drawables, DRAWABLES,
         "the sample reads {DRAWABLES} drawables"
     );
-    let measured = (1031, 562, 468, 1);
+    let measured = (1031, 565, 465, 1);
     assert_eq!(
         (t.geometries, t.taken, t.row0, t.row4),
         measured,

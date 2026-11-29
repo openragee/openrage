@@ -18919,3 +18919,78 @@ msgstr "ビュー内のハンドルをドラッグするとオブジェクトを
 
 msgid "How large the object is, across and up, where 1 is the model's own size: Enter scales it so, as one step of Undo"
 msgstr "オブジェクトの大きさ (横方向と上方向、1 がモデル本来の大きさ): Enter でその大きさにし、元に戻すの 1 ステップになります"
+
+msgid "Added a copy"
+msgid_plural "Added {count} copies"
+msgstr[0] "コピーを追加しました"
+msgstr[1] "コピーを {count} 個追加しました"
+
+msgid "the stream changed codec: stored anew as {to} in place of {from}, which the game picks a decoder for from the stream's own format record"
+msgstr "ストリームのコーデックが変わりました：{from} に代えて {to} として保存し直しました。ゲームはストリーム自身のフォーマットレコードからデコーダを選びます"
+
+msgid "its granular and marker chunks are carried as they were, their sample positions still the old codec's"
+msgstr "グラニュラーチャンクとマーカーチャンクはそのまま引き継がれ、サンプル位置は古いコーデックのままです"
+
+msgid "Loop a motion"
+msgstr "モーションをループにする"
+
+msgid "Stop looping a motion"
+msgstr "モーションのループを解除"
+
+msgid "The loop is one bit of the motion's data, so its archive saves as a patched copy where each changed chunk still fits; no run of the game was made with one."
+msgstr "ループはモーションのデータの 1 ビットなので、変更された各チャンクがまだ収まる限り、そのアーカイブはパッチ済みコピーとして保存されます。そのようなコピーでゲームを実行したことはありません。"
+
+msgid "bone"
+msgstr "ボーン"
+
+msgid "skeleton"
+msgstr "スケルトン"
+
+msgid "sound"
+msgstr "サウンド"
+
+msgid "ped asset"
+msgstr "ped アセット"
+
+msgid "expression set"
+msgstr "エクスプレッションセット"
+
+msgid "handling"
+msgstr "ハンドリング"
+
+msgid "particle asset"
+msgstr "パーティクルアセット"
+
+msgid "no skeleton holds the {count} bone it names"
+msgid_plural "no skeleton holds all {count} bones it names"
+msgstr[0] "名前を挙げた {count} 本のボーンを持つスケルトンはありません"
+msgstr[1] "名前を挙げた {count} 本のボーンすべてを持つスケルトンはありません"
+
+msgid "Still looking for what was typed last"
+msgstr "最後に入力した内容をまだ検索中です"
+
+msgid "Looped"
+msgstr "ループ"
+
+msgid "Bit 0 of the motion's word at 0x54: set, the game wraps each of its clips' time across the clip's duration; clear, the time is clamped. A clip states no loop of its own."
+msgstr "0x54 にあるモーションのワードのビット 0：立っていれば、ゲームは各クリップの時間をクリップの長さで折り返し、立っていなければ時間を範囲内に収めます。クリップ自身はループを持ちません。"
+
+msgid "Copy the entity selected a grid step east of it, a metre where the grid is off, as one job; Ctrl and a click in the list marks more"
+msgid_plural "Copy the {count} entities selected and marked, each a grid step east of its source, a metre where the grid is off, as one job"
+msgstr[0] "選択したエンティティを東へグリッド 1 ステップ（グリッドがオフなら 1 メートル）離して、1 つのジョブとしてコピーします。一覧で Ctrl を押しながらクリックすると他にも印を付けられます"
+msgstr[1] "選択して印を付けた {count} 個のエンティティを、それぞれ元の位置から東へグリッド 1 ステップ（グリッドがオフなら 1 メートル）離して、1 つのジョブとしてコピーします"
+
+msgid "New entity of an archetype"
+msgstr "アーキタイプの新しいエンティティ"
+
+msgid "Archetype name, or its 0x name"
+msgstr "アーキタイプ名、または 0x 名"
+
+msgid "Place {name}"
+msgstr "{name} を配置"
+
+msgid "Place \"{text}\""
+msgstr "「{text}」を配置"
+
+msgid "Places an orphan of the archetype of this name where the view is looking, made from the record of an entity of that archetype, else of the first HD one, its stream distance the archetype's. Undo takes it back"
+msgstr "ビューが向いている場所に、この名前のアーキタイプの親のないエンティティを配置します。そのアーキタイプのエンティティのレコードから、なければ最初の HD のものから作り、ストリーミング距離はアーキタイプのものです。元に戻すと取り除かれます"

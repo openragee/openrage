@@ -479,8 +479,8 @@ pub(super) fn replace(
     let Some(index) = ttpf.index_of(name) else {
         return Some(Err(tr!("{name} is not in this pack", name = name)));
     };
-    // A coded texture's rows are written as zlib streams of its own blocks; only a coded cube,
-    // array or volume is refused.
+    // A coded texture's rows are coded again or written as zlib streams of its own blocks; only a
+    // coded cube, array or volume is refused.
     if let Some(refused) = or_io::gta6::ttpf_author::coded_refusal(&ttpf.pack, index) {
         return Some(Err(refused.to_string()));
     }
@@ -501,16 +501,6 @@ pub(super) fn replace(
         replaced: true,
     };
     Some(Ok(((tr!("Replace {name}", name = name), change), edit)))
-}
-
-/// Why texture `index` is not given another size, format or mips, where it is stored through the
-/// BCPack coder OpenRage does not encode.
-pub(super) fn bcpack_refusal(
-    pack: &or_io::gta6::ttpf::TexturePack,
-    index: usize,
-) -> Option<String> {
-    use or_io::gta6::ttpf_author::{bcpack_kind, AuthorError};
-    bcpack_kind(pack, index).map(|kind| AuthorError::BcPack { index, kind }.to_string())
 }
 
 /// A writer that fails once `cancel` is set, so a save stops between two writes.

@@ -423,11 +423,12 @@ fn the_scope_keeps_a_base_game_file_out_of_a_mods_overlay_search() {
     for (scope, kept, left_out) in [("Mods overlay", modded, base), ("Base game", base, modded)] {
         let at = control(&drawn, scope).unwrap_or_else(|| panic!("no {scope} control: {drawn:#?}"));
         screen.click(&mut state, at);
-        let shown = results(&screen.frame(&mut state, Vec::new(), NONE));
-        assert!(
-            shown.iter().any(|r| r == kept) && !shown.iter().any(|r| r == left_out),
-            "{scope} shows {shown:#?}"
-        );
+        // The search runs off the frame, so its answer for the scope comes a frame or two later.
+        let what = format!("{scope} never narrowed the results");
+        screen.until(&mut state, &what, |_, drawn| {
+            let shown = results(drawn);
+            shown.iter().any(|r| r == kept) && !shown.iter().any(|r| r == left_out)
+        });
     }
 }
 

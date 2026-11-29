@@ -275,6 +275,8 @@ not (
       | test(/^gta6::script::native_addresses::tests::the_users_listings/)
       | test(/^gta6::anim::tests::write_in_extent::single_key_edits_of_the_build_s_clips_that_fit_their_blocks$/)
       | test(/^gta6::anim::tests::clip_signature_build::/)
+      | test(/^gta6::anim::tests::motion_loop::on_the_build::/)
+      | test(/^gta6::bcpack::encode::tests::coded_bodies_of_the_build_code_again_to_their_own_blocks$/)
       | test(/^gta6::headerless::tests::filter_signature_build::/)
       | test(/^gta5::texture_dict::tests::/)
       | test(/^gta6::script::exec::corpus::/)

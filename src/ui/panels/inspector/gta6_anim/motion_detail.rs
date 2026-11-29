@@ -231,6 +231,7 @@ mod tests {
             name: "pack:/walk.motion".into(),
             key: 1,
             kind: 1,
+            looped: false,
             clips: vec![7, 8],
             time_warps: vec![TimeWarp {
                 a: 2.0,

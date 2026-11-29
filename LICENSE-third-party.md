@@ -65,6 +65,12 @@ Ported from CodeX with the permission of its authors.
 | `crates/io/or-io/data/gtavi_xboxsx_magic.dat` | The masked key snapshot of the Xbox Series build 1.0.2.1, read out of the user's own `game_scarlett_master.exe` by `gta6_extract`. Masked under the executable's own cipher-table region, so it opens only with that executable (D18). |
 | `crates/io/or-io/data/gtavi_ps5_magic.dat` | The same for the PlayStation 5 build 1.0.2.1, read out of the user's own `eboot.bin`, an unencrypted SELF container around the game's ELF. |
 
+## GTA VI native signatures: modpapi/scripthook-vi
+
+| Where | What |
+|---|---|
+| `assets/gta6_script_names/natives-gta6-merged.json` | The `params` and `return_type` of every entry whose `types_source` is `modpapi` are the binary-typed signatures of the GTA VI Xbox 1.0.2.1 NativeDB in [modpapi/scripthook-vi](https://github.com/modpapi/scripthook-vi) (its NativeDB for build 1794606036), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changed: only the type and name of each parameter and the return type are kept, keyed by the native's hash; names, namespaces and confidences are OpenRage's own. |
+
 ## Ported from bcpack-rs: the BCPack coder of GTA VI texture packs
 
 `crates/io/or-io/src/gta6/bcpack/` decodes the bodies of a GTA VI `.ttpf` pack that are stored

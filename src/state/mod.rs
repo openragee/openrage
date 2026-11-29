@@ -451,6 +451,8 @@ mod the_wardrobe_undo_names_what_it_takes_back;
 mod the_wardrobe_workspace;
 #[cfg(test)]
 mod the_world_screen_edits_a_project;
+#[cfg(test)]
+mod the_world_screen_has_a_manipulator;
 pub mod toasts;
 pub mod ttpf_document;
 #[cfg(test)]

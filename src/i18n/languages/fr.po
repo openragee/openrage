@@ -18907,3 +18907,12 @@ msgstr "Ouvrir dans l'écran Carte"
 
 msgid "Opens its map in the Map screen, with it selected there"
 msgstr "Ouvre sa carte dans l'écran Carte, où il est sélectionné"
+
+msgid "Scaled {name}"
+msgstr "{name} mis à l'échelle"
+
+msgid "Drag a handle in the view to change the object as one step of Undo; with the view clicked, 2, 3 and 4 choose Move, Turn and Scale, and Escape gives a drag up"
+msgstr "Tirez une poignée dans la vue pour modifier l'objet en une seule étape d'Annuler ; une fois la vue cliquée, 2, 3 et 4 choisissent Déplacer, Tourner et Échelle, et Échap abandonne un glissement"
+
+msgid "How large the object is, across and up, where 1 is the model's own size: Enter scales it so, as one step of Undo"
+msgstr "La taille de l'objet, en largeur et en hauteur, où 1 est la taille propre du modèle : Entrée le met à cette échelle, en une seule étape d'Annuler"

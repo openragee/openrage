@@ -20,13 +20,13 @@ use or_renderer::FlyCamera;
 use or_world::caps::{Capability, WorldCaps};
 use or_world::contract::{
     Address, Applied, Base, EditError, EditSession, Envelope, Guard, Keys, MapBody, Opening,
-    Refused, Worker, WorldError, WorldIndexer, WorldSpec, WorldTitle, Written,
+    Refused, Worker, WorldError, WorldSpec, WorldTitle, Written,
 };
 use or_world::driver::Driver;
-use or_world::kept::{self, Section};
+use or_world::kept;
 use or_world::model::{
-    AssetKey, Feed, FeedName, FrameFacts, Index, Instances, MapId, Moment, PlacementRow, Switched,
-    Texture, TextureAsk, WaterQuad,
+    AssetKey, Feed, FeedName, FrameFacts, Instances, MapId, Moment, Switched, Texture, TextureAsk,
+    WaterQuad,
 };
 use or_world::pick::{self, Ray, Shape, Shaped};
 use or_world::pool::Pool;
@@ -34,6 +34,8 @@ use or_world::sentence;
 use or_world::sentence::Sentence;
 use or_world::slots::{OptionKind, WeatherKind};
 use or_world::streaming::{NodeId, NodeState};
+
+mod counted;
 
 use super::mesh::{arrived, ArrivedModel};
 use super::{
@@ -222,6 +224,8 @@ pub struct DrivenSession {
     picking: Picking,
     pick_open: bool,
     opened: Option<Opened>,
+    /// What the picked node is drawn through while a drag of it is not applied.
+    shift: Option<glam::Mat4>,
 }
 
 /// A number no other session of the process bears.
@@ -309,6 +313,7 @@ impl DrivenSession {
             picking: Picking::Nothing,
             pick_open: false,
             opened: None,
+            shift: None,
         }
     }
 
@@ -500,6 +505,10 @@ impl WorldSession for DrivenSession {
         drop(state);
         self.shared.woken.notify_all();
     }
+
+    fn shift_picked(&mut self, shift: Option<glam::Mat4>) {
+        self.shift = shift;
+    }
 }
 
 impl WorldFeed for DrivenSession {
@@ -544,43 +553,9 @@ impl WorldFeed for DrivenSession {
     fn picked_node(&self) -> Option<NodeId> {
         self.picking.picked().map(|picked| picked.node)
     }
-}
 
-/// An indexer that counts the archives read towards a progress.
-struct Counted<'a> {
-    of: &'a dyn WorldIndexer,
-    progress: &'a Progress,
-    archives: u64,
-    read: AtomicU64,
-}
-
-impl WorldIndexer for Counted<'_> {
-    fn rules(&self) -> u32 {
-        self.of.rules()
-    }
-
-    fn rows(&self, archive: usize, out: &mut Section) -> Result<(), WorldError> {
-        let rows = self.of.rows(archive, out);
-        let read = self.read.fetch_add(1, Ordering::Relaxed) + 1;
-        self.progress.reached(read, self.archives);
-        rows
-    }
-
-    fn whole(&self, archives: &[Section], out: &mut Section) -> Result<(), WorldError> {
-        self.of.whole(archives, out)
-    }
-
-    fn link(&self, archives: &[Section], whole: &Section) -> Result<Index, WorldError> {
-        self.of.link(archives, whole)
-    }
-
-    fn placements(
-        &self,
-        index: &Index,
-        map: MapId,
-        out: &mut Vec<PlacementRow>,
-    ) -> Result<(), WorldError> {
-        self.of.placements(index, map, out)
+    fn picked_shift(&self) -> Option<glam::Mat4> {
+        self.shift
     }
 }
 
@@ -608,12 +583,11 @@ fn open(
     let install = title.open(spec, &opening).map_err(|e| e.to_string())?;
     let file = kept::file_for(config, title.id(), spec);
     let inputs = install.inputs();
-    let counted = Counted {
-        of: install.indexer(),
-        progress: &shared.progress,
-        archives: inputs.archives.len() as u64,
-        read: AtomicU64::new(0),
-    };
+    let counted = counted::Counted::over(
+        install.indexer(),
+        &shared.progress,
+        inputs.archives.len() as u64,
+    );
     let (index, report) =
         kept::refresh_with(title.id(), spec, inputs, &counted, &file).map_err(|e| e.to_string())?;
     tracing::info!(

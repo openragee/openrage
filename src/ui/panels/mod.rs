@@ -68,6 +68,8 @@ pub mod viewport_texture_badge;
 pub mod wardrobe;
 pub mod weapons;
 pub mod world_viewer;
+mod world_viewer_change;
+mod world_viewer_gizmo;
 mod world_viewer_map;
 mod world_viewer_places;
 pub(crate) mod world_viewer_plain;

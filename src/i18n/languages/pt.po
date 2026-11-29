@@ -18907,3 +18907,12 @@ msgstr "Abrir na tela Mapa"
 
 msgid "Opens its map in the Map screen, with it selected there"
 msgstr "Abre o mapa dele na tela Mapa, com ele selecionado lá"
+
+msgid "Scaled {name}"
+msgstr "{name} redimensionado"
+
+msgid "Drag a handle in the view to change the object as one step of Undo; with the view clicked, 2, 3 and 4 choose Move, Turn and Scale, and Escape gives a drag up"
+msgstr "Arraste uma alça na vista para alterar o objeto como um só passo de Anular; com a vista clicada, 2, 3 e 4 escolhem Mover, Girar e Escala, e Esc abandona um arrasto"
+
+msgid "How large the object is, across and up, where 1 is the model's own size: Enter scales it so, as one step of Undo"
+msgstr "O tamanho do objeto, na largura e na altura, em que 1 é o tamanho próprio do modelo: Enter redimensiona-o assim, como um só passo de Anular"

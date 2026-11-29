@@ -29,7 +29,7 @@ const ASPECT: f32 = 4.0 / 3.0;
 const OTHER_CHILD: Vec3 = Vec3::new(-150.0, 0.0, 0.0);
 
 /// The app with the hand-built install's world open and at rest over the first child, on the World screen; with a project of one empty maps content where `with_project`.
-fn world(dir: &Path, with_project: bool) -> (AppState, [tempfile::TempDir; 2]) {
+pub(super) fn world(dir: &Path, with_project: bool) -> (AppState, [tempfile::TempDir; 2]) {
     let project = with_project.then(|| {
         let mut draft = NewProject::new(Template::Maps, dir.to_path_buf());
         draft.set_name("city".into());
@@ -52,18 +52,18 @@ fn world_over(project: Option<PathBuf>) -> (AppState, [tempfile::TempDir; 2]) {
     (state, folders)
 }
 
-fn session(state: &mut AppState) -> &mut dyn WorldSession {
+pub(super) fn session(state: &mut AppState) -> &mut dyn WorldSession {
     state.world.session().expect("the session is held")
 }
 
 /// The session at rest with its camera where it stands, and what it then hands a frame.
-fn rested(state: &mut AppState) -> Arc<Selection> {
+pub(super) fn rested(state: &mut AppState) -> Arc<Selection> {
     let eye = session(state).camera().position;
     at_rest(session(state), eye, &mut Device::default())
 }
 
 /// Click what the view shows at `point` of the world, and what the session answers.
-fn click(state: &mut AppState, point: Vec3) -> Arc<Picked> {
+pub(super) fn click(state: &mut AppState, point: Vec3) -> Arc<Picked> {
     rested(state);
     let session = session(state);
     let (across, down) = seen_at(session, ASPECT, point);
@@ -88,25 +88,25 @@ fn look_at_the_other(state: &mut AppState) {
 }
 
 /// Where each instance of `selection` stands.
-fn places(selection: &Selection) -> Vec<Vec3> {
+pub(super) fn places(selection: &Selection) -> Vec<Vec3> {
     let instances = &selection.instances;
     (0..instances.len())
         .filter_map(|at| instances.position(at))
         .collect()
 }
 
-fn stands_at(selection: &Selection, at: Vec3) -> bool {
+pub(super) fn stands_at(selection: &Selection, at: Vec3) -> bool {
     places(selection)
         .iter()
         .any(|place| place.distance(at) < 1e-3)
 }
 
-fn errors(state: &AppState) -> Vec<String> {
+pub(super) fn errors(state: &AppState) -> Vec<String> {
     said(state, ToastType::Error)
 }
 
 /// The folder of the project's maps content.
-fn pack(state: &AppState) -> PathBuf {
+pub(super) fn pack(state: &AppState) -> PathBuf {
     let project = state.project_path.as_ref().expect("a project is open");
     let stated = or_maps::store::Project::of(project, state.project_carried.container.clone());
     stated
@@ -116,14 +116,14 @@ fn pack(state: &AppState) -> PathBuf {
 }
 
 /// What the source `name` of the pack changed of the game's file it was made of.
-fn changes(state: &AppState, name: &str) -> or_maps::changes::MapChanges {
+pub(super) fn changes(state: &AppState, name: &str) -> or_maps::changes::MapChanges {
     match source_changes(&pack(state).join(name)).expect("the source compares") {
         SourceChanges::Map(changes) => changes,
         SourceChanges::Types(_) => panic!("{name} is a map file"),
     }
 }
 
-fn undo(state: &mut AppState) {
+pub(super) fn undo(state: &mut AppState) {
     commands::run_action(state, &egui::Context::default(), Action::Undo);
 }
 

@@ -19086,3 +19086,12 @@ msgstr "Открыть на экране «Карта»"
 
 msgid "Opens its map in the Map screen, with it selected there"
 msgstr "Открывает его карту на экране «Карта» и выбирает его там"
+
+msgid "Scaled {name}"
+msgstr "Изменён масштаб {name}"
+
+msgid "Drag a handle in the view to change the object as one step of Undo; with the view clicked, 2, 3 and 4 choose Move, Turn and Scale, and Escape gives a drag up"
+msgstr "Перетащите маркер в окне просмотра, чтобы изменить объект одним шагом отмены; после щелчка по окну клавиши 2, 3 и 4 выбирают «Переместить», «Повернуть» и «Масштаб», а Esc отменяет перетаскивание"
+
+msgid "How large the object is, across and up, where 1 is the model's own size: Enter scales it so, as one step of Undo"
+msgstr "Размер объекта, в ширину и в высоту, где 1 — собственный размер модели: Enter задаёт этот масштаб одним шагом отмены"

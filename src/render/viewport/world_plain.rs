@@ -119,6 +119,8 @@ pub(in crate::render::viewport) struct Plain {
     spheres: Vec<[f32; 4]>,
     /// The node the session's person picked, drawn apart from the rest.
     picked: Option<NodeId>,
+    /// What the picked node is drawn through, over where the selection stands it: a drag not yet applied.
+    shift: Option<Mat4>,
     /// The sun, the exposure and the clear colour of the session's look, for the frame's end.
     look: Option<(Vec3, f32, f32, [f32; 4])>,
     /// What every instance's colour is multiplied by: the look's ambient light over the pass's own.
@@ -489,9 +491,9 @@ impl RenderBridge {
         let aspect = width.max(1) as f32 / height.max(1) as f32;
         let view_proj = camera.view_proj(aspect);
         // What is picked is laid out again with its tint, as anything that changed on the device is.
-        let picked = feed.picked_node();
-        if plain.picked != picked {
-            plain.picked = picked;
+        let (picked, shift) = (feed.picked_node(), feed.picked_shift());
+        if (plain.picked, plain.shift) != (picked, shift) {
+            (plain.picked, plain.shift) = (picked, shift);
             plain.changes += 1;
         }
         let Some(selection) = feed.selection() else {
@@ -725,6 +727,14 @@ impl RenderBridge {
     }
 }
 
+/// The three rows of an instance drawn through `shift` over where `rows` stand it.
+fn shifted_rows(shift: Mat4, rows: &[[f32; 4]; 3]) -> [[f32; 4]; 3] {
+    let stood = Mat4::from_cols_array_2d(&[rows[0], rows[1], rows[2], [0.0, 0.0, 0.0, 1.0]]);
+    // Rows were read as columns, so the product is taken the other way round and read back as rows.
+    let moved = (stood * shift.transpose()).to_cols_array_2d();
+    [moved[0], moved[1], moved[2]]
+}
+
 impl Plain {
     /// Cull `instances` to what `view_proj` sees from `eye`, each at the level its distance draws, laid a run a model and level.
     fn lay(&mut self, instances: &or_world::model::Instances, view_proj: Mat4, eye: Vec3) -> Runs {
@@ -736,12 +746,20 @@ impl Plain {
                 _ => None,
             })
             .collect();
+        // ⚠ The node itself and no twin of it: a drag moves the one entity its edit will.
+        let shifted = (self.picked.zip(self.shift)).and_then(|(picked, shift)| {
+            let at = instances.node.iter().position(|node| *node == picked)?;
+            Some((at, shift))
+        });
         let mut seen: Vec<(u64, f32, u32)> = Vec::new();
         for (at, (model, sphere)) in instances.model.iter().zip(&instances.sphere).enumerate() {
             let Some(Some(untils)) = untils.get(*model as usize) else {
                 continue;
             };
-            let centre = Vec3::new(sphere[0], sphere[1], sphere[2]);
+            let mut centre = Vec3::new(sphere[0], sphere[1], sphere[2]);
+            if let Some((_, shift)) = shifted.filter(|(moved, _)| *moved == at) {
+                centre = shift.transform_point3(centre);
+            }
             let radius = sphere[3].max(LEAST_RADIUS);
             if !frustum.sees_sphere(centre, radius) {
                 continue;
@@ -772,8 +790,22 @@ impl Plain {
                 true => PICKED_TINT,
                 false => [1.0; 3],
             };
+            let moved = shifted.filter(|(moved, _)| *moved == at);
+            let (rows, sphere) = match moved {
+                Some((_, shift)) => {
+                    let [x, y, z, radius] = instances.sphere[at];
+                    let centre = shift.transform_point3(Vec3::new(x, y, z));
+                    // A scale under the drag grows what the sphere must hold.
+                    let grown = shift.to_scale_rotation_translation().0.max_element();
+                    (
+                        shifted_rows(shift, &instances.rows[at]),
+                        [centre.x, centre.y, centre.z, radius * grown.max(1.0)],
+                    )
+                }
+                None => (instances.rows[at], instances.sphere[at]),
+            };
             self.laid.push(WorldInstance {
-                rows: instances.rows[at],
+                rows,
                 tint: [
                     r * self.tint,
                     g * self.tint,
@@ -783,7 +815,7 @@ impl Plain {
                 ambient: or_renderer::world::OUTDOORS,
                 cast_only: 0.0,
             });
-            self.spheres.push(instances.sphere[at]);
+            self.spheres.push(sphere);
         }
         Runs {
             runs,
@@ -1044,6 +1076,81 @@ mod tests {
             (shown([0.0; 3]), shown([1.0; 3])[3]),
             ([0.0, 0.0, 0.0, 1.0], 1.0)
         );
+    }
+
+    #[test]
+    fn the_picked_node_is_laid_through_the_shift_of_a_drag_and_a_twin_of_it_is_not() {
+        use or_world::model::{rows_at, Instance, Instances};
+        let mut plain = Plain::default();
+        let whole = Slot::Ready {
+            lods: vec![Lod {
+                until: 9000.0,
+                meshes: Vec::new(),
+            }],
+            bytes: 0,
+            held: 0,
+        };
+        plain.models.insert(AssetKey(7), whole);
+        plain.tint = 1.0;
+        let stood = Vec3::new(0.0, 100.0, 0.0);
+        let mut instances = Instances::of_width(0);
+        // Two files place the model at one place: the node picked, and its twin.
+        for map in [0, 1] {
+            instances.push(Instance {
+                node: (map, 0),
+                model: AssetKey(7),
+                rows: rows_at(stood),
+                sphere: [stood.x, stood.y, stood.z, 2.0],
+                fade: 1.0,
+                words: &[],
+            });
+        }
+        let camera = or_renderer::FlyCamera {
+            position: Vec3::ZERO,
+            yaw: 0.0,
+            pitch: 0.0,
+            speed: 1.0,
+            fov_y: 60f32.to_radians(),
+            near: 0.5,
+            far: 5000.0,
+        };
+        // Moved three metres up, turned a quarter about Z and doubled, about where it stands.
+        let by = Vec3::new(0.0, 0.0, 3.0);
+        let turned = glam::Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+        let to = Mat4::from_scale_rotation_translation(Vec3::splat(2.0), turned, stood + by);
+        let shift = to * Mat4::from_translation(stood).inverse();
+        (plain.picked, plain.shift) = (Some((0, 0)), Some(shift));
+        plain.lay(&instances, camera.view_proj(1.0), Vec3::ZERO);
+        let at_rows = |rows: &[[f32; 4]; 3], point: Vec3| {
+            let p = point.extend(1.0);
+            Vec3::new(
+                glam::Vec4::from_array(rows[0]).dot(p),
+                glam::Vec4::from_array(rows[1]).dot(p),
+                glam::Vec4::from_array(rows[2]).dot(p),
+            )
+        };
+        let moved: Vec<&WorldInstance> = (plain.laid.iter())
+            .filter(|laid| laid.rows != rows_at(stood))
+            .collect();
+        assert_eq!(moved.len(), 1, "the twin stands where its file places it");
+        // A point one metre along the model's X is drawn two metres along the world's Y from where the drag holds it.
+        let drawn = at_rows(&moved[0].rows, Vec3::X);
+        let wanted = stood + by + Vec3::new(0.0, 2.0, 0.0);
+        assert!(drawn.distance(wanted) < 1e-4, "{drawn} is not {wanted}");
+        let at = plain
+            .laid
+            .iter()
+            .position(|laid| laid.rows == moved[0].rows);
+        let sphere = plain.spheres[at.expect("it is laid")];
+        assert_eq!(
+            sphere,
+            [wanted.x, stood.y, wanted.z, 4.0],
+            "its sphere goes with it, grown as it is"
+        );
+        // With no drag it is laid as the selection stands it.
+        plain.shift = None;
+        plain.lay(&instances, camera.view_proj(1.0), Vec3::ZERO);
+        assert!(plain.laid.iter().all(|laid| laid.rows == rows_at(stood)));
     }
 
     #[test]

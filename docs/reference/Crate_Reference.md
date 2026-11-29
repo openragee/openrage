@@ -2688,6 +2688,9 @@ and opens the next.
 | `src/render/viewport/world_plain.rs` | the bridge's path for a feed: pages of the kind the GTA VI world's are, one material a colour map and bucket, instances culled by their spheres and laid a run a model and level, the sun, the ambient light, the exposure and the clear colour from the look (`lit_by`), and the world's water as one mesh (`water_mesh`) |
 | `src/ui/panels/world_viewer_plain.rs` | the view and the panel of a fed world; `sections` lists what it shows from the capabilities, the options and where the world stands, and the Selection section holds the fields that move what is picked and the button that deletes it where the world states an edit store |
 | `src/state/workbench/world_edit.rs` | the World screen's edits: `move_world_selection`, `turn_world_selection` and `delete_world_selection` apply an envelope of GTA V's store over the session the Map workspace holds the project's maps in, keep the step in that workspace's Undo, record an import as a step of History, and hand the changed bodies to the world session |
+| `src/state/workbench/world_tool.rs` | the World screen's manipulator: `WorldTool` (the tool, the handle under the pointer and the drag under way), `world_gizmo`, and a drag as `world_drag_begins`, `world_drag_moves`, `world_drag_ends` and `world_drag_given_up` |
+| `src/ui/panels/world_viewer_change.rs` | the fields of the Selection section that change what is picked: the tool, the position, the turn, the scale and the deletion |
+| `src/ui/panels/world_viewer_gizmo.rs` | the manipulator in the World view: the pointer and the keys handed to the tool, the handles painted over the frame, and the row of tools |
 | `src/self_check/shots/world_fed.rs` | the `world` steps over a fed world, and its dump |
 
 - **The pick and the selection.** `WorldSession::click` asks what stands along a ray and returns
@@ -2782,6 +2785,18 @@ and opens the next.
   frame (`world_follows_the_project`, over `store::held_bodies`), and what another project laid
   is drawn as the install has it again. Held by `src/state/the_world_screen_edits_a_project.rs`.
   ⚠ Every source of the maps content is read on the frame the world opens.
+- **The manipulator.** The geometry is the core's `or_world::gizmo`, which the Map screen's scene
+  draws with too; the World view paints its lines with egui over the frame's image, so no pass
+  of a title lights it. A drag changes nothing but how the frame draws the picked node:
+  `WorldSession::shift_picked` hands the session a matrix, `WorldFeed::picked_shift` hands it to
+  the bridge, and the plain pass lays that node, and no twin of it, through it with its sphere
+  (`the_picked_node_is_laid_through_the_shift_of_a_drag_and_a_twin_of_it_is_not`). Letting go
+  asks `world_edit` for what the handle changed alone: a move, a turn, or a scale, which is
+  `first_edit::Change::Scale` through `store::scale_to`. ⚠ The shift stands after the drag until
+  the session says its selection again: the changed map enters the forest afresh, and the object
+  would be drawn where it stood for the turns between. The view's rectangle is kept in
+  `WorldTool::view` for the shots step that pulls a handle. Held, through real frames of the
+  view with no window, by `src/state/the_world_screen_has_a_manipulator.rs`.
 - **What is still GTA VI's own.** `Gta6Session` answers the seam from the viewer of
   `src/state/gta6_worldview/mod.rs`, which is one static; GTA VI's screen, its panel and
   `refresh_world` of the bridge reach that viewer themselves and name its types. The seam is where

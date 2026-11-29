@@ -1,24 +1,54 @@
 //! `openrage-cli gta6-save`: what a GTA VI save container states, a value of a story save read
-//! or replaced into a new file, and the key a name hashes to.
+//! or replaced into a new file, a console story save completed, and the key a name hashes to.
 
 use std::collections::{BTreeSet, HashMap};
+use std::path::Path;
 use std::process::ExitCode;
 
+use or_io::container::rpf::GTA6_EXE_ENV;
 use or_io::gta6::save::{self, AsavHeader, Block, Jsav, SaveKind, Slayer1};
+use or_io::gta6::save_codec::{story_meta, StorySave};
+use or_io::gta6::save_crypto::SaveCipher;
+use or_io::gta6::save_stats::{self, StatKey};
 
-const USAGE: &str = "usage: gta6-save info <file>\n       \
-     gta6-save get <file> <block> <path>\n       \
-     gta6-save set <file> <block> <path> <json> <out_file>\n       \
+const USAGE: &str = "usage: gta6-save info <file | slot> [--exe <exe>]\n       \
+     gta6-save get <file | slot> <block> <path> [--exe <exe>]\n       \
+     gta6-save set <file | slot> <block> <path> <json> <out> [--exe <exe>]\n       \
+     gta6-save complete <slot> <out_dir> [--missions] [--progress] [--exe <exe>]\n       \
      gta6-save key <name>...\n\
+     <slot> is a story save's version folder (SARC00xx~...\\vN) holding 0, 1 and manifest; set and \
+     complete write all three into <out>, a folder. complete sets every mission's completion \
+     counter and every story progress category, both unless one is named. Its encrypted file 0 is read with the \
+     cipher of game_scarlett_master.exe, from --exe or OPENRAGE_GTA6_EXE. \
      <block> is a block's id in hex (0x...) or its name; <path> is steps joined by '/', each a \
      name, a key as the file writes it ($0x..., $x) or an array index, from inside the block";
 
 pub fn run(args: &[String]) -> ExitCode {
-    let done = match args.split_first() {
-        Some((verb, [file])) if verb == "info" => info(file),
-        Some((verb, [file, block, path])) if verb == "get" => get(file, block, path),
+    let (mut exe, mut missions, mut progress) = (None, false, false);
+    let mut rest = Vec::new();
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--exe" => match it.next() {
+                Some(path) => exe = Some(path.as_str()),
+                None => return crate::usage_error(USAGE),
+            },
+            "--missions" => missions = true,
+            "--progress" => progress = true,
+            _ => rest.push(arg.clone()),
+        }
+    }
+    if !missions && !progress {
+        (missions, progress) = (true, true);
+    }
+    let done = match rest.split_first() {
+        Some((verb, [file])) if verb == "info" => info(file, exe),
+        Some((verb, [file, block, path])) if verb == "get" => get(file, block, path, exe),
         Some((verb, [file, block, path, json, out])) if verb == "set" => {
-            set(file, block, path, json, out)
+            set(file, block, path, json, out, exe)
+        }
+        Some((verb, [slot, out])) if verb == "complete" => {
+            complete(slot, out, missions, progress, exe)
         }
         Some((verb, names)) if verb == "key" && !names.is_empty() => {
             for name in names {
@@ -116,7 +146,126 @@ fn block_line(group: &str, block: &Block, names: &HashMap<u32, String>) -> Strin
     )
 }
 
-fn info(file: &str) -> Result<(), String> {
+/// The save cipher of the executable `--exe` or `OPENRAGE_GTA6_EXE` names.
+fn cipher(exe: Option<&str>) -> Result<SaveCipher, String> {
+    let path = (exe.map(str::to_owned))
+        .or_else(|| std::env::var(GTA6_EXE_ENV).ok())
+        .ok_or_else(|| {
+            format!(
+                "a story save's file 0 is encrypted: pass --exe with the path to \
+                 game_scarlett_master.exe, or set {GTA6_EXE_ENV}"
+            )
+        })?;
+    SaveCipher::from_exe(&read(&path)?).map_err(|e| format!("{path}: {e}"))
+}
+
+/// A story save's version folder: its file `0` opened, and files `1` and `manifest` as they stand.
+struct Slot {
+    save: StorySave,
+    cipher: SaveCipher,
+    file0: Vec<u8>,
+    meta: Vec<u8>,
+    manifest: Vec<u8>,
+}
+
+fn open_slot(dir: &str, exe: Option<&str>) -> Result<Slot, String> {
+    let part = |name: &str| read(&Path::new(dir).join(name).to_string_lossy());
+    let file0 = part("0")?;
+    let cipher = cipher(exe)?;
+    let save = StorySave::open(&file0, &cipher).map_err(|e| format!("{dir}: file 0: {e}"))?;
+    Ok(Slot {
+        save,
+        cipher,
+        file0,
+        meta: part("1")?,
+        manifest: part("manifest")?,
+    })
+}
+
+impl Slot {
+    /// Write files `0`, `1` and `manifest` into the folder `out`; the size of the new file `0`.
+    fn write(&self, out: &str) -> Result<usize, String> {
+        let file0 = (self.save.save(&self.cipher)).map_err(|e| e.to_string())?;
+        let meta = story_meta(&self.meta, &file0).map_err(|e| format!("file 1: {e}"))?;
+        std::fs::create_dir_all(out).map_err(|e| format!("{out}: {e}"))?;
+        for (name, bytes) in [("0", &file0), ("1", &meta), ("manifest", &self.manifest)] {
+            let path = Path::new(out).join(name);
+            std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        Ok(file0.len())
+    }
+}
+
+/// The blocks of a story save, one line each, and how many of its keys have names.
+fn print_blocks(story: &Jsav) {
+    let names = key_names();
+    for block in &story.code {
+        println!("{}", block_line("code  ", block, &names));
+    }
+    for block in &story.script {
+        println!("{}", block_line("script", block, &names));
+    }
+    let (named, keys) = key_tally(story.blocks().map(|b| b.text.as_str()), &names);
+    println!(
+        "  keys          {named} of its {keys} distinct hashed keys are the hash, case kept, of a name the metadata names hold"
+    );
+}
+
+/// What a decrypted story save states: its tag, its mission counters, its progress and its blocks.
+fn print_sealed(save: &StorySave) {
+    println!(
+        "  tag           verified: the HMAC-SHA-256 of the header and the encrypted body\n  \
+         JSAV          {} code blocks and {} script blocks",
+        save.jsav.code.len(),
+        save.jsav.script.len()
+    );
+    match save.stats() {
+        Ok(stats) => {
+            let completions: Vec<_> = (stats.entries())
+                .filter(|(container, ..)| *container == save_stats::COMPLETIONS)
+                .map(|(.., value)| value.as_f64().unwrap_or(0.0))
+                .collect();
+            println!(
+                "  missions      {} of {} completion counters above zero",
+                completions.iter().filter(|n| **n > 0.0).count(),
+                completions.len()
+            );
+            let progress = StatKey::new(save_stats::PROGRESS, None, save_stats::STORY);
+            let categories: Vec<_> = (stats.entries())
+                .filter(|(_, key, _)| {
+                    key.name == progress.name && key.sub != 0 && key.context == progress.context
+                })
+                .map(|(.., value)| value.as_f64().unwrap_or(0.0))
+                .collect();
+            println!(
+                "  progress      {} of {} {} categories of {} at 100",
+                categories.iter().filter(|n| **n >= 100.0).count(),
+                categories.len(),
+                save_stats::PROGRESS,
+                save_stats::STORY
+            );
+        }
+        Err(e) => println!("  statistics    not read: {e}"),
+    }
+    print_blocks(&save.jsav);
+}
+
+fn info(file: &str, exe: Option<&str>) -> Result<(), String> {
+    if Path::new(file).is_dir() {
+        let slot = open_slot(file, exe)?;
+        println!("a story save's version folder");
+        for line in header_lines(slot.save.header()) {
+            println!("{line}");
+        }
+        let meta = match story_meta(&slot.meta, &slot.file0) {
+            Ok(restated) if restated == slot.meta => "states file 0's size, hash and sizes".into(),
+            Ok(_) => "is stale: it does not state file 0's size, hash and sizes".into(),
+            Err(e) => e.to_string(),
+        };
+        println!("  file 1        {meta}");
+        print_sealed(&slot.save);
+        return Ok(());
+    }
     let bytes = read(file)?;
     match SaveKind::of(&bytes).ok_or_else(|| save::SaveError::NotASave.to_string())? {
         SaveKind::Story => {
@@ -134,17 +283,7 @@ fn info(file: &str) -> Result<(), String> {
                 "differs from the file"
             };
             println!("  rebuild       {rebuild}");
-            let names = key_names();
-            for block in &story.code {
-                println!("{}", block_line("code  ", block, &names));
-            }
-            for block in &story.script {
-                println!("{}", block_line("script", block, &names));
-            }
-            let (named, keys) = key_tally(story.blocks().map(|b| b.text.as_str()), &names);
-            println!(
-                "  keys          {named} of its {keys} distinct hashed keys are the hash, case kept, of a name the metadata names hold"
-            );
+            print_blocks(&story);
         }
         SaveKind::Record => {
             let record = save::Asav::open(&bytes).map_err(|e| e.to_string())?;
@@ -155,6 +294,12 @@ fn info(file: &str) -> Result<(), String> {
             );
             for line in header_lines(&record.header) {
                 println!("{line}");
+            }
+            if record.header.kind == 1 {
+                let cipher = cipher(exe)?;
+                let story = StorySave::open(&bytes, &cipher).map_err(|e| e.to_string())?;
+                print_sealed(&story);
+                return Ok(());
             }
             let json = (record.text())
                 .is_some_and(|t| serde_json::from_str::<serde_json::Value>(t).is_ok());
@@ -214,18 +359,56 @@ fn steps(block: &Block, path: &str) -> Vec<String> {
     outer.chain(inner).collect()
 }
 
-fn opened(file: &str, block: &str) -> Result<(Jsav, u32), String> {
-    let story = Jsav::open(&read(file)?).map_err(|e| format!("{file}: {e}"))?;
-    Ok((story, block_id(block)?))
+/// A story save to edit: a plain `JSAV` file, or a version folder whose file `0` is encrypted.
+enum Story {
+    Plain(Jsav),
+    Slot(Box<Slot>),
+}
+
+impl Story {
+    fn open(file: &str, exe: Option<&str>) -> Result<Self, String> {
+        if Path::new(file).is_dir() {
+            return open_slot(file, exe).map(|slot| Self::Slot(Box::new(slot)));
+        }
+        let bytes = read(file)?;
+        if SaveKind::of(&bytes) == Some(SaveKind::Record) {
+            return Err(format!(
+                "{file}: an ASAV file is edited through the version folder that holds it, so its \
+                 file 1 is written to match"
+            ));
+        }
+        Jsav::open(&bytes)
+            .map(Self::Plain)
+            .map_err(|e| format!("{file}: {e}"))
+    }
+
+    fn jsav(&mut self) -> &mut Jsav {
+        match self {
+            Self::Plain(jsav) => jsav,
+            Self::Slot(slot) => &mut slot.save.jsav,
+        }
+    }
+
+    /// Write the story to `out`, a file for a plain one and a folder for a slot; the bytes written.
+    fn write(&self, out: &str) -> Result<usize, String> {
+        match self {
+            Self::Plain(jsav) => {
+                let bytes = jsav.save().map_err(|e| e.to_string())?;
+                std::fs::write(out, &bytes).map_err(|e| format!("{out}: {e}"))?;
+                Ok(bytes.len())
+            }
+            Self::Slot(slot) => slot.write(out),
+        }
+    }
 }
 
 fn no_block(id: u32) -> String {
     format!("the save has no block {id:#010X}")
 }
 
-fn get(file: &str, block: &str, path: &str) -> Result<(), String> {
-    let (mut story, id) = opened(file, block)?;
-    let block = story.block_mut(id).ok_or_else(|| no_block(id))?;
+fn get(file: &str, block: &str, path: &str, exe: Option<&str>) -> Result<(), String> {
+    let (mut story, id) = (Story::open(file, exe)?, block_id(block)?);
+    let block = story.jsav().block_mut(id).ok_or_else(|| no_block(id))?;
     let steps = steps(block, path);
     let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
     let value =
@@ -234,19 +417,52 @@ fn get(file: &str, block: &str, path: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn set(file: &str, block: &str, path: &str, json: &str, out: &str) -> Result<(), String> {
-    let (mut story, id) = opened(file, block)?;
-    let block = story.block_mut(id).ok_or_else(|| no_block(id))?;
+fn set(
+    file: &str,
+    block: &str,
+    path: &str,
+    json: &str,
+    out: &str,
+    exe: Option<&str>,
+) -> Result<(), String> {
+    let (mut story, id) = (Story::open(file, exe)?, block_id(block)?);
+    let block = story.jsav().block_mut(id).ok_or_else(|| no_block(id))?;
     let steps = steps(block, path);
     let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
     block.set(&steps, json).map_err(|e| e.to_string())?;
-    let bytes = story.save().map_err(|e| e.to_string())?;
-    std::fs::write(out, &bytes).map_err(|e| format!("{out}: {e}"))?;
+    let size = story.write(out)?;
     println!(
-        "wrote {out}: {} bytes, block {id:#010X} edited at {}",
-        bytes.len(),
+        "wrote {out}: {size} bytes, block {id:#010X} edited at {}",
         steps.join("/")
     );
+    Ok(())
+}
+
+fn complete(
+    dir: &str,
+    out: &str,
+    missions: bool,
+    progress: bool,
+    exe: Option<&str>,
+) -> Result<(), String> {
+    let mut slot = open_slot(dir, exe)?;
+    let mut done = Vec::new();
+    if missions {
+        let changed = (slot.save.complete_all_missions()).map_err(|e| e.to_string())?;
+        done.push(format!("{changed} completion counters set from 0 to 1"));
+    }
+    if progress {
+        let raised = (slot.save.complete_progress()).map_err(|e| e.to_string())?;
+        done.push(format!(
+            "{} progress categories set to 100, {} requirement counters raised",
+            raised.categories, raised.raised
+        ));
+        if !raised.missing.is_empty() {
+            done.push(format!("not in the save: {}", raised.missing.join(", ")));
+        }
+    }
+    let size = slot.write(out)?;
+    println!("wrote {out}: file 0 of {size} bytes; {}", done.join("; "));
     Ok(())
 }
 

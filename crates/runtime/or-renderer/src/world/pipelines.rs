@@ -8,7 +8,7 @@ use crate::game_shaders::shadow::MAP_FORMAT;
 use crate::viewport::MeshVertex;
 
 use super::shader::WORLD_SHADER;
-use super::{WorldBucket, WorldInstance};
+use super::{Placed, WorldBucket};
 
 /// A [`MeshVertex`] as the world reads it, as [`super::coloured`] packs it: the colour's four floats as the second texture coordinate and two words, and the depth bias's four bytes as the second colour.
 pub(super) const WORLD_VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
@@ -85,17 +85,20 @@ const ADDED_KEEPING_ALPHA: wgpu::BlendState = wgpu::BlendState {
 };
 
 impl Pipelines {
-    /// The pipelines for a viewport whose colour target is of `colour_format`, with the layouts of its camera, of a material's maps and of the frame's light.
+    /// The pipelines for a viewport whose colour target is of `colour_format`, with the layouts of its camera, of its materials and of the frame's light; `tabled` where the materials are bound as a table.
     pub(super) fn new(
         device: &wgpu::Device,
         camera: &wgpu::BindGroupLayout,
-        materials: &wgpu::BindGroupLayout,
+        (materials, tabled): (&wgpu::BindGroupLayout, bool),
         light: &wgpu::BindGroupLayout,
         colour_format: wgpu::TextureFormat,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("viewport-world-shader"),
-            source: wgpu::ShaderSource::Wgsl(WORLD_SHADER.into()),
+            source: wgpu::ShaderSource::Wgsl(match tabled {
+                true => super::shader::tabled().into(),
+                false => WORLD_SHADER.into(),
+            }),
         });
         let viewed = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("viewport-world-pipeline-layout"),
@@ -115,7 +118,7 @@ impl Pipelines {
                 attributes: &WORLD_VERTEX_ATTRIBUTES,
             },
             wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<WorldInstance>() as wgpu::BufferAddress,
+                array_stride: std::mem::size_of::<Placed>() as wgpu::BufferAddress,
                 step_mode: wgpu::VertexStepMode::Instance,
                 attributes: &wgpu::vertex_attr_array![
                     5 => Float32x4,
@@ -124,6 +127,8 @@ impl Pipelines {
                     8 => Float32x4,
                     10 => Float32x2,
                     11 => Float32,
+                    // The record of its material, which only the program that reads a table takes
+                    12 => Uint32,
                 ],
             },
         ];

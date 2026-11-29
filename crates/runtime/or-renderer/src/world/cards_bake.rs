@@ -439,7 +439,7 @@ impl Bake {
                         WorldBucket::Cutout => &self.cutout,
                         _ => &self.opaque,
                     });
-                    pass.set_bind_group(1, &*mesh.material.maps, &[]);
+                    pass.set_bind_group(1, mesh.material.maps.group(device), &[]);
                     pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                     pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                     let indices = mesh.first_index..mesh.first_index + mesh.index_count;

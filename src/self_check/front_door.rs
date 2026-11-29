@@ -57,6 +57,10 @@ pub(super) fn front_door_units(
                 banner(state, frames, &folder),
             );
             report.record(
+                "folder: the banner that offers to install the mod loader",
+                loader_banner(state, frames, &folder),
+            );
+            report.record(
                 "status bar: the project's menu over several recent projects",
                 project_menu(state, frames, &kept, &gone),
             );
@@ -199,6 +203,29 @@ fn banner(state: &mut AppState, frames: usize, folder: &Path) -> Outcome {
         state.workspace_docks.reset(Workspace::Browse);
     });
     state.decline_adoption(&adoptable);
+    let without = draw_unit(state, None, frames, |_| {});
+    super::discard(state, doc);
+    let without = without?;
+    beats(drawn, &without, "the offer")
+}
+
+/// Browse with a folder open and the offer to install the mod loader stated for it, judged against the same folder with nothing offered.
+fn loader_banner(state: &mut AppState, frames: usize, folder: &Path) -> Outcome {
+    use crate::state::front_door::LoaderOffer;
+
+    let adoptable = folder.join("adoptable");
+    state.open_folder(adoptable.clone());
+    let Some(doc) = state.active_document else {
+        return Err("the folder did not open".into());
+    };
+    // The path the document holds, which is the one the banner asks about.
+    let adoptable = (state.document(doc).and_then(|d| d.path.clone())).unwrap_or(adoptable);
+    (state.front_door.loader).set(&adoptable, Some(LoaderOffer::Missing));
+    let drawn = draw_unit(state, None, frames, |state| {
+        state.active_workspace = Workspace::Browse;
+        state.workspace_docks.reset(Workspace::Browse);
+    });
+    state.front_door.loader.set(&adoptable, None);
     let without = draw_unit(state, None, frames, |_| {});
     super::discard(state, doc);
     let without = without?;

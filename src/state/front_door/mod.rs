@@ -5,6 +5,7 @@
 
 mod adopt;
 pub mod cards;
+mod loader;
 pub mod new_project;
 mod sample;
 mod template;
@@ -18,6 +19,7 @@ use std::time::Instant;
 
 pub use adopt::{recognisers, Offer, Preview, Previews};
 pub use cards::{Card, Cards};
+pub use loader::{LoaderOffer, LoaderOffers};
 pub use new_project::{workspace_for, Created, GameChoice, Loaded, NewProject, Step, Template};
 pub use sample::{Corner, TOUR};
 pub use words::{counted, spoken, KindWords};
@@ -40,6 +42,8 @@ pub struct FrontDoor {
     pub cards: Cards,
     /// What the folder the dialog or the banner is about holds, read off the UI thread.
     pub previews: Previews,
+    /// Whether the mod loader is offered over each opened folder, read off the UI thread.
+    pub loader: LoaderOffers,
     /// Folders whose offer to become a project was declined in this session.
     declined: HashSet<PathBuf>,
     /// The project file each opened folder holds and when that was read, so the banner reads no disk in a frame.

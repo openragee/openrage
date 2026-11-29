@@ -18886,3 +18886,18 @@ msgid "{count} map of the game is now a map of this project"
 msgid_plural "{count} maps of the game are now maps of this project"
 msgstr[0] "ゲームのマップ {count} 個がこのプロジェクトのマップになりました"
 msgstr[1] "ゲームのマップ {count} 個がこのプロジェクトのマップになりました"
+
+msgid "OpenRage's mod loader is not installed. Install it to play with the mods in this build's mods folder, without changing the game's archives."
+msgstr "OpenRageのMODローダーがインストールされていません。インストールすると、ゲームのアーカイブを変更せずに、このビルドのmodsフォルダーにあるMODでプレイできます。"
+
+msgid "A different version of OpenRage's mod loader is installed. Install the one that came with this OpenRage."
+msgstr "OpenRageのMODローダーの別のバージョンがインストールされています。このOpenRageに付属のものをインストールしてください。"
+
+msgid "The mod loader is in use: close the game, then install it again"
+msgstr "MODローダーは使用中です：ゲームを終了してから、もう一度インストールしてください"
+
+msgid "The mod loader was not installed: {why}"
+msgstr "MODローダーはインストールされませんでした：{why}"
+
+msgid "The mod loader is installed in {folder}"
+msgstr "MODローダーを {folder} にインストールしました"

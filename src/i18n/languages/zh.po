@@ -18886,3 +18886,18 @@ msgid "{count} map of the game is now a map of this project"
 msgid_plural "{count} maps of the game are now maps of this project"
 msgstr[0] "游戏的 {count} 个地图现在是此项目的地图"
 msgstr[1] "游戏的 {count} 个地图现在是此项目的地图"
+
+msgid "OpenRage's mod loader is not installed. Install it to play with the mods in this build's mods folder, without changing the game's archives."
+msgstr "未安装 OpenRage 的 mod 加载器。安装后即可使用此构建的 mods 文件夹中的 mods 进行游戏，而无需更改游戏的归档。"
+
+msgid "A different version of OpenRage's mod loader is installed. Install the one that came with this OpenRage."
+msgstr "已安装的 OpenRage mod 加载器是另一个版本。请安装此 OpenRage 附带的版本。"
+
+msgid "The mod loader is in use: close the game, then install it again"
+msgstr "mod 加载器正在使用中：请关闭游戏，然后重新安装"
+
+msgid "The mod loader was not installed: {why}"
+msgstr "未能安装 mod 加载器：{why}"
+
+msgid "The mod loader is installed in {folder}"
+msgstr "mod 加载器已安装到 {folder}"

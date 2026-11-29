@@ -18886,3 +18886,18 @@ msgid "{count} map of the game is now a map of this project"
 msgid_plural "{count} maps of the game are now maps of this project"
 msgstr[0] "게임의 맵 {count}개가 이제 이 프로젝트의 맵입니다"
 msgstr[1] "게임의 맵 {count}개가 이제 이 프로젝트의 맵입니다"
+
+msgid "OpenRage's mod loader is not installed. Install it to play with the mods in this build's mods folder, without changing the game's archives."
+msgstr "OpenRage의 모드 로더가 설치되어 있지 않습니다. 설치하면 게임의 아카이브를 변경하지 않고 이 빌드의 mods 폴더에 있는 mods로 플레이할 수 있습니다."
+
+msgid "A different version of OpenRage's mod loader is installed. Install the one that came with this OpenRage."
+msgstr "OpenRage 모드 로더의 다른 버전이 설치되어 있습니다. 이 OpenRage와 함께 제공된 것을 설치하십시오."
+
+msgid "The mod loader is in use: close the game, then install it again"
+msgstr "모드 로더가 사용 중입니다. 게임을 닫은 다음 다시 설치하십시오"
+
+msgid "The mod loader was not installed: {why}"
+msgstr "모드 로더가 설치되지 않았습니다: {why}"
+
+msgid "The mod loader is installed in {folder}"
+msgstr "모드 로더가 {folder}에 설치되었습니다"

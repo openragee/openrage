@@ -79,6 +79,71 @@ pub fn draw_associations_page(ui: &mut egui::Ui, state: &mut AppState) {
     draw_with(ui, state, &mut UserRegistry::default());
 }
 
+/// The question a launch asks once: register the game formats now, or not.
+///
+/// ⚠ Never where the registry is stood in for, so no test and no self-check starts behind a question.
+pub fn draw_offer(ctx: &egui::Context, state: &mut AppState) {
+    if cfg!(windows) && !crate::platform::standing_in() {
+        draw_offer_with(ctx, state, &mut UserRegistry::default());
+    }
+}
+
+fn draw_offer_with(ctx: &egui::Context, state: &mut AppState, backend: &mut dyn Backend) {
+    if state.prefs.asked_file_associations {
+        return;
+    }
+    let default_id = egui::Id::new("associations_offer_default");
+    let mut make_default = ctx.data(|d| d.get_temp::<bool>(default_id).unwrap_or(true));
+    let mut answer: Option<bool> = None;
+    super::question(ctx, tr!("File associations"), |ui| {
+        ui.set_min_width(380.0);
+        ui.add_space(theme::SPACING_SNUG);
+        ui.label(egui::RichText::new(tr!("Open game files from Explorer in OpenRage?")).strong());
+        ui.add_space(theme::SPACING_TIGHT);
+        ui.label(
+            egui::RichText::new(tr!(
+                "Registers OpenRage for the game formats it opens, for your Windows account \
+                 only. The File associations page of Settings changes it or takes it back."
+            ))
+            .weak(),
+        );
+        ui.add_space(theme::SPACING_DEFAULT);
+        ui.checkbox(
+            &mut make_default,
+            tr!("Also make OpenRage the default for these (double-click opens them here)"),
+        );
+        ui.add_space(theme::SPACING_DEFAULT);
+        ui.horizontal(|ui| {
+            if ui.button(tr!("Register")).clicked() {
+                answer = Some(true);
+            }
+            if ui.button(tr!("Not now")).clicked() {
+                answer = Some(false);
+            }
+        });
+    });
+    ctx.data_mut(|d| d.insert_temp(default_id, make_default));
+    let Some(register_them) = answer else {
+        return;
+    };
+    state.prefs.asked_file_associations = true;
+    crate::state::save_prefs(&state.prefs);
+    if register_them {
+        let chosen: Vec<(String, String)> = associations::candidates()
+            .iter()
+            .filter(|c| c.suggested)
+            .flat_map(|c| c.exts.iter().map(|e| (e.clone(), c.noun.clone())))
+            .collect();
+        let earlier = backend
+            .journal_path()
+            .as_deref()
+            .map(associations::load_journal)
+            .unwrap_or_default();
+        let (_, text) = register(backend, &chosen, make_default, earlier);
+        state.show_toast(text);
+    }
+}
+
 pub fn draw_with(ui: &mut egui::Ui, state: &mut AppState, backend: &mut dyn Backend) {
     ui.heading(tr!("File associations"));
     ui.add_space(theme::SPACING_HAIR);
@@ -125,7 +190,12 @@ pub fn draw_with(ui: &mut egui::Ui, state: &mut AppState, backend: &mut dyn Back
         .show(ui, |ui| {
             for c in &candidates {
                 let mut on = checked.contains(&c.ext);
-                if ui.checkbox(&mut on, format!(".{}", c.ext)).changed() {
+                let listed: Vec<String> = c.exts.iter().map(|e| format!(".{e}")).collect();
+                if ui
+                    .checkbox(&mut on, format!(".{}", c.ext))
+                    .on_hover_text(listed.join(", "))
+                    .changed()
+                {
                     if on {
                         checked.insert(c.ext.clone());
                     } else {
@@ -137,7 +207,7 @@ pub fn draw_with(ui: &mut egui::Ui, state: &mut AppState, backend: &mut dyn Back
                         .small()
                         .color(theme::TEXT_SECONDARY),
                 );
-                if registered.contains(&c.ext) {
+                if c.exts.iter().all(|e| registered.contains(e)) {
                     ui.label(
                         egui::RichText::new(tr!("Opens in OpenRage"))
                             .small()
@@ -169,7 +239,7 @@ pub fn draw_with(ui: &mut egui::Ui, state: &mut AppState, backend: &mut dyn Back
         let chosen: Vec<(String, String)> = candidates
             .iter()
             .filter(|c| checked.contains(&c.ext))
-            .map(|c| (c.ext.clone(), c.noun.clone()))
+            .flat_map(|c| c.exts.iter().map(|e| (e.clone(), c.noun.clone())))
             .collect();
         if ui
             .add_enabled(!chosen.is_empty(), egui::Button::new(tr!("Register")))
@@ -209,7 +279,7 @@ fn read_registered(backend: &mut dyn Backend, candidates: &[Candidate]) -> Vec<S
     let Some(exe) = backend.exe() else {
         return Vec::new();
     };
-    let exts: Vec<String> = candidates.iter().map(|c| c.ext.clone()).collect();
+    let exts: Vec<String> = candidates.iter().flat_map(|c| c.exts.clone()).collect();
     match backend.registry() {
         Ok(reg) => associations::registered(reg, &exe, &exts),
         Err(_) => Vec::new(),
@@ -300,6 +370,8 @@ mod tests {
     struct Fake {
         reg: MapRegistry,
         dir: tempfile::TempDir,
+        /// Draw the launch's question in place of the page.
+        offer: bool,
     }
 
     impl Backend for Fake {
@@ -330,7 +402,10 @@ mod tests {
             events,
             ..Default::default()
         };
-        let out = ctx.run_ui(input, |ui| draw_with(ui, state, fake));
+        let out = ctx.run_ui(input, |ui| match fake.offer {
+            true => draw_offer_with(ui.ctx(), state, fake),
+            false => draw_with(ui, state, fake),
+        });
         out.platform_output
             .accesskit_update
             .map(|u| {
@@ -398,6 +473,7 @@ mod tests {
         let mut fake = Fake {
             reg: MapRegistry::default(),
             dir: tempfile::tempdir().unwrap(),
+            offer: false,
         };
         fake.reg.write(".ytd", "", "OtherTool.ytd").unwrap();
         let before = fake.reg.clone();
@@ -433,5 +509,54 @@ mod tests {
         click(&ctx, &mut state, &mut fake, &mut n, "Undo");
         assert_eq!(fake.reg, before, "undo is exact");
         assert!(!journal_path.exists(), "and leaves nothing to undo");
+    }
+
+    /// The launch's question registers every platform's letter on Register, and is asked once.
+    #[test]
+    fn the_launch_asks_once_and_register_writes_the_game_formats() {
+        let offer = || Fake {
+            reg: MapRegistry::default(),
+            dir: tempfile::tempdir().unwrap(),
+            offer: true,
+        };
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+
+        let (mut state, mut fake, mut n) = (AppState::default(), offer(), 0);
+        state.prefs.asked_file_associations = false;
+        // A question is placed once its size is known, so it is clicked where it has settled.
+        for _ in 0..3 {
+            frame(&ctx, &mut state, &mut fake, n, vec![]);
+            n += 1;
+        }
+        click(&ctx, &mut state, &mut fake, &mut n, "Register");
+        assert!(state.prefs.asked_file_associations);
+        for ext in ["ytd", "ztd", "ptd", "rpf"] {
+            assert_eq!(
+                fake.reg.read(&format!(".{ext}"), "").unwrap(),
+                Some(format!("OpenRage.{ext}")),
+                "double-click opens .{ext} here"
+            );
+        }
+        assert!(fake.reg.read(".xml", "").unwrap().is_none());
+        let asked_again = frame(&ctx, &mut state, &mut fake, n, vec![]);
+        assert!(!asked_again.iter().any(|(l, _)| l == "Not now"));
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+
+        let (mut state, mut fake, mut n) = (AppState::default(), offer(), 0);
+        state.prefs.asked_file_associations = false;
+        // A question is placed once its size is known, so it is clicked where it has settled.
+        for _ in 0..3 {
+            frame(&ctx, &mut state, &mut fake, n, vec![]);
+            n += 1;
+        }
+        click(&ctx, &mut state, &mut fake, &mut n, "Not now");
+        assert!(state.prefs.asked_file_associations);
+        assert_eq!(
+            fake.reg,
+            MapRegistry::default(),
+            "declined, nothing written"
+        );
     }
 }

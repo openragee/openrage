@@ -6334,6 +6334,12 @@ msgstr "Открыть ассет"
 msgid "Open folder"
 msgstr "Открыть папку"
 
+msgid "Open game files from Explorer in OpenRage?"
+msgstr "Открывать игровые файлы из Проводника в OpenRage?"
+
+msgid "Registers OpenRage for the game formats it opens, for your Windows account only. The File associations page of Settings changes it or takes it back."
+msgstr "Регистрирует OpenRage для игровых форматов, которые он открывает, только для вашей учётной записи Windows. Страница «Ассоциации файлов» в настройках изменяет или отменяет это."
+
 msgid "Open game files from Explorer in OpenRage, and take that back"
 msgstr "Открывать игровые файлы из Проводника в OpenRage; это можно отменить"
 

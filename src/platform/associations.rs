@@ -14,10 +14,13 @@ use serde::{Deserialize, Serialize};
 #[cfg(windows)]
 pub const USER_CLASSES: &str = r"Software\Classes";
 
-/// One extension to offer, and the noun a user reads beside it.
+/// One row to offer, and the noun a user reads beside it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Candidate {
+    /// What the row is called: `rpf`, or `#td` for a format every platform names with its own letter.
     pub ext: String,
+    /// The extensions the row registers: `ytd`, `dtd`, `ztd`, `otd` and `ptd` for `#td`.
+    pub exts: Vec<String>,
     pub noun: String,
     /// Checked when the page first opens: game formats yes, generic ones no.
     pub suggested: bool,
@@ -30,7 +33,30 @@ const GENERIC: &[&str] = &[
     "bmp", "tga", "meta", "ide", "ipl",
 ];
 
-/// Every extension some document kind opens, once each, in name order.
+/// A platform letter and a RAGE tail that spell another program's format, never registered.
+// ponytail: a hand-kept list; read the machine's own classes instead if it misses one.
+const FOREIGN: &[&str] = &[
+    "ppt", "pst", "ost", "oft", "psd", "pas", "ppm", "ppd", "dsp", "dst",
+];
+
+/// The extension each platform OpenRage reads gives a PC `y` extension, the PC one first.
+fn platform_variants(ext: &str) -> Option<Vec<String>> {
+    use or_io::container::rpf::{platform_letter_of_name, RAGE_PLATFORM_LETTERS};
+    if platform_letter_of_name(&format!("x.{ext}")) != Some(b'y') {
+        return None;
+    }
+    let tail = &ext[1..];
+    Some(
+        RAGE_PLATFORM_LETTERS
+            .iter()
+            .filter(|&&letter| or_io::platform::Platform::from_letter(letter).is_some())
+            .map(|&letter| format!("{}{tail}", letter as char))
+            .filter(|variant| !FOREIGN.contains(&variant.as_str()))
+            .collect(),
+    )
+}
+
+/// Every format some document kind opens, once each: a platform-lettered one as one `#` row.
 pub fn candidates() -> Vec<Candidate> {
     let mut by_ext: BTreeMap<String, String> = BTreeMap::new();
     for info in crate::state::kinds::all() {
@@ -45,14 +71,36 @@ pub fn candidates() -> Vec<Candidate> {
     by_ext
         .entry(or_project::PROJECT_EXTENSION.to_string())
         .or_insert_with(|| "OpenRage project".to_string());
-    by_ext
-        .into_iter()
-        .map(|(ext, noun)| Candidate {
-            suggested: !GENERIC.contains(&ext.as_str()),
-            ext,
-            noun,
+    let mut rows: Vec<Candidate> = by_ext
+        .iter()
+        .map(|(ext, noun)| {
+            let suggested = !GENERIC.contains(&ext.as_str());
+            let noun = noun.clone();
+            match platform_variants(ext) {
+                Some(exts) => Candidate {
+                    ext: format!("#{}", &ext[1..]),
+                    // A variant some kind opens under its own name stays that kind's row.
+                    exts: (exts.into_iter())
+                        .filter(|v| v == ext || !by_ext.contains_key(v))
+                        .collect(),
+                    noun,
+                    suggested,
+                },
+                None => Candidate {
+                    ext: ext.clone(),
+                    exts: vec![ext.clone()],
+                    noun,
+                    suggested,
+                },
+            }
         })
-        .collect()
+        .collect();
+    rows.sort_by(|a, b| {
+        a.ext
+            .trim_start_matches('#')
+            .cmp(b.ext.trim_start_matches('#'))
+    });
+    rows
 }
 
 /// The formats OpenRage opens, as JSON for a packager: an array of `{"ext", "noun", "suggested"}`.
@@ -61,8 +109,9 @@ pub fn candidates() -> Vec<Candidate> {
 /// page's rows are all made from, so a package cannot name a format the app does not open.
 pub fn file_types_json() -> String {
     let rows: Vec<serde_json::Value> = candidates()
-        .into_iter()
-        .map(|c| serde_json::json!({ "ext": c.ext, "noun": c.noun, "suggested": c.suggested }))
+        .iter()
+        .flat_map(|c| c.exts.iter().map(move |ext| (ext, c)))
+        .map(|(ext, c)| serde_json::json!({ "ext": ext, "noun": c.noun, "suggested": c.suggested }))
         .collect();
     serde_json::to_string_pretty(&rows).unwrap_or_else(|_| "[]".to_string())
 }
@@ -605,10 +654,30 @@ mod tests {
     fn game_formats_are_suggested_and_generic_ones_are_not() {
         let all = candidates();
         let find = |e: &str| all.iter().find(|c| c.ext == e);
-        assert!(find("ydr").is_some_and(|c| c.suggested));
-        assert!(find("rpf").is_some_and(|c| c.suggested));
+        assert!(find("#dr").is_some_and(|c| c.suggested));
+        assert!(find("rpf").is_some_and(|c| c.suggested && c.exts == ["rpf"]));
         if let Some(xml) = find("xml") {
             assert!(!xml.suggested);
+        }
+    }
+
+    #[test]
+    fn a_platform_lettered_format_is_one_row_that_registers_every_platform_read() {
+        let all = candidates();
+        let find = |e: &str| all.iter().find(|c| c.ext == e).expect(e);
+        assert_eq!(find("#td").exts, ["ytd", "dtd", "ztd", "otd", "ptd"]);
+        assert!(find("#mt").exts.contains(&"zmt".to_string()));
+        // PowerPoint's and Outlook's stay theirs, and a plain format is no platform's.
+        let particles = &find("#pt").exts;
+        assert!(particles.contains(&"ypt".to_string()) && !particles.contains(&"ppt".to_string()));
+        assert!(all
+            .iter()
+            .all(|c| !c.exts.iter().any(|e| FOREIGN.contains(&e.as_str()))));
+        assert!(all.iter().all(|c| c.ext != "ytd" && c.ext != "#pl"));
+        // No extension is in two rows.
+        let mut seen = std::collections::BTreeSet::new();
+        for ext in all.iter().flat_map(|c| &c.exts) {
+            assert!(seen.insert(ext), "{ext} is offered twice");
         }
     }
 
@@ -670,9 +739,13 @@ mod tests {
             "the registry offered {} formats",
             offered.len()
         );
-        assert_eq!(told.len(), offered.len());
-        for (row, candidate) in told.iter().zip(&offered) {
-            assert_eq!(row["ext"], candidate.ext);
+        let each: Vec<(&String, &Candidate)> = offered
+            .iter()
+            .flat_map(|c| c.exts.iter().map(move |ext| (ext, c)))
+            .collect();
+        assert_eq!(told.len(), each.len());
+        for (row, (ext, candidate)) in told.iter().zip(each) {
+            assert_eq!(row["ext"], **ext);
             assert_eq!(row["noun"], candidate.noun);
             assert_eq!(row["suggested"], candidate.suggested);
         }

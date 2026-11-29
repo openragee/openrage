@@ -50,6 +50,10 @@ pub fn run(open: Vec<std::path::PathBuf>) -> Result<()> {
     let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
     event_loop.set_control_flow(ControlFlow::Poll);
 
+    let proxy = event_loop.create_proxy();
+    crate::platform::single_instance::listen(move |paths| {
+        let _ = proxy.send_event(UserEvent::Open(paths));
+    });
     let mut app = App::new(event_loop.create_proxy());
     app.app_state.open_from_command_line(open);
     event_loop.run_app(&mut app)?;
@@ -120,7 +124,17 @@ impl ApplicationHandler<UserEvent> for App {
     }
 
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: UserEvent) {
-        let UserEvent::AccessKit(event) = event;
+        let event = match event {
+            UserEvent::AccessKit(event) => event,
+            UserEvent::Open(paths) => {
+                self.app_state.open_from_command_line(paths);
+                if let Some(editor) = self.editor.as_ref() {
+                    editor.surface.window.set_minimized(false);
+                    editor.surface.window.focus_window();
+                }
+                return;
+            }
+        };
         let surface = match self.window_kind_for(event.window_id) {
             Some(WindowKind::Editor) => self.editor.as_mut().map(|e| &mut e.surface),
             Some(WindowKind::Settings) => self.settings.as_mut().map(|s| &mut s.surface),

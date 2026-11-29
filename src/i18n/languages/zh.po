@@ -6326,6 +6326,12 @@ msgstr "打开资产"
 msgid "Open folder"
 msgstr "打开文件夹"
 
+msgid "Open game files from Explorer in OpenRage?"
+msgstr "在 OpenRage 中打开资源管理器里的游戏文件？"
+
+msgid "Registers OpenRage for the game formats it opens, for your Windows account only. The File associations page of Settings changes it or takes it back."
+msgstr "仅为你的 Windows 账户将 OpenRage 注册为它能打开的游戏格式的打开方式。设置中的“文件关联”页面可更改或撤回。"
+
 msgid "Open game files from Explorer in OpenRage, and take that back"
 msgstr "在 OpenRage 中打开资源管理器里的游戏文件，并可撤回此设置"
 

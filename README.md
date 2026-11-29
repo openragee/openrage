@@ -203,7 +203,7 @@ A desktop app with a workspace for each job: files, models, textures, animation,
 
 | | |
 |---|---|
-| **Viewport** | Wireframe, Solid, Material and Shaded. Shaded uses the game's own shaders ([modes](docs/features/Viewport_Shading_Modes.md)). |
+| **Viewport** | Wireframe, Solid, Material and Shaded. Shaded runs the game's own shaders, baked to a SPIR-V pack, on wgpu: Vulkan, DirectX 12 or Metal ([modes](docs/features/Viewport_Shading_Modes.md)). |
 | **World** | A free camera through the active game's world ([GTA VI](docs/features/GTA_VI_World_Viewer.md), [GTA V](docs/features/GTA_V_World_Viewer.md)). |
 | **Previews** | Particles ([how](docs/features/Particle_Preview.md)), animation ([how](docs/features/Animation_Preview.md)), audio and video. |
 | **Import and export** | glTF for models ([how](docs/features/Mesh_Interchange.md)), DDS for textures ([how](docs/features/BCn_Encoding_And_Mipmaps.md)), WAV for audio, XML for metadata. |
@@ -291,6 +291,7 @@ just ready        # the checks before a merge
 just test         # every test: about twenty minutes
 ```
 
+- The suite is ordinary Rust tests: `cargo test -p or-io` runs one crate's without nextest.
 - No game file is in the repository. Tests that need real files skip on a clean clone, and a skip is not a pass ([staging a corpus](crates/io/or-io-verify/tests/fixtures/README.md), [what a clone lacks](docs/guides/Private_Tier.md)).
 - Mirror on [Radicle](https://radicle.network/nodes/oak.radicle.garden/rad:zhdibp82Y5a4zqi44zZuJA6mt8tm): `rad clone rad:zhdibp82Y5a4zqi44zZuJA6mt8tm`.
 

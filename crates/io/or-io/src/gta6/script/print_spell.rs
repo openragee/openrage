@@ -258,8 +258,10 @@ impl Writer<'_> {
         if !self.sharp {
             return super::constant(c);
         }
-        // ⚠ Only a constant the names pass left the kind `Hash`: any other number may have a text by accident.
-        let named = match c.kind == Kind::Hash && self.options.on(Pass::HashText) {
+        // ⚠ A constant the names pass left the kind `Hash`; under `hash-values` any number a
+        // list's text hashes to, which may be one by accident and is said so in the header.
+        let vouched = c.kind == Kind::Hash && self.options.on(Pass::HashText);
+        let named = match vouched || self.listed(c) {
             true => self.names.text(c.bits as u32),
             false => None,
         };
@@ -278,6 +280,20 @@ impl Writer<'_> {
             false => POSTFIX,
         };
         (text, binds)
+    }
+
+    /// Whether `c` is a number of 32 bits a list holds a text for, where `hash-values` is on: one large enough to be no count, no flag and no enum's value.
+    // ⚠ A reading of the value: 65,536 and above, below the 65,536 that end in every bit set,
+    // as the names pass asks of a hash it vouches for. A 64-bit constant is never one.
+    pub(super) fn listed(&self, c: &Const) -> bool {
+        if !(self.sharp && self.options.on(Pass::HashValues)) {
+            return false;
+        }
+        let (half, low) = (c.bits >> 32, c.bits as u32);
+        let narrow = half == 0 || (half == 0xFFFF_FFFF && low >> 31 == 1);
+        let plain = matches!(c.kind, Kind::I32 | Kind::U32 | Kind::Unknown | Kind::Hash);
+        let sized = (0x1_0000..0xFFFF_0000).contains(&low);
+        narrow && plain && sized && self.names.text(low).is_some()
     }
 
     /// Whether `e` is a call's one-cell result of no proved kind, where `tests` is on: what a test against zero is written bare for.
@@ -343,7 +359,8 @@ impl Writer<'_> {
             return None;
         };
         // ⚠ Never a constant of a 64-bit kind: its literal says its width, which a float's would not.
-        let narrow = matches!(c.kind, Kind::I32 | Kind::U32 | Kind::Unknown);
+        // A number a list's text hashes to is written as that hash first.
+        let narrow = matches!(c.kind, Kind::I32 | Kind::U32 | Kind::Unknown) && !self.listed(c);
         narrow
             .then(|| likely_float(c))
             .flatten()
@@ -389,7 +406,11 @@ impl Writer<'_> {
         if !self.options.on(Pass::Signs) {
             return None;
         }
-        narrow_literal(&folded(e)?)
+        let folded = folded(e)?;
+        match self.listed(&folded) {
+            true => Some(self.constant(&folded).0),
+            false => narrow_literal(&folded),
+        }
     }
 
     /// The kind each argument of a call is taken as, where what takes it states one: the project's signature of the function or of the slot, or a natives list's parameters where each answers one argument; up to the first argument that fills other cells than its parameter takes.

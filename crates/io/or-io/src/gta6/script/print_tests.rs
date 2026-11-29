@@ -2834,6 +2834,42 @@ fn a_calls_result_of_no_proved_kind_is_tested_bare_in_32_bits_and_against_a_long
 }
 
 #[test]
+fn a_number_a_lists_text_hashes_to_is_written_as_that_hash_wherever_it_stands() {
+    let head = head();
+    let mut names = Names::default();
+    names.texts.insert(0x5A5A_1234, "zqname".to_owned());
+    names.texts.insert(7, "zqsmall".to_owned());
+    let written = |cx: &Context<'_>, e: &Expr| {
+        let mut out = String::new();
+        Writer::in_context(&mut out, cx, &head).expr(e, 0)
+    };
+    let cx = at(&names, Level::Source);
+    assert_eq!(written(&cx, &int(0x5A5A_1234)), "Hash(\"zqname\")");
+    let compared = Expr::Binary {
+        op: BinOp::Eq,
+        at: Kind::U32,
+        l: Box::new(Expr::cast(Scalar::U32, Expr::Var(Var::Local(0)))),
+        r: Box::new(int(0x5A5A_1234)),
+    };
+    let text = written(&cx, &compared);
+    assert!(text.ends_with("== Hash(\"zqname\")"), "{text}");
+    // A number that may be a count or a flag, and one of a 64-bit kind, stay numbers.
+    assert_eq!(written(&cx, &int(7)), "7");
+    assert!(!written(&cx, &constant_of(0x5A5A_1234, Kind::I64)).contains("Hash("));
+    // With `hash-values` off only a hash a native's parameter vouches for is written by its text.
+    let options = Options::at(Level::Source).without(Pass::HashValues);
+    let off = Context::new(&names, Project::empty(), options);
+    assert!(!written(&off, &int(0x5A5A_1234)).contains("Hash("));
+    assert_eq!(
+        written(&off, &constant_of(0x5A5A_1234, Kind::Hash)),
+        "Hash(\"zqname\")"
+    );
+    let said = words(&Options::at(Level::Source)).replace("\n//   ", " ");
+    assert!(said.contains(LISTED), "{said}");
+    assert!(!words(&options).replace("\n//   ", " ").contains(LISTED));
+}
+
+#[test]
 fn two_whole_variables_compared_byte_by_byte_are_compared_with_equals_signs() {
     let mut head = head();
     for (n, kind) in [

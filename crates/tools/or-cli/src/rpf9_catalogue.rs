@@ -1,5 +1,6 @@
-//! `rpf9 catalogue`: every archetype or every clip of an install, read from the bodies of its map
-//! types or its clip dictionaries, one tab-separated line each under a header line.
+//! `rpf9 catalogue`: every archetype, every clip or every ped character of an install, read from
+//! the bodies of its map types, its clip dictionaries or its ped catalogues, one tab-separated
+//! line each under a header line.
 //!
 //! ⚠ Only a clear 20-byte row's body is read, as the dependency reader does; any other is counted.
 
@@ -14,6 +15,9 @@ use or_io::container::rpf::{
 };
 use or_io::gta6::anim::{self, AnimResource, Clip, ClipPlay};
 use or_io::gta6::map::{self, Archetype, MapBody};
+use or_io::gta6::names::Vocabulary;
+use or_io::gta6::ped_catalogue::{self, PedCatalogue, SetKit};
+use or_io::meta::binary::hash_index::default_hash_index;
 
 use super::{
     build_archives, load_keys, load_resolver, take_common, usage, Common, CENSUS_MAX_DEPTH,
@@ -27,6 +31,7 @@ const MOST_BODY: u64 = 64 << 20;
 enum What {
     Archetypes,
     Clips,
+    Peds,
 }
 
 impl What {
@@ -34,6 +39,7 @@ impl What {
         match text {
             "archetypes" => Some(Self::Archetypes),
             "clips" => Some(Self::Clips),
+            "peds" => Some(Self::Peds),
             _ => None,
         }
     }
@@ -43,6 +49,7 @@ impl What {
         match self {
             Self::Archetypes => "map types",
             Self::Clips => "clip dictionary",
+            Self::Peds => "headerless metadata",
         }
     }
 
@@ -50,6 +57,7 @@ impl What {
         match self {
             Self::Archetypes => "name\tname_word\tclass\tasset_type\tlod_dist\thd_texture_dist\tbb_min\tbb_max\tbs_centre\tbs_radius\tflags\tspecial_attribute\ttexture_dictionary\tmodel\tclip_dictionary\tphysics_dictionary\tsource",
             Self::Clips => "dictionary\tclip\tkey\tplays\tanimation\tstart\tend\trate\tduration\tframes\ttags\tproperties\tsource",
+            Self::Peds => "kit\tcharacter\ttags\tparts\tsource",
         }
     }
 }
@@ -82,10 +90,10 @@ pub(super) fn run(args: &[String]) -> ExitCode {
         }
     }
     let [what, root] = given[..] else {
-        return usage("give archetypes or clips, then an install folder");
+        return usage("give archetypes, clips or peds, then an install folder");
     };
     let Some(what) = What::parse(what) else {
-        return usage(&format!("{what:?} is not archetypes or clips"));
+        return usage(&format!("{what:?} is not archetypes, clips or peds"));
     };
     let keys = match load_keys(common.keys_path.as_deref(), common.exe_path.as_deref()) {
         Ok(keys) => keys,
@@ -205,6 +213,7 @@ impl Walk<'_> {
             let lines = match self.what {
                 What::Archetypes => archetype_lines(&sections, &source),
                 What::Clips => clip_lines(&sections, &entry.display_name(), &source),
+                What::Peds => ped_lines(&sections, &entry.display_name(), &source),
             };
             let Some(lines) = lines else {
                 self.tally.unread += 1;
@@ -367,6 +376,65 @@ fn clip_line(resource: &AnimResource, clip: &Clip, dictionary: &str, source: &st
     )
 }
 
+/// One line per character of a ped catalogue; `None` where the body is no ped catalogue.
+fn ped_lines(sections: &Rpf9Sections, kit: &str, source: &str) -> Option<Vec<String>> {
+    let (v, p) = (&sections.virtual_section[..], &sections.physical[..]);
+    if !ped_catalogue::is_ped_catalogue(v) {
+        return None;
+    }
+    let body = ped_catalogue::open(v, p).ok()?;
+    let vocabulary = crate::gta6_names::vocabulary();
+    Some(
+        (body.characters())
+            .map(|character| ped_line(&body, character, kit, source, vocabulary))
+            .collect(),
+    )
+}
+
+/// A character's line: its tags as `key=value|value` joined by `;`, and each asset kit it wears
+/// as `slot/kit/state/drawable` joined by `,`, each by its name where one is known.
+fn ped_line(
+    body: &PedCatalogue,
+    character: &SetKit,
+    kit: &str,
+    source: &str,
+    vocabulary: &Vocabulary,
+) -> String {
+    let name = |hash: u32| said32(vocabulary, hash);
+    let tags: Vec<String> = (character.tags.iter())
+        .map(|(key, values)| {
+            let values: Vec<String> = values.iter().map(|v| name(*v)).collect();
+            format!("{}={}", name(*key), values.join("|"))
+        })
+        .collect();
+    let parts: Vec<String> = (body.worn(character).into_iter())
+        .map(|(worn, state)| {
+            let drawable = match body.drawable(worn, state) {
+                0 => "none".to_string(),
+                word => (vocabulary.name64(word))
+                    .map_or_else(|| format!("hash_{word:016X}"), str::to_string),
+            };
+            let (slot, worn, state) = (name(worn.category), name(worn.id), name(state));
+            format!("{slot}/{worn}/{state}/{drawable}")
+        })
+        .collect();
+    format!(
+        "{kit}\t{}\t{}\t{}\t{source}",
+        name(character.id),
+        tags.join(";"),
+        parts.join(",")
+    )
+}
+
+/// A 32-bit hash by the name the vocabulary keeps, else by the one the schema's names give it.
+fn said32(vocabulary: &Vocabulary, hash: u32) -> String {
+    match (hash, vocabulary.name32(hash)) {
+        (0, _) => "none".to_string(),
+        (_, Some(name)) => name.to_string(),
+        (_, None) => default_hash_index().name_or_literal(hash),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -463,6 +531,7 @@ mod tests {
     fn the_two_catalogues_are_named_and_read_the_kinds_that_hold_them() {
         assert_eq!(What::parse("archetypes"), Some(What::Archetypes));
         assert_eq!(What::parse("clips"), Some(What::Clips));
+        assert_eq!(What::parse("peds"), Some(What::Peds));
         assert_eq!(What::parse("vehicles"), None);
         assert_eq!(What::Archetypes.kind(), "map types");
         assert_eq!(What::Clips.kind(), "clip dictionary");

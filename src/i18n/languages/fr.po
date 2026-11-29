@@ -19079,3 +19079,33 @@ msgstr "Double-cliquez pour l'ouvrir dans l'arborescence des fichiers"
 
 msgid "{archive} was not compared: {reason}"
 msgstr "{archive} n'a pas été comparée : {reason}"
+
+msgid "Add an object to a map of the project's own"
+msgstr "Ajouter un objet à une carte propre au projet"
+
+msgid "No type file of the game declares {name}, so the world has nothing to draw it with and it is not added"
+msgstr "Aucun fichier de types du jeu ne déclare {name} : le monde n'a rien pour le dessiner, et il n'est pas ajouté"
+
+msgid "{name} is an interior, which the World screen does not add yet"
+msgstr "{name} est un intérieur, que l'écran Monde n'ajoute pas encore"
+
+msgid "{map} is a new map of this project, where added objects go"
+msgstr "{map} est une nouvelle carte de ce projet, où vont les objets ajoutés"
+
+msgid "A model's name, or its hash"
+msgstr "Le nom d'un modèle, ou son hash"
+
+msgid "The model to add where the centre of the view meets the world: the arrows choose among the models listed, and Enter adds the one chosen, as one step of Undo"
+msgstr "Le modèle à ajouter là où le centre de la vue rencontre le monde : les flèches choisissent parmi les modèles listés, et Entrée ajoute celui qui est choisi, en une seule étape d'Annuler"
+
+msgid "No model of the game is called that"
+msgstr "Aucun modèle du jeu ne porte ce nom"
+
+msgid "Puts a copy of the object beside it, in the project's map of added objects, as one step of Undo (Ctrl+D in the view)"
+msgstr "Place une copie de l'objet à côté de lui, dans la carte des objets ajoutés du projet, en une seule étape d'Annuler (Ctrl+D dans la vue)"
+
+msgid "Waiting for where the centre of the view meets the world…"
+msgstr "En attente de l'endroit où le centre de la vue rencontre le monde…"
+
+msgid "An added object goes into a map of the project's own, which a build for a FiveM server ships in a resource its manifest declares a map"
+msgstr "Un objet ajouté va dans une carte propre au projet, qu'un build pour un serveur FiveM livre dans une ressource que son manifeste déclare comme une carte"

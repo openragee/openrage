@@ -19266,3 +19266,33 @@ msgstr "Дважды щёлкните, чтобы открыть её в дер�
 
 msgid "{archive} was not compared: {reason}"
 msgstr "{archive} не сравнивался: {reason}"
+
+msgid "Add an object to a map of the project's own"
+msgstr "Добавить объект в собственную карту проекта"
+
+msgid "No type file of the game declares {name}, so the world has nothing to draw it with and it is not added"
+msgstr "Ни один файл типов игры не объявляет {name}, поэтому миру нечем его нарисовать, и он не добавлен"
+
+msgid "{name} is an interior, which the World screen does not add yet"
+msgstr "{name} — интерьер, который экран «Мир» пока не добавляет"
+
+msgid "{map} is a new map of this project, where added objects go"
+msgstr "{map} — новая карта этого проекта, куда попадают добавленные объекты"
+
+msgid "A model's name, or its hash"
+msgstr "Имя модели или её хеш"
+
+msgid "The model to add where the centre of the view meets the world: the arrows choose among the models listed, and Enter adds the one chosen, as one step of Undo"
+msgstr "Модель, которая добавляется там, где центр вида встречает мир: стрелки выбирают среди перечисленных моделей, а Enter добавляет выбранную одним шагом отмены"
+
+msgid "No model of the game is called that"
+msgstr "Ни одна модель игры так не называется"
+
+msgid "Puts a copy of the object beside it, in the project's map of added objects, as one step of Undo (Ctrl+D in the view)"
+msgstr "Ставит копию объекта рядом с ним, в карту добавленных объектов проекта, одним шагом отмены (Ctrl+D в виде)"
+
+msgid "Waiting for where the centre of the view meets the world…"
+msgstr "Ожидание места, где центр вида встречает мир…"
+
+msgid "An added object goes into a map of the project's own, which a build for a FiveM server ships in a resource its manifest declares a map"
+msgstr "Добавленный объект попадает в собственную карту проекта, которую сборка для сервера FiveM включает в ресурс, чей манифест объявляет его картой"

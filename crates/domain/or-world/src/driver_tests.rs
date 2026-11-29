@@ -7,6 +7,7 @@ use crate::fake::{self, FakeTitle, Fault};
 use crate::kept;
 use crate::model::{is_interior_key, Gate, MapRow};
 use crate::streaming::MapBox;
+use std::collections::HashMap;
 
 struct Opened {
     title: FakeTitle,
@@ -863,4 +864,145 @@ fn a_reader_that_words_no_reason_answers_each_ask_once_and_refuses_what_did_not_
     let unsaid = Some("The title read no texture and gave no reason");
     assert_eq!(textures(&whole, &mut worker), [None, unsaid]);
     assert_eq!(textures(&torn, &mut worker), [unsaid, unsaid]);
+}
+
+#[test]
+fn a_map_of_the_sessions_own_streams_by_its_box_is_asked_of_no_reader_and_goes_with_the_session() {
+    let opened = open();
+    let edits = opened.title.edits();
+    let place = EditPlace {
+        install: &opened.install,
+        index: &opened.index,
+        folder: None,
+    };
+    let mut session = edits.open(&place).expect("the fake store opens");
+    let op = fake::add_node(&*session, fake::OWN_AT);
+    let applied = session.apply(&op).expect("the node is added");
+    let own = MapId(opened.index.maps().len() as u32);
+    assert_eq!(applied.maps, [own]);
+
+    let mut driver = opened.driver();
+    let none = Switched::default();
+    let inside = view(&driver, fake::OWN_EYE);
+    let asked = driver.want(&inside, &noon(), &none, Some(&*session));
+    assert_eq!(asked, [], "no reader is asked for the session's own map");
+    let streamed = driver.settle(&inside);
+    assert_eq!(streamed.wanted, [(own, Why::Own)]);
+    assert_eq!(driver.own(own).map(|row| row.name), Some(fake::OWN));
+    let selected = driver.select(&inside, &noon(), &ready);
+    assert_eq!(selected.instances.node, [(own.key(), 0)]);
+    assert_eq!(selected.instances.position(0), Some(fake::OWN_AT));
+    let name = driver.name((own.key(), 0)).expect("the node is named");
+    assert_eq!(driver.node_at(&name.address).ok(), Some((own.key(), 0)));
+
+    let outside = view(&driver, fake::NOWHERE);
+    let streamed = driver.stream(&outside, &noon(), &none, Some(&*session), usize::MAX);
+    assert_eq!(streamed.wanted, []);
+    assert!(driver.is_empty());
+
+    // Back inside, then the session takes its node out and states the map no more.
+    driver.stream(&inside, &noon(), &none, Some(&*session), usize::MAX);
+    assert_eq!(driver.held_maps(), 1);
+    session
+        .apply(&applied.inverse)
+        .expect("the node is taken out");
+    let streamed = driver.stream(&inside, &noon(), &none, Some(&*session), usize::MAX);
+    assert_eq!(streamed.wanted, []);
+    assert_eq!((driver.held_maps(), driver.is_empty()), (0, true));
+    assert!(driver.own(own).is_none());
+}
+
+/// A session that states `rows` as maps of its own and answers `bodies`.
+struct Stating {
+    rows: Vec<OwnMap>,
+    bodies: HashMap<MapId, Arc<dyn MapBody>>,
+}
+
+impl EditSession for Stating {
+    fn guard(&self, _at: &crate::contract::Address) -> crate::contract::Guard {
+        crate::contract::Guard::Unwritten(0)
+    }
+
+    fn apply(
+        &mut self,
+        op: &crate::contract::Envelope,
+    ) -> Result<crate::contract::Applied, crate::contract::EditError> {
+        Err(crate::contract::EditError::NoSuchOperation(op.kind))
+    }
+
+    fn body(&self, map: MapId) -> Option<Arc<dyn MapBody>> {
+        self.bodies.get(&map).cloned()
+    }
+
+    fn own_maps(&self) -> Vec<OwnMap> {
+        self.rows.clone()
+    }
+
+    fn flush(&mut self) -> Result<Vec<crate::contract::Written>, crate::contract::EditError> {
+        Ok(Vec::new())
+    }
+
+    fn base(&self, _at: &crate::contract::Address) -> Option<crate::contract::Base> {
+        None
+    }
+}
+
+#[test]
+fn a_map_stated_under_a_rows_name_or_id_is_not_streamed_and_one_with_no_body_says_so() {
+    let opened = open();
+    let rows = opened.index.maps().len() as u32;
+    let near = opened.id(fake::NEAR);
+    let mut driver = opened.driver();
+    let none = Switched::default();
+    let at = view(&driver, fake::NEAR_EYE);
+    let body = driver.stream(&at, &noon(), &none, None, usize::MAX);
+    assert!(maps(&body).contains(&near));
+    let body = driver.placing(near).cloned().expect("the near map is held");
+
+    let span = (Vec3::splat(-500.0), Vec3::splat(500.0));
+    let here = Some(MapBox {
+        streaming: span,
+        entities: span,
+    });
+    let row = |id: u32, name: u64, parents: Vec<MapId>| OwnMap {
+        id: MapId(id),
+        name,
+        label: format!("own {id}"),
+        boxes: here,
+        parents,
+        gate: Gate::Always,
+    };
+    let (named_as_a_row, a_row, bodiless, parent, twice) = (rows, 0, rows + 1, rows + 2, rows + 3);
+    let session = Stating {
+        rows: vec![
+            row(named_as_a_row, fake::NEAR, Vec::new()),
+            row(a_row, 0xBEEF, Vec::new()),
+            row(bodiless, 0xB0D1, vec![MapId(parent)]),
+            OwnMap {
+                boxes: None,
+                ..row(parent, 0xB0D2, Vec::new())
+            },
+            row(twice, 0xB0D1, Vec::new()),
+        ],
+        bodies: [named_as_a_row, parent, twice]
+            .into_iter()
+            .map(|id| (MapId(id), Arc::clone(&body)))
+            .collect(),
+    };
+    let asked = driver.want(&at, &noon(), &none, Some(&session));
+    assert_eq!(asked, []);
+    let streamed = driver.settle(&at);
+    let wanted = maps(&streamed);
+    assert!(!wanted.contains(&MapId(named_as_a_row)) && !wanted.contains(&MapId(twice)));
+    // A map with no box of its own is wanted as the parent of one that has.
+    assert!(streamed
+        .wanted
+        .contains(&(MapId(parent), Why::ParentOf(MapId(bodiless)))));
+    let unread: Vec<MapId> = streamed.unread.iter().map(|(map, _)| *map).collect();
+    assert_eq!(unread, [MapId(bodiless)]);
+    assert!(streamed.waiting.is_empty(), "no reader is waited for");
+    // The row the session's first map was stated under keeps the install's body.
+    assert!(driver
+        .placing(MapId(a_row))
+        .is_none_or(|held| !Arc::ptr_eq(held, &body) || MapId(a_row) == near));
 }

@@ -14,7 +14,7 @@ use or_world::kit::Fixture;
 use or_world::model::Index;
 use or_world_gta5::Addressed;
 
-use crate::edit_fixture::{child, fixture, TO};
+use crate::edit_fixture::{child, fixture, OWN_AT, OWN_SOURCE, TO};
 
 /// What the source in `dir` changed of the game's file it was made of.
 fn changes(dir: &Path) -> MapChanges {
@@ -196,4 +196,75 @@ pub fn a_move_flushed_is_that_move_and_its_inverse_flushed_is_no_change() {
         .expect("the inverse applies");
     session.flush().expect("the flush writes");
     assert!(changes(&source).is_empty());
+}
+
+/// An object added to the project's own map and flushed is in the map file a build of the project for a FiveM server streams, in a resource its manifest declares a map; the extents the file states hold the object as far as the game's type file says it is drawn.
+// ⚠ One of the two suites that share this module runs it.
+#[allow(dead_code)]
+pub fn an_object_added_to_the_projects_own_map_ships_in_a_build_for_a_fivem_server() {
+    use or_io::decl::File;
+    use or_maps::operation::PoseData;
+    use or_project::content::Content;
+    use or_project::{build_with, plan_with, Container, Module, Origin, Output};
+
+    let (_fixture, _scratch, folder, mut session) = opened();
+    let source = Address(OWN_SOURCE.to_owned());
+    let pose = PoseData {
+        position: OWN_AT.to_array(),
+        rotation: glam::Quat::IDENTITY.to_array(),
+        scale_xy: 1.0,
+        scale_z: 1.0,
+    };
+    let before = session.guard(&source);
+    let op = store::add(OWN_SOURCE, "hd_a", pose, None, before.clone());
+    let applied = session.apply(&op).expect("the object is added");
+    assert_eq!(applied.inverse.at.len(), 1);
+    assert_ne!(session.guard(&source), before, "the source holds an edit");
+    // The same envelope again was made for a state the source has left.
+    assert!(matches!(
+        session.apply(&op),
+        Err(or_world::contract::EditError::Stale(_))
+    ));
+    let written = session.flush().expect("the store flushes");
+    let named: Vec<&str> = written.iter().map(|wrote| wrote.at.0.as_str()).collect();
+    assert_eq!(named, [OWN_SOURCE]);
+    drop(session);
+
+    let container = Container {
+        modules: vec![Module::maps("maps", "maps")],
+        outputs: vec![Output::fivem_resource("build", "city", &["maps"])],
+    };
+    let handed: Vec<_> = (container.modules.iter())
+        .map(|module| or_maps::MapPack.contribution_for(&folder, module, &container.outputs[0]))
+        .collect();
+    let planned = plan_with(&container, "build", &folder, &handed).expect("the build exists");
+    assert_eq!(planned.problems, Vec::<String>::new());
+    let paths: Vec<&str> = planned.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, ["fxmanifest.lua", "stream/world_added.ymap"]);
+    let manifest = (planned.files.iter()).find(|f| f.path == "fxmanifest.lua");
+    let Some(Origin::Document(manifest)) = manifest.map(|f| &f.origin) else {
+        panic!("the resource's manifest is no document of the plan");
+    };
+    assert!(manifest.contains("this_is_a_map 'yes'"), "{manifest}");
+
+    let cooker = |source: &Path, scratch: &Path| or_source::cook::cook_source(source, scratch);
+    let root = folder.join("build");
+    let built = build_with(&planned, &root, &Default::default(), Some(&cooker)).expect("it builds");
+    assert_eq!(built.verification.problems, Vec::<String>::new());
+    let shipped = std::fs::read(built.folder.join("stream/world_added.ymap")).expect("the map");
+    let map = or_io::meta::typed::CMapData::from_bytes(&shipped).expect("a map file");
+    let [entity] = map.entities.as_slice() else {
+        panic!("{} entities ship", map.entities.len());
+    };
+    assert_eq!(
+        entity.archetype_name.hash,
+        crate::world_fixture::hash("hd_a")
+    );
+    let at = glam::Vec3::new(entity.position.x, entity.position.y, entity.position.z);
+    assert_eq!(at, OWN_AT);
+    // No type file of the project declares the model: the extents are the game's box of it, spread as far as the game draws it.
+    let (low, high) = (map.streaming_extents_min, map.streaming_extents_max);
+    let reach = glam::Vec3::new(high.x - low.x, high.y - low.y, high.z - low.z);
+    assert!(reach.min_element() > 2.0, "{low:?} {high:?}");
+    assert!(low.x < OWN_AT.x && OWN_AT.x < high.x && low.y < OWN_AT.y && OWN_AT.y < high.y);
 }

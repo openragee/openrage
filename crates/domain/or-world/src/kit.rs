@@ -135,6 +135,16 @@ pub struct EditFixture {
     pub eye: Vec3,
     /// The operation, guarded by how the session holds its files when asked.
     pub op: Box<MakeOperation>,
+    /// `None` where the store holds no map of its own.
+    pub own: Option<OwnFixture>,
+}
+
+/// One operation of a title's edit store that puts a node in a map of the session's own, which the index has no row of.
+pub struct OwnFixture {
+    /// Where the node the operation adds draws from.
+    pub eye: Vec3,
+    /// The operation, whose inverse leaves the session's own map with nothing to draw.
+    pub op: Box<MakeOperation>,
 }
 
 /// A title, a hand-built world of it, and what that world holds.
@@ -174,10 +184,11 @@ pub enum Rule {
     Draws,
     SessionBody,
     Named,
+    OwnMap,
 }
 
 impl Rule {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::KeptLinks,
         Self::ChildNamesParent,
         Self::ParentUntilChildren,
@@ -199,6 +210,7 @@ impl Rule {
         Self::Draws,
         Self::SessionBody,
         Self::Named,
+        Self::OwnMap,
     ];
 
     /// The rule as a sentence, which is the name of the test that holds it.
@@ -229,6 +241,9 @@ impl Rule {
             Self::Draws => "a_body_says_what_draws_each_of_its_nodes",
             Self::SessionBody => "a_sessions_body_stands_until_the_next_apply_and_no_longer",
             Self::Named => "a_node_is_named_by_an_address_that_names_it_alone",
+            Self::OwnMap => {
+                "a_sessions_own_map_streams_inside_its_box_alone_is_named_and_goes_when_let_go"
+            }
         }
     }
 }
@@ -1171,6 +1186,92 @@ fn named(fixture: &Fixture, scratch: &Path) -> Held {
     Ok(())
 }
 
+fn own_map(fixture: &Fixture, scratch: &Path) -> Held {
+    let opened = open(fixture, scratch)?;
+    let Some((edit, mut session)) = session(fixture, &opened)? else {
+        return Ok(());
+    };
+    let Some(own) = &edit.own else {
+        return Ok(());
+    };
+    let op = (own.op)(&*session);
+    let applied = said("the operation does not apply", session.apply(&op))?;
+    let rows = opened.index.maps().len();
+    let Some(map) = (applied.maps.iter()).find(|map| map.0 as usize >= rows) else {
+        return Err(format!(
+            "the apply names the maps {:?} as changed, and none past the {rows} rows of the index",
+            applied.maps
+        ));
+    };
+    let Some(row) = session.own_maps().into_iter().find(|row| row.id == *map) else {
+        return Err(format!(
+            "the apply changed {map:?}, which the session does not state as a map of its own"
+        ));
+    };
+    if opened.index.named(row.name).is_some() {
+        return Err(format!(
+            "the session states a map of its own by the name {:#x}, which a row of the index bears",
+            row.name
+        ));
+    }
+    let (at, none) = (Moment::noon(fixture.scene.weather), Switched::default());
+    let picks = opened.install.caps().has(Capability::Pick);
+    let mut driver = opened.driver();
+    let edits = Some(&*session);
+    let (streamed, selected) = look(&mut driver, own.eye, &at, &none, edits, &all_ready);
+    unread(&streamed)?;
+    let drawn = under(&selected, map.key());
+    if drawn.is_empty() {
+        return Err("from the fixture's eye nothing of the session's own map draws".into());
+    }
+    let mut addresses = BTreeSet::new();
+    for node in drawn.iter().map(|at| selected.instances.node[*at]) {
+        if !picks {
+            continue;
+        }
+        let name = said(
+            "a pick is stated, and a node of the session's own map is not named",
+            driver.name(node),
+        )?;
+        if name.address.is_empty() || name.file.is_empty() {
+            return Err(format!("the node {node:?} is named by no word"));
+        }
+        if !addresses.insert(name.address.clone()) {
+            return Err(format!("two nodes are named `{}`", name.address));
+        }
+        match driver.node_at(&name.address) {
+            Ok(found) if found == node => {}
+            Ok(found) => {
+                return Err(format!(
+                    "`{}` names {node:?} and is read back as {found:?}",
+                    name.address
+                ))
+            }
+            Err(e) => return Err(format!("`{}` is not read back: {e}", name.address)),
+        }
+    }
+    let nowhere = fixture.scene.nowhere;
+    let (streamed, selected) = look(&mut driver, nowhere, &at, &none, edits, &all_ready);
+    let wanted = streamed.wanted.iter().any(|(wanted, _)| wanted == map);
+    // A row of the index that streams from there breaks the rule of the boxes, and this one is not charged with it.
+    let alone = streamed.wanted.iter().all(|(wanted, _)| wanted == map);
+    if alone && (wanted || !under(&selected, map.key()).is_empty()) {
+        return Err("the session's own map streams from where nothing streams".into());
+    }
+    said(
+        "the inverse does not apply",
+        session.apply(&applied.inverse),
+    )?;
+    let edits = Some(&*session);
+    let (_, selected) = look(&mut driver, own.eye, &at, &none, edits, &all_ready);
+    match under(&selected, map.key()).is_empty() {
+        true => Ok(()),
+        false => {
+            Err("the session took back what it put in its own map, and the map still draws".into())
+        }
+    }
+}
+
 /// Whether the world of `fixture` holds `rule`, and why not where it does not; its index is kept under `scratch`, which holds no file yet.
 pub fn check(fixture: &Fixture, rule: Rule, scratch: &Path) -> Result<(), String> {
     let run: fn(&Fixture, &Path) -> Held = match rule {
@@ -1195,6 +1296,7 @@ pub fn check(fixture: &Fixture, rule: Rule, scratch: &Path) -> Result<(), String
         Rule::Draws => draws,
         Rule::SessionBody => session_body,
         Rule::Named => named,
+        Rule::OwnMap => own_map,
     };
     run(fixture, scratch)
 }
@@ -1247,6 +1349,7 @@ macro_rules! conformance_kit {
             a_body_says_what_draws_each_of_its_nodes => Draws,
             a_sessions_body_stands_until_the_next_apply_and_no_longer => SessionBody,
             a_node_is_named_by_an_address_that_names_it_alone => Named,
+            a_sessions_own_map_streams_inside_its_box_alone_is_named_and_goes_when_let_go => OwnMap,
         }
     };
     (@rules $fixture:expr; $($name:ident => $rule:ident,)*) => {

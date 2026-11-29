@@ -44,6 +44,12 @@ fn breaks(fault: Fault) -> Rule {
         Fault::DrawsShort => Rule::Draws,
         Fault::SessionBodyAfresh => Rule::SessionBody,
         Fault::NameShared | Fault::PickUnstated => Rule::Named,
+        Fault::OwnBodyHidden
+        | Fault::OwnIdARow
+        | Fault::OwnBoxUnbounded
+        | Fault::OwnUnnamed
+        | Fault::OwnNotReadBack
+        | Fault::OwnKept => Rule::OwnMap,
     }
 }
 

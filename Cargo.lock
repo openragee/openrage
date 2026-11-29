@@ -3645,6 +3645,7 @@ dependencies = [
  "or-job",
  "or-maps",
  "or-project",
+ "or-source",
  "or-test-support",
  "or-title",
  "or-world",

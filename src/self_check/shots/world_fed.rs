@@ -61,6 +61,20 @@ impl Shell {
                 (session.picking().picked()).ok_or("nothing is selected to delete")?;
                 state.delete_world_selection();
             }
+            WorldStep::Add(text) => {
+                let drawn = state.workbench.maps.world_tool.view;
+                let [_, _, width, height] = drawn.ok_or("the World view was not drawn yet")?;
+                state.workbench.maps.world_add.text = text.clone();
+                let listed = state.world_add_suggestions();
+                let model = listed.into_iter().next();
+                let model = model.ok_or_else(|| format!("`{text}` lists no model of the game"))?;
+                state.add_world_object(model, width / height.max(1.0));
+            }
+            WorldStep::Duplicate => {
+                let session = state.world_session().ok_or("no world session is held")?;
+                (session.picking().picked()).ok_or("nothing is selected to copy")?;
+                state.duplicate_world_selection();
+            }
             WorldStep::Tool(mode) => state.workbench.maps.world_tool.mode = *mode,
             WorldStep::Pull(axis, pixels) => {
                 use glam::Vec2;

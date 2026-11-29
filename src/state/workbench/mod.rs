@@ -53,6 +53,7 @@ mod watch;
 mod weapons;
 mod weapons_scene;
 mod workspace_memory;
+mod world_add;
 mod world_edit;
 mod world_tool;
 
@@ -123,6 +124,9 @@ use watch::PackWatch;
 pub use weapons::{held_by as weapons_held, on_disk as weapons_on_disk, WeaponsRead, WeaponsWork};
 pub use weapons_scene::SceneWork;
 pub(in crate::state) use workspace_memory::remembered as remembered_workspace;
+#[cfg(test)]
+pub use world_add::COPY_ASIDE;
+pub use world_add::{Suggested, WorldAdd};
 pub use world_edit::{pose_of_picked, NoWorldEdit};
 
 /// How long a scan stays good while the Project workspace is on screen.

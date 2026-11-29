@@ -39,7 +39,7 @@ pub(super) fn world(dir: &Path, with_project: bool) -> (AppState, [tempfile::Tem
 }
 
 /// [`world`], over the project at `project` where one is given.
-fn world_over(project: Option<PathBuf>) -> (AppState, [tempfile::TempDir; 2]) {
+pub(super) fn world_over(project: Option<PathBuf>) -> (AppState, [tempfile::TempDir; 2]) {
     let (session, key, folders) = over_the_child();
     let mut state = bare();
     if let Some(project) = project {

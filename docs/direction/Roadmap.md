@@ -10988,29 +10988,31 @@ adapter over a body the app's document owns, in place of the edits the app makes
 document; one apply verb takes any title's operations
 ([brief](Unified_World_Plan.md#one-edit-stack-r71i)).
 
-**Where it stands.** GTA V's entity edits go through the contract; nothing else of the row is
-built ([moving and deleting a thing](../features/GTA_V_World_Viewer.md#moving-and-deleting-a-thing);
-detail in [Crate_Reference.md](../reference/Crate_Reference.md#the-world-session)).
-`crates/domain/or-maps/src/store.rs` is GTA V's store, which the registry lists: it opens over a
-project's folder, places or deletes an entity of the install through the first edit and a session
-of `or_maps::operation`, holds the edit unwritten, guards each map file, and answers each changed
-map as a body. GTA V states the capabilities of an edit store and of a base, and the kit's edit
-rules now ask it something, in `crates/domain/or-worlds/tests/gta5_passes_the_kit.rs`:
-`after_an_apply_the_selection_shows_the_change_with_nothing_flushed`,
-`a_stale_guard_refuses_the_operation`, `an_operation_and_its_inverse_leave_the_store_as_it_was`
-and `a_sessions_body_stands_until_the_next_apply_and_no_longer`, each seen failing with its part
-of the store broken. The contract gained a world's own type for its store to find and a refusal
-in the store's words. A place may ask for a scale alone (`store::scale_to`), which the World
-screen's manipulator and its Scale field use.
+**Where it stands.** GTA V's entity edits go through the contract, and an edit session states
+maps of its own; nothing else of the row is built
+([moving and deleting a thing](../features/GTA_V_World_Viewer.md#moving-and-deleting-a-thing),
+[the project's own maps](../features/GTA_V_World_Viewer.md#the-projects-own-maps); detail in
+[Crate_Reference.md](../reference/Crate_Reference.md#the-world-session)).
+`crates/domain/or-maps/src/store.rs` is GTA V's store, which the registry lists: opened over a
+project's folder, it places or deletes an entity through the first edit and a session of
+`or_maps::operation`, holds the edit unwritten, guards each map file, and answers each changed
+map as a body. The kit's four edit rules ask it in
+`crates/domain/or-worlds/tests/gta5_passes_the_kit.rs`, each seen failing.
 
-Left: the envelope's ordering rules; the trait of who keeps the steps, the app keeping them in
-the Map screen's stack; comparison, put-back and merge in the core; roads and collision behind
-the contract; every GTA VI operation, and the deletions the brief lists; the one apply verb.
-What a flush writes is held with and without a schema snapshot installed
-(`a_move_flushed_is_that_move_against_the_games_file_and_its_inverse_flushed_is_no_change`).
-⚠ The first edit's import is written at the apply and no inverse takes it back: a source that
-holds the game's file again is guarded as the game's file is. ⚠ On a real install the store ran
-through the World screen's shots alone, on Legacy on 2026-11-28, and through no install suite.
+*A session's own maps.* The contract gained `OwnMap`, the row an edit session states of a map
+the index holds none of, under an id past the index's last row. The driver wants it by its box,
+gate and parents, takes its body from the session alone, and lets it go when the session stops
+stating it. A row stated under a name of the index is not streamed, so a
+project's map of a game map's name replaces that map. The kit holds it
+(`a_sessions_own_map_streams_inside_its_box_alone_is_named_and_goes_when_let_go`) on the fake
+title and on GTA V, whose store states each source that cooks to a map
+the install does not load and adds an object to one (`store::ADD`).
+
+Left: the envelope's ordering rules; the trait of who keeps the steps; comparison, put-back and
+merge in the core; roads and collision behind the contract; every GTA VI operation; the one
+apply verb; an interior a session's own map places. ⚠ The first edit's import, and the map
+added objects go to, are written at the apply, and no inverse takes them back. ⚠ On a real
+install the store ran through the World screen's shots alone, on Legacy.
 
 **Depends on.** [R71b](#r71b-the-gta-vi-world-behind-the-contract) and [R71d](#r71d-the-gta-v-world-behind-the-contract-and-one-kept-file).
 
@@ -11032,37 +11034,39 @@ the game's frame, the registries of layers and of panel sections, a command's ca
 command table, and placement rows as a capability, GTA VI's in place of the Map screen's world store
 ([brief](Unified_World_Plan.md#the-world-tools-built-once-r71j)).
 
-**Where it stands.** Three tools are built, each proven on GTA V, and the pick on GTA VI too; detail is in
+**Where it stands.** Four tools are built, each proven on GTA V, and the pick on GTA VI too; detail is in
 [Crate_Reference.md](../reference/Crate_Reference.md#the-world-session).
 
 *The pick and one selection* ([selecting a thing](../features/GTA_V_World_Viewer.md#selecting-a-thing)).
-The core's `crates/domain/or-world/src/pick.rs` meets a ray with a selection's instances by a
-model's triangles and names what it met through the contract, which `Capability::Pick` states.
-The kit holds the name (`a_node_is_named_by_an_address_that_names_it_alone`) and the view's click
-is held by `a_click_in_the_view_selects_what_stands_at_that_pixel_and_escape_lets_it_go`; the
-plain pass tints what is selected. GTA VI's session feeds the same pick (`crates/domain/or-world-gta6/src/stream_pick.rs`), shows the same section and adds **Open in the Map screen**.
+`crates/domain/or-world/src/pick.rs` meets a ray with a selection's instances by a model's
+triangles and names what it met through the contract
+(`a_node_is_named_by_an_address_that_names_it_alone`,
+`a_click_in_the_view_selects_what_stands_at_that_pixel_and_escape_lets_it_go`). GTA VI's session
+feeds the same pick (`crates/domain/or-world-gta6/src/stream_pick.rs`).
 
 *The first edit* ([moving and deleting a thing](../features/GTA_V_World_Viewer.md#moving-and-deleting-a-thing)).
-With a project open the Selection section moves, turns, scales and deletes what is picked through
-[R71i](#r71i-one-edit-stack-for-every-title)'s store: one step of the Map screen's Undo, drawn by
-the next selection, written at the project's save
-(`src/state/the_world_screen_edits_a_project.rs`, shot with `scripts/shots/gta5_world_edit.shots`).
+The Selection section moves, turns, scales and deletes what is picked through
+[R71i](#r71i-one-edit-stack-for-every-title)'s store: one step of the Map screen's Undo, written
+at the project's save (`src/state/the_world_screen_edits_a_project.rs`).
 
-*The manipulator* ([the manipulator](../features/GTA_V_World_Viewer.md#the-manipulator)). The
-core's `or_world::gizmo` stands at the selection, painted over the frame. A drag that starts on a
-handle moves, turns or scales the object, drawn through a shift of the picked node and applied as
-one edit at release; Escape gives it up; any other drag looks around. Held through real frames by
-`a_drag_of_an_arrow_moves_what_is_selected_by_the_dragged_distance_as_one_step_of_undo`,
-`a_drag_that_starts_off_a_handle_looks_around_and_moves_nothing` and
-`escape_gives_a_drag_up_with_nothing_applied_and_keeps_the_selection`, and shot on Legacy with
-`scripts/shots/gta5_world_manipulator.shots`.
+*The manipulator* ([the manipulator](../features/GTA_V_World_Viewer.md#the-manipulator)).
+`or_world::gizmo` stands at the selection, painted over the frame, and a drag of a handle is one
+edit at release
+(`a_drag_of_an_arrow_moves_what_is_selected_by_the_dragged_distance_as_one_step_of_undo`,
+`escape_gives_a_drag_up_with_nothing_applied_and_keeps_the_selection`).
 
-Left: adding and copying an object, since a map of the project's own is no row of the install's
-index and neither the store nor the driver can draw one; an id pass; an outline; snapping, a nudge
-by key, and the tools' keys as rows of the command table; an edit of GTA VI; a selection of
-several and a batch's instance; an object of an interior; the same tools on the fake title; the
-registries of layers and panel sections and a command's capability; GTA VI's placement rows in
-place of the Map screen's store, with the two files this row deletes.
+*Adding and copying* ([adding and copying a thing](../features/GTA_V_World_Viewer.md#adding-and-copying-a-thing)).
+The Add field lists the game's models as a name is typed and places the one chosen where the
+middle of the view meets the world, in the project's own map of added objects; Duplicate copies
+the selection beside it. Each is one step of Undo and is selected at once
+(`an_object_added_by_name_stands_under_the_middle_of_the_view_selected_and_one_undo_removes_it`,
+`an_added_object_is_moved_copied_and_deleted_like_any_other_saved_and_drawn_when_the_world_opens_again`).
+
+Left: an id pass; an outline; snapping, a drop to the ground, a nudge by key, and the tools' keys
+as rows of the command table; an edit of GTA VI; a selection of several and a batch's instance;
+an object of an interior; the same tools on the fake title; the registries of layers and panel
+sections and a command's capability; GTA VI's placement rows in place of the Map screen's store,
+with the two files this row deletes.
 
 **Depends on.** [R71c](#r71c-one-world-session-one-frame-host-and-panels-by-capability), [R71e](#r71e-the-gta-v-world-drawn-in-the-fallback-pass) and [R71i](#r71i-one-edit-stack-for-every-title).
 

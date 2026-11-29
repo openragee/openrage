@@ -204,6 +204,8 @@ pub struct MapsWork {
     pub(super) world_kept: or_maps::store::Kept,
     /// The manipulator of the World screen.
     pub world_tool: super::world_tool::WorldTool,
+    /// The Add field of the World screen and the add it waits to place.
+    pub world_add: super::world_add::WorldAdd,
     pub tool: Mode,
     pub snap: Snapping,
     /// The placement being dragged, if one is.

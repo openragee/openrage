@@ -7,6 +7,7 @@
 //! load: victory loads the title's DLLs with the Windows loader, and the Windows loader finds a
 //! `winmm.dll` in the engine's folder before System32's.
 
+#![cfg(windows)]
 #![allow(static_mut_refs)]
 
 use std::ffi::c_void;

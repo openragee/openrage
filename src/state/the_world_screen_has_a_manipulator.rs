@@ -337,3 +337,142 @@ fn the_tool_keys_choose_turn_and_scale_and_each_changes_its_own_part_of_the_pose
         (stood.scale_xy, stood.scale_z)
     );
 }
+
+/// One frame of another screen: the World view is not drawn, and `events` reach no widget of it.
+fn elsewhere(ctx: &egui::Context, events: Vec<egui::Event>) {
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(SIZE.x, SIZE.y),
+        )),
+        events,
+        ..Default::default()
+    };
+    let _ = ctx.run_ui(input, |_| {});
+}
+
+#[test]
+fn a_drag_whose_release_the_view_did_not_see_is_given_up_and_the_pointer_no_longer_carries_the_object(
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, ctx, gizmo, _folders) = selected(dir.path());
+    let view = screen(&mut state);
+    let axis = longest_arrow(&gizmo, &view);
+    let on_the_arrow = gizmo.origin + axis.direction() * gizmo.reach * 0.6;
+    let from = view.project(on_the_arrow).expect("the arrow is in view");
+    let to = (view.project(on_the_arrow + axis.direction() * gizmo.reach * 0.5)).expect("in view");
+    press_and_drag(&ctx, &mut state, from, to);
+    assert!(state.workbench.maps.world_tool.dragging() && shift(&mut state).is_some());
+
+    // The button comes up while another screen is drawn: the view never hears of it.
+    elsewhere(&ctx, Vec::new());
+    elsewhere(&ctx, vec![button(to, false)]);
+    frame(&ctx, &mut state, vec![moved(to + Vec2::new(30.0, 10.0))]);
+    assert!(!state.workbench.maps.world_tool.dragging());
+    assert_eq!(shift(&mut state), None);
+    frame(&ctx, &mut state, vec![moved(to + Vec2::new(60.0, 20.0))]);
+    assert_eq!(shift(&mut state), None);
+    assert_eq!(state.workbench.maps.undo.len(), 0);
+    assert!(!state.map_edits_unwritten());
+    assert!(stands_at(&rested(&mut state), STOOD));
+}
+
+#[test]
+fn a_digit_typed_into_a_field_while_the_pointer_is_over_the_view_chooses_no_tool() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, ctx, _, _folders) = selected(dir.path());
+    let mut typed = String::new();
+    // A field beside the view holds the keyboard, and the pointer rests over the view.
+    let mut with_a_field = |state: &mut AppState, events: Vec<egui::Event>, focus: bool| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(SIZE.x, SIZE.y),
+            )),
+            events,
+            ..Default::default()
+        };
+        let _ = ctx.run_ui(input, |ui| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show_inside(ui, |ui| draw_view(ui, state, None));
+            egui::Area::new(egui::Id::new("a_field_beside_the_view"))
+                .fixed_pos(egui::pos2(600.0, 20.0))
+                .show(ui.ctx(), |ui| {
+                    let field = ui.text_edit_singleline(&mut typed);
+                    if focus {
+                        field.request_focus();
+                    }
+                });
+        });
+    };
+    with_a_field(&mut state, vec![moved(Vec2::new(40.0, 500.0))], true);
+    with_a_field(&mut state, Vec::new(), false);
+    assert!(ctx.egui_wants_keyboard_input(), "the field holds the keys");
+    with_a_field(&mut state, vec![key(egui::Key::Num3)], false);
+    assert_eq!(
+        state.workbench.maps.world_tool.mode,
+        Mode::Move,
+        "a digit typed into a field chose a tool"
+    );
+}
+
+#[test]
+fn a_drag_of_the_scale_handle_that_points_up_scales_up_alone_and_a_scale_not_above_nought_is_refused(
+) {
+    let _english = crate::i18n::pin("en");
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, ctx, _, _folders) = selected(dir.path());
+    let stood = pose_of_picked(answered(session(&mut state)).picked().expect("selected"));
+    frame(&ctx, &mut state, vec![moved(Vec2::new(40.0, 500.0))]);
+    frame(&ctx, &mut state, vec![key(egui::Key::Num4)]);
+    assert_eq!(state.workbench.maps.world_tool.mode, Mode::Scale);
+    let view = screen(&mut state);
+    let gizmo = state.world_gizmo(&view).expect("a manipulator at it");
+    let up = gizmo.frame * Vec3::Z;
+    // From the middle of the handle to half its reach further out: half as tall again.
+    let from =
+        (view.project(gizmo.origin + up * gizmo.reach * 0.6)).expect("the handle is in view");
+    let to = view
+        .project(gizmo.origin + up * gizmo.reach * 1.1)
+        .expect("in view");
+    assert_eq!(gizmo.pick(&view, from), Some(Handle::Axis(Axis::Z)));
+    press_and_drag(&ctx, &mut state, from, to);
+    frame(&ctx, &mut state, vec![button(to, false)]);
+    assert_eq!(errors(&state), Vec::<String>::new());
+    assert_eq!(state.workbench.maps.undo.len(), 1);
+    assert!(said(&state, ToastType::Success).contains(&"Scaled hd_a".to_string()));
+    rested(&mut state);
+    let now = pose_of_picked(answered(session(&mut state)).picked().expect("selected"));
+    let wanted = stood.scale_z * 1.5;
+    assert!(
+        (now.scale_z - wanted).abs() < 0.02,
+        "{} is not {wanted}",
+        now.scale_z
+    );
+    assert_eq!(now.scale_xy, stood.scale_xy);
+    assert_eq!(
+        (now.position, now.rotation),
+        (stood.position, stood.rotation)
+    );
+
+    // A scale no map can state is refused aloud, with no step and nothing changed.
+    for (across, up) in [
+        (0.0, 1.0),
+        (1.0, -2.0),
+        (f32::NAN, 1.0),
+        (1.0, f32::INFINITY),
+    ] {
+        let before = errors(&state).len();
+        state.scale_world_selection(across, up);
+        assert_eq!(
+            errors(&state).len(),
+            before + 1,
+            "{across} and {up} were taken"
+        );
+        assert_eq!(state.workbench.maps.undo.len(), 1);
+    }
+    rested(&mut state);
+    let kept = pose_of_picked(answered(session(&mut state)).picked().expect("selected"));
+    assert_eq!((kept.scale_xy, kept.scale_z), (now.scale_xy, now.scale_z));
+}

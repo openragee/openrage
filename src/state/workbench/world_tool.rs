@@ -25,8 +25,6 @@ pub struct WorldTool {
     drag: Option<Dragging>,
     /// A drag was applied and the session has not said its selection again yet.
     settling: bool,
-    /// A drag was given up while its button is still held: the rest of that press is nobody's.
-    pub given_up: bool,
     /// Where the view was last drawn, in points: its left, its top, its width and its height.
     pub view: Option<[f32; 4]>,
 }
@@ -185,7 +183,6 @@ impl AppState {
         let tool = &mut self.workbench.maps.world_tool;
         let was = tool.drag.take().is_some();
         tool.hovered = None;
-        tool.given_up |= was;
         if was {
             self.world_shift_ends();
         }

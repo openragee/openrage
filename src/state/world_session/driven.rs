@@ -8,7 +8,7 @@
 //! ⚠ A model the device was handed and has not answered for is asked for by no one: the thread
 //! counts it as on its way until the frame tells where it stands.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -18,9 +18,8 @@ use glam::Vec3;
 use or_job::{Cancel, Progress};
 use or_renderer::FlyCamera;
 use or_world::caps::{Capability, WorldCaps};
-use or_world::contract::{Keys, Opening, Refused, Worker, WorldError, WorldSpec, WorldTitle};
+use or_world::contract::{Keys, Refused, Worker, WorldError, WorldSpec, WorldTitle};
 use or_world::driver::Driver;
-use or_world::kept;
 use or_world::model::{
     AssetKey, Feed, FeedName, FrameFacts, Instances, Light, MapId, Moment, SkyFacts, Switched,
     Texture, TextureAsk, WaterQuad,
@@ -32,16 +31,19 @@ use or_world::sentence::Sentence;
 use or_world::slots::{OptionKind, WeatherKind};
 use or_world::streaming::{NodeId, NodeState};
 
+mod building;
 mod counted;
 mod laid;
 mod lit;
+mod opening;
 
 use laid::Laid;
+use opening::{open, Refusals};
 
 use self::lit::{Gathered, Handed};
 use super::mesh::{arrived, ArrivedModel};
 use super::{
-    Kind, LaidMap, Opened, Picking, Probed, Reason, Selection, Standing, Undrawn, Unread, Waiting,
+    LaidMap, Opened, Picking, Probed, Reason, Selection, Standing, Undrawn, Unread, Waiting,
     WorldFeed, WorldKey, WorldSession,
 };
 use crate::state::prefs::Prefs;
@@ -139,6 +141,8 @@ struct State {
     /// The textures the last frame waits for, where it asked since the thread last took them.
     asks: Option<Vec<(f32, TextureAsk)>>,
     standing: Standing,
+    /// Why it did not open, where it did not.
+    failed: Option<Reason>,
     caps: WorldCaps,
     selection: Option<Arc<Selection>>,
     models: VecDeque<(AssetKey, Option<ArrivedModel>)>,
@@ -177,6 +181,12 @@ impl State {
     /// Hand the frames what a turn met for the ask it took.
     // ⚠ Never where a frame asked again or let go while the turn ran: the answer is then of a click
     // no longer wanted, and after a let go and a second click it would show for a turn.
+    /// Stand as a world that did not open, for the reason `why`.
+    fn fail(&mut self, why: Reason) {
+        self.standing = Standing::Failed(why.shown());
+        self.failed = Some(why);
+    }
+
     fn answer_pick(&mut self, answer: Picking) {
         if self.pick_ask.is_none() {
             (self.picking, self.pick_open) = (answer, false);
@@ -198,6 +208,7 @@ pub struct DrivenSession {
     shared: Arc<Shared>,
     /// What the last poll took from the thread.
     standing: Standing,
+    failed: Option<Reason>,
     caps: WorldCaps,
     waiting: Waiting,
     unread: Vec<Unread>,
@@ -232,7 +243,7 @@ impl DrivenSession {
             .name("world-session".into())
             .spawn(move || run(&thread, title, &spec, &keys, &config));
         if let Err(why) = spawned {
-            session.shared.state().standing = Standing::Failed(why.to_string());
+            session.shared.state().fail(Reason::Told(why.to_string()));
         }
         session
     }
@@ -258,6 +269,7 @@ impl DrivenSession {
                 told: Vec::new(),
                 asks: None,
                 standing: Standing::Opening(0.0),
+                failed: None,
                 caps: WorldCaps::none(),
                 selection: None,
                 models: VecDeque::new(),
@@ -291,6 +303,7 @@ impl DrivenSession {
             undrawn: Undrawn::default(),
             shared,
             standing: Standing::Opening(0.0),
+            failed: None,
             caps: WorldCaps::none(),
             waiting: Waiting::default(),
             unread: Vec::new(),
@@ -309,13 +322,13 @@ impl DrivenSession {
         let Some((entry, game)) = or_worlds::of_game(key.game) else {
             return Self::failed(
                 key,
-                tr!("No world of this game is opened by this build of OpenRage").to_string(),
+                sentence!("No world of this game is opened by this build of OpenRage"),
             );
         };
         let Some(config) = crate::state::prefs::config_root() else {
             return Self::failed(
                 key,
-                tr!("There is no configuration folder to keep the world's index in").to_string(),
+                sentence!("There is no configuration folder to keep the world's index in"),
             );
         };
         let spec = WorldSpec {
@@ -336,10 +349,10 @@ impl DrivenSession {
     }
 
     /// A session that never opened, and why.
-    fn failed(key: WorldKey, why: String) -> Self {
+    fn failed(key: WorldKey, why: Sentence) -> Self {
         let mut session = Self::idle(key, Vec::new());
-        session.shared.state().standing = Standing::Failed(why.clone());
-        session.standing = Standing::Failed(why);
+        session.shared.state().fail(Reason::Said(why));
+        session.poll();
         session
     }
 }
@@ -374,6 +387,7 @@ impl WorldSession for DrivenSession {
             Standing::Opening(_) => Standing::Opening(self.shared.progress.snapshot().fraction()),
             other => other.clone(),
         };
+        self.failed.clone_from(&state.failed);
         self.caps = state.caps;
         self.waiting = state.waiting;
         self.unread.clone_from(&state.unread);
@@ -392,7 +406,11 @@ impl WorldSession for DrivenSession {
     }
 
     fn standing(&self) -> Standing {
-        self.standing.clone()
+        // ⚠ Said in the language in use when it is asked, never the one in use when the world failed.
+        match &self.failed {
+            Some(why) => Standing::Failed(why.shown()),
+            None => self.standing.clone(),
+        }
     }
 
     fn caps(&self) -> WorldCaps {
@@ -581,73 +599,6 @@ impl Feed for Unfed {
     fn set(&mut self, _name: FeedName<'_>, _value: &[f32]) {}
 }
 
-/// Open `spec` through `title` and take its index from the kept file under `config`.
-fn open(
-    shared: &Shared,
-    title: &dyn WorldTitle,
-    spec: &WorldSpec,
-    keys: &OwnedKeys,
-    config: &Path,
-) -> Result<Opened, String> {
-    let opening = Opening {
-        config,
-        keys: keys.lent(),
-        cancel: &shared.cancel,
-        progress: &shared.progress,
-    };
-    let install = title.open(spec, &opening).map_err(|e| e.to_string())?;
-    let file = kept::file_for(config, title.id(), spec);
-    let inputs = install.inputs();
-    let counted = counted::Counted::over(
-        install.indexer(),
-        &shared.progress,
-        inputs.archives.len() as u64,
-    );
-    let (index, report) =
-        kept::refresh_with(title.id(), spec, inputs, &counted, &file).map_err(|e| e.to_string())?;
-    tracing::info!(
-        title = title.id(),
-        maps = index.maps().len(),
-        read = report.read.len(),
-        verdict = ?report.verdict,
-        "a world's index is held"
-    );
-    Ok((install, Arc::new(index)))
-}
-
-/// What the thread counts as unread, each thing once.
-#[derive(Default)]
-struct Refusals {
-    maps: BTreeMap<MapId, String>,
-    models: HashMap<AssetKey, Sentence>,
-    textures: HashMap<(AssetKey, u64), Sentence>,
-}
-
-impl Refusals {
-    /// Each kind and reason once with its count, the most first.
-    fn counted(&self) -> Vec<Unread> {
-        let mut counts: BTreeMap<(Kind, Reason), usize> = BTreeMap::new();
-        for why in self.maps.values() {
-            *counts
-                .entry((Kind::Map, Reason::Told(why.clone())))
-                .or_default() += 1;
-        }
-        for why in self.models.values() {
-            *counts.entry((Kind::Model, Reason::Said(*why))).or_default() += 1;
-        }
-        for why in self.textures.values() {
-            *counts
-                .entry((Kind::Texture, Reason::Said(*why)))
-                .or_default() += 1;
-        }
-        let mut unread: Vec<Unread> = (counts.into_iter())
-            .map(|((kind, why), count)| Unread { kind, why, count })
-            .collect();
-        unread.sort_by_key(|unread| std::cmp::Reverse(unread.count));
-        unread
-    }
-}
-
 /// The nearest each model of `instances` stands to `eye`, by its place among the models.
 fn nearest(instances: &Instances, eye: Vec3) -> Vec<f32> {
     let mut near = vec![f32::INFINITY; instances.models.len()];
@@ -694,10 +645,10 @@ fn run(
     let (install, index) = match open(shared, title, spec, keys, config) {
         Ok(opened) => opened,
         Err(why) => {
-            tracing::warn!(install = %spec.install.display(), %why, "a world did not open");
+            tracing::warn!(install = %spec.install.display(), why = %why.shown(), "a world did not open");
             let mut state = shared.state();
             if !state.stop {
-                state.standing = Standing::Failed(why);
+                state.fail(why);
             }
             return;
         }
@@ -729,8 +680,8 @@ fn run(
             move |worker, map| {
                 let body = install.maps().read(&index, map, worker);
                 Read(Some(body.map_err(|why| Refused {
-                    why: sentence!("The map does not read"),
-                    detail: why.to_string(),
+                    why: why.sentence(),
+                    detail: why.detail(),
                 })))
             },
         )
@@ -843,9 +794,14 @@ fn run(
                 .collect(),
         );
         for (map, read) in maps.take(|| true) {
-            let body = read.answer().map_err(|refused| WorldError::Unread {
-                what: (index.map(map)).map_or_else(String::new, |row| row.label.clone()),
-                why: refused.detail,
+            let body = read.answer().map_err(|refused| {
+                let what = (index.map(map)).map_or_else(String::new, |row| row.label.clone());
+                let of = format!("{what}: {}", refused.detail);
+                (refusals.maps).insert(map, Reason::SaidOf(refused.why, of));
+                WorldError::Unread {
+                    what,
+                    why: refused.detail,
+                }
             });
             driver.give(map, body);
         }
@@ -859,7 +815,9 @@ fn run(
             driver.give_interior(*interior, &placing, body);
         }
         for (map, why) in &streamed.unread {
-            refusals.maps.entry(*map).or_insert_with(|| why.clone());
+            // A map no reader of the pool refused, an interior's among them, is said in the words the driver has of it.
+            let told = || Reason::SaidOf(sentence!("The map does not read"), why.clone());
+            refusals.maps.entry(*map).or_insert_with(told);
         }
 
         // ⚠ What the readers answered is taken before anything is asked: an ask made first would name again what this turn takes, and it would be read twice.
@@ -1002,7 +960,9 @@ fn run(
             PickAsk::Again | PickAsk::Node(_) => None,
             PickAsk::Clear => Some(Picking::Nothing),
             PickAsk::Along(ray) => Some({
-                match pick::pick(&ray, &selected.instances, shaped) {
+                // ⚠ Past an instance the world names none for, a blade of a grass list: the ground under it is what a click means.
+                let named = |node| driver.name(node).is_ok();
+                match pick::pick_named(&ray, &selected.instances, shaped, named) {
                     None => Picking::Missed(Reason::Said(sentence!(
                         "Nothing the world draws stands under the click"
                     ))),

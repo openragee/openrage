@@ -257,6 +257,34 @@ pub fn selection_lines(picked: &Picked) -> Vec<String> {
     lines
 }
 
+/// The keys the commands of the view are on as a person bound them, for the hints of the panel; a command with no key is left out.
+#[derive(Debug, Default)]
+pub(super) struct ViewKeys {
+    /// Each tool with its key, as one line; empty where none has a key.
+    pub tools: String,
+    pub copy: Option<String>,
+    pub let_go: Option<String>,
+}
+
+impl ViewKeys {
+    pub(super) fn of(prefs: &crate::state::Prefs) -> Self {
+        let key = |action| crate::ui::shortcuts::label_for(action, prefs);
+        let tools = [
+            (Action::WorldToolMove, tr!("Move")),
+            (Action::WorldToolTurn, tr!("Turn")),
+            (Action::WorldToolScale, tr!("Scale")),
+        ];
+        let tools = tools
+            .into_iter()
+            .filter_map(|(action, tool)| key(action).map(|keys| format!("{keys} {tool}")));
+        Self {
+            tools: tools.collect::<Vec<_>>().join(" · "),
+            copy: key(Action::WorldDuplicate),
+            let_go: key(Action::WorldLetGo),
+        }
+    }
+}
+
 /// What the Selection section asks for.
 pub(super) enum Asked {
     /// A text to the clipboard, and what the toast says of it.
@@ -269,6 +297,8 @@ pub(super) enum Asked {
     Turn(Vec3, glam::Quat),
     /// What is picked scaled across and up.
     Scale(f32, f32),
+    /// Each part of what is picked that was typed anew: several fields typed before one Enter.
+    Typed(crate::state::workbench::TypedPose),
     /// The tool a drag of a handle works as.
     Tool(Mode),
     /// What is picked taken out of its map.
@@ -288,6 +318,7 @@ fn selection(
     edits: Option<Option<&NoWorldEdit>>,
     typed: &mut Option<Typed>,
     tool: Mode,
+    keys: &ViewKeys,
 ) -> Option<Asked> {
     ui.strong(tr!("Selection"));
     let picked = match picking {
@@ -297,10 +328,16 @@ fn selection(
             return None;
         }
         Picking::Nothing => {
-            said(
-                ui,
-                tr!("Click a thing in the view to select it; Escape lets it go"),
-            );
+            match &keys.let_go {
+                Some(key) => said(
+                    ui,
+                    &tr!(
+                        "Click a thing in the view to select it; {key} lets it go",
+                        key = key
+                    ),
+                ),
+                None => said(ui, tr!("Click a thing in the view to select it")),
+            }
             return None;
         }
     };
@@ -338,9 +375,18 @@ fn selection(
         }
     });
     if let Some(refused) = edits {
-        asked = change(ui, picked, refused, typed, tool).or(asked);
+        asked = change(ui, picked, refused, typed, tool, &keys.tools).or(asked);
     }
     asked
+}
+
+/// The command of the World view a key pressed this frame is bound to.
+fn world_command(ui: &egui::Ui, prefs: &crate::state::Prefs) -> Option<Action> {
+    ui.input(|i| {
+        (i.events.iter()).find_map(|event| {
+            crate::ui::shortcuts::action_for_event(commands::Place::World, event, prefs)
+        })
+    })
 }
 
 /// The view: the world through the fly camera.
@@ -367,7 +413,6 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     session.poll();
     let game = session.key().game;
     let picks = session.caps().has(Capability::Pick);
-    let edits = session.caps().has(Capability::Edits);
     let mut camera = session.camera();
     state.world_tool_settles();
     state.world_add_settles();
@@ -393,8 +438,12 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
         origin: Vec2::new(rect.left(), rect.top()),
         size: Vec2::new(rect.width().max(1.0), rect.height().max(1.0)),
     };
-    let (gave_up, on_a_handle, over) =
-        super::world_viewer_gizmo::drive(ui, state, &response, &screen, &mut camera, clean, edits);
+    // ⚠ A field that holds the keyboard takes its keys: the view reads one only while it holds the keyboard itself, or the pointer
+    // is over it and nothing else does.
+    let holds_keys =
+        response.has_focus() || (response.hovered() && !ui.ctx().egui_wants_keyboard_input());
+    let (gave_up, on_a_handle) =
+        super::world_viewer_gizmo::drive(ui, state, &response, &screen, &mut camera, clean);
     let Some(session) = state.world_session() else {
         return;
     };
@@ -413,18 +462,16 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
             session.click(ray);
         }
     }
-    // Ctrl+D copies what is picked, while the view holds the keys and no field does.
-    let holds_keys =
-        response.has_focus() || (response.hovered() && !ui.ctx().egui_wants_keyboard_input());
-    let copy = edits
-        && holds_keys
-        && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::D));
     // ⚠ Never the Escape that left a clean frame or gave a drag up: that one lets nothing else go.
-    if picks && !was_clean && !gave_up && over && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        session.clear_pick();
-    }
+    let pressed = match holds_keys && !was_clean && !gave_up {
+        true => world_command(ui, &state.prefs),
+        false => None,
+    };
+    let Some(session) = state.world_session() else {
+        return;
+    };
     let mut moving = response.dragged();
-    if over {
+    if holds_keys {
         // ⚠ The arrows are the camera's: without the lock egui moves the keyboard to the widget beside the view.
         crate::ui::focus_ring::reads_typed_text(ui.ctx(), response.id);
         let (along, across, up, fast) = keys(ui);
@@ -494,8 +541,11 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     if let (true, Some(action)) = (focused, keyed) {
         commands::run_action(state, ui.ctx(), action);
     }
-    if copy {
-        state.duplicate_world_selection();
+    // ⚠ A key of the view with nothing to act on says nothing: Escape with nothing selected is no fault to tell a person of.
+    if let Some(action) = pressed {
+        if commands::of(state, action).is_some_and(|command| command.enabled.is_ok()) {
+            commands::run_action(state, ui.ctx(), action);
+        }
     }
     if state.workbench.maps.world_add.pending() {
         ui.ctx().request_repaint();
@@ -558,6 +608,7 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     // What the view is wide for its height, as it was last drawn: an add is placed through its centre.
     let aspect =
         (state.workbench.maps.world_tool.view).map_or(16.0 / 9.0, |[_, _, w, h]| w / h.max(1.0));
+    let keys = ViewKeys::of(&state.prefs);
     let fields = state.panels.get::<Fields>();
     if fields.of != Some(game) {
         (fields.of, fields.options) = (Some(game), opened_with.clone());
@@ -629,12 +680,14 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                     });
                 }
                 Section::Selection => {
-                    asked = selection(ui, &picking, edits, &mut fields.typed, tool);
+                    asked = selection(ui, &picking, edits, &mut fields.typed, tool, &keys);
                     if edits.is_some() {
                         let adding = &mut state.workbench.maps.world_add;
                         let picked = picking.picked().is_some();
                         let refused = no_add.as_deref();
-                        let added = super::world_viewer_add::add(ui, adding, &listed, refused, picked);
+                        let copy = keys.copy.as_deref();
+                        let added =
+                            super::world_viewer_add::add(ui, adding, &listed, refused, picked, copy);
                         asked = added.or(asked.take());
                     }
                 }
@@ -761,6 +814,10 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
             state.scale_world_selection(across, up);
             false
         }
+        Some(Asked::Typed(typed)) => {
+            state.place_world_selection(typed);
+            false
+        }
         Some(Asked::Tool(mode)) => {
             state.workbench.maps.world_tool.mode = mode;
             false
@@ -802,7 +859,12 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
 
 /// The Selection section with no edit store behind it, for a panel with sections of its own.
 pub(super) fn selection_alone(ui: &mut egui::Ui, picking: &Picking) -> Option<Asked> {
-    selection(ui, picking, None, &mut None, Mode::default())
+    // ⚠ Such a panel's view reads Escape itself, and no command a person binds again.
+    let keys = ViewKeys {
+        let_go: Some(crate::ui::shortcuts::key_label(egui::Key::Escape).to_owned()),
+        ..ViewKeys::default()
+    };
+    selection(ui, picking, None, &mut None, Mode::default(), &keys)
 }
 
 /// What a selection holds that is not drawn, a line a kind; none where everything is.

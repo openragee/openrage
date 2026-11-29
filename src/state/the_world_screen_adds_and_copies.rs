@@ -378,3 +378,31 @@ fn with_a_schema_snapshot_installed_an_undo_puts_a_deleted_added_object_back_and
     save(&mut state);
     assert_eq!(stood(&added_map(&state)).len(), 2);
 }
+
+#[test]
+fn an_added_object_is_drawn_by_the_model_its_archetype_names_as_one_the_game_places_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, _folders) = world(dir.path(), true);
+    state.world_follows_the_project();
+    look_at(&mut state, CHILD_MIDDLE);
+    add(&mut state, "hd_a");
+    assert_eq!(errors(&state), Vec::<String>::new());
+    let added = selected(&mut state);
+    // ⚠ The readers of models and of textures are asked by this key alone, and find the archetype's texture dictionary by it:
+    // an object of a project's map that drew by any other key would be read, and textured, another way than the game's.
+    let key = or_world::model::AssetKey(u64::from(or_io::string_hash(b"hd_a")));
+    assert_eq!(added.model, key);
+    let drawn = drawn_when(&mut state, |drawn| {
+        drawn.instances.node.contains(&added.node)
+    });
+    let by_that_model: Vec<_> = (0..drawn.instances.len())
+        .filter(|at| drawn.instances.model_of(*at) == Some(key))
+        .map(|at| drawn.instances.node[at])
+        .collect();
+    assert!(by_that_model.contains(&added.node), "{by_that_model:?}");
+    // The game's own entity of that archetype is drawn by it too: one model on the device for both.
+    assert!(
+        by_that_model.iter().any(|node| node.0 != added.node.0),
+        "{by_that_model:?}"
+    );
+}

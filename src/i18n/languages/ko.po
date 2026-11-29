@@ -17702,9 +17702,6 @@ msgstr "이 본문은 GTA VI 아카이브 트리의 행에서 열렸습니다. �
 msgid "Selection"
 msgstr "선택"
 
-msgid "Click a thing in the view to select it; Escape lets it go"
-msgstr "뷰에서 대상을 클릭하여 선택합니다. Escape로 선택을 해제합니다"
-
 msgid "Nothing the world draws stands under the click"
 msgstr "클릭한 곳에는 월드가 그리는 것이 없습니다"
 
@@ -18911,9 +18908,6 @@ msgstr "해당 맵을 맵 화면에서 열고 거기서 선택합니다"
 msgid "Scaled {name}"
 msgstr "{name} 배율 변경함"
 
-msgid "Drag a handle in the view to change the object as one step of Undo; with the view clicked, 2, 3 and 4 choose Move, Turn and Scale, and Escape gives a drag up"
-msgstr "뷰에서 핸들을 끌어 오브젝트를 변경하며, 실행 취소의 한 단계가 됩니다. 뷰를 클릭한 상태에서 2, 3, 4 키로 이동, 회전, 배율을 고르고, Esc 키로 끌기를 취소합니다"
-
 msgid "How large the object is, across and up, where 1 is the model's own size: Enter scales it so, as one step of Undo"
 msgstr "오브젝트의 크기(가로 방향과 위 방향, 1은 모델 본래 크기): Enter 키로 그 크기로 바꾸며, 실행 취소의 한 단계가 됩니다"
 
@@ -19101,11 +19095,89 @@ msgstr "뷰의 중심이 월드와 만나는 곳에 추가할 모델: 화살표 
 msgid "No model of the game is called that"
 msgstr "그런 이름의 모델이 게임에 없습니다"
 
-msgid "Puts a copy of the object beside it, in the project's map of added objects, as one step of Undo (Ctrl+D in the view)"
-msgstr "오브젝트의 복사본을 그 옆에, 프로젝트의 추가 오브젝트 맵에 놓습니다 (실행 취소의 한 단계, 뷰에서 Ctrl+D)"
-
 msgid "Waiting for where the centre of the view meets the world…"
 msgstr "뷰의 중심이 월드와 만나는 곳을 기다리는 중…"
 
 msgid "An added object goes into a map of the project's own, which a build for a FiveM server ships in a resource its manifest declares a map"
 msgstr "추가한 오브젝트는 프로젝트 자체 맵에 들어가며, FiveM 서버용 빌드가 매니페스트에서 맵으로 선언한 리소스에 이 맵을 포함합니다"
+
+msgid "Drag a handle in the view to change the object as one step of Undo; Escape gives a drag up"
+msgstr "뷰에서 핸들을 끌어 오브젝트를 변경하며, 실행 취소의 한 단계가 됩니다. Esc 키로 끌기를 취소합니다"
+
+msgid "With the view clicked: {keys}"
+msgstr "뷰를 클릭한 상태에서: {keys}"
+
+msgid "Puts a copy of the object beside it, in the project's map of added objects, as one step of Undo"
+msgstr "오브젝트의 복사본을 그 옆에, 프로젝트의 추가 오브젝트 맵에 놓습니다. 실행 취소의 한 단계가 됩니다"
+
+msgid "Click a thing in the view to select it"
+msgstr "뷰에서 대상을 클릭하여 선택합니다"
+
+msgid "Click a thing in the view to select it; {key} lets it go"
+msgstr "뷰에서 대상을 클릭하여 선택합니다. {key} 키로 선택을 해제합니다"
+
+msgid "Show the World screen of a game whose world can be changed first"
+msgstr "먼저 월드를 변경할 수 있는 게임의 월드 화면을 표시하세요"
+
+msgid "Click an object in the World view first"
+msgstr "먼저 월드 뷰에서 오브젝트를 클릭하세요"
+
+msgid "Move tool"
+msgstr "이동 도구"
+
+msgid "Turn tool"
+msgstr "회전 도구"
+
+msgid "Scale tool"
+msgstr "배율 도구"
+
+msgid "A drag of the manipulator in the World view moves the selected object"
+msgstr "월드 뷰에서 조작기를 끌면 선택한 오브젝트가 이동합니다"
+
+msgid "A drag of the manipulator in the World view turns the selected object"
+msgstr "월드 뷰에서 조작기를 끌면 선택한 오브젝트가 회전합니다"
+
+msgid "A drag of the manipulator in the World view scales the selected object"
+msgstr "월드 뷰에서 조작기를 끌면 선택한 오브젝트의 배율이 바뀝니다"
+
+msgid "Duplicate the selected object"
+msgstr "선택한 오브젝트 복제"
+
+msgid "Put a copy of the object selected in the World view beside it, in the project's map of added objects"
+msgstr "월드 뷰에서 선택한 오브젝트의 복사본을 그 옆에, 프로젝트의 추가 오브젝트 맵에 놓습니다"
+
+msgid "Select nothing in the World view"
+msgstr "월드 뷰에서 선택 해제"
+
+msgid "Let go of the object selected in the World view"
+msgstr "월드 뷰에서 선택한 오브젝트의 선택을 해제합니다"
+
+msgid "Moved and scaled {name}"
+msgstr "{name} 이동 및 배율 변경함"
+
+msgid "This build opens no world of that game"
+msgstr "이 빌드는 해당 게임의 월드를 열지 않습니다"
+
+msgid "An option chosen for the world is none its game takes"
+msgstr "월드에 선택한 옵션은 해당 게임이 받는 옵션이 아닙니다"
+
+msgid "A file of the world could not be read"
+msgstr "월드의 파일을 읽을 수 없었습니다"
+
+msgid "A file of the world does not read"
+msgstr "월드의 파일을 읽을 수 없습니다"
+
+msgid "The rows of the world's index do not link"
+msgstr "월드 인덱스의 행이 연결되지 않습니다"
+
+msgid "The kept index of the world does not read"
+msgstr "보관된 월드 인덱스를 읽을 수 없습니다"
+
+msgid "The map is no row of the world's index"
+msgstr "이 맵은 월드 인덱스의 행이 아닙니다"
+
+msgid "The world does not state what was asked of it"
+msgstr "월드가 요청받은 내용을 명시하지 않습니다"
+
+msgid "The opening was cancelled"
+msgstr "열기가 취소되었습니다"

@@ -2710,9 +2710,12 @@ and opens the next.
 | `src/state/workbench/world_edit.rs` | the World screen's edits: `move_world_selection`, `turn_world_selection` and `delete_world_selection` apply an envelope of GTA V's store over the session the Map workspace holds the project's maps in, keep the step in that workspace's Undo, record an import as a step of History, and hand the changed bodies to the world session |
 | `src/state/workbench/world_tool.rs` | the World screen's manipulator: `WorldTool` (the tool, the handle under the pointer and the drag under way), `world_gizmo`, and a drag as `world_drag_begins`, `world_drag_moves`, `world_drag_ends` and `world_drag_given_up` |
 | `src/state/workbench/world_add.rs` | adding and copying on the World screen: `WorldAdd` (the Add field's text, the model chosen and the add that waits for its place), `world_add_suggestions` over `or_world_gta5::find::models_typed`, `add_world_object`, `world_add_settles` and `duplicate_world_selection`, each an envelope of `store::ADD` into the map `store::added_map` gives |
-| `src/ui/panels/world_viewer_change.rs` | the fields of the Selection section that change what is picked: the tool, the position, the turn, the scale and the deletion |
+| `src/ui/panels/world_viewer_change.rs` | the fields of the Selection section that change what is picked: the tool, the position, the turn, the scale and the deletion; several fields typed before one Enter are one change of each part typed (`TypedPose`), which `src/state/workbench/world_edit.rs` applies part by part and joins into one step |
 | `src/ui/panels/world_viewer_add.rs` | the Add row of the Selection section: the field, the models listed under it with the arrows' choice, Duplicate, and the note of what a build ships |
-| `src/ui/panels/world_viewer_gizmo.rs` | the manipulator in the World view: the pointer and the keys handed to the tool, the handles painted over the frame, and the row of tools |
+| `src/ui/panels/world_viewer_gizmo.rs` | the manipulator in the World view: the pointer handed to the tool, the handles painted over the frame, and the row of tools with the keys they are on |
+| `src/ui/commands/world.rs` | the commands the World view reads while it takes the keys (`Place::World`): the three tools by where a key sits, the copy and letting the selection go; Edit ▸ Delete reaches the selection as `Target::WorldObject` |
+| `src/state/world_session/driven/building.rs` | `Building`: one build a kept index file, so a session opened on a file another still reads into waits for it; `src/state/world_session/driven/counted.rs` stops reading archives once its session is let go |
+| `src/state/world_session/driven/opening.rs` | how a session's thread opens its world and takes its index from the kept file, why it did not as the core's sentence with what the error names, and `Refusals`, what the thread counts as unread |
 | `src/self_check/shots/world_fed.rs` | the `world` steps over a fed world, and its dump |
 
 - **The pick and the selection.** `WorldSession::click` asks what stands along a ray and returns
@@ -2826,8 +2829,9 @@ and opens the next.
   the Add field's arrows and Enter through real frames
   (`the_arrows_choose_among_the_models_listed_and_enter_adds_the_one_chosen`), and an add that
   waits when its world is let go is let go with it
-  (`an_add_that_waits_for_its_place_is_let_go_when_the_world_is`). ⚠ Ctrl+D in the view and a
-  click on Duplicate are drawn through no test. ⚠ An edit that leaves a map the store cannot
+  (`an_add_that_waits_for_its_place_is_let_go_when_the_world_is`). The copy's key is a command the view reads
+  (`the_copy_is_a_command_on_its_key_and_delete_takes_what_the_world_view_has_selected`). ⚠ A
+  click on Duplicate is drawn through no test. ⚠ An edit that leaves a map the store cannot
   save as a map file is taken back: `store::apply_in` takes its operations back where the
   body of a changed source does not cook, and `do_in_the_map_session` takes an Undo or a Redo
   back where `lay_the_map_session_over_the_world` reports such a map (`store::unsaved`), since

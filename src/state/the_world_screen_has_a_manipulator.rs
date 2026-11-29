@@ -16,14 +16,14 @@ use super::world_session::tests::{answered, CHILD_MIDDLE};
 use super::{AppState, ToastType};
 use crate::ui::panels::world_viewer::draw_view;
 
-const SIZE: Vec2 = Vec2::new(800.0, 600.0);
+pub(super) const SIZE: Vec2 = Vec2::new(800.0, 600.0);
 /// Where the first child of the hand-built ladder stands.
 const STOOD: Vec3 = Vec3::new(150.0, 0.0, 0.0);
 /// How far a place read back through a pixel may be from the place asked for, in metres.
 const NEAR: f32 = 0.02;
 
 /// One frame of the view over the whole of a window, with `events`.
-fn frame(ctx: &egui::Context, state: &mut AppState, events: Vec<egui::Event>) {
+pub(super) fn frame(ctx: &egui::Context, state: &mut AppState, events: Vec<egui::Event>) {
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
@@ -39,7 +39,7 @@ fn frame(ctx: &egui::Context, state: &mut AppState, events: Vec<egui::Event>) {
     });
 }
 
-fn button(at: Vec2, pressed: bool) -> egui::Event {
+pub(super) fn button(at: Vec2, pressed: bool) -> egui::Event {
     egui::Event::PointerButton {
         pos: egui::pos2(at.x, at.y),
         button: egui::PointerButton::Primary,
@@ -48,11 +48,11 @@ fn button(at: Vec2, pressed: bool) -> egui::Event {
     }
 }
 
-fn moved(to: Vec2) -> egui::Event {
+pub(super) fn moved(to: Vec2) -> egui::Event {
     egui::Event::PointerMoved(egui::pos2(to.x, to.y))
 }
 
-fn key(key: egui::Key) -> egui::Event {
+pub(super) fn key(key: egui::Key) -> egui::Event {
     egui::Event::Key {
         key,
         physical_key: Some(key),
@@ -85,7 +85,9 @@ fn shift(state: &mut AppState) -> Option<glam::Mat4> {
 }
 
 /// The app over the hand-built world with a project open, the first child selected and one frame drawn, with the manipulator at it.
-fn selected(dir: &std::path::Path) -> (AppState, egui::Context, Gizmo, [tempfile::TempDir; 2]) {
+pub(super) fn selected(
+    dir: &std::path::Path,
+) -> (AppState, egui::Context, Gizmo, [tempfile::TempDir; 2]) {
     let (mut state, folders) = world(dir, true);
     let picked = click(&mut state, CHILD_MIDDLE);
     assert_eq!(picked.position, STOOD);

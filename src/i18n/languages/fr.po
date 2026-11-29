@@ -17702,9 +17702,6 @@ msgstr "Ce corps a été ouvert depuis sa ligne dans l'arbre d'une archive de GT
 msgid "Selection"
 msgstr "Sélection"
 
-msgid "Click a thing in the view to select it; Escape lets it go"
-msgstr "Cliquez sur une chose dans la vue pour la sélectionner ; Échap la lâche"
-
 msgid "Nothing the world draws stands under the click"
 msgstr "Rien de ce que le monde dessine ne se trouve sous le clic"
 
@@ -18911,9 +18908,6 @@ msgstr "Ouvre sa carte dans l'écran Carte, où il est sélectionné"
 msgid "Scaled {name}"
 msgstr "{name} mis à l'échelle"
 
-msgid "Drag a handle in the view to change the object as one step of Undo; with the view clicked, 2, 3 and 4 choose Move, Turn and Scale, and Escape gives a drag up"
-msgstr "Tirez une poignée dans la vue pour modifier l'objet en une seule étape d'Annuler ; une fois la vue cliquée, 2, 3 et 4 choisissent Déplacer, Tourner et Échelle, et Échap abandonne un glissement"
-
 msgid "How large the object is, across and up, where 1 is the model's own size: Enter scales it so, as one step of Undo"
 msgstr "La taille de l'objet, en largeur et en hauteur, où 1 est la taille propre du modèle : Entrée le met à cette échelle, en une seule étape d'Annuler"
 
@@ -19101,11 +19095,89 @@ msgstr "Le modèle à ajouter là où le centre de la vue rencontre le monde : l
 msgid "No model of the game is called that"
 msgstr "Aucun modèle du jeu ne porte ce nom"
 
-msgid "Puts a copy of the object beside it, in the project's map of added objects, as one step of Undo (Ctrl+D in the view)"
-msgstr "Place une copie de l'objet à côté de lui, dans la carte des objets ajoutés du projet, en une seule étape d'Annuler (Ctrl+D dans la vue)"
-
 msgid "Waiting for where the centre of the view meets the world…"
 msgstr "En attente de l'endroit où le centre de la vue rencontre le monde…"
 
 msgid "An added object goes into a map of the project's own, which a build for a FiveM server ships in a resource its manifest declares a map"
 msgstr "Un objet ajouté va dans une carte propre au projet, qu'un build pour un serveur FiveM livre dans une ressource que son manifeste déclare comme une carte"
+
+msgid "Drag a handle in the view to change the object as one step of Undo; Escape gives a drag up"
+msgstr "Tirez une poignée dans la vue pour modifier l'objet en une seule étape d'Annuler ; Échap abandonne un glissement"
+
+msgid "With the view clicked: {keys}"
+msgstr "Une fois la vue cliquée : {keys}"
+
+msgid "Puts a copy of the object beside it, in the project's map of added objects, as one step of Undo"
+msgstr "Place une copie de l'objet à côté de lui, dans la carte des objets ajoutés du projet, en une seule étape d'Annuler"
+
+msgid "Click a thing in the view to select it"
+msgstr "Cliquez sur une chose dans la vue pour la sélectionner"
+
+msgid "Click a thing in the view to select it; {key} lets it go"
+msgstr "Cliquez sur une chose dans la vue pour la sélectionner ; {key} la lâche"
+
+msgid "Show the World screen of a game whose world can be changed first"
+msgstr "Affichez d'abord l'écran Monde d'un jeu dont le monde peut être modifié"
+
+msgid "Click an object in the World view first"
+msgstr "Cliquez d'abord sur un objet dans la vue du Monde"
+
+msgid "Move tool"
+msgstr "Outil Déplacer"
+
+msgid "Turn tool"
+msgstr "Outil Tourner"
+
+msgid "Scale tool"
+msgstr "Outil Échelle"
+
+msgid "A drag of the manipulator in the World view moves the selected object"
+msgstr "Un glissement du manipulateur dans la vue du Monde déplace l'objet sélectionné"
+
+msgid "A drag of the manipulator in the World view turns the selected object"
+msgstr "Un glissement du manipulateur dans la vue du Monde tourne l'objet sélectionné"
+
+msgid "A drag of the manipulator in the World view scales the selected object"
+msgstr "Un glissement du manipulateur dans la vue du Monde met à l'échelle l'objet sélectionné"
+
+msgid "Duplicate the selected object"
+msgstr "Dupliquer l'objet sélectionné"
+
+msgid "Put a copy of the object selected in the World view beside it, in the project's map of added objects"
+msgstr "Place une copie de l'objet sélectionné dans la vue du Monde à côté de lui, dans la carte des objets ajoutés du projet"
+
+msgid "Select nothing in the World view"
+msgstr "Ne rien sélectionner dans la vue du Monde"
+
+msgid "Let go of the object selected in the World view"
+msgstr "Lâche l'objet sélectionné dans la vue du Monde"
+
+msgid "Moved and scaled {name}"
+msgstr "{name} déplacé et mis à l'échelle"
+
+msgid "This build opens no world of that game"
+msgstr "Cette version n'ouvre aucun monde de ce jeu"
+
+msgid "An option chosen for the world is none its game takes"
+msgstr "Une option choisie pour le monde n'est pas de celles que son jeu accepte"
+
+msgid "A file of the world could not be read"
+msgstr "Un fichier du monde n'a pas pu être lu"
+
+msgid "A file of the world does not read"
+msgstr "Un fichier du monde ne se lit pas"
+
+msgid "The rows of the world's index do not link"
+msgstr "Les lignes de l'index du monde ne se relient pas"
+
+msgid "The kept index of the world does not read"
+msgstr "L'index conservé du monde ne se lit pas"
+
+msgid "The map is no row of the world's index"
+msgstr "La carte n'est aucune ligne de l'index du monde"
+
+msgid "The world does not state what was asked of it"
+msgstr "Le monde n'indique pas ce qui lui a été demandé"
+
+msgid "The opening was cancelled"
+msgstr "L'ouverture a été annulée"

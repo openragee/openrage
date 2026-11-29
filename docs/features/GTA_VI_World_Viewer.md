@@ -172,8 +172,9 @@ change): run the World screen with `just dev-fast`.
   are about 35 with this change, and its frame at rest 7.6 ms where it was 11.4 ms, 6.8 ms for 12.4 ms from above and
   5.2 ms for 7.8 ms in the country (`world perf`, the `editor` profile, 1280 by 720, an RTX 4090,
   the same binary with `OPENRAGE_WORLD_MATERIALS=bound` and without, twice each). The array holds
-  the maps of what is drawn and no more, because the device accounts for every texture of a group
-  in each pass that binds it. Any other device binds a group a material, as that variable asks
+  the maps of what is drawn and little more, because the device accounts for every texture of a
+  group in each pass that binds it: a new material's maps are added after those held, and the
+  array is made again of what is drawn alone at rest, or once it holds twice what that took. Any other device binds a group a material, as that variable asks
   for, and draws of one page and one material go out together.
 - A mesh is drawn with its whole material: its family (one, two or four layers, decal, glass, grass,
   terrain LOD, emissive), each layer's colour, normal and material maps, its lookup, tint and palette

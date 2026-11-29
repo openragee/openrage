@@ -16,6 +16,8 @@ const LEAST: u32 = 1024;
 /// The words a record states the places of its maps in, after its constants.
 const PLACES: usize = 16;
 const _: () = assert!(PLACES >= WORLD_MAPS);
+/// The records past which a flush writes the whole buffer in place of each.
+const EACH: usize = 64;
 
 /// The features of `features` a device binds a table with, `limits` raised to the maps a table holds as far as `has` reaches.
 pub fn device_needs(
@@ -112,6 +114,8 @@ impl Drop for Handle {
 
 /// The records of every material alive, and the one bind group that binds the maps of those a frame draws.
 // ⚠ The device accounts for every texture of a group in each pass that binds it, so the group holds the maps of what is drawn and no more: one of every material alive cost more than a group a material.
+// A view is hashed and compared as the handle it is, which nothing behind it changes.
+#[allow(clippy::mutable_key_type)]
 pub(super) struct Table {
     pub(super) layout: wgpu::BindGroupLayout,
     most: u32,
@@ -128,6 +132,10 @@ pub(super) struct Table {
     freed: Arc<Mutex<Vec<u32>>>,
     /// The making of the group each record's places were last written for, and the making the group is of.
     made_for: Vec<u64>,
+    /// The maps the group binds, each at its place, the place of each, and how many a making from nothing last took.
+    bound: Vec<wgpu::TextureView>,
+    places: HashMap<wgpu::TextureView, u32>,
+    base: usize,
     making: u64,
     /// Whether a material of the group is gone, whose maps the group still holds.
     stale: bool,
@@ -136,6 +144,7 @@ pub(super) struct Table {
     full: bool,
 }
 
+#[allow(clippy::mutable_key_type)]
 impl Table {
     /// A table for materials whose constants take `constants` bytes, where `device` binds one; `filler` is what a place with no map holds.
     pub(super) fn new(
@@ -192,6 +201,9 @@ impl Table {
             freed: Arc::default(),
             made_for: Vec::new(),
             making: 0,
+            bound: Vec::new(),
+            places: HashMap::new(),
+            base: 0,
             stale: false,
             buffer: None,
             group: None,
@@ -232,7 +244,7 @@ impl Table {
         id
     }
 
-    /// The group that binds the materials of the records `drawn`: the one of the last frame while it holds them all, else one made of their maps alone, each record's places written for it.
+    /// The group that binds the materials of the records `drawn`: the one of the last frame while it holds them all, else one that holds the maps of the new ones after those it held, each new record's places written for it.
     pub(super) fn flush(
         &mut self,
         device: &wgpu::Device,
@@ -242,15 +254,21 @@ impl Table {
     ) -> wgpu::BindGroup {
         self.release();
         let held = |id: u32| self.made_for.get(id as usize) == Some(&self.making);
-        if let (false, true, Some(group)) = (self.stale, drawn.clone().all(held), &self.group) {
+        let all_held = drawn.clone().all(held);
+        // At rest a group that holds the maps of materials gone is made again, to let them go
+        if let (true, Some(group)) = (all_held && !self.stale, &self.group) {
             return group.clone();
         }
-        self.making += 1;
-        let mut views = vec![self.filler.clone()];
-        // A view is hashed and compared as the handle it is, which nothing behind it changes
-        #[allow(clippy::mutable_key_type)]
-        let mut places: HashMap<wgpu::TextureView, u32> = HashMap::new();
-        places.insert(self.filler.clone(), 0);
+        // ⚠ A group made of what is drawn alone costs a frame in flight 2 to 8 ms, a new material nearly every frame: new maps are added after those held, and the group is made from nothing only once it holds twice what the last such making took, or at rest.
+        let whole = self.group.is_none() || all_held || self.bound.len() > 2 * self.base;
+        if whole {
+            self.making += 1;
+            self.bound.clear();
+            self.bound.push(self.filler.clone());
+            self.places.clear();
+            self.places.insert(self.filler.clone(), 0);
+        }
+        let mut written = Vec::new();
         for id in drawn {
             let id = id as usize;
             let Some(maps) = self.views.get(id).and_then(Option::as_ref) else {
@@ -261,12 +279,12 @@ impl Table {
             }
             let mut named = [0u32; WORLD_MAPS];
             for (place, map) in named.iter_mut().zip(maps) {
-                *place = match places.get(map) {
+                *place = match self.places.get(map) {
                     Some(place) => *place,
-                    None if (views.len() as u32) < self.most => {
-                        views.push(map.clone());
-                        places.insert(map.clone(), views.len() as u32 - 1);
-                        views.len() as u32 - 1
+                    None if (self.bound.len() as u32) < self.most => {
+                        self.bound.push(map.clone());
+                        self.places.insert(map.clone(), self.bound.len() as u32 - 1);
+                        self.bound.len() as u32 - 1
                     }
                     // ponytail: past `most` textures a map is drawn as the filler; a second group, or an array as large as the device binds, if a frame ever draws more.
                     None => {
@@ -282,9 +300,14 @@ impl Table {
             }
             let at = (id + 1) * self.record - PLACES * 4;
             self.records[at..at + WORLD_MAPS * 4].copy_from_slice(bytemuck::cast_slice(&named));
+            written.push(id);
+        }
+        if whole {
+            self.base = self.bound.len().max(LEAST as usize);
         }
         let needed = self.records.len().max(self.record) as wgpu::BufferAddress;
         let kept = (self.buffer.take()).filter(|buffer| buffer.size() >= needed);
+        let every = whole || kept.is_none() || written.len() > EACH;
         let buffer = kept.unwrap_or_else(|| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("viewport-world-table"),
@@ -293,9 +316,16 @@ impl Table {
                 mapped_at_creation: false,
             })
         });
-        // ponytail: every record is written at each making, the constants of materials not drawn with them; write the drawn ones alone if the copy ever shows in a frame.
-        queue.write_buffer(&buffer, 0, &self.records);
-        let mut bound: Vec<&wgpu::TextureView> = views.iter().collect();
+        match every {
+            true => queue.write_buffer(&buffer, 0, &self.records),
+            false => {
+                for id in written {
+                    let at = id * self.record;
+                    queue.write_buffer(&buffer, at as u64, &self.records[at..at + self.record]);
+                }
+            }
+        }
+        let mut bound: Vec<&wgpu::TextureView> = self.bound.iter().collect();
         if !self.partial {
             bound.resize(self.most as usize, &self.filler);
         }
@@ -318,7 +348,7 @@ impl Table {
             ],
         });
         self.buffer = Some(buffer);
-        self.stale = false;
+        self.stale &= !whole;
         self.group = Some(group.clone());
         group
     }

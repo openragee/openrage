@@ -185,6 +185,7 @@ fn a_mod_package_job_is_listed_and_the_list_stops_it() {
 
 #[test]
 fn a_row_is_named_by_the_hash_of_the_name_its_archive_states() {
+    let _reading = reading_with(synthetic_keys().expect("the synthetic snapshot parses"));
     let install = tempfile::tempdir().expect("a temp install");
     let path = archive_of(
         install.path(),

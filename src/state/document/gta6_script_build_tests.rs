@@ -38,6 +38,10 @@ fn a_project_is_built_of_what_reads_and_a_stop_or_no_program_builds_none() {
 }
 
 #[test]
+#[cfg_attr(
+    all(windows, debug_assertions),
+    ignore = "Cranelift cannot unwind a panic on Windows: run it with `cargo test --release`"
+)]
 fn each_body_is_worked_in_its_order_and_one_that_faults_gives_nothing() {
     let bodies: Vec<Vec<u8>> = (0u8..9).map(|n| vec![n]).collect();
     let building = Building::default();

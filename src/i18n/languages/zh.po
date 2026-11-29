@@ -18919,3 +18919,78 @@ msgstr "在视图中拖动控制柄以更改对象，作为撤销的一步；点
 
 msgid "How large the object is, across and up, where 1 is the model's own size: Enter scales it so, as one step of Undo"
 msgstr "对象的大小（横向和纵向，1 为模型自身大小）：按 Enter 将其缩放到该大小，作为撤销的一步"
+
+msgid "Added a copy"
+msgid_plural "Added {count} copies"
+msgstr[0] "已添加一个副本"
+msgstr[1] "已添加 {count} 个副本"
+
+msgid "the stream changed codec: stored anew as {to} in place of {from}, which the game picks a decoder for from the stream's own format record"
+msgstr "该流更换了编解码器：已改存为 {to}，取代 {from}；游戏根据流自身的格式记录选择解码器"
+
+msgid "its granular and marker chunks are carried as they were, their sample positions still the old codec's"
+msgstr "其颗粒块和标记块按原样保留，其采样位置仍是旧编解码器的"
+
+msgid "Loop a motion"
+msgstr "循环某个运动"
+
+msgid "Stop looping a motion"
+msgstr "取消某个运动的循环"
+
+msgid "The loop is one bit of the motion's data, so its archive saves as a patched copy where each changed chunk still fits; no run of the game was made with one."
+msgstr "循环是该运动数据中的一个位，因此只要每个改动的块仍放得下，其归档就保存为修补副本；从未用这样的副本运行过游戏。"
+
+msgid "bone"
+msgstr "骨骼"
+
+msgid "skeleton"
+msgstr "骨架"
+
+msgid "sound"
+msgstr "声音"
+
+msgid "ped asset"
+msgstr "行人资源"
+
+msgid "expression set"
+msgstr "表情集"
+
+msgid "handling"
+msgstr "操控"
+
+msgid "particle asset"
+msgstr "粒子资源"
+
+msgid "no skeleton holds the {count} bone it names"
+msgid_plural "no skeleton holds all {count} bones it names"
+msgstr[0] "没有骨架包含它所指的 {count} 根骨骼"
+msgstr[1] "没有骨架包含它所指的全部 {count} 根骨骼"
+
+msgid "Still looking for what was typed last"
+msgstr "仍在查找最后输入的内容"
+
+msgid "Looped"
+msgstr "循环"
+
+msgid "Bit 0 of the motion's word at 0x54: set, the game wraps each of its clips' time across the clip's duration; clear, the time is clamped. A clip states no loop of its own."
+msgstr "该运动在 0x54 处的字的位 0：置位时，游戏让其每个剪辑的时间在剪辑时长内回绕；清零时，时间被钳制。剪辑本身不声明循环。"
+
+msgid "Copy the entity selected a grid step east of it, a metre where the grid is off, as one job; Ctrl and a click in the list marks more"
+msgid_plural "Copy the {count} entities selected and marked, each a grid step east of its source, a metre where the grid is off, as one job"
+msgstr[0] "将所选实体复制到其东边一个网格步长处（网格关闭时为一米），作为一个任务；在列表中按住 Ctrl 单击可标记更多"
+msgstr[1] "将所选并标记的 {count} 个实体各复制到其源东边一个网格步长处（网格关闭时为一米），作为一个任务"
+
+msgid "New entity of an archetype"
+msgstr "原型的新实体"
+
+msgid "Archetype name, or its 0x name"
+msgstr "原型名称，或其 0x 名称"
+
+msgid "Place {name}"
+msgstr "放置 {name}"
+
+msgid "Place \"{text}\""
+msgstr "放置“{text}”"
+
+msgid "Places an orphan of the archetype of this name where the view is looking, made from the record of an entity of that archetype, else of the first HD one, its stream distance the archetype's. Undo takes it back"
+msgstr "在视图所看的位置放置一个该名称原型的无父级实体，由该原型某个实体的记录生成，若无则由第一个 HD 实体的记录生成，其流送距离取原型的。撤销即可收回"

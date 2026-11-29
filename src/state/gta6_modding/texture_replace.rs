@@ -4,7 +4,6 @@
 
 use or_io::authoring::{FormatChoice, TextureBuildOptions};
 use or_io::codec::texture::{decode_level, RgbaImage};
-use or_io::gta6::ttpf::KIND_ZLIB;
 
 use crate::state::opening_a_ttpf::{open, pack_of, save_as, written, SIDE};
 use crate::state::textures::TextureSource;
@@ -24,7 +23,7 @@ fn blue() -> RgbaImage {
 }
 
 #[test]
-fn a_picture_replaces_a_bcpack_coded_texture_of_an_open_pack_and_saves_it_in_zlib_rows() {
+fn a_picture_replaces_a_bcpack_coded_texture_of_an_open_pack_and_saves_it_in_coded_rows() {
     let dir = tempfile::tempdir().expect("a scratch directory");
     // Stored through the coder's BC1 mode in a stream no table reads, which a replacement never
     // reads.
@@ -50,8 +49,8 @@ fn a_picture_replaces_a_bcpack_coded_texture_of_an_open_pack_and_saves_it_in_zli
     let reopened = or_io::gta6::TexturePack::open(&saved).expect("the saved pack opens");
     let rows = reopened.rows_of(0).expect("its rows");
     assert!(
-        reopened.rows[rows].iter().all(|row| row.kind == KIND_ZLIB),
-        "the texture's rows are zlib streams"
+        reopened.rows[rows].iter().all(|row| row.kind == 1),
+        "the texture's rows are coded through BC1 again"
     );
     let texture = reopened
         .texture(0)

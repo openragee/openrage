@@ -110,15 +110,32 @@ pub(in crate::state) fn row_of(state: &AppState, path: &Path) -> Option<RpfEntry
 /// Show every body the tree `tree` opened under the copy `to` it became, in place of the archive `from`.
 // The body's own path stays its key: every read, origin and held edit of the body is keyed by it.
 pub(in crate::state) fn follow_copy(tree: DocumentId, from: &Path, to: &Path) {
-    for (shown, row) in named().values_mut() {
+    let mut copies = copies();
+    for (body, (shown, row)) in named().iter_mut() {
         if row.parent_doc_id != tree {
             continue;
         }
         // Ids repeat across apps of one process: only a body shown under this tree's archive moves.
         if let Ok(inner) = shown.strip_prefix(from) {
             *shown = to.join(inner);
+            copies.insert(body.clone(), to.to_path_buf());
         }
     }
+}
+
+/// The copy on disk the body at `path` shows under since its tree was saved as one, kept so a
+/// frame never asks the disk which part of the path is a file.
+static COPIES: Mutex<BTreeMap<PathBuf, PathBuf>> = Mutex::new(BTreeMap::new());
+
+fn copies() -> MutexGuard<'static, BTreeMap<PathBuf, PathBuf>> {
+    COPIES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The archive file the body at `path` shows under after its tree was saved as a copy.
+pub(in crate::state) fn copy_of(path: &Path) -> Option<PathBuf> {
+    copies().get(path).cloned()
 }
 
 /// What a row's read gives the views.

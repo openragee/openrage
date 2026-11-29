@@ -45,8 +45,8 @@ fn map_last(img: &mut Image) {
     img.ptr(0x08, map);
 }
 
-/// [`drawable`] with its per-geometry table at +0xB0, one geometry with one box element; where
-/// the table lies.
+/// [`drawable`] with its per-geometry table at +0xB0, layout version 3 and 0x70 bytes, one
+/// geometry with one box element; where the table lies.
 fn tabled() -> (Rpf9Sections, usize) {
     let (mut img, phys, parts) = drawable([1.0, 1.0, 0.0]);
     let densities = img.alloc(16);
@@ -61,13 +61,14 @@ fn tabled() -> (Rpf9Sections, usize) {
         img.alloc(0x50),
     ];
     let counts = [4u16, 1, 1, 1, 1];
-    let table = img.alloc(0x50);
+    let table = img.alloc(0x70);
     for (i, (row, count)) in rows.iter().zip(counts).enumerate() {
         img.ptr(table + 16 * i, *row);
         img.u16(table + 16 * i + 8, count);
         img.u16(table + 16 * i + 0x0A, count);
     }
     img.ptr(parts.root + 0xB0, table);
+    img.bytes[parts.root + 0xB8] = 3;
     map_last(&mut img);
     (sections_of(img, phys), table)
 }
@@ -240,6 +241,61 @@ fn a_cut_is_refused_by_name_without_the_per_geometry_table_or_past_255_palette_e
         .to_string();
     assert!(refused.contains("palette"), "{refused}");
     assert_eq!(again, sections);
+}
+
+#[test]
+fn a_cut_table_keeps_0x70_bytes_its_last_0x20_zero_and_no_first_element_holds_0xff() {
+    let (sections, table) = tabled();
+    let mut written = sections.clone();
+    let cut = write_geometry_cut(
+        &mut written,
+        Rpf9Role::Drawable,
+        None,
+        AT,
+        &ribbon(LIMIT as u32),
+    )
+    .expect("cut");
+    assert_eq!(cut.pieces, 2);
+    let v = &written.virtual_section;
+    assert_eq!(target(v, 0xB0), table, "the table is not moved");
+    assert_eq!(v[0xB8], 3);
+    assert!(v[table + 0x50..table + 0x70].iter().all(|b| *b == 0));
+    let (row3, row4) = (target(v, table + 0x30), target(v, table + 0x40));
+    for g in 0..2 {
+        let first = usize::from(u16_in(v, row3 + 4 * g));
+        assert_ne!(u32_at(v, row4 + 0x50 * first + 0x0C), 0xFF, "geometry {g}");
+    }
+}
+
+#[test]
+fn a_cut_is_refused_by_name_over_an_older_table_or_a_first_element_of_0xff() {
+    let edit = ribbon(LIMIT as u32);
+    let refused = |s: &Rpf9Sections| {
+        let mut again = s.clone();
+        let why = write_geometry_cut(&mut again, Rpf9Role::Drawable, None, AT, &edit)
+            .expect_err("refused")
+            .to_string();
+        assert_eq!(&again, s, "nothing written");
+        why
+    };
+    // The drawable's root is the image's first record.
+    let (mut old, _) = tabled();
+    old.virtual_section[0xB8] = 2;
+    let why = refused(&old);
+    assert!(why.contains("before version 3"), "{why}");
+
+    // A scale map's words past the rows do not stop a cut, which leaves them as read.
+    let (mut mapped, table) = tabled();
+    mapped.virtual_section[table + 0x60] = 1;
+    let cut = write_geometry_cut(&mut mapped, Rpf9Role::Drawable, None, AT, &edit).expect("cut");
+    assert_eq!(cut.pieces, 2);
+    assert_eq!(mapped.virtual_section[table + 0x60], 1);
+
+    let (mut unstreamed, table) = tabled();
+    let row4 = target(&unstreamed.virtual_section, table + 0x40);
+    unstreamed.virtual_section[row4 + 0x0C..row4 + 0x10].copy_from_slice(&0xFFu32.to_le_bytes());
+    let why = refused(&unstreamed);
+    assert!(why.contains("0xFF at +0x0C"), "{why}");
 }
 
 #[test]

@@ -3,14 +3,15 @@
 //! or the hash of its table differs from what was kept.
 //!
 //! ⚠ Refused whole, and the folder walked again, when its format, its folder or whether keys were
-//! held differ, or a line does not read: a kept index is never taken in part.
+//! held differ, or a line does not read: a kept index is never taken in part. One save writes at a
+//! time, to a partial file renamed into place, and one asked before a newer save is dropped.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use or_io::container::rpf::RpfVersion;
 
@@ -130,13 +131,53 @@ pub(super) fn take(path: &Path, root: &Path, keys: bool) -> Option<Listing> {
     }
 }
 
-/// Write `listing` as the index of `root` at `path`, off the thread that asks.
+/// Write `listing` as the index of `root` at `path`, off the thread that asks; a save asked
+/// after it and written first leaves it unwritten.
 pub(super) fn save_in_background(path: PathBuf, root: PathBuf, keys: bool, listing: Arc<Listing>) {
-    std::thread::spawn(move || {
-        if let Err(failed) = save(&path, &root, keys, &listing) {
-            tracing::warn!("the file index was not kept: {failed}");
-        }
-    });
+    let ticket = ask_save(&path);
+    std::thread::spawn(
+        move || match save_if_newest(ticket, &path, &root, keys, &listing) {
+            Ok(true) => {}
+            Ok(false) => tracing::debug!("a newer save of the file index was asked first"),
+            Err(failed) => tracing::warn!("the file index was not kept: {failed}"),
+        },
+    );
+}
+
+/// The newest save asked of each kept index, by its path.
+static NEWEST: Mutex<BTreeMap<PathBuf, u64>> = Mutex::new(BTreeMap::new());
+
+/// Held while a save checks it is the newest and writes, so one writer runs at a time.
+// ponytail: one lock for every kept index; per path if several roots save at once and it matters.
+static WRITING: Mutex<()> = Mutex::new(());
+
+/// A ticket for a save of the index at `path`, newer than every one asked before it.
+pub(super) fn ask_save(path: &Path) -> u64 {
+    static TICKETS: AtomicU64 = AtomicU64::new(1);
+    let mut newest = NEWEST.lock().unwrap_or_else(PoisonError::into_inner);
+    let ticket = TICKETS.fetch_add(1, Ordering::Relaxed);
+    newest.insert(path.to_path_buf(), ticket);
+    ticket
+}
+
+/// Write `listing` as [`save`] does unless a save was asked of `path` after `ticket`; whether it was written.
+pub(super) fn save_if_newest(
+    ticket: u64,
+    path: &Path,
+    root: &Path,
+    keys: bool,
+    listing: &Listing,
+) -> Result<bool, KeptError> {
+    let _one = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    let newest = NEWEST
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(path)
+        .copied();
+    if newest != Some(ticket) {
+        return Ok(false);
+    }
+    save(path, root, keys, listing).map(|()| true)
 }
 
 pub(super) fn save(
@@ -452,5 +493,36 @@ mod tests {
             "a row of a kind never listed"
         );
         assert!(take(&dir.path().join("none.txt"), root, false).is_none());
+    }
+
+    #[test]
+    fn two_savers_leave_one_whole_file_and_it_is_the_newer() {
+        let dir = tempfile::tempdir().expect("a scratch folder");
+        let root = Path::new("C:/install");
+        let path = path_for(dir.path(), root);
+        let older = listing();
+        let mut newer = listing();
+        newer.files.push("a.rpf/x/two.ydr".into());
+        newer.facts.push(Facts::UNKNOWN);
+        let tickets = [ask_save(&path), ask_save(&path)];
+        // Whichever runs first, the older save must not land, before the newer or over it.
+        let jobs = [(tickets[1], newer.clone()), (tickets[0], older)];
+        let savers = jobs.map(|(ticket, listing)| {
+            let path = path.clone();
+            std::thread::spawn(move || save_if_newest(ticket, &path, root, true, &listing))
+        });
+        let written = savers.map(|saver| {
+            let saved = saver.join().expect("a saver ran");
+            saved.expect("a saver failed")
+        });
+        assert_eq!(written, [true, false], "the older save was written");
+        let read = load(&path, root, true).expect("one whole file");
+        assert_eq!(read.files, newer.files);
+        let folder = path.parent().expect("a folder");
+        let left: Vec<_> = std::fs::read_dir(folder)
+            .expect("listed")
+            .flatten()
+            .collect();
+        assert_eq!(left.len(), 1, "a partial file was left: {left:?}");
     }
 }

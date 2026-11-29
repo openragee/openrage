@@ -95,6 +95,9 @@ pub struct GeometryWritten {
     pub root_reboxed: bool,
     /// Whether the drawable's +0xB0 table took new row 0 words or row 4 elements for the geometry.
     pub table_rederived: bool,
+    /// Whether row 0's word 3, which the game reads only for whether it is above 0, was kept as
+    /// read where its texcoord channel changed.
+    pub sign_word_kept: bool,
     /// Bytes the physical section grew by.
     pub physical_grown: usize,
 }
@@ -334,10 +337,16 @@ pub fn write_geometry(
     if !positions_same {
         written.root_reboxed = rebox(&mut out.virtual_section, &found, at, &edit.positions)?;
     }
-    if let Some(table) = per_geometry::table(&out.virtual_section, found.root, at) {
+    // An edit that changes nothing the table derives from leaves it, whatever its layout.
+    let uvs_same = (edit.uvs.iter()).all(|(c, u)| of_channel(&g.vertices.uvs, *c) == u.as_slice());
+    if !(positions_same && triangles_same && uvs_same) {
+        per_geometry::layout_holds(&out.virtual_section, found.root)?;
+    }
+    if let Some(table) = per_geometry::table(&out.virtual_section, found.root, at)? {
         let decoded: Vec<[f32; 3]> = decoded.iter().map(|p| p.map(|x| x as f32)).collect();
         let v = &mut out.virtual_section;
-        written.table_rederived = per_geometry::rederive(v, &table, g, edit, &decoded)?;
+        (written.table_rederived, written.sign_word_kept) =
+            per_geometry::rederive(v, &table, g, edit, &decoded)?;
     }
     written.physical_grown = out.physical.len().saturating_sub(before);
     *sections = out;

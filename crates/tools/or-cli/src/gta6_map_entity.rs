@@ -210,9 +210,9 @@ fn list(ks: &[usize]) -> String {
         .join(", ")
 }
 
-/// The archetype `typed` names, as its 32-bit name and the 64-bit word an entity names it by, and
-/// whether a map types body at hand states it: text is hashed, and a `0x` name is looked up.
-fn archetype_named(
+/// The archetype `typed` names: its 32-bit name, the word an entity names it by, and whether `archetypes` states it.
+// Text is hashed, and a `0x` name is looked up.
+pub fn archetype_named(
     typed: &str,
     m: &MapData,
     archetypes: &Gta6Archetypes,
@@ -237,9 +237,10 @@ fn archetype_named(
     Ok((name_hash32(text.as_bytes()), word, stated(word)))
 }
 
-/// The entity a new one of the archetype `word` starts from: the first that is no interior and
-/// places that archetype, else the first HD or ORPHANHD one, else the first that is no interior.
-fn template(m: &MapData, word: u64) -> Result<usize, String> {
+/// The entity whose record a new one of the archetype `word` starts from.
+// The first that is no interior and places that archetype, else the first HD or ORPHANHD one, else
+// the first that is no interior.
+pub fn template(m: &MapData, word: u64) -> Result<usize, String> {
     let entities = &m.entities;
     (entities.iter().position(|e| !e.interior && e.archetype_word == word))
         .or_else(|| (entities.iter()).position(|e| !e.interior && matches!(e.lod_level, 0 | 5)))

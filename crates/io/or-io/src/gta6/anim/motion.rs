@@ -12,6 +12,9 @@ const PHASE_CURVE_LEN: usize = 0x20;
 const PARAMETER_ITEM_LEN: usize = 0x20;
 const ROW_LEN: usize = 0x20;
 pub(super) const GRID_LEN: usize = 0x50;
+/// The word whose bit 0 the game reads as the motion's loop, before it steps each clip's time.
+pub(super) const LOOP_WORD: usize = 0x54;
+pub(super) const LOOPED: u32 = 1;
 
 #[derive(Debug, Clone)]
 pub struct Motion {
@@ -20,6 +23,8 @@ pub struct Motion {
     pub key: u32,
     /// 1: one curve and range for the whole motion; 2: one for each group of its clips.
     pub kind: u32,
+    /// Bit 0 of the word at 0x54: set, the game wraps each of its clips' time across the clip's duration.
+    pub looped: bool,
     /// Each clip it draws on, by clip key: the leaf name's hash low, its clip dictionary's key high.
     pub clips: Vec<u64>,
     /// One for each clip, mapping the clip's time onto the motion's.
@@ -224,8 +229,7 @@ impl Section<'_> {
         let region = if null { None } else { Some(self.region()?) };
         for (key, entry) in self.map("motion", 0x48, 0x10, true)? {
             let at = self.target("motion", entry + 8)?;
-            // A matcher holds its name's pointer at 0x38, where a motion holds its name's tail.
-            if self.u64("motion", at + 0x38)? >> 28 == 5 {
+            if self.is_matcher(at)? {
                 r.matchers
                     .push(self.matcher(at, key, r.key, &r.dictionaries)?);
                 continue;
@@ -237,6 +241,24 @@ impl Section<'_> {
             r.motions.push(self.motion(at, key, r.key, region)?);
         }
         Ok(())
+    }
+
+    /// Whether the object at `at` of a motion dictionary's map is a matcher: a matcher holds its
+    /// name's pointer at 0x38, where a motion holds its name's tail.
+    fn is_matcher(&self, at: usize) -> Result<bool, AnimError> {
+        Ok(self.u64("motion", at + 0x38)? >> 28 == 5)
+    }
+
+    /// The offsets of a motion dictionary's motions, in the order [`AnimResource::motions`] holds them.
+    pub(super) fn motion_offsets(&self) -> Result<Vec<usize>, AnimError> {
+        let mut motions = Vec::new();
+        for (_, entry) in self.map("motion", 0x48, 0x10, true)? {
+            let at = self.target("motion", entry + 8)?;
+            if !self.is_matcher(at)? {
+                motions.push(at);
+            }
+        }
+        Ok(motions)
     }
 
     fn motion(
@@ -402,6 +424,7 @@ impl Section<'_> {
             name,
             key: key as u32,
             kind,
+            looped: self.u32("motion", at + LOOP_WORD)? & LOOPED != 0,
             clips,
             time_warps,
             weight_lists,

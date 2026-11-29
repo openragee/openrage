@@ -13,14 +13,16 @@ use crate::platform::file_dialogs;
 use crate::state::document::DocumentId;
 use crate::state::extract_job::ExtractItem;
 use crate::state::gta6_resource_save::EditedSave;
+use crate::state::jobs::{JobKind, Outcome, Then};
+use crate::state::rpf_archive_open::tree_verbs::plan_job::{save_tracked, Unplanned};
 use crate::state::rpf_archive_open::tree_verbs::{
-    as_read_said, patched_said, plan_save, with_kept, write_planned, Replaced, Saved,
+    as_read_said, patched_said, with_kept, Replaced, Saved,
 };
 use crate::state::{AppState, DocPayload, Document, RpfNodeBacking};
 
-/// How a save into a copy of a document's archive ended: the document, and the copy written and
-/// how, or why it was refused.
-type Ended = (DocumentId, Result<(PathBuf, Saved), String>);
+/// How a save into a copy of a document's archive ended: the document, the new file, and how it
+/// was written, or why it was stopped or refused.
+type Ended = (DocumentId, PathBuf, Result<Saved, Unplanned>);
 
 /// What makes the body a save into a copy writes, on the save's worker.
 type Body = Box<dyn FnOnce() -> Result<Vec<u8>, String> + Send>;
@@ -191,11 +193,11 @@ impl AppState {
         } = pending;
         self.say_the_checksum_is_kept(id);
         std::thread::spawn(move || {
-            let said = keys().and_then(|keys| {
+            let said = (keys().map_err(Unplanned::Refused)).and_then(|keys| {
                 let body = body()?;
                 write_copy(&archive, offset, name, body, &out, &keys)
             });
-            ended().push((id, said.map(|saved| (out, saved))));
+            ended().push((id, out, said));
         });
         true
     }
@@ -217,14 +219,17 @@ impl AppState {
             return Some((place.file, inner));
         }
         let shown = crate::state::rpf_archive_open::tree_open::shown(path)?;
-        let (archive, _) = crate::state::rpf9_scan::scanned_body(path)?;
-        let inner = match shown.strip_prefix(archive) {
-            Ok(inner) => (inner.iter().map(|p| p.to_string_lossy()))
-                .collect::<Vec<_>>()
-                .join("/"),
-            Err(_) => shown.display().to_string(),
+        let (source, _) = crate::state::rpf9_scan::scanned_body(path)?;
+        // A tree saved as a copy shows its rows under the copy, the file on disk its path starts with.
+        let archive = match shown.starts_with(source) {
+            true => source.to_path_buf(),
+            false => crate::state::rpf_archive_open::tree_open::copy_of(path)?,
         };
-        Some((archive.to_path_buf(), inner))
+        let inner = shown.strip_prefix(&archive).ok()?;
+        let inner = (inner.iter().map(|p| p.to_string_lossy()))
+            .collect::<Vec<_>>()
+            .join("/");
+        Some((archive, inner))
     }
 
     /// Say how each save into a copy of an archive ended.
@@ -234,21 +239,32 @@ impl AppState {
             let mut list = ended();
             let (mine, rest) = std::mem::take(&mut *list)
                 .into_iter()
-                .partition(|(id, _)| self.document(*id).is_some());
+                .partition(|(id, ..)| self.document(*id).is_some());
             *list = rest;
             mine
         };
-        for (_, said) in done {
-            let (out, saved) = match said {
-                Ok(written) => written,
-                Err(why) => {
+        for (_, out, said) in done {
+            let saved = match said {
+                Ok(saved) => saved,
+                Err(Unplanned::Stopped) => {
+                    let then = Outcome::Stopped(Then::Nothing);
+                    self.jobs
+                        .record(JobKind::Save, then, tr!("Nothing was written"));
+                    continue;
+                }
+                Err(Unplanned::Refused(why)) => {
                     self.show_error_toast(tr!(
                         "Cannot save into a copy of the archive: {reason}",
                         reason = why
                     ));
+                    self.jobs.record(JobKind::Save, Outcome::Failed, why);
                     continue;
                 }
             };
+            let folder = out.parent().map(Path::to_path_buf);
+            let then = folder.map_or(Then::Nothing, Then::OpenFolder);
+            let said = tr!("Saved {name}", name = out.display());
+            self.jobs.record(JobKind::Save, Outcome::Done(then), said);
             let file = crate::state::jobs::file_name(&out);
             let (tables, bodies, kept) = match saved {
                 Saved::AsRead => {
@@ -339,8 +355,9 @@ fn archive_item(doc: &Document) -> Result<ExtractItem, String> {
 
 /// Write `body` in place of the entry whose body is at `offset` of the archive at `archive`, into
 /// the new file `out`, as a patched copy where it fits the entry's chunks, else rebuilt, planned
-/// before anything is written; the row is named `name`, else by its offset. A headerless resource's entry takes `body` as its loose form, any
-/// other its bytes, and the writer refuses what it would not read back.
+/// before anything is written, each as a job the list shows and stops; the row is named `name`, else
+/// by its offset. A headerless resource's entry takes `body` as its loose form, any other its bytes,
+/// and the writer refuses what it would not read back.
 fn write_copy(
     archive: &Path,
     offset: u64,
@@ -348,7 +365,7 @@ fn write_copy(
     body: Vec<u8>,
     out: &Path,
     keys: &GtaViKeys,
-) -> Result<Saved, String> {
+) -> Result<Saved, Unplanned> {
     let mut file = File::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
     let wanted = BTreeSet::from([offset]);
     let mut found = crate::state::rpf_archive_open::tree_verbs::chains(&mut file, &wanted, keys)?;
@@ -365,8 +382,7 @@ fn write_copy(
         at,
         body,
     };
-    let planned = plan_save(archive, keys, &[row], Vec::new(), writer)?;
-    write_planned(archive, out, keys, &planned)
+    save_tracked(archive, out, keys, &[row], writer)
 }
 
 #[cfg(test)]

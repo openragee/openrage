@@ -1,18 +1,19 @@
 //! A level-of-detail parent removed with its children: each child, in its own map or another,
 //! takes the form a parentless entity of its level holds.
 //!
-//! ⚠ An entity with selector −1 and a `parentIndex` names an earlier entity of its own map, so a
-//! removal there lowers every such index above the entity that goes.
+//! ⚠ An entity or prop list with selector −1 and a `parentIndex` names an element of its own map,
+//! so a removal there lowers every such index above the entity that goes, and an addition raises
+//! every one into the lists.
 
 use crate::container::rpf::Rpf9Sections;
-use crate::meta::binary::rbm::gta6_grow::remove_element;
+use crate::meta::binary::rbm::gta6_grow::{remove_element, shrink_block};
 use crate::meta::binary::rbm::schema::RbmModel;
 
 use super::super::links::{LodLink, MapLinks};
-use super::super::{Entity, ORPHAN_HD};
+use super::super::{u64_at, Entity, ENTITY_SIZE, ORPHAN_HD, PROP_LIST_SIZE};
 use super::{
     check, data, map_data, map_links, put_in, record, MapGrowError, Result, ENTITIES, HD, INSTANCE,
-    LOD_LEVEL, NUM_CHILDREN, PARENT_INDEX, SELECTOR,
+    LOD_LEVEL, NUM_CHILDREN, PARENT_INDEX, PROP_LISTS, SELECTOR,
 };
 
 /// `contentFlags` bit 15, which no map that selects no parent map holds.
@@ -88,7 +89,42 @@ pub(super) fn remove_own(
             (e.parent_index, held.parent_index) = (now, now);
         }
     }
+    let lists = prop_lists(&model)?;
+    for (k, link) in l.prop_lists.iter().enumerate() {
+        let Some(at) = usize::try_from(link.parent_index)
+            .ok()
+            .filter(|at| *at >= index)
+        else {
+            continue;
+        };
+        if link.map.is_some() {
+            continue;
+        }
+        if at == index {
+            return Err(MapGrowError::Orphaned {
+                what: "prop list",
+                index: k,
+                at,
+            });
+        }
+        let now = link.parent_index - 1;
+        let (block, at) = prop_list_record(lists, k)?;
+        put_in(&mut s, &model, block, at + PARENT_INDEX, &now.to_le_bytes())?;
+        if let Some(held) = links.prop_lists.get_mut(k) {
+            held.parent_index = now;
+        }
+    }
+    let (block, at) = record(&model, index)?;
     remove_element(&mut s, model.root_block_id, ENTITIES, index)?;
+    // A record that ends its block goes too, so an entity added and removed again leaves the
+    // bytes it found; one before the end, or in a block that cannot give its end back, stays as
+    // bytes nothing names.
+    if !e.interior && ends_its_block(&s, block, at)? {
+        let mut freed = s.clone();
+        if shrink_block(&mut freed, block, ENTITY_SIZE as usize).is_ok() {
+            s = freed;
+        }
+    }
     expected.entities.remove(index);
     links.entities.remove(index);
     check(&s, &expected)?;
@@ -222,7 +258,89 @@ fn shipped_orphan(e: &Entity, record: &[u8]) -> bool {
     e.num_children == 0 && !bit(15) && !signature
 }
 
-fn links_hold(s: &Rpf9Sections, expected: &MapLinks) -> Result<()> {
+/// Each own-map link (selector −1) of an entity or prop list into the lists, at `count` or past,
+/// raised for an entity added at `count`, in place; returns the links as they now read.
+pub(super) fn own_links_raised(sections: &mut Rpf9Sections, count: usize) -> Result<MapLinks> {
+    let (model, l) = map_links(sections)?;
+    let lists = prop_lists(&model)?;
+    let raised = |link: &LodLink| {
+        link.map.is_none() && usize::try_from(link.parent_index).is_ok_and(|at| at >= count)
+    };
+    let mut links = l.clone();
+    for (k, link) in l
+        .entities
+        .iter()
+        .enumerate()
+        .filter(|(_, link)| raised(link))
+    {
+        let (block, at) = record(&model, k)?;
+        let now = (link.parent_index.checked_add(1)).ok_or(MapGrowError::IndexRange {
+            what: "entity",
+            index: k,
+        })?;
+        put_in(
+            sections,
+            &model,
+            block,
+            at + PARENT_INDEX,
+            &now.to_le_bytes(),
+        )?;
+        links.entities[k].parent_index = now;
+    }
+    for (k, link) in l
+        .prop_lists
+        .iter()
+        .enumerate()
+        .filter(|(_, link)| raised(link))
+    {
+        let (block, at) = prop_list_record(lists, k)?;
+        let now = (link.parent_index.checked_add(1)).ok_or(MapGrowError::IndexRange {
+            what: "prop list",
+            index: k,
+        })?;
+        put_in(
+            sections,
+            &model,
+            block,
+            at + PARENT_INDEX,
+            &now.to_le_bytes(),
+        )?;
+        links.prop_lists[k].parent_index = now;
+    }
+    Ok(links)
+}
+
+/// The map's `PropInstanceList` word, which holds its prop list records in place.
+fn prop_lists(model: &RbmModel) -> Result<u64> {
+    let root = data(model, model.root_block_id).ok_or(MapGrowError::Outside("root block"))?;
+    Ok(u64_at(root, PROP_LISTS)?)
+}
+
+/// The block and offset of prop list `k`'s record, of those the word `lists` holds in place.
+fn prop_list_record(lists: u64, k: usize) -> Result<(u32, usize)> {
+    let at = (usize::try_from(lists >> 20).ok())
+        .and_then(|first| first.checked_add(PROP_LIST_SIZE as usize * k))
+        .ok_or(MapGrowError::Outside("prop list"))?;
+    Ok(((lists & 0xFFF) as u32, at))
+}
+
+/// Whether the entity record at `at` of block `block` is the last bytes of a block that holds
+/// another before it, and no entity left names it.
+fn ends_its_block(s: &Rpf9Sections, block: u32, at: usize) -> Result<bool> {
+    let (model, map) = map_data(s)?;
+    let ends = data(&model, block).is_some_and(|d| d.len() == at + ENTITY_SIZE as usize);
+    if at == 0 || !ends {
+        return Ok(false);
+    }
+    for k in 0..map.entities.len() {
+        if record(&model, k)? == (block, at) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+pub(super) fn links_hold(s: &Rpf9Sections, expected: &MapLinks) -> Result<()> {
     let (_, again) = map_links(s).map_err(|e| MapGrowError::ReadBack(e.to_string()))?;
     match again == *expected {
         true => Ok(()),
@@ -237,6 +355,7 @@ mod tests {
     use super::super::tests::{entity, links_of, lod_entity, loose, map, map_of, put};
     use super::super::{remove_entity, remove_entity_across};
     use super::*;
+    use crate::gta6::map::links::LodTarget;
 
     const MAP: u32 = 0x1111_0001;
     const PARENT: u32 = 0x3333_0001;
@@ -383,5 +502,84 @@ mod tests {
             .expect_err("refused")
             .to_string();
         assert!(err.contains("parent of 1 elements"), "{err}");
+    }
+
+    /// A prop list record whose own-map link (selector −1) is `parent`.
+    fn own_list(parent: i16) -> Vec<u8> {
+        let mut r = vec![0u8; PROP_LIST_SIZE as usize];
+        put(&mut r, PARENT_INDEX, &parent.to_le_bytes());
+        put(&mut r, INSTANCE, &(-1i16).to_le_bytes());
+        r[LOD_LEVEL] = 2;
+        r[SELECTOR] = 0xFF;
+        r
+    }
+
+    #[test]
+    fn an_entity_added_then_removed_gives_back_every_byte_it_found() {
+        for orphan in [false, true] {
+            let entities = [entity(0x100, 0, 3), entity(0x200, 5, -1)];
+            let s = map_of(MAP, 0, &[PARENT], &entities);
+            let mut work = s.clone();
+            let at = super::super::add_entity(&mut work, 0, orphan).expect("added");
+            assert!(work.virtual_section.len() > s.virtual_section.len());
+            remove_entity(&mut work, at).expect("removed");
+            assert_eq!(work, s, "orphan {orphan}");
+        }
+    }
+
+    #[test]
+    fn an_own_prop_list_link_follows_its_entity_and_its_list_through_an_add_and_a_removal() {
+        // Two orphans and a LOD entity whose child is prop list 0; prop list 1 names prop list 0,
+        // element 3 of the map's own index space.
+        let entities = [
+            entity(0x100, 5, -1),
+            entity(0x200, 5, -1),
+            lod_entity(0x300, 1),
+        ];
+        let lists = [own_list(2), own_list(3)];
+        let s = super::super::tests::map_with_lists(MAP, 0, &[], &entities, &lists);
+        let before = map(&s);
+        let indices = |s: &Rpf9Sections| -> Vec<i16> {
+            links_of(s)
+                .prop_lists
+                .iter()
+                .map(|l| l.parent_index)
+                .collect()
+        };
+        assert_eq!(indices(&s), [2, 3]);
+
+        let mut removed = s.clone();
+        remove_entity(&mut removed, 0).expect("removed");
+        let after = map(&removed);
+        assert_eq!(indices(&removed), [1, 2]);
+        assert_eq!(
+            after.entities[1].id, before.entities[2].id,
+            "the same parent"
+        );
+        let named = links_of(&removed).prop_lists[1].target(2, 2, 0);
+        assert_eq!(
+            named,
+            Some(LodTarget::PropList {
+                list: 0,
+                instance: None
+            })
+        );
+        assert_eq!(indices(&loose(&removed)), [1, 2]);
+
+        // A copy goes after the entities: the link into the lists moves past it, the one to an
+        // entity stays, and the copy's removal gives the map back.
+        let mut added = s.clone();
+        let at = super::super::add_entity(&mut added, 0, true).expect("added");
+        assert_eq!((at, indices(&added)), (3, vec![2, 4]));
+        remove_entity(&mut added, at).expect("removed");
+        assert_eq!(added, s);
+
+        // The entity a prop list names is its parent, which a removal does not leave childless.
+        let mut parent = s.clone();
+        let err = remove_entity(&mut parent, 2)
+            .expect_err("refused")
+            .to_string();
+        assert!(err.contains("parent of 1 elements"), "{err}");
+        assert_eq!(parent, s);
     }
 }

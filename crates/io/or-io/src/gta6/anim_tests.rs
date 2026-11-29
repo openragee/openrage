@@ -1588,6 +1588,8 @@ fn database(b: &mut Bytes) -> usize {
 mod clip_signature;
 #[path = "anim/clip_signature_build_tests.rs"]
 mod clip_signature_build;
+#[path = "anim/motion_loop_tests.rs"]
+mod motion_loop;
 #[path = "anim/write_tests.rs"]
 mod write;
 #[path = "anim/write_derived_and_grown_tests.rs"]

@@ -171,11 +171,7 @@ fn lines(index: &Index, file: &str, used_by: bool, depth: usize) -> Result<Vec<S
             None => "not in the install: no file the index read holds it".to_string(),
         };
         out.push(match step.stated {
-            Some(stated) => format!(
-                "{indent}{} {} -> {reached}",
-                stated.expect.label(),
-                stated.key
-            ),
+            Some(stated) => format!("{indent}{stated} -> {reached}"),
             None => format!("{indent}used by {reached}"),
         });
     }
@@ -246,5 +242,43 @@ mod tests {
         let users = lines(&index, "levels.rpf/a.#td", true, 2).expect("it is found");
         assert_eq!(users[1], "  used by levels.rpf/a.#dr (drawable)");
         assert!(lines(&index, "none", false, 1).is_err());
+    }
+
+    #[test]
+    fn a_filter_prints_the_skeleton_holding_its_bones_and_the_skeleton_prints_it_as_a_user() {
+        let place = |inner: &[&str]| Place {
+            file: "anim.rpf".into(),
+            inner: inner.iter().map(|s| s.to_string()).collect(),
+        };
+        let bone = |hash| (Expect::Bone, Key::H32(hash));
+        let index = Index::new(vec![
+            Facts {
+                place: place(&["ped.#ft"]),
+                kind: "fragment".into(),
+                provides: vec![bone(1), bone(2), bone(3)],
+                states: Vec::new(),
+            },
+            Facts {
+                place: place(&["filters.#fd", "arm.iff"]),
+                kind: or_depends::gta6_refs::FRAME_FILTER.into(),
+                provides: Vec::new(),
+                states: [1, 2]
+                    .map(|h| Stated {
+                        expect: Expect::Bone,
+                        key: Key::H32(h),
+                    })
+                    .to_vec(),
+            },
+        ]);
+        let uses = lines(&index, "arm.iff", false, 1).expect("it is found");
+        assert_eq!(
+            uses[1],
+            "  skeleton holding the 2 bones it names -> anim.rpf/ped.#ft (fragment)"
+        );
+        let users = lines(&index, "ped.#ft", true, 1).expect("it is found");
+        assert_eq!(
+            users[1],
+            "  used by anim.rpf/filters.#fd/arm.iff (frame filter)"
+        );
     }
 }

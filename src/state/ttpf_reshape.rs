@@ -2,7 +2,7 @@
 //! and undone by putting the whole pack back.
 
 use or_io::authoring::{FormatChoice, TextureBuildOptions};
-use or_io::codec::texture::RgbaImage;
+use or_io::codec::texture::{resize_rgba, MipFilter, RgbaImage};
 use or_io::gta6::{Entry, Format, TtpfError};
 
 use super::{edited, Replaced, TtpfDocument};
@@ -10,7 +10,7 @@ use crate::state::document::DocPayload;
 use crate::state::edit_history::Change;
 use crate::state::texture_edit::TextureEdit;
 
-/// Texture `name` of the pack `payload` is, from `image`: replaced in its own shape when the image has its size and `choice` its format, else given the image's size, that format and `options`' mips; `None` for any other document.
+/// Texture `name` of the pack `payload` is, from `image`: replaced in its own shape when the image has its size and `choice` its format, or is resampled to the size of a texture stored through the BCPack coder, else given the image's size, that format and `options`' mips; `None` for any other document.
 pub(in crate::state) fn import(
     payload: &mut DocPayload,
     name: &str,
@@ -30,14 +30,29 @@ pub(in crate::state) fn import(
     };
     let levels = ttpf.texture(index).ok().map(|t| u32::from(t.mip_count));
     let same_mips = |mips: u32| levels.is_none_or(|held| held == mips);
-    let same = (image.width, image.height) == (entry.width, entry.height)
-        && entry.format() == Some(target)
-        && options.mip_levels.is_none_or(same_mips);
-    if same {
-        super::replace(payload, name, image, options)
-    } else {
-        reshape(payload, name, Some(image), choice, options)
+    let own = entry.format() == Some(target) && options.mip_levels.is_none_or(same_mips);
+    let coded = or_io::gta6::ttpf_author::bcpack_kind(&ttpf.pack, index).is_some();
+    let size = (entry.width, entry.height);
+    if own && (image.width, image.height) == size {
+        return super::replace(payload, name, image, options);
     }
+    if !(own && coded) {
+        return reshape(payload, name, Some(image), choice, options);
+    }
+    // A coded texture keeps its size and mips, so its rows are coded again near the size the file
+    // gives them and can still go into a patched copy: the picture is resampled to it.
+    let from = (image.width, image.height);
+    let data = resize_rgba(&image.data, from, size, MipFilter::Lanczos3, options.srgb);
+    let image = match data {
+        Ok(data) => RgbaImage {
+            width: size.0,
+            height: size.1,
+            data,
+            is_srgb: image.is_srgb,
+        },
+        Err(e) => return Some(Err(e.to_string())),
+    };
+    super::replace(payload, name, &image, options)
 }
 
 /// Texture `name` of the pack `payload` is, encoded from `image`, or from its own top mip when there is none, into `choice`'s format with `options`' mips; `None` for any other document.
@@ -57,8 +72,10 @@ pub(in crate::state) fn reshape(
     let Some((index, entry)) = texture_of(ttpf, name) else {
         return Some(Err(tr!("{name} is not in this pack", name = name)));
     };
-    if let Some(refused) = super::bcpack_refusal(&ttpf.pack, index) {
-        return Some(Err(refused));
+    // A coded 2D texture's new rows are zlib streams of a rebuilt pack; a coded cube's, array's or
+    // volume's other slices would be kept from a read that is not exact.
+    if let Some(refused) = or_io::gta6::ttpf_author::coded_refusal(&ttpf.pack, index) {
+        return Some(Err(refused.to_string()));
     }
     let image = (image, shown.unwrap_or(0));
     Some(reshaped(ttpf, index, &entry, name, image, choice, options))
@@ -241,6 +258,60 @@ mod tests {
             std::fs::read(&source).expect("read") == pack(0xF800),
             "the source is untouched"
         );
+    }
+
+    #[test]
+    fn a_picture_of_another_size_on_a_coded_texture_is_resampled_to_it_and_written_coded() {
+        use crate::state::opening_a_ttpf::{pack_of as pack_bytes, BODY};
+        const BLUE: [u8; 4] = [0, 0, 0xFF, 0xFF];
+        let red = [0x00, 0xF8, 0x00, 0xF8, 0, 0, 0, 0].repeat(BODY / 8);
+        let coded = or_io::gta6::bcpack::encode::encode(1, &red, None);
+        let mut coded = coded.expect("BC1 encodes");
+        // A row starts at a 256-byte boundary, and a coded stream may end in zeros.
+        coded.resize(coded.len().next_multiple_of(0x100), 0);
+        let dir = tempfile::tempdir().expect("a scratch directory");
+        let source = written(dir.path(), &pack_bytes(&[(0x238, 1, coded)]));
+        let mut state = AppState::new();
+        let doc = open(&mut state, source);
+        let Some(DocPayload::Ttpf(ttpf)) = state.document(doc).map(|d| &d.payload) else {
+            panic!("a .ttpf payload");
+        };
+        let name = ttpf.name(0);
+        let wide = RgbaImage {
+            width: 3 * SIDE.0,
+            height: SIDE.1 / 2,
+            data: BLUE.repeat((3 * SIDE.0 * SIDE.1 / 2) as usize),
+            is_srgb: false,
+        };
+        let (at, auto) = (TextureSource::Document, FormatChoice::Automatic);
+        (state.import_texture_over(doc, at, &name, &wide, auto, &TextureBuildOptions::default()))
+            .expect("the picture is resampled to the coded texture's size");
+        let edited = pack_of(&state, doc);
+        assert!(
+            !edited.is_relaid(),
+            "the texture keeps its size, format and mips"
+        );
+        assert_eq!(edited.recoded(0), Some(Ok(1)), "coded through BC1 again");
+
+        let saved = dir.path().join("saved.ttpf");
+        assert!(
+            save_as(&mut state, doc, &saved),
+            "{}",
+            state.error_dialog_message
+        );
+        let reopened = or_io::gta6::TexturePack::open(&saved).expect("the saved pack opens");
+        let rows = reopened.rows_of(0).expect("its rows");
+        assert!(
+            reopened.rows[rows].iter().all(|row| row.kind == 1),
+            "BC1 rows"
+        );
+        let texture = reopened
+            .texture(0)
+            .expect("reads through BC1's built-in tables");
+        let decoded = decode_level(&texture, 0).expect("decodes");
+        assert_eq!((decoded.width, decoded.height), SIDE);
+        let blue = |p: &[u8]| p[2] > 0xF0 && p[0] < 0x10 && p[1] < 0x10;
+        assert!(decoded.data.chunks(4).all(blue), "the picture's pixels");
     }
 
     #[test]

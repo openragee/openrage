@@ -1,12 +1,21 @@
 //! The scanned Map screen's edits of what the map holds: the commands that add and take out an
-//! entity or an archetype, and the form for an archetype authored from the GTA VI drawable open.
+//! entity or an archetype, Duplicate of the entities marked, a new entity of an archetype named,
+//! and the form for an archetype authored from the GTA VI drawable open.
 
+use std::collections::BTreeSet;
+
+use or_maps::Name;
+
+use crate::state::workbench::PickKind;
 use crate::state::AppState;
 use crate::ui::accessible_name::named;
 use crate::ui::commands::Action;
 use crate::ui::theme;
 
-/// The buttons of the commands that add and take out an entity or an archetype.
+/// The completions a new entity's archetype lists at most.
+const MOST_COMPLETIONS: usize = 8;
+
+/// The buttons of the commands that add and take out an entity or an archetype, and Duplicate.
 pub(super) fn buttons(ui: &mut egui::Ui, state: &mut AppState) {
     ui.horizontal_wrapped(|ui| {
         for action in [
@@ -17,7 +26,120 @@ pub(super) fn buttons(ui: &mut egui::Ui, state: &mut AppState) {
         ] {
             super::action_button(ui, state, action, false);
         }
+        duplicate_button(ui, state);
     });
+    new_entity(ui, state);
+}
+
+/// The key the entities marked on the map at `source` of `count` entities are kept under; a map
+/// whose count an edit changed keeps none.
+fn marked_id(source: &str, count: usize) -> egui::Id {
+    egui::Id::new(("gta6_map_marked", source, count))
+}
+
+/// The entities marked for Duplicate on the map at `source` of `count` entities.
+pub(super) fn marked(ctx: &egui::Context, source: &str, count: usize) -> BTreeSet<usize> {
+    ctx.data(|d| d.get_temp(marked_id(source, count)))
+        .unwrap_or_default()
+}
+
+pub(super) fn set_marked(ctx: &egui::Context, source: &str, count: usize, marks: BTreeSet<usize>) {
+    ctx.data_mut(|d| d.insert_temp(marked_id(source, count), marks));
+}
+
+/// The entities Duplicate copies: those marked and the one selected.
+fn selection(marks: BTreeSet<usize>, selected: Option<usize>, count: usize) -> Vec<usize> {
+    let mut all = marks;
+    all.extend(selected);
+    all.into_iter().filter(|k| *k < count).collect()
+}
+
+fn duplicate_button(ui: &mut egui::Ui, state: &mut AppState) {
+    let Some(scanned) = state.scanned_map() else {
+        return;
+    };
+    let source = scanned.path.display().to_string();
+    let count = scanned.data().map_or(0, |m| m.entities.len());
+    let selected = match state.workbench.maps.selected.as_ref().map(|p| p.kind) {
+        Some(PickKind::Entity(k)) => Some(k),
+        _ => None,
+    };
+    let from = selection(marked(ui.ctx(), &source, count), selected, count);
+    let label = tr!("Duplicate");
+    let button = ui.add_enabled(!from.is_empty(), egui::Button::new(label));
+    let hover = tr_n!(
+        "Copy the entity selected a grid step east of it, a metre where the grid is off, as one job; Ctrl and a click in the list marks more",
+        "Copy the {count} entities selected and marked, each a grid step east of its source, a metre where the grid is off, as one job",
+        from.len()
+    );
+    if named(button, label).on_hover_text(hover).clicked() {
+        set_marked(ui.ctx(), &source, count, BTreeSet::new());
+        state.duplicate_scanned_entities(from);
+    }
+}
+
+/// What the new entity's form holds between frames: the text typed, and the completions of it.
+#[derive(Debug, Clone, Default)]
+struct Typed {
+    text: String,
+    /// The text the completions are of, and each as (its name, its text for people).
+    of: String,
+    completions: Vec<(u32, String)>,
+}
+
+/// The archetypes of `choices` whose text for people or 32-bit name holds `typed`, at most `most`.
+fn completions(typed: &str, choices: &[(u32, String)], most: usize) -> Vec<(u32, String)> {
+    let typed = typed.trim().to_lowercase();
+    if typed.is_empty() {
+        return Vec::new();
+    }
+    (choices.iter())
+        .filter(|(name, text)| {
+            text.to_lowercase().contains(&typed) || format!("{name:#010x}").contains(&typed)
+        })
+        .take(most)
+        .cloned()
+        .collect()
+}
+
+/// The form for a new entity of an archetype named, placed where the view is looking.
+fn new_entity(ui: &mut egui::Ui, state: &mut AppState) {
+    let id = egui::Id::new("gta6_new_entity");
+    let mut asked = None;
+    egui::CollapsingHeader::new(tr!("New entity of an archetype"))
+        .id_salt(id)
+        .show(ui, |ui| {
+            let mut typed = ui.data_mut(|d| d.get_temp::<Typed>(id)).unwrap_or_default();
+            let hint = tr!("Archetype name, or its 0x name");
+            let field = egui::TextEdit::singleline(&mut typed.text).hint_text(hint);
+            named(ui.add(field), hint);
+            if typed.of != typed.text {
+                // ponytail: every known archetype named again as the text changes; cache the
+                // names if a scan's thousands of archetypes make typing slow.
+                let choices: Vec<(u32, String)> = (state.new_entity_choices().into_iter())
+                    .map(|(_, name)| (name, super::scanned::shown(state, &Name::of(name))))
+                    .collect();
+                typed.completions = completions(&typed.text, &choices, MOST_COMPLETIONS);
+                typed.of = typed.text.clone();
+            }
+            for (name, text) in &typed.completions {
+                let place = tr!("Place {name}", name = text);
+                if named(ui.button(&place), &place).clicked() {
+                    asked = Some(format!("{name:#010X}"));
+                }
+            }
+            if !typed.text.trim().is_empty() {
+                let place = tr!("Place \"{text}\"", text = typed.text.trim());
+                let hover = tr!("Places an orphan of the archetype of this name where the view is looking, made from the record of an entity of that archetype, else of the first HD one, its stream distance the archetype's. Undo takes it back");
+                if named(ui.button(&place), &place).on_hover_text(hover).clicked() {
+                    asked = Some(typed.text.trim().to_string());
+                }
+            }
+            ui.data_mut(|d| d.insert_temp(id, typed));
+        });
+    if let Some(typed) = asked {
+        state.new_scanned_entity(&typed);
+    }
 }
 
 /// What the form holds between frames, as typed.
@@ -106,6 +228,30 @@ mod tests {
             guid: guid.to_string(),
             flags: flags.to_string(),
         }
+    }
+
+    #[test]
+    fn a_completion_holds_the_text_typed_in_its_name_or_its_hash_and_duplicate_takes_each_once() {
+        let choices = [
+            (0xAAAA_0001, "prop_bench_01".to_string()),
+            (0xBBBB_0002, "prop_bin".to_string()),
+            (0xCCCC_0003, "tree_oak".to_string()),
+        ];
+        let names = |typed: &str, most| -> Vec<u32> {
+            completions(typed, &choices, most)
+                .into_iter()
+                .map(|(n, _)| n)
+                .collect()
+        };
+        assert_eq!(names(" PROP_B", 8), [0xAAAA_0001, 0xBBBB_0002]);
+        assert_eq!(names("prop", 1), [0xAAAA_0001], "at most the number asked");
+        assert_eq!(names("cccc", 8), [0xCCCC_0003], "by its 32-bit name");
+        assert!(names("  ", 8).is_empty());
+
+        let marks = BTreeSet::from([3, 1, 9]);
+        assert_eq!(selection(marks.clone(), Some(1), 5), [1, 3]);
+        assert_eq!(selection(marks, Some(4), 5), [1, 3, 4]);
+        assert!(selection(BTreeSet::new(), None, 5).is_empty());
     }
 
     #[test]

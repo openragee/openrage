@@ -3,12 +3,15 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
+use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
 use or_interchange::gltf::{self, Container};
 use or_interchange::Scene;
+use or_io::container::rpf::gta6_chunk_table::{entry_chunks, Chunk};
 use or_io::container::rpf::gta6_kinds::entry_kinds;
 use or_io::container::rpf::{
     open_at, read_rpf9_body, Gta6Entry, Gta6Mount, GtaViKeys, NameResolver, Rpf9BodyKind,
@@ -26,6 +29,12 @@ use super::{
 /// The most one body inflates to before it is refused: a body is held whole while it converts.
 const LIMIT: u64 = 1 << 30;
 
+/// The most body bytes a run holds at once with no `--memory`, whatever the machine holds.
+const MEMORY_CEILING: u64 = 4 << 30;
+
+/// The most one deflated chunk inflates to; the archive reader refuses a larger one the same way.
+const PART_MAX: u32 = 32 << 20;
+
 /// The class byte of a 24-byte row that holds a headerless resource.
 const RESOURCE_CLASS: u8 = 0x0B;
 
@@ -39,8 +48,10 @@ pub struct BulkExport {
     pub open: bool,
     /// Textures as DDS rather than PNG.
     pub dds: bool,
-    /// The bodies read and written side by side, each held whole while it is.
+    /// The files read and written side by side.
     pub jobs: usize,
+    /// The most body bytes held at once, a larger body read alone; `None` is [`default_memory`].
+    pub memory: Option<u64>,
     /// A file already there is written again; else it is skipped.
     pub overwrite: bool,
     /// Nothing is read past the tables and nothing is written.
@@ -136,6 +147,10 @@ pub(super) fn run_cli(args: &[String]) -> ExitCode {
             "--jobs" => match it.next().and_then(|v| v.parse::<usize>().ok()) {
                 Some(n) if n > 0 => ask.jobs = n,
                 _ => return usage("--jobs needs a number of 1 or more"),
+            },
+            "--memory" => match it.next().and_then(|v| v.parse::<u64>().ok()) {
+                Some(mib) if mib > 0 => ask.memory = Some(mib.saturating_mul(1 << 20)),
+                _ => return usage("--memory needs a number of MiB of 1 or more"),
             },
             "--dds" => ask.dds = true,
             "--overwrite" => ask.overwrite = true,
@@ -251,6 +266,28 @@ pub fn run(
     cancel: &Cancel,
     progress: &Progress,
 ) -> Result<BulkSummary, String> {
+    let budget = Budget::new(ask.memory.unwrap_or_else(default_memory));
+    run_within(roots, ask, keys, resolver, cancel, progress, &budget)
+}
+
+/// The body bytes a run holds at once where no `--memory` says: a quarter of physical memory, at
+/// most [`MEMORY_CEILING`], and [`LIMIT`] where the machine's memory cannot be asked.
+pub fn default_memory() -> u64 {
+    (crate::gta6_rdna_limits::physical_mb())
+        .map_or(LIMIT, |mb| mb.saturating_mul(1 << 20) / 4)
+        .min(MEMORY_CEILING)
+}
+
+/// [`run`] with the bodies it reads held within `budget`.
+fn run_within(
+    roots: &[BulkRoot],
+    ask: &BulkExport,
+    keys: &GtaViKeys,
+    resolver: &NameResolver,
+    cancel: &Cancel,
+    progress: &Progress,
+    budget: &Budget,
+) -> Result<BulkSummary, String> {
     let kinds = (ask.kinds.iter())
         .map(|k| find::parse_kind(k))
         .collect::<Result<Vec<Kind>, String>>()?;
@@ -267,6 +304,8 @@ pub fn run(
             progress,
             done: AtomicU64::new(0),
             total: AtomicU64::new(0),
+            budget,
+            files: Mutex::new(Vec::new()),
         },
         kinds,
         resolver,
@@ -290,6 +329,9 @@ struct Ctx<'a> {
     progress: &'a Progress,
     done: AtomicU64,
     total: AtomicU64,
+    budget: &'a Budget,
+    /// Handles on the root being walked, each taken by one worker at a time and put back.
+    files: Mutex<Vec<File>>,
 }
 
 /// One file to write: its row, its kind and its path under the folder.
@@ -320,6 +362,8 @@ struct Walk<'a> {
 
 impl Walk<'_> {
     fn root(&mut self, root: &BulkRoot) {
+        // The handles kept are on the last root's file.
+        locked(&self.ctx.files).clear();
         let mut file = match File::open(&root.file) {
             Ok(file) => file,
             Err(e) => return self.refused(format!("{}: {e}", root.file.display())),
@@ -504,15 +548,39 @@ impl Ctx<'_> {
             return Outcome::Planned;
         }
         let row = |why: String| format!("{} (row {}): {why}", leaf.path, leaf.entry.index);
-        let read = (File::open(source).map_err(|e| format!("{}: {e}", source.display())))
-            .and_then(|mut file| read_body(&mut file, mount, &leaf.entry, self.keys));
-        let body = match read {
+        let kept = locked(&self.files).pop();
+        let mut file = match kept.map_or_else(|| File::open(source), Ok) {
+            Ok(file) => file,
+            Err(e) => return Outcome::Failed(row(format!("{}: {e}", source.display()))),
+        };
+        let outcome = self.written(&mut file, mount, leaf, &target);
+        locked(&self.files).push(file);
+        outcome
+    }
+
+    /// `leaf` read out of `file` and written at `target`: a plain row part by part, any other
+    /// body whole, each once the budget holds it.
+    fn written(&self, file: &mut File, mount: &Gta6Mount, leaf: &Leaf, target: &Path) -> Outcome {
+        let row = |why: String| format!("{} (row {}): {why}", leaf.path, leaf.entry.index);
+        if let Some(chunks) = plain_chunks(mount, &leaf.entry) {
+            // Given back before the whole-body hold below, or a worker waits on its own bytes.
+            let held = self.budget.take(part_cost(&chunks));
+            let streamed = streamed(file, mount, &leaf.entry, &chunks, target, self.ask);
+            drop(held);
+            match streamed {
+                Ok(Some(len)) => return Outcome::Native(len),
+                Ok(None) => {}
+                Err(why) => return Outcome::Failed(row(why)),
+            }
+        }
+        let _held = self.budget.take(leaf.entry.real.unwrap_or(LIMIT));
+        let body = match read_body(file, mount, &leaf.entry, self.keys) {
             Ok(body) => body,
             Err(why) => return Outcome::Failed(row(why)),
         };
         let len = body.bytes.len() as u64;
         if self.ask.open {
-            match convert(&body, &target, self.ask) {
+            match convert(&body, target, self.ask) {
                 Ok(true) => return Outcome::Converted(len),
                 Ok(false) => {}
                 Err(why) => tracing::warn!(
@@ -521,7 +589,7 @@ impl Ctx<'_> {
                 ),
             }
         }
-        let written = staged(&target, self.ask.overwrite, false, |stage| {
+        let written = staged(target, self.ask.overwrite, false, |stage| {
             write(stage, &body.bytes)
         });
         match written {
@@ -577,6 +645,211 @@ fn is_resource(find: &Rpf9ScanFind) -> bool {
             ..
         })
     )
+}
+
+/// The chunks of `entry` where it is a plain row read part by part: clear, sized, of no class a
+/// resource takes, and read by its chunk table, as [`read_body`] reads such a row whole.
+fn plain_chunks(mount: &Gta6Mount, entry: &Gta6Entry) -> Option<Vec<Chunk>> {
+    let plain = entry.cipher.is_none()
+        && entry.class != Some(RESOURCE_CLASS)
+        && entry.stored.is_some()
+        && entry.real.is_some();
+    if !plain {
+        return None;
+    }
+    // A malformed table is left to the whole read, which refuses it by name.
+    entry_chunks(&mount.archive, entry.index as usize)
+        .ok()
+        .flatten()
+}
+
+/// The bytes the largest chunk of `chunks` holds while it is read: its stored and inflated bytes.
+fn part_cost(chunks: &[Chunk]) -> u64 {
+    (chunks.iter())
+        .map(|c| u64::from(c.stored) + u64::from(c.inflated))
+        .max()
+        .unwrap_or(0)
+}
+
+/// Whether a body that begins with `head` is one [`convert`] takes by its magic.
+fn converts(head: &[u8]) -> bool {
+    let magics: [&[u8]; 3] = [b"PSIN", b"RBF0", b"ADAT"];
+    magics.iter().any(|m| head.starts_with(m))
+}
+
+/// `entry`'s body inflated chunk by chunk out of `file` into `target`, one chunk held at a time,
+/// with the length written; `None`, writing nothing, where `ask.open` and its first chunk begins a
+/// body a converter takes.
+fn streamed(
+    file: &mut File,
+    mount: &Gta6Mount,
+    entry: &Gta6Entry,
+    chunks: &[Chunk],
+    target: &Path,
+    ask: &BulkExport,
+) -> Result<Option<u64>, String> {
+    let (Some(start), Some(stored), Some(real)) =
+        (mount.absolute_start(entry), entry.stored, entry.real)
+    else {
+        return Err("the row states no start or no size".into());
+    };
+    let end = file.metadata().map_err(|e| e.to_string())?.len();
+    if start.checked_add(stored).is_none_or(|e| e > end) {
+        return Err("has a stored extent that runs past the source".into());
+    }
+    let mut parts = Parts {
+        file,
+        start,
+        stored,
+        pos: 0,
+    };
+    let mut chunks = chunks.iter().enumerate();
+    let head = match chunks.next() {
+        Some((i, chunk)) => parts.chunk(i, chunk)?,
+        None => Vec::new(),
+    };
+    if ask.open && converts(&head) {
+        return Ok(None);
+    }
+    let mut len = head.len() as u64;
+    staged(target, ask.overwrite, false, |stage| {
+        let failed = |e: std::io::Error| format!("{}: {e}", stage.display());
+        let mut out = BufWriter::new(File::create(stage).map_err(failed)?);
+        out.write_all(&head).map_err(failed)?;
+        for (i, chunk) in chunks {
+            let part = parts.chunk(i, chunk)?;
+            out.write_all(&part).map_err(failed)?;
+            len += part.len() as u64;
+        }
+        out.flush().map_err(failed)?;
+        match len == real {
+            true => Ok(()),
+            false => Err(format!(
+                "inflated to {len} bytes, not the {real} its row states"
+            )),
+        }
+    })?;
+    Ok(Some(len))
+}
+
+/// A row's stored bytes walked chunk by chunk, each from a 16-byte boundary.
+struct Parts<'a> {
+    file: &'a mut File,
+    start: u64,
+    stored: u64,
+    pos: u64,
+}
+
+impl Parts<'_> {
+    /// Chunk `i`, `chunk` of the table, read where the walk is and inflated where it is deflated.
+    fn chunk(&mut self, i: usize, chunk: &Chunk) -> Result<Vec<u8>, String> {
+        let len = u64::from(chunk.stored);
+        if self.pos + len > self.stored {
+            return Err(format!("chunk {i} runs past its stored body"));
+        }
+        let mut bytes = vec![0u8; len as usize];
+        (self.file.seek(SeekFrom::Start(self.start + self.pos)))
+            .and_then(|_| self.file.read_exact(&mut bytes))
+            .map_err(|e| format!("chunk {i}: {e}"))?;
+        self.pos = (self.pos + len).next_multiple_of(16);
+        if !chunk.zlib {
+            return Ok(bytes);
+        }
+        let inflated = match chunk.inflated <= PART_MAX {
+            true => inflate(&bytes, true, chunk.inflated)
+                .or_else(|| inflate(&bytes, false, chunk.inflated)),
+            false => None,
+        };
+        inflated.ok_or_else(|| {
+            format!(
+                "chunk {i} does not inflate within {len} bytes to the {} its table states",
+                chunk.inflated
+            )
+        })
+    }
+}
+
+/// `data` inflated, with a zlib header where `zlib`, to exactly `want` bytes at the stream's end.
+fn inflate(data: &[u8], zlib: bool, want: u32) -> Option<Vec<u8>> {
+    use flate2::{Decompress, FlushDecompress, Status};
+    // One byte to spare, so a stream that runs on past `want` is seen and refused.
+    let mut out = Vec::with_capacity(want as usize + 1);
+    let status = (Decompress::new(zlib))
+        .decompress_vec(data, &mut out, FlushDecompress::Finish)
+        .ok()?;
+    let whole = status == Status::StreamEnd && out.len() == want as usize;
+    whole.then_some(out)
+}
+
+/// Body bytes in flight across a run's workers: a worker waits before it reads until its body
+/// fits, and a body larger than the whole is read alone.
+struct Budget {
+    cap: u64,
+    held: Mutex<Held>,
+    freed: Condvar,
+}
+
+/// The bytes and bodies held now, and the most bodies held at once.
+#[derive(Default)]
+struct Held {
+    bytes: u64,
+    bodies: usize,
+    peak: usize,
+}
+
+/// Whether a body of `size` bytes may be read while others hold `held` bytes of `cap`.
+fn admits(cap: u64, held: u64, size: u64) -> bool {
+    held.saturating_add(size.min(cap)) <= cap
+}
+
+impl Budget {
+    fn new(cap: u64) -> Self {
+        Self {
+            cap,
+            held: Mutex::new(Held::default()),
+            freed: Condvar::new(),
+        }
+    }
+
+    /// `size` bytes held once they fit, until the hold is dropped.
+    fn take(&self, size: u64) -> Hold<'_> {
+        let cost = size.min(self.cap);
+        let mut held = locked(&self.held);
+        while !admits(self.cap, held.bytes, cost) {
+            let woke = self.freed.wait(held);
+            held = woke.unwrap_or_else(PoisonError::into_inner);
+        }
+        held.bytes += cost;
+        held.bodies += 1;
+        held.peak = held.peak.max(held.bodies);
+        Hold { budget: self, cost }
+    }
+
+    #[cfg(test)]
+    fn peak(&self) -> usize {
+        locked(&self.held).peak
+    }
+}
+
+/// `mutex` locked, one a panic poisoned taken as the panic left it.
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Bytes of a [`Budget`] held by one worker, given back when dropped.
+struct Hold<'a> {
+    budget: &'a Budget,
+    cost: u64,
+}
+
+impl Drop for Hold<'_> {
+    fn drop(&mut self) {
+        let mut held = locked(&self.budget.held);
+        held.bytes -= self.cost;
+        held.bodies -= 1;
+        drop(held);
+        self.budget.freed.notify_all();
+    }
 }
 
 /// `body` written as what people open it with at `target` or beside it: `true` once written,
@@ -1253,6 +1526,183 @@ mod tests {
         ]);
         let stems: Vec<&str> = stems.iter().map(|(_, s)| s.as_str()).collect();
         assert_eq!(stems, ["zq", "ZQ_00000002", "00000003"]);
+    }
+
+    #[test]
+    fn a_body_waits_until_it_fits_and_one_above_the_whole_goes_alone() {
+        assert!(admits(100, 0, 500), "alone it is read");
+        assert!(!admits(100, 1, 500), "beside another it waits");
+        assert!(!admits(100, 64, 64));
+        assert!(admits(100, 36, 64));
+        assert!(admits(u64::MAX, u64::MAX - 1, 5), "no overflow");
+    }
+
+    #[test]
+    fn a_budget_below_two_bodies_never_holds_two() {
+        let dir = tempfile::tempdir().expect("a scratch folder");
+        let names: Vec<String> = (0..8).map(|i| format!("zq/b{i}.bin")).collect();
+        let entries: Vec<(&str, Made)> = (names.iter().enumerate())
+            .map(|(i, name)| (name.as_str(), Made::Raw(vec![i as u8; 64])))
+            .collect();
+        let archive = dir.path().join("many.rpf");
+        let bytes = fixture::archive(&entries);
+        std::fs::write(&archive, bytes).expect("written");
+        let roots = roots_of(&archive, None).expect("one root");
+        let ask = BulkExport {
+            jobs: 4,
+            ..ask(&dir.path().join("out"))
+        };
+        let (keys, budget) = (fixture::keys(), Budget::new(100));
+        let summary = run_within(
+            &roots,
+            &ask,
+            &keys,
+            &NameResolver::new(),
+            &Cancel::new(),
+            &Progress::new(),
+            &budget,
+        )
+        .expect("the export runs");
+        assert_eq!(summary.total().native, 8, "{summary:?}");
+        assert_eq!(budget.peak(), 1, "never two bodies of 64 under 100");
+        let roomy = Budget::new(1 << 20);
+        let again = BulkExport {
+            overwrite: true,
+            ..ask
+        };
+        let summary = run_within(
+            &roots,
+            &again,
+            &keys,
+            &NameResolver::new(),
+            &Cancel::new(),
+            &Progress::new(),
+            &roomy,
+        )
+        .expect("the export runs");
+        assert_eq!(summary.total().native, 8);
+        assert!(roomy.peak() >= 1);
+    }
+
+    /// An archive of one chunk-tabled row of `pieces`, as stored in `dir`, opened.
+    fn chunked(dir: &Path, pieces: Vec<(Vec<u8>, bool)>) -> (PathBuf, File, Gta6Mount) {
+        let path = dir.join("chunked.rpf");
+        let bytes = fixture::archive(&[("top.bin", Made::Chunked(pieces))]);
+        std::fs::write(&path, bytes).expect("written");
+        let (mut file, keys) = (File::open(&path).expect("opened"), fixture::keys());
+        let mount = Gta6Mount::open_root(&mut file, &keys).expect("opens");
+        (path, file, mount)
+    }
+
+    fn three_chunks() -> Vec<(Vec<u8>, bool)> {
+        vec![
+            (b"zq_first ".repeat(4000), true),
+            (vec![0x5A; 1000], false),
+            (b"zq_last ".repeat(700), true),
+        ]
+    }
+
+    #[test]
+    fn a_streamed_row_is_byte_identical_to_a_whole_read() {
+        let dir = tempfile::tempdir().expect("a scratch folder");
+        let whole: Vec<u8> = three_chunks().into_iter().flat_map(|(b, _)| b).collect();
+        let (path, mut file, mount) = chunked(dir.path(), three_chunks());
+        let entry = mount.archive.entries[0].clone();
+        let chunks = plain_chunks(&mount, &entry).expect("chunks");
+        assert_eq!(chunks.len(), 3);
+        assert_eq!(part_cost(&chunks), 36_000 + u64::from(chunks[0].stored));
+        let out = dir.path().join("out");
+        let target = out.join("top.bin");
+        let len = streamed(&mut file, &mount, &entry, &chunks, &target, &ask(&out))
+            .expect("it streams")
+            .expect("no converter takes it");
+        let read = mount.read_entry(&mut file, &entry).expect("read");
+        assert_eq!(read, whole);
+        assert_eq!(std::fs::read(&target).expect("written"), read);
+        assert_eq!(len, whole.len() as u64);
+        let all = dir.path().join("all");
+        let summary = exported(&path, &ask(&all), &Cancel::new());
+        assert_eq!(summary.total().native, 1, "{summary:?}");
+        let written = std::fs::read(all.join("chunked.rpf/top.bin"));
+        assert_eq!(written.expect("exported"), whole);
+    }
+
+    #[test]
+    fn a_row_a_converter_takes_is_not_streamed_when_opened() {
+        let dir = tempfile::tempdir().expect("a scratch folder");
+        let (_, mut file, mount) = chunked(dir.path(), vec![(fixture::pso("zq"), true)]);
+        let entry = mount.archive.entries[0].clone();
+        let chunks = plain_chunks(&mount, &entry).expect("chunks");
+        let out = dir.path().join("out");
+        let target = out.join("top.bin");
+        let opened = streamed(&mut file, &mount, &entry, &chunks, &target, &ask(&out));
+        assert_eq!(opened, Ok(None));
+        assert!(!target.exists());
+        let native = BulkExport {
+            open: false,
+            ..ask(&out)
+        };
+        let len = streamed(&mut file, &mount, &entry, &chunks, &target, &native);
+        assert_eq!(len, Ok(Some(fixture::pso("zq").len() as u64)));
+    }
+
+    #[test]
+    fn a_converted_row_under_a_budget_of_one_byte_ends() {
+        let dir = tempfile::tempdir().expect("a scratch folder");
+        let (path, file, _) = chunked(dir.path(), vec![(fixture::pso("zq"), true)]);
+        drop(file);
+        let roots = roots_of(&path, None).expect("one root");
+        let (keys, budget) = (fixture::keys(), Budget::new(1));
+        let ask = BulkExport {
+            jobs: 1,
+            ..ask(&dir.path().join("out"))
+        };
+        let summary = run_within(
+            &roots,
+            &ask,
+            &keys,
+            &NameResolver::new(),
+            &Cancel::new(),
+            &Progress::new(),
+            &budget,
+        )
+        .expect("the export runs");
+        let total = summary.total();
+        assert_eq!(total.converted + total.native, 1, "{summary:?}");
+    }
+
+    #[test]
+    fn a_stream_that_fails_part_way_leaves_no_file() {
+        let dir = tempfile::tempdir().expect("a scratch folder");
+        let (path, file, mount) = chunked(dir.path(), three_chunks());
+        drop(file);
+        let entry = mount.archive.entries[0].clone();
+        let chunks = plain_chunks(&mount, &entry).expect("chunks");
+        let start = mount.absolute_start(&entry).expect("a start") as usize;
+        let at = start
+            + (chunks[0].stored as usize).next_multiple_of(16)
+            + (chunks[1].stored as usize).next_multiple_of(16);
+        let mut bytes = std::fs::read(&path).expect("read back");
+        bytes[at..at + chunks[2].stored as usize].fill(0xFF);
+        std::fs::write(&path, bytes).expect("spoilt");
+        let out = dir.path().join("out");
+        let mut file = File::open(&path).expect("opened");
+        let target = out.join("top.bin");
+        let failed = streamed(&mut file, &mount, &entry, &chunks, &target, &ask(&out));
+        assert!(failed.is_err(), "{failed:?}");
+        assert!(files_under(&out).is_empty(), "no file, whole or half");
+        let summary = exported(&path, &ask(&out), &Cancel::new());
+        assert_eq!(summary.total().failed, 1, "{summary:?}");
+        assert!(files_under(&out).is_empty());
+    }
+
+    #[test]
+    fn the_usage_states_the_default_budget() {
+        let usage = super::super::USAGE;
+        let ceiling = format!("at most {} MiB", MEMORY_CEILING >> 20);
+        let unasked = format!("({} where it cannot be asked)", LIMIT >> 20);
+        assert!(usage.contains(&ceiling) && usage.contains(&unasked));
+        assert!(default_memory() <= MEMORY_CEILING && default_memory() > 0);
     }
 
     /// Read-only over the build: a dry run of its smallest archive counts files and writes nothing.

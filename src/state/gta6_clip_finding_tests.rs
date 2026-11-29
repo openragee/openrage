@@ -24,6 +24,7 @@ fn naming(keys: &[u64]) -> AnimResource {
             name: "cf_motion".into(),
             key: 0,
             kind: 1,
+            looped: false,
             clips: keys.to_vec(),
             time_warps: Vec::new(),
             weight_lists: Vec::new(),

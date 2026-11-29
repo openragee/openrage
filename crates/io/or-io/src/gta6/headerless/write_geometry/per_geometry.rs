@@ -5,7 +5,9 @@
 //! ⚠ The power of a word that stands at none, and the axes and parts of a new mesh's elements,
 //! come from the tool's source mesh and are not in the file: such a word is refused, and a new
 //! mesh takes one enclosing box on the section's axes, a form the build holds, though not the box
-//! its tool would choose.
+//! its tool would choose. Word 3 is the exception: the game's texture streamer reads it only for
+//! whether it is above 0, so a positive word is kept as read, a channel of no area writes 0, and
+//! it is never refused.
 
 use std::collections::HashMap;
 
@@ -33,6 +35,21 @@ const SPLIT_PART: &str = "no row 4 element of the geometry holds a welded part o
                           whole, and which element the build gives each of them is not measured";
 const EMPTY_ELEMENT: &str = "a row 4 element of the geometry holds none of its vertices as read, \
                              so what the build would store in it is not known";
+/// The oldest table layout, the low byte of the root's word at +0xB8, whose row 0 holds four
+/// words per geometry and whose row 3 ranges over row 4.
+const TABLE_VERSION: u8 = 3;
+/// Row 0's word the game reads only for whether it is above 0.
+const SIGN_ONLY: u8 = 3;
+/// The `u32` at a row 4 element's +0x0C that takes its geometry out of texture streaming.
+const UNSTREAMED: u32 = 0xFF;
+const OLD_TABLE: &str = "the drawable's per-geometry table is a layout before version 3, in \
+                         which row 3 ranges over row 0, which no writer of OpenRage writes";
+const GAPPED: &str = "a null level slot of the drawable comes before a set one, and the game \
+                      indexes the per-geometry table's row 1 by slot after counting the set \
+                      ones, so the table's places are not known";
+const UNSTREAMED_FIRST: &str = "the geometry's first row 4 element holds 0xFF at +0x0C, which \
+                                keeps it out of texture streaming, and a write of its table \
+                                would keep or drop that word unasked";
 
 /// Where the table's rows lie, each its array and count, and the geometry's place among every
 /// geometry of the drawable in level order.
@@ -43,10 +60,32 @@ pub(super) struct Table {
     place: usize,
 }
 
+/// Refused where the drawable at `root` holds a per-geometry table the game reads otherwise than
+/// the writers lay it out: a layout version below 3, or a null level slot before a set one.
+pub(super) fn layout_holds(v: &[u8], root: usize) -> Written<()> {
+    let read = sections(v, None, |v, _| {
+        if v.ptr("per-geometry table", root + 0xB0)?.is_none() {
+            return Ok(None);
+        }
+        let version = v.u8("per-geometry table's version", root + 0xB8)?;
+        let mut set = [false; 4];
+        for (level, slot) in set.iter_mut().enumerate() {
+            *slot = v.ptr("level", root + 0x50 + 8 * level)?.is_some();
+        }
+        Ok(Some((version, set)))
+    });
+    match read {
+        Ok(Some((version, _))) if version < TABLE_VERSION => Err(Refused(OLD_TABLE)),
+        Ok(Some((_, set))) if set.windows(2).any(|w| !w[0] && w[1]) => Err(Refused(GAPPED)),
+        _ => Ok(()),
+    }
+}
+
 /// The table of the drawable at `root` where its rows read by their range rule: rows of `{array,
 /// u16 count, u16 capacity, u32 0}`; row 3 a `(first, end)` pair per geometry over row 4,
-/// contiguous from 0; row 2 one per model; row 0 four words per geometry. `None` otherwise.
-pub(super) fn table(v: &[u8], root: usize, at: GeometryAt) -> Option<Table> {
+/// contiguous from 0; row 2 one per model; row 0 four words per geometry. `None` otherwise; the
+/// caller asks [`layout_holds`] where the edit changes what the table derives from.
+pub(super) fn table(v: &[u8], root: usize, at: GeometryAt) -> Written<Option<Table>> {
     let read = sections(v, None, |v, _| {
         let Some(table) = v.ptr("per-geometry table", root + 0xB0)? else {
             return Ok(None);
@@ -107,30 +146,32 @@ pub(super) fn table(v: &[u8], root: usize, at: GeometryAt) -> Option<Table> {
             place,
         }))
     });
-    read.ok().flatten()
+    Ok(read.ok().flatten())
 }
 
 /// Row 0 and row 4 of the geometry `t` places, `g` as read and `edit` as written over it with
-/// `positions` its decoded vertices; whether either was written. A word whose channel and
-/// vertices are unchanged keeps what it holds, and so does a channel the geometry does not
-/// declare (the build holds 0 there); row 4 is written only where the vertices moved, each
-/// element over its own vertices where only they moved, else one box.
+/// `positions` its decoded vertices; whether either was written, and whether word 3 was kept as
+/// read where its channel changed. A word whose channel and vertices are unchanged keeps what it
+/// holds, and so does a channel the geometry does not declare (the build holds 0 there); row 4
+/// is written only where the vertices moved, each element over its own vertices where only they
+/// moved, else one box.
 pub(super) fn rederive(
     v: &mut [u8],
     t: &Table,
     g: &Geometry,
     edit: &GeometryEdit,
     positions: &[[f32; 3]],
-) -> Written<bool> {
+) -> Written<(bool, bool)> {
     let held = g.positions.as_deref().unwrap_or_default();
     let positions_same = edit.positions == held;
     let triangles_same = edit.triangles == g.triangles;
     let n = positions.len();
     if n != edit.positions.len() {
-        return Ok(false);
+        return Ok((false, false));
     }
+    let unstreamed = first_word(v, t)? == Some(UNSTREAMED);
     let row0 = t.rows[0].0 + 16 * t.place;
-    let mut written = false;
+    let (mut written, mut sign_kept) = (false, false);
     for c in 0..4u8 {
         let channel = FIRST_TEXCOORD + c;
         if !g.channels.iter().any(|k| k.index == channel) {
@@ -148,6 +189,20 @@ pub(super) fn rederive(
         let at = row0 + 4 * usize::from(c);
         let stored = f32::from_le_bytes(word(v, at)?);
         let r = ratio(positions, &edit.triangles, uvs).unwrap_or(0.0);
+        if c == SIGN_ONLY {
+            // Only its sign is read: 0 for no area, a positive word as read, else one above 0.
+            let sign = match (r == 0.0, stored > 0.0) {
+                (true, _) => 0.0,
+                (false, true) => stored,
+                (false, false) => (r as f32).max(f32::MIN_POSITIVE),
+            };
+            sign_kept |= r != 0.0 && stored > 0.0;
+            if sign.to_bits() != stored.to_bits() {
+                put(v, at, &sign.to_le_bytes())?;
+                written = true;
+            }
+            continue;
+        }
         // A ratio of 0 stores 0.
         let density = match r == 0.0 {
             true => 0.0,
@@ -169,7 +224,24 @@ pub(super) fn rederive(
         };
         written |= boxes;
     }
-    Ok(written)
+    if written && unstreamed {
+        return Err(Refused(UNSTREAMED_FIRST));
+    }
+    Ok((written, sign_kept))
+}
+
+/// The `u32` at +0x0C of the first row 4 element of the geometry `t` places; `None` for a run of
+/// no element.
+fn first_word(v: &[u8], t: &Table) -> Written<Option<u32>> {
+    let b = word(v, t.rows[3].0 + 4 * t.place)?;
+    let [first, end] = [0, 2].map(|o| usize::from(u16::from_le_bytes([b[o], b[o + 1]])));
+    match first < end {
+        true => Ok(Some(u32::from_le_bytes(word(
+            v,
+            t.rows[4].0 + ELEMENT * first + 0x0C,
+        )?))),
+        false => Ok(None),
+    }
 }
 
 /// A stored row 4 element: where it lies, its extents and its three axes.
@@ -413,6 +485,28 @@ mod build_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_table_before_version_3_or_level_slots_with_a_gap_are_refused_by_name() {
+        let pointer = |target: u64| (0x5000_0000 + target).to_le_bytes();
+        let mut v = vec![0u8; 0x200];
+        v[0x50..0x58].copy_from_slice(&pointer(0x180));
+        assert!(layout_holds(&v, 0).is_ok(), "no table at +0xB0");
+        v[0xB0..0xB8].copy_from_slice(&pointer(0x100));
+        let refused = |v: &[u8]| match layout_holds(v, 0) {
+            Err(Refused(why)) => Some(why),
+            _ => None,
+        };
+        assert_eq!(refused(&v), Some(OLD_TABLE), "version 0");
+        v[0xB8] = 2;
+        assert_eq!(refused(&v), Some(OLD_TABLE));
+        v[0xB8] = 3;
+        assert_eq!(refused(&v), None);
+        v[0x60..0x68].copy_from_slice(&pointer(0x180));
+        assert_eq!(refused(&v), Some(GAPPED), "slot 2 set, slot 1 null");
+        v[0x58..0x60].copy_from_slice(&pointer(0x180));
+        assert_eq!(refused(&v), None, "slots 0 to 2 set");
+    }
 
     #[test]
     fn a_word_takes_the_power_of_4_that_brings_it_within_5_percent_else_none() {

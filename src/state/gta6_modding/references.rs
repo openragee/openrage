@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use or_depends::gta6_refs::kept::{self, Kept};
 use or_depends::gta6_refs::read::read_install;
-use or_depends::gta6_refs::{Expect, Index};
+use or_depends::gta6_refs::{Expect, Index, Key, Stated};
 use or_job::{Cancel, Progress};
 
 use crate::state::dependencies::{Answer, Listed};
@@ -199,6 +199,27 @@ fn expected(expect: Expect) -> &'static str {
         Expect::ClipDictionary => tr!("clip dictionary"),
         Expect::PhysicsDictionary => tr!("physics dictionary"),
         Expect::Member => tr!("member"),
+        Expect::AnimationSet => tr!("animation set"),
+        Expect::Bone => tr!("bone"),
+        Expect::Skeleton => tr!("skeleton"),
+        Expect::Model => tr!("model"),
+        Expect::Sound => tr!("sound"),
+        Expect::PedAsset => tr!("ped asset"),
+        Expect::ExpressionSet => tr!("expression set"),
+        Expect::Handling => tr!("handling"),
+        Expect::ParticleAsset => tr!("particle asset"),
+    }
+}
+
+/// How a name held nowhere is listed: a skeleton by the bones it would hold, any other by its key.
+fn held_nowhere(stated: Stated) -> String {
+    match (stated.expect, stated.key) {
+        (Expect::Skeleton, Key::H32(bones)) => tr_n!(
+            "no skeleton holds the {count} bone it names",
+            "no skeleton holds all {count} bones it names",
+            bones
+        ),
+        (expect, key) => format!("{} {key}", expected(expect)),
     }
 }
 
@@ -314,7 +335,7 @@ fn uses(index: &Index, id: usize) -> Vec<Listed> {
         let what = expected(used.stated.expect);
         if used.found.is_empty() {
             listed.push(Listed {
-                name: format!("{what} {}", used.stated.key),
+                name: held_nowhere(used.stated),
                 note: tr!("not in the install").to_string(),
                 at: None,
             });
@@ -326,7 +347,7 @@ fn uses(index: &Index, id: usize) -> Vec<Listed> {
             let (note, at) = if holder == id {
                 (tr!("{what}, inside it", what = what), None)
             } else {
-                (what.to_string(), Some(file.place.path()))
+                (what.to_string(), Some(file.opens_at()))
             };
             listed.push(Listed {
                 name: file.place.leaf().to_string(),
@@ -349,7 +370,7 @@ fn users(index: &Index, id: usize) -> Vec<Listed> {
         .map(|file| Listed {
             name: file.place.leaf().to_string(),
             note: file.kind.clone(),
-            at: Some(file.place.path()),
+            at: Some(file.opens_at()),
         })
         .collect();
     cut(listed, all.len())
@@ -371,7 +392,7 @@ fn cut(mut listed: Vec<Listed>, total: usize) -> Vec<Listed> {
 
 #[cfg(test)]
 mod tests {
-    use or_depends::gta6_refs::{Facts, Key, Place, Stated};
+    use or_depends::gta6_refs::{Facts, Place, FRAME_FILTER};
 
     use super::*;
 
@@ -416,6 +437,57 @@ mod tests {
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].at.as_deref(), Some("levels.rpf/a.#dr"));
         assert!(users(&index(), 0).is_empty());
+    }
+
+    #[test]
+    fn a_filter_lists_the_skeleton_it_fits_and_opens_at_its_dictionary_from_the_skeleton() {
+        let place = |inner: &[&str]| Place {
+            file: "anim.rpf".into(),
+            inner: inner.iter().map(|s| s.to_string()).collect(),
+        };
+        let bone = |hash| Stated {
+            expect: Expect::Bone,
+            key: Key::H32(hash),
+        };
+        let index = Index::new(vec![
+            Facts {
+                place: place(&["ped.#dr"]),
+                kind: "drawable".into(),
+                provides: vec![(Expect::Bone, Key::H32(1)), (Expect::Bone, Key::H32(2))],
+                states: Vec::new(),
+            },
+            Facts {
+                place: place(&["filters.#fd", "arm.iff"]),
+                kind: FRAME_FILTER.into(),
+                provides: Vec::new(),
+                states: vec![bone(1), bone(2)],
+            },
+            Facts {
+                place: place(&["filters.#fd", "tail.iff"]),
+                kind: FRAME_FILTER.into(),
+                provides: Vec::new(),
+                states: vec![bone(1), bone(2)],
+            },
+            Facts {
+                place: place(&["horse.#dr"]),
+                kind: "drawable".into(),
+                provides: vec![(Expect::Bone, Key::H32(1))],
+                states: Vec::new(),
+            },
+        ]);
+        let listed = uses(&index, 1);
+        assert_eq!(listed.len(), 1, "{listed:?}");
+        assert_eq!(listed[0].at.as_deref(), Some("anim.rpf/ped.#dr"));
+        let using = users(&index, 0);
+        assert_eq!(using.len(), 2, "{using:?}");
+        assert_eq!(using[0].name, "arm.iff");
+        assert_eq!(using[0].at.as_deref(), Some("anim.rpf/filters.#fd"));
+        assert!(users(&index, 3).is_empty(), "the horse lacks bone 2");
+        let nowhere = held_nowhere(Stated {
+            expect: Expect::Skeleton,
+            key: Key::H32(2),
+        });
+        assert!(nowhere.contains('2'), "{nowhere}");
     }
 
     #[test]

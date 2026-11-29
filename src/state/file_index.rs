@@ -6,7 +6,8 @@
 //! it runs. A walk again reopens only the archives on disk whose size or table
 //! changed, so it is cheap enough to follow every tree edit and save. A folder's
 //! index is kept on disk between runs ([`kept`]), and the next start lists it at
-//! once while its archives are checked.
+//! once while its archives are checked. A query of it runs off the UI thread too
+//! ([`worker`]).
 
 mod facts;
 mod kept;
@@ -14,6 +15,7 @@ mod query;
 mod search;
 #[cfg(test)]
 mod searching_every_archive;
+mod worker;
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -30,6 +32,7 @@ use or_title::install::crawl::{self, ControlFlow, LOOSE};
 
 pub use facts::Facts;
 pub use search::Search;
+pub use worker::Seeker;
 
 use super::document::DocumentId;
 use super::jobs::{file_name, JobKind, Outcome, RunningJob, Then};
@@ -114,6 +117,9 @@ pub struct Root {
     pub generation: u64,
     walked: bool,
     walk: Option<Walk>,
+    /// What a first walk found while a search read `listing`, put in once none does: adding to a
+    /// listing a search holds would copy all of it.
+    pending: Vec<(Vec<Box<str>>, Vec<Facts>)>,
     seen: Option<Seen>,
     /// Asked to walk again while a walk was running.
     stale: bool,
@@ -172,6 +178,7 @@ impl Root {
             generation: 0,
             walked: false,
             walk: None,
+            pending: Vec::new(),
             seen,
             stale: false,
             kept,
@@ -235,17 +242,15 @@ impl Root {
         let mut changed = false;
         let finished = loop {
             match walk.rx.try_recv() {
-                Ok(Message::Found(paths, facts)) => {
-                    let listing = Arc::make_mut(&mut self.listing);
-                    listing.files.extend(paths);
-                    listing.facts.extend(facts);
-                }
+                Ok(Message::Found(paths, facts)) => self.pending.push((paths, facts)),
                 Ok(Message::Finished {
                     stamps,
                     warnings,
                     rpf9,
                 }) => {
+                    // ponytail: copies the listing once if a search holds it at the walk's end.
                     let listing = Arc::make_mut(&mut self.listing);
+                    fold(listing, &mut self.pending);
                     listing.stamps = stamps;
                     listing.warnings = warnings;
                     listing.rpf9 = rpf9;
@@ -257,17 +262,25 @@ impl Root {
                     self.generation += 1;
                 }
                 Ok(Message::Replaced(listing, differs)) => {
+                    self.pending.clear();
                     self.listing = Arc::new(listing);
                     self.generation += 1;
                     changed = differs;
                     break true;
                 }
-                Err(TryRecvError::Empty) => return None,
+                Err(TryRecvError::Empty) => {
+                    if let Some(listing) = Arc::get_mut(&mut self.listing) {
+                        fold(listing, &mut self.pending);
+                    }
+                    return None;
+                }
                 Err(TryRecvError::Disconnected) => {
                     // A walk that died before its end must not read as one that looked everywhere.
                     let stopped =
                         format!("{}: the walk stopped before its end", self.path.display());
-                    Arc::make_mut(&mut self.listing).warnings.push(stopped);
+                    let listing = Arc::make_mut(&mut self.listing);
+                    fold(listing, &mut self.pending);
+                    listing.warnings.push(stopped);
                     break false;
                 }
             }
@@ -279,6 +292,14 @@ impl Root {
         }
         let first = !std::mem::replace(&mut self.walked, true);
         (first && finished).then(|| self.listing.files.len())
+    }
+}
+
+/// Put the batches a first walk found into `listing`, in the order they were found.
+fn fold(listing: &mut Listing, pending: &mut Vec<(Vec<Box<str>>, Vec<Facts>)>) {
+    for (paths, facts) in pending.drain(..) {
+        listing.files.extend(paths);
+        listing.facts.extend(facts);
     }
 }
 
@@ -308,6 +329,7 @@ pub struct FileIndex {
     keys: bool,
     /// Walk every root on disk again, for what changed outside the tree.
     pub recheck: bool,
+    searchers: [worker::Searcher; 2],
 }
 
 impl FileIndex {
@@ -378,7 +400,9 @@ impl FileIndex {
             // A walk again leaves the last listing whole; a first walk's is part of the files.
             if !std::mem::replace(&mut root.walked, true) {
                 let short = format!("{}: stopped before its end", root.path.display());
-                Arc::make_mut(&mut root.listing).warnings.push(short);
+                let listing = Arc::make_mut(&mut root.listing);
+                fold(listing, &mut root.pending);
+                listing.warnings.push(short);
             }
         }
         stopped

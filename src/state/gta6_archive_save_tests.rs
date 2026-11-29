@@ -126,13 +126,13 @@ fn an_edited_pso_body_saved_into_a_copy_reopens_with_the_edit() {
         "{:?}",
         state.toasts.iter().map(|t| &t.message).collect::<Vec<_>>()
     );
-    // The log says the copy was saved, and where, as a tree's save does.
+    // The log says what the toast says of the copy, and where it is, as a tree's save does.
     let logged = (state.jobs.ended().first()).expect("the save's end is in the list");
     assert_eq!(logged.kind, JobKind::Save);
     let folder = Then::OpenFolder(dir.path().to_path_buf());
     assert_eq!(logged.outcome, Outcome::Done(folder));
     assert!(
-        logged.said.contains(&out.display().to_string()),
+        logged.said.contains("copy.rpf") && logged.said.contains("in its entry's place"),
         "{}",
         logged.said
     );

@@ -70,6 +70,10 @@ impl Apply {
                 self.conflicts
             ));
         }
+        if self.folders.is_empty() {
+            said.push(tr!("Each original kept under .openrage/originals goes back in place, and the mod state is removed; nothing is patched.").to_string());
+            return said;
+        }
         said.push(tr!("The original of each archive replaced is kept under .openrage/originals in the game folder, and taking its package out puts it back.").to_string());
         said.push(tr!("Each archive replaced is put in place as a patched copy whose table is byte-identical to the original's, and no check read in the game's code rejects one. A body that does not fit its row refuses the whole install and nothing is moved, since only a rebuilt archive could hold it and the game refuses one because only its maker can sign the table.").to_string());
         said.push(tr!("OpenRage has made no run of the game with these archives, so whether the game loads them is not known.").to_string());
@@ -155,6 +159,7 @@ impl AppState {
         let mods = self.panels.get::<Gta6Mods>();
         mods.read_for = install;
         mods.installed = installed;
+        mods.changes = None;
         mods.folders.clear();
         mods.packages.clear();
         mods.unread.clear();
@@ -329,10 +334,16 @@ impl AppState {
         if !go {
             return;
         }
-        let job = Running::new(tr!(
-            "Installing mod packages into {install}",
-            install = asked.install.display()
-        ));
+        let job = Running::new(match asked.folders.is_empty() {
+            true => tr!(
+                "Taking every mod package out of {install}",
+                install = asked.install.display()
+            ),
+            false => tr!(
+                "Installing mod packages into {install}",
+                install = asked.install.display()
+            ),
+        });
         self.panels.get::<Gta6Mods>().running = Some(Arc::clone(&job));
         std::thread::spawn(move || {
             // A stop that came after the moves began does not stop them, so what ended wins.

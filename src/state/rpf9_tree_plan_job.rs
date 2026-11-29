@@ -521,8 +521,10 @@ mod tests {
         assert_eq!(ended.kind, JobKind::Save);
         let folder = Then::OpenFolder(dir.path().to_path_buf());
         assert_eq!(ended.outcome, Outcome::Done(folder));
-        let copy = out.display().to_string();
+        // The list names the kind of archive written, as the toast does.
+        let copy = crate::state::jobs::file_name(&out);
         assert!(ended.said.contains(&copy), "{}", ended.said);
+        assert!(ended.said.contains("patched copy"), "{}", ended.said);
     }
 
     #[test]

@@ -201,8 +201,13 @@ impl Root {
         self.progress = Arc::clone(&progress);
         self.start_with(move |tx, stop| match source {
             Source::Disk(provider) => {
+                let began = std::time::Instant::now();
                 let taken = kept_at.and_then(|path| kept::take(&path, &root, keys));
                 let trust_time = taken.is_none();
+                if !trust_time {
+                    let ms = began.elapsed().as_millis();
+                    tracing::info!(root = %root.display(), ms, "a kept file index was taken");
+                }
                 let previous = previous.or_else(|| {
                     let taken = Arc::new(taken?);
                     let _ = tx.send(Message::Kept(Arc::clone(&taken)));
@@ -215,7 +220,12 @@ impl Root {
                     tx,
                     cancel: stop,
                 };
+                // A GTA VI install's archives open only with the keys of its own build.
+                let provider = gta6_provider(&root).unwrap_or(provider);
+                tracing::info!(root = %root.display(), "a file index walk began");
                 walk_disk(&walk, provider, previous);
+                let ms = began.elapsed().as_millis();
+                tracing::info!(root = %root.display(), ms, "a file index walk ended");
             }
             Source::Archive(mounted) => walk_archive(&root, &mounted, tx),
         });
@@ -749,6 +759,23 @@ fn walk_disk(
         rpf9,
     };
     let _ = tx.send(Message::Replaced(listing, changed));
+}
+
+/// The GTA VI session the first RPF9 archive below `root` opens with, `None` where there is none
+/// or no key is held; it waits for the names, so only a walk's worker asks.
+fn gta6_provider(root: &Path) -> Option<Arc<dyn RpfCryptoProvider>> {
+    let mut folders = vec![root.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if ends_rpf(&entry.file_name().to_string_lossy()) && is_rpf9(&path) {
+                return super::rpf_archive_open::gta6_crypto(&path);
+            }
+        }
+    }
+    None
 }
 
 /// How many archives there are on disk below `root`, which a walk opens one by one.

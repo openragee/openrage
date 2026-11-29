@@ -5,15 +5,19 @@
 //! so a removal there lowers every such index above the entity that goes, and an addition raises
 //! every one into the lists.
 
+use std::ops::Range;
+
 use crate::container::rpf::Rpf9Sections;
-use crate::meta::binary::rbm::gta6_grow::{remove_element, shrink_block};
+use crate::meta::binary::rbm::gta6_grow::{
+    give_back_slot, remove_element, shrink_block, slots_stated,
+};
 use crate::meta::binary::rbm::schema::RbmModel;
 
 use super::super::links::{LodLink, MapLinks};
 use super::super::{u64_at, Entity, ENTITY_SIZE, ORPHAN_HD, PROP_LIST_SIZE};
 use super::{
-    check, data, map_data, map_links, put_in, record, MapGrowError, Result, ENTITIES, HD, INSTANCE,
-    LOD_LEVEL, NUM_CHILDREN, PARENT_INDEX, PROP_LISTS, SELECTOR,
+    check, data, map_data, map_links, put_in, record, MapGrowError, Result, ENTITIES, EXTENSIONS,
+    HD, INSTANCE, LOD_LEVEL, NUM_CHILDREN, PARENT_INDEX, PROP_LISTS, SELECTOR,
 };
 
 /// `contentFlags` bit 15, which no map that selects no parent map holds.
@@ -23,11 +27,13 @@ const READ: usize = 0x84;
 
 /// Entity `index` removed, its children in its own map made parentless and the later own-map
 /// links lowered; `elsewhere` counts its children in other maps, `None` where none were looked for.
+/// Returns the bytes of its record left in its block.
 pub(super) fn remove_own(
     sections: &mut Rpf9Sections,
     index: usize,
     elsewhere: Option<u32>,
-) -> Result<()> {
+) -> Result<usize> {
+    let stated = slots_stated(&sections.virtual_section);
     let mut s = sections.clone();
     let (model, map) = map_data(&s)?;
     let (_, l) = map_links(&s)?;
@@ -116,21 +122,158 @@ pub(super) fn remove_own(
     }
     let (block, at) = record(&model, index)?;
     remove_element(&mut s, model.root_block_id, ENTITIES, index)?;
-    // A record that ends its block goes too, so an entity added and removed again leaves the
-    // bytes it found; one before the end, or in a block that cannot give its end back, stays as
-    // bytes nothing names.
-    if !e.interior && ends_its_block(&s, block, at)? {
-        let mut freed = s.clone();
-        if shrink_block(&mut freed, block, ENTITY_SIZE as usize).is_ok() {
-            s = freed;
+    // The record goes with the padding and the block-map slot an addition took, so an entity
+    // added and removed again leaves the bytes it found; one whose block holds other bytes after
+    // it, or cannot give its end back, stays as bytes nothing names. An interior's record always
+    // stays: an addition never makes one. A pointer array an addition moved or filled stays as it
+    // is, and the count says only the record's bytes.
+    let moved = match e.interior {
+        true => None,
+        false => freed(&s, block, at)?,
+    };
+    let left = match moved {
+        Some(f) => {
+            s = f;
+            0
         }
-    }
+        None => match record_len(&model, block) {
+            0 => ENTITY_SIZE as usize,
+            n => n,
+        },
+    };
     expected.entities.remove(index);
     links.entities.remove(index);
+    let mut given = s.clone();
+    if give_back_slot(&mut given, stated).unwrap_or(false) && check(&given, &expected).is_ok() {
+        s = given;
+    }
     check(&s, &expected)?;
     links_hold(&s, &links)?;
     *sections = s;
-    Ok(())
+    Ok(left)
+}
+
+/// The size of the records of block `block`'s class, 0 where it names none.
+fn record_len(model: &RbmModel, block: u32) -> usize {
+    (i32::try_from(block).ok())
+        .and_then(|id| model.block(id))
+        .and_then(|b| model.classes.get(&b.data_type))
+        .map_or(0, |c| c.data_size as usize)
+}
+
+/// `s` with the record at `at` of block `block`, which no entity left names, taken out: the
+/// records after it move down over it, and the block gives back its end, with the zero bytes from
+/// the record before a last one up to the 16-byte edge it starts at, which an addition pads with.
+// `None` where the bytes after it are not only the records left, a word other than an entity's
+// pointer names them, the block would be emptied, or the result reads otherwise.
+fn freed(s: &Rpf9Sections, block: u32, at: usize) -> Result<Option<Rpf9Sections>> {
+    let (model, map) = map_data(s)?;
+    let stride = record_len(&model, block);
+    let Some(bytes) = data(&model, block) else {
+        return Ok(None);
+    };
+    let len = bytes.len();
+    if stride == 0 || at + stride > len {
+        return Ok(None);
+    }
+    let mut held = Vec::new();
+    for k in 0..map.entities.len() {
+        let (b, o) = record(&model, k)?;
+        if b == block {
+            held.push((k, o));
+        }
+    }
+    let before = (held.iter())
+        .filter(|(_, o)| *o <= at)
+        .map(|(_, o)| o + stride)
+        .max()
+        .unwrap_or(0);
+    let mut tail: Vec<(usize, usize)> = held.into_iter().filter(|(_, o)| *o > at).collect();
+    tail.sort_unstable_by_key(|(_, o)| *o);
+    let packed = (tail.iter().enumerate()).all(|(j, (_, o))| *o == at + stride * (j + 1));
+    if before > at || !packed || at + stride * (tail.len() + 1) != len {
+        return Ok(None);
+    }
+    let kept = match (tail.is_empty(), at % 16) {
+        (false, _) => len - stride,
+        // An addition's padding runs from what the block held to the 16-byte edge, under 16 bytes.
+        // ⚠ Zeros the block itself ended in cannot be told from it, so they go too.
+        (true, 0) => {
+            let floor = before.max(at.saturating_sub(15));
+            let mut q = at;
+            while q > floor && bytes[q - 1] == 0 {
+                q -= 1;
+            }
+            q
+        }
+        (true, _) => at,
+    };
+    if kept == 0 {
+        return Ok(None);
+    }
+    let mut f = s.clone();
+    if !tail.is_empty() {
+        let outside = || MapGrowError::Outside("entity pointers");
+        let root = data(&model, model.root_block_id).ok_or(MapGrowError::Outside("root block"))?;
+        let array = u64_at(root, ENTITIES)?;
+        let slots = (array & 0xFFF) as u32;
+        let first = usize::try_from(array >> 20).map_err(|_| outside())?;
+        let entity_pointers = (slots, first..first + 8 * map.entities.len());
+        // A word naming the removed record would name the one that slides into its place; only
+        // the removed record's own extension pointers, which go with it, may.
+        let dead = extensions_of(bytes, at);
+        if named_elsewhere(&model, block, at..len, &entity_pointers, dead.as_ref()) {
+            return Ok(None);
+        }
+        put_in(&mut f, &model, block, at, &bytes[at + stride..])?;
+        let held = data(&model, slots).ok_or_else(outside)?;
+        for (k, o) in &tail {
+            let raw = u64_at(held, first + 8 * k)?;
+            let now = (raw & 0xF_FFFF) | (((o - stride) as u64) << 20);
+            put_in(&mut f, &model, slots, first + 8 * k, &now.to_le_bytes())?;
+        }
+    }
+    if shrink_block(&mut f, block, len - kept).is_err() {
+        return Ok(None);
+    }
+    Ok(map_data(&f).ok().filter(|(_, m)| *m == map).map(|_| f))
+}
+
+/// The block and span of the elements of the `extensions` array of the record at `at`, if any.
+fn extensions_of(bytes: &[u8], at: usize) -> Option<(u32, Range<usize>)> {
+    let field = at + EXTENSIONS as usize;
+    let raw = u64_at(bytes, field).ok()?;
+    let count = bytes.get(field + 8..field + 10)?;
+    let count = usize::from(u16::from_le_bytes([count[0], count[1]]));
+    let first = usize::try_from(raw >> 20).ok()?;
+    let block = (raw & 0xFFF) as u32;
+    (block != 0 && (raw >> 12) & 0xFF == 0 && count > 0).then(|| (block, first..first + 8 * count))
+}
+
+/// Whether a word of a block, other than an entity pointer of `entity_pointers` or a word of
+/// `skipped` (each their block and span), packs a pointer into `span` of block `block`.
+fn named_elsewhere(
+    model: &RbmModel,
+    block: u32,
+    span: Range<usize>,
+    entity_pointers: &(u32, Range<usize>),
+    skipped: Option<&(u32, Range<usize>)>,
+) -> bool {
+    let (slots, own) = entity_pointers;
+    (model.data_blocks.iter().enumerate()).any(|(i, b)| {
+        let id = i as u32 + 1;
+        (0..b.data.len() / 8).map(|w| 8 * w).any(|o| {
+            if id == *slots && own.contains(&o) && (o - own.start).is_multiple_of(8) {
+                return false;
+            }
+            if skipped.is_some_and(|(dead, words)| id == *dead && words.contains(&o)) {
+                return false;
+            }
+            let raw = u64_at(&b.data, o).unwrap_or(0);
+            let target = usize::try_from(raw >> 20).unwrap_or(usize::MAX);
+            raw & 0xFFF == u64::from(block) && (raw >> 12) & 0xFF == 0 && span.contains(&target)
+        })
+    })
 }
 
 /// How many entities of `others` pick the map `parent` and name its entity `index`.
@@ -324,22 +467,6 @@ fn prop_list_record(lists: u64, k: usize) -> Result<(u32, usize)> {
     Ok(((lists & 0xFFF) as u32, at))
 }
 
-/// Whether the entity record at `at` of block `block` is the last bytes of a block that holds
-/// another before it, and no entity left names it.
-fn ends_its_block(s: &Rpf9Sections, block: u32, at: usize) -> Result<bool> {
-    let (model, map) = map_data(s)?;
-    let ends = data(&model, block).is_some_and(|d| d.len() == at + ENTITY_SIZE as usize);
-    if at == 0 || !ends {
-        return Ok(false);
-    }
-    for k in 0..map.entities.len() {
-        if record(&model, k)? == (block, at) {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
 pub(super) fn links_hold(s: &Rpf9Sections, expected: &MapLinks) -> Result<()> {
     let (_, again) = map_links(s).map_err(|e| MapGrowError::ReadBack(e.to_string()))?;
     match again == *expected {
@@ -525,6 +652,112 @@ mod tests {
             remove_entity(&mut work, at).expect("removed");
             assert_eq!(work, s, "orphan {orphan}");
         }
+    }
+
+    /// The map of an HD entity and an orphan whose record block ends in `pad` bytes that are no
+    /// record, `filler` zero bytes in a block after it.
+    fn padded(pad: usize, filler: usize) -> Rpf9Sections {
+        let entities = [entity(0x100, 0, 3), entity(0x200, 5, -1)];
+        let tail = vec![0xEE; pad];
+        super::super::tests::map_shaped(MAP, 0, &[PARENT], &entities, &[], &tail, filler)
+    }
+
+    /// [`padded`] with no pad, its virtual section one whole 64 KiB piece, which an addition passes.
+    fn a_whole_piece() -> Rpf9Sections {
+        let short = 0x1_0000 - padded(0, 16).virtual_section.len();
+        let s = padded(0, 16 + short);
+        assert_eq!(s.virtual_section.len(), 0x1_0000);
+        s
+    }
+
+    /// The slots the block map states.
+    fn slots(s: &Rpf9Sections) -> usize {
+        slots_stated(&s.virtual_section)
+    }
+
+    #[test]
+    fn an_entity_added_then_removed_gives_back_every_byte_at_each_alignment_of_its_block() {
+        let size = super::super::super::ENTITY_SIZE as usize;
+        for pad in 0..16 {
+            let s = padded(pad, 0);
+            for orphan in [false, true] {
+                let mut work = s.clone();
+                let at = super::super::add_entity(&mut work, 0, orphan).expect("added");
+                let (model, _) = map_data(&work).expect("a map");
+                let edge = (2 * size + pad).next_multiple_of(16);
+                assert_eq!(
+                    record(&model, at).expect("a record").1,
+                    edge,
+                    "padded to 16"
+                );
+                assert_eq!(remove_entity(&mut work, at).expect("removed"), 0);
+                assert_eq!(
+                    work, s,
+                    "a block {pad} bytes past its edge, orphan {orphan}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_entity_another_was_added_after_goes_and_the_second_s_removal_gives_back_every_byte() {
+        for pad in [0, 1, 8, 15] {
+            let s = padded(pad, 0);
+            let mut work = s.clone();
+            let first = super::super::add_entity(&mut work, 0, false).expect("added");
+            let second = super::super::add_entity(&mut work, 1, false).expect("added");
+            let mut want = map(&work);
+            want.entities.remove(first);
+            assert_eq!(
+                remove_entity(&mut work, first).expect("removed"),
+                0,
+                "its room comes back"
+            );
+            assert_eq!(map(&work), want);
+            assert_eq!(map(&loose(&work)), want);
+            assert_eq!(remove_entity(&mut work, second - 1).expect("removed"), 0);
+            assert_eq!(work, s, "a block {pad} bytes past its edge");
+        }
+    }
+
+    #[test]
+    fn an_addition_that_takes_a_block_map_slot_gives_it_back_when_removed() {
+        let s = a_whole_piece();
+        assert_eq!(slots(&s), 1);
+        for orphan in [false, true] {
+            let mut work = s.clone();
+            let at = super::super::add_entity(&mut work, 0, orphan).expect("added");
+            assert_eq!(slots(&work), 2, "the section passed a whole piece");
+            assert_eq!(remove_entity(&mut work, at).expect("removed"), 0);
+            assert_eq!(work, s, "orphan {orphan}");
+        }
+    }
+
+    #[test]
+    fn a_removal_after_another_edit_or_before_bytes_it_cannot_move_still_goes_and_says_so() {
+        // A second addition keeps the slot the first took in use: the first's removal moves the
+        // second down, and the map reads as the edits leave it.
+        let s = a_whole_piece();
+        let mut work = s.clone();
+        let first = super::super::add_entity(&mut work, 0, true).expect("added");
+        super::super::add_entity(&mut work, 1, false).expect("added");
+        let mut want = map(&work);
+        want.entities.remove(first);
+        assert_eq!(remove_entity(&mut work, first).expect("removed"), 0);
+        assert_eq!(slots(&work), 2, "the second addition's slot stays");
+        assert_eq!(map(&work), want);
+        assert_eq!(map(&loose(&work)), want);
+        assert_eq!(links_of(&loose(&work)), links_of(&work));
+
+        // A record that bytes which are no record follow stays where it is, and the count says so.
+        let s = padded(4, 0);
+        let mut work = s.clone();
+        let mut want = map(&s);
+        want.entities.remove(0);
+        let size = super::super::super::ENTITY_SIZE as usize;
+        assert_eq!(remove_entity(&mut work, 0).expect("removed"), size);
+        assert_eq!(map(&work), want);
+        assert_eq!(map(&loose(&work)), want);
     }
 
     #[test]

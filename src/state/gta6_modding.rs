@@ -4,6 +4,7 @@ pub(crate) mod anim_replace;
 pub(crate) mod audio_replace;
 pub(crate) mod batch_export;
 pub(crate) mod mod_package;
+pub(crate) mod mod_package_changes;
 pub(crate) mod mod_package_install;
 pub(crate) mod model_replace;
 pub(crate) mod motion_loop;

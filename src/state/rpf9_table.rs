@@ -75,13 +75,19 @@ fn keys_from(exe: Option<PathBuf>) -> Result<Arc<GtaViKeys>, String> {
 /// ⚠ The first call reads millions of names and every other caller waits on it, so it runs only on
 /// a worker; [`warm_names`] starts it there as soon as a GTA VI folder or key is met.
 pub(crate) fn resolver() -> Arc<NameResolver> {
-    static RESOLVER: OnceLock<Arc<NameResolver>> = OnceLock::new();
     let load = || {
         let dir = or_io::container::rpf::default_names_dir();
         let config = crate::state::prefs::config_root();
         Arc::new(names_from(dir.as_deref(), config.as_deref()))
     };
     Arc::clone(RESOLVER.get_or_init(load))
+}
+
+static RESOLVER: OnceLock<Arc<NameResolver>> = OnceLock::new();
+
+/// The names [`resolver`] built, if a worker has built them; never waits, so the UI thread may ask.
+pub(crate) fn resolver_if_built() -> Option<Arc<NameResolver>> {
+    RESOLVER.get().cloned()
 }
 
 /// The names of `dir` and `config`'s harvest, then each name the default hash index holds with no game data, under its GTA VI path hash, then the bundled words.

@@ -936,15 +936,20 @@ impl AppState {
             self.file_replaced(&out);
             let folder = out.parent().map(Path::to_path_buf);
             let then = folder.map_or(Then::Nothing, Then::OpenFolder);
-            let said = tr!("Saved {name}", name = out.display());
-            self.jobs.record(JobKind::Save, Outcome::Done(then), said);
+            // The list keeps the toast's sentence, which names the kind of archive written.
             let (tables, bodies, kept) = match saved {
                 Saved::AsRead => {
-                    self.show_toast(as_read_said(&file));
+                    let said = as_read_said(&file);
+                    self.jobs
+                        .record(JobKind::Save, Outcome::Done(then), said.clone());
+                    self.show_toast(said);
                     continue;
                 }
                 Saved::Patched => {
-                    self.show_toast(patched_said(&file));
+                    let said = patched_said(&file);
+                    self.jobs
+                        .record(JobKind::Save, Outcome::Done(then), said.clone());
+                    self.show_toast(said);
                     continue;
                 }
                 Saved::Rebuilt {
@@ -967,7 +972,10 @@ impl AppState {
                     file = file
                 ),
             };
-            self.show_toast(with_kept(said, &kept));
+            let said = with_kept(said, &kept);
+            self.jobs
+                .record(JobKind::Save, Outcome::Done(then), said.clone());
+            self.show_toast(said);
         }
     }
 }

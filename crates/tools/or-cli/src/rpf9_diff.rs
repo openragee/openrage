@@ -34,7 +34,8 @@ const SHOWN: usize = 12;
 
 const USAGE: &str = "\
 usage:
-  openrage-cli rpf9-diff <a.rpf> <b.rpf> [--names <dir>] [--keys <snapshot>] [--exe <exe>] [--json]";
+  openrage-cli rpf9-diff <a.rpf> <b.rpf> [--names <dir>] [--keys <snapshot>] [--exe <exe>] [--json]
+  openrage-cli rpf9 diff --installed <install> [--keys <snapshot>] [--exe <exe>] [--names <dir>] [--archive NAME] [--rows] [<package folder>...]";
 
 /// An entry's stored and inflated sizes, as its row states them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -102,7 +103,13 @@ pub(crate) enum Change {
     },
 }
 
+#[path = "rpf9_diff_installed.rs"]
+pub(crate) mod installed;
+
 pub(crate) fn run(args: &[String]) -> ExitCode {
+    if args.iter().any(|arg| arg == "--installed") {
+        return installed::run(args);
+    }
     let (mut names_dir, mut keys_path, mut json) = (None::<PathBuf>, None::<PathBuf>, false);
     let mut exe_path = None::<PathBuf>;
     let mut positionals: Vec<&str> = Vec::new();
@@ -442,11 +449,23 @@ fn body<R: Read + Seek>(
     stored: Extent,
     keys: &GtaViKeys,
 ) -> Result<Vec<u8>, String> {
+    body_capped(src, mount, entry, stored, keys, SUMMARY_CAP)
+}
+
+/// [`body`], refused past `cap` bytes stored or inflated.
+fn body_capped<R: Read + Seek>(
+    src: &mut R,
+    mount: &Gta6Mount,
+    entry: &Gta6Entry,
+    stored: Extent,
+    keys: &GtaViKeys,
+    cap: u64,
+) -> Result<Vec<u8>, String> {
     let mut sizes = entry.real.into_iter().chain(stored.map(|(_, len)| len));
-    if sizes.any(|n| n > SUMMARY_CAP) {
+    if sizes.any(|n| n > cap) {
         return Err(format!(
             "a body is over {} MiB, so it is not read",
-            SUMMARY_CAP >> 20
+            cap >> 20
         ));
     }
     if entry.cipher.is_some() {

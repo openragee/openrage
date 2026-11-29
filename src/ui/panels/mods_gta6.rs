@@ -22,6 +22,8 @@ struct Asked {
     nudge: Option<(usize, bool)>,
     drop: Option<usize>,
     drop_unread: Option<usize>,
+    compare: bool,
+    open_change: Option<usize>,
 }
 
 /// The GTA VI install's packages, at the top of the Mods panel.
@@ -53,9 +55,16 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
     });
     if let Some(mods) = state.panels.peek::<Gta6Mods>() {
         list(ui, mods, &mut asked);
+        changes(ui, mods, &mut asked);
     }
     ui.add_space(theme::SPACING_DEFAULT);
 
+    if asked.compare {
+        state.compare_gta6_mods();
+    }
+    if let Some(at) = asked.open_change {
+        state.open_gta6_mod_change(at);
+    }
     if asked.refresh {
         state.refresh_gta6_packages();
     }
@@ -173,16 +182,102 @@ fn list(ui: &mut egui::Ui, mods: &Gta6Mods, asked: &mut Asked) {
         tr!("Rows two packages change"),
         tr!("The later package in the list wins each."),
     );
+    let names = crate::state::rpf9_scan::rpf9_table::resolver_if_built();
     for conflict in &mods.conflicts {
         let winner = conflict.packages.last().map_or("", String::as_str);
+        let row: Vec<String> = (conflict.row.iter())
+            .map(|part| shown_part(names.as_deref(), part))
+            .collect();
         let said = tr!(
             "{archive}: {row} is changed by {packages}; {winner} wins",
             archive = conflict.archive,
-            row = conflict.row.join(" > "),
+            row = row.join(" > "),
             packages = conflict.packages.join(", "),
             winner = winner
         );
         weak(ui, &said);
+    }
+}
+
+/// A row part as the names already built resolve a `hash_` part, else as it is written.
+fn shown_part(names: Option<&or_io::container::rpf::NameResolver>, part: &str) -> String {
+    let hash = (part.strip_prefix("hash_"))
+        .filter(|hex| hex.len() == 16)
+        .and_then(|hex| u64::from_str_radix(hex, 16).ok());
+    hash.and_then(|hash| names?.lookup(hash))
+        .map_or_else(|| part.to_owned(), str::to_owned)
+}
+
+/// The rows the installed packages changed, by package, under a button that compares them again.
+fn changes(ui: &mut egui::Ui, mods: &Gta6Mods, asked: &mut Asked) {
+    let installed = matches!(&mods.installed, Some(Ok(i)) if !i.order.is_empty());
+    if !installed {
+        return;
+    }
+    heading(
+        ui,
+        tr!("Changes"),
+        tr!("Each row whose body differs from the original the installer kept, by the package that changed it."),
+    );
+    asked.compare = (ui.button(tr!("Compare with the kept originals")))
+        .on_hover_text(tr!(
+            "Read each archive the packages changed beside its kept original, as a job; nothing is written"
+        ))
+        .clicked();
+    let Some(found) = &mods.changes else {
+        return;
+    };
+    if found.rows.is_empty() && found.refused.is_empty() {
+        weak(
+            ui,
+            tr!("No row differs from the originals the installer kept."),
+        );
+    }
+    for (package, rows) in crate::state::gta6_modding::mod_package_changes::by_package(found) {
+        let name = match package {
+            Some(name) => name.to_owned(),
+            None => tr!("Changed by a package the list does not hold").to_string(),
+        };
+        ui.label(egui::RichText::new(name).strong());
+        for at in rows {
+            let change = &found.rows[at];
+            let mut line = format!("{}: {}", change.archive, change.row.join(" > "));
+            if !change.kind.is_empty() {
+                line = format!("{line}  ({})", change.kind);
+            }
+            if let Some((differ, of)) = change.differ {
+                line += &format!(
+                    "  {}",
+                    tr!(
+                        "{differ} of {total} bytes differ",
+                        differ = differ,
+                        total = of
+                    )
+                );
+            }
+            let row = ui.add(
+                egui::Label::new(egui::RichText::new(line).small())
+                    .sense(egui::Sense::click())
+                    .wrap(),
+            );
+            let row = row.on_hover_text(tr!("Double-click to open it in the Files tree"));
+            if row.double_clicked() {
+                asked.open_change = Some(at);
+            }
+            if let Some(what) = &change.what {
+                weak(ui, what);
+            }
+        }
+    }
+    for (archive, why) in &found.refused {
+        warn(
+            ui,
+            &tr!(
+                "{archive} was not compared: {reason}",
+                archive = archive,
+                reason = why
+            ),
+        );
     }
 }
 
@@ -274,5 +369,26 @@ fn draw_apply(ctx: &egui::Context, state: &mut AppState) {
     }
     if let Some(go) = answer {
         state.answer_gta6_apply(go);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shown_part;
+
+    #[test]
+    fn a_hash_part_shows_the_name_the_built_names_hold_and_any_other_part_as_written() {
+        let hash = or_io::gta6::hash::name_hash64(b"zq/row.meta");
+        let mut names = or_io::container::rpf::NameResolver::new();
+        names.insert(hash, "zq/row.meta");
+        let part = format!("hash_{hash:016x}");
+        assert_eq!(shown_part(Some(&names), &part), "zq/row.meta");
+        assert_eq!(
+            shown_part(None, &part),
+            part,
+            "no names built: the hash stays"
+        );
+        assert_eq!(shown_part(Some(&names), "hash_12"), "hash_12");
+        assert_eq!(shown_part(Some(&names), "zq/other.meta"), "zq/other.meta");
     }
 }

@@ -10,6 +10,7 @@ mod opus_blocks;
 mod xma_as_opus;
 
 pub use in_extent::NotInExtent;
+pub use xma_as_opus::{XmaMarkers, XMA_POSITIONED};
 
 /// Samples in one 2,048-byte PCM16 packet.
 const PCM16_PACKET_SAMPLES: usize = MULTI_CHANNEL_PACKET / 2;

@@ -36,6 +36,8 @@ pub struct MapsUi {
     drag: Option<scene::Dragging>,
     /// An entity dragged along the plan.
     plan_drag: Option<plan::PlanDrag>,
+    /// Where on the plan, in the world, a rectangle that marks entities began and where it reaches.
+    plan_marking: Option<(glam::Vec2, glam::Vec2)>,
     /// Which GTA VI world data the plan draws over a scanned map.
     world: world::Shown,
 }

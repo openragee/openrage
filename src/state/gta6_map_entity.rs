@@ -598,12 +598,12 @@ impl AppState {
             Edit::Add { from, .. } => {
                 let shown = (self.scanned_map().and_then(|s| s.data()))
                     .and_then(|m| m.entities.get(*from.first()?))
-                    .map(|e| or_maps::Name::of(e.archetype_name).shown())
+                    .map(|e| archetype_shown(e.archetype_name))
                     .unwrap_or_default();
                 tr!("Added an entity of {name}", name = shown)
             }
             Edit::New { name, .. } => {
-                let shown = or_maps::Name::of(*name).shown();
+                let shown = archetype_shown(*name);
                 tr!("Added an entity of {name}", name = shown)
             }
             Edit::Remove(index) => tr!("Removed entity {index}", index = index),
@@ -692,6 +692,11 @@ impl AppState {
         }
         Ok(())
     }
+}
+
+/// An archetype as the entity list names it: the harvested GTA VI name for its hash, else its hash.
+fn archetype_shown(hash: u32) -> String {
+    crate::state::gta6_names::name32(hash).unwrap_or_else(|| or_maps::Name::of(hash).shown())
 }
 
 /// How far east a duplicate stands from its source: one grid step where the grid snaps, else a metre.

@@ -18614,9 +18614,6 @@ msgstr "表中没有键 {key}"
 msgid "GTA VI texts"
 msgstr "GTA VI 文本"
 
-msgid "GTA VI mod package"
-msgstr "GTA VI 模组包"
-
 msgid "Narrow it with kind:drawable, ext:ytd, in:x64a.rpf, hash:1a2b3c, size:>1mb or size:<10kb"
 msgstr "可用 kind:drawable、ext:ytd、in:x64a.rpf、hash:1a2b3c、size:>1mb 或 size:<10kb 缩小范围"
 
@@ -18975,11 +18972,6 @@ msgstr "循环"
 msgid "Bit 0 of the motion's word at 0x54: set, the game wraps each of its clips' time across the clip's duration; clear, the time is clamped. A clip states no loop of its own."
 msgstr "该运动在 0x54 处的字的位 0：置位时，游戏让其每个剪辑的时间在剪辑时长内回绕；清零时，时间被钳制。剪辑本身不声明循环。"
 
-msgid "Copy the entity selected a grid step east of it, a metre where the grid is off, as one job; Ctrl and a click in the list marks more"
-msgid_plural "Copy the {count} entities selected and marked, each a grid step east of its source, a metre where the grid is off, as one job"
-msgstr[0] "将所选实体复制到其东边一个网格步长处（网格关闭时为一米），作为一个任务；在列表中按住 Ctrl 单击可标记更多"
-msgstr[1] "将所选并标记的 {count} 个实体各复制到其源东边一个网格步长处（网格关闭时为一米），作为一个任务"
-
 msgid "New entity of an archetype"
 msgstr "原型的新实体"
 
@@ -18994,3 +18986,96 @@ msgstr "放置“{text}”"
 
 msgid "Places an orphan of the archetype of this name where the view is looking, made from the record of an entity of that archetype, else of the first HD one, its stream distance the archetype's. Undo takes it back"
 msgstr "在视图所看的位置放置一个该名称原型的无父级实体，由该原型某个实体的记录生成，若无则由第一个 HD 实体的记录生成，其流送距离取原型的。撤销即可收回"
+
+msgid "moved {count} marker position from the old stream's length to the new one's, {clamped} past the old end set at the new end; its granular chunks, whose layout is not read, are carried as they were"
+msgid_plural "moved {count} marker positions from the old stream's length to the new one's, {clamped} past the old end set at the new end; its granular chunks, whose layout is not read, are carried as they were"
+msgstr[0] "已将 {count} 个标记位置从旧流的长度移到新流的长度，{clamped} 个超出旧结尾的置于新结尾；其粒度块的布局未读取，按原样保留"
+msgstr[1] "已将 {count} 个标记位置从旧流的长度移到新流的长度，{clamped} 个超出旧结尾的置于新结尾；其粒度块的布局未读取，按原样保留"
+
+msgid "dropped {count} granular or marker chunk: the container's chunk shape changed, so saving it into its archive writes a rebuilt archive, which the game refuses because only its maker can sign the table"
+msgid_plural "dropped {count} granular and marker chunks: the container's chunk shape changed, so saving it into its archive writes a rebuilt archive, which the game refuses because only its maker can sign the table"
+msgstr[0] "已删除 {count} 个粒度和标记块：容器的块结构已改变，因此保存到其归档会写入一个重建的归档，而游戏会拒绝它，因为只有其制作者能签署该表"
+msgstr[1] "已删除 {count} 个粒度和标记块：容器的块结构已改变，因此保存到其归档会写入一个重建的归档，而游戏会拒绝它，因为只有其制作者能签署该表"
+
+msgid "Every mod package is taken out of the game folder at {install}: {count} archive put back to its original."
+msgid_plural "Every mod package is taken out of the game folder at {install}: {count} archives put back to their originals."
+msgstr[0] "已从 {install} 的游戏文件夹中移除所有模组包：{count} 个归档已恢复为原件。"
+msgstr[1] "已从 {install} 的游戏文件夹中移除所有模组包：{count} 个归档已恢复为原件。"
+
+msgid "Comparing the archives the mod packages changed under {install} with their kept originals"
+msgstr "正在将 {install} 下模组包更改的归档与保留的原件比较"
+
+msgid "{count} row differs from the originals the installer kept. Nothing was written."
+msgid_plural "{count} rows differ from the originals the installer kept. Nothing was written."
+msgstr[0] "有 {count} 行与安装程序保留的原件不同。未写入任何内容。"
+msgstr[1] "有 {count} 行与安装程序保留的原件不同。未写入任何内容。"
+
+msgid "Each original kept under .openrage/originals goes back in place, and the mod state is removed; nothing is patched."
+msgstr "保留在 .openrage/originals 下的每个原件都会放回原处，并移除模组状态；不会修补任何内容。"
+
+msgid "Taking every mod package out of {install}"
+msgstr "正在从 {install} 移除所有模组包"
+
+msgid "{name} resampled from {from} to the texture's own {to}, and stored again in coded rows through the BCPack coder with {mips} mip level(s)"
+msgstr "{name} 已从 {from} 重采样为纹理自身的 {to}，并通过 BCPack 编码器以 {mips} 个 mip 级别重新存入编码行"
+
+msgid "Keep them as they are"
+msgstr "保持原样"
+
+msgid "Carries every chunk as it is, its positions still the XMA's, so the container keeps its chunk shape and its archive can still save as a patched copy"
+msgstr "按原样保留每个块，其位置仍是 XMA 的，因此容器保持其块结构，其归档仍可保存为修补副本"
+
+msgid "Move the markers to the new length"
+msgstr "将标记移到新的长度"
+
+msgid "Moves each marker to the same share of the new stream's length, one past the old end set at its end, and carries the granular chunks as they are, since their layout is not read"
+msgstr "将每个标记移到新流长度的相同比例处，超出旧结尾的置于其结尾，并按原样保留粒度块，因为其布局未读取"
+
+msgid "Drop them"
+msgstr "删除它们"
+
+msgid "Removes the marker and granular chunks: the container's chunk shape changes, so saving it into its archive writes a rebuilt archive, which the game refuses because only its maker can sign the table"
+msgstr "删除标记块和粒度块：容器的块结构会改变，因此保存到其归档会写入一个重建的归档，而游戏会拒绝它，因为只有其制作者能签署该表"
+
+msgid "What the old stream's markers become"
+msgstr "旧流的标记如何处理"
+
+msgid "This XMA stream is stored anew as Opus, and its marker and granular chunks state sample positions of the old audio. Nothing read in the game's code says how it reads them against the new stream"
+msgstr "此 XMA 流重新存为 Opus，其标记块和粒度块给出的是旧音频的采样位置。游戏代码中读到的部分没有说明它如何对照新流读取它们"
+
+msgid "Duplicate {count} entity"
+msgid_plural "Duplicate {count} entities"
+msgstr[0] "复制 {count} 个实体"
+msgstr[1] "复制 {count} 个实体"
+
+msgid "Copy the entity selected a grid step east of it, a metre where the grid is off, as one job; Ctrl and a click in the list, the plan or the scene marks more, Shift and a drag on the plan marks a rectangle, Escape clears the marks"
+msgid_plural "Copy the {count} entities selected and marked, each a grid step east of its source, a metre where the grid is off, as one job; Escape clears the marks"
+msgstr[0] "将所选实体复制到其东边一个网格步长处（网格关闭时为一米），作为一个任务；在列表、平面图或场景中按住 Ctrl 单击可标记更多，在平面图上按住 Shift 拖动可标记一个矩形，按 Esc 清除标记"
+msgstr[1] "将所选并标记的 {count} 个实体各复制到其源东边一个网格步长处（网格关闭时为一米），作为一个任务；按 Esc 清除标记"
+
+msgid "Changes"
+msgstr "更改"
+
+msgid "Each row whose body differs from the original the installer kept, by the package that changed it."
+msgstr "主体与安装程序保留的原件不同的每一行，按更改它的包列出。"
+
+msgid "Compare with the kept originals"
+msgstr "与保留的原件比较"
+
+msgid "Read each archive the packages changed beside its kept original, as a job; nothing is written"
+msgstr "将包更改的每个归档与其保留的原件一同读取，作为任务；不写入任何内容"
+
+msgid "No row differs from the originals the installer kept."
+msgstr "没有行与安装程序保留的原件不同。"
+
+msgid "Changed by a package the list does not hold"
+msgstr "由列表中没有的包更改"
+
+msgid "{differ} of {total} bytes differ"
+msgstr "{total} 字节中有 {differ} 字节不同"
+
+msgid "Double-click to open it in the Files tree"
+msgstr "双击可在文件树中打开它"
+
+msgid "{archive} was not compared: {reason}"
+msgstr "{archive} 未比较：{reason}"

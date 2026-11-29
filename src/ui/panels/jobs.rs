@@ -111,22 +111,26 @@ fn draw_list(
     }
     for job in running {
         ui.separator();
+        // The button is laid out first, so the text is cut to the width left of it.
         ui.horizontal(|ui| {
-            ui.label(&job.doing);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if job.stopping {
                     ui.label(egui::RichText::new(tr!("Stopping…")).color(theme::WARNING))
                         .on_hover_text(tr!("It stops once it has finished what it cannot drop"));
-                    return;
+                } else {
+                    let cancel = ui.button(tr!("Cancel"));
+                    let name = tr!("Cancel {kind}", kind = job.kind.label());
+                    cancel.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name)
+                    });
+                    if cancel.clicked() {
+                        click = Some(Click::Cancel(job.kind));
+                    }
                 }
-                let cancel = ui.button(tr!("Cancel"));
-                let name = tr!("Cancel {kind}", kind = job.kind.label());
-                cancel.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name)
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(egui::Label::new(job.doing.as_str()).truncate())
+                        .on_hover_text(job.doing.as_str());
                 });
-                if cancel.clicked() {
-                    click = Some(Click::Cancel(job.kind));
-                }
             });
         });
         match job.fraction {

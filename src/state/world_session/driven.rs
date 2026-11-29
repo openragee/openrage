@@ -178,15 +178,15 @@ fn no_facts() -> FrameFacts {
 }
 
 impl State {
-    /// Hand the frames what a turn met for the ask it took.
-    // ⚠ Never where a frame asked again or let go while the turn ran: the answer is then of a click
-    // no longer wanted, and after a let go and a second click it would show for a turn.
     /// Stand as a world that did not open, for the reason `why`.
     fn fail(&mut self, why: Reason) {
         self.standing = Standing::Failed(why.shown());
         self.failed = Some(why);
     }
 
+    /// Hand the frames what a turn met for the ask it took.
+    // ⚠ Never where a frame asked again or let go while the turn ran: the answer is then of a click
+    // no longer wanted, and after a let go and a second click it would show for a turn.
     fn answer_pick(&mut self, answer: Picking) {
         if self.pick_ask.is_none() {
             (self.picking, self.pick_open) = (answer, false);
@@ -796,8 +796,7 @@ fn run(
         for (map, read) in maps.take(|| true) {
             let body = read.answer().map_err(|refused| {
                 let what = (index.map(map)).map_or_else(String::new, |row| row.label.clone());
-                let of = format!("{what}: {}", refused.detail);
-                (refusals.maps).insert(map, Reason::SaidOf(refused.why, of));
+                refusals.refused(map, refused.why, &what, &refused.detail);
                 WorldError::Unread {
                     what,
                     why: refused.detail,
@@ -815,9 +814,7 @@ fn run(
             driver.give_interior(*interior, &placing, body);
         }
         for (map, why) in &streamed.unread {
-            // A map no reader of the pool refused, an interior's among them, is said in the words the driver has of it.
-            let told = || Reason::SaidOf(sentence!("The map does not read"), why.clone());
-            refusals.maps.entry(*map).or_insert_with(told);
+            refusals.unread(*map, why);
         }
 
         // ⚠ What the readers answered is taken before anything is asked: an ask made first would name again what this turn takes, and it would be read twice.

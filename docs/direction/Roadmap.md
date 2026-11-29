@@ -11069,7 +11069,8 @@ the world, in the project's own map, and Duplicate copies the selection
 (`Place::World`, `src/ui/commands/world.rs`), Edit ▸ Delete reaches the selection, and a field
 that holds the keyboard keeps its keys
 (`a_tool_key_bound_again_chooses_the_tool_and_the_old_key_no_longer_does`,
-`the_copy_is_a_command_on_its_key_and_delete_takes_what_the_world_view_has_selected`,
+`the_copy_is_a_command_on_its_key`,
+`the_key_of_delete_pressed_while_the_view_holds_the_keyboard_deletes_what_is_selected`,
 `a_letter_typed_into_the_add_field_is_the_fields_and_flies_the_camera_only_once_no_field_holds_the_keyboard`).
 
 Left: an id pass; an outline; snapping, a drop to the ground and a nudge by key; the keys that fly

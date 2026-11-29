@@ -13,9 +13,9 @@ use super::the_map_screen_holds_a_session::save;
 use super::the_world_screen_edits_a_project::{
     changes, click, errors, rested, session, undo, world,
 };
-use super::the_world_screen_has_a_manipulator::{frame, key, moved, selected, SIZE};
+use super::the_world_screen_has_a_manipulator::{button, frame, key, moved, selected, SIZE};
 use super::workbench::{pose_of_picked, TypedPose};
-use super::world_session::tests::{answered, CHILD_MIDDLE};
+use super::world_session::tests::{answered, seen_at, CHILD_MIDDLE};
 use super::{AppState, Prefs};
 use crate::ui::commands::{self, Action};
 use crate::ui::dock::Workspace;
@@ -114,8 +114,7 @@ fn a_tool_key_bound_again_chooses_the_tool_and_the_old_key_no_longer_does() {
 }
 
 #[test]
-fn the_copy_is_a_command_on_its_key_and_delete_takes_what_the_world_view_has_selected() {
-    let _english = crate::i18n::pin("en");
+fn the_copy_is_a_command_on_its_key() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, ctx, _, _folders) = selected(dir.path());
     frame(&ctx, &mut state, vec![moved(OVER_THE_VIEW)]);
@@ -129,10 +128,14 @@ fn the_copy_is_a_command_on_its_key_and_delete_takes_what_the_world_view_has_sel
     frame(&ctx, &mut state, vec![copy]);
     assert_eq!(errors(&state), Vec::<String>::new());
     assert_eq!(state.workbench.maps.undo.len(), 1, "Ctrl+D copied nothing");
-    undo(&mut state);
+}
 
+#[test]
+fn delete_of_the_edit_menu_takes_what_the_world_view_has_selected() {
+    let _english = crate::i18n::pin("en");
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, ctx, _, _folders) = selected(dir.path());
     // Edit ▸ Delete, with the World view the panel last clicked, is the deletion of what it has selected.
-    click(&mut state, CHILD_MIDDLE);
     (state.workspace_docks).reveal(Workspace::World, ids::WORLD_VIEW);
     assert_eq!(
         state.workspace_docks.focused(Workspace::World),
@@ -147,6 +150,34 @@ fn the_copy_is_a_command_on_its_key_and_delete_takes_what_the_world_view_has_sel
     // With nothing selected it says what to click first.
     let delete = commands::of(&state, Action::Delete).expect("a command of the table");
     assert!(delete.enabled.is_err());
+}
+
+#[test]
+fn the_key_of_delete_pressed_while_the_view_holds_the_keyboard_deletes_what_is_selected() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, _folders) = world(dir.path(), true);
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut state, Vec::new());
+    // A click in the view selects the child and gives the view the keyboard, as a person has it before the key.
+    let (across, down) = seen_at(session(&mut state), SIZE.x / SIZE.y, CHILD_MIDDLE);
+    let at = Vec2::new(across * SIZE.x, down * SIZE.y);
+    frame(&ctx, &mut state, vec![moved(at)]);
+    frame(&ctx, &mut state, vec![button(at, true)]);
+    frame(&ctx, &mut state, vec![button(at, false)]);
+    assert!(answered(session(&mut state)).picked().is_some());
+    // ⚠ The window hands a key to no command while a widget holds the keyboard, so nothing but the view reads this one.
+    assert!(
+        ctx.egui_wants_keyboard_input(),
+        "the view took the keyboard"
+    );
+    frame(&ctx, &mut state, vec![key(egui::Key::Delete)]);
+    assert_eq!(errors(&state), Vec::<String>::new());
+    assert_eq!(state.workbench.maps.undo.len(), 1, "Delete deleted nothing");
+    assert!(session(&mut state).picking().picked().is_none());
+    // With nothing selected the key says nothing and changes nothing.
+    frame(&ctx, &mut state, vec![key(egui::Key::Delete)]);
+    assert_eq!(errors(&state), Vec::<String>::new());
+    assert_eq!(state.workbench.maps.undo.len(), 1);
 }
 
 #[test]

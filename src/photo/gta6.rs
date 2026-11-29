@@ -36,6 +36,7 @@ fn draw_shaded(
     state.drivers.world_background.colour = [0.0; 4];
     state.drivers.world_background.sky = false;
     state.drivers.world_background.ground = false;
+    crate::render::viewport::light_as_a_studio();
     let until = Instant::now() + limit;
     let mut quiet = 0;
     while quiet < 3 && Instant::now() < until {

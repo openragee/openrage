@@ -80,6 +80,40 @@ fn gta6_sky(
     sky
 }
 
+/// Whether a model is lit as in a studio from now on: a run that photographs models alone.
+static STUDIO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Light every GTA VI model drawn from now on as in a studio, [`studio`].
+pub(crate) fn light_as_a_studio() {
+    STUDIO.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The share of the open sky's light a studio leaves all around a model.
+const STUDIO_AROUND: f32 = 0.4;
+/// The least and the most stops a studio's frame is exposed by: about what the game meters a
+/// street at noon to, and a little over a stop more, which a dark model is lifted by.
+const STUDIO_STOPS: (f32, f32) = (-10.5, -9.25);
+
+/// `sky` as a studio lights a model that stands alone: less light from all around, and an
+/// exposure held to a narrow range.
+///
+/// ⚠ A model alone is no scene. The game traces what a smooth surface reflects and hides the
+/// light from all around where things stand close; a lone model has the whole open sky in every
+/// smooth surface, which washes it pale. And the game meters a frame: metered alone and
+/// freely, a black weapon is exposed until it is grey.
+// ponytail: the numbers are chosen by eye on a car, a pistol and a flare gun, not measured in
+// the game; a ground and walls to reflect would be the truer studio.
+fn studio(sky: &mut or_renderer::game_shaders::meshlets::Sky) {
+    sky.sky *= STUDIO_AROUND;
+    sky.ground *= STUDIO_AROUND;
+    if let Some(nine) = sky.scene.around.as_mut() {
+        nine.iter_mut().for_each(|number| *number *= STUDIO_AROUND);
+    }
+    if let Some(tone) = sky.tone.as_mut() {
+        (tone.least, tone.most, tone.added) = (STUDIO_STOPS.0, STUDIO_STOPS.1, 0.0);
+    }
+}
+
 /// What the exposure the drivers say multiplies a frame by: its middle leaves the light as it
 /// is, and its ends are a quarter and four times it.
 fn exposure_times(exposure: f32) -> f32 {
@@ -143,6 +177,9 @@ impl RenderBridge {
         sky.scene.bounds = crate::render::gta6_shaded::bounds(state);
         sky.scene.laid = (state.drivers.world_background.ground)
             .then_some(glam::Vec3::splat(super::gta6_day::GROUND));
+        if STUDIO.load(std::sync::atomic::Ordering::Relaxed) {
+            studio(&mut sky);
+        }
         self.renderer.set_gta6_sky(sky);
         let key = (
             Arc::as_ptr(&data) as usize,
@@ -199,6 +236,21 @@ mod tests {
             <light_dir_mult> 1 3 </light_dir_mult></region></cycle></timecycle_keyframe_data>"#,
         );
         data
+    }
+
+    #[test]
+    fn a_studio_leaves_a_share_of_the_light_from_all_around_and_the_light_itself_whole() {
+        let open = gta6_sky(12.0, WeatherState::Clear, 0.5);
+        let mut lit = open;
+        lit.scene.around = Some([glam::Vec3::ONE; 9]);
+        studio(&mut lit);
+        assert_eq!(lit.sun, open.sun);
+        assert_eq!(lit.sky, open.sky * STUDIO_AROUND);
+        assert_eq!(lit.ground, open.ground * STUDIO_AROUND);
+        assert_eq!(
+            lit.scene.around,
+            Some([glam::Vec3::splat(STUDIO_AROUND); 9])
+        );
     }
 
     #[test]

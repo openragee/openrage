@@ -4,7 +4,8 @@
 //! `dlc inspect`, which reads the registration document, still prints a GTA V pack in its order.
 //! `rpf list` and `rpf extract` read such an archive as `rpf scan` and `rpf scan-extract` do, by
 //! family, as JSON, stored or inflated, and still read a GTA V pack as they did. `rpf extract --as
-//! converted` writes each body as the verb that exports one of its kind does.
+//! converted` writes each body as the verb that exports one of its kind does. `meta to-xml` and
+//! `meta info` read a headerless metadata body as `rpf9 extract` writes it.
 //!
 //! ⚠ The command prints with `println!`, which a test cannot read back in its own process, so it
 //! runs in a child of this test binary that calls `or_cli::run` between two markers.
@@ -1119,4 +1120,28 @@ fn a_scanned_headerless_metadata_body_takes_its_edited_xml_into_a_loose_resource
     assert!(!ok, "the output is the input: {said}");
     let (said, ok) = run(&["rpf", "scan-from-xml", &archive, "0x0", &typed, &again]);
     assert!(!ok, "an archive's header is no metadata body: {said}");
+}
+
+#[test]
+fn meta_reads_a_headerless_metadata_body_as_rpf9_extract_writes_it() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let path = |name: &str| dir.path().join(name).display().to_string();
+    std::fs::write(path("body"), headerless_rbm(0x5000_00E0)).expect("written");
+
+    let (said, ok) = run(&["meta", "to-xml", &path("body"), &path("body.xml")]);
+    assert!(ok, "{said}");
+    let xml = std::fs::read_to_string(path("body.xml")).expect("the XML");
+    assert!(xml.contains("value=\"77\""), "{xml}");
+    let (said, ok) = run(&["meta", "info", &path("body")]);
+    assert!(
+        ok && said.contains("RBM") && said.contains("root fields  1"),
+        "{said}"
+    );
+
+    // With a physical block the loose file does not say where its virtual section ends.
+    let mut split = headerless_rbm(0x5000_00E0);
+    split[0xF9] = 1;
+    std::fs::write(path("split"), split).expect("written");
+    let (_, said, code) = run_whole(&["meta", "to-xml", &path("split"), &path("split.xml")]);
+    assert!(code != 0 && said.contains("physical block"), "{said}");
 }

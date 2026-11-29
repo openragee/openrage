@@ -26149,9 +26149,9 @@
    "arg_cells": 1,
    "return_cells": 0,
    "calls": 27,
-   "estimate": "MISC::_LOG_SCRIPT_METRIC",
+   "estimate": "MISC::_LOG_PLAYER_PROGRESS",
    "estimate_confidence": "low",
-   "estimate_evidence": "confidence:low: pointer to an 8-int struct (hashes such as the character 0x2FE5AF54 lucia, an int, a float cast to int) -> 1459aa750 builds a record object (vtable 0x146203760) and posts it via 140bb9650 (a no-op without the sink at 0x149e24d98); callers fill it beside GET_CLOCK_*; between IS_POINT_IN_ANGLED_AREA and NETWORK_ARE_HANDLES_THE_SAME; the record kind is not identified"
+   "estimate_evidence": "the PLAYER_PROGRESS telemetry metric (x43, decoded from the metric vtable); confidence:low: pointer to an 8-int struct (hashes such as the character 0x2FE5AF54 lucia, an int, a float cast to int) -> 1459aa750 builds a record object (vtable 0x146203760) and posts it via 140bb9650 (a no-op without the sink at 0x149e24d98); callers fill it beside GET_CLOCK_*; between IS_POINT_IN_ANGLED_AREA and NETWORK_ARE_HANDLES_THE_SAME; the record kind is not identified"
   },
   "0xB925DED879B99E58": {
    "name": "_0xB925DED879B99E58",
@@ -38738,6 +38738,18 @@
    "estimate": "PED::REQUEST_MOTION_TYPE_ASSET",
    "estimate_confidence": "medium",
    "estimate_evidence": "order-audit: local: odd one out among REMOVE_PED_STAY_OUT_VOLUME < REMOVE_RELATIONSHIP_GROUP < REQUEST_PED_EMOTIONAL_PRESET < REQUEST_PED_VEHICLE_VISIBILITY_TRACKING < REQUEST_MOTION_TYPE_ASSET < REQUEST_PED_VISIBILITY_TRACKING < REQUEST_RAGDOLL_FOR_PED < RESERVE_AMBIENT_PEDS_TOTAL < RESERVE_AMBIENT_PEDS; (hash, ped) -> 144be4fe0 -> 144be5050(id, ped) queues the request command with the raw hash, "
+  },
+  "0x03029916C19AE4B1": {
+   "name": "_0x03029916C19AE4B1",
+   "confidence": "unnamed",
+   "ctx_cos": 0.432,
+   "rva": "0x04A965A0",
+   "arg_cells": 6,
+   "return_cells": 1,
+   "calls": 1,
+   "estimate": "TASK::TRANSITION_SCENARIO_TO_CONDITIONAL_ANIM",
+   "estimate_confidence": "low",
+   "estimate_evidence": "demoted 2026-11-29: the handler takes a System.Guid (2 cells), a pointer, a value and two bools and calls the Guid-map routine 141b9b970; it sits in a TRY_* run after the TRIGGER_ handlers, where TRANSITION_ cannot sort"
   }
  },
  "TASK": {
@@ -38749,15 +38761,6 @@
    "arg_cells": 9,
    "return_cells": 0,
    "calls": 21
-  },
-  "0x03029916C19AE4B1": {
-   "name": "TRANSITION_SCENARIO_TO_CONDITIONAL_ANIM",
-   "confidence": "context+layout",
-   "ctx_cos": 0.432,
-   "rva": "0x04A965A0",
-   "arg_cells": 6,
-   "return_cells": 1,
-   "calls": 1
   },
   "0x1379A0B8ED06694C": {
    "name": "TASK_PLACE_CARRIED_ENTITY_ON_MOUNT",
@@ -46805,11 +46808,12 @@
   },
   "0xE7E736536514D7A2": {
    "name": "RESTART_SCRIPTED_CONVERSATION",
-   "confidence": "listing",
+   "confidence": "exe-behaviour+list",
    "rva": "0x04BFA870",
    "arg_cells": 1,
    "return_cells": 0,
-   "calls": 367
+   "calls": 367,
+   "evidence": "conversation by id (142aa6c00 over DAT_14ab739c0) -> clears pause flag 0x10 at +0x218, the flag PAUSE_SCRIPTED_CONVERSATION sets (142a993d0): the GTA V restart-after-pause; its C++ command was renamed in GTA VI, so it sorts among UN* and is no order anchor"
   },
   "0xAFF7A1B9425F81A6": {
    "name": "SET_AMBIENT_ZONE_STATE",

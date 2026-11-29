@@ -54,6 +54,13 @@ pub(crate) fn labels(archive: &Path) -> Arc<Labels> {
     labels
 }
 
+/// Add `more` to the names kept of the bodies of `archive`, by offset, for this session alone.
+pub(crate) fn add_labels(archive: &Path, more: Labels) {
+    let mut all = (*labels(archive)).clone();
+    all.extend(more);
+    held().insert(archive.to_path_buf(), Arc::new(all));
+}
+
 /// The vocabulary of every archive harvested: empty until the kept one is read, on a worker the
 /// first ask starts, since it holds every name.
 pub(crate) fn vocabulary() -> Arc<Vocabulary> {

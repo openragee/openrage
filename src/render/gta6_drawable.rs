@@ -65,6 +65,18 @@ pub(crate) fn meshes(req: &GeometryRequest<'_>) -> Vec<MeshUpload> {
     }
 }
 
+/// The base-colour texture of `doc`'s own GTA VI mesh: a weapon's stand-in holds its one tone there,
+/// the colour the game shows it in from afar.
+pub(crate) fn own_tone(state: &AppState, doc: &crate::state::Document) -> Option<String> {
+    let DocPayload::Gta6Drawable(resource) = &doc.payload else {
+        return None;
+    };
+    let drawable = drawable_of(resource, None)?;
+    let srgb = |key: u64| srgb_key(state, doc.id, key);
+    (meshes_at(drawable, state.preview_scene.lod, None, None, &srgb).into_iter())
+        .find_map(|mesh| mesh.texture_name.filter(|_| !mesh.bump))
+}
+
 /// The parts drawn in place of `doc`'s own mesh: those kept for a weapon, while the row's box is ticked.
 pub(crate) fn parts_drawn(
     state: &AppState,

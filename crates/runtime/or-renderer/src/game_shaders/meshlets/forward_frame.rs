@@ -70,7 +70,14 @@ pub(super) struct ViewLighting {
     _alpha: u32,
     /// How far noise moves the place a probe level is tested at.
     pub probe_jitter: f32,
-    _before_grid: [u32; 7],
+    _before_depth: [u32; 5],
+    /// How a vehicle's blended surface turns depth into its share of the ambient map over the
+    /// ambient volumes: `[0] * ln([1] * depth + 1)`, the map's past 0.9.
+    // ⚠ The game states a fifth and 31 over the volumes' reach, 256 metres unless a cycle says
+    // otherwise, which takes a surface nearer than 735 metres wholly from the volumes. The editor
+    // holds no ambient volume, so the scale is one no depth leaves under 0.9: the map, which holds
+    // what a volume in the open would.
+    pub ambient_by_depth: [f32; 2],
     /// The probe levels' cells across and up, which divide that noise.
     pub probe_grid: [u32; 2],
     /// The first level's middle and its half width across; its half height is `probe_half_z`.
@@ -172,7 +179,8 @@ impl ViewLighting {
             alpha_fade: [0.2, 0.1],
             _alpha: 0,
             probe_jitter: 0.25,
-            _before_grid: [0; 7],
+            _before_depth: [0; 5],
+            ambient_by_depth: [1.0e9, 1.0],
             // ⚠ A grid of nought makes the level test's bounds not a number, and the pixel
             // inside every level.
             probe_grid: [1, 1],
@@ -240,6 +248,10 @@ impl ViewLighting {
         put(offset_of!(Self, fog_slice_scale), &bits(&slices));
         put(offset_of!(Self, alpha_fade), &bits(&self.alpha_fade));
         put(offset_of!(Self, probe_jitter), &bits(&[self.probe_jitter]));
+        put(
+            offset_of!(Self, ambient_by_depth),
+            &bits(&self.ambient_by_depth),
+        );
         put(offset_of!(Self, probe_grid), &self.probe_grid);
         put(offset_of!(Self, probe_middle), &bits(&self.probe_middle));
         put(offset_of!(Self, probe_half), &bits(&[self.probe_half]));
@@ -799,6 +811,7 @@ mod tests {
             (offset_of!(ViewLighting, fog_slices), 0x254),
             (offset_of!(ViewLighting, alpha_fade), 0x3DC),
             (offset_of!(ViewLighting, probe_jitter), 0x3E8),
+            (offset_of!(ViewLighting, ambient_by_depth), 0x400),
             (offset_of!(ViewLighting, probe_grid), 0x408),
             (offset_of!(ViewLighting, probe_middle), 0x410),
             (offset_of!(ViewLighting, probe_half), 0x41C),

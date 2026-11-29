@@ -151,6 +151,57 @@ impl RenderBridge {
         }
     }
 
+    /// One frame of the active GTA VI drawable as the viewport draws it in Shaded, `px` square,
+    /// by the game's own programs: whether none of them is still translated, built or decoded.
+    ///
+    /// ⚠ For a bridge that has no viewport to show, as [`Self::photograph`] is. It is the viewport's
+    /// own frame, so the day, the key light and the game's frame are prepared as it prepares them.
+    pub fn frame_gta6(&mut self, state: &mut AppState, px: u32) -> bool {
+        self.begin_frame();
+        self.set_desired_size(px, px);
+        self.mode = ShadingMode::Shaded;
+        self.refresh_meshes(state);
+        self.refresh_skinning(state);
+        self.refresh_game_scene(state);
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        self.end_frame(&mut encoder, state);
+        self.queue.submit(std::iter::once(encoder.finish()));
+        let report = self.game_scene_report.as_ref();
+        let translated = matches!(report.and_then(|r| r.gta6.as_ref()), Some((false, _)));
+        translated
+            && self.gta6_building.is_none()
+            && !self.gta6_decoding
+            && self.gta6_fallback.is_empty()
+    }
+
+    /// The frame [`Self::frame_gta6`] drew last, read back, clear where no mesh of the drawable is.
+    pub fn read_gta6_frame(&mut self, px: u32) -> Result<image::RgbaImage, String> {
+        let colour = self.renderer.colour_texture();
+        let mut picture =
+            crate::render::read_back::rgba(&self.device, &self.queue, colour, px, px)?;
+        let camera = self.camera.clone();
+        let covered = self.render_pass(&camera, ShadingMode::Solid, px)?;
+        // The frame's texture encodes what is written to it, and the game's tone curve has encoded
+        // it already: the second encoding is taken off, or every picture is pale.
+        let decoded: Vec<u8> = (0..=255u8)
+            .map(|byte| {
+                let c = f32::from(byte) / 255.0;
+                let linear = match c <= 0.04045 {
+                    true => c / 12.92,
+                    false => ((c + 0.055) / 1.055).powf(2.4),
+                };
+                (255.0 * linear).round() as u8
+            })
+            .collect();
+        for (pixel, cover) in picture.pixels_mut().zip(covered.pixels()) {
+            for channel in &mut pixel.0[..3] {
+                *channel = decoded[usize::from(*channel)];
+            }
+            pixel.0[3] = cover.0[3];
+        }
+        Ok(picture)
+    }
+
     /// `uploads` of `selection` drawn alone, textured, from `camera`, on a transparent `px`-square target, read back.
     ///
     /// ⚠ Draws with this bridge's own renderer, so it is for a bridge that has no viewport to show.

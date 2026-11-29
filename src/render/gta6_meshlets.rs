@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
+use crate::state::gta6_weapon_parts::Part;
 use or_cli::{Gta6Fed as Fed, Gta6Feed as Filled, Gta6ShadingPass, Gta6Stage as Stage};
 use or_io::gta5::shaders::spirv_pack::ConstantBuffer;
 use or_io::gta6::headerless::{Drawable, Geometry, Model, ParameterValue, Shader};
@@ -20,6 +21,18 @@ use crate::state::{gta6_shaders, AppState, DocPayload};
 /// The words a buffer read by address states before its first element: its element size, then
 /// dwords of 32 bits read as unsigned numbers.
 const DWORDS: u32 = (4 << 8) | 32;
+
+/// Whether a geometry of the drawable last made into surfaces still awaited its programs.
+static AWAITED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the drawable [`meshlets`] last read still awaits the translation of a program: a
+/// picture taken then lacks what that program draws.
+pub(crate) fn awaits_programs() -> bool {
+    AWAITED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The effect of the geometry a windscreen's wipers clear.
+const WIPER_MASK: &str = "windshield_wipermask";
 
 /// The effects whose own passes were last handed to the device, and those a device was lost
 /// under: such an effect draws as Material until the program is started again.
@@ -177,14 +190,24 @@ fn neutral(hash: u32) -> Option<Arc<Image>> {
             srgb: false,
         })
     };
+    // ⚠ A weapon's wear map is no black: its blue lightens a part towards its light shade, and
+    // under 3 of 255 the program writes no colour at all, which draws the part a black mirror.
+    static WEAR: std::sync::OnceLock<Arc<Image>> = std::sync::OnceLock::new();
     let [bump, specular] =
         NEUTRAL.get_or_init(|| [texel(vec![128, 128, 255, 255]), texel(vec![0, 0, 0, 255])]);
     match hash {
-        h if h == string_hash_str("BumpTex") => Some(Arc::clone(bump)),
+        h if h == string_hash_str("BumpTex") || h == VEHICLE_BUMP => Some(Arc::clone(bump)),
+        h if h == WEAPON_WEAR => Some(Arc::clone(WEAR.get_or_init(|| texel(vec![0, 0, 13, 255])))),
         h if h == string_hash_str("SpecularTex") => Some(Arc::clone(specular)),
         _ => None,
     }
 }
+
+/// A weapon part's wear map, which the files name by this hash alone.
+const WEAPON_WEAR: u32 = 0x8ADB_8480;
+
+/// The normal map of a vehicle's paint, which the files name by this hash alone.
+const VEHICLE_BUMP: u32 = 0x84C6_9350;
 
 /// The type field of a two-dimensional image's descriptor.
 const IMAGE_2D: u32 = 9;
@@ -385,18 +408,67 @@ fn record_of(
     tile: &mut dyn FnMut(u64) -> Option<Arc<Image>>,
 ) -> Vec<u32> {
     let mut numbers = BTreeMap::new();
+    // A record numbers a layer's seven textures in turn: the tile's map, the tile's normal, then
+    // five more. A tile's map or normal no pack holds takes a texel that leaves the layer as its
+    // rows state it, and not the blank white one, which is the light shade of a full metal.
+    // A stand-in map's blue is the metal share its layer states as a float.
+    let draft = super::gta6_layers::record(&worn.1, &worn.0.layered, &mut |_| 0);
+    let mut asked = 0usize;
+    let mut stand_ins: BTreeMap<(bool, u8), u32> = BTreeMap::new();
+    // ponytail: a pass binds so many entries for tiles; a material with more distinct tiles
+    // draws the rest blank. Raise the count, or bind the heap as an array, if one shows.
+    let room = heap.len() + or_cli::GTA6_LAYER_TILE_ENTRIES as usize;
     super::gta6_layers::record(&worn.1, &worn.0.layered, &mut |key| {
-        let mut number = || match tile(key) {
-            Some(image) => {
-                heap.push(Some(image));
-                heap.len() as u32 - 1
-            }
-            None => 0,
+        let (layer, place) = (asked / 7, asked % 7);
+        asked += 1;
+        let held = match key {
+            0 => None,
+            key => match numbers.get(&key) {
+                Some(number) => Some(*number),
+                None if heap.len() >= room => None,
+                None => tile(key).map(|image| {
+                    heap.push(Some(image));
+                    let number = heap.len() as u32 - 1;
+                    numbers.insert(key, number);
+                    number
+                }),
+            },
         };
-        match key {
-            0 => 0,
-            key => *numbers.entry(key).or_insert_with(&mut number),
+        match (held, place) {
+            (Some(number), _) => number,
+            (None, 0 | 1) => {
+                let metal = (255.0 * super::gta6_layers::metal_share(&draft, layer)).round() as u8;
+                let which = (place == 1, if place == 1 { 0 } else { metal });
+                let entry = stand_ins.get(&which).copied();
+                entry
+                    .or_else(|| {
+                        (heap.len() < room).then(|| {
+                            heap.push(Some(tile_stand_in(which.0, which.1)));
+                            stand_ins.insert(which, heap.len() as u32 - 1);
+                            heap.len() as u32 - 1
+                        })
+                    })
+                    .unwrap_or(0)
+            }
+            (None, _) => 0,
         }
+    })
+}
+
+/// The texel a layer's tile takes where no pack holds its map, or its normal.
+// ponytail: an estimate. A tile's map is its roughness in red, which of the layer's three shades
+// in green (a half is the colour itself) and its metal share in blue: this one is a mid roughness
+// of the colour itself, of the metal share `metal`. Where the textures live is not found.
+fn tile_stand_in(normal: bool, metal: u8) -> Arc<Image> {
+    let rgba = match normal {
+        true => vec![128, 128, 255, 255],
+        false => vec![128, 128, metal, 255],
+    };
+    Arc::new(Image {
+        width: 1,
+        height: 1,
+        rgba,
+        srgb: false,
     })
 }
 
@@ -473,13 +545,15 @@ pub(crate) fn start_decoding(state: &AppState) {
         return;
     };
     let selection = state.selection.selected(doc.id);
-    let Some(drawable) = drawable_of(resource, selection) else {
+    if drawable_of(resource, selection).is_none() {
         return;
-    };
-    let keys = (drawable.shaders.iter()).flat_map(|shader| shader.texture_keys.iter().flatten());
-    for key in keys {
-        let _ = decoded(*key, || super::gta6_maps::stored(state, selection, *key));
     }
+    each_shown(state, &mut |drawable, _, _| {
+        let shaders = drawable.shaders.iter();
+        for key in shaders.flat_map(|shader| shader.texture_keys.iter().flatten()) {
+            let _ = decoded(*key, || super::gta6_maps::stored(state, selection, *key));
+        }
+    });
 }
 
 /// The active GTA VI drawable, and the models of its level the view draws.
@@ -509,7 +583,69 @@ pub(crate) fn drawn(models: &[Model]) -> impl Iterator<Item = &Geometry> {
 /// What the active GTA VI drawable's geometries wear: each one's effect with the streams it
 /// holds, which its shading pass is picked by. Empty where the document shows no such drawable.
 pub(crate) fn worn(state: &AppState) -> Vec<gta6_shaders::Worn> {
-    drawn_level(state).map_or_else(Vec::new, |(drawable, models)| worn_by(drawable, models))
+    let mut worn = Vec::new();
+    each_shown(state, &mut |drawable, models, _| {
+        worn.extend(worn_by(drawable, models))
+    });
+    worn
+}
+
+/// The parts drawn beside the active document's own drawable, where a run fitted some: a
+/// vehicle's wheels, each on its bone.
+static BESIDE: Mutex<Option<Arc<Vec<Part>>>> = Mutex::new(None);
+
+/// Have `parts` drawn beside the own drawable of the document shown from now on, or none.
+pub(crate) fn show_beside(parts: Option<Vec<Part>>) {
+    *BESIDE.lock().unwrap_or_else(|p| p.into_inner()) = parts.map(Arc::new);
+}
+
+/// The parts [`show_beside`] kept.
+pub(crate) fn beside() -> Option<Arc<Vec<Part>>> {
+    BESIDE.lock().unwrap_or_else(|p| p.into_inner()).clone()
+}
+
+/// The models of the level of `drawable` the view draws at `lod`: that level's, else the first's.
+fn level_of(drawable: &Drawable, lod: usize) -> Option<&[Model]> {
+    let held = |level: usize| {
+        (drawable.levels.get(level))
+            .and_then(Option::as_ref)
+            .filter(|models| !models.is_empty())
+    };
+    held(lod).or_else(|| held(0)).map(Vec::as_slice)
+}
+
+/// What [`each_shown`] hands each drawable to: the drawable, the models of its level, its place.
+pub(crate) type Shown<'a> = dyn FnMut(&Drawable, &[Model], [f32; 12]) + 'a;
+
+/// Each drawable the view draws of the active GTA VI document, with the models of its level and
+/// where it is placed, a row-major 3x4 matrix: the parts drawn in place of a weapon's own mesh,
+/// each on its point, else the document's own drawable where it stands.
+pub(crate) fn each_shown(state: &AppState, each: &mut Shown<'_>) {
+    let parts =
+        (state.active_document()).and_then(|doc| super::gta6_drawable::parts_drawn(state, doc));
+    let parts = match parts {
+        Some(parts) => parts,
+        None => {
+            let Some((drawable, models)) = drawn_level(state) else {
+                return;
+            };
+            each(drawable, models, super::gta6_instances::IN_PLACE[0]);
+            match beside() {
+                Some(parts) => parts,
+                None => return,
+            }
+        }
+    };
+    for part in parts.iter() {
+        let shown = drawable_of(&part.resource, None)
+            .and_then(|drawable| Some((drawable, level_of(drawable, state.preview_scene.lod)?)));
+        if let Some((drawable, models)) = shown {
+            let rows = part.place.transpose().to_cols_array();
+            let mut placement = [0.0; 12];
+            placement.copy_from_slice(&rows[..12]);
+            each(drawable, models, placement);
+        }
+    }
 }
 
 /// [`worn`], of the geometries of `models` the view draws of `drawable`.
@@ -526,21 +662,48 @@ pub(crate) fn worn_by(drawable: &Drawable, models: &[Model]) -> Vec<gta6_shaders
 /// shows none; `Err` says why all of it draws as Material: the first geometry whose effect has
 /// no pass the renderer can be handed, with the effect's name.
 pub(crate) fn meshlets(state: &AppState) -> Option<Result<Meshlets, String>> {
-    let (drawable, models) = drawn_level(state)?;
+    drawn_level(state)?;
     let selection = state.selection.selected(state.active_document()?.id);
     let stored = |key: u64| super::gta6_maps::stored(state, selection, key);
     let lost = UNDER.lock().unwrap_or_else(|p| p.into_inner()).1.clone();
-    let sources = Sources {
-        shading: &gta6_shaders::shading,
-        map: &|key| decoded(key, || stored(key)),
-        layered: &|| gta6_layer_index::worn(state, true),
-        lost: &lost,
-        ped: &|| crate::state::gta6_shaders::ped_assets::worn(state),
-        tile: &|| crate::state::gta6_shaders::terrain_tile::worn(state),
-        game_texture: &|name| crate::state::gta6_shaders::global_textures::worn(state, name),
-        skin_tones: &|| crate::state::gta6_shaders::ped_assets::skin_tones::worn(state),
-    };
-    let (mut out, effects) = meshlets_of(drawable, models, &sources)?;
+    AWAITED.store(false, std::sync::atomic::Ordering::Relaxed);
+    // Every drawable shown, its meshes numbered after those of the ones before it.
+    let mut merged: Option<Option<(Meshlets, Vec<u32>)>> = None;
+    let mut before = 0;
+    each_shown(state, &mut |drawable, models, placement| {
+        let name = drawable.name.as_str();
+        let sources = Sources {
+            shading: &gta6_shaders::shading,
+            map: &|key| decoded(key, || stored(key)),
+            layered: &|| gta6_layer_index::worn_as(state, name, true),
+            lost: &lost,
+            ped: &|| crate::state::gta6_shaders::ped_assets::worn(state),
+            tile: &|| crate::state::gta6_shaders::terrain_tile::worn(state),
+            game_texture: &|name| crate::state::gta6_shaders::global_textures::worn(state, name),
+            skin_tones: &|| crate::state::gta6_shaders::ped_assets::skin_tones::worn(state),
+        };
+        let made = meshlets_of(drawable, models, &sources, placement).map(|(mut made, effects)| {
+            made.of.iter_mut().for_each(|(mesh, _)| *mesh += before);
+            made.rest.iter_mut().for_each(|mesh| *mesh += before);
+            (made, effects)
+        });
+        before += drawn(models).count();
+        merged = Some(match (merged.take(), made) {
+            (None, made) => made,
+            (Some(Some((mut all, mut effects))), Some((made, more))) => {
+                all.surfaces.extend(made.surfaces);
+                all.of.extend(made.of);
+                all.rest.extend(made.rest);
+                all.zeroed += made.zeroed;
+                all.why = all.why.or(made.why);
+                all.decoding |= made.decoding;
+                effects.extend(more);
+                Some((all, effects))
+            }
+            _ => None,
+        });
+    });
+    let (mut out, effects) = merged??;
     UNDER.lock().unwrap_or_else(|p| p.into_inner()).0 = effects;
     match (out.surfaces.is_empty(), out.why.take()) {
         (true, Some(why)) => Some(Err(why)),
@@ -601,6 +764,40 @@ fn game_textures(
     }
 }
 
+/// Have `surface`, drawn by `pass`, stand where `placement` puts it, a row-major 3x4 matrix: its
+/// object's matrix and each bone's at rest are that one. A surface in place is left as it is.
+fn stand(pass: &Gta6ShadingPass, surface: &mut MeshletSurface, placement: [f32; 12]) {
+    if placement == super::gta6_instances::IN_PLACE[0] {
+        return;
+    }
+    let mut rows = [0f32; 16];
+    rows[..12].copy_from_slice(&placement);
+    rows[15] = 1.0;
+    let whole = glam::Mat4::from_cols_array(&rows)
+        .transpose()
+        .to_cols_array();
+    let bytes = |floats: &[f32]| -> Vec<u8> {
+        let each: Vec<u8> = floats.iter().flat_map(|f| f.to_le_bytes()).collect();
+        each.repeat(MATRICES)
+    };
+    // A stage that reads the object's matrix is placed by it alone: its bones stay at rest under it.
+    let feeds = || pass.mesh.feeds.iter().chain(&pass.pixel.feeds);
+    // A stage that places its instances by their records is placed by those alone.
+    if feeds().any(|fed| fed.feed == Filled::InstanceRecords) {
+        return;
+    }
+    let by_object = feeds().any(|fed| fed.feed == Filled::Placement);
+    for fed in feeds() {
+        let stood = match fed.feed {
+            Filled::Placement => bytes(&whole),
+            Filled::Bones if !by_object => bytes(&placement),
+            _ => continue,
+        };
+        let stood = Feed::Bytes(headed(fed.header, &stood));
+        surface.feeds.insert((fed.group, fed.binding), stood);
+    }
+}
+
 /// The geometries of `models` the view draws of `drawable` as surfaces of their own passes, with
 /// `why` the first that is none is not, and the effects they draw with. `None` where a geometry
 /// names a shader the drawable does not list.
@@ -610,6 +807,7 @@ pub(crate) fn meshlets_of(
     drawable: &Drawable,
     models: &[Model],
     from: &Sources<'_>,
+    placement: [f32; 12],
 ) -> Option<(Meshlets, Vec<u32>)> {
     let mut out = Meshlets {
         surfaces: Vec::new(),
@@ -636,6 +834,10 @@ pub(crate) fn meshlets_of(
     for (mesh, geometry) in drawn(models).enumerate() {
         let shader = drawable.shaders.get(usize::from(geometry.shader))?;
         let effect = effect_name(shader.name_hash);
+        // A windscreen's wiper mask is what the glass's program reads, and no surface of its own.
+        if effect.eq_ignore_ascii_case(WIPER_MASK) {
+            continue;
+        }
         let pass = match (from.shading)(shader.name_hash, &geometry.vertex_data) {
             _ if from.lost.contains(&shader.name_hash) => Err(tr!(
                 "{effect}: the graphics device was lost while its own passes drew, so it draws as Material until OpenRage is started again",
@@ -643,10 +845,13 @@ pub(crate) fn meshlets_of(
             )),
             Some(Ok(pass)) => Ok(pass),
             Some(Err(why)) => Err(format!("{effect}: {why}")),
-            None => Err(tr!(
-                "{effect}: its programs are not translated yet",
-                effect = effect,
-            )),
+            None => {
+                AWAITED.store(true, std::sync::atomic::Ordering::Relaxed);
+                Err(tr!(
+                    "{effect}: its programs are not translated yet",
+                    effect = effect,
+                ))
+            }
         };
         let pass = &match pass {
             Ok(pass) => pass,
@@ -670,6 +875,7 @@ pub(crate) fn meshlets_of(
         let mut drawn = surface(pass, geometry, shader, &mut texture, worn, &mut tile);
         if let Some((surface, _)) = drawn.as_mut() {
             game_textures(pass, from.game_texture, &decoding, &mut surface.feeds);
+            super::gta6_paint::fill(pass, &drawable.name, &mut surface.feeds);
             let stages = || pass.mesh.feeds.iter().chain(&pass.pixel.feeds);
             if stages().any(|fed| fed.feed == Filled::SkinTones) {
                 let tones = skin_tones.get_or_insert_with(|| {
@@ -701,8 +907,9 @@ pub(crate) fn meshlets_of(
             }
         }
         if let Some((surface, zeroed)) = drawn {
-            let instances = super::gta6_instances::IN_PLACE;
-            for surface in super::gta6_instances::placed(pass, surface, &instances) {
+            let mut surface = surface;
+            stand(pass, &mut surface, placement);
+            for surface in super::gta6_instances::placed(pass, surface, &[placement]) {
                 out.surfaces.push(surface);
                 out.of.push((mesh, effect.clone()));
             }
@@ -731,6 +938,28 @@ mod forward;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_layer_whose_tile_no_pack_holds_takes_a_stand_in_map_and_normal_past_the_heap() {
+        use super::super::gta6_layers::{Layered, Material, Rows, LAYERS};
+        let material = Material {
+            flags: 0,
+            layers: [9, 0, 0, 0, 0, 0, 0, 0],
+            tiles: [0; LAYERS],
+            rows: Rows::default(),
+        };
+        let index = Index {
+            layered: Layered::default(),
+            parts: BTreeMap::new(),
+        };
+        let mut heap = vec![None; 3];
+        let record = record_of(&(Arc::new(index), material), &mut heap, &mut |_| None);
+        assert_eq!(record.len(), super::super::gta6_layers::RECORD);
+        // One map and one normal for every layer that states no metal share, and no more.
+        let texels: Vec<_> = (heap[3..].iter().flatten().map(|i| i.rgba.clone())).collect();
+        assert_eq!(texels, [vec![128, 128, 0, 255], vec![128, 128, 255, 255]]);
+        assert!(heap.len() <= 3 + or_cli::GTA6_LAYER_TILE_ENTRIES as usize);
+    }
 
     #[test]
     fn the_effects_a_device_was_lost_under_are_kept_and_no_other() {

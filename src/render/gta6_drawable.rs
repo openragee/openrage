@@ -28,6 +28,9 @@ use crate::state::gta6_resource::{drawable_of, texture_name};
 use crate::state::gta6_weapon_parts::Part;
 use crate::state::{AppState, DocPayload, DocumentId};
 
+mod wheels;
+pub(crate) use wheels::{wheel_parts, wheels, Wheel};
+
 /// The skeleton a GTA VI clip poses, and the drawable's own, which its meshes are skinned to.
 type Posing<'a> = (&'a Skeleton, Option<&'a Skeleton>);
 
@@ -54,7 +57,13 @@ pub(crate) fn meshes(req: &GeometryRequest<'_>) -> Vec<MeshUpload> {
                 Some(parts) => (parts.iter())
                     .flat_map(|part| part_meshes(part, lod, channel, &srgb))
                     .collect(),
-                None => meshes_at(drawable, lod, posing, channel, &srgb),
+                None => {
+                    let mut own = meshes_at(drawable, lod, posing, channel, &srgb);
+                    let beside = super::gta6_meshlets::beside();
+                    let beside = beside.iter().flat_map(|parts| parts.iter());
+                    own.extend(beside.flat_map(|part| part_meshes(part, lod, channel, &srgb)));
+                    own
+                }
             };
             out.extend(surface_meshes(drawable));
             out
@@ -148,7 +157,7 @@ fn layer_colours(drawable: &Drawable, lod: usize) -> Vec<Option<&Vec<[f32; 4]>>>
 }
 
 /// A model's name as its weapon document states it: without the ending its kind adds, and without its level of detail.
-fn model_name(name: &str) -> &str {
+pub(crate) fn model_name(name: &str) -> &str {
     let stem = name.split('.').next().unwrap_or(name);
     (stem.strip_suffix("_hi"))
         .or_else(|| stem.strip_suffix("_mid"))
@@ -203,51 +212,6 @@ pub(crate) fn parts_drawn(
     (state.preview_scene.assemble_parts)
         .then(|| crate::state::gta6_weapon_parts::of(doc.path.as_deref()?))
         .flatten()
-}
-
-/// One wheel model a vehicle fits: its model's name, the hash of the bone it sits on, its turn as
-/// an axis and an angle, its scale, and the sRGB colour it is drawn in.
-pub(crate) type Wheel = (String, u32, [f32; 4], f32, [u8; 3]);
-
-/// The meshes of each of `wheels` on its bone of `doc`'s skeleton at bind, its model read by
-/// `read` once; a wheel whose bone the skeleton lacks, or whose model does not read, draws nothing.
-pub(crate) fn wheels(
-    state: &AppState,
-    doc: &crate::state::Document,
-    wheels: &[Wheel],
-    read: &dyn Fn(&str) -> Option<Resource>,
-) -> Vec<MeshUpload> {
-    let skeleton =
-        (doc.path.as_deref()).and_then(|path| crate::state::rpf9_scan::scanned_skeleton(path).ok());
-    let Some(skeleton) = skeleton else {
-        return Vec::new();
-    };
-    let world = or_anim::gta6::skeleton(&skeleton).bind_world;
-    let lod = state.preview_scene.lod;
-    let mut models: std::collections::HashMap<&str, Option<Resource>> = Default::default();
-    let mut out = Vec::new();
-    for (model, bone, [x, y, z, angle], scale, [r, g, b]) in wheels {
-        let at = skeleton.bones.iter().position(|b| b.hash == *bone);
-        let Some(bone_world) = at.and_then(|at| world.get(at)) else {
-            continue;
-        };
-        let Some(resource) = models.entry(model).or_insert_with(|| read(model)) else {
-            continue;
-        };
-        let turn = (Vec3::new(*x, *y, *z).try_normalize())
-            .map_or(Mat4::IDENTITY, |axis| Mat4::from_axis_angle(axis, *angle));
-        let place = *bone_world * turn * Mat4::from_scale(Vec3::splat(*scale));
-        let mut meshes = placed_at(resource, place, lod, None, &|_| None);
-        for mesh in &mut meshes {
-            for vertex in &mut mesh.vertices {
-                vertex.colour = [linear(*r), linear(*g), linear(*b), 1.0];
-            }
-            mesh.texture_name = None;
-            mesh.bump = false;
-        }
-        out.extend(meshes);
-    }
-    out
 }
 
 /// A part's meshes at `lod`, in the weapon's frame.

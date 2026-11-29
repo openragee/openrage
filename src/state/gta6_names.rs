@@ -93,7 +93,7 @@ fn corpus() -> &'static Vocabulary {
     })
 }
 
-/// Serve `vocabulary` and the corpus from now on, and read each archive's labels again when next asked.
+/// Serve `vocabulary` and the corpus from now on.
 fn serve(mut vocabulary: Vocabulary) {
     vocabulary.merge(corpus());
     let now = Served {
@@ -101,7 +101,6 @@ fn serve(mut vocabulary: Vocabulary) {
         asked: true,
     };
     *served() = Some(now);
-    held().clear();
     // The textures the archives' models name are read again when next asked.
     *uses_slot() = None;
 }
@@ -350,6 +349,10 @@ impl AppState {
             };
             let named = keys.map(|keys| name_textures(&vocabulary, &keys, cancel, progress));
             serve(vocabulary);
+            // The harvest wrote each archive's labels anew: they are read again when next asked.
+            // ⚠ Not where the kept vocabulary is first read: that forgets the names a session
+            // added, and a weapon opened after it finds no part.
+            self::held().clear();
             match named {
                 Some((keys, false)) => NamingEnded::Names {
                     names: held,
@@ -399,6 +402,21 @@ mod tests {
             "zq_state_one"
         );
         assert_eq!(said32_in(&held, 0xDEAD_BEEF), "hash_DEADBEEF");
+    }
+
+    #[test]
+    fn the_names_a_session_added_outlive_the_first_serving_of_a_vocabulary() {
+        let folder = tempfile::tempdir().expect("a scratch folder");
+        let archive = folder.path().join("zq_session.rpf");
+        add_labels(
+            &archive,
+            Labels::from([(0x20, "zq_part_01.#dr".to_string())]),
+        );
+        serve((*vocabulary()).clone());
+        assert_eq!(
+            labels(&archive).get(&0x20).map(String::as_str),
+            Some("zq_part_01.#dr")
+        );
     }
 
     #[test]

@@ -1,0 +1,187 @@
+//! A GTA VI vehicle's paint as the game hands it to a pixel program: a table that turns a vertex's
+//! surface id into a record's number, a record a surface, and three paint records a surface.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
+
+use or_cli::{Gta6Feed as Filled, Gta6ShadingPass};
+use or_renderer::game_shaders::meshlets::Feed;
+
+/// The game's names of the buffers filled here.
+const IDS: u32 = 0x6437_8121;
+const SURFACES: u32 = 0x6D4B_64B0;
+const PAINTS: u32 = 0x025B_5B12;
+const SECONDS: u32 = 0x0FE0_DE3C;
+/// A tyre's record, one an instance.
+const TYRES: u32 = 0x9EFA_1CC8;
+/// A draw's own record, and its bytes.
+const DRAW: u32 = 0x3D71_7C13;
+const DRAW_STRIDE: u32 = 68;
+
+/// The surface ids a vertex can name.
+const COUNT: usize = 256;
+/// The bytes of a surface's record, which at nought is a plain surface, and of a paint record.
+const SURFACE: usize = 100;
+const PAINT: usize = 76;
+/// Where a paint record holds its colour, red lowest, and its metal and roughness, each twice:
+/// the two ends a map of the drawable mixes.
+const COLOUR: usize = 16;
+const FINISH: usize = 24;
+
+/// A painted panel's roughness, of 255.
+// ponytail: one roughness for every paint and one for chrome; the finish's own row is not read.
+const ROUGH: u8 = 0x8C;
+const CHROME: ([u8; 3], u8) = ([190, 190, 195], 0x18);
+
+/// The colour of each surface id of each model drawn, by the model's name, where a run gave them.
+type Painted = HashMap<String, Arc<Vec<[u8; 3]>>>;
+static PAINTED: Mutex<Option<Painted>> = Mutex::new(None);
+
+/// Have the models drawn from now on painted with `colours`: one a surface id, by the model's name.
+pub(crate) fn paint_with(colours: HashMap<String, Vec<[u8; 3]>>) {
+    let colours = colours.into_iter().map(|(name, ids)| (name, Arc::new(ids)));
+    *PAINTED.lock().unwrap_or_else(|p| p.into_inner()) = Some(colours.collect());
+}
+
+/// The table of surface ids: each id names the record of its own number, from a base of nought.
+fn ids() -> Vec<u8> {
+    let table = (0..COUNT as u32).chain([0]);
+    table.flat_map(u32::to_le_bytes).collect()
+}
+
+/// A tyre's records at rest: 112 bytes an instance, floats.
+///
+/// ⚠ A tyre is drawn only where the radius at +20 is past the one at +16: at nought its mesh stage
+/// takes every vertex to the wheel's middle and the tyre is a point. The float at +28 divides
+/// the radii where the tyre is squashed, which a record whose +80 is nought never is.
+fn tyres() -> Vec<u8> {
+    let mut record = [0u8; 112];
+    record[20..24].copy_from_slice(&1f32.to_le_bytes());
+    record[28..32].copy_from_slice(&1f32.to_le_bytes());
+    record.repeat(COUNT)
+}
+
+/// The dwords of `table`'s ids, one at the start of each stride of a draw's record.
+fn spread(table: &[u8]) -> Vec<u8> {
+    let mut bytes = vec![0; COUNT * DRAW_STRIDE as usize];
+    for (id, entry) in table.as_chunks::<4>().0.iter().take(COUNT).enumerate() {
+        bytes[id * DRAW_STRIDE as usize..][..4].copy_from_slice(entry);
+    }
+    bytes
+}
+
+/// The records a vertex's second byte names, each of which adds to the two top bytes of the word
+/// the mesh stage hands the pixel stage.
+///
+/// ⚠ At nought those bytes are 0xFF and 0xFF, which makes the word a float that is no number: a
+/// device hands on one such float for another, and the surface id in its low byte is lost. One
+/// added to each takes them to 0x40 and nought, a float that is a number, and the pixel stage
+/// takes a byte under 0xFF as it takes 0xFF while the vehicle's record is at nought.
+fn seconds() -> Vec<u8> {
+    let mut record = [0u8; 16];
+    record[12] = 0x41;
+    record[13] = 0x01;
+    record.repeat(COUNT)
+}
+
+/// The metal and the roughness, of 255, of the surfaces of the model named `model` that are no chrome.
+// ponytail: by the model's name; a wheel's own finish rows are not read.
+fn finish_of(model: &str) -> (u8, u8) {
+    match model {
+        tyre if tyre.starts_with("tyre") => (0, 0xF0),
+        rim if rim.starts_with("rim") => (255, 0x60),
+        _ => (0, ROUGH),
+    }
+}
+
+/// The paint records of `colours`: three a surface id, the first of which is the paint;
+/// `plain` is the metal and the roughness of a surface that is no chrome.
+fn paints(colours: &[[u8; 3]], plain: (u8, u8)) -> Vec<u8> {
+    let mut bytes = vec![0; 3 * COUNT * PAINT];
+    for (id, colour) in colours.iter().take(COUNT).enumerate() {
+        let record = &mut bytes[3 * id * PAINT..][..PAINT];
+        // The bytes are linear light, as the game's own colours are stated, and a colour of
+        // nought is the record's way of naming a palette: black is written as near it.
+        let stated = colour.map(|channel| channel.max(1));
+        record[COLOUR..COLOUR + 3].copy_from_slice(&stated);
+        let (metal, rough) = match *colour == CHROME.0 {
+            true => (255, CHROME.1),
+            false => plain,
+        };
+        record[FINISH..FINISH + 4].copy_from_slice(&[metal, metal, rough, rough]);
+    }
+    bytes
+}
+
+/// Fill what `pass` reads of a vehicle's paint from the colours [`paint_with`] kept for the model
+/// named `name`; nothing where none is kept, which leaves each buffer as the editor leaves what
+/// only the game fills.
+pub(crate) fn fill(pass: &Gta6ShadingPass, name: &str, feeds: &mut BTreeMap<(u32, u32), Feed>) {
+    let model = super::gta6_drawable::model_name(name).to_ascii_lowercase();
+    let painted = PAINTED.lock().unwrap_or_else(|p| p.into_inner());
+    let Some(colours) = painted.as_ref().and_then(|all| all.get(&model)).cloned() else {
+        return;
+    };
+    drop(painted);
+    for fed in pass.mesh.feeds.iter().chain(&pass.pixel.feeds) {
+        let bytes = match fed.feed {
+            Filled::Zero(Some(IDS)) => ids(),
+            Filled::Zero(Some(SURFACES)) => vec![0; COUNT * SURFACE],
+            Filled::Zero(Some(PAINTS)) => paints(&colours, finish_of(&model)),
+            Filled::Zero(Some(SECONDS)) => seconds(),
+            Filled::Zero(Some(TYRES)) => tyres(),
+            // A skinned mesh stage reads the table of ids through its draw's own record, an
+            // entry every stride of that record.
+            Filled::Zero(Some(DRAW)) if fed.header == Some(DRAW_STRIDE) => spread(&ids()),
+            _ => continue,
+        };
+        let bytes = super::gta6_meshlets::headed(fed.header, &bytes);
+        feeds.insert((fed.group, fed.binding), Feed::Bytes(bytes));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_id_names_its_own_record_and_its_first_paint_record_holds_its_colour() {
+        let table = ids();
+        assert_eq!(table.len(), 4 * COUNT + 4);
+        assert_eq!(table[4 * 7..4 * 8], 7u32.to_le_bytes());
+        assert_eq!(table[4 * COUNT..], [0; 4], "the base of the draw");
+
+        let records = paints(&[[255, 128, 0], CHROME.0], finish_of("granger"));
+        assert_eq!(records.len(), 3 * COUNT * PAINT);
+        // Black in a channel is written as one: a colour of nought names a palette.
+        assert_eq!(records[COLOUR..COLOUR + 4], [255, 128, 1, 0]);
+        assert_eq!(records[FINISH..FINISH + 4], [0, 0, ROUGH, ROUGH]);
+        let chrome = &records[3 * PAINT..][..PAINT];
+        assert_eq!(chrome[FINISH..FINISH + 4], [255, 255, CHROME.1, CHROME.1]);
+        // The second and third records of an id, and every id given no colour, stay at nought.
+        assert!(records[PAINT..3 * PAINT].iter().all(|byte| *byte == 0));
+        assert!(records[6 * PAINT..].iter().all(|byte| *byte == 0));
+    }
+
+    #[test]
+    fn a_skinned_stage_finds_each_id_at_the_start_of_a_stride_of_its_draw_s_record() {
+        let spread = spread(&ids());
+        let stride = DRAW_STRIDE as usize;
+        assert_eq!(spread.len(), COUNT * stride);
+        assert_eq!(spread[9 * stride..][..4], 9u32.to_le_bytes());
+        assert!(spread[9 * stride + 4..10 * stride].iter().all(|b| *b == 0));
+    }
+
+    #[test]
+    fn a_tyre_s_record_states_a_radius_past_its_inner_one_and_a_finish_goes_by_the_model() {
+        let tyres = tyres();
+        let float = |at: usize| f32::from_le_bytes(tyres[at..at + 4].try_into().unwrap());
+        assert!(float(112 + 20) > float(112 + 16), "or the tyre is a point");
+        assert_eq!(float(112 + 28), 1.0, "what divides the radii");
+        assert_eq!(finish_of("tyre_sport_01"), (0, 0xF0));
+        assert_eq!(finish_of("rim_sport_01"), (255, 0x60));
+        assert_eq!(finish_of("granger"), (0, ROUGH));
+        // The word a mesh stage hands on is a float that is a number.
+        assert_eq!(seconds()[12..14], [0x41, 0x01]);
+    }
+}

@@ -211,7 +211,7 @@ fn banner(state: &mut AppState, frames: usize, folder: &Path) -> Outcome {
 
 /// Browse with a folder open and the offer to install the mod loader stated for it, judged against the same folder with nothing offered.
 fn loader_banner(state: &mut AppState, frames: usize, folder: &Path) -> Outcome {
-    use crate::state::front_door::LoaderOffer;
+    use crate::state::front_door::{LoaderOffer, Offered};
 
     let adoptable = folder.join("adoptable");
     state.open_folder(adoptable.clone());
@@ -220,7 +220,11 @@ fn loader_banner(state: &mut AppState, frames: usize, folder: &Path) -> Outcome 
     };
     // The path the document holds, which is the one the banner asks about.
     let adoptable = (state.document(doc).and_then(|d| d.path.clone())).unwrap_or(adoptable);
-    (state.front_door.loader).set(&adoptable, Some(LoaderOffer::Missing));
+    let offer = Offered {
+        what: LoaderOffer::Missing,
+        emulators: vec!["victory", "Kelvaroq"],
+    };
+    (state.front_door.loader).set(&adoptable, Some(offer));
     let drawn = draw_unit(state, None, frames, |state| {
         state.active_workspace = Workspace::Browse;
         state.workspace_docks.reset(Workspace::Browse);

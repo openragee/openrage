@@ -19,7 +19,7 @@ use std::time::Instant;
 
 pub use adopt::{recognisers, Offer, Preview, Previews};
 pub use cards::{Card, Cards};
-pub use loader::{LoaderOffer, LoaderOffers};
+pub use loader::{LoaderOffer, LoaderOffers, Offered};
 pub use new_project::{workspace_for, Created, GameChoice, Loaded, NewProject, Step, Template};
 pub use sample::{Corner, TOUR};
 pub use words::{counted, spoken, KindWords};

@@ -26,6 +26,16 @@ pub(crate) struct Part {
     pub resource: Resource,
 }
 
+/// The parts each weapon's own records fit, by the weapon's model, where a run was given them.
+static STATED: std::sync::OnceLock<std::collections::HashMap<String, Vec<String>>> =
+    std::sync::OnceLock::new();
+
+/// Keep `table` as the parts each weapon's records fit: they are placed before the first variants its
+/// names give, so a point two parts name takes the stated one.
+pub(crate) fn state_parts(table: std::collections::HashMap<String, Vec<String>>) {
+    let _ = STATED.set(table);
+}
+
 static PARTS: Mutex<BTreeMap<PathBuf, Arc<Vec<Part>>>> = Mutex::new(BTreeMap::new());
 
 fn held() -> MutexGuard<'static, BTreeMap<PathBuf, Arc<Vec<Part>>>> {
@@ -94,11 +104,26 @@ fn first_variants(labels: &Labels, own: &str) -> Vec<u64> {
             first.insert(kind.to_string(), (name.clone(), *offset));
         }
     }
-    first.into_values().map(|(_, offset)| offset).collect()
+    let stated = (STATED
+        .get()
+        .and_then(|table| table.get(weapon))
+        .into_iter()
+        .flatten())
+    .filter_map(|part| {
+        let wanted = format!("{part}{level}");
+        (labels.iter()).find_map(|(offset, name)| (stem(name) == wanted).then_some(*offset))
+    });
+    let mut offsets: Vec<u64> = stated.collect();
+    for (_, offset) in first.into_values() {
+        if !offsets.contains(&offset) {
+            offsets.push(offset);
+        }
+    }
+    offsets
 }
 
 /// The drawable or fragment at `offset` of `file` where it and its skeleton read.
-fn read_part(file: &File, offset: u64) -> Option<(Skeleton, Resource)> {
+pub(crate) fn read_part(file: &File, offset: u64) -> Option<(Skeleton, Resource)> {
     let (find, bytes) = read_rpf9_body(file, offset, BODY_LIMIT).ok()?;
     let Rpf9BodyKind::Zlib(Rpf9ZlibRun {
         resource: Some(resource),
@@ -231,6 +256,26 @@ mod tests {
             at(&placed[1].1).distance(Vec3::new(-1.0, 0.0, 0.0)) < 1e-5,
             "{}",
             at(&placed[1].1)
+        );
+    }
+
+    #[test]
+    fn a_part_the_weapon_s_records_fit_is_placed_before_the_first_variants() {
+        let stated = ["w_xx_stated_01_stock_02", "w_xx_absent_01"].map(str::to_string);
+        state_parts([("w_xx_stated_01".to_string(), stated.to_vec())].into());
+        let labels: Labels = [
+            (0x10, "w_xx_stated_01_nostock_01_hi"),
+            (0x20, "w_xx_stated_01_stock_01_hi"),
+            (0x30, "w_xx_stated_01_stock_02_hi"),
+            (0x40, "w_xx_stated_01_stock_02"),
+        ]
+        .into_iter()
+        .map(|(offset, name)| (offset, name.to_string()))
+        .collect();
+        // The stated stock at the weapon's level, then each kind's first: a point both name takes the stated one.
+        assert_eq!(
+            first_variants(&labels, "w_xx_stated_01_hi.#dr"),
+            [0x30, 0x10, 0x20]
         );
     }
 }

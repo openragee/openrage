@@ -22,6 +22,7 @@ use or_renderer::MeshVertex;
 const USAGE: &str = "\
 Usage: openrage-cli photo <FOLDER> --out <DIR> [--size <PX>]
        openrage-cli photo --game [--name <GLOB>] --out <DIR> [--size <PX>]
+       openrage-cli photo --gta6 --under <PATH> [--only <FILE>] [--layers <FILE>] [--surfaces <FILE>] [--wheels <FILE>] [--parts <FILE>] --out <DIR> [--size <PX>]
 
 A <PX>-square WebP picture on a transparent background of each .ydr and .yft, named after it, and
 of each texture variation of each .ydd garment, alone, as the freemode ped of the open install
@@ -35,6 +36,21 @@ OPENRAGE_GAME_PACK folder), else with the viewport's own shading; hair is always
                  and the garments are read as the Wardrobe's Add clothes reads them
   --game         every model of the install OpenRage has open, its DLC included
   --name <GLOB>  with --game, the file names to take (default prop_*)
+  --gta6         every drawable and fragment of the GTA VI build OpenRage has open whose path starts
+                 with --under, one per model at its most detailed level, with the viewport's own
+                 shading and the textures its texture packs hold; a weapon is drawn as its
+                 parts, in the one tone its own model holds
+  --under <PATH> with --gta6, the start of the paths to take, as levels/americas/props/
+  --only <FILE>  with --gta6, a file of names, one a line: no other model is taken
+  --parts <FILE>  with --gta6, a JSON object of weapon models, each with the part models its own
+                 records fit, placed before the first variant of each kind its names give
+  --wheels <FILE> with --gta6, a JSON object of models, each with its wheels as [model, bone hash,
+                 [axis x, y, z, angle], scale, [r, g, b]]: a vehicle it holds is drawn with them
+  --surfaces <FILE> with --gta6, a JSON object of models, each with the sRGB colour of each of
+                 its surface ids: a vehicle it holds is drawn in those colours
+  --layers <FILE> with --gta6, a JSON object of weapon part models, each with the eight sRGB
+                 colours of its material's layers and whether a vertex names its layer; a part
+                 it holds is drawn in those colours, and any other in the weapon's one tone
   --out <DIR>    where the pictures go; a picture already there is kept
   --size <PX>    the side of a picture (default 128)";
 
@@ -66,7 +82,17 @@ const SETTLE: Duration = Duration::from_secs(180);
 #[derive(Debug, PartialEq)]
 enum Source {
     Folder(PathBuf),
-    Game { name: String },
+    Game {
+        name: String,
+    },
+    Gta6 {
+        under: String,
+        only: Option<PathBuf>,
+        layers: Option<PathBuf>,
+        surfaces: Option<PathBuf>,
+        wheels: Option<PathBuf>,
+        parts: Option<PathBuf>,
+    },
 }
 
 #[derive(Debug, PartialEq)]
@@ -79,6 +105,13 @@ struct Options {
 fn options_from(args: &[String]) -> Result<Options, String> {
     let mut folder = None;
     let mut game = false;
+    let mut gta6 = false;
+    let mut under = None;
+    let mut only = None;
+    let mut layers = None;
+    let mut surfaces = None;
+    let mut wheels = None;
+    let mut parts = None;
     let mut name = None;
     let mut out = None;
     let mut size = 128;
@@ -91,6 +124,13 @@ fn options_from(args: &[String]) -> Result<Options, String> {
         };
         match arg.as_str() {
             "--game" => game = true,
+            "--gta6" => gta6 = true,
+            "--under" => under = Some(value("--under")?),
+            "--only" => only = Some(PathBuf::from(value("--only")?)),
+            "--layers" => layers = Some(PathBuf::from(value("--layers")?)),
+            "--surfaces" => surfaces = Some(PathBuf::from(value("--surfaces")?)),
+            "--wheels" => wheels = Some(PathBuf::from(value("--wheels")?)),
+            "--parts" => parts = Some(PathBuf::from(value("--parts")?)),
             "--name" => name = Some(value("--name")?),
             "--out" => out = Some(PathBuf::from(value("--out")?)),
             "--size" => {
@@ -106,6 +146,32 @@ fn options_from(args: &[String]) -> Result<Options, String> {
         }
     }
     let out = out.ok_or("--out is required")?;
+    if gta6 {
+        if folder.is_some() || game || name.is_some() {
+            return Err("--gta6 takes --under and --only, and no folder, --game or --name".into());
+        }
+        let under = under.ok_or("--gta6 needs --under, the start of the paths to take")?;
+        let source = Source::Gta6 {
+            under,
+            only,
+            layers,
+            surfaces,
+            wheels,
+            parts,
+        };
+        return Ok(Options { source, out, size });
+    }
+    if under.is_some()
+        || only.is_some()
+        || layers.is_some()
+        || surfaces.is_some()
+        || wheels.is_some()
+        || parts.is_some()
+    {
+        return Err(
+            "--under, --only, --layers, --surfaces, --wheels and --parts are for --gta6".into(),
+        );
+    }
     let source = match (folder, game) {
         (Some(folder), false) if name.is_none() => Source::Folder(folder),
         (Some(_), false) => return Err("--name is for --game; a folder is taken whole".into()),
@@ -193,10 +259,13 @@ fn photograph_all(options: &Options) -> Result<Tally, String> {
     let mut state = crate::photo_timing::time("01 boot: state", AppState::new);
     // ⚠ Only once the state has read the user's keys and install: the scratch project opened for the
     // garments is otherwise saved among their recent projects, and so is anything else written.
-    std::env::set_var(
-        or_title::config::CONFIG_DIR_VARIABLE,
-        scratch.0.join("config"),
-    );
+    // A GTA VI build keeps the real one: its keys are found from it, and its index of the texture packs is kept there.
+    if !matches!(options.source, Source::Gta6 { .. }) {
+        std::env::set_var(
+            or_title::config::CONFIG_DIR_VARIABLE,
+            scratch.0.join("config"),
+        );
+    }
     let mut bridge = crate::photo_timing::time("02 boot: gpu", crate::self_check::headless_bridge)?;
     let pack = state.game_pack.root().to_path_buf();
     match crate::photo_timing::time("03 boot: shader pack", || bridge.set_game_pack_path(&pack)) {
@@ -285,6 +354,29 @@ fn photograph_all(options: &Options) -> Result<Tally, String> {
                 shoot(&mut state, &logical, game.vfs.open(&logical), &companion);
             }
         }
+        Source::Gta6 {
+            under,
+            only,
+            layers,
+            surfaces,
+            wheels,
+            parts,
+        } => {
+            gta6::take_tables(
+                layers.as_deref(),
+                surfaces.as_deref(),
+                wheels.as_deref(),
+                parts.as_deref(),
+            )?;
+            gta6::photograph(
+                &mut state,
+                &mut bridge,
+                under,
+                only.as_deref(),
+                options,
+                &mut tally,
+            )?;
+        }
     }
     Ok(tally)
 }
@@ -332,6 +424,7 @@ fn draw(
     };
     let first = listed.first().ok_or("holds no model")?;
     let mut uploads = geometry_for(state, doc, first.selection_id);
+    gta6::dress(state, doc, &mut uploads);
     // The model is turned and not the camera: the light is fixed, and the tile's view is the one that sees a prop's front.
     let rotation = glam::Quat::from_rotation_z(lit_yaw() - TILE_YAW);
     for vertex in uploads.iter_mut().flat_map(|u| &mut u.vertices) {
@@ -889,6 +982,8 @@ pub(crate) fn under_skin(material: &mut GameMaterial) {
     }
 }
 
+mod gta6;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1185,5 +1280,28 @@ mod tests {
             hash("MP_M_SHIRTS_JBIB_000_1"),
             "the name the build gives"
         );
+    }
+
+    #[test]
+    fn a_gta_vi_build_is_photographed_under_a_path_with_the_tables_it_is_given() {
+        let args = ["--gta6", "--under", "models/weapons/", "--parts", "p.json"];
+        assert_eq!(
+            parse(&[&args[..], &["--out", "pics"]].concat()),
+            Ok(Options {
+                source: Source::Gta6 {
+                    under: "models/weapons/".into(),
+                    only: None,
+                    layers: None,
+                    surfaces: None,
+                    wheels: None,
+                    parts: Some("p.json".into()),
+                },
+                out: "pics".into(),
+                size: 128,
+            })
+        );
+        assert!(parse(&["--gta6", "--out", "pics"]).is_err(), "no --under");
+        let stray = ["props", "--wheels", "w.json", "--out", "pics"];
+        assert!(parse(&stray).is_err(), "a table with no --gta6");
     }
 }

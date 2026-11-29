@@ -468,6 +468,19 @@
    "return_type": "void",
    "types_source": "modpapi"
   },
+  "0x03EA8FCE23FA8479": {
+   "name": "_0x03EA8FCE23FA8479",
+   "confidence": "unnamed",
+   "rva": "0x03E85780",
+   "arg_cells": 0,
+   "return_cells": 1,
+   "calls": 0,
+   "params": [],
+   "return_type": "int",
+   "estimate": "MISC::_GET_GAME_BUILD_TYPE",
+   "estimate_confidence": "low",
+   "estimate_evidence": "Stub: always returns 1; sits between GET_FRAME_TIME and GET_GAME_TIMER"
+  },
   "0x03ED278E087DC09F": {
    "name": "_0x03ED278E087DC09F",
    "confidence": "unnamed",
@@ -677,6 +690,19 @@
    "params": [{"type": "Vehicle", "name": "vehicle0"}, {"type": "BOOL", "name": "b1"}],
    "return_type": "void",
    "types_source": "modpapi"
+  },
+  "0x05E7E4A941827EB3": {
+   "name": "_0x05E7E4A941827EB3",
+   "confidence": "unnamed",
+   "rva": "0x04BF2550",
+   "arg_cells": 0,
+   "return_cells": 0,
+   "calls": 0,
+   "params": [],
+   "return_type": "void",
+   "estimate": "SCRIPT::_BG_RELOAD_SCRIPTS",
+   "estimate_confidence": "low",
+   "estimate_evidence": "Acts on the BG script manager 0x14aae3b18: shuts current set (mode 8), copies settings, marks it pending (+0x30=1) and issues a new request (FUN_142f590a0); sits between BG_IS_EXITFLAG_SET and BG_SET_EXITFLAG_RESPONSE"
   },
   "0x05E8F916B13E5B9F": {
    "name": "_0x05E8F916B13E5B9F",
@@ -4001,6 +4027,19 @@
    "params": [{"type": "int", "name": "i0"}, {"type": "float", "name": "f1"}, {"type": "float", "name": "f2"}, {"type": "float", "name": "f3"}, {"type": "Ped", "name": "ped4"}],
    "return_type": "void",
    "types_source": "modpapi"
+  },
+  "0x18DF83E9A16B15F6": {
+   "name": "_0x18DF83E9A16B15F6",
+   "confidence": "unnamed",
+   "rva": "0x03C06F90",
+   "arg_cells": 2,
+   "return_cells": 0,
+   "calls": 0,
+   "params": [{"type": "Entity", "name": "entity"}],
+   "return_type": "void",
+   "estimate": "ENTITY::_DELETE_ENTITY_DEFERRED",
+   "estimate_confidence": "low",
+   "estimate_evidence": "Resolves entity ref, checks calling script like DELETE_ENTITY, then deletes per entity type (+0x30: 2 queued into a ring buffer, 3/4 freed directly); DELETE_ENTITY uses a different generic path; sits just before DELETE_ENTITY"
   },
   "0x18E5C2204FFA7A1F": {
    "name": "_0x18E5C2204FFA7A1F",
@@ -8322,6 +8361,19 @@
    "params": [{"type": "Entity", "name": "entity0"}],
    "return_type": "Entity",
    "types_source": "modpapi"
+  },
+  "0x32BABBB5B1BD35A4": {
+   "name": "_0x32BABBB5B1BD35A4",
+   "confidence": "unnamed",
+   "rva": "0x03CCFB50",
+   "arg_cells": 0,
+   "return_cells": 0,
+   "calls": 0,
+   "params": [],
+   "return_type": "void",
+   "estimate": "DEBUG::_FLUSH_DEBUG_OUTPUT",
+   "estimate_confidence": "low",
+   "estimate_evidence": "Under the print lock, resets the debug print stream 0x147450d20: frees its buffer, zeroes lengths and closes its file handle via vtable+0x88; same stream the PRINT* natives write"
   },
   "0x32F9620FEFF5CD24": {
    "name": "_0x32F9620FEFF5CD24",
@@ -18049,6 +18101,19 @@
    "return_type": "void",
    "types_source": "modpapi"
   },
+  "0x6DB0EED6AECC307E": {
+   "name": "_0x6DB0EED6AECC307E",
+   "confidence": "unnamed",
+   "rva": "0x04C12540",
+   "arg_cells": 0,
+   "return_cells": 1,
+   "calls": 0,
+   "params": [],
+   "return_type": "int",
+   "estimate": "NETWORK::_CAN_ACCESS_MULTIPLAYER",
+   "estimate_confidence": "low",
+   "estimate_evidence": "Stub: always returns 0; sits just before _CAN_PED_ENTER_MOBILE_PHONE_STATE among object/network natives"
+  },
   "0x6DDF1206165E7BFC": {
    "name": "_0x6DDF1206165E7BFC",
    "confidence": "unnamed",
@@ -19273,6 +19338,19 @@
    "return_type": "void",
    "types_source": "modpapi"
   },
+  "0x76FFD428E41FDC9E": {
+   "name": "_0x76FFD428E41FDC9E",
+   "confidence": "unnamed",
+   "rva": "0x04A8FF20",
+   "arg_cells": 2,
+   "return_cells": 0,
+   "calls": 0,
+   "params": [{"type": "int", "name": "handle"}, {"type": "BOOL", "name": "toggle"}],
+   "return_type": "void",
+   "estimate": "MISC::_SET_INSTANCE_FLAG",
+   "estimate_confidence": "low",
+   "estimate_evidence": "Validates handle (index>>8, generation byte) against pool 0x14a922ec8 and writes the bool to byte +0x53 of that entry; pool type unknown"
+  },
   "0x77105413AE30A73F": {
    "name": "_0x77105413AE30A73F",
    "confidence": "unnamed",
@@ -19722,6 +19800,19 @@
    "params": [{"type": "Vehicle", "name": "vehicle0"}, {"type": "BOOL", "name": "b1"}],
    "return_type": "void",
    "types_source": "modpapi"
+  },
+  "0x7ACB8F8EAA69A1D7": {
+   "name": "_0x7ACB8F8EAA69A1D7",
+   "confidence": "unnamed",
+   "rva": "0x04C130D0",
+   "arg_cells": 0,
+   "return_cells": 0,
+   "calls": 0,
+   "params": [],
+   "return_type": "void",
+   "estimate": "OBJECT::_FORCE_PICKUP_ROTATE_FACE_UP",
+   "estimate_confidence": "low",
+   "estimate_evidence": "Empty stub (lock only); official void() name fits the window DOES_PICKUP_OBJECT_EXIST..GET_CLOSEST_OBJECT_OF_TYPE among pickup natives"
   },
   "0x7ADC4412C0653115": {
    "name": "_0x7ADC4412C0653115",
@@ -22915,6 +23006,19 @@
    "return_type": "BOOL",
    "types_source": "modpapi"
   },
+  "0x8DF6C5F2C685DE34": {
+   "name": "_0x8DF6C5F2C685DE34",
+   "confidence": "unnamed",
+   "rva": "0x03C0CC30",
+   "arg_cells": 1,
+   "return_cells": 1,
+   "calls": 0,
+   "params": [{"type": "int", "name": "index"}],
+   "return_type": "int",
+   "estimate": "GRAPHICS::_GET_VALUE_OF_PHOTO_SETTING",
+   "estimate_confidence": "low",
+   "estimate_evidence": "Index 0/1 reads an override value (flag+value pair) from the object behind the function 12 photo natives share (SAVE_HIGH_QUALITY_PHOTO), else a default from config; other indices return 0"
+  },
   "0x8E1A2837A38068D9": {
    "name": "_0x8E1A2837A38068D9",
    "confidence": "unnamed",
@@ -23831,6 +23935,19 @@
    "params": [{"type": "Entity", "name": "entity0"}, {"type": "int", "name": "i1"}],
    "return_type": "BOOL",
    "types_source": "modpapi"
+  },
+  "0x93ABE68735F453C8": {
+   "name": "_0x93ABE68735F453C8",
+   "confidence": "unnamed",
+   "rva": "0x03CCFE30",
+   "arg_cells": 1,
+   "return_cells": 0,
+   "calls": 0,
+   "params": [{"type": "int", "name": "level"}],
+   "return_type": "void",
+   "estimate": "DEBUG::_SET_PRINT_LEVEL",
+   "estimate_confidence": "low",
+   "estimate_evidence": "Stores the int into a field (+0x28) of the debug print stream object 0x147450d20; follows PRINTSTRING; exact meaning of the field unknown"
   },
   "0x93B1AD06A957D264": {
    "name": "_0x93B1AD06A957D264",
@@ -25678,6 +25795,19 @@
    "return_type": "Any",
    "types_source": "modpapi"
   },
+  "0x9F27FDEB59666A81": {
+   "name": "_0x9F27FDEB59666A81",
+   "confidence": "unnamed",
+   "rva": "0x04C14010",
+   "arg_cells": 1,
+   "return_cells": 1,
+   "calls": 0,
+   "params": [{"type": "int", "name": "category"}],
+   "return_type": "BOOL",
+   "estimate": "NETWORK::_IS_COMMERCE_CATEGORY_AVAILABLE",
+   "estimate_confidence": "low",
+   "estimate_evidence": "Accepts ids 1..37 only, maps some to hashes and checks them via the shared tunable/feature check; sits before IS_COMMERCE_DATA_FETCH_IN_PROGRESS"
+  },
   "0x9F423A432B425A7F": {
    "name": "_0x9F423A432B425A7F",
    "confidence": "unnamed",
@@ -26491,6 +26621,19 @@
    "params": [{"type": "int", "name": "i0"}],
    "return_type": "BOOL",
    "types_source": "modpapi"
+  },
+  "0xA5DA8EB6B033F543": {
+   "name": "_0xA5DA8EB6B033F543",
+   "confidence": "unnamed",
+   "rva": "0x044FEC60",
+   "arg_cells": 1,
+   "return_cells": 0,
+   "calls": 0,
+   "params": [{"type": "int", "name": "index"}],
+   "return_type": "void",
+   "estimate": "MISC::_CLEAR_GLOBAL_SCRIPT_SET",
+   "estimate_confidence": "low",
+   "estimate_evidence": "If the calling script thread is valid, empties the hash set at table 0x14a9ec928[index] (marks control bytes 0x80) and releases every element"
   },
   "0xA5E119F695244DFB": {
    "name": "_0xA5E119F695244DFB",
@@ -27610,6 +27753,19 @@
    "params": [{"type": "int", "name": "i0"}],
    "return_type": "void",
    "types_source": "modpapi"
+  },
+  "0xAD59FE9380432403": {
+   "name": "_0xAD59FE9380432403",
+   "confidence": "unnamed",
+   "rva": "0x03CD5780",
+   "arg_cells": 1,
+   "return_cells": 0,
+   "calls": 0,
+   "params": [{"type": "Any", "name": "handle"}],
+   "return_type": "void",
+   "estimate": "MISC::_PRELOAD_SCRIPT_RESOURCE",
+   "estimate_confidence": "low",
+   "estimate_evidence": "Looks up the 64-bit handle (56-bit compare) in the script resource list at 0x1492df6b8; if absent allocates a slot from the per-thread pool and adds it; the remove twin is 0xF25ED533A8CC8962"
   },
   "0xAD5DE3C4D6CD6A2C": {
    "name": "_0xAD5DE3C4D6CD6A2C",
@@ -30531,6 +30687,19 @@
    "return_type": "void",
    "types_source": "modpapi"
   },
+  "0xBDC33D7F6BA9DD3A": {
+   "name": "_0xBDC33D7F6BA9DD3A",
+   "confidence": "unnamed",
+   "rva": "0x044FECB0",
+   "arg_cells": 2,
+   "return_cells": 0,
+   "calls": 0,
+   "params": [{"type": "int", "name": "player"}, {"type": "int", "name": "index"}],
+   "return_type": "void",
+   "estimate": "PLAYER::_CLEAR_PLAYER_SCRIPT_SET",
+   "estimate_confidence": "low",
+   "estimate_evidence": "If the calling script thread is valid, resolves player (shared with GET_TIME_SINCE_LAST_DEATH) and empties its hash set at +0x18+index*0x10 under a lock; per-player twin of 0xA5DA8EB6B033F543"
+  },
   "0xBDC5878F83A3A124": {
    "name": "_0xBDC5878F83A3A124",
    "confidence": "unnamed",
@@ -30824,6 +30993,19 @@
    "params": [{"type": "int", "name": "i0"}, {"type": "BOOL", "name": "b1"}],
    "return_type": "void",
    "types_source": "modpapi"
+  },
+  "0xBF3948AADF480964": {
+   "name": "_0xBF3948AADF480964",
+   "confidence": "unnamed",
+   "rva": "0x04BF5600",
+   "arg_cells": 1,
+   "return_cells": 1,
+   "calls": 0,
+   "params": [{"type": "int", "name": "threadId"}],
+   "return_type": "BOOL",
+   "estimate": "SCRIPT::_IS_ANY_THREAD_A_BG_SCRIPT",
+   "estimate_confidence": "low",
+   "estimate_evidence": "Returns whether any BG manager entry (+0x38 array) has the given id at +0x18; name constrained to sort between IS_ANY_SPEECH_PLAYING and IS_AUDIO_SCENE_ACTIVE"
   },
   "0xBF4D48DAFE1A0EC1": {
    "name": "_0xBF4D48DAFE1A0EC1",
@@ -39723,6 +39905,19 @@
    "return_type": "void",
    "types_source": "modpapi"
   },
+  "0xF25ED533A8CC8962": {
+   "name": "_0xF25ED533A8CC8962",
+   "confidence": "unnamed",
+   "rva": "0x03CD9C30",
+   "arg_cells": 1,
+   "return_cells": 0,
+   "calls": 0,
+   "params": [{"type": "Any", "name": "handle"}],
+   "return_type": "void",
+   "estimate": "MISC::_UNLOAD_SCRIPT_RESOURCE",
+   "estimate_confidence": "low",
+   "estimate_evidence": "Finds the 64-bit handle in the script resource list at 0x1492df6b8, swap-removes it and releases its pool slot; twin of 0xAD59FE9380432403"
+  },
   "0xF264E6DA6193AEFB": {
    "name": "_0xF264E6DA6193AEFB",
    "confidence": "unnamed",
@@ -41241,6 +41436,19 @@
    "params": [{"type": "Vector3", "name": "vec0"}, {"type": "int", "name": "i1"}],
    "return_type": "void",
    "types_source": "modpapi"
+  },
+  "0xFABC43C22287F902": {
+   "name": "_0xFABC43C22287F902",
+   "confidence": "unnamed",
+   "rva": "0x04C14B10",
+   "arg_cells": 0,
+   "return_cells": 1,
+   "calls": 0,
+   "params": [],
+   "return_type": "int",
+   "estimate": "NETWORK::_NETWORK_GET_EVC_BALANCE",
+   "estimate_confidence": "low",
+   "estimate_evidence": "Stub: always returns 0; official int() name in the window NETWORK_GET_ENTITY_IS_NETWORKED..NETWORK_GET_LOCAL_HANDLE"
   },
   "0xFACA287A3CDA126B": {
    "name": "_0xFACA287A3CDA126B",
@@ -48588,6 +48796,17 @@
    "return_type": "Entity",
    "types_source": "modpapi"
   },
+  "0x39CE54E0DDC713C1": {
+   "name": "BG_IS_EXITFLAG_SET",
+   "confidence": "exe-ghidra-official",
+   "rva": "0x04BF2500",
+   "arg_cells": 0,
+   "return_cells": 1,
+   "calls": 0,
+   "params": [],
+   "return_type": "BOOL",
+   "evidence": "Looks up the calling script thread and returns whether its state at +0x3a8 is 1; pairs with BG_SET_EXITFLAG_RESPONSE, between the BG getters"
+  },
   "0x3A50DE2EA1CAA9DD": {
    "name": "_TAG_GET_PERSCHAR_PED",
    "confidence": "exe-behaviour-medium",
@@ -48928,6 +49147,17 @@
    "params": [{"type": "Hash", "name": "hash0"}, {"type": "Hash", "name": "hash1"}, {"type": "Any", "name": "any2"}],
    "return_type": "BOOL",
    "types_source": "modpapi"
+  },
+  "0x6D452DECAA3BF48A": {
+   "name": "BG_GET_LAUNCH_PARAM_VALUE",
+   "confidence": "exe-ghidra-official",
+   "rva": "0x04BF2440",
+   "arg_cells": 2,
+   "return_cells": 1,
+   "calls": 0,
+   "params": [{"type": "int", "name": "scriptIndex"}, {"type": "Hash", "name": "param"}],
+   "return_type": "int",
+   "evidence": "Same lookup as BG_DOES_LAUNCH_PARAM_EXIST, returns the param's int value (+8) when its type bits are 0, else 0"
   },
   "0x6E17E8E6D54EB2D2": {
    "name": "_STOP_SCRIPT_TIMER",
@@ -49376,6 +49606,17 @@
    "params": [{"type": "int", "name": "scope"}],
    "return_type": "void"
   },
+  "0xB233F62AD14982A9": {
+   "name": "BG_START_CONTEXT_HASH",
+   "confidence": "exe-ghidra-official",
+   "rva": "0x04BF25D0",
+   "arg_cells": 1,
+   "return_cells": 0,
+   "calls": 0,
+   "params": [{"type": "Hash", "name": "contextHash"}],
+   "return_type": "void",
+   "evidence": "Adds the hash to the BG manager's context hash set (max 25, grows/rehashes) unless present; twin of BG_END_CONTEXT_HASH"
+  },
   "0xB43C52820BB931FC": {
    "name": "GET_EVENT_DATA",
    "confidence": "exe-behaviour+list",
@@ -49435,6 +49676,17 @@
    "return_type": "int",
    "types_source": "modpapi"
   },
+  "0xBE7D321792EBCE8B": {
+   "name": "BG_END_CONTEXT_HASH",
+   "confidence": "exe-ghidra-official",
+   "rva": "0x04BF23F0",
+   "arg_cells": 1,
+   "return_cells": 0,
+   "calls": 0,
+   "params": [{"type": "Hash", "name": "contextHash"}],
+   "return_type": "void",
+   "evidence": "Removes the hash from the BG manager's context hash set (+0x160 buckets, +0x170 count, freelist +0x178); twin of BG_START_CONTEXT_HASH 0xB233F62AD14982A9"
+  },
   "0xBF15E5AD7812AD51": {
    "name": "TERMINATE_THREAD",
    "confidence": "listing",
@@ -49483,6 +49735,17 @@
    "return_type": "void",
    "types_source": "modpapi"
   },
+  "0xC4758A2FB7A7EB71": {
+   "name": "BG_SET_EXITFLAG_RESPONSE",
+   "confidence": "exe-ghidra-official",
+   "rva": "0x04BF2590",
+   "arg_cells": 0,
+   "return_cells": 0,
+   "calls": 0,
+   "params": [],
+   "return_type": "void",
+   "evidence": "Looks up the calling script thread and sets bit 1 at +0x3b0 (the exit acknowledgement); follows BG_IS_EXITFLAG_SET"
+  },
   "0xC7A809F88942CC76": {
    "name": "_TAG_GET_OR_ADD_PERSCHAR",
    "confidence": "exe-behaviour-medium",
@@ -49506,6 +49769,17 @@
    "params": [{"type": "Hash", "name": "hash0"}, {"type": "int", "name": "i1"}, {"type": "BOOL", "name": "b2"}],
    "return_type": "BOOL",
    "types_source": "modpapi"
+  },
+  "0xC8579021B51E200C": {
+   "name": "BG_DOES_LAUNCH_PARAM_EXIST",
+   "confidence": "exe-ghidra-official",
+   "rva": "0x04BF2390",
+   "arg_cells": 2,
+   "return_cells": 1,
+   "calls": 0,
+   "params": [{"type": "int", "name": "scriptIndex"}, {"type": "Hash", "name": "param"}],
+   "return_type": "BOOL",
+   "evidence": "Gets BG script entry by index from manager 0x14aae3b18 (+0x38 array, count +0x138) and returns whether vfunc +0x50 finds the param; GTA V signature"
   },
   "0xCA4D7C2F8DB34762": {
    "name": "GET_NAME_OF_SCRIPT_WITH_THIS_ID",
@@ -49918,6 +50192,17 @@
    "params": [{"type": "int", "name": "i0"}, {"type": "int", "name": "i1"}],
    "return_type": "BOOL",
    "types_source": "modpapi"
+  },
+  "0xFBC5DA887D632DD1": {
+   "name": "BG_GET_SCRIPT_ID_FROM_NAME_HASH",
+   "confidence": "exe-ghidra-official",
+   "rva": "0x04BF24A0",
+   "arg_cells": 1,
+   "return_cells": 1,
+   "calls": 0,
+   "params": [{"type": "Hash", "name": "nameHash"}],
+   "return_type": "int",
+   "evidence": "Scans BG manager entries for name hash at +0x1c and returns its index, else -1"
   },
   "0xFD77B05549D19534": {
    "name": "_TAG_GET_REQUEST_STATE",
@@ -66545,6 +66830,17 @@
    "params": [{"type": "Hash", "name": "compound"}, {"type": "Hash", "name": "task"}],
    "return_type": "BOOL"
   },
+  "0x2F379AA0F02C1306": {
+   "name": "_CRASH_NOW_STRING",
+   "confidence": "exe-ghidra-medium",
+   "rva": "0x03CCFBE0",
+   "arg_cells": 1,
+   "return_cells": 0,
+   "calls": 0,
+   "params": [{"type": "const char*", "name": "message"}],
+   "return_type": "void",
+   "evidence": "Logs \"CrashNow: %s\\n\" to the debug print stream then executes int3; string twin of adjacent _CRASH_NOW (\"CrashNow: %d\")"
+  },
   "0x2FAB58182347222A": {
    "name": "GET_MODEL_DIMENSIONS",
    "confidence": "listing",
@@ -68672,6 +68968,17 @@
    "params": [],
    "return_type": "float",
    "types_source": "modpapi"
+  },
+  "0xBF64AD50A15D864B": {
+   "name": "_LOG_EVENT_END",
+   "confidence": "exe-ghidra-medium",
+   "rva": "0x04C14480",
+   "arg_cells": 1,
+   "return_cells": 0,
+   "calls": 0,
+   "params": [{"type": "Any*", "name": "data"}],
+   "return_type": "void",
+   "evidence": "Builds a telemetry log record from the script struct (int, two 8-byte fields, two ints) and submits it via the logger shared with _LOG_UI_STATE; sits between _LOG_CAMERA_ACTION and _LOG_EVENT_START"
   },
   "0xBF98232BC004EAAC": {
    "name": "_GET_PED_FROM_INDEXED_ITEM",
@@ -86484,6 +86791,72 @@
   }
  },
  "DEBUG": {
+  "0x11529EB50F2ABA3E": {
+   "name": "_PRINT_NEWLINE",
+   "confidence": "exe-ghidra-medium",
+   "rva": "0x03CCFC40",
+   "arg_cells": 0,
+   "return_cells": 0,
+   "calls": 0,
+   "params": [],
+   "return_type": "void",
+   "evidence": "Writes the fixed string \"\\n\" into the debug print stream (GTA V PRINTNL behaviour; PRINTNL itself cannot sort before PRINTINT)"
+  },
+  "0x5B0F1F5A271C2DD5": {
+   "name": "_PRINTSTRING",
+   "confidence": "exe-ghidra-medium",
+   "rva": "0x03CCFDD0",
+   "arg_cells": 1,
+   "return_cells": 0,
+   "calls": 0,
+   "params": [{"type": "const char*", "name": "text"}],
+   "return_type": "void",
+   "evidence": "Writes the string with \"%s;\" into the debug print stream; follows PRINTVECTOR"
+  },
+  "0x62632AEC5980F4FC": {
+   "name": "_PRINTBOOL",
+   "confidence": "exe-ghidra-medium",
+   "rva": "0x03CCFC80",
+   "arg_cells": 1,
+   "return_cells": 0,
+   "calls": 0,
+   "params": [{"type": "BOOL", "name": "value"}],
+   "return_type": "void",
+   "evidence": "Converts the cell to bool and writes it with \"%d;\" into the debug print stream; between the other PRINT* handlers"
+  },
+  "0x9610EA9C780FFA36": {
+   "name": "PRINTFLOAT",
+   "confidence": "exe-ghidra-official",
+   "rva": "0x03CCFCD0",
+   "arg_cells": 1,
+   "return_cells": 0,
+   "calls": 0,
+   "params": [{"type": "float", "name": "value"}],
+   "return_type": "void",
+   "evidence": "Writes the float with \"%f;\" into the debug print stream; sits just before PRINTINT"
+  },
+  "0xAA05BD7BCC3E29C1": {
+   "name": "_PRINT_LINE",
+   "confidence": "exe-ghidra-medium",
+   "rva": "0x03CCFAF0",
+   "arg_cells": 1,
+   "return_cells": 0,
+   "calls": 0,
+   "params": [{"type": "const char*", "name": "text"}],
+   "return_type": "void",
+   "evidence": "Formats the string with \"%s\\n\" into the debug print stream at 0x147450d20 shared with PRINTINT/PRINTBOOL/PRINTFLOAT"
+  },
+  "0xBF463411DC335470": {
+   "name": "_PRINTVECTOR",
+   "confidence": "exe-ghidra-medium",
+   "rva": "0x03CCFD70",
+   "arg_cells": 2,
+   "return_cells": 0,
+   "calls": 0,
+   "params": [{"type": "Vector3", "name": "vec"}],
+   "return_type": "void",
+   "evidence": "Writes the Vector3 with \"<%f, %f, %f>;\" into the debug print stream; follows PRINTINT"
+  },
   "0xCF25848518D1DCB4": {
    "name": "PRINTINT",
    "confidence": "scripthook-vi-verified-medium",

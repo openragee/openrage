@@ -22,7 +22,7 @@ use or_renderer::MeshVertex;
 const USAGE: &str = "\
 Usage: openrage-cli photo <FOLDER> --out <DIR> [--size <PX>]
        openrage-cli photo --game [--name <GLOB>] --out <DIR> [--size <PX>]
-       openrage-cli photo --gta6 --under <PATH> [--only <FILE>] --out <DIR> [--size <PX>]
+       openrage-cli photo --gta6 --under <PATH> [--only <FILE>] [--layers <FILE>] --out <DIR> [--size <PX>]
 
 A <PX>-square WebP picture on a transparent background of each .ydr and .yft, named after it, and
 of each texture variation of each .ydd garment, alone, as the freemode ped of the open install
@@ -42,6 +42,9 @@ OPENRAGE_GAME_PACK folder), else with the viewport's own shading; hair is always
                  parts, in the one tone its own model holds
   --under <PATH> with --gta6, the start of the paths to take, as levels/americas/props/
   --only <FILE>  with --gta6, a file of names, one a line: no other model is taken
+  --layers <FILE> with --gta6, a JSON object of weapon part models, each with the eight sRGB
+                 colours of its material's layers and whether a vertex names its layer; a part
+                 it holds is drawn in those colours, and any other in the weapon's one tone
   --out <DIR>    where the pictures go; a picture already there is kept
   --size <PX>    the side of a picture (default 128)";
 
@@ -79,6 +82,7 @@ enum Source {
     Gta6 {
         under: String,
         only: Option<PathBuf>,
+        layers: Option<PathBuf>,
     },
 }
 
@@ -95,6 +99,7 @@ fn options_from(args: &[String]) -> Result<Options, String> {
     let mut gta6 = false;
     let mut under = None;
     let mut only = None;
+    let mut layers = None;
     let mut name = None;
     let mut out = None;
     let mut size = 128;
@@ -110,6 +115,7 @@ fn options_from(args: &[String]) -> Result<Options, String> {
             "--gta6" => gta6 = true,
             "--under" => under = Some(value("--under")?),
             "--only" => only = Some(PathBuf::from(value("--only")?)),
+            "--layers" => layers = Some(PathBuf::from(value("--layers")?)),
             "--name" => name = Some(value("--name")?),
             "--out" => out = Some(PathBuf::from(value("--out")?)),
             "--size" => {
@@ -130,11 +136,15 @@ fn options_from(args: &[String]) -> Result<Options, String> {
             return Err("--gta6 takes --under and --only, and no folder, --game or --name".into());
         }
         let under = under.ok_or("--gta6 needs --under, the start of the paths to take")?;
-        let source = Source::Gta6 { under, only };
+        let source = Source::Gta6 {
+            under,
+            only,
+            layers,
+        };
         return Ok(Options { source, out, size });
     }
-    if under.is_some() || only.is_some() {
-        return Err("--under and --only are for --gta6".into());
+    if under.is_some() || only.is_some() || layers.is_some() {
+        return Err("--under, --only and --layers are for --gta6".into());
     }
     let source = match (folder, game) {
         (Some(folder), false) if name.is_none() => Source::Folder(folder),
@@ -318,7 +328,16 @@ fn photograph_all(options: &Options) -> Result<Tally, String> {
                 shoot(&mut state, &logical, game.vfs.open(&logical), &companion);
             }
         }
-        Source::Gta6 { under, only } => {
+        Source::Gta6 {
+            under,
+            only,
+            layers,
+        } => {
+            if let Some(file) = layers {
+                let table = layers_from(file)?;
+                println!("{} part models with their layers' colours", table.len());
+                let _ = LAYERS.set(table);
+            }
             photograph_gta6(
                 &mut state,
                 &mut bridge,
@@ -330,6 +349,43 @@ fn photograph_all(options: &Options) -> Result<Tally, String> {
         }
     }
     Ok(tally)
+}
+
+/// The layers of each weapon part model `--layers` gave, for the run.
+static LAYERS: std::sync::OnceLock<LayerTable> = std::sync::OnceLock::new();
+
+type LayerTable = std::collections::HashMap<String, crate::render::gta6_drawable::Layers>;
+
+/// The table a `--layers` file holds: `{ "<model>": { "colours": [[r, g, b]; 8], "perVertex": bool } }`.
+fn layers_from(file: &Path) -> Result<LayerTable, String> {
+    let wrong = |what: &str| format!("{}: {what}", file.display());
+    let text = std::fs::read_to_string(file).map_err(|e| wrong(&e.to_string()))?;
+    let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| wrong(&e.to_string()))?;
+    let rows = json
+        .as_object()
+        .ok_or_else(|| wrong("is not a JSON object"))?;
+    let mut table = LayerTable::new();
+    for (model, row) in rows {
+        let byte = |v: &serde_json::Value| v.as_u64().and_then(|b| u8::try_from(b).ok());
+        let colour = |v: &serde_json::Value| -> Option<[u8; 3]> {
+            let c = v.as_array()?;
+            Some([byte(c.first()?)?, byte(c.get(1)?)?, byte(c.get(2)?)?])
+        };
+        let colours: Option<Vec<[u8; 3]>> = (row.get("colours").and_then(|c| c.as_array()))
+            .and_then(|c| c.iter().map(colour).collect());
+        let colours: [[u8; 3]; 8] = (colours.and_then(|c| c.try_into().ok())).ok_or_else(|| {
+            wrong(&format!(
+                "{model} does not hold eight colours of three bytes"
+            ))
+        })?;
+        let per_vertex = (row.get("perVertex").and_then(|v| v.as_bool())).unwrap_or(true);
+        let layers = crate::render::gta6_drawable::Layers {
+            colours,
+            per_vertex,
+        };
+        table.insert(model.clone(), layers);
+    }
+    Ok(table)
 }
 
 /// How long the first model waits for the build's texture packs to be indexed, and each later one for its packs to open.
@@ -456,9 +512,16 @@ fn draw(
     };
     let first = listed.first().ok_or("holds no model")?;
     let mut uploads = geometry_for(state, doc, first.selection_id);
-    // A GTA VI weapon's parts hold no colour map: each takes the one tone of the weapon's stand-in.
+    // A GTA VI weapon's parts hold no colour map: each vertex takes the colour of its material's
+    // layer where the run was given them, else every part the one tone of the weapon's stand-in.
+    let layered = LAYERS.get().and_then(|table| {
+        crate::render::gta6_drawable::layered_parts(state, doc, &|model| table.get(model).cloned())
+    });
     let parts = crate::render::gta6_drawable::parts_drawn(state, doc).is_some();
-    if let Some(tone) = crate::render::gta6_drawable::own_tone(state, doc).filter(|_| parts) {
+    if let Some(layered) = layered {
+        uploads = layered;
+    } else if let Some(tone) = crate::render::gta6_drawable::own_tone(state, doc).filter(|_| parts)
+    {
         for upload in &mut uploads {
             upload.texture_name = Some(tone.clone());
             upload.bump = false;

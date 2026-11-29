@@ -77,6 +77,86 @@ pub(crate) fn own_tone(state: &AppState, doc: &crate::state::Document) -> Option
         .find_map(|mesh| mesh.texture_name.filter(|_| !mesh.bump))
 }
 
+/// The eight layers of a weapon part's material, each as its sRGB colour, and whether a vertex of
+/// the part names its layer; where none does, a map of the part does, which is not read here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Layers {
+    pub colours: [[u8; 3]; 8],
+    pub per_vertex: bool,
+}
+
+/// The channel of a weapon part's vertex declaration whose second byte names the vertex's layer.
+///
+/// ⚠ Measured on the parts of two weapons: the byte holds 2, 6, 10 and on by fours, which are layers 0, 1, 2 and on.
+const LAYER_CHANNEL: u8 = 24;
+
+/// The layer a vertex's layer colour names: sixty-three times its second byte's share of 255, cut to a whole number, and 7 at the most.
+fn layer_of(colour: [f32; 4]) -> usize {
+    ((63.0 * colour[1]) as usize).min(7)
+}
+
+/// The layer colour of each vertex of each geometry [`meshes_at`] gives a mesh for, in its order; `None` for a geometry that states none.
+fn layer_colours(drawable: &Drawable, lod: usize) -> Vec<Option<&Vec<[f32; 4]>>> {
+    (drawn_level(drawable, lod))
+        .flat_map(|model| model.geometries.iter().flatten())
+        .filter(|g| g.positions.is_ok())
+        .map(|g| {
+            let count = g.positions.as_ref().map_or(0, Vec::len);
+            (g.vertices.colours.iter())
+                .find(|(channel, values)| *channel == LAYER_CHANNEL && values.len() == count)
+                .map(|(_, values)| values)
+        })
+        .collect()
+}
+
+/// A model's name as its weapon document states it: without the ending its kind adds, and without its level of detail.
+fn model_name(name: &str) -> &str {
+    let stem = name.split('.').next().unwrap_or(name);
+    (stem.strip_suffix("_hi"))
+        .or_else(|| stem.strip_suffix("_mid"))
+        .unwrap_or(stem)
+}
+
+fn linear(srgb: u8) -> f32 {
+    (f32::from(srgb) / 255.0).powf(2.2)
+}
+
+/// The weapon parts drawn in place of `doc`'s own mesh, each vertex in the colour of the layer of
+/// its part's material that it names; `None` where no part is drawn. A part `layers` has no row
+/// for is drawn as [`part_meshes`] draws it.
+pub(crate) fn layered_parts(
+    state: &AppState,
+    doc: &crate::state::Document,
+    layers: &dyn Fn(&str) -> Option<Layers>,
+) -> Option<Vec<MeshUpload>> {
+    let parts = parts_drawn(state, doc)?;
+    let lod = state.preview_scene.lod;
+    let srgb = |key: u64| srgb_key(state, doc.id, key);
+    let meshes = parts.iter().flat_map(|part| {
+        let drawable = drawable_of(&part.resource, None);
+        let stated = drawable.and_then(|d| layers(model_name(&d.name)));
+        let (Some(drawable), Some(stated)) = (drawable, stated) else {
+            return part_meshes(part, lod, None, &srgb);
+        };
+        let mut meshes = part_meshes(part, lod, None, &srgb);
+        let stated_layers = layer_colours(drawable, lod);
+        for (mesh, colours) in meshes.iter_mut().zip(stated_layers) {
+            let named = colours.filter(|_| stated.per_vertex);
+            for (at, vertex) in mesh.vertices.iter_mut().enumerate() {
+                let layer = named
+                    .and_then(|values| values.get(at))
+                    .map_or(0, |v| layer_of(*v));
+                let [r, g, b] = stated.colours[layer];
+                vertex.colour = [linear(r), linear(g), linear(b), 1.0];
+            }
+            mesh.texture_name = None;
+            mesh.bump = false;
+        }
+        meshes
+    });
+    Some(meshes.collect())
+}
+
 /// The parts drawn in place of `doc`'s own mesh: those kept for a weapon, while the row's box is ticked.
 pub(crate) fn parts_drawn(
     state: &AppState,

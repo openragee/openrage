@@ -60,6 +60,7 @@ members = [
 
     # Build-time programs.
     "crates/tools/or-cli",
+    "crates/tools/or-loader",
     "crates/tools/or-shader-front",
     "crates/tools/or-shader-tool",
     # Repository tasks, with no workspace dependency of their own.

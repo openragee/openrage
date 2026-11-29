@@ -3316,6 +3316,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "or-loader"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "or-maps"
 version = "0.1.0"
 dependencies = [

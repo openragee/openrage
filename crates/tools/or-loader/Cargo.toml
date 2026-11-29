@@ -1,0 +1,29 @@
+[package]
+name = "or-loader"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The OpenRage mod loader: a winmm proxy that rides into the engine's process beside victory.exe, patches the GTA VI packfile device's open-by-name slot, and serves loose mods from the build's mods folder"
+
+[[bin]]
+name = "openrage-loader"
+path = "src/main.rs"
+
+[lib]
+name = "or_loader"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+] }

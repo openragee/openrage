@@ -50,6 +50,7 @@ mod gta6_meta_names;
 mod gta6_mission;
 mod gta6_mod;
 mod gta6_model;
+mod gta6_mods;
 mod gta6_motion_detail;
 mod gta6_name_pool;
 mod gta6_name_sources;
@@ -364,6 +365,7 @@ pub fn run(args: &[String]) -> ExitCode {
         "gta6" if rest.first().is_some_and(|w| w == "refs") => {
             with_cli_tracing_at("warn", || gta6_refs::run(&rest[1..]))
         }
+        "mod" => with_cli_tracing(|| gta6_mods::run(rest)),
         "keys" => with_cli_tracing(|| gta6_keys::run(rest)),
         "hashes" => with_cli_tracing_at("warn", || gta6_hashes::run(rest)),
         "gta6-mission" => gta6_mission::run(rest),
@@ -488,6 +490,10 @@ fn print_usage() {
     );
     eprintln!(
         "  gta6 text  GTA VI text tables: find a key or words in every language of an install; set, add or remove a key"
+    );
+    eprintln!(
+        "  mod        The mods folder of a GTA VI build: list its mods, apply them as patched \
+         copies in place or to a folder, revert"
     );
     eprintln!(
         "  gta6-mission  The mission state tables in an inflated body of a GTA VI script archive"

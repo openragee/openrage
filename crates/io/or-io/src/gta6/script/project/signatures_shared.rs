@@ -19,6 +19,8 @@ pub(super) struct Shared {
     roots: BTreeMap<FunctionKey, FunctionKey>,
     /// The functions a call may reach without naming them: through a slot, or through a reference taken to them.
     blind: BTreeSet<FunctionKey>,
+    /// Of those, the ones some way into which no call shows: a reference taken to them, code no part read, or a slot no line keeps.
+    opaque: BTreeSet<FunctionKey>,
     /// How the result of each function is read, over every call that names it and every function that hands it on.
     uses: BTreeMap<FunctionKey, Usage>,
     /// How the result of each line of a slot is read, by the least function of the line: over every call that names a function of it, and every call through the slot.
@@ -72,6 +74,10 @@ impl Shared {
         opaque.extend(project.unseen.iter().filter(|key| key.at() != ANY));
         let reached = project.signatures.keys().chain(project.calls.keys());
         opaque.extend(reached.filter(|key| anywhere.contains(&key.program())));
+        // ⚠ A function a compiled table holds in a slot that no line here keeps (a type two homes
+        // state has its slots left out, and an instance of another program's generic type holds
+        // that program's functions) is still run through the slot, by calls no table resolves.
+        opaque.extend(super::arguments::tabled(project).filter(|key| !roots.contains_key(key)));
         let mut blind: BTreeSet<FunctionKey> = members.into_iter().collect();
         blind.extend(opaque.iter().copied());
         let (mut reads, handing) = slot_reads(project, open, &roots, &opaque);
@@ -87,9 +93,20 @@ impl Shared {
             families,
             roots,
             blind,
+            opaque,
             uses,
             line_uses,
         }
+    }
+
+    /// Every function a virtual slot holds, with the least function of its line.
+    pub(super) fn roots(&self) -> &BTreeMap<FunctionKey, FunctionKey> {
+        &self.roots
+    }
+
+    /// The functions some way into which no call shows: a reference taken to them, code no part read, or a slot no line keeps.
+    pub(super) fn opaque(&self) -> &BTreeSet<FunctionKey> {
+        &self.opaque
     }
 
     /// The kind every call that may reach `key`, a function a slot holds, reads its result as, where each constant of `found` is a value of that kind: the calls that name a function of its line and the calls through the slot.
@@ -622,7 +639,7 @@ fn slot_reads(
 }
 
 /// The types each type is the base of.
-fn children(project: &Project) -> BTreeMap<TypeKey, Vec<TypeKey>> {
+pub(super) fn children(project: &Project) -> BTreeMap<TypeKey, Vec<TypeKey>> {
     let mut children: BTreeMap<TypeKey, Vec<TypeKey>> = BTreeMap::new();
     for (key, facts) in &project.types {
         if let Some(base) = facts.base {
@@ -635,7 +652,7 @@ fn children(project: &Project) -> BTreeMap<TypeKey, Vec<TypeKey>> {
 /// The functions the types under the class `ty` hold in `slot`, where neither `ty` nor a base of it holds one there: what a call through its empty slot may reach.
 // ⚠ Never for an interface, which states no base: its slots are numbered apart from the tables of
 // the types that implement it. Each type is visited once, so a ring of bases ends.
-fn below(
+pub(super) fn below(
     project: &Project,
     children: &BTreeMap<TypeKey, Vec<TypeKey>>,
     ty: TypeKey,

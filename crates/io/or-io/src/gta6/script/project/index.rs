@@ -292,12 +292,17 @@ fn told(
             .iter()
             .map(|import| import.program)
             .collect();
-        let (functions, calls) = match named {
-            Some(named) => (Some(named.functions), Some((named.slots, named.natives))),
-            None => (None, None),
+        let (functions, calls, through) = match named {
+            Some(named) => (
+                Some(named.functions),
+                Some((named.slots, named.natives)),
+                named.through,
+            ),
+            None => (None, None, BTreeSet::new()),
         };
         signatures::unseen(project, program.program, &imported, functions);
         signatures::unseen_calls(project, calls);
+        signatures::unseen_through(project, through);
         outside::of_function(project, program, &tables.project, row, false);
         return;
     };
@@ -332,6 +337,8 @@ pub fn left_unread(project: &mut Project) {
 struct Named {
     functions: BTreeSet<FunctionKey>,
     slots: BTreeSet<u32>,
+    /// The same slots, each with the type it is called through or taken of.
+    through: BTreeSet<(Option<TypeKey>, u32)>,
     natives: BTreeSet<u64>,
 }
 
@@ -343,23 +350,26 @@ fn named_by(program: &Program, tables: &Project, row: &FunctionRow) -> Option<Na
         named
             .functions
             .extend(signatures::key_of(program.program, callee));
-        if let Callee::Virtual { slot, .. } = callee {
+        if let Callee::Virtual { ty, slot, .. } = callee {
             named.slots.insert(*slot);
+            named.through.insert((TypeKey::of_name(ty), *slot));
         }
         named.natives.extend(signatures::native_key(callee));
     };
     for op in insns.iter().flat_map(|insn| &insn.ops) {
         match op {
             Op::Call { callee, .. } | Op::Unsized { callee, .. } => callee_of(&mut named, callee),
-            Op::VirtualFunctionRef { slot, .. } => {
+            Op::VirtualFunctionRef { ty, slot } => {
                 named.slots.insert(*slot);
+                named.through.insert((TypeKey::of(ty), *slot));
             }
             Op::Push { e, .. } => e.walk(&mut |e| match e {
                 Expr::FunctionRef { program, at } => {
                     named.functions.insert(FunctionKey::new(*program, *at));
                 }
-                Expr::VirtualFunctionRef { slot, .. } => {
+                Expr::VirtualFunctionRef { ty, slot, .. } => {
                     named.slots.insert(*slot);
+                    named.through.insert((TypeKey::of(ty), *slot));
                 }
                 _ => {}
             }),
@@ -423,11 +433,14 @@ pub fn merge(parts: Vec<Project>) -> Project {
     types::settle_implemented(&mut project);
     passes::classes::settle(&mut project);
     settle_cells(&mut project);
+    // ⚠ What reaches a type outside its home is read off every table as it is settled.
+    outside::settle(&mut project);
     // Once the members are: a receiver is of its member's type. A read of the code with the
     // project then sees each cell so typed, and `refine` types the rest by the fields it settles.
+    // After `outside`: a line of slots is typed only where every program of it was read whole.
     signatures::by_calls_before_fields(&mut project);
-    // ⚠ Last: what reaches a type outside its home is read off every table as it is settled.
-    outside::settle(&mut project);
+    // Last: a parameter typed may hold a type another program now reads it as.
+    outside::close(&mut project);
     project
 }
 

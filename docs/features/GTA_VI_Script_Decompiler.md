@@ -106,8 +106,13 @@ was.
   null, is of the nearest type they all are: an object made, a cast, the receiver of a member,
   a parameter passed on, a result or a field the project types. The project settles these in
   rounds, a parameter typed in one typing what it is passed on to in the next, and leaves
-  untyped a function a slot holds, one a reference is taken of, one code no part read may call,
-  and any cell an argument of unstated cells may fill. A
+  untyped a function a reference is taken of, one code no part read may call, any cell an
+  argument of unstated cells may fill, and every function of a program read from a listing,
+  which states no type table. The functions a slot holds down a line of script classes under
+  the runtime's object type take one type a cell, from every call through the slot and every
+  call by name of any of them, and stay untyped where the runtime may call the slot itself (one
+  of its object type's, one of its own interfaces', a class of its own above them), where a
+  delegate of the slot is taken, or where a program of the line was not read whole. A
   constant of no proved kind whose bits are those of a round float keeps its bits and has the
   float written beside it as a comment, `0x3F800000 /* 1.0f */`: the bits alone prove no kind.
   `floats` writes such a constant as the float itself, `35.0f` or `0.3f`, where it is assigned,

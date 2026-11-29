@@ -7,7 +7,8 @@
 //! ⚠ A click is answered on a thread of its own, started by the click, against the selection
 //! the viewer held then: a later poll takes the answer, and tells the viewer what the bridge tints.
 
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use or_renderer::FlyCamera;
@@ -17,7 +18,8 @@ use or_world::sentence;
 use or_world::slots::OptionKind;
 
 use super::{Picking, Reason, Standing, Unread, Waiting, WorldFeed, WorldKey, WorldSession};
-use crate::state::gta6_world::worldview::stream::pick::{Found, PickError, Tinted};
+use crate::state::gta6_world::worldview::stream::pick::{restated, Found, PickError, Tinted};
+use crate::state::gta6_world::worldview::stream::LaidBody;
 use crate::state::gta6_world::worldview::{viewer, Viewer};
 use crate::state::rpf9_scan::{body_path, View};
 
@@ -39,6 +41,12 @@ pub struct Gta6Session {
     /// A click was asked and is not answered yet.
     open: bool,
     answer: Arc<Mutex<Option<(u64, Answer)>>>,
+    /// The documents whose maps are drawn as their trees place them: the path, the map's name and the revision drawn.
+    laid: Vec<(PathBuf, u32, u64)>,
+    /// Each of those maps as its archive holds it, read once.
+    bases: HashMap<u32, LaidBody>,
+    /// How many times the viewer had started its world again when the maps were last laid: a world started again holds none of them.
+    restarts: u32,
 }
 
 impl Gta6Session {
@@ -57,6 +65,9 @@ impl Gta6Session {
             asked: 0,
             open: false,
             answer: Arc::default(),
+            laid: Vec::new(),
+            bases: HashMap::new(),
+            restarts: 0,
         }
     }
 
@@ -92,11 +103,20 @@ fn answered(answer: &Mutex<Option<(u64, Answer)>>, asked: u64, met: Answer) {
     }
 }
 
-/// What a GTA VI world states it has: a height of the ground, from the install's height map, and a name for what a click meets.
+/// The archive and the offset of the body a path [`body_path`] made names, by the path alone.
+// ⚠ Not `scanned_body`, which reads the archive's head: the index says whether a map's body lies there.
+fn body_of(path: &Path) -> Option<(&Path, u64)> {
+    let stem = path.file_stem()?.to_str()?;
+    let offset = u64::from_str_radix(stem.strip_prefix("0x")?, 16).ok()?;
+    Some((path.parent()?, offset))
+}
+
+/// What a GTA VI world states it has: a height of the ground, from the install's height map, a name for what a click meets, and edits of what is picked, which its map's document holds.
 // ⚠ Stated here, in the app's shell: GTA VI's world has no title behind the contract to state it.
 pub const CAPS: WorldCaps = WorldCaps::none()
     .with(Capability::Ground)
-    .with(Capability::Pick);
+    .with(Capability::Pick)
+    .with(Capability::Edits);
 
 impl WorldSession for Gta6Session {
     fn key(&self) -> &WorldKey {
@@ -110,6 +130,11 @@ impl WorldSession for Gta6Session {
         viewer.poll();
         // ⚠ After the open: a viewer opened on another install is made anew, with nothing picked.
         viewer.picked = self.tinted;
+        // ⚠ A world started again draws each map as its archive has it: every document is laid afresh.
+        if viewer.world_restarts != self.restarts {
+            self.restarts = viewer.world_restarts;
+            self.laid.iter_mut().for_each(|laid| laid.2 = u64::MAX);
+        }
     }
 
     fn standing(&self) -> Standing {
@@ -195,6 +220,84 @@ impl WorldSession for Gta6Session {
 
     fn pick_pending(&self) -> bool {
         self.open
+    }
+
+    fn laid_documents(&self) -> Vec<(PathBuf, u64)> {
+        let each = self.laid.iter();
+        each.map(|(path, _, revision)| (path.clone(), *revision))
+            .collect()
+    }
+
+    fn lay_document(
+        &mut self,
+        path: &Path,
+        tree: Option<(u64, &or_io::meta::MetaInstance)>,
+    ) -> Result<(), String> {
+        let was = self.laid.iter().position(|(laid, ..)| laid == path);
+        let was = was.map(|at| self.laid.swap_remove(at).1);
+        let no_map = || tr!("The world holds no map of this document").to_string();
+        let mut viewer = (self.viewer)();
+        let world = viewer.world().ok_or_else(no_map)?;
+        let bodies = world.bodies();
+        let name = match (body_of(path), was) {
+            (_, Some(name)) => name,
+            (Some((archive, offset)), None) => {
+                bodies.named_at(archive, offset).ok_or_else(no_map)?
+            }
+            (None, None) => return Err(no_map()),
+        };
+        let mut drawn = Ok(());
+        let stands = match tree {
+            Some((revision, tree)) => {
+                // ⚠ Counted as drawn whatever comes of it: a tree that cannot be drawn is not tried again each frame.
+                self.laid.push((path.to_path_buf(), name, revision));
+                let base = match self.bases.entry(name) {
+                    std::collections::hash_map::Entry::Occupied(read) => read.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(slot) => {
+                        slot.insert(bodies.read_install(name).map_err(|e| e.to_string())?)
+                    }
+                };
+                match or_world_gta6::edit::over(&base.map, tree) {
+                    Some(map) => {
+                        world.lay(LaidBody {
+                            map: map.clone(),
+                            sections: base.sections.clone(),
+                        });
+                        Some(map)
+                    }
+                    None => {
+                        world.unlay(name);
+                        drawn = Err(tr!("An entity was added to or taken out of this map, which the World screen does not draw yet: it draws the map as the build has it").to_string());
+                        Some(base.map.clone())
+                    }
+                }
+            }
+            None => {
+                world.unlay(name);
+                self.bases.remove(&name).map(|base| base.map)
+            }
+        };
+        // What is picked of that map is said again as it stands now, or let go where the map no longer holds it.
+        let picked = (self.picking.picked().cloned()).zip(self.tinted.zip(self.body.clone()));
+        if let (Some(map), Some((picked, (tinted, body)))) = (stands, picked) {
+            if tinted.node.0 == name {
+                let found = Found {
+                    picked,
+                    body,
+                    tinted,
+                };
+                (self.picking, self.tinted, self.body) = match restated(&found, &map) {
+                    Some(found) => (
+                        Picking::Picked(Arc::new(found.picked)),
+                        Some(found.tinted),
+                        Some(found.body),
+                    ),
+                    None => (Picking::Nothing, None, None),
+                };
+                viewer.picked = self.tinted;
+            }
+        }
+        drawn
     }
 
     fn picked_document(&self) -> Option<(PathBuf, usize)> {

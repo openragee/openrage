@@ -238,7 +238,9 @@ fn a_session_states_the_capabilities_of_the_world_its_title_opened() {
         options: Vec::new(),
     });
     assert_eq!(gta6.caps(), gta6::CAPS);
-    assert!(gta6.caps().has(Capability::Ground) && !gta6.caps().has(Capability::Edits));
+    // It is edited, through the documents of its maps, and states no base to compare an edit with.
+    assert!(gta6.caps().has(Capability::Ground) && gta6.caps().has(Capability::Edits));
+    assert!(!gta6.caps().has(Capability::Base));
     assert_ne!(gta6.caps(), session.caps());
     assert!(gta6.feed().is_none() && gta6.option_kinds().is_empty());
 }

@@ -127,6 +127,7 @@ pub(in crate::state) use workspace_memory::remembered as remembered_workspace;
 #[cfg(test)]
 pub use world_add::COPY_ASIDE;
 pub use world_add::{Suggested, WorldAdd};
+pub(crate) use world_edit::WorldChange;
 pub use world_edit::{pose_of_picked, NoWorldEdit, TypedPose};
 
 /// How long a scan stays good while the Project workspace is on screen.

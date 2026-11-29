@@ -312,13 +312,14 @@ pub(super) enum Asked {
 }
 
 /// The Selection section: what is picked with its buttons, or why nothing is; `edits` is why it cannot be changed, for a world that states an edit store.
-fn selection(
+pub(super) fn selection(
     ui: &mut egui::Ui,
     picking: &Picking,
     edits: Option<Option<&NoWorldEdit>>,
     typed: &mut Option<Typed>,
     tool: Mode,
     keys: &ViewKeys,
+    no_delete: Option<&str>,
 ) -> Option<Asked> {
     ui.strong(tr!("Selection"));
     let picked = match picking {
@@ -375,13 +376,13 @@ fn selection(
         }
     });
     if let Some(refused) = edits {
-        asked = change(ui, picked, refused, typed, tool, &keys.tools).or(asked);
+        asked = change(ui, picked, refused, typed, tool, &keys.tools, no_delete).or(asked);
     }
     asked
 }
 
 /// The command of the World view a key pressed this frame is bound to.
-fn world_command(ui: &egui::Ui, prefs: &crate::state::Prefs) -> Option<Action> {
+pub(super) fn world_command(ui: &egui::Ui, prefs: &crate::state::Prefs) -> Option<Action> {
     ui.input(|i| {
         (i.events.iter()).find_map(|event| {
             crate::ui::shortcuts::action_for_event(commands::Place::World, event, prefs)
@@ -688,7 +689,8 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                     });
                 }
                 Section::Selection => {
-                    asked = selection(ui, &picking, edits, &mut fields.typed, tool, &keys);
+                    asked =
+                        selection(ui, &picking, edits, &mut fields.typed, tool, &keys, None);
                     if edits.is_some() {
                         let adding = &mut state.workbench.maps.world_add;
                         let picked = picking.picked().is_some();
@@ -810,28 +812,15 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
             false
         }
         Some(Asked::Look) => true,
-        Some(Asked::Move(to)) => {
-            state.move_world_selection(to);
-            false
-        }
-        Some(Asked::Turn(to, turned)) => {
-            state.turn_world_selection(to, turned);
-            false
-        }
-        Some(Asked::Scale(across, up)) => {
-            state.scale_world_selection(across, up);
-            false
-        }
-        Some(Asked::Typed(typed)) => {
-            state.place_world_selection(typed);
-            false
-        }
-        Some(Asked::Tool(mode)) => {
-            state.workbench.maps.world_tool.mode = mode;
-            false
-        }
-        Some(Asked::Delete) => {
-            state.delete_world_selection();
+        Some(
+            asked @ (Asked::Move(_)
+            | Asked::Turn(..)
+            | Asked::Scale(..)
+            | Asked::Typed(_)
+            | Asked::Tool(_)
+            | Asked::Delete),
+        ) => {
+            super::world_viewer_change::done(state, &asked);
             false
         }
         Some(Asked::Add(model)) => {
@@ -872,7 +861,7 @@ pub(super) fn selection_alone(ui: &mut egui::Ui, picking: &Picking) -> Option<As
         let_go: Some(crate::ui::shortcuts::key_label(egui::Key::Escape).to_owned()),
         ..ViewKeys::default()
     };
-    selection(ui, picking, None, &mut None, Mode::default(), &keys)
+    selection(ui, picking, None, &mut None, Mode::default(), &keys, None)
 }
 
 /// What a selection holds that is not drawn, a line a kind; none where everything is.

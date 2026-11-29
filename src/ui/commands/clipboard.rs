@@ -56,7 +56,7 @@ fn can_delete(state: &AppState, target: &Target) -> Result<(), &'static str> {
             "Several rows cannot be deleted at once yet: select one"
         )),
         Target::Garments(garments) => super::wardrobe::can_remove_garments(state, garments),
-        Target::WorldObject => super::world::selected(state),
+        Target::WorldObject => super::world::deletes(state),
         _ => chosen(state, target),
     }
 }

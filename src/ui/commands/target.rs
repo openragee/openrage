@@ -158,6 +158,10 @@ pub fn selection_or_folder_opened(state: &AppState) -> Result<Target, &'static s
 
 /// The document the focused panel shows, which Undo, Redo and the History panel act on: a pinned inspector's, the archive or folder Files shows, else the active one; the History panel, focused itself, follows the panel it took focus from.
 pub fn focused_document(state: &AppState) -> Option<DocumentId> {
+    // The World screen of a GTA VI build changes the documents of its maps, behind the screen: its Undo is the one last changed.
+    if let Some(doc) = state.world_edited_document() {
+        return Some(doc);
+    }
     let (docks, ws) = (&state.workspace_docks, state.active_workspace);
     let panel = match docks.focused(ws) {
         Some(ids::HISTORY) => docks.focused_before(ws),

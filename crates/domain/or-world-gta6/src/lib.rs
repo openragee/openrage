@@ -3,6 +3,7 @@
 //! interiors and occluders, a model's material record, and the law and variables of its lights.
 
 pub mod ambient;
+pub mod edit;
 pub mod index;
 pub mod interior;
 pub mod interior_rooms;

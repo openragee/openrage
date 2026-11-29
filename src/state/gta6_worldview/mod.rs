@@ -18,6 +18,9 @@ use or_world_gta6::streaming_rules::FOCUS_JUMP_DISTANCE;
 use crate::state::jobs::{JobKind, Outcome, RunningJob, Then};
 use crate::ui::panels::log::grouped;
 
+#[cfg(test)]
+#[path = "edit_tests.rs"]
+mod edit;
 #[path = "stream_grass.rs"]
 mod grass;
 #[path = "index_shell.rs"]
@@ -712,6 +715,11 @@ impl Viewer {
     /// Hold `shape`, the triangles of `model`, for as long as the device holds the model.
     pub fn hold_shape(&mut self, model: ModelRef, shape: Arc<Shape>) {
         self.shapes.insert(model, shape);
+    }
+
+    /// The world its thread streams, once one is open.
+    pub fn world(&self) -> Option<&World> {
+        self.world.as_ref()
     }
 
     /// What a click is answered from, as the viewer stands now; `None` with no world.

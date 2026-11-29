@@ -21,16 +21,16 @@ use crate::state::world_session::gta6::Gta6Session;
 use crate::state::world_session::{ray_through, Picking, WorldKey, WorldSession};
 use crate::ui::panels::world_viewer_plain::selection_lines;
 
-const TREE: u64 = 100;
-const LAMP: u64 = 200;
+pub(super) const TREE: u64 = 100;
+pub(super) const LAMP: u64 = 200;
 /// The map the world holds, by name, and where its body lies in the made-up archive.
-const MAP: u32 = 55;
-const OFFSET: u64 = 0x4_2000;
+pub(super) const MAP: u32 = 55;
+pub(super) const OFFSET: u64 = 0x4_2000;
 /// The width of the view over its height.
-const ASPECT: f32 = 16.0 / 9.0;
+pub(super) const ASPECT: f32 = 16.0 / 9.0;
 /// Where the tree and the lamp stand: ahead of a camera at the origin that looks along +Y, the lamp to its right.
-const TREE_AT: [f32; 3] = [0.0, 20.0, 0.0];
-const LAMP_AT: [f32; 3] = [6.0, 20.0, 0.0];
+pub(super) const TREE_AT: [f32; 3] = [0.0, 20.0, 0.0];
+pub(super) const LAMP_AT: [f32; 3] = [6.0, 20.0, 0.0];
 
 /// The viewer the session of these tests is a shell over, in place of the one of the process.
 fn made_up_viewer() -> MutexGuard<'static, Viewer> {
@@ -56,7 +56,7 @@ fn entity(word: u64, at: [f32; 3]) -> StreamEntity {
     }
 }
 
-fn made_up_map() -> StreamMap {
+pub(super) fn made_up_map() -> StreamMap {
     let boxed = |half: f32| Aabb {
         min: [-half; 3],
         max: [half; 3],
@@ -78,7 +78,7 @@ fn made_up_map() -> StreamMap {
 }
 
 /// A box a metre a side about its model's origin, as the one level of a model.
-fn cube() -> Arc<Shape> {
+pub(super) fn cube() -> Arc<Shape> {
     let corners = (0..8).map(|k| {
         let side = |bit: u32| if k >> bit & 1 == 1 { 0.5 } else { -0.5 };
         Vec3::new(side(0), side(1), side(2))
@@ -99,7 +99,7 @@ fn cube() -> Arc<Shape> {
     Arc::new(Shape { lods: vec![lod] })
 }
 
-fn camera() -> FlyCamera {
+pub(super) fn camera() -> FlyCamera {
     FlyCamera {
         position: Vec3::ZERO,
         yaw: 0.0,
@@ -109,7 +109,7 @@ fn camera() -> FlyCamera {
 }
 
 /// Where `at` is drawn in the view of `camera`, across and down, each from 0 to 1.
-fn pixel_of(camera: &FlyCamera, at: [f32; 3]) -> (f32, f32) {
+pub(super) fn pixel_of(camera: &FlyCamera, at: [f32; 3]) -> (f32, f32) {
     let drawn = camera.view_proj(ASPECT).project_point3(Vec3::from(at));
     ((drawn.x + 1.0) / 2.0, (1.0 - drawn.y) / 2.0)
 }

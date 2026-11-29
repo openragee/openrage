@@ -19181,3 +19181,24 @@ msgstr "월드가 요청받은 내용을 명시하지 않습니다"
 
 msgid "The opening was cancelled"
 msgstr "열기가 취소되었습니다"
+
+msgid "The World screen takes no entity of a GTA VI map out yet: Open in the Map screen removes it there, with the maps that name its map renumbered"
+msgstr "월드 화면은 아직 GTA VI 맵에서 엔티티를 빼지 않습니다. 맵 화면에서 열기를 사용하면 거기서 빼고, 그 맵을 가리키는 맵들의 번호를 다시 매깁니다"
+
+msgid "The world holds no map of this document"
+msgstr "월드에 이 문서의 맵이 없습니다"
+
+msgid "An entity was added to or taken out of this map, which the World screen does not draw yet: it draws the map as the build has it"
+msgstr "이 맵에 엔티티가 추가되었거나 빠졌는데, 월드 화면은 아직 이를 그리지 않습니다. 빌드에 있는 그대로 맵을 그립니다"
+
+msgid "The world names what is selected by no body of an archive"
+msgstr "월드가 선택한 것을 아카이브의 어떤 본문으로도 가리키지 않습니다"
+
+msgid "An instance of a list of props or of grass has no record of its own, so the World screen does not move it"
+msgstr "소품 또는 풀 목록의 인스턴스에는 자체 레코드가 없으므로 월드 화면에서 옮기지 않습니다"
+
+msgid "What an interior draws is placed by the entity that places the interior, which the World screen does not move yet: Open in the Map screen moves it there"
+msgstr "인테리어가 그리는 것은 그 인테리어를 배치하는 엔티티가 배치하며, 월드 화면은 아직 이를 옮기지 않습니다. 맵 화면에서 열기를 사용하면 거기서 옮깁니다"
+
+msgid "A change made here is a step of its map's document, opened behind this screen, which Undo takes back. Saving that document into a copy of its archive writes a patched copy where the changed body fits its place, else a rebuilt archive, which the game refuses because only its maker can sign the table; Save As writes the body as a file of its own. The build's own files are never written"
+msgstr "여기서 한 변경은 이 화면 뒤에서 열리는 해당 맵 문서의 한 단계이며, 실행 취소로 되돌립니다. 그 문서를 아카이브의 사본에 저장하면 변경된 본문이 제자리에 들어맞을 때는 패치된 사본을, 그렇지 않으면 다시 만든 아카이브를 씁니다. 다시 만든 아카이브는 제작자만 테이블에 서명할 수 있어 게임이 거부합니다. 다른 이름으로 저장은 본문을 별도의 파일로 씁니다. 빌드 자체의 파일에는 절대 쓰지 않습니다"

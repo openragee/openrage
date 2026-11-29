@@ -24,7 +24,7 @@ fn get(tree: &MetaInstance, member: u32) -> Option<[f32; 3]> {
 }
 
 /// The `entitiesExtents` and `streamingExtents` a map's tree holds; `None` where it lacks one.
-pub(super) fn extents_of(tree: &MetaInstance) -> Option<(Aabb, Aabb)> {
+pub fn extents_of(tree: &MetaInstance) -> Option<(Aabb, Aabb)> {
     let entities = Aabb {
         min: get(tree, ENTITIES_MIN)?,
         max: get(tree, ENTITIES_MAX)?,
@@ -39,7 +39,7 @@ pub(super) fn extents_of(tree: &MetaInstance) -> Option<(Aabb, Aabb)> {
 /// The root members that change, with their values, for `entities` and `streaming` to hold `e`
 /// of archetype `a` placed at `pose`, and whether one grew to hold the position only because the
 /// archetype's box or the stream distance is not known.
-pub(super) fn grown(
+pub fn grown(
     (entities, streaming): (Aabb, Aabb),
     e: &Entity,
     a: Option<&Archetype>,

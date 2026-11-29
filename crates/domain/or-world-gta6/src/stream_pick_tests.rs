@@ -11,7 +11,7 @@ use or_world::streaming::{Level, View};
 use super::*;
 use crate::index::tests_support::index_with;
 use crate::index::MapRow;
-use crate::stream::{Chunk, Instance, Streamer, Swap};
+use crate::stream::{Chunk, Instance, LaidBody, Streamer, Swap};
 
 const TREE: u64 = 100;
 const LAMP: u64 = 200;
@@ -496,4 +496,73 @@ fn what_another_node_places_exactly_where_the_picked_stands_is_named_as_its_twin
     );
     let twins: Vec<u32> = found.picked.twins.iter().map(|twin| twin.place).collect();
     assert_eq!(twins, [1]);
+}
+
+#[test]
+fn a_map_an_edit_holds_is_drawn_and_named_as_the_edit_stands_it_and_as_its_archive_has_it_once_let_go(
+) {
+    let index = index();
+    let mut streamer = Streamer::new(Arc::clone(&index));
+    let view = View::at(Vec3::ZERO, 1.0);
+    streamer.stream(&view);
+    assert!(streamer.insert(MAP, super::super::read_map(&index, &made_up())));
+    let bodies = Bodies::made_up(Arc::clone(&index), vec![made_up()]).over(streamer.laid.clone());
+    let (up, stood) = ([0.0, 20.0, 10.0], [0.0, 1.0, 0.0]);
+    let meets = |streamer: &mut Streamer, to: [f32; 3]| {
+        let selected = streamer.select(&view, &|_| Some(true));
+        let shapes = shapes(&selected);
+        pick(&ray(to), &selected, &shapes, &|_| true, &bodies, &none).expect("named")
+    };
+    let read = meets(&mut streamer, stood).expect("the tree stands where its archive has it");
+    assert_eq!(
+        meets(&mut streamer, up),
+        None,
+        "and nothing stands above it"
+    );
+
+    // The tree stood ten metres up by an edit: the map is read again from what the edit holds.
+    let mut moved = made_up();
+    moved.entities[0].position = up;
+    streamer.laid.put(
+        MAP,
+        Some(LaidBody {
+            map: moved.clone(),
+            sections: None,
+        }),
+    );
+    assert!(streamer.relay(MAP), "what draws changed");
+    let found = meets(&mut streamer, up).expect("the tree is drawn where the edit stands it");
+    assert_eq!(found.picked.position, Vec3::from(up));
+    assert_eq!(
+        (found.picked.name.place, found.picked.name.archetype),
+        (0, TREE)
+    );
+    let behind = meets(&mut streamer, stood).expect("the far tree, along the same ray");
+    assert_eq!(behind.picked.name.place, 1, "and no longer where it stood");
+    // What was picked before the edit is said again as the edit stands it, tinted by its new rows.
+    let again = restated(&read, &moved).expect("the map still holds it");
+    assert_eq!(again.picked.position, Vec3::from(up));
+    assert_eq!(again.tinted.rows, found.tinted.rows);
+    assert_eq!(again.picked.sphere, found.picked.sphere);
+
+    // Taken out by an edit, it is gone, and what was picked names nothing the map holds.
+    let mut without = made_up();
+    without.entities.drain(..2);
+    let there_now = without.entities[0].archetype_word;
+    streamer.laid.put(
+        MAP,
+        Some(LaidBody {
+            map: without.clone(),
+            sections: None,
+        }),
+    );
+    assert!(streamer.relay(MAP));
+    assert_eq!(meets(&mut streamer, up), None);
+    assert_eq!(meets(&mut streamer, stood), None);
+    assert_eq!(there_now, ROOM, "another archetype stands at its place now");
+    assert_eq!(restated(&read, &without), None);
+
+    // Let go, the map is read from its archive again: a made-up archive holds none, so the test gives the streamer what it read.
+    streamer.laid.put(MAP, None);
+    assert_eq!(bodies.read(MAP).expect("read"), made_up());
 }

@@ -104,6 +104,7 @@ pub(super) fn change(
     typed: &mut Option<Typed>,
     tool: Mode,
     tool_keys: &str,
+    no_delete: Option<&str>,
 ) -> Option<Asked> {
     let read = Typed::read(picked);
     // What is selected is another thing, or stands elsewhere than when the fields were read: an edit or an Undo moved it.
@@ -152,9 +153,15 @@ pub(super) fn change(
             &["XY", "Z"],
             0.01,
         );
-        let delete = ui.button(tr!("Delete")).on_hover_text(tr!(
-            "Takes the object out of its map in the project, with the far models that stood for it alone, as one step of Undo"
-        ));
+        let delete = ui
+            .add_enabled(no_delete.is_none(), egui::Button::new(tr!("Delete")))
+            .on_hover_text(tr!(
+                "Takes the object out of its map in the project, with the far models that stood for it alone, as one step of Undo"
+            ));
+        let delete = match no_delete {
+            Some(why) => delete.on_disabled_hover_text(why),
+            None => delete,
+        };
         if delete.clicked() {
             asked = Some(Asked::Delete);
         }
@@ -183,6 +190,20 @@ pub(super) fn change(
         None => {}
     }
     asked
+}
+
+/// Do what the fields and the tools of [`change`] asked of what is picked; `false` for anything else asked of the section.
+pub(super) fn done(state: &mut crate::state::AppState, asked: &Asked) -> bool {
+    match asked {
+        Asked::Move(to) => state.move_world_selection(*to),
+        Asked::Turn(to, turned) => state.turn_world_selection(*to, *turned),
+        Asked::Scale(across, up) => state.scale_world_selection(*across, *up),
+        Asked::Typed(typed) => state.place_world_selection(*typed),
+        Asked::Tool(mode) => state.workbench.maps.world_tool.mode = *mode,
+        Asked::Delete => state.delete_world_selection(),
+        _ => return false,
+    }
+    true
 }
 
 #[cfg(test)]

@@ -2704,7 +2704,8 @@ and opens the next.
 | `src/state/world_session.rs` | `WorldSession`, what the screen and the panel ask (where it stands, its capabilities, its title's options, its camera and hour, what is waited for, what could not be read with its reason), and `WorldFeed`, what the bridge takes and tells back: the last selection, models and textures as plain data, the look's frame values, where a model stands on the device |
 | `src/state/world_session/driven.rs` | `DrivenSession`: a title of `or_worlds` opens the install, the core's `Driver` streams and selects on the session's thread, and maps, models and textures are read in three of the core's `Pool`s; an interior is read on that thread. Nothing is read on the thread that draws |
 | `src/state/world_session/mesh.rs` | a core `Model`, the game's vertex bytes with their layout, decoded on a reader to the vertices the plain pass draws, and to the `Shape` a pick tests |
-| `src/state/world_session/gta6.rs` | `Gta6Session`, a shell over GTA VI's viewer that hands the bridge no feed, answers a click on a thread of its own and states `Capability::Pick` |
+| `src/state/world_session/gta6.rs` | `Gta6Session`, a shell over GTA VI's viewer that hands the bridge no feed, answers a click on a thread of its own, draws a map as its document's tree places it (`lay_document`) and states `Capability::Pick` and `Capability::Edits` |
+| `src/state/gta6_world_edit.rs` | the World screen's edits of a GTA VI build: `edit_gta6_world_selection` stands, turns or scales the entity picked in the document of its map, opened behind the screen, as one step of that document; `world_follows_the_documents` lays each such map over the world by its document's revision; `world_edited_document` is the document the screen's Undo steps |
 | `src/render/viewport/world_plain.rs` | the bridge's path for a feed: pages of the kind the GTA VI world's are, one material a colour map and bucket, instances culled by their spheres and laid a run a model and level, the sun, the ambient light, the exposure and the clear colour from the look (`lit_by`), the world's water as one mesh (`water_mesh`), and the look's sky, the far lights and what glows (`sky_of`, `point_of`, `glows`) |
 | `src/ui/panels/world_viewer_plain.rs` | the view and the panel of a fed world; `sections` lists what it shows from the capabilities, the options and where the world stands, and the Selection section holds the fields that move what is picked and the button that deletes it where the world states an edit store |
 | `src/state/workbench/world_edit.rs` | the World screen's edits: `move_world_selection`, `turn_world_selection` and `delete_world_selection` apply an envelope of GTA V's store over the session the Map workspace holds the project's maps in, keep the step in that workspace's Undo, record an import as a step of History, and hand the changed bodies to the world session |
@@ -2739,6 +2740,34 @@ and opens the next.
   the device shows is only the order they are drawn in. ⚠ A model the device let go is not drawn and
   is not met. ⚠ The position is copied through GTA V's script forms whatever the title: a title
   with script forms of its own would need a slot for them.
+- **GTA VI's first edit.** The session states `Capability::Edits` in the app's shell too, and
+  the edit goes through the tools GTA V's selection has: `selection` and `change` of the shared
+  panel files draw Move, Turn, Scale and a greyed Delete in GTA VI's panel
+  (`selection_drawn` with `Edits`), `world_viewer_change::done` applies what either panel asked,
+  and `world_viewer_gizmo` drives and paints the manipulator over GTA VI's view. What is
+  GTA V's alone is behind `AppState::world_is_of_documents`: `world_edit_refused` asks for no
+  project, `edit_world_selection` hands the change to `src/state/gta6_world_edit.rs`, and the
+  tool's target takes GTA VI's address as it is. The edit itself is the adapter's pure
+  placement, `crates/domain/or-world-gta6/src/edit.rs` (`placing`, `set`, `place`, `over`, with
+  the extents of `crates/domain/or-world-gta6/src/edit_extents.rs`), which the Map screen's move
+  and retype call through `place_map_entity` and `set_map_entity`: the document's tree takes the
+  values and the undo is the values it held. The world sees it through
+  `crates/domain/or-world-gta6/src/stream_laid.rs`: `World::lay` holds a map in `Laid`, which
+  the streamer's readers and `Bodies::read` read before the archive, and `Streamer::relay`
+  reads a loaded map again on the streamer's thread and swaps its nodes in the same turn, so
+  the far model never stands in. `Gta6Session::lay_document` makes that map from the body the
+  archive holds, read once, with `edit::over` of the document's tree, and says what is picked
+  again (`stream::pick::restated`). ⚠ A laid map keeps its archive's sections for its
+  interiors, so an interior's entity is refused. ⚠ A tree that gained or lost an entity is not
+  drawn. ⚠ Taking an entity out stays `or-cli`'s map entity edit over sections, which the Map
+  screen runs as a job: its tests stand on that crate's verbs, so it did not move into the
+  adapter. ⚠ A drag draws no shift of the picked instance: `shift_picked` is the seam's no-op
+  for this session. Held by
+  `a_placement_stands_the_entity_grows_the_extents_and_its_undo_gives_the_tree_back`,
+  `a_placement_refused_changes_nothing_of_the_tree`,
+  `a_map_an_edit_holds_is_drawn_and_named_as_the_edit_stands_it_and_as_its_archive_has_it_once_let_go`
+  and
+  `what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_and_put_back_by_undo`.
 - **GTA VI's pick.** GTA VI's world has no title behind the contract, so its session states
   `Capability::Pick` itself (`gta6::CAPS`) and answers a click without a `Driver`. The viewer
   keeps, for each model the device holds, the `Shape` its reader built with the model

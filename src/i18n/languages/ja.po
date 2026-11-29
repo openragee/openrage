@@ -19181,3 +19181,24 @@ msgstr "ワールドは求められた内容を示していません"
 
 msgid "The opening was cancelled"
 msgstr "開く処理はキャンセルされました"
+
+msgid "The World screen takes no entity of a GTA VI map out yet: Open in the Map screen removes it there, with the maps that name its map renumbered"
+msgstr "ワールド画面ではまだ GTA VI のマップからエンティティを取り除けません。「マップ画面で開く」を使うと、そこで取り除かれ、そのマップを名指すマップの番号も振り直されます"
+
+msgid "The world holds no map of this document"
+msgstr "このドキュメントのマップはワールドにありません"
+
+msgid "An entity was added to or taken out of this map, which the World screen does not draw yet: it draws the map as the build has it"
+msgstr "このマップにエンティティが追加されたか取り除かれましたが、ワールド画面はまだそれを描画しません。ビルドにあるとおりのマップを描画します"
+
+msgid "The world names what is selected by no body of an archive"
+msgstr "選択中のものはアーカイブのどのボディでも名指されていません"
+
+msgid "An instance of a list of props or of grass has no record of its own, so the World screen does not move it"
+msgstr "小道具や草のリストのインスタンスには固有のレコードがないため、ワールド画面では移動できません"
+
+msgid "What an interior draws is placed by the entity that places the interior, which the World screen does not move yet: Open in the Map screen moves it there"
+msgstr "インテリアが描画するものは、そのインテリアを配置するエンティティによって配置されますが、ワールド画面ではまだそれを移動できません。「マップ画面で開く」を使うとそこで移動できます"
+
+msgid "A change made here is a step of its map's document, opened behind this screen, which Undo takes back. Saving that document into a copy of its archive writes a patched copy where the changed body fits its place, else a rebuilt archive, which the game refuses because only its maker can sign the table; Save As writes the body as a file of its own. The build's own files are never written"
+msgstr "ここでの変更は、この画面の裏で開かれるそのマップのドキュメントの 1 ステップになり、「元に戻す」で取り消せます。そのドキュメントをアーカイブのコピーに保存すると、変更されたボディが元の場所に収まる場合はパッチ済みコピーが、収まらない場合は再構築されたアーカイブが書き出されます。再構築されたアーカイブは、テーブルに署名できるのが作成者だけなので、ゲームに拒否されます。「名前を付けて保存」はボディを単独のファイルとして書き出します。ビルド自体のファイルに書き込むことはありません"

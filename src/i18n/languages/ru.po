@@ -19368,3 +19368,24 @@ msgstr "Мир не содержит того, что у него запроше
 
 msgid "The opening was cancelled"
 msgstr "Открытие отменено"
+
+msgid "The World screen takes no entity of a GTA VI map out yet: Open in the Map screen removes it there, with the maps that name its map renumbered"
+msgstr "Экран «Мир» пока не удаляет сущности из карты GTA VI: «Открыть на экране «Карта»» удаляет её там, перенумеровывая карты, которые называют её карту"
+
+msgid "The world holds no map of this document"
+msgstr "В мире нет карты этого документа"
+
+msgid "An entity was added to or taken out of this map, which the World screen does not draw yet: it draws the map as the build has it"
+msgstr "В эту карту добавили сущность или убрали её из неё, а экран «Мир» этого пока не рисует: он рисует карту такой, какой она хранится в сборке"
+
+msgid "The world names what is selected by no body of an archive"
+msgstr "Мир не называет выбранное ни одним телом архива"
+
+msgid "An instance of a list of props or of grass has no record of its own, so the World screen does not move it"
+msgstr "У экземпляра списка объектов или травы нет собственной записи, поэтому экран «Мир» его не перемещает"
+
+msgid "What an interior draws is placed by the entity that places the interior, which the World screen does not move yet: Open in the Map screen moves it there"
+msgstr "То, что рисует интерьер, размещает сущность, которая размещает интерьер, а её экран «Мир» пока не перемещает: «Открыть на экране «Карта»» перемещает её там"
+
+msgid "A change made here is a step of its map's document, opened behind this screen, which Undo takes back. Saving that document into a copy of its archive writes a patched copy where the changed body fits its place, else a rebuilt archive, which the game refuses because only its maker can sign the table; Save As writes the body as a file of its own. The build's own files are never written"
+msgstr "Изменение, сделанное здесь, — это шаг документа его карты, открытого за этим экраном, и «Отменить» возвращает его. Сохранение этого документа в копию его архива записывает исправленную копию, если изменённое тело помещается на своё место, иначе — пересобранный архив, который игра отвергает, потому что подписать таблицу может только её создатель; «Сохранить как» записывает тело отдельным файлом. Файлы самой сборки никогда не записываются"

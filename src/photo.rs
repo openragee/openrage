@@ -22,7 +22,7 @@ use or_renderer::MeshVertex;
 const USAGE: &str = "\
 Usage: openrage-cli photo <FOLDER> --out <DIR> [--size <PX>]
        openrage-cli photo --game [--name <GLOB>] --out <DIR> [--size <PX>]
-       openrage-cli photo --gta6 --under <PATH> [--only <FILE>] [--layers <FILE>] --out <DIR> [--size <PX>]
+       openrage-cli photo --gta6 --under <PATH> [--only <FILE>] [--layers <FILE>] [--surfaces <FILE>] [--wheels <FILE>] --out <DIR> [--size <PX>]
 
 A <PX>-square WebP picture on a transparent background of each .ydr and .yft, named after it, and
 of each texture variation of each .ydd garment, alone, as the freemode ped of the open install
@@ -42,6 +42,10 @@ OPENRAGE_GAME_PACK folder), else with the viewport's own shading; hair is always
                  parts, in the one tone its own model holds
   --under <PATH> with --gta6, the start of the paths to take, as levels/americas/props/
   --only <FILE>  with --gta6, a file of names, one a line: no other model is taken
+  --wheels <FILE> with --gta6, a JSON object of models, each with its wheels as [model, bone hash,
+                 [axis x, y, z, angle], scale, [r, g, b]]: a vehicle it holds is drawn with them
+  --surfaces <FILE> with --gta6, a JSON object of models, each with the sRGB colour of each of
+                 its surface ids: a vehicle it holds is drawn in those colours
   --layers <FILE> with --gta6, a JSON object of weapon part models, each with the eight sRGB
                  colours of its material's layers and whether a vertex names its layer; a part
                  it holds is drawn in those colours, and any other in the weapon's one tone
@@ -83,6 +87,8 @@ enum Source {
         under: String,
         only: Option<PathBuf>,
         layers: Option<PathBuf>,
+        surfaces: Option<PathBuf>,
+        wheels: Option<PathBuf>,
     },
 }
 
@@ -100,6 +106,8 @@ fn options_from(args: &[String]) -> Result<Options, String> {
     let mut under = None;
     let mut only = None;
     let mut layers = None;
+    let mut surfaces = None;
+    let mut wheels = None;
     let mut name = None;
     let mut out = None;
     let mut size = 128;
@@ -116,6 +124,8 @@ fn options_from(args: &[String]) -> Result<Options, String> {
             "--under" => under = Some(value("--under")?),
             "--only" => only = Some(PathBuf::from(value("--only")?)),
             "--layers" => layers = Some(PathBuf::from(value("--layers")?)),
+            "--surfaces" => surfaces = Some(PathBuf::from(value("--surfaces")?)),
+            "--wheels" => wheels = Some(PathBuf::from(value("--wheels")?)),
             "--name" => name = Some(value("--name")?),
             "--out" => out = Some(PathBuf::from(value("--out")?)),
             "--size" => {
@@ -140,10 +150,17 @@ fn options_from(args: &[String]) -> Result<Options, String> {
             under,
             only,
             layers,
+            surfaces,
+            wheels,
         };
         return Ok(Options { source, out, size });
     }
-    if under.is_some() || only.is_some() || layers.is_some() {
+    if under.is_some()
+        || only.is_some()
+        || layers.is_some()
+        || surfaces.is_some()
+        || wheels.is_some()
+    {
         return Err("--under, --only and --layers are for --gta6".into());
     }
     let source = match (folder, game) {
@@ -332,7 +349,22 @@ fn photograph_all(options: &Options) -> Result<Tally, String> {
             under,
             only,
             layers,
+            surfaces,
+            wheels,
         } => {
+            if let Some(file) = wheels {
+                let wrong = |e: String| format!("{}: {e}", file.display());
+                let text = std::fs::read_to_string(file).map_err(|e| wrong(e.to_string()))?;
+                let table: WheelTable =
+                    serde_json::from_str(&text).map_err(|e| wrong(e.to_string()))?;
+                println!("{} models with their wheels", table.len());
+                let _ = WHEELS.set(table);
+            }
+            if let Some(file) = surfaces {
+                let table = surfaces_from(file)?;
+                println!("{} models with their surfaces' colours", table.len());
+                let _ = SURFACES.set(table);
+            }
             if let Some(file) = layers {
                 let table = layers_from(file)?;
                 println!("{} part models with their layers' colours", table.len());
@@ -349,6 +381,28 @@ fn photograph_all(options: &Options) -> Result<Tally, String> {
         }
     }
     Ok(tally)
+}
+
+type WheelTable = std::collections::HashMap<String, Vec<crate::render::gta6_drawable::Wheel>>;
+
+/// The wheels of each model `--wheels` gave, and where the build keeps each wheel model, for the run.
+static WHEELS: std::sync::OnceLock<WheelTable> = std::sync::OnceLock::new();
+static WHEEL_MODELS: std::sync::OnceLock<
+    std::collections::HashMap<String, crate::state::Gta6Model>,
+> = std::sync::OnceLock::new();
+
+/// Where the build's wheel models are kept.
+const WHEELS_UNDER: &str = "levels/americas/vehicles/vehicles_wheels/";
+
+/// The colour of each surface id of each model `--surfaces` gave, for the run.
+static SURFACES: std::sync::OnceLock<std::collections::HashMap<String, Vec<[u8; 3]>>> =
+    std::sync::OnceLock::new();
+
+/// The table a `--surfaces` file holds: `{ "<model>": [[r, g, b], ...] }`, a colour for each surface id.
+fn surfaces_from(file: &Path) -> Result<std::collections::HashMap<String, Vec<[u8; 3]>>, String> {
+    let wrong = |what: &str| format!("{}: {what}", file.display());
+    let text = std::fs::read_to_string(file).map_err(|e| wrong(&e.to_string()))?;
+    serde_json::from_str(&text).map_err(|e| wrong(&e.to_string()))
 }
 
 /// The layers of each weapon part model `--layers` gave, for the run.
@@ -423,6 +477,11 @@ fn photograph_gta6(
         models.len(),
         root.display()
     );
+    if WHEELS.get().is_some() {
+        let found = crate::state::gta6_models(&root, WHEELS_UNDER, None)?;
+        println!("{} wheel models", found.len());
+        let _ = WHEEL_MODELS.set(found.into_iter().map(|m| (m.name.clone(), m)).collect());
+    }
     let mut settle = FIRST_SETTLE;
     for model in &models {
         let target = options.out.join(format!("{}.webp", model.name));
@@ -518,14 +577,33 @@ fn draw(
         crate::render::gta6_drawable::layered_parts(state, doc, &|model| table.get(model).cloned())
     });
     let parts = crate::render::gta6_drawable::parts_drawn(state, doc).is_some();
+    let surfaced = (SURFACES.get().filter(|_| !parts))
+        .zip(crate::render::gta6_drawable::own_model_name(doc))
+        .and_then(|(table, model)| table.get(&model))
+        .and_then(|surfaces| crate::render::gta6_drawable::surfaced(state, doc, surfaces));
     if let Some(layered) = layered {
         uploads = layered;
+    } else if let Some(surfaced) = surfaced {
+        uploads = surfaced;
     } else if let Some(tone) = crate::render::gta6_drawable::own_tone(state, doc).filter(|_| parts)
     {
         for upload in &mut uploads {
             upload.texture_name = Some(tone.clone());
             upload.bump = false;
         }
+    }
+    let fitted = (WHEELS.get().zip(WHEEL_MODELS.get()))
+        .zip(crate::render::gta6_drawable::own_model_name(doc))
+        .and_then(|((table, models), model)| Some((table.get(&model)?, models)));
+    if let Some((wheels, models)) = fitted {
+        let read = |name: &str| {
+            let model = models.get(name)?;
+            let file = std::fs::File::open(&model.archive).ok()?;
+            Some(crate::state::gta6_weapon_parts::read_part(&file, model.offset)?.1)
+        };
+        uploads.extend(crate::render::gta6_drawable::wheels(
+            state, doc, wheels, &read,
+        ));
     }
     // The model is turned and not the camera: the light is fixed, and the tile's view is the one that sees a prop's front.
     let rotation = glam::Quat::from_rotation_z(lit_yaw() - TILE_YAW);

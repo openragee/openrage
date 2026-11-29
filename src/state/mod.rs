@@ -302,7 +302,7 @@ mod particle_textures;
 pub mod payload_handlers;
 mod pending_prompts;
 mod photo_documents;
-pub use photo_documents::gta6_models;
+pub use photo_documents::{gta6_models, Gta6Model};
 pub mod plugins;
 pub mod prefs;
 pub mod presets;

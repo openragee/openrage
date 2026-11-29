@@ -77,6 +77,44 @@ pub(crate) fn own_tone(state: &AppState, doc: &crate::state::Document) -> Option
         .find_map(|mesh| mesh.texture_name.filter(|_| !mesh.bump))
 }
 
+/// The name of `doc`'s own GTA VI model as the game's documents state it.
+pub(crate) fn own_model_name(doc: &crate::state::Document) -> Option<String> {
+    let DocPayload::Gta6Drawable(resource) = &doc.payload else {
+        return None;
+    };
+    Some(model_name(&drawable_of(resource, None)?.name).to_string())
+}
+
+/// `doc`'s own meshes with each vertex in the colour `surfaces` gives its surface id, which is the
+/// fourth byte of the vertex's first colour: how a vehicle's body, trim and glass are told apart.
+pub(crate) fn surfaced(
+    state: &AppState,
+    doc: &crate::state::Document,
+    surfaces: &[[u8; 3]],
+) -> Option<Vec<MeshUpload>> {
+    let DocPayload::Gta6Drawable(resource) = &doc.payload else {
+        return None;
+    };
+    let drawable = drawable_of(resource, None)?;
+    let lod = state.preview_scene.lod;
+    let srgb = |key: u64| srgb_key(state, doc.id, key);
+    let mut meshes = meshes_at(drawable, lod, None, None, &srgb);
+    for (mesh, ids) in meshes.iter_mut().zip(layer_colours(drawable, lod)) {
+        let Some(ids) = ids else {
+            continue;
+        };
+        for (vertex, id) in mesh.vertices.iter_mut().zip(ids) {
+            let id = (id[3] * 255.0).round() as usize;
+            if let Some([r, g, b]) = surfaces.get(id) {
+                vertex.colour = [linear(*r), linear(*g), linear(*b), 1.0];
+            }
+        }
+        mesh.texture_name = None;
+        mesh.bump = false;
+    }
+    Some(meshes)
+}
+
 /// The eight layers of a weapon part's material, each as its sRGB colour, and whether a vertex of
 /// the part names its layer; where none does, a map of the part does, which is not read here.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,6 +205,51 @@ pub(crate) fn parts_drawn(
         .flatten()
 }
 
+/// One wheel model a vehicle fits: its model's name, the hash of the bone it sits on, its turn as
+/// an axis and an angle, its scale, and the sRGB colour it is drawn in.
+pub(crate) type Wheel = (String, u32, [f32; 4], f32, [u8; 3]);
+
+/// The meshes of each of `wheels` on its bone of `doc`'s skeleton at bind, its model read by
+/// `read` once; a wheel whose bone the skeleton lacks, or whose model does not read, draws nothing.
+pub(crate) fn wheels(
+    state: &AppState,
+    doc: &crate::state::Document,
+    wheels: &[Wheel],
+    read: &dyn Fn(&str) -> Option<Resource>,
+) -> Vec<MeshUpload> {
+    let skeleton =
+        (doc.path.as_deref()).and_then(|path| crate::state::rpf9_scan::scanned_skeleton(path).ok());
+    let Some(skeleton) = skeleton else {
+        return Vec::new();
+    };
+    let world = or_anim::gta6::skeleton(&skeleton).bind_world;
+    let lod = state.preview_scene.lod;
+    let mut models: std::collections::HashMap<&str, Option<Resource>> = Default::default();
+    let mut out = Vec::new();
+    for (model, bone, [x, y, z, angle], scale, [r, g, b]) in wheels {
+        let at = skeleton.bones.iter().position(|b| b.hash == *bone);
+        let Some(bone_world) = at.and_then(|at| world.get(at)) else {
+            continue;
+        };
+        let Some(resource) = models.entry(model).or_insert_with(|| read(model)) else {
+            continue;
+        };
+        let turn = (Vec3::new(*x, *y, *z).try_normalize())
+            .map_or(Mat4::IDENTITY, |axis| Mat4::from_axis_angle(axis, *angle));
+        let place = *bone_world * turn * Mat4::from_scale(Vec3::splat(*scale));
+        let mut meshes = placed_at(resource, place, lod, None, &|_| None);
+        for mesh in &mut meshes {
+            for vertex in &mut mesh.vertices {
+                vertex.colour = [linear(*r), linear(*g), linear(*b), 1.0];
+            }
+            mesh.texture_name = None;
+            mesh.bump = false;
+        }
+        out.extend(meshes);
+    }
+    out
+}
+
 /// A part's meshes at `lod`, in the weapon's frame.
 fn part_meshes(
     part: &Part,
@@ -174,13 +257,24 @@ fn part_meshes(
     channel: Option<DebugChannel>,
     srgb: &dyn Fn(u64) -> Option<bool>,
 ) -> Vec<MeshUpload> {
-    let Some(drawable) = drawable_of(&part.resource, None) else {
+    placed_at(&part.resource, part.place, lod, channel, srgb)
+}
+
+/// The meshes of `resource` at `lod`, each vertex taken through `place`.
+fn placed_at(
+    resource: &Resource,
+    place: Mat4,
+    lod: usize,
+    channel: Option<DebugChannel>,
+    srgb: &dyn Fn(u64) -> Option<bool>,
+) -> Vec<MeshUpload> {
+    let Some(drawable) = drawable_of(resource, None) else {
         return Vec::new();
     };
-    let normals = Mat3::from_mat4(part.place).inverse().transpose();
+    let normals = Mat3::from_mat4(place).inverse().transpose();
     let mut meshes = meshes_at(drawable, lod, None, channel, srgb);
     for v in meshes.iter_mut().flat_map(|mesh| &mut mesh.vertices) {
-        v.position = (part.place.transform_point3(Vec3::from(v.position))).to_array();
+        v.position = (place.transform_point3(Vec3::from(v.position))).to_array();
         v.normal = (normals * Vec3::from(v.normal))
             .normalize_or_zero()
             .to_array();

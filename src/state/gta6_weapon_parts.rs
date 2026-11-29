@@ -98,7 +98,7 @@ fn first_variants(labels: &Labels, own: &str) -> Vec<u64> {
 }
 
 /// The drawable or fragment at `offset` of `file` where it and its skeleton read.
-fn read_part(file: &File, offset: u64) -> Option<(Skeleton, Resource)> {
+pub(crate) fn read_part(file: &File, offset: u64) -> Option<(Skeleton, Resource)> {
     let (find, bytes) = read_rpf9_body(file, offset, BODY_LIMIT).ok()?;
     let Rpf9BodyKind::Zlib(Rpf9ZlibRun {
         resource: Some(resource),

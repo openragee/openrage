@@ -12,8 +12,9 @@
 //!   `rpf9 pack <archive>`                  every row of one archive, nested archives indented
 //!   `rpf9 find <install-dir> …`            every entry of every archive, nested ones included, whose
 //!                                          name, hash or kind matches
-//!   `rpf9 catalogue archetypes|clips <install-dir>`  every archetype of the map types, or every clip of
-//!                                          the clip dictionaries, of an install, as tab-separated lines
+//!   `rpf9 catalogue archetypes|clips|peds <install-dir>`  every archetype of the map types, every clip of
+//!                                          the clip dictionaries or every character of the ped
+//!                                          catalogues, of an install, as tab-separated lines
 //!   `rpf9 census <build-root>`             walk every archive and nested table, count them, and
 //!                                          classify each flagged body by its inflated head
 //!   `rpf9 patch|fits <archive> --entry …`  bodies changed chunk by chunk, the tables kept byte for
@@ -86,8 +87,8 @@ usage:
       (mount order: the archives at the build root by path, then the folders under pack/ by the type, order and minorOrder their setups state, a folder of no setup last, though where the game mounts one was not read; packs whose type, order and minorOrder tie mount in the order of the game's pack lists, every dlclist.xml an archive at the build root holds whose name is resolved, else by path; each pack mounts under its own device name, so a pack's path is listed as <deviceName>:/path and never replaces a base file of the same path here; whether the game uses the pack's copy instead is decided by its data files, which this does not read; a path two archives at one device name is listed once, from the later)
   openrage-cli rpf9 pack <archive.rpf> [--names <dir>] [--keys <snapshot>] [--exe <game.exe>]
   openrage-cli rpf9 find <install-dir> [--name <substr>] [--hash <hex>] [--kind <archive|resource|media|0xNN|kind label>] [--names <dir>] [--keys <snapshot>] [--exe <game.exe>]
-  openrage-cli rpf9 catalogue <archetypes|clips> <install-dir> [--names <dir>] [--keys <snapshot>] [--exe <game.exe>]
-      (a header line, then one tab-separated line per archetype of every map types body, or per clip of every clip dictionary; only a clear headerless body is read, and the rest are counted)
+  openrage-cli rpf9 catalogue <archetypes|clips|peds> <install-dir|archive.rpf> [--names <dir>] [--keys <snapshot>] [--exe <game.exe>]
+      (a header line, then one tab-separated line per archetype of every map types body, per clip of every clip dictionary, or per character set of every ped catalogue, with the kits it wears and the drawable each takes up its templates; only a clear headerless body is read, and the rest are counted)
   openrage-cli rpf9 census <build-root> [--names <dir>] [--keys <snapshot>] [--exe <game.exe>] [--out <dir>] [--top-only]
   openrage-cli rpf9 verify-patch <source.rpf> <copy.rpf> [--names <dir>] [--keys <snapshot>] [--exe <game.exe>]
       (whether the copy is a patched copy of the source: the same length, every header, table and names span of every archive byte-identical, every differing byte inside a row that reads through its table; exits 0 only for a patched copy)

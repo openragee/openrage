@@ -73,6 +73,13 @@ fn catalogue() -> MetaInstance {
                 Value::Array(vec![member(0xA1, 0xB2), member(0xA1, 0xEE)]),
             ),
             (lit(b"Scale"), Value::Float(1.5)),
+            (
+                lit(b"PropertyTags"),
+                Value::Map(vec![(
+                    hash(crate::string_hash(b"kitType")),
+                    Value::Array(vec![hash(crate::string_hash(b"Character"))]),
+                )]),
+            ),
         ],
     );
     let list = |class, kits: Vec<Value>| structure(class, vec![(lit(b"Kits"), Value::Array(kits))]);
@@ -151,6 +158,84 @@ fn a_catalogue_reads_its_kits_states_and_members_as_the_tree_states_them() {
     );
     // One member names a state the asset kit has; the other names none.
     assert_eq!(read.members_resolved(), 1);
+    assert_eq!(
+        set.tag(crate::string_hash(b"kitType")),
+        [crate::string_hash(b"Character")]
+    );
+    assert_eq!(read.characters().count(), 1);
+}
+
+fn asset_kit(id: u32, template_name: u32, states: &[(u32, u64)]) -> AssetKit {
+    AssetKit {
+        id,
+        template_name,
+        category: 0,
+        states: (states.iter())
+            .map(|&(name, drawable)| AssetState {
+                name,
+                drawable,
+                albedo: 0,
+                normal: 0,
+                material: 0,
+                more: Vec::new(),
+            })
+            .collect(),
+    }
+}
+
+fn set_kit(id: u32, members: &[(u32, u32)], tags: Vec<(u32, Vec<u32>)>) -> SetKit {
+    SetKit {
+        id,
+        template_name: 0,
+        scale: 0.0,
+        members: (members.iter())
+            .map(|&(kit, state)| SetMember { kit, state })
+            .collect(),
+        tags,
+    }
+}
+
+#[test]
+fn a_character_wears_the_kits_of_its_nested_sets_and_a_state_takes_its_drawable_up_the_templates() {
+    let kit_type = |t: &[u8]| vec![(crate::string_hash(b"kitType"), vec![crate::string_hash(t)])];
+    let character = kit_type(b"Character");
+    let body = PedCatalogue {
+        asset_lists: vec![vec![
+            // The template states the drawable of each state; the kit that names it states none.
+            asset_kit(0xA0, 0, &[(0xB1, 0x1000), (0xB2, 0x2000)]),
+            asset_kit(0xA1, 0xA0, &[]),
+            asset_kit(0xA2, 0xA1, &[(0xB2, 0x3000)]),
+            // A template chain that loops ends.
+            asset_kit(0xA8, 0xA9, &[]),
+            asset_kit(0xA9, 0xA8, &[]),
+        ]],
+        set_lists: vec![vec![
+            set_kit(0xC0, &[(0xC1, 0), (0xA2, 0xB2), (0xEE, 0xB1)], character),
+            // A set that names the set expanding it is not expanded again.
+            set_kit(
+                0xC1,
+                &[(0xA1, 0xB2), (0xC0, 0), (0xA8, 0xB1)],
+                kit_type(b"HEAD"),
+            ),
+            set_kit(0xC2, &[(0xA0, 0xB1)], kit_type(b"AnimalCharacter")),
+        ]],
+    };
+    let characters: Vec<&SetKit> = body.characters().collect();
+    let ids: Vec<u32> = characters.iter().map(|c| c.id).collect();
+    assert_eq!(
+        ids,
+        [0xC0, 0xC2],
+        "the sets tagged as a character or an animal's"
+    );
+    let worn: Vec<(u32, u32, u64)> = (body.worn(characters[0]).into_iter())
+        .map(|(kit, state)| (kit.id, state, body.drawable(kit, state)))
+        .collect();
+    assert_eq!(
+        worn,
+        [(0xA1, 0xB2, 0x2000), (0xA8, 0xB1, 0), (0xA2, 0xB2, 0x3000)]
+    );
+    let a2 = &body.asset_lists[0][2];
+    assert_eq!(body.drawable(a2, 0xB1), 0x1000, "two templates up");
 }
 
 #[test]

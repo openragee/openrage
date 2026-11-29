@@ -93,6 +93,17 @@ pub struct SetKit {
     pub template_name: u32,
     pub scale: f32,
     pub members: Vec<SetMember>,
+    /// Its `PropertyTags`, each key with its values, in the body's order.
+    pub tags: Vec<(u32, Vec<u32>)>,
+}
+
+impl SetKit {
+    /// The values of its tag `key`; empty where it states none.
+    pub fn tag(&self, key: u32) -> &[u32] {
+        (self.tags.iter())
+            .find_map(|(k, values)| (*k == key).then_some(&values[..]))
+            .unwrap_or(&[])
+    }
 }
 
 /// A member of a set kit: a kit's name hash and a state's.
@@ -119,6 +130,60 @@ impl PedCatalogue {
         (self.set_kits().flat_map(|kit| &kit.members))
             .filter(|m| states.contains(&(m.kit, m.state)))
             .count()
+    }
+
+    /// The set kits whose `kitType` tag is `Character`, or `AnimalCharacter` in a creature's
+    /// catalogue: each a whole look the ped can take.
+    // A tag's key and values are data hashes, which fold case; a member's name does not.
+    pub fn characters(&self) -> impl Iterator<Item = &SetKit> {
+        let looks = [b"Character".as_slice(), b"AnimalCharacter"].map(crate::string_hash);
+        (self.set_kits()).filter(move |kit| {
+            (kit.tag(crate::string_hash(b"kitType")).iter()).any(|t| looks.contains(t))
+        })
+    }
+
+    /// The asset kits `set` wears and the state of each, its member sets expanded in place; a
+    /// member that names no kit of this catalogue is left out.
+    pub fn worn<'a>(&'a self, set: &SetKit) -> Vec<(&'a AssetKit, u32)> {
+        let mut out = Vec::new();
+        self.expand(set, &mut vec![set.id], &mut out);
+        out
+    }
+
+    fn expand<'a>(&'a self, set: &SetKit, open: &mut Vec<u32>, out: &mut Vec<(&'a AssetKit, u32)>) {
+        for member in &set.members {
+            if let Some(kit) = self.asset_kits().find(|k| k.id == member.kit) {
+                out.push((kit, member.state));
+            } else if let Some(inner) = self.set_kits().find(|k| k.id == member.kit) {
+                // A set that names a set being expanded would loop.
+                if !open.contains(&inner.id) {
+                    open.push(inner.id);
+                    self.expand(inner, open, out);
+                    open.pop();
+                }
+            }
+        }
+    }
+
+    /// The drawable word of state `state` of `kit`, else of the state of that name of the kit it
+    /// takes its template from, and so on up; 0 where none states one.
+    pub fn drawable(&self, kit: &AssetKit, state: u32) -> u64 {
+        let mut at = kit;
+        // A chain of templates no longer than the kits there are: one that loops ends.
+        for _ in 0..=self.asset_kits().count() {
+            let own = at.states.iter().find(|s| s.name == state);
+            if let Some(word) = own.map(|s| s.drawable).filter(|w| *w != 0) {
+                return word;
+            }
+            match self
+                .asset_kits()
+                .find(|k| k.id == at.template_name && k.id != 0)
+            {
+                Some(template) => at = template,
+                None => break,
+            }
+        }
+        0
     }
 }
 
@@ -232,11 +297,7 @@ fn asset_kit(kit: &Members) -> Result<AssetKit> {
 /// A pair of a state's map of further assets: its key, and the `AssetName` word its structure
 /// states (0 where it states none).
 fn further_asset((key, value): &(Value, Value)) -> (u32, u64) {
-    let key = match key {
-        Value::Hash(h) => h.hash,
-        Value::UInt(word) => *word as u32,
-        _ => 0,
-    };
+    let key = hash_of(key);
     let word = match value {
         Value::Struct(asset) | Value::Pointer(Some(asset)) => {
             Members(asset).word(lit(b"AssetName"))
@@ -244,6 +305,15 @@ fn further_asset((key, value): &(Value, Value)) -> (u32, u64) {
         _ => 0,
     };
     (key, word)
+}
+
+/// A map key's or a tag value's hash; 0 for a value that is no hash.
+fn hash_of(value: &Value) -> u32 {
+    match value {
+        Value::Hash(h) => h.hash,
+        Value::UInt(word) => *word as u32,
+        _ => 0,
+    }
 }
 
 fn set_kit(kit: &Members) -> Result<SetKit> {
@@ -261,6 +331,15 @@ fn set_kit(kit: &Members) -> Result<SetKit> {
             _ => 0.0,
         },
         members,
+        tags: match kit.get(lit(b"PropertyTags")) {
+            Some(Value::Map(pairs)) => (pairs.iter())
+                .map(|(key, values)| match values {
+                    Value::Array(items) => (hash_of(key), items.iter().map(hash_of).collect()),
+                    _ => (hash_of(key), Vec::new()),
+                })
+                .collect(),
+            _ => Vec::new(),
+        },
     })
 }
 

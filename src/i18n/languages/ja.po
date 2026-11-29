@@ -19079,3 +19079,33 @@ msgstr "ダブルクリックするとファイルツリーで開きます"
 
 msgid "{archive} was not compared: {reason}"
 msgstr "{archive} は比較されませんでした: {reason}"
+
+msgid "Add an object to a map of the project's own"
+msgstr "プロジェクト独自のマップにオブジェクトを追加"
+
+msgid "No type file of the game declares {name}, so the world has nothing to draw it with and it is not added"
+msgstr "ゲームのどのタイプファイルも {name} を宣言していないため、ワールドにはそれを描画するものがなく、追加されません"
+
+msgid "{name} is an interior, which the World screen does not add yet"
+msgstr "{name} はインテリアで、ワールド画面ではまだ追加できません"
+
+msgid "{map} is a new map of this project, where added objects go"
+msgstr "{map} はこのプロジェクトの新しいマップで、追加したオブジェクトが入ります"
+
+msgid "A model's name, or its hash"
+msgstr "モデルの名前、またはそのハッシュ"
+
+msgid "The model to add where the centre of the view meets the world: the arrows choose among the models listed, and Enter adds the one chosen, as one step of Undo"
+msgstr "ビューの中心がワールドと交わる位置に追加するモデル: 矢印キーで一覧のモデルを選び、Enter で選んだものを追加します (元に戻すの 1 ステップ)"
+
+msgid "No model of the game is called that"
+msgstr "その名前のモデルはゲームにありません"
+
+msgid "Puts a copy of the object beside it, in the project's map of added objects, as one step of Undo (Ctrl+D in the view)"
+msgstr "オブジェクトのコピーをその隣に、プロジェクトの追加オブジェクト用マップへ置きます (元に戻すの 1 ステップ、ビューで Ctrl+D)"
+
+msgid "Waiting for where the centre of the view meets the world…"
+msgstr "ビューの中心がワールドと交わる位置を待っています…"
+
+msgid "An added object goes into a map of the project's own, which a build for a FiveM server ships in a resource its manifest declares a map"
+msgstr "追加したオブジェクトはプロジェクト独自のマップに入り、FiveM サーバー向けのビルドが、マニフェストでマップと宣言されたリソースに同梱します"

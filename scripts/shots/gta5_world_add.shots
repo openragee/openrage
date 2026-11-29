@@ -1,0 +1,38 @@
+# Adding and copying on the GTA V World screen, at the street camera of gta5_world_edit.shots: a
+# prop added by its name where the middle of the view meets the world, a copy of it, and the copy
+# pulled along X by the manipulator. Each is settled, shot and dumped. It judges nothing: look at
+# the shots, and read each dump's selection.
+#
+#   OPENRAGE_GTA5_EDITION=<legacy or enhanced> OPENRAGE_GTA5_INSTALL=<the install's folder> \
+#       OPENRAGE_GTA5_PROJECT=<a project file in a scratch folder> \
+#       OPENRAGE_GTA5_ADD=<the name of a model of the game, a bench or a like prop> \
+#       OPENRAGE_CONFIG_DIR=<a scratch folder> just shots scripts/shots/gta5_world_add.shots OUT
+#
+# The project is the one gta5_world_edit.shots describes at its head. The run makes the map added
+# objects go to in that project's folder, and writes nothing under the install.
+#
+# ⚠ What the middle of the view meets is what stands there at this size and this camera in the
+# Legacy install: at another size, or over other content, the prop stands elsewhere.
+size 1600 900
+game ${OPENRAGE_GTA5_EDITION} ${OPENRAGE_GTA5_INSTALL}
+project ${OPENRAGE_GTA5_PROJECT}
+workspace World
+world hour 10
+
+world camera 215 -900 34 20 -4 60
+world settle 1200
+shot 0_before
+world add ${OPENRAGE_GTA5_ADD}
+world settle 240
+shot 1_added_and_selected
+world dump 1_added.json
+
+world duplicate
+world settle 240
+shot 2_copied
+world dump 2_copied.json
+
+world pull x 160
+world settle 120
+shot 3_the_copy_pulled_along_x
+world dump 3_pulled.json

@@ -16,6 +16,11 @@ fn a_move_whose_envelope_guards_another_file_than_it_names_is_refused() {
 }
 
 #[test]
+fn an_object_added_to_the_projects_own_map_ships_in_a_build_for_a_fivem_server() {
+    flushed::an_object_added_to_the_projects_own_map_ships_in_a_build_for_a_fivem_server();
+}
+
+#[test]
 fn a_delete_with_its_chain_and_its_inverse_leave_the_sources_as_imported() {
     flushed::a_delete_with_its_chain_and_its_inverse_leave_the_sources_as_imported();
 }

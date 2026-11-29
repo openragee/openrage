@@ -305,6 +305,10 @@ impl WorldInstall for Gta5World {
         crate::named::node_at(index, address)
     }
 
+    fn node_in(&self, body: &dyn MapBody, address: &str) -> Option<u32> {
+        crate::named::node_in(body, address)
+    }
+
     fn overlap(
         &self,
         index: &Index,

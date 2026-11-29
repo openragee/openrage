@@ -17,13 +17,13 @@ use crate::caps::WorldCaps;
 use crate::collision::{BoxOverlap, GroundProbe, Hit, OrientedBox};
 use crate::kept::{Inputs, Section, SectionError};
 use crate::model::{
-    AssetKey, Drawn, Draws, Feed, FrameFacts, Index, IndexFault, Instances, InteriorPlaced, Light,
-    MapId, Model, Moment, Occluders, PlacementRow, SkyFacts, Texture, TextureAsk, WaterQuad,
+    AssetKey, Drawn, Draws, Feed, FrameFacts, Gate, Index, IndexFault, Instances, InteriorPlaced,
+    Light, MapId, Model, Moment, Occluders, PlacementRow, SkyFacts, Texture, TextureAsk, WaterQuad,
 };
 use crate::policy::StreamPolicy;
 use crate::sentence::Sentence;
 use crate::slots::{Extras, OptionId, OptionKind, OptionValue, SwitchKind, WeatherKind};
-use crate::streaming::{Node, NodeId};
+use crate::streaming::{MapBox, Node, NodeId};
 
 /// A game by the id its profile registers under.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -199,6 +199,10 @@ pub trait WorldInstall: Send + Sync {
     /// The node the address `address` names, as [`Self::name_of`] wrote it; an error where it names none, or where the world states no pick.
     fn node_at(&self, _index: &Index, _address: &str) -> Result<NodeId, WorldError> {
         Err(WorldError::Lacks("pick"))
+    }
+    /// The node of `body`, the body of a map an edit session states as its own, that `address` names as [`Self::name_of`] wrote it; `None` where it names none of that body.
+    fn node_in(&self, _body: &dyn MapBody, _address: &str) -> Option<u32> {
+        None
     }
     /// The world as its title's own type, for the title's edit store to find; `None` for a world that lends none, as one made over borrowed values.
     fn own(&self) -> Option<&(dyn Any + Send + Sync)> {
@@ -483,6 +487,24 @@ pub struct EditPlace<'a, 'w> {
     pub folder: Option<&'a Path>,
 }
 
+/// A map an edit session holds that the index has no row of: the row the session states of it, whose body it answers by the row's id.
+// ⚠ It streams by the rules a row of the index streams by, and is never asked of the install's reader.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnMap {
+    /// Its id, past the last row of the index, and the same for as long as the session states the map.
+    pub id: MapId,
+    /// The title's own name of it.
+    // ⚠ Never the name of a row of the index: a session that holds the map a row names answers that row's body, and one map streams.
+    pub name: u64,
+    /// What a person reads it as.
+    pub label: String,
+    /// The boxes it streams by; `None` where it holds nothing to stream by, and then it is wanted only as a parent.
+    pub boxes: Option<MapBox>,
+    /// The maps wanted with it, rows of the index or maps of the session's own.
+    pub parents: Vec<MapId>,
+    pub gate: Gate,
+}
+
 /// A title's edit store, opened as a world is.
 pub trait EditTitle: Sync {
     fn operations(&self) -> Vec<OperationKind>;
@@ -498,6 +520,10 @@ pub trait EditSession: Send {
     fn apply(&mut self, op: &Envelope) -> Result<Applied, EditError>;
     /// The body of `map` where an apply changed it: asked before the reader, and the same value until the next apply changes it.
     fn body(&self, map: MapId) -> Option<Arc<dyn MapBody>>;
+    /// The maps the session holds that the index has no row of, each with the row it states of it; one it stops stating leaves the world.
+    fn own_maps(&self) -> Vec<OwnMap> {
+        Vec::new()
+    }
     fn flush(&mut self) -> Result<Vec<Written>, EditError>;
     /// What `at` stood as before any edit; `None` where the store has no comparison, put-back or merge.
     fn base(&self, at: &Address) -> Option<Base>;

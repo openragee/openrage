@@ -9,7 +9,6 @@
 //! project at once, which Undo of the edit leaves in place, holding the game's file again, and Undo import takes back.
 
 use std::path::Path;
-use std::sync::Arc;
 
 use glam::{Quat, Vec3};
 use or_maps::first_edit::COLLISION_STAYS;
@@ -17,12 +16,13 @@ use or_maps::operation::Operation;
 use or_maps::store::{self, World};
 use or_project::ModuleKind;
 use or_source::game_import::Created;
-use or_world::contract::{Address, EditError, MapBody};
+use or_world::contract::{Address, EditError};
 use or_world::model::MapId;
 use or_world::pick::Picked;
 use or_world::transform::Pose;
 
 use super::maps::Step;
+use crate::state::world_session::LaidMap;
 use crate::state::AppState;
 
 /// Why the World screen changes nothing of what is selected.
@@ -62,6 +62,12 @@ pub fn pose_of_picked(picked: &Picked) -> Pose {
 fn called(picked: &Picked) -> String {
     let name = &picked.name;
     (name.archetype_name.clone()).unwrap_or_else(|| format!("0x{:08X}", name.archetype))
+}
+
+/// `shown` as a session draws it.
+pub(super) fn laid(shown: store::Shown) -> (MapId, Option<LaidMap>) {
+    let (body, own) = (shown.body, shown.own);
+    (shown.map, Some(LaidMap { body, own }))
 }
 
 /// The file name a logical path ends in.
@@ -233,14 +239,12 @@ impl AppState {
             redo: stepped.operations,
         });
         self.show_toast(label);
-        let bodies = (stepped.bodies.into_iter())
-            .map(|(map, body)| (map, Some(body)))
-            .collect();
+        let bodies = stepped.bodies.into_iter().map(laid).collect();
         self.show_in_the_world(bodies, change != WorldChange::Delete);
     }
 
     /// Draw `bodies` in the World screen's session in place of the install's, and say its selection again, or let it go where it is gone.
-    fn show_in_the_world(&mut self, bodies: Vec<(MapId, Option<Arc<dyn MapBody>>)>, keep: bool) {
+    pub(super) fn show_in_the_world(&mut self, bodies: Vec<(MapId, Option<LaidMap>)>, keep: bool) {
         for (map, body) in &bodies {
             self.world.laid.retain(|laid| laid != map);
             if body.is_some() {
@@ -268,20 +272,25 @@ impl AppState {
             return;
         }
         self.world.laid_for = Some(key);
-        let mut bodies: Vec<(MapId, Option<Arc<dyn MapBody>>)> =
-            (std::mem::take(&mut self.world.laid).into_iter())
-                .map(|map| (map, None))
-                .collect();
+        let mut bodies: Vec<(MapId, Option<LaidMap>)> = (std::mem::take(&mut self.world.laid)
+            .into_iter())
+        .map(|map| (map, None))
+        .collect();
         let held = (|| {
             let world = World::of(&*install, &index).ok()?;
             let project = self.project_path.as_ref()?;
             let stated = self.project_carried.container.clone();
             let folder = store::Project::of(project, stated).ok()?.folder().ok()?;
-            let open = self.workbench.maps.sessions.open(&folder).ok()?;
-            Some(store::held_bodies(&world, &mut open.session))
+            let maps = &mut self.workbench.maps;
+            let open = maps.sessions.open(&folder).ok()?;
+            Some(store::held_bodies(
+                &world,
+                &mut maps.world_kept,
+                &mut open.session,
+            ))
         })();
         let held = held.unwrap_or_default();
-        bodies.extend(held.into_iter().map(|(map, body)| (map, Some(body))));
+        bodies.extend(held.into_iter().map(laid));
         if !bodies.is_empty() {
             self.show_in_the_world(bodies, true);
         }
@@ -300,7 +309,8 @@ impl AppState {
         let Ok(world) = World::of(&*install, &index) else {
             return;
         };
-        let Ok(open) = self.workbench.maps.sessions.open(folder) else {
+        let maps = &mut self.workbench.maps;
+        let Ok(open) = maps.sessions.open(folder) else {
             return;
         };
         let mut sources: Vec<&str> = operations.iter().map(Operation::source).collect();
@@ -308,8 +318,8 @@ impl AppState {
         sources.dedup();
         let mut bodies = Vec::new();
         for source in sources {
-            match store::body_in(&world, &mut open.session, source) {
-                Ok((map, body)) => bodies.push((map, Some(body))),
+            match store::body_in(&world, &mut maps.world_kept, &mut open.session, source) {
+                Ok(shown) => bodies.push(laid(shown)),
                 // A source of the project that is no map of the install has no place in its world.
                 Err(why) => {
                     tracing::debug!(source, %why, "a map source is not laid over the world")

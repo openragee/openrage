@@ -389,6 +389,30 @@ fn models_named(
     rows
 }
 
+/// The models the text `text`, typed so far, lists: best first and at most `limit`, each with its name where a file of the install gives it one; none while the text is no name and no hash of an archetype.
+pub fn models_typed(
+    text: &str,
+    world: &WorldIndex,
+    search: &SearchNames,
+    limit: usize,
+) -> Vec<(u32, Option<String>)> {
+    let declared = |hash: u32| world.archetype(hash).is_some();
+    match read_pasted(text) {
+        Ok(Pasted::Hash(hash)) if declared(hash) && limit > 0 => {
+            let named = search.models.names.iter().find(|(_, of)| *of == hash);
+            vec![(hash, named.map(|(name, _)| name.clone()))]
+        }
+        Ok(Pasted::Text(text)) if !text.is_empty() => {
+            let text = text.to_ascii_lowercase();
+            let rows = models_named(&text, declared, search, limit, &mut Work::default());
+            (rows.into_iter())
+                .map(|(name, hash, _)| (hash, Some(name)))
+                .collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// The archetypes a question of `text` lists as models: what a caller with no placement index watches as it walks the maps.
 pub fn models_asked(
     text: &str,

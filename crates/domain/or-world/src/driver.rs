@@ -8,6 +8,10 @@
 //! ⚠ An edit session is asked for a map's body before any reader: after an apply the edited map
 //! is neither in the mount nor on disk.
 //!
+//! ⚠ A map the edit session states as its own has no row: it is wanted by the box, the gate and
+//! the parents the session states, its body is the session's alone and no reader is asked for it,
+//! and it leaves the forest at the first view after the session stops stating it.
+//!
 //! ⚠ Nothing of a title is called once a node: a body says what draws every node of it in one
 //! call, where the moment or the body changed, and lays out what a selection draws of it in one.
 
@@ -15,7 +19,7 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use crate::contract::{EditSession, MapBody, NodeName, Worker, WorldError, WorldInstall};
+use crate::contract::{EditSession, MapBody, NodeName, OwnMap, Worker, WorldError, WorldInstall};
 use crate::model::{
     interior_key, AssetKey, Drawn, Draws, Index, Instances, InteriorPlaced, MapId, Moment,
     Switched, MOST_KEYED,
@@ -126,9 +130,14 @@ pub struct Driver<'w> {
     /// ⚠ Kept for the world's life, so a body that does not read is asked for once and not at every view.
     refused: HashMap<MapId, String>,
     refused_interiors: HashMap<u64, String>,
+    /// The maps the edit session of the last view stated as its own, each by its id past the index's last row.
+    own: BTreeMap<MapId, OwnMap>,
     asked: u64,
     worker: Worker,
 }
+
+/// Why a map of a session's own that is wanted gave the forest nothing.
+const NO_BODY_OF_ITS_OWN: &str = "the edit session states the map and answers no body of it";
 
 impl<'w> Driver<'w> {
     /// No map yet, over `install` and the index linked from its rows.
@@ -150,6 +159,7 @@ impl<'w> Driver<'w> {
             told: HashMap::new(),
             refused: HashMap::new(),
             refused_interiors: HashMap::new(),
+            own: BTreeMap::new(),
             asked: 0,
             worker: Worker::new(),
         }
@@ -163,12 +173,43 @@ impl<'w> Driver<'w> {
         &self.policy
     }
 
-    /// The maps `view` wants at `at` under `switched`: those its policy streams in and whose gate lets them in, and their parents.
+    /// The maps `edits` states as its own that the driver streams: each under an id past the index's last row, by a name no row and no earlier one of them bears.
+    fn stated(&self, edits: Option<&dyn EditSession>) -> BTreeMap<MapId, OwnMap> {
+        let mut own = BTreeMap::new();
+        let mut names = BTreeSet::new();
+        for map in edits.map(|edits| edits.own_maps()).unwrap_or_default() {
+            let a_row = self.index.map(map.id).is_some() || self.index.named(map.name).is_some();
+            if a_row || own.contains_key(&map.id) || !names.insert(map.name) {
+                tracing::warn!(
+                    map = map.id.0,
+                    name = map.name,
+                    "an edit session states a map of its own under an id or a name already borne: it is not streamed"
+                );
+                continue;
+            }
+            own.insert(map.id, map);
+        }
+        own
+    }
+
+    /// The parents of `map`, as its row of the index or the session that holds it states them.
+    fn parents_of(&self, map: MapId) -> &[MapId] {
+        match (self.index.map(map), self.own.get(&map)) {
+            (Some(row), _) => &row.parents,
+            (None, Some(own)) => &own.parents,
+            (None, None) => &[],
+        }
+    }
+
+    /// The maps `view` wants at `at` under `switched`: those its policy streams in and whose gate lets them in, of the index and of the session's own, and their parents.
     fn wanted(&self, view: &View, at: &Moment, switched: &Switched) -> BTreeMap<MapId, (Why, f32)> {
         let mut wanted = BTreeMap::new();
-        for (id, row) in (0u32..).map(MapId).zip(self.index.maps()) {
-            let Some(boxes) = row.boxes else { continue };
-            if (self.policy.streams_in)(&boxes, view.eye) && row.gate.admits(id, at, switched) {
+        let rows = (0u32..).map(MapId).zip(self.index.maps());
+        let rows = rows.map(|(id, row)| (id, &row.boxes, &row.gate));
+        let own = (self.own.values()).map(|own| (own.id, &own.boxes, &own.gate));
+        for (id, boxes, gate) in rows.chain(own) {
+            let Some(boxes) = boxes else { continue };
+            if (self.policy.streams_in)(boxes, view.eye) && gate.admits(id, at, switched) {
                 let (min, max) = boxes.entities;
                 // A box stated inside out holds no point to clamp to.
                 let away = match min.cmple(max).all() {
@@ -187,10 +228,11 @@ impl<'w> Driver<'w> {
             let mut open = vec![map];
             // Each step takes a map not yet wanted, so parents that name each other end it.
             while let Some(child) = open.pop() {
-                let parents = self.index.map(child).map_or(&[][..], |row| &row.parents);
                 let first = open.len();
-                for parent in parents {
-                    if !wanted.contains_key(parent) {
+                for parent in self.parents_of(child) {
+                    // A parent that is no row and no map of the session's own names nothing to want.
+                    let known = self.index.map(*parent).is_some() || self.own.contains_key(parent);
+                    if known && !wanted.contains_key(parent) {
                         wanted.insert(*parent, (Why::ParentOf(child), away));
                         // Before those of the same child already there, so its first parent is followed first.
                         open.insert(first, *parent);
@@ -264,6 +306,15 @@ impl<'w> Driver<'w> {
         edits: Option<&dyn EditSession>,
     ) -> Vec<MapId> {
         self.asked += 1;
+        self.own = self.stated(edits);
+        // What the session stopped stating is let go of, held or in the forest.
+        let rows = self.index.maps().len();
+        let gone: Vec<MapId> = (self.held.keys().copied())
+            .filter(|map| map.0 as usize >= rows && !self.own.contains_key(map))
+            .collect();
+        for map in gone {
+            self.drop_held(map);
+        }
         self.wanted = self.wanted(view, at, switched);
         let maps: Vec<MapId> = self.wanted.keys().copied().collect();
         for map in &maps {
@@ -285,6 +336,8 @@ impl<'w> Driver<'w> {
         }
         let mut ask: Vec<(f32, MapId)> = (self.wanted.iter())
             .filter(|(map, _)| !self.held.contains_key(map) && !self.refused.contains_key(map))
+            // No reader holds a map of the session's own.
+            .filter(|(map, _)| !self.own.contains_key(map))
             .map(|(map, (_, away))| (*away, *map))
             .collect();
         ask.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -328,7 +381,10 @@ impl<'w> Driver<'w> {
                 continue;
             }
             let Some(held) = self.held.get(map) else {
-                out.waiting.push(*map);
+                match self.own.contains_key(map) {
+                    true => out.unread.push((*map, NO_BODY_OF_ITS_OWN.to_owned())),
+                    false => out.waiting.push(*map),
+                }
                 continue;
             };
             // ⚠ Once, when it comes into the view: put there again, a node that drew whole
@@ -594,9 +650,23 @@ impl<'w> Driver<'w> {
         (self.install).name_of(&self.index, id.0, &**body, id.1)
     }
 
-    /// The node the address `address` names, as the world reads it back.
+    /// The node the address `address` names, as the world reads it back: one of a map of the session's own in the forest, else one of the index.
     pub fn node_at(&self, address: &str) -> Result<NodeId, WorldError> {
-        self.install.node_at(&self.index, address)
+        let own = (self.own.keys())
+            .filter(|map| self.streamed.contains(map))
+            .find_map(|map| {
+                let body = &self.held.get(map)?.body;
+                Some((map.key(), self.install.node_in(&**body, address)?))
+            });
+        match own {
+            Some(node) => Ok(node),
+            None => self.install.node_at(&self.index, address),
+        }
+    }
+
+    /// The row the edit session of the last view stated of the map `map`, where it is one of the session's own.
+    pub fn own(&self, map: MapId) -> Option<&OwnMap> {
+        self.own.get(&map)
     }
 
     /// How many maps and interiors are in the forest, and how many nodes.

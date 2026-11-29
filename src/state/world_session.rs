@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use or_renderer::FlyCamera;
 use or_world::caps::WorldCaps;
-use or_world::contract::{MapBody, WorldInstall};
+use or_world::contract::{MapBody, OwnMap, WorldInstall};
 use or_world::model::{
     AssetKey, FrameFacts, Index, Instances, Light, MapId, SkyFacts, Texture, TextureAsk, WaterQuad,
 };
@@ -181,6 +181,32 @@ pub trait WorldFeed {
     }
 }
 
+/// What a place a probe answered stands on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProbedBy {
+    /// What the world draws along the ray.
+    Drawn,
+    /// The ground under the point ahead, by the world's own query.
+    Ground,
+    /// Nothing: the point ahead itself.
+    Ahead,
+}
+
+/// Where a probe along a ray came to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Probed {
+    pub at: glam::Vec3,
+    pub by: ProbedBy,
+}
+
+/// A map as an edit store holds it, which a session draws in place of the install's.
+#[derive(Clone)]
+pub struct LaidMap {
+    pub body: Arc<dyn MapBody>,
+    /// The row the store states of it, for a map the index has no row of.
+    pub own: Option<OwnMap>,
+}
+
 /// One world session, as the World screen, its panel and the bridge read it.
 pub trait WorldSession {
     fn key(&self) -> &WorldKey;
@@ -230,10 +256,18 @@ pub trait WorldSession {
     fn opened(&self) -> Option<Opened> {
         None
     }
-    /// Draw each map of `bodies` as the body given for it in place of the install's, or as the install's again where none is given.
-    fn lay(&mut self, _bodies: Vec<(MapId, Option<Arc<dyn MapBody>>)>) {}
+    /// Draw each map of `bodies` as the body given for it in place of the install's, or as the install's again where none is given; a map of the store's own, which the index has no row of, is drawn while a body is given for it.
+    fn lay(&mut self, _bodies: Vec<(MapId, Option<LaidMap>)>) {}
     /// Say again what is picked, as the next selection draws it: an edit moved it or what stands for it.
     fn pick_again(&mut self) {}
+    /// Select the node `node` once a selection draws it: what an edit just put in the world.
+    fn pick_node(&mut self, _node: NodeId) {}
+    /// Ask where `ray` first meets what the world draws, else the ground under the point `ahead` metres along it, else that point: [`Self::probed`] answers, and the selection stays.
+    fn probe(&mut self, _ray: Ray, _ahead: f32) {}
+    /// The answer to the last [`Self::probe`], given once.
+    fn probed(&mut self) -> Option<Probed> {
+        None
+    }
 
     /// The document that holds what is picked, as the Map screen opens it, and the place of what is picked in it; `None` where nothing is picked and for a world whose maps the Map screen opens no document of.
     fn picked_document(&self) -> Option<(PathBuf, usize)> {

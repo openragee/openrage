@@ -21,5 +21,7 @@ glam.workspace = true
 or-io = { workspace = true, features = ["meta"] }
 or-job.workspace = true
 or-project.workspace = true
+# The cooker a build of a project's maps runs, for the suite that builds a resource.
+or-source.workspace = true
 or-test-support.workspace = true
 tempfile.workspace = true

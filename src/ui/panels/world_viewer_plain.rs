@@ -273,6 +273,10 @@ pub(super) enum Asked {
     Tool(Mode),
     /// What is picked taken out of its map.
     Delete,
+    /// A model added where the centre of the view meets the world.
+    Add(crate::state::workbench::Suggested),
+    /// A copy of what is picked put beside it.
+    Duplicate,
     /// A command of the app, which makes or opens a project.
     Run(Action),
 }
@@ -366,6 +370,7 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     let edits = session.caps().has(Capability::Edits);
     let mut camera = session.camera();
     state.world_tool_settles();
+    state.world_add_settles();
 
     let (rect, response) = match clean {
         true => whole_window(ui.ctx()),
@@ -408,6 +413,12 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
             session.click(ray);
         }
     }
+    // Ctrl+D copies what is picked, while the view holds the keys and no field does.
+    let holds_keys =
+        response.has_focus() || (response.hovered() && !ui.ctx().egui_wants_keyboard_input());
+    let copy = edits
+        && holds_keys
+        && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::D));
     // ⚠ Never the Escape that left a clean frame or gave a drag up: that one lets nothing else go.
     if picks && !was_clean && !gave_up && over && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         session.clear_pick();
@@ -483,6 +494,12 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     if let (true, Some(action)) = (focused, keyed) {
         commands::run_action(state, ui.ctx(), action);
     }
+    if copy {
+        state.duplicate_world_selection();
+    }
+    if state.workbench.maps.world_add.pending() {
+        ui.ctx().request_repaint();
+    }
     if clean {
         return;
     }
@@ -534,6 +551,13 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     let refused = state.world_edit_refused();
     let edits = caps.has(Capability::Edits).then_some(refused.as_ref());
     let tool = state.workbench.maps.world_tool.mode;
+    let (listed, no_add) = match edits {
+        Some(_) => (state.world_add_suggestions(), state.world_add_refused()),
+        None => (Vec::new(), None),
+    };
+    // What the view is wide for its height, as it was last drawn: an add is placed through its centre.
+    let aspect =
+        (state.workbench.maps.world_tool.view).map_or(16.0 / 9.0, |[_, _, w, h]| w / h.max(1.0));
     let fields = state.panels.get::<Fields>();
     if fields.of != Some(game) {
         (fields.of, fields.options) = (Some(game), opened_with.clone());
@@ -606,6 +630,13 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                 }
                 Section::Selection => {
                     asked = selection(ui, &picking, edits, &mut fields.typed, tool);
+                    if edits.is_some() {
+                        let adding = &mut state.workbench.maps.world_add;
+                        let picked = picking.picked().is_some();
+                        let refused = no_add.as_deref();
+                        let added = super::world_viewer_add::add(ui, adding, &listed, refused, picked);
+                        asked = added.or(asked.take());
+                    }
                 }
                 Section::Options => {
                     ui.strong(tr!("Options"));
@@ -736,6 +767,14 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
         }
         Some(Asked::Delete) => {
             state.delete_world_selection();
+            false
+        }
+        Some(Asked::Add(model)) => {
+            state.add_world_object(model, aspect);
+            false
+        }
+        Some(Asked::Duplicate) => {
+            state.duplicate_world_selection();
             false
         }
         Some(Asked::Run(action)) => {

@@ -14,10 +14,10 @@ use crate::world_forest::{self, NoModel, Unread};
 use crate::world_index::{self, Map};
 use crate::MapData;
 use crate::WorldSource;
-use or_world::contract::{MapBody, MapReader, Worker, WorldError};
+use or_world::contract::{MapBody, MapReader, OwnMap, Worker, WorldError};
 use or_world::model::{
-    interior_key, signed_fade, skipped_of, AssetKey, Drawn, Draws, Index, Instance, Instances,
-    InteriorPlaced, Light, MapId, Moment, Occluders,
+    interior_key, signed_fade, skipped_of, AssetKey, Drawn, Draws, Gate, Index, Instance,
+    Instances, InteriorPlaced, Light, MapId, Moment, Occluders,
 };
 use or_world::streaming::{Category, Extent, Kind, Level, Node, ParentRef};
 
@@ -49,6 +49,8 @@ pub struct Body {
     pub(crate) placed_by: Option<u32>,
     /// The radius of the sphere about the model of each grass list of [`Beside::grass`], before an instance's scale.
     grass_radius: Vec<f32>,
+    /// The source of the project it was cooked from, for a map no file of the install holds.
+    pub(crate) own: Option<String>,
 }
 
 /// The node of the grass list `list`: its box, drawn within its distance of the box's centre grown by half the box's diagonal.
@@ -74,6 +76,23 @@ fn grass_node(list: &crate::grass::GrassList) -> Node {
 // ⚠ An instance of a list states its sphere about where it stands, and a tuft stands on its origin: half the box's diagonal leaves its top outside.
 fn reach((min, max): (glam::Vec3, glam::Vec3)) -> f32 {
     min.abs().max(max.abs()).length()
+}
+
+/// Keeps the grass lists of `beside` that a model draws, and answers the radius about the model of each kept.
+// ⚠ A grass list whose archetype no model draws is counted with the lists not laid out, and is no node.
+fn grass_drawn(world: &world_index::WorldIndex, beside: &mut Beside) -> Vec<f32> {
+    let stated = beside.grass.len();
+    let draws = |list: &crate::grass::GrassList| {
+        let what = read::what_of(world, list.archetype, false);
+        matches!(what, What::Model(_)) && list.archetype != 0
+    };
+    beside.grass.retain(draws);
+    beside.lists += (stated - beside.grass.len()) as u32;
+    let radius = |list: &crate::grass::GrassList| {
+        let span = world.archetype(list.archetype).and_then(|a| a.span);
+        span.map_or(0.0, reach)
+    };
+    beside.grass.iter().map(radius).collect()
 }
 
 impl Body {
@@ -109,7 +128,13 @@ impl Body {
             grass_radius: vec![0.0; beside.grass.len()],
             beside,
             placed_by: None,
+            own: None,
         }
+    }
+
+    /// The source of a project the body was cooked from, where it is a map of a project's own and no file of the install.
+    pub fn own(&self) -> Option<&str> {
+        self.own.as_deref()
     }
 
     /// What node `at` places.
@@ -262,11 +287,19 @@ impl MapReader for Gta5World {
         placed: &InteriorPlaced,
         _worker: &mut Worker,
     ) -> Result<Arc<dyn MapBody>, WorldError> {
+        let body: &dyn Any = body;
+        let placing = body.downcast_ref::<Body>();
+        if let Some(source) = placing.and_then(Body::own) {
+            let what = format!("the interior entity {} of {source} places", placed.node);
+            return Err(unread(
+                &what,
+                "an interior placed by a map of the project's own is not drawn yet",
+            ));
+        }
         let (linked, of) = map_of(index, map)?;
         let what = format!("the interior entity {} of {} places", placed.node, of.name);
-        let body: &dyn Any = body;
-        let body = (body.downcast_ref::<Body>())
-            .ok_or_else(|| unread(&what, "the body that places it is another title's"))?;
+        let body =
+            placing.ok_or_else(|| unread(&what, "the body that places it is another title's"))?;
         let at = placed.node as usize;
         let (Some(instance), Some(node)) = (body.placed.get(at), body.nodes.get(at)) else {
             return Err(unread(&what, "the body holds no such entity"));
@@ -317,6 +350,63 @@ impl Gta5World {
         self.body_of(index, map, &root)
     }
 
+    /// The row and the body of a map no file of the install holds: the map file `bytes` that the source `source` of a project cooks to, named by the hash `name`, under the id `id` past the index's last row.
+    // ⚠ A map that places nothing states no box, so it is not wanted and nothing of it stands in the forest.
+    pub fn own_body(
+        &self,
+        index: &Index,
+        id: MapId,
+        (source, name): (&str, u32),
+        bytes: &[u8],
+    ) -> Result<(OwnMap, Arc<dyn MapBody>), WorldError> {
+        let linked = linked(index)?;
+        let refused = |why: Unread| unread(source, why);
+        let root = world_index::parse(bytes).ok_or_else(|| refused(Unread::NotAMap))?;
+        let data = MapData::new(&root).ok_or_else(|| refused(Unread::NotAMap))?;
+        let of = Map {
+            name: source.to_owned(),
+            hash: name,
+            logical: source.to_owned(),
+            archive: usize::MAX,
+            read: true,
+            parent: data.parent(),
+            flags: data.flags(),
+            content_flags: data.content_flags(),
+            entities: data.stored_entities_extents(),
+            streaming: data.stored_streaming_extents(),
+            interiors: Vec::new(),
+            placed: Vec::new(),
+        };
+        let read = read::entities_of(&linked.world, &of, &data).map_err(refused)?;
+        let parent = linked
+            .world
+            .parent_of(&of)
+            .filter(|parent| parent.hash != name);
+        let row = OwnMap {
+            id,
+            name: u64::from(name),
+            label: source.to_owned(),
+            boxes: world_forest::map_box(&of).filter(|_| !read.nodes.is_empty()),
+            parents: (parent
+                .and_then(|parent| linked.row_of(parent.hash))
+                .into_iter())
+            .collect(),
+            gate: Gate::Always,
+        };
+        let mut beside = beside(&data, None);
+        let grass_radius = grass_drawn(&linked.world, &mut beside);
+        let key_of = |key: u64| match u32::try_from(key).ok()? {
+            hash if hash == name => Some(id.key()),
+            hash => Some(linked.row_of(hash)?.key()),
+        };
+        let body = Body {
+            own: Some(source.to_owned()),
+            grass_radius,
+            ..Body::of(read, beside, key_of)
+        };
+        Ok((row, Arc::new(body)))
+    }
+
     /// The body of `map` whose file is the value tree `root`.
     fn body_of(
         &self,
@@ -335,19 +425,7 @@ impl Gta5World {
             .and_then(|parent| self.tree_of(parent).ok());
         let parent = parent.as_ref().and_then(MapData::new);
         let mut beside = beside(&data, parent.as_ref());
-        // ⚠ A grass list whose archetype no model draws is counted with the lists not laid out, and is no node.
-        let stated = beside.grass.len();
-        let draws = |list: &crate::grass::GrassList| {
-            let what = read::what_of(&linked.world, list.archetype, false);
-            matches!(what, What::Model(_)) && list.archetype != 0
-        };
-        beside.grass.retain(draws);
-        beside.lists += (stated - beside.grass.len()) as u32;
-        let radius = |list: &crate::grass::GrassList| {
-            let span = linked.world.archetype(list.archetype).and_then(|a| a.span);
-            span.map_or(0.0, reach)
-        };
-        let grass_radius: Vec<f32> = beside.grass.iter().map(radius).collect();
+        let grass_radius = grass_drawn(&linked.world, &mut beside);
         // The reader names a map by the hash of its name, and the forest by its row.
         let key_of = |key: u64| {
             let hash = u32::try_from(key).ok()?;
@@ -405,6 +483,7 @@ mod tests {
             },
             placed_by: None,
             grass_radius: vec![2.0],
+            own: None,
         }
     }
 

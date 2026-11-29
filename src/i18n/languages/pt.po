@@ -19079,3 +19079,33 @@ msgstr "Clique duas vezes para abri-la na árvore de arquivos"
 
 msgid "{archive} was not compared: {reason}"
 msgstr "{archive} não foi comparado: {reason}"
+
+msgid "Add an object to a map of the project's own"
+msgstr "Adicionar um objeto a um mapa próprio do projeto"
+
+msgid "No type file of the game declares {name}, so the world has nothing to draw it with and it is not added"
+msgstr "Nenhum ficheiro de tipos do jogo declara {name}, pelo que o mundo não tem com que o desenhar e não é adicionado"
+
+msgid "{name} is an interior, which the World screen does not add yet"
+msgstr "{name} é um interior, que o ecrã Mundo ainda não adiciona"
+
+msgid "{map} is a new map of this project, where added objects go"
+msgstr "{map} é um novo mapa deste projeto, para onde vão os objetos adicionados"
+
+msgid "A model's name, or its hash"
+msgstr "O nome de um modelo, ou o seu hash"
+
+msgid "The model to add where the centre of the view meets the world: the arrows choose among the models listed, and Enter adds the one chosen, as one step of Undo"
+msgstr "O modelo a adicionar onde o centro da vista encontra o mundo: as setas escolhem entre os modelos listados, e Enter adiciona o escolhido, como um só passo de Anular"
+
+msgid "No model of the game is called that"
+msgstr "Nenhum modelo do jogo tem esse nome"
+
+msgid "Puts a copy of the object beside it, in the project's map of added objects, as one step of Undo (Ctrl+D in the view)"
+msgstr "Põe uma cópia do objeto ao lado dele, no mapa de objetos adicionados do projeto, como um só passo de Anular (Ctrl+D na vista)"
+
+msgid "Waiting for where the centre of the view meets the world…"
+msgstr "A aguardar onde o centro da vista encontra o mundo…"
+
+msgid "An added object goes into a map of the project's own, which a build for a FiveM server ships in a resource its manifest declares a map"
+msgstr "Um objeto adicionado vai para um mapa próprio do projeto, que uma compilação para um servidor FiveM inclui num recurso cujo manifesto o declara como mapa"

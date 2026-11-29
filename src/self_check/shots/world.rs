@@ -67,6 +67,10 @@ pub(super) enum WorldStep {
     Shift(glam::Vec3),
     /// What is selected deleted, in the open project.
     Delete,
+    /// The first model the Add field lists for this text, added where the middle of the view meets the world.
+    Add(String),
+    /// What is selected copied beside itself, in the open project.
+    Duplicate,
     /// The tool of the manipulator, as its key chooses it.
     Tool(or_world::gizmo::Mode),
     /// The arrow of this axis at what is selected dragged this many pixels along itself, by the pointer.
@@ -105,6 +109,8 @@ pub(super) fn parse(rest: &str) -> Result<WorldStep, String> {
         },
         "shift" => numbers::<3>(&args).map(|by| WorldStep::Shift(glam::Vec3::from_array(by))),
         "delete" if args.is_empty() => Ok(WorldStep::Delete),
+        "add" if !rest.is_empty() => Ok(WorldStep::Add(rest.to_owned())),
+        "duplicate" if args.is_empty() => Ok(WorldStep::Duplicate),
         "tool" => match rest {
             "move" => Ok(WorldStep::Tool(or_world::gizmo::Mode::Move)),
             "turn" => Ok(WorldStep::Tool(or_world::gizmo::Mode::Rotate)),
@@ -552,7 +558,12 @@ impl Shell {
             WorldStep::Weather(weather) => {
                 state.set_weather_state(*weather);
             }
-            WorldStep::Shift(_) | WorldStep::Delete | WorldStep::Tool(_) | WorldStep::Pull(..) => {
+            WorldStep::Shift(_)
+            | WorldStep::Delete
+            | WorldStep::Add(_)
+            | WorldStep::Duplicate
+            | WorldStep::Tool(_)
+            | WorldStep::Pull(..) => {
                 return Err(
                     "the GTA VI world states no edit store: nothing of it is moved or deleted"
                         .into(),

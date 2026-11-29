@@ -19,12 +19,13 @@ use crate::caps::{Capability, WorldCaps};
 use crate::collision::{GroundProbe, Hit, Part};
 use crate::contract::{
     Address, Applied, Base, EditError, EditPlace, EditSession, EditTitle, Envelope, GameId, Guard,
-    MapBody, MapReader, ModelReader, NodeName, Opening, OperationId, OperationKind, Worker,
+    MapBody, MapReader, ModelReader, NodeName, Opening, OperationId, OperationKind, OwnMap, Worker,
     WorldError, WorldIndexer, WorldInstall, WorldLook, WorldSpec, WorldTitle, Written,
 };
 use crate::kept::{Fnv, Input, Inputs, Section, SectionReader, Stamp};
 use crate::kit::{
-    EditFixture, Fixture, Grounded, HeldBack, InteriorAt, Ladder, ListAt, Lit, Scene, Timed,
+    EditFixture, Fixture, Grounded, HeldBack, InteriorAt, Ladder, ListAt, Lit, OwnFixture, Scene,
+    Timed,
 };
 use crate::model::{
     interior_key, interior_of_key, rows_at, signed_fade, skipped_of, Alpha, AssetKey, Drawn, Draws,
@@ -60,6 +61,18 @@ pub const CUBE: AssetKey = AssetKey(1);
 pub const SLAB: AssetKey = AssetKey(2);
 /// The fake title's one operation: move a node of a map.
 pub const MOVE: OperationId = OperationId(1);
+/// The operation that puts a node in the edit session's own map, which the session states from then on.
+pub const ADD: OperationId = OperationId(2);
+/// The operation that takes the last node out of the edit session's own map: with none left the session states the map no longer.
+pub const TAKE: OperationId = OperationId(3);
+/// The name of the edit session's own map, which no map of the fake world bears.
+pub const OWN: u64 = 0xFA06;
+/// What an address calls the edit session's own map.
+const OWN_LABEL: &str = "own";
+/// The centre of the box the edit session's own map streams by.
+pub const OWN_AT: Vec3 = Vec3::new(0.0, -20_000.0, 0.0);
+/// Where a node at [`OWN_AT`] draws from.
+pub const OWN_EYE: Vec3 = Vec3::new(0.0, -19_980.0, 0.0);
 /// How many words of its own the fake title gives an instance: its level, then its place.
 pub const WORDS: usize = 2;
 /// The one weather the fake title has.
@@ -157,10 +170,22 @@ pub enum Fault {
     NameShared,
     /// Its capabilities state no pick, and it names a node.
     PickUnstated,
+    /// The edit session states its own map and answers no body of it.
+    OwnBodyHidden,
+    /// The edit session states its own map under the id of the index's first row.
+    OwnIdARow,
+    /// The box of the edit session's own map holds every place.
+    OwnBoxUnbounded,
+    /// A node of the edit session's own map is named through a row of the index, which it has none of.
+    OwnUnnamed,
+    /// The address of a node of the edit session's own map is not read back.
+    OwnNotReadBack,
+    /// The edit session still states its own map, as it stood, once the last node is taken out of it.
+    OwnKept,
 }
 
 impl Fault {
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 37] = [
         Self::LinkForgets,
         Self::ParentUnlinked,
         Self::ChildrenMiscounted,
@@ -192,6 +217,12 @@ impl Fault {
         Self::WaterAskew,
         Self::NameShared,
         Self::PickUnstated,
+        Self::OwnBodyHidden,
+        Self::OwnIdARow,
+        Self::OwnBoxUnbounded,
+        Self::OwnUnnamed,
+        Self::OwnNotReadBack,
+        Self::OwnKept,
     ];
 }
 
@@ -767,6 +798,8 @@ struct Body {
     lights: Vec<Light>,
     occluders: Occluders,
     interiors: Vec<InteriorPlaced>,
+    /// It is the body of an edit session's own map, which no row of the index names.
+    own: bool,
     shared: Arc<Shared>,
 }
 
@@ -816,6 +849,7 @@ impl Body {
                     What::Model(_) | What::List(_) => None,
                 })
                 .collect(),
+            own: false,
             shared: Arc::clone(shared),
         }
     }
@@ -1168,10 +1202,15 @@ impl WorldInstall for Install {
                 None,
             ),
         };
-        let row = index.map(map).ok_or(WorldError::NoSuchMap(map))?;
         let body: &dyn Any = body;
-        let what = (body.downcast_ref::<Body>())
-            .and_then(|body| body.what.get(node as usize))
+        let body = (body.downcast_ref::<Body>())
+            .ok_or(WorldError::Lacks("such node in a body of the fake title"))?;
+        // A map of an edit session's own is named by what its body says of itself.
+        let label = match body.own && !self.shared.has(Fault::OwnUnnamed) {
+            true => OWN_LABEL,
+            false => &index.map(map).ok_or(WorldError::NoSuchMap(map))?.label,
+        };
+        let what = (body.what.get(node as usize))
             .ok_or(WorldError::Lacks("such node in a body of the fake title"))?;
         let place = match self.shared.has(Fault::NameShared) {
             true => 0,
@@ -1183,11 +1222,11 @@ impl WorldInstall for Install {
             What::Interior(interior) => AssetKey(*interior),
         };
         Ok(NodeName {
-            file: row.label.clone(),
+            file: label.to_owned(),
             place,
             address: match within {
-                Some(instance) => format!("{}:{instance}/{place}", row.label),
-                None => format!("{}:{place}", row.label),
+                Some(instance) => format!("{label}:{instance}/{place}"),
+                None => format!("{label}:{place}"),
             },
             archetype: model.0,
             archetype_name: match model {
@@ -1196,6 +1235,14 @@ impl WorldInstall for Install {
                 _ => None,
             },
         })
+    }
+
+    fn node_in(&self, body: &dyn MapBody, address: &str) -> Option<u32> {
+        let body: &dyn Any = body;
+        let own = body.downcast_ref::<Body>().is_some_and(|body| body.own);
+        let (label, place) = address.rsplit_once(':')?;
+        let read = own && label == OWN_LABEL && !self.shared.has(Fault::OwnNotReadBack);
+        place.parse().ok().filter(|_| read)
     }
 
     fn node_at(&self, index: &Index, address: &str) -> Result<NodeId, WorldError> {
@@ -1308,10 +1355,20 @@ pub struct FakeEdits {
 
 impl EditTitle for FakeEdits {
     fn operations(&self) -> Vec<OperationKind> {
-        vec![OperationKind {
-            id: MOVE,
-            label: sentence!("Move"),
-        }]
+        vec![
+            OperationKind {
+                id: MOVE,
+                label: sentence!("Move"),
+            },
+            OperationKind {
+                id: ADD,
+                label: sentence!("Add"),
+            },
+            OperationKind {
+                id: TAKE,
+                label: sentence!("Remove"),
+            },
+        ]
     }
 
     fn open<'w>(&self, place: &EditPlace<'_, 'w>) -> Result<Box<dyn EditSession + 'w>, EditError> {
@@ -1320,6 +1377,7 @@ impl EditTitle for FakeEdits {
             shared: Arc::clone(&self.shared),
             index: Arc::clone(place.index),
             edited: HashMap::new(),
+            own: None,
         }))
     }
 }
@@ -1341,11 +1399,104 @@ pub fn move_node(session: &dyn EditSession, map: u64, node: u32, to: Vec3) -> En
     }
 }
 
+/// The operation that puts a node at `at` in the map of `session`'s own, guarded by how the session holds that map now.
+pub fn add_node(session: &dyn EditSession, at: Vec3) -> Envelope {
+    let address = Address(OWN_LABEL.to_owned());
+    let guard = session.guard(&address);
+    let body: Vec<u8> = (at.to_array().iter())
+        .flat_map(|n| n.to_le_bytes())
+        .collect();
+    Envelope {
+        kind: ADD,
+        at: vec![(address, guard)],
+        body: body.into_boxed_slice(),
+    }
+}
+
+/// The operation that takes the last node out of the map of `session`'s own.
+fn take_node(session: &dyn EditSession) -> Envelope {
+    let address = Address(OWN_LABEL.to_owned());
+    let guard = session.guard(&address);
+    Envelope {
+        kind: TAKE,
+        at: vec![(address, guard)],
+        body: Box::default(),
+    }
+}
+
 struct Session {
     shared: Arc<Shared>,
     index: Arc<Index>,
     /// Each edited map's nodes as the session holds them, and the body made of them.
     edited: HashMap<MapId, (Vec<NodeDef>, Arc<dyn MapBody>)>,
+    /// The nodes of the session's own map and the body made of them, while it holds one.
+    own: Option<(Vec<NodeDef>, Arc<dyn MapBody>)>,
+}
+
+impl Session {
+    /// The id of the session's own map: past the last row of the index.
+    fn own_id(&self) -> MapId {
+        match self.shared.has(Fault::OwnIdARow) {
+            true => MapId(0),
+            false => MapId(self.index.maps().len() as u32),
+        }
+    }
+
+    /// Put a node in the session's own map or take its last one out, as `op` says.
+    fn apply_to_own(&mut self, op: &Envelope) -> Result<Applied, EditError> {
+        let own = Address(OWN_LABEL.to_owned());
+        let [(at, guard)] = &op.at[..] else {
+            return Err(EditError::Malformed(
+                "an operation of the session's own map guards that map".into(),
+            ));
+        };
+        if *at != own {
+            return Err(EditError::NoSuchAddress(at.clone()));
+        }
+        if self.guard(at) != *guard {
+            return Err(EditError::Stale(at.clone()));
+        }
+        let mut nodes = self
+            .own
+            .as_ref()
+            .map_or(Vec::new(), |(nodes, _)| nodes.clone());
+        let back = match (op.kind, <[u8; 12]>::try_from(&op.body[..])) {
+            (ADD, Ok(to)) => {
+                let number =
+                    |k: usize| f32::from_le_bytes([to[k], to[k + 1], to[k + 2], to[k + 3]]);
+                let to = Vec3::new(number(0), number(4), number(8));
+                nodes.push(entity(to, 100.0, Level::Hd, CUBE));
+                None
+            }
+            (TAKE, _) => Some(nodes.pop().ok_or_else(|| {
+                EditError::Refused("the session's own map holds no node to take out".into())
+            })?),
+            _ => {
+                return Err(EditError::Malformed(
+                    "a node is added at three numbers".into(),
+                ))
+            }
+        };
+        let id = self.own_id();
+        if nodes.is_empty() {
+            if !self.shared.has(Fault::OwnKept) {
+                self.own = None;
+            }
+        } else {
+            let body = Body {
+                own: true,
+                ..Body::of(id.key(), &nodes, Vec3::ZERO, &self.index, &self.shared)
+            };
+            self.own = Some((nodes, Arc::new(body)));
+        }
+        Ok(Applied {
+            inverse: match back {
+                Some(taken) => add_node(self, taken.at),
+                None => take_node(self),
+            },
+            maps: vec![id],
+        })
+    }
 }
 
 impl Session {
@@ -1390,6 +1541,9 @@ fn digest(nodes: &[NodeDef]) -> Guard {
 
 impl EditSession for Session {
     fn guard(&self, at: &Address) -> Guard {
+        if at.0 == OWN_LABEL {
+            return digest(self.own.as_ref().map_or(&[][..], |(nodes, _)| nodes));
+        }
         match self.held(at) {
             Some((_, nodes)) => digest(&nodes),
             None => Guard::Unwritten(0),
@@ -1397,6 +1551,9 @@ impl EditSession for Session {
     }
 
     fn apply(&mut self, op: &Envelope) -> Result<Applied, EditError> {
+        if op.kind == ADD || op.kind == TAKE {
+            return self.apply_to_own(op);
+        }
         if op.kind != MOVE {
             return Err(EditError::NoSuchOperation(op.kind));
         }
@@ -1447,6 +1604,9 @@ impl EditSession for Session {
     }
 
     fn body(&self, map: MapId) -> Option<Arc<dyn MapBody>> {
+        if let Some((_, body)) = (self.own.as_ref()).filter(|_| map == self.own_id()) {
+            return (!self.shared.has(Fault::OwnBodyHidden)).then(|| Arc::clone(body));
+        }
         if self.shared.has(Fault::SessionHidesBody) {
             return None;
         }
@@ -1455,6 +1615,22 @@ impl EditSession for Session {
             true => self.body_of(map, nodes),
             false => Some(Arc::clone(body)),
         }
+    }
+
+    fn own_maps(&self) -> Vec<OwnMap> {
+        let half = match self.shared.has(Fault::OwnBoxUnbounded) {
+            true => 1e6,
+            false => 50.0,
+        };
+        let stated = self.own.as_ref().map(|_| OwnMap {
+            id: self.own_id(),
+            name: OWN,
+            label: OWN_LABEL.to_owned(),
+            boxes: Some(boxes(OWN_AT, half)),
+            parents: Vec::new(),
+            gate: Gate::Always,
+        });
+        stated.into_iter().collect()
     }
 
     fn flush(&mut self) -> Result<Vec<Written>, EditError> {
@@ -1500,6 +1676,10 @@ pub fn fixture(title: FakeTitle) -> Fixture {
         to: MOVED_TO,
         eye: NEAR_EYE,
         op: Box::new(|session| move_node(session, NEAR, 0, MOVED_TO)),
+        own: Some(OwnFixture {
+            eye: OWN_EYE,
+            op: Box::new(|session| add_node(session, OWN_AT)),
+        }),
     };
     Fixture {
         title: Box::new(title),

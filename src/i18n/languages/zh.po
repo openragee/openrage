@@ -19079,3 +19079,33 @@ msgstr "双击可在文件树中打开它"
 
 msgid "{archive} was not compared: {reason}"
 msgstr "{archive} 未比较：{reason}"
+
+msgid "Add an object to a map of the project's own"
+msgstr "向项目自有的地图添加对象"
+
+msgid "No type file of the game declares {name}, so the world has nothing to draw it with and it is not added"
+msgstr "游戏的类型文件都没有声明 {name}，世界没有可用来绘制它的内容，因此未添加"
+
+msgid "{name} is an interior, which the World screen does not add yet"
+msgstr "{name} 是内景，世界界面暂时无法添加"
+
+msgid "{map} is a new map of this project, where added objects go"
+msgstr "{map} 是此项目的新地图，添加的对象会放入其中"
+
+msgid "A model's name, or its hash"
+msgstr "模型的名称或其哈希"
+
+msgid "The model to add where the centre of the view meets the world: the arrows choose among the models listed, and Enter adds the one chosen, as one step of Undo"
+msgstr "要添加到视图中心与世界相交处的模型：方向键在列出的模型中选择，Enter 添加所选模型，作为撤销的一步"
+
+msgid "No model of the game is called that"
+msgstr "游戏中没有叫这个名称的模型"
+
+msgid "Puts a copy of the object beside it, in the project's map of added objects, as one step of Undo (Ctrl+D in the view)"
+msgstr "在对象旁边放置它的副本，放入项目的添加对象地图，作为撤销的一步（在视图中按 Ctrl+D）"
+
+msgid "Waiting for where the centre of the view meets the world…"
+msgstr "正在等待视图中心与世界相交的位置…"
+
+msgid "An added object goes into a map of the project's own, which a build for a FiveM server ships in a resource its manifest declares a map"
+msgstr "添加的对象会放入项目自有的地图，面向 FiveM 服务器的构建会将该地图放入清单声明为地图的资源中"

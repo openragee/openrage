@@ -7,6 +7,8 @@ use egui_winit::accesskit_winit::{Event, WindowEvent};
 #[derive(Debug)]
 pub(super) enum UserEvent {
     AccessKit(Event),
+    /// Files and folders a later launch handed to this window.
+    Open(Vec<std::path::PathBuf>),
 }
 
 impl From<Event> for UserEvent {

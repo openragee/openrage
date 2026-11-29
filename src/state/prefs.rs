@@ -696,6 +696,9 @@ pub struct Prefs {
     /// The World screen's hour, weather, modes, level-of-detail scale and speed, as the person last left them.
     #[serde(default)]
     pub world_viewer: crate::ui::panels::world_viewer_prefs::WorldViewerPrefs,
+    /// Whether a launch has asked once to register the file associations.
+    #[serde(default)]
+    pub asked_file_associations: bool,
 }
 
 /// ⚠ A value that is not a text is no choice, and costs only itself.
@@ -773,6 +776,7 @@ impl Default for Prefs {
             project_opened: BTreeMap::new(),
             language: None,
             world_viewer: Default::default(),
+            asked_file_associations: false,
         }
     }
 }

@@ -6326,6 +6326,12 @@ msgstr "Abrir asset"
 msgid "Open folder"
 msgstr "Abrir pasta"
 
+msgid "Open game files from Explorer in OpenRage?"
+msgstr "Abrir arquivos do jogo no OpenRage a partir do Explorer?"
+
+msgid "Registers OpenRage for the game formats it opens, for your Windows account only. The File associations page of Settings changes it or takes it back."
+msgstr "Registra o OpenRage para os formatos do jogo que ele abre, apenas para a sua conta do Windows. A página Associações de arquivo das Configurações altera ou reverte isso."
+
 msgid "Open game files from Explorer in OpenRage, and take that back"
 msgstr "Abrir arquivos do jogo no OpenRage a partir do Explorer, e reverter isso"
 

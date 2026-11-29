@@ -381,9 +381,13 @@ fn category_matches(category: SettingsCategory, query_lc: &str, prefs: &Prefs) -
                 || RpfOutputMode::ALL.iter().any(|mode| found(mode.label()))
                 || ExportFixes::ALL.iter().any(|fixes| found(fixes.label()))
         }
-        SettingsCategory::FileAssociations => crate::platform::associations::candidates()
-            .iter()
-            .any(|c| found(&format!(".{}", c.ext)) || found(&c.noun)),
+        SettingsCategory::FileAssociations => {
+            crate::platform::associations::candidates().iter().any(|c| {
+                found(&format!(".{}", c.ext))
+                    || found(&c.noun)
+                    || c.exts.iter().any(|e| found(&format!(".{e}")))
+            })
+        }
         SettingsCategory::Shortcuts => crate::ui::commands::COMMANDS
             .iter()
             .any(|spec| settings_shortcuts::matches_query(spec, prefs, query_lc)),

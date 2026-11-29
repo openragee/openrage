@@ -26,6 +26,7 @@ pub(crate) fn draw_editor_overlays(ctx: &Context, app_state: &mut AppState) {
     draw_close_prompt(ctx, app_state);
     draw_reload_prompt(ctx, app_state);
     crate::ui::panels::settings_plugins::draw_consent_modal(ctx, app_state);
+    crate::ui::panels::settings_associations::draw_offer(ctx, app_state);
     // ⚠ The tour's card is a window of the bottom right corner, which the stack of toasts would cover: its Next and End the tour must stay where they are pressed.
     let tour = (app_state.front_door.tour.is_some())
         .then(|| ctx.memory(|m| m.area_rect(egui::Id::new("the_tour"))))

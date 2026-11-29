@@ -389,6 +389,7 @@ puts R55's conversion in the app, closing it added R55c, closing R55c added R55d
 - [ ] [R57 GTA VI readiness](#r57-gta-vi-readiness) — a property row; the paging model and the resource envelope are held behind their seams, and the archive is a version and a layout
 - [ ] [R57b Earlier RAGE titles](#r57b-earlier-rage-titles) — unscheduled: GTA IV, EFLC, Max Payne 3 and RDR1, future goals rather than non-goals (owner, 2026-10-01); their archives read and write in `or-io`, and nothing above them does
 - [ ] [R72 GTA VI on every platform](#r72-gta-vi-on-every-platform) — the plan of 2026-11-28: a PlayStation 5 build is detected and opens with the keys of its own executable, every kind of its bodies reads as the Xbox Series build's does, and a 2D texture of its packs is replaced in place; the audio census and the module move are left; [GTA_VI_Platforms_Plan.md](GTA_VI_Platforms_Plan.md) has the design and the rows
+- [x] [R73 The GTA VI mods folder](#r73-the-gta-vi-mods-folder) — Lenny's Mod Loader's model for a console build: a folder of `install.xml` mods applied as patched copies, in place with each original kept once, and reverted; the PlayStation 5 build's mods wait on a key snapshot (2026-11-28)
 
 ### Phase 10 — The application
 
@@ -11243,6 +11244,62 @@ claims as no game; every PlayStation 5 texture pack reads, and a texture both bu
 to the same pixels; an archive of a build with no keys held opens by scan and names the build; no
 reader of `or-io` reads the environment for a key; and the install-gated suites run once for each
 build they are given.
+
+---
+
+### R73 The GTA VI mods folder
+
+[↑ checklist](#phase-9--titles)
+
+**What.** The base archives of a console build cannot be rewritten freely, and the community's answer
+on Red Dead Redemption 2 is Lenny's Mod Loader: the mods live beside the game, not in it. The
+owner asked on 2026-11-28 for the same model here, in his words "a sort of OpenRage
+LML/openiv.asi equivalent for both the xbox files and the ps5 files". A build's mods are a folder
+under its root, `mods` by default; each mod is a folder of an `install.xml` manifest — LML's
+`EasyInstall` shape, with the game path split into the archive and the row because a console build
+mounts no devices — and the loose bodies it ships, applied to the build's archives as patched
+copies whose tables stay byte for byte, the only form of changed archive the game is known to
+accept. Since a console game cannot be hooked at runtime from the editor, OpenRage itself is the
+loader: applying the folder writes the archives the game reads.
+
+**Where it stands.** Built, in `crates/io/or-io/src/container/rpf/gta6_mods.rs` and the
+`openrage-cli mod` verb. The manifest is read and written (unknown elements of another dialect
+skipped whole; a `GamePath` naming no archive, a `FilePath` leaving its mod folder, a nested
+archive as a row, and a manifest with no replacement refused); the mods of a folder are listed by
+name, a `.disabled` folder name keeping one from applying; and the enabled ones apply with every
+row planned before any archive is written, a row two mods name taken by the later, in place over
+the build's own archives keeping each original once as `<archive>.orp` (OpenRage's own suffix, so
+a `.bak` a person made by hand is never taken for one), or to a folder `--out` names. The mods
+folder is the state: an archive no enabled mod names any more goes back to its original on the next
+apply, and `mod revert` restores every kept original. A PlayStation 5 build's tables stay
+enciphered without a key snapshot for that build ([R72](#r72-gta-vi-on-every-platform)), so
+applying mods to one is refused by name; authoring them does not wait, as a scan's find extracts
+and edits as any other. [GTA_VI_Modding.md](../guides/GTA_VI_Modding.md#the-mods-folder) says
+how it is used.
+
+The loader proper is built too, in `crates/tools/or-loader`: `or_loader.dll`, which the engine
+itself loads from its own mod folder (`%LOCALAPPDATA%\victory\mods`, a door beside MFG
+Unlocker's dedicated slot), patches the game's packfile device vtable open, read and close
+slots (three data words, no code byte, the vtable found by its own shape and refused by
+signature on a build it does not know) and serves loose mods through the game's own streams:
+the open of a name a mod stands in for still makes the game's own stream for the row, and the
+read answers from the loose file's bytes, from where the stream's cursor is and moving it as
+the game's own read does — nothing foreign enters the game's hands, which an earlier design
+that handed it a local-device stream learned by crashing it. The mods live in `<build>/mods`,
+each mod its own folder, a `.disabled` name parking one and the last in folder-name order
+winning a path it holds: `<mod>/data/<device>/<path>` answers the game's ask for
+`<device>:/<path>` — `data` for the files a path addresses, `stream` beside it kept for the
+binary assets a name addresses, which no serve answers yet. A `openrage-loader.exe` beside
+victory.exe is the second way in, injecting the DLL before the engine's first instruction.
+[GTA_VI_Modding.md](../guides/GTA_VI_Modding.md#the-mod-loader)
+says how it is dropped in.
+
+**Depends on.** R72a-e's platform axis (the PlayStation 5 refusal reads the build's own header
+letter) and R57's patched-copy writer.
+
+**Not scheduled.** Serving the loose mods from the captured name traffic; an app verb — Save as
+mod…, a Mods panel — which the CLI covers today; and the PlayStation 5 key snapshot that would
+light that build's rows up.
 
 ---
 

@@ -101,7 +101,7 @@ gfx = []
 rel = []
 # GTA VI's formats, read, its `.ttpf` texture packs, written, and the scan of
 # its RPF9 archives that finds them.
-gta6 = ["archives", "dep:sha2", "dep:zopfli", "dep:bytemuck"]
+gta6 = ["archives", "dep:sha2", "dep:zopfli", "dep:bytemuck", "dep:quick-xml"]
 # Without these the executable is read whole, and the key scan and the NG
 # encrypt derivation run on one thread.
 mmap = ["dep:memmap2"]

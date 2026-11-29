@@ -20,7 +20,7 @@ list.
 | title | `crates/title/` | or-title | where the bytes live: editions, archives, DLC order, the VFS |
 | domain | `crates/domain/` | or-addonped, or-content, or-depends, or-editor, or-interchange, or-maps, or-particle, or-particles, or-plugin, or-project, or-source, or-wardrobe, or-weapons, or-world, or-world-gta5, or-world-gta6, or-worlds | the models of what is edited |
 | runtime | `crates/runtime/` | or-anim, or-simulation, or-renderer | what is evaluated, simulated or drawn |
-| tools | `crates/tools/` | or-cli, or-shader-front, or-shader-tool, xtask | programs over the lower layers, and the repository's own tasks |
+| tools | `crates/tools/` | or-cli, or-loader, or-shader-front, or-shader-tool, xtask | programs over the lower layers, and the repository's own tasks |
 | app | `src/` | openrage | the desktop editor and the `openrage-cli` binary |
 
 Dependencies run one way: foundation → io → title → domain → runtime → app. Tools sit outside the chain, and only the app depends on them. Each crate

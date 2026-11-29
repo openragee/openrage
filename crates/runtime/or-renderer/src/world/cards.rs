@@ -102,6 +102,9 @@ const CAST_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
     clamp: 0.0,
 };
 
+/// A list the device holds: its records, and where they lie among the records uploaded.
+type HeldList = (Arc<[[u8; 16]]>, Range<u32>);
+
 /// A list as the vertex stage reads it: the box's least corner and the least scale, the box's size and the most scale, and how far it draws and its fade.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -168,9 +171,12 @@ pub(crate) struct Cards {
     bound: [u64; 5],
     look: Option<CardLook>,
     group: Option<wgpu::BindGroup>,
-    /// The records of each list last set, by its place, and the records last uploaded.
+    /// The records of each list last set, by its place in that set.
     spans: Vec<Range<u32>>,
-    uploaded: Vec<Arc<[[u8; 16]]>>,
+    /// Each list the device holds, by the place the vertex stage knows it at, with its records and where they lie; the runs of records no list holds; and the records up to the last a list ever held.
+    held: Vec<Option<HeldList>>,
+    free: Vec<Range<u32>>,
+    end: u32,
     /// The runs of records of the lists shown, those side by side joined.
     shown: Vec<Range<u32>>,
     bake: Bake,
@@ -328,7 +334,9 @@ impl Cards {
             look: None,
             group: None,
             spans: Vec::new(),
-            uploaded: Vec::new(),
+            held: Vec::new(),
+            free: Vec::new(),
+            end: 0,
             shown: Vec::new(),
             bake: Bake::new(device, materials),
         };
@@ -406,75 +414,122 @@ impl Cards {
     }
 
     /// Upload `lists`, each record with the place of its list; a list past the most a storage binding holds is left out. None is shown.
-    // ⚠ Lists whose records are the very ones uploaded last, in the same order, write only their distances and fades: a fade changes them every selection.
+    // ⚠ A list whose records are the very ones the device holds keeps them where they lie, and a new one takes the room of one that went or the end: laid side by side again at every selection, the lists of a camera in flight cost a frame 2 to 8 ms.
     fn set_lists(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, lists: &[CardBatch]) {
         let most = device.limits().max_storage_buffer_binding_size / 16;
-        let held: usize = lists.iter().map(|list| list.records.len()).sum();
-        let same_spans = lists.len() == self.uploaded.len()
-            && (lists.iter().zip(&self.uploaded))
-                .all(|(list, was)| list.records.len() == was.len());
-        // Lists laid out as before rewrite only the records of those that changed: a list with instances hidden is a new one every selection.
-        if same_spans && self.buffers[RECORDS].is_some() {
-            for (at, list) in lists.iter().enumerate() {
-                let (Some(span), Some(buffer)) = (self.spans.get(at), &self.buffers[RECORDS])
-                else {
-                    continue;
-                };
-                if !Arc::ptr_eq(&list.records, &self.uploaded[at])
-                    && span.len() == list.records.len()
-                {
-                    let offset = u64::from(span.start) * 16;
-                    queue.write_buffer(buffer, offset, bytemuck::cast_slice(&list.records[..]));
-                    self.uploaded[at] = Arc::clone(&list.records);
-                }
+        self.shown.clear();
+        let mut was: std::collections::HashMap<*const [u8; 16], usize> =
+            (self.held.iter().enumerate())
+                .filter_map(|(place, held)| Some((held.as_ref()?.0.as_ptr(), place)))
+                .collect();
+        let mut places: Vec<Option<usize>> = (lists.iter())
+            .map(|list| was.remove(&list.records.as_ptr()))
+            .collect();
+        // What none of these lists holds is room for another.
+        for place in was.into_values() {
+            if let Some((_, span)) = self.held[place].take() {
+                self.free.extend((!span.is_empty()).then_some(span));
             }
         }
-        let again = lists.len() == self.uploaded.len()
-            && (lists.iter().zip(&self.uploaded))
-                .all(|(list, was)| Arc::ptr_eq(&list.records, was));
-        let mut records: Vec<u8> = Vec::with_capacity(if again { 0 } else { held * 16 });
-        let mut list_of: Vec<u32> = Vec::with_capacity(if again { 0 } else { held });
-        let mut gpu = Vec::with_capacity(lists.len());
-        self.spans.clear();
-        self.shown.clear();
-        let mut start = 0u32;
-        for (at, list) in lists.iter().enumerate() {
-            let end = u64::from(start) + list.records.len() as u64;
-            if end > most || end > u64::from(u32::MAX) {
-                tracing::warn!(
-                    lists = lists.len() - at,
-                    "far stand-ins past what the device binds are left out"
-                );
-                break;
+        let room = |at: usize, each: u64| {
+            (self.buffers[at].as_ref()).map_or(0, |buffer| buffer.size() / each)
+        };
+        let room = room(RECORDS, 16).min(room(LIST_OF, 4)).min(most);
+        let mut fits = self.end > 0;
+        for (list, place) in lists.iter().zip(&mut places) {
+            if place.is_some() || !fits {
+                continue;
             }
-            if !again {
+            let len = list.records.len() as u32;
+            // ponytail: the first run that holds it, runs side by side never joined; laid out again from nothing once nothing fits.
+            let span = match self.free.iter().position(|run| run.len() as u32 >= len) {
+                _ if len == 0 => 0..0,
+                Some(at) => {
+                    let start = self.free[at].start;
+                    self.free[at].start += len;
+                    if self.free[at].is_empty() {
+                        self.free.swap_remove(at);
+                    }
+                    start..start + len
+                }
+                None if u64::from(self.end) + u64::from(len) <= room => {
+                    self.end += len;
+                    self.end - len..self.end
+                }
+                None => {
+                    fits = false;
+                    continue;
+                }
+            };
+            let at = (self.held.iter().position(Option::is_none)).unwrap_or_else(|| {
+                self.held.push(None);
+                self.held.len() - 1
+            });
+            if let (Some(records), Some(list_of), false) = (
+                &self.buffers[RECORDS],
+                &self.buffers[LIST_OF],
+                span.is_empty(),
+            ) {
+                let of = vec![at as u32; span.len()];
+                let start = u64::from(span.start);
+                queue.write_buffer(records, start * 16, bytemuck::cast_slice(&list.records[..]));
+                queue.write_buffer(list_of, start * 4, bytemuck::cast_slice(&of));
+            }
+            self.held[at] = Some((Arc::clone(&list.records), span));
+            *place = Some(at);
+        }
+        if !fits {
+            // Every list side by side from the first record, in buffers that hold them.
+            let mut records: Vec<u8> = Vec::new();
+            let mut list_of: Vec<u32> = Vec::new();
+            self.held.clear();
+            self.free.clear();
+            places.clear();
+            for (at, list) in lists.iter().enumerate() {
+                let start = list_of.len() as u64;
+                let end = start + list.records.len() as u64;
+                if end > most || end > u64::from(u32::MAX) {
+                    tracing::warn!(
+                        lists = lists.len() - at,
+                        "far stand-ins past what the device binds are left out"
+                    );
+                    break;
+                }
                 records.extend_from_slice(bytemuck::cast_slice(&list.records[..]));
                 list_of.extend(std::iter::repeat_n(at as u32, list.records.len()));
+                // Held, so that no other records come to lie where these did and pass for them.
+                (self.held).push(Some((Arc::clone(&list.records), start as u32..end as u32)));
+                places.push(Some(at));
             }
-            let [x, y, z] = list.min;
-            let [w, h, d] = list.size;
-            let [least, most_scale] = list.scale_range;
-            gpu.push(GpuList {
-                low: [x, y, z, least],
-                size: [w, h, d, most_scale],
-                reach: [list.distance, list.fade, 0.0, 0.0],
-            });
-            self.spans.push(start..end as u32);
-            start = end as u32;
-        }
-        // ⚠ A binding is never empty: nothing reads past the records the draws name.
-        if gpu.is_empty() {
-            gpu.push(GpuList::zeroed());
-        }
-        if !again {
+            self.end = list_of.len() as u32;
+            // ⚠ A binding is never empty: nothing reads past the records the draws name.
             if records.is_empty() {
                 records.resize(16, 0);
                 list_of.resize(4, 0);
             }
             self.write(device, queue, RECORDS, &records);
             self.write(device, queue, LIST_OF, bytemuck::cast_slice(&list_of));
-            // Held, so that no other records come to lie where these did and pass for them.
-            self.uploaded = lists.iter().map(|list| Arc::clone(&list.records)).collect();
+        }
+        self.bound[RECORDS] = u64::from(self.end.max(1)) * 16;
+        self.bound[LIST_OF] = u64::from(self.end.max(1)) * 4;
+        // Each list where the vertex stage knows it, and the records of each by its place in `lists`.
+        let mut gpu = vec![GpuList::zeroed(); self.held.len().max(1)];
+        self.spans.clear();
+        for (list, place) in lists.iter().zip(&places) {
+            let held = place.and_then(|place| Some((place, self.held.get(place)?.as_ref()?)));
+            let Some((place, (_, span))) = held else {
+                self.spans.push(0..0);
+                continue;
+            };
+            let [x, y, z] = list.min;
+            let [w, h, d] = list.size;
+            let [least, most_scale] = list.scale_range;
+            gpu[place] = GpuList {
+                low: [x, y, z, least],
+                size: [w, h, d, most_scale],
+                reach: [list.distance, list.fade, 0.0, 0.0],
+            };
+            self.spans.push(span.clone());
         }
         self.write(device, queue, LISTS, bytemuck::cast_slice(&gpu));
         self.regroup(device);

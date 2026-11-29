@@ -227,13 +227,15 @@ The wheel sets the speed whenever the pointer is over the view.
 | Move tool, Turn tool, Scale tool | 2, 3, 4, by where the key sits | Settings ▸ Keyboard shortcuts, under World |
 | Duplicate the selected object | Ctrl+D | the same |
 | Select nothing in the World view | Escape | the same |
-| Delete… | Delete | Edit; it deletes the selected object while the World view or its panel is the panel last clicked |
+| Delete… | Delete | Edit; it deletes the selected object while the view holds the keyboard, and while the World view or its panel is the panel last clicked |
 | Undo, Redo | Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y | Edit; they reach the maps' stack on this screen |
 
 Each is bound again in Settings as any command is, in every preset of keys, and the hints of the
 panel name the key in use
 (`a_tool_key_bound_again_chooses_the_tool_and_the_old_key_no_longer_does`,
-`the_copy_is_a_command_on_its_key_and_delete_takes_what_the_world_view_has_selected`). The first
+`the_copy_is_a_command_on_its_key`,
+`delete_of_the_edit_menu_takes_what_the_world_view_has_selected`,
+`the_key_of_delete_pressed_while_the_view_holds_the_keyboard_deletes_what_is_selected`). The first
 three rows are read by the view alone, so their keys do nothing on another screen. ⚠ The keys
 that fly, and the Escape that gives a drag up or leaves a clean frame, are no commands and cannot
 be bound again.

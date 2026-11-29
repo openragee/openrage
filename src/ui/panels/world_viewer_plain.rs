@@ -392,12 +392,12 @@ fn world_command(ui: &egui::Ui, prefs: &crate::state::Prefs) -> Option<Action> {
 /// The view: the world through the fly camera.
 pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderBridge>) {
     state.world_follows_the_project();
-    // The Undo or the Redo pressed this frame, by the keys a person bound to them.
+    // The Undo, the Redo or the Delete pressed this frame, by the keys a person bound to them.
     let keyed = ui.input(|i| {
         i.events.iter().find_map(|event| {
             let press = crate::ui::shortcuts::press_of_event(event)?;
             crate::ui::shortcuts::action_for(press.mods, press.typed, &state.prefs)
-                .filter(|action| matches!(action, Action::Undo | Action::Redo))
+                .filter(|action| matches!(action, Action::Undo | Action::Redo | Action::Delete))
         })
     });
     let held = state.panels.get::<Capture>();
@@ -536,10 +536,18 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     if !clean {
         super::world_viewer_gizmo::paint(&painter, state, &screen);
     }
-    // ⚠ The view holds the keyboard for the keys that fly, and the window leaves the keys of Undo and Redo to whatever holds it:
-    // pressed while the view holds it, they are run here.
-    if let (true, Some(action)) = (focused, keyed) {
-        commands::run_action(state, ui.ctx(), action);
+    // ⚠ The view holds the keyboard for the keys that fly, and the window leaves the keys of Undo, Redo and Delete to whatever
+    // holds it: pressed while the view holds it, they are run here.
+    match (focused, keyed) {
+        // ⚠ What the view has selected, whichever panel the dock counts as the last clicked; with nothing selected it says nothing.
+        (true, Some(Action::Delete)) => {
+            let picked = (state.world.peek()).is_some_and(|held| held.picking().picked().is_some());
+            if picks && picked {
+                state.delete_world_selection();
+            }
+        }
+        (true, Some(action)) => commands::run_action(state, ui.ctx(), action),
+        _ => {}
     }
     // ⚠ A key of the view with nothing to act on says nothing: Escape with nothing selected is no fault to tell a person of.
     if let Some(action) = pressed {

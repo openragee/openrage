@@ -2830,7 +2830,8 @@ and opens the next.
   (`the_arrows_choose_among_the_models_listed_and_enter_adds_the_one_chosen`), and an add that
   waits when its world is let go is let go with it
   (`an_add_that_waits_for_its_place_is_let_go_when_the_world_is`). The copy's key is a command the view reads
-  (`the_copy_is_a_command_on_its_key_and_delete_takes_what_the_world_view_has_selected`). ⚠ A
+  (`the_copy_is_a_command_on_its_key`), and so is the key of Delete while the view holds the keyboard, which the window hands to no command then
+  (`the_key_of_delete_pressed_while_the_view_holds_the_keyboard_deletes_what_is_selected`). ⚠ A
   click on Duplicate is drawn through no test. ⚠ An edit that leaves a map the store cannot
   save as a map file is taken back: `store::apply_in` takes its operations back where the
   body of a changed source does not cook, and `do_in_the_map_session` takes an Undo or a Redo

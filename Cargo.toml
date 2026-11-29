@@ -487,22 +487,21 @@ opt-level = 3
 [profile.dev.package.ropus]
 opt-level = 3
 
-# The editor built to be used: `dev` with LLVM for every crate (`.cargo/config.toml`)
-# and the interface's crates optimised. Under Cranelift a widget costs 12 to 16 µs,
-# so a table of forty rows in view is a 10 ms frame.
+# The editor built to be used: `dev` with LLVM for every crate (`.cargo/config.toml`),
+# and every dependency and the crates a World frame runs in optimised. Under Cranelift a
+# widget costs 12 to 16 µs, so a table of forty rows in view is a 10 ms frame, and a GTA VI
+# street of 3,100 draw calls is 138 ms a frame at rest, 20 ms here.
+# ⚠ The app and the other crates of the workspace stay at `dev`'s level: with them
+# optimised too the frame is the same and an edit of the app rebuilds in 93 s, not 16 s.
 [profile.editor]
 inherits = "dev"
-[profile.editor.package.egui]
+[profile.editor.package."*"]
 opt-level = 3
-[profile.editor.package.egui_extras]
+[profile.editor.package.or-renderer]
 opt-level = 3
-[profile.editor.package.egui_dock]
+[profile.editor.package.or-world]
 opt-level = 3
-[profile.editor.package.epaint]
-opt-level = 3
-[profile.editor.package.emath]
-opt-level = 3
-[profile.editor.package.ecolor]
+[profile.editor.package.or-world-gta6]
 opt-level = 3
 
 # Build-script dependencies. The build script renders

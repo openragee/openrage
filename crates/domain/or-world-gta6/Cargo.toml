@@ -13,6 +13,7 @@ bytemuck.workspace = true
 glam.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
 tracing.workspace = true
 # Cancellation and progress, which a build of the index is handed.
 or-job.workspace = true

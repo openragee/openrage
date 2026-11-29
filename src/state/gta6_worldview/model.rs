@@ -3,12 +3,14 @@
 
 use std::collections::HashMap;
 use std::fs::File;
+use std::sync::Arc;
 
 use or_io::container::rpf::{read_rpf9_body, Rpf9BodyKind, Rpf9ZlibRun};
 use or_io::gta6::headerless::{
     self, Drawable, Entry, ParameterValue, Resource, Shader, TintPalette,
 };
 use or_renderer::MeshVertex;
+use or_world::pick::{Shape, ShapeLod};
 
 use super::index::{ModelRef, WorldIndex};
 use super::texture::Places;
@@ -29,6 +31,8 @@ pub struct CpuModel {
     pub lods: Vec<CpuLod>,
     /// The tint palettes the model holds itself, by the key its materials name each by: no pack holds them.
     pub palettes: Vec<(u64, Vec<[u8; 4]>)>,
+    /// Its levels as the triangles a click is tested against, kept while the device holds the model.
+    pub shape: Arc<Shape>,
 }
 
 /// One level of a model, drawn while its instance is nearer than `until` metres; the last is drawn for ever.
@@ -110,6 +114,7 @@ pub(super) fn model_of(
         return CpuModel {
             lods: vec![nothing],
             palettes: Vec::new(),
+            shape: Arc::default(),
         };
     }
     let materials: Vec<Option<(CpuMaterial, Bucket)>> = (drawable.shaders.iter().enumerate())
@@ -178,8 +183,24 @@ pub(super) fn model_of(
         }),
     }
     CpuModel {
+        shape: Arc::new(shape_of(&lods)),
         lods,
         palettes: Vec::new(),
+    }
+}
+
+/// The meshes of `lods` as the triangles a click is tested against, a level a level.
+fn shape_of(lods: &[CpuLod]) -> Shape {
+    let level = |lod: &CpuLod| {
+        let mut shape = ShapeLod::until(lod.until);
+        for mesh in &lod.meshes {
+            let positions = mesh.vertices.iter().map(|v| glam::Vec3::from(v.position));
+            shape.push(positions, &mesh.indices);
+        }
+        shape
+    };
+    Shape {
+        lods: lods.iter().map(level).collect(),
     }
 }
 

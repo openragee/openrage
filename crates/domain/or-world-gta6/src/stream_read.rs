@@ -157,7 +157,11 @@ pub struct ReadMap {
     pub(super) loaded: Loaded,
 }
 
-fn link(map: &StreamMap, own: u32, link: Option<StreamLink>) -> (Option<ParentRef>, Option<u32>) {
+pub(super) fn link(
+    map: &StreamMap,
+    own: u32,
+    link: Option<StreamLink>,
+) -> (Option<ParentRef>, Option<u32>) {
     let Some(link) = link else {
         return (None, None);
     };

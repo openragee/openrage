@@ -226,6 +226,8 @@ pub struct MapsWork {
     pub scanned: Option<crate::state::gta6_map::ScannedMap>,
     /// Whether the scanned map's models are drawn in place round the entity selected, and those read.
     pub in_place: crate::state::gta6_map::links::InPlace,
+    /// The scanned map body another screen asked to be shown, and the place in it to select once it is.
+    pub wanted: Option<(PathBuf, usize)>,
 }
 
 impl Workbench {

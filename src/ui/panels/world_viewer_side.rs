@@ -7,12 +7,15 @@ use super::world_viewer::{offered, Capture, Pose};
 use super::world_viewer_map as map;
 use super::world_viewer_places::{self as places, Place};
 use super::world_viewer_prefs::{LOD_SCALES, SPEEDS};
+use super::world_viewer_selection::{selection_done, selection_drawn};
 use crate::render::RenderBridge;
 use crate::state::gta6_world::worldview::{self as gta6_worldview, Viewer};
+use crate::state::world_session::Picking;
 use crate::state::AppState;
 use crate::ui::accessible_name::named;
 use crate::ui::panels::settings::SettingsCategory;
 use crate::ui::theme;
+use or_world::caps::Capability;
 
 /// How many script-managed groups the list shows before it scrolls.
 const GROUP_ROWS: f32 = 12.0;
@@ -109,6 +112,16 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
         unread: d.textures_unread,
         lit_by_the_game: d.lit_by_the_game,
     });
+    // ⚠ Asked of the session before the viewer is held: the session reaches the viewer itself.
+    let (picking, picks, opens) = match state.world_session() {
+        Some(session) => (
+            session.picking(),
+            session.caps().has(Capability::Pick),
+            session.picked_document().is_some(),
+        ),
+        None => (Picking::Nothing, false, false),
+    };
+    let mut selection = None;
     let mut viewer = gta6_worldview::viewer();
     egui::ScrollArea::vertical().show(ui, |ui| {
         if blocked(ui, state, &mut viewer, drawn) {
@@ -118,6 +131,11 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
         ui.separator();
         camera(ui, state, &mut viewer);
         ui.separator();
+        // The section the World screen of every title shows what is picked in.
+        if picks && viewer.index.is_some() {
+            selection = Some(selection_drawn(ui, &picking, opens));
+            ui.separator();
+        }
         streams(ui, state, &mut viewer);
         ui.separator();
         // ⚠ Folded at first: at 720 points high an open Capture pushes the groups list below the fold.
@@ -132,6 +150,14 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
             .id_salt("world_viewer_mount")
             .show(ui, |ui| mount(ui, &mut viewer));
     });
+    drop(viewer);
+    if let Some(asked) = selection {
+        // A camera put down to look at what is picked is a cut, as a place gone to is.
+        if selection_done(ui.ctx(), state, &picking, asked) {
+            gta6_worldview::viewer().cuts += 1;
+            ui.ctx().request_repaint();
+        }
+    }
 }
 
 /// What stands between the person and the world, each with what to do: whether anything was said.

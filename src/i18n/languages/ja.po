@@ -18901,3 +18901,9 @@ msgstr "MODローダーはインストールされませんでした：{why}"
 
 msgid "The mod loader is installed in {folder}"
 msgstr "MODローダーを {folder} にインストールしました"
+
+msgid "Open in the Map screen"
+msgstr "マップ画面で開く"
+
+msgid "Opens its map in the Map screen, with it selected there"
+msgstr "そのマップをマップ画面で開き、そこで選択します"

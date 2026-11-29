@@ -108,6 +108,8 @@ const MASK_FROM_ALPHA: u32 = 2u;
 const INVERT_CONTROL: u32 = 4u;
 const HARD_LIGHT: u32 = 8u;
 const MODEL_VERTEX: u32 = 16u;
+// What the colour of an instance a person picked is multiplied by, as `world::PICKED_TINT` states it.
+const PICKED_TINT: vec3<f32> = vec3<f32>(2.2, 1.5, 0.35);
 const INSTANCE_COLOUR: u32 = 32u;
 const GROUND_BLEND: u32 = 64u;
 const TINT_MULTIPLY: u32 = 128u;
@@ -155,6 +157,8 @@ struct VsOut {
     // An interior effect's third colour and fourth texture coordinate, which size its rooms.
     @location(10) colour2: vec4<f32>,
     @location(11) uv3: vec2<f32>,
+    // 1 where the instance is what a person picked, which shows in the tint of a pick.
+    @location(12) @interpolate(flat) picked: f32,
 };
 
 // A normal stored as two signed halves of an octahedron.
@@ -235,6 +239,7 @@ fn handed_on(in: VsIn, world: vec3<f32>) -> VsOut {
     out.world_pos = world;
     out.fade = in.tint.a;
     out.tint = in.tint.rgb;
+    out.picked = select(0.0, 1.0, in.cast_only > 1.5);
     out.ambient = by_face(in.ambient, normal);
     return out;
 }
@@ -261,7 +266,7 @@ fn vs_main(in: VsIn) -> VsOut {
     var out = handed_on(in, world);
     out.clip_pos = camera.view_proj * vec4<f32>(world, 1.0);
     // One that only casts its shadow is put past the far plane, where every triangle of it is clipped.
-    if (in.cast_only > 0.5) {
+    if (in.cast_only > 0.5 && in.cast_only < 1.5) {
         out.clip_pos = vec4<f32>(0.0, 0.0, 2.0, 1.0);
     }
     return out;
@@ -744,6 +749,10 @@ fn surface_of(in: VsOut, front_facing: bool) -> Surface {
     if ((m.flags & INTERIOR) != 0u) {
         let wide = max(round(20.0 * in.colour2.w), 1.0);
         behind_glass(&s, maps, in, normalize(across), normalize(up), panel_step * wide);
+    }
+    // ⚠ Whatever the material makes of an instance's tint: a model's own materials take none of it.
+    if (in.picked > 0.5) {
+        s.albedo = s.albedo * PICKED_TINT;
     }
     return s;
 }

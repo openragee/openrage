@@ -21,6 +21,8 @@ use or_renderer::{Frustum, ShadingMode, WorldBucket, WorldDraw, WorldMaterial, W
 use super::RenderBridge;
 use crate::state::drivers::WeatherState;
 use crate::state::gta6_world::worldview::index::ModelRef;
+use crate::state::gta6_world::worldview::stream::pick::Tinted;
+use crate::state::gta6_world::worldview::stream::Instance;
 use crate::state::gta6_world::worldview::{Bucket, CpuMaterial};
 
 #[path = "world_budget.rs"]
@@ -200,6 +202,8 @@ pub(super) struct WorldGpu {
     gone: (HashSet<ModelRef>, HashSet<u64>),
     /// The terrain's heights the renderer was given, by their place in memory.
     terrain: usize,
+    /// What a person picked, as the last layout was asked to tint it.
+    picked: Option<Tinted>,
     /// A world a session feeds through the seam, drawn in the plain pass.
     pub(super) plain: plain::Plain,
 }
@@ -346,6 +350,7 @@ impl RenderBridge {
                     uploaded += world.model_bytes - before;
                     world.pending.insert(model, Instant::now());
                     viewer.on_device(model);
+                    viewer.hold_shape(model, Arc::clone(&read.shape));
                     slot
                 }
                 None => {
@@ -420,6 +425,7 @@ impl RenderBridge {
         }
 
         let selected = viewer.selected(&mut world.told);
+        let picked = viewer.picked;
         let (width, height) = self.desired_size;
         let aspect = width.max(1) as f32 / height.max(1) as f32;
         let view_proj = viewer.camera.view_proj(aspect);
@@ -435,6 +441,11 @@ impl RenderBridge {
             world.hide_cards(&mut self.renderer);
             return;
         };
+        // ⚠ What is picked is tinted by the layout: a pick made or let go lays the frame out again.
+        if world.picked != picked {
+            world.picked = picked;
+            world.changes += 1;
+        }
         // What casts a shadow into the view draws as well, where the sun's shadows are cast.
         let casts = self.renderer.shadows() && self.renderer.has_deferred();
         let reach = casts.then(|| self.renderer.shadow_reach());
@@ -489,6 +500,13 @@ impl RenderBridge {
             .layout
             .cull((&selected.chunks, &open), instances, &view);
         world.open = (selected.version, open);
+        world.layout.picked.clear();
+        if let Some(picked) = picked {
+            let model_of = |i: &Instance| selected.models.get(i.model as usize).copied();
+            let held = |i: &Instance| model_of(i).is_some_and(|model| picked.holds(i, model));
+            let places = (0..instances.len() as u32).filter(|at| held(&instances[*at as usize]));
+            world.layout.picked.extend(places);
+        }
         world.layout.place(instances);
         let culled = occluding.elapsed() - occluded;
 

@@ -8,6 +8,9 @@ use std::time::Instant;
 use glam::Vec3;
 use or_world::streaming::{Level, View, FADE};
 
+use or_io::gta6::map::stream::StreamMap;
+
+use super::pick::Bodies;
 use super::{hour_of, Enabled, ModelRef, Selected, Streamer, WorldIndex, NOON};
 
 /// How far the camera moves before what draws is selected again, in metres.
@@ -99,11 +102,32 @@ pub(super) struct Shared {
 pub struct World {
     pub(super) shared: Arc<Shared>,
     thread: std::thread::JoinHandle<()>,
+    /// Its maps' bodies, which a click reads again to name what it met.
+    bodies: Bodies,
 }
 
 impl World {
     /// The world of `index` about a camera at `eye`, its distances `scale`d, that never takes in the maps `skipped`.
     pub fn new(index: Arc<WorldIndex>, eye: Vec3, scale: f32, skipped: HashSet<u32>) -> Self {
+        let bodies = Bodies::of(Arc::clone(&index));
+        Self::with(index, eye, scale, skipped, (Vec::new(), bodies))
+    }
+
+    /// The world of `index` about a camera at `eye` that holds `maps`, made up by hand, in place of what its archives hold under their names.
+    #[cfg(any(test, feature = "made-up"))]
+    pub fn of_maps(index: Arc<WorldIndex>, eye: Vec3, scale: f32, maps: Vec<StreamMap>) -> Self {
+        let bodies = Bodies::made_up(Arc::clone(&index), maps.clone());
+        Self::with(index, eye, scale, HashSet::new(), (maps, bodies))
+    }
+
+    /// [`Self::new`], the thread taking `made_up` in before it streams.
+    fn with(
+        index: Arc<WorldIndex>,
+        eye: Vec3,
+        scale: f32,
+        skipped: HashSet<u32>,
+        (made_up, bodies): (Vec<StreamMap>, Bodies),
+    ) -> Self {
         let shared = Arc::new(Shared {
             told: Mutex::new(Told {
                 eye,
@@ -119,8 +143,17 @@ impl World {
             done: Default::default(),
         });
         let theirs = Arc::clone(&shared);
-        let thread = std::thread::spawn(move || run(index, skipped, &theirs));
-        Self { shared, thread }
+        let thread = std::thread::spawn(move || run(index, skipped, &theirs, &made_up));
+        Self {
+            shared,
+            thread,
+            bodies,
+        }
+    }
+
+    /// Its maps' bodies, read again by a map's name.
+    pub fn bodies(&self) -> Bodies {
+        self.bodies.clone()
     }
 
     /// The maps the thread took in since its last whole selection: for a thread that died, what it is taken to have died on.
@@ -241,8 +274,15 @@ impl Drop for World {
 /// The world's thread: stream the maps around the camera, and select again whenever the camera
 /// moved, a map came or went, a model did, the hour, the fade bands or what is switched on
 /// changed, or a fade in time is under way.
-fn run(index: Arc<WorldIndex>, skipped: HashSet<u32>, shared: &Shared) {
+fn run(index: Arc<WorldIndex>, skipped: HashSet<u32>, shared: &Shared, made_up: &[StreamMap]) {
     let mut streamer = Streamer::skipping(index, skipped, Arc::clone(&shared.unproven));
+    if !made_up.is_empty() {
+        let (eye, scale) = {
+            let told = shared.told.lock().unwrap_or_else(|p| p.into_inner());
+            (told.eye, told.scale)
+        };
+        streamer.take_in(&View::at(eye, scale), made_up);
+    }
     let mut ready: HashMap<ModelRef, Option<bool>> = HashMap::new();
     let mut selected_at: Option<(Vec3, f32, [f32; Level::COUNT])> = None;
     let mut moved_at: Option<(Vec3, Instant)> = None;

@@ -313,7 +313,7 @@ pub fn selection_lines(picked: &Picked) -> Vec<String> {
 }
 
 /// What the Selection section asks for.
-enum Asked {
+pub(super) enum Asked {
     /// A text to the clipboard, and what the toast says of it.
     Copy(String, String),
     /// The camera moved to look at what is picked.
@@ -863,6 +863,11 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     if let (true, Some(picked)) = (look, picking.picked()) {
         session.set_camera(looking_at(&session.camera(), picked));
     }
+}
+
+/// The Selection section with no edit store behind it, for a panel with sections of its own.
+pub(super) fn selection_alone(ui: &mut egui::Ui, picking: &Picking) -> Option<Asked> {
+    selection(ui, picking, None, &mut None)
 }
 
 /// What a selection holds that is not drawn, a line a kind; none where everything is.

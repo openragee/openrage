@@ -119,7 +119,11 @@ fn heap(
     for (number, hash) in numbered() {
         let entry = &mut images[*number as usize + 1];
         if entry.is_none() {
-            *entry = texture(*hash).or_else(|| neutral(*hash));
+            // ponytail: a weapon is drawn new, its wear map left out. With the map a part's
+            // layers drift from their own colours (a yellow goes tan, a wood grey), as the record
+            // is made here: what scales the wear by a weapon's condition is not read.
+            let own = (*hash != WEAPON_WEAR).then(|| texture(*hash)).flatten();
+            *entry = own.or_else(|| neutral(*hash));
         }
     }
     images
@@ -198,13 +202,17 @@ fn neutral(hash: u32) -> Option<Arc<Image>> {
     match hash {
         h if h == string_hash_str("BumpTex") || h == VEHICLE_BUMP => Some(Arc::clone(bump)),
         h if h == WEAPON_WEAR => Some(Arc::clone(WEAR.get_or_init(|| texel(vec![0, 0, 13, 255])))),
-        h if h == string_hash_str("SpecularTex") => Some(Arc::clone(specular)),
+        // A part with no map of layer numbers is all its first layer: the blank white entry is its last.
+        h if h == string_hash_str("SpecularTex") || h == MATERIAL_ID => Some(Arc::clone(specular)),
         _ => None,
     }
 }
 
 /// A weapon part's wear map, which the files name by this hash alone.
-const WEAPON_WEAR: u32 = 0x8ADB_8480;
+const WEAPON_WEAR: u32 = 0x739E_3D0D;
+
+/// A weapon part's map of layer numbers, `MaterialId`.
+const MATERIAL_ID: u32 = 0x8ADB_8480;
 
 /// The normal map of a vehicle's paint, which the files name by this hash alone.
 const VEHICLE_BUMP: u32 = 0x84C6_9350;

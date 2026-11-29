@@ -300,6 +300,25 @@ fn material_texture(resource: &Sgd5Resource) -> Option<bool> {
     (resource.slot >= MATERIAL_REGISTERS).then_some(array)
 }
 
+/// The name of the map of layer numbers a layered material's part holds, `MaterialId`.
+const MATERIAL_ID: u32 = 0x8ADB_8480;
+
+/// Put `flat`, an effect's textures in their registers' order, in the order the head of a
+/// material's record numbers them.
+///
+/// ⚠ A layered material's record does not head with its registers in order: its first dword is the
+/// map of layer numbers, the fourth register's, then the second's, the first's and the third's.
+/// Headed in register order a part takes its layers from a map that holds none, and the program
+/// tests the layer numbers as wear, which draws most of the part black.
+// Measured on the weapons' own maps: the fourth register's holds whole layer numbers, and of the
+// orders tried only this one draws each part in its layers' colours.
+fn head_order(flat: &mut [&Sgd5Resource]) {
+    if flat.get(3).is_some_and(|r| r.name_hash == MATERIAL_ID) {
+        flat[..4].rotate_right(1);
+        flat.swap(1, 2);
+    }
+}
+
 /// Each number `picks` holds joined to the texture of `effect` it names: the number at dword `i`
 /// of the buffer of bytes the second dword of a draw places is the texture whose register's low
 /// byte is `i`, and an array is read as an array. `records` are the program's binding records.
@@ -320,6 +339,7 @@ pub fn material_textures<'t>(
         .filter(|r| material_texture(r) == Some(false))
         .collect();
     flat.sort_by_key(|r| r.slot);
+    head_order(&mut flat);
     if picks.by_number.is_empty() {
         return Ok(out);
     }
@@ -657,6 +677,29 @@ mod tests {
             fewer.listed,
             [(0, 0)],
             "the dword past them stays at nought"
+        );
+    }
+
+    #[test]
+    fn a_layered_material_s_record_heads_with_its_map_of_layer_numbers() {
+        let named = |slot: u16, name_hash: u32| texture(TEXTURE, slot, name_hash);
+        let resources = [
+            named(256, 0xA000_0001),
+            named(258, 0xA000_0003),
+            named(259, 0xA000_0004),
+            named(260, MATERIAL_ID),
+            named(261, 0xA000_0006),
+        ];
+        let mut flat: Vec<&Sgd5Resource> = resources.iter().collect();
+        head_order(&mut flat);
+        let slots: Vec<u16> = flat.iter().map(|r| r.slot).collect();
+        assert_eq!(slots, [260, 258, 256, 259, 261]);
+        // An effect whose fourth texture is another keeps its registers' order.
+        let mut plain: Vec<&Sgd5Resource> = resources[..3].iter().collect();
+        head_order(&mut plain);
+        assert_eq!(
+            plain.iter().map(|r| r.slot).collect::<Vec<_>>(),
+            [256, 258, 259]
         );
     }
 

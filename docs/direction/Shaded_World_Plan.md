@@ -179,7 +179,7 @@ A title's adapter states a render profile and a feed; the host, the store, the r
 
 ## The order of work
 
-GTA V Legacy is first and whole, because its programs build today and its frame exists for one drawable. Each row ends on a check that was seen to fail.
+GTA V Legacy is first and whole, because its programs build today and its frame exists for one drawable. Each row ends on a check that was seen to fail. [Shaded_World_Technical_Plan.md](Shaded_World_Technical_Plan.md) says how each is built: its modules, types, algorithms and tests.
 
 | Row | What | Stands on |
 |---|---|---|

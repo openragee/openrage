@@ -31,11 +31,11 @@ By class, the renderer and the two bridges hold about 8,500 lines of hand-writte
 
 One Shaded path draws a drawable in the viewport and a world of instances: a store that holds a model as its file lays it, materials bound by name, a record for each draw that the game's programs read, passes chosen by what the pack states, a frame that is a declared list of steps, and one feed. Nothing in it decides a colour.
 
-### One store, a model as its file lays it
+### One store, a model with every stream its programs read
 
-A game's vertex stage reads the vertex buffer the file carries, by the declaration the file states. So the store uploads a geometry's vertex bytes and indices as they are, into pages shared by every model of one stride, and derives the device's vertex layout from the declaration matched against the program's input signature by semantic. `crates/runtime/or-renderer/src/game_shaders/mesh.rs` already builds a layout from a signature; `src/render/viewport/world_pages.rs` already allocates runs in shared pages. An attribute whose format the graphics library has no form for is repacked at upload, that attribute alone, and counted.
+A game's vertex stage reads streams by semantic: positions, normals, two colours, several texture coordinates, tangents, bone weights. The Shaded viewport already fills them: `surface_vertices` in `crates/runtime/or-renderer/src/game_shaders/mesh.rs` packs a decoded surface to the layout a program's input signature asks for, with the traps of that packing already met. The store keeps that packing and changes what surrounds it: the vertices stay indexed, they go into pages shared by every model of one layout, which `src/render/viewport/world_pages.rs` already allocates, and the layout is the union of the inputs of every technique the effect is drawn by, so one run serves the G-buffer, the cascades and the forward pass.
 
-This replaces two things at once: the world's own packed vertex of three attributes, which drops the vertex colours that carry ambient, tint, emissive and wind; and the single-drawable path's vertex buffers with every index expanded.
+This replaces two things at once: the world's own packed vertex of three attributes, which drops the vertex colours that carry ambient, tint, emissive and wind; and the single-drawable path's buffer for each surface with every index expanded. Uploading a file's vertex bytes untouched, where its declaration already is that layout, is a later saving that [R74c](#one-store-a-model-with-every-stream-its-programs-read-r74c) measures and does not stand on.
 
 ### A material is its parameters and samplers by name
 
@@ -49,7 +49,7 @@ The record of a draw is one element of a storage buffer the host owns. A lowerin
 
 The oracle is the slow way, which is correct by construction: one draw an instance, with the game's registers written for each. Both are built, the slow way first; the lowering is trusted where its frame equals the slow way's, and a program the lowering cannot take keeps the slow way and is counted.
 
-The stencil's material id is state of a draw call and not of an instance, so batches split by it.
+The stencil's material id is state of a draw call and not of an instance, so batches split by it. A skinned surface, a vehicle's wheels and paint, and anything else the viewport feeds for one drawable keep a draw of their own with their bone palette, as today: the world's maps place no skinned model, and the viewport's picture must not move.
 
 ### Passes by what the pack states
 
@@ -83,7 +83,7 @@ The mark of a pick, the shift of a drag, lines and the egui manipulator and laye
 
 ### The ledger that holds the rule
 
-One test replaces the lint that read one extension. It finds every shader module the renderer and the app make from OpenRage's own source text, wherever the text lives, and holds each to a ledger entry of one of four kinds: an overlay; another mode; a host utility that decides no colour (a copy, a mip, a mask); or a debt, which names the game program that replaces it and the row that deletes it. A module in no entry fails the test. The list of debts is pinned, so adding one fails, and each row below ends by removing its entries. GTA V's debts are gone when [R74k](#forward-surfaces-and-the-post-chain-r74k) closes; the ledger is empty of debts when [R74p](#the-ledger-closes-r74p) does.
+One test replaces the lint that read one extension. It finds every shader module the renderer and the app make from OpenRage's own source text, wherever the text lives, and holds each to a ledger entry of one of five kinds: an overlay; another mode; a host utility that decides no colour (a copy, a mip, a mask); the studio a model stands in when it is viewed alone, which no game draws (its ground, the share of empty pixels its meter is told); or a debt, which names the game program that replaces it and the row that deletes it. A module in no entry fails the test. The list of debts is pinned, so adding one fails, and each row below ends by removing its entries. GTA V's debts are gone when [R74k](#forward-surfaces-and-the-post-chain-r74k) closes; the ledger is empty of debts when [R74p](#the-ledger-closes-r74p) does.
 
 ## What is deleted, what stays, what is reused
 
@@ -132,7 +132,7 @@ Each line is an input a game program reads, what fills it today, and the row tha
 | `globalFade` | ones | the stipple the game picks by alpha, and the forced alpha-clip group for a fading entity; the inverse mask for a cross-fade of drawable levels | R74f |
 | Interior flag, per draw | nought | the entity's place in an interior | R74f |
 | Tint palette and its selector | unread | the entity's tint value, the drawable's palette, vertex colour | R74f |
-| Vertex colours | white | the file's streams, by the store | R74c |
+| Vertex colours | white | the file's streams, packed by the store | R74c |
 | Time | a constant | `or_transport`'s clock | R74f |
 | The cycle's keyframe | one weather, no region, no modifier | two weathers by the weather file's timer, the region at the camera, the modifiers | R74f |
 | Wetness, wind | fixed by state | the weather file, read typed | R74f |
@@ -143,7 +143,7 @@ Each line is an input a game program reads, what fills it today, and the row tha
 | Model lights | unread by the world | each light attribute of a streamed model, with hours, fades and flags | R74g |
 | LOD lights | sprites | deferred volumes with the game's unpack constants, ranges by category, the match against a streamed light | R74g |
 | Distant light sprites, coronas | GTA VI's feed only | GTA V's lists and settings, through the passes that exist | R74g |
-| Sky dome | not in the world | `sky_system` with the cycle's sky variables, the noise target, stars and moon | R74h |
+| Sky dome, stars and moon | run for one drawable | nothing to add: the shared frame draws them once the world is in it | R74e |
 | Cloud hats | unread | the hat list and keyframes, through their own effect | R74h |
 | Fog | registers filled, no pass | the depth pass between water and sky | R74h |
 | Reflection map | sky only, made on the CPU | the sky first, then the world's far levels | R74h |
@@ -185,12 +185,12 @@ GTA V Legacy is first and whole, because its programs build today and its frame 
 |---|---|---|
 | R74a | The rule held by a ledger, and the invented look removed | nothing |
 | R74b | The pack states its passes, and a test can have one | nothing |
-| R74c | One store: a model on the device as its file lays it | R74a |
+| R74c | One store: a model with every stream its programs read | R74a |
 | R74d | The record of a draw | R74b, R74c |
 | R74e | The GTA V world's G-buffer and shadows by the game's programs | R74d |
 | R74f | The day and each entity fed as the game feeds them | R74e |
 | R74g | Lights | R74e |
-| R74h | Sky, clouds, fog and the reflection map | R74e |
+| R74h | Clouds, fog and the reflection map | R74e |
 | R74i | Water | R74h |
 | R74j | Trees and grass | R74f |
 | R74k | Forward surfaces and the post chain | R74f |
@@ -207,7 +207,7 @@ R74a and R74b run side by side; R74f to R74j run side by side once R74e is in, e
 Read `crates/runtime/or-renderer/tests/bake_first_lint.rs`, `src/render/viewport/world_plain.rs`, `crates/runtime/or-renderer/src/world/plain_sky.rs` and the look in `crates/domain/or-world-gta5/src/install.rs`.
 
 - **Builds.** [The ledger](#the-ledger-that-holds-the-rule), with every module of today entered and each debt naming its row. The mode switch on both World screens, with Shaded offered where a pack is read and refused with its reason where none is. The pick's mark and the drag's shift as an overlay pass. The World screens' statement of their mode: GTA V says Material and why; the panel's line about the game's passes says which passes.
-- **Deletes.** Everything in the first four lines of [deleted](#deleted). The GTA V world keeps its host and draws in Material mode with the viewport's key light, with no sky, water look, glow, exposure or tint of the day. `WorldLook` keeps its `Feed` and loses its facts. The tests that pin the invented look go with it, and the reference shots of the GTA V world are taken again and described as Material.
+- **Deletes.** Everything in the first four lines of [deleted](#deleted). The GTA V world keeps its host and draws in Material mode with the viewport's key light, with no sky, water look, glow, exposure or tint of the day. `WorldLook` keeps its `Feed` and loses its facts, and the fake title, the kit and the tests of `or-world` that state them change with it. The tests that pin the invented look go with it, and the reference shots of the GTA V world are taken again and described as Material.
 - **Check.** A module added with no entry fails the ledger, and so does a new debt: both are seen failing. The GTA V shots script draws the city in Material with the same instances as before, by its dump. A wireframe frame and a Material frame of one drawable are unchanged.
 - **Must not touch.** GTA VI's picture; the Shaded viewport of one drawable; the host half of the bridge.
 
@@ -215,19 +215,19 @@ Read `crates/runtime/or-renderer/tests/bake_first_lint.rs`, `src/render/viewport
 
 Read [Shader_Pipeline_Design.md](Shader_Pipeline_Design.md), `crates/io/or-io/src/gta5/shaders/`, `crates/tools/or-shader-tool/` and `src/state/game_pack.rs`.
 
-- **Builds.** The manifest carries each pass's render states and each sampler's state, and `PACK_VERSION` rises. A census over a baked pack of which stages read which per-draw registers, which techniques each effect has, and which passes need a stage the graphics library lacks. The cache keyed by game and install. A slow-tier fixture that bakes a pack from an install once into scratch, so the tests that need a pack run somewhere; and the synthetic effects pack of `crates/runtime/or-renderer/src/game_shaders/synthetic.rs` extended with a per-draw register read in both stages, for the default tier.
+- **Builds.** First, a pack baked from the Legacy install on the owner's Mac, where none exists and the helper's translator has not been built: every check of a game program below needs one, so this is the row's first step and the plan's first risk. Then the manifest carries each pass's render states and each sampler's state, and `PACK_VERSION` rises. A census over a baked pack of which stages read which per-draw registers, which techniques each effect has, and which passes need a stage the graphics library lacks. The cache keyed by game and install. A slow-tier fixture that bakes a pack from an install once into scratch, so the tests that need a pack run somewhere; and the synthetic effects pack of `crates/runtime/or-renderer/src/game_shaders/synthetic.rs` extended with a per-draw register read in both stages, for the default tier.
 - **Deletes.** The one pack folder for the machine; render state set by hand where the manifest now states it.
 - **Check.** One drawable in Shaded draws the same frame from states read off the manifest as from the hand-set ones, before those are removed. A translated module staged in a commit fails the hook.
 - **Must not touch.** The helper's protocol.
-- **Not known.** Whether every pass states all its state or leans on the engine's defaults for a bucket; the census says.
+- **Not known.** Whether the helper builds and bakes on macOS; what share of the baked programs Metal's compiler takes, which decides how many materials refuse there. Whether every pass states all its state or leans on the engine's defaults for a bucket; the census says.
 
-### One store: a model on the device as its file lays it (R74c)
+### One store: a model with every stream its programs read (R74c)
 
 Read `src/render/viewport/world_pages.rs`, `crates/runtime/or-renderer/src/game_shaders/mesh.rs` with its scene, and `crates/domain/or-world-gta5/src/models.rs`.
 
-- **Builds.** [The store](#one-store-a-model-as-its-file-lays-it): raw vertex bytes and indices in pages by stride, a layout from declaration and signature, a material as every parameter and sampler by name. The core's model carries them in place of the `Surface` of one colour. [The plain shader](#the-other-modes-are-one-plain-shader) over the store, for the viewport and the world. One bridge for both worlds' host.
+- **Builds.** [The store](#one-store-a-model-with-every-stream-its-programs-read): indexed vertices packed by the union of an effect's inputs, in pages by layout, and a material as every parameter and sampler by name. The texture pool takes every map a material binds, where it takes the colour map alone today, with its budget measured again over the city. The core's model carries them in place of the `Surface` of one colour. [The plain shader](#the-other-modes-are-one-plain-shader) over the store, for the viewport and the world. One bridge for both worlds' host.
 - **Deletes.** The world's packed vertex; the scene's expanded buffers; the world's and the viewport's two copies of the plain arithmetic; the second bridge.
-- **Check.** A drawable in Shaded draws the same frame from the store as from the expanded buffers. Over each install, at the fixed cameras of R71d, every geometry drawn states a declaration the store lays out, and each attribute repacked is counted with its format. A vertex colour written into a synthetic model reaches a program that outputs it.
+- **Check.** A drawable in Shaded draws the same frame from the store as from the expanded buffers. Over each install, at the fixed cameras of R71d, every geometry drawn has each stream its effect's programs read, or is listed with the stream it lacks; and the share whose file bytes already are the layout is recorded, which says whether uploading them untouched is worth building. A vertex colour written into a synthetic model reaches a program that outputs it.
 - **Must not touch.** What a file reads as.
 
 ### The record of a draw (R74d)
@@ -246,6 +246,7 @@ Read `crates/runtime/or-renderer/src/viewport/game_frame.rs`, `crates/runtime/or
 - **Deletes.** For GTA V, the hand-written G-buffer, cast and glow stages; the viewport's fallback of Shaded to Material.
 - **Check.** A drawable in Shaded and the same drawable placed alone in the world at the same hour draw the same frame. Over the Legacy install at the fixed cameras, each material drawn names its effect and technique, and each refusal its reason, with the counts recorded. A frame with the pack withheld is Material and says so. Before and after shots of the city are in the pull request.
 - **Must not touch.** GTA VI's frame, which keeps its debts.
+- **Not known.** How many pipelines a city view asks for and what building them costs. They are built on a worker and a model waits for its own, as it waits for its maps today; a frame never blocks on the shader compiler.
 
 ### The day and each entity fed as the game feeds them (R74f)
 
@@ -264,12 +265,12 @@ Read the feed notes' table of lights and shadows, the light modules of `game_sha
 - **Deletes.** The far-light arithmetic of the adapter that was "not measured against the game".
 - **Check.** A synthetic lamp lights a wall inside its radius and not outside, at the hours its bits state. Over the install by night, a street's LOD lights and its streamed lamps are not both drawn. Night shots of one junction, before and after.
 
-### Sky, clouds, fog and the reflection map (R74h)
+### Clouds, fog and the reflection map (R74h)
 
 Read `crates/runtime/or-renderer/src/game_shaders/dome.rs`, `crates/runtime/or-renderer/src/game_shaders/sky.rs` and `crates/title/or-title/src/install/sky.rs`.
 
-- **Builds.** The dome's effect in the world's frame with the cycle's variables; readers for the cloud hat list and its keyframes, and the hats through their effect; the depth fog pass in its place in the order; the reflection map drawn from the sky, then from the world's far levels.
-- **Check.** The world's sky and one drawable's sky at the same hour and weather are the same frame. A frame with the fog pass withheld differs from one with it, at a foggy weather. Each cloud hat a weather names is drawn or listed.
+- **Builds.** Readers for the cloud hat list and its keyframes, and the hats through their effect; the depth fog pass in its place in the order; the reflection map drawn from the sky, then from the world's far levels.
+- **Check.** A frame with the fog pass withheld differs from one with it, at a foggy weather. Each cloud hat a weather names is drawn or listed.
 - **Not known.** The mapping of sky and fog variables, as above; whether the hats' effect builds without a stage the library lacks.
 
 ### Water (R74i)
@@ -336,13 +337,15 @@ Read the feed notes' GTA VI tables and `crates/runtime/or-renderer/src/game_shad
 
 - **Builds.** The documents brought to the tree: [Viewport_Shading_Modes.md](../features/Viewport_Shading_Modes.md), the two World viewer documents, the crate reference.
 - **Deletes.** The debt kind from the ledger's code, so a debt cannot be entered again.
-- **Check.** The ledger holds overlays, other modes and host utilities only.
+- **Check.** The ledger holds overlays, other modes, host utilities and the studio only.
 
 ## Risks
 
+- **No pack has been baked on the Mac the work is done on.** If the helper does not build there, nothing Shaded can be checked on it; R74b finds out before any other row leans on it.
+- **Memory and compile time.** Every map of every material, and a pipeline for each effect, technique and layout, are more than the world loads today; R74c and R74e each measure before the next row stands on them.
 - **The lowering takes too few programs.** The slow way ships and the cost is in draws; R74d measures before anything stands on it.
 - **A view of the city is too slow in Shaded.** The game's programs sample many maps a pixel and the game culls harder than the host. R74e records the frame's cost, and the answer is the host's (culling, level of detail, budget), never a cheaper shader.
-- **The picture gets worse before it gets better.** After R74a the GTA V world is plainer than today, and until R74h it has no sky. That is the rule's price and is said on the screen.
+- **The picture gets worse before it gets better.** After R74a the GTA V world is plainer than today, with no sky, until R74e puts it in the game's frame, where the dome, the occlusion, the lighting, the bloom and the resolve that run for one drawable run for it too. That is the rule's price and is said on the screen.
 - **Right by every check and still not the game.** The four unverified rules; a capture settles them.
 - **GTA VI stalls on what only the game fills.** R74o lists each binding it cannot name; a pass left out is the outcome the rule prefers to an imitation.
 - **Other lanes.** The GTA VI model viewport is being worked on now; R74a to R74k do not touch its files, and R74o is scheduled with that session.

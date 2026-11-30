@@ -579,12 +579,12 @@ and three of R71b's five parts are built.
 - [ ] [R74 Shaded is drawn by the programs of the game](#r74-shaded-is-drawn-by-the-programs-of-the-game) — the plan of 2026-11-30, in the parts below, after the owner's rule of that day; nothing of it is built, and the World screens of R71 are what it starts from
   - [ ] [R74a The rule held by a ledger and the invented look removed](#r74a-the-rule-held-by-a-ledger-and-the-invented-look-removed)
   - [ ] [R74b The pack states its passes and a test can have one](#r74b-the-pack-states-its-passes-and-a-test-can-have-one)
-  - [ ] [R74c One store with a model as its file lays it](#r74c-one-store-with-a-model-as-its-file-lays-it)
+  - [ ] [R74c One store with every stream a program reads](#r74c-one-store-with-every-stream-a-program-reads)
   - [ ] [R74d The record of a draw](#r74d-the-record-of-a-draw)
   - [ ] [R74e The GTA V world G-buffer and shadows by the programs of the game](#r74e-the-gta-v-world-g-buffer-and-shadows-by-the-programs-of-the-game)
   - [ ] [R74f The day and each entity fed as the game feeds them](#r74f-the-day-and-each-entity-fed-as-the-game-feeds-them)
   - [ ] [R74g The lights of the GTA V world](#r74g-the-lights-of-the-gta-v-world)
-  - [ ] [R74h Sky clouds fog and the reflection map](#r74h-sky-clouds-fog-and-the-reflection-map)
+  - [ ] [R74h Clouds fog and the reflection map](#r74h-clouds-fog-and-the-reflection-map)
   - [ ] [R74i Water by the water effect](#r74i-water-by-the-water-effect)
   - [ ] [R74j Trees and grass](#r74j-trees-and-grass)
   - [ ] [R74k Forward surfaces and the post chain](#r74k-forward-surfaces-and-the-post-chain)
@@ -11407,7 +11407,7 @@ and [the rulings asked](Shaded_World_Plan.md#asked-of-the-owner). It restates
 
 [↑ checklist](#phase-12--one-world-for-every-title)
 
-**What.** The pack's manifest carries each pass's render states and each sampler's state, the cache is keyed by game and install, a census says which stages read which per-draw registers, a slow-tier fixture bakes a pack from an install, and the synthetic pack gains a per-draw register. ([brief](Shaded_World_Plan.md#the-pack-states-its-passes-and-a-test-can-have-one-r74b)).
+**What.** A pack baked on the owner's Mac, where none exists; then the pack's manifest carries each pass's render states and each sampler's state, the cache is keyed by game and install, a census says which stages read which per-draw registers, a slow-tier fixture bakes a pack from an install, and the synthetic pack gains a per-draw register. ([brief](Shaded_World_Plan.md#the-pack-states-its-passes-and-a-test-can-have-one-r74b)).
 
 **Where it stands.** Not started. `GrcEffectPass` parses a pass's render states and the manifest drops them; the cache is one folder for the machine; the tests that need a real pack run in no gate.
 
@@ -11415,17 +11415,17 @@ and [the rulings asked](Shaded_World_Plan.md#asked-of-the-owner). It restates
 
 **Done when.** One drawable in Shaded draws the same frame from the manifest's states as from the hand-set ones, before those go; and a translated module staged in a commit fails the hook.
 
-### R74c One store with a model as its file lays it
+### R74c One store with every stream a program reads
 
 [↑ checklist](#phase-12--one-world-for-every-title)
 
-**What.** A model's vertex bytes and indices on the device as the file holds them, in pages by stride, with a layout from the declaration and the program's inputs; a material as every parameter and sampler by name; one plain shader for the other modes; and one bridge for both worlds' host. ([brief](Shaded_World_Plan.md#one-store-a-model-on-the-device-as-its-file-lays-it-r74c)).
+**What.** A model's vertices kept indexed and packed by the union of its effect's inputs, in pages by layout, with every stream its programs read; a material as every parameter and sampler by name; one plain shader for the other modes; and one bridge for both worlds' host. ([brief](Shaded_World_Plan.md#one-store-a-model-with-every-stream-its-programs-read-r74c)).
 
 **Where it stands.** Not started. The world packs a vertex of three attributes and drops the vertex colours; the Shaded viewport expands every index into a buffer for each surface; the two bridges are `src/render/viewport/world.rs` and `src/render/viewport/world_plain.rs`.
 
 **Depends on.** [R74a](#r74a-the-rule-held-by-a-ledger-and-the-invented-look-removed).
 
-**Done when.** A drawable in Shaded draws the same frame from the store as from the expanded buffers; over each install at fixed cameras every geometry drawn states a declaration the store lays out, each repacked attribute counted; and a vertex colour of a synthetic model reaches a program that outputs it.
+**Done when.** A drawable in Shaded draws the same frame from the store as from the expanded buffers; over each install at fixed cameras every geometry drawn has each stream its programs read or is listed; and a vertex colour of a synthetic model reaches a program that outputs it.
 
 ### R74d The record of a draw
 
@@ -11435,7 +11435,7 @@ and [the rulings asked](Shaded_World_Plan.md#asked-of-the-owner). It restates
 
 **Where it stands.** Not started. The game's path draws one vertex buffer with one draw and one world matrix; modules are already rewritten in memory by `match_interpolation` and `position_w_as_direct3d`.
 
-**Depends on.** [R74b](#r74b-the-pack-states-its-passes-and-a-test-can-have-one) and [R74c](#r74c-one-store-with-a-model-as-its-file-lays-it).
+**Depends on.** [R74b](#r74b-the-pack-states-its-passes-and-a-test-can-have-one) and [R74c](#r74c-one-store-with-every-stream-a-program-reads).
 
 **Done when.** On the synthetic pack two instances of one batch differ in a value read in the pixel stage, seen failing with the value withheld; on a baked pack the lowered frame of a fixed city view equals the slow one, with the share of programs lowered, each refusal's reason and both timings recorded.
 
@@ -11475,17 +11475,17 @@ and [the rulings asked](Shaded_World_Plan.md#asked-of-the-owner). It restates
 
 **Done when.** A synthetic lamp lights a wall inside its radius at the hours its bits state and not otherwise; and by night a street's LOD lights and its streamed lamps are not both drawn.
 
-### R74h Sky clouds fog and the reflection map
+### R74h Clouds fog and the reflection map
 
 [↑ checklist](#phase-12--one-world-for-every-title)
 
-**What.** The dome's effect in the world's frame, the cloud hats through their own effect, the depth fog pass in its place, and the reflection map from the sky and then the world's far levels. ([brief](Shaded_World_Plan.md#sky-clouds-fog-and-the-reflection-map-r74h)).
+**What.** The cloud hats through their own effect, the depth fog pass in its place, and the reflection map from the sky and then the world's far levels. ([brief](Shaded_World_Plan.md#clouds-fog-and-the-reflection-map-r74h)).
 
-**Where it stands.** Not started. The dome runs for one drawable; the hat list and its keyframes are read by nothing; the fog registers are filled and no pass applies them.
+**Where it stands.** Not started. The hat list and its keyframes are read by nothing; the fog registers are filled and no pass applies them.
 
 **Depends on.** [R74e](#r74e-the-gta-v-world-g-buffer-and-shadows-by-the-programs-of-the-game).
 
-**Done when.** The world's sky and one drawable's at the same hour and weather are the same frame; a frame with the fog pass withheld differs at a foggy weather; and each hat a weather names is drawn or listed.
+**Done when.** A frame with the fog pass withheld differs at a foggy weather; and each hat a weather names is drawn or listed.
 
 ### R74i Water by the water effect
 
@@ -11495,7 +11495,7 @@ and [the rulings asked](Shaded_World_Plan.md#asked-of-the-owner). It restates
 
 **Where it stands.** Not started. The water passes run for one drawable; the world's water is level quads of one colour.
 
-**Depends on.** [R74h](#r74h-sky-clouds-fog-and-the-reflection-map).
+**Depends on.** [R74h](#r74h-clouds-fog-and-the-reflection-map).
 
 **Done when.** The sea at a fixed camera is drawn by the water effect, by the frame's list of calls; and a river's surface moves with the clock and stands still with it stopped.
 

@@ -21,11 +21,10 @@ use or_source::asset::Source;
 use or_source::textures::{self, Extraction};
 
 use super::{join, levels_of, load, models_of, source_of, ModelReport, Op, Refusal, Report};
-use crate::edit::{garment_mut, Copying, Error, Revision, Watch};
+use crate::edit::{garment_mut, write_with_revision, Copying, Error, Revision, Watch};
 use crate::facts::is_source;
 use crate::intake::Scratch;
 use crate::model::Wardrobe;
-use crate::textures as pack_textures;
 
 /// The most of a texture a crop may keep: a crop of more is not worth the picture it asks a person to take on trust.
 pub const MOST_KEPT: f32 = 0.5;
@@ -246,7 +245,7 @@ pub(super) fn garment(
     let mut loaded = Vec::new();
     let mut union: Option<UvBox> = None;
     for rel in &paths {
-        watch.check()?;
+        watch.stop_if_asked()?;
         let one = match load(folder, rel).and_then(|l| l.bytes.clone().map(|b| (l, b))) {
             Ok(one) => one,
             Err(why) => return refuse(&mut report, rel, why),
@@ -289,7 +288,7 @@ pub(super) fn garment(
     let done: Result<(), String> = (|| {
         let mut moved: std::collections::BTreeMap<String, String> = Default::default();
         for source in &sources {
-            watch.check().map_err(|e| e.to_string())?;
+            watch.stop_if_asked().map_err(|e| e.to_string())?;
             let copy = copying
                 .duplicate_source(source)
                 .map_err(|e| e.to_string())?;
@@ -309,7 +308,7 @@ pub(super) fn garment(
             moved.insert(source.clone(), copy);
         }
         for (rel, one, bytes) in &loaded {
-            watch.check().map_err(|e| e.to_string())?;
+            watch.stop_if_asked().map_err(|e| e.to_string())?;
             let levels = levels_of_bytes(bytes);
             let (made, mut lines) =
                 cropped(bytes, &window, &mut scratch).map_err(|e| format!("{rel}: {e}"))?;
@@ -358,7 +357,7 @@ pub(super) fn garment(
             false => Error::Refused(why),
         });
     }
-    let revision = pack_textures::finish(folder, before, &wardrobe, copying)?;
+    let revision = write_with_revision(folder, before, &wardrobe, copying)?;
     Ok((report, revision))
 }
 

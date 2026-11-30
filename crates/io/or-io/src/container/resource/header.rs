@@ -4,8 +4,8 @@ use flate2::Compression;
 use tracing::debug;
 
 use super::builder::{
-    dat_encode_physical_flags, dat_encode_resource_flags, dat_encode_resource_flags_v2,
-    DatResourceSizes, RSC_PHYSICAL_LEAF_SIZE, RSC_VIRTUAL_LEAF_SIZE,
+    dat_encode_flags, dat_encode_physical_flags, dat_encode_resource_flags, DatResourceSizes,
+    RSC_PHYSICAL_LEAF_SIZE, RSC_VIRTUAL_LEAF_SIZE,
 };
 use super::compression::{dat_compress, dat_decompress_expecting};
 use super::versions::{
@@ -14,7 +14,7 @@ use super::versions::{
     YNV_FILE_VERSION, YPT_FILE_VERSION, YSC_FILE_VERSION, YTD_FILE_VERSION, YVR_FILE_VERSION,
     YWR_FILE_VERSION,
 };
-use super::versions_registry::{validate_version, ResourceType, TitleId, VersionError, GTA5};
+use super::versions_registry::{validate_version, ResourceType, TitleId, GTA5};
 use crate::container::paging::chunk_map::DatResourceSizeInfo;
 use crate::decl::*;
 use crate::error::{IoError, Result};
@@ -92,17 +92,9 @@ impl DatResourceFileHeader {
     }
 
     pub fn validate_for(&self, title: TitleId, resource_type: ResourceType) -> Result<()> {
-        validate_version(title, resource_type, self.version).map_err(|e| {
-            IoError::UnsupportedVersionDetailed {
-                found: self.version,
-                resource_type: resource_type.extension().to_uppercase(),
-                expected: match &e {
-                    VersionError::UnsupportedVersion {
-                        expected_versions, ..
-                    } => expected_versions.clone(),
-                    VersionError::UnknownResourceType { .. } => "unknown".to_string(),
-                },
-            }
+        validate_version(title, resource_type, self.version).map_err(|_| IoError::Version {
+            ext: resource_type.extension(),
+            version: self.version,
         })
     }
 
@@ -259,8 +251,8 @@ impl DatResourceWriter {
         let mut virtual_data = virtual_data;
         let mut physical_data = physical_data;
 
-        let virtual_flags = dat_encode_resource_flags(virtual_data.len() as u32);
-        let physical_flags = dat_encode_physical_flags(physical_data.len() as u32);
+        let virtual_flags = dat_encode_resource_flags(virtual_data.len() as u32)?;
+        let physical_flags = dat_encode_physical_flags(physical_data.len() as u32)?;
 
         let virtual_sizes = DatResourceSizes::from_flags(virtual_flags);
         let physical_sizes = DatResourceSizes::from_flags(physical_flags);
@@ -335,11 +327,11 @@ impl DatResourceWriter {
                 actual_data_len = virtual_data.len(),
                 "Bucket-based virtual page size too small, falling back to heuristic encoding"
             );
-            let flags = dat_encode_resource_flags_v2(
+            let flags = dat_encode_flags(
                 virtual_data.len() as u32,
                 RSC_VIRTUAL_LEAF_SIZE,
                 virtual_version,
-            );
+            )?;
             (DatResourceSizes::from_flags(flags), flags)
         };
 
@@ -355,21 +347,21 @@ impl DatResourceWriter {
                     actual_data_len = physical_data.len(),
                     "Bucket-based physical page size too small, falling back to heuristic encoding"
                 );
-                let flags = dat_encode_resource_flags_v2(
+                let flags = dat_encode_flags(
                     physical_data.len() as u32,
                     RSC_PHYSICAL_LEAF_SIZE,
                     physical_version,
-                );
+                )?;
                 (DatResourceSizes::from_flags(flags), flags)
             }
         } else if physical_data.is_empty() {
             (DatResourceSizes::default(), 0u32)
         } else {
-            let flags = dat_encode_resource_flags_v2(
+            let flags = dat_encode_flags(
                 physical_data.len() as u32,
                 RSC_PHYSICAL_LEAF_SIZE,
                 physical_version,
-            );
+            )?;
             (DatResourceSizes::from_flags(flags), flags)
         };
 

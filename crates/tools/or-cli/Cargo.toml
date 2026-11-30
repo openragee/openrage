@@ -64,9 +64,7 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-# The shared keys cache lives under the user's config directory.
-# `script download-natives` fetches the natives lists, only when asked; the
-# same client and features `or-shader-tool` already builds.
+# `script download-natives` fetches the natives lists, only when asked.
 ureq = { version = "3.1", default-features = false, features = ["rustls", "platform-verifier"] }
 
 [dev-dependencies]
@@ -84,4 +82,4 @@ or-particle.workspace = true
 # The zlib chunks of the synthetic GTA VI archive the `mcp` archive tools are tested on.
 flate2.workspace = true
 # The archive of a mapping the tests of `project adopt` write, with the crate that reads it.
-zip = { version = "8", default-features = false, features = ["deflate-flate2"] }
+zip = { workspace = true, features = ["deflate-flate2"] }

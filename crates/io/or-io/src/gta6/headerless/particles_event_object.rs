@@ -68,10 +68,10 @@ fn event_at<'a>(
     event: usize,
 ) -> Result<(usize, &'a Event)> {
     let Some(rule) = list.effects.get(effect) else {
-        return refuse("the effect rule is not one of the list");
+        return no("the effect rule is not one of the list");
     };
     let Some(ev) = rule.events.get(event) else {
-        return refuse("the event to copy is not one of its effect rule's");
+        return no("the event to copy is not one of its effect rule's");
     };
     let (events, _, _) = array(v, WHAT, rule.at as usize + 0x38, false)?;
     Ok((v.to(WHAT, events + 8 * event)?, ev))
@@ -133,7 +133,7 @@ fn object(v: &Bytes, from: usize, ev: &Event) -> Result<Option<Object>> {
         "an event's +0x60 buffer object does not name an evoTexture record",
     )?;
     let Some(len) = (n as usize).checked_mul(4) else {
-        return refuse("an event's +0x60 buffer's length does not fit");
+        return no("an event's +0x60 buffer's length does not fit");
     };
     let data = v.phys(WHAT, b + 0x18)?;
     need(
@@ -193,7 +193,7 @@ pub(in super::super) fn object_copied(
         return Ok(());
     };
     let Some(data) = data else {
-        return refuse("an event's +0x60 buffer was given no data of its own");
+        return no("an event's +0x60 buffer was given no data of its own");
     };
     let buffer = t.copy(v, WHAT, b, BUFFER_OBJECT)?;
     let text = t.alloc(NAME_RECORD);

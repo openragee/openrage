@@ -204,14 +204,10 @@ fn set_vec3(root: &mut MetaInstance, key: u32, value: glam::Vec3) -> bool {
             *slot = new;
             changed
         }
-        Some(slot @ Value::Vec4(_)) => {
-            let old = match slot {
-                Value::Vec4(a) => *a,
-                _ => unreachable!(),
-            };
-            let new = Value::Vec4([value.x, value.y, value.z, old[3]]);
-            let changed = *slot != new;
-            *slot = new;
+        Some(Value::Vec4(a)) => {
+            let new = [value.x, value.y, value.z, a[3]];
+            let changed = *a != new;
+            *a = new;
             changed
         }
         _ => false,

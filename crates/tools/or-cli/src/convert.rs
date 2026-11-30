@@ -19,7 +19,7 @@ use or_io::gta5::drawable::DrawableTarget;
 use or_io::gta5::pose_db::PoseMatcherDatabase;
 use or_io::gta5::shaders::fxc::{FxcArchive, GrcEffect};
 use or_io::gta5::text::Gxt2;
-use or_io::gta5::File as _;
+use or_io::gta5::File;
 use or_io::gta5::{
     CNavMesh, CNavMeshQuadTree, CPathRegion, CVehicleRecording, CrClipAny, CrClipDictionary,
     CrExpressions, CrExpressionsDictionary, CrFrameFilterAny, CrFrameFilterDictionary, FragType,
@@ -114,6 +114,23 @@ impl Subject {
         }
     }
 
+    /// The target `data`'s own RSC7 version names; Legacy for a format with no RSC7 header.
+    fn target(self, data: &[u8]) -> Generation {
+        self.as_resource()
+            .map_or(Generation::Gen8, |r| crate::target_of_resource(r, data))
+    }
+
+    /// What `verify` calls the format in its `OK` line.
+    fn label(self) -> String {
+        match self {
+            Self::Resource(resource) => resource.extension().to_uppercase(),
+            Self::Gxt2 => "GXT2".to_string(),
+            Self::Ypdb => "YPDB".to_string(),
+            Self::Fxc => "FXC".to_string(),
+            other => other.name(),
+        }
+    }
+
     fn name(&self) -> String {
         match self {
             Self::Resource(resource) => {
@@ -187,8 +204,26 @@ fn cmd_info(path: &Path, json: bool) -> Result<(), String> {
 
     let provenance = FileProvenance::detect(resource_type, &data);
 
+    if !json {
+        println!("File: {}", path.display());
+        println!("Type: {}", resource_type.name());
+        println!("Size: {} bytes", data.len());
+        if let Some(version) = provenance.version {
+            match provenance.generation {
+                Some(generation) => {
+                    println!(
+                        "Edition: {} (version {version})",
+                        generation.edition_label()
+                    )
+                }
+                None => println!("Edition: unrecognised (version {version})"),
+            }
+        }
+        println!();
+    }
+
+    let mut doc = info(resource_type, path, &data, !json)?;
     if json {
-        let mut doc = info_json(resource_type, path, &data)?;
         if let Some(m) = doc.as_object_mut() {
             m.insert("file".into(), json!(path.display().to_string()));
             m.insert("type".into(), json!(resource_type.name()));
@@ -202,524 +237,166 @@ fn cmd_info(path: &Path, json: bool) -> Result<(), String> {
             }
         }
         print_json_doc(&doc);
-        return Ok(());
     }
+    Ok(())
+}
 
-    println!("File: {}", path.display());
-    println!("Type: {}", resource_type.name());
-    println!("Size: {} bytes", data.len());
-    if let Some(version) = provenance.version {
-        match provenance.generation {
-            Some(generation) => {
-                println!(
-                    "Edition: {} (version {version})",
-                    generation.edition_label()
-                )
-            }
-            None => println!("Edition: unrecognised (version {version})"),
-        }
-    }
-    println!();
-
-    match resource_type {
-        Subject::Resource(ResourceType::Ytd) => info_ytd(path, &data),
-        Subject::Resource(ResourceType::Ydr) => info_ydr(&data),
-        Subject::Resource(ResourceType::Ydd) => info_ydd(&data),
-        Subject::Resource(ResourceType::Yft) => info_yft(&data),
-        Subject::Resource(ResourceType::Ypt) => info_ypt(&data),
-        Subject::Resource(ResourceType::Ybn) => info_ybn(&data),
-        Subject::Resource(ResourceType::Yld) => info_yld(&data),
-        Subject::Resource(ResourceType::Ycd) => info_ycd(&data),
-        Subject::Resource(ResourceType::Yed) => info_yed(&data),
-        Subject::Resource(ResourceType::Yfd) => info_yfd(&data),
-        Subject::Resource(ResourceType::Ybd) => info_ybd(&data),
-        Subject::Resource(ResourceType::Ynd) => info_ynd(&data),
-        Subject::Resource(ResourceType::Ynv) => info_ynv(&data),
-        Subject::Resource(ResourceType::Ysc) => info_ysc(&data),
-        Subject::Resource(ResourceType::Yvr) => info_yvr(&data),
-        Subject::Resource(ResourceType::Ywr) => info_ywr(&data),
-        Subject::Gxt2 => info_gxt2(&data),
-        Subject::Ypdb => info_ypdb(path, &data),
-        Subject::Fxc => info_fxc(path, &data),
-        Subject::HeightMap => info_height_map(&data),
-        Subject::DistantLights => info_distant_lights(&data),
-        Subject::WaterMap => info_water_map(&data),
-        Subject::WaterData => info_water_data(&data),
-        Subject::WorldBlanket => info_world_blanket(&data),
-        Subject::NavPrecalc => info_nav_precalc(&data),
-        Subject::Mrf => info_mrf(&data),
-        Subject::CacheFile | Subject::SocialClubMetadata | Subject::AudioWorldSectors => {
-            println!("{}:", resource_type.name());
-            for (key, value) in dat_table_json(resource_type, &data)?
-                .as_object()
-                .into_iter()
-                .flatten()
-            {
-                println!("  {key}: {value}");
-            }
-            Ok(())
-        }
-        unread @ Subject::Resource(ResourceType::Ypm) => Err(no_reader(unread)),
+/// What `info` reports of a file, as `--json` prints it; with `text`, also printed for a person.
+fn info(subject: Subject, path: &Path, data: &[u8], text: bool) -> Result<Value, String> {
+    if subject.target(data).is_gen9() {
+        info_at::<Gen9>(subject, path, data, text)
+    } else {
+        info_at::<Gen8>(subject, path, data, text)
     }
 }
 
-fn info_json(resource_type: Subject, path: &Path, data: &[u8]) -> Result<Value, String> {
-    match resource_type {
-        Subject::Resource(ResourceType::Ytd) => {
-            let dict = Listing::from_bytes(path, data)
-                .map_err(|e| format!("Failed to parse YTD: {}", e))?;
-            let textures: Vec<Value> = dict
-                .textures()
-                .iter()
-                .map(|t| {
-                    json!({
-                        "name": t.name,
-                        "width": t.width,
-                        "height": t.height,
-                        "mips": t.mip_count,
-                        "format": format!("{:?}", t.pixels.pixel_format()),
-                        "dataSize": t.pixels.payload().len(),
-                    })
-                })
-                .collect();
-            Ok(json!({ "textureCount": textures.len(), "textures": textures }))
-        }
-        Subject::Resource(ResourceType::Ydr) => {
-            let d = GtaDrawable::<Gen8>::from_bytes(data)
-                .map_err(|e| format!("Failed to parse YDR: {}", e))?;
-            let sphere = &d.lod_group.bounds_sphere.center_and_radius;
-            let bbox = &d.lod_group.bounds_box;
-            let lods: Vec<Value> = d
-                .lod_group
-                .lods
-                .iter()
-                .enumerate()
-                .filter(|(_, lod)| !lod.models.is_empty())
-                .map(|(i, l)| json!({ "level": i, "models": l.models.len() }))
-                .collect();
-            Ok(json!({
-                "name": d.name,
-                "hasGeometry": has_models(&d),
-                "boundsSphere": {
-                    "center": [sphere.x, sphere.y, sphere.z],
-                    "radius": sphere.w,
-                },
-                "boundsBox": {
-                    "min": [bbox.min.x, bbox.min.y, bbox.min.z],
-                    "max": [bbox.max.x, bbox.max.y, bbox.max.z],
-                },
-                "lods": lods,
-            }))
-        }
-        Subject::Resource(ResourceType::Ydd) => {
-            let dict = PgDictionary::<GtaDrawable>::from_bytes(data)
-                .map_err(|e| format!("Failed to parse YDD: {}", e))?;
-            let entries: Vec<Value> = entries_of(&dict)
-                .map(|(hash, d)| {
-                    json!({
-                        "hash": format!("{:#010X}", hash),
-                        "name": d.name,
-                        "hasGeometry": has_models(d),
-                        "hasSkeleton": d.skeleton.is_some(),
-                        "hasBound": d.bound.is_some(),
-                        "lights": d.lights.len(),
-                        "lods": active_lods(d),
-                    })
-                })
-                .collect();
-            Ok(json!({ "drawableCount": entries.len(), "drawables": entries }))
-        }
-        Subject::Resource(ResourceType::Yft) => {
-            let frag = GtaFragType::<Gen8>::from_bytes(data)
-                .map_err(|e| format!("Failed to parse YFT: {}", e))?;
-            Ok(json!({
-                "name": frag.tune_name,
-                "hasCommonDrawable": frag.common_drawable.is_some(),
-                "extraDrawables": frag.extra_drawables.len(),
-                "drawableCount": frag.drawables().len(),
-                "hasPhysics": frag.physics_lod_group.is_some(),
-                "physicsChildren": frag.child_count(),
-                "boneCount": fragment_bones(&frag),
-                "lights": frag.lights.len(),
-                "envCloth": frag.env_cloth.len(),
-                "glassWindows": frag.glass_pane_model_infos.len(),
-            }))
-        }
-        Subject::Resource(ResourceType::Ypt) => {
-            let fx = PtxFxList::<Gen8>::from_bytes(data)
-                .map_err(|e| format!("Failed to parse YPT: {}", e))?;
-            let effects = effect_names(&fx);
-            Ok(json!({
-                "version": rsc7_version(data),
-                "effectCount": effects.len(),
-                "effects": effects,
-            }))
-        }
-        Subject::Resource(ResourceType::Ybn) => {
-            let bound = or_io::gta5::PhBoundAny::from_bytes(data)
-                .map_err(|e| format!("Failed to parse YBN: {}", e))?;
-            Ok(json!({ "boundType": format!("{:?}", bound_header(&bound).r#type) }))
-        }
+/// The refusal for a file that does not open as `what`.
+fn failed_to_parse<E: std::fmt::Display>(what: &'static str) -> impl FnOnce(E) -> String {
+    move |e| format!("Failed to parse {what}: {e}")
+}
+
+/// [`info`] at the target `T` the file's RSC7 version names.
+fn info_at<T: DrawableTarget>(
+    subject: Subject,
+    path: &Path,
+    data: &[u8],
+    text: bool,
+) -> Result<Value, String>
+where
+    GtaDrawable<T>: File,
+    PgDictionary<GtaDrawable<T>>: File,
+    GtaFragType<T>: File,
+    PtxFxList<T>: File,
+{
+    let value = match subject {
+        Subject::Resource(ResourceType::Ytd) => info_ytd(
+            &Listing::from_bytes(path, data).map_err(failed_to_parse("YTD"))?,
+            text,
+        ),
+        Subject::Resource(ResourceType::Ydr) => info_ydr(
+            &GtaDrawable::<T>::from_bytes(data).map_err(failed_to_parse("YDR"))?,
+            text,
+        ),
+        Subject::Resource(ResourceType::Ydd) => info_ydd(
+            &PgDictionary::<GtaDrawable<T>>::from_bytes(data).map_err(failed_to_parse("YDD"))?,
+            text,
+        ),
+        Subject::Resource(ResourceType::Yft) => info_yft(
+            &GtaFragType::<T>::from_bytes(data).map_err(failed_to_parse("YFT"))?,
+            text,
+        ),
+        Subject::Resource(ResourceType::Ypt) => info_ypt(
+            &PtxFxList::<T>::from_bytes(data).map_err(failed_to_parse("YPT"))?,
+            rsc7_version(data),
+            text,
+        ),
+        Subject::Resource(ResourceType::Ybn) => info_ybn(
+            &or_io::gta5::PhBoundAny::from_bytes(data).map_err(failed_to_parse("YBN"))?,
+            text,
+        ),
         Subject::Resource(ResourceType::Yld) => {
-            let report = cloth_report(data).map_err(|e| format!("Failed to parse YLD: {}", e))?;
-            let entries: Vec<Value> = report
-                .entries
-                .iter()
-                .map(|e| {
-                    json!({
-                        "hash": format!("{:#010X}", e.name_hash),
-                        "name": e.name,
-                        "lods": e.populated_lods,
-                        "vertices": e.vertex_count,
-                        "edges": e.edge_count,
-                        "customEdges": e.custom_edge_count,
-                        "pinnedVertices": e.pinned_vertex_count,
-                        "boneIds": e.bone_id_count,
-                        "bindings": e.binding_count,
-                        "poses": e.pose_count,
-                        "triIndices": e.tri_index_count,
-                        "hasBoundComposite": e.has_bound_composite,
-                        "hasBridge": e.has_bridge,
-                        "hasMorphController": e.has_morph_controller,
-                        "hasClothBound": e.has_cloth_bound,
-                    })
-                })
-                .collect();
-            Ok(json!({
-                "clothCount": report.entry_count,
-                "hashesSorted": report.hashes_sorted,
-                "virtualSize": report.virtual_size,
-                "cloths": entries,
-                "warnings": report.diagnostics.messages()
-                    .iter()
-                    .map(|d| serde_json::json!({ "key": d.key, "message": d.message, "at": d.location }))
-                    .collect::<Vec<_>>(),
-            }))
+            info_yld(&cloth_report(data).map_err(failed_to_parse("YLD"))?, text)
         }
-        Subject::Resource(ResourceType::Ycd) => {
-            let dict = CrClipDictionary::from_bytes(data)
-                .map_err(|e| format!("Failed to parse YCD: {}", e))?;
-            let clips: Vec<Value> = or_anim::clip::clips(&dict)
-                .map(|(key, clip)| {
-                    let header = or_anim::clip::header(clip);
-                    let animation = or_anim::clip::primary(&dict, clip);
-                    json!({
-                        "key": format!("{:#010X}", key),
-                        "name": header.name.data,
-                        "type": header.r#type.raw(),
-                        "duration": or_anim::clip::duration(clip),
-                        "looped": or_anim::clip::is_looped(clip),
-                        "tags": header.tags.as_ref().map_or(0, |t| t.tags.len()),
-                        "properties": header
-                            .properties
-                            .as_ref()
-                            .map_or(0, |p| p.properties.entries().count()),
-                        "frames": animation.map_or(0, |a| a.num_frames),
-                        "dofs": animation.map_or(0, |a| a.dofs.len()),
-                        "bones": animation.map_or(0, |a| or_anim::clip::bone_ids(a).len()),
-                        "compact": animation.is_some_and(or_anim::clip::is_compact),
-                    })
-                })
-                .collect();
-            Ok(json!({
-                "clipCount": clips.len(),
-                "animationCount": animation_count(&dict),
-                "bucketCount": dict.clips.hash.len(),
-                "baseNameKeys": dict.base_name_keys.get(),
-                "clips": clips,
-            }))
-        }
-        Subject::Resource(ResourceType::Yed) => {
-            let expressions: Vec<Value> = expression_summaries(data)
-                .map_err(|e| format!("Failed to parse YED: {}", e))?
-                .iter()
-                .map(|s| {
-                    json!({
-                        "key": format!("{:#010X}", s.key),
-                        "name": s.name,
-                        "shortName": s.short_name,
-                        "tracks": s.track_count,
-                        "bones": s.bone_count,
-                        "variables": s.variable_count,
-                        "springs": s.spring_count,
-                        "streams": s.stream_count,
-                        "instructions": s.instruction_count,
-                        "maxStreamSize": s.declared_max_stream_size,
-                    })
-                })
-                .collect();
-            Ok(json!({ "expressionCount": expressions.len(), "expressions": expressions }))
-        }
+        Subject::Resource(ResourceType::Ycd) => info_ycd(
+            &CrClipDictionary::from_bytes(data).map_err(failed_to_parse("YCD"))?,
+            text,
+        ),
+        Subject::Resource(ResourceType::Yed) => info_yed(
+            &expression_summaries(data).map_err(failed_to_parse("YED"))?,
+            text,
+        ),
         Subject::Resource(ResourceType::Ybd) => {
             let dict = or_io::gta5::PgDictionary::<or_io::gta5::PhBoundAny>::from_bytes(data)
-                .map_err(|e| format!("Failed to parse YBD: {}", e))?;
-            let bounds: Vec<Value> = dict
-                .codes
-                .iter()
-                .zip(dict.entries.iter())
-                .map(|(hash, b)| {
-                    json!({
-                        "nameHash": format!("{hash:#010X}"),
-                        "boundType": owned_bound_type(b.as_deref()),
-                    })
-                })
-                .collect();
-            Ok(json!({ "format": "ybd", "bounds": bounds }))
+                .map_err(|e| {
+                    // ⚠ The seal's message names the version; this adds what it cannot
+                    // say, which is that the refusal is about the bounds rather than the
+                    // dictionary around them.
+                    match rsc7_version(data).and_then(why_a_version_is_refused) {
+                        Some(why) => format!("{e}\n  {why}"),
+                        None => format!("Failed to parse YBD: {e}"),
+                    }
+                })?;
+            info_ybd(&dict, text)
         }
-        Subject::Resource(ResourceType::Ynv) => {
-            let mesh =
-                CNavMesh::from_bytes(data).map_err(|e| format!("Failed to parse YNV: {}", e))?;
-            let s = MeshSummary::of(&mesh);
-            Ok(json!({
-                "vertexCount": s.vertices,
-                "indexCount": s.indices,
-                "adjacencyCount": s.adjacency,
-                "polyCount": s.polys,
-                "sectorCount": s.sectors,
-                "sectorLeafCount": s.sector_leaves,
-                "portalCount": s.portals,
-            }))
-        }
-        Subject::Resource(ResourceType::Yfd) => {
-            let dict = CrFrameFilterDictionary::from_bytes(data)
-                .map_err(|e| format!("Failed to parse YFD: {}", e))?;
-            let filters: Vec<Value> = filter_rows(&dict)
-                .map(|s| {
-                    json!({
-                        "nameHash": format!("{:#010X}", s.name_hash),
-                        "type": s.filter_type_name,
-                        "entries": s.entry_count,
-                        "weights": s.weight_count,
-                        "bones": s.bone_count,
-                        "entriesSorted": s.entries_sorted,
-                    })
-                })
-                .collect();
-            Ok(json!({ "filterCount": dict.entries.len(), "filters": filters }))
-        }
-        Subject::Resource(ResourceType::Ynd) => {
-            let region =
-                CPathRegion::from_bytes(data).map_err(|e| format!("Failed to parse YND: {}", e))?;
-            let summary = RegionSummary::of(&region);
-            Ok(json!({
-                "areaId": summary.area_id,
-                "nodeCount": summary.nodes,
-                "vehicleNodes": summary.vehicle_nodes,
-                "pedNodes": summary.ped_nodes,
-                "linkCount": summary.links,
-                "outboundLinks": summary.outbound_links,
-                "junctionCount": summary.junctions,
-                "junctionRefCount": summary.junction_refs,
-                "heightmapBytes": summary.heightmap_bytes,
-            }))
-        }
-        Subject::Resource(ResourceType::Yvr) => {
-            let recording = CVehicleRecording::from_bytes(data)
-                .map_err(|e| format!("Failed to parse YVR: {}", e))?;
-            Ok(json!({
-                "frameCount": recording.states.len(),
-                "durationMs": recording_duration(&recording),
-            }))
-        }
-        Subject::Resource(ResourceType::Ywr) => {
-            let route = FwWaypointRecordingRoute::from_bytes(data)
-                .map_err(|e| format!("Failed to parse YWR: {}", e))?;
-            Ok(json!({ "waypointCount": route.waypoints.len() }))
-        }
-        Subject::Gxt2 => {
-            let table =
-                Gxt2::from_bytes(data).map_err(|e| format!("Failed to parse GXT2: {}", e))?;
-            let entries: Vec<Value> = table
-                .entries
-                .iter()
-                .map(|e| json!({ "hash": format!("{:#010X}", e.hash), "value": e.value }))
-                .collect();
-            Ok(json!({ "entryCount": table.len(), "entries": entries }))
-        }
-        Subject::Fxc => {
-            let effect =
-                GrcEffect::parse(data).map_err(|e| format!("Failed to parse FXC: {}", e))?;
-            let archive =
-                FxcArchive::parse(data).map_err(|e| format!("Failed to scan FXC: {}", e))?;
-            let variables: Vec<Value> = effect
-                .variables
-                .iter()
-                .map(|v| {
-                    json!({
-                        "name": v.name,
-                        "semantic": v.semantic,
-                        "type": format!("{:?}", v.var_type),
-                        "count": v.count,
-                        "slot": v.slot,
-                        "cbuffer": format!("{:#010X}", v.cbuffer),
-                    })
-                })
-                .collect();
-            Ok(json!({
-                "vertexType": effect.vertex_type,
-                "drawBucket": effect.draw_bucket(),
-                "presets": effect.presets.iter().map(|p| &p.name).collect::<Vec<_>>(),
-                "programs": effect.programs.len(),
-                "cbuffers": effect.cbuffers.len(),
-                "techniques": effect.techniques.len(),
-                "variables": variables,
-                "dxbcBlobs": archive.len(),
-                "trailingBytes": GrcEffect::trailing_bytes(data).unwrap_or(0),
-            }))
-        }
-        Subject::Ypdb => {
-            let db = PoseMatcherDatabase::from_bytes(data)
-                .map_err(|e| format!("Failed to parse YPDB: {}", e))?;
-            let samples: Vec<Value> = db
-                .samples
-                .iter()
-                .map(|s| {
-                    json!({
-                        "clipSet": format!("{:#010X}", s.clip_set),
-                        "clip": format!("{:#010X}", s.clip),
-                        "offset": s.offset,
-                        "points": s.cloud.points.len(),
-                    })
-                })
-                .collect();
-            Ok(json!({
-                "signature": format!("{:#010X}", db.signature),
-                "boneTags": db.bone_tags,
-                "sampleCount": db.samples.len(),
-                "samples": samples,
-            }))
-        }
-        Subject::Resource(ResourceType::Ysc) => {
-            let program = or_io::gta5::script::ScrProgram::from_bytes(data)
-                .map_err(|e| format!("Failed to parse YSC: {e}"))?;
-            // ⚠ Natives are hashes and the key says so, because a consumer
-            // reading `natives` as names would be silently wrong.
-            Ok(json!({
-                "name": program.name,
-                "nameHash": format!("{:#010X}", program.name_hash),
-                "globalsSignature": format!("{:#010X}", program.globals_signature),
-                "codeLength": program.code_length,
-                "staticCount": program.statics.len(),
-                "parameterCount": program.parameter_count,
-                "nativeHashes": program
-                    .native_hashes()
-                    .iter()
-                    .map(|h| format!("{h:#018X}"))
-                    .collect::<Vec<_>>(),
-                "stringCount": program.strings.len(),
-            }))
-        }
-        Subject::HeightMap => {
-            let map = HeightMap::open(data).map_err(|e| e.to_string())?;
-            Ok(json!({
-                "columns": map.num_cols,
-                "rows": map.num_rows,
-                "cellSize": map.cell_size(),
-                "boundsMin": map.bounds_min,
-                "boundsMax": map.bounds_max,
-                "flags": map.flags,
-                "cellsWithHeight": map.max.iter().filter(|&&h| h != 0).count(),
-                "waterMask": !map.water_mask.is_empty(),
-            }))
-        }
+        Subject::Resource(ResourceType::Ynv) => info_ynv(
+            &CNavMesh::from_bytes(data).map_err(failed_to_parse("YNV"))?,
+            text,
+        ),
+        Subject::Resource(ResourceType::Yfd) => info_yfd(
+            &CrFrameFilterDictionary::from_bytes(data).map_err(failed_to_parse("YFD"))?,
+            text,
+        ),
+        Subject::Resource(ResourceType::Ynd) => info_ynd(
+            &CPathRegion::from_bytes(data).map_err(failed_to_parse("YND"))?,
+            text,
+        ),
+        Subject::Resource(ResourceType::Yvr) => info_yvr(
+            &CVehicleRecording::from_bytes(data).map_err(failed_to_parse("YVR"))?,
+            text,
+        ),
+        Subject::Resource(ResourceType::Ywr) => info_ywr(
+            &FwWaypointRecordingRoute::from_bytes(data).map_err(failed_to_parse("YWR"))?,
+            text,
+        ),
+        Subject::Resource(ResourceType::Ysc) => info_ysc(
+            &or_io::gta5::script::ScrProgram::from_bytes(data).map_err(failed_to_parse("YSC"))?,
+            text,
+        ),
+        Subject::Gxt2 => info_gxt2(
+            &Gxt2::from_bytes(data).map_err(failed_to_parse("GXT2"))?,
+            text,
+        ),
+        Subject::Ypdb => info_ypdb(
+            &PoseMatcherDatabase::from_bytes(data).map_err(failed_to_parse("YPDB"))?,
+            text,
+        ),
+        Subject::Fxc => info_fxc(
+            &GrcEffect::parse(data).map_err(failed_to_parse("FXC"))?,
+            &FxcArchive::parse(data).map_err(|e| format!("Failed to scan FXC: {}", e))?,
+            data,
+            text,
+        ),
+        Subject::HeightMap => info_height_map(
+            &HeightMap::open(data).map_err(failed_to_parse("height map"))?,
+            text,
+        ),
+        Subject::DistantLights => info_distant_lights(
+            &DistantLights::open(data).map_err(failed_to_parse("distant lights"))?,
+            text,
+        ),
+        Subject::WaterMap => info_water_map(
+            &WaterMap::open(data).map_err(failed_to_parse("water height map"))?,
+            text,
+        ),
+        Subject::WaterData => info_water_data(
+            &CWaterData::open(data).map_err(failed_to_parse("water"))?,
+            text,
+        ),
+        Subject::WorldBlanket => info_world_blanket(
+            &WorldBlanket::open(data).map_err(failed_to_parse("world blanket"))?,
+            text,
+        ),
+        Subject::NavPrecalc => info_nav_precalc(
+            &NavPrecalc::open(data).map_err(failed_to_parse("nav precalc"))?,
+            text,
+        ),
+        Subject::Mrf => info_mrf(
+            &MvNetworkDef::open(data).map_err(failed_to_parse("move network"))?,
+            text,
+        ),
         Subject::CacheFile | Subject::SocialClubMetadata | Subject::AudioWorldSectors => {
-            dat_table_json(resource_type, data)
+            let table = dat_table_json(subject, data)?;
+            if text {
+                println!("{}:", subject.name());
+                for (key, value) in table.as_object().into_iter().flatten() {
+                    println!("  {key}: {value}");
+                }
+            }
+            table
         }
-        Subject::DistantLights => {
-            let lights = DistantLights::open(data).map_err(|e| e.to_string())?;
-            let groups: Vec<Value> = lights
-                .groups
-                .iter()
-                .map(|g| {
-                    json!({
-                        "centre": [g.centre_x, g.centre_y, g.centre_z],
-                        "radius": g.radius,
-                        "points": g.point_count,
-                        "lanes": g.num_lanes(),
-                        "twoWay": g.two_way(),
-                        "streetLights": g.use_streetlights(),
-                    })
-                })
-                .collect();
-            Ok(json!({
-                "blocks": lights.blocks(),
-                "pointCount": lights.points.len(),
-                "groupCount": groups.len(),
-                "groups": groups,
-            }))
-        }
-        Subject::WaterMap => {
-            let map = WaterMap::open(data).map_err(|e| e.to_string())?;
-            Ok(json!({
-                "columns": map.num_tile_cols,
-                "rows": map.num_tile_rows(),
-                "tileSize": [map.tile_size_x, map.tile_size_y],
-                "offset": [map.offset_x, map.offset_y],
-                "tilesWithWater": water_tiles(&map),
-                "riverPoints": map.river_points.len(),
-                "rivers": map.rivers.len(),
-                "lakeBoxes": map.lake_boxes.len(),
-                "lakes": map.lakes.len(),
-                "pools": map.pools.len(),
-            }))
-        }
-        Subject::WaterData => {
-            let water = CWaterData::open(data).map_err(|e| e.to_string())?;
-            Ok(json!({
-                "waterQuads": water.water_quads.len(),
-                "calmingQuads": water.calming_quads.len(),
-                "waveQuads": water.wave_quads.len(),
-                "heights": water_heights(&water),
-                "unnamed": water.unnamed(),
-            }))
-        }
-        Subject::WorldBlanket => {
-            let blanket = WorldBlanket::open(data).map_err(|e| e.to_string())?;
-            Ok(json!({
-                "side": blanket.side(),
-                "nonZeroCells": blanket.cells.iter().filter(|&&c| c != 0).count(),
-            }))
-        }
-        Subject::NavPrecalc => {
-            let precalc = NavPrecalc::open(data).map_err(|e| e.to_string())?;
-            Ok(json!({
-                "header": precalc.header,
-                "cells": precalc.cells.len(),
-                "cellsWithEntries": precalc.cells.iter().filter(|c| c.entries() > 0).count(),
-                "entries": precalc.cells.iter().map(|c| c.entries()).sum::<usize>(),
-                "bitsBytes": precalc.bits.len(),
-            }))
-        }
-        Subject::Mrf => {
-            let network = MvNetworkDef::open(data).map_err(|e| e.to_string())?;
-            let counts: serde_json::Map<String, Value> = network
-                .node_counts()
-                .into_iter()
-                .map(|(kind, n)| (kind.name().to_string(), json!(n)))
-                .collect();
-            let machines: Vec<Value> = state_machines(&network)
-                .into_iter()
-                .map(|m| {
-                    json!({
-                        "id": format!("{:#010x}", m.id),
-                        "kind": m.kind,
-                        "states": m.states.iter().map(|&(id, transitions)| json!({
-                            "id": format!("{id:#010x}"),
-                            "transitions": transitions,
-                        })).collect::<Vec<_>>(),
-                    })
-                })
-                .collect();
-            Ok(json!({
-                "nodeCount": network.nodes.len(),
-                "nodeCounts": counts,
-                "requests": network.requests.len(),
-                "flags": network.flags.len(),
-                "stateMachines": machines,
-            }))
-        }
-        unread @ Subject::Resource(ResourceType::Ypm) => Err(no_reader(unread)),
-    }
+        unread @ Subject::Resource(ResourceType::Ypm) => return Err(no_reader(unread)),
+    };
+    Ok(value)
 }
 
 /// A state machine node, as `convert info` lists it.
@@ -763,39 +440,52 @@ fn print_json_doc(doc: &Value) {
     }
 }
 
-fn info_ytd(path: &Path, data: &[u8]) -> Result<(), String> {
-    let dict =
-        Listing::from_bytes(path, data).map_err(|e| format!("Failed to parse YTD: {}", e))?;
+fn info_ytd(dict: &Listing, text: bool) -> Value {
     let textures = dict.textures();
 
-    println!("Texture Dictionary Contents:");
-    println!("  Texture count: {}", textures.len());
-    println!();
+    if text {
+        println!("Texture Dictionary Contents:");
+        println!("  Texture count: {}", textures.len());
+        println!();
 
-    if textures.is_empty() {
-        println!("  (empty dictionary)");
-    } else {
-        println!(
-            "  {:<40} {:>8} {:>8} {:>6} {:>12} {:>12}",
-            "Name", "Width", "Height", "Mips", "Format", "Data Size"
-        );
-        println!("  {}", "-".repeat(92));
-
-        for texture in &textures {
-            let format_str = format!("{:?}", texture.pixels.pixel_format());
+        if textures.is_empty() {
+            println!("  (empty dictionary)");
+        } else {
             println!(
                 "  {:<40} {:>8} {:>8} {:>6} {:>12} {:>12}",
-                truncate_name(texture.name, 40),
-                texture.width,
-                texture.height,
-                texture.mip_count,
-                format_str,
-                texture.pixels.payload().len()
+                "Name", "Width", "Height", "Mips", "Format", "Data Size"
             );
+            println!("  {}", "-".repeat(92));
+
+            for texture in &textures {
+                let format_str = format!("{:?}", texture.pixels.pixel_format());
+                println!(
+                    "  {:<40} {:>8} {:>8} {:>6} {:>12} {:>12}",
+                    truncate_name(texture.name, 40),
+                    texture.width,
+                    texture.height,
+                    texture.mip_count,
+                    format_str,
+                    texture.pixels.payload().len()
+                );
+            }
         }
     }
 
-    Ok(())
+    let rows: Vec<Value> = textures
+        .iter()
+        .map(|t| {
+            json!({
+                "name": t.name,
+                "width": t.width,
+                "height": t.height,
+                "mips": t.mip_count,
+                "format": format!("{:?}", t.pixels.pixel_format()),
+                "dataSize": t.pixels.payload().len(),
+            })
+        })
+        .collect();
+    json!({ "textureCount": rows.len(), "textures": rows })
 }
 
 /// Whether any level of detail holds a model.
@@ -818,126 +508,168 @@ pub(crate) fn fragment_bones<T: DrawableTarget>(frag: &FragType<T>) -> usize {
 }
 
 /// A drawable dictionary's entries, each with its hash.
-pub(crate) fn entries_of(
-    dict: &PgDictionary<GtaDrawable>,
-) -> impl Iterator<Item = (u32, &GtaDrawable)> + '_ {
+pub(crate) fn entries_of<T: DrawableTarget>(
+    dict: &PgDictionary<GtaDrawable<T>>,
+) -> impl Iterator<Item = (u32, &GtaDrawable<T>)> + '_ {
     (dict.codes.iter().zip(&dict.entries)).filter_map(|(h, d)| Some((*h, d.as_deref()?)))
 }
 
-fn info_ydr(data: &[u8]) -> Result<(), String> {
-    let drawable =
-        GtaDrawable::<Gen8>::from_bytes(data).map_err(|e| format!("Failed to parse YDR: {}", e))?;
+fn info_ydr<T: DrawableTarget>(drawable: &GtaDrawable<T>, text: bool) -> Value {
     let sphere = &drawable.lod_group.bounds_sphere.center_and_radius;
     let bbox = &drawable.lod_group.bounds_box;
+    let lods: Vec<(usize, usize)> = (drawable.lod_group.lods.iter().enumerate())
+        .filter(|(_, lod)| !lod.models.is_empty())
+        .map(|(i, lod)| (i, lod.models.len()))
+        .collect();
 
-    println!("Drawable Contents:");
-    println!("  Name: {}", drawable.name);
-    println!("  Has geometry: {}", has_models(&drawable));
-    println!();
+    if text {
+        println!("Drawable Contents:");
+        println!("  Name: {}", drawable.name);
+        println!("  Has geometry: {}", has_models(drawable));
+        println!();
 
-    println!("  Bounding Sphere:");
-    println!(
-        "    Center: ({:.3}, {:.3}, {:.3})",
-        sphere.x, sphere.y, sphere.z
-    );
-    println!("    Radius: {:.3}", sphere.w);
-    println!();
+        println!("  Bounding Sphere:");
+        println!(
+            "    Center: ({:.3}, {:.3}, {:.3})",
+            sphere.x, sphere.y, sphere.z
+        );
+        println!("    Radius: {:.3}", sphere.w);
+        println!();
 
-    println!("  Bounding Box:");
-    println!(
-        "    Min: ({:.3}, {:.3}, {:.3})",
-        bbox.min.x, bbox.min.y, bbox.min.z
-    );
-    println!(
-        "    Max: ({:.3}, {:.3}, {:.3})",
-        bbox.max.x, bbox.max.y, bbox.max.z
-    );
-    println!();
+        println!("  Bounding Box:");
+        println!(
+            "    Min: ({:.3}, {:.3}, {:.3})",
+            bbox.min.x, bbox.min.y, bbox.min.z
+        );
+        println!(
+            "    Max: ({:.3}, {:.3}, {:.3})",
+            bbox.max.x, bbox.max.y, bbox.max.z
+        );
+        println!();
 
-    println!("  LOD Levels:");
-    for (i, level) in drawable.lod_group.lods.iter().enumerate() {
-        if !level.models.is_empty() {
-            println!("    LOD {}: {} model(s)", i, level.models.len());
+        println!("  LOD Levels:");
+        for (i, models) in &lods {
+            println!("    LOD {}: {} model(s)", i, models);
         }
     }
 
-    Ok(())
+    json!({
+        "name": drawable.name,
+        "hasGeometry": has_models(drawable),
+        "boundsSphere": {
+            "center": [sphere.x, sphere.y, sphere.z],
+            "radius": sphere.w,
+        },
+        "boundsBox": {
+            "min": [bbox.min.x, bbox.min.y, bbox.min.z],
+            "max": [bbox.max.x, bbox.max.y, bbox.max.z],
+        },
+        "lods": lods
+            .iter()
+            .map(|(level, models)| json!({ "level": level, "models": models }))
+            .collect::<Vec<_>>(),
+    })
 }
 
-fn info_ydd(data: &[u8]) -> Result<(), String> {
-    let dict = PgDictionary::<GtaDrawable>::from_bytes(data)
-        .map_err(|e| format!("Failed to parse YDD: {}", e))?;
-
-    println!("Drawable Dictionary Contents:");
-    println!("  Drawable count: {}", entries_of(&dict).count());
-    println!();
-
-    if entries_of(&dict).next().is_none() {
-        println!("  (empty dictionary)");
-        return Ok(());
-    }
-
-    println!(
-        "  {:<40} {:>12} {:>6} {:>6} {:>8} {:>7} {:>7}",
-        "Name", "Hash", "LODs", "Geoms", "Skeleton", "Bound", "Lights"
-    );
-    println!("  {}", "-".repeat(92));
-
-    for (hash, d) in entries_of(&dict) {
-        let geoms: usize = (d.lod_group.lods.iter())
+fn info_ydd<T: DrawableTarget>(dict: &PgDictionary<GtaDrawable<T>>, text: bool) -> Value {
+    let geometries = |d: &GtaDrawable<T>| -> usize {
+        (d.lod_group.lods.iter())
             .flat_map(|l| l.models.iter())
             .map(|m| m.geometries.len())
-            .sum();
+            .sum()
+    };
+
+    if text {
+        println!("Drawable Dictionary Contents:");
+        println!("  Drawable count: {}", entries_of(dict).count());
+        println!();
+
+        if entries_of(dict).next().is_none() {
+            println!("  (empty dictionary)");
+        } else {
+            println!(
+                "  {:<40} {:>12} {:>6} {:>6} {:>8} {:>7} {:>7}",
+                "Name", "Hash", "LODs", "Geoms", "Skeleton", "Bound", "Lights"
+            );
+            println!("  {}", "-".repeat(92));
+
+            for (hash, d) in entries_of(dict) {
+                println!(
+                    "  {:<40} {:>12} {:>6} {:>6} {:>8} {:>7} {:>7}",
+                    truncate_name(&d.name, 40),
+                    format!("{:#010X}", hash),
+                    active_lods(d),
+                    geometries(d),
+                    d.skeleton.is_some(),
+                    d.bound.is_some(),
+                    d.lights.len()
+                );
+            }
+        }
+    }
+
+    let entries: Vec<Value> = entries_of(dict)
+        .map(|(hash, d)| {
+            json!({
+                "hash": format!("{:#010X}", hash),
+                "name": d.name,
+                "hasGeometry": has_models(d),
+                "hasSkeleton": d.skeleton.is_some(),
+                "hasBound": d.bound.is_some(),
+                "lights": d.lights.len(),
+                "lods": active_lods(d),
+                "geometries": geometries(d),
+            })
+        })
+        .collect();
+    json!({ "drawableCount": entries.len(), "drawables": entries })
+}
+
+fn info_yft<T: DrawableTarget>(frag: &GtaFragType<T>, text: bool) -> Value {
+    if text {
+        println!("Fragment Contents:");
+        println!("  Name: {}", frag.tune_name);
         println!(
-            "  {:<40} {:>12} {:>6} {:>6} {:>8} {:>7} {:>7}",
-            truncate_name(&d.name, 40),
-            format!("{:#010X}", hash),
-            active_lods(d),
-            geoms,
-            d.skeleton.is_some(),
-            d.bound.is_some(),
-            d.lights.len()
+            "  Common drawable: {}",
+            frag.common_drawable
+                .as_deref()
+                .map(|d| {
+                    if d.name.is_empty() {
+                        "(unnamed)".to_string()
+                    } else {
+                        d.name.clone()
+                    }
+                })
+                .unwrap_or_else(|| "(none)".to_string())
+        );
+        println!("  Extra drawables: {}", frag.extra_drawables.len());
+        println!("  Env cloth: {}", frag.env_cloth.len());
+        println!("  Lights: {}", frag.lights.len());
+        println!("  Glass windows: {}", frag.glass_pane_model_infos.len());
+        println!("  Has physics: {}", frag.physics_lod_group.is_some());
+        println!("  Physics children: {}", frag.child_count());
+        println!("  Bones: {}", fragment_bones(frag));
+        println!(
+            "  Bounding sphere: center=({:.3}, {:.3}, {:.3}) radius={:.3}",
+            frag.bounding_sphere.x,
+            frag.bounding_sphere.y,
+            frag.bounding_sphere.z,
+            frag.bounding_sphere.w
         );
     }
 
-    Ok(())
-}
-
-fn info_yft(data: &[u8]) -> Result<(), String> {
-    let frag =
-        GtaFragType::<Gen8>::from_bytes(data).map_err(|e| format!("Failed to parse YFT: {}", e))?;
-
-    println!("Fragment Contents:");
-    println!("  Name: {}", frag.tune_name);
-    println!(
-        "  Common drawable: {}",
-        frag.common_drawable
-            .as_deref()
-            .map(|d| {
-                if d.name.is_empty() {
-                    "(unnamed)".to_string()
-                } else {
-                    d.name.clone()
-                }
-            })
-            .unwrap_or_else(|| "(none)".to_string())
-    );
-    println!("  Extra drawables: {}", frag.extra_drawables.len());
-    println!("  Env cloth: {}", frag.env_cloth.len());
-    println!("  Lights: {}", frag.lights.len());
-    println!("  Glass windows: {}", frag.glass_pane_model_infos.len());
-    println!("  Has physics: {}", frag.physics_lod_group.is_some());
-    println!("  Physics children: {}", frag.child_count());
-    println!("  Bones: {}", fragment_bones(&frag));
-    println!(
-        "  Bounding sphere: center=({:.3}, {:.3}, {:.3}) radius={:.3}",
-        frag.bounding_sphere.x,
-        frag.bounding_sphere.y,
-        frag.bounding_sphere.z,
-        frag.bounding_sphere.w
-    );
-
-    Ok(())
+    json!({
+        "name": frag.tune_name,
+        "hasCommonDrawable": frag.common_drawable.is_some(),
+        "extraDrawables": frag.extra_drawables.len(),
+        "drawableCount": frag.drawables().len(),
+        "hasPhysics": frag.physics_lod_group.is_some(),
+        "physicsChildren": frag.child_count(),
+        "boneCount": fragment_bones(frag),
+        "lights": frag.lights.len(),
+        "envCloth": frag.env_cloth.len(),
+        "glassWindows": frag.glass_pane_model_infos.len(),
+    })
 }
 
 /// The names of a particle list's effect rules, in dictionary order.
@@ -953,28 +685,32 @@ pub(crate) fn effect_names<T: DrawableTarget>(list: &PtxFxList<T>) -> Vec<&str> 
         .unwrap_or_default()
 }
 
-fn info_ypt(data: &[u8]) -> Result<(), String> {
-    let list =
-        PtxFxList::<Gen8>::from_bytes(data).map_err(|e| format!("Failed to parse YPT: {}", e))?;
-    let effects = effect_names(&list);
+fn info_ypt<T: DrawableTarget>(list: &PtxFxList<T>, version: Option<u32>, text: bool) -> Value {
+    let effects = effect_names(list);
 
-    println!("Particle Effects List:");
-    println!("  Version: {}", rsc7_version(data).unwrap_or(0));
-    println!("  Effect rules: {}", effects.len());
-    println!();
+    if text {
+        println!("Particle Effects List:");
+        println!("  Version: {}", version.unwrap_or(0));
+        println!("  Effect rules: {}", effects.len());
+        println!();
 
-    if !effects.is_empty() {
-        println!("  Effect Rules (first 20):");
-        for (i, effect) in effects.iter().enumerate() {
-            if i >= 20 {
-                println!("    ... and {} more", effects.len() - 20);
-                break;
+        if !effects.is_empty() {
+            println!("  Effect Rules (first 20):");
+            for (i, effect) in effects.iter().enumerate() {
+                if i >= 20 {
+                    println!("    ... and {} more", effects.len() - 20);
+                    break;
+                }
+                println!("    - {}", effect);
             }
-            println!("    - {}", effect);
         }
     }
 
-    Ok(())
+    json!({
+        "version": version,
+        "effectCount": effects.len(),
+        "effects": effects,
+    })
 }
 
 /// What one path region holds, as a flat row.
@@ -1073,31 +809,41 @@ impl MeshSummary {
     }
 }
 
-fn info_ynd(data: &[u8]) -> Result<(), String> {
-    let region =
-        CPathRegion::from_bytes(data).map_err(|e| format!("Failed to parse YND: {}", e))?;
-    let summary = RegionSummary::of(&region);
+fn info_ynd(region: &CPathRegion, text: bool) -> Value {
+    let summary = RegionSummary::of(region);
 
-    println!("Path node region:");
-    match summary.area_id {
-        Some(area) => println!("  Area: {area}"),
-        None => println!("  Area: mixed (its nodes do not agree on one)"),
+    if text {
+        println!("Path node region:");
+        match summary.area_id {
+            Some(area) => println!("  Area: {area}"),
+            None => println!("  Area: mixed (its nodes do not agree on one)"),
+        }
+        println!(
+            "  Nodes: {} ({} vehicle, {} pedestrian)",
+            summary.nodes, summary.vehicle_nodes, summary.ped_nodes
+        );
+        println!(
+            "  Links: {} ({} leaving this region)",
+            summary.links, summary.outbound_links
+        );
+        println!(
+            "  Junctions: {} ({} references, {} heightmap bytes)",
+            summary.junctions, summary.junction_refs, summary.heightmap_bytes
+        );
+        println!();
     }
-    println!(
-        "  Nodes: {} ({} vehicle, {} pedestrian)",
-        summary.nodes, summary.vehicle_nodes, summary.ped_nodes
-    );
-    println!(
-        "  Links: {} ({} leaving this region)",
-        summary.links, summary.outbound_links
-    );
-    println!(
-        "  Junctions: {} ({} references, {} heightmap bytes)",
-        summary.junctions, summary.junction_refs, summary.heightmap_bytes
-    );
-    println!();
 
-    Ok(())
+    json!({
+        "areaId": summary.area_id,
+        "nodeCount": summary.nodes,
+        "vehicleNodes": summary.vehicle_nodes,
+        "pedNodes": summary.ped_nodes,
+        "linkCount": summary.links,
+        "outboundLinks": summary.outbound_links,
+        "junctionCount": summary.junctions,
+        "junctionRefCount": summary.junction_refs,
+        "heightmapBytes": summary.heightmap_bytes,
+    })
 }
 
 /// Milliseconds from a recording's start to its last frame.
@@ -1108,58 +854,69 @@ fn recording_duration(recording: &CVehicleRecording) -> u32 {
         .map_or(0, |state| state.time_in_recording)
 }
 
-fn info_yvr(data: &[u8]) -> Result<(), String> {
-    let recording =
-        CVehicleRecording::from_bytes(data).map_err(|e| format!("Failed to parse YVR: {}", e))?;
-    println!("Vehicle recording:");
-    println!("  Frames: {}", recording.states.len());
-    println!("  Duration: {} ms", recording_duration(&recording));
-    println!();
-    Ok(())
-}
-
-fn info_ywr(data: &[u8]) -> Result<(), String> {
-    let route = FwWaypointRecordingRoute::from_bytes(data)
-        .map_err(|e| format!("Failed to parse YWR: {}", e))?;
-    println!("Waypoint recording:");
-    println!("  Waypoints: {}", route.waypoints.len());
-    println!();
-    Ok(())
-}
-
-fn info_ynv(data: &[u8]) -> Result<(), String> {
-    let mesh = CNavMesh::from_bytes(data).map_err(|e| format!("Failed to parse YNV: {}", e))?;
-    let s = MeshSummary::of(&mesh);
-
-    println!("Navigation mesh:");
-    println!("  Vertices: {}", s.vertices);
-    println!("  Polygons: {}", s.polys);
-    println!(
-        "  Indices: {} ({} adjacency entries)",
-        s.indices, s.adjacency
-    );
-    println!(
-        "  Sectors: {} ({} leaves, {} polygon ids)",
-        s.sectors, s.sector_leaves, s.sector_poly_ids
-    );
-    println!("  Portals: {} ({} links)", s.portals, s.portal_links);
-    if let Some(size) = s.box_size {
-        println!("  Cell: {:.1} x {:.1} x {:.1}", size[0], size[1], size[2]);
+fn info_yvr(recording: &CVehicleRecording, text: bool) -> Value {
+    if text {
+        println!("Vehicle recording:");
+        println!("  Frames: {}", recording.states.len());
+        println!("  Duration: {} ms", recording_duration(recording));
+        println!();
     }
-    println!();
-
-    Ok(())
+    json!({
+        "frameCount": recording.states.len(),
+        "durationMs": recording_duration(recording),
+    })
 }
 
-fn info_ybn(data: &[u8]) -> Result<(), String> {
-    let bound = or_io::gta5::PhBoundAny::from_bytes(data)
-        .map_err(|e| format!("Failed to parse YBN: {}", e))?;
+fn info_ywr(route: &FwWaypointRecordingRoute, text: bool) -> Value {
+    if text {
+        println!("Waypoint recording:");
+        println!("  Waypoints: {}", route.waypoints.len());
+        println!();
+    }
+    json!({ "waypointCount": route.waypoints.len() })
+}
 
-    println!("Physics bound:");
-    println!("  Type: {:?}", bound_header(&bound).r#type);
-    println!();
+fn info_ynv(mesh: &CNavMesh, text: bool) -> Value {
+    let s = MeshSummary::of(mesh);
 
-    Ok(())
+    if text {
+        println!("Navigation mesh:");
+        println!("  Vertices: {}", s.vertices);
+        println!("  Polygons: {}", s.polys);
+        println!(
+            "  Indices: {} ({} adjacency entries)",
+            s.indices, s.adjacency
+        );
+        println!(
+            "  Sectors: {} ({} leaves, {} polygon ids)",
+            s.sectors, s.sector_leaves, s.sector_poly_ids
+        );
+        println!("  Portals: {} ({} links)", s.portals, s.portal_links);
+        if let Some(size) = s.box_size {
+            println!("  Cell: {:.1} x {:.1} x {:.1}", size[0], size[1], size[2]);
+        }
+        println!();
+    }
+
+    json!({
+        "vertexCount": s.vertices,
+        "indexCount": s.indices,
+        "adjacencyCount": s.adjacency,
+        "polyCount": s.polys,
+        "sectorCount": s.sectors,
+        "sectorLeafCount": s.sector_leaves,
+        "portalCount": s.portals,
+    })
+}
+
+fn info_ybn(bound: &or_io::gta5::PhBoundAny, text: bool) -> Value {
+    let kind = bound_header(bound).r#type;
+    if text {
+        println!("Physics bound:");
+        println!("  Type: {:?}", kind);
+        println!();
+    }
+    json!({ "boundType": format!("{:?}", kind) })
 }
 
 /// A bound slot's type, or `(none)` for an empty one.
@@ -1337,9 +1094,46 @@ pub(crate) fn cloth_report(data: &[u8]) -> Result<YldValidation, String> {
     })
 }
 
-fn info_yld(data: &[u8]) -> Result<(), String> {
-    let report = cloth_report(data).map_err(|e| format!("Failed to parse YLD: {}", e))?;
+fn info_yld(report: &YldValidation, text: bool) -> Value {
+    if text {
+        print_yld(report);
+    }
+    let entries: Vec<Value> = report
+        .entries
+        .iter()
+        .map(|e| {
+            json!({
+                "hash": format!("{:#010X}", e.name_hash),
+                "name": e.name,
+                "lods": e.populated_lods,
+                "vertices": e.vertex_count,
+                "edges": e.edge_count,
+                "customEdges": e.custom_edge_count,
+                "pinnedVertices": e.pinned_vertex_count,
+                "boneIds": e.bone_id_count,
+                "bindings": e.binding_count,
+                "poses": e.pose_count,
+                "triIndices": e.tri_index_count,
+                "hasBoundComposite": e.has_bound_composite,
+                "hasBridge": e.has_bridge,
+                "hasMorphController": e.has_morph_controller,
+                "hasClothBound": e.has_cloth_bound,
+            })
+        })
+        .collect();
+    json!({
+        "clothCount": report.entry_count,
+        "hashesSorted": report.hashes_sorted,
+        "virtualSize": report.virtual_size,
+        "cloths": entries,
+        "warnings": report.diagnostics.messages()
+            .iter()
+            .map(|d| json!({ "key": d.key, "message": d.message, "at": d.location }))
+            .collect::<Vec<_>>(),
+    })
+}
 
+fn print_yld(report: &YldValidation) {
     println!("Cloth dictionary:");
     println!("  Entries:      {}", report.entry_count);
     println!("  Virtual heap: {} bytes", report.virtual_size);
@@ -1348,7 +1142,7 @@ fn info_yld(data: &[u8]) -> Result<(), String> {
 
     if report.entries.is_empty() {
         println!("  (empty dictionary)");
-        return Ok(());
+        return;
     }
 
     println!(
@@ -1403,8 +1197,6 @@ fn info_yld(data: &[u8]) -> Result<(), String> {
         }
     }
     println!();
-
-    Ok(())
 }
 
 /// What an expression set states about itself without decoding a single opcode.
@@ -1484,17 +1276,38 @@ fn operation_counts(data: &[u8]) -> Result<Vec<usize>, String> {
     Ok(out)
 }
 
-fn info_yed(data: &[u8]) -> Result<(), String> {
-    let summaries =
-        expression_summaries(data).map_err(|e| format!("Failed to parse YED: {}", e))?;
+fn info_yed(summaries: &[ExpressionSummary], text: bool) -> Value {
+    if text {
+        print_yed(summaries);
+    }
+    let expressions: Vec<Value> = summaries
+        .iter()
+        .map(|s| {
+            json!({
+                "key": format!("{:#010X}", s.key),
+                "name": s.name,
+                "shortName": s.short_name,
+                "tracks": s.track_count,
+                "bones": s.bone_count,
+                "variables": s.variable_count,
+                "springs": s.spring_count,
+                "streams": s.stream_count,
+                "instructions": s.instruction_count,
+                "maxStreamSize": s.declared_max_stream_size,
+            })
+        })
+        .collect();
+    json!({ "expressionCount": expressions.len(), "expressions": expressions })
+}
 
+fn print_yed(summaries: &[ExpressionSummary]) {
     println!("Expression dictionary:");
     println!("  Expressions: {}", summaries.len());
     println!();
 
     if summaries.is_empty() {
         println!("  (empty dictionary)");
-        return Ok(());
+        return;
     }
 
     println!(
@@ -1502,7 +1315,7 @@ fn info_yed(data: &[u8]) -> Result<(), String> {
         "Key", "Name", "Tracks", "Bones", "Vars", "Springs", "Programs", "Instrs"
     );
     println!("  {}", "-".repeat(88));
-    for s in &summaries {
+    for s in summaries {
         println!(
             "  {:#010X} {:<28} {:>7} {:>6} {:>5} {:>7} {:>8} {:>9}",
             s.key,
@@ -1517,35 +1330,33 @@ fn info_yed(data: &[u8]) -> Result<(), String> {
     }
     println!();
     println!("  The compiled programs are carried verbatim and are not disassembled.");
-    Ok(())
 }
 
-fn info_ybd(data: &[u8]) -> Result<(), String> {
-    let dict =
-        or_io::gta5::PgDictionary::<or_io::gta5::PhBoundAny>::from_bytes(data).map_err(|e| {
-            // ⚠ The seal's message names the version; this adds what it cannot
-            // say, which is that the refusal is about the bounds rather than the
-            // dictionary around them.
-            match rsc7_version(data).and_then(why_a_version_is_refused) {
-                Some(why) => format!("{e}\n  {why}"),
-                None => format!("Failed to parse YBD: {e}"),
-            }
-        })?;
-
-    println!();
-    println!("Bound dictionary:");
-    println!("  Bounds:       {}", dict.entries.len());
-    println!(
-        "  Keys sorted:  {}",
-        dict.codes.windows(2).all(|w| w[0] <= w[1])
-    );
-    println!();
-    println!("  Name hash    Type");
-    println!("  {}", "-".repeat(34));
-    for (hash, bound) in dict.codes.iter().zip(&dict.entries) {
-        println!("  {hash:#010X}   {}", owned_bound_type(bound.as_deref()));
+fn info_ybd(dict: &PgDictionary<or_io::gta5::PhBoundAny>, text: bool) -> Value {
+    if text {
+        println!();
+        println!("Bound dictionary:");
+        println!("  Bounds:       {}", dict.entries.len());
+        println!(
+            "  Keys sorted:  {}",
+            dict.codes.windows(2).all(|w| w[0] <= w[1])
+        );
+        println!();
+        println!("  Name hash    Type");
+        println!("  {}", "-".repeat(34));
+        for (hash, bound) in dict.codes.iter().zip(&dict.entries) {
+            println!("  {hash:#010X}   {}", owned_bound_type(bound.as_deref()));
+        }
     }
-    Ok(())
+    let bounds: Vec<Value> = (dict.codes.iter().zip(&dict.entries))
+        .map(|(hash, b)| {
+            json!({
+                "nameHash": format!("{hash:#010X}"),
+                "boundType": owned_bound_type(b.as_deref()),
+            })
+        })
+        .collect();
+    json!({ "format": "ybd", "bounds": bounds })
 }
 
 /// What to tell a user whose `.ybd` is at a version this build does not read:
@@ -1621,46 +1432,84 @@ fn filter_rows(dict: &CrFrameFilterDictionary) -> impl Iterator<Item = FilterSum
     })
 }
 
-fn info_yfd(data: &[u8]) -> Result<(), String> {
-    let dict = CrFrameFilterDictionary::from_bytes(data)
-        .map_err(|e| format!("Failed to parse YFD: {}", e))?;
+fn info_yfd(dict: &CrFrameFilterDictionary, text: bool) -> Value {
+    if text {
+        println!("Frame filter dictionary:");
+        println!("  Filters: {}", dict.entries.len());
+        println!();
 
-    println!("Frame filter dictionary:");
-    println!("  Filters: {}", dict.entries.len());
-    println!();
-
-    if dict.entries.is_empty() {
-        println!("  (empty dictionary)");
-        return Ok(());
+        if dict.entries.is_empty() {
+            println!("  (empty dictionary)");
+        } else {
+            println!(
+                "  {:<10} {:<20} {:>8} {:>8} {:>6} {:>7}",
+                "Hash", "Type", "Entries", "Weights", "Bones", "Sorted"
+            );
+            println!("  {}", "-".repeat(66));
+            for s in filter_rows(dict) {
+                println!(
+                    "  {:#010X} {:<20} {:>8} {:>8} {:>6} {:>7}",
+                    s.name_hash,
+                    s.filter_type_name,
+                    s.entry_count,
+                    s.weight_count,
+                    s.bone_count,
+                    s.entries_sorted,
+                );
+            }
+        }
     }
-
-    println!(
-        "  {:<10} {:<20} {:>8} {:>8} {:>6} {:>7}",
-        "Hash", "Type", "Entries", "Weights", "Bones", "Sorted"
-    );
-    println!("  {}", "-".repeat(66));
-    for s in filter_rows(&dict) {
-        println!(
-            "  {:#010X} {:<20} {:>8} {:>8} {:>6} {:>7}",
-            s.name_hash,
-            s.filter_type_name,
-            s.entry_count,
-            s.weight_count,
-            s.bone_count,
-            s.entries_sorted,
-        );
-    }
-    Ok(())
+    let filters: Vec<Value> = filter_rows(dict)
+        .map(|s| {
+            json!({
+                "nameHash": format!("{:#010X}", s.name_hash),
+                "type": s.filter_type_name,
+                "entries": s.entry_count,
+                "weights": s.weight_count,
+                "bones": s.bone_count,
+                "entriesSorted": s.entries_sorted,
+            })
+        })
+        .collect();
+    json!({ "filterCount": dict.entries.len(), "filters": filters })
 }
 
 /// ⚠ **Legacy only, by nature.** A retail Enhanced install ships **zero**
 /// `.fxc` (`openrage-cli formats --ext=fxc`), because Gen9 moved the shader
 /// parameter model into the resource itself, so nothing here takes a target
 /// parameter.
-fn info_fxc(_path: &Path, data: &[u8]) -> Result<(), String> {
-    let effect = GrcEffect::parse(data).map_err(|e| format!("Failed to parse FXC: {}", e))?;
-    let archive = FxcArchive::parse(data).map_err(|e| format!("Failed to scan FXC: {}", e))?;
+fn info_fxc(effect: &GrcEffect, archive: &FxcArchive, data: &[u8], text: bool) -> Value {
+    if text {
+        print_fxc(effect, archive, data);
+    }
+    let variables: Vec<Value> = effect
+        .variables
+        .iter()
+        .map(|v| {
+            json!({
+                "name": v.name,
+                "semantic": v.semantic,
+                "type": format!("{:?}", v.var_type),
+                "count": v.count,
+                "slot": v.slot,
+                "cbuffer": format!("{:#010X}", v.cbuffer),
+            })
+        })
+        .collect();
+    json!({
+        "vertexType": effect.vertex_type,
+        "drawBucket": effect.draw_bucket(),
+        "presets": effect.presets.iter().map(|p| &p.name).collect::<Vec<_>>(),
+        "programs": effect.programs.len(),
+        "cbuffers": effect.cbuffers.len(),
+        "techniques": effect.techniques.len(),
+        "variables": variables,
+        "dxbcBlobs": archive.len(),
+        "trailingBytes": GrcEffect::trailing_bytes(data).unwrap_or(0),
+    })
+}
 
+fn print_fxc(effect: &GrcEffect, archive: &FxcArchive, data: &[u8]) {
     println!("Shader effect:");
     println!("  Vertex type:  {:#010X}", effect.vertex_type);
     if let Some(bucket) = effect.draw_bucket() {
@@ -1692,7 +1541,7 @@ fn info_fxc(_path: &Path, data: &[u8]) -> Result<(), String> {
 
     if effect.variables.is_empty() {
         println!("  (no declared variables)");
-        return Ok(());
+        return;
     }
 
     println!(
@@ -1710,42 +1559,76 @@ fn info_fxc(_path: &Path, data: &[u8]) -> Result<(), String> {
             var.slot,
         );
     }
-    Ok(())
 }
 
 /// ⚠ A native prints as a hash because that is all this build can recover.
 /// See `openrage-cli script --natives`, which says so on the same output.
-fn info_ysc(data: &[u8]) -> Result<(), String> {
-    let program = or_io::gta5::script::ScrProgram::from_bytes(data)
-        .map_err(|e| format!("Failed to parse YSC: {e}"))?;
-
-    println!("Script program:");
-    println!("  Name:      {}", program.name);
-    println!("  Name hash: {:#010X}", program.name_hash);
-    println!("  Globals:   signature {:#010X}", program.globals_signature);
-    println!(
-        "  Code:      {} bytes over {} page(s)",
-        program.code_length,
-        or_io::gta5::script::ScrProgram::pages_for(program.code_length as usize)
-    );
-    println!(
-        "  Statics:   {} ({} argument(s))",
-        program.statics.len(),
-        program.parameter_count
-    );
-    println!("  Natives:   {} call site(s)", program.natives.len());
-    println!(
-        "  Strings:   {} over {} byte(s)",
-        program.strings.len(),
-        program.strings_length
-    );
-    Ok(())
+fn info_ysc(program: &or_io::gta5::script::ScrProgram, text: bool) -> Value {
+    if text {
+        println!("Script program:");
+        println!("  Name:      {}", program.name);
+        println!("  Name hash: {:#010X}", program.name_hash);
+        println!("  Globals:   signature {:#010X}", program.globals_signature);
+        println!(
+            "  Code:      {} bytes over {} page(s)",
+            program.code_length,
+            or_io::gta5::script::ScrProgram::pages_for(program.code_length as usize)
+        );
+        println!(
+            "  Statics:   {} ({} argument(s))",
+            program.statics.len(),
+            program.parameter_count
+        );
+        println!("  Natives:   {} call site(s)", program.natives.len());
+        println!(
+            "  Strings:   {} over {} byte(s)",
+            program.strings.len(),
+            program.strings_length
+        );
+    }
+    // ⚠ Natives are hashes and the key says so, because a consumer
+    // reading `natives` as names would be silently wrong.
+    json!({
+        "name": program.name,
+        "nameHash": format!("{:#010X}", program.name_hash),
+        "globalsSignature": format!("{:#010X}", program.globals_signature),
+        "codeLength": program.code_length,
+        "staticCount": program.statics.len(),
+        "parameterCount": program.parameter_count,
+        "nativeHashes": program
+            .native_hashes()
+            .iter()
+            .map(|h| format!("{h:#018X}"))
+            .collect::<Vec<_>>(),
+        "stringCount": program.strings.len(),
+    })
 }
 
-fn info_ypdb(_path: &Path, data: &[u8]) -> Result<(), String> {
-    let db = PoseMatcherDatabase::from_bytes(data)
-        .map_err(|e| format!("Failed to parse YPDB: {}", e))?;
+fn info_ypdb(db: &PoseMatcherDatabase, text: bool) -> Value {
+    if text {
+        print_ypdb(db);
+    }
+    let samples: Vec<Value> = db
+        .samples
+        .iter()
+        .map(|s| {
+            json!({
+                "clipSet": format!("{:#010X}", s.clip_set),
+                "clip": format!("{:#010X}", s.clip),
+                "offset": s.offset,
+                "points": s.cloud.points.len(),
+            })
+        })
+        .collect();
+    json!({
+        "signature": format!("{:#010X}", db.signature),
+        "boneTags": db.bone_tags,
+        "sampleCount": db.samples.len(),
+        "samples": samples,
+    })
+}
 
+fn print_ypdb(db: &PoseMatcherDatabase) {
     println!("Pose matcher database:");
     println!("  Signature:   {:#010X}", db.signature);
     println!("  Samples:     {}", db.samples.len());
@@ -1755,7 +1638,7 @@ fn info_ypdb(_path: &Path, data: &[u8]) -> Result<(), String> {
 
     if db.samples.is_empty() {
         println!("  (no samples)");
-        return Ok(());
+        return;
     }
 
     println!(
@@ -1772,7 +1655,6 @@ fn info_ypdb(_path: &Path, data: &[u8]) -> Result<(), String> {
             sample.cloud.points.len()
         );
     }
-    Ok(())
 }
 
 /// The animations a clip dictionary holds.
@@ -1789,21 +1671,54 @@ fn compact_clips(dict: &CrClipDictionary) -> usize {
         .count()
 }
 
-fn info_ycd(data: &[u8]) -> Result<(), String> {
-    let dict =
-        CrClipDictionary::from_bytes(data).map_err(|e| format!("Failed to parse YCD: {}", e))?;
-    let clips: Vec<(u32, &CrClipAny)> = or_anim::clip::clips(&dict).collect();
+fn info_ycd(dict: &CrClipDictionary, text: bool) -> Value {
+    if text {
+        print_ycd(dict);
+    }
+    let clips: Vec<Value> = or_anim::clip::clips(dict)
+        .map(|(key, clip)| {
+            let header = or_anim::clip::header(clip);
+            let animation = or_anim::clip::primary(dict, clip);
+            json!({
+                "key": format!("{:#010X}", key),
+                "name": header.name.data,
+                "type": header.r#type.raw(),
+                "duration": or_anim::clip::duration(clip),
+                "looped": or_anim::clip::is_looped(clip),
+                "tags": header.tags.as_ref().map_or(0, |t| t.tags.len()),
+                "properties": header
+                    .properties
+                    .as_ref()
+                    .map_or(0, |p| p.properties.entries().count()),
+                "frames": animation.map_or(0, |a| a.num_frames),
+                "dofs": animation.map_or(0, |a| a.dofs.len()),
+                "bones": animation.map_or(0, |a| or_anim::clip::bone_ids(a).len()),
+                "compact": animation.is_some_and(or_anim::clip::is_compact),
+            })
+        })
+        .collect();
+    json!({
+        "clipCount": clips.len(),
+        "animationCount": animation_count(dict),
+        "bucketCount": dict.clips.hash.len(),
+        "baseNameKeys": dict.base_name_keys.get(),
+        "clips": clips,
+    })
+}
+
+fn print_ycd(dict: &CrClipDictionary) {
+    let clips: Vec<(u32, &CrClipAny)> = or_anim::clip::clips(dict).collect();
 
     println!("Clip dictionary:");
     println!("  Clips:          {}", clips.len());
-    println!("  Animations:     {}", animation_count(&dict));
+    println!("  Animations:     {}", animation_count(dict));
     println!("  Hash buckets:   {}", dict.clips.hash.len());
     println!("  Base-name keys: {}", dict.base_name_keys.get());
     println!();
 
     if clips.is_empty() {
         println!("  (empty dictionary)");
-        return Ok(());
+        return;
     }
 
     println!(
@@ -1813,7 +1728,7 @@ fn info_ycd(data: &[u8]) -> Result<(), String> {
     println!("  {}", "-".repeat(80));
     for (key, clip) in &clips {
         let header = or_anim::clip::header(clip);
-        let animation = or_anim::clip::primary(&dict, clip);
+        let animation = or_anim::clip::primary(dict, clip);
         println!(
             "  {:#010X} {:<28} {:>7.3}s {:>7} {:>5} {:>6} {:>5}",
             key,
@@ -1827,7 +1742,7 @@ fn info_ycd(data: &[u8]) -> Result<(), String> {
     }
     println!();
 
-    let compact = compact_clips(&dict);
+    let compact = compact_clips(dict);
     if compact > 0 {
         println!(
             "  Note: {compact} clip(s) use compact (compressed) animation blocks. They read and \
@@ -1835,105 +1750,153 @@ fn info_ycd(data: &[u8]) -> Result<(), String> {
         );
         println!();
     }
-
-    Ok(())
 }
 
-fn info_height_map(data: &[u8]) -> Result<(), String> {
-    let map = HeightMap::open(data).map_err(|e| format!("Failed to parse height map: {e}"))?;
-    let [cell_x, cell_y] = map.cell_size();
-    println!("Height map:");
-    println!(
-        "  Grid: {} x {} cells of {cell_x} x {cell_y}",
-        map.num_cols, map.num_rows
-    );
-    println!("  Bounds min: {:?}", map.bounds_min);
-    println!("  Bounds max: {:?}", map.bounds_max);
-    println!(
-        "  Cells with a height: {}",
-        map.max.iter().filter(|&&h| h != 0).count()
-    );
-    println!(
-        "  Stored: {}{}",
-        if map.flags & HeightMap::RLE_DATA != 0 {
-            "one span per row"
-        } else {
-            "the whole grid"
-        },
-        if map.water_mask.is_empty() {
-            ""
-        } else {
-            ", with a water mask"
-        }
-    );
-    Ok(())
-}
-
-fn info_mrf(data: &[u8]) -> Result<(), String> {
-    let network =
-        MvNetworkDef::open(data).map_err(|e| format!("Failed to parse move network: {e}"))?;
-    let counts: Vec<String> = network
-        .node_counts()
-        .into_iter()
-        .map(|(kind, n)| format!("{} {n}", kind.name()))
-        .collect();
-    let machines = state_machines(&network);
-    println!("Move network:");
-    println!("  Nodes: {} ({})", network.nodes.len(), counts.join(", "));
-    println!(
-        "  Requests: {}, flags: {}",
-        network.requests.len(),
-        network.flags.len()
-    );
-    println!("  State machines: {}", machines.len());
-    for m in machines.iter().take(50) {
-        println!("    {:#010x} {}, {} states", m.id, m.kind, m.states.len());
-        for (id, transitions) in &m.states {
-            println!("      {id:#010x} ({transitions} transitions)");
-        }
-    }
-    if machines.len() > 50 {
-        println!("    ... and {} more", machines.len() - 50);
-    }
-    Ok(())
-}
-
-fn info_distant_lights(data: &[u8]) -> Result<(), String> {
-    let lights =
-        DistantLights::open(data).map_err(|e| format!("Failed to parse distant lights: {e}"))?;
-    let groups = &lights.groups;
-    println!("Distant lights:");
-    println!("  Blocks: {0} x {0}", lights.blocks());
-    println!("  Points: {}", lights.points.len());
-    println!(
-        "  Groups: {} ({} two-way, {} with street lights)",
-        groups.len(),
-        groups.iter().filter(|g| g.two_way()).count(),
-        groups.iter().filter(|g| g.use_streetlights()).count()
-    );
-    println!();
-    println!(
-        "  {:>18} {:>6} {:>6} {:>5}  Kind",
-        "Centre", "Radius", "Points", "Lanes"
-    );
-    for g in groups.iter().take(50) {
+fn info_height_map(map: &HeightMap, text: bool) -> Value {
+    let cells_with_height = map.max.iter().filter(|&&h| h != 0).count();
+    if text {
+        let [cell_x, cell_y] = map.cell_size();
+        println!("Height map:");
         println!(
-            "  {:>18} {:>6} {:>6} {:>5}  {}",
-            format!("{},{},{}", g.centre_x, g.centre_y, g.centre_z),
-            g.radius,
-            g.point_count,
-            g.num_lanes(),
-            match (g.use_streetlights(), g.two_way()) {
-                (true, _) => "street lights",
-                (false, true) => "two-way traffic",
-                (false, false) => "one-way traffic",
+            "  Grid: {} x {} cells of {cell_x} x {cell_y}",
+            map.num_cols, map.num_rows
+        );
+        println!("  Bounds min: {:?}", map.bounds_min);
+        println!("  Bounds max: {:?}", map.bounds_max);
+        println!("  Cells with a height: {}", cells_with_height);
+        println!(
+            "  Stored: {}{}",
+            if map.flags & HeightMap::RLE_DATA != 0 {
+                "one span per row"
+            } else {
+                "the whole grid"
+            },
+            if map.water_mask.is_empty() {
+                ""
+            } else {
+                ", with a water mask"
             }
         );
     }
-    if groups.len() > 50 {
-        println!("    ... and {} more", groups.len() - 50);
+    json!({
+        "columns": map.num_cols,
+        "rows": map.num_rows,
+        "cellSize": map.cell_size(),
+        "boundsMin": map.bounds_min,
+        "boundsMax": map.bounds_max,
+        "flags": map.flags,
+        "cellsWithHeight": cells_with_height,
+        "waterMask": !map.water_mask.is_empty(),
+    })
+}
+
+fn info_mrf(network: &MvNetworkDef, text: bool) -> Value {
+    let machines = state_machines(network);
+    if text {
+        let counts: Vec<String> = network
+            .node_counts()
+            .into_iter()
+            .map(|(kind, n)| format!("{} {n}", kind.name()))
+            .collect();
+        println!("Move network:");
+        println!("  Nodes: {} ({})", network.nodes.len(), counts.join(", "));
+        println!(
+            "  Requests: {}, flags: {}",
+            network.requests.len(),
+            network.flags.len()
+        );
+        println!("  State machines: {}", machines.len());
+        for m in machines.iter().take(50) {
+            println!("    {:#010x} {}, {} states", m.id, m.kind, m.states.len());
+            for (id, transitions) in &m.states {
+                println!("      {id:#010x} ({transitions} transitions)");
+            }
+        }
+        if machines.len() > 50 {
+            println!("    ... and {} more", machines.len() - 50);
+        }
     }
-    Ok(())
+    let counts: serde_json::Map<String, Value> = network
+        .node_counts()
+        .into_iter()
+        .map(|(kind, n)| (kind.name().to_string(), json!(n)))
+        .collect();
+    let machines: Vec<Value> = machines
+        .into_iter()
+        .map(|m| {
+            json!({
+                "id": format!("{:#010x}", m.id),
+                "kind": m.kind,
+                "states": m.states.iter().map(|&(id, transitions)| json!({
+                    "id": format!("{id:#010x}"),
+                    "transitions": transitions,
+                })).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    json!({
+        "nodeCount": network.nodes.len(),
+        "nodeCounts": counts,
+        "requests": network.requests.len(),
+        "flags": network.flags.len(),
+        "stateMachines": machines,
+    })
+}
+
+fn info_distant_lights(lights: &DistantLights, text: bool) -> Value {
+    let groups = &lights.groups;
+    if text {
+        println!("Distant lights:");
+        println!("  Blocks: {0} x {0}", lights.blocks());
+        println!("  Points: {}", lights.points.len());
+        println!(
+            "  Groups: {} ({} two-way, {} with street lights)",
+            groups.len(),
+            groups.iter().filter(|g| g.two_way()).count(),
+            groups.iter().filter(|g| g.use_streetlights()).count()
+        );
+        println!();
+        println!(
+            "  {:>18} {:>6} {:>6} {:>5}  Kind",
+            "Centre", "Radius", "Points", "Lanes"
+        );
+        for g in groups.iter().take(50) {
+            println!(
+                "  {:>18} {:>6} {:>6} {:>5}  {}",
+                format!("{},{},{}", g.centre_x, g.centre_y, g.centre_z),
+                g.radius,
+                g.point_count,
+                g.num_lanes(),
+                match (g.use_streetlights(), g.two_way()) {
+                    (true, _) => "street lights",
+                    (false, true) => "two-way traffic",
+                    (false, false) => "one-way traffic",
+                }
+            );
+        }
+        if groups.len() > 50 {
+            println!("    ... and {} more", groups.len() - 50);
+        }
+    }
+    let rows: Vec<Value> = groups
+        .iter()
+        .map(|g| {
+            json!({
+                "centre": [g.centre_x, g.centre_y, g.centre_z],
+                "radius": g.radius,
+                "points": g.point_count,
+                "lanes": g.num_lanes(),
+                "twoWay": g.two_way(),
+                "streetLights": g.use_streetlights(),
+            })
+        })
+        .collect();
+    json!({
+        "blocks": lights.blocks(),
+        "pointCount": lights.points.len(),
+        "groupCount": rows.len(),
+        "groups": rows,
+    })
 }
 
 /// The tiles that hold at least one reference.
@@ -1944,28 +1907,41 @@ fn water_tiles(map: &WaterMap) -> usize {
         .count()
 }
 
-fn info_water_map(data: &[u8]) -> Result<(), String> {
-    let map = WaterMap::open(data).map_err(|e| format!("Failed to parse water height map: {e}"))?;
-    println!("Water height map:");
-    println!(
-        "  Grid: {} x {} tiles of {} x {} from ({}, {}), rows running south",
-        map.num_tile_cols,
-        map.num_tile_rows(),
-        map.tile_size_x,
-        map.tile_size_y,
-        map.offset_x,
-        map.offset_y
-    );
-    println!("  Tiles with water: {}", water_tiles(&map));
-    println!(
-        "  Rivers: {} ({} points), lakes: {} ({} boxes), pools: {}",
-        map.rivers.len(),
-        map.river_points.len(),
-        map.lakes.len(),
-        map.lake_boxes.len(),
-        map.pools.len()
-    );
-    Ok(())
+fn info_water_map(map: &WaterMap, text: bool) -> Value {
+    let tiles_with_water = water_tiles(map);
+    if text {
+        println!("Water height map:");
+        println!(
+            "  Grid: {} x {} tiles of {} x {} from ({}, {}), rows running south",
+            map.num_tile_cols,
+            map.num_tile_rows(),
+            map.tile_size_x,
+            map.tile_size_y,
+            map.offset_x,
+            map.offset_y
+        );
+        println!("  Tiles with water: {}", tiles_with_water);
+        println!(
+            "  Rivers: {} ({} points), lakes: {} ({} boxes), pools: {}",
+            map.rivers.len(),
+            map.river_points.len(),
+            map.lakes.len(),
+            map.lake_boxes.len(),
+            map.pools.len()
+        );
+    }
+    json!({
+        "columns": map.num_tile_cols,
+        "rows": map.num_tile_rows(),
+        "tileSize": [map.tile_size_x, map.tile_size_y],
+        "offset": [map.offset_x, map.offset_y],
+        "tilesWithWater": tiles_with_water,
+        "riverPoints": map.river_points.len(),
+        "rivers": map.rivers.len(),
+        "lakeBoxes": map.lake_boxes.len(),
+        "lakes": map.lakes.len(),
+        "pools": map.pools.len(),
+    })
 }
 
 /// The lowest and the highest surface among the water quads, or `None` with none.
@@ -1977,46 +1953,62 @@ fn water_heights(water: &CWaterData) -> Option<[f32; 2]> {
     })
 }
 
-fn info_water_data(data: &[u8]) -> Result<(), String> {
-    let water = CWaterData::open(data).map_err(|e| format!("Failed to parse water: {e}"))?;
-    println!("Water:");
-    println!("  Water quads: {}", water.water_quads.len());
-    if let Some([low, high]) = water_heights(&water) {
-        println!("  Surfaces from {low} to {high}");
+fn info_water_data(water: &CWaterData, text: bool) -> Value {
+    if text {
+        println!("Water:");
+        println!("  Water quads: {}", water.water_quads.len());
+        if let Some([low, high]) = water_heights(water) {
+            println!("  Surfaces from {low} to {high}");
+        }
+        println!("  Calming quads: {}", water.calming_quads.len());
+        println!("  Wave quads: {}", water.wave_quads.len());
+        for path in water.unnamed() {
+            println!("  Kept as it came: {path}");
+        }
     }
-    println!("  Calming quads: {}", water.calming_quads.len());
-    println!("  Wave quads: {}", water.wave_quads.len());
-    for path in water.unnamed() {
-        println!("  Kept as it came: {path}");
-    }
-    Ok(())
+    json!({
+        "waterQuads": water.water_quads.len(),
+        "calmingQuads": water.calming_quads.len(),
+        "waveQuads": water.wave_quads.len(),
+        "heights": water_heights(water),
+        "unnamed": water.unnamed(),
+    })
 }
 
-fn info_world_blanket(data: &[u8]) -> Result<(), String> {
-    let blanket =
-        WorldBlanket::open(data).map_err(|e| format!("Failed to parse world blanket: {e}"))?;
-    println!("World blanket:");
-    println!("  Grid: {0} x {0} cells", blanket.side());
-    println!(
-        "  Non-zero cells: {} (the file states no meaning for a cell)",
-        blanket.cells.iter().filter(|&&c| c != 0).count()
-    );
-    Ok(())
+fn info_world_blanket(blanket: &WorldBlanket, text: bool) -> Value {
+    let non_zero = blanket.cells.iter().filter(|&&c| c != 0).count();
+    if text {
+        println!("World blanket:");
+        println!("  Grid: {0} x {0} cells", blanket.side());
+        println!(
+            "  Non-zero cells: {} (the file states no meaning for a cell)",
+            non_zero
+        );
+    }
+    json!({ "side": blanket.side(), "nonZeroCells": non_zero })
 }
 
-fn info_nav_precalc(data: &[u8]) -> Result<(), String> {
-    let precalc =
-        NavPrecalc::open(data).map_err(|e| format!("Failed to parse nav precalc: {e}"))?;
-    println!("Nav precalc:");
-    println!("  Header values: {:?}", precalc.header);
-    println!(
-        "  Cells: {} ({} with entries, {} entries)",
-        precalc.cells.len(),
-        precalc.cells.iter().filter(|c| c.entries() > 0).count(),
-        precalc.cells.iter().map(|c| c.entries()).sum::<usize>()
-    );
-    println!("  BITS block: {} bytes", precalc.bits.len());
-    Ok(())
+fn info_nav_precalc(precalc: &NavPrecalc, text: bool) -> Value {
+    let with_entries = precalc.cells.iter().filter(|c| c.entries() > 0).count();
+    let entries = precalc.cells.iter().map(|c| c.entries()).sum::<usize>();
+    if text {
+        println!("Nav precalc:");
+        println!("  Header values: {:?}", precalc.header);
+        println!(
+            "  Cells: {} ({} with entries, {} entries)",
+            precalc.cells.len(),
+            with_entries,
+            entries
+        );
+        println!("  BITS block: {} bytes", precalc.bits.len());
+    }
+    json!({
+        "header": precalc.header,
+        "cells": precalc.cells.len(),
+        "cellsWithEntries": with_entries,
+        "entries": entries,
+        "bitsBytes": precalc.bits.len(),
+    })
 }
 
 /// A cache file's, `metadata.dat`'s or the audio sector grid's summary.
@@ -2066,31 +2058,35 @@ fn resave_dat_table(subject: Subject, data: &[u8]) -> Result<Vec<u8>, String> {
     .map_err(|e| e.to_string())
 }
 
-fn info_gxt2(data: &[u8]) -> Result<(), String> {
-    let table = Gxt2::from_bytes(data).map_err(|e| format!("Failed to parse GXT2: {}", e))?;
+fn info_gxt2(table: &Gxt2, text: bool) -> Value {
+    if text {
+        println!("Global Text Table:");
+        println!("  Entry count: {}", table.len());
+        println!();
 
-    println!("Global Text Table:");
-    println!("  Entry count: {}", table.len());
-    println!();
-
-    if table.is_empty() {
-        println!("  (empty table)");
-    } else {
-        println!("  {:<12} Value", "Hash");
-        println!("  {}", "-".repeat(60));
-        for entry in table.entries.iter().take(50) {
-            println!(
-                "  {:#010X}  {}",
-                entry.hash,
-                truncate_name(&entry.value, 48)
-            );
-        }
-        if table.len() > 50 {
-            println!("    ... and {} more", table.len() - 50);
+        if table.is_empty() {
+            println!("  (empty table)");
+        } else {
+            println!("  {:<12} Value", "Hash");
+            println!("  {}", "-".repeat(60));
+            for entry in table.entries.iter().take(50) {
+                println!(
+                    "  {:#010X}  {}",
+                    entry.hash,
+                    truncate_name(&entry.value, 48)
+                );
+            }
+            if table.len() > 50 {
+                println!("    ... and {} more", table.len() - 50);
+            }
         }
     }
-
-    Ok(())
+    let entries: Vec<Value> = table
+        .entries
+        .iter()
+        .map(|e| json!({ "hash": format!("{:#010X}", e.hash), "value": e.value }))
+        .collect();
+    json!({ "entryCount": table.len(), "entries": entries })
 }
 
 fn cmd_convert(input: &Path, output: &Path) -> Result<(), String> {
@@ -2116,12 +2112,17 @@ fn cmd_convert(input: &Path, output: &Path) -> Result<(), String> {
     let t_read_file = t0.elapsed();
     println!("Input size: {} bytes", input_data.len());
 
+    let enhanced = resource_type.target(&input_data).is_gen9();
     let output_data = match resource_type {
         Subject::Resource(ResourceType::Ytd) => convert_ytd(input, &input_data)?,
-        Subject::Resource(ResourceType::Ydr) => convert_ydr(&input_data)?,
-        Subject::Resource(ResourceType::Ydd) => convert_ydd(&input_data)?,
-        Subject::Resource(ResourceType::Yft) => convert_yft(&input_data)?,
-        Subject::Resource(ResourceType::Ypt) => convert_ypt(&input_data)?,
+        Subject::Resource(ResourceType::Ydr) if enhanced => convert_ydr::<Gen9>(&input_data)?,
+        Subject::Resource(ResourceType::Ydr) => convert_ydr::<Gen8>(&input_data)?,
+        Subject::Resource(ResourceType::Ydd) if enhanced => convert_ydd::<Gen9>(&input_data)?,
+        Subject::Resource(ResourceType::Ydd) => convert_ydd::<Gen8>(&input_data)?,
+        Subject::Resource(ResourceType::Yft) if enhanced => convert_yft::<Gen9>(&input_data)?,
+        Subject::Resource(ResourceType::Yft) => convert_yft::<Gen8>(&input_data)?,
+        Subject::Resource(ResourceType::Ypt) if enhanced => convert_ypt::<Gen9>(&input_data)?,
+        Subject::Resource(ResourceType::Ypt) => convert_ypt::<Gen8>(&input_data)?,
         Subject::Resource(ResourceType::Ybn) => convert_ybn(&input_data)?,
         Subject::Resource(ResourceType::Yld) => convert_yld(&input_data)?,
         Subject::Resource(ResourceType::Ycd) => convert_ycd(&input_data)?,
@@ -2197,7 +2198,7 @@ fn cmd_convert(input: &Path, output: &Path) -> Result<(), String> {
     println!();
     println!("Verification: Re-reading output...");
     let t0 = Instant::now();
-    verify_data(resource_type, output, &output_data)?;
+    verify(resource_type, output, &output_data, true)?;
     let t_verify = t0.elapsed();
 
     println!();
@@ -2234,10 +2235,13 @@ fn convert_ytd(path: &Path, data: &[u8]) -> Result<Vec<u8>, String> {
     Ok(output)
 }
 
-fn convert_ydr(data: &[u8]) -> Result<Vec<u8>, String> {
+fn convert_ydr<T: DrawableTarget>(data: &[u8]) -> Result<Vec<u8>, String>
+where
+    GtaDrawable<T>: File,
+{
     let t0 = Instant::now();
     let drawable =
-        GtaDrawable::<Gen8>::from_bytes(data).map_err(|e| format!("Failed to parse YDR: {}", e))?;
+        GtaDrawable::<T>::from_bytes(data).map_err(|e| format!("Failed to parse YDR: {}", e))?;
     let t_parse = t0.elapsed();
 
     info!(name = %drawable.name, has_geometry = has_models(&drawable), "Parsed drawable");
@@ -2252,9 +2256,12 @@ fn convert_ydr(data: &[u8]) -> Result<Vec<u8>, String> {
     Ok(output)
 }
 
-fn convert_ydd(data: &[u8]) -> Result<Vec<u8>, String> {
+fn convert_ydd<T: DrawableTarget>(data: &[u8]) -> Result<Vec<u8>, String>
+where
+    PgDictionary<GtaDrawable<T>>: File,
+{
     let t0 = Instant::now();
-    let dict = PgDictionary::<GtaDrawable>::from_bytes(data)
+    let dict = PgDictionary::<GtaDrawable<T>>::from_bytes(data)
         .map_err(|e| format!("Failed to parse YDD: {}", e))?;
     let t_parse = t0.elapsed();
 
@@ -2274,10 +2281,13 @@ fn convert_ydd(data: &[u8]) -> Result<Vec<u8>, String> {
     Ok(output)
 }
 
-fn convert_yft(data: &[u8]) -> Result<Vec<u8>, String> {
+fn convert_yft<T: DrawableTarget>(data: &[u8]) -> Result<Vec<u8>, String>
+where
+    GtaFragType<T>: File,
+{
     let t0 = Instant::now();
     let frag =
-        GtaFragType::<Gen8>::from_bytes(data).map_err(|e| format!("Failed to parse YFT: {}", e))?;
+        GtaFragType::<T>::from_bytes(data).map_err(|e| format!("Failed to parse YFT: {}", e))?;
     let t_parse = t0.elapsed();
 
     info!(
@@ -2422,10 +2432,13 @@ fn convert_ycd(data: &[u8]) -> Result<Vec<u8>, String> {
     Ok(output)
 }
 
-fn convert_ypt(data: &[u8]) -> Result<Vec<u8>, String> {
+fn convert_ypt<T: DrawableTarget>(data: &[u8]) -> Result<Vec<u8>, String>
+where
+    PtxFxList<T>: File,
+{
     let t0 = Instant::now();
     let list =
-        PtxFxList::<Gen8>::from_bytes(data).map_err(|e| format!("Failed to parse YPT: {}", e))?;
+        PtxFxList::<T>::from_bytes(data).map_err(|e| format!("Failed to parse YPT: {}", e))?;
     let t_parse = t0.elapsed();
 
     info!(
@@ -2470,42 +2483,35 @@ fn cmd_verify(path: &Path, json: bool) -> Result<(), String> {
         .ok_or_else(|| format!("Unknown file type: {}", path.display()))?;
 
     if json {
-        let base = json!({
-            "file": path.display().to_string(),
-            "type": resource_type.name(),
-            "size": data.len(),
-        });
-        let mut doc = base;
-        match verify_stats(resource_type, path, &data) {
+        let mut doc = serde_json::Map::new();
+        doc.insert("file".into(), json!(path.display().to_string()));
+        doc.insert("type".into(), json!(resource_type.name()));
+        doc.insert("size".into(), json!(data.len()));
+        let verified = verify(resource_type, path, &data, false);
+        match &verified {
             Ok(stats) => {
-                let m = doc.as_object_mut().unwrap();
-                m.insert("valid".into(), json!(true));
+                doc.insert("valid".into(), json!(true));
                 if let Value::Object(s) = stats {
-                    for (k, v) in s {
-                        m.insert(k, v);
-                    }
+                    doc.extend(s.clone());
                 }
                 if let Some(fixups) = fixup_summary(path, &data) {
-                    m.insert("fixups".into(), fixups);
+                    doc.insert("fixups".into(), fixups);
                 }
-                print_json_doc(&doc);
-                return Ok(());
             }
             Err(e) => {
-                let m = doc.as_object_mut().unwrap();
-                m.insert("valid".into(), json!(false));
-                m.insert("error".into(), json!(e.clone()));
-                print_json_doc(&doc);
-                return Err(e);
+                doc.insert("valid".into(), json!(false));
+                doc.insert("error".into(), json!(e));
             }
         }
+        print_json_doc(&Value::Object(doc));
+        return verified.map(|_| ());
     }
 
     println!("Verifying: {}", path.display());
     println!("Type: {}", resource_type.name());
     println!("Size: {} bytes", data.len());
 
-    verify_data(resource_type, path, &data)?;
+    verify(resource_type, path, &data, true)?;
 
     if let Ok(report) = super::fixups::scan_bytes(path, &data) {
         if report.is_clean() {
@@ -2612,235 +2618,370 @@ fn cmd_repair(
     Ok(())
 }
 
-fn verify_stats(resource_type: Subject, path: &Path, data: &[u8]) -> Result<Value, String> {
-    let enhanced = resource_type
-        .as_resource()
-        .is_some_and(|r| crate::target_of_resource(r, data).is_gen9());
-
-    match resource_type {
-        Subject::Resource(ResourceType::Ytd) => {
-            let dict =
-                Listing::from_bytes(path, data).map_err(|e| format!("Parse failed: {}", e))?;
-            let textures = dict.textures().len();
-            Ok(match enhanced {
-                true => json!({ "textures": textures, "edition": "Enhanced" }),
-                false => json!({ "textures": textures }),
-            })
+/// What `verify` reports of a file, as `--json` prints it; with `text`, also printed for a person.
+fn verify(subject: Subject, path: &Path, data: &[u8], text: bool) -> Result<Value, String> {
+    let target = subject.target(data);
+    let (mut stats, said, warnings) = if target.is_gen9() {
+        verify_at::<Gen9>(subject, path, data)?
+    } else {
+        verify_at::<Gen8>(subject, path, data)?
+    };
+    let mut label = subject.label();
+    // Only an Enhanced file names its edition, so a Legacy report keeps the fields it always had.
+    if target.is_gen9() {
+        label = format!("{label}, {}", target.edition_label());
+        if let Some(m) = stats.as_object_mut() {
+            m.insert("edition".into(), json!(target.edition_label()));
         }
-        Subject::Resource(ResourceType::Ydr) if enhanced => {
-            let d = GtaDrawable::<Gen9>::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {}", e))?;
-            Ok(json!({
-                "name": d.name,
-                "hasGeometry": has_models(&d),
-                "edition": "Enhanced",
-            }))
+    }
+    if text {
+        println!("  OK - Valid {label} ({said})");
+        for warning in &warnings {
+            println!("  {warning}");
+        }
+    }
+    Ok(stats)
+}
+
+/// A file's `verify --json` fields, what `verify` says of it after its kind, and its warnings.
+type Verdict = (Value, String, Vec<String>);
+
+fn parse_failed<E: std::fmt::Display>(e: E) -> String {
+    format!("Parse failed: {e}")
+}
+
+/// [`verify`] at the target `T` the file's RSC7 version names.
+fn verify_at<T: DrawableTarget>(
+    subject: Subject,
+    path: &Path,
+    data: &[u8],
+) -> Result<Verdict, String>
+where
+    GtaDrawable<T>: File,
+    PgDictionary<GtaDrawable<T>>: File,
+    GtaFragType<T>: File,
+    PtxFxList<T>: File,
+{
+    let tabled = |stats: Value| -> Verdict {
+        let said = stats.to_string();
+        (stats, said, Vec::new())
+    };
+    let verdict: Verdict = match subject {
+        Subject::Resource(ResourceType::Ytd) => {
+            let dict = Listing::from_bytes(path, data).map_err(parse_failed)?;
+            let n = dict.textures().len();
+            (
+                json!({ "textures": n }),
+                format!("{n} textures"),
+                Vec::new(),
+            )
         }
         Subject::Resource(ResourceType::Ydr) => {
-            let d = GtaDrawable::<Gen8>::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {}", e))?;
-            Ok(json!({ "name": d.name, "hasGeometry": has_models(&d) }))
-        }
-        Subject::Resource(ResourceType::Ydd) if enhanced => {
-            let dict = PgDictionary::<GtaDrawable<Gen9>>::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {}", e))?;
-            let each = || dict.entries.iter().flatten();
-            Ok(json!({
-                "drawables": each().count(),
-                "withGeometry": each().filter(|d| has_models(d)).count(),
-                "edition": "Enhanced",
-            }))
+            let d = GtaDrawable::<T>::from_bytes(data).map_err(parse_failed)?;
+            let geometry = has_models(&d);
+            (
+                json!({ "name": d.name, "hasGeometry": geometry }),
+                format!("name: {}, has_geometry: {geometry}", d.name),
+                Vec::new(),
+            )
         }
         Subject::Resource(ResourceType::Ydd) => {
-            let dict = PgDictionary::<GtaDrawable>::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {}", e))?;
-            Ok(json!({
-                "drawables": entries_of(&dict).count(),
-                "withGeometry": entries_of(&dict).filter(|(_, d)| has_models(d)).count(),
-            }))
-        }
-        Subject::Resource(ResourceType::Yft) if enhanced => {
-            let frag = GtaFragType::<Gen9>::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {}", e))?;
-            Ok(json!({
-                "name": frag.tune_name,
-                "drawables": frag.drawables().len(),
-                "bones": fragment_bones(&frag),
-                "physicsChildren": frag.child_count(),
-            }))
+            let dict = PgDictionary::<GtaDrawable<T>>::from_bytes(data).map_err(parse_failed)?;
+            let drawables = entries_of(&dict).count();
+            let with_geometry = entries_of(&dict).filter(|(_, d)| has_models(d)).count();
+            (
+                json!({ "drawables": drawables, "withGeometry": with_geometry }),
+                format!("{drawables} drawables, {with_geometry} with geometry"),
+                Vec::new(),
+            )
         }
         Subject::Resource(ResourceType::Yft) => {
-            let frag = GtaFragType::<Gen8>::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {}", e))?;
-            Ok(json!({
-                "name": frag.tune_name,
-                "drawables": frag.drawables().len(),
-                "bones": fragment_bones(&frag),
-                "physicsChildren": frag.child_count(),
-            }))
+            let frag = GtaFragType::<T>::from_bytes(data).map_err(parse_failed)?;
+            let drawables = frag.drawables().len();
+            let bones = fragment_bones(&frag);
+            let children = frag.child_count();
+            (
+                json!({
+                    "name": frag.tune_name,
+                    "drawables": drawables,
+                    "bones": bones,
+                    "physicsChildren": children,
+                }),
+                format!(
+                    "name: {}, drawables: {drawables}, bones: {bones}, physics children: {children}",
+                    frag.tune_name
+                ),
+                Vec::new(),
+            )
         }
         Subject::Resource(ResourceType::Ypt) => {
-            let list =
-                PtxFxList::<Gen8>::from_bytes(data).map_err(|e| format!("Parse failed: {}", e))?;
-            Ok(json!({
-                "effects": effect_names(&list).len(),
-                "textures": list.texture_dict.as_ref().map_or(0, |d| d.entries.len()),
-                "drawables": list.model_dict.as_ref().map_or(0, |d| d.entries.len()),
-            }))
+            let list = PtxFxList::<T>::from_bytes(data).map_err(parse_failed)?;
+            let effects = effect_names(&list).len();
+            let textures = list.texture_dict.as_ref().map_or(0, |d| d.entries.len());
+            let drawables = list.model_dict.as_ref().map_or(0, |d| d.entries.len());
+            (
+                json!({ "effects": effects, "textures": textures, "drawables": drawables }),
+                format!("{effects} effects, textures: {textures}, drawables: {drawables}"),
+                Vec::new(),
+            )
         }
         Subject::Resource(ResourceType::Ybn) => {
-            let b = or_io::gta5::PhBoundAny::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {}", e))?;
-            Ok(json!({ "boundType": format!("{:?}", bound_header(&b).r#type) }))
-        }
-        Subject::Resource(ResourceType::Yld) => {
-            let r = cloth_report(data).map_err(|e| format!("Parse failed: {}", e))?;
-            Ok(json!({
-                "cloths": r.entry_count,
-                "vertices": r.total_vertices(),
-                "edges": r.total_edges(),
-                "warnings": r.diagnostics.len(),
-            }))
-        }
-        Subject::Resource(ResourceType::Ycd) => {
-            let d =
-                CrClipDictionary::from_bytes(data).map_err(|e| format!("Parse failed: {}", e))?;
-            Ok(json!({
-                "clips": or_anim::clip::clips(&d).count(),
-                "animations": animation_count(&d),
-                "buckets": d.clips.hash.len(),
-            }))
-        }
-        Subject::Resource(ResourceType::Yed) => {
-            let d = or_io::gta5::CrExpressionsDictionary::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {}", e))?;
-            let each = || d.entries.iter().flatten();
-            Ok(json!({
-                "expressions": d.entries.len(),
-                "streams": each().map(|e| e.expression_streams.len()).sum::<usize>(),
-                "tracks": each().map(|e| e.tracks.len()).sum::<usize>(),
-            }))
-        }
-        Subject::Resource(ResourceType::Ybd) => {
-            let d = or_io::gta5::PgDictionary::<or_io::gta5::PhBoundAny>::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {}", e))?;
-            Ok(json!({ "bounds": d.entries.len() }))
-        }
-        Subject::Resource(ResourceType::Ynv) => {
-            let m = MeshSummary::of(
-                &CNavMesh::from_bytes(data).map_err(|e| format!("Parse failed: {}", e))?,
-            );
-            Ok(json!({
-                "vertices": m.vertices,
-                "polys": m.polys,
-                "indices": m.indices,
-            }))
-        }
-        Subject::Resource(ResourceType::Yfd) => {
-            let d = or_io::gta5::CrFrameFilterDictionary::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {}", e))?;
-            Ok(json!({
-                "filters": d.entries.len(),
-                "entries": d
-                    .entries
-                    .iter()
-                    .flatten()
-                    .filter_map(|f| f.as_multi_weight())
-                    .map(|f| f.track_id_indices.len())
-                    .sum::<usize>(),
-            }))
+            let bound = or_io::gta5::PhBoundAny::from_bytes(data).map_err(parse_failed)?;
+            let kind = format!("{:?}", bound_header(&bound).r#type);
+            (
+                json!({ "boundType": kind }),
+                format!("type: {kind}"),
+                Vec::new(),
+            )
         }
         Subject::Resource(ResourceType::Ynd) => {
-            let region = or_io::gta5::CPathRegion::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {}", e))?;
-            Ok(json!({
-                "nodes": region.nodes.len(),
-                "links": region.links.len(),
-                "junctions": region.virtual_junctions.len(),
-            }))
+            let region = CPathRegion::from_bytes(data).map_err(parse_failed)?;
+            // The reader does not run these checks; only a write does.
+            checked(data, or_io::gta5::path_region::validate)?;
+            let nodes = region.nodes.len();
+            let links = region.links.len();
+            let junctions = region.virtual_junctions.len();
+            (
+                json!({ "nodes": nodes, "links": links, "junctions": junctions }),
+                format!("{nodes} nodes, {links} links, {junctions} junctions"),
+                Vec::new(),
+            )
+        }
+        Subject::Resource(ResourceType::Yld) => {
+            let r = cloth_report(data).map_err(parse_failed)?;
+            (
+                json!({
+                    "cloths": r.entry_count,
+                    "vertices": r.total_vertices(),
+                    "edges": r.total_edges(),
+                    "warnings": r.diagnostics.len(),
+                }),
+                format!(
+                    "{} cloth, {} vertices, {} constraints",
+                    r.entry_count,
+                    r.total_vertices(),
+                    r.total_edges()
+                ),
+                (r.diagnostics.messages().iter())
+                    .map(|finding| format!("WARN - {finding}"))
+                    .collect(),
+            )
+        }
+        Subject::Resource(ResourceType::Ycd) => {
+            let dict = CrClipDictionary::from_bytes(data).map_err(parse_failed)?;
+            checked(data, or_io::gta5::clip_dict::validate)?;
+            let clips = or_anim::clip::clips(&dict).count();
+            let animations = animation_count(&dict);
+            let buckets = dict.clips.hash.len();
+            let compact = compact_clips(&dict);
+            (
+                json!({ "clips": clips, "animations": animations, "buckets": buckets }),
+                format!("{clips} clips, {animations} animations, {buckets} hash buckets"),
+                (compact > 0)
+                    .then(|| {
+                        format!("WARN - {compact} clip(s) use compact blocks and cannot be decoded")
+                    })
+                    .into_iter()
+                    .collect(),
+            )
+        }
+        Subject::Resource(ResourceType::Yed) => {
+            let summaries = expression_summaries(data).map_err(parse_failed)?;
+            let streams: usize = summaries.iter().map(|s| s.stream_count).sum();
+            let tracks: usize = summaries.iter().map(|s| s.track_count).sum();
+            // The engine allocates one scratch buffer of this size per
+            // expression, so a stream longer than the declared maximum
+            // overruns it at evaluation time rather than at load.
+            let warnings: Vec<String> = (summaries.iter())
+                .filter(|s| s.longest_stream > s.declared_max_stream_size as usize)
+                .map(|s| {
+                    format!(
+                        "WARN - {}: a program is {} bytes and max_stream_size is {}",
+                        s.short_name, s.longest_stream, s.declared_max_stream_size
+                    )
+                })
+                .collect();
+            (
+                json!({ "expressions": summaries.len(), "streams": streams, "tracks": tracks }),
+                format!("{} expressions, {streams} programs", summaries.len()),
+                warnings,
+            )
+        }
+        Subject::Resource(ResourceType::Ybd) => {
+            let dict =
+                PgDictionary::<or_io::gta5::PhBoundAny>::from_bytes(data).map_err(parse_failed)?;
+            // The engine binary-searches the key table, so an unsorted one
+            // loads and reports bounds it holds as absent.
+            let unsorted = dict.codes.windows(2).any(|w| w[0] > w[1]);
+            (
+                json!({ "bounds": dict.entries.len() }),
+                format!("{} bounds", dict.entries.len()),
+                (unsorted
+                    .then(|| "WARNING: keys are not ascending; lookups will miss".to_string()))
+                .into_iter()
+                .collect(),
+            )
+        }
+        Subject::Resource(ResourceType::Ynv) => {
+            let mesh = CNavMesh::from_bytes(data).map_err(parse_failed)?;
+            // The reader does not run these checks; only a write does.
+            checked(data, or_io::gta5::navmesh::validate)?;
+            let s = MeshSummary::of(&mesh);
+            (
+                json!({ "vertices": s.vertices, "polys": s.polys, "indices": s.indices }),
+                format!(
+                    "{} polygons, {} vertices, {} indices",
+                    s.polys, s.vertices, s.indices
+                ),
+                Vec::new(),
+            )
+        }
+        Subject::Resource(ResourceType::Yfd) => {
+            let dict = CrFrameFilterDictionary::from_bytes(data).map_err(parse_failed)?;
+            let rows: Vec<FilterSummary> = filter_rows(&dict).collect();
+            let entries: usize = rows.iter().map(|s| s.entry_count).sum();
+            // The engine binary-searches the entry table, so an unsorted one
+            // loads and masks the wrong bones.
+            let warnings: Vec<String> = (rows.iter())
+                .filter(|s| !s.entries_sorted)
+                .map(|s| format!("WARN - {:#010X}: entry table is not sorted", s.name_hash))
+                .collect();
+            (
+                json!({ "filters": dict.entries.len(), "entries": entries }),
+                format!("{} filters, {entries} entries", dict.entries.len()),
+                warnings,
+            )
         }
         Subject::Resource(ResourceType::Yvr) => {
-            let recording =
-                CVehicleRecording::from_bytes(data).map_err(|e| format!("Parse failed: {}", e))?;
-            Ok(json!({ "frames": recording.states.len() }))
+            let recording = CVehicleRecording::from_bytes(data).map_err(parse_failed)?;
+            let frames = recording.states.len();
+            (
+                json!({ "frames": frames }),
+                format!("{frames} frames"),
+                Vec::new(),
+            )
         }
         Subject::Resource(ResourceType::Ywr) => {
-            let route = FwWaypointRecordingRoute::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {}", e))?;
-            Ok(json!({ "waypoints": route.waypoints.len() }))
+            let route = FwWaypointRecordingRoute::from_bytes(data).map_err(parse_failed)?;
+            let waypoints = route.waypoints.len();
+            (
+                json!({ "waypoints": waypoints }),
+                format!("{waypoints} waypoints"),
+                Vec::new(),
+            )
         }
         Subject::Gxt2 => {
-            let t = Gxt2::from_bytes(data).map_err(|e| format!("Parse failed: {}", e))?;
-            Ok(json!({ "entries": t.len() }))
+            let entries = Gxt2::from_bytes(data).map_err(parse_failed)?.len();
+            (
+                json!({ "entries": entries }),
+                format!("{entries} entries"),
+                Vec::new(),
+            )
         }
         Subject::Fxc => {
-            let effect = GrcEffect::parse(data).map_err(|e| format!("Parse failed: {}", e))?;
+            let effect = GrcEffect::parse(data).map_err(parse_failed)?;
             let archive = FxcArchive::parse(data).map_err(|e| format!("Scan failed: {}", e))?;
-            Ok(json!({
-                "programs": effect.programs.len(),
-                "variables": effect.variables.len(),
-                "dxbcBlobs": archive.len(),
-            }))
+            // A `.fxc` carries no table of contents, so the only thing that
+            // says the parse landed on the right fields is that it consumed
+            // the file exactly.
+            let warnings = match GrcEffect::trailing_bytes(data) {
+                Ok(0) => Vec::new(),
+                Ok(n) => vec![format!("WARN - {n} byte(s) past the end of the effect")],
+                Err(e) => vec![format!("WARN - could not measure the consume: {e}")],
+            };
+            (
+                json!({
+                    "programs": effect.programs.len(),
+                    "variables": effect.variables.len(),
+                    "dxbcBlobs": archive.len(),
+                }),
+                format!(
+                    "{} programs, {} variables, {} DXBC blobs",
+                    effect.programs.len(),
+                    effect.variables.len(),
+                    archive.len()
+                ),
+                warnings,
+            )
         }
         Subject::Ypdb => {
-            let db = PoseMatcherDatabase::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {}", e))?;
-            Ok(json!({
-                "samples": db.samples.len(),
-                "points": db.point_count(),
-                "boneTags": db.bone_tags.len(),
-            }))
+            let db = PoseMatcherDatabase::from_bytes(data).map_err(parse_failed)?;
+            (
+                json!({
+                    "samples": db.samples.len(),
+                    "points": db.point_count(),
+                    "boneTags": db.bone_tags.len(),
+                }),
+                format!(
+                    "{} samples, {} cloud points, {} bone tags",
+                    db.samples.len(),
+                    db.point_count(),
+                    db.bone_tags.len()
+                ),
+                Vec::new(),
+            )
         }
         Subject::Resource(ResourceType::Ysc) => {
-            let program = or_io::gta5::script::ScrProgram::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {e}"))?;
-            Ok(json!({
-                "name": program.name,
-                "codeLength": program.code_length,
-                "statics": program.statics.len(),
-                "natives": program.natives.len(),
-                "strings": program.strings.len(),
-            }))
+            let program =
+                or_io::gta5::script::ScrProgram::from_bytes(data).map_err(parse_failed)?;
+            (
+                json!({
+                    "name": program.name,
+                    "codeLength": program.code_length,
+                    "statics": program.statics.len(),
+                    "natives": program.natives.len(),
+                    "strings": program.strings.len(),
+                }),
+                format!(
+                    "name: {}, {} bytes of code, {} native call(s)",
+                    program.name,
+                    program.code_length,
+                    program.natives.len()
+                ),
+                Vec::new(),
+            )
         }
         Subject::HeightMap => {
-            let map = HeightMap::open(data).map_err(|e| format!("Parse failed: {e}"))?;
-            Ok(json!({ "columns": map.num_cols, "rows": map.num_rows }))
+            let map = HeightMap::open(data).map_err(parse_failed)?;
+            tabled(json!({ "columns": map.num_cols, "rows": map.num_rows }))
         }
         Subject::DistantLights => {
-            let lights = DistantLights::open(data).map_err(|e| format!("Parse failed: {e}"))?;
-            Ok(json!({ "points": lights.points.len(), "groups": lights.groups.len() }))
+            let lights = DistantLights::open(data).map_err(parse_failed)?;
+            tabled(json!({ "points": lights.points.len(), "groups": lights.groups.len() }))
         }
         Subject::WaterMap => {
-            let map = WaterMap::open(data).map_err(|e| format!("Parse failed: {e}"))?;
-            Ok(json!({ "columns": map.num_tile_cols, "rows": map.num_tile_rows() }))
+            let map = WaterMap::open(data).map_err(parse_failed)?;
+            tabled(json!({ "columns": map.num_tile_cols, "rows": map.num_tile_rows() }))
         }
         Subject::WaterData => {
-            let water = CWaterData::open(data).map_err(|e| format!("Parse failed: {e}"))?;
-            Ok(json!({
+            let water = CWaterData::open(data).map_err(parse_failed)?;
+            tabled(json!({
                 "waterQuads": water.water_quads.len(),
                 "calmingQuads": water.calming_quads.len(),
                 "waveQuads": water.wave_quads.len(),
             }))
         }
         Subject::WorldBlanket => {
-            let blanket = WorldBlanket::open(data).map_err(|e| format!("Parse failed: {e}"))?;
-            Ok(json!({ "side": blanket.side() }))
+            let blanket = WorldBlanket::open(data).map_err(parse_failed)?;
+            tabled(json!({ "side": blanket.side() }))
         }
         Subject::NavPrecalc => {
-            let precalc = NavPrecalc::open(data).map_err(|e| format!("Parse failed: {e}"))?;
-            Ok(json!({ "cells": precalc.cells.len(), "bitsBytes": precalc.bits.len() }))
+            let precalc = NavPrecalc::open(data).map_err(parse_failed)?;
+            tabled(json!({ "cells": precalc.cells.len(), "bitsBytes": precalc.bits.len() }))
         }
         Subject::Mrf => {
-            let network = MvNetworkDef::open(data).map_err(|e| format!("Parse failed: {e}"))?;
-            Ok(
-                json!({ "nodes": network.nodes.len(), "stateMachines": state_machines(&network).len() }),
-            )
+            let network = MvNetworkDef::open(data).map_err(parse_failed)?;
+            tabled(json!({
+                "nodes": network.nodes.len(),
+                "stateMachines": state_machines(&network).len(),
+            }))
         }
         Subject::CacheFile | Subject::SocialClubMetadata | Subject::AudioWorldSectors => {
-            dat_table_json(resource_type, data).map_err(|e| format!("Parse failed: {e}"))
+            tabled(dat_table_json(subject, data).map_err(parse_failed)?)
         }
-        unread @ Subject::Resource(ResourceType::Ypm) => Err(no_reader(unread)),
-    }
+        unread @ Subject::Resource(ResourceType::Ypm) => return Err(no_reader(unread)),
+    };
+    Ok(verdict)
 }
 
 /// A format's structural checks over a file's own pages, which an open does not run.
@@ -2851,236 +2992,6 @@ fn checked<E: std::fmt::Display>(
     let (pages, virtual_size) = crate::pages(data)?;
     check(or_io::desc::Image::new(pages.bytes(), virtual_size), 0)
         .map_err(|e| format!("Validation failed: {e}"))
-}
-
-fn verify_data(resource_type: Subject, path: &Path, data: &[u8]) -> Result<(), String> {
-    match resource_type {
-        Subject::Resource(ResourceType::Ytd) => {
-            let dict =
-                Listing::from_bytes(path, data).map_err(|e| format!("Parse failed: {}", e))?;
-            println!("  OK - Valid YTD ({} textures)", dict.textures().len());
-        }
-        Subject::Resource(ResourceType::Ydr) => {
-            let drawable = GtaDrawable::<Gen8>::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {}", e))?;
-            println!(
-                "  OK - Valid YDR (name: {}, has_geometry: {})",
-                drawable.name,
-                has_models(&drawable)
-            );
-        }
-        Subject::Resource(ResourceType::Ydd) => {
-            let dict = PgDictionary::<GtaDrawable>::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {}", e))?;
-            println!(
-                "  OK - Valid YDD ({} drawables, {} with geometry)",
-                entries_of(&dict).count(),
-                entries_of(&dict).filter(|(_, d)| has_models(d)).count()
-            );
-        }
-        Subject::Resource(ResourceType::Yft)
-            if crate::target_of_resource(ResourceType::Yft, data).is_gen9() =>
-        {
-            let frag = GtaFragType::<Gen9>::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {}", e))?;
-            println!(
-                "  OK - Valid YFT, Enhanced (name: {}, drawables: {}, bones: {}, physics children: {})",
-                frag.tune_name,
-                frag.drawables().len(),
-                fragment_bones(&frag),
-                frag.child_count()
-            );
-        }
-        Subject::Resource(ResourceType::Yft) => {
-            let frag = GtaFragType::<Gen8>::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {}", e))?;
-            println!(
-                "  OK - Valid YFT (name: {}, drawables: {}, bones: {}, physics children: {})",
-                frag.tune_name,
-                frag.drawables().len(),
-                fragment_bones(&frag),
-                frag.child_count()
-            );
-        }
-        Subject::Resource(ResourceType::Ypt) => {
-            let list =
-                PtxFxList::<Gen8>::from_bytes(data).map_err(|e| format!("Parse failed: {}", e))?;
-            println!(
-                "  OK - Valid YPT ({} effects, textures: {}, drawables: {})",
-                effect_names(&list).len(),
-                list.texture_dict.as_ref().map_or(0, |d| d.entries.len()),
-                list.model_dict.as_ref().map_or(0, |d| d.entries.len())
-            );
-        }
-        Subject::Resource(ResourceType::Ybn) => {
-            let bound = or_io::gta5::PhBoundAny::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {}", e))?;
-            println!("  OK - Valid YBN (type: {:?})", bound_header(&bound).r#type);
-        }
-        Subject::Resource(ResourceType::Ynd) => {
-            let region =
-                CPathRegion::from_bytes(data).map_err(|e| format!("Parse failed: {}", e))?;
-            // The reader does not run these checks; only a write does.
-            checked(data, or_io::gta5::path_region::validate)?;
-            println!(
-                "  OK - Valid YND ({} nodes, {} links, {} junctions)",
-                region.nodes.len(),
-                region.links.len(),
-                region.virtual_junctions.len()
-            );
-        }
-        Subject::Resource(ResourceType::Yld) => {
-            let report = cloth_report(data).map_err(|e| format!("Parse failed: {}", e))?;
-            println!(
-                "  OK - Valid YLD ({} cloth, {} vertices, {} constraints)",
-                report.entry_count,
-                report.total_vertices(),
-                report.total_edges()
-            );
-            for finding in report.diagnostics.messages() {
-                println!("  WARN - {finding}");
-            }
-        }
-        Subject::Resource(ResourceType::Ycd) => {
-            let dict =
-                CrClipDictionary::from_bytes(data).map_err(|e| format!("Parse failed: {}", e))?;
-            checked(data, or_io::gta5::clip_dict::validate)?;
-            println!(
-                "  OK - Valid YCD ({} clips, {} animations, {} hash buckets)",
-                or_anim::clip::clips(&dict).count(),
-                animation_count(&dict),
-                dict.clips.hash.len()
-            );
-            let compact = compact_clips(&dict);
-            if compact > 0 {
-                println!("  WARN - {compact} clip(s) use compact blocks and cannot be decoded");
-            }
-        }
-        Subject::Resource(ResourceType::Yed) => {
-            let summaries =
-                expression_summaries(data).map_err(|e| format!("Parse failed: {}", e))?;
-            let streams: usize = summaries.iter().map(|s| s.stream_count).sum();
-            println!(
-                "  OK - Valid YED ({} expressions, {streams} programs)",
-                summaries.len()
-            );
-            // The engine allocates one scratch buffer of this size per
-            // expression, so a stream longer than the declared maximum
-            // overruns it at evaluation time rather than at load.
-            for s in &summaries {
-                if s.longest_stream > s.declared_max_stream_size as usize {
-                    println!(
-                        "  WARN - {}: a program is {} bytes and max_stream_size is {}",
-                        s.short_name, s.longest_stream, s.declared_max_stream_size
-                    );
-                }
-            }
-        }
-        Subject::Resource(ResourceType::Ybd) => {
-            let dict = or_io::gta5::PgDictionary::<or_io::gta5::PhBoundAny>::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {}", e))?;
-            println!("  OK - Valid YBD ({} bounds)", dict.entries.len());
-            // The engine binary-searches the key table, so an unsorted one
-            // loads and reports bounds it holds as absent.
-            if dict.codes.windows(2).any(|w| w[0] > w[1]) {
-                println!("  WARNING: keys are not ascending; lookups will miss");
-            }
-        }
-        Subject::Resource(ResourceType::Ynv) => {
-            let mesh = CNavMesh::from_bytes(data).map_err(|e| format!("Parse failed: {}", e))?;
-            // The reader does not run these checks; only a write does.
-            checked(data, or_io::gta5::navmesh::validate)?;
-            let s = MeshSummary::of(&mesh);
-            println!(
-                "  OK - Valid YNV ({} polygons, {} vertices, {} indices)",
-                s.polys, s.vertices, s.indices
-            );
-        }
-        Subject::Resource(ResourceType::Yfd) => {
-            let dict = CrFrameFilterDictionary::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {}", e))?;
-            let rows: Vec<FilterSummary> = filter_rows(&dict).collect();
-            let entries: usize = rows.iter().map(|s| s.entry_count).sum();
-            println!(
-                "  OK - Valid YFD ({} filters, {entries} entries)",
-                dict.entries.len()
-            );
-            // The engine binary-searches the entry table, so an unsorted one
-            // loads and masks the wrong bones.
-            for s in rows.iter().filter(|s| !s.entries_sorted) {
-                println!("  WARN - {:#010X}: entry table is not sorted", s.name_hash);
-            }
-        }
-        Subject::Resource(ResourceType::Yvr) => {
-            let recording =
-                CVehicleRecording::from_bytes(data).map_err(|e| format!("Parse failed: {}", e))?;
-            println!("  OK - Valid YVR ({} frames)", recording.states.len());
-        }
-        Subject::Resource(ResourceType::Ywr) => {
-            let route = FwWaypointRecordingRoute::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {}", e))?;
-            println!("  OK - Valid YWR ({} waypoints)", route.waypoints.len());
-        }
-        Subject::Gxt2 => {
-            let table = Gxt2::from_bytes(data).map_err(|e| format!("Parse failed: {}", e))?;
-            println!("  OK - Valid GXT2 ({} entries)", table.len());
-        }
-        Subject::HeightMap
-        | Subject::DistantLights
-        | Subject::WaterMap
-        | Subject::WaterData
-        | Subject::WorldBlanket
-        | Subject::NavPrecalc
-        | Subject::Mrf
-        | Subject::CacheFile
-        | Subject::SocialClubMetadata
-        | Subject::AudioWorldSectors => {
-            let stats = verify_stats(resource_type, path, data)?;
-            println!("  OK - Valid {} ({stats})", resource_type.name());
-        }
-        Subject::Fxc => {
-            let effect = GrcEffect::parse(data).map_err(|e| format!("Parse failed: {}", e))?;
-            let archive = FxcArchive::parse(data).map_err(|e| format!("Scan failed: {}", e))?;
-            println!(
-                "  OK - Valid FXC ({} programs, {} variables, {} DXBC blobs)",
-                effect.programs.len(),
-                effect.variables.len(),
-                archive.len()
-            );
-            // A `.fxc` carries no table of contents, so the only thing that
-            // says the parse landed on the right fields is that it consumed
-            // the file exactly.
-            match GrcEffect::trailing_bytes(data) {
-                Ok(0) => {}
-                Ok(n) => println!("  WARN - {n} byte(s) past the end of the effect"),
-                Err(e) => println!("  WARN - could not measure the consume: {e}"),
-            }
-        }
-        Subject::Ypdb => {
-            let db = PoseMatcherDatabase::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {}", e))?;
-            println!(
-                "  OK - Valid YPDB ({} samples, {} cloud points, {} bone tags)",
-                db.samples.len(),
-                db.point_count(),
-                db.bone_tags.len()
-            );
-        }
-        Subject::Resource(ResourceType::Ysc) => {
-            let program = or_io::gta5::script::ScrProgram::from_bytes(data)
-                .map_err(|e| format!("Parse failed: {e}"))?;
-            println!(
-                "  OK - Valid YSC (name: {}, {} bytes of code, {} native call(s))",
-                program.name,
-                program.code_length,
-                program.natives.len()
-            );
-        }
-        unread @ Subject::Resource(ResourceType::Ypm) => {
-            return Err(no_reader(unread));
-        }
-    }
-    Ok(())
 }
 
 fn cmd_batch(args: &[&String], json: bool) -> ExitCode {
@@ -3420,9 +3331,7 @@ fn roundtrip_one(
 ) -> Result<(usize, usize), String> {
     let input = fs::read(path).map_err(|e| format!("read: {e}"))?;
 
-    let enhanced = rt
-        .as_resource()
-        .is_some_and(|r| crate::target_of_resource(r, &input).is_gen9());
+    let enhanced = rt.target(&input).is_gen9();
 
     let output = match rt {
         Subject::Resource(ResourceType::Ytd) => Listing::from_bytes(path, &input)
@@ -3452,6 +3361,10 @@ fn roundtrip_one(
             .to_bytes()
             .map_err(|e| format!("write: {e}"))?,
         Subject::Resource(ResourceType::Yft) => GtaFragType::<Gen8>::from_bytes(&input)
+            .map_err(|e| format!("parse: {e}"))?
+            .to_bytes()
+            .map_err(|e| format!("write: {e}"))?,
+        Subject::Resource(ResourceType::Ypt) if enhanced => PtxFxList::<Gen9>::from_bytes(&input)
             .map_err(|e| format!("parse: {e}"))?
             .to_bytes()
             .map_err(|e| format!("write: {e}"))?,
@@ -3553,7 +3466,7 @@ fn roundtrip_one(
         }
     };
 
-    verify_stats(rt, path, &output).map_err(|e| format!("reload: {e}"))?;
+    verify(rt, path, &output, false).map_err(|e| format!("reload: {e}"))?;
 
     if let Some(dir) = out_dir {
         let name = path.file_name().unwrap_or_else(|| OsStr::new("out"));
@@ -3872,7 +3785,7 @@ mod tests {
             let path = dir.path().join(format!("a.{ext}"));
             fs::write(&path, &bytes).expect("written");
             let subject = Subject::from_extension(&path).expect("recognised");
-            let info = info_json(subject, &path, &bytes).expect("info reads it");
+            let info = super::info(subject, &path, &bytes, false).expect("info reads it");
             assert_eq!(info[key], json!(count), "{ext}: {info}");
             cmd_info(&path, false).expect("info reads it");
             cmd_verify(&path, false).expect("verify passes");
@@ -3884,6 +3797,32 @@ mod tests {
             let out = dir.path().join(format!("b.{ext}"));
             cmd_convert(&path, &out).expect("convert round-trips");
             assert_eq!(fs::read(&out).expect("converted"), bytes, "{ext}");
+        }
+    }
+
+    /// ⚠ An Enhanced file opened at the Legacy layout is refused, so `info`
+    /// and `verify` read every drawable-bearing format at its own version's.
+    #[test]
+    fn an_enhanced_drawable_reports_at_its_own_layout() {
+        for (ext, bytes) in [
+            ("ydr", GtaDrawable::<Gen9>::default().to_bytes()),
+            (
+                "ydd",
+                PgDictionary::<GtaDrawable<Gen9>>::default().to_bytes(),
+            ),
+            ("yft", GtaFragType::<Gen9>::default().to_bytes()),
+            ("ypt", PtxFxList::<Gen9>::default().to_bytes()),
+        ] {
+            let bytes = bytes.expect("saves");
+            let path = std::path::PathBuf::from(format!("a.{ext}"));
+            let subject = Subject::from_extension(&path).expect("recognised");
+            super::info(subject, &path, &bytes, false).expect("info reads it");
+            let stats = verify(subject, &path, &bytes, false).expect("verify reads it");
+            assert_eq!(
+                stats["edition"],
+                json!(Generation::Gen9.edition_label()),
+                "{ext}: {stats}"
+            );
         }
     }
 }

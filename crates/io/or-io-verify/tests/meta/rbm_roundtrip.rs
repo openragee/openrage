@@ -5,7 +5,7 @@ use corpus::Corpus;
 use or_io::meta::binary::layout::ContainerLayout;
 use or_io::meta::binary::rbm::writer::write_with_coverage;
 use or_io::meta::binary::{parse_meta_binary_full, write_meta_binary};
-use or_io::meta::{BinaryFormat, Diagnostics, MetaDocument, MetaInstance, SourceFormat, Value};
+use or_io::meta::{BinaryFormat, DecodeGaps, MetaDocument, MetaInstance, SourceFormat, Value};
 
 fn payload_of(bytes: &[u8]) -> Option<Vec<u8>> {
     use or_io::container::resource::{ResourceEnvelope, Rsc7};
@@ -33,7 +33,7 @@ fn rbm_fixtures_round_trip_payload_identical() {
     let lib = support::schema();
     let mut failures = Vec::new();
     for fixture in &fixtures {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let (instance, layout) = match parse_meta_binary_full(lib, &fixture.bytes, &mut diags) {
             Ok(v) => v,
             Err(e) => {
@@ -102,7 +102,7 @@ fn rbm_writer_actually_writes_the_values() {
 
     let mut offenders = Vec::new();
     for fixture in fixtures.iter().take(40) {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((instance, layout)) = parse_meta_binary_full(lib, &fixture.bytes, &mut diags) else {
             continue;
         };
@@ -155,13 +155,13 @@ fn rbm_written_file_reloads_identically() {
     }
     let lib = support::schema();
     for fixture in fixtures.iter().take(40) {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((instance, layout)) = parse_meta_binary_full(lib, &fixture.bytes, &mut diags) else {
             continue;
         };
         let written =
             write_meta_binary(BinaryFormat::Rbm, Some(&layout), &instance).expect("write");
-        let mut diags2 = Diagnostics::lenient();
+        let mut diags2 = DecodeGaps::lenient();
         let (reloaded, _) = parse_meta_binary_full(lib, &written, &mut diags2).expect("re-read");
         assert_eq!(
             reloaded, instance,
@@ -228,7 +228,7 @@ fn rbm_output_is_reproducible() {
     let lib = support::schema();
     let mut exercised = 0usize;
     for fixture in fixtures.iter() {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((instance, layout)) = parse_meta_binary_full(lib, &fixture.bytes, &mut diags) else {
             continue;
         };
@@ -305,7 +305,7 @@ fn the_corpus_contains_neither_refused_shape() {
     let mut written = 0usize;
 
     for fixture in fixtures.iter() {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((instance, layout)) = parse_meta_binary_full(lib, &fixture.bytes, &mut diags) else {
             continue;
         };

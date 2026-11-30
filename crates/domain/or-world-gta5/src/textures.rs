@@ -146,7 +146,7 @@ impl Dictionary {
     /// `bytes` read by the layout its own RSC7 version names.
     fn read(bytes: &[u8]) -> Result<Self, String> {
         let refused = |e: or_io::Error| e.to_string();
-        match layout_of("ytd", bytes)?.is_gen9() {
+        match layout_of("ytd", bytes).map_err(refused)?.is_gen9() {
             true => <PgDictionary<GrcTextureG9> as File>::from_bytes(bytes)
                 .map(Self::Gen9)
                 .map_err(refused),
@@ -250,7 +250,10 @@ impl Gta5World {
                 Ok(target) => target,
                 Err(why) => {
                     let version = |(ask, _): &(TextureAsk, u32)| {
-                        (*ask, Err(NoTexture::Model(NoModel::Version(why.clone()))))
+                        (
+                            *ask,
+                            Err(NoTexture::Model(NoModel::Version(why.to_string()))),
+                        )
                     };
                     out.extend(wanted.iter().map(version));
                     continue;

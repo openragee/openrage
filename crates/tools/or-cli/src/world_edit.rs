@@ -11,7 +11,7 @@ use std::process::ExitCode;
 
 use glam::Vec3;
 use or_io::meta::binary::{parse_meta_binary_full, MetaLayout};
-use or_io::meta::{Diagnostics, MetaInstance};
+use or_io::meta::{DecodeGaps, MetaInstance};
 use or_world_gta5::execute::WorkingSet;
 use or_world_gta5::map_data::MapData;
 use or_world_gta5::prefab::{self, Catalogue, EntityShape};
@@ -21,7 +21,7 @@ use or_world_gta5::{ArchetypeIndex, Manifest, MapTypes};
 use super::world::{flag_value, mounted_winners, name_or_hash};
 
 fn read_bytes(bytes: &[u8]) -> Result<(MetaInstance, MetaLayout), String> {
-    let mut diags = Diagnostics::lenient();
+    let mut diags = DecodeGaps::lenient();
     parse_meta_binary_full(crate::meta::schema(), bytes, &mut diags).map_err(|e| e.to_string())
 }
 

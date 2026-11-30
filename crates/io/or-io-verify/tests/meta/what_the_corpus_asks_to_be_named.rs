@@ -11,7 +11,7 @@ use or_io::meta::binary::hash_index::HashIndex;
 use or_io::meta::binary::layout::{ContainerLayout, MetaLayout};
 use or_io::meta::binary::parse_meta_binary_full;
 use or_io::meta::binary::pso::schema::{PsoSchemaItem, ARRAY_INFO_NAME_HASH};
-use or_io::meta::Diagnostics;
+use or_io::meta::DecodeGaps;
 
 /// The names that were reachable only through the retired CodeWalker table.
 ///
@@ -89,7 +89,7 @@ fn fold_corpus() -> Fold {
         staged: corpus.len(),
     };
     for fixture in corpus.iter() {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((_, layout)) = parse_meta_binary_full(lib, &fixture.bytes, &mut diags) else {
             continue;
         };

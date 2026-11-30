@@ -50,7 +50,7 @@ impl Rpf9Header {
     /// The header at the start of `bytes`, refused when it is short, not RPF9's, or breaks a rule
     /// every header measured holds.
     pub fn parse(bytes: &[u8]) -> Result<Self> {
-        let header = Self::read(bytes)?;
+        let header = Self::parse_unchecked(bytes)?;
         match header.broken_rule() {
             None => Ok(header),
             Some(why) => Err(IoError::Invalid {
@@ -61,7 +61,7 @@ impl Rpf9Header {
     }
 
     /// The header at the start of `bytes`, refused only when it is short or not RPF9's.
-    pub fn read(bytes: &[u8]) -> Result<Self> {
+    pub fn parse_unchecked(bytes: &[u8]) -> Result<Self> {
         let raw: [u8; RPF9_HEADER_SIZE] = bytes
             .get(..RPF9_HEADER_SIZE)
             .and_then(|head| head.try_into().ok())
@@ -279,7 +279,10 @@ mod tests {
         // The lenient read still gives the header, for a scan to say what it found.
         let mut bytes = archive();
         bytes[0x19] = b'y';
-        assert!(Rpf9Header::read(&bytes).unwrap().facts().is_err());
+        assert!(Rpf9Header::parse_unchecked(&bytes)
+            .unwrap()
+            .facts()
+            .is_err());
     }
 
     #[test]

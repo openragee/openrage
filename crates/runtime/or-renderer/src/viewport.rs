@@ -916,34 +916,27 @@ impl ViewportRenderer {
             (ShadingMode::Shaded, None) => ShadingMode::Material,
             (other, _) => other,
         };
-        match mode {
-            ShadingMode::Wireframe | ShadingMode::Shaded => {}
-            ShadingMode::Solid | ShadingMode::Material | ShadingMode::Channel => {
-                let default_pipeline = match mode {
-                    ShadingMode::Solid => &self.solid_pipeline,
-                    ShadingMode::Material => &self.material_pipeline,
-                    ShadingMode::Channel => &self.channel_pipeline,
-                    ShadingMode::Wireframe | ShadingMode::Shaded => {
-                        unreachable!("filtered above")
-                    }
-                };
-                let material = matches!(mode, ShadingMode::Material);
-                pass.set_bind_group(0, &self.bind_group, &[]);
-                for draw in &self.meshes {
-                    pass.set_pipeline(match material && draw.bump {
-                        true => &self.bump_pipeline,
-                        false => default_pipeline,
-                    });
-                    self.draw_mesh(pass, draw, mode);
-                }
-                // In the order the drawable lists them, as the game's alpha bucket is
-                if material {
-                    pass.set_pipeline(&self.material_blend_pipeline);
-                    // A normal map has no translucent texel: its alpha is no coverage.
-                    for draw in self.meshes.iter().filter(|draw| !draw.bump) {
-                        self.draw_mesh(pass, draw, mode);
-                    }
-                }
+        let default_pipeline = match mode {
+            ShadingMode::Wireframe | ShadingMode::Shaded => return,
+            ShadingMode::Solid => &self.solid_pipeline,
+            ShadingMode::Material => &self.material_pipeline,
+            ShadingMode::Channel => &self.channel_pipeline,
+        };
+        let material = matches!(mode, ShadingMode::Material);
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        for draw in &self.meshes {
+            pass.set_pipeline(match material && draw.bump {
+                true => &self.bump_pipeline,
+                false => default_pipeline,
+            });
+            self.draw_mesh(pass, draw, mode);
+        }
+        // In the order the drawable lists them, as the game's alpha bucket is
+        if material {
+            pass.set_pipeline(&self.material_blend_pipeline);
+            // A normal map has no translucent texel: its alpha is no coverage.
+            for draw in self.meshes.iter().filter(|draw| !draw.bump) {
+                self.draw_mesh(pass, draw, mode);
             }
         }
     }

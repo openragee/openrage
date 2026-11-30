@@ -4,7 +4,7 @@
 use or_io::gta6::hash::{name_hash32, name_hash64};
 
 use super::kept::{self, Archive, Kept};
-use super::read::named_provides;
+use super::read::{named_provides, read_headerless};
 use super::*;
 
 const SHIRT: u64 = 0x1111_2222_3333_4444;
@@ -98,6 +98,30 @@ fn a_file_named_by_its_row_holds_the_hash_of_its_name_less_every_ending() {
     );
     assert!(named_provides("drawable", None).is_empty());
     assert!(named_provides("cloth", Some("prop_bench.x")).is_empty());
+}
+
+#[test]
+fn a_headerless_body_its_reader_refuses_is_not_counted_as_read() {
+    use or_io::container::rpf::{Rpf9Form, Rpf9Sections};
+    let empty = Rpf9Sections {
+        form: Rpf9Form::BlockMapped,
+        virtual_section: Vec::new(),
+        physical: Vec::new(),
+    };
+    for kind in [
+        "drawable",
+        "fragment",
+        "drawable dictionary",
+        "texture dictionary",
+        "map data",
+        "map types",
+    ] {
+        let mut read = facts(&[], kind);
+        assert!(
+            !read_headerless(kind, None, &empty, &mut read, &mut Vec::new()),
+            "an empty {kind} body is counted as read"
+        );
+    }
 }
 
 #[test]

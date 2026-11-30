@@ -9,8 +9,8 @@ use or_io::meta::binary::parse_meta_binary_full;
 use or_io::meta::canonical;
 use or_io::meta::instance::HashedString;
 use or_io::meta::{
-    build_library, detect_binary_format, write_meta_binary, BinaryFormat, Diagnostics,
-    MetaInstance, SchemaLibrary, Value,
+    build_library, detect_binary_format, write_meta_binary, BinaryFormat, DecodeGaps, MetaInstance,
+    SchemaLibrary, Value,
 };
 use or_source::asset::{sha256_hex, Source};
 use or_source::cook::cook_source;
@@ -102,7 +102,7 @@ fn compile(dir: &Path) -> Vec<u8> {
 
 /// The `contentFlags` a map holds.
 fn content_flags(bytes: &[u8]) -> u64 {
-    let mut diagnostics = Diagnostics::lenient();
+    let mut diagnostics = DecodeGaps::lenient();
     let (root, _) = parse_meta_binary_full(&SchemaLibrary::default(), bytes, &mut diagnostics)
         .expect("the file reads");
     match root.get("contentFlags") {

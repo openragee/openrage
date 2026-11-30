@@ -5,7 +5,7 @@ use byteorder::{BigEndian, ReadBytesExt};
 use crate::meta::binary::enum_text;
 use crate::meta::binary::hash_index::default_hash_index;
 use crate::meta::binary::Nesting;
-use crate::meta::diagnostics::{Diagnostics, GapKind};
+use crate::meta::diagnostics::{DecodeGaps, GapKind};
 use crate::meta::error::{MetaError, Result};
 use crate::meta::instance::value::{HashedString, MetaInstance, Value};
 use crate::meta::schema::SchemaLibrary;
@@ -21,14 +21,14 @@ use super::sections::{
 use super::table_form;
 
 pub fn parse(library: &SchemaLibrary, bytes: &[u8]) -> Result<MetaInstance> {
-    let mut diags = Diagnostics::lenient();
+    let mut diags = DecodeGaps::lenient();
     parse_with(library, bytes, &mut diags)
 }
 
 pub fn parse_with(
     library: &SchemaLibrary,
     bytes: &[u8],
-    diags: &mut Diagnostics,
+    diags: &mut DecodeGaps,
 ) -> Result<MetaInstance> {
     parse_full(library, bytes, diags).map(|(inst, _)| inst)
 }
@@ -36,7 +36,7 @@ pub fn parse_with(
 pub(crate) fn parse_full(
     _library: &SchemaLibrary,
     bytes: &[u8],
-    diags: &mut Diagnostics,
+    diags: &mut DecodeGaps,
 ) -> Result<(MetaInstance, PsoParts)> {
     let sections = split_sections(bytes)?;
     if table_form::is_table_form(&sections) {
@@ -145,7 +145,7 @@ struct PsoDecoder<'a, 'd> {
     data: &'a [u8],
     pmap: &'a PmapSection,
     schema: &'a PsoSchemaSection,
-    diags: &'d mut Diagnostics,
+    diags: &'d mut DecodeGaps,
     nesting: Nesting,
     /// The file's `CHKS` states GTA VI, whose pointers, subtype-10 arrays and maps differ.
     gta6: bool,
@@ -952,7 +952,7 @@ mod tests {
             out
         }
 
-        fn read(&self, diags: &mut Diagnostics) -> Result<MetaInstance> {
+        fn read(&self, diags: &mut DecodeGaps) -> Result<MetaInstance> {
             parse_full(&SchemaLibrary::default(), &self.bytes(), diags).map(|(i, _)| i)
         }
     }
@@ -968,7 +968,7 @@ mod tests {
             .bytes();
             let library = SchemaLibrary::default();
             let (instance, layout) =
-                parse_meta_binary_full(&library, &bytes, &mut Diagnostics::strict())
+                parse_meta_binary_full(&library, &bytes, &mut DecodeGaps::strict())
                     .expect("it reads");
             let written =
                 write_meta_binary(BinaryFormat::Pso, Some(&layout), &instance).expect("it saves");
@@ -1021,7 +1021,7 @@ mod tests {
         ];
         for (doc, want) in cases {
             let err = doc
-                .read(&mut Diagnostics::strict())
+                .read(&mut DecodeGaps::strict())
                 .expect_err(want)
                 .to_string();
             assert!(err.contains(want), "{want}: {err}");

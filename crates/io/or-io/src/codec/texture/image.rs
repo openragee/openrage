@@ -361,7 +361,7 @@ pub fn decode_texture_hdr(
             let blocks_y = height.div_ceil(4) as usize;
             let required = blocks_x * blocks_y * 16;
             if data.len() < required {
-                return Err(IoError::InsufficientData {
+                return Err(IoError::DataTooSmall {
                     expected: required,
                     actual: data.len(),
                 });
@@ -434,7 +434,7 @@ where
 {
     let expected = pixels * stride;
     if data.len() < expected {
-        return Err(IoError::InsufficientData {
+        return Err(IoError::DataTooSmall {
             expected,
             actual: data.len(),
         });
@@ -500,7 +500,7 @@ where
     let required = blocks_x * blocks_y * block_bytes;
 
     if data.len() < required {
-        return Err(IoError::InsufficientData {
+        return Err(IoError::DataTooSmall {
             expected: required,
             actual: data.len(),
         });
@@ -618,7 +618,7 @@ where
     let pixels = (width as usize) * (height as usize);
     let expected = pixels * stride;
     if data.len() < expected {
-        return Err(IoError::InsufficientData {
+        return Err(IoError::DataTooSmall {
             expected,
             actual: data.len(),
         });

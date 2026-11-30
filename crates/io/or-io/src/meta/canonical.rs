@@ -23,7 +23,7 @@ use crate::meta::binary::layout::{ContainerLayout, MetaLayout};
 use crate::meta::binary::rbf::xml as rbf_xml;
 use crate::meta::binary::synth::{pso_layout_for_instance, rbm_layout_for_instance};
 use crate::meta::binary::{parse_meta_binary_full, type_tables, write_meta_binary, BinaryFormat};
-use crate::meta::diagnostics::Diagnostics;
+use crate::meta::diagnostics::DecodeGaps;
 use crate::meta::error::{MetaError, Result};
 use crate::meta::instance::{parse_meta, write_meta, MetaInstance, Value};
 use crate::meta::schema::SchemaLibrary;
@@ -354,7 +354,7 @@ fn converge_typed(
     import: impl Fn(&SchemaLibrary, &[u8], BinaryFormat) -> Result<Vec<u8>>,
 ) -> std::result::Result<Converged, NotCanonical> {
     let read = |b: &[u8]| {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         parse_meta_binary_full(library, b, &mut diags)
     };
     let cycle = |instance: &MetaInstance, layout: &MetaLayout| -> Result<(String, Vec<u8>)> {

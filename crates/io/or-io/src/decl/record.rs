@@ -52,7 +52,10 @@ impl Saved {
 }
 
 fn tree(error: impl std::fmt::Display) -> ViewError {
-    ViewError::Tree(error.to_string())
+    ViewError::Invalid {
+        what: "the record tree".into(),
+        why: error.to_string(),
+    }
 }
 
 /// A resource read as the record tree, rooted at a declared `T`: what an edit goes through.
@@ -66,7 +69,7 @@ impl<T: Record> Doc<T> {
     pub fn read(pack: Arc<Pack>, image: Image<'_>, offset: usize) -> Result<Self, ViewError> {
         if let Some(only) = T::target() {
             if only != pack.target {
-                return Err(ViewError::Tree(format!(
+                return Err(tree(format!(
                     "`{}` is a `{only}` declaration and this is a `{}` description",
                     T::name(),
                     pack.target
@@ -263,6 +266,10 @@ impl<'r, T: Record> RawRecord<'r, T> {
                 "`{field}` is in a packed run, which has no children"
             )));
         };
+        // ⚠ Checked once here, so `len` (0 when absent) and `get_mut` (`None`) agree on every field.
+        if let Some(other) = run_of(owner, field).filter(|run| run.run_len().is_none()) {
+            return Err(tree(format!("`{field}` holds {other:?}, not a run")));
+        }
         Ok(RunMut {
             pack,
             owner,

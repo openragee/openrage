@@ -112,7 +112,7 @@ pub struct Wheel {
     pub child: u16,
 }
 
-fn refuse<T>(why: &'static str) -> Result<T> {
+fn no<T>(why: &'static str) -> Result<T> {
     Err(HeaderlessError::Fragment(why))
 }
 
@@ -133,7 +133,7 @@ pub(super) fn read_records(v: Bytes, f: &mut Fragment, bones: &[Bone]) -> Result
     let vehicle = slot(0xE8)?;
     f.lattice = match slot(0xA0)? {
         Some(at) => Some(lattice(v, at, bones.len(), vehicle)),
-        None => vehicle.map(|_| refuse("it has a vehicle record at 0xE8 and no lattice")),
+        None => vehicle.map(|_| no("it has a vehicle record at 0xE8 and no lattice")),
     };
     f.wheels = wheels(&f.groups, bones)?;
     Ok(())
@@ -262,7 +262,7 @@ fn take(b: &[u8], from: usize, len: usize) -> Result<&[u8]> {
     let end = from.checked_add(len);
     match end.and_then(|end| b.get(from..end)) {
         Some(bytes) => Ok(bytes),
-        None => refuse("its vehicle glass block ends before a window or row it states"),
+        None => no("its vehicle glass block ends before a window or row it states"),
     }
 }
 
@@ -277,10 +277,10 @@ fn map_rows(b: &[u8], c: usize, width: u16, count: usize, map: usize) -> Result<
     if width <= 256 {
         for from in offsets {
             if from != c - base {
-                return refuse("a shattermap row is not where the rows before it end");
+                return no("a shattermap row is not where the rows before it end");
             }
             let Some((row, len)) = GlassRow::read(b, c) else {
-                return refuse("a shattermap row reaches past its vehicle glass block");
+                return no("a shattermap row reaches past its vehicle glass block");
             };
             rows.push(row);
             c += len;
@@ -289,15 +289,15 @@ fn map_rows(b: &[u8], c: usize, width: u16, count: usize, map: usize) -> Result<
     }
     // A wider map's u8 columns wrap, so the row table alone delimits its rows.
     let Some(end) = map.checked_sub(2 * count) else {
-        return refuse("a vehicle glass window's map is shorter than its row table");
+        return no("a vehicle glass window's map is shorter than its row table");
     };
     if offsets.first().is_some_and(|o| *o != 0) {
-        return refuse("a wide vehicle glass window's first row is not at its start");
+        return no("a wide vehicle glass window's first row is not at its start");
     }
     for (i, from) in offsets.iter().enumerate() {
         let to = offsets.get(i + 1).copied().unwrap_or(end);
         if *from >= to {
-            return refuse("a wide vehicle glass window's row offsets do not ascend");
+            return no("a wide vehicle glass window's row offsets do not ascend");
         }
         rows.push(GlassRow::Raw(take(b, base + from, to - from)?.to_vec()));
     }
@@ -317,7 +317,7 @@ fn vehicle_glass(v: Bytes, at: usize, children: usize) -> Result<VehicleGlass> {
         let mut header = [0u8; WINDOW];
         header.copy_from_slice(take(b, c, WINDOW)?);
         if header[0x40..0x44] != *b"CWGV" {
-            return refuse("a vehicle glass window does not hold CWGV at +0x40");
+            return no("a vehicle glass window does not hold CWGV at +0x40");
         }
         c += WINDOW;
         let mut window = GlassWindow {
@@ -330,14 +330,14 @@ fn vehicle_glass(v: Bytes, at: usize, children: usize) -> Result<VehicleGlass> {
             let rows = usize::from(le16(&header, 0x4A));
             (window.rows, c) = map_rows(b, c, window.width(), rows, map)?;
             if c - start != map {
-                return refuse("a vehicle glass window's map is not the length it states");
+                return no("a vehicle glass window's map is not the length it states");
             }
         }
         c = c.next_multiple_of(16);
         windows.push(window);
     }
     if c != b.len() {
-        return refuse("its vehicle glass windows do not end where the block states");
+        return no("its vehicle glass windows do not end where the block states");
     }
     let glass = VehicleGlass {
         stride,
@@ -345,12 +345,12 @@ fn vehicle_glass(v: Bytes, at: usize, children: usize) -> Result<VehicleGlass> {
         windows,
     };
     if glass.encode().as_slice() != b {
-        return refuse("its vehicle glass block is not what its windows encode to");
+        return no("its vehicle glass block is not what its windows encode to");
     }
     let ids: Vec<u16> = glass.windows.iter().map(GlassWindow::child).collect();
     let past = ids.iter().any(|i| usize::from(*i) >= children);
     if past || ids.windows(2).any(|w| w[0] >= w[1]) {
-        return refuse("its vehicle glass windows' children do not ascend below its count");
+        return no("its vehicle glass windows' children do not ascend below its count");
     }
     Ok(glass)
 }
@@ -372,7 +372,7 @@ fn panes(
 ) -> Result<Vec<GlassPane>> {
     let count = usize::from(v.u8("glass pane count", 0xDA)?);
     if count == 0 {
-        return refuse("it points at glass panes and counts none");
+        return no("it points at glass panes and counts none");
     }
     v.array("glass panes", list, count, 8)?;
     let mut out = Vec::with_capacity(count);
@@ -383,19 +383,19 @@ fn panes(
         let (w, h) = (dot(width, width).sqrt(), dot(height, height).sqrt());
         let square = w > 1e-5 && h > 1e-5 && dot(width, height).abs() < 1e-2 * w * h;
         if !square {
-            return refuse("a glass pane's width and height are not perpendicular edges");
+            return no("a glass pane's width and height are not perpendicular edges");
         }
         let lines = u32_at(r, 0x40) as usize;
         if !(1..=15).contains(&lines) {
-            return refuse("a glass pane does not have 1 to 15 outlines");
+            return no("a glass pane does not have 1 to 15 outlines");
         }
         let outlines: Vec<u32> = (0..lines).map(|j| u32_at(r, 0x44 + 4 * j)).collect();
         if outlines.iter().any(|n| !(3..=64).contains(n)) {
-            return refuse("a glass pane's outline has fewer than 3 or over 64 vertices");
+            return no("a glass pane's outline has fewer than 3 or over 64 vertices");
         }
         let owner = match u16::try_from(u32_at(r, 0x170)) {
             Ok(g) if usize::from(g) < groups.len() => Some(g),
-            _ if lines == 1 => return refuse("a glass pane's owner is not a group of it"),
+            _ if lines == 1 => return no("a glass pane's owner is not a group of it"),
             _ => None,
         };
         let bone = owner.map(|g| usize::from(groups[usize::from(g)].bone));
@@ -423,7 +423,7 @@ fn self_collision(v: Bytes, at: usize, groups: usize) -> Result<Vec<[u16; 2]>> {
     let count = v.u32("self-collision pairs", at)? as usize;
     let pairs_at = v.to("self-collision pairs", at + 8)?;
     if count == 0 {
-        return refuse("its self-collision record points at pairs and counts none");
+        return no("its self-collision record points at pairs and counts none");
     }
     let bytes = v.array("self-collision pairs", pairs_at, count, 4)?;
     let pairs: Vec<[u16; 2]> = (bytes.as_chunks::<4>().0.iter())
@@ -434,7 +434,7 @@ fn self_collision(v: Bytes, at: usize, groups: usize) -> Result<Vec<[u16; 2]>> {
     distinct.dedup();
     let past = pairs.iter().flatten().any(|g| usize::from(*g) >= groups);
     if past || distinct.len() != count {
-        return refuse("a self-collision pair repeats or names a group it lacks");
+        return no("a self-collision pair repeats or names a group it lacks");
     }
     Ok(pairs)
 }
@@ -445,7 +445,7 @@ fn group_links(v: Bytes, at: usize, groups: usize) -> Result<GroupLinks> {
     let used = v.u16("group links", at + 8)?;
     let capacity = v.u16("group links", at + 0xA)?;
     if used > capacity || v.u32("group links", at + 0xC)? != 0 {
-        return refuse("its group links count past their room, or their +0x0C is set");
+        return no("its group links count past their room, or their +0x0C is set");
     }
     let bytes = v.array("group links", entries, usize::from(capacity), 0x18)?;
     let mut links = Vec::with_capacity(usize::from(used));
@@ -455,14 +455,14 @@ fn group_links(v: Bytes, at: usize, groups: usize) -> Result<GroupLinks> {
                 && u32_at(e, 4) == 1
                 && e[8..].iter().all(|b| *b == 0);
             if !fill {
-                return refuse("an unused group link is not the fill every one holds");
+                return no("an unused group link is not the fill every one holds");
             }
             continue;
         }
         let pair = [le16(e, 0x10), le16(e, 0x12)];
         let past = pair.iter().any(|g| usize::from(*g) >= groups);
         if past || e[..0x10].iter().any(|b| *b != 0) {
-            return refuse("a group link names a group it lacks, or its head is set");
+            return no("a group link names a group it lacks, or its head is set");
         }
         links.push(GroupLink {
             groups: pair,
@@ -479,7 +479,7 @@ fn counted(v: Bytes, at: usize) -> Result<(Option<usize>, usize)> {
     let capacity = v.u16("array slot", at + 0xA)?;
     let zero = v.u32("array slot", at + 0xC)? == 0;
     if n != capacity || !zero || target.is_none() != (n == 0) {
-        return refuse("an array slot is not a full array, null exactly when empty");
+        return no("an array slot is not a full array, null exactly when empty");
     }
     Ok((target, usize::from(n)))
 }
@@ -497,11 +497,11 @@ fn lattice(v: Bytes, at: usize, bones: usize, vehicle: Option<usize>) -> Result<
     let head = v.get("lattice", at, LATTICE)?;
     let form = if vehicle.is_some() { 0 } else { 2 };
     if (le16(head, 0), le16(head, 2)) != (0x2A3, form) {
-        return refuse("its lattice's head is not 0x2A3, then 0 with 0xE8 set or 2");
+        return no("its lattice's head is not 0x2A3, then 0 with 0xE8 set or 2");
     }
     let stated = u32_at(head, 8) as usize;
     if u32_at(head, 4) as usize != bones || u64_at(head, 0x18) != 0 {
-        return refuse("its lattice does not count the bones, or its +0x18 is set");
+        return no("its lattice does not count the bones, or its +0x18 is set");
     }
     let mut slots = Vec::with_capacity(15);
     for o in (0x20..=0xF0).step_by(0x10).chain([0x128]) {
@@ -510,10 +510,10 @@ fn lattice(v: Bytes, at: usize, bones: usize, vehicle: Option<usize>) -> Result<
     let slot = |o: usize| (slots.iter().find(|(s, _)| *s == o)).map_or((None, 0), |(_, c)| *c);
     let (vertices, cells) = (slot(0x40).1, slot(0x60).1);
     if slot(0x20).1 != bones || slot(0x30).1 != stated {
-        return refuse("its lattice's +0x20 does not count bones, or +0x30 its +0x08");
+        return no("its lattice's +0x20 does not count bones, or +0x30 its +0x08");
     }
     if slot(0xD0).1 != cells || slot(0x50).1 != cells {
-        return refuse("its lattice's cells, boxes and +0x50 do not share a count");
+        return no("its lattice's cells, boxes and +0x50 do not share a count");
     }
     let points: Vec<[f32; 3]> = (slice(v, slot(0x40), 12)?.as_chunks::<12>().0.iter())
         .map(|p| std::array::from_fn(|a| f32_at(p, 4 * a)))
@@ -530,17 +530,17 @@ fn lattice(v: Bytes, at: usize, bones: usize, vehicle: Option<usize>) -> Result<
         sorted.sort_unstable();
         let distinct = sorted.windows(2).all(|w| w[0] != w[1]);
         if !distinct || corners.iter().any(|i| usize::from(*i) >= vertices) {
-            return refuse("a lattice cell's corners are not 8 distinct vertices");
+            return no("a lattice cell's corners are not 8 distinct vertices");
         }
         let across = raw[c];
         let set = across.iter().filter(|x| **x != NONE).count();
         if u32_at(e, 0x1C) as usize != set {
-            return refuse("a lattice cell's +0x1C does not count its neighbours");
+            return no("a lattice cell's +0x1C does not count its neighbours");
         }
         for (f, x) in across.iter().enumerate() {
             let back = raw.get(usize::from(*x)).map(|n| n[f ^ 1]);
             if *x != NONE && back != Some(c as u16) {
-                return refuse("a lattice cell's neighbour does not name it back");
+                return no("a lattice cell's neighbour does not name it back");
             }
         }
         for k in [0, 1, 2] {
@@ -549,11 +549,11 @@ fn lattice(v: Bytes, at: usize, bones: usize, vehicle: Option<usize>) -> Result<
             let hi = lane.iter().copied().fold(f32::NEG_INFINITY, f32::max);
             let (min, max) = (f32_at(b, 4 * k), f32_at(b, 0x10 + 4 * k));
             if (lo - min).abs() > 1e-4 || (hi - max).abs() > 1e-4 {
-                return refuse("a lattice cell's box is not the extent of its corners");
+                return no("a lattice cell's box is not the extent of its corners");
             }
         }
         if f32_at(b, 0xC) != f32_at(b, 0) || f32_at(b, 0x1C) != f32_at(b, 0x10) {
-            return refuse("a lattice cell's box does not repeat x in its w lanes");
+            return no("a lattice cell's box does not repeat x in its w lanes");
         }
         out.push(LatticeCell {
             corners,
@@ -575,7 +575,7 @@ fn lattice(v: Bytes, at: usize, bones: usize, vehicle: Option<usize>) -> Result<
 fn vehicle_record(v: Bytes, at: usize, counts: [usize; 4]) -> Result<()> {
     let r = v.get("vehicle lattice record", at, 0xD0)?;
     if u32_at(r, 0) != 0x3E9 || u64_at(r, 8) != 0 || r[0x40..].iter().any(|b| *b != 0) {
-        return refuse("its vehicle record at 0xE8 lacks the head and zeros it has");
+        return no("its vehicle record at 0xE8 lacks the head and zeros it has");
     }
     let (units, bones, third) = (
         counted(v, at + 0x10)?,
@@ -583,15 +583,15 @@ fn vehicle_record(v: Bytes, at: usize, counts: [usize; 4]) -> Result<()> {
         counted(v, at + 0x30)?,
     );
     let (Some(units_at), Some(bones_at), Some(_)) = (units.0, bones.0, third.0) else {
-        return refuse("an array of its vehicle record at 0xE8 is null");
+        return no("an array of its vehicle record at 0xE8 is null");
     };
     if bones.1 != counts[0] || third.1 != counts[1] {
-        return refuse("its vehicle record does not count the bones and lattice's +0x08");
+        return no("its vehicle record does not count the bones and lattice's +0x08");
     }
     let head = v.array("vehicle lattice units", units_at, units.1, 16)?;
     v.array("vehicle lattice bones", bones_at, bones.1, 8)?;
     if [0, 4, 8, 12].map(|o| u32_at(head, o) as usize) != counts {
-        return refuse("its vehicle record's first unit does not restate the lattice");
+        return no("its vehicle record's first unit does not restate the lattice");
     }
     Ok(())
 }
@@ -606,7 +606,7 @@ fn wheels(groups: &[FragmentGroup], bones: &[Bone]) -> Result<Vec<Wheel>> {
             continue;
         }
         if group.children.is_empty() {
-            return refuse("a group on a wheel bone holds no child the composite lists");
+            return no("a group on a wheel bone holds no child the composite lists");
         }
         out.push(Wheel {
             group: g as u16,

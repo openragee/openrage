@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use or_io::meta::binary::parse_meta_binary_full;
-use or_io::meta::{Diagnostics, MetaInstance, SchemaLibrary, Value};
+use or_io::meta::{DecodeGaps, MetaInstance, SchemaLibrary, Value};
 use or_maps::layout;
 use or_title::dlc::{ContentXml, DataFileEntry, ListItem, SetupContentType, SetupData};
 use or_title::MountedGame;
@@ -132,7 +132,7 @@ struct Stated {
 fn stated_by(game: &MountedGame, logical: &str) -> Option<Stated> {
     let bytes = game.vfs.open(logical)?;
     let library = SchemaLibrary::default();
-    let (root, _) = parse_meta_binary_full(&library, &bytes, &mut Diagnostics::lenient()).ok()?;
+    let (root, _) = parse_meta_binary_full(&library, &bytes, &mut DecodeGaps::lenient()).ok()?;
     let manifest = Manifest::new(&root)?;
     let mut stated = Stated::default();
     for (_, types) in manifest.imap_dependencies() {
@@ -154,7 +154,7 @@ fn stated_by(game: &MountedGame, logical: &str) -> Option<Stated> {
 fn declares_an_interior(game: &MountedGame, logical: &str) -> Option<bool> {
     let bytes = game.vfs.open(logical)?;
     let library = or_io::meta::default_library();
-    let (root, _) = parse_meta_binary_full(library, &bytes, &mut Diagnostics::lenient()).ok()?;
+    let (root, _) = parse_meta_binary_full(library, &bytes, &mut DecodeGaps::lenient()).ok()?;
     let types = MapTypes::new(&root)?;
     let interior = types.archetypes().any(|a| a.kind() == ArchetypeKind::Mlo);
     Some(interior)

@@ -7,7 +7,7 @@ use or_io::meta::binary::pso::schema::{
 use or_io::meta::binary::rbf::layout::{RbfLayout, RbfStructShape};
 use or_io::meta::binary::synth::{name_hash, pso_layout_for, pso_layout_for_instance};
 use or_io::meta::binary::{parse_meta_binary_full, write_meta_binary};
-use or_io::meta::{BinaryFormat, Diagnostics, MetaInstance, Value};
+use or_io::meta::{BinaryFormat, DecodeGaps, MetaInstance, Value};
 
 fn rbf_layout(shapes: &[(&str, i16)]) -> MetaLayout {
     let mut layout = RbfLayout::default();
@@ -43,7 +43,7 @@ fn rbf_document_built_from_scratch_round_trips() {
     let bytes = write_meta_binary(BinaryFormat::Rbf, Some(&layout), &root).expect("write");
     assert_eq!(&bytes[..4], b"RBF0");
 
-    let mut diags = Diagnostics::lenient();
+    let mut diags = DecodeGaps::lenient();
     let (back, _) = parse_meta_binary_full(support::schema(), &bytes, &mut diags).expect("re-read");
 
     assert!(
@@ -67,7 +67,7 @@ fn rbf_needs_no_layout_at_all() {
     let mut root = MetaInstance::new("CRoot");
     root.set("v", Value::UInt(1));
     let bytes = write_meta_binary(BinaryFormat::Rbf, None, &root).expect("write");
-    let mut diags = Diagnostics::lenient();
+    let mut diags = DecodeGaps::lenient();
     let (back, _) = parse_meta_binary_full(support::schema(), &bytes, &mut diags).expect("re-read");
     assert_eq!(back.get("v"), Some(&Value::UInt(1)));
 }
@@ -245,7 +245,7 @@ fn pso_documents_built_from_scratch_round_trip() {
                 continue;
             }
         };
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let back = match parse_meta_binary_full(lib, &first, &mut diags) {
             Ok((b, _)) => b,
             Err(e) => {

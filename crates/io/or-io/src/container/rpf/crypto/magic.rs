@@ -12,6 +12,7 @@ use flate2::read::DeflateDecoder;
 use std::io::Read;
 
 use crate::error::{IoError, Result};
+use crate::hash::literal_string_hash;
 
 use super::aes;
 use super::dotnet_random::DotNetRandom;
@@ -51,7 +52,7 @@ pub(super) fn unmask_and_inflate(
     magic: &[u8],
     unmask_key: &[u8; PC_AES_KEY_LEN],
 ) -> Result<Vec<u8>> {
-    let seed = jenk_hash_bytes(unmask_key) as i32;
+    let seed = literal_string_hash(unmask_key) as i32;
     let mut rng = DotNetRandom::new(seed);
 
     let dbl = magic.len();
@@ -141,19 +142,6 @@ pub fn decode_magic_file<P: AsRef<Path>>(
         source: e,
     })?;
     decode_magic_blob(&bytes, unmask_key)
-}
-
-pub(super) fn jenk_hash_bytes(data: &[u8]) -> u32 {
-    let mut h: u32 = 0;
-    for b in data {
-        h = h.wrapping_add(*b as u32);
-        h = h.wrapping_add(h << 10);
-        h ^= h >> 6;
-    }
-    h = h.wrapping_add(h << 3);
-    h ^= h >> 11;
-    h = h.wrapping_add(h << 15);
-    h
 }
 
 #[cfg(test)]

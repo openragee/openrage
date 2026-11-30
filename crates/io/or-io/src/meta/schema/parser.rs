@@ -12,6 +12,7 @@ use quick_xml::Reader;
 
 use super::normalize::{convert_datatype_to_friendly_name, normalize_member_name};
 use super::types::*;
+use crate::meta::error::Result;
 
 #[derive(Debug, Clone)]
 pub enum SchemaItem {
@@ -20,7 +21,7 @@ pub enum SchemaItem {
     Skipped,
 }
 
-pub fn parse_psc(bytes: &[u8], source_path: &str) -> Result<Vec<SchemaItem>, String> {
+pub fn parse_psc(bytes: &[u8], source_path: &str) -> Result<Vec<SchemaItem>> {
     let mut reader = Reader::from_reader(bytes);
     let cfg = reader.config_mut();
     cfg.trim_text(true);
@@ -30,10 +31,7 @@ pub fn parse_psc(bytes: &[u8], source_path: &str) -> Result<Vec<SchemaItem>, Str
     let mut buf = Vec::new();
 
     loop {
-        match reader
-            .read_event_into(&mut buf)
-            .map_err(|e| format!("xml: {e}"))?
-        {
+        match reader.read_event_into(&mut buf)? {
             Event::Eof => break,
             Event::Start(e) => match local_name(e.name()).as_str() {
                 "structdef" => {
@@ -83,7 +81,7 @@ fn parse_structdef(
     reader: &mut Reader<&[u8]>,
     attrs: Attributes,
     source_path: &str,
-) -> Result<StructDef, String> {
+) -> Result<StructDef> {
     let mut def = StructDef {
         name: String::new(),
         base: None,
@@ -96,10 +94,7 @@ fn parse_structdef(
 
     let mut buf = Vec::new();
     loop {
-        match reader
-            .read_event_into(&mut buf)
-            .map_err(|e| format!("xml: {e}"))?
-        {
+        match reader.read_event_into(&mut buf)? {
             Event::Eof => break,
             Event::End(e) if local_name(e.name()) == "structdef" => break,
             Event::Start(e) => {
@@ -124,9 +119,9 @@ fn parse_structdef(
     Ok(def)
 }
 
-fn apply_structdef_attrs(def: &mut StructDef, attrs: Attributes) -> Result<(), String> {
+fn apply_structdef_attrs(def: &mut StructDef, attrs: Attributes) -> Result<()> {
     for a in attrs {
-        let a = a.map_err(|e| format!("attr: {e}"))?;
+        let a = a?;
         let key = local_name(a.key);
         let value = decode_value(&a.value);
         match key.as_str() {
@@ -147,7 +142,7 @@ fn parse_enumdef(
     reader: &mut Reader<&[u8]>,
     attrs: Attributes,
     source_path: &str,
-) -> Result<EnumDef, String> {
+) -> Result<EnumDef> {
     let mut def = EnumDef {
         name: String::new(),
         values: Vec::new(),
@@ -158,10 +153,7 @@ fn parse_enumdef(
 
     let mut buf = Vec::new();
     loop {
-        match reader
-            .read_event_into(&mut buf)
-            .map_err(|e| format!("xml: {e}"))?
-        {
+        match reader.read_event_into(&mut buf)? {
             Event::Eof => break,
             Event::End(e) if local_name(e.name()) == "enumdef" => break,
             Event::Empty(e) if local_name(e.name()) == "enumval" => {
@@ -180,14 +172,14 @@ fn parse_enumdef(
     Ok(def)
 }
 
-fn read_enumval(attrs: Attributes) -> Result<EnumValue, String> {
+fn read_enumval(attrs: Attributes) -> Result<EnumValue> {
     let mut ev = EnumValue {
         name: String::new(),
         description: None,
         value: None,
     };
     for a in attrs {
-        let a = a.map_err(|err| format!("attr: {err}"))?;
+        let a = a?;
         let key = local_name(a.key);
         let value = decode_value(&a.value);
         match key.as_str() {
@@ -200,9 +192,9 @@ fn read_enumval(attrs: Attributes) -> Result<EnumValue, String> {
     Ok(ev)
 }
 
-fn apply_enumdef_attrs(def: &mut EnumDef, attrs: Attributes) -> Result<(), String> {
+fn apply_enumdef_attrs(def: &mut EnumDef, attrs: Attributes) -> Result<()> {
     for a in attrs {
-        let a = a.map_err(|e| format!("attr: {e}"))?;
+        let a = a?;
         let key = local_name(a.key);
         let value = decode_value(&a.value);
         match key.as_str() {
@@ -222,13 +214,13 @@ fn parse_field_start(
     reader: &mut Reader<&[u8]>,
     tag: &str,
     attrs: Attributes,
-) -> Result<Option<Field>, String> {
+) -> Result<Option<Field>> {
     match tag {
         "array" => {
             let mut field = unnamed_field(FieldType::Pad(0));
             let mut shape = ArrayAttrs::default();
             for a in attrs {
-                let a = a.map_err(|e| format!("attr: {e}"))?;
+                let a = a?;
                 let key = local_name(a.key);
                 let value = decode_value(&a.value);
                 match key.as_str() {
@@ -250,7 +242,7 @@ fn parse_field_start(
             let mut field = unnamed_field(FieldType::Pad(0));
             let mut shape = MapAttrs::default();
             for a in attrs {
-                let a = a.map_err(|e| format!("attr: {e}"))?;
+                let a = a?;
                 let key = local_name(a.key);
                 let value = decode_value(&a.value);
                 match key.as_str() {
@@ -273,7 +265,7 @@ fn parse_field_start(
     }
 }
 
-fn parse_field_empty(tag: &str, attrs: Attributes) -> Result<Option<Field>, String> {
+fn parse_field_empty(tag: &str, attrs: Attributes) -> Result<Option<Field>> {
     let ty = match tag {
         "bool" => FieldType::Bool,
         "u8" => FieldType::U8,
@@ -396,7 +388,7 @@ impl MapAttrs {
         }
     }
 
-    fn finish(self, reader: &mut Reader<&[u8]>) -> Result<FieldType, String> {
+    fn finish(self, reader: &mut Reader<&[u8]>) -> Result<FieldType> {
         let (first, second) = parse_map_body(reader)?;
         let (key, value) = match self.key {
             Some(spelling) => (map_key_type(&spelling, self.enum_key_type), first),
@@ -448,9 +440,9 @@ fn hash_string_kind(spelling: &str) -> Option<StringKind> {
     })
 }
 
-fn apply_field_attrs(field: &mut Field, attrs: Attributes) -> Result<(), String> {
+fn apply_field_attrs(field: &mut Field, attrs: Attributes) -> Result<()> {
     for a in attrs {
-        let a = a.map_err(|e| format!("attr: {e}"))?;
+        let a = a?;
         let key = local_name(a.key);
         let value = decode_value(&a.value);
         match key.as_str() {
@@ -544,14 +536,11 @@ fn parse_array_kind(kind: &str, size: &str) -> ArrayKind {
     ArrayKind::AtArray
 }
 
-fn parse_array_element(reader: &mut Reader<&[u8]>, end_tag: &str) -> Result<FieldType, String> {
+fn parse_array_element(reader: &mut Reader<&[u8]>, end_tag: &str) -> Result<FieldType> {
     let mut elem: Option<FieldType> = None;
     let mut buf = Vec::new();
     loop {
-        match reader
-            .read_event_into(&mut buf)
-            .map_err(|e| format!("xml: {e}"))?
-        {
+        match reader.read_event_into(&mut buf)? {
             Event::Eof => break,
             Event::End(e) if local_name(e.name()) == end_tag => break,
             // ⚠ An element can itself be an array or a map, and reading it as
@@ -587,15 +576,12 @@ fn parse_array_element(reader: &mut Reader<&[u8]>, end_tag: &str) -> Result<Fiel
     Ok(elem.unwrap_or(FieldType::Unknown("array_elem".to_string())))
 }
 
-fn parse_map_body(reader: &mut Reader<&[u8]>) -> Result<(FieldType, FieldType), String> {
+fn parse_map_body(reader: &mut Reader<&[u8]>) -> Result<(FieldType, FieldType)> {
     let mut key_ty = FieldType::Unknown("map_key".to_string());
     let mut val_ty = FieldType::Unknown("map_value".to_string());
     let mut buf = Vec::new();
     loop {
-        match reader
-            .read_event_into(&mut buf)
-            .map_err(|e| format!("xml: {e}"))?
-        {
+        match reader.read_event_into(&mut buf)? {
             Event::Eof => break,
             Event::End(e) if local_name(e.name()) == "map" => break,
             Event::Start(e) => {
@@ -634,14 +620,11 @@ fn parse_map_body(reader: &mut Reader<&[u8]>) -> Result<(FieldType, FieldType), 
     Ok((key_ty, val_ty))
 }
 
-fn skip_to_close(reader: &mut Reader<&[u8]>, end_tag: &str) -> Result<(), String> {
+fn skip_to_close(reader: &mut Reader<&[u8]>, end_tag: &str) -> Result<()> {
     let mut depth: i32 = 1;
     let mut buf = Vec::new();
     while depth > 0 {
-        match reader
-            .read_event_into(&mut buf)
-            .map_err(|e| format!("xml: {e}"))?
-        {
+        match reader.read_event_into(&mut buf)? {
             Event::Eof => break,
             Event::Start(e) if local_name(e.name()) == end_tag => depth += 1,
             Event::End(e) if local_name(e.name()) == end_tag => depth -= 1,

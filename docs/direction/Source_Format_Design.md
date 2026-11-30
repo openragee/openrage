@@ -265,7 +265,7 @@ Wave P30 of [Workbench_Plan.md](Workbench_Plan.md) adds a fourth thing an edit m
 
 ### The stride a texture states
 
-284 of 284 compressed Legacy textures in the staged `.ytd` files state `mip_stride` as a quarter of their row of blocks, which is the bytes of one row of texels, and the 6 others state their row (`every_shipped_compressed_texture_states_its_stride_per_row_of_texels`, over the sibling corpus at `effa090f`; `markers.ytd`, at an RSC7 version no layout declares, is left out). `GrcTextureFormat::legacy_mip_stride` is that word, and `GrcTexture::set_pixels`, `GrcTexture::from_png` and `or-source` write it.
+284 of 284 compressed Legacy textures in the staged `.ytd` files state `mip_stride` as a quarter of their row of blocks, which is the bytes of one row of texels, and the 6 others state their row (`every_shipped_compressed_texture_states_its_stride_per_row_of_texels`, over the sibling corpus at `effa090f`; `markers.ytd`, at an RSC7 version no layout declares, is left out). `GrcTextureFormat::gen8_mip_stride` is that word, and `GrcTexture::set_pixels`, `GrcTexture::from_png` and `or-source` write it.
 
 ### The normal map convention
 

@@ -11,48 +11,17 @@ use or_io::codec::texture::TextureSource as _;
 use or_io::container::paging::{read_pointer, read_u16_raw as read_u16, FIXED_VIRTUAL_BASE};
 use or_io::container::resource::{ResourceEnvelope, Rsc7, Rsc7Seal};
 use or_io::decl::{Gen8, Gen9, Raw, View};
+use or_io::gta5::drawable::DrawableTarget;
 use or_io::gta5::shaders::fxc::FxcArchive;
 use or_io::gta5::{
-    CharacterCloth, CrClipDictionary, File as _, GtaDrawable, GtaFragType, PgDictionary, PhBound,
-    PhBoundAny, PhBoundComposite, PtxFxList, RmcDrawable,
+    CharacterCloth, CrClipDictionary, CrSkeletonData, File, GtaDrawable, GtaFragType, PgDictionary,
+    PhBound, PhBoundAny, PhBoundComposite, PtxFxList, RmcDrawable,
 };
 
 use crate::convert::{
     active_lods, animation_count, cloth_report, entries_of, fragment_bones, has_models,
 };
 use crate::texture::Listing;
-
-fn get_ypt_files(dir: &Path) -> Vec<std::path::PathBuf> {
-    get_files_by_ext(dir, "ypt")
-}
-
-fn get_ytd_files(dir: &Path) -> Vec<std::path::PathBuf> {
-    get_files_by_ext(dir, "ytd")
-}
-
-fn get_ydr_files(dir: &Path) -> Vec<std::path::PathBuf> {
-    get_files_by_ext(dir, "ydr")
-}
-
-fn get_ydd_files(dir: &Path) -> Vec<std::path::PathBuf> {
-    get_files_by_ext(dir, "ydd")
-}
-
-fn get_ybn_files(dir: &Path) -> Vec<std::path::PathBuf> {
-    get_files_by_ext(dir, "ybn")
-}
-
-fn get_yld_files(dir: &Path) -> Vec<std::path::PathBuf> {
-    get_files_by_ext(dir, "yld")
-}
-
-fn get_yft_files(dir: &Path) -> Vec<std::path::PathBuf> {
-    get_files_by_ext(dir, "yft")
-}
-
-fn get_ycd_files(dir: &Path) -> Vec<std::path::PathBuf> {
-    get_files_by_ext(dir, "ycd")
-}
 
 fn get_files_by_ext(dir: &Path, ext: &str) -> Vec<std::path::PathBuf> {
     if !dir.exists() {
@@ -70,40 +39,8 @@ fn get_files_by_ext(dir: &Path, ext: &str) -> Vec<std::path::PathBuf> {
         .unwrap_or_default()
 }
 
-fn is_ypt_file(path: &Path) -> bool {
-    path.extension().and_then(OsStr::to_str) == Some("ypt")
-}
-
-fn is_ytd_file(path: &Path) -> bool {
-    path.extension().and_then(OsStr::to_str) == Some("ytd")
-}
-
-fn is_ydr_file(path: &Path) -> bool {
-    path.extension().and_then(OsStr::to_str) == Some("ydr")
-}
-
-fn is_ydd_file(path: &Path) -> bool {
-    path.extension().and_then(OsStr::to_str) == Some("ydd")
-}
-
-fn is_yft_file(path: &Path) -> bool {
-    path.extension().and_then(OsStr::to_str) == Some("yft")
-}
-
-fn is_ybn_file(path: &Path) -> bool {
-    path.extension().and_then(OsStr::to_str) == Some("ybn")
-}
-
-fn is_yld_file(path: &Path) -> bool {
-    path.extension().and_then(OsStr::to_str) == Some("yld")
-}
-
-fn is_ycd_file(path: &Path) -> bool {
-    path.extension().and_then(OsStr::to_str) == Some("ycd")
-}
-
-fn is_fxc_file(path: &Path) -> bool {
-    path.extension().and_then(OsStr::to_str) == Some("fxc")
+fn has_ext(path: &Path, ext: &str) -> bool {
+    path.extension().and_then(OsStr::to_str) == Some(ext)
 }
 
 pub(crate) fn truncate_name(name: &str, max_len: usize) -> String {
@@ -114,25 +51,370 @@ pub(crate) fn truncate_name(name: &str, max_len: usize) -> String {
     format!("{keep}...")
 }
 
-fn cmd_stats(dir: &Path) -> Result<(), String> {
-    let ypt_files = get_ypt_files(dir);
-    let ytd_files = get_ytd_files(dir);
-    let ydr_files = get_ydr_files(dir);
-    let ydd_files = get_ydd_files(dir);
-    let yft_files = get_yft_files(dir);
-    let ybn_files = get_ybn_files(dir);
-    let yld_files = get_yld_files(dir);
-    let ycd_files = get_ycd_files(dir);
+fn yes_no(value: bool) -> &'static str {
+    if value {
+        "Yes"
+    } else {
+        "No"
+    }
+}
 
-    if ypt_files.is_empty()
-        && ytd_files.is_empty()
-        && ydr_files.is_empty()
-        && ydd_files.is_empty()
-        && yft_files.is_empty()
-        && ybn_files.is_empty()
-        && yld_files.is_empty()
-        && ycd_files.is_empty()
-    {
+/// What `inspect stats` adds up across a folder.
+#[derive(Default)]
+struct Totals {
+    files: usize,
+    effects: usize,
+    emitters: usize,
+    particles: usize,
+    textures: usize,
+    drawables: usize,
+    bounds: usize,
+    files_with_textures: usize,
+    files_with_drawables: usize,
+    texture_formats: HashMap<String, usize>,
+    texture_sizes: Vec<(u32, u32)>,
+    with_geometry: usize,
+    without_geometry: usize,
+    bound_types: HashMap<String, usize>,
+    cloth: usize,
+    cloth_vertices: u32,
+    cloth_edges: u32,
+    clips: usize,
+    animations: usize,
+}
+
+impl Totals {
+    fn drawable<T: DrawableTarget>(&mut self, drawable: &RmcDrawable<T>) {
+        if has_models(drawable) {
+            self.with_geometry += 1;
+        } else {
+            self.without_geometry += 1;
+        }
+    }
+
+    fn bound(&mut self, bound: &PhBoundAny) {
+        self.bounds += 1;
+        let kind = format!("{:?}", bound_header(bound).r#type);
+        *self.bound_types.entry(kind).or_insert(0) += 1;
+    }
+
+    fn texture(&mut self, format: impl std::fmt::Debug, width: u16, height: u16) {
+        *self
+            .texture_formats
+            .entry(format!("{format:?}"))
+            .or_insert(0) += 1;
+        self.texture_sizes
+            .push((u32::from(width), u32::from(height)));
+    }
+}
+
+/// One format's part of `inspect stats`: a file added to the totals, and the rows printed of it.
+type Stats = fn(&Path, &[u8], &mut Totals) -> Result<Vec<String>, String>;
+
+/// Each extension `inspect stats` reads, in the order it reports them.
+const STATS: [(&str, Stats); 8] = [
+    ("ypt", ypt_stats),
+    ("ytd", ytd_stats),
+    ("ydr", ydr_stats),
+    ("ydd", ydd_stats),
+    ("yft", yft_stats),
+    ("yld", yld_stats),
+    ("ycd", ycd_stats),
+    ("ybn", ybn_stats),
+];
+
+fn ypt_stats(path: &Path, data: &[u8], totals: &mut Totals) -> Result<Vec<String>, String> {
+    if crate::target_of(path, data).is_gen9() {
+        let list = PtxFxList::<Gen9>::from_bytes(data).map_err(|e| e.to_string())?;
+        for t in (list.texture_dict.iter()).flat_map(|d| d.entries.iter().flatten()) {
+            totals.texture(t.pixel_format(), t.width, t.height);
+        }
+        Ok(ypt_rows(&list, totals))
+    } else {
+        let list = PtxFxList::<Gen8>::from_bytes(data).map_err(|e| e.to_string())?;
+        for t in (list.texture_dict.iter()).flat_map(|d| d.entries.iter().flatten()) {
+            totals.texture(t.pixel_format(), t.width, t.height);
+        }
+        Ok(ypt_rows(&list, totals))
+    }
+}
+
+fn ypt_rows<T: DrawableTarget>(list: &PtxFxList<T>, totals: &mut Totals) -> Vec<String> {
+    let effects: Vec<_> = (list.effect_rule_dict.iter())
+        .flat_map(|d| d.entries.iter().flatten())
+        .collect();
+
+    let mut emitters_from_effects = 0;
+    let mut particles_from_effects = 0;
+    for effect in &effects {
+        for em in effect.timeline.events.iter().flatten() {
+            emitters_from_effects += 1;
+            if !em.particle_rule_name.is_empty() {
+                particles_from_effects += 1;
+            }
+        }
+    }
+
+    let emitter_dict = (list.emitter_rule_dict.as_ref()).map_or(0, |d| d.entries.len());
+    let particle_dict = (list.particle_rule_dict.as_ref()).map_or(0, |d| d.entries.len());
+    let emitters = emitter_dict.max(emitters_from_effects);
+    let particles = particle_dict.max(particles_from_effects);
+
+    totals.effects += effects.len();
+    totals.emitters += emitters;
+    totals.particles += particles;
+
+    let textures = list.texture_dict.as_ref().map_or(0, |d| d.entries.len());
+    if list.texture_dict.is_some() {
+        totals.files_with_textures += 1;
+        totals.textures += textures;
+    }
+
+    let drawables = list.model_dict.as_ref().map_or(0, |d| d.entries.len());
+    if let Some(dict) = list.model_dict.as_deref() {
+        totals.files_with_drawables += 1;
+        totals.drawables += drawables;
+        for drawable in dict.entries.iter().flatten() {
+            totals.drawable(drawable);
+        }
+    }
+
+    let mut rows = vec![
+        format!("│  Effects: {}", effects.len()),
+        format!(
+            "│  Emitters: {} (dict: {}, from effects: {})",
+            emitters, emitter_dict, emitters_from_effects
+        ),
+        format!(
+            "│  Particles: {} (dict: {}, from effects: {})",
+            particles, particle_dict, particles_from_effects
+        ),
+    ];
+    if textures > 0 || drawables > 0 {
+        rows.push(format!(
+            "│  Textures: {}, Drawables: {}",
+            textures, drawables
+        ));
+    }
+    rows
+}
+
+fn ytd_stats(path: &Path, data: &[u8], totals: &mut Totals) -> Result<Vec<String>, String> {
+    let dict = Listing::from_bytes(path, data).map_err(|e| e.to_string())?;
+    let textures = dict.textures();
+
+    totals.files_with_textures += 1;
+    totals.textures += textures.len();
+    for texture in &textures {
+        totals.texture(texture.pixels.pixel_format(), texture.width, texture.height);
+    }
+
+    Ok(vec![format!("│  Textures: {}", textures.len())])
+}
+
+fn ydr_stats(path: &Path, data: &[u8], totals: &mut Totals) -> Result<Vec<String>, String> {
+    let failed = |e: or_io::Error| e.to_string();
+    Ok(if crate::target_of(path, data).is_gen9() {
+        ydr_rows(
+            &GtaDrawable::<Gen9>::from_bytes(data).map_err(failed)?,
+            totals,
+        )
+    } else {
+        ydr_rows(
+            &GtaDrawable::<Gen8>::from_bytes(data).map_err(failed)?,
+            totals,
+        )
+    })
+}
+
+fn ydr_rows<T: DrawableTarget>(drawable: &GtaDrawable<T>, totals: &mut Totals) -> Vec<String> {
+    totals.files_with_drawables += 1;
+    totals.drawables += 1;
+    totals.drawable(drawable);
+    if let Some(bound) = drawable.bound.as_deref() {
+        totals.bound(bound);
+    }
+
+    let mut rows = vec![format!(
+        "│  LODs: {}, Geometry: {}, Skeleton: {}",
+        active_lods(drawable),
+        yes_no(has_models(drawable)),
+        yes_no(drawable.skeleton.is_some()),
+    )];
+    if !drawable.lights.is_empty() {
+        rows.push(format!("│  Lights: {}", drawable.lights.len()));
+    }
+    if let Some(bound) = drawable.bound.as_deref() {
+        rows.push(format!("│  Bound: {:?}", bound_header(bound).r#type));
+    }
+    rows
+}
+
+fn ydd_stats(path: &Path, data: &[u8], totals: &mut Totals) -> Result<Vec<String>, String> {
+    let failed = |e: or_io::Error| e.to_string();
+    Ok(if crate::target_of(path, data).is_gen9() {
+        ydd_rows(
+            &PgDictionary::<GtaDrawable<Gen9>>::from_bytes(data).map_err(failed)?,
+            totals,
+        )
+    } else {
+        ydd_rows(
+            &PgDictionary::<GtaDrawable<Gen8>>::from_bytes(data).map_err(failed)?,
+            totals,
+        )
+    })
+}
+
+fn ydd_rows<T: DrawableTarget>(
+    dict: &PgDictionary<GtaDrawable<T>>,
+    totals: &mut Totals,
+) -> Vec<String> {
+    let count = entries_of(dict).count();
+    if count > 0 {
+        totals.files_with_drawables += 1;
+    }
+    totals.drawables += count;
+    for (_, drawable) in entries_of(dict) {
+        totals.drawable(drawable);
+        if let Some(bound) = drawable.bound.as_deref() {
+            totals.bound(bound);
+        }
+    }
+
+    let mut rows = vec![format!("│  Drawables: {}", count)];
+    for (hash, drawable) in entries_of(dict) {
+        rows.push(format!(
+            "│    {:#010X} {:<32} LODs: {}, Geometry: {}, Skeleton: {}",
+            hash,
+            truncate_name(&drawable.name, 32),
+            active_lods(drawable),
+            yes_no(has_models(drawable)),
+            yes_no(drawable.skeleton.is_some()),
+        ));
+    }
+    rows
+}
+
+fn yft_stats(path: &Path, data: &[u8], totals: &mut Totals) -> Result<Vec<String>, String> {
+    let failed = |e: or_io::Error| e.to_string();
+    Ok(if crate::target_of(path, data).is_gen9() {
+        yft_rows(
+            &GtaFragType::<Gen9>::from_bytes(data).map_err(failed)?,
+            totals,
+        )
+    } else {
+        yft_rows(
+            &GtaFragType::<Gen8>::from_bytes(data).map_err(failed)?,
+            totals,
+        )
+    })
+}
+
+fn yft_rows<T: DrawableTarget>(frag: &GtaFragType<T>, totals: &mut Totals) -> Vec<String> {
+    let drawables = frag.drawables();
+    if !drawables.is_empty() {
+        totals.files_with_drawables += 1;
+    }
+    totals.drawables += drawables.len();
+    for drawable in &drawables {
+        totals.drawable(drawable);
+        if let Some(bound) = drawable.bound.as_deref() {
+            totals.bound(bound);
+        }
+    }
+    if let Some(group) = frag.physics_lod_group.as_deref() {
+        for lod in group.lods() {
+            if let Some(bound) = lod.composite_bounds.as_deref() {
+                totals.bound(bound);
+            }
+        }
+    }
+
+    vec![format!(
+        "│  Name: {}, Drawables: {}, Bones: {}, Physics children: {}, Lights: {}",
+        truncate_name(&frag.tune_name, 32),
+        drawables.len(),
+        fragment_bones(frag),
+        frag.child_count(),
+        frag.lights.len(),
+    )]
+}
+
+fn yld_stats(_path: &Path, data: &[u8], totals: &mut Totals) -> Result<Vec<String>, String> {
+    let report = cloth_report(data)?;
+
+    totals.cloth += report.entry_count;
+    totals.cloth_vertices += report.total_vertices();
+    totals.cloth_edges += report.total_edges();
+
+    let mut rows = vec![format!("│  Cloth entries: {}", report.entry_count)];
+    for entry in &report.entries {
+        rows.push(format!(
+            "│    {:#010X} {:<24} LODs: {:?}, Verts: {}, Edges: {}, Pinned: {}",
+            entry.name_hash,
+            truncate_name(&entry.name, 24),
+            entry.populated_lods,
+            entry.vertex_count,
+            entry.edge_count,
+            entry.pinned_vertex_count,
+        ));
+    }
+    for warning in report.diagnostics.messages() {
+        rows.push(format!("│  WARN: {warning}"));
+    }
+    Ok(rows)
+}
+
+fn ycd_stats(_path: &Path, data: &[u8], totals: &mut Totals) -> Result<Vec<String>, String> {
+    let dict = CrClipDictionary::from_bytes(data).map_err(|e| e.to_string())?;
+    let clips: Vec<_> = or_anim::clip::clips(&dict).collect();
+
+    totals.clips += clips.len();
+    totals.animations += animation_count(&dict);
+
+    let mut rows = vec![format!(
+        "│  Clips: {}, Animations: {}, Hash buckets: {}",
+        clips.len(),
+        animation_count(&dict),
+        dict.clips.hash.len()
+    )];
+    for (key, clip) in clips.iter().take(12) {
+        let animation = or_anim::clip::primary(&dict, clip);
+        rows.push(format!(
+            "│    {:#010X} {:<28} {:>6.2}s, {} frames, {} bones",
+            key,
+            truncate_name(&or_anim::clip::header(clip).name.data, 28),
+            or_anim::clip::duration(clip),
+            animation.map_or(0, |a| a.num_frames),
+            animation.map_or(0, |a| or_anim::clip::bone_ids(a).len()),
+        ));
+    }
+    if clips.len() > 12 {
+        rows.push(format!("│    ... and {} more", clips.len() - 12));
+    }
+    Ok(rows)
+}
+
+fn ybn_stats(_path: &Path, data: &[u8], totals: &mut Totals) -> Result<Vec<String>, String> {
+    let bound = PhBoundAny::from_bytes(data).map_err(|e| e.to_string())?;
+    totals.bound(&bound);
+
+    let mut rows = vec![format!("│  Bound type: {:?}", bound_header(&bound).r#type)];
+    if let PhBoundAny::PhBoundComposite(c) = &bound {
+        rows.push(format!("│  Children: {}", c.bounds.len()));
+    }
+    if let Some(g) = bound_geometry(&bound) {
+        rows.push(format!("│  Vertices: {}", g.compressed_vertices.len()));
+        rows.push(format!("│  Polygons: {}", g.polygons.len()));
+    }
+    Ok(rows)
+}
+
+fn cmd_stats(dir: &Path) -> Result<(), String> {
+    let found: Vec<(Stats, Vec<std::path::PathBuf>)> = (STATS.iter())
+        .map(|&(ext, stats)| (stats, get_files_by_ext(dir, ext)))
+        .collect();
+    if found.iter().all(|(_, files)| files.is_empty()) {
         return Err(format!("No resource files found in {}", dir.display()));
     }
 
@@ -140,468 +422,31 @@ fn cmd_stats(dir: &Path) -> Result<(), String> {
     println!("║              EXTRACTION STATISTICS REPORT                        ║");
     println!("╚══════════════════════════════════════════════════════════════════╝\n");
 
-    let mut total_files = 0;
-    let mut total_effects = 0;
-    let mut total_emitters = 0;
-    let mut total_particles = 0;
-    let mut total_textures = 0;
-    let mut total_drawables = 0;
-    let mut total_bounds = 0;
-    let mut files_with_textures = 0;
-    let mut files_with_drawables = 0;
+    let mut totals = Totals::default();
+    for (stats, files) in &found {
+        for path in files {
+            let filename = path.file_name().unwrap_or_default().to_string_lossy();
+            totals.files += 1;
 
-    let mut texture_formats: HashMap<String, usize> = HashMap::new();
-    let mut texture_sizes: Vec<(u32, u32)> = Vec::new();
-
-    let mut drawables_with_geometry = 0;
-    let mut drawables_without_geometry = 0;
-
-    let mut bound_types: HashMap<String, usize> = HashMap::new();
-
-    for fixture_path in &ypt_files {
-        let filename = fixture_path.file_name().unwrap().to_string_lossy();
-        total_files += 1;
-
-        let data = match fs::read(fixture_path) {
-            Ok(d) => d,
-            Err(e) => {
-                warn!("{}: Failed to read: {}", filename, e);
-                continue;
-            }
-        };
-
-        let list = match PtxFxList::<Gen8>::from_bytes(&data) {
-            Ok(l) => l,
-            Err(e) => {
-                warn!("{}: Failed to parse: {}", filename, e);
-                continue;
-            }
-        };
-        let effects: Vec<_> = (list.effect_rule_dict.iter())
-            .flat_map(|d| d.entries.iter().flatten())
-            .collect();
-
-        let effect_count = effects.len();
-
-        let mut emitter_count_from_effects = 0;
-        let mut particle_count_from_effects = 0;
-        for effect in &effects {
-            for em in effect.timeline.events.iter().flatten() {
-                emitter_count_from_effects += 1;
-                if !em.particle_rule_name.is_empty() {
-                    particle_count_from_effects += 1;
+            let data = match fs::read(path) {
+                Ok(d) => d,
+                Err(e) => {
+                    warn!("{}: Failed to read: {}", filename, e);
+                    continue;
                 }
-            }
-        }
+            };
 
-        let emitter_dict_count = list
-            .emitter_rule_dict
-            .as_ref()
-            .map_or(0, |d| d.entries.len());
-        let particle_dict_count = list
-            .particle_rule_dict
-            .as_ref()
-            .map_or(0, |d| d.entries.len());
-
-        let emitter_count = emitter_dict_count.max(emitter_count_from_effects);
-        let particle_count = particle_dict_count.max(particle_count_from_effects);
-
-        total_effects += effect_count;
-        total_emitters += emitter_count;
-        total_particles += particle_count;
-
-        let texture_count = if let Some(dict) = list.texture_dict.as_deref() {
-            files_with_textures += 1;
-            let count = dict.entries.len();
-            total_textures += count;
-
-            for texture in dict.entries.iter().flatten() {
-                let format_name = format!("{:?}", texture.pixel_format());
-                *texture_formats.entry(format_name).or_insert(0) += 1;
-                texture_sizes.push((texture.width as u32, texture.height as u32));
-            }
-
-            count
-        } else {
-            0
-        };
-
-        let drawable_count = if let Some(dict) = list.model_dict.as_deref() {
-            files_with_drawables += 1;
-            let count = dict.entries.len();
-            total_drawables += count;
-
-            for drawable in dict.entries.iter().flatten() {
-                if has_models(drawable) {
-                    drawables_with_geometry += 1;
-                } else {
-                    drawables_without_geometry += 1;
+            match stats(path, &data, &mut totals) {
+                Ok(rows) => {
+                    println!("┌─ {} ({:.1} KB)", filename, data.len() as f64 / 1024.0);
+                    for row in rows {
+                        println!("{row}");
+                    }
+                    println!("└────────────────────────────────────────");
                 }
-            }
-
-            count
-        } else {
-            0
-        };
-
-        println!("┌─ {} ({:.1} KB)", filename, data.len() as f64 / 1024.0);
-        println!("│  Effects: {}", effect_count);
-        println!(
-            "│  Emitters: {} (dict: {}, from effects: {})",
-            emitter_count, emitter_dict_count, emitter_count_from_effects
-        );
-        println!(
-            "│  Particles: {} (dict: {}, from effects: {})",
-            particle_count, particle_dict_count, particle_count_from_effects
-        );
-        if texture_count > 0 || drawable_count > 0 {
-            println!(
-                "│  Textures: {}, Drawables: {}",
-                texture_count, drawable_count
-            );
-        }
-        println!("└────────────────────────────────────────");
-    }
-
-    for fixture_path in &ytd_files {
-        let filename = fixture_path.file_name().unwrap().to_string_lossy();
-        total_files += 1;
-
-        let data = match fs::read(fixture_path) {
-            Ok(d) => d,
-            Err(e) => {
-                warn!("{}: Failed to read: {}", filename, e);
-                continue;
-            }
-        };
-
-        let dict = match Listing::from_bytes(fixture_path, &data) {
-            Ok(d) => d,
-            Err(e) => {
-                warn!("{}: Failed to parse: {}", filename, e);
-                continue;
-            }
-        };
-        let textures = dict.textures();
-
-        files_with_textures += 1;
-        let count = textures.len();
-        total_textures += count;
-
-        for texture in &textures {
-            let format_name = format!("{:?}", texture.pixels.pixel_format());
-            *texture_formats.entry(format_name).or_insert(0) += 1;
-            texture_sizes.push((texture.width as u32, texture.height as u32));
-        }
-
-        println!("┌─ {} ({:.1} KB)", filename, data.len() as f64 / 1024.0);
-        println!("│  Textures: {}", count);
-        println!("└────────────────────────────────────────");
-    }
-
-    for fixture_path in &ydr_files {
-        let filename = fixture_path.file_name().unwrap().to_string_lossy();
-        total_files += 1;
-
-        let data = match fs::read(fixture_path) {
-            Ok(d) => d,
-            Err(e) => {
-                warn!("{}: Failed to read: {}", filename, e);
-                continue;
-            }
-        };
-
-        let drawable = match GtaDrawable::<Gen8>::from_bytes(&data) {
-            Ok(d) => d,
-            Err(e) => {
-                warn!("{}: Failed to parse: {}", filename, e);
-                continue;
-            }
-        };
-
-        files_with_drawables += 1;
-        total_drawables += 1;
-
-        if has_models(&drawable) {
-            drawables_with_geometry += 1;
-        } else {
-            drawables_without_geometry += 1;
-        }
-
-        if let Some(bound) = drawable.bound.as_deref() {
-            total_bounds += 1;
-            let bt = format!("{:?}", bound_header(bound).r#type);
-            *bound_types.entry(bt).or_insert(0) += 1;
-        }
-
-        println!("┌─ {} ({:.1} KB)", filename, data.len() as f64 / 1024.0);
-        println!(
-            "│  LODs: {}, Geometry: {}, Skeleton: {}",
-            active_lods(&drawable),
-            if has_models(&drawable) { "Yes" } else { "No" },
-            if drawable.skeleton.is_some() {
-                "Yes"
-            } else {
-                "No"
-            },
-        );
-        if !drawable.lights.is_empty() {
-            println!("│  Lights: {}", drawable.lights.len());
-        }
-        if let Some(bound) = drawable.bound.as_deref() {
-            println!("│  Bound: {:?}", bound_header(bound).r#type);
-        }
-        println!("└────────────────────────────────────────");
-    }
-
-    for fixture_path in &ydd_files {
-        let filename = fixture_path.file_name().unwrap().to_string_lossy();
-        total_files += 1;
-
-        let data = match fs::read(fixture_path) {
-            Ok(d) => d,
-            Err(e) => {
-                warn!("{}: Failed to read: {}", filename, e);
-                continue;
-            }
-        };
-
-        let dict = match PgDictionary::<GtaDrawable>::from_bytes(&data) {
-            Ok(d) => d,
-            Err(e) => {
-                warn!("{}: Failed to parse: {}", filename, e);
-                continue;
-            }
-        };
-
-        let count = entries_of(&dict).count();
-        if count > 0 {
-            files_with_drawables += 1;
-        }
-        total_drawables += count;
-
-        for (_, drawable) in entries_of(&dict) {
-            if has_models(drawable) {
-                drawables_with_geometry += 1;
-            } else {
-                drawables_without_geometry += 1;
-            }
-            if let Some(bound) = drawable.bound.as_deref() {
-                total_bounds += 1;
-                let bt = format!("{:?}", bound_header(bound).r#type);
-                *bound_types.entry(bt).or_insert(0) += 1;
+                Err(e) => warn!("{}: Failed to parse: {}", filename, e),
             }
         }
-
-        println!("┌─ {} ({:.1} KB)", filename, data.len() as f64 / 1024.0);
-        println!("│  Drawables: {}", count);
-        for (hash, drawable) in entries_of(&dict) {
-            println!(
-                "│    {:#010X} {:<32} LODs: {}, Geometry: {}, Skeleton: {}",
-                hash,
-                truncate_name(&drawable.name, 32),
-                active_lods(drawable),
-                if has_models(drawable) { "Yes" } else { "No" },
-                if drawable.skeleton.is_some() {
-                    "Yes"
-                } else {
-                    "No"
-                },
-            );
-        }
-        println!("└────────────────────────────────────────");
-    }
-
-    for fixture_path in &yft_files {
-        let filename = fixture_path.file_name().unwrap().to_string_lossy();
-        total_files += 1;
-
-        let data = match fs::read(fixture_path) {
-            Ok(d) => d,
-            Err(e) => {
-                warn!("{}: Failed to read: {}", filename, e);
-                continue;
-            }
-        };
-
-        let frag = match GtaFragType::<Gen8>::from_bytes(&data) {
-            Ok(f) => f,
-            Err(e) => {
-                warn!("{}: Failed to parse: {}", filename, e);
-                continue;
-            }
-        };
-
-        let fragment_drawables = frag.drawables();
-        if !fragment_drawables.is_empty() {
-            files_with_drawables += 1;
-        }
-        total_drawables += fragment_drawables.len();
-        for drawable in &fragment_drawables {
-            if has_models(drawable) {
-                drawables_with_geometry += 1;
-            } else {
-                drawables_without_geometry += 1;
-            }
-            if let Some(bound) = drawable.bound.as_deref() {
-                total_bounds += 1;
-                let bt = format!("{:?}", bound_header(bound).r#type);
-                *bound_types.entry(bt).or_insert(0) += 1;
-            }
-        }
-        if let Some(group) = frag.physics_lod_group.as_deref() {
-            for lod in group.lods() {
-                if let Some(bound) = lod.composite_bounds.as_deref() {
-                    total_bounds += 1;
-                    let bt = format!("{:?}", bound_header(bound).r#type);
-                    *bound_types.entry(bt).or_insert(0) += 1;
-                }
-            }
-        }
-
-        println!("┌─ {} ({:.1} KB)", filename, data.len() as f64 / 1024.0);
-        println!(
-            "│  Name: {}, Drawables: {}, Bones: {}, Physics children: {}, Lights: {}",
-            truncate_name(&frag.tune_name, 32),
-            fragment_drawables.len(),
-            fragment_bones(&frag),
-            frag.child_count(),
-            frag.lights.len(),
-        );
-        println!("└────────────────────────────────────────");
-    }
-
-    let mut total_cloth = 0usize;
-    let mut total_cloth_vertices = 0u32;
-    let mut total_cloth_edges = 0u32;
-    for fixture_path in &yld_files {
-        let filename = fixture_path.file_name().unwrap().to_string_lossy();
-        total_files += 1;
-
-        let data = match fs::read(fixture_path) {
-            Ok(d) => d,
-            Err(e) => {
-                warn!("{}: Failed to read: {}", filename, e);
-                continue;
-            }
-        };
-
-        let report = match cloth_report(&data) {
-            Ok(r) => r,
-            Err(e) => {
-                warn!("{}: Failed to parse: {}", filename, e);
-                continue;
-            }
-        };
-
-        total_cloth += report.entry_count;
-        total_cloth_vertices += report.total_vertices();
-        total_cloth_edges += report.total_edges();
-
-        println!("┌─ {} ({:.1} KB)", filename, data.len() as f64 / 1024.0);
-        println!("│  Cloth entries: {}", report.entry_count);
-        for entry in &report.entries {
-            println!(
-                "│    {:#010X} {:<24} LODs: {:?}, Verts: {}, Edges: {}, Pinned: {}",
-                entry.name_hash,
-                truncate_name(&entry.name, 24),
-                entry.populated_lods,
-                entry.vertex_count,
-                entry.edge_count,
-                entry.pinned_vertex_count,
-            );
-        }
-        for warning in report.diagnostics.messages() {
-            println!("│  WARN: {warning}");
-        }
-        println!("└────────────────────────────────────────");
-    }
-
-    let mut total_clips = 0usize;
-    let mut total_animations = 0usize;
-    for fixture_path in &ycd_files {
-        let filename = fixture_path.file_name().unwrap().to_string_lossy();
-        total_files += 1;
-
-        let data = match fs::read(fixture_path) {
-            Ok(d) => d,
-            Err(e) => {
-                warn!("{}: Failed to read: {}", filename, e);
-                continue;
-            }
-        };
-
-        let dict = match CrClipDictionary::from_bytes(&data) {
-            Ok(d) => d,
-            Err(e) => {
-                warn!("{}: Failed to parse: {}", filename, e);
-                continue;
-            }
-        };
-        let clips: Vec<_> = or_anim::clip::clips(&dict).collect();
-
-        total_clips += clips.len();
-        total_animations += animation_count(&dict);
-
-        println!("┌─ {} ({:.1} KB)", filename, data.len() as f64 / 1024.0);
-        println!(
-            "│  Clips: {}, Animations: {}, Hash buckets: {}",
-            clips.len(),
-            animation_count(&dict),
-            dict.clips.hash.len()
-        );
-        for (key, clip) in clips.iter().take(12) {
-            let animation = or_anim::clip::primary(&dict, clip);
-            println!(
-                "│    {:#010X} {:<28} {:>6.2}s, {} frames, {} bones",
-                key,
-                truncate_name(&or_anim::clip::header(clip).name.data, 28),
-                or_anim::clip::duration(clip),
-                animation.map_or(0, |a| a.num_frames),
-                animation.map_or(0, |a| or_anim::clip::bone_ids(a).len()),
-            );
-        }
-        if clips.len() > 12 {
-            println!("│    ... and {} more", clips.len() - 12);
-        }
-        println!("└────────────────────────────────────────");
-    }
-
-    for fixture_path in &ybn_files {
-        let filename = fixture_path.file_name().unwrap().to_string_lossy();
-        total_files += 1;
-
-        let data = match fs::read(fixture_path) {
-            Ok(d) => d,
-            Err(e) => {
-                warn!("{}: Failed to read: {}", filename, e);
-                continue;
-            }
-        };
-
-        let bound = match PhBoundAny::from_bytes(&data) {
-            Ok(b) => b,
-            Err(e) => {
-                warn!("{}: Failed to parse: {}", filename, e);
-                continue;
-            }
-        };
-        let kind = bound_header(&bound).r#type;
-
-        total_bounds += 1;
-        let bt = format!("{:?}", kind);
-        *bound_types.entry(bt).or_insert(0) += 1;
-
-        println!("┌─ {} ({:.1} KB)", filename, data.len() as f64 / 1024.0);
-        println!("│  Bound type: {:?}", kind);
-        if let PhBoundAny::PhBoundComposite(c) = &bound {
-            println!("│  Children: {}", c.bounds.len());
-        }
-        if let Some(g) = bound_geometry(&bound) {
-            println!("│  Vertices: {}", g.compressed_vertices.len());
-            println!("│  Polygons: {}", g.polygons.len());
-        }
-        println!("└────────────────────────────────────────");
     }
 
     println!("\n╔══════════════════════════════════════════════════════════════════╗");
@@ -609,68 +454,68 @@ fn cmd_stats(dir: &Path) -> Result<(), String> {
     println!("╠══════════════════════════════════════════════════════════════════╣");
     println!(
         "║  Files Processed:        {:>6}                                  ║",
-        total_files
+        totals.files
     );
     println!("║  ─────────────────────────────────────────────────────────────── ║");
     println!(
         "║  Total Effects:          {:>6}                                  ║",
-        total_effects
+        totals.effects
     );
     println!(
         "║  Total Emitters:         {:>6}                                  ║",
-        total_emitters
+        totals.emitters
     );
     println!(
         "║  Total Particles:        {:>6}                                  ║",
-        total_particles
+        totals.particles
     );
     println!("║  ─────────────────────────────────────────────────────────────── ║");
     println!(
         "║  Total Textures:         {:>6}  (in {} files)                   ║",
-        total_textures, files_with_textures
+        totals.textures, totals.files_with_textures
     );
     println!(
         "║  Total Drawables:        {:>6}  (in {} files)                   ║",
-        total_drawables, files_with_drawables
+        totals.drawables, totals.files_with_drawables
     );
     println!(
         "║  Total Bounds:           {:>6}                                  ║",
-        total_bounds
+        totals.bounds
     );
-    if total_cloth > 0 {
+    if totals.cloth > 0 {
         println!("║  ─────────────────────────────────────────────────────────────── ║");
         println!(
             "║  Total Cloth:            {:>6}                                  ║",
-            total_cloth
+            totals.cloth
         );
         println!(
             "║  Cloth Vertices:         {:>6}                                  ║",
-            total_cloth_vertices
+            totals.cloth_vertices
         );
         println!(
             "║  Cloth Constraints:      {:>6}                                  ║",
-            total_cloth_edges
+            totals.cloth_edges
         );
     }
-    if total_clips > 0 {
+    if totals.clips > 0 {
         println!("║  ─────────────────────────────────────────────────────────────── ║");
         println!(
             "║  Total Clips:            {:>6}                                  ║",
-            total_clips
+            totals.clips
         );
         println!(
             "║  Total Animations:       {:>6}                                  ║",
-            total_animations
+            totals.animations
         );
     }
     println!("╚══════════════════════════════════════════════════════════════════╝");
 
-    if !texture_formats.is_empty() {
+    if !totals.texture_formats.is_empty() {
         println!("\n┌─ TEXTURE FORMAT DISTRIBUTION ─────────────────────────────────────┐");
-        let mut formats: Vec<_> = texture_formats.iter().collect();
+        let mut formats: Vec<_> = totals.texture_formats.iter().collect();
         formats.sort_by(|a, b| b.1.cmp(a.1));
         for (format, count) in formats {
-            let percentage = (*count as f64 / total_textures as f64) * 100.0;
+            let percentage = (*count as f64 / totals.textures as f64) * 100.0;
             println!(
                 "│  {:20} {:>5} ({:>5.1}%)                          │",
                 format, count, percentage
@@ -679,9 +524,9 @@ fn cmd_stats(dir: &Path) -> Result<(), String> {
         println!("└───────────────────────────────────────────────────────────────────┘");
     }
 
-    if !texture_sizes.is_empty() {
+    if !totals.texture_sizes.is_empty() {
         let mut size_counts: HashMap<(u32, u32), usize> = HashMap::new();
-        for size in &texture_sizes {
+        for size in &totals.texture_sizes {
             *size_counts.entry(*size).or_insert(0) += 1;
         }
         let mut sizes: Vec<_> = size_counts.iter().collect();
@@ -700,27 +545,27 @@ fn cmd_stats(dir: &Path) -> Result<(), String> {
         println!("└───────────────────────────────────────────────────────────────────┘");
     }
 
-    if total_drawables > 0 {
+    if totals.drawables > 0 {
         println!("\n┌─ DRAWABLE GEOMETRY STATUS ────────────────────────────────────────┐");
         println!(
             "│  With geometry:    {:>5} ({:>5.1}%)                               │",
-            drawables_with_geometry,
-            (drawables_with_geometry as f64 / total_drawables as f64) * 100.0
+            totals.with_geometry,
+            (totals.with_geometry as f64 / totals.drawables as f64) * 100.0
         );
         println!(
             "│  Without geometry: {:>5} ({:>5.1}%)                               │",
-            drawables_without_geometry,
-            (drawables_without_geometry as f64 / total_drawables as f64) * 100.0
+            totals.without_geometry,
+            (totals.without_geometry as f64 / totals.drawables as f64) * 100.0
         );
         println!("└───────────────────────────────────────────────────────────────────┘");
     }
 
-    if !bound_types.is_empty() {
+    if !totals.bound_types.is_empty() {
         println!("\n┌─ BOUND TYPE DISTRIBUTION ─────────────────────────────────────────┐");
-        let mut types: Vec<_> = bound_types.iter().collect();
+        let mut types: Vec<_> = totals.bound_types.iter().collect();
         types.sort_by(|a, b| b.1.cmp(a.1));
         for (bt, count) in types {
-            let percentage = (*count as f64 / total_bounds as f64) * 100.0;
+            let percentage = (*count as f64 / totals.bounds as f64) * 100.0;
             println!(
                 "│  {:20} {:>5} ({:>5.1}%)                          │",
                 bt, count, percentage
@@ -740,7 +585,7 @@ fn cmd_textures(path: &Path) -> Result<(), String> {
 
     let mut all_textures: Vec<(String, u16, u16, String, usize)> = Vec::new();
 
-    if is_ypt_file(path) {
+    if has_ext(path, "ypt") {
         let failed = |e: or_io::Error| format!("Failed to parse YPT: {}", e);
         let found = if crate::target_of(path, &data).is_gen9() {
             PtxFxList::<Gen9>::from_bytes(&data)
@@ -781,7 +626,7 @@ fn cmd_textures(path: &Path) -> Result<(), String> {
             println!("No texture dictionary found in YPT file.");
             return Ok(());
         }
-    } else if is_ytd_file(path) {
+    } else if has_ext(path, "ytd") {
         let dict = Listing::from_bytes(path, &data)
             .map_err(|e| format!("Failed to parse textures: {}", e))?;
 
@@ -812,7 +657,7 @@ fn cmd_textures(path: &Path) -> Result<(), String> {
     println!("{:─<82}", "");
 
     for (name, w, h, format, data_size) in &all_textures {
-        let display_name = if name.len() > 38 { &name[..38] } else { name };
+        let display_name: String = name.chars().take(38).collect();
         println!(
             "{:<40} {:>6} {:>6} {:>12} {:>12}",
             display_name,
@@ -831,8 +676,8 @@ fn cmd_textures(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// A Legacy drawable's name, whether it holds a model, which levels do (as H,M,L,V), and how many models.
-fn drawable_info(drawable: &RmcDrawable<Gen8>) -> (String, bool, String, u32) {
+/// A drawable's name, whether it holds a model, which levels do (as H,M,L,V), and how many models.
+fn drawable_info<T: DrawableTarget>(drawable: &RmcDrawable<T>) -> (String, bool, String, u32) {
     let levels = (["H", "M", "L", "V"].iter().zip(&drawable.lod_group.lods))
         .filter(|(_, lod)| !lod.models.is_empty())
         .map(|(abbr, _)| *abbr)
@@ -858,61 +703,15 @@ fn cmd_drawables(path: &Path) -> Result<(), String> {
 
     println!("\n=== ALL DRAWABLES IN {} ===\n", path.display());
 
-    let mut all_drawables: Vec<(String, bool, String, u32)> = Vec::new();
-
-    if is_ypt_file(path) {
-        let list = PtxFxList::<Gen8>::from_bytes(&data)
-            .map_err(|e| format!("Failed to parse YPT: {}", e))?;
-
-        if let Some(dict) = list.model_dict.as_deref() {
-            // A model's name, where its drawable carries none, is the one a particle rule draws it by.
-            let rule_names: HashMap<u32, &str> = (list.particle_rule_dict.iter())
-                .flat_map(|d| d.entries.iter().flatten())
-                .flat_map(|rule| rule.drawables.iter())
-                .map(|d| (d.hash_name.get(), d.name.as_str()))
-                .collect();
-            for (hash, drawable) in dict.codes.iter().zip(&dict.entries) {
-                let Some(drawable) = drawable else { continue };
-                let mut info = drawable_info(drawable);
-                if info.0.is_empty() {
-                    info.0 = match rule_names.get(hash) {
-                        Some(name) if !name.is_empty() => name.to_string(),
-                        _ => format!("model #{:08X}", hash),
-                    };
-                }
-                all_drawables.push(info);
-            }
-        } else {
-            println!("No drawable dictionary found in YPT file.");
-            return Ok(());
-        }
-    } else if is_ydr_file(path) {
-        let d = GtaDrawable::<Gen8>::from_bytes(&data)
-            .map_err(|e| format!("Failed to parse drawable: {}", e))?;
-        all_drawables.push(drawable_info(&d));
-    } else if is_ydd_file(path) {
-        let dict = PgDictionary::<GtaDrawable>::from_bytes(&data)
-            .map_err(|e| format!("Failed to parse drawable dictionary: {}", e))?;
-        for (hash, d) in entries_of(&dict) {
-            let mut info = drawable_info(d);
-            if info.0.is_empty() {
-                info.0 = format!("drawable #{hash:08X}");
-            }
-            all_drawables.push(info);
-        }
-    } else if is_yft_file(path) {
-        let frag = GtaFragType::<Gen8>::from_bytes(&data)
-            .map_err(|e| format!("Failed to parse fragment: {}", e))?;
-        for (i, d) in frag.drawables().into_iter().enumerate() {
-            let mut info = drawable_info(d);
-            if info.0.is_empty() {
-                info.0 = format!("frag drawable #{i}");
-            }
-            all_drawables.push(info);
-        }
+    let listed = if crate::target_of(path, &data).is_gen9() {
+        drawables_at::<Gen9>(path, &data)?
     } else {
-        return Err("Unsupported file type. Use .ypt, .ydr, .ydd or .yft files.".to_string());
-    }
+        drawables_at::<Gen8>(path, &data)?
+    };
+    let Some(mut all_drawables) = listed else {
+        println!("No drawable dictionary found in YPT file.");
+        return Ok(());
+    };
 
     if all_drawables.is_empty() {
         println!("No drawables found.");
@@ -928,7 +727,7 @@ fn cmd_drawables(path: &Path) -> Result<(), String> {
     println!("{:─<75}", "");
 
     for (name, has_geo, lods, model_count) in &all_drawables {
-        let display_name = if name.len() > 43 { &name[..43] } else { name };
+        let display_name: String = name.chars().take(43).collect();
         let geo_str = if *has_geo { "Yes" } else { "No" };
         println!(
             "{:<45} {:>10} {:>8} {:>8}",
@@ -938,6 +737,77 @@ fn cmd_drawables(path: &Path) -> Result<(), String> {
 
     println!("\nTotal: {} drawables\n", all_drawables.len());
     Ok(())
+}
+
+/// One row of `inspect drawables`: the name, whether it has geometry, its LODs and its model count.
+type DrawableRow = (String, bool, String, u32);
+
+/// What `inspect drawables` lists of a file at the target `T`; `None` for a `.ypt` with no models.
+fn drawables_at<T: DrawableTarget>(
+    path: &Path,
+    data: &[u8],
+) -> Result<Option<Vec<DrawableRow>>, String>
+where
+    GtaDrawable<T>: File,
+    PgDictionary<GtaDrawable<T>>: File,
+    GtaFragType<T>: File,
+    PtxFxList<T>: File,
+{
+    let mut all_drawables = Vec::new();
+
+    if has_ext(path, "ypt") {
+        let list =
+            PtxFxList::<T>::from_bytes(data).map_err(|e| format!("Failed to parse YPT: {}", e))?;
+
+        let Some(dict) = list.model_dict.as_deref() else {
+            return Ok(None);
+        };
+        // A model's name, where its drawable carries none, is the one a particle rule draws it by.
+        let rule_names: HashMap<u32, &str> = (list.particle_rule_dict.iter())
+            .flat_map(|d| d.entries.iter().flatten())
+            .flat_map(|rule| rule.drawables.iter())
+            .map(|d| (d.hash_name.get(), d.name.as_str()))
+            .collect();
+        for (hash, drawable) in dict.codes.iter().zip(&dict.entries) {
+            let Some(drawable) = drawable else { continue };
+            let mut info = drawable_info(drawable);
+            if info.0.is_empty() {
+                info.0 = match rule_names.get(hash) {
+                    Some(name) if !name.is_empty() => name.to_string(),
+                    _ => format!("model #{:08X}", hash),
+                };
+            }
+            all_drawables.push(info);
+        }
+    } else if has_ext(path, "ydr") {
+        let d = GtaDrawable::<T>::from_bytes(data)
+            .map_err(|e| format!("Failed to parse drawable: {}", e))?;
+        all_drawables.push(drawable_info(&d));
+    } else if has_ext(path, "ydd") {
+        let dict = PgDictionary::<GtaDrawable<T>>::from_bytes(data)
+            .map_err(|e| format!("Failed to parse drawable dictionary: {}", e))?;
+        for (hash, d) in entries_of(&dict) {
+            let mut info = drawable_info(d);
+            if info.0.is_empty() {
+                info.0 = format!("drawable #{hash:08X}");
+            }
+            all_drawables.push(info);
+        }
+    } else if has_ext(path, "yft") {
+        let frag = GtaFragType::<T>::from_bytes(data)
+            .map_err(|e| format!("Failed to parse fragment: {}", e))?;
+        for (i, d) in frag.drawables().into_iter().enumerate() {
+            let mut info = drawable_info(d);
+            if info.0.is_empty() {
+                info.0 = format!("frag drawable #{i}");
+            }
+            all_drawables.push(info);
+        }
+    } else {
+        return Err("Unsupported file type. Use .ypt, .ydr, .ydd or .yft files.".to_string());
+    }
+
+    Ok(Some(all_drawables))
 }
 
 /// The header every bound starts with.
@@ -1010,20 +880,37 @@ fn cmd_bounds(path: &Path) -> Result<(), String> {
 
     println!("\n=== BOUNDS IN {} ===\n", path.display());
 
-    if is_ybn_file(path) {
+    if crate::target_of(path, &data).is_gen9() {
+        print_bounds_at::<Gen9>(path, &data)?;
+    } else {
+        print_bounds_at::<Gen8>(path, &data)?;
+    }
+
+    println!();
+    Ok(())
+}
+
+/// What `inspect bounds` prints of a file at the target `T`.
+fn print_bounds_at<T: DrawableTarget>(path: &Path, data: &[u8]) -> Result<(), String>
+where
+    GtaDrawable<T>: File,
+    PgDictionary<GtaDrawable<T>>: File,
+    GtaFragType<T>: File,
+{
+    if has_ext(path, "ybn") {
         let bound =
-            PhBoundAny::from_bytes(&data).map_err(|e| format!("Failed to parse YBN: {}", e))?;
+            PhBoundAny::from_bytes(data).map_err(|e| format!("Failed to parse YBN: {}", e))?;
         print_owned_bound(&bound, 0);
-    } else if is_ydr_file(path) {
-        let drawable = GtaDrawable::<Gen8>::from_bytes(&data)
+    } else if has_ext(path, "ydr") {
+        let drawable = GtaDrawable::<T>::from_bytes(data)
             .map_err(|e| format!("Failed to parse drawable: {}", e))?;
         if let Some(bound) = drawable.bound.as_deref() {
             print_owned_bound(bound, 0);
         } else {
             println!("No collision bound in this drawable.");
         }
-    } else if is_ydd_file(path) {
-        let dict = PgDictionary::<GtaDrawable>::from_bytes(&data)
+    } else if has_ext(path, "ydd") {
+        let dict = PgDictionary::<GtaDrawable<T>>::from_bytes(data)
             .map_err(|e| format!("Failed to parse drawable dictionary: {}", e))?;
         let mut found = 0usize;
         for (hash, drawable) in entries_of(&dict) {
@@ -1045,8 +932,8 @@ fn cmd_bounds(path: &Path) -> Result<(), String> {
                 entries_of(&dict).count()
             );
         }
-    } else if is_yld_file(path) {
-        let dict = PgDictionary::<CharacterCloth>::from_bytes(&data)
+    } else if has_ext(path, "yld") {
+        let dict = PgDictionary::<CharacterCloth>::from_bytes(data)
             .map_err(|e| format!("Failed to parse YLD: {}", e))?;
         let mut found = 0usize;
         for (hash, cloth) in dict.codes.iter().zip(dict.entries.iter()) {
@@ -1088,8 +975,8 @@ fn cmd_bounds(path: &Path) -> Result<(), String> {
                 dict.entries.len()
             );
         }
-    } else if is_yft_file(path) {
-        let frag = GtaFragType::<Gen8>::from_bytes(&data)
+    } else if has_ext(path, "yft") {
+        let frag = GtaFragType::<T>::from_bytes(data)
             .map_err(|e| format!("Failed to parse YFT: {}", e))?;
         let mut found = 0usize;
         for (i, drawable) in frag.drawables().into_iter().enumerate() {
@@ -1122,9 +1009,54 @@ fn cmd_bounds(path: &Path) -> Result<(), String> {
     } else {
         return Err("Unsupported file type. Use .ybn, .ydr, .ydd, .yft or .yld files.".to_string());
     }
-
-    println!();
     Ok(())
+}
+
+/// The skeleton a `.yft`, `.ydr` or `.ydd` carries, read at the target its RSC7 version names.
+fn read_skeleton(path: &Path, data: &[u8]) -> Result<Option<Box<CrSkeletonData>>, String> {
+    let ext = (path.extension().and_then(|e| e.to_str()))
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if crate::target_of(path, data).is_gen9() {
+        skeleton_at::<Gen9>(&ext, data)
+    } else {
+        skeleton_at::<Gen8>(&ext, data)
+    }
+}
+
+fn skeleton_at<T: DrawableTarget>(
+    ext: &str,
+    data: &[u8],
+) -> Result<Option<Box<CrSkeletonData>>, String>
+where
+    GtaDrawable<T>: File,
+    PgDictionary<GtaDrawable<T>>: File,
+    GtaFragType<T>: File,
+{
+    Ok(match ext {
+        "yft" => GtaFragType::<T>::from_bytes(data)
+            .map_err(|e| format!("Failed to parse YFT: {e}"))?
+            .base
+            .common_drawable
+            .and_then(|d| d.base.skeleton),
+        "ydr" => {
+            GtaDrawable::<T>::from_bytes(data)
+                .map_err(|e| format!("Failed to parse YDR: {e}"))?
+                .base
+                .skeleton
+        }
+        "ydd" => PgDictionary::<GtaDrawable<T>>::from_bytes(data)
+            .map_err(|e| format!("Failed to parse YDD: {e}"))?
+            .entries
+            .into_iter()
+            .flatten()
+            .find_map(|entry| entry.base.skeleton),
+        other => {
+            return Err(format!(
+                "Cannot read a skeleton from a .{other} — use a .yft, .ydr or .ydd"
+            ))
+        }
+    })
 }
 
 fn cmd_skeleton(path: &Path) -> Result<(), String> {
@@ -1132,20 +1064,10 @@ fn cmd_skeleton(path: &Path) -> Result<(), String> {
 
     println!("\n=== SKELETON IN {} ===\n", path.display());
 
-    let skeleton = if is_yft_file(path) {
-        GtaFragType::<Gen8>::from_bytes(&data)
-            .map_err(|e| format!("Failed to parse YFT: {}", e))?
-            .base
-            .common_drawable
-            .and_then(|d| d.base.skeleton)
-    } else if is_ydr_file(path) {
-        GtaDrawable::<Gen8>::from_bytes(&data)
-            .map_err(|e| format!("Failed to parse drawable: {}", e))?
-            .base
-            .skeleton
-    } else {
+    if !has_ext(path, "yft") && !has_ext(path, "ydr") {
         return Err("Unsupported file type. Use a .yft or .ydr file.".to_string());
-    };
+    }
+    let skeleton = read_skeleton(path, &data)?;
 
     let Some(skel) = skeleton else {
         println!("No skeleton in this file.");
@@ -1211,7 +1133,7 @@ fn cmd_anim(args: &[String]) -> Result<(), String> {
         }
     }
 
-    if !is_ycd_file(clip_path) {
+    if !has_ext(clip_path, "ycd") {
         return Err("First argument must be a .ycd file".to_string());
     }
     let clip_data = fs::read(clip_path).map_err(|e| format!("Failed to read clip: {e}"))?;
@@ -1351,40 +1273,10 @@ fn dump_pose(
     }
 }
 
-fn load_skeleton_for_anim(path: &Path) -> Result<or_io::gta5::CrSkeletonData, String> {
+fn load_skeleton_for_anim(path: &Path) -> Result<CrSkeletonData, String> {
     let data = fs::read(path).map_err(|e| format!("Failed to read skeleton: {e}"))?;
-    let extension = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
 
-    let skeleton = match extension.as_str() {
-        "yft" => GtaFragType::<Gen8>::from_bytes(&data)
-            .map_err(|e| format!("Failed to parse YFT: {e}"))?
-            .base
-            .common_drawable
-            .and_then(|d| d.base.skeleton),
-        "ydr" => {
-            GtaDrawable::<Gen8>::from_bytes(&data)
-                .map_err(|e| format!("Failed to parse YDR: {e}"))?
-                .base
-                .skeleton
-        }
-        "ydd" => PgDictionary::<GtaDrawable>::from_bytes(&data)
-            .map_err(|e| format!("Failed to parse YDD: {e}"))?
-            .entries
-            .into_iter()
-            .flatten()
-            .find_map(|entry| entry.base.skeleton),
-        other => {
-            return Err(format!(
-                "Cannot read a skeleton from a .{other} — use a .yft, .ydr or .ydd"
-            ))
-        }
-    };
-
-    skeleton
+    read_skeleton(path, &data)?
         .filter(|s| !s.bones.is_empty())
         .map(|s| *s)
         .ok_or_else(|| format!("{} carries no skeleton", path.display()))
@@ -1408,7 +1300,7 @@ fn clip_ref_counts(data: &[u8]) -> Result<HashMap<u32, u32>, String> {
 }
 
 fn cmd_clips(path: &Path) -> Result<(), String> {
-    if !is_ycd_file(path) {
+    if !has_ext(path, "ycd") {
         return Err("Unsupported file type. Use a .ycd file.".to_string());
     }
 
@@ -1591,7 +1483,7 @@ fn stated_levels(data: &[u8]) -> Result<Vec<[Option<StatedLevel>; 4]>, String> {
 }
 
 fn cmd_cloth(path: &Path) -> Result<(), String> {
-    if !is_yld_file(path) {
+    if !has_ext(path, "yld") {
         return Err("Unsupported file type. Use a .yld file.".to_string());
     }
 
@@ -1809,19 +1701,19 @@ fn cmd_pointers(path: &Path) -> Result<(), String> {
         println!("│  {label}: {value}");
     }
 
-    if is_ypt_file(path) {
+    if has_ext(path, "ypt") {
         cmd_pointers_ypt(&data, &seal)?;
-    } else if is_ytd_file(path) {
+    } else if has_ext(path, "ytd") {
         cmd_pointers_ytd(path, &data)?;
-    } else if is_ydr_file(path) {
+    } else if has_ext(path, "ydr") {
         cmd_pointers_ydr(&data)?;
-    } else if is_ydd_file(path) {
+    } else if has_ext(path, "ydd") {
         cmd_pointers_ydd(&data)?;
-    } else if is_yft_file(path) {
+    } else if has_ext(path, "yft") {
         cmd_pointers_yft(&data)?;
-    } else if is_ybn_file(path) {
+    } else if has_ext(path, "ybn") {
         cmd_pointers_ybn(&data)?;
-    } else if is_yld_file(path) {
+    } else if has_ext(path, "yld") {
         cmd_pointers_yld(&data)?;
     } else {
         return Err(
@@ -2421,19 +2313,19 @@ fn cmd_layout(path: &Path) -> Result<(), String> {
         println!("Header {label}: {value}");
     }
 
-    if is_ytd_file(path) {
+    if has_ext(path, "ytd") {
         cmd_layout_ytd(virtual_data)?;
-    } else if is_ypt_file(path) {
+    } else if has_ext(path, "ypt") {
         cmd_layout_ypt(virtual_data)?;
-    } else if is_ydr_file(path) {
+    } else if has_ext(path, "ydr") {
         cmd_layout_ydr(virtual_data)?;
-    } else if is_ydd_file(path) {
+    } else if has_ext(path, "ydd") {
         cmd_layout_ydd(virtual_data)?;
-    } else if is_yft_file(path) {
+    } else if has_ext(path, "yft") {
         cmd_layout_yft(virtual_data)?;
-    } else if is_ybn_file(path) {
+    } else if has_ext(path, "ybn") {
         cmd_layout_ybn(virtual_data)?;
-    } else if is_yld_file(path) {
+    } else if has_ext(path, "yld") {
         cmd_layout_yld(virtual_data)?;
     }
 
@@ -2939,7 +2831,7 @@ fn cmd_layout_ybn(virtual_data: &[u8]) -> Result<(), String> {
 }
 
 fn cmd_fxc(path: &Path) -> Result<(), String> {
-    if !is_fxc_file(path) {
+    if !has_ext(path, "fxc") {
         return Err("Unsupported file type. Use .fxc files.".to_string());
     }
 

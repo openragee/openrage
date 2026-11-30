@@ -81,8 +81,6 @@ pub enum Sgd5Error {
         platform.label()
     )]
     PlatformNotMeasured { platform: Platform },
-    #[error("saving an SGD5 container is refused: OpenRage reads GTA VI's files and writes none, and a program carries a digest and a key that tie it to the pipeline cache")]
-    ReadOnly,
 }
 
 type Read<T> = Result<T, Sgd5Error>;
@@ -413,11 +411,6 @@ impl Sgd5File {
             Some(None) => Err(Sgd5Error::ProgramNotOnDisk { bank, index }),
             _ => Err(Sgd5Error::NoSuchProgram { bank, index }),
         }
-    }
-
-    /// Always refused: see [`Sgd5Error::ReadOnly`].
-    pub fn save(&self) -> Result<Vec<u8>, Sgd5Error> {
-        Err(Sgd5Error::ReadOnly)
     }
 }
 

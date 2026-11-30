@@ -202,7 +202,7 @@ fn set<T>(slot: &mut Option<T>, value: Option<T>) -> Result<()> {
             *slot = Some(value);
             Ok(())
         }
-        None => refuse("a shader enumeration holds a value none of those measured"),
+        None => no("a shader enumeration holds a value none of those measured"),
     }
 }
 
@@ -225,7 +225,7 @@ impl ParticleRule {
                 DIFFUSE_MODE => set(&mut diffuse, of(&DIFFUSE, value))?,
                 _ => {
                     let Some(switch) = of(&SWITCHES, variable) else {
-                        return refuse("a shader word's variable is none of the ten measured");
+                        return no("a shader word's variable is none of the ten measured");
                     };
                     need(value == 0, "a shader switch holds a value")?;
                     switches.push(switch);
@@ -243,7 +243,7 @@ impl ParticleRule {
                 diffuse,
                 switches,
             }),
-            _ => refuse("a rule lacks its lightingmode, projectionmode or diffusemode"),
+            _ => no("a rule lacks its lightingmode, projectionmode or diffusemode"),
         }
     }
 }
@@ -297,7 +297,7 @@ pub(super) fn evolved_keyframes(
         let index = v.u32(WHAT, e + 0x20)?;
         let after = out.last().is_none_or(|last| index > last.evolution);
         let Some(evolution) = evolutions.get(index as usize).filter(|_| after) else {
-            return refuse(
+            return no(
                 "an evolved keyframe's evolution is not above the one before and in its list",
             );
         };

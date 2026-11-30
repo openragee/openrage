@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use corpus::{format_label, Corpus};
 use or_io::meta::binary::parse_meta_binary_full;
 use or_io::meta::canonical::{self, converge};
-use or_io::meta::{BinaryFormat, Diagnostics, SchemaLibrary};
+use or_io::meta::{BinaryFormat, DecodeGaps, SchemaLibrary};
 use rayon::prelude::*;
 
 const WHAT: &str = "every_document_converges_on_its_own_type_table";
@@ -80,7 +80,7 @@ fn every_document_converges_on_its_own_type_table() {
             let outcome = match converge(&empty, &fixture.bytes) {
                 Ok(c) if c.values_moved => Outcome::Lost,
                 Ok(c) => {
-                    let mut diags = Diagnostics::lenient();
+                    let mut diags = DecodeGaps::lenient();
                     let (root, layout) = parse_meta_binary_full(&empty, &c.bytes, &mut diags)
                         .expect("the canonical form reads");
                     let xml = canonical::export(&root, &layout).expect("exports");
@@ -181,7 +181,7 @@ fn a_hand_edited_value_survives_the_import() {
         staged += usize::from(!fixtures.is_empty());
         let Some((xml, layout)) = fixtures.iter().find_map(|f| {
             let c = converge(&empty, &f.bytes).ok()?;
-            let mut diags = Diagnostics::lenient();
+            let mut diags = DecodeGaps::lenient();
             let (root, layout) = parse_meta_binary_full(&empty, &c.bytes, &mut diags).ok()?;
             let xml = canonical::export(&root, &layout).ok()?;
             integer_value(&xml).is_some().then_some((xml, layout))
@@ -195,7 +195,7 @@ fn a_hand_edited_value_survives_the_import() {
 
         let bytes = canonical::import(&empty, hand_edited.as_bytes(), format, Some(&layout))
             .unwrap_or_else(|e| panic!("{format:?}: the edited XML imports: {e}"));
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let (root, layout) =
             parse_meta_binary_full(&empty, &bytes, &mut diags).expect("the import reads");
         let again = canonical::export(&root, &layout).expect("exports");

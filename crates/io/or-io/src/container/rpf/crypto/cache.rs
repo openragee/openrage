@@ -273,43 +273,13 @@ impl KeysCache {
     }
 
     pub fn write_to<P: AsRef<Path>>(&self, path: P) -> Result<()> {
-        let path = path.as_ref();
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| IoError::FileWriteFailed {
-                path: parent.to_path_buf(),
-                source: e,
-            })?;
-        }
-        let tmp = path.with_extension("bin.tmp");
-        let bytes = self.encode()?;
-        std::fs::write(&tmp, &bytes).map_err(|e| IoError::FileWriteFailed {
-            path: tmp.clone(),
-            source: e,
-        })?;
-        #[cfg(target_os = "windows")]
-        if path.exists() {
-            std::fs::remove_file(path).map_err(|e| IoError::FileWriteFailed {
-                path: path.to_path_buf(),
-                source: e,
-            })?;
-        }
-        std::fs::rename(&tmp, path).map_err(|e| IoError::FileWriteFailed {
-            path: path.to_path_buf(),
-            source: e,
-        })?;
-        Ok(())
+        super::write_cache_file(path.as_ref(), &self.encode()?)
     }
 
     pub fn read_from<P: AsRef<Path>>(path: P) -> Result<Option<Self>> {
-        let path = path.as_ref();
-        match std::fs::read(path) {
-            Ok(bytes) => Self::decode(&bytes).map(Some),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(IoError::FileReadFailed {
-                path: path.to_path_buf(),
-                source: e,
-            }),
-        }
+        super::read_cache_file(path.as_ref())?
+            .map(|bytes| Self::decode(&bytes))
+            .transpose()
     }
 }
 

@@ -1514,7 +1514,7 @@ what it made, and for a game's file the hash of its own first cook in `asset.jso
 - Shipped Legacy files state a compressed texture's `mip_stride` per row of texels, a
   quarter of a row of blocks
   (`every_shipped_compressed_texture_states_its_stride_per_row_of_texels`), and
-  `GrcTextureFormat::legacy_mip_stride` is that word for `or-source`, `GrcTexture::set_pixels`
+  `GrcTextureFormat::gen8_mip_stride` is that word for `or-source`, `GrcTexture::set_pixels`
   and `GrcTexture::from_png`, and the retargeting between Legacy and Enhanced states and
   reads it (`a_texture_keeps_the_mip_stride_every_shipped_one_states_through_both_targets`).
   ⚠ The app's loose-DDS document still states a row of blocks.

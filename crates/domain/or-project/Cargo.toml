@@ -15,9 +15,9 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 # The digest of a file a kind of content looks at, which the diff of two builds compares.
-sha2 = "0.10"
+sha2.workspace = true
 # The random bytes of the stable id of a thing a kind of content keeps.
-getrandom = "0.3"
+getrandom.workspace = true
 # The readers a build reloads what it wrote through, and the metadata a `.ymt` is read as.
 or-io = { workspace = true, features = ["meta", "gta6"] }
 # The DLC pack and the .oiv package an output can be.
@@ -25,7 +25,7 @@ or-title.workspace = true
 # How far a build has got and the flag that stops it.
 or-job.workspace = true
 # The zip a mapping comes in as, listed from its directory and unpacked only when it is adopted; such a zip is deflated.
-zip = { version = "8", default-features = false, features = ["deflate-flate2"] }
+zip = { workspace = true, features = ["deflate-flate2"] }
 
 [dev-dependencies]
 tempfile.workspace = true
@@ -34,4 +34,4 @@ or-test-support.workspace = true
 # The zlib chunks of the synthetic RPF9 archives the GTA VI project tests lay out.
 flate2.workspace = true
 # The archives the tests of a place write, with the crate that reads them.
-zip = { version = "8", default-features = false, features = ["deflate-flate2"] }
+zip = { workspace = true, features = ["deflate-flate2"] }

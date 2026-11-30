@@ -17,7 +17,7 @@ thiserror.workspace = true
 tracing.workspace = true
 quick-xml.workspace = true
 # The zip an .oiv package is. Stored entries only: a build writes it with no compressor.
-zip = { version = "8", default-features = false }
+zip.workspace = true
 # Epic names an install in a JSON manifest.
 serde_json.workspace = true
 # The platform's configuration directory.
@@ -29,7 +29,7 @@ memmap2.workspace = true
 
 # Steam and the Rockstar launcher name an install in the registry.
 [target.'cfg(windows)'.dependencies]
-winreg = "0.52"
+winreg.workspace = true
 
 [dev-dependencies]
 or-test-support.workspace = true

@@ -50,7 +50,7 @@ pub mod write;
 #[cfg(feature = "gta5")]
 pub use asset::{from_bytes, open, Asset};
 pub use diagnostics::{Arg, Diagnostic, Diagnostics, Severity};
-pub use error::{Error, ErrorMode, IoError, Result};
+pub use error::{Error, IoError, Result};
 pub use generation::{Generation, TargetDescriptor, TargetId};
 pub use half::{f32_to_half, half_to_f32};
 pub use hash::{

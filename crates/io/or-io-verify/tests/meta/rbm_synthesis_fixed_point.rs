@@ -22,7 +22,7 @@ use or_io::meta::binary::synth::rbm_layout_for_instance;
 use or_io::meta::binary::type_tables;
 use or_io::meta::binary::{parse_meta_binary_full, write_meta_binary};
 use or_io::meta::instance::parse_meta;
-use or_io::meta::{write_meta, BinaryFormat, Diagnostics, MetaInstance, SchemaLibrary};
+use or_io::meta::{write_meta, BinaryFormat, DecodeGaps, MetaInstance, SchemaLibrary};
 use rayon::prelude::*;
 
 /// How many documents a failing run names before it stops listing them.
@@ -88,7 +88,7 @@ fn a_synthesised_rbm_is_a_fixed_point_of_export_and_import() {
     let verdicts: Vec<Verdict> = fixtures
         .par_iter()
         .map(|fixture| {
-            let mut diags = Diagnostics::lenient();
+            let mut diags = DecodeGaps::lenient();
             let Ok((original, layout)) =
                 parse_meta_binary_full(support::schema(), &fixture.bytes, &mut diags)
             else {
@@ -105,7 +105,7 @@ fn a_synthesised_rbm_is_a_fixed_point_of_export_and_import() {
                 Ok(leg) => leg,
                 Err(e) => return Verdict::Refused(format!("{}: {e}", fixture.name)),
             };
-            let mut diags = Diagnostics::lenient();
+            let mut diags = DecodeGaps::lenient();
             let Ok((readback, _)) =
                 parse_meta_binary_full(support::schema(), &first.bytes, &mut diags)
             else {
@@ -228,7 +228,7 @@ fn rbm_synthesis_reaches_the_shapes_real_documents_have() {
     let mut reasons: Vec<String> = Vec::new();
 
     for fixture in &fixtures {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((instance, layout)) =
             parse_meta_binary_full(support::schema(), &fixture.bytes, &mut diags)
         else {
@@ -276,7 +276,7 @@ fn synthesis_is_reproducible() {
     }
     let mut exercised = 0usize;
     for fixture in &fixtures {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((instance, layout)) =
             parse_meta_binary_full(support::schema(), &fixture.bytes, &mut diags)
         else {
@@ -327,7 +327,7 @@ fn a_donor_changes_nothing_but_the_signature_words() {
     let mut carried = 0usize;
 
     for fixture in fixtures.iter().take(200) {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((instance, layout)) =
             parse_meta_binary_full(support::schema(), &fixture.bytes, &mut diags)
         else {

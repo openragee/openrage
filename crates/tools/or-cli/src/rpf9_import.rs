@@ -30,7 +30,7 @@ use or_io::gta6::text::{key_of, read as read_text, TextItem, TextTable};
 use or_io::meta::binary::layout::ContainerLayout;
 use or_io::meta::binary::pso::table_strings::write_adding_strings;
 use or_io::meta::binary::{parse_meta_binary_full, write_meta_binary};
-use or_io::meta::{BinaryFormat, Diagnostics, MetaDocument};
+use or_io::meta::{BinaryFormat, DecodeGaps, MetaDocument};
 use or_job::{Cancel, Progress};
 use or_project::gta6_mod::{ModFile, ModPackage, PATCHED_NOTE};
 
@@ -1082,7 +1082,7 @@ fn meta_body(donor: &[u8], xml: Vec<u8>, keys: &GtaViKeys) -> Result<Vec<u8>, St
         return or_io::meta::canonical::import(schema, &xml, format, None)
             .map_err(|e| e.to_string());
     }
-    let mut diags = Diagnostics::lenient();
+    let mut diags = DecodeGaps::lenient();
     let (_, layout) =
         parse_meta_binary_full(schema, donor, &mut diags).map_err(|e| e.to_string())?;
     let table_form = matches!(&layout.container, ContainerLayout::Pso(p) if p.is_table_form());

@@ -154,7 +154,7 @@ enum Refused {
     Why(String),
 }
 
-fn why(e: impl std::fmt::Display) -> Refused {
+fn refused(e: impl std::fmt::Display) -> Refused {
     Refused::Why(e.to_string())
 }
 
@@ -188,7 +188,7 @@ fn read_pack(
     kept: &Kept,
     report: &mut Report,
 ) -> Result<Archive, Refused> {
-    let meta = std::fs::metadata(path).map_err(why)?;
+    let meta = std::fs::metadata(path).map_err(refused)?;
     let modified = (meta.modified().ok())
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_secs());
@@ -196,7 +196,7 @@ fn read_pack(
         report.kept += 1;
         return Ok(archive.clone());
     }
-    let pack = TexturePack::open(path).map_err(why)?;
+    let pack = TexturePack::open(path).map_err(refused)?;
     let provides = (pack.entries.iter())
         .filter(|entry| entry.on_disk && entry.key != 0)
         .map(|entry| (Expect::Texture, Key::H64(entry.key)))
@@ -230,9 +230,9 @@ fn read_archive(
     stop: &dyn Fn() -> bool,
     report: &mut Report,
 ) -> Result<Archive, Refused> {
-    let mut source = File::open(path).map_err(why)?;
-    let size = source.metadata().map_err(why)?.len();
-    let mut mount = Gta6Mount::open_root(&mut source, keys).map_err(why)?;
+    let mut source = File::open(path).map_err(refused)?;
+    let size = source.metadata().map_err(refused)?.len();
+    let mut mount = Gta6Mount::open_root(&mut source, keys).map_err(refused)?;
     let table = literal_hash64(&mount.archive.toc.bytes);
     let known = names.len() as u64;
     if let Some(archive) = kept.archive(file, size, table, known) {
@@ -526,7 +526,7 @@ pub(super) fn named_provides(kind: &str, name: Option<&str>) -> Vec<(Expect, Key
 
 /// What the headerless body of `kind` states and holds, added to `facts`, a dictionary's entries
 /// to `entries`; `false` where its reader refuses it.
-fn read_headerless(
+pub(super) fn read_headerless(
     kind: &str,
     signature: Option<Rpf9Signature>,
     sections: &Rpf9Sections,
@@ -540,10 +540,7 @@ fn read_headerless(
         | "drawable dictionary"
         | "texture dictionary"
         | "map data"
-        | "map types" => {
-            read_body(kind, sections, facts);
-            true
-        }
+        | "map types" => read_body(kind, sections, facts),
         "clip dictionary" | "animation" => {
             let read = animation(sections);
             read.as_ref()
@@ -665,8 +662,9 @@ fn read_by_head(body: &[u8], facts: &mut Facts) -> bool {
     false
 }
 
-/// What the body of a file of `kind` states and holds, added to `facts`; a body its reader refuses adds nothing.
-fn read_body(kind: &str, sections: &Rpf9Sections, facts: &mut Facts) {
+/// What the body of a file of `kind` states and holds, added to `facts`; `false` where the kind's
+/// reader of its models, dictionary or map refuses it.
+fn read_body(kind: &str, sections: &Rpf9Sections, facts: &mut Facts) -> bool {
     let (v, p) = (&sections.virtual_section[..], &sections.physical[..]);
     match kind {
         "drawable" | "fragment" => {
@@ -678,7 +676,10 @@ fn read_body(kind: &str, sections: &Rpf9Sections, facts: &mut Facts) {
                 facts.provides.push((expect, Key::H64(word)));
                 facts.provides.push((Expect::Model, Key::H64(word)));
             }
-            for (_, shaders) in model_shaders(role, v).unwrap_or_default() {
+            let Ok(models) = model_shaders(role, v) else {
+                return false;
+            };
+            for (_, shaders) in models {
                 textures(shaders.iter().flat_map(|s| &s.texture_keys), facts);
             }
             if let Ok(Some(skeleton)) = read_skeleton(v, fragment) {
@@ -689,9 +690,13 @@ fn read_body(kind: &str, sections: &Rpf9Sections, facts: &mut Facts) {
                     bodies::children(&read.fragment, facts);
                 }
             }
+            true
         }
         "drawable dictionary" => {
-            for (name, shaders) in model_shaders(Rpf9Role::Dictionary, v).unwrap_or_default() {
+            let Ok(models) = model_shaders(Rpf9Role::Dictionary, v) else {
+                return false;
+            };
+            for (name, shaders) in models {
                 let stem = name.split('.').next().unwrap_or(&name);
                 let member = (Expect::Member, Key::H32(name_hash32(stem.as_bytes())));
                 facts.provides.push(member);
@@ -704,10 +709,11 @@ fn read_body(kind: &str, sections: &Rpf9Sections, facts: &mut Facts) {
             for (_, skeleton) in read_dictionary_skeletons(v).unwrap_or_default() {
                 bodies::bones(&skeleton.bones, facts);
             }
+            true
         }
         "texture dictionary" => {
             let Ok(dictionary) = read_dictionary(v, Some(p)) else {
-                return;
+                return false;
             };
             for (code, entry) in &dictionary.entries {
                 if let Ok(Entry::Texture(texture)) = entry {
@@ -716,13 +722,20 @@ fn read_body(kind: &str, sections: &Rpf9Sections, facts: &mut Facts) {
                     facts.provides.push((Expect::Member, Key::H32(*code)));
                 }
             }
+            true
         }
         "map data" | "map types" => match map::open(v, p) {
-            Ok(MapBody::Data(data)) => map_data(&data, facts),
-            Ok(MapBody::Types(types)) => map_types(&types, facts),
-            Err(_) => {}
+            Ok(MapBody::Data(data)) => {
+                map_data(&data, facts);
+                true
+            }
+            Ok(MapBody::Types(types)) => {
+                map_types(&types, facts);
+                true
+            }
+            Err(_) => false,
         },
-        _ => {}
+        _ => false,
     }
 }
 

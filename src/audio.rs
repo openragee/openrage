@@ -497,7 +497,7 @@ impl AppState {
         wav: &[u8],
     ) -> Result<(), String> {
         self.awc_writable(doc)?;
-        let (pcm, rate, channels) = read_wav(wav)?;
+        let (pcm, rate, channels) = read_wav(wav).map_err(|e| e.to_string())?;
         let key = self.awc_key();
         let file = self.awc_file_mut(doc)?;
         let rows = or_media::awc::streams(file);

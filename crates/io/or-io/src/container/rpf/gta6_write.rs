@@ -336,7 +336,7 @@ const INDEX_CIPHER_TYPE: u16 = 16;
 /// Read the cipher regions and index key from a plaintext TOC, mirroring the reader's boundary math
 /// and its single type-1 index descriptor.
 fn toc_regions(bytes: &[u8]) -> Result<TocRegions> {
-    let header = Rpf9Header::read(bytes)?;
+    let header = Rpf9Header::parse_unchecked(bytes)?;
     let n = u64::from(u16::from_le_bytes([header.raw[0x1A], header.raw[0x1B]]));
     let m = u64::from(header.part_c_offset);
     let e = u64::from(header.part_b_offset);

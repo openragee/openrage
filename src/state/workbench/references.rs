@@ -485,12 +485,6 @@ impl AppState {
     /// Name `reference` for what `wanting` is for: the garment is changed to lead to it, as a step Undo takes back.
     pub fn refer(&mut self, wanting: Wanting, reference: Reference) {
         let (module, id) = (wanting.module().to_string(), wanting.garment().to_string());
-        if wanting.part() == Part::Cloth {
-            return self.link_cloth_to_in(module, id, reference);
-        }
-        let Some(folder) = self.folder_to_edit(&module) else {
-            return;
-        };
         let name = self.garment_name(&module, &id);
         let shown = reference.describe();
         let (job, said, step): (&str, String, (&'static str, String)) = match &wanting {
@@ -498,7 +492,7 @@ impl AppState {
             | Wanting::Locate {
                 what: Missing::Cloth,
                 ..
-            } => unreachable!("a cloth returned above"),
+            } => return self.link_cloth_to_in(module, id, reference),
             Wanting::Model { .. }
             | Wanting::Locate {
                 what: Missing::Model,
@@ -570,6 +564,9 @@ impl AppState {
                     ),
                 )
             }
+        };
+        let Some(folder) = self.folder_to_edit(&module) else {
+            return;
         };
         self.wardrobe_job(
             job,

@@ -1024,7 +1024,7 @@ pub fn models_held_to_their_maps(
             let map = index.map(placement.map).expect("the map a placement names");
             assert_eq!(placement.logical.as_deref(), Some(map.logical.as_str()));
             let bytes = source.open(map.archive, &map.logical).expect("the file");
-            let mut diags = or_io::meta::Diagnostics::new(or_io::meta::ErrorMode::Lenient);
+            let mut diags = or_io::meta::DecodeGaps::new(or_io::meta::ErrorMode::Lenient);
             let library = or_io::meta::default_library();
             let (tree, _) =
                 or_io::meta::binary::parse_meta_binary_full(library, &bytes, &mut diags)
@@ -1103,12 +1103,12 @@ fn each<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> 
 /// Read every map and type file `game` would load and say what they state beside `index`.
 pub fn stated_by_the_files(game: &MountedGame, index: &or_world_gta5::WorldIndex) -> Stated {
     use or_io::meta::binary::parse_meta_binary_full;
-    use or_io::meta::{Diagnostics, ErrorMode};
+    use or_io::meta::{DecodeGaps, ErrorMode};
     use std::collections::HashMap;
 
     let parsed = |logical: &str| {
         let bytes = game.vfs.open(logical)?;
-        let mut diags = Diagnostics::new(ErrorMode::Lenient);
+        let mut diags = DecodeGaps::new(ErrorMode::Lenient);
         parse_meta_binary_full(or_io::meta::default_library(), &bytes, &mut diags)
             .ok()
             .map(|(root, _)| root)

@@ -723,7 +723,7 @@ impl WorkingSet {
         let mut out = Vec::new();
         for doc in self.docs.iter().filter(|d| d.is_changed()) {
             let bytes = write::encode(&doc.root, &doc.layout)?;
-            let mut diags = or_io::meta::Diagnostics::lenient();
+            let mut diags = or_io::meta::DecodeGaps::lenient();
             if let Err(e) = or_io::meta::binary::parse_meta_binary_full(
                 or_io::meta::default_library(),
                 &bytes,

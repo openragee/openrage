@@ -18,8 +18,6 @@ or-transport.workspace = true
 # ordering out of this crate's dependency tree.
 or-io.workspace = true
 glam.workspace = true
-thiserror.workspace = true
-tracing.workspace = true
 
 [features]
 # GTA VI's animations and skeletons, which or-io reads behind its own `gta6` feature.

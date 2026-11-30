@@ -23,7 +23,7 @@ use std::sync::Arc;
 use or_io::container::rpf::crypto::{extract_keys, Gta5RetailCryptoProvider};
 use or_io::container::RpfCryptoProvider;
 use or_io::meta::binary::{parse_meta_binary_full, MetaLayout};
-use or_io::meta::{Diagnostics, MetaInstance};
+use or_io::meta::{DecodeGaps, MetaInstance};
 use or_test_support::{game_roots, skip_install, GAME_ROOT_ENV};
 use or_title::game::Game;
 use or_world_gta5::execute::{identity, links_by_identity, ExecError, Key, WorkingSet};
@@ -108,12 +108,12 @@ fn crypto_for(root: &Path) -> Option<Arc<dyn RpfCryptoProvider>> {
 
 fn read(game: &or_title::MountedGame, path: &str) -> Option<(MetaInstance, MetaLayout)> {
     let bytes = game.vfs.open(path)?;
-    let mut diags = Diagnostics::lenient();
+    let mut diags = DecodeGaps::lenient();
     parse_meta_binary_full(support::schema(), &bytes, &mut diags).ok()
 }
 
 fn reread(bytes: &[u8]) -> Option<MetaInstance> {
-    let mut diags = Diagnostics::lenient();
+    let mut diags = DecodeGaps::lenient();
     parse_meta_binary_full(support::schema(), bytes, &mut diags)
         .ok()
         .map(|(root, _)| root)

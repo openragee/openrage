@@ -26,7 +26,7 @@ use or_io::meta::binary::pso::schema::{PsoSchemaItem, ARRAY_INFO_NAME_HASH};
 use or_io::meta::binary::pso::string_names::document_strings;
 use or_io::meta::binary::ragepar_names::{self, ParserNames};
 use or_io::meta::binary::{detect_binary_format, parse_meta_binary_full, BinaryFormat};
-use or_io::meta::diagnostics::Diagnostics;
+use or_io::meta::diagnostics::DecodeGaps;
 use or_io::meta::schema::SchemaLibrary;
 use or_io::meta::Value;
 use or_io::{literal_string_hash, string_hash};
@@ -338,7 +338,7 @@ impl Miner {
             // The first walk took the schema of every body up to this size.
             let schema = format == BinaryFormat::Pso && bytes.len() as u64 > SCHEMA_BODY;
             let library = SchemaLibrary::default();
-            match parse_meta_binary_full(&library, bytes, &mut Diagnostics::lenient()) {
+            match parse_meta_binary_full(&library, bytes, &mut DecodeGaps::lenient()) {
                 Ok((instance, layout)) => {
                     if schema {
                         self.schema_of(&layout);
@@ -370,7 +370,7 @@ impl Miner {
     /// Takes the structure, enum, member and value hashes of a PSO body's schema no table names.
     fn schema_targets(&mut self, bytes: &[u8]) {
         let library = SchemaLibrary::default();
-        match parse_meta_binary_full(&library, bytes, &mut Diagnostics::lenient()) {
+        match parse_meta_binary_full(&library, bytes, &mut DecodeGaps::lenient()) {
             Ok((_, layout)) => self.schema_of(&layout),
             Err(_) => self.schemas_unread += 1,
         }

@@ -304,7 +304,7 @@ fn no_corpus_value_loses_an_escape() {
     let mut examples: Vec<String> = Vec::new();
 
     for fixture in staged.iter() {
-        let mut diags = or_io::meta::Diagnostics::lenient();
+        let mut diags = or_io::meta::DecodeGaps::lenient();
         let Ok(inst) =
             or_io::meta::binary::parse_meta_binary_with(binary_lib, &fixture.bytes, &mut diags)
         else {

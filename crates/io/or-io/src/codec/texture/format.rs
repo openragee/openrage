@@ -434,8 +434,8 @@ impl GrcTextureFormat {
         }
     }
 
-    /// What a Legacy texture's `mip_stride` states: a block-compressed format's bytes per row of texels, a quarter of its row of blocks, and any other format's row.
-    pub fn legacy_mip_stride(&self, width: u32) -> u32 {
+    /// What a Gen8 texture's `mip_stride` states: a block-compressed format's bytes per row of texels, a quarter of its row of blocks, and any other format's row.
+    pub fn gen8_mip_stride(&self, width: u32) -> u32 {
         let row = self.row_pitch(width);
         if self.is_compressed() {
             row / 4

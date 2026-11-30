@@ -214,6 +214,34 @@ pub struct WorldHooks<'a> {
     pub sinks: crate::sinks::PtfxSinks<'a>,
 }
 
+// A manager's `WorldHooks`, borrowed field by field so `effect` and `spawned_effects` stay free
+// to borrow mutably beside it, which a `&self` method would not allow.
+macro_rules! world_hooks {
+    ($m:expr) => {
+        WorldHooks {
+            gravity: $m.env.gravity,
+            wind_velocity: $m.env.wind_velocity,
+            collision_bvh: $m.collision_bvh.as_deref(),
+            river_field: $m.river_field.as_deref(),
+            water_field: $m.water_field.as_deref(),
+            wind_field: $m.wind_field.as_deref(),
+            wall_time_seconds: $m.wall_time_seconds,
+            water_z_camera: $m.env.water_z_camera,
+            air_resistance: $m.env.air_resistance,
+            lod_distance_override: $m.env.lod_distance_override,
+            sinks: crate::sinks::PtfxSinks {
+                fire: $m.sink_fire.as_deref(),
+                decal: $m.sink_decal.as_deref(),
+                decal_pool: $m.sink_decal_pool.as_deref(),
+                liquid: $m.sink_liquid.as_deref(),
+                fog_volume: $m.sink_fog_volume.as_deref(),
+                light: $m.sink_light.as_deref(),
+                audio: $m.sink_audio.as_deref(),
+            },
+        }
+    };
+}
+
 impl Default for PtfxManager {
     fn default() -> Self {
         Self::new()
@@ -485,27 +513,7 @@ impl PtfxManager {
             if let Some(snap) = best {
                 let snap_t = snap.effect_time_seconds;
                 self.restore_snapshot(&snap);
-                let hooks = WorldHooks {
-                    gravity: self.env.gravity,
-                    wind_velocity: self.env.wind_velocity,
-                    collision_bvh: self.collision_bvh.as_deref(),
-                    river_field: self.river_field.as_deref(),
-                    water_field: self.water_field.as_deref(),
-                    wind_field: self.wind_field.as_deref(),
-                    wall_time_seconds: self.wall_time_seconds,
-                    water_z_camera: self.env.water_z_camera,
-                    air_resistance: self.env.air_resistance,
-                    lod_distance_override: self.env.lod_distance_override,
-                    sinks: crate::sinks::PtfxSinks {
-                        fire: self.sink_fire.as_deref(),
-                        decal: self.sink_decal.as_deref(),
-                        decal_pool: self.sink_decal_pool.as_deref(),
-                        liquid: self.sink_liquid.as_deref(),
-                        fog_volume: self.sink_fog_volume.as_deref(),
-                        light: self.sink_light.as_deref(),
-                        audio: self.sink_audio.as_deref(),
-                    },
-                };
+                let hooks = world_hooks!(self);
                 let max_dt = self.max_dt;
                 let random = &self.random;
                 let ptx_table = &self.ptx_random_table;
@@ -520,27 +528,7 @@ impl PtfxManager {
                 }
             } else {
                 self.snapshots.clear();
-                let hooks = WorldHooks {
-                    gravity: self.env.gravity,
-                    wind_velocity: self.env.wind_velocity,
-                    collision_bvh: self.collision_bvh.as_deref(),
-                    river_field: self.river_field.as_deref(),
-                    water_field: self.water_field.as_deref(),
-                    wind_field: self.wind_field.as_deref(),
-                    wall_time_seconds: self.wall_time_seconds,
-                    water_z_camera: self.env.water_z_camera,
-                    air_resistance: self.env.air_resistance,
-                    lod_distance_override: self.env.lod_distance_override,
-                    sinks: crate::sinks::PtfxSinks {
-                        fire: self.sink_fire.as_deref(),
-                        decal: self.sink_decal.as_deref(),
-                        decal_pool: self.sink_decal_pool.as_deref(),
-                        liquid: self.sink_liquid.as_deref(),
-                        fog_volume: self.sink_fog_volume.as_deref(),
-                        light: self.sink_light.as_deref(),
-                        audio: self.sink_audio.as_deref(),
-                    },
-                };
+                let hooks = world_hooks!(self);
                 let max_dt = self.max_dt;
                 let random = &self.random;
                 let ptx_table = &self.ptx_random_table;
@@ -558,27 +546,7 @@ impl PtfxManager {
             self.last_seek_replayed_steps = steps;
             self.snapshot_accum = 0.0;
         }
-        let hooks = WorldHooks {
-            gravity: self.env.gravity,
-            wind_velocity: self.env.wind_velocity,
-            collision_bvh: self.collision_bvh.as_deref(),
-            river_field: self.river_field.as_deref(),
-            water_field: self.water_field.as_deref(),
-            wind_field: self.wind_field.as_deref(),
-            wall_time_seconds: self.wall_time_seconds,
-            water_z_camera: self.env.water_z_camera,
-            air_resistance: self.env.air_resistance,
-            lod_distance_override: self.env.lod_distance_override,
-            sinks: crate::sinks::PtfxSinks {
-                fire: self.sink_fire.as_deref(),
-                decal: self.sink_decal.as_deref(),
-                decal_pool: self.sink_decal_pool.as_deref(),
-                liquid: self.sink_liquid.as_deref(),
-                fog_volume: self.sink_fog_volume.as_deref(),
-                light: self.sink_light.as_deref(),
-                audio: self.sink_audio.as_deref(),
-            },
-        };
+        let hooks = world_hooks!(self);
         let effect = self.effect.as_mut().unwrap();
 
         let sim_dt = self.clock.tick(real_dt).min(self.max_dt);
@@ -664,27 +632,7 @@ impl PtfxManager {
                 }
             }
         }
-        let child_hooks = WorldHooks {
-            gravity: self.env.gravity,
-            wind_velocity: self.env.wind_velocity,
-            collision_bvh: self.collision_bvh.as_deref(),
-            river_field: self.river_field.as_deref(),
-            water_field: self.water_field.as_deref(),
-            wind_field: self.wind_field.as_deref(),
-            wall_time_seconds: self.wall_time_seconds,
-            water_z_camera: self.env.water_z_camera,
-            air_resistance: self.env.air_resistance,
-            lod_distance_override: self.env.lod_distance_override,
-            sinks: crate::sinks::PtfxSinks {
-                fire: self.sink_fire.as_deref(),
-                decal: self.sink_decal.as_deref(),
-                decal_pool: self.sink_decal_pool.as_deref(),
-                liquid: self.sink_liquid.as_deref(),
-                fog_volume: self.sink_fog_volume.as_deref(),
-                light: self.sink_light.as_deref(),
-                audio: self.sink_audio.as_deref(),
-            },
-        };
+        let child_hooks = world_hooks!(self);
         for child in self.spawned_effects.iter_mut() {
             child.update_with_hooks(sim_dt, &self.random, &self.ptx_random_table, &child_hooks);
         }

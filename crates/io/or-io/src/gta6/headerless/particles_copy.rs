@@ -52,7 +52,7 @@ pub fn duplicate_particle_effect(
     for (at, bytes) in std::iter::once((start, tail.bytes)).chain(tail.patches) {
         match v.get_mut(at..at + bytes.len()) {
             Some(slot) => slot.copy_from_slice(&bytes),
-            None => refuse("a copied word lies past the section's end")?,
+            None => no("a copied word lies past the section's end")?,
         }
     }
     let code = name_hash32(name.as_bytes());
@@ -119,7 +119,7 @@ impl Tail {
                 slot.copy_from_slice(bytes);
                 Ok(())
             }
-            None => refuse("a copied word lies past what was laid out"),
+            None => no("a copied word lies past what was laid out"),
         }
     }
 
@@ -172,7 +172,7 @@ fn laid_out(
     name: &str,
 ) -> Result<(Tail, usize)> {
     let Some(from) = list.effects.get(source) else {
-        return refuse("the effect rule to copy is not one of the list");
+        return no("the effect rule to copy is not one of the list");
     };
     let mut t = Tail {
         base,
@@ -189,7 +189,7 @@ fn laid_out(
         ];
         for at in rules {
             let Some(at) = at else {
-                return refuse("an event names a rule the list does not hold");
+                return no("an event names a rule the list does not hold");
             };
             *named.entry(at).or_default() += 1;
         }
@@ -197,7 +197,7 @@ fn laid_out(
     for (at, n) in named {
         let at = at as usize + 0x10;
         let Some(count) = v.u32("reference count", at)?.checked_add(n) else {
-            return refuse("a rule's reference count would pass its word");
+            return no("a rule's reference count would pass its word");
         };
         t.put(at, &count.to_le_bytes())?;
     }
@@ -253,7 +253,7 @@ fn effect(
     for i in 0..count {
         let e = v.to("event", events + 8 * i)?;
         let Some(ev) = rule.events.get(i) else {
-            return refuse("an effect rule's event array holds more events than its list reads");
+            return no("an effect rule's event array holds more events than its list reads");
         };
         let copied = t.copy(v, "event", e, EVENT)?;
         object_copied(t, v, (e, ev), copied, data.get(i).copied().flatten())?;
@@ -321,7 +321,7 @@ fn map(
             t.ptr(link, copy)?;
             if let Some(d) = v.ptr(WHAT, n + 8)? {
                 let Some(&d) = moved.get(&d) else {
-                    return refuse("an evolution list's map names a value the list does not hold");
+                    return no("an evolution list's map names a value the list does not hold");
                 };
                 t.ptr(copy + 8, d)?;
             }

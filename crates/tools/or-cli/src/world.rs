@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use or_io::meta::binary::parse_meta_binary_full;
-use or_io::meta::{Diagnostics, ErrorMode, MetaInstance};
+use or_io::meta::{DecodeGaps, ErrorMode, MetaInstance};
 use or_world_gta5::{
     archetypes::ArchetypeIndex, content_flags, extents, map_data::MapData, map_types::MapTypes,
     validate, MapGroup,
@@ -751,7 +751,7 @@ fn cmd_to_xml(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
-    let mut diags = Diagnostics::new(ErrorMode::Lenient);
+    let mut diags = DecodeGaps::new(ErrorMode::Lenient);
     let xml = parse_meta_binary_full(crate::meta::schema(), &bytes, &mut diags)
         .map_err(|e| e.to_string())
         .and_then(|(root, layout)| {
@@ -800,7 +800,7 @@ fn cmd_from_xml(args: &[String]) -> ExitCode {
     let donor = match flag_value(args, "--like").map(std::fs::read) {
         None => None,
         Some(Ok(bytes)) => {
-            let mut diags = Diagnostics::new(ErrorMode::Lenient);
+            let mut diags = DecodeGaps::new(ErrorMode::Lenient);
             match parse_meta_binary_full(crate::meta::schema(), &bytes, &mut diags) {
                 Ok((_, layout)) => Some(layout),
                 Err(e) => {
@@ -876,7 +876,7 @@ fn cmd_create(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut diags = Diagnostics::new(ErrorMode::Lenient);
+    let mut diags = DecodeGaps::new(ErrorMode::Lenient);
     let (mut root, layout) = match parse_meta_binary_full(crate::meta::schema(), &bytes, &mut diags)
     {
         Ok(pair) => pair,
@@ -1170,7 +1170,7 @@ pub(crate) fn read(path: &Path, mode: ErrorMode) -> Result<MetaInstance, String>
 }
 
 fn parse(bytes: &[u8], mode: ErrorMode) -> Result<MetaInstance, String> {
-    let mut diags = Diagnostics::new(mode);
+    let mut diags = DecodeGaps::new(mode);
     parse_meta_binary_full(crate::meta::schema(), bytes, &mut diags)
         .map(|(inst, _)| inst)
         .map_err(|e| e.to_string())

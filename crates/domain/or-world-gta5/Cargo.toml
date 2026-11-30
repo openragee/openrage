@@ -19,8 +19,6 @@ or-world.workspace = true
 or-io = { workspace = true, features = ["meta"] }
 # The mount an opened world reads through.
 or-title.workspace = true
-# Cancellation and progress, which an opening is handed.
-or-job.workspace = true
 # The forms a script takes a position in are data, read from JSON.
 serde.workspace = true
 serde_json.workspace = true
@@ -34,3 +32,5 @@ or-test-support.workspace = true
 or-io = { workspace = true, features = ["meta"] }
 # Scratch folders the tests remove when they end, a failed test's too; the kit's macro names it.
 tempfile.workspace = true
+# The tests build the cancellation and progress they hand an opening.
+or-job.workspace = true

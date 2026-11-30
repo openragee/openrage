@@ -149,12 +149,12 @@ pub struct Described {
 
 /// What the source in `dir` cooks to, or the one sentence that says why this build cannot cook it.
 pub fn describe(dir: &Path) -> Result<Described, String> {
-    let source = Source::open(dir).map_err(|p| p.message)?;
+    let source = Source::open(dir).map_err(|p| p.to_string())?;
     let manifest = &source.manifest;
     let output = match manifest.kind.as_str() {
         textures::KIND => textures::output_name(manifest),
         fragment::KIND => fragment::output_name(manifest),
-        metadata::KIND => metadata::cooked_name(manifest).map_err(|p| p.message)?,
+        metadata::KIND => metadata::cooked_name(manifest).map_err(|p| p.to_string())?,
         particles::KIND => particles::output_name(manifest),
         bounds::KIND => bounds::output_name(manifest),
         paths::KIND => paths::output_name(manifest),

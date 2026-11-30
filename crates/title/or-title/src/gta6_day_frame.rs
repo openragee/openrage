@@ -722,31 +722,9 @@ pub fn combine_samples(samples: &[f32], a: f32, b: f32) -> Result<f32, FrameErro
     }
 }
 
-/// Case-folded Jenkins one-at-a-time hash, seed 0: A..Z to a..z, `\` to `/`; a leading `"` is dropped and the next `"` or a NUL ends the name.
+/// `or_io::hash::string_hash` over the name up to its first NUL.
 pub fn name_hash(name: &str) -> u32 {
-    let bytes: &[u8] = name.as_bytes();
-    let (body, quoted): (&[u8], bool) = match bytes.strip_prefix(b"\"") {
-        Some(rest) => (rest, true),
-        None => (bytes, false),
-    };
-    let mut h: u32 = 0;
-    for &c in body {
-        if c == 0 || (quoted && c == b'"') {
-            break;
-        }
-        let folded: u8 = if c == b'\\' {
-            b'/'
-        } else {
-            c.to_ascii_lowercase()
-        };
-        h = h.wrapping_add(folded as u32);
-        h = h.wrapping_add(h << 10);
-        h ^= h >> 6;
-    }
-    h = h.wrapping_add(h << 3);
-    h ^= h >> 11;
-    h = h.wrapping_add(h << 15);
-    h
+    or_io::hash::string_hash_str(name.split('\0').next().unwrap_or_default())
 }
 
 #[cfg(test)]

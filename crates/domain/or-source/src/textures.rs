@@ -1375,7 +1375,7 @@ fn legacy(name: &str, surface: Surface, header: &LegacyHeader) -> Result<GrcText
     };
     let mip_count = u8::try_from(surface.mips)
         .map_err(|_| format!("{} mips is more than a texture holds", surface.mips))?;
-    let stride = surface.format.legacy_mip_stride(surface.width);
+    let stride = surface.format.gen8_mip_stride(surface.width);
     let mip_stride =
         u16::try_from(stride).map_err(|_| format!("a {stride}-byte row does not fit 16 bits"))?;
     let mut backing_store = surface.payload;

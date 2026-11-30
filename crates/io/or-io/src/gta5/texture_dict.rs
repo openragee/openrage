@@ -166,7 +166,7 @@ pub mod gen8 {
                 image,
                 options,
             )?;
-            let stride = format.legacy_mip_stride(image.width);
+            let stride = format.gen8_mip_stride(image.width);
             let mip_stride = u16::try_from(stride)
                 .map_err(|_| refused(format!("a {stride}-byte row does not fit 16 bits")))?;
             let mut backing_store = encoded.data;
@@ -517,7 +517,7 @@ impl Authored {
         let options = TextureBuildOptions::default();
         let encoded =
             encode_texture_with_options(format, image.width, image.height, &image, &options)?;
-        let stride = format.legacy_mip_stride(image.width);
+        let stride = format.gen8_mip_stride(image.width);
         let stride = u16::try_from(stride)
             .map_err(|_| refused(format!("a {stride}-byte row does not fit 16 bits")))?;
         Ok(Self {

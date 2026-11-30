@@ -703,7 +703,7 @@ impl Gta5World {
                 Ok(target) => target,
                 Err(why) => {
                     let version =
-                        |wanted| outcome(wanted, None, Err(NoModel::Version(why.clone())));
+                        |wanted| outcome(wanted, None, Err(NoModel::Version(why.to_string())));
                     out.extend(wanted.iter().map(version));
                     continue;
                 }

@@ -2,7 +2,7 @@ use std::io::Cursor;
 
 use byteorder::{LittleEndian, ReadBytesExt};
 
-use crate::meta::diagnostics::Diagnostics;
+use crate::meta::diagnostics::DecodeGaps;
 use crate::meta::error::{MetaError, Result};
 use crate::meta::instance::value::{MetaInstance, Value};
 use crate::meta::schema::SchemaLibrary;
@@ -48,14 +48,14 @@ pub(crate) struct Descriptor {
 }
 
 pub fn parse(library: &SchemaLibrary, bytes: &[u8]) -> Result<MetaInstance> {
-    let mut diags = Diagnostics::lenient();
+    let mut diags = DecodeGaps::lenient();
     parse_with(library, bytes, &mut diags)
 }
 
 pub fn parse_with(
     library: &SchemaLibrary,
     bytes: &[u8],
-    diags: &mut Diagnostics,
+    diags: &mut DecodeGaps,
 ) -> Result<MetaInstance> {
     parse_full(library, bytes, diags).map(|(inst, _)| inst)
 }
@@ -63,7 +63,7 @@ pub fn parse_with(
 pub(crate) fn parse_full(
     _library: &SchemaLibrary,
     bytes: &[u8],
-    _diags: &mut Diagnostics,
+    _diags: &mut DecodeGaps,
 ) -> Result<(MetaInstance, RbfLayout)> {
     let mut layout = RbfLayout::default();
     let mut cursor = Cursor::new(bytes);

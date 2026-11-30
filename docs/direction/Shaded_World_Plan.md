@@ -358,7 +358,7 @@ Each has a default the rows take until answered.
 
 1. **Overlays stay OpenRage's own code**, drawn after the game's frame. Default: yes.
 2. **The other modes are outside the rule.** Answered on 2026-11-30: the World switches between Wireframe, Solid, Material and Shaded as a drawable's viewport does, and the first three are OpenRage's own shaders. What is left to confirm is that they are one plain shader with a key light and nothing else. Default: yes.
-3. **GTA VI's hand port until its own programs run.** Either it is deleted now and GTA VI's world draws in Material until R74n and R74o land, or it stays frozen under a name that is not Shaded (the default: "Preview", with a line saying what draws it), goes piece by piece, and the screen opens in it.
+3. **GTA VI's hand port until its own programs run.** Answered on 2026-11-30: it is deleted now, and the GTA VI world draws in Material until its own programs run. No mode named Preview is made. The rows above still describe it as a frozen debt and are to be rewritten to this.
 4. **A material whose program refuses** is drawn by the game's default effect and listed. Default: yes; the alternative is not to draw it.
 5. **A pass that cannot be fed yet is left out and listed**, never imitated: no clouds until the hats run, calm water. Default: yes.
 6. **A capture of the running game** (its constants at a few hours and weathers, from a Windows machine) would settle the four unverified rules. Default: none is asked for, and the rules stay listed as unverified.

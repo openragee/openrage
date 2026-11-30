@@ -15926,6 +15926,39 @@ msgstr "Registro de partida guardada de GTA VI {slot}: {title}"
 msgid "A save writes every block's text as it is held, so a save nothing edited is written as the same bytes"
 msgstr "Al guardar se escribe el texto de cada bloque tal como se conserva, así que una partida guardada que nada ha editado se escribe con los mismos bytes"
 
+msgid "A console story save: file 0 was deciphered with the game's executable, and a save writes it back under its header and tag, with file 1 beside it restated"
+msgstr "Una partida de historia de consola: el archivo 0 se descifró con el ejecutable del juego, y al guardar se vuelve a escribir bajo su cabecera y su firma, con el archivo 1 contiguo actualizado"
+
+msgid "The game resets every statistic of a save whose statistics block was edited"
+msgstr "El juego restablece todas las estadísticas de una partida cuyo bloque de estadísticas se editó"
+
+msgid "An enciphered story save: set the GTA VI install folder in Settings, then open it again to edit it"
+msgstr "Una partida de historia cifrada: indica la carpeta de instalación de GTA VI en Ajustes y vuelve a abrirla para editarla"
+
+msgid "Inventory record {record}: wallet {wallet} $, BuckMe account {account} $, BuckMe savings {savings} $"
+msgstr "Registro de inventario {record}: cartera {wallet} $, cuenta BuckMe {account} $, ahorros BuckMe {savings} $"
+
+msgid "Set every cash slot to its cap"
+msgstr "Poner cada ranura de efectivo en su límite"
+
+msgid "BuckMe account: frozen"
+msgstr "Cuenta BuckMe: congelada"
+
+msgid "BuckMe account: not frozen"
+msgstr "Cuenta BuckMe: no congelada"
+
+msgid "Unfreeze the BuckMe account"
+msgstr "Descongelar la cuenta BuckMe"
+
+msgid "Freeze the BuckMe account"
+msgstr "Congelar la cuenta BuckMe"
+
+msgid "Raise every physique level to its most"
+msgstr "Subir cada nivel de físico a su máximo"
+
+msgid "The save's file 1 is not restated: {e}"
+msgstr "El archivo 1 de la partida no se actualiza: {e}"
+
 msgid "a packed story save"
 msgstr "una partida de historia empaquetada"
 

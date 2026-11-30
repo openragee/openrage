@@ -15926,6 +15926,39 @@ msgstr "GTA VIセーブレコード {slot}：{title}"
 msgid "A save writes every block's text as it is held, so a save nothing edited is written as the same bytes"
 msgstr "保存すると、すべてのブロックのテキストが保持されているとおりに書き込まれるため、何も編集していないセーブデータは同じバイト列で書き込まれます"
 
+msgid "A console story save: file 0 was deciphered with the game's executable, and a save writes it back under its header and tag, with file 1 beside it restated"
+msgstr "コンソール版ストーリーセーブ：ファイル 0 はゲームの実行ファイルで復号され、保存時には元のヘッダーと署名で書き戻され、隣のファイル 1 も更新されます"
+
+msgid "The game resets every statistic of a save whose statistics block was edited"
+msgstr "統計ブロックを編集したセーブは、ゲームがすべての統計をリセットします"
+
+msgid "An enciphered story save: set the GTA VI install folder in Settings, then open it again to edit it"
+msgstr "暗号化されたストーリーセーブ：設定で GTA VI のインストールフォルダーを指定し、開き直すと編集できます"
+
+msgid "Inventory record {record}: wallet {wallet} $, BuckMe account {account} $, BuckMe savings {savings} $"
+msgstr "インベントリレコード {record}：財布 {wallet} $、BuckMe 口座 {account} $、BuckMe 貯蓄 {savings} $"
+
+msgid "Set every cash slot to its cap"
+msgstr "すべての現金スロットを上限にする"
+
+msgid "BuckMe account: frozen"
+msgstr "BuckMe 口座：凍結中"
+
+msgid "BuckMe account: not frozen"
+msgstr "BuckMe 口座：凍結されていません"
+
+msgid "Unfreeze the BuckMe account"
+msgstr "BuckMe 口座の凍結を解除"
+
+msgid "Freeze the BuckMe account"
+msgstr "BuckMe 口座を凍結"
+
+msgid "Raise every physique level to its most"
+msgstr "すべての体格レベルを最大にする"
+
+msgid "The save's file 1 is not restated: {e}"
+msgstr "セーブのファイル 1 が更新されません：{e}"
+
 msgid "a packed story save"
 msgstr "パックされたストーリーセーブデータ"
 

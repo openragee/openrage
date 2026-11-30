@@ -962,6 +962,9 @@ impl AppState {
             ExportFixes::Apply => or_io::decl::Repair::Lossless,
             ExportFixes::Ask | ExportFixes::Keep => or_io::decl::Repair::Refuse,
         };
+        // A console story save's file `1` states its file `0`, so it is written again with it.
+        let sealed = matches!(&source, SaveSource::Payload(payload)
+            if crate::ui::panels::hierarchy::gta6_save::is_sealed(payload));
         self.start_save(path, move |cancel| {
             let serialized = source.into_bytes(rpf_mode, crypto, repair);
             if cancel.is_set() {
@@ -969,7 +972,15 @@ impl AppState {
             }
             match serialized {
                 Ok((bytes, repairs)) => {
-                    match write_the_file(&path_for_thread, &bytes, into_source.as_deref()) {
+                    let written = write_the_file(&path_for_thread, &bytes, into_source.as_deref());
+                    if let (true, Ok(())) = (sealed, &written) {
+                        let restated =
+                            save_destination::restate_story_meta(&path_for_thread, &bytes);
+                        if let Err(message) = restated {
+                            return SaveResult::Error { message };
+                        }
+                    }
+                    match written {
                         Ok(()) => {
                             for repair in repairs {
                                 tracing::info!("Repaired {}: {repair}", path_for_thread.display());

@@ -83,6 +83,8 @@ pub(super) const RESOLVE: &str = r#"struct Light {
 // A word a tile of sixteen pixels a side: bit 14 asks for the share of each of the tile's
 // pixels to be rebuilt from the pixels about it.
 @group(0) @binding(8) var sun_tiles: texture_2d<u32>;
+// The coat of a clear-coated surface: its roughness, then its own normal, packed as the surface's is.
+@group(0) @binding(9) var coat_terms: texture_2d<f32>;
 // The stops the surfaces metered to.
 @group(1) @binding(0) var metered_stops: texture_2d<f32>;
 
@@ -308,6 +310,10 @@ struct Surface {
     roughness: f32,
     kind: u32,
     through: f32,
+    // A clear coat over it: how much of one, what it reflects head on and its roughness; then
+    // the way the coat faces. No coat is an amount of nought.
+    coat: vec4<f32>,
+    coat_n: vec3<f32>,
 }
 
 // The kind GTA VI's tiled lighting picks a pixel's lighting program by: the low five bits of the
@@ -316,8 +322,9 @@ fn kind_of(colour_a: f32) -> u32 {
     return u32(colour_a * 255.0) & 31u;
 }
 
-// The kind of a leaf or a sheet that lets light through, and the kind of skin; every other kind is
-// lit as the standard material, kind nought.
+// The kind of a surface under a clear coat, of a leaf or a sheet that lets light through, and
+// of skin; every other kind is lit as the standard material, kind nought.
+const CLEARCOAT: u32 = 1u;
 const TRANSLUCENCY: u32 = 5u;
 const SKIN: u32 = 29u;
 
@@ -402,15 +409,41 @@ fn surface_at(texel: vec2<i32>, clip: vec2<f32>, far: f32) -> Surface {
     let albedo = textureLoad(colour, texel, 0);
     // The amount that passes: the specular target's fourth channel, less the fourth target's
     // second.
-    let through = clamp(terms.a * (1.0 - textureLoad(ambient, texel, 0).y), 0.0, 1.0);
+    let less = 1.0 - textureLoad(ambient, texel, 0).y;
+    let through = clamp(terms.a * less, 0.0, 1.0);
+    let kind = kind_of(albedo.a);
+    var f0 = 1.0 - kept * kept;
+    var roughness = clamp(1.0 - packed_normal.x, 0.08, 1.0);
+    var coat = vec4<f32>(0.0);
+    var coat_n = vec3<f32>(0.0, 0.0, 1.0);
+    let stored = textureLoad(coat_terms, texel, 0);
+    if kind == CLEARCOAT && any(stored != vec4<f32>(0.0)) {
+        // The specular target's fourth channel is the coat's strength in seven bits under one
+        // bit that doubles what the coat reflects head on.
+        let doubled = terms.a >= 0.5;
+        let strength = clamp(2.00787 * (terms.a - select(0.0, 0.50196, doubled)), 0.0, 1.0);
+        let head_on = select(0.04, 0.08, doubled);
+        let amount = strength * less;
+        // Under a coat the surface is no smoother than the coat, and reflects what it would
+        // seen from inside the coat's index and not from the air.
+        roughness += (max(roughness, stored.x) - roughness) * amount;
+        let index = (1.0 + sqrt(head_on)) / (1.0 - sqrt(head_on));
+        let s = sqrt(f0);
+        let inside = clamp(((1.0 + index) * s + (1.0 - index)) / ((1.0 - index) * s + (1.0 + index)), vec3<f32>(0.0), vec3<f32>(1.0));
+        f0 += (inside * inside - f0) * amount;
+        coat = vec4<f32>(amount, head_on, stored.x, 0.0);
+        coat_n = normal_of(stored);
+    }
     return Surface(
         world.xyz / world.w,
         normal_of(packed_normal),
         albedo.rgb,
-        1.0 - kept * kept,
-        clamp(1.0 - packed_normal.x, 0.08, 1.0),
-        kind_of(albedo.a),
+        f0,
+        roughness,
+        kind,
         through,
+        coat,
+        coat_n,
     );
 }
 
@@ -453,6 +486,31 @@ fn open_around(surface: Surface, pixel: vec2<f32>) -> f32 {
     return 1.0 - strength * clamp(hidden / 6.0, 0.0, 0.9);
 }
 
+// What a surface under a clear coat sends back of the directional light `from_light`: `under`,
+// what the surface itself does, less what the coat reflects, and the coat's own gloss about the
+// way it faces. `softening` is how far the game takes the light's roughness to one.
+// The two lobes and the coat's reflectance are the game's; that the one is laid over the other
+// this way is the usual layering, and the game's own sum was not followed term by term.
+fn coated(under: vec3<f32>, surface: Surface, v: vec3<f32>, l: vec3<f32>, softening: f32, from_light: vec3<f32>) -> vec3<f32> {
+    let n = surface.coat_n;
+    let h = normalize(l + v);
+    let n_l = max(dot(n, l), 0.0);
+    let n_v = max(dot(n, v), 1e-4);
+    let n_h = max(dot(n, h), 0.0);
+    let v_h = max(dot(h, v), 0.0);
+    let roughness = surface.coat.z + softening * (1.0 - surface.coat.z);
+    let a = max(roughness * roughness, 0.001);
+    let a2 = a * a;
+    let spread = n_h * n_h * (a2 - 1.0) + 1.0;
+    let facets = a2 / (PI * spread * spread);
+    let seen = 0.5 / max(n_l * sqrt(n_v * n_v * (1.0 - a2) + a2) + n_v * sqrt(n_l * n_l * (1.0 - a2) + a2), 1e-4);
+    let reflected = surface.coat.y + (1.0 - surface.coat.y) * pow(1.0 - v_h, 5.0);
+    let disc = light.bright_end.w;
+    let lobe = a2 * (v_h + 0.001);
+    let gloss = facets * seen * reflected * lobe / (lobe + 0.25 * disc * (disc + 3.0 * a));
+    return under * (1.0 - surface.coat.x * reflected) + surface.coat.x * gloss * n_l * from_light;
+}
+
 // The light `surface` sends to the camera, in the light's own units, before any exposure;
 // `pixel` is where it is seen on the frame.
 fn shade(surface: Surface, pixel: vec2<f32>) -> vec3<f32> {
@@ -471,7 +529,8 @@ fn shade(surface: Surface, pixel: vec2<f32>) -> vec3<f32> {
     // The game takes the directional light's roughness part of the way to one, by one number
     // in the open and by another in a cloud's shadow.
     let open = light.clouds.x;
-    let softened = roughness + select(0.0, mix(light.clouds.y, light.tone.y, open), game) * (1.0 - roughness);
+    let softening = select(0.0, mix(light.clouds.y, light.tone.y, open), game);
+    let softened = roughness + softening * (1.0 - roughness);
     let a = max(softened * softened, 0.001);
     let a2 = a * a;
     // The microfacet terms: how many facets face halfway, how many of them are seen and lit,
@@ -516,7 +575,8 @@ fn shade(surface: Surface, pixel: vec2<f32>) -> vec3<f32> {
     // colours of the sky and the ground.
     let probed = light.around[0].w > 0.0;
     var direct = vec3<f32>(0.0);
-    if n_l > 0.0 || leaf || skin {
+    let under_coat = surface.coat.x > 0.0;
+    if n_l > 0.0 || leaf || skin || under_coat {
         // A light the clouds hide goes towards what the surroundings give along its way, then
         // the mask dims it: by the model's own shadow and by the clouds', which the mask holds
         // as one share, as the game's does.
@@ -534,6 +594,9 @@ fn shade(surface: Surface, pixel: vec2<f32>) -> vec3<f32> {
         } else {
             direct = (albedo * (1.0 - reflected) * matte + gloss) * from_light * n_l;
         }
+        if under_coat {
+            direct = coated(direct, surface, v, l, softening, from_light);
+        }
     }
     // From all around: the sky and the ground on the colour, and along the mirrored way on the
     // gloss, less as the surface is rougher.
@@ -549,6 +612,19 @@ fn shade(surface: Surface, pixel: vec2<f32>) -> vec3<f32> {
         let again = 1.0 + f0 * (1.0 / max(fit.y, 1e-3) - 1.0);
         around = albedo * matte_around * (1.0 - reflects) * fit.z
             + mirrored(reflect(-v, n), roughness) * reflects * again;
+    }
+    if under_coat {
+        // The coat mirrors the surroundings about the way it faces, and lets through the rest.
+        let coat_v = max(dot(surface.coat_n, v), 1e-4);
+        let way = reflect(-v, surface.coat_n);
+        var reflects = surface.coat.y + (1.0 - surface.coat.y) * pow(1.0 - coat_v, 5.0);
+        var mirror = surroundings(way) * (1.0 - surface.coat.z);
+        if game && probed {
+            let fit = fit_at(coat_v, surface.coat.z);
+            reflects = surface.coat.y * fit.y + (1.0 - surface.coat.y) * fit.x;
+            mirror = mirrored(way, surface.coat.z);
+        }
+        around = around * (1.0 - surface.coat.x * reflects) + surface.coat.x * reflects * mirror;
     }
     return direct + around * open_around(surface, pixel);
 }
@@ -593,7 +669,7 @@ fn ground_at(clip: vec2<f32>) -> Met {
         return none;
     }
     let seen = light.project * vec4<f32>(at, 1.0);
-    let surface = Surface(at, vec3<f32>(0.0, 0.0, 1.0), light.laid.rgb, vec3<f32>(0.04), 1.0, 0u, 0.0);
+    let surface = Surface(at, vec3<f32>(0.0, 0.0, 1.0), light.laid.rgb, vec3<f32>(0.04), 1.0, 0u, 0.0, vec4<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0));
     return Met(surface, clamp(seen.z / seen.w, 0.0, 1.0), seen.w > 0.0);
 }
 
@@ -654,6 +730,7 @@ fn shown_of(seen: vec3<f32>) -> vec3<f32> {
         if shown == 3u { return Lit(vec4<f32>(normal_of(packed_normal) * 0.5 + 0.5, 1.0), far); }
         if shown == 4u { return Lit(vec4<f32>(terms.rgb, 1.0), far); }
         if shown == 5u { return Lit(vec4<f32>(textureLoad(ambient, texel, 0).rgb, 1.0), far); }
+        if shown == 7u { return Lit(vec4<f32>(textureLoad(coat_terms, texel, 0).rgb, 1.0), far); }
         return Lit(vec4<f32>(albedo.a, packed_normal.a, terms.a, 1.0), far);
     }
     return Lit(vec4<f32>(shown_of(lit_at(texel, corner.clip, far)), 1.0), far);

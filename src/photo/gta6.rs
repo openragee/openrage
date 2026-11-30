@@ -35,9 +35,6 @@ pub(super) fn look_by(stated: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The room a picture leaves about its model for the shadow it casts, as a share of its side.
-const SHADOW_ROOM: f32 = 0.08;
-
 /// Whether a Shaded picture shows the shadow its model casts on a ground under it.
 static SHADOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -94,19 +91,12 @@ fn draw_shaded(
     if large.pixels().all(|pixel| pixel.0[3] == 0) {
         return Err("has no geometry to draw".into());
     }
-    // The picture is framed on the model, with room about it for the shadow it casts: framed
-    // on the shadow too, a faint one at the ground's far edge would shrink the model.
-    let mut square = framing(&large);
+    // The picture is framed on the model and the shadow it casts, which is laid only where
+    // the ground is darker than it varies in the open.
     if shadow {
         crate::render::viewport::lay_shadow(&mut large, &whole);
-        let more = (square.side as f32 * SHADOW_ROOM) as u32;
-        square = Square {
-            x: square.x - i64::from(more),
-            y: square.y - i64::from(more),
-            side: square.side + 2 * more,
-        };
     }
-    Ok(shrink(&large, &square, size))
+    Ok(shrink(&large, &framing(&large), size))
 }
 
 /// Read and keep the tables the run was given, each for the rest of the run.
@@ -168,7 +158,8 @@ type FinishTable =
 type SurfaceTable = std::collections::HashMap<String, Vec<[u8; 3]>>;
 
 /// The tables a `--surfaces` file holds: `{ "<model>": [[r, g, b], ...] }`, a colour for each
-/// surface id, which four more numbers may follow: its metal at two ends and its roughness at two.
+/// surface id, which six more numbers may follow: its metal at two ends, its roughness at two,
+/// and its clear coat's strength and roughness.
 fn surfaces_from(file: &Path) -> Result<(SurfaceTable, FinishTable), String> {
     let wrong = |what: &str| format!("{}: {what}", file.display());
     let text = std::fs::read_to_string(file).map_err(|e| wrong(&e.to_string()))?;
@@ -179,7 +170,7 @@ fn surfaces_from(file: &Path) -> Result<(SurfaceTable, FinishTable), String> {
         let colour = |id: &Vec<u8>| id.first_chunk::<3>().copied();
         let of_ids: Option<Vec<[u8; 3]>> = ids.iter().map(colour).collect();
         let of_ids = of_ids.ok_or_else(|| wrong(&format!("{model}: a surface has no colour")))?;
-        let finish = |id: &Vec<u8>| id.get(3..7).and_then(|f| f.try_into().ok());
+        let finish = |id: &Vec<u8>| id.get(3..9).and_then(|f| f.try_into().ok());
         finishes.insert(model.clone(), ids.iter().map(finish).collect());
         colours.insert(model, of_ids);
     }
@@ -281,6 +272,7 @@ pub(super) fn photograph(
             tally.kept += 1;
             continue;
         }
+        let model = &model.whole();
         let shaded = SHADED.load(std::sync::atomic::Ordering::Relaxed);
         let fitted = (WHEELS.get().zip(WHEEL_MODELS.get()))
             .and_then(|(table, models)| Some((table.get(&model.name)?, models)))

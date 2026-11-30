@@ -419,8 +419,8 @@ fn record_of(
     let draft = super::gta6_layers::record(&worn.1, &worn.0.layered, &mut |_| 0);
     let mut asked = 0usize;
     let mut stand_ins: BTreeMap<(bool, u8), u32> = BTreeMap::new();
-    // ponytail: a pass binds so many entries for tiles; a material with more distinct tiles
-    // draws the rest blank. Raise the count, or bind the heap as an array, if one shows.
+    // A pass binds an entry for every texture a record can number, so the room never runs out
+    // for one material; it is held to all the same, as what the pass bound.
     let room = heap.len() + or_cli::GTA6_LAYER_TILE_ENTRIES as usize;
     super::gta6_layers::record(&worn.1, &worn.0.layered, &mut |key| {
         let (layer, place) = (asked / 7, asked % 7);

@@ -15,6 +15,42 @@ pub struct Gta6Model {
     pub name: String,
     pub archive: PathBuf,
     pub offset: u64,
+    /// Where the body of its middle level starts, where it has one besides the level named.
+    pub mid: Option<u64>,
+}
+
+impl Gta6Model {
+    /// The model at whichever of its named level and its middle one holds more triangles: a
+    /// motorbike's most detailed file holds only the pieces that differ from its middle one.
+    // ponytail: the fuller file alone; lay the detailed pieces over the middle ones once the rule that pairs them is read.
+    pub fn whole(&self) -> Self {
+        let triangles = |offset| {
+            let file = File::open(&self.archive).ok()?;
+            let (_, read) = super::gta6_weapon_parts::read_part(&file, offset)?;
+            let drawable = match &read {
+                or_io::gta6::headerless::Resource::Drawable(drawable) => drawable,
+                or_io::gta6::headerless::Resource::DrawableWithBound(whole) => &whole.drawable,
+                _ => return None,
+            };
+            let first = drawable.levels.iter().flatten().next()?;
+            let geometries = first
+                .iter()
+                .flat_map(|model| model.geometries.iter().flatten());
+            Some(
+                geometries
+                    .map(|geometry| geometry.triangles.len())
+                    .sum::<usize>(),
+            )
+        };
+        match self.mid {
+            Some(mid) if triangles(mid) > triangles(self.offset) => Self {
+                offset: mid,
+                mid: None,
+                ..self.clone()
+            },
+            _ => self.clone(),
+        }
+    }
 }
 
 /// The deepest nesting of archives walked.
@@ -52,7 +88,7 @@ pub fn gta6_models(
     archives_under(root, &mut archives)
         .map_err(|e| format!("cannot read {}: {e}", root.display()))?;
     archives.sort();
-    let mut found = BTreeMap::new();
+    let (mut found, mut mids) = (BTreeMap::new(), BTreeMap::new());
     for path in &archives {
         let Ok(mut file) = File::open(path) else {
             continue;
@@ -69,6 +105,7 @@ pub fn gta6_models(
             under,
             only,
             found: &mut found,
+            mids: &mut mids,
             labels: BTreeMap::new(),
         };
         walk.mount(&mount, "", 0);
@@ -78,7 +115,11 @@ pub fn gta6_models(
             super::gta6_names::add_labels(path, labels);
         }
     }
-    Ok(found.into_values().map(|(_, model)| model).collect())
+    let whole = |(name, (_, model)): (String, (usize, Gta6Model))| Gta6Model {
+        mid: mids.get(&name).copied().filter(|mid| *mid != model.offset),
+        ..model
+    };
+    Ok(found.into_iter().map(whole).collect())
 }
 
 fn archives_under(folder: &Path, archives: &mut Vec<PathBuf>) -> std::io::Result<()> {
@@ -114,6 +155,8 @@ struct Walk<'a> {
     only: Option<&'a HashSet<String>>,
     /// Each model's most detailed level found so far, and how detailed it is.
     found: &'a mut BTreeMap<String, (usize, Gta6Model)>,
+    /// Where each model's middle level starts.
+    mids: &'a mut BTreeMap<String, u64>,
     /// The name of every model under the path, by where its body starts.
     labels: BTreeMap<u64, String>,
 }
@@ -155,6 +198,9 @@ impl Walk<'_> {
             let Some((name, level)) = level_of(leaf, self.only) else {
                 continue;
             };
+            if level == 2 {
+                self.mids.insert(name.clone(), start + RPF9_SLOT);
+            }
             if self
                 .found
                 .get(&name)
@@ -166,6 +212,7 @@ impl Walk<'_> {
                 name: name.clone(),
                 archive: self.archive.to_path_buf(),
                 offset: start + RPF9_SLOT,
+                mid: None,
             };
             self.found.insert(name, (level, model));
         }

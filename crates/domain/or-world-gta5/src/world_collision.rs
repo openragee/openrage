@@ -20,7 +20,7 @@ use or_io::gta5::PhBoundAny;
 use or_world::collision::{BoundCollider, CollisionError, CollisionSet, GroundProbe, Hit};
 
 use crate::archetype_assets::Via;
-use crate::collision::OfBound;
+use crate::collision::bound_collider;
 use crate::world_index::{Bound, BoundAt, Carrier, WorldIndex, WorldSource};
 
 /// How far past the highest and the lowest collider of a column a probe is let reach, in metres,
@@ -89,7 +89,7 @@ pub fn collider_of(source: &dyn WorldSource, bound: &Bound) -> Result<BoundColli
         .open(bound.archive, &bound.logical)
         .ok_or(Unread::Absent)?;
     let file = PhBoundAny::from_bytes(&bytes).map_err(|e| Unread::NotABound(e.to_string()))?;
-    Ok(BoundCollider::new(&file)?)
+    Ok(bound_collider(&file)?)
 }
 
 #[derive(Debug, Clone, Copy)]

@@ -25,8 +25,8 @@ use sha2::{Digest, Sha256};
 use crate::asset::{folder_name, sha256_hex, AssetManifest, How, Origin, Source, MANIFEST};
 use crate::json::canonical;
 use crate::models::{
-    compile_of, compile_target, model_of, problem, read_model, replaced, same_geometries,
-    target_of, Compile, Compiled, Extraction, Model, EDIT, MODEL, RULES,
+    compile_of, model_of, problem, read_model, replaced, same_geometries, target_of, Compile,
+    Compiled, Extraction, Model, EDIT, MODEL, RULES,
 };
 use crate::Problem;
 
@@ -104,8 +104,7 @@ fn publish(
         cooked_sha256: None,
         extra: Default::default(),
     };
-    let mut manifest =
-        AssetManifest::new(KIND, name, target.slug(), origin).map_err(|p| vec![p])?;
+    let mut manifest = AssetManifest::new(KIND, name, target, origin).map_err(|p| vec![p])?;
     let compile = Compile {
         mode: EDIT.to_string(),
         base: sha256_hex(base),
@@ -193,7 +192,7 @@ impl Inputs {
 
     /// The `.yft` the inputs compile to, reloaded through the readers before it is returned.
     pub fn compile(&self) -> Result<Compiled, Vec<Problem>> {
-        let target = compile_target(&self.manifest)?;
+        let target = self.manifest.target;
         let held = sha256_hex(&self.base);
         if held != self.compile.base {
             return Err(vec![problem(

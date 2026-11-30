@@ -42,7 +42,7 @@ use super::gta6_write::Rpf9Builder;
 use super::rpf9_scan::{read_rpf9_body, RPF9_SLOT, STREAM_CAP};
 use super::rpf9_toc::{GtaViKeys, Rpf9Toc};
 use super::rpf9_write::{write_rpf9_resource_chunks, Rpf9Sections};
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 use crate::gta6::hash::{name_hash32, name_hash64};
 
 #[path = "gta6_container_table.rs"]
@@ -67,8 +67,8 @@ const ROW24_CHUNK_MODE: u8 = 3;
 /// The chunk-table mode of a 20-byte row.
 const ROW20_CHUNK_MODE: u8 = 2;
 
-fn bad(why: impl Into<String>) -> IoError {
-    IoError::Invalid {
+fn bad(why: impl Into<String>) -> Error {
+    Error::Invalid {
         what: "an RPF9 archive write".into(),
         why: why.into(),
     }

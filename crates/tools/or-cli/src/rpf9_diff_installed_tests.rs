@@ -2,12 +2,8 @@
 //! a synthetic key, so no game byte is involved.
 
 use super::*;
-use fixture::Body;
+use crate::rpf9_fixture::{self as fixture, Body};
 use or_project::gta6_mod::{install as install_mods, ModFile};
-
-#[allow(dead_code, clippy::duplicate_mod)]
-#[path = "rpf9_fixture.rs"]
-mod fixture;
 
 const NAMES: [&str; 4] = [
     "data/body.bin",

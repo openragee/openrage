@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use glam::{Mat4, Quat, Vec3};
 use serde_json::{json, Value};
 
-use crate::scene::{AlphaMode, Bone, LodSlot, Object, Primitive, Scene};
+use crate::scene::{AlphaMode, Bone, Object, Primitive, Scene};
 use json::{component, target, Document};
 
 /// Z-up to Y-up: a quarter turn about X, as xyzw.
@@ -697,9 +697,4 @@ fn sanitize(name: &str) -> String {
     } else {
         cleaned
     }
-}
-
-/// Whether a reader that shows one LOD should show this one.
-pub fn default_visible(lod: LodSlot) -> bool {
-    lod.is_default_visible()
 }

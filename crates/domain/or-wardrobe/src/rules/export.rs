@@ -3,8 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{Rule, RULES};
-use crate::settings::Level;
+use super::{Rule, Severity, RULES};
 
 /// What the list says of a document that is one.
 const FORMAT: &str = "openrage-wardrobe-rules";
@@ -20,7 +19,7 @@ pub struct Limit {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Exported {
     pub code: String,
-    pub severity: Level,
+    pub severity: Severity,
     pub waivable: bool,
     pub threshold: Option<Limit>,
     pub summary: String,
@@ -30,7 +29,7 @@ impl From<&Rule> for Exported {
     fn from(rule: &Rule) -> Self {
         Self {
             code: rule.code.to_string(),
-            severity: rule.severity.into(),
+            severity: rule.severity,
             waivable: rule.waivable,
             threshold: rule.threshold.map(|t| Limit {
                 default: t.default,

@@ -1,8 +1,7 @@
-//! What a write still did not ask after R60h: an extraction's, an Export as…'s, an import's, a
-//! New file's and a paste's write into a folder a job reads is refused naming the job, a
-//! destination the disk spells otherwise than the job's path is the same place, a file written
-//! under the install makes Uses read it again, and a read begun right after a save waits for the
-//! one the save dropped.
+//! An extraction's, an Export as…'s, an import's, a New file's and a paste's write into a folder
+//! a job reads is refused naming the job, a destination the disk spells otherwise than the job's
+//! path is the same place, a file written under the install makes Uses read it again, and a read
+//! begun right after a save waits for the one the save dropped.
 //!
 //! ⚠ A job reads until the per-frame tick takes what it ended with, so nothing here ticks the
 //! jobs before it writes, and a fast job still holds its files.

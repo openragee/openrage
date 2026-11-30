@@ -17,19 +17,6 @@ impl RiverField for ConstantRiverField {
     }
 }
 
-pub trait WaterFlowSampler: std::fmt::Debug + Send + Sync {
-    fn sample_flow(&self, pos: Vec3) -> Vec3;
-}
-
-#[derive(Debug)]
-pub struct WaterFlowAsRiverField<T: WaterFlowSampler>(pub T);
-
-impl<T: WaterFlowSampler> RiverField for WaterFlowAsRiverField<T> {
-    fn velocity_at(&self, pos: Vec3) -> Vec3 {
-        self.0.sample_flow(pos)
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct River {
     pub data: RiverBehaviour,

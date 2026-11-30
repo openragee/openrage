@@ -352,14 +352,14 @@ impl PhBoundGeometry {
         _: &mut [(u32, Value)],
         _: usize,
         _: &Cx,
-    ) -> Result<(), OwnedError> {
+    ) -> Result<(), Error> {
         if self.vertex_attribs.is_empty() {
             return Ok(());
         }
         match raw.num_per_vertex_attribs {
             0 | 1 => raw.num_per_vertex_attribs = 1,
             per => {
-                return Err(OwnedError::Invalid {
+                return Err(Error::Invalid {
                     what: "PhBoundGeometry::vertex_attribs".into(),
                     why: format!(
                         "the run is one word per vertex, and `num_per_vertex_attribs` states {per}"
@@ -423,7 +423,7 @@ impl PhOptimizedBvh {
         _: &mut [(u32, Value)],
         _: usize,
         _: &Cx,
-    ) -> Result<(), OwnedError> {
+    ) -> Result<(), Error> {
         raw.num_nodes = raw.num_nodes.max(raw.num_nodes_in_use);
         raw.cur_subtree_header_index = raw.num_subtree_headers;
         Ok(())
@@ -493,7 +493,7 @@ impl PhBoundComposite {
         _: &mut [(u32, Value)],
         _: usize,
         _: &Cx,
-    ) -> Result<(), OwnedError> {
+    ) -> Result<(), Error> {
         raw.max_num_bounds = raw.max_num_bounds.max(raw.num_bounds);
         Ok(())
     }
@@ -523,8 +523,8 @@ const RUNS: &str = "runs";
 const COUNTS_BYTES: usize = 4 * OCTANT_COUNT;
 const TABLE_BYTES: usize = 8 * OCTANT_COUNT;
 
-fn behind_a_pointer(at: usize) -> OwnedError {
-    OwnedError::Invalid {
+fn behind_a_pointer(at: usize) -> Error {
+    Error::Invalid {
         what: OCTANT_MAP.into(),
         why: format!("an octant map is reached through a pointer, not embedded at {at:#x}"),
     }
@@ -540,30 +540,25 @@ impl Owned for OctantMap {
     type Raw = Raw<OctantVertsTable>;
     const LEAF: bool = false;
 
-    fn from_raw(_: &Self::Raw, _: Kids<'_>, at: usize, _: &Rx<'_>) -> Result<Self, OwnedError> {
+    fn from_raw(_: &Self::Raw, _: Kids<'_>, at: usize, _: &Rx<'_>) -> Result<Self, Error> {
         Err(behind_a_pointer(at))
     }
 
-    fn to_raw(
-        &self,
-        _: &mut Vec<(u32, Value)>,
-        at: usize,
-        _: &Cx,
-    ) -> Result<Self::Raw, OwnedError> {
+    fn to_raw(&self, _: &mut Vec<(u32, Value)>, at: usize, _: &Cx) -> Result<Self::Raw, Error> {
         Err(behind_a_pointer(at))
     }
 
-    fn from_value(v: &Value, _: &Rx<'_>) -> Result<Self, OwnedError> {
+    fn from_value(v: &Value, _: &Rx<'_>) -> Result<Self, Error> {
         octants_of(v)
             .and_then(|runs| runs.try_into().ok())
             .map(|octants| Self { octants })
-            .ok_or_else(|| OwnedError::Invalid {
+            .ok_or_else(|| Error::Invalid {
                 what: OCTANT_MAP.into(),
                 why: "the value was not read by the octant map's codec".into(),
             })
     }
 
-    fn to_element(&self, _: &Cx) -> Result<Value, OwnedError> {
+    fn to_element(&self, _: &Cx) -> Result<Value, Error> {
         Ok(Value::Blob {
             codec: OCTANT_MAP.into(),
             parts: vec![(
@@ -793,7 +788,7 @@ pub enum Broken {
         capacity: usize,
     },
     #[error("{0}")]
-    View(#[from] ViewError),
+    View(#[from] Error),
 }
 
 /// Every bound reachable from `root`, checked for what the game assumes and never checks.

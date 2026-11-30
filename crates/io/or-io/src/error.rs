@@ -457,13 +457,4 @@ impl Clone for Error {
     }
 }
 
-/// The container and pack path's name for [`Error`].
-pub type IoError = Error;
-
-/// The owned form's name for [`Error`].
-pub type OwnedError = Error;
-
-/// A view's name for [`Error`].
-pub type ViewError = Error;
-
 pub type Result<T> = std::result::Result<T, Error>;

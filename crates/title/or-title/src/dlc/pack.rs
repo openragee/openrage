@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use or_io::container::rpf::{RpfBuilder, RpfCryptoProvider, RpfEncryption};
-use or_io::error::{IoError, Result};
+use or_io::error::{Error, Result};
 
 use super::model::*;
 
@@ -287,7 +287,7 @@ pub fn build_pack_with(
 ) -> Result<PackDocuments> {
     let problems = spec.problems();
     if !problems.is_empty() {
-        return Err(IoError::InvalidData {
+        return Err(Error::InvalidData {
             context: format!("this pack would not load:\n  {}", problems.join("\n  ")),
         });
     }
@@ -303,12 +303,12 @@ pub fn build_pack_with(
     builder.insert_with("content.xml", docs.content.clone().into_bytes(), false)?;
 
     if let Some(parent) = out_path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| IoError::FileWriteFailed {
+        std::fs::create_dir_all(parent).map_err(|e| Error::FileWriteFailed {
             path: parent.to_path_buf(),
             source: e,
         })?;
     }
-    let file = std::fs::File::create(out_path).map_err(|e| IoError::FileWriteFailed {
+    let file = std::fs::File::create(out_path).map_err(|e| Error::FileWriteFailed {
         path: out_path.to_path_buf(),
         source: e,
     })?;

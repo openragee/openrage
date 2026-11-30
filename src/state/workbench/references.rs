@@ -410,7 +410,7 @@ impl AppState {
             Choice::Mine(reference) => self.refer(wanting, reference),
             Choice::Id(id) => match Reference::by_id(&id).check() {
                 Ok(()) => self.refer(wanting, Reference::by_id(&id)),
-                Err(why) => self.show_warning_toast(why),
+                Err(why) => self.show_warning_toast(why.to_string()),
             },
             Choice::Outside(path) => self.choose_outside(wanting, path),
         }

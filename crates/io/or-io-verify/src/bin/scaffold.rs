@@ -353,7 +353,7 @@ pub struct __ROOT__ {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Broken {
     #[error("{0}")]
-    View(#[from] ViewError),
+    View(#[from] Error),
 }
 
 /// Every invariant the engine assumes of a `.__EXT__` and never checks.

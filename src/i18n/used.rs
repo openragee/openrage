@@ -17,24 +17,6 @@ pub struct Use {
     pub has_args: bool,
 }
 
-/// Every `.rs` file under `folder`, in path order.
-pub fn rust_files(folder: &Path) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    let mut pending = vec![folder.to_path_buf()];
-    while let Some(dir) = pending.pop() {
-        for entry in std::fs::read_dir(&dir).expect("a folder lists").flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                pending.push(path);
-            } else if path.extension().is_some_and(|e| e == "rs") {
-                found.push(path);
-            }
-        }
-    }
-    found.sort();
-    found
-}
-
 /// The folders of the workspace at `root` whose source asks for texts: the app's, the world core's, and each world adapter crate's.
 pub fn source_folders(root: &Path) -> Vec<PathBuf> {
     let domain = root.join("crates").join("domain");
@@ -56,7 +38,7 @@ pub fn source_folders(root: &Path) -> Vec<PathBuf> {
 pub fn in_the_folders(folders: &[PathBuf]) -> Vec<Use> {
     folders
         .iter()
-        .flat_map(|folder| rust_files(folder))
+        .flat_map(|folder| or_test_support::rust_files(folder))
         .flat_map(|file| {
             let text = std::fs::read_to_string(&file).expect("a file reads");
             in_text(&file, &text)

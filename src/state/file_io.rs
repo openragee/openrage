@@ -629,29 +629,28 @@ impl AppState {
         }
     }
 
-    /// The dirty archive the gate is asked about: a shipped one, else one in the overlay.
+    /// The dirty archive the gate is asked about: one in GTA VI's install, else a shipped one,
+    /// else one in the overlay.
     ///
-    /// ⚠ Shipped first: `Overlay` permits the overlay, so asking about an
-    /// overlay archive would let a shipped one save with it.
+    /// ⚠ The most guarded first: `Overlay` permits the overlay and `Everything` the game as
+    /// shipped, so asking about either would let a more guarded one save with it.
     fn gated_dirty_archive_path(&self, doc_id: DocumentId) -> Option<PathBuf> {
         let doc = self.document(doc_id)?;
         let DocPayload::Rpf(rpf) = &doc.payload else {
             return None;
         };
-        let mut overlay = None;
-        for id in rpf.session.dirty_archive_ids() {
-            let Some(path) = rpf.session.archive(id).and_then(|s| s.fs_path.as_ref()) else {
-                continue;
-            };
+        let (mut shipped, mut overlay) = (None, None);
+        for path in (rpf.session.dirty_archive_ids().into_iter())
+            .filter_map(|id| rpf.session.archive(id)?.fs_path.as_ref())
+        {
             match retail::classify(path, &self.prefs) {
-                retail::PathClass::ShippedGame => return Some(path.clone()),
-                retail::PathClass::Overlay => {
-                    overlay.get_or_insert_with(|| path.clone());
-                }
-                retail::PathClass::Outside => {}
+                retail::PathClass::PackagesOnly => return Some(path.clone()),
+                retail::PathClass::ShippedGame if shipped.is_none() => shipped = Some(path),
+                retail::PathClass::Overlay if overlay.is_none() => overlay = Some(path),
+                _ => {}
             }
         }
-        overlay
+        shipped.or(overlay).cloned()
     }
 
     pub(super) fn save_dirty_archives_inner(&mut self, doc_id: DocumentId) {

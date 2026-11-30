@@ -154,7 +154,7 @@ impl AppState {
                     self.show_error_toast(tr!(
                         "{model} does not cook: {why}",
                         model = model,
-                        why = why.join("; ")
+                        why = or_source::cook::sentences(why).join("; ")
                     ));
                     return;
                 }

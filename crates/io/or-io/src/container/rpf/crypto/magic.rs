@@ -11,7 +11,7 @@ use std::path::Path;
 use flate2::read::DeflateDecoder;
 use std::io::Read;
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 use crate::hash::literal_string_hash;
 
 use super::aes;
@@ -38,7 +38,7 @@ pub const MAGIC_INFLATED_SIZE: usize =
 pub fn decode_magic_blob(magic: &[u8], unmask_key: &[u8; PC_AES_KEY_LEN]) -> Result<Gta5Keys> {
     let inflated = unmask_and_inflate(magic, unmask_key)?;
     if inflated.len() < MAGIC_INFLATED_SIZE {
-        return Err(IoError::KeyExtractionFailed(format!(
+        return Err(Error::KeyExtractionFailed(format!(
             "magic.dat inflated payload too small: {} < {}",
             inflated.len(),
             MAGIC_INFLATED_SIZE
@@ -80,7 +80,7 @@ pub(super) fn unmask_and_inflate(
     let mut decoder = DeflateDecoder::new(&db[..]);
     decoder
         .read_to_end(&mut inflated)
-        .map_err(|e| IoError::KeyExtractionFailed(format!("magic deflate: {e}")))?;
+        .map_err(|e| Error::KeyExtractionFailed(format!("magic deflate: {e}")))?;
     Ok(inflated)
 }
 
@@ -125,7 +125,7 @@ fn keys_from_inflated(inflated: &[u8], unmask_key: &[u8; PC_AES_KEY_LEN]) -> Res
     }
 
     if !keys.is_complete() {
-        return Err(IoError::KeyExtractionFailed(
+        return Err(Error::KeyExtractionFailed(
             "magic.dat decode produced an incomplete key set".into(),
         ));
     }
@@ -137,7 +137,7 @@ pub fn decode_magic_file<P: AsRef<Path>>(
     unmask_key: &[u8; PC_AES_KEY_LEN],
 ) -> Result<Gta5Keys> {
     let path = magic_path.as_ref();
-    let bytes = std::fs::read(path).map_err(|e| IoError::FileReadFailed {
+    let bytes = std::fs::read(path).map_err(|e| Error::FileReadFailed {
         path: path.to_path_buf(),
         source: e,
     })?;

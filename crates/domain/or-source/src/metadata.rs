@@ -25,6 +25,7 @@ use or_io::meta::binary::hash_index::with_public_names_only;
 use or_io::meta::binary::parse_meta_binary_full;
 use or_io::meta::canonical;
 use or_io::meta::{detect_binary_format, DecodeGaps, MetaDocument, SchemaLibrary, SourceFormat};
+use or_io::Generation;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -203,7 +204,8 @@ fn publish(
         extra: Default::default(),
     };
     // A metadata file has no RSC7 layout of its own to name, so the default one stands.
-    let mut manifest = AssetManifest::new(KIND, name, "gen8", origin).map_err(|p| vec![p])?;
+    let mut manifest =
+        AssetManifest::new(KIND, name, Generation::Gen8, origin).map_err(|p| vec![p])?;
     let compile = Compile {
         extension: extension.to_string(),
         base: sha256_hex(base),

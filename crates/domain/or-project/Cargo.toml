@@ -13,6 +13,8 @@ description = "The project container: the content and builds a .openrage-proj de
 # costs itself and never the file.
 serde.workspace = true
 serde_json.workspace = true
+# The schema of a severity and an edition, which `wardrobe.json` states.
+schemars.workspace = true
 thiserror.workspace = true
 # The digest of a file a kind of content looks at, which the diff of two builds compares.
 sha2.workspace = true

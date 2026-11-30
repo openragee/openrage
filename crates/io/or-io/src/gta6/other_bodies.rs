@@ -2,7 +2,7 @@
 //! grid with one array, a two-plane span grid, and the heads of a MoVE network at version 0x13
 //! and of an `EDUP` body.
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 use crate::height_map::HeightMap;
 
 /// What a zlib body's first bytes identify.
@@ -798,12 +798,12 @@ fn f32s(bytes: &[u8], at: usize) -> [f32; 3] {
     [0, 4, 8].map(|i| f32::from_bits(u32_at(bytes, at + i)))
 }
 
-fn short(what: &str, len: usize) -> IoError {
+fn short(what: &str, len: usize) -> Error {
     refuse(what, format!("{len} bytes is shorter than its head"))
 }
 
-fn refuse(what: &str, why: String) -> IoError {
-    IoError::InvalidData {
+fn refuse(what: &str, why: String) -> Error {
+    Error::InvalidData {
         context: format!("{what}: {why}"),
     }
 }

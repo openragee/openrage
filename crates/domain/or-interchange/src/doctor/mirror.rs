@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 
-use or_io::error::{IoError, Result};
+use or_io::error::{Error, Result};
 use or_io::gta5::{RmcDrawable, SpdAABB};
 
 use crate::import::Imported;
@@ -134,7 +134,7 @@ impl MirrorReport {
 }
 
 fn refuse<T>(context: impl Into<String>) -> Result<T> {
-    Err(IoError::InvalidData {
+    Err(Error::InvalidData {
         context: context.into(),
     })
 }

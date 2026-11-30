@@ -275,9 +275,18 @@ impl ParserNames {
 /// The configuration folder [`installed`] reads the mined table of.
 static CONFIG_DIR: OnceLock<PathBuf> = OnceLock::new();
 
-/// Has [`installed`] read the class and member rows of [`mined_table`] under `config`; only the first call before the first read counts.
-pub fn use_config_dir(config: &Path) {
-    let _ = CONFIG_DIR.set(config.to_path_buf());
+/// Has [`installed`] read the class and member rows of [`mined_table`] under `config`; false, with a warning, after the first read or another folder.
+pub fn use_config_dir(config: &Path) -> bool {
+    if CONFIG_DIR.get().is_some_and(|dir| dir == config)
+        || (INSTALLED.get().is_none() && CONFIG_DIR.set(config.to_path_buf()).is_ok())
+    {
+        return true;
+    }
+    tracing::warn!(
+        config = %config.display(),
+        "the parser names are already fixed, so the mined names under this folder are not read"
+    );
+    false
 }
 
 /// The table `hashes mine` merges its rows into under the configuration folder `config`, which the GTA VI names cache reads too.
@@ -290,9 +299,10 @@ pub fn mined_table(config: &Path) -> PathBuf {
 ///
 /// ⚠ Resolved once: the hash index caches what this returns.
 pub fn installed() -> Option<&'static ParserNames> {
-    static INSTALLED: OnceLock<Option<ParserNames>> = OnceLock::new();
     INSTALLED.get_or_init(discover).as_ref()
 }
+
+static INSTALLED: OnceLock<Option<ParserNames>> = OnceLock::new();
 
 fn discover() -> Option<ParserNames> {
     let corpus = std::env::var_os(CORPUS_DIR_ENV).map(PathBuf::from);
@@ -436,6 +446,12 @@ mod tests {
 
     fn fixture() -> ParserNames {
         ParserNames::parse(Some(SCHEMA), Some(RESOLVED)).expect("the fixture parses")
+    }
+
+    #[test]
+    fn a_config_dir_named_after_the_names_are_read_is_refused() {
+        let _ = installed();
+        assert!(!use_config_dir(Path::new("a folder named too late")));
     }
 
     #[test]

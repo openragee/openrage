@@ -3,10 +3,10 @@
 use std::collections::HashSet;
 
 use glam::Vec3;
+use or_world_gta6::index::ModelRef;
 
 use super::budget::{evicted, remember, Budgets, Idle};
 use super::{bucket_of, material, textures, Lod, Material, Mesh, Slot, WorldGpu};
-use crate::state::gta6_world::worldview::index::ModelRef;
 use crate::state::gta6_world::worldview::{Bucket, CpuMaterial, CpuModel};
 
 /// The most bytes of meshes a frame moves out of a page left with holes, and the most meshes it tries to.

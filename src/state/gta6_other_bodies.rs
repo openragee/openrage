@@ -65,7 +65,7 @@ pub(super) fn ext(body: OtherBody) -> &'static str {
 
 /// The body's payload: GTA V's height map and Scaleform views, the lines of its facts, or an `EDUP` head's lines as the refusal its bytes show under.
 pub(super) fn payload(path: &Path, body: OtherBody, bytes: &[u8]) -> Result<DocPayload, String> {
-    let refused = |e: or_io::IoError| {
+    let refused = |e: or_io::Error| {
         tr!(
             "The reader of this {what} does not read it: {e}",
             what = label(body),

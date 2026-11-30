@@ -983,7 +983,8 @@ mod tests {
             or_io::Generation::Gen9,
         )
         .expect("the Enhanced .ydr row");
-        let payload = (handler.parse)(&path, &data)
+        let payload = handler
+            .open(&path, &data)
             .unwrap_or_else(|e| panic!("{}: does not open with no pack: {e}", path.display()));
         let DocPayload::Resource(or_io::Asset::DrawableGen9(drawable)) = &payload else {
             panic!("{}: opened as {:?}", path.display(), payload.kind());

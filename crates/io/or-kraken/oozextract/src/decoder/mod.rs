@@ -53,9 +53,9 @@ impl Core<'_> {
             let dst_count = std::cmp::min(self.dst_end - self.dst, 0x20000);
             self.assert_le(4, src_end - self.src)?;
             let chunkhdr = self.get_be_bytes(self.src, 3).at(self)?;
-            log::debug!("index: {}, chunk header: {}", self.src.index, chunkhdr);
+            tracing::debug!("index: {}, chunk header: {}", self.src.index, chunkhdr);
             if (chunkhdr & 0x800000) == 0 {
-                log::debug!("Stored as entropy without any match copying.");
+                tracing::debug!("Stored as entropy without any match copying.");
                 let mut out = self.dst;
                 src_used = self
                     .decode_bytes(
@@ -75,7 +75,7 @@ impl Core<'_> {
                 let mode = (chunkhdr >> 19) & 0xF;
                 self.assert_le(src_used, src_end - self.src)?;
                 if src_used < dst_count {
-                    log::debug!("processing with {:?}", algorithm);
+                    tracing::debug!("processing with {:?}", algorithm);
                     algorithm
                         .process(
                             self, mode, self.src, src_used, dst_start, self.dst, dst_count,
@@ -87,7 +87,7 @@ impl Core<'_> {
                         src_used, dst_count, mode
                     ))?;
                 } else {
-                    log::debug!("copying {} bytes", dst_count);
+                    tracing::debug!("copying {} bytes", dst_count);
                     self.copy_bytes(self.dst, self.src, dst_count).at(self)?;
                 }
             }

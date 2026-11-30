@@ -15,10 +15,8 @@ use or_wardrobe::edit::Edit;
 use or_wardrobe::{layout, Component, Ped, Skin, Slot};
 
 use super::every_control_has_a_name_a_screen_reader_can_speak::mute;
-use super::frames_of_the_shell::{key, Shell};
-use super::the_wardrobe_operations_on_screen::{
-    a_clothing_shell, click_on, garments, names, put, shows, until,
-};
+use super::frames_of_the_shell::{a_clothing_shell, key, names, shows, Shell};
+use super::the_wardrobe_operations_on_screen::{click_on, garments, put, until};
 use crate::ui::commands::{self, Action};
 use crate::ui::dock::Workspace;
 use crate::ui::panels::registry::ids;

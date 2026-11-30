@@ -16,7 +16,7 @@ use super::keys;
 /// what that table is measured by.
 const CENSUS_TYPES: [ResourceType; 17] = ResourceType::ALL;
 
-fn is_census_extension(ext: &str) -> Option<ResourceType> {
+fn census_type_of(ext: &str) -> Option<ResourceType> {
     ResourceType::from_extension(ext).filter(|rt| CENSUS_TYPES.contains(rt))
 }
 
@@ -103,7 +103,7 @@ fn scan_directory(census: &mut Census, root: &Path, verbose: bool) {
             } else if let Some(rt) = path
                 .extension()
                 .and_then(|e| e.to_str())
-                .and_then(is_census_extension)
+                .and_then(census_type_of)
             {
                 files.push((path, rt));
             }
@@ -157,7 +157,7 @@ fn scan_install(
 
     let mut targets: Vec<(String, ResourceType)> = Vec::new();
     game.for_each_file(|logical, _container, leaf| {
-        if let Some(rt) = leaf.rsplit('.').next().and_then(is_census_extension) {
+        if let Some(rt) = leaf.rsplit('.').next().and_then(census_type_of) {
             targets.push((logical.to_string(), rt));
         }
     });
@@ -304,7 +304,7 @@ pub fn print_usage() {
 }
 
 pub fn run(args: &[String]) -> ExitCode {
-    match run_inner(args) {
+    match cmd_versions(args) {
         Ok(code) => code,
         Err(e) => {
             eprintln!("Error: {e}");
@@ -313,7 +313,7 @@ pub fn run(args: &[String]) -> ExitCode {
     }
 }
 
-fn run_inner(args: &[String]) -> Result<ExitCode, String> {
+fn cmd_versions(args: &[String]) -> Result<ExitCode, String> {
     let mut dir: Option<PathBuf> = None;
     let mut game: Option<PathBuf> = None;
     let mut keys_path: Option<PathBuf> = None;
@@ -363,7 +363,7 @@ fn run_inner(args: &[String]) -> Result<ExitCode, String> {
                 let Some(rt) = root
                     .extension()
                     .and_then(|e| e.to_str())
-                    .and_then(is_census_extension)
+                    .and_then(census_type_of)
                 else {
                     return Err(format!(
                         "not a known resource extension: {}",

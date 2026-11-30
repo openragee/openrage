@@ -33,7 +33,7 @@
 //! `const fn` and so cannot consult a registry: an unregistered target labels
 //! itself with its own id, never with "Legacy".
 
-use std::sync::{OnceLock, RwLock};
+use std::sync::{OnceLock, PoisonError, RwLock};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -76,7 +76,7 @@ pub fn register(descriptor: &TargetDescriptor) -> bool {
     if by_id(descriptor.id).is_some() {
         return false;
     }
-    let mut list = registered().write().expect("target registry poisoned");
+    let mut list = registered().write().unwrap_or_else(PoisonError::into_inner);
     if list.iter().any(|d| d.id == descriptor.id) {
         return false;
     }
@@ -88,7 +88,7 @@ pub fn by_id(id: &str) -> Option<TargetDescriptor> {
     BUILTIN.iter().copied().find(|d| d.id == id).or_else(|| {
         registered()
             .read()
-            .expect("target registry poisoned")
+            .unwrap_or_else(PoisonError::into_inner)
             .iter()
             .copied()
             .find(|d| d.id == id)
@@ -100,7 +100,7 @@ pub fn all() -> Vec<Generation> {
     out.extend(
         registered()
             .read()
-            .expect("target registry poisoned")
+            .unwrap_or_else(PoisonError::into_inner)
             .iter()
             .map(|d| Generation(d.id)),
     );

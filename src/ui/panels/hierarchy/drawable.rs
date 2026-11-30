@@ -63,17 +63,12 @@ pub(super) struct DrawableOutline<'a> {
     pub bound: Option<BoundRow>,
 }
 
-/// What an outline reads of a target's materials and textures.
+/// What an outline reads of a target's textures.
 pub(super) trait Outlined: DrawableTarget + Sized {
-    fn effect_hash(shader: &Self::InstanceData) -> u32;
     fn texture_row(texture: &Self::Texture) -> TextureRow;
 }
 
 impl Outlined for Gen8 {
-    fn effect_hash(shader: &gen8::GrcInstanceData) -> u32 {
-        shader.basis_hash.get()
-    }
-
     fn texture_row(t: &gen8::GrcTexture) -> TextureRow {
         let format = GrcTextureFormat::from(t.format);
         (t.name.clone(), t.width, t.height, format!("{format:?}"))
@@ -81,10 +76,6 @@ impl Outlined for Gen8 {
 }
 
 impl Outlined for Gen9 {
-    fn effect_hash(shader: &gen9::GrcInstanceDataG9) -> u32 {
-        shader.name.get()
-    }
-
     fn texture_row(t: &gen9::GrcTextureG9) -> TextureRow {
         (t.name.clone(), t.width, t.height, format!("{:?}", t.format))
     }

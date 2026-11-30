@@ -118,26 +118,6 @@ pub(crate) struct ErrorBuilder {
     pub source: Option<Box<dyn Error + Send + Sync>>,
 }
 
-#[cfg(feature = "async")]
-impl ErrorBuilder {
-    pub fn invert<T, E: Error + 'static + Send + Sync>(
-        option: Option<Result<T, E>>,
-    ) -> Result<Option<T>, Self> {
-        match option {
-            Some(Ok(v)) => Ok(Some(v)),
-            Some(Err(_err)) => Err(Self {
-                #[cfg(feature = "verbose_errors")]
-                message: None,
-                #[cfg(feature = "verbose_errors")]
-                context: None,
-                #[cfg(feature = "verbose_errors")]
-                source: Some(Box::new(_err)),
-            })?,
-            None => Ok(None),
-        }
-    }
-}
-
 pub trait ResultBuilder<T>: Sized {
     fn message<F: FnOnce(Option<&str>) -> String>(self, msg: F) -> Result<T, ErrorBuilder>;
     fn msg_of<M: Debug>(self, msg: &M) -> Result<T, ErrorBuilder> {

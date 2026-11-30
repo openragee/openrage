@@ -19,8 +19,8 @@ use or_io::gta6::map::{self, MapBody};
 use or_io::meta::binary::rbm::schema::RbmModel;
 use or_renderer::game_shaders::distant_lights::SpriteLook;
 use or_renderer::world::light_math::{in_day_cap, light_in_day_reach, DAY_RANGE_CAP};
+use or_world_gta6::index::{Enabled, WorldIndex};
 
-use super::index::{Enabled, WorldIndex};
 use super::interior::{self, RoomsSeen};
 use super::lights_corona::{self, CoronaReach, View};
 use super::lights_distant::{self, DistantReach};
@@ -43,7 +43,7 @@ const PLACED_REACH: f32 = 150.0;
 const LOD_LIGHTS: u32 = 1 << 7;
 const DISTANT_LIGHTS: u32 = 1 << 8;
 const HIGH_DETAIL: u32 = 1;
-/// What [`super::index::MapRow::held`] says of a map that places nothing.
+/// What [`or_world_gta6::index::MapRow::held`] says of a map that places nothing.
 const HELD_EMPTY: u32 = 3;
 
 /// What was read of the lights around the camera, for a panel to say.

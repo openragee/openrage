@@ -48,7 +48,8 @@ fn manifest() -> Value {
         cooked_sha256: Some("bb".into()),
         extra: BTreeMap::new(),
     };
-    let mut manifest = AssetManifest::new("drawable", "a", "gen8", origin).unwrap();
+    let mut manifest =
+        AssetManifest::new("drawable", "a", or_io::Generation::Gen8, origin).unwrap();
     manifest.notes = "for the crew".into();
     manifest.credit = Some(or_source::asset::Credit {
         author: "Jane Doe".into(),
@@ -72,7 +73,8 @@ fn metadata_manifest() -> Value {
         cooked_sha256: None,
         extra: BTreeMap::new(),
     };
-    let mut manifest = AssetManifest::new("metadata", "a", "gen8", origin).unwrap();
+    let mut manifest =
+        AssetManifest::new("metadata", "a", or_io::Generation::Gen8, origin).unwrap();
     manifest
         .extra
         .insert("compile".into(), json!({"extension": "ymap", "base": "cc"}));

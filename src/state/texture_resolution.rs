@@ -471,7 +471,7 @@ fn rank_candidates(state: &AppState, from: Option<MeshSource>, name: &str) -> Ve
 
 fn holds(asker: Option<&Document>, doc: &Document, name: &str) -> bool {
     // ⚠ A scanned GTA VI dictionary reads as a Legacy one, and serves only a GTA VI asker.
-    let gta6 = super::ttpf_document::is_gta6;
+    let gta6 = super::ttpf_document::is_gta_vi;
     if gta6(Some(doc)) && (!gta6(asker) || super::ttpf_document::refused(doc, name).is_some()) {
         return false;
     }

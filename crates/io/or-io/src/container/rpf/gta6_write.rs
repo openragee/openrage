@@ -20,7 +20,7 @@ use byteorder::{ByteOrder, LE};
 
 use super::rpf9::Rpf9Header;
 use super::rpf9_toc::{GtaViKeys, Rpf9Toc};
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// The four output lanes of one T-box round and the input state bytes each consumes. `GROUPS[j]`
 /// lists, for output word `j`, the four round tables feeding it, in the order the forward round XORs
@@ -42,8 +42,8 @@ pub struct Rpf9CipherCore {
     round_inv: [[u32; 32]; 4],
 }
 
-fn write_bad(why: impl Into<String>) -> IoError {
-    IoError::Invalid {
+fn write_bad(why: impl Into<String>) -> Error {
+    Error::Invalid {
         what: "an RPF9 TOC encrypt".into(),
         why: why.into(),
     }
@@ -377,7 +377,7 @@ fn toc_regions(bytes: &[u8]) -> Result<TocRegions> {
     let key_id = LE::read_u32(&bytes[at..]);
     let cipher_type = LE::read_u16(&bytes[at + 4..]);
     if cipher_type != INDEX_CIPHER_TYPE {
-        return Err(IoError::RpfEncryptionUnsupported { key_id });
+        return Err(Error::RpfEncryptionUnsupported { key_id });
     }
     let mut index_iv = [0u8; 16];
     index_iv.copy_from_slice(&bytes[at + 6..at + 22]);

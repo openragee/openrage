@@ -2,8 +2,8 @@
 //! sits, the filter, the rows of Problems, a missing member and an id two folders share, and what a narrow
 //! window keeps, read through AccessKit from whole frames of the shell.
 
-use super::frames_of_the_shell::Shell;
-use super::the_project_screens_on_screen::{a_project_shell, shows, until, write};
+use super::frames_of_the_shell::{shows, Shell};
+use super::the_project_screens_on_screen::{a_project_shell, until, write};
 use crate::state::ThemeChoice;
 use crate::ui::dock::Workspace;
 
@@ -11,7 +11,7 @@ use crate::ui::dock::Workspace;
 fn says(shell: &Shell, text: &str) -> bool {
     let bare = |text: &str| text.split_whitespace().collect::<String>();
     let wanted = bare(text);
-    super::the_project_screens_on_screen::names(shell)
+    super::frames_of_the_shell::names(shell)
         .iter()
         .any(|name| bare(name).contains(&wanted))
 }
@@ -31,8 +31,13 @@ fn a_source_of_one_png(project_folder: &std::path::Path, name: &str) -> std::pat
         cooked_sha256: None,
         extra: Default::default(),
     };
-    let manifest =
-        AssetManifest::new(or_source::textures::KIND, name, "gen8", origin).expect("a manifest");
+    let manifest = AssetManifest::new(
+        or_source::textures::KIND,
+        name,
+        or_io::Generation::Gen8,
+        origin,
+    )
+    .expect("a manifest");
     write(&dir.join(MANIFEST), manifest.to_text().as_bytes());
     write(
         &dir.join(or_source::textures::RULES),
@@ -61,7 +66,7 @@ fn until_sized(shell: &mut Shell, size: (u32, u32), what: &str, done: impl Fn(&S
         assert!(
             std::time::Instant::now() < deadline,
             "{what} never happened: {:?}",
-            super::the_project_screens_on_screen::names(shell)
+            super::frames_of_the_shell::names(shell)
         );
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
@@ -107,18 +112,18 @@ fn the_quick_look_draws_the_texture_and_says_what_the_asset_is_and_never_covers_
     assert!(
         says(&shell, "logo.png (image)"),
         "{:?}",
-        super::the_project_screens_on_screen::names(&shell)
+        super::frames_of_the_shell::names(&shell)
     );
     assert_eq!(
         named(&shell, "Textures: logo.png"),
         1,
         "the quick look lists the textures of the source: {:?}",
-        super::the_project_screens_on_screen::names(&shell)
+        super::frames_of_the_shell::names(&shell)
     );
     assert!(
         says(&shell, "Textures source  ·  "),
         "the quick look says what the asset is: {:?}",
-        super::the_project_screens_on_screen::names(&shell)
+        super::frames_of_the_shell::names(&shell)
     );
     assert_eq!(
         named(&shell, "logo.png, 8 by 4"),
@@ -213,17 +218,17 @@ fn a_project_with_nothing_in_it_offers_one_next_action_and_says_where_the_other_
         landing_buttons,
         ["Add a clothing pack…", "Add files…", "Import game files…"],
         "{:?}",
-        super::the_project_screens_on_screen::names(&shell)
+        super::frames_of_the_shell::names(&shell)
     );
     assert!(
         shows(&shell, "You can also drop files or folders here"),
         "{:?}",
-        super::the_project_screens_on_screen::names(&shell)
+        super::frames_of_the_shell::names(&shell)
     );
     assert!(
         !shows(&shell, "Project menu"),
         "no sentence sends a person to a menu for a door that is a button: {:?}",
-        super::the_project_screens_on_screen::names(&shell)
+        super::frames_of_the_shell::names(&shell)
     );
     assert!(!shell.state.has_clothing());
 }
@@ -302,7 +307,7 @@ fn a_source_copied_by_hand_is_an_error_on_each_folder_and_new_id_on_the_copy_lea
         buttons,
         2,
         "{:?}",
-        super::the_project_screens_on_screen::names(&shell)
+        super::frames_of_the_shell::names(&shell)
     );
     assert!(
         says(
@@ -310,7 +315,7 @@ fn a_source_copied_by_hand_is_an_error_on_each_folder_and_new_id_on_the_copy_lea
             "logo copy.textures.src and logo.textures.src come from the same file"
         ),
         "{:?}",
-        super::the_project_screens_on_screen::names(&shell)
+        super::frames_of_the_shell::names(&shell)
     );
     assert!(!says(&shell, "is a copy of"));
 

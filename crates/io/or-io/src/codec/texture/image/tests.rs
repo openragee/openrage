@@ -437,7 +437,7 @@ fn truncated_block_data_is_an_error_not_black_pixels() {
         let data = vec![0u8; block_bytes * 3];
         let err = decode_texture_data(format, 8, 8, &data).unwrap_err();
         assert!(
-            matches!(err, IoError::DataTooSmall { .. }),
+            matches!(err, Error::DataTooSmall { .. }),
             "{format:?} accepted truncated data: {err:?}"
         );
     }
@@ -452,12 +452,12 @@ fn absurd_dimensions_are_refused_before_allocating() {
     ] {
         let err = decode_texture_data(GrcTextureFormat::DXT1, w, h, &[]).unwrap_err();
         assert!(
-            matches!(err, IoError::InvalidData { .. }),
+            matches!(err, Error::InvalidData { .. }),
             "{w}x{h} was not refused: {err:?}"
         );
         let err = decode_texture_hdr(GrcTextureFormat::BC6, w, h, &[]).unwrap_err();
         assert!(
-            matches!(err, IoError::InvalidData { .. }),
+            matches!(err, Error::InvalidData { .. }),
             "{w}x{h} was not refused on the HDR path: {err:?}"
         );
     }
@@ -466,7 +466,7 @@ fn absurd_dimensions_are_refused_before_allocating() {
 #[test]
 fn truncated_uncompressed_data_is_an_error() {
     let err = decode_texture_data(GrcTextureFormat::A8R8G8B8, 4, 4, &[0u8; 16]).unwrap_err();
-    assert!(matches!(err, IoError::DataTooSmall { .. }));
+    assert!(matches!(err, Error::DataTooSmall { .. }));
 }
 
 #[test]

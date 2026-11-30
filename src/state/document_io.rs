@@ -287,7 +287,7 @@ pub(super) fn parse_payload(
             .unwrap_or(or_io::Generation::Gen8);
         let handler = payload_handlers::handler_for(resource, target)
             .ok_or_else(|| format!("No reader registered for {resource} ({})", target.slug()))?;
-        return (handler.parse)(path, data);
+        return handler.open(path, data);
     }
 
     match kind {

@@ -9,7 +9,7 @@ use flate2::Compression;
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 use super::keys::{
     boxed_filled, Gta5NgEncryptState, NgDecryptTableRound, NgEncryptLut, NgEncryptLutRound,
@@ -230,8 +230,8 @@ fn hex(bytes: &[u8]) -> String {
     s
 }
 
-fn invalid(msg: String) -> IoError {
-    IoError::KeysCacheInvalid(msg)
+fn invalid(msg: String) -> Error {
+    Error::KeysCacheInvalid(msg)
 }
 
 #[cfg(test)]
@@ -279,6 +279,6 @@ mod tests {
         let mut cache = EncryptCache::build(&decrypt, &state);
         cache.schema = ENCRYPT_CACHE_SCHEMA + 100;
         let err = cache.into_state().expect_err("schema mismatch");
-        assert!(matches!(err, IoError::KeysCacheInvalid(_)));
+        assert!(matches!(err, Error::KeysCacheInvalid(_)));
     }
 }

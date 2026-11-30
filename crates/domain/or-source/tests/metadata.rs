@@ -198,7 +198,10 @@ fn an_edit_that_leaves_a_text_meta_no_xml_document_is_refused_by_the_compile_and
         assert_eq!(problems[0].file.as_deref(), Some("metadata.xml"));
         assert!(problems[0].message.contains(why), "{edit:?}: {problems:#?}");
         let cooked = cook_source(&dir, shadow.path()).expect_err(&format!("{edit:?} cooked"));
-        assert!(cooked.iter().any(|p| p.contains(why)), "{cooked:#?}");
+        assert!(
+            cooked.iter().any(|p| p.message.contains(why)),
+            "{cooked:#?}"
+        );
     }
     // An edit that is still a document compiles, as itself.
     let edited = RBF_XML.replace("a string", "another string");

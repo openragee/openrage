@@ -10,7 +10,7 @@ use super::write_bvh::{corners, union};
 use super::write_physics::{local_box, refuse};
 use super::{rewire_triangle, Bound, BoundChild, BoundGeometry, ChildBound, Primitive, Result};
 
-fn has_bvh(g: &BoundGeometry) -> Result<()> {
+fn require_bvh(g: &BoundGeometry) -> Result<()> {
     match g.bvh {
         Some(_) => Ok(()),
         None => Err(refuse(NO_BVH)),
@@ -30,7 +30,7 @@ pub(super) fn names(p: &Primitive) -> Vec<u16> {
 /// Primitive `primitive` of `g` deleted, its material with it.
 // Each triangle across it is left open there and every neighbour past it is one less.
 pub fn delete_bound_primitive(g: &mut BoundGeometry, primitive: usize) -> Result<()> {
-    has_bvh(g)?;
+    require_bvh(g)?;
     if primitive >= g.primitives.len() {
         return Err(past("primitive to delete", primitive, g.primitives.len()));
     }
@@ -75,7 +75,7 @@ pub fn add_bound_primitive(
     primitive: Primitive,
     material: u8,
 ) -> Result<usize> {
-    has_bvh(g)?;
+    require_bvh(g)?;
     let index = g.primitives.len();
     if index >= usize::from(OPEN) {
         return Err(refuse(
@@ -120,7 +120,7 @@ pub fn add_bound_primitive(
 
 /// Vertex `vertex` of `g`, which no primitive names, deleted, every index past it one less.
 pub fn delete_bound_vertex(g: &mut BoundGeometry, vertex: usize) -> Result<()> {
-    has_bvh(g)?;
+    require_bvh(g)?;
     if vertex >= g.vertices.len() {
         return Err(past("vertex to delete", vertex, g.vertices.len()));
     }
@@ -148,7 +148,7 @@ pub fn delete_bound_vertex(g: &mut BoundGeometry, vertex: usize) -> Result<()> {
 
 /// A vertex at `position` added as `g`'s last; where it is.
 pub fn add_bound_vertex(g: &mut BoundGeometry, position: [f32; 3]) -> Result<usize> {
-    has_bvh(g)?;
+    require_bvh(g)?;
     if g.vertices.len() >= MAX_VERTICES {
         return Err(refuse(
             "a geometry holds at most 32,768 vertices: a box names its corners in fifteen bits",

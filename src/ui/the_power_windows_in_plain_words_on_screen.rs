@@ -4,9 +4,9 @@
 //!
 //! ⚠ Read through AccessKit from whole frames of the shell and clicked where the names are, as a person meets it.
 
-use super::frames_of_the_shell::Shell;
+use super::frames_of_the_shell::{names, shows, Shell};
 use super::the_wardrobe_list_ergonomics_on_screen::{id_at, with_jackets};
-use super::the_wardrobe_operations_on_screen::{click_on, names, shows};
+use super::the_wardrobe_operations_on_screen::click_on;
 use crate::ui::theme;
 
 /// A shell on `n` jackets with the first one selected.

@@ -109,7 +109,7 @@ impl BulkSummary {
     }
 }
 
-pub(super) fn run_cli(args: &[String]) -> ExitCode {
+pub(super) fn cmd_export(args: &[String]) -> ExitCode {
     let mut common = Common::default();
     let mut root: Option<&str> = None;
     let mut under: Option<String> = None;
@@ -1268,11 +1268,8 @@ fn print_summary(summary: &BulkSummary, ask: &BulkExport) {
     println!("Nothing is written into an archive: every file is a copy read out of one.");
 }
 
-// Shared with the `rpf9` tests, which use parts of it this file does not.
 #[cfg(test)]
-#[allow(dead_code, clippy::duplicate_mod)]
-#[path = "rpf9_fixture.rs"]
-mod fixture;
+use crate::rpf9_fixture as fixture;
 
 #[cfg(test)]
 mod tests {

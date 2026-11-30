@@ -6,7 +6,7 @@
 //!
 //! ⚠ **Two headed sections.** What a build does (the edition, the freeze, the empty places, replacing the game's files) is not a check, and a check has a bold title, a line that says what it is about and a choice of how serious it is; the whole of a rule's sentence is the line under its title, wrapped, and Reset stands only where a check is not at its default.
 
-use or_wardrobe::settings::{Level, Replace, Settings, Target};
+use or_wardrobe::settings::{Replace, Settings, Target};
 use or_wardrobe::{Ped, Rule, Severity, RULES};
 
 use super::builds_editor::named_choice;
@@ -323,11 +323,11 @@ fn collection_of_the_game(ui: &mut egui::Ui, state: &AppState, draft: &mut Setti
     replace.dlc = Some(name);
 }
 
-fn level_word(level: Level) -> &'static str {
+fn level_word(level: Severity) -> &'static str {
     match level {
-        Level::Info => tr!("Note"),
-        Level::Warning => tr!("Warning"),
-        Level::Error => tr!("Error"),
+        Severity::Info => tr!("Note"),
+        Severity::Warning => tr!("Warning"),
+        Severity::Error => tr!("Error"),
     }
 }
 
@@ -374,12 +374,12 @@ fn one(ui: &mut egui::Ui, draft: &mut Settings, rule: &Rule) {
             } else {
                 ui.add_space(RESET);
             }
-            let mut level = Level::from(set.severity);
+            let mut level = set.severity;
             let combo = egui::ComboBox::from_id_salt(("rule-severity", rule.code))
                 .width(86.0)
                 .selected_text(level_word(level))
                 .show_ui(ui, |ui| {
-                    for each in [Level::Info, Level::Warning, Level::Error] {
+                    for each in [Severity::Info, Severity::Warning, Severity::Error] {
                         ui.selectable_value(&mut level, each, level_word(each));
                     }
                 });
@@ -388,7 +388,7 @@ fn one(ui: &mut egui::Ui, draft: &mut Settings, rule: &Rule) {
                 &tr!("How serious: {sentence}", sentence = sentence),
                 level_word(level),
             );
-            if Severity::from(level) != set.severity {
+            if level != set.severity {
                 draft.set(rule.code, |s| s.severity = Some(level));
             }
         });

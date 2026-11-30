@@ -4,13 +4,9 @@
 use std::io::Cursor;
 
 use super::*;
-use fixture::{archive, keys, Body};
+use crate::rpf9_fixture::{archive, keys, Body};
 use or_io::container::rpf::{Rpf9ArchiveWriter, GTA6_SNAPSHOT_ENV};
 use or_io::gta6::hash::name_hash64;
-
-#[allow(dead_code, clippy::duplicate_mod)]
-#[path = "rpf9_fixture.rs"]
-mod fixture;
 
 const NAMES: [&str; 11] = [
     "keep.bin",

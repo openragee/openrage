@@ -18,7 +18,7 @@ pub use mipmap::{
 };
 pub use png::{decode_png, encode_png, load_png, save_png};
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// What the codec reads of a texture: its pixel format and its stored mip chain.
 pub trait TextureSource {
@@ -35,7 +35,7 @@ pub trait TextureSource {
 pub fn decode_level<T: TextureSource + ?Sized>(texture: &T, level: u32) -> Result<RgbaImage> {
     let levels = texture.stored_levels().max(1);
     if level >= levels {
-        return Err(IoError::InvalidData {
+        return Err(Error::InvalidData {
             context: format!("no mip level {level}: {levels} are stored"),
         });
     }
@@ -44,7 +44,7 @@ pub fn decode_level<T: TextureSource + ?Sized>(texture: &T, level: u32) -> Resul
     let range = format.mip_level_range(width, height, level);
     let payload = texture.payload();
     let Some(bytes) = payload.get(range.clone()) else {
-        return Err(IoError::InvalidData {
+        return Err(Error::InvalidData {
             context: format!(
                 "mip level {level} needs bytes {range:?} and the payload is {} bytes",
                 payload.len()
@@ -71,7 +71,7 @@ pub fn to_dds<T: TextureSource + ?Sized>(texture: &T) -> Result<crate::dds::Dds>
     let payload = texture.payload();
     let expected = format.total_size(width, height, mip_count) as usize;
     if payload.len() < expected {
-        return Err(IoError::InvalidData {
+        return Err(Error::InvalidData {
             context: format!(
                 "payload is {} bytes but {width}x{height} {format:?} with {mip_count} mips \
                  needs {expected}",
@@ -131,7 +131,7 @@ pub fn to_dds<T: TextureSource + ?Sized>(texture: &T) -> Result<crate::dds::Dds>
         (None, GrcTextureFormat::A8) => masks(pixel_format_flags::ALPHA, 8, [0, 0, 0, 0xFF]),
         (None, GrcTextureFormat::R16F) => fourcc(FOURCC_DX10),
         (None, other) => {
-            return Err(IoError::InvalidData {
+            return Err(Error::InvalidData {
                 context: format!("no DDS pixel format mapping for {other:?}"),
             })
         }

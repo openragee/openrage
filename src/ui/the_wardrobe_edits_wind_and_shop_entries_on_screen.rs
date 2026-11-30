@@ -8,31 +8,9 @@ use std::time::{Duration, Instant};
 use or_wardrobe::shop_edit;
 
 use super::every_control_has_a_name_a_screen_reader_can_speak::mute;
-use super::frames_of_the_shell::{key, Shell};
-use crate::state::front_door::{NewProject, Template};
-use crate::state::ThemeChoice;
+use super::frames_of_the_shell::{a_clothing_shell, key, names, shows, Shell};
 
 const C: &str = "mp_m_freemode_01_mp_m_demo";
-
-fn a_clothing_shell(dir: &Path) -> Shell {
-    let mut draft = NewProject::new(Template::Clothing, dir.to_path_buf());
-    draft.set_name("demo".into());
-    let file = draft.create().expect("a clothing project").file;
-    let mut shell = Shell::new(ThemeChoice::Dark);
-    shell.state.load_project_from(file);
-    shell.settled();
-    shell
-}
-
-fn names(shell: &Shell) -> Vec<String> {
-    (shell.described.iter())
-        .filter_map(|widget| widget.name.clone())
-        .collect()
-}
-
-fn shows(shell: &Shell, text: &str) -> bool {
-    names(shell).iter().any(|name| name.contains(text))
-}
 
 /// A window tall enough for the whole Garment panel with an entry open, so that no control is below the edge of the screen.
 const TALL: (u32, u32) = (1600, 2600);

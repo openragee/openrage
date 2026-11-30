@@ -3,10 +3,8 @@
 //!
 //! ⚠ Read through AccessKit from whole frames of the shell, where each widget was drawn.
 
-use super::frames_of_the_shell::Shell;
-use super::the_wardrobe_operations_on_screen::{
-    a_shell_with_two_jackets, click_on, names, shows, until,
-};
+use super::frames_of_the_shell::{names, shows, Shell};
+use super::the_wardrobe_operations_on_screen::{a_shell_with_two_jackets, click_on, until};
 use crate::state::workbench::AlternatesEdit;
 use crate::ui::theme;
 

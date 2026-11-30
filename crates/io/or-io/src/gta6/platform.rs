@@ -3,7 +3,7 @@
 //! ⚠ A fact belongs here only when the platforms were measured to differ and no file states the
 //! difference: a pack's envelope is its magic, a chunk's coder is in its row, and neither is here.
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 use crate::platform::Platform;
 
 /// The order a texture's blocks are laid in within a pack's image.
@@ -55,7 +55,7 @@ impl PlatformFacts {
         FACTS
             .iter()
             .find(|facts| facts.platform == platform)
-            .ok_or_else(|| IoError::Invalid {
+            .ok_or_else(|| Error::Invalid {
                 what: "a GTA VI platform".into(),
                 why: format!("no GTA VI build for {} has been measured", platform.label()),
             })
@@ -65,7 +65,7 @@ impl PlatformFacts {
     pub fn of_letter(letter: u8) -> Result<&'static Self> {
         match Platform::from_letter(letter) {
             Some(platform) => Self::of(platform),
-            None => Err(IoError::Invalid {
+            None => Err(Error::Invalid {
                 what: "a GTA VI platform".into(),
                 why: format!("{letter:#04X} is the letter of no platform OpenRage reads"),
             }),

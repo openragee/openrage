@@ -21,6 +21,8 @@ use or_io::meta::typed::{CBaseArchetypeDefAny, CEntityDefAny, CMapData, CMapType
 use or_world::transform::Pose;
 use or_world_gta5::Placement;
 
+use crate::facts::cooked;
+
 /// What an edit changed in the XML of a source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Edited {
@@ -43,11 +45,6 @@ fn source_error(problems: Vec<or_source::Problem>) -> String {
         .map(ToString::to_string)
         .collect::<Vec<_>>()
         .join("; ")
-}
-
-/// The file the source in `dir` cooks to.
-fn cooked(dir: &Path) -> Result<Vec<u8>, String> {
-    crate::facts::cooked(dir)
 }
 
 /// Write `bytes` as the file the source in `dir` cooks to.
@@ -88,7 +85,6 @@ fn placement_of(entity: &CEntityDefAny) -> Placement {
     }
 }
 
-/// The pose of `entity`.
 pub fn pose_of(entity: &CEntityDefAny) -> Pose {
     let r = entity.rotation;
     Pose {

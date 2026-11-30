@@ -7810,8 +7810,13 @@ fn lower_as(
     // A program that walks structures itself, a lane an invocation where it holds nothing of
     // the wave; whatever stops that lowering, the ones below say what the program is.
     while options.arena && wave::may_be_private(program, cfg) {
-        let knows = (&told, eager, None, true);
-        match lower_pass(program, (cfg, &mut read), options, knows, (split, walk)) {
+        let round = Round {
+            told: &told,
+            eager,
+            shared: None,
+            private: true,
+        };
+        match lower_pass(program, cfg, &mut read, options, round, split, walk) {
             Ok(Pass::Done(lowered, _)) => return Ok(*lowered),
             Ok(Pass::Again(more)) => told.extend(more),
             Err(NotTranslated::Descriptor {
@@ -7838,13 +7843,13 @@ fn lower_as(
     let cut;
     let mut cfg = cfg;
     loop {
-        match lower_pass(
-            program,
-            (cfg, &mut read),
-            options,
-            (&told, eager, shared, false),
-            (split, walk),
-        ) {
+        let round = Round {
+            told: &told,
+            eager,
+            shared,
+            private: false,
+        };
+        match lower_pass(program, cfg, &mut read, options, round, split, walk) {
             // A compute group lowered onto its device's subgroup: again, with its waves in
             // the memory the group shares, which every device runs alike.
             Ok(Pass::Done(lowered, wants_wave)) => {
@@ -7874,13 +7879,13 @@ fn lower_as(
     }
     // Waves that take turns, over the graph cut where a wave waits for its group.
     loop {
-        match lower_pass(
-            program,
-            (cfg, &mut read),
-            options,
-            (&told, eager, shared, false),
-            (split, walk),
-        ) {
+        let round = Round {
+            told: &told,
+            eager,
+            shared,
+            private: false,
+        };
+        match lower_pass(program, cfg, &mut read, options, round, split, walk) {
             Ok(Pass::Done(lowered, _)) => return Ok(*lowered),
             Ok(Pass::Again(more)) => told.extend(more),
             Err(NotTranslated::Descriptor {
@@ -7918,15 +7923,109 @@ impl Read {
     }
 }
 
-/// One lowering, which reads the images `told` names through the bindings they are stored through.
-#[allow(clippy::too_many_lines)]
+/// What one lowering is told by the ones before it.
+#[derive(Clone, Copy)]
+struct Round<'a> {
+    /// The images earlier lowerings found the program stores to.
+    told: &'a StoredImages,
+    /// Whether every table load also reads its words as numbers into its registers.
+    eager: bool,
+    /// A compute group's wave kept in the memory the group shares, as [`wave::waves`] shapes it.
+    shared: Option<(u32, u32)>,
+    /// Whether an invocation is one lane with nothing of the others ([`wave::NOT_PRIVATE`]).
+    private: bool,
+}
+
+impl Round<'_> {
+    /// Whether the waves of a group of several take turns, a block of one wave at a time.
+    fn turns(&self) -> bool {
+        self.shared.is_some_and(|(_, waves)| waves > 1)
+    }
+}
+
+/// One lowering, which reads the images `round.told` names through the bindings they are stored to.
 fn lower_pass(
     program: &Program,
-    (cfg, read): (&Cfg, &mut Option<Read>),
+    cfg: &Cfg,
+    read: &mut Option<Read>,
     options: &Options,
-    (told, eager, shared, private): (&StoredImages, bool, Option<(u32, u32)>, bool),
-    (split, walk): (Option<&geometry::Split>, Option<&trace::Cut>),
+    round: Round<'_>,
+    split: Option<&geometry::Split>,
+    walk: Option<&trace::Cut>,
 ) -> Result<Pass, NotTranslated> {
+    let stage = stage_of(program, cfg, options)?;
+    let starts: Vec<u32> = cfg.blocks.keys().copied().collect();
+    let (successors, ends) = block_ends(program, cfg, &starts)?;
+    // A graph with a loop entered at two blocks still runs, block by block, in a dispatch
+    // loop, and so do the waves of a group of several, a block of one wave at a time.
+    let turns = round.turns();
+    let (nodes, unstructured) = match flow::structure(&ends) {
+        _ if turns => (None, None),
+        Ok(nodes) => (Some(nodes), None),
+        Err(why) => (None, Some(why)),
+    };
+    let spread = nodes
+        .as_deref()
+        .is_some_and(|nodes| flow::nesting(nodes) > MAX_NESTING);
+    let mut cx = Cx::new(program, cfg, options, stage, round, walk, spread);
+    cx.declare_state(cfg, split);
+    let (nodes, homes, mut parts) = cx.outline(nodes, starts.len());
+    let read = &*read.get_or_insert_with(|| Read::of(program, cfg));
+    let lowered = cx.lower_blocks(cfg, read, turns, &homes, &mut parts)?;
+    let intersections = cx.trace.placed(nodes.as_deref(), &starts);
+    let clash = cx.clash();
+    if !clash.is_empty() {
+        return Ok(Pass::Again(clash));
+    }
+    cx.settle(&successors, &lowered, &homes, &parts)?;
+    cx.hand_registers(&lowered, &successors)?;
+    match nodes {
+        Some(nodes) => {
+            let mut blocks: Vec<Option<Block>> =
+                lowered.into_iter().map(|l| Some(l.block)).collect();
+            cx.flow(&nodes, &mut blocks, &mut parts, Place::default())?;
+        }
+        None if turns => {
+            let waits: Vec<bool> = cfg.blocks.values().map(wave::waits).collect();
+            let blocks = lowered.into_iter().map(|l| l.block).collect();
+            cx.dispatch_waves(&ends, &waits, blocks)?;
+        }
+        None => {
+            cx.note(match unstructured {
+                Some(flow::Unstructured::Shape) => {
+                    "a dispatch loop for a graph nested deeper than a module is given"
+                }
+                _ => "a dispatch loop for a graph that does not nest",
+            });
+            cx.dispatch(&ends, lowered.into_iter().map(|l| l.block).collect());
+        }
+    }
+    if stage == naga::ShaderStage::Vertex && !cx.exports.contains_key(&POS0) {
+        return Err(NotTranslated::NoPosition);
+    }
+    let region = cx.trace.registers();
+    if round.private
+        && (cx.wave_ops
+            || wave::LANES_AS_THIS
+                .iter()
+                .any(|read| cx.notes.contains_key(read)))
+    {
+        return Err(NotTranslated::Pipeline(wave::NOT_PRIVATE));
+    }
+    cx.declare_atomics();
+    cx.size_buffers();
+    cx.bind_written();
+    let body = cx.main_body();
+    cx.entry_point(stage, body);
+    Ok(cx.into_pass(intersections, region))
+}
+
+/// The stage a program is lowered as, or why it is not lowered.
+fn stage_of(
+    program: &Program,
+    cfg: &Cfg,
+    options: &Options,
+) -> Result<naga::ShaderStage, NotTranslated> {
     let stage = match program.kind {
         ShaderKind::Pixel => naga::ShaderStage::Fragment,
         // A mesh program runs as a vertex program: its body once for a primitive and once for the
@@ -7938,15 +8037,20 @@ fn lower_pass(
         ShaderKind::Geometry => return Err(NotTranslated::Pipeline(GEOMETRY)),
         other => return Err(NotTranslated::Stage(format!("{other:?}").to_lowercase())),
     };
-    let fragment = stage == naga::ShaderStage::Fragment;
     if !options.arena
         && (cfg.blocks.values().flat_map(|b| &b.insts)).any(|(_, inst)| trace::tests_a_node(inst))
     {
         return Err(NotTranslated::Pipeline(RAY_TRACING));
     }
+    Ok(stage)
+}
 
-    // How each block hands control on, by block number.
-    let starts: Vec<u32> = cfg.blocks.keys().copied().collect();
+/// How each block hands control on, by block number: the blocks it goes on to, and how.
+fn block_ends(
+    program: &Program,
+    cfg: &Cfg,
+    starts: &[u32],
+) -> Result<(Vec<Vec<usize>>, Vec<End>), NotTranslated> {
     let place = |start: u32| starts.binary_search(&start).unwrap_or(0) as u32;
     let mut successors = Vec::with_capacity(starts.len());
     let mut ends = Vec::with_capacity(starts.len());
@@ -7975,364 +8079,29 @@ fn lower_pass(
         });
         ends.push(end);
     }
-    // A graph with a loop entered at two blocks still runs, block by block, in a dispatch
-    // loop, and so do the waves of a group of several, a block of one wave at a time.
-    let turns = shared.is_some_and(|(_, waves)| waves > 1);
-    let (nodes, unstructured) = match flow::structure(&ends) {
-        _ if turns => (None, None),
-        Ok(nodes) => (Some(nodes), None),
-        Err(why) => (None, Some(why)),
-    };
+    Ok((successors, ends))
+}
 
-    let mut cx = Cx {
-        program,
-        module: naga::Module::default(),
-        b: Builder::new(),
-        fragment,
-        vertex: program.kind == ShaderKind::Vertex,
-        masked: turns || masks_lanes(cfg),
-        kills: match fragment {
-            true => kills(cfg),
-            false => BTreeSet::new(),
-        },
-        locals: HashMap::new(),
-        spread: nodes
-            .as_deref()
-            .is_some_and(|nodes| flow::nesting(nodes) > MAX_NESTING),
-        registers: HashMap::new(),
-        index: 0,
-        state: sym::entry(),
-        used: BTreeMap::new(),
-        defined: BTreeSet::new(),
-        maybe: BTreeSet::new(),
-        versions: HashMap::new(),
-        permuted: HashMap::new(),
-        rebuilt: Vec::new(),
-        subgroups: stage == naga::ShaderStage::Compute || (fragment && options.wave),
-        wave_ops: false,
-        waved: HashMap::new(),
-        chosen: HashMap::new(),
-        carry: None,
-        half_mode: None,
-        lane: None,
-        shared_wave: wave::Shared::of(shared),
-        private_lanes: private,
-        exact: options.arena
-            && !private
-            && shared.is_some_and(|(_, waves)| waves == 1)
-            && wave::tests_nodes(cfg),
-        trace: trace::Trace::of((options.arena, options.query), cfg, walk),
-        first_exact: BTreeSet::new(),
-        wants_wave: false,
-        first_entry: BTreeMap::new(),
-        mesh: None,
-        leftovers: mesh::Leftovers::default(),
-        half_slots: &options.half_slots,
-        attributes: BTreeMap::new(),
-        halves: BTreeMap::new(),
-        frag_coord: None,
-        front_face: None,
-        barycentric: None,
-        fetched: BTreeMap::new(),
-        vertex_index: None,
-        instance_index: None,
-        exports: BTreeMap::new(),
-        depth: None,
-        user_data: None,
-        buffers: BTreeMap::new(),
-        textures: BTreeMap::new(),
-        kinds: &options.image_kinds,
-        samplers: BTreeMap::new(),
-        storage: BTreeMap::new(),
-        blocks: BTreeMap::new(),
-        tables: BTreeMap::new(),
-        targets: BTreeMap::new(),
-        images_stored: StoredImages::new(),
-        restated: StoredImages::new(),
-        told,
-        formats: &options.storage_formats,
-        eager,
-        pair: None,
-        atomics: BTreeSet::new(),
-        shared_atomic: false,
-        code: None,
-        data_start: (cfg.blocks.values().flat_map(|b| &b.insts))
-            .map(|(pc, _)| pc + 1)
-            .max()
-            .unwrap_or(0),
-        reads_code: (cfg.blocks.values().flat_map(|b| &b.insts))
-            .any(|(_, inst)| inst.name() == "s_getpc_b64"),
-        spills: spilled(walk.map_or(cfg, |walk| walk.whole)),
-        // A mesh program's launch is its group's, which no compute path reads.
-        launch: program
-            .launch
-            .filter(|_| program.kind == ShaderKind::Compute),
-        ids: None,
-        shared: None,
-        stored: BTreeSet::new(),
-        resources: Vec::new(),
-        notes: BTreeMap::new(),
-        sampled: BTreeSet::new(),
-        loads_unstated: Vec::new(),
-    };
-    // What a wave kept whole is known by, whether or not its lanes ever meet.
-    if cx.exact {
-        cx.wave_cells();
-    }
-    if (cfg.blocks.values().flat_map(|b| &b.insts)).any(|(_, inst)| writes_float_mode(inst)) {
-        let flag = cx.ty(TypeInner::Scalar(Scalar::BOOL));
-        cx.half_mode = Some(cx.private("halves_toward_zero".to_owned(), flag));
-    }
-    if program.kind == ShaderKind::Mesh {
-        cx.shared_wave.plan(cfg);
-        let word = cx.ty(TypeInner::Scalar(Scalar::U32));
-        let flag = cx.ty(TypeInner::Scalar(Scalar::BOOL));
-        cx.mesh = Some(Mesh {
-            thread: cx.private("thread".to_owned(), word),
-            group: cx.private("group".to_owned(), word),
-            prim: cx.private("prim".to_owned(), word),
-            prim_set: cx.private("prim_set".to_owned(), flag),
-            pos_set: cx.private("pos_set".to_owned(), flag),
-        });
-    }
-    cx.plan_leftovers(cfg);
-    if let Some(split) = split {
-        cx.pair = Some(cx.pair_declare(split));
-    }
-    if cx.launch.is_some() {
-        let ty = vector(&mut cx.module, VectorSize::Tri, Scalar::U32);
-        cx.ids = Some([
-            cx.private("thread".to_owned(), ty),
-            cx.private("group".to_owned(), ty),
-        ]);
-    }
-    // A nest deeper than whoever reads the module is sure to follow is spread over functions,
-    // none of which nests that deep; each block is lowered in the function it lands in.
-    let mut functions = 1;
-    let nodes = match cx.spread {
-        true => nodes.map(|nodes| flow::outlined(nodes, SPREAD_NESTING, 0, &mut functions)),
-        false => nodes,
-    };
-    let mut homes = vec![0usize; starts.len()];
-    flow::homes(nodes.as_deref().unwrap_or_default(), 0, &mut homes);
-    let mut parts: Vec<Part> = (0..functions)
-        .map(|_| (Builder::new(), HashMap::new()))
-        .collect();
-    let read = &*read.get_or_insert_with(|| Read::of(program, cfg));
-    cx.first_exact.clone_from(&read.first_exact);
-    cx.first_entry.clone_from(&read.first_entry);
-    let mut lowered = Vec::with_capacity(starts.len());
-    cx.take_turns(turns);
-    for (index, (start, block)) in cfg.blocks.iter().enumerate() {
-        let state = (read.states.get(start).cloned()).unwrap_or_else(sym::entry);
-        // The first function is the one the lowering holds; another is swapped in for its blocks.
-        let part = parts.get_mut(homes[index]).filter(|_| homes[index] != 0);
-        let Some(part) = part else {
-            lowered.push(cx.block(index as u32, block, state)?);
-            continue;
-        };
-        std::mem::swap(&mut cx.b, &mut part.0);
-        std::mem::swap(&mut cx.locals, &mut part.1);
-        let block = cx.block(index as u32, block, state);
-        std::mem::swap(&mut cx.b, &mut part.0);
-        std::mem::swap(&mut cx.locals, &mut part.1);
-        lowered.push(block?);
-    }
-    let intersections = cx.trace.placed(nodes.as_deref(), &starts);
-    // An image loaded as a texture that the program also stores to: its loads have to go
-    // through the stored binding, which only another lowering can give them.
-    let clash: StoredImages = (cx.images_stored.iter())
-        .filter(|(at, _)| {
-            !told.contains_key(*at) && cx.textures.keys().any(|(read, ..)| read == *at)
-        })
-        .chain(&cx.restated)
-        .map(|(at, atomic)| (at.clone(), *atomic))
-        .collect();
-    if !clash.is_empty() {
-        return Ok(Pass::Again(clash));
-    }
-    cx.shared_wave.guarding = false;
-    cx.settle_swizzles(&successors)?;
-    for (block, n) in std::mem::take(&mut cx.rebuilt) {
-        if read_after(&lowered, &successors, block as usize, Reg::V(n)) {
-            cx.note(REBUILT);
-        }
-    }
-    let not_shown = {
-        let functions: Vec<&naga::Function> = std::iter::once(&cx.b.fun)
-            .chain(parts.iter().skip(1).map(|part| &part.0.fun))
-            .collect();
-        let blocks: Vec<(usize, &Block)> = (homes.iter().zip(&lowered))
-            .map(|(&home, lowering)| (home, &lowering.block))
-            .collect();
-        ends::not_shown_to_end(&cx.module, &functions, &blocks, &successors)
-    };
-    for (name, loops) in [LOOP_OTHER_LANES, LOOP_UNCHANGING]
-        .into_iter()
-        .zip(not_shown)
-    {
-        // The lane mask of a wave kept whole holds no lane the module does not run: a store
-        // to it keeps the lanes the group has a thread for, and each thread takes its own bit
-        // out where the program does.
-        if loops > 0 && !(cx.exact && name == LOOP_OTHER_LANES) {
-            *cx.notes.entry(name).or_default() += loops;
-        }
-    }
-    let (handed, live) = register_flow(&lowered, &successors);
-    // Nothing in the entry block is written yet, so the stores land before every block's statements.
-    cx.used.clear();
-    cx.defined.clear();
-    cx.live_ins(&live, &handed)?;
-    cx.mesh_entry();
-    match nodes {
-        Some(nodes) => {
-            let mut blocks: Vec<Option<Block>> =
-                lowered.into_iter().map(|l| Some(l.block)).collect();
-            cx.flow(&nodes, &mut blocks, &mut parts, Place::default())?;
-        }
-        None if turns => {
-            let waits: Vec<bool> = cfg.blocks.values().map(wave::waits).collect();
-            let blocks = lowered.into_iter().map(|l| l.block).collect();
-            cx.dispatch_waves(&ends, &waits, blocks)?;
-        }
-        None => {
-            cx.note(match unstructured {
-                Some(flow::Unstructured::Shape) => {
-                    "a dispatch loop for a graph nested deeper than a module is given"
-                }
-                _ => "a dispatch loop for a graph that does not nest",
-            });
-            cx.dispatch(&ends, lowered.into_iter().map(|l| l.block).collect());
-        }
-    }
-    if stage == naga::ShaderStage::Vertex && !cx.exports.contains_key(&POS0) {
-        return Err(NotTranslated::NoPosition);
-    }
+/// The entry point's next argument, by name, type and binding.
+fn argument(
+    w: &mut Builder,
+    arguments: &mut Vec<naga::FunctionArgument>,
+    name: String,
+    ty: Handle<naga::Type>,
+    binding: naga::Binding,
+) -> Handle<E> {
+    let index = arguments.len() as u32;
+    arguments.push(naga::FunctionArgument {
+        name: Some(name),
+        ty,
+        binding: Some(binding),
+    });
+    w.emit(E::FunctionArgument(index))
+}
 
-    let region = cx.trace.registers();
-    let Cx {
-        mut module,
-        b,
-        mesh,
-        leftovers,
-        half_slots,
-        attributes,
-        halves,
-        frag_coord,
-        front_face,
-        barycentric,
-        fetched,
-        vertex_index,
-        instance_index,
-        exports,
-        depth,
-        ids,
-        stored,
-        buffers,
-        mut resources,
-        mut notes,
-        sampled,
-        loads_unstated,
-        lane,
-        wave_ops,
-        atomics,
-        shared,
-        shared_atomic,
-        pair,
-        shared_wave,
-        wants_wave,
-        ..
-    } = cx;
-    if private
-        && (wave_ops
-            || wave::LANES_AS_THIS
-                .iter()
-                .any(|read| notes.contains_key(read)))
-    {
-        return Err(NotTranslated::Pipeline(wave::NOT_PRIVATE));
-    }
-    // What the program updates in one step holds atomic dwords, which its other reads and
-    // stores go through too.
-    if !atomics.is_empty() || shared_atomic {
-        let atomic = insert(&mut module, TypeInner::Atomic(Scalar::U32));
-        let words = insert(
-            &mut module,
-            TypeInner::Array {
-                base: atomic,
-                size: naga::ArraySize::Dynamic,
-                stride: 4,
-            },
-        );
-        for global in atomics {
-            module.global_variables[global].ty = words;
-        }
-        if let (true, Some(global)) = (shared_atomic, shared) {
-            let dwords = program.launch.map_or(0, |launch| launch.shared_dwords);
-            let ty = insert(
-                &mut module,
-                TypeInner::Array {
-                    base: atomic,
-                    size: naga::ArraySize::Constant(
-                        NonZeroU32::new(dwords).unwrap_or(NonZeroU32::MIN),
-                    ),
-                    stride: 4,
-                },
-            );
-            module.global_variables[global].ty = ty;
-        }
-    }
-    // A constant buffer is declared as long as the furthest row any read of it reaches.
-    for (at, (global, rows)) in buffers {
-        let base = vector(&mut module, VectorSize::Quad, Scalar::U32);
-        let ty = insert(
-            &mut module,
-            TypeInner::Array {
-                base,
-                size: naga::ArraySize::Constant(NonZeroU32::new(rows).unwrap_or(NonZeroU32::MIN)),
-                stride: 16,
-            },
-        );
-        module.global_variables[global].ty = ty;
-        for resource in &mut resources {
-            if resource.at.as_ref() == Some(&at)
-                && matches!(resource.kind, ResourceKind::ConstantBuffer { .. })
-            {
-                resource.kind = ResourceKind::ConstantBuffer { rows };
-            }
-        }
-    }
-    // A buffer the program stores to is bound to be written.
-    for global in stored {
-        let variable = &mut module.global_variables[global];
-        variable.space = naga::AddressSpace::Storage {
-            access: naga::StorageAccess::LOAD | naga::StorageAccess::STORE,
-        };
-        let place = variable
-            .binding
-            .as_ref()
-            .map(|binding| binding.binding as usize);
-        if let Some(resource) = place.and_then(|place| resources.get_mut(place)) {
-            resource.written = true;
-        }
-    }
-    let mut function = b.finish();
-    function.name = Some("main_body".into());
-    let function = module.functions.append(function, Span::UNDEFINED);
-
-    // The entry point: the stage's inputs into the private variables, the body, then the exports out of theirs.
-    let vec4 = vector(&mut module, VectorSize::Quad, Scalar::F32);
-    let mut w = Builder::new();
-    let mut arguments = Vec::new();
-    let mut argument = |w: &mut Builder, name: String, ty, binding| {
-        let index = arguments.len() as u32;
-        arguments.push(naga::FunctionArgument {
-            name: Some(name),
-            ty,
-            binding: Some(binding),
-        });
-        w.emit(E::FunctionArgument(index))
-    };
-    let location = |location: u32, flat: bool| naga::Binding::Location {
+/// A stage input or output at a location, interpolated unless `flat`.
+fn location(location: u32, flat: bool) -> naga::Binding {
+    naga::Binding::Location {
         location,
         interpolation: Some(match flat {
             true => naga::Interpolation::Flat,
@@ -8341,342 +8110,756 @@ fn lower_pass(
         sampling: (!flat).then_some(naga::Sampling::Center),
         blend_src: None,
         per_primitive: false,
-    };
-    let store = |w: &mut Builder, global, value| {
-        let pointer = w.emit(E::GlobalVariable(global));
-        w.push(Statement::Store { pointer, value });
-    };
-    for (&slot, &(global, interpolated)) in &attributes {
-        let binding = location(u32::from(slot), !interpolated);
-        let value = argument(&mut w, format!("attr{slot}"), vec4, binding);
-        store(&mut w, global, value);
     }
-    for (&(slot, high), &global) in &halves {
-        let at = u32::from(slot) + if high { HIGH_HALVES } else { 0 };
-        let half = if high { "high" } else { "low" };
-        let value = argument(
-            &mut w,
-            format!("attr{slot}_{half}"),
-            vec4,
-            location(at, false),
-        );
-        store(&mut w, global, value);
-    }
-    if let Some(global) = frag_coord {
-        let binding = naga::Binding::BuiltIn(naga::BuiltIn::Position { invariant: false });
-        let value = argument(&mut w, "frag_coord".to_owned(), vec4, binding);
-        store(&mut w, global, value);
-    }
-    if let Some(global) = barycentric {
-        let ty = vector(&mut module, VectorSize::Tri, Scalar::F32);
-        let binding = naga::Binding::BuiltIn(naga::BuiltIn::Barycentric { perspective: true });
-        let value = argument(&mut w, "barycentric".to_owned(), ty, binding);
-        store(&mut w, global, value);
-    }
-    if let Some(global) = front_face {
-        let ty = insert(&mut module, TypeInner::Scalar(Scalar::BOOL));
-        let binding = naga::Binding::BuiltIn(naga::BuiltIn::FrontFacing);
-        let value = argument(&mut w, "front_facing".to_owned(), ty, binding);
-        store(&mut w, global, value);
-    }
-    for (&register, &(global, scalar)) in &fetched {
-        let ty = vector(&mut module, VectorSize::Quad, scalar);
-        let binding = naga::Binding::Location {
-            location: register,
-            interpolation: None,
-            sampling: None,
-            blend_src: None,
-            per_primitive: false,
-        };
-        let value = argument(&mut w, format!("in{register}"), ty, binding);
-        store(&mut w, global, value);
-    }
-    for (global, name, built_in) in [
-        (vertex_index, "vertex_index", naga::BuiltIn::VertexIndex),
-        (
-            instance_index,
-            "instance_index",
-            naga::BuiltIn::InstanceIndex,
-        ),
-    ] {
-        let Some(global) = global else { continue };
-        let ty = insert(&mut module, TypeInner::Scalar(Scalar::U32));
-        let binding = naga::Binding::BuiltIn(built_in);
-        let value = argument(&mut w, name.to_owned(), ty, binding);
-        store(&mut w, global, value);
-    }
-    if let Some([thread, group]) = ids {
-        let ty = vector(&mut module, VectorSize::Tri, Scalar::U32);
-        for (global, name, built_in) in [
-            (thread, "thread", naga::BuiltIn::LocalInvocationId),
-            (group, "group", naga::BuiltIn::WorkGroupId),
-        ] {
-            let binding = naga::Binding::BuiltIn(built_in);
-            let value = argument(&mut w, name.to_owned(), ty, binding);
-            store(&mut w, global, value);
+}
+
+/// `value` stored to a global where `w` stands.
+fn store(w: &mut Builder, global: Handle<naga::GlobalVariable>, value: Handle<E>) {
+    let pointer = w.emit(E::GlobalVariable(global));
+    w.push(Statement::Store { pointer, value });
+}
+
+impl<'a> Cx<'a> {
+    /// The context of one lowering, before anything is declared in its module.
+    fn new(
+        program: &'a Program,
+        cfg: &Cfg,
+        options: &'a Options,
+        stage: naga::ShaderStage,
+        round: Round<'a>,
+        walk: Option<&trace::Cut>,
+        spread: bool,
+    ) -> Self {
+        let fragment = stage == naga::ShaderStage::Fragment;
+        let Round {
+            told,
+            eager,
+            shared,
+            private,
+        } = round;
+        Self {
+            program,
+            module: naga::Module::default(),
+            b: Builder::new(),
+            fragment,
+            vertex: program.kind == ShaderKind::Vertex,
+            masked: round.turns() || masks_lanes(cfg),
+            kills: match fragment {
+                true => kills(cfg),
+                false => BTreeSet::new(),
+            },
+            locals: HashMap::new(),
+            spread,
+            registers: HashMap::new(),
+            index: 0,
+            state: sym::entry(),
+            used: BTreeMap::new(),
+            defined: BTreeSet::new(),
+            maybe: BTreeSet::new(),
+            versions: HashMap::new(),
+            permuted: HashMap::new(),
+            rebuilt: Vec::new(),
+            subgroups: stage == naga::ShaderStage::Compute || (fragment && options.wave),
+            wave_ops: false,
+            waved: HashMap::new(),
+            chosen: HashMap::new(),
+            carry: None,
+            half_mode: None,
+            lane: None,
+            shared_wave: wave::Shared::of(shared),
+            private_lanes: private,
+            exact: options.arena
+                && !private
+                && shared.is_some_and(|(_, waves)| waves == 1)
+                && wave::tests_nodes(cfg),
+            trace: trace::Trace::of((options.arena, options.query), cfg, walk),
+            first_exact: BTreeSet::new(),
+            wants_wave: false,
+            first_entry: BTreeMap::new(),
+            mesh: None,
+            leftovers: mesh::Leftovers::default(),
+            half_slots: &options.half_slots,
+            attributes: BTreeMap::new(),
+            halves: BTreeMap::new(),
+            frag_coord: None,
+            front_face: None,
+            barycentric: None,
+            fetched: BTreeMap::new(),
+            vertex_index: None,
+            instance_index: None,
+            exports: BTreeMap::new(),
+            depth: None,
+            user_data: None,
+            buffers: BTreeMap::new(),
+            textures: BTreeMap::new(),
+            kinds: &options.image_kinds,
+            samplers: BTreeMap::new(),
+            storage: BTreeMap::new(),
+            blocks: BTreeMap::new(),
+            tables: BTreeMap::new(),
+            targets: BTreeMap::new(),
+            images_stored: StoredImages::new(),
+            restated: StoredImages::new(),
+            told,
+            formats: &options.storage_formats,
+            eager,
+            pair: None,
+            atomics: BTreeSet::new(),
+            shared_atomic: false,
+            code: None,
+            data_start: (cfg.blocks.values().flat_map(|b| &b.insts))
+                .map(|(pc, _)| pc + 1)
+                .max()
+                .unwrap_or(0),
+            reads_code: (cfg.blocks.values().flat_map(|b| &b.insts))
+                .any(|(_, inst)| inst.name() == "s_getpc_b64"),
+            spills: spilled(walk.map_or(cfg, |walk| walk.whole)),
+            // A mesh program's launch is its group's, which no compute path reads.
+            launch: program
+                .launch
+                .filter(|_| program.kind == ShaderKind::Compute),
+            ids: None,
+            shared: None,
+            stored: BTreeSet::new(),
+            resources: Vec::new(),
+            notes: BTreeMap::new(),
+            sampled: BTreeSet::new(),
+            loads_unstated: Vec::new(),
         }
     }
-    if let Some(global) = lane {
-        let ty = insert(&mut module, TypeInner::Scalar(Scalar::U32));
-        let value = match fragment {
-            true => {
-                let binding = naga::Binding::BuiltIn(naga::BuiltIn::SubgroupInvocationId);
-                argument(&mut w, "lane".to_owned(), ty, binding)
-            }
-            // Every thread of a compute subgroup runs here, so the ones before this one number
-            // it; the stage's own number is refused for a group of more than one axis.
-            false => {
-                let one = w.u32(1);
-                let result = w.result(E::SubgroupOperationResult { ty });
-                w.push(Statement::SubgroupCollectiveOperation {
-                    op: naga::SubgroupOperation::Add,
-                    collective_op: naga::CollectiveOperation::ExclusiveScan,
-                    argument: one,
-                    result,
-                });
-                result
-            }
-        };
-        store(&mut w, global, value);
-    }
-    let call = || Statement::Call {
-        function,
-        arguments: Vec::new(),
-        result: None,
-    };
-    // A mesh thread that reads other threads' values: the body is run for each of them first.
-    let others = |w: &mut Builder, thread: Handle<E>| {
-        let (Some(mesh), Some((run, none))) = (mesh, shared_wave.swizzle_run()) else {
-            return;
-        };
-        for (which, pattern) in shared_wave.swizzle_runs() {
-            let from = wave::swizzled(w, thread, pattern);
-            store(w, mesh.thread, from);
-            let which = w.u32(which);
-            store(w, run, which);
-            w.push(call());
+
+    /// What is declared and planned in the module before its first block is lowered.
+    fn declare_state(&mut self, cfg: &Cfg, split: Option<&geometry::Split>) {
+        // What a wave kept whole is known by, whether or not its lanes ever meet.
+        if self.exact {
+            self.wave_cells();
         }
-        let none = w.u32(none);
-        store(w, run, none);
-    };
-    match mesh {
-        None => match &pair {
-            Some(pair) => pair.entry(&mut module, &mut w, &mut argument, function, &exports),
-            None => w.push(call()),
-        },
-        // Instance `g` is group `g`; its vertices come three to a primitive, in the order of the
-        // threads that place them.
-        Some(mesh) => {
-            let word = insert(&mut module, TypeInner::Scalar(Scalar::U32));
-            let binding = naga::Binding::BuiltIn(naga::BuiltIn::VertexIndex);
-            let vertex = argument(&mut w, "vertex_index".to_owned(), word, binding);
-            let binding = naga::Binding::BuiltIn(naga::BuiltIn::InstanceIndex);
-            let instance = argument(&mut w, "instance_index".to_owned(), word, binding);
-            store(&mut w, mesh.group, instance);
-            mesh::fill(&mut w, &mut module, &leftovers, mesh.thread, call());
-            let three = w.u32(3);
-            let (primitive, corner) = (
-                w.bin(Bo::Divide, vertex, three),
-                w.bin(Bo::Modulo, vertex, three),
+        if (cfg.blocks.values().flat_map(|b| &b.insts)).any(|(_, inst)| writes_float_mode(inst)) {
+            let flag = self.ty(TypeInner::Scalar(Scalar::BOOL));
+            self.half_mode = Some(self.private("halves_toward_zero".to_owned(), flag));
+        }
+        if self.program.kind == ShaderKind::Mesh {
+            self.shared_wave.plan(cfg);
+            let word = self.ty(TypeInner::Scalar(Scalar::U32));
+            let flag = self.ty(TypeInner::Scalar(Scalar::BOOL));
+            self.mesh = Some(Mesh {
+                thread: self.private("thread".to_owned(), word),
+                group: self.private("group".to_owned(), word),
+                prim: self.private("prim".to_owned(), word),
+                prim_set: self.private("prim_set".to_owned(), flag),
+                pos_set: self.private("pos_set".to_owned(), flag),
+            });
+        }
+        self.plan_leftovers(cfg);
+        if let Some(split) = split {
+            self.pair = Some(self.pair_declare(split));
+        }
+        if self.launch.is_some() {
+            let ty = vector(&mut self.module, VectorSize::Tri, Scalar::U32);
+            self.ids = Some([
+                self.private("thread".to_owned(), ty),
+                self.private("group".to_owned(), ty),
+            ]);
+        }
+    }
+
+    /// `nodes` spread over functions where they nest too deep, each block's function, and parts.
+    fn outline(
+        &self,
+        nodes: Option<Vec<Flow>>,
+        blocks: usize,
+    ) -> (Option<Vec<Flow>>, Vec<usize>, Vec<Part>) {
+        // A nest deeper than whoever reads the module is sure to follow is spread over functions,
+        // none of which nests that deep; each block is lowered in the function it lands in.
+        let mut functions = 1;
+        let nodes = match self.spread {
+            true => nodes.map(|nodes| flow::outlined(nodes, SPREAD_NESTING, 0, &mut functions)),
+            false => nodes,
+        };
+        let mut homes = vec![0usize; blocks];
+        flow::homes(nodes.as_deref().unwrap_or_default(), 0, &mut homes);
+        let parts: Vec<Part> = (0..functions)
+            .map(|_| (Builder::new(), HashMap::new()))
+            .collect();
+        (nodes, homes, parts)
+    }
+
+    /// Each block lowered in the function `homes` gives it, in the graph's order.
+    fn lower_blocks(
+        &mut self,
+        cfg: &Cfg,
+        read: &Read,
+        turns: bool,
+        homes: &[usize],
+        parts: &mut [Part],
+    ) -> Result<Vec<Lowering>, NotTranslated> {
+        self.first_exact.clone_from(&read.first_exact);
+        self.first_entry.clone_from(&read.first_entry);
+        let mut lowered = Vec::with_capacity(cfg.blocks.len());
+        self.take_turns(turns);
+        for (index, (start, block)) in cfg.blocks.iter().enumerate() {
+            let state = (read.states.get(start).cloned()).unwrap_or_else(sym::entry);
+            // The first function is the one the lowering holds; another is swapped in for its
+            // blocks.
+            let part = parts.get_mut(homes[index]).filter(|_| homes[index] != 0);
+            let Some(part) = part else {
+                lowered.push(self.block(index as u32, block, state)?);
+                continue;
+            };
+            std::mem::swap(&mut self.b, &mut part.0);
+            std::mem::swap(&mut self.locals, &mut part.1);
+            let block = self.block(index as u32, block, state);
+            std::mem::swap(&mut self.b, &mut part.0);
+            std::mem::swap(&mut self.locals, &mut part.1);
+            lowered.push(block?);
+        }
+        Ok(lowered)
+    }
+
+    /// The images the next lowering has to read through the bindings they are stored through.
+    fn clash(&self) -> StoredImages {
+        // An image loaded as a texture that the program also stores to: its loads have to go
+        // through the stored binding, which only another lowering can give them.
+        (self.images_stored.iter())
+            .filter(|(at, _)| {
+                !self.told.contains_key(*at) && self.textures.keys().any(|(read, ..)| read == *at)
+            })
+            .chain(&self.restated)
+            .map(|(at, atomic)| (at.clone(), *atomic))
+            .collect()
+    }
+
+    /// What the lowered blocks leave to settle once all of them are, and the loops they count.
+    fn settle(
+        &mut self,
+        successors: &[Vec<usize>],
+        lowered: &[Lowering],
+        homes: &[usize],
+        parts: &[Part],
+    ) -> Done {
+        self.shared_wave.guarding = false;
+        self.settle_swizzles(successors)?;
+        for (block, n) in std::mem::take(&mut self.rebuilt) {
+            if read_after(lowered, successors, block as usize, Reg::V(n)) {
+                self.note(REBUILT);
+            }
+        }
+        let not_shown = {
+            let functions: Vec<&naga::Function> = std::iter::once(&self.b.fun)
+                .chain(parts.iter().skip(1).map(|part| &part.0.fun))
+                .collect();
+            let blocks: Vec<(usize, &Block)> = (homes.iter().zip(lowered))
+                .map(|(&home, lowering)| (home, &lowering.block))
+                .collect();
+            ends::not_shown_to_end(&self.module, &functions, &blocks, successors)
+        };
+        for (name, loops) in [LOOP_OTHER_LANES, LOOP_UNCHANGING]
+            .into_iter()
+            .zip(not_shown)
+        {
+            // The lane mask of a wave kept whole holds no lane the module does not run: a store
+            // to it keeps the lanes the group has a thread for, and each thread takes its own bit
+            // out where the program does.
+            if loops > 0 && !(self.exact && name == LOOP_OTHER_LANES) {
+                *self.notes.entry(name).or_default() += loops;
+            }
+        }
+        Ok(())
+    }
+
+    /// The registers the entry reads before any write given their values, and a mesh run's start.
+    fn hand_registers(&mut self, lowered: &[Lowering], successors: &[Vec<usize>]) -> Done {
+        let (handed, live) = register_flow(lowered, successors);
+        // Nothing in the entry block is written yet, so the stores land before every block's
+        // statements.
+        self.used.clear();
+        self.defined.clear();
+        self.live_ins(&live, &handed)?;
+        self.mesh_entry();
+        Ok(())
+    }
+
+    /// The buffers and the shared memory the program updates in one step, as atomic dwords.
+    fn declare_atomics(&mut self) {
+        // What the program updates in one step holds atomic dwords, which its other reads and
+        // stores go through too.
+        if !self.atomics.is_empty() || self.shared_atomic {
+            let atomic = insert(&mut self.module, TypeInner::Atomic(Scalar::U32));
+            let words = insert(
+                &mut self.module,
+                TypeInner::Array {
+                    base: atomic,
+                    size: naga::ArraySize::Dynamic,
+                    stride: 4,
+                },
             );
-            let no = w.emit(E::Literal(Literal::Bool(false)));
-            others(&mut w, primitive);
-            store(&mut w, mesh.thread, primitive);
-            store(&mut w, mesh.prim_set, no);
-            w.push(call());
-            // The primitive's dword holds its three vertex numbers ten bits apart and a cull bit on top.
-            let pointer = w.emit(E::GlobalVariable(mesh.prim));
-            let prim = w.load(pointer);
-            let pointer = w.emit(E::GlobalVariable(mesh.prim_set));
-            let made = w.load(pointer);
-            let (ten, nine_bits, top) = (w.u32(10), w.u32(0x1FF), w.u32(31));
-            let by = w.bin(Bo::Multiply, corner, ten);
-            let shifted = w.bin(Bo::ShiftRight, prim, by);
-            let index = w.bin(Bo::And, shifted, nine_bits);
-            let sign = w.bin(Bo::ShiftRight, prim, top);
-            let culled = w.ne0(sign);
-            others(&mut w, index);
-            store(&mut w, mesh.thread, index);
-            store(&mut w, mesh.pos_set, no);
-            w.push(call());
-            // A primitive no thread made, a culled one, or a corner no thread placed: the same point
-            // outside the clip volume, so the triangle has no area.
-            let pointer = w.emit(E::GlobalVariable(mesh.pos_set));
-            let placed = w.load(pointer);
-            let (unmade, unplaced) = (w.lnot(made), w.lnot(placed));
-            let gone = w.bin(Bo::LogicalOr, unmade, culled);
-            let gone = w.bin(Bo::LogicalOr, gone, unplaced);
-            if let Some(&position) = exports.get(&POS0) {
-                let (two, one) = (w.f32(2.0), w.f32(1.0));
-                let outside = w.emit(E::Compose {
-                    ty: vec4,
-                    components: vec![two, two, two, one],
-                });
-                w.open();
-                store(&mut w, position, outside);
-                let accept = w.close();
-                w.push(Statement::If {
-                    condition: gone,
-                    accept,
-                    reject: Block::new(),
-                });
+            for &global in &self.atomics {
+                self.module.global_variables[global].ty = words;
+            }
+            if let (true, Some(global)) = (self.shared_atomic, self.shared) {
+                let dwords = (self.program.launch).map_or(0, |launch| launch.shared_dwords);
+                let ty = insert(
+                    &mut self.module,
+                    TypeInner::Array {
+                        base: atomic,
+                        size: naga::ArraySize::Constant(
+                            NonZeroU32::new(dwords).unwrap_or(NonZeroU32::MIN),
+                        ),
+                        stride: 4,
+                    },
+                );
+                self.module.global_variables[global].ty = ty;
             }
         }
     }
 
-    let mut members = Vec::new();
-    let mut components = Vec::new();
-    let mut offset = 0u32;
-    for (&target, &global) in &exports {
-        if target == POS1 && !fragment {
-            // Four clip distances: a component the program did not write is zero, which clips nothing.
-            let pointer = w.emit(E::GlobalVariable(global));
-            let whole = w.load(pointer);
-            let scalar = insert(&mut module, TypeInner::Scalar(Scalar::F32));
+    /// A constant buffer is declared as long as the furthest row any read of it reaches.
+    fn size_buffers(&mut self) {
+        for (at, &(global, rows)) in &self.buffers {
+            let base = vector(&mut self.module, VectorSize::Quad, Scalar::U32);
             let ty = insert(
-                &mut module,
+                &mut self.module,
                 TypeInner::Array {
-                    base: scalar,
-                    size: naga::ArraySize::Constant(NonZeroU32::new(4).unwrap_or(NonZeroU32::MIN)),
-                    stride: 4,
+                    base,
+                    size: naga::ArraySize::Constant(
+                        NonZeroU32::new(rows).unwrap_or(NonZeroU32::MIN),
+                    ),
+                    stride: 16,
                 },
             );
-            members.push(naga::StructMember {
-                name: Some("clip_distances".to_owned()),
-                ty,
-                binding: Some(naga::Binding::BuiltIn(naga::BuiltIn::ClipDistance)),
-                offset,
-            });
-            offset += 16;
-            let parts = (0..4).map(|c| w.index(whole, c)).collect();
-            components.push(w.emit(E::Compose {
-                ty,
-                components: parts,
-            }));
-            continue;
-        }
-        let (name, binding) = match target {
-            POS0 => (
-                "position".to_owned(),
-                naga::Binding::BuiltIn(naga::BuiltIn::Position { invariant: false }),
-            ),
-            _ if fragment => (
-                format!("mrt{target}"),
-                naga::Binding::Location {
-                    location: u32::from(target),
-                    interpolation: None,
-                    sampling: None,
-                    blend_src: None,
-                    per_primitive: false,
-                },
-            ),
-            _ => (
-                format!("param{}", target - PARAM0),
-                location(u32::from(target - PARAM0), false),
-            ),
-        };
-        let pointer = w.emit(E::GlobalVariable(global));
-        let whole = w.load(pointer);
-        let slot = target.wrapping_sub(PARAM0);
-        if fragment || target < PARAM0 || !half_slots.contains(&slot) {
-            members.push(naga::StructMember {
-                name: Some(name),
-                ty: vec4,
-                binding: Some(binding),
-                offset,
-            });
-            offset += 16;
-            components.push(whole);
-            continue;
-        }
-        // Each component holds two 16-bit floats, which the rasterizer has to interpolate apart.
-        let mut sides = [Vec::with_capacity(4), Vec::with_capacity(4)];
-        for c in 0..4 {
-            let part = w.index(whole, c);
-            let bits = w.bits(part);
-            let sixteen = w.u32(16);
-            let high = w.bin(Bo::ShiftRight, bits, sixteen);
-            for (half, parts) in [bits, high].into_iter().zip(sides.iter_mut()) {
-                let wide = w.float_of_half(half);
-                parts.push(w.float(wide));
+            self.module.global_variables[global].ty = ty;
+            for resource in &mut self.resources {
+                if resource.at.as_ref() == Some(at)
+                    && matches!(resource.kind, ResourceKind::ConstantBuffer { .. })
+                {
+                    resource.kind = ResourceKind::ConstantBuffer { rows };
+                }
             }
         }
-        for (side, parts) in sides.into_iter().enumerate() {
-            let (half, base) = [("low", 0), ("high", HIGH_HALVES)][side];
-            members.push(naga::StructMember {
-                name: Some(format!("{name}_{half}")),
-                ty: vec4,
-                binding: Some(location(base + u32::from(slot), false)),
-                offset,
-            });
-            offset += 16;
-            components.push(w.emit(E::Compose {
-                ty: vec4,
-                components: parts,
-            }));
+    }
+
+    /// A buffer the program stores to is bound to be written.
+    fn bind_written(&mut self) {
+        for &global in &self.stored {
+            let variable = &mut self.module.global_variables[global];
+            variable.space = naga::AddressSpace::Storage {
+                access: naga::StorageAccess::LOAD | naga::StorageAccess::STORE,
+            };
+            let place = variable
+                .binding
+                .as_ref()
+                .map(|binding| binding.binding as usize);
+            if let Some(resource) = place.and_then(|place| self.resources.get_mut(place)) {
+                resource.written = true;
+            }
         }
     }
-    if let Some(global) = depth {
-        let ty = insert(&mut module, TypeInner::Scalar(Scalar::F32));
-        members.push(naga::StructMember {
-            name: Some("depth".to_owned()),
-            ty,
-            binding: Some(naga::Binding::BuiltIn(naga::BuiltIn::FragDepth)),
-            offset,
+
+    /// The function the blocks were lowered into, added to the module as `main_body`.
+    fn main_body(&mut self) -> Handle<naga::Function> {
+        let mut function = std::mem::take(&mut self.b).finish();
+        function.name = Some("main_body".into());
+        self.module.functions.append(function, Span::UNDEFINED)
+    }
+
+    /// The entry point: the stage's inputs into the private variables, the body, then the exports out of theirs.
+    fn entry_point(&mut self, stage: naga::ShaderStage, body: Handle<naga::Function>) {
+        let vec4 = vector(&mut self.module, VectorSize::Quad, Scalar::F32);
+        let mut w = Builder::new();
+        let mut arguments = Vec::new();
+        self.entry_inputs(&mut w, &mut arguments, vec4);
+        self.entry_body(&mut w, &mut arguments, body, vec4);
+        let result = self.entry_outputs(&mut w, vec4);
+        let mut function = w.finish();
+        function.name = Some("main".into());
+        function.arguments = arguments;
+        function.result = result;
+        self.module.entry_points.push(naga::EntryPoint {
+            name: "main".into(),
+            stage,
+            early_depth_test: None,
+            workgroup_size: (self.program.launch)
+                .filter(|_| stage == naga::ShaderStage::Compute)
+                .map_or([0; 3], |launch| launch.threads.map(|n| n.max(1))),
+            workgroup_size_overrides: None,
+            function,
+            mesh_info: None,
+            task_payload: None,
+            incoming_ray_payload: None,
         });
-        offset += 4;
-        let pointer = w.emit(E::GlobalVariable(global));
-        components.push(w.load(pointer));
     }
-    let result = if members.is_empty() {
-        w.push(Statement::Return { value: None });
-        None
-    } else {
-        let ty = module.types.insert(
-            naga::Type {
-                name: Some("Output".into()),
-                inner: TypeInner::Struct {
-                    members,
-                    span: offset.next_multiple_of(16),
-                },
+
+    /// The stage's inputs, each an argument of the entry point stored into its private variable.
+    fn entry_inputs(
+        &mut self,
+        w: &mut Builder,
+        arguments: &mut Vec<naga::FunctionArgument>,
+        vec4: Handle<naga::Type>,
+    ) {
+        for (&slot, &(global, interpolated)) in &self.attributes {
+            let binding = location(u32::from(slot), !interpolated);
+            let value = argument(w, arguments, format!("attr{slot}"), vec4, binding);
+            store(w, global, value);
+        }
+        for (&(slot, high), &global) in &self.halves {
+            let at = u32::from(slot) + if high { HIGH_HALVES } else { 0 };
+            let half = if high { "high" } else { "low" };
+            let value = argument(
+                w,
+                arguments,
+                format!("attr{slot}_{half}"),
+                vec4,
+                location(at, false),
+            );
+            store(w, global, value);
+        }
+        if let Some(global) = self.frag_coord {
+            let binding = naga::Binding::BuiltIn(naga::BuiltIn::Position { invariant: false });
+            let value = argument(w, arguments, "frag_coord".to_owned(), vec4, binding);
+            store(w, global, value);
+        }
+        if let Some(global) = self.barycentric {
+            let ty = vector(&mut self.module, VectorSize::Tri, Scalar::F32);
+            let binding = naga::Binding::BuiltIn(naga::BuiltIn::Barycentric { perspective: true });
+            let value = argument(w, arguments, "barycentric".to_owned(), ty, binding);
+            store(w, global, value);
+        }
+        if let Some(global) = self.front_face {
+            let ty = insert(&mut self.module, TypeInner::Scalar(Scalar::BOOL));
+            let binding = naga::Binding::BuiltIn(naga::BuiltIn::FrontFacing);
+            let value = argument(w, arguments, "front_facing".to_owned(), ty, binding);
+            store(w, global, value);
+        }
+        for (&register, &(global, scalar)) in &self.fetched {
+            let ty = vector(&mut self.module, VectorSize::Quad, scalar);
+            let binding = naga::Binding::Location {
+                location: register,
+                interpolation: None,
+                sampling: None,
+                blend_src: None,
+                per_primitive: false,
+            };
+            let value = argument(w, arguments, format!("in{register}"), ty, binding);
+            store(w, global, value);
+        }
+        for (global, name, built_in) in [
+            (
+                self.vertex_index,
+                "vertex_index",
+                naga::BuiltIn::VertexIndex,
+            ),
+            (
+                self.instance_index,
+                "instance_index",
+                naga::BuiltIn::InstanceIndex,
+            ),
+        ] {
+            let Some(global) = global else { continue };
+            let ty = insert(&mut self.module, TypeInner::Scalar(Scalar::U32));
+            let binding = naga::Binding::BuiltIn(built_in);
+            let value = argument(w, arguments, name.to_owned(), ty, binding);
+            store(w, global, value);
+        }
+        if let Some([thread, group]) = self.ids {
+            let ty = vector(&mut self.module, VectorSize::Tri, Scalar::U32);
+            for (global, name, built_in) in [
+                (thread, "thread", naga::BuiltIn::LocalInvocationId),
+                (group, "group", naga::BuiltIn::WorkGroupId),
+            ] {
+                let binding = naga::Binding::BuiltIn(built_in);
+                let value = argument(w, arguments, name.to_owned(), ty, binding);
+                store(w, global, value);
+            }
+        }
+        if let Some(global) = self.lane {
+            let ty = insert(&mut self.module, TypeInner::Scalar(Scalar::U32));
+            let value = match self.fragment {
+                true => {
+                    let binding = naga::Binding::BuiltIn(naga::BuiltIn::SubgroupInvocationId);
+                    argument(w, arguments, "lane".to_owned(), ty, binding)
+                }
+                // Every thread of a compute subgroup runs here, so the ones before this one number
+                // it; the stage's own number is refused for a group of more than one axis.
+                false => {
+                    let one = w.u32(1);
+                    let result = w.result(E::SubgroupOperationResult { ty });
+                    w.push(Statement::SubgroupCollectiveOperation {
+                        op: naga::SubgroupOperation::Add,
+                        collective_op: naga::CollectiveOperation::ExclusiveScan,
+                        argument: one,
+                        result,
+                    });
+                    result
+                }
+            };
+            store(w, global, value);
+        }
+    }
+
+    /// The entry point's runs of the body: once, as a geometry pair's, or as a mesh thread's.
+    fn entry_body(
+        &mut self,
+        w: &mut Builder,
+        arguments: &mut Vec<naga::FunctionArgument>,
+        body: Handle<naga::Function>,
+        vec4: Handle<naga::Type>,
+    ) {
+        let call = || Statement::Call {
+            function: body,
+            arguments: Vec::new(),
+            result: None,
+        };
+        // A mesh thread that reads other threads' values: the body is run for each of them first.
+        let (mesh, shared_wave) = (self.mesh, &self.shared_wave);
+        let others = |w: &mut Builder, thread: Handle<E>| {
+            let (Some(mesh), Some((run, none))) = (mesh, shared_wave.swizzle_run()) else {
+                return;
+            };
+            for (which, pattern) in shared_wave.swizzle_runs() {
+                let from = wave::swizzled(w, thread, pattern);
+                store(w, mesh.thread, from);
+                let which = w.u32(which);
+                store(w, run, which);
+                w.push(call());
+            }
+            let none = w.u32(none);
+            store(w, run, none);
+        };
+        match mesh {
+            None => match &self.pair {
+                Some(pair) => {
+                    let mut input = |w: &mut Builder, name, ty, binding| {
+                        argument(w, arguments, name, ty, binding)
+                    };
+                    pair.entry(&mut self.module, w, &mut input, body, &self.exports);
+                }
+                None => w.push(call()),
             },
-            Span::UNDEFINED,
-        );
-        let value = w.emit(E::Compose { ty, components });
-        w.push(Statement::Return { value: Some(value) });
-        Some(naga::FunctionResult { ty, binding: None })
-    };
-    let mut function = w.finish();
-    function.name = Some("main".into());
-    function.arguments = arguments;
-    function.result = result;
-    module.entry_points.push(naga::EntryPoint {
-        name: "main".into(),
-        stage,
-        early_depth_test: None,
-        workgroup_size: (program.launch)
-            .filter(|_| stage == naga::ShaderStage::Compute)
-            .map_or([0; 3], |launch| launch.threads.map(|n| n.max(1))),
-        workgroup_size_overrides: None,
-        function,
-        mesh_info: None,
-        task_payload: None,
-        incoming_ray_payload: None,
-    });
-    let assumed = (loads_unstated.iter())
-        .filter(|at| !sampled.contains(at))
-        .count();
-    if assumed > 0 {
-        *notes.entry(LOADED_AS_FLOATS).or_default() += assumed as u32;
+            // Instance `g` is group `g`; its vertices come three to a primitive, in the order of
+            // the threads that place them.
+            Some(mesh) => {
+                let word = insert(&mut self.module, TypeInner::Scalar(Scalar::U32));
+                let binding = naga::Binding::BuiltIn(naga::BuiltIn::VertexIndex);
+                let vertex = argument(w, arguments, "vertex_index".to_owned(), word, binding);
+                let binding = naga::Binding::BuiltIn(naga::BuiltIn::InstanceIndex);
+                let instance = argument(w, arguments, "instance_index".to_owned(), word, binding);
+                store(w, mesh.group, instance);
+                mesh::fill(w, &mut self.module, &self.leftovers, mesh.thread, call());
+                let three = w.u32(3);
+                let (primitive, corner) = (
+                    w.bin(Bo::Divide, vertex, three),
+                    w.bin(Bo::Modulo, vertex, three),
+                );
+                let no = w.emit(E::Literal(Literal::Bool(false)));
+                others(w, primitive);
+                store(w, mesh.thread, primitive);
+                store(w, mesh.prim_set, no);
+                w.push(call());
+                // The primitive's dword holds its three vertex numbers ten bits apart and a cull
+                // bit on top.
+                let pointer = w.emit(E::GlobalVariable(mesh.prim));
+                let prim = w.load(pointer);
+                let pointer = w.emit(E::GlobalVariable(mesh.prim_set));
+                let made = w.load(pointer);
+                let (ten, nine_bits, top) = (w.u32(10), w.u32(0x1FF), w.u32(31));
+                let by = w.bin(Bo::Multiply, corner, ten);
+                let shifted = w.bin(Bo::ShiftRight, prim, by);
+                let index = w.bin(Bo::And, shifted, nine_bits);
+                let sign = w.bin(Bo::ShiftRight, prim, top);
+                let culled = w.ne0(sign);
+                others(w, index);
+                store(w, mesh.thread, index);
+                store(w, mesh.pos_set, no);
+                w.push(call());
+                // A primitive no thread made, a culled one, or a corner no thread placed: the same
+                // point outside the clip volume, so the triangle has no area.
+                let pointer = w.emit(E::GlobalVariable(mesh.pos_set));
+                let placed = w.load(pointer);
+                let (unmade, unplaced) = (w.lnot(made), w.lnot(placed));
+                let gone = w.bin(Bo::LogicalOr, unmade, culled);
+                let gone = w.bin(Bo::LogicalOr, gone, unplaced);
+                if let Some(&position) = self.exports.get(&POS0) {
+                    let (two, one) = (w.f32(2.0), w.f32(1.0));
+                    let outside = w.emit(E::Compose {
+                        ty: vec4,
+                        components: vec![two, two, two, one],
+                    });
+                    w.open();
+                    store(w, position, outside);
+                    let accept = w.close();
+                    w.push(Statement::If {
+                        condition: gone,
+                        accept,
+                        reject: Block::new(),
+                    });
+                }
+            }
+        }
     }
-    let lowered = Lowered {
-        module,
-        resources,
-        approximations: notes,
-        half_slots: halves.keys().map(|(slot, _)| *slot).collect(),
-        subgroups: wave_ops || lane.is_some(),
-        intersections,
-        region,
-    };
-    Ok(Pass::Done(Box::new(lowered), wants_wave))
+
+    /// The exports out of their private variables, as the entry point's result.
+    fn entry_outputs(
+        &mut self,
+        w: &mut Builder,
+        vec4: Handle<naga::Type>,
+    ) -> Option<naga::FunctionResult> {
+        let mut members = Vec::new();
+        let mut components = Vec::new();
+        let mut offset = 0u32;
+        for (&target, &global) in &self.exports {
+            if target == POS1 && !self.fragment {
+                // Four clip distances: a component the program did not write is zero, which
+                // clips nothing.
+                let pointer = w.emit(E::GlobalVariable(global));
+                let whole = w.load(pointer);
+                let scalar = insert(&mut self.module, TypeInner::Scalar(Scalar::F32));
+                let ty = insert(
+                    &mut self.module,
+                    TypeInner::Array {
+                        base: scalar,
+                        size: naga::ArraySize::Constant(
+                            NonZeroU32::new(4).unwrap_or(NonZeroU32::MIN),
+                        ),
+                        stride: 4,
+                    },
+                );
+                members.push(naga::StructMember {
+                    name: Some("clip_distances".to_owned()),
+                    ty,
+                    binding: Some(naga::Binding::BuiltIn(naga::BuiltIn::ClipDistance)),
+                    offset,
+                });
+                offset += 16;
+                let parts = (0..4).map(|c| w.index(whole, c)).collect();
+                components.push(w.emit(E::Compose {
+                    ty,
+                    components: parts,
+                }));
+                continue;
+            }
+            let (name, binding) = match target {
+                POS0 => (
+                    "position".to_owned(),
+                    naga::Binding::BuiltIn(naga::BuiltIn::Position { invariant: false }),
+                ),
+                _ if self.fragment => (
+                    format!("mrt{target}"),
+                    naga::Binding::Location {
+                        location: u32::from(target),
+                        interpolation: None,
+                        sampling: None,
+                        blend_src: None,
+                        per_primitive: false,
+                    },
+                ),
+                _ => (
+                    format!("param{}", target - PARAM0),
+                    location(u32::from(target - PARAM0), false),
+                ),
+            };
+            let pointer = w.emit(E::GlobalVariable(global));
+            let whole = w.load(pointer);
+            let slot = target.wrapping_sub(PARAM0);
+            if self.fragment || target < PARAM0 || !self.half_slots.contains(&slot) {
+                members.push(naga::StructMember {
+                    name: Some(name),
+                    ty: vec4,
+                    binding: Some(binding),
+                    offset,
+                });
+                offset += 16;
+                components.push(whole);
+                continue;
+            }
+            // Each component holds two 16-bit floats, which the rasterizer has to interpolate
+            // apart.
+            let mut sides = [Vec::with_capacity(4), Vec::with_capacity(4)];
+            for c in 0..4 {
+                let part = w.index(whole, c);
+                let bits = w.bits(part);
+                let sixteen = w.u32(16);
+                let high = w.bin(Bo::ShiftRight, bits, sixteen);
+                for (half, parts) in [bits, high].into_iter().zip(sides.iter_mut()) {
+                    let wide = w.float_of_half(half);
+                    parts.push(w.float(wide));
+                }
+            }
+            for (side, parts) in sides.into_iter().enumerate() {
+                let (half, base) = [("low", 0), ("high", HIGH_HALVES)][side];
+                members.push(naga::StructMember {
+                    name: Some(format!("{name}_{half}")),
+                    ty: vec4,
+                    binding: Some(location(base + u32::from(slot), false)),
+                    offset,
+                });
+                offset += 16;
+                components.push(w.emit(E::Compose {
+                    ty: vec4,
+                    components: parts,
+                }));
+            }
+        }
+        if let Some(global) = self.depth {
+            let ty = insert(&mut self.module, TypeInner::Scalar(Scalar::F32));
+            members.push(naga::StructMember {
+                name: Some("depth".to_owned()),
+                ty,
+                binding: Some(naga::Binding::BuiltIn(naga::BuiltIn::FragDepth)),
+                offset,
+            });
+            offset += 4;
+            let pointer = w.emit(E::GlobalVariable(global));
+            components.push(w.load(pointer));
+        }
+        if members.is_empty() {
+            w.push(Statement::Return { value: None });
+            None
+        } else {
+            let ty = self.module.types.insert(
+                naga::Type {
+                    name: Some("Output".into()),
+                    inner: TypeInner::Struct {
+                        members,
+                        span: offset.next_multiple_of(16),
+                    },
+                },
+                Span::UNDEFINED,
+            );
+            let value = w.emit(E::Compose { ty, components });
+            w.push(Statement::Return { value: Some(value) });
+            Some(naga::FunctionResult { ty, binding: None })
+        }
+    }
+
+    /// What this lowering came to, once its entry point is written.
+    fn into_pass(self, intersections: Vec<Intersection>, region: Option<Registers>) -> Pass {
+        let Cx {
+            module,
+            resources,
+            mut notes,
+            halves,
+            wave_ops,
+            lane,
+            sampled,
+            loads_unstated,
+            wants_wave,
+            ..
+        } = self;
+        let assumed = (loads_unstated.iter())
+            .filter(|at| !sampled.contains(at))
+            .count();
+        if assumed > 0 {
+            *notes.entry(LOADED_AS_FLOATS).or_default() += assumed as u32;
+        }
+        let lowered = Lowered {
+            module,
+            resources,
+            approximations: notes,
+            half_slots: halves.keys().map(|(slot, _)| *slot).collect(),
+            subgroups: wave_ops || lane.is_some(),
+            intersections,
+            region,
+        };
+        Pass::Done(Box::new(lowered), wants_wave)
+    }
 }

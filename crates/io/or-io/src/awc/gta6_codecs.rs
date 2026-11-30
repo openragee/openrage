@@ -3,7 +3,7 @@
 
 use super::opus::AwcOpusFormat;
 use super::{refuse, AwcChunkKind, AwcStream, Codec, MULTI_CHANNEL_PACKET};
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// Samples of one XMA frame; a record's word 0x00 counts them before any trim.
 const XMA_FRAME_SAMPLES: u64 = 512;
@@ -150,7 +150,7 @@ fn spectra_checked(id: u32, data: &[u8], stated: u64, heard: u64) -> Result<()> 
 }
 
 /// Why a GTA VI format record of `codec`, neither Opus, PCM16, XMA nor codec 2, is not read.
-pub(super) fn unplayable(id: u32, codec: Codec) -> IoError {
+pub(super) fn unplayable(id: u32, codec: Codec) -> Error {
     refuse(format!(
         "stream {id:08X}'s format record states codec {}, not Opus (11), PCM16 (0), XMA (5) or \
          codec 2",

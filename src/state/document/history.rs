@@ -72,7 +72,7 @@ impl Document {
         // Stored, not deflated: the reader inflates it at once.
         let bytes = Rsc7::reseal(&image.data, &image.seal, Compression::none())
             .map_err(|e| e.to_string())?;
-        (handler.parse)(self.path.as_deref().unwrap_or(Path::new("")), &bytes)
+        handler.open(self.path.as_deref().unwrap_or(Path::new("")), &bytes)
     }
 
     /// Keep `step`, just undone or redone, and mark the document saved exactly where its file stands.

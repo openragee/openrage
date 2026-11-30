@@ -244,7 +244,6 @@ impl Named for GrcTextureG9 {
 trait Counted: DrawableTarget {
     /// Whether the shader binds a texture to the parameter named by `hash`; `None` where it has no such parameter.
     fn binds(shader: &Self::InstanceData, hash: u32) -> Option<bool>;
-    fn texture_name(texture: &Self::Texture) -> &str;
     /// The constants the shader database declares for the shader that its material does not carry.
     fn missing_parameters(shader: &Self::InstanceData) -> Vec<String>;
 }
@@ -255,10 +254,6 @@ impl Counted for Gen8 {
             EntryData::Texture(slot) => Some(!matches!(slot, TextureSlot::Unbound)),
             EntryData::Float(_) => None,
         }
-    }
-
-    fn texture_name(texture: &GrcTexture) -> &str {
-        &texture.name
     }
 
     fn missing_parameters(shader: &GrcInstanceData) -> Vec<String> {
@@ -275,10 +270,6 @@ impl Counted for Gen9 {
     fn binds(shader: &GrcInstanceDataG9, hash: u32) -> Option<bool> {
         let slot = shader.params.textures.get(shader.param(hash)?.texture()?)?;
         Some(!matches!(slot, TextureSlot::Unbound))
-    }
-
-    fn texture_name(texture: &GrcTextureG9) -> &str {
-        &texture.name
     }
 
     fn missing_parameters(_: &GrcInstanceDataG9) -> Vec<String> {

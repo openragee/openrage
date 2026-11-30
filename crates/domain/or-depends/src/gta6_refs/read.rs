@@ -11,7 +11,7 @@ use std::fs::File;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-use or_io::container::rpf::gta6_kinds::kind_label;
+use or_io::container::rpf::gta6_kinds::{kind_label, Gta6Kind};
 use or_io::container::rpf::{
     read_rpf9_body, Gta6Entry, Gta6Mount, GtaViKeys, NameResolver, Rpf9BodyKind, Rpf9Form,
     Rpf9Role, Rpf9ScanError, Rpf9ScanFind, Rpf9Sections, Rpf9Signature, RPF9_SLOT,
@@ -40,10 +40,6 @@ const MOST_BODY: u64 = 64 << 20;
 const MOST_FILE: u64 = 4 << 20;
 /// The deepest folder under the install searched for loose texture packs.
 const MOST_FOLDERS: usize = 6;
-/// The class bytes of a 24-byte row that holds a compressed resource, a PSO body, or any file.
-const RESOURCE_CLASS: u8 = 0x0B;
-const PSO_CLASSES: [u8; 2] = [0x5D, 0x5E];
-const FILE_CLASS: u8 = 0xFF;
 /// The endings of plain files that hold media, whose heads name no metadata.
 const MEDIA: [&str; 3] = ["awc", "bik", "gfx"];
 
@@ -109,11 +105,11 @@ pub fn read_files(
     stop: &dyn Fn() -> bool,
     progress: &mut dyn FnMut(&str),
 ) -> Result<(Kept, Report), ReadError> {
-    let every = |_: &str| true;
+    let every = |_: Option<Gta6Kind>| true;
     read_files_of(root, files, keys, names, kept, &every, stop, progress)
 }
 
-/// [`read_files`] reading only the bodies whose row's kind label `bodies` takes, the rest named by their rows alone.
+/// [`read_files`] reading only the bodies whose row's kind `bodies` takes, the rest named by their rows alone.
 // ⚠ What it returns is not the whole of what the files state, so it is never kept.
 #[allow(clippy::too_many_arguments)]
 pub fn read_files_of(
@@ -122,7 +118,7 @@ pub fn read_files_of(
     keys: &GtaViKeys,
     names: &NameResolver,
     kept: &Kept,
-    bodies: &dyn Fn(&str) -> bool,
+    bodies: &dyn Fn(Option<Gta6Kind>) -> bool,
     stop: &dyn Fn() -> bool,
     progress: &mut dyn FnMut(&str),
 ) -> Result<(Kept, Report), ReadError> {
@@ -226,7 +222,7 @@ fn read_archive(
     keys: &GtaViKeys,
     names: &NameResolver,
     kept: &Kept,
-    bodies: &dyn Fn(&str) -> bool,
+    bodies: &dyn Fn(Option<Gta6Kind>) -> bool,
     stop: &dyn Fn() -> bool,
     report: &mut Report,
 ) -> Result<Archive, Refused> {
@@ -266,7 +262,7 @@ struct Walk<'a> {
     keys: &'a GtaViKeys,
     names: &'a NameResolver,
     file: &'a str,
-    bodies: &'a dyn Fn(&str) -> bool,
+    bodies: &'a dyn Fn(Option<Gta6Kind>) -> bool,
     stop: &'a dyn Fn() -> bool,
     report: &'a mut Report,
     facts: Vec<Facts>,
@@ -306,20 +302,20 @@ impl Walk<'_> {
                     Err(e) => self.refused(inner, &name, e),
                 }
             }
-            let label = kind_label(entry.class, nested.map(|row| row.resource_type));
-            let kind: &str = &label;
+            let code = nested.map(|row| row.resource_type);
+            let kind = Gta6Kind::of(entry.class, code);
             let mut facts = Facts {
                 place: Place {
                     file: self.file.to_string(),
                     inner: inner.iter().cloned().chain([name]).collect(),
                 },
-                kind: kind.to_string(),
+                kind: kind_label(entry.class, code).into_owned(),
                 provides: named_provides(kind, entry.name.as_deref()),
                 states: Vec::new(),
             };
             let mut entries = Vec::new();
             if (self.bodies)(kind) {
-                self.body(mount, entry, nested.is_some(), &mut facts, &mut entries);
+                self.body(mount, entry, kind, &mut facts, &mut entries);
             }
             if !facts.provides.is_empty() || !facts.states.is_empty() {
                 self.facts.push(facts);
@@ -365,24 +361,21 @@ impl Walk<'_> {
         self.report.refused.push(format!("{at}: {why}"));
     }
 
-    /// What the body of `entry`, of the kind `facts` names, states and holds, through its kind's
+    /// What the body of `entry`, of the kind `kind`, states and holds, through its kind's
     /// reader; a body of no kind read is left alone, and one of a read kind that does not read is
     /// counted as unread.
     fn body(
         &mut self,
         mount: &Gta6Mount,
         entry: &Gta6Entry,
-        headerless: bool,
+        kind: Option<Gta6Kind>,
         facts: &mut Facts,
         entries: &mut Vec<Facts>,
     ) {
-        let read = match entry.class {
-            None if headerless && HEADERLESS_KINDS.contains(&facts.kind.as_str()) => {
-                let kind = facts.kind.clone();
-                (self.resource(mount, entry))
-                    .map(|(signature, s)| read_headerless(&kind, signature, &s, facts, entries))
-            }
-            Some(RESOURCE_CLASS) => {
+        let read = match kind {
+            Some(kind) if HEADERLESS_KINDS.contains(&kind) => (self.resource(mount, entry))
+                .map(|(signature, s)| read_headerless(kind, signature, &s, facts, entries)),
+            Some(Gta6Kind::Resource) => {
                 let sections = self.resource(mount, entry);
                 match &sections {
                     Some(_) => self.report.resources += 1,
@@ -390,8 +383,8 @@ impl Walk<'_> {
                 }
                 sections.map(|(_, s)| read_resource(&s, facts))
             }
-            Some(class) if PSO_CLASSES.contains(&class) || class == FILE_CLASS => {
-                let most = if class == FILE_CLASS {
+            Some(kind @ (Gta6Kind::Pso | Gta6Kind::File)) => {
+                let most = if kind == Gta6Kind::File {
                     MOST_FILE
                 } else {
                     MOST_BODY
@@ -453,10 +446,10 @@ impl Walk<'_> {
     }
 
     /// One enciphered body counted: deciphered and read, or not, or refused for a key the keys lack.
-    fn deciphered(&mut self, read: Result<bool, &or_io::IoError>) {
+    fn deciphered(&mut self, read: Result<bool, &or_io::Error>) {
         match read {
             Ok(true) => self.report.deciphered += 1,
-            Err(or_io::IoError::RpfEncryptionUnsupported { .. }) => self.report.no_key += 1,
+            Err(or_io::Error::RpfEncryptionUnsupported { .. }) => self.report.no_key += 1,
             Ok(false) | Err(_) => self.report.not_deciphered += 1,
         }
     }
@@ -477,28 +470,28 @@ fn scanned(stored: &[u8]) -> Option<(Rpf9ScanFind, Vec<u8>)> {
 /// The kinds of 20-byte row whose bodies are read; every other kind gives only what its row names.
 /// The last five hold the bodies named by their heads, an expression set or a dictionary of frame
 /// filters and animation records, which no type code was measured to name alone.
-const HEADERLESS_KINDS: [&str; 15] = [
-    "drawable",
-    "fragment",
-    "drawable dictionary",
-    "texture dictionary",
-    "map data",
-    "map types",
-    "clip dictionary",
-    "animation",
-    "particles",
-    "headerless metadata",
-    "frame filter dictionary",
-    "dictionary",
-    "resource 0x12",
-    "resource 0x45",
-    "resource 0x4d",
+const HEADERLESS_KINDS: [Gta6Kind; 15] = [
+    Gta6Kind::Drawable,
+    Gta6Kind::Fragment,
+    Gta6Kind::DrawableDictionary,
+    Gta6Kind::TextureDictionary,
+    Gta6Kind::MapData,
+    Gta6Kind::MapTypes,
+    Gta6Kind::ClipDictionary,
+    Gta6Kind::Animation,
+    Gta6Kind::Particles,
+    Gta6Kind::HeaderlessMetadata,
+    Gta6Kind::FrameFilterDictionary,
+    Gta6Kind::Dictionary,
+    Gta6Kind::Resource0x12,
+    Gta6Kind::Resource0x45,
+    Gta6Kind::Resource0x4d,
 ];
 
 /// What a file holds by its name, where its row's name is known: the hash of its last part less
 /// every ending, as the kinds that name it state it.
-pub(super) fn named_provides(kind: &str, name: Option<&str>) -> Vec<(Expect, Key)> {
-    let Some(name) = name else {
+pub(super) fn named_provides(kind: Option<Gta6Kind>, name: Option<&str>) -> Vec<(Expect, Key)> {
+    let (Some(kind), Some(name)) = (kind, name) else {
         return Vec::new();
     };
     let leaf = name.rsplit(['/', '\\']).next().unwrap_or(name);
@@ -512,14 +505,14 @@ pub(super) fn named_provides(kind: &str, name: Option<&str>) -> Vec<(Expect, Key
     );
     let model = |expect| vec![(expect, h64), (Expect::Model, h64), (Expect::Model, h32)];
     match kind {
-        "drawable" => model(Expect::Drawable),
-        "fragment" => model(Expect::Fragment),
-        "drawable dictionary" => model(Expect::DrawableDictionary),
-        "texture dictionary" => vec![(Expect::TextureDictionary, h64)],
-        "clip dictionary" => vec![(Expect::ClipDictionary, h32)],
-        "bound" => vec![(Expect::PhysicsDictionary, h32)],
-        "map data" => vec![(Expect::Map, h32)],
-        "particles" => vec![(Expect::ParticleAsset, h64), (Expect::ParticleAsset, h32)],
+        Gta6Kind::Drawable => model(Expect::Drawable),
+        Gta6Kind::Fragment => model(Expect::Fragment),
+        Gta6Kind::DrawableDictionary => model(Expect::DrawableDictionary),
+        Gta6Kind::TextureDictionary => vec![(Expect::TextureDictionary, h64)],
+        Gta6Kind::ClipDictionary => vec![(Expect::ClipDictionary, h32)],
+        Gta6Kind::Bound => vec![(Expect::PhysicsDictionary, h32)],
+        Gta6Kind::MapData => vec![(Expect::Map, h32)],
+        Gta6Kind::Particles => vec![(Expect::ParticleAsset, h64), (Expect::ParticleAsset, h32)],
         _ => Vec::new(),
     }
 }
@@ -527,7 +520,7 @@ pub(super) fn named_provides(kind: &str, name: Option<&str>) -> Vec<(Expect, Key
 /// What the headerless body of `kind` states and holds, added to `facts`, a dictionary's entries
 /// to `entries`; `false` where its reader refuses it.
 pub(super) fn read_headerless(
-    kind: &str,
+    kind: Gta6Kind,
     signature: Option<Rpf9Signature>,
     sections: &Rpf9Sections,
     facts: &mut Facts,
@@ -535,25 +528,25 @@ pub(super) fn read_headerless(
 ) -> bool {
     let (v, p) = (&sections.virtual_section[..], &sections.physical[..]);
     match kind {
-        "drawable"
-        | "fragment"
-        | "drawable dictionary"
-        | "texture dictionary"
-        | "map data"
-        | "map types" => read_body(kind, sections, facts),
-        "clip dictionary" | "animation" => {
+        Gta6Kind::Drawable
+        | Gta6Kind::Fragment
+        | Gta6Kind::DrawableDictionary
+        | Gta6Kind::TextureDictionary
+        | Gta6Kind::MapData
+        | Gta6Kind::MapTypes => read_body(kind, sections, facts),
+        Gta6Kind::ClipDictionary | Gta6Kind::Animation => {
             let read = animation(sections);
             read.as_ref()
                 .inspect(|r| bodies::animations(r, facts))
                 .is_some()
         }
-        "particles" => {
+        Gta6Kind::Particles => {
             let read = read_particle_effects(v, Some(p));
             read.as_ref()
                 .inspect(|e| bodies::particles(e, facts))
                 .is_ok()
         }
-        "headerless metadata" => metadata(sections, facts),
+        Gta6Kind::HeaderlessMetadata => metadata(sections, facts),
         _ => by_head(signature, sections, facts, entries),
     }
 }
@@ -595,7 +588,7 @@ fn by_head(
     };
     let held = bodies::filters(&dictionary, facts, entries);
     if held {
-        facts.kind = "frame filter dictionary".to_string();
+        facts.kind = Gta6Kind::FrameFilterDictionary.label().to_string();
     }
     held
 }
@@ -664,12 +657,12 @@ fn read_by_head(body: &[u8], facts: &mut Facts) -> bool {
 
 /// What the body of a file of `kind` states and holds, added to `facts`; `false` where the kind's
 /// reader of its models, dictionary or map refuses it.
-fn read_body(kind: &str, sections: &Rpf9Sections, facts: &mut Facts) -> bool {
+fn read_body(kind: Gta6Kind, sections: &Rpf9Sections, facts: &mut Facts) -> bool {
     let (v, p) = (&sections.virtual_section[..], &sections.physical[..]);
     match kind {
-        "drawable" | "fragment" => {
+        Gta6Kind::Drawable | Gta6Kind::Fragment => {
             let (role, expect, fragment) = match kind {
-                "drawable" => (Rpf9Role::Drawable, Expect::Drawable, false),
+                Gta6Kind::Drawable => (Rpf9Role::Drawable, Expect::Drawable, false),
                 _ => (Rpf9Role::DrawableWithBound, Expect::Fragment, true),
             };
             if let Ok(word) = stated_model_word(v) {
@@ -692,7 +685,7 @@ fn read_body(kind: &str, sections: &Rpf9Sections, facts: &mut Facts) -> bool {
             }
             true
         }
-        "drawable dictionary" => {
+        Gta6Kind::DrawableDictionary => {
             let Ok(models) = model_shaders(Rpf9Role::Dictionary, v) else {
                 return false;
             };
@@ -711,7 +704,7 @@ fn read_body(kind: &str, sections: &Rpf9Sections, facts: &mut Facts) -> bool {
             }
             true
         }
-        "texture dictionary" => {
+        Gta6Kind::TextureDictionary => {
             let Ok(dictionary) = read_dictionary(v, Some(p)) else {
                 return false;
             };
@@ -724,7 +717,7 @@ fn read_body(kind: &str, sections: &Rpf9Sections, facts: &mut Facts) -> bool {
             }
             true
         }
-        "map data" | "map types" => match map::open(v, p) {
+        Gta6Kind::MapData | Gta6Kind::MapTypes => match map::open(v, p) {
             Ok(MapBody::Data(data)) => {
                 map_data(&data, facts);
                 true

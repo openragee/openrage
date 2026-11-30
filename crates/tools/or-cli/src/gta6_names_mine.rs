@@ -18,6 +18,7 @@ use or_job::Cancel;
 
 use super::census_cap::{Cap, CapUnit};
 use super::gta6_hashes::{read_row, row_size};
+use super::rpf9::load_resolver;
 use or_io::gta6::hash::{name_hash32, name_hash64, NameHasher};
 use or_io::gta6::names::{vocabulary_file, Vocabulary};
 use or_io::gta6::script::native_addresses::LISTING_SUFFIX;
@@ -904,11 +905,6 @@ fn first_exe(install: &Path) -> Option<PathBuf> {
     exes.into_iter().next()
 }
 
-/// The names folder `dir` or `OPENRAGE_GTA6_NAMES` gives, with the vocabulary kept in the configuration folder.
-fn load_resolver(dir: Option<&Path>) -> NameResolver {
-    crate::gta6_name_sources::load(dir)
-}
-
 /// Joins `rows` to what `out` holds now, or to `kept` where it is gone, under the lock its other writers take.
 fn write_rows(out: &Path, kept: &str, rows: &str) -> std::io::Result<()> {
     let directory = out
@@ -1522,11 +1518,8 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     }
 }
 
-// Shared with the `rpf9` tests, which use parts of it this file does not.
 #[cfg(test)]
-#[allow(dead_code, clippy::duplicate_mod)]
-#[path = "rpf9_fixture.rs"]
-mod fixture;
+use crate::rpf9_fixture as fixture;
 
 #[cfg(test)]
 mod tests {

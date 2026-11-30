@@ -13,7 +13,7 @@
 use byteorder::{ByteOrder, LE};
 
 use super::rpf9_toc::Rpf9Toc;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// The dependency-list column: 8-byte cells, each pointing at a row's indices into the type-4 table.
 pub const GROUP_DEPENDENCIES: u64 = 0x97C2_7D97_4803_FFEC;
@@ -83,8 +83,8 @@ pub struct Authored {
     pub heap: Vec<u8>,
 }
 
-fn bad(why: String) -> IoError {
-    IoError::Invalid {
+fn bad(why: String) -> Error {
+    Error::Invalid {
         what: "an RPF9 dependency list".into(),
         why,
     }

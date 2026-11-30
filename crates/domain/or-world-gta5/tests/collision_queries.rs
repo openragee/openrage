@@ -5,14 +5,14 @@
 use glam::{DVec3, Vec3};
 use or_io::gta5::PhBoundAny;
 use or_world::collision::BoundCollider;
-use or_world_gta5::collision::OfBound;
+use or_world_gta5::collision::bound_collider;
 
 #[path = "support/bounds.rs"]
 mod bounds;
 use bounds::{stored, Dice};
 
 fn collider(bound: &PhBoundAny) -> BoundCollider {
-    BoundCollider::new(bound).expect("a bound built by hand is whole")
+    bound_collider(bound).expect("a bound built by hand is whole")
 }
 
 fn d(v: Vec3) -> DVec3 {

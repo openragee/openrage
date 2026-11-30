@@ -147,7 +147,7 @@ pub(crate) const CHECKSUM_KEPT: &str =
 
 /// Whether `layout` is a GTA VI PSO, which carries a `CHKS` checksum no save recomputes.
 pub(crate) fn keeps_a_checksum(layout: &or_io::meta::binary::MetaLayout) -> bool {
-    matches!(&layout.container, ContainerLayout::Pso(p) if p.is_table_form() || p.is_gta6())
+    matches!(&layout.container, ContainerLayout::Pso(p) if p.is_table_form() || p.is_gta_vi())
 }
 
 /// For a GTA VI form, whether a save of the unedited tree gives back `stored`, the bytes it was

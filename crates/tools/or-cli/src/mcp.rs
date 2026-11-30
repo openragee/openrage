@@ -28,8 +28,8 @@ const DEFAULT_TIMEOUT_SECONDS: u64 = 600;
 const INSTRUCTIONS: &str = "OpenRage reads, edits and writes the files of GTA V, Legacy and Enhanced, with no window. \
 `mount` an install once, then `search`, `list`, `locate` and `extract` read it. `cli` runs every other command \
 (inspect, convert, meta, texture, mesh, rpf, project, wardrobe and the rest) on files named by absolute path. \
-`shots` draws the editor from a script and answers PNGs. The mounted install is only read, and a command writes \
-only the paths it is given.";
+`shots` draws the editor from a script and answers PNGs. The routes only read the mounted install; `cli` and the \
+`rpf9-` tools write the paths they are given, an install's files included, and ask nothing first.";
 
 /// A parameter: its name (`!` after a required one), its JSON type (`strings` is an array of strings) and what it means.
 type Param = (&'static str, &'static str, &'static str);

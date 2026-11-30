@@ -34,27 +34,11 @@ fn workspace_root() -> PathBuf {
         .to_path_buf()
 }
 
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
-    paths.sort();
-    for path in paths {
-        if path.is_dir() {
-            rust_files(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
-        }
-    }
-}
-
 #[test]
 fn a_paging_base_is_named_and_never_spelled() {
     let root = workspace_root();
-    let mut files = Vec::new();
-    rust_files(&root.join("crates"), &mut files);
-    rust_files(&root.join("src"), &mut files);
+    let mut files = or_test_support::rust_files(&root.join("crates"));
+    files.extend(or_test_support::rust_files(&root.join("src")));
     assert!(
         files.len() > 100,
         "the walk found {} file(s), which is not this workspace",

@@ -56,7 +56,7 @@ pub(super) fn tree_install(args: &[String]) -> ExitCode {
         Err(code) => return code,
     };
     let root = Path::new(root);
-    match do_tree_install(root, &keys, &resolver) {
+    match cmd_tree_install(root, &keys, &resolver) {
         Ok(tree) => {
             for line in tree_lines(root, &tree) {
                 println!("{line}");
@@ -365,7 +365,7 @@ pub(super) fn device_of(root: &Path, archive: &Path, registry: &Registry) -> Opt
 /// nested archive's entries under its name as a folder, each given by the last archive in
 /// [`mount_order`] at its device that names it, as the game serves a path from the last device
 /// mounted at one prefix that has it.
-pub(super) fn do_tree_install(
+pub(super) fn cmd_tree_install(
     root: &Path,
     keys: &GtaViKeys,
     resolver: &NameResolver,

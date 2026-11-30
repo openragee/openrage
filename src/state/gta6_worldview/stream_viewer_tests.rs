@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use glam::Vec3;
+use or_world_gta6::index::tests_support::index_of;
+use or_world_gta6::index::WorldIndex;
 
-use super::index::tests_support::index_of;
-use super::index::WorldIndex;
 use super::stream::World;
 
 const TREE: u64 = 100;

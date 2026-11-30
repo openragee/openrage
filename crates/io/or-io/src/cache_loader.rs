@@ -4,7 +4,7 @@
 //! `gta5_cache_y.dat` covers the base game and each DLC pack ships its own
 //! `<pack>_<hash>_cache_y.dat`; both are the same layout.
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// The only layout version read: every shipped file states 46.
 pub const VERSION: u32 = 46;
@@ -424,8 +424,8 @@ fn put_floats(out: &mut Vec<u8>, values: &[f32]) {
     }
 }
 
-fn refuse(why: String) -> IoError {
-    IoError::InvalidData {
+fn refuse(why: String) -> Error {
+    Error::InvalidData {
         context: format!("cache file: {why}"),
     }
 }

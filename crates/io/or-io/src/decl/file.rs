@@ -17,7 +17,7 @@ use super::owned::{Cx, Owned};
 #[cfg(feature = "gta5")]
 use super::{Aligned, Described, Record, View};
 
-/// Where an opened file came from, so `save` needs no arguments.
+/// Where an opened file came from, so `save` needs no arguments; every two origins are equal.
 #[derive(Debug, Clone, Default)]
 pub struct Origin(Option<Box<PathBuf>>);
 

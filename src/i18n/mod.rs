@@ -17,7 +17,7 @@ pub(crate) mod used;
 
 use std::collections::HashSet;
 use std::fmt::{Display, Write as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 #[cfg(not(test))]
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -38,6 +38,8 @@ const BUILT_IN: &[(&str, &str)] = &[
 ];
 
 static LANGUAGES: OnceLock<Vec<Catalog>> = OnceLock::new();
+/// The folder [`init`] read `LANGUAGES` with; unset when a text was asked for first.
+static READ_FROM: OnceLock<Option<PathBuf>> = OnceLock::new();
 #[cfg(not(test))]
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 
@@ -48,9 +50,24 @@ thread_local! {
     static ACTIVE_HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Reads the languages once, with the `.po` files of `folder` laid over the built-in ones; a call after the first changes nothing.
+/// Reads the languages once, with the `.po` files of `folder` laid over the built-in ones; a later call with another folder warns and changes nothing.
 pub fn init(folder: Option<&Path>) {
-    LANGUAGES.get_or_init(|| catalog::load(BUILT_IN, folder));
+    LANGUAGES.get_or_init(|| {
+        READ_FROM.get_or_init(|| folder.map(Path::to_path_buf));
+        catalog::load(BUILT_IN, folder)
+    });
+    let read = READ_FROM.get().and_then(Option::as_deref);
+    if let Some(folder) = left_out(read, folder) {
+        tracing::warn!(
+            folder = %folder.display(),
+            "the languages were read before this folder was named, so its languages are not listed"
+        );
+    }
+}
+
+/// The folder a later [`init`] names that the list already read leaves out: one that exists and is not the folder read.
+fn left_out<'a>(read: Option<&Path>, asked: Option<&'a Path>) -> Option<&'a Path> {
+    asked.filter(|folder| read != Some(*folder) && folder.is_dir())
 }
 
 /// Every language there is: English first, then the others by code.
@@ -214,6 +231,21 @@ mod tests {
             &[("count", &n), ("place", &"the pack")],
         );
         assert_eq!(said, "3 of {name} in the pack, {unknown}");
+    }
+
+    #[test]
+    fn a_folder_named_after_the_list_was_read_is_named_as_left_out() {
+        let config = tempfile::tempdir().expect("a folder");
+        let folder = config.path();
+        assert_eq!(left_out(None, Some(folder)), Some(folder));
+        assert_eq!(left_out(Some(folder), Some(folder)), None);
+        let missing = folder.join("missing");
+        assert_eq!(
+            left_out(None, Some(missing.as_path())),
+            None,
+            "it holds no language"
+        );
+        assert_eq!(left_out(Some(folder), None), None);
     }
 
     #[test]

@@ -1256,7 +1256,7 @@ fn expression_summaries(data: &[u8]) -> Result<Vec<ExpressionSummary>, String> {
 fn operation_counts(data: &[u8]) -> Result<Vec<usize>, String> {
     let (pages, virtual_size) = crate::pages(data)?;
     let image = or_io::desc::Image::new(pages.bytes(), virtual_size);
-    let e = |e: or_io::decl::ViewError| e.to_string();
+    let e = |e: or_io::decl::Error| e.to_string();
     let dict = View::<Raw<CrExpressionsDictionary>>::at_offset(image, 0).map_err(e)?;
     let entries = dict.entries().map_err(e)?;
     let mut out = Vec::new();

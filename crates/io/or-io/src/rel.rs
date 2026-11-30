@@ -23,7 +23,7 @@ pub mod sound;
 pub mod speech;
 pub mod synth;
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// Where the data block starts in the file, which the hash and pack tables count from.
 const DATA_START: u32 = 8;
@@ -479,8 +479,8 @@ fn len32(len: usize, what: &str) -> Result<u32> {
     u32::try_from(len).map_err(|_| refuse(format!("{what} is {len} bytes, past a u32")))
 }
 
-fn refuse(why: String) -> IoError {
-    IoError::InvalidData {
+fn refuse(why: String) -> Error {
+    Error::InvalidData {
         context: format!("rel: {why}"),
     }
 }

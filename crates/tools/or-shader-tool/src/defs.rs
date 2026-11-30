@@ -34,7 +34,7 @@ pub enum DefsError {
     Keys {
         exe: PathBuf,
         #[source]
-        source: or_io::IoError,
+        source: or_io::Error,
     },
     #[error("{0}")]
     Json(#[from] serde_json::Error),

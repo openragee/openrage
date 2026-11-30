@@ -16,7 +16,7 @@ use or_io::codec::mesh::{
     VertexSource,
 };
 use or_io::decl::{File, Gen8, Gen9, Shared};
-use or_io::error::{IoError, Result};
+use or_io::error::{Error, Result};
 use or_io::gta5::{
     gen8, gen9, DrawableTarget, GrmGeometry, GrmModel, GtaDrawable, GtaFragType, PgDictionary,
     RmcDrawable, RmcLod, SpdAABB,
@@ -181,7 +181,7 @@ fn counted(n: usize, one: &str, many: &str) -> String {
 }
 
 fn refuse<T>(context: impl Into<String>) -> Result<T> {
-    Err(IoError::InvalidData {
+    Err(Error::InvalidData {
         context: context.into(),
     })
 }
@@ -407,8 +407,8 @@ fn key(name: &str) -> String {
     strip_copy_suffix(name).to_ascii_lowercase()
 }
 
-fn count_refusal(at: &str, held: usize, brought: usize, what: &str) -> IoError {
-    IoError::InvalidData {
+fn count_refusal(at: &str, held: usize, brought: usize, what: &str) -> Error {
+    Error::InvalidData {
         context: format!(
             "{at}: the drawable holds {held} geometries and {what} {brought}. Adding or \
              removing a geometry means choosing its material and resizing the box array, \

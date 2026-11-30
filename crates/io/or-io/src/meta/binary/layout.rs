@@ -67,7 +67,7 @@ impl PsoLayout {
     }
 
     /// Whether the file's `CHKS` states GTA VI.
-    pub fn is_gta6(&self) -> bool {
+    pub fn is_gta_vi(&self) -> bool {
         self.opaque_sections.iter().any(|s| {
             s.ident == PsoSection::Chks
                 && crate::meta::binary::pso::sections::chks_states_gta6(&s.bytes)

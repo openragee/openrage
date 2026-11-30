@@ -17,10 +17,10 @@ use std::time::Instant;
 use glam::Vec3;
 use or_renderer::world::{WorldConstants, WorldFamily, WorldSurface, WORLD_MAPS};
 use or_renderer::{Frustum, ShadingMode, WorldBucket, WorldDraw, WorldMaterial, WorldMesh};
+use or_world_gta6::index::ModelRef;
 
 use super::RenderBridge;
 use crate::state::drivers::WeatherState;
-use crate::state::gta6_world::worldview::index::ModelRef;
 use crate::state::gta6_world::worldview::stream::pick::Tinted;
 use crate::state::gta6_world::worldview::stream::{Instance, Rows};
 use crate::state::gta6_world::worldview::{Bucket, CpuMaterial};

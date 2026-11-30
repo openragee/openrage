@@ -204,7 +204,7 @@ fn first_in<'a, T>(
 /// Whether the classes of `layout` are judged here: a GTA V type table, never an RBF's tags or a GTA VI document's tables.
 pub(super) fn judges(layout: &MetaLayout) -> bool {
     match &layout.container {
-        ContainerLayout::Pso(pso) => !pso.is_gta6(),
+        ContainerLayout::Pso(pso) => !pso.is_gta_vi(),
         ContainerLayout::Rbm(_) => true,
         ContainerLayout::Rbf(_) => false,
     }
@@ -217,7 +217,7 @@ pub fn first_class_unstated<'a>(layout: &MetaLayout, root: &'a MetaInstance) -> 
     let stated = |class: &str| {
         let key = name_hash(class);
         match &layout.container {
-            ContainerLayout::Pso(pso) => pso.is_gta6() || pso.schema.struct_for(key).is_some(),
+            ContainerLayout::Pso(pso) => pso.is_gta_vi() || pso.schema.struct_for(key).is_some(),
             ContainerLayout::Rbm(rbm) => rbm.model.class_for(key).is_some(),
             ContainerLayout::Rbf(_) => true,
         }
@@ -241,7 +241,7 @@ pub fn first_member_unstated<'a>(
     let lacking = |inst: &'a MetaInstance| {
         let key = name_hash(&inst.type_name);
         match &layout.container {
-            ContainerLayout::Pso(pso) if !pso.is_gta6() => {
+            ContainerLayout::Pso(pso) if !pso.is_gta_vi() => {
                 let class = pso.schema.struct_for(key)?;
                 lacked(inst, |member| {
                     class.entries.iter().any(|e| e.name_hash == member)
@@ -276,7 +276,7 @@ pub fn first_member_missing<'a>(
     let missing = |inst: &'a MetaInstance| {
         let key = name_hash(&inst.type_name);
         match &layout.container {
-            ContainerLayout::Pso(pso) if !pso.is_gta6() => {
+            ContainerLayout::Pso(pso) if !pso.is_gta_vi() => {
                 let class = pso.schema.struct_for(key)?;
                 missed(inst, class.entries.iter().map(|e| e.name_hash))
             }
@@ -657,7 +657,7 @@ mod tests {
             ident: PsoSection::Chks,
             bytes: chks,
         }];
-        assert!(tables.is_gta6());
+        assert!(tables.is_gta_vi());
         assert!(
             !judges(&pso),
             "a GTA VI document's tables are of its own form"

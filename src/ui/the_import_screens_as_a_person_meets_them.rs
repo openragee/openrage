@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use egui::epaint::ClippedShape;
 
-use super::frames_of_the_shell::Shell;
-use super::the_project_screens_on_screen::{a_project_shell, names, shows};
+use super::frames_of_the_shell::{names, shows, Shell};
+use super::the_project_screens_on_screen::a_project_shell;
 use crate::state::ThemeChoice;
 use crate::ui::dock::Workspace;
 use crate::ui::theme;

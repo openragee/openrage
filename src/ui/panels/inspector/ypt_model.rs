@@ -67,7 +67,7 @@ pub(super) fn draw_ypt_texture<T: ParticleTarget>(
         empty(ui, tr!("Selection is no longer valid"));
         return;
     };
-    let Some(tex) = (dict.entries.iter().flatten()).find(|t| T::name_of(t) == name) else {
+    let Some(tex) = (dict.entries.iter().flatten()).find(|t| T::texture_name(t) == name) else {
         empty(ui, tr!("Selection is no longer valid"));
         return;
     };

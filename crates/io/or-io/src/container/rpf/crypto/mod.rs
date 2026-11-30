@@ -61,7 +61,7 @@ fn read_cache_file(path: &std::path::Path) -> crate::error::Result<Option<Vec<u8
     match std::fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(crate::error::IoError::FileReadFailed {
+        Err(e) => Err(crate::error::Error::FileReadFailed {
             path: path.to_path_buf(),
             source: e,
         }),
@@ -71,7 +71,7 @@ fn read_cache_file(path: &std::path::Path) -> crate::error::Result<Option<Vec<u8
 /// Writes a cache file through a `.bin.tmp` sibling renamed over it: no reader sees half a file.
 #[cfg(feature = "crypto")]
 fn write_cache_file(path: &std::path::Path, bytes: &[u8]) -> crate::error::Result<()> {
-    let failed = |path: &std::path::Path, source| crate::error::IoError::FileWriteFailed {
+    let failed = |path: &std::path::Path, source| crate::error::Error::FileWriteFailed {
         path: path.to_path_buf(),
         source,
     };

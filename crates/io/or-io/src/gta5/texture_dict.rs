@@ -543,14 +543,14 @@ pub enum Broken {
     #[error("texture {hash:#010x} states a zero-byte payload beside a live pointer, so its pixels would be lost")]
     UnstatedPayload { hash: u32 },
     #[error("{0}")]
-    View(#[from] ViewError),
+    View(#[from] Error),
 }
 
 /// The dictionary's order, and each texture `lost` says would lose its pixels.
 fn check<T: Owned>(
     image: Image<'_>,
     root: usize,
-    lost: fn(&View<'_, Raw<T>>) -> Result<bool, ViewError>,
+    lost: fn(&View<'_, Raw<T>>) -> Result<bool, Error>,
 ) -> Result<(), Broken>
 where
     Raw<T>: Record,

@@ -20,7 +20,7 @@ use or_io_verify::census;
 const EXT: &str = "ynd";
 const T: Generation = Generation::Gen8;
 
-type E = or_io::decl::ViewError;
+type E = or_io::decl::Error;
 
 #[derive(Default)]
 struct Reached(BTreeMap<(usize, usize), Vec<u8>>);

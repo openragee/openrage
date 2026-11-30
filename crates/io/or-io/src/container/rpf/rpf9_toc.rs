@@ -21,7 +21,7 @@ use super::gta6_extract;
 use super::gta6_keygate;
 use super::gta6_strings::StringCipher;
 use super::rpf9::Rpf9Header;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// The environment variable that names a user's GTA VI key snapshot.
 pub const GTA6_SNAPSHOT_ENV: &str = "OPENRAGE_GTA6_KEYS";
@@ -133,15 +133,15 @@ impl<'a> Cursor<'a> {
     }
 }
 
-fn snapshot_short(want: usize, have: usize) -> IoError {
-    IoError::Invalid {
+fn snapshot_short(want: usize, have: usize) -> Error {
+    Error::Invalid {
         what: "a GTA VI key snapshot".into(),
         why: format!("it ends at {have} bytes, before the {want} the format states"),
     }
 }
 
-fn snapshot_bad(why: impl Into<String>) -> IoError {
-    IoError::Invalid {
+fn snapshot_bad(why: impl Into<String>) -> Error {
+    Error::Invalid {
         what: "a GTA VI key snapshot".into(),
         why: why.into(),
     }
@@ -166,7 +166,7 @@ fn unmask_with(bytes: &[u8], exe_path: Option<&OsStr>) -> Result<Option<Vec<u8>>
             "it is masked and needs the GTA VI executable to open; set {GTA6_EXE_ENV} to its path"
         ))
     })?;
-    let exe = std::fs::read(exe_path).map_err(|source| IoError::FileReadFailed {
+    let exe = std::fs::read(exe_path).map_err(|source| Error::FileReadFailed {
         path: PathBuf::from(exe_path),
         source,
     })?;
@@ -285,13 +285,13 @@ impl GtaViKeys {
     pub fn content_decrypt(&self, key_id: u32, iv: &[u8; 16], data: &mut [u8]) -> Result<()> {
         let (Some(input), Some(round)) = (&self.content_input_tables, &self.content_round_tables)
         else {
-            return Err(IoError::RpfEncryptionUnsupported { key_id });
+            return Err(Error::RpfEncryptionUnsupported { key_id });
         };
         let registry_id = (u64::from(key_id) << 32) | 0x0200_0000;
         let blob = self
             .content_blobs
             .get(&registry_id)
-            .ok_or(IoError::RpfEncryptionUnsupported { key_id })?;
+            .ok_or(Error::RpfEncryptionUnsupported { key_id })?;
         super::gta6_content::ctr_xor(data, iv, &blob.words, &blob.output, input, round);
         Ok(())
     }
@@ -309,7 +309,7 @@ impl GtaViKeys {
         let cipher = self
             .string
             .as_ref()
-            .ok_or(IoError::RpfEncryptionUnsupported {
+            .ok_or(Error::RpfEncryptionUnsupported {
                 key_id: STRING_KEY_ID,
             })?;
         cipher.cbc_decrypt(data);
@@ -321,7 +321,7 @@ impl GtaViKeys {
         let cipher = self
             .string
             .as_ref()
-            .ok_or(IoError::RpfEncryptionUnsupported {
+            .ok_or(Error::RpfEncryptionUnsupported {
                 key_id: STRING_KEY_ID,
             })?;
         cipher.cbc_encrypt(data)
@@ -337,7 +337,7 @@ impl GtaViKeys {
     /// executable is refused, since nothing else can open it.
     pub fn from_file(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
-        let bytes = std::fs::read(path).map_err(|source| IoError::FileReadFailed {
+        let bytes = std::fs::read(path).map_err(|source| Error::FileReadFailed {
             path: path.to_path_buf(),
             source,
         })?;
@@ -370,7 +370,7 @@ impl GtaViKeys {
             .or_else(|| config_dir.map(|dir| dir.join(GTA6_SNAPSHOT_FILE_NAME)))
             .filter(|p| p.is_file());
         if let Some(path) = user {
-            let bytes = std::fs::read(&path).map_err(|source| IoError::FileReadFailed {
+            let bytes = std::fs::read(&path).map_err(|source| Error::FileReadFailed {
                 path: path.clone(),
                 source,
             })?;
@@ -400,7 +400,7 @@ impl GtaViKeys {
     fn blob(&self, registry_id: u64) -> Result<&KeyBlob> {
         self.blobs
             .get(&registry_id)
-            .ok_or(IoError::RpfEncryptionUnsupported {
+            .ok_or(Error::RpfEncryptionUnsupported {
                 // The registry id is 64-bit; its low word is what identifies the key.
                 key_id: registry_id as u32,
             })
@@ -477,7 +477,7 @@ impl GtaViKeys {
     /// value advances to the block just read. `data` must be a whole number of 16-byte blocks.
     fn cbc_decrypt(&self, registry_id: u64, iv: &[u8; 16], data: &mut [u8]) -> Result<()> {
         if !data.len().is_multiple_of(16) {
-            return Err(IoError::Invalid {
+            return Err(Error::Invalid {
                 what: "an RPF9 cipher region".into(),
                 why: format!("it is {} bytes, not a whole number of blocks", data.len()),
             });
@@ -759,8 +759,8 @@ fn round8(x: u64) -> u64 {
     (x + 7) & !7
 }
 
-fn toc_bad(why: impl Into<String>) -> IoError {
-    IoError::Invalid {
+fn toc_bad(why: impl Into<String>) -> Error {
+    Error::Invalid {
         what: "an RPF9 table of contents".into(),
         why: why.into(),
     }
@@ -795,7 +795,7 @@ fn index_key(
     let key_id = LE::read_u32(&bytes[at..]);
     let cipher_type = LE::read_u16(&bytes[at + 4..]);
     if cipher_type != INDEX_CIPHER_TYPE {
-        return Err(IoError::RpfEncryptionUnsupported { key_id });
+        return Err(Error::RpfEncryptionUnsupported { key_id });
     }
     let mut iv = [0u8; 16];
     iv.copy_from_slice(&bytes[at + 6..at + 22]);
@@ -929,7 +929,7 @@ mod tests {
         for cut in [4, 20, 100, bytes.len() - 1] {
             assert!(matches!(
                 GtaViKeys::parse(&bytes[..cut]),
-                Err(IoError::Invalid { .. })
+                Err(Error::Invalid { .. })
             ));
         }
     }
@@ -1067,13 +1067,13 @@ mod tests {
         // Truncated inside the content section, and a wrong content mode tag, are both refused.
         assert!(matches!(
             GtaViKeys::parse(&good[..good.len() - 1]),
-            Err(IoError::Invalid { .. })
+            Err(Error::Invalid { .. })
         ));
         let mut wrong_mode = good.clone();
         wrong_mode[mode_tag_at..mode_tag_at + 4].copy_from_slice(&0xDEADu32.to_le_bytes());
         assert!(matches!(
             GtaViKeys::parse(&wrong_mode),
-            Err(IoError::Invalid { .. })
+            Err(Error::Invalid { .. })
         ));
     }
 }

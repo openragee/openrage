@@ -1,4 +1,4 @@
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 pub const MASK_TABLE: [u32; 33] = [
     0x0, 0x1, 0x3, 0x7, 0xf, 0x1f, 0x3f, 0x7f, 0xff, 0x1ff, 0x3ff, 0x7ff, 0xfff, 0x1fff, 0x3fff,
@@ -30,7 +30,7 @@ impl<'a> PackedArray<'a> {
             return Ok(0);
         }
         if element_bits > 32 {
-            return Err(IoError::InvalidData {
+            return Err(Error::InvalidData {
                 context: format!(
                     "packed array element width {element_bits} exceeds 32 bits — \
                      the channel header is corrupt"
@@ -82,7 +82,7 @@ impl<'a> PackedArray<'a> {
         self.words
             .get(word_offset..)
             .map(Self::new)
-            .ok_or_else(|| IoError::InvalidData {
+            .ok_or_else(|| Error::InvalidData {
                 context: format!(
                     "packed array word offset {word_offset} is past the end of a {}-word section",
                     self.words.len()
@@ -90,8 +90,8 @@ impl<'a> PackedArray<'a> {
             })
     }
 
-    fn out_of_range(&self, bit_address: u32) -> IoError {
-        IoError::InvalidData {
+    fn out_of_range(&self, bit_address: u32) -> Error {
+        Error::InvalidData {
             context: format!(
                 "packed array read at bit {bit_address} (word {}) is past the end of a {}-word \
                  section — the block payload is truncated",
@@ -122,7 +122,7 @@ impl<'a> PackedSequence<'a> {
 
     pub fn next_value(&mut self, divisor: u32) -> Result<i32> {
         if divisor > 32 {
-            return Err(IoError::InvalidData {
+            return Err(Error::InvalidData {
                 context: format!(
                     "Rice divisor {divisor} exceeds 32 bits — the linear channel header is corrupt"
                 ),
@@ -135,7 +135,7 @@ impl<'a> PackedSequence<'a> {
         let tail = self.read_window(quotient_address)?;
         let quotient = tail.trailing_zeros();
         if quotient >= 32 {
-            return Err(IoError::InvalidData {
+            return Err(Error::InvalidData {
                 context: format!(
                     "Rice quotient at bit {quotient_address} has no terminating bit within 32 bits \
                      — the packed sequence is corrupt"
@@ -158,7 +158,7 @@ impl<'a> PackedSequence<'a> {
         let block = (bit_address >> 5) as usize;
         let bit = bit_address & 31;
         let words = self.array.words();
-        let low = u64::from(*words.get(block).ok_or_else(|| IoError::InvalidData {
+        let low = u64::from(*words.get(block).ok_or_else(|| Error::InvalidData {
             context: format!(
                 "Rice sequence read at bit {bit_address} (word {block}) is past the end of a \
                  {}-word section — the block payload is truncated",

@@ -55,7 +55,7 @@ use crate::codec::anim::{AnimationSource, BlockSource, ChannelWalk, DofSamples};
 use crate::decl::{Aligned, Image, Raw, View};
 use crate::gta5::CrBlockStream;
 use crate::gta6::hash::name_hash32;
-use crate::IoError;
+use crate::Error;
 
 /// The RSC8 version byte of a stored animation resource.
 pub const RSC8_VERSION: u8 = crate::container::rpf::rpf9_scan::RSC8_ANIMATION_VERSION;
@@ -190,7 +190,7 @@ pub enum AnimError {
     Decode {
         animation: String,
         #[source]
-        source: IoError,
+        source: Error,
     },
     #[error("the body names its lists and blocks more often than twice its {size} bytes could hold them, so it names an object many times")]
     Aliased { size: usize },
@@ -1159,7 +1159,7 @@ impl Section<'_> {
 
     /// GTA V's block stream at `at`, as its declaration reads it.
     fn block_stream(&self, at: usize) -> Result<CrBlockStream, AnimError> {
-        let bad = |e: crate::decl::ViewError| AnimError::Pointer {
+        let bad = |e: crate::decl::Error| AnimError::Pointer {
             what: "block",
             at,
             value: at as u64,

@@ -147,26 +147,20 @@ pub struct Described {
     pub game: Vec<String>,
 }
 
-/// What the source in `dir` cooks to, or the one sentence that says why this build cannot cook it.
-pub fn describe(dir: &Path) -> Result<Described, String> {
-    let source = Source::open(dir).map_err(|p| p.to_string())?;
+/// What the source in `dir` cooks to, or the problem that says why this build cannot cook it.
+pub fn describe(dir: &Path) -> Result<Described, Problem> {
+    let source = Source::open(dir)?;
     let manifest = &source.manifest;
     let output = match manifest.kind.as_str() {
         textures::KIND => textures::output_name(manifest),
         fragment::KIND => fragment::output_name(manifest),
-        metadata::KIND => metadata::cooked_name(manifest).map_err(|p| p.to_string())?,
+        metadata::KIND => metadata::cooked_name(manifest)?,
         particles::KIND => particles::output_name(manifest),
         bounds::KIND => bounds::output_name(manifest),
         paths::KIND => paths::output_name(manifest),
         models::DRAWABLE | models::DRAWABLES => models::output_name(manifest),
         kind => return Err(refused_kind(kind)),
     };
-    if manifest.platform != "win64" {
-        return Err(format!(
-            "its platform is {}, and this build cooks win64 only",
-            manifest.platform
-        ));
-    }
     let extension = Path::new(&output)
         .extension()
         .map_or_else(String::new, |e| e.to_string_lossy().into_owned());
@@ -188,26 +182,26 @@ pub fn describe(dir: &Path) -> Result<Described, String> {
 /// Cooks the source in `dir` into `<scratch>/<id>/<name>.<extension>`, as a recook does, and says where the file is.
 ///
 /// ⚠ Each call is a cook of its own: nothing is remembered between two, so a source is always cooked from what is in the folder now.
-pub fn cook_source(dir: &Path, scratch: &Path) -> Result<PathBuf, Vec<String>> {
+pub fn cook_source(dir: &Path, scratch: &Path) -> Result<PathBuf, Vec<Problem>> {
     match Cooker::new(scratch).recook(&dir.join(MANIFEST)) {
         Recook::Cooked { output, .. } => Ok(output),
-        Recook::Failed { problems, .. } => Err(problems.iter().map(ToString::to_string).collect()),
+        Recook::Failed { problems, .. } => Err(problems),
         Recook::Unchanged { .. } | Recook::Ignored(_) => {
-            Err(vec!["the cook made no file".to_string()])
+            Err(vec![Problem::new("the cook made no file")])
         }
     }
 }
 
-/// The SHA-256 of what the cook of the source in `dir` makes, or the sentences that say why it makes nothing.
-pub fn cooked_sha256(dir: &Path) -> Result<String, Vec<String>> {
-    let strings = |problems: Vec<Problem>| -> Vec<String> {
-        problems.iter().map(ToString::to_string).collect()
-    };
-    let source = Source::open(dir).map_err(|p| vec![p.to_string()])?;
-    let bytes = Read::of(&source)
-        .and_then(|inputs| inputs.compile())
-        .map_err(strings)?;
+/// The SHA-256 of what the cook of the source in `dir` makes, or the problems that say why it makes nothing.
+pub fn cooked_sha256(dir: &Path) -> Result<String, Vec<Problem>> {
+    let source = Source::open(dir).map_err(|p| vec![p])?;
+    let bytes = Read::of(&source).and_then(|inputs| inputs.compile())?;
     Ok(sha256_hex(&bytes))
+}
+
+/// `problems` as one line each, for a caller that hands on text, such as a build's cook.
+pub fn sentences(problems: Vec<Problem>) -> Vec<String> {
+    problems.iter().map(ToString::to_string).collect()
 }
 
 /// The bytes of every file under `dir/inside` that the cook reads.
@@ -232,8 +226,8 @@ fn holds_id(dir: &Path, id: &str) -> bool {
     Source::open(dir).is_ok_and(|source| source.manifest.id == id)
 }
 
-fn refused_kind(kind: &str) -> String {
-    format!(
+fn refused_kind(kind: &str) -> Problem {
+    Problem::new(format!(
         "this build cooks {}, {}, {}, {}, {}, {}, {} and {} sources, and this is a {kind} source",
         textures::KIND,
         models::DRAWABLE,
@@ -243,7 +237,8 @@ fn refused_kind(kind: &str) -> String {
         particles::KIND,
         bounds::KIND,
         paths::KIND
-    )
+    ))
+    .in_file(MANIFEST)
 }
 
 /// What a source of a kind this build cooks reads.
@@ -271,7 +266,7 @@ impl Read {
             models::DRAWABLE | models::DRAWABLES => {
                 models::Inputs::read(source).map(|i| Self::Models(Box::new(i)))
             }
-            kind => Err(vec![Problem::new(refused_kind(kind)).in_file(MANIFEST)]),
+            kind => Err(vec![refused_kind(kind)]),
         }
     }
 

@@ -1288,7 +1288,7 @@ fn load_skeleton_for_anim(path: &Path) -> Result<CrSkeletonData, String> {
 fn clip_ref_counts(data: &[u8]) -> Result<HashMap<u32, u32>, String> {
     let (pages, virtual_size) = crate::pages(data)?;
     let image = or_io::desc::Image::new(pages.bytes(), virtual_size);
-    let e = |e: or_io::decl::ViewError| e.to_string();
+    let e = |e: or_io::decl::Error| e.to_string();
     let dict = View::<Raw<CrClipDictionary>>::at_offset(image, 0).map_err(e)?;
     let mut out = HashMap::new();
     for (_, entry) in or_io::gta5::clip_dict::entries(&dict.clips()).map_err(e)? {
@@ -1452,7 +1452,7 @@ struct StatedLevel {
 fn stated_levels(data: &[u8]) -> Result<Vec<[Option<StatedLevel>; 4]>, String> {
     let (pages, virtual_size) = crate::pages(data)?;
     let image = or_io::desc::Image::new(pages.bytes(), virtual_size);
-    let e = |e: or_io::decl::ViewError| e.to_string();
+    let e = |e: or_io::decl::Error| e.to_string();
     let dict = View::<Raw<PgDictionary<CharacterCloth>>>::at_offset(image, 0).map_err(e)?;
     let entries = dict.entries().map_err(e)?;
     let mut out = Vec::new();
@@ -1925,7 +1925,7 @@ fn cmd_pointers_ydd(data: &[u8]) -> Result<(), String> {
         .map_err(|e| format!("Failed to parse: {}", e))?;
     let (pages, virtual_size) = crate::pages(data)?;
     let image = or_io::desc::Image::new(pages.bytes(), virtual_size);
-    let e = |e: or_io::decl::ViewError| format!("Failed to parse: {e}");
+    let e = |e: or_io::decl::Error| format!("Failed to parse: {e}");
     let view = View::<Raw<PgDictionary<GtaDrawable>>>::at_offset(image, 0).map_err(e)?;
     let entries = view.entries().map_err(e)?;
 
@@ -1959,7 +1959,7 @@ fn cmd_pointers_yft(data: &[u8]) -> Result<(), String> {
         GtaFragType::<Gen8>::from_bytes(data).map_err(|e| format!("Failed to parse: {}", e))?;
     let (pages, virtual_size) = crate::pages(data)?;
     let image = or_io::desc::Image::new(pages.bytes(), virtual_size);
-    let e = |e: or_io::decl::ViewError| format!("Failed to parse: {e}");
+    let e = |e: or_io::decl::Error| format!("Failed to parse: {e}");
     let common = View::<Raw<GtaFragType>>::at_offset(image, 0)
         .map_err(e)?
         .base()
@@ -1999,7 +1999,7 @@ fn cmd_pointers_yld(data: &[u8]) -> Result<(), String> {
         .map_err(|e| format!("Failed to parse: {}", e))?;
     let (pages, virtual_size) = crate::pages(data)?;
     let image = or_io::desc::Image::new(pages.bytes(), virtual_size);
-    let e = |e: or_io::decl::ViewError| format!("Failed to parse: {e}");
+    let e = |e: or_io::decl::Error| format!("Failed to parse: {e}");
     let view = View::<Raw<PgDictionary<CharacterCloth>>>::at_offset(image, 0).map_err(e)?;
     let entries = view.entries().map_err(e)?;
 

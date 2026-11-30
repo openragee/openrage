@@ -17,7 +17,7 @@ use super::versions::{
 use super::versions_registry::{validate_version, ResourceType, TitleId, GTA5};
 use crate::container::paging::chunk_map::DatResourceSizeInfo;
 use crate::decl::*;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 use crate::Generation;
 
 /// `RSC7`, little-endian. Private to `resource/`: a caller sniffs a file with
@@ -71,13 +71,13 @@ impl DatResourceFileHeader {
     /// The header a file starts with, refused unless it carries the magic.
     pub fn parse(data: &[u8]) -> Result<Self> {
         let Some(raw) = Raw::<Self>::read_from(data) else {
-            return Err(IoError::DataTooSmall {
+            return Err(Error::DataTooSmall {
                 expected: DAT_RESOURCE_HEADER_SIZE,
                 actual: data.len(),
             });
         };
         if raw.magic != DAT_RESOURCE_MAGIC {
-            return Err(IoError::InvalidMagic { found: raw.magic });
+            return Err(Error::InvalidMagic { found: raw.magic });
         }
         Ok(Self::new(
             raw.version,
@@ -92,7 +92,7 @@ impl DatResourceFileHeader {
     }
 
     pub fn validate_for(&self, title: TitleId, resource_type: ResourceType) -> Result<()> {
-        validate_version(title, resource_type, self.version).map_err(|_| IoError::Version {
+        validate_version(title, resource_type, self.version).map_err(|_| Error::Version {
             ext: resource_type.extension(),
             version: self.version,
         })
@@ -461,7 +461,7 @@ mod tests {
         data[0..4].copy_from_slice(&0u32.to_le_bytes());
 
         let result = DatResourceFileHeader::parse(&data);
-        assert!(matches!(result, Err(IoError::InvalidMagic { .. })));
+        assert!(matches!(result, Err(Error::InvalidMagic { .. })));
     }
 
     #[test]

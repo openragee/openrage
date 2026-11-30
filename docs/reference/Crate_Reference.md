@@ -529,7 +529,7 @@ recorded testimony and the behaviour baselines
 ([Oracle_Testimony.md](../guides/Oracle_Testimony.md)).
 
 **or-kraken.** Decodes Oodle Kraken, the compressor most of RDR2's larger bodies use, through the
-pure-Rust `oozextract` port of ooz, vendored in its `oozextract` directory with one fix. It is a crate of its own so that the port's panics end in it
+pure-Rust `oozextract` port of ooz, vendored in its `oozextract` directory with one fix and without its asynchronous readers. It is a crate of its own so that the port's panics end in it
 (`.cargo/config.toml` compiles it with LLVM, which unwinds, where the rest of a development build is
 Cranelift, which does not) and so that the port's unstated licence stays out of `or-io`, which
 reaches it only through its `oodle` feature. It hands the port one 256 KiB quantum at a time, since
@@ -1686,8 +1686,7 @@ once, a `CollisionSet` holds colliders by key with the transform that places
 each, and the set answers a ray, a swept sphere, a box overlap and the ground
 under a point in world space. What reads one of `or-io`'s declared bounds into
 those shapes is this crate's (`crates/domain/or-world-gta5/src/collision/bound.rs`):
-`BoundCollider::new` is the trait `collision::OfBound`, which a caller brings
-into scope, over the core's `BoundCollider::of_shapes`, which refuses a shape that is not sound whoever hands it (`a_collider_of_shapes_refuses_a_shape_that_is_no_number_and_names_its_piece`); the ground asked at a
+`collision::bound_collider` builds on the core's `BoundCollider::of_shapes`, which refuses a shape that is not sound whoever hands it (`a_collider_of_shapes_refuses_a_shape_that_is_no_number_and_names_its_piece`); the ground asked at a
 height the query itself answered, with no rise, is the same ground, since what
 lies within a rounding of the top of the probe is looked for first
 (`the_ground_asked_at_the_height_it_answered_with_no_rise_is_the_same_ground`:
@@ -2630,7 +2629,7 @@ values and the canonical writer.
   decompressed payload with pointer resolution, read as bytes; `PgRscBuilder`
   lays one out.
 - System memory is addressed from `0x50000000` and graphics memory from
-  `0x60000000` (`crates/io/or-io/src/constants.rs`). `IoError`
+  `0x60000000` (`crates/io/or-io/src/constants.rs`). `Error`
   (`crates/io/or-io/src/error.rs`) is this machinery's error.
 - ⚠ `ErrorMode::Lenient`, the default, succeeds with less than the file holds:
   a dictionary skips an entry it cannot read. A read path with no compiled
@@ -3272,7 +3271,10 @@ the format-agnostic timeline both previews use.
 A paged format is three registrations and no lines in `src/`: a `FormatHandler`
 in `src/state/format_handlers.rs` (which extensions name it), a
 `PayloadHandler` (how to read, write and create it) and a `FormatCapabilities`
-row (what the editor can do with it). A `kinds` row is optional; without one
+row (what the editor can do with it). A builtin `PayloadHandler` reads through
+`or_io::from_bytes_as`, which picks the owned root from the extension and the
+RSC7 version, and saves through `Asset::to_bytes_repairing`; only `.ypt` (its
+canonical step) and `.ysc` (its decompiled listing) add to that. A `kinds` row is optional; without one
 the row is visibly provisional
 (`a_format_nobody_described_gets_an_obviously_provisional_row`).
 `src/state/adding_a_format.rs` declares a format inside itself and walks
@@ -3317,7 +3319,7 @@ edits returns them from `edited_sections`, and `src/state/gta6_resource_save.rs`
 loose resource.
 
 `src/state/capabilities.rs` is the table, builtins plus a process-global behind
-a lock, keyed by `kind` because a `FormatId` cannot name an archive, a text
+a lock (per thread in a test build, `plugins/README.md`), keyed by `kind` because a `FormatId` cannot name an archive, a text
 document or a metadata document. Every other field is an `Option` cell, and
 `None` is the usual answer:
 

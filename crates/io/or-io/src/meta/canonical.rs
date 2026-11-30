@@ -86,7 +86,7 @@ pub fn typed_by<'a>(
     let mut tables = donor.map(type_tables::of_layout).unwrap_or_default();
     // ⚠ Only behind a PSO, whose table states no signature: a world class the donor names without stating it (an empty `entities`)
     // is typed as `typed::world_types` declares it, which is what a typed save of that donor lays the class out as.
-    if matches!(donor.map(|d| &d.container), Some(ContainerLayout::Pso(pso)) if !pso.is_gta6()) {
+    if matches!(donor.map(|d| &d.container), Some(ContainerLayout::Pso(pso)) if !pso.is_gta_vi()) {
         type_tables::fill(&mut tables, crate::meta::typed::world_types::declared());
     }
     if let Some(install) = type_tables::installed() {
@@ -370,7 +370,7 @@ fn converge_typed(
                     crate::meta::binary::write_meta_binary(layout.format, Some(layout), &tree)?;
                 return Ok((xml, bytes));
             }
-            if p.is_gta6() {
+            if p.is_gta_vi() {
                 // A P-form's XML is typed by its own tables and laid out anew by the measured rules.
                 #[cfg(feature = "gta6")]
                 {

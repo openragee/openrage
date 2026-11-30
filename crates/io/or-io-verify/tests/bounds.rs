@@ -11,7 +11,7 @@ use std::mem::{offset_of, size_of};
 use std::path::PathBuf;
 
 use or_io::container::resource::{ResourceEnvelope, Rsc7};
-use or_io::decl::{Described, File, Open, Raw, Resource, View, ViewError};
+use or_io::decl::{Described, Error, File, Open, Raw, Resource, View};
 use or_io::desc::value::{read_using, ElementTypes};
 use or_io::desc::{Image, TypeName};
 use or_io::gta5::bounds::build::{self, BoundMesh, EDGE_VERTICES};
@@ -27,7 +27,7 @@ use or_test_support::Corpus;
 
 const T: Generation = Generation::Gen8;
 
-type E = ViewError;
+type E = Error;
 
 mod bound_walk;
 use bound_walk::{bytes, put, walk};

@@ -1,6 +1,5 @@
-//! What converting still got wrong after R55d: a write that holds the extraction's one slot says what it
-//! is, every question the app asks fits a window narrower than it is, and the jobs list's test is held to
-//! every kind of job.
+//! A write that holds the extraction's one slot says what it is, every question the app asks fits
+//! a window narrower than it is, and the jobs list's test is held to every kind of job.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -169,7 +168,7 @@ fn a_conversion_written_while_another_job_holds_the_slot_names_it_and_keeps_the_
         let scratch = tempfile::tempdir().expect("a scratch folder");
         holding_the_slot(&mut state, kind, scratch.path());
 
-        let bytes = super::what_converting_still_gets_wrong_after_r55c::a_ytd_holding("paint")
+        let bytes = super::converting_is_listed_and_asked_inside_its_panel::a_ytd_holding("paint")
             .to_bytes()
             .expect("a Legacy .ytd saves");
         let made = or_cli::retarget_file("paint.ytd", &bytes, &Default::default());

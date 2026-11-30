@@ -827,7 +827,7 @@ pub(crate) fn packs_epoch(state: &super::AppState) -> u64 {
 /// a GTA VI document `asker`; `false` for any other document or asker.
 pub(super) fn holds(asker: Option<&Document>, payload: &DocPayload, name: &str) -> bool {
     // ⚠ A GTA V model's texture is never a GTA VI one, whatever its name hashes to.
-    let gta6 = is_gta6(asker);
+    let gta6 = is_gta_vi(asker);
     match payload {
         DocPayload::Ttpf(pack) if gta6 => pack.index_of(name).is_some(),
         // A ped part's dictionary lists its maps as 0x0 entries whose pixels are in a pack.
@@ -839,7 +839,7 @@ pub(super) fn holds(asker: Option<&Document>, payload: &DocPayload, name: &str) 
 }
 
 /// Whether `doc` is a GTA VI document: a pack, a scanned body or a GTA VI animation.
-pub(super) fn is_gta6(doc: Option<&Document>) -> bool {
+pub(super) fn is_gta_vi(doc: Option<&Document>) -> bool {
     doc.is_some_and(|doc| {
         doc.read_only == Some(super::rpf9_scan::READ_ONLY_BODY)
             || matches!(

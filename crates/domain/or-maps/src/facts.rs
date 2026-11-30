@@ -12,6 +12,7 @@ use std::path::Path;
 
 use or_io::meta::{MetaDocument, MetaInstance, Value};
 pub use or_project::content::facts::{stays_inside, Depth};
+use or_source::{metadata, textures};
 use or_world_gta5::keys;
 use or_world_gta5::map_types::ArchetypeKind;
 use or_world_gta5::{field, MapData, MapTypes};
@@ -135,10 +136,10 @@ pub struct SourceFact {
 /// What a source of `kind` that cooks to a file of `extension` is for in a set; none for a kind a maps module does not hold.
 pub(crate) fn role_of(kind: &str, extension: &str) -> Option<Role> {
     match (kind, extension) {
-        ("metadata", "ymap") => Some(Role::Map),
-        ("metadata", "ytyp") => Some(Role::Types),
-        ("drawable" | "drawables" | "fragment", _) => Some(Role::Model),
-        ("textures", _) => Some(Role::Textures),
+        (metadata::KIND, "ymap") => Some(Role::Map),
+        (metadata::KIND, "ytyp") => Some(Role::Types),
+        (textures::KIND, _) => Some(Role::Textures),
+        _ if or_source::is_model_kind(kind) => Some(Role::Model),
         _ => None,
     }
 }
@@ -366,7 +367,7 @@ fn look(folder: &Path, path: &str, depth: Depth, names: Names<'_>) -> Fact {
     }
     let described = match or_source::cook::describe(&dir) {
         Ok(described) => described,
-        Err(why) => return Fact::Unreadable(why),
+        Err(why) => return Fact::Unreadable(why.to_string()),
     };
     let mut fact = SourceFact {
         kind: described.kind,

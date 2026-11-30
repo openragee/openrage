@@ -9,7 +9,7 @@
 
 use std::ops::Range;
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 use crate::gta5::shaders::fxc::Cursor;
 
 const MAGIC: &[u8; 4] = b"SGD2";
@@ -387,8 +387,8 @@ fn dword(table: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([table[at], table[at + 1], table[at + 2], table[at + 3]])
 }
 
-fn invalid(offset: usize, message: String) -> IoError {
-    IoError::InvalidStructure {
+fn invalid(offset: usize, message: String) -> Error {
+    Error::InvalidStructure {
         offset: offset as u64,
         message,
     }

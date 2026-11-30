@@ -12,6 +12,7 @@ use or_io::decl::File;
 use or_io::meta::{
     CAlternateVariations, CCreatureMetaData, CPedVariationInfo, FirstPersonAlternateData,
 };
+use or_project::content::folder::{self, FolderError};
 use or_project::{
     Claim, Container, Contribution, Figure, Item, ManifestEntry, Module, ModuleKind, Origin,
     Output, OutputKind, PlannedFile,
@@ -837,33 +838,31 @@ fn digest(garment: &Garment, facts: &Facts) -> String {
 pub enum Error {
     #[error("{0}")]
     Wardrobe(#[from] model::Error),
-    #[error("the folder of the content {module} is {why}")]
-    Folder { module: String, why: String },
-    #[error("{0}")]
-    Linked(String),
+    #[error(transparent)]
+    Folder(#[from] FolderError),
 }
+
+/// How the sentence that a clothing module states no `path` names it.
+pub(crate) const WHAT: &str = "a clothing module";
 
 /// The folder a clothing module's content is in: inside `project_folder`, or where its link leads.
 pub fn module_folder(project_folder: &Path, module: &Module) -> Result<PathBuf, Error> {
-    use or_project::content::folder::{module_folder, FolderError};
-    module_folder(project_folder, module, "a clothing module").map_err(|e| match e {
-        FolderError::Folder { module, why } => Error::Folder { module, why },
-        FolderError::Linked(why) => Error::Linked(why),
-    })
+    Ok(folder::module_folder(project_folder, module, WHAT)?)
 }
 
 /// The folder a clothing module's pack is edited in: [`module_folder`], except that a link is refused.
-///
-/// ⚠ The project that holds a linked folder is the only one that writes it, so anything that edits a pack asks here for the folder to write.
 pub fn module_folder_to_edit(
     project: &Path,
     container: &Container,
     module: &Module,
 ) -> Result<PathBuf, Error> {
-    let folder = module_folder(&or_project::project_folder(project), module)?;
-    or_project::links::refuse_write(container, project, &folder.join(model::FILE))
-        .map_err(Error::Linked)?;
-    Ok(folder)
+    Ok(folder::module_folder_to_edit(
+        project,
+        container,
+        module,
+        WHAT,
+        model::FILE,
+    )?)
 }
 
 /// A pack read from the folder of module `module` of the project in `project_folder`, and planned.

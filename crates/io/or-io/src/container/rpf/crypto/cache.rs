@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 use super::extractor::ExeFingerprint;
 use super::provenance::KeyOrigin;
@@ -126,7 +126,7 @@ impl KeysCache {
 
     pub fn into_keys(self) -> Result<Gta5Keys> {
         if !(OLDEST_READABLE_SCHEMA..=KEYS_CACHE_SCHEMA).contains(&self.metadata.schema) {
-            return Err(IoError::KeysCacheInvalid(format!(
+            return Err(Error::KeysCacheInvalid(format!(
                 "schema {} is not supported (current: {}); re-extract from your game \
                  executable",
                 self.metadata.schema, KEYS_CACHE_SCHEMA
@@ -137,7 +137,7 @@ impl KeysCache {
         keys.provenance = self.payload.provenance;
 
         if self.payload.aes_key.len() != PC_AES_KEY_LEN {
-            return Err(IoError::KeysCacheInvalid(format!(
+            return Err(Error::KeysCacheInvalid(format!(
                 "aes_key length {} != {}",
                 self.payload.aes_key.len(),
                 PC_AES_KEY_LEN
@@ -146,7 +146,7 @@ impl KeysCache {
         keys.aes_key.copy_from_slice(&self.payload.aes_key);
 
         if self.payload.lut.len() != GTA5_HASH_LUT_LEN {
-            return Err(IoError::KeysCacheInvalid(format!(
+            return Err(Error::KeysCacheInvalid(format!(
                 "lut length {} != {}",
                 self.payload.lut.len(),
                 GTA5_HASH_LUT_LEN
@@ -160,13 +160,13 @@ impl KeysCache {
             0 => {}
             AWC_KEY_WORDS => keys.awc_key.copy_from_slice(&self.payload.awc_key),
             n => {
-                return Err(IoError::KeysCacheInvalid(format!(
+                return Err(Error::KeysCacheInvalid(format!(
                     "awc_key length {n} is neither 0 nor {AWC_KEY_WORDS}"
                 )))
             }
         }
         if keys.has_awc() != (keys.provenance.awc_key != KeyOrigin::Absent) {
-            return Err(IoError::KeysCacheInvalid(format!(
+            return Err(Error::KeysCacheInvalid(format!(
                 "provenance claims the AWC key {} but the payload {} it",
                 if keys.provenance.awc_key == KeyOrigin::Absent {
                     "is absent"
@@ -180,7 +180,7 @@ impl KeysCache {
         let ng_keys_present = !self.payload.ng_keys.is_empty();
         let ng_tables_present = !self.payload.ng_decrypt_tables.is_empty();
         if ng_keys_present != ng_tables_present {
-            return Err(IoError::KeysCacheInvalid(format!(
+            return Err(Error::KeysCacheInvalid(format!(
                 "ng_keys ({}) and ng_decrypt_tables ({}) disagree on presence; \
                  expected both empty (AES-only cache) or both fully populated",
                 self.payload.ng_keys.len(),
@@ -190,7 +190,7 @@ impl KeysCache {
 
         if ng_keys_present {
             if self.payload.ng_keys.len() != NG_KEY_COUNT {
-                return Err(IoError::KeysCacheInvalid(format!(
+                return Err(Error::KeysCacheInvalid(format!(
                     "ng_keys count {} != {}",
                     self.payload.ng_keys.len(),
                     NG_KEY_COUNT
@@ -198,7 +198,7 @@ impl KeysCache {
             }
             for (i, k) in self.payload.ng_keys.iter().enumerate() {
                 if k.len() != NG_KEY_LEN {
-                    return Err(IoError::KeysCacheInvalid(format!(
+                    return Err(Error::KeysCacheInvalid(format!(
                         "ng_keys[{}] length {} != {}",
                         i,
                         k.len(),
@@ -211,7 +211,7 @@ impl KeysCache {
             }
 
             if self.payload.ng_decrypt_tables.len() != NG_DECRYPT_TABLE_ROUNDS {
-                return Err(IoError::KeysCacheInvalid(format!(
+                return Err(Error::KeysCacheInvalid(format!(
                     "ng_decrypt_tables rounds {} != {}",
                     self.payload.ng_decrypt_tables.len(),
                     NG_DECRYPT_TABLE_ROUNDS
@@ -219,7 +219,7 @@ impl KeysCache {
             }
             for (round_idx, round) in self.payload.ng_decrypt_tables.iter().enumerate() {
                 if round.len() != NG_DECRYPT_TABLE_LANES {
-                    return Err(IoError::KeysCacheInvalid(format!(
+                    return Err(Error::KeysCacheInvalid(format!(
                         "ng_decrypt_tables[{}] lanes {} != {}",
                         round_idx,
                         round.len(),
@@ -229,7 +229,7 @@ impl KeysCache {
                 let mut group = [[0u32; 256]; NG_DECRYPT_TABLE_LANES];
                 for (lane_idx, lane) in round.iter().enumerate() {
                     if lane.len() != NG_DECRYPT_TABLE_ENTRIES {
-                        return Err(IoError::KeysCacheInvalid(format!(
+                        return Err(Error::KeysCacheInvalid(format!(
                             "ng_decrypt_tables[{}][{}] entries {} != {}",
                             round_idx,
                             lane_idx,
@@ -245,7 +245,7 @@ impl KeysCache {
 
         // A cache must make AES usable; NG material is optional.
         if !keys.has_aes() {
-            return Err(IoError::KeysCacheInvalid(
+            return Err(Error::KeysCacheInvalid(
                 "AES key or LUT missing/zero".into(),
             ));
         }
@@ -253,7 +253,7 @@ impl KeysCache {
         let claims_ng = keys.provenance.ng_keys != KeyOrigin::Absent
             || keys.provenance.ng_decrypt_tables != KeyOrigin::Absent;
         if claims_ng != ng_keys_present {
-            return Err(IoError::KeysCacheInvalid(format!(
+            return Err(Error::KeysCacheInvalid(format!(
                 "provenance claims NG material {} but the payload {} it",
                 if claims_ng { "is present" } else { "is absent" },
                 if ng_keys_present { "carries" } else { "omits" },
@@ -264,12 +264,12 @@ impl KeysCache {
     }
 
     pub fn encode(&self) -> Result<Vec<u8>> {
-        bincode::serialize(self).map_err(|e| IoError::KeysCacheInvalid(format!("encode: {e}")))
+        bincode::serialize(self).map_err(|e| Error::KeysCacheInvalid(format!("encode: {e}")))
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         bincode::deserialize::<Self>(bytes)
-            .map_err(|e| IoError::KeysCacheInvalid(format!("decode: {e}")))
+            .map_err(|e| Error::KeysCacheInvalid(format!("decode: {e}")))
     }
 
     pub fn write_to<P: AsRef<Path>>(&self, path: P) -> Result<()> {
@@ -363,6 +363,6 @@ mod tests {
         );
         cache.metadata.schema = KEYS_CACHE_SCHEMA + 999;
         let err = cache.into_keys().expect_err("schema mismatch");
-        assert!(matches!(err, IoError::KeysCacheInvalid(_)));
+        assert!(matches!(err, Error::KeysCacheInvalid(_)));
     }
 }

@@ -17,7 +17,7 @@ use or_project::{
     Origin, Output, OutputKind, Plan, Project, Reproducible, SourceFolder, Target, Verification,
     PROJECT_EXTENSION,
 };
-use or_source::cook::{cook_source, describe};
+use or_source::cook::{cook_source, describe, sentences};
 use serde_json::Value;
 
 /// A failed command: a usage error is the caller's, anything else the run's.
@@ -289,6 +289,11 @@ fn print_usage() {
 
 /// The flag that names a build of the project.
 pub(crate) const BUILD: &str = "--build";
+
+/// The cook a build hands each source folder to, its problems as the lines a build reports.
+pub(crate) fn build_cook(dir: &Path, scratch: &Path) -> Result<PathBuf, Vec<String>> {
+    cook_source(dir, scratch).map_err(sentences)
+}
 
 /// The flags a command takes, each with a value, and its positional arguments.
 pub(crate) fn parse(
@@ -1304,13 +1309,15 @@ fn cookable(project: &Project) -> Result<Vec<SourceFolder>, Failure> {
     Ok(found
         .into_iter()
         .map(|folder| SourceFolder {
-            cooks: describe(&folder).map(|said| Cooks {
-                kind: said.kind,
-                name: said.name,
-                extension: said.extension,
-                bytes: said.bytes,
-                game: said.game,
-            }),
+            cooks: describe(&folder)
+                .map(|said| Cooks {
+                    kind: said.kind,
+                    name: said.name,
+                    extension: said.extension,
+                    bytes: said.bytes,
+                    game: said.game,
+                })
+                .map_err(|p| p.to_string()),
             folder,
         })
         .collect())
@@ -1451,7 +1458,7 @@ fn build_of(args: &[String]) -> Result<ExitCode, Failure> {
         &plans,
         &root,
         &remap,
-        Some(&cook_source),
+        Some(&build_cook),
         &|_| {},
         &watch.watch,
     );
@@ -1459,7 +1466,7 @@ fn build_of(args: &[String]) -> Result<ExitCode, Failure> {
     let mut identical = true;
     if reproducible {
         for (plan, built) in plans.iter().zip(&mut built) {
-            check_reproducible(plan, built, &root, &remap, Some(&cook_source));
+            check_reproducible(plan, built, &root, &remap, Some(&build_cook));
             identical &= !matches!(built.verification.reproducible, Reproducible::No { .. });
         }
     }

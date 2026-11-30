@@ -33,8 +33,7 @@ pub use point::{GpuParticleInstance, PointBuffer, PointFlags};
 pub use random::RandomTable;
 pub use random_table::{PtxRandomTable, PTX_RANDTABLE_SIZE};
 pub use sinks::{
-    AudioEvent, AudioSink, DecalInfo, DecalPoolInfo, DecalPoolSink, DecalSink, DecalTrailInfo,
-    FireInfo, FireSink, FogLighting, FogVolumeInfo, FogVolumeSink, LightInfo, LightSink,
-    LiquidInfo, LiquidSink, PtfxSinks,
+    AudioEvent, AudioSink, FogLighting, FogVolumeInfo, FogVolumeSink, LightInfo, LightSink,
+    PtfxSinks,
 };
 pub use time::SimClock;

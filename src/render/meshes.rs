@@ -550,9 +550,6 @@ pub(crate) trait Material: DrawableTarget + Sized {
         shader: &'a Self::InstanceData,
         group: &'a GrmShaderGroup<Self>,
     ) -> Vec<&'a str>;
-
-    /// The hash of the effect the material draws with.
-    fn shader_name_hash(shader: &Self::InstanceData) -> u32;
 }
 
 impl Material for Gen8 {
@@ -569,10 +566,6 @@ impl Material for Gen8 {
     ) -> Vec<&'a str> {
         (shader.textures().filter_map(|slot| group.slot_name(slot))).collect()
     }
-
-    fn shader_name_hash(shader: &gen8::GrcInstanceData) -> u32 {
-        shader.basis_hash.get()
-    }
 }
 
 impl Material for Gen9 {
@@ -588,10 +581,6 @@ impl Material for Gen9 {
         group: &'a GrmShaderGroup<Gen9>,
     ) -> Vec<&'a str> {
         (shader.textures().filter_map(|slot| group.slot_name(slot))).collect()
-    }
-
-    fn shader_name_hash(shader: &gen9::GrcInstanceDataG9) -> u32 {
-        shader.name.get()
     }
 }
 

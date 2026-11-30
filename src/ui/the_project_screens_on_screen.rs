@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use egui::epaint::ClippedShape;
 use egui::Shape;
 
-use super::frames_of_the_shell::Shell;
+use super::frames_of_the_shell::{names, shows, Shell};
 use crate::state::front_door::{NewProject, Template};
 use crate::state::workbench::{Fix, Question};
 use crate::state::ThemeChoice;
@@ -83,18 +83,6 @@ pub(super) fn a_project_shell(dir: &Path, theme: ThemeChoice) -> Shell {
         }) && !s.state.workbench.findings().is_empty()
     });
     shell
-}
-
-pub(super) fn names(shell: &Shell) -> Vec<String> {
-    shell
-        .described
-        .iter()
-        .filter_map(|widget| widget.name.clone())
-        .collect()
-}
-
-pub(super) fn shows(shell: &Shell, text: &str) -> bool {
-    names(shell).iter().any(|name| name.contains(text))
 }
 
 /// Draw frames, polling what the workers left, until `done`.

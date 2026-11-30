@@ -118,6 +118,10 @@ impl GameProfile for GtaVLegacy {
         &["PlayGTAV.exe", "GTAVLauncher.exe", "GTA5.exe"]
     }
 
+    fn launcher_candidates(&self) -> &'static [&'static str] {
+        &["PlayGTAV.exe"]
+    }
+
     fn store_hints(&self) -> StoreHints {
         StoreHints {
             steam_folders: &["Grand Theft Auto V"],
@@ -206,6 +210,10 @@ impl GameProfile for GtaVEnhanced {
 
     fn icon_executable_candidates(&self) -> &'static [&'static str] {
         &["PlayGTAV.exe", "GTA5_Enhanced.exe", "GTA5.exe"]
+    }
+
+    fn launcher_candidates(&self) -> &'static [&'static str] {
+        &["PlayGTAV.exe"]
     }
 
     fn store_hints(&self) -> StoreHints {

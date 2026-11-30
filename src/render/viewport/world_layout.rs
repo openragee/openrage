@@ -183,7 +183,6 @@ impl Layout {
             WorldInstance {
                 rows: [[0.0; 4]; 3],
                 tint: [1.0; 4],
-                ambient: or_renderer::OUTDOORS,
                 cast_only: 0.0,
             },
         );
@@ -205,7 +204,6 @@ impl Layout {
                     instance.tint[2],
                     instance.fade,
                 ],
-                ambient: instance.ambient,
                 cast_only: match picked {
                     true => or_renderer::world::PICKED,
                     false => 0.0,
@@ -281,7 +279,7 @@ mod tests {
             radius: 1.0,
             fade,
             tint: [1.0; 3],
-            ambient: or_renderer::OUTDOORS,
+            ambient: or_world_gta6::ambient::OUTDOORS,
             cast_only: false,
         }
     }

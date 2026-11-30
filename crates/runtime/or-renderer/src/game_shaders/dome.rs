@@ -14,7 +14,6 @@ use super::pack::GamePack;
 use super::pipeline::{DrawState, Target};
 use super::screen::{ScreenPass, Space};
 use super::sky::Sky;
-use super::sky_view::{SkyView, SkyViewPass};
 use super::stand_in::Provided;
 
 const EFFECT: &str = "sky_system";
@@ -234,8 +233,6 @@ pub struct SkyPass {
     moon: Option<Disc>,
     /// None where the install gave no noise to cut clouds from: the sky is then drawn without them.
     noise: Option<Noise>,
-    /// The sky of a day that states it as a table, added over the dome's clouds and stars.
-    view: SkyViewPass,
 }
 
 impl SkyPass {
@@ -251,7 +248,6 @@ impl SkyPass {
             sun: None,
             moon: None,
             noise: None,
-            view: SkyViewPass::new(device),
         };
         // A pack with no dome for the plainest sky has no sky
         pass.dome(0)?;
@@ -422,16 +418,8 @@ impl SkyPass {
         values
     }
 
-    /// Write the constants of this frame, with the table of the sky where the day states one.
-    pub fn write(
-        &self,
-        queue: &wgpu::Queue,
-        engine: &EngineConstants,
-        sky: &Sky,
-        far: f32,
-        view: Option<&SkyView>,
-    ) {
-        self.view.write(queue, engine, view);
+    /// Write the constants of this frame.
+    pub fn write(&self, queue: &wgpu::Queue, engine: &EngineConstants, sky: &Sky, far: f32) {
         let clouds = self.noise.is_some() && self.textures.detail.is_some();
         let mut variant = sky.variant(self.textures.stars.is_some(), clouds);
         if self.dome(variant).is_none() {
@@ -447,8 +435,6 @@ impl SkyPass {
             noise.due.store(variant & 2 != 0, Ordering::Relaxed);
             noise.pass.write(queue, &values);
         }
-        // A sky whose night is GTA VI's draws its own moon.
-        let own_discs = view.is_some_and(|v| v.night.is_some());
         if let Some(sun) = &self.sun {
             let (colour, size) = sky.disc();
             let toward = sky.sun_direction();
@@ -457,7 +443,7 @@ impl SkyPass {
         }
         if let Some(moon) = &self.moon {
             let (toward, _, size, intensity) = sky.moon();
-            let shown = !own_discs && intensity >= 1e-4 && toward.z >= -1e-6;
+            let shown = intensity >= 1e-4 && toward.z >= -1e-6;
             moon.write(queue, engine, sky, far, shown, (toward, size));
         }
     }
@@ -474,7 +460,6 @@ impl SkyPass {
         if let Some(moon) = &self.moon {
             moon.record(pass);
         }
-        self.view.record(pass);
     }
 }
 

@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use glam::Vec3;
-use or_renderer::world::{WorldConstants, WorldFamily, WorldSurface, WORLD_MAPS};
+use or_renderer::world::WorldSurface;
 use or_renderer::{Frustum, ShadingMode, WorldBucket, WorldDraw, WorldMaterial, WorldMesh};
 
 use super::RenderBridge;
@@ -499,13 +499,9 @@ impl RenderBridge {
             if (material.made.as_ref()).is_none_or(|(_, made_with)| *made_with != with) {
                 // A colour map that is not on the device is a mid grey, never the white of no map.
                 let colour = (material.colour).map(|key| world.textures.of(key).1.unwrap_or(&grey));
-                let mut maps = [None; WORLD_MAPS];
-                maps[or_renderer::world::slot::colour(0)] = colour;
                 let surface = WorldSurface {
-                    family: WorldFamily::Standard,
                     bucket: material.bucket,
-                    maps,
-                    constants: WorldConstants::default(),
+                    colour,
                 };
                 let made = (self.renderer).world_surface(&self.device, &surface);
                 material.made = Some((made, with));
@@ -607,7 +603,6 @@ impl RenderBridge {
             lit_by_the_game: false,
         };
         (self.renderer).set_world(&self.device, &self.queue, &world.layout.laid, draws);
-        self.renderer.set_world_spheres(&world.layout.spheres);
         world.evict(&budgets, frame, eye);
         world.compact((&self.device, &self.queue), &budgets);
         let layout = &world.layout;

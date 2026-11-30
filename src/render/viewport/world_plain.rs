@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use glam::{Mat4, Vec3};
-use or_renderer::world::{WorldConstants, WorldFamily, WorldSurface, WORLD_MAPS};
+use or_renderer::world::WorldSurface;
 use or_renderer::{
     Frustum, ShadingMode, WorldBucket, WorldDraw, WorldInstance, WorldMaterial, WorldMesh,
 };
@@ -516,13 +516,9 @@ impl RenderBridge {
                     Some(_) => view.as_ref().or(grey.as_ref()),
                     None => None,
                 };
-                let mut maps = [None; WORLD_MAPS];
-                maps[or_renderer::world::slot::colour(0)] = colour;
                 let surface = WorldSurface {
-                    family: WorldFamily::Standard,
                     bucket: material.bucket,
-                    maps,
-                    constants: WorldConstants::default(),
+                    colour,
                 };
                 let made = (self.renderer).world_surface(&self.device, &surface);
                 material.made = Some((made, stamp));
@@ -601,7 +597,6 @@ impl RenderBridge {
             lit_by_the_game: false,
         };
         (self.renderer).set_world(&self.device, &self.queue, &plain.laid, draws);
-        self.renderer.set_world_spheres(&plain.spheres);
         for model in plain.evict_models(budgets.models_kept) {
             feed.tell(model, NodeState::Loading);
             plain.changes += 1;
@@ -703,7 +698,6 @@ impl Plain {
             self.laid.push(WorldInstance {
                 rows,
                 tint: [r, g, b, instances.fade[at]],
-                ambient: or_renderer::world::OUTDOORS,
                 cast_only: 0.0,
             });
             self.spheres.push(sphere);

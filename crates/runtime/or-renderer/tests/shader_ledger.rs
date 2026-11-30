@@ -44,18 +44,7 @@ const fn debt(replaced_by: &'static str, row: &'static str) -> Kind {
 
 const VIEWPORT: &str = "crates/runtime/or-renderer/src/viewport.rs";
 const BUILD: &str = "crates/runtime/or-renderer/src/viewport/build.rs";
-const METER: &str = "crates/runtime/or-renderer/src/viewport/meter.rs";
-const POST: &str = "crates/runtime/or-renderer/src/viewport/post.rs";
-const STENCIL: &str = "crates/runtime/or-renderer/src/stencil/mod.rs";
-const CARDS: &str = "crates/runtime/or-renderer/src/world/cards.rs";
-const CARDS_BAKE: &str = "crates/runtime/or-renderer/src/world/cards_bake.rs";
-const WORLD_WATER: &str = "crates/runtime/or-renderer/src/world/water.rs";
 const WORLD_PIPELINES: &str = "crates/runtime/or-renderer/src/world/pipelines.rs";
-const SHADOW_TERRAIN: &str = "crates/runtime/or-renderer/src/world/shadow_terrain.rs";
-const SKY_STARS: &str = "crates/runtime/or-renderer/src/game_shaders/sky_stars.rs";
-const SKY_VIEW: &str = "crates/runtime/or-renderer/src/game_shaders/sky_view.rs";
-const ROOM_MASK: &str = "crates/runtime/or-renderer/src/game_shaders/room_mask.rs";
-const GRADE: &str = "crates/runtime/or-renderer/src/game_shaders/grade.rs";
 const MESHLETS: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets.rs";
 const FORWARD: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/forward.rs";
 const TRACE: &str = "crates/runtime/or-renderer/src/game_shaders/trace/pass.rs";
@@ -77,94 +66,16 @@ const LEDGER: &[Entry] = &[
         Kind::Overlay,
     ),
     entry(
+        WORLD_PIPELINES,
+        "source",
+        "Wireframe, Solid and Material of a world's instances",
+        Kind::OtherMode,
+    ),
+    entry(
         BUILD,
         "MESH_SHADER",
         "Wireframe, Solid, Material and the channel views of a drawable",
         Kind::OtherMode,
-    ),
-    entry(
-        METER,
-        "SHADER",
-        "the lit frame's luminance counted into bins, which GTA VI's exposure is metered on",
-        debt("GTA VI's own metering programs", "R74a"),
-    ),
-    entry(
-        POST,
-        "module(part)",
-        "GTA VI's temporal pass, bloom and sharpen",
-        debt("GTA VI's own post programs", "R74a"),
-    ),
-    entry(
-        STENCIL,
-        "\"water_plane.wgsl\"",
-        "a water plane no frame reaches",
-        debt("nothing: no frame draws it", "R74a"),
-    ),
-    entry(
-        STENCIL,
-        "WATER_PLANE_WGSL",
-        "a water plane no frame reaches",
-        debt("nothing: no frame draws it", "R74a"),
-    ),
-    entry(
-        CARDS,
-        "CARDS_SHADER",
-        "GTA VI's far stand-in cards",
-        debt("GTA VI's own far-level programs", "R74a"),
-    ),
-    entry(
-        CARDS_BAKE,
-        "source",
-        "the bake of the far stand-in cards",
-        debt("GTA VI's own far-level programs", "R74a"),
-    ),
-    entry(
-        WORLD_WATER,
-        "WATER_SHADER",
-        "GTA VI's water",
-        debt("GTA VI's own water programs", "R74a"),
-    ),
-    entry(
-        WORLD_PIPELINES,
-        "match tabled { true => super::shader::tabled().into(), false => WORLD_SHADER.into(), }",
-        "the world's families, G-buffer, cast, glow and blended stages",
-        debt("each material's own program", "R74a"),
-    ),
-    entry(
-        SHADOW_TERRAIN,
-        "format!(\"{FULL}{stage}\")",
-        "the terrain's shadow past the cascades",
-        debt("GTA VI's own shadow programs", "R74a"),
-    ),
-    entry(
-        SKY_STARS,
-        "SHADER",
-        "GTA VI's stars",
-        debt("GTA VI's own sky programs", "R74a"),
-    ),
-    entry(
-        SKY_STARS,
-        "DISC_SHADER",
-        "GTA VI's sun and moon discs",
-        debt("GTA VI's own sky programs", "R74a"),
-    ),
-    entry(
-        SKY_VIEW,
-        "SHADER",
-        "GTA VI's sky as a table",
-        debt("GTA VI's own sky programs", "R74a"),
-    ),
-    entry(
-        ROOM_MASK,
-        "SHADER",
-        "the rooms a light is kept to",
-        debt("GTA VI's own light programs", "R74a"),
-    ),
-    entry(
-        GRADE,
-        "SHADER",
-        "GTA VI's grade",
-        debt("GTA VI's own post programs", "R74a"),
     ),
     entry(
         MESHLETS,
@@ -194,24 +105,6 @@ const LEDGER: &[Entry] = &[
 
 /// The debts as they are pinned: a debt entered in the ledger and not here fails, and so does one here that the ledger lost.
 const PINNED_DEBTS: &[(&str, &str, &str)] = &[
-    (METER, "SHADER", "R74a"),
-    (POST, "module(part)", "R74a"),
-    (STENCIL, "\"water_plane.wgsl\"", "R74a"),
-    (STENCIL, "WATER_PLANE_WGSL", "R74a"),
-    (CARDS, "CARDS_SHADER", "R74a"),
-    (CARDS_BAKE, "source", "R74a"),
-    (WORLD_WATER, "WATER_SHADER", "R74a"),
-    (
-        WORLD_PIPELINES,
-        "match tabled { true => super::shader::tabled().into(), false => WORLD_SHADER.into(), }",
-        "R74a",
-    ),
-    (SHADOW_TERRAIN, "format!(\"{FULL}{stage}\")", "R74a"),
-    (SKY_STARS, "SHADER", "R74a"),
-    (SKY_STARS, "DISC_SHADER", "R74a"),
-    (SKY_VIEW, "SHADER", "R74a"),
-    (ROOM_MASK, "SHADER", "R74a"),
-    (GRADE, "SHADER", "R74a"),
     (MESHLETS, "RESOLVE", FRAME_LIGHT),
     (FORWARD, "source", FRAME_LIGHT),
     (TRACE, "rays_program()", FRAME_LIGHT),

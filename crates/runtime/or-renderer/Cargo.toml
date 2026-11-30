@@ -57,12 +57,6 @@ image.workspace = true
 # `half_to_f32` for the tests that read back half-float render targets; GTA VI's arena of a
 # model's triangles, which the traced sun's mask walks.
 or-io = { workspace = true, features = ["gta6"] }
-# The day's floor on a light direction, which the shadow direction shares.
-or-title.workspace = true
-# The ambient scales an instance of the GTA VI world states, which the G-buffer's program unpacks.
-or-world-gta6.workspace = true
-# The frame and game clock a shots run fixes, so that two runs draw the same frames.
-or-transport.workspace = true
 # The workers that build a GTA VI pass: no more at once than the machine spares.
 or-job.workspace = true
 

@@ -187,8 +187,6 @@ pub struct Tone {
     pub bloom: Bloom,
     /// How much of each size of blur of the bloom is added to the next size up.
     pub bloom_blend: [f32; 3],
-    /// How far the curve is blended from the bright one to the dark, where that is fixed rather than read from the frame's stops.
-    pub blend: Option<f32>,
 }
 
 impl Tone {
@@ -221,7 +219,6 @@ impl Tone {
                 intensity: moment.get_or("postfx_intensity_bloom", 0.0),
             },
             bloom_blend: settings.bloom_blend,
-            blend: None,
         };
         // A moment may state its own curves in place of the install's: the dark one alone for both, or each
         let dark_stated = moment.get_or("postfx_tonemap_filmic_override_dark", 0.0) > 0.0;
@@ -250,28 +247,13 @@ impl Tone {
         tone
     }
 
-    /// This tone with its curves blended by the `stops` the light was taken at, against the curves' exposures, as GTA VI blends them for its frame.
-    // ⚠ Read: the blend is worked out on the CPU from the stops the exposure pass wrote the frame
-    // before; a linear exposure here would give the dark curve at every hour.
-    pub fn blended_by(self, stops: f32) -> Self {
-        let range = self.dark_exposure - self.bright_exposure;
-        let t = match range == 0.0 {
-            true => 1.0,
-            false => ((stops - self.bright_exposure) / range).clamp(0.0, 1.0),
-        };
-        Self {
-            blend: Some(t),
-            ..self
-        }
-    }
-
     /// How far the curve is blended from the bright one to the dark.
     fn dark_share(&self) -> f32 {
         let range = self.dark_exposure - self.bright_exposure;
-        self.blend.unwrap_or(match range == 0.0 {
+        match range == 0.0 {
             true => 1.0,
             false => ((self.stops - self.bright_exposure) / range).clamp(0.0, 1.0),
-        })
+        }
     }
 
     /// One over the white point of the curve this exposure maps by, which the bright pass divides the light by.
@@ -300,83 +282,13 @@ impl Tone {
             ("DarkTonemapParams1", self.dark.second()),
             (
                 "TonemapParams",
-                match self.blend {
-                    Some(t) => vec![0.0, t],
-                    None => vec![1.0 / range, -self.bright_exposure / range],
-                },
+                vec![1.0 / range, -self.bright_exposure / range],
             ),
             ("ColorCorrectHighLum", self.correct.to_vec()),
             ("ColorShiftLowLum", self.shift.to_vec()),
             ("Desaturate", vec![self.desaturation]),
         ])
     }
-}
-
-/// The sizes of GTA VI's bloom: blurs of a half of the frame down to a 256th.
-pub const BLOOM_SIZES: usize = 8;
-/// The samples of the exposure's compensation curve the per-pixel exposure reads.
-pub const COMPENSATION_SAMPLES: usize = 32;
-
-/// What GTA VI states of the passes after its frame is lit: its bloom, its per-pixel exposure, its temporal anti-aliasing and its sharpening.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Gta6Post {
-    /// How much each size of blur, from a half of the frame to a 256th, weighs in the bloom.
-    pub bloom_weights: [f32; BLOOM_SIZES],
-    /// How much of the frame the bloom takes the place of.
-    pub bloom_mix: f32,
-    pub local: LocalExposure,
-    pub temporal: Temporal,
-    /// How much of the difference from its four neighbours a pixel of the mapped frame is pushed by.
-    pub sharpen: f32,
-    /// The moment's colour grade.
-    pub grade: super::grade::Grade,
-    /// The moment's shift of the darkest pixels towards a rod's sight.
-    pub scotopic: super::grade::Scotopic,
-}
-
-/// GTA VI's per-pixel exposure: the stops its curve gives the luminance about a pixel, of which `amount` takes the place of the frame's.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct LocalExposure {
-    pub amount: f32,
-    /// The per-pixel curve: `scale * ln(horizontal_offset + L) + bending * L + vertical_offset - 10`.
-    pub scale: f32,
-    pub horizontal_offset: f32,
-    pub vertical_offset: f32,
-    pub bending: f32,
-    /// The least and the most stops, and what the moment adds to them.
-    pub least: f32,
-    pub most: f32,
-    pub offset: f32,
-    /// How much of the compensation curve is added, and the curve sampled evenly over `input` and held to `output`.
-    pub contrast: f32,
-    pub compensation: [f32; COMPENSATION_SAMPLES],
-    pub input: [f32; 2],
-    pub output: [f32; 2],
-    /// The local tone: the contrast the light about a pixel keeps about middle grey under it and over it, the contrast the pixel keeps about that light, and how much of that light is the blur's; ones where the moment does not turn it on.
-    pub tone: [f32; 4],
-}
-
-/// GTA VI's temporal anti-aliasing: how long a pixel takes to converge near and far, and how far its history may stray from what is about it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Temporal {
-    /// Seconds to converge at the camera and from `far_depth` metres on.
-    pub near: f32,
-    pub far: f32,
-    pub far_depth: f32,
-    /// Seconds to converge at the camera while it moves forward, and the speeds along the view, in metres a second, the move starts and ends at.
-    pub forward: f32,
-    pub forward_speed: [f32; 2],
-    /// How many deviations of the pixels about it the history is held within: moving `velocity` screens a frame or faster, at rest, and where the frame responds fast.
-    pub gamma: f32,
-    pub gamma_still: f32,
-    pub velocity: f32,
-    pub gamma_responsive: f32,
-    /// How many deviations a flicker adds at rest, and the relative flicker of the luminance it starts and is whole at.
-    pub flicker_gamma: f32,
-    pub flicker: [f32; 2],
-    /// Seconds to converge where the frame responds fast, and whether a tree's pixels do.
-    pub responsive: f32,
-    pub responsive_trees: bool,
 }
 
 #[cfg(test)]

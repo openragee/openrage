@@ -67,7 +67,6 @@ fn at(hours: f32, k: &Keyframe, table: &TimeTable) -> Lighting {
         moon_dim: 0.3,
         wetness: 0.0,
         night_emissive: 0.0,
-        stated: None,
     };
     Lighting::at(&moment, &view())
 }

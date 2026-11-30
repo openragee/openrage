@@ -1,15 +1,12 @@
 use glam::{Mat4, Vec3};
 
 use super::*;
-use crate::game_shaders::deferred::GBUFFER_FORMAT;
 use crate::game_shaders::frame::read_back;
-use crate::game_shaders::pack::GamePack;
 use crate::game_shaders::stand_in::uploaded_view;
-use crate::game_shaders::test_pack::{gpu, real_pack};
+use crate::game_shaders::test_pack::gpu;
 use crate::viewport::{OrbitCamera, ShadingMode};
 
 const SIZE: u32 = 64;
-const BACKGROUND: [f32; 4] = [0.1, 0.2, 0.3, 1.0];
 const WHITE: [f32; 4] = [1.0; 4];
 
 /// The corners of a square about `centre` that reaches `half` to each side, facing up, its texture laid once across it with u along x and v along y.
@@ -33,7 +30,7 @@ fn square(device: &wgpu::Device, half: f32, material: WorldMaterial) -> Arc<Worl
 
 /// The material of no map in `bucket`.
 fn plain(device: &wgpu::Device, renderer: &ViewportRenderer, bucket: WorldBucket) -> WorldMaterial {
-    renderer.world_material(device, None, None, None, bucket)
+    renderer.world_material(device, None, bucket)
 }
 
 /// A texture of the one texel `rgba`, read as it is stored.
@@ -84,7 +81,7 @@ fn frame(
     read.bytes.as_chunks::<4>().0.to_vec()
 }
 
-/// A device that binds every material as one table and issues several draws by one call, where the adapter makes such a device.
+/// A device that binds every material as one table, issues several draws by one call and draws a triangle as lines where the adapter does, where the adapter makes such a device.
 fn tabled() -> Option<(wgpu::Device, wgpu::Queue)> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
@@ -96,7 +93,7 @@ fn tabled() -> Option<(wgpu::Device, wgpu::Queue)> {
     let mut required_limits = wgpu::Limits::default();
     required_limits.max_bind_groups = required_limits.max_bind_groups.max(5);
     let table = device_needs(adapter.features(), &adapter.limits(), &mut required_limits);
-    if table.is_empty() {
+    if !table.contains(table::FEATURES) {
         return None;
     }
     let several = adapter.features() & wgpu::Features::INDIRECT_FIRST_INSTANCE;
@@ -114,12 +111,93 @@ fn the_program_multiplies_a_picked_instance_by_the_tint_the_renderer_states() {
     let [r, g, b] = PICKED_TINT;
     let stated = format!("const PICKED_TINT: vec3<f32> = vec3<f32>({r:?}, {g:?}, {b:?});");
     assert!(shader::WORLD_SHADER.contains(&stated), "{stated}");
-    // The constant stated is the one used: a surface is multiplied by it where its instance says it is picked.
+    // The constant stated is the one used: a tint is multiplied by it where its instance says it is picked.
     for used in [
-        "out.picked = select(0.0, 1.0, in.cast_only > 1.5);",
-        "s.albedo = s.albedo * PICKED_TINT;",
+        "if (in.picked > 1.5) {",
+        "out.tint = vec4<f32>(in.tint.rgb * PICKED_TINT, in.tint.a);",
     ] {
         assert!(shader::WORLD_SHADER.contains(used), "{used}");
+    }
+}
+
+/// A point inside the first triangle of a square of half 1, half a metre from each of its edges or more.
+const INSIDE: Vec3 = Vec3::new(0.6, -0.6, 0.0);
+
+/// The frames `device` draws of one white instance of a red-mapped square, in `mode`, and of no world in that mode.
+fn mode_frames(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    mode: ShadingMode,
+) -> (Vec<[u8; 4]>, Vec<[u8; 4]>, bool) {
+    let mut renderer =
+        ViewportRenderer::new(device, queue, wgpu::TextureFormat::Rgba8Unorm, SIZE, SIZE);
+    let camera = overhead();
+    let empty = frame(device, queue, &renderer, &camera, mode);
+    let red = texel(device, queue, [255, 0, 0, 255]);
+    let material = renderer.world_material(device, Some(&red), WorldBucket::Opaque);
+    let draws = vec![WorldDraw {
+        mesh: square(device, 1.0, material),
+        instances: 0..1,
+    }];
+    let instances = [WorldInstance::of(Mat4::IDENTITY, WHITE)];
+    renderer.set_world(device, queue, &instances, draws);
+    let drawn = frame(device, queue, &renderer, &camera, mode);
+    (drawn, empty, renderer.world_wireframes())
+}
+
+/// A world's instance as each mode draws it, on `device`.
+fn each_mode_draws_its_own(device: &wgpu::Device, queue: &wgpu::Queue) {
+    let at = pixel_of(&overhead(), INSIDE);
+
+    let (material, empty, _) = mode_frames(device, queue, ShadingMode::Material);
+    let [r, g, b, _] = material[at];
+    assert!(
+        r > 40 && g < 5 && b < 5,
+        "Material shows the map lit: {:?}",
+        material[at]
+    );
+    assert_ne!(empty[at], material[at]);
+
+    let (solid, _, _) = mode_frames(device, queue, ShadingMode::Solid);
+    let [r, g, b, _] = solid[at];
+    assert!(
+        r > 40 && r == g && g == b,
+        "Solid shows no map: {:?}",
+        solid[at]
+    );
+
+    let (wire, empty, lines) = mode_frames(device, queue, ShadingMode::Wireframe);
+    assert_eq!(
+        wire[at], empty[at],
+        "a wireframe leaves a triangle's inside as it was"
+    );
+    let edges = wire.iter().zip(&empty).filter(|(a, b)| a != b).count();
+    match lines {
+        true => assert!(edges > 0, "a wireframe draws the triangle's edges"),
+        false => assert_eq!(
+            edges, 0,
+            "no wireframe on a device that draws no triangle as lines"
+        ),
+    }
+
+    let (shaded, empty, _) = mode_frames(device, queue, ShadingMode::Shaded);
+    assert!(shaded == empty, "Shaded draws no world");
+}
+
+#[cfg_attr(
+    not(feature = "gpu-tests"),
+    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+)]
+#[test]
+fn a_world_is_drawn_as_each_plain_mode_draws_a_surface_and_shaded_draws_none_of_it() {
+    let test = "a_world_is_drawn_as_each_plain_mode_draws_a_surface";
+    let Some((device, queue)) = gpu(test) else {
+        return;
+    };
+    each_mode_draws_its_own(&device, &queue);
+    // The same through the table of materials and the lines of a wireframe, where the adapter has them.
+    if let Some((device, queue)) = tabled() {
+        each_mode_draws_its_own(&device, &queue);
     }
 }
 
@@ -128,57 +206,41 @@ fn the_program_multiplies_a_picked_instance_by_the_tint_the_renderer_states() {
     ignore = "needs a GPU adapter: acquisition can hang, not just fail"
 )]
 #[test]
-fn a_picked_instance_of_a_models_material_fills_the_g_buffer_in_the_tint_of_a_pick_and_a_tint_alone_does_not(
-) {
-    let Some((device, queue, mut renderer)) =
-        family_frame("a_picked_instance_of_a_models_material")
-    else {
+fn a_cutout_is_cut_by_its_map_and_what_blends_is_blended_by_it() {
+    let test = "a_cutout_is_cut_by_its_map_and_what_blends_is_blended_by_it";
+    let Some((device, queue)) = gpu(test) else {
         return;
     };
-    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let maps = [(slot::colour(0), texel(&device, &queue, [255; 4]))];
-    let constants = WorldConstants {
-        flags: WorldConstants::default().flags | WorldConstants::MODEL_VERTEX,
-        ..WorldConstants::default()
-    };
-    let family = (WorldFamily::Standard, WorldBucket::Opaque);
-    let material = surface(&device, &renderer, family, &maps, constants);
-    let mut vertices = corners([0.0, 0.0], 0.5);
-    coloured(&mut vertices, (Some(&[[1.0; 4]; 4]), None), (None, None));
-    let mesh = Arc::new(WorldMesh::new(&device, &vertices, &SQUARE, material));
-    let middle = (SIZE / 2 * SIZE + SIZE / 2) as usize;
-    let mut albedo = |tint: [f32; 4], cast_only: f32| {
-        let instance = WorldInstance {
-            cast_only,
-            ..WorldInstance::of(Mat4::IDENTITY, tint)
-        };
-        let draw = WorldDraw {
-            mesh: Arc::clone(&mesh),
+    let mut renderer =
+        ViewportRenderer::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, SIZE, SIZE);
+    let camera = overhead();
+    let at = pixel_of(&camera, INSIDE);
+    let mut drawn = |texel_of: [u8; 4], bucket: WorldBucket| {
+        let map = texel(&device, &queue, texel_of);
+        let material = renderer.world_material(&device, Some(&map), bucket);
+        let draws = vec![WorldDraw {
+            mesh: square(&device, 1.0, material),
             instances: 0..1,
-        };
-        renderer.set_world(&device, &queue, &[instance], vec![draw]);
-        frame(&device, &queue, &renderer, &overhead(), ShadingMode::Shaded);
-        words(&device, &queue, &renderer, middle)[0]
+        }];
+        let instances = [WorldInstance::of(Mat4::IDENTITY, WHITE)];
+        renderer.set_world(&device, &queue, &instances, draws);
+        let lit = frame(&device, &queue, &renderer, &camera, ShadingMode::Material)[at];
+        renderer.set_world(&device, &queue, &[], Vec::new());
+        let empty = frame(&device, &queue, &renderer, &camera, ShadingMode::Material)[at];
+        (lit, empty)
     };
-    let plain = albedo(WHITE, 0.0);
-    assert!(
-        plain[0] > 200 && plain[2] > 200,
-        "a white surface: {plain:?}"
-    );
-    // A model's own material takes none of an instance's tint: the tint of a pick laid there would not show.
-    let tinted = albedo([PICKED_TINT[0], PICKED_TINT[1], PICKED_TINT[2], 1.0], 0.0);
-    assert!(near(tinted, plain, 2), "{tinted:?} against {plain:?}");
-    // Picked, it keeps its red, which the tint raises past the most a target holds, and loses most of its blue.
-    let picked = albedo(WHITE, PICKED);
-    assert!(picked[0] >= plain[0], "{picked:?} against {plain:?}");
-    assert!(picked[2] + 40 < plain[2], "{picked:?} against {plain:?}");
-    // One that only casts its shadow is still not seen: the pixel holds no surface.
-    let unseen = albedo(WHITE, 1.0);
-    assert!(
-        !near(unseen, plain, 2) && !near(unseen, picked, 2),
-        "{unseen:?}"
-    );
-    assert!(accepted(scope), "the device accepted every pass");
+    let (thin, empty) = drawn([255, 0, 0, 100], WorldBucket::Cutout);
+    assert_eq!(thin, empty, "coverage under a half is cut");
+    let (whole, empty) = drawn([255, 0, 0, 200], WorldBucket::Cutout);
+    assert_ne!(whole, empty);
+    let (opaque, _) = drawn([255, 0, 0, 255], WorldBucket::Opaque);
+    let (half, empty) = drawn([255, 0, 0, 128], WorldBucket::Blend);
+    let between = |k: usize| {
+        let (low, high) = (empty[k].min(opaque[k]), empty[k].max(opaque[k]));
+        (low..=high).contains(&half[k]) && half[k] != empty[k]
+    };
+    assert!(between(0), "{half:?} lies between {empty:?} and {opaque:?}");
+    assert_ne!(half, opaque);
 }
 
 #[cfg_attr(
@@ -246,405 +308,4 @@ fn a_frame_of_more_instances_than_the_device_s_largest_buffer_holds_draws_every_
         2 * instances.len() as u64,
         "every instance draws"
     );
-}
-
-/// Whether every channel of two pixels is within `tolerance` of the other's.
-fn near(a: [u8; 4], b: [u8; 4], tolerance: u8) -> bool {
-    a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= tolerance)
-}
-
-/// `x` from nought to one as a byte of a target.
-fn unorm(x: f32) -> u8 {
-    (x.clamp(0.0, 1.0) * 255.0).round() as u8
-}
-
-/// The specular word of a surface of `smoothness` whose reflectance at normal incidence is `f0`, as the lighting decodes it: an intensity of one, the exponent whose lobe is as wide as the rough lobe's undone of the lighting's expansion, and one less the reflectance.
-fn specular_word(smoothness: f32, f0: f32) -> [u8; 4] {
-    let alpha = ((1.0 - smoothness) * (1.0 - smoothness)).max(0.001);
-    let n = (2.0 / (alpha * alpha) - 2.0).clamp(1.0, 8196.0);
-    let stored = if n <= 1500.0 {
-        n / 3.0
-    } else {
-        500.0 + (n - 1500.0) / 558.0
-    };
-    [255, unorm((stored / 512.0).sqrt()), unorm(1.0 - f0), 255]
-}
-
-/// A square about the origin that reaches half a metre to each side, its vertices of the first colour `first` and the second `second`, drawn with `material`.
-fn coloured_square(
-    device: &wgpu::Device,
-    first: [f32; 4],
-    second: [f32; 4],
-    material: WorldMaterial,
-) -> Arc<WorldMesh> {
-    let mut vertices = corners([0.0, 0.0], 0.5);
-    // A material not of a model reads the colour as it is and the second colour from the depth bias
-    for vertex in &mut vertices {
-        vertex.colour = first;
-        vertex.depth_bias = colour1(second.map(|c| (c * 255.0).round() as u8));
-    }
-    Arc::new(WorldMesh::new(device, &vertices, &SQUARE, material))
-}
-
-/// A material of `family` in `bucket` that samples each of `maps` in its slot, of the constants `constants`.
-fn surface(
-    device: &wgpu::Device,
-    renderer: &ViewportRenderer,
-    (family, bucket): (WorldFamily, WorldBucket),
-    maps: &[(usize, wgpu::TextureView)],
-    constants: WorldConstants,
-) -> WorldMaterial {
-    let mut slots = [None; WORLD_MAPS];
-    for (at, view) in maps {
-        slots[*at] = Some(view);
-    }
-    let surface = WorldSurface {
-        family,
-        bucket,
-        maps: slots,
-        constants,
-    };
-    renderer.world_surface(device, &surface)
-}
-
-/// The G-buffer at the middle of a deferred frame of `meshes` laid one over another about the origin, each one instance tinted `tint`, and the screen there.
-fn shade(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    renderer: &mut ViewportRenderer,
-    meshes: &[(Arc<WorldMesh>, [f32; 4])],
-) -> (Vec<[u8; 4]>, [u8; 4]) {
-    let camera = overhead();
-    let middle = (SIZE / 2 * SIZE + SIZE / 2) as usize;
-    let instances: Vec<WorldInstance> = (meshes.iter())
-        .map(|(_, tint)| WorldInstance::of(Mat4::IDENTITY, *tint))
-        .collect();
-    let draws = (meshes.iter().zip(0..))
-        .map(|((mesh, _), at)| WorldDraw {
-            mesh: Arc::clone(mesh),
-            instances: at..at + 1,
-        })
-        .collect();
-    renderer.set_world(device, queue, &instances, draws);
-    let image = frame(device, queue, renderer, &camera, ShadingMode::Shaded);
-    (words(device, queue, renderer, middle), image[middle])
-}
-
-/// A deferred viewport for one family's test, with no shadow to write the targets it reads, or none where the machine has no adapter or no pack.
-fn family_frame(test: &str) -> Option<(wgpu::Device, wgpu::Queue, ViewportRenderer)> {
-    // The families are shaded through the table where the machine binds one
-    let (device, queue) = tabled().or_else(|| gpu(test))?;
-    let pack = real_pack(test)?;
-    let mut renderer = deferred(&device, &queue, &pack, Vec3::new(0.3, 0.2, 0.9).normalize());
-    renderer.set_shadows(false);
-    Some((device, queue, renderer))
-}
-
-/// A viewport whose Shaded frame is the game's deferred one with no surface of its own, lit by a sun that stands towards `sun`.
-fn deferred(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    pack: &GamePack,
-    sun: Vec3,
-) -> ViewportRenderer {
-    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-    let mut renderer = ViewportRenderer::new(device, queue, format, SIZE, SIZE);
-    renderer.set_background(BACKGROUND);
-    renderer.set_game_sun(Some(sun));
-    let report = renderer
-        .prepare_deferred(device, queue, pack, &[])
-        .expect("the deferred passes prepare");
-    assert_eq!(report, (0, Vec::new()));
-    renderer
-}
-
-/// The four targets of the G-buffer of the frame `renderer` drew last, at the pixel `at`.
-fn words(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    renderer: &ViewportRenderer,
-    at: usize,
-) -> Vec<[u8; 4]> {
-    renderer
-        .gbuffer_textures()
-        .into_iter()
-        .map(|target| {
-            let read = read_back(device, queue, target, GBUFFER_FORMAT, SIZE);
-            read.bytes.as_chunks::<4>().0[at]
-        })
-        .collect()
-}
-
-#[cfg_attr(
-    not(feature = "gpu-tests"),
-    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
-)]
-#[test]
-fn the_games_passes_light_an_instance_of_the_world_as_they_light_a_surface_of_the_default_effect() {
-    use crate::game_shaders::lighting::Day;
-    use crate::game_shaders::mesh::{Image, Material, Surface};
-    use crate::game_shaders::synthetic::quad;
-    let test = "the_games_passes_light_an_instance_of_the_world";
-    let Some((device, queue)) = gpu(test) else {
-        return;
-    };
-    let Some(pack) = real_pack(test) else {
-        return;
-    };
-    let camera = overhead();
-    let middle = (SIZE / 2 * SIZE + SIZE / 2) as usize;
-    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    // A deferred frame of `surfaces`, of one instance of a square tinted `tint` where there is one, under `day` and its sky where there is one: the four targets of its G-buffer and the screen at the middle, and the screen at a corner
-    let shaded = |surfaces: &[(Surface, Material)], tint: Option<f32>, day: Option<Day>| {
-        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-        let mut renderer = ViewportRenderer::new(&device, &queue, format, SIZE, SIZE);
-        renderer.set_background(BACKGROUND);
-        // One flat square shades nothing, and the pass that receives the shadow writes the target compared below
-        renderer.set_shadows(false);
-        let report = renderer
-            .prepare_deferred(&device, &queue, &pack, surfaces)
-            .expect("the deferred passes prepare");
-        assert_eq!(report, (surfaces.len(), Vec::new()));
-        assert!(renderer.has_deferred());
-        if let Some(tint) = tint {
-            let material = plain(&device, &renderer, WorldBucket::Opaque);
-            renderer.set_world(
-                &device,
-                &queue,
-                &[WorldInstance::of(Mat4::IDENTITY, [tint, tint, tint, 1.0])],
-                vec![WorldDraw {
-                    mesh: square(&device, 1.0, material),
-                    instances: 0..1,
-                }],
-            );
-        }
-        if day.is_some() {
-            renderer.set_day(day);
-            renderer.set_sky_background(true);
-            renderer.prepare_game_frame(&device, &queue);
-        }
-        let image = frame(&device, &queue, &renderer, &camera, ShadingMode::Shaded);
-        let targets = words(&device, &queue, &renderer, middle);
-        (targets, image[middle], image[0])
-    };
-    // The same square as a surface of the game's default effect, its texture of one grey
-    let surface = |grey: u8| {
-        let texture = Image {
-            width: 1,
-            height: 1,
-            rgba: vec![grey, grey, grey, 255],
-            srgb: false,
-        };
-        [(
-            quad(0.0),
-            Material {
-                effect: "default".into(),
-                textures: [("DiffuseSampler".to_string(), texture)].into(),
-                ..Material::default()
-            },
-        )]
-    };
-
-    // A frame with no surface of its own and no world is the background, and its G-buffer is as it was cleared
-    let (untouched, nothing, background) = shaded(&[], None, None);
-    assert_eq!(untouched, [[0; 4]; 4]);
-    assert!(near(nothing, background, 2), "{nothing:?} {background:?}");
-
-    let (world, lit, corner) = shaded(&[], Some(1.0), None);
-    let (game, game_lit, _) = shaded(&surface(255), None, None);
-    // The albedo, the normal as half of it and a half, the specular word of a fully rough dielectric, and the whole of the natural ambient light
-    let written = [
-        [255, 255, 255, 255],
-        [127, 127, 255, 0],
-        specular_word(0.0, 0.04),
-        [255, 0, 0, 255],
-    ];
-    for (target, want) in world.iter().zip(written) {
-        assert!(near(*target, want, 1), "{world:?}");
-    }
-    // Which is what the game's own effect writes, but for the alpha it gives a normal straight up, the artificial light it takes and its matte specular word
-    let (mut same, mut game_same) = (world.clone(), game.clone());
-    for targets in [&mut same, &mut game_same] {
-        targets[1][3] = 0;
-        targets[3][1] = 0;
-        targets[2] = [0; 4];
-    }
-    for (target, want) in same.iter().zip(game_same) {
-        assert!(near(*target, want, 1), "{world:?} {game:?}");
-    }
-    assert!(
-        lit[..3].iter().all(|c| *c > 30),
-        "the world is lit: {lit:?}"
-    );
-    assert!(!near(lit, background, 8), "{lit:?} {background:?}");
-    assert!(near(corner, background, 2), "{corner:?} {background:?}");
-    // Lit as the game's surface, and a highlight on it
-    let as_lit = |lit: [u8; 4], game: [u8; 4]| {
-        let (lit, game) = (lit.map(u16::from), game.map(u16::from));
-        (0..3).all(|c| lit[c] + 3 >= game[c] && lit[c] <= game[c] + 40)
-    };
-    assert!(as_lit(lit, game_lit), "{lit:?} {game_lit:?}");
-
-    // The lighting squares the albedo: a tint of a quarter is stored as a half, as a texture of a half is, and lit as it
-    let grey = 128.0 / 255.0;
-    let (world, lit, _) = shaded(&[], Some(grey * grey), None);
-    let (game, game_lit, _) = shaded(&surface(128), None, None);
-    assert!(near(world[0], [128, 128, 128, 255], 1), "{world:?}");
-    assert!(near(world[0], game[0], 1), "{world:?} {game:?}");
-    assert!(as_lit(lit, game_lit), "{lit:?} {game_lit:?}");
-
-    // Under a day, with its occlusion over the world and its sky round it, the frame of no surface is lit as well
-    let mut keyframe = or_io::gta5::data::timecycle::Keyframe::default();
-    keyframe.set("ssao_inten", 4.0);
-    let day = Day {
-        keyframe,
-        ..Day::default()
-    };
-    let (_, lit, sky) = shaded(&[], Some(1.0), Some(day));
-    assert!(lit[..3].iter().all(|c| *c > 30), "{lit:?}");
-    assert!(!near(lit, sky, 8), "{lit:?} {sky:?}");
-    assert!(
-        pollster::block_on(validation.pop()).is_none(),
-        "the device accepted every pass"
-    );
-}
-
-#[cfg_attr(
-    not(feature = "gpu-tests"),
-    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
-)]
-#[test]
-fn a_surface_of_the_games_own_effect_and_an_instance_of_the_world_fill_one_g_buffer_and_hide_each_other_by_its_one_depth(
-) {
-    use crate::game_shaders::mesh::{Image, Material};
-    use crate::game_shaders::synthetic::quad;
-    let test = "a_surface_of_the_games_own_effect_and_an_instance_of_the_world_fill_one_g_buffer";
-    let Some((device, queue)) = gpu(test) else {
-        return;
-    };
-    let Some(pack) = real_pack(test) else {
-        return;
-    };
-    let camera = overhead();
-    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    // The albedo each writes: the game's effect its texture's grey, the world's shader the root of its tint
-    const GAME: u8 = 64;
-    const WORLD: u8 = 200;
-    // One frame of both: the game's quad of a metre to each side at the height `game`, drawn by the pack's own program, and one instance of a square of `half` at the height `world`, drawn by the world's shader. The first target of the G-buffer and the screen at each of `points`, and the screen's corner.
-    let both = |game: f32, (world, half): (f32, f32), points: [Vec3; 2]| {
-        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-        let mut renderer = ViewportRenderer::new(&device, &queue, format, SIZE, SIZE);
-        renderer.set_background(BACKGROUND);
-        renderer.set_shadows(false);
-        let texture = Image {
-            width: 1,
-            height: 1,
-            rgba: vec![GAME, GAME, GAME, 255],
-            srgb: false,
-        };
-        let material = Material {
-            effect: "default".into(),
-            textures: [("DiffuseSampler".to_string(), texture)].into(),
-            ..Material::default()
-        };
-        let report = renderer
-            .prepare_deferred(&device, &queue, &pack, &[(quad(game), material)])
-            .expect("the deferred passes prepare");
-        assert_eq!(report, (1, Vec::new()));
-        let tint = (f32::from(WORLD) / 255.0).powi(2);
-        let material = plain(&device, &renderer, WorldBucket::Opaque);
-        renderer.set_world(
-            &device,
-            &queue,
-            &[WorldInstance::of(
-                Mat4::from_translation(Vec3::new(0.0, 0.0, world)),
-                [tint, tint, tint, 1.0],
-            )],
-            vec![WorldDraw {
-                mesh: square(&device, half, material),
-                instances: 0..1,
-            }],
-        );
-        let image = frame(&device, &queue, &renderer, &camera, ShadingMode::Shaded);
-        let at = points.map(|point| pixel_of(&camera, point));
-        let albedo = at.map(|at| words(&device, &queue, &renderer, at)[0]);
-        (albedo, at.map(|at| image[at]), image[0])
-    };
-    let grey = |level: u8| [level, level, level, 255];
-
-    // The world's square stands over the middle of the game's quad: it hides the quad there, and the quad shows beside it
-    let over = Vec3::new(0.0, 0.0, 0.5);
-    let beside = Vec3::new(0.8, 0.0, 0.0);
-    let (albedo, lit, corner) = both(0.0, (0.5, 0.5), [over, beside]);
-    assert!(near(albedo[0], grey(WORLD), 1), "{albedo:?}");
-    assert!(near(albedo[1], grey(GAME), 1), "{albedo:?}");
-    // One lighting pass lights both, and leaves what neither drew
-    for lit in lit {
-        assert!(lit[..3].iter().all(|c| *c > 8), "{lit:?}");
-        assert!(!near(lit, corner, 8), "{lit:?} {corner:?}");
-    }
-    assert!(
-        lit[0][0] > lit[1][0],
-        "the brighter albedo is lit brighter: {lit:?}"
-    );
-
-    // The game's quad stands over a world square that fills the frame: the quad hides it there, and the square shows beside it
-    let over = Vec3::new(0.0, 0.0, 0.0);
-    let beside = Vec3::new(1.6, 0.0, -0.5);
-    let (albedo, lit, _) = both(0.0, (-0.5, 4.0), [over, beside]);
-    assert!(near(albedo[0], grey(GAME), 1), "{albedo:?}");
-    assert!(near(albedo[1], grey(WORLD), 1), "{albedo:?}");
-    assert!(lit[1][0] > lit[0][0], "{lit:?}");
-    assert!(
-        pollster::block_on(validation.pop()).is_none(),
-        "the device accepted every pass"
-    );
-}
-
-/// Whether the device accepted everything since `scope` was pushed.
-fn accepted(scope: wgpu::ErrorScopeGuard) -> bool {
-    pollster::block_on(scope.pop()).is_none()
-}
-
-#[cfg_attr(
-    not(feature = "gpu-tests"),
-    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
-)]
-#[test]
-fn a_palette_row_is_256_colours_whatever_the_width_its_image_is_laid_in_and_one_past_the_last_is_the_last(
-) {
-    let Some((device, queue, mut renderer)) = family_frame("a_palette_row_is_256_colours") else {
-        return;
-    };
-    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    // Four rows of 256 in one row of 1024 texels, white but for the second column of each row: red, green, blue, black
-    let mut bytes = vec![255u8; 1024 * 4];
-    for (row, rgb) in [[255, 0, 0], [0, 255, 0], [0, 0, 255], [0, 0, 0]]
-        .iter()
-        .enumerate()
-    {
-        bytes[(row * 256 + 1) * 4..][..3].copy_from_slice(rgb);
-    }
-    let palette = uploaded_view(&device, &queue, 1024, 1, &bytes, false);
-    // A row past the palette's fourth reads the fourth
-    for (row, wanted) in [
-        (1.0, [0, 255, 0, 255]),
-        (2.0, [0, 0, 255, 255]),
-        (9.0, [0, 0, 0, 255]),
-    ] {
-        let maps = [
-            (slot::colour(0), texel(&device, &queue, [255; 4])),
-            (slot::TINT, palette.clone()),
-        ];
-        let constants = WorldConstants {
-            palette_row: row,
-            ..WorldConstants::default()
-        };
-        let family = (WorldFamily::Standard, WorldBucket::Opaque);
-        let material = surface(&device, &renderer, family, &maps, constants);
-        let square = coloured_square(&device, [1.0, 1.0, 1.0 / 255.0, 1.0], [1.0; 4], material);
-        let (targets, _) = shade(&device, &queue, &mut renderer, &[(square, WHITE)]);
-        assert!(near(targets[0], wanted, 2), "row {row}: {targets:?}");
-    }
-    assert!(accepted(scope), "the device accepted every pass");
 }

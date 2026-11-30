@@ -1,6 +1,6 @@
 //! The deferred frame read as targets and passes, held to the source: every place of the renderer
 //! that begins a pass or copies a texture is entered here with what draws through it, and the
-//! steps of the two frames `render_deferred` draws are listed in order with the kind of each, so
+//! steps of the frame `render_deferred` draws are listed in order with the kind of each, so
 //! that the kinds a declared list of passes needs are counted and not estimated.
 //!
 //! A pass added to or taken from the source, a call that records into the frame added to, taken
@@ -14,9 +14,7 @@ use std::path::{Path, PathBuf};
 use or_renderer::game_shaders::deferred::{
     DEPTH_STENCIL_FORMAT, GBUFFER_FORMAT, GBUFFER_TARGETS, HDR_FORMAT,
 };
-use or_renderer::game_shaders::room_mask::MOST_BOXES;
 use or_renderer::game_shaders::shadow::MAP_FORMAT;
-use or_renderer::game_shaders::tone::BLOOM_SIZES;
 
 /// What draws through a place that begins a pass.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,13 +31,11 @@ enum Draws {
 
 /// Each source file that begins a render pass, a compute pass or a copy between textures, with
 /// how many places of each it holds.
-const SITES: [(&str, Draws, [usize; 3]); 21] = [
+const SITES: [(&str, Draws, [usize; 3]); 14] = [
     ("game_shaders/ambient.rs", Draws::Frame, [1, 0, 0]),
     ("game_shaders/bloom.rs", Draws::Frame, [1, 0, 0]),
-    ("game_shaders/deferred.rs", Draws::Frame, [2, 0, 0]),
     ("game_shaders/dome.rs", Draws::Frame, [1, 0, 0]),
     ("game_shaders/frame.rs", Draws::Apart, [3, 0, 0]),
-    ("game_shaders/grade.rs", Draws::Frame, [1, 0, 1]),
     ("game_shaders/meshlets.rs", Draws::Model, [3, 0, 0]),
     // The forward surfaces over the lit frame, and before them what each lets through of it.
     ("game_shaders/meshlets/forward.rs", Draws::Model, [2, 0, 0]),
@@ -48,15 +44,10 @@ const SITES: [(&str, Draws, [usize; 3]); 21] = [
     ("game_shaders/stand_in.rs", Draws::Apart, [2, 0, 0]),
     // The sun's mask of a model written by rays, a tile at a time.
     ("game_shaders/trace/pass.rs", Draws::Model, [0, 3, 1]),
-    ("stencil/mod.rs", Draws::Apart, [1, 0, 0]),
     ("surface.rs", Draws::Apart, [1, 0, 0]),
     // The pass every step over the lit frame opens, then the three a viewport draws over a frame.
     ("viewport.rs", Draws::Over, [4, 0, 0]),
     ("viewport/game_frame.rs", Draws::Frame, [4, 0, 1]),
-    ("viewport/meter.rs", Draws::Frame, [0, 1, 0]),
-    ("viewport/post.rs", Draws::Frame, [1, 0, 1]),
-    ("world/cards_bake.rs", Draws::Apart, [2, 0, 2]),
-    ("world/shadow_terrain.rs", Draws::Frame, [2, 0, 0]),
     // A helper of tests, compiled for them alone.
     ("game_shaders/test_pack.rs", Draws::Apart, [1, 0, 0]),
 ];
@@ -68,26 +59,17 @@ const CALLS: [&str; 3] = [
     ".copy_texture_to_texture(",
 ];
 
-/// The frames `render_deferred` draws today.
-const LEGACY: u8 = 1;
-const WORLD: u8 = 2;
-const BOTH: u8 = LEGACY | WORLD;
-
 /// What a step is, as a list of passes would state it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Kind {
     /// A scene's surfaces, each by the program of its own material for the pass's route.
     Surfaces,
-    /// The host's own buckets, drawn by its fallback shader.
-    Buckets,
     /// One program over the whole of its target.
     Screen,
     /// One program over a mesh the host keeps, once for each record of a list the frame wrote.
     Instances,
     /// One texture copied into another.
     Copy,
-    /// A compute program whose counts are read back a frame or two late.
-    Measure,
 }
 
 /// Where a step's program comes from.
@@ -95,8 +77,6 @@ enum Kind {
 enum From {
     /// The game's own program, of the pack.
     Game,
-    /// A shader of OpenRage's.
-    Host,
     /// No program.
     None,
 }
@@ -109,33 +89,25 @@ enum Times {
     Fixed(usize),
     /// Once for each step of the bloom's own list, `plan` of its module.
     BloomPlan,
-    /// Once for each box that lamps light, at most [`MOST_BOXES`], and once more.
-    Rooms,
 }
 
-/// Why a step cannot be a row of a list of passes as it stands; none where it can.
-type Named = Option<&'static str>;
-
 /// One step of a frame: the call of `render_deferred` that records it, the pass it is drawn in by
-/// that pass's label and the file that holds the label, what it writes, which frames draw it, its
-/// kind, its program and how often.
+/// that pass's label and the file that holds the label, what it writes, its kind, its program and
+/// how often.
 struct Step {
     call: &'static str,
     label: &'static str,
     file: &'static str,
     writes: &'static str,
-    frames: u8,
     kind: Kind,
     from: From,
     times: Times,
-    named: Named,
 }
 
 const fn step(
     call: &'static str,
     (label, file): (&'static str, &'static str),
     writes: &'static str,
-    frames: u8,
     kind: Kind,
     from: From,
 ) -> Step {
@@ -144,11 +116,9 @@ const fn step(
         label,
         file,
         writes,
-        frames,
         kind,
         from,
         times: Times::Once,
-        named: None,
     }
 }
 
@@ -157,79 +127,32 @@ const FRAME: &str = "viewport/game_frame.rs";
 /// The steps of the deferred frame in the order `render_deferred` records them.
 fn steps() -> Vec<Step> {
     use Kind::*;
-    let tiles = "four tiles of one target, each with its viewport, its view and the instances the CPU culled to it";
-    let rooms = "as many pairs of passes as the frame has boxes, the stencil marks kept or cleared by whether two boxes share their lamps";
-    let history = "two targets swapped from frame to frame, a camera offset every earlier step takes, and a history thrown away by how far the camera went";
-    let read_back = "counts read back a frame or two late, which set a later frame's exposure, and no pass while a read is pending";
-    let sun_turned = "drawn only when the sun has turned since the texture was last marched";
     vec![
         step(
             "scene.record_gbuffer",
             ("viewport-gbuffer-pass", FRAME),
             "G-buffer, depth and stencil",
-            LEGACY,
             Surfaces,
             From::Game,
-        ),
-        step(
-            "world.draw_gbuffer",
-            ("viewport-gbuffer-pass", FRAME),
-            "G-buffer, depth and stencil",
-            WORLD,
-            Buckets,
-            From::Host,
         ),
         step(
             "scene.record_shadow",
             ("sun-shadow-cast", "game_shaders/shadow.rs"),
             "shadow map",
-            LEGACY,
             Surfaces,
             From::Game,
         ),
-        Step {
-            named: Some(tiles),
-            ..step(
-                "world.draw_shadow",
-                ("sun-shadow-cast", "game_shaders/shadow.rs"),
-                "shadow map",
-                WORLD,
-                Buckets,
-                From::Host,
-            )
-        },
         step(
             "passes.record_shadow_receive",
             ("sun-shadow-receive", "game_shaders/shadow.rs"),
             "G-buffer 2, alpha",
-            BOTH,
             Screen,
             From::Game,
-        ),
-        Step {
-            named: Some(sun_turned),
-            ..step(
-                "terrain.record",
-                ("world-terrain-bake", "world/shadow_terrain.rs"),
-                "terrain shadow",
-                WORLD,
-                Screen,
-                From::Host,
-            )
-        },
-        step(
-            "terrain.record",
-            ("world-terrain-receive", "world/shadow_terrain.rs"),
-            "G-buffer 2, alpha",
-            WORLD,
-            Screen,
-            From::Host,
         ),
         step(
             "passes.record_ambient",
             ("ssao-downscale", "game_shaders/ambient.rs"),
             "half depth",
-            BOTH,
             Screen,
             From::Game,
         ),
@@ -237,7 +160,6 @@ fn steps() -> Vec<Step> {
             "passes.record_ambient",
             ("ssao-process", "game_shaders/ambient.rs"),
             "half occlusion",
-            BOTH,
             Screen,
             From::Game,
         ),
@@ -245,7 +167,6 @@ fn steps() -> Vec<Step> {
             "passes.record_ambient",
             ("ssao-blur-x", "game_shaders/ambient.rs"),
             "half occlusion",
-            BOTH,
             Screen,
             From::Game,
         ),
@@ -253,7 +174,6 @@ fn steps() -> Vec<Step> {
             "passes.record_ambient",
             ("ssao-blur-y", "game_shaders/ambient.rs"),
             "half occlusion",
-            BOTH,
             Screen,
             From::Game,
         ),
@@ -261,7 +181,6 @@ fn steps() -> Vec<Step> {
             "passes.record_ambient",
             ("ssao-upscale", "game_shaders/ambient.rs"),
             "G-buffer 3, red and green",
-            BOTH,
             Screen,
             From::Game,
         ),
@@ -269,7 +188,6 @@ fn steps() -> Vec<Step> {
             "passes.record_lighting",
             ("viewport-lighting-pass", FRAME),
             "lit frame",
-            BOTH,
             Screen,
             From::Game,
         ),
@@ -279,31 +197,6 @@ fn steps() -> Vec<Step> {
                 "passes.record_lighting",
                 ("viewport-lighting-pass", FRAME),
                 "lit frame",
-                BOTH,
-                Instances,
-                From::Game,
-            )
-        },
-        Step {
-            times: Times::Rooms,
-            named: Some(rooms),
-            ..step(
-                "passes.record_rooms",
-                ("room-mask", "game_shaders/deferred.rs"),
-                "stencil",
-                WORLD,
-                Instances,
-                From::Host,
-            )
-        },
-        Step {
-            times: Times::Rooms,
-            named: Some(rooms),
-            ..step(
-                "passes.record_rooms",
-                ("room-lights", "game_shaders/deferred.rs"),
-                "lit frame",
-                WORLD,
                 Instances,
                 From::Game,
             )
@@ -312,7 +205,6 @@ fn steps() -> Vec<Step> {
             "passes.record_sky_noise",
             ("sky-noise-pass", "game_shaders/dome.rs"),
             "cloud noise",
-            BOTH,
             Screen,
             From::Game,
         ),
@@ -322,34 +214,16 @@ fn steps() -> Vec<Step> {
                 "passes.record_sky",
                 ("viewport-sky-pass", FRAME),
                 "lit frame",
-                BOTH,
                 Surfaces,
                 From::Game,
             )
         },
         step(
-            "passes.record_sky",
-            ("viewport-sky-pass", FRAME),
-            "lit frame",
-            WORLD,
-            Screen,
-            From::Host,
-        ),
-        step(
             "scene.record_water_fog",
             ("viewport-water-fog-pass", FRAME),
             "lit frame and a sink",
-            LEGACY,
             Surfaces,
             From::Game,
-        ),
-        step(
-            "world.draw_glow",
-            ("viewport-glow-pass", FRAME),
-            "lit frame",
-            WORLD,
-            Buckets,
-            From::Host,
         ),
         Step {
             times: Times::Fixed(2),
@@ -357,7 +231,6 @@ fn steps() -> Vec<Step> {
                 "passes.record_distant_lights",
                 ("viewport-glow-pass", FRAME),
                 "lit frame",
-                WORLD,
                 Instances,
                 From::Game,
             )
@@ -366,7 +239,6 @@ fn steps() -> Vec<Step> {
             "encoder.copy_texture_to_texture",
             ("refraction", FRAME),
             "copy of the lit frame",
-            BOTH,
             Copy,
             From::None,
         ),
@@ -374,17 +246,8 @@ fn steps() -> Vec<Step> {
             "scene.record_blended",
             ("viewport-blended-pass", FRAME),
             "lit frame",
-            LEGACY,
             Surfaces,
             From::Game,
-        ),
-        step(
-            "world.draw_lit",
-            ("viewport-blended-pass", FRAME),
-            "lit frame",
-            WORLD,
-            Buckets,
-            From::Host,
         ),
         Step {
             times: Times::Fixed(2),
@@ -392,7 +255,6 @@ fn steps() -> Vec<Step> {
                 "passes.record_distant_lights",
                 ("viewport-blended-pass", FRAME),
                 "lit frame",
-                WORLD,
                 Instances,
                 From::Game,
             )
@@ -401,87 +263,15 @@ fn steps() -> Vec<Step> {
             "passes.record_fog",
             ("viewport-fog-volume-pass", FRAME),
             "lit frame",
-            BOTH,
             Instances,
             From::Game,
         ),
-        Step {
-            named: Some(history),
-            ..step(
-                "post.record_temporal",
-                ("post", "viewport/post.rs"),
-                "history",
-                WORLD,
-                Screen,
-                From::Host,
-            )
-        },
-        step(
-            "post.record_temporal",
-            ("post", "viewport/post.rs"),
-            "lit frame",
-            WORLD,
-            Copy,
-            From::None,
-        ),
-        Step {
-            times: Times::Fixed(2),
-            named: Some(read_back),
-            ..step(
-                "meter.record",
-                ("viewport-meter", "viewport/meter.rs"),
-                "counts",
-                BOTH,
-                Measure,
-                From::Host,
-            )
-        },
-        step(
-            "grade.record",
-            ("grade", "game_shaders/grade.rs"),
-            "scratch",
-            WORLD,
-            Screen,
-            From::Host,
-        ),
-        step(
-            "grade.record",
-            ("grade", "game_shaders/grade.rs"),
-            "lit frame",
-            WORLD,
-            Copy,
-            From::None,
-        ),
-        Step {
-            // The halvings, the doublings and the composite.
-            times: Times::Fixed(BLOOM_SIZES + (BLOOM_SIZES - 1) + 1),
-            ..step(
-                "post.record_bloom",
-                ("post", "viewport/post.rs"),
-                "bloom sizes, scratch",
-                WORLD,
-                Screen,
-                From::Host,
-            )
-        },
-        Step {
-            times: Times::Fixed(2),
-            ..step(
-                "post.record_bloom",
-                ("post", "viewport/post.rs"),
-                "local light, lit frame",
-                WORLD,
-                Copy,
-                From::None,
-            )
-        },
         Step {
             times: Times::BloomPlan,
             ..step(
                 "passes.record_bloom",
                 ("bloom", "game_shaders/bloom.rs"),
                 "bloom buffers, lit frame",
-                LEGACY,
                 Screen,
                 From::Game,
             )
@@ -490,7 +280,6 @@ fn steps() -> Vec<Step> {
             "passes.record_resolve",
             ("viewport-resolve-pass", FRAME),
             "mapped frame or screen",
-            BOTH,
             Screen,
             From::Game,
         ),
@@ -499,7 +288,6 @@ fn steps() -> Vec<Step> {
             "passes.record_background",
             ("viewport-resolve-pass", FRAME),
             "mapped frame or screen",
-            BOTH,
             Screen,
             From::Game,
         ),
@@ -507,23 +295,13 @@ fn steps() -> Vec<Step> {
             "passes.record_halo",
             ("viewport-resolve-pass", FRAME),
             "mapped frame or screen",
-            LEGACY,
             Screen,
             From::Game,
-        ),
-        step(
-            "post.record_sharpen",
-            ("post", "viewport/post.rs"),
-            "screen",
-            WORLD,
-            Screen,
-            From::Host,
         ),
         step(
             "passes.record_antialias",
             ("viewport-antialias-pass", FRAME),
             "screen",
-            LEGACY,
             Screen,
             From::Game,
         ),
@@ -561,7 +339,7 @@ fn calls(text: &str) -> [usize; 3] {
     CALLS.map(|call| code.matches(call).count())
 }
 
-/// The call of `render_deferred` that opens the pass both casts of the sun's shadow draw in.
+/// The call of `render_deferred` that opens the pass the sun's shadow is cast in.
 const OPENS: &str = "passes.record_shadow_cast";
 
 /// The calls in the body of `render_deferred` that record into the frame, in the order the source holds them, each as the last name of what it is called on and its own.
@@ -650,11 +428,10 @@ fn the_frame_is_listed_in_the_passes_the_source_labels_and_the_kinds_it_needs_ar
         recorded, listed,
         "what render_deferred records (left) is not what the steps list (right): read the call that changed and enter it"
     );
-    // What a call is made on says whose program draws: a scene's surfaces by the game's, the world's buckets by the host's, and a copy by none.
+    // What a call is made on says whose program draws: a scene's surfaces by the game's, and a copy by none.
     for step in &steps {
         let whose = match step.call.split_once('.') {
             Some(("scene", _)) => (Kind::Surfaces, From::Game),
-            Some(("world", _)) => (Kind::Buckets, From::Host),
             Some(("encoder", _)) => (Kind::Copy, From::None),
             _ => continue,
         };
@@ -665,57 +442,22 @@ fn the_frame_is_listed_in_the_passes_the_source_labels_and_the_kinds_it_needs_ar
     eprintln!(
         "targets: {GBUFFER_TARGETS} of {GBUFFER_FORMAT:?} with {DEPTH_STENCIL_FORMAT:?}; the lit frame {HDR_FORMAT:?}; the shadow map {MAP_FORMAT:?}"
     );
-    let mut kinds: BTreeMap<u8, BTreeSet<Kind>> = BTreeMap::new();
-    let mut named: BTreeMap<u8, BTreeSet<&'static str>> = BTreeMap::new();
-    let mut by_program: BTreeMap<(u8, bool), usize> = BTreeMap::new();
+    let mut kinds: BTreeSet<Kind> = BTreeSet::new();
     for step in &steps {
-        for frame in [LEGACY, WORLD] {
-            if step.frames & frame == 0 {
-                continue;
-            }
-            kinds.entry(frame).or_default().insert(step.kind);
-            if let Some(why) = step.named {
-                named.entry(frame).or_default().insert(why);
-            }
-            if step.from != From::None {
-                *by_program
-                    .entry((frame, step.from == From::Game))
-                    .or_default() += 1;
-            }
-        }
-        let frames = match step.frames {
-            LEGACY => "legacy",
-            WORLD => "world",
-            _ => "both",
-        };
+        kinds.insert(step.kind);
         eprintln!(
-            "{:<26} {frames:<6} {:<9?} {:<5?} {:?} -> {}{}",
-            step.label,
-            step.kind,
-            step.from,
-            step.times,
-            step.writes,
-            step.named
-                .map_or(String::new(), |why| format!("  [named: {why}]"))
+            "{:<26} {:<9?} {:<5?} {:?} -> {}",
+            step.label, step.kind, step.from, step.times, step.writes
         );
     }
-    for (frame, name) in [(LEGACY, "GTA V Legacy"), (WORLD, "the GTA VI World screen")] {
-        eprintln!(
-            "{name}: {} kinds {:?}; {} named; {} step rows of the game's programs, {} of OpenRage's",
-            kinds[&frame].len(),
-            kinds[&frame],
-            named.get(&frame).map_or(0, BTreeSet::len),
-            by_program.get(&(frame, true)).copied().unwrap_or(0),
-            by_program.get(&(frame, false)).copied().unwrap_or(0),
-        );
-    }
-    // What the reference states: the kinds each frame needs, and the passes no kind states.
-    assert_eq!(kinds[&LEGACY].len(), 5, "{:?}", kinds[&LEGACY]);
-    assert_eq!(kinds[&WORLD].len(), 6, "{:?}", kinds[&WORLD]);
-    assert!(!kinds[&LEGACY].contains(&Kind::Buckets));
-    assert_eq!(named.get(&LEGACY).map_or(0, BTreeSet::len), 1);
-    assert_eq!(named[&WORLD].len(), 5);
-    let rooms = steps.iter().filter(|s| s.times == Times::Rooms).count();
-    eprintln!("the rooms' two passes are drawn once a box, for {MOST_BOXES} boxes at most");
-    assert_eq!(rooms, 2);
+    // The frame is GTA V Legacy's for one drawable: no call of it is made on a world, every program that draws in it is the game's, and four kinds of step state it.
+    assert!(steps.iter().all(|s| !s.call.starts_with("world.")));
+    assert!(steps
+        .iter()
+        .all(|s| (s.kind == Kind::Copy) == (s.from == From::None)));
+    assert!(
+        !text.contains("self.world"),
+        "the frame's file draws no world"
+    );
+    assert_eq!(kinds.len(), 4, "{kinds:?}");
 }

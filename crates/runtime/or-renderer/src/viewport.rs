@@ -276,7 +276,6 @@ pub struct ViewportRenderer {
     point_lights: Vec<crate::game_shaders::point_lights::PointLight>,
     spot_lights: Vec<crate::game_shaders::spot_lights::SpotLight>,
     capsule_lights: Vec<crate::game_shaders::capsule_lights::CapsuleLight>,
-    light_rooms: Vec<crate::game_shaders::room_mask::LightRoom>,
     distant_lights: (
         crate::game_shaders::distant_lights::SpriteLook,
         Arc<[crate::game_shaders::distant_lights::DistantLight]>,
@@ -319,12 +318,6 @@ struct DeferredFrame {
     refraction: Option<wgpu::TextureView>,
     /// Where the second colour the water fog pass writes goes, which nothing reads; made with the copy.
     fog_sink: Option<wgpu::TextureView>,
-    /// What samples the lit frame for its exposure.
-    meter: meter::Meter,
-    /// GTA VI's passes after the frame is lit, which a day that states them is drawn through.
-    post: post::Post,
-    /// GTA VI's colour grade over the lit frame.
-    grade: crate::game_shaders::grade::GradePass,
 }
 
 /// A pass over `colour` that reads the depth and the stencil of the frame and writes neither, as the lighting, the sky and what blends are drawn: `stencil` says what it does with the stencil where it marks it.
@@ -401,11 +394,6 @@ impl ViewportRenderer {
         lights: Vec<crate::game_shaders::capsule_lights::CapsuleLight>,
     ) {
         self.capsule_lights = lights;
-    }
-
-    /// Say which of the lights set last light only their room's box; none by default.
-    pub fn set_light_rooms(&mut self, rooms: Vec<crate::game_shaders::room_mask::LightRoom>) {
-        self.light_rooms = rooms;
     }
 
     /// Show `lights` seen from afar in Shaded as sprites of `size`, which the game's distant lights pass draws.
@@ -682,7 +670,7 @@ impl ViewportRenderer {
     ) {
         let aspect = self.width as f32 / self.height as f32;
         // Where the frame is anti-aliased over time, everything drawn takes the camera's offset of this frame
-        let view_proj = self.jitter(mode) * camera.view_proj(aspect);
+        let view_proj = camera.view_proj(aspect);
         let inv_view_proj = view_proj.inverse();
         let eye = camera.eye();
         queue.write_buffer(
@@ -767,10 +755,7 @@ impl ViewportRenderer {
             }
 
             self.draw_surface_meshes(&mut pass, mode);
-            // The deferred frame has drawn the world into its G-buffer already, and a wireframe shows no surface
-            if deferred.is_none() && mode != ShadingMode::Wireframe {
-                self.world.draw_forward(&mut pass, &self.bind_group);
-            }
+            self.world.draw_forward(&mut pass, &self.bind_group, mode);
 
             if let Some(game) = &self.game_particles {
                 game.models.draw(&mut pass, &self.model_batches);
@@ -1377,11 +1362,6 @@ fn fs_bump(
 
 mod build;
 mod game_frame;
-mod meter;
-mod post;
-pub mod post_math;
-mod post_shaders;
-pub use meter::Metered;
 
 #[cfg(test)]
 mod tests;

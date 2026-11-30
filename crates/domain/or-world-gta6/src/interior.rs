@@ -167,9 +167,6 @@ fn room_at(interior: &Interior, location: EntitySetLocation) -> u32 {
     }
 }
 
-/// The rooms a camera sees of each interior in range it looks into, by the map and place of the interior's instance.
-pub type RoomsSeen = HashMap<(u32, u32), Vec<bool>>;
-
 /// `interior` as `instance` places it: each entity it draws that the index has a model for; the doors its map places, `map_doors` in the world, close the openings of its shell they stand in.
 pub fn place(
     index: &WorldIndex,

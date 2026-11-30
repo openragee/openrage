@@ -909,12 +909,7 @@ pub(crate) fn meshlets_of(
             }
             let joined = super::gta6_ped::joined_for(pass, &mut ped, from.ped, &decoding);
             let mut ped_map = map;
-            let fed = super::gta6_ped::fill(pass, joined, &mut ped_map, &mut surface.feeds);
-            if let Err(why) = fed {
-                out.rest.push(mesh);
-                out.why.get_or_insert(format!("{effect}: {why}"));
-                continue;
-            }
+            super::gta6_ped::fill(pass, joined, &mut ped_map, &mut surface.feeds);
             if super::gta6_terrain::reads_a_tile(pass) {
                 let tile = terrain_tile.get_or_insert_with(|| (from.tile)()).clone();
                 let mut tile_map = map;

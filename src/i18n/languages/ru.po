@@ -17716,9 +17716,6 @@ msgstr "В архиве GTA VI"
 msgid "This key changes the length of its clip's data, so its archive will be saved rebuilt, which the game refuses because only its maker can sign the table."
 msgstr "Этот ключ меняет длину данных своего клипа, поэтому его архив будет сохранён пересобранным, что игра отвергает, потому что подписать таблицу может только её создатель."
 
-msgid "its part's state {state} has a wrinkle map, and the number the game then sets to have its pixel program sample the map is not read"
-msgstr "у состояния {state} его части есть карта морщин, а число, которое игра тогда задаёт, чтобы её пиксельная программа выбирала эту карту, не прочитано"
-
 msgid "Drawn by their forward passes, laid over the lit frame before it is toned: {count} of those surfaces"
 msgstr "Нарисовано своими прямыми проходами поверх освещённого кадра до применения тоновой кривой: таких поверхностей — {count}"
 

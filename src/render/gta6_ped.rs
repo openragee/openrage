@@ -42,24 +42,20 @@ pub(crate) fn joined_for<'h>(
 }
 
 /// Fill `feeds`, the bindings of a surface `pass` draws, with what its stages are fed of the
-/// component `joined` gives, or of one no state wears; `map` finds a texture by its key. `Err`
-/// says why the surface draws as Material.
+/// component `joined` gives, or of one no state wears; `map` finds a texture by its key.
 // A picked texture the join gives no key of, or no pack holds, is left unfed: it reads as
 // noughts, as the game's own default for it does, an array of layers of nought. A material
 // texture the component writes takes the join's map, else the drawable's own, else the texel
 // the game resets the component's record with.
+// ⚠ A component with a wrinkle map is fed as one with none: the number the game then sets to
+// have its pixel program sample the map is not read, and the map only deepens the folds of a
+// face that moves.
 pub(crate) fn fill(
     pass: &Gta6ShadingPass,
     joined: Option<&PedTextures>,
     map: &mut dyn FnMut(u64) -> Option<Arc<Image>>,
     feeds: &mut BTreeMap<(u32, u32), Feed>,
-) -> Result<(), String> {
-    if let Some(joined) = joined.filter(|joined| joined.wrinkled) {
-        return Err(tr!(
-            "its part's state {state} has a wrinkle map, and the number the game then sets to have its pixel program sample the map is not read",
-            state = format!("0x{:08X}", joined.state),
-        ));
-    }
+) {
     let ped = reads_a_component(pass);
     for stage in [&pass.mesh, &pass.pixel] {
         for fed in &stage.feeds {
@@ -104,7 +100,6 @@ pub(crate) fn fill(
             feeds.insert(at, feed);
         }
     }
-    Ok(())
 }
 
 /// Feed the skin tone table and the object record of a pass that reads the table with `tones`
@@ -238,10 +233,7 @@ mod tests {
             Some(Arc::clone(&image))
         };
         let mut feeds = BTreeMap::new();
-        assert_eq!(
-            fill(&pass, Some(&joined(false)), &mut map, &mut feeds),
-            Ok(())
-        );
+        fill(&pass, Some(&joined(false)), &mut map, &mut feeds);
         assert_eq!(asked, [0xF3], "the one texture the join keys");
         let Some(Feed::Bytes(component)) = feeds.get(&(1, 0)) else {
             panic!("the component's buffer is not fed");
@@ -251,17 +243,14 @@ mod tests {
         assert!(matches!(feeds.get(&(1, 1)), Some(Feed::Textures(images)) if images.len() == 1));
         assert!(!feeds.contains_key(&(1, 2)) && !feeds.contains_key(&(1, 3)));
 
-        // A part no state wears is fed its component's reset state; one with a wrinkle map is refused.
-        let mut reset = BTreeMap::new();
-        assert_eq!(fill(&pass, None, &mut |_| None, &mut reset), Ok(()));
-        assert_eq!(reset.len(), 1);
-        let why = fill(
-            &pass,
-            Some(&joined(true)),
-            &mut |_| None,
-            &mut BTreeMap::new(),
-        );
-        assert!(why.is_err_and(|why| why.contains("0x44E21C90")));
+        // A part no state wears is fed its component's reset state, and so is one with a
+        // wrinkle map no pack holds.
+        for joined in [None, Some(joined(true))] {
+            let mut reset = BTreeMap::new();
+            fill(&pass, joined.as_ref(), &mut |_| None, &mut reset);
+            assert_eq!(reset.len(), 1);
+            assert!(reset.contains_key(&(1, 0)));
+        }
         assert!(!reads_a_component(&self::pass(vec![fed(
             0,
             Filled::Sampler

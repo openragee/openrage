@@ -13,7 +13,7 @@ Four words carry the rule through this document:
 - **The feed** is every value a game program reads: constants by name, textures by sampler name, vertex streams by semantic, the record of a draw.
 - **An overlay** is what the editor draws that no game draws: the grid, lines, the manipulator, the mark of a pick, the layers. Overlays draw after the game's frame and stay OpenRage's own.
 
-Three readings are mine, not the owner's words, and are asked in [the rulings](#asked-of-the-owner): overlays stay hand-written; the other shading modes (Wireframe, Solid, Material, a channel) are outside the rule; and a frame that cannot be drawn by the game's programs is not called Shaded.
+The owner added the same day that the World switches between Wireframe, Solid, Material and Shaded as a drawable's viewport does, the first three drawn by OpenRage's own shaders. Two readings are mine, not the owner's words, and are asked in [the rulings](#asked-of-the-owner): overlays stay hand-written; and a frame that cannot be drawn by the game's programs is not called Shaded.
 
 ## What the tree holds against it
 
@@ -75,7 +75,7 @@ Nothing hand-written stands in for a game program inside a Shaded frame.
 
 ### The other modes are one plain shader
 
-Wireframe, Solid, Material and the channel views are OpenRage's own by design. They are drawn by one small shader over the same store, for a drawable and for a world alike, with the key light the viewport has: position, normal and the first texture coordinate picked from the file's declaration, one colour map. The world's copy of that arithmetic and the viewport's are one. It has no sky, no exposure, no water look and no glow.
+The World screen has the switch the viewport of a drawable has: Wireframe, Solid, Material and Shaded, with the channel views, changed at any time over the same streamed world (owner, 2026-11-30). Shaded is the game's programs; the others are OpenRage's own by design. They are drawn by one small shader over the same store, for a drawable and for a world alike, with the key light the viewport has: position, normal and the first texture coordinate picked from the file's declaration, one colour map. The world's copy of that arithmetic and the viewport's are one. It has no sky, no exposure, no water look and no glow.
 
 ### Overlays
 
@@ -206,7 +206,7 @@ R74a and R74b run side by side; R74f to R74j run side by side once R74e is in, e
 
 Read `crates/runtime/or-renderer/tests/bake_first_lint.rs`, `src/render/viewport/world_plain.rs`, `crates/runtime/or-renderer/src/world/plain_sky.rs` and the look in `crates/domain/or-world-gta5/src/install.rs`.
 
-- **Builds.** [The ledger](#the-ledger-that-holds-the-rule), with every module of today entered and each debt naming its row. The pick's mark and the drag's shift as an overlay pass. The World screens' statement of their mode: GTA V says Material and why; the panel's line about the game's passes says which passes.
+- **Builds.** [The ledger](#the-ledger-that-holds-the-rule), with every module of today entered and each debt naming its row. The mode switch on both World screens, with Shaded offered where a pack is read and refused with its reason where none is. The pick's mark and the drag's shift as an overlay pass. The World screens' statement of their mode: GTA V says Material and why; the panel's line about the game's passes says which passes.
 - **Deletes.** Everything in the first four lines of [deleted](#deleted). The GTA V world keeps its host and draws in Material mode with the viewport's key light, with no sky, water look, glow, exposure or tint of the day. `WorldLook` keeps its `Feed` and loses its facts. The tests that pin the invented look go with it, and the reference shots of the GTA V world are taken again and described as Material.
 - **Check.** A module added with no entry fails the ledger, and so does a new debt: both are seen failing. The GTA V shots script draws the city in Material with the same instances as before, by its dump. A wireframe frame and a Material frame of one drawable are unchanged.
 - **Must not touch.** GTA VI's picture; the Shaded viewport of one drawable; the host half of the bridge.
@@ -353,7 +353,7 @@ Read the feed notes' GTA VI tables and `crates/runtime/or-renderer/src/game_shad
 Each has a default the rows take until answered.
 
 1. **Overlays stay OpenRage's own code**, drawn after the game's frame. Default: yes.
-2. **The other modes are outside the rule**, and are one plain shader with a key light and nothing else. Default: yes.
+2. **The other modes are outside the rule.** Answered on 2026-11-30: the World switches between Wireframe, Solid, Material and Shaded as a drawable's viewport does, and the first three are OpenRage's own shaders. What is left to confirm is that they are one plain shader with a key light and nothing else. Default: yes.
 3. **GTA VI's hand port until its own programs run.** Either it is deleted now and GTA VI's world draws in Material until R74n and R74o land, or it stays frozen under a name that is not Shaded (the default: "Preview", with a line saying what draws it), goes piece by piece, and the screen opens in it.
 4. **A material whose program refuses** is drawn by the game's default effect and listed. Default: yes; the alternative is not to draw it.
 5. **A pass that cannot be fed yet is left out and listed**, never imitated: no clouds until the hats run, calm water. Default: yes.

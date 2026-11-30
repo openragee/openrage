@@ -19346,3 +19346,6 @@ msgstr "Les calques sont dessinés par-dessus l'image : un mur ne les cache pas
 
 msgid "and {count} more categories"
 msgstr "et {count} autres catégories"
+
+msgid "The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed"
+msgstr "Le document de la carte contient à cet emplacement une autre entité que celle sélectionnée, tel qu'un changement que l'écran Monde ne dessine pas l'a laissé : rien n'est modifié"

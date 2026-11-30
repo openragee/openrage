@@ -40,6 +40,23 @@ pub const OF_AN_INTERIOR: Sentence = or_world::sentence!(
     "What an interior draws is placed by the entity that places the interior, which the World screen neither moves nor takes out: Open in the Map screen moves it there"
 );
 
+/// Why no change asked of `picked` is made of `held`, the entity its map's document holds at its place: the document was changed where the world does not draw it, and holds another entity there.
+pub(in crate::state) fn held_at_its_place(
+    picked: &or_world::pick::Picked,
+    held: Option<&or_io::gta6::map::Entity>,
+) -> Result<(), String> {
+    let it = held.is_some_and(|e| {
+        let at = glam::Vec3::from(e.position);
+        // A metre's thousandth, or as much of where it stands as a float keeps far from the origin.
+        let near = 1e-3 * at.abs().max_element().max(1.0);
+        e.archetype_word == picked.name.archetype && at.distance(picked.position) <= near
+    });
+    match it {
+        true => Ok(()),
+        false => Err(tr!("The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed").to_string()),
+    }
+}
+
 impl AppState {
     /// Whether the World screen shows a GTA VI build, whose edits its maps' documents hold.
     pub fn world_is_of_documents(&self) -> bool {
@@ -168,11 +185,21 @@ impl AppState {
             _ => None,
         };
         // ⚠ A tree its document writes back as no body could never be saved: its change is refused when it is asked for, not lost at Save.
-        if let Some(Err(why)) = meta.and_then(|meta| meta.headerless_sections()) {
-            return Err(tr!(
-                "This map's document is written back as no body, so no save could hold a change of it and none is made: {why}",
-                why = why
-            ));
+        match meta.and_then(|meta| meta.headerless_sections()) {
+            Some(Err(why)) => {
+                return Err(tr!(
+                    "This map's document is written back as no body, so no save could hold a change of it and none is made: {why}",
+                    why = why
+                ));
+            }
+            // ⚠ By the body the document writes now, not the one it was opened with: an earlier change of this screen is in it.
+            Some(Ok(sections)) => {
+                let written = or_io::gta6::map::open(&sections.virtual_section, &sections.physical);
+                if let Ok(MapBody::Data(m)) = written {
+                    held_at_its_place(picked, m.entities.get(place))?;
+                }
+            }
+            None => {}
         }
         let tree = meta.and_then(|meta| meta.parsed.as_ref().map(|p| &p.instance));
         let tree =

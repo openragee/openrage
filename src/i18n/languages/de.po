@@ -19346,3 +19346,6 @@ msgstr "Ebenen werden über das Bild gezeichnet: eine Wand verdeckt sie nicht. E
 
 msgid "and {count} more categories"
 msgstr "und {count} weitere Kategorien"
+
+msgid "The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed"
+msgstr "Das Dokument der Map enthält an dieser Stelle eine andere Entität als die ausgewählte, weil eine Änderung, die der Welt-Bildschirm nicht zeichnet, es so hinterlassen hat: nichts wird geändert"

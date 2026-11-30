@@ -19346,3 +19346,6 @@ msgstr "I livelli sono disegnati sopra l'immagine: un muro non li nasconde. Un c
 
 msgid "and {count} more categories"
 msgstr "e altre {count} categorie"
+
+msgid "The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed"
+msgstr "Il documento della mappa contiene in quella posizione un'entità diversa da quella selezionata, come l'ha lasciato una modifica che la schermata Mondo non disegna: non viene modificato nulla"

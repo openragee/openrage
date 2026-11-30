@@ -208,6 +208,7 @@ fn raw_at(texel: vec2<i32>, shown: u32) -> vec3<f32> {
     if shown == 3u { return normal_of(packed_normal) * 0.5 + 0.5; }
     if shown == 4u { return terms.rgb; }
     if shown == 5u { return textureLoad(ambient, texel, 0).rgb; }
+    if shown == 7u { return textureLoad(coat_terms, texel, 0).rgb; }
     return vec3<f32>(albedo.a, packed_normal.a, terms.a);
 }
 

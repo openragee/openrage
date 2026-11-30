@@ -27,6 +27,11 @@ const PAINT: usize = 76;
 /// the two ends a map of the drawable mixes.
 const COLOUR: usize = 16;
 const FINISH: usize = 24;
+/// Where a paint record holds its clear coat: the coat's strength, then its roughness, of 255.
+/// The pixel program writes a surface whose strength is not nought as one under a coat.
+// The program's answer to the two bytes is measured; that the build's finish items state them
+// as their two coat members is an estimate.
+const COAT: usize = 60;
 
 /// A painted panel's roughness, of 255.
 // ponytail: one roughness for every paint and one for chrome; the finish's own row is not read.
@@ -38,8 +43,9 @@ type Painted = HashMap<String, Arc<Vec<[u8; 3]>>>;
 static PAINTED: Mutex<Option<Painted>> = Mutex::new(None);
 
 /// The finish of a surface as its paint record holds it: its metal at the two ends a map of
-/// the drawable mixes, then its roughness at the two, of 255.
-pub(crate) type Finish = [u8; 4];
+/// the drawable mixes, then its roughness at the two, then its clear coat's strength and
+/// roughness, of 255.
+pub(crate) type Finish = [u8; 6];
 
 /// The finish of each surface id of each model drawn, where the build's tables state one.
 type Finished = HashMap<String, Arc<Vec<Option<Finish>>>>;
@@ -142,7 +148,9 @@ fn paints(colours: &[[u8; 3]], finishes: &[Option<Finish>], plain: (u8, u8)) -> 
             false => plain,
         };
         let stated = finishes.get(id).copied().flatten();
-        record[FINISH..FINISH + 4].copy_from_slice(&stated.unwrap_or([metal, metal, rough, rough]));
+        let finish = stated.unwrap_or([metal, metal, rough, rough, 0, 0]);
+        record[FINISH..FINISH + 4].copy_from_slice(&finish[..4]);
+        record[COAT..COAT + 2].copy_from_slice(&finish[4..]);
     }
     bytes
 }
@@ -189,7 +197,7 @@ mod tests {
         assert_eq!(table[4 * 7..4 * 8], 7u32.to_le_bytes());
         assert_eq!(table[4 * COUNT..], [0; 4], "the base of the draw");
 
-        let stated = [None, None, Some([1, 2, 3, 4])];
+        let stated = [None, None, Some([1, 2, 3, 4, 5, 6])];
         let records = paints(
             &[[255, 128, 0], CHROME.0, [9, 9, 9]],
             &stated,
@@ -197,6 +205,12 @@ mod tests {
         );
         // A finish the build states is the record's, whatever the model.
         assert_eq!(records[6 * PAINT + FINISH..][..4], [1, 2, 3, 4]);
+        assert_eq!(records[6 * PAINT + COAT..][..4], [5, 6, 0, 0]);
+        assert_eq!(
+            records[COAT..COAT + 4],
+            [0; 4],
+            "no coat where none is stated"
+        );
         assert_eq!(records.len(), 3 * COUNT * PAINT);
         // Black in a channel is written as one: a colour of nought names a palette.
         assert_eq!(records[COLOUR..COLOUR + 4], [255, 128, 1, 0]);

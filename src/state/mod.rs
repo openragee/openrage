@@ -1025,13 +1025,16 @@ impl AppState {
             return;
         }
         if self.sim.needs_rebuild(doc_id, &target) {
-            let asset_clone = match self.document(doc_id).map(|d| &d.payload) {
-                Some(DocPayload::Resource(or_io::Asset::Particles(a))) => Some(a.clone()),
-                _ => None,
-            };
-            if let Some(asset) = asset_clone {
-                self.sim.rebuild(doc_id, &asset, target);
-                self.give_gta6_domain_meshes(doc_id);
+            // Borrowed through the fields, not cloned: a clone copied the whole list each rebuild.
+            let doc = self.documents.iter_mut().find(|d| d.id == doc_id);
+            if let Some(doc) = doc {
+                let unedited = (doc.history.at() == doc.history.base())
+                    .then_some(doc.path.as_deref())
+                    .flatten();
+                if let DocPayload::Resource(or_io::Asset::Particles(asset)) = &mut doc.payload {
+                    self.sim.rebuild(doc_id, asset, target, unedited);
+                    self.give_gta6_domain_meshes(doc_id);
+                }
             }
         }
         let dt = self.sim.step_real_dt();

@@ -66,7 +66,7 @@ pub(crate) mod outline {
     }
 
     pub(crate) fn yft(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
-        draw_yft(ui, state, doc_id);
+        lent(ui, state, doc_id, draw_yft);
     }
 
     pub(crate) fn ybn(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {

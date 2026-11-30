@@ -13,12 +13,16 @@ pub(super) struct SaveJob {
     pub(super) receiver: Receiver<SaveResult>,
 }
 
-/// `payload` with the check its first frame makes already made, on the loader rather than the UI thread.
+/// `payload`, read from `path`, with what its first frames make already made, on the loader rather than the UI thread.
 ///
 /// ⚠ A metadata document's check writes the whole document: 100 ms of a 1 MB body's first frame.
-fn validated(mut payload: DocPayload) -> DocPayload {
-    if let DocPayload::Meta(meta) = &mut payload {
-        meta.refresh_validation();
+fn validated(path: &Path, mut payload: DocPayload) -> DocPayload {
+    match &mut payload {
+        DocPayload::Meta(meta) => meta.refresh_validation(),
+        DocPayload::Resource(or_io::Asset::Particles(list)) => {
+            super::sim::prepare_rules(path, list)
+        }
+        _ => {}
     }
     payload
 }
@@ -210,7 +214,7 @@ impl AppState {
                 parse_payload_from_path(&path_clone, kind, provider).map(|(payload, resource)| {
                     LoadResult::Success {
                         path: path_clone.clone(),
-                        payload: validated(payload),
+                        payload: validated(&path_clone, payload),
                         binding: None,
                         resource,
                     }
@@ -339,7 +343,7 @@ impl AppState {
             let result = parse_payload(&path_clone, kind, &data, provider).map(|payload| {
                 LoadResult::Success {
                     path: path_clone.clone(),
-                    payload: validated(payload),
+                    payload: validated(&path_clone, payload),
                     binding,
                     resource: resource_image_for(kind, &data),
                 }

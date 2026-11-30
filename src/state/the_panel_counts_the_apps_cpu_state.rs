@@ -402,7 +402,9 @@ fn fx_of(events: usize, rate: f32) -> PtxFxList {
 /// snapshot on the way.
 fn played(asset: &PtxFxList, seconds: usize) -> AppState {
     let mut state = AppState::new();
-    state.sim.rebuild(1, asset, SerialisableTarget::Effect(0));
+    state
+        .sim
+        .rebuild(1, &mut asset.clone(), SerialisableTarget::Effect(0), None);
     state.sim.manager.snapshot_interval = f32::MAX;
     for _ in 0..seconds * 60 {
         state.sim.manager.tick(1.0 / 60.0);

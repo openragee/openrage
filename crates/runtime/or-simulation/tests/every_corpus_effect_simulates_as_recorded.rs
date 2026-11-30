@@ -288,6 +288,36 @@ fn every_corpus_effect_simulates_as_recorded() {
 }
 
 #[test]
+fn rules_taken_from_a_list_are_the_rules_of_its_copy_and_the_list_is_left_whole() {
+    let what = "rules_taken_from_a_list_are_the_rules_of_its_copy_and_the_list_is_left_whole";
+    let Some((_, files)) = corpus(what) else {
+        return;
+    };
+    let mut seen = 0;
+    for path in &files {
+        let Ok(mut asset) = PtxFxList::open(path) else {
+            continue;
+        };
+        // ⚠ Compared by what they save to and what they print: a list holds NaN, so no list equals its clone.
+        let saved = |list: &PtxFxList| or_io::decl::File::to_bytes(list).expect("the list saves");
+        let before = asset.clone();
+        let taken = or_simulation::manager::rules_from(&mut asset);
+        assert!(
+            saved(&asset) == saved(&before),
+            "{}: the list is left whole",
+            path.display()
+        );
+        assert!(
+            format!("{taken:?}") == format!("{:?}", rules_of(before)),
+            "{}: the rules are those of a copy",
+            path.display()
+        );
+        seen += 1;
+    }
+    assert!(seen > 0, "a list was read");
+}
+
+#[test]
 fn a_perturbed_snapshot_names_its_file() {
     let what = "a_perturbed_snapshot_names_its_file";
     let Some((root, files)) = corpus(what) else {

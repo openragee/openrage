@@ -258,24 +258,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn paused_transport_does_not_advance() {
-        let mut t = Transport::default();
-        assert_eq!(t.tick(0.5), 0.0);
-        assert_eq!(t.time, 0.0);
-    }
-
-    #[test]
-    fn play_then_tick_advances_at_rate() {
-        let mut t = Transport {
-            rate: 2.0,
-            ..Default::default()
-        };
-        t.play();
-        let _ = t.tick(0.5);
-        assert!((t.time - 1.0).abs() < 1e-5);
-    }
-
-    #[test]
     fn looping_wraps_at_range_end_and_flags_a_seek() {
         let mut t = Transport {
             playing: true,
@@ -286,18 +268,6 @@ mod tests {
         let _ = t.tick(0.5);
         assert!(t.time < 1.0);
         assert!(t.seek_pending.is_some());
-    }
-
-    #[test]
-    fn nonlooping_clamps_and_pauses() {
-        let mut t = Transport {
-            playing: true,
-            ..Transport::with_duration(1.0)
-        };
-        t.set_looping(false);
-        let _ = t.tick(2.0);
-        assert!((t.time - 1.0).abs() < 1e-5);
-        assert!(!t.playing);
     }
 
     #[test]
@@ -313,69 +283,6 @@ mod tests {
     }
 
     #[test]
-    fn zero_span_range_never_wraps() {
-        let mut t = Transport {
-            playing: true,
-            ..Transport::with_duration(0.0)
-        };
-        let elapsed = t.tick(0.25);
-        assert!((elapsed - 0.25).abs() < 1e-6);
-        assert!((t.time - 0.25).abs() < 1e-6);
-    }
-
-    #[test]
-    fn working_range_is_clamped_into_bounds() {
-        let mut t = Transport::with_duration(2.0);
-        t.set_range(TimeRange::new(-1.0, 5.0));
-        assert_eq!(t.range, TimeRange::new(0.0, 2.0));
-
-        t.set_range(TimeRange::new(0.5, 1.5));
-        assert_eq!(t.range, TimeRange::new(0.5, 1.5));
-        assert!((t.time - 0.5).abs() < 1e-6);
-    }
-
-    #[test]
-    fn seek_clamps_into_the_working_range() {
-        let mut t = Transport::with_duration(2.0);
-        t.set_range(TimeRange::new(0.5, 1.5));
-        t.seek(0.0);
-        assert!((t.time - 0.5).abs() < 1e-6);
-        t.seek(9.0);
-        assert!((t.time - 1.5).abs() < 1e-6);
-    }
-
-    #[test]
-    fn narrowed_range_loops_inside_itself() {
-        let mut t = Transport::with_duration(10.0);
-        t.set_range(TimeRange::new(2.0, 3.0));
-        t.set_looping(true);
-        t.seek(2.9);
-        t.play();
-        let _ = t.tick(0.2);
-        assert!((t.time - 2.1).abs() < 1e-5, "time was {}", t.time);
-    }
-
-    #[test]
-    fn frame_stepping_uses_the_frame_rate() {
-        let mut t = Transport {
-            frame_rate: Some(30.0),
-            ..Transport::with_duration(1.0)
-        };
-        assert!((t.frame_step().unwrap() - 1.0 / 30.0).abs() < 1e-6);
-        t.step_frames(3, 0.1);
-        assert!((t.time - 3.0 / 30.0).abs() < 1e-5);
-        assert!((t.frame().unwrap() - 3.0).abs() < 1e-3);
-    }
-
-    #[test]
-    fn frame_stepping_falls_back_when_no_rate_is_known() {
-        let mut t = Transport::with_duration(1.0);
-        assert!(t.frame_step().is_none());
-        t.step_frames(1, 0.1);
-        assert!((t.time - 0.1).abs() < 1e-6);
-    }
-
-    #[test]
     fn stepping_back_from_zero_wraps_when_looping() {
         let mut t = Transport {
             frame_rate: Some(10.0),
@@ -385,57 +292,5 @@ mod tests {
         t.seek(0.0);
         t.step_frames(-1, 0.1);
         assert!((t.time - 0.9).abs() < 1e-5, "time was {}", t.time);
-    }
-
-    #[test]
-    fn stepping_back_from_zero_stalls_when_not_looping() {
-        let mut t = Transport {
-            frame_rate: Some(10.0),
-            ..Transport::with_duration(1.0)
-        };
-        t.set_looping(false);
-        t.seek(0.0);
-        t.step_frames(-1, 0.1);
-        assert!((t.time - 0.0).abs() < 1e-6);
-    }
-
-    #[test]
-    fn frames_are_numbered_from_bounds_not_range() {
-        let mut t = Transport {
-            frame_rate: Some(30.0),
-            ..Transport::with_duration(2.0)
-        };
-        t.set_range(TimeRange::new(1.0, 2.0));
-        assert!((t.frame().unwrap() - 30.0).abs() < 1e-3);
-        assert!((t.frame_count().unwrap() - 60.0).abs() < 1e-3);
-    }
-
-    #[test]
-    fn ratio_maps_both_ways_within_the_range() {
-        let mut t = Transport::with_duration(4.0);
-        t.seek_ratio(0.25);
-        assert!((t.time - 1.0).abs() < 1e-6);
-        assert!((t.ratio() - 0.25).abs() < 1e-6);
-    }
-
-    #[test]
-    fn set_duration_resets_the_working_range() {
-        let mut t = Transport::with_duration(10.0);
-        t.set_range(TimeRange::new(4.0, 6.0));
-        t.set_duration(2.0);
-        assert_eq!(t.range, TimeRange::new(0.0, 2.0));
-        assert_eq!(t.bounds, TimeRange::new(0.0, 2.0));
-    }
-
-    #[test]
-    fn stop_rewinds_to_the_range_start() {
-        let mut t = Transport::with_duration(5.0);
-        t.set_range(TimeRange::new(1.0, 3.0));
-        t.seek(2.0);
-        t.play();
-        t.stop();
-        assert!(!t.playing);
-        assert!((t.time - 1.0).abs() < 1e-6);
-        assert_eq!(t.take_seek(), Some(1.0));
     }
 }

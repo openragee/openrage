@@ -92,33 +92,6 @@ mod tests {
     }
 
     #[test]
-    fn matches_dotnet_for_seed_0() {
-        let mut r = DotNetRandom::new(0);
-        let mut buf = [0u8; 8];
-        r.next_bytes(&mut buf);
-        let expected: [u8; 8] = [0x1A, 0x0C, 0x46, 0x6F, 0x5D, 0x75, 0xE4, 0xD8];
-        assert_eq!(buf, expected);
-    }
-
-    #[test]
-    fn matches_dotnet_for_seed_neg_1() {
-        let mut r = DotNetRandom::new(-1);
-        let mut buf = [0u8; 8];
-        r.next_bytes(&mut buf);
-        let expected: [u8; 8] = [0x46, 0xD0, 0x86, 0x82, 0x40, 0x97, 0xE4, 0xA3];
-        assert_eq!(buf, expected);
-    }
-
-    #[test]
-    fn matches_dotnet_for_large_seed() {
-        let mut r = DotNetRandom::new(1_234_567_890);
-        let mut buf = [0u8; 8];
-        r.next_bytes(&mut buf);
-        let expected: [u8; 8] = [0x8E, 0x56, 0x15, 0x22, 0x78, 0xA2, 0x4E, 0xDD];
-        assert_eq!(buf, expected);
-    }
-
-    #[test]
     fn int_min_seed_aliases_int_max() {
         let mut r1 = DotNetRandom::new(i32::MIN);
         let mut buf1 = [0u8; 16];

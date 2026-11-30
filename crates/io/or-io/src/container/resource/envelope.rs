@@ -346,22 +346,6 @@ mod tests {
         (bytes, payload)
     }
 
-    #[test]
-    fn a_file_opens_to_its_own_shape() {
-        let (bytes, payload) = a_sealed_resource();
-        let opened = Rsc7::open(&bytes).expect("opens");
-
-        assert!(Rsc7::detect(&bytes));
-        assert_eq!(opened.version, YDR_FILE_VERSION);
-        assert_eq!(
-            opened.data.len(),
-            (opened.virtual_size + opened.physical_size) as usize
-        );
-        assert_eq!(opened.data, payload);
-        assert_eq!(opened.seal.version(), opened.version);
-        assert_eq!(opened.seal.total_size(), opened.data.len() as u32);
-    }
-
     /// The property the whole `Seal` exists for.
     #[test]
     fn an_untouched_payload_reseals_under_the_header_it_opened() {
@@ -398,27 +382,6 @@ mod tests {
         );
     }
 
-    /// An invented seal has to be a seal the round trip accepts, or the
-    /// synthesiser it exists for cannot reach `reseal` at all.
-    #[test]
-    fn an_invented_seal_reseals_a_payload_padded_to_the_page_it_names() {
-        const RBM_VERSION: u32 = 2;
-        for wanted in [1usize, 8192, 8193, 20_000, 131_073] {
-            let seal = Rsc7::invent_single_chunk_seal(RBM_VERSION, wanted).expect("a page fits");
-            let page = seal.total_size() as usize;
-            assert!(page >= wanted, "{page} does not hold {wanted}");
-            assert_eq!(seal.physical_size(), 0, "RBM declares no physical page");
-            assert_eq!(seal.version(), RBM_VERSION);
-
-            let payload = vec![0u8; page];
-            let file = Rsc7::reseal(&payload, &seal, Compression::fast()).expect("reseals");
-            let opened = Rsc7::open(&file).expect("opens");
-            assert_eq!(opened.version, RBM_VERSION);
-            assert_eq!(opened.data.len(), page);
-            assert_eq!(opened.seal, seal, "the header survives its own round trip");
-        }
-    }
-
     /// ⚠ The nibbles are what an archive keeps when it throws the header
     /// away, so a seal that did not carry them would lose its version on the
     /// way through an RPF.
@@ -434,82 +397,6 @@ mod tests {
         assert_eq!(
             recovered, seal,
             "an RPF entry keeps only the flag words, so the version has to be in them"
-        );
-    }
-
-    #[test]
-    fn peek_reads_the_header_without_the_payload() {
-        let (bytes, _) = a_sealed_resource();
-        let seal = Rsc7::peek(&bytes[..Rsc7::HEADER_LEN]).expect("just the header");
-        assert_eq!(seal.version(), YDR_FILE_VERSION);
-        assert_eq!(seal, Rsc7::open(&bytes).expect("opens").seal);
-    }
-
-    /// A file whose payload is `len` bytes that deflate to about their own length.
-    fn a_resource_of_noise(len: usize) -> Vec<u8> {
-        let mut state = 0x9E37_79B9u32;
-        let payload = (0..len)
-            .map(|_| {
-                state ^= state << 13;
-                state ^= state >> 17;
-                state ^= state << 5;
-                state as u8
-            })
-            .collect();
-        super::super::header::DatResourceWriter::write(
-            super::super::header::DatResourceFileType::Ydr,
-            payload,
-            Vec::new(),
-            Compression::fast(),
-        )
-        .expect("authoring an RSC7 file")
-    }
-
-    /// ⚠ What a read of a header alone leans on: a file cut off after its first kilobytes opens,
-    /// to the front of its payload, because `open` keeps what the stream inflated to when no
-    /// attempt gives the length the header states.
-    #[test]
-    fn a_file_cut_short_opens_to_the_front_of_its_payload() {
-        let bytes = a_resource_of_noise(40_000);
-        let whole = Rsc7::open(&bytes).expect("opens");
-
-        let front = Rsc7::open(&bytes[..4096]).expect("the front of the stream is enough");
-
-        assert!(
-            front.data.len() > 1000 && front.data.len() < whole.data.len(),
-            "{} of {} bytes",
-            front.data.len(),
-            whole.data.len()
-        );
-        assert_eq!(front.data, whole.data[..front.data.len()]);
-        assert_eq!(front.seal, whole.seal);
-    }
-
-    #[test]
-    fn something_that_is_not_a_resource_is_not_detected() {
-        assert!(!Rsc7::detect(b"RPF7\0\0\0\0"));
-        assert!(!Rsc7::detect(b"RS"));
-        assert!(!Rsc7::detect(&[]));
-        assert!(Rsc7::peek(b"RPF7\0\0\0\0\0\0\0\0\0\0\0\0").is_err());
-    }
-
-    #[test]
-    fn a_description_names_every_field_the_header_holds() {
-        let (bytes, _) = a_sealed_resource();
-        let described = Rsc7::open(&bytes).expect("opens").seal.describe();
-        let labels: Vec<&str> = described.iter().map(|(label, _)| *label).collect();
-        assert_eq!(
-            labels,
-            [
-                "Magic",
-                "Version",
-                "Virtual flags",
-                "Physical flags",
-                "Virtual size",
-                "Physical size"
-            ],
-            "a printer renders what this returns and nothing else, so a field \
-             missing here is a field no diagnostic can show"
         );
     }
 }

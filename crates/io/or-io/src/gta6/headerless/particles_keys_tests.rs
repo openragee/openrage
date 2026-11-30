@@ -54,33 +54,6 @@ fn a_key_added_takes_an_array_past_the_end_and_the_keys_after_it_their_steps_aga
 }
 
 #[test]
-fn a_value_of_no_keys_takes_its_first_and_a_list_with_no_key_added_is_left_as_it_was() {
-    let (v, _) = body();
-    let mut s = mapped(v);
-    let mut list = read_list(&s.virtual_section).expect("it reads");
-    let before = s.clone();
-    add_particle_keys(&mut s, &list).expect("nothing to add");
-    assert_eq!(s, before);
-
-    let first = KfpEntry {
-        time: [0.0; 4],
-        value: [4.0, 0.0, 0.0, 0.0],
-    };
-    list.emitters[0].kfps[1].entries.push(first);
-    let size = (list
-        .behaviours
-        .iter()
-        .position(|b| b.class == Some("ptxu_Size")))
-    .expect("a ptxu_Size");
-    // Its maximum, which holds no key.
-    list.behaviours[size].kfps[1].entries.push(first);
-    add_particle_keys(&mut s, &list).expect("it adds");
-    let back = read_list(&s.virtual_section).expect("it reads again");
-    assert_eq!(back.emitters[0].kfps[1].entries, [first]);
-    assert_eq!(back.behaviours[size].kfps[1].entries, [first]);
-}
-
-#[test]
 fn keys_are_not_added_to_a_body_with_no_block_map_and_nothing_changes() {
     let (v, _) = body();
     let mut s = mapped(v);

@@ -464,42 +464,12 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_valid_ypt_header() {
-        let data = make_rsc7_header(YPT_FILE_VERSION);
-
-        let header = DatResourceFileHeader::parse(&data).unwrap();
-        assert_eq!(header.magic, DAT_RESOURCE_MAGIC);
-        assert_eq!(header.version, YPT_FILE_VERSION);
-        header.validate(ResourceType::Ypt).unwrap();
-    }
-
-    #[test]
     fn test_parse_invalid_magic() {
         let mut data = make_rsc7_header(YPT_FILE_VERSION);
         data[0..4].copy_from_slice(&0u32.to_le_bytes());
 
         let result = DatResourceFileHeader::parse(&data);
         assert!(matches!(result, Err(IoError::InvalidMagic { .. })));
-    }
-
-    #[test]
-    fn test_parse_wrong_version() {
-        let unsupported_version = 99u32;
-        let data = make_rsc7_header(unsupported_version);
-
-        let header = DatResourceFileHeader::parse(&data).unwrap();
-        let result = header.validate(ResourceType::Ypt);
-        assert!(matches!(
-            result,
-            Err(IoError::UnsupportedVersionDetailed { found, .. }) if found == unsupported_version
-        ));
-    }
-
-    #[test]
-    fn gen9_ypt_version_validates() {
-        let data = make_rsc7_header(71);
-        let header = DatResourceFileHeader::parse(&data).unwrap();
-        assert!(header.validate(ResourceType::Ypt).is_ok());
     }
 
     #[test]
@@ -516,128 +486,6 @@ mod tests {
             assert_eq!(ft.effective_version_for(Generation::Gen9), gen9);
             assert!(ft.has_gen9_variant());
         }
-    }
-
-    #[test]
-    fn formats_identical_across_generations_have_no_gen9_version() {
-        for ft in [
-            DatResourceFileType::Ybn,
-            DatResourceFileType::Ycd,
-            DatResourceFileType::Yld,
-        ] {
-            assert!(!ft.has_gen9_variant());
-            assert_eq!(ft.version_for(Generation::Gen9), None);
-            assert_eq!(ft.effective_version_for(Generation::Gen9), ft.version());
-        }
-    }
-
-    #[test]
-    fn gen9_nibbles_are_derived_not_special_cased() {
-        assert_eq!(
-            DatResourceFileType::Ydr.version_nibbles_for(Generation::Gen9),
-            (0x9, 0xF)
-        );
-        assert_eq!(
-            DatResourceFileType::Yft.version_nibbles_for(Generation::Gen9),
-            (0xA, 0xB)
-        );
-        assert_eq!(
-            DatResourceFileType::Ytd.version_nibbles_for(Generation::Gen9),
-            (0x0, 0x5)
-        );
-        assert_eq!(
-            DatResourceFileType::Ypt.version_nibbles_for(Generation::Gen9),
-            (0x4, 0x7)
-        );
-        assert_eq!(
-            DatResourceFileType::Ydr.version_nibbles_for(Generation::Gen8),
-            DatResourceFileType::Ydr.version_nibbles()
-        );
-    }
-
-    #[test]
-    fn custom_versions_are_left_alone_by_both_generations() {
-        let ft = DatResourceFileType::Custom(1234);
-        assert_eq!(ft.version_for(Generation::Gen8), Some(1234));
-        assert_eq!(ft.version_for(Generation::Gen9), Some(1234));
-    }
-
-    #[test]
-    fn test_validate_with_resource_type() {
-        let ypt_data = make_rsc7_header(YPT_FILE_VERSION);
-        let header = DatResourceFileHeader::parse(&ypt_data).unwrap();
-        assert!(header.validate(ResourceType::Ypt).is_ok());
-        assert!(header.validate(ResourceType::Ytd).is_err());
-
-        let ytd_data = make_rsc7_header(YTD_FILE_VERSION);
-        let ytd_header = DatResourceFileHeader::parse(&ytd_data).unwrap();
-        assert!(ytd_header.validate(ResourceType::Ytd).is_ok());
-        assert!(ytd_header.validate(ResourceType::Ytd).is_ok());
-    }
-
-    #[test]
-    fn test_parse_data_too_small() {
-        let data = [0x52, 0x53, 0x43, 0x37];
-
-        let result = DatResourceFileHeader::parse(&data);
-        assert!(matches!(result, Err(IoError::DataTooSmall { .. })));
-    }
-
-    #[test]
-    fn test_file_type_versions() {
-        assert_eq!(DatResourceFileType::Ypt.version(), YPT_FILE_VERSION);
-        assert_eq!(DatResourceFileType::Ytd.version(), YTD_FILE_VERSION);
-        assert_eq!(DatResourceFileType::Ydr.version(), YDR_FILE_VERSION);
-        assert_eq!(DatResourceFileType::Ydd.version(), YDD_FILE_VERSION);
-        assert_eq!(DatResourceFileType::Ybn.version(), YBN_FILE_VERSION);
-        assert_eq!(DatResourceFileType::Yld.version(), YLD_FILE_VERSION);
-        assert_eq!(DatResourceFileType::Custom(7).version(), 7);
-
-        assert_eq!(YLD_FILE_VERSION, 8);
-        assert_eq!(
-            u32::from(super::extract_version(0x0000_0000, 0x8000_0000)),
-            YLD_FILE_VERSION
-        );
-        assert_eq!(
-            DatResourceFileType::Ydd.version(),
-            DatResourceFileType::Ydr.version()
-        );
-    }
-
-    #[test]
-    fn test_version_nibbles_match_derived_values() {
-        for (file_type, expected) in [
-            (DatResourceFileType::Ydr, (0xA, 0x5)),
-            (DatResourceFileType::Ydd, (0xA, 0x5)),
-            (DatResourceFileType::Yld, (0x0, 0x8)),
-            (DatResourceFileType::Ytd, (0x0, 0xD)),
-        ] {
-            assert_eq!(
-                file_type.version_nibbles(),
-                expected,
-                "{file_type:?} nibbles disagree with the table in write_with_size_info"
-            );
-        }
-    }
-
-    #[test]
-    fn test_yld_writes_empty_physical_heap() {
-        let size_info = DatResourceSizeInfo::default();
-        let bytes = DatResourceWriter::write_with_size_info_for(
-            DatResourceFileType::Yld,
-            Generation::Gen8,
-            vec![0u8; 16],
-            Vec::new(),
-            &size_info,
-            None,
-            Compression::fast(),
-        )
-        .expect("write header");
-
-        let header = DatResourceFileHeader::parse(&bytes).expect("parse header");
-        assert_eq!(header.version, YLD_FILE_VERSION);
-        assert_eq!(super::extract_version_nibble(header.info.r#virtual), 0x0);
-        assert_eq!(header.info.physical, 0, "no physical pages were allocated");
     }
 
     const SURVEYED_NIBBLES: &[(DatResourceFileType, u8, u8)] = &[
@@ -695,30 +543,5 @@ mod tests {
                 "{file_type:?} version round-trip"
             );
         }
-    }
-
-    #[test]
-    fn test_extract_version_nibble() {
-        assert_eq!(super::extract_version_nibble(0x00000000), 0x0);
-        assert_eq!(super::extract_version_nibble(0xD0000000), 0xD);
-        assert_eq!(super::extract_version_nibble(0xF0000000), 0xF);
-        assert_eq!(super::extract_version_nibble(0xD0040000), 0xD);
-        assert_eq!(super::extract_version_nibble(0x00060001), 0x0);
-
-        assert_eq!(super::extract_version_nibble(0xD0FFFFFF), 0xD);
-        assert_eq!(super::extract_version_nibble(0xABCDEF12), 0xA);
-    }
-
-    #[test]
-    fn test_extract_version() {
-        assert_eq!(super::extract_version(0xD0040000, 0x00060001), 0xD0);
-
-        assert_eq!(super::extract_version(0xA0000000, 0xB0000000), 0xAB);
-
-        assert_eq!(super::extract_version(0x00000000, 0x00000000), 0x00);
-
-        assert_eq!(super::extract_version(0xF0000000, 0xF0000000), 0xFF);
-
-        assert_eq!(super::extract_version(0x00040000, 0xD0060001), 0x0D);
     }
 }

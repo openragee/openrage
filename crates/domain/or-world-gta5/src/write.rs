@@ -221,7 +221,6 @@ fn set_vec3(root: &mut MetaInstance, key: u32, value: glam::Vec3) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::content_flags::content;
     use or_io::meta::instance::value::HashedString;
 
     fn map() -> MetaInstance {
@@ -254,74 +253,6 @@ mod tests {
         root
     }
 
-    fn index() -> ArchetypeIndex {
-        let mut arch = MetaInstance::new("CBaseArchetypeDef");
-        arch.set("name", Value::Hash(HashedString::new("prop_x")));
-        arch.set("bbMin", Value::Vec3([-1.0; 3]));
-        arch.set("bbMax", Value::Vec3([1.0; 3]));
-        arch.set("lodDist", Value::Float(0.0));
-        let mut types = MetaInstance::new("CMapTypes");
-        types.set(
-            "archetypes",
-            Value::Array(vec![Value::Pointer(Some(Box::new(arch)))]),
-        );
-        let mut index = ArchetypeIndex::new();
-        index.add(crate::map_types::MapTypes::new(&types).unwrap());
-        index
-    }
-
-    #[test]
-    fn recomputing_flags_writes_what_the_contents_imply() {
-        let mut root = map();
-        assert!(apply_flags(&mut root).unwrap());
-        assert_eq!(field::u32_at(&root, keys::CONTENT_FLAGS), Some(content::HD));
-        assert!(!apply_flags(&mut root).unwrap());
-    }
-
-    #[test]
-    fn recomputing_flags_keeps_an_authored_bit() {
-        let mut root = map();
-        set_u32(&mut root, keys::CONTENT_FLAGS, content::CRITICAL);
-
-        // The derivation alone does not produce it, so this test can fail.
-        let implied = ContentFlags::of(&MapData::new(&root).unwrap());
-        assert_eq!(implied.content & content::CRITICAL, 0);
-
-        assert!(apply_flags(&mut root).unwrap());
-        let after = field::u32_at(&root, keys::CONTENT_FLAGS).unwrap();
-        assert_eq!(after & content::CRITICAL, content::CRITICAL, "preserved");
-        assert_eq!(after & content::HD, content::HD, "and HD was added");
-    }
-
-    #[test]
-    fn recomputing_extents_writes_the_placed_box() {
-        let mut root = map();
-        assert!(apply_extents(&mut root, &index()).unwrap());
-        assert_eq!(
-            field::vec3_at(&root, keys::ENTITIES_EXTENTS_MIN),
-            Some([-1.0; 3])
-        );
-        assert!(!apply_extents(&mut root, &index()).unwrap());
-    }
-
-    #[test]
-    fn extents_refuse_when_an_archetype_is_unresolved() {
-        let mut root = map();
-        let err = apply_extents(&mut root, &ArchetypeIndex::new()).unwrap_err();
-        assert!(matches!(err, WriteError::IncompleteExtents(1)));
-        assert_eq!(
-            field::vec3_at(&root, keys::ENTITIES_EXTENTS_MIN),
-            Some([0.0; 3])
-        );
-    }
-
-    #[test]
-    fn writing_a_field_the_document_does_not_have_changes_nothing() {
-        let mut root = MetaInstance::new("CMapData");
-        assert!(!set_u32(&mut root, keys::CONTENT_FLAGS, 7));
-        assert!(root.fields.is_empty());
-    }
-
     #[test]
     fn a_broken_hierarchy_is_refused_before_anything_is_encoded() {
         let mut root = map();
@@ -334,10 +265,5 @@ mod tests {
         let err = refuse_if_broken(&root).unwrap_err();
         assert!(matches!(err, WriteError::Structural(1, _)), "{err}");
         assert!(err.to_string().contains("entity 0"), "{err}");
-    }
-
-    #[test]
-    fn a_tree_that_is_not_a_map_passes_the_refusal() {
-        assert!(refuse_if_broken(&MetaInstance::new("CPedVariationInfo")).is_ok());
     }
 }

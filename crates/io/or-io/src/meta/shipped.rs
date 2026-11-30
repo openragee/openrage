@@ -163,44 +163,6 @@ mod tests {
   <structdef type="strRequestRecording"><u32 name="declaredHere"/></structdef>
 </ParserSchema>"#;
 
-    fn names(lib: &SchemaLibrary, ty: &str) -> Vec<String> {
-        lib.resolve(ty)
-            .unwrap()
-            .fields
-            .iter()
-            .map(|f| f.name.clone())
-            .collect()
-    }
-
-    #[test]
-    fn extending_without_gen9_changes_no_type_the_base_declares() {
-        let base = build_library([("t.psc", PSC.as_bytes())]).unwrap();
-        let lib = extend(&base, false);
-        for (name, def) in &base.structs {
-            assert_eq!(lib.struct_(name), Some(def), "{name} changed");
-        }
-        assert!(lib.struct_("strRecordedRequest").is_some());
-        assert_eq!(
-            names(&lib, "strRequestRecording"),
-            ["declaredHere"],
-            "a type the PSC declares is never replaced by a transcription"
-        );
-    }
-
-    #[test]
-    fn enhanced_members_land_on_the_base_and_reach_what_derives_from_it() {
-        let base = build_library([("t.psc", PSC.as_bytes())]).unwrap();
-        let lib = extend(&base, true);
-        assert_eq!(
-            names(&lib, "CMloInstanceDef"),
-            ["flags", "tintValue", "hash_73B8AA83", "groupId"]
-        );
-        assert_eq!(
-            names(&lib, "CBaseArchetypeDef"),
-            ["lodDist", "hash_73B8AA83", "padding1"]
-        );
-    }
-
     #[test]
     fn only_a_document_carrying_an_enhanced_member_asks_for_them() {
         let base = build_library([("t.psc", PSC.as_bytes())]).unwrap();

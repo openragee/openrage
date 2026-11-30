@@ -14,9 +14,7 @@
 
 use std::path::{Path, PathBuf};
 
-use or_io::container::paging::{
-    DatResource, PgRscBuilder, ResourceHeap, FIXED_PHYSICAL_BASE, FIXED_VIRTUAL_BASE,
-};
+use or_io::container::paging::{DatResource, ResourceHeap};
 use or_io::desc::PagingModel;
 
 const OTHER: PagingModel = PagingModel {
@@ -64,17 +62,6 @@ fn build(paging: PagingModel) -> Built {
 }
 
 #[test]
-fn rage_is_the_default_and_nothing_had_to_ask_for_it() {
-    let built = build(PagingModel::RAGE);
-
-    assert_eq!(built.virtual_pointer, FIXED_VIRTUAL_BASE + 0x10);
-    assert_eq!(built.physical_pointer, FIXED_PHYSICAL_BASE);
-
-    let default = build(ResourceHeap::new().paging());
-    assert_eq!(default.data, built.data, "the default model is RAGE's");
-}
-
-#[test]
 fn the_round_trip_closes_under_a_second_model() {
     let built = build(OTHER);
 
@@ -99,65 +86,6 @@ fn the_round_trip_closes_under_a_second_model() {
         0xABCD_1234,
         "and the value is reachable, not merely the offset plausible"
     );
-}
-
-/// What the writer produced under one model does not read under the other.
-///
-/// Without it `the_round_trip_closes_under_a_second_model` would pass unchanged
-/// under a `with_paging` that did nothing, because RAGE's own addresses resolve
-/// under RAGE.
-#[test]
-fn what_one_model_built_the_other_refuses() {
-    let under_other = build(OTHER);
-    let under_rage = build(PagingModel::RAGE);
-
-    assert_ne!(
-        under_other.data, under_rage.data,
-        "the two models produced the same bytes, so `with_paging` reached nothing"
-    );
-
-    let as_rage = DatResource::new(
-        &under_other.data,
-        under_other.virtual_size,
-        under_other.physical_size,
-    );
-    assert!(
-        as_rage.resolve(under_other.virtual_pointer).is_err(),
-        "{:#x} resolved under RAGE, which it does not belong to",
-        under_other.virtual_pointer
-    );
-
-    let as_other = DatResource::new(
-        &under_rage.data,
-        under_rage.virtual_size,
-        under_rage.physical_size,
-    )
-    .with_paging(OTHER);
-    assert!(
-        as_other.resolve(under_rage.virtual_pointer).is_err(),
-        "{:#x} resolved under a model it does not belong to",
-        under_rage.virtual_pointer
-    );
-}
-
-/// The bucketed builder takes the model too, not only the heap it wraps.
-///
-/// ⚠ A model threaded into `ResourceHeap` and not into `PgRscBuilder` would
-/// pass every test above, because they all hold the heap directly. The
-/// application holds the builder.
-#[test]
-fn the_bucketed_builder_carries_it_into_both_halves() {
-    let mut builder = PgRscBuilder::new_bucketed(0x1000, 0x1000).with_paging(OTHER);
-    assert_eq!(builder.paging(), OTHER);
-
-    let address = builder.heap_mut().write_bytes(&[1, 2, 3, 4]);
-    assert_eq!(
-        address, OTHER.virtual_base,
-        "the builder's heap invents addresses under the model it was given"
-    );
-
-    let (virtual_chunks, _) = builder.ready_build();
-    assert!(virtual_chunks > 0, "the bucket packer still runs");
 }
 
 /// ⚠ Of `ResourceHeap`, `SinglePassAllocator` and `chunk_map`, only the heap

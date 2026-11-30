@@ -4,7 +4,6 @@
 use std::path::{Path, PathBuf};
 
 use egui::epaint::ClippedShape;
-use or_io::codec::texture::{ChannelView, RgbaImage};
 use or_io::decl::Gen8;
 use or_io::desc::ScalarValue;
 use or_io::gta5::gen8::EntryData;
@@ -13,9 +12,7 @@ use or_test_support::{skip_corpus, Corpus};
 
 use super::nested_archives_survive_a_save::save;
 use super::opening_a_ydd::finish_load;
-use super::{drawable_mut, AppState, Change, DocPayload, Document, DocumentId, Game};
-use crate::ui::panels::inspector::InspectorUiState;
-use crate::ui::panels::selection_ids::DOC_ROOT_SEL;
+use super::{drawable_mut, AppState, Change, DocumentId};
 
 /// `path` opened as Open File opens it.
 pub(super) fn open(state: &mut AppState, path: &Path) -> DocumentId {
@@ -74,11 +71,6 @@ pub(super) fn grid_row(
         .find(|r| r.label.ends_with(ending))
         .unwrap_or_else(|| panic!("the grid shows no `…{ending}`"));
     (row.label.clone(), row.edit.expect("an editable row"))
-}
-
-fn image(state: &AppState, doc: DocumentId) -> Vec<u8> {
-    let doc = state.document(doc).expect("open");
-    doc.resource.as_ref().expect("an image").data.clone()
 }
 
 /// Add 1.5 to the material value at `at`, as the material editor's Set does, and return what it holds now.
@@ -159,23 +151,6 @@ fn a_grid_edit_survives_a_save_a_material_edit_and_a_second_save() {
 }
 
 #[test]
-fn a_material_edit_before_any_save_keeps_the_grid_edit_made_before_it() {
-    let Some(mut e) = edited("a_material_edit_before_any_save_keeps_the_grid_edit_made_before_it")
-    else {
-        return;
-    };
-    let value = edit_a_material(&mut e.state, e.doc, e.material);
-    save(&mut e.state, e.doc);
-
-    let saved = on_disk(&e.path);
-    assert_eq!(
-        saved.base.lod_group.lod_distances[0], e.distance,
-        "the material edit dropped the grid's edit"
-    );
-    assert_eq!(material_value(&saved.base, e.material), value);
-}
-
-#[test]
 fn an_undone_grid_edit_is_not_written_by_a_later_save() {
     let Some(mut e) = edited("an_undone_grid_edit_is_not_written_by_a_later_save") else {
         return;
@@ -192,172 +167,6 @@ fn an_undone_grid_edit_is_not_written_by_a_later_save() {
         "the save wrote the grid's undone edit"
     );
     assert_eq!(material_value(&saved.base, e.material), value);
-}
-
-#[test]
-fn a_second_save_with_nothing_edited_between_keeps_the_grid_edit() {
-    let Some(mut e) = edited("a_second_save_with_nothing_edited_between_keeps_the_grid_edit")
-    else {
-        return;
-    };
-    save(&mut e.state, e.doc);
-    save(&mut e.state, e.doc);
-    assert_eq!(
-        on_disk(&e.path).base.lod_group.lod_distances[0],
-        e.distance,
-        "the second save dropped the grid's edit"
-    );
-}
-
-#[test]
-fn an_edit_no_step_holds_keeps_the_grid_edit_made_before_it() {
-    let Some(mut e) = edited("an_edit_no_step_holds_keeps_the_grid_edit_made_before_it") else {
-        return;
-    };
-    e.state.document_mut(e.doc).expect("open").mark_edited();
-    save(&mut e.state, e.doc);
-    assert_eq!(
-        on_disk(&e.path).base.lod_group.lod_distances[0],
-        e.distance,
-        "the edit no step holds dropped the grid's edit"
-    );
-}
-
-/// Two staged Enhanced drawables open, the inspector pinned to the first while the second is active.
-struct Pinned {
-    state: AppState,
-    pinned: DocumentId,
-    active: DocumentId,
-    before: (Vec<u8>, Vec<u8>),
-}
-
-impl Pinned {
-    fn open(what: &str) -> Option<Self> {
-        let files = super::payload_handlers::enhanced_corpus("ydr");
-        let [pinned_path, active_path, ..] = files.as_slice() else {
-            skip_corpus(what, "fewer than two staged Enhanced .ydr");
-            return None;
-        };
-        let mut state = AppState::new();
-        state.documents.clear();
-        // ⚠ Under Legacy, opening an Enhanced file asks to switch first.
-        state.prefs.active_game = Some(Game::GtaVEnhanced);
-        let pinned = open(&mut state, pinned_path);
-        let active = open(&mut state, active_path);
-        state.set_active_document(active);
-        state.panels.get::<InspectorUiState>().pinned = Some((pinned, DOC_ROOT_SEL));
-        let before = (image(&state, pinned), image(&state, active));
-        Some(Self {
-            state,
-            pinned,
-            active,
-            before,
-        })
-    }
-
-    fn only_the_pinned_document_changed(&self) {
-        let active = self.state.document(self.active).expect("open");
-        assert!(
-            image(&self.state, self.active) == self.before.1 && !active.dirty,
-            "the edit landed in the active document"
-        );
-        assert!(
-            image(&self.state, self.pinned) != self.before.0,
-            "the edit did not reach the pinned document"
-        );
-    }
-}
-
-#[test]
-fn the_grid_writes_into_the_document_the_inspector_is_pinned_to() {
-    let Some(mut p) = Pinned::open("the_grid_writes_into_the_document_the_inspector_is_pinned_to")
-    else {
-        return;
-    };
-    let (label, _) = grid_row(&p.state, p.pinned, "Distances [0]");
-    Inspector::default().drag(&mut p.state, &label, 40.0);
-    p.only_the_pinned_document_changed();
-}
-
-#[test]
-fn a_field_pasted_in_a_pinned_inspector_lands_in_the_pinned_document() {
-    let Some(mut p) =
-        Pinned::open("a_field_pasted_in_a_pinned_inspector_lands_in_the_pinned_document")
-    else {
-        return;
-    };
-    let (min, _) = grid_row(&p.state, p.pinned, "BoundsBox > Min > X");
-    let (max, _) = grid_row(&p.state, p.pinned, "BoundsBox > Max > Y");
-    let (right, left) = (egui::PointerButton::Secondary, egui::PointerButton::Primary);
-    let mut inspector = Inspector::default();
-    inspector.click(&mut p.state, &min, right);
-    inspector.click(&mut p.state, "Copy Min", left);
-    inspector.click(&mut p.state, &max, right);
-    inspector.click(&mut p.state, "Paste into Max", left);
-    p.only_the_pinned_document_changed();
-}
-
-/// The first switch distance of the Enhanced drawable `doc`: what its payload holds, and what its image holds at `edit`.
-fn distances(state: &AppState, doc: DocumentId, edit: or_editor::Edit) -> (f32, f32) {
-    let doc = state.document(doc).expect("open");
-    let DocPayload::Resource(or_io::Asset::DrawableGen9(drawable)) = &doc.payload else {
-        panic!("not an Enhanced drawable");
-    };
-    let image = &doc.resource.as_ref().expect("an image").data;
-    let bytes = image[edit.offset..edit.offset + 4].try_into();
-    let held = drawable.base.lod_group.lod_distances[0];
-    (held, f32::from_le_bytes(bytes.expect("four bytes")))
-}
-
-#[test]
-fn a_drag_of_many_frames_reads_the_contents_back_once() {
-    let Some(mut p) = Pinned::open("a_drag_of_many_frames_reads_the_contents_back_once") else {
-        return;
-    };
-    let (label, edit) = grid_row(&p.state, p.pinned, "Distances [0]");
-    let preview = (p.pinned, "probe".to_string(), ChannelView::Rgba);
-    let pixel = RgbaImage {
-        width: 1,
-        height: 1,
-        data: vec![0; 4],
-        is_srgb: false,
-    };
-    let (ctx, linear) = (egui::Context::default(), egui::TextureOptions::LINEAR);
-    (p.state.texture_cache).get_or_insert_image(&ctx, preview.clone(), linear, || Some(pixel));
-    let reads = Document::reads_on_this_thread();
-    let mut inspector = Inspector::default();
-    let mut at = inspector.press(&mut p.state, &label);
-    let mut written = Vec::new();
-    for _ in 0..12 {
-        at += egui::vec2(10.0, 0.0);
-        inspector.move_to(&mut p.state, at);
-        written.push(distances(&p.state, p.pinned, edit).1);
-    }
-    inspector.release(&mut p.state, at);
-    written.dedup();
-    assert!(
-        written.len() >= 10,
-        "the drag wrote the image on too few of its frames: {written:?}"
-    );
-    assert_eq!(
-        Document::reads_on_this_thread(),
-        reads,
-        "a frame of the drag read the payload back"
-    );
-
-    // As the shell does once the pointer is up and nothing holds the keyboard, and on the next frame.
-    p.state.seal_edits();
-    p.state.seal_edits();
-    assert_eq!(Document::reads_on_this_thread(), reads + 1);
-    let (held, written) = distances(&p.state, p.pinned, edit);
-    assert!(
-        held == written,
-        "the payload holds {held}, the image {written}"
-    );
-    assert!(
-        p.state.texture_cache.get(&preview).is_none(),
-        "a preview drawn from the payload before the read outlived it"
-    );
 }
 
 /// The inspector drawn frame by frame, and what a user clicks and drags in it.

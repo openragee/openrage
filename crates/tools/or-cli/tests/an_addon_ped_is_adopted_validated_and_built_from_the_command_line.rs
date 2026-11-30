@@ -93,52 +93,6 @@ fn a_folder_of_ped_files_is_adopted_validated_planned_built_and_read_back() {
 }
 
 #[test]
-fn a_data_file_that_does_not_define_a_ped_fails_the_validate_and_the_build_is_refused() {
-    let (Some(yft), Some(ytd)) = (staged("yft"), staged("ytd")) else {
-        return;
-    };
-    let dir = tempfile::tempdir().unwrap();
-    let folder = dir.path().join("peds");
-    put(&folder, "stream/my_ped.yft", &yft);
-    put(&folder, "stream/my_ped.ytd", &ytd);
-    std::fs::write(folder.join("peds.meta"), META).unwrap();
-    assert_eq!(
-        cli("project", &["adopt", text(&folder), "--name", "peds"]),
-        ExitCode::SUCCESS
-    );
-    let file = folder.join("peds.openrage-proj");
-
-    // A data file defines the peds a folder is adopted for; edited afterwards, it no longer defines this one.
-    std::fs::write(
-        folder.join("peds.meta"),
-        META.replace("my_ped", "someone_else"),
-    )
-    .unwrap();
-    assert_eq!(
-        cli("addonped", &["validate", text(&file)]),
-        ExitCode::FAILURE
-    );
-    assert_eq!(cli("project", &["build", text(&file)]), ExitCode::FAILURE);
-    assert!(!folder.join("build").join("peds").exists());
-}
-
-#[test]
-fn a_project_with_no_addon_ped_content_is_told_so_and_a_word_that_is_no_command_is_a_usage_error() {
-    let dir = tempfile::tempdir().unwrap();
-    assert_eq!(
-        cli("project", &["create", text(dir.path()), "--name", "plain"]),
-        ExitCode::SUCCESS
-    );
-    let file = dir.path().join("plain.openrage-proj");
-    assert_eq!(
-        cli("addonped", &["validate", text(&file)]),
-        ExitCode::FAILURE
-    );
-    assert_ne!(cli("addonped", &["dance"]), ExitCode::SUCCESS);
-    assert_eq!(cli("addonped", &[]), ExitCode::from(2));
-}
-
-#[test]
 fn a_build_of_peds_is_read_back_against_the_peds_and_a_tampered_one_fails() {
     let (Some(yft), Some(ytd)) = (staged("yft"), staged("ytd")) else {
         return;

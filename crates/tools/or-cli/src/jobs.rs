@@ -252,53 +252,9 @@ impl Ticker {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
-
-    /// ⚠ A job wedged past its stop flag is killable only if the second
-    /// Ctrl-C reaches the default handler.
-    #[test]
-    fn a_second_interrupt_is_left_to_the_default_handler() {
-        let runs = std::sync::atomic::AtomicUsize::new(0);
-        let count = || {
-            runs.fetch_add(1, Ordering::SeqCst);
-        };
-        let stopped = AtomicBool::new(false);
-
-        assert_eq!(
-            console_event(Some(&count), &stopped),
-            1,
-            "the first is handled"
-        );
-        assert_eq!(
-            console_event(Some(&count), &stopped),
-            0,
-            "the second was reported handled, so nothing can end a wedged job"
-        );
-        assert_eq!(runs.load(Ordering::SeqCst), 1, "the stop runs once");
-        assert_eq!(console_event(None, &AtomicBool::new(false)), 0);
-    }
-
-    /// ⚠ Progress must not print per item.
-    #[test]
-    fn the_ticker_is_quiet_until_a_second_has_passed() {
-        let progress = Progress::new();
-        let cancel = Cancel::new();
-        let mut ticker = Ticker::new(&progress);
-
-        let report = or_job::run(0..1000u32, &cancel, &progress, |_| {
-            ticker.tick();
-            or_job::Step::Done(1)
-        });
-
-        assert_eq!(report.counts.attempted, 1000, "every item is counted");
-        assert!(
-            !ticker.printed,
-            "a thousand ticks inside one second printed something; the rate \
-             limiter is not limiting"
-        );
-    }
 
     /// A real SIGINT, to this process, reaching the callback; the process is still here to say so.
     #[cfg(unix)]

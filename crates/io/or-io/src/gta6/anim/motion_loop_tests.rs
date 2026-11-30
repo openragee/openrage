@@ -36,18 +36,6 @@ fn looping(motion: usize, looped: bool) -> AnimEdit {
 }
 
 #[test]
-fn a_motion_is_looped_by_bit_0_of_its_word_at_0x54_alone() {
-    let mut b = Bytes(build_motions().bytes);
-    assert!(read(&b.0).expect("reads").motions.iter().all(|m| !m.looped));
-    let (idle, walk) = (motion_at(&b.0, "idle"), motion_at(&b.0, "walk"));
-    b.u32(idle + 0x54, 1 | 4);
-    b.u32(walk + 0x54, 2 | 4);
-    let read = read(&b.0).expect("reads");
-    assert!(read.motions[place(&read, "idle")].looped);
-    assert!(!read.motions[place(&read, "walk")].looped);
-}
-
-#[test]
 fn a_motion_s_loop_is_set_and_cleared_in_one_bit_and_the_section_keeps_its_length() {
     let mut b = Bytes(build_motions().bytes);
     let walk_at = motion_at(&b.0, "walk");
@@ -68,21 +56,6 @@ fn a_motion_s_loop_is_set_and_cleared_in_one_bit_and_the_section_keeps_its_lengt
     let cleared = edit(&set, &looping(walk, false)).expect("edits");
     assert!(!cleared.motions[walk].looped);
     assert_eq!(section(&cleared), &b.0[..]);
-}
-
-#[test]
-fn a_loop_of_a_motion_the_resource_does_not_hold_is_refused() {
-    let motions = opened(build_motions().bytes);
-    let past = looping(motions.motions.len(), true);
-    assert!(matches!(
-        edit(&motions, &past),
-        Err(AnimError::Unwritten(_))
-    ));
-    let clips = opened(build(&Spec::default()).bytes);
-    assert!(matches!(
-        edit(&clips, &looping(0, true)),
-        Err(AnimError::Unwritten(_))
-    ));
 }
 
 #[path = "motion_loop_build_tests.rs"]

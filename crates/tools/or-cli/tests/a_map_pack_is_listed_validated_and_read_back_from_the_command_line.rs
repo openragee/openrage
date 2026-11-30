@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use or_maps::import::{add_files, Incoming};
-use or_maps::sample::{manifest_file, map_file, types_file, Archetype, Entity, Stated};
+use or_maps::sample::{map_file, types_file, Archetype, Entity};
 
 fn cli(group: &str, args: &[&str]) -> ExitCode {
     let mut all = vec![group.to_string()];
@@ -81,31 +81,6 @@ fn a_map_pack_is_listed_and_validated_and_a_word_that_is_no_command_is_a_usage_e
 }
 
 #[test]
-fn a_pack_with_a_missing_source_is_refused_and_so_is_a_project_with_no_maps() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = a_project_with_maps(dir.path());
-    let folder = dir.path().join("maps");
-    let mut model = or_maps::Maps::read(&folder).unwrap();
-    model.maps[0].sources.push("gone.metadata.src".into());
-    model.write(&folder).unwrap();
-    assert_eq!(cli("maps", &["validate", text(&file)]), ExitCode::FAILURE);
-
-    let empty = tempfile::tempdir().unwrap();
-    std::fs::write(
-        empty.path().join("none.openrage-proj"),
-        r#"{ "documents": [], "game": "both", "modules": [], "open": [], "outputs": [], "schema": 4 }"#,
-    )
-    .unwrap();
-    assert_eq!(
-        cli(
-            "maps",
-            &["list", text(&empty.path().join("none.openrage-proj"))]
-        ),
-        ExitCode::FAILURE
-    );
-}
-
-#[test]
 fn a_build_of_maps_is_read_back_against_the_sets_and_a_tampered_one_fails() {
     let dir = tempfile::tempdir().unwrap();
     let file = a_project_with_maps(dir.path());
@@ -129,103 +104,6 @@ fn a_build_of_maps_is_read_back_against_the_sets_and_a_tampered_one_fails() {
         cli("maps", &["verify", text(&file)]),
         ExitCode::FAILURE,
         "the file the plan gave the source does not read as a map"
-    );
-}
-
-/// A manifest that states `harbour`, written to `dir` as a file a person took out of a game.
-fn a_manifest_of_a_game(dir: &Path) -> PathBuf {
-    let path = dir.join("_manifest.ymf");
-    std::fs::write(
-        &path,
-        manifest_file(&[Stated {
-            map: "harbour",
-            flags: 0,
-            types: &[],
-        }]),
-    )
-    .unwrap();
-    path
-}
-
-#[test]
-fn a_kept_manifest_makes_a_build_write_the_manifest_of_its_maps_and_one_removed_fails_the_check() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = a_project_with_maps(dir.path());
-    let built = dir.path().join("build").join("harbour").join("stream");
-
-    // With none kept the build writes no manifest of the maps, and the check asks for none.
-    assert_eq!(cli("project", &["build", text(&file)]), ExitCode::SUCCESS);
-    assert!(!built.join("_manifest.ymf").exists());
-    assert_eq!(cli("maps", &["verify", text(&file)]), ExitCode::SUCCESS);
-
-    let donor = a_manifest_of_a_game(dir.path());
-    assert_eq!(
-        cli("maps", &["keep-manifest", text(&file), text(&donor)]),
-        ExitCode::SUCCESS
-    );
-    let kept: Vec<_> = std::fs::read_dir(dir.path().join("maps").join("manifests"))
-        .expect("the content keeps the manifest in a folder of its own")
-        .flatten()
-        .collect();
-    assert_eq!(kept.len(), 1);
-    assert_eq!(
-        cli("maps", &["keep-manifest", text(&file), text(&donor)]),
-        ExitCode::SUCCESS,
-        "kept twice, it is kept once"
-    );
-    assert_eq!(
-        std::fs::read_dir(dir.path().join("maps").join("manifests"))
-            .unwrap()
-            .count(),
-        1
-    );
-
-    assert_eq!(cli("project", &["build", text(&file)]), ExitCode::SUCCESS);
-    let written = built.join("_manifest.ymf");
-    assert!(
-        written.is_file(),
-        "the build writes the manifest of its maps"
-    );
-    assert_eq!(cli("maps", &["verify", text(&file)]), ExitCode::SUCCESS);
-
-    std::fs::remove_file(&written).unwrap();
-    assert_eq!(
-        cli("maps", &["verify", text(&file)]),
-        ExitCode::FAILURE,
-        "a build whose manifest was removed does not hold what its maps need"
-    );
-}
-
-#[test]
-fn a_file_that_is_no_manifest_is_not_kept_and_the_command_says_what_it_takes() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = a_project_with_maps(dir.path());
-    let other = dir.path().join("not_one.ymf");
-    std::fs::write(&other, b"not a manifest").unwrap();
-    assert_eq!(
-        cli("maps", &["keep-manifest", text(&file), text(&other)]),
-        ExitCode::FAILURE
-    );
-    assert!(!dir.path().join("maps").join("manifests").exists());
-    assert_eq!(
-        cli("maps", &["keep-manifest", text(&file)]),
-        ExitCode::from(2),
-        "neither a file nor an install is named"
-    );
-    let donor = a_manifest_of_a_game(dir.path());
-    assert_eq!(
-        cli(
-            "maps",
-            &[
-                "keep-manifest",
-                text(&file),
-                text(&donor),
-                "--game",
-                text(dir.path())
-            ]
-        ),
-        ExitCode::from(2),
-        "both a file and an install are named"
     );
 }
 

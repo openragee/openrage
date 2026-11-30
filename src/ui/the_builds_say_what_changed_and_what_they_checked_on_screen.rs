@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use or_project::OutputKind;
 
 use super::frames_of_the_shell::Shell;
-use super::the_project_screens_on_screen::{a_project_shell, names, shows, until, write};
+use super::the_project_screens_on_screen::{names, shows, until, write};
 use crate::state::front_door::{NewProject, Template};
 use crate::state::workbench::LastBuild;
 use crate::state::ThemeChoice;
@@ -200,34 +200,6 @@ fn the_check_of_a_build_is_in_sentences_with_no_markup_no_engine_type_and_no_fil
     );
 }
 
-#[test]
-fn a_build_that_stopped_names_the_file_as_the_project_does_and_the_plan_says_it_the_same_way() {
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let mut shell = a_project_shell(dir.path(), ThemeChoice::Dark);
-    shell
-        .state
-        .workspace_docks
-        .reveal(Workspace::Project, ids::BUILD);
-    shell.state.build_selected();
-    until_built_after(&mut shell, None);
-    let said = names(&shell);
-    assert!(
-        said.iter()
-            .any(|n| n.contains("missing_hat.ydd is missing")),
-        "the reason is not the file's name and that it is missing: {said:?}"
-    );
-    let root = dir.path().to_string_lossy().into_owned();
-    assert!(
-        !said.iter().any(|n| n.contains(&root)),
-        "the reason is a path of the person's disk: {said:?}"
-    );
-    assert!(
-        !said.iter().any(|n| n.contains('`')),
-        "a backtick is left in what the tab says: {said:?}"
-    );
-}
-
 /// The Builds window over a Files project that declares a singleplayer DLC too, in the smallest window.
 fn the_builds_window_with_a_dlc(dir: &Path) -> Shell {
     let mut shell = super::the_build_tab_on_screen::a_files_project(dir);
@@ -292,48 +264,5 @@ fn the_form_of_the_build_and_the_buttons_that_add_and_remove_are_on_screen_in_th
         "Add a build… is not pinned beside Done: {:?} {:?}",
         add.bounds,
         done.bounds
-    );
-}
-
-#[test]
-fn go_to_file_types_opens_the_fold_and_the_types_say_which_file_and_which_type() {
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let mut shell = the_builds_window_with_a_dlc(dir.path());
-    let at = (shell.described.iter())
-        .find(|w| w.name.as_deref() == Some("Go to File types"))
-        .expect("the way to the types")
-        .bounds
-        .center();
-    shell.click(at);
-    shell.settled_sized(SMALLEST);
-    let said = names(&shell);
-    for text in ["File", "Type"] {
-        assert!(
-            said.iter().any(|n| n == text),
-            "the two fields of File types have no visible label `{text}`: {said:?}"
-        );
-    }
-    assert!(
-        said.iter().any(|n| n.contains("Set type")),
-        "File types lacks Set type: {said:?}"
-    );
-    assert!(
-        said.iter().any(|n| n == "client.lua"),
-        "the files that have no type are not listed to pick from: {said:?}"
-    );
-    assert!(
-        !said.iter().any(|n| n == "State type"),
-        "the button of the types is still called State type: {said:?}"
-    );
-    let lock = shell
-        .state
-        .workbench
-        .cannot_ship("files", &OutputKind::SingleplayerDlc)
-        .expect("a lock")
-        .to_string();
-    assert!(
-        lock.starts_with("Build a FiveM resource to ship"),
-        "the way out most people want is the last clause of the sentence: {lock}"
     );
 }

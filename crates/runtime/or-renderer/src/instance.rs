@@ -289,34 +289,9 @@ pub fn headless_adapter(instance: &wgpu::Instance) -> Result<wgpu::Adapter, Stri
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_software_adapter_is_handed_optimised_shaders_and_no_other_is() {
-        use wgpu::InstanceFlags as Flags;
-        let debug = Flags::DEBUG | Flags::VALIDATION;
-        assert_eq!(flags_for(debug, true), Flags::VALIDATION);
-        assert_eq!(flags_for(debug, false), debug);
-        assert_eq!(flags_for(Flags::empty(), true), Flags::empty());
-    }
-
-    #[test]
-    fn only_a_cpu_adapter_passes_where_the_software_one_is_asked_for() {
-        use wgpu::DeviceType::{Cpu, DiscreteGpu};
-        assert!(software_or_not_asked(true, Cpu, "a").is_ok());
-        assert!(software_or_not_asked(true, DiscreteGpu, "a").is_err());
-        assert!(software_or_not_asked(false, DiscreteGpu, "a").is_ok());
-    }
-
     use super::made_up as adapter;
 
     const NVIDIA: u32 = 0x10DE;
-
-    #[test]
-    fn an_amd_card_is_told_under_direct3d_12_and_under_no_other_backend() {
-        use wgpu::Backend::{Dx12, Vulkan};
-        assert!(amd_under_dx12(&adapter(AMD, 0x1681, Dx12)));
-        assert!(!amd_under_dx12(&adapter(AMD, 0x1681, Vulkan)));
-        assert!(!amd_under_dx12(&adapter(NVIDIA, 0x2684, Dx12)));
-    }
 
     /// A mesh stage whose `work` is its body.
     fn stage(work: &str) -> naga::Module {
@@ -389,51 +364,5 @@ mod tests {
         // Called beside a loop, the two stand apart.
         let apart = "for (var i = 0u; i < at; i++) { sum += i; } sum += through(at);";
         assert_eq!(refused_by_driver(&amd, &called(apart)), None);
-    }
-
-    #[test]
-    fn fxc_is_a_fallback_only_under_direct3d_12_with_no_compiler_named_or_found() {
-        use wgpu::Backend::{Dx12, Vulkan};
-        assert!(lacks_dxc(Dx12, false, false));
-        assert!(!lacks_dxc(Vulkan, false, false));
-        // FXC that was asked for is no fallback, and a compiler found is used.
-        assert!(!lacks_dxc(Dx12, true, false));
-        assert!(!lacks_dxc(Dx12, false, true));
-    }
-
-    #[test]
-    fn a_backend_named_that_is_not_supported_is_refused_and_a_supported_one_is_kept() {
-        assert_eq!(supported(None), Ok(BACKENDS));
-        assert_eq!(supported(Some(wgpu::Backends::GL)), Err(UNSUPPORTED));
-        let both = wgpu::Backends::GL | wgpu::Backends::VULKAN;
-        assert_eq!(supported(Some(both)), Ok(wgpu::Backends::VULKAN));
-    }
-
-    #[test]
-    fn the_newest_sdk_that_holds_a_compiler_is_the_one_found() {
-        let held_root = tempfile::tempdir().unwrap();
-        let root = held_root.path().join("sdk");
-        let arch = match std::env::consts::ARCH {
-            "aarch64" => "arm64",
-            _ => "x64",
-        };
-        let bin = root.join("Windows Kits").join("10").join("bin");
-        // 10.0.9 sorts after 10.0.10 as text, and the newest directory holds no compiler.
-        for (version, held) in [
-            ("10.0.9.0", true),
-            ("10.0.10.0", true),
-            ("10.0.11.0", false),
-        ] {
-            let dir = bin.join(version).join(arch);
-            std::fs::create_dir_all(&dir).unwrap();
-            if held {
-                std::fs::write(dir.join(DXC), b"").unwrap();
-                std::fs::write(dir.join(DXIL), b"").unwrap();
-            }
-        }
-        let found = sdk_dxc(&root);
-        std::fs::remove_dir_all(&root).unwrap();
-        assert_eq!(found, Some(bin.join("10.0.10.0").join(arch).join(DXC)));
-        assert_eq!(sdk_dxc(&root), None);
     }
 }

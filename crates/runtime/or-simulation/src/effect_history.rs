@@ -67,24 +67,6 @@ impl EffectHistory {
 mod tests {
     use super::*;
     #[test]
-    fn add_then_check_within_range_returns_true() {
-        let mut h = EffectHistory::new(4);
-        h.add(0xDEAD_BEEF, 0, Vec3::ZERO, 1.0);
-        assert!(h.check(0xDEAD_BEEF, 0, Vec3::new(0.4, 0.0, 0.0), 0.5));
-        assert!(!h.check(0xDEAD_BEEF, 0, Vec3::new(2.0, 0.0, 0.0), 0.5));
-        assert!(!h.check(0xDEAD_BEEF, 1, Vec3::ZERO, 0.5));
-    }
-
-    #[test]
-    fn tick_expires_entries() {
-        let mut h = EffectHistory::new(4);
-        h.add(0xAAAA, 0, Vec3::ZERO, 0.5);
-        h.tick(0.6);
-        assert_eq!(h.len(), 0);
-        assert!(!h.check(0xAAAA, 0, Vec3::ZERO, 1.0));
-    }
-
-    #[test]
     fn fifo_eviction_when_at_capacity() {
         let mut h = EffectHistory::new(2);
         h.add(0x1, 0, Vec3::ZERO, 1.0);

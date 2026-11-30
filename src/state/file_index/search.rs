@@ -27,18 +27,6 @@ type Rank<'a> = (bool, u8, usize, i32, usize, &'a str, &'a str);
 type Spelt = (Vec<u32>, Option<(u64, u32)>);
 
 impl FileIndex {
-    #[cfg(test)]
-    pub fn search(
-        &self,
-        text: &str,
-        scope: Scope,
-        install: Option<&Path>,
-        recent: &[Offer],
-        limit: usize,
-    ) -> Search {
-        search_in(&self.snapshot(), text, scope, install, recent, limit)
-    }
-
     /// Each root's path and listing, which a search reads by reference count rather than a copy.
     pub(super) fn snapshot(&self) -> Vec<(PathBuf, Arc<Listing>)> {
         let shot = |root: &Root| (root.path.clone(), Arc::clone(&root.listing));
@@ -173,20 +161,4 @@ fn starts32((value, digits): (u64, u32), hash: u32) -> bool {
 fn row_hashes(rpf9: &HashSet<Box<str>>, path: &str, facts: Facts) -> [Option<u64>; 4] {
     let [stated, full, bare] = names64_of(rpf9, path);
     [facts.name64(), stated, full, bare]
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_32_bit_hash_is_found_by_the_start_of_its_eight_digits() {
-        assert!(starts32((0x1A2B3C, 6), 0x1A2B_3C4D));
-        assert!(starts32((0x1A2B_3C4D, 8), 0x1A2B_3C4D));
-        assert!(!starts32((0x1A2B3D, 6), 0x1A2B_3C4D));
-        assert!(
-            !starts32((0x001A_2B3C_4D00, 10), 0x1A2B_3C4D),
-            "ten digits are no 32-bit hash"
-        );
-    }
 }

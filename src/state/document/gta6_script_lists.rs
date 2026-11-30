@@ -45,16 +45,6 @@ const CANDIDATES: &str = "candidate";
 // ⚠ A label is a guess at a native's name, and a natives list in form: read as one it would name natives.
 const LABELS: &str = "labels";
 
-/// The lists of the folder `dir`, in the order of their names, those whose every row proves itself first: each file is a names list where it reads as one, else a natives list.
-// ⚠ The same files are names lists here and on the command line, which reads this folder too. The
-// natives list in use is the one naming most of the hashes the names lists give handlers'
-// addresses: a compiled program states an address, so with no such hash no natives list names anything.
-// ponytail: read again for every script opened; cache them if opening scripts in bulk shows the cost.
-#[cfg(test)]
-pub fn supplied(dir: Option<&Path>) -> Supplied {
-    supplied_over(None, dir)
-}
-
 /// The lists of the folder `shipped` a package ships, then of the folder `dir`, as the one rule reads them, a file of `dir` in place of a shipped one of its name.
 pub fn supplied_over(shipped: Option<&Path>, dir: Option<&Path>) -> Supplied {
     let mut out = Supplied::default();

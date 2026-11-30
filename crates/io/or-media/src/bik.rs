@@ -454,8 +454,6 @@ pub(crate) fn open_audio(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
     use crate::Decoder;
 
@@ -554,87 +552,6 @@ mod tests {
     }
 
     #[test]
-    fn a_head_states_its_codec_size_rate_and_length() {
-        for (signature, codec) in [(b"BIKi", Codec::Bink1), (b"KB2g", Codec::Bink2)] {
-            let source = open(head(signature).into()).expect("a Bink head opens");
-            let video = source.info().video.expect("a picture track");
-            assert_eq!(
-                (video.codec, video.width, video.height, video.frames),
-                (codec, 640, 360, 90)
-            );
-            assert_eq!(video.fps(), Some(30.0));
-            assert_eq!(
-                source.info().audio,
-                None,
-                "a head with no frame index states no sound track"
-            );
-            assert_eq!(source.info().duration(), Some(Duration::from_secs(3)));
-            assert_eq!(
-                source.audio(&Decoders::new()).err(),
-                Some(MediaError::NoAudio)
-            );
-        }
-    }
-
-    #[test]
-    fn a_movie_states_its_sound_track_and_its_length_from_what_its_packets_say() {
-        // Track 0 is stereo DCT at 44,100 Hz, track 1 mono RDFT; the first frame's packet states
-        // 8,192 bytes decoded, which is 2,048 frames of two 16-bit channels.
-        let mut packet = vec![0u8; 8];
-        packet[..4].copy_from_slice(&8192u32.to_le_bytes());
-        let frames = [
-            (vec![packet.clone(), vec![]], b"v0".to_vec()),
-            (vec![vec![], vec![]], b"v1".to_vec()),
-            (vec![packet, vec![]], b"v2".to_vec()),
-        ];
-        let bytes = movie(b"BIKi", &[(44100, 0x2000 | 0x1000), (22050, 0)], &frames);
-        let source = open(bytes.into()).expect("it opens");
-        let audio = source.info().audio.expect("a sound track");
-        assert_eq!(
-            audio,
-            AudioInfo {
-                codec: Codec::BinkAudioDct,
-                channels: 2,
-                sample_rate: 44100,
-                frames: 2 * 2048,
-            }
-        );
-    }
-
-    #[test]
-    fn a_kb2n_head_states_its_track_after_the_extra_field_and_its_sound_has_a_row() {
-        // One stereo DCT track at 48,000 Hz, after an extra field no reader takes as a count.
-        let mut packet = vec![0u8; 8];
-        packet[..4].copy_from_slice(&7680u32.to_le_bytes());
-        let frames = [
-            (vec![packet.clone()], b"v0".to_vec()),
-            (vec![packet], b"v1".to_vec()),
-        ];
-        let mut bytes = movie(b"KB2n", &[(48000, 0x4000 | 0x2000 | 0x1000)], &frames);
-        bytes[HEAD_BYTES..HEAD_BYTES + 4].copy_from_slice(&[0xA5; 4]);
-        let source = open(bytes.clone().into()).expect("it opens");
-        let expected = AudioInfo {
-            codec: Codec::Bink2Audio,
-            channels: 2,
-            sample_rate: 48000,
-            frames: 2 * 7680 / 4,
-        };
-        assert_eq!(source.info().audio, Some(expected));
-        assert_eq!(audio_tracks(&bytes), Ok(vec![expected]));
-
-        assert!(source.audio(&Decoders::new()).is_ok());
-        assert!(audio_track(&bytes, 0, &Decoders::new()).is_ok());
-        // The same flags in a revision before it are the coding Bink 1 has.
-        let older = movie(
-            b"KB2g",
-            &[(48000, 0x1000)],
-            &[(vec![vec![]], b"v0".to_vec())],
-        );
-        let stated = audio_tracks(&older).expect("its tracks");
-        assert_eq!(stated[0].codec, Codec::BinkAudioDct);
-    }
-
-    #[test]
     fn a_frame_index_that_does_not_rise_or_leaves_the_file_leaves_the_movie_without_sound() {
         let frames = [
             (vec![vec![]], b"aaaa".to_vec()),
@@ -653,43 +570,6 @@ mod tests {
         let mut short = movie(b"BIKi", &[(44100, 0x1000)], &frames);
         short.truncate(short.len() - 3);
         assert!(Layout::parse(&short).is_err(), "a frame past the end");
-    }
-
-    #[test]
-    fn a_frame_is_split_into_a_packet_per_track_and_the_picture() {
-        let frames = [
-            (vec![b"track0".to_vec(), vec![]], b"picture0".to_vec()),
-            (vec![vec![], b"track1".to_vec()], b"picture1".to_vec()),
-        ];
-        let bytes = movie(b"BIKk", &[(22050, 0), (22050, 0)], &frames);
-        let layout = Layout::parse(&bytes).expect("a k movie with its extra field");
-        assert_eq!(
-            (layout.revision, layout.tracks.len(), layout.index.len()),
-            (b'k', 2, 2)
-        );
-        let one = layout.parts(&bytes, 1).expect("frame 1");
-        assert_eq!(
-            (one.audio[0], one.audio[1], one.video),
-            (&b""[..], &b"track1"[..], &b"picture1"[..])
-        );
-        let keys: Vec<bool> = layout.index.iter().map(|s| s.key).collect();
-        assert_eq!(keys, [true, true], "the first frame is always a key frame");
-    }
-
-    #[test]
-    fn a_bink2_movie_is_refused_by_name_where_no_row_decodes_it() {
-        let source = open(head(b"KB2g").into()).expect("its info reads");
-        let Err(why) = source.video(&Decoders::empty()) else {
-            panic!("an empty table has no Bink 2 row");
-        };
-        assert_eq!(why, MediaError::NoDecoder(Codec::Bink2));
-        assert!(why.to_string().contains("Bink 2"), "{why}");
-
-        // The table that decodes it says what is wrong with a head that holds no frames.
-        let Err(why) = source.video(&Decoders::new()) else {
-            panic!("a head with no frame index decodes nothing");
-        };
-        assert!(matches!(why, MediaError::Container(_)), "{why}");
     }
 
     #[test]

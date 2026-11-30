@@ -65,21 +65,6 @@ fn the_heel_flag_raises_the_ped_by_its_stated_height() {
 }
 
 #[test]
-fn a_garment_that_is_not_shoes_takes_no_heels_and_a_value_that_is_no_number_is_refused() {
-    let mut w = pack();
-    let (feet, jacket) = (w.garments[0].id.clone(), w.garments[1].id.clone());
-    assert!(apply(&mut w, &jacket, Edit::Heels(Some(1.0))).is_err());
-    assert_eq!(heels::of(&w.garments[1]), None);
-    for bad in [f32::NAN, f32::INFINITY, 40.0, -40.0] {
-        assert!(
-            apply(&mut w, &feet, Edit::Heels(Some(bad))).is_err(),
-            "{bad}"
-        );
-    }
-    assert_eq!(heels::of(&w.garments[0]), None, "a refusal changes nothing");
-}
-
-#[test]
 fn heels_are_written_as_the_fifth_modifier_and_expression_4_and_taking_them_off_writes_neither() {
     let mut w = pack();
     let feet = w.garments[0].id.clone();

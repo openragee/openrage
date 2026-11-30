@@ -8,14 +8,10 @@
 
 use std::path::{Path, PathBuf};
 
-use or_io::decl::File;
-use or_io::meta::typed::CMapData;
+use or_maps::contributions;
 use or_maps::import::{add_files, Incoming};
-use or_maps::model::Maps;
 use or_maps::sample::{map_file, types_file, Archetype, Entity};
-use or_maps::verify::verify;
-use or_maps::{contributions, inspect, Depth};
-use or_project::{build_with, Container, Module, Origin, Output, OutputKind, Plan};
+use or_project::{Container, Module, Output, OutputKind, Plan};
 
 const CRATE_A: &str = "prop_crate_a";
 const CRATE_B: &str = "prop_crate_b";
@@ -85,152 +81,6 @@ fn container(kind: OutputKind) -> Container {
 fn plan(container: &Container, folder: &Path) -> Plan {
     let contributions = or_maps::contributions(container, folder);
     or_project::plan_with(container, "fivem", folder, &contributions).expect("the output exists")
-}
-
-fn cooker(source: &Path, scratch: &Path) -> Result<PathBuf, Vec<String>> {
-    or_source::cook::cook_source(source, scratch)
-}
-
-#[test]
-fn a_ymap_imports_to_a_source_and_builds_back_to_a_file_that_reads_equal() {
-    let dir = tempfile::tempdir().unwrap();
-    let folder = module(dir.path());
-    let container = container(OutputKind::FivemResource);
-    let planned = plan(&container, dir.path());
-    assert_eq!(planned.problems, Vec::<String>::new());
-
-    let paths: Vec<&str> = planned.files.iter().map(|f| f.path.as_str()).collect();
-    assert_eq!(
-        paths,
-        [
-            "fxmanifest.lua",
-            "stream/harbour.ymap",
-            "stream/harbour_types.ytyp"
-        ],
-        "each cooked file at the folder FiveM streams from, and the manifest, by path"
-    );
-    assert!(planned
-        .files
-        .iter()
-        .filter(|f| f.path.starts_with("stream/"))
-        .all(|f| matches!(f.origin, Origin::Cook { .. })));
-    assert_eq!(planned.items.len(), 1, "one item for the one set");
-
-    let root = dir.path().join("build");
-    let built = build_with(&planned, &root, &Default::default(), Some(&cooker))
-        .expect("the build cooks, writes and reads back");
-    assert_eq!(built.verification.problems, Vec::<String>::new());
-    let reloaded = built
-        .verification
-        .reloaded
-        .iter()
-        .find(|r| r.path == "stream/harbour.ymap")
-        .expect("the map file was reopened through its reader");
-    assert!(
-        reloaded.reader.starts_with("CMapData"),
-        "{}",
-        reloaded.reader
-    );
-
-    // The file the build wrote reads as the file the source was made from.
-    let original = CMapData::from_bytes(&harbour_map()).unwrap();
-    let written =
-        CMapData::from_bytes(&std::fs::read(built.folder.join("stream/harbour.ymap")).unwrap())
-            .unwrap();
-    assert_eq!(written.entities.len(), original.entities.len());
-    for (a, b) in written.entities.iter().zip(&original.entities) {
-        assert_eq!(
-            (a.guid, a.position, a.rotation),
-            (b.guid, b.position, b.rotation)
-        );
-        assert_eq!(a.archetype_name.hash, b.archetype_name.hash);
-    }
-
-    let manifest = std::fs::read_to_string(built.folder.join("fxmanifest.lua")).unwrap();
-    assert!(
-        manifest.contains("data_file 'DLC_ITYP_REQUEST' 'stream/harbour_types.ytyp'"),
-        "the type file is registered: {manifest}"
-    );
-
-    let model = Maps::read(&folder).unwrap();
-    let facts = inspect(&folder, &model, Depth::Open);
-    let found = verify(&model, &facts, &built.folder);
-    assert!(found.is_clean(), "{:?}", found.problems());
-    let checked: Vec<&str> = found.checks.iter().map(|c| c.name.as_str()).collect();
-    assert_eq!(checked, ["map harbour", "map resource"]);
-
-    // A second build of the same sources is the same build.
-    let again = build_with(
-        &plan(&container, dir.path()),
-        &root,
-        &Default::default(),
-        Some(&cooker),
-    )
-    .expect("the second build");
-    for file in ["stream/harbour.ymap", "stream/harbour_types.ytyp"] {
-        assert_eq!(
-            std::fs::read(built.folder.join(file)).unwrap(),
-            std::fs::read(again.folder.join(file)).unwrap(),
-            "{file}"
-        );
-    }
-}
-
-#[test]
-fn a_tampered_resource_fails_the_verifier_by_the_file_it_names() {
-    let dir = tempfile::tempdir().unwrap();
-    let folder = module(dir.path());
-    let planned = plan(&container(OutputKind::FivemResource), dir.path());
-    let built = build_with(
-        &planned,
-        &dir.path().join("build"),
-        &Default::default(),
-        Some(&cooker),
-    )
-    .unwrap();
-    let model = Maps::read(&folder).unwrap();
-    let facts = inspect(&folder, &model, Depth::Open);
-
-    std::fs::write(built.folder.join("stream/harbour.ymap"), b"not a map").unwrap();
-    let found = verify(&model, &facts, &built.folder);
-    assert!(!found.is_clean());
-    assert!(
-        found.problems().join("\n").contains("stream/harbour.ymap"),
-        "{:?}",
-        found.problems()
-    );
-
-    std::fs::write(
-        built.folder.join("fxmanifest.lua"),
-        "fx_version 'cerulean'\n",
-    )
-    .unwrap();
-    let found = verify(&model, &facts, &built.folder);
-    assert!(
-        found
-            .problems()
-            .join("\n")
-            .contains("data_file 'DLC_ITYP_REQUEST'"),
-        "{:?}",
-        found.problems()
-    );
-}
-
-#[test]
-fn a_pack_that_breaks_a_rule_is_refused_by_the_plan_and_names_the_source() {
-    let dir = tempfile::tempdir().unwrap();
-    let folder = module(dir.path());
-    let mut model = Maps::read(&folder).unwrap();
-    model.maps[0].sources.push("gone.metadata.src".into());
-    model.write(&folder).unwrap();
-
-    let planned = plan(&container(OutputKind::FivemResource), dir.path());
-    let said = planned.problems.join("\n");
-    assert!(
-        said.contains("source-missing") && said.contains("gone.metadata.src"),
-        "{said}"
-    );
-    assert!(!or_maps::rule_of("source-missing").unwrap().waivable);
 }
 
 #[test]

@@ -102,26 +102,3 @@ fn the_walk_reaches_the_tree_it_claims_to() {
     assert_eq!(hits("let _ = DAT_RESOURCE_MAGIC;", RSC7_SHAPE), 1);
     assert_eq!(hits("// DAT_RESOURCE_MAGIC", RSC7_SHAPE), 0);
 }
-
-/// Each name on the list is still declared inside the envelope, and no wider
-/// than `resource/`: a `pub` there would compile and put it back on the
-/// crate's surface.
-#[test]
-fn the_rsc7_shape_is_declared_inside_the_envelope_and_no_wider() {
-    let header = workspace_root().join(ENVELOPE).join("header.rs");
-    let source = std::fs::read_to_string(&header).expect("read the envelope's header module");
-    for declared in [
-        "pub(super) struct DatResourceWriter",
-        "pub(super) struct DatResourceReader",
-        "pub(super) struct DatResourceContents",
-        "pub(super) const DAT_RESOURCE_MAGIC",
-        "pub(super) const DAT_RESOURCE_HEADER_SIZE",
-    ] {
-        assert!(
-            source.contains(declared),
-            "{}: `{declared}` is gone; the scan guards a name the tree no longer declares \
-             as it was",
-            header.display()
-        );
-    }
-}

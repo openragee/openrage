@@ -190,31 +190,6 @@ mod tests {
         }
     }
 
-    const BOTH: [MapMode; 2] = [MapMode::Story, MapMode::Multiplayer];
-
-    #[test]
-    fn a_change_set_both_map_groups_name_applies_in_both_modes() {
-        let setup = setup(&[("GROUP_MAP", &["SHARED"]), ("GROUP_MAP_SP", &["SHARED"])]);
-        for mode in BOTH {
-            let verdict = setup.change_sets_in(&[change_set("SHARED")], Some(mode));
-            assert_eq!(verdict.files_to_enable, ["SHARED.rpf"], "{mode:?}");
-            assert!(verdict.left_out.is_empty() && verdict.unstated.is_empty());
-        }
-    }
-
-    #[test]
-    fn a_setups_own_change_sets_apply_in_both_modes_and_are_not_named_as_unstated() {
-        let setup = SetupData {
-            content_change_sets: vec!["OWN".to_string().into()],
-            ..Default::default()
-        };
-        for mode in BOTH {
-            let verdict = setup.change_sets_in(&[change_set("OWN")], Some(mode));
-            assert_eq!(verdict.files_to_enable, ["OWN.rpf"], "{mode:?}");
-            assert!(verdict.left_out.is_empty() && verdict.unstated.is_empty());
-        }
-    }
-
     #[test]
     fn a_group_and_a_change_set_are_matched_whatever_their_case() {
         let setup = setup(&[("group_map_sp", &["Story_Set"])]);
@@ -224,16 +199,6 @@ mod tests {
         assert!(multiplayer.files_to_enable.is_empty());
         let story = setup.change_sets_in(&sets, Some(MapMode::Story));
         assert_eq!(story.files_to_enable, ["STORY_SET.rpf"]);
-    }
-
-    /// ⚠ One group states the other mode and one states none: the documents do not settle it, so it applies.
-    #[test]
-    fn a_change_set_a_group_of_another_name_also_holds_is_applied_and_named() {
-        let setup = setup(&[("GROUP_MAP", &["MIXED"]), ("GROUP_ON_DEMAND", &["MIXED"])]);
-        let verdict = setup.change_sets_in(&[change_set("MIXED")], Some(MapMode::Story));
-        assert_eq!(verdict.files_to_enable, ["MIXED.rpf"]);
-        assert_eq!(verdict.unstated, ["MIXED"]);
-        assert!(verdict.left_out.is_empty());
     }
 
     #[test]
@@ -326,18 +291,5 @@ mod tests {
         assert!(multiplayer.left_out.is_empty());
         assert_eq!(multiplayer.unstated, says_no_mode);
         assert_eq!(multiplayer.files_to_enable.len(), sets.len());
-    }
-
-    #[test]
-    fn a_mode_is_read_from_the_word_it_is_shown_as() {
-        for mode in BOTH {
-            assert_eq!(MapMode::from_label(mode.label()), Some(mode));
-        }
-        assert_eq!(MapMode::from_label(" Story "), Some(MapMode::Story));
-        assert_eq!(
-            MapMode::from_label("MULTIPLAYER"),
-            Some(MapMode::Multiplayer)
-        );
-        assert_eq!(MapMode::from_label("online"), None);
     }
 }

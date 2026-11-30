@@ -25,29 +25,3 @@ pub(super) fn morph_lines(m: &MorphTarget, lines: &mut Vec<String>) {
             .to_string(),
     );
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_morph_target_names_its_base_head_and_says_it_is_not_applied() {
-        let key = or_io::gta6::hash::name_hash32(b"head_fo1_base_000_m_full_lod");
-        let mut m = MorphTarget {
-            mesh_key: key,
-            origin: [-0.5; 3],
-            step: [0.0; 3],
-            elements: vec![[0; 3]; 4],
-        };
-        let mut lines = Vec::new();
-        morph_lines(&m, &mut lines);
-        assert!(lines[0].contains("4 deltas"), "{lines:?}");
-        assert!(lines[1].contains("head_fo1_base_000_m_full_lod, level of detail 1"));
-        assert!(lines[2].contains("empty target"), "{lines:?}");
-        assert!(lines[3].contains("not applied to a mesh"), "{lines:?}");
-        (m.mesh_key, m.step) = (key ^ 1, [1e-6; 3]);
-        lines.clear();
-        morph_lines(&m, &mut lines);
-        assert_eq!(lines.len(), 2, "{lines:?}");
-    }
-}

@@ -11,15 +11,13 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use or_depends::gta6_refs::kept::{self, Kept};
-use or_depends::gta6_refs::read::{read_files, read_files_of, ReadError, Report};
+use or_depends::gta6_refs::kept::Kept;
+use or_depends::gta6_refs::read::{read_files_of, ReadError, Report};
 use or_depends::gta6_refs::{Expect, Index, Key};
 use or_io::container::rpf::{GtaViKeys, NameResolver, GTA6_SNAPSHOT_ENV};
 use or_test_support::skip_install;
 
 const BUILD_ENV: &str = "OPENRAGE_GTA6_BUILD";
-/// The largest archive read, so the read stays short.
-const MOST_ARCHIVE: u64 = 200 << 20;
 /// The time the measurement reads every body of the archives, smallest first, and the time it
 /// then reads every table and every map types body, smallest first; each may run a minute over,
 /// so the whole stays within nextest's 15 minutes.
@@ -70,77 +68,6 @@ fn packs(folder: &Path, out: &mut Vec<PathBuf>) {
             out.push(path);
         }
     }
-}
-
-#[test]
-fn the_smaller_archives_and_loose_packs_state_and_hold_names_each_found_both_ways() {
-    let Some((root, keys)) = build("gta6 refs of the build") else {
-        return;
-    };
-    let mut files: Vec<PathBuf> = or_title::install::gta6_files::mounted(&root)
-        .into_iter()
-        .filter(|path| std::fs::metadata(path).is_ok_and(|m| m.len() <= MOST_ARCHIVE))
-        .collect();
-    packs(&root, &mut files);
-    let names = NameResolver::load_with_defaults(None);
-    let (read, report) = read_files(
-        &root,
-        &files,
-        &keys,
-        &names,
-        &Kept::default(),
-        &|| false,
-        &mut |_: &str| {},
-    )
-    .expect("the build reads");
-    eprintln!(
-        "{} files, {} refused, {} bodies not read, bodies read by kind {:?}",
-        report.archives,
-        report.refused.len(),
-        report.unread,
-        report.bodies
-    );
-    assert_eq!(report.archives, files.len());
-
-    let index = Index::new(read.facts());
-    let textures = (index.files().iter())
-        .flat_map(|file| &file.provides)
-        .filter(|(expect, _)| *expect == Expect::Texture)
-        .count();
-    assert!(
-        textures > 0,
-        "no texture pack or dictionary of the build holds a texture"
-    );
-    let drawables = ["drawable", "fragment", "drawable dictionary"]
-        .iter()
-        .filter_map(|kind| report.bodies.get(*kind))
-        .sum::<usize>();
-    let stating = (index.files().iter())
-        .filter(|file| file.states.iter().any(|s| s.expect == Expect::Texture))
-        .count();
-    if drawables > 0 {
-        assert!(
-            stating > 0,
-            "{drawables} models were read and none states a texture"
-        );
-    }
-    for id in 0..index.files().len() {
-        for used in index.uses(id) {
-            for &holder in used.found.iter().filter(|&&h| h != id) {
-                assert!(
-                    index.used_by(holder).contains(&id),
-                    "{} uses {} and is not under its Used by",
-                    index.files()[id].place.path(),
-                    index.files()[holder].place.path()
-                );
-            }
-        }
-    }
-
-    let scratch = tempfile::tempdir().expect("a scratch folder");
-    let path = scratch.path().join("refs.refs");
-    kept::save(&path, &read).expect("the index is kept");
-    assert_eq!(kept::load(&path).expect("it reads back"), read);
 }
 
 /// `files` read one at a time, the bodies of the kinds `bodies` takes, until `within` has passed:

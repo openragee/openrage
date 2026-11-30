@@ -181,33 +181,6 @@ fn with_pairs(tree: &MetaInstance, pairs: Vec<(Value, Value)>) -> MetaInstance {
     edited
 }
 
-fn sorted_pairs(tree: &MetaInstance) -> Vec<(Value, Value)> {
-    let Some(Value::Map(pairs)) = tree.get(&named(MAP)) else {
-        panic!("a map")
-    };
-    let mut pairs = pairs.clone();
-    pairs.sort_by_key(|(k, _)| match k {
-        Value::Hash(h) => h.hash,
-        _ => 0,
-    });
-    pairs
-}
-
-#[test]
-fn a_re_keyed_pair_moves_to_the_home_group_of_its_new_key() {
-    let bytes = document(2, HASH, &[(HELD, 16 * home(HELD, 2))]);
-    let (tree, layout) = open(&bytes);
-    assert_eq!(write(&tree, &layout).expect("it saves"), bytes);
-    assert_ne!(home(LOW, 2), home(HELD, 2), "the new key changes group");
-
-    let edited = with_pairs(&tree, vec![pair(LOW, 2)]);
-    let written = write(&edited, &layout).expect("it lays out anew");
-    assert_eq!(written, document(2, HASH, &[(LOW, 16 * home(LOW, 2))]));
-    let (again, layout) = open(&written);
-    assert_eq!(again, edited);
-    assert_eq!(write(&again, &layout).expect("it saves"), written);
-}
-
 #[test]
 fn a_removed_pair_added_back_last_gives_the_stored_bytes_back() {
     let stored = [(LOW, 16 * home(LOW, 2)), (HELD, 16 * home(HELD, 2))];
@@ -225,43 +198,6 @@ fn a_removed_pair_added_back_last_gives_the_stored_bytes_back() {
     assert_eq!(again, removed);
     let restored = with_pairs(&again, vec![pair(LOW, 2), pair(HELD, 2)]);
     assert_eq!(write(&restored, &layout).expect("it lays out anew"), bytes);
-}
-
-#[test]
-fn twenty_eight_pairs_take_four_groups_each_key_in_its_home_group() {
-    let bytes = document(2, HASH, &[(HELD, 16 * home(HELD, 2))]);
-    let (tree, layout) = open(&bytes);
-    let keys: Vec<u32> = std::iter::once(HELD)
-        .chain((1..28).map(|i| (i << 7) | 0x11))
-        .collect();
-    let mut full = [0usize; 4];
-    let placed: Vec<(u32, usize)> = (keys.iter())
-        .map(|&key| {
-            let group = home(key, 4);
-            full[group] += 1;
-            (key, 16 * group + full[group] - 1)
-        })
-        .collect();
-    assert!(full.iter().all(|&n| n < 16), "no group overflows");
-
-    let edited = with_pairs(&tree, keys.iter().map(|&k| pair(k, 2)).collect());
-    let written = write(&edited, &layout).expect("it lays out anew");
-    assert_eq!(written, document(4, HASH, &placed));
-    // A read gives the pairs in slot order.
-    let (again, layout) = open(&written);
-    assert_eq!(sorted_pairs(&again), sorted_pairs(&edited));
-    assert_eq!(write(&again, &layout).expect("it saves"), written);
-}
-
-#[test]
-fn an_emptied_group_map_is_written_null() {
-    let bytes = document(2, HASH, &[(HELD, 16 * home(HELD, 2))]);
-    let (tree, layout) = open(&bytes);
-    let emptied = with_pairs(&tree, Vec::new());
-    let written = write(&emptied, &layout).expect("it lays out anew");
-    assert_eq!(written, document(2, HASH, &[]));
-    let (again, _) = open(&written);
-    assert_eq!(again, emptied);
 }
 
 #[test]

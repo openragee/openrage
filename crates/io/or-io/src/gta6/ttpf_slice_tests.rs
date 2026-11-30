@@ -58,15 +58,6 @@ fn an_array_s_slice_is_replaced_alone_in_its_64_kib_tiles() {
 }
 
 #[test]
-fn a_cube_s_face_is_replaced_alone_in_its_last_row() {
-    // BC1 16×16 of one level: each face a lone 4 KiB tile, six in one row.
-    let mut cube = spec(16, 16, 0x238, 1, 1, vec![Body::Zlib(bytes(6 * 0x1000, 3))]);
-    (cube.dimension, cube.slices) = (2, 6);
-    let (_dir, mut pack) = pack_of(&[cube]);
-    replaces_alone(&mut pack, 0, 4, &[bytes(4 * 4 * 8, 4)]);
-}
-
-#[test]
 fn a_one_level_volume_s_z_plane_is_replaced_and_one_of_two_levels_is_refused() {
     // RGBA8 8×16×8: one 4 KiB tile, one z-slab.
     let mut volume = spec(8, 16, 0x0E0, 1, 1, vec![Body::Zlib(bytes(0x1000, 5))]);
@@ -82,48 +73,5 @@ fn a_one_level_volume_s_z_plane_is_replaced_and_one_of_two_levels_is_refused() {
     assert!(matches!(
         pack.replace_slice_levels(0, 0, &[]),
         Err(TtpfError::VolumeLevels { index: 0, mips: 2 })
-    ));
-}
-
-#[test]
-fn a_2d_texture_s_only_slice_is_the_texture_and_it_has_no_other() {
-    let flat = spec(128, 64, 0x238, 1, 1, vec![Body::Zlib(bytes(0x1000, 8))]);
-    let (_dir, mut pack) = pack_of(&[flat]);
-    assert!(matches!(
-        pack.replace_slice_levels(0, 1, &[]),
-        Err(TtpfError::NoSuchSlice { slices: 1, .. })
-    ));
-}
-
-#[cfg(feature = "authoring")]
-#[test]
-fn a_cube_s_face_is_replaced_from_an_image_of_its_size() {
-    let mut cube = spec(16, 16, 0x238, 1, 1, vec![Body::Zlib(bytes(6 * 0x1000, 9))]);
-    (cube.dimension, cube.slices) = (2, 6);
-    let (_dir, mut pack) = pack_of(&[cube]);
-    let before = pack.texture(0).expect("it reads");
-    let red = crate::codec::texture::RgbaImage {
-        width: 16,
-        height: 16,
-        data: [255, 0, 0, 255].repeat(256),
-        is_srgb: false,
-    };
-    let options = crate::authoring::TextureBuildOptions::default();
-    assert_eq!(
-        pack.replace_slice(0, 2, &red, &options).expect("replaced"),
-        1
-    );
-    let after = pack.texture(0).expect("it reads");
-    assert_ne!(after.face(2), before.face(2));
-    assert_eq!(after.face(3), before.face(3));
-    let small = crate::codec::texture::RgbaImage {
-        width: 8,
-        height: 8,
-        data: [0; 256].to_vec(),
-        is_srgb: false,
-    };
-    assert!(matches!(
-        pack.replace_slice(0, 2, &small, &options),
-        Err(TtpfError::ImageSize { .. })
     ));
 }

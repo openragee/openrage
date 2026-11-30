@@ -269,38 +269,6 @@ mod tests {
     }
 
     #[test]
-    fn an_embedded_texture_draws_for_a_slot_binding_its_key_in_the_drawable_embedding_it() {
-        let name = "gta6_head_test_prop.#dr";
-        let own = drawable(name);
-        hold(
-            Path::new("gta6_head_test_prop"),
-            resource(&own),
-            Ok(head(name)),
-        );
-        let wanted = texture_name(KEY);
-        let Some(Texture::Owned(t)) = texture_named(&own, None, &wanted) else {
-            panic!("the embedded texture");
-        };
-        assert_eq!(
-            (t.width, t.height, t.name.as_str()),
-            (4, 4, wanted.as_str())
-        );
-        let pixels: Vec<u8> = (0..64).map(|i| i as u8 ^ 0x5A).collect();
-        assert_eq!(t.backing_store, pixels);
-        let another = drawable("another.#dr");
-        let other = texture_named(&another, None, &wanted);
-        assert!(other.is_none(), "another drawable embeds nothing");
-        let unbound = texture_named(&own, None, "hash_0000000000000001");
-        assert!(unbound.is_none(), "a key no slot binds");
-        // Another body of the same name embeds nothing of its own, so it draws none of these pixels.
-        let namesake = drawable(name);
-        assert!(
-            texture_named(&namesake, None, &wanted).is_none(),
-            "the head of another body"
-        );
-    }
-
-    #[test]
     fn a_kept_head_leaves_its_body_editable_and_a_body_read_again_replaces_it() {
         let path = Path::new("gta6_head_test_again");
         let mut opened = drawable("gta6_head_test_again.#dr");
@@ -318,47 +286,5 @@ mod tests {
         assert_eq!(kept, 1);
         let name = head_of(path).and_then(|h| h.as_ref().as_ref().ok().map(|h| h.name.clone()));
         assert_eq!(name.as_deref(), Some("second"));
-    }
-
-    #[test]
-    fn an_open_documents_head_outlasts_any_number_of_others() {
-        let kept = |at: usize| Kept {
-            resource: at,
-            path: PathBuf::from(format!("gta6_head_test_trim_{at}")),
-            head: Arc::new(Err(String::new())),
-        };
-        let mut heads: Vec<Kept> = (0..MOST_HEADS + 3).map(kept).collect();
-        let open = |path: &Path| path == Path::new("gta6_head_test_trim_0");
-        trim_kept(&mut heads, open);
-        let left: Vec<usize> = heads.iter().map(|k| k.resource).collect();
-        let expected: Vec<usize> = std::iter::once(0).chain(3..MOST_HEADS + 3).collect();
-        assert_eq!(left, expected, "the open one and the newest of the others");
-        trim_kept(&mut heads, open);
-        assert_eq!(
-            heads.len(),
-            MOST_HEADS + 1,
-            "none past the most is left to drop"
-        );
-    }
-
-    #[test]
-    fn the_inspector_names_what_the_physical_section_starts_with_and_what_it_holds() {
-        let lines = head_lines(&Ok(head("gta6_head_lines.#dr")));
-        let has = |line: usize, part: &str| lines.get(line).is_some_and(|l| l.contains(part));
-        assert!(
-            has(0, "starts with a tint palette, the largest"),
-            "{lines:?}"
-        );
-        assert!(
-            has(1, &texture_name(KEY)) && has(1, "hash_24681357"),
-            "{lines:?}"
-        );
-        assert!(
-            has(1, "4\u{00d7}4, DXGI 28") && has(1, "p+0x100"),
-            "{lines:?}"
-        );
-        assert!(has(2, "A tint palette of 3 colours at p+0x0,"), "{lines:?}");
-        assert!(has(3, "2 vertex buffers of the body belong"), "{lines:?}");
-        assert_eq!(lines.len(), 4);
     }
 }

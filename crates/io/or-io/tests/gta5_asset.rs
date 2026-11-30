@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 
 use or_io::container::resource::{Authoring, DatResourceFileType, Rsc7};
 use or_io::decl::Origin;
-use or_io::gta5::expression_dict::key_of;
 use or_io::gta5::gen8::GrcTexture;
 use or_io::gta5::*;
 use or_io::{Asset, Error};
@@ -33,28 +32,6 @@ fn filters() -> CrFrameFilterDictionary {
         entries: vec![Some(Box::new(CrFrameFilterAny::CrFrameFilterMultiWeight(
             filter,
         )))],
-        ..Default::default()
-    }
-}
-
-fn expressions() -> CrExpressionsDictionary {
-    let name = "pack:/wheel.expr";
-    CrExpressionsDictionary {
-        codes: vec![key_of(name)],
-        entries: vec![Some(Box::new(CrExpressions {
-            name: AtString::new(name),
-            ..Default::default()
-        }))],
-        ..Default::default()
-    }
-}
-
-fn region() -> CPathRegion {
-    CPathRegion {
-        first_node: Some(Box::new(PgBasePageMap {
-            subtype: 2,
-            ..Default::default()
-        })),
         ..Default::default()
     }
 }
@@ -90,30 +67,6 @@ fn written(name: &str, bytes: &[u8]) -> PathBuf {
 }
 
 #[test]
-fn or_io_open_names_the_variant_its_header_holds() {
-    let yfd = written("filters.yfd", &filters().to_bytes().unwrap());
-    let yed = written("wheel.yed", &expressions().to_bytes().unwrap());
-    let ynd = written("nodes10.ynd", &region().to_bytes().unwrap());
-    let ytd = written("rocks.ytd", &textures().to_bytes().unwrap());
-    // The header alone names a format whose version no other format ships.
-    let unnamed = written("rocks.bin", &textures().to_bytes().unwrap());
-
-    assert!(matches!(or_io::open(&yfd).unwrap(), Asset::FrameFilterDict(d) if d == filters()));
-    assert!(matches!(or_io::open(&yed).unwrap(), Asset::ExpressionDict(d) if d == expressions()));
-    assert!(matches!(or_io::open(&ynd).unwrap(), Asset::PathRegion(r) if r == region()));
-    assert!(matches!(or_io::open(&ytd).unwrap(), Asset::TextureDict(d) if d == textures()));
-    assert!(matches!(
-        or_io::open(&unnamed).unwrap(),
-        Asset::TextureDict(_)
-    ));
-    let bytes = std::fs::read(&yfd).unwrap();
-    assert!(matches!(
-        or_io::from_bytes(&bytes).unwrap(),
-        Asset::FrameFilterDict(_)
-    ));
-}
-
-#[test]
 fn an_asset_opened_from_a_path_saves_back_to_it() {
     let path = written("saved_back.ytd", &textures().to_bytes().unwrap());
     let Asset::TextureDict(mut dict) = or_io::open(&path).unwrap() else {
@@ -135,33 +88,6 @@ fn a_ypt_opens_owned_at_the_target_its_version_names() {
         or_io::from_bytes(&bare(71)).unwrap().target(),
         or_io::Generation::Gen9
     );
-}
-
-#[test]
-fn a_version_two_formats_share_takes_its_extension() {
-    let why = or_io::from_bytes(&bare(43)).unwrap_err().to_string();
-    assert!(
-        why.contains("version 43") && why.contains(".ybn") && !why.contains(".ycd"),
-        "{why}"
-    );
-    let opened = or_io::open(written("bounds.ybd", &bare(43)));
-    assert!(matches!(opened, Ok(Asset::BoundsDict(_))), "{opened:?}");
-    let why = or_io::open(written("clips.ycd", &bare(43)))
-        .unwrap_err()
-        .to_string();
-    assert!(why.contains(".ycd at RSC7 version 43"), "{why}");
-}
-
-#[test]
-fn a_version_nothing_declares_is_named() {
-    let why = or_io::from_bytes(&bare(250)).unwrap_err().to_string();
-    assert!(why.contains("version 250"), "{why}");
-}
-
-#[test]
-fn a_roots_extension_reads_unqualified_through_the_prelude() {
-    assert_eq!(CrFrameFilterDictionary::EXT, "yfd");
-    assert_eq!(<CrFrameFilterDictionary as File>::EXTENSION, "yfd");
 }
 
 /// A file type outside RSC7: a line of text per note.

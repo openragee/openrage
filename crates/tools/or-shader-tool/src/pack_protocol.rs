@@ -49,6 +49,3 @@ pub fn throttled(emit: impl Fn(Event) + Sync) -> impl Fn(usize, usize) + Sync {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

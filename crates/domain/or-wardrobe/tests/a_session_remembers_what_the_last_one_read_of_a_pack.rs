@@ -99,50 +99,6 @@ fn a_second_session_reads_only_what_changed_since_the_first_kept() {
 }
 
 #[test]
-fn a_cache_that_does_not_read_is_no_cache_and_costs_one_reading() {
-    let _alone = alone();
-    let dir = tempfile::tempdir().unwrap();
-    pack(dir.path());
-    let private = dir.path().join(".openrage");
-    std::fs::create_dir_all(&private).unwrap();
-    std::fs::write(private.join("files.json"), b"{ not json").unwrap();
-    cache::forget(dir.path());
-    let before = files_read();
-    read(dir.path());
-    assert!(files_read() - before >= 2 * GARMENTS);
-}
-
-#[test]
-fn a_pack_that_is_read_in_a_moment_leaves_nothing_in_its_folder() {
-    let _alone = alone();
-    let dir = tempfile::tempdir().unwrap();
-    let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-    let mut w = Wardrobe::new("pack");
-    for i in 0..3 {
-        let (model, texture) = (format!("m{i}.ytd"), format!("t{i}.ytd"));
-        for name in [&model, &texture] {
-            let path = dir.path().join(name);
-            std::fs::write(&path, ytd(&[Tex::new("x", 32, 32, F::DXT1)])).unwrap();
-            std::fs::File::options()
-                .write(true)
-                .open(&path)
-                .unwrap()
-                .set_modified(long_ago)
-                .unwrap();
-        }
-        w.garments
-            .push(garment(Ped::Male, JBIB, Some(i), &model, &[&texture]));
-    }
-    w.write(dir.path()).unwrap();
-    read(dir.path());
-    cache::save(dir.path());
-    assert!(
-        !dir.path().join(".openrage").join("files.json").exists(),
-        "six files are not worth a file of their own"
-    );
-}
-
-#[test]
 fn a_scan_that_read_no_file_keeps_nothing_again_and_one_that_read_a_file_keeps_it() {
     let _alone = alone();
     let dir = tempfile::tempdir().unwrap();

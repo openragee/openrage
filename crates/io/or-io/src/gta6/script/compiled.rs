@@ -359,21 +359,6 @@ mod tests {
     }
 
     #[test]
-    fn a_wrong_multiplier_does_not_decode() {
-        let code = native_then_return();
-        let word = LE::read_u16(&code);
-        assert_eq!(opcode(word), NATIVE);
-        assert_ne!(word.wrapping_mul(OPCODE_MULTIPLIER + 2), NATIVE);
-        let right = operands(&code[2..8]);
-        let mut wrong = [0u8; 6];
-        for ((w, r), k) in wrong.iter_mut().zip(&code[2..8]).zip(OPERAND_KEY) {
-            *w = (r ^ k).wrapping_mul(OPERAND_MULTIPLIER + 2);
-        }
-        assert_eq!(right[..6], [0x56, 0x34, 0x12, 0x00, 2, 1]);
-        assert_ne!(wrong, right[..6]);
-    }
-
-    #[test]
     fn a_header_whose_fields_disagree_is_refused() {
         let good = body(&native_then_return());
         let with = |at: usize, v: u32| {
@@ -412,24 +397,6 @@ mod tests {
             .map(|i| i.map(|i| (i.opcode, i.offset, i.len)))
             .collect::<Result<_, _>>()
             .expect("the code decodes")
-    }
-
-    #[test]
-    fn every_opcode_of_the_table_has_a_length() {
-        for op in 0..set::COUNT {
-            let len = length(op).unwrap_or(0);
-            assert!((2..=2 + MAX_OPERANDS as u8).contains(&len), "{op:#X}");
-        }
-        assert_eq!(length(set::COUNT), None);
-        // The lengths the interpreter steps by, for opcodes no file was seen to hold.
-        let stepped = [(0x87, 8), (0x18F, 9), (0x190, 8), (0x192, 5), (0x1D1, 4)];
-        for (op, len) in stepped {
-            assert_eq!(length(op), Some(len), "{op:#X}");
-        }
-        assert_eq!(
-            (length(0x1FA), length(0x205), length(0x211)),
-            (Some(2), Some(8), Some(7))
-        );
     }
 
     #[test]

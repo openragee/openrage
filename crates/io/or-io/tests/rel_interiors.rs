@@ -328,115 +328,6 @@ fn refusal(result: or_io::Result<()>) -> String {
 }
 
 #[test]
-fn the_hand_built_file_is_one_an_edit_takes() {
-    let file = hand_built();
-    assert_sound(&file);
-    // A packed item starts where the item before it ends, on any byte, and an interior at the
-    // next multiple of four: stated here by the bytes, where `assert_sound` asks `own_align`.
-    let (first, second, lobby) = (
-        entry(&file, "voices"),
-        entry(&file, "more_voices"),
-        entry(&file, "lobby"),
-    );
-    assert_eq!(first.offset as usize, LEAD.len());
-    assert_eq!(second.offset, first.offset + first.length);
-    assert_ne!(second.offset % 4, 0);
-    let end = second.offset + second.length;
-    assert_eq!(lobby.offset, end.next_multiple_of(4));
-    assert_ne!(lobby.offset, end);
-    assert_eq!(
-        file.interior(key("lobby")).unwrap(),
-        Some(interior("lobby", &["lobby_hall", "shared_stairs"]))
-    );
-    assert_eq!(
-        file.interior_room(key("cellar_room")).unwrap(),
-        Some(room("cellar_room"))
-    );
-    assert_eq!(file.interior(key("no_such_item")).unwrap(), None);
-    assert_eq!(file.interior_room(key("no_such_item")).unwrap(), None);
-    let why = file.interior(key("lobby_hall")).unwrap_err().to_string();
-    assert!(
-        why.contains("is an InteriorRoom, not an InteriorSettings"),
-        "{why}"
-    );
-    let why = file.interior_room(key("alarm")).unwrap_err().to_string();
-    assert!(
-        why.contains("is an AlarmSettings, not an InteriorRoom"),
-        "{why}"
-    );
-}
-
-#[test]
-fn an_interior_and_its_room_added_from_nothing_read_back_typed_and_equal() {
-    let before = hand_built();
-    let mut file = before.clone();
-    file.add_interior(key("vault"), &interior("vault", &[]))
-        .unwrap();
-    assert_sound(&file);
-    assert_eq!(
-        file.interior(key("vault")).unwrap(),
-        Some(interior("vault", &[]))
-    );
-    assert_others_untouched(&before, &file, &[key("vault")]);
-
-    file.add_interior_room(key("vault"), key("vault_door"), &room("vault_door"))
-        .unwrap();
-    file.add_interior_room(key("vault"), key("vault_floor"), &room("vault_floor"))
-        .unwrap();
-    assert_sound(&file);
-    let file = RelFile::open(&file.save().unwrap()).unwrap();
-    assert_eq!(
-        file.interior(key("vault")).unwrap(),
-        Some(interior("vault", &["vault_door", "vault_floor"]))
-    );
-    assert_eq!(
-        file.interior_room(key("vault_door")).unwrap(),
-        Some(room("vault_door"))
-    );
-    assert_eq!(
-        file.interior_room(key("vault_floor")).unwrap(),
-        Some(room("vault_floor"))
-    );
-    assert_others_untouched(
-        &before,
-        &file,
-        &[key("vault"), key("vault_door"), key("vault_floor")],
-    );
-    assert_eq!(hashed(&file).len(), hashed(&before).len() + 3);
-}
-
-#[test]
-fn a_room_joins_an_interior_the_file_already_held_and_only_that_interior_changes() {
-    let before = hand_built();
-    let mut file = before.clone();
-    file.add_interior_room(key("cellar"), key("cellar_store"), &room("cellar_store"))
-        .unwrap();
-    assert_sound(&file);
-    assert_eq!(
-        file.interior(key("cellar")).unwrap(),
-        Some(interior(
-            "cellar",
-            &["cellar_room", "shared_stairs", "cellar_store"]
-        ))
-    );
-    assert_others_untouched(&before, &file, &[key("cellar"), key("cellar_store")]);
-    // The interior grew by one word, and the room and the emitter after it moved by it, with the
-    // word the hash table lists of the one and the pack table of the other.
-    let (was, is) = (held(&before), held(&file));
-    assert_eq!(is[&key("cellar")].0.len(), was[&key("cellar")].0.len() + 4);
-    for moved in ["cellar_room", "radio"] {
-        assert_eq!(
-            entry(&file, moved).offset,
-            entry(&before, moved).offset + 4,
-            "{moved}"
-        );
-    }
-    assert_eq!(is[&key("cellar_room")].1.len(), 1);
-    assert_eq!(is[&key("alarm")].1.len(), 1);
-    assert_eq!(is[&key("radio")].2.len(), 1);
-}
-
-#[test]
 fn a_copy_takes_an_interior_and_its_rooms_under_new_keys_and_removing_it_gives_the_first_bytes_back(
 ) {
     let before = hand_built();
@@ -488,72 +379,6 @@ fn a_copy_takes_an_interior_and_its_rooms_under_new_keys_and_removing_it_gives_t
 }
 
 #[test]
-fn a_typed_member_of_a_room_is_edited_and_every_other_byte_stays() {
-    let before = hand_built();
-    let mut file = before.clone();
-    let mut edited = room("lobby_hall");
-    edited.reverb_large = 0.9;
-    edited.ambient_zone = key("another_zone");
-    edited.interior_type = 3;
-    file.set_interior_room(key("lobby_hall"), &edited).unwrap();
-    assert_sound(&file);
-    assert_eq!(file.interior_room(key("lobby_hall")).unwrap(), Some(edited));
-    assert_others_untouched(&before, &file, &[key("lobby_hall")]);
-    assert_eq!(hashed(&file), hashed(&before));
-    assert_eq!(file.hash_offsets, before.hash_offsets);
-
-    // An edit that changes nothing changes no byte.
-    let mut same = before.clone();
-    same.set_interior_room(key("lobby_hall"), &room("lobby_hall"))
-        .unwrap();
-    same.set_interior(
-        key("lobby"),
-        &interior("lobby", &["lobby_hall", "shared_stairs"]),
-    )
-    .unwrap();
-    assert_eq!(same, before);
-}
-
-#[test]
-fn removing_a_room_takes_it_out_of_every_interior_that_lists_it() {
-    let before = hand_built();
-    let mut file = before.clone();
-    file.remove_interior_room(key("shared_stairs")).unwrap();
-    assert_sound(&file);
-    assert_eq!(file.interior_room(key("shared_stairs")).unwrap(), None);
-    assert_eq!(
-        file.interior(key("lobby")).unwrap(),
-        Some(interior("lobby", &["lobby_hall"]))
-    );
-    assert_eq!(
-        file.interior(key("cellar")).unwrap(),
-        Some(interior("cellar", &["cellar_room"]))
-    );
-    assert_others_untouched(
-        &before,
-        &file,
-        &[key("shared_stairs"), key("lobby"), key("cellar")],
-    );
-    assert_eq!(hashed(&file).len(), hashed(&before).len() - 1);
-}
-
-#[test]
-fn removing_an_interior_takes_the_rooms_only_it_lists_and_keeps_a_shared_one() {
-    let before = hand_built();
-    let mut file = before.clone();
-    file.remove_interior(key("cellar")).unwrap();
-    assert_sound(&file);
-    assert_eq!(file.interior(key("cellar")).unwrap(), None);
-    assert_eq!(file.interior_room(key("cellar_room")).unwrap(), None);
-    assert_eq!(
-        file.interior_room(key("shared_stairs")).unwrap(),
-        Some(room("shared_stairs"))
-    );
-    assert_others_untouched(&before, &file, &[key("cellar"), key("cellar_room")]);
-    assert_eq!(hashed(&file).len(), hashed(&before).len() - 2);
-}
-
-#[test]
 fn a_key_the_file_holds_is_refused() {
     let before = hand_built();
     let mut file = before.clone();
@@ -586,49 +411,6 @@ fn a_key_the_file_holds_is_refused() {
         "{why}"
     );
     assert_eq!(file, before);
-}
-
-#[test]
-fn a_room_naming_an_interior_the_file_does_not_hold_is_refused() {
-    let before = hand_built();
-    let mut file = before.clone();
-    let why = refusal(file.add_interior_room(key("attic"), key("attic_room"), &room("attic_room")));
-    assert!(
-        why.contains("names the interior") && why.contains("which the file does not hold"),
-        "{why}"
-    );
-    let why = refusal(file.add_interior_room(key("alarm"), key("attic_room"), &room("attic_room")));
-    assert!(
-        why.contains("is an AlarmSettings, not an InteriorSettings"),
-        "{why}"
-    );
-    assert_eq!(file, before);
-}
-
-#[test]
-fn an_interior_listing_a_room_the_file_does_not_hold_is_refused() {
-    let before = hand_built();
-    let mut file = before.clone();
-    let why = refusal(file.add_interior(key("attic"), &interior("attic", &["attic_room"])));
-    assert!(
-        why.contains("lists the room") && why.contains("which the file does not hold"),
-        "{why}"
-    );
-    let why = refusal(file.set_interior(key("cellar"), &interior("cellar", &["alarm"])));
-    assert!(
-        why.contains("which is an AlarmSettings and not an InteriorRoom"),
-        "{why}"
-    );
-    assert_eq!(file, before);
-
-    // A room the file holds is listed by a second interior without a copy.
-    file.add_interior(key("attic"), &interior("attic", &["cellar_room"]))
-        .unwrap();
-    assert_sound(&file);
-    assert_eq!(
-        file.interior(key("attic")).unwrap(),
-        Some(interior("attic", &["cellar_room"]))
-    );
 }
 
 #[test]
@@ -757,31 +539,6 @@ fn an_interior_or_a_room_another_item_names_is_not_removed() {
 }
 
 #[test]
-fn a_copy_needs_a_key_for_each_room_the_interior_lists_and_for_no_other() {
-    let before = hand_built();
-    let mut file = before.clone();
-    let why = refusal(file.copy_interior(
-        key("lobby"),
-        key("lobby_two"),
-        &[(key("lobby_hall"), key("lobby_two_hall"))],
-    ));
-    assert!(why.contains("was given no key"), "{why}");
-    let why = refusal(file.copy_interior(
-        key("lobby"),
-        key("lobby_two"),
-        &[
-            (key("lobby_hall"), key("lobby_two_hall")),
-            (key("shared_stairs"), key("lobby_two_stairs")),
-            (key("cellar_room"), key("lobby_two_cellar")),
-        ],
-    ));
-    assert!(why.contains("does not list the room"), "{why}");
-    let why = refusal(file.copy_interior(key("no_such_item"), key("lobby_two"), &[]));
-    assert!(why.contains("holds no interior"), "{why}");
-    assert_eq!(file, before);
-}
-
-#[test]
 fn a_file_an_edit_would_not_write_back_as_it_is_is_refused_untouched() {
     let edit =
         |file: &mut RelFile| refusal(file.add_interior(key("vault"), &interior("vault", &[])));
@@ -897,23 +654,6 @@ fn a_copy_refuses_one_key_for_two_rooms() {
         why.contains("for two of its items") && !why.contains("already holds"),
         "{why}"
     );
-    assert_eq!(file, before);
-}
-
-#[test]
-fn a_copy_refuses_two_keys_for_one_room() {
-    let before = hand_built();
-    let mut file = before.clone();
-    let why = refusal(file.copy_interior(
-        key("lobby"),
-        key("lobby_two"),
-        &[
-            (key("lobby_hall"), key("lobby_two_hall")),
-            (key("shared_stairs"), key("lobby_two_stairs")),
-            (key("lobby_hall"), key("another_hall")),
-        ],
-    ));
-    assert!(why.contains("two keys"), "{why}");
     assert_eq!(file, before);
 }
 

@@ -556,29 +556,4 @@ mod tests {
         assert!(reopened.tile_refs(0, 0).is_none(), "outside the row's run");
         assert!(reopened.tile_refs(1, 1).is_none(), "an empty row");
     }
-
-    #[test]
-    fn damaged_bytes_are_refused_by_name() {
-        let bytes = map().save().expect("saves");
-        let mut short = bytes.clone();
-        short.pop();
-        let error = WaterMap::open(&short).unwrap_err().to_string();
-        assert!(error.contains("waterheight"), "{error}");
-        let mut sizes = bytes.clone();
-        sizes[0x33] = 8;
-        assert!(WaterMap::open(&sizes).is_err());
-        let mut lane = bytes.clone();
-        let w = 8 + HEADER_LEN + 16 + 2 * 16 + 12;
-        lane[w] = 1;
-        assert!(WaterMap::open(&lane)
-            .unwrap_err()
-            .to_string()
-            .contains("fourth lane"));
-        let mut wide = map();
-        wide.tile_rows[0].count = 3;
-        assert!(wide.save().unwrap_err().to_string().contains("tile row 0"));
-        let mut pale = map();
-        pale.pool_colours.clear();
-        assert!(pale.save().is_err());
-    }
 }

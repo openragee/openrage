@@ -16,8 +16,6 @@ use crate::ui::dock::Workspace;
 mod editing;
 mod formats;
 mod installs;
-mod settings;
-mod views;
 
 pub(super) type Step = Result<(), String>;
 
@@ -189,21 +187,6 @@ impl Flow {
         self.looked = names;
     }
 
-    /// Write the controls on screen that are neither a label nor a button, with what each is.
-    pub(super) fn look_at_controls(&mut self, at: &str) {
-        use egui::accesskit::Role;
-        let controls: Vec<String> = (self.shell.described.iter())
-            .filter(|w| {
-                !matches!(
-                    w.role,
-                    Role::Label | Role::Button | Role::GenericContainer | Role::Unknown
-                )
-            })
-            .map(|w| format!("{:?} {:?}", w.role, w.name.clone().unwrap_or_default()))
-            .collect();
-        self.lines.push(format!("  controls ({at}) {controls:?}"));
-    }
-
     pub(super) fn shows(&self, text: &str) -> bool {
         (self.shell.described.iter()).any(|w| w.name.as_deref().is_some_and(|n| n.contains(text)))
     }
@@ -326,14 +309,6 @@ impl Flow {
         self.act("click", self.find_beside(name, beside), name)
     }
 
-    pub(super) fn double_click(&mut self, name: &str) -> Step {
-        self.act("double-click", self.find(name), name)
-    }
-
-    pub(super) fn right_click(&mut self, name: &str) -> Step {
-        self.act("right-click", self.find(name), name)
-    }
-
     /// A command of a menu of the bar: the menu's title clicked, then the item.
     pub(super) fn menu(&mut self, title: &str, item: &str) -> Step {
         self.click(title)?;
@@ -375,14 +350,6 @@ impl Flow {
             return Err(format!("{} did not open: {said}", path.display()));
         }
         Ok(())
-    }
-
-    /// The window's own close button of the Settings window.
-    pub(super) fn close_settings(&mut self) {
-        self.lines.push("close the Settings window".into());
-        self.clicks += 1;
-        crate::ui::panels::settings::set_settings_open(&mut self.shell.state, false);
-        self.settle();
     }
 
     pub(super) fn active_name(&self) -> String {

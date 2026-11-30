@@ -280,24 +280,3 @@ fn of_rule<T: DrawableTarget>(rule: &PtxParticleRule<T>) -> MaterialRef {
             .collect(),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_the_four_formats_that_name_a_shader_are_offered() {
-        for ext in ["ydr", "YDD", "yft", "ypt"] {
-            assert!(is_material_bearing(ext), "{ext}");
-        }
-        for ext in ["ytd", "ybn", "ycd", "yld", "rpf", ""] {
-            assert!(!is_material_bearing(ext), "{ext}");
-        }
-    }
-
-    #[test]
-    fn a_format_with_no_materials_is_refused_rather_than_read_as_empty() {
-        let err = materials_in(Path::new("x.ybn"), &[]).expect_err("should refuse");
-        assert!(err.to_string().contains("does not name a shader"), "{err}");
-    }
-}

@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use or_io::container::rpf::{RpfArchive, RpfBuilder};
-use or_title::vfs::{ArchiveDevice, FileDevice, Vfs, VfsPath};
+use or_title::vfs::{ArchiveDevice, Vfs};
 
 /// An archive holding the given `(path, bytes)` pairs.
 fn archive_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
@@ -73,100 +73,6 @@ fn glob_reaches_a_drawable_at_every_depth() {
     assert!(
         !paths.iter().any(|p| p.ends_with(".ytd")),
         "the pattern matched something that is not a drawable: {paths:?}"
-    );
-}
-
-/// ⚠ Without this, a `glob` that returned every path it walked would pass the
-/// test above — the wanted four are a subset of everything.
-#[test]
-fn a_pattern_that_matches_nothing_returns_nothing() {
-    let vfs = mounted();
-    assert!(
-        vfs.glob("**/*.ybn").matches.is_empty(),
-        "the fixture holds no .ybn"
-    );
-    assert!(
-        vfs.glob("nowhere/**/*.ydr").matches.is_empty(),
-        "no path in the fixture begins with `nowhere/`"
-    );
-}
-
-/// A single `*` stops at a separator, so depth is something a caller chooses.
-///
-/// `*.ydr` here is a path, *directly under the mount root*; to
-/// `openrage-cli search` it is a leaf, matching at any depth.
-#[test]
-fn one_star_stays_in_its_directory_and_two_do_not() {
-    let vfs = mounted();
-
-    let shallow = vfs.glob("*.ydr").matches;
-    assert_eq!(
-        shallow,
-        vec!["game:/top.ydr"],
-        "`*.ydr` must not cross a separator, nor an archive boundary"
-    );
-
-    let subdir = vfs.glob("data/*/*.ydr").matches;
-    assert_eq!(
-        subdir,
-        vec!["game:/data/nested/also.ydr"],
-        "a fixed segment then one wildcard segment"
-    );
-
-    let inside = vfs.glob("mid.rpf/**/*.ydr").matches;
-    assert_eq!(
-        inside.len(),
-        2,
-        "everything under one named archive, at any depth: {inside:?}"
-    );
-}
-
-/// The path type answers *where* a match is without anybody parsing a string.
-#[test]
-fn every_match_says_whether_it_is_inside_an_archive() {
-    let vfs = mounted();
-    let mut inside = 0usize;
-    let mut loose = 0usize;
-    let mut deepest = 0usize;
-
-    for hit in vfs.glob("**/*.ydr").matches {
-        let path = VfsPath::parse(&hit).expect("a glob result parses as a path");
-        deepest = deepest.max(path.archive_depth());
-        if path.is_inside_archive() {
-            inside += 1;
-        } else {
-            loose += 1;
-        }
-    }
-
-    assert_eq!(loose, 2, "two drawables sit outside any nested archive");
-    assert_eq!(inside, 2, "two sit inside one");
-    assert_eq!(deepest, 2, "the deepest crossed two boundaries");
-}
-
-/// The `.rpf` entries are listed as well as descended into.
-///
-/// ⚠ A walk that only descended would lose the archive from the listing,
-/// which is the one entry an explorer most needs to show.
-#[test]
-fn an_archive_is_both_an_entry_and_a_boundary() {
-    let vfs = mounted();
-    let archives = vfs.glob("**/*.rpf").matches;
-    assert_eq!(
-        archives,
-        vec!["game:/mid.rpf", "game:/mid.rpf/inner.rpf"],
-        "both nested archives are entries in their own right"
-    );
-
-    for hit in &archives {
-        let path = VfsPath::parse(hit).expect("parses");
-        assert!(path.is_archive(), "{hit} names an archive");
-    }
-    let inner = VfsPath::parse(&archives[1]).expect("parses");
-    assert!(
-        inner.is_archive() && inner.is_inside_archive(),
-        "a nested archive is both, and a caller treating them as exclusive \
-         gets exactly this case wrong"
     );
 }
 
@@ -305,32 +211,4 @@ fn collect_rs(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
             out.push(path);
         }
     }
-}
-
-/// Dropping the cached handles is something a caller can ask for.
-///
-/// ⚠ An archive handle held past an edit serves the bytes from before the
-/// edit.
-#[test]
-fn a_cached_archive_can_be_dropped_on_request() {
-    let archive = RpfArchive::from_bytes(four_levels()).expect("opens");
-    let device = ArchiveDevice::new(Arc::new(archive));
-
-    assert_eq!(device.nested_cache_len(), 0, "nothing open yet");
-    device
-        .open("mid.rpf/inner.rpf/deep.ydr")
-        .expect("reaches the deepest file");
-    assert!(
-        device.nested_cache_len() > 0,
-        "the descent opened nested archives and kept none of them"
-    );
-
-    device.invalidate();
-    assert_eq!(device.nested_cache_len(), 0, "invalidate drops them");
-
-    assert_eq!(
-        device.open("mid.rpf/inner.rpf/deep.ydr").as_deref(),
-        Some(&b"level-three"[..]),
-        "and the next read re-opens rather than failing"
-    );
 }

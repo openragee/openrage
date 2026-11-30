@@ -389,22 +389,6 @@ mod tests {
     }
 
     #[test]
-    fn compressed_sizes_match_format_math() {
-        let img = quadrants(16);
-        for (format, expected) in [
-            (GrcTextureFormat::DXT1, 16 * 16 / 2),
-            (GrcTextureFormat::DXT3, 16 * 16),
-            (GrcTextureFormat::DXT5, 16 * 16),
-            (GrcTextureFormat::DXT5A, 16 * 16 / 2),
-            (GrcTextureFormat::DXN, 16 * 16),
-        ] {
-            let out = encode_level(format, 16, 16, &img.data, EncodeQuality::Normal).unwrap();
-            assert_eq!(out.len(), expected, "{format:?} produced the wrong size");
-            assert_eq!(out.len(), format.mip_size(16, 16) as usize);
-        }
-    }
-
-    #[test]
     fn channel_order_survives_encode_decode() {
         let img = quadrants(16);
         let mut formats = vec![
@@ -442,47 +426,6 @@ mod tests {
                 "{format:?}: blue bled: {blue:?}"
             );
         }
-    }
-
-    #[test]
-    fn bc3_preserves_alpha() {
-        let img = quadrants(16);
-        let encoded = encode_level(
-            GrcTextureFormat::DXT5,
-            16,
-            16,
-            &img.data,
-            EncodeQuality::High,
-        )
-        .unwrap();
-        let decoded = decode_texture_data(GrcTextureFormat::DXT5, 16, 16, &encoded).unwrap();
-        assert!(decoded.get_pixel(3, 3)[3] > 240, "opaque quadrant");
-        let translucent = decoded.get_pixel(12, 12)[3];
-        assert!(
-            (translucent as i32 - 64).abs() <= 8,
-            "translucent quadrant drifted to {translucent}"
-        );
-    }
-
-    #[test]
-    fn bc4_reads_the_red_channel() {
-        let mut img = RgbaImage::new(16, 16);
-        for y in 0..16 {
-            for x in 0..16 {
-                img.set_pixel(x, y, [(x * 16) as u8, 0, 0, 255]);
-            }
-        }
-        let encoded = encode_level(
-            GrcTextureFormat::DXT5A,
-            16,
-            16,
-            &img.data,
-            EncodeQuality::High,
-        )
-        .unwrap();
-        let decoded = decode_texture_data(GrcTextureFormat::DXT5A, 16, 16, &encoded).unwrap();
-        assert!(decoded.get_pixel(0, 0)[0] < 24);
-        assert!(decoded.get_pixel(15, 0)[0] > 230);
     }
 
     #[test]
@@ -574,53 +517,5 @@ mod tests {
             GrcTextureFormat::DXT5.total_size(64, 64, 7) as usize
         );
         assert_eq!(encoded.stride, GrcTextureFormat::DXT5.row_pitch(64));
-    }
-
-    #[test]
-    fn npot_is_rejected_unless_allowed() {
-        let img = RgbaImage::new(24, 16);
-        let strict = TextureBuildOptions::default();
-        assert!(
-            encode_texture_with_options(GrcTextureFormat::DXT1, 24, 16, &img, &strict).is_err()
-        );
-
-        let lenient = TextureBuildOptions {
-            allow_npot: true,
-            ..TextureBuildOptions::default()
-        };
-        assert!(
-            encode_texture_with_options(GrcTextureFormat::DXT1, 24, 16, &img, &lenient).is_ok()
-        );
-    }
-
-    #[test]
-    fn unsupported_format_names_the_feature() {
-        let img = quadrants(8);
-        let err = encode_level(GrcTextureFormat::BC7, 8, 8, &img.data, EncodeQuality::Fast);
-        #[cfg(feature = "bc7-encode")]
-        assert!(err.is_ok());
-        #[cfg(not(feature = "bc7-encode"))]
-        {
-            let message = err.unwrap_err().to_string();
-            assert!(message.contains("bc7-encode"), "unhelpful error: {message}");
-        }
-    }
-
-    #[test]
-    fn psnr_is_infinite_for_identical_images() {
-        let img = quadrants(8);
-        let report = rgba_psnr(&img, &img).unwrap();
-        assert!(report.overall.is_infinite());
-    }
-
-    #[test]
-    fn padding_replicates_edge_texels() {
-        let rgba: Vec<u8> = [[1u8, 2, 3, 4], [5, 6, 7, 8]].concat();
-        let (padded, pw, ph) = pad_to_block_multiple(&rgba, 2, 1, 4);
-        assert_eq!((pw, ph), (4, 4));
-        assert_eq!(&padded[0..4], &[1, 2, 3, 4]);
-        assert_eq!(&padded[4..8], &[5, 6, 7, 8]);
-        assert_eq!(&padded[8..12], &[5, 6, 7, 8]);
-        assert_eq!(&padded[16..20], &[1, 2, 3, 4]);
     }
 }

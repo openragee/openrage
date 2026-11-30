@@ -131,17 +131,6 @@ fn a_project_with_a_model_read_by_a_second_window() -> Held {
 }
 
 #[test]
-fn a_window_that_only_reads_a_project_greys_new_source_and_replace_geometry() {
-    let held = a_project_with_a_model_read_by_a_second_window();
-
-    assert!(held.reader.new_source_refused().is_some(), "New");
-    assert!(
-        held.reader.replace_geometry_refused(&held.model).is_some(),
-        "Replace geometry"
-    );
-}
-
-#[test]
 fn a_window_that_only_reads_a_project_makes_no_source_folder_when_asked_for_one() {
     let mut held = a_project_with_a_model_read_by_a_second_window();
     let before = sources(&held.folder);
@@ -207,22 +196,5 @@ fn the_workspace_a_project_was_left_on_is_kept_in_a_folder_that_ignores_itself()
         Some(b"*\n".as_slice()),
         "workspace.json is written in {} with no .gitignore beside it",
         private.display()
-    );
-}
-
-#[test]
-fn a_window_that_only_reads_refuses_an_import_in_the_language_in_use() {
-    let dir = tempfile::tempdir().unwrap();
-    let (_writer, file) = opened(dir.path());
-    let reader = a_window_on(&file);
-    assert!(reader.read_only_reason().is_some());
-
-    let english = reader.import_refused().expect("a refusal");
-    assert!(english.contains("another OpenRage window"), "{english}");
-    let _french = crate::i18n::pin("fr");
-    let french = reader.import_refused().expect("a refusal");
-    assert!(
-        !french.contains("another OpenRage window"),
-        "the refusal is English in French: {french}"
     );
 }

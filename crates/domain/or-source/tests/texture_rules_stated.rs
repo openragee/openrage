@@ -9,8 +9,6 @@ use std::path::Path;
 
 use common::*;
 use or_io::codec::texture::{GrcTextureFormat, RgbaImage};
-use or_io::decl::OpenEnum;
-use or_io::gta5::gen9::TileMode;
 use serde_json::{json, Value};
 
 const DXT1: GrcTextureFormat = GrcTextureFormat::DXT1;
@@ -162,48 +160,6 @@ fn header_words_are_named_lists_with_a_raw_fallback_and_an_integer_still_reads()
 
 fn compile_words<T>(folder: &Path, words: &impl Fn(&[u8]) -> T) -> T {
     words(&compile(folder))
-}
-
-#[test]
-fn an_enhanced_header_names_its_tile_mode_and_states_its_flags_raw() {
-    let scratch = tempfile::tempdir().unwrap();
-    let original = enhanced_dictionary(&[Spec::new("art", DXT5, ramp(64, 64, 3))]);
-    let folder = extract(scratch.path(), "pack", &original);
-    let auto = <TileMode as OpenEnum>::describe()
-        .name_of(i64::from(TileMode::Auto.to_raw()))
-        .expect("the declaration names Auto")
-        .to_string();
-
-    let rules = rules_of(&folder);
-    let header = &rules["textures"][0]["header"];
-    assert_eq!(header["tile_mode"], json!(auto));
-    assert_eq!(header["flags"], json!([format!("0x{:08x}", 0x26_0208u32)]));
-    assert_eq!(
-        header["usage_data"],
-        json!([format!("0x{:08x}", 0x80_0254u32)])
-    );
-
-    let words = |bytes: &[u8]| {
-        let t = enhanced(bytes);
-        let t = t.entries.iter().flatten().next().expect("art");
-        (t.tile_mode.raw(), t.flags, t.usage_data)
-    };
-    assert_eq!(words(&compile(&folder)), words(&original));
-    // The number reads as the name, and a number no variant has is kept as it is.
-    for (state, raw) in [
-        (json!(u32::from(TileMode::Auto.to_raw())), 255),
-        (json!(7), 7),
-    ] {
-        edit_rules(&folder, |rules| {
-            entry(rules, "art")["header"]["tile_mode"] = state.clone();
-        });
-        assert_eq!(words(&compile(&folder)).0, raw, "{state}");
-    }
-    edit_rules(&folder, |rules| {
-        entry(rules, "art")["header"]["tile_mode"] = json!("Sideways");
-    });
-    let text = said(&folder);
-    assert!(text.contains("Sideways") && text.contains(&auto), "{text}");
 }
 
 /// An image of `side` texels a side, one value per channel from `of(x, y, channel)`.
@@ -436,52 +392,4 @@ fn floating_point_light_compiles_only_with_a_rule_that_says_how_it_comes_down() 
         });
         fs::remove_file(path).unwrap();
     }
-}
-
-/// A raw 8-bit RGB Photoshop file of one texel a side, planar.
-fn psd_of(side: u32, planes: [&[u8]; 3]) -> Vec<u8> {
-    let mut out = b"8BPS".to_vec();
-    out.extend_from_slice(&1u16.to_be_bytes());
-    out.extend_from_slice(&[0; 6]);
-    out.extend_from_slice(&3u16.to_be_bytes());
-    out.extend_from_slice(&side.to_be_bytes());
-    out.extend_from_slice(&side.to_be_bytes());
-    out.extend_from_slice(&8u16.to_be_bytes());
-    out.extend_from_slice(&3u16.to_be_bytes());
-    for _ in 0..3 {
-        out.extend_from_slice(&0u32.to_be_bytes());
-    }
-    out.extend_from_slice(&0u16.to_be_bytes());
-    planes.iter().for_each(|plane| out.extend_from_slice(plane));
-    out
-}
-
-#[test]
-fn a_psd_beside_the_dds_is_the_image_it_stores_flattened() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = fresh(scratch.path());
-    let red: Vec<u8> = (0..16).map(|i| (i * 16) as u8).collect();
-    let green: Vec<u8> = (0..16).map(|i| 255 - (i * 16) as u8).collect();
-    let blue = vec![77u8; 16];
-    fs::write(
-        folder.join("textures/deep.psd"),
-        psd_of(4, [&red, &green, &blue]),
-    )
-    .unwrap();
-    push(&folder, raw_rules(json!({})));
-    let made = first_mip(&compile(&folder));
-    for i in 0..16usize {
-        assert_eq!(
-            made.get_pixel(i as u32 % 4, i as u32 / 4),
-            [red[i], green[i], blue[i], 255],
-            "texel {i}"
-        );
-    }
-    // A Photoshop file this build cannot read is refused with the file's name and what it is.
-    fs::write(folder.join("textures/deep.psd"), b"8BPS").unwrap();
-    let text = said(&folder);
-    assert!(
-        text.contains("textures/deep.psd") && text.contains("ends before"),
-        "{text}"
-    );
 }

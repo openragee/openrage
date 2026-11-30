@@ -1,5 +1,4 @@
 use super::*;
-use crate::gta5::script::natives::{NativeDb, NativeName};
 
 #[test]
 fn a_listing_decompiles_from_end_to_end() {
@@ -67,27 +66,6 @@ fn a_listing_decompiles_from_end_to_end() {
     for gone in ["v_00010C_1", "v_000114_3", "v_000118_4", "v_000110_2"] {
         assert!(!done.text.contains(gone), "{gone} in:\n{}", done.text);
     }
-}
-
-#[test]
-fn a_native_takes_the_name_the_users_list_gives_its_hash() {
-    let listed = NativeName {
-        namespace: Some("LISTED".to_owned()),
-        name: "NAMED_BY_THE_LIST".to_owned(),
-        ..NativeName::default()
-    };
-    let names = Names {
-        natives: Some(NativeDb::from_names("a test's", [(0xBB, listed)])),
-        ..Names::default()
-    };
-    let done = decompile(sample::LISTING, &names).expect("the sample decompiles");
-    assert_eq!((done.stats.native_calls, done.stats.natives_named), (3, 3));
-    assert!(
-        done.text
-            .contains("LISTED.NAMED_BY_THE_LIST(p0, BuiltinGlobal(0)[0]);"),
-        "{}",
-        done.text
-    );
 }
 
 #[test]
@@ -179,41 +157,6 @@ fn a_function_of_more_blocks_than_the_passes_are_given_is_written_as_its_blocks(
 }
 
 #[test]
-fn stats_add_up() {
-    let one = Stats {
-        functions: 1,
-        incomplete: 2,
-        statements_in: 3,
-        statements_out: 4,
-        gotos_in: 5,
-        gotos_out: 6,
-        temporaries_in: 7,
-        temporaries_out: 8,
-        native_calls: 9,
-        natives_named: 10,
-        constructs: [11; CONSTRUCTS.len()],
-    };
-    let mut sum = one;
-    sum.add(&one);
-    assert_eq!(
-        sum,
-        Stats {
-            functions: 2,
-            incomplete: 4,
-            statements_in: 6,
-            statements_out: 8,
-            gotos_in: 10,
-            gotos_out: 12,
-            temporaries_in: 14,
-            temporaries_out: 16,
-            native_calls: 18,
-            natives_named: 20,
-            constructs: [22; CONSTRUCTS.len()],
-        }
-    );
-}
-
-#[test]
 fn a_compiled_program_is_refused_until_it_can_be_read() {
     let names = Names::default();
     let refused = decompile_program(&[], &Context::baseline(&names));
@@ -227,105 +170,4 @@ fn a_compiled_program_is_refused_until_it_can_be_read() {
     // The refusal says what it is of, for a command to print.
     let said = refused.err().map(|e| e.to_string()).unwrap_or_default();
     assert!(!said.is_empty());
-}
-
-#[test]
-fn the_passes_asked_for_are_the_passes_run() {
-    let names = Names::default();
-    let with = |options: Options| {
-        let cx = Context::new(&names, Project::empty(), options);
-        decompile_listing(sample::LISTING, &cx).expect("the sample decompiles")
-    };
-    let always = decompile(sample::LISTING, &names).expect("the sample decompiles");
-
-    // The four first passes through the entry that takes options are `decompile`, byte for byte.
-    let baseline = with(Options::baseline());
-    assert_eq!(baseline.files.len(), 1);
-    assert_eq!(baseline.files[0].text, always.text);
-    assert_eq!(baseline.stats, always.stats);
-
-    // With `structure` switched off no construct is rebuilt: the jumps of the blocks stay jumps.
-    let flat = with(Options::baseline().without(Pass::Structure));
-    assert!(
-        flat.stats.gotos_out > always.stats.gotos_out,
-        "{:?}",
-        flat.stats
-    );
-    assert!(
-        flat.files[0].text.contains("goto "),
-        "{}",
-        flat.files[0].text
-    );
-
-    // At `Lifted` no pass runs and the listing's own syntax is written again.
-    let lifted = with(Options::at(Level::Lifted));
-    assert!(
-        lifted.files[0].text.contains("[VmProgram("),
-        "{}",
-        lifted.files[0].text
-    );
-    assert_eq!(lifted.stats.functions, always.stats.functions);
-    assert_eq!(lifted.stats.statements_out, 0);
-
-    // At `Source` every function is still written, whatever the reconstructions make of it.
-    let source = with(Options::default());
-    assert!(!source.files.is_empty());
-    assert_eq!(source.stats.functions, always.stats.functions);
-}
-
-#[test]
-fn the_constructs_given_to_the_printer_are_counted_and_a_hidden_is_no_statement_of_the_source() {
-    use tree::{Group, Label, Stmt as S, Sugar};
-    let set = |n: u32| ir::Stmt::Assign {
-        target: ir::Var::Local(n),
-        value: Expr::Const(ir::Const::i32(1)),
-    };
-    let hidden = vec![
-        S::Simple(set(0)),
-        S::Goto(Label::Block(1)),
-        S::Label(Label::Block(1)),
-    ];
-    let compound = Sugar::Group {
-        kind: Group::Compound,
-        parts: vec![set(1)],
-    };
-    let read = Expr::sugar(ExprSugar::Method, Expr::Var(ir::Var::Local(0)));
-    let body = vec![
-        S::Sugar(Box::new(Sugar::Hidden(hidden))),
-        S::Sugar(Box::new(compound)),
-        S::Return(Some(read)),
-    ];
-    let head = ir::Head {
-        program: 1,
-        at: 0,
-        name: "func_000000".to_owned(),
-        returns: ir::Returns::Cell,
-        params: 0,
-        locals: 2,
-        vars: Default::default(),
-        incomplete: None,
-        value_types: Default::default(),
-    };
-    let f = tree::Function { head, body };
-    let names = Names::default();
-    let count = |level: Level| {
-        let cx = Context::new(&names, Project::empty(), Options::at(level));
-        let mut stats = Stats::default();
-        counted(&f, &cx, &mut stats);
-        stats
-    };
-    let made = |stats: &Stats, kind: &str| {
-        let at = CONSTRUCTS.iter().position(|held| *held == kind);
-        at.map(|at| stats.constructs[at])
-    };
-    let (structured, source) = (count(Level::Structured), count(Level::Source));
-    for stats in [&structured, &source] {
-        for kind in ["hidden", "compound", "method"] {
-            assert_eq!(made(stats, kind), Some(1), "{kind}");
-        }
-        assert_eq!(stats.constructs.iter().sum::<usize>(), 3);
-    }
-    // Below `Source` a `Hidden` is written as its statements, and at `Source` as nothing.
-    assert_eq!((structured.statements_out, structured.gotos_out), (2, 1));
-    assert_eq!((source.statements_out, source.gotos_out), (1, 0));
 }

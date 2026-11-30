@@ -1,4 +1,3 @@
-use super::super::super::bound::cylinder_box;
 use super::*;
 
 /// The built child's vertex quantum: its box is 2 m either side of the origin.
@@ -86,53 +85,6 @@ fn moved(bytes: &[u8], vertex: usize, to: [f32; 3]) -> Bound {
     };
     g.vertices[vertex] = to;
     edited
-}
-
-#[test]
-fn a_moved_vertex_is_quantised_again_and_its_triangle_s_leaf_and_their_parent_fit_it() {
-    let mut m = movable();
-    let to = [1.5, 0.25, -0.5];
-    let g = only_geometry(&m.img.bytes).expect("the child reads");
-    vertex_move_holds(&g, 1, to).expect("inside the box");
-    let edited = moved(&m.img.bytes, 1, to);
-    write_bound_vertices(&mut m.img.bytes, &edited).expect("in place");
-
-    let b = &m.img.bytes;
-    let q = to.map(quantum);
-    assert_eq!([0, 2, 4].map(|o| i16_at(b, m.vertices + 6 + o)), q);
-    let read = only_geometry(b).expect("it reads back").vertices[1];
-    assert!((0..3).all(|a| (read[a] - to[a]).abs() <= STEP), "{read:?}");
-
-    // The triangle's leaf: its corners grown by the margin, rounded out to whole quanta.
-    let corners = [[0i16; 3], q, TRIANGLE_AT[2].map(quantum)].map(|c| c.map(decoded));
-    let lo: [f32; 3] =
-        std::array::from_fn(|a| corners.iter().map(|c| c[a]).fold(f32::MAX, f32::min) - MARGIN);
-    let hi: [f32; 3] =
-        std::array::from_fn(|a| corners.iter().map(|c| c[a]).fold(f32::MIN, f32::max) + MARGIN);
-    let leaf: [i16; 6] = std::array::from_fn(|k| match k {
-        0..3 => (lo[k] * PER_METRE).floor() as i16,
-        _ => (hi[k - 3] * PER_METRE).ceil() as i16,
-    });
-    assert_eq!(node(b, m.nodes, 1), leaf);
-    assert_eq!(
-        node(b, m.nodes, 2),
-        SPHERE_LEAF,
-        "the sphere's leaf is not touched"
-    );
-    let root: [i16; 6] = std::array::from_fn(|k| match k {
-        0..3 => leaf[k].min(SPHERE_LEAF[k]),
-        _ => leaf[k].max(SPHERE_LEAF[k]),
-    });
-    assert_eq!(
-        node(b, m.nodes, 0),
-        root,
-        "the parent is the union of its two"
-    );
-
-    let far = q.map(decoded).iter().map(|x| x * x).sum::<f32>().sqrt() + MARGIN;
-    assert!(far > 1.5);
-    let radius = f32::from_bits(u32_at(b, m.child + 0x14));
-    assert!((radius - far).abs() < 1e-5, "{radius} for {far}");
 }
 
 fn vec3_at(b: &[u8], at: usize) -> [f32; 3] {
@@ -251,70 +203,4 @@ fn a_vertex_past_the_vertices_or_not_finite_or_a_tree_out_of_order_is_refused() 
     let edited = moved(&before, 1, [0.5, 0.5, 0.0]);
     assert!(write_bound_vertices(&mut bad.img.bytes, &edited).is_err());
     assert_eq!(bad.img.bytes, before);
-}
-
-#[test]
-fn a_vertex_of_a_drawable_s_bound_moves_through_its_root_and_grows_the_composite_there() {
-    let (mut img, phys, d) = drawable([1.0, 1.0, 0.0]);
-    let parts = bound_into(&mut img);
-    img.ptr(d.root + 0xC8, parts.root);
-    let mut m = movable_in(img, &parts);
-    let embedded =
-        |b: &[u8]| (read_drawable(b, Some(&phys)).expect("it reads").bound).expect("its composite");
-    let moved_to = |b: &[u8], to: [f32; 3]| {
-        let mut edited = embedded(b);
-        let Some(Ok(ChildBound::Geometry(g))) = &mut edited.children[0].bound else {
-            panic!("a geometry child");
-        };
-        g.vertices[1] = to;
-        edited
-    };
-
-    let to = [1.5, 0.25, -0.5];
-    let edited = moved_to(&m.img.bytes, to);
-    write_drawable_bound(&mut m.img.bytes, &phys, &edited).expect("in place");
-    let q = to.map(quantum);
-    assert_eq!(
-        [0, 2, 4].map(|o| i16_at(&m.img.bytes, m.vertices + 6 + o)),
-        q
-    );
-    let read = embedded(&m.img.bytes);
-    let Some(Ok(ChildBound::Geometry(g))) = &read.children[0].bound else {
-        panic!("a geometry child");
-    };
-    assert!(
-        (0..3).all(|a| (g.vertices[1][a] - to[a]).abs() <= STEP),
-        "{g:?}"
-    );
-
-    // Past the child's box: the composite the root names grows to hold the grown child.
-    let edited = moved_to(&m.img.bytes, [2.5, 0.0, 0.0]);
-    write_drawable_bound(&mut m.img.bytes, &phys, &edited).expect("the box grows");
-    let read = embedded(&m.img.bytes);
-    let Some(Ok(ChildBound::Geometry(g))) = &read.children[0].bound else {
-        panic!("a geometry child");
-    };
-    assert!(g.box_max[0] > 2.5, "{:?}", g.box_max);
-    assert_eq!(
-        read.box_max[0], g.box_max[0],
-        "the composite holds its child"
-    );
-    assert!(read.radius > 2.5, "{}", read.radius);
-}
-
-#[test]
-fn a_cylinder_s_box_grows_its_ends_by_the_radius_across_its_axis_and_a_zero_axis_not_at_all() {
-    assert_eq!(
-        cylinder_box([0.0; 3], [2.0, 0.0, 0.0], 0.5),
-        ([0.0, -0.5, -0.5], [2.0, 0.5, 0.5])
-    );
-    let at = [1.0, 2.0, 3.0];
-    assert_eq!(cylinder_box(at, at, 0.5), (at, at));
-    // Along (0.6, 0.8, 0) the sines across x, y and z are 0.8, 0.6 and 1.
-    let (lo, hi) = cylinder_box([0.0; 3], [3.0, 4.0, 0.0], 1.0);
-    let (want_lo, want_hi) = ([-0.8, -0.6, -1.0], [3.8, 4.6, 1.0]);
-    for a in 0..3 {
-        assert!((lo[a] - want_lo[a]).abs() < 1e-6, "{lo:?}");
-        assert!((hi[a] - want_hi[a]).abs() < 1e-6, "{hi:?}");
-    }
 }

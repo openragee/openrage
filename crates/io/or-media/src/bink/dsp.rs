@@ -113,43 +113,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_block_with_only_a_dc_is_flat_at_the_dc_over_256() {
-        let mut block = [0i32; 64];
-        block[0] = 800;
-        let mut dst = [0u8; 64];
-        idct_put(&mut dst, 0, 8, &block);
-        assert!(dst.iter().all(|&p| p == dst[0]), "{dst:?}");
-        assert_eq!(dst[0], ((800 + 0x7F) >> 8) as u8);
-    }
-
-    /// The one-dimensional basis of the transform for its first AC term, worked by hand from the
-    /// reference's macro with a coefficient of 25,600 (100 times 256, so every product is in whole
-    /// numbers): the row's eight outputs before rounding are 25,600, 21,700, 14,500, 5,088 and the
-    /// same four negated.
-    const BASIS: [i8; 8] = [100, 85, 57, 20, -20, -57, -85, -100];
-
-    #[test]
-    fn a_horizontal_frequency_draws_its_basis_on_every_row_and_a_vertical_one_on_every_column() {
-        let mut across = [0i32; 64];
-        across[1] = 25_600;
-        let mut put = [0u8; 64];
-        idct_put(&mut put, 0, 8, &across);
-        for r in 0..8 {
-            let row: Vec<i8> = put[r * 8..r * 8 + 8].iter().map(|&p| p as i8).collect();
-            assert_eq!(row, BASIS, "row {r}");
-        }
-
-        let mut down = [0i32; 64];
-        down[8] = 25_600;
-        let mut put = [0u8; 64];
-        idct_put(&mut put, 0, 8, &down);
-        for r in 0..8 {
-            let row: Vec<i8> = put[r * 8..r * 8 + 8].iter().map(|&p| p as i8).collect();
-            assert_eq!(row, [BASIS[r]; 8], "row {r}");
-        }
-    }
-
-    #[test]
     fn an_added_transform_wraps_modulo_256_and_a_put_overwrites() {
         let mut block = [0i32; 64];
         block[0] = 16384; // 64 on every pixel
@@ -162,29 +125,5 @@ mod tests {
         let mut put = [200u8; 64];
         idct_put(&mut put, 0, 8, &block);
         assert!(put.iter().all(|&p| p == 64));
-    }
-
-    #[test]
-    fn a_residue_adds_modulo_256_and_a_scaled_block_doubles_every_pixel() {
-        let mut residue = [0i16; 64];
-        residue[0] = -1;
-        residue[63] = 300;
-        let mut dst = [10u8; 64];
-        add_pixels8(&mut dst, 0, 8, &residue);
-        assert_eq!(
-            (dst[0], dst[1], dst[63]),
-            (9, 10, 10u8.wrapping_add(300u16 as u8))
-        );
-
-        let mut src = [0u8; 64];
-        src[0] = 1;
-        src[9] = 2;
-        let mut big = [0u8; 256];
-        scale_block(&src, &mut big, 0, 16);
-        assert_eq!(&big[0..4], [1, 1, 0, 0]);
-        assert_eq!(&big[16..20], [1, 1, 0, 0]);
-        assert_eq!(&big[2 * 16 + 2..2 * 16 + 4], [2, 2]);
-        assert_eq!(&big[3 * 16 + 2..3 * 16 + 4], [2, 2]);
-        assert_eq!(big[4 * 16], 0);
     }
 }

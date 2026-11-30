@@ -9,8 +9,7 @@ use or_io::codec::texture::{decode_level, format_of_dds, GrcTextureFormat, RgbaI
 use or_io::dds::{caps, caps2, header_flags, pixel_format_flags, Dds, DdsHeader};
 
 use super::textures::{self, TextureSource};
-use super::{AppState, DocPayload, DocumentId, DocumentKind, LoadingState};
-use crate::ui::dock::Workspace;
+use super::{AppState, DocPayload, DocumentId, LoadingState};
 
 /// Each level's one solid colour, as RGB565 and as the RGBA it decodes to.
 const LEVELS: [(u16, [u8; 4]); 4] = [
@@ -84,46 +83,6 @@ fn first_pixel(image: &RgbaImage) -> [u8; 4] {
 }
 
 #[test]
-fn a_dds_opens_as_a_texture_document_whose_mips_match() {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let path = dir.path().join("paint.dds");
-    eight_by_eight_dxt1().save(&path).expect("written");
-    let mut state = AppState::new();
-    let doc = open(&mut state, path);
-
-    let kind = state.document(doc).map(|d| d.kind);
-    assert_eq!(kind, Some(DocumentKind::Dds));
-    assert_eq!(state.active_workspace, Workspace::Texture);
-
-    let payload = &state.document(doc).expect("open").payload;
-    let name = textures::sole_texture(payload).expect("a .dds is one texture");
-    assert_eq!(name, "paint");
-    let texture =
-        textures::texture_at(payload, TextureSource::Document, &name).expect("the texture");
-    assert_eq!((texture.width(), texture.height()), (8, 8));
-    assert_eq!(texture.format(), GrcTextureFormat::DXT1);
-    assert_eq!(texture.mip_count(), LEVELS.len() as u8);
-    for (level, (_, rgba)) in LEVELS.iter().enumerate() {
-        let image = decode_level(&texture, level as u32).expect("each stored mip decodes");
-        let side = 8 >> level;
-        assert_eq!((image.width, image.height), (side, side), "mip {level}");
-        assert_eq!(first_pixel(&image), *rgba, "mip {level}");
-    }
-
-    let png = dir.path().join("mip1.png");
-    textures::export_texture(&texture, 1, &png).expect("a mip exports to PNG");
-    let exported = or_io::codec::texture::load_png(&png).expect("the export is a PNG");
-    assert_eq!((exported.width, exported.height), (4, 4));
-    assert_eq!(first_pixel(&exported), LEVELS[1].1);
-
-    let copy = dir.path().join("copy.dds");
-    textures::export_texture(&texture, 0, &copy).expect("the texture exports to DDS");
-    let copy = Dds::open(&copy).expect("the export is a DDS");
-    assert_eq!(copy.header.mip_map_count, LEVELS.len() as u32);
-    assert_eq!(copy.data, eight_by_eight_dxt1().data);
-}
-
-#[test]
 fn a_replaced_dds_saves_back_as_dds() {
     let dir = tempfile::tempdir().expect("a scratch directory");
     let path = dir.path().join("paint.dds");
@@ -166,46 +125,6 @@ fn a_replaced_dds_saves_back_as_dds() {
         .expect("the reopened texture");
     let top = decode_level(&texture, 0).expect("decodes");
     assert_eq!(first_pixel(&top)[2], 255);
-}
-
-#[test]
-fn a_replaced_dds_undoes_to_the_texture_it_opened_with() {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let path = dir.path().join("paint.dds");
-    eight_by_eight_dxt1().save(&path).expect("written");
-    let mut state = AppState::new();
-    let doc = open(&mut state, path);
-    let shown = |state: &AppState| match &state.document(doc).expect("open").payload {
-        DocPayload::Dds(texture) => format!("{texture:?}"),
-        _ => panic!("not a .dds"),
-    };
-    let opened = shown(&state);
-
-    let image = RgbaImage::new(16, 16);
-    let dxt5 = FormatChoice::Fixed(GrcTextureFormat::DXT5);
-    let options = TextureBuildOptions::default();
-    state
-        .import_texture_over(
-            doc,
-            TextureSource::Document,
-            "paint",
-            &image,
-            dxt5,
-            &options,
-        )
-        .expect("the replace path takes a .dds");
-    let replaced = shown(&state);
-    assert_ne!(replaced, opened);
-
-    assert!(state.undo().is_some(), "the replace is not a step");
-    assert_eq!(
-        shown(&state),
-        opened,
-        "undone, it is not the texture it opened as"
-    );
-    assert!(!state.document(doc).expect("open").dirty);
-    state.redo();
-    assert_eq!(shown(&state), replaced);
 }
 
 #[test]

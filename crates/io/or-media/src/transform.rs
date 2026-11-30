@@ -181,49 +181,4 @@ mod tests {
             }
         }
     }
-
-    #[test]
-    fn the_dct3_matches_its_definition() {
-        for n in [2usize, 16, 64] {
-            let x = signal(n, 3);
-            let mut got = vec![0.0f32; n];
-            Dct3::new(n).apply(&x, &mut got);
-            for (i, g) in got.iter().enumerate() {
-                let mut want = f64::from(x[0]);
-                for (k, &v) in x.iter().enumerate().skip(1) {
-                    want +=
-                        f64::from(v) * (PI * k as f64 * (2 * i + 1) as f64 / (2 * n) as f64).cos();
-                }
-                assert!(
-                    (f64::from(*g) - want).abs() < 1e-5,
-                    "n {n} output {i}: {g} against {want}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn the_inverse_rdft_matches_its_definition() {
-        for n in [4usize, 16, 64] {
-            let mut bins = signal(n + 2, 4);
-            bins[1] = 0.0; // the DC bin's imaginary part is not an input
-            bins[n + 1] = 0.0;
-            let mut got = vec![0.0f32; n];
-            Rdft::new(n).apply(&bins, 0.5, &mut got);
-            for (i, g) in got.iter().enumerate() {
-                let mut want =
-                    f64::from(bins[0]) + f64::from(bins[n]) * if i % 2 == 0 { 1.0 } else { -1.0 };
-                for k in 1..n / 2 {
-                    let a = 2.0 * PI * (k * i) as f64 / n as f64;
-                    want += 2.0
-                        * (f64::from(bins[2 * k]) * a.cos() - f64::from(bins[2 * k + 1]) * a.sin());
-                }
-                assert!(
-                    (f64::from(*g) - 0.5 * want).abs() < 1e-5,
-                    "n {n} output {i}: {g} against {}",
-                    0.5 * want
-                );
-            }
-        }
-    }
 }

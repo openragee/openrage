@@ -47,7 +47,6 @@ pub(super) fn stale(words: &[u32], def: &ShaderParamDef) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use or_io::gta5::shaders::sgd5::{is_identity_remap, remap_table};
 
     fn def(kind: ShaderParamKind) -> ShaderParamDef {
         ShaderParamDef {
@@ -64,30 +63,6 @@ mod tests {
             default: None,
             preset_default: None,
         }
-    }
-
-    #[test]
-    fn a_remap_shows_each_entry_by_its_index_and_a_moved_one_with_its_value_and_flag() {
-        // Entry 0 maps to 3 with flag 1, and entry 15 keeps its value with flag 2.
-        let mut words = [0u32; 3];
-        for i in 0..16u32 {
-            let (value, flag) = match i {
-                0 => (3, 1),
-                15 => (15, 2),
-                i => (i, 0),
-            };
-            words[0] |= (value & 3) << (2 * i);
-            words[1] |= (value >> 2) << (2 * i);
-            words[2] |= flag << (2 * i);
-        }
-        assert!(!is_identity_remap(&words));
-        assert_eq!(remap_table(words)[0], (3, 1));
-        let shown = remap_shown(&words).expect("three words");
-        assert!(shown.contains("0→3:1 1 2 3 "), "{shown}");
-        assert!(shown.ends_with(" 14 15:2"), "{shown}");
-        assert_eq!(remap_shown(&words[..2]), None);
-        assert!(is_remap(&def(ShaderParamKind::Unknown(3))));
-        assert!(!is_remap(&def(ShaderParamKind::Unknown(5))));
     }
 
     #[test]

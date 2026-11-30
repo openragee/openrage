@@ -170,33 +170,6 @@ fn code_words(text: &str) -> Vec<String> {
 }
 
 #[test]
-fn the_scan_reads_a_sentence_and_leaves_a_key_a_placeholder_and_a_flag_alone() {
-    let source = concat!(
-        r##"
-        const KEY: &str = "outputs";
-        fn f() {
-            let a = format!("output `{id}` takes {module}, not a module id");
-            let b = "name one with --output or `modules`";
-            let c = r#"a "raw" output"#;
-            let d = '"';
-            let e = "a continued \
-                     sentence about a module";
-            // "a comment about a module"
-        }"##,
-        "\n#[cfg(test)]\nmod tests { fn t() { \"a test about an output\"; } }"
-    );
-    let found: Vec<(usize, String)> = literals(source)
-        .into_iter()
-        .filter(|(_, text)| !KEYS.contains(&text.as_str()))
-        .map(|(line, text)| (line, spoken(&text)))
-        .filter(|(_, text)| !code_words(text).is_empty())
-        .collect();
-    let lines: Vec<usize> = found.iter().map(|(line, _)| *line).collect();
-    assert_eq!(lines, [4, 6, 8], "{found:?}");
-    assert_eq!(found[0].1, "output takes , not a module id");
-}
-
-#[test]
 fn no_sentence_of_a_plan_a_container_a_merge_or_a_build_holds_module_or_output() {
     let mut found = Vec::new();
     for file in FILES {

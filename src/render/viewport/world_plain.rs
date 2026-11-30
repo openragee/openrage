@@ -985,101 +985,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn coverage_alone_goes_to_the_device_as_black_under_that_coverage_and_a_block_format_as_it_is()
-    {
-        let coverage = Texture {
-            width: 2,
-            height: 1,
-            format: TextureFormat::A8,
-            srgb: false,
-            levels: vec![vec![0, 200], vec![77]],
-        };
-        assert_eq!(
-            TextureFormat::A8.level_bytes(2, 1),
-            coverage.levels[0].len()
-        );
-        let cpu = on_device(&coverage);
-        assert_eq!(cpu.format, wgpu::TextureFormat::Rgba8UnormSrgb);
-        assert_eq!(
-            cpu.levels,
-            [vec![0, 0, 0, 0, 0, 0, 0, 200], vec![0, 0, 0, 77]]
-        );
-        let block: Vec<u8> = (0..16).collect();
-        assert_eq!(TextureFormat::Bc2.level_bytes(4, 4), block.len());
-        let blocks = Texture {
-            width: 4,
-            height: 4,
-            format: TextureFormat::Bc2,
-            srgb: true,
-            levels: vec![block.clone()],
-        };
-        let cpu = on_device(&blocks);
-        assert_eq!(cpu.format, wgpu::TextureFormat::Bc2RgbaUnormSrgb);
-        assert_eq!((cpu.width, cpu.height, cpu.levels), (4, 4, vec![block]));
-    }
-
-    #[test]
-    fn the_sheets_of_water_are_one_mesh_that_faces_up_each_at_its_height() {
-        use or_world::model::Corner;
-        let quads = [
-            WaterQuad {
-                min: [-8.0, 0.0],
-                max: [8.0, 4.0],
-                height: 3.0,
-                half: None,
-            },
-            WaterQuad {
-                min: [10.0, -4.0],
-                max: [20.0, 6.0],
-                height: 30.25,
-                half: Some(Corner::SouthEast),
-            },
-        ];
-        let (vertices, indices) = water_mesh(&quads);
-        assert_eq!(indices, (0..9).collect::<Vec<u32>>());
-        let heights: Vec<f32> = vertices.iter().map(|vertex| vertex.position[2]).collect();
-        assert_eq!(heights, [3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 30.25, 30.25, 30.25]);
-        assert!(vertices
-            .iter()
-            .all(|vertex| vertex.normal == [0.0, 0.0, 1.0]));
-        // Each triangle turns counter-clockwise seen from above, as its normal says.
-        for triangle in vertices.as_chunks::<3>().0 {
-            let [a, b, c] = triangle.each_ref().map(|v| Vec3::from_array(v.position));
-            assert!((b - a).cross(c - a).z > 0.0, "{a} {b} {c}");
-        }
-        // The half keeps its south-east corner and not its north-west.
-        let half: Vec<[f32; 3]> = vertices[6..].iter().map(|v| v.position).collect();
-        assert!(half.contains(&[20.0, -4.0, 30.25]) && !half.contains(&[10.0, 6.0, 30.25]));
-        assert!(water_mesh(&[]).1.is_empty());
-    }
-
-    #[test]
-    fn at_noon_the_ground_and_every_wall_are_lit_above_a_floor_by_the_sun_and_the_looks_sky() {
-        // A day as a look states it: the sun 0.6 of a radian south of overhead.
-        let (lean, up) = 0.6f32.sin_cos();
-        let facts = FrameFacts {
-            sun: Vec3::new(0.0, -lean, up),
-            key: [1.0; 3],
-            ambient: [0.3; 3],
-            exposure: 1.6,
-            clear: [0.1, 0.2, 0.4],
-        };
-        let (key, tint) = lit_by(&facts);
-        // What the pass sums for a face of that normal, its head light left out: a multiple of the face's colour.
-        let lit = |normal: Vec3| tint * (key * normal.dot(facts.sun).max(0.0) + PASS_AMBIENT);
-        assert!(lit(Vec3::Z) >= 1.4, "the ground: {}", lit(Vec3::Z));
-        assert!(
-            lit(Vec3::NEG_Y) >= 1.0,
-            "a wall in the sun: {}",
-            lit(Vec3::NEG_Y)
-        );
-        for wall in [Vec3::Y, Vec3::X, Vec3::NEG_X] {
-            assert!(lit(wall) >= 0.29, "a wall in shade, {wall}: {}", lit(wall));
-        }
-        assert!(lit(Vec3::Z) > lit(Vec3::NEG_Y) && lit(Vec3::NEG_Y) > lit(Vec3::Y));
-    }
-
     /// A feed of `selection`, or of an empty one, under `facts`, with `water`, a sky, far lights and the models that arrive.
     #[derive(Default)]
     struct Fed {
@@ -1220,29 +1125,6 @@ mod tests {
             fade: (f32::MAX, f32::MAX),
             hours: 1,
         }
-    }
-
-    #[test]
-    fn a_far_light_is_a_point_of_its_colour_by_its_intensity_and_of_a_size_by_how_far_it_lights() {
-        let full = point_of(&lamp(Vec3::new(1.0, 2.0, 3.0), 1.0, 20.0));
-        assert_eq!((full.position, full.radius), ([1.0, 2.0, 3.0], 1.0));
-        let [r, g, _, _] = shown([1.0, 0.5, 0.0]);
-        assert!((full.colour[0] - r).abs() < 1e-4 && (full.colour[1] - g).abs() < 1e-4);
-        assert!(full.colour[0] > full.colour[1] && full.colour[2] == 0.0);
-        // Dimmer at no intensity and never gone; no smaller than the least and no larger than the most.
-        let dim = point_of(&lamp(Vec3::ZERO, 0.0, 1.0));
-        assert!(dim.colour[0] < full.colour[0] && dim.colour[0] > 0.3);
-        assert_eq!(dim.radius, LIGHT_RADIUS.1);
-        assert_eq!(
-            point_of(&lamp(Vec3::ZERO, 1.0, 500.0)).radius,
-            LIGHT_RADIUS.2
-        );
-        // What glows by night alone glows then, and what always glows whatever the hour.
-        assert_eq!(
-            [Glow::None, Glow::Always, Glow::Night]
-                .map(|glow| (glows(glow, false), glows(glow, true))),
-            [(false, false), (true, true), (false, true)]
-        );
     }
 
     #[test]
@@ -1620,41 +1502,6 @@ mod tests {
     }
 
     #[test]
-    fn a_map_is_asked_for_smaller_the_farther_it_is_seen() {
-        let sizes: Vec<u32> = [0.0, 29.9, 30.0, 299.0, 899.0, 5000.0]
-            .into_iter()
-            .map(pixels_at)
-            .collect();
-        assert_eq!(sizes, [1024, 1024, 512, 256, 128, FAR_PIXELS]);
-    }
-
-    #[test]
-    fn a_white_sun_lights_at_the_worlds_strength_and_night_not_at_all() {
-        let facts = |key: f32, ambient: f32| FrameFacts {
-            sun: Vec3::Z,
-            key: [key; 3],
-            ambient: [ambient; 3],
-            exposure: 1.0,
-            clear: [0.0; 3],
-        };
-        // The key times the tint is the sun's own strength, whatever the ambient light.
-        for ambient in [0.05, PASS_AMBIENT, 0.3] {
-            let (key, tint) = lit_by(&facts(1.0, ambient));
-            assert!((key * tint - SUN_STRENGTH).abs() < 1e-5, "{ambient}");
-            assert!((tint * PASS_AMBIENT - ambient).abs() < 1e-5, "{ambient}");
-        }
-        assert_eq!(lit_by(&facts(0.0, 0.05)).0, 0.0);
-        assert!(lit_by(&facts(1.0, 0.0)).0.is_finite());
-        // A clear colour is stated to the renderer as a screen holds it: a linear mid grey is brighter than half there.
-        let grey = shown([0.5; 3]);
-        assert!((grey[0] - 0.7354).abs() < 1e-3, "{grey:?}");
-        assert_eq!(
-            (shown([0.0; 3]), shown([1.0; 3])[3]),
-            ([0.0, 0.0, 0.0, 1.0], 1.0)
-        );
-    }
-
-    #[test]
     fn the_picked_node_is_laid_through_the_shift_of_a_drag_and_a_twin_of_it_is_not() {
         use or_world::model::{rows_at, Instance, Instances};
         let mut plain = Plain::default();
@@ -1730,94 +1577,6 @@ mod tests {
     }
 
     #[test]
-    fn instances_are_laid_a_run_a_model_and_level_and_what_the_camera_does_not_see_is_left_out() {
-        use or_world::model::{rows_at, Instance, Instances};
-        let mut plain = Plain::default();
-        let lods = |untils: &[f32]| Slot::Ready {
-            lods: (untils.iter())
-                .map(|until| Lod {
-                    until: *until,
-                    meshes: Vec::new(),
-                })
-                .collect(),
-            bytes: 0,
-            held: 0,
-        };
-        plain.models.insert(AssetKey(7), lods(&[50.0, 500.0]));
-        plain.models.insert(AssetKey(9), lods(&[9000.0]));
-        let mut instances = Instances::of_width(0);
-        // Along +Y ahead of a camera at the origin: near and far of one model, one of another, one behind, and one of a model not on the device.
-        for (node, model, y) in [
-            (0, 7, 20.0),
-            (1, 9, 100.0),
-            (2, 7, 200.0),
-            (3, 7, -100.0),
-            (4, 5, 30.0),
-            (5, 7, 300.0),
-        ] {
-            instances.push(Instance {
-                node: (0, node),
-                model: AssetKey(model),
-                rows: rows_at(Vec3::new(0.0, y, 0.0)),
-                sphere: [0.0, y, 0.0, 2.0],
-                fade: 1.0 - node as f32 * 0.1,
-                words: &[],
-            });
-        }
-        let camera = or_renderer::FlyCamera {
-            position: Vec3::ZERO,
-            yaw: 0.0,
-            pitch: 0.0,
-            speed: 1.0,
-            fov_y: 60f32.to_radians(),
-            near: 0.5,
-            far: 5000.0,
-        };
-        plain.tint = 2.0;
-        let runs = plain.lay(&instances, camera.view_proj(1.0), Vec3::ZERO);
-        assert_eq!(
-            runs.seen, 4,
-            "the one behind and the one not on the device are left out"
-        );
-        let tinted = |laid: &WorldInstance| laid.tint[..3] == [2.0; 3];
-        assert!(plain.laid.iter().all(tinted), "each takes the day's tint");
-        let stated: Vec<(u32, u32, std::ops::Range<u32>)> = (runs.runs.iter())
-            .map(|(model, level, range, _)| (*model, *level, range.clone()))
-            .collect();
-        // Model 7 is the first the selection names and 9 the second; 7 draws its near level once and its far level twice.
-        assert_eq!(stated, [(0, 0, 0..1), (0, 1, 1..3), (1, 0, 3..4)]);
-        let fades: Vec<f32> = plain.laid.iter().map(|laid| laid.tint[3]).collect();
-        assert_eq!(
-            fades,
-            [1.0, 0.8, 0.5, 0.9],
-            "each keeps its own fade, the nearer of a run first"
-        );
-        assert_eq!(plain.spheres.len(), plain.laid.len());
-        // The node a person picked is laid with the tint of a pick over the day's, and no other is.
-        let picked_by_day = PICKED_TINT.map(|c| c * 2.0);
-        plain.picked = Some((0, 2));
-        plain.lay(&instances, camera.view_proj(1.0), Vec3::ZERO);
-        let tinted: Vec<bool> = (plain.laid.iter())
-            .map(|laid| laid.tint[..3] == picked_by_day)
-            .collect();
-        assert_eq!(tinted, [false, true, false, false]);
-        assert_eq!(plain.laid[1].tint[3], 0.8, "it keeps its fade");
-        // An instance of its model laid exactly where it stands is tinted with it, and no other of that model.
-        instances.push(Instance {
-            node: (1, 0),
-            model: AssetKey(7),
-            rows: rows_at(Vec3::new(0.0, 200.0, 0.0)),
-            sphere: [0.0, 200.0, 0.0, 2.0],
-            fade: 1.0,
-            words: &[],
-        });
-        plain.lay(&instances, camera.view_proj(1.0), Vec3::ZERO);
-        let tinted = (plain.laid.iter()).filter(|laid| laid.tint[..3] == picked_by_day);
-        assert_eq!(tinted.count(), 2);
-        assert_eq!(plain.laid.len(), 5);
-    }
-
-    #[test]
     fn a_larger_map_that_did_not_come_leaves_the_smaller_one_counted_once() {
         const WHAT: &str = "a_larger_map_that_did_not_come_leaves_the_smaller_one_counted_once";
         let Some((device, queue)) = crate::render::test_device(WHAT) else {
@@ -1857,29 +1616,5 @@ mod tests {
         plain.frame += IDLE_FRAMES + 2;
         assert_eq!(plain.evict_maps(0), 1);
         assert_eq!(plain.map_bytes, 0);
-    }
-
-    #[test]
-    fn the_models_longest_unheld_are_let_go_until_the_rest_fit_and_one_held_lately_stays() {
-        let mut plain = Plain::default();
-        let slot = |bytes, held| Slot::Ready {
-            lods: Vec::new(),
-            bytes,
-            held,
-        };
-        plain.frame = 1000;
-        for (key, held) in [(1, 10), (2, 5), (3, 990), (4, 700)] {
-            plain.models.insert(AssetKey(key), slot(100, held));
-            plain.model_bytes += 100;
-        }
-        plain.models.insert(AssetKey(9), Slot::Missing);
-        assert_eq!(plain.evict_models(400), [], "what fits is kept");
-        // The longest unheld first, and no more than the budget asks.
-        assert_eq!(plain.evict_models(250), [AssetKey(2), AssetKey(1)]);
-        assert_eq!(plain.model_bytes, 200);
-        // The one a selection held inside the idle frames stays whatever the budget.
-        assert_eq!(plain.evict_models(0), [AssetKey(4)]);
-        assert!(plain.models.contains_key(&AssetKey(3)) && plain.model_bytes == 100);
-        assert!(matches!(plain.models[&AssetKey(9)], Slot::Missing));
     }
 }

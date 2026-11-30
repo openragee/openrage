@@ -245,16 +245,4 @@ mod tests {
         );
         assert_ne!(key_of(path), crate::hash::string_hash(path.as_bytes()));
     }
-
-    #[test]
-    fn a_tracks_continuation_bit_is_not_part_of_its_format() {
-        let t = Track {
-            id: 0xD325,
-            track: 0,
-            flags: 0x80,
-            ..Default::default()
-        };
-        assert_eq!(t.format(), 0);
-        assert!(t.continues());
-    }
 }

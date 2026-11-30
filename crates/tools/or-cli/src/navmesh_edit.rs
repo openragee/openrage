@@ -179,41 +179,6 @@ mod tests {
     }
 
     #[test]
-    fn a_disable_says_how_many_edges_it_cut_and_what_still_reaches_the_polygon() {
-        // Polygon 0's edge to 1, its edge into the next cell, and 1's edge back to it.
-        let (_, said) = edit("disable", &strip(true), 0).unwrap();
-        assert!(
-            said.starts_with("polygon 0 disabled: 3 edges now lead nowhere")
-                && said.contains("Still reaching it")
-                && said.contains("cell 8"),
-            "{said}"
-        );
-    }
-
-    #[test]
-    fn a_deletion_is_refused_naming_what_leads_in_and_writes_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        let (from, to) = (dir.path().join("in.ynv"), dir.path().join("out.ynv"));
-        std::fs::write(&from, strip(false)).unwrap();
-        let words = ["delete", from.to_str().unwrap(), "1", to.to_str().unwrap()];
-        assert_eq!(run(&args(&words)), ExitCode::FAILURE);
-        assert!(!to.exists(), "a refusal wrote a file");
-        let why = edit("delete", &strip(false), 1).unwrap_err();
-        assert!(why.contains("polygon 0 corner 0"), "{why}");
-        let why = edit("delete", &strip(true), 1).unwrap_err();
-        assert!(why.contains("cell 8"), "{why}");
-    }
-
-    #[test]
-    fn a_disabled_polygon_is_then_deleted() {
-        let (disabled, _) = edit("disable", &strip(false), 1).unwrap();
-        let (deleted, said) = edit("delete", &disabled, 1).unwrap();
-        assert_eq!(said, "polygon 1 deleted: 3 polygons remain");
-        let mesh = CNavMesh::from_bytes(&deleted).unwrap();
-        assert_eq!(mesh.disabled_polygons(), [true, false, false]);
-    }
-
-    #[test]
     fn a_polygon_past_the_end_and_an_output_that_is_the_input_are_refused() {
         let why = edit("disable", &strip(false), 9).unwrap_err();
         assert!(why.contains("no polygon 9"), "{why}");

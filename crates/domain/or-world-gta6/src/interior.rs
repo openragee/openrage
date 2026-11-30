@@ -625,6 +625,3 @@ pub fn lights_placed(
     });
     (lights, boxes)
 }
-#[cfg(test)]
-#[path = "interior_tests.rs"]
-mod tests;

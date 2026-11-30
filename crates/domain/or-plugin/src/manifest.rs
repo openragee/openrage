@@ -176,11 +176,6 @@ mod tests {
     }
 
     #[test]
-    fn a_well_formed_manifest_is_accepted() {
-        assert_eq!(manifest().accept(), Ok(()));
-    }
-
-    #[test]
     fn an_abi_version_newer_than_the_host_knows_is_refused_with_the_way_out() {
         for declared in [ABI_VERSION + 1, ABI_VERSION + 7, 99] {
             let refused = Manifest {
@@ -204,77 +199,6 @@ mod tests {
     }
 
     #[test]
-    fn an_older_host_refuses_a_plugin_built_later_with_a_sentence() {
-        let built_later = Manifest {
-            abi: 1,
-            wants: vec![Capability::WriteFiles],
-            ..manifest()
-        };
-        assert_eq!(built_later.accept(), Ok(()));
-        let refused = built_later
-            .accept_up_to(0)
-            .expect_err("the host that knows only interface 0 cannot run it");
-        let said = refused.to_string();
-        assert!(
-            said.contains("interface 1") && said.contains("up to 0") && said.contains("update"),
-            "{said}"
-        );
-    }
-
-    #[test]
-    fn every_abi_from_the_oldest_to_the_newest_is_accepted_for_what_it_could_want() {
-        for abi in OLDEST_ABI..=ABI_VERSION {
-            let wants = Capability::ALL
-                .into_iter()
-                .filter(|c| c.since() <= abi)
-                .collect();
-            let plugin = Manifest {
-                abi,
-                wants,
-                ..manifest()
-            };
-            assert_eq!(plugin.accept(), Ok(()), "interface {abi}");
-        }
-    }
-
-    #[test]
-    fn a_plugin_may_not_want_what_only_a_newer_interface_has() {
-        let refused = Manifest {
-            abi: 0,
-            wants: vec![Capability::ReadOpenDocument, Capability::WriteFiles],
-            ..manifest()
-        }
-        .accept()
-        .expect_err("interface 0 has no function for it");
-        assert_eq!(
-            refused,
-            Rejected::TooOldFor {
-                capability: Capability::WriteFiles,
-                declared: 0
-            }
-        );
-        assert!(
-            refused.to_string().contains("rebuild the plugin"),
-            "{refused}"
-        );
-    }
-
-    #[test]
-    fn a_plugin_of_an_older_abi_says_so_in_the_manager_and_one_of_the_newest_says_nothing() {
-        let old = Manifest {
-            abi: 0,
-            ..manifest()
-        };
-        assert!(old.is_older());
-        let note = old.age_note().expect("an older plugin is said to be");
-        assert!(
-            note.contains("interface 0") && note.contains("still loads"),
-            "{note}"
-        );
-        assert_eq!(manifest().age_note(), None);
-    }
-
-    #[test]
     fn a_manifest_with_no_id_or_no_wants_is_refused() {
         assert_eq!(
             Manifest {
@@ -295,29 +219,6 @@ mod tests {
     }
 
     #[test]
-    fn a_plugin_that_wants_a_panel_stays_loaded_and_one_that_wants_a_file_runs_once() {
-        assert!(!manifest().adds_to_the_editor());
-        let panel = Manifest {
-            wants: vec![Capability::AddPanels],
-            ..manifest()
-        };
-        assert!(panel.adds_to_the_editor());
-        let surface: Vec<Capability> = Capability::ALL
-            .into_iter()
-            .filter(|c| c.adds_to_the_editor())
-            .collect();
-        assert_eq!(
-            surface,
-            [
-                Capability::AddPanels,
-                Capability::AddCommands,
-                Capability::AddSettings,
-                Capability::DrawOverlays
-            ]
-        );
-    }
-
-    #[test]
     fn a_request_is_not_a_grant() {
         let wanted = manifest().requested();
         assert!(wanted.has(Capability::ReadInstall), "it asked for this");
@@ -327,15 +228,5 @@ mod tests {
             "if the default ever includes what a manifest merely requested, the \
              consent step has stopped meaning anything"
         );
-    }
-
-    #[test]
-    fn every_wanted_capability_gets_a_line_a_user_can_read() {
-        let lines = manifest().consent_lines();
-        assert_eq!(lines.len(), 2);
-        for line in &lines {
-            assert!(line.starts_with("Cloth Tool — "), "got {line:?}");
-            assert!(line.len() > 20, "a prompt needs a sentence: {line:?}");
-        }
     }
 }

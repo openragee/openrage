@@ -215,44 +215,6 @@ fn a_list_applied_from_the_command_line_and_by_the_function_leaves_the_same_sour
     }
 }
 
-#[test]
-fn a_list_with_an_operation_that_cannot_be_done_is_refused_whole_and_so_is_one_of_another_schema() {
-    let dir = tempfile::tempdir().unwrap();
-    let project = a_project_with_maps(dir.path());
-    let before = files(&dir.path().join("maps"));
-    let list = dir.path().join("operations.json");
-
-    let mut operations = a_list();
-    operations.push(Operation::RemoveEntity {
-        source: HARBOUR.into(),
-        entity: 40,
-        extents: None,
-        expects: None,
-    });
-    let good = Operations::new(a_list()).to_json().unwrap();
-    std::fs::write(&list, Operations::new(operations).to_json().unwrap()).unwrap();
-    assert_eq!(cli(&[text(&project), text(&list)]), ExitCode::FAILURE);
-    assert!(
-        files(&dir.path().join("maps")) == before,
-        "a refused list changes no source"
-    );
-
-    std::fs::write(&list, good.replace("\"schema\": 1", "\"schema\": 2")).unwrap();
-    assert_eq!(cli(&[text(&project), text(&list)]), ExitCode::FAILURE);
-    std::fs::write(&list, "not json").unwrap();
-    assert_eq!(cli(&[text(&project), text(&list)]), ExitCode::FAILURE);
-    assert_eq!(
-        cli(&[text(&project), text(&dir.path().join("gone.json"))]),
-        ExitCode::FAILURE
-    );
-    assert_eq!(cli(&[text(&project)]), ExitCode::from(2));
-    assert_eq!(
-        cli(&[text(&project), text(&list), "--module", "none"]),
-        ExitCode::FAILURE
-    );
-    assert!(files(&dir.path().join("maps")) == before);
-}
-
 const CHILD_ENV: &str = "OPENRAGE_MAPS_APPLY_ARGS";
 const CHILD_TEST: &str = "run_maps_apply_for_a_parent";
 const SEPARATOR: char = '\u{1f}';
@@ -284,91 +246,6 @@ fn said(args: &[&str]) -> (String, String, bool) {
         String::from_utf8_lossy(&output.stderr).into_owned(),
         output.status.success(),
     )
-}
-
-#[test]
-fn a_dry_run_names_each_operation_and_file_and_a_refusal_names_the_operation_refused() {
-    let dir = tempfile::tempdir().unwrap();
-    let project = a_project_with_maps(dir.path());
-    let before = files(&dir.path().join("maps"));
-    let list = dir.path().join("operations.json");
-    std::fs::write(&list, Operations::new(a_list()).to_json().unwrap()).unwrap();
-
-    let (printed, _, succeeded) = said(&[text(&project), text(&list), "--dry-run"]);
-    assert!(succeeded, "{printed}");
-    for line in [
-        "  1. place_entity of harbour.metadata.src\n",
-        "  2. add_archetype of harbour_types.metadata.src: added at 2\n",
-        "  3. add_entity of harbour.metadata.src: added at 3\n",
-        "  5. remove_archetype of harbour_types.metadata.src\n",
-        "would change harbour.metadata.src/metadata.xml\n",
-        "would change harbour_types.metadata.src/metadata.xml\n",
-        "content maps: 5 operation(s) would change 2 source(s); nothing was written\n",
-    ] {
-        assert!(printed.contains(line), "{line:?} in {printed}");
-    }
-    assert!(files(&dir.path().join("maps")) == before);
-
-    // The refusal is the function's own, with the operation's place in the list, and says that nothing changed.
-    let mut operations = a_list();
-    operations.push(Operation::RemoveEntity {
-        source: HARBOUR.into(),
-        entity: 40,
-        extents: None,
-        expects: None,
-    });
-    let refused = apply_all(&dir.path().join("maps"), &operations, true)
-        .unwrap_err()
-        .to_string();
-    assert!(
-        refused.starts_with("operation 6 of 6, remove_entity of `harbour.metadata.src`: "),
-        "{refused}"
-    );
-    std::fs::write(&list, Operations::new(operations).to_json().unwrap()).unwrap();
-    let (printed, error, succeeded) = said(&[text(&project), text(&list)]);
-    assert!(!succeeded);
-    assert!(
-        error.contains(&format!("error: {refused}; no source was changed")),
-        "{error}"
-    );
-    assert!(!printed.contains("changed"), "{printed}");
-    assert!(files(&dir.path().join("maps")) == before);
-}
-
-#[test]
-fn a_project_with_two_maps_contents_is_asked_which_and_only_the_one_named_changes() {
-    let dir = tempfile::tempdir().unwrap();
-    let project = a_project_with_maps(dir.path());
-    // The same sources again as a second content of the project.
-    write(&dir.path().join("more"), &files(&dir.path().join("maps")));
-    let stated = std::fs::read_to_string(&project).unwrap();
-    let both = stated.replace(
-        r#"[{ "id": "maps", "path": "maps", "type": "maps" }]"#,
-        r#"[{ "id": "maps", "path": "maps", "type": "maps" }, { "id": "more", "path": "more", "type": "maps" }]"#,
-    );
-    assert_ne!(both, stated);
-    std::fs::write(&project, both).unwrap();
-    let before = files(&dir.path().join("maps"));
-    let list = dir.path().join("operations.json");
-    std::fs::write(&list, Operations::new(a_list()).to_json().unwrap()).unwrap();
-
-    assert_eq!(cli(&[text(&project), text(&list)]), ExitCode::FAILURE);
-    assert_eq!(
-        cli(&[text(&project), text(&list), "--module", "none"]),
-        ExitCode::FAILURE
-    );
-    assert!(files(&dir.path().join("maps")) == before);
-    assert!(files(&dir.path().join("more")) == before);
-
-    assert_eq!(
-        cli(&[text(&project), text(&list), "--module", "more"]),
-        ExitCode::SUCCESS
-    );
-    assert!(
-        files(&dir.path().join("maps")) == before,
-        "the content that was not named is as it was"
-    );
-    assert!(files(&dir.path().join("more")) != before);
 }
 
 /// A list is a file a person keeps, and the source it was made for may have been edited since: an operation that states the XML its

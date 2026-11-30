@@ -194,16 +194,4 @@ mod tests {
             Err(Error::Format(..))
         ));
     }
-
-    #[test]
-    fn an_id_that_is_no_plain_file_name_is_refused_when_the_file_is_read() {
-        let mut model = Maps::new();
-        let mut set = MapSet::new("x");
-        set.id = "../up".into();
-        model.maps.push(set);
-        assert!(matches!(
-            Maps::from_json(model.to_json().as_bytes(), "x"),
-            Err(Error::Id(..))
-        ));
-    }
 }

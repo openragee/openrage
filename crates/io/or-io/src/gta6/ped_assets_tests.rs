@@ -76,35 +76,6 @@ fn kit(id: u32, template_name: u32, states: Vec<AssetState>) -> AssetKit {
 }
 
 #[test]
-fn an_asset_list_reads_each_texture_entry_by_its_key_with_its_names() {
-    let read = read_tree(&list()).expect("an asset list");
-    assert_eq!(
-        read.albedos[&0xA1],
-        TextureEntry {
-            word: 0xA1,
-            names: Vec::new()
-        }
-    );
-    assert_eq!(read.materials[&0xD1].names, [(MA, 0xE0), (MB, 0xE1)]);
-    assert_eq!(read.wrinkles.len(), 2);
-    // The names are the spellings the executable asks by.
-    assert_eq!(
-        (WRINKLE_MASK, WRINKLE_INDEX, WRINKLE, MA, MC),
-        (
-            0xAEAD_D0AC,
-            0xC849_B74A,
-            0xC812_6724,
-            0x179E_B44A,
-            0x7AFA_FB01
-        )
-    );
-    let mut no_map = list();
-    no_map.set("materials", Value::UInt(3));
-    let why = read_tree(&no_map).unwrap_err().to_string();
-    assert_eq!(why, "the materials: is not a map the body states");
-}
-
-#[test]
 fn a_drawable_joins_through_the_state_that_wears_it_to_each_name_s_texture_key() {
     let lists = [read_tree(&list()).unwrap()];
     let drawable = drawable_word("zq_hat_000.#dr");

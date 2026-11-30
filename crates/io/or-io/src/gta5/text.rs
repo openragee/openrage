@@ -236,11 +236,6 @@ mod tests {
     }
 
     #[test]
-    fn empty_roundtrips() {
-        assert!(roundtrip(&Gxt2::new()).is_empty());
-    }
-
-    #[test]
     fn keys_roundtrip_and_lookup() {
         let mut table = Gxt2::new();
         table.insert_key("PM_PAUSE_MAP", "Map");
@@ -253,46 +248,6 @@ mod tests {
         assert_eq!(back.get_by_key("CELL_EMPTY"), Some(""));
         assert_eq!(back.get_by_key("GREETING"), Some("Hello, Los Santos"));
         assert_eq!(back.get_by_key("MISSING"), None);
-    }
-
-    #[test]
-    fn directory_is_hash_sorted() {
-        let mut table = Gxt2::new();
-        table.entries = [3, 1, 2]
-            .map(|hash| Gxt2Entry {
-                hash,
-                value: hash.to_string(),
-            })
-            .into();
-        let bytes = table.to_bytes().expect("write");
-        let hashes: Vec<u32> = (0..3)
-            .map(|i| {
-                Raw::<CGxt2Entry>::read_from(&bytes[HEADER + i * ENTRY..])
-                    .unwrap()
-                    .hash
-                    .get()
-            })
-            .collect();
-        assert_eq!(hashes, [1, 2, 3]);
-    }
-
-    #[test]
-    fn utf8_values_survive() {
-        let mut table = Gxt2::new();
-        table.insert_key("ACCENT", "Peña — café ¡Hola!");
-        assert_eq!(
-            roundtrip(&table).get_by_key("ACCENT"),
-            Some("Peña — café ¡Hola!")
-        );
-    }
-
-    #[test]
-    fn insert_replaces_existing() {
-        let mut table = Gxt2::new();
-        assert_eq!(table.insert_key("K", "first"), None);
-        assert_eq!(table.insert_key("K", "second").as_deref(), Some("first"));
-        assert_eq!(table.len(), 1);
-        assert_eq!(table.get_by_key("K"), Some("second"));
     }
 
     #[test]

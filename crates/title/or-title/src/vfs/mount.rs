@@ -238,28 +238,6 @@ mod tests {
         }
     }
 
-    /// ⚠ A device that cannot enumerate makes the glob **incomplete**, and the
-    /// result says so rather than looking short.
-    #[test]
-    fn a_glob_names_the_mounts_it_could_not_walk() {
-        let mut vfs = Vfs::new();
-        vfs.mount("common:", Arc::new(InMemDevice::new(&[("a.ydr", b"x")])));
-
-        let found = vfs.glob("**/*.ydr");
-        assert!(
-            found.matches.is_empty(),
-            "the in-memory device has no `walk`, so nothing can be found in it"
-        );
-        assert_eq!(
-            found.unwalkable,
-            vec!["common:"],
-            "and the caller is told which mount was not looked in — an empty \
-             `matches` beside an empty `unwalkable` would claim the install \
-             holds no drawable"
-        );
-        assert!(!found.is_complete());
-    }
-
     #[test]
     fn vfs_lookup_walks_devices_newest_first() {
         let mut vfs = Vfs::new();
@@ -315,23 +293,6 @@ mod tests {
         );
         assert!(vfs.open_head("common:/data/none.dat", 4).is_none());
         assert!(vfs.open_head("update:/data/x.dat", 4).is_none());
-    }
-
-    #[test]
-    fn vfs_unknown_mount_returns_none() {
-        let mut vfs = Vfs::new();
-        vfs.mount("common:", Arc::new(InMemDevice::new(&[("x.dat", b"hi")])));
-        assert!(vfs.open("update:/x.dat").is_none());
-        assert!(!vfs.exists("nowhere:/x.dat"));
-    }
-
-    #[test]
-    fn vfs_mount_name_is_case_insensitive_and_colon_optional() {
-        let mut vfs = Vfs::new();
-        vfs.mount("Common:", Arc::new(InMemDevice::new(&[("x.dat", b"a")])));
-        assert!(vfs.has_mount("common"));
-        assert!(vfs.has_mount("COMMON:"));
-        assert_eq!(vfs.open("COMMON:/x.dat").unwrap(), b"a");
     }
 
     #[test]

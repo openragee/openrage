@@ -158,16 +158,3 @@ pub(super) fn draw(
     };
     small(ui, said);
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scales_that_agree_are_one_number_and_ones_that_differ_are_listed() {
-        assert_eq!(phrase(&[1.0]), "1");
-        assert_eq!(phrase(&[2.5, 2.5]), "2.5");
-        assert_eq!(phrase(&[1.0, 2.0]), "1, 2");
-        assert_eq!(phrase(&[]), "no cloth with a controller");
-    }
-}

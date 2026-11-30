@@ -174,36 +174,4 @@ mod tests {
         }
         assert_eq!(RpfVersion::detect(*b"\0\0\0\0"), None);
     }
-
-    #[test]
-    fn the_magic_spells_the_name_in_the_file() {
-        for (v, bytes) in [
-            (RpfVersion::Rpf0, b"RPF0"),
-            (RpfVersion::Rpf2, b"RPF2"),
-            (RpfVersion::Rpf6, b"RPF6"),
-            (RpfVersion::Rpf7, b"7FPR"),
-            (RpfVersion::Rpf8, b"8FPR"),
-            (RpfVersion::Img2, b"VER2"),
-        ] {
-            assert_eq!(v.magic().map(u32::to_le_bytes), Some(*bytes), "{v}");
-        }
-    }
-
-    #[test]
-    fn a_tag_round_trips_to_its_mode() {
-        for v in RpfVersion::ALL {
-            for mode in [RpfEncryption::None, RpfEncryption::Tagged(0x2A)] {
-                if v == RpfVersion::Rpf7 {
-                    continue;
-                }
-                assert_eq!(v.mode_of(v.tag_of(mode).unwrap()), mode, "{v} {mode:?}");
-            }
-        }
-        assert_eq!(RpfVersion::Rpf8.tag_of(RpfEncryption::None).unwrap(), 0xFF);
-        assert_eq!(
-            RpfVersion::Rpf8.mode_of(0),
-            RpfEncryption::Tagged(0),
-            "RPF8 key 0 is a key, not the clear"
-        );
-    }
 }

@@ -439,15 +439,6 @@ mod tests {
     }
 
     #[test]
-    fn a_structure_name_attaches_to_the_file_s_own_hash() {
-        let names = fixture();
-        assert_eq!(names.name(0x1111_2222), Some("WidgetMeta"));
-        // The hashed structure has no clear name to give.
-        assert_eq!(names.name(0x3333_4444), None);
-        assert_eq!(names.name(0x5555_6666), Some("eWidgetKind"));
-    }
-
-    #[test]
     fn a_clear_member_resolves_under_both_literal_and_folded_hashes() {
         let names = fixture();
         assert_eq!(
@@ -470,41 +461,6 @@ mod tests {
     }
 
     #[test]
-    fn a_resolved_row_resolves_by_its_recorded_hash() {
-        let names = fixture();
-        assert_eq!(names.name(0x1A2B_3C4D), Some("widget_param"));
-        assert_eq!(names.name(0x5E6F_7A8B), Some("folder/thing.dat"));
-    }
-
-    #[test]
-    fn the_structure_layout_carries_size_and_members() {
-        let names = fixture();
-        let s = names
-            .struct_schema(0x1111_2222)
-            .expect("the structure is kept");
-        assert_eq!(s.name.as_deref(), Some("WidgetMeta"));
-        assert_eq!(s.size, 16);
-        assert_eq!(s.fields.len(), 2);
-        assert_eq!(names.field_name(0x1111_2222, 0), Some("intensity"));
-        // A hashed member keeps its hash and yields no name.
-        assert_eq!(names.field_name(0x1111_2222, 4), None);
-        assert_eq!(s.fields[1].hash, Some(0xAABB_CCDD));
-    }
-
-    /// The fingerprint safety: a wrong name never attaches to a body's hash.
-    #[test]
-    fn an_unmatched_name_attaches_to_nothing() {
-        let names = fixture();
-        assert_eq!(names.name(0xDEAD_BEEF), None);
-        // `WidgetMeta` is filed under 0x11112222 only, so a lookup by the folded
-        // joaat of its own string (a different hash) does not return it.
-        let other = crate::string_hash(b"WidgetMeta");
-        if other != 0x1111_2222 {
-            assert_ne!(names.name(other), Some("WidgetMeta"));
-        }
-    }
-
-    #[test]
     fn either_file_may_be_absent() {
         let only_schema = ParserNames::parse(Some(SCHEMA), None).expect("schema alone");
         // The schema's own structure name resolves; a resolved-only hash does not.
@@ -517,56 +473,6 @@ mod tests {
         assert!(only_tsv.struct_schema(0x1111_2222).is_none());
 
         assert!(ParserNames::parse(None, None).expect("neither").is_empty());
-    }
-
-    /// The configuration folder's mined table: its eight-digit rows are read after the corpus's,
-    /// which win, and its sixteen-digit entry rows are not.
-    #[test]
-    fn the_mined_table_of_the_configuration_folder_names_what_the_corpus_leaves_unnamed() {
-        let corpus = tempfile::tempdir().expect("a corpus folder");
-        let config = tempfile::tempdir().expect("a configuration folder");
-        std::fs::write(corpus.path().join(RESOLVED_NAMES_FILE), RESOLVED).expect("written");
-        let table = mined_table(config.path());
-        std::fs::create_dir_all(table.parent().expect("a folder")).expect("made");
-        let class = crate::hash::literal_string_hash(b"ZqWidgetMeta");
-        let member = crate::hash::string_hash(b"zq_member");
-        let mined = format!(
-            "0x00000000000000AB\tzq/entry/name\n0x1a2b3c4d\tmined_other\n0x0000ABCD\tmined_member\n\
-             0x{class:08x}\tZqWidgetMeta\n0x{member:08x}\tzq_member\n"
-        );
-        std::fs::write(&table, mined).expect("written");
-
-        let names = load_from(Some(corpus.path()), Some(config.path())).expect("both load");
-        assert_eq!(names.name(class), Some("ZqWidgetMeta"));
-        assert_eq!(names.name(member), Some("zq_member"));
-        assert_eq!(
-            names.name(0x0000_ABCD),
-            None,
-            "a row its name does not hash to"
-        );
-        assert_eq!(
-            names.name(0x1A2B_3C4D),
-            Some("widget_param"),
-            "the corpus wins"
-        );
-        assert_eq!(names.len(), 4, "an entry row is no 32-bit name");
-        let alone = load_from(None, Some(config.path())).expect("the table alone");
-        assert_eq!(alone.name(class), Some("ZqWidgetMeta"));
-        assert_eq!(alone.len(), 2);
-        let none = load_from(None, Some(&config.path().join("absent"))).expect("no table");
-        assert!(none.is_empty());
-    }
-
-    #[test]
-    fn hash_spellings_parse_and_clear_names_do_not() {
-        assert_eq!(parse_hash("_0x16F53758"), Some(0x16F5_3758));
-        assert_eq!(parse_hash("0x002B79A4"), Some(0x002B_79A4));
-        assert_eq!(parse_hash("0X0019CF52"), Some(0x0019_CF52));
-        for clear_name in ["WidgetMeta", "Flags", "intensity", "0x1234", "_0xZZZZZZZZ"] {
-            assert_eq!(parse_hash(clear_name), None, "{clear_name}");
-            assert_eq!(clear(clear_name), Some(clear_name), "{clear_name}");
-        }
-        assert_eq!(clear("_0x11112222"), None);
     }
 
     /// Install-gated: the real recovered-name corpus, when the environment

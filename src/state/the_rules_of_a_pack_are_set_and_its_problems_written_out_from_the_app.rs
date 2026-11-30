@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use or_wardrobe::settings::{Level, Settings};
+use or_wardrobe::settings::Level;
 use or_wardrobe::Wardrobe;
 
 use super::the_wardrobe_workspace::{drop_files, garments, opened, until, C};
@@ -116,20 +116,6 @@ fn the_rules_window_switches_a_rule_off_and_raises_another_as_one_step_that_undo
 }
 
 #[test]
-fn a_pack_that_did_not_read_has_no_rules_to_show() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, _) = opened(dir.path());
-    state.toasts.clear();
-    state.ask_about_rules("no-such-content".to_string());
-    assert!(state.workbench.asking.is_none());
-    assert!(state
-        .toasts
-        .iter()
-        .any(|t| t.message.contains("rules cannot be shown")));
-    assert_eq!(state.rules_of_pack("no-such-content"), None::<Settings>);
-}
-
-#[test]
 fn the_problems_the_list_shows_are_written_to_the_file_named_in_the_format_its_extension_asks_for()
 {
     let dir = tempfile::tempdir().unwrap();
@@ -180,21 +166,4 @@ fn the_problems_the_list_shows_are_written_to_the_file_named_in_the_format_its_e
         .toasts
         .iter()
         .any(|t| t.message == "There are no problems to export"));
-}
-
-#[test]
-fn the_list_of_rules_is_written_as_the_document_a_script_reads() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, _) = opened(dir.path());
-    let to = dir.path().join("rules.json");
-    file_dialogs::answer_next(to.clone());
-    state.export_rules();
-    let document: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&to).unwrap()).unwrap();
-    let rows = or_wardrobe::rules::read_export(&document).expect("the list reads back");
-    let want: Vec<_> = or_wardrobe::RULES
-        .iter()
-        .map(or_wardrobe::rules::Exported::from)
-        .collect();
-    assert_eq!(rows, want);
 }

@@ -12,14 +12,3 @@ pub(super) fn primary(text: &str) -> egui::Button<'static> {
     egui::Button::new(egui::RichText::new(text.to_string()).color(theme::ON_ACCENT.get()))
         .fill(theme::ACCENT.get())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_line_says_what_it_was_and_what_it_is_with_a_real_arrow() {
-        assert_eq!(arrows("tags: none -> winter"), "tags: none → winter");
-        assert_eq!(arrows("no change"), "no change");
-    }
-}

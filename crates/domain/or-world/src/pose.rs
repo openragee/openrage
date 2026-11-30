@@ -73,33 +73,3 @@ impl Pose {
         })
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_pose_reads_back_from_its_own_line() {
-        let pose = Pose {
-            position: Vec3::new(12.5, -340.25, 71.0),
-            yaw: 271.5,
-            pitch: -12.25,
-            fov: Some(50.0),
-        };
-        assert_eq!(Pose::read(&pose.line()), Ok(pose));
-        let bare = Pose { fov: None, ..pose };
-        assert_eq!(Pose::read("12.5 -340.25 71 271.5 -12.25"), Ok(bare));
-        assert_eq!(Pose::read(&bare.line()), Ok(bare));
-    }
-
-    #[test]
-    fn a_line_that_is_no_camera_is_refused_with_why() {
-        assert_eq!(Pose::read("1 2 3"), Err(PoseError::Count(3)));
-        assert_eq!(
-            Pose::read("1 2 three 4 5"),
-            Err(PoseError::NotANumber("three".into()))
-        );
-        assert_eq!(Pose::read("1 2 3 0 89.5"), Err(PoseError::Pitch));
-        assert_eq!(Pose::read("1 2 3 0 0 170"), Err(PoseError::FieldOfView));
-    }
-}

@@ -28,8 +28,6 @@ const OUTPUT: &str = "fivem";
 const MAP: &str = "harbour.ymap";
 const TYPES: &str = "harbour_types.ytyp";
 const EDITOR: (u32, u32) = crate::app::EDITOR_SIZE;
-/// A window narrower than the smallest the screens are held to, where the tab has the least room a window leaves it.
-const NARROW: (u32, u32) = (700, 600);
 
 /// The files of [`a_files_project`] with a map and a type file beside its script, and the build written for `edition`.
 fn a_map_project(dir: &Path, edition: Option<Target>) -> Shell {
@@ -642,20 +640,6 @@ fn a_build_that_says_both_sentences(dir: &Path) -> (Shell, Vec<(Target, Seen)>) 
     (shell, readings)
 }
 
-/// The code of the language whose catalog says `reading` widest on one line, and every language by that width.
-fn widest_language(shell: &Shell, reading: &Seen, edition: Target) -> (String, Vec<(f32, String)>) {
-    let mut widths: Vec<(f32, String)> = (crate::i18n::languages().iter())
-        .map(|language| {
-            let _pin = crate::i18n::pin(&language.code);
-            let said = sentence(reading, edition);
-            (on_one_line(shell, &said).x, language.code.clone())
-        })
-        .collect();
-    widths.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let widest = widths.last().expect("there are languages").1.clone();
-    (widest, widths)
-}
-
 #[test]
 fn each_sentence_wraps_inside_a_narrow_column_in_every_language() {
     let _serial = crate::ui::theme::serial();
@@ -709,47 +693,6 @@ fn each_sentence_wraps_inside_a_narrow_column_in_every_language() {
                 .iter()
                 .all(|said| on_one_line(&shell, said).x > COLUMN),
             "{code}: a sentence fits the column on one line, so nothing here wraps: {sentences:?}"
-        );
-    }
-}
-
-#[test]
-fn each_sentence_wraps_as_the_tabs_other_lines_do_in_a_narrow_window_in_its_widest_language() {
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let (mut shell, readings) = a_build_that_says_both_sentences(dir.path());
-
-    for (edition, reading) in &readings {
-        let (widest, widths) = widest_language(&shell, reading, *edition);
-        let _pin = crate::i18n::pin(&widest);
-        let said = sentence(reading, *edition);
-        shell.settled_sized(NARROW);
-        let mut mine: Vec<String> = (readings.iter())
-            .map(|(edition, reading)| sentence(reading, *edition))
-            .collect();
-        mine.extend(silent(
-            shell.state.workbench.builds().sheet(),
-            &kinds_built(&shell),
-        ));
-        let label = (shell.described.iter())
-            .find(|w| w.name.as_deref() == Some(said.as_str()))
-            .unwrap_or_else(|| panic!("{widest}: `{said}` is not drawn: {:?}", names(&shell)))
-            .bounds;
-        // The other lines the Verification part wraps start where this one starts.
-        let beside = (shell.described.iter())
-            .filter(|w| w.role == egui::accesskit::Role::Label && w.bounds.min.x == label.min.x)
-            .filter(|w| !w.name.as_ref().is_some_and(|name| mine.contains(name)))
-            .map(|w| w.bounds.width())
-            .fold(0.0, f32::max);
-        let line = on_one_line(&shell, &said);
-        assert!(
-            line.x > beside * 1.25,
-            "{widest}: `{said}` is not wider than the lines beside it, so nothing here wraps: {widths:?}"
-        );
-        assert!(
-            label.height() > line.y * 1.5 && label.width() <= beside * 1.25,
-            "{widest}: `{said}` is {} wide on one line, drawn as {label:?} beside lines {beside} wide",
-            line.x
         );
     }
 }

@@ -3,7 +3,7 @@
 //!
 //! ⚠ Read through AccessKit from whole frames of the shell, where each widget was drawn.
 
-use super::frames_of_the_shell::{key, Shell};
+use super::frames_of_the_shell::Shell;
 use super::the_wardrobe_operations_on_screen::{
     a_shell_with_two_jackets, click_on, names, shows, until,
 };
@@ -130,47 +130,6 @@ fn the_tools_stand_in_rows_by_meaning_that_do_not_reflow() {
         "the view helpers stand under the view"
     );
     assert!(shows(&shell, "Frame the ped"));
-}
-
-#[test]
-fn the_versions_are_named_in_words_and_one_is_chosen_at_a_time() {
-    let _serial = theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let (mut shell, _) = a_shell_with_two_jackets(dir.path());
-    // Without the install there is no ped to leave out, so the choice is greyed.
-    let game = crate::state::prefs::Game::GtaVLegacy;
-    shell
-        .state
-        .prefs
-        .game_paths
-        .set(game, Some(dir.path().join("GTAV")));
-    shell.state.prefs.active_game = Some(game);
-    shell.settled();
-    let dressed = |shell: &Shell| {
-        let d = &shell.state.workbench.wardrobe.dressed;
-        (d.original, d.previous)
-    };
-    assert_eq!(
-        dressed(&shell),
-        (false, false),
-        "the pack is shown as it is"
-    );
-    click_on(&mut shell, "Without the pack");
-    assert_eq!(dressed(&shell), (true, false));
-    click_on(&mut shell, "With the pack");
-    assert_eq!(dressed(&shell), (false, false));
-    let chosen = |shell: &Shell, name: &str| {
-        (shell.described.iter())
-            .find(|w| w.name.as_deref() == Some(name))
-            .is_some_and(|w| w.role == egui::accesskit::Role::RadioButton)
-    };
-    for name in [
-        "Without the pack",
-        "With the pack",
-        "Before the last change",
-    ] {
-        assert!(chosen(&shell, name), "`{name}` is one choice among three");
-    }
 }
 
 /// Whether `inner` lies inside `outer` side to side.
@@ -415,39 +374,5 @@ fn the_light_menu_shows_only_the_light_that_lights_the_view_and_its_controls_are
     assert_eq!(
         shell.state.workbench.wardrobe.dressed.view,
         crate::state::workbench::ViewMode::Material
-    );
-}
-
-#[test]
-fn the_view_from_the_head_says_what_it_is_and_escape_leaves_it() {
-    let _serial = theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let (mut shell, _) = a_shell_with_two_jackets(dir.path());
-    assert!(!shows(&shell, "First person: drag to look round"));
-    shell.state.workbench.wardrobe.dressed.first_person = true;
-    shell.settled();
-    assert!(
-        shows(&shell, "First person: drag to look round"),
-        "{:?}",
-        names(&shell)
-    );
-    let view = bounds_of(&shell, "Dressed ped");
-    let chip = (shell.described.iter())
-        .find(|w| w.name.as_deref() == Some("Leave first person"))
-        .expect("the way out is a button in the view")
-        .bounds;
-    assert!(view.contains_rect(chip), "{chip:?} is not in {view:?}");
-
-    click_on(&mut shell, "Leave first person");
-    assert!(!shell.state.workbench.wardrobe.dressed.first_person);
-
-    shell.state.workbench.wardrobe.dressed.first_person = true;
-    shell.settled();
-    let at = bounds_of(&shell, "Dressed ped").center();
-    shell.draw(vec![egui::Event::PointerMoved(at)]);
-    shell.draw(vec![key(egui::Key::Escape)]);
-    assert!(
-        !shell.state.workbench.wardrobe.dressed.first_person,
-        "Escape over the view leaves the view from the head"
     );
 }

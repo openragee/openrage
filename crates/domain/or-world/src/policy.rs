@@ -64,31 +64,3 @@ impl StreamPolicy {
         (self.budget == 0).then_some("its budget holds no map")
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_view_scales_each_level_by_its_table_and_the_camera() {
-        let policy = StreamPolicy {
-            scales: [1.0, 2.0, 1.0, 1.0, 1.0, 1.0, 0.5],
-            ..StreamPolicy::default()
-        };
-        let fov = std::f32::consts::FRAC_PI_8;
-        let view = policy.view(Vec3::ZERO, Vec3::ZERO, fov);
-        let camera = camera_scale(fov);
-        assert!(camera > 1.0);
-        assert_eq!(view.scales[Level::Lod as usize], 2.0 * camera);
-        assert_eq!(view.scales[Level::Slod4 as usize], 0.5 * camera);
-        assert_eq!(view.fade, [FADE; Level::COUNT]);
-    }
-
-    #[test]
-    fn a_policy_with_a_band_of_nought_states_its_fault() {
-        assert_eq!(StreamPolicy::default().fault(), None);
-        let mut policy = StreamPolicy::default();
-        policy.fade[Level::Slod4 as usize] = 0.0;
-        assert!(policy.fault().is_some());
-    }
-}

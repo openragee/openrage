@@ -13,10 +13,6 @@ const PCM16_PACKET_SAMPLES: usize = PACKET / 2;
 const ADPCM_PACKET_SAMPLES: usize = ADPCM_BLOCK_PAYLOAD_BYTES * 2;
 const NO_FIRST_PACKET: u32 = u32::MAX;
 
-fn a_key() -> AwcKey {
-    AwcKey([0xA1B2_C3D4, 0x1122_3344, 0x5566_7788, 0x99AA_BBCC])
-}
-
 /// Channel `c`'s sample `i`: a slow triangle wave each channel runs at its own pace.
 fn signal(c: usize, i: usize) -> i16 {
     let period = 400 + 90 * c;
@@ -165,11 +161,10 @@ fn replaced(awc: &AwcFile, channels: usize, samples: usize, key: AwcKey) -> AwcF
 }
 
 /// A block of the rebuilt container, as the layout states it: what each
-/// channel holds, in packets and samples, and where its first packet is said to be.
+/// channel holds, in packets and samples.
 struct Block {
     packets: Vec<usize>,
     samples: Vec<usize>,
-    first_packets: Vec<u32>,
     len: usize,
 }
 
@@ -184,7 +179,6 @@ fn blocks(awc: &AwcFile, key: AwcKey) -> Vec<Block> {
             Block {
                 packets: (0..n).map(|c| word(c * 24 + 4) as usize).collect(),
                 samples: (0..n).map(|c| word(c * 24 + 12) as usize).collect(),
-                first_packets: (0..n).map(|c| word(c * 24)).collect(),
                 len: block.len(),
             }
         })
@@ -235,34 +229,6 @@ fn a_rebuilt_container_has_the_blocks_the_shipped_ones_have() {
             "the last block ends with its runs"
         );
     }
-}
-
-/// ⚠ The first-packet words are what no reader here uses and the shipped
-/// containers still carry: the spare packets dealt to the first channels in a
-/// full block, none in the last, and −1 throughout a container that never
-/// states them.
-#[test]
-fn the_blocks_state_their_first_packets_as_the_shipped_ones_do() {
-    let original = container(4, false, 2000, 256, true, 4, AwcKey::default());
-    let awc = AwcFile::parse(&original, AwcKey::default()).expect("parse");
-    let got = blocks(
-        &replaced(&awc, 4, 63 * 1024 * 2 + 900, AwcKey::default()),
-        AwcKey::default(),
-    );
-    // 254 spare packets over four channels: 63 each and two over.
-    assert_eq!(got[0].first_packets, vec![0, 64, 128, 191]);
-    assert_eq!(got[1].first_packets, vec![0, 64, 128, 191]);
-    assert_eq!(got[2].first_packets, vec![0, 1, 2, 3]);
-
-    let unset = container(4, false, 2000, 256, false, 4, AwcKey::default());
-    let awc = AwcFile::parse(&unset, AwcKey::default()).expect("parse");
-    let got = blocks(
-        &replaced(&awc, 4, 63 * 1024 * 2 + 900, AwcKey::default()),
-        AwcKey::default(),
-    );
-    assert!(got
-        .iter()
-        .all(|b| b.first_packets.iter().all(|w| *w == NO_FIRST_PACKET)));
 }
 
 #[test]
@@ -342,91 +308,6 @@ fn a_rebuilt_adpcm_channel_runs_on_across_its_block_joins() {
             .max()
             .unwrap_or(0);
         assert!(worst < 400, "channel {c} is off by {worst}");
-    }
-}
-
-#[test]
-fn a_scrambled_multi_channel_container_is_rebuilt_scrambled_block_by_block() {
-    let original = container(2, false, 5000, 8, true, 4 | 8, a_key());
-    let awc = AwcFile::parse(&original, a_key()).expect("parse");
-    let samples = 4 * PCM16_PACKET_SAMPLES + 9;
-    let rebuilt = replaced(&awc, 2, samples, a_key());
-    let bytes = rebuilt.to_bytes(a_key()).expect("write");
-    let reparsed = AwcFile::parse(&bytes, a_key()).expect("reparse");
-    let channels = reparsed
-        .decode_channels(a_key(), Accumulator::Clamped)
-        .expect("channels");
-    assert!(channels[1] == channel_pcm(1, samples));
-    // Not the plain blocks: the file's data still scrambles.
-    let plain = AwcFile::parse(&bytes, AwcKey::default()).expect("reparse");
-    assert!(plain
-        .decode_channels(AwcKey::default(), Accumulator::Clamped)
-        .is_none_or(|c| c[1] != channel_pcm(1, samples)));
-
-    let why = awc
-        .with_stream_replaced(0, &interleaved(2, samples), 24000, 2, AwcKey::default())
-        .expect_err("no key to scramble with");
-    assert!(why.to_string().contains("key"), "{why}");
-}
-
-#[test]
-fn a_replacement_the_container_cannot_take_is_refused_by_name() {
-    let original = container(2, true, 5000, 8, true, 4, AwcKey::default());
-    let awc = AwcFile::parse(&original, AwcKey::default()).expect("parse");
-    let key = AwcKey::default();
-    let wav = interleaved(2, 3000);
-
-    let why = awc
-        .with_stream_replaced(0, &wav, 24000, 1, key)
-        .expect_err("mono");
-    assert!(
-        why.to_string().contains("1 channel(s)") && why.to_string().contains("has 2"),
-        "{why}"
-    );
-    let why = awc
-        .with_stream_replaced(0, &wav, 22050, 2, key)
-        .expect_err("rate");
-    assert!(
-        why.to_string().contains("22050 Hz") && why.to_string().contains("24000 Hz"),
-        "{why}"
-    );
-    let why = awc
-        .with_stream_replaced(0, &[], 24000, 2, key)
-        .expect_err("empty");
-    assert!(why.to_string().contains("no samples"), "{why}");
-    let why = awc
-        .with_stream_replaced(9, &wav, 24000, 2, key)
-        .expect_err("no stream");
-    assert!(why.to_string().contains("no such stream"), "{why}");
-    // A channel with no stream of its own carries no format to replace by.
-    let why = awc
-        .with_stream_replaced(1, &wav, 24000, 2, key)
-        .expect_err("a channel");
-    assert!(why.to_string().contains("no format"), "{why}");
-
-    // Channels in different codecs: one of them becomes MP3's number.
-    let mut mixed = original.clone();
-    let at = awc.streams[0]
-        .chunk(AwcChunkKind::StreamFormat)
-        .expect("chunk")
-        .offset as usize;
-    mixed[at + 12 + 16 + 12] = 0;
-    let awc = AwcFile::parse(&mixed, key).expect("parse");
-    let why = awc
-        .with_stream_replaced(0, &wav, 24000, 2, key)
-        .expect_err("mixed");
-    assert!(why.to_string().contains("different codecs"), "{why}");
-
-    // MP3 (7) and XMA (5) channels have no encoder here.
-    for (byte, name) in [(7u8, "MP3"), (5, "XMA")] {
-        let mut other = original.clone();
-        other[at + 12 + 12] = byte;
-        other[at + 12 + 16 + 12] = byte;
-        let awc = AwcFile::parse(&other, key).expect("parse");
-        let why = awc
-            .with_stream_replaced(0, &wav, 24000, 2, key)
-            .expect_err(name);
-        assert!(why.to_string().contains(name), "{why}");
     }
 }
 

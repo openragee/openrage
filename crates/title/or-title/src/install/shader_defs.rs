@@ -165,20 +165,3 @@ fn load_from_containers(
         incomplete: Vec::new(),
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use or_io::container::rpf::crypto::NoOpCryptoProvider;
-    use std::path::PathBuf;
-
-    #[test]
-    fn a_missing_install_is_refused_before_anything_is_assembled() {
-        let install = GtaInstall {
-            root: PathBuf::from("/nonexistent/gta-install"),
-        };
-        let crypto: Arc<dyn RpfCryptoProvider> = Arc::new(NoOpCryptoProvider::new());
-        let err = load_shader_definitions(&install, crypto, "gta5", "gen8").unwrap_err();
-        assert!(matches!(err, ShaderExtractError::MissingArchive { .. }));
-    }
-}

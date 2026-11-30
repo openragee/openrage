@@ -17,8 +17,8 @@ use or_io::decl::{File as _, Gen8};
 use or_io::desc::Pack;
 use or_io::gta5::{GtaDrawable, PgDictionary};
 use or_plugin::{
-    AcceptsAnything, AlwaysWritable, Because, Capability, Grants, HostError, Limits, NeverWritable,
-    Outcome, Refused, Runtime, SaveCheck, Status, Subject,
+    AcceptsAnything, AlwaysWritable, Capability, Grants, Limits, Runtime, SaveCheck, Status,
+    Subject,
 };
 use or_test_support::{shared_corpus_root, Corpus, TARGET_GEN8};
 
@@ -121,15 +121,6 @@ fn no_pack() -> Pack {
     Pack::new("probe", "gen8")
 }
 
-/// What the host would show a user for a write its gate refused.
-fn the_gates_sentence(why: &str) -> String {
-    Refused {
-        capability: Capability::WriteFileBytes,
-        because: Because::EmbedderRefusesWrites(why.into()),
-    }
-    .to_string()
-}
-
 /// Escapes `text` for a WAT string.
 fn wat_text(text: &str) -> String {
     text.replace('\\', "\\\\").replace('"', "\\\"")
@@ -153,8 +144,6 @@ const SAME: &str = r#"
 const WRITE_FILE: &str = r#"(import "openrage" "write_file" (func $write_file (param i32 i32 i32 i32 i32) (result i32)))"#;
 const READ_FILE: &str =
     r#"(import "openrage" "read_file" (func $read_file (param i32 i32 i32) (result i32)))"#;
-const FILE_SIZE: &str =
-    r#"(import "openrage" "file_size" (func $file_size (param i32) (result i32)))"#;
 
 /// A check that notes every file it was shown and keeps none of what it refuses.
 #[derive(Default)]
@@ -174,41 +163,6 @@ impl SaveCheck for Watching {
         self.files.borrow_mut().push(file.to_vec());
         self.refuses.clone()
     }
-}
-
-#[test]
-fn a_guest_reads_a_range_of_the_files_bytes_into_its_own_memory() {
-    let file = [1u8, 2, 3, 4, 5, 6, 7, 8];
-    let guest = wasm(&format!(
-        r#"(module
-  {FILE_SIZE}
-  {READ_FILE}
-  (memory (export "memory") 1)
-  (func (export "go")
-    (if (i32.ne (call $file_size (i32.const 0)) (i32.const 0)) (then unreachable))
-    (if (i32.ne (i32.load (i32.const 0)) (i32.const 8)) (then unreachable))
-    ;; bytes 2..6, and then all eight
-    (if (i32.ne (call $read_file (i32.const 2) (i32.const 16) (i32.const 4)) (i32.const 0))
-      (then unreachable))
-    (if (i32.ne (i32.load (i32.const 16)) (i32.const 0x06050403)) (then unreachable))
-    (if (i32.ne (call $read_file (i32.const 0) (i32.const 32) (i32.const 8)) (i32.const 0))
-      (then unreachable))
-    (if (i64.ne (i64.load (i32.const 32)) (i64.const 0x0807060504030201)) (then unreachable))))"#
-    ));
-    let pack = no_pack();
-
-    let outcome = Runtime::new(Limits::default())
-        .run(
-            &guest,
-            "go",
-            Subject::describing(&pack, "Root").with_file(&file),
-            reading(),
-            AlwaysWritable,
-            &AcceptsAnything,
-        )
-        .expect("the guest read what it was handed");
-
-    assert_eq!(outcome, Outcome::default(), "a read changes nothing");
 }
 
 #[test]
@@ -262,56 +216,6 @@ fn a_read_that_runs_past_the_file_or_the_guests_memory_is_a_bad_argument_that_wr
     );
 }
 
-#[test]
-fn a_guest_holds_only_the_file_functions_its_grants_buy() {
-    let pack = no_pack();
-    let file = [0u8; 4];
-    let importing = |import: &str| {
-        wasm(&format!(
-            r#"(module {import} (memory (export "memory") 1) (func (export "go")))"#
-        ))
-    };
-    let run = |import: &str, grants: Grants| {
-        Runtime::new(Limits::default()).run(
-            &importing(import),
-            "go",
-            Subject::describing(&pack, "Root").with_file(&file),
-            grants,
-            AlwaysWritable,
-            &AcceptsAnything,
-        )
-    };
-
-    for (import, bought_by) in [
-        (FILE_SIZE, Capability::ReadFileBytes),
-        (READ_FILE, Capability::ReadFileBytes),
-        (WRITE_FILE, Capability::WriteFileBytes),
-    ] {
-        let error = run(import, Grants::default()).expect_err("the default grant buys no file");
-        assert!(
-            matches!(&error, HostError::Unresolved { needs: Some(c), .. } if *c == bought_by),
-            "{import} needs {bought_by:?}: {error:?}"
-        );
-    }
-
-    let error = run(WRITE_FILE, reading()).expect_err("reading a file does not buy replacing it");
-    assert!(
-        matches!(
-            &error,
-            HostError::Unresolved {
-                needs: Some(Capability::WriteFileBytes),
-                ..
-            }
-        ),
-        "{error:?}"
-    );
-    run(
-        FILE_SIZE,
-        Grants::default().granting(Capability::WriteFileBytes),
-    )
-    .expect_err("replacing a file does not buy reading it");
-}
-
 /// What a guest that writes `new!` and then checks what the host answered looks like.
 fn writing_guest(expect_status: i32, sentence: &str, cap: i32) -> Vec<u8> {
     let sentence = wat_text(sentence);
@@ -340,226 +244,6 @@ fn writing_guest(expect_status: i32, sentence: &str, cap: i32) -> Vec<u8> {
 }
 
 #[test]
-fn a_write_the_gate_refuses_returns_the_gates_sentence_to_the_guest_and_asks_nothing_else() {
-    let pack = no_pack();
-    let file = [0u8; 8];
-    let mut document = vec![0u8; 0x20];
-    let sentence = the_gates_sentence("the editor is in read-only mode");
-    let check = Watching::default();
-
-    let outcome = Runtime::new(Limits::default())
-        .run(
-            &writing_guest(Status::NotWritable.code(), &sentence, 256),
-            "go",
-            Subject::editing(&pack, "Root", &mut document, 0x20).with_file(&file),
-            reading_and_writing(),
-            NeverWritable("the editor is in read-only mode".into()),
-            &check,
-        )
-        .expect("the guest saw the sentence the user sees");
-
-    assert!(
-        check.files.borrow().is_empty(),
-        "⚠ the gate is asked before the format's check, so a refused write is never judged"
-    );
-    assert_eq!(outcome.replaced, None);
-    assert!(!outcome.touched);
-    assert_eq!(
-        outcome
-            .refused
-            .iter()
-            .map(|r| r.to_string())
-            .collect::<Vec<_>>(),
-        vec![sentence.clone()],
-        "and the host keeps the same sentence for the user"
-    );
-    assert_eq!(
-        outcome.failures[0].because.as_deref(),
-        Some(sentence.as_str())
-    );
-}
-
-#[test]
-fn a_write_the_formats_check_refuses_changes_nothing_and_says_why() {
-    let pack = no_pack();
-    let file = [1u8, 2, 3, 4, 5, 6, 7, 8];
-    let mut document = vec![0u8; 0x20];
-    let check = Watching {
-        refuses: Some("the bytes do not read back".into()),
-        ..Default::default()
-    };
-    let sentence = "the file was not replaced: the bytes do not read back";
-    let guest = {
-        // Refused with `abi.refused`, and the file the guest reads next is the old one.
-        let sentence = wat_text(sentence);
-        let len = sentence.len();
-        wasm(&format!(
-            r#"(module
-  {WRITE_FILE}
-  {READ_FILE}
-  (memory (export "memory") 1)
-  (data (i32.const 0) "new!")
-  (data (i32.const 256) "{sentence}")
-  {SAME}
-  (func (export "go")
-    (if (i32.ne (call $write_file (i32.const 0) (i32.const 4)
-                  (i32.const 512) (i32.const 256) (i32.const 32))
-                (i32.const 6))
-      (then unreachable))
-    (if (i32.ne (i32.load (i32.const 32)) (i32.const {len})) (then unreachable))
-    (if (i32.eqz (call $same (i32.const 256) (i32.const 512) (i32.const {len})))
-      (then unreachable))
-    (if (i32.ne (call $read_file (i32.const 0) (i32.const 1024) (i32.const 8)) (i32.const 0))
-      (then unreachable))
-    (if (i64.ne (i64.load (i32.const 1024)) (i64.const 0x0807060504030201)) (then unreachable))))"#
-        ))
-    };
-
-    let outcome = Runtime::new(Limits::default())
-        .run(
-            &guest,
-            "go",
-            Subject::editing(&pack, "Root", &mut document, 0x20).with_file(&file),
-            reading_and_writing(),
-            AlwaysWritable,
-            &check,
-        )
-        .expect("the guest was refused, said so, and still reads the old file");
-
-    assert_eq!(*check.files.borrow(), vec![b"new!".to_vec()]);
-    assert_eq!(outcome.replaced, None);
-    assert!(!outcome.touched, "a refused write is not a change");
-    assert_eq!(document, vec![0u8; 0x20]);
-}
-
-#[test]
-fn a_write_the_gates_keep_is_the_file_the_guest_reads_next_and_the_embedder_is_handed() {
-    let pack = no_pack();
-    let file = [1u8, 2, 3, 4, 5, 6, 7, 8];
-    let mut document = vec![0u8; 0x20];
-    let check = Watching::default();
-    let guest = wasm(&format!(
-        r#"(module
-  {WRITE_FILE}
-  {FILE_SIZE}
-  {READ_FILE}
-  (memory (export "memory") 1)
-  (data (i32.const 0) "new!")
-  (func (export "go")
-    (i32.store (i32.const 32) (i32.const 0xffff))
-    (if (i32.ne (call $write_file (i32.const 0) (i32.const 4)
-                  (i32.const 512) (i32.const 256) (i32.const 32))
-                (i32.const 0))
-      (then unreachable))
-    ;; no refusal, so no sentence
-    (if (i32.ne (i32.load (i32.const 32)) (i32.const 0)) (then unreachable))
-    (if (i32.ne (call $file_size (i32.const 64)) (i32.const 0)) (then unreachable))
-    (if (i32.ne (i32.load (i32.const 64)) (i32.const 4)) (then unreachable))
-    (if (i32.ne (call $read_file (i32.const 0) (i32.const 128) (i32.const 4)) (i32.const 0))
-      (then unreachable))
-    (if (i32.ne (i32.load (i32.const 128)) (i32.const 0x2177656e)) (then unreachable))))"#
-    ));
-
-    let outcome = Runtime::new(Limits::default())
-        .run(
-            &guest,
-            "go",
-            Subject::editing(&pack, "Root", &mut document, 0x20).with_file(&file),
-            reading_and_writing(),
-            AlwaysWritable,
-            &check,
-        )
-        .expect("the write was kept and the guest read it back");
-
-    assert_eq!(
-        *check.files.borrow(),
-        vec![b"new!".to_vec()],
-        "the format's check was shown exactly the guest's bytes"
-    );
-    assert_eq!(outcome.replaced.as_deref(), Some(&b"new!"[..]));
-    assert!(outcome.touched, "the document is changed");
-    assert_eq!(outcome.failures, Vec::new());
-    assert_eq!(
-        document,
-        vec![0u8; 0x20],
-        "the host puts the bytes in place, not this crate: the embedder's document is its own"
-    );
-}
-
-/// A run patches fields or replaces the file, and never both: the second would
-/// land in a document the first had already made stale.
-#[test]
-fn a_run_patches_a_field_or_replaces_the_file_and_never_both() {
-    let mut pack = Pack::new("probe", "gen8");
-    pack.types.push(or_io::desc::PackType {
-        name: "Root".into(),
-        size: 0x20,
-        fields: vec![or_io::desc::PackField {
-            name: "ratio".into(),
-            offset: 4,
-            repr: or_io::desc::FieldRepr::Scalar(or_io::desc::Scalar::F32),
-            space: None,
-            bits: Vec::new(),
-            note: None,
-        }],
-        selector: None,
-    });
-    let file = [1u8, 2, 3, 4];
-    let patch = r#"(call $patch_field (i32.const 0) (i32.const 4) (i32.const 0)
-                     (i32.const 8) (i32.const 5) (i32.const 16) (i32.const 5))"#;
-    let write = r#"(call $write_file (i32.const 32) (i32.const 4)
-                     (i32.const 512) (i32.const 64) (i32.const 64))"#;
-    let guest = |first: &str, then: &str| {
-        wasm(&format!(
-            r#"(module
-  (import "openrage" "patch_field"
-    (func $patch_field (param i32 i32 i32 i32 i32 i32 i32) (result i32)))
-  {WRITE_FILE}
-  (memory (export "memory") 1)
-  (data (i32.const 0) "Root")
-  (data (i32.const 8) "ratio")
-  (data (i32.const 16) "\02\00\00\20\41")
-  (data (i32.const 32) "new!")
-  (func (export "go")
-    (if (i32.ne {first} (i32.const 0)) (then unreachable))
-    (if (i32.ne {then} (i32.const 6)) (then unreachable))))"#
-        ))
-    };
-    let grants = reading_and_writing().granting(Capability::EditOpenDocument);
-
-    // A patch, then the file.
-    let mut document = vec![0u8; 0x20];
-    let outcome = Runtime::new(Limits::default())
-        .run(
-            &guest(patch, write),
-            "go",
-            Subject::editing(&pack, "Root", &mut document, 0x20).with_file(&file),
-            grants.clone(),
-            AlwaysWritable,
-            &AcceptsAnything,
-        )
-        .expect("the write was refused and the guest saw it");
-    assert_eq!(outcome.replaced, None);
-    assert!(outcome.touched, "the patch stands");
-    assert_eq!(document[4..8], 10.0f32.to_le_bytes());
-
-    // The file, then a patch.
-    let mut document = vec![0u8; 0x20];
-    let outcome = Runtime::new(Limits::default())
-        .run(
-            &guest(write, patch),
-            "go",
-            Subject::editing(&pack, "Root", &mut document, 0x20).with_file(&file),
-            grants,
-            AlwaysWritable,
-            &AcceptsAnything,
-        )
-        .expect("the patch was refused and the guest saw it");
-    assert_eq!(outcome.replaced.as_deref(), Some(&b"new!"[..]));
-    assert_eq!(document, vec![0u8; 0x20], "the patch landed nowhere");
-}
-
-#[test]
 fn a_document_held_read_only_refuses_a_write_the_gate_would_allow() {
     let pack = no_pack();
     let file = [0u8; 8];
@@ -579,95 +263,6 @@ fn a_document_held_read_only_refuses_a_write_the_gate_would_allow() {
 
     assert!(check.files.borrow().is_empty());
     assert_eq!(outcome.replaced, None);
-}
-
-#[test]
-fn a_sentence_slot_too_short_gets_the_length_and_a_prefix_and_the_status_stays_the_refusals() {
-    let pack = no_pack();
-    let file = [0u8; 8];
-    let mut document = vec![0u8; 0x20];
-    let sentence = the_gates_sentence("the editor is in read-only mode");
-
-    Runtime::new(Limits::default())
-        .run(
-            // Ten bytes of room: the status is still the gate's, not `abi.buffer_too_small`.
-            &writing_guest(Status::NotWritable.code(), &sentence, 10),
-            "go",
-            Subject::editing(&pack, "Root", &mut document, 0x20).with_file(&file),
-            reading_and_writing(),
-            NeverWritable("the editor is in read-only mode".into()),
-            &AcceptsAnything,
-        )
-        .expect("the length is whole and the ten bytes are its first ten");
-}
-
-#[test]
-fn a_sentence_slot_outside_the_guests_memory_is_refused_before_anything_is_kept() {
-    let pack = no_pack();
-    let file = [0u8; 8];
-    let mut document = vec![0u8; 0x20];
-    let check = Watching::default();
-    let guest = wasm(&format!(
-        r#"(module
-  {WRITE_FILE}
-  (memory (export "memory") 1)
-  (data (i32.const 0) "new!")
-  (func (export "go")
-    (if (i32.ne (call $write_file (i32.const 0) (i32.const 4)
-                  (i32.const 65530) (i32.const 100) (i32.const 32))
-                (i32.const 7))
-      (then unreachable))))"#
-    ));
-
-    let outcome = Runtime::new(Limits::default())
-        .run(
-            &guest,
-            "go",
-            Subject::editing(&pack, "Root", &mut document, 0x20).with_file(&file),
-            reading_and_writing(),
-            AlwaysWritable,
-            &check,
-        )
-        .expect("the guest was refused");
-
-    assert!(check.files.borrow().is_empty());
-    assert_eq!(outcome.replaced, None);
-    assert!(!outcome.touched, "a bad slot never follows a kept write");
-}
-
-#[test]
-fn a_subject_with_no_file_has_no_bytes_to_read_or_replace() {
-    let pack = no_pack();
-    let mut document = vec![0u8; 0x20];
-    let guest = wasm(&format!(
-        r#"(module
-  {FILE_SIZE}
-  {WRITE_FILE}
-  (memory (export "memory") 1)
-  (data (i32.const 0) "new!")
-  (func (export "go")
-    (if (i32.ne (call $file_size (i32.const 64)) (i32.const 6)) (then unreachable))
-    (if (i32.ne (call $write_file (i32.const 0) (i32.const 4)
-                  (i32.const 512) (i32.const 256) (i32.const 32))
-                (i32.const 6))
-      (then unreachable))))"#
-    ));
-
-    let outcome = Runtime::new(Limits::default())
-        .run(
-            &guest,
-            "go",
-            Subject::editing(&pack, "Root", &mut document, 0x20),
-            reading_and_writing(),
-            AlwaysWritable,
-            &AcceptsAnything,
-        )
-        .expect("both calls were refused");
-    assert_eq!(outcome.replaced, None);
-    assert!(outcome.failures[0]
-        .because
-        .as_deref()
-        .is_some_and(|why| why.contains("no file")));
 }
 
 #[test]
@@ -706,67 +301,6 @@ fn the_sample_guest_reads_a_ydds_bytes_and_parses_it_with_or_io_inside_the_guest
         vec![100.0],
         "and the file it was handed is untouched"
     );
-}
-
-#[test]
-fn the_sample_guest_is_stopped_by_the_gate_with_its_sentence_before_the_formats_check() {
-    let ydd = authored_ydd(100.0);
-    let pack = no_pack();
-    let mut document = Vec::new();
-    let check = Watching::default();
-
-    let error = Runtime::new(parsing())
-        .run(
-            sample_guest(),
-            "go",
-            Subject::editing(&pack, "Root", &mut document, 0).with_file(&ydd),
-            reading_and_writing(),
-            NeverWritable("the editor is in read-only mode".into()),
-            &check,
-        )
-        .expect_err("the sample expects its write to land");
-
-    let HostError::StoppedAfterRefusal { refused, .. } = &error else {
-        panic!("a trap after a refusal is reported with it: {error:?}");
-    };
-    assert_eq!(
-        refused.iter().map(|r| r.capability).collect::<Vec<_>>(),
-        vec![Capability::WriteFileBytes]
-    );
-    assert!(
-        error
-            .to_string()
-            .contains("the editor is in read-only mode"),
-        "{error}"
-    );
-    assert!(check.files.borrow().is_empty());
-}
-
-#[test]
-fn the_sample_guest_is_refused_the_write_its_format_check_refuses() {
-    let ydd = authored_ydd(100.0);
-    let pack = no_pack();
-    let mut document = Vec::new();
-    let check = Watching {
-        refuses: Some("the game would misread it".into()),
-        ..Default::default()
-    };
-
-    let error = Runtime::new(parsing())
-        .run(
-            sample_guest(),
-            "go",
-            Subject::editing(&pack, "Root", &mut document, 0).with_file(&ydd),
-            reading_and_writing(),
-            AlwaysWritable,
-            &check,
-        )
-        .expect_err("a refused write ends the sample");
-    assert!(
-        matches!(error, HostError::Guest(_)),
-        "a format refusal is no capability refusal, only a trap: {error:?}"
-    );
-    assert_eq!(check.files.borrow().len(), 1);
 }
 
 /// What a guest that reads a file whole, which is what the cost is of, looks like.

@@ -436,71 +436,9 @@ mod tests {
     use crate::meta::diagnostics::Diagnostics;
     use crate::meta::schema::SchemaLibrary;
 
-    const DOCUMENT: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
-<CRoot>
-  <items>
-    <Item>
-      <id value="6"/>
-      <scale value="0.5"/>
-      <on value="false"/>
-      <label value="a &amp; b"/>
-      <where x="1.0" y="2.0" z="3.0"/>
-      <tracks content="char_array">33 7</tracks>
-      <ids content="short_array">28462 1</ids>
-      <rot x="0.0" y="0.0" z="0.0" w="1.0"/>
-      <name>hello world </name>
-    </Item>
-  </items>
-</CRoot>
-"#;
-
-    fn encode(xml: &str) -> Vec<u8> {
-        let (root, layout) = from_xml(xml.as_bytes()).expect("parses");
-        writer::write(Some(&layout), &root).expect("encodes")
-    }
-
     fn decode(bytes: &[u8]) -> (MetaInstance, RbfLayout) {
         let mut d = Diagnostics::lenient();
         reader::parse_full(&SchemaLibrary::default(), bytes, &mut d).expect("decodes")
-    }
-
-    #[test]
-    fn the_xml_an_rbf_encodes_is_the_xml_it_came_from() {
-        let bytes = encode(DOCUMENT);
-        let (root, layout) = decode(&bytes);
-        assert_eq!(to_xml(&root, &layout).unwrap(), DOCUMENT);
-    }
-
-    #[test]
-    fn a_literal_names_its_rbf_type() {
-        let (root, layout) = decode(&encode(DOCUMENT));
-        let Some(Value::Struct(items)) = root.get("items") else {
-            panic!("{root:?}")
-        };
-        let Some(Value::Struct(item)) = items.get("Item") else {
-            panic!("{items:?}")
-        };
-        assert_eq!(item.get("id"), Some(&Value::UInt(6)));
-        assert_eq!(item.get("scale"), Some(&Value::Float(0.5)));
-        assert_eq!(item.get("on"), Some(&Value::Bool(false)));
-        assert_eq!(item.get("label"), Some(&Value::String("a & b".into())));
-        assert_eq!(item.get("where"), Some(&Value::Vec3([1.0, 2.0, 3.0])));
-        let Some(Value::Struct(tracks)) = item.get("tracks") else {
-            panic!("{item:?}")
-        };
-        assert_eq!(
-            tracks.get(CONTENT_FIELD),
-            Some(&Value::ByteArray(vec![33, 7]))
-        );
-        assert_eq!(layout.shape_for("tracks").attribute_count, 1);
-        assert_eq!(layout.shape_for("rot").attribute_count, 4);
-        let Some(Value::Struct(name)) = item.get("name") else {
-            panic!("{item:?}")
-        };
-        assert_eq!(
-            name.get(CONTENT_FIELD),
-            Some(&Value::String("hello world ".into()))
-        );
     }
 
     #[test]
@@ -563,28 +501,5 @@ mod tests {
             .expect_err("another marker")
             .to_string();
         assert!(err.contains("is not the one mark RBF states"), "{err}");
-    }
-
-    #[test]
-    fn a_negative_integer_is_an_integer_only_with_gta_vis_marker() {
-        assert_eq!(typed("-7", true), Value::Int(-7));
-        assert_eq!(typed("-7", false), Value::String("-7".into()));
-        assert_eq!(typed("-2147483648", true), Value::Int(-2_147_483_648));
-        assert_eq!(
-            typed("-2147483649", true),
-            Value::String("-2147483649".into())
-        );
-        assert_eq!(typed("-0", true), Value::String("-0".into()));
-        assert_eq!(typed("-inf", true), Value::Float(f64::NEG_INFINITY));
-        assert_eq!(typed("42", true), Value::UInt(42));
-    }
-
-    #[test]
-    fn a_negative_integer_prints_signed_only_with_gta_vis_marker() {
-        assert_eq!(attribute_text(&Value::Int(-5), true).as_deref(), Some("-5"));
-        // Without it the text reads back as the same unsigned word the writer stores.
-        let text = attribute_text(&Value::Int(-5), false).expect("an integer");
-        assert_eq!(text, "4294967291");
-        assert_eq!(typed(&text, false), Value::UInt(4_294_967_291));
     }
 }

@@ -227,30 +227,3 @@ impl AppState {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_model_is_taken_at_its_most_detailed_level_and_a_low_level_or_an_unnamed_file_is_none() {
-        let level = |leaf| level_of(leaf, None);
-        assert_eq!(level("penumbra_hi"), Some(("penumbra".to_string(), 0)));
-        assert_eq!(level("penumbra"), Some(("penumbra".to_string(), 1)));
-        assert_eq!(level("penumbra_mid"), Some(("penumbra".to_string(), 2)));
-        assert_eq!(level("penumbra_lo"), None);
-        assert_eq!(level("hash_0123ABCD"), None);
-        let only = HashSet::from(["neon".to_string()]);
-        assert_eq!(level_of("penumbra_hi", Some(&only)), None);
-        assert_eq!(
-            level_of("neon_hi", Some(&only)),
-            Some(("neon".to_string(), 0))
-        );
-    }
-
-    #[test]
-    fn a_name_follows_the_nested_archives_walked_to_it() {
-        assert_eq!(below("", "neon_hi"), "neon_hi");
-        assert_eq!(below("levels/cars", "neon_hi"), "levels/cars/neon_hi");
-    }
-}

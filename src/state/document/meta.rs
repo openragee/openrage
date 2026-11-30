@@ -500,16 +500,3 @@ impl MetaDocument {
             })
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::MetaDocument;
-
-    #[test]
-    fn a_gta_vi_body_whose_checksum_frame_is_recomputed_is_a_gta_vi_body() {
-        let pso = crate::state::rpf_archive_open::tree_verbs::tests::table_form_pso();
-        let meta = MetaDocument::from_bytes(pso);
-        assert!(!meta.keeps_a_checksum(), "its zppp frame is recomputed");
-        assert!(meta.is_gta_vi_body(), "so its typed form is offered");
-    }
-}

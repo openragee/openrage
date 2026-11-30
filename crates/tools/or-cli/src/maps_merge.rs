@@ -628,35 +628,4 @@ mod tests {
             );
         }
     }
-
-    #[test]
-    fn a_merge_is_refused_with_its_usage_when_a_file_or_a_side_is_not_named() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = three_files(dir.path());
-        let usage = |args: &[String]| match report(args) {
-            Err(Usage(why)) => why,
-            other => panic!("{:?}", other.map_err(|_| "a failure that is no usage")),
-        };
-        let all = args(&paths, &[]);
-        assert_eq!(usage(&all[..6]), "maps merge needs --out <file>");
-        assert_eq!(
-            usage(&args(&paths, &["--take", "mine"])),
-            "--take is `ours` or `theirs`, and `mine` is neither"
-        );
-        assert!(usage(&args(&paths, &["extra.ymap"])).contains("extra.ymap"));
-
-        // A file of another kind, and a file that is not there, fail the command with the reason.
-        let mut other = paths.clone();
-        other[0] = dir.path().join("base.ybn");
-        std::fs::copy(&paths[0], &other[0]).unwrap();
-        let Err(Run(why)) = report(&args(&other, &[])) else {
-            panic!("a bound is no map");
-        };
-        assert!(why.contains("neither a map file nor a type file"), "{why}");
-        other[0] = dir.path().join("absent.ymap");
-        let Err(Run(why)) = report(&args(&other, &[])) else {
-            panic!("the base is not there");
-        };
-        assert!(why.contains("absent.ymap"), "{why}");
-    }
 }

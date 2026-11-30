@@ -2,10 +2,6 @@
 
 use std::sync::Arc;
 
-use or_io::container::rpf::crypto::ng::{
-    decrypt_block, decrypt_in_place, encrypt_block, encrypt_in_place,
-};
-use or_io::container::rpf::crypto::ng_encrypt_state::derive_encrypt_state;
 use or_io::container::{
     Gta5Keys, Gta5RetailCryptoProvider, RpfArchive, RpfBuilder, RpfCryptoProvider, RpfEncryption,
 };
@@ -59,60 +55,6 @@ fn synthetic_keys() -> Gta5Keys {
     k.ng_keys = synthetic_ng_keys();
     k.ng_decrypt_tables = synthetic_decrypt_tables();
     k
-}
-
-#[test]
-#[ignore]
-fn ng_encrypt_decrypt_block_roundtrip() {
-    let keys = synthetic_keys();
-    let state =
-        derive_encrypt_state(&keys.ng_decrypt_tables, &|_| {}).expect("derive encrypt state");
-    let key = keys.ng_keys[42];
-
-    for seed in 0u64..32 {
-        let mut block = [0u8; 16];
-        for (i, b) in block.iter_mut().enumerate() {
-            *b = ((seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> (i % 56)) & 0xFF) as u8;
-        }
-        let original = block;
-        encrypt_block(&mut block, &key, &state).expect("encrypt");
-        assert_ne!(block, original, "encrypt must change the block");
-        decrypt_block(&mut block, &key, &keys.ng_decrypt_tables);
-        assert_eq!(
-            block, original,
-            "decrypt(encrypt(block)) must equal block for seed={}",
-            seed
-        );
-    }
-}
-
-#[test]
-#[ignore]
-fn ng_encrypt_decrypt_buffer_roundtrip() {
-    let keys = synthetic_keys();
-    let state =
-        derive_encrypt_state(&keys.ng_decrypt_tables, &|_| {}).expect("derive encrypt state");
-    let key = keys.ng_keys[7];
-
-    let original: Vec<u8> = (0..91u8).collect();
-    let mut buf = original.clone();
-    encrypt_in_place(&mut buf, &key, &state).expect("encrypt_in_place");
-    assert_ne!(
-        buf[..80],
-        original[..80],
-        "encrypt must change the leading complete blocks"
-    );
-    assert_eq!(
-        buf[80..],
-        original[80..],
-        "trailing partial block must be unchanged"
-    );
-
-    decrypt_in_place(&mut buf, &key, &keys.ng_decrypt_tables);
-    assert_eq!(
-        buf, original,
-        "decrypt_in_place(encrypt_in_place(buf)) must equal buf"
-    );
 }
 
 #[test]

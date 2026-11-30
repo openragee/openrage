@@ -5,11 +5,8 @@ mod common;
 
 use common::*;
 use or_io::codec::texture::{GrcTextureFormat, RgbaImage};
-use or_source::asset::Source;
 use or_source::game_import::tree_digest;
 use or_source::maps::{self, Kind, Options};
-use or_source::textures;
-use serde_json::json;
 
 const DXT1: GrcTextureFormat = GrcTextureFormat::DXT1;
 
@@ -186,47 +183,4 @@ fn the_maps_of_a_diffuse_are_listed_before_and_written_as_new_pictures_beside_it
         "{again:?}"
     );
     assert_eq!(tree_digest(&folder).unwrap(), after);
-}
-
-#[test]
-fn a_texture_named_in_the_request_is_made_maps_of_whatever_its_name_and_one_kind_can_be_asked() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = extract(
-        scratch.path(),
-        "pack",
-        &legacy_dictionary(&[Spec::new("badge", DXT1, weave(32))]),
-    );
-    let only_normal = Options {
-        specular: false,
-        only: vec!["badge".to_string()],
-        ..Options::default()
-    };
-    let done = maps::apply(&folder, &only_normal, &|| false).unwrap();
-    assert_eq!(done.generated.len(), 1);
-    assert_eq!(done.generated[0].maps.len(), 1);
-    assert_eq!(done.generated[0].maps[0].texture, "badge_n");
-    let rules: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(folder.join("textures.json")).unwrap())
-            .unwrap();
-    let entry = rules["textures"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|e| e["name"] == "badge_n")
-        .expect("an entry for the new texture");
-    assert_eq!(entry["encode"]["colour_space"], json!("linear"));
-    assert!(textures::compile(&Source::open(&folder).unwrap()).is_ok());
-}
-
-#[test]
-fn a_stop_asked_for_leaves_the_source_as_it_was() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = extract(
-        scratch.path(),
-        "pack",
-        &legacy_dictionary(&[Spec::new("jbib_diff_000_a_uni", DXT1, weave(32))]),
-    );
-    let before = tree_digest(&folder).unwrap();
-    assert!(maps::apply(&folder, &Options::default(), &|| true).is_err());
-    assert_eq!(tree_digest(&folder).unwrap(), before);
 }

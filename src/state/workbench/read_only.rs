@@ -51,11 +51,3 @@ impl super::Workbench {
         self.held_by_another = None;
     }
 }
-
-#[cfg(test)]
-impl super::Workbench {
-    /// Make this window read the project only, as if another window held it for `why`.
-    pub(in crate::state) fn held_elsewhere_for_a_test(&mut self, why: &str) {
-        self.held_by_another = Some(why.to_string());
-    }
-}

@@ -46,12 +46,6 @@ impl Document {
         true
     }
 
-    /// How many times this thread has read a payload back from its image.
-    #[cfg(test)]
-    pub fn reads_on_this_thread() -> usize {
-        READS.with(|reads| reads.get())
-    }
-
     /// Read the payload again from the image; where the reader refuses the image, the payload stays as it was.
     pub(super) fn read_back(&mut self) {
         #[cfg(test)]

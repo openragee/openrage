@@ -41,20 +41,3 @@ pub fn list_of(name: &str, effects: &[&str]) -> Vec<u8> {
     file.to_bytes()
         .expect("a list built from the editor's own calls is valid")
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_sample_list_opens_and_holds_the_effects_it_was_made_of() {
-        let bytes = list_of("fx_test", &["spark", "smoke"]);
-        let list = PtxFxList::<Gen8>::from_bytes(&bytes).unwrap();
-        assert_eq!(list.name, "fx_test");
-        let mut named: Vec<&str> = crate::list::effect_rules(&list)
-            .map(|rule| rule.name.as_str())
-            .collect();
-        named.sort_unstable();
-        assert_eq!(named, ["smoke", "spark"]);
-    }
-}

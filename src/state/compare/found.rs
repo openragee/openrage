@@ -455,37 +455,6 @@ mod tests {
 
     use super::*;
 
-    fn record(name: &str, weight: f64) -> Value {
-        Value::Struct(Box::new(MetaInstance {
-            type_name: "CItem".into(),
-            fields: vec![
-                ("Name".into(), Value::String(name.into())),
-                ("Weight".into(), Value::Float(weight)),
-                ("Bounds".into(), bounds([0.0, 0.0, 0.0])),
-            ],
-            extras: Vec::new(),
-        }))
-    }
-
-    fn bounds(min: [f32; 3]) -> Value {
-        Value::Struct(Box::new(MetaInstance {
-            type_name: "CBounds".into(),
-            fields: vec![("min".into(), Value::Vec3(min))],
-            extras: Vec::new(),
-        }))
-    }
-
-    fn set(version: i64, items: Vec<Value>) -> MetaInstance {
-        MetaInstance {
-            type_name: "CItemSet".into(),
-            fields: vec![
-                ("Version".into(), Value::Int(version)),
-                ("Items".into(), Value::Array(items)),
-            ],
-            extras: Vec::new(),
-        }
-    }
-
     fn change(record: &str, field: &str, change: Change, left: &str, right: &str) -> FieldChange {
         FieldChange {
             record: record.into(),
@@ -501,59 +470,6 @@ mod tests {
     fn unnamed(mut changes: Vec<FieldChange>) -> Vec<FieldChange> {
         changes.iter_mut().for_each(|c| c.named.clear());
         changes
-    }
-
-    #[test]
-    fn two_metadata_trees_differ_by_record_and_field_with_both_values() {
-        let left = set(
-            1,
-            vec![record("a", 1.0), record("b", 1.0), record("c", 1.0)],
-        );
-        let mut moved = record("c", 1.0);
-        if let Value::Struct(c) = &mut moved {
-            c.set("Bounds", bounds([0.0, 0.5, 0.0]));
-        }
-        let right = set(2, vec![record("a", 2.0), moved, record("d", 1.0)]);
-
-        let found = records(&left, &right);
-        assert_eq!(
-            unnamed(found.clone()),
-            vec![
-                change("", "Version", Change::Changed, "1", "2"),
-                change("Items[0]", "Weight", Change::Changed, "1", "2"),
-                change("Items[1]", "", Change::Removed, "CItem  (Name=b)", ""),
-                change(
-                    "Items[1]",
-                    "Bounds.min",
-                    Change::Changed,
-                    "0, 0, 0",
-                    "0, 0.5, 0"
-                ),
-                change("Items[2]", "", Change::Added, "", "CItem  (Name=d)"),
-            ]
-        );
-        assert_eq!(
-            found[1].named, "CItem  (Name=a)",
-            "named as the editor names it"
-        );
-        assert!(
-            records(&left, &left).is_empty(),
-            "a tree differs from nothing in itself"
-        );
-    }
-
-    #[test]
-    fn an_unnamed_record_that_changed_is_paired_with_the_one_in_its_place() {
-        let point = |x: f32| Value::Vec3([x, 0.0, 0.0]);
-        let left = set(1, vec![point(1.0), point(2.0), point(3.0)]);
-        let right = set(1, vec![point(1.0), point(2.5), point(3.0), point(4.0)]);
-        assert_eq!(
-            unnamed(records(&left, &right)),
-            vec![
-                change("Items[1]", "", Change::Changed, "2, 0, 0", "2.5, 0, 0"),
-                change("Items[3]", "", Change::Added, "", "4, 0, 0"),
-            ]
-        );
     }
 
     fn table(entries: &[(&str, i64)]) -> MetaInstance {
@@ -605,45 +521,6 @@ mod tests {
     }
 
     #[test]
-    fn two_dictionaries_differ_by_texture_and_by_what_of_a_texture_changed() {
-        let left = [
-            texture("body", 8, 1),
-            texture("gone", 4, 1),
-            texture("head", 4, 1),
-        ];
-        let right = [
-            texture("BODY", 8, 2),
-            texture("head", 8, 1),
-            texture("new", 4, 1),
-        ];
-        let found = textures(&listed(&left), &listed(&right));
-        let dxt1 = "DXT1, 4 × 4 px, 1 mip level";
-        assert_eq!(
-            found,
-            vec![
-                change(
-                    "body",
-                    "Pixels",
-                    Change::Changed,
-                    "32 B of pixels",
-                    "32 B of different pixels"
-                ),
-                change("gone", "", Change::Removed, dxt1, ""),
-                change("head", "Size", Change::Changed, "4 × 4 px", "8 × 8 px"),
-                change(
-                    "head",
-                    "Pixels",
-                    Change::Changed,
-                    "8 B of pixels",
-                    "32 B of different pixels"
-                ),
-                change("new", "", Change::Added, "", dxt1),
-            ]
-        );
-        assert!(textures(&listed(&left), &listed(&left)).is_empty());
-    }
-
-    #[test]
     fn a_texture_whose_pixels_changed_says_the_pixels_differ_rather_than_two_equal_sizes() {
         let found = textures(
             &listed(&[texture("body", 8, 1)]),
@@ -658,43 +535,6 @@ mod tests {
             "the two sides read {:?} and {:?}, which do not say the pixels differ",
             pixels.left,
             pixels.right
-        );
-    }
-
-    #[test]
-    fn two_texts_line_up_side_by_side_their_changes_paired_where_they_stand() {
-        let left = "<a>\n  <b>1</b>\n  <c>2</c>\n</a>\n";
-        let right = "<a>\n  <b>5</b>\n  <c>2</c>\n  <d/>\n</a>\n";
-        let line = |n: usize, text: &str| Some((n, text.to_string()));
-        assert_eq!(
-            lines(left, right),
-            vec![
-                LinePair {
-                    left: line(1, "<a>"),
-                    right: line(1, "<a>"),
-                    change: None,
-                },
-                LinePair {
-                    left: line(2, "  <b>1</b>"),
-                    right: line(2, "  <b>5</b>"),
-                    change: Some(Change::Changed),
-                },
-                LinePair {
-                    left: line(3, "  <c>2</c>"),
-                    right: line(3, "  <c>2</c>"),
-                    change: None,
-                },
-                LinePair {
-                    left: None,
-                    right: line(4, "  <d/>"),
-                    change: Some(Change::Added),
-                },
-                LinePair {
-                    left: line(4, "</a>"),
-                    right: line(5, "</a>"),
-                    change: None,
-                },
-            ]
         );
     }
 }

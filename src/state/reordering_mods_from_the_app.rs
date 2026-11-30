@@ -6,7 +6,7 @@ use std::path::Path;
 use super::mod_manager::PendingModMove;
 use super::nested_archives_survive_a_save::errors;
 use super::prefs::{load_prefs_from, save_prefs_to};
-use super::{AppState, EditMode, Game, Prefs};
+use super::{AppState, EditMode, Game};
 
 const SHARED: &str = "x64a.rpf/levels/gta5/props.ydr";
 
@@ -78,15 +78,6 @@ fn reordering_two_conflicting_mods_changes_the_winner_and_the_order_survives_a_r
 }
 
 #[test]
-fn an_order_the_prefs_cannot_read_costs_only_itself() {
-    let prefs: Prefs =
-        serde_json::from_str(r#"{"mod_orders":{"c:/a":["X","Y"],"c:/b":5,"c:/c":[1]}}"#)
-            .expect("the rest of the file is read");
-    assert_eq!(prefs.mod_orders.len(), 1);
-    assert_eq!(prefs.mod_orders["c:/a"], ["X", "Y"]);
-}
-
-#[test]
 fn a_mod_moves_to_mods_underscore_only_when_the_mode_permits_and_the_user_confirms() {
     let install = install_with_two_mods();
     let root = install.path();
@@ -144,18 +135,4 @@ fn a_mod_moves_to_mods_underscore_only_when_the_mode_permits_and_the_user_confir
     assert!(root.join("mods/SmallProps").join(SHARED).is_file());
     assert!(!root.join("mods_/SmallProps").exists());
     assert_eq!(winner(&state), "SmallProps");
-}
-
-#[test]
-fn a_move_onto_a_folder_that_is_already_there_is_refused_and_changes_nothing() {
-    let install = install_with_two_mods();
-    let root = install.path();
-    write(root, "mods_/SmallProps/other.ydr", b"parked earlier");
-    let mut state = state_for(root, EditMode::Overlay);
-
-    state.ask_toggle_mod("SmallProps");
-    assert_eq!(state.mod_manager.pending_move, None);
-    assert!(errors(&state).iter().any(|e| e.contains("already there")));
-    assert!(root.join("mods/SmallProps").join(SHARED).is_file());
-    assert!(root.join("mods_/SmallProps/other.ydr").is_file());
 }

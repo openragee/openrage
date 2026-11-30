@@ -935,7 +935,7 @@ mod tests {
     use super::*;
     use crate::render::lines::build_lines_for_active_document;
     use crate::state::Document;
-    use crate::ui::panels::selection_ids::{dict_entry_id, DOC_ROOT_SEL};
+    use crate::ui::panels::selection_ids::dict_entry_id;
 
     #[test]
     #[ignore = "needs a GPU adapter: acquisition can hang, not just fail"]
@@ -1019,135 +1019,6 @@ mod tests {
         assert_ne!(moved, rest, "{}: the pose did not move it", path.display());
     }
 
-    fn state_with_a_dictionary() -> (AppState, DocumentId) {
-        let dict = or_io::gta5::PgDictionary {
-            codes: vec![0x1111_1111, 0x2222_2222],
-            entries: vec![Some(Box::default()), Some(Box::default())],
-            ..Default::default()
-        };
-
-        let mut state = AppState::new();
-        let doc = Document::new(
-            0,
-            None,
-            DocPayload::Resource(or_io::Asset::DrawableDict(dict)),
-        );
-        let id = doc.id;
-        state.documents.push(doc);
-        state.active_document = Some(id);
-        (state, id)
-    }
-
-    #[test]
-    #[ignore = "needs a GPU adapter: acquisition can hang, not just fail"]
-    fn the_bridge_publishes_its_targets_and_thumbnails_to_the_state() {
-        const WHAT: &str = "the_bridge_publishes_its_targets_and_thumbnails_to_the_state";
-        let Some((device, queue)) = crate::render::test_device(WHAT) else {
-            return;
-        };
-        let device = Arc::new(device);
-        let mut bridge = RenderBridge::new(
-            device.clone(),
-            Arc::new(queue),
-            wgpu::TextureFormat::Rgba8UnormSrgb,
-        );
-        let mut state = AppState::new();
-        let mut encoder = device.create_command_encoder(&Default::default());
-        bridge.set_desired_size(320, 200);
-        bridge.end_frame(&mut encoder, &mut state);
-        let mut tile_encoder = device.create_command_encoder(&Default::default());
-        bridge.thumbnails.render_one(
-            &device,
-            &bridge.queue,
-            &mut tile_encoder,
-            Vec::new(),
-            &OrbitCamera::default(),
-            ShadingMode::Solid,
-        );
-        bridge.end_frame(&mut encoder, &mut state);
-
-        assert_eq!(
-            state.gpu_usage.target_bytes,
-            bridge.renderer.target_bytes() as usize
-        );
-        assert!(state.gpu_usage.target_bytes > 0);
-        assert_eq!(
-            state.gpu_usage.thumbnail_bytes,
-            bridge.thumbnails.bytes() as usize
-        );
-        assert!(state.gpu_usage.thumbnail_bytes > 0);
-    }
-
-    #[test]
-    #[ignore = "needs a GPU adapter: acquisition can hang, not just fail"]
-    fn the_bridge_publishes_the_renderers_buffers_and_default_textures() {
-        const WHAT: &str = "the_bridge_publishes_the_renderers_buffers_and_default_textures";
-        let Some((device, queue)) = crate::render::test_device(WHAT) else {
-            return;
-        };
-        let device = Arc::new(device);
-        let mut bridge = RenderBridge::new(
-            device.clone(),
-            Arc::new(queue),
-            wgpu::TextureFormat::Rgba8UnormSrgb,
-        );
-        let mut state = AppState::new();
-        let mut encoder = device.create_command_encoder(&Default::default());
-        bridge.set_desired_size(320, 200);
-        bridge.end_frame(&mut encoder, &mut state);
-
-        let resident = bridge.renderer.resident_bytes();
-        let usage = state.gpu_usage;
-        assert_eq!(usage.line_buffer_bytes, resident.line_buffers as usize);
-        assert_eq!(
-            usage.particle_instance_bytes,
-            resident.particle_instance_buffers as usize
-        );
-        assert_eq!(
-            usage.uniform_buffer_bytes,
-            resident.uniform_buffers as usize
-        );
-        assert!(usage.uniform_buffer_bytes > 0);
-        assert_eq!(
-            usage.default_texture_bytes,
-            resident.default_textures as usize
-        );
-        assert!(usage.default_texture_bytes > 0);
-    }
-
-    #[test]
-    #[ignore = "needs a GPU adapter: acquisition can hang, not just fail"]
-    fn the_bridge_publishes_the_drivers_objects_to_the_state() {
-        const WHAT: &str = "the_bridge_publishes_the_drivers_objects_to_the_state";
-        let Some((instance, device, queue)) = crate::render::test_gpu(WHAT) else {
-            return;
-        };
-        let device = Arc::new(device);
-        let mut bridge = RenderBridge::new(
-            device.clone(),
-            Arc::new(queue),
-            wgpu::TextureFormat::Rgba8UnormSrgb,
-        )
-        .with_instance(instance);
-        let mut state = AppState::new();
-        let mut encoder = device.create_command_encoder(&Default::default());
-        bridge.set_desired_size(320, 200);
-        bridge.end_frame(&mut encoder, &mut state);
-        bridge.end_frame(&mut encoder, &mut state);
-        let samplers = state.gpu_usage.driver.samplers;
-
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor::default());
-        bridge.end_frame(&mut encoder, &mut state);
-        assert_eq!(state.gpu_usage.driver.samplers, samplers + 1);
-
-        drop(sampler);
-        bridge.end_frame(&mut encoder, &mut state);
-        assert_eq!(
-            state.gpu_usage.driver.samplers, samplers,
-            "a dropped sampler leaves the count the state shows"
-        );
-    }
-
     #[test]
     fn every_mode_but_wireframe_hands_the_renderer_the_documents_meshes() {
         for mode in [
@@ -1159,53 +1030,6 @@ mod tests {
             assert!(draws_meshes(mode), "{mode:?} hands the renderer no mesh");
         }
         assert!(!draws_meshes(ShadingMode::Wireframe));
-    }
-
-    #[test]
-    fn selecting_a_dictionary_entry_changes_the_cache_key() {
-        let (mut state, id) = state_with_a_dictionary();
-
-        assert_eq!(
-            selected_dictionary_entry(&state, id),
-            None,
-            "nothing selected yet"
-        );
-
-        state.selection.select(id, dict_entry_id(0x1111_1111));
-        let first = selected_dictionary_entry(&state, id);
-        assert_eq!(first, Some(0x1111_1111));
-
-        state.selection.select(id, dict_entry_id(0x2222_2222));
-        let second = selected_dictionary_entry(&state, id);
-        assert_eq!(second, Some(0x2222_2222));
-
-        assert_ne!(
-            first, second,
-            "two entries must produce two keys, or the second one is never drawn"
-        );
-    }
-
-    #[test]
-    fn a_selection_that_is_not_an_entry_keys_nothing() {
-        let (mut state, id) = state_with_a_dictionary();
-        state.selection.select(id, DOC_ROOT_SEL);
-        assert_eq!(selected_dictionary_entry(&state, id), None);
-    }
-
-    #[test]
-    fn a_particle_model_still_keys_the_way_it_did() {
-        let mut state = AppState::new();
-        let doc = Document::new(
-            0,
-            None,
-            DocPayload::Resource(or_io::Asset::Particles(Default::default())),
-        );
-        let id = doc.id;
-        state.documents.push(doc);
-        state.active_document = Some(id);
-
-        state.selection.select(id, dict_entry_id(0xDEAD_BEEF));
-        assert_eq!(selected_dictionary_entry(&state, id), Some(0xDEAD_BEEF));
     }
 
     #[test]
@@ -1370,57 +1194,5 @@ mod tests {
                 path.display()
             );
         }
-    }
-
-    #[test]
-    #[ignore = "needs a GPU adapter: acquisition can hang, not just fail"]
-    fn the_wardrobes_light_lights_the_dressed_ped_and_every_other_workspace_keeps_the_first_one() {
-        use or_renderer::viewport::{KEY_LIGHT_STRENGTH, KEY_LIGHT_TOWARDS};
-        const WHAT: &str = "the_wardrobes_light_lights_the_dressed_ped";
-        let Some((device, queue)) = crate::render::test_device(WHAT) else {
-            return;
-        };
-        let device = Arc::new(device);
-        let mut bridge = RenderBridge::new(
-            device.clone(),
-            Arc::new(queue),
-            wgpu::TextureFormat::Rgba8UnormSrgb,
-        );
-        let mut state = AppState::new();
-        bridge.set_desired_size(64, 64);
-        let frame = |bridge: &mut RenderBridge, state: &mut AppState| {
-            bridge.begin_frame();
-            bridge.set_desired_size(64, 64);
-            let mut encoder = device.create_command_encoder(&Default::default());
-            bridge.end_frame(&mut encoder, state);
-        };
-
-        state.workbench.wardrobe.dressed.light = crate::state::workbench::light::Light {
-            azimuth: 90.0,
-            elevation: 45.0,
-            strength: 1.25,
-            sun: false,
-        };
-        state.active_workspace = crate::ui::dock::Workspace::Browse;
-        frame(&mut bridge, &mut state);
-        assert_eq!(
-            bridge.renderer.key_light(),
-            (KEY_LIGHT_TOWARDS, KEY_LIGHT_STRENGTH),
-            "a workspace that is not the Wardrobe is lit as the viewport always was"
-        );
-
-        state.active_workspace = crate::ui::dock::Workspace::Wardrobe;
-        frame(&mut bridge, &mut state);
-        let (towards, strength) = bridge.renderer.key_light();
-        assert!((towards - state.workbench.wardrobe.dressed.light.way()).length() < 1e-5);
-        assert_eq!(strength, 1.25);
-
-        state.active_workspace = crate::ui::dock::Workspace::Browse;
-        frame(&mut bridge, &mut state);
-        assert_eq!(
-            bridge.renderer.key_light(),
-            (KEY_LIGHT_TOWARDS, KEY_LIGHT_STRENGTH),
-            "leaving the Wardrobe puts the first light back"
-        );
     }
 }

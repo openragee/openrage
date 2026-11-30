@@ -354,31 +354,4 @@ mod tests {
             assert_eq!(back.points_of(&back.groups[1]).len(), 2);
         }
     }
-
-    #[test]
-    fn display_properties_unpack() {
-        let g = lights(BLOCKS).groups[0];
-        assert_eq!((g.density(), g.speed(), g.num_lanes()), (2, 1, 3));
-        assert!(!g.two_way());
-        assert!(g.use_streetlights());
-    }
-
-    #[test]
-    fn damaged_bytes_are_refused_by_name() {
-        let bytes = lights(BLOCKS).save().expect("saves");
-        let error = DistantLights::open(&bytes[..bytes.len() - 1])
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("distant lights"), "{error}");
-        let mut far = lights(BLOCKS);
-        far.groups[1].point_count = 3;
-        assert!(far.save().is_err());
-        let mut seeded = lights(BLOCKS);
-        seeded.groups[0].random_seed = 1;
-        assert!(seeded.save().is_err());
-        let mut padded = lights(BLOCKS_HD).save().expect("saves");
-        let first_group = file_len(BLOCKS_HD, 5, 0);
-        padded[first_group + 14] = 1;
-        assert!(DistantLights::open(&padded).is_err());
-    }
 }

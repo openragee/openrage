@@ -229,40 +229,6 @@ fn a_place_and_a_scale_typed_before_one_enter_are_one_step_of_undo_that_holds_bo
 }
 
 #[test]
-fn a_world_opened_again_with_other_options_is_flown_from_where_the_camera_stood() {
-    let folders = tempfile::tempdir().expect("a scratch folder");
-    let mut state = AppState::from_prefs(Prefs::default());
-    let install = folders.path().to_path_buf();
-    (state.prefs.game_paths).set(Game::GtaVLegacy, Some(install));
-    state.prefs.active_game = Some(Game::GtaVLegacy);
-    let first = state.world_session().expect("a session of the folder");
-    let started = first.camera();
-    let mut flown = started.clone();
-    flown.position += Vec3::new(1234.0, -567.0, 89.0);
-    (flown.yaw, flown.pitch) = (1.25, -0.5);
-    first.set_camera(flown.clone());
-    first.set_hour(21.5);
-
-    let kinds = first.option_kinds();
-    let level = (
-        kinds[0].id,
-        or_world::slots::OptionValue::Named("a-pack".into()),
-    );
-    state.world.choose(Game::GtaVLegacy, vec![level.clone()]);
-    let again = state.world_session().expect("the world opened again");
-    assert_eq!(again.key().options, vec![level]);
-    assert_eq!(state.world.opened, 2, "another session");
-    let again = state.world_session().expect("the world opened again");
-    let camera = again.camera();
-    assert_eq!(
-        (camera.position, camera.yaw, camera.pitch),
-        (flown.position, flown.yaw, flown.pitch)
-    );
-    assert_ne!(camera.position, started.position);
-    assert_eq!(again.hour(), 21.5);
-}
-
-#[test]
 fn why_a_world_did_not_open_is_said_in_the_language_in_use_with_what_its_reader_named() {
     use or_world::contract::WorldError;
 

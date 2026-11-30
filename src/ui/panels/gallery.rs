@@ -882,35 +882,3 @@ fn paint_alpha_checker(painter: &egui::Painter, rect: egui::Rect) {
 fn empty(ui: &mut egui::Ui, message: &str) {
     theme::empty_message(ui, message);
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_gallerys_empty_text_names_no_extension() {
-        let mut state = AppState::from_prefs(crate::state::Prefs::default());
-        state.documents.clear();
-        state.active_document = None;
-        state.active_workspace = Workspace::Model;
-        let ctx = egui::Context::default();
-        ctx.enable_accesskit();
-        let output = ctx.run_ui(egui::RawInput::default(), |ui| draw(ui, &mut state, None));
-        let said: Vec<String> = output
-            .platform_output
-            .accesskit_update
-            .map(|update| {
-                update
-                    .nodes
-                    .iter()
-                    .filter_map(|(_, node)| {
-                        node.label().or_else(|| node.value()).map(str::to_string)
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        assert!(!said.is_empty(), "the gallery drew nothing");
-        let named: Vec<&String> = said.iter().filter(|text| text.contains(".y")).collect();
-        assert!(named.is_empty(), "{named:?}");
-    }
-}

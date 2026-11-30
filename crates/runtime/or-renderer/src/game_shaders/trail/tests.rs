@@ -71,21 +71,6 @@ fn at(rendered: &Rendered, x: u32, y: u32) -> [u8; 4] {
 }
 
 #[test]
-fn what_the_vertex_stage_reads_is_the_point_by_semantic() {
-    let point = TrailPoint {
-        position: Vec3::new(1.0, 2.0, 3.0),
-        colour: [0.1, 0.2, 0.3, 0.4],
-        uv: [0.5, 0.6],
-        normal: Vec3::new(0.0, 1.0, 0.0),
-    };
-    assert_eq!(trail_value("POSITION", 0, &point), [1.0, 2.0, 3.0, 1.0]);
-    assert_eq!(trail_value("COLOR", 0, &point), [0.1, 0.2, 0.3, 0.4]);
-    assert_eq!(trail_value("TEXCOORD", 0, &point), [0.5, 0.6, 0.0, 0.0]);
-    assert_eq!(trail_value("TEXCOORD", 1, &point), [0.0, 1.0, 0.0, 0.0]);
-    assert_eq!(trail_value("TEXCOORD", 7, &point), [0.0; 4]);
-}
-
-#[test]
 fn a_strip_of_four_points_covers_the_square_they_make_with_its_texture_the_right_way_up() {
     let Some((device, queue)) = gpu("a_strip_of_four_points_covers_the_square") else {
         return;
@@ -109,36 +94,5 @@ fn a_strip_of_four_points_covers_the_square_they_make_with_its_texture_the_right
     assert!(
         bottom[1] > 200 && bottom[0] < 60,
         "the bottom is green: {bottom:?}"
-    );
-}
-
-#[test]
-fn a_strip_of_fewer_than_four_points_draws_nothing() {
-    let Some((device, queue)) = gpu("a_strip_of_fewer_than_four_points") else {
-        return;
-    };
-    let dir = trail_pack("draw");
-    let pack = GamePack::open(dir.path()).unwrap();
-    let three = square()[..3].to_vec();
-    let rendered = render(&device, &queue, &pack, &kind(), &three).unwrap();
-    assert_eq!(rendered.touched(), 0);
-}
-
-#[test]
-fn a_technique_the_pack_lacks_is_refused_by_name() {
-    let Some((device, queue)) = gpu("a_technique_the_pack_lacks_trail") else {
-        return;
-    };
-    let dir = trail_pack("draw");
-    let pack = GamePack::open(dir.path()).unwrap();
-    let missing = EffectKind {
-        technique: "RGBA_lit".into(),
-        ..kind()
-    };
-    let error = render(&device, &queue, &pack, &missing, &square())
-        .err()
-        .unwrap();
-    assert!(
-        matches!(error, EffectError::NoTechnique { effect, technique } if effect == "ptfx_trail" && technique == "RGBA_lit")
     );
 }

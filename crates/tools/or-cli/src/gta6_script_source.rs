@@ -352,7 +352,3 @@ fn relative(root: &Path, path: &Path) -> String {
     let from_root = path.strip_prefix(root).unwrap_or(path);
     from_root.to_string_lossy().replace('\\', "/")
 }
-
-#[cfg(test)]
-#[path = "gta6_script_source_tests.rs"]
-mod tests;

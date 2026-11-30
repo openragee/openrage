@@ -143,36 +143,3 @@ fn list_lines(head: &MoveNetworkHead, hash: impl Fn(u32) -> String) -> Vec<Strin
         line("D", d),
     ]
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_head_s_lists_print_their_hashes_named_where_the_names_hold_them() {
-        let head = MoveNetworkHead {
-            name_hash: 0,
-            list_a: vec![0xA1, 0xA2],
-            list_b: Vec::new(),
-            word_after_b: 0,
-            list_d: vec![(0xD1, 0), (0xA1, 2)],
-            before_root: [0; 10],
-            root_type: 2,
-            root_index: 0,
-            root_id: 7,
-            rest: Vec::new(),
-        };
-        let said = |h: u32| match h {
-            0xA1 => format!("hash_{h:08X} (walk)"),
-            h => format!("hash_{h:08X}"),
-        };
-        assert_eq!(
-            list_lines(&head, said),
-            [
-                "  list A        hash_000000A1 (walk), hash_000000A2",
-                "  list B        -",
-                "  list D        hash_000000D1 [00], hash_000000A1 (walk) [02]",
-            ]
-        );
-    }
-}

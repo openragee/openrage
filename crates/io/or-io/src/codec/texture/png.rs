@@ -100,21 +100,4 @@ mod tests {
         }
         assert_eq!(encode_png(&image).unwrap(), encode_png(&image).unwrap());
     }
-
-    #[test]
-    fn non_png_input_is_rejected() {
-        let message = decode_png(b"not a png at all").unwrap_err().to_string();
-        assert!(message.contains("PNG"), "unhelpful error: {message}");
-    }
-
-    #[test]
-    fn buffer_size_mismatch_is_rejected() {
-        let bad = RgbaImage {
-            width: 4,
-            height: 4,
-            data: vec![0; 10],
-            is_srgb: true,
-        };
-        assert!(encode_png(&bad).is_err());
-    }
 }

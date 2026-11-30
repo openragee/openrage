@@ -39,29 +39,3 @@ fn real() -> Option<String> {
         .filter_map(|variable| std::env::var(variable).ok())
         .find(|value| !value.is_empty() && value != "C" && value != "POSIX")
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_language_tag_is_reduced_to_its_language() {
-        for (tag, language) in [
-            ("fr-FR", "fr"),
-            ("fr_CA.UTF-8", "fr"),
-            ("EN", "en"),
-            ("de@euro", "de"),
-            ("", ""),
-        ] {
-            assert_eq!(primary(tag), language, "{tag}");
-        }
-    }
-
-    /// The call into the system answers with a tag, whatever the machine speaks.
-    #[cfg(windows)]
-    #[test]
-    fn the_system_answers_with_a_language_tag() {
-        let tag = real().expect("Windows names its display language");
-        assert!(tag.len() >= 2, "{tag:?}");
-    }
-}

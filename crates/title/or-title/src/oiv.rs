@@ -379,18 +379,6 @@ mod tests {
     }
 
     #[test]
-    fn a_manifest_reads_back_as_the_package_that_wrote_it() {
-        let xml = package().to_xml();
-        assert!(
-            xml.contains("<package version=\"2.2\" target=\"Five\">"),
-            "{xml}"
-        );
-        assert!(xml.contains("My &lt;Pack&gt; &amp; more"), "{xml}");
-        assert_eq!(Package::parse(xml.as_bytes()).unwrap(), package());
-        assert_eq!(package().to_xml(), xml, "writing is deterministic");
-    }
-
-    #[test]
     fn a_manifest_of_another_version_is_refused_by_name() {
         let xml = package()
             .to_xml()

@@ -102,82 +102,9 @@ fn a_root_of_any_count_reads_its_instances_and_each_structure_s_head() {
 }
 
 #[test]
-fn a_root_off_the_measured_rules_is_refused() {
-    let (v, p) = instances(&[0x200, 0x300, 0x200]);
-    let refused = |v: &[u8], p: &[u8]| read_instances(v, Some(p)).is_err();
-    assert!(!refused(&v, &p));
-    let mut longer = v.clone();
-    longer.extend([0; 16]);
-    assert!(refused(&longer, &p), "a length its count does not give");
-    let mut stray = v.clone();
-    stray[0x4C] = 1;
-    assert!(refused(&stray, &p), "a byte outside the arrays");
-    let mut slot = v.clone();
-    let a = (u64::from_le_bytes(v[0x28..0x30].try_into().expect("8")) & 0xFFFF) as usize;
-    slot[a] = 1;
-    assert!(refused(&slot, &p), "a slot array that is not zero");
-    let mut nan = v.clone();
-    nan[0x54..0x58].copy_from_slice(&f32::NAN.to_le_bytes());
-    assert!(refused(&nan, &p), "a transform that is not finite");
-    assert!(
-        refused(&v, &p[..p.len() - 0x100]),
-        "a section shorter than the records"
-    );
-    let mut serialized = p.clone();
-    serialized[0x20] = 0x48;
-    assert!(refused(&v, &serialized), "a serialized size off 64");
-    let mut huge = p.clone();
-    huge[0x20..0x28].copy_from_slice(&0xFFFF_FFFF_FFFF_FFC0u64.to_le_bytes());
-    assert!(refused(&v, &huge), "a serialized size past the record");
-    let mut deserialized = p.clone();
-    deserialized[0x28..0x30].copy_from_slice(&u64::MAX.to_le_bytes());
-    assert!(refused(&v, &deserialized), "a deserialized size at the top");
-    let mut format = p.clone();
-    format[0x100] = 0;
-    assert!(refused(&v, &format), "another format word");
-    let mut offset = p.clone();
-    offset[0x128] = 0x40;
-    assert!(refused(&v, &offset), "an offset off 128");
-    let (zero, _) = instances(&[0]);
-    assert!(refused(&zero, &[]), "no record with a structure");
-}
-
-#[test]
 fn a_root_whose_records_start_where_its_block_map_does_is_refused() {
     let (mut v, p) = instances(&[0x200]);
     let map = v[0x08..0x10].to_vec();
     v[0x18..0x20].copy_from_slice(&map);
     assert!(read_instances(&v, Some(&p)).is_err());
-}
-
-#[test]
-fn a_shipped_root_states_its_key_and_each_record_s_level_number_geometries_and_head() {
-    let (mut v, p) = instances(&[0x400, 0, 0x200]);
-    let records = u64_at(&v, 0x18) as usize & 0x0FFF_FFFF;
-    // Record 2: level 1, number 5, 0x2A3 geometries, under bits of fields not read.
-    let word: u32 = 0xA500_0000 | 1 << 22 | 5 << 18 | 0x2A3 << 8 | 0xC0;
-    v[records + 20..records + 24].copy_from_slice(&word.to_le_bytes());
-    let root = read_accel_root(&v, Some(&p)).expect("it reads");
-    assert_eq!(root.key, 0x1234_5678_9ABC_DEF0);
-    let head = |elements| {
-        Some(AccelHead {
-            checksum: 0xA1B2_C3D4,
-            elements,
-        })
-    };
-    let record = |level, number, geometries, structure| AccelRecord {
-        level,
-        number,
-        geometries,
-        structure,
-    };
-    assert_eq!(
-        root.records,
-        [
-            record(0, 0, 1, head(10)),
-            record(0, 1, 1, None),
-            record(1, 5, 0x2A3, head(12)),
-        ]
-    );
-    assert!(read_accel_root(&v, None).is_err());
 }

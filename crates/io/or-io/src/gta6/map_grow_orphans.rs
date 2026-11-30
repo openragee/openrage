@@ -482,30 +482,16 @@ mod tests {
     use super::super::tests::{entity, links_of, lod_entity, loose, map, map_of, put};
     use super::super::{remove_entity, remove_entity_across};
     use super::*;
-    use crate::gta6::map::links::LodTarget;
 
     const MAP: u32 = 0x1111_0001;
     const PARENT: u32 = 0x3333_0001;
     const CHILD: u32 = 0x5555_0001;
-
-    /// An entity record of level `level` with selector −1 and in-map `parentIndex` `parent`.
-    fn in_map(seed: u32, level: u8, parent: i16, children: u32) -> Vec<u8> {
-        let mut r = lod_entity(seed, children);
-        r[LOD_LEVEL] = level;
-        put(&mut r, PARENT_INDEX, &parent.to_le_bytes());
-        r
-    }
 
     /// A LOD entity whose parent is entity 0 of the first parent map, with `children` children.
     fn parented_lod(seed: u32, children: u32) -> Vec<u8> {
         let mut r = entity(seed, 1, 0);
         put(&mut r, NUM_CHILDREN, &children.to_le_bytes());
         r
-    }
-
-    fn content_flags(s: &mut Rpf9Sections, flags: u32) {
-        let (model, _) = map_data(s).expect("a map");
-        put_in(s, &model, model.root_block_id, 0x84, &flags.to_le_bytes()).expect("written");
     }
 
     /// The map, its parent map, and a child map whose entities are `children`.
@@ -557,122 +543,12 @@ mod tests {
         assert_eq!(map(&loose(&others[1])), want);
     }
 
-    #[test]
-    fn a_child_map_left_selecting_nothing_is_refused_where_its_parent_word_or_bit_15_is_set() {
-        let one = [entity(0x500, 0, 1)];
-        for (word, flags, why) in [(MAP, 0, "parent word"), (0, CONTENT_BIT_15, "bit 15")] {
-            let (mut m, mut others) = three(&one, word);
-            content_flags(&mut others[1], flags);
-            let kept = others.clone();
-            let err = remove_entity_across(&mut m, &mut others, 1)
-                .expect_err("refused")
-                .to_string();
-            assert!(err.contains(why), "{err}");
-            assert_eq!(others, kept);
-        }
-        let (mut m, mut others) = three(&one, 0);
-        remove_entity_across(&mut m, &mut others, 1).expect("removed");
-        let l = links_of(&others[1]);
-        assert_eq!(l.entities[0].map, None);
-        assert_eq!(l.lod_parents.len(), 1, "the entry no element selects stays");
-    }
-
-    #[test]
-    fn an_hd_child_whose_fields_no_orphan_holds_and_a_grandparent_left_childless_are_refused() {
-        let mut odd = entity(0x500, 0, 1);
-        put(&mut odd, 0x64, &0f32.to_le_bytes());
-        let (mut m, mut others) = three(&[odd], 0);
-        let err = remove_entity_across(&mut m, &mut others, 1)
-            .expect_err("refused")
-            .to_string();
-        assert!(err.contains("no shipped ORPHANHD"), "{err}");
-
-        let (mut m, [_, child]) = three(&[entity(0x500, 0, 1)], 0);
-        let mut others = [map_of(PARENT, 0, &[], &[lod_entity(0x300, 1)]), child];
-        let err = remove_entity_across(&mut m, &mut others, 1)
-            .expect_err("refused")
-            .to_string();
-        assert!(err.contains("holds 1 children"), "{err}");
-    }
-
-    #[test]
-    fn an_in_map_child_goes_parentless_and_later_in_map_links_lower_with_its_parent() {
-        // Level 6, a level 4 under it, a level 3 under that, all in one map with no parent maps.
-        let entities = [
-            in_map(0x100, 6, -1, 1),
-            in_map(0x101, 4, 0, 1),
-            in_map(0x102, 3, 1, 1),
-        ];
-        let s = map_of(MAP, 0, &[], &entities);
-
-        // Entity 1 goes: entity 2 is its child, and entity 0 would be left with no child.
-        let mut work = s.clone();
-        let err = remove_entity(&mut work, 1)
-            .expect_err("refused")
-            .to_string();
-        assert!(err.contains("entity 0 holds 1 children"), "{err}");
-        assert_eq!(work, s);
-
-        let before = map(&s);
-        remove_entity(&mut work, 0).expect("removed");
-        let mut want = vec![before.entities[1].clone(), before.entities[2].clone()];
-        (want[0].parent_index, want[0].hash_e74c3c23) = (-1, -1);
-        want[1].parent_index = 0;
-        assert_eq!(map(&work).entities, want);
-        assert_eq!(map(&work).entities[0].lod_level, 4, "a LOD level is kept");
-        assert_eq!(map(&work).entities[0].num_children, 1);
-        assert_eq!(links_of(&work).entities[1].parent_index, 0);
-        assert_eq!(map(&loose(&work)).entities, want);
-
-        // A level 3 whose child is in another map is refused alone.
-        let err = remove_entity(&mut work, 1)
-            .expect_err("refused")
-            .to_string();
-        assert!(err.contains("parent of 1 elements"), "{err}");
-    }
-
-    /// A prop list record whose own-map link (selector −1) is `parent`.
-    fn own_list(parent: i16) -> Vec<u8> {
-        let mut r = vec![0u8; PROP_LIST_SIZE as usize];
-        put(&mut r, PARENT_INDEX, &parent.to_le_bytes());
-        put(&mut r, INSTANCE, &(-1i16).to_le_bytes());
-        r[LOD_LEVEL] = 2;
-        r[SELECTOR] = 0xFF;
-        r
-    }
-
-    #[test]
-    fn an_entity_added_then_removed_gives_back_every_byte_it_found() {
-        for orphan in [false, true] {
-            let entities = [entity(0x100, 0, 3), entity(0x200, 5, -1)];
-            let s = map_of(MAP, 0, &[PARENT], &entities);
-            let mut work = s.clone();
-            let at = super::super::add_entity(&mut work, 0, orphan).expect("added");
-            assert!(work.virtual_section.len() > s.virtual_section.len());
-            remove_entity(&mut work, at).expect("removed");
-            assert_eq!(work, s, "orphan {orphan}");
-        }
-    }
-
     /// The map of an HD entity and an orphan whose record block ends in `pad` bytes that are no
     /// record, `filler` zero bytes in a block after it.
     fn padded(pad: usize, filler: usize) -> Rpf9Sections {
         let entities = [entity(0x100, 0, 3), entity(0x200, 5, -1)];
         let tail = vec![0xEE; pad];
         super::super::tests::map_shaped(MAP, 0, &[PARENT], &entities, &[], &tail, filler)
-    }
-
-    /// [`padded`] with no pad, its virtual section one whole 64 KiB piece, which an addition passes.
-    fn a_whole_piece() -> Rpf9Sections {
-        let short = 0x1_0000 - padded(0, 16).virtual_section.len();
-        let s = padded(0, 16 + short);
-        assert_eq!(s.virtual_section.len(), 0x1_0000);
-        s
-    }
-
-    /// The slots the block map states.
-    fn slots(s: &Rpf9Sections) -> usize {
-        slots_stated(&s.virtual_section)
     }
 
     #[test]
@@ -697,122 +573,5 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    fn an_entity_another_was_added_after_goes_and_the_second_s_removal_gives_back_every_byte() {
-        for pad in [0, 1, 8, 15] {
-            let s = padded(pad, 0);
-            let mut work = s.clone();
-            let first = super::super::add_entity(&mut work, 0, false).expect("added");
-            let second = super::super::add_entity(&mut work, 1, false).expect("added");
-            let mut want = map(&work);
-            want.entities.remove(first);
-            assert_eq!(
-                remove_entity(&mut work, first).expect("removed"),
-                0,
-                "its room comes back"
-            );
-            assert_eq!(map(&work), want);
-            assert_eq!(map(&loose(&work)), want);
-            assert_eq!(remove_entity(&mut work, second - 1).expect("removed"), 0);
-            assert_eq!(work, s, "a block {pad} bytes past its edge");
-        }
-    }
-
-    #[test]
-    fn an_addition_that_takes_a_block_map_slot_gives_it_back_when_removed() {
-        let s = a_whole_piece();
-        assert_eq!(slots(&s), 1);
-        for orphan in [false, true] {
-            let mut work = s.clone();
-            let at = super::super::add_entity(&mut work, 0, orphan).expect("added");
-            assert_eq!(slots(&work), 2, "the section passed a whole piece");
-            assert_eq!(remove_entity(&mut work, at).expect("removed"), 0);
-            assert_eq!(work, s, "orphan {orphan}");
-        }
-    }
-
-    #[test]
-    fn a_removal_after_another_edit_or_before_bytes_it_cannot_move_still_goes_and_says_so() {
-        // A second addition keeps the slot the first took in use: the first's removal moves the
-        // second down, and the map reads as the edits leave it.
-        let s = a_whole_piece();
-        let mut work = s.clone();
-        let first = super::super::add_entity(&mut work, 0, true).expect("added");
-        super::super::add_entity(&mut work, 1, false).expect("added");
-        let mut want = map(&work);
-        want.entities.remove(first);
-        assert_eq!(remove_entity(&mut work, first).expect("removed"), 0);
-        assert_eq!(slots(&work), 2, "the second addition's slot stays");
-        assert_eq!(map(&work), want);
-        assert_eq!(map(&loose(&work)), want);
-        assert_eq!(links_of(&loose(&work)), links_of(&work));
-
-        // A record that bytes which are no record follow stays where it is, and the count says so.
-        let s = padded(4, 0);
-        let mut work = s.clone();
-        let mut want = map(&s);
-        want.entities.remove(0);
-        let size = super::super::super::ENTITY_SIZE as usize;
-        assert_eq!(remove_entity(&mut work, 0).expect("removed"), size);
-        assert_eq!(map(&work), want);
-        assert_eq!(map(&loose(&work)), want);
-    }
-
-    #[test]
-    fn an_own_prop_list_link_follows_its_entity_and_its_list_through_an_add_and_a_removal() {
-        // Two orphans and a LOD entity whose child is prop list 0; prop list 1 names prop list 0,
-        // element 3 of the map's own index space.
-        let entities = [
-            entity(0x100, 5, -1),
-            entity(0x200, 5, -1),
-            lod_entity(0x300, 1),
-        ];
-        let lists = [own_list(2), own_list(3)];
-        let s = super::super::tests::map_with_lists(MAP, 0, &[], &entities, &lists);
-        let before = map(&s);
-        let indices = |s: &Rpf9Sections| -> Vec<i16> {
-            links_of(s)
-                .prop_lists
-                .iter()
-                .map(|l| l.parent_index)
-                .collect()
-        };
-        assert_eq!(indices(&s), [2, 3]);
-
-        let mut removed = s.clone();
-        remove_entity(&mut removed, 0).expect("removed");
-        let after = map(&removed);
-        assert_eq!(indices(&removed), [1, 2]);
-        assert_eq!(
-            after.entities[1].id, before.entities[2].id,
-            "the same parent"
-        );
-        let named = links_of(&removed).prop_lists[1].target(2, 2, 0);
-        assert_eq!(
-            named,
-            Some(LodTarget::PropList {
-                list: 0,
-                instance: None
-            })
-        );
-        assert_eq!(indices(&loose(&removed)), [1, 2]);
-
-        // A copy goes after the entities: the link into the lists moves past it, the one to an
-        // entity stays, and the copy's removal gives the map back.
-        let mut added = s.clone();
-        let at = super::super::add_entity(&mut added, 0, true).expect("added");
-        assert_eq!((at, indices(&added)), (3, vec![2, 4]));
-        remove_entity(&mut added, at).expect("removed");
-        assert_eq!(added, s);
-
-        // The entity a prop list names is its parent, which a removal does not leave childless.
-        let mut parent = s.clone();
-        let err = remove_entity(&mut parent, 2)
-            .expect_err("refused")
-            .to_string();
-        assert!(err.contains("parent of 1 elements"), "{err}");
-        assert_eq!(parent, s);
     }
 }

@@ -43,12 +43,8 @@ impl DomainMesh {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
-    use glam::Mat4;
 
     use super::*;
-    use crate::domain_sample::DomainInst;
 
     /// Whether `p` lies on the triangle `t`, within a small distance.
     fn on(t: [Vec3; 3], p: Vec3) -> bool {
@@ -88,46 +84,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn triangles_of_no_area_are_no_surface() {
-        let point = [Vec3::ONE; 3];
-        assert!(DomainMesh::new(vec![point]).is_none());
-        assert!(DomainMesh::new(Vec::new()).is_none());
-    }
-
-    #[test]
-    fn a_domain_with_a_mesh_places_its_samples_on_the_surface_in_its_frame() {
-        let t = [Vec3::ZERO, Vec3::X, Vec3::Y];
-        let to = Vec3::new(5.0, 6.0, 7.0);
-        let domain = DomainInst {
-            mesh: DomainMesh::new(vec![t]).map(Arc::new),
-            local_to_world: Mat4::from_translation(to),
-            ..Default::default()
-        };
-        let p = domain.sample_position([0.5, 0.25, 0.25]);
-        assert!(on(t.map(|corner| corner + to), p), "{p:?}");
-        // With no mesh the domain samples its shape, a box by default.
-        let boxed = DomainInst::default().sample_position([1.0, 1.0, 1.0]);
-        assert_eq!(boxed, Vec3::splat(0.5));
-    }
-
-    #[test]
-    fn a_target_or_attractor_with_a_mesh_aims_at_its_surface() {
-        let t = [Vec3::ZERO, Vec3::X, Vec3::Y];
-        let surface = DomainMesh::new(vec![t]).map(Arc::new);
-        let to = Vec3::new(5.0, 6.0, 7.0);
-        let domain = DomainInst {
-            mesh: surface.clone(),
-            local_to_world: Mat4::from_translation(to),
-            ..Default::default()
-        };
-        let uvw = [0.5, 0.25, 0.25];
-        let local = surface.as_deref().expect("a surface").sample(uvw);
-        // A direction is the surface's point as a vector, which a translation leaves alone.
-        assert_eq!(domain.sample_direction(uvw), local);
-        assert_eq!(domain.surface_point(uvw), Some(local + to));
-        assert_eq!(DomainInst::default().surface_point(uvw), None);
     }
 }

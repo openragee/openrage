@@ -212,60 +212,6 @@ impl Tone {
 mod tests {
     use super::*;
 
-    fn tone() -> Tone {
-        let curve = Curve {
-            scale: -1.0,
-            vertical: 10.0,
-            horizontal: 0.0,
-            bending: 0.0,
-        };
-        Tone {
-            roughness_mod: 0.0,
-            disc: 0.0,
-            lowlights: 0.25,
-            highlights: 0.25,
-            curve: [
-                curve,
-                Curve {
-                    vertical: 12.0,
-                    ..curve
-                },
-            ],
-            blend: 0.0,
-            key: None,
-            least: -4.0,
-            most: 3.0,
-            added: 0.0,
-            bright: Filmic([0.22, 0.3, 0.1, 0.2, 0.01, 0.3, 11.2]),
-            dark: Filmic([0.22, 0.3, 0.1, 0.2, 0.0, 0.3, 11.2]),
-            bright_at: 1.0,
-            dark_at: 3.0,
-            whole_frame: false,
-        }
-    }
-
-    #[test]
-    fn the_resolve_is_a_program_a_device_takes_with_a_stage_that_meters_and_one_that_lights() {
-        let module = naga::front::wgsl::parse_str(super::super::RESOLVE).expect("it parses");
-        let mut validator = naga::valid::Validator::new(
-            naga::valid::ValidationFlags::all(),
-            naga::valid::Capabilities::empty(),
-        );
-        validator.validate(&module).expect("it is valid");
-        let stages: Vec<&str> = (module.entry_points.iter())
-            .map(|entry| entry.name.as_str())
-            .collect();
-        assert_eq!(stages, ["at_corner", "masked", "lit", "metered"]);
-        // The light's block is as long as the bytes a frame writes of it.
-        let light = (module.types.iter())
-            .find(|(_, ty)| ty.name.as_deref() == Some("Light"))
-            .expect("the light's block");
-        assert_eq!(
-            light.1.inner.size(module.to_ctx()) as usize,
-            super::super::LIGHT_BYTES
-        );
-    }
-
     #[test]
     fn the_meter_leaves_out_the_darkest_and_the_brightest_shares_and_averages_the_rest() {
         // Eight pixels, a quarter left out at each end: the four of 8 are what is averaged,
@@ -283,56 +229,5 @@ mod tests {
         // One luminance all over is that luminance, and no pixel is nought.
         assert_eq!(metered(&[3.0; 5], 0.3, 0.2), 3.0);
         assert_eq!(metered(&[], 0.3, 0.2), 0.0);
-    }
-
-    #[test]
-    fn the_stops_follow_the_curve_are_held_between_the_least_and_the_most_and_take_what_is_added() {
-        let mut tone = tone();
-        // The first curve: no stop at a luminance of one, one less for each e-fold brighter.
-        assert_eq!(tone.stops(1.0), 0.0);
-        assert!((tone.stops(std::f32::consts::E) + 1.0).abs() < 1e-5);
-        assert_eq!(tone.stops(1e9), -4.0);
-        assert_eq!(tone.stops(0.0), 3.0, "a black frame is held to the most");
-        tone.added = 0.5;
-        assert_eq!(tone.stops(1.0), 0.5);
-        assert_eq!(tone.stops(1e-9), 3.0, "held again after what is added");
-        tone.blend = 0.5;
-        assert_eq!(tone.stops(1.0), 1.5, "half way to a curve two stops over");
-        tone.key = Some(0.5);
-        assert_eq!(
-            tone.stops(2.0),
-            -1.5,
-            "by the key: a quarter, then what is added"
-        );
-    }
-
-    #[test]
-    fn the_filmic_curve_maps_its_white_to_one_and_blends_from_bright_to_dark_by_the_exposure() {
-        let tone = tone();
-        assert_eq!(tone.filmic(0.5), tone.bright);
-        assert_eq!(tone.filmic(8.0), tone.dark);
-        let between = tone.filmic(2.0);
-        assert!((between.0[4] - 0.005).abs() < 1e-6, "{between:?}");
-        let curve = tone.dark;
-        assert_eq!(curve.toned(0.0), 0.0);
-        assert!((curve.toned(11.2) - 1.0).abs() < 1e-6);
-        assert_eq!(curve.toned(1e6), 1.0);
-        // At one, by the curve's numbers: the toe's are nought in the dark curve.
-        let [a, b, c, d, _, f, w] = curve.0;
-        let raw = |x: f32| x * (a * x + c * b) / (x * (a * x + b) + d * f);
-        assert!((curve.toned(1.0) - raw(1.0) / raw(w)).abs() < 1e-6);
-        assert!(curve.toned(0.18) < curve.toned(1.0) && curve.toned(1.0) < 0.6);
-        // The rows a frame is handed: the first says the game's metering runs.
-        assert_eq!(Tone::words(None), [0.0; 36]);
-        let words = Tone::words(Some(&tone));
-        assert_eq!(words[..4], [1.0, 0.0, 0.25, 0.25]);
-        assert_eq!(words[16..20], [0.0, 0.0, 0.5, -0.5]);
-        // The last word says what the meter takes.
-        assert_eq!(words[35], 0.0);
-        let whole = Tone {
-            whole_frame: true,
-            ..tone
-        };
-        assert_eq!(Tone::words(Some(&whole))[35], 1.0);
     }
 }

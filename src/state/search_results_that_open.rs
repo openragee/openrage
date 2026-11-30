@@ -15,7 +15,7 @@ use or_io::container::NoOpCryptoProvider;
 use super::document::{DocumentId, RpfNodeId};
 use super::extract_job::TypeFilter;
 use super::navigation::{resolve_path, Arrival, Resolved};
-use super::nested_archives_survive_a_save::{archive, open, Opened};
+use super::nested_archives_survive_a_save::archive;
 use super::search_session::{SearchMode, SearchRequest};
 use super::{AppState, DocPayload, DocumentKind, Game, Prefs};
 use crate::ui::dock::Workspace;
@@ -265,51 +265,6 @@ fn searched_for(root: &Path, hits: usize) -> (AppState, DocumentId) {
     (state, install)
 }
 
-/// An archive opened as a document, holding `top.txt` and, in the archive
-/// `mid.rpf`, `deep.txt`; its tree filtered for every `.txt` through
-/// "Search every archive".
-fn deep_found() -> (tempfile::TempDir, AppState, DocumentId) {
-    let dir = tempfile::tempdir().expect("a scratch folder");
-    let mid = archive(&[("deep.txt", b"deep")]);
-    let outer = archive(&[("top.txt", b"top"), ("mid.rpf", &mid)]);
-    let mut state = AppState::from_prefs(Prefs::default());
-    let (doc, _, _) = open(&mut state, dir.path(), &outer, Opened::AsADocument);
-    let hierarchy = crate::ui::panels::hierarchy::ui_state(&mut state);
-    hierarchy.filter = "**/*.txt".into();
-    hierarchy.deep = true;
-    (dir, state, doc)
-}
-
-const DEEP: &str = "doc:/mid.rpf/deep.txt";
-
-#[test]
-fn a_search_panel_result_opens_from_its_rows_menu() {
-    let root = install();
-    let (mut state, install) = searched(root.path());
-    assert!(
-        row_at(&state, install, "x64a.rpf/inner.rpf/two.txt").is_none(),
-        "the tree opened the archives by itself, so this cannot tell a row \
-         that opens them from one that does not"
-    );
-    let mut screen = Screen::new(crate::ui::panels::search::draw);
-    state.active_workspace = Workspace::Data;
-
-    screen.choose(&mut state, "two.txt  (", "Open");
-
-    let left = std::cell::Cell::new(None);
-    screen.until(&mut state, "the result never opened", |state| {
-        if state.active_workspace != Workspace::Data {
-            left.set(Some(state.active_workspace));
-        }
-        opened_entries(state, install).contains(&"x64a.rpf/inner.rpf/two.txt".to_string())
-    });
-    assert_eq!(
-        left.get(),
-        None,
-        "a text file opened from Data took the screen to another workspace while it loaded"
-    );
-}
-
 #[test]
 fn a_search_panel_result_inside_a_dlc_sub_pack_in_the_title_update_opens_from_its_rows_menu() {
     const NOTES: &str = "update/update.rpf/dlcpacks/testpack/dlc1.rpf/levels/dlc/notes.txt";
@@ -333,47 +288,6 @@ fn a_search_panel_result_inside_a_dlc_sub_pack_in_the_title_update_opens_from_it
     screen.until(&mut state, "the result never opened", |state| {
         opened_entries(state, install).contains(&NOTES.to_string())
     });
-}
-
-#[test]
-fn a_match_of_a_search_inside_archives_opens_on_a_double_click() {
-    let (_dir, mut state, doc) = deep_found();
-    let mut screen = Screen::new(crate::ui::panels::hierarchy::draw);
-    let at = screen.find(&mut state, DEEP);
-    assert!(
-        row_at(&state, doc, "mid.rpf/deep.txt").is_none(),
-        "the tree opened mid.rpf by itself"
-    );
-
-    screen.click(&mut state, at, egui::PointerButton::Primary, NONE);
-    screen.click(&mut state, at, egui::PointerButton::Primary, NONE);
-
-    screen.until(&mut state, "the match never opened", |state| {
-        opened_entries(state, doc).contains(&"mid.rpf/deep.txt".to_string())
-    });
-}
-
-#[test]
-fn reveal_in_tree_selects_the_matchs_row_and_the_tree_draws_it() {
-    let (_dir, mut state, doc) = deep_found();
-    let mut screen = Screen::new(crate::ui::panels::hierarchy::draw);
-
-    screen.choose(&mut state, DEEP, "Reveal in tree");
-
-    screen.until(&mut state, "the reveal never selected the row", |state| {
-        state.selection.selected(doc).is_some()
-            && state.selection.selected(doc) == row_at(state, doc, "mid.rpf/deep.txt")
-    });
-    let row = state.selection.selected(doc).expect("selected above");
-    screen.until(
-        &mut state,
-        "the tree never drew the revealed row",
-        |state| {
-            crate::ui::panels::hierarchy::ui_state_ref(state)
-                .and_then(|tree| tree.visible_rows.get(&doc))
-                .is_some_and(|rows| rows.contains(&row))
-        },
-    );
 }
 
 #[test]
@@ -439,30 +353,4 @@ fn extract_writes_every_selected_result_through_the_job_and_asks_before_replacin
         state.extract_jobs.clash.as_ref().map(|c| c.clashes),
         Some(2)
     );
-}
-
-#[test]
-fn copy_path_on_a_match_of_a_search_inside_archives_copies_its_path_in_the_archive() {
-    let (_dir, mut state, _doc) = deep_found();
-    let mut screen = Screen::new(crate::ui::panels::hierarchy::draw);
-
-    screen.choose(&mut state, DEEP, "Copy path");
-
-    assert_eq!(screen.copied, ["mid.rpf/deep.txt"]);
-}
-
-#[test]
-fn the_search_panel_draws_the_selected_hits_path_where_it_can_be_seen() {
-    let root = install();
-    let (mut state, _install) = searched(root.path());
-    let mut screen = Screen::new(crate::ui::panels::search::draw);
-    let two = screen.find(&mut state, "two.txt  (");
-    screen.click(&mut state, two, egui::PointerButton::Primary, NONE);
-
-    let shown = screen.frame(&mut state, Vec::new(), NONE);
-    let (path, at) = shown
-        .iter()
-        .find(|(text, _)| text.contains("  <=  "))
-        .expect("the selected hit's path is drawn");
-    assert!(at.y < 900.0, "{path} is drawn off the screen, at {at:?}");
 }

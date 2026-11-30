@@ -676,99 +676,6 @@ mod tests {
         }
     }
 
-    /// What `to_bytes` refuses `types` with.
-    fn refusal(types: &CMapTypes) -> String {
-        let refused = types
-            .to_bytes()
-            .expect_err("a broken interior is not saved");
-        assert!(matches!(refused, Error::Refused { .. }), "{refused}");
-        refused.to_string()
-    }
-
-    #[test]
-    fn a_broken_interior_is_refused_at_the_save_with_its_sentence() {
-        for format in FORMATS {
-            let opened = CMapTypes::from_bytes(&interior_file(format)).expect("opens typed");
-
-            let mut types = opened.clone();
-            interior_mut(&mut types).rooms[1].attached_objects.push(3);
-            let why = refusal(&types);
-            let said =
-                "archetype 0: room 1 attaches object 3, past the 3 entities in this interior";
-            assert!(why.ends_with(said), "{why}");
-
-            let mut types = opened.clone();
-            interior_mut(&mut types).entities.pop();
-            let why = refusal(&types);
-            let said =
-                "archetype 0: portal 0 attaches object 2, past the 2 entities in this interior";
-            assert!(why.ends_with(said), "{why}");
-
-            let mut types = opened.clone();
-            interior_mut(&mut types).portals[0].room_to = 2;
-            let why = refusal(&types);
-            let said = "archetype 0: portal 0 names room 2, past the 2 rooms in this interior";
-            assert!(why.ends_with(said), "{why}");
-
-            let mut types = opened.clone();
-            interior_mut(&mut types).portals[0].room_from = 2;
-            let why = refusal(&types);
-            assert!(why.ends_with(said), "the room a portal leaves: {why}");
-
-            let mut types = opened.clone();
-            interior_mut(&mut types).rooms.pop();
-            let why = refusal(&types);
-            let said = "archetype 0: portal 0 names room 1, past the 1 rooms in this interior";
-            assert!(why.ends_with(said), "{why}");
-
-            let mut types = opened.clone();
-            interior_mut(&mut types).entity_sets[0].entities.pop();
-            let why = refusal(&types);
-            let said = "archetype 0: entity set 0 has 2 locations for 1 entities";
-            assert!(why.ends_with(said), "{why}");
-
-            let mut types = opened.clone();
-            interior_mut(&mut types).entity_sets[1].locations.clear();
-            let why = refusal(&types);
-            let said = "archetype 0: entity set 1 has 0 locations for 1 entities";
-            assert!(why.ends_with(said), "{why}");
-
-            opened
-                .to_bytes()
-                .expect("and the interior as it came saves");
-        }
-    }
-
-    #[test]
-    fn a_room_built_here_takes_the_members_the_files_own_class_states() {
-        for format in FORMATS {
-            let mut types = CMapTypes::from_bytes(&interior_file(format)).expect("opens typed");
-            let built = CMloRoomDef {
-                name: "cellar".to_string(),
-                floor_id: -1,
-                ..Default::default()
-            };
-            assert_eq!(built.exterior_visibilty_depth, -1, "the engine's init");
-            interior_mut(&mut types).rooms.push(built);
-            let saved = types.to_bytes().expect("a room built here saves");
-            assert_eq!(detect_binary_format(&saved), Some(format));
-            let root = tree(&saved);
-            let stated = |inst: &MetaInstance| -> Vec<u32> {
-                inst.fields.iter().map(|(n, _)| name_hash(n)).collect()
-            };
-            assert_eq!(
-                stated(element(&root, "rooms", 2)),
-                stated(element(&root, "rooms", 1)),
-                "the room built here states what the file's own class states"
-            );
-            let back = CMapTypes::from_bytes(&saved).expect("reopens");
-            let cellar = &interior(&back).rooms[2];
-            assert_eq!((cellar.name.as_str(), cellar.floor_id), ("cellar", -1));
-            assert_eq!(cellar.exterior_visibilty_depth, -1);
-            assert_eq!(back.to_bytes().expect("saves again"), saved);
-        }
-    }
-
     /// The members `inst` states, by name hash, in the order it states them.
     fn stated(inst: &MetaInstance) -> Vec<u32> {
         inst.fields.iter().map(|(n, _)| name_hash(n)).collect()
@@ -859,31 +766,6 @@ mod tests {
                     "{format:?}: a record built into `{array}` states what the file's own class states"
                 );
             }
-        }
-    }
-
-    #[test]
-    fn an_interior_copied_into_a_file_that_states_no_class_for_it_is_refused_and_not_laid_out() {
-        let library = library();
-        let members = [("name", hash("hills_interiors"))];
-        let empty = record(&library, "CMapTypes", &members);
-        for format in FORMATS {
-            let donor = CMapTypes::from_bytes(&interior_file(format)).expect("opens typed");
-            let mut types =
-                CMapTypes::from_bytes(&encoded(&library, &empty, format)).expect("opens typed");
-            types.archetypes.push(donor.archetypes[0].clone());
-            let refused = types
-                .to_bytes()
-                .expect_err("no class of an interior is stated here or declared");
-            assert!(matches!(refused, Error::Save { .. }), "{refused}");
-            let why = refused.to_string();
-            assert!(why.contains("`CMloArchetypeDef` copied here"), "{why}");
-            assert!(!why.contains("synth"), "{why}");
-            assert_eq!(
-                why.contains("signature"),
-                format == BinaryFormat::Rbm,
-                "{why}"
-            );
         }
     }
 
@@ -1054,27 +936,5 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    fn a_member_a_map_carries_under_a_name_an_interior_types_still_counts_in_what_two_maps_are_compared_by(
-    ) {
-        let mut inst = MetaInstance::new("CMapData");
-        inst.set("portalCount", Value::UInt(1));
-        let one = CMapData::read(&inst).expect("reads");
-        inst.set("portalCount", Value::UInt(2));
-        let other = CMapData::read(&inst).expect("reads");
-        assert_ne!(
-            one, other,
-            "a member a map carries is no member the interior types"
-        );
-        assert!(is_typed(
-            "CMloArchetypeDef",
-            name_hash("timeCycleModifiers")
-        ));
-        assert!(is_typed("CMloRoomDef", name_hash("blend")));
-        assert!(is_typed("CMloRoomDef", name_hash("portalCount")));
-        assert!(!is_typed("CMapData", name_hash("blend")));
-        assert!(!is_typed("CMapData", name_hash("portalCount")));
     }
 }

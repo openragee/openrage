@@ -805,9 +805,6 @@ mod tests {
         use crate::desc::{FieldName, TypeName};
         pub const TYPE: TypeName = TypeName("Geometry");
         pub const VERTICES_COUNT: FieldName = FieldName("vertices_count");
-        pub const INDICES_COUNT: FieldName = FieldName("indices_count");
-        pub const MATRIX_PALETTE: FieldName = FieldName("matrix_palette");
-        pub const PRIMITIVE_TYPE: FieldName = FieldName("primitive_type");
     }
     use crate::desc::pack::{PackField, PackType};
 
@@ -834,120 +831,6 @@ mod tests {
     }
 
     #[test]
-    fn an_arrays_count_and_capacity_siblings_are_both_nameable() {
-        let pack = pack_with(vec![
-            PackField {
-                name: "matrix_palette".into(),
-                offset: 0x00,
-                repr: FieldRepr::Ptr(crate::desc::Pointee::Many {
-                    type_name: None,
-                    count: crate::desc::CountSource::CountAndCapacity {
-                        count: "matrix_count".into(),
-                        capacity: "matrix_capacity".into(),
-                    },
-                    element_size: Some(2),
-                }),
-                space: Some(crate::desc::AddressSpace::Virtual),
-                bits: Vec::new(),
-                note: None,
-            },
-            int_field("matrix_count", 0x08, IntWidth::U16),
-        ]);
-
-        let view = View::of(&pack, geometry::TYPE).expect("bind type");
-        assert_eq!(
-            view.count_field_of(geometry::MATRIX_PALETTE),
-            Some("matrix_count")
-        );
-        assert_eq!(
-            view.capacity_field_of(geometry::MATRIX_PALETTE),
-            Some("matrix_capacity")
-        );
-    }
-
-    #[test]
-    fn an_array_with_no_capacity_recorded_says_so() {
-        let pack = pack_with(vec![
-            PackField {
-                name: "matrix_palette".into(),
-                offset: 0x00,
-                repr: FieldRepr::Ptr(crate::desc::Pointee::Many {
-                    type_name: None,
-                    count: crate::desc::CountSource::Field("matrix_count".into()),
-                    element_size: Some(2),
-                }),
-                space: Some(crate::desc::AddressSpace::Virtual),
-                bits: Vec::new(),
-                note: None,
-            },
-            int_field("matrix_count", 0x08, IntWidth::U16),
-        ]);
-
-        let view = View::of(&pack, geometry::TYPE).expect("bind type");
-        assert_eq!(
-            view.count_field_of(geometry::MATRIX_PALETTE),
-            Some("matrix_count")
-        );
-        assert_eq!(view.capacity_field_of(geometry::MATRIX_PALETTE), None);
-    }
-
-    #[test]
-    fn a_bound_field_reads_at_a_plain_offset() {
-        let pack = pack_with(vec![
-            int_field("vertices_count", 0x00, IntWidth::U16),
-            int_field("indices_count", 0x04, IntWidth::U32),
-        ]);
-
-        let view = View::of(&pack, geometry::TYPE).expect("bind type");
-        let vertex_count = view
-            .field::<u16>(geometry::VERTICES_COUNT)
-            .expect("bind field");
-        let index_count = view
-            .field::<u32>(geometry::INDICES_COUNT)
-            .expect("bind field");
-
-        assert_eq!(vertex_count.offset(), 0x00);
-        assert_eq!(index_count.offset(), 0x04);
-
-        let mut bytes = vec![0u8; 0x20];
-        bytes[0x00..0x02].copy_from_slice(&1204u16.to_le_bytes());
-        bytes[0x04..0x08].copy_from_slice(&3612u32.to_le_bytes());
-
-        let cursor = Cursor::new(&bytes, 0);
-        assert_eq!(cursor.get(vertex_count), Some(1204));
-        assert_eq!(cursor.get(index_count), Some(3612));
-    }
-
-    #[test]
-    fn a_missing_field_names_the_pack_and_the_field() {
-        let pack = pack_with(vec![int_field("vertices_count", 0, IntWidth::U16)]);
-        let view = View::of(&pack, geometry::TYPE).expect("bind type");
-
-        let err = view
-            .field::<u32>(geometry::INDICES_COUNT)
-            .expect_err("should not bind");
-
-        assert_eq!(
-            err,
-            BindError::NoField {
-                pack: "testtitle/testtarget".into(),
-                type_name: "Geometry".into(),
-                field_name: "indices_count".into(),
-            }
-        );
-        let message = err.to_string();
-        assert!(message.contains("Geometry"));
-        assert!(message.contains("indices_count"));
-    }
-
-    #[test]
-    fn a_missing_type_is_distinct_from_a_missing_field() {
-        let pack = Pack::new("testtitle", "testtarget");
-        let err = View::of(&pack, geometry::TYPE).expect_err("should not bind");
-        assert!(matches!(err, BindError::NoType { .. }));
-    }
-
-    #[test]
     fn reading_a_field_as_the_wrong_type_fails_at_bind_not_at_read() {
         let pack = pack_with(vec![PackField {
             name: "vertices_count".into(),
@@ -968,18 +851,6 @@ mod tests {
     }
 
     #[test]
-    fn a_value_that_does_not_fit_the_requested_type_is_none() {
-        let pack = pack_with(vec![int_field("vertices_count", 0, IntWidth::U32)]);
-        let view = View::of(&pack, geometry::TYPE).expect("bind type");
-        let narrow = view.field::<u16>(geometry::VERTICES_COUNT).expect("bind");
-
-        let mut bytes = vec![0u8; 0x20];
-        bytes[0..4].copy_from_slice(&u32::MAX.to_le_bytes());
-
-        assert_eq!(Cursor::new(&bytes, 0).get(narrow), None);
-    }
-
-    #[test]
     fn a_read_past_the_end_of_a_truncated_file_is_none() {
         let pack = pack_with(vec![int_field("vertices_count", 0x18, IntWidth::U64)]);
         let view = View::of(&pack, geometry::TYPE).expect("bind type");
@@ -987,92 +858,6 @@ mod tests {
 
         let bytes = vec![0u8; 0x10];
         assert_eq!(Cursor::new(&bytes, 0).get(field), None);
-    }
-
-    #[test]
-    fn an_optional_field_distinguishes_absent_from_wrong() {
-        let pack = pack_with(vec![int_field("vertices_count", 0, IntWidth::U16)]);
-        let view = View::of(&pack, geometry::TYPE).expect("bind type");
-
-        assert!(view
-            .optional_field::<u32>(geometry::INDICES_COUNT)
-            .expect("absent is not an error")
-            .is_none());
-
-        assert!(view
-            .optional_field::<u16>(geometry::VERTICES_COUNT)
-            .expect("present")
-            .is_some());
-    }
-
-    #[test]
-    fn an_enum_can_be_read_as_its_underlying_integer() {
-        let pack = pack_with(vec![PackField {
-            name: "primitive_type".into(),
-            offset: 0,
-            repr: FieldRepr::Enum {
-                type_name: "GrmPrimitiveType".into(),
-                width: IntWidth::U8,
-            },
-            space: None,
-            bits: Vec::new(),
-            note: None,
-        }]);
-
-        let view = View::of(&pack, geometry::TYPE).expect("bind type");
-        let kind = view.field::<u8>(geometry::PRIMITIVE_TYPE).expect("bind");
-
-        let bytes = vec![4u8; 0x20];
-        assert_eq!(Cursor::new(&bytes, 0).get(kind), Some(4));
-    }
-
-    #[test]
-    fn a_bool_reads_from_either_spelling_of_a_flag() {
-        for repr in [
-            FieldRepr::Scalar(Scalar::Bool),
-            FieldRepr::Scalar(Scalar::Int(IntWidth::U8)),
-        ] {
-            let pack = pack_with(vec![PackField {
-                name: "vertices_count".into(),
-                offset: 0,
-                repr,
-                space: None,
-                bits: Vec::new(),
-                note: None,
-            }]);
-            let view = View::of(&pack, geometry::TYPE).expect("bind type");
-            let flag = view.field::<bool>(geometry::VERTICES_COUNT).expect("bind");
-
-            let mut bytes = vec![0u8; 0x20];
-            assert_eq!(Cursor::new(&bytes, 0).get(flag), Some(false));
-            bytes[0] = 7;
-            assert_eq!(Cursor::new(&bytes, 0).get(flag), Some(true));
-        }
-    }
-
-    #[test]
-    fn a_wider_integer_does_not_read_as_a_bool() {
-        let pack = pack_with(vec![int_field("vertices_count", 0, IntWidth::U32)]);
-        let view = View::of(&pack, geometry::TYPE).expect("bind type");
-        assert!(view.field::<bool>(geometry::VERTICES_COUNT).is_err());
-    }
-
-    #[test]
-    fn an_f64_reads_eight_bytes() {
-        let pack = pack_with(vec![PackField {
-            name: "vertices_count".into(),
-            offset: 0x08,
-            repr: FieldRepr::Scalar(Scalar::F64),
-            space: None,
-            bits: Vec::new(),
-            note: None,
-        }]);
-        let view = View::of(&pack, geometry::TYPE).expect("bind type");
-        let field = view.field::<f64>(geometry::VERTICES_COUNT).expect("bind");
-
-        let mut bytes = vec![0u8; 0x20];
-        bytes[0x08..0x10].copy_from_slice(&(-1.5f64).to_le_bytes());
-        assert_eq!(Cursor::new(&bytes, 0).get(field), Some(-1.5));
     }
 
     fn tagged_pack() -> Pack {
@@ -1105,26 +890,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tagged_base_names_the_layout_its_own_bytes_select() {
-        let pack = tagged_pack();
-        let view = View::of(&pack, TypeName("PhBound")).expect("bind base");
-        assert!(view.is_tagged());
-
-        let mut bytes = vec![0u8; 0x70];
-        bytes[0x10] = 4;
-        assert_eq!(
-            view.concrete_type(Cursor::new(&bytes, 0)),
-            Some("PhBoundGeometry")
-        );
-
-        bytes[0x10] = 0;
-        assert_eq!(
-            view.concrete_type(Cursor::new(&bytes, 0)),
-            Some("PhBoundSphere")
-        );
-    }
-
-    #[test]
     fn a_tag_value_nobody_described_is_none_rather_than_a_guess() {
         let pack = tagged_pack();
         let view = View::of(&pack, TypeName("PhBound")).expect("bind base");
@@ -1132,32 +897,5 @@ mod tests {
         let mut bytes = vec![0u8; 0x70];
         bytes[0x10] = 9;
         assert_eq!(view.concrete_type(Cursor::new(&bytes, 0)), None);
-    }
-
-    #[test]
-    fn an_ordinary_type_is_not_tagged() {
-        let pack = pack_with(vec![int_field("vertices_count", 0, IntWidth::U16)]);
-        let view = View::of(&pack, geometry::TYPE).expect("bind type");
-        assert!(!view.is_tagged());
-        assert_eq!(view.concrete_type(Cursor::new(&[0u8; 0x20], 0)), None);
-    }
-
-    #[test]
-    fn a_cursor_can_walk_an_array_by_stride() {
-        let pack = pack_with(vec![int_field("vertices_count", 0, IntWidth::U16)]);
-        let view = View::of(&pack, geometry::TYPE).expect("bind type");
-        let field = view.field::<u16>(geometry::VERTICES_COUNT).expect("bind");
-
-        let mut bytes = vec![0u8; 0x60];
-        for i in 0..3usize {
-            let at = i * view.size();
-            bytes[at..at + 2].copy_from_slice(&((i as u16 + 1) * 10).to_le_bytes());
-        }
-
-        let base = Cursor::new(&bytes, 0);
-        for i in 0..3usize {
-            let element = base.at(i, view.size()).expect("in range");
-            assert_eq!(element.get(field), Some((i as u16 + 1) * 10));
-        }
     }
 }

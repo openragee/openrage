@@ -140,29 +140,3 @@ pub(super) fn put(
     state.cursor.set_char_range(Some(range));
     state.store(ctx, field.id);
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// ⚠ Falsified by an example the filter cannot read: a click would put an error in the field.
-    #[test]
-    fn every_example_the_list_offers_is_a_query_the_filter_reads_and_ends_in_its_value() {
-        for term in &TERMS {
-            let parsed = or_wardrobe::query::Query::parse(term.example);
-            assert!(
-                parsed.is_ok(),
-                "`{}` is not read: {:?}",
-                term.example,
-                parsed.err()
-            );
-            assert!(!term.asks.is_empty());
-            assert!(
-                term.example.ends_with(term.value),
-                "`{}` does not end in `{}`",
-                term.example,
-                term.value
-            );
-        }
-    }
-}

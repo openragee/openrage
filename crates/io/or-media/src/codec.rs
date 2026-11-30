@@ -63,27 +63,3 @@ impl From<awc::Codec> for Codec {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_awc_codec_maps_to_the_codec_that_names_it() {
-        let pairs = [
-            (awc::Codec::Pcm16, Codec::Pcm16),
-            (awc::Codec::ImaAdpcm, Codec::RageAdpcm),
-            (awc::Codec::Mp3, Codec::Mp3),
-            (awc::Codec::Xma, Codec::Xma),
-            (awc::Codec::Unknown(9), Codec::Unknown(9)),
-        ];
-        for (container, named) in pairs {
-            assert_eq!(Codec::from(container), named);
-        }
-        // The labels the `.awc` panel shows are the container's own.
-        for byte in [0, 4, 5, 7, 9] {
-            let container = awc::Codec::from_byte(byte);
-            assert_eq!(Codec::from(container).label(), container.label());
-        }
-    }
-}

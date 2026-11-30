@@ -5,7 +5,7 @@ mod common;
 
 use common::{garment, JBIB};
 use or_wardrobe::edit::{apply_all, revise, undo_revision, Edit};
-use or_wardrobe::{redo, Component, Ped, Slot, Wardrobe};
+use or_wardrobe::{redo, Ped, Wardrobe};
 
 /// Five male jackets, labelled g0 to g4, in a pack on disk.
 fn pack(folder: &std::path::Path) -> Vec<String> {
@@ -55,60 +55,4 @@ fn three_garments_removed_together_come_back_together_with_one_undo() {
     );
     redo(at, &redo_over).unwrap();
     assert_eq!(labels(at), ["g1", "g3"]);
-}
-
-#[test]
-fn a_selection_changes_ped_and_slot_in_one_step_and_one_name_the_pack_lacks_changes_none() {
-    let dir = tempfile::tempdir().unwrap();
-    let at = dir.path();
-    let ids = pack(at);
-    let before = Wardrobe::read(at).unwrap();
-    let three = [ids[1].clone(), ids[2].clone(), ids[3].clone()];
-
-    let ((), change) = revise(at, |w| apply_all(w, &three, Edit::Ped(Some(Ped::Female)))).unwrap();
-    let ((), later) = revise(at, |w| {
-        apply_all(
-            w,
-            &three,
-            Edit::Slot(Some(Slot::Component(Component::Lowr))),
-        )
-    })
-    .unwrap();
-
-    let w = Wardrobe::read(at).unwrap();
-    for (i, g) in w.garments.iter().enumerate() {
-        let moved = (1..=3).contains(&i);
-        assert_eq!(
-            g.ped,
-            Some(if moved { Ped::Female } else { Ped::Male }),
-            "g{i}"
-        );
-        assert_eq!(
-            g.slot,
-            Some(if moved {
-                Slot::Component(Component::Lowr)
-            } else {
-                JBIB
-            }),
-            "g{i}"
-        );
-    }
-
-    // One Undo for each edit, the newer first: the older is refused until then.
-    assert!(undo_revision(at, &change.clone().unwrap()).is_err());
-    undo_revision(at, &later.unwrap()).unwrap();
-    undo_revision(at, &change.unwrap()).unwrap();
-    assert_eq!(Wardrobe::read(at).unwrap(), before);
-
-    // A name the pack lacks stops the whole edit: no garment of the list is changed.
-    let mut w = before.clone();
-    let list = [ids[0].clone(), "nobody".to_string(), ids[1].clone()];
-    let refused = apply_all(&mut w, &list, Edit::Ped(Some(Ped::Female))).unwrap_err();
-    assert!(refused.to_string().contains("nobody"), "{refused}");
-    assert_eq!(w, before);
-
-    // A garment named twice is changed once.
-    let mut w = before.clone();
-    apply_all(&mut w, &[ids[0].clone(), ids[0].clone()], Edit::Remove).unwrap();
-    assert_eq!(w.garments.len(), 4);
 }

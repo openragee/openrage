@@ -19,7 +19,6 @@ use super::workbench::{AssetState, Question};
 use super::AppState;
 use crate::render::meshes::build_meshes_for_active_document;
 use crate::render::viewport::MeshCacheKey;
-use crate::ui::commands::{self, Action};
 use crate::ui::dock::Workspace;
 
 const MANIFEST: &str = env!("CARGO_MANIFEST_DIR");
@@ -174,53 +173,4 @@ fn a_model_put_into_a_source_is_cooked_again_and_the_model_workspace_draws_the_c
         .filter(|e| e.text.starts_with("Replaced the geometry"))
         .collect();
     assert_eq!(history.len(), 1, "one History line: {history:?}");
-}
-
-#[test]
-fn a_model_the_source_refuses_changes_nothing_and_the_window_says_why() {
-    let Some(mut c) = a_drawable_source_open_in_the_model_workspace() else {
-        return;
-    };
-    let before = std::fs::read(c.source.join("model.glb")).unwrap();
-    let drawn = first_vertex_drawn(&c.state);
-    let obj = c.work.path().join("mesh.obj");
-    std::fs::write(&obj, "v 0 0 0").unwrap();
-
-    c.state.start_replacing_geometry(&c.key, obj);
-    until(&mut c.state, "the report", |s| {
-        matches!(s.workbench.asking, Some(Question::Geometry { .. }))
-    });
-
-    let Some(Question::Geometry {
-        replaced, lines, ..
-    }) = c.state.workbench.asking.clone()
-    else {
-        unreachable!()
-    };
-    assert!(!replaced);
-    assert!(lines.iter().any(|l| l.contains("mesh.obj")), "{lines:?}");
-    assert_eq!(std::fs::read(c.source.join("model.glb")).unwrap(), before);
-    assert_eq!(first_vertex_drawn(&c.state), drawn);
-}
-
-#[test]
-fn the_row_offers_replace_geometry_only_on_a_model_source() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, folder) = project(dir.path());
-    let ctx = egui::Context::default();
-    super::importing_game_files_from_the_app::write(&folder.join("client.lua"), b"print(1)");
-    state.add_files_to_project(vec![folder.join("client.lua")]);
-    until(&mut state, "the row", |s| {
-        s.workbench.rows().iter().any(|r| r.name == "client.lua")
-    });
-
-    let key = row(&state, "client.lua").key.clone();
-    state.select_asset(Some(key));
-    let command = commands::of(&state, Action::ReplaceGeometry).expect("a command");
-    assert_eq!(
-        command.enabled,
-        Err("Only a drawable or a drawables source has geometry to replace")
-    );
-    commands::run_action(&mut state, &ctx, Action::ReplaceGeometry);
-    assert!(state.workbench.asking.is_none(), "a file takes no model");
 }

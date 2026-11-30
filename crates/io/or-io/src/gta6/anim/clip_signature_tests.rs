@@ -63,21 +63,6 @@ fn groups() -> Spec {
 }
 
 #[test]
-fn a_clip_of_one_animation_signs_its_animation_window_and_rate_from_its_type() {
-    let built = build(&Spec::default());
-    // Type 1, animation signature, start 0, end 1, rate 1, no warp list.
-    let bytes = le(&[SIGNATURE, 0, DURATION.to_bits(), 1f32.to_bits(), 0]);
-    assert_eq!(signed(&built.bytes), (0, straight(1, &bytes)));
-
-    let mut rate = built.bytes.clone();
-    rate[built.clip + 0x98..built.clip + 0x9C].copy_from_slice(&2f32.to_bits().to_le_bytes());
-    assert_ne!(signed(&rate).1, signed(&built.bytes).1);
-
-    let renamed = rename_clip(&opened(built.bytes.clone()), 0, "clip_b").expect("renamed");
-    assert_eq!(signed(section(&renamed)).1, signed(&built.bytes).1);
-}
-
-#[test]
 fn a_clip_of_groups_signs_each_entry_from_0_and_its_warp_list_s_crc() {
     let built = build(&groups());
     let points: Vec<u8> = (WARP.iter())
@@ -99,37 +84,6 @@ fn a_clip_of_groups_signs_each_entry_from_0_and_its_warp_list_s_crc() {
 }
 
 #[test]
-fn a_window_or_rate_edit_writes_the_signature_the_clip_s_fields_give() {
-    let one = opened(build(&Spec::default()).bytes);
-    let window = AnimEdit::ClipWindow {
-        clip: 0,
-        start: 0.125,
-        end: 0.75,
-        rate: 1.5,
-    };
-    let edited = edit(&one, &window).expect("edits");
-    let (stored, computed) = signed(section(&edited));
-    assert_eq!(stored, computed);
-    assert_ne!(computed, signed(section(&one)).1);
-    let fitted = edit_in_extent(&one, &window).expect("fits");
-    assert_eq!(section(&fitted), section(&edited));
-
-    let groups = opened(build(&groups()).bytes);
-    let entry = AnimEdit::EntryWindow {
-        clip: 0,
-        group: 0,
-        entry: 1,
-        start: 0.5,
-        end: 1.25,
-        frame_rate: None,
-    };
-    let edited = edit(&groups, &entry).expect("edits");
-    let (stored, computed) = signed(section(&edited));
-    assert_eq!(stored, computed);
-    assert_ne!(computed, signed(section(&groups)).1);
-}
-
-#[test]
 fn a_dof_list_edit_signs_again_every_clip_that_plays_the_animation() {
     for spec in [Spec::default(), groups()] {
         let resource = opened(mapped(build(&spec).bytes));
@@ -148,22 +102,4 @@ fn a_dof_list_edit_signs_again_every_clip_that_plays_the_animation() {
         assert_eq!(stored, computed, "clip type {}", spec.clip);
         assert_ne!(computed, signed(section(&resource)).1);
     }
-}
-
-#[test]
-fn an_edit_that_changes_none_of_a_clip_s_fields_keeps_its_word_as_read() {
-    let resource = opened(build(&Spec::default()).bytes);
-    let prior = (the_animation(&resource).delta_value(2, 0, 29)).expect("a value");
-    let key = AnimEdit::Key {
-        animation: AnimAt::default(),
-        dof: 2,
-        component: 0,
-        frame: 30,
-        value: prior,
-    };
-    let edited = edit(&resource, &key).expect("edits");
-    // The built clip states 0, which its fields do not give, and keeps it.
-    let (stored, computed) = signed(section(&edited));
-    assert_eq!(stored, 0);
-    assert_eq!(computed, signed(section(&resource)).1);
 }

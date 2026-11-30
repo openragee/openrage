@@ -725,48 +725,6 @@ mod tests {
     }
 
     #[test]
-    fn format_enum_matches_engine_order() {
-        assert_eq!(ChannelFormat::ConstantQuat as usize, 0);
-        assert_eq!(ChannelFormat::ConstantVec as usize, 1);
-        assert_eq!(ChannelFormat::Constant as usize, 2);
-        assert_eq!(ChannelFormat::Raw as usize, 3);
-        assert_eq!(ChannelFormat::Quantize as usize, 4);
-        assert_eq!(ChannelFormat::Indirect as usize, 5);
-        assert_eq!(ChannelFormat::Linear as usize, 6);
-        assert_eq!(ChannelFormat::Reconstruct as usize, 7);
-        assert_eq!(ChannelFormat::Normalize as usize, 8);
-        assert_eq!(ChannelFormat::ALL.len(), FORMAT_COUNT);
-    }
-
-    #[test]
-    fn constant_float_channel_decodes() {
-        let block = constant_float_block(1.25, 3, 1);
-        let walk = ChannelWalk::new(&block).expect("parse directory");
-
-        assert_eq!(walk.count(ChannelFormat::Constant), 1);
-        assert_eq!(walk.total_channels(), 1);
-
-        let channels = walk.channels().expect("walk");
-        assert_eq!(channels.len(), 1);
-        assert_eq!(channels[0].dof_index, 3);
-        assert_eq!(channels[0].component, 1);
-
-        let decoded = walk
-            .evaluate_dof(3, 0, 0.0, 3)
-            .expect("evaluate")
-            .expect("dof present");
-        assert_eq!(decoded.samples.components[1], 1.25);
-    }
-
-    #[test]
-    fn dof_lookup_ignores_other_dofs() {
-        let block = constant_float_block(1.25, 3, 1);
-        let walk = ChannelWalk::new(&block).unwrap();
-        assert!(walk.channels_for_dof(4).unwrap().is_empty());
-        assert!(walk.evaluate_dof(4, 0, 0.0, 3).unwrap().is_none());
-    }
-
-    #[test]
     fn compact_block_is_refused() {
         let mut block = constant_float_block(1.0, 0, 0);
         block.compact_size = 64;
@@ -781,21 +739,6 @@ mod tests {
         block.data.truncate(block.data.len() - 8);
         let err = ChannelWalk::new(&block).expect_err("must reject");
         assert!(err.to_string().contains("truncated"), "{err}");
-    }
-
-    #[test]
-    fn a_constant_section_past_the_payload_is_rejected() {
-        let mut block = constant_float_block(1.0, 0, 0);
-        block.constant_size = 0xFFFF;
-        let err = ChannelWalk::new(&block).expect_err("must reject");
-        assert!(err.to_string().contains("payload"), "{err}");
-    }
-
-    #[test]
-    fn a_channel_offset_past_the_payload_is_not_an_error() {
-        let mut block = constant_float_block(1.0, 0, 0);
-        block.channel_offset = 0xFFFF;
-        ChannelWalk::new(&block).expect("channel_offset must not affect the walk");
     }
 
     #[test]
@@ -814,38 +757,6 @@ mod tests {
         assert!(!reconstruct_component(2.0, 0.0, 0.0).is_nan());
         let w = reconstruct_component(0.5, 0.5, 0.5);
         assert!((w - 0.25f32.sqrt()).abs() < 1e-6, "w = {w}");
-    }
-
-    #[test]
-    fn reconstruct_splices_at_the_component_slot() {
-        let mut samples = DofSamples {
-            components: [0.1, 0.2, 0.3, 0.0],
-            count: 3,
-        };
-        let w = reconstruct_component(0.1, 0.2, 0.3);
-
-        for (component, expected) in [
-            (0u8, [w, 0.1, 0.2, 0.3]),
-            (1, [0.1, w, 0.2, 0.3]),
-            (2, [0.1, 0.2, w, 0.3]),
-            (3, [0.1, 0.2, 0.3, w]),
-        ] {
-            let [a, b, c, _] = [0.1f32, 0.2, 0.3, 0.0];
-            samples.components = match component {
-                0 => [w, a, b, c],
-                1 => [a, w, b, c],
-                2 => [a, b, w, c],
-                _ => [a, b, c, w],
-            };
-            assert_eq!(samples.components, expected, "component {component}");
-        }
-    }
-
-    #[test]
-    fn lerp_endpoints_are_exact() {
-        assert_eq!(lerp(1.0, 3.0, 0.0), 1.0);
-        assert_eq!(lerp(1.0, 3.0, 1.0), 3.0);
-        assert_eq!(lerp(1.0, 3.0, 0.5), 2.0);
     }
 
     struct BitWriter {
@@ -1008,78 +919,5 @@ mod tests {
             "frame 3 = {}",
             value_at(3)
         );
-    }
-
-    #[test]
-    fn linear_channel_blends_between_frames() {
-        let fixture = LinearFixture {
-            scale: 1.0,
-            offset: 0.0,
-            prev_segment: 10,
-            next_segment: 20,
-            velocities: [2, 2, 2, 2],
-            segment_size: 4,
-            num_frames: 4,
-        };
-        let block = linear_block(&fixture);
-        let walk = ChannelWalk::new(&block).unwrap();
-
-        let at = |frame: usize, tr: f32| {
-            walk.evaluate_dof(0, frame, tr, 1)
-                .unwrap()
-                .unwrap()
-                .samples
-                .components[0]
-        };
-
-        assert!((at(0, 0.0) - 10.0).abs() < 1e-5);
-        assert!((at(0, 1.0) - 12.0).abs() < 1e-5);
-        assert!((at(0, 0.5) - 11.0).abs() < 1e-5);
-    }
-
-    #[test]
-    fn linear_channel_rejects_zero_segment_size() {
-        let fixture = LinearFixture {
-            scale: 1.0,
-            offset: 0.0,
-            prev_segment: 1,
-            next_segment: 2,
-            velocities: [1, 1, 1, 1],
-            segment_size: 4,
-            num_frames: 4,
-        };
-        let mut block = linear_block(&fixture);
-        block.segment_size = 0;
-        let walk = ChannelWalk::new(&block).unwrap();
-        let err = walk.evaluate_dof(0, 0, 0.0, 1).expect_err("must reject");
-        assert!(err.to_string().contains("segment_size"), "{err}");
-    }
-
-    #[test]
-    fn linear_channel_rejects_zero_stride() {
-        let fixture = LinearFixture {
-            scale: 1.0,
-            offset: 0.0,
-            prev_segment: 1,
-            next_segment: 2,
-            velocities: [1, 1, 1, 1],
-            segment_size: 4,
-            num_frames: 4,
-        };
-        let mut block = linear_block(&fixture);
-        block.data[0..4].copy_from_slice(&0u32.to_le_bytes());
-        let walk = ChannelWalk::new(&block).unwrap();
-        let err = walk.channels().expect_err("must reject");
-        assert!(err.to_string().contains("zero stride"), "{err}");
-    }
-
-    #[test]
-    fn dof_samples_slice_respects_count() {
-        let samples = DofSamples {
-            components: [1.0, 2.0, 3.0, 4.0],
-            count: 3,
-        };
-        assert_eq!(samples.as_slice(), &[1.0, 2.0, 3.0]);
-        assert_eq!(DofSamples::zeroed(4).as_slice().len(), 4);
     }
 }

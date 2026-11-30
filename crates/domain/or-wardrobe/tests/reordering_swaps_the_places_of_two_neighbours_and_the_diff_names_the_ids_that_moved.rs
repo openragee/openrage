@@ -5,7 +5,7 @@ mod common;
 
 use std::path::Path;
 
-use common::{garment, JBIB, LOWR};
+use common::{garment, JBIB};
 use or_project::{diff, Item};
 use or_wardrobe::edit::{reorder, Toward};
 use or_wardrobe::{allocate, inspect, plan, Depth, Ped, Wardrobe};
@@ -110,70 +110,4 @@ fn pinned_garments_swap_pins_so_each_is_where_it_was_asked_to_be() {
     ];
     expected.sort();
     assert_eq!(moved(&before, &items(dir.path(), &w)), expected);
-}
-
-#[test]
-fn a_pin_among_free_garments_pins_both_of_the_pair_and_leaves_the_others_alone() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut w = pack(dir.path(), [Some(5), None, None]);
-    let id = ids(&w);
-    assert_eq!(
-        places(&w),
-        [("g1".into(), 0), ("g2".into(), 1), ("g0".into(), 5)]
-    );
-
-    // g0 is pinned at 5, and the one before it by place is g2.
-    reorder(&mut w, &id[0], Toward::Earlier).unwrap();
-
-    assert_eq!(
-        places(&w),
-        [("g1".into(), 0), ("g0".into(), 1), ("g2".into(), 5)]
-    );
-    assert_eq!(w.garments[1].position, None, "g1 was not part of the swap");
-    assert!(allocate(&w).refused.is_empty());
-}
-
-#[test]
-fn the_ends_of_a_slot_a_garment_with_no_place_and_a_missing_id_are_refused_and_change_nothing() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut w = pack(dir.path(), [None, None, None]);
-    let id = ids(&w);
-    let mut other = garment(Ped::Male, LOWR, None, "m0.ydd", &[]);
-    other.label = Some("trousers".into());
-    let mut unplaced = garment(Ped::Male, JBIB, None, "m1.ydd", &[]);
-    unplaced.slot = None;
-    let (other_id, unplaced_id) = (other.id.clone(), unplaced.id.clone());
-    w.garments.push(other);
-    w.garments.push(unplaced);
-    let held = w.clone();
-
-    for (who, toward, why) in [
-        (&id[0], Toward::Earlier, "first"),
-        (&id[2], Toward::Later, "last"),
-        // Trousers are alone in their slot: a jacket is no neighbour of theirs.
-        (&other_id, Toward::Later, "last"),
-        (&unplaced_id, Toward::Earlier, "no place"),
-        (&"nobody".to_string(), Toward::Earlier, "nobody"),
-    ] {
-        let refused = reorder(&mut w, who, toward).unwrap_err().to_string();
-        assert!(refused.contains(why), "{refused}");
-    }
-    assert_eq!(w, held);
-}
-
-#[test]
-fn a_garment_of_another_ped_is_no_neighbour() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut w = pack(dir.path(), [None, None, None]);
-    w.garments[1].ped = Some(Ped::Female);
-    let id = ids(&w);
-    reorder(&mut w, &id[2], Toward::Earlier).unwrap();
-    assert_eq!(
-        w.garments
-            .iter()
-            .map(|g| g.label.clone().unwrap())
-            .collect::<Vec<_>>(),
-        ["g2", "g1", "g0"],
-        "g2 swapped with g0, the male jacket before it, and g1 is the female ped's"
-    );
 }

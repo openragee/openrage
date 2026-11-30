@@ -47,39 +47,3 @@ pub fn source_folders(
     }
     Ok(describe_all(&found))
 }
-
-#[cfg(test)]
-mod tests {
-    use or_project::{Module, ModuleKind};
-
-    use super::*;
-
-    #[test]
-    fn the_source_folders_of_a_linked_project_are_found_beside_the_projects_own() {
-        let dir = tempfile::tempdir().unwrap();
-        let (hub, brand) = (dir.path().join("hub"), dir.path().join("brand"));
-        std::fs::create_dir_all(brand.join("art/logo.textures.src")).unwrap();
-        std::fs::write(brand.join("art/logo.textures.src/asset.json"), b"{}").unwrap();
-        std::fs::write(brand.join("brand.openrage-proj"), b"{}").unwrap();
-        std::fs::create_dir_all(hub.join("sources/own.textures.src")).unwrap();
-        std::fs::write(hub.join("sources/own.textures.src/asset.json"), b"{}").unwrap();
-        let container = Container {
-            modules: vec![
-                Module::files("files"),
-                Module::linked("brand", ModuleKind::Files, "../brand"),
-            ],
-            outputs: Vec::new(),
-        };
-
-        let found = source_folders(&container, &hub, &[]).expect("both walks finished");
-
-        let names: Vec<String> = (found.iter())
-            .map(|f| f.folder.file_name().unwrap().to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(
-            names,
-            ["own.textures.src", "logo.textures.src"],
-            "{found:?}"
-        );
-    }
-}

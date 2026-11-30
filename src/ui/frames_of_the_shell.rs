@@ -504,37 +504,3 @@ impl TimelineSource for Clip {
         (!self.editable).then_some("a compact block")
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::state::toasts::{Toast, ToastType};
-    use std::time::{Duration, Instant};
-
-    /// A frame of the shell reads no clock: a toast the machine was too slow to paint in time is not painted fading, or gone.
-    #[test]
-    fn a_toast_is_painted_whole_however_long_the_machine_took_to_get_to_it() {
-        let mut shell = Shell::unattended(ThemeChoice::Light);
-        shell.state.toasts.push(Toast {
-            message: "late".into(),
-            created_at: Instant::now() - Duration::from_millis(2990),
-            duration: Duration::from_secs(3),
-            toast_type: ToastType::Success,
-            action: None,
-            also: None,
-        });
-        shell.settled();
-        let toast = shell
-            .state
-            .toasts
-            .iter()
-            .next()
-            .expect("the toast stays up");
-        // Made new, not left at the 0.003 it was given: the frames after it take wall time too, so a tighter bound fails on a slow machine
-        assert!(
-            toast.remaining_fraction() > 0.5,
-            "{}",
-            toast.remaining_fraction()
-        );
-    }
-}

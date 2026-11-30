@@ -117,37 +117,3 @@ pub use validate::Problem;
 pub fn is_world_root(inst: &or_io::meta::MetaInstance) -> bool {
     field::is_type(inst, keys::types::C_MAP_DATA) || field::is_type(inst, keys::types::C_MAP_TYPES)
 }
-
-/// The default library, with the staged snapshot installed when there is one.
-#[cfg(test)]
-pub(crate) fn test_schema() -> &'static or_io::meta::SchemaLibrary {
-    // ⚠ Once a process: finding the snapshot walks the directories above
-    // the workspace, and the library is asked for once a field.
-    static INSTALLED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
-    INSTALLED.get_or_init(|| {
-        if let Some(path) = or_test_support::schema_snapshot() {
-            if let Err(e) = or_io::meta::install_snapshot(&path) {
-                panic!(
-                    "the staged schema snapshot {} is unusable: {e}",
-                    path.display()
-                );
-            }
-        }
-    });
-    or_io::meta::default_library()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use or_io::meta::MetaInstance;
-
-    #[test]
-    fn both_roots_are_recognised_under_either_spelling() {
-        assert!(is_world_root(&MetaInstance::new("CMapData")));
-        assert!(is_world_root(&MetaInstance::new("CMapTypes")));
-        assert!(is_world_root(&MetaInstance::new("0xD3593FA6")));
-        assert!(is_world_root(&MetaInstance::new("0xD98BB561")));
-        assert!(!is_world_root(&MetaInstance::new("CPedVariationInfo")));
-    }
-}

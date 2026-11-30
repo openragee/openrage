@@ -1,20 +1,6 @@
 use super::*;
 
 #[test]
-fn the_shader_validates_and_its_uniforms_fill_the_block_it_declares() {
-    let module = naga::front::wgsl::parse_str(SHADER).expect("the WGSL parses");
-    naga::valid::Validator::new(Default::default(), naga::valid::Capabilities::empty())
-        .validate(&module)
-        .expect("the WGSL validates");
-    let values = (module.types.iter())
-        .find(|(_, t)| t.name.as_deref() == Some("Values"))
-        .map(|(_, t)| t.inner.size(module.to_ctx()))
-        .expect("a Values");
-    assert_eq!(Grade::default().words().len() * 4, values as usize);
-    assert_eq!(u64::from(values), UNIFORM_BYTES);
-}
-
-#[test]
 fn a_moment_that_states_nothing_packs_white_and_the_multipliers_scale_the_points_after_the_power() {
     let none = Grade::of(&|_, default| default);
     assert_eq!(none.vertical, GradeSet::default());

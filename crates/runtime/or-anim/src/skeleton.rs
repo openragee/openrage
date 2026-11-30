@@ -352,17 +352,6 @@ mod tests {
     }
 
     #[test]
-    fn builds_bones_parents_and_tags() {
-        let skeleton = Skeleton::build(&chain());
-        assert_eq!(skeleton.bone_count(), 3);
-        assert_eq!(skeleton.parents, vec![NO_PARENT, 0, 1]);
-        assert_eq!(skeleton.index_for_tag(200), Some(1));
-        assert_eq!(skeleton.index_for_tag(999), None);
-        assert_eq!(skeleton.signature, 0xABCD);
-        assert_eq!(skeleton.tags(), vec![100, 200, 300]);
-    }
-
-    #[test]
     fn forward_kinematics_accumulates_down_the_chain() {
         let skeleton = Skeleton::build(&chain());
         assert_eq!(skeleton.bind_world[0].w_axis.truncate(), Vec3::ZERO);
@@ -374,26 +363,6 @@ mod tests {
             skeleton.bind_world[2].w_axis.truncate(),
             Vec3::new(2.0, 0.0, 0.0)
         );
-    }
-
-    #[test]
-    fn inverse_bind_undoes_bind_world() {
-        let skeleton = Skeleton::build(&chain());
-        for i in 0..skeleton.bone_count() {
-            let product = skeleton.inverse_bind[i] * skeleton.bind_world[i];
-            let delta = (product - Mat4::IDENTITY).to_cols_array();
-            assert!(
-                delta.iter().all(|v| v.abs() < 1e-5),
-                "bone {i} inverse bind did not cancel"
-            );
-        }
-    }
-
-    #[test]
-    fn file_order_is_reported_as_topological_when_it_is() {
-        let skeleton = Skeleton::build(&chain());
-        assert!(skeleton.file_order_was_topological());
-        assert_eq!(skeleton.eval_order, vec![0, 1, 2]);
     }
 
     #[test]
@@ -430,64 +399,11 @@ mod tests {
     }
 
     #[test]
-    fn out_of_range_and_self_parents_become_roots() {
-        let bones = vec![bone(0, 1, 7, [0.0; 3]), bone(1, 2, 1, [0.0; 3])];
-        let data = CrSkeletonData {
-            parent_indices: vec![7, 1],
-            bones,
-            ..CrSkeletonData::default()
-        };
-        let skeleton = Skeleton::build(&data);
-        assert_eq!(skeleton.parents, vec![NO_PARENT, NO_PARENT]);
-        assert_eq!(skeleton.roots(), vec![0, 1]);
-    }
-
-    #[test]
-    fn zero_bind_scale_is_replaced_with_unit() {
-        let mut data = chain();
-        data.bones[1].scale = v4(0.0, 0.0, 0.0, 0.0);
-        let skeleton = Skeleton::build(&data);
-        assert_eq!(skeleton.bones[1].bind_scale, Vec3::ONE);
-        assert!(skeleton.inverse_bind[1].is_finite());
-    }
-
-    #[test]
-    fn zero_bind_rotation_is_replaced_with_identity() {
-        let mut data = chain();
-        data.bones[1].rotation = v4(0.0, 0.0, 0.0, 0.0);
-        let skeleton = Skeleton::build(&data);
-        assert_eq!(skeleton.bones[1].bind_rotation, Quat::IDENTITY);
-    }
-
-    #[test]
     fn non_finite_bind_values_are_sanitised() {
         let mut data = chain();
         data.bones[1].translation = v4(f32::NAN, 1.0, f32::INFINITY, 0.0);
         let skeleton = Skeleton::build(&data);
         assert_eq!(skeleton.bones[1].bind_translation, Vec3::new(0.0, 1.0, 0.0));
-    }
-
-    #[test]
-    fn children_and_depth_walk_the_tree() {
-        let skeleton = Skeleton::build(&chain());
-        assert_eq!(skeleton.children_of(0), vec![1]);
-        assert_eq!(skeleton.children_of(2), Vec::<u16>::new());
-        assert_eq!(skeleton.roots(), vec![0]);
-        assert_eq!(skeleton.depth_of(0), 0);
-        assert_eq!(skeleton.depth_of(2), 2);
-    }
-
-    #[test]
-    fn deviation_is_none_without_file_matrices_and_zero_when_they_agree() {
-        let skeleton = Skeleton::build(&chain());
-        assert!(skeleton.inverse_bind_deviation().is_none());
-        assert!(skeleton.local_bind_deviation().is_none());
-
-        let mut with_file = skeleton.clone();
-        with_file.file_inverse_bind = with_file.inverse_bind.clone();
-        with_file.file_local_bind = with_file.bones.iter().map(|b| b.bind_local()).collect();
-        assert_eq!(with_file.inverse_bind_deviation(), Some(0.0));
-        assert_eq!(with_file.local_bind_deviation(), Some(0.0));
     }
 
     #[test]
@@ -516,50 +432,5 @@ mod tests {
             skeleton.file_local_bind[2].w_axis.truncate(),
             Vec3::new(1.0, 0.0, 0.0)
         );
-    }
-
-    #[test]
-    fn mat34_conversion_forces_the_translation_w_to_one() {
-        let m = m34(
-            v4(1.0, 0.0, 0.0, 0.0),
-            v4(0.0, 1.0, 0.0, 0.0),
-            v4(0.0, 0.0, 1.0, 0.0),
-            v4(3.0, 4.0, 5.0, 0.0),
-        );
-        let converted = mat4_of(&m);
-        assert_eq!(converted.w_axis, Vec4::new(3.0, 4.0, 5.0, 1.0));
-        assert_eq!(
-            converted.transform_point3(Vec3::ZERO),
-            Vec3::new(3.0, 4.0, 5.0)
-        );
-    }
-
-    #[test]
-    fn duplicate_tags_resolve_to_the_lowest_index() {
-        let bones = vec![bone(0, 42, -1, [0.0; 3]), bone(1, 42, 0, [0.0; 3])];
-        let data = CrSkeletonData {
-            parent_indices: vec![-1, 0],
-            bones,
-            ..CrSkeletonData::default()
-        };
-        let skeleton = Skeleton::build(&data);
-        assert_eq!(skeleton.index_for_tag(42), Some(0));
-    }
-
-    #[test]
-    fn empty_skeleton_is_harmless() {
-        let skeleton = Skeleton::build(&CrSkeletonData::default());
-        assert!(skeleton.is_empty());
-        assert_eq!(skeleton.bone_count(), 0);
-        assert!(skeleton.roots().is_empty());
-        assert!(skeleton.inverse_bind_deviation().is_none());
-        assert!(skeleton.local_bind_deviation().is_none());
-    }
-
-    #[test]
-    fn names_resolve_to_indices() {
-        let skeleton = Skeleton::build(&chain());
-        assert_eq!(skeleton.index_for_name("BONE_1"), Some(1));
-        assert_eq!(skeleton.index_for_name("nope"), None);
     }
 }

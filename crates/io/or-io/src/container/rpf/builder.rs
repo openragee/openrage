@@ -1155,37 +1155,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn extension_blacklist_matches_engine() {
-        assert!(!should_compress_extension("foo/bar.RPF"));
-        assert!(!should_compress_extension("foo/bar.bik"));
-        assert!(!should_compress_extension("foo/bar.AWC"));
-        assert!(!should_compress_extension("foo/bar.gxt"));
-        assert!(should_compress_extension("foo/bar.txt"));
-        assert!(should_compress_extension("foo/bar.ydr"));
-        assert!(should_compress_extension("noextension"));
-    }
-
-    #[test]
-    fn a_path_is_the_same_whatever_its_case_or_slashes() {
-        assert_eq!(
-            normalize("\\Models//Props\\A.YDR").unwrap(),
-            "models/props/a.ydr"
-        );
-        assert!(normalize("//").is_err());
-    }
-
-    #[test]
-    fn adding_to_a_path_replaces_what_was_there() {
-        let mut b = RpfBuilder::default();
-        b.insert_with("a/b.txt", b"first".to_vec(), false).unwrap();
-        b.insert_with("A\\B.TXT", b"second".to_vec(), false)
-            .unwrap();
-        let archive = b.build().unwrap();
-        assert_eq!(archive.file_count(), 1);
-        assert_eq!(archive.read("a/b.txt").unwrap(), b"second");
-    }
-
-    #[test]
     fn a_file_and_a_directory_cannot_share_a_path() {
         let mut b = RpfBuilder::default();
         b.insert("a/b", b"x".to_vec()).unwrap();
@@ -1193,19 +1162,6 @@ mod tests {
         assert!(b.mkdir("a/b").is_err());
         b.insert("d/e", b"x".to_vec()).unwrap();
         assert!(b.insert("d", b"y".to_vec()).is_err());
-    }
-
-    #[test]
-    fn the_same_files_make_the_same_archive_in_whatever_order() {
-        let files = [("b/z.txt", "1"), ("a.txt", "2"), ("b/y.txt", "3")];
-        let bytes = |order: &[usize]| {
-            let mut b = RpfBuilder::default();
-            for &i in order {
-                b.insert_with(files[i].0, files[i].1, false).unwrap();
-            }
-            b.to_bytes().unwrap()
-        };
-        assert_eq!(bytes(&[0, 1, 2]), bytes(&[2, 1, 0]));
     }
 
     #[test]

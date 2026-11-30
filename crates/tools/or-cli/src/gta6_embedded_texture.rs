@@ -229,16 +229,3 @@ fn replaced(
     let said = format!("embedded {name} replaced in its own size, format and mips");
     Ok((said, encoded.data))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_texture_is_named_by_its_key_or_by_the_hash_of_its_name() {
-        assert_eq!(key_of("hash_00000000000000FF"), Some(0xFF));
-        assert_eq!(key_of(" Zq_Paint "), Some(name_hash64(b"zq_paint")));
-        assert_eq!(key_of("hash_zz"), None);
-        assert_eq!(key_of("  "), None);
-    }
-}

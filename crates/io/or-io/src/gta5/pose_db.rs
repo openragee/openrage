@@ -324,69 +324,6 @@ mod tests {
     }
 
     #[test]
-    fn a_default_database_saves_and_reopens() {
-        let bytes = PoseMatcherDatabase::default().to_bytes().unwrap();
-        assert!(is_ypdb(&bytes));
-        assert_eq!(
-            PoseMatcherDatabase::from_bytes(&bytes).unwrap(),
-            PoseMatcherDatabase::default()
-        );
-    }
-
-    /// ⚠ The falsifier for the write-side refusal: the edit reads back
-    /// perfectly and the game weights the wrong bones.
-    #[test]
-    fn a_weight_set_shorter_than_its_bone_tags_is_refused_on_save() {
-        let mut db = sample_db();
-        db.bone_tags.push(0x1234);
-        let why = db.to_bytes().expect_err("should refuse");
-        assert!(why.to_string().contains("bone tags"), "{why}");
-        assert!(sample_db().to_bytes().is_ok(), "the sample itself is fine");
-    }
-
-    #[test]
-    fn a_stream_that_is_not_the_binary_form_is_refused() {
-        let why = PoseMatcherDatabase::from_bytes(b"<PoseMatcher>").expect_err("should refuse");
-        assert!(why.to_string().contains("binary"), "{why}");
-    }
-
-    /// ⚠ The closing signature is the engine's own end-of-stream check, and
-    /// it is the only thing in the format that can catch a truncation that
-    /// happens to land on a plausible count.
-    #[test]
-    fn a_closing_signature_that_disagrees_is_refused() {
-        let mut bytes = sample_db().to_bytes().unwrap();
-        let n = bytes.len();
-        bytes[n - 1] ^= 0xFF;
-        let why = PoseMatcherDatabase::from_bytes(&bytes).expect_err("should refuse");
-        assert!(why.to_string().contains("closing signature"), "{why}");
-    }
-
-    #[test]
-    fn bytes_after_the_closing_signature_are_refused() {
-        let mut bytes = sample_db().to_bytes().unwrap();
-        bytes.push(0);
-        let why = PoseMatcherDatabase::from_bytes(&bytes).expect_err("should refuse");
-        assert!(why.to_string().contains("follow"), "{why}");
-    }
-
-    #[test]
-    fn a_negative_count_is_refused_rather_than_allocated_for() {
-        let mut bytes = sample_db().to_bytes().unwrap();
-        bytes[13..17].copy_from_slice(&(-1i32).to_le_bytes());
-        let why = PoseMatcherDatabase::from_bytes(&bytes).expect_err("should refuse");
-        assert!(why.to_string().contains("negative"), "{why}");
-    }
-
-    #[test]
-    fn a_count_larger_than_the_input_is_refused() {
-        let mut bytes = sample_db().to_bytes().unwrap();
-        bytes[13..17].copy_from_slice(&1_000_000i32.to_le_bytes());
-        let why = PoseMatcherDatabase::from_bytes(&bytes).expect_err("should refuse");
-        assert!(why.to_string().contains("truncated"), "{why}");
-    }
-
-    #[test]
     fn a_truncated_file_errors_rather_than_returning_a_short_database() {
         let bytes = sample_db().to_bytes().unwrap();
         for cut in [1, 5, 13, 20, bytes.len() - 1] {

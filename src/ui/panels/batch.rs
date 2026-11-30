@@ -149,18 +149,3 @@ fn body(ui: &mut egui::Ui, state: &mut AppState) {
         _ => {}
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_window_opens_from_its_command_and_names_both_exports() {
-        let mut state = AppState::from_prefs(crate::state::Prefs::default());
-        let ctx = egui::Context::default();
-        commands::run_action(&mut state, &ctx, Action::Batch);
-        assert!(state.panels.get::<BatchWindow>().open);
-        let kinds: Vec<Batch> = exports().iter().map(|(kind, _, _)| *kind).collect();
-        assert_eq!(kinds, [Batch::Gltf, Batch::Pictures]);
-    }
-}

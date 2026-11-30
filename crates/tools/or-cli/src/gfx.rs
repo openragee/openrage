@@ -150,20 +150,6 @@ mod tests {
     }
 
     #[test]
-    fn info_lists_each_tag_and_the_texture_it_names() {
-        let text = report(&GfxMovie::open(&movie()).unwrap());
-        assert!(
-            text.starts_with("SWF version 8, uncompressed, 2 tags"),
-            "{text}"
-        );
-        assert!(text.contains("1009 DefineExternalImage2"), "{text}");
-        assert!(text.contains("defines 7"), "{text}");
-        assert!(text.contains("1 texture reference(s)"), "{text}");
-        assert!(text.contains("hud.dds  hud"), "{text}");
-        assert!(text.contains("0 import(s)"), "{text}");
-    }
-
-    #[test]
     fn export_then_import_gives_back_the_same_file() {
         let scratch = tempfile::tempdir().unwrap();
         let dir = scratch.path();

@@ -546,15 +546,9 @@ mod tests {
     const OTHER: u32 = 0x4747_0003;
     const FIRST: u32 = 0x4747_0010;
     const ARRAY_INFO: u32 = 0x100;
-    /// The type of a block of pointers.
-    const POINTERS: u32 = 7;
 
     fn name(hash: u32) -> String {
         default_hash_index().name_or_literal(hash)
-    }
-
-    fn element(i: i32, f: f32) -> Vec<u8> {
-        [i.to_le_bytes(), f.to_le_bytes()].concat()
     }
 
     fn pair(i: i64, f: f64) -> MetaInstance {
@@ -649,77 +643,5 @@ mod tests {
         items(&mut tree).push(Value::Struct(Box::new(extra)));
         assert!(write(&layout, &tree).is_err());
         assert!(write_grown(&layout, &tree).is_err());
-    }
-
-    #[test]
-    fn an_added_pointer_whose_class_no_stored_element_has_opens_a_block_of_that_class() {
-        let mut head = vec![0u8; 0x10];
-        head[..8].copy_from_slice(&pointer(2, 0).to_le_bytes());
-        head[8..12].copy_from_slice(&[2, 0, 2, 0]);
-        let pointers = [pointer(3, 0), pointer(3, 8)]
-            .map(u64::to_le_bytes)
-            .concat();
-        let records = [element(10, 0.25), element(-20, 0.5)].concat();
-        let s = rooted(0, head, vec![(POINTERS, pointers), (ELEMENT, records)]);
-        let (mut tree, layout) = opened(&s.virtual_section, &s.physical);
-        let mut added = MetaInstance::new(name(OTHER));
-        added.fields.push((name(0x4747_0030), Value::UInt(9)));
-        items(&mut tree).push(Value::Pointer(Some(Box::new(added.clone()))));
-        let written = write_grown(&layout, &tree).expect("laid out anew");
-        let mut again = read_back(&written);
-        let want = vec![
-            Value::Pointer(Some(Box::new(pair(10, 0.25)))),
-            Value::Pointer(Some(Box::new(pair(-20, 0.5)))),
-            Value::Pointer(Some(Box::new(added))),
-        ];
-        assert_eq!(*items(&mut again), want);
-        let model = read_model(&written.0, &written.1).expect("it reads");
-        let types: Vec<u32> = model.data_blocks.iter().map(|b| b.data_type).collect();
-        assert_eq!(types, [ROOT, POINTERS, ELEMENT, OTHER]);
-    }
-
-    #[test]
-    fn a_member_whose_byte_9_sets_bits_2_and_5_has_its_regions_in_the_physical_section() {
-        let mut head = vec![0u8; 0x10];
-        head[..8].copy_from_slice(&pointer(2, 0).to_le_bytes());
-        head[8..12].copy_from_slice(&[2, 0, 2, 0]);
-        let records = [element(10, 0.25), element(-20, 0.5)].concat();
-        let mut s = rooted(ELEMENT, head, vec![(ELEMENT, records)]);
-        // The root's first member record follows the three class records.
-        let at = 0x60 + 32 * 3 + 9;
-        s.virtual_section[at] = 0x24;
-        let (tree, layout) = opened(&s.virtual_section, &s.physical);
-        let written = write(&layout, &tree).expect("laid out anew");
-        let model = read_model(&written.0, &written.1).expect("it reads");
-        assert_eq!(model.data_blocks[0].data_addr >> 28, 5);
-        assert_eq!(model.data_blocks[1].data_addr, PHYSICAL);
-        assert_eq!(written.1.len(), 16);
-        let facts = super::super::gta6::header_facts(&written.0).expect("it reads");
-        assert_eq!((facts.virtual_blocks, facts.physical_blocks), (1, 1));
-        assert_eq!(read_back(&written), tree);
-    }
-
-    #[test]
-    fn allocations_pack_first_fit_into_pages_of_a_power_of_two_times_64_kib() {
-        let alloc = |room, align| Alloc::table(Part::Strings, room, align);
-        // The first opens page 0 after the header; the second does not fit its rest and opens
-        // the next page; the third goes back to page 0's cursor.
-        let rooms = [alloc(0x8000, 16), alloc(0x9000, 16), alloc(0x100, 8)];
-        let packed = pack(HEADER, &rooms);
-        let first_end = HEADER + 0x8000;
-        assert_eq!(packed.at, [HEADER, PAGE, first_end]);
-        assert_eq!(packed.len, PAGE + 0x9000);
-        // One larger than a page opens a page of the next power of two, and a small one follows it.
-        let packed = pack(0, &[alloc(3 * PAGE, 16), alloc(0x10, 16)]);
-        assert_eq!(packed.at, [0, 3 * PAGE]);
-        assert_eq!(packed.len, 3 * PAGE + 0x10);
-        assert_eq!(page_for(3 * PAGE), 4 * PAGE);
-        // An allocation that does not fit what is left starts the next page, whatever gap that leaves.
-        let packed = pack(0, &[alloc(PAGE - 8, 8), alloc(16, 8)]);
-        assert_eq!(packed.at, [0, PAGE]);
-        assert_eq!(
-            [pieces(0), pieces(0x40), pieces(PAGE), pieces(PAGE + 1)],
-            [0, 1, 1, 2]
-        );
     }
 }

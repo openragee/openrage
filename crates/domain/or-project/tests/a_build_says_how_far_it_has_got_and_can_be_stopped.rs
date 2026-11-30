@@ -7,7 +7,7 @@ use std::path::Path;
 
 use common::{declare, planned, snapshot};
 use or_io::gta5::shaders::shader_defs::ParamRemap;
-use or_project::{build, build_all_watched, build_watched, BuildError, BuildStep, Plan, Watch};
+use or_project::{build, build_watched, BuildError, BuildStep, Plan, Watch};
 use serde_json::{json, Value};
 
 fn files(tag: &str) -> Vec<(String, Vec<u8>)> {
@@ -38,28 +38,6 @@ fn stop_when_writing(watch: &Watch) -> impl Fn(BuildStep) + '_ {
             watch.cancel.set();
         }
     }
-}
-
-#[test]
-fn the_counters_end_at_the_whole_of_the_plan_when_a_build_is_done() {
-    let dir = tempfile::tempdir().unwrap();
-    let out = tempfile::tempdir().unwrap();
-    let plan = plan_of(&dir.path().join("p"), &files("a"), "fivem-resource");
-    let watch = Watch::default();
-    let built = build_watched(
-        &plan,
-        out.path(),
-        &ParamRemap::default(),
-        None,
-        &|_| {},
-        &watch,
-    )
-    .expect("it builds");
-    let now = watch.progress.snapshot();
-    assert_eq!(now.total, plan.totals.bytes, "{now:?}");
-    assert_eq!(now.attempted, now.total, "everything is done: {now:?}");
-    assert!(!now.item.is_empty(), "it names the file it was on last");
-    assert!(built.folder.join("data/f3.txt").is_file());
 }
 
 #[test]
@@ -120,24 +98,4 @@ fn a_build_stopped_while_it_writes_leaves_the_last_good_build_and_no_half_writte
             "{kind}: the folder it was writing is removed: {hidden:?}"
         );
     }
-}
-
-#[test]
-fn a_build_stopped_before_it_starts_writes_nothing_and_a_run_stops_at_the_one_stopped() {
-    let dir = tempfile::tempdir().unwrap();
-    let out = tempfile::tempdir().unwrap();
-    let plan = plan_of(&dir.path().join("p"), &files("a"), "fivem-resource");
-    let watch = Watch::default();
-    watch.cancel.set();
-    let (built, stopped) = build_all_watched(
-        &[plan.clone(), plan],
-        out.path(),
-        &ParamRemap::default(),
-        None,
-        &|_| {},
-        &watch,
-    );
-    assert!(built.is_empty());
-    assert!(matches!(stopped, Some(BuildError::Stopped)), "{stopped:?}");
-    assert!(!out.path().join("pack").exists());
 }

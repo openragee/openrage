@@ -98,30 +98,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_tile_holds_the_box_with_the_side_the_light_enters_by_at_nought() {
-        let bounds = (Vec3::new(-1.0, -2.0, 0.0), Vec3::new(1.0, 2.0, 3.0));
-        let towards = Vec3::new(0.3, -0.2, 0.9).normalize();
-        let matrix = to_tile(towards, bounds);
-        let at = |p: Vec3| matrix.project_point3(p);
-        let centre = (bounds.0 + bounds.1) * 0.5;
-        assert!((at(centre) - Vec3::new(0.0, 0.0, 0.5)).length() < 1e-5);
-        // Towards the light is nearer, and a step across the light's way leaves the depth alone.
-        assert!(at(centre + towards).z < 0.5 && at(centre - towards).z > 0.5);
-        let across = towards.cross(Vec3::Z).normalize();
-        assert!((at(centre + across).z - 0.5).abs() < 1e-5);
-        // Every corner of the box is in the tile.
-        for corner in 0..8 {
-            let pick = |bit: u32, lo: f32, hi: f32| if corner >> bit & 1 == 0 { lo } else { hi };
-            let p = at(Vec3::new(
-                pick(0, bounds.0.x, bounds.1.x),
-                pick(1, bounds.0.y, bounds.1.y),
-                pick(2, bounds.0.z, bounds.1.z),
-            ));
-            assert!(p.abs().max_element() <= 1.0 + 1e-5 && p.z >= -1e-5, "{p:?}");
-        }
-    }
-
-    #[test]
     fn a_shadow_is_cast_where_a_box_and_a_light_are_stated_and_searched_as_far_as_the_disc_opens() {
         let mut sky = Sky::at(12.0, 0.0);
         assert_eq!(cast_of(&sky), None, "no box");

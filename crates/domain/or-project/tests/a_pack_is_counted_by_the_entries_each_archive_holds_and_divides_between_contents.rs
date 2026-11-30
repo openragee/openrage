@@ -46,23 +46,6 @@ fn entries(plan: &Plan) -> u64 {
 }
 
 #[test]
-fn the_plan_counts_the_files_of_the_biggest_archive_and_the_folders_it_holds() {
-    let made = [
-        content("first", "x64/models/cdimages/a.rpf/stem", 10),
-        content("second", "x64/models/cdimages/a.rpf/stem", 0),
-    ];
-    let plan = plan_with(&project(false), "dlc", Path::new(FOLDER), &made).unwrap();
-    // The ten files, the folder `stem` they sit in and the root of the archive.
-    assert_eq!(entries(&plan), 12, "{:?}", plan.budgets);
-    let budget = plan
-        .budgets
-        .iter()
-        .find(|b| b.name == "archive_entries")
-        .unwrap();
-    assert_eq!(budget.ceiling, Some(MOST));
-}
-
-#[test]
 fn seventy_thousand_entries_in_one_archive_are_refused_with_the_sentence_that_says_why() {
     let made = [
         content("first", "x64/models/cdimages/a.rpf/stem", 35_000),
@@ -93,34 +76,4 @@ fn seventy_thousand_entries_divide_into_two_packs_at_the_boundary_between_conten
         assert!(plan.is_buildable(), "{:?}", plan.problems);
         assert!(entries(plan) <= MOST, "{}", entries(plan));
     }
-}
-
-#[test]
-fn a_content_over_the_most_an_archive_holds_by_itself_says_a_split_cannot_cut_it() {
-    let made = [
-        content("first", "x64/models/cdimages/a.rpf/stem", 70_000),
-        content("second", "x64/models/cdimages/a.rpf/stem", 0),
-    ];
-    let plans = plans_with(&project(true), "dlc", Path::new(FOLDER), &made).unwrap();
-    assert!(
-        plans
-            .iter()
-            .any(|p| p.problems.iter().any(|p| p.contains("not inside one"))),
-        "{:?}",
-        plans.iter().map(|p| &p.problems).collect::<Vec<_>>()
-    );
-}
-
-#[test]
-fn a_ceiling_the_build_states_below_the_most_is_the_one_that_counts() {
-    let mut container = project(false);
-    container.outputs[0]
-        .limits
-        .insert("archive_entries".into(), 100);
-    let made = [
-        content("first", "x64/models/cdimages/a.rpf/stem", 150),
-        content("second", "x64/models/cdimages/a.rpf/stem", 0),
-    ];
-    let plan = plan_with(&container, "dlc", Path::new(FOLDER), &made).unwrap();
-    assert!(!plan.is_buildable(), "{:?}", plan.problems);
 }

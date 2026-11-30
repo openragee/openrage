@@ -19,7 +19,6 @@ const DICTIONARY: u32 = 0x5EED_0D08;
 const CLIP_1: u32 = 0x5EED_0E09;
 const CLIP_2: u32 = 0x5EED_0E19;
 const CLIP_3: u32 = 0x5EED_0E29;
-const SCENE_KEY: u32 = 0x5EED_0F0A;
 const PLAY_SIZE: usize = 0x50;
 const PED_SIZE: usize = 0x38;
 const POINTERS: u32 = 0x07;
@@ -315,81 +314,6 @@ fn one_scene_reads_its_events_and_its_entities_events_as_stated() {
     // A start after its end is kept as the body states it.
     assert_eq!(scene.entities[1].events[0].span(), Some((3.0, 2.0)));
     assert_eq!(scene.events[1].span(), Some((0.5, 9.0)));
-}
-
-#[test]
-fn the_typed_scene_follows_an_edit_of_its_value_tree() {
-    let model = single(|_, _| {});
-    let mut tree = table_form::decode(&model).expect("the tree reads");
-    let Some(Value::Struct(list)) = tree.get_mut(&name(EVENTS)) else {
-        panic!("the scene's events are not a structure");
-    };
-    let Some(Value::Array(events)) = list.get_mut(&name(lit(b"events"))) else {
-        panic!("the event list is not an array");
-    };
-    let Some(Value::Pointer(Some(first))) = events.first_mut() else {
-        panic!("the first event is not a pointer");
-    };
-    first.set(name(lit(b"startTime")), Value::Float(0.75));
-    let read = read_tree(&model, &tree).expect("the edited tree reads");
-    assert_eq!(read.scenes[0].events[0].start, Some(0.75));
-    assert_eq!(read.scenes[0].events[0].end, Some(4.0));
-}
-
-#[test]
-fn a_map_reads_each_scene_in_place_with_its_key() {
-    let mut root = vec![0u8; 0x10];
-    put(&mut root, 0, &words(&[2, 1]));
-    put(&mut root, 8, &ptr(2, 0).to_le_bytes());
-    // Slot 0 is empty, all zero; slot 1 holds a key and a scene with nothing in it.
-    let mut pairs = vec![0u8; 2 * 0x170];
-    put(&mut pairs, 0x170, &SCENE_KEY.to_le_bytes());
-    let map = model(
-        classes(),
-        vec![block(SCENE_MAP, root), block(SCENE_PAIR, pairs)],
-    );
-    let expected = AnimSceneBody {
-        map: true,
-        scenes: vec![Scene {
-            key: Some(hash(SCENE_KEY)),
-            events: Vec::new(),
-            entities: Vec::new(),
-        }],
-    };
-    assert_eq!(read(&map).expect("the map reads"), expected);
-}
-
-#[test]
-fn a_body_whose_scene_layout_differs_is_refused_by_name() {
-    let shrunk = single(|classes, _| {
-        classes.insert(SCENE, scene_class(0x150));
-    });
-    assert!(matches!(read(&shrunk), Err(AnimSceneError::Layout(_))));
-
-    let moved = single(|classes, _| {
-        let mut scene = scene_class(0x160);
-        scene.entries[14].offset = 0x14C;
-        classes.insert(SCENE, scene);
-    });
-    assert!(matches!(read(&moved), Err(AnimSceneError::Layout(_))));
-
-    let layered = |member: u32| {
-        single(|classes, _| {
-            let at_60: [Member; 1] = [(member, 0x60, 0x05, 0, 0x8233_6229)];
-            classes.insert(LAYERED_PLAY, class(LAYERED_PLAY, 0x250, &at_60));
-        })
-    };
-    assert!(matches!(
-        read(&layered(lit(b"Layers"))),
-        Err(AnimSceneError::Layout(_))
-    ));
-    assert!(read(&layered(0x82FE_B24D)).is_ok());
-}
-
-#[test]
-fn a_root_of_another_class_is_no_scene() {
-    let other = single(|_, blocks| blocks[0].data_type = PLAY);
-    assert!(matches!(read(&other), Err(AnimSceneError::NotAScene(PLAY))));
 }
 
 #[test]

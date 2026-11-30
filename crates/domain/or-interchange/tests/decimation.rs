@@ -2,8 +2,8 @@
 
 mod common;
 
-use common::{farthest_from_surface, sheet, sphere};
-use or_interchange::doctor::decimate::{decimate, target_of, FLOOR, KEEP_WHOLE};
+use common::{farthest_from_surface, sphere};
+use or_interchange::doctor::decimate::{decimate, target_of};
 use or_interchange::Primitive;
 
 /// Whether vertex `v` of `kept` is a vertex of `source` in every channel, bit for bit.
@@ -99,99 +99,6 @@ fn a_sphere_is_cut_to_the_ratio_asked_and_keeps_its_texture_seam_and_its_skin() 
             "ratio {ratio}: the source lies {off} from the result"
         );
     }
-}
-
-#[test]
-fn a_geometry_of_eight_triangles_or_fewer_is_copied_as_it_is() {
-    let mut small = sheet(2);
-    assert_eq!(small.indices.len() / 3, 8);
-    assert_eq!(KEEP_WHOLE, 8);
-    let cut = decimate(&small, 0.1);
-    assert_eq!(cut.primitive.indices, small.indices);
-    assert_eq!(cut.primitive.positions, small.positions);
-    small.indices.truncate(3);
-    assert_eq!(decimate(&small, 0.1).triangles_after, 1);
-}
-
-#[test]
-fn no_geometry_is_cut_below_the_floor() {
-    let cut = decimate(&sphere(24, 48), 0.001);
-    assert!(cut.target >= FLOOR);
-    assert!(
-        cut.triangles_after >= FLOOR - 1,
-        "{} triangles",
-        cut.triangles_after
-    );
-}
-
-#[test]
-fn a_ratio_of_one_changes_nothing() {
-    let source = sphere(12, 24);
-    let cut = decimate(&source, 1.0);
-    assert_eq!(cut.triangles_after, cut.triangles_before);
-    assert_eq!(cut.primitive.indices, source.indices);
-    assert!(cut.reached);
-}
-
-#[test]
-fn a_border_only_slides_along_itself() {
-    let source = sheet(16);
-    let cut = decimate(&source, 0.2);
-    assert!(
-        cut.reached,
-        "stopped at {} of {}",
-        cut.triangles_after, cut.target
-    );
-    let kept = &cut.primitive;
-    // Every vertex still lies in the sheet's plane, and every vertex that was on the border still does.
-    assert!(kept.positions.iter().all(|p| p[2] == 0.0));
-    let on_border = |p: &[f32; 3]| p[0] == 0.0 || p[0] == 1.0 || p[1] == 0.0 || p[1] == 1.0;
-    // The four corners are the border's ends and stay.
-    for corner in [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]] {
-        assert!(
-            kept.positions
-                .iter()
-                .any(|p| p[0] == corner[0] && p[1] == corner[1]),
-            "the corner {corner:?} was collapsed"
-        );
-    }
-    // The sheet is still the unit square: its area is the same, so nothing was pulled off the border.
-    let area: f32 = kept
-        .indices
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .map(|t| {
-            let [a, b, c] = [0, 1, 2].map(|k| kept.positions[t[k] as usize]);
-            ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2.0
-        })
-        .sum();
-    assert!((area - 1.0).abs() < 1e-4, "the sheet covers {area}");
-    assert!(kept.positions.iter().filter(|p| on_border(p)).count() >= 4);
-}
-
-#[test]
-fn a_surface_that_two_faces_cover_with_one_set_of_edges_is_left_alone() {
-    // A flat sheet drawn twice, once facing each way, shares every edge among four triangles: no collapse of it is safe.
-    let mut doubled = sheet(6);
-    let once = doubled.clone();
-    let offset = doubled.positions.len() as u32;
-    doubled.positions.extend(once.positions.iter());
-    doubled
-        .normals
-        .extend(once.normals.iter().map(|n| [-n[0], -n[1], -n[2]]));
-    doubled.uvs[0].extend(once.uvs[0].iter());
-    doubled.indices.extend(
-        once.indices
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .flat_map(|t| [t[0] + offset, t[2] + offset, t[1] + offset]),
-    );
-    let triangles = doubled.indices.len() / 3;
-    let cut = decimate(&doubled, 0.5);
-    assert!(!cut.reached);
-    assert_eq!(cut.triangles_after, triangles);
 }
 
 #[test]

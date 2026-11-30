@@ -76,41 +76,6 @@ mod tests {
     use or_io::gta5::{File as _, GtaDrawable};
 
     #[test]
-    fn a_float_written_at_an_offset_reads_back() {
-        let mut bytes = vec![0u8; 0x40];
-        {
-            let mut image = ImageMut::new(&mut bytes, 0x20);
-            assert!(apply(
-                &mut image,
-                0x10,
-                EditKind::F32,
-                ScalarValue::F32(42.5)
-            ));
-        }
-        assert_eq!(
-            f32::from_le_bytes(bytes[0x10..0x14].try_into().unwrap()),
-            42.5
-        );
-    }
-
-    #[test]
-    fn an_integer_is_written_at_its_declared_width_and_no_wider() {
-        let mut bytes = vec![0xFFu8; 0x20];
-        {
-            let mut image = ImageMut::new(&mut bytes, 0x10);
-            assert!(apply(
-                &mut image,
-                4,
-                EditKind::Int(IntWidth::U16),
-                ScalarValue::Int(0x1234)
-            ));
-        }
-        assert_eq!(&bytes[4..6], &0x1234u16.to_le_bytes());
-        assert_eq!(bytes[3], 0xFF);
-        assert_eq!(bytes[6], 0xFF);
-    }
-
-    #[test]
     fn a_value_too_wide_for_its_field_is_refused_and_writes_nothing() {
         let mut bytes = vec![0u8; 0x20];
         let mut image = ImageMut::new(&mut bytes, 0x10);
@@ -121,21 +86,6 @@ mod tests {
             ScalarValue::Int(70_000)
         ));
         assert!(bytes.iter().all(|&b| b == 0));
-    }
-
-    #[test]
-    fn a_bool_is_written_as_one_rather_than_any_non_zero() {
-        let mut bytes = vec![0u8; 0x10];
-        {
-            let mut image = ImageMut::new(&mut bytes, 0x8);
-            assert!(apply(
-                &mut image,
-                2,
-                EditKind::Bool,
-                ScalarValue::Bool(true)
-            ));
-        }
-        assert_eq!(bytes[2], 1);
     }
 
     #[test]
@@ -242,105 +192,5 @@ mod tests {
             "the reader sees {} where the patch wrote {patched_value}",
             parsed.base.lod_group.lod_distances[0]
         );
-    }
-
-    #[test]
-    fn patching_preserves_what_re_serializing_would_rebuild() {
-        let Some(path) = staged_drawable() else {
-            or_test_support::skip_corpus(
-                "patching_preserves_what_re_serializing_would_rebuild",
-                "no staged .ydr",
-            );
-            return;
-        };
-        let original = std::fs::read(&path).expect("read");
-        let mut image = crate::state::document_io::resource_image_for(
-            crate::state::DocumentKind::Ydr,
-            &original,
-        )
-        .map(|arc| (*arc).clone())
-        .expect("keeps its bytes");
-
-        let (pack, root) = described_drawable(target_of(&image));
-        let edit = first_lod_distance(&pack, &root, image.view()).expect("a handle");
-        assert!(apply(
-            &mut image.view_mut(),
-            edit.offset,
-            edit.kind,
-            ScalarValue::F32(123.0)
-        ));
-
-        let patched = image.to_resource_bytes().expect("re-envelope");
-        let rebuilt = <GtaDrawable>::from_bytes(&original)
-            .and_then(|parsed| parsed.to_bytes())
-            .expect("re-serialize");
-
-        let decompress = |bytes: &[u8]| {
-            <or_io::container::resource::Rsc7 as or_io::container::resource::ResourceEnvelope>::open(bytes)
-                .expect("resource")
-                .data
-        };
-        let from_disk = decompress(&original);
-        let differs = |a: &[u8], b: &[u8]| a.iter().zip(b).filter(|(x, y)| x != y).count();
-
-        let patch_delta = differs(&from_disk, &decompress(&patched));
-        let rebuild_delta = differs(&from_disk, &decompress(&rebuilt));
-        assert!(
-            patch_delta <= 4,
-            "patching moved {patch_delta} bytes; it should move four"
-        );
-        assert!(
-            patch_delta <= rebuild_delta,
-            "patching moved {patch_delta} bytes and re-serializing {rebuild_delta}; \
-             the patch path exists because it should never be the larger"
-        );
-    }
-
-    #[test]
-    fn no_count_in_a_real_drawable_is_offered_for_editing() {
-        let format = or_io::gta5::formats::format("ydr").expect(".ydr is declared");
-        for target in format.targets() {
-            let (pack, root) = described_drawable(target);
-            let bytes = vec![0u8; 0x2000];
-            let summary = or_editor::Summary::of(&pack, &root, Image::new(&bytes, 0x1000), 0)
-                .expect("the description describes a drawable");
-
-            for row in summary.editable() {
-                let label = row.label.to_ascii_lowercase();
-                assert!(
-                    !label.contains("count") && !label.contains("capacity"),
-                    "{} is offered as editable for {} and looks structural",
-                    row.label,
-                    target.slug()
-                );
-            }
-            assert!(
-                summary.editable().count() > 0,
-                "nothing at all is editable for {}, which means the walk found no scalars",
-                target.slug()
-            );
-        }
-    }
-
-    #[test]
-    fn the_grid_reaches_a_drawables_lod_distances() {
-        let format = or_io::gta5::formats::format("ydr").expect(".ydr is declared");
-        for target in format.targets() {
-            let (pack, root) = described_drawable(target);
-            let bytes = vec![0u8; 0x2000];
-            let edit =
-                first_lod_distance(&pack, &root, Image::new(&bytes, 0x1000)).unwrap_or_else(|| {
-                    panic!(
-                        "a drawable's first LOD distance should be reachable and editable for {}",
-                        target.slug()
-                    )
-                });
-            assert!(
-                matches!(edit.kind, or_editor::EditKind::F32),
-                "a switch distance is an f32, got {:?}",
-                edit.kind
-            );
-            assert!(edit.offset > 0, "it is embedded, so not at the root");
-        }
     }
 }

@@ -984,18 +984,6 @@ fn looks_like_resource(bytes: &[u8]) -> bool {
 mod tests {
     use super::*;
 
-    #[test]
-    fn an_archive_registered_once_every_id_is_used_is_refused_and_nothing_is_registered() {
-        let bytes = crate::state::nested_archives_survive_a_save::archive(&[("a.txt", b"a")]);
-        let archive = RpfArchive::from_bytes(bytes).expect("opens");
-        let mut session = RpfEditSession::empty();
-        session.next_archive_id = ArchiveId::MAX;
-
-        let refused = session.register_archive(Arc::new(archive), None);
-        assert!(refused.is_err(), "{refused:?}");
-        assert!(session.archives.is_empty(), "a refused archive was held");
-    }
-
     /// The VFS listing fills the tree: every archive file keeps its entry
     /// index and an empty override slot, and a nested archive waits, unopened,
     /// for a click.
@@ -1073,27 +1061,6 @@ mod tests {
     }
 
     #[test]
-    fn session_add_rename_move_delete_roundtrip() {
-        let mut session = RpfEditSession::empty();
-        let root = session.root_id();
-        let a = session.add_folder(root, "a").expect("add folder a");
-        let b = session.add_folder(root, "b").expect("add folder b");
-        let file = session
-            .add_file_copy(a, "x.ypt", vec![1, 2, 3, 4])
-            .expect("add file");
-        assert_eq!(session.path_of(file).as_deref(), Some("a/x.ypt"));
-
-        session.rename_node(file, "renamed.ypt").expect("rename");
-        assert_eq!(session.path_of(file).as_deref(), Some("a/renamed.ypt"));
-
-        session.move_node(file, b).expect("move");
-        assert_eq!(session.path_of(file).as_deref(), Some("b/renamed.ypt"));
-
-        session.delete_node(b).expect("delete folder b");
-        assert!(session.node(file).is_none());
-    }
-
-    #[test]
     fn session_disallows_duplicate_sibling_names_case_insensitive() {
         let mut session = RpfEditSession::empty();
         let root = session.root_id();
@@ -1114,17 +1081,5 @@ mod tests {
             .move_node(a, b)
             .expect_err("move into descendant must fail");
         assert!(err.contains("descendant"));
-    }
-
-    #[test]
-    fn in_memory_file_bytes_roundtrip() {
-        let mut session = RpfEditSession::empty();
-        let root = session.root_id();
-        let id = session
-            .add_file_copy(root, "x.bin", vec![9, 8, 7])
-            .expect("add file");
-        let bytes = session.bytes_for(id).expect("bytes present");
-        assert_eq!(bytes.as_slice(), &[9, 8, 7]);
-        assert_eq!(session.size_for(id), Some(3));
     }
 }

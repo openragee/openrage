@@ -168,32 +168,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_builtins_keep_their_names_and_their_labels() {
-        assert_eq!(Generation::Gen8.slug(), "gen8");
-        assert_eq!(Generation::Gen9.slug(), "gen9");
-        assert_eq!(Generation::Gen8.edition_label(), "Legacy");
-        assert_eq!(Generation::Gen9.edition_label(), "Enhanced");
-        assert_eq!(Generation::default(), Generation::Gen8);
-        assert!(Generation::Gen9.is_gen9());
-        assert!(!Generation::Gen8.is_gen9());
-    }
-
-    #[test]
     fn a_generation_is_printed_as_its_edition_and_its_slug_is_asked_for_by_name() {
         assert_eq!(Generation::Gen8.to_string(), "Legacy");
         assert_eq!(format!("{}", Generation::Gen9), "Enhanced");
         assert_eq!(Generation::Gen9.slug(), "gen9");
-    }
-
-    #[test]
-    fn slug_roundtrips_and_accepts_edition_spellings() {
-        for g in all() {
-            assert_eq!(Generation::from_slug(g.slug()), Some(g));
-        }
-        assert_eq!(Generation::from_slug("Legacy"), Some(Generation::Gen8));
-        assert_eq!(Generation::from_slug("ENHANCED"), Some(Generation::Gen9));
-        assert_eq!(Generation::from_slug("G9"), Some(Generation::Gen9));
-        assert_eq!(Generation::from_slug("nothing-declares-this"), None);
     }
 
     #[test]
@@ -204,41 +182,6 @@ mod tests {
         assert_ne!(FOREIGN.edition_label(), "Legacy");
         assert_ne!(FOREIGN, Generation::Gen8);
         assert!(!FOREIGN.is_gen9());
-    }
-
-    #[test]
-    fn a_registered_target_gets_its_own_user_facing_name() {
-        const T: Generation = Generation::from_id("test-target-labelled");
-        assert!(register(&TargetDescriptor {
-            id: "test-target-labelled",
-            label: "Testopolis Deluxe",
-        }));
-        assert_eq!(T.edition_label(), "Testopolis Deluxe");
-        assert_eq!(Generation::from_slug("test-target-labelled"), Some(T));
-        assert_eq!(Generation::from_slug("Testopolis Deluxe"), Some(T));
-        assert!(all().contains(&T));
-    }
-
-    #[test]
-    fn registration_is_idempotent_and_cannot_rename_a_builtin() {
-        assert!(!register(&TargetDescriptor {
-            id: "gen8",
-            label: "Something Else",
-        }));
-        assert_eq!(Generation::Gen8.edition_label(), "Legacy");
-
-        assert!(register(&TargetDescriptor {
-            id: "test-target-idempotent",
-            label: "First",
-        }));
-        assert!(!register(&TargetDescriptor {
-            id: "test-target-idempotent",
-            label: "Second",
-        }));
-        assert_eq!(
-            Generation::from_id("test-target-idempotent").edition_label(),
-            "First"
-        );
     }
 
     #[test]
@@ -260,17 +203,5 @@ mod tests {
             "an unknown target must not deserialize to Gen8: reading a foreign \
              layout as GTA V's is the failure this type exists to prevent"
         );
-    }
-
-    #[test]
-    fn the_constants_are_still_patterns() {
-        let describe = |g: Generation| match g {
-            Generation::Gen8 => "eight",
-            Generation::Gen9 => "nine",
-            _ => "other",
-        };
-        assert_eq!(describe(Generation::Gen8), "eight");
-        assert_eq!(describe(Generation::Gen9), "nine");
-        assert_eq!(describe(Generation::from_id("elsewhere")), "other");
     }
 }

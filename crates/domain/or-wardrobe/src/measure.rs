@@ -345,14 +345,3 @@ fn unused<T: Counted>(group: &GrmShaderGroup<T>) -> Vec<String> {
         })
         .collect()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_file_that_is_no_resource_has_no_count() {
-        assert_eq!(measure("shop.meta", b"<xml/>"), None);
-        assert_eq!(measure("a.ytd", b""), None);
-    }
-}

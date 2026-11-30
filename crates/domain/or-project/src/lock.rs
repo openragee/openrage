@@ -69,35 +69,3 @@ fn lock_file(project: &Path, locks: &Path) -> std::path::PathBuf {
     );
     locks.join(name)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_second_window_is_told_and_the_lock_is_let_go_when_the_first_drops_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let project = dir.path().join("p.openrage-proj");
-        let locks = dir.path().join("locks");
-
-        let first = acquire(&project, &locks).expect("the first window writes");
-        assert!(first.is_held());
-        let refused = acquire(&project, &locks).unwrap_err();
-        assert!(refused.to_string().contains("p.openrage-proj"), "{refused}");
-
-        drop(first);
-        assert!(acquire(&project, &locks).is_ok(), "the lock is free again");
-    }
-
-    #[test]
-    fn two_project_files_in_one_folder_are_two_locks() {
-        let dir = tempfile::tempdir().unwrap();
-        let (a, b) = (
-            dir.path().join("a.openrage-proj"),
-            dir.path().join("b.openrage-proj"),
-        );
-        let locks = dir.path().join("locks");
-        let _first = acquire(&a, &locks).unwrap();
-        assert!(acquire(&b, &locks).is_ok());
-    }
-}

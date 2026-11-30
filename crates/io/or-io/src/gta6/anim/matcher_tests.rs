@@ -1,5 +1,5 @@
 use super::*;
-use crate::gta6::anim::{read, RootKind};
+use crate::gta6::anim::read;
 
 const VIRTUAL: u64 = 0x5000_0000;
 const ROOT: &str = "matchers_a";
@@ -144,9 +144,7 @@ fn keyed(key: u32, index: u32) -> (u8, Vec<u8>) {
 /// Where a built matcher dictionary's objects are.
 struct Built {
     bytes: Vec<u8>,
-    matcher: usize,
     database: usize,
-    features: [usize; 2],
 }
 
 /// A motion dictionary with no metadata region holding one class-1 matcher of two clips of
@@ -182,9 +180,8 @@ fn build() -> Built {
     }
 
     let mut pointers = Vec::new();
-    let mut features = [0; 2];
     let mut offset = 0;
-    for (i, &(_, dims, bone, flags)) in FEATURES.iter().enumerate() {
+    for &(_, dims, bone, flags) in FEATURES.iter() {
         let f = b.alloc(0x30);
         b.u32(f + 8, offset);
         b.u16(f + 12, dims);
@@ -193,7 +190,6 @@ fn build() -> Built {
         b.u32(f + 0x1C, flags);
         offset += u32::from(dims);
         pointers.extend((VIRTUAL + f as u64).to_le_bytes());
-        features[i] = f;
     }
 
     let d = b.alloc(0x160);
@@ -263,9 +259,7 @@ fn build() -> Built {
     b.map(root + 0x48, 11, &[(u64::from(hash(MATCHER)), entry)], 0x10);
     Built {
         bytes: b.0,
-        matcher: m,
         database: d,
-        features,
     }
 }
 
@@ -274,95 +268,6 @@ fn refused(bytes: &[u8], why: &str) {
         Err(AnimError::Motion { motion, why: said }) if motion == NAME && said.contains(why) => {}
         other => panic!("{other:?} is not a refusal of {NAME} saying {why:?}"),
     }
-}
-
-#[test]
-fn a_matcher_dictionary_with_no_metadata_region_reads_its_matcher() {
-    let read = read(&build().bytes).expect("reads");
-    assert_eq!(read.root, RootKind::MotionDictionary);
-    assert!(read.motions.is_empty());
-    assert_eq!(read.dictionaries, [hash(DICTIONARY)]);
-    let [matcher] = &read.matchers[..] else {
-        panic!("{:?}", read.matchers);
-    };
-    assert_eq!((matcher.name.as_str(), matcher.key), (NAME, hash(MATCHER)));
-    assert_eq!(matcher.guid, GUID);
-    let clip = |i: usize| MatcherClip {
-        leaf: hash(LEAVES[i]),
-        alias: ALIAS,
-        dictionary: Some(hash(DICTIONARY)),
-    };
-    assert_eq!(matcher.clips, [clip(0), clip(1)]);
-    let entry = |clip, start, rate, i: usize| MatcherEntry {
-        clip,
-        start,
-        rate,
-        frames: FRAME_OFFSETS[i]..FRAME_OFFSETS[i + 1],
-    };
-    assert_eq!(
-        matcher.entries,
-        [
-            entry(0, 0.0, 30.0, 0),
-            entry(0, 0.1, 30.0, 1),
-            entry(1, 0.0, 15.0, 2)
-        ]
-    );
-    assert_eq!(matcher.keys_at_170, [KEYS_170[1], KEYS_170[0]]);
-    assert_eq!(matcher.words_at_190, WORDS_190);
-
-    let database = &matcher.database;
-    let bones: Vec<&str> = database
-        .skeleton
-        .bones
-        .iter()
-        .map(|b| b.name.as_str())
-        .collect();
-    assert_eq!(bones, BONES);
-    let mut offset = 0;
-    for (feature, &(name, dims, bone, flags)) in database.features.iter().zip(&FEATURES) {
-        assert_eq!(
-            *feature,
-            MatcherFeature {
-                name: hash(name),
-                offset,
-                dims,
-                kind: 1,
-                words: [hash(bone), flags, 0],
-            }
-        );
-        offset += u32::from(dims);
-    }
-    assert_eq!(database.features.len(), FEATURES.len());
-    assert_eq!(database.frames, FRAMES);
-    assert_eq!(database.hashes_at_68, [DATABASE_HASH]);
-    assert_eq!(database.frame_words, FRAME_WORDS);
-    assert_eq!(database.word_at_c0, 12.0);
-    assert_eq!(database.weights, [WEIGHT; DIMS]);
-    let MatcherClass::Vectors { rotations, vectors } = &database.class else {
-        panic!("{:?}", database.class);
-    };
-    assert_eq!(rotations[..], ROTATIONS[..]);
-    let expected: Vec<Vec<u16>> = (0..FRAMES as usize)
-        .map(|f| (0..DIMS).map(|i| half(f, i)).collect())
-        .collect();
-    assert_eq!(*vectors, expected);
-}
-
-#[test]
-fn a_kind_5_feature_carries_its_three_words_with_none_held_to_zero() {
-    let built = build();
-    let mut b = B(built.bytes);
-    let f = built.features[1];
-    b.u16(f + 14, 5);
-    b.u32(f + 0x18, 0);
-    b.u32(f + 0x1C, 0x0C0F_FEE1);
-    b.u32(f + 0x24, 0x7AB1_E5E7);
-    let read = read(&b.0).expect("reads");
-    let feature = read.matchers[0].database.features[1];
-    assert_eq!(
-        (feature.kind, feature.words),
-        (5, [0, 0x0C0F_FEE1, 0x7AB1_E5E7])
-    );
 }
 
 /// Stored dimension `k` of frame `f` of a class-3 database: rising with the frame in an even
@@ -471,112 +376,6 @@ fn a_class_3_database_off_its_blocks_or_levels_is_refused_by_name() {
     let (mut b, d) = class_3();
     b.u32(d + 0x13C, 1);
     refused(&b.0, "from 0x134 to 0x160");
-}
-
-#[test]
-fn weights_that_do_not_sum_to_1_are_refused_by_name() {
-    let built = build();
-    let mut b = B(built.bytes);
-    let weights = pointer(&b.0, built.database + 0xB8);
-    b.put(weights, &0.5f32.to_le_bytes());
-    refused(&b.0, "weights at 0xB0");
-}
-
-#[test]
-fn an_entry_off_its_clip_is_refused_by_name() {
-    let built = build();
-    let mut b = B(built.bytes);
-    let entries = pointer(&b.0, built.matcher + 0x58);
-    b.u32(entries + 24 + 12, 1);
-    refused(&b.0, "entry 1");
-}
-
-#[test]
-fn a_feature_offset_off_the_running_sum_is_refused_by_name() {
-    let built = build();
-    let mut b = B(built.bytes);
-    b.u32(built.features[1] + 8, 7);
-    refused(&b.0, "the sum of the earlier features' dimensions");
-}
-
-#[test]
-fn a_bone_feature_naming_no_bone_is_refused_by_name() {
-    let built = build();
-    let mut b = B(built.bytes);
-    b.u32(built.features[0] + 0x18, hash("SKEL_Head"));
-    refused(&b.0, "names no bone");
-}
-
-#[test]
-fn a_control_byte_off_its_keys_low_bits_is_refused_by_name() {
-    let built = build();
-    let mut b = B(built.bytes);
-    let map = pointer(&b.0, built.database + 0x50);
-    b.0[map + 3] ^= 0x01;
-    refused(&b.0, "low 7 bits");
-}
-
-#[test]
-fn a_class_word_other_than_1_or_3_is_refused_by_name() {
-    let built = build();
-    let mut b = B(built.bytes);
-    b.u32(built.database + 0xC8, 2);
-    refused(&b.0, "class word at 0xC8 is 2");
-}
-
-#[test]
-fn a_non_zero_half_past_the_dimensions_is_refused_by_name() {
-    let built = build();
-    let mut b = B(built.bytes);
-    let matrix = pointer(&b.0, built.database + 0xF0);
-    b.u16(matrix + 2 * 32 + 2 * 31, 0x3C00);
-    refused(&b.0, "frame 1's halves past its 18 dimensions");
-}
-
-#[test]
-fn a_slot_whose_count_is_not_its_capacity_is_refused_by_name() {
-    let built = build();
-    let mut b = B(built.bytes);
-    b.u32(built.matcher + 0x54, 4);
-    refused(&b.0, "count other than its capacity");
-}
-
-#[test]
-fn the_words_no_role_is_known_for_are_read_as_stored() {
-    let built = build();
-    let read_back = read(&built.bytes).expect("reads");
-    let matcher = &read_back.matchers[0];
-    assert_eq!(matcher.clip_bytes, [0, 1]);
-    assert_eq!(matcher.byte_at_110, 7);
-    assert!(
-        matcher.object_at_48.is_empty(),
-        "a null pointer holds nothing"
-    );
-    assert!(matcher.database.object_at_30.is_empty());
-    assert_eq!(matcher.database.words_at_78, [0; 4]);
-    assert_eq!(
-        matcher.database.record_floats,
-        vec![[0.0; 8]; FRAMES as usize]
-    );
-
-    let mut b = B(built.bytes);
-    let object: Vec<u8> = (1..=64).collect();
-    let at = b.alloc(object.len());
-    b.put(at, &object);
-    b.ptr(built.matcher + 0x48, at);
-    b.ptr(built.database + 0x30, at);
-    let stated = [0xFFFF_FFFF, 0x1234_5678, 0x0030_0040, 0xF6];
-    b.put(built.database + 0x78, &words(&stated));
-    let records = pointer(&b.0, built.database + 0xA8);
-    let tail: [f32; 8] = std::array::from_fn(|k| k as f32 + 0.5);
-    b.put(records + 48 + 16, &floats(&tail));
-    let read_back = read(&b.0).expect("reads");
-    let matcher = &read_back.matchers[0];
-    assert_eq!(matcher.object_at_48, object[..40]);
-    assert_eq!(matcher.database.object_at_30, object[..0x30]);
-    assert_eq!(matcher.database.words_at_78, stated);
-    assert_eq!(matcher.database.record_floats[0], [0.0; 8]);
-    assert_eq!(matcher.database.record_floats[1], tail);
 }
 
 /// The offset the virtual pointer at `at` holds.

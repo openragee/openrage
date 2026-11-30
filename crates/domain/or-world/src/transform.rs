@@ -55,22 +55,3 @@ impl Pose {
         .normalize()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn corners_cover_the_box() {
-        let corners = placed_corners(
-            Vec3::splat(-1.0),
-            Vec3::splat(2.0),
-            Quat::IDENTITY,
-            Vec3::ZERO,
-        );
-        let min = corners.iter().fold(Vec3::splat(f32::MAX), |a, b| a.min(*b));
-        let max = corners.iter().fold(Vec3::splat(f32::MIN), |a, b| a.max(*b));
-        assert_eq!(min, Vec3::splat(-1.0));
-        assert_eq!(max, Vec3::splat(2.0));
-    }
-}

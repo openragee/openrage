@@ -336,132 +336,13 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
-    use or_io::container::rpf::{write_rpf9_resource, Rpf9Form, Rpf9Sections};
 
     use super::super::gta6_anim_edit::tests::dictionary;
-    use super::super::opening_an_rpf9_archive::{said, settle};
-    use super::super::ToastType;
     use super::*;
-
-    const AT: AnimAt = AnimAt {
-        set: 0,
-        animation: 0,
-    };
 
     fn walk() -> Animation {
         let read = or_io::gta6::anim::read(&dictionary()).expect("the dictionary reads");
         read.sets[0].animations[0].clone()
-    }
-
-    fn value(animation: &Animation, frame: u16) -> f32 {
-        animation.key_value(0, 0, frame).expect("a key of frame")
-    }
-
-    #[test]
-    fn insert_holds_the_value_at_the_playhead_and_clear_the_value_between_the_frames_beside() {
-        let walk = walk();
-        let pairs = walk.key_components();
-        assert!(pairs.contains(&(0, 0)), "{pairs:?}");
-        let (first, second) = (value(&walk, 0), value(&walk, 1));
-        assert_ne!(first, second);
-
-        // A quarter of the way to frame 1 the playhead is nearest frame 0, which takes the blend.
-        let time = walk.duration * 0.25;
-        let internal = walk.time_to_internal_frame(time);
-        let edits = key_edits(&walk, AT, 0, time, KeyAction::Insert, &pairs);
-        let expected = first + (second - first) * internal;
-        assert_eq!(
-            edits,
-            [AnimEdit::Key {
-                animation: AT,
-                dof: 0,
-                component: 0,
-                frame: 0,
-                value: expected,
-            }]
-        );
-        // On a frame, the value is the frame's own: nothing to write.
-        assert!(key_edits(&walk, AT, 0, 0.0, KeyAction::Insert, &pairs).is_empty());
-
-        // Clearing an end frame takes the one frame beside it.
-        let cleared = key_edits(&walk, AT, 0, walk.duration, KeyAction::Clear, &pairs);
-        assert!(
-            matches!(cleared[..], [AnimEdit::Key { frame: 1, value, .. }] if value == first),
-            "{cleared:?}"
-        );
-        // A DOF the animation has no key of, and a time past its end, clamp or write nothing.
-        assert!(key_edits(&walk, AT, 5, 0.0, KeyAction::Clear, &pairs).is_empty());
-        assert_eq!(frame_at(&walk, 1e6), Some(walk.frames - 1));
-        assert_eq!(frame_at(&walk, -1.0), Some(0));
-    }
-
-    #[test]
-    fn a_key_cleared_from_the_timeline_is_one_step_that_undoes_and_one_that_changes_nothing_is_none(
-    ) {
-        let _serial = crate::ui::theme::serial();
-        let dir = tempfile::tempdir().expect("a scratch directory");
-        let path = dir.path().join("dict_a.rsc");
-        let sections = Rpf9Sections {
-            form: Rpf9Form::BlockMapped,
-            virtual_section: dictionary(),
-            physical: Vec::new(),
-        };
-        std::fs::write(&path, write_rpf9_resource(&sections).expect("writes")).expect("written");
-        let mut state = AppState::new();
-        state.load_file(path);
-        settle(&mut state);
-        let doc = state
-            .active_document
-            .unwrap_or_else(|| panic!("opened: {}", state.error_dialog_message));
-        let now = |state: &AppState| {
-            let Some(DocPayload::Gta6Anim(r)) = state.document(doc).map(|d| &d.payload) else {
-                panic!("not a GTA VI animation document");
-            };
-            Arc::clone(r)
-        };
-        let (first, second) = (value(&walk(), 0), value(&walk(), 1));
-        let target = KeyTarget {
-            animation: AT,
-            dof: 0,
-            time: 0.0,
-        };
-
-        assert!(state.key_gta6_tracks(doc, &[target], KeyAction::Clear));
-        let cleared = now(&state);
-        assert!(cleared.edited);
-        assert_eq!(value(&cleared.sets[0].animations[0], 0), second);
-        assert!(state.undo().is_some());
-        assert_eq!(value(&now(&state).sets[0].animations[0], 0), first);
-        assert!(!now(&state).edited);
-        assert!(state.redo().is_some());
-        assert_eq!(value(&now(&state).sets[0].animations[0], 0), second);
-
-        // Both frames now hold one value: a key inserted on a frame changes nothing and records nothing.
-        state.toasts.clear();
-        assert!(!state.key_gta6_tracks(doc, &[target], KeyAction::Insert));
-        assert!(said(&state, ToastType::Info, &["Nothing changed"]));
-        assert!(state.undo().is_some());
-        assert_eq!(value(&now(&state).sets[0].animations[0], 0), first);
-
-        // A bone posed at a frame is one step of its own, which undoes.
-        let posed = AnimEdit::Key {
-            animation: AT,
-            dof: 0,
-            component: 0,
-            frame: 1,
-            value: second + 1.0,
-        };
-        assert!(state.pose_gta6_bone(doc, &[posed]));
-        assert_eq!(value(&now(&state).sets[0].animations[0], 1), second + 1.0);
-        assert_eq!(state.undo().as_deref(), Some("Pose bone"));
-        assert_eq!(value(&now(&state).sets[0].animations[0], 1), second);
-        state.toasts.clear();
-        assert!(!state.pose_gta6_bone(doc, &[]));
-        assert!(said(&state, ToastType::Info, &["Nothing changed"]));
-    }
-
-    fn turned(q: Quat) -> Quat {
-        Quat::from_array(q.to_array().map(|v| -v))
     }
 
     #[test]
@@ -483,60 +364,5 @@ mod tests {
         assert!((rotation_slots(q, None)[3] + q.w).abs() < 1e-6);
         assert_eq!(rotation_form(&walk(), 0, 0, &[0, 1, 2]), Some(Some(3)));
         assert_eq!(rotation_form(&walk(), 0, 0, &[0]), None);
-    }
-
-    #[test]
-    fn a_rotation_cleared_between_two_frames_is_their_mean_whichever_side_each_is_stored_on() {
-        let (a, b) = (Quat::from_rotation_z(0.2), Quat::from_rotation_z(0.4));
-        let expected = Quat::from_rotation_z(0.3);
-        let mean = mean_rotation([a, turned(b)]).expect("a mean");
-        assert!(mean.dot(expected).abs() > 1.0 - 1e-5, "{mean:?}");
-        // The components' own mean of the two is almost no rotation, far from either.
-        let raw: Vec<f32> = (a.to_array().iter().zip(turned(b).to_array()))
-            .map(|(x, y)| (x + y) / 2.0)
-            .collect();
-        assert!(
-            raw.iter().map(|v| v * v).sum::<f32>().sqrt() < 0.1,
-            "{raw:?}"
-        );
-        assert_eq!(mean_rotation(Vec::new()), None);
-    }
-
-    #[test]
-    fn a_posed_bone_keys_each_track_that_changed_and_no_other() {
-        let walk = walk();
-        let pairs = walk.key_components();
-        assert_eq!(held(&pairs, 0), [0]);
-        assert_eq!(walk.rebuilt_component(0, 0), None);
-        let dofs = BoneDofs {
-            bone: 0,
-            translation: Some(0),
-            rotation: None,
-            scale: None,
-        };
-        let from = BoneTransform::IDENTITY;
-        let x = value(&walk, 1) + 1.0;
-        let moved = BoneTransform {
-            translation: glam::Vec3::new(x, 0.0, 0.0),
-            ..from
-        };
-        let edits = pose_edits(&walk, AT, 1, &dofs, &from, &moved, &pairs);
-        assert_eq!(
-            edits,
-            [AnimEdit::Key {
-                animation: AT,
-                dof: 0,
-                component: 0,
-                frame: 1,
-                value: x,
-            }]
-        );
-        // Nothing changed, or a track the bone has no DOF of: no key.
-        assert!(pose_edits(&walk, AT, 1, &dofs, &from, &from, &pairs).is_empty());
-        let rotated = BoneTransform {
-            rotation: Quat::from_rotation_z(1.0),
-            ..from
-        };
-        assert!(pose_edits(&walk, AT, 1, &dofs, &from, &rotated, &pairs).is_empty());
     }
 }

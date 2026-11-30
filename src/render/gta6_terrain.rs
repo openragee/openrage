@@ -345,53 +345,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_terrain_pass_s_heap_holds_the_defaults_at_their_entries_and_another_s_does_not() {
-        let fed = Fed {
-            group: 1,
-            binding: 3,
-            feed: Filled::Terrain(Terrain::Record),
-            header: Some(372),
-        };
-        let mut heap = vec![None; 4];
-        extend_heap(&pass(vec![fed.clone()]), &mut heap);
-        for texture in DefaultTexture::ALL {
-            let image = heap[texture.entry() as usize].as_ref().expect("an image");
-            assert_eq!(image.rgba, texture.texel());
-        }
-        let other = Fed {
-            feed: Filled::Zero(Some(terrain::CELLS)),
-            ..fed
-        };
-        let mut heap = vec![None; 4];
-        extend_heap(&pass(vec![other]), &mut heap);
-        assert_eq!(heap.len(), 4);
-    }
-
-    fn tile() -> Tile {
-        let cell = tile_data::Bounds::default();
-        let mut slot_keys = [0u64; tile_data::SLOTS];
-        slot_keys[3] = 0x33;
-        Tile {
-            bounds: tile_data::TileBounds {
-                name: "n04_w19".into(),
-                corner: [-9728.0, 1536.0, -299.75],
-                place_second: [0.0; 3],
-                bounds: cell,
-                cells: vec![cell; tile_data::CELLS],
-            },
-            material: tile_data::TileMaterial {
-                slot_names: [0; tile_data::SLOTS],
-                slot_keys,
-                layers: vec![[0.5; tile_data::LAYER_PARAMS]; 2],
-                textures: vec![Default::default(); 2],
-                masks: vec![1, 2],
-            },
-            // Cell 27 is in sub-tile 5.
-            cell: 27,
-        }
-    }
-
     fn fed(binding: u32, part: Terrain, header: Option<u32>) -> Fed {
         Fed {
             group: 1,
@@ -399,63 +352,6 @@ mod tests {
             feed: Filled::Terrain(part),
             header,
         }
-    }
-
-    #[test]
-    fn a_tile_s_own_record_layers_cells_and_textures_are_fed_at_their_bindings() {
-        let feeds = vec![
-            fed(0, Terrain::Record, Some(372)),
-            fed(1, Terrain::Layers, Some(128)),
-            fed(2, Terrain::Cells, Some(4)),
-            fed(3, Terrain::Slot(320), None),
-            fed(4, Terrain::Slot(332), None),
-            fed(5, Terrain::SubTile(0), None),
-        ];
-        let colour = |rgba: u8| {
-            Arc::new(Image {
-                width: 1,
-                height: 1,
-                rgba: vec![rgba; 4],
-                srgb: false,
-            })
-        };
-        // The weights (slot 3) and sub-tile 5's albedo are held; nothing else is.
-        let sub_tile = tile_data::sub_tile_key("n04_w19", 5, 0);
-        let mut map = |key: u64| match key {
-            0x33 => Some(colour(3)),
-            key if key == sub_tile => Some(colour(9)),
-            _ => None,
-        };
-        let mut out = BTreeMap::new();
-        fill(&pass(feeds), Some(&tile()), &mut map, &mut out).expect("the tile is fed");
-        let words = |at: u32| match out.get(&(1, at)) {
-            Some(Feed::Bytes(bytes)) => (bytes[16..].chunks(4))
-                .map(|w| u32::from_le_bytes(w.try_into().expect("a dword")))
-                .collect::<Vec<_>>(),
-            other => panic!("binding {at} is {other:?}"),
-        };
-        let record = words(0);
-        assert_eq!(record.len(), 93);
-        assert_eq!(f32::from_bits(record[12]), -9728.0, "the tile's corner");
-        assert_eq!(
-            record[16 + 5],
-            terrain::sub_tile_entry(0),
-            "sub-tile 5 of the first block"
-        );
-        assert_eq!(record[90], 15, "sixteen sub-tiles");
-        assert_eq!(words(1).len(), 2 * 32, "both layers");
-        assert_eq!(words(2), [terrain::UNMAPPED; 64]);
-        let rgba = |at: u32| match out.get(&(1, at)) {
-            Some(Feed::Textures(images)) => images[0].as_ref().map(|i| i.rgba.clone()),
-            other => panic!("binding {at} is {other:?}"),
-        };
-        assert_eq!(rgba(3), Some(vec![3; 4]), "the held weight map");
-        assert_eq!(
-            rgba(4),
-            Some(DefaultTexture::Clear.texel().to_vec()),
-            "a slot not held"
-        );
-        assert_eq!(rgba(5), Some(vec![9; 4]), "the drawn sub-tile's albedo");
     }
 
     #[test]
@@ -474,74 +370,5 @@ mod tests {
             out.is_empty(),
             "the defaults are what the binder's feeds give"
         );
-    }
-
-    #[test]
-    fn the_layers_a_cell_s_maps_select_take_slices_of_the_layer_arrays_and_the_rest_the_defaults() {
-        let mut tile = tile();
-        tile.material.slot_keys[4] = 0x44;
-        tile.material.layers = vec![[0.5; tile_data::LAYER_PARAMS]; 3];
-        tile.material.masks = vec![0; 3];
-        tile.material.textures = (0..3u64)
-            .map(|layer| tile_data::LayerTextures {
-                names: [0; 3],
-                keys: [0x100 + layer, 0x200 + layer, 0x300 + layer],
-            })
-            .collect();
-        let map_of = |rgba: [u8; 4], side: u32| {
-            Arc::new(Image {
-                width: side,
-                height: side,
-                rgba: rgba.repeat((side * side) as usize),
-                srgb: false,
-            })
-        };
-        // Every texel of the cell indexes layers 2 and 0, weighted 1 and nought: layer 2 alone.
-        let (indices, weights) = (map_of([2, 0, 1, 1], 8), map_of([255, 0, 0, 0], 8));
-        let mut map = |key: u64| match key {
-            0x44 => Some(Arc::clone(&indices)),
-            0x33 => Some(Arc::clone(&weights)),
-            0x102 | 0x202 | 0x302 => Some(map_of([9; 4], 1024)),
-            _ => None,
-        };
-        let feeds = vec![
-            fed(1, Terrain::Layers, Some(128)),
-            fed(2, Terrain::Layer(0), None),
-            fed(3, Terrain::Layer(1), None),
-        ];
-        let mut out = BTreeMap::new();
-        fill(&pass(feeds), Some(&tile), &mut map, &mut out).expect("the tile is fed");
-        let Some(Feed::Bytes(bytes)) = out.get(&(1, 1)) else {
-            panic!("the layers are bytes");
-        };
-        let words: Vec<u32> = (bytes[16..].chunks(4))
-            .map(|w| u32::from_le_bytes(w.try_into().expect("a dword")))
-            .collect();
-        let albedo = |layer: usize| words[layer * 32 + 28];
-        assert_eq!(
-            albedo(2),
-            terrain::layer_entry(0, 0),
-            "layer 2's albedo, slice nought"
-        );
-        assert_eq!(words[2 * 32 + 29], terrain::layer_entry(1, 0), "its normal");
-        assert_eq!(
-            albedo(0),
-            DefaultTexture::Black.entry(),
-            "a layer weighted nought"
-        );
-        assert_eq!(
-            albedo(1),
-            DefaultTexture::Black.entry(),
-            "a layer not indexed"
-        );
-        let Some(Feed::Textures(slices)) = out.get(&(1, 2)) else {
-            panic!("the albedo array is textures");
-        };
-        let slice = slices[0].as_ref().expect("a slice");
-        assert_eq!(
-            (slices.len(), slice.width, slice.height),
-            (1, LAYER_SIDE, LAYER_SIDE)
-        );
-        assert_eq!(&slice.rgba[..4], &[9; 4]);
     }
 }

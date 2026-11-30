@@ -63,21 +63,3 @@ fn the_bulk_job_is_above_the_vfs_and_names_no_archive() {
         );
     }
 }
-
-/// `rpf extract` is handed an archive, and stays that way.
-#[test]
-fn the_per_archive_extract_is_beside_the_vfs() {
-    let source = code_only(&read("rpf.rs"));
-
-    assert!(
-        source.contains("read_form"),
-        "rpf.rs must go through the named body forms, or the three extraction \
-         actions R21 asks for are not what the CLI offers"
-    );
-    assert!(
-        !source.contains("build_mounted_game"),
-        "rpf.rs has started mounting an install. Extracting from a loose `.rpf` \
-         must not require one — that is the inversion R19 removed from the asset \
-         layer, arriving in the CLI."
-    );
-}

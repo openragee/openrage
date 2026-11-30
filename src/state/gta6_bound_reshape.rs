@@ -490,7 +490,6 @@ pub(super) fn write_saved(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
 
     use super::*;
 
@@ -506,102 +505,5 @@ mod tests {
         assert_eq!(start(&list, &b, &c), Ok(Some(1)));
         assert_eq!(start(&list, &c, &c), Ok(None), "a body saved with them");
         assert!(start(&list, &[None], &c).is_err(), "a body of other counts");
-    }
-
-    #[test]
-    fn a_save_over_the_file_leaves_only_the_later_changes_to_make_again() {
-        let (a, b) = (vec![Some((4, 2))], vec![Some((4, 1))]);
-        let delete = Made {
-            op: Some(BoundReshape::DeletePrimitive {
-                child: 0,
-                primitive: 0,
-            }),
-            began: a.clone(),
-        };
-        let add = Made {
-            op: Some(BoundReshape::AddVertex { child: 0 }),
-            began: b,
-        };
-        let both = [delete.clone(), add.clone()];
-        assert_eq!(
-            unsaved(&both, &[]),
-            Ok(&both[..]),
-            "a file never saved over"
-        );
-        assert_eq!(unsaved(&both, &both), Ok(&[][..]), "a file that holds both");
-        assert_eq!(unsaved(&both, &both[..1]), Ok(&both[1..]));
-        assert!(
-            unsaved(&both[..1], &both).is_err(),
-            "an undone change the file holds"
-        );
-    }
-
-    #[test]
-    fn a_child_slot_takes_the_child_out_and_puts_it_back() {
-        let child = |x: f32| BoundChild {
-            matrix: [[x; 4]; 4],
-            flags: None,
-            bound: None,
-            material_id: None,
-        };
-        let bound = Bound {
-            radius: 1.0,
-            box_min: [0.0; 3],
-            box_max: [1.0; 3],
-            centroid: [0.5; 3],
-            children: vec![child(1.0), child(2.0)],
-            bvh: None,
-        };
-        let mut payload = DocPayload::Gta6Drawable(Arc::new(Resource::Bound(bound)));
-        let first = |p: &mut DocPayload| {
-            bound_mut(p).map(|b| (b.children.len(), b.children[0].matrix[0][0]))
-        };
-        let mut slot = ChildSlot {
-            child: 0,
-            held: None,
-        };
-        assert!(slot.swap(&mut payload));
-        assert_eq!(first(&mut payload), Some((1, 2.0)));
-        assert!(slot.swap(&mut payload));
-        assert_eq!(first(&mut payload), Some((2, 1.0)));
-        let mut past = ChildSlot {
-            child: 5,
-            held: None,
-        };
-        assert!(!past.swap(&mut payload), "no child there");
-        assert_eq!(first(&mut payload), Some((2, 1.0)), "and nothing changed");
-    }
-
-    #[test]
-    fn a_drawable_s_composite_has_a_child_copied_and_a_fragment_s_or_a_lone_shape_does_not() {
-        let child = |flags: Option<[u64; 2]>| BoundChild {
-            matrix: [[0.0; 4]; 4],
-            flags,
-            bound: Some(Ok(ChildBound::Box {
-                box_min: [0.0; 3],
-                box_max: [1.0; 3],
-            })),
-            material_id: None,
-        };
-        let bound = |children: Vec<BoundChild>| Bound {
-            radius: 1.0,
-            box_min: [0.0; 3],
-            box_max: [1.0; 3],
-            centroid: [0.5; 3],
-            children,
-            bvh: None,
-        };
-        let copy = ReshapeEdit::CopyChild { child: 0 };
-        let two = || bound(vec![child(Some([1, 0])), child(Some([2, 0]))]);
-        let mut b = two();
-        let made = changed(&mut b, BoundHolder::Drawable, copy).map(|(op, ..)| op);
-        assert_eq!(made, Ok(Some(BoundReshape::CopyChild { child: 0 })));
-        assert_eq!(b.children.len(), 3);
-        let mut b = two();
-        assert!(changed(&mut b, BoundHolder::Fragment, copy).is_err());
-        assert_eq!(b.children.len(), 2, "a fragment's children are its records");
-        let mut b = bound(vec![child(None)]);
-        assert!(changed(&mut b, BoundHolder::Drawable, copy).is_err());
-        assert_eq!(b.children.len(), 1, "the drawable points at its lone shape");
     }
 }

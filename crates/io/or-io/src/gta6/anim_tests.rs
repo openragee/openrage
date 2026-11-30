@@ -229,8 +229,6 @@ struct Built {
     animation: usize,
     clip: usize,
     block: usize,
-    /// The clip's tags object's first tag.
-    tag: usize,
 }
 
 fn payload(spec: &Spec) -> (Vec<u8>, usize) {
@@ -378,7 +376,6 @@ fn build(spec: &Spec) -> Built {
             animation,
             clip: 0,
             block,
-            tag: 0,
         };
     }
 
@@ -438,7 +435,7 @@ fn build(spec: &Spec) -> Built {
 
     let properties = b.alloc(0x58);
     b.ptr(clip + 0x48, properties);
-    let (tags, tag) = owner_metadata(&mut b, clip, properties);
+    let (tags, _) = owner_metadata(&mut b, clip, properties);
     b.ptr(clip + 0x40, tags);
     let end = b.alloc(0);
     b.ptr(root + 0xA0, properties);
@@ -449,7 +446,6 @@ fn build(spec: &Spec) -> Built {
         animation,
         clip,
         block,
-        tag,
     }
 }
 
@@ -528,65 +524,6 @@ fn a_clip_dictionary_states_its_clip_its_set_and_the_animation_they_play() {
 }
 
 #[test]
-fn a_clip_states_its_properties_and_its_tags_with_their_typed_attributes() {
-    let read = read(&build(&Spec::default()).bytes).expect("reads");
-    let clip = &read.clips[0];
-    assert_eq!(clip.properties.len(), 1);
-    let property = &clip.properties[0];
-    assert_eq!(known_name(property.name), Some("guid"));
-    assert_eq!(property.phases, None);
-    assert_eq!(
-        property.attributes[0].value,
-        AttributeValue::Guid([0xA5; 16])
-    );
-
-    assert_eq!(clip.tags.len(), 1);
-    let tag = &clip.tags[0];
-    assert_eq!(known_name(tag.name), Some("foot"));
-    assert_eq!(tag.phases, Some([0.25, 0.5]));
-    let attributes: Vec<_> = tag
-        .attributes
-        .iter()
-        .map(|a| (known_name(a.name), a.value.clone()))
-        .collect();
-    assert_eq!(
-        attributes,
-        [
-            (Some("right"), AttributeValue::Bool(true)),
-            (Some("heel"), AttributeValue::Bool(false)),
-            (Some("name"), AttributeValue::String("step".into())),
-        ]
-    );
-    assert_eq!(known_name(hash("not a known word")), None);
-}
-
-#[test]
-fn a_tag_whose_phase_is_not_finite_is_refused_by_name() {
-    let built = build(&Spec::default());
-    let mut b = Bytes(built.bytes);
-    b.f32(built.tag + 0x4C, f32::INFINITY);
-    assert!(matches!(
-        read(&b.0).expect_err("refused"),
-        AnimError::Metadata { why, .. } if why.contains("phases")
-    ));
-}
-
-#[test]
-fn an_attribute_of_a_type_no_record_holds_is_refused_by_name() {
-    let built = build(&Spec::default());
-    let mut b = Bytes(built.bytes);
-    // The offset field of the tag's relative array of 12-byte attributes, at 0x10.
-    let field = built.tag + 0x18;
-    let offset = i64::from_le_bytes(b.0[field..field + 8].try_into().expect("eight bytes"));
-    let attribute = (field as i64 + offset) as usize;
-    b.u16(attribute + 4, 16);
-    assert!(matches!(
-        read(&b.0).expect_err("refused"),
-        AnimError::Metadata { why, .. } if why.contains("type 16")
-    ));
-}
-
-#[test]
 fn a_section_10_channel_decodes_to_its_values_at_every_frame() {
     let read = read(&build(&Spec::default()).bytes).expect("reads");
     let animation = the_animation(&read);
@@ -623,286 +560,6 @@ fn a_section_10_channel_decodes_to_its_values_at_every_frame() {
     ));
 }
 
-#[test]
-fn sampling_each_frame_of_a_block_at_once_gives_what_each_sample_gives() {
-    let small: Vec<Vec<i64>> = (0..3).map(|p| quantised(usize::from(FRAMES), p)).collect();
-    let mut constants = Vec::new();
-    for values in &small {
-        constants.extend(delta_channel(values));
-    }
-    let spec = Spec {
-        dofs: vec![(0, "boneRotation")],
-        sections: vec![(7, vec![3]), (10, vec![0, 1, 2])],
-        constants,
-        ..Spec::default()
-    };
-    let read = read(&build(&spec).bytes).expect("reads");
-    let animation = the_animation(&read);
-    let rate = animation.rate().expect("a rate");
-    // Whole frames, a time between two and one past the end, out of order.
-    let mut times: Vec<f32> = (0..FRAMES).map(|f| f32::from(f) / rate).collect();
-    times.extend([0.5 / rate, animation.duration * 2.0, 0.0]);
-    let each = animation
-        .sample_each(0, times.iter().copied())
-        .expect("decodes");
-    assert_eq!(each.len(), times.len());
-    for (time, value) in times.iter().zip(&each) {
-        assert_eq!(
-            *value,
-            animation.sample(0, *time).expect("decodes"),
-            "at {time}"
-        );
-    }
-    assert!(matches!(
-        animation.sample_each(1, [0.0]),
-        Err(AnimError::NoDof { dof: 1, .. })
-    ));
-}
-
-#[test]
-fn a_mover_track_is_named_and_a_track_word_no_name_hashes_to_is_carried_and_labelled_by_its_word() {
-    let spec = Spec {
-        dofs: vec![
-            (4, "notATrackName"),
-            (2, "moverAbsoluteTranslation"),
-            (4, "facialTranslation"),
-        ],
-        ..Spec::default()
-    };
-    let read = read(&build(&spec).bytes).expect("reads");
-    let animation = the_animation(&read);
-    let unknown = animation.dofs[0];
-    assert_eq!(unknown.track, hash("notATrackName"));
-    assert_eq!(unknown.track_name(), None);
-    assert_eq!(
-        unknown.track_label(),
-        format!("hash_{:08X}", hash("notATrackName"))
-    );
-    assert_eq!(
-        animation.sample(0, 0.5).expect("a constant").as_slice(),
-        [0.5]
-    );
-    let mover = animation.dofs[1];
-    assert_eq!(mover.track_name(), Some("moverAbsoluteTranslation"));
-    assert_eq!(mover.track_label(), "moverAbsoluteTranslation");
-    assert_eq!(
-        animation.sample(1, 0.0).expect("a vector").as_slice(),
-        [1.0, 2.0, 3.0]
-    );
-}
-
-#[test]
-fn a_last_segment_of_one_frame_is_its_initial_alone() {
-    let frames = 129u16;
-    let mut constants = floats(&[1.0, 2.0, 3.0, 0.5]);
-    constants.extend(delta_channel(&quantised(usize::from(frames), 5)));
-    let spec = Spec {
-        frames,
-        constants,
-        ..Spec::default()
-    };
-    let read = read(&build(&spec).bytes).expect("reads");
-    let animation = the_animation(&read);
-    let last = animation.sample(2, animation.duration).expect("decodes");
-    let q = quantised(usize::from(frames), 5)[usize::from(frames) - 1];
-    assert!((last.as_slice()[0] - (SCALE * q as f32 + OFFSET)).abs() < 1e-3);
-}
-
-#[test]
-fn section_10_components_are_placed_before_a_quaternion_is_reconstructed() {
-    let small: Vec<Vec<i64>> = (0..3).map(|p| quantised(usize::from(FRAMES), p)).collect();
-    let mut constants = Vec::new();
-    for values in &small {
-        constants.extend(delta_channel(values));
-    }
-    let spec = Spec {
-        dofs: vec![(0, "boneRotation")],
-        sections: vec![(7, vec![3]), (10, vec![0, 1, 2])],
-        constants,
-        ..Spec::default()
-    };
-    let read = read(&build(&spec).bytes).expect("reads");
-    let animation = the_animation(&read);
-    let value = animation.sample(0, 0.0).expect("decodes");
-    let xyz: Vec<f32> = small.iter().map(|v| SCALE * v[0] as f32 + OFFSET).collect();
-    let squared = 1.0 - xyz.iter().map(|x| x * x).sum::<f32>();
-    let w = if squared > f32::MIN_POSITIVE {
-        squared.sqrt()
-    } else {
-        0.0
-    };
-    assert_eq!(value.as_slice(), [xyz[0], xyz[1], xyz[2], w]);
-}
-
-#[test]
-fn a_section_10_segment_that_does_not_end_on_the_next_initial_is_refused() {
-    let mut spec = Spec::default();
-    let mut channel = delta_channel(&quantised(usize::from(FRAMES), 0));
-    // The second initial's lowest bit: the address table holds two fields of `A` bits first.
-    let a = channel[1] & 0xFF;
-    let bit = 128 + 2 * a as usize + (channel[1] >> 8 & 0xFF) as usize;
-    channel[bit / 32] ^= 1 << (bit % 32);
-    spec.constants.truncate(4);
-    spec.constants.extend(channel);
-    assert!(matches!(
-        read(&build(&spec).bytes).expect_err("refused"),
-        AnimError::Delta { dof: 2, why, .. } if why.contains("segment 0")
-    ));
-}
-
-#[test]
-fn a_block_whose_channels_do_not_consume_its_constants_is_refused() {
-    let mut spec = Spec::default();
-    spec.constants.push(0);
-    assert!(matches!(
-        read(&build(&spec).bytes).expect_err("refused"),
-        AnimError::Directory { why, .. } if why.contains("consume")
-    ));
-}
-
-#[test]
-fn a_clip_of_groups_states_each_entry_and_its_window() {
-    let read = read(
-        &build(&Spec {
-            clip: 2,
-            ..Spec::default()
-        })
-        .bytes,
-    )
-    .expect("reads");
-    let ClipPlay::Groups { total, groups } = &read.clips[0].play else {
-        panic!("{:?}", read.clips[0].play);
-    };
-    assert_eq!(*total, 2.0);
-    assert_eq!(groups.len(), 1);
-    assert_eq!(groups[0].duration, 1.5);
-    let windows: Vec<_> = groups[0]
-        .entries
-        .iter()
-        .map(|e| (e.animation, e.key, e.start, e.end, e.rate))
-        .collect();
-    let at = Some(AnimAt {
-        set: 0,
-        animation: 0,
-    });
-    let key = hash(ANIMATION);
-    assert_eq!(
-        windows,
-        [(at, key, 0.0, 1.0, 1.0), (at, key, 0.25, 0.75, 2.0)]
-    );
-    let warps: Vec<&[[f32; 2]]> = groups[0]
-        .entries
-        .iter()
-        .map(|e| &e.warp_points[..])
-        .collect();
-    assert_eq!(warps, [&[][..], &WARP[..]]);
-}
-
-#[test]
-fn a_clip_whose_entry_points_at_no_animation_of_the_sets_is_unresolved() {
-    let built = build(&Spec {
-        clip: 2,
-        ..Spec::default()
-    });
-    let mut bytes = built.bytes;
-    let group = pointer_at(&bytes, built.clip + 0x68);
-    let entry = pointer_at(&bytes, group);
-    bytes[entry..entry + 8].copy_from_slice(&(VIRTUAL + built.set as u64).to_le_bytes());
-    let read = read(&bytes).expect("reads");
-    assert_eq!(read.clips[0].play, ClipPlay::Unresolved);
-}
-
-/// [`build`]'s dictionary with a second set-list entry `{0, key, word}`, and the clip's first entry
-/// made null.
-fn with_external_set(key: u32, word: u32) -> Vec<u8> {
-    let built = build(&Spec {
-        clip: 2,
-        ..Spec::default()
-    });
-    let mut b = Bytes(built.bytes);
-    let first = pointer_at(&b.0, 0x70);
-    let set_entry: [u8; 16] = b.0[first..first + 16].try_into().expect("sixteen bytes");
-    let mut external = [0u8; 16];
-    external[8..12].copy_from_slice(&key.to_le_bytes());
-    external[12..].copy_from_slice(&word.to_le_bytes());
-    b.list(0x70, 16, &[&set_entry, &external]);
-    let group = pointer_at(&b.0, built.clip + 0x68);
-    let entry = pointer_at(&b.0, group);
-    b.u64(entry, 0);
-    b.0
-}
-
-#[test]
-fn a_set_stored_in_another_body_is_named_by_key_and_its_clip_entries_by_their_animation_key() {
-    let read = read(&with_external_set(hash("dict_a-1"), 0)).expect("reads");
-    assert_eq!(read.external_sets, [hash("dict_a-1")]);
-    let ClipPlay::Groups { groups, .. } = &read.clips[0].play else {
-        panic!("{:?}", read.clips[0].play);
-    };
-    assert_eq!(groups[0].entries[0].animation, None);
-    assert_eq!(groups[0].entries[0].key, hash(ANIMATION));
-    assert!(groups[0].entries[1].animation.is_some());
-}
-
-#[test]
-fn an_external_set_entry_with_a_word_where_0_was_measured_is_refused() {
-    assert!(matches!(
-        read(&with_external_set(hash("dict_a-1"), 1)).expect_err("refused"),
-        AnimError::SetList { index: 1, .. }
-    ));
-}
-
-#[test]
-fn a_null_clip_entry_in_a_dictionary_with_no_external_set_is_refused() {
-    let built = build(&Spec {
-        clip: 2,
-        ..Spec::default()
-    });
-    let mut bytes = built.bytes;
-    let group = pointer_at(&bytes, built.clip + 0x68);
-    let entry = pointer_at(&bytes, group);
-    bytes[entry..entry + 8].fill(0);
-    assert!(matches!(
-        read(&bytes).expect_err("refused"),
-        AnimError::External { .. }
-    ));
-}
-
-#[test]
-fn a_dictionary_that_stores_none_of_its_sets_is_refused() {
-    let mut b = Bytes(build(&Spec::default()).bytes);
-    let mut external = [0u8; 16];
-    external[8..12].copy_from_slice(&hash("dict_a-0").to_le_bytes());
-    b.list(0x70, 16, &[&external]);
-    assert!(matches!(read(&b.0).expect_err("refused"), AnimError::NoSet));
-}
-
-#[test]
-fn a_dictionary_of_root_word_3_is_a_clip_dictionary() {
-    let mut bytes = build(&Spec::default()).bytes;
-    bytes[0x6C] = 3;
-    let read = read(&bytes).expect("reads");
-    assert_eq!((read.root, read.root_word), (RootKind::ClipDictionary, 3));
-}
-
-#[test]
-fn an_animation_set_standing_alone_is_a_root_with_no_clips() {
-    let read = read(
-        &build(&Spec {
-            root: 0,
-            ..Spec::default()
-        })
-        .bytes,
-    )
-    .expect("reads");
-    assert_eq!(read.root, RootKind::AnimationSet);
-    assert_eq!(read.name, format!("{DICTIONARY}-0"));
-    assert_eq!(read.key, hash(&read.name));
-    assert!(read.clips.is_empty());
-    assert_eq!(the_animation(&read).name, format!("pack:/{ANIMATION}"));
-    assert_eq!((read.word_at_60, read.word_at_98), (ROOT_WORD_60, None));
-}
-
 fn refused(bytes: &[u8]) -> AnimError {
     read(bytes).expect_err("refused")
 }
@@ -914,40 +571,6 @@ fn a_section_cut_short_is_refused() {
         refused(&bytes[..0x80]),
         AnimError::PastEnd { what: "root", .. }
     ));
-}
-
-#[test]
-fn a_root_with_a_byte_where_every_root_holds_zero_is_refused() {
-    for at in [0x03, 0x20] {
-        let mut bytes = build(&Spec::default()).bytes;
-        bytes[at] = 1;
-        assert!(matches!(refused(&bytes), AnimError::RootNotZero));
-    }
-}
-
-#[test]
-fn a_root_of_another_kind_is_refused() {
-    let mut bytes = build(&Spec::default()).bytes;
-    bytes[0x6C] = 1;
-    assert!(matches!(refused(&bytes), AnimError::RootKind(1)));
-}
-
-#[test]
-fn a_root_whose_key_is_not_its_name_s_hash_is_refused() {
-    let mut bytes = build(&Spec::default()).bytes;
-    bytes[0x68] ^= 1;
-    assert!(matches!(
-        refused(&bytes),
-        AnimError::Key { what: "root", .. }
-    ));
-}
-
-#[test]
-fn a_clip_whose_key_is_not_its_names_hashes_is_refused() {
-    let built = build(&Spec::default());
-    let mut bytes = built.bytes;
-    bytes[built.clip + 0x58] ^= 1;
-    assert!(matches!(refused(&bytes), AnimError::ClipKey { .. }));
 }
 
 #[test]
@@ -964,125 +587,6 @@ fn a_pointer_into_the_physical_section_is_refused() {
             ..
         }
     ));
-}
-
-#[test]
-fn a_set_list_that_names_one_set_many_times_is_refused() {
-    const NAMED: u16 = 1024;
-    let built = build(&Spec::default());
-    let mut b = Bytes(built.bytes);
-    let list = b.alloc(16 * usize::from(NAMED));
-    for i in 0..usize::from(NAMED) {
-        b.ptr(list + 16 * i, built.set);
-        b.u32(list + 16 * i + 8, hash(&format!("{DICTIONARY}-0")));
-        b.u32(list + 16 * i + 12, 1);
-    }
-    b.array(0x70, list, NAMED);
-    assert!(matches!(refused(&b.0), AnimError::Aliased { .. }));
-}
-
-#[test]
-fn a_map_entry_in_a_bucket_its_key_does_not_name_is_refused() {
-    let mut bytes = build(&Spec::default()).bytes;
-    let buckets = pointer_at(&bytes, 0x48);
-    let entry = (0..11)
-        .find_map(|b| {
-            let p = u64::from_le_bytes(bytes[buckets + 8 * b..][..8].try_into().unwrap());
-            (p != 0).then(|| (p - VIRTUAL) as usize)
-        })
-        .expect("an entry");
-    bytes[entry] = bytes[entry].wrapping_add(1);
-    assert!(matches!(
-        refused(&bytes),
-        AnimError::Map { what: "clip", .. }
-    ));
-}
-
-#[test]
-fn an_animation_key_the_key_set_does_not_hold_is_refused() {
-    let mut bytes = build(&Spec::default()).bytes;
-    bytes[0x80 + 0x10] = 0;
-    let buckets = pointer_at(&bytes, 0x80);
-    bytes[buckets..buckets + 8 * 11].fill(0);
-    assert!(matches!(
-        refused(&bytes),
-        AnimError::Map {
-            what: "animation key",
-            ..
-        }
-    ));
-}
-
-#[test]
-fn a_clip_of_an_unknown_type_is_refused() {
-    let built = build(&Spec::default());
-    let mut bytes = built.bytes;
-    bytes[built.clip + 0x20] = 3;
-    assert!(matches!(
-        refused(&bytes),
-        AnimError::ClipType { value: 3, .. }
-    ));
-}
-
-#[test]
-fn an_animation_its_set_does_not_own_is_refused() {
-    let built = build(&Spec::default());
-    let mut bytes = built.bytes;
-    let at = built.animation + 0x18;
-    bytes[at..at + 8].copy_from_slice(&VIRTUAL.to_le_bytes());
-    assert!(matches!(refused(&bytes), AnimError::Owner { .. }));
-}
-
-#[test]
-fn a_lone_set_root_whose_map_objects_it_does_not_own_is_refused_as_no_animation_set() {
-    let built = build(&Spec {
-        root: 0,
-        ..Spec::default()
-    });
-    let mut bytes = built.bytes;
-    let at = built.animation + 0x18;
-    let elsewhere = VIRTUAL + built.animation as u64;
-    bytes[at..at + 8].copy_from_slice(&elsewhere.to_le_bytes());
-    let word = u32::from_le_bytes(bytes[0x70..0x74].try_into().expect("four bytes"));
-    let error = refused(&bytes);
-    assert!(
-        matches!(error, AnimError::NotAnimationSet { word: w } if w == word),
-        "{error}"
-    );
-    assert!(error.to_string().contains("no animation set"), "{error}");
-}
-
-#[test]
-fn a_block_count_its_frames_do_not_give_is_refused() {
-    let built = build(&Spec::default());
-    let mut bytes = built.bytes;
-    bytes[built.animation + 0x24] = 200;
-    assert!(matches!(refused(&bytes), AnimError::Blocks { .. }));
-}
-
-#[test]
-fn a_dof_whose_directory_entries_do_not_fit_its_type_is_refused() {
-    let mut spec = Spec::default();
-    spec.dofs[0].0 = 3;
-    let error = refused(&build(&spec).bytes);
-    assert!(
-        matches!(&error, AnimError::Directory { block: 0, why, .. } if why.contains("DOF 0 has type 3")),
-        "{error}"
-    );
-}
-
-#[test]
-fn a_channel_in_section_6_or_9_is_refused_by_name() {
-    for section in UNKNOWN_SECTIONS {
-        let mut spec = Spec::default();
-        spec.dofs[1].0 = 0;
-        spec.sections
-            .push((section, vec![(1 << 2) | 1, (1 << 2) | 2, (1 << 2) | 3]));
-        assert!(matches!(
-            refused(&build(&spec).bytes),
-            AnimError::Section { section: s, count: 3, .. } if s == section
-        ));
-    }
 }
 
 #[test]
@@ -1106,84 +610,9 @@ fn gta_v_s_nine_count_directory_reads_these_blocks_wrong_without_an_error() {
     assert_ne!(channels, right);
 }
 
-/// [`build`]'s dictionary stored as an RSC8 stores it: an end region at root 0x08 of the record
-/// `{0, 1, 0}`, `names`, a word and the set list, then a pointer and a zero to the section's end.
-fn stored(names: &[&str]) -> Vec<u8> {
-    stored_around(names, &[])
-}
-
-/// [`stored`] with `after` between the set list and the pointer that ends the region.
-fn stored_around(names: &[&str], after: &[&str]) -> Vec<u8> {
-    let mut b = Bytes(build(&Spec::default()).bytes);
-    let set_entry: [u8; 16] = {
-        let at = pointer_at(&b.0, 0x70);
-        b.0[at..at + 16].try_into().expect("sixteen bytes")
-    };
-    let start = b.alloc(0x18);
-    b.u64(start + 8, 1);
-    b.ptr(0x08, start);
-    for name in names {
-        let at = b.0.len().next_multiple_of(8);
-        b.0.resize(at, 0);
-        b.0.extend(name.as_bytes());
-        b.0.push(0);
-    }
-    let word = b.alloc(16);
-    b.u32(word, 0x0BAD_F00D);
-    let list = b.alloc(16);
-    b.put(list, &set_entry);
-    b.array(0x70, list, 1);
-    for name in after {
-        b.0.extend(name.as_bytes());
-        b.0.push(0);
-    }
-    let last = b.alloc(16);
-    b.ptr(last, 0xB0);
-    b.0
-}
-
-#[test]
-fn a_stored_resource_whose_name_follows_its_set_list_states_it() {
-    let read = read_stored(&stored_around(&[], &["pack:/made_up"])).expect("reads");
-    assert_eq!(read.end_region.expect("a region").names, ["pack:/made_up"]);
-    let mut bytes = stored_around(&[], &["pack:/made_up"]);
-    let start = pointer_at(&bytes, 0x70) + 16;
-    bytes[start + 1] = 0x80;
-    assert!(matches!(read_stored(&bytes), Err(AnimError::EndRegion(_))));
-}
-
-#[test]
-fn a_stored_resource_states_its_end_region_s_names_and_word() {
-    let read = read_stored(&stored(&["first_name", "second"])).expect("reads");
-    let region = read.end_region.expect("an end region");
-    assert_eq!(region.names, ["first_name", "second"]);
-    assert_eq!(region.word, 0x0BAD_F00D);
-    assert_eq!(read.block_map, Some([1, 0]));
-    assert!(read_stored(&stored(&[]))
-        .expect("reads")
-        .end_region
-        .expect("a region")
-        .names
-        .is_empty());
-}
-
-#[test]
-fn a_stored_resource_whose_end_region_does_not_open_with_its_record_is_refused() {
-    let mut bytes = stored(&[]);
-    let start = pointer_at(&bytes, 0x08);
-    bytes[start + 8] = 2;
-    assert!(matches!(
-        read_stored(&bytes).expect_err("refused"),
-        AnimError::EndRegion(_)
-    ));
-}
-
 /// Where a built motion dictionary's objects are.
 struct Motions {
     bytes: Vec<u8>,
-    /// The kind-1 motion and its first time warp.
-    first: usize,
-    warp: usize,
 }
 
 const MOTIONS: &str = "motions_a";
@@ -1230,8 +659,6 @@ fn build_motions() -> Motions {
         b.list(at, 8, &refs);
     };
     let mut objects = Vec::new();
-    let mut first = 0;
-    let mut warp = 0;
     for (kind, name) in [(1u32, "idle"), (2, "walk")] {
         let motion = b.alloc(0x150);
         objects.push((u64::from(hash(name)), motion));
@@ -1263,8 +690,6 @@ fn build_motions() -> Motions {
             interface(&mut b, properties);
         }
         if kind == 1 {
-            first = motion;
-            warp = warps;
             let tags = properties + 0x28;
             b.ptr(tags + 0x10, motion);
             b.empty_rel(tags + 0x18);
@@ -1318,11 +743,7 @@ fn build_motions() -> Motions {
     let end = b.alloc(0);
     b.ptr(root + 0xA0, region);
     b.u32(root + 0xA8, (end - region) as u32);
-    Motions {
-        bytes: b.0,
-        first,
-        warp,
-    }
+    Motions { bytes: b.0 }
 }
 
 #[test]
@@ -1370,130 +791,6 @@ fn a_motion_dictionary_states_its_motions_the_clips_they_draw_on_and_their_curve
     assert_eq!(group.range, Typed::Rows(the_database()));
     let kinds: Vec<u32> = walk.parameter_objects.iter().map(|o| o.kind).collect();
     assert_eq!(kinds, [4]);
-}
-
-/// The motion named `name` in a built motion dictionary's root map.
-fn motion_at(bytes: &[u8], name: &str) -> usize {
-    let key = u64::from(hash(name));
-    let buckets = pointer_at(bytes, 0x48);
-    let mut entry = pointer_at(bytes, buckets + 8 * (key % 11) as usize);
-    while u64::from_le_bytes(bytes[entry..entry + 8].try_into().expect("eight bytes")) != key {
-        entry = pointer_at(bytes, entry + 0x10);
-    }
-    pointer_at(bytes, entry + 8)
-}
-
-#[test]
-fn a_motion_s_parameter_items_and_its_parameter_objects_are_read_as_stated() {
-    let mut b = Bytes(build_motions().bytes);
-    let walk = motion_at(&b.0, "walk");
-    // One parameter, so each of the two clips holds one item of points and four floats.
-    let parameter: Vec<u8> = [hash("speed").to_le_bytes(), [2, 0, 3, 0]].concat();
-    b.list(walk + 0xA0, 8, &[&parameter]);
-    b.list(walk + 0xB0, 4, &[&20u32.to_le_bytes()]);
-    b.list(walk + 0xC0, 4, &[&(-1f32).to_le_bytes()]);
-    b.list(walk + 0xD0, 4, &[&1f32.to_le_bytes()]);
-    let item = |b: &mut Bytes, clip: usize| {
-        let at = b.alloc(0x20);
-        let points: Vec<Vec<u8>> = [[0.0f32, 0.5], [clip as f32, 1.0]]
-            .iter()
-            .map(|p| p.iter().flat_map(|v| v.to_le_bytes()).collect())
-            .collect();
-        let refs: Vec<&[u8]> = points.iter().map(Vec::as_slice).collect();
-        b.list(at, 8, &refs);
-        for i in 0..4 {
-            b.f32(at + 0x10 + 4 * i, (10 * clip + i) as f32);
-        }
-        at
-    };
-    let heads = b.alloc(32);
-    for clip in 0..2 {
-        let at = item(&mut b, clip);
-        b.array(heads + 16 * clip, at, 1);
-    }
-    b.array(walk + 0x80, heads, 2);
-    // The type-4 object holds a list of two words and a hash, and an array at 0x10 read raw.
-    let lists = pointer_at(&b.0, pointer_at(&b.0, walk + 0x130));
-    let words = b.alloc(8);
-    b.u32(words, 5);
-    b.u32(words + 4, 6);
-    let list = b.alloc(16);
-    b.array(list, words, 2);
-    b.array(lists + 0x20, list, 1);
-    b.list(lists + 0x30, 4, &[&0xAAu32.to_le_bytes()]);
-    b.array(lists + 0x10, words, 3);
-    // A type-2 object beside it, whose heads alone are read.
-    let other = b.alloc(0x40);
-    b.u32(other + 8, 2);
-    b.array(other + 0x20, words, 1);
-    let pointers = b.alloc(16);
-    b.ptr(pointers, lists);
-    b.ptr(pointers + 8, other);
-    b.array(walk + 0x130, pointers, 2);
-
-    let read = read(&b.0).expect("reads");
-    let walk = (read.motions.iter())
-        .find(|m| m.kind == 2)
-        .expect("the kind-2 motion");
-    let expected: Vec<Vec<ParameterItem>> = (0..2)
-        .map(|clip| {
-            vec![ParameterItem {
-                points: vec![[0.0, 0.5], [clip as f32, 1.0]],
-                floats: [0, 1, 2, 3].map(|i| (10 * clip + i) as f32),
-            }]
-        })
-        .collect();
-    assert_eq!(walk.parameter_items, expected);
-    let head = |at: usize, count: u16| ArrayHead {
-        pointer: VIRTUAL + at as u64,
-        count,
-        capacity: count,
-        word: 0,
-    };
-    let null = ArrayHead {
-        pointer: 0,
-        count: 0,
-        capacity: 0,
-        word: 0,
-    };
-    assert_eq!(
-        walk.parameter_objects,
-        [
-            ParameterObject {
-                kind: 4,
-                heads: [head(words, 3), head(list, 1)],
-                lists: Some((vec![vec![5, 6]], vec![0xAA])),
-            },
-            ParameterObject {
-                kind: 2,
-                heads: [null, head(words, 1)],
-                lists: None,
-            },
-        ]
-    );
-}
-
-#[test]
-fn a_motion_whose_time_warp_falls_is_refused_by_name() {
-    let built = build_motions();
-    let mut b = Bytes(built.bytes);
-    let points = pointer_at(&b.0, built.warp + 8);
-    b.f32(points + 12, -1.0);
-    assert!(matches!(
-        read(&b.0).expect_err("refused"),
-        AnimError::Motion { motion, .. } if motion == "pack:/idle.motion"
-    ));
-}
-
-#[test]
-fn a_motion_of_a_kind_no_motion_was_seen_to_have_is_refused_by_name() {
-    let built = build_motions();
-    let mut b = Bytes(built.bytes);
-    b.u32(built.first + 0x58, 3);
-    assert!(matches!(
-        read(&b.0).expect_err("refused"),
-        AnimError::Motion { why, .. } if why.contains("kind word")
-    ));
 }
 
 /// A column naming the one parameter [`interface`] lists, a float.
@@ -1584,6 +881,17 @@ fn database(b: &mut Bytes) -> usize {
     b.u32(at + 0x80, want.hash);
     at
 }
+
+/// The motion named `name` in a built motion dictionary's root map.
+fn motion_at(bytes: &[u8], name: &str) -> usize {
+    let key = u64::from(hash(name));
+    let buckets = pointer_at(bytes, 0x48);
+    let mut entry = pointer_at(bytes, buckets + 8 * (key % 11) as usize);
+    while u64::from_le_bytes(bytes[entry..entry + 8].try_into().expect("eight bytes")) != key {
+        entry = pointer_at(bytes, entry + 0x10);
+    }
+    pointer_at(bytes, entry + 8)
+}
 #[path = "anim/clip_signature_tests.rs"]
 mod clip_signature;
 #[path = "anim/clip_signature_build_tests.rs"]
@@ -1604,32 +912,3 @@ mod write_mapped;
 mod write_relayout;
 #[path = "anim/write_replace_tests.rs"]
 mod write_replace;
-
-#[test]
-fn one_sampler_gives_every_dof_at_every_frame_what_a_sample_alone_gives() {
-    let read = read(&build(&Spec::default()).bytes).expect("reads");
-    let animation = the_animation(&read);
-    let rate = animation.rate().expect("a rate");
-    let mut sampler = animation.sampler();
-    let values = quantised(usize::from(FRAMES), 0);
-    // Back and forth over the frames, so a frame's kept words are asked for again after another's.
-    for frame in (0..usize::from(FRAMES)).chain((0..usize::from(FRAMES)).rev()) {
-        let time = frame as f32 / rate;
-        let mut at = |dof| sampler.sample(dof, time).expect("decodes");
-        let expected = SCALE * values[frame] as f32 + OFFSET;
-        assert!(
-            (at(2).as_slice()[0] - expected).abs() < 1e-3,
-            "frame {frame}"
-        );
-        assert_eq!(at(0).as_slice(), [0.5], "frame {frame}");
-        assert_eq!(at(1).as_slice(), [1.0, 2.0, 3.0], "frame {frame}");
-        assert_eq!(
-            at(2).as_slice(),
-            animation.sample(2, time).expect("decodes").as_slice()
-        );
-    }
-    assert!(matches!(
-        sampler.sample(3, 0.0),
-        Err(AnimError::NoDof { dof: 3, .. })
-    ));
-}

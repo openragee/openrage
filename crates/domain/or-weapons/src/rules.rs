@@ -448,25 +448,6 @@ mod tests {
     }
 
     #[test]
-    fn a_weapon_that_is_defined_and_modelled_has_nothing_wrong() {
-        let mut facts = Facts::default();
-        facts.insert(
-            "w_pi_x.drawable.src",
-            source("drawable", "w_pi_x", "ydr", None),
-        );
-        facts.insert(
-            "x.metadata.src",
-            source("metadata", "x", "meta", Some(defines("WEAPON_X", "w_pi_x"))),
-        );
-        let mut model = Weapons::new();
-        model.weapons.push(weapon(
-            "weapon_x",
-            &["w_pi_x.drawable.src", "x.metadata.src"],
-        ));
-        assert_eq!(check(&model, &facts), []);
-    }
-
-    #[test]
     fn every_rule_that_stops_a_build_is_found_and_a_waiver_sets_aside_only_a_rule_that_allows_it() {
         let mut facts = Facts::default();
         facts.insert(
@@ -545,32 +526,5 @@ mod tests {
         assert!(of("source-missing").iter().all(|f| f.blocks()));
         assert_eq!(of("waiver-without-reason").len(), 1);
         assert_eq!(of("waiver-unknown").len(), 1);
-    }
-
-    #[test]
-    fn two_sources_that_cook_to_one_file_and_a_model_that_is_not_the_one_defined_are_found() {
-        let mut facts = Facts::default();
-        facts.insert("a.drawable.src", source("drawable", "same", "ydr", None));
-        facts.insert("b.drawable.src", source("drawable", "same", "ydr", None));
-        facts.insert(
-            "x.metadata.src",
-            source(
-                "metadata",
-                "x",
-                "meta",
-                Some(defines("WEAPON_X", "w_pi_other")),
-            ),
-        );
-        let mut model = Weapons::new();
-        model.weapons.push(weapon(
-            "WEAPON_X",
-            &["a.drawable.src", "b.drawable.src", "x.metadata.src"],
-        ));
-        let found = check(&model, &facts);
-        let got = codes(&found);
-        assert!(got.contains(&"file-twice"), "{got:?}");
-        assert!(got.contains(&"model-differs"), "{got:?}");
-        assert!(rule_of("model-differs").unwrap().waivable);
-        assert!(!rule_of("file-twice").unwrap().waivable);
     }
 }

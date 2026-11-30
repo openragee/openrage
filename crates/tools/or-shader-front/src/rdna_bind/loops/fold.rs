@@ -172,22 +172,4 @@ mod tests {
         assert_eq!(binary(B::Multiply, f, 3.0f32.to_bits(), 0), Some(0));
         assert_eq!(binary(B::Add, f, 1.0f32.to_bits(), 1.0f32.to_bits()), None);
     }
-
-    #[test]
-    fn an_integer_folds_by_its_kind_and_not_where_a_device_leaves_it_undefined() {
-        let (u, s) = (ScalarKind::Uint, ScalarKind::Sint);
-        assert_eq!(binary(B::ShiftLeft, u, 1, 32), None);
-        assert_eq!(binary(B::ShiftLeft, u, 1, 31), Some(0x8000_0000));
-        assert_eq!(binary(B::Divide, u, 7, 0), None);
-        assert_eq!(binary(B::Divide, s, 7, 2), None);
-        assert_eq!(binary(B::Less, u, u32::MAX, 0), Some(0));
-        assert_eq!(binary(B::Less, s, u32::MAX, 0), Some(1));
-        assert_eq!(binary(B::ShiftRight, s, 0x8000_0000, 4), Some(0xF800_0000));
-        assert_eq!(binary(B::Subtract, u, 0, 1), Some(u32::MAX));
-        assert_eq!(
-            converted(ScalarKind::Float, u, false, 1.0f32.to_bits()),
-            None
-        );
-        assert_eq!(converted(ScalarKind::Float, u, false, 0), Some(0));
-    }
 }

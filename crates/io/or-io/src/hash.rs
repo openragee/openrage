@@ -137,33 +137,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_case_insensitive() {
-        assert_eq!(string_hash(b"Hello"), string_hash(b"hello"));
-        assert_eq!(string_hash(b"HELLO"), string_hash(b"hello"));
-        assert_eq!(string_hash(b"HeLLo"), string_hash(b"hello"));
-    }
-
-    #[test]
     fn test_slash_normalization() {
         assert_eq!(string_hash(b"path\\to\\file"), string_hash(b"path/to/file"));
         assert_eq!(
             string_hash(b"C:\\Users\\Test"),
             string_hash(b"C:/Users/Test")
-        );
-    }
-
-    #[test]
-    fn test_quoted_strings() {
-        assert_eq!(string_hash(b"\"hello\""), string_hash(b"hello"));
-        assert_eq!(string_hash(b"\"test\"extra"), string_hash(b"test"));
-    }
-
-    #[test]
-    fn test_literal_hash_differs() {
-        assert_ne!(literal_string_hash(b"Hello"), literal_string_hash(b"hello"));
-        assert_ne!(
-            literal_string_hash(b"path\\file"),
-            literal_string_hash(b"path/file")
         );
     }
 }

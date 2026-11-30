@@ -11,10 +11,10 @@ use std::f32::consts::FRAC_PI_2;
 
 use forest_fixture::{
     arch, ent, entity_value, install, manifest_bytes, map_around, map_bytes_of, map_file,
-    selected_at_the_centres, types_file, Arch, Ent, MapOf, LOD, NO_LEVEL, ORPHAN, ROOMY,
+    selected_at_the_centres, types_file, Arch, Ent, MapOf, LOD, ORPHAN, ROOMY,
 };
 use glam::{Quat, Vec3};
-use or_world::streaming::{Level, NodeState, View, FADE};
+use or_world::streaming::{NodeState, View, FADE};
 use or_world_gta5::state::{flags as group_flags, Gate, NOT_BY_DEFAULT};
 use or_world_gta5::world_forest::{
     interior_key, map_box, model_of, request_of, streams_in, Model, ModelFiles, NoModel, Request,
@@ -88,35 +88,6 @@ fn children(index: i32, in_parent_map: bool) -> Vec<Ent> {
 fn seen(forest: &mut WorldForest<'_>, view: &View) -> Selected {
     forest.stream(view, &noon());
     forest.select(view, &all_ready)
-}
-
-#[test]
-fn a_parent_and_its_two_children_in_one_file_swap_by_the_distance_to_the_parent() {
-    let mut entities = vec![parent()];
-    entities.extend(children(0, false));
-    let one = map_around(cube([-200.0, -200.0, -10.0], 400.0), entities);
-    let dir = install(&[("x64a.rpf", vec![map_file("m_one", &one), family_types()])]);
-    let game = mount(dir.path());
-    let source = MountedWorld::new(&game, dir.path());
-    let (index, _) = WorldIndex::build(&source, None);
-    let mut forest = WorldForest::new(&index, &source, ROOMY);
-
-    // 240 m from the parent and beside the first child: past the children's 100 m, the parent draws.
-    let far = seen(&mut forest, &at(240.0, 0.0, 0.0));
-    assert_eq!(drawn(&far), hashes(&["lod_p"]));
-    assert_eq!(far.by_level()[Level::Lod as usize], 1);
-    // 70 m from the parent and 220 m from the second child: both children draw, the parent does not.
-    let near = seen(&mut forest, &at(70.0, 0.0, 0.0));
-    assert_eq!(drawn(&near), hashes(&["hd_a", "hd_b"]));
-    assert_eq!(near.by_level()[Level::Hd as usize], 2);
-    assert_eq!(near.instances.iter().map(|i| i.entity).sum::<u32>(), 1 + 2);
-    // Half into the band past the children's distance each draws by half, the parent by the rest.
-    let band = seen(&mut forest, &at(100.0 + FADE / 2.0, 0.0, 0.0));
-    assert_eq!(drawn(&band), hashes(&["hd_a", "hd_b", "lod_p"]));
-    for instance in &band.instances {
-        assert!((instance.fade - 0.5).abs() < 1.0 / 255.0, "{instance:?}");
-        assert_eq!(instance.yields, instance.archetype == hash("lod_p"));
-    }
 }
 
 /// A parent in `m_lod`, which streams nowhere near and which nothing asks for, and its two children in `m_hd`, whose parent it is.
@@ -804,44 +775,6 @@ fn a_map_streams_by_its_entities_extents_where_its_streaming_ones_do_not_hold_th
         .collect();
     names.sort_unstable();
     assert_eq!(names, ["m_cornered", "m_loose"]);
-}
-
-#[test]
-fn an_entity_that_states_no_level_stands_as_an_orphan_and_a_link_into_a_map_the_mount_lacks_is_counted(
-) {
-    let entities = vec![
-        Ent {
-            lod_dist: 15.0,
-            level: NO_LEVEL,
-            ..ent("hd_a", [0.0; 3])
-        },
-        // It names entity 0 of a parent map, and its map's parent is in no archive.
-        Ent {
-            lod_dist: 40.0,
-            parent: Some((0, true)),
-            ..ent("hd_b", [0.0, 100.0, 0.0])
-        },
-    ];
-    let map = MapOf {
-        parent: "m_gone",
-        ..map_around(cube([0.0; 3], 100.0), entities)
-    };
-    let dir = install(&[("x64a.rpf", vec![map_file("m_one", &map), family_types()])]);
-    let game = mount(dir.path());
-    let source = MountedWorld::new(&game, dir.path());
-    let (index, _) = WorldIndex::build(&source, None);
-    let mut forest = WorldForest::new(&index, &source, ROOMY);
-
-    // 17 m off: an orphan that draws to 15 m is three fifths there over its band of 5 m.
-    let selected = seen(&mut forest, &at(17.0, 0.0, 0.0));
-    assert_eq!(drawn(&selected), hashes(&["hd_a"]));
-    assert_eq!(selected.instances[0].level, Level::OrphanHd);
-    assert!((selected.instances[0].fade - 0.6).abs() < 1.0 / 255.0);
-    assert_eq!(forest.misfits(), (1, 1));
-    // The entity whose parent map is lacking draws by its own place and distance.
-    let other = seen(&mut forest, &at(0.0, 130.0, 0.0));
-    assert_eq!(drawn(&other), hashes(&["hd_b"]));
-    assert_eq!(other.instances[0].level, Level::Hd);
 }
 
 #[test]

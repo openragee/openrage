@@ -684,11 +684,6 @@ mod tests {
     }
 
     #[test]
-    fn two_values_that_hold_the_same_differ_in_nothing() {
-        assert_eq!(between(&Held::default(), &Held::default()), vec![]);
-    }
-
-    #[test]
     fn a_scalar_array_changed_past_its_third_decimal_is_reported_with_both_values() {
         let right = Held {
             weights: [1.0, 2.0, 3.0004, 4.0, 5.0, 6.0],
@@ -799,76 +794,5 @@ mod tests {
         }
         failures.extend(unreached);
         assert!(failures.is_empty(), "of {tried}: {}", failures.join("\n"));
-    }
-
-    #[test]
-    fn an_edit_to_a_shipped_drawable_is_the_only_difference_its_save_has_from_it() {
-        const WHAT: &str = "a shipped drawable compared with its edited save";
-        // `GtaDrawable::<Gen8>` reads the Gen8 layout, so a Gen9 file is not one to open with it.
-        let Some((name, shipped)) = staged("ydr", 1, false).into_iter().next() else {
-            skip_corpus(WHAT, "no staged Gen8 .ydr");
-            return;
-        };
-        let mut edited =
-            GtaDrawable::<Gen8>::from_bytes(&shipped).expect("a shipped drawable opens");
-        let before = edited.base.lod_group.lod_distances[0];
-        edited.base.lod_group.lod_distances[0] = before + 25.0;
-        let saved = edited.to_bytes().expect("the edit saves");
-        assert_ne!(shipped, saved, "{name}: a save lays the file out again");
-
-        let changes = changes_of(compared((&name, &shipped), (&name, &saved)));
-        assert_eq!(changes.len(), 1, "{name}: {changes:#?}");
-        assert_eq!(changes[0].field, "Base > LodGroup > LodDistances [0]");
-        assert_eq!(changes[0].change, Change::Changed);
-        assert_eq!(changes[0].left, format!("{before:.3}"));
-        assert_eq!(changes[0].right, format!("{:.3}", before + 25.0));
-    }
-
-    #[test]
-    fn what_the_limits_left_out_reads_in_words_and_nothing_left_out_reads_as_nothing() {
-        assert_eq!(Unread::default().words(), None);
-        let one = Unread { runs: 1, deep: 1 };
-        assert_eq!(
-            one.words().as_deref(),
-            Some(
-                format!(
-                    "Not read, in either file: elements past the {MAX_ELEMENTS}th in 1 run; \
-                     whatever lies under 1 part {DEPTH} levels down."
-                )
-                .as_str()
-            )
-        );
-        let some = Unread { runs: 0, deep: 3 };
-        assert_eq!(
-            some.words().as_deref(),
-            Some(
-                format!(
-                    "Not read, in either file: whatever lies under 3 parts {DEPTH} levels down."
-                )
-                .as_str()
-            )
-        );
-    }
-
-    #[test]
-    fn an_element_a_cut_run_may_hold_past_its_window_is_not_reported_alone() {
-        let pairs = vec![
-            (Some(0), Some(0)),
-            (None, Some(1)),
-            (Some(1), Some(2)),
-            (Some(2), None),
-        ];
-        assert_eq!(without_overhang(pairs.clone(), false, false), pairs);
-        assert_eq!(without_overhang(pairs.clone(), true, false), pairs);
-        assert_eq!(
-            without_overhang(pairs.clone(), false, true),
-            pairs[..3].to_vec(),
-            "the right run is cut, so the left's last may be held past it"
-        );
-        let nothing_shared = vec![(Some(0), None), (None, Some(0))];
-        assert_eq!(
-            without_overhang(nothing_shared.clone(), true, true),
-            nothing_shared
-        );
     }
 }

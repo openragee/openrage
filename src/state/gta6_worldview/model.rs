@@ -15,9 +15,9 @@ use or_world::pick::{Shape, ShapeLod};
 use super::index::{ModelRef, WorldIndex};
 use super::texture::Places;
 
-use material::{material_of, GLOW, PALETTE};
 #[cfg(test)]
-pub use material::{Constants, Emissive, Interior, Layer};
+pub use material::Layer;
+use material::{material_of, GLOW, PALETTE};
 pub use material::{CpuMaterial, Family, RegionTint};
 use or_world_gta6::material;
 

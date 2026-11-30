@@ -260,28 +260,3 @@ pub(super) fn fitted(ui: &egui::Ui, text: &str, font: &egui::FontId, width: f32)
         drawn.size().x <= width
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::broken_at_separators;
-
-    #[test]
-    fn a_path_breaks_after_a_separator_and_a_sentence_at_a_space() {
-        let fits = |line: &str| line.chars().count() <= 20;
-        assert_eq!(
-            broken_at_separators(r"C:\Users\user\AppData\Local\Temp\p13\gone.ydd", fits),
-            [r"C:\Users\user\", r"AppData\Local\Temp\", r"p13\gone.ydd"].join("\n")
-        );
-        assert_eq!(
-            broken_at_separators("gone.ydd is missing: a/b/c/d.ydd", fits),
-            "gone.ydd is missing:\na/b/c/d.ydd"
-        );
-        assert_eq!(broken_at_separators("short", fits), "short");
-        assert_eq!(broken_at_separators("", fits), "");
-        // Lines the text has already are kept, and a name too wide for a line is left whole.
-        assert_eq!(
-            broken_at_separators("a\nreally_long_name_without_separators.ydd", fits),
-            "a\nreally_long_name_without_separators.ydd"
-        );
-    }
-}

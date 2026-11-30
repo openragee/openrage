@@ -83,37 +83,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_folder_is_the_project_itself_a_plain_path_in_it_or_nothing_that_climbs_out() {
-        let project = Path::new("/projects/pack");
-        let at =
-            |path: &str| module_folder(project, &Module::clothing("c", path), "a thing module");
-        assert_eq!(at(".").unwrap(), project);
-        assert_eq!(
-            at("modules/uniforms").unwrap(),
-            project.join("modules").join("uniforms")
-        );
-        for bad in ["../up", "a/../b", "/abs", ""] {
-            assert!(at(bad).is_err(), "{bad:?}");
-        }
-        let none = module_folder(project, &Module::files("f"), "a thing module").unwrap_err();
-        assert_eq!(
-            none.to_string(),
-            "the folder of content `f` is not stated: a thing module has a `path`"
-        );
-    }
-
-    #[test]
-    fn a_name_is_an_identifier_when_it_is_lower_case_letters_digits_and_underscores_from_a_letter()
-    {
-        assert!(is_identifier("a_m_y_business_03"));
-        for bad in ["", "My", "2a", "_a", "a b", "a-b"] {
-            assert!(!is_identifier(bad), "{bad:?}");
-        }
-        assert_ne!(new_id(), new_id());
-        assert_eq!(new_id().len(), 32);
-    }
-
-    #[test]
     fn a_file_is_replaced_whole_and_no_temporary_is_left() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.json");

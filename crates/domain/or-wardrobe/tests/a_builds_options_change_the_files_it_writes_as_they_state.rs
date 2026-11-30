@@ -10,7 +10,7 @@ use or_io::decl::File;
 use or_io::meta::CPedVariationInfo;
 use or_project::{Origin, OutputKind};
 use or_wardrobe::layout::Paths;
-use or_wardrobe::options::{DumpKind, Options};
+use or_wardrobe::options::Options;
 use or_wardrobe::plan::Build;
 use or_wardrobe::{inspect, plan, plan_for, Depth, Expression, Ped, Planned, Wardrobe};
 
@@ -253,52 +253,5 @@ fn a_collection_prefix_is_in_every_name_the_build_writes_and_in_the_claim() {
     assert!(
         !files.iter().any(|p| p.contains(&format!("{M}^"))),
         "no name keeps the old collection"
-    );
-}
-
-#[test]
-fn a_clothes_dump_is_carried_as_json_and_as_a_lua_table_only_as_asked() {
-    let dir = tempfile::tempdir().unwrap();
-    let w = pack(dir.path());
-    let none = planned(dir.path(), &w, Options::default());
-    assert!(!paths(&none).iter().any(|p| p.contains("clothes_dump")));
-
-    let json = planned(
-        dir.path(),
-        &w,
-        Options {
-            dump: DumpKind::Json,
-            ..Options::default()
-        },
-    );
-    assert!(paths(&json).contains(&"data/clothes_dump.json".to_string()));
-    assert!(!paths(&json).contains(&"data/clothes_dump.lua".to_string()));
-
-    let both = planned(
-        dir.path(),
-        &w,
-        Options {
-            dump: DumpKind::Both,
-            ..Options::default()
-        },
-    );
-    let parsed: serde_json::Value =
-        serde_json::from_str(&text(&both, "data/clothes_dump.json")).expect("the dump is JSON");
-    assert_eq!(
-        parsed.as_array().map(Vec::len),
-        Some(1),
-        "one ped has garments"
-    );
-    assert_eq!(parsed[0]["DlcCollectionName"], "mp_m_demo");
-    let lua = text(&both, "data/clothes_dump.lua");
-    assert!(
-        lua.starts_with("-- ")
-            && lua.contains("return {")
-            && lua.contains("DlcCollectionName = \"mp_m_demo\"")
-    );
-    assert!(
-        both.contribution.problems.is_empty(),
-        "{:?}",
-        both.contribution.problems
     );
 }

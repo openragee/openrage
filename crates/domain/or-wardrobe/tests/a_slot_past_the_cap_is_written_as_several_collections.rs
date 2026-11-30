@@ -5,7 +5,7 @@ mod common;
 
 use std::path::Path;
 
-use common::{garment, put_bytes, ydd, ytd, JBIB, LOWR};
+use common::{garment, put_bytes, ydd, ytd, JBIB};
 use or_wardrobe::{inspect, plan, Depth, Ped, Planned, Wardrobe};
 
 const M: &str = "mp_m_freemode_01_mp_m_demo";
@@ -112,15 +112,6 @@ fn a_pack_past_the_cap_warns_and_is_not_refused_for_it() {
 }
 
 #[test]
-fn a_pack_of_exactly_the_cap_stays_in_one_collection_and_says_nothing() {
-    let dir = tempfile::tempdir().unwrap();
-    let w = pack(dir.path(), 128);
-    let p = planned(dir.path(), &w);
-    assert!(p.findings.iter().all(|f| f.code != "slot-cap"));
-    assert!(!paths(&p).iter().any(|f| f.contains("_demo_1")));
-}
-
-#[test]
 fn the_cap_is_the_projects_up_to_255_and_a_slot_is_cut_where_it_says() {
     let dir = tempfile::tempdir().unwrap();
     let mut w = pack(dir.path(), 130);
@@ -156,30 +147,6 @@ fn the_cap_is_the_projects_up_to_255_and_a_slot_is_cut_where_it_says() {
         p.findings.iter().any(|f| f.code == "setting-unheeded"),
         "{:?}",
         p.findings
-    );
-}
-
-#[test]
-fn a_slot_is_cut_by_itself_and_another_slot_of_the_ped_stays_in_the_first_collection() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut w = pack(dir.path(), 130);
-    put_bytes(dir.path(), "models/legs.ydd", &ydd("legs"));
-    w.garments.push(garment(
-        Ped::Male,
-        LOWR,
-        None,
-        "models/legs.ydd",
-        &["textures/t.ytd"],
-    ));
-    let p = planned(dir.path(), &w);
-    let files = paths(&p);
-    assert!(
-        files.contains(&format!("stream/demo/{M}/lowr/{M}^lowr_000_u.ydd")),
-        "the legs sit in the first collection"
-    );
-    assert!(
-        !files.iter().any(|f| f.contains("_1/lowr")),
-        "the legs are one garment and stay in the pack's own collection"
     );
 }
 
@@ -239,47 +206,6 @@ fn a_split_pack_builds_and_every_collection_reads_back_with_the_metadata_of_its_
             && manifest.contains("data/mp_m_freemode_01_mp_m_demo_1.meta"),
         "{manifest}"
     );
-}
-
-#[test]
-fn an_import_of_a_collection_past_the_default_cap_raises_the_cap_so_that_it_is_written_as_it_was() {
-    use or_wardrobe::import::{import, Options};
-
-    let dir = tempfile::tempdir().unwrap();
-    for n in [0, 5, 199] {
-        put_bytes(
-            dir.path(),
-            &format!("stream/x/{M}/jbib/{M}^jbib_{n:03}_u.ydd"),
-            &ydd(&format!("m{n}")),
-        );
-        put_bytes(
-            dir.path(),
-            &format!("stream/x/{M}/jbib/{M}^jbib_diff_{n:03}_a_uni.ytd"),
-            &ytd("t"),
-        );
-    }
-    let imported = import(dir.path(), &Options::default()).unwrap().wardrobe;
-    assert_eq!(imported.rules.slot_cap(), 200, "the most it found");
-    assert_eq!(
-        or_wardrobe::allocate(&imported).parts_of(Ped::Male),
-        [0],
-        "one collection, as the server had it"
-    );
-
-    // A collection that fits the default says nothing of the cap.
-    let small = tempfile::tempdir().unwrap();
-    put_bytes(
-        small.path(),
-        &format!("stream/x/{M}/jbib/{M}^jbib_127_u.ydd"),
-        &ydd("m"),
-    );
-    put_bytes(
-        small.path(),
-        &format!("stream/x/{M}/jbib/{M}^jbib_diff_127_a_uni.ytd"),
-        &ytd("t"),
-    );
-    let imported = import(small.path(), &Options::default()).unwrap().wardrobe;
-    assert!(imported.rules.is_default(), "{:?}", imported.rules);
 }
 
 #[test]

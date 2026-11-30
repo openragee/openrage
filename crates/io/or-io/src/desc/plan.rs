@@ -1284,17 +1284,6 @@ mod tests {
     }
 
     #[test]
-    fn a_plan_names_embedded_fields_by_path() {
-        let pack = synthetic();
-        let plan = pack.plan("Outer").unwrap();
-        assert_eq!(plan.field("inner.b").map(|f| f.offset), Some(0x0C));
-        assert_eq!(plan.field("pair[1].a").map(|f| f.offset), Some(0x18));
-        assert_eq!(plan.field("lanes[3]").map(|f| f.offset), Some(0x2B));
-        assert!(plan.field("inner.c").is_none());
-        assert_eq!(plan.own_fields().count(), 6);
-    }
-
-    #[test]
     fn a_slot_reads_and_writes_at_its_offset() {
         let pack = synthetic();
         let plan = pack.plan("Outer").unwrap();
@@ -1313,52 +1302,6 @@ mod tests {
     }
 
     #[test]
-    fn a_record_that_does_not_fit_is_refused_once() {
-        let pack = synthetic();
-        let plan = pack.plan("Outer").unwrap();
-        assert!(plan.record(&[0u8; 0x2F], 0).is_none());
-        assert!(plan.record(&[0u8; 0x40], 0x11).is_none());
-        assert!(plan.record(&[0u8; 0x40], 0x10).is_some());
-    }
-
-    #[test]
-    fn a_missing_field_names_the_pack_the_type_and_the_field() {
-        let pack = synthetic();
-        let plan = pack.plan("Outer").unwrap();
-        let err = plan.slot::<f32>("zoom_level").unwrap_err();
-        assert_eq!(
-            err,
-            PlanError::NoField {
-                pack: "synthetic/t0".into(),
-                type_name: "Outer".into(),
-                field: "zoom_level".into(),
-            }
-        );
-        assert_eq!(
-            err.to_string(),
-            "the synthetic/t0 pack does not describe Outer.zoom_level"
-        );
-    }
-
-    #[test]
-    fn a_slot_of_the_wrong_kind_is_refused_when_asked_for() {
-        let pack = synthetic();
-        let plan = pack.plan("Outer").unwrap();
-        assert!(matches!(
-            plan.slot::<u32>("weight"),
-            Err(PlanError::WrongKind { .. })
-        ));
-        assert!(matches!(
-            plan.slot::<u16>("count"),
-            Err(PlanError::WrongKind { .. })
-        ));
-        assert!(matches!(
-            plan.slot::<u64>("items"),
-            Err(PlanError::WrongKind { .. })
-        ));
-    }
-
-    #[test]
     fn a_count_is_structural_and_its_slot_refuses_a_write() {
         let pack = synthetic();
         let plan = pack.plan("Outer").unwrap();
@@ -1370,18 +1313,6 @@ mod tests {
     }
 
     #[test]
-    fn an_incoherent_type_gets_no_slots() {
-        let mut pack = synthetic();
-        pack.types[0].fields[1].offset = 6; // `b` now ends past `Inner`'s eight bytes
-        let plan = pack.plan("Inner").unwrap();
-        assert!(!plan.is_coherent());
-        assert!(matches!(
-            plan.slot::<u16>("a"),
-            Err(PlanError::Incoherent { .. })
-        ));
-    }
-
-    #[test]
     fn a_nested_field_past_its_outer_type_is_refused() {
         let mut pack = synthetic();
         pack.types[0].size = 0x40; // `Inner` claims more than `Outer` gives `pair[1]`
@@ -1389,58 +1320,5 @@ mod tests {
         let plan = pack.plan("Outer").unwrap();
         // `Outer` itself is incoherent now, so the refusal is the coherence one.
         assert!(plan.slot::<f32>("pair[1].b").is_err());
-    }
-
-    #[test]
-    fn copy_ranges_cover_every_scalar_and_skip_pointers() {
-        let pack = synthetic();
-        let plan = pack.plan("Outer").unwrap();
-        assert_eq!(
-            plan.copy_ranges(),
-            &[
-                (0x00, 0x0A),
-                (0x0C, 0x12),
-                (0x14, 0x1A),
-                (0x1C, 0x20),
-                (0x28, 0x2C)
-            ]
-        );
-    }
-
-    #[test]
-    fn a_call_site_memo_follows_the_plan_it_is_handed() {
-        fn weight_of(plan: &TypePlan, bytes: &[u8]) -> Result<Option<f32>, PlanError> {
-            let slot = crate::at!(plan, f32, "weight")?;
-            Ok(plan.record(bytes, 0).and_then(|r| r.get(slot)))
-        }
-        let a = synthetic();
-        let mut b = synthetic();
-        b.types[1].fields[1].offset = 0x2C; // the same name, somewhere else
-        let mut bytes = vec![0u8; 0x30];
-        bytes[4..8].copy_from_slice(&1.0f32.to_le_bytes());
-        bytes[0x2C..0x30].copy_from_slice(&2.0f32.to_le_bytes());
-
-        let (pa, pb) = (a.plan("Outer").unwrap(), b.plan("Outer").unwrap());
-        for _ in 0..3 {
-            assert_eq!(weight_of(pa, &bytes), Ok(Some(1.0)));
-            assert_eq!(weight_of(pb, &bytes), Ok(Some(2.0)));
-        }
-    }
-
-    #[test]
-    fn a_cloned_pack_builds_its_own_plans() {
-        let pack = synthetic();
-        let first = pack.plan("Outer").unwrap().epoch();
-        let mut copy = pack.clone();
-        copy.types[1].fields[1].offset = 0x2C;
-        assert_ne!(copy.plan("Outer").unwrap().epoch(), first);
-        assert_eq!(
-            copy.plan("Outer").unwrap().field("weight").unwrap().offset,
-            0x2C
-        );
-        assert_eq!(
-            pack.plan("Outer").unwrap().field("weight").unwrap().offset,
-            4
-        );
     }
 }

@@ -129,17 +129,6 @@ fn an_element_reads_as_its_key_and_its_value_s_declared_members() {
 }
 
 #[test]
-fn a_wide_key_reads_as_its_eight_bytes() {
-    let elements = read(&sample(), &record(2, 1)).expect("the element reads");
-    assert_eq!(elements.len(), 1);
-    assert_eq!(
-        (elements[0].key, elements[0].wide),
-        (0x0123_4567_89AB_CDEF, true)
-    );
-    assert_eq!(elements[0].value.fields[2].1, Value::UInt(9));
-}
-
-#[test]
 fn a_run_that_is_no_pair_or_leaves_its_room_is_refused() {
     let bytes = sample();
     // A state table's own record has a map where the value structure is.

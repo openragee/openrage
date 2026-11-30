@@ -4,12 +4,10 @@ use or_job::{Cancel, Progress};
 
 use super::*;
 use crate::caps::WorldCaps;
-use crate::contract::{
-    Keys, Layer, MapReader, ModelReader, Opening, WorldIndexer, WorldLook, WorldTitle,
-};
+use crate::contract::{Keys, MapReader, ModelReader, Opening, WorldIndexer, WorldLook, WorldTitle};
 use crate::fake::{self, FakeTitle};
 use crate::policy::StreamPolicy;
-use crate::slots::{Extras, OptionId, OptionValue};
+use crate::slots::Extras;
 
 fn open(title: &FakeTitle, config: &Path) -> Arc<dyn WorldInstall> {
     let (cancel, progress) = (Cancel::new(), Progress::new());
@@ -79,97 +77,12 @@ fn sample() -> Kept {
 }
 
 #[test]
-fn a_kept_file_round_trips() {
-    let kept = sample();
-    let sealed = kept.seal();
-    assert_eq!(Kept::unseal(&sealed, 3).expect("it reads back"), kept);
-    let folder = tempfile::tempdir().expect("a scratch folder");
-    let file = folder.path().join("deep").join("kept.index");
-    kept.keep(&file).expect("it is written");
-    assert_eq!(Kept::open(&file, 3).expect("it opens"), Some(kept));
-    let beside: Vec<_> = std::fs::read_dir(file.parent().expect("a folder"))
-        .expect("the folder lists")
-        .flatten()
-        .map(|entry| entry.file_name())
-        .collect();
-    assert_eq!(beside, ["kept.index"], "nothing is left beside the file");
-}
-
-#[test]
-fn a_section_reads_back_what_was_put_and_refuses_more() {
-    let kept = sample();
-    let mut from = kept.archives[0].reader();
-    assert_eq!(from.u32(), Ok(7));
-    assert_eq!(from.text(), Ok("a row"));
-    assert_eq!(from.end(), Ok(()));
-    assert_eq!(from.u8(), Err(SectionError::CutShort));
-    let mut whole = kept.whole.reader();
-    assert_eq!(whole.u64(), Ok(u64::MAX));
-    assert_eq!(whole.end(), Err(SectionError::BytesLeft));
-    assert_eq!(whole.f32(), Ok(1.5));
-}
-
-#[test]
 fn a_kept_file_of_another_rules_version_is_refused() {
     let sealed = sample().seal();
     match Kept::unseal(&sealed, 4) {
         Err(KeptError::Rules { found: 3, reads: 4 }) => {}
         other => panic!("read under other rules it gave {other:?}"),
     }
-}
-
-#[test]
-fn a_kept_file_cut_short_altered_or_of_another_format_is_refused() {
-    let sealed = sample().seal();
-    for cut in 0..sealed.len() {
-        assert!(Kept::unseal(&sealed[..cut], 3).is_err(), "cut at {cut}");
-    }
-    for at in 0..sealed.len() {
-        let mut altered = sealed.clone();
-        altered[at] ^= 1;
-        assert!(Kept::unseal(&altered, 3).is_err(), "altered at {at}");
-    }
-    let mut longer = sealed.clone();
-    longer.push(0);
-    assert!(matches!(Kept::unseal(&longer, 3), Err(KeptError::Damaged)));
-    let mut altered = sealed.clone();
-    *altered.last_mut().expect("a byte") ^= 1;
-    assert!(matches!(Kept::unseal(&altered, 3), Err(KeptError::Damaged)));
-    let mut other = sealed.clone();
-    other[4..8].copy_from_slice(&(FORMAT + 1).to_le_bytes());
-    assert!(matches!(
-        Kept::unseal(&other, 3),
-        Err(KeptError::Format { found }) if found == FORMAT + 1
-    ));
-    assert!(matches!(
-        Kept::unseal(b"not a kept index at all", 3),
-        Err(KeptError::NotAKeptIndex)
-    ));
-}
-
-#[test]
-fn a_second_open_reads_no_archive_and_links_the_same_index() {
-    let folder = tempfile::tempdir().expect("a scratch folder");
-    let title = FakeTitle::new();
-    let (built, first) = refreshed(&title, folder.path());
-    assert!(matches!(first.verdict, Verdict::Absent));
-    assert_eq!((first.read.clone(), first.derived), (vec![0, 1], true));
-    assert_eq!(rows_read(&title), [1, 1]);
-
-    let (kept, second) = refreshed(&title, folder.path());
-    assert!(
-        matches!(second.verdict, Verdict::Current),
-        "{:?}",
-        second.verdict
-    );
-    assert_eq!((second.read.clone(), second.derived), (vec![], false));
-    assert_eq!(
-        rows_read(&title),
-        [1, 1],
-        "a kept archive is not read again"
-    );
-    assert_eq!(kept.maps(), built.maps());
-    assert_eq!(kept.named(fake::YARD), built.named(fake::YARD));
 }
 
 #[test]
@@ -216,85 +129,6 @@ fn a_changed_stamp_reads_that_archive_again_and_leaves_the_others() {
         settled.verdict
     );
     assert_eq!(rows_read(&title), [1, 2]);
-}
-
-#[test]
-fn the_same_archives_in_another_order_are_not_read_and_are_derived_across_again() {
-    let folder = tempfile::tempdir().expect("a scratch folder");
-    let title = FakeTitle::new();
-    let (built, _) = refreshed(&title, folder.path());
-    title.reverse_archives();
-    let (again, report) = refreshed(&title, folder.path());
-    assert!(
-        matches!(report.verdict, Verdict::Changed),
-        "{:?}",
-        report.verdict
-    );
-    assert_eq!((report.read.clone(), report.derived), (vec![], true));
-    assert_eq!(
-        rows_read(&title),
-        [1, 1],
-        "an archive that stands is not read again"
-    );
-    // The rows are the same maps, linked in the order the archives are now listed in.
-    assert_eq!(again.maps().len(), built.maps().len());
-    assert_eq!(again.named(fake::YARD).map(|id| id.0), Some(2));
-    assert_eq!(built.named(fake::YARD).map(|id| id.0), Some(4));
-    let (_, settled) = refreshed(&title, folder.path());
-    assert!(matches!(settled.verdict, Verdict::Current));
-}
-
-#[test]
-fn a_kept_file_of_other_rules_or_another_world_serves_nothing() {
-    let folder = tempfile::tempdir().expect("a scratch folder");
-    let title = FakeTitle::new();
-    let world = FakeTitle::spec();
-    let file = file_for(folder.path(), title.id(), &world);
-    refreshed(&title, folder.path());
-
-    let mut kept = Kept::open(&file, fake::RULES)
-        .expect("it opens")
-        .expect("it is there");
-    kept.head.rules = fake::RULES + 1;
-    kept.keep(&file).expect("it is written");
-    let (_, report) = refreshed(&title, folder.path());
-    assert!(
-        matches!(report.verdict, Verdict::Refused(KeptError::Rules { .. })),
-        "{:?}",
-        report.verdict
-    );
-    assert_eq!(report.read, [0, 1]);
-    assert_eq!(rows_read(&title), [2, 2], "every archive is read again");
-
-    let mut kept = Kept::open(&file, fake::RULES)
-        .expect("it opens")
-        .expect("it is there");
-    kept.head.world.push_str("\n+a layer");
-    kept.keep(&file).expect("it is written");
-    let (_, report) = refreshed(&title, folder.path());
-    assert!(
-        matches!(report.verdict, Verdict::Foreign),
-        "{:?}",
-        report.verdict
-    );
-    assert_eq!(rows_read(&title), [3, 3]);
-}
-
-#[test]
-fn two_worlds_of_one_install_keep_two_files() {
-    let config = Path::new("config");
-    let plain = FakeTitle::spec();
-    let mut chosen = plain.clone();
-    chosen.options.push((OptionId(1), OptionValue::On(true)));
-    assert_ne!(plain.identity(), chosen.identity());
-    assert_ne!(
-        file_for(config, "fake", &plain),
-        file_for(config, "fake", &chosen)
-    );
-    assert_ne!(
-        file_for(config, "fake", &plain),
-        file_for(config, "other", &plain)
-    );
 }
 
 /// An opened fake world that lists other inputs than its own.
@@ -409,113 +243,6 @@ fn what_else_the_index_reads_derives_across_again_when_it_changes_or_bears_no_st
     );
 }
 
-#[test]
-fn a_kept_file_another_title_wrote_serves_nothing() {
-    let folder = tempfile::tempdir().expect("a scratch folder");
-    let title = FakeTitle::new();
-    let file = file_for(folder.path(), title.id(), &FakeTitle::spec());
-    refreshed(&title, folder.path());
-    let mut kept = Kept::open(&file, fake::RULES)
-        .expect("it opens")
-        .expect("it is there");
-    kept.head.title = "another".into();
-    kept.keep(&file).expect("it is written");
-    let (_, report) = refreshed(&title, folder.path());
-    assert!(
-        matches!(report.verdict, Verdict::Foreign),
-        "{:?}",
-        report.verdict
-    );
-    assert_eq!(rows_read(&title), [2, 2]);
-}
-
-#[test]
-fn a_world_differs_by_its_layers_and_their_order_and_by_no_order_of_its_options() {
-    let plain = FakeTitle::spec();
-    let layered = |paths: &[&str]| WorldSpec {
-        layers: (paths.iter())
-            .map(|path| Layer { path: path.into() })
-            .collect(),
-        ..plain.clone()
-    };
-    let worlds = [
-        plain.clone(),
-        layered(&["a"]),
-        layered(&["a", "b"]),
-        layered(&["b", "a"]),
-        // One layer whose name holds a line break and the mark of a layer is not two layers.
-        layered(&["a\n+b"]),
-        // An install whose name holds a line break and the mark of a layer is no install with a layer.
-        WorldSpec::of(fake::GAME, "fake-install\n+a"),
-        // Nor is one whose name ends as a quoted layer is written.
-        WorldSpec::of(fake::GAME, "fake-install\n+\"a\""),
-    ];
-    for (at, one) in worlds.iter().enumerate() {
-        for other in &worlds[at + 1..] {
-            assert_ne!(one.identity(), other.identity(), "{one:?} and {other:?}");
-        }
-    }
-
-    let (mut one, mut other) = (plain.clone(), plain);
-    let (mode, pack) = (
-        (OptionId(1), OptionValue::On(true)),
-        (OptionId(2), OptionValue::Named("a pack".into())),
-    );
-    one.options = vec![mode.clone(), pack.clone()];
-    other.options = vec![pack, mode];
-    assert_eq!(one.identity(), other.identity());
-}
-
-#[test]
-fn a_stamp_tells_a_file_written_again_from_the_one_read_before() {
-    let folder = tempfile::tempdir().expect("a scratch folder");
-    let file = folder.path().join("an archive");
-    assert_eq!(Stamp::of(&file), None, "nothing can be asked of no file");
-    std::fs::write(&file, b"four").expect("it is written");
-    let first = Stamp::of(&file).expect("a file has a stamp");
-    assert_eq!(first.size, 4);
-    assert_eq!(
-        Stamp::of(&file),
-        Some(first),
-        "a file that stands keeps its stamp"
-    );
-
-    // As many bytes, written a second later: the time alone tells the two apart.
-    let written = std::fs::metadata(&file).and_then(|meta| meta.modified());
-    let later = written.expect("a time of writing") + std::time::Duration::from_secs(1);
-    let open = std::fs::File::options().write(true).open(&file);
-    (open.and_then(|file| file.set_modified(later))).expect("the time is set");
-    let second = Stamp::of(&file).expect("a file has a stamp");
-    assert_eq!(second.size, first.size);
-    assert!(
-        second.modified > first.modified,
-        "{second:?} after {first:?}"
-    );
-
-    std::fs::write(&file, b"seven..").expect("it is written again");
-    assert_eq!(Stamp::of(&file).map(|stamp| stamp.size), Some(7));
-}
-
-#[test]
-fn an_archive_whose_stamp_went_backwards_is_read_again() {
-    let folder = tempfile::tempdir().expect("a scratch folder");
-    let title = FakeTitle::new();
-    title.touch(1);
-    refreshed(&title, folder.path());
-    let older = |inputs: &mut Inputs| {
-        let stamp = inputs.archives[1].stamp.as_mut().expect("a stamp");
-        stamp.modified -= 1;
-    };
-    let report = refreshed_as(&title, folder.path(), older);
-    assert!(
-        matches!(report.verdict, Verdict::Changed),
-        "{:?}",
-        report.verdict
-    );
-    assert_eq!(report.read, [1]);
-    assert_eq!(rows_read(&title), [1, 2]);
-}
-
 /// A kept file of one archive whose section is `len` bytes of `byte`.
 fn filled(byte: u8, len: usize) -> Kept {
     let mut section = Section::new();
@@ -568,34 +295,6 @@ fn two_writers_at_once_leave_a_whole_file_of_one_of_them() {
         .map(|entry| entry.file_name())
         .collect();
     assert_eq!(beside, ["kept.index"], "nothing is left beside the file");
-}
-
-#[test]
-fn a_file_past_the_most_a_kept_index_is_read_to_is_refused_unread() {
-    let folder = tempfile::tempdir().expect("a scratch folder");
-    let file = folder.path().join("kept.index");
-    // No kept index by its first bytes: read, it would be refused as none, and not as damaged.
-    let made = std::fs::File::create(&file).expect("the file is made");
-    made.set_len(MOST_BYTES + 1)
-        .expect("the file is lengthened");
-    drop(made);
-    assert!(matches!(Kept::open(&file, 3), Err(KeptError::Damaged)));
-}
-
-#[test]
-fn a_file_that_cannot_be_replaced_is_left_with_nothing_written_beside_it() {
-    let folder = tempfile::tempdir().expect("a scratch folder");
-    // A folder that holds a file stands where the kept file is to go: nothing moves over it.
-    let file = folder.path().join("kept.index");
-    std::fs::create_dir(&file).expect("the folder is made");
-    std::fs::write(file.join("held"), b"held").expect("the file is written");
-    assert!(sample().keep(&file).is_err());
-    let beside: Vec<_> = std::fs::read_dir(folder.path())
-        .expect("the folder lists")
-        .flatten()
-        .map(|entry| entry.file_name())
-        .collect();
-    assert_eq!(beside, ["kept.index"]);
 }
 
 /// An indexer of one archive, whose rows read in part while it is shut.

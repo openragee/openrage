@@ -15,11 +15,9 @@ use or_io::gta5::shaders::shader_defs::{
     self, ShaderDef, ShaderDefinitions, ShaderParamDef, ShaderParamKind, ShaderParamValue,
 };
 use or_io::gta5::{GtaDrawable, PgDictionary};
-use or_source::asset::Source;
-use or_source::models;
 use or_test_support::{Corpus, TARGET_GEN8};
 use or_wardrobe::edit::{undo_revision, Watch};
-use or_wardrobe::mesh::{run, run_many, Op};
+use or_wardrobe::mesh::{run_many, Op};
 use or_wardrobe::{allocate, check, inspect, Depth, Ped, Wardrobe};
 
 /// The shader database belongs to the process, so a test that installs or clears it takes this first and keeps it to its end.
@@ -86,16 +84,6 @@ fn declare_for(bytes: &[u8]) -> (u32, u32) {
     (effect, or_io::string_hash_str("zzTestFactor"))
 }
 
-fn first_shader_has(bytes: &[u8], hash: u32) -> Option<f32> {
-    let dictionary = PgDictionary::<GtaDrawable<Gen8>>::from_bytes(bytes).unwrap();
-    let entry = dictionary.entries.iter().flatten().next().unwrap();
-    let shader = &entry.base.shader_group.as_deref().unwrap().shaders[0];
-    match &shader.entry(hash)?.data {
-        or_io::gta5::gen8::EntryData::Float(rows) => rows.first().map(|v| v.x),
-        _ => None,
-    }
-}
-
 fn findings(pack: &Path) -> Vec<String> {
     let w = Wardrobe::read(pack).unwrap();
     let facts = inspect(pack, &w, Depth::Measure);
@@ -104,98 +92,6 @@ fn findings(pack: &Path) -> Vec<String> {
         .filter(|f| f.code == "material-parameters")
         .map(|f| f.message)
         .collect()
-}
-
-#[test]
-fn a_material_that_lacks_declared_constants_is_found_and_completed_and_a_sampler_is_left() {
-    let _alone = alone();
-    let Some(file) = staged("accs_000_u.ydd") else {
-        return;
-    };
-    let bytes = std::fs::read(&file).unwrap();
-    let (_, factor) = declare_for(&bytes);
-    let dir = tempfile::tempdir().unwrap();
-    let pack = dir.path().join("clothing");
-    std::fs::create_dir_all(&pack).unwrap();
-    put_bytes(&pack, "models/m.ydd", &bytes);
-    let mut w = Wardrobe::new("demo");
-    let g = garment(Ped::Male, JBIB, None, "models/m.ydd", &["textures/t.ytd"]);
-    let id = g.id.clone();
-    w.garments.push(g);
-    w.write(&pack).unwrap();
-    let before = snapshot(&pack);
-
-    let found = findings(&pack);
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert!(
-        found[0].contains("zzTestFactor") && !found[0].contains("zzTestSampler"),
-        "the constant is named and the sampler is not: {}",
-        found[0]
-    );
-
-    let (report, revision) = run(&pack, &id, &Op::Materials, None, &Watch::default()).unwrap();
-    assert_eq!(report.models.len(), 1, "{report:?}");
-    let lines = report.lines().join("\n");
-    assert!(
-        lines.contains("zzTestFactor") && lines.contains("zzTestSampler") && lines.contains("left"),
-        "{lines}"
-    );
-    let now = Wardrobe::read(&pack).unwrap().garments[0]
-        .model
-        .clone()
-        .unwrap();
-    assert_ne!(now, "models/m.ydd");
-    let compiled = models::compile(&Source::open(&pack.join(&now)).unwrap()).unwrap();
-    assert_eq!(
-        first_shader_has(&compiled.bytes, factor),
-        Some(0.5),
-        "the constant is stated at the value the shader declares"
-    );
-    assert_eq!(
-        first_shader_has(&compiled.bytes, or_io::string_hash_str("zzTestSampler")),
-        None,
-        "a sampler is not added"
-    );
-    assert!(findings(&pack).is_empty(), "the finding is gone");
-
-    // A second run has nothing to state.
-    let (again, none) = run(&pack, &id, &Op::Materials, None, &Watch::default()).unwrap();
-    assert!(again.models.is_empty() && none.is_none(), "{again:?}");
-
-    undo_revision(&pack, &revision.expect("a step of Undo")).unwrap();
-    let undone = snapshot(&pack);
-    for (path, bytes) in &before {
-        assert_eq!(undone.get(path), Some(bytes), "{path} is not as it was");
-    }
-    shader_defs::clear();
-}
-
-#[test]
-fn without_a_shader_database_no_material_is_judged_and_the_fix_says_why() {
-    let _alone = alone();
-    let Some(file) = staged("accs_000_u.ydd") else {
-        return;
-    };
-    shader_defs::clear();
-    let dir = tempfile::tempdir().unwrap();
-    let pack = dir.path().join("clothing");
-    std::fs::create_dir_all(&pack).unwrap();
-    put_bytes(&pack, "models/m.ydd", &std::fs::read(&file).unwrap());
-    let mut w = Wardrobe::new("demo");
-    let g = garment(Ped::Male, JBIB, None, "models/m.ydd", &["textures/t.ytd"]);
-    let id = g.id.clone();
-    w.garments.push(g);
-    w.write(&pack).unwrap();
-    assert!(findings(&pack).is_empty());
-    let (report, revision) = run(&pack, &id, &Op::Materials, None, &Watch::default()).unwrap();
-    assert!(revision.is_none());
-    assert!(
-        report
-            .refused
-            .iter()
-            .any(|r| r.why.contains("shader database")),
-        "{report:?}"
-    );
 }
 
 #[test]

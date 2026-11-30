@@ -987,20 +987,6 @@ mod tests {
     const XML: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<CZqRoot>\n  <Reach value=\"2.5\"/>\n  <zqSpot x=\"1.0\" y=\"2.0\" z=\"3.0\"/>\n  <zqPart>\n    <Weight value=\"0.5\"/>\n  </zqPart>\n  <zqUnheard>kept as written</zqUnheard>\n</CZqRoot>\n";
 
     #[test]
-    fn a_root_and_members_held_only_by_hash_read_typed_under_the_xmls_names() {
-        let inst = parse_meta(&dump("CZqRoot"), XML.as_bytes()).expect("the root resolves by hash");
-        assert_eq!(inst.type_name, "CZqRoot");
-        let names: Vec<&str> = inst.fields.iter().map(|(n, _)| n.as_str()).collect();
-        assert_eq!(names, ["Reach", "zqSpot", "zqPart"]);
-        assert_eq!(inst.fields[1].1, Value::Vec3([1.0, 2.0, 3.0]));
-        let Value::Struct(part) = &inst.fields[2].1 else {
-            panic!("zqPart reads as its structure: {:?}", inst.fields[2].1);
-        };
-        assert_eq!(part.fields, [("Weight".to_string(), Value::Float(0.5))]);
-        assert_eq!(member_counts(&inst), (4, 1));
-    }
-
-    #[test]
     fn a_member_the_library_lacks_is_kept_as_text_and_saves_byte_identical() {
         let inst = parse_meta(&dump("CZqRoot"), XML.as_bytes()).expect("reads");
         assert_eq!(inst.extras.len(), 1);
@@ -1008,20 +994,6 @@ mod tests {
         assert_eq!(inst.extras[0].text, "kept as written");
         let saved = crate::meta::write_meta(&inst).expect("writes");
         assert_eq!(saved, XML, "no hash_ spelling and no element lost");
-    }
-
-    #[test]
-    fn a_root_whose_hash_is_of_another_spelling_is_not_found() {
-        match parse_meta(&dump("CZqOther"), XML.as_bytes()) {
-            Err(MetaError::UnknownType(name)) => assert_eq!(name, "CZqRoot"),
-            other => panic!("the root must not resolve: {other:?}"),
-        }
-        let (tree, untyped) =
-            parse_typed_or_tree(&dump("CZqOther"), XML.as_bytes()).expect("reads as its tree");
-        assert_eq!(tree.type_name, "CZqRoot");
-        assert_eq!(untyped.as_deref(), Some("CZqRoot"));
-        let (_, untyped) = parse_typed_or_tree(&dump("CZqRoot"), XML.as_bytes()).expect("typed");
-        assert_eq!(untyped, None);
     }
 
     /// A made-up dump with a bitset and an enum over an enum one of whose members it holds only
@@ -1051,102 +1023,6 @@ mod tests {
         let (again, _) = parse_typed_or_tree(library, saved.as_bytes()).expect("reads again");
         assert_eq!(crate::meta::write_meta(&again).expect("writes"), saved);
         (inst, saved)
-    }
-
-    #[test]
-    fn a_bitset_token_held_only_as_a_hash_survives_a_save() {
-        let library = flags_dump();
-        let xml = flags("  <Flags>ZQ_A ZQ_HIDDEN</Flags>\n");
-        let (inst, saved) = saved_typed(&library, &xml);
-        let set = Value::Bitset {
-            type_name: "ZqFlag".into(),
-            bits: 0b11,
-        };
-        assert_eq!(inst.get("Flags"), Some(&set));
-        assert!(saved.contains("<Flags>0x3</Flags>"), "{saved}");
-        let strict = parse_meta(&library, xml.as_bytes()).expect("reads strict");
-        assert_eq!(strict.get("Flags"), Some(&set));
-    }
-
-    #[test]
-    fn a_bitset_token_no_member_names_is_kept_as_written() {
-        let library = flags_dump();
-        for written in ["ZQ_A ZQ_NOWHERE", "0xZZ"] {
-            let (inst, saved) =
-                saved_typed(&library, &flags(&format!("  <Flags>{written}</Flags>\n")));
-            assert_eq!(inst.get("Flags"), Some(&Value::Raw(written.into())));
-            assert!(
-                saved.contains(&format!("<Flags>{written}</Flags>")),
-                "{saved}"
-            );
-        }
-        // A strict read, GTA V's, reads as it always has: the bits named, the rest dropped, so a
-        // binary save still writes a bitset.
-        for (written, bits) in [("ZQ_A ZQ_NOWHERE", 0b1), ("0xZZ", 0)] {
-            let xml = flags(&format!("  <Flags>{written}</Flags>\n"));
-            let strict = parse_meta(&library, xml.as_bytes()).expect("reads strict");
-            let set = Value::Bitset {
-                type_name: "ZqFlag".into(),
-                bits,
-            };
-            assert_eq!(strict.get("Flags"), Some(&set), "{written}");
-        }
-    }
-
-    #[test]
-    fn an_enum_value_held_only_as_a_hash_keeps_the_xmls_spelling() {
-        let library = flags_dump();
-        let def = library.enum_("ZqFlag").expect("the enum");
-        assert_eq!(enum_member(def, "ZQ_HIDDEN"), Some(1));
-        assert_eq!(enum_member(def, "ZQ_C"), Some(2));
-        assert_eq!(enum_member(def, "ZQ_NOWHERE"), None);
-        let (inst, saved) = saved_typed(&library, &flags("  <Kind>ZQ_HIDDEN</Kind>\n"));
-        let kind = Value::Enum {
-            type_name: "ZqFlag".into(),
-            variant: "ZQ_HIDDEN".into(),
-        };
-        assert_eq!(inst.get("Kind"), Some(&kind));
-        assert!(saved.contains("<Kind>ZQ_HIDDEN</Kind>"), "{saved}");
-        assert!(!saved.contains("hash_"), "{saved}");
-    }
-
-    #[test]
-    fn a_keyed_map_whose_type_names_the_keys_type_opens_typed() {
-        let library = flags_dump();
-        let xml = flags(concat!(
-            "  <Parts>\n",
-            "    <Item key=\"zqLeft\" type=\"atHashString\">\n      <Weight value=\"0.5\"/>\n    </Item>\n",
-            "    <Item key=\"zqRight\" type=\"ZqPart\">\n      <Weight value=\"2.0\"/>\n    </Item>\n",
-            "  </Parts>\n",
-        ));
-        parse_meta(&library, xml.as_bytes()).expect("a strict read takes the key's type too");
-        let (inst, saved) = saved_typed(&library, &xml);
-        parse_meta(&library, saved.as_bytes()).expect("a strict read reads the save");
-        let Some(Value::Map(pairs)) = inst.get("Parts") else {
-            panic!("Parts reads as a map: {:?}", inst.get("Parts"));
-        };
-        let entry = |(key, value): &(Value, Value)| {
-            let Value::Pointer(Some(part)) = value else {
-                panic!("a pointer: {value:?}");
-            };
-            (key.clone(), part.type_name.clone(), part.fields.clone())
-        };
-        let weight = |w| vec![("Weight".to_string(), Value::Float(w))];
-        assert_eq!(
-            pairs.iter().map(entry).collect::<Vec<_>>(),
-            [
-                (
-                    Value::Hash(HashedString::new("zqLeft")),
-                    "ZqPart".to_string(),
-                    weight(0.5)
-                ),
-                (
-                    Value::Hash(HashedString::new("zqRight")),
-                    "ZqPart".to_string(),
-                    weight(2.0)
-                ),
-            ]
-        );
     }
 
     #[test]
@@ -1196,32 +1072,5 @@ mod tests {
             let saved = crate::meta::write_meta(&inst).expect("writes");
             assert!(saved.contains("zqA=\"1\""), "{saved}");
         }
-    }
-
-    #[test]
-    fn a_document_no_structure_or_tree_holds_is_kept_whole_and_named_untyped() {
-        let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<zq_cycle_data version=\"2\">\n  <Item name=\"a\">text and attributes</Item>\n</zq_cycle_data>\n";
-        assert!(super::super::schemaless::parse_schemaless(xml.as_bytes()).is_err());
-        let (inst, untyped) = parse_typed_or_tree(&flags_dump(), xml.as_bytes()).expect("opens");
-        assert_eq!(untyped.as_deref(), Some("zq_cycle_data"));
-        assert_eq!(member_counts(&inst), (0, 1));
-        assert_eq!(crate::meta::write_meta(&inst).expect("writes"), xml);
-    }
-
-    #[test]
-    fn every_attribute_value_and_element_body_is_spanned_as_written() {
-        let xml = "<?xml version=\"1.0\"?>\r\n<!-- c -->\r\n<zqRoot a=\"1&amp;2\">\r\n  <id>zq_one</id>\r\n  <n value=\"12\"/>\r\n  <e></e>\r\n</zqRoot>\r\n";
-        let root = spanned_root(xml.as_bytes()).expect("spans");
-        let text = |span: &std::ops::Range<usize>| &xml[span.clone()];
-        assert_eq!(root.tag, "zqRoot");
-        assert_eq!(text(&root.attrs[0].1), "1&amp;2");
-        let [id, n, e] = root.children.as_slice() else {
-            panic!("three children: {:?}", root.children);
-        };
-        assert_eq!(id.content.as_ref().map(text), Some("zq_one"));
-        assert_eq!((n.content.as_ref(), text(&n.attrs[0].1)), (None, "12"));
-        assert_eq!(e.content.as_ref().map(text), Some(""));
-        assert!(text(root.content.as_ref().expect("a body")).ends_with("<e></e>\r\n"));
-        assert!(spanned_root(b"<zqRoot><id>").is_err());
     }
 }

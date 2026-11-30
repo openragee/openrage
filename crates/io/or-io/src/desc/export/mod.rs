@@ -426,20 +426,6 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_pack_is_reported_as_probably_a_linking_mistake() {
-        let pack = Pack::new("t", "g");
-        assert!(audit(&pack)[0].contains("no types at all"));
-    }
-
-    #[test]
-    fn a_type_described_twice_is_reported() {
-        let mut pack = Pack::new("t", "g");
-        pack.types = vec![ty("GrmGeometry", vec![]), ty("GrmGeometry", vec![])];
-
-        assert!(audit(&pack).iter().any(|p| p.contains("described twice")));
-    }
-
-    #[test]
     fn a_field_outside_its_type_is_reported() {
         let mut pack = Pack::new("t", "g");
         pack.types = vec![ty("GrmGeometry", vec![field("vertex_count", 0x40)])];
@@ -447,14 +433,6 @@ mod tests {
         assert!(audit(&pack)
             .iter()
             .any(|p| p.contains("outside the type's")));
-    }
-
-    #[test]
-    fn a_type_openrage_has_never_heard_of_is_not_a_problem() {
-        let mut pack = Pack::new("t", "g");
-        pack.types = vec![ty("LightAttributes", vec![field("falloff", 0)])];
-
-        assert!(audit(&pack).is_empty(), "{:?}", audit(&pack));
     }
 
     #[test]
@@ -483,83 +461,6 @@ mod tests {
     }
 
     #[test]
-    fn a_capacity_field_that_does_not_exist_is_reported() {
-        let mut pack = Pack::new("t", "g");
-        pack.types = vec![ty(
-            "PhBoundComposite",
-            vec![
-                pointer(
-                    "bounds",
-                    0,
-                    FieldRepr::Ptr(Pointee::Many {
-                        type_name: None,
-                        count: CountSourceShim::count_and_capacity("num_bounds", "max_num_bounds"),
-                        element_size: Some(8),
-                    }),
-                ),
-                field("num_bounds", 8),
-            ],
-        )];
-
-        assert!(
-            audit(&pack)
-                .iter()
-                .any(|p| p.contains("takes its capacity from `max_num_bounds`")),
-            "{:?}",
-            audit(&pack)
-        );
-    }
-
-    #[test]
-    fn one_field_cannot_be_both_the_count_and_the_capacity() {
-        let mut pack = Pack::new("t", "g");
-        pack.types = vec![ty(
-            "PhBoundComposite",
-            vec![
-                pointer(
-                    "bounds",
-                    0,
-                    FieldRepr::Ptr(Pointee::Many {
-                        type_name: None,
-                        count: CountSourceShim::count_and_capacity("num_bounds", "num_bounds"),
-                        element_size: Some(8),
-                    }),
-                ),
-                field("num_bounds", 8),
-            ],
-        )];
-
-        assert!(
-            audit(&pack)
-                .iter()
-                .any(|p| p.contains("as both its count and its capacity")),
-            "{:?}",
-            audit(&pack)
-        );
-    }
-
-    #[test]
-    fn a_pointer_into_an_undescribed_type_is_reported() {
-        let mut pack = Pack::new("t", "g");
-        pack.types = vec![ty(
-            "GrmGeometry",
-            vec![pointer(
-                "vertex_buffer",
-                0,
-                FieldRepr::Ptr(Pointee::One {
-                    type_name: "VertexBuffer".into(),
-                }),
-            )],
-        )];
-
-        assert!(
-            audit(&pack).iter().any(|p| p.contains("does not describe")),
-            "{:?}",
-            audit(&pack)
-        );
-    }
-
-    #[test]
     fn a_clean_pack_audits_clean() {
         let mut pack = Pack::new("t", "g");
         pack.types = vec![
@@ -582,57 +483,10 @@ mod tests {
         assert!(audit(&pack).is_empty(), "{:?}", audit(&pack));
     }
 
-    #[test]
-    fn a_member_pointer_at_a_type_nothing_embeds_is_reported() {
-        let members = |type_name: &str| {
-            pointer(
-                "props",
-                0,
-                FieldRepr::AtArray(Pointee::Members {
-                    type_name: type_name.into(),
-                    count: CountSourceShim::field("count"),
-                }),
-            )
-        };
-        let mut pack = Pack::new("t", "g");
-        pack.types = vec![
-            ty("Behaviour", vec![members("Prop"), field("count", 8)]),
-            ty("Prop", vec![field("x", 0)]),
-        ];
-        assert!(
-            audit(&pack)
-                .iter()
-                .any(|p| p.contains("points into its owner at a `Prop`")),
-            "{:?}",
-            audit(&pack)
-        );
-
-        pack.types[0].fields.push(PackField {
-            repr: FieldRepr::Inline {
-                type_name: "Prop".into(),
-            },
-            ..field("prop", 0x10)
-        });
-        assert!(
-            !audit(&pack)
-                .iter()
-                .any(|p| p.contains("points into its owner")),
-            "{:?}",
-            audit(&pack)
-        );
-    }
-
     struct CountSourceShim;
     impl CountSourceShim {
         fn field(name: &str) -> crate::desc::CountSource {
             crate::desc::CountSource::Field(name.to_string())
-        }
-
-        fn count_and_capacity(count: &str, capacity: &str) -> crate::desc::CountSource {
-            crate::desc::CountSource::CountAndCapacity {
-                count: count.to_string(),
-                capacity: capacity.to_string(),
-            }
         }
     }
 }

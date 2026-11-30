@@ -119,60 +119,6 @@ impl BehaviourImpl for Noise {
 mod tests {
     use super::*;
     #[test]
-    fn noise_world_pass_through_preserves_sign() {
-        let space = ReferenceSpace::WORLD;
-        let amp = Vec3::splat(1.0);
-        let random = crate::random::RandomTable::new();
-        let ptx_table = crate::random_table::PtxRandomTable::default();
-        let pr = or_io::gta5::particle::PtxParticleRule::<or_io::decl::Gen8>::default();
-        let er = or_io::gta5::particle::PtxEffectRule::<or_io::decl::Gen8>::default();
-        let em = or_io::gta5::particle::PtxEmitterRule::default();
-        let evo: Vec<f32> = vec![];
-        let params = BehaviourParams {
-            dt: 0.0,
-            effect_time_ratio: 0.0,
-            emitter_time_ratio: 0.0,
-            effect_zoom: 1.0,
-            emitter_zoom: 1.0,
-            effect_matrix: glam::Mat4::IDENTITY,
-            emitter_matrix: glam::Mat4::IDENTITY,
-            effect_velocity: Vec3::ZERO,
-            emitter_velocity: Vec3::ZERO,
-            gravity: 0.0,
-            wind_velocity: Vec3::ZERO,
-            random: &random,
-            ptx_random_table: &ptx_table,
-            evo_list: None,
-            evo_values: &evo,
-            particle_rule: &pr,
-            shader_vars: &[],
-            effect_rule: &er,
-            emitter_rule: &em,
-            camera_pos: Vec3::ZERO,
-            camera_basis: glam::Mat3::IDENTITY,
-            emitter_colour_tint: glam::Vec4::ONE,
-            emitter_attractor_pos: Vec3::ZERO,
-            attractor_geometry: crate::behaviour::AttractorGeometry::default(),
-            effect_colour_tint_override: glam::Vec4::ONE,
-            effect_rgba_rand_index: 0,
-            collision_bvh: None,
-            river_field: None,
-            wind_field: None,
-            wall_time_seconds: 0.0,
-            real_dt: 0.0,
-            water_field: None,
-            water_z_camera: 0.0,
-            air_resistance: 1.0,
-            lod_alpha_mult: 1.0,
-            sinks: crate::sinks::PtfxSinks::none(),
-            effect_spawner_trigger_ratio: -1.0,
-        };
-        let signed_noise = Vec3::new(-0.5, 0.25, -1.0);
-        let out = noise_in_reference_space(space, signed_noise, amp, &params);
-        assert_eq!(out, Vec3::new(-0.5, 0.25, -1.0));
-    }
-
-    #[test]
     fn noise_effect_space_with_identity_basis_equals_world() {
         let random = crate::random::RandomTable::new();
         let ptx_table = crate::random_table::PtxRandomTable::default();

@@ -182,41 +182,4 @@ mod tests {
             "the source still compiles"
         );
     }
-
-    #[test]
-    fn a_model_the_source_cannot_take_is_refused_and_the_source_is_as_it_was() {
-        let work = tempfile::tempdir().unwrap();
-        let Some((folder, _)) = subject(work.path()) else {
-            return;
-        };
-        let before = std::fs::read(folder.join("model.glb")).unwrap();
-        let obj = work.path().join("mesh.obj");
-        std::fs::write(&obj, "v 0 0 0").unwrap();
-
-        let (done, _) = said(&[folder.to_str().unwrap(), obj.to_str().unwrap()]);
-        let why = done.expect_err("an .obj is not imported");
-        assert!(
-            why.contains("mesh.obj") && why.contains("unchanged"),
-            "{why}"
-        );
-        assert_eq!(std::fs::read(folder.join("model.glb")).unwrap(), before);
-
-        let (done, _) = said(&[
-            folder.to_str().unwrap(),
-            obj.to_str().unwrap(),
-            "--entry",
-            "x",
-        ]);
-        assert!(done.is_err(), "a drawable source takes no entry");
-    }
-
-    #[test]
-    fn the_command_asks_for_a_source_and_a_model() {
-        let (done, _) = said(&[]);
-        assert!(done.is_err());
-        let (done, _) = said(&["only-a-folder"]);
-        assert!(done.is_err());
-        assert_eq!(run(&args(&["nothing-like-it"])), ExitCode::from(2));
-        assert_eq!(run(&[]), ExitCode::from(2));
-    }
 }

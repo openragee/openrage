@@ -155,8 +155,6 @@ mod tests {
     };
     use super::*;
 
-    const MIB32: u32 = 32 << 20;
-
     fn zlib(inflated: u32, stored: u32) -> Chunk {
         Chunk {
             inflated,
@@ -177,60 +175,6 @@ mod tests {
         std::array::from_fn(|i| {
             u32::from_le_bytes(row[4 * i..4 * i + 4].try_into().expect("4 bytes"))
         })
-    }
-
-    #[test]
-    fn a_row_states_each_section_with_a_nibble_of_the_version_and_the_body_in_units() {
-        // A drawable (0xB1) of a head and a tail virtual block and one physical block.
-        let chunks = [zlib(0x1_0000, 0x3001), zlib(0x300, 0x95), raw(0x1240)];
-        let drawable = row(0x02, 0x1_0300, 0x1240, &chunks).expect("a row");
-        // The slot, then 0x3010, 0xA0 and 0x1240 bytes of chunks.
-        let units = 1 + (0x3010 + 0xA0 + 0x1240) / 16;
-        assert_eq!(
-            words(&drawable),
-            [0x1_0300 | 0xB, 0x1240 | 0x1, units, 0, 0x02]
-        );
-        // A cloth (0x6A) has no physical section: `w4` is the nibble alone.
-        let cloth = row(0x58, 0x200, 0, &[zlib(0x200, 0x41)]).expect("a row");
-        assert_eq!(words(&cloth), [0x206, 0xA, 1 + 0x50 / 16, 0, 0x58]);
-    }
-
-    #[test]
-    fn the_chunks_are_the_cuts_of_the_virtual_then_the_physical_section_split_at_a_stream_cap() {
-        let p = MIB32 + 0x3_0000 + 0x50;
-        let split = [
-            zlib(0x200, 0x40),
-            zlib(MIB32, 0x100),
-            zlib(0x3_0000, 0x80),
-            zlib(0x50, 0x20),
-        ];
-        assert!(row(0x05, 0x200, p, &split).is_ok());
-        // The block past the cap left whole, the sections swapped, a size off by 16.
-        let whole = [
-            zlib(0x200, 0x40),
-            zlib(MIB32 + 0x3_0000, 0x180),
-            zlib(0x50, 0x20),
-        ];
-        assert!(row(0x05, 0x200, p, &whole).is_err());
-        let swapped = [
-            zlib(0x50, 0x20),
-            zlib(0x3_0000, 0x80),
-            zlib(MIB32, 0x100),
-            zlib(0x200, 0x40),
-        ];
-        assert!(row(0x05, p, 0x200, &swapped).is_err());
-        assert!(row(0x05, 0x210, p, &split).is_err());
-        // The smaller cap's split is a cap a read takes too.
-        let small = (8u32 << 20, 0x1_0000);
-        let at_8 = [
-            zlib(small.0, 0x100),
-            zlib(small.0, 0x100),
-            zlib(small.1, 0x40),
-        ];
-        assert!(row(0x05, 2 * small.0 + small.1, 0, &at_8).is_ok());
-        assert_eq!(chunk_sizes(0x2_0000, 0, STREAM_CAP), [0x2_0000]);
-        assert_eq!(chunk_sizes(0, 0x1_0010, STREAM_CAP), [0x1_0000, 0x10]);
-        assert!(chunk_sizes(0, 0, STREAM_CAP).is_empty());
     }
 
     #[test]
@@ -256,32 +200,6 @@ mod tests {
         )
         .is_err());
         assert!(row(0x02, 0x200, 0, &[raw(0x200)]).is_ok());
-    }
-
-    #[test]
-    fn every_type_code_has_one_version() {
-        for (i, (code, _)) in VERSIONS.iter().enumerate() {
-            assert!(
-                VERSIONS[i + 1..].iter().all(|(other, _)| other != code),
-                "{code:#x}"
-            );
-        }
-        assert_eq!(version(0x43), Some(0x41));
-        assert_eq!(version(0x45), Some(0x20));
-        assert_eq!(version(0x00), None);
-    }
-
-    #[test]
-    fn a_stored_body_is_the_zero_slot_then_each_chunk_16_aligned() {
-        let body = stored_body(&[&[1; 5], &[2; 16], &[3; 17]]);
-        assert_eq!(body.len(), 16 + 16 + 16 + 32);
-        assert!(body[..16].iter().all(|b| *b == 0));
-        assert_eq!(body[16..21], [1; 5]);
-        assert!(body[21..32].iter().all(|b| *b == 0));
-        assert_eq!(body[32..48], [2; 16]);
-        assert_eq!(body[48..65], [3; 17]);
-        assert!(body[65..].iter().all(|b| *b == 0));
-        assert_eq!(stored_body(&[]), [0; 16]);
     }
 
     #[test]

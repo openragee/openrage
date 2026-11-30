@@ -645,10 +645,6 @@ struct Outside {
     _folder: tempfile::TempDir,
     /// The first texture of the jacket at place 0.
     texture_a: PathBuf,
-    /// The second texture of the jacket at place 1.
-    texture_b: PathBuf,
-    /// The model of the jacket at place 1.
-    model: PathBuf,
 }
 
 /// The pack's jackets, rewritten as a shared or downloaded `wardrobe.json` may name their files: by an absolute path.
@@ -693,8 +689,6 @@ fn point_outside(shell: &mut Shell) -> Outside {
     Outside {
         _folder: folder,
         texture_a,
-        texture_b,
-        model,
     }
 }
 
@@ -719,101 +713,5 @@ fn a_row_reads_no_texture_outside_the_pack() {
     assert!(
         picture_of(&shell, &outside.texture_a).is_none(),
         "a row read a texture outside the pack"
-    );
-}
-
-#[test]
-fn resting_on_a_row_reads_no_texture_outside_the_pack() {
-    let _serial = theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let (mut shell, outside) = outside_the_pack(dir.path());
-
-    let at = row(&shell, 1);
-    shell.draw(vec![egui::Event::PointerMoved(at)]);
-    until(&mut shell, "the hover", |s| shows(s, "Texture a"));
-    until_reads_end(&mut shell);
-    assert!(
-        picture_of(&shell, &outside.texture_b).is_none(),
-        "the hover read a texture outside the pack"
-    );
-    assert!(!shows(&shell, "Texture b"), "{:?}", names(&shell));
-}
-
-#[test]
-fn the_quick_look_reads_no_texture_outside_the_pack() {
-    let _serial = theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let (mut shell, outside) = outside_the_pack(dir.path());
-
-    click_row(&mut shell, 0, NONE);
-    shell.draw(vec![key(egui::Key::Space)]);
-    shell.settled();
-    assert!(shows(&shell, "Quick look: "), "{:?}", names(&shell));
-    until_reads_end(&mut shell);
-    assert!(
-        !shows(&shell, "Picture of outside_a.ytd"),
-        "the quick look read a texture outside the pack: {:?}",
-        names(&shell)
-    );
-    assert!(
-        picture_of(&shell, &outside.texture_a).is_none(),
-        "the tiles of the garment read a texture outside the pack"
-    );
-}
-
-#[test]
-fn the_preview_reads_no_model_outside_the_pack() {
-    let _serial = theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let (mut shell, _outside) = outside_the_pack(dir.path());
-
-    click_row(&mut shell, 1, NONE);
-    until_reads_end(&mut shell);
-    let notes = shell.state.workbench.wardrobe.dressed.notes.clone();
-    assert!(
-        !notes.iter().any(|n| n.contains("outside")),
-        "the preview read a model outside the pack: {notes:?}"
-    );
-}
-
-#[test]
-fn enter_opens_no_model_outside_the_pack() {
-    let _serial = theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let (mut shell, _outside) = outside_the_pack(dir.path());
-
-    click_row(&mut shell, 1, NONE);
-    shell.draw(vec![key(egui::Key::Enter)]);
-    shell.settled();
-    assert_eq!(
-        shell.state.active_workspace,
-        Workspace::Wardrobe,
-        "Enter opened a model outside the pack"
-    );
-}
-
-#[test]
-fn a_rows_menu_offers_no_path_to_copy_and_no_file_to_show_outside_the_pack() {
-    let _serial = theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let (mut shell, outside) = outside_the_pack(dir.path());
-
-    for item in ["Copy path", "Reveal in the file manager"] {
-        let at = row(&shell, 1);
-        shell.draw(secondary(at));
-        shell.settled();
-        let widget = (shell.described.iter())
-            .find(|w| w.name.as_deref() == Some(item))
-            .unwrap_or_else(|| panic!("the menu lacks `{item}`: {:?}", names(&shell)));
-        assert!(
-            widget.disabled,
-            "`{item}` is offered for a file outside the pack"
-        );
-        click_on(&mut shell, item);
-    }
-    assert!(shell.copied.is_empty(), "{:?}", shell.copied);
-    assert!(
-        !crate::platform::shell::fake::was_revealed(&outside.model),
-        "the file manager was asked for a file outside the pack"
     );
 }

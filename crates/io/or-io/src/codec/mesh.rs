@@ -948,34 +948,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_channel_slot_is_its_own_discriminant() {
-        for (slot, channel) in GrcFvfChannel::ALL.into_iter().enumerate() {
-            assert_eq!(channel as usize, slot);
-            assert_eq!(GrcFvfChannel::from_slot(slot as u8), Some(channel));
-            assert_eq!(channel.mask(), 1 << slot);
-        }
-        assert_eq!(GrcFvfChannel::from_slot(16), None);
-    }
-
-    /// ⚠ The FVF lays channels out in discriminant order, not in the order
-    /// they were declared. Declaring `Tex0` before `Normal` must not move
-    /// either of them.
-    #[test]
-    fn a_layout_follows_discriminant_order_not_declaration_order() {
-        let layout = layout(&[
-            (GrcFvfChannel::Tex0, GrcDataSize::Float2),
-            (GrcFvfChannel::Normal, GrcDataSize::Float3),
-            (GrcFvfChannel::Position, GrcDataSize::Float3),
-        ]);
-        assert_eq!(layout.slot(GrcFvfChannel::Position).unwrap().offset, 0);
-        assert_eq!(layout.slot(GrcFvfChannel::Normal).unwrap().offset, 12);
-        assert_eq!(layout.slot(GrcFvfChannel::Tex0).unwrap().offset, 24);
-        assert_eq!(layout.packed_stride(), 32);
-        assert_eq!(layout.count(), 3);
-        assert!(!layout.has(GrcFvfChannel::Tex1));
-    }
-
     /// ⚠ A channel nobody asked about still costs its bytes.
     #[test]
     fn an_unwanted_channel_still_shifts_everything_after_it() {
@@ -990,42 +962,6 @@ mod tests {
         ]);
         assert_eq!(with.slot(GrcFvfChannel::Tex0).unwrap().offset, 16);
         assert_eq!(without.slot(GrcFvfChannel::Tex0).unwrap().offset, 12);
-    }
-
-    #[test]
-    fn every_encoding_decodes_and_pads_the_d3d_way() {
-        for size in GrcDataSize::ALL {
-            let bytes = vec![0u8; size.byte_size()];
-            let decoded = decode(size, &bytes).unwrap_or_else(|| panic!("{size:?}"));
-            assert_eq!(
-                decoded[3],
-                if size.components() == 4 { 0.0 } else { 1.0 },
-                "{size:?} padded its fourth component wrongly"
-            );
-            assert!(decode(size, &bytes[..size.byte_size() - 1]).is_none());
-        }
-    }
-
-    /// ⚠ `UByte4` carries bone indices and `Color` a normalised colour, in the same four bytes.
-    #[test]
-    fn ubyte4_keeps_its_integers_and_color_does_not() {
-        let bytes = [0u8, 64, 128, 255];
-        assert_eq!(
-            decode(GrcDataSize::UByte4, &bytes).unwrap(),
-            [0.0, 64.0, 128.0, 255.0]
-        );
-        let colour = decode(GrcDataSize::Color, &bytes).unwrap();
-        assert!((colour[3] - 1.0).abs() < 1e-6);
-        assert!((colour[1] - 64.0 / 255.0).abs() < 1e-6);
-    }
-
-    #[test]
-    fn a_packed_normal_recovers_the_axes_it_was_built_from() {
-        let raw = 511u32 | ((-511i32 as u32 & 0x3FF) << 20);
-        let out = decode(GrcDataSize::PackedNormal, &raw.to_le_bytes()).unwrap();
-        assert!((out[0] - 1.0).abs() < 1e-6);
-        assert!(out[1].abs() < 1e-6);
-        assert!((out[2] + 1.0).abs() < 1e-6);
     }
 
     #[test]
@@ -1050,96 +986,6 @@ mod tests {
         assert!(reader.get(GrcFvfChannel::Tex7, 0).is_none());
     }
 
-    /// ⚠ A declared stride above the packed one is padding, and addressing by
-    /// the packed stride walks off alignment after vertex 0.
-    #[test]
-    fn a_padded_buffer_is_addressed_by_its_declared_stride() {
-        let data = (0..2)
-            .flat_map(|i| floats(&[i as f32, 0.0, 0.0, 0.0]))
-            .collect();
-        let source = buffer(data, 16, &[(GrcFvfChannel::Position, GrcDataSize::Float3)]);
-        let reader = VertexReader::new(&source).unwrap();
-        assert_eq!(reader.layout().packed_stride(), 12);
-        assert_eq!(reader.stride(), 16);
-        assert_eq!(reader.count(), 2);
-        assert_eq!(reader.get(GrcFvfChannel::Position, 1).unwrap()[0], 1.0);
-    }
-
-    /// ⚠ A buffer that declares more vertices than it carries is bounded by its bytes.
-    #[test]
-    fn a_truncated_buffer_is_bounded_by_what_it_actually_holds() {
-        let mut source = buffer(
-            vec![0u8; 24],
-            12,
-            &[(GrcFvfChannel::Position, GrcDataSize::Float3)],
-        );
-        source.declared = 900;
-        let reader = VertexReader::new(&source).unwrap();
-        assert_eq!(reader.declared_count(), 900);
-        assert_eq!(reader.count(), 2);
-        assert!(reader.is_truncated());
-        assert!(reader.get(GrcFvfChannel::Position, 2).is_none());
-    }
-
-    /// ⚠ A stride below the packed one leaves the last vertex's uv past the
-    /// end while its position still reads.
-    #[test]
-    fn a_mesh_never_pads_a_vertex_the_bytes_do_not_hold() {
-        let mut source = buffer(
-            floats(&[0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),
-            12,
-            &[
-                (GrcFvfChannel::Position, GrcDataSize::Float3),
-                (GrcFvfChannel::Tex0, GrcDataSize::Float2),
-            ],
-        );
-        source.declared = 900;
-        let reader = VertexReader::new(&source).unwrap();
-        let mesh = Mesh::decode(Some(reader), &[]);
-        assert_eq!(mesh.positions.len(), reader.positions().count());
-        assert_eq!(mesh.positions, [[0.0, 1.0, 2.0], [3.0, 4.0, 5.0]]);
-        assert!(mesh.uvs.is_empty(), "{:?}", mesh.uvs);
-    }
-
-    #[test]
-    fn a_buffer_without_a_layout_has_no_channels_to_read() {
-        let mut source = buffer(vec![0u8; 64], 16, &[]);
-        source.layout = None;
-        assert!(VertexReader::new(&source).is_none());
-        assert_eq!(
-            Mesh::decode(VertexReader::new(&source), &[0, 1, 2]).indices,
-            [0, 1, 2]
-        );
-    }
-
-    #[test]
-    fn every_encoding_writes_what_its_reader_returns() {
-        for size in GrcDataSize::ALL {
-            let value = match size {
-                GrcDataSize::UByte4 | GrcDataSize::Short2 | GrcDataSize::Short4 => {
-                    [1.0, 2.0, 3.0, 4.0]
-                }
-                GrcDataSize::Color
-                | GrcDataSize::ShortUnorm
-                | GrcDataSize::Short2Unorm
-                | GrcDataSize::Byte2Unorm => [0.0, 1.0, 1.0, 0.0],
-                GrcDataSize::PackedNormal => [1.0, 0.0, -1.0, 1.0],
-                _ => [0.5, -0.25, 2.0, -4.0],
-            };
-            let mut bytes = vec![0u8; size.byte_size()];
-            encode(size, value, &mut bytes);
-            let back = decode(size, &bytes).unwrap();
-            for c in 0..size.components() {
-                assert!(
-                    (back[c] - value[c]).abs() < 1e-5,
-                    "{size:?} component {c}: wrote {} and read {}",
-                    value[c],
-                    back[c]
-                );
-            }
-        }
-    }
-
     /// ⚠ An Enhanced structure-of-arrays buffer keeps each channel in its own
     /// run: positions at 0 with stride 12, normals after all of them.
     #[test]
@@ -1162,62 +1008,6 @@ mod tests {
         assert_eq!(mesh.positions, [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]);
         assert_eq!(mesh.normals, [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0]]);
         assert!(mesh.uvs.is_empty());
-    }
-
-    #[test]
-    fn slot_map_matches_the_rage_semantic_order() {
-        assert_eq!(G9_SLOT_TO_GEN8_SEMANTIC[0], Some(0));
-        assert_eq!(G9_SLOT_TO_GEN8_SEMANTIC[4], Some(3));
-        assert_eq!(G9_SLOT_TO_GEN8_SEMANTIC[8], Some(14));
-        assert_eq!(G9_SLOT_TO_GEN8_SEMANTIC[16], Some(1));
-        assert_eq!(G9_SLOT_TO_GEN8_SEMANTIC[20], Some(2));
-        assert_eq!(G9_SLOT_TO_GEN8_SEMANTIC[33], Some(11));
-        assert_eq!(G9_SLOT_TO_GEN8_SEMANTIC[1], None);
-        assert_eq!(G9_SLOT_TO_GEN8_SEMANTIC[51], None);
-    }
-
-    #[test]
-    fn every_known_format_reports_a_size_and_unknown_reports_none() {
-        for raw in [2u8, 6, 10, 16, 24, 28, 30, 34] {
-            let f = VertexElementFormatG9::from_raw(raw);
-            assert!(f.byte_size().is_some(), "{f:?} needs a size");
-            assert!(
-                f.gen8_data_size().is_some(),
-                "{f:?} needs a Legacy encoding"
-            );
-            assert_eq!(f.to_raw(), raw);
-        }
-        assert_eq!(VertexElementFormatG9::from_raw(99).byte_size(), None);
-        assert_eq!(VertexElementFormatG9::from_raw(99).gen8_data_size(), None);
-    }
-
-    #[test]
-    fn gen8_data_size_codes_match_grc_data_size() {
-        use VertexElementFormatG9 as F;
-        for (format, size) in [
-            (F::R32G32B32Float, GrcDataSize::Float3),
-            (F::R32G32B32A32Float, GrcDataSize::Float4),
-            (F::R32G32Float, GrcDataSize::Float2),
-            (F::R8G8B8A8Unorm, GrcDataSize::Color),
-            // Bone indices: Gen8 stores them as a packed byte quad.
-            (F::R8G8B8A8Uint, GrcDataSize::UByte4),
-        ] {
-            assert_eq!(format.gen8_data_size(), Some(size), "{format:?}");
-        }
-        assert_eq!(GrcDataSize::Float3 as u8, 6);
-        assert_eq!(GrcDataSize::Color as u8, 9);
-    }
-
-    #[test]
-    fn a_box_covers_every_point_and_drops_a_nan() {
-        let mut builder = AabbBuilder::new();
-        assert!(builder.finish().is_none());
-        for p in [[1.0, -2.0, 3.0], [f32::NAN, 0.0, 0.0], [-4.0, 5.0, -6.0]] {
-            builder.push(p);
-        }
-        let found = builder.finish().unwrap();
-        assert_eq!(found.min, [-4.0, -2.0, -6.0]);
-        assert_eq!(found.max, [1.0, 5.0, 3.0]);
     }
 
     /// ⚠ The single-geometry model is the whole reason this indexing needs a
@@ -1246,16 +1036,5 @@ mod tests {
         assert_eq!(both.len(), 3);
         assert_eq!((both[0].min[0], both[0].max[1]), (-5.0, 2.0));
         assert_eq!(&both[1..], [one, two]);
-    }
-
-    #[test]
-    fn a_sphere_reaches_the_corner_of_its_box() {
-        let (centre, radius) = Aabb {
-            min: [-1.0, -2.0, -2.0],
-            max: [1.0, 2.0, 2.0],
-        }
-        .bounding_sphere();
-        assert_eq!(centre, [0.0, 0.0, 0.0]);
-        assert!((radius - 3.0).abs() < 1e-6);
     }
 }

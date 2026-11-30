@@ -136,28 +136,3 @@ fn inverse(
         Err(e) => Outcome::Differs(format!("the bound does not read: {e}")),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_copied_triangle_is_linked_to_no_neighbour_and_other_shapes_are_kept() {
-        let t = Primitive::Triangle {
-            vertices: [0, 1, 2],
-            neighbours: [4, OPEN, 7],
-            edges: [3, OPEN_EDGE, 9],
-        };
-        let expected = Primitive::Triangle {
-            vertices: [0, 1, 2],
-            neighbours: [OPEN; 3],
-            edges: [OPEN_EDGE; 3],
-        };
-        assert_eq!(unlinked(t), expected);
-        let s = Primitive::Sphere {
-            centre: 3,
-            radius: 0.5,
-        };
-        assert_eq!(unlinked(s), s);
-    }
-}

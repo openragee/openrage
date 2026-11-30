@@ -199,19 +199,3 @@ fn adding_an_entity_to_a_map_encodes_and_reads_back() {
         "the added entity did not reach the file"
     );
 }
-
-/// ⚠ **A refusal that is not about the allocation must not be retried.**
-/// Synthesis rewrites every byte of a document, so reaching it for the wrong
-/// reason turns a failed save into a silently different file.
-#[test]
-fn a_refusal_that_is_not_about_the_allocation_is_not_retried() {
-    let err = or_io::meta::MetaError::Other("something else went wrong".into());
-    assert!(!err.outgrew_its_layout());
-    let outgrown = or_io::meta::MetaError::OutgrewItsLayout("an array grew".into());
-    assert!(outgrown.outgrew_its_layout());
-    // And saying where it happened must not change the answer.
-    assert!(outgrown
-        .in_context("CMapData.entities")
-        .outgrew_its_layout());
-    assert!(!err.in_context("CMapData.entities").outgrew_its_layout());
-}

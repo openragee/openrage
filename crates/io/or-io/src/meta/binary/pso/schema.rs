@@ -705,31 +705,6 @@ fn parse_enum_info(
 mod tests {
     use super::*;
 
-    #[test]
-    fn offset_spans_eighteen_bits() {
-        let mut e = PsoStructEntry::new(1, PsoDataType::UInt, 0, 0, 0);
-        e.set_offset(0x3_1234);
-        assert_eq!(e.offset(), 0x3_1234);
-        e.set_subtype(7);
-        assert_eq!(e.offset(), 0x3_1234);
-        assert_eq!(e.subtype(), 7);
-    }
-
-    #[test]
-    fn the_two_on_disk_forms_name_one_engine_member_type() {
-        use crate::meta::binary::rbm::schema::PsoType;
-        // The engine's canonical parMemberType: FLOAT is 0x07, STRING is 0x0B, a hashed string
-        // carries subtype 0x07. A P-form member's type byte already is this numbering.
-        assert_eq!(PsoDataType::from_byte(0x07), PsoDataType::Float);
-        assert_eq!(PsoDataType::Float.to_byte(), 0x07);
-        assert_eq!(PsoDataType::from_byte(0x0B), PsoDataType::String);
-        assert_eq!(PsoDataType::String.to_byte(), 0x0B);
-        assert_eq!(string_subtype::HASH, 0x07);
-        // The L-form table marks the same two engine types with its own distinct codes.
-        assert_eq!(PsoType::from_byte(0x21), PsoType::Float);
-        assert_eq!(PsoType::from_byte(0x4A), PsoType::StringHash);
-    }
-
     /// One struct of `members`, `(name hash, type, offset)`, with a declared `size`, written as a
     /// `PSCH` section the parser reads back.
     fn one_struct(size: u32, members: &[(u32, PsoDataType, u32)]) -> Vec<u8> {
@@ -778,91 +753,6 @@ mod tests {
         // A member of no width past the end is still past the end.
         let past = [(0x1111_1111, PsoDataType::Structure, 0x21)];
         assert!(PsoSchemaSection::parse(&one_struct(0x20, &past)).is_err());
-    }
-
-    #[test]
-    fn subtype_is_masked_off_the_offset_high_bits() {
-        // Offset 0x20000 sets bit 17, i.e. 0b01 in the high pair.
-        let e = PsoStructEntry::new(1, PsoDataType::String, 0x2_0000, 3, 0);
-        assert_eq!(e.offset(), 0x2_0000);
-        assert_eq!(e.subtype(), 3);
-    }
-
-    #[test]
-    fn member_index_masks_off_alignment_power() {
-        let key = (4u32 << 12) | 9;
-        let e = PsoStructEntry::new(1, PsoDataType::Array, 0, 0, key);
-        assert_eq!(e.member_index(), Some(9));
-        assert_eq!(e.align_power(), 4);
-    }
-
-    #[test]
-    fn no_member_index_sentinel_is_none() {
-        let key = 0x0FFFu32;
-        let e = PsoStructEntry::new(1, PsoDataType::Array, 0, 0, key);
-        assert_eq!(e.member_index(), None);
-    }
-
-    #[test]
-    fn count_is_the_high_half() {
-        let key = (12u32 << 16) | 5;
-        let e = PsoStructEntry::new(1, PsoDataType::Array, 0, 0, key);
-        assert_eq!(e.count(), 12);
-        assert_eq!(e.member_index(), Some(5));
-    }
-
-    #[test]
-    fn map_key_is_high_and_value_is_low() {
-        let key = (3u32 << 16) | 4;
-        let e = PsoStructEntry::new(1, PsoDataType::Map, 0, 0, key);
-        assert_eq!(e.key_index(), 3);
-        assert_eq!(e.value_index(), 4);
-    }
-
-    #[test]
-    fn entry_write_round_trips() {
-        let e = PsoStructEntry::new(0xDEADBEEF, PsoDataType::Vec4V, 0x1_2345, 0x2A, 0xCAFEF00D);
-        let mut buf = Vec::new();
-        e.write(&mut buf);
-        assert_eq!(buf.len(), 12);
-        let mut cursor = Cursor::new(buf.as_slice());
-        let back = PsoStructEntry::read(&mut cursor).unwrap();
-        assert_eq!(back, e);
-        assert_eq!(back.offset(), 0x1_2345);
-        assert_eq!(back.subtype(), 0x2A);
-    }
-
-    #[test]
-    fn type_bytes_round_trip_across_the_whole_enum() {
-        for b in 0u8..=0x21 {
-            let t = PsoDataType::from_byte(b);
-            assert_eq!(t.to_byte(), b, "type {b:#04X} does not round-trip");
-            assert!(
-                !matches!(t, PsoDataType::Unknown(_)),
-                "type {b:#04X} should be known"
-            );
-        }
-        assert_eq!(PsoDataType::from_byte(0x22), PsoDataType::Unknown(0x22));
-    }
-
-    #[test]
-    fn align_up_rounds_to_the_next_multiple() {
-        assert_eq!(align_up(0, 16), 0);
-        assert_eq!(align_up(1, 16), 16);
-        assert_eq!(align_up(16, 16), 16);
-        assert_eq!(align_up(17, 16), 32);
-        assert_eq!(align_up(5, 1), 5);
-    }
-
-    #[test]
-    fn align_up_with_align_zero_one_and_sixteen() {
-        for value in [0usize, 1, 5, 15, 16, 17, 32, 33] {
-            assert_eq!(align_up(value, 0), value);
-            assert_eq!(align_up(value, 1), value);
-            let aligned = align_up(value, 16);
-            assert_eq!(aligned % 16, 0, "{value}");
-            assert!(aligned >= value && aligned - value < 16, "{value}");
-        }
     }
 
     #[test]

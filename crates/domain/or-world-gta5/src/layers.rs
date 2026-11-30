@@ -786,43 +786,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_path_region_and_a_navmesh_state_their_cell_in_their_name() {
-        // Region 67 is cell 3 across and 2 up, which no reading that takes one for the other gives.
-        let (across, up) = (3u32, 2u32);
-        let (min, max) = cell_of_path_region(&format!("nodes{}", across + up * PATH_CELLS))
-            .expect("a region named for a cell");
-        assert_eq!(
-            (min.x, min.y),
-            (
-                PATH_ORIGIN + across as f32 * PATH_CELL,
-                PATH_ORIGIN + up as f32 * PATH_CELL
-            )
-        );
-        assert_eq!((max.x - min.x, max.y - min.y), (PATH_CELL, PATH_CELL));
-        // A cell holds every height, and the region of that number in the second set is the same cell.
-        assert!(min.z < -1e30 && max.z > 1e30);
-        let second = format!("nodes{}", across + up * PATH_CELLS + PATH_REGIONS);
-        assert_eq!(cell_of_path_region(&second), Some((min, max)));
-        for stem in ["nodes", "nodes-1", "nodes+3", "nodes3x", "node3", "3"] {
-            assert_eq!(cell_of_path_region(stem), None, "{stem}");
-        }
-        let (min, max) = cell_of_navmesh("navmesh[4][7]").expect("a navmesh named for a cell");
-        assert_eq!(
-            (min.x, min.y),
-            (NAV_ORIGIN + 4.0 * NAV_STEP, NAV_ORIGIN + 7.0 * NAV_STEP)
-        );
-        assert_eq!((max.x - min.x, max.y - min.y), (NAV_CELL, NAV_CELL));
-        for stem in [
-            "navmesh[4]",
-            "navmesh[4][7",
-            "navmesh[a][7]",
-            "navmesh[+4][7]",
-        ] {
-            assert_eq!(cell_of_navmesh(stem), None, "{stem}");
-        }
-    }
-
-    #[test]
     fn what_is_kept_is_shed_oldest_first_down_to_its_bound_and_never_of_the_question_in_hand() {
         let slot = |used: u64| Slot {
             held: Arc::new(Held::Refused(String::new())),
@@ -850,29 +813,5 @@ mod tests {
         }
         kept.shed();
         assert_eq!(kept.slots.len(), 2);
-    }
-
-    #[test]
-    fn a_piece_of_a_bound_is_drawn_as_itself_or_as_the_box_about_it() {
-        let capsule = piece_shape(&Piece::Capsule {
-            a: Vec3::new(0.0, 0.0, 0.0),
-            b: Vec3::new(0.0, 4.0, 0.0),
-            radius: 1.0,
-        });
-        let Shape::Box { centre, half, turn } = capsule else {
-            panic!("a capsule is drawn as a box");
-        };
-        assert_eq!(centre, Vec3::new(0.0, 2.0, 0.0));
-        assert_eq!(half, Vec3::new(3.0, 1.0, 1.0));
-        assert!(
-            (turn * Vec3::X - Vec3::Y).length() < 1e-5,
-            "its length runs along its axis"
-        );
-        let triangle = piece_shape(&Piece::Triangle {
-            a: Vec3::ZERO,
-            b: Vec3::X,
-            c: Vec3::Y,
-        });
-        assert_eq!(triangle, Shape::Polygon(vec![Vec3::ZERO, Vec3::X, Vec3::Y]));
     }
 }

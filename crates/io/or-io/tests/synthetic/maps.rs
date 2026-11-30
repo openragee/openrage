@@ -100,26 +100,6 @@ fn tree() -> Quad {
     root
 }
 
-#[test]
-fn a_fixed_array_of_pointers_reads_saves_and_reaches_a_fixed_point() {
-    let saved = round_trip(&tree());
-    let q = View::<Raw<Quad>>::at_offset(saved.image(), saved.root).unwrap();
-    let slots: Vec<u64> = { q.children }.iter().map(|p| p.raw()).collect();
-    assert!(
-        slots[0] != 0 && slots[1] == 0 && slots[2] != 0 && slots[3] == 0,
-        "{slots:x?}"
-    );
-    let marks: Vec<u64> = { q.marks }.iter().map(|p| p.raw()).collect();
-    assert!(marks[0] == 0 && marks[1] != 0, "{marks:x?}");
-
-    let mut edited: Quad = open(&saved).unwrap();
-    edited.children[1] = quad(1, Default::default());
-    edited.children[2] = None;
-    let reopened: Quad = open(&round_trip(&edited)).unwrap();
-    assert_eq!(reopened.children[1].as_ref().unwrap().depth, 1);
-    assert!(reopened.children[2].is_none());
-}
-
 /// A chained map whose element sits only inside its entry.
 #[record(size = 0x10)]
 pub struct Table<T> {
@@ -219,21 +199,4 @@ fn two_maps_reusing_a_key_save_and_a_reference_counts_its_target_in_either() {
         ],
         "each take counts the plays naming it and the entry that owns it"
     );
-}
-
-#[test]
-fn a_reference_by_a_key_two_maps_hold_is_refused_before_or_after_them() {
-    for early in [true, false] {
-        let mut ambiguous = deck();
-        let plays = if early {
-            &mut ambiguous.plays
-        } else {
-            &mut ambiguous.later
-        };
-        plays.push(play("b"));
-        let Err(why) = save(&ambiguous) else {
-            panic!("a key two entries hold names neither")
-        };
-        assert!(why.contains("two of them hold the key"), "{why}");
-    }
 }

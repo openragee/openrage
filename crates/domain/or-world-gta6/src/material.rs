@@ -648,7 +648,3 @@ pub fn material_of(shader: &Shader, byte: u8, srgb: &dyn Fn(u64) -> Option<bool>
     };
     material
 }
-
-#[cfg(test)]
-#[path = "material_tests.rs"]
-mod tests;

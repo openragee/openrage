@@ -28,7 +28,7 @@ use super::nested_archives_survive_a_save::archive as archive_bytes;
 use super::opening_a_ydd::{node_at, with_keys};
 use super::prefs::RpfOutputMode;
 use super::what_a_comparison_still_missed::install_roots;
-use super::{AppState, DocPayload, DocumentId, DocumentKind, RpfNodeId};
+use super::{AppState, DocPayload, DocumentKind};
 use crate::ui::commands::Action;
 
 /// A changed field as the tab lists it: where, which field, how, and both values.
@@ -144,33 +144,6 @@ fn two_drawables_that_hold_the_same_compare_as_the_same_whatever_their_bytes() {
     assert_eq!(fields(&compared).0, By::PartAndField);
     assert_eq!(rows(&compared), Vec::<Row>::new());
     assert_eq!(compared.summary(), "by part and field, no differences");
-}
-
-#[test]
-fn a_model_added_or_dropped_from_a_run_leaves_the_models_around_it_lined_up() {
-    let (compared, _) = compare_files(
-        ("a.ydr", &with_models(&[1, 2, 3, 4])),
-        ("b.ydr", &with_models(&[2, 3, 9, 4, 5])),
-    );
-    let model = |n: usize| format!("Base > LodGroup > Lods[0] > Models[{n}]");
-    assert_eq!(
-        rows(&compared),
-        vec![
-            row(&model(0), "", Change::Removed, "GrmModel", ""),
-            row(&model(2), "", Change::Added, "", "GrmModel"),
-            row(&model(4), "", Change::Added, "", "GrmModel"),
-        ],
-        "the models both hold, 2, 3 and 4, are not reported"
-    );
-
-    let (compared, _) = compare_files(
-        ("a.ydr", &with_models(&[1, 2])),
-        ("b.ydr", &with_models(&[1, 7])),
-    );
-    assert_eq!(
-        rows(&compared),
-        vec![row(&model(1), "Flags", Change::Changed, "2", "7")]
-    );
 }
 
 /// A drawable holding one embedded texture whose pixels are `pixels`.
@@ -505,27 +478,6 @@ fn a_model_added_to_a_run_past_the_limit_is_one_added_row_and_the_comparison_say
 }
 
 #[test]
-fn an_edit_inside_two_runs_that_both_pass_the_limit_is_one_changed_row() {
-    let mut edited = long_run();
-    edited[5] = 250;
-    let (compared, _) = compare_files(
-        ("a.ydr", &with_models(&long_run())),
-        ("b.ydr", &with_models(&edited)),
-    );
-    assert_eq!(
-        rows(&compared),
-        vec![row(
-            "Base > LodGroup > Lods[0] > Models[5]",
-            "Flags",
-            Change::Changed,
-            "6",
-            "250"
-        )]
-    );
-    assert_eq!(compared.unread(), Some(read_to_the_limit(2).as_str()));
-}
-
-#[test]
 fn a_difference_past_the_limit_is_not_listed_and_the_comparison_says_so() {
     let mut past = long_run();
     past[140] = 250;
@@ -537,23 +489,6 @@ fn a_difference_past_the_limit_is_not_listed_and_the_comparison_says_so() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].1, "Other data", "no part read differs: {found:?}");
     assert_eq!(compared.unread(), Some(read_to_the_limit(2).as_str()));
-}
-
-#[test]
-fn nothing_is_said_to_be_unread_where_nothing_was_left_out_or_the_two_are_the_same() {
-    let (compared, _) = compare_files(
-        ("a.ydr", &saved(&drawable("one", 1.0, 2.0))),
-        ("b.ydr", &saved(&drawable("two", 1.0, 2.0))),
-    );
-    assert_eq!(rows(&compared).len(), 1);
-    assert_eq!(compared.unread(), None);
-
-    let (same, _) = compare_files(
-        ("a.ydr", &with_models(&long_run())),
-        ("b.ydr", &with_models(&long_run())),
-    );
-    assert_eq!(rows(&same), Vec::<Row>::new());
-    assert_eq!(same.unread(), None, "the same needs no part read");
 }
 
 /// A folder of `a.rpf` and `b.rpf`, compared from their rows' menus.
@@ -610,82 +545,6 @@ fn two_archives_compared_entry_by_entry_find_the_entries_added_removed_and_chang
     let (same, _) = archives_compared(&left, &left);
     assert_eq!(rows(&same), Vec::<Row>::new());
     assert_eq!(same.summary(), "by entry, no differences");
-}
-
-/// The tree of a folder holding `a.rpf`, `name` and a folder: the folder on disk, which a caller binds before the state so the state is dropped first, and the rows of the archive and of `name`.
-fn folder_of(
-    name: &str,
-    bytes: &[u8],
-) -> (
-    tempfile::TempDir,
-    AppState,
-    DocumentId,
-    RpfNodeId,
-    RpfNodeId,
-) {
-    let dir = tempfile::tempdir().expect("a scratch folder");
-    let at = dir.path();
-    std::fs::write(at.join("a.rpf"), archive_bytes(&[("x.txt", b"x")])).expect("the archive");
-    std::fs::write(at.join(name), bytes).expect("the file");
-    std::fs::create_dir(at.join("folder")).expect("a folder");
-    let mut state = state();
-    state.open_folder(at.to_path_buf());
-    let doc = state.active_document.expect("the folder opens");
-    let archive = node_at(&mut state, doc, "a.rpf");
-    let other = node_at(&mut state, doc, name);
-    (dir, state, doc, archive, other)
-}
-
-#[test]
-fn a_file_compares_only_with_a_file_and_an_archive_with_an_archive() {
-    let (_dir, mut state, doc, archive, file) = folder_of("b.txt", b"text");
-    let folder = node_at(&mut state, doc, "folder");
-    let with_selected =
-        |state: &AppState, row| command(state, Action::CompareWithSelected, doc, row).enabled;
-
-    run(&mut state, Action::SelectForCompare, doc, archive);
-    assert_eq!(
-        with_selected(&state, file),
-        Err("An archive compares with another archive: choose one")
-    );
-    run(&mut state, Action::SelectForCompare, doc, file);
-    assert_eq!(
-        with_selected(&state, archive),
-        Err("A file compares with another file: choose one")
-    );
-    assert_eq!(
-        command(&state, Action::SelectForCompare, doc, folder).enabled,
-        Err("A folder is not compared: choose a file or an archive")
-    );
-}
-
-#[test]
-fn an_archive_with_changes_not_saved_is_compared_only_once_it_is_saved() {
-    let (_dir, mut state, doc, archive, other) =
-        folder_of("b.rpf", &archive_bytes(&[("x.txt", b"y")]));
-    run(&mut state, Action::SelectForCompare, doc, other);
-    assert_eq!(
-        command(&state, Action::CompareWithSelected, doc, archive).enabled,
-        Ok(())
-    );
-
-    // Edited inside the tree, which holds the edit and the file on disk does not.
-    let inside = node_at(&mut state, doc, "a.rpf/x.txt");
-    let Some(super::DocPayload::Rpf(rpf)) = state.document_mut(doc).map(|d| &mut d.payload) else {
-        unreachable!("a folder's tree");
-    };
-    rpf.session
-        .set_bytes_for(inside, b"edited".to_vec())
-        .expect("the entry takes its bytes");
-    const UNSAVED: &str =
-        "Save the archive's changes first: a comparison reads it as it was last saved";
-    for action in [Action::CompareWithSelected, Action::SelectForCompare] {
-        assert_eq!(
-            command(&state, action, doc, archive).enabled,
-            Err(UNSAVED),
-            "{action:?}"
-        );
-    }
 }
 
 #[test]

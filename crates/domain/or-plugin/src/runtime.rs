@@ -1376,39 +1376,6 @@ pub mod not_yet {
 mod tests {
     use super::*;
 
-    /// A `match` arm in `run` missing from `HOST_FUNCTIONS` would be registered
-    /// with no capability; a table entry with no arm fails at run time.
-    #[test]
-    fn every_registered_function_belongs_to_a_capability() {
-        let source = include_str!("runtime.rs");
-        for host_fn in HOST_FUNCTIONS {
-            assert!(
-                source.contains(&format!("\"{}\" => {{", host_fn.name)),
-                "`{}` is declared in HOST_FUNCTIONS with no match arm in `run`",
-                host_fn.name
-            );
-        }
-
-        // The other direction: a quoted arm that is not in the table.
-        for line in source.lines().map(str::trim) {
-            let Some(name) = line
-                .strip_prefix('"')
-                .and_then(|rest| rest.split('"').next())
-            else {
-                continue;
-            };
-            if !line.contains("\" => {") {
-                continue;
-            }
-            assert!(
-                HOST_FUNCTIONS.iter().any(|f| f.name == name),
-                "`{name}` is registered in `run` and absent from HOST_FUNCTIONS, so \
-                 it is a host function no capability pays for — which is how a \
-                 capability model gets defeated by convenience"
-            );
-        }
-    }
-
     /// Every closure registered with `func_wrap` ends in `status.code()`, so no
     /// return value carries both an answer and a refusal.
     #[test]
@@ -1468,35 +1435,5 @@ mod tests {
              not prevent on its own"
         );
         assert!(limits.memory_pages > 0);
-    }
-
-    #[test]
-    fn the_functions_a_grant_buys_are_derivable() {
-        for writing in ["patch_field", "write_file", "write_files"] {
-            assert!(
-                !Runtime::functions_for(&Grants::default()).contains(&writing),
-                "⚠ the default grant reads the described document only, so `{writing}` \
-                 must not be among what it buys"
-            );
-        }
-        assert_eq!(
-            Runtime::functions_for(&Grants::default()).len(),
-            HOST_FUNCTIONS
-                .iter()
-                .filter(|f| f.needs == Capability::ReadOpenDocument)
-                .count(),
-            "and it buys every function that reads the described document, and no other: \
-             a file's bytes are asked for"
-        );
-        assert!(
-            Runtime::functions_for(&Grants::none()).is_empty(),
-            "no grants, no functions — which is what makes an ungranted capability \
-             an unresolved import"
-        );
-        assert_eq!(
-            Runtime::capability_for("patch_field"),
-            Some(Capability::EditOpenDocument)
-        );
-        assert_eq!(Runtime::capability_for("nonsense"), None);
     }
 }

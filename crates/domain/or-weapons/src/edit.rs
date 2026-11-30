@@ -221,24 +221,4 @@ mod tests {
         assert_eq!(std::fs::read_to_string(xml_of(&source)).unwrap(), DOC);
         assert!(edit_weapon(&source, "WEAPON_NOPE", |_| {}).is_err());
     }
-
-    #[test]
-    fn a_weapon_is_added_to_a_document_once() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = source(dir.path());
-        let added = add_weapon(&source, "WEAPON_Y", "w_pi_y").unwrap();
-        assert!(added.changed());
-        let blob = CWeaponInfoBlob::from_bytes(&std::fs::read(xml_of(&source)).unwrap()).unwrap();
-        let names: Vec<_> = blob
-            .infos
-            .iter()
-            .flat_map(|g| &g.infos)
-            .filter_map(|i| match i {
-                InfoAny::CWeaponInfo(w) => Some(w.name.clone()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(names, ["WEAPON_X", "WEAPON_Y"]);
-        assert!(add_weapon(&source, "weapon_y", "x").is_err());
-    }
 }

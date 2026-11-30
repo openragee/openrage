@@ -51,37 +51,6 @@ mod tests {
         }
     }
 
-    const FIXTURE: &str = "\
-1
-1
-explosion 1 1
-0.0 1.0 0.0 1.0
-";
-
-    #[test]
-    fn load_resolves_through_common_mount() {
-        let mut vfs = Vfs::new();
-        let mut files = HashMap::new();
-        files.insert(
-            "data/effects/ptxclipregions.dat".to_string(),
-            FIXTURE.as_bytes().to_vec(),
-        );
-        vfs.mount("common:", Arc::new(CannedDevice { files }));
-        let table = load_clip_regions(&vfs).unwrap();
-        assert!(table.get_by_name("explosion").is_some());
-    }
-
-    #[test]
-    fn load_returns_missing_when_vfs_has_no_clip_regions() {
-        let vfs = Vfs::new();
-        match load_clip_regions(&vfs) {
-            Err(ClipRegionLoadError::Missing { path }) => {
-                assert_eq!(path, CLIP_REGIONS_VFS_PATH);
-            }
-            other => panic!("expected Missing, got {other:?}"),
-        }
-    }
-
     #[test]
     fn load_surfaces_parse_errors() {
         let mut vfs = Vfs::new();

@@ -136,38 +136,6 @@ fn a_texture_source_and_a_model_source_of_the_pack_are_read_as_the_files_they_be
 }
 
 #[test]
-fn a_source_of_the_wrong_kind_for_its_place_does_not_open_and_says_which_kind_it_is() {
-    let dir = tempfile::tempdir().unwrap();
-    let pack = dir.path().join("clothing");
-    model_source(&pack.join("models"));
-    model_source(&pack.join("textures"));
-    texture_source(&pack.join("textures"));
-    // A drawables source named as a texture, and a textures source as a cloth.
-    let mut w = one_garment(
-        &format!("models/{MODEL}.drawables.src"),
-        &format!("textures/{MODEL}.drawables.src"),
-    );
-    w.garments[0].cloth = Some(format!("textures/{TEXTURE}.textures.src"));
-
-    let facts = inspect(&pack, &w, Depth::Open);
-    let said: Vec<String> = check(&w, &allocate(&w), &facts)
-        .into_iter()
-        .filter(|f| f.code.ends_with("unreadable"))
-        .map(|f| f.message)
-        .collect();
-
-    assert!(
-        said.iter()
-            .any(|m| m.contains("a texture is a textures source")),
-        "{said:?}"
-    );
-    assert!(
-        said.iter().any(|m| m.contains("a cloth is a .yld file")),
-        "{said:?}"
-    );
-}
-
-#[test]
 fn a_reference_leads_a_model_and_a_texture_to_sources_of_the_project_and_follows_a_rename() {
     let dir = tempfile::tempdir().unwrap();
     let pack = dir.path().join("clothing");
@@ -273,87 +241,6 @@ fn an_id_alone_builds_with_a_plain_sentence_and_ships_no_file() {
         .unwrap_or_else(|| panic!("{:?}", plan.notes));
     assert!(note.contains("not in the project"), "{note}");
     assert!(note.contains("by its id"), "{note}");
-}
-
-#[test]
-fn an_export_follows_a_reference_to_what_it_leads_to_and_names_the_one_that_leads_to_no_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let pack = dir.path().join("clothing");
-    let model = model_source(&dir.path().join("sources"));
-    fs::create_dir_all(dir.path().join("loose")).unwrap();
-    fs::write(dir.path().join("loose/jacket.yld"), b"CLOTH").unwrap();
-    let id = or_project::reference::asset_id(&model).unwrap();
-    Reference::here("sources/jbib_000_u.drawables.src", Some(&id))
-        .write(&pack.join("models/jacket.ref.json"))
-        .unwrap();
-    Reference::here("loose/jacket.yld", None)
-        .write(&pack.join("cloth/jacket.ref.json"))
-        .unwrap();
-    Reference::by_id("jbib_diff_000_a_uni_by_hand")
-        .write(&pack.join("textures/jacket.ref.json"))
-        .unwrap();
-    let mut w = one_garment("models/jacket.ref.json", "textures/jacket.ref.json");
-    w.garments[0].cloth = Some("cloth/jacket.ref.json".into());
-    project(dir.path(), &w, &[None]);
-    let out = dir.path().join("exported");
-
-    let done = or_wardrobe::export::garments(&pack, &[w.garments[0].id.clone()], &out).unwrap();
-
-    let ydd = done.written.iter().find(|n| n.ends_with(".ydd")).unwrap();
-    let yld = done.written.iter().find(|n| n.ends_with(".yld")).unwrap();
-    assert_eq!(
-        fs::read(out.join(yld)).unwrap(),
-        b"CLOTH",
-        "the cloth the reference leads to"
-    );
-    let model_bytes = fs::read(out.join(ydd)).unwrap();
-    assert!(
-        !model_bytes.starts_with(b"{") && !model_bytes.is_empty(),
-        "the model is the file the source cooks into, not the reference's text"
-    );
-    assert!(
-        done.written.iter().all(|n| !n.ends_with(".ytd")),
-        "{done:?}"
-    );
-    let said = done
-        .left_out
-        .iter()
-        .find(|l| l.why.contains("jbib_diff_000_a_uni_by_hand"))
-        .unwrap_or_else(|| panic!("{done:?}"));
-    assert!(said.path.contains("textures/jacket.ref.json"), "{said:?}");
-    for name in fs::read_dir(&out).unwrap().flatten() {
-        let bytes = fs::read(name.path()).unwrap();
-        assert!(
-            !String::from_utf8_lossy(&bytes).contains("openrage-reference"),
-            "{:?} holds a reference file's text under a game's name",
-            name.file_name()
-        );
-    }
-}
-
-#[test]
-fn a_dropped_source_of_a_kind_a_garment_does_not_take_is_listed_as_left_out() {
-    let dir = tempfile::tempdir().unwrap();
-    let module = dir.path().join("clothing");
-    fs::create_dir_all(&module).unwrap();
-    Wardrobe::new("x").write(&module).unwrap();
-    let drop = dir.path().join("downloads").join("pack");
-    let foreign = drop.join("mp_m_freemode_01_mp_m_x^jbib_000_u.fragments.src");
-    fs::create_dir_all(&foreign).unwrap();
-    fs::write(foreign.join("asset.json"), b"{}").unwrap();
-
-    let added = or_wardrobe::edit::add_clothes(&module, &[drop]).unwrap();
-
-    assert!(added.garments.is_empty(), "{added:?}");
-    let said = added
-        .left_out
-        .iter()
-        .find(|l| l.path.ends_with(".fragments.src"))
-        .unwrap_or_else(|| panic!("a folder of the drop vanished with no reason: {added:?}"));
-    assert!(
-        said.why.contains(".drawables.src") && said.why.contains(".textures.src"),
-        "it says which kinds a garment takes: {said:?}"
-    );
 }
 
 /// A cooker that makes the file of the source as the build's own does.

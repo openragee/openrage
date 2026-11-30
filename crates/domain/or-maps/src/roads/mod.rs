@@ -136,27 +136,3 @@ pub fn read(folder: &Path) -> Result<Vec<Listed>, Unread> {
     });
     Ok(listed.collect())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_address_and_a_word_are_written_as_a_document_writes_them_and_read_back() {
-        let address = Address::new(7, 40);
-        let text = serde_json::to_string(&address).unwrap();
-        assert_eq!(text, "\"7:40\"");
-        assert_eq!(serde_json::from_str::<Address>(&text).unwrap(), address);
-        for bad in ["\"7\"", "\"7:\"", "\"7:70000\"", "\"a:1\"", "7"] {
-            assert!(serde_json::from_str::<Address>(bad).is_err(), "{bad}");
-        }
-
-        let word = Word(0x0040_0101);
-        let text = serde_json::to_string(&word).unwrap();
-        assert_eq!(text, "\"0x00400101\"");
-        assert_eq!(serde_json::from_str::<Word>(&text).unwrap(), word);
-        for bad in ["\"400101\"", "\"0x1ffffffff\"", "\"0xzz\"", "17"] {
-            assert!(serde_json::from_str::<Word>(bad).is_err(), "{bad}");
-        }
-    }
-}

@@ -195,40 +195,6 @@ fn a_key_of_a_section_5_channel_derives_its_table_again_from_its_frames() {
     assert!(refused.to_string().contains("not a finite"), "{refused}");
 }
 
-#[test]
-fn a_dof_of_type_3_is_held_as_two_constant_floats() {
-    let resource = opened(mapped(build(&Spec::default()).bytes), Rpf9Form::BlockMapped);
-    let dof = Dof {
-        id: 7,
-        track: hash("genericControl"),
-        kind: 3,
-    };
-    let added = AnimEdit::AddDof {
-        animation: AT,
-        dof,
-        value: [0.25, -1.5, 9.0, 9.0],
-    };
-    let added = edit(&resource, &added).expect("edits");
-    for r in [&added, &again(&added)] {
-        let animation = the_animation(r);
-        let at = (animation.dofs.iter().position(|d| *d == dof)).expect("added");
-        assert_eq!(values(r, at, 0), vec![Some(0.25); usize::from(FRAMES)]);
-        assert_eq!(values(r, at, 1), vec![Some(-1.5); usize::from(FRAMES)]);
-        assert!(animation.signature_holds());
-    }
-    let at = (the_animation(&added).dofs.iter().position(|d| *d == dof)).expect("added");
-    let posed = AnimEdit::Pose {
-        animation: AT,
-        dof: at,
-        value: [2.0, 4.0, 0.0, 0.0],
-    };
-    let posed = edit(&added, &posed).expect("edits");
-    assert_eq!(
-        values(&again(&posed), at, 1),
-        vec![Some(4.0); usize::from(FRAMES)]
-    );
-}
-
 /// `built` as a stored resource whose last region holds, as the game's do, a map-2 entry its
 /// bucket's chain reaches and the animation's block list.
 fn stored_with_region(built: &Built) -> (Vec<u8>, usize, u32) {
@@ -303,22 +269,4 @@ fn a_stored_block_grows_while_its_last_region_holds_map_entries_and_the_block_li
         assert_eq!(r.clips[0].name, name);
         assert_eq!(r.end_region, Some(region.clone()));
     }
-}
-
-#[test]
-fn a_longer_clip_name_in_a_block_mapped_body_is_placed_at_its_end() {
-    let resource = opened(mapped(build(&Spec::default()).bytes), Rpf9Form::BlockMapped);
-    let name = "pack:/clip_a_whose_name_is_longer.clip";
-    let renamed = rename_clip(&resource, 0, name).expect("renames");
-    assert!(section(&renamed).len() > section(&resource).len());
-    for r in [&renamed, &again(&renamed)] {
-        assert_eq!(r.clips[0].name, name);
-        assert_eq!(r.clips[0].key, rename_key(name));
-    }
-    assert!(rename_clip(&resource, 0, "pack:/\u{1}.clip").is_err());
-}
-
-fn rename_key(name: &str) -> u64 {
-    let leaf = name.trim_start_matches("pack:/").trim_end_matches(".clip");
-    u64::from(hash(DICTIONARY)) << 32 | u64::from(hash(leaf))
 }

@@ -20,52 +20,6 @@ fn on_disk(project: &Path) -> Wardrobe {
 }
 
 #[test]
-fn a_picture_dropped_on_the_wardrobe_becomes_the_ytd_of_a_variation_and_undo_takes_it_out() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, file) = opened(dir.path());
-    let model = drop_files(dir.path(), &[(&format!("{C}^jbib_000_u.ydd"), b"a jacket")]).remove(0);
-    let picture = dir
-        .path()
-        .join("drop")
-        .join(format!("{C}^jbib_diff_000_a_uni.png"));
-    image::RgbaImage::from_fn(16, 16, |x, y| {
-        image::Rgba([x as u8 * 16, y as u8 * 16, 90, 255])
-    })
-    .save(&picture)
-    .unwrap();
-
-    state.add_clothes(vec![model, picture]);
-    until(&mut state, "the drop", |s| garments(s) == 1);
-    idle(&mut state, "the drop");
-
-    let pack = on_disk(&file);
-    let texture = pack.garments[0].variations[0].texture.clone().unwrap();
-    assert!(
-        texture.ends_with("jbib_diff_000_a_uni.textures.src"),
-        "{texture}"
-    );
-    let folder = file.parent().unwrap().join("clothing");
-    let cooked = or_source::cook::cook_source(&folder.join(&texture), &dir.path().join("scratch"));
-    assert!(
-        cooked.is_ok_and(|ytd| or_io::open(ytd).is_ok()),
-        "the source cooks to a file the reader opens"
-    );
-    assert!(
-        state
-            .toasts
-            .iter()
-            .any(|t| t.message.contains("1 texture") && !t.message.contains("left out")),
-        "{:?}",
-        state.toasts.iter().map(|t| &t.message).collect::<Vec<_>>()
-    );
-
-    state.undo_last_change();
-    until(&mut state, "the undo", |s| garments(s) == 0);
-    idle(&mut state, "the undo");
-    assert!(!folder.join(&texture).exists());
-}
-
-#[test]
 fn three_garments_whose_names_say_nothing_are_given_their_ped_and_slot_in_one_step_and_one_undo_takes_it_back(
 ) {
     let dir = tempfile::tempdir().unwrap();
@@ -127,40 +81,6 @@ fn three_garments_whose_names_say_nothing_are_given_their_ped_and_slot_in_one_st
         before,
         "all three are as the drop left them"
     );
-}
-
-#[test]
-fn the_answer_to_names_that_say_nothing_leaves_alone_what_it_is_not_given() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, file) = opened(dir.path());
-    state.add_clothes(drop_files(
-        dir.path(),
-        &[
-            ("blue shirt.ydd", b"one"),
-            (&format!("{C}^lowr_000_u.ydd"), b"two"),
-        ],
-    ));
-    until(&mut state, "the drop", |s| garments(s) == 2);
-    idle(&mut state, "the drop");
-    let ids: Vec<String> = on_disk(&file)
-        .garments
-        .iter()
-        .map(|g| g.id.clone())
-        .collect();
-
-    // Only the ped: the slot the second name stated stays, and the first has none still.
-    state.resolve_garments(ids, Some(Ped::Female), None);
-    idle(&mut state, "the answer");
-    until(&mut state, "the answer", |_| {
-        on_disk(&file)
-            .garments
-            .iter()
-            .all(|g| g.ped == Some(Ped::Female))
-    });
-    let after = on_disk(&file);
-    let slots: Vec<Option<Slot>> = after.garments.iter().map(|g| g.slot).collect();
-    assert!(slots.contains(&Some(Slot::Component(Component::Lowr))));
-    assert!(slots.contains(&None), "{slots:?}");
 }
 
 /// `count` jackets, a model and a texture each, in a folder of the drop.

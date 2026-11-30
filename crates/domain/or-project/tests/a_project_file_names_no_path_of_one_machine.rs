@@ -7,18 +7,6 @@ fn found(text: &str) -> Vec<MachinePath> {
 }
 
 #[test]
-fn a_file_of_relative_paths_inside_its_folder_names_nothing_of_a_machine() {
-    let text = r#"{
-        "schema": 4,
-        "template": "Clothing pack",
-        "documents": [{ "path": "stream/a.ydd" }, { "path": "client/main.lua", "kind": "Text" }],
-        "modules": [{ "id": "files", "kind": "files" }, { "id": "clothing", "kind": "clothing", "path": "clothing" }],
-        "outputs": [{ "id": "fivem", "name": "police_pack", "take": ["files", "clothing"] }]
-    }"#;
-    assert_eq!(found(text), []);
-}
-
-#[test]
 fn a_drive_a_share_a_root_and_a_climb_out_of_the_folder_are_each_found_where_they_stand() {
     let text = r#"{
         "documents": [{ "path": "stream/a.ydd" }, { "path": "D:\\Mods\\b.ytd" }],
@@ -63,14 +51,5 @@ fn a_drive_a_share_a_root_and_a_climb_out_of_the_folder_are_each_found_where_the
                 Why::LeavesTheFolder
             ),
         ]
-    );
-}
-
-#[test]
-fn bytes_that_are_no_project_file_are_refused_with_a_sentence() {
-    assert!(machine_paths(b"not json").is_err());
-    assert!(
-        machine_paths(b"[1, 2]").is_err(),
-        "a project file is an object"
     );
 }

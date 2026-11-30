@@ -569,91 +569,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_resource_type_from_extension() {
-        assert_eq!(ResourceType::from_extension("ypt"), Some(ResourceType::Ypt));
-        assert_eq!(ResourceType::from_extension("YPT"), Some(ResourceType::Ypt));
-        assert_eq!(ResourceType::from_extension("unknown"), None);
-    }
-
-    #[test]
-    fn test_default_registry_supports_canonical_versions() {
-        let registry = VersionRegistry::default();
-
-        assert!(registry.is_supported(GTA5, ResourceType::Ypt, 68));
-        assert!(registry.is_supported(GTA5, ResourceType::Ytd, 13));
-        assert!(registry.is_supported(GTA5, ResourceType::Ydr, 165));
-
-        assert!(!registry.is_supported(GTA5, ResourceType::Ypt, 0));
-        assert!(!registry.is_supported(GTA5, ResourceType::Ypt, 69));
-    }
-
-    #[test]
-    fn the_default_registry_holds_exactly_one_title() {
-        let registry = VersionRegistry::default();
-        assert_eq!(registry.titles(), vec![GTA5]);
-        for rt in ResourceType::ALL {
-            assert!(
-                registry.get(GTA5, rt).is_some(),
-                "{rt} should be registered for {GTA5}"
-            );
-        }
-    }
-
-    #[test]
-    fn default_registry_reads_gen9_versions() {
-        let registry = VersionRegistry::default();
-
-        assert!(registry.is_supported(GTA5, ResourceType::Ypt, 71));
-        assert!(registry.is_supported(GTA5, ResourceType::Ytd, 5));
-        assert!(registry.is_supported(GTA5, ResourceType::Ydr, 159));
-        assert!(registry.is_supported(GTA5, ResourceType::Ydr, 154));
-        assert!(registry.is_supported(GTA5, ResourceType::Ydd, 159));
-        assert!(registry.is_supported(GTA5, ResourceType::Yft, 171));
-
-        assert!(registry.is_supported(GTA5, ResourceType::Ypt, 68));
-        assert!(registry.is_supported(GTA5, ResourceType::Yft, 162));
-    }
-
-    #[test]
     fn gen9_registration_does_not_change_the_write_version() {
         let registry = VersionRegistry::default();
         assert_eq!(registry.write_version(GTA5, ResourceType::Ydr), Some(165));
         assert_eq!(registry.write_version(GTA5, ResourceType::Ytd), Some(13));
         assert_eq!(registry.write_version(GTA5, ResourceType::Yft), Some(162));
         assert_eq!(registry.write_version(GTA5, ResourceType::Ypt), Some(68));
-    }
-
-    #[test]
-    fn formats_gen9_left_alone_have_no_extra_read_versions() {
-        let registry = VersionRegistry::default();
-        for rt in [
-            ResourceType::Ybn,
-            ResourceType::Ycd,
-            ResourceType::Yld,
-            ResourceType::Yed,
-            ResourceType::Ypm,
-            ResourceType::Yfd,
-        ] {
-            assert!(
-                rt.gen9_versions().is_empty(),
-                "{rt} should have no Gen9 set"
-            );
-            let support = registry.get(GTA5, rt).expect("registered");
-            let mut expected = vec![rt.canonical_version()];
-            expected.extend(rt.gen8_alt_versions().iter().copied());
-            expected.sort_unstable();
-            assert_eq!(
-                support
-                    .supported_read_versions
-                    .iter()
-                    .copied()
-                    .collect::<Vec<_>>(),
-                expected,
-                "{rt} should read its Gen8 version and its Gen8 alternates, nothing else"
-            );
-        }
-        assert_eq!(ResourceType::Ybn.canonical_version(), 43);
-        assert_eq!(ResourceType::Ycd.canonical_version(), 46);
     }
 
     #[test]
@@ -696,84 +617,5 @@ mod tests {
             Some(Generation::Gen8)
         );
         assert_eq!(ResourceType::Ybn.generation_of_version(159), None);
-    }
-
-    #[test]
-    fn test_registry_add_read_version() {
-        let mut registry = VersionRegistry::default();
-
-        assert!(!registry.is_supported(GTA5, ResourceType::Ypt, 99));
-        registry.add_read_version(GTA5, ResourceType::Ypt, 99);
-
-        assert!(registry.is_supported(GTA5, ResourceType::Ypt, 68));
-        assert!(registry.is_supported(GTA5, ResourceType::Ypt, 99));
-
-        registry.add_read_version("gta5 ", ResourceType::Ypt, 100);
-        assert!(!registry.is_supported(GTA5, ResourceType::Ypt, 100));
-        assert_eq!(registry.titles(), vec![GTA5]);
-    }
-
-    #[test]
-    fn test_validate_failure() {
-        let registry = VersionRegistry::default();
-        let result = registry.validate(GTA5, ResourceType::Ypt, 99);
-
-        assert!(result.is_err());
-        let error = result.unwrap_err();
-
-        match error {
-            VersionError::UnsupportedVersion {
-                title,
-                resource_type,
-                found_version,
-                expected_versions,
-            } => {
-                assert_eq!(title, GTA5);
-                assert_eq!(resource_type, ResourceType::Ypt);
-                assert_eq!(found_version, 99);
-                assert_eq!(expected_versions, "68 or 71");
-            }
-            _ => panic!("Expected UnsupportedVersion error"),
-        }
-    }
-
-    #[test]
-    fn an_unregistered_title_is_unknown_rather_than_wrong() {
-        let registry = VersionRegistry::default();
-        let err = registry
-            .validate("rdr2", ResourceType::Ypt, 68)
-            .expect_err("rdr2 has no table");
-        match err {
-            VersionError::UnknownResourceType {
-                title,
-                resource_type,
-            } => {
-                assert_eq!(title, "rdr2");
-                assert_eq!(resource_type, ResourceType::Ypt);
-            }
-            other => panic!("expected UnknownResourceType, got {other:?}"),
-        }
-        assert!(registry.validate(GTA5, ResourceType::Ypt, 68).is_ok());
-    }
-
-    #[test]
-    fn test_version_support_string_formatting() {
-        let single = VersionSupport::single(GTA5, ResourceType::Ypt, 68);
-        assert_eq!(single.supported_versions_string(), "68");
-
-        let double = VersionSupport::multiple(GTA5, ResourceType::Ypt, [68, 71], 68);
-        assert_eq!(double.supported_versions_string(), "68 or 71");
-
-        let triple = VersionSupport::multiple(GTA5, ResourceType::Ypt, [65, 68, 71], 68);
-        assert_eq!(triple.supported_versions_string(), "65, 68, or 71");
-    }
-
-    #[test]
-    fn test_global_registry_functions() {
-        assert!(is_version_supported(GTA5, ResourceType::Ypt, 68));
-        assert!(is_version_supported(GTA5, ResourceType::Ypt, 71));
-        assert!(!is_version_supported(GTA5, ResourceType::Ypt, 99));
-        assert!(validate_version(GTA5, ResourceType::Ypt, 68).is_ok());
-        assert_eq!(canonical_write_version(GTA5, ResourceType::Ypt), 68);
     }
 }

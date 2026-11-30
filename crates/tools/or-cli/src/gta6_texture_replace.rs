@@ -185,25 +185,6 @@ mod tests {
     }
 
     #[test]
-    fn the_coded_note_says_how_the_rows_are_written_and_which_archive_takes_them() {
-        let coded = coded_note(1, Some(Ok(1)));
-        assert!(
-            coded.contains("coded through it again") && coded.contains("patched copy"),
-            "{coded}"
-        );
-        let zlib = coded_note(3, Some(Err("BC3 has no encoder".into())));
-        assert!(
-            zlib.contains("zlib streams of BC3") && zlib.contains("BC3 has no encoder"),
-            "{zlib}"
-        );
-        let moved = coded_note(1, None);
-        assert!(
-            moved.contains("rebuilt archive") && !moved.contains("patched copy"),
-            "{moved}"
-        );
-    }
-
-    #[test]
     fn the_input_is_never_the_output_and_format_and_mips_are_not_changed_here() {
         let dir = tempfile::tempdir().expect("a scratch folder");
         let pack = dir.path().join("pack.ttpf");

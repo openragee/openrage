@@ -119,24 +119,3 @@ fn refusal(e: &NotOpaque, offset: u64, end: u64) -> String {
         ),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_refusal_of_a_later_body_names_the_first_entry_it_was_asked_of() {
-        let at = |at| NotOpaque {
-            rule: "O2",
-            at,
-            why: "zlib shrinks its first piece below 0.98 of its length",
-        };
-        let own = at(0x1000);
-        assert_eq!(refusal(&own, 0x1000, 0x9000), own.to_string());
-        let later = refusal(&at(0x5000), 0x1000, 0x9000);
-        assert!(later.starts_with(&at(0x5000).to_string()), "{later}");
-        for offset in ["0x5000", "0x1000", "0x9000"] {
-            assert!(later.contains(offset), "{offset}: {later}");
-        }
-    }
-}

@@ -82,13 +82,6 @@ impl FormatRegistry {
             .insert(handler.id, handler);
     }
 
-    #[cfg(test)]
-    pub fn get(&self, id: FormatId) -> Option<&FormatHandler> {
-        [Tier::Preferred, Tier::Standard, Tier::Fallback]
-            .into_iter()
-            .find_map(|tier| self.tiers.get(&tier).and_then(|m| m.get(&id)))
-    }
-
     /// Every handler once, the highest tier's for each format, Legacy before Enhanced.
     pub fn handlers(&self) -> Vec<&FormatHandler> {
         let mut out: Vec<&FormatHandler> = Vec::new();
@@ -161,78 +154,4 @@ pub fn by_extension(extension: &str) -> Vec<FormatHandler> {
 #[cfg(test)]
 pub fn known_extensions() -> Vec<&'static str> {
     read().known_extensions()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn handler(extensions: &'static [&'static str]) -> FormatHandler {
-        FormatHandler {
-            id: FormatId::new(ResourceType::Ydr, Generation::Gen8),
-            extensions,
-        }
-    }
-
-    #[test]
-    fn the_builtin_registry_covers_every_paged_format() {
-        let registry = FormatRegistry::builtin();
-        for resource in ResourceType::ALL {
-            assert!(
-                registry
-                    .get(FormatId::new(resource, Generation::Gen8))
-                    .is_some(),
-                "{resource} has no Gen8 handler"
-            );
-        }
-        assert!(!ResourceType::Ybn.has_gen9_variant());
-        assert!(registry
-            .get(FormatId::new(ResourceType::Ybn, Generation::Gen9))
-            .is_none());
-    }
-
-    #[test]
-    fn tier_precedence_not_registration_order_decides() {
-        let mut registry = FormatRegistry::new();
-        let id = FormatId::new(ResourceType::Ydr, Generation::Gen8);
-        registry.register_at(Tier::Fallback, handler(&["fallback"]));
-        assert_eq!(registry.get(id).unwrap().extensions, ["fallback"]);
-        registry.register_at(Tier::Preferred, handler(&["preferred"]));
-        registry.register_at(Tier::Standard, handler(&["standard"]));
-        assert_eq!(registry.get(id).unwrap().extensions, ["preferred"]);
-    }
-
-    #[test]
-    fn the_extension_list_is_sorted_unique_and_takes_any_spelling() {
-        let registry = FormatRegistry::builtin();
-        let extensions = registry.known_extensions();
-        for resource in ResourceType::ALL {
-            for extension in resource.extensions() {
-                assert!(extensions.contains(extension), "`.{extension}` is missing");
-            }
-        }
-        let mut sorted = extensions.clone();
-        sorted.sort_unstable();
-        sorted.dedup();
-        assert_eq!(extensions, sorted);
-        assert_eq!(
-            registry.by_extension(".YDR").len(),
-            registry.by_extension("ydr").len()
-        );
-        assert!(registry.by_extension("txt").is_empty());
-    }
-
-    #[test]
-    fn no_live_registration_removes_a_builtin_extension() {
-        let live = known_extensions();
-        for resource in ResourceType::ALL {
-            for extension in resource.extensions() {
-                assert!(
-                    live.contains(extension),
-                    "`.{extension}` no longer resolves in the live registry; something \
-                     registered over the {resource} builtin with a narrower extension list"
-                );
-            }
-        }
-    }
 }

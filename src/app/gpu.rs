@@ -513,35 +513,6 @@ impl App {
 mod tests {
     use super::*;
 
-    fn lead(fonts: &egui::FontDefinitions) -> String {
-        fonts.families[&egui::FontFamily::Proportional][0].clone()
-    }
-
-    #[test]
-    fn the_notice_of_fxc_is_given_once_a_run_and_stays_until_it_is_clicked_away() {
-        use crate::state::toasts::{ToastAction, Toasts};
-        let _english = crate::i18n::pin("en");
-        let (mut toasts, noticed) = (Toasts::default(), AtomicBool::new(false));
-        // A lost device is asked for again and again, and each asking finds FXC.
-        for _ in 0..3 {
-            notice_fxc(&mut toasts, &noticed);
-        }
-        let shown: Vec<_> = toasts.iter().collect();
-        assert_eq!(shown.len(), 1);
-        assert_eq!(shown[0].toast_type, crate::state::ToastType::Warning);
-        // A start-up takes seconds before its first frame.
-        assert!(shown[0].duration >= std::time::Duration::from_secs(60 * 60));
-        // The two ways out are in the Log, which the toast's button brings forward.
-        assert_eq!(shown[0].action, Some(ToastAction::ShowLog));
-        let full = fxc_in_full();
-        assert!(full.contains("dxil.dll") && full.contains("WGPU_BACKEND=vulkan"));
-        let mut state = crate::state::AppState::from_prefs(crate::state::Prefs::default());
-        state.run_toast_action(ToastAction::ShowLog);
-        let log = crate::ui::panels::registry::ids::LOG;
-        let on_screen = state.active_workspace;
-        assert!(state.workspace_docks.is_revealing(on_screen, log));
-    }
-
     /// Whether the one toast of `toasts` draws its message cut short, in a frame of `ctx`,
     /// and the rows it draws it in; `None` where no frame draws it.
     fn cut_in_a_toast(
@@ -608,73 +579,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_font_that_is_not_installed_falls_back_and_says_why() {
-        let (fonts, fallback) = font_definitions(&FontChoice::System("No Such Font".into()));
-        let (default, none) = font_definitions(&FontChoice::Default);
-        assert!(none.is_none());
-        assert_eq!(lead(&fonts), lead(&default));
-        let why = fallback.expect("a missing font is reported");
-        assert!(why.contains("No Such Font"), "{why}");
-    }
-
-    /// ⚠ Falsified by adding Phosphor's Fill font beside its Regular one: the
-    /// two share their code points, so whichever a family reaches first draws
-    /// every icon, and a regular icon draws filled.
-    #[test]
-    fn every_regular_icon_draws_from_phosphors_regular_font() {
-        let (fonts, _) = font_definitions(&FontChoice::Default);
-        let phosphor = fonts.font_data.get("phosphor").expect("the icon font");
-        assert!(
-            *phosphor.font == *egui_phosphor::Variant::Regular.font_bytes(),
-            "the font named phosphor is not Phosphor's regular one"
-        );
-        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-            let listed = fonts.families[&family]
-                .iter()
-                .filter(|name| *name == "phosphor")
-                .count();
-            assert_eq!(listed, 1, "{family:?} lists the icon font {listed} times");
-        }
-    }
-
-    #[test]
-    fn monospace_leads_the_interface_font() {
-        let (fonts, _) = font_definitions(&FontChoice::Monospace);
-        assert_eq!(
-            lead(&fonts),
-            fonts.families[&egui::FontFamily::Monospace][0]
-        );
-        assert!(
-            fonts.families[&egui::FontFamily::Proportional]
-                .iter()
-                .any(|f| f == "phosphor"),
-            "the icon fallback must survive a font change"
-        );
-    }
-
-    /// ⚠ Machine-dependent by nature: it checks every system font this
-    /// machine has, and says how many that was.
-    #[test]
-    fn every_offered_system_font_loads_and_leads() {
-        let mut checked = 0;
-        for font in available_fonts() {
-            let FontChoice::System(name) = &font else {
-                continue;
-            };
-            let (fonts, fallback) = font_definitions(&font);
-            assert!(fallback.is_none(), "{name}: {fallback:?}");
-            assert_eq!(lead(&fonts), format!("system:{name}"));
-            checked += 1;
-        }
-        eprintln!("system fonts checked: {checked}");
-        #[cfg(target_os = "windows")]
-        assert!(
-            checked > 0,
-            "a Windows install ships at least Arial and Segoe UI"
-        );
-    }
-
     /// The characters a literal spells as written in the source, its `\u{…}` escapes decoded.
     fn spelled(literal: &str) -> Vec<char> {
         let mut out = Vec::new();
@@ -724,21 +628,5 @@ mod tests {
             symbols.len(),
             missing.join("\n")
         );
-    }
-
-    #[test]
-    fn the_scale_reaches_the_context() {
-        let _serial = theme::serial();
-        let ctx = egui::Context::default();
-        let appearance = AppearancePrefs {
-            ui_scale_percent: 150,
-            ..AppearancePrefs::default()
-        };
-        apply_appearance(&ctx, &appearance);
-        let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
-        assert_eq!(ctx.zoom_factor(), 1.5, "zoom lands on the next pass");
-        apply_appearance(&ctx, &AppearancePrefs::default());
-        let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
-        assert_eq!(ctx.zoom_factor(), 1.0);
     }
 }

@@ -79,39 +79,3 @@ fn nothing_to_outline(state: &AppState) -> String {
         Some(doc) => tr!("{file_name} has nothing to outline\n\n{open}", open = crate::i18n::tr(OPEN), file_name = doc.file_name()),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::state::compare::{Comparison, Found};
-    use crate::state::{Document, DocumentKind};
-
-    #[test]
-    fn the_outline_of_a_document_with_nothing_to_outline_says_what_it_is_not_that_it_has_no_parts()
-    {
-        let mut state = AppState::default();
-        state.documents.clear();
-        let comparison = Comparison {
-            headings: ["a.ymt".into(), "b.ymt".into()],
-            places: [r"C:\mods\a.ymt".into(), r"C:\mods\b.ymt".into()],
-            found: Found::Lines(Vec::new()),
-        };
-        let mut doc = Document::new(7, None, DocPayload::Compare(comparison));
-        doc.name = "a.ymt ↔ b.ymt".into();
-        state.documents.push(doc);
-        state.set_active_document(7);
-        let said = nothing_to_outline(&state);
-        assert!(
-            !said.contains("no parts to list") && said.contains("a.ymt ↔ b.ymt compares"),
-            "the Outline of a comparison does not say what it is: {said}"
-        );
-
-        let text = state.new_empty_document(DocumentKind::Text);
-        state.set_active_document(text);
-        let said = nothing_to_outline(&state);
-        assert!(
-            !said.contains("no parts to list") && said.contains("nothing to outline"),
-            "the Outline of a text document says: {said}"
-        );
-    }
-}

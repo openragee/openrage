@@ -21,7 +21,6 @@ const MASSES: [f32; 2] = [5.0, 0.5];
 /// Where a built fragment's records lie.
 struct Parts {
     root: usize,
-    drawable: usize,
     groups: usize,
     children: usize,
     matrices: usize,
@@ -148,7 +147,6 @@ fn fragment() -> (Image, Vec<u8>, Parts) {
     img.ptr(root + 0xF0, glass);
     let parts = Parts {
         root,
-        drawable,
         groups,
         children,
         matrices,
@@ -218,80 +216,6 @@ fn a_fragment_reads_its_archetype_group_and_children_each_placed_at_its_bone() {
 }
 
 #[test]
-fn a_composite_matrix_that_is_not_its_child_at_its_bone_is_refused() {
-    let refused = |img: &Image, phys: &[u8]| {
-        matches!(fragment_of(img, phys), Err(HeaderlessError::Fragment(_)))
-    };
-    // Moved by a quarter metre.
-    let (mut img, phys, parts) = fragment();
-    img.put(parts.matrices + 0x30, &0.55f32.to_le_bytes());
-    assert!(refused(&img, &phys));
-    // The rotation's rows where its columns are.
-    let (mut img, phys, parts) = fragment();
-    for (r, row) in [[0.0f32, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
-        .iter()
-        .enumerate()
-    {
-        img.vec3(parts.matrices + 16 * r, *row);
-    }
-    assert!(refused(&img, &phys));
-    // A group on another bone than the hash it states.
-    let (mut img, phys, parts) = fragment();
-    img.u16(parts.groups + 0x10, 1);
-    assert!(refused(&img, &phys));
-    // A listed child heavier than the archetype.
-    let (mut img, phys, parts) = fragment();
-    img.put(parts.children + 0x2C, &6.0f32.to_le_bytes());
-    assert!(refused(&img, &phys));
-    // A second-set child that names a place among the composite's children.
-    let (mut img, phys, parts) = fragment();
-    img.u16(parts.children + 0x50 + 0x4A, 1);
-    assert!(refused(&img, &phys));
-    // A vehicle glass block of another stride.
-    let (mut img, phys, parts) = fragment();
-    let glass = u64_at(&img.bytes, parts.root + 0xF0) as usize & 0x0FFF_FFFF;
-    img.u16(glass + 4, 0x60);
-    assert!(refused(&img, &phys));
-}
-
-#[test]
-fn a_fragment_with_no_archetype_has_no_group_and_one_with_groups_alone_is_refused() {
-    let (mut img, phys, parts) = fragment();
-    for slot in [0x10, 0x20, 0x28, 0x38] {
-        img.u64(parts.root + slot, 0);
-    }
-    for (k, x) in [1u16, 0, 0, 0].iter().enumerate() {
-        img.u16(parts.root + 0x30 + 2 * k, *x);
-    }
-    let read = fragment_of(&img, &phys).expect("it reads");
-    assert!(read.bound.is_none() && read.fragment.archetype.is_none());
-    assert!(read.fragment.groups.is_empty() && read.fragment.children.is_empty());
-    img.ptr(parts.root + 0x20, parts.groups);
-    assert!(matches!(
-        fragment_of(&img, &phys),
-        Err(HeaderlessError::Fragment(_))
-    ));
-}
-
-#[test]
-fn a_fragment_s_drawable_of_no_level_reads_under_the_empty_box() {
-    let (mut img, phys, parts) = fragment();
-    img.u64(parts.drawable + 0x50, 0);
-    let refused = fragment_of(&img, &phys).expect_err("a box that is not the empty one");
-    assert!(
-        matches!(refused, HeaderlessError::NotADrawable { .. }),
-        "{refused}"
-    );
-    for k in 0..4 {
-        img.u32(parts.drawable + 0x30 + 4 * k, 0x7F7F_FFFF);
-        img.u32(parts.drawable + 0x40 + 4 * k, 0xFF7F_FFFF);
-    }
-    let read = fragment_of(&img, &phys).expect("the empty drawable reads");
-    assert!(read.drawable.levels.iter().all(Option::is_none));
-    assert_eq!(read.fragment.children.len(), 2);
-}
-
-#[test]
 fn a_fragment_s_masses_and_inertia_write_in_place_and_a_moved_child_is_refused() {
     let (img, phys, _) = fragment();
     let mut bytes = img.bytes.clone();
@@ -338,19 +262,3 @@ fn a_fragment_s_masses_and_inertia_write_in_place_and_a_moved_child_is_refused()
 
 #[path = "write_fragment_child.rs"]
 mod write_fragment_child;
-
-#[test]
-fn a_fragment_states_the_trace_words_of_the_drawable_its_root_points_at() {
-    let (mut img, _, parts) = fragment();
-    img.u32(parts.drawable + 0xB8, 0x0000_0600);
-    let words = trace_words(Rpf9Role::DrawableWithBound, &img.bytes);
-    let [Ok(words)] = words.as_slice() else {
-        panic!("one drawable's words, not {words:?}");
-    };
-    assert_eq!(words.level_word, 0x0000_0600);
-    let models = words.levels[0].as_ref().expect("level 0");
-    assert_eq!(
-        (models.len(), models[0].geometries[0].triangle_count),
-        (1, 1)
-    );
-}

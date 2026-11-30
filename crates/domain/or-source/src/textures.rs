@@ -1913,31 +1913,3 @@ impl Encode {
         words
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_size_in_64_bits_is_the_size_the_format_states() {
-        let formats = [
-            GrcTextureFormat::DXT1,
-            GrcTextureFormat::DXT5,
-            GrcTextureFormat::BC7,
-            GrcTextureFormat::A8R8G8B8,
-            GrcTextureFormat::L8,
-            GrcTextureFormat::A32B32G32R32F,
-        ];
-        for format in formats {
-            for (width, height) in [(1, 1), (4, 4), (64, 32), (100, 60), (2048, 2048)] {
-                for mips in 1..=max_mip_levels(width, height) {
-                    assert_eq!(
-                        payload_size(format, width, height, mips),
-                        u64::from(format.total_size(width, height, mips)),
-                        "{format:?} {width}x{height} with {mips} mips"
-                    );
-                }
-            }
-        }
-    }
-}

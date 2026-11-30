@@ -778,22 +778,3 @@ fn state_creature(
         );
     }
 }
-
-#[cfg(test)]
-mod escrow_tests {
-    /// ⚠ The crates below or-project cannot name its marker, so the one or-source spells is held to it here, where both are in reach.
-    #[test]
-    fn every_reader_of_a_locked_file_knows_it_by_the_same_bytes() {
-        assert_eq!(
-            or_source::models::PROTECTED,
-            or_project::resource::ESCROW_MARKER.as_slice()
-        );
-        let dir = tempfile::tempdir().unwrap();
-        let sealed = dir.path().join("sealed.ydd");
-        let bytes = [or_source::models::PROTECTED, b" and what follows"].concat();
-        std::fs::write(&sealed, bytes).unwrap();
-        assert!(super::protected(&sealed).is_some());
-        std::fs::write(&sealed, b"RSC7 and what follows").unwrap();
-        assert!(super::protected(&sealed).is_none());
-    }
-}

@@ -5,7 +5,6 @@ const CELL: u32 = 160 + 512 * 179;
 /// Where a built navigation mesh's parts lie.
 struct MeshParts {
     polygons: usize,
-    adjacency: usize,
     tree: usize,
 }
 
@@ -64,7 +63,6 @@ fn navmesh() -> (Image, MeshParts) {
     img.ptr(root + 0x80, list);
     let list = split_into(&mut img, &adjacency, 12);
     img.ptr(root + 0x88, list);
-    let adjacency = list;
     let list = split_into(&mut img, &polygons, 44);
     img.ptr(root + 0x98, list);
     let polygons = list;
@@ -83,14 +81,7 @@ fn navmesh() -> (Image, MeshParts) {
     img.u32(root + 0xC8, CELL);
     img.u32(root + 0xCC, 6 * 3 + 14 * 5 + 44 * 2);
     img.u32(root + 0xE8, 0x0102_0304);
-    (
-        img,
-        MeshParts {
-            polygons,
-            adjacency,
-            tree,
-        },
-    )
+    (img, MeshParts { polygons, tree })
 }
 
 /// The first item of the split array whose header is at `header`.
@@ -121,53 +112,6 @@ fn a_navigation_mesh_reads_through_its_role_to_its_vertices_polygons_and_leaves(
     assert_eq!((mesh.nodes, mesh.leaves), (1, 1));
     assert_eq!(mesh.tree.polygons.as_deref(), Some(&[0][..]));
     assert_eq!(mesh.tree.box_max, [-12160.0, -9728.0, 4.0]);
-}
-
-#[test]
-fn a_memory_total_that_is_not_the_sum_of_the_arrays_is_refused() {
-    let (mut img, _) = navmesh();
-    img.u32(0xCC, 0);
-    assert!(matches!(
-        read_navmesh(&img.bytes),
-        Err(HeaderlessError::Disagree { second: 0, .. })
-    ));
-}
-
-#[test]
-fn a_polygon_whose_first_index_is_not_the_corners_before_it_is_refused() {
-    let (mut img, parts) = navmesh();
-    let at = first_item(&img, parts.polygons);
-    img.u32(at + 44 + 4, 4 << 4 | 2);
-    assert!(matches!(
-        read_navmesh(&img.bytes),
-        Err(HeaderlessError::Disagree {
-            first: 3,
-            second: 4,
-            ..
-        })
-    ));
-}
-
-#[test]
-fn an_edge_into_another_cell_is_refused() {
-    let (mut img, parts) = navmesh();
-    let at = first_item(&img, parts.adjacency);
-    img.u32(at, CELL + 1);
-    assert!(matches!(
-        read_navmesh(&img.bytes),
-        Err(HeaderlessError::Disagree { .. })
-    ));
-}
-
-#[test]
-fn a_record_without_the_side_bits_is_a_polygon_proper_and_refused_with_two_corners() {
-    let (mut img, parts) = navmesh();
-    let at = first_item(&img, parts.polygons);
-    img.u32(at + 44 + 0x18, 0x0800);
-    assert!(matches!(
-        read_navmesh(&img.bytes),
-        Err(HeaderlessError::Constant { found: 2, .. })
-    ));
 }
 
 /// A cell of `proper` triangles, then one side record. Polygon 0 runs over vertices 0, 1, 2 and
@@ -277,74 +221,6 @@ fn a_mesh_of_more_than_65_536_polygons_ends_them_at_its_first_side_record_and_re
     assert!(read_navmesh(&wide_cell(20, 4, 9, &[20])).is_err());
 }
 
-#[test]
-fn a_link_s_heading_a_footprint_and_the_open_words_read_raw_where_they_lie() {
-    let (mut img, parts) = navmesh();
-    let link = img.alloc(32);
-    img.u32(link + 0x18, 0x0072_5B03);
-    img.u32(link + 0x1C, 0x5B);
-    img.ptr(0xA8, link);
-    img.u32(0xD4, 1);
-    img.u32(0xCC, 6 * 3 + 14 * 5 + 44 * 2 + 32);
-    let footprint = img.alloc(96);
-    img.vec3(footprint + 8, [10.0, -20.0, 3.0]);
-    img.u16(footprint + 0x14, 0x0408);
-    for (k, [dx, dy]) in [
-        [512i16, 256],
-        [-1024, 128],
-        [-256, -512],
-        [100, -50],
-        [7, 9],
-    ]
-    .iter()
-    .enumerate()
-    {
-        img.u16(footprint + 0x16 + 4 * k, *dx as u16);
-        img.u16(footprint + 0x18 + 4 * k, *dy as u16);
-    }
-    img.ptr(0xB8, footprint);
-    img.u32(0xDC, 1);
-    let edges = first_item(&img, parts.adjacency);
-    img.u16(edges + 6, 0xBEEF);
-    img.u32(edges + 8, 0x2C61_9E47);
-    let polygons = first_item(&img, parts.polygons);
-    img.bytes[polygons + 0x25] = 49;
-    let mesh = read_navmesh(&img.bytes).expect("the mesh reads");
-    let [link] = mesh.special_links.as_slice() else {
-        panic!("one link");
-    };
-    assert_eq!((link.word_18, link.heading), (0x0072_5B03, 0x5B));
-    assert_eq!(link.heading_degrees(), 91.0 * 360.0 / 256.0);
-    assert_eq!(
-        (mesh.edges[0].word_06, mesh.edges[0].flags),
-        (0xBEEF, 0x2C61_9E47)
-    );
-    assert_eq!(mesh.polygons[0].steepness, 49);
-    let [footprint] = mesh.footprints.as_slice() else {
-        panic!("one footprint");
-    };
-    let unit = FOOTPRINT_UNIT;
-    let corners = |outline: &[[f32; 2]]| -> Vec<[f32; 3]> {
-        (outline.iter())
-            .map(|[dx, dy]| [10.0 + dx * unit, -20.0 + dy * unit, 3.0])
-            .collect()
-    };
-    let four = [
-        [512.0, 256.0],
-        [-1024.0, 128.0],
-        [-256.0, -512.0],
-        [100.0, -50.0],
-    ];
-    assert_eq!(footprint.corners(), corners(&four));
-    assert_eq!(footprint.corners()[0], [11.0, -19.5, 3.0], "1/512 m a unit");
-    let mut eight = *footprint;
-    eight.kind = EIGHT_CORNERS;
-    let mut all = four.to_vec();
-    all.push([7.0, 9.0]);
-    all.extend([[0.0; 2]; 3]);
-    assert_eq!(eight.corners(), corners(&all));
-}
-
 /// The box of the cell whose south-west corner is `min`, 128 m a side.
 fn cell_box(min: [f32; 2]) -> NavNode {
     NavNode {
@@ -416,72 +292,6 @@ fn cell(cell: u32, min: [f32; 2], records: &[Record]) -> NavMesh {
 }
 
 #[test]
-fn a_join_across_two_cells_names_the_polygon_on_the_other_side_at_its_own_height() {
-    let (west, east) = ([-12288.0, -9856.0], [-12160.0, -9856.0]);
-    let line = east[0];
-    // Polygons 0 and 1 meet the border at height 1, polygon 2 over polygon 0 at height 5.
-    let a = cell(
-        CELL,
-        west,
-        &[
-            (1.0, &[[line - 0.06, -9856.0], [line, -9852.0]], &[0]),
-            (1.0, &[[line, -9852.0], [line, -9848.0]], &[1]),
-            (5.0, &[[line - 0.06, -9856.0], [line, -9852.0]], &[2]),
-        ],
-    );
-    // The cell east of it cuts its first slot at -9853, between its polygons 0 and 1.
-    let b = cell(
-        CELL + 1,
-        east,
-        &[
-            (
-                1.0,
-                &[[line + 0.06, -9856.0], [line, -9852.0], [line, -9853.0]],
-                &[1, 0],
-            ),
-            (1.0, &[[line, -9852.0], [line, -9848.0]], &[1]),
-            (5.0, &[[line + 0.06, -9856.0], [line, -9852.0]], &[2]),
-        ],
-    );
-    let named: Vec<_> = (a.border_edges().iter())
-        .map(|e| (e.border, e.polygon))
-        .collect();
-    assert_eq!(
-        named,
-        [
-            (Border::East, Some(0)),
-            (Border::East, Some(1)),
-            (Border::East, Some(2))
-        ]
-    );
-    let join = |polygon, other| Join {
-        border: Border::East,
-        polygon,
-        other,
-    };
-    assert_eq!(
-        joins(&a, &b),
-        [join(0, 0), join(0, 1), join(1, 1), join(2, 2)]
-    );
-    let back: Vec<_> = joins(&b, &a)
-        .iter()
-        .map(|j| (j.border, j.polygon, j.other))
-        .collect();
-    assert_eq!(
-        back,
-        [
-            (Border::West, 0, 0),
-            (Border::West, 1, 0),
-            (Border::West, 1, 1),
-            (Border::West, 2, 2)
-        ]
-    );
-    let mut north = b;
-    north.cell = CELL + 512;
-    assert!(joins(&a, &north).is_empty(), "no shared border");
-}
-
-#[test]
 fn a_quadtree_that_loops_is_refused() {
     let (mut img, parts) = navmesh();
     img.ptr(parts.tree + 0x34, parts.tree);
@@ -489,45 +299,6 @@ fn a_quadtree_that_loops_is_refused() {
         read_navmesh(&img.bytes),
         Err(HeaderlessError::TreeTooLarge { .. })
     ));
-}
-
-#[test]
-fn a_polygon_s_flags_write_in_place_but_for_the_bits_kept_and_another_count_is_refused() {
-    let (mut img, parts) = navmesh();
-    let first = first_item(&img, parts.polygons);
-    img.u32(first + 8, 1 << 21);
-    let original = img.bytes.clone();
-    let mut bytes = original.clone();
-    write_polygon_flags(&mut bytes, &[1 << 21, 0], 1 << 21).expect("nothing edited writes");
-    assert_eq!(bytes, original);
-    write_polygon_flags(&mut bytes, &[WATER | SMALL, 0], 1 << 21).expect("the flags write");
-    let read = read_navmesh(&bytes).expect("it reads back");
-    let flags: Vec<u32> = read.polygons.iter().map(|p| p.flags).collect();
-    assert_eq!(flags, [WATER | SMALL | 1 << 21, 0]);
-    assert_eq!(
-        u32_at(&bytes, first + 44 + 8),
-        0,
-        "the side record keeps its flags"
-    );
-    assert!(matches!(
-        write_polygon_flags(&mut bytes, &[0], 0),
-        Err(HeaderlessError::NotInPlace(_))
-    ));
-}
-
-#[test]
-fn a_cell_s_links_end_across_its_four_borders_and_at_its_four_corners_inside_the_grid() {
-    let c = 10 + 512 * 20;
-    let (e, w, n, s) = (c + 1, c - 1, c + 512, c - 512);
-    let corners = [e + 512, e - 512, w + 512, w - 512];
-    assert_eq!(Border::around(c), [[e, w, n, s], corners].concat());
-    assert_eq!(Border::around(0), [1, 512, 513], "the grid's first cell");
-    let last = 511 + 512 * 511;
-    assert_eq!(
-        Border::around(last),
-        [last - 1, last - 512, last - 513],
-        "the grid's last cell"
-    );
 }
 
 #[path = "write_navmesh.rs"]

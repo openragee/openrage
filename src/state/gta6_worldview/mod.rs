@@ -55,9 +55,9 @@ mod whole;
 mod wind;
 
 pub use interior::Inside;
-pub use model::{Bucket, CpuMaterial, CpuModel, Family, RegionTint};
 #[cfg(test)]
-pub use model::{Constants, Emissive, Interior, Layer};
+pub use model::Layer;
+pub use model::{Bucket, CpuMaterial, CpuModel, Family, RegionTint};
 pub use texture::CpuTexture;
 
 use index::{Enabled, ModelRef, WorldIndex};

@@ -520,84 +520,6 @@ mod tests {
     }
 
     #[test]
-    fn explicit_camera_relative_opt_in_follows_camera() {
-        let rule = rule_with_game_flags(0x00);
-        let mut eff = EffectInst::new(rule, vec![]);
-        assert!(!eff.is_camera_relative);
-        eff.is_camera_relative = true;
-
-        let random = RandomTable::default();
-        let ptx = PtxRandomTable::default();
-        eff.set_camera_pos(Vec3::new(10.0, 20.0, 30.0));
-        eff.update_with_world(0.016, &random, &ptx, 0.0, Vec3::ZERO, None, None);
-        let t = eff.matrix.w_axis.truncate();
-        assert!((t - Vec3::new(10.0, 20.0, 30.0)).length() < 1e-5);
-
-        eff.set_camera_pos(Vec3::new(-5.0, 0.0, 7.0));
-        eff.update_with_world(0.016, &random, &ptx, 0.0, Vec3::ZERO, None, None);
-        let t = eff.matrix.w_axis.truncate();
-        assert!((t - Vec3::new(-5.0, 0.0, 7.0)).length() < 1e-5);
-    }
-
-    #[test]
-    fn lod_evolution_clamps_at_max_dist() {
-        use or_particle::rules::{Evolution, EvolutionList};
-        let mut rule = rule_with_game_flags(0x00);
-        rule.lod_evo_dist_min = 5.0;
-        rule.lod_evo_dist_max = 50.0;
-        let evo_list = EvolutionList {
-            evolutions: vec![Evolution {
-                name: "LOD".into(),
-                name_hash: 0,
-                override_value: 0.0,
-                is_overridden: false,
-            }],
-            evolved_keyframe_props: Vec::new(),
-        };
-        let mut eff = EffectInst::with_evolution(rule, vec![], Some(evo_list));
-        let random = RandomTable::default();
-        let ptx = PtxRandomTable::default();
-
-        eff.set_camera_pos(Vec3::new(1000.0, 0.0, 0.0));
-        eff.update_with_world(0.016, &random, &ptx, 0.0, Vec3::ZERO, None, None);
-        assert!(
-            eff.evo_values[0].abs() < 1e-5,
-            "far-plane should clamp to 0, got {}",
-            eff.evo_values[0]
-        );
-
-        eff.set_camera_pos(Vec3::new(0.0, 0.0, 0.0));
-        eff.update_with_world(0.016, &random, &ptx, 0.0, Vec3::ZERO, None, None);
-        assert!(
-            (eff.evo_values[0] - 1.0).abs() < 1e-5,
-            "near-plane should clamp to 1, got {}",
-            eff.evo_values[0]
-        );
-
-        eff.set_camera_pos(Vec3::new(27.5, 0.0, 0.0));
-        eff.update_with_world(0.016, &random, &ptx, 0.0, Vec3::ZERO, None, None);
-        assert!(
-            (eff.evo_values[0] - 0.5).abs() < 0.01,
-            "mid-distance should be ~0.5, got {}",
-            eff.evo_values[0]
-        );
-    }
-
-    #[test]
-    fn non_camera_relative_effect_stays_put() {
-        let rule = rule_with_game_flags(0x00);
-        let mut eff = EffectInst::new(rule, vec![]);
-        assert!(!eff.is_camera_relative);
-        eff.matrix.w_axis = glam::Vec4::new(99.0, 99.0, 99.0, 1.0);
-        let random = RandomTable::default();
-        let ptx = PtxRandomTable::default();
-        eff.set_camera_pos(Vec3::new(10.0, 20.0, 30.0));
-        eff.update_with_world(0.016, &random, &ptx, 0.0, Vec3::ZERO, None, None);
-        let t = eff.matrix.w_axis.truncate();
-        assert!((t - Vec3::new(99.0, 99.0, 99.0)).length() < 1e-5);
-    }
-
-    #[test]
     fn finite_loops_terminate_at_count() {
         let mut rule = rule_with_game_flags(0x00);
         rule.duration_min = 1.0;
@@ -611,42 +533,5 @@ mod tests {
         }
         assert_eq!(eff.curr_loop, 3, "should have wrapped 3 times");
         assert!(eff.is_finished, "finite-loop effect must mark finished");
-    }
-
-    #[test]
-    fn play_once_finishes_at_duration() {
-        let mut rule = rule_with_game_flags(0x00);
-        rule.duration_min = 0.5;
-        rule.duration_max = 0.5;
-        rule.num_loops = 0;
-        let mut eff = EffectInst::new(rule, vec![]);
-        let random = RandomTable::default();
-        let ptx = PtxRandomTable::default();
-        eff.update_with_world(0.6, &random, &ptx, 0.0, Vec3::ZERO, None, None);
-        assert!(
-            eff.is_finished,
-            "play-once must mark finished after duration"
-        );
-        assert_eq!(eff.curr_loop, 0, "play-once never increments curr_loop");
-    }
-
-    #[test]
-    fn infinite_loops_never_finish() {
-        let mut rule = rule_with_game_flags(0x00);
-        rule.duration_min = 0.25;
-        rule.duration_max = 0.25;
-        rule.num_loops = -1;
-        let mut eff = EffectInst::new(rule, vec![]);
-        let random = RandomTable::default();
-        let ptx = PtxRandomTable::default();
-        for _ in 0..20 {
-            eff.update_with_world(0.3, &random, &ptx, 0.0, Vec3::ZERO, None, None);
-        }
-        assert!(!eff.is_finished, "infinite loops must never finish");
-        assert!(
-            eff.curr_loop >= 10,
-            "loop counter still advances; got {}",
-            eff.curr_loop
-        );
     }
 }

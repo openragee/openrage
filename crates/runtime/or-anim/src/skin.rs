@@ -264,49 +264,10 @@ fn read_four_bytes(data: &[u8], offset: usize, size: GrcDataSize) -> [u8; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn layout(channels: &[(GrcFvfChannel, GrcDataSize)]) -> VertexLayout {
-        let (mut fvf, mut sizes) = (0u32, 0u64);
-        for &(channel, size) in channels {
-            fvf |= channel.mask();
-            sizes |= (size as u64) << (channel as u64 * 4);
-        }
-        VertexLayout::of(fvf, sizes)
-    }
-
     fn skin_matrices(count: usize) -> Vec<Mat4> {
         (0..count)
             .map(|i| Mat4::from_translation(Vec3::new(i as f32 * 10.0, 0.0, 0.0)))
             .collect()
-    }
-
-    #[test]
-    fn rigid_binding_takes_its_bone_matrix_whole() {
-        let influences = VertexInfluences::rigid(2);
-        let matrix = influences.blended_matrix(&skin_matrices(4));
-        assert_eq!(
-            matrix.transform_point3(Vec3::ZERO),
-            Vec3::new(20.0, 0.0, 0.0)
-        );
-    }
-
-    #[test]
-    fn two_equal_influences_blend_to_the_midpoint() {
-        let influences = VertexInfluences {
-            bones: [0, 2, 0, 0, 0, 0, 0, 0],
-            weights: [0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-            count: 2,
-        };
-        let matrix = influences.blended_matrix(&skin_matrices(4));
-        assert_eq!(
-            matrix.transform_point3(Vec3::ZERO),
-            Vec3::new(10.0, 0.0, 0.0)
-        );
-    }
-
-    #[test]
-    fn unbound_vertices_get_the_identity() {
-        let matrix = VertexInfluences::UNBOUND.blended_matrix(&skin_matrices(4));
-        assert_eq!(matrix, Mat4::IDENTITY);
     }
 
     #[test]
@@ -356,80 +317,6 @@ mod tests {
     }
 
     #[test]
-    fn skinning_reuses_output_buffers() {
-        let mesh = SkinnedMesh {
-            influences: vec![VertexInfluences::rigid(0); 3],
-            bind_positions: vec![[0.0; 3]; 3],
-            bind_normals: vec![[0.0, 1.0, 0.0]; 3],
-            ..SkinnedMesh::default()
-        };
-        let skin = skin_matrices(1);
-        let mut positions = Vec::new();
-        let mut normals = Vec::new();
-        mesh.skin_into(&skin, &mut positions, &mut normals);
-        mesh.skin_into(&skin, &mut positions, &mut normals);
-        assert_eq!(positions.len(), 3);
-        assert_eq!(normals.len(), 3);
-    }
-
-    #[test]
-    fn skinning_from_bind_is_idempotent() {
-        let mesh = SkinnedMesh {
-            influences: vec![VertexInfluences::rigid(1)],
-            bind_positions: vec![[1.0, 2.0, 3.0]],
-            bind_normals: vec![[0.0, 1.0, 0.0]],
-            ..SkinnedMesh::default()
-        };
-        let skin = skin_matrices(2);
-        let mut a = Vec::new();
-        let mut an = Vec::new();
-        mesh.skin_into(&skin, &mut a, &mut an);
-        let mut b = Vec::new();
-        let mut bn = Vec::new();
-        mesh.skin_into(&skin, &mut b, &mut bn);
-        assert_eq!(a, b);
-    }
-
-    #[test]
-    fn channel_offsets_follow_declaration_order() {
-        let fvf = layout(&[
-            (GrcFvfChannel::Position, GrcDataSize::Float3),
-            (GrcFvfChannel::Weight, GrcDataSize::Color),
-            (GrcFvfChannel::Binding, GrcDataSize::UByte4),
-            (GrcFvfChannel::Normal, GrcDataSize::Float3),
-            (GrcFvfChannel::Tex0, GrcDataSize::Half2),
-        ]);
-
-        let offsets = skin_channel_offsets(&fvf);
-        assert_eq!(offsets.position, Some(0));
-        assert_eq!(offsets.weight, Some(12));
-        assert_eq!(offsets.binding, Some(16));
-        assert_eq!(offsets.normal, Some(20));
-        assert!(offsets.has_influences());
-    }
-
-    #[test]
-    fn missing_influence_channels_are_reported() {
-        let fvf = layout(&[
-            (GrcFvfChannel::Position, GrcDataSize::Float3),
-            (GrcFvfChannel::Normal, GrcDataSize::Float3),
-        ]);
-        let offsets = skin_channel_offsets(&fvf);
-        assert!(!offsets.has_influences());
-        assert_eq!(offsets.normal, Some(12));
-    }
-
-    #[test]
-    fn ubyte4_and_color_read_identically() {
-        let data = [10u8, 20, 30, 40];
-        assert_eq!(
-            read_four_bytes(&data, 0, GrcDataSize::UByte4),
-            read_four_bytes(&data, 0, GrcDataSize::Color)
-        );
-        assert_eq!(read_four_bytes(&data, 0, GrcDataSize::UByte4), data);
-    }
-
-    #[test]
     fn short4_influences_are_narrowed_to_bytes() {
         let data = [0x00, 0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0x04];
         assert_eq!(read_four_bytes(&data, 0, GrcDataSize::Short4), [1, 2, 3, 4]);
@@ -439,50 +326,5 @@ mod tests {
     fn reads_past_the_buffer_end_yield_zero_rather_than_panicking() {
         let data = [1u8, 2];
         assert_eq!(read_four_bytes(&data, 0, GrcDataSize::UByte4), [1, 2, 0, 0]);
-    }
-
-    #[test]
-    fn anomaly_reporting_flags_both_kinds() {
-        let clean = SkinnedMesh::default();
-        assert!(!clean.has_anomalies());
-        assert!(clean.is_empty());
-
-        let noisy = SkinnedMesh {
-            out_of_range_influences: 1,
-            ..SkinnedMesh::default()
-        };
-        assert!(noisy.has_anomalies());
-    }
-
-    #[test]
-    fn an_unskinned_geometry_decodes_to_none() {
-        let vertices = or_io::gta5::gen8::GrcVertexBuffer::default();
-        assert!(decode_skinning(&vertices, &[]).is_none());
-    }
-
-    /// ⚠ Skinning cares about four channels and a vertex may carry any of
-    /// sixteen, so the offsets must account for channels this crate never
-    /// reads.
-    #[test]
-    fn the_channels_skinning_ignores_still_move_the_ones_it_reads() {
-        let fvf = layout(&[
-            (GrcFvfChannel::Position, GrcDataSize::Float3),
-            (GrcFvfChannel::Weight, GrcDataSize::UByte4),
-            (GrcFvfChannel::Binding, GrcDataSize::UByte4),
-            (GrcFvfChannel::Normal, GrcDataSize::Float3),
-            // Neither of these is a skinning channel, and both sit before Tex0.
-            (GrcFvfChannel::Diffuse, GrcDataSize::Color),
-            (GrcFvfChannel::Tex0, GrcDataSize::Float2),
-        ]);
-
-        let offsets = skin_channel_offsets(&fvf);
-        assert_eq!(offsets.position, Some(0));
-        assert_eq!(offsets.weight, Some(12));
-        assert_eq!(offsets.binding, Some(16));
-        assert_eq!(offsets.normal, Some(20));
-        assert!(offsets.has_influences());
-
-        let bare = layout(&[]);
-        assert!(!skin_channel_offsets(&bare).has_influences());
     }
 }

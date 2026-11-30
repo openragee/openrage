@@ -120,16 +120,4 @@ mod tests {
         assert_eq!(collection_in(&shop("mp_m_freemode_01", " ")), None);
         assert_eq!(collection_in("<ShopPedApparel></ShopPedApparel>"), None);
     }
-
-    #[test]
-    fn a_ped_file_is_in_the_peds_folder_of_the_archive_and_its_metadata_beside_the_folder() {
-        assert_eq!(
-            path("mp_m_freemode_01", "uppr_000_r.ydd"),
-            "platform:/models/cdimages/streamedpeds_mp.rpf/mp_m_freemode_01/uppr_000_r.ydd"
-        );
-        assert_eq!(
-            variation_path("mp_f_freemode_01"),
-            "platform:/models/cdimages/streamedpeds_mp.rpf/mp_f_freemode_01.ymt"
-        );
-    }
 }

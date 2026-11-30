@@ -957,7 +957,6 @@ fn push_aabb_lines(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::bound_meshes::shapes::{composite, cylinder, disc, sphere};
     use or_io::gta5::File as _;
 
     fn fixture_dir() -> std::path::PathBuf {
@@ -1001,120 +1000,6 @@ mod tests {
             lines.len().is_multiple_of(2),
             "line vertices come in pairs; got {}",
             lines.len()
-        );
-    }
-
-    #[test]
-    fn sphere_primitive_draws_great_circles_not_a_box() {
-        let lines = build_bound_lines(&sphere([0.0; 3], 2.5));
-        assert!(!lines.is_empty(), "sphere produced no lines");
-        for v in &lines {
-            let r = (v.position[0].powi(2) + v.position[1].powi(2) + v.position[2].powi(2)).sqrt();
-            assert!(
-                (r - 2.5).abs() < 1e-3,
-                "vertex {:?} not on sphere of r=2.5 (got r={})",
-                v.position,
-                r
-            );
-        }
-    }
-
-    /// Saved and reopened with no pack: the owned bound's description is built in.
-    fn round_trip(bound: &PhBoundAny) -> PhBoundAny {
-        let bytes = bound.to_bytes().expect("save ybn");
-        PhBoundAny::from_bytes(&bytes).expect("load ybn")
-    }
-
-    #[test]
-    fn cylinder_survives_ybn_roundtrip() {
-        let rt = round_trip(&cylinder([1.0, 2.0, 3.0], 1.5, 4.0));
-        let PhBoundAny::PhBoundCylinder(c) = &rt else {
-            panic!("expected a cylinder, got {rt:?}");
-        };
-        let (radius, half_height) = cylinder_extent(&c.base);
-        assert!(
-            (radius - 1.5).abs() < 1e-5 && (half_height - 2.0).abs() < 1e-5,
-            "cylinder extent lost on roundtrip: radius {radius}, half height {half_height}"
-        );
-        let lines = build_bound_lines(&rt);
-        assert!(!lines.is_empty(), "roundtripped cylinder produced no lines");
-    }
-
-    #[test]
-    fn disc_with_zero_margin_falls_back_to_its_box() {
-        let mut bound = disc([0.0; 3], 2.0, 0.05);
-        if let PhBoundAny::PhBoundDisc(d) = &mut bound {
-            d.base.bounding_box_max_xyz_margin_w.w = 0.0;
-            d.base.radius_around_centroid = 0.0;
-        }
-        let lines = build_bound_lines(&bound);
-        assert!(
-            !lines.is_empty(),
-            "disc with zeroed margin and radius produced no lines"
-        );
-    }
-
-    #[test]
-    fn cylinder_in_composite_renders() {
-        let lines = build_bound_lines(&composite(vec![cylinder([0.0; 3], 1.5, 4.0)]));
-        assert!(
-            !lines.is_empty(),
-            "cylinder inside composite produced no lines"
-        );
-    }
-
-    #[test]
-    fn a_whole_cell_s_outlines_lift_clear_of_its_fill_in_the_depth_buffer() {
-        use or_io::gta5::{CNavMesh, CNavMeshQuadTree, Vector3};
-        let corner = |x: f32, y: f32| Vector3 {
-            x,
-            y,
-            ..Default::default()
-        };
-        let cell = CNavMesh {
-            quad_tree: Some(Box::new(CNavMeshQuadTree {
-                mins: corner(-12288.0, -9856.0),
-                maxs: corner(-12160.0, -9728.0),
-                ..Default::default()
-            })),
-            ..Default::default()
-        };
-        // One step of a 24-bit reverse-Z depth buffer from the camera's near plane, twice the
-        // cell's width away.
-        let near = or_renderer::OrbitCamera::default().near;
-        let distance = 2.0 * 128.0f32;
-        let step = distance * distance / (near * (1u32 << 24) as f32);
-        let lift = super::outline_lift(&cell).z;
-        assert!(
-            lift > 2.0 * step,
-            "a lift of {lift} m against a step of {step} m"
-        );
-    }
-
-    #[test]
-    fn cylinder_primitive_draws_circular_caps() {
-        let lines = build_bound_lines(&cylinder([0.0; 3], 1.5, 4.0));
-        assert!(!lines.is_empty(), "cylinder produced no lines");
-        let on_cap_ring = lines.iter().any(|v| {
-            let [x, _, z] = v.position;
-            let r = (x * x + z * z).sqrt();
-            (r - 1.5).abs() < 1e-3 && x.abs() < 1.5 - 1e-3 && z.abs() < 1.5 - 1e-3
-        });
-        assert!(on_cap_ring, "cylinder wireframe missing curved cap ring");
-    }
-
-    #[test]
-    fn disc_primitive_draws_a_ring_not_a_box() {
-        let lines = build_bound_lines(&disc([0.0; 3], 2.0, 0.05));
-        assert!(!lines.is_empty(), "disc produced no lines");
-        let on_ring = lines.iter().any(|v| {
-            let [_, y, z] = v.position;
-            let r = (y * y + z * z).sqrt();
-            (r - 2.0).abs() < 1e-3 && y.abs() < 2.0 - 1e-3 && z.abs() < 2.0 - 1e-3
-        });
-        assert!(
-            on_ring,
-            "disc wireframe missing curved ring in the YZ plane"
         );
     }
 

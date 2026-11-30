@@ -334,7 +334,3 @@ pub fn exterior_portal_distances(camera: Vec3, interiors: &[Interior]) -> Vec<f3
     }
     distances
 }
-
-#[cfg(test)]
-#[path = "interior_portals_tests.rs"]
-mod tests;

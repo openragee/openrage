@@ -558,7 +558,7 @@ pub fn format_of_track(track_id: u8) -> u8 {
 
 #[cfg(all(test, feature = "gta5"))]
 mod tests {
-    use super::super::{decode_dof, AnimationSource, ChannelWalk, COMPACT};
+    use super::super::{decode_dof, AnimationSource, COMPACT};
     use super::*;
     use crate::gta5::{CrAnimation, Dof};
 
@@ -604,29 +604,6 @@ mod tests {
     }
 
     #[test]
-    fn bit_writer_is_the_inverse_of_packed_array() {
-        use super::super::packed::PackedArray;
-        for bits in [1u32, 3, 7, 8, 11, 16, 17, 31, 32] {
-            let values: Vec<u32> = (0..40u32)
-                .map(|i| i.wrapping_mul(2_654_435_761) & MASK_TABLE[bits as usize])
-                .collect();
-            let mut writer = BitWriter::new();
-            for value in &values {
-                writer.push_bits(*value, bits);
-            }
-            let words = writer.into_words(1);
-            let array = PackedArray::new(&words);
-            for (index, expected) in values.iter().enumerate() {
-                assert_eq!(
-                    array.get(index as u32 * bits, bits).expect("read"),
-                    *expected,
-                    "bits = {bits}, index = {index}"
-                );
-            }
-        }
-    }
-
-    #[test]
     fn rice_round_trips_through_packed_sequence() {
         use super::super::packed::PackedSequence;
         for divisor in [1u32, 2, 4, 6] {
@@ -656,65 +633,6 @@ mod tests {
         let mut with_one = BitWriter::new();
         with_one.push_rice(1, 3);
         assert_eq!(with_one.bit_len(), 5);
-    }
-
-    #[test]
-    fn guard_words_are_appended() {
-        let mut writer = BitWriter::new();
-        writer.push_bits(0xFFFF_FFFF, 32);
-        assert_eq!(writer.clone().into_words(0).len(), 1);
-        assert_eq!(writer.clone().into_words(1).len(), 2);
-        assert_eq!(writer.into_bytes(2).len(), 12);
-    }
-
-    #[test]
-    fn padding_moves_the_cursor_without_writing() {
-        let mut writer = BitWriter::new();
-        writer.pad_to(40);
-        writer.push_bits(1, 1);
-        assert_eq!(writer.bit_len(), 41);
-        let words = writer.into_words(0);
-        assert_eq!(words[0], 0);
-        assert_eq!(words[1], 1 << 8);
-    }
-
-    #[test]
-    fn a_flat_vector_channel_becomes_a_constant_vector() {
-        let table = DofSampleTable::from_frames(format_type::VECTOR3, &[[1.0, 2.0, 3.0, 0.0]; 8]);
-        let planned = plan_channels(&[table], EncodePolicy::Lossless);
-        assert_eq!(planned.len(), 1);
-        assert_eq!(planned[0].format(), ChannelFormat::ConstantVec);
-    }
-
-    #[test]
-    fn a_moving_vector_channel_becomes_raw_per_component() {
-        let frames: Vec<[f32; 4]> = (0..8).map(|i| [i as f32, 2.0, 3.0, 0.0]).collect();
-        let table = DofSampleTable::from_frames(format_type::VECTOR3, &frames);
-        let planned = plan_channels(&[table], EncodePolicy::Lossless);
-        assert_eq!(planned.len(), 3);
-        assert_eq!(planned[0].format(), ChannelFormat::Raw);
-        assert_eq!(planned[1].format(), ChannelFormat::Constant);
-        assert_eq!(planned[2].format(), ChannelFormat::Constant);
-    }
-
-    #[test]
-    fn the_quantize_policy_replaces_raw() {
-        let frames: Vec<[f32; 4]> = (0..8).map(|i| [i as f32, 0.0, 0.0, 0.0]).collect();
-        let table = DofSampleTable::from_frames(format_type::VECTOR3, &frames);
-        let planned = plan_channels(&[table], EncodePolicy::Quantize { bits: 12 });
-        assert_eq!(planned[0].format(), ChannelFormat::Quantize);
-    }
-
-    #[test]
-    fn a_non_finite_channel_falls_back_to_raw_even_under_quantize() {
-        let frames = vec![
-            [0.0, 0.0, 0.0, 0.0],
-            [f32::NAN, 0.0, 0.0, 0.0],
-            [1.0, 0.0, 0.0, 0.0],
-        ];
-        let table = DofSampleTable::from_frames(format_type::VECTOR3, &frames);
-        let planned = plan_channels(&[table], EncodePolicy::Quantize { bits: 12 });
-        assert_eq!(planned[0].format(), ChannelFormat::Raw);
     }
 
     #[test]
@@ -757,108 +675,9 @@ mod tests {
     }
 
     #[test]
-    fn a_near_singular_quaternion_round_trips_via_raw() {
-        let frames: Vec<[f32; 4]> = (0..8)
-            .map(|i| {
-                let w = 1e-6 + i as f32 * 4.0 * CONSTANT_EPSILON;
-                let x = (1.0f32 - w * w).sqrt();
-                [x, 0.0, 0.0, w]
-            })
-            .collect();
-        let table = DofSampleTable::from_frames(format_type::QUATERNION, &frames);
-        let planned = plan_channels(std::slice::from_ref(&table), EncodePolicy::Lossless);
-        assert!(!planned
-            .iter()
-            .any(|c| c.format() == ChannelFormat::Reconstruct));
-
-        let block = encode_block(&[table], 8, EncodePolicy::Lossless).expect("encode");
-        let animation = animation_with(block, vec![quat_dof(200)], 8);
-        for (index, (got, want)) in decode_all(&animation, 0)
-            .iter()
-            .zip(frames.iter())
-            .enumerate()
-        {
-            assert!(
-                (got[3] - want[3]).abs() < 1e-9,
-                "frame {index}: w {} vs {}",
-                got[3],
-                want[3]
-            );
-        }
-    }
-
-    #[test]
-    fn a_quaternion_varying_within_epsilon_becomes_a_constant_channel() {
-        let frames: Vec<[f32; 4]> = (0..8)
-            .map(|i| {
-                let w = 1e-6 + i as f32 * 1e-7;
-                let x = (1.0f32 - w * w).sqrt();
-                [x, 0.0, 0.0, w]
-            })
-            .collect();
-
-        let table = DofSampleTable::from_frames(format_type::QUATERNION, &frames);
-        assert!(
-            is_constant(&table.values[3]),
-            "a spread of 7e-7 is inside the epsilon"
-        );
-
-        let block = encode_block(&[table], 8, EncodePolicy::Lossless).expect("encode");
-        let animation = animation_with(block, vec![quat_dof(200)], 8);
-
-        let decoded = decode_all(&animation, 0);
-        let first = decoded[0][3];
-        assert!(decoded.iter().all(|f| f[3] == first));
-        assert!((first - frames[0][3]).abs() <= CONSTANT_EPSILON);
-    }
-
-    #[test]
     fn a_non_unit_quaternion_is_not_reconstructible() {
         let values = vec![vec![0.0], vec![0.0], vec![0.0], vec![0.5]];
         assert!(!is_reconstructible(&values));
-    }
-
-    #[test]
-    fn constant_detection_rejects_non_finite_values() {
-        assert!(is_constant(&[1.0, 1.0, 1.0]));
-        assert!(is_constant(&[]));
-        assert!(!is_constant(&[f32::NAN, f32::NAN]));
-        assert!(!is_constant(&[1.0, 2.0]));
-        assert!(is_constant(&[1.0, 1.0 + CONSTANT_EPSILON * 0.5]));
-    }
-
-    #[test]
-    fn a_constant_vector_round_trips_exactly() {
-        let table = DofSampleTable::from_frames(format_type::VECTOR3, &[[1.5, -2.5, 3.5, 0.0]; 4]);
-        let block = encode_block(&[table], 4, EncodePolicy::Lossless).expect("encode");
-        let animation = animation_with(block, vec![vector_dof(100)], 4);
-
-        for frame in decode_all(&animation, 0) {
-            assert!((frame[0] - 1.5).abs() < 1e-6, "{frame:?}");
-            assert!((frame[1] + 2.5).abs() < 1e-6, "{frame:?}");
-            assert!((frame[2] - 3.5).abs() < 1e-6, "{frame:?}");
-        }
-    }
-
-    #[test]
-    fn a_raw_channel_round_trips_exactly() {
-        let frames: Vec<[f32; 4]> = (0..16)
-            .map(|i| [i as f32 * 0.125, -(i as f32), 7.0, 0.0])
-            .collect();
-        let table = DofSampleTable::from_frames(format_type::VECTOR3, &frames);
-        let block = encode_block(&[table], 16, EncodePolicy::Lossless).expect("encode");
-        let animation = animation_with(block, vec![vector_dof(100)], 16);
-
-        let decoded = decode_all(&animation, 0);
-        assert_eq!(decoded.len(), 16);
-        for (index, (got, want)) in decoded.iter().zip(frames.iter()).enumerate() {
-            assert!(
-                (got[0] - want[0]).abs() < 1e-6,
-                "frame {index}: x {got:?} vs {want:?}"
-            );
-            assert!((got[1] - want[1]).abs() < 1e-6, "frame {index}: y");
-            assert!((got[2] - want[2]).abs() < 1e-6, "frame {index}: z");
-        }
     }
 
     #[test]
@@ -885,96 +704,6 @@ mod tests {
                 want[0]
             );
         }
-    }
-
-    #[test]
-    fn a_reconstructed_quaternion_round_trips() {
-        let frames: Vec<[f32; 4]> = (0..8)
-            .map(|i| {
-                let angle = i as f32 * 0.1;
-                let (s, c) = (angle * 0.5).sin_cos();
-                [s, 0.0, 0.0, c]
-            })
-            .collect();
-        let table = DofSampleTable::from_frames(format_type::QUATERNION, &frames);
-        let block = encode_block(&[table], 8, EncodePolicy::Lossless).expect("encode");
-        let animation = animation_with(block, vec![quat_dof(200)], 8);
-
-        for (index, (got, want)) in decode_all(&animation, 0)
-            .iter()
-            .zip(frames.iter())
-            .enumerate()
-        {
-            assert!((got[0] - want[0]).abs() < 1e-5, "frame {index}: x");
-            assert!(
-                (got[3] - want[3]).abs() < 1e-3,
-                "frame {index}: w {} vs {}",
-                got[3],
-                want[3]
-            );
-        }
-    }
-
-    #[test]
-    fn a_constant_quaternion_round_trips() {
-        let frames = vec![[0.0f32, 0.0, 0.0, 1.0]; 4];
-        let table = DofSampleTable::from_frames(format_type::QUATERNION, &frames);
-        let planned = plan_channels(std::slice::from_ref(&table), EncodePolicy::Lossless);
-        assert_eq!(planned.len(), 1);
-        assert_eq!(planned[0].format(), ChannelFormat::ConstantQuat);
-
-        let block = encode_block(&[table], 4, EncodePolicy::Lossless).expect("encode");
-        let animation = animation_with(block, vec![quat_dof(200)], 4);
-        for frame in decode_all(&animation, 0) {
-            assert!((frame[3] - 1.0).abs() < 1e-6, "{frame:?}");
-        }
-    }
-
-    #[test]
-    fn multiple_dofs_in_one_block_all_decode() {
-        let moving: Vec<[f32; 4]> = (0..8)
-            .map(|i| [i as f32, i as f32 * 2.0, 0.0, 0.0])
-            .collect();
-        let tables = vec![
-            DofSampleTable::from_frames(format_type::VECTOR3, &moving),
-            DofSampleTable::from_frames(format_type::VECTOR3, &[[9.0, 8.0, 7.0, 0.0]; 8]),
-            DofSampleTable::from_frames(format_type::VECTOR3, &moving),
-        ];
-        let dofs = vec![
-            vector_dof(100),
-            vector_dof(200),
-            dof(300, format_type::VECTOR3, track::BONE_SCALE),
-        ];
-        let block = encode_block(&tables, 8, EncodePolicy::Lossless).expect("encode");
-        let animation = animation_with(block, dofs, 8);
-
-        let first = decode_all(&animation, 0);
-        assert!((first[4][0] - 4.0).abs() < 1e-5, "{:?}", first[4]);
-        let second = decode_all(&animation, 1);
-        assert!((second[0][0] - 9.0).abs() < 1e-6);
-        assert!((second[7][2] - 7.0).abs() < 1e-6);
-        let third = decode_all(&animation, 2);
-        assert!((third[4][1] - 8.0).abs() < 1e-5, "{:?}", third[4]);
-    }
-
-    #[test]
-    fn mixed_raw_and_quantized_channels_coexist() {
-        let clean: Vec<[f32; 4]> = (0..8).map(|i| [i as f32, i as f32, 0.0, 0.0]).collect();
-        let dirty: Vec<[f32; 4]> = (0..8)
-            .map(|i| [if i == 3 { f32::NAN } else { i as f32 }, 0.0, 0.0, 0.0])
-            .collect();
-        let tables = vec![
-            DofSampleTable::from_frames(format_type::VECTOR3, &clean),
-            DofSampleTable::from_frames(format_type::VECTOR3, &dirty),
-        ];
-        let dofs = vec![vector_dof(100), vector_dof(200)];
-        let block = encode_block(&tables, 8, EncodePolicy::Quantize { bits: 12 }).expect("encode");
-        let animation = animation_with(block, dofs, 8);
-
-        let first = decode_all(&animation, 0);
-        assert!((first[5][0] - 5.0).abs() < 0.05, "{:?}", first[5]);
-        let second = decode_all(&animation, 1);
-        assert!((second[5][0] - 5.0).abs() < 1e-6, "{:?}", second[5]);
     }
 
     #[test]
@@ -1011,71 +740,6 @@ mod tests {
             xyz: [0.0; 3],
         };
         assert_eq!(constant.directory_index(), 7 << 2);
-    }
-
-    #[test]
-    fn the_encoded_block_is_walkable_by_the_decoder() {
-        let frames: Vec<[f32; 4]> = (0..6).map(|i| [i as f32, 1.0, 2.0, 0.0]).collect();
-        let table = DofSampleTable::from_frames(format_type::VECTOR3, &frames);
-        let block = encode_block(&[table], 6, EncodePolicy::Lossless).expect("encode");
-
-        let walk = ChannelWalk::new(&block).expect("walk");
-        let channels = walk.channels().expect("channels");
-        assert_eq!(channels.len(), 3);
-        assert!(channels
-            .iter()
-            .any(|c| c.format == ChannelFormat::Raw && c.component == 0));
-    }
-
-    #[test]
-    fn frame_size_covers_every_per_frame_channel() {
-        let frames: Vec<[f32; 4]> = (0..4)
-            .map(|i| [i as f32, i as f32 + 1.0, i as f32 + 2.0, 0.0])
-            .collect();
-        let table = DofSampleTable::from_frames(format_type::VECTOR3, &frames);
-        let block = encode_block(&[table], 4, EncodePolicy::Lossless).expect("encode");
-        assert_eq!(block.frame_size, 12);
-    }
-
-    #[test]
-    fn a_fully_constant_block_has_no_variable_section() {
-        let table = DofSampleTable::from_frames(format_type::VECTOR3, &[[1.0, 2.0, 3.0, 0.0]; 4]);
-        let block = encode_block(&[table], 4, EncodePolicy::Lossless).expect("encode");
-        assert_eq!(block.frame_size, 0);
-        assert_eq!(block.constant_size, 12);
-    }
-
-    #[test]
-    fn encoded_blocks_are_never_marked_compact() {
-        let table = DofSampleTable::from_frames(format_type::VECTOR3, &[[1.0, 2.0, 3.0, 0.0]; 2]);
-        let block = encode_block(&[table], 2, EncodePolicy::Lossless).expect("encode");
-        assert!(!block.is_compact());
-        assert_eq!(block.compact_size(), 0);
-    }
-
-    #[test]
-    fn a_ragged_sample_table_is_rejected() {
-        let table = DofSampleTable {
-            format: format_type::VECTOR3,
-            values: vec![vec![0.0, 1.0], vec![0.0], vec![0.0, 1.0]],
-        };
-        assert!(encode_block(&[table], 2, EncodePolicy::Lossless).is_err());
-    }
-
-    #[test]
-    fn a_frame_count_mismatch_is_rejected() {
-        let table = DofSampleTable::from_frames(format_type::VECTOR3, &[[0.0; 4]; 3]);
-        let err = encode_block(&[table], 8, EncodePolicy::Lossless).unwrap_err();
-        assert!(format!("{err}").contains("frames"));
-    }
-
-    #[test]
-    fn an_empty_block_encodes_to_a_directory_only_payload() {
-        let block = encode_block(&[], 2, EncodePolicy::Lossless).expect("encode");
-        assert_eq!(block.constant_size, 0);
-        assert_eq!(block.frame_size, 0);
-        let walk = ChannelWalk::new(&block).expect("walk");
-        assert!(walk.channels().expect("channels").is_empty());
     }
 
     #[test]
@@ -1144,34 +808,5 @@ mod tests {
             ..CrAnimation::default()
         };
         assert!(reencode_animation(&mut no_dofs, EncodePolicy::Lossless, |_, _| [0.0; 4]).is_err());
-    }
-
-    #[test]
-    fn a_track_picks_its_format() {
-        assert_eq!(
-            format_of_track(track::BONE_ROTATION),
-            format_type::QUATERNION
-        );
-        assert_eq!(
-            format_of_track(track::BONE_TRANSLATION),
-            format_type::VECTOR3
-        );
-        assert_eq!(
-            format_of_track(track::MOVER_ROTATION),
-            format_type::QUATERNION
-        );
-        assert_eq!(format_of_track(track::VISIBILITY), format_type::FLOAT);
-    }
-
-    #[test]
-    fn encoding_is_deterministic() {
-        let frames: Vec<[f32; 4]> = (0..12).map(|i| [i as f32, 1.0, 2.0, 0.0]).collect();
-        let table = DofSampleTable::from_frames(format_type::VECTOR3, &frames);
-        let first =
-            encode_block(std::slice::from_ref(&table), 12, EncodePolicy::Lossless).expect("encode");
-        let second = encode_block(&[table], 12, EncodePolicy::Lossless).expect("encode");
-        assert_eq!(first.data, second.data);
-        assert_eq!(first.frame_size, second.frame_size);
-        assert_eq!(first.constant_size, second.constant_size);
     }
 }

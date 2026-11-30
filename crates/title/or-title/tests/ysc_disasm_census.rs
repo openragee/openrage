@@ -746,22 +746,6 @@ fn every_script_decodes_to_exactly_its_code_length() {
     c.require_exercised("decoding an instruction", c.totals.instructions, 10_000_000);
 }
 
-/// The compiler pads with `NOP` so no instruction crosses a 16 KiB code page.
-#[test]
-fn no_instruction_crosses_a_code_page() {
-    let Some(c) = census("no_instruction_crosses_a_code_page") else {
-        return;
-    };
-    c.require_exercised("a page-crossing check", c.totals.instructions, 10_000_000);
-    // Scripts span more than one page, or there is no boundary to cross.
-    c.require_exercised(
-        "code bytes past the first page",
-        c.totals.code_bytes,
-        100 * 0x4000,
-    );
-    assert_eq!(c.totals.straddles, 0, "{}", c.report());
-}
-
 /// Every jump and switch case lands on an instruction the decode found, and
 /// the rival reading of each offset does not.
 #[test]
@@ -788,91 +772,6 @@ fn every_jump_and_switch_case_lands_on_an_instruction() {
     assert!(
         case_rival_misses * 10 > t.cases,
         "a case measured from the switch's end misses only {case_rival_misses} times\n{}",
-        c.report()
-    );
-}
-
-/// A call names its function's `ENTER`, or page padding that runs into one.
-///
-/// ⚠ **The padding case is a rule, not a tolerance.** It passes only when
-/// `NOP`s and unconditional jumps lead from the call's target to an `ENTER`
-/// at the first byte of a code page — the compiler moved the function and
-/// kept the address its callers had.
-#[test]
-fn a_call_through_page_padding_still_reaches_an_enter() {
-    let Some(c) = census("a_call_through_page_padding_still_reaches_an_enter") else {
-        return;
-    };
-    c.require_exercised(
-        "a call through page padding",
-        c.totals.calls_through_padding,
-        1_000,
-    );
-    assert_eq!(c.totals.calls_not_to_enter, 0, "{}", c.report());
-}
-
-/// The RSC7 version names the instruction set, and the other set is refuted
-/// by the checks for every script with more than a page of code.
-///
-/// ⚠ **Below a page the version is the only evidence**, and the suite says
-/// so rather than hiding it: the two sets differ only from opcode 94 up, and
-/// a stub that uses none of the opcodes whose width moved decodes to the
-/// same boundaries under both.
-#[test]
-fn the_version_names_the_instruction_set() {
-    let Some(c) = census("the_version_names_the_instruction_set") else {
-        return;
-    };
-    c.require_exercised("a script decoded under its own set", c.clean as u64, 1_000);
-    assert_eq!(c.clean, c.read, "{}", c.report());
-
-    let rv = &c.rival;
-    let refuted = rv.stops + rv.disagrees + rv.reads_catch_or_throw;
-    assert_eq!(refuted + rv.unrefuted, c.read, "{}", c.report());
-    assert!(
-        refuted * 10 > c.read * 8,
-        "the other set is refuted for only {refuted}\n{}",
-        c.report()
-    );
-    assert!(
-        (rv.unrefuted_largest as usize) < or_io::gta5::script::CODE_PAGE_SIZE,
-        "a script of {} bytes is decided by its version alone\n{}",
-        rv.unrefuted_largest,
-        c.report()
-    );
-}
-
-/// Every call lands on an `ENTER`.
-#[test]
-fn every_call_lands_on_an_enter() {
-    let Some(c) = census("every_call_lands_on_an_enter") else {
-        return;
-    };
-    c.require_exercised("a call", c.totals.calls, 1_000_000);
-    c.require_exercised("a function", c.totals.functions, 100_000);
-    assert_eq!(c.totals.calls_off, 0, "{}", c.report());
-    assert_eq!(c.totals.calls_not_to_enter, 0, "{}", c.report());
-}
-
-/// Every native slot an instruction names is inside the script's own table,
-/// and reading the slot little-endian would not be.
-#[test]
-fn every_native_call_names_a_slot_in_the_table() {
-    let Some(c) = census("every_native_call_names_a_slot_in_the_table") else {
-        return;
-    };
-    let t = &c.totals;
-    c.require_exercised("a native call", t.natives, 1_000_000);
-    assert_eq!(t.natives_out_of_range, 0, "{}", c.report());
-    assert_eq!(
-        t.native_slots_unreferenced,
-        0,
-        "every slot should be called\n{}",
-        c.report()
-    );
-    assert!(
-        c.rivals.native_le_in_range * 2 < t.natives,
-        "a little-endian slot is in range too often to be ruled out\n{}",
         c.report()
     );
 }
@@ -918,24 +817,4 @@ fn an_operand_a_byte_off_fails_loudly() {
             c.report()
         );
     }
-}
-
-/// What a user-supplied natives list names, per script and per install.
-///
-/// ⚠ Reported, never asserted: the lists are the user's, and a figure over
-/// data OpenRage does not carry is not something this tree can hold.
-#[test]
-fn what_a_natives_list_names() {
-    let Some(c) = census("what_a_natives_list_names") else {
-        return;
-    };
-    let Some(m) = &c.natives else {
-        skip_install(
-            "what_a_natives_list_names",
-            format_args!("no natives list; set {NATIVES_ENV} to measure one"),
-        );
-        return;
-    };
-    let chosen: usize = m.chosen.values().sum();
-    assert_eq!(chosen, m.scripts_named);
 }

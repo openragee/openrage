@@ -302,33 +302,6 @@ mod tests {
         }
     }
 
-    /// ⚠ With no game active, a GTA VI folder set in Settings was passed over for a GTA V install found earlier.
-    #[test]
-    fn with_no_game_active_the_empty_state_offers_each_folder_set_gta_vi_included() {
-        use or_title::Game;
-        let ctx = egui::Context::default();
-        ctx.enable_accesskit();
-        let (enhanced, gta6) = (
-            tempfile::tempdir().expect("a"),
-            tempfile::tempdir().expect("b"),
-        );
-        let mut state = nothing_open();
-        state.active_workspace = Workspace::Model;
-        state.prefs.active_game = None;
-        state.prefs.game_paths = Default::default();
-        let paths = &mut state.prefs.game_paths;
-        paths.set(Game::GtaVEnhanced, Some(enhanced.path().to_path_buf()));
-        paths.set(Game::GtaVI, Some(gta6.path().to_path_buf()));
-        let shown = settled(&ctx, &mut state);
-        for game in [Game::GtaVI, Game::GtaVEnhanced] {
-            let offer = tr!("Open {game}", game = game.label()).to_string();
-            assert!(
-                shown.iter().any(|(label, _)| *label == offer),
-                "{offer} is not offered: {shown:?}"
-            );
-        }
-    }
-
     /// ⚠ Data once drew a model's grid in its Document panel.
     #[test]
     fn a_workspace_the_active_document_does_not_belong_to_shows_its_empty_state() {

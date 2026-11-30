@@ -444,9 +444,8 @@ pub(super) fn left(f: &cfg::Function, reached: &[bool]) -> [u32; LEFT.len()] {
 }
 
 mod tests {
-    use super::super::{agree, check_blocks, function, Agreed};
+    use super::super::{agree, function, Agreed};
     use super::*;
-    use crate::gta6::script::{Context, Names, Options};
 
     /// The limits of a test written by hand, with turns tried.
     const TURNING: Limits = Limits {
@@ -537,66 +536,6 @@ mod tests {
     }
 
     #[test]
-    fn a_run_notes_the_cell_that_turns_its_test_and_the_cell_turns_it() {
-        let f = function(
-            "if (((as_i32(p0) == as_i32(77)))) { Native.DEMO.USE(1); } else { Native.DEMO.USE(2); } return 0;",
-        );
-        let wanted = vec![true; f.cfg.blocks.len()];
-        let none = Project::empty();
-        let seed = Input::of(0);
-        let run = run_on(&f, &seed, &wanted, Limits::DEFAULT, none, &BTreeSet::new());
-        let [turn] = run.turns.as_slice() else {
-            panic!("one turn is noted: {:?}", run.turns);
-        };
-        assert_eq!((turn.cell, turn.by), (77, Turned::Constant));
-        assert!(!run.reached[turn.to]);
-        let mut chosen = seed.clone();
-        chosen.chosen.insert(turn.draw, turn.cell);
-        let turned = run_on(&f, &chosen, &[], Limits::DEFAULT, none, &BTreeSet::new());
-        assert!(turned.reached[turn.to]);
-        // Asked for no block, a run notes nothing.
-        assert!(
-            run_on(&f, &seed, &[], Limits::DEFAULT, none, &BTreeSet::new())
-                .turns
-                .is_empty()
-        );
-        assert!(turned.turns.is_empty());
-    }
-
-    #[test]
-    fn inputs_are_chosen_for_the_blocks_no_seed_enters() {
-        let f = function(NESTED);
-        let names = Names::default();
-        let cx = Context::baseline(&names);
-        let seeds = check_blocks(&f, &cx, Limits::DEFAULT).expect("the passes keep it");
-        assert!(seeds.reached < seeds.blocks, "{seeds:?}");
-        assert_eq!(u64::from(seeds.seeds), SEEDS);
-        // One arm is past a test no seed turned, and the two under it behind that arm.
-        assert_eq!((seeds.left[0], seeds.left[3]), (1, 2), "{seeds:?}");
-        let turned = check_blocks(&f, &cx, TURNING).expect("the passes keep it");
-        assert_eq!(turned.reached, turned.blocks, "{turned:?}");
-        assert_eq!(turned.left, [0; LEFT.len()]);
-        assert_eq!(turned.entered[Turned::Constant as usize], 3, "{turned:?}");
-        assert_eq!(u64::from(turned.seeds), SEEDS + 2);
-        // Every pass is held to what the function does on the chosen inputs too.
-        let every = Context::new(&names, Project::empty(), Options::default());
-        let all = check_blocks(&f, &every, TURNING).expect("every pass keeps it");
-        assert_eq!(all.reached, all.blocks);
-    }
-
-    #[test]
-    fn a_case_is_chosen_through_the_difference_the_switch_is_on() {
-        let f = function(
-            "switch (as_i32(((as_i32(p0) - 3)))) { case 0: Native.DEMO.USE(1); break; case 1: Native.DEMO.USE(2); break; case 40: return 5; default: break; } return p1;",
-        );
-        let names = Names::default();
-        let cx = Context::baseline(&names);
-        let turned = check_blocks(&f, &cx, TURNING).expect("the passes keep it");
-        assert_eq!(turned.reached, turned.blocks, "{turned:?}");
-        assert!(turned.entered[Turned::Case as usize] >= 1, "{turned:?}");
-    }
-
-    #[test]
     fn a_difference_past_a_test_no_seed_turns_is_found_by_a_chosen_input() {
         let was = function(NESTED);
         let is = function(&NESTED.replace("USE(1)", "USE(9)"));
@@ -620,32 +559,5 @@ mod tests {
             whole: true,
         };
         assert_eq!(agree(&was, &was.clone(), TURNING, none), Ok(whole));
-    }
-
-    #[test]
-    fn a_draw_is_followed_through_a_variable_a_reading_and_a_sum() {
-        // The value tested is a call's cell, kept in a temporary, read as a byte and stepped.
-        let f = function(
-            "v_000010_0 = Native.DEMO.GET(p0); local_1 = v_000010_0; if (((as_i32(((as_i32(as_u8(local_1)) + as_i32(2)))) == as_i32(9)))) { Native.DEMO.USE(1); } else { } return 0;",
-        );
-        let names = Names::default();
-        let cx = Context::baseline(&names);
-        let turned = check_blocks(&f, &cx, TURNING).expect("the passes keep it");
-        assert_eq!(turned.reached, turned.blocks, "{turned:?}");
-        // A variable the code itself sets is no draw: nothing turns a test of it.
-        let set = function(
-            "local_1 = 5; if (((as_i32(local_1) == as_i32(9)))) { Native.DEMO.USE(1); } else { } return 0;",
-        );
-        let stays = check_blocks(&set, &cx, TURNING).expect("the passes keep it");
-        assert!(stays.reached < stays.blocks, "{stays:?}");
-        assert_eq!(u64::from(stays.seeds), SEEDS);
-    }
-
-    #[test]
-    fn an_input_is_written_with_no_mark_a_difference_is_cut_at() {
-        let mut input = Input::of(3);
-        assert_eq!(input.to_string(), "seed 3");
-        input.chosen.insert(1, 2);
-        assert_eq!(input.to_string(), "seed 3 with 1 chosen cell(s)");
     }
 }

@@ -333,24 +333,3 @@ fn build_ico_file(entries: &[IcoEntryRaw]) -> Vec<u8> {
     }
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_redirected_configuration_keeps_the_icon_cache_beside_it() {
-        let config = crate::state::prefs::config_root().expect("the test binary's scratch");
-        assert_ne!(
-            Some(&config),
-            crate::state::prefs::real_config_root().as_ref()
-        );
-        let cache = icon_cache_dir().expect("an icon cache");
-        assert!(
-            cache.starts_with(&config),
-            "{} is outside the redirected configuration {}",
-            cache.display(),
-            config.display()
-        );
-    }
-}

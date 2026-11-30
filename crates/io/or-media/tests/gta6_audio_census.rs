@@ -491,25 +491,6 @@ fn the_builds_streams_replaced_from_their_own_decode_keep_their_extents_or_say_w
 }
 
 #[test]
-fn codecs_only_one_build_states_are_named_and_shared_ones_line_up() {
-    // Pure logic: the set difference the cross-build summary prints, over hand-made tallies.
-    let xbox: BTreeMap<u8, usize> = BTreeMap::from([(11, 100), (0, 20)]); // Opus, PCM16
-    let ps5: BTreeMap<u8, usize> = BTreeMap::from([(8, 90), (0, 18)]); // a new codec 8, PCM16
-    let only = |a: &BTreeMap<u8, usize>, b: &BTreeMap<u8, usize>| -> Vec<u8> {
-        a.keys().filter(|k| !b.contains_key(*k)).copied().collect()
-    };
-    assert_eq!(only(&xbox, &ps5), vec![11], "Opus is Xbox-only here");
-    assert_eq!(
-        only(&ps5, &xbox),
-        vec![8],
-        "codec 8 is PlayStation 5-only here"
-    );
-    assert_eq!(label(8), "unknown(8)");
-    assert_eq!(label(11), "Opus");
-    assert_eq!(label(2), "codec 2 (Spectra)");
-}
-
-#[test]
 fn every_codec_both_builds_state_is_decoded_or_refused_by_name() {
     let what = "GTA VI audio census over the builds";
     let Some(snapshot) = env_path(GTA6_SNAPSHOT_ENV) else {

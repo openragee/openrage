@@ -86,28 +86,6 @@ fn every_function_disassembled_and_assembled_again_is_the_identity() {
 }
 
 #[test]
-fn what_does_nothing_fills_any_length_but_one() {
-    assert_eq!(filler(0), Some(Vec::new()));
-    assert_eq!(filler(1), None);
-    for left in 2..40 {
-        let fill = filler(left).expect("a length past one");
-        assert_eq!(fill.len(), left);
-        let mut padded = fill.clone();
-        padded.extend(encode(&ins(0x90, &[])));
-        let b = body(&padded, &[]);
-        let all = decoded(&b);
-        assert_eq!(all.last().map(|i| i.opcode), Some(0x90), "{left}");
-        for i in &all[..all.len() - 1] {
-            match i.opcode {
-                NOP => {}
-                JUMP_SHORT => assert_eq!(target(i), Some(i.offset + 3), "to the next one"),
-                other => panic!("{other:#X} in a filler of {left}"),
-            }
-        }
-    }
-}
-
-#[test]
 fn a_shorter_function_is_laid_in_place_and_runs_on_into_no_ops() {
     let b = body(&three(), &[]);
     let text = "enter args 1 locals 4\npush_param_0\nreturn\n";

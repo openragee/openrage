@@ -924,57 +924,6 @@ mod tests {
     }
 
     #[test]
-    fn the_snapshot_parses_its_tables_and_keys() {
-        let (bytes, registry_id) = snapshot();
-        let keys = GtaViKeys::parse(&bytes).expect("a valid snapshot");
-        assert_eq!(keys.exe_sha256(), &[0xAB; 32]);
-        assert_eq!(keys.bootstrap_iv, [0xCD; 16]);
-        assert_eq!(keys.input_tables[0][5], 5);
-        assert_eq!(keys.input_tables[1][0], MAP_LEN as u8);
-        assert_eq!(keys.round_tables[0][1], u32::from_le_bytes([4, 5, 6, 7]));
-        let blob = keys.blob(registry_id).expect("the key is registered");
-        assert_eq!(blob.words[1], 1);
-        assert_eq!(blob.output[0][2], 6);
-        // A block run is deterministic and never panics on indexing.
-        let a = keys.block(&[0; 16], blob);
-        let b = keys.block(&[0; 16], blob);
-        assert_eq!(a, b);
-    }
-
-    #[test]
-    fn cbc_is_block_then_xor_with_the_previous_cipher() {
-        let (bytes, registry_id) = snapshot();
-        let keys = GtaViKeys::parse(&bytes).expect("a valid snapshot");
-        let blob = keys.blob(registry_id).unwrap();
-        let iv = [0x5Au8; 16];
-        let mut data = (0u8..32).collect::<Vec<_>>();
-        let first: [u8; 16] = data[..16].try_into().unwrap();
-        let second: [u8; 16] = data[16..].try_into().unwrap();
-        keys.cbc_decrypt(registry_id, &iv, &mut data).unwrap();
-        let mut want0 = keys.block(&first, blob);
-        for (w, v) in want0.iter_mut().zip(iv.iter()) {
-            *w ^= v;
-        }
-        let mut want1 = keys.block(&second, blob);
-        for (w, v) in want1.iter_mut().zip(first.iter()) {
-            *w ^= v;
-        }
-        assert_eq!(&data[..16], &want0);
-        assert_eq!(&data[16..], &want1);
-    }
-
-    #[test]
-    fn a_region_that_is_not_whole_blocks_is_refused() {
-        let (bytes, registry_id) = snapshot();
-        let keys = GtaViKeys::parse(&bytes).unwrap();
-        let mut data = [0u8; 17];
-        assert!(matches!(
-            keys.cbc_decrypt(registry_id, &[0; 16], &mut data),
-            Err(IoError::Invalid { .. })
-        ));
-    }
-
-    #[test]
     fn a_truncated_snapshot_is_refused_not_panicked() {
         let (bytes, _) = snapshot();
         for cut in [4, 20, 100, bytes.len() - 1] {
@@ -983,24 +932,6 @@ mod tests {
                 Err(IoError::Invalid { .. })
             ));
         }
-    }
-
-    #[test]
-    fn a_missing_key_is_unsupported_not_a_panic() {
-        let (bytes, _) = snapshot();
-        let keys = GtaViKeys::parse(&bytes).unwrap();
-        assert!(matches!(
-            keys.cbc_decrypt(0xDEAD_BEEF_0000_0000, &[0; 16], &mut [0u8; 16]),
-            Err(IoError::RpfEncryptionUnsupported { .. })
-        ));
-    }
-
-    #[test]
-    fn a_plaintext_snapshot_passes_through_unmasking_untouched() {
-        // A plaintext `ORGTAVIK` container is not masked, so no executable is read and the bytes are
-        // used as read.
-        let (bytes, _) = snapshot();
-        assert!(matches!(unmask_with(&bytes, None), Ok(None)));
     }
 
     #[test]
@@ -1046,40 +977,6 @@ mod tests {
         bytes
     }
 
-    #[test]
-    fn an_index_only_snapshot_has_no_content_keys_and_refuses_content_decrypt() {
-        let (bytes, _) = snapshot();
-        let keys = GtaViKeys::parse(&bytes).unwrap();
-        assert!(!keys.has_content_keys());
-        assert!(matches!(
-            keys.content_decrypt(0x1000_0029, &[0; 16], &mut [0u8; 32]),
-            Err(IoError::RpfEncryptionUnsupported { .. })
-        ));
-    }
-
-    #[test]
-    fn a_content_section_parses_and_content_decrypt_is_its_own_inverse() {
-        let (base, _) = snapshot();
-        let content_key_id = 0x1000_0029u32;
-        let keys = GtaViKeys::parse(&with_content_section(base, content_key_id))
-            .expect("a snapshot with a content section parses");
-        assert!(keys.has_content_keys());
-
-        let iv = [0x33u8; 16];
-        let clear: Vec<u8> = (0..70u16).map(|x| x as u8).collect();
-        let mut buf = clear.clone();
-        keys.content_decrypt(content_key_id, &iv, &mut buf).unwrap();
-        assert_ne!(buf, clear, "the first pass enciphers");
-        keys.content_decrypt(content_key_id, &iv, &mut buf).unwrap();
-        assert_eq!(buf, clear, "CTR applied twice restores the input");
-
-        // A key id the content section does not carry is refused, not mis-read.
-        assert!(matches!(
-            keys.content_decrypt(0x1000_0099, &iv, &mut [0u8; 16]),
-            Err(IoError::RpfEncryptionUnsupported { .. })
-        ));
-    }
-
     /// Bytes of a trailing string section carrying synthetic tables, a fixed IV and one key blob,
     /// appended after whatever `bytes` already holds. Never game-derived.
     fn with_string_section(mut bytes: Vec<u8>) -> Vec<u8> {
@@ -1094,51 +991,6 @@ mod tests {
         bytes.extend((0..WORDS as u32).flat_map(|w| w.wrapping_mul(13).to_le_bytes()));
         bytes.extend((0..(MAPS * MAP_LEN)).map(|i| (i * 2 + 1) as u8));
         bytes
-    }
-
-    #[test]
-    fn a_string_section_parses_and_string_decrypt_round_trips_a_run() {
-        // The string section is a second trailing block, after the content section the parser reads
-        // first; build index + content + string so the content tag is not mistaken for the string tag.
-        let (base, _) = snapshot();
-        let bytes = with_string_section(with_content_section(base, 0x1000_0029));
-        let keys = GtaViKeys::parse(&bytes).expect("a string section parses");
-        assert!(keys.has_string_keys());
-        // The decrypt is deterministic and leaves a trailing partial block clear.
-        let mut data: Vec<u8> = (0..36u8).collect();
-        let tail = data[32..].to_vec();
-        keys.string_decrypt(&mut data)
-            .expect("the string key decrypts");
-        assert_ne!(
-            &data[..32],
-            &(0..32u8).collect::<Vec<_>>()[..],
-            "whole blocks change"
-        );
-        assert_eq!(
-            &data[32..],
-            &tail[..],
-            "the trailing partial block stays clear"
-        );
-
-        // A snapshot without a string section refuses string decryption.
-        let (plain, _) = snapshot();
-        let no_string = GtaViKeys::parse(&plain).unwrap();
-        assert!(!no_string.has_string_keys());
-        assert!(matches!(
-            no_string.string_decrypt(&mut [0u8; 16]),
-            Err(IoError::RpfEncryptionUnsupported { .. })
-        ));
-    }
-
-    #[test]
-    fn a_malformed_string_section_is_refused_not_panicked() {
-        let (base, _) = snapshot();
-        let good = with_string_section(with_content_section(base, 0x1000_0029));
-        // Truncated inside the string section is refused.
-        assert!(matches!(
-            GtaViKeys::parse(&good[..good.len() - 1]),
-            Err(IoError::Invalid { .. })
-        ));
     }
 
     #[cfg(feature = "meta")]

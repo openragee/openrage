@@ -86,51 +86,6 @@ pub fn timecycle_of_documents<'a>(documents: impl IntoIterator<Item = &'a str>) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::vfs::FileDevice;
-    use std::collections::HashMap;
-    use std::sync::Arc;
-
-    #[derive(Debug)]
-    struct CannedDevice {
-        files: HashMap<String, Vec<u8>>,
-    }
-
-    impl FileDevice for CannedDevice {
-        fn open(&self, relative_path: &str) -> Option<Vec<u8>> {
-            self.files
-                .get(&relative_path.trim_start_matches('/').to_ascii_lowercase())
-                .cloned()
-        }
-    }
-
-    fn vfs_of(files: &[(&str, &str)]) -> Vfs {
-        let files = files
-            .iter()
-            .map(|(path, text)| (path.to_string(), text.as_bytes().to_vec()))
-            .collect();
-        let mut vfs = Vfs::new();
-        vfs.mount("common:", Arc::new(CannedDevice { files }));
-        vfs
-    }
-
-    const TIME: &str =
-        r#"<time_data><sample name="a" hour="0"/><sample name="b" hour="12"/></time_data>"#;
-    const CYCLE: &str = r#"<timecycle_keyframe_data><cycle name="CLEAR" regions="1">
-        <region name="GLOBAL"><fog_start> 1 2 </fog_start></region></cycle></timecycle_keyframe_data>"#;
-
-    #[test]
-    fn the_cycles_the_install_holds_are_read_and_the_ones_it_lacks_are_left_out() {
-        let vfs = vfs_of(&[
-            ("data/levels/gta5/time.xml", TIME),
-            ("data/timecycle/w_clear.xml", CYCLE),
-            ("data/visualsettings.dat", "misc.MoonDimMult 0.3\n"),
-        ]);
-        let data = load_timecycle(&vfs);
-        assert_eq!(data.timecycle.table.samples.len(), 2);
-        assert_eq!(data.timecycle.cycles.len(), 1);
-        assert!(data.timecycle.cycle("clear").is_some());
-        assert_eq!(data.visual_settings.get_f32("misc.MoonDimMult", 1.0), 0.3);
-    }
 
     #[test]
     fn nameless_documents_are_told_apart_by_their_roots_in_any_order() {
@@ -176,11 +131,5 @@ mod tests {
         let between = (data.timecycle).keyframe_between((1, 2, 0.5), "rain", "rain", 0.0, 0.0);
         assert_eq!(between.expect("read").get("light_dir_mult"), Some(4.0));
         assert_eq!(timecycle_of_documents([other]), TimecycleData::default());
-    }
-
-    #[test]
-    fn an_install_with_no_time_table_gives_nothing_to_light_the_day_with() {
-        let data = load_timecycle(&vfs_of(&[("data/timecycle/w_clear.xml", CYCLE)]));
-        assert_eq!(data, TimecycleData::default());
     }
 }

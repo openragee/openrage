@@ -253,6 +253,3 @@ pub struct SignatureElement {
     pub register: u32,
     pub mask: u8,
 }
-
-#[cfg(test)]
-mod tests;

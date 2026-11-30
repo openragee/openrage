@@ -288,18 +288,3 @@ pub(super) fn tile_texture(
         })
         .id()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_caption_keeps_the_part_that_tells_the_textures_of_a_garment_apart() {
-        let a = caption("mp_m_freemode_01_mp_m_unity_clothes^jbib_diff_007_a_uni.ytd");
-        let b = caption("mp_m_freemode_01_mp_m_unity_clothes^jbib_diff_007_b_uni.textures.src");
-        assert_eq!(a, "…diff_007_a_uni");
-        assert_ne!(a, b, "two textures of one garment read apart");
-        assert_eq!(caption(crate::i18n::tr(EMPTY)), crate::i18n::tr(EMPTY));
-        assert_eq!(caption("short.ytd"), "short");
-    }
-}

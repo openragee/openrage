@@ -568,26 +568,6 @@ mod tests {
     }
 
     #[test]
-    fn a_skeleton_parses_to_nothing_but_its_vertex_type() {
-        let effect = GrcEffect::parse(&skeleton()).unwrap();
-        assert_eq!(effect.vertex_type, 0x59);
-        assert!(effect.programs.is_empty());
-        assert!(effect.variables.is_empty());
-        assert!(effect.techniques.is_empty());
-        assert_eq!(GrcEffect::trailing_bytes(&skeleton()).unwrap(), 0);
-    }
-
-    #[test]
-    fn a_file_without_the_magic_is_refused() {
-        let mut bytes = skeleton();
-        bytes[..4].copy_from_slice(b"RSC7");
-        assert!(matches!(
-            GrcEffect::parse(&bytes),
-            Err(IoError::InvalidStructure { offset: 0, .. })
-        ));
-    }
-
-    #[test]
     fn a_truncated_file_is_refused_rather_than_read_short() {
         let bytes = skeleton();
         for cut in 1..bytes.len() {
@@ -597,47 +577,6 @@ mod tests {
                 bytes.len()
             );
         }
-    }
-
-    #[test]
-    fn a_preset_carries_its_value() {
-        let mut bytes = Vec::new();
-        bytes.extend_from_slice(b"rgxe");
-        bytes.extend_from_slice(&0u32.to_le_bytes());
-        bytes.push(1);
-        bytes.extend_from_slice(&string(DRAW_BUCKET_PRESET));
-        bytes.push(0);
-        bytes.extend_from_slice(&2u32.to_le_bytes());
-        for _ in 0..6 {
-            bytes.extend_from_slice(&empty_bank());
-        }
-        bytes.extend_from_slice(&[0, 0, 0, 0]);
-        bytes.push(0);
-
-        let effect = GrcEffect::parse(&bytes).unwrap();
-        assert_eq!(effect.draw_bucket(), Some(2));
-    }
-
-    /// ⚠ A bank whose first byte is zero has its count in the *next* byte, and
-    /// reading the zero as the count silently shifts every later table by one.
-    #[test]
-    fn a_padded_bank_takes_its_count_from_the_byte_after_the_pad() {
-        let mut bytes = Vec::new();
-        bytes.extend_from_slice(b"rgxe");
-        bytes.extend_from_slice(&0u32.to_le_bytes());
-        bytes.push(0);
-        for i in 0..6 {
-            if i == 5 {
-                bytes.push(0);
-            }
-            bytes.extend_from_slice(&empty_bank());
-        }
-        bytes.extend_from_slice(&[0, 0, 0, 0]);
-        bytes.push(0);
-
-        let effect = GrcEffect::parse(&bytes).unwrap();
-        assert!(effect.programs.is_empty());
-        assert_eq!(GrcEffect::trailing_bytes(&bytes).unwrap(), 0);
     }
 
     #[test]

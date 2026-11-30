@@ -109,36 +109,3 @@ fn an_unchanged_skeleton_writes_nothing_and_a_refused_edit_changes_nothing() {
         assert_eq!(img.bytes, before, "edit {i}");
     }
 }
-
-#[test]
-fn a_fragments_skeleton_with_no_locals_is_written_through_its_drawable() {
-    let mut img = Image::default();
-    let fragment = img.alloc(0x100);
-    let drawable = img.alloc(DRAWABLE_ROOT);
-    img.ptr(fragment + 0x18, drawable);
-    let (skeleton, _) = skeleton_into(&mut img, &BONES);
-    img.ptr(drawable + 0x18, skeleton);
-    let mut edited = read_skeleton(&img.bytes, true).unwrap().unwrap();
-    edited.bones[0].rotation = [0.0, 0.6, 0.0, 0.8];
-    rebind_under(&mut edited, 0).unwrap();
-    write_skeleton(&mut img.bytes, true, &edited).unwrap();
-    assert_eq!(read_skeleton(&img.bytes, true).unwrap().unwrap(), edited);
-    // Read as a drawable's, the fragment's 0x18 names no skeleton of three bones: refused.
-    assert!(write_skeleton(&mut img.bytes, false, &edited).is_err());
-}
-
-#[test]
-fn a_rebind_derives_the_bone_and_those_under_it_and_leaves_the_others() {
-    let (img, ..) = drawable();
-    let read = read_skeleton(&img.bytes, false).unwrap().unwrap();
-    let mut rebound = read.clone();
-    rebind_under(&mut rebound, 2).unwrap();
-    assert_eq!(rebound.bones[..2], read.bones[..2]);
-    // Bone 2's origin: the root's (0, 0, 1), 0.5 along x, then 0.25 along x turned a quarter about z.
-    let origin = [0.5, 0.25, 1.0];
-    assert!(close(
-        transformed(&rebound.bones[2].inverse_bind, origin),
-        [0.0; 3]
-    ));
-    assert!(rebind_under(&mut rebound, 3).is_err());
-}

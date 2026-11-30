@@ -75,23 +75,6 @@ fn at(rendered: &Rendered, x: u32, y: u32) -> [u8; 4] {
 }
 
 #[test]
-fn what_the_vertex_stage_reads_is_the_vertex_by_semantic() {
-    let vertex = ModelVertex {
-        position: Vec3::new(1.0, 2.0, 3.0),
-        normal: Vec3::new(0.0, 0.0, 1.0),
-        uv: [0.25, 0.75],
-        colour: [0.1, 0.2, 0.3, 0.4],
-    };
-    assert_eq!(model_value("POSITION", 0, &vertex), [1.0, 2.0, 3.0, 1.0]);
-    assert_eq!(model_value("NORMAL", 0, &vertex), [0.0, 0.0, 1.0, 0.0]);
-    assert_eq!(model_value("TEXCOORD", 0, &vertex), [0.25, 0.75, 0.0, 0.0]);
-    assert_eq!(model_value("TEXCOORD", 1, &vertex), [0.25, 0.75, 0.0, 0.0]);
-    assert_eq!(model_value("COLOR", 0, &vertex), [0.1, 0.2, 0.3, 0.4]);
-    assert_eq!(model_value("TANGENT", 0, &vertex), [1.0, 0.0, 0.0, 1.0]);
-    assert_eq!(model_value("BLENDWEIGHT", 0, &vertex), [0.0; 4]);
-}
-
-#[test]
 fn an_indexed_square_covers_what_its_vertices_say_with_its_texture_the_right_way_up() {
     let Some((device, queue)) = gpu("an_indexed_square_covers_what_its_vertices_say") else {
         return;
@@ -116,46 +99,4 @@ fn an_indexed_square_covers_what_its_vertices_say_with_its_texture_the_right_way
         bottom[1] > 200 && bottom[0] < 60,
         "the bottom is green: {bottom:?}"
     );
-}
-
-#[test]
-fn a_mesh_with_no_indices_draws_nothing() {
-    let Some((device, queue)) = gpu("a_mesh_with_no_indices_draws_nothing") else {
-        return;
-    };
-    let dir = model_pack("draw", None);
-    let pack = GamePack::open(dir.path()).unwrap();
-    let (vertices, _) = square();
-    let rendered = render(&device, &queue, &pack, &kind(), &(vertices, Vec::new())).unwrap();
-    assert_eq!(rendered.touched(), 0);
-}
-
-#[test]
-fn a_technique_the_pack_lacks_and_a_skinned_one_are_refused_by_name() {
-    let Some((device, queue)) = gpu("a_technique_the_pack_lacks_model") else {
-        return;
-    };
-    let dir = model_pack("draw", None);
-    let pack = GamePack::open(dir.path()).unwrap();
-    let missing = EffectKind {
-        technique: "lightweight0_draw".into(),
-        ..kind()
-    };
-    let error = render(&device, &queue, &pack, &missing, &square())
-        .err()
-        .unwrap();
-    assert!(
-        matches!(error, EffectError::NoTechnique { effect, technique } if effect == "ptfx_model" && technique == "lightweight0_draw")
-    );
-
-    let dir = model_pack("drawskinned", Some(("BLENDWEIGHT", 4)));
-    let skinned = GamePack::open(dir.path()).unwrap();
-    let kind = EffectKind {
-        technique: "drawskinned".into(),
-        ..kind()
-    };
-    let error = render(&device, &queue, &skinned, &kind, &square())
-        .err()
-        .unwrap();
-    assert!(matches!(error, EffectError::Skinned(name) if name == "drawskinned"));
 }

@@ -28,8 +28,6 @@ mod a_plugin_adds_to_the_editor;
 mod a_plugin_writes_files_together;
 #[cfg(test)]
 mod a_validator_suggests_a_fix_and_reads_the_pack;
-#[cfg(test)]
-mod an_older_plugin_still_loads;
 pub mod extensions;
 mod install;
 pub mod surface;

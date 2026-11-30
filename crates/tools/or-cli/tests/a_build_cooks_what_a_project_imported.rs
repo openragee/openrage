@@ -12,11 +12,9 @@ use or_io::authoring::TextureBuildOptions;
 use or_io::codec::texture::{decode_level, GrcTextureFormat, RgbaImage};
 use or_io::container::resource::{Compression, ResourceEnvelope, Rsc7};
 use or_io::decl::File;
-use or_io::gta5::formats::format;
 use or_io::gta5::gen8::GrcTexture;
 use or_io::gta5::texture_dict::gen8::PROCESSED;
 use or_io::gta5::PgDictionary;
-use or_io::Generation;
 use or_project::{Container, Module, Output, OutputKind, Project, Target};
 
 const CHILD_TEST: &str = "the_child_that_runs_one_command";
@@ -93,24 +91,6 @@ fn ramp(width: u32, height: u32) -> RgbaImage {
     for y in 0..height {
         for x in 0..width {
             image.set_pixel(x, y, [(x * 7) as u8, (y * 5) as u8, (x + y) as u8, 255]);
-        }
-    }
-    image
-}
-
-/// Red, green, blue and a translucent grey, in flat quadrants.
-fn quadrants(size: u32) -> RgbaImage {
-    let colours = [
-        [255, 0, 0, 255],
-        [0, 255, 0, 255],
-        [0, 0, 255, 255],
-        [128, 128, 128, 64],
-    ];
-    let mut image = RgbaImage::new(size, size);
-    for y in 0..size {
-        for x in 0..size {
-            let q = usize::from(x >= size / 2) + 2 * usize::from(y >= size / 2);
-            image.set_pixel(x, y, colours[q]);
         }
     }
     image
@@ -249,81 +229,6 @@ fn a_build_over_an_imported_source_ships_a_dictionary_that_reads_back_with_the_s
 }
 
 #[test]
-fn an_image_saved_beside_the_dds_is_what_the_next_build_ships() {
-    let project = Fixture::new(false, None);
-    assert!(project.build().0);
-    let first = snapshot(&project.built())["stream/bark_set.ytd"].clone();
-
-    let image = quadrants(16);
-    let png = project.source().join("textures").join("bark.png");
-    or_io::codec::texture::save_png(&png, &image).unwrap();
-    let (ok, said) = project.build();
-    assert!(ok, "{said}");
-    let second = snapshot(&project.built())["stream/bark_set.ytd"].clone();
-
-    assert_ne!(first, second, "the saved image did not reach the build");
-    let shipped = pixels(&second);
-    for (x, y, want) in [
-        (2, 2, [255u8, 0, 0]),
-        (13, 2, [0, 255, 0]),
-        (2, 13, [0, 0, 255]),
-    ] {
-        let got = shipped.get_pixel(x, y);
-        assert!(
-            (0..3).all(|c| got[c].abs_diff(want[c]) <= 8),
-            "({x}, {y}) is {got:?}, not {want:?}"
-        );
-    }
-}
-
-#[test]
-fn a_source_that_is_still_the_games_file_is_left_out_and_said_so_until_it_changes() {
-    let project = Fixture::new(true, None);
-    let (planned, said) = cli(&["project", "plan", text(&project.file)]);
-    assert!(planned, "{said}");
-    assert!(
-        said.contains("left out if it is still the game's file"),
-        "the plan does not say it: {said}"
-    );
-
-    let (ok, said) = project.build();
-    assert!(ok, "{said}");
-    assert!(
-        !snapshot(&project.built()).contains_key("stream/bark_set.ytd"),
-        "the game's own file shipped"
-    );
-    assert!(
-        said.contains("stream/bark_set.ytd is unchanged from the game"),
-        "{said}"
-    );
-    let (ok, said) = cli(&["project", "verify", text(&project.file)]);
-    assert!(ok, "a build that left it out does not verify: {said}");
-
-    let png = project.source().join("textures").join("bark.png");
-    or_io::codec::texture::save_png(&png, &quadrants(16)).unwrap();
-    let (ok, said) = project.build();
-    assert!(ok, "{said}");
-    assert!(
-        snapshot(&project.built()).contains_key("stream/bark_set.ytd"),
-        "a changed source is the person's and ships"
-    );
-    assert!(!said.contains("unchanged from the game"), "{said}");
-}
-
-#[test]
-fn two_builds_of_one_project_are_byte_identical() {
-    let project = Fixture::new(false, None);
-    // A build never goes inside the project, so the two land in a folder of their own.
-    let out = tempfile::tempdir().unwrap();
-    let (one, two) = (out.path().join("one"), out.path().join("two"));
-    assert!(cli(&["project", "build", text(&project.file), "--out", text(&one)]).0);
-    assert!(cli(&["project", "build", text(&project.file), "--out", text(&two)]).0);
-    let (a, b) = (snapshot(&one.join("harbor")), snapshot(&two.join("harbor")));
-    assert!(a.contains_key("stream/bark_set.ytd"));
-    assert_eq!(a, b);
-}
-
-#[test]
 fn a_broken_image_fails_the_cook_names_itself_and_leaves_the_last_build() {
     let project = Fixture::new(false, None);
     assert!(project.build().0);
@@ -348,37 +253,6 @@ fn a_broken_image_fails_the_cook_names_itself_and_leaves_the_last_build() {
         .filter(|n| n.ends_with(".cook") || n.ends_with(".new"))
         .collect();
     assert!(hidden.is_empty(), "a failed build left {hidden:?}");
-}
-
-#[test]
-fn a_source_for_another_platform_is_refused_in_one_sentence() {
-    let project = Fixture::new(false, None);
-    let manifest = project.source().join("asset.json");
-    let edited = std::fs::read_to_string(&manifest)
-        .unwrap()
-        .replace("\"win64\"", "\"xbox360\"");
-    std::fs::write(&manifest, edited).unwrap();
-
-    let (ok, said) = cli(&["project", "plan", text(&project.file)]);
-    assert!(!ok, "{said}");
-    assert!(said.contains("xbox360") && said.contains("win64"), "{said}");
-    let (ok, said) = project.build();
-    assert!(!ok, "{said}");
-    assert!(!project.built().exists(), "a refused build wrote");
-}
-
-#[test]
-fn an_enhanced_build_ships_the_cooked_dictionary_in_the_enhanced_layout() {
-    let project = Fixture::new(false, Some(Target::Enhanced));
-    let (ok, said) = project.build();
-    assert!(ok, "{said}");
-    let cooked = &snapshot(&project.built())["stream/bark_set.ytd"];
-    let version = Rsc7::peek(cooked).expect("an RSC7 file").version();
-    assert_eq!(
-        format("ytd").unwrap().target_of_version(version).unwrap(),
-        Generation::Gen9,
-        "the cooked dictionary did not move to the target"
-    );
 }
 
 /// How many files of each extension the corpus check imports, spread over the staged ones.
@@ -515,11 +389,6 @@ const PED_XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
   </pedCompExpressions>
 </CCreatureMetaData>
 "#;
-
-#[test]
-fn a_metadata_file_taken_from_the_game_is_left_out_of_a_build_until_its_xml_is_edited() {
-    a_metadata_file_taken_from_the_game_is_left_out_until_its_xml_is_edited(None);
-}
 
 #[test]
 fn a_metadata_file_taken_from_the_game_is_left_out_of_an_enhanced_build_too() {

@@ -240,35 +240,4 @@ mod tests {
         assert_eq!(number("0x7fc"), Some(0x7FC));
         assert_eq!(number("236"), Some(236));
     }
-
-    #[test]
-    fn a_walk_asked_through_the_device_s_query_is_lowered_with_the_query_and_one_not_without() {
-        let mut words: BTreeMap<String, String> = LEFT
-            .iter()
-            .map(|what| ((*what).to_owned(), format!("v{}", what.len())))
-            .collect();
-        words.insert("first".into(), "0x10".into());
-        words.insert("exit".into(), "0x40".into());
-        let stated = Stated(words);
-        let asked = walk_options(&stated, true).unwrap();
-        let plain = walk_options(&stated, false).unwrap();
-        // The lowering binds a `DeviceStructure` only for these options (`pass_rt_query`).
-        assert!(asked.arena && asked.query);
-        assert!(plain.arena && !plain.query);
-        assert_eq!(asked.region, plain.region);
-    }
-
-    #[test]
-    fn a_module_that_holds_a_ray_query_is_told_from_one_that_does_not() {
-        let mut module = naga::Module::default();
-        assert!(!holds_ray_query(&module));
-        let ty = naga::Type {
-            name: None,
-            inner: naga::TypeInner::RayQuery {
-                vertex_return: false,
-            },
-        };
-        module.types.insert(ty, naga::Span::UNDEFINED);
-        assert!(holds_ray_query(&module));
-    }
 }

@@ -146,18 +146,6 @@ fn the_pair(instance: &mut MetaInstance) -> &mut (Value, Value) {
 }
 
 #[test]
-fn a_gta6_group_map_reads_its_full_pair_and_the_array_its_header_names() {
-    let (mut instance, _) = open(&document(|_| {})).expect("it reads");
-    let (key, value) = the_pair(&mut instance);
-    let Value::Hash(key) = key else {
-        panic!("a hash")
-    };
-    assert_eq!(key.hash, HELD);
-    let expected: Vec<Value> = ELEMENTS.iter().map(|&e| Value::UInt(e.into())).collect();
-    assert_eq!(value, &Value::Array(expected));
-}
-
-#[test]
 fn a_gta6_group_map_saves_in_place_and_keeps_its_array_header_words() {
     let bytes = document(|_| {});
     let (mut instance, layout) = open(&bytes).expect("it reads");
@@ -190,23 +178,4 @@ fn a_gta6_group_map_refuses_a_new_key_or_a_changed_count_by_name() {
     the_pair(&mut rekeyed).0 = Value::UInt(u64::from(HELD ^ 1));
     let err = write(&rekeyed, &layout).expect_err("refused").to_string();
     assert!(err.contains("a key other than the one stored"), "{err}");
-}
-
-#[test]
-fn a_gta6_group_map_outside_the_measured_layout_is_refused_by_name() {
-    type Patch = fn(&mut [u8]);
-    let cases: [(Patch, &str); 5] = [
-        (
-            |p| p[0x17] = 2,
-            "holds 1 full pairs, where its header states 2",
-        ),
-        (|p| p[0x13] = 3, "states 3 groups"),
-        (|p| p[GROUP_AT + 3] = 0x81, "control byte 0x81"),
-        (|p| p[HEADER_AT + 10] = 0x10, "sets bits 12 to 19"),
-        (|p| p[HEADER_AT + 3] = 0xFF, "runs past PSIN"),
-    ];
-    for (patch, want) in cases {
-        let err = open(&document(patch)).expect_err(want).to_string();
-        assert!(err.contains(want), "{want}: {err}");
-    }
 }

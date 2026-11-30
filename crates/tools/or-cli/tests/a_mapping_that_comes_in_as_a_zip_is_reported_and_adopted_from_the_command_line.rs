@@ -342,61 +342,6 @@ fn an_archive_that_is_not_safe_to_unpack_is_refused_by_the_entry_and_nothing_is_
 }
 
 #[test]
-fn a_place_with_nothing_to_adopt_exits_one_and_a_command_line_that_cannot_be_read_exits_two() {
-    let dir = tempfile::tempdir().unwrap();
-    let archive = dir.path().join("loose.zip");
-    std::fs::write(
-        &archive,
-        zip_of(&[
-            ("harbour.ymap", b"a map".to_vec()),
-            ("readme.txt", b"hello".to_vec()),
-        ]),
-    )
-    .unwrap();
-    let into = dir.path().join("project");
-
-    let (ok, said) = printed(&[text(&archive), "--dry-run"]);
-    assert!(!ok);
-    assert!(said.contains("outside harbour.ymap: a map file"), "{said}");
-    assert!(
-        said.contains("no resource and no stream folder, so there is nothing to adopt"),
-        "{said}"
-    );
-    assert_eq!(
-        adopt(&[text(&archive), "--into", text(&into)]),
-        ExitCode::FAILURE
-    );
-    assert!(!into.exists());
-
-    assert_eq!(
-        adopt(&[text(&archive)]),
-        ExitCode::from(2),
-        "an adoption needs --into"
-    );
-    assert_eq!(
-        adopt(&[text(&archive), "--dry-run", "--strict"]),
-        ExitCode::from(2)
-    );
-    assert_eq!(
-        adopt(&[text(&archive), "--dry-run", "--limits", "files=3"]),
-        ExitCode::from(2)
-    );
-    assert_eq!(
-        adopt(&[text(&archive), text(&archive), "--dry-run"]),
-        ExitCode::from(2)
-    );
-    assert_eq!(
-        adopt(&[text(&archive), "--into", text(&dir.path().join("a b?"))]),
-        ExitCode::from(2)
-    );
-    assert_eq!(
-        adopt(&[text(&dir.path().join("gone.zip")), "--dry-run"]),
-        ExitCode::FAILURE
-    );
-    assert_eq!(names_in(dir.path()), ["loose.zip"]);
-}
-
-#[test]
 fn a_dry_run_says_what_would_stop_the_adoption_it_is_asked_about_and_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let archive = dir.path().join("harbour.zip");

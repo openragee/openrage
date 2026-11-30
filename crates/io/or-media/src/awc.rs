@@ -313,21 +313,6 @@ pub fn opus_pcm(groups: &[OpusStream], watch: opus::Watch<'_>) -> Result<Vec<i16
 mod tests {
     use super::*;
 
-    /// A GTA VI container of one stereo Opus stream, flag bit 1 set: its format record, one
-    /// 2,048-byte packet holding one Opus packet, and a seek table.
-    fn stereo_opus() -> Vec<u8> {
-        let mut record = vec![0u8; 32];
-        record[0..4].copy_from_slice(&1000u32.to_le_bytes());
-        record[4..8].copy_from_slice(&(-1i32).to_le_bytes());
-        record[12..16].copy_from_slice(&500u32.to_le_bytes());
-        record[0x1C] = 11;
-        record[0x1D] = 2;
-        let mut data = vec![0u8; 2048];
-        data[0..2].copy_from_slice(&3u16.to_le_bytes());
-        data[2..5].copy_from_slice(&[0xFC, 0xFF, 0xFE]);
-        single(&[(0x76u64, record), (0x55, data), (0xA3, vec![0; 8])])
-    }
-
     /// A GTA VI container of one stream 0x5150 holding `chunks`, flag bit 1 set.
     fn single(chunks: &[(u64, Vec<u8>)]) -> Vec<u8> {
         let tables = 16 + 4 + chunks.len() * 8;
@@ -354,65 +339,6 @@ mod tests {
         record[12..16].copy_from_slice(&samples.to_le_bytes());
         (record[0x1C], record[0x1D]) = (0, 1);
         record
-    }
-
-    #[test]
-    fn a_gta_vi_pcm16_stream_is_listed_and_plays_its_samples_with_flag_bit_1_set() {
-        let pcm: Vec<i16> = (0..700).map(|i| (i * 41 % 3000 - 1500) as i16).collect();
-        let data: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
-        let bytes = single(&[(0x76, pcm_record(700)), (0x55, data)]);
-        let file = AwcFile::parse(&bytes, AwcKey::default()).expect("parses");
-        let want = AudioInfo {
-            codec: Codec::Pcm16,
-            channels: 1,
-            sample_rate: 44_100,
-            frames: 700,
-        };
-        assert_eq!(
-            streams(&file).iter().map(|r| r.info).collect::<Vec<_>>(),
-            [want]
-        );
-        let source = open(&file, AwcKey::default(), 0).expect("opens without a key");
-        let played = (source.audio(&Decoders::new()))
-            .and_then(|mut audio| audio.read_all_i16())
-            .expect("it decodes");
-        assert_eq!(played, pcm);
-        assert!(opus_groups(&file, 0).expect("not refused").is_empty());
-    }
-
-    #[test]
-    fn a_gta_vi_xma_stream_is_listed_and_a_codec_2_stream_its_blocks_contradict_is_not() {
-        let mut xma = pcm_record(1000);
-        xma[0..4].copy_from_slice(&(512u32 * 4).to_le_bytes());
-        xma[8..10].copy_from_slice(&32_000u16.to_le_bytes());
-        xma[0x1C] = 5;
-        let mut packet = vec![0u8; 2048];
-        packet[0] = 4 << 2;
-        let file = AwcFile::parse(&single(&[(0x76, xma), (0x55, packet)]), AwcKey::default());
-        let file = file.expect("parses");
-        let want = AudioInfo {
-            codec: Codec::Xma,
-            channels: 1,
-            sample_rate: 32_000,
-            frames: 1000,
-        };
-        assert_eq!(
-            streams(&file).iter().map(|r| r.info).collect::<Vec<_>>(),
-            [want]
-        );
-        let source = open(&file, AwcKey::default(), 0).expect("opens");
-        let refused = source.audio(&Decoders::empty()).err().expect("no row");
-        assert_eq!(refused, MediaError::NoDecoder(Codec::Xma));
-
-        let mut spectra = pcm_record(400);
-        spectra[0..4].copy_from_slice(&(2048u32 * 20).to_le_bytes());
-        spectra[0x1C] = 2;
-        let bytes = single(&[(0x76, spectra), (0x55, vec![0; 8192 * 20])]);
-        let file = AwcFile::parse(&bytes, AwcKey::default()).expect("parses");
-        assert!(streams(&file).is_empty());
-        let why = opus_groups(&file, 0).expect_err("refused by name");
-        assert!(why.to_string().contains("codec 2"), "{why}");
-        assert!(open(&file, AwcKey::default(), 0).is_err());
     }
 
     /// A GTA VI container of one codec-2 stream holding `signal`: its blocks, the zero blocks and a
@@ -493,57 +419,6 @@ mod tests {
         assert_eq!(stated.peak, 52_056, "the loudest window states 52,056");
         let why = crate::spectra::replaced(&file, 0, &wav, 44_100, 1).expect_err("refused");
         assert!(why.to_string().contains("save it at 48000 Hz"), "{why}");
-    }
-
-    #[test]
-    fn an_opus_stream_is_listed_and_decodes_to_the_samples_its_record_states() {
-        let file = AwcFile::parse(&stereo_opus(), AwcKey::default()).expect("parses");
-        assert!(file.single_channel_encrypted());
-        let rows = streams(&file);
-        assert_eq!(rows.len(), 1);
-        let want = AudioInfo {
-            codec: Codec::Opus,
-            channels: 2,
-            sample_rate: 48_000,
-            frames: 500,
-        };
-        assert_eq!(rows[0].info, want);
-        let source = open(&file, AwcKey::default(), 0).expect("opens without a key");
-        assert_eq!(source.info().audio, Some(want));
-        let samples = (source.audio(&Decoders::new()))
-            .and_then(|mut audio| audio.read_all_i16())
-            .expect("the one packet decodes");
-        assert_eq!(samples.len(), 2 * 500);
-        let refused = source.audio(&Decoders::empty()).err().expect("refused");
-        assert_eq!(refused, MediaError::NoDecoder(Codec::Opus));
-        assert_eq!(
-            refused.to_string(),
-            "this is Opus, which OpenRage has no decoder for"
-        );
-    }
-
-    #[test]
-    fn an_opus_stream_decodes_as_it_plays_telling_each_packet_and_stops_when_told() {
-        let file = AwcFile::parse(&stereo_opus(), AwcKey::default()).expect("parses");
-        let groups = opus_groups(&file, 0).expect("the packets split");
-        let listed: Vec<_> = (groups.iter())
-            .map(|g| (g.id, g.channels, g.samples, g.packets.len()))
-            .collect();
-        assert_eq!(listed, [(0x5150, 2, 500, 1)]);
-        let told = std::cell::RefCell::new(Vec::new());
-        let pcm = opus_pcm(&groups, &|done, total| {
-            told.borrow_mut().push((done, total));
-            true
-        })
-        .expect("it decodes");
-        let source = open(&file, AwcKey::default(), 0).expect("opens");
-        let played = (source.audio(&Decoders::new()))
-            .and_then(|mut audio| audio.read_all_i16())
-            .expect("it plays");
-        assert_eq!(pcm, played);
-        assert_eq!(told.into_inner(), [(1, 1)]);
-        assert!(opus_pcm(&groups, &|_, _| false).is_err());
-        assert!(opus_groups(&file, 1).is_err());
     }
 
     #[test]

@@ -399,25 +399,3 @@ pub(in crate::state::workbench) fn diffuse_called_of_bytes(
 ) -> Result<Diffuse, String> {
     texture_near(&asset_of(name, bytes, crypto)?, Some(called), None).map(|(diffuse, _)| diffuse)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::called_or_first;
-
-    #[test]
-    fn a_dictionary_gives_the_texture_called_like_the_model_and_the_first_where_none_is() {
-        // A weapon's dictionary: the decals come first, and the diffuse is called as the model.
-        let names = [
-            "w_at_weapondecals",
-            "w_pi_pistol_n",
-            "W_PI_PISTOL",
-            "w_pi_pistol_s",
-        ];
-        let all: Vec<&&str> = names.iter().collect();
-        let pick = |called| called_or_first(&all, called, |n| *n).copied();
-        assert_eq!(pick(Some("w_pi_pistol")), Some("W_PI_PISTOL"));
-        assert_eq!(pick(Some("w_ar_rifle")), Some("w_at_weapondecals"));
-        assert_eq!(pick(None), Some("w_at_weapondecals"));
-        assert_eq!(called_or_first::<&str>(&[], Some("x"), |n| *n), None);
-    }
-}

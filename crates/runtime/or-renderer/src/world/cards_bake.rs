@@ -328,12 +328,6 @@ impl Bake {
         &self.view
     }
 
-    /// The atlas itself, for a test to read.
-    #[cfg(test)]
-    pub(super) fn texture(&self) -> &wgpu::Texture {
-        &self.texture
-    }
-
     /// Make the atlas hold at least `layers`, keeping what it holds: twice as many as before where that is more, and never more than the device makes.
     fn grow(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, layers: u32) {
         let have = self.texture.depth_or_array_layers();

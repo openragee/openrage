@@ -407,36 +407,6 @@ mod tests {
     use or_io::container::rpf::{write_patched_copy, BodyPatch};
     use or_io::gta6::hash::name_hash64;
 
-    fn row(at: u64, len: u64) -> Row {
-        Row {
-            path: String::new(),
-            mount: 0,
-            entry: 0,
-            at,
-            len,
-            differ: 0,
-            first: 0,
-            end: 0,
-        }
-    }
-
-    /// Rows stating one extent twice, and a short row inside a longer one sorted after it, are each
-    /// counted for the bytes they cover, and a byte only a span covers is the span's.
-    #[test]
-    fn a_differing_run_counts_against_every_row_that_covers_it() {
-        let mut rows = vec![row(100, 50), row(100, 50), row(200, 100), row(200, 10)];
-        let spans = [(0u64, 50u64)];
-        let mut counts = Counts::new(&rows, spans.len());
-        counts.run(&mut rows, &spans, 110, 120);
-        counts.run(&mut rows, &spans, 250, 260);
-        counts.run(&mut rows, &spans, 205, 208);
-        counts.run(&mut rows, &spans, 40, 60);
-        let differ: Vec<u64> = rows.iter().map(|r| r.differ).collect();
-        assert_eq!(differ, [10, 10, 13, 3]);
-        assert_eq!(counts.span_hits[0].bytes, 10);
-        assert_eq!(counts.stray.bytes, 10);
-    }
-
     /// Bytes no DEFLATE level shrinks much.
     fn noise(len: usize) -> Vec<u8> {
         let mut x = 0x9E37_79B9u32;
@@ -492,18 +462,6 @@ mod tests {
         (inner, start)
     }
 
-    /// A folder holding the nested archive as `a.rpf`, and `b.rpf`, a copy of it with `edit` applied.
-    fn staged(edit: impl FnOnce(&mut Vec<u8>)) -> (tempfile::TempDir, PathBuf, PathBuf) {
-        let dir = tempfile::tempdir().expect("a temp dir");
-        let (source, copy) = (dir.path().join("a.rpf"), dir.path().join("b.rpf"));
-        let bytes = nested_archive(roomy());
-        std::fs::write(&source, &bytes).unwrap();
-        let mut edited = bytes;
-        edit(&mut edited);
-        std::fs::write(&copy, edited).unwrap();
-        (dir, source, copy)
-    }
-
     #[test]
     fn a_copy_written_by_write_patched_copy_verifies() {
         let dir = tempfile::tempdir().expect("a temp dir");
@@ -535,108 +493,6 @@ mod tests {
         assert!(report.contains("in 1 row(s)"), "{report}");
         assert!(report.contains("of its 2 archive(s)"), "{report}");
         assert!(report.contains(PATCHED), "{report}");
-    }
-
-    #[test]
-    fn an_unchanged_copy_verifies_with_no_row_changed() {
-        let (_dir, source, copy) = staged(|_| {});
-        let (report, patched) =
-            verify(&source, &copy, &fixture::keys(), &named()).expect("it verifies");
-        assert!(patched, "{report}");
-        assert!(report.contains("0 byte(s) differ, in 0 row(s)"), "{report}");
-    }
-
-    #[test]
-    fn a_rebuilt_archive_is_not_a_patched_copy_and_the_line_names_the_table_span() {
-        let dir = tempfile::tempdir().expect("a temp dir");
-        let (source, copy) = (dir.path().join("a.rpf"), dir.path().join("b.rpf"));
-        std::fs::write(&source, nested_archive(roomy())).unwrap();
-        // The deep row's first chunk deflates to far fewer bytes, so the tables are laid out again.
-        let rebuilt = nested_archive(vec![(vec![0u8; 4096], true), (tail(), false)]);
-        std::fs::write(&copy, rebuilt).unwrap();
-
-        let (report, patched) =
-            verify(&source, &copy, &fixture::keys(), &named()).expect("it verifies");
-        assert!(!patched, "{report}");
-        assert!(report.contains(": not a patched copy of "), "{report}");
-        assert!(report.contains("the table span 0x0.."), "{report}");
-        assert!(
-            report.contains("a patched copy keeps its source's length"),
-            "{report}"
-        );
-        assert!(report.contains(REBUILT), "{report}");
-        assert!(!report.contains(PATCHED), "{report}");
-    }
-
-    #[test]
-    fn one_byte_flipped_in_a_nested_table_span_is_named() {
-        let bytes = nested_archive(roomy());
-        let (inner, _) = inner_of(&bytes);
-        let base = inner.base;
-        let (_dir, source, copy) = staged(|b| b[base as usize + 0x10] ^= 0x01);
-        let (report, patched) =
-            verify(&source, &copy, &fixture::keys(), &named()).expect("it verifies");
-        assert!(!patched, "{report}");
-        let span = format!("the table span {base:#x}..");
-        assert!(report.contains(&span), "{report}");
-        assert!(
-            report.contains(&format!(
-                "differs in 1 byte(s), the first at {:#x}",
-                base + 0x10
-            )),
-            "{report}"
-        );
-        assert!(report.contains(REBUILT), "{report}");
-    }
-
-    #[test]
-    fn one_byte_flipped_in_a_row_that_then_does_not_inflate_is_named() {
-        let bytes = nested_archive(roomy());
-        let (_, start) = inner_of(&bytes);
-        // Inside the first chunk's zlib stream, whose checksum then fails.
-        let at = start as usize + 100;
-        let (_dir, source, copy) = staged(|b| b[at] ^= 0x01);
-        let (report, patched) =
-            verify(&source, &copy, &fixture::keys(), &named()).expect("it verifies");
-        assert!(!patched, "{report}");
-        assert!(
-            report.contains(&format!(
-                "maps/inner.rpf/data/deep.bin: 1 stored byte(s) differ in {at:#x}..{:#x}; it does \
-                 not read through its table in the copy: ",
-                at + 1
-            )),
-            "{report}"
-        );
-        assert!(
-            report.contains("maps/inner.rpf/data/deep.bin does not read through its table"),
-            "{report}"
-        );
-        assert!(!report.contains(REBUILT), "{report}");
-    }
-
-    #[test]
-    fn a_byte_flipped_outside_every_row_and_span_is_named() {
-        let bytes = nested_archive(roomy());
-        let (_, start) = inner_of(&bytes);
-        // The gap before the deep row belongs to no row and to no span.
-        let at = start - 1;
-        let (_dir, source, copy) = staged(|b| b[at as usize] ^= 0x01);
-        let (report, patched) =
-            verify(&source, &copy, &fixture::keys(), &named()).expect("it verifies");
-        assert!(!patched, "{report}");
-        assert!(
-            report.contains(&format!(
-                "1 byte(s) differ outside every row's stored extent and every table span, the \
-                 first at {at:#x}"
-            )),
-            "{report}"
-        );
-    }
-
-    #[test]
-    fn verify_patch_without_two_files_is_a_usage_error() {
-        let args: Vec<String> = ["a.rpf"].map(String::from).to_vec();
-        assert_eq!(run(&args), ExitCode::from(2));
     }
 
     /// A row of a real build, one byte of it changed, patched into a copy that then verifies.

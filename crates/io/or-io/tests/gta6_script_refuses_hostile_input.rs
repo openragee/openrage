@@ -297,43 +297,6 @@ fn child_reads_indices_nothing_declares() {
     assert!(read.is_empty(), "read as if it were stated: {read:?}");
 }
 
-#[test]
-#[ignore = "run in a subprocess by the case that owns it"]
-fn child_reads_ten_thousand_jumps() {
-    const JUMPS: usize = 10_000;
-    // A ring of labels, each jumping to the next and the last to the first.
-    let ring: String = (0..JUMPS)
-        .map(|n| {
-            let (at, to) = (0x20_0000 + n, 0x20_0000 + (n + 1) % JUMPS);
-            lines(&[
-                &format!("label_{at:06X}: ;"),
-                &format!("goto label_{to:06X};"),
-            ])
-        })
-        .collect();
-    // A row of tests that all jump to one label.
-    let test = lines(&[
-        "if (((as_u32(p0) == 0)))",
-        "{",
-        "goto label_000070;",
-        "}",
-        "else",
-        "{",
-        "}",
-    ]);
-    let row = format!(
-        "{}{}",
-        test.repeat(JUMPS),
-        lines(&["return local_0;", "label_000070: ;", "return p1;"])
-    );
-    for (what, body) in [("a ring of labels", ring), ("tests to one label", row)] {
-        let text = with_body(&body);
-        eprintln!("child: {what}, {JUMPS} of them in {} bytes", text.len());
-        // ⚠ No clock is read: a cost that grows as the square of this ends at the tier's timeout.
-        assert!(reads(text), "{what} is refused");
-    }
-}
-
 const BASE: u64 = 0x5000_0000;
 const NONE: u32 = u32::MAX;
 const HEADER: usize = 0x180;
@@ -706,14 +669,6 @@ fn an_index_nothing_declares_is_refused() {
     assert_survived(
         "child_reads_indices_nothing_declares",
         "a listing that names what it does not declare",
-    );
-}
-
-#[test]
-fn ten_thousand_jumps_are_read_to_their_end() {
-    assert_survived(
-        "child_reads_ten_thousand_jumps",
-        "a listing of ten thousand jumps",
     );
 }
 

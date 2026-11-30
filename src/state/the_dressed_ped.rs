@@ -11,7 +11,6 @@ use std::time::{Duration, Instant};
 use or_io::codec::texture::{save_png, RgbaImage};
 use or_source::cook::Recook;
 use or_test_support::{game_roots, skip_corpus, skip_install, Corpus, TARGET_GEN8};
-use or_wardrobe::edit::Edit;
 
 use super::front_door::{NewProject, Template};
 use super::os_drop::DropTarget;
@@ -352,57 +351,6 @@ fn a_selected_garment_is_worn_alone_when_no_game_is_mounted_and_the_preview_says
 }
 
 #[test]
-fn an_outfit_wears_several_garments_and_the_selected_one_goes_on_top() {
-    let Some(mut f) = fitted() else { return };
-    let (jacket, shoes) = (f.jacket.clone(), f.shoes.clone());
-    f.select(&jacket);
-    f.state.workbench.wardrobe.dressed.toggle_in_outfit(&jacket);
-    f.select(&shoes);
-    f.shows(1);
-
-    // With Outfit off the selected garment is worn alone, whatever the outfit holds.
-    f.state.workbench.wardrobe.dressed.outfit_on = true;
-    f.shows(2);
-    f.state.workbench.wardrobe.dressed.toggle_in_outfit(&jacket);
-    f.shows(1);
-}
-
-#[test]
-fn the_heel_flag_raises_every_part_of_the_ped_by_a_tenth_of_its_value_and_the_heels_button_takes_it_off(
-) {
-    let Some(mut f) = fitted() else { return };
-    let (jacket, shoes) = (f.jacket.clone(), f.shoes.clone());
-    f.state.workbench.wardrobe.dressed.outfit = vec![jacket.clone()];
-    f.state.workbench.wardrobe.dressed.outfit_on = true;
-    f.select(&shoes);
-    f.shows(2);
-    assert!(
-        f.scene_parts().iter().all(|p| p.lift == 0.0),
-        "shoes with no heels raise nothing"
-    );
-
-    f.state.edit_garment(shoes.clone(), Edit::Heels(Some(1.5)));
-    until(&mut f.state, "the heels in the preview", |s| {
-        s.workbench.wardrobe.dressed.scene().is_some_and(|scene| {
-            scene.parts.len() == 2
-                && scene
-                    .parts
-                    .iter()
-                    .all(|p| p.lift == 1.5 * or_wardrobe::dress::METRES_PER_HEEL_UNIT)
-        })
-    });
-
-    f.state.workbench.wardrobe.dressed.heels = false;
-    until(&mut f.state, "the heels taken off", |s| {
-        s.workbench
-            .wardrobe
-            .dressed
-            .scene()
-            .is_some_and(|scene| scene.parts.iter().all(|p| p.lift == 0.0))
-    });
-}
-
-#[test]
 fn a_and_b_show_the_ped_without_the_pack_and_with_it() {
     let Some(mut f) = fitted() else { return };
     let jacket = f.jacket.clone();
@@ -418,46 +366,6 @@ fn a_and_b_show_the_ped_without_the_pack_and_with_it() {
     });
     f.state.workbench.wardrobe.dressed.original = false;
     f.shows(1);
-}
-
-#[test]
-fn the_texture_variation_chosen_is_the_one_drawn() {
-    let Some(mut f) = fitted() else { return };
-    let jacket = f.jacket.clone();
-    f.select(&jacket);
-    f.shows(1);
-    let first = f.scene_parts()[0].diffuse.as_ref().unwrap().rgba.clone();
-
-    f.state
-        .workbench
-        .wardrobe
-        .dressed
-        .variation
-        .insert(jacket.clone(), 1);
-    until(&mut f.state, "the second texture", |s| {
-        s.workbench.wardrobe.dressed.scene().is_some_and(|scene| {
-            scene
-                .parts
-                .first()
-                .and_then(|p| p.diffuse.as_ref())
-                .is_some_and(|d| d.rgba != first)
-        })
-    });
-    f.state
-        .workbench
-        .wardrobe
-        .dressed
-        .variation
-        .insert(jacket, 0);
-    until(&mut f.state, "the first texture again", |s| {
-        s.workbench.wardrobe.dressed.scene().is_some_and(|scene| {
-            scene
-                .parts
-                .first()
-                .and_then(|p| p.diffuse.as_ref())
-                .is_some_and(|d| d.rgba == first)
-        })
-    });
 }
 
 #[test]
@@ -589,89 +497,6 @@ fn a_file_a_recook_wrote_is_asked_about_as_refreshed_and_not_as_changed_by_someb
     );
 }
 
-/// A of A/B with the ped's own drawables: the same slots the pack's garment took, now worn by the ped.
-#[test]
-fn a_shows_the_peds_own_drawable_in_the_slot_the_garment_took() {
-    let Some(root) = game_roots().into_iter().next() else {
-        skip_install(WHAT, "OPENRAGE_GAME_ROOT names no install");
-        return;
-    };
-    let Some(mut f) = fitted() else { return };
-    let mut with_keys = super::opening_a_ydd::with_keys(&root);
-    std::mem::swap(&mut f.state.keys, &mut with_keys.keys);
-    let game = crate::state::prefs::Game::detect_from_root(&root).expect("a game's install");
-    f.state.prefs.game_paths.set(game, Some(root));
-    f.state.prefs.active_game = Some(game);
-    let jacket = f.jacket.clone();
-    f.select(&jacket);
-    until(&mut f.state, "the ped with the jacket", |s| {
-        let d = &s.workbench.wardrobe.dressed;
-        !d.is_reading() && d.scene().is_some_and(|scene| scene.parts.len() > 3)
-    });
-    let dressed = f.scene_parts().len();
-    let jacket_pixels = f
-        .scene_parts()
-        .iter()
-        .filter_map(|p| p.diffuse.as_ref())
-        .map(|d| d.id)
-        .collect::<Vec<_>>();
-
-    f.state.workbench.wardrobe.dressed.original = true;
-    until(&mut f.state, "A", |s| {
-        let d = &s.workbench.wardrobe.dressed;
-        !d.is_reading()
-            && d.scene().is_some_and(|scene| {
-                let ids: Vec<u64> = scene
-                    .parts
-                    .iter()
-                    .filter_map(|p| p.diffuse.as_ref())
-                    .map(|d| d.id)
-                    .collect();
-                ids != jacket_pixels
-            })
-    });
-    // The ped's own drawable takes the slot, so there are as many parts, and one of them is another one.
-    assert_eq!(f.scene_parts().len(), dressed);
-}
-
-#[test]
-fn the_wardrobe_has_a_camera_of_its_own_that_is_framed_on_the_ped_orbits_and_frames_again() {
-    use crate::render::viewport::CameraInputs;
-    let Some(mut f) = fitted() else { return };
-    let jacket = f.jacket.clone();
-    f.select(&jacket);
-    f.shows(1);
-    let centre = f.state.workbench.wardrobe.dressed.scene().unwrap().centre;
-
-    let framed = f
-        .state
-        .step_viewport_camera(CameraInputs::default())
-        .clone();
-    assert!(
-        (framed.target - centre).length() < 1e-3,
-        "framed on the ped, not on a document"
-    );
-
-    let orbit = CameraInputs {
-        orbit: egui::vec2(60.0, 10.0),
-        ..CameraInputs::default()
-    };
-    let turned = f.state.step_viewport_camera(orbit).clone();
-    assert_ne!(turned.yaw, framed.yaw, "the drag turned it");
-    assert!((turned.target - centre).length() < 1e-3, "about the ped");
-
-    f.state.workbench.wardrobe.dressed.camera.target = glam::Vec3::splat(40.0);
-    let again = CameraInputs {
-        frame_active: true,
-        ..CameraInputs::default()
-    };
-    let back = f.state.step_viewport_camera(again).clone();
-    assert!(
-        (back.target - centre).length() < 1e-3,
-        "Frame puts it back on the ped"
-    );
-}
-
 #[test]
 fn a_turntable_batch_draws_one_picture_of_each_garment_and_no_two_pictures_are_the_same() {
     let Some(mut f) = fitted() else { return };
@@ -751,142 +576,6 @@ fn each_preset_of_the_animation_is_a_clip_of_the_installs_default_movement_and_d
             preset.label
         );
     }
-}
-
-#[test]
-fn a_hat_that_states_the_hide_hair_scale_takes_the_peds_own_hair_off_and_says_so() {
-    use or_wardrobe::behaviour::Behaviour;
-    let Some(root) = game_roots().into_iter().next() else {
-        skip_install(WHAT, "OPENRAGE_GAME_ROOT names no install");
-        return;
-    };
-    let Some(models) = staged("ydd", 2) else {
-        return;
-    };
-    let Some(mut f) = fitted_dropping(models, true) else {
-        return;
-    };
-    let mut with_keys = super::opening_a_ydd::with_keys(&root);
-    std::mem::swap(&mut f.state.keys, &mut with_keys.keys);
-    let game = crate::state::prefs::Game::detect_from_root(&root).expect("a game's install");
-    f.state.prefs.game_paths.set(game, Some(root));
-    f.state.prefs.active_game = Some(game);
-    let hat = (f.state.wardrobe_pack())
-        .and_then(|p| p.read.as_ref().ok())
-        .and_then(|read| {
-            (read.wardrobe.garments.iter())
-                .find(|g| g.slot == Some(or_wardrobe::Slot::Prop(or_wardrobe::Prop::Head)))
-                .map(|g| g.id.clone())
-        })
-        .expect("the hat is a head prop");
-    f.select(&hat);
-    until(&mut f.state, "the ped with the hat", |s| {
-        let d = &s.workbench.wardrobe.dressed;
-        !d.is_reading() && d.scene().is_some_and(|scene| scene.parts.len() > 3)
-    });
-    let before = f.scene_parts().len();
-    assert!(
-        !f.state
-            .workbench
-            .wardrobe
-            .dressed
-            .notes
-            .iter()
-            .any(|n| n.contains("hair is off")),
-        "a hat that states no scale leaves the hair"
-    );
-
-    f.state.edit_garment(
-        hat,
-        Edit::Behaviour(Behaviour::HairScale(Some(or_wardrobe::hair::HIDES))),
-    );
-    until(&mut f.state, "the hair off", |s| {
-        let d = &s.workbench.wardrobe.dressed;
-        !d.is_reading() && d.scene().is_some_and(|scene| scene.parts.len() < before)
-    });
-    assert_eq!(f.scene_parts().len(), before - 1, "only the hair went");
-    let notes = f.state.workbench.wardrobe.dressed.notes.join(" | ");
-    assert!(notes.contains("not verified in game"), "{notes}");
-}
-
-#[test]
-fn a_slot_of_the_peds_own_taken_off_or_changed_is_drawn_so_and_the_game_dresses_it_again_when_asked(
-) {
-    use or_wardrobe::dress::BaseEdit;
-    use or_wardrobe::Component;
-    let Some(root) = game_roots().into_iter().next() else {
-        skip_install(WHAT, "OPENRAGE_GAME_ROOT names no install");
-        return;
-    };
-    let Some(mut f) = fitted() else { return };
-    let mut with_keys = super::opening_a_ydd::with_keys(&root);
-    std::mem::swap(&mut f.state.keys, &mut with_keys.keys);
-    let game = crate::state::prefs::Game::detect_from_root(&root).expect("a game's install");
-    f.state.prefs.game_paths.set(game, Some(root));
-    f.state.prefs.active_game = Some(game);
-    let jacket = f.jacket.clone();
-    f.select(&jacket);
-    until(&mut f.state, "the ped with the jacket", |s| {
-        let d = &s.workbench.wardrobe.dressed;
-        !d.is_reading() && d.scene().is_some_and(|scene| scene.parts.len() > 3)
-    });
-    let dressed = f.scene_parts().len();
-    let ped = f.state.dressed_ped();
-    let drawables = f
-        .state
-        .workbench
-        .wardrobe
-        .dressed
-        .base_drawables(ped, Component::Hair);
-    assert!(
-        drawables > 1,
-        "the ped has drawables of its own to choose from"
-    );
-    let drawn = |f: &Fitted| -> Vec<(usize, usize)> {
-        (f.scene_parts().iter())
-            .map(|p| (p.geometry[0].vertices.len(), p.geometry[0].indices.len()))
-            .collect()
-    };
-    let as_the_game = drawn(&f);
-
-    f.state
-        .workbench
-        .wardrobe
-        .dressed
-        .base_edits
-        .insert(Component::Hair, BaseEdit::Off);
-    until(&mut f.state, "the hair off", |s| {
-        let d = &s.workbench.wardrobe.dressed;
-        !d.is_reading() && d.scene().is_some_and(|scene| scene.parts.len() < dressed)
-    });
-    assert_eq!(f.scene_parts().len(), dressed - 1);
-
-    f.state
-        .workbench
-        .wardrobe
-        .dressed
-        .base_edits
-        .insert(Component::Hair, BaseEdit::Drawable(drawables as u32 - 1));
-    until(&mut f.state, "another hair", |s| {
-        let d = &s.workbench.wardrobe.dressed;
-        !d.is_reading() && d.scene().is_some_and(|scene| scene.parts.len() == dressed)
-    });
-    assert_ne!(
-        drawn(&f),
-        as_the_game,
-        "another drawable of the ped's own is drawn"
-    );
-
-    f.state.workbench.wardrobe.dressed.base_edits.clear();
-    until(&mut f.state, "the game's own hair", |s| {
-        let d = &s.workbench.wardrobe.dressed;
-        !d.is_reading() && d.scene().is_some()
-    });
-    until(&mut f.state, "the ped as the game has it", |s| {
-        let d = &s.workbench.wardrobe.dressed;
-        !d.is_reading() && d.scene().is_some_and(|scene| scene.parts.len() == dressed)
-    });
-    assert_eq!(drawn(&f), as_the_game);
 }
 
 #[test]

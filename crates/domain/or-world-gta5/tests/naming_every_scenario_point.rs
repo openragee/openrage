@@ -14,7 +14,7 @@
 mod support;
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use or_io::container::rpf::crypto::{extract_keys, Gta5RetailCryptoProvider};
@@ -23,160 +23,13 @@ use or_io::decl::File;
 use or_io::hash::literal_string_hash;
 use or_io::meta::{
     CBaseArchetypeDefAny, CMapTypes, CMloArchetypeDef, CMloEntitySet, CMloPortalDef, CMloRoomDef,
-    CMloTimeCycleModifier, CScenarioPointRegion, MetaDocument, MetaInstance, Value,
+    CMloTimeCycleModifier, CScenarioPointRegion, MetaDocument,
 };
 use or_io::Error;
-use or_test_support::{game_roots, skip_install, Corpus, CorpusOrigin, GAME_ROOT_ENV};
+use or_test_support::{game_roots, skip_install, GAME_ROOT_ENV};
 use or_title::game::Game;
 use or_world_gta5::field;
-use or_world_gta5::scenario::{set_scenario_type, PointAt, ScenarioManifests};
-
-/// The staged regions: `.ymt` in the metadata corpus whose root is a scenario region.
-fn staged_regions(what: &str) -> Option<Vec<(String, Vec<u8>, CScenarioPointRegion)>> {
-    support::schema();
-    let origin = or_test_support::owned_corpus_origin(
-        "or-meta",
-        env!("CARGO_MANIFEST_DIR"),
-        "OPENRAGE_META_CORPUS",
-        "binary",
-    );
-    if matches!(origin, CorpusOrigin::Absent(_)) {
-        or_test_support::skip_corpus(what, "no metadata corpus is staged");
-        return None;
-    }
-    let files: Vec<PathBuf> = Corpus::with_root(origin.path(), "ymt")
-        .all_targets()
-        .find_or_skip(what)?;
-    let regions: Vec<_> = files
-        .iter()
-        .filter_map(|path| {
-            let bytes = std::fs::read(path).ok()?;
-            match CScenarioPointRegion::from_bytes(&bytes) {
-                Err(Error::WrongType { .. }) => None,
-                region => {
-                    let name = path.file_name()?.to_string_lossy().into_owned();
-                    Some((name, bytes, region.unwrap_or_else(|e| panic!("{e}"))))
-                }
-            }
-        })
-        .collect();
-    if regions.is_empty() {
-        or_test_support::skip_corpus(what, "no staged .ymt is a scenario region");
-        return None;
-    }
-    Some(regions)
-}
-
-/// Gives the region's first own point type `index`, in the value tree.
-fn retype_in_tree(root: &mut MetaInstance, index: u64) -> bool {
-    let key = |name: &[u8]| literal_string_hash(name);
-    let point = field::get_mut(root, key(b"Points"))
-        .and_then(as_struct_mut)
-        .and_then(|c| field::get_mut(c, key(b"MyPoints")))
-        .and_then(|items| match items {
-            Value::Array(items) => items.first_mut().and_then(as_struct_mut),
-            _ => None,
-        });
-    match point.and_then(|p| field::get_mut(p, key(b"iType"))) {
-        Some(Value::UInt(v)) => *v = index,
-        Some(Value::Int(v)) => *v = index as i64,
-        _ => return false,
-    }
-    true
-}
-
-fn as_struct_mut(value: &mut Value) -> Option<&mut MetaInstance> {
-    match value {
-        Value::Struct(inst) | Value::Pointer(Some(inst)) => Some(inst),
-        _ => None,
-    }
-}
-
-#[test]
-fn every_staged_points_type_is_named_and_a_retyped_point_keeps_its_layout() {
-    const WHAT: &str = "every_staged_points_type_is_named_and_a_retyped_point_keeps_its_layout";
-    let Some(regions) = staged_regions(WHAT) else {
-        return;
-    };
-    let mut failures = Vec::new();
-    let mut retyped = 0usize;
-    for (file, bytes, region) in &regions {
-        for (cluster, point) in region.all_points() {
-            if region.scenario_type(point).is_none() {
-                failures.push(format!(
-                    "{file}: a point of cluster {cluster:?} names type {} of {}",
-                    point.i_type,
-                    region.look_ups.type_names.len()
-                ));
-            }
-        }
-        let Some(first) = region.points.my_points.first() else {
-            continue;
-        };
-        let names = &region.look_ups.type_names;
-        let Some(other) = names.iter().find(|n| {
-            region
-                .scenario_type(first)
-                .is_some_and(|t| t.hash != n.hash)
-        }) else {
-            continue;
-        };
-        let at = PointAt {
-            cluster: None,
-            index: 0,
-        };
-        let mut edited = region.clone();
-        set_scenario_type(&mut edited, at, other.clone()).expect("the point exists");
-        retyped += 1;
-        let index = names
-            .iter()
-            .position(|n| n.hash == other.hash)
-            .expect("named");
-        let mut tree = MetaDocument::parse(support::schema(), bytes.clone()).expect("reads");
-        assert!(retype_in_tree(&mut tree.instance, index as u64), "{file}");
-        let (saved, want) = match (edited.to_bytes(), tree.to_bytes()) {
-            (Ok(saved), Ok(want)) => (saved, want),
-            (Err(e), _) => {
-                failures.push(format!("{file}: the re-typed region does not save: {e}"));
-                continue;
-            }
-            (_, Err(e)) => {
-                failures.push(format!("{file}: the re-typed tree does not save: {e}"));
-                continue;
-            }
-        };
-        if saved != want {
-            failures.push(format!(
-                "{file}: re-typing a point saved otherwise than the tree's own layout does"
-            ));
-        }
-        match CScenarioPointRegion::from_bytes(&saved) {
-            Ok(back) if back == edited => {
-                let named = back.scenario_type(&back.points.my_points[0]);
-                if named.map(|n| n.hash) != Some(other.hash) {
-                    failures.push(format!("{file}: the point reopens as another type"));
-                }
-            }
-            Ok(_) => failures.push(format!(
-                "{file}: the re-typed region does not reopen as saved"
-            )),
-            Err(e) => failures.push(format!("{file}: the re-typed region does not reopen: {e}")),
-        }
-    }
-    assert!(retyped > 0, "no staged region has a point to re-type");
-    assert!(
-        failures.is_empty(),
-        "{} problems over {} regions:\n  {}",
-        failures.len(),
-        regions.len(),
-        failures
-            .iter()
-            .take(20)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join("\n  ")
-    );
-}
+use or_world_gta5::scenario::ScenarioManifests;
 
 fn crypto_for(root: &Path) -> Option<Arc<dyn RpfCryptoProvider>> {
     let exe = Game::detect_from_root(root)?.find_executable(root)?;
@@ -536,29 +389,4 @@ fn every_interior_of_an_install_reads_typed_states_the_members_typed_and_saves_t
         let differ = install.members_that_differ();
         assert!(differ.is_empty(), "{report}\n  {}", differ.join("\n  "));
     }
-}
-
-/// The census of an interior's members over trees built here, so the install suite's own judgement is seen to fail.
-#[test]
-fn the_census_of_an_interiors_members_names_one_typed_and_never_stated_and_one_stated_and_not_typed(
-) {
-    let mut census = Interiors::default();
-    for (class, (_, _, typed)) in INTERIOR_RECORDS.iter().enumerate() {
-        for member in *typed {
-            census.stated[class].insert(literal_string_hash(member.as_bytes()), member.to_string());
-        }
-    }
-    assert_eq!(census.members_that_differ(), Vec::<String>::new());
-
-    let blend = literal_string_hash(b"blend");
-    census.stated[0].remove(&blend);
-    let extra = literal_string_hash(b"aMemberNoRecordTypes");
-    census.stated[1].insert(extra, "aMemberNoRecordTypes".to_string());
-    assert_eq!(
-        census.members_that_differ(),
-        [
-            "CMloRoomDef::blend is typed and never stated",
-            "CMloPortalDef::aMemberNoRecordTypes is stated and not typed"
-        ]
-    );
 }

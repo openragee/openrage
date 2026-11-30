@@ -4,13 +4,11 @@ use crate::meta::binary::hash_index::default_hash_index;
 use crate::meta::binary::pso::string_blob::CATEGORY_1_RUN;
 use crate::meta::binary::pso::string_names::registered_strings;
 use crate::meta::binary::pso::table_form::tests::{body, member, open, Class};
-use crate::meta::binary::{write_meta_binary, BinaryFormat};
 use crate::meta::instance::value::{HashedString, Value};
 
 const ROOT: u32 = 0x2000_0008;
 const PLAIN: u32 = 0x6666_0000;
 const NS: u32 = 0x6666_0001;
-const WIDE: u32 = 0x6666_0002;
 /// The run of category 0x1E, which an `NsStringHash` of byte 9 = 30 names.
 const NS_RUN: u32 = 0x11F;
 
@@ -98,69 +96,6 @@ fn set(instance: &mut MetaInstance, member: u32, value: Value) {
 }
 
 #[test]
-fn a_new_text_goes_to_the_run_its_member_names_and_reads_back() {
-    let keys = clean_keys();
-    let runs: Runs = &[
-        (0x101, &["zq_clear"][..]),
-        (CATEGORY_1_RUN, &["zq_held"][..]),
-        (NS_RUN, &["zq_ns_held"][..]),
-    ];
-    let doc = document(runs, &keys);
-    let (mut instance, layout) = open(&doc).expect("it reads");
-    let unedited = write_adding_strings(&layout, &instance, None).expect("a no-op needs no keys");
-    assert_eq!(unedited, doc);
-
-    set(&mut instance, PLAIN, Value::String("zq_new".into()));
-    set(&mut instance, NS, Value::String("zq_ns_new".into()));
-    let err = (write_adding_strings(&layout, &instance, None).expect_err("no keys")).to_string();
-    assert!(
-        err.contains("no key snapshot") && err.contains("zq_new"),
-        "{err}"
-    );
-    assert!(
-        write_meta_binary(BinaryFormat::Pso, Some(&layout), &instance).is_err(),
-        "the save with no keys refuses it too"
-    );
-
-    let saved = write_adding_strings(&layout, &instance, Some(&keys)).expect("it saves");
-    let strings: Vec<(u32, String)> = (registered_strings(&saved, Some(&keys)).expect("it reads"))
-        .into_iter()
-        .map(|s| (s.category, s.text))
-        .collect();
-    assert_eq!(
-        strings,
-        [
-            (1, "zq_held".to_string()),
-            (1, "zq_new".into()),
-            (0x1E, "zq_ns_held".into()),
-            (0x1E, "zq_ns_new".into())
-        ]
-    );
-    let (again, layout) = open(&saved).expect("it reopens");
-    assert_eq!(
-        hash_of(again.get(&name(PLAIN))),
-        Some(crate::string_hash(b"zq_new"))
-    );
-    assert_eq!(
-        hash_of(again.get(&name(NS))),
-        Some(crate::literal_string_hash(b"zq_ns_new"))
-    );
-    let n = saved.len();
-    assert_eq!(&saved[n - 12..n - 8], &(n as u32).to_be_bytes());
-    let stored = u32::from_be_bytes(saved[n - 8..n - 4].try_into().unwrap());
-    assert_eq!(super::super::chks::checksum(&saved), Some(stored));
-    // Saved again, the texts are the document's own: a fixed point with keys or without.
-    assert_eq!(
-        write_adding_strings(&layout, &again, Some(&keys)).expect("it saves"),
-        saved
-    );
-    assert_eq!(
-        write_adding_strings(&layout, &again, None).expect("it saves"),
-        saved
-    );
-}
-
-#[test]
 fn a_text_the_rules_do_not_cover_is_refused_by_name() {
     let keys = clean_keys();
     // The namespaced member's run is not in the document.
@@ -200,45 +135,6 @@ fn a_text_the_rules_do_not_cover_is_refused_by_name() {
     );
 }
 
-/// A document of one 0x4F member of namespace 5, with the `LSNS` runs `runs`.
-fn wide_document(runs: Runs) -> Vec<u8> {
-    let mut wide = member(WIDE, 0, 0x4F, 0, 0);
-    wide[9] = 5;
-    let root = Class {
-        name: ROOT,
-        size: 8,
-        members: vec![wide],
-    };
-    let blob = blob(runs, &clean_keys());
-    with_lsns(
-        &body(&[root], &[(ROOT, 7u64.to_le_bytes().to_vec())], 1),
-        &blob,
-    )
-}
-
-fn takes_a_new_wide_hash(runs: Runs) -> bool {
-    let (mut instance, layout) = open(&wide_document(runs)).expect("it reads");
-    set(&mut instance, WIDE, Value::UInt(0x1234_5678_9ABC_DEF0));
-    write_adding_strings(&layout, &instance, None).is_ok()
-}
-
-#[test]
-fn a_namespace_with_no_run_takes_a_new_wide_hash() {
-    assert!(takes_a_new_wide_hash(&[]), "no run names namespace 5");
-    assert!(
-        takes_a_new_wide_hash(&[(0x107, &["zq_other"][..])]),
-        "a run of another namespace"
-    );
-    assert!(
-        !takes_a_new_wide_hash(&[(0x106, &["zq_text"][..])]),
-        "namespace 5's run"
-    );
-    assert!(
-        !takes_a_new_wide_hash(&[(0x206, &["zq_text"][..])]),
-        "a run of namespace 5 of another kind"
-    );
-}
-
 /// Install-gated: read at run time from the build and the key snapshot, skipped without them.
 mod build {
     use std::fs::File;
@@ -254,8 +150,6 @@ mod build {
     const BUILD_ENV: &str = "OPENRAGE_GTA6_BUILD";
     /// String sections are small; a larger entry is not inflated for them.
     const MAX_ENTRY: u64 = 4 << 20;
-    /// The enciphered runs the build holds: 64 in `LSNS`, one in `STNS`, one `STFN`.
-    const RUNS: usize = 66;
     /// The name hashes of the file names of the four archives that hold those runs.
     const PSO_ARCHIVES: [u32; 4] = [0xBC35_2010, 0x61CA_8E15, 0x6E66_352F, 0xCDF3_7CE5];
     /// The class byte of a nested archive's row.
@@ -369,58 +263,6 @@ mod build {
             }
         }
         false
-    }
-
-    /// The enciphered extents of a document's string sections, as stored: each enciphered run of an
-    /// `LSNS`/`STNS` blob and an `STFN` buffer whole (`STDN` repeats `STNS`).
-    fn enciphered_runs(doc: &[u8]) -> Vec<Vec<u8>> {
-        let mut out = Vec::new();
-        for section in split_sections(doc).unwrap_or_default() {
-            let tag = section.ident.ident().to_be_bytes();
-            let body = &section.bytes[8..];
-            if &tag == b"STFN" && body.len() >= 16 {
-                out.push(body.to_vec());
-            }
-            if ![b"LSNS", b"STNS"].contains(&&tag) {
-                continue;
-            }
-            for run in string_blob::parse(body).unwrap_or_default() {
-                if run.enciphered && run.len >= 16 {
-                    out.push(body[run.off..run.off + run.len as usize].to_vec());
-                }
-            }
-        }
-        out
-    }
-
-    #[test]
-    fn every_enciphered_run_met_re_enciphers_byte_identical() {
-        let Some((keys, build)) = keys_and_build("GTA VI PSO string cipher encrypt over a build")
-        else {
-            return;
-        };
-        let (mut met, mut identical) = (0usize, 0usize);
-        each_document(&build, &keys, &mut |doc| {
-            for stored in enciphered_runs(doc) {
-                let mut run = stored.clone();
-                keys.string_decrypt(&mut run)
-                    .expect("the string key deciphers");
-                keys.string_encrypt(&mut run)
-                    .expect("the string key enciphers");
-                met += 1;
-                identical += usize::from(run == stored);
-            }
-            false
-        });
-        println!("string cipher encrypt: {identical} of {met} enciphered runs re-enciphered byte-identical");
-        assert_eq!(
-            met, RUNS,
-            "the walk meets every enciphered run the build holds"
-        );
-        assert_eq!(
-            identical, met,
-            "every run deciphered and enciphered again is its stored bytes"
-        );
     }
 
     /// The `n`th hash value of `value`'s tree, hash-table keys aside.

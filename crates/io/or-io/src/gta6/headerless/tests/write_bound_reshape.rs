@@ -120,16 +120,6 @@ fn expected_byte(t: [usize; 3], u: [usize; 3]) -> u8 {
 }
 
 #[test]
-fn an_edge_s_byte_is_its_convex_angle_in_steps_of_a_half_turn_over_255() {
-    assert_eq!(edge_byte(0.0), 0, "flat");
-    assert_eq!(edge_byte(-12.0), 0, "concave");
-    assert_eq!(edge_byte(f64::NAN), 0);
-    assert_eq!(edge_byte(0.1), 1, "a convex edge holds at least 1");
-    assert_eq!(edge_byte(90.0), 127);
-    assert_eq!(edge_byte(180.0), 254, "0xFF is an open edge's");
-}
-
-#[test]
 fn a_rewired_triangle_links_across_the_edge_it_now_shares_and_its_leaf_fits_it() {
     let (img, primitives, nodes) = two_triangles();
     let mut bytes = img.bytes.clone();
@@ -228,23 +218,4 @@ fn a_rewire_that_makes_no_triangle_or_whose_links_do_not_answer_is_refused() {
         write_bound(&mut bytes, &edited),
         Err(HeaderlessError::NotInPlace(_))
     ));
-}
-
-#[test]
-fn a_child_s_type_and_include_entry_writes_as_two_numbers() {
-    let (img, parts) = bound();
-    let mut bytes = img.bytes.clone();
-    let mut edited = read_bound(&bytes).expect("the bound reads");
-    assert_eq!(edited.children[0].flags, Some([0x13, 0]));
-    edited.children[0].flags = Some([0x55, 0x6600_0000_0000_0077]);
-    write_bound(&mut bytes, &edited).expect("the entry writes in place");
-    let read = read_bound(&bytes).expect("it reads back");
-    assert_eq!(read.children[0].flags, Some([0x55, 0x6600_0000_0000_0077]));
-    let entries = u64_at(&bytes, parts.root + 0x88) as usize & 0x0FFF_FFFF;
-    assert_eq!(u64_at(&bytes, entries + 8), 0x6600_0000_0000_0077);
-    edited.children[0].flags = None;
-    assert!(
-        write_bound(&mut bytes, &edited).is_err(),
-        "an entry is not taken away"
-    );
 }

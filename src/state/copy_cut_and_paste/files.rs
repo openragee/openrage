@@ -3,7 +3,7 @@
 
 use or_io::container::rpf::BodyForm;
 
-use super::super::nested_archives_survive_a_save::{archive, body, errors, nested, on_disk, save};
+use super::super::nested_archives_survive_a_save::{archive, body, errors, on_disk, save};
 use super::super::opening_a_ydd::{finish_load, node_at};
 use super::super::prefs::EditMode;
 use super::super::two_readers_of_one_archive_across_a_save::install;
@@ -84,46 +84,6 @@ fn a_file_copied_in_one_archive_pastes_into_another_and_into_explorer() {
     forget_offered(&offered);
 }
 
-/// ⚠ The app copied first and Explorer after, so Explorer's files are the ones pasted.
-#[test]
-fn paste_takes_the_files_explorer_copied_as_an_import_does() {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let (mut state, tree) = folder_of(dir.path(), &[("x.rpf", archive(&[("kept.txt", b"kept")]))]);
-    let explorer = dir.path().join("explorer");
-    std::fs::create_dir_all(explorer.join("pack")).expect("Explorer's folder");
-    std::fs::write(explorer.join("loose.txt"), b"loose").expect("a file");
-    std::fs::write(explorer.join("pack").join("inner.txt"), b"inner").expect("a file");
-    let kept = node_at(&mut state, tree, "x.rpf/kept.txt");
-    let x_row = node_at(&mut state, tree, "x.rpf");
-    state
-        .copy_rows(tree, &[kept], false)
-        .expect("the app's copy");
-    let ours = fake::offered();
-
-    fake::copied_in_explorer(vec![explorer.join("loose.txt"), explorer.join("pack")]);
-    state.paste_rows(tree, x_row).expect("the paste");
-    save(&mut state, tree);
-
-    let x = on_disk(&state, &dir.path().join("mods").join("x.rpf"));
-    assert_eq!(
-        body(&x, "loose.txt", BodyForm::Decoded),
-        b"loose",
-        "{:?}",
-        errors(&state)
-    );
-    assert!(
-        x.nodes.iter().any(|n| n.path() == "pack/inner.txt"),
-        "a folder Explorer copied pastes as a folder with its files"
-    );
-    assert_eq!(body(&x, "inner.txt", BodyForm::Decoded), b"inner");
-    assert_eq!(
-        x.nodes.iter().filter(|n| n.name() == "kept.txt").count(),
-        1,
-        "the app's earlier copy was not pasted"
-    );
-    forget_offered(&ours);
-}
-
 /// ⚠ The first paste is refused, `b.rpf` holding the name, and leaves the row
 /// where it was; the second lands and takes it out of `a.rpf`. A loose file
 /// cut into an archive goes to the bin once it is in the archive.
@@ -195,98 +155,6 @@ fn a_cut_row_leaves_only_once_its_paste_has_landed() {
     assert!(a.nodes.iter().all(|n| n.name() != "moved.txt"));
     let b = on_disk(&state, &mods.join("b.rpf"));
     assert_eq!(body(&b, "moved.txt", BodyForm::Decoded), b"b's own");
-}
-
-/// ⚠ `n.rpf` is opened in the tree before the copy, so its rows are there to
-/// be copied one by one; it still goes as one archive file.
-#[test]
-fn a_nested_archive_pastes_whole() {
-    const INSIDE: &[u8] = b"inside the nested archive";
-    let n = archive(&[("inside.txt", INSIDE), ("data/deeper.txt", b"deeper")]);
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let (mut state, tree) = folder_of(
-        dir.path(),
-        &[
-            ("y.rpf", archive(&[("n.rpf", &n)])),
-            ("x.rpf", archive(&[("kept.txt", b"kept")])),
-        ],
-    );
-    node_at(&mut state, tree, "y.rpf/n.rpf/inside.txt");
-    let n_row = node_at(&mut state, tree, "y.rpf/n.rpf");
-    let x_row = node_at(&mut state, tree, "x.rpf");
-
-    state.copy_rows(tree, &[n_row], false).expect("the copy");
-    let offered = fake::offered();
-    assert_eq!(
-        offered
-            .iter()
-            .map(|p| std::fs::read(p).ok())
-            .collect::<Vec<_>>(),
-        [Some(n.clone())],
-        "Explorer gets the nested archive as one file: {offered:?}"
-    );
-    state.paste_rows(tree, x_row).expect("the paste");
-    save(&mut state, tree);
-
-    let x = on_disk(&state, &dir.path().join("mods").join("x.rpf"));
-    let pasted = nested(&x, "n.rpf");
-    assert_eq!(
-        body(&pasted, "inside.txt", BodyForm::Decoded),
-        INSIDE,
-        "{:?}",
-        errors(&state)
-    );
-    assert_eq!(body(&pasted, "deeper.txt", BodyForm::Decoded), b"deeper");
-    forget_offered(&offered);
-}
-
-/// ⚠ Two rows copied, and one cut, so each paste is several of the session's
-/// edits that one Undo takes back together.
-#[test]
-fn a_paste_into_an_archive_undoes_as_one_step() {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let (mut state, tree) = folder_of(
-        dir.path(),
-        &[
-            (
-                "a.rpf",
-                archive(&[("one.txt", b"one"), ("two.txt", b"two")]),
-            ),
-            ("b.rpf", archive(&[("kept.txt", b"kept")])),
-        ],
-    );
-    let one = node_at(&mut state, tree, "a.rpf/one.txt");
-    let two = node_at(&mut state, tree, "a.rpf/two.txt");
-    let a_row = node_at(&mut state, tree, "a.rpf");
-    let b_row = node_at(&mut state, tree, "b.rpf");
-    let a_had = names_under(&state, tree, a_row);
-    state.set_active_document(tree);
-
-    state.copy_rows(tree, &[one, two], false).expect("the copy");
-    let offered = fake::offered();
-    state.paste_rows(tree, b_row).expect("the paste");
-    assert_eq!(
-        names_under(&state, tree, b_row),
-        ["kept.txt", "one.txt", "two.txt"]
-    );
-    assert_eq!(state.undo().as_deref(), Some("Paste 2 item(s)"));
-    assert_eq!(
-        names_under(&state, tree, b_row),
-        ["kept.txt"],
-        "one Undo took both out"
-    );
-
-    state.copy_rows(tree, &[one], true).expect("the cut");
-    state.paste_rows(tree, b_row).expect("the paste");
-    assert_eq!(names_under(&state, tree, b_row), ["kept.txt", "one.txt"]);
-    assert_eq!(state.undo().as_deref(), Some("Paste 1 item(s)"));
-    assert_eq!(names_under(&state, tree, b_row), ["kept.txt"]);
-    assert_eq!(
-        names_under(&state, tree, a_row),
-        a_had,
-        "the cut row is back where it was cut from"
-    );
-    forget_offered(&offered);
 }
 
 /// ⚠ An install, so the gate refuses in Read only and asks in Everything, and

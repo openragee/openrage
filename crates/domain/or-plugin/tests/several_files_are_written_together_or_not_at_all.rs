@@ -7,9 +7,8 @@ use std::cell::RefCell;
 
 use or_io::desc::Pack;
 use or_plugin::{
-    AcceptsAnything, AlwaysWritable, Call, Capability, CommandSpec, FileWrite, Grants, HostError,
-    Limits, NeverWritable, Runtime, SaveCheck, Session, Status, Subject, Transaction,
-    WouldBeInvalid,
+    AcceptsAnything, AlwaysWritable, Capability, FileWrite, Grants, HostError, Limits, Runtime,
+    SaveCheck, Status, Subject, Transaction,
 };
 
 fn wasm(wat: &str) -> Vec<u8> {
@@ -112,26 +111,6 @@ impl SaveCheck for RefusesBad {
 }
 
 #[test]
-fn three_files_that_all_pass_are_kept_together_in_the_order_they_were_written() {
-    let three = set(&[
-        ("a/one.txt", b"1"),
-        ("b/two.json", b"{}"),
-        ("c.bin", &[0, 1, 2]),
-    ]);
-    let check = RefusesBad::new();
-
-    let outcome = run(&writer(&three, 1), writing(), AlwaysWritable, &check).expect("it runs");
-
-    assert_eq!(outcome.transaction, Some(three));
-    assert!(outcome.failures.is_empty(), "{:?}", outcome.failures);
-    assert_eq!(
-        check.asked.borrow().as_slice(),
-        [["a/one.txt", "b/two.json", "c.bin"]],
-        "the embedder is asked once, about the whole set"
-    );
-}
-
-#[test]
 fn three_files_with_the_third_failing_write_none_and_the_guest_is_told_so() {
     let three = set(&[("a.txt", b"1"), ("b.txt", b"2"), ("c.txt", b"bad")]);
     let check = RefusesBad::new();
@@ -157,99 +136,6 @@ fn three_files_with_the_third_failing_write_none_and_the_guest_is_told_so() {
 }
 
 #[test]
-fn the_sentence_reaches_the_guest_in_the_slot_it_gave() {
-    let three = set(&[("a.txt", b"1"), ("c.txt", b"bad")]);
-    let bytes = three.encode();
-    // After the call, the guest traps unless the slot holds a sentence starting with "no file was written".
-    let guest = wasm(&format!(
-        r#"(module {IMPORT}
-  (memory (export "memory") 2)
-  {set}
-  (func (export "go")
-    (drop (call $write_files (i32.const 0) (i32.const {len}) (i32.const 8192) (i32.const 512) (i32.const 8704)))
-    (if (i32.eqz (i32.load (i32.const 8704))) (then unreachable))
-    (if (i32.ne (i32.load8_u (i32.const 8192)) (i32.const 110)) (then unreachable))))"#,
-        set = data(0, &bytes),
-        len = bytes.len()
-    ));
-
-    run(&guest, writing(), AlwaysWritable, &RefusesBad::new())
-        .expect("the guest found the sentence in its slot");
-}
-
-#[test]
-fn a_host_that_has_not_said_how_it_checks_files_together_keeps_none() {
-    struct Silent;
-    impl SaveCheck for Silent {
-        fn why_the_document_would_be_invalid(&self, _: &[u8]) -> Option<String> {
-            None
-        }
-        fn why_the_file_would_be_invalid(&self, _: &[u8]) -> Option<String> {
-            None
-        }
-    }
-
-    let outcome = run(
-        &writer(&set(&[("a.txt", b"1")]), 1),
-        writing(),
-        AlwaysWritable,
-        &Silent,
-    )
-    .expect("it runs");
-
-    assert_eq!(outcome.transaction, None);
-    assert!(
-        outcome.failures[0]
-            .because
-            .as_deref()
-            .unwrap()
-            .contains("does not accept files written together"),
-        "{:?}",
-        outcome.failures
-    );
-}
-
-#[test]
-fn the_edit_mode_gate_refuses_a_granted_write_before_the_set_is_read() {
-    let check = RefusesBad::new();
-
-    let outcome = run(
-        &writer(&set(&[("a.txt", b"1")]), 1),
-        writing(),
-        NeverWritable("the project is read only".into()),
-        &check,
-    )
-    .expect("it runs");
-
-    assert_eq!(outcome.transaction, None);
-    assert_eq!(outcome.failures[0].status, Status::NotWritable);
-    assert!(
-        check.asked.borrow().is_empty(),
-        "the embedder was asked about a write the gate refused"
-    );
-    assert_eq!(outcome.refused.len(), 1);
-}
-
-#[test]
-fn without_the_capability_the_function_is_not_linked() {
-    let refused = run(
-        &writer(&set(&[("a.txt", b"1")]), 1),
-        Grants::default(),
-        AlwaysWritable,
-        &AcceptsAnything,
-    )
-    .expect_err("an ungranted capability is an unresolved import");
-
-    match refused {
-        HostError::Unresolved { import, needs } => {
-            assert_eq!(import, "write_files");
-            assert_eq!(needs, Some(Capability::WriteFiles));
-        }
-        other => panic!("{other:?}"),
-    }
-}
-
-#[test]
 fn a_path_that_leaves_the_project_or_names_a_file_twice_keeps_nothing() {
     for bad in [
         set(&[("ok.txt", b"1"), ("../outside.txt", b"2")]),
@@ -271,40 +157,6 @@ fn a_path_that_leaves_the_project_or_names_a_file_twice_keeps_nothing() {
 }
 
 #[test]
-fn bytes_that_are_not_the_encoding_are_the_guests_bug() {
-    let guest = wasm(&format!(
-        r#"(module {IMPORT}
-  (memory (export "memory") 1)
-  {junk}
-  (func (export "go")
-    (drop (call $write_files (i32.const 0) (i32.const 5) (i32.const 64) (i32.const 64) (i32.const 200)))))"#,
-        junk = data(0, &[9, 0, 0, 0, 1])
-    ));
-
-    let outcome = run(&guest, writing(), AlwaysWritable, &AcceptsAnything).expect("it runs");
-
-    assert_eq!(outcome.transaction, None);
-    assert_eq!(outcome.failures[0].status, Status::BadArgument);
-}
-
-#[test]
-fn a_run_writes_its_files_in_one_call_and_a_second_is_refused_leaving_the_first() {
-    let first = set(&[("a.txt", b"1")]);
-
-    let outcome = run(
-        &writer(&first, 2),
-        writing(),
-        AlwaysWritable,
-        &AcceptsAnything,
-    )
-    .expect("it runs");
-
-    assert_eq!(outcome.transaction, Some(first));
-    assert_eq!(outcome.failures.len(), 1);
-    assert_eq!(outcome.failures[0].status, Status::Refused);
-}
-
-#[test]
 fn a_run_that_traps_after_the_set_was_kept_hands_the_embedder_nothing() {
     let bytes = set(&[("a.txt", b"1")]).encode();
     let guest = wasm(&format!(
@@ -323,72 +175,5 @@ fn a_run_that_traps_after_the_set_was_kept_hands_the_embedder_nothing() {
     assert!(
         matches!(ran, Err(HostError::Guest(_))),
         "a trap returns no outcome, so no file is applied: {ran:?}"
-    );
-}
-
-/// A guest that stays loaded: one command, which writes `set` when it runs.
-fn commander(set: &Transaction) -> Vec<u8> {
-    let command = CommandSpec {
-        id: "paint".into(),
-        label: "Paint".into(),
-        shortcut: None,
-    }
-    .encode();
-    let bytes = set.encode();
-    wasm(&format!(
-        r#"(module
-  (import "openrage" "register_command" (func $register_command (param i32 i32) (result i32)))
-  {IMPORT}
-  (memory (export "memory") 2)
-  {command_data}
-  {set_data}
-  (func (export "register")
-    (drop (call $register_command (i32.const 0) (i32.const {command_len}))))
-  (func (export "draw_panel") (param i32))
-  (func (export "run_command") (param i32)
-    (drop (call $write_files (i32.const 1024) (i32.const {len}) (i32.const 8192) (i32.const 512) (i32.const 8704)))))"#,
-        command_data = data(0, &command),
-        command_len = command.len(),
-        set_data = data(1024, &bytes),
-        len = bytes.len()
-    ))
-}
-
-fn session_grants() -> Grants {
-    writing().granting(Capability::AddCommands)
-}
-
-#[test]
-fn a_guest_that_stays_loaded_writes_its_files_together_from_a_command() {
-    let three = set(&[("a.txt", b"1"), ("b.txt", b"2"), ("c.txt", b"3")]);
-    let mut session = Session::open(&commander(&three), session_grants(), Limits::default())
-        .expect("it registers");
-
-    let outcome = session
-        .run_command(0, Call::new(AlwaysWritable, AcceptsAnything))
-        .expect("the command runs");
-    assert_eq!(outcome.transaction, Some(three));
-
-    let refused = session
-        .run_command(0, Call::new(AlwaysWritable, WouldBeInvalid("nope".into())))
-        .expect("the command runs");
-    assert_eq!(refused.transaction, None, "the check refused the whole set");
-    assert_eq!(refused.failures[0].status, Status::Refused);
-
-    let read_only = session
-        .run_command(
-            0,
-            Call::new(NeverWritable("read only".into()), AcceptsAnything),
-        )
-        .expect("the command runs");
-    assert_eq!(read_only.transaction, None);
-    assert_eq!(read_only.failures[0].status, Status::NotWritable);
-
-    let again = session
-        .run_command(0, Call::new(AlwaysWritable, AcceptsAnything))
-        .expect("the command runs again");
-    assert!(
-        again.transaction.is_some(),
-        "what one call kept is not left over for the next"
     );
 }

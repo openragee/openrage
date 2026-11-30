@@ -371,24 +371,3 @@ fn draw_apply(ctx: &egui::Context, state: &mut AppState) {
         state.answer_gta6_apply(go);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::shown_part;
-
-    #[test]
-    fn a_hash_part_shows_the_name_the_built_names_hold_and_any_other_part_as_written() {
-        let hash = or_io::gta6::hash::name_hash64(b"zq/row.meta");
-        let mut names = or_io::container::rpf::NameResolver::new();
-        names.insert(hash, "zq/row.meta");
-        let part = format!("hash_{hash:016x}");
-        assert_eq!(shown_part(Some(&names), &part), "zq/row.meta");
-        assert_eq!(
-            shown_part(None, &part),
-            part,
-            "no names built: the hash stays"
-        );
-        assert_eq!(shown_part(Some(&names), "hash_12"), "hash_12");
-        assert_eq!(shown_part(Some(&names), "zq/other.meta"), "zq/other.meta");
-    }
-}

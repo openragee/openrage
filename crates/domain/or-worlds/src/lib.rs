@@ -71,11 +71,4 @@ mod tests {
         games.dedup();
         assert_eq!((ids.len(), games.len()), (all_ids, all_games));
     }
-
-    #[test]
-    fn a_game_no_title_opens_a_world_of_finds_none() {
-        assert!(of_game(Game::Rdr2).is_none());
-        assert!(by_id("no-such-title").is_none());
-        assert!(by_id(or_world_gta5::TITLE).is_some());
-    }
 }

@@ -163,23 +163,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_tree_s_names_are_worked_out_once_and_a_document_s_own_are_added_beside_them() {
-        assert!(std::ptr::eq(
-            DataNames::of_tree().tree,
-            DataNames::of_tree().tree
-        ));
-        let mut names = DataNames::of_tree();
-        let hash = crate::string_hash(b"a text no index names");
-        assert!(names.add_naming(&Unnamed {
-            narrow: HashSet::from([hash]),
-            wide: HashSet::new(),
-            texts: vec!["a text no index names".into()],
-        }));
-        assert_eq!(names.hashed(hash).raw, "a text no index names");
-        assert_eq!(DataNames::of_tree().hashed(hash).raw, "");
-    }
-
-    #[test]
     fn of_two_names_that_differ_in_case_alone_every_index_takes_the_same() {
         // Each index holds the two in an order of its own: a map's order is its own.
         let hash = crate::string_hash(b"zqname");

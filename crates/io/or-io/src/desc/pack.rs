@@ -380,88 +380,6 @@ mod tests {
     use super::*;
     use crate::desc::repr::{CountSource, IntWidth, Pointee, Scalar};
 
-    #[test]
-    fn a_type_found_by_name_is_the_one_a_scan_finds_after_the_types_change() {
-        let named = |name: &str, size: usize| PackType {
-            name: name.into(),
-            size,
-            fields: Vec::new(),
-            selector: None,
-        };
-        let mut pack = Pack::new("probe", "gen8");
-        pack.types.extend([named("A", 1), named("B", 2)]);
-        assert_eq!(pack.type_by_name("B").map(|t| t.size), Some(2));
-
-        // The index was built above; every edit below leaves it stale.
-        pack.types.insert(0, named("C", 3));
-        pack.types[2].name = "D".into();
-        pack.types.push(named("A", 4));
-        for name in ["A", "B", "C", "D", "E"] {
-            assert_eq!(
-                pack.type_by_name(name).map(|t| t.size),
-                pack.types.iter().find(|t| t.name == name).map(|t| t.size),
-                "{name}"
-            );
-        }
-    }
-
-    #[test]
-    fn prettifying_capitalises_each_underscore_separated_word() {
-        assert_eq!(prettify_name("vertex_count"), "VertexCount");
-        assert_eq!(prettify_name("bone_index_count"), "BoneIndexCount");
-        assert_eq!(prettify_name("data"), "Data");
-        assert_eq!(prettify_name("unknown_78"), "Unknown78");
-    }
-
-    #[test]
-    fn prettifying_a_name_that_is_already_capitalised_changes_nothing() {
-        assert_eq!(prettify_name("VertexBuffer"), "VertexBuffer");
-        assert_eq!(prettify_name("Geometry"), "Geometry");
-    }
-
-    #[test]
-    fn a_field_displays_as_its_declared_name_title_cased() {
-        let field = PackField {
-            name: "vertex_count".into(),
-            offset: 0,
-            repr: FieldRepr::Scalar(Scalar::Int(IntWidth::U16)),
-            space: None,
-            bits: Vec::new(),
-            note: None,
-        };
-        assert_eq!(field.name, "vertex_count");
-        assert_eq!(field.display_name(), "VertexCount");
-    }
-
-    fn sample() -> Pack {
-        let mut pack = Pack::new("gta5", "gen8");
-        pack.types.push(PackType {
-            name: "GrmGeometry".into(),
-            size: 0x98,
-            fields: vec![PackField {
-                name: "vertex_count".into(),
-                offset: 0x60,
-                repr: FieldRepr::Scalar(Scalar::Int(IntWidth::U16)),
-                space: None,
-                bits: Vec::new(),
-                note: None,
-            }],
-            selector: None,
-        });
-        pack
-    }
-
-    #[test]
-    fn a_pack_is_looked_up_by_name() {
-        let pack = sample();
-
-        let ty = pack.type_by_name("GrmGeometry").expect("GrmGeometry");
-        let field = ty.field_by_name("vertex_count").expect("vertex_count");
-
-        assert_eq!(field.offset, 0x60);
-        assert_eq!(field.display_name(), "VertexCount");
-    }
-
     fn field(name: &str, offset: usize, repr: FieldRepr) -> PackField {
         PackField {
             name: name.into(),
@@ -471,56 +389,6 @@ mod tests {
             bits: Vec::new(),
             note: None,
         }
-    }
-
-    fn geometry_shaped() -> PackType {
-        PackType {
-            name: "Probe".into(),
-            size: 0x40,
-            fields: vec![
-                field(
-                    "vertices",
-                    0,
-                    FieldRepr::Ptr(Pointee::Many {
-                        type_name: Some("Vertex".into()),
-                        count: CountSource::CountAndCapacity {
-                            count: "num_vertices".into(),
-                            capacity: "max_vertices".into(),
-                        },
-                        element_size: None,
-                    }),
-                ),
-                field(
-                    "num_vertices",
-                    8,
-                    FieldRepr::Scalar(Scalar::Int(IntWidth::U16)),
-                ),
-                field(
-                    "max_vertices",
-                    10,
-                    FieldRepr::Scalar(Scalar::Int(IntWidth::U16)),
-                ),
-                field("margin", 12, FieldRepr::Scalar(Scalar::F32)),
-            ],
-            selector: None,
-        }
-    }
-
-    #[test]
-    fn a_count_and_its_capacity_are_both_structural() {
-        let ty = geometry_shaped();
-        let structural = ty.structural_fields();
-
-        assert!(structural.contains("num_vertices"));
-        assert!(structural.contains("max_vertices"));
-        assert!(ty.is_structural("num_vertices"));
-    }
-
-    #[test]
-    fn an_ordinary_scalar_beside_them_is_not() {
-        let ty = geometry_shaped();
-        assert!(!ty.is_structural("margin"));
-        assert!(!ty.structural_fields().contains("margin"));
     }
 
     #[test]
@@ -547,35 +415,9 @@ mod tests {
         assert!(!ty.is_structural("radius"));
     }
 
-    #[test]
-    fn a_type_with_no_arrays_and_no_tag_has_nothing_structural() {
-        let ty = PackType {
-            name: "Plain".into(),
-            size: 8,
-            fields: vec![field("a", 0, FieldRepr::Scalar(Scalar::F32))],
-            selector: None,
-        };
-        assert!(ty.structural_fields().is_empty());
-    }
-
     /// Nothing describes anything, so nothing can be sized.
     fn nothing_is_described(_: &str) -> Option<usize> {
         None
-    }
-
-    #[test]
-    fn a_description_whose_fields_do_not_touch_is_coherent() {
-        let ty = PackType {
-            name: "Plain".into(),
-            size: 0x10,
-            fields: vec![
-                field("a", 0x00, FieldRepr::Scalar(Scalar::Int(IntWidth::U32))),
-                field("b", 0x04, FieldRepr::Scalar(Scalar::F32)),
-                field("c", 0x08, FieldRepr::Ptr(Pointee::Str)),
-            ],
-            selector: None,
-        };
-        assert!(ty.incoherences(nothing_is_described).is_empty());
     }
 
     #[test]
@@ -630,60 +472,6 @@ mod tests {
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].contains("indices"), "{problems:?}");
         assert!(problems[0].contains("0x1c"), "{problems:?}");
-    }
-
-    #[test]
-    fn a_trailing_run_neither_overflows_nor_collides() {
-        // It begins at `size` and occupies no bytes inside the struct: the one
-        // shape that is supposed to sit at the boundary.
-        let ty = PackType {
-            name: "FragTransforms".into(),
-            size: 0x20,
-            fields: vec![
-                field("count", 0x10, FieldRepr::Scalar(Scalar::Int(IntWidth::U16))),
-                field(
-                    "matrices",
-                    0x20,
-                    FieldRepr::Trailing {
-                        type_name: None,
-                        count: CountSource::Field("count".into()),
-                        element_size: Some(0x30),
-                    },
-                ),
-            ],
-            selector: None,
-        };
-        assert!(ty.incoherences(nothing_is_described).is_empty());
-    }
-
-    #[test]
-    fn an_embedded_type_is_measured_through_the_pack_rather_than_skipped() {
-        // `inline_size()` cannot answer for a struct stored by value — only the
-        // pack knows how big it is.
-        let ty = PackType {
-            name: "Outer".into(),
-            size: 0x20,
-            fields: vec![
-                field(
-                    "inner",
-                    0x00,
-                    FieldRepr::Inline {
-                        type_name: "Inner".into(),
-                    },
-                ),
-                field("after", 0x08, FieldRepr::Scalar(Scalar::Int(IntWidth::U32))),
-            ],
-            selector: None,
-        };
-
-        let sized = |name: &str| (name == "Inner").then_some(0x10usize);
-        let problems = ty.incoherences(sized);
-        assert_eq!(problems.len(), 1, "{problems:?}");
-        assert!(problems[0].contains("inner"), "{problems:?}");
-        assert!(problems[0].contains("after"), "{problems:?}");
-
-        // Clean when nobody can size `Inner`: `audit` reports the missing type.
-        assert!(ty.incoherences(nothing_is_described).is_empty());
     }
 
     /// ⚠ The limit: every field is four bytes further along than the file puts

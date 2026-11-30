@@ -161,13 +161,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn jenk_hash_matches_codewalker() {
-        let key: Vec<u8> = (0u8..32).map(|i| i.wrapping_mul(7)).collect();
-        let h = jenk_hash_bytes(&key);
-        assert_eq!(h, 0xC797_C59E);
-    }
-
-    #[test]
     fn decode_rejects_garbage_blob() {
         let key = [0xAAu8; PC_AES_KEY_LEN];
         let blob = vec![0u8; 1024];

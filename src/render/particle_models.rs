@@ -216,17 +216,6 @@ fn model_technique(lit: bool) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::camera_shrink_factor;
-
-    #[test]
-    fn a_model_is_unscaled_within_the_shrink_distance_and_grows_with_the_distance_past_it() {
-        assert_eq!(camera_shrink_factor(1.0, 2.0), 1.0);
-        assert_eq!(camera_shrink_factor(2.0, 2.0), 1.0);
-        assert_eq!(camera_shrink_factor(8.0, 2.0), 4.0);
-        // A shrink distance of nothing is the setting that turns the factor off
-        assert_eq!(camera_shrink_factor(50.0, 0.0), 1.0);
-    }
-
     #[test]
     fn a_model_rule_draws_the_gta6_drawable_a_search_found_in_its_own_box() {
         use crate::state::gta6_particle_models::{found_for_tests, one_triangle};

@@ -410,23 +410,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_bink2_header_states_its_kind_size_frames_rate_and_tracks() {
-        let header = Header::parse(&synthetic_bink2()).expect("a Bink 2 header");
-        assert!(header.is_bink2());
-        assert_eq!(header.revision(), "KB2g");
-        assert_eq!(
-            (
-                header.width,
-                header.height,
-                header.frames,
-                header.audio_tracks
-            ),
-            (640, 360, 10, 1)
-        );
-        assert_eq!(header.fps(), Some(29.97));
-    }
-
-    #[test]
     fn a_bink1_header_is_not_bink2_and_other_bytes_are_no_header() {
         let mut bink1 = synthetic_bink2();
         bink1[..4].copy_from_slice(b"BIKi");

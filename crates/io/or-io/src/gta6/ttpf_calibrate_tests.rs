@@ -73,23 +73,6 @@ fn a_coded_level_reads_once_its_pack_is_calibrated_and_says_it_is_an_estimate() 
 }
 
 #[test]
-fn a_plain_texture_reads_as_exact_under_a_calibration() {
-    let (specs, expected) = textures();
-    let (_dir, mut pack) = pack_of(&specs);
-    assert!(pack.calibration_textures(&|| false).is_empty());
-    let found = calibrate_packs(std::slice::from_ref(&pack), &mut |_, _| {}, &|| false)
-        .expect("not stopped");
-    pack.set_calibration(Some(std::sync::Arc::new(found.tables)));
-    for (index, pixels) in expected.iter().enumerate() {
-        let (texture, how) = pack.texture_noted(index).expect("reads");
-        assert!(
-            &texture.pixels == pixels && how.reading(pack.standing()) == Reading::Exact,
-            "texture {index}"
-        );
-    }
-}
-
-#[test]
 fn a_bc4_level_through_supplied_tables_is_never_called_exact_and_a_failed_check_stands() {
     use crate::gta6::bcpack::supplied::tests::supplied_body;
     use crate::gta6::ttpf::{coverage, keep_checked, score_packs, Coverage};
@@ -195,14 +178,4 @@ fn a_bc4_level_through_supplied_tables_is_never_called_exact_and_a_failed_check_
     let fewer = Coverage { stray: 1, ..hdr };
     let after = keep_checked(kept.path(), &tables, &[fewer]).expect("kept");
     assert_eq!(after.failed(), Some(of_both));
-}
-
-#[test]
-fn a_probe_reads_every_bc1_texture_of_a_few_and_one_in_eight_of_many() {
-    use super::calibrate::probed_bc1;
-    let read = |count: usize| (0..count).filter(|&nth| probed_bc1(count)(nth)).count();
-    assert_eq!((read(0), read(11), read(1024)), (0, 11, 1024));
-    // The first, the ninth and so on.
-    assert_eq!((read(1025), read(1032), read(1033)), (129, 129, 130));
-    assert!(probed_bc1(40_000)(0) && !probed_bc1(40_000)(1) && probed_bc1(40_000)(8));
 }

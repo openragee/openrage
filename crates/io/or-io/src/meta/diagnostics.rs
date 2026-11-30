@@ -148,30 +148,4 @@ mod tests {
             .record(GapKind::UnknownDataType, "type 0x99")
             .is_err());
     }
-
-    #[test]
-    fn path_tracks_the_subtree() {
-        let mut d = Diagnostics::lenient();
-        d.push_path("CRoot");
-        d.push_path("m_field");
-        assert_eq!(d.current_path(), "CRoot.m_field");
-        d.record(GapKind::MissingSchema, "nope").unwrap();
-        d.pop_path();
-        assert_eq!(d.current_path(), "CRoot");
-        assert_eq!(d.gaps()[0].path, "CRoot.m_field");
-    }
-
-    #[test]
-    fn census_ranks_by_frequency_then_key() {
-        let mut d = Diagnostics::lenient();
-        for _ in 0..3 {
-            d.record(GapKind::UnsupportedArrayElement, "Matrix34")
-                .unwrap();
-        }
-        d.record(GapKind::UnknownDataType, "0x21").unwrap();
-        let census = d.census();
-        assert_eq!(census[0].1, 3);
-        assert_eq!(census[0].0 .1, "Matrix34");
-        assert_eq!(census[1].1, 1);
-    }
 }

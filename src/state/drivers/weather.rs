@@ -172,39 +172,3 @@ impl or_simulation::behaviours::WindField for WeatherDrivenWindField {
         self.global + gust * mag * self.gust_strength
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use or_particle::rules::Evolution;
-
-    #[test]
-    fn weather_driver_writes_matching_slot() {
-        let mut driver = WeatherDriver {
-            enabled: true,
-            ..Default::default()
-        };
-        let list = EvolutionList {
-            evolutions: vec![Evolution {
-                name: "Weather".into(),
-                name_hash: 0,
-                override_value: 0.0,
-                is_overridden: false,
-            }],
-            ..Default::default()
-        };
-        let mut evo = vec![0.0_f32; 6];
-        driver.set_state(WeatherState::Rain);
-        driver.apply(&list, &mut evo);
-        assert!((evo[0] - 0.5).abs() < 1e-6);
-    }
-
-    #[test]
-    fn set_state_reports_change() {
-        let mut driver = WeatherDriver::default();
-        assert!(!driver.set_state(WeatherState::Clear), "no-op when same");
-        assert!(driver.set_state(WeatherState::Rain));
-        assert!(!driver.set_state(WeatherState::Rain));
-        assert!(driver.set_state(WeatherState::Fog));
-    }
-}

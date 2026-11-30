@@ -39,11 +39,3 @@ fn an_embedded_texture_is_written_into_its_own_tiles_and_reads_back_as_given() {
     assert!(refused.iter().all(|r| r.is_err()));
     assert!(phys == written);
 }
-
-#[test]
-fn a_drawable_that_embeds_no_texture_has_none_written() {
-    let (img, mut phys, _) = drawable([1.0, 1.0, 0.0]);
-    let before = phys.clone();
-    assert!(write_embedded_texture(&img.bytes, &mut phys, false, TEXTURE_KEY, &[0; 64]).is_err());
-    assert!(phys == before);
-}

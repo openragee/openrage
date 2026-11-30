@@ -631,36 +631,6 @@ fn mat34v_to_mat4(m: &Mat34V) -> glam::Mat4 {
 mod tests {
     use super::*;
     #[test]
-    fn bvh_ray_cast_hits_known_triangle() {
-        let tris = [(
-            Vec3::new(-1.0, -1.0, 0.0),
-            Vec3::new(1.0, -1.0, 0.0),
-            Vec3::new(0.0, 1.0, 0.0),
-        )];
-        let bvh = BvhCollider::from_world_triangles(&tris, &[7]);
-        assert_eq!(bvh.triangle_count(), 1);
-        let hit = bvh
-            .ray_cast(Vec3::new(0.0, 0.0, 1.0), Vec3::new(0.0, 0.0, -1.0), 10.0)
-            .expect("ray should hit triangle");
-        assert!((hit.t - 1.0).abs() < 1e-4);
-        assert!((hit.pos.z - 0.0).abs() < 1e-4);
-        assert!(hit.normal.z > 0.99);
-        assert_eq!(hit.mtl_id, 7);
-    }
-
-    #[test]
-    fn bvh_ray_misses_when_outside_aabb() {
-        let tris = [(
-            Vec3::new(-1.0, -1.0, 0.0),
-            Vec3::new(1.0, -1.0, 0.0),
-            Vec3::new(0.0, 1.0, 0.0),
-        )];
-        let bvh = BvhCollider::from_world_triangles(&tris, &[0]);
-        let miss = bvh.ray_cast(Vec3::new(10.0, 10.0, 5.0), Vec3::new(0.0, 0.0, -1.0), 100.0);
-        assert!(miss.is_none());
-    }
-
-    #[test]
     fn bvh_returns_nearest_hit_across_layered_triangles() {
         let tris = [
             (

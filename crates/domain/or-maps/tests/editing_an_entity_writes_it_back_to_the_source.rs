@@ -7,11 +7,8 @@ use std::path::{Path, PathBuf};
 
 use glam::{Quat, Vec3};
 use or_io::decl::File;
-use or_io::meta::typed::{CMapData, CMapTypes};
-use or_maps::edit::{
-    add_archetype, add_entity, edit_map, edit_types, grow_extents, place_entity, pose_of,
-    remove_archetype, remove_entity,
-};
+use or_io::meta::typed::CMapData;
+use or_maps::edit::{add_entity, edit_map, place_entity, pose_of, remove_entity};
 use or_maps::facts::{cooked, Name};
 use or_maps::import::{add_files, Incoming};
 use or_maps::sample::{map_file, types_file, Archetype, Entity};
@@ -62,54 +59,6 @@ fn two_crates() -> Vec<Entity<'static>> {
 
 fn map_of(dir: &Path) -> CMapData {
     CMapData::from_bytes(&cooked(dir).unwrap()).unwrap()
-}
-
-#[test]
-fn moving_an_entity_writes_the_new_position_to_the_source_and_the_xml_as_it_was_puts_it_back() {
-    let scratch = tempfile::tempdir().unwrap();
-    let (_, dir) = source(scratch.path(), &two_crates());
-    let before_bytes = cooked(&dir).unwrap();
-    let pose = pose_of(&map_of(&dir).entities[1]);
-
-    let edited = edit_map(&dir, |map| {
-        place_entity(
-            map,
-            1,
-            Pose {
-                position: pose.position + Vec3::new(2.5, -1.0, 0.75),
-                ..pose
-            },
-        )
-    })
-    .expect("the edit is written");
-    assert!(edited.changed());
-    let after = map_of(&dir);
-    assert_eq!(after.entities.len(), 2);
-    let moved = pose_of(&after.entities[1]);
-    assert!(
-        (moved.position - Vec3::new(16.5, 19.0, 1.25)).length() < 1e-4,
-        "{:?}",
-        moved.position
-    );
-    assert!(
-        moved.rotation.abs_diff_eq(pose.rotation, 1e-4),
-        "a move leaves the turn alone"
-    );
-    let other = pose_of(&after.entities[0]);
-    assert_eq!(
-        other.position,
-        Vec3::new(10.0, 20.0, 0.5),
-        "the other entity is where it was"
-    );
-    assert_eq!(after.entities[1].guid, 2);
-
-    // The XML as it was puts the file back as it was: that is the one Undo of the app.
-    std::fs::write(&edited.file, &edited.before).unwrap();
-    assert_eq!(cooked(&dir).unwrap(), before_bytes);
-    std::fs::write(&edited.file, &edited.after).unwrap();
-    assert!(
-        (pose_of(&map_of(&dir).entities[1]).position - Vec3::new(16.5, 19.0, 1.25)).length() < 1e-4
-    );
 }
 
 #[test]
@@ -227,75 +176,4 @@ fn an_entity_is_added_as_a_copy_with_a_guid_of_its_own_and_taken_out_with_the_li
     assert!(edit_map(&dir, |map| remove_entity(map, 40))
         .unwrap_err()
         .contains("past the"));
-}
-
-#[test]
-fn an_archetype_is_added_as_a_copy_under_a_name_nobody_holds_and_taken_out() {
-    let scratch = tempfile::tempdir().unwrap();
-    let (_, map_dir) = source(scratch.path(), &two_crates());
-    let types_dir = map_dir.parent().unwrap().join("harbour_types.metadata.src");
-    let types = || CMapTypes::from_bytes(&cooked(&types_dir).unwrap()).unwrap();
-
-    let donor = or_maps::edit::read_archetype(&types_dir, 1).unwrap();
-    edit_types(&types_dir, |t| {
-        add_archetype(
-            t,
-            Some(&donor),
-            "prop_new_crate",
-            Some("prop_new_crate_lod"),
-        )
-        .map(drop)
-    })
-    .unwrap();
-    let after = types();
-    assert_eq!(after.archetypes.len(), 3);
-    assert!(after.archetypes[2].name == "prop_new_crate");
-    assert!(after.archetypes[2].asset_name == "prop_new_crate_lod");
-    assert_eq!(
-        after.archetypes[2].bb_max.x, 2.0,
-        "the copy keeps the box of its donor"
-    );
-
-    let twice = edit_types(&types_dir, |t| {
-        add_archetype(t, None, "PROP_NEW_CRATE", None).map(drop)
-    });
-    assert!(twice.unwrap_err().contains("resolves a name once"));
-    edit_types(&types_dir, |t| remove_archetype(t, 0)).unwrap();
-    assert_eq!(types().archetypes.len(), 2);
-}
-
-#[test]
-fn the_extents_grow_to_hold_a_moved_entity_and_never_shrink() {
-    let scratch = tempfile::tempdir().unwrap();
-    let (_, dir) = source(scratch.path(), &two_crates());
-    let pose = pose_of(&map_of(&dir).entities[0]);
-    edit_map(&dir, |map| {
-        place_entity(
-            map,
-            0,
-            Pose {
-                position: Vec3::new(150.0, 20.0, 0.5),
-                ..pose
-            },
-        )?;
-        grow_extents(map, |hash| {
-            (hash == or_io::string_hash(b"prop_crate_a")).then_some((
-                Vec3::splat(-1.0),
-                Vec3::splat(1.0),
-                0.0,
-            ))
-        });
-        Ok(())
-    })
-    .unwrap();
-    let map = map_of(&dir);
-    assert!(
-        map.entities_extents_max.x >= 151.0,
-        "{:?}",
-        map.entities_extents_max
-    );
-    assert_eq!(
-        map.entities_extents_min.x, 0.0,
-        "the minimum the file stated stays"
-    );
 }

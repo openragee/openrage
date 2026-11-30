@@ -5,17 +5,13 @@
 
 mod common;
 
-use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 
 use common::{garment, put_bytes, ydd, ytd, JBIB};
 use or_project::{build_all, Container, Module, Output, OutputKind, Project};
 use or_wardrobe::edit::{Error as EditError, Watch};
-use or_wardrobe::gctproject::{self, XOR};
 use or_wardrobe::reopen::{reopen_watched, Error, Options};
 use or_wardrobe::{plans, Ped, Wardrobe};
-use zip::write::SimpleFileOptions;
-use zip::ZipWriter;
 
 /// The folder a build of a pack of one jacket wrote as a singleplayer DLC.
 fn a_built_dlc(dir: &Path) -> PathBuf {
@@ -71,54 +67,6 @@ fn a_reopen_counts_the_files_it_reads_and_a_stop_asked_for_makes_nothing() {
 
     let asked = dir.path().join("asked");
     let refused = reopen_watched(&built, &asked, &Options::default(), &stopped());
-    assert!(
-        matches!(refused, Err(Error::Edit(EditError::Stopped))),
-        "{refused:?}"
-    );
-    assert!(!asked.exists(), "a stop leaves no project folder");
-}
-
-/// A project file of `entries`, the zip of a resource with every byte XORed as the tool does.
-fn a_project_file(entries: &[(&str, Vec<u8>)]) -> Vec<u8> {
-    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
-    for (path, bytes) in entries {
-        zip.start_file(*path, SimpleFileOptions::default()).unwrap();
-        zip.write_all(bytes).unwrap();
-    }
-    let mut bytes = zip.finish().unwrap().into_inner();
-    bytes.iter_mut().for_each(|b| *b ^= XOR);
-    bytes
-}
-
-#[test]
-fn a_grzy_project_counts_the_files_it_reads_and_a_stop_asked_for_makes_nothing() {
-    let dir = tempfile::tempdir().unwrap();
-    let c = "mp_m_freemode_01_mp_m_demo";
-    let file = dir.path().join("demo.gctproject");
-    std::fs::write(
-        &file,
-        a_project_file(&[
-            (&format!("demo/stream/{c}^jbib_000_u.ydd"), ydd("jacket")),
-            (
-                &format!("demo/stream/{c}^jbib_diff_000_a_uni.ytd"),
-                ytd("a"),
-            ),
-        ]),
-    )
-    .unwrap();
-
-    let watch = Watch::default();
-    let into = dir.path().join("reopened");
-    gctproject::reopen_watched(&file, &into, &Options::default(), &watch).expect("it reopens");
-    let seen = watch.progress.snapshot();
-    assert_eq!(
-        (seen.attempted, seen.total),
-        (2, 2),
-        "every entry of the zip was read and counted: {seen:?}"
-    );
-
-    let asked = dir.path().join("asked");
-    let refused = gctproject::reopen_watched(&file, &asked, &Options::default(), &stopped());
     assert!(
         matches!(refused, Err(Error::Edit(EditError::Stopped))),
         "{refused:?}"

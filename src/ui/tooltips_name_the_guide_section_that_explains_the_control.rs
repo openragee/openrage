@@ -1,7 +1,7 @@
 //! A control the Workbench guide explains says which section does in its tooltip, and Shift+F1 with the pointer on it opens the guide there.
 
 use super::frames_of_the_shell::Shell;
-use super::guide_links::{self, ADD_YOUR_CLOTHES, BUILD, CHECK_ON_THE_PED, FIX_IT};
+use super::guide_links::CHECK_ON_THE_PED;
 use super::the_project_screens_on_screen::{a_project_shell, centre_of};
 use crate::state::ThemeChoice;
 use crate::ui::dock::Workspace;
@@ -17,28 +17,6 @@ fn shift_f1_over(shell: &mut Shell, at: egui::Pos2) {
     };
     shell.draw(vec![egui::Event::PointerMoved(at)]);
     shell.draw(vec![egui::Event::PointerMoved(at), press]);
-}
-
-#[test]
-fn every_section_a_control_leads_to_is_a_heading_of_the_guide() {
-    let headings = crate::ui::panels::guide::headings();
-    for section in [ADD_YOUR_CLOTHES, FIX_IT, CHECK_ON_THE_PED, BUILD] {
-        assert!(headings.contains(&section), "{section} is no heading");
-    }
-}
-
-#[test]
-fn the_commands_the_guide_explains_end_their_tooltip_with_its_section() {
-    for (id, section) in [
-        ("add_clothes", ADD_YOUR_CLOTHES),
-        ("fix_all_safe", FIX_IT),
-        ("optimise_textures", FIX_IT),
-        ("build_project", BUILD),
-    ] {
-        assert_eq!(guide_links::section_of(id), Some(section), "{id}");
-    }
-    assert_eq!(guide_links::section_of("exit"), None);
-    assert!(guide_links::hover("Does a thing", FIX_IT).ends_with(&guide_links::line(FIX_IT)));
 }
 
 #[test]

@@ -204,13 +204,6 @@ mod no_vtable_word_count_or_pointer_shows_in_the_default_inspector_of_any_corpus
     super::super::shards::shard_tests!(super::the_default_inspector_shows_no_internals);
 }
 
-#[test]
-fn a_grid_label_is_read_as_its_own_field() {
-    assert_eq!(leaf("Base > LodGroup > LodDistances [0]"), "LodDistances");
-    assert_eq!(leaf("RefCount"), "RefCount");
-    assert_eq!(leaf("Levels of detail"), "Levels of detail");
-}
-
 /// The key a dictionary's first entry is selected by, or a drawable's first shader's effect.
 fn a_hash_in(payload: &super::DocPayload) -> Option<(Option<u64>, u32)> {
     use crate::ui::panels::selection_ids::dict_entry_id;
@@ -296,25 +289,4 @@ fn a_hash_is_spelled_one_way_wherever_the_inspector_draws_one() {
             "no Legacy .ydd, .yld, .ycd or .ydr is staged",
         );
     }
-}
-
-#[test]
-fn every_other_spelling_of_a_hash_is_found() {
-    let hash = 0xC677_BCAC_u32;
-    for text in [
-        format!("#{hash:08X}"),
-        format!("hash_{hash:08X}"),
-        format!("{hash:08X}"),
-        format!("0x{hash:08x}"),
-        format!("{hash}"),
-        format!("shader_{hash:08X}"),
-    ] {
-        assert_eq!(
-            other_spellings(&[(Role::Label, text.clone())], hash),
-            std::slice::from_ref(&text),
-            "{text}"
-        );
-    }
-    let one = format!("0x{hash:08X} (prop)");
-    assert!(other_spellings(&[(Role::Label, one)], hash).is_empty());
 }

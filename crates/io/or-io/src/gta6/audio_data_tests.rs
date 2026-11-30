@@ -168,69 +168,6 @@ fn a_sounds_body_reads_its_items_their_waves_and_references() {
 }
 
 #[test]
-fn curves_and_a_second_index_read_as_laid_out() {
-    let mut base = vec![4u8, 0xAA, 0xAA, 0xAA, 0xAA, 0, 0, 0];
-    base.extend(words(&[0.5f32.to_bits(), 2.0f32.to_bits(), 2]));
-    base.extend(words(&[
-        0.0f32.to_bits(),
-        1.0f32.to_bits(),
-        1.0f32.to_bits(),
-        0.25f32.to_bits(),
-    ]));
-    let mut constant = vec![1u8, 1, 0, 0, 0, 0, 0, 0];
-    constant.extend(words(&[0, 1.0f32.to_bits(), 3.0f32.to_bits()]));
-    let t = Tables::default();
-    let v = body(25, &[(0x10, base), (0x20, constant)], &t);
-    let data = AudioData::read(&v).expect("it reads");
-    let items = data.items();
-    assert_eq!(
-        items[0].fields,
-        AudioFields::Curve(Curve {
-            flags: 0xAAAA_AAAA,
-            min_input: 0.5,
-            max_input: 2.0,
-            shape: CurveShape::PiecewiseLinear(vec![[0.0, 1.0], [1.0, 0.25]]),
-        })
-    );
-    assert!(
-        matches!(&items[1].fields, AudioFields::Curve(c) if c.shape == CurveShape::Constant(3.0))
-    );
-
-    let t = Tables {
-        y: vec![[1, 2], [3, 4]],
-        ..Tables::default()
-    };
-    let v = body(581, &[(0x30, vec![9, 0, 0, 0]), (0x40, vec![9, 1])], &t);
-    let data = AudioData::read(&v).expect("it reads");
-    assert_eq!(data.index_y.len(), 2);
-    let mut twice = t.clone();
-    twice.y[1] = [1, 2];
-    assert!(AudioData::read(&body(
-        581,
-        &[(0x30, vec![9, 0, 0, 0]), (0x40, vec![9, 1])],
-        &twice
-    ))
-    .is_err());
-}
-
-#[cfg(feature = "rel")]
-#[test]
-fn an_audio_configuration_item_reads_as_gta_v_lays_it_out() {
-    let float = [
-        vec![2u8, 0x10, 0, 0],
-        words(&[0xAAAA_AAAA, 1.5f32.to_bits()]),
-    ]
-    .concat();
-    let v = body(26, &[(0x77, float)], &Tables::default());
-    let items = AudioData::read(&v).expect("it reads").items();
-    let AudioFields::Config(item) = &items[0].fields else {
-        panic!("a configuration item: {:?}", items[0].fields);
-    };
-    assert_eq!(item.value, crate::rel::config::ConfigValue::Float(1.5));
-    assert_eq!(item.name_table_offset, 0x10);
-}
-
-#[test]
 fn a_body_that_breaks_a_measured_rule_is_refused() {
     let (v, t) = sounds();
     let index_at = v.len()

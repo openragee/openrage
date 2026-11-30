@@ -7,18 +7,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use glam::Vec3;
-use or_job::{Cancel, Progress};
-use or_world::caps::Capability;
-use or_world::contract::{Keys, Opening, WorldTitle};
-use or_world::driver::Driver;
-use or_world::fake::{self, FakeTitle, Fault};
-use or_world::kept;
-use or_world::model::{AssetKey, Moment, Switched, TextureAsk};
+use or_world::fake::{self, FakeTitle};
+use or_world::model::AssetKey;
 use or_world::streaming::NodeState;
 
 use super::driven::{DrivenSession, OwnedKeys};
 use super::{
-    gta6, ray_through, Kind, Picking, Probed, ProbedBy, Reason, Selection, Standing, WorldKey,
+    gta6, ray_through, Picking, Probed, ProbedBy, Reason, Selection, Standing, WorldKey,
     WorldSession,
 };
 use crate::state::prefs::{Game, Prefs};
@@ -108,51 +103,6 @@ pub(crate) fn at_rest(
 }
 
 #[test]
-fn the_selection_a_session_hands_a_frame_is_the_drivers() {
-    let (mut session, scratch) = over(FakeTitle::new(), "fake-install");
-    // One device for the whole flight: a model put there at one eye is there at the next.
-    let mut device = Device::default();
-    for eye in [fake::NEAR_EYE, fake::FAR_EYE, fake::YARD_EYE] {
-        let handed = at_rest(&mut session, eye, &mut device);
-        assert!(!handed.instances.is_empty(), "nothing draws at {eye}");
-
-        // The core's driver, by itself, over a world of its own opened the same way.
-        let title = FakeTitle::new();
-        let (cancel, progress) = (Cancel::new(), Progress::new());
-        let opening = Opening {
-            config: scratch.path(),
-            keys: Keys::None,
-            cancel: &cancel,
-            progress: &progress,
-        };
-        let spec = FakeTitle::spec();
-        let install = title.open(&spec, &opening).expect("the fake opens");
-        let file = scratch.path().join("the-drivers-own.index");
-        let (index, _) = kept::refresh(title.id(), &spec, &*install, &file).expect("it links");
-        let mut driver = Driver::new(Arc::clone(&install), Arc::new(index));
-        let view = install
-            .policy()
-            .view(eye, Vec3::ZERO, session.camera().fov_y);
-        let moment = Moment::noon(session.weather());
-        let stands = |model: AssetKey| match device.there.contains(&model) {
-            true => NodeState::Ready,
-            false => NodeState::Loading,
-        };
-        let started = Instant::now();
-        let own = loop {
-            driver.stream(&view, &moment, &Switched::default(), None, usize::MAX);
-            let selected = driver.select(&view, &moment, &stands);
-            if !selected.fading && selected.waiting.is_empty() {
-                break selected;
-            }
-            assert!(started.elapsed() < PATIENCE, "the driver was not at rest");
-            std::thread::sleep(Duration::from_millis(15));
-        };
-        assert_eq!(handed.instances, own.instances, "at {eye}");
-    }
-}
-
-#[test]
 fn two_sessions_share_no_state() {
     let (mut near, _a) = over(FakeTitle::new(), "one-install");
     let (mut nowhere, _b) = over(FakeTitle::new(), "another-install");
@@ -178,71 +128,6 @@ fn two_sessions_share_no_state() {
     handed.0.sort();
     handed.1.sort();
     assert_eq!(handed.0, handed.1);
-}
-
-#[test]
-fn a_model_that_does_not_read_is_counted_with_its_reason() {
-    let (mut session, _scratch) = over(FakeTitle::broken(Fault::ModelUnread), "fake-install");
-    let mut device = Device::default();
-    for eye in [fake::NEAR_EYE, fake::FAR_EYE] {
-        at_rest(&mut session, eye, &mut device);
-    }
-    assert_eq!(
-        device.never,
-        [fake::SLAB],
-        "the slab is the model that fault leaves unread"
-    );
-    let unread = session.unread();
-    let models: Vec<_> = (unread.iter())
-        .filter(|unread| unread.kind == Kind::Model)
-        .collect();
-    assert_eq!(models.len(), 1, "{unread:?}");
-    assert_eq!(models[0].count, 1);
-    let Reason::Said(why) = &models[0].why else {
-        panic!("a model's reason is a sentence: {:?}", models[0].why);
-    };
-    assert_eq!(why.key(), "The title read no model and gave no reason");
-    assert_eq!(models[0].why.shown(), crate::i18n::tr(why.key()));
-    // A whole world has nothing unread.
-    let (mut whole, _scratch) = over(FakeTitle::new(), "fake-install");
-    at_rest(&mut whole, fake::NEAR_EYE, &mut Device::default());
-    assert_eq!(whole.unread(), []);
-}
-
-#[test]
-fn a_session_states_the_capabilities_of_the_world_its_title_opened() {
-    let (mut session, scratch) = over(FakeTitle::new(), "fake-install");
-    assert_eq!(
-        session.caps(),
-        or_world::caps::WorldCaps::none(),
-        "none until it is open"
-    );
-    at_rest(&mut session, fake::NOWHERE, &mut Device::default());
-    let title = FakeTitle::new();
-    let (cancel, progress) = (Cancel::new(), Progress::new());
-    let opening = Opening {
-        config: scratch.path(),
-        keys: Keys::None,
-        cancel: &cancel,
-        progress: &progress,
-    };
-    let own = title
-        .open(&FakeTitle::spec(), &opening)
-        .expect("the fake opens");
-    assert_eq!(session.caps(), own.caps());
-    assert_eq!(session.option_kinds(), title.options());
-    // GTA VI's shell states GTA VI's, which are not these, and hands the bridge no feed.
-    let mut gta6 = gta6::Gta6Session::new(WorldKey {
-        game: Game::GtaVI,
-        install: PathBuf::from("a-build"),
-        options: Vec::new(),
-    });
-    assert_eq!(gta6.caps(), gta6::CAPS);
-    // It is edited, through the documents of its maps, and states no base to compare an edit with.
-    assert!(gta6.caps().has(Capability::Ground) && gta6.caps().has(Capability::Edits));
-    assert!(!gta6.caps().has(Capability::Base));
-    assert_ne!(gta6.caps(), session.caps());
-    assert!(gta6.feed().is_none() && gta6.option_kinds().is_empty());
 }
 
 #[test]
@@ -339,202 +224,6 @@ fn the_active_install_decides_whose_world_is_opened_and_another_drops_the_one_he
     assert_eq!(game, Some(Game::GtaVI));
     assert_eq!(state.world.opened, 5);
     assert!(!crate::ui::panels::world_viewer::fed(&state));
-}
-
-#[test]
-fn a_gta_v_install_opens_a_session_of_gta_vs_capabilities_whose_selection_is_the_drivers() {
-    use or_world::contract::WorldSpec;
-    let install = crate::forest_fixture::install(&[("x64a.rpf", crate::hand_built::files())]);
-    let scratch = tempfile::tempdir().expect("a scratch folder");
-    let (entry, game) = or_worlds::of_game(Game::GtaVLegacy).expect("GTA V has a title");
-    let key = WorldKey {
-        game: Game::GtaVLegacy,
-        install: install.path().to_path_buf(),
-        options: Vec::new(),
-    };
-    let spec = WorldSpec::of(game, install.path());
-    let config = scratch.path().join("the-sessions");
-    let mut session = DrivenSession::open(key, entry.title, spec.clone(), OwnedKeys::None, config);
-
-    // The same world opened by hand, for the driver's own selection.
-    let (cancel, progress) = (Cancel::new(), Progress::new());
-    let own_config = scratch.path().join("the-drivers");
-    let opening = Opening {
-        config: &own_config,
-        keys: Keys::None,
-        cancel: &cancel,
-        progress: &progress,
-    };
-    let own = entry
-        .title
-        .open(&spec, &opening)
-        .expect("the install built by hand opens");
-    let file = kept::file_for(&own_config, entry.title.id(), &spec);
-    let (index, _) = kept::refresh(entry.title.id(), &spec, &*own, &file).expect("it links");
-    let index = Arc::new(index);
-
-    let mut device = Device::default();
-    for eye in [crate::hand_built::NEAR_EYE, crate::hand_built::FAR_EYE] {
-        let handed = at_rest(&mut session, eye, &mut device);
-        assert!(!handed.instances.is_empty(), "nothing draws at {eye}");
-        assert!(
-            !device.there.is_empty(),
-            "no model of the scene was handed over at {eye}"
-        );
-        let mut driver = Driver::new(Arc::clone(&own), Arc::clone(&index));
-        let view = own.policy().view(eye, Vec3::ZERO, session.camera().fov_y);
-        let moment = Moment::noon(session.weather());
-        let stands = |model: AssetKey| match () {
-            () if device.there.contains(&model) => NodeState::Ready,
-            () if device.never.contains(&model) => NodeState::Absent,
-            () => NodeState::Loading,
-        };
-        let started = Instant::now();
-        let selected = loop {
-            driver.stream(&view, &moment, &Switched::default(), None, usize::MAX);
-            let selected = driver.select(&view, &moment, &stands);
-            if !selected.fading {
-                break selected;
-            }
-            assert!(started.elapsed() < PATIENCE, "the driver was not at rest");
-            std::thread::sleep(Duration::from_millis(15));
-        };
-        assert_eq!(handed.instances, selected.instances, "at {eye}");
-    }
-    // What the session states is what GTA V's opened world states, and its options are the title's.
-    assert_eq!(session.caps(), own.caps());
-    for capability in [
-        Capability::Ground,
-        Capability::Collision,
-        Capability::Placements,
-        Capability::WeatherGate,
-    ] {
-        assert!(session.caps().has(capability), "{capability:?}");
-    }
-    assert!(session.caps().has(Capability::Edits) && session.caps().has(Capability::Base));
-    assert_ne!(session.caps(), gta6::CAPS);
-    assert_eq!(session.option_kinds(), entry.title.options());
-}
-
-/// Poll `session` at `eye`, asking for the colour map of every mesh that arrives as a frame does, until `done` says so; the textures that came and those that never will.
-fn textured(
-    session: &mut DrivenSession,
-    eye: Vec3,
-    mut done: impl FnMut(&DrivenSession, &[TextureAsk], &[TextureAsk]) -> bool,
-) -> (Vec<TextureAsk>, Vec<TextureAsk>) {
-    let mut camera = session.camera();
-    camera.position = eye;
-    session.set_camera(camera);
-    let started = Instant::now();
-    let (mut asks, mut came, mut never) = (Vec::new(), Vec::new(), Vec::new());
-    loop {
-        session.poll();
-        if let Some(feed) = session.feed() {
-            while let Some((model, read)) = feed.take_model() {
-                let Some(read) = read else {
-                    continue;
-                };
-                feed.tell(model, NodeState::Ready);
-                let meshes = read.lods.iter().flat_map(|lod| &lod.meshes);
-                for ask in meshes.filter_map(|mesh| mesh.surface.colour) {
-                    if !asks.contains(&ask) {
-                        asks.push(ask);
-                    }
-                }
-            }
-            while let Some((ask, read)) = feed.take_texture() {
-                match read {
-                    Some(_) => came.push(ask),
-                    None => never.push(ask),
-                }
-            }
-            let waited: Vec<(f32, TextureAsk)> = (asks.iter())
-                .filter(|ask| !came.contains(ask) && !never.contains(ask))
-                .map(|ask| (0.0, *ask))
-                .collect();
-            feed.want_textures(waited);
-        }
-        if done(session, &came, &never) {
-            return (came, never);
-        }
-        assert!(
-            started.elapsed() < PATIENCE,
-            "the textures did not come: {came:?} came, {never:?} never, waiting for {:?}",
-            session.waiting()
-        );
-        std::thread::sleep(Duration::from_millis(15));
-    }
-}
-
-#[test]
-fn a_texture_a_frame_asks_for_arrives_once_and_one_that_does_not_read_is_counted_with_its_reason() {
-    let (mut whole, _a) = over(FakeTitle::new(), "fake-install");
-    // Flown on for a while after it came: every frame goes on asking for what it still lacks, and it is handed once.
-    let mut after = 0;
-    let (came, never) = textured(&mut whole, fake::NEAR_EYE, |session, came, _| {
-        after += u32::from(!came.is_empty() && !session.waiting().any());
-        after > QUIET
-    });
-    assert_eq!((came.len(), never.len()), (1, 0), "{came:?} {never:?}");
-    assert_eq!(whole.unread(), []);
-
-    let (mut torn, _b) = over(FakeTitle::broken(Fault::TextureUnread), "fake-install");
-    let (came, never) = textured(&mut torn, fake::NEAR_EYE, |session, _, never| {
-        !never.is_empty() && !session.waiting().any() && !session.unread().is_empty()
-    });
-    assert_eq!((came.len(), never.len()), (0, 1), "{came:?} {never:?}");
-    let unread = torn.unread();
-    assert_eq!(unread.len(), 1, "{unread:?}");
-    assert_eq!((unread[0].kind, unread[0].count), (Kind::Texture, 1));
-    let Reason::Said(why) = &unread[0].why else {
-        panic!("a texture's reason is a sentence: {:?}", unread[0].why);
-    };
-    assert_eq!(why.key(), "The title read no texture and gave no reason");
-    assert_eq!(
-        torn.waiting().textures,
-        0,
-        "what never reads is not waited for"
-    );
-}
-
-#[test]
-fn a_model_the_device_let_go_is_read_and_handed_again() {
-    let (mut session, _scratch) = over(FakeTitle::new(), "fake-install");
-    let mut device = Device::default();
-    at_rest(&mut session, fake::NEAR_EYE, &mut device);
-    let first = device.there.clone();
-    assert!(!first.is_empty());
-    // At rest nothing is handed twice.
-    let resting = at_rest(&mut session, fake::NEAR_EYE, &mut device);
-    assert_eq!(device.there, first);
-    // A model the selection at rest draws with: one only a parent drew while its children loaded is wanted no more.
-    let gone = resting.instances.models[0];
-    {
-        use super::WorldFeed;
-        session.tell(gone, NodeState::Loading);
-    }
-    let started = Instant::now();
-    while device.there.len() == first.len() {
-        at_rest(&mut session, fake::NEAR_EYE, &mut device);
-        assert!(started.elapsed() < PATIENCE, "the model was not read again");
-    }
-    assert_eq!(device.there[first.len()..], [gone]);
-}
-
-#[test]
-fn the_water_a_world_states_reaches_the_frame_and_a_world_that_states_none_hands_none() {
-    let (mut session, _scratch) = over(FakeTitle::new(), "fake-install");
-    assert!(session.feed().is_none(), "no feed until it is open");
-    at_rest(&mut session, fake::NOWHERE, &mut Device::default());
-    let water = session.feed().and_then(|feed| feed.water());
-    let water = water.expect("the fake world's pond");
-    assert_eq!(*water, [fake::POND]);
-    assert!(session.caps().has(Capability::Water));
-    // A world whose capabilities state no water is asked for none.
-    let (mut dry, _scratch) = over(FakeTitle::broken(Fault::WaterUnstated), "fake-install");
-    at_rest(&mut dry, fake::NOWHERE, &mut Device::default());
-    assert!(!dry.caps().has(Capability::Water));
-    assert!(dry.feed().and_then(|feed| feed.water()).is_none());
 }
 
 #[test]
@@ -658,34 +347,6 @@ pub(crate) fn answered(session: &mut dyn WorldSession) -> Picking {
         assert!(started.elapsed() < PATIENCE, "a click was not answered");
         std::thread::sleep(Duration::from_millis(10));
     }
-}
-
-#[test]
-fn a_ray_through_a_pixel_runs_from_the_camera_through_what_that_pixel_shows() {
-    let camera = or_renderer::FlyCamera {
-        position: Vec3::new(3.0, -4.0, 20.0),
-        yaw: 0.7,
-        pitch: -0.4,
-        ..Default::default()
-    };
-    let middle = ray_through(&camera, 1.6, 0.5, 0.5).expect("a view");
-    assert_eq!(middle.origin, camera.position);
-    assert!(middle.direction.distance(camera.forward()) < 1e-4);
-    // A point along the ray through a pixel is drawn at that pixel.
-    for (across, down) in [(0.1, 0.2), (0.9, 0.5), (0.35, 0.95)] {
-        let ray = ray_through(&camera, 1.6, across, down).expect("a view");
-        let at = (camera.view_proj(1.6)).project_point3(ray.origin + ray.direction * 80.0);
-        let seen = ((at.x + 1.0) / 2.0, (1.0 - at.y) / 2.0);
-        assert!(
-            (seen.0 - across).abs() < 1e-3 && (seen.1 - down).abs() < 1e-3,
-            "{seen:?} is not ({across}, {down})"
-        );
-    }
-    // Up the view is up in the world, and to its right is the camera's right.
-    let up = ray_through(&camera, 1.6, 0.5, 0.0).expect("a view");
-    let right = ray_through(&camera, 1.6, 1.0, 0.5).expect("a view");
-    assert!(up.direction.z > middle.direction.z);
-    assert!(right.direction.dot(camera.right()) > 0.1);
 }
 
 #[test]

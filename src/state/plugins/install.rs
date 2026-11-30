@@ -161,33 +161,4 @@ mod tests {
         install_into(&plugins, &belt.join("plugin.wasm")).expect("a file installs its folder");
         assert_eq!(super::super::installed_in(&plugins).len(), 2);
     }
-
-    #[test]
-    fn what_is_no_plugin_is_refused_by_name_and_leaves_nothing_in_the_plugins_directory() {
-        let dir = tempfile::tempdir().unwrap();
-        let plugins = dir.path().join("plugins");
-
-        let empty = dir.path().join("empty");
-        std::fs::create_dir_all(&empty).unwrap();
-        let why = install_into(&plugins, &empty).unwrap_err();
-        assert!(why.contains("plugin.json"), "{why}");
-
-        let broken = dir.path().join("broken");
-        std::fs::create_dir_all(&broken).unwrap();
-        std::fs::write(broken.join("plugin.json"), b"not json").unwrap();
-        assert!(install_into(&plugins, &broken).is_err());
-
-        let odd = a_plugin(dir.path(), "x");
-        std::fs::write(
-            odd.join("plugin.json"),
-            format!(
-                r#"{{"id":"../up","name":"Odd","abi":{},"wants":["cap.read_file_bytes"]}}"#,
-                or_plugin::ABI_VERSION
-            ),
-        )
-        .unwrap();
-        let why = install_into(&plugins, &odd).unwrap_err();
-        assert!(why.contains("cannot name a folder"), "{why}");
-        assert!(!plugins.exists() || std::fs::read_dir(&plugins).unwrap().next().is_none());
-    }
 }

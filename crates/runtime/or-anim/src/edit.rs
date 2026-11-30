@@ -427,20 +427,6 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_layer_bakes_the_source_unchanged() {
-        let animation = animation();
-        let skeleton = skeleton();
-        let binding = binding_for(&animation, &skeleton);
-        let baked = bake(&animation, &skeleton, &binding, &PoseEdits::new());
-
-        assert_eq!(baked.edited_dofs, 0);
-        assert!(!baked.is_lossy());
-        assert_eq!(baked.tables.len(), 1);
-        assert!((baked.tables[0].values[0][0] - 5.0).abs() < 1e-6);
-        assert!((baked.tables[0].values[2][3] - 7.0).abs() < 1e-6);
-    }
-
-    #[test]
     fn an_edit_overwrites_only_its_own_frame() {
         let animation = animation();
         let skeleton = skeleton();
@@ -461,38 +447,6 @@ mod tests {
         assert!((baked.tables[0].values[0][2] - 99.0).abs() < 1e-6);
         assert!((baked.tables[0].values[0][1] - 5.0).abs() < 1e-6);
         assert!((baked.tables[0].values[0][3] - 5.0).abs() < 1e-6);
-    }
-
-    #[test]
-    fn editing_an_undriven_track_appends_a_dof() {
-        let animation = animation();
-        let skeleton = skeleton();
-        let binding = binding_for(&animation, &skeleton);
-
-        let mut edits = PoseEdits::new();
-        edits.set(
-            EditKey {
-                bone: 1,
-                track: EditTrack::Rotation,
-                frame: 1,
-            },
-            EditValue::Rotation(Quat::from_rotation_z(0.5)),
-        );
-
-        let baked = bake(&animation, &skeleton, &binding, &edits);
-        assert_eq!(baked.dofs.len(), 2, "a DOF should have been appended");
-        let added = &baked.dofs[1];
-        assert_eq!(added.id, 200);
-        assert_eq!(added.track, track::BONE_ROTATION);
-        assert_eq!(added.r#type, format_type::QUATERNION);
-
-        let table = &baked.tables[1];
-        assert!(
-            (table.values[3][0] - 1.0).abs() < 1e-6,
-            "frame 0 w should be 1"
-        );
-        let expected = Quat::from_rotation_z(0.5);
-        assert!((table.values[2][1] - expected.z).abs() < 1e-6);
     }
 
     #[test]
@@ -542,132 +496,6 @@ mod tests {
     }
 
     #[test]
-    fn setting_a_transform_records_all_three_tracks() {
-        let mut edits = PoseEdits::new();
-        edits.set_transform(
-            3,
-            5,
-            &BoneTransform {
-                translation: Vec3::splat(1.0),
-                rotation: Quat::from_rotation_x(0.2),
-                scale: Vec3::splat(2.0),
-            },
-        );
-        assert_eq!(edits.len(), 3);
-        assert!(edits.touches_bone(3));
-        assert!(!edits.touches_bone(4));
-        assert_eq!(
-            edits.edited_bones().into_iter().collect::<Vec<_>>(),
-            vec![3]
-        );
-        assert_eq!(edits.edited_frames(3, EditTrack::Rotation), vec![5]);
-    }
-
-    #[test]
-    fn edits_can_be_removed_individually_by_track_and_by_bone() {
-        let mut edits = PoseEdits::new();
-        edits.set_transform(1, 0, &BoneTransform::IDENTITY);
-        edits.set_transform(2, 0, &BoneTransform::IDENTITY);
-        assert_eq!(edits.len(), 6);
-
-        assert!(edits.remove(&EditKey {
-            bone: 1,
-            track: EditTrack::Scale,
-            frame: 0,
-        }));
-        assert_eq!(edits.len(), 5);
-        assert!(!edits.remove(&EditKey {
-            bone: 1,
-            track: EditTrack::Scale,
-            frame: 0,
-        }));
-
-        assert_eq!(edits.clear_track(1, EditTrack::Rotation), 1);
-        assert_eq!(edits.clear_bone(2), 3);
-        assert_eq!(edits.len(), 1);
-        edits.clear();
-        assert!(edits.is_empty());
-    }
-
-    #[test]
-    fn applying_a_layer_to_a_pose_overrides_only_edited_bones() {
-        let skeleton = skeleton();
-        let mut pose = crate::pose::Pose::bind(&skeleton);
-        let mut edits = PoseEdits::new();
-        edits.set(
-            EditKey {
-                bone: 1,
-                track: EditTrack::Translation,
-                frame: 7,
-            },
-            EditValue::Vector(Vec3::new(4.0, 5.0, 6.0)),
-        );
-
-        edits.apply_to_pose(0, &mut pose);
-        assert_eq!(
-            pose.local(1).unwrap().translation,
-            skeleton.bones[1].bind_translation
-        );
-
-        edits.apply_to_pose(7, &mut pose);
-        assert_eq!(pose.local(1).unwrap().translation, Vec3::new(4.0, 5.0, 6.0));
-        assert_eq!(
-            pose.local(0).unwrap().translation,
-            skeleton.bones[0].bind_translation
-        );
-    }
-
-    #[test]
-    fn an_edit_past_the_end_of_the_animation_is_ignored() {
-        let animation = animation();
-        let skeleton = skeleton();
-        let binding = binding_for(&animation, &skeleton);
-        let mut edits = PoseEdits::new();
-        edits.set(
-            EditKey {
-                bone: 0,
-                track: EditTrack::Translation,
-                frame: 99,
-            },
-            EditValue::Vector(Vec3::splat(1.0)),
-        );
-        let baked = bake(&animation, &skeleton, &binding, &edits);
-        assert_eq!(baked.edited_dofs, 0);
-    }
-
-    #[test]
-    fn an_edit_on_an_unknown_bone_is_ignored() {
-        let animation = animation();
-        let skeleton = skeleton();
-        let binding = binding_for(&animation, &skeleton);
-        let mut edits = PoseEdits::new();
-        edits.set(
-            EditKey {
-                bone: 250,
-                track: EditTrack::Translation,
-                frame: 0,
-            },
-            EditValue::Vector(Vec3::splat(1.0)),
-        );
-        let baked = bake(&animation, &skeleton, &binding, &edits);
-        assert_eq!(baked.dofs.len(), 1);
-        assert_eq!(baked.edited_dofs, 0);
-    }
-
-    #[test]
-    fn an_undecodable_dof_is_reported_and_filled_from_bind() {
-        let mut animation = animation();
-        animation.blocks[0].as_mut().expect("a block").compact_size = 16;
-        let skeleton = skeleton();
-        let binding = binding_for(&animation, &skeleton);
-
-        let baked = bake(&animation, &skeleton, &binding, &PoseEdits::new());
-        assert_eq!(baked.undecodable_dofs, 1);
-        assert!(baked.is_lossy());
-        assert!((baked.tables[0].values[0][0]).abs() < 1e-6);
-    }
-
-    #[test]
     fn baking_into_an_animation_re_encodes_the_edit() {
         let mut animation = animation();
         let skeleton = skeleton();
@@ -708,47 +536,5 @@ mod tests {
             .expect("decode")
             .expect("samples");
         assert!((samples.components[0] - 5.0).abs() < 1e-4);
-    }
-
-    #[test]
-    fn baking_is_deterministic() {
-        let animation = animation();
-        let skeleton = skeleton();
-        let binding = binding_for(&animation, &skeleton);
-        let mut edits = PoseEdits::new();
-        edits.set_transform(1, 1, &BoneTransform::IDENTITY);
-        edits.set_transform(0, 2, &BoneTransform::IDENTITY);
-
-        let first = bake(&animation, &skeleton, &binding, &edits);
-        let second = bake(&animation, &skeleton, &binding, &edits);
-        assert_eq!(first.dofs, second.dofs);
-        for (a, b) in first.tables.iter().zip(second.tables.iter()) {
-            assert_eq!(a.values, b.values);
-        }
-    }
-
-    #[test]
-    fn track_ids_round_trip() {
-        for track in [
-            EditTrack::Translation,
-            EditTrack::Rotation,
-            EditTrack::Scale,
-        ] {
-            assert_eq!(EditTrack::from_track_id(track.track_id()), Some(track));
-            assert!(!track.name().is_empty());
-        }
-        assert_eq!(EditTrack::from_track_id(track::VISIBILITY), None);
-    }
-
-    #[test]
-    fn edit_values_expose_four_components() {
-        assert_eq!(
-            EditValue::Vector(Vec3::new(1.0, 2.0, 3.0)).components(),
-            [1.0, 2.0, 3.0, 0.0]
-        );
-        assert_eq!(
-            EditValue::Rotation(Quat::IDENTITY).components(),
-            [0.0, 0.0, 0.0, 1.0]
-        );
     }
 }

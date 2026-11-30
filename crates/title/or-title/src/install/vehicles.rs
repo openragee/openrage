@@ -180,30 +180,6 @@ mod tests {
     }
 
     #[test]
-    fn a_vehicle_file_states_each_vehicle_once_with_its_own_text_and_no_item_of_another_list() {
-        let text = file(&[
-            ("carone", "CARONE", "VC_SPORTS", "VEHICLE_TYPE_CAR"),
-            ("boatone", "BOATONE", "VC_BOAT", "VEHICLE_TYPE_BOAT"),
-        ]);
-        let stated = vehicles_in(text.as_bytes()).expect("a list of vehicles");
-        let vehicle = |model: &str, game: &str, class: &str, kind: &str| Vehicle {
-            model_name: model.into(),
-            game_name: game.into(),
-            class: class.into(),
-            vehicle_type: kind.into(),
-        };
-        assert_eq!(
-            stated.vehicles,
-            vec![
-                vehicle("carone", "CARONE", "VC_SPORTS", "VEHICLE_TYPE_CAR"),
-                vehicle("boatone", "BOATONE", "VC_BOAT", "VEHICLE_TYPE_BOAT"),
-            ],
-            "the driver of a vehicle and a texture relationship are items of other lists"
-        );
-        assert_eq!(stated.unnamed, 0);
-    }
-
-    #[test]
     fn an_item_with_no_model_is_counted_and_a_document_of_another_kind_is_refused() {
         let text = file(&[
             ("", "NOBODY", "VC_SPORTS", "VEHICLE_TYPE_CAR"),

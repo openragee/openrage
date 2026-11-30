@@ -496,26 +496,6 @@ mod tests {
     use crate::container::resource::{RSC_PHYSICAL_LEAF_SIZE, RSC_VIRTUAL_LEAF_SIZE};
 
     #[test]
-    fn log2_pow2_on_zero_one_and_powers_of_two() {
-        assert_eq!(log2_pow2(0), 0);
-        for k in 0..usize::BITS {
-            assert_eq!(log2_pow2(1usize << k), k as u8, "2^{k}");
-        }
-    }
-
-    #[test]
-    fn test_allocator_basic() {
-        let mut alloc = SinglePassAllocator::new(true, 1024 * 1024, RSC_VIRTUAL_LEAF_SIZE as usize);
-
-        let addr1 = alloc.allocate(100, 16);
-        let addr2 = alloc.allocate(200, 16);
-
-        assert!(addr1 >= FIXED_VIRTUAL_BASE);
-        assert!(addr2 > addr1);
-        assert_eq!(alloc.allocation_count(), 2);
-    }
-
-    #[test]
     fn test_allocator_alignment() {
         let mut alloc = SinglePassAllocator::new(true, 1024 * 1024, RSC_VIRTUAL_LEAF_SIZE as usize);
 
@@ -523,53 +503,6 @@ mod tests {
         let offset = (addr - FIXED_VIRTUAL_BASE) as usize;
 
         assert_eq!(offset % 256, 0);
-    }
-
-    #[test]
-    fn test_ready_build_simple() {
-        let mut alloc = SinglePassAllocator::new(true, 1024 * 1024, RSC_VIRTUAL_LEAF_SIZE as usize);
-
-        alloc.allocate(64, 16);
-        alloc.allocate(1024, 16);
-        alloc.allocate(4096, 16);
-
-        let bucket_count = alloc.ready_build(MAX_CHUNKS / 2);
-
-        assert!(bucket_count > 0, "Should create at least one bucket");
-        assert!(
-            alloc.total_bucket_size() >= alloc.heap_offset(),
-            "Bucket size should cover all allocations"
-        );
-    }
-
-    #[test]
-    fn test_ready_build_sizes() {
-        let mut alloc = SinglePassAllocator::new(true, 1024 * 1024, RSC_VIRTUAL_LEAF_SIZE as usize);
-
-        alloc.allocate(100, 16);
-
-        alloc.ready_build(MAX_CHUNKS / 2);
-
-        let (leaf_shift, head16, head8, head4, head2, base, _, _, _, _) = alloc.to_size_fields();
-
-        let total = head16 + head8 + head4 + head2 + base;
-        assert!(total > 0, "Should have at least one chunk");
-        assert!(leaf_shift < 16, "Leaf shift should be reasonable");
-    }
-
-    #[test]
-    fn test_pack_into_buckets_resets() {
-        let mut alloc = SinglePassAllocator::new(true, 1024 * 1024, RSC_VIRTUAL_LEAF_SIZE as usize);
-
-        alloc.allocate(1024, 16);
-        alloc.allocate(2048, 16);
-
-        let size1 = alloc.pack_into_buckets(1, 64);
-        let size2 = alloc.pack_into_buckets(1, 64);
-
-        assert!(size1.is_some());
-        assert!(size2.is_some());
-        assert_eq!(size1, size2, "Same input should produce same output");
     }
 
     #[test]

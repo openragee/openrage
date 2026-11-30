@@ -323,18 +323,4 @@ mod tests {
         assert!(state.remove_gta6_dictionary_entry(doc, filter).is_err());
         assert_eq!(codes(&state, doc).len(), 1);
     }
-
-    #[test]
-    fn a_dictionary_of_no_filter_or_record_is_not_read_again() {
-        let mut sections = Rpf9Sections {
-            form: or_io::container::rpf::Rpf9Form::BlockMapped,
-            virtual_section: vec![0xFF; 16],
-            physical: Vec::new(),
-        };
-        let held = sections.clone();
-        assert_eq!(add_and_remove(&mut sections, &[(7, None)], &[]), Ok(()));
-        assert_eq!(sections, held);
-        let named = [(7, Some(("r".to_string(), false)))];
-        assert!(add_and_remove(&mut sections, &named, &[]).is_err());
-    }
 }

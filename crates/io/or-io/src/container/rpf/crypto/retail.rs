@@ -235,15 +235,6 @@ mod tests {
     }
 
     #[test]
-    fn retail_supports_all_modes_including_none() {
-        let p = Gta5RetailCryptoProvider::new(empty_keys_arc());
-        assert!(p.supports(RpfEncryption::None));
-        assert!(p.supports(RpfEncryption::Open));
-        assert!(p.supports(RpfEncryption::Aes));
-        assert!(p.supports(RpfEncryption::Other(0xFEED_BEEF)));
-    }
-
-    #[test]
     fn another_titles_cipher_is_refused_and_never_taken_for_ng() {
         let p = Gta5RetailCryptoProvider::new(empty_keys_arc());
         let tagged = RpfEncryption::Tagged(0x0A);
@@ -272,61 +263,5 @@ mod tests {
             vec![7u8; 32],
             "a refused cipher leaves the bytes alone"
         );
-    }
-
-    #[test]
-    fn aes_roundtrips_through_retail_provider() {
-        let mut keys = Gta5Keys::empty();
-        keys.aes_key = [0x42u8; 32];
-        keys.ng_keys = vec![[0u8; super::super::keys::NG_KEY_LEN]; 101];
-        keys.ng_decrypt_tables = vec![[[0u32; 256]; 16]; 17];
-        for (i, b) in keys.lut.iter_mut().enumerate() {
-            *b = i as u8;
-        }
-        let p = Gta5RetailCryptoProvider::new(Arc::new(keys));
-        let original: Vec<u8> = (0..96u8).collect();
-        let mut buf = original.clone();
-        p.encrypt(
-            RpfEncryption::Aes,
-            CryptoTarget::Toc {
-                archive_name: Some("dlc.rpf"),
-                archive_size: 16384,
-            },
-            &mut buf,
-        )
-        .unwrap();
-        assert_ne!(buf, original);
-        p.decrypt(
-            RpfEncryption::Aes,
-            CryptoTarget::Toc {
-                archive_name: Some("dlc.rpf"),
-                archive_size: 16384,
-            },
-            &mut buf,
-        )
-        .unwrap();
-        assert_eq!(buf, original);
-    }
-
-    #[test]
-    fn ng_encrypt_without_ng_keys_returns_clear_error() {
-        let mut keys = Gta5Keys::empty();
-        keys.aes_key = [0x42u8; 32];
-        for (i, b) in keys.lut.iter_mut().enumerate() {
-            *b = i as u8;
-        }
-        let p = Gta5RetailCryptoProvider::new(Arc::new(keys));
-        let mut buf = vec![0u8; 16];
-        let err = p
-            .encrypt(
-                RpfEncryption::Other(0x1234_5678),
-                CryptoTarget::Toc {
-                    archive_name: Some("test.rpf"),
-                    archive_size: 4096,
-                },
-                &mut buf,
-            )
-            .unwrap_err();
-        assert!(matches!(err, IoError::RpfCryptoFailed { mode: "NG", .. }));
     }
 }

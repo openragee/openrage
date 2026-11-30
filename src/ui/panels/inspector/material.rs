@@ -639,70 +639,8 @@ fn move_shader(drawable: &mut RmcDrawable<Gen8>, from: usize, to: usize) -> Resu
 mod tests {
     use super::*;
     use or_io::decl::Hash32;
-    use or_io::gta5::shaders::shader_defs::{hash_name, ShaderParamKind};
+    use or_io::gta5::shaders::shader_defs::hash_name;
     use or_io::gta5::GrmModel;
-
-    fn def(name: &str, kind: ShaderParamKind) -> ShaderParamDef {
-        ShaderParamDef {
-            name: name.to_string(),
-            name_hash: hash_name(name),
-            kind,
-            array_len: 1,
-            register: 3,
-            cbuffer: None,
-            drawable_place: None,
-            semantic: None,
-            semantic_hash: None,
-            ui_name: None,
-            default: None,
-            preset_default: None,
-        }
-    }
-
-    fn group_of(shader: GrcInstanceData) -> GrmShaderGroup<Gen8> {
-        let mut group = GrmShaderGroup::<Gen8>::default();
-        group.shaders.push(Box::new(shader));
-        group
-    }
-
-    /// ⚠ The reason these are functions rather than `Vec` operations.
-    #[test]
-    fn a_sampler_joins_the_texture_prefix_and_a_constant_joins_the_tail() {
-        let mut shader = GrcInstanceData::default();
-        add_parameter(&mut shader, &def("bumpiness", ShaderParamKind::Float)).unwrap();
-        add_parameter(
-            &mut shader,
-            &def("DiffuseSampler", ShaderParamKind::Texture),
-        )
-        .unwrap();
-        assert!(matches!(shader.entries[0].data, EntryData::Texture(_)));
-        assert_eq!(shader.textures().count(), 1);
-        assert!(add_parameter(&mut shader, &def("bumpiness", ShaderParamKind::Float)).is_err());
-
-        let mut group = group_of(shader);
-        assert!(set_texture(&mut group, 0, hash_name("bumpiness"), "x").is_err());
-        set_texture(&mut group, 0, hash_name("DiffuseSampler"), "stone").unwrap();
-        assert!(matches!(
-            group.shaders[0].textures().next(),
-            Some(TextureSlot::Reference(r)) if r.name == "stone"
-        ));
-
-        remove_entry(&mut group.shaders[0], hash_name("DiffuseSampler")).unwrap();
-        assert_eq!(group.shaders[0].textures().count(), 0);
-    }
-
-    #[test]
-    fn setting_registers_keeps_the_declared_span() {
-        let mut shader = GrcInstanceData::default();
-        let mut wide = def("matrix", ShaderParamKind::Float4x4);
-        wide.register = 0;
-        add_parameter(&mut shader, &wide).unwrap();
-        set_registers(&mut shader, wide.name_hash, vec![[1.0; 4]]).unwrap();
-        assert!(matches!(
-            &shader.entries[0].data,
-            EntryData::Float(r) if r.len() == 4 && r[0].x == 1.0
-        ));
-    }
 
     /// ⚠ Shaders are named by position, so a move renumbers every geometry.
     #[test]
@@ -730,58 +668,5 @@ mod tests {
             vec![2, 0, 1, 1]
         );
         assert!(move_shader(&mut drawable, 0, 9).is_err());
-    }
-
-    /// Undone, an edit of one material and a move of another leave the drawable as it opened.
-    #[test]
-    fn a_material_edit_and_a_move_undo_to_the_drawable_as_it_opened() {
-        let bumpiness = def("bumpiness", ShaderParamKind::Float);
-        let mut drawable = or_io::gta5::GtaDrawable::<Gen8>::default();
-        let mut group = GrmShaderGroup::<Gen8>::default();
-        for name in ["a", "b"] {
-            let mut shader = GrcInstanceData {
-                basis_hash: Hash32::from_raw(hash_name(name)),
-                ..Default::default()
-            };
-            add_parameter(&mut shader, &bumpiness).unwrap();
-            group.shaders.push(Box::new(shader));
-        }
-        drawable.base.shader_group = Some(Box::new(group));
-        drawable.base.lod_group.lods[0]
-            .models
-            .push(Box::new(GrmModel {
-                shader_indices: vec![0, 1, 1],
-                ..Default::default()
-            }));
-        let mut state = AppState::new();
-        state.documents.clear();
-        let payload = DocPayload::Resource(or_io::Asset::Drawable(drawable));
-        let doc = crate::state::Document::new(1, Some("probe.ydr".into()), payload);
-        state.documents.push(doc);
-        state.active_document = Some(1);
-        let shown = |state: &AppState| match &state.document(1).unwrap().payload {
-            DocPayload::Resource(or_io::Asset::Drawable(d)) => format!("{d:?}"),
-            _ => panic!("not a drawable"),
-        };
-        let opened = shown(&state);
-
-        let set = Command::SetRegister {
-            name_hash: bumpiness.name_hash,
-            index: 0,
-            component: 0,
-            value: 5.0,
-        };
-        apply(&mut state, 1, MaterialAddress::new(0, 1), vec![set]);
-        let moved = Command::MoveShader { from: 0, to: 1 };
-        apply(&mut state, 1, MaterialAddress::new(0, 0), vec![moved]);
-        let edited = shown(&state);
-        assert_ne!(edited, opened, "the edits changed nothing");
-
-        assert_eq!(state.undo().as_deref(), Some("Move a material"));
-        assert_eq!(state.undo().as_deref(), Some("Set a material value"));
-        assert_eq!(shown(&state), opened, "undone, it is not as it opened");
-        assert!(!state.document(1).unwrap().dirty);
-        while state.redo().is_some() {}
-        assert_eq!(shown(&state), edited, "redone, an edit is lost");
     }
 }

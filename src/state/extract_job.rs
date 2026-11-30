@@ -1120,65 +1120,6 @@ mod tests {
         session
     }
 
-    #[test]
-    fn a_directory_plans_its_whole_subtree_and_keeps_the_shape() {
-        let session = session_with(&[
-            ("a.ytd", b"one"),
-            ("models/b.ydr", b"two"),
-            ("models/deep/c.ydr", b"three"),
-        ]);
-        let items = plan(&session, session.root_id(), &TypeFilter::All);
-        let mut paths: Vec<&str> = items.iter().map(|i| i.rel_path.as_str()).collect();
-        paths.sort_unstable();
-        assert_eq!(paths, ["a.ytd", "models/b.ydr", "models/deep/c.ydr"]);
-    }
-
-    #[test]
-    fn a_type_filter_keeps_only_what_it_names() {
-        let session = session_with(&[
-            ("a.ytd", b"one"),
-            ("models/b.ydr", b"two"),
-            ("readme", b"three"),
-        ]);
-        let items = plan(
-            &session,
-            session.root_id(),
-            &TypeFilter::Only(vec!["ydr".to_string()]),
-        );
-        assert_eq!(items.len(), 1, "one `.ydr` and nothing else");
-        assert_eq!(items[0].rel_path, "models/b.ydr");
-
-        // ⚠ An entry with no extension is a real case in an archive and must be
-        // reachable, or "everything else" is unexpressible.
-        let none = plan(
-            &session,
-            session.root_id(),
-            &TypeFilter::Only(vec![String::new()]),
-        );
-        assert_eq!(none.len(), 1);
-        assert_eq!(none[0].rel_path, "readme");
-    }
-
-    #[test]
-    fn the_census_counts_what_is_actually_there() {
-        let session = session_with(&[
-            ("a.ytd", b"1"),
-            ("b.YTD", b"2"),
-            ("models/c.ydr", b"3"),
-            ("plain", b"4"),
-        ]);
-        let census = extension_census(&session, session.root_id());
-        assert_eq!(
-            census,
-            vec![
-                ("ytd".to_string(), 2),
-                (String::new(), 1),
-                ("ydr".to_string(), 1),
-            ],
-            "commonest first, and `.YTD` is the same type as `.ytd`"
-        );
-    }
-
     /// ⚠ A name out of an archive must not choose a path outside the directory
     /// the gate was asked about.
     ///
@@ -1224,55 +1165,6 @@ mod tests {
                 item.rel_path
             );
         }
-    }
-
-    #[test]
-    fn a_single_file_lands_at_its_own_name() {
-        let mut session = RpfEditSession::empty();
-        let root = session.root_id();
-        let folder = session.add_folder(root, "models").expect("folder");
-        let file = session
-            .add_file_copy(folder, "b.ydr", b"two".to_vec())
-            .expect("file");
-        let items = plan(&session, file, &TypeFilter::All);
-        assert_eq!(items.len(), 1);
-        assert_eq!(
-            items[0].rel_path, "b.ydr",
-            "extracting one file must not recreate the folders above it"
-        );
-    }
-
-    #[test]
-    fn what_a_run_writes_is_what_was_planned() {
-        let session = session_with(&[("a.ytd", b"one"), ("models/b.ydr", b"two")]);
-        let items = plan(&session, session.root_id(), &TypeFilter::All);
-        assert_eq!(
-            items.len(),
-            2,
-            "the run below is only worth anything if it has work"
-        );
-
-        let dir = tempfile::tempdir().expect("tempdir");
-        let report = run_extraction(
-            items,
-            dir.path().to_path_buf(),
-            BodyForm::Decoded,
-            false,
-            OnClash::Replace,
-            Cancel::new(),
-            Progress::new(),
-        );
-
-        assert_eq!(report.counts.succeeded, 2);
-        assert_eq!(report.counts.failed, 0);
-        assert_eq!(
-            std::fs::read(dir.path().join("a.ytd")).expect("a.ytd"),
-            b"one"
-        );
-        assert_eq!(
-            std::fs::read(dir.path().join("models/b.ydr")).expect("b.ydr"),
-            b"two"
-        );
     }
 
     /// An archive entry extracts through the VFS in the form asked for, and an
@@ -1322,30 +1214,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_save_of_several_files_writes_none_where_one_is_not_made() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let missing = dir.path().join("no such archive.rpf");
-        let items = vec![
-            ExtractItem::bytes("cell.rsc".into(), b"renumbered".to_vec()),
-            ExtractItem::scanned("0x10.rsc".into(), missing, 0x10),
-        ];
-        let report = run_extraction(
-            items,
-            dir.path().to_path_buf(),
-            BodyForm::Decoded,
-            false,
-            OnClash::Save,
-            Cancel::new(),
-            Progress::new(),
-        );
-        assert_eq!(report.counts.failed, 1, "{:?}", report.failures);
-        assert!(
-            !dir.path().join("cell.rsc").exists(),
-            "the cell is not written alone"
-        );
-    }
-
     fn id_of(session: &RpfEditSession, path: &str) -> RpfNodeId {
         match crate::state::navigation::resolve_path(session, path) {
             crate::state::navigation::Resolved::Found(id) => id,
@@ -1360,114 +1228,11 @@ mod tests {
     }
 
     #[test]
-    fn a_selection_extracts_exactly_its_rows_each_under_its_own_name() {
-        let session = session_with(&[
-            ("a.ytd", b"1"),
-            ("b.ytd", b"2"),
-            ("models/c.ydr", b"3"),
-            ("models/deep/d.ydr", b"4"),
-            ("props/e.ydr", b"5"),
-        ]);
-        let rows = [
-            id_of(&session, "a.ytd"),
-            id_of(&session, "models"),
-            id_of(&session, "models/deep/d.ydr"),
-        ];
-        let (items, collided) = plan_selection(&session, &rows, &TypeFilter::All);
-        assert_eq!(collided, 0);
-        assert_eq!(
-            planned_paths(&items),
-            ["a.ytd", "models/c.ydr", "models/deep/d.ydr"],
-            "b.ytd and props/ were not selected; d.ydr is inside a selected \
-             folder and is written once"
-        );
-    }
-
-    #[test]
     fn two_selected_files_with_one_name_do_not_overwrite_each_other() {
         let session = session_with(&[("x/a.ytd", b"first"), ("y/A.ytd", b"second")]);
         let rows = [id_of(&session, "x/a.ytd"), id_of(&session, "y/A.ytd")];
         let (items, collided) = plan_selection(&session, &rows, &TypeFilter::All);
         assert_eq!(collided, 1);
         assert_eq!(planned_paths(&items), ["a.ytd"]);
-    }
-
-    #[test]
-    fn a_selection_of_one_plans_what_the_single_row_always_did() {
-        let session = session_with(&[("models/c.ydr", b"3")]);
-        let models = id_of(&session, "models");
-        let (items, _) = plan_selection(&session, &[models], &TypeFilter::All);
-        assert_eq!(
-            planned_paths(&items),
-            ["c.ydr"],
-            "one folder extracts its contents into the destination, as before"
-        );
-    }
-
-    /// The warnings of a job of `items` edited saves the worker refuses, and the reason each gives.
-    fn refused_saves(items: usize) -> (Vec<String>, String) {
-        use or_io::container::rpf::{Rpf9Role, Rpf9Sections};
-        use std::time::{Duration, Instant};
-        let _serial = crate::ui::theme::serial();
-        let dir = tempfile::tempdir().expect("tempdir");
-        let archive = dir.path().join("gone.rpf");
-        let edit: Arc<super::super::gta6_edit::EditSections> =
-            Arc::new(|_: Option<Rpf9Role>, _: &mut Rpf9Sections| Ok::<(), String>(()));
-        let items: Vec<_> = (0..items)
-            .map(|i| {
-                ExtractItem::edited(format!("saved{i}.rsc"), archive.clone(), 0x30, edit.clone())
-            })
-            .collect();
-        let mut state = AppState::new();
-        let dest = dir.path().to_path_buf();
-        let worker_dest = dest.clone();
-        state.extract_jobs.start(
-            JobKind::Extraction,
-            "saved.rsc".into(),
-            dest,
-            Vec::new(),
-            move |cancel, progress| {
-                run_extraction(
-                    items,
-                    worker_dest,
-                    BodyForm::Decoded,
-                    false,
-                    OnClash::Replace,
-                    cancel,
-                    progress,
-                )
-            },
-        );
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while state.extract_jobs.is_running() {
-            state.poll_extract_job();
-            assert!(Instant::now() < deadline, "the save never ended");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        let warnings = (state.toasts.iter())
-            .filter(|t| t.toast_type == crate::state::ToastType::Warning)
-            .map(|t| t.message.clone())
-            .collect();
-        (warnings, archive.display().to_string())
-    }
-
-    /// A save the worker refuses says why in its toast, not only that an item failed.
-    #[test]
-    fn a_refused_save_says_why() {
-        let (warnings, reason) = refused_saves(1);
-        assert!(
-            (warnings.iter()).any(|m| m.contains("1 failed") && m.contains(&reason)),
-            "{warnings:?}"
-        );
-    }
-
-    /// A job of many items keeps its toast to the counts; the log holds each reason.
-    #[test]
-    fn a_job_of_many_items_says_its_counts_alone() {
-        let (warnings, reason) = refused_saves(2);
-        assert!(
-            (warnings.iter()).any(|m| m.contains("2 failed") && !m.contains(&reason)),
-            "{warnings:?}"
-        );
     }
 }

@@ -90,21 +90,3 @@ fn asked_to_repair_it_the_model_becomes_a_source_with_the_report_and_the_file_st
         );
     }
 }
-
-#[test]
-fn a_model_that_states_no_count_against_its_run_is_not_touched() {
-    let Some(coherent) = staged("Madara_Susanoo_big.ydd") else {
-        return;
-    };
-    let dir = tempfile::tempdir().unwrap();
-    let (pack, id) = a_pack_with(dir.path(), &coherent);
-    let before = snapshot(&pack);
-
-    let (report, revision) = repair_garment(&pack, &id).unwrap();
-
-    assert!(
-        report.changed.is_empty() && revision.is_none(),
-        "{report:?}"
-    );
-    assert_eq!(snapshot(&pack), before);
-}

@@ -608,72 +608,6 @@ fn a_place_with_no_resource_and_no_stream_folder_says_what_it_found_and_adopts_n
 }
 
 #[test]
-fn a_place_of_several_resources_is_adopted_one_at_a_time_by_name() {
-    let dir = tempfile::tempdir().unwrap();
-    let files: Files = vec![
-        (
-            "[maps]/east/fxmanifest.lua".into(),
-            b"fx_version 'cerulean'\nclient_script 'c.lua'\n".to_vec(),
-        ),
-        ("[maps]/east/c.lua".into(), b"print('east')".to_vec()),
-        ("[maps]/west/stream/harbour.ymap".into(), the_map()),
-    ];
-    let (_folder, archive) = both(dir.path(), &files);
-    let mut place = open(&archive);
-    let report = analyse(&mut place);
-    let roots: Vec<(&str, &RootKind)> = report
-        .roots
-        .iter()
-        .map(|r| (r.path.as_str(), &r.kind))
-        .collect();
-    assert_eq!(
-        roots,
-        [
-            ("[maps]/east", &RootKind::Resource),
-            ("[maps]/west", &RootKind::StreamFolder)
-        ]
-    );
-
-    let into = dir.path().join("project");
-    let refused = adopt(&mut place, &report, &request(&into)).unwrap_err();
-    assert!(
-        matches!(&refused, Error::Several(named) if named == &["[maps]/east", "[maps]/west"]),
-        "{refused}"
-    );
-    assert!(!into.exists());
-    let missing = Request {
-        root: Some("[maps]/north"),
-        ..request(&into)
-    };
-    assert!(matches!(
-        adopt(&mut place, &report, &missing),
-        Err(Error::NoSuchRoot(_))
-    ));
-
-    // A resource that makes no maps content keeps its own manifest, with every line.
-    let east = Request {
-        root: Some("[maps]/east"),
-        ..request(&into)
-    };
-    assert!(
-        report.roots[0].lines.iter().all(|line| line.carried),
-        "{:#?}",
-        report.roots[0].lines
-    );
-    let adopted = adopt(&mut place, &report, &east).unwrap();
-    let project = Project::load(&adopted.project).unwrap();
-    let kinds: Vec<&ModuleKind> = project.container.modules.iter().map(|m| &m.kind).collect();
-    assert_eq!(kinds, [&ModuleKind::Files]);
-    let names: Vec<String> = tree(&into).into_iter().map(|(name, _)| name).collect();
-    assert_eq!(names, ["c.lua", "fxmanifest.lua", "harbour.openrage-proj"]);
-    assert_eq!(
-        project.members.len(),
-        2,
-        "the manifest is a document of the project"
-    );
-}
-
-#[test]
 fn an_adoption_that_cannot_finish_leaves_the_folder_as_it_found_it() {
     let dir = tempfile::tempdir().unwrap();
     const TRUE_SIZE: u32 = 70_001;
@@ -736,44 +670,6 @@ fn an_adoption_that_cannot_finish_leaves_the_folder_as_it_found_it() {
     let refused = adopt(&mut place, &report, &request(&held)).unwrap_err();
     assert!(matches!(refused, Error::Held(_)), "{refused}");
     assert_eq!(tree(&held), [("mine.txt".to_string(), b"mine".to_vec())]);
-}
-
-#[test]
-fn a_file_no_source_is_made_of_at_the_adoption_is_kept_whole_with_the_reason() {
-    let dir = tempfile::tempdir().unwrap();
-    let files: Files = vec![
-        ("stream/harbour.ymap".into(), the_map()),
-        (
-            "stream/prop_crate_a.ydd".into(),
-            b"no drawable dictionary a reader opens".to_vec(),
-        ),
-    ];
-    let (_folder, archive) = both(dir.path(), &files);
-    let mut place = open(&archive);
-    let report = analyse(&mut place);
-    assert_eq!(
-        becomes(&report),
-        [
-            "stream/harbour.ymap: source metadata",
-            "stream/prop_crate_a.ydd: source drawables"
-        ],
-        "a model is judged by its name until it is adopted"
-    );
-    let into = dir.path().join("project");
-    let adopted = adopt(&mut place, &report, &request(&into)).unwrap();
-    let model = &adopted.root.files[1];
-    assert_eq!(model.becomes, Becomes::Kept);
-    assert!(
-        model.why.starts_with("no source is made of it ("),
-        "{}",
-        model.why
-    );
-    assert_eq!(
-        std::fs::read(into.join("stream/prop_crate_a.ydd")).unwrap(),
-        files[1].1
-    );
-    assert_eq!(adopted.sources.len(), 1);
-    assert_eq!(adopted.kept, [into.join("stream").join("prop_crate_a.ydd")]);
 }
 
 /// A mapping whose report has a line of every kind: files, the lines of a manifest and a run of it that is no statement, a

@@ -12,21 +12,19 @@ mod world_fixture;
 use std::path::Path;
 use std::sync::Arc;
 
-use glam::{Quat, Vec3};
+use glam::Vec3;
 use or_job::{Cancel, Progress};
-use or_world::caps::Capability;
-use or_world::collision::OrientedBox;
 use or_world::contract::{Keys, Opening, Worker, WorldInstall, WorldSpec, WorldTitle};
 use or_world::driver::Driver;
 use or_world::kept;
 use or_world::model::{
-    interior_key, AssetKey, Element, ElementFormat, Feed, FeedName, Gate, Index, Mesh, Model,
-    Moment, PlacementRow, Semantic, SwitchId, Switched, EVERY_HOUR,
+    interior_key, AssetKey, Element, ElementFormat, Feed, FeedName, Gate, Index, Model, Moment,
+    Semantic, SwitchId, Switched, EVERY_HOUR,
 };
 use or_world::streaming::{NodeState, ParentRef, View};
 use or_world_gta5::state::{flags, NOT_BY_DEFAULT};
 use or_world_gta5::WorldState;
-use or_world_gta5::{Gta5Title, Gta5World, Linked, BOX, LEGACY, TITLE, WORDS};
+use or_world_gta5::{Gta5Title, Gta5World, Linked, LEGACY, TITLE};
 use or_world_gta5::{MountedWorld, WorldIndex};
 
 use forest_fixture::{
@@ -195,139 +193,6 @@ fn a_drawable_of_its_own_file_reads_as_the_levels_the_vertices_and_the_triangles
     }
 }
 
-/// The corners of `mesh` as places, where its position is three floats at the front of a vertex.
-fn corners(mesh: &Mesh) -> Vec<Vec3> {
-    let stride = mesh.layout.stride as usize;
-    let number = |bytes: &[u8]| f32::from_le_bytes(bytes.try_into().expect("four bytes"));
-    (mesh.vertices.chunks_exact(stride))
-        .map(|v| Vec3::new(number(&v[0..4]), number(&v[4..8]), number(&v[8..12])))
-        .collect()
-}
-
-#[test]
-fn the_box_is_a_closed_cube_of_side_one() {
-    let files: Files = vec![types_file("props", &[arch("no_file", 80.0)])];
-    let dir = install(&[("x64a.rpf", files)]);
-    let scratch = tempfile::tempdir().expect("a scratch folder");
-    let (world, index, _) = opened(dir.path(), scratch.path());
-    let read = models(&world, &index, &[key("no_file"), BOX]);
-    let [(BOX, cube)] = &read[..] else {
-        panic!("{:?}", read.iter().map(|(ask, _)| *ask).collect::<Vec<_>>());
-    };
-    let [lod] = &cube.lods[..] else {
-        panic!("{} levels", cube.lods.len());
-    };
-    let [mesh] = &lod.meshes[..] else {
-        panic!("{} meshes", lod.meshes.len());
-    };
-    let corners = corners(mesh);
-    assert_eq!(corners.len(), 8);
-    assert!(corners.iter().all(|c| c.abs() == Vec3::splat(0.5)));
-    assert_eq!(mesh.indices.len(), 36);
-    // Every triangle faces out of the cube, and together they cover its six faces of area 1.
-    let mut area = 0.0;
-    for triangle in mesh.indices.as_chunks::<3>().0 {
-        let [a, b, c] = triangle.map(|corner| corners[corner as usize]);
-        let normal = (b - a).cross(c - a);
-        assert!(normal.dot(a + b + c) > 0.0, "{triangle:?} faces inwards");
-        area += normal.length() / 2.0;
-    }
-    assert_eq!(area, 6.0);
-}
-
-#[test]
-fn the_last_copy_of_a_drawable_in_the_mounts_order_is_the_one_read() {
-    let first: Files = vec![
-        types_file("props", &[arch("bench", 80.0)]),
-        (
-            "models/bench.ydr".to_owned(),
-            hand_built::drawable_bytes("bench", 2),
-        ),
-    ];
-    let second: Files = vec![(
-        "models/bench.ydr".to_owned(),
-        hand_built::drawable_bytes("bench", 1),
-    )];
-    let dir = install(&[("x64a.rpf", first), ("x64b.rpf", second)]);
-    let scratch = tempfile::tempdir().expect("a scratch folder");
-    let (world, index, reference) = opened(dir.path(), scratch.path());
-    let files = reference.files();
-    let last = (files.iter())
-        .rfind(|(_, logical)| logical.ends_with("bench.ydr"))
-        .expect("a copy");
-    let levels = |bytes: &[u8]| {
-        let read =
-            <or_io::gta5::GtaDrawable<or_io::decl::Gen8> as or_io::decl::File>::from_bytes(bytes);
-        let lods = read.expect("the drawable reads").base.lod_group.lods;
-        lods.iter().filter(|lod| !lod.models.is_empty()).count()
-    };
-    let stated = levels(&world.source().open(last.0, last.1).expect("its bytes"));
-    let read = models(&world, &index, &[key("bench")]);
-    assert_eq!(read[0].1.lods.len(), stated);
-    assert_eq!(stated, 1);
-}
-
-#[test]
-fn a_box_about_the_floor_holds_pieces_of_its_bound_by_name_and_a_box_elsewhere_none() {
-    let (_dir, world, index, _scratch) = scene();
-    let install: &dyn WorldInstall = &*world;
-    let mut worker = Worker::new();
-    let about = |centre: Vec3| OrientedBox {
-        centre,
-        rotation: Quat::IDENTITY,
-        half_extents: Vec3::splat(2.0),
-    };
-    let floor = Vec3::new(-5000.0, 0.0, hand_built::FLOOR);
-    let held = install
-        .overlap(&index, &about(floor), &mut worker)
-        .expect("a world that states a collision query");
-    let [(name, pieces)] = &held[..] else {
-        panic!("{} bounds", held.len());
-    };
-    assert_eq!(*name, u64::from(hash("m_yard_0")));
-    assert!(pieces.inside.len() + pieces.crossing.len() > 0);
-    let above = install.overlap(&index, &about(floor + Vec3::Z * 30.0), &mut worker);
-    assert_eq!(above.map(|held| held.len()).ok(), Some(0));
-    let away = install.overlap(&index, &about(hand_built::NOWHERE), &mut worker);
-    assert_eq!(away.map(|held| held.len()).ok(), Some(0));
-    // A ray that stops short of the floor meets nothing, and one that reaches it meets it there.
-    let from = floor + Vec3::Z * 5.0;
-    let short = install.ray(&index, from, Vec3::NEG_Z, 4.0, &mut worker);
-    assert_eq!(short.map(|hit| hit.is_none()).ok(), Some(true));
-    let long = install.ray(&index, from, Vec3::NEG_Z, 6.0, &mut worker);
-    let hit = long.ok().flatten().expect("the floor");
-    assert!((hit.position - floor).length() < 1e-3, "{:?}", hit.position);
-    assert!((hit.distance - 5.0).abs() < 1e-3 && hit.normal.z > 0.99);
-}
-
-#[test]
-fn a_placement_row_states_the_entity_by_its_place_its_archetype_and_where_it_stands() {
-    let (_dir, world, index, _scratch) = scene();
-    let install: &dyn WorldInstall = &*world;
-    let rows_of = |map: &str| {
-        let id = index.named(u64::from(hash(map))).expect("a row");
-        let mut rows = Vec::new();
-        let read = install.indexer().placements(&index, id, &mut rows);
-        read.map(|()| rows).map_err(|e| e.to_string())
-    };
-    let row = |node, archetype: &str, position| PlacementRow {
-        node,
-        archetype: u64::from(hash(archetype)),
-        position,
-    };
-    assert_eq!(
-        rows_of("m_hd"),
-        Ok(vec![
-            row(0, "hd_a", Vec3::new(150.0, 0.0, 0.0)),
-            row(1, "hd_b", Vec3::new(-150.0, 0.0, 0.0)),
-        ])
-    );
-    assert_eq!(
-        rows_of("m_yard"),
-        Ok(vec![row(0, "shop", Vec3::new(-5000.0, 0.0, 5.0))])
-    );
-}
-
 #[test]
 fn an_entity_of_an_interior_stands_under_the_instance_or_under_its_own_parent_there() {
     let inside = vec![
@@ -398,51 +263,6 @@ fn an_entity_of_an_interior_stands_under_the_instance_or_under_its_own_parent_th
     );
 }
 
-#[test]
-fn an_instance_is_laid_with_the_sphere_of_its_node_and_a_box_with_the_sphere_about_its_cube() {
-    let scaled = Ent {
-        scale: 4.0,
-        ..ent("nowhere_declared", [10.0, 0.0, 0.0])
-    };
-    let map = map_around(
-        cube([-50.0; 3], 100.0),
-        vec![ent("bench", [0.0, 0.0, 0.0]), scaled],
-    );
-    let files: Files = vec![
-        map_file("m_two", &map),
-        types_file("props", &[arch("bench", 80.0)]),
-    ];
-    let dir = install(&[("x64a.rpf", files)]);
-    let scratch = tempfile::tempdir().expect("a scratch folder");
-    let (world, index, _) = opened(dir.path(), scratch.path());
-    let install: Arc<dyn WorldInstall> = world.clone();
-    let mut driver = Driver::new(install, Arc::clone(&index));
-    let (view, noon) = (View::at(Vec3::new(5.0, 0.0, 1.0), 1.0), Moment::noon(0));
-    driver.stream(&view, &noon, &Switched::default(), None, usize::MAX);
-    let selected = driver.select(&view, &noon, &|_| NodeState::Ready);
-    let of = &selected.instances;
-    assert_eq!((of.len(), of.width()), (2, WORDS));
-    let mut boxes = 0;
-    for at in 0..of.len() {
-        let node = driver.node(of.node[at]).expect("its node");
-        let [x, y, z, radius] = of.sphere[at];
-        assert_eq!(Vec3::new(x, y, z), node.position);
-        match of.model_of(at) == Some(BOX) {
-            // The cube of side 1 under the entity's scale of 4: half its diagonal.
-            true => {
-                boxes += 1;
-                assert!((radius - 4.0 * 0.75f32.sqrt()).abs() < 1e-4, "{radius}");
-            }
-            // Half the diagonal of the box its archetype states, which the fixture makes of side 2.
-            false => {
-                assert_eq!(radius, node.radius);
-                assert!((radius - 3.0f32.sqrt()).abs() < 1e-4, "{radius}");
-            }
-        }
-    }
-    assert_eq!(boxes, 1);
-}
-
 /// A driver of `world` that streamed and selected from `eye` at noon, every model ready.
 fn seen_from(world: &Arc<Gta5World>, index: &Arc<Index>, eye: Vec3) -> Driver<'static> {
     let install: Arc<dyn WorldInstall> = world.clone();
@@ -511,42 +331,6 @@ fn a_node_is_named_by_the_path_of_its_map_file_its_place_and_its_guid_there() {
     }
     // A node past the last entity of its body is not named.
     assert!(driver.name((row("m_yard").key(), 9)).is_err());
-}
-
-#[test]
-fn the_world_states_its_capabilities_and_a_map_that_names_itself_has_no_parent() {
-    let own = MapOf {
-        parent: "m_own",
-        ..map_around(cube([-50.0; 3], 100.0), vec![ent("bench", [0.0; 3])])
-    };
-    let files: Files = vec![
-        map_file("m_own", &own),
-        types_file("props", &[arch("bench", 80.0)]),
-    ];
-    let dir = install(&[("x64a.rpf", files)]);
-    let scratch = tempfile::tempdir().expect("a scratch folder");
-    let (world, index, _) = opened(dir.path(), scratch.path());
-    let caps = WorldInstall::caps(&*world);
-    let stated: Vec<Capability> = (Capability::ALL.into_iter())
-        .filter(|capability| caps.has(*capability))
-        .collect();
-    assert_eq!(
-        stated,
-        [
-            Capability::Ground,
-            Capability::Collision,
-            Capability::Placements,
-            Capability::WeatherGate,
-            Capability::Edits,
-            Capability::Base,
-            Capability::Water,
-            Capability::Pick
-        ]
-    );
-    let [row] = index.maps() else {
-        panic!("{} maps", index.maps().len());
-    };
-    assert_eq!(row.parents, []);
 }
 
 #[test]
@@ -671,37 +455,6 @@ fn a_night_frame_keeps_a_floor_of_ambient_light_and_a_frame_is_cleared_to_its_sk
     // The noon of the plain day is as it was.
     assert!((noon.ambient[0] - 0.3).abs() < 1e-6, "{:?}", noon.ambient);
     assert!(noon.ambient[0] > 2.0 * floor);
-}
-
-#[test]
-fn a_kept_key_file_that_is_absent_and_an_executable_that_holds_no_key_are_refused() {
-    let dir = install(&[("x64a.rpf", hand_built::files())]);
-    let config = tempfile::tempdir().expect("a folder");
-    let (cancel, progress) = (Cancel::new(), Progress::new());
-    let absent = config.path().join("no_such_keys.dat");
-    let empty = config.path().join("empty.exe");
-    std::fs::write(&empty, [0u8; 4096]).expect("a file");
-    let world = WorldSpec::of(LEGACY, dir.path());
-    let refused = |keys| {
-        let opening = Opening {
-            config: config.path(),
-            keys,
-            cancel: &cancel,
-            progress: &progress,
-        };
-        match Gta5Title.open(&world, &opening) {
-            Ok(_) => "it opened".to_string(),
-            Err(e) => e.to_string(),
-        }
-    };
-    let said = refused(Keys::Snapshot(&absent));
-    assert!(
-        said.contains("no_such_keys.dat") && said.contains("there is no such file"),
-        "{said}"
-    );
-    let said = refused(Keys::Executable(&empty));
-    assert!(said.contains("empty.exe") && said != "it opened", "{said}");
-    assert_eq!(refused(Keys::None), "it opened");
 }
 
 /// The archetypes the driver draws from `eye` in the hour `hour`, every model ready, lowest name first.

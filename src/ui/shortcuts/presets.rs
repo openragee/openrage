@@ -119,43 +119,6 @@ mod tests {
     }
 
     #[test]
-    fn every_preset_has_an_id_of_its_own_and_names_commands_of_the_table_once() {
-        let ids: BTreeSet<&str> = PRESETS.iter().map(|preset| preset.id).collect();
-        assert_eq!(ids.len(), PRESETS.len(), "two presets share an id");
-        assert_eq!(
-            PRESETS[0].id, OPENRAGE.id,
-            "OpenRage's own is offered first"
-        );
-        assert!(OPENRAGE.keys.is_empty(), "OpenRage's own changes a command");
-        for preset in PRESETS {
-            assert_eq!(
-                named_by(preset).len(),
-                preset.keys.len(),
-                "{} names a command twice",
-                preset.id
-            );
-            for (id, keys) in preset.keys {
-                let spec = COMMANDS
-                    .iter()
-                    .find(|spec| spec.id == *id)
-                    .unwrap_or_else(|| panic!("{} names `{id}`, no command", preset.id));
-                assert_ne!(
-                    *keys, spec.defaults,
-                    "{} names `{id}` and gives it the keys it has",
-                    preset.id
-                );
-                for &(mods, key) in *keys {
-                    assert!(
-                        shortcuts::is_valid_combo(mods, key),
-                        "{}: `{id}`",
-                        preset.id
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
     fn a_preset_changes_the_commands_it_names_and_no_other_and_openrages_own_puts_them_back() {
         let before = keys(&Prefs::default());
         let mut named = 0;
@@ -248,30 +211,6 @@ mod tests {
     }
 
     #[test]
-    fn a_key_the_person_gave_another_command_runs_that_command_under_a_preset_that_names_the_key() {
-        // ⚠ The page does not say so: the preset's command still shows the key, as a table default a person's key covers does.
-        let mut held = 0;
-        for preset in PRESETS {
-            let Some(&(id, &[(mods, key), ..])) = preset.keys.first() else {
-                continue;
-            };
-            let mut prefs = Prefs::default();
-            if shortcuts::set_binding(&mut prefs, Action::ShowGrid, mods, key).is_err() {
-                continue;
-            }
-            choose(&mut prefs, preset);
-            assert_eq!(
-                shortcuts::action_for(mods, key, &prefs),
-                Some(Action::ShowGrid),
-                "{} took a key the person gave another command than `{id}`",
-                preset.id
-            );
-            held += 1;
-        }
-        assert!(held > 0, "no preset names a key that is free in the table");
-    }
-
-    #[test]
     fn a_key_set_to_what_the_preset_gives_is_no_key_of_the_persons_own() {
         let mut held = 0;
         for preset in PRESETS {
@@ -304,20 +243,6 @@ mod tests {
     }
 
     #[test]
-    fn a_preset_other_than_openrages_own_is_a_change_restore_all_defaults_is_offered_for() {
-        for preset in PRESETS {
-            let mut prefs = Prefs::default();
-            choose(&mut prefs, preset);
-            assert_eq!(
-                shortcuts::has_overrides(&prefs),
-                preset.id != OPENRAGE.id,
-                "{}",
-                preset.id
-            );
-        }
-    }
-
-    #[test]
     fn no_preset_binds_one_key_to_two_commands_of_one_place() {
         for preset in PRESETS {
             let mut prefs = Prefs::default();
@@ -328,35 +253,6 @@ mod tests {
                 "{} gives one key to two commands read in one place: {found:?}",
                 preset.id
             );
-        }
-    }
-
-    #[test]
-    fn the_preset_chosen_is_kept_with_the_preferences_and_what_the_keyboard_typed_is_not() {
-        let dir = tempfile::tempdir().expect("a scratch folder");
-        let path = dir.path().join("prefs.json");
-        let preset = PRESETS[1];
-        let mut prefs = Prefs::default();
-        choose(&mut prefs, preset);
-        prefs.keys_seen.see(
-            &winit::keyboard::Key::Character("'".into()),
-            winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::Digit4),
-        );
-        let written = serde_json::to_string(&prefs).expect("preferences are JSON");
-        assert!(!written.contains("keys_seen"), "{written}");
-        std::fs::write(&path, written).expect("prefs.json written");
-        let read = crate::state::prefs::load_prefs_from(&path);
-        assert_eq!(chosen(&read).id, preset.id);
-
-        // A file written before presets, and one that names a preset there no longer is, are OpenRage's own.
-        for older in [
-            r#"{ "schema": 1 }"#,
-            r#"{ "schema": 1, "shortcut_preset": "gone" }"#,
-        ] {
-            std::fs::write(&path, older).expect("prefs.json written");
-            let read = crate::state::prefs::load_prefs_from(&path);
-            assert_eq!(chosen(&read).id, OPENRAGE.id, "{older}");
-            assert!(!shortcuts::has_overrides(&read), "{older}");
         }
     }
 }

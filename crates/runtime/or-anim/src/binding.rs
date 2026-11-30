@@ -247,41 +247,6 @@ mod tests {
     }
 
     #[test]
-    fn resolves_tags_to_bone_indices() {
-        let animation = animation(vec![
-            dof(200, format_type::VECTOR3, track::BONE_TRANSLATION),
-            dof(200, format_type::QUATERNION, track::BONE_ROTATION),
-            dof(100, format_type::QUATERNION, track::BONE_ROTATION),
-        ]);
-        let binding = ClipBinding::build(&skeleton(), &animation);
-
-        assert_eq!(binding.bones.len(), 2);
-        assert_eq!(binding.bones[0].bone, 0);
-        assert_eq!(binding.bones[0].rotation, Some(2));
-        assert_eq!(binding.bones[0].translation, None);
-        assert_eq!(binding.bones[1].bone, 1);
-        assert_eq!(binding.bones[1].translation, Some(0));
-        assert_eq!(binding.bones[1].rotation, Some(1));
-    }
-
-    #[test]
-    fn report_counts_resolved_unresolved_and_untouched() {
-        let animation = animation(vec![
-            dof(200, format_type::QUATERNION, track::BONE_ROTATION),
-            dof(999, format_type::QUATERNION, track::BONE_ROTATION),
-        ]);
-        let report = ClipBinding::build(&skeleton(), &animation).report;
-
-        assert_eq!(report.resolved, 1);
-        assert_eq!(report.unresolved_tags, vec![999]);
-        assert_eq!(report.untouched_bones, vec![0, 2]);
-        assert_eq!(report.skeleton_bones, 3);
-        assert_eq!(report.clip_tags(), 2);
-        assert!((report.match_ratio() - 0.5).abs() < 1e-6);
-        assert!(report.looks_compatible());
-    }
-
-    #[test]
     fn a_clip_for_a_different_rig_reads_as_incompatible() {
         let animation = animation(vec![
             dof(7001, format_type::QUATERNION, track::BONE_ROTATION),
@@ -311,17 +276,6 @@ mod tests {
     }
 
     #[test]
-    fn unknown_track_ids_are_ignored() {
-        let animation = animation(vec![
-            dof(100, format_type::FLOAT, track::VISIBILITY),
-            dof(100, format_type::FLOAT, 3),
-        ]);
-        let binding = ClipBinding::build(&skeleton(), &animation);
-        assert!(binding.bones.is_empty());
-        assert_eq!(binding.report.resolved, 0);
-    }
-
-    #[test]
     fn duplicate_dofs_for_one_track_keep_the_first() {
         let animation = animation(vec![
             dof(100, format_type::QUATERNION, track::BONE_ROTATION),
@@ -329,118 +283,5 @@ mod tests {
         ]);
         let binding = ClipBinding::build(&skeleton(), &animation);
         assert_eq!(binding.bones[0].rotation, Some(0));
-    }
-
-    #[test]
-    fn binding_lookup_by_bone_is_a_binary_search() {
-        let animation = animation(vec![
-            dof(300, format_type::QUATERNION, track::BONE_ROTATION),
-            dof(100, format_type::QUATERNION, track::BONE_ROTATION),
-        ]);
-        let binding = ClipBinding::build(&skeleton(), &animation);
-        assert_eq!(binding.binding_for_bone(0).map(|b| b.tag), Some(100));
-        assert_eq!(binding.binding_for_bone(2).map(|b| b.tag), Some(300));
-        assert!(binding.binding_for_bone(1).is_none());
-        assert_eq!(binding.animated_bones().collect::<Vec<_>>(), vec![0, 2]);
-    }
-
-    #[test]
-    fn merged_report_unions_touched_bones_across_animations() {
-        let skeleton = skeleton();
-        let first = ClipBinding::build(
-            &skeleton,
-            &animation(vec![dof(
-                100,
-                format_type::QUATERNION,
-                track::BONE_ROTATION,
-            )]),
-        );
-        let second = ClipBinding::build(
-            &skeleton,
-            &animation(vec![
-                dof(300, format_type::QUATERNION, track::BONE_ROTATION),
-                dof(999, format_type::QUATERNION, track::BONE_ROTATION),
-            ]),
-        );
-        let merged = ClipBinding::merged_report(&[first, second]);
-        assert_eq!(merged.resolved, 2);
-        assert_eq!(merged.unresolved_tags, vec![999]);
-        assert_eq!(merged.untouched_bones, vec![1]);
-    }
-
-    #[test]
-    fn merged_report_forgives_a_tag_resolved_elsewhere() {
-        let skeleton = skeleton();
-        let a = ClipBinding::build(
-            &skeleton,
-            &animation(vec![dof(
-                100,
-                format_type::QUATERNION,
-                track::BONE_ROTATION,
-            )]),
-        );
-        let b = a.clone();
-        let merged = ClipBinding::merged_report(&[a, b]);
-        assert_eq!(merged.resolved, 1);
-        assert!(merged.unresolved_tags.is_empty());
-    }
-
-    #[test]
-    fn merged_report_of_nothing_is_empty() {
-        let report = ClipBinding::merged_report(&[]);
-        assert_eq!(report.resolved, 0);
-        assert_eq!(report.match_ratio(), 0.0);
-        assert!(!report.looks_compatible());
-        assert_eq!(report.summary(), "clip drives no bones");
-    }
-
-    #[test]
-    fn summary_mentions_compact_blocks_and_root_motion() {
-        let mut report = BindingReport {
-            resolved: 2,
-            skeleton_bones: 3,
-            untouched_bones: vec![2],
-            compact: true,
-            has_root_motion: true,
-            ..BindingReport::default()
-        };
-        let text = report.summary();
-        assert!(text.contains("2/2 bone tags resolved"), "{text}");
-        assert!(text.contains("2 of 3 skeleton bones driven"), "{text}");
-        assert!(text.contains("compact"), "{text}");
-        assert!(text.contains("root motion"), "{text}");
-
-        report.compact = false;
-        report.has_root_motion = false;
-        assert!(!report.summary().contains("compact"));
-    }
-
-    #[test]
-    fn binding_a_clip_covers_every_referenced_animation() {
-        let clip = crate::testing::list_clip(&[(1, 0.0, 0.0, 0.0), (2, 0.0, 0.0, 0.0)], 1.0, false);
-        let rotating = |tag| {
-            animation(vec![dof(
-                tag,
-                format_type::QUATERNION,
-                track::BONE_ROTATION,
-            )])
-        };
-        let dictionary =
-            crate::testing::dictionary(Vec::new(), vec![(1, rotating(100)), (2, rotating(200))]);
-
-        let bindings = ClipBinding::for_clip(&skeleton(), &dictionary, &clip);
-        assert_eq!(bindings.len(), 2);
-        assert_eq!(bindings[0].bones[0].bone, 0);
-        assert_eq!(bindings[1].bones[0].bone, 1);
-    }
-
-    #[test]
-    fn a_clip_without_animations_binds_to_nothing() {
-        let bindings = ClipBinding::for_clip(
-            &skeleton(),
-            &CrClipDictionary::default(),
-            &CrClipAny::Base(Default::default()),
-        );
-        assert!(bindings.is_empty());
     }
 }

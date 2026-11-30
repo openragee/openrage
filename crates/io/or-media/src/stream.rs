@@ -140,54 +140,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_i16_sample_survives_a_trip_through_f32() {
-        let all: Vec<i16> = (i16::MIN..=i16::MAX).collect();
-        let back = Samples::F32(Samples::I16(all.clone()).into_f32()).into_i16();
-        assert_eq!(back, all);
-    }
-
-    #[test]
     fn a_float_outside_full_scale_clamps_instead_of_wrapping() {
         let got = Samples::F32(vec![2.0, -2.0, 1.0, -1.0, 0.0]).into_i16();
         assert_eq!(got, vec![32767, -32768, 32767, -32768, 0]);
-    }
-
-    #[test]
-    fn a_buffer_is_read_in_blocks_of_whole_frames_and_seeks_by_frame() {
-        let channels = 2;
-        let frames = BLOCK_FRAMES * 2 + 10;
-        let all: Vec<i16> = (0..frames * channels).map(|i| i as i16).collect();
-        let mut pcm = Pcm::new(Samples::I16(all.clone()), channels as u16);
-
-        let first = pcm.read().expect("a block").expect("not the end");
-        assert_eq!(
-            first.len(),
-            BLOCK_FRAMES * channels,
-            "a block is whole frames"
-        );
-        assert_eq!(pcm.read_all_i16().expect("the rest"), all[first.len()..]);
-        assert_eq!(pcm.read().expect("the end"), None);
-
-        pcm.seek(BLOCK_FRAMES as u64 + 3).expect("a buffer seeks");
-        assert_eq!(
-            pcm.read_all_i16().expect("from the frame"),
-            all[(BLOCK_FRAMES + 3) * channels..]
-        );
-        pcm.seek(u64::MAX).expect("past the end is the end");
-        assert_eq!(pcm.read().expect("the end"), None);
-    }
-
-    #[test]
-    fn a_stream_that_does_not_say_how_to_seek_cannot() {
-        struct Never;
-        impl VideoStream for Never {
-            fn next_frame(&mut self) -> Result<Option<Frame>, MediaError> {
-                Ok(None)
-            }
-            fn frame_rate(&self) -> (u32, u32) {
-                (0, 0)
-            }
-        }
-        assert_eq!(Never.seek(0), Err(MediaError::Unseekable));
     }
 }

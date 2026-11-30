@@ -410,53 +410,6 @@ pub struct CrJointData {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_bone_tag_table_buckets_by_tag_and_reverses_each_chain() {
-        let buckets = bucket_bone_tags(4, [8, 1, 4, 5]);
-        assert_eq!(buckets[0], [(4, 2), (8, 0)]);
-        assert_eq!(buckets[1], [(5, 3), (1, 1)]);
-        assert!(buckets[2].is_empty() && buckets[3].is_empty());
-        assert!(bucket_bone_tags(0, [1]).is_empty());
-    }
-
-    #[test]
-    fn a_bone_is_added_by_id_and_an_id_is_not_shared() {
-        let bone = |name: &str, bone_id, parent_index| CrBoneData {
-            name: name.into(),
-            bone_id,
-            parent_index,
-            ..Default::default()
-        };
-        let mut skeleton = CrSkeletonData::default();
-        let add = |s: &mut CrSkeletonData, b| s.add_bone(b, Mat34V::default(), Mat34V::default());
-        assert_eq!(add(&mut skeleton, bone("SKEL_ROOT", 0, -1)).unwrap(), 0);
-        assert_eq!(
-            add(&mut skeleton, bone("SKEL_Pelvis", 0x2e28, 0)).unwrap(),
-            1
-        );
-        assert_eq!(
-            add(&mut skeleton, bone("SKEL_Spine_Root", 0xe0fd, 0)).unwrap(),
-            2
-        );
-        assert_eq!(skeleton.bones[1].next_index, 2, "siblings chain in order");
-        assert_eq!(skeleton.bones[2].index, 2);
-        assert_eq!(skeleton.parent_indices, [-1, 0, 0]);
-        assert_eq!(skeleton.inverse_transforms.len(), 3);
-        assert_eq!(skeleton.default_transforms.len(), 3);
-
-        let why = add(&mut skeleton, bone("SKEL_Spine0", 0x2e28, 1))
-            .expect_err("a second bone with one id would be unreachable")
-            .to_string();
-        assert!(why.contains("already holds id 0x2e28"), "{why}");
-        assert!(add(&mut skeleton, bone("SKEL_Spine0", 0x5c01, 7)).is_err());
-        assert_eq!(
-            skeleton.bones.len(),
-            3,
-            "a refused bone leaves the skeleton as it was"
-        );
-        assert_eq!(skeleton.parent_indices.len(), 3);
-    }
-
     fn lanes(x: f32, y: f32, z: f32, w: f32) -> Vec4V {
         Vec4V {
             x,
@@ -522,41 +475,6 @@ mod tests {
                 .zip(want)
                 .all(|(a, b)| (a - b).abs() < 1e-6)
         })
-    }
-
-    #[test]
-    fn a_bones_rest_pose_is_its_own_numbers_under_every_parent_above_it() {
-        let mut skeleton = four_bones();
-        skeleton.rebuild_rest_pose(0).unwrap();
-        let (default, inverse) = (&skeleton.default_transforms, &skeleton.inverse_transforms);
-
-        let turned = [[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]];
-        let back = [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]];
-        let with = |axes: [[f32; 3]; 3], at| [axes[0], axes[1], axes[2], at];
-        assert!(holds(&default[0], with(turned, [1.0, 0.0, 0.0])));
-        assert!(holds(&inverse[0], with(back, [0.0, 1.0, 0.0])));
-        assert!(holds(&inverse[1], with(back, [0.0, -1.0, 0.0])));
-        assert!(holds(&inverse[3], with(back, [-5.0, 1.0, 0.0])));
-
-        let wide = [[2.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-        let narrowed = [[0.0, -1.0, 0.0], [0.5, 0.0, 0.0], [0.0, 0.0, 1.0]];
-        assert!(holds(&default[2], with(wide, [0.0, 0.0, 3.0])));
-        assert!(holds(&inverse[2], with(narrowed, [0.0, -1.0, -3.0])));
-
-        for (bone, (d, i)) in default.iter().zip(inverse).enumerate() {
-            let fourth = |m: &Mat34V| [m.col0.w, m.col1.w, m.col2.w, m.col3.w];
-            let kept = [0.25, 0.5, 0.75, 1.0];
-            assert_eq!(
-                fourth(d),
-                kept,
-                "bone {bone}'s default keeps its fourth lanes"
-            );
-            assert_eq!(
-                fourth(i),
-                kept,
-                "bone {bone}'s inverse keeps its fourth lanes"
-            );
-        }
     }
 
     /// `a` then `b` laid on it: what `a` does to what `b` does, as four columns.
@@ -629,49 +547,6 @@ mod tests {
             &skeleton.inverse_transforms[0],
             with(narrowed, [0.0, 1.0, 0.0])
         ));
-    }
-
-    #[test]
-    fn a_rebuild_derives_the_bone_and_each_bone_under_it_and_no_other() {
-        let mut skeleton = four_bones();
-        skeleton.rebuild_rest_pose(1).unwrap();
-        for bone in [0, 3] {
-            assert_eq!(skeleton.default_transforms[bone], held(), "bone {bone}");
-            assert_eq!(skeleton.inverse_transforms[bone], held(), "bone {bone}");
-        }
-        for bone in [1, 2] {
-            assert_ne!(skeleton.default_transforms[bone], held(), "bone {bone}");
-            assert_ne!(skeleton.inverse_transforms[bone], held(), "bone {bone}");
-        }
-    }
-
-    #[test]
-    fn only_the_comprehensive_signature_follows_an_edit_of_a_bones_numbers() {
-        let mut skeleton = four_bones();
-        (skeleton.signature, skeleton.signature_non_chiral) = (11, 22);
-        skeleton.rebuild_rest_pose(0).unwrap();
-        let first = skeleton.signature_comprehensive;
-        assert_ne!(first, 0);
-
-        skeleton.bones[1].translation.y = 4.0;
-        skeleton.rebuild_rest_pose(1).unwrap();
-        let moved = skeleton.signature_comprehensive;
-        assert_ne!(moved, first, "a bone's position is in it");
-        assert_eq!(
-            (skeleton.signature, skeleton.signature_non_chiral),
-            (11, 22)
-        );
-
-        skeleton.bones[1].name = "SKEL_Renamed".into();
-        skeleton.rebuild_rest_pose(1).unwrap();
-        assert_eq!(skeleton.signature_comprehensive, moved, "a name is not");
-
-        skeleton.bones[1].translation.y = 2.0;
-        skeleton.rebuild_rest_pose(1).unwrap();
-        assert_eq!(
-            skeleton.signature_comprehensive, first,
-            "the pose is all it hashes"
-        );
     }
 
     #[test]

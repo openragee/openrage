@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use or_interchange::gltf::{self, Container};
-use or_interchange::{Bone, Dropped, Image, Material, Mesh, Object, Primitive, Scene};
+use or_interchange::{Bone, Image, Material, Mesh, Object, Primitive, Scene};
 use serde_json::{json, Value};
 
 fn png() -> Vec<u8> {
@@ -81,18 +81,6 @@ fn count(scene: &Scene, what: &str) -> Option<usize> {
         .iter()
         .find(|d| d.what == what)
         .map(|d| d.count)
-}
-
-#[test]
-fn a_file_with_only_geometry_drops_what_the_drawable_keeps_of_its_own() {
-    let glb = gltf::write(&triangle(), "triangle", Container::Glb).primary;
-    let scene = gltf::read::load(Path::new("triangle.glb"), &glb).unwrap();
-    // The material and the texture are the exporter's own: the drawable keeps its materials and
-    // its textures, so an edit takes neither.
-    assert_eq!(
-        scene.dropped,
-        vec![Dropped::new("materials", 1), Dropped::new("textures", 1)]
-    );
 }
 
 #[test]

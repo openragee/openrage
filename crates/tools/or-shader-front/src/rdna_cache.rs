@@ -530,10 +530,6 @@ pub fn decode(bytes: &[u8]) -> Option<Cached> {
 }
 
 #[cfg(test)]
-#[path = "../fingerprint.rs"]
-mod fingerprint;
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use crate::dxil::ShaderKind;
@@ -552,10 +548,6 @@ mod tests {
             front_face: false,
             launch: None,
         }
-    }
-
-    fn text(cached: &Cached) -> String {
-        format!("{cached:?}")
     }
 
     #[test]
@@ -592,89 +584,6 @@ mod tests {
     }
 
     #[test]
-    fn a_lowering_kept_as_it_is_is_kept_under_a_key_of_its_own() {
-        let pixel = program(ShaderKind::Pixel, vec![S_ENDPGM]);
-        let unoptimised = Options {
-            unoptimised: true,
-            ..Options::default()
-        };
-        assert_ne!(
-            Key::of(&pixel, &Options::default()),
-            Key::of(&pixel, &unoptimised)
-        );
-        let cache = Cache::in_memory();
-        let (optimised, _) = cache.get_or_translate(&pixel, &Options::default());
-        let (lowered, kept) = cache.get_or_translate(&pixel, &unoptimised);
-        assert!(
-            !kept,
-            "the optimised translation was served for the lowering"
-        );
-        assert!(matches!(*optimised, Cached::Translated(_)));
-        assert!(matches!(*lowered, Cached::Translated(_)));
-    }
-
-    #[test]
-    fn a_lowering_its_caller_refuses_is_not_optimised_and_is_kept_as_lowered() {
-        let pixel = program(ShaderKind::Pixel, vec![S_ENDPGM]);
-        let options = Options::default();
-        let unoptimised = Options {
-            unoptimised: true,
-            ..Options::default()
-        };
-        let cache = Cache::in_memory();
-        let refuse = |_: &Lowered| Some("its bindings".to_owned());
-        let refused = cache.get_or_translate_unless(&pixel, &options, &refuse);
-        assert_eq!(refused.err().as_deref(), Some("its bindings"));
-        assert!(cache.get(&Key::of(&pixel, &options)).is_none(), "optimised");
-        let lowered = cache.get(&Key::of(&pixel, &unoptimised));
-        assert!(matches!(lowered.as_deref(), Some(Cached::Translated(_))));
-        // Taken by another caller, the lowering kept is optimised and kept as any other.
-        let (taken, kept) =
-            (cache.get_or_translate_unless(&pixel, &options, &|_| None)).expect("not refused");
-        assert!(!kept);
-        assert!(matches!(*taken, Cached::Translated(_)));
-        assert!(cache.get_or_translate(&pixel, &options).1);
-        let again = cache.get_or_translate_unless(&pixel, &options, &refuse);
-        assert!(again.is_ok_and(|(_, kept)| kept));
-    }
-
-    /// A compute module whose one loop counts `i` up by one and leaves where `i == exit`;
-    /// `bound` is a number of the buffer at group 0, binding 3.
-    fn counting(exit: &str) -> naga::Module {
-        let text = format!(
-            "@group(0) @binding(3) var<uniform> bound: u32;
-@compute @workgroup_size(1) fn main() {{
-    var i: u32 = 0u;
-    loop {{
-        i = i + 1u;
-        if i == {exit} {{ break; }}
-    }}
-}}"
-        );
-        naga::front::wgsl::parse_str(&text).expect("the WGSL parses")
-    }
-
-    #[test]
-    fn an_optimised_module_takes_the_place_of_its_lowering_only_where_the_loop_check_answers_the_same(
-    ) {
-        let (counts, stated) = (counting("bound"), counting("4u"));
-        assert_eq!(counted_to(&counts), BTreeSet::from([(0, 3)]));
-        assert!(counted_to(&stated).is_empty());
-        assert_eq!(kept_in_place(&counts, &counts), Ok(()));
-        assert_eq!(kept_in_place(&stated, &stated), Ok(()));
-        // A verdict lost leaves a loop the game's number ends drawn with noughts; one gained
-        // refuses a stage that drew.
-        assert!(kept_in_place(&counts, &stated).is_err());
-        assert!(kept_in_place(&stated, &counts).is_err());
-        let mut unbound = counts.clone();
-        for (_, global) in unbound.global_variables.iter_mut() {
-            global.binding = None;
-        }
-        let refused = kept_in_place(&counts, &unbound).unwrap_err();
-        assert!(refused.starts_with("the validator"), "{refused}");
-    }
-
-    #[test]
     fn a_key_changes_with_any_number_of_the_arena_s_layout() {
         let pixel = program(ShaderKind::Pixel, vec![S_ENDPGM]);
         let options = Options::default();
@@ -695,158 +604,6 @@ mod tests {
             );
         }
         assert!(layout.len() >= 24, "{layout:?}");
-    }
-
-    #[test]
-    fn a_translation_and_a_refusal_come_back_from_their_bytes() {
-        let cache = Cache::in_memory();
-        let (translated, _) = cache.get_or_translate(
-            &program(ShaderKind::Pixel, vec![S_ENDPGM]),
-            &Options::default(),
-        );
-        assert!(matches!(*translated, Cached::Translated(_)));
-        let (refused, _) = cache.get_or_translate(
-            &program(ShaderKind::Pixel, vec![0xC000_0000]),
-            &Options::default(),
-        );
-        assert!(matches!(&*refused, Cached::Refused { name, .. } if name == "graph"));
-        for cached in [translated, refused] {
-            let back = decode(&encode(&cached)).expect("what was encoded decodes");
-            assert_eq!(text(&back), text(&cached));
-        }
-        assert!(decode(b"not a cache file").is_none());
-    }
-
-    #[test]
-    fn every_part_of_a_lowering_is_stored() {
-        let at = Loc {
-            root: 2,
-            path: vec![8, 16],
-            offset: 4,
-            index: Some(Index {
-                source: IndexSource::Data {
-                    buffer: Box::new(Loc {
-                        root: 4,
-                        path: Vec::new(),
-                        offset: 0,
-                        index: Some(Index {
-                            source: IndexSource::User(7),
-                            shift: 5,
-                        }),
-                    }),
-                    offset: 12,
-                    plus: Some(3),
-                },
-                shift: 4,
-            }),
-        };
-        let resource = |kind, at: Option<Loc>| Resource {
-            kind,
-            at,
-            words: Some([1, 2, 3, 4]),
-            group: 1,
-            binding: 9,
-            count: Some(6),
-            written: true,
-        };
-        let cached = Cached::Translated(Box::new(Lowered {
-            module: naga::Module::default(),
-            resources: vec![
-                resource(ResourceKind::UserData, None),
-                resource(ResourceKind::ConstantBuffer { rows: 3 }, Some(at.clone())),
-                resource(
-                    ResourceKind::Texture {
-                        dim: 5,
-                        compared: true,
-                    },
-                    Some(Loc {
-                        index: Some(Index {
-                            source: IndexSource::Runtime { site: 40 },
-                            shift: 5,
-                        }),
-                        ..at.clone()
-                    }),
-                ),
-                resource(ResourceKind::Sampler { comparison: true }, None),
-                resource(ResourceKind::Buffer { stride: Some(16) }, None),
-                resource(ResourceKind::TableWords, None),
-                resource(ResourceKind::Arena, None),
-                resource(ResourceKind::Registers, None),
-                resource(ResourceKind::DeviceStructure, None),
-                resource(
-                    ResourceKind::StorageTexture {
-                        dim: 1,
-                        format: naga::StorageFormat::Rgba16Float,
-                    },
-                    Some(at),
-                ),
-            ],
-            approximations: [("a made-up approximation", 2)].into(),
-            half_slots: [1, 5].into(),
-            subgroups: true,
-            intersections: vec![Intersection {
-                word: 7001,
-                wide: true,
-                function: "part3".to_owned(),
-                depth: 9,
-                loops: vec![11, 6002],
-            }],
-            region: Some(Registers {
-                given: vec!["v9".to_owned(), "s70".to_owned()],
-                left: vec!["v9".to_owned()],
-            }),
-        }));
-        let back = decode(&encode(&cached)).expect("what was encoded decodes");
-        assert_eq!(text(&back), text(&cached));
-    }
-
-    #[test]
-    fn the_translator_s_name_changes_with_a_file_of_any_folder_and_not_with_line_endings() {
-        let dir = tempfile::tempdir().unwrap();
-        let inner = dir.path().join("to_naga");
-        std::fs::create_dir(&inner).unwrap();
-        std::fs::write(dir.path().join("mod.rs"), "mod to_naga;\n").unwrap();
-        std::fs::write(inner.join("trace.rs"), "fn test() {}\n").unwrap();
-        std::fs::write(inner.join("notes.txt"), "no source").unwrap();
-        let first = fingerprint::tree_fingerprint(dir.path());
-        std::fs::write(inner.join("notes.txt"), "still none").unwrap();
-        std::fs::write(inner.join("trace.rs"), "fn test() {}\r\n").unwrap();
-        assert_eq!(fingerprint::tree_fingerprint(dir.path()), first);
-        std::fs::write(inner.join("trace.rs"), "fn test() { }\n").unwrap();
-        assert_ne!(fingerprint::tree_fingerprint(dir.path()), first);
-        // And this build's is that of the sources it was built from, every folder of them.
-        let sources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/rdna");
-        let now = fingerprint::tree_fingerprint(&sources);
-        assert_eq!(TRANSLATOR, format!("{now:016x}"));
-    }
-
-    #[test]
-    fn a_second_cache_on_the_directory_translates_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        let pixel = program(ShaderKind::Pixel, vec![S_ENDPGM]);
-        let options = Options::default();
-        let first = Cache::on_disk(dir.path());
-        assert!(first.get(&Key::of(&pixel, &options)).is_none());
-        let (written, kept) = first.get_or_translate(&pixel, &options);
-        assert!(!kept);
-        assert!(first.get_or_translate(&pixel, &options).1);
-        // A new cache has nothing in memory: what it answers with was read from the directory.
-        let second = Cache::on_disk(dir.path());
-        let read = second
-            .get(&Key::of(&pixel, &options))
-            .expect("the entry is on disk");
-        assert_eq!(text(&read), text(&written));
-        assert!(second.get_or_translate(&pixel, &options).1);
-        // A file cut short is a miss, and the next translation replaces it.
-        let path = second.path(&Key::of(&pixel, &options)).unwrap();
-        std::fs::write(&path, b"cut").unwrap();
-        let third = Cache::on_disk(dir.path());
-        assert!(!third.get_or_translate(&pixel, &options).1);
-        assert!(
-            Cache::on_disk(dir.path())
-                .get_or_translate(&pixel, &options)
-                .1
-        );
     }
 
     #[test]

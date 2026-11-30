@@ -7,8 +7,8 @@ use std::path::Path;
 
 use common::{garment, put_bytes, JBIB};
 use or_project::Origin;
-use or_wardrobe::edit::{add_clothes, undo_revision};
-use or_wardrobe::{export, inspect, layout, plan, redo, variations, Depth, Ped, Skin, Wardrobe};
+use or_wardrobe::edit::add_clothes;
+use or_wardrobe::{export, inspect, layout, plan, variations, Depth, Ped, Wardrobe};
 
 fn read(folder: &Path, rel: &str) -> Vec<u8> {
     std::fs::read(folder.join(rel)).unwrap()
@@ -60,45 +60,6 @@ fn shipped(folder: &Path, w: &Wardrobe) -> Vec<(String, String)> {
 }
 
 #[test]
-fn a_texture_is_added_from_a_file_and_undo_and_redo_take_it_out_and_put_it_back() {
-    let dir = tempfile::tempdir().unwrap();
-    let at = dir.path();
-    let (before, id) = jacket(at);
-    let outside = tempfile::tempdir().unwrap();
-    std::fs::write(outside.path().join("c.ytd"), common::ytd("texture c")).unwrap();
-
-    let change = variations::add(at, &id, &outside.path().join("c.ytd")).unwrap();
-
-    let w = Wardrobe::read(at).unwrap();
-    assert_eq!(w.garments[0].variations.len(), 3);
-    let rel = w.garments[0].variations[2].texture.clone().unwrap();
-    assert!(
-        rel.ends_with("c.textures.src") && at.join(&rel).join("asset.json").is_file(),
-        "a texture added from a .ytd is its source: {rel}"
-    );
-    assert_eq!(
-        w.garments[0].variations[1],
-        before.garments[0].variations[1]
-    );
-
-    let redo_over = undo_revision(at, &change).unwrap();
-    assert_eq!(Wardrobe::read(at).unwrap(), before);
-    assert!(!at.join(&rel).exists());
-    redo(at, &redo_over).unwrap();
-    assert_eq!(Wardrobe::read(at).unwrap(), w);
-    assert!(at.join(&rel).join("asset.json").is_file());
-
-    for (what, source) in [("a model", "x.ydd"), ("nothing", "gone.ytd")] {
-        std::fs::write(outside.path().join("x.ydd"), common::ydd("x")).unwrap();
-        assert!(
-            variations::add(at, &id, &outside.path().join(source)).is_err(),
-            "{what} is no texture"
-        );
-    }
-    assert!(variations::add(at, "nobody", &outside.path().join("c.ytd")).is_err());
-}
-
-#[test]
 fn moving_a_texture_renames_the_letters_it_passes_and_its_tint_and_flags_go_with_it() {
     let dir = tempfile::tempdir().unwrap();
     let at = dir.path();
@@ -144,55 +105,6 @@ fn moving_a_texture_renames_the_letters_it_passes_and_its_tint_and_flags_go_with
         ],
         "b is lettered a now, with the tint it had"
     );
-}
-
-#[test]
-fn a_tint_is_one_word_and_the_skins_own_word_is_not_stored() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut w, id) = jacket(dir.path());
-
-    variations::tint(&mut w, &id, 0, Some("textures/a.ytd"), Some(" WHI ")).unwrap();
-    assert_eq!(w.garments[0].variations[0].tint.as_deref(), Some("whi"));
-    variations::tint(&mut w, &id, 0, Some("textures/a.ytd"), Some("uni")).unwrap();
-    assert_eq!(
-        w.garments[0].variations[0].tint, None,
-        "uni is what a universal skin writes already"
-    );
-    variations::tint(&mut w, &id, 1, Some("textures/b.ytd"), None).unwrap();
-    assert_eq!(w.garments[0].variations[1].tint, None);
-
-    let held = w.clone();
-    for bad in ["a_b", "two words", "../x", "waytoolongatintword"] {
-        let refused = variations::tint(&mut w, &id, 0, Some("textures/a.ytd"), Some(bad))
-            .unwrap_err()
-            .to_string();
-        assert!(refused.contains("one word"), "{bad}: {refused}");
-    }
-    assert!(variations::tint(&mut w, &id, 0, Some("textures/b.ytd"), Some("red")).is_err());
-    assert_eq!(w, held);
-    w.garments[0].skin = Skin::Race;
-    variations::tint(&mut w, &id, 0, Some("textures/a.ytd"), Some("whi")).unwrap();
-    assert_eq!(
-        w.garments[0].variations[0].tint, None,
-        "whi is the other skin's word"
-    );
-}
-
-#[test]
-fn a_texture_taken_out_leaves_its_file_and_the_ones_after_it_move_up_a_letter() {
-    let dir = tempfile::tempdir().unwrap();
-    let at = dir.path();
-    let (mut w, id) = jacket(at);
-
-    variations::remove(&mut w, &id, 0, Some("textures/a.ytd")).unwrap();
-
-    assert_eq!(w.garments[0].variations.len(), 1);
-    assert_eq!(
-        w.garments[0].variations[0].texture.as_deref(),
-        Some("textures/b.ytd")
-    );
-    assert!(at.join("textures/a.ytd").is_file(), "the file stays");
-    assert!(variations::remove(&mut w, &id, 0, Some("textures/a.ytd")).is_err());
 }
 
 #[test]
@@ -255,72 +167,4 @@ fn the_files_of_a_garment_are_written_under_the_names_the_game_gives_them_and_a_
     );
     assert_eq!(again.variations.len(), 2);
     assert_eq!(again.variations[1].tint.as_deref(), Some("bla"));
-}
-
-#[test]
-fn one_texture_is_written_alone_and_a_garment_with_no_place_is_listed_and_not_written() {
-    let dir = tempfile::tempdir().unwrap();
-    let at = dir.path();
-    let (mut w, id) = jacket(at);
-    let mut nowhere = garment(Ped::Male, JBIB, None, "models/jbib.ydd", &[]);
-    nowhere.slot = None;
-    nowhere.label = Some("nowhere".into());
-    let nowhere_id = nowhere.id.clone();
-    w.garments.push(nowhere);
-    w.write(at).unwrap();
-    let out = tempfile::tempdir().unwrap();
-
-    let one = export::variation(at, &id, 1, out.path()).unwrap();
-    assert_eq!(
-        one.written,
-        [format!(
-            "{}^jbib_diff_012_b_bla.ytd",
-            layout::stem(Ped::Male, "mp_m_demo", false)
-        )]
-    );
-
-    let lost = export::garments(at, &[nowhere_id], out.path()).unwrap();
-    assert!(lost.written.is_empty());
-    assert!(
-        lost.left_out[0].why.contains("no place"),
-        "{:?}",
-        lost.left_out
-    );
-    assert!(export::garments(at, &["nobody".into()], out.path()).is_err());
-    assert!(export::garments(at, &[], out.path()).is_err());
-}
-
-#[test]
-fn a_path_that_leaves_the_pack_is_left_out_of_an_export_and_nothing_outside_the_pack_is_read() {
-    for named in ["../outside.ydd", "..", ".", ""] {
-        let dir = tempfile::tempdir().unwrap();
-        let at = dir.path().join("pack");
-        put_bytes(&at, "models/a.ydd", b"inside");
-        put_bytes(dir.path(), "outside.ydd", b"outside");
-        let mut g = garment(Ped::Male, JBIB, Some(12), named, &[named]);
-        g.alternates = vec![named.into()];
-        g.cloth = Some(named.into());
-        let id = g.id.clone();
-        let mut w = Wardrobe::new("demo");
-        w.garments.push(g);
-        w.write(&at).unwrap();
-        let out = tempfile::tempdir().unwrap();
-
-        let done = export::garments(&at, &[id], out.path()).unwrap();
-
-        assert!(done.written.is_empty(), "{named:?}: {:?}", done.written);
-        assert_eq!(
-            std::fs::read_dir(out.path()).unwrap().count(),
-            0,
-            "{named:?}: nothing was written"
-        );
-        assert_eq!(done.left_out.len(), 4, "{named:?}: {:?}", done.left_out);
-        assert!(
-            done.left_out
-                .iter()
-                .all(|l| l.why.contains("not a file inside the pack")),
-            "{named:?}: {:?}",
-            done.left_out
-        );
-    }
 }

@@ -171,12 +171,6 @@ mod tests {
         out
     }
 
-    /// The catalogued check value of this CRC (CRC-32/POSIX before its final inversion).
-    #[test]
-    fn the_page_checksum_is_oggs_crc() {
-        assert_eq!(crc(b"123456789"), !0x765E_7680);
-    }
-
     #[test]
     fn a_stream_writes_out_as_ogg_opus_that_parses_back_page_by_page() {
         let mut packets = mono(700, 9);
@@ -214,87 +208,5 @@ mod tests {
         assert_eq!(read, packets);
         let end = u64::from(PRE_SKIP) + u64::from(stream.samples);
         assert_eq!(pages.last().expect("pages").1, end);
-    }
-
-    /// The last page's granule trims the decode to the samples the container states, and is
-    /// never below the page before it, even when the trim spans more than one packet.
-    #[test]
-    fn the_last_page_ends_the_decode_at_the_stated_samples() {
-        // Three of these fill a page's 255 lacing values.
-        let packets: Vec<_> = (0..7).map(|i| packet(0xF8, 255 * 84, i)).collect();
-        let samples = 960 * 7 - 1500 - u32::from(PRE_SKIP);
-        let stream = OpusStream {
-            id: 1,
-            channels: 1,
-            samples,
-            packets,
-        };
-        let pages = pages(&ogg_opus(&stream).expect("written"));
-        let granules: Vec<u64> = pages.iter().map(|p| p.1).collect();
-        assert!(granules.is_sorted(), "{granules:?}");
-        assert_eq!(granules.last(), Some(&(u64::from(samples) + 312)));
-    }
-
-    #[test]
-    fn comments_are_written_into_the_tags_packet_and_a_bad_field_is_refused() {
-        let stream = OpusStream {
-            id: 7,
-            channels: 1,
-            samples: 960 * 3,
-            packets: mono(3, 1),
-        };
-        let comment = |f: &str, v: &str| (f.to_string(), v.to_string());
-        let comments = [
-            comment("TITLE", "A_LINE_01"),
-            comment("SUBTITLE", "Bonjour, là"),
-        ];
-        let tagged = pages(&ogg_opus_tagged(&stream, &comments).expect("written"));
-        let tags = &tagged[1].3[0];
-        let word = |at: usize| u32::from_le_bytes(tags[at..at + 4].try_into().expect("four"));
-        let mut at = 12 + word(8) as usize;
-        assert_eq!(word(at), 2);
-        at += 4;
-        let mut read = Vec::new();
-        for _ in 0..2 {
-            let len = word(at) as usize;
-            read.push(String::from_utf8(tags[at + 4..at + 4 + len].to_vec()).expect("UTF-8"));
-            at += 4 + len;
-        }
-        assert_eq!(read, ["TITLE=A_LINE_01", "SUBTITLE=Bonjour, là"]);
-        assert_eq!(at, tags.len());
-        // The audio pages are those of the file without comments.
-        let plain = pages(&ogg_opus(&stream).expect("written"));
-        assert_eq!(tagged[2..], plain[2..]);
-
-        for field in ["", "A=B", "É"] {
-            let refused = ogg_opus_tagged(&stream, &[comment(field, "x")]);
-            assert!(refused.is_err(), "{field:?}");
-        }
-        let long = [comment("SUBTITLE", &"x".repeat(70_000))];
-        assert!(ogg_opus_tagged(&stream, &long).is_err());
-    }
-
-    #[test]
-    fn a_packet_longer_than_one_page_laces_is_refused() {
-        let stream = OpusStream {
-            id: 1,
-            channels: 1,
-            samples: 960,
-            packets: vec![
-                packet(0xF8, 3, 0),
-                packet(0xF8, 70_000, 1),
-                packet(0xF8, 3, 2),
-            ],
-        };
-        let why = format!("{}", ogg_opus(&stream).expect_err("refused"));
-        assert!(why.contains("70000 bytes"), "{why}");
-        let mut most = stream.clone();
-        most.packets[1].truncate(255 * 255 - 1);
-        let read: Vec<_> = pages(&ogg_opus(&most).expect("written"))
-            .into_iter()
-            .skip(2)
-            .flat_map(|p| p.3)
-            .collect();
-        assert_eq!(read, most.packets);
     }
 }

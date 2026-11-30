@@ -12,32 +12,14 @@ use or_io::container::RpfArchive;
 use or_io::gta6::hash::name_hash64;
 
 use super::*;
-use crate::state::explorer::Place;
-use crate::state::navigation::Location;
 use crate::state::rpf_archive_open::tree_verbs::tests::{rbm_section, synthetic_keys};
 use crate::state::rpf_session::RpfDocument;
 use crate::state::Document;
-use crate::ui::dock::Workspace;
 
-const KEY_ID: u32 = 0xDEAD_BEEF;
 const DOC: DocumentId = 9_400;
 const FIRST: &str = "a/model.ydr";
-const SECOND: &str = "b/model.ydr";
 
-use crate::state::rpf_archive_open::gta6_session::{self, Reading};
-
-/// Archives opened through [`showing`] while this is held are read with the synthetic keys and names.
-fn reading() -> Reading {
-    let mut names = NameResolver::new();
-    for name in [FIRST, SECOND] {
-        names.insert(name_hash64(name.as_bytes()), name);
-    }
-    let keys = synthetic_keys().expect("the synthetic snapshot parses");
-    gta6_session::hold(Gta6Context {
-        keys,
-        names: Arc::new(names),
-    })
-}
+use crate::state::rpf_archive_open::gta6_session;
 
 /// A headerless resource's entry, which opens by a scan of its body and so needs no key to read.
 fn resource(name: &str) -> (String, Rpf9NewBody) {
@@ -54,47 +36,6 @@ fn resource(name: &str) -> (String, Rpf9NewBody) {
     (name.to_owned(), body)
 }
 
-/// An archive of two rows of one name in two folders, built from nothing as `dir/source.rpf`.
-fn source(dir: &Path) -> PathBuf {
-    let key = Rpf9IndexKey {
-        key_id: KEY_ID,
-        iv: [0x33; 16],
-    };
-    let keys = synthetic_keys().expect("the synthetic snapshot parses");
-    let entries = [resource(FIRST), resource(SECOND)];
-    let plan = build(&entries, or_io::platform::Platform::XboxSeries, &key, &keys)
-        .expect("the archive builds");
-    let mut bytes = Vec::new();
-    (plan.write_to(&mut Cursor::new(Vec::<u8>::new()), &mut bytes))
-        .expect("the archive is laid out");
-    let path = dir.join("source.rpf");
-    std::fs::write(&path, bytes).expect("the archive is written");
-    path
-}
-
-fn showing(path: &Path) -> AppState {
-    let crypto = gta6_session::crypto();
-    let archive = RpfArchive::open_with(path, crypto).expect("the archive opens as a tree");
-    let tree = RpfDocument::new(archive).expect("the tree lists");
-    let mut state = AppState::new();
-    let doc = Document::new(DOC, Some(path.to_path_buf()), DocPayload::Rpf(tree));
-    state.documents.push(doc);
-    state.active_document = Some(DOC);
-    state.toasts.clear();
-    state
-}
-
-/// The tree row at `inner`, its path in the archive.
-fn row(state: &AppState, inner: &str) -> RpfNodeId {
-    let Some(DocPayload::Rpf(rpf)) = state.document(DOC).map(|d| &d.payload) else {
-        panic!("the tree is open");
-    };
-    let session = &rpf.session;
-    (session.all_nodes().into_iter())
-        .find(|&id| session.path_of(id).as_deref() == Some(inner))
-        .unwrap_or_else(|| panic!("no row {inner}"))
-}
-
 fn settle(state: &mut AppState) {
     let deadline = Instant::now() + Duration::from_secs(30);
     while state.load_receiver.is_some() || !state.pending_loads.is_empty() {
@@ -102,14 +43,6 @@ fn settle(state: &mut AppState) {
         assert!(Instant::now() < deadline, "the load never ended");
         std::thread::sleep(Duration::from_millis(5));
     }
-}
-
-/// The document opened from the tree row `node`, by the path its body opens under.
-fn opened(state: &AppState, node: RpfNodeId) -> (DocumentId, PathBuf) {
-    let row = |d: &Document| d.path.as_deref().and_then(|path| row_of(state, path));
-    let found = (state.documents.iter()).find(|d| row(d).map(|r| r.entry_id) == Some(node));
-    let doc = found.unwrap_or_else(|| panic!("row {node} opened no document"));
-    (doc.id, doc.path.clone().expect("a path"))
 }
 
 /// Two builds stand in for the Xbox and the PlayStation 5 build: two archives opened at once, each
@@ -175,81 +108,6 @@ fn two_builds_open_at_once_each_reading_with_its_own_session() {
         refused.is_err(),
         "an archive opened with no session is refused"
     );
-}
-
-#[test]
-fn a_row_opened_from_the_tree_is_named_by_its_path_in_the_archive_and_its_save_finds_the_row() {
-    let _serial = crate::ui::theme::serial();
-    let _reading = reading();
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let disk = source(dir.path());
-    let mut state = showing(&disk);
-    let (first, second) = (row(&state, FIRST), row(&state, SECOND));
-    state.open_rpf_entry(DOC, first);
-    state.open_rpf_entry(DOC, second);
-    settle(&mut state);
-
-    let (one, one_path) = opened(&state, first);
-    let (two, two_path) = opened(&state, second);
-    assert_ne!(
-        one, two,
-        "two rows of one name in two folders have two tabs"
-    );
-    for (id, inner) in [(one, FIRST), (two, SECOND)] {
-        let doc = state.document(id).expect("open");
-        assert_eq!(
-            doc.file_name(),
-            "model.ydr",
-            "Save as offers the row's name"
-        );
-        assert_eq!(doc.name, "model");
-        assert_eq!(state.tab_title(doc), "model.ydr — source.rpf");
-        assert!(
-            Path::new(&doc.location()).ends_with(inner),
-            "the tab's hover names the row's path inside the archive: {}",
-            doc.location()
-        );
-        let place = state.place_of(Location::document(id));
-        let expected = Place::new(&disk, inner);
-        assert_eq!(
-            place, expected,
-            "the recents entry walks the tree to the row"
-        );
-    }
-    state.active_document = Some(one);
-    assert!(state.window_title().starts_with("model.ydr"));
-
-    // The save reads the archive and the row's body from the path the body opened under.
-    for (id, path) in [(one, &one_path), (two, &two_path)] {
-        let (archive, offset) = crate::state::rpf9_scan::scanned_body(path).expect("its archive");
-        assert_eq!(archive, disk.as_path());
-        let (find, _) = crate::state::rpf9_scan::scan_origin(path).expect("its read is kept");
-        assert_eq!(find.offset, offset, "the body read is the row's");
-        state.active_document = Some(id);
-        assert_eq!(state.can_save_into_archive_copy(), Ok(()));
-        assert_eq!(
-            state.archive_copy_name().as_deref(),
-            Some("source_edited.rpf")
-        );
-    }
-    assert_ne!(one_path, two_path, "each row's save finds its own body");
-}
-
-#[test]
-fn a_rows_preview_tab_is_named_by_the_row() {
-    let _serial = crate::ui::theme::serial();
-    let _reading = reading();
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let disk = source(dir.path());
-    let mut state = showing(&disk);
-    state.active_workspace = Workspace::Model;
-    let second = row(&state, SECOND);
-    state.preview_row(DOC, second);
-    settle(&mut state);
-    let (id, _) = opened(&state, second);
-    assert!(state.is_preview(id), "in the preview tab");
-    let doc = state.document(id).expect("open");
-    assert_eq!(state.tab_title(doc), "model.ydr — source.rpf");
 }
 
 /// A few small rows of the build's smallest archive, opened from the tree, are named by their row

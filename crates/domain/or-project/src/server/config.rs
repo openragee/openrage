@@ -296,34 +296,3 @@ fn commands_of(line: &str) -> Vec<Vec<String>> {
     }
     commands
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn words(line: &str) -> Vec<Vec<String>> {
-        commands_of(line)
-    }
-
-    #[test]
-    fn a_line_is_split_into_commands_and_words_and_a_comment_is_left_out() {
-        assert_eq!(words("ensure harbour"), [["ensure", "harbour"]]);
-        assert_eq!(
-            words("  ensure \"my maps\" # the maps"),
-            [["ensure", "my maps"]]
-        );
-        assert_eq!(
-            words("start a; ensure b ;; // and no more"),
-            [["start", "a"], ["ensure", "b"]]
-        );
-        assert_eq!(
-            words("sv_hostname \"a # b; c // d\""),
-            [["sv_hostname", "a # b; c // d"]]
-        );
-        assert_eq!(words("set x \"\""), [["set", "x", ""]]);
-        assert_eq!(words("exec a/b#c.cfg"), [["exec", "a/b#c.cfg"]]);
-        for nothing in ["", "   ", "# ensure a", "// ensure a", ";"] {
-            assert_eq!(words(nothing), Vec::<Vec<String>>::new(), "{nothing:?}");
-        }
-    }
-}

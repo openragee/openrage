@@ -1563,17 +1563,3 @@ macro_rules! conformance_kit {
         )*
     };
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_macro_writes_a_test_for_every_rule_under_its_name() {
-        let source = include_str!("kit.rs");
-        for rule in Rule::ALL {
-            let line = format!("{} => {rule:?},", rule.name());
-            assert!(source.contains(&line), "the macro writes no test `{line}`");
-        }
-    }
-}

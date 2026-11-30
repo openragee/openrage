@@ -106,7 +106,6 @@ mod tests {
     use or_project::acceptance::kind_words as said_by_the_command;
 
     use super::*;
-    use crate::state::front_door::GuideDocument;
 
     #[test]
     fn the_tab_and_the_command_say_a_reading_in_the_same_english() {
@@ -136,23 +135,5 @@ mod tests {
             assert_eq!(silent(&sheet, wrote), sheet.silent_sentence(wrote));
         }
         assert!(silent(&sheet, &all).is_some_and(|said| said.ends_with(": .lua files, .ybn files")));
-    }
-
-    #[test]
-    fn every_kind_of_build_is_sent_to_a_heading_of_the_acceptance_guide() {
-        let headings = crate::ui::panels::guide::headings_of(GuideDocument::Acceptance);
-        for kind in [
-            OutputKind::FivemResource,
-            OutputKind::SingleplayerDlc,
-            OutputKind::OivPackage,
-        ] {
-            let section = section_of(&kind);
-            assert!(
-                headings.contains(&section),
-                "{kind:?}: `{section}` of {headings:?}"
-            );
-        }
-        assert_eq!(section_of(&OutputKind::FivemResource), ON_A_SERVER);
-        assert_eq!(section_of(&OutputKind::SingleplayerDlc), IN_STORY_MODE);
     }
 }

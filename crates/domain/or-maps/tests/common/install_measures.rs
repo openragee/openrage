@@ -172,6 +172,7 @@ pub fn cooked_back(extension: &str, bytes: &[u8], work: &Path) -> Cooked {
 /// The copy a mount would load of each file of `extension`, as its logical path, in the mount's order.
 ///
 /// ⚠ `listed` is every file of the mount as `(logical, leaf)`, in the mount's order: the last copy of a leaf is the one loaded.
+#[allow(dead_code)] // the install suite alone calls it
 pub fn winners_of(listed: &[(String, String)], extension: &str) -> Vec<String> {
     let mut last: BTreeMap<String, (usize, &str)> = BTreeMap::new();
     let mut at = 0;

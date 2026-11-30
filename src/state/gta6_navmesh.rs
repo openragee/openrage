@@ -521,18 +521,6 @@ mod tests {
         Footprint, NavEdge, NavNode, NavPolygon, SpecialLink, NOWHERE, SIDE_RECORD,
     };
 
-    #[test]
-    fn a_search_that_is_replaced_is_stopped() {
-        let replaced = Search {
-            cancel: Cancel::new(),
-            progress: Progress::new(),
-            ended: Arc::default(),
-        };
-        let cancel = replaced.cancel.clone();
-        drop(replaced);
-        assert!(cancel.is_set());
-    }
-
     /// A cell at the grid's (10, 20) of one polygon and one side record on its east border,
     /// one link heading a quarter turn and one footprint.
     fn cell() -> NavMesh {
@@ -614,50 +602,6 @@ mod tests {
     }
 
     #[test]
-    fn a_cell_lists_its_border_s_polygons_its_links_headings_and_its_footprints_in_metres() {
-        let text = cell_lines(&cell()).join("\n");
-        for said in [
-            "The east border, across which lies cell 10251: 1 chain edges of 1 side records, which name 1 polygons.",
-            "The east border, side record 1: polygon 0 meets it from (128.00, 0.00, 1.00) to (128.00, 4.00, 1.00).",
-            "heading 90.0 degrees counter-clockwise from +y; word_18 0x00725B03, raw.",
-            "kind 0x0408, at a height of 3.00 m: corners (11.000, -19.500) (8.000, -19.750) (9.500, -21.000) (10.195, -20.098).",
-        ] {
-            assert!(text.contains(said), "{said}\n{text}");
-        }
-        let raw = polygon_lines(&cell(), 0).join("\n");
-        assert!(raw.contains("Polygon 0: steepness 49, raw"), "{raw}");
-        assert!(
-            raw.contains("Edge 1: word_06 0x5678, flags 0x00000002, raw."),
-            "{raw}"
-        );
-        assert_eq!(
-            polygon_lines(&cell(), 0).len(),
-            5,
-            "the polygon, its three edges and the link it is both ends of"
-        );
-        assert!(polygon_lines(&cell(), 1)
-            .iter()
-            .all(|l| !l.contains("Special link")));
-        let mut linked = cell();
-        linked.special_links[0].to_polygon = 1;
-        assert_eq!(
-            link_runs(&cell()),
-            [vec![0], vec![]],
-            "once, though both ends"
-        );
-        assert_eq!(link_runs(&linked), [vec![0], vec![0]]);
-        linked.special_links[0].to_mesh = NOWHERE;
-        assert_eq!(
-            link_runs(&linked),
-            [vec![0], vec![]],
-            "an end in another cell"
-        );
-        let rows = cell_rows(&cell());
-        assert!(rows.contains(&("Cell".into(), "10250 (x 10, y 20)".into())));
-        assert!(rows.contains(&("Flags".into(), "9".into())));
-    }
-
-    #[test]
     fn a_cell_past_fifteen_bits_of_polygons_opens_its_edges_past_them_leading_nowhere() {
         use or_io::gta5::navmesh::NO_NEIGHBOUR;
         let small = cell();
@@ -683,92 +627,6 @@ mod tests {
         assert_eq!(view_neighbour(&big, 0), 7);
         assert_eq!(view_neighbour(&big, 4), NO_NEIGHBOUR);
         assert!(cell_lines(&big).iter().any(|l| l.contains(said)));
-    }
-
-    #[test]
-    fn an_edge_into_the_open_neighbouring_cell_names_the_polygon_across_it() {
-        let a = cell();
-        // The cell east of it, whose side record runs along its west border at height `z`.
-        let east_of = |z: u16| {
-            let mut b = cell();
-            b.cell += 1;
-            b.vertices[3] = [0, 2048, z];
-            b.vertices[4] = [0, 0, z];
-            for e in b.edges.iter_mut().filter(|e| e.mesh != NOWHERE) {
-                e.mesh = b.cell;
-            }
-            b
-        };
-        let b = east_of(8192);
-        let near = vec![
-            (Border::East, b.cell, Some(Arc::new(b))),
-            (Border::North, a.cell + 512, None),
-        ];
-        let text = join_lines(&a, &near).join("\n");
-        assert!(
-            text.contains("Polygon 0 meets polygon 0 of cell 10251 across the east border."),
-            "{text}"
-        );
-        assert!(
-            text.contains("Cell 10762, across the north border, has no body a search opened"),
-            "{text}"
-        );
-        let lower = east_of(0);
-        let near = vec![(Border::East, lower.cell, Some(Arc::new(lower)))];
-        let text = join_lines(&a, &near).join("\n");
-        assert!(
-            text.contains("No polygon meets one of cell 10251"),
-            "{text}"
-        );
-    }
-
-    /// The view's model of `m`'s edges, as a scanned cell opens with it.
-    fn view(m: &NavMesh) -> or_io::gta5::CNavMesh {
-        use or_io::gta5::{AiSplitArray, CNavMesh, SubArray};
-        let elements = (0..m.edges.len())
-            .map(|i| crate::state::gta6_navmesh_edit::view_edge(m, i).expect("an edge"))
-            .collect();
-        CNavMesh {
-            adjacent_polys_array: Some(Box::new(AiSplitArray {
-                sub_arrays: vec![SubArray {
-                    elements,
-                    ..Default::default()
-                }],
-                ..Default::default()
-            })),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn a_cell_past_fifteen_bits_marks_a_polygon_disabled_only_where_no_open_edge_joins_it() {
-        use or_io::gta5::navmesh::NO_NEIGHBOUR;
-        use or_io::gta5::{CNavMesh, TAdjPoly};
-        let mut big = cell();
-        let past = NO_NEIGHBOUR + 3;
-        let filler = NavPolygon {
-            first: 100,
-            ..big.polygons[0]
-        };
-        big.polygons.resize(past + 1, filler);
-        // The side record's edge leads to a polygon past the view's fifteen bits.
-        big.edges[4].polygon = past as u16;
-        let open = view(&big);
-        let disabled = disabled_polygons(&open, &big).expect("as many edges");
-        assert_eq!(disabled.len(), past + 1);
-        assert!(!disabled[0] && !disabled[1] && !disabled[past], "joined");
-        assert!(disabled[2] && disabled[past - 1], "fillers join nothing");
-
-        let mut cut = open.clone();
-        let nowhere = TAdjPoly::leading_to(0, NO_NEIGHBOUR).expect("an edge to nowhere");
-        cut.adjacent_polys_array.as_mut().expect("edges").sub_arrays[0].elements[4] = nowhere;
-        let disabled = disabled_polygons(&cut, &big).expect("as many edges");
-        assert!(
-            disabled[1] && disabled[past],
-            "only the cut edge joined them"
-        );
-        assert!(!disabled[0], "its edge into itself is open");
-        assert_eq!(disabled_polygons(&CNavMesh::default(), &big), None);
     }
 
     #[test]

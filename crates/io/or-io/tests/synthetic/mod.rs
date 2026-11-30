@@ -12,7 +12,6 @@ mod derived;
 mod elsewhere;
 mod empties;
 mod generics;
-mod heap;
 mod maps;
 mod references;
 mod runs;

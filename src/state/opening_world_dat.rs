@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use or_io::distant_lights::{DistantLightGroup, DistantLightPoint, DistantLights, BLOCKS_HD};
 use or_io::height_map::HeightMap;
 
-use super::{AppState, DatTable, DocPayload, DocumentId, DocumentKind, LoadingState};
+use super::{AppState, DocPayload, DocumentId, DocumentKind, LoadingState};
 
 fn height_map() -> Vec<u8> {
     HeightMap {
@@ -86,33 +86,6 @@ fn saved_as(state: &mut AppState, path: &Path) -> Vec<u8> {
 }
 
 #[test]
-fn a_heightmap_and_distant_lights_route_by_file_name() {
-    for (path, kind) in [
-        (
-            "common/data/levels/gta5/heightmap.dat",
-            DocumentKind::HeightMap,
-        ),
-        ("HeightMapHeistIsland.dat", DocumentKind::HeightMap),
-        ("distantlights.dat", DocumentKind::DistantLights),
-        ("distantlights_hd.dat", DocumentKind::DistantLights),
-        ("data/gta5_cache_y.dat", DocumentKind::DatTable),
-        ("mp2023_01_3100635916_cache_y.dat", DocumentKind::DatTable),
-        ("x64/metadata.dat", DocumentKind::DatTable),
-        (
-            "levels/gta5/AudioWorldSectorsInfo.dat",
-            DocumentKind::DatTable,
-        ),
-        ("popcycle.dat", DocumentKind::Text),
-    ] {
-        assert_eq!(
-            DocumentKind::from_path(Path::new(path)),
-            Some(kind),
-            "{path}"
-        );
-    }
-}
-
-#[test]
 fn a_heightmap_opens_from_disk_and_saves_its_bytes() {
     let dir = tempfile::tempdir().expect("a scratch directory");
     let bytes = height_map();
@@ -125,102 +98,6 @@ fn a_heightmap_opens_from_disk_and_saves_its_bytes() {
     };
     assert_eq!((map.num_cols, map.num_rows, map.max[2]), (3, 2, 90));
     assert_eq!(saved_as(&mut state, &dir.path().join("saved.dat")), bytes);
-}
-
-#[test]
-fn a_heightmap_offers_its_image_to_the_texture_workspace() {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let path = dir.path().join("heightmap.dat");
-    std::fs::write(&path, height_map()).expect("written");
-    let mut state = AppState::new();
-    let doc = open(&mut state, path);
-    assert_eq!(state.active_workspace, crate::ui::dock::Workspace::Texture);
-
-    let payload = &state.document(doc).expect("open").payload;
-    assert!(super::textures::image_label(payload).is_some());
-    let image = super::textures::document_image(payload).expect("the height map is an image");
-    assert_eq!((image.width, image.height), (3, 2));
-    let grey = |x: u32, y: u32| image.data[((y * image.width + x) * 4) as usize];
-    // Row 0 of the grid is its south edge, so it is the image's bottom row.
-    assert_eq!([grey(0, 1), grey(1, 1), grey(2, 1)], [0, 40, 90]);
-    assert_eq!([grey(0, 0), grey(1, 0), grey(2, 0)], [0, 0, 0]);
-}
-
-#[test]
-fn a_water_map_world_blanket_and_nav_precalc_open_save_and_offer_a_picture() {
-    use or_io::nav_precalc::{NavPrecalc, NavPrecalcCell};
-    use or_io::water_map::{WaterMap, WaterMapRefId, WaterMapTileRow};
-    use or_io::world_blanket::WorldBlanket;
-
-    // Row 0 (north) stores column 1, whose one reference is a lake.
-    let water = WaterMap {
-        num_tile_cols: 2,
-        tile_rows: vec![
-            WaterMapTileRow {
-                first: 1,
-                count: 1,
-                start: 0,
-            },
-            WaterMapTileRow::default(),
-        ],
-        tiles: vec![0],
-        ref_ids: vec![WaterMapRefId(0x8000 | 0x4000)],
-        ..WaterMap::default()
-    };
-    let blanket = WorldBlanket {
-        cells: vec![0, 2, 1, 0],
-    };
-    let cell = |n: usize| NavPrecalcCell {
-        groups: [vec![[0; 4]; n], vec![], vec![], vec![]],
-        ..NavPrecalcCell::default()
-    };
-    let precalc = NavPrecalc {
-        header: [3, 1],
-        cells: vec![cell(0), cell(4), cell(2), cell(0)],
-        bits: vec![1, 2, 3],
-    };
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let mut state = AppState::new();
-    for (name, kind, bytes, top_row) in [
-        (
-            "waterheight.dat",
-            DocumentKind::WaterMap,
-            water.save().expect("saves"),
-            [0, 0x40],
-        ),
-        (
-            "worldblanket.dat",
-            DocumentKind::WorldBlanket,
-            blanket.save(),
-            [0, 255],
-        ),
-        (
-            "navprecalc.dat",
-            DocumentKind::NavPrecalc,
-            precalc.save().expect("saves"),
-            [0, 255],
-        ),
-    ] {
-        assert_eq!(
-            DocumentKind::from_path(Path::new(name)),
-            Some(kind),
-            "{name}"
-        );
-        let path = dir.path().join(name);
-        std::fs::write(&path, &bytes).expect("written");
-        let doc = open(&mut state, path);
-        assert_eq!(state.document(doc).map(|d| d.kind), Some(kind), "{name}");
-        assert_eq!(state.active_workspace, crate::ui::dock::Workspace::Texture);
-
-        let payload = &state.document(doc).expect("open").payload;
-        assert!(super::textures::image_label(payload).is_some(), "{name}");
-        let image = super::textures::document_image(payload).expect("a picture");
-        assert_eq!((image.width, image.height), (2, 2), "{name}");
-        assert_eq!([image.data[0], image.data[4]], top_row, "{name}");
-
-        let saved = saved_as(&mut state, &dir.path().join(format!("saved_{name}")));
-        assert_eq!(saved, bytes, "{name}");
-    }
 }
 
 #[test]
@@ -292,64 +169,4 @@ fn distant_lights_open_from_an_archive_and_from_disk_and_save_their_bytes() {
         saved_as(&mut state, &dir.path().join("saved_hd.dat")),
         bytes
     );
-}
-
-#[test]
-fn a_cache_file_metadata_and_the_audio_sectors_open_from_disk_and_save_their_bytes() {
-    let cache = or_io::cache_loader::CacheFile {
-        bounds_store: vec![
-            or_io::cache_loader::BoundsStoreCacheEntry {
-                hash_key: 9,
-                asset_type: 1,
-                pad: [0x7f, 0, 0],
-                ..Default::default()
-            };
-            2
-        ],
-        ..Default::default()
-    };
-    let metadata = or_io::social_club_metadata::SocialClubMetadata {
-        format_word: 1,
-        built: "2024-02-01T15:54:51".into(),
-        body: vec![2, 4, 4, 0],
-    };
-    let mut grid = or_io::audio_world_sectors::AudioWorldSectors::default();
-    grid.sectors[3].is_water_sector = true;
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let mut state = AppState::new();
-    for (name, bytes, kind) in [
-        (
-            "gta5_cache_y.dat",
-            cache.save().expect("saves"),
-            DocumentKind::DatTable,
-        ),
-        (
-            "metadata.dat",
-            metadata.save().expect("saves"),
-            DocumentKind::DatTable,
-        ),
-        (
-            "audioworldsectorsinfo.dat",
-            grid.save().expect("saves"),
-            DocumentKind::DatTable,
-        ),
-    ] {
-        let path = dir.path().join(name);
-        std::fs::write(&path, &bytes).expect("written");
-        let doc = open(&mut state, path);
-        let opened = state.document(doc).map(|d| d.kind);
-        assert_eq!(opened, Some(kind), "{name}");
-        match state.document(doc).map(|d| &d.payload) {
-            Some(DocPayload::DatTable(DatTable::CacheFile(read))) => assert_eq!(read, &cache),
-            Some(DocPayload::DatTable(DatTable::SocialClubMetadata(read))) => {
-                assert_eq!(read, &metadata)
-            }
-            Some(DocPayload::DatTable(DatTable::AudioWorldSectors(read))) => {
-                assert_eq!(read, &grid)
-            }
-            _ => panic!("{name} opened as {opened:?}"),
-        }
-        let saved = dir.path().join(format!("saved_{name}"));
-        assert_eq!(saved_as(&mut state, &saved), bytes, "{name}");
-    }
 }

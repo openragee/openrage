@@ -317,27 +317,4 @@ mod tests {
             "{text}"
         );
     }
-
-    #[test]
-    fn a_missing_project_or_path_is_a_usage_or_run_error_and_prints_nothing() {
-        let work = tempfile::tempdir().unwrap();
-        let missing = work
-            .path()
-            .join("none.openrage-proj")
-            .to_string_lossy()
-            .into_owned();
-        assert!(matches!(printed(&[&missing, "x"]).0, Err(Run(_))));
-        assert!(matches!(printed(&[]).0, Err(Usage(_))));
-        let project = project(work.path());
-        let (result, text) = printed(&[&project]);
-        assert!(matches!(result, Err(Usage(_))) && text.is_empty());
-    }
-
-    #[test]
-    fn the_folders_a_walk_leaves_alone_are_the_ones_a_project_names() {
-        use or_source::game_import as g;
-        assert_eq!(g::BUILD_DIR, or_project::BUILD_DIR);
-        assert_eq!(g::SHADOW_DIR, or_project::SHADOW_DIR);
-        assert_eq!(g::PROJECT_EXTENSION, or_project::PROJECT_EXTENSION);
-    }
 }

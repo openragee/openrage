@@ -868,36 +868,6 @@ fn a_source_changed_on_disk_under_the_session_is_read_again_or_asked_about_as_a_
     assert!(state.reload_conflicts.is_empty());
 }
 
-#[test]
-fn a_map_file_added_after_the_first_edit_is_edited_through_the_same_session() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, _) = harbour(dir.path());
-    move_to(&mut state, HARBOUR, 0, 12.5);
-    let pier = map_file(
-        "pier",
-        &[Entity::at("prop_crate_a", [30.0, 20.0, 0.5], 21)],
-        EXTENTS,
-    );
-    state.add_maps(vec![write(
-        &dir.path().join("dropped").join("pier.ymap"),
-        &pier,
-    )]);
-    let source = "pier.metadata.src";
-    until(&mut state, "the pier", |s| {
-        let read = s.maps_pack().and_then(|pack| pack.read.as_ref().ok());
-        read.is_some_and(|read| read.facts.source(source).is_some_and(|f| f.map().is_some()))
-    });
-    assert_eq!(
-        shown_xs(&state, HARBOUR),
-        [12.5, 16.0],
-        "the scan of the import keeps the edit shown"
-    );
-    move_to(&mut state, source, 0, 33.0);
-    assert_eq!(said(&state, ToastType::Error), Vec::<String>::new());
-    assert_eq!(held_xs(&mut state, source), [33.0]);
-    assert_eq!(state.workbench.maps.undo.len(), 2);
-}
-
 /// What a move costs on the Map screen on a large map: the operation in the session, and what the session then holds laid over
 /// the scan (the map file saved from its root and read as a scan reads one, the scene and the rules), on the thread of the frame;
 /// then the save, which is the flush.

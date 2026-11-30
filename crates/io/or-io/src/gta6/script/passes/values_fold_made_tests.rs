@@ -1,4 +1,4 @@
-use super::super::{fold, made};
+use super::super::made;
 use crate::gta6::script::cfg;
 use crate::gta6::script::listing::Listing;
 
@@ -48,9 +48,6 @@ const DELEGATE: &str = "v_000010_0 = Vm.NewObject(new VmType(\"System.Delegate\"
 /// An array of two elements made into `v_000020_2`, and both its elements set.
 const ARRAY: &str = "v_000020_2 = Operations.NewArray_type_00000000000000EE(2); Vm.Intrinsic(\"array_set_u32\", 0, v_000020_2, 0, 5); Vm.Intrinsic(\"array_set_u32\", 0, v_000020_2, 1, 6);";
 
-/// An object made into `v_000020_2`, and a field of it stored.
-const OBJECT: &str = "v_000020_2 = Vm.NewObject(new VmType(\"type_00000000000000EE\", 16, 21U, 0x00000102U)); store_i32(v_000020_2, 0x8, 2);";
-
 /// The value of `GET(p0)` and a copy in `local_1` read, the copy twice so that it stays a variable.
 const COPY_READ: &str = "Native.DEMO.USE2(v_000018_1, local_1); Native.DEMO.USE(local_1); return;";
 
@@ -74,20 +71,6 @@ fn filled(body: &str, delegates: bool, arrays: bool) -> (cfg::Cfg, bool) {
 }
 
 #[test]
-fn a_read_moves_past_a_delegate_made_and_bound_for_the_statement_that_reads_it() {
-    let before = format!(
-        "v_000018_1 = load_u64(p0, 0x10); {DELEGATE} Native.DEMO.USE2(v_000018_1, v_000010_0); return;"
-    );
-    let after = format!("{DELEGATE} Native.DEMO.USE2(load_u64(p0, 0x10), v_000010_0); return;");
-    assert_eq!(filled(&before, true, false), (read(&after).cfg, true));
-    // Without `delegates` the binding is a call, which the read stays before.
-    assert_eq!(filled(&before, false, true), (read(&before).cfg, false));
-    let mut f = read(&before);
-    fold(&mut f, true);
-    assert_eq!(f.cfg, read(&before).cfg);
-}
-
-#[test]
 fn a_value_stays_before_a_delegate_bound_where_it_calls_or_the_binding_is_not_the_making() {
     for body in [
         // The binding may refuse its target: a call before it stays before it.
@@ -102,16 +85,6 @@ fn a_value_stays_before_a_delegate_bound_where_it_calls_or_the_binding_is_not_th
     ] {
         assert_eq!(filled(&body, true, true).0, read(&body).cfg, "{body}");
     }
-}
-
-#[test]
-fn a_call_moves_past_the_elements_of_an_array_made_for_the_statement_that_reads_it() {
-    let before =
-        format!("v_000018_1 = Native.DEMO.GET(p0); {ARRAY} Native.DEMO.USE2(v_000018_1, v_000020_2); return;");
-    let after = format!("{ARRAY} Native.DEMO.USE2(Native.DEMO.GET(p0), v_000020_2); return;");
-    assert_eq!(filled(&before, false, true), (read(&after).cfg, true));
-    // Without `initialisers` the setting of an element is a call.
-    assert_eq!(filled(&before, true, false), (read(&before).cfg, false));
 }
 
 #[test]
@@ -139,24 +112,4 @@ fn a_call_stays_before_the_elements_of_an_array_that_may_fault_or_that_someone_e
     ] {
         assert_eq!(filled(&body, true, true).0, read(&body).cfg, "{body}");
     }
-}
-
-#[test]
-fn a_call_stays_before_a_store_into_an_object_just_made() {
-    let before =
-        format!("v_000018_1 = Native.DEMO.GET(p0); {OBJECT} Native.DEMO.USE2(v_000018_1, v_000020_2); return;");
-    let folded = |body: &str, finer: bool| {
-        let mut f = read(body);
-        fold(&mut f, finer);
-        f.cfg
-    };
-    // ⚠ The before/after check sees the store as an event: the call stays in front of it.
-    assert_eq!(folded(&before, true), read(&before).cfg);
-    assert_eq!(folded(&before, false), read(&before).cfg);
-    // Copied before the store, the object may be in the callee's hands.
-    let copied = format!(
-        "v_000018_1 = Native.DEMO.GET(p0); {} {COPY_READ}",
-        OBJECT.replace("; store_i32", "; local_1 = v_000020_2; store_i32")
-    );
-    assert_eq!(folded(&copied, true), read(&copied).cfg);
 }

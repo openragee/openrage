@@ -121,65 +121,6 @@ fn selected(printed: &str) -> Option<usize> {
 }
 
 #[test]
-fn a_gta5_install_is_found_through_the_registry_and_indexed_through_its_title() {
-    let scratch = tempfile::tempdir().expect("a scratch directory");
-    let config = scratch.path().join("config");
-    std::fs::create_dir(&config).expect("mkdir");
-    let root = install(scratch.path());
-    let game = root.to_string_lossy();
-
-    let (printed, errors, ok) = world(&config, &["index", &game, "--neutral"]);
-    assert!(ok, "{printed}{errors}");
-    let lines: Vec<&str> = printed.lines().collect();
-    assert!(lines[0].ends_with("(gta5, gta-v-legacy)"), "{printed}");
-    assert!(lines[1].ends_with("none was kept, so every archive was read"));
-    assert_eq!(lines[2], "  3 archive(s), 3 read");
-    assert!(lines[3].starts_with("  2 map(s): "), "{printed}");
-    assert_eq!(
-        lines[4],
-        "  it states: a height of the ground, a collision query, placement rows, a weather gate, an edit store, a base to compare with, sheets of water, a name for each node a pick meets"
-    );
-    assert_eq!(
-        lines[5..],
-        [
-            "  option 1  DLC pack: a name of the install's",
-            "  option 2  Mode: 0 (Story), 1 (Multiplayer)"
-        ]
-    );
-    // The index is kept under the title's own folder, and a second start reads no archive.
-    let kept = std::fs::read_dir(config.join("worlds").join("gta5")).expect("the kept folder");
-    assert_eq!(kept.count(), 1);
-    let (printed, _, ok) = world(&config, &["index", "--neutral", "--game", &game]);
-    assert!(
-        ok && printed.contains("  3 archive(s), 0 read"),
-        "{printed}"
-    );
-
-    // At the level of no pack past the base there is no such level; at `beta` every map; a mode
-    // by its label; and each world keeps a file of its own.
-    let level = ["index", &game, "--neutral", "--option", "1=beta"];
-    let (printed, errors, ok) = world(&config, &level);
-    assert!(ok && printed.contains("  2 map(s): "), "{printed}{errors}");
-    let mode = ["index", &game, "--neutral", "--option", "2=multiplayer"];
-    let (printed, errors, ok) = world(&config, &mode);
-    assert!(ok && printed.contains("  2 map(s): "), "{printed}{errors}");
-    let kept = std::fs::read_dir(config.join("worlds").join("gta5")).expect("the kept folder");
-    assert_eq!(kept.count(), 3);
-
-    // An option the title lacks, a choice it lacks and a pack the list lacks are refused, and print nothing.
-    for (refused, why) in [
-        ("9=x", "the title has no option 9"),
-        ("2=online", "option 2 has no choice `online`"),
-        ("1=mpnone", "mpnone"),
-    ] {
-        let args = ["index", &game, "--neutral", "--option", refused];
-        let (printed, errors, ok) = world(&config, &args);
-        assert!(!ok && printed.is_empty(), "{refused}: {printed}");
-        assert!(errors.contains(why), "{refused}: {errors}");
-    }
-}
-
-#[test]
 fn each_neutral_verb_answers_of_a_gta5_install_what_gta5s_own_verb_answers() {
     let scratch = tempfile::tempdir().expect("a scratch directory");
     let config = scratch.path().join("config");

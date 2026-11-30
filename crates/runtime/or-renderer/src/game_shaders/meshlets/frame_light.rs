@@ -10,6 +10,7 @@ use naga::ShaderStage;
 
 use super::forward::LIT;
 use super::frame_around::Around;
+use super::frame_cones::{Cones, Open};
 use super::frame_tone::{FrameTone, Toned};
 use super::shared::Made;
 use super::{bind, required_in, Feed, FrameFeed, Held, Lighting, MeshletScene, DEPTH, GROUPS};
@@ -236,31 +237,62 @@ const VIEW_RECORD: usize = 288;
 // to the ray through it, the near and the far plane, and the frame's size and one over it.
 const RAY_ROWS: usize = 0x10;
 const PLANES: usize = 0x34;
+const DEPTH_TERMS: usize = 0x08;
 const FRAME_SIZE: usize = 0x44;
 /// The far plane stated for a view that has none: a depth of nought is then as good as endless.
 const ENDLESS: f32 = 1.0e9;
 /// The word of a cell that holds no light, which keeps the program from every local light.
 const NO_LIGHT: u32 = u32::MAX;
 
+/// A view's axes about the eye: what a step across the whole frame's half width and half
+/// height is at a distance of one along the axis it looks down, that axis, and the distances
+/// of its nearest and farthest planes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Axes {
+    pub across: Vec3,
+    pub up: Vec3,
+    pub axis: Vec3,
+    pub near: f32,
+    pub far: f32,
+}
+
+impl Axes {
+    /// The axes of the view `view_proj` draws from `eye`.
+    pub(super) fn of(view_proj: Mat4, eye: Vec3) -> Self {
+        let back = view_proj.inverse();
+        let at = |x: f32, y: f32, depth: f32| back.project_point3(Vec3::new(x, y, depth));
+        let (near, middle) = (at(0.0, 0.0, 1.0), at(0.0, 0.0, 0.5));
+        let axis = (middle - near).try_normalize().unwrap_or(Vec3::NEG_Z);
+        let along = |place: Vec3| (place - eye).dot(axis);
+        let (n, half) = (along(near), along(middle));
+        // The farthest plane is where a depth of nought lies; a view with none has it nowhere.
+        let far = along(at(0.0, 0.0, 0.0));
+        let f = match far.is_finite() && far > n {
+            true => far.min(ENDLESS),
+            false => ENDLESS,
+        };
+        Self {
+            across: (at(1.0, 0.0, 0.5) - middle) / half,
+            up: (at(0.0, 1.0, 0.5) - middle) / half,
+            axis,
+            near: n,
+            far: f,
+        }
+    }
+}
+
 /// The view's record for a frame of `size` drawn by `view_proj` from `eye`: a pixel's place is
 /// its distance along the view's axis times its ray, about the eye, along the world's axes.
 // ⚠ The program takes a depth `d` to the distance `n f / ((f - n) |d| + n)`: the nearest is
 // one, as the targets' depth has it.
 fn view_record(view_proj: Mat4, eye: Vec3, size: (u32, u32)) -> [u8; VIEW_RECORD] {
-    let back = view_proj.inverse();
-    let at = |x: f32, y: f32, depth: f32| back.project_point3(Vec3::new(x, y, depth));
-    let (near, middle) = (at(0.0, 0.0, 1.0), at(0.0, 0.0, 0.5));
-    let axis = (middle - near).try_normalize().unwrap_or(Vec3::NEG_Z);
-    let along = |place: Vec3| (place - eye).dot(axis);
-    let (n, half) = (along(near), along(middle));
-    // The farthest plane is where a depth of nought lies; a view with none has it nowhere.
-    let far = along(at(0.0, 0.0, 0.0));
-    let f = match far.is_finite() && far > n {
-        true => far.min(ENDLESS),
-        false => ENDLESS,
-    };
-    let across = (at(1.0, 0.0, 0.5) - middle) / half;
-    let up = (at(0.0, 1.0, 0.5) - middle) / half;
+    let Axes {
+        across,
+        up,
+        axis,
+        near: n,
+        far: f,
+    } = Axes::of(view_proj, eye);
     let mut bytes = [0u8; VIEW_RECORD];
     let mut put = |at: usize, floats: &[f32]| {
         for (i, float) in floats.iter().enumerate() {
@@ -271,6 +303,8 @@ fn view_record(view_proj: Mat4, eye: Vec3, size: (u32, u32)) -> [u8; VIEW_RECORD
         put(RAY_ROWS + 12 * row, &[across[row], up[row], axis[row]]);
     }
     put(PLANES, &[n, f]);
+    // The same planes as a compute step takes a depth by: `[0] / ([1] + 1 - |d|)`.
+    put(DEPTH_TERMS, &[n * f / (n - f), f / (n - f)]);
     let (width, height) = (size.0.max(1) as f32, size.1.max(1) as f32);
     put(FRAME_SIZE, &[width, height, 1.0 / width, 1.0 / height]);
     bytes
@@ -429,6 +463,8 @@ pub(super) struct Lit {
     around: Around,
     /// The environment fit the game's program baked, which the forward surfaces read a copy of.
     fit: Option<wgpu::TextureView>,
+    /// The step that takes each pixel's occlusion before the passes read it.
+    open: Open,
     /// The steps that meter, expose and tone the lit frame.
     toned: Toned,
     size: (u32, u32),
@@ -480,6 +516,13 @@ impl Lit {
         let size = scene.depth.texture().size();
         let size = (size.width, size.height);
         let around = Around::new(device, &scene.resolve_layout, size);
+        let open = Open::bind(
+            device,
+            queue,
+            tone,
+            (&scene.resolve_layout, &view_record),
+            size,
+        )?;
         let no_lights = texel(
             device,
             queue,
@@ -511,6 +554,12 @@ impl Lit {
             // With none baked, the editor's own table, which the frame's records hold.
             FrameFeed::EnvironmentFit => tables.fit.as_ref().and_then(view),
             FrameFeed::NoLights => view(&no_lights),
+            FrameFeed::Kept(super::frame_cones::CONES) => view(&open.cones),
+            FrameFeed::Kept(super::frame_cones::LIGHTS) => {
+                Some(Feed::Held(Held::Buffer(open.lights.clone())))
+            }
+            // The eye at the origin: the view's record takes a pixel to a place about the eye.
+            FrameFeed::Kept(super::frame_cones::VIEW) => Some(Feed::Bytes(Vec::new())),
             // Nothing exposes the light before it is toned: the frame's scale is one.
             FrameFeed::Kept(super::frame_tone::FRAME_SCALE) => {
                 Some(Feed::Bytes(bytemuck::bytes_of(&[1.0f32; 4]).to_vec()))
@@ -550,6 +599,7 @@ impl Lit {
             view_record,
             around,
             fit: tables.fit.clone(),
+            open,
             toned,
             size,
         })
@@ -562,6 +612,8 @@ impl Lit {
         // The eye is the origin of the places the view's record gives.
         self.made.frame.write(queue, &lighting.sky, Vec3::ZERO);
         self.toned.write(queue, &lighting.sky);
+        let cones = lighting.sky.tone.map_or(Cones::UNSTATED, |tone| tone.cones);
+        (self.open).write(queue, &cones, lighting.view_proj, lighting.camera);
     }
 }
 
@@ -659,16 +711,23 @@ impl MeshletScene {
                 encoder.copy_texture_to_texture(from, to, held.size());
             }
             lit.around.record(encoder, &self.resolve_group);
+            let binds = lit.open.record(encoder, &self.resolve_group);
             self.count_full_screen(1, 1);
+            // The copies' pass, then the step's.
+            self.count(|calls| {
+                calls.passes += 2;
+                calls.draws += 1;
+                calls.binds += binds;
+            });
         }
     }
 
     /// Have the game's own steps meter, expose and tone the lit frame, where they are bound.
     pub(super) fn record_tone(&self, encoder: &mut wgpu::CommandEncoder) {
         if let Some(lit) = self.frame_light.borrow().as_ref() {
-            let binds = lit.toned.record(encoder);
+            let (passes, binds) = lit.toned.record(encoder);
             self.count(|calls| {
-                calls.passes += 5;
+                calls.passes += passes;
                 calls.draws += 2;
                 calls.binds += binds;
             });

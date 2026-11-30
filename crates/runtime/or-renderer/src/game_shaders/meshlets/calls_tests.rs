@@ -108,17 +108,19 @@ fn a_frame_of_two_surfaces_is_counted_pass_by_pass_and_its_three_stages_are_mark
     let camera = OrbitCamera::default();
     let calls = frame((&device, &queue), &mut renderer, &camera, casting());
     let cast = MeshletCalls {
-        // The shadow's tile, the targets, the mask, the light from all around, the lit frame,
-        // the forward surfaces and what they let through, then the count of the pixels nothing
-        // covers and the four steps that meter, expose and tone.
-        passes: 12,
-        // Each surface into the tile and into the targets, then seven full-screen draws: the
-        // mask, the light from all around and the lighting pass of one group each, the pass
-        // of the stops and the tone's, the count's group and the tone's one between them, and
-        // the frame shown, by what is let through of four and by the lit frame of three.
-        draws: 2 * s + 7,
+        // The shadow's tile, the targets, the mask, the light from all around, the copies the
+        // occlusion's step reads and that step, the lit frame, the forward surfaces and what
+        // they let through, then the count of the pixels nothing covers, the two steps that
+        // take the range of a frame one group holds, and the four that meter, expose and tone.
+        passes: 16,
+        // Each surface into the tile and into the targets, then eight full-screen draws: the
+        // mask, the light from all around, the copies and the lighting pass of one group each,
+        // the pass of the stops and the tone's, the count's group and the tone's one between
+        // them, and the frame shown, by what is let through of four and by the lit frame of
+        // three.
+        draws: 2 * s + 8,
         surface_draws: 2 * s,
-        binds: 2 * g * s + 12,
+        binds: 2 * g * s + 13,
         // The view matrix into each buffer that holds one, the ground, the shadow's two
         // matrices, the light.
         writes: v + 3,
@@ -133,10 +135,10 @@ fn a_frame_of_two_surfaces_is_counted_pass_by_pass_and_its_three_stages_are_mark
     let camera = OrbitCamera { yaw: 1.5, ..camera };
     let calls = frame((&device, &queue), &mut renderer, &camera, leaning());
     let uncast = MeshletCalls {
-        passes: 11,
-        draws: s + 7,
+        passes: 15,
+        draws: s + 8,
         surface_draws: s,
-        binds: g * s + 12,
+        binds: g * s + 13,
         writes: v + 2,
         written: u64::from(64 * v + 96) + LIGHT_BYTES as u64,
         copies: 0,
@@ -263,7 +265,7 @@ fn a_surface_draws_by_its_own_pass_while_a_worker_builds_another_s_and_both_as_b
     renderer.set_gta6_scene(Some(ahead));
     // The one surface into the tile and into the targets, and the floor is not in them.
     let calls = frame(gpu, &mut renderer, &camera, casting());
-    assert_eq!((calls.passes, calls.surface_draws), (12, 2));
+    assert_eq!((calls.passes, calls.surface_draws), (16, 2));
     let ahead = seen(gpu, &renderer);
     assert!(ahead[1] != whole.1[1] && ahead[1].iter().any(|byte| *byte != 0));
     // Asked to build on, the held pass is still the only one waited for, no third is started,

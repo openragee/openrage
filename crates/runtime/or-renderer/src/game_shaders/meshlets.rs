@@ -125,12 +125,14 @@ pub fn device_needs(
     // Direct3D 12 is handed the stages `kept_dx12` compiled.
     // A lit forward pass blends the two colours its pixel stage exports into one target.
     // The step that takes a GTA VI frame's range reads and writes one texture of half floats,
-    // which a device allows only with its adapter's own format features.
+    // which a device allows only with its adapter's own format features; the step that takes
+    // its occlusion samples a copy of the depth in floats of 32 bits.
     let kept = features
         & (wgpu::Features::PIPELINE_CACHE
             | super::kept_dx12::FEATURES
             | wgpu::Features::DUAL_SOURCE_BLENDING
-            | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
+            | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+            | wgpu::Features::FLOAT32_FILTERABLE);
     let raised = |asked: u32, has: u32| asked.max(has.min(STAGE_BINDINGS));
     limits.max_storage_buffers_per_shader_stage = raised(
         limits.max_storage_buffers_per_shader_stage,
@@ -1924,6 +1926,7 @@ impl MeshletScene {
 mod forward;
 mod forward_frame;
 mod frame_around;
+mod frame_cones;
 mod frame_covered;
 mod frame_light;
 mod frame_steps;
@@ -1937,6 +1940,7 @@ mod sun_shadow;
 mod traced;
 pub use forward::Forward;
 pub use forward_frame::FrameFeed;
+pub use frame_cones::Cones;
 pub use frame_light::{
     FrameLightPass, FrameLightStages, FrameLightTables, FrameTableStages, TableStages, LIT_KINDS,
 };

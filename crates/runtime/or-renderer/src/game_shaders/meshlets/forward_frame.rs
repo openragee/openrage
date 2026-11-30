@@ -8,7 +8,7 @@ use std::num::NonZeroU32;
 use glam::Vec3;
 
 use super::shared::Made;
-use super::{Bound, Feed, Sky};
+use super::{Bound, Cones, Feed, Sky};
 use crate::game_shaders::bindings::Resource;
 
 /// A binding of a forward stage the frame fills, each time the light it is lit by moves.
@@ -73,7 +73,10 @@ pub(super) struct ViewLighting {
     /// The tangent and the cosine of the angle the lit body's disc is seen half of.
     pub disc_tangent: f32,
     pub disc_cosine: f32,
-    _before_fog: [u32; 68],
+    _before_occlusion: [u32; 66],
+    /// How much of the occlusion a lighting program takes.
+    pub occlusion: f32,
+    _before_fog: [u32; 1],
     /// How far blue noise moves the fog's lookup: nought while the game's jitter is off.
     pub fog_jitter: [f32; 2],
     _fog: [u32; 2],
@@ -187,7 +190,11 @@ impl ViewLighting {
             haze_blend_scale: clouds.haze_blend,
             disc_tangent: disc,
             disc_cosine: half_angle.cos(),
-            _before_fog: [0; 68],
+            _before_occlusion: [0; 66],
+            occlusion: (sky.tone)
+                .map_or(Cones::UNSTATED, |tone| tone.cones)
+                .strength,
+            _before_fog: [0; 1],
             fog_jitter: [0.0; 2],
             _fog: [0; 2],
             fog_reach: FOG_REACH,
@@ -259,6 +266,7 @@ impl ViewLighting {
             self.disc_cosine,
         ];
         put(offset_of!(Self, roughness_mod), &bits(&direct));
+        put(offset_of!(Self, occlusion), &bits(&[self.occlusion]));
         put(offset_of!(Self, fog_jitter), &bits(&self.fog_jitter));
         let fog = [
             self.fog_reach,

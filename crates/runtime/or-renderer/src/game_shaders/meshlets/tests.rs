@@ -171,6 +171,7 @@ pub(super) fn tone(device: &wgpu::Device) -> Arc<FrameTone> {
     };
     let kept = |hash| Feed::Frame(FrameFeed::Kept(hash));
     let stages = FrameToneStages {
+        cones: counts(),
         range: [counts(), counts(), counts()],
         bins: counts(),
         means: counts(),

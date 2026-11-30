@@ -33,7 +33,7 @@ enum Draws {
 
 /// Each source file that begins a render pass, a compute pass or a copy between textures, with
 /// how many places of each it holds.
-const SITES: [(&str, Draws, [usize; 3]); 25] = [
+const SITES: [(&str, Draws, [usize; 3]); 26] = [
     ("game_shaders/ambient.rs", Draws::Frame, [1, 0, 0]),
     ("game_shaders/bloom.rs", Draws::Frame, [1, 0, 0]),
     ("game_shaders/deferred.rs", Draws::Frame, [2, 0, 0]),
@@ -46,6 +46,12 @@ const SITES: [(&str, Draws, [usize; 3]); 25] = [
     // The light from all around GTA VI's lighting programs read, written before they light.
     (
         "game_shaders/meshlets/frame_around.rs",
+        Draws::Model,
+        [1, 0, 0],
+    ),
+    // The copies of the normals and of the depth the game's occlusion program reads.
+    (
+        "game_shaders/meshlets/frame_cones.rs",
         Draws::Model,
         [1, 0, 0],
     ),
@@ -62,7 +68,7 @@ const SITES: [(&str, Draws, [usize; 3]); 25] = [
         [1, 0, 1],
     ),
     // A step of a GTA VI frame taken by a pass or a compute program of the game's own: those
-    // that meter, expose and tone the lit frame.
+    // that take each pixel's occlusion, and that meter, expose and tone the lit frame.
     (
         "game_shaders/meshlets/frame_steps.rs",
         Draws::Model,

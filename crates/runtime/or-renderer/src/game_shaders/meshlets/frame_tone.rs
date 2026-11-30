@@ -10,6 +10,7 @@ use std::sync::Arc;
 use wgpu::util::DeviceExt;
 
 use super::forward::LIT;
+use super::frame_cones::Cones;
 use super::frame_covered::Covered;
 use super::frame_light::{checked, texel};
 use super::frame_steps::{
@@ -47,6 +48,8 @@ pub struct Tone {
     pub dark: Filmic,
     pub bright_at: f32,
     pub dark_at: f32,
+    /// What the install and the cycle state of the occlusion.
+    pub cones: Cones,
 }
 
 /// A curve from a luminance to stops.
@@ -237,9 +240,11 @@ const CORNERS: [f32; 6] = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
 
 /// The steps as the binder fed them: the three compute programs of the range (the first reads
 /// the lit frame, the second a level, the last a level one group takes whole), the two of the
-/// meter, and the passes that expose and tone.
+/// meter, and the passes that expose and tone; and the compute program that takes each
+/// pixel's occlusion, which runs before the frame is lit.
 #[derive(Debug, Clone)]
 pub struct FrameToneStages {
+    pub cones: FrameComputeStages,
     pub range: [FrameComputeStages; 3],
     pub bins: FrameComputeStages,
     pub means: FrameComputeStages,
@@ -249,6 +254,7 @@ pub struct FrameToneStages {
 
 /// The steps built for a device.
 pub struct FrameTone {
+    pub(super) cones: FrameCompute,
     range: [FrameCompute; 3],
     bins: FrameCompute,
     means: FrameCompute,
@@ -263,6 +269,7 @@ impl FrameTone {
         checked(device, &|| {
             let [first, down, last] = &stages.range;
             Ok(Self {
+                cones: FrameCompute::build(device, &stages.cones)?,
                 range: [
                     FrameCompute::build(device, first)?,
                     FrameCompute::build(device, down)?,
@@ -479,8 +486,9 @@ impl Toned {
         self.covered.write(queue, highs, lows);
     }
 
-    /// Meter, expose and tone the lit frame, a pass a step: how many groups were bound.
-    pub(super) fn record(&self, encoder: &mut wgpu::CommandEncoder) -> u32 {
+    /// Meter, expose and tone the lit frame, a pass a step: how many passes that is, and how
+    /// many groups were bound.
+    pub(super) fn record(&self, encoder: &mut wgpu::CommandEncoder) -> (u32, u32) {
         self.covered.record(encoder);
         for (program, groups, (across, down)) in &self.range {
             self.steps.range[*program].dispatch(encoder, groups, [*across, *down, 1]);
@@ -497,7 +505,8 @@ impl Toned {
         // The count's one group, then the steps'.
         let range = self.range.iter().map(|(_, groups, _)| groups.len() as u32);
         let rest = self.groups.iter().map(|groups| groups.len() as u32);
-        1 + range.sum::<u32>() + rest.sum::<u32>()
+        let passes = 5 + self.range.len() as u32;
+        (passes, 1 + range.sum::<u32>() + rest.sum::<u32>())
     }
 }
 
@@ -531,6 +540,7 @@ mod tests {
             dark: Filmic([11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0]),
             bright_at: -5.0,
             dark_at: -2.5,
+            cones: Cones::UNSTATED,
         }
     }
 

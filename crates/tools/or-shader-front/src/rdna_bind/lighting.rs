@@ -31,14 +31,12 @@ pub fn lighting_of(exports: &[(u8, u8)]) -> bool {
     colour == [(0, WHOLE), (1, TWO)]
 }
 
-/// The lights' constant buffer, 544 bytes.
-const LIGHTS: u32 = 0xBC56_297B;
-const LIGHTS_BYTES: usize = 544;
-/// The dword of it that turns the directional light on: nought passes the whole of it over.
-const LIGHTS_DIRECTIONAL: usize = 0x30;
-/// The view's own constant buffer, 480 bytes, of which a lighting program reads the eye's place.
-const VIEW: u32 = 0x0748_7391;
-const VIEW_BYTES: usize = 480;
+/// The lights' constant buffer, 544 bytes, which the frame keeps: the directional light on, how
+/// the occlusion weighs, and the size of the occlusion's target.
+pub const LIGHTS: u32 = 0xBC56_297B;
+/// The view's own constant buffer, 480 bytes, which the frame keeps: a lighting program reads
+/// the eye's place of it, and the occlusion's program the view's axes and its two scales.
+pub const VIEW: u32 = 0x0748_7391;
 const FRAME_RECORD_BYTES: usize = 2048;
 
 /// The textures a lighting program loads integers of: the lights by cell, the stencil plane and
@@ -71,8 +69,13 @@ pub(super) const AT_REST: &[u32] = &[
     // The clouds' density map: a depth of nought through them, the share carried by the view's
     // lighting record as a forward pass has it.
     0xC6F8_AAEE,
-    // The bent-cone target, not read while the view's record states no occlusion strength.
-    0x90E2_5369,
+    // What the occlusion's program reads only of a frame before this one, which its constants
+    // say there is none of: the motion, the depth and the visibility before.
+    0x01F4_DEF2,
+    0xBCA9_72D6,
+    0xE6BD_3E4E,
+    // The water's coarse mask, read only where two words of the scattering block are set.
+    0xA601_70D6,
     // Read only in the block the lights' buffer closes at +0x1D8 and +0x1DC.
     0xBB02_FEF2,
     0xA11A_E320,
@@ -149,7 +152,27 @@ pub const RANGE_ACROSS: u32 = 0x7250_C6B2;
 pub const RANGE: u32 = 0xE012_5631;
 pub const RANGE_DOWN_READ: u32 = 0x1315_D709;
 pub const RANGE_ACROSS_READ: u32 = 0xF087_ED7A;
-const KEPT: [u32; 18] = [
+/// And for the program that takes each pixel's occlusion from the depth about it: its
+/// constants, the noise it turns its taps by, the copies of the normals and of the depth it
+/// reads, the target it writes (which the lighting programs read under a name of their own) and
+/// the texel a tile of eight by eight it writes beside it.
+pub const CONES_CONSTANTS: u32 = 0x22E3_06C7;
+pub const CONES_NOISE: u32 = 0x2618_E66D;
+pub const NORMAL_COPY: u32 = 0xA85B_7345;
+pub const DEPTH_COPY: u32 = 0xCD7F_345E;
+pub const CONES_WRITTEN: u32 = 0x5AF0_39AA;
+pub const CONES: u32 = 0x90E2_5369;
+pub const CONES_TILES: u32 = 0x2CAA_5D1F;
+const KEPT: [u32; 27] = [
+    LIGHTS,
+    VIEW,
+    CONES_CONSTANTS,
+    CONES_NOISE,
+    NORMAL_COPY,
+    DEPTH_COPY,
+    CONES_WRITTEN,
+    CONES,
+    CONES_TILES,
     RANGE_DOWN,
     RANGE_ACROSS,
     RANGE,
@@ -205,19 +228,10 @@ fn rest_of(hash: u32) -> Option<Rest> {
         // The ambient cube's scalar that multiplies the directional light.
         0xBD93_BF83 => Some(Bytes(floats_at(32 * 12, 0x54, &[1.0]))),
         OUTPUT => Some(Bytes(vec![0; OUTPUT_BYTES])),
-        // The directional light on; every local light, the occlusion's three floats, the
-        // desaturation and the bent target's size at nought.
-        LIGHTS => {
-            let mut bytes = vec![0; LIGHTS_BYTES];
-            bytes[LIGHTS_DIRECTIONAL..LIGHTS_DIRECTIONAL + 4].copy_from_slice(&1u32.to_le_bytes());
-            Some(Bytes(bytes))
-        }
         // The frame record: every flag clear and no count. The size it holds the water mask's
         // place to is nought too, which leaves the place as it is.
         0x6E87_25E4 => Some(Bytes(vec![0; FRAME_RECORD_BYTES])),
         0x314B_8C17 => frame(Frame::ViewRecord),
-        // The eye at the origin: the view's record takes a pixel to a place about the eye.
-        VIEW => Some(Bytes(vec![0; VIEW_BYTES])),
         0xA6D7_79F9 => Some(Bytes(CascadeRecord::AT_REST.bytes())),
         0x598E_AD6B => Some(Bytes(EntityRecord::AT_REST.bytes())),
         _ => super::forward_frame::frame_of(hash).map(Rest::Frame),
@@ -465,7 +479,7 @@ mod tests {
             .expect("a lighting stage is fed whole");
         let feeds: Vec<Feed> = stage.feeds.into_iter().map(|fed| fed.feed).collect();
         assert_eq!(feeds[0], Feed::Frame(Frame::ViewLighting));
-        assert_eq!(feeds[1], at_rest(Feed::Zero(Some(LIGHTS))).unwrap());
+        assert_eq!(feeds[1], Feed::Frame(Frame::Kept(LIGHTS)));
         assert_eq!(feeds[2], Feed::Stated(vec![0; FRAME_RECORD_BYTES]));
         assert_eq!(feeds[3], Feed::Frame(Frame::DirectionalLight));
         // One channel fewer of the second target is no lighting pass, and no pass the frame knows.
@@ -715,16 +729,11 @@ mod tests {
 
     #[test]
     fn the_directional_light_is_on_and_the_frame_fills_what_it_holds() {
-        let Ok(Feed::Stated(lights)) = at_rest(Feed::Zero(Some(LIGHTS))) else {
-            panic!("the lights' buffer is not stated");
-        };
-        assert_eq!(lights.len(), LIGHTS_BYTES);
-        assert_eq!(lights[0x30..0x34], 1u32.to_le_bytes());
-        assert!(lights[..0x30]
-            .iter()
-            .chain(&lights[0x34..])
-            .all(|b| *b == 0));
         let frame = |hash| at_rest(Feed::Zero(Some(hash)));
+        // The lights' buffer, the view's and the occlusion's target are the frame's to keep.
+        for kept in [LIGHTS, VIEW, CONES] {
+            assert_eq!(frame(kept), Ok(Feed::Frame(Frame::Kept(kept))));
+        }
         assert_eq!(frame(0xFE00_AECB), Ok(Feed::Frame(Frame::Target(0))));
         assert_eq!(frame(0x819F_BAEC), Ok(Feed::Frame(Frame::Target(3))));
         assert_eq!(frame(0x0CDE_1598), frame(0x4CE9_4B63));

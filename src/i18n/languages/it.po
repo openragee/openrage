@@ -17738,8 +17738,8 @@ msgstr "Il mondo di {game}, attraversato in volo"
 msgid "The first visit reads every archive of the install, which takes several minutes; the index is kept, so the next visit opens at once."
 msgstr "La prima visita legge ogni archivio dell'installazione, il che richiede diversi minuti; l'indice viene conservato, quindi la visita successiva si apre subito."
 
-msgid "The hour of the day: what is placed for some hours draws inside them, and the sun stands where that hour puts it"
-msgstr "L'ora del giorno: ciò che è collocato per alcune ore viene disegnato al loro interno, e il sole sta dove quell'ora lo mette"
+msgid "The hour of the day: what is placed for some hours draws inside them"
+msgstr "L'ora del giorno: ciò che è collocato per alcune ore viene disegnato al loro interno"
 
 msgid "X Y Z in metres, or a camera line"
 msgstr "X Y Z in metri, oppure una riga di camera"
@@ -17759,8 +17759,8 @@ msgstr "Apri il mondo con queste"
 msgid "A world opened with other options has an index of its own, read from the install the first time"
 msgstr "Un mondo aperto con altre opzioni ha un indice proprio, letto dall'installazione la prima volta"
 
-msgid "Drawn by the plain pass: one sun and level water, and no shadow, sky or shader of the game's own"
-msgstr "Disegnato dal passaggio semplice: un sole e acqua piana, e nessuna ombra, cielo o shader proprio del gioco"
+msgid "Drawn in Material by the plain pass: one colour map a surface under the viewport's light, and no shadow, sky, water or shader of the game's own"
+msgstr "Disegnato come Materiale dal passaggio semplice: una mappa di colore per superficie sotto la luce della vista, e nessuna ombra, cielo, acqua o shader proprio del gioco"
 
 msgid "The weather the world is looked at under: a map placed for some weathers streams under them alone"
 msgstr "Il meteo sotto cui si guarda il mondo: una mappa collocata per alcuni meteo viene trasmessa solo sotto di essi"

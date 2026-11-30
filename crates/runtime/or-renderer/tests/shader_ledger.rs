@@ -51,7 +51,6 @@ const CARDS: &str = "crates/runtime/or-renderer/src/world/cards.rs";
 const CARDS_BAKE: &str = "crates/runtime/or-renderer/src/world/cards_bake.rs";
 const WORLD_WATER: &str = "crates/runtime/or-renderer/src/world/water.rs";
 const WORLD_PIPELINES: &str = "crates/runtime/or-renderer/src/world/pipelines.rs";
-const PLAIN_SKY: &str = "crates/runtime/or-renderer/src/world/plain_sky.rs";
 const SHADOW_TERRAIN: &str = "crates/runtime/or-renderer/src/world/shadow_terrain.rs";
 const SKY_STARS: &str = "crates/runtime/or-renderer/src/game_shaders/sky_stars.rs";
 const SKY_VIEW: &str = "crates/runtime/or-renderer/src/game_shaders/sky_view.rs";
@@ -132,12 +131,6 @@ const LEDGER: &[Entry] = &[
         debt("each material's own program", "R74a"),
     ),
     entry(
-        PLAIN_SKY,
-        "shader()",
-        "the GTA V world's gradient sky, sun disc and far-light sprites",
-        debt("the game's sky dome and its light programs", "R74a"),
-    ),
-    entry(
         SHADOW_TERRAIN,
         "format!(\"{FULL}{stage}\")",
         "the terrain's shadow past the cascades",
@@ -213,7 +206,6 @@ const PINNED_DEBTS: &[(&str, &str, &str)] = &[
         "match tabled { true => super::shader::tabled().into(), false => WORLD_SHADER.into(), }",
         "R74a",
     ),
-    (PLAIN_SKY, "shader()", "R74a"),
     (SHADOW_TERRAIN, "format!(\"{FULL}{stage}\")", "R74a"),
     (SKY_STARS, "SHADER", "R74a"),
     (SKY_STARS, "DISC_SHADER", "R74a"),

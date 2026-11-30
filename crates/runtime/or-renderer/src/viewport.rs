@@ -94,7 +94,7 @@ pub struct MeshDraw {
 struct CameraUniform {
     view_proj: [[f32; 4]; 4],
     inv_view_proj: [[f32; 4]; 4],
-    /// Where the camera stands in `xyz`, and in `w` how far the plain modes expose what they lit: 1 leaves it as lit.
+    /// Where the camera stands in `xyz`; `w` is 1.
     camera_pos_ws: [f32; 4],
     camera_misc: [f32; 4],
     /// The way towards the key light of the plain modes in `xyz`, of unit length, and how strongly it lights in `w`.
@@ -106,9 +106,6 @@ pub const KEY_LIGHT_TOWARDS: Vec3 = Vec3::new(0.4, 0.8, 0.3);
 
 /// How strongly the key light lights until a caller sets another.
 pub const KEY_LIGHT_STRENGTH: f32 = 0.55;
-
-/// The exposure of the plain modes until a caller sets another: what they lit is drawn as it is.
-pub const PLAIN_EXPOSURE: f32 = 1.0;
 
 /// What the shader reads of a key light: the unit way towards it and its strength; the first light where `towards` points nowhere.
 fn key_light_uniform(towards: Vec3, strength: f32) -> [f32; 4] {
@@ -260,9 +257,6 @@ pub struct ViewportRenderer {
     game_sun: Option<Vec3>,
     /// The way towards the key light of the plain modes, and its strength.
     key_light: (Vec3, f32),
-    plain_exposure: f32,
-    /// The sky and the far lights of the plain pass, made when a caller first sets either.
-    pub(crate) plain: Option<crate::world::plain_sky::PlainExtras>,
     /// Whether the game's own sky is drawn where nothing else is, in place of the background colour.
     sky_background: bool,
     /// Whether the sun's shadow is cast and received by the game's passes.
@@ -617,6 +611,11 @@ impl ViewportRenderer {
         self.background = wgpu::Color { r, g, b, a };
     }
 
+    /// The background colour, as it was set.
+    pub fn background(&self) -> wgpu::Color {
+        self.background
+    }
+
     /// The colour and depth target a scene drawn in [`ShadingMode::Shaded`] is prepared for: this viewport's own, with its reversed depth.
     pub fn game_target(&self) -> crate::game_shaders::pipeline::Target {
         crate::game_shaders::pipeline::Target {
@@ -664,19 +663,6 @@ impl ViewportRenderer {
         self.key_light = (towards, strength);
     }
 
-    /// How far the plain world pass exposes what it lit: at any exposure but 1 a colour is multiplied by it and bent under white; at 1, where it begins, what was lit is drawn as it is.
-    pub fn set_plain_exposure(&mut self, exposure: f32) {
-        self.plain_exposure = match exposure.is_finite() && exposure > 0.0 {
-            true => exposure,
-            false => PLAIN_EXPOSURE,
-        };
-    }
-
-    /// The exposure of the plain world pass, as it was set.
-    pub fn plain_exposure(&self) -> f32 {
-        self.plain_exposure
-    }
-
     /// The way towards the key light and its strength, as they were set.
     pub fn key_light(&self) -> (Vec3, f32) {
         self.key_light
@@ -705,7 +691,7 @@ impl ViewportRenderer {
             bytemuck::cast_slice(&[CameraUniform {
                 view_proj: view_proj.to_cols_array_2d(),
                 inv_view_proj: inv_view_proj.to_cols_array_2d(),
-                camera_pos_ws: [eye.x, eye.y, eye.z, self.plain_exposure],
+                camera_pos_ws: [eye.x, eye.y, eye.z, 1.0],
                 camera_misc: [
                     camera.near,
                     camera.far,
@@ -720,12 +706,6 @@ impl ViewportRenderer {
             timer.begin(encoder);
         }
         let deferred = self.deferred_in(mode);
-        // ⚠ The plain pass's own sky and far lights: a frame of the game's passes draws neither.
-        let plain =
-            (self.plain.as_ref()).filter(|_| deferred.is_none() && mode != ShadingMode::Wireframe);
-        if let Some(plain) = plain {
-            plain.write(queue, view_proj, eye);
-        }
         if let Some((deferred, scene)) = deferred {
             self.render_deferred(encoder, queue, camera, aspect, deferred, scene);
         } else if let (ShadingMode::Shaded, Some(scene)) = (mode, &self.gta6_scene) {
@@ -778,9 +758,6 @@ impl ViewportRenderer {
                 multiview_mask: None,
             });
 
-            if let Some(plain) = plain {
-                plain.draw_sky(&mut pass, &self.bind_group);
-            }
             let depth_tested = self.line_count - self.lines_in_front;
             if let (Some(buffer), true) = (&self.line_buffer, depth_tested > 0) {
                 pass.set_pipeline(&self.pipeline);
@@ -793,9 +770,6 @@ impl ViewportRenderer {
             // The deferred frame has drawn the world into its G-buffer already, and a wireframe shows no surface
             if deferred.is_none() && mode != ShadingMode::Wireframe {
                 self.world.draw_forward(&mut pass, &self.bind_group);
-            }
-            if let Some(plain) = plain {
-                plain.draw_lights(&mut pass, &self.bind_group);
             }
 
             if let Some(game) = &self.game_particles {

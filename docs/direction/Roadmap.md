@@ -10902,19 +10902,9 @@ tests and figures are under
 [the world session](../reference/Crate_Reference.md#the-world-session) and
 [what streams of a GTA V mount](../reference/Crate_Reference.md#what-streams-of-a-gta-v-mount).
 
-Since 2026-11-29 the frame follows the hour. The sky is a gradient with a sun disc, its colours
-the install's time cycle read at the hour and the weather
-(`the_sky_is_the_cycles_of_the_weather_at_the_hour_and_the_plain_one_where_none_is_read`), drawn
-only where a session feeds one
-(`a_fed_frame_draws_its_looks_sky_and_its_far_lights_and_a_frame_no_session_feeds_draws_neither`).
-A map's far lights are points in the hours their file lights them
-(`the_far_lights_of_the_bodies_streamed_are_handed_for_the_hours_their_files_light_them_in`), a
-surface of an emissive shader is drawn unlit
-(`a_surface_that_glows_is_drawn_unlit_with_no_tint_of_the_day_and_one_of_the_night_only_by_night`),
-and the ambient light keeps a floor by night
-(`a_night_frame_keeps_a_floor_of_ambient_light_and_a_frame_is_cleared_to_its_skys_horizon`); the sky's
-and the lights' pixels are held by
-`the_sky_and_a_far_light_reach_the_frame_at_the_colours_stated_and_a_wireframe_draws_neither`. A grass list is a node of the forest and lays its
+From 2026-11-29 the frame followed the hour by a look of OpenRage's own: a gradient sky with a
+sun disc, far lights as points, emissive surfaces drawn unlit and a floor of ambient light by
+night. R74a deleted that look, and the frame draws in Material under the viewport's light. A grass list is a node of the forest and lays its
 instances at the place, colour and scale its file states
 (`a_grass_list_is_a_box_drawn_within_its_distance_and_lays_each_instance_it_states`); the lists of
 an install are held to the members read by

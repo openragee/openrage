@@ -14,9 +14,7 @@ use std::sync::Arc;
 use or_renderer::FlyCamera;
 use or_world::caps::WorldCaps;
 use or_world::contract::{MapBody, OwnMap, WorldInstall};
-use or_world::model::{
-    AssetKey, FrameFacts, Index, Instances, Light, MapId, SkyFacts, Texture, TextureAsk, WaterQuad,
-};
+use or_world::model::{AssetKey, Index, Instances, MapId, Texture, TextureAsk};
 use or_world::pick::{Picked, Ray};
 use or_world::sentence::Sentence;
 use or_world::slots::{OptionId, OptionKind, OptionValue, WeatherKind};
@@ -157,8 +155,6 @@ pub trait WorldFeed {
     /// What tells this session from any other the device held data of.
     fn id(&self) -> u64;
     fn camera(&self) -> FlyCamera;
-    /// The look's frame values at the session's hour.
-    fn facts(&self) -> FrameFacts;
     /// The last selection, where one was made.
     fn selection(&self) -> Option<Arc<Selection>>;
     /// A model that arrived, or `None` for one that never will.
@@ -169,18 +165,6 @@ pub trait WorldFeed {
     fn tell(&mut self, model: AssetKey, stands: NodeState);
     /// The textures the frame waits for, each with how soon it is needed, in place of those asked before.
     fn want_textures(&mut self, asks: Vec<(f32, TextureAsk)>);
-    /// The world's sheets of water, once read; `None` until then and for a world that states none.
-    fn water(&self) -> Option<Arc<[WaterQuad]>> {
-        None
-    }
-    /// The sky of the session's hour, where its look states one; `None` clears the frame to one colour.
-    fn sky(&self) -> Option<SkyFacts> {
-        None
-    }
-    /// The far lights of the maps streamed that are lit at the session's hour, with a number that changes when they do.
-    fn lights(&self) -> Option<(u64, Arc<[Light]>)> {
-        None
-    }
     /// The node a person picked, which the frame draws apart from the rest.
     fn picked_node(&self) -> Option<NodeId> {
         None

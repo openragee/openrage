@@ -23,8 +23,8 @@ use or_io::gta5::{
 use or_io::Generation;
 use or_world::contract::{ModelReader, Refused, Worker};
 use or_world::model::{
-    Alpha, AssetKey, Element, ElementFormat, Glow, Index, Lod, Mesh, Model, Semantic, Surface,
-    Texture, TextureAsk, VertexLayout,
+    Alpha, AssetKey, Element, ElementFormat, Index, Lod, Mesh, Model, Semantic, Surface, Texture,
+    TextureAsk, VertexLayout,
 };
 use or_world::sentence;
 use or_world::sentence::Sentence;
@@ -53,46 +53,6 @@ const SEEN: u8 = 0x01;
 // ⚠ A mask of nought names no pass at all, as a file built by hand has it, and is drawn.
 fn seen(mask: u8) -> bool {
     mask == 0 || mask & SEEN != 0
-}
-/// The shaders that give light of their own at every hour, by name.
-const GLOWS: [&str; 13] = [
-    "emissive",
-    "emissivestrong",
-    "emissive_speclum",
-    "emissive_tnt",
-    "emissive_clip",
-    "emissive_alpha",
-    "emissive_alpha_tnt",
-    "emissivestrong_alpha",
-    "emissive_additive_alpha",
-    "emissive_additive_uv_alpha",
-    "glass_emissive",
-    "glass_emissive_alpha",
-    "decal_emissive_only",
-];
-/// The shaders that give light of their own by night alone, by name.
-const GLOWS_BY_NIGHT: [&str; 6] = [
-    "emissivenight",
-    "emissivenight_alpha",
-    "emissivenight_geomnightonly",
-    "glass_emissivenight",
-    "glass_emissivenight_alpha",
-    "decal_emissivenight_only",
-];
-
-/// Whether a shader of the name's hash `shader`, made from the preset of the hash `preset`, gives light of its own.
-// ⚠ A file names its shader by the hash of the shader's name and its preset by the hash of that name with `.sps`: either says it.
-pub(crate) fn glow_of(shader: u32, preset: u32) -> Glow {
-    let named = |name: &&str| {
-        hash_name(name) == shader || (preset != 0 && hash_name(&format!("{name}.sps")) == preset)
-    };
-    if GLOWS_BY_NIGHT.iter().any(named) {
-        Glow::Night
-    } else if GLOWS.iter().any(named) {
-        Glow::Always
-    } else {
-        Glow::None
-    }
 }
 
 /// Why an archetype's model does not read.
@@ -510,7 +470,6 @@ fn surface_of<T: Target>(material: &Material, scopes: Scopes) -> Surface {
             bucket if BLENDED.contains(&bucket) => Alpha::Blend,
             _ => Alpha::Opaque,
         },
-        glow: glow_of(material.shader, material.preset),
         ..Surface::default()
     }
 }
@@ -807,24 +766,6 @@ mod tests {
     use or_io::decl::Shared;
     use or_io::gta5::drawable::gen8;
     use or_io::gta5::{GrmModel, RmcLod};
-
-    #[test]
-    fn a_shader_that_gives_light_is_told_by_its_name_or_its_presets_and_by_night_where_it_says_so()
-    {
-        assert_eq!(glow_of(hash_name("emissive"), 0), Glow::Always);
-        assert_eq!(glow_of(hash_name("emissivenight"), 0), Glow::Night);
-        // A file that names its shader some other way still names the preset it was made from.
-        assert_eq!(glow_of(7, hash_name("emissivestrong.sps")), Glow::Always);
-        assert_eq!(
-            glow_of(7, hash_name("glass_emissivenight.sps")),
-            Glow::Night
-        );
-        assert_eq!(
-            glow_of(hash_name("normal_spec"), hash_name("normal_spec.sps")),
-            Glow::None
-        );
-        assert_eq!(glow_of(0, 0), Glow::None);
-    }
 
     /// A Legacy geometry of `bytes` zeroed bytes of vertices of `channels`, drawn by `indices`: what `or_io`'s writer refuses and a file may still hold.
     fn geometry(

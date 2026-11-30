@@ -32,10 +32,10 @@ use crate::layers::{
 };
 use crate::model::{
     interior_key, interior_of_key, rows_at, signed_fade, skipped_of, Alpha, AssetKey, Drawn, Draws,
-    Element, ElementFormat, Feed, FeedName, FrameFacts, Gate, Index, Instance, Instances,
-    InteriorPlaced, Light, LightKind, Lod, MapId, MapRow, Mesh, Model, Moment, OccluderBox,
-    Occluders, PlacementRow, Semantic, Surface, SwitchId, Texture, TextureAsk, TextureFormat,
-    VertexLayout, WaterQuad, EVERY_HOUR,
+    Element, ElementFormat, Feed, FeedName, Gate, Index, Instance, Instances, InteriorPlaced,
+    Light, LightKind, Lod, MapId, MapRow, Mesh, Model, Moment, OccluderBox, Occluders,
+    PlacementRow, Semantic, Surface, SwitchId, Texture, TextureAsk, TextureFormat, VertexLayout,
+    WaterQuad, EVERY_HOUR,
 };
 use crate::policy::StreamPolicy;
 use crate::sentence;
@@ -147,8 +147,8 @@ pub enum Fault {
     IndexPastVertices,
     /// The model the parent of the ladder draws with does not read.
     ModelUnread,
-    /// The sun's direction is twice a unit vector.
-    SunTwiceAUnit,
+    /// The hour the look feeds by name is no number.
+    HourNoNumber,
     /// The flat texture the cube's surface asks for does not read.
     TextureUnread,
     /// The cube's texture coordinate is stated past the end of its vertex.
@@ -217,7 +217,7 @@ impl Fault {
         Self::BandOfNought,
         Self::IndexPastVertices,
         Self::ModelUnread,
-        Self::SunTwiceAUnit,
+        Self::HourNoNumber,
         Self::TextureUnread,
         Self::ElementPastStride,
         Self::DrawsShort,
@@ -1232,22 +1232,12 @@ impl WorldLook for Install {
         }
     }
 
-    fn frame(&self, at: &Moment, out: &mut dyn Feed) -> FrameFacts {
-        // The sun stands overhead at noon and at the horizon at 6 h and 18 h.
-        let turn = (at.hour - 12.0) / 24.0 * std::f32::consts::TAU;
-        let day = turn.cos().max(0.0);
-        out.set(FeedName::Name("fake_hour"), &[at.hour]);
-        let long = match self.shared.has(Fault::SunTwiceAUnit) {
-            true => 2.0,
-            false => 1.0,
+    fn frame(&self, at: &Moment, out: &mut dyn Feed) {
+        let hour = match self.shared.has(Fault::HourNoNumber) {
+            true => f32::NAN,
+            false => at.hour,
         };
-        FrameFacts {
-            sun: Vec3::new(turn.sin(), 0.0, turn.cos()) * long,
-            key: [day; 3],
-            ambient: [0.05 + 0.25 * day; 3],
-            exposure: 1.0,
-            clear: [0.1 * day, 0.2 * day, 0.4 * day],
-        }
+        out.set(FeedName::Name("fake_hour"), &[hour]);
     }
 }
 

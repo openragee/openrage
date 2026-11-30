@@ -17738,8 +17738,8 @@ msgstr "{game}の世界（フライスルー）"
 msgid "The first visit reads every archive of the install, which takes several minutes; the index is kept, so the next visit opens at once."
 msgstr "初回はインストールのすべてのアーカイブを読み取るため数分かかります。インデックスは保存されるので、次回はすぐに開きます。"
 
-msgid "The hour of the day: what is placed for some hours draws inside them, and the sun stands where that hour puts it"
-msgstr "時刻：特定の時間帯にだけ配置されるものはその時間内に描画され、太陽はその時刻の位置に来ます"
+msgid "The hour of the day: what is placed for some hours draws inside them"
+msgstr "時刻：特定の時間帯にだけ配置されるものはその時間内に描画されます"
 
 msgid "X Y Z in metres, or a camera line"
 msgstr "X Y Z（メートル）またはカメラ行"
@@ -17759,8 +17759,8 @@ msgstr "これらで世界を開く"
 msgid "A world opened with other options has an index of its own, read from the install the first time"
 msgstr "別のオプションで開いた世界は独自のインデックスを持ち、初回はインストールから読み取られます"
 
-msgid "Drawn by the plain pass: one sun and level water, and no shadow, sky or shader of the game's own"
-msgstr "簡易パスで描画：太陽は 1 つ、水面は平らで、影・空・ゲーム独自のシェーダーはありません"
+msgid "Drawn in Material by the plain pass: one colour map a surface under the viewport's light, and no shadow, sky, water or shader of the game's own"
+msgstr "簡易パスでマテリアルとして描画：サーフェスごとにカラーマップ 1 枚をビューポートのライトで照らし、影・空・水・ゲーム独自のシェーダーはありません"
 
 msgid "The weather the world is looked at under: a map placed for some weathers streams under them alone"
 msgstr "世界を見るときの天候：特定の天候用に配置されたマップは、その天候でのみストリームされます"

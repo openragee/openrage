@@ -20,7 +20,6 @@ mod lamps;
 pub mod light_math;
 mod material;
 mod pipelines;
-pub mod plain_sky;
 mod shader;
 pub(crate) mod shadow;
 mod shadow_terrain;
@@ -1106,42 +1105,6 @@ impl ViewportRenderer {
     /// Whether there is a world to draw.
     pub fn has_world(&self) -> bool {
         self.world.draws_anything()
-    }
-
-    /// The sky the plain pass draws where nothing else is, in place of the background colour; `None`, where it begins, draws none.
-    pub fn set_plain_sky(&mut self, device: &wgpu::Device, sky: Option<plain_sky::PlainSky>) {
-        if sky.is_none() && self.plain.is_none() {
-            return;
-        }
-        self.plain_extras(device).set_sky(sky);
-    }
-
-    /// The sky of the plain pass, as it was set.
-    pub fn plain_sky(&self) -> Option<plain_sky::PlainSky> {
-        self.plain.as_ref().and_then(|plain| plain.sky())
-    }
-
-    /// The far lights the plain pass draws as points over what it drew, in place of those set before; none where it begins.
-    pub fn set_plain_lights(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        lights: &[plain_sky::PlainLight],
-    ) {
-        if lights.is_empty() && self.plain.is_none() {
-            return;
-        }
-        self.plain_extras(device).set_lights(device, queue, lights);
-    }
-
-    /// How many far lights the plain pass draws.
-    pub fn plain_lights(&self) -> u32 {
-        self.plain.as_ref().map_or(0, |plain| plain.light_count())
-    }
-
-    fn plain_extras(&mut self, device: &wgpu::Device) -> &mut plain_sky::PlainExtras {
-        let (camera, format) = (self.camera_bind_group_layout(), self.colour_format);
-        (self.plain).get_or_insert_with(|| plain_sky::PlainExtras::new(device, &camera, format))
     }
 }
 

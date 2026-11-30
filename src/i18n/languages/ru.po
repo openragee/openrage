@@ -17899,8 +17899,8 @@ msgstr "Мир {game} в режиме полёта"
 msgid "The first visit reads every archive of the install, which takes several minutes; the index is kept, so the next visit opens at once."
 msgstr "Первое посещение читает каждый архив установки, что занимает несколько минут; индекс сохраняется, поэтому следующее посещение открывается сразу."
 
-msgid "The hour of the day: what is placed for some hours draws inside them, and the sun stands where that hour puts it"
-msgstr "Час суток: то, что размещено лишь на некоторые часы, рисуется в эти часы, а солнце стоит там, куда его ставит этот час"
+msgid "The hour of the day: what is placed for some hours draws inside them"
+msgstr "Час суток: то, что размещено лишь на некоторые часы, рисуется в эти часы"
 
 msgid "X Y Z in metres, or a camera line"
 msgstr "X Y Z в метрах или строка камеры"
@@ -17920,8 +17920,8 @@ msgstr "Открыть мир с этими"
 msgid "A world opened with other options has an index of its own, read from the install the first time"
 msgstr "У мира, открытого с другими параметрами, свой индекс, который в первый раз читается из установки"
 
-msgid "Drawn by the plain pass: one sun and level water, and no shadow, sky or shader of the game's own"
-msgstr "Нарисовано простым проходом: одно солнце и ровная вода, без теней, неба и собственных шейдеров игры"
+msgid "Drawn in Material by the plain pass: one colour map a surface under the viewport's light, and no shadow, sky, water or shader of the game's own"
+msgstr "Нарисовано простым проходом как Материал: одна карта цвета на поверхность при свете окна просмотра, без теней, неба, воды и собственных шейдеров игры"
 
 msgid "The weather the world is looked at under: a map placed for some weathers streams under them alone"
 msgstr "Погода, при которой показан мир: карта, размещённая для некоторых погод, подгружается только при них"

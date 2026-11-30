@@ -260,8 +260,6 @@ impl ViewportRenderer {
                 crate::viewport::KEY_LIGHT_TOWARDS,
                 crate::viewport::KEY_LIGHT_STRENGTH,
             ),
-            plain_exposure: crate::viewport::PLAIN_EXPOSURE,
-            plain: None,
             sky_background: false,
             shadows: true,
             day: None,

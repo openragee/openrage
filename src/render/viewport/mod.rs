@@ -738,11 +738,12 @@ impl RenderBridge {
         self.renderer
             .set_background(state.drivers.world_background.colour);
         self.renderer
-            // The world is seen under its sky, whatever a model's background is set to.
-            .set_sky_background(state.drivers.world_background.sky || self.world.shown);
+            // The GTA VI world is seen under its sky, whatever a model's background is set to; a world fed through the seam has the viewport's.
+            .set_sky_background(
+                state.drivers.world_background.sky || (self.world.shown && !self.world.plain.shown),
+            );
         self.refresh_day(state);
         self.refresh_key_light(state);
-        self.light_world_feed();
         // The sprites are laid out for the camera of this frame
         self.renderer
             .prepare_game_particles(&self.device, &self.queue, &self.camera);

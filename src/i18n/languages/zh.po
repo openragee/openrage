@@ -17738,8 +17738,8 @@ msgstr "{game} 的世界（飞行浏览）"
 msgid "The first visit reads every archive of the install, which takes several minutes; the index is kept, so the next visit opens at once."
 msgstr "首次访问会读取安装中的每个归档，需要几分钟；索引会被保留，因此下次访问会立即打开。"
 
-msgid "The hour of the day: what is placed for some hours draws inside them, and the sun stands where that hour puts it"
-msgstr "一天中的时刻：只在某些时段放置的内容会在这些时段内绘制，太阳位于该时刻对应的位置"
+msgid "The hour of the day: what is placed for some hours draws inside them"
+msgstr "一天中的时刻：只在某些时段放置的内容会在这些时段内绘制"
 
 msgid "X Y Z in metres, or a camera line"
 msgstr "X Y Z（米），或一行相机参数"
@@ -17759,8 +17759,8 @@ msgstr "用这些选项打开世界"
 msgid "A world opened with other options has an index of its own, read from the install the first time"
 msgstr "用其他选项打开的世界有自己的索引，首次需从安装中读取"
 
-msgid "Drawn by the plain pass: one sun and level water, and no shadow, sky or shader of the game's own"
-msgstr "由简易通道绘制：一个太阳和平坦的水面，没有阴影、天空或游戏自身的着色器"
+msgid "Drawn in Material by the plain pass: one colour map a surface under the viewport's light, and no shadow, sky, water or shader of the game's own"
+msgstr "由简易通道按材质绘制：每个表面一张颜色贴图，由视口的灯光照亮，没有阴影、天空、水面或游戏自身的着色器"
 
 msgid "The weather the world is looked at under: a map placed for some weathers streams under them alone"
 msgstr "观察世界时的天气：为某些天气放置的地图只在这些天气下流式加载"

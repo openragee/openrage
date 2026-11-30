@@ -486,18 +486,6 @@ pub enum Alpha {
     Blend,
 }
 
-/// Whether a surface gives light of its own, and when.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum Glow {
-    /// It is lit as any surface is.
-    #[default]
-    None,
-    /// It shows its own colour whatever lights it, at every hour.
-    Always,
-    /// It shows its own colour by night, and is lit as any surface by day.
-    Night,
-}
-
 /// What the plain pass draws a mesh with where no program of the game does.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Surface {
@@ -506,7 +494,6 @@ pub struct Surface {
     pub alpha: Alpha,
     /// Linear red, green, blue and alpha its colour is multiplied by.
     pub tint: [f32; 4],
-    pub glow: Glow,
 }
 
 impl Default for Surface {
@@ -516,7 +503,6 @@ impl Default for Surface {
             normal: None,
             alpha: Alpha::Opaque,
             tint: [1.0; 4],
-            glow: Glow::None,
         }
     }
 }
@@ -597,31 +583,6 @@ pub struct Texture {
     pub format: TextureFormat,
     pub srgb: bool,
     pub levels: Vec<Vec<u8>>,
-}
-
-/// What the moment alone decides of a frame, as the host and the plain pass need it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct FrameFacts {
-    /// A unit vector towards the sun.
-    pub sun: Vec3,
-    /// Linear red, green and blue.
-    pub key: [f32; 3],
-    pub ambient: [f32; 3],
-    pub exposure: f32,
-    pub clear: [f32; 3],
-}
-
-/// The sky of a moment as the plain pass draws it: linear red, green and blue.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SkyFacts {
-    pub zenith: [f32; 3],
-    pub horizon: [f32; 3],
-    /// The colour of the sun's disc; black for none.
-    pub sun_disc: [f32; 3],
-    /// The disc's angular radius, in radians.
-    pub sun_radius: f32,
-    /// How far the lights of the night are on, 0 by day to 1 by night.
-    pub night: f32,
 }
 
 /// A corner of a level rectangle, by the compass.

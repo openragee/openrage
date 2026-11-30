@@ -17738,8 +17738,8 @@ msgstr "{game} 월드, 비행 시점"
 msgid "The first visit reads every archive of the install, which takes several minutes; the index is kept, so the next visit opens at once."
 msgstr "첫 방문은 설치본의 모든 아카이브를 읽으므로 몇 분이 걸립니다. 인덱스는 보관되므로 다음 방문은 바로 열립니다."
 
-msgid "The hour of the day: what is placed for some hours draws inside them, and the sun stands where that hour puts it"
-msgstr "하루 중 시각: 일부 시간대에만 배치된 것은 그 시간 안에 그려지고, 태양은 그 시각의 위치에 놓입니다"
+msgid "The hour of the day: what is placed for some hours draws inside them"
+msgstr "하루 중 시각: 일부 시간대에만 배치된 것은 그 시간 안에 그려집니다"
 
 msgid "X Y Z in metres, or a camera line"
 msgstr "X Y Z(미터) 또는 카메라 줄"
@@ -17759,8 +17759,8 @@ msgstr "이 옵션으로 월드 열기"
 msgid "A world opened with other options has an index of its own, read from the install the first time"
 msgstr "다른 옵션으로 연 월드는 자체 인덱스를 가지며, 처음에는 설치본에서 읽습니다"
 
-msgid "Drawn by the plain pass: one sun and level water, and no shadow, sky or shader of the game's own"
-msgstr "단순 패스로 그림: 태양 하나와 평평한 물, 그림자·하늘·게임 고유 셰이더 없음"
+msgid "Drawn in Material by the plain pass: one colour map a surface under the viewport's light, and no shadow, sky, water or shader of the game's own"
+msgstr "단순 패스로 머티리얼로 그림: 표면마다 컬러 맵 하나를 뷰포트의 조명으로 비추며, 그림자·하늘·물·게임 고유 셰이더 없음"
 
 msgid "The weather the world is looked at under: a map placed for some weathers streams under them alone"
 msgstr "월드를 보는 날씨: 일부 날씨용으로 배치된 맵은 그 날씨에서만 스트리밍됩니다"

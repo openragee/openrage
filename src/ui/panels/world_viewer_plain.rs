@@ -630,7 +630,7 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                     let slider = ui.add(egui::Slider::new(&mut hour, 0.0..=23.99));
                     named(
                         slider,
-                        tr!("The hour of the day: what is placed for some hours draws inside them, and the sun stands where that hour puts it"),
+                        tr!("The hour of the day: what is placed for some hours draws inside them"),
                     );
                 }
                 Section::GoTo => {
@@ -739,7 +739,7 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                     }
                     said(
                         ui,
-                        tr!("Drawn by the plain pass: one sun and level water, and no shadow, sky or shader of the game's own"),
+                        tr!("Drawn in Material by the plain pass: one colour map a surface under the viewport's light, and no shadow, sky, water or shader of the game's own"),
                     );
                 }
                 Section::Weather => {

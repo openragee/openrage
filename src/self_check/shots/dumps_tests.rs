@@ -37,7 +37,6 @@ fn dump() -> Value {
         "cards": { "lists": 0, "records": 0 },
         "device_textures": ["0000000000000001:256:256x256"],
         "frame": {
-            "lit_by_the_game": true,
             "selected": 2,
             "seen": 2,
             "draws": 2,

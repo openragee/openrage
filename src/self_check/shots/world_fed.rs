@@ -293,7 +293,6 @@ impl Shell {
                 "textures_unread": drawn.textures_unread,
                 "device_bytes": drawn.bytes,
                 "pages": drawn.pages,
-                "lit_by_the_game": drawn.lit_by_the_game,
             },
             "unread": unread,
             "picked": picked,

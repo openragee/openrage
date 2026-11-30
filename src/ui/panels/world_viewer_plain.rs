@@ -509,6 +509,9 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                     painter.rect_filled(rect, 0.0, theme::BG_L2);
                 }
             }
+            if !clean {
+                super::viewport::world_mode_pills(ui, rect, bridge);
+            }
         }
         _ => {
             painter.rect_filled(rect, 0.0, theme::BG_L2);
@@ -737,10 +740,6 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                     for line in undrawn_lines(undrawn) {
                         said(ui, &line);
                     }
-                    said(
-                        ui,
-                        tr!("Drawn in Material by the plain pass: one colour map a surface under the viewport's light, and no shadow, sky, water or shader of the game's own"),
-                    );
                 }
                 Section::Weather => {
                     ui.strong(tr!("Weather"));

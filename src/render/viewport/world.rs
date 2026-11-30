@@ -123,8 +123,6 @@ pub struct WorldDrawn {
     pub bytes: u64,
     /// The pages of vertices and indices the models share.
     pub pages: usize,
-    /// Whether the game's own lighting passes light them.
-    pub lit_by_the_game: bool,
 }
 
 /// What a layout was made for: the selection, the camera, what is on the device, the scale of
@@ -144,6 +142,8 @@ pub(super) struct WorldGpu {
     free_materials: Vec<u32>,
     /// What the device may hold, worked out the first frame.
     budgets: Option<Budgets>,
+    /// The plain mode a person chose for a world; Material until one is chosen.
+    mode: Option<ShadingMode>,
     frame: u64,
     /// Whether the world panel asked for the world this frame.
     pub(super) shown: bool,
@@ -199,6 +199,24 @@ fn merged(mut wanted: Vec<(f32, u64, u32)>) -> Vec<(f32, u64, u32)> {
 }
 
 impl RenderBridge {
+    /// The plain mode a world is drawn in: Material until a person chooses another.
+    pub fn world_mode(&self) -> ShadingMode {
+        self.world.mode.unwrap_or(ShadingMode::Material)
+    }
+
+    /// Draw a world in `mode` from the next frame on; a mode a world has no drawing for is not taken.
+    pub fn set_world_mode(&mut self, mode: ShadingMode) {
+        let plain = matches!(mode, ShadingMode::Solid | ShadingMode::Material);
+        if plain || (mode == ShadingMode::Wireframe && self.world_wireframes()) {
+            self.world.mode = Some(mode);
+        }
+    }
+
+    /// Whether the device draws a world as a wireframe.
+    pub fn world_wireframes(&self) -> bool {
+        self.renderer.world_wireframes()
+    }
+
     /// What the world viewer drew last.
     pub fn world_drawn(&self) -> WorldDrawn {
         self.world.drawn
@@ -247,7 +265,7 @@ impl RenderBridge {
         self.world.shown = true;
         self.world.frame += 1;
         let frame = self.world.frame;
-        self.mode = ShadingMode::Material;
+        self.mode = self.world_mode();
         let bc = (self.device.features()).contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
         let world = &mut self.world;
         // ponytail: wgpu 29's adapter states no size of memory, so the kept bytes are the fixed ones or those a person set; a size read from the backend goes here.
@@ -600,7 +618,6 @@ impl RenderBridge {
             textures_unread,
             bytes: page_bytes + world.textures.bytes,
             pages,
-            lit_by_the_game: false,
         };
         (self.renderer).set_world(&self.device, &self.queue, &world.layout.laid, draws);
         world.evict(&budgets, frame, eye);

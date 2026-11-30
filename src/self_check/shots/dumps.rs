@@ -12,7 +12,7 @@ use serde_json::{Map, Value};
 use super::script::{file_stem, split_word};
 
 /// The fields two runs of one build hold alike at a settled camera: where the camera is, what is switched on, what streams, each node that draws with how opaque, the far cards, how many instances the frame was given and saw, and whether the game's passes lit it.
-const COMPARED: [&str; 24] = [
+const COMPARED: [&str; 23] = [
     "camera",
     "selected_eye",
     "hour",
@@ -34,7 +34,6 @@ const COMPARED: [&str; 24] = [
     "swaps",
     "jumps",
     "cards",
-    "frame.lit_by_the_game",
     "frame.selected",
     "frame.seen",
 ];

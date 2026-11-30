@@ -17893,9 +17893,6 @@ msgstr "Открыть мир с этими"
 msgid "A world opened with other options has an index of its own, read from the install the first time"
 msgstr "У мира, открытого с другими параметрами, свой индекс, который в первый раз читается из установки"
 
-msgid "Drawn in Material by the plain pass: one colour map a surface under the viewport's light, and no shadow, sky, water or shader of the game's own"
-msgstr "Нарисовано простым проходом как Материал: одна карта цвета на поверхность при свете окна просмотра, без теней, неба, воды и собственных шейдеров игры"
-
 msgid "The weather the world is looked at under: a map placed for some weathers streams under them alone"
 msgstr "Погода, при которой показан мир: карта, размещённая для некоторых погод, подгружается только при них"
 
@@ -19590,3 +19587,9 @@ msgstr "и ещё категорий: {count}"
 
 msgid "The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed"
 msgstr "Документ карты содержит на этом месте другую сущность, а не выбранную: таким его оставило изменение, которое экран «Мир» не рисует. Ничего не изменено"
+
+msgid "Shaded is not available for a world yet: no world is drawn by the game's own shaders"
+msgstr "Режим «С затенением» пока недоступен для мира: ни один мир не рисуется собственными шейдерами игры"
+
+msgid "This graphics device cannot draw a world as a wireframe"
+msgstr "Это графическое устройство не может рисовать мир в виде каркаса"

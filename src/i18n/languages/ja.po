@@ -17733,9 +17733,6 @@ msgstr "これらで世界を開く"
 msgid "A world opened with other options has an index of its own, read from the install the first time"
 msgstr "別のオプションで開いた世界は独自のインデックスを持ち、初回はインストールから読み取られます"
 
-msgid "Drawn in Material by the plain pass: one colour map a surface under the viewport's light, and no shadow, sky, water or shader of the game's own"
-msgstr "簡易パスでマテリアルとして描画：サーフェスごとにカラーマップ 1 枚をビューポートのライトで照らし、影・空・水・ゲーム独自のシェーダーはありません"
-
 msgid "The weather the world is looked at under: a map placed for some weathers streams under them alone"
 msgstr "世界を見るときの天候：特定の天候用に配置されたマップは、その天候でのみストリームされます"
 
@@ -19404,3 +19401,9 @@ msgstr "ほか {count} カテゴリ"
 
 msgid "The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed"
 msgstr "マップのドキュメントは、その位置に選択したものとは別のエンティティを保持しています。ワールド画面が描画しない変更によるものです。何も変更されません"
+
+msgid "Shaded is not available for a world yet: no world is drawn by the game's own shaders"
+msgstr "ワールドではシェーディングはまだ使えません。ゲーム自身のシェーダーで描かれるワールドはありません"
+
+msgid "This graphics device cannot draw a world as a wireframe"
+msgstr "このグラフィックスデバイスはワールドをワイヤーフレームで描けません"

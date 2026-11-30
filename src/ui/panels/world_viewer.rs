@@ -317,6 +317,9 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                     painter.rect_filled(rect, 0.0, theme::BG_L2);
                 }
             }
+            if !clean {
+                super::viewport::world_mode_pills(ui, rect, bridge);
+            }
         }
         None => {
             painter.rect_filled(rect, 0.0, theme::BG_L2);

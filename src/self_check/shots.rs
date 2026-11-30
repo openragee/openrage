@@ -220,6 +220,7 @@ impl Shell {
             }
             Step::Mode(mode) => {
                 self.bridge.set_mode(*mode);
+                self.bridge.set_world_mode(*mode);
                 state.remember_shading_mode(*mode);
             }
             Step::Click {

@@ -523,7 +523,6 @@ impl Shell {
                 let textures = self.bridge.world_residency();
                 let drawn = self.bridge.world_drawn();
                 let frame = serde_json::json!({
-                    "lit_by_the_game": drawn.lit_by_the_game,
                     "selected": drawn.selected,
                     "seen": drawn.seen,
                     "draws": drawn.draws,

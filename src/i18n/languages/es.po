@@ -17733,9 +17733,6 @@ msgstr "Abrir el mundo con estas"
 msgid "A world opened with other options has an index of its own, read from the install the first time"
 msgstr "Un mundo abierto con otras opciones tiene su propio índice, leído de la instalación la primera vez"
 
-msgid "Drawn in Material by the plain pass: one colour map a surface under the viewport's light, and no shadow, sky, water or shader of the game's own"
-msgstr "Dibujado como Material por la pasada simple: un mapa de color por superficie bajo la luz de la vista, y ninguna sombra, cielo, agua ni shader propio del juego"
-
 msgid "The weather the world is looked at under: a map placed for some weathers streams under them alone"
 msgstr "El clima bajo el que se mira el mundo: un mapa colocado para algunos climas solo se transmite bajo ellos"
 
@@ -19404,3 +19401,9 @@ msgstr "y {count} categorías más"
 
 msgid "The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed"
 msgstr "El documento del mapa contiene en ese lugar otra entidad que la seleccionada, tal como lo dejó un cambio que la pantalla Mundo no dibuja: no se cambia nada"
+
+msgid "Shaded is not available for a world yet: no world is drawn by the game's own shaders"
+msgstr "Sombreado aún no está disponible para un mundo: ningún mundo se dibuja con los shaders del propio juego"
+
+msgid "This graphics device cannot draw a world as a wireframe"
+msgstr "Este dispositivo gráfico no puede dibujar un mundo en malla de alambre"

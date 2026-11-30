@@ -14,9 +14,7 @@ use std::time::Instant;
 
 use glam::{Mat4, Vec3};
 use or_renderer::world::WorldSurface;
-use or_renderer::{
-    Frustum, ShadingMode, WorldBucket, WorldDraw, WorldInstance, WorldMaterial, WorldMesh,
-};
+use or_renderer::{Frustum, WorldBucket, WorldDraw, WorldInstance, WorldMaterial, WorldMesh};
 use or_world::model::{Alpha, AssetKey, Surface, Texture, TextureAsk, TextureFormat};
 use or_world::streaming::{NodeId, NodeState};
 
@@ -354,7 +352,7 @@ impl RenderBridge {
     pub fn refresh_world_feed(&mut self, feed: &mut dyn WorldFeed) {
         let started = Instant::now();
         self.world.shown = true;
-        self.mode = ShadingMode::Material;
+        self.mode = self.world_mode();
         let bc = (self.device.features()).contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
         let budgets = *(self.world.budgets).get_or_insert_with(|| {
             let set = std::env::var(super::budget::MEMORY_VARIABLE).ok();
@@ -594,7 +592,6 @@ impl RenderBridge {
             textures_unread: plain.maps.len() - on_device,
             bytes: page_bytes + plain.map_bytes,
             pages,
-            lit_by_the_game: false,
         };
         (self.renderer).set_world(&self.device, &self.queue, &plain.laid, draws);
         for model in plain.evict_models(budgets.models_kept) {
@@ -763,6 +760,42 @@ mod tests {
         }
         fn tell(&mut self, _: AssetKey, _: NodeState) {}
         fn want_textures(&mut self, _: Vec<(f32, TextureAsk)>) {}
+    }
+
+    #[test]
+    fn a_fed_frame_is_drawn_in_the_plain_mode_chosen_for_a_world_and_never_in_shaded() {
+        use or_renderer::ShadingMode;
+        const WHAT: &str = "a_fed_frame_is_drawn_in_the_plain_mode_chosen_for_a_world";
+        let Some((device, queue)) = crate::render::test_device(WHAT) else {
+            return;
+        };
+        let mut bridge = RenderBridge::new(
+            Arc::new(device),
+            Arc::new(queue),
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+        );
+        let mut fed = Fed {
+            selection: None,
+            models: Vec::new(),
+        };
+        let mut drawn_in = |bridge: &mut RenderBridge| {
+            bridge.begin_frame();
+            bridge.refresh_world_feed(&mut fed);
+            bridge.mode()
+        };
+        assert_eq!(drawn_in(&mut bridge), ShadingMode::Material);
+        bridge.set_world_mode(ShadingMode::Solid);
+        assert_eq!(drawn_in(&mut bridge), ShadingMode::Solid);
+        // Shaded is not a world's to take, whoever asks and whatever a drawable's viewport left set.
+        bridge.set_world_mode(ShadingMode::Shaded);
+        bridge.set_mode(ShadingMode::Shaded);
+        assert_eq!(drawn_in(&mut bridge), ShadingMode::Solid);
+        bridge.set_world_mode(ShadingMode::Wireframe);
+        let wire = match bridge.world_wireframes() {
+            true => ShadingMode::Wireframe,
+            false => ShadingMode::Solid,
+        };
+        assert_eq!(drawn_in(&mut bridge), wire);
     }
 
     #[test]

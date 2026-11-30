@@ -608,12 +608,9 @@ before.
 
 Every command takes the build from the environment: `OPENRAGE_GTA6_BUILD` is the folder that holds
 its archives and `OPENRAGE_GTA6_EXE` its executable, which the keys are read from. Set
-`OPENRAGE_CONFIG_DIR` to a scratch folder kept between runs, so the index is built once, and
-`OPENRAGE_GAME_PACK` to a baked shader pack. ⚠ With no pack the frame is lit by the plain pass,
-which draws no sky, sun or lamp, and a shot is then the same at every hour (measured: the noon and
-dusk shots of a run with no pack were the same file). A dump says which pass lit its frame
-(`frame.lit_by_the_game`), and `comparedump` fails a run lit by one pass against a reference lit by
-the other.
+`OPENRAGE_CONFIG_DIR` to a scratch folder kept between runs, so the index is built once. ⚠ A world
+is drawn in Material, which draws no sky, sun or lamp, so a shot is the same at every hour; no
+shader pack is read for it.
 
 **The shots and the dumps.** At the revision before the change, in a lane of it:
 

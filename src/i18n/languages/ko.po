@@ -17733,9 +17733,6 @@ msgstr "이 옵션으로 월드 열기"
 msgid "A world opened with other options has an index of its own, read from the install the first time"
 msgstr "다른 옵션으로 연 월드는 자체 인덱스를 가지며, 처음에는 설치본에서 읽습니다"
 
-msgid "Drawn in Material by the plain pass: one colour map a surface under the viewport's light, and no shadow, sky, water or shader of the game's own"
-msgstr "단순 패스로 머티리얼로 그림: 표면마다 컬러 맵 하나를 뷰포트의 조명으로 비추며, 그림자·하늘·물·게임 고유 셰이더 없음"
-
 msgid "The weather the world is looked at under: a map placed for some weathers streams under them alone"
 msgstr "월드를 보는 날씨: 일부 날씨용으로 배치된 맵은 그 날씨에서만 스트리밍됩니다"
 
@@ -19404,3 +19401,9 @@ msgstr "외 {count}개 범주"
 
 msgid "The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed"
 msgstr "맵 문서의 해당 위치에는 선택한 것과 다른 엔티티가 있습니다. 월드 화면이 그리지 않는 변경이 남긴 것입니다. 아무것도 변경되지 않습니다"
+
+msgid "Shaded is not available for a world yet: no world is drawn by the game's own shaders"
+msgstr "월드에서는 아직 셰이딩을 쓸 수 없습니다. 게임 자체 셰이더로 그려지는 월드가 없습니다"
+
+msgid "This graphics device cannot draw a world as a wireframe"
+msgstr "이 그래픽 장치는 월드를 와이어프레임으로 그릴 수 없습니다"

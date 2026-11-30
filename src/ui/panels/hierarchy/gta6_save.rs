@@ -1,12 +1,19 @@
 //! A GTA VI save in the outline: a row per block of a story save, or the one payload of a
 //! record, each opening into the tree of its JSON. A story save's values are edited in place,
 //! each edit a step of undo; a record is read only. The save's facts are in the centre.
+//!
+//! A console story save's file `0` is deciphered with the executable of the GTA VI install set,
+//! opens as the story it holds, and is written back under its own header and tag.
 
-use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use or_io::gta6::names::Vocabulary;
 use or_io::gta6::save::{self, Save, SaveError};
+use or_io::gta6::save_codec::StorySave;
+use or_io::gta6::save_crypto::SaveCipher;
+use or_io::gta6::save_story::{self, Inventory};
 use or_io::meta::binary::hash_index::default_hash_index;
 use serde_json::Value;
 
@@ -33,6 +40,94 @@ pub(crate) struct Gta6SaveDocument {
     pub save: Save,
     /// A story save's blocks, code blocks first, or a record's one payload where it is JSON.
     rows: Vec<Row>,
+    /// The file `0` the story was deciphered from, where it was: the save is written back as one.
+    sealed: Option<Arc<Sealed>>,
+    /// What the story states about its players, read again after each edit.
+    players: Players,
+}
+
+/// A console story save's file `0` as it opened, and the cipher of the executable that opened it.
+struct Sealed {
+    story: StorySave,
+    cipher: SaveCipher,
+}
+
+/// What a story save states about its players, for the facts pane.
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
+struct Players {
+    /// Each inventory record that holds cash: its wallet, its BuckMe account and its BuckMe savings.
+    cash: Vec<(usize, i64, i64, i64)>,
+    /// How many cash items are not at the cap of their slot.
+    off_cap: usize,
+    /// The state of the BuckMe freeze unlock, where the save lists it.
+    freeze: Option<i64>,
+    /// Whether the save holds a physique block.
+    physique: bool,
+}
+
+impl Players {
+    fn read(save: &Save) -> Self {
+        let Save::Story(story) = save else {
+            return Self::default();
+        };
+        let block = |hash: u32| story.blocks().find(|block| block.hash == hash);
+        let mut players = Self {
+            freeze: block(save_story::UNLOCKS_BLOCK)
+                .and_then(|b| save_story::unlock_state(b, save_story::BUCKME_FROZEN).ok())
+                .flatten(),
+            physique: block(save_story::PHYSIQUE_BLOCK).is_some(),
+            ..Self::default()
+        };
+        let inventory = block(save_story::INVENTORY_BLOCK).and_then(|b| Inventory::read(b).ok());
+        if let Some(inventory) = inventory {
+            let records: BTreeSet<usize> = inventory.cash().map(|item| item.record).collect();
+            players.cash = (records.into_iter())
+                .map(|record| {
+                    let under = |container| inventory.cash_under(record, container);
+                    (
+                        record,
+                        under(save_story::WALLET),
+                        under(save_story::BUCKME_ACCOUNT),
+                        under(save_story::BUCKME_SAVINGS),
+                    )
+                })
+                .collect();
+            players.off_cap = (inventory.cash())
+                .filter(|item| save_story::cash_cap(item.slot).is_some_and(|cap| cap != item.count))
+                .count();
+        }
+        players
+    }
+}
+
+/// An edit of a story save that a block's own layout decides, not a path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SaveAction {
+    /// Every cash item of a slot whose cap was measured, at that cap.
+    MaxCash,
+    /// The BuckMe freeze unlock on or off.
+    Freeze(bool),
+    /// Every physique level at the most its character's entry states.
+    MaxPhysique,
+}
+
+/// The story-save cipher of the GTA VI executable set, read once for each executable; `None`
+/// where none is set or the one set holds no cipher, as a PlayStation 5 dump's.
+fn story_cipher() -> Option<SaveCipher> {
+    static HELD: Mutex<Option<(PathBuf, SaveCipher)>> = Mutex::new(None);
+    let exe = crate::state::rpf9_scan::rpf9_table::gta6_keys_flow::executable()?;
+    let mut held = HELD.lock().ok()?;
+    if let Some((_, cipher)) = held.as_ref().filter(|(path, _)| *path == exe) {
+        return Some(cipher.clone());
+    }
+    let cipher = SaveCipher::from_exe(&std::fs::read(&exe).ok()?).ok()?;
+    *held = Some((exe, cipher.clone()));
+    Some(cipher)
+}
+
+/// Whether `payload` is a story save opened from a console save's file `0`.
+pub(crate) fn is_sealed(payload: &DocPayload) -> bool {
+    matches!(payload, DocPayload::Gta6Save(doc) if doc.sealed.is_some())
 }
 
 /// The tree a row shows.
@@ -61,6 +156,16 @@ pub(crate) fn is_save(bytes: &[u8]) -> bool {
 
 /// The save `bytes` hold as a document; a packed copy is refused by its title and slot.
 pub(crate) fn open(bytes: &[u8]) -> Result<DocPayload, String> {
+    // A console story save opens as its story where the executable set deciphers it and its tag
+    // holds; any other record of that kind opens as the record it is.
+    let sealed = (save::AsavHeader::read(bytes).ok())
+        .filter(|header| header.kind == 1)
+        .and_then(|_| story_cipher())
+        .and_then(|cipher| Some((StorySave::open(bytes, &cipher).ok()?, cipher)));
+    if let Some((story, cipher)) = sealed {
+        let doc = Gta6SaveDocument::sealed(story, cipher);
+        return Ok(DocPayload::Gta6Save(Arc::new(doc)));
+    }
     let save = save::open(bytes).map_err(|e| match e {
         SaveError::Packed { title, slot } => tr!(
             "A packed copy (SLAYER1) of the save {title} in slot {slot}: its body is compressed or encrypted and is not decoded. Open the plain JSAV beside it, which holds the same save",
@@ -156,7 +261,52 @@ impl Gta6SaveDocument {
                 .into_iter()
                 .collect(),
         };
-        Self { save, rows }
+        let players = Players::read(&save);
+        Self {
+            save,
+            rows,
+            sealed: None,
+            players,
+        }
+    }
+
+    /// The story of a console save's file `0`, kept with the file it is written back as.
+    fn sealed(story: StorySave, cipher: SaveCipher) -> Self {
+        let mut doc = Self::new(Save::Story(story.jsav.clone()));
+        doc.sealed = Some(Arc::new(Sealed { story, cipher }));
+        doc
+    }
+
+    /// Make `action` on the story: the row of the block it changed and the text the block held
+    /// before, or `None` where it changed nothing.
+    fn act(&mut self, action: SaveAction) -> Result<Option<(usize, String)>, String> {
+        let hash = match action {
+            SaveAction::MaxCash => save_story::INVENTORY_BLOCK,
+            SaveAction::Freeze(_) => save_story::UNLOCKS_BLOCK,
+            SaveAction::MaxPhysique => save_story::PHYSIQUE_BLOCK,
+        };
+        let Save::Story(story) = &self.save else {
+            return Err(tr!("The save holds no such block").to_string());
+        };
+        let (row, block) = (story.blocks().enumerate())
+            .find(|(_, block)| block.hash == hash)
+            .ok_or_else(|| tr!("The save holds no such block").to_string())?;
+        // The edit is made on a copy, so a refusal leaves the block as it was.
+        let mut edited = block.clone();
+        match action {
+            SaveAction::MaxCash => save_story::max_cash(&mut edited).map(drop),
+            SaveAction::Freeze(on) => {
+                let state = [save_story::LOCKED, save_story::UNLOCKED][usize::from(on)];
+                save_story::set_unlock_state(&mut edited, save_story::BUCKME_FROZEN, state)
+            }
+            SaveAction::MaxPhysique => save_story::max_physique(&mut edited).map(drop),
+        }
+        .map_err(|e| e.to_string())?;
+        if edited.text == block.text {
+            return Ok(None);
+        }
+        let mut text = edited.text;
+        Ok(self.swap_text(row, &mut text).then_some((row, text)))
     }
 
     /// Swap the text of block `row` with `other` and read its tree again; `false`, changing
@@ -170,6 +320,7 @@ impl Gta6SaveDocument {
                 };
                 std::mem::swap(&mut block.text, other);
                 *tree = row_of(&block.text);
+                self.players = Players::read(&self.save);
                 true
             }
             Save::Record(record) => {
@@ -256,7 +407,14 @@ impl Gta6SaveDocument {
     /// a fresh checksum.
     pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
         match &self.save {
-            Save::Story(story) => story.save().map_err(|e| e.to_string()),
+            Save::Story(story) => match &self.sealed {
+                Some(sealed) => {
+                    let mut file = sealed.story.clone();
+                    file.jsav = story.clone();
+                    file.save(&sealed.cipher).map_err(|e| e.to_string())
+                }
+                None => story.save().map_err(|e| e.to_string()),
+            },
             Save::Record(record) => record.save().map_err(|e| e.to_string()),
         }
     }
@@ -321,6 +479,16 @@ impl Gta6SaveDocument {
         let mut lines = vec![self.whole()];
         match &self.save {
             Save::Story(_) => {
+                if self.sealed.is_some() {
+                    lines.push(
+                        tr!("A console story save: file 0 was deciphered with the game's executable, and a save writes it back under its header and tag, with file 1 beside it restated")
+                            .to_string(),
+                    );
+                    lines.push(
+                        tr!("The game resets every statistic of a save whose statistics block was edited")
+                            .to_string(),
+                    );
+                }
                 lines.push(
                     tr!("A save writes every block's text as it is held, so a save nothing edited is written as the same bytes")
                         .to_string(),
@@ -348,7 +516,12 @@ impl Gta6SaveDocument {
                     "Payload: {count} bytes",
                     record.payload.len()
                 ));
-                if self.rows.is_empty() {
+                if self.rows.is_empty() && h.kind == 1 {
+                    lines.push(
+                        tr!("An enciphered story save: set the GTA VI install folder in Settings, then open it again to edit it")
+                            .to_string(),
+                    );
+                } else if self.rows.is_empty() {
                     lines.push(tr!("The payload is not JSON text and is not decoded").to_string());
                 } else {
                     lines.push(
@@ -388,6 +561,27 @@ impl AppState {
             parts: vec![Box::new(BlockText { row, other: before })],
         };
         self.record(doc, label, change);
+        Ok(())
+    }
+
+    /// Make `action` on the story save `doc`, as a step of its history.
+    pub(crate) fn act_on_gta6_save(
+        &mut self,
+        doc: DocumentId,
+        action: SaveAction,
+    ) -> Result<(), String> {
+        let document = (self.document_mut(doc)).ok_or_else(|| tr!("its document is closed"))?;
+        let DocPayload::Gta6Save(save) = &mut document.payload else {
+            return Err(tr!("The save holds no such block").to_string());
+        };
+        let Some((row, before)) = Arc::make_mut(save).act(action)? else {
+            return Ok(());
+        };
+        let change = Change::Part {
+            key: None,
+            parts: vec![Box::new(BlockText { row, other: before })],
+        };
+        self.record(doc, tr!("Edit a save value"), change);
         Ok(())
     }
 }
@@ -696,8 +890,64 @@ fn draw_facts(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId, selec
     for line in doc.facts() {
         ui.label(line);
     }
+    let action = draw_players(ui, &doc.players);
     super::gta6_save_text::draw(ui, &doc.save);
+    if let Some(action) = action {
+        if let Err(why) = state.act_on_gta6_save(doc_id, action) {
+            state.show_error_toast(why);
+        }
+    }
 }
+
+/// What the story states about its players, and the edits a block's layout decides; the one asked for.
+fn draw_players(ui: &mut egui::Ui, players: &Players) -> Option<SaveAction> {
+    if *players == Players::default() {
+        return None;
+    }
+    let mut action = None;
+    ui.separator();
+    for (record, wallet, account, savings) in &players.cash {
+        ui.label(tr!(
+            "Inventory record {record}: wallet {wallet} $, BuckMe account {account} $, BuckMe savings {savings} $",
+            record = record,
+            wallet = wallet,
+            account = account,
+            savings = savings
+        ));
+    }
+    if players.off_cap > 0 && ui.button(tr!("Set every cash slot to its cap")).clicked() {
+        action = Some(SaveAction::MaxCash);
+    }
+    if let Some(state) = players.freeze {
+        let frozen = state == i64::from(save_story::UNLOCKED);
+        let (said, offer) = match frozen {
+            true => (
+                tr!("BuckMe account: frozen"),
+                tr!("Unfreeze the BuckMe account"),
+            ),
+            false => (
+                tr!("BuckMe account: not frozen"),
+                tr!("Freeze the BuckMe account"),
+            ),
+        };
+        ui.label(said);
+        if ui.button(offer).clicked() {
+            action = Some(SaveAction::Freeze(!frozen));
+        }
+    }
+    if players.physique
+        && ui
+            .button(tr!("Raise every physique level to its most"))
+            .clicked()
+    {
+        action = Some(SaveAction::MaxPhysique);
+    }
+    action
+}
+
+#[cfg(test)]
+#[path = "gta6_save_story_tests.rs"]
+mod story_tests;
 
 #[cfg(test)]
 mod tests {

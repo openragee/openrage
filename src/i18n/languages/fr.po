@@ -15926,6 +15926,39 @@ msgstr "Enregistrement de sauvegarde de GTA VI {slot} : {title}"
 msgid "A save writes every block's text as it is held, so a save nothing edited is written as the same bytes"
 msgstr "L'enregistrement écrit le texte de chaque bloc tel qu'il est gardé, donc une sauvegarde que rien n'a modifiée est réécrite avec les mêmes octets"
 
+msgid "A console story save: file 0 was deciphered with the game's executable, and a save writes it back under its header and tag, with file 1 beside it restated"
+msgstr "Sauvegarde d'histoire de console : le fichier 0 a été déchiffré avec l'exécutable du jeu, et l'enregistrement le réécrit sous son en-tête et sa signature, le fichier 1 voisin étant mis à jour"
+
+msgid "The game resets every statistic of a save whose statistics block was edited"
+msgstr "Le jeu remet à zéro toutes les statistiques d'une sauvegarde dont le bloc de statistiques a été modifié"
+
+msgid "An enciphered story save: set the GTA VI install folder in Settings, then open it again to edit it"
+msgstr "Sauvegarde d'histoire chiffrée : indiquez le dossier d'installation de GTA VI dans les réglages, puis rouvrez-la pour la modifier"
+
+msgid "Inventory record {record}: wallet {wallet} $, BuckMe account {account} $, BuckMe savings {savings} $"
+msgstr "Enregistrement d'inventaire {record} : portefeuille {wallet} $, compte BuckMe {account} $, épargne BuckMe {savings} $"
+
+msgid "Set every cash slot to its cap"
+msgstr "Mettre chaque emplacement d'argent à son plafond"
+
+msgid "BuckMe account: frozen"
+msgstr "Compte BuckMe : gelé"
+
+msgid "BuckMe account: not frozen"
+msgstr "Compte BuckMe : non gelé"
+
+msgid "Unfreeze the BuckMe account"
+msgstr "Dégeler le compte BuckMe"
+
+msgid "Freeze the BuckMe account"
+msgstr "Geler le compte BuckMe"
+
+msgid "Raise every physique level to its most"
+msgstr "Monter chaque niveau de physique à son maximum"
+
+msgid "The save's file 1 is not restated: {e}"
+msgstr "Le fichier 1 de la sauvegarde n'est pas mis à jour : {e}"
+
 msgid "a packed story save"
 msgstr "une sauvegarde d'histoire empaquetée"
 

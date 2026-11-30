@@ -15926,6 +15926,39 @@ msgstr "GTA VI 存档记录 {slot}：{title}"
 msgid "A save writes every block's text as it is held, so a save nothing edited is written as the same bytes"
 msgstr "保存时会按原样写出每个块的文本，因此没有任何编辑的存档会写出相同的字节"
 
+msgid "A console story save: file 0 was deciphered with the game's executable, and a save writes it back under its header and tag, with file 1 beside it restated"
+msgstr "主机版剧情存档：文件 0 已用游戏可执行文件解密，保存时会以原有的文件头和签名写回，并更新旁边的文件 1"
+
+msgid "The game resets every statistic of a save whose statistics block was edited"
+msgstr "统计数据块被编辑过的存档，游戏会重置其全部统计数据"
+
+msgid "An enciphered story save: set the GTA VI install folder in Settings, then open it again to edit it"
+msgstr "已加密的剧情存档：请在设置中指定 GTA VI 安装文件夹，然后重新打开以进行编辑"
+
+msgid "Inventory record {record}: wallet {wallet} $, BuckMe account {account} $, BuckMe savings {savings} $"
+msgstr "物品栏记录 {record}：钱包 {wallet} $，BuckMe 账户 {account} $，BuckMe 储蓄 {savings} $"
+
+msgid "Set every cash slot to its cap"
+msgstr "将每个现金槽位设为上限"
+
+msgid "BuckMe account: frozen"
+msgstr "BuckMe 账户：已冻结"
+
+msgid "BuckMe account: not frozen"
+msgstr "BuckMe 账户：未冻结"
+
+msgid "Unfreeze the BuckMe account"
+msgstr "解冻 BuckMe 账户"
+
+msgid "Freeze the BuckMe account"
+msgstr "冻结 BuckMe 账户"
+
+msgid "Raise every physique level to its most"
+msgstr "将每项体格等级提升到上限"
+
+msgid "The save's file 1 is not restated: {e}"
+msgstr "存档的文件 1 未更新：{e}"
+
 msgid "a packed story save"
 msgstr "打包的剧情存档"
 

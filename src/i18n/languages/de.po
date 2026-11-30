@@ -15926,6 +15926,39 @@ msgstr "GTA VI-Spielstanddatensatz {slot}: {title}"
 msgid "A save writes every block's text as it is held, so a save nothing edited is written as the same bytes"
 msgstr "Beim Speichern wird der Text jedes Blocks so geschrieben, wie er vorliegt, daher wird ein Spielstand, den nichts bearbeitet hat, mit denselben Bytes geschrieben"
 
+msgid "A console story save: file 0 was deciphered with the game's executable, and a save writes it back under its header and tag, with file 1 beside it restated"
+msgstr "Ein Story-Spielstand der Konsole: Datei 0 wurde mit der ausführbaren Datei des Spiels entschlüsselt, und beim Speichern wird sie unter ihrem Kopf und ihrer Signatur zurückgeschrieben, die Datei 1 daneben wird angepasst"
+
+msgid "The game resets every statistic of a save whose statistics block was edited"
+msgstr "Das Spiel setzt alle Statistiken eines Spielstands zurück, dessen Statistikblock bearbeitet wurde"
+
+msgid "An enciphered story save: set the GTA VI install folder in Settings, then open it again to edit it"
+msgstr "Ein verschlüsselter Story-Spielstand: Lege in den Einstellungen den Installationsordner von GTA VI fest und öffne ihn dann erneut, um ihn zu bearbeiten"
+
+msgid "Inventory record {record}: wallet {wallet} $, BuckMe account {account} $, BuckMe savings {savings} $"
+msgstr "Inventardatensatz {record}: Geldbörse {wallet} $, BuckMe-Konto {account} $, BuckMe-Sparkonto {savings} $"
+
+msgid "Set every cash slot to its cap"
+msgstr "Jeden Bargeldplatz auf seine Obergrenze setzen"
+
+msgid "BuckMe account: frozen"
+msgstr "BuckMe-Konto: eingefroren"
+
+msgid "BuckMe account: not frozen"
+msgstr "BuckMe-Konto: nicht eingefroren"
+
+msgid "Unfreeze the BuckMe account"
+msgstr "BuckMe-Konto freigeben"
+
+msgid "Freeze the BuckMe account"
+msgstr "BuckMe-Konto einfrieren"
+
+msgid "Raise every physique level to its most"
+msgstr "Jede Körperstufe auf ihr Maximum anheben"
+
+msgid "The save's file 1 is not restated: {e}"
+msgstr "Datei 1 des Spielstands wird nicht angepasst: {e}"
+
 msgid "a packed story save"
 msgstr "ein gepackter Story-Spielstand"
 

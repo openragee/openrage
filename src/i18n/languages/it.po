@@ -15926,6 +15926,39 @@ msgstr "Record di salvataggio di GTA VI {slot}: {title}"
 msgid "A save writes every block's text as it is held, so a save nothing edited is written as the same bytes"
 msgstr "Un salvataggio scrive il testo di ogni blocco così com'è conservato, quindi un salvataggio che nulla ha modificato viene scritto con gli stessi byte"
 
+msgid "A console story save: file 0 was deciphered with the game's executable, and a save writes it back under its header and tag, with file 1 beside it restated"
+msgstr "Un salvataggio della storia da console: il file 0 è stato decifrato con l'eseguibile del gioco, e il salvataggio lo riscrive sotto la sua intestazione e la sua firma, con il file 1 accanto aggiornato"
+
+msgid "The game resets every statistic of a save whose statistics block was edited"
+msgstr "Il gioco azzera tutte le statistiche di un salvataggio il cui blocco delle statistiche è stato modificato"
+
+msgid "An enciphered story save: set the GTA VI install folder in Settings, then open it again to edit it"
+msgstr "Un salvataggio della storia cifrato: imposta la cartella di installazione di GTA VI nelle Impostazioni, poi riaprilo per modificarlo"
+
+msgid "Inventory record {record}: wallet {wallet} $, BuckMe account {account} $, BuckMe savings {savings} $"
+msgstr "Record d'inventario {record}: portafoglio {wallet} $, conto BuckMe {account} $, risparmi BuckMe {savings} $"
+
+msgid "Set every cash slot to its cap"
+msgstr "Porta ogni slot di contanti al suo limite"
+
+msgid "BuckMe account: frozen"
+msgstr "Conto BuckMe: congelato"
+
+msgid "BuckMe account: not frozen"
+msgstr "Conto BuckMe: non congelato"
+
+msgid "Unfreeze the BuckMe account"
+msgstr "Sblocca il conto BuckMe"
+
+msgid "Freeze the BuckMe account"
+msgstr "Congela il conto BuckMe"
+
+msgid "Raise every physique level to its most"
+msgstr "Porta ogni livello del fisico al massimo"
+
+msgid "The save's file 1 is not restated: {e}"
+msgstr "Il file 1 del salvataggio non viene aggiornato: {e}"
+
 msgid "a packed story save"
 msgstr "un salvataggio della storia impacchettato"
 

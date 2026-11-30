@@ -1,4 +1,4 @@
-//! GTA V's file formats: the containers, the descriptions and the canonical
+//! The file formats of GTA V and GTA VI: the containers, the descriptions and the canonical
 //! writer, and the declarations `#[record]` turns into zero-copy structs.
 
 extern crate self as or_io;

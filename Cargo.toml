@@ -20,7 +20,7 @@ members = [
     "crates/foundation/or-test-support",
     "crates/foundation/or-transport",
 
-    # GTA V's file formats: the RSC7 paged resource and the RPF7 archive, the
+    # The file formats of GTA V and GTA VI: the RSC7 paged resource and the RPF7 archive, the
     # description and the canonical writer, and the declarations the record macro
     # turns into zero-copy structs. `or-io-verify` holds the checks that read
     # evidence the published crate does not carry.

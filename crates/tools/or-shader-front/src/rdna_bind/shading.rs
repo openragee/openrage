@@ -348,8 +348,12 @@ fn loop_bindings(feeds: &[Fed], written: &BTreeSet<(u32, u32)>) -> Vec<loops::Bi
                 // The frame's own picture: a loop that hangs on it is held to a cap.
                 Feed::Frame(frame) if frame.own() => (Words::Unknown, None),
                 Feed::Frame(frame) => (Words::Unknown, Some(frame.hash())),
-                // Filled from the component, but of a state no loop is known to end by.
-                Feed::PedComponent => (Words::Unknown, Some(super::ped::COMPONENT)),
+                // ⚠ Judged at rest, which is the state the renderer fills it with: no palette,
+                // no table and no wrinkle map.
+                Feed::PedComponent => {
+                    let rest = super::ped_layers::ComponentBuffer::AT_REST;
+                    (Words::Bytes(rest.bytes()), None)
+                }
                 // Two words of it are stated, and no count: its noughts are no state of the game's.
                 Feed::Stated(_) if fed.feed == super::trees::frame_at_rest() => (
                     Words::Places(super::trees::frame_words()),

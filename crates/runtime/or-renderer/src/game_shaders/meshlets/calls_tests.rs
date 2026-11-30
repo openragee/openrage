@@ -105,16 +105,19 @@ fn a_frame_of_two_surfaces_is_counted_pass_by_pass_and_its_three_stages_are_mark
     let camera = OrbitCamera::default();
     let calls = frame((&device, &queue), &mut renderer, &camera, casting());
     let cast = MeshletCalls {
-        // The shadow's tile, the targets, the mask and the meter.
-        passes: 4,
-        // Each surface into the tile and into the targets, then the mask, the meter and the
-        // frame lit: three full-screen draws, of one group, one group and two.
-        draws: 2 * s + 3,
+        // The shadow's tile, the targets, the mask, the lit frame, the meter, the forward
+        // surfaces and what they let through.
+        passes: 7,
+        // Each surface into the tile and into the targets, then five full-screen draws: the
+        // mask and the lit frame of one group each, the meter of two, and the frame shown, by
+        // what is let through of four and by the lit frame of three.
+        draws: 2 * s + 5,
         surface_draws: 2 * s,
-        binds: 2 * g * s + 4,
-        // The view matrix into each buffer that holds one, the shadow's two matrices, the light.
-        writes: v + 2,
-        written: u64::from(64 * v + 128) + LIGHT_BYTES as u64,
+        binds: 2 * g * s + 11,
+        // The view matrix into each buffer that holds one, the ground, the shadow's two
+        // matrices, the light.
+        writes: v + 3,
+        written: u64::from(64 * v + 128 + 96) + LIGHT_BYTES as u64,
         // The light's matrix into each of those buffers, and the camera's back.
         copies: 2 * v,
         vertices: u64::from(2 * 3 * m),
@@ -125,22 +128,22 @@ fn a_frame_of_two_surfaces_is_counted_pass_by_pass_and_its_three_stages_are_mark
     let camera = OrbitCamera { yaw: 1.5, ..camera };
     let calls = frame((&device, &queue), &mut renderer, &camera, leaning());
     let uncast = MeshletCalls {
-        passes: 3,
-        draws: s + 3,
+        passes: 6,
+        draws: s + 5,
         surface_draws: s,
-        binds: g * s + 4,
-        writes: v + 1,
-        written: u64::from(64 * v) + LIGHT_BYTES as u64,
+        binds: g * s + 11,
+        writes: v + 2,
+        written: u64::from(64 * v + 96) + LIGHT_BYTES as u64,
         copies: 0,
         vertices: u64::from(3 * m),
     };
     assert_eq!(calls, uncast);
 
-    // And with nothing forgotten in between, a frame like the last is the frame lit alone.
+    // And with nothing forgotten in between, a frame like the last is the frame shown alone.
     let calls = frame((&device, &queue), &mut renderer, &camera, leaning());
     let lit_alone = MeshletCalls {
-        draws: 1,
-        binds: 2,
+        draws: 2,
+        binds: 7,
         ..Default::default()
     };
     assert_eq!(calls, lit_alone);
@@ -255,7 +258,7 @@ fn a_surface_draws_by_its_own_pass_while_a_worker_builds_another_s_and_both_as_b
     renderer.set_gta6_scene(Some(ahead));
     // The one surface into the tile and into the targets, and the floor is not in them.
     let calls = frame(gpu, &mut renderer, &camera, casting());
-    assert_eq!((calls.passes, calls.surface_draws), (4, 2));
+    assert_eq!((calls.passes, calls.surface_draws), (7, 2));
     let ahead = seen(gpu, &renderer);
     assert!(ahead[1] != whole.1[1] && ahead[1].iter().any(|byte| *byte != 0));
     // Asked to build on, the held pass is still the only one waited for, no third is started,
@@ -356,7 +359,7 @@ struct Out {
 @vertex fn main(@builtin(vertex_index) v: u32, @builtin(instance_index) meshlet: u32) -> Out {
     let thread = v / 3u;
     let cell = vec2<f32>(f32(thread % 8u), f32(thread / 8u + 8u * meshlet));
-    var corners = array<vec2<f32>, 3>(vec2(0.1, 0.1), vec2(0.9, 0.1), vec2(0.1, 0.9));
+    var corners = array<vec2<f32>, 3>(vec2(0.1, 0.1), vec2(0.1, 0.9), vec2(0.9, 0.1));
     let at = (cell + corners[v % 3u]) / vec2<f32>(8.0, 16.0);
     var out: Out;
     out.position = vec4<f32>(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0, 0.5, 1.0);

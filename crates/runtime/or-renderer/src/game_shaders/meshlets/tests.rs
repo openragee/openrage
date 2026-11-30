@@ -117,8 +117,8 @@ pub(super) fn surface() -> MeshletSurface {
         [0.6, -0.6, 0.5],
         [0.0, 0.6, 0.5],
         [-1.0, 1.0, 0.5],
-        [-0.5, 1.0, 0.5],
         [-1.0, 0.5, 0.5],
+        [-0.5, 1.0, 0.5],
     ];
     let positions: Vec<u32> = vertices.iter().flatten().map(|v| v.to_bits()).collect();
     let red = Image {

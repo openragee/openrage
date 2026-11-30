@@ -40,9 +40,10 @@ const SITES: [(&str, Draws, [usize; 3]); 23] = [
     ("game_shaders/dome.rs", Draws::Frame, [1, 0, 0]),
     ("game_shaders/frame.rs", Draws::Apart, [3, 0, 0]),
     ("game_shaders/grade.rs", Draws::Frame, [1, 0, 1]),
-    ("game_shaders/meshlets.rs", Draws::Model, [3, 0, 0]),
-    // The forward surfaces over the lit frame, and before them what each lets through of it.
-    ("game_shaders/meshlets/forward.rs", Draws::Model, [2, 0, 0]),
+    ("game_shaders/meshlets.rs", Draws::Model, [2, 0, 0]),
+    // The lit frame and what it meters to, then the forward surfaces over it and what each
+    // lets through of it.
+    ("game_shaders/meshlets/forward.rs", Draws::Model, [3, 0, 0]),
     // The light from all around GTA VI's lighting programs read, written before they light.
     (
         "game_shaders/meshlets/frame_around.rs",

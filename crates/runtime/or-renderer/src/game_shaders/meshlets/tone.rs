@@ -245,7 +245,7 @@ mod tests {
     }
 
     #[test]
-    fn the_resolve_is_a_program_a_device_takes_with_a_stage_that_meters_and_one_that_lights() {
+    fn the_resolve_is_a_program_a_device_takes_and_the_meter_is_one_beside_the_lit_frame() {
         let module = naga::front::wgsl::parse_str(super::super::RESOLVE).expect("it parses");
         let mut validator = naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
@@ -255,7 +255,15 @@ mod tests {
         let stages: Vec<&str> = (module.entry_points.iter())
             .map(|entry| entry.name.as_str())
             .collect();
-        assert_eq!(stages, ["at_corner", "masked", "lit", "metered"]);
+        assert_eq!(stages, ["at_corner", "masked"]);
+        let metering = format!(
+            "{}@group(2) @binding(0) var lit_frame: texture_2d<f32>;{}",
+            super::super::RESOLVE,
+            super::super::resolve::METER
+        );
+        let metering = naga::front::wgsl::parse_str(&metering).expect("the meter parses");
+        validator.validate(&metering).expect("the meter is valid");
+        assert!(metering.entry_points.iter().any(|e| e.name == "metered"));
         // The light's block is as long as the bytes a frame writes of it.
         let light = (module.types.iter())
             .find(|(_, ty)| ty.name.as_deref() == Some("Light"))

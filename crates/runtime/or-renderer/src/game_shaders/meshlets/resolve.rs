@@ -1,4 +1,4 @@
-//! The program that lights what the targets hold onto the frame and meters it, as WGSL.
+//! The program that lights what the targets hold, and the one that meters the lit frame, as WGSL.
 
 /// Lights what the targets hold onto the frame, with the depth the pass drew: the first target's
 /// colour as a surface of the second's normal and smoothness and the third's specular colour,
@@ -742,33 +742,6 @@ fn shown_of(seen: vec3<f32>) -> vec3<f32> {
     return encoded(toned(seen * light.sun.w));
 }
 
-@fragment fn lit(corner: Corner) -> Lit {
-    let texel = vec2<i32>(corner.at.xy);
-    let far = textureLoad(depth, texel, 0);
-    if far <= 0.0 {
-        // No surface of the model: the ground under it, where one is laid and the ray meets it.
-        let ground = ground_at(corner.clip);
-        if light.laid.w <= 0.0 || !ground.met || u32(light.camera.w) != 0u {
-            discard;
-        }
-        return Lit(vec4<f32>(shown_of(shade(ground.surface, vec2<f32>(texel))), 1.0), ground.far);
-    }
-    let shown = u32(light.camera.w);
-    if shown != 0u {
-        let packed_normal = textureLoad(normal, texel, 0);
-        let albedo = textureLoad(colour, texel, 0);
-        let terms = textureLoad(specular, texel, 0);
-        if shown == 1u { return Lit(vec4<f32>(albedo.rgb, 1.0), far); }
-        if shown == 2u { return Lit(vec4<f32>(packed_normal.rgb, 1.0), far); }
-        if shown == 3u { return Lit(vec4<f32>(normal_of(packed_normal) * 0.5 + 0.5, 1.0), far); }
-        if shown == 4u { return Lit(vec4<f32>(terms.rgb, 1.0), far); }
-        if shown == 5u { return Lit(vec4<f32>(textureLoad(ambient, texel, 0).rgb, 1.0), far); }
-        if shown == 7u { return Lit(vec4<f32>(textureLoad(coat_terms, texel, 0).rgb, 1.0), far); }
-        return Lit(vec4<f32>(albedo.a, packed_normal.a, terms.a, 1.0), far);
-    }
-    return Lit(vec4<f32>(shown_of(lit_at(texel, corner.clip, far)), 1.0), far);
-}
-
 // A filmic curve fitted to the reference one: light past one rolls off and does not clip.
 fn toned(x: vec3<f32>) -> vec3<f32> {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
@@ -795,7 +768,10 @@ fn filmic(x: vec3<f32>, exposure: f32) -> vec3<f32> {
     let curved = clamp(filmic_raw(max(x, vec3<f32>(0.0)), abcd, efw) / white, vec3<f32>(0.0), vec3<f32>(1.0));
     return pow(curved, vec3<f32>(0.4545));
 }
+"#;
 
+/// What the lit frame meters to, as WGSL: read after [`RESOLVE`] and the lit frame's own binding.
+pub(super) const METER: &str = r#"
 // Whether what the targets hold at `clip`, as deep as `far`, is the ground laid under the model:
 // the place its ray meets the ground's square lies as deep.
 fn on_ground(clip: vec2<f32>, far: f32) -> bool {
@@ -806,14 +782,9 @@ fn on_ground(clip: vec2<f32>, far: f32) -> bool {
 // The surfaces the meter looks at: a lattice of this many a side over the frame.
 const LATTICE: i32 = 32;
 
-// How bright a pixel no surface of the model covers is, where the meter takes the whole frame
-// as the game sees one: the ground laid under the model where the ray meets it, else the sky
-// along the ray, or under the horizon what the ground sends up.
-fn beyond(texel: vec2<i32>, clip: vec2<f32>) -> f32 {
-    let ground = ground_at(clip);
-    if light.laid.w > 0.0 && ground.met {
-        return dot(shade(ground.surface, vec2<f32>(texel)), LUMINANCE);
-    }
+// How bright a pixel no surface covers is, where the meter takes the whole frame as the game
+// sees one: the sky along the ray, or under the horizon what the ground sends up.
+fn beyond(clip: vec2<f32>) -> f32 {
     let way = ray_of(clip).way;
     if way.z <= 0.0 {
         return dot(light.ground.rgb, LUMINANCE);
@@ -824,8 +795,8 @@ fn beyond(texel: vec2<i32>, clip: vec2<f32>) -> f32 {
     return light.dome[at / 4u][at % 4u];
 }
 
-// What the lit surfaces meter to, as GTA VI meters a frame: each sample's luminance goes to one
-// of 256 bins laid evenly over the logarithm between the least and the greatest, the darkest
+// What the lit frame meters to before a forward surface is laid over it, as GTA VI meters a
+// frame: each sample's luminance goes to one of 256 bins laid evenly over the logarithm between the least and the greatest, the darkest
 // and the brightest shares are left out, the rest average, and the average gives the stops by
 // the curves or by the key. Nought where no surface is seen or no tone is stated. The samples
 // are the model's surfaces, or every place of the frame where the light asks for the whole.
@@ -855,9 +826,9 @@ fn beyond(texel: vec2<i32>, clip: vec2<f32>) -> f32 {
             }
             var luminance = 0.0;
             if far > 0.0 {
-                luminance = dot(lit_at(texel, clip, far), LUMINANCE);
+                luminance = dot(textureLoad(lit_frame, texel, 0).rgb, LUMINANCE);
             } else {
-                luminance = beyond(texel, clip);
+                luminance = beyond(clip);
             }
             if luminance != luminance {
                 continue;

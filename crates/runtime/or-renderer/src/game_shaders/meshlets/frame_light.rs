@@ -590,10 +590,9 @@ impl MeshletScene {
         passes: &[Arc<FrameLightPass>],
         tables: &FrameLightTables,
     ) -> Result<(), String> {
-        let lit = match (passes.is_empty(), &self.over) {
-            (true, _) => None,
-            (false, Some(_)) => Some(Lit::bind(device, queue, passes, tables, self)?),
-            (false, None) => return Err("the scene keeps no lit frame of its own".to_string()),
+        let lit = match passes.is_empty() {
+            true => None,
+            false => Some(Lit::bind(device, queue, passes, tables, self)?),
         };
         *self.frame_light.borrow_mut() = lit;
         // The light's bytes say who lights, and the passes' own records hold nothing yet.

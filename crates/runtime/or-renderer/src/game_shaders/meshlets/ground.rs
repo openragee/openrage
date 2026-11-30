@@ -76,6 +76,8 @@ pub(super) struct Ground {
     buffer: wgpu::Buffer,
     /// Whether a ground is laid by the light last written.
     laid: std::cell::Cell<bool>,
+    /// The colour and the plane last written.
+    stated: std::cell::Cell<[f32; 8]>,
 }
 
 impl Ground {
@@ -176,15 +178,20 @@ impl Ground {
             group,
             buffer,
             laid: Default::default(),
+            stated: Default::default(),
         }
     }
 
-    /// Take in the ground `lighting` lays and the view it is seen by: the bytes written.
-    pub(super) fn write(&self, queue: &wgpu::Queue, lighting: &Lighting) -> usize {
-        let bytes = bytes_of(lighting.view_proj, &lighting.sky.scene.words()[4..12]);
-        self.laid.set(lighting.sky.scene.words()[7] > 0.0);
+    /// Take in the ground `lighting` lays and the view it is seen by: the bytes written, and
+    /// whether the ground itself moved, which the targets then lack.
+    pub(super) fn write(&self, queue: &wgpu::Queue, lighting: &Lighting) -> (usize, bool) {
+        let laid = lighting.sky.scene.words();
+        let bytes = bytes_of(lighting.view_proj, &laid[4..12]);
+        let now: [f32; 8] = std::array::from_fn(|at| laid[4 + at]);
+        let moved = self.stated.replace(now) != now;
+        self.laid.set(laid[7] > 0.0);
         queue.write_buffer(&self.buffer, 0, &bytes);
-        bytes.len()
+        (bytes.len(), moved)
     }
 
     /// Lay the ground into `pass`, the targets', after the model's surfaces: whether one is laid.

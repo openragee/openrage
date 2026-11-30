@@ -330,7 +330,7 @@ impl MeshletScene {
             .waiting
             .iter()
             .chain(self.refused.iter().map(|(at, _)| at));
-        let forward = self.over.iter().flat_map(|over| over.draws());
+        let forward = self.over.draws();
         if !self.draws.iter().chain(forward).all(same)
             || others.max().is_some_and(|at| *at >= surfaces.len())
         {
@@ -338,7 +338,7 @@ impl MeshletScene {
         }
         let mut rebound = 0;
         // The forward surfaces' maps too: a lit frame drawn again draws them again.
-        let over = self.over.iter_mut().flat_map(|over| over.draws_mut());
+        let over = self.over.draws_mut();
         for draw in self.draws.iter_mut().chain(over) {
             rebound += rebind_draw(device, queue, draw, &surfaces[draw.at], &mut self.made)?;
         }

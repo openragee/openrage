@@ -19533,3 +19533,6 @@ msgstr "Слои рисуются поверх картинки: стена их
 
 msgid "and {count} more categories"
 msgstr "и ещё категорий: {count}"
+
+msgid "The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed"
+msgstr "Документ карты содержит на этом месте другую сущность, а не выбранную: таким его оставило изменение, которое экран «Мир» не рисует. Ничего не изменено"

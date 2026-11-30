@@ -282,6 +282,8 @@ mod tests {
 
     #[test]
     fn a_spinner_sits_on_the_line_of_the_words_it_goes_with() {
+        // ⚠ Counts the jobs of the process: no test that draws a view of a world, and so starts one, runs beside it.
+        let _serial = crate::ui::theme::serial();
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let job = RunningJob {

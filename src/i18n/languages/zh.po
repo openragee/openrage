@@ -19346,3 +19346,6 @@ msgstr "图层绘制在画面之上：墙不会遮住它们。点击某项会先
 
 msgid "and {count} more categories"
 msgstr "另有 {count} 个类别"
+
+msgid "The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed"
+msgstr "地图文档在该位置保存的是另一个实体，而不是所选的实体，这是世界界面不绘制的更改留下的：未做任何更改"

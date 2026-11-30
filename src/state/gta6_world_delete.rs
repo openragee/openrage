@@ -183,7 +183,8 @@ impl AppState {
         let Some(session) = self.world.session() else {
             return Ok(());
         };
-        let Some((path, place)) = session.picked_document() else {
+        let picked = session.picking().picked().cloned();
+        let (Some(picked), Some((path, place))) = (picked, session.picked_document()) else {
             return Ok(());
         };
         // ⚠ Before its map's document is opened: a thing refused leaves no tab behind.
@@ -205,7 +206,10 @@ impl AppState {
         let sections = meta.headerless_sections().ok_or_else(not_read)??;
         let mut revisions = vec![(path.clone(), meta.revision())];
         let name = match map::open(&sections.virtual_section, &sections.physical) {
-            Ok(MapBody::Data(m)) => m.name,
+            Ok(MapBody::Data(m)) => {
+                crate::state::gta6_world_edit::held_at_its_place(&picked, m.entities.get(place))?;
+                m.name
+            }
             Ok(MapBody::Types(_)) => return Err(not_read()),
             Err(e) => return Err(e.to_string()),
         };
@@ -325,12 +329,45 @@ impl AppState {
             let done = state.document(doc).map(|d| d.history.done());
             done.and_then(|done| done.last()).map(|step| (doc, step.id))
         };
-        let (mut group, mut renumbered, mut laid) = (Vec::new(), Vec::new(), Vec::new());
+        // ⚠ Every document is found, or opened, and seen to take a step before any takes one: a removal one map cannot take is made in none.
+        let changed = || {
+            tr!("A map changed or closed while the maps linked to it were read: make the edit again.").to_string()
+        };
+        let not_read = || tr!("The scanned map's metadata did not read.").to_string();
+        let takes =
+            |state: &AppState, doc: DocumentId| match state.document(doc).map(|d| &d.payload) {
+                Some(DocPayload::Meta(meta)) => meta.parsed.is_some(),
+                _ => false,
+            };
+        let mut others = Vec::with_capacity(removed.others.len());
         for (path, before, after) in removed.others {
             let other = match self.meta_document_at(&path) {
-                Some(other) => other,
+                Some(other) => {
+                    // ⚠ One opened since the worker read its body from the archive takes the removal only where it holds that body still.
+                    let read_from = job.revisions.iter().any(|(read, _)| *read == path);
+                    let holds = || match self.document(other).map(|d| &d.payload) {
+                        Some(DocPayload::Meta(meta)) => {
+                            matches!(meta.headerless_sections(), Some(Ok(held)) if held == before)
+                        }
+                        _ => false,
+                    };
+                    if !read_from && !holds() {
+                        return Err(changed());
+                    }
+                    other
+                }
                 None => self.open_linked_map(&path, &before)?,
             };
+            if !takes(self, other) {
+                return Err(not_read());
+            }
+            others.push((other, path, before, after));
+        }
+        if !takes(self, doc) {
+            return Err(not_read());
+        }
+        let (mut group, mut renumbered, mut laid) = (Vec::new(), Vec::new(), Vec::new());
+        for (other, path, before, after) in others {
             self.make_map_step(other, &path, before, after, label.clone())?;
             group.extend(top(self, other));
             renumbered.push(file_name(&path));

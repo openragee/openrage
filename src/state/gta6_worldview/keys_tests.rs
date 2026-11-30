@@ -72,6 +72,16 @@ pub(super) fn showing(install: &std::path::Path) -> AppState {
     state
 }
 
+/// Puts the viewer of the process back at rest when the test that drew GTA VI's view ends.
+// ⚠ The view opens that viewer on the test's folder, and the index it began stays a running job of the whole process until a frame polls it: every test that counts the jobs would list it. Held after the serial lock, so it goes first.
+pub(super) struct AtRest;
+
+impl Drop for AtRest {
+    fn drop(&mut self) {
+        *super::viewer() = Viewer::default();
+    }
+}
+
 fn flown() -> Vec3 {
     super::viewer().camera.position
 }
@@ -80,6 +90,7 @@ fn flown() -> Vec3 {
 fn a_letter_typed_into_a_field_beside_gta_vis_view_is_the_fields_and_flies_the_camera_only_once_no_field_holds_the_keyboard(
 ) {
     let _serial = crate::ui::theme::serial();
+    let _rest = AtRest;
     let dir = tempfile::tempdir().expect("a scratch folder");
     let mut state = showing(dir.path());
     let (ctx, mut text) = (egui::Context::default(), String::new());
@@ -132,6 +143,7 @@ fn until(state: &mut AppState, what: &str, done: impl Fn(&mut AppState) -> bool)
 fn the_key_of_letting_go_bound_again_lets_go_of_what_gta_vis_view_has_selected_and_escape_no_longer_does(
 ) {
     let _serial = crate::ui::theme::serial();
+    let _rest = AtRest;
     let _english = crate::i18n::pin("en");
     let dir = tempfile::tempdir().expect("a scratch folder");
     let mut state = showing(dir.path());

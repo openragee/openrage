@@ -19346,3 +19346,6 @@ msgstr "As camadas são desenhadas sobre a imagem: uma parede não as esconde. U
 
 msgid "and {count} more categories"
 msgstr "e mais {count} categorias"
+
+msgid "The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed"
+msgstr "O documento do mapa contém nesse lugar outra entidade que não a selecionada, tal como o deixou uma alteração que a tela Mundo não desenha: nada é alterado"

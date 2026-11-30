@@ -392,7 +392,17 @@ lowered and the entities' extents recomputed.
   makes them again; an Undo asked of any one of those documents, on any screen, takes the others
   with it. ⚠ A step that is no longer the next of its document, because that map was changed
   since, stays, and a warning names the map. ⚠ A map changed or closed while the others were read
-  refuses the removal: make it again.
+  refuses the removal: make it again. So does one opened meanwhile that holds another body than
+  the worker read, and a document that cannot take its step: every document is found or opened
+  and seen to take a step before any takes one, so a removal one map cannot take is made in none
+  (`a_removal_one_of_its_maps_cannot_take_is_made_in_none_of_them`,
+  `a_map_opened_as_another_body_while_a_removal_read_it_keeps_what_its_document_holds`).
+- **The document must hold what is selected.** A click names an entity by its place in the map
+  the world draws, and the world draws a document only once this screen changed it. Where the
+  body the document writes holds another archetype or another position at that place, as after
+  an entity taken out on the Map screen, a move, a turn, a scale and a removal are refused with
+  the reason and change nothing
+  (`what_is_selected_is_changed_and_taken_out_only_where_its_maps_document_holds_it_at_its_place`).
 - **The world draws each of them from its document**, and nothing is selected afterwards.
 - **It no longer fits.** A removal shortens the body, so the line under the fields says a rebuilt
   archive, which the game refuses.

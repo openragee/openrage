@@ -504,6 +504,8 @@ their fields: a name says the role a field was measured to play, and nothing the
 | `gta6::mission_tables`, `gta6::script_bodies` | a script body's mission state tables, found by its block table; the script archives' opaque bodies, stated and never read |
 | `gta6::script` | a script as readable source, from a compiled program (`program`, `decode`, `lift`) or from a lifted listing (`listing`), through the passes `options` names to `print` and `emit`; `compiled` is the plain instruction listing of the same bytes ([GTA_VI_Script_Decompiler.md](../features/GTA_VI_Script_Decompiler.md)) |
 | `gta6::save` | the three save containers: a story save as an owned value, a record read, a packed copy refused |
+| `gta6::save_codec`, `gta6::save_crypto`, `gta6::save_stats` | a console story save's file `0` opened and saved through its cipher, LZ4 and tag, and file `1` restated; its stats read by key |
+| `gta6::save_story` | a story save's player blocks read and edited: items and cash, unlocks, character flags, physique, completed content, discoveries |
 | `gta6::other_bodies` | the bodies a scan names by their head |
 
 ⚠ `gta6::save` was written from a description of the layout with no save at hand, so its tests hold

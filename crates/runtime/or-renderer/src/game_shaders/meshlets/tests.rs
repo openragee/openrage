@@ -135,6 +135,53 @@ const LIGHT_PIXEL: &str = "
     return vec4<f32>(lit, 1.0);
 }";
 
+/// Steps shaped as the game's are that meter, expose and tone a frame, for a test that has
+/// none of the game's programs: two compute programs that count nothing, a pass that states
+/// no stop, and a pass that shows the lit frame times the editor's exposure by a curve of the
+/// tests' own, encoded for the frame.
+const TONE_COUNTS: &str = "@compute @workgroup_size(1) fn main() {}";
+const TONE_CORNER: &str = "
+@vertex fn main(@location(0) corner: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(corner, 0.0, 1.0);
+}";
+const TONE_STOPS: &str = "
+@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(1.0, 0.0, 0.0, 0.0); }";
+const TONE_PIXEL: &str = "
+@group(1) @binding(0) var lit: texture_2d<f32>;
+@group(1) @binding(1) var<uniform> scale: vec4<f32>;
+@fragment fn main(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let x = textureLoad(lit, vec2<i32>(at.xy), 0).rgb * scale.x;
+    let rolled = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+    let linear = clamp(rolled, vec3<f32>(0.0), vec3<f32>(1.0));
+    let high = 1.055 * pow(linear, vec3<f32>(1.0 / 2.4)) - 0.055;
+    return vec4<f32>(select(high, linear * 12.92, linear <= vec3<f32>(0.0031308)), 1.0);
+}";
+
+/// The stand-in steps built for `device`.
+pub(super) fn tone(device: &wgpu::Device) -> Arc<FrameTone> {
+    use super::frame_tone::{FRAME_SCALE, TONED};
+    let counts = || FrameComputeStages {
+        module: Arc::new(wgsl(TONE_COUNTS)),
+        feeds: BTreeMap::new(),
+    };
+    let draws = |pixel: &str, feeds| FrameDrawStages {
+        vertex: Arc::new(wgsl(TONE_CORNER)),
+        fragment: Arc::new(wgsl(pixel)),
+        feeds,
+    };
+    let kept = |hash| Feed::Frame(FrameFeed::Kept(hash));
+    let stages = FrameToneStages {
+        bins: counts(),
+        means: counts(),
+        exposure: draws(TONE_STOPS, BTreeMap::new()),
+        tone: draws(
+            TONE_PIXEL,
+            BTreeMap::from([((1, 0), kept(TONED)), ((1, 1), kept(FRAME_SCALE))]),
+        ),
+    };
+    Arc::new(FrameTone::build(device, &stages).expect("the stand-in steps build"))
+}
+
 /// Light `scene` by the stand-in pass, as a caller hands a scene the game's.
 pub(super) fn light(device: &wgpu::Device, queue: &wgpu::Queue, scene: &MeshletScene) {
     let frame = |feed: FrameFeed| Feed::Frame(feed);
@@ -152,7 +199,13 @@ pub(super) fn light(device: &wgpu::Device, queue: &wgpu::Queue, scene: &MeshletS
     };
     let pass = FrameLightPass::build(device, &stages).expect("the stand-in pass builds");
     scene
-        .light_with(device, queue, &[Arc::new(pass)], &Default::default())
+        .light_with(
+            device,
+            queue,
+            &[Arc::new(pass)],
+            &Default::default(),
+            &tone(device),
+        )
         .expect("the stand-in pass binds");
 }
 
@@ -533,7 +586,7 @@ fn the_passes_of_a_batch_keep_what_the_driver_compiled_once_and_whole() {
 #[test]
 fn the_developer_s_aids_are_words_separated_by_commas() {
     let aids = Aids::parse(
-        "target=3, pixel=C:/a b/p.wgsl,over=o.wgsl,plain-device,unknown,mesh=m.wgsl,record=r.bin,unguarded,meter=frame,lit=all,light=l.wgsl",
+        "target=3, pixel=C:/a b/p.wgsl,over=o.wgsl,plain-device,unknown,mesh=m.wgsl,record=r.bin,unguarded,lit=all,light=l.wgsl",
     );
     assert_eq!(
         aids,
@@ -545,13 +598,11 @@ fn the_developer_s_aids_are_words_separated_by_commas() {
             record: Some("r.bin".into()),
             plain_device: true,
             unguarded: true,
-            whole_frame: true,
             every_kind: true,
             light: Some("l.wgsl".into()),
         }
     );
     assert_eq!(Aids::parse(""), Aids::default());
-    assert!(!Aids::parse("meter=model").whole_frame);
     assert!(!Aids::parse("lit=game").every_kind);
 }
 

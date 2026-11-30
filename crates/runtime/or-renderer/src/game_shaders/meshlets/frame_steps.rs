@@ -1,5 +1,6 @@
-//! The steps a GTA VI frame takes beside its lighting by the game's own compute programs: one
-//! program, translated, dispatched over the textures and buffers the frame keeps for it.
+//! The steps a GTA VI frame takes beside its lighting by the game's own programs, each
+//! translated: a compute program dispatched over the textures and buffers the frame keeps for
+//! it, or a pass of two stages drawn over the whole of a target.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -23,7 +24,6 @@ pub struct FrameComputeStages {
 
 /// A compute program built for a device: the stage as it runs, the layout of each group and
 /// the pipeline.
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct FrameCompute {
     module: naga::Module,
     layouts: Vec<Option<wgpu::BindGroupLayout>>,
@@ -32,7 +32,6 @@ pub struct FrameCompute {
 }
 
 /// The groups a step is bound to a frame by.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(super) type StepGroups = Vec<(u32, wgpu::BindGroup)>;
 
 impl FrameCompute {
@@ -87,8 +86,6 @@ impl FrameCompute {
     /// The groups the program runs with: each binding filled by its feed, and by what `held`
     /// gives where the frame keeps what the feed names. A texture the program writes must be
     /// one `held` gives.
-    // ponytail: no step of a frame binds one yet; the meter does once it is the game's.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn bind(
         &self,
         device: &wgpu::Device,
@@ -96,14 +93,7 @@ impl FrameCompute {
         held: &dyn Fn(FrameFeed) -> Option<Feed>,
         made: &mut Made,
     ) -> Result<StepGroups, String> {
-        let mut feeds = self.feeds.clone();
-        for feed in feeds.values_mut() {
-            if let Feed::Frame(frame) = feed {
-                if let Some(held) = held(*frame) {
-                    *feed = held;
-                }
-            }
-        }
+        let feeds = handed(&self.feeds, held);
         let mut groups = Vec::new();
         for (group, layout) in (0..).zip(&self.layouts) {
             let Some(layout) = layout else {
@@ -117,7 +107,6 @@ impl FrameCompute {
 
     /// Run the program with `groups` over `count` groups of threads along each axis, in a pass
     /// of its own.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn dispatch(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -133,6 +122,173 @@ impl FrameCompute {
             pass.set_bind_group(*group, bound, &[]);
         }
         pass.dispatch_workgroups(count[0], count[1], count[2]);
+    }
+}
+
+/// `feeds` with each one the frame fills given what `held` hands for it, where it hands any.
+fn handed(
+    feeds: &BTreeMap<(u32, u32), Feed>,
+    held: &dyn Fn(FrameFeed) -> Option<Feed>,
+) -> BTreeMap<(u32, u32), Feed> {
+    let mut feeds = feeds.clone();
+    for feed in feeds.values_mut() {
+        if let Feed::Frame(frame) = feed {
+            if let Some(held) = held(*frame) {
+                *feed = held;
+            }
+        }
+    }
+    feeds
+}
+
+/// The two stages of a pass as the binder linked them, the vertex stage's bindings in group 0
+/// and the pixel stage's in group 1, with what fills each binding. The vertex stage takes the
+/// corners of a triangle that covers the target, two floats a corner, at location nought.
+#[derive(Debug, Clone)]
+pub struct FrameDrawStages {
+    pub vertex: Arc<naga::Module>,
+    pub fragment: Arc<naga::Module>,
+    pub feeds: BTreeMap<(u32, u32), Feed>,
+}
+
+/// A pass built for a device: the stages as they are drawn, the layout of each group and the
+/// pipeline, which writes one target and tests no depth.
+pub struct FrameDraw {
+    vertex: naga::Module,
+    fragment: naga::Module,
+    layouts: Vec<Option<wgpu::BindGroupLayout>>,
+    pipeline: wgpu::RenderPipeline,
+    feeds: BTreeMap<(u32, u32), Feed>,
+}
+
+impl FrameDraw {
+    /// The pass of `stages` built for `device` to write a target of `format`; `Err` says why
+    /// it has none, the device's own refusal among them.
+    pub fn build(
+        device: &wgpu::Device,
+        stages: &FrameDrawStages,
+        format: wgpu::TextureFormat,
+    ) -> Result<Self, String> {
+        checked(device, &|| Self::made(device, stages, format))
+    }
+
+    fn made(
+        device: &wgpu::Device,
+        stages: &FrameDrawStages,
+        format: wgpu::TextureFormat,
+    ) -> Result<Self, String> {
+        let (mut vertex, mut fragment) = ((*stages.vertex).clone(), (*stages.fragment).clone());
+        if device.adapter_info().backend == wgpu::Backend::Dx12 {
+            kept_dx12::typed_literals(&mut vertex);
+            kept_dx12::typed_literals(&mut fragment);
+        }
+        let mut layouts = Vec::new();
+        for group in 0..GROUPS {
+            let (module, visibility) = match group % 2 {
+                0 => (&vertex, wgpu::ShaderStages::VERTEX),
+                _ => (&fragment, wgpu::ShaderStages::FRAGMENT),
+            };
+            layouts.push(layout_of(device, module, group, visibility)?);
+        }
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("frame-draw"),
+            bind_group_layouts: &layouts.iter().map(Option::as_ref).collect::<Vec<_>>(),
+            immediate_size: 0,
+        });
+        let shader =
+            |module: &naga::Module| kept_dx12::shader(device, module, (&vertex, &fragment));
+        let vertex_entry = entry_of(&vertex, ShaderStage::Vertex).map_err(|e| e.to_string())?;
+        let fragment_entry =
+            entry_of(&fragment, ShaderStage::Fragment).map_err(|e| e.to_string())?;
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("frame-draw"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader(&vertex),
+                entry_point: Some(&vertex_entry.name),
+                compilation_options: Default::default(),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: 8,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x2],
+                }],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader(&fragment),
+                entry_point: Some(&fragment_entry.name),
+                compilation_options: Default::default(),
+                targets: &[Some(format.into())],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        Ok(Self {
+            vertex,
+            fragment,
+            layouts,
+            pipeline,
+            feeds: stages.feeds.clone(),
+        })
+    }
+
+    /// The groups the pass draws with, as [`FrameCompute::bind`] makes a compute program's.
+    pub(super) fn bind(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        held: &dyn Fn(FrameFeed) -> Option<Feed>,
+        made: &mut Made,
+    ) -> Result<StepGroups, String> {
+        let feeds = handed(&self.feeds, held);
+        let mut groups = Vec::new();
+        for (group, layout) in (0..).zip(&self.layouts) {
+            let Some(layout) = layout else {
+                continue;
+            };
+            let module = match group % 2 {
+                0 => &self.vertex,
+                _ => &self.fragment,
+            };
+            let bound = bind(device, queue, module, group, layout, &feeds, made)?;
+            groups.push((group, bound.group));
+        }
+        Ok(groups)
+    }
+
+    /// Draw the pass with `groups` over the whole of `target`, by the three `corners`, in a
+    /// pass of its own.
+    pub(super) fn draw(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        groups: &StepGroups,
+        target: &wgpu::TextureView,
+        corners: &wgpu::Buffer,
+    ) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("frame-draw"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.pipeline);
+        for (group, bound) in groups {
+            pass.set_bind_group(*group, bound, &[]);
+        }
+        pass.set_vertex_buffer(0, corners.slice(..));
+        pass.draw(0..3, 0..1);
     }
 }
 

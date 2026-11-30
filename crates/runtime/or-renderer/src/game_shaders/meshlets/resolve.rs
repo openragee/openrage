@@ -1,14 +1,14 @@
-//! The program that lights what the targets hold, and the one that meters the lit frame, as WGSL.
+//! What the passes about GTA VI's own lighting programs share, as WGSL.
 
 /// What the passes about GTA VI's own lighting programs share: the light's block, the editor's
-/// surroundings (a probe's nine numbers, a studio to mirror), the writer of the sun's mask from
-/// the shadow's tile, and the tone curve the lit frame is shown by.
+/// surroundings (a probe's nine numbers, a studio to mirror), and the writer of the sun's mask
+/// from the shadow's tile.
 // The normal is an octahedral one in the world's space. The colour is linear light: a pixel
 // program writes what it samples of a map that states sRGB, scaled, with no transfer of its own.
 pub(super) const RESOLVE: &str = r#"struct Light {
     // The way towards the sun or the moon.
     towards: vec4<f32>,
-    // What it gives a surface that faces it, and the exposure in w.
+    // What it gives a surface that faces it.
     sun: vec4<f32>,
     // What the sky gives from above, and what the ground gives from below, with one where a
     // smooth surface mirrors a studio.
@@ -18,23 +18,6 @@ pub(super) const RESOLVE: &str = r#"struct Light {
     camera: vec4<f32>,
     // From the clip space back to the world.
     unproject: mat4x4<f32>,
-    // GTA VI's metering and tone: one where it runs, how far the directional light's roughness
-    // is taken towards one, and the shares of the darkest and the brightest pixels left out.
-    tone: vec4<f32>,
-    // Two curves from a luminance to stops: scale, offset, added to the luminance, bending.
-    curve: vec4<f32>,
-    curve_blend: vec4<f32>,
-    // The least and the most stops, the stops added, and how far to the second curve.
-    stops: vec4<f32>,
-    // The key luminance, whether the frame is metered by it, and the scale and the offset that
-    // take an exposure to how far from the bright filmic curve to the dark one it stands.
-    key: vec4<f32>,
-    // The bright filmic curve's seven numbers and the tangent of half the light's disc, then
-    // the dark curve's and one where the meter takes the whole frame.
-    bright: vec4<f32>,
-    bright_end: vec4<f32>,
-    dark: vec4<f32>,
-    dark_end: vec4<f32>,
     // From the world to the tile the sun's shadow is cast into, then: one where a shadow is
     // cast, how far across the tile it is searched for, the depth a surface is held clear of
     // itself by, and the penumbra a unit of the tile's depth opens, as a share of that search.
@@ -69,8 +52,8 @@ pub(super) const RESOLVE: &str = r#"struct Light {
 @group(0) @binding(6) var shadow_map: texture_depth_2d;
 // The coat of a clear-coated surface: its roughness, then its own normal, packed as the surface's is.
 @group(0) @binding(9) var coat_terms: texture_2d<f32>;
-// The stops the surfaces metered to.
-@group(1) @binding(0) var metered_stops: texture_2d<f32>;
+// The lit frame as the game's own programs exposed and toned it.
+@group(1) @binding(0) var toned_frame: texture_2d<f32>;
 
 struct Corner {
     @builtin(position) at: vec4<f32>,
@@ -256,42 +239,6 @@ fn kind_of(colour_a: f32) -> u32 {
 // The kind of a surface under a clear coat.
 const CLEARCOAT: u32 = 1u;
 
-// Whether the ray of a pixel meets the ground's square, and how deep on the frame.
-struct Met {
-    far: f32,
-    met: bool,
-}
-
-// Where the ray of the pixel at `clip` starts on the frame's near side, and its way.
-struct Ray {
-    start: vec3<f32>,
-    way: vec3<f32>,
-}
-
-fn ray_of(clip: vec2<f32>) -> Ray {
-    let near = light.unproject * vec4<f32>(clip, 1.0, 1.0);
-    let further = light.unproject * vec4<f32>(clip, 0.5, 1.0);
-    let start = near.xyz / near.w;
-    return Ray(start, normalize(further.xyz / further.w - start));
-}
-
-// Where the ray of the pixel at `clip` meets the square the ground lies in, seen from above.
-fn ground_at(clip: vec2<f32>) -> Met {
-    var none: Met;
-    let ray = ray_of(clip);
-    let start = ray.start;
-    let way = ray.way;
-    if way.z >= -1e-5 || start.z <= light.plane.z {
-        return none;
-    }
-    let at = start + way * ((light.plane.z - start.z) / way.z);
-    if any(abs(at.xy - light.plane.xy) > vec2<f32>(light.plane.w)) {
-        return none;
-    }
-    let seen = light.project * vec4<f32>(at, 1.0);
-    return Met(clamp(seen.z / seen.w, 0.0, 1.0), seen.w > 0.0);
-}
-
 // The root of the share of the directional light that reaches the surface the pixel shows: what
 // the shadow map leaves of it, times what the clouds let through, as GTA VI's cascade resolve
 // multiplies its clouds' shadow into the share before it takes the root. One where the pixel
@@ -307,155 +254,5 @@ fn ground_at(clip: vec2<f32>) -> Met {
     let n = normal_of(textureLoad(normal, texel, 0));
     let n_l = abs(dot(n, light.towards.xyz));
     return vec4<f32>(sqrt(sunlit(world.xyz / world.w, n_l, vec2<f32>(texel)) * light.clouds.x));
-}
-
-// What the frame shows of the light `seen`: exposed, toned and encoded.
-fn shown_of(seen: vec3<f32>) -> vec3<f32> {
-    if light.tone.x > 0.0 {
-        let exposure = exp2(textureLoad(metered_stops, vec2<i32>(0), 0).x) * light.sun.w;
-        return filmic(seen * exposure, exposure);
-    }
-    return encoded(toned(seen * light.sun.w));
-}
-
-// A filmic curve fitted to the reference one: light past one rolls off and does not clip.
-fn toned(x: vec3<f32>) -> vec3<f32> {
-    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
-}
-
-// The frame shows what is written to it as it is, and a program's colour is linear light.
-fn encoded(linear: vec3<f32>) -> vec3<f32> {
-    let low = linear * 12.92;
-    let high = 1.055 * pow(max(linear, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.4)) - 0.055;
-    return select(high, low, linear <= vec3<f32>(0.0031308));
-}
-
-fn filmic_raw(x: vec3<f32>, abcd: vec4<f32>, efw: vec4<f32>) -> vec3<f32> {
-    return (x * (abcd.x * x + abcd.z * abcd.y) + abcd.w * efw.x) / (x * (abcd.x * x + abcd.y) + abcd.w * efw.y) - efw.x / efw.y;
-}
-
-// GTA VI's tone curve of an exposed colour: the filmic curve between the bright and the dark
-// one by the exposure, its white taken to one, then a power for the frame.
-fn filmic(x: vec3<f32>, exposure: f32) -> vec3<f32> {
-    let along = clamp(exposure * light.key.z + light.key.w, 0.0, 1.0);
-    let abcd = mix(light.bright, light.dark, along);
-    let efw = mix(light.bright_end, light.dark_end, along);
-    let white = filmic_raw(vec3<f32>(efw.z), abcd, efw).x;
-    let curved = clamp(filmic_raw(max(x, vec3<f32>(0.0)), abcd, efw) / white, vec3<f32>(0.0), vec3<f32>(1.0));
-    return pow(curved, vec3<f32>(0.4545));
-}
-"#;
-
-/// What the lit frame meters to, as WGSL: read after [`RESOLVE`] and the lit frame's own binding.
-pub(super) const METER: &str = r#"
-// Whether what the targets hold at `clip`, as deep as `far`, is the ground laid under the model:
-// the place its ray meets the ground's square lies as deep.
-fn on_ground(clip: vec2<f32>, far: f32) -> bool {
-    let ground = ground_at(clip);
-    return light.plane.w > 0.0 && ground.met && abs(ground.far - far) <= 1e-3 * far;
-}
-
-// The surfaces the meter looks at: a lattice of this many a side over the frame.
-const LATTICE: i32 = 32;
-
-// How bright a pixel no surface covers is, where the meter takes the whole frame as the game
-// sees one: the sky along the ray, or under the horizon what the ground sends up.
-fn beyond(clip: vec2<f32>) -> f32 {
-    let way = ray_of(clip).way;
-    if way.z <= 0.0 {
-        return dot(light.ground.rgb, LUMINANCE);
-    }
-    let ring = min(u32(acos(min(way.z, 1.0)) / (PI / 2.0) * 6.0), 5u);
-    let turn = fract(atan2(way.y, way.x) / (2.0 * PI) + 1.0);
-    let at = ring * 12u + min(u32(turn * 12.0), 11u);
-    return light.dome[at / 4u][at % 4u];
-}
-
-// What the lit frame meters to before a forward surface is laid over it, as GTA VI meters a
-// frame: each sample's luminance goes to one of 256 bins laid evenly over the logarithm between
-// the least and the greatest, the darkest and the brightest shares are left out, the rest
-// average, and the average gives the stops by the curves or by the key. Nought where no surface is seen or no tone is stated. The samples
-// are the model's surfaces, or every place of the frame where the light asks for the whole.
-@fragment fn metered(corner: Corner) -> @location(0) vec4<f32> {
-    if light.tone.x <= 0.0 {
-        return vec4<f32>(0.0);
-    }
-    let size = vec2<i32>(textureDimensions(depth));
-    var luminances: array<f32, 1024>;
-    var count = 0;
-    var least = 1e30;
-    var most = 0.0;
-    for (var y = 0; y < LATTICE; y++) {
-        for (var x = 0; x < LATTICE; x++) {
-            let texel = (vec2<i32>(x, y) * 2 + 1) * size / (2 * LATTICE);
-            let far = textureLoad(depth, texel, 0);
-            let whole = light.dark_end.w > 0.0;
-            if far <= 0.0 && !whole {
-                continue;
-            }
-            let at = (vec2<f32>(texel) + 0.5) / vec2<f32>(size) * 2.0 - 1.0;
-            let clip = vec2<f32>(at.x, -at.y);
-            // The ground laid under the model is none of its surfaces: metered only with the
-            // whole frame.
-            if far > 0.0 && !whole && on_ground(clip, far) {
-                continue;
-            }
-            var luminance = 0.0;
-            if far > 0.0 {
-                luminance = dot(textureLoad(lit_frame, texel, 0).rgb, LUMINANCE);
-            } else {
-                luminance = beyond(clip);
-            }
-            if luminance != luminance {
-                continue;
-            }
-            let held = max(luminance, 1e-6);
-            luminances[count] = held;
-            count++;
-            least = min(least, held);
-            most = max(most, held);
-        }
-    }
-    if count == 0 {
-        return vec4<f32>(0.0);
-    }
-    let ratio = select(1.0, most / least, least >= 1e-8);
-    let span = max(log(ratio), 1e-8);
-    var bins: array<f32, 256>;
-    for (var i = 0; i < count; i++) {
-        let bin = clamp(255.0 * log(luminances[i] / least) / span, 0.0, 255.0);
-        bins[u32(bin)] += 1.0;
-    }
-    let lows = round(light.tone.z * f32(count));
-    let middle_ends = round(f32(count) - (round(light.tone.w * f32(count)) + lows)) + lows;
-    var before = 0.0;
-    var sum = 0.0;
-    var taken = 0.0;
-    for (var bin = 0; bin < 256; bin++) {
-        var left = bins[bin];
-        var reached = before;
-        if left > 0.0 && lows > reached {
-            left -= min(lows - reached, left);
-            reached = lows;
-        }
-        if left > 0.0 && middle_ends > reached {
-            let middle = min(middle_ends - reached, left);
-            sum += middle * clamp(least * pow(ratio, f32(bin) / 255.0), least, most);
-            taken += middle;
-        }
-        before += bins[bin];
-    }
-    let mean = select(0.0, sum / max(taken, 1.0), taken > 0.0);
-    var stops = log2(light.key.x / max(mean, 1e-6));
-    if light.key.y <= 0.0 {
-        let first = light.curve.y - 10.0 + light.curve.w * mean + light.curve.x * log(light.curve.z + mean);
-        let second = light.curve_blend.y - 10.0 + light.curve_blend.w * mean + light.curve_blend.x * log(light.curve_blend.z + mean);
-        stops = first + light.stops.w * (second - first);
-    }
-    if stops != stops {
-        stops = light.stops.y;
-    }
-    stops = clamp(clamp(stops, light.stops.x, light.stops.y) + light.stops.z, light.stops.x, light.stops.y);
-    return vec4<f32>(stops, 0.0, 0.0, 1.0);
 }
 "#;

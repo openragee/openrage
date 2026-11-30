@@ -299,7 +299,6 @@ fn tone_of(frame: &Keyframe, settings: &VisualSettings, disc: f32) -> Tone {
         dark,
         bright_at,
         dark_at,
-        whole_frame: false,
     }
 }
 

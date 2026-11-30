@@ -227,8 +227,8 @@ fn behind_all(corner: Corner) -> bool {
     return textureLoad(depth, vec2<i32>(corner.at.xy), 0) <= 0.0;
 }
 
-// The lit frame, the forward surfaces laid over it, exposed, toned and encoded, with the depth
-// the targets were drawn with.
+// The lit frame with the forward surfaces laid over it, as the game's own programs exposed and
+// toned it, with the depth the targets were drawn with.
 @fragment fn shown_frame(corner: Corner) -> Lit {
     let texel = vec2<i32>(corner.at.xy);
     let held = textureLoad(lit_frame, texel, 0);
@@ -238,13 +238,13 @@ fn behind_all(corner: Corner) -> bool {
         if max(held.r, max(held.g, held.b)) <= 0.0 || u32(light.camera.w) != 0u {
             discard;
         }
-        return Lit(vec4<f32>(shown_of(held.rgb), 0.0), 0.0);
+        return Lit(vec4<f32>(textureLoad(toned_frame, texel, 0).rgb, 0.0), 0.0);
     }
     let far = textureLoad(depth, texel, 0);
     if u32(light.camera.w) != 0u {
         return Lit(vec4<f32>(held.rgb, 1.0), far);
     }
-    return Lit(vec4<f32>(shown_of(held.rgb), 1.0), far);
+    return Lit(vec4<f32>(textureLoad(toned_frame, texel, 0).rgb, 1.0), far);
 }
 
 // What the forward surfaces let through of what lies behind them: a product, from one.
@@ -277,9 +277,7 @@ pub(super) struct Over {
     through_group: wgpu::BindGroup,
     /// Shows a target raw in the lit frame, where a developer asks for one.
     raws: wgpu::RenderPipeline,
-    /// Meters the lit frame into the stops the frame is exposed by.
-    meters: wgpu::RenderPipeline,
-    /// Tones the lit frame onto the frame.
+    /// Shows the toned frame on the frame.
     shows: wgpu::RenderPipeline,
     /// Multiplies the frame behind the surfaces, where no surface of the model lies, by `through`.
     lets_through: wgpu::RenderPipeline,
@@ -302,7 +300,7 @@ fn lit_group_of(
     })
 }
 
-fn lit_of(device: &wgpu::Device, size: (u32, u32)) -> wgpu::TextureView {
+pub(super) fn lit_of(device: &wgpu::Device, size: (u32, u32)) -> wgpu::TextureView {
     render_target(
         device,
         "meshlet-lit",
@@ -312,10 +310,10 @@ fn lit_of(device: &wgpu::Device, size: (u32, u32)) -> wgpu::TextureView {
     )
 }
 
-/// The layouts the passes of a scene read: the resolve's, and the metered stops'.
+/// The layouts the passes of a scene read: the resolve's, and the toned frame's.
 pub(super) struct Layouts<'l> {
     pub resolve: &'l wgpu::BindGroupLayout,
-    pub metered: &'l wgpu::BindGroupLayout,
+    pub toned: &'l wgpu::BindGroupLayout,
 }
 
 impl Over {
@@ -330,11 +328,7 @@ impl Over {
         surfaces: &[(usize, &MeshletSurface, Arc<Built>)],
         made: &mut Made,
     ) -> Result<Self, String> {
-        let source = format!(
-            "{}{LIT_FRAME}{}",
-            super::resolve::RESOLVE,
-            super::resolve::METER
-        );
+        let source = format!("{}{LIT_FRAME}", super::resolve::RESOLVE);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("meshlet-lit"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -402,7 +396,7 @@ impl Over {
             "meshlet-lit-shown",
             &[
                 Some(layouts.resolve),
-                Some(layouts.metered),
+                Some(layouts.toned),
                 Some(&lit_layout),
             ],
             "shown_frame",
@@ -429,7 +423,7 @@ impl Over {
             "meshlet-lit-through",
             &[
                 Some(layouts.resolve),
-                Some(layouts.metered),
+                Some(layouts.toned),
                 Some(&lit_layout),
                 Some(&lit_layout),
             ],
@@ -450,15 +444,6 @@ impl Over {
                 bias: Default::default(),
             }),
         );
-        // The meter loads the lit frame once the targets are lit into it: no depth, and no
-        // group of the stops it writes.
-        let meters = pipeline(
-            "meshlet-meter",
-            &[Some(layouts.resolve), None, Some(&lit_layout)],
-            "metered",
-            super::METERED.into(),
-            None,
-        );
         let lit = lit_of(device, size);
         let lit_group = lit_group_of(device, &lit_layout, &lit);
         let through = lit_of(device, size);
@@ -471,7 +456,6 @@ impl Over {
             through,
             through_group,
             raws,
-            meters,
             shows,
             lets_through,
             camera: Default::default(),
@@ -562,8 +546,13 @@ impl Over {
         })
     }
 
-    /// Light the targets of `scene` into the lit frame, meter it, and lay the forward surfaces
-    /// over it: a pass each.
+    /// The lit frame.
+    pub(super) fn lit(&self) -> &wgpu::TextureView {
+        &self.lit
+    }
+
+    /// Light the targets of `scene` into the lit frame, lay the forward surfaces over it, and
+    /// have the game's own programs meter, expose and tone it.
     pub(super) fn record(&self, scene: &MeshletScene, encoder: &mut wgpu::CommandEncoder) {
         scene.record_around(encoder);
         let cleared = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
@@ -582,29 +571,6 @@ impl Over {
             calls.draws += u32::from(raw);
             calls.binds += lit_binds + u32::from(raw);
         });
-        // What the lit surfaces meter to, before a forward surface is laid over them.
-        let mut meter = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("meshlet-meter"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &scene.metered,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        meter.set_pipeline(&self.meters);
-        meter.set_bind_group(0, &scene.resolve_group, &[]);
-        meter.set_bind_group(2, &self.lit_group, &[]);
-        meter.draw(0..3, 0..1);
-        drop(meter);
-        scene.count_full_screen(1, 2);
         let mut pass = self.lit_pass(scene, encoder, wgpu::LoadOp::Load);
         let (mut binds, mut vertices) = (0, 0);
         let centres: Vec<Vec3> = self.draws.iter().map(|(_, centre)| *centre).collect();
@@ -633,6 +599,7 @@ impl Over {
             calls.vertices += vertices;
         });
         self.record_through(scene, encoder);
+        scene.record_tone(encoder);
     }
 
     /// Multiply a target cleared to one by what each surface lets through of the frame behind it,
@@ -687,20 +654,20 @@ impl Over {
         });
     }
 
-    /// Tone the lit frame onto the frame `pass` draws, with the depth the resolve writes.
+    /// Show the toned frame on the frame `pass` draws, with the depth the targets hold.
     pub(super) fn show(&self, scene: &MeshletScene, pass: &mut wgpu::RenderPass<'_>) {
         // What lies behind the surfaces where the model does not is multiplied first, then their
         // light is added over it.
         pass.set_pipeline(&self.lets_through);
         pass.set_bind_group(0, &scene.resolve_group, &[]);
-        pass.set_bind_group(1, &scene.metered_group, &[]);
+        pass.set_bind_group(1, &scene.toned_group, &[]);
         pass.set_bind_group(2, &self.lit_group, &[]);
         pass.set_bind_group(3, &self.through_group, &[]);
         pass.draw(0..3, 0..1);
         scene.count_full_screen(0, 4);
         pass.set_pipeline(&self.shows);
         pass.set_bind_group(0, &scene.resolve_group, &[]);
-        pass.set_bind_group(1, &scene.metered_group, &[]);
+        pass.set_bind_group(1, &scene.toned_group, &[]);
         pass.set_bind_group(2, &self.lit_group, &[]);
         pass.draw(0..3, 0..1);
         scene.count_full_screen(0, 3);

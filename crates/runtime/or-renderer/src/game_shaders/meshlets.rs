@@ -48,8 +48,7 @@ const STAGE_BINDINGS: u32 = 64;
 /// material's numbers head, the rest of which only the game fills; `plain-device` asks the
 /// device for no optional feature and no raised limit, as a device that has none; `unguarded`
 /// has the binder let through a stage whose loop counts to a number only the game fills, and
-/// no pass is then built but on a software adapter; `meter=frame` has a frame lit by an
-/// install's cycles metered whole, as the game meters one, and not by the model's surfaces alone.
+/// no pass is then built but on a software adapter.
 /// `traced` and `traced=FILE` have the sun's mask written by the game's walk, which
 /// [`super::trace::traced_aid`] reads. `lit=all` has a caller hand the scene the lighting pass
 /// ([`FrameLightPass`]) of every kind of material that has one, whatever its targets hold, and
@@ -64,7 +63,6 @@ struct Aids {
     record: Option<String>,
     plain_device: bool,
     unguarded: bool,
-    whole_frame: bool,
     every_kind: bool,
     light: Option<String>,
 }
@@ -79,7 +77,6 @@ impl Aids {
                 Some(("over", file)) => aids.over = Some(file.to_owned()),
                 Some(("mesh", file)) => aids.mesh = Some(file.to_owned()),
                 Some(("record", file)) => aids.record = Some(file.to_owned()),
-                Some(("meter", "frame")) => aids.whole_frame = true,
                 Some(("lit", "all")) => aids.every_kind = true,
                 Some(("light", file)) => aids.light = Some(file.to_owned()),
                 None if word == "plain-device" => aids.plain_device = true,
@@ -101,11 +98,6 @@ pub fn record_aid() -> Option<Vec<u32>> {
 /// Whether the developer's aid `lit=all` is given.
 pub fn lit_every_kind_aid() -> bool {
     aids().every_kind
-}
-
-/// Whether the developer's aid `meter=frame` is given.
-pub fn whole_frame_meter() -> bool {
-    aids().whole_frame
 }
 
 fn aids() -> &'static Aids {
@@ -371,9 +363,9 @@ pub struct MeshletScene {
     depth: wgpu::TextureView,
     resolve_layout: wgpu::BindGroupLayout,
     resolve_group: wgpu::BindGroup,
-    /// The texel the lit frame is metered into, and the group the frame is shown by it with.
-    metered: wgpu::TextureView,
-    metered_group: wgpu::BindGroup,
+    /// The lit frame as the game's own programs toned it, and the group it is shown with.
+    toned: wgpu::TextureView,
+    toned_group: wgpu::BindGroup,
     light: wgpu::Buffer,
     /// The screen's mask of the directional light, which the frame is lit through, and the pass
     /// that fills it from the shadow's tile.
@@ -1290,8 +1282,8 @@ pub struct Sky {
     pub sky: Vec3,
     pub ground: Vec3,
     pub exposure: f32,
-    /// GTA VI's metering and tone curve, where an install's cycle states them: the frame is
-    /// then exposed by what its surfaces meter to, times `exposure`.
+    /// What an install's cycle states of GTA VI's metering and tone curve: the game's own
+    /// programs then expose the frame by what it meters to, times `exposure`.
     pub tone: Option<Tone>,
     pub scene: Scene,
 }
@@ -1349,9 +1341,7 @@ impl Default for Sky {
 }
 
 /// The bytes of what the resolve reads of a frame's light.
-const LIGHT_BYTES: usize = 912;
-/// The format of the texel the surfaces are metered into: the stops the frame is exposed by.
-const METERED: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+const LIGHT_BYTES: usize = 768;
 
 /// What a frame lights the targets by.
 #[derive(Debug, Clone, Copy)]
@@ -1369,21 +1359,19 @@ fn light_bytes(lighting: &Lighting, casts: bool) -> [u8; LIGHT_BYTES] {
     let towards = sky.towards.try_normalize().unwrap_or(Vec3::Z);
     let mut words = [0f32; LIGHT_BYTES / 4];
     words[..3].copy_from_slice(&towards.to_array());
-    words[4..8].copy_from_slice(&[sky.sun.x, sky.sun.y, sky.sun.z, sky.exposure]);
+    words[4..7].copy_from_slice(&sky.sun.to_array());
     words[8..11].copy_from_slice(&sky.sky.to_array());
     words[12..16].copy_from_slice(&[sky.ground.x, sky.ground.y, sky.ground.z, sky.scene.studio]);
     let camera = lighting.camera;
     words[16..20].copy_from_slice(&[camera.x, camera.y, camera.z, aids().target]);
     words[20..36].copy_from_slice(&lighting.view_proj.inverse().to_cols_array());
-    words[36..72].copy_from_slice(&Tone::words(sky.tone.as_ref()));
     let to_tile = sun_shadow::cast_of(sky).unwrap_or(Mat4::IDENTITY);
-    words[72..88].copy_from_slice(&to_tile.to_cols_array());
-    words[88..92].copy_from_slice(&sun_shadow::words(sky, casts));
-    words[92..212].copy_from_slice(&sky.scene.words());
-    // The ground is a surface of the targets ([`ground`]): the resolve lays none of its own,
-    // and keeps the plane to tell the ground's pixels from the model's where it meters.
-    words[92 + 7] = 0.0;
-    words[212..228].copy_from_slice(&lighting.view_proj.to_cols_array());
+    words[36..52].copy_from_slice(&to_tile.to_cols_array());
+    words[52..56].copy_from_slice(&sun_shadow::words(sky, casts));
+    words[56..176].copy_from_slice(&sky.scene.words());
+    // The ground is a surface of the targets ([`ground`]): the resolve lays none of its own.
+    words[56 + 7] = 0.0;
+    words[176..192].copy_from_slice(&lighting.view_proj.to_cols_array());
     bytemuck::cast(words)
 }
 
@@ -1521,23 +1509,17 @@ impl MeshletScene {
             contents: &[0; LIGHT_BYTES],
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
-        let metered_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("meshlet-metered"),
+        let toned_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("meshlet-toned"),
             entries: &[texture(0, unfiltered)],
         });
-        let metered = render_target(
-            device,
-            "meshlet-metered",
-            (1, 1),
-            METERED,
-            wgpu::TextureUsages::empty(),
-        );
-        let metered_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("meshlet-metered"),
-            layout: &metered_layout,
+        let toned = forward::lit_of(device, size);
+        let toned_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("meshlet-toned"),
+            layout: &toned_layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
-                resource: wgpu::BindingResource::TextureView(&metered),
+                resource: wgpu::BindingResource::TextureView(&toned),
             }],
         });
         let shadow_map = sun_shadow::tile(device);
@@ -1563,7 +1545,7 @@ impl MeshletScene {
             queue,
             forward::Layouts {
                 resolve: &resolve_layout,
-                metered: &metered_layout,
+                toned: &toned_layout,
             },
             frame,
             size,
@@ -1583,8 +1565,8 @@ impl MeshletScene {
             depth,
             resolve_layout,
             resolve_group,
-            metered,
-            metered_group,
+            toned,
+            toned_group,
             light,
             mask,
             mask_layout,
@@ -1939,28 +1921,29 @@ impl MeshletScene {
 mod forward;
 mod forward_frame;
 mod frame_around;
+mod frame_covered;
 mod frame_light;
 mod frame_steps;
+mod frame_tone;
 mod ground;
 mod resolve;
 mod scene;
 mod shared;
 mod sun_mask;
 mod sun_shadow;
-mod tone;
 mod traced;
 pub use forward::Forward;
 pub use forward_frame::FrameFeed;
 pub use frame_light::{
     FrameLightPass, FrameLightStages, FrameLightTables, FrameTableStages, TableStages, LIT_KINDS,
 };
-pub use frame_steps::{FrameCompute, FrameComputeStages};
+pub use frame_steps::{FrameCompute, FrameComputeStages, FrameDraw, FrameDrawStages};
+pub use frame_tone::{Curve, Filmic, FrameTone, FrameToneStages, Tone};
 use resolve::RESOLVE;
 pub use scene::{falls_on, nine_of, Clouds, Dome, Scene};
 pub use shared::Uploads;
 use sun_mask::SunMask;
 pub use sun_shadow::to_tile;
-pub use tone::{metered, Curve, Filmic, Tone};
 pub use traced::light_for;
 pub(crate) use traced::resolve_program;
 

@@ -33,7 +33,7 @@ enum Draws {
 
 /// Each source file that begins a render pass, a compute pass or a copy between textures, with
 /// how many places of each it holds.
-const SITES: [(&str, Draws, [usize; 3]); 24] = [
+const SITES: [(&str, Draws, [usize; 3]); 25] = [
     ("game_shaders/ambient.rs", Draws::Frame, [1, 0, 0]),
     ("game_shaders/bloom.rs", Draws::Frame, [1, 0, 0]),
     ("game_shaders/deferred.rs", Draws::Frame, [2, 0, 0]),
@@ -41,14 +41,19 @@ const SITES: [(&str, Draws, [usize; 3]); 24] = [
     ("game_shaders/frame.rs", Draws::Apart, [3, 0, 0]),
     ("game_shaders/grade.rs", Draws::Frame, [1, 0, 1]),
     ("game_shaders/meshlets.rs", Draws::Model, [2, 0, 0]),
-    // The lit frame and what it meters to, then the forward surfaces over it and what each
-    // lets through of it.
-    ("game_shaders/meshlets/forward.rs", Draws::Model, [3, 0, 0]),
+    // The lit frame with the forward surfaces over it, and what each lets through of it.
+    ("game_shaders/meshlets/forward.rs", Draws::Model, [2, 0, 0]),
     // The light from all around GTA VI's lighting programs read, written before they light.
     (
         "game_shaders/meshlets/frame_around.rs",
         Draws::Model,
         [1, 0, 0],
+    ),
+    // The editor's count of the pixels nothing covers, which the meter is told to leave out.
+    (
+        "game_shaders/meshlets/frame_covered.rs",
+        Draws::Model,
+        [0, 1, 0],
     ),
     // The tables GTA VI's lighting programs read, each baked once a device.
     (
@@ -56,11 +61,12 @@ const SITES: [(&str, Draws, [usize; 3]); 24] = [
         Draws::Apart,
         [1, 0, 1],
     ),
-    // A step of a GTA VI frame taken by a compute program of the game's own.
+    // A step of a GTA VI frame taken by a pass or a compute program of the game's own: those
+    // that meter, expose and tone the lit frame.
     (
         "game_shaders/meshlets/frame_steps.rs",
         Draws::Model,
-        [0, 1, 0],
+        [1, 1, 0],
     ),
     ("game_shaders/meshlets/sun_mask.rs", Draws::Model, [1, 0, 0]),
     ("game_shaders/shadow.rs", Draws::Frame, [2, 0, 0]),

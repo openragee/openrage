@@ -114,6 +114,60 @@ pub fn translate_gta6_table_pass(
     Ok(stage)
 }
 
+/// The effect whose passes take the frame after its lighting, and the passes of it that work
+/// out the stops a metered frame is exposed by and that tone the frame.
+const POST_EFFECT: &str = "postfx";
+pub const EXPOSURE_PASS: &str = "pp_exposure";
+pub const TONE_PASS: &str = "pp_simple_tonemap";
+
+/// The two programs of the pass named `pass` of the effect that takes the frame after its
+/// lighting, as `file` holds them.
+pub fn gta6_post_programs<'f>(
+    file: &'f Sgd5File,
+    pass: &str,
+) -> Result<[FrameProgram<'f>; 2], String> {
+    let effect = effect_named(file, POST_EFFECT)?;
+    let (_, vertex, pixel) = (vertex_pixel_passes(file, effect).into_iter())
+        .find(|(at, _, _)| effect.passes[*at].name == pass)
+        .ok_or_else(|| format!("{POST_EFFECT} has no pass {pass}"))?;
+    Ok([(vertex, &effect.parameters), (pixel, &effect.parameters)])
+}
+
+/// A pass that draws a step of the frame after its lighting, of the inflated containers
+/// `vertex` and `pixel`, translated and linked, with what fills each binding; `tables` are the
+/// programs' own and `effects` the first table of the effect that runs each. `Err` says why the
+/// renderer cannot be handed it.
+pub fn translate_gta6_draw_step(
+    vertex: &[u8],
+    pixel: &[u8],
+    tables: [&Sgd5Table; 2],
+    effects: [&Sgd5Table; 2],
+) -> Result<Gta6FramePass, String> {
+    let native = |container: &[u8]| rdna_bind::native(container).map_err(|why| why.to_string());
+    let (first, second) = (native(vertex)?, native(pixel)?);
+    let stage = |native: &rdna_bind::Native, at: usize, word: &str| -> Result<Stage, String> {
+        let lowered = lighting::lower(native, tables[at]).map_err(|why| said(word, &why))?;
+        feed_table(native, lowered, tables[at], effects[at]).map_err(|why| said(word, &why))
+    };
+    let (mut vertex, mut pixel) = (stage(&first, 0, "vertex")?, stage(&second, 1, "pixel")?);
+    // The pixel program reads each parameter at the register the two stages' signature gives it.
+    let options = link::Options {
+        slots: or_shader_front::rdna_bind::shading::parameter_slots(&first.outputs),
+        ..link::Options::default()
+    };
+    let linked = link::link(
+        std::sync::Arc::make_mut(&mut vertex.module),
+        std::sync::Arc::make_mut(&mut pixel.module),
+        &options,
+    )
+    .map_err(|why| said("pass", &why))?;
+    Ok(Gta6FramePass {
+        vertex,
+        pixel,
+        linked,
+    })
+}
+
 /// The program of `file` whose name, after its effect's and a colon where it states one, starts
 /// with `name`: a step of the frame that no technique's pass of two stages names, as a compute
 /// program is.
@@ -209,9 +263,16 @@ pub(crate) fn cmd_scan_frame_pass(args: &[String]) -> Result<(), String> {
         }
         args.remove(at);
     }
+    let mut post = None;
+    if let Some(at) = args.iter().position(|a| a == "--pass") {
+        if at + 1 < args.len() {
+            post = Some(args.remove(at + 1));
+        }
+        args.remove(at);
+    }
     let [path, offset] = args.as_slice() else {
         return Err(
-            "usage: rpf scan-frame-pass <archive.rpf> <offset> [--kind <n> | --program <name>] [--wgsl <folder>] [--limit <bytes>]"
+            "usage: rpf scan-frame-pass <archive.rpf> <offset> [--kind <n> | --program <name> | --pass <name>] [--wgsl <folder>] [--limit <bytes>]"
                 .to_string(),
         );
     };
@@ -230,6 +291,21 @@ pub(crate) fn cmd_scan_frame_pass(args: &[String]) -> Result<(), String> {
         let inflated = inflated.ok_or("the program does not inflate")?;
         let stage = translate_gta6_compute_step(&inflated, &program.variables)?;
         return said_stage("compute", &stage, folder.as_deref(), &name);
+    }
+    if let Some(name) = post {
+        let [(vertex, effect), (pixel, _)] = gta6_post_programs(&container, &name)?;
+        println!("  pass          {} + {}", vertex.name, pixel.name);
+        let inflated = |program: &Sgd5Program| {
+            let stream = bytes.get(program.stream.clone())?;
+            program.inflate(stream).ok()
+        };
+        let (Some(a), Some(b)) = (inflated(vertex), inflated(pixel)) else {
+            return Err("a program does not inflate".to_string());
+        };
+        let tables = [&vertex.variables, &pixel.variables];
+        let pass = translate_gta6_draw_step(&a, &b, tables, [effect, effect])?;
+        said_stage("vertex", &pass.vertex, folder.as_deref(), &name)?;
+        return said_stage("pixel", &pass.pixel, folder.as_deref(), &name);
     }
     let [(vertex, screen), (pixel, lit)] = gta6_frame_programs(&container, kind)?;
     println!("  pass          {} + {}", vertex.name, pixel.name);

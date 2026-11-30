@@ -1,7 +1,8 @@
-//! The game's own lighting passes, which light every GTA VI frame in Shaded: their programs read
-//! from the install's effect container once a session, and for each scene the pass of each kind
-//! of material its targets hold translated, built for the device on a worker and handed to it.
-//! Until a scene has them it is drawn as Material.
+//! The game's own lighting passes, which light every GTA VI frame in Shaded, and its own steps
+//! that meter, expose and tone the lit frame: their programs read from the install's effect
+//! container once a session, and for each scene the pass of each kind of material its targets
+//! hold translated, built for the device on a worker and handed to it. Until a scene has them
+//! it is drawn as Material.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -12,8 +13,9 @@ use or_cli::{Gta6Feed as Filled, Gta6Lights, Gta6Stage as Stage, Gta6Table};
 use or_io::container::rpf::{read_rpf9_body, Rpf9BodyKind, Rpf9Scan};
 use or_io::gta5::shaders::sgd5::{Sgd5File, Sgd5Program, Sgd5Table};
 use or_renderer::game_shaders::meshlets::{
-    self, Feed, FrameLightPass, FrameLightStages, FrameLightTables, FrameTableStages, MeshletScene,
-    TableStages, LIT_KINDS,
+    self, Feed, FrameComputeStages, FrameDrawStages, FrameLightPass, FrameLightStages,
+    FrameLightTables, FrameTableStages, FrameTone, FrameToneStages, MeshletScene, TableStages,
+    LIT_KINDS,
 };
 use or_renderer::game_shaders::trace;
 
@@ -41,18 +43,30 @@ struct Program {
 }
 
 /// The programs of the lighting passes, read once: the full-screen vertex program, each kind's
-/// pixel program and the tables' own.
+/// pixel program and the tables' own; then the two compute programs that meter the lit frame,
+/// and the two programs of the pass that exposes it and of the pass that tones it.
 struct Programs {
     vertex: Program,
     kinds: BTreeMap<u32, Program>,
     tables: Vec<(Gta6Table, Program)>,
+    meter: [Program; 2],
+    exposure: [Program; 2],
+    tone: [Program; 2],
 }
+
+/// The compute programs that count the lit frame's luminances into bins, and that take the
+/// means of them, by how their names start.
+const METER: [&str; 2] = [
+    "ComputeSceneHistogramCS",
+    "ComputeAverageLuminanceFromHistogramCS",
+];
 
 /// Where the passes stand, across frames.
 #[derive(Default)]
 struct Glue {
     programs: Option<Slot<Programs>>,
     tables: Option<Slot<FrameLightTables>>,
+    tone: Option<Slot<FrameTone>>,
     passes: BTreeMap<u32, Slot<FrameLightPass>>,
     /// The pixels of each kind the targets of the scene of this number hold.
     held: Option<(u64, [u32; 32])>,
@@ -163,10 +177,21 @@ fn programs(archive: &Path) -> Result<Programs, String> {
             let program = or_cli::gta6_table_program(&container, table)?;
             tables.push((table, read(program)?));
         }
+        let step = |name: &str| -> Result<Program, String> {
+            let program = or_cli::gta6_step_program(&container, name)?;
+            read((program, &program.variables))
+        };
+        let pass = |name: &str| -> Result<[Program; 2], String> {
+            let [vertex, pixel] = or_cli::gta6_post_programs(&container, name)?;
+            Ok([read(vertex)?, read(pixel)?])
+        };
         return Ok(Programs {
             vertex: read(standard[0])?,
             kinds,
             tables,
+            meter: [step(METER[0])?, step(METER[1])?],
+            exposure: pass(or_cli::GTA6_EXPOSURE_PASS)?,
+            tone: pass(or_cli::GTA6_TONE_PASS)?,
         });
     }
     Err(why)
@@ -190,6 +215,41 @@ fn stages_of(programs: &Programs, kind: u32) -> Result<FrameLightStages, String>
         vertex: pass.vertex.module,
         fragment: pass.pixel.module,
         feeds: fed,
+    })
+}
+
+/// The steps that meter, expose and tone the lit frame, each translated.
+fn tone_stages(programs: &Programs) -> Result<FrameToneStages, String> {
+    let counts = |program: &Program| -> Result<FrameComputeStages, String> {
+        let stage = or_cli::translate_gta6_compute_step(&program.container, &program.table)?;
+        let mut fed = BTreeMap::new();
+        feeds(&stage, &mut fed);
+        Ok(FrameComputeStages {
+            module: stage.module,
+            feeds: fed,
+        })
+    };
+    let draws = |[vertex, pixel]: &[Program; 2]| -> Result<FrameDrawStages, String> {
+        let pass = or_cli::translate_gta6_draw_step(
+            &vertex.container,
+            &pixel.container,
+            [&vertex.table, &pixel.table],
+            [&vertex.effect, &pixel.effect],
+        )?;
+        let mut fed = BTreeMap::new();
+        feeds(&pass.vertex, &mut fed);
+        feeds(&pass.pixel, &mut fed);
+        Ok(FrameDrawStages {
+            vertex: pass.vertex.module,
+            fragment: pass.pixel.module,
+            feeds: fed,
+        })
+    };
+    Ok(FrameToneStages {
+        bins: counts(&programs.meter[0])?,
+        means: counts(&programs.meter[1])?,
+        exposure: draws(&programs.exposure)?,
+        tone: draws(&programs.tone)?,
     })
 }
 
@@ -295,6 +355,10 @@ fn advance(
             FrameLightTables::bake(&device, &queue, &stages)
         })
     }));
+    let tone = Arc::clone(glue.tone.get_or_insert_with(|| {
+        let (read, device) = (Arc::clone(&read), device.clone());
+        start(move || FrameTone::build(&device, &tone_stages(&*made_before(&read)?)?))
+    }));
     let Some(scene) = scene.filter(|s| !s.lit_by_game() && glue.given_up.is_none()) else {
         return;
     };
@@ -318,7 +382,7 @@ fn advance(
     let wanted =
         (LIT_KINDS.iter().copied()).filter(|kind| every || *kind == 0 || kinds[*kind as usize] > 0);
     let mut built = Vec::new();
-    let mut waiting = peek(&tables).is_none();
+    let mut waiting = peek(&tables).is_none() || peek(&tone).is_none();
     // A kind whose pass is not built has nothing to light its pixels: no pass is then handed.
     let mut refused = None;
     for kind in wanted {
@@ -346,9 +410,14 @@ fn advance(
         Some(Err(why)) => return give_up(glue, why),
         None => return,
     };
+    let tone = match peek(&tone) {
+        Some(Ok(tone)) => tone,
+        Some(Err(why)) => return give_up(glue, format!("the steps that tone the frame: {why}")),
+        None => return,
+    };
     // What the device refuses of the groups is the passes' refusal, and no panic.
     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let bound = scene.light_with(device, queue, &built, &tables);
+    let bound = scene.light_with(device, queue, &built, &tables, &tone);
     let refused = pollster::block_on(validation.pop()).map(|error| error.to_string());
     match bound.and(refused.map_or(Ok(()), Err)) {
         Ok(()) => {
@@ -357,7 +426,7 @@ fn advance(
         }
         // ponytail: one scene's refusal ends the passes for the device; no scene is asked again.
         Err(why) => {
-            let _ = scene.light_with(device, queue, &[], &tables);
+            let _ = scene.light_with(device, queue, &[], &tables, &tone);
             give_up(glue, why);
         }
     }

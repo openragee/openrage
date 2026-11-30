@@ -874,8 +874,9 @@ pub fn feed_noting(
     fed(native, lowered, table, effect, None, false)
 }
 
-/// [`feed`] for the pixel program of a pass that bakes a table a lighting pass reads: whatever
-/// target it writes is the table, and no material or forward pass is looked for in it.
+/// [`feed`] for a program of a pass that bakes a table a lighting pass reads, or that draws a
+/// step of the frame after its lighting: whatever target it writes is the frame's, and no
+/// material or forward pass is looked for in it.
 pub fn feed_table(
     native: &Native,
     lowered: Lowered,
@@ -910,8 +911,9 @@ pub fn refused_by_bindings(
 }
 
 /// The forward pass a `kind` program that exports `exports` is, and whether it is a pass of the
-/// frame's own: one that lights, with `baked` a pixel program that bakes a table or draws a
-/// step of the frame after its lighting, or a compute program, which no model's pass is.
+/// frame's own: a pixel program that lights, with `baked` a program of either stage of a pass
+/// that bakes a table or draws a step of the frame after its lighting, or a compute program,
+/// which no model's pass is.
 fn roles(
     kind: ShaderKind,
     exports: &[(u8, u8)],
@@ -919,7 +921,7 @@ fn roles(
 ) -> (Option<super::forward::Forward>, bool) {
     let pixel = kind == ShaderKind::Pixel;
     let lighting =
-        kind == ShaderKind::Compute || pixel && (baked || super::lighting::lighting_of(exports));
+        baked || kind == ShaderKind::Compute || pixel && super::lighting::lighting_of(exports);
     let forward =
         super::forward::forward_of(exports).filter(|_| kind != ShaderKind::Mesh && !lighting);
     (forward, lighting)

@@ -113,6 +113,9 @@ pub(super) const AT_REST: &[u32] = &[
     // The frame without its surfaces' colours, which the meter reads only where its constants
     // state an amount of it: none.
     0xE714_702C,
+    // The curve a frame metered by a key luminance is compensated by, which the exposure's
+    // program samples only where its constants state no fixed compensation: they state one.
+    0x723A_07E6,
 ];
 
 /// What the frame keeps for the programs that meter it, by the names they bind: the lit frame
@@ -124,14 +127,36 @@ pub const METER_CONSTANTS: u32 = 0x3916_9F08;
 pub const BINS: u32 = 0xFD8F_6AF7;
 pub const MEANS: u32 = 0x629C_DEC0;
 pub const CONTRAST: u32 = 0x4453_E49C;
-const KEPT: [u32; 6] = [
+/// And for the passes that expose and tone it: the scale the frame's light is held in, the
+/// means as the exposure's program reads them, the texel of the stops (the frame before's
+/// where that program reads it, this frame's where the tone's vertex program does), the buffer
+/// the exposure's program leaves the frame's curve in, the constants of both, the frame the
+/// tone's program reads, and the constants that place the triangle a pass draws.
+pub const FRAME_SCALE: u32 = 0xDAAF_2AC8;
+pub const MEANS_READ: u32 = 0x1688_0484;
+pub const STOPS: u32 = 0xD5B8_A0FD;
+pub const CURVE_LEFT: u32 = 0xE9AD_7A01;
+pub const TONE_CONSTANTS: u32 = 0x4EE7_C63F;
+pub const TONED: u32 = 0xE218_4FED;
+pub const PLACED: u32 = 0x6771_6450;
+const KEPT: [u32; 13] = [
     METERED,
     LEAST_AND_GREATEST,
     METER_CONSTANTS,
     BINS,
     MEANS,
     CONTRAST,
+    FRAME_SCALE,
+    MEANS_READ,
+    STOPS,
+    CURVE_LEFT,
+    TONE_CONSTANTS,
+    TONED,
+    PLACED,
 ];
+/// The constants of the frame's output, 160 bytes: no flag of a display of high range set.
+const OUTPUT: u32 = 0xC153_FE56;
+const OUTPUT_BYTES: usize = 160;
 
 /// The feed of each binding the lighting programs of the kinds the editor's models write name
 /// (the standard, clear coat, emissive, translucency and skin), and of each the compute
@@ -162,10 +187,9 @@ fn rest_of(hash: u32) -> Option<Rest> {
         0x28F6_C2DF => frame(Frame::AroundGloss),
         0xFC3B_DE55 => frame(Frame::AroundGlossUnder),
         0xB95E_05A2 => frame(Frame::NoLights),
-        // The ambient cube's scalar that multiplies the directional light, and the frame's
-        // scale: one, where nothing pre-exposes.
+        // The ambient cube's scalar that multiplies the directional light.
         0xBD93_BF83 => Some(Bytes(floats_at(32 * 12, 0x54, &[1.0]))),
-        0xDAAF_2AC8 => Some(Bytes(floats_at(16, 0, &[1.0; 3]))),
+        OUTPUT => Some(Bytes(vec![0; OUTPUT_BYTES])),
         // The directional light on; every local light, the occlusion's three floats, the
         // desaturation and the bent target's size at nought.
         LIGHTS => {
@@ -571,6 +595,12 @@ mod tests {
         assert_eq!(fed.err(), Some(Unfed::Unlit(UNSTATED)));
         // The frame without its surfaces' colours is at rest: the meter's constants state none.
         assert_eq!(rest_of(0xE714_702C), Some(Rest::Noughts));
+        // The frame's scale is the frame's to state: a lighting pass and the tone's read it.
+        assert_eq!(
+            rest_of(FRAME_SCALE),
+            Some(Rest::Frame(Frame::Kept(FRAME_SCALE)))
+        );
+        assert_eq!(rest_of(OUTPUT), Some(Rest::Bytes(vec![0; OUTPUT_BYTES])));
     }
 
     /// Every name the standard material's lighting program binds.

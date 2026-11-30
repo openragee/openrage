@@ -10,6 +10,7 @@ use naga::ShaderStage;
 
 use super::forward::LIT;
 use super::frame_around::Around;
+use super::frame_tone::{FrameTone, Toned};
 use super::shared::Made;
 use super::{bind, required_in, Feed, FrameFeed, Held, Lighting, MeshletScene, DEPTH, GROUPS};
 use crate::game_shaders::bindings::Resource;
@@ -428,11 +429,13 @@ pub(super) struct Lit {
     around: Around,
     /// The environment fit the game's program baked, which the forward surfaces read a copy of.
     fit: Option<wgpu::TextureView>,
+    /// The steps that meter, expose and tone the lit frame.
+    toned: Toned,
     size: (u32, u32),
 }
 
 /// A texture of one texel of `format` holding `bytes`, seen as `dimension`.
-fn texel(
+pub(super) fn texel(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     format: wgpu::TextureFormat,
@@ -459,12 +462,13 @@ fn texel(
 }
 
 impl Lit {
-    /// `passes` bound to what `scene` holds: its targets, its depth and its mask, with `tables`.
+    /// `passes` bound to what `scene` holds: its targets, its depth and its mask, with `tables`,
+    /// and `tone` to its lit frame.
     fn bind(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         passes: &[Arc<FrameLightPass>],
-        tables: &FrameLightTables,
+        (tables, tone): (&FrameLightTables, &Arc<FrameTone>),
         scene: &MeshletScene,
     ) -> Result<Self, String> {
         let view_record = device.create_buffer(&wgpu::BufferDescriptor {
@@ -507,6 +511,10 @@ impl Lit {
             // With none baked, the editor's own table, which the frame's records hold.
             FrameFeed::EnvironmentFit => tables.fit.as_ref().and_then(view),
             FrameFeed::NoLights => view(&no_lights),
+            // Nothing exposes the light before it is toned: the frame's scale is one.
+            FrameFeed::Kept(super::frame_tone::FRAME_SCALE) => {
+                Some(Feed::Bytes(bytemuck::bytes_of(&[1.0f32; 4]).to_vec()))
+            }
             _ => None,
         };
         let mut made = Made::clamped(device);
@@ -534,12 +542,15 @@ impl Lit {
             }
             bound.push((Arc::clone(pass), groups));
         }
+        let frames = (scene.over.lit(), &scene.toned, &scene.depth);
+        let toned = Toned::bind(device, queue, tone, frames, size)?;
         Ok(Self {
             passes: bound,
             made,
             view_record,
             around,
             fit: tables.fit.clone(),
+            toned,
             size,
         })
     }
@@ -550,6 +561,7 @@ impl Lit {
         queue.write_buffer(&self.view_record, 0, &record);
         // The eye is the origin of the places the view's record gives.
         self.made.frame.write(queue, &lighting.sky, Vec3::ZERO);
+        self.toned.write(queue, &lighting.sky);
     }
 }
 
@@ -566,18 +578,20 @@ fn kinds_of(texels: &[u8]) -> [u32; 32] {
 
 impl MeshletScene {
     /// Light the pixels of the kinds `passes` are of by them, the game's own lighting programs,
-    /// reading `tables`; with none, nothing lights the scene and a caller draws it another way.
-    /// `Err` says why a pass does not bind to the scene.
+    /// reading `tables`, and meter, expose and tone the lit frame by `tone`, the game's own
+    /// steps; with no pass, nothing lights the scene and a caller draws it another way. `Err`
+    /// says why a pass or a step does not bind to the scene.
     pub fn light_with(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         passes: &[Arc<FrameLightPass>],
         tables: &FrameLightTables,
+        tone: &Arc<FrameTone>,
     ) -> Result<(), String> {
         let lit = match passes.is_empty() {
             true => None,
-            false => Some(Lit::bind(device, queue, passes, tables, self)?),
+            false => Some(Lit::bind(device, queue, passes, (tables, tone), self)?),
         };
         *self.frame_light.borrow_mut() = lit;
         // The light's bytes say who lights, and the passes' own records hold nothing yet.
@@ -646,6 +660,18 @@ impl MeshletScene {
             }
             lit.around.record(encoder, &self.resolve_group);
             self.count_full_screen(1, 1);
+        }
+    }
+
+    /// Have the game's own steps meter, expose and tone the lit frame, where they are bound.
+    pub(super) fn record_tone(&self, encoder: &mut wgpu::CommandEncoder) {
+        if let Some(lit) = self.frame_light.borrow().as_ref() {
+            let binds = lit.toned.record(encoder);
+            self.count(|calls| {
+                calls.passes += 5;
+                calls.draws += 2;
+                calls.binds += binds;
+            });
         }
     }
 

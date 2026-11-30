@@ -109,13 +109,14 @@ fn a_frame_of_two_surfaces_is_counted_pass_by_pass_and_its_three_stages_are_mark
     let calls = frame((&device, &queue), &mut renderer, &camera, casting());
     let cast = MeshletCalls {
         // The shadow's tile, the targets, the mask, the light from all around, the lit frame,
-        // the meter, the forward surfaces and what they let through.
-        passes: 8,
-        // Each surface into the tile and into the targets, then six full-screen draws: the
-        // mask, the light from all around and the lighting pass of one group
-        // each, the meter of two, and the frame shown, by what is let through of four and by
-        // the lit frame of three.
-        draws: 2 * s + 6,
+        // the forward surfaces and what they let through, then the count of the pixels nothing
+        // covers and the four steps that meter, expose and tone.
+        passes: 12,
+        // Each surface into the tile and into the targets, then seven full-screen draws: the
+        // mask, the light from all around and the lighting pass of one group each, the pass
+        // of the stops and the tone's, the count's group and the tone's one between them, and
+        // the frame shown, by what is let through of four and by the lit frame of three.
+        draws: 2 * s + 7,
         surface_draws: 2 * s,
         binds: 2 * g * s + 12,
         // The view matrix into each buffer that holds one, the ground, the shadow's two
@@ -132,8 +133,8 @@ fn a_frame_of_two_surfaces_is_counted_pass_by_pass_and_its_three_stages_are_mark
     let camera = OrbitCamera { yaw: 1.5, ..camera };
     let calls = frame((&device, &queue), &mut renderer, &camera, leaning());
     let uncast = MeshletCalls {
-        passes: 7,
-        draws: s + 6,
+        passes: 11,
+        draws: s + 7,
         surface_draws: s,
         binds: g * s + 12,
         writes: v + 2,
@@ -262,7 +263,7 @@ fn a_surface_draws_by_its_own_pass_while_a_worker_builds_another_s_and_both_as_b
     renderer.set_gta6_scene(Some(ahead));
     // The one surface into the tile and into the targets, and the floor is not in them.
     let calls = frame(gpu, &mut renderer, &camera, casting());
-    assert_eq!((calls.passes, calls.surface_draws), (8, 2));
+    assert_eq!((calls.passes, calls.surface_draws), (12, 2));
     let ahead = seen(gpu, &renderer);
     assert!(ahead[1] != whole.1[1] && ahead[1].iter().any(|byte| *byte != 0));
     // Asked to build on, the held pass is still the only one waited for, no third is started,
@@ -626,7 +627,13 @@ fn a_scene_no_lighting_pass_lights_is_left_to_the_material_draw_until_one_does()
     // Its passes taken away, as a scene stands until a caller hands it them.
     let scene = renderer.gta6_scene().expect("a model is set");
     scene
-        .light_with(&device, &queue, &[], &Default::default())
+        .light_with(
+            &device,
+            &queue,
+            &[],
+            &Default::default(),
+            &super::tests::tone(&device),
+        )
         .expect("no pass binds");
     assert!(!scene.lit_by_game());
     // The targets are drawn all the same, for a caller to count the kinds they hold, and the

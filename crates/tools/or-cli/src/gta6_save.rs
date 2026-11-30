@@ -10,11 +10,23 @@ use or_io::gta6::save::{self, AsavHeader, Block, Jsav, SaveKind, Slayer1};
 use or_io::gta6::save_codec::{story_meta, StorySave};
 use or_io::gta6::save_crypto::SaveCipher;
 use or_io::gta6::save_stats::{self, StatKey};
+use or_io::gta6::save_story::{self, Inventory};
 
 const USAGE: &str = "usage: gta6-save info <file | slot> [--exe <exe>]\n       \
      gta6-save get <file | slot> <block> <path> [--exe <exe>]\n       \
      gta6-save set <file | slot> <block> <path> <json> <out> [--exe <exe>]\n       \
+     gta6-save money <file | slot> [--exe <exe>]\n       \
+     gta6-save money max <file | slot> <out> [--exe <exe>]\n       \
+     gta6-save money set <file | slot> <cash-slot> <amount> <out> [--exe <exe>]\n       \
+     gta6-save unlock <file | slot> <unlock> [on | off | <state> <out>] [--exe <exe>]\n       \
+     gta6-save into <slot> <story-slot> <out> [--exe <exe>]\n       \
      gta6-save key <name>...\n\
+     money lists the cash of each inventory record: in the wallet, on the BuckMe account and in \
+     the BuckMe savings, then every cash slot; max states each slot's measured cap, set states \
+     <amount> for every cash item of <cash-slot>. unlock states an unlock's state, and with on, \
+     off or a number writes it: unlock 0x35FBEA7B is the BuckMe freeze, frozen while on. into \
+     writes the story of <story-slot> under the identity of <slot>, so one slot's save loads from \
+     another: the game's autosave replaces its own slot whenever the pause menu opens. \
      <slot> is a story save's version folder (SARC00xx~...\\vN) holding 0, 1 and manifest; set \
      writes all three into <out>, a folder. The game drops a statistics block whose values were \
      edited, so set leaves that block alone. Its encrypted file 0 is read with the cipher of game_scarlett_master.exe, from --exe or OPENRAGE_GTA6_EXE. \
@@ -40,6 +52,18 @@ pub fn run(args: &[String]) -> ExitCode {
         Some((verb, [file, block, path, json, out])) if verb == "set" => {
             set(file, block, path, json, out, exe)
         }
+        Some((verb, [file])) if verb == "money" => money(file, exe),
+        Some((verb, [sub, file, out])) if verb == "money" && sub == "max" => {
+            money_edit(file, None, out, exe)
+        }
+        Some((verb, [sub, file, slot, amount, out])) if verb == "money" && sub == "set" => {
+            money_edit(file, Some((slot, amount)), out, exe)
+        }
+        Some((verb, [file, name])) if verb == "unlock" => unlock(file, name, None, exe),
+        Some((verb, [file, name, state, out])) if verb == "unlock" => {
+            unlock(file, name, Some((state, out)), exe)
+        }
+        Some((verb, [slot, source, out])) if verb == "into" => into(slot, source, out, exe),
         Some((verb, names)) if verb == "key" && !names.is_empty() => {
             for name in names {
                 println!("{}  {name}", save::key_text(name));
@@ -430,6 +454,120 @@ fn set(
     println!(
         "wrote {out}: {size} bytes, block {id:#010X} edited at {}",
         steps.join("/")
+    );
+    Ok(())
+}
+
+/// The cash of each inventory record: under the three containers, then slot by slot.
+fn money(file: &str, exe: Option<&str>) -> Result<(), String> {
+    let mut story = Story::open(file, exe)?;
+    let id = save_story::INVENTORY_BLOCK;
+    let block = story.jsav().block_mut(id).ok_or_else(|| no_block(id))?;
+    let inventory = Inventory::read(block).map_err(|e| e.to_string())?;
+    let records: BTreeSet<usize> = inventory.cash().map(|item| item.record).collect();
+    for record in records {
+        println!("record {record}");
+        for (name, container) in [
+            ("wallet", save_story::WALLET),
+            ("BuckMe account", save_story::BUCKME_ACCOUNT),
+            ("BuckMe savings", save_story::BUCKME_SAVINGS),
+        ] {
+            println!("  {name:<15} {}", inventory.cash_under(record, container));
+        }
+        // One line for each slot under each holder: how many cash items, and their sum.
+        let mut slots: Vec<(String, u32, usize, i64)> = Vec::new();
+        for item in inventory.cash().filter(|item| item.record == record) {
+            let holders: Vec<String> = (inventory.holders(item).iter())
+                .map(|holder| format!("{:#010X}", holder.key))
+                .collect();
+            let holders = holders.join(" in ");
+            match (slots.iter_mut()).find(|(held, slot, ..)| *held == holders && *slot == item.slot)
+            {
+                Some(line) => (line.2, line.3) = (line.2 + 1, line.3 + item.count),
+                None => slots.push((holders, item.slot, 1, item.count)),
+            }
+        }
+        for (holders, slot, items, sum) in slots {
+            let cap = save_story::cash_cap(slot).map_or("no cap measured".to_owned(), |cap| {
+                format!("cap {cap} an item")
+            });
+            println!("  slot {slot:#010X}  {sum} in {items} item(s), {cap}; in {holders}");
+        }
+    }
+    Ok(())
+}
+
+/// Every capped cash slot at its cap, or every cash item of one slot at an amount, written to `out`.
+fn money_edit(
+    file: &str,
+    set: Option<(&String, &String)>,
+    out: &str,
+    exe: Option<&str>,
+) -> Result<(), String> {
+    let mut story = Story::open(file, exe)?;
+    let id = save_story::INVENTORY_BLOCK;
+    let block = story.jsav().block_mut(id).ok_or_else(|| no_block(id))?;
+    let changed = match set {
+        None => save_story::max_cash(block).map_err(|e| e.to_string())?,
+        Some((slot, amount)) => {
+            let slot = block_id(slot)?;
+            let amount: i64 = amount.parse().map_err(|e| format!("{amount}: {e}"))?;
+            let inventory = Inventory::read(block).map_err(|e| e.to_string())?;
+            let items: Vec<_> = inventory.cash().filter(|item| item.slot == slot).collect();
+            if items.is_empty() {
+                return Err(format!("no cash item sits in slot {slot:#010X}"));
+            }
+            for item in &items {
+                save_story::set_count(block, item, amount).map_err(|e| e.to_string())?;
+            }
+            items.len()
+        }
+    };
+    let size = story.write(out)?;
+    println!("wrote {out}: {size} bytes, {changed} cash item(s) restated");
+    Ok(())
+}
+
+/// An unlock's state, printed, or written to `out` as on, off or a number.
+fn unlock(
+    file: &str,
+    name: &str,
+    write: Option<(&String, &String)>,
+    exe: Option<&str>,
+) -> Result<(), String> {
+    let (mut story, hash) = (Story::open(file, exe)?, block_id(name)?);
+    let id = save_story::UNLOCKS_BLOCK;
+    let block = story.jsav().block_mut(id).ok_or_else(|| no_block(id))?;
+    let state = (save_story::unlock_state(block, hash).map_err(|e| e.to_string())?)
+        .ok_or_else(|| format!("the save lists no unlock {hash:#010X}"))?;
+    let Some((to, out)) = write else {
+        let reads = match u8::try_from(state) {
+            Ok(save_story::UNLOCKED) => "on",
+            Ok(save_story::LOCKED) => "off",
+            _ => "a state not measured",
+        };
+        println!("unlock {hash:#010X}: state {state} ({reads})");
+        return Ok(());
+    };
+    let to = match to.as_str() {
+        "on" => save_story::UNLOCKED,
+        "off" => save_story::LOCKED,
+        number => number.parse().map_err(|e| format!("{number}: {e}"))?,
+    };
+    save_story::set_unlock_state(block, hash, to).map_err(|e| e.to_string())?;
+    let size = story.write(out)?;
+    println!("wrote {out}: {size} bytes, unlock {hash:#010X} state {state} -> {to}");
+    Ok(())
+}
+
+/// The story of the version folder `source` written under the identity of the version folder `slot`.
+fn into(slot: &str, source: &str, out: &str, exe: Option<&str>) -> Result<(), String> {
+    let mut target = open_slot(slot, exe)?;
+    target.save.jsav = open_slot(source, exe)?.save.jsav;
+    let size = target.write(out)?;
+    println!(
+        "wrote {out}: {size} bytes, the story of {source} as slot {}",
+        target.save.header().slot
     );
     Ok(())
 }

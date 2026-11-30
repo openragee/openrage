@@ -39,6 +39,7 @@ pub mod save;
 pub mod save_codec;
 pub mod save_crypto;
 pub mod save_stats;
+pub mod save_story;
 #[cfg(feature = "meta")]
 pub mod skin_tones;
 // Its natives list is GTA V's `NativeDb`, which `gta5` builds.

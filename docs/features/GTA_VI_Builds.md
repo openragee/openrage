@@ -265,6 +265,14 @@ Measured on the `shaders.rpf` of build 1.0.2.1 on 2026-11-27, at `cb55fc42`, on 
 
 A console story save is a version folder holding `0`, `1` and `manifest`. File `0` is an ASAV header, the `JSAV` compressed with LZ4, padded and enciphered, then a clear HMAC-SHA-256 tag over both; file `1` states file `0`'s size, hash and sizes under a checksum of its own. `crates/io/or-io/src/gta6/save_codec.rs` opens file `0` with the cipher read from the user's `game_scarlett_master.exe`, refuses a bad header checksum or tag, and writes both files back. `crates/io/or-io/src/gta6/save_stats.rs` reads the statistics block as stats keyed by name, sub name and context, and reads only: the game loads a save whose statistics values were edited with every stat reset, so `gta6-save set` refuses that block. The same pipeline, run by a research tool, wrote saves the game loaded; a save OpenRage itself wrote has not been loaded yet. The real-save tests run with `OPENRAGE_GTA6_EXE` and `OPENRAGE_GTA6_STORY_SAVE` (a version folder) set.
 
+`crates/io/or-io/src/gta6/save_story.rs` reads and edits what the story blocks state about the players, and every edit replaces or adds only the values it names.
+
+- **Items and cash.** The inventory block is one record for each owner. An item names its parent by an index into its record's list of parent ids, and the record lists a code for each row, so an added item writes all three; an item with a wrong parent index is ignored by the game. Cash is an item whose count is dollars. A wallet pocket holds up to 20,000; the BuckMe account and the BuckMe savings are pockets under two containers, and each cash slot has a cap the running game states.
+- **Unlocks.** The unlock block is a list of hashes with a state beside each, 9 off and 15 on. Unlock `0x35FBEA7B` is the BuckMe freeze: the app shows the account frozen while it is on, so an edit that turns every unlock on freezes the account.
+- **Characters.** The same file states a character's flags, raises a physique to the most its entry states, states a completed content and lists a discovery.
+
+`gta6-save money`, `unlock` and `into` drive it. `into` writes one version folder's story under another slot's identity, because the game writes its autosave slot again whenever the pause menu opens, over a file put there. Saves the research tool wrote this way were loaded by the game and written back with the edits kept; the files these commands write decode to the same values, and the game has not loaded one of them yet.
+
 The mission state tables are the opposite case. An inflated body of a script archive is a metadata document in the table form, and a state table is one of its blocks, found by the body's own block table and type table and never by a scan of its bytes (`crates/io/or-io/src/gta6/mission_tables.rs`). They are read only: what orders the states is not proven.
 
 ## Text, radio and dialogue
@@ -348,6 +356,7 @@ Every command is `openrage-cli` and a row below; `openrage-cli rpf9`, `openrage-
 | `ttpf calibrate` | fits the coder's tables from the packs of a folder; `--coverage` then counts how every coded texture reads |
 | `ttpf tables` | keeps a tables file you supply as the coder's tables, which every pack then reads through; `--check` holds the tables kept to the packs of a folder, keeps what it found, and fails for a file that is not this coder's; `--probe` then moves each value of each table a step either way against the plain mips |
 | `gta6-save info`, `get`, `set`, `key` | what a save states, a value of a story save read or replaced into a new file or version folder, and the key a name hashes to; a console story save's folder takes `--exe` or `OPENRAGE_GTA6_EXE` |
+| `gta6-save money`, `unlock`, `into` | the cash of each inventory record listed, set to a slot's cap or to an amount; an unlock's state read or written; one version folder's story written under another slot's identity |
 | `gta6-mission` | the mission state tables of an inflated script body |
 | `navmesh scan`, `navmesh disable`, `navmesh delete` | a census of an archive's navigation cells, and a polygon cut off or deleted in a loose cell |
 | `awc export`, `awc decode-check` | a GTA VI audio container's streams written out, and every Opus stream decoded in memory |

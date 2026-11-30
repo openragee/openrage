@@ -1,11 +1,15 @@
 use super::*;
 
-pub(super) fn draw_ypdb(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
-    let db: or_io::gta5::pose_db::PoseMatcherDatabase =
-        match state.document(doc_id).map(|d| &d.payload) {
-            Some(DocPayload::Ypdb(d)) => d.clone(),
-            _ => return,
-        };
+pub(super) fn draw_ypdb(
+    ui: &mut egui::Ui,
+    state: &mut AppState,
+    _doc_id: DocumentId,
+    payload: &DocPayload,
+) {
+    let db: &or_io::gta5::pose_db::PoseMatcherDatabase = match payload {
+        DocPayload::Ypdb(d) => d,
+        _ => return,
+    };
 
     if db.samples.is_empty() {
         empty_centered(ui, "No samples in this database");

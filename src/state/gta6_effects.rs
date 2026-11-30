@@ -220,6 +220,9 @@ impl AppState {
         let Some((_, root)) = super::gta_vi::install(&self.prefs) else {
             return;
         };
+        if !super::gta6_resource::kept_effects_ready() {
+            return;
+        }
         let mut read = install_read();
         if read.as_ref().is_some_and(|(tried, _)| tried == root) {
             return;

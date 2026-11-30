@@ -83,6 +83,8 @@ impl Thumbnail {
 
 pub struct ThumbnailRenderer {
     scratch: Option<ViewportRenderer>,
+    /// The scratch renderer being built on a worker: its pipelines took 0.9 s of the first model's frame.
+    warming: Option<std::thread::JoinHandle<ViewportRenderer>>,
     colour_format: wgpu::TextureFormat,
 
     cache: HashMap<ThumbKey, Thumbnail>,
@@ -99,6 +101,7 @@ impl ThumbnailRenderer {
     pub fn new(colour_format: wgpu::TextureFormat) -> Self {
         Self {
             scratch: None,
+            warming: None,
             colour_format,
             cache: HashMap::new(),
             lru: VecDeque::new(),
@@ -107,6 +110,19 @@ impl ThumbnailRenderer {
             building: HashSet::new(),
             built: channel(),
         }
+    }
+
+    /// Starts building the scratch renderer on a worker, so the first tile does not build it on the frame.
+    pub fn warm(
+        &mut self,
+        device: std::sync::Arc<wgpu::Device>,
+        queue: std::sync::Arc<wgpu::Queue>,
+    ) {
+        let format = self.colour_format;
+        self.warming = std::thread::Builder::new()
+            .name("thumbnail-renderer".into())
+            .spawn(move || ViewportRenderer::new(&device, &queue, format, TILE_PX, TILE_PX))
+            .ok();
     }
 
     /// The cached tiles and everything the scratch renderer holds.
@@ -215,6 +231,9 @@ impl ThumbnailRenderer {
         camera: &OrbitCamera,
         mode: ShadingMode,
     ) -> wgpu::Texture {
+        if self.scratch.is_none() {
+            self.scratch = self.warming.take().and_then(|worker| worker.join().ok());
+        }
         let scratch = self.scratch.get_or_insert_with(|| {
             ViewportRenderer::new(device, queue, self.colour_format, TILE_PX, TILE_PX)
         });

@@ -800,6 +800,40 @@ fn leaf_row<HeaderRet>(
     .inner
 }
 
+/// Draws rows `0..count` laying out only those in view, and scrolls to `reveal` while it is out of view.
+///
+/// ⚠ Every row is the first row's height: a row out of view is drawn as that much space. A
+/// clip dictionary's 3,237 rows cost 100 ms a frame laid out whole.
+fn rows_in_view(
+    ui: &mut egui::Ui,
+    count: usize,
+    reveal: Option<usize>,
+    mut row: impl FnMut(&mut egui::Ui, usize),
+) {
+    if count == 0 {
+        return;
+    }
+    let top = ui.cursor().top();
+    row(ui, 0);
+    let height = ui.cursor().top() - top;
+    if height <= 0.0 {
+        (1..count).for_each(|i| row(ui, i));
+        return;
+    }
+    let clip = ui.clip_rect();
+    let at = |y: f32| ((y - top) / height).max(0.0) as usize;
+    let first = at(clip.top()).clamp(1, count);
+    let end = (at(clip.bottom()) + 1).clamp(first, count);
+    ui.add_space((first - 1) as f32 * height);
+    (first..end).for_each(|i| row(ui, i));
+    ui.add_space((count - end) as f32 * height);
+    if let Some(i) = reveal.filter(|i| !(first..end).contains(i) && *i != 0) {
+        let y = top + i as f32 * height;
+        let rect = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), y..=y + height);
+        ui.scroll_to_rect(rect, Some(egui::Align::Center));
+    }
+}
+
 const PULSE_KEY: &str = "hierarchy_pulse_force_open";
 
 fn pulse_state_from_ctx(ctx: &egui::Context) -> Option<bool> {

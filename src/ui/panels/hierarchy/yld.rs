@@ -34,9 +34,14 @@ pub(crate) fn cloth_levels(cloth: &CharacterCloth) -> Vec<(usize, &PhVerletCloth
     })
 }
 
-pub(super) fn draw_yld(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
-    let dict = match state.document(doc_id).map(|d| &d.payload) {
-        Some(DocPayload::Resource(or_io::Asset::ClothDict(d))) => d.clone(),
+pub(super) fn draw_yld(
+    ui: &mut egui::Ui,
+    state: &mut AppState,
+    doc_id: DocumentId,
+    payload: &DocPayload,
+) {
+    let dict = match payload {
+        DocPayload::Resource(or_io::Asset::ClothDict(d)) => d,
         _ => return,
     };
 

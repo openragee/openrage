@@ -71,9 +71,14 @@ pub(super) fn draw_ytd_gen9(ui: &mut egui::Ui, state: &mut AppState, doc_id: Doc
     }
 }
 
-pub(super) fn draw_ydr_gen9(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
-    let drawable = match state.document(doc_id).map(|d| &d.payload) {
-        Some(DocPayload::Resource(or_io::Asset::DrawableGen9(d))) => d.clone(),
+pub(super) fn draw_ydr_gen9(
+    ui: &mut egui::Ui,
+    state: &mut AppState,
+    doc_id: DocumentId,
+    payload: &DocPayload,
+) {
+    let drawable = match payload {
+        DocPayload::Resource(or_io::Asset::DrawableGen9(d)) => d,
         _ => return,
     };
     let outline = DrawableOutline::of(&drawable.base, &drawable.lights, drawable.bound.as_deref());
@@ -100,9 +105,14 @@ pub(super) fn draw_ydr_gen9(ui: &mut egui::Ui, state: &mut AppState, doc_id: Doc
     section_drawable_tree(ui, state, doc_id, &outline, id_root);
 }
 
-pub(super) fn draw_ydd_gen9(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
-    let dict = match state.document(doc_id).map(|d| &d.payload) {
-        Some(DocPayload::Resource(or_io::Asset::DrawableDictGen9(d))) => d.clone(),
+pub(super) fn draw_ydd_gen9(
+    ui: &mut egui::Ui,
+    state: &mut AppState,
+    doc_id: DocumentId,
+    payload: &DocPayload,
+) {
+    let dict = match payload {
+        DocPayload::Resource(or_io::Asset::DrawableDictGen9(d)) => d,
         _ => return,
     };
     let entries: Vec<(usize, u32, DrawableOutline<'_>)> = (dict.codes.iter().zip(&dict.entries))

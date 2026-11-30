@@ -15935,9 +15935,6 @@ msgstr "Il gioco azzera tutte le statistiche di un salvataggio il cui blocco del
 msgid "An enciphered story save: set the GTA VI install folder in Settings, then open it again to edit it"
 msgstr "Un salvataggio della storia cifrato: imposta la cartella di installazione di GTA VI nelle Impostazioni, poi riaprilo per modificarlo"
 
-msgid "Inventory record {record}: wallet {wallet} $, BuckMe account {account} $, BuckMe savings {savings} $"
-msgstr "Record d'inventario {record}: portafoglio {wallet} $, conto BuckMe {account} $, risparmi BuckMe {savings} $"
-
 msgid "Set every cash slot to its cap"
 msgstr "Porta ogni slot di contanti al suo limite"
 
@@ -15958,6 +15955,90 @@ msgstr "Porta ogni livello del fisico al massimo"
 
 msgid "The save's file 1 is not restated: {e}"
 msgstr "Il file 1 del salvataggio non viene aggiornato: {e}"
+
+msgid "Wallet"
+msgstr "Portafoglio"
+
+msgid "BuckMe account"
+msgstr "Conto BuckMe"
+
+msgid "BuckMe savings"
+msgstr "Risparmi BuckMe"
+
+msgid "Inventory record {record}"
+msgstr "Record d'inventario {record}"
+
+msgid "$, at most {cap}"
+msgstr "$, al massimo {cap}"
+
+msgid "$ in each of {items} items, at most {cap} each: {sum} $ in all"
+msgstr "$ in ciascuno dei {items} oggetti, al massimo {cap} ciascuno: {sum} $ in tutto"
+
+msgid "{on} of {count} unlocks are on"
+msgstr "{on} sblocchi su {count} sono attivi"
+
+msgid "Filter by hash"
+msgstr "Filtra per hash"
+
+msgid "{unlock}, state {state}"
+msgstr "{unlock}, stato {state}"
+
+msgid "Character {character}, flags"
+msgstr "Personaggio {character}, flag"
+
+msgid "Premium card"
+msgstr "Carta Premium"
+
+msgid "reasons held: {reasons}"
+msgstr "motivi trattenuti: {reasons}"
+
+msgid "{character}, three levels of at most {most}"
+msgstr "{character}, tre livelli di al massimo {most}"
+
+msgid "Group {group}: {count} contents"
+msgstr "Gruppo {group}: {count} contenuti"
+
+msgid "Content hashes to count as completed, one a line or with spaces between"
+msgstr "Hash dei contenuti da contare come completati, uno per riga o separati da spazi"
+
+msgid "in group"
+msgstr "nel gruppo"
+
+msgid "Count as completed"
+msgstr "Conta come completato"
+
+msgid "Category {category}: {count} names"
+msgstr "Categoria {category}: {count} nomi"
+
+msgid "List this name or 0x hash"
+msgstr "Elenca questo nome o hash 0x"
+
+msgid "Money"
+msgstr "Denaro"
+
+msgid "Unlocks"
+msgstr "Sblocchi"
+
+msgid "Characters"
+msgstr "Personaggi"
+
+msgid "Physique"
+msgstr "Fisico"
+
+msgid "Completed content"
+msgstr "Contenuti completati"
+
+msgid "Discoveries"
+msgstr "Scoperte"
+
+msgid "Write as the slot of another save…"
+msgstr "Scrivi con lo slot di un altro salvataggio…"
+
+msgid "The save now writes as slot {slot}: save it as file 0 of a version folder of that slot"
+msgstr "Il salvataggio ora viene scritto come slot {slot}: salvalo come file 0 di una cartella di versione di quello slot"
+
+msgid "That file is no console story save this executable opens: {e}"
+msgstr "Quel file non è un salvataggio della storia da console che questo eseguibile apre: {e}"
 
 msgid "a packed story save"
 msgstr "un salvataggio della storia impacchettato"

@@ -15935,9 +15935,6 @@ msgstr "統計ブロックを編集したセーブは、ゲームがすべての
 msgid "An enciphered story save: set the GTA VI install folder in Settings, then open it again to edit it"
 msgstr "暗号化されたストーリーセーブ：設定で GTA VI のインストールフォルダーを指定し、開き直すと編集できます"
 
-msgid "Inventory record {record}: wallet {wallet} $, BuckMe account {account} $, BuckMe savings {savings} $"
-msgstr "インベントリレコード {record}：財布 {wallet} $、BuckMe 口座 {account} $、BuckMe 貯蓄 {savings} $"
-
 msgid "Set every cash slot to its cap"
 msgstr "すべての現金スロットを上限にする"
 
@@ -15958,6 +15955,90 @@ msgstr "すべての体格レベルを最大にする"
 
 msgid "The save's file 1 is not restated: {e}"
 msgstr "セーブのファイル 1 が更新されません：{e}"
+
+msgid "Wallet"
+msgstr "財布"
+
+msgid "BuckMe account"
+msgstr "BuckMe 口座"
+
+msgid "BuckMe savings"
+msgstr "BuckMe 貯蓄"
+
+msgid "Inventory record {record}"
+msgstr "インベントリレコード {record}"
+
+msgid "$, at most {cap}"
+msgstr "$、上限 {cap}"
+
+msgid "$ in each of {items} items, at most {cap} each: {sum} $ in all"
+msgstr "$（{items} 個のアイテムそれぞれの額、各上限 {cap}）：合計 {sum} $"
+
+msgid "{on} of {count} unlocks are on"
+msgstr "{count} 件のアンロック中 {on} 件がオン"
+
+msgid "Filter by hash"
+msgstr "ハッシュで絞り込む"
+
+msgid "{unlock}, state {state}"
+msgstr "{unlock}、状態 {state}"
+
+msgid "Character {character}, flags"
+msgstr "キャラクター {character}、フラグ"
+
+msgid "Premium card"
+msgstr "プレミアムカード"
+
+msgid "reasons held: {reasons}"
+msgstr "保持中の理由：{reasons}"
+
+msgid "{character}, three levels of at most {most}"
+msgstr "{character}、3 つのレベル、最大 {most}"
+
+msgid "Group {group}: {count} contents"
+msgstr "グループ {group}：{count} 件のコンテンツ"
+
+msgid "Content hashes to count as completed, one a line or with spaces between"
+msgstr "完了として数えるコンテンツのハッシュ。1 行に 1 つ、または空白区切り"
+
+msgid "in group"
+msgstr "グループ"
+
+msgid "Count as completed"
+msgstr "完了として数える"
+
+msgid "Category {category}: {count} names"
+msgstr "カテゴリー {category}：{count} 件の名前"
+
+msgid "List this name or 0x hash"
+msgstr "この名前または 0x ハッシュを追加"
+
+msgid "Money"
+msgstr "お金"
+
+msgid "Unlocks"
+msgstr "アンロック"
+
+msgid "Characters"
+msgstr "キャラクター"
+
+msgid "Physique"
+msgstr "体格"
+
+msgid "Completed content"
+msgstr "完了したコンテンツ"
+
+msgid "Discoveries"
+msgstr "発見"
+
+msgid "Write as the slot of another save…"
+msgstr "別のセーブのスロットとして書き込む…"
+
+msgid "The save now writes as slot {slot}: save it as file 0 of a version folder of that slot"
+msgstr "このセーブはスロット {slot} として書き込まれます：そのスロットのバージョンフォルダーのファイル 0 として保存してください"
+
+msgid "That file is no console story save this executable opens: {e}"
+msgstr "そのファイルは、この実行ファイルで開けるコンソール版ストーリーセーブではありません：{e}"
 
 msgid "a packed story save"
 msgstr "パックされたストーリーセーブデータ"

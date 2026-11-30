@@ -124,6 +124,41 @@ fn an_added_item_names_its_parent_takes_the_next_id_and_lists_its_row() {
         .contains("\"$content\":\"int64_array\",\"$data\":[8589934601]"));
 }
 
+#[test]
+fn cash_at_a_place_is_stated_where_it_lies_and_added_with_its_pocket_where_it_does_not() {
+    let mut story = inventory();
+    let block = &mut story.code[0];
+    let wallet = CASH_PLACES[0];
+    assert_eq!((wallet.container, wallet.slot), (WALLET, WALLET_CASH));
+    // A wallet pocket of another key holds the cash here, so the place's own slot is found under the wallet.
+    set_place_cash(block, 0, &wallet, 300).expect("states");
+    assert_eq!(
+        Inventory::read(block).expect("reads").cash_under(0, WALLET),
+        300
+    );
+
+    // A container with no pocket gets the pocket, then the cash in it.
+    let account = add_item(block, 0, ROOT, BUCKME_ACCOUNT, 0xC83A_E766, 1).expect("a container");
+    let place = CASH_PLACES[1];
+    set_place_cash(block, 0, &place, 5_000).expect("adds");
+    let read = Inventory::read(block).expect("reads");
+    assert_eq!(read.cash_under(0, BUCKME_ACCOUNT), 5_000);
+    let pocket = (read.items.iter())
+        .find(|item| item.key == place.pocket)
+        .expect("the pocket");
+    assert_eq!((pocket.parent, pocket.slot), (Some(account), POCKET_SLOT));
+    // A second time, the cash is stated in place and nothing is added.
+    let items = read.items.len();
+    set_place_cash(block, 0, &place, 85_000).expect("states");
+    let read = Inventory::read(block).expect("reads");
+    assert_eq!(
+        (read.items.len(), read.cash_under(0, BUCKME_ACCOUNT)),
+        (items, 85_000)
+    );
+    // A record that lacks the container is refused.
+    assert!(set_place_cash(block, 1, &place, 1).is_err());
+}
+
 fn unlocks() -> Jsav {
     let text = format!(
         "{{\"{CODE_GROUP}\":{{\"$0x7f587594\":{{\"{UNLOCK_KEYS}\":{{\"$content\":\"int_array\",\
@@ -144,6 +179,10 @@ fn an_unlock_is_found_by_its_hash_and_only_its_state_is_written() {
         Ok(Some(i64::from(UNLOCKED)))
     );
     assert_eq!(unlock_state(block, 8), Ok(None));
+    assert_eq!(
+        super::unlocks(block),
+        Ok(vec![(7, 1), (BUCKME_FROZEN, 15), (9, 9)])
+    );
     set_unlock_state(block, BUCKME_FROZEN, LOCKED).expect("sets");
     assert_eq!(block.text, before.replace("[1, 15,9]", "[1, 9,9]"));
     assert!(
@@ -195,6 +234,16 @@ fn every_physique_level_goes_to_the_most_its_character_states() {
     };
     let mut story = story(PHYSIQUE_BLOCK, &text([1, 4, 2], [0, 0, 4]));
     let block = &mut story.code[0];
+    let read = physiques(block).expect("reads");
+    assert_eq!(read.len(), 2, "a member that is no physique is passed over");
+    assert_eq!(
+        (read[0].character.as_str(), read[0].levels, read[0].most),
+        ("$0x149f1b42", [1, 4, 2], 4)
+    );
+    set_physique_level(block, "$0x149f1b42", 0, 3).expect("sets");
+    assert_eq!(physiques(block).expect("reads")[0].levels, [3, 4, 2]);
+    assert!(set_physique_level(block, "$0x149f1b42", 3, 1).is_err());
+    set_physique_level(block, "$0x149f1b42", 0, 1).expect("sets");
     assert_eq!(max_physique(block), Ok(4));
     assert_eq!(block.text, text([4, 4, 4], [4, 4, 4]));
     assert_eq!(max_physique(block), Ok(0));
@@ -214,8 +263,7 @@ fn a_completion_is_stated_or_added_and_the_list_stays_ordered_by_content() {
     let mut save = story(COMPLETION_BLOCK, &text(&[entry(0x10, 0), entry(0x30, 1)]));
     let block = &mut save.code[0];
     assert_eq!(completions(block), Ok(vec![(0x10, 0), (0x30, 1)]));
-    set_completion(block, 0x20, 1).expect("adds");
-    set_completion(block, 0x10, 1).expect("states");
+    set_completions(block, &[0x20, 0x10], 1).expect("adds and states");
     assert_eq!(
         block.text,
         text(&[entry(0x10, 1), entry(0x20, 1), entry(0x30, 1)])
@@ -240,6 +288,7 @@ fn a_discovery_is_listed_once_with_its_level_in_its_category() {
     };
     let mut story = story(DISCOVERIES_BLOCK, &text("2693774446", "1"));
     let block = &mut story.code[0];
+    assert_eq!(discovery_categories(block), Ok(vec![(0, 1), (1, 1)]));
     assert_eq!(add_discovery(block, 1, 0xF000_0001, 1), Ok(true));
     assert_eq!(block.text, text("2693774446,4026531841", "1,1"));
     assert_eq!(add_discovery(block, 1, 0xF000_0001, 1), Ok(false));

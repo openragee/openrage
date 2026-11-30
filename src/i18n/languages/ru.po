@@ -16066,9 +16066,6 @@ msgstr "Игра сбрасывает всю статистику сохране
 msgid "An enciphered story save: set the GTA VI install folder in Settings, then open it again to edit it"
 msgstr "Зашифрованное сохранение сюжета: укажите папку установки GTA VI в настройках и откройте его снова, чтобы редактировать"
 
-msgid "Inventory record {record}: wallet {wallet} $, BuckMe account {account} $, BuckMe savings {savings} $"
-msgstr "Запись инвентаря {record}: кошелёк {wallet} $, счёт BuckMe {account} $, сбережения BuckMe {savings} $"
-
 msgid "Set every cash slot to its cap"
 msgstr "Установить каждый слот наличных на его предел"
 
@@ -16089,6 +16086,90 @@ msgstr "Поднять каждый уровень физической форм
 
 msgid "The save's file 1 is not restated: {e}"
 msgstr "Файл 1 сохранения не обновлён: {e}"
+
+msgid "Wallet"
+msgstr "Кошелёк"
+
+msgid "BuckMe account"
+msgstr "Счёт BuckMe"
+
+msgid "BuckMe savings"
+msgstr "Сбережения BuckMe"
+
+msgid "Inventory record {record}"
+msgstr "Запись инвентаря {record}"
+
+msgid "$, at most {cap}"
+msgstr "$, не более {cap}"
+
+msgid "$ in each of {items} items, at most {cap} each: {sum} $ in all"
+msgstr "$ в каждом из {items} предметов, не более {cap} в каждом: всего {sum} $"
+
+msgid "{on} of {count} unlocks are on"
+msgstr "Включено разблокировок: {on} из {count}"
+
+msgid "Filter by hash"
+msgstr "Фильтр по хешу"
+
+msgid "{unlock}, state {state}"
+msgstr "{unlock}, состояние {state}"
+
+msgid "Character {character}, flags"
+msgstr "Персонаж {character}, флаги"
+
+msgid "Premium card"
+msgstr "Премиум-карта"
+
+msgid "reasons held: {reasons}"
+msgstr "удерживаемые причины: {reasons}"
+
+msgid "{character}, three levels of at most {most}"
+msgstr "{character}, три уровня не выше {most}"
+
+msgid "Group {group}: {count} contents"
+msgstr "Группа {group}: содержимого {count}"
+
+msgid "Content hashes to count as completed, one a line or with spaces between"
+msgstr "Хеши содержимого, которое считать завершённым, по одному в строке или через пробел"
+
+msgid "in group"
+msgstr "в группе"
+
+msgid "Count as completed"
+msgstr "Считать завершённым"
+
+msgid "Category {category}: {count} names"
+msgstr "Категория {category}: имён {count}"
+
+msgid "List this name or 0x hash"
+msgstr "Добавить это имя или хеш 0x"
+
+msgid "Money"
+msgstr "Деньги"
+
+msgid "Unlocks"
+msgstr "Разблокировки"
+
+msgid "Characters"
+msgstr "Персонажи"
+
+msgid "Physique"
+msgstr "Физическая форма"
+
+msgid "Completed content"
+msgstr "Завершённое содержимое"
+
+msgid "Discoveries"
+msgstr "Открытия"
+
+msgid "Write as the slot of another save…"
+msgstr "Записывать в слот другого сохранения…"
+
+msgid "The save now writes as slot {slot}: save it as file 0 of a version folder of that slot"
+msgstr "Сохранение теперь записывается как слот {slot}: сохраните его как файл 0 папки версии этого слота"
+
+msgid "That file is no console story save this executable opens: {e}"
+msgstr "Этот файл не является консольным сохранением сюжета, которое открывает этот исполняемый файл: {e}"
 
 msgid "a packed story save"
 msgstr "упакованное сюжетное сохранение"

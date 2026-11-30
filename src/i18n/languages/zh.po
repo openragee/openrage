@@ -15935,9 +15935,6 @@ msgstr "统计数据块被编辑过的存档，游戏会重置其全部统计数
 msgid "An enciphered story save: set the GTA VI install folder in Settings, then open it again to edit it"
 msgstr "已加密的剧情存档：请在设置中指定 GTA VI 安装文件夹，然后重新打开以进行编辑"
 
-msgid "Inventory record {record}: wallet {wallet} $, BuckMe account {account} $, BuckMe savings {savings} $"
-msgstr "物品栏记录 {record}：钱包 {wallet} $，BuckMe 账户 {account} $，BuckMe 储蓄 {savings} $"
-
 msgid "Set every cash slot to its cap"
 msgstr "将每个现金槽位设为上限"
 
@@ -15958,6 +15955,90 @@ msgstr "将每项体格等级提升到上限"
 
 msgid "The save's file 1 is not restated: {e}"
 msgstr "存档的文件 1 未更新：{e}"
+
+msgid "Wallet"
+msgstr "钱包"
+
+msgid "BuckMe account"
+msgstr "BuckMe 账户"
+
+msgid "BuckMe savings"
+msgstr "BuckMe 储蓄"
+
+msgid "Inventory record {record}"
+msgstr "物品栏记录 {record}"
+
+msgid "$, at most {cap}"
+msgstr "$，最多 {cap}"
+
+msgid "$ in each of {items} items, at most {cap} each: {sum} $ in all"
+msgstr "$（{items} 个物品各自的数额，每个最多 {cap}）：共 {sum} $"
+
+msgid "{on} of {count} unlocks are on"
+msgstr "{count} 项解锁中有 {on} 项已开启"
+
+msgid "Filter by hash"
+msgstr "按哈希筛选"
+
+msgid "{unlock}, state {state}"
+msgstr "{unlock}，状态 {state}"
+
+msgid "Character {character}, flags"
+msgstr "角色 {character}，标志"
+
+msgid "Premium card"
+msgstr "高级卡"
+
+msgid "reasons held: {reasons}"
+msgstr "持有的原因：{reasons}"
+
+msgid "{character}, three levels of at most {most}"
+msgstr "{character}，三项等级，最高 {most}"
+
+msgid "Group {group}: {count} contents"
+msgstr "分组 {group}：{count} 项内容"
+
+msgid "Content hashes to count as completed, one a line or with spaces between"
+msgstr "要计为已完成的内容哈希，每行一个或用空格分隔"
+
+msgid "in group"
+msgstr "分组"
+
+msgid "Count as completed"
+msgstr "计为已完成"
+
+msgid "Category {category}: {count} names"
+msgstr "类别 {category}：{count} 个名称"
+
+msgid "List this name or 0x hash"
+msgstr "添加此名称或 0x 哈希"
+
+msgid "Money"
+msgstr "金钱"
+
+msgid "Unlocks"
+msgstr "解锁"
+
+msgid "Characters"
+msgstr "角色"
+
+msgid "Physique"
+msgstr "体格"
+
+msgid "Completed content"
+msgstr "已完成内容"
+
+msgid "Discoveries"
+msgstr "发现"
+
+msgid "Write as the slot of another save…"
+msgstr "以另一个存档的槽位写入…"
+
+msgid "The save now writes as slot {slot}: save it as file 0 of a version folder of that slot"
+msgstr "存档现在将写为槽位 {slot}：请把它保存为该槽位某个版本文件夹中的文件 0"
+
+msgid "That file is no console story save this executable opens: {e}"
+msgstr "该文件不是此可执行文件能打开的主机版剧情存档：{e}"
 
 msgid "a packed story save"
 msgstr "打包的剧情存档"

@@ -878,20 +878,12 @@ fn cast_at(pixel: vec2<u32>) -> Cast {
     let at = (vec2<f32>(pixel) + 0.5) / size * 2.0 - 1.0;
     let clip = vec2<f32>(at.x, -at.y);
     let far = textureLoad(depth, texel, 0);
-    var place: vec3<f32>;
-    var n: vec3<f32>;
     if far <= 0.0 {
-        let ground = ground_at(clip);
-        if light.laid.w <= 0.0 || !ground.met {
-            return no_ray(1.0);
-        }
-        place = ground.surface.at;
-        n = ground.surface.n;
-    } else {
-        let world = light.unproject * vec4<f32>(clip, far, 1.0);
-        place = world.xyz / world.w;
-        n = normal_of(textureLoad(normal, texel, 0));
+        return no_ray(1.0);
     }
+    let world = light.unproject * vec4<f32>(clip, far, 1.0);
+    let place = world.xyz / world.w;
+    let n = normal_of(textureLoad(normal, texel, 0));
     let towards = normalize(light.towards.xyz);
     if dot(n, towards) <= 0.0 {
         return no_ray(0.0);

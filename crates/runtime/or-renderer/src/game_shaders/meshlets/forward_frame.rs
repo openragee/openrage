@@ -303,24 +303,6 @@ impl ViewLighting {
     }
 }
 
-/// The environment fit's table as a texture: each texel the fit at its middle, so that a lookup
-/// filtered between texels gives the fit where it is sampled.
-fn fit_texels() -> &'static [u8] {
-    static TEXELS: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
-    TEXELS.get_or_init(|| {
-        let side = super::env_fit::SIDE;
-        let middle = |place: usize| (place as f32 + 0.5) / side as f32;
-        (0..side * side)
-            .flat_map(|i| {
-                let [grazing, whole, matte] =
-                    super::env_fit::fit_at(middle(i % side), middle(i / side));
-                [grazing, whole, matte, 1.0]
-            })
-            .flat_map(|value| or_io::half::f32_to_half(value).to_le_bytes())
-            .collect()
-    })
-}
-
 /// The way a place `(u, v)` of a probe's tile, each from -1 to 1, stands for, as the lit program
 /// lays a tile out: equal areas of the sphere, the upper half inside the diamond `|u| + |v| <= 1`,
 /// the sign of x by u's and of y by v's. A place past an edge is folded back across it, as a
@@ -530,26 +512,32 @@ impl FrameHeld {
         record(device, &mut self.views, size, VIEW_BYTES)
     }
 
-    /// The environment fit's table.
+    /// The environment fit's table: noughts until a scene's lighting passes hand it the one the
+    /// game's own program baked ([`super::frame_light`]).
     fn fit(&mut self, device: &wgpu::Device) -> wgpu::TextureView {
-        let side = super::env_fit::SIDE as u32;
+        let (width, height) = super::frame_light::FIT;
         let texture = self.fit.get_or_insert_with(|| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("meshlet-environment-fit"),
                 size: wgpu::Extent3d {
-                    width: side,
-                    height: side,
+                    width,
+                    height,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba16Float,
+                format: super::frame_light::FIT_FORMAT,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
             })
         });
         texture.create_view(&wgpu::TextureViewDescriptor::default())
+    }
+
+    /// The texture of [`Self::fit`], where a surface reads it.
+    pub(super) fn fit_texture(&self) -> Option<&wgpu::Texture> {
+        self.fit.as_ref()
     }
 
     /// The probes' light, one tile and its border.
@@ -629,28 +617,6 @@ impl FrameHeld {
                 writes += 1;
                 bytes += record.len() as u64;
             }
-        }
-        // ponytail: the table is the same every frame and is written again with the light, 2 KiB;
-        // write it once when it is made if a frame's writes are counted that finely.
-        if let Some(texture) = &self.fit {
-            let side = super::env_fit::SIDE as u32;
-            let texels = fit_texels();
-            queue.write_texture(
-                texture.as_image_copy(),
-                texels,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(8 * side),
-                    rows_per_image: Some(side),
-                },
-                wgpu::Extent3d {
-                    width: side,
-                    height: side,
-                    depth_or_array_layers: 1,
-                },
-            );
-            writes += 1;
-            bytes += texels.len() as u64;
         }
         if let Some(texture) = &self.probe {
             let texels: Vec<[f32; 4]> = (probe_light(sky).iter())
@@ -800,7 +766,7 @@ mod tests {
         // Whether the frame's records are written (the scene writes them with its light), and
         // whether the forward surfaces are drawn again over the frame lit anew.
         let mut take = |lighting: &Lighting| {
-            let writes = kept.take([0; 64], None, &light_bytes(lighting, false, 0));
+            let writes = kept.take([0; 64], None, &light_bytes(lighting, false));
             (writes.light, redraws(kept.draws()))
         };
         let (first, moved) = (lit(Vec3::Z), lit(Vec3::new(0.6, 0.0, 0.8)));
@@ -985,26 +951,12 @@ mod tests {
         };
         let mut kept = Kept::default();
         let mut take = |lighting: &Lighting| {
-            let light = light_bytes(lighting, false, 0);
+            let light = light_bytes(lighting, false);
             kept.take([0; 64], None, &light).light
         };
         assert!(take(&lit(Vec3::Z)), "the first frame");
         assert!(!take(&lit(Vec3::Z)), "at rest");
         assert!(take(&lit(Vec3::new(4.0, 0.0, 1.0))), "the camera moved");
-    }
-
-    #[test]
-    fn the_environment_fit_s_texels_hold_the_fit_at_their_middles() {
-        let texels = fit_texels();
-        let side = super::super::env_fit::SIDE;
-        assert_eq!(texels.len(), side * side * 8);
-        let half =
-            |at: usize| or_io::half::half_to_f32(u16::from_le_bytes([texels[at], texels[at + 1]]));
-        let middle = 0.5 / side as f32;
-        let [grazing, whole, matte] = super::super::env_fit::fit_at(middle, middle);
-        for (channel, wanted) in [grazing, whole, matte].into_iter().enumerate() {
-            assert!((half(2 * channel) - wanted).abs() < 2e-3, "{channel}");
-        }
     }
 
     /// What the lit program takes of the slices along `d`, in the order and with the constants

@@ -148,8 +148,8 @@ mod tests {
         let source = format!("{RESOLVE}{AROUND}");
         let module = naga::front::wgsl::parse_str(&source).map_err(|e| e.emit_to_string(&source));
         assert!(module.is_ok(), "{}", module.err().unwrap_or_default());
-        // Only the incoming light: no fit, no reflectance and no occlusion of the port's.
-        for weighing in ["fit_at", "open_around", "f0", "shade("] {
+        // Only the incoming light: what a surface makes of it is the lighting program's.
+        for weighing in ["f0", "fit", "reflectance"] {
             assert!(!AROUND.contains(weighing), "{weighing}");
         }
     }

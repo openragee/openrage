@@ -1,7 +1,6 @@
 //! The frame lit by the game's own lighting programs: its full-screen vertex program and, for
 //! each kind of material that has one, the program that lights that kind's pixels from the
-//! deferred targets, translated, drawn into the lit frame before the editor's lighting, which
-//! then leaves those pixels alone.
+//! deferred targets, translated, drawn into the lit frame.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -20,18 +19,6 @@ use crate::game_shaders::pipeline::{entry_of, position_w_as_direct3d};
 /// The kinds of material that have a lighting program of their own here, the standard one
 /// first: a pixel of any other kind is the standard program's.
 pub const LIT_KINDS: [u32; 5] = [0, 1, 4, 5, 29];
-
-/// The WGSL of `game_lights`, which tells the editor's lighting whether the game's own program
-/// lights a pixel of a kind: the bit of the light's `towards.w` at the kind's place among
-/// [`LIT_KINDS`], the standard program's for a kind with none.
-pub(super) fn game_lights_wgsl() -> String {
-    let own: String = (LIT_KINDS.iter().enumerate().skip(1))
-        .map(|(slot, kind)| format!("    if kind == {kind}u {{ slot = {slot}u; }}\n"))
-        .collect();
-    format!(
-        "fn game_lights(kind: u32) -> bool {{\n    var slot = 0u;\n{own}    return ((u32(light.towards.w) >> slot) & 1u) != 0u;\n}}\n"
-    )
-}
 
 /// The two stages of one kind's lighting pass as the binder linked and guarded them, the vertex
 /// stage's bindings in group 0 and the pixel stage's in group 1, with what fills each binding.
@@ -93,8 +80,8 @@ fn checked<T>(device: &wgpu::Device, build: &dyn Fn() -> Result<T, String>) -> R
 const FALLOFF: (u32, u32) = (127, 128);
 const FALLOFF_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 /// The environment fit's texels a side, and its format.
-const FIT: (u32, u32) = (256, 256);
-const FIT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+pub(super) const FIT: (u32, u32) = (256, 256);
+pub(super) const FIT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// A table: the two `stages` of its pass drawn once over a target of `size` texels of `format`.
 fn baked(
@@ -436,6 +423,8 @@ pub(super) struct Lit {
     view_record: wgpu::Buffer,
     /// The light from all around, written before the passes read it.
     around: Around,
+    /// The environment fit the game's program baked, which the forward surfaces read a copy of.
+    fit: Option<wgpu::TextureView>,
     size: (u32, u32),
 }
 
@@ -547,16 +536,9 @@ impl Lit {
             made,
             view_record,
             around,
+            fit: tables.fit.clone(),
             size,
         })
-    }
-
-    /// The kinds whose pixels the passes light, a bit for each at its place among
-    /// [`LIT_KINDS`]: what the editor's lighting is told to leave.
-    pub(super) fn slots(&self) -> u32 {
-        (self.passes.iter())
-            .filter_map(|(pass, _)| LIT_KINDS.iter().position(|kind| *kind == pass.kind))
-            .fold(0, |slots, slot| slots | 1 << slot)
     }
 
     /// Write what `lighting` lights by into what the passes read of it.
@@ -581,8 +563,8 @@ fn kinds_of(texels: &[u8]) -> [u32; 32] {
 
 impl MeshletScene {
     /// Light the pixels of the kinds `passes` are of by them, the game's own lighting programs,
-    /// reading `tables`; with none, by the editor's lighting again. `Err` says why a pass does
-    /// not bind to the scene.
+    /// reading `tables`; with none, nothing lights the scene and a caller draws it another way.
+    /// `Err` says why a pass does not bind to the scene.
     pub fn light_with(
         &self,
         device: &wgpu::Device,
@@ -654,6 +636,11 @@ impl MeshletScene {
     /// Write the light from all around the game's lighting reads, where it lights the scene.
     pub(super) fn record_around(&self, encoder: &mut wgpu::CommandEncoder) {
         if let Some(lit) = self.frame_light.borrow().as_ref() {
+            // ponytail: copied each time the frame is lit again, 512 KiB; once a scene if it shows.
+            if let (Some(baked), Some(held)) = (&lit.fit, self.made.frame.fit_texture()) {
+                let (from, to) = (baked.texture().as_image_copy(), held.as_image_copy());
+                encoder.copy_texture_to_texture(from, to, held.size());
+            }
             lit.around.record(encoder, &self.resolve_group);
             self.count_full_screen(1, 1);
         }
@@ -675,32 +662,11 @@ impl MeshletScene {
         }
         binds
     }
-
-    /// The bits of [`Lit::slots`], nought where the editor lights every pixel.
-    pub(super) fn game_lit_slots(&self) -> u32 {
-        self.frame_light.borrow().as_ref().map_or(0, Lit::slots)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_editor_s_lighting_is_told_each_kind_s_bit_and_the_standard_one_for_the_rest() {
-        let text = game_lights_wgsl();
-        for (slot, kind) in LIT_KINDS.iter().enumerate().skip(1) {
-            assert!(
-                text.contains(&format!("if kind == {kind}u {{ slot = {slot}u; }}")),
-                "{text}"
-            );
-        }
-        assert_eq!(LIT_KINDS[0], 0, "the standard program's bit is the first");
-        // It parses beside the light it reads.
-        let source =
-            format!("struct Light {{ towards: vec4<f32> }}\nvar<private> light: Light;\n{text}");
-        assert!(naga::front::wgsl::parse_str(&source).is_ok(), "{source}");
-    }
 
     #[test]
     fn the_kinds_a_target_holds_are_counted_by_the_low_bits_of_its_fourth_channel() {

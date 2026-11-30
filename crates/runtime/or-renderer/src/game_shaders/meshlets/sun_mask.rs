@@ -14,10 +14,6 @@ const ROOTS: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 const WORDS: wgpu::TextureFormat = wgpu::TextureFormat::R32Uint;
 /// The pixels a side of a tile.
 pub(super) const TILE: u32 = 16;
-/// The bit of a tile's word that asks for the share of the tile's pixels to be rebuilt: the
-/// program that lights the frame holds it, and no writer of the editor's sets it so far.
-#[cfg(test)]
-pub(super) const REBUILD: u32 = 1 << 14;
 
 /// The mask of a frame, and what its first writer reads to fill it.
 pub(super) struct SunMask {
@@ -26,9 +22,6 @@ pub(super) struct SunMask {
     /// A word a tile: no writer of the editor's sets a bit of it so far.
     pub(super) tiles: wgpu::TextureView,
     group: wgpu::BindGroup,
-    /// Whether the mask is left as a test stated it, the shadow map writing nothing.
-    #[cfg(test)]
-    pub(super) stated: bool,
 }
 
 /// What the first writer reads: the normals and the depth the targets hold, the frame's light
@@ -145,22 +138,12 @@ impl SunMask {
             roots,
             tiles,
             group,
-            #[cfg(test)]
-            stated: false,
         })
     }
 
-    /// Fill the mask by `writer`, once the targets and the shadow's tile hold the frame; whether
-    /// a pass was drawn for it.
-    pub(super) fn record(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        writer: &wgpu::RenderPipeline,
-    ) -> bool {
-        #[cfg(test)]
-        if self.stated {
-            return false;
-        }
+    /// Fill the mask by `writer`, once the targets and the shadow's tile hold the frame, in a pass
+    /// of its own.
+    pub(super) fn record(&self, encoder: &mut wgpu::CommandEncoder, writer: &wgpu::RenderPipeline) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("meshlet-mask"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -180,18 +163,5 @@ impl SunMask {
         pass.set_pipeline(writer);
         pass.set_bind_group(0, &self.group, &[]);
         pass.draw(0..3, 0..1);
-        true
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_program_that_lights_the_frame_reads_the_tiles_as_the_mask_lays_them() {
-        let program = super::super::RESOLVE;
-        assert!(program.contains(&format!("const TILE: i32 = {TILE};")));
-        assert!(program.contains(&format!("const REBUILD: u32 = {REBUILD:#x}u;")));
     }
 }

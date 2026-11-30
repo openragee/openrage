@@ -54,7 +54,7 @@ const SITES: [(&str, Draws, [usize; 3]); 23] = [
     (
         "game_shaders/meshlets/frame_light.rs",
         Draws::Apart,
-        [1, 0, 0],
+        [1, 0, 1],
     ),
     ("game_shaders/meshlets/sun_mask.rs", Draws::Model, [1, 0, 0]),
     ("game_shaders/shadow.rs", Draws::Frame, [2, 0, 0]),

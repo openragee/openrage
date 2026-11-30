@@ -111,13 +111,13 @@ fn a_frame_of_two_surfaces_is_counted_pass_by_pass_and_its_three_stages_are_mark
         // The shadow's tile, the targets, the mask, the light from all around, the lit frame,
         // the meter, the forward surfaces and what they let through.
         passes: 8,
-        // Each surface into the tile and into the targets, then seven full-screen draws: the
-        // mask, the light from all around, the lighting pass and the raw views of one group
+        // Each surface into the tile and into the targets, then six full-screen draws: the
+        // mask, the light from all around and the lighting pass of one group
         // each, the meter of two, and the frame shown, by what is let through of four and by
         // the lit frame of three.
-        draws: 2 * s + 7,
+        draws: 2 * s + 6,
         surface_draws: 2 * s,
-        binds: 2 * g * s + 13,
+        binds: 2 * g * s + 12,
         // The view matrix into each buffer that holds one, the ground, the shadow's two
         // matrices, the light.
         writes: v + 3,
@@ -133,9 +133,9 @@ fn a_frame_of_two_surfaces_is_counted_pass_by_pass_and_its_three_stages_are_mark
     let calls = frame((&device, &queue), &mut renderer, &camera, leaning());
     let uncast = MeshletCalls {
         passes: 7,
-        draws: s + 7,
+        draws: s + 6,
         surface_draws: s,
-        binds: g * s + 13,
+        binds: g * s + 12,
         writes: v + 2,
         written: u64::from(64 * v + 96) + LIGHT_BYTES as u64,
         copies: 0,

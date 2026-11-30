@@ -1,6 +1,6 @@
 //! A GTA VI model's shading pass: its mesh program, lowered to a vertex stage, reads the model's
-//! own data blocks, its pixel program writes the targets the game's deferred pass writes, and a
-//! last draw lights them onto the frame.
+//! own data blocks, its pixel program writes the targets the game's deferred pass writes, and the
+//! game's own lighting programs light them into a frame that is toned onto the viewport's.
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
@@ -1226,7 +1226,6 @@ fn resolve_group(
     targets: &[Option<wgpu::TextureView>],
     depth: &wgpu::TextureView,
     light: &wgpu::Buffer,
-    mask: &SunMask,
 ) -> Result<wgpu::BindGroup, String> {
     let [Some(colour), Some(normal), Some(specular), Some(ambient), rest @ ..] = targets else {
         return Err(
@@ -1270,14 +1269,6 @@ fn resolve_group(
             wgpu::BindGroupEntry {
                 binding: 5,
                 resource: view(ambient),
-            },
-            wgpu::BindGroupEntry {
-                binding: 7,
-                resource: view(&mask.roots),
-            },
-            wgpu::BindGroupEntry {
-                binding: 8,
-                resource: view(&mask.tiles),
             },
             wgpu::BindGroupEntry {
                 binding: 9,
@@ -1357,7 +1348,7 @@ impl Default for Sky {
 }
 
 /// The bytes of what the resolve reads of a frame's light.
-const LIGHT_BYTES: usize = 912 + 16 * env_fit::SIDE * env_fit::SIDE;
+const LIGHT_BYTES: usize = 912;
 /// The format of the texel the surfaces are metered into: the stops the frame is exposed by.
 const METERED: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
@@ -1371,16 +1362,14 @@ pub struct Lighting {
     pub camera: Vec3,
 }
 
-/// The bytes the resolve reads of `lighting`: with `casts`, a shadow is cast; `game` holds a bit
-/// for each kind of material the game's own program lights ([`frame_light::Lit::slots`]).
-fn light_bytes(lighting: &Lighting, casts: bool, game: u32) -> [u8; LIGHT_BYTES] {
+/// The bytes the resolve reads of `lighting`: with `casts`, a shadow is cast.
+fn light_bytes(lighting: &Lighting, casts: bool) -> [u8; LIGHT_BYTES] {
     let sky = &lighting.sky;
     let towards = sky.towards.try_normalize().unwrap_or(Vec3::Z);
     let mut words = [0f32; LIGHT_BYTES / 4];
-    let game = game as f32;
-    words[..4].copy_from_slice(&[towards.x, towards.y, towards.z, game]);
+    words[..3].copy_from_slice(&towards.to_array());
     words[4..8].copy_from_slice(&[sky.sun.x, sky.sun.y, sky.sun.z, sky.exposure]);
-    words[8..12].copy_from_slice(&[sky.sky.x, sky.sky.y, sky.sky.z, sky.scene.hidden]);
+    words[8..11].copy_from_slice(&sky.sky.to_array());
     words[12..16].copy_from_slice(&[sky.ground.x, sky.ground.y, sky.ground.z, sky.scene.studio]);
     let camera = lighting.camera;
     words[16..20].copy_from_slice(&[camera.x, camera.y, camera.z, aids().target]);
@@ -1394,10 +1383,6 @@ fn light_bytes(lighting: &Lighting, casts: bool, game: u32) -> [u8; LIGHT_BYTES]
     // and keeps the plane to tell the ground's pixels from the model's where it meters.
     words[92 + 7] = 0.0;
     words[212..228].copy_from_slice(&lighting.view_proj.to_cols_array());
-    let (fits, _) = words[228..].as_chunks_mut::<4>();
-    for (held, fit) in fits.iter_mut().zip(env_fit::table()) {
-        held[..3].copy_from_slice(fit);
-    }
     bytemuck::cast(words)
 }
 
@@ -1517,8 +1502,6 @@ impl MeshletScene {
                 texture(2, wgpu::TextureSampleType::Depth),
                 texture(4, unfiltered),
                 texture(5, unfiltered),
-                texture(7, unfiltered),
-                texture(8, wgpu::TextureSampleType::Uint),
                 texture(9, unfiltered),
                 wgpu::BindGroupLayoutEntry {
                     binding: 3,
@@ -1573,8 +1556,7 @@ impl MeshletScene {
             &light,
             &shadow_map,
         )?;
-        let resolve_group =
-            resolve_group(device, &resolve_layout, &targets, &depth, &light, &mask)?;
+        let resolve_group = resolve_group(device, &resolve_layout, &targets, &depth, &light)?;
         let over = forward::Over::new(
             device,
             queue,
@@ -1671,7 +1653,7 @@ impl MeshletScene {
             return;
         };
         let lit_by = &self.resolve_layout;
-        if let Ok(group) = resolve_group(device, lit_by, &targets, &depth, &self.light, &mask) {
+        if let Ok(group) = resolve_group(device, lit_by, &targets, &depth, &self.light) {
             self.resolve_group = group;
             self.targets = targets;
             self.depth = depth;
@@ -1800,8 +1782,7 @@ impl MeshletScene {
         // Compared as bytes: a nought of the other sign is another matrix to a program.
         let bytes = |matrix: Mat4| -> [u8; 64] { bytemuck::cast(matrix.to_cols_array()) };
         let (view, tile) = (bytes(lighting.view_proj), cast.map(bytes));
-        let game = self.game_lit_slots();
-        let light = light_bytes(lighting, cast.is_some(), game);
+        let light = light_bytes(lighting, cast.is_some());
         let writes = self.kept.borrow_mut().take(view, tile, &light);
         if writes.view {
             for (buffer, at) in self.draws.iter().flat_map(|draw| &draw.views) {
@@ -1942,7 +1923,8 @@ impl MeshletScene {
 
     /// Fill the mask from the tile and the targets.
     fn record_lit(&self, encoder: &mut wgpu::CommandEncoder) {
-        if !self.traced_writes() && self.mask.record(encoder, &self.mask_writer) {
+        if !self.traced_writes() {
+            self.mask.record(encoder, &self.mask_writer);
             self.count_full_screen(1, 1);
         }
     }
@@ -1953,7 +1935,6 @@ impl MeshletScene {
     }
 }
 
-mod env_fit;
 mod forward;
 mod forward_frame;
 mod frame_around;
@@ -1990,5 +1971,3 @@ mod scene_tests;
 mod tests;
 #[cfg(test)]
 mod traced_tests;
-#[cfg(test)]
-mod translucency_tests;

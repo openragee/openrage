@@ -188,15 +188,12 @@ fn farthest_first(centres: &[Vec3], camera: Vec3) -> Vec<usize> {
     order
 }
 
-/// The lit frame, the program that lights the targets into it and shows it, and the program that
-/// tones it onto the frame.
+/// The lit frame, which the game's lighting programs light the targets into: the program that
+/// shows a target raw in its place, and the one that tones it onto the frame.
 const LIT_FRAME: &str = r#"
 // The frame lit in the light's own units, which the forward surfaces are laid over: the light,
-// and one where the model or the ground laid under it is shown.
+// and one where a surface is shown.
 @group(2) @binding(0) var lit_frame: texture_2d<f32>;
-
-// The most a texel of the lit frame holds: a half float holds no more.
-const HELD: vec3<f32> = vec3<f32>(65000.0);
 
 // What target `shown` holds at `texel`, raw.
 fn raw_at(texel: vec2<i32>, shown: u32) -> vec3<f32> {
@@ -212,55 +209,38 @@ fn raw_at(texel: vec2<i32>, shown: u32) -> vec3<f32> {
     return vec3<f32>(albedo.a, packed_normal.a, terms.a);
 }
 
-// The light `lit` would show, before its exposure and tone.
-@fragment fn lit_light(corner: Corner) -> @location(0) vec4<f32> {
+// The target the developer asked to see raw, over what the lighting programs wrote of each
+// surface.
+@fragment fn raw_shown(corner: Corner) -> @location(0) vec4<f32> {
     let texel = vec2<i32>(corner.at.xy);
-    let far = textureLoad(depth, texel, 0);
     let shown = u32(light.camera.w);
-    if far <= 0.0 {
-        let ground = ground_at(corner.clip);
-        if light.laid.w <= 0.0 || !ground.met || shown != 0u {
-            discard;
-        }
-        return vec4<f32>(min(shade(ground.surface, vec2<f32>(texel)), HELD), 1.0);
-    }
-    if shown != 0u {
-        return vec4<f32>(raw_at(texel, shown), 1.0);
-    }
-    // Lit already by the game's own program for its kind, which is drawn before this one.
-    if game_lights(kind_of(textureLoad(colour, texel, 0).a)) {
+    if shown == 0u || textureLoad(depth, texel, 0) <= 0.0 {
         discard;
     }
-    return vec4<f32>(min(lit_at(texel, corner.clip, far), HELD), 1.0);
+    return vec4<f32>(raw_at(texel, shown), 1.0);
 }
 
-// Whether no surface of the model and no ground lies under `corner`, as `lit_light` tells it:
-// the lit frame holds there only what the forward surfaces laid on, whose alpha a lit one's blend
-// leaves as its own.
+// Whether no surface, of the model or of the ground laid under it, lies under `corner`: the lit
+// frame holds there only what the forward surfaces laid on, whose alpha a lit one's blend leaves
+// as its own.
 fn behind_all(corner: Corner) -> bool {
-    if textureLoad(depth, vec2<i32>(corner.at.xy), 0) > 0.0 {
-        return false;
-    }
-    return light.laid.w <= 0.0 || !ground_at(corner.clip).met;
+    return textureLoad(depth, vec2<i32>(corner.at.xy), 0) <= 0.0;
 }
 
 // The lit frame, the forward surfaces laid over it, exposed, toned and encoded, with the depth
-// `lit` writes.
+// the targets were drawn with.
 @fragment fn shown_frame(corner: Corner) -> Lit {
     let texel = vec2<i32>(corner.at.xy);
     let held = textureLoad(lit_frame, texel, 0);
     if behind_all(corner) {
-        // No surface of the model and no ground lies here: what a forward surface laid over
-        // nothing is added to the viewport's own frame, its alpha nought, at the farthest.
+        // No surface lies here: what a forward surface laid over nothing is added to the
+        // viewport's own frame, its alpha nought, at the farthest.
         if max(held.r, max(held.g, held.b)) <= 0.0 || u32(light.camera.w) != 0u {
             discard;
         }
         return Lit(vec4<f32>(shown_of(held.rgb), 0.0), 0.0);
     }
-    var far = textureLoad(depth, texel, 0);
-    if far <= 0.0 {
-        far = ground_at(corner.clip).far;
-    }
+    let far = textureLoad(depth, texel, 0);
     if u32(light.camera.w) != 0u {
         return Lit(vec4<f32>(held.rgb, 1.0), far);
     }
@@ -270,8 +250,8 @@ fn behind_all(corner: Corner) -> bool {
 // What the forward surfaces let through of what lies behind them: a product, from one.
 @group(3) @binding(0) var let_through: texture_2d<f32>;
 
-// Where no surface of the model and no ground lies, what the forward surfaces let through of the
-// viewport's own frame, which the frame is multiplied by before their light is added.
+// Where no surface lies, what the forward surfaces let through of the viewport's own frame,
+// which the frame is multiplied by before their light is added.
 @fragment fn through_frame(corner: Corner) -> @location(0) vec4<f32> {
     if !behind_all(corner) || u32(light.camera.w) != 0u {
         discard;
@@ -295,8 +275,8 @@ pub(super) struct Over {
     /// What the surfaces let through of the frame behind them, and its group.
     through: wgpu::TextureView,
     through_group: wgpu::BindGroup,
-    /// Lights the targets into the lit frame.
-    lights: wgpu::RenderPipeline,
+    /// Shows a target raw in the lit frame, where a developer asks for one.
+    raws: wgpu::RenderPipeline,
     /// Meters the lit frame into the stops the frame is exposed by.
     meters: wgpu::RenderPipeline,
     /// Tones the lit frame onto the frame.
@@ -350,9 +330,8 @@ impl Over {
         surfaces: &[(usize, &MeshletSurface, Arc<Built>)],
         made: &mut Made,
     ) -> Result<Self, String> {
-        let told = super::frame_light::game_lights_wgsl();
         let source = format!(
-            "{}{told}{LIT_FRAME}{}",
+            "{}{LIT_FRAME}{}",
             super::resolve::RESOLVE,
             super::resolve::METER
         );
@@ -405,11 +384,11 @@ impl Over {
                 cache: None,
             })
         };
-        // Drawn in the pass of the forward surfaces, whose depth target is read and not written.
-        let lights = pipeline(
-            "meshlet-lit-light",
+        // Drawn in the lit frame's pass, whose depth target is read and not written.
+        let raws = pipeline(
+            "meshlet-lit-raw",
             &[Some(layouts.resolve)],
-            "lit_light",
+            "raw_shown",
             LIT.into(),
             Some(wgpu::DepthStencilState {
                 format: DEPTH,
@@ -491,7 +470,7 @@ impl Over {
             lit_group,
             through,
             through_group,
-            lights,
+            raws,
             meters,
             shows,
             lets_through,
@@ -589,16 +568,19 @@ impl Over {
         scene.record_around(encoder);
         let cleared = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
         let mut pass = self.lit_pass(scene, encoder, cleared);
-        // The game's own lighting first: the editor's then leaves the pixels it lit.
-        let lit_binds = 1 + scene.record_frame_light(&mut pass);
-        pass.set_pipeline(&self.lights);
-        pass.set_bind_group(0, &scene.resolve_group, &[]);
-        pass.draw(0..3, 0..1);
+        let lit_binds = scene.record_frame_light(&mut pass);
+        // A target a developer asked to see raw, over what was lit.
+        let raw = super::aids().target != 0.0;
+        if raw {
+            pass.set_pipeline(&self.raws);
+            pass.set_bind_group(0, &scene.resolve_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
         drop(pass);
         scene.count(|calls| {
             calls.passes += 1;
-            calls.draws += 1;
-            calls.binds += lit_binds;
+            calls.draws += u32::from(raw);
+            calls.binds += lit_binds + u32::from(raw);
         });
         // What the lit surfaces meter to, before a forward surface is laid over them.
         let mut meter = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

@@ -361,7 +361,7 @@ fn a_stage_s_bindings_are_read_with_their_group_and_a_light_of_no_length_points_
             },
             camera: Vec3::ONE,
         };
-        light_bytes(&lighting, false, 0)
+        light_bytes(&lighting, false)
     };
     assert_eq!(lit(Vec3::ZERO), lit(Vec3::Z));
 }

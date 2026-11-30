@@ -9774,10 +9774,10 @@ Documents written by hand hold it, in `crates/io/or-io/src/gta5/data/water/tests
 save to the bytes they came as (`every_water_file_is_typed_whole_and_saves_to_its_fixed_point`,
 2026-11-25; [their quads](../reference/Crate_Reference.md#io-crates)), once an item that states
 no corner read as a quad at zero, as a stripped level's does
-(`an_item_that_states_no_corner_is_a_quad_at_zero_and_saves_as_it_came`). For a GTA VI install the
-world has the install's day, the sun's shadow in cascades
-(`crates/runtime/or-renderer/src/world/shadow.rs`), the game's lighting passes, lamps, a sky and
-water ([the day](../features/GTA_VI_World_Viewer.md#the-day)). For GTA V the Shaded viewport lights
+(`an_item_that_states_no_corner_is_a_quad_at_zero_and_saves_as_it_came`). A world of either
+title is drawn in the plain modes, with no day, shadow, lamp, sky or water
+([the modes](../features/GTA_VI_World_Viewer.md#the-modes)), and the cascade fit of
+`crates/runtime/or-renderer/src/world/shadow.rs` stands uncalled. For GTA V the Shaded viewport lights
 one model from the install's timecycle
 ([Viewport_Shading_Modes.md](../features/Viewport_Shading_Modes.md)). Left: the water drawn, the
 feed of GTA V's timecycle and weather into the world's lighting, the shadow cascades and the sky,
@@ -10895,22 +10895,22 @@ for the asks it holds, a material's fallback surface by its sampler names, and t
 GTA V install, read only
 ([brief](Unified_World_Plan.md#the-gta-v-world-drawn-in-the-fallback-pass-r71e)).
 
-**Where it stands.** The World screen draws a GTA V install, read only, in the plain pass
-([GTA_V_World_Viewer.md](../features/GTA_V_World_Viewer.md)). A noon frame reads as day, the
-level's water is drawn flat, one copy of a map streams and a time archetype draws in its hours;
+**Where it stands.** The World screen draws a GTA V install, read only, in the plain modes
+([GTA_V_World_Viewer.md](../features/GTA_V_World_Viewer.md)). One copy of a map streams and a
+time archetype draws in its hours;
 tests and figures are under
 [the world session](../reference/Crate_Reference.md#the-world-session) and
 [what streams of a GTA V mount](../reference/Crate_Reference.md#what-streams-of-a-gta-v-mount).
 
-From 2026-11-29 the frame followed the hour by a look of OpenRage's own: a gradient sky with a
-sun disc, far lights as points, emissive surfaces drawn unlit and a floor of ambient light by
-night. R74a deleted that look, and the frame draws in Material under the viewport's light. A grass list is a node of the forest and lays its
+The frame does not follow the hour: it is drawn in the plain mode chosen for the world, Material
+at first, under the viewport's own lights and background, with no sky, sun, far light or glow
+([R74a](#r74a-the-rule-held-by-a-ledger-and-the-hand-written-world-shading-deleted)). A grass list is a node of the forest and lays its
 instances at the place, colour and scale its file states
 (`a_grass_list_is_a_box_drawn_within_its_distance_and_lays_each_instance_it_states`); the lists of
 an install are held to the members read by
 `every_grass_list_of_an_install_reads_by_the_members_the_adapter_names`.
 
-Since the same day a model its file masks out of what a camera sees, a tree's shadow stand-in,
+A model its file masks out of what a camera sees, a tree's shadow stand-in,
 is left out (`a_model_its_file_masks_out_of_what_a_camera_sees_is_no_mesh_of_the_level`).
 A world opened again keeps its camera, one kept file is built by one session
 (`a_second_build_of_a_kept_file_waits_for_the_first_and_a_cancelled_one_never_holds_it`), and why
@@ -10918,7 +10918,7 @@ a world did not open is a sentence of the core's in the language in use
 (`why_a_world_did_not_open_is_said_in_the_language_in_use_with_what_its_reader_named`).
 
 Left: every program of the game, with its clouds, stars, moon, shadows and lamps that light a
-surface; water with depth and reflection, or the sky's colour toward the horizon; prop lists; the maps a new game's script asks for;
+surface; its sky and its water; prop lists; the maps a new game's script asks for;
 occluders; a pack's own water; a synthetic world drawn level by level, the instances held to
 R71d's capture, and the contract's freeze.
 
@@ -10943,7 +10943,7 @@ world drawn through Legacy's programs, fed its day from the install's timecycle
 ([brief](Unified_World_Plan.md#the-render-profile-and-the-programs-of-gta-v-legacy-r71f)).
 
 **Where it stands.** Not started. The frame is `render_deferred` in
-`crates/runtime/or-renderer/src/viewport/game_frame.rs`, whose 29 recorded calls a test lists in
+`crates/runtime/or-renderer/src/viewport/game_frame.rs`, whose recorded calls a test lists in
 order for a declared list to be held to
 (`crates/runtime/or-renderer/tests/the_frame_as_targets_and_passes.rs`); the pack is one folder for
 the machine, a pass of its manifest carries no render state, and the game's instanced variants bind
@@ -10989,15 +10989,15 @@ write its targets with, or the whole frame in the fallback where the two cannot 
 lighting by its own programs where the measures allow
 ([brief](Unified_World_Plan.md#the-programs-of-gta-vi-over-a-world-r71h)).
 
-**Where it stands.** Not started. The GTA VI world is drawn by OpenRage's own shader in families,
-and its shadow, occlusion, lights, sky, fog and resolve by GTA V Legacy's programs; GTA VI's
+**Where it stands.** Not started. The GTA VI world is drawn in the plain modes by OpenRage's own
+plain shader, with no shadow, light, sky or fog
+([R74a](#r74a-the-rule-held-by-a-ledger-and-the-hand-written-world-shading-deleted)); GTA VI's
 programs run for one model's surface pass. Measured on 2026-11-27, a Metal device on the owner's Mac built and drew with
 413 of the 476 shading pairs handed to it, and the binder refuses 272 of 748 for what the game
 fills, 124 of them for the transform of an instance; the lighting translates and is not run, 64 of
 its bindings being known by hash alone
 ([what a build's programs come to](../features/GTA_VI_Builds.md#what-a-builds-programs-come-to)).
-That picture is the fallback and gains no family, and GTA VI's frame has no encoder for a fallback
-surface.
+GTA VI's frame has no encoder for a fallback surface.
 
 **Depends on.** [R71c](#r71c-one-world-session-one-frame-host-and-panels-by-capability); [R71f](#r71f-the-render-profile-and-the-programs-of-gta-v-legacy) for the kinds of step.
 
@@ -11180,10 +11180,9 @@ to](../features/GTA_VI_Builds.md#what-a-builds-programs-come-to) and [what the m
 found](../reference/Crate_Reference.md#what-the-measures-found). Nearly every GTA VI program
 translates and almost no pass binds, for what the game fills at run time; a Metal
 device builds most passes that shade a model; and the lighting is not run for want of what feeds it,
-not of translation. The frame is six kinds of step and five passes no kind states
-(`the_frame_is_listed_in_the_passes_the_source_labels_and_the_kinds_it_needs_are_counted`), and a
-fallback surface and a game's program fill one G-buffer in the GTA V frame
-(`a_surface_of_the_games_own_effect_and_an_instance_of_the_world_fill_one_g_buffer_and_hide_each_other_by_its_one_depth`).
+not of translation. The frame of one drawable is four kinds of step, each by a program of the
+game or by none
+(`the_frame_is_listed_in_the_passes_the_source_labels_and_the_kinds_it_needs_are_counted`).
 RDR2's maps and type files are GTA V's by name, under a head no reader takes
 (`crates/io/or-io-verify/tests/rdr2_world_census.rs`). Left: the share by the fallback's families,
 the lighting's bindings by name, a model's frame on Metal, the order RDR2's archives mount in, and
@@ -11371,8 +11370,8 @@ light that build's rows up.
 ([the record](Project_Context.md#a-shaded-frame-is-drawn-by-the-games-own-programs-fed-as-the-game-feeds-them-2026-11-30)):
 a Shaded frame is drawn by the game's own compiled programs, translated by OpenRage's pipeline and
 fed as the game feeds them, with no program altered and no hand-written shading standing in for
-one. The World screens are drawn today by OpenRage's own shaders, GTA V's whole and GTA VI's but
-for its lighting, which a GTA V Legacy pack does. [Shaded_World_Plan.md](Shaded_World_Plan.md) owns
+one. The World screens are drawn today in the plain modes alone, by OpenRage's own plain shader,
+and offer Shaded disabled. [Shaded_World_Plan.md](Shaded_World_Plan.md) owns
 the rule's words, what is deleted, kept and reused, how each input is fed, the briefs of the rows
 below and [the rulings](Shaded_World_Plan.md#rulings);
 [Shaded_World_Technical_Plan.md](Shaded_World_Technical_Plan.md) owns how each is built. It restates
@@ -11381,7 +11380,7 @@ below and [the rulings](Shaded_World_Plan.md#rulings);
 [R71g](#r71g-the-programs-of-gta-v-enhanced) and
 [R71h](#r71h-the-programs-of-gta-vi-over-a-world), whose fallback pass the rule ends.
 
-**Where it stands.** Not started: the plans are written and no row is begun.
+**Where it stands.** [R74a](#r74a-the-rule-held-by-a-ledger-and-the-hand-written-world-shading-deleted) is built and its shots are not yet compared; no other row is begun.
 
 ### R74a The rule held by a ledger and the hand-written world shading deleted
 
@@ -11389,7 +11388,11 @@ below and [the rulings](Shaded_World_Plan.md#rulings);
 
 **What.** One test that holds every shader module made from OpenRage's own text to a ledger of overlays, other modes, host utilities, the studio and debts; the mode switch on both World screens; and the deletion of the GTA V world's invented look and of GTA VI's hand-written world shading, so that both worlds draw in Material. ([brief](Shaded_World_Plan.md#the-rule-held-by-a-ledger-and-the-hand-written-world-shading-deleted-r74a)).
 
-**Where it stands.** Not started. `crates/runtime/or-renderer/tests/bake_first_lint.rs` reads files of one extension and so sees one of the hand-written programs; the GTA V world is drawn by `src/render/viewport/world_plain.rs` and the GTA VI world by `WORLD_SHADER` under a GTA V pack's lighting.
+**Where it stands.** Built, and its shots are not yet compared by a person. `crates/runtime/or-renderer/tests/shader_ledger.rs` finds every shader module the renderer and the app make from OpenRage's own text by the call that makes it and holds each to an entry: an overlay, another mode, a host utility, the studio, or a debt that names the game program replacing it and its row (`every_module_made_from_our_own_text_is_in_the_ledger`, `a_module_is_found_by_its_call_wherever_its_text_lives`, `the_ledger_refuses_what_it_does_not_hold`). The debts are pinned and none is this row's: the three left are the GTA VI model's resolve, its lit frame and the traced rays.
+
+Both World screens draw in Wireframe, Solid or Material by the pills a drawable's viewport has, and Shaded is offered disabled with its reason (`a_world_is_offered_the_four_modes_and_shaded_is_refused_with_its_reason`, `a_fed_frame_is_drawn_in_the_plain_mode_chosen_for_a_world_and_never_in_shaded`). A world is drawn by the one program of `crates/runtime/or-renderer/src/world/shader.rs` under the viewport's own lights and background (`a_world_is_drawn_as_each_plain_mode_draws_a_surface_and_shaded_draws_none_of_it`, `a_cutout_is_cut_by_its_map_and_what_blends_is_blended_by_it`, `both_forms_of_the_program_are_valid_and_the_tabled_one_reads_its_map_through_the_table`, `a_fed_frame_leaves_the_key_light_and_the_background_the_viewport_has`), and what is picked is marked by an overlay drawn after it (`what_is_picked_is_marked_over_the_frame_in_the_overlays_tint_and_what_hides_it_hides_its_mark`). No sky, sun, exposure, water look, glow, shadow, lamp, wind, far stand-in card, post chain or room mask is drawn for a world of either title, and `crates/runtime/or-renderer/tests/the_frame_as_targets_and_passes.rs` holds the game's frame to one drawable's.
+
+Left: no person has compared the shots of the scripts in `scripts/shots/` before and after for either world, so the second and third clauses of the row's end are not shown; GTA VI's last Shaded shots are kept nowhere in the tree; `crates/runtime/or-renderer/src/world/shadow.rs`, the cascade fit, stands uncalled until [R74e](#r74e-the-gta-v-world-g-buffer-and-shadows-by-the-programs-of-the-game); and the interior ambient scales stay, because the streaming tells indoors from outdoors by them.
 
 **Depends on.** Nothing.
 

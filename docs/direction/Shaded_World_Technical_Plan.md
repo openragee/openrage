@@ -35,7 +35,7 @@ It fails when a module has no entry, when an entry names nothing that exists, an
 
 ### What the world's shader becomes
 
-`WORLD_SHADER` loses every family, every G-buffer, cast, glow and blended stage, and its lamps, wind, interior and wetness arithmetic. What stays is one vertex stage that places an instance and three fragment stages for the plain modes: a colour map, a normal, the viewport's key light. `crates/runtime/or-renderer/src/world/pipelines.rs` keeps the forward pipelines alone, and `WorldBucket` shrinks to what those need (opaque, cutout, blend).
+`WORLD_SHADER` loses every family, every G-buffer, cast, glow and blended stage, and its lamps, wind, interior and wetness arithmetic. What stays is one vertex stage that places an instance and the fragment stages of the plain modes, each lit by the viewport's key light: a surface with no map, a surface with its one colour map drawn opaque, cut out or blended, and a wireframe. `crates/runtime/or-renderer/src/world/pipelines.rs` keeps the forward pipelines alone, and `WorldBucket` keeps four buckets: opaque, cutout, decal, which is kept for its depth bias, and blend.
 
 In the frame, the world's calls in `render_deferred` (its G-buffer, shadow, glow and lit draws, the water and terrain passes, the post steps a GTA VI day asked for) are removed, so that function is again GTA V's frame for one drawable and nothing else. The GTA VI bridge stops setting Shaded and stops preparing a GTA V pack.
 
@@ -45,7 +45,7 @@ Both World panels show the viewport's mode control. Shaded is enabled when the s
 
 ### The overlay for a pick
 
-The picked entity's meshes are drawn again after the frame into the resolved target, depth-tested against the frame's depth, by a small overlay program that writes a flat tint. `PICKED` and `PICKED_TINT` leave the instance record and the shader.
+The picked entity's meshes are drawn again after the frame into the resolved target, depth-tested against the frame's depth, by a small overlay program that writes a flat tint. The instance record carries no picked flag and the world's program no tint for one; the overlay's tint is `PICK_TINT`.
 
 ## The pack (R74b)
 

@@ -489,8 +489,8 @@ kept in the tree names no folder of the machine it runs on; a variable that is
 not set fails the line that names it.
 
 A run draws on a fixed clock, `or_transport::clock`: each frame is a sixtieth
-of a second whatever it took, the game time moves a sixtieth a frame from
-where `world converge` last started it, and random draws start from one seed,
+of a second whatever it took, the game time moves a sixtieth a frame, and
+random draws start from one seed,
 so that what reads that clock draws the same frames in two runs.
 
 | Step | Does |
@@ -523,11 +523,11 @@ so that what reads that clock draws the same frames in two runs.
 | `picker NAME` | saves `NAME.png` of Browse with nothing open, which is the start page |
 | `settings NAME PAGE` | draws the Settings page with that label, at its own window size |
 | `world camera X Y Z YAW PITCH [FOV]` | puts the World screen's camera at a place in metres, with its yaw and pitch in degrees (a yaw of 0 looks along +Y and a growing yaw turns towards −X) and, where given, its vertical field of view in degrees; it waits for the install's index first, because the viewer moves its camera when it takes one; the World panel's Copy the camera writes this line. Every `world` step needs `game gta6 FOLDER` and `workspace World` before it; after `game legacy FOLDER` or `game enhanced FOLDER` the World screen is [GTA V's](../features/GTA_V_World_Viewer.md#checking-it-without-a-window), which takes `camera`, `hour`, `clean`, `settle` and `dump` and refuses the rest |
-| `world hour H` | sets the hour, from 0 up to 24, of what the world places and of the light it is drawn in, and stops the day |
+| `world hour H` | sets the hour, from 0 up to 24, of what the world places, and stops the day; it changes no light of a world |
 | `world clean on`, `world clean off` | draws the world alone over the whole window, with no panel, line or toast over it, so that a `shot` is the frame at the size `size` gives; `off` puts the view back in the dock |
-| `world settle [SECONDS]` | draws frames until the viewer holds an index, waits for no map, model or texture, the exposure has arrived, and nothing streamed in has changed for two frames in a row; after `SECONDS`, 180 with no number, the run fails and says what was still arriving |
-| `world converge [SECONDS]` | over a settled world, twice in a row with nothing arriving, has the exposure taken whole from the camera's place and waits for it to arrive, then forgets the temporal history and draws 64 frames from the first camera offset with the game time started at nought, so that a `shot` after it is the same frame in any run; after `SECONDS`, 120 with no number, the run fails |
-| `world dump FILE` | writes, as JSON in the output folder, what the World screen's viewer wants and draws at its camera: the names of the maps wanted and loaded, the nodes of the loaded maps and those that draw by kind and level, the instances its lists draw, its far cards, the hour and the groups on, and each node that draws with how opaque, and under `frame` what the last frame drew and whether the game's passes lit it; `FILE` is a name, not a path |
+| `world settle [SECONDS]` | draws frames until the viewer holds an index, waits for no map, model or texture and for no water being read, and nothing streamed in has changed for two frames in a row; after `SECONDS`, 180 with no number, the run fails and says what was still arriving |
+| `world converge [SECONDS]` | the wait `world settle` makes, under the name the reference scripts call it by; after `SECONDS`, 120 with no number, the run fails |
+| `world dump FILE` | writes, as JSON in the output folder, what the World screen's viewer wants and draws at its camera: the names of the maps wanted and loaded, the nodes of the loaded maps and those that draw by kind and level, the instances its lists draw, its far cards (the stand-ins selected, which nothing draws), the hour and the groups on, and each node that draws with how opaque, and under `frame` what the last frame drew; `FILE` is a name, not a path |
 | `world shift DX DY DZ`, `world delete` | moves what a `click` selected by that many metres, or takes it out, as the Selection section's fields and button do: on a GTA V World screen in the project opened by `project FILE`, with the far models that stood for it alone; on a GTA VI World screen in the document of its map, a removal as a job the frames after it end. Both fail where nothing is selected |
 | `world modes MODE…` | streams the game modes named, each `base`, `story` or `minigames`, in place of those on; the groups on follow them |
 | `world fly VX VY VZ SECONDS` | draws frames for `SECONDS`, moving the World screen's camera by the velocity given in metres a second as each frame is drawn, so that a `world dump` after it sees the world as a moving camera does |
@@ -538,7 +538,7 @@ so that what reads that clock draws the same frames in two runs.
 | `model perf FRAMES FILE [full]` | draws `FRAMES` frames of the open GTA VI model at rest, then as many with the camera turned once round it by even steps of its yaw, and writes as JSON in the output folder what they cost: each frame's time on the CPU, the three stages of its own passes where the device times them (the shadow, the targets, the mask and the meter), and what it asked of the device: passes, draws, bind groups set, the queue's writes and their bytes, buffer copies, and vertices times instances; before them, a digest of the bytes each target of its passes holds, by which two runs of one build are told apart, and the same digests drawn with the vertices fitted to each surface and with the most an instance has, which the step fails on where they differ; the step is refused unless the model is drawn in Shaded by its own passes. A frame draws again only the passes whose inputs moved, so at rest it draws no surface; with `full` every frame draws every pass, which is what a frame cost before that |
 | `model passes` | forgets every pass built of the open GTA VI model's own programs, so that the frames after it build them again with its maps decoded already: the log then says when its first frame and its last surface were drawn by them, and what each prepare cost |
 | `compare NAME REFERENCE.png MEAN SHARE` | measures the shot `NAME` against the image at `REFERENCE.png`, which must be of its size: prints the mean absolute difference of red, green and blue in levels of 255 and the share of pixels with a channel more than 16 levels away, and saves `NAME.diff.png` beside the shot; a mean over `MEAN`, or a share over `SHARE` percent, fails the run at its end, so one run judges every comparison, and so does a reference that is not there. A line with one bound is refused: a mean alone lets through a small region that is wholly wrong |
-| `comparedump FILE REFERENCE.json` | holds the `world dump` written as `FILE` to the dump at `REFERENCE.json`, field by field over the list `COMPARED` of `src/self_check/shots/dumps.rs`: the camera, what is switched on, the maps wanted and loaded, the nodes by level, each node that draws with how opaque, the far cards, how many instances the frame was given and saw, and which pass lit it; the fields `LEFT_OUT` names there, how long a selection or a read took, how many reads the run made and what the device holds, are not compared. A field that differs, a field neither list names and a reference that is not there each fail the run at its end |
+| `comparedump FILE REFERENCE.json` | holds the `world dump` written as `FILE` to the dump at `REFERENCE.json`, field by field over the list `COMPARED` of `src/self_check/shots/dumps.rs`: the camera, what is switched on, the maps wanted and loaded, the nodes by level, each node that draws with how opaque, the far cards, and how many instances the frame was given and saw; the fields `LEFT_OUT` names there, how long a selection or a read took, how many reads the run made and what the device holds, are not compared. A field that differs, a field neither list names and a reference that is not there each fail the run at its end |
 
 A GTA VI model drawn in Shaded by its own translated programs has one developer
 option, the environment variable `OPENRAGE_GTA6_SHADED`: words separated by
@@ -602,8 +602,8 @@ before.
 
 | Check | What it holds | What it cannot see |
 |---|---|---|
-| the digests, `the_world_reads_as_its_reference_says` | exactly: the index's rows, the vertices, indices and materials of models, the level bytes of textures, the selection, the lights and the occluders at each camera of the script and over maps, and the day's sky, water and wind at its hours | the device and the frame: nothing is drawn |
-| the dumps, `comparedump` | exactly: at each shot, the maps wanted and loaded, each node that draws with how opaque, the far cards, how many instances the frame was given and saw, and whether the game's passes lit it | what a node looks like |
+| the digests, `the_world_reads_as_its_reference_says` | exactly: the index's rows, the vertices, indices and materials of models, the level bytes of textures, the water's quads and the ground under them, and the selection and the occluders at each camera of the script and over maps | the device and the frame: nothing is drawn |
+| the dumps, `comparedump` | exactly: at each shot, the maps wanted and loaded, each node that draws with how opaque, the far cards, and how many instances the frame was given and saw | what a node looks like |
 | the shots, `compare` | within two bounds a shot: the frame as it is drawn | a difference smaller than two runs of one build show |
 
 Every command takes the build from the environment: `OPENRAGE_GTA6_BUILD` is the folder that holds
@@ -664,7 +664,7 @@ part's dump field, 2026-11-27, load averages between 85 and 97 with other lanes 
 run of the script against a first (`compare` and `comparedump` over its twelve stops):
 
 - **The digests agree exactly**: 961 of 961, a held run against a written one.
-- **The 24 compared fields of every dump agree exactly.**
+- **The compared fields of every dump agree exactly.**
 - **What the device holds does not agree**, and those fields are left out of the comparison: the
   textures on the device differed in about one key in a hundred, the slots of the far stand-ins
   in most, and the draws of a frame by 4 in 4,775 at the interior. They follow the order in which

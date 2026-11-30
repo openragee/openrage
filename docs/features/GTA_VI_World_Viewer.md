@@ -1,7 +1,7 @@
 # GTA VI World Viewer
 
-The World screen flies a free camera through GTA VI's world as the game streams it, at an hour,
-in a weather and in the game's modes the World panel sets. It reads the install the GTA VI folder of
+The World screen flies a free camera through GTA VI's world as the game streams it, at an hour
+and in the game's modes the World panel sets, drawn in the viewport's plain modes. It reads the install the GTA VI folder of
 Settings ▸ Games names, and writes nothing into it.
 
 ## Opening it
@@ -32,9 +32,8 @@ The World panel lists its sections in the order they are used:
 
 1. What stands in the way, each with what to do about it: the index being built, with its
    progress; a build that failed, with **Settings ▸ Games…** and **Build the index again**; no key
-   snapshot (the maps are then bound by their block maps, see below); and a frame lit by the plain
-   pass because no shader pack is read.
-2. **Time and weather**: the hour and the weather the world is drawn at.
+   snapshot (the maps are then bound by their block maps, see below).
+2. **Time of day**: the hour, which sets what is placed and no light.
 3. **Camera**: **Go to**, the overhead map, where the camera stands in words, the interior and room
    it stands in, its position, its speed and the level-of-detail scale.
 4. **Selection**: what a click of the view picked ([selecting a thing](#selecting-a-thing)).
@@ -44,9 +43,9 @@ The World panel lists its sections in the order they are used:
    until opened.
 
 The line over the view says how to fly. The corner under it says what is still loading (maps,
-models, textures, maps' lights, the ground and fog under the water) and goes away once nothing is.
+models, textures) and goes away once nothing is.
 
-The hour, the weather, the modes, the level-of-detail scale and the camera's speed are kept in the
+The hour, the modes, the level-of-detail scale and the camera's speed are kept in the
 preferences and come back on the next run; the groups chosen and the camera's place do not.
 
 ## Which maps it loads
@@ -176,33 +175,16 @@ change): run the World screen with `just dev-fast`.
   group in each pass that binds it: a new material's maps are added after those held, and the
   array is made again of what is drawn alone at rest, or once it holds twice what that took. Any other device binds a group a material, as that variable asks
   for, and draws of one page and one material go out together.
-- A mesh is drawn with its whole material: its family (one, two or four layers, decal, glass, grass,
-  terrain LOD, emissive), each layer's colour, normal and material maps, its lookup, tint and palette
-  maps and its constants, in the bucket its shader states: opaque, cut out, emissive, decal and
-  blended surfaces draw in that order. A surface that only marks water for the game is not drawn.
-  Metalness and roughness come from the material maps, and the two vertex colours carry the palette
-  column, the layer weights, the tint and the glow.
-- An emissive surface glows by its material's strength, its map and its second vertex colour, going
-  to its night value by the day's own blend, at the day's exposure.
-- The far stand-ins of vegetation draw as cards: one quad a stand-in, facing the camera, in the
-  passes and buckets the cut-out meshes draw in and into the sun's shadow. Each species is baked
-  once, from a fixed set of directions, into an atlas from the least detailed level of its own
-  model, once that model and its colour maps are on the device; a species the world never draws
-  near is read for its atlas alone, after everything that draws, and until it is baked its cards
-  draw nothing. Which species each stand-in names is worked out at index build from the far
-  stand-in lists of every map. A list of stand-ins fades out as the lists under it fade in, by the
-  rules of any parent.
+- A mesh is drawn with one map, the first colour map of its material, in the bucket its material
+  states: opaque, cut out, decal and blended surfaces draw in that order. A surface that only
+  marks water for the game is not drawn, and neither is an instance that only casts a shadow.
 - A cut-out surface is cut by its colour map's first level, whatever level the screen samples, so
-  that leaves and grass keep their coverage far from the camera; a far stand-in's card the same
-  by its atlas.
-- A grass instance is tinted by its own colour, as far as its material's grass tint and the
-  vertex's second colour let it. A prop instance's own tint is the whole colour of a material of
-  the region-tint effects of the far prop lists, under the vertex's first colour as far as its
-  alpha in their per-vertex variant, and no part of any other material.
-- A fading instance is drawn through an ordered dither, the same in every pass.
-- In Shaded the instances are written into the frame the game's own lighting passes light, where a
-  game shader pack is read, and the sun casts their shadow in four cascades about what the camera
-  sees; with no pack they are lit by the plain pass. The World panel says which.
+  that leaves and grass keep their coverage far from the camera.
+- An instance is drawn in the tint its body states, a grass or a prop instance's own colour among
+  them.
+- A fading instance is drawn through an ordered dither.
+- No far stand-in's card is drawn. Which species each stand-in names is still worked out at index
+  build (`crates/domain/or-world-gta6/src/stream_slod.rs`), and the reference digests count it.
 
 Models are read on workers in the game's order: what waits for them in view first, then far
 levels, interiors and the rest, and the nearest first within each; textures as the models that draw ask for
@@ -211,22 +193,20 @@ device holds more than its budget. A texture is read at the level the screen nee
 under it, from the rows of its pack those levels lie in; block-compressed rows go to the device as
 they are stored. A texture none of whose rows decode is a mid grey.
 
-## The day
+## The modes
 
-The World screen is lit by GTA VI's own day, read from the install's timecycle, weather and visual
-settings: the sun's and the moon's place at the panel's hour, and the weather the Weather bar names,
-its cycle with its modifiers laid over it. The sun's colour, the sky's dome and the fog's colours
-come from a model of the atmosphere with the install's own values; the frame is exposed by the
-moment's key value over the luminance its meter reads, held to the moment's least and most, and
-the tone curves are the visual settings'.
+The pills at the top right of the view are those of a drawable's viewport
+([the World screens](Viewport_Shading_Modes.md#the-world-screens)): **Wireframe**, **Solid** and
+**Material** draw the world, and it opens in Material. **Shaded** is offered and disabled, and
+its tooltip says why: "Shaded is not available for a world yet: no world is drawn by the game's
+own shaders". Wireframe is disabled on a device that draws no triangle as lines. The mode is not
+kept from one run to the next.
 
-The lights around the camera are those the archetypes of its entities hold, those the entities
-place themselves and the maps' level-of-detail lights where no placed light stands, each lit in the
-hours it states and scaled by the day's exposure; the brightest are the frame's point and spot
-lights. A level-of-detail light fades out at the reach its size class has in the visual settings.
-
-The level's water is drawn as a blended surface over its quads, coloured by its depth over the
-ground the level's height map gives and by the day's water.
+The world is lit by the viewport's own key light, head light and ambient over the viewport's
+background, the same at every hour. No program of the game and no shader pack is read for it:
+there is no sky, sun, moon, exposure, fog, lamp, shadow, glow, water, wind or post chain. The
+install's day tables are still read, for the distances the streaming fades by, and so are the
+ambient scales of an interior, by which the streaming tells indoors from outdoors.
 
 ## The camera
 
@@ -273,13 +253,14 @@ interior, a room or a script-managed group the vocabulary does not name is shown
 
 ## Selecting a thing
 
-A click in the view that is no drag selects what is drawn under it, and the view draws it in a
-warm tint. The key of the command that selects nothing, **Escape** until a person binds it again,
-lets it go while the view holds the keys ([the keys](#the-keys)); so does a click on the sky, on
-the water or on a far stand-in's card, and the panel then says that nothing the world draws stands
+A click in the view that is no drag selects what is drawn under it, and the view marks it with a
+warm tint drawn over it. The key of the command that selects nothing, **Escape** until a person binds it again,
+lets it go while the view holds the keys ([the keys](#the-keys)); so does a click on anything the
+world does not draw, and the panel then says that nothing the world draws stands
 under the click. One thing is selected at a time. It is the selection the GTA V World screen has
 ([selecting a thing](GTA_V_World_Viewer.md#selecting-a-thing)): the same pick of the world core,
-the same **Selection** section in the panel and the same tint.
+the same **Selection** section in the panel and the same mark, an overlay drawn after the world
+and tested against its depth.
 
 The section says its archetype, by name where the names harvested from the install hold its word,
 and by the word; its position, rotation and scale; its level of detail; its map, as the archive
@@ -298,9 +279,9 @@ What the place names depends on what was clicked:
 - **An entity**: its own place among the map's entities, the number `rpf map-entity` takes.
 - **An instance of a prop or grass list**: the list's place after the entities, which is the
   number the Map screen gives the list's box. ⚠ The instance has no number of its own: the section
-  gives its position, and the tint shows which one it is.
+  gives its position, and the mark shows which one it is.
 - **What an interior draws**: the entity that places the interior. Everything the interior draws is
-  tinted, and the position, rotation and scale are that entity's.
+  marked, and the position, rotation and scale are that entity's.
 
 The click is answered on a thread of its own, against the triangles of each model the device
 holds, so a click through a gap between the meshes of a model selects what stands behind. ⚠ A
@@ -430,18 +411,17 @@ through the same code (`src/ui/panels/world_viewer_keys.rs`):
 `scripts/shots/gta6_world_edit.shots` draws all of it: a click on a building with the manipulator
 on it and the panel scrolled to its tools, the building held mid-drag up its arrow and then let
 go, Undo by its key, a tower beside it taken out and put back by one Undo, and a tree of a prop
-list, where no tool is offered. Run on build 1.0.2.1 on 2026-11-30, lit by a baked pack: the
+list, where no tool is offered. Run on build 1.0.2.1 on 2026-11-30: the
 moved building fitted its place, and the tower's removal renumbered five other maps of the same
 archive and shortened its body by 160 bytes, which the panel said needs a rebuilt archive. ⚠ The
 removal refuses an entity that is the one child of its far model, as the first building is: a far
 model is never left with no child (`MapGrowError::ChildCount`).
 
-## Time, weather and what streams
+## The hour and what streams
 
-- **Hour** sets the hour of the day: what is placed for some hours draws inside them, and the world
-  is lit by its day at that hour. It stops a running day, so the Time bar shows the same hour.
-- **Weather** sets the weather the day is drawn in; it is the same weather the model viewport's
-  Time bar sets.
+- **Hour** sets the hour of the day: what is placed for some hours draws inside them, and the
+  script-managed groups the game's world state switches on follow it. It changes no light. It
+  stops a running day, so the model viewport's Time bar shows the same hour.
 - **Story pack** and **Shared minigames** stream the maps those packs add.
 - **Script-managed groups** lists every group of the index with its maps; a group ticked streams in.
   The line under it says whether the groups on are the game's own at this hour or the ones chosen,
@@ -458,23 +438,18 @@ The **Capture** section of the World panel makes a frame that can be drawn again
   view in degrees. A yaw of zero looks along +Y and a growing yaw turns towards −X.
 - The field under it takes such a line and puts the camera there on Enter.
 
-Each of these jumps, like **Go to** and a click on the overhead map, is a cut: the exposure is taken
-again at the new place rather than adapted from the old one.
-
-A shots script reads the same line, sets the hour, waits for the world to settle (in the plain pass,
-which meters no frame, without waiting for the exposure; and until the world's thread has selected on
-every model it was told of) and measures
+A shots script reads the same line, sets the hour, waits for the world to settle (until the
+world's thread has selected on every model it was told of) and measures
 the frame against a reference image ([screenshots](../guides/Development_Workflow.md#screenshots)).
 
 `scripts/shots/gta6_world_reference.shots` is such a script kept in the tree: a city block, an
 interior, open country, the sea and a view from height, at noon, dusk and night, in the base game
-and with every mode on, clear and in the rain, each stop settled and converged, then shot and
-dumped. A run of it before a change is that change's reference, and
+and with every mode on, each stop settled and converged, then shot and
+dumped. Its `world weather` steps change nothing of the frame. A run of it before a change is that change's reference, and
 `scripts/shots/gta6_world_reference_compare.shots` holds a run after the change to it: each shot by
 its mean difference and by the share of its pixels more than 16 levels apart, each dump field by
-field over the fields two runs hold alike. The frames are lit by the game's passes only where
-`OPENRAGE_GAME_PACK` names a baked pack. What a dump holds nothing of (the vertices, the materials, the textures, the index's rows,
-the lights, the occluders and the day's values) is held by digests the suite
+field over the fields two runs hold alike. What a dump holds nothing of (the vertices, the materials, the textures, the index's rows,
+the water's quads and the occluders) is held by digests the suite
 `the_world_reads_as_its_reference_says` takes of the install. No frame of a game and no digest of
 one is kept in the tree; [the reference of the GTA VI World
 screen](../guides/Development_Workflow.md#the-reference-of-the-gta-vi-world-screen) has the
@@ -482,18 +457,11 @@ commands, the bounds and what each of the three can and cannot catch.
 
 ## Limits
 
-- A far stand-in's card is baked from its species' own model, not read from the game's own atlas,
-  and its colour and normal are the bake's, not the game's.
+- Shaded is disabled: no program of the game draws the world, and nothing stands in for one.
+- No far stand-in is drawn, so vegetation ends where its last mesh level does.
+- The level's water is read, for the overhead map, and not drawn.
 - A cut-out surface cut by its first level sparkles as the camera moves.
 - A tree's own imposter model, which the game draws as a card, is drawn as a plain mesh.
 - An interior's contents come and go at their distance with no fade, and draw at every hour.
-- The atmosphere scatters light once, so the sky and its light are dimmer than the game's; the
-  clouds are not drawn. The exposure is metered on the moment's light, not on the frame drawn.
-- A light falls off by the frame's own curve; capsule and area lights draw as points, a spot's inner
-  cone is the frame's, and coronas and light volumes are not drawn. A distant light with no partner
-  is not drawn.
-- The water has no waves, reflection or refraction, and its colour by place (the level's fog atlas)
-  is not read: one medium colours all of it by depth.
 - The occluders hide whole chunks, never an entity alone.
-- A blended surface casts and receives no shadow.
 - A change set's conditions are not evaluated: every change set read counts.

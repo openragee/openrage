@@ -23,14 +23,14 @@ Four words carry the rule through this document:
 
 Three read-only inventories were taken on 2026-11-30 at `ca212792`, an independent review of this plan the same day, and a census of the Legacy install's effect files (375 effects, 14,876 passes, the main shader folder, 2026-11-30 at `9a7c3f8b`). The private half of the first, how the game fills each input, is in the local [feed notes](../extra/World_Frame_Inputs_As_The_Game_Feeds_Them.md).
 
-- **The GTA V World screen runs no game program.** Its bridge, `src/render/viewport/world_plain.rs`, sets the mode to Material, and every pixel comes from OpenRage's own shader with an invented sun, sky, water colour, glow and exposure.
-- **The GTA VI World screen sets Shaded and runs no GTA VI program.** Its surfaces are drawn by the hand-written `WORLD_SHADER` of `crates/runtime/or-renderer/src/world/shader.rs` into targets encoded for GTA V Legacy, and lit by GTA V Legacy's lighting programs. Its water, far stand-ins, terrain shadow, sky table, stars and post chain are hand-written too. The hand-written G-buffer, cast, glow and blended stages run for GTA VI alone: the GTA V world only ever takes the forward stage.
+- **The GTA V World screen runs no game program.** Its bridge, `src/render/viewport/world_plain.rs`, draws in the plain mode chosen for the world, Material at first, and every pixel comes from OpenRage's own plain shader under the viewport's lights. The invented sun, sky, water colour, glow and exposure the inventories found there are deleted (R74a).
+- **The GTA VI World screen runs no GTA VI program.** It draws in the plain modes by the plain stages of `WORLD_SHADER` in `crates/runtime/or-renderer/src/world/shader.rs`. What the inventories found there is deleted (R74a): surfaces drawn by hand-written G-buffer, cast, glow and blended stages into targets encoded for GTA V Legacy and lit by GTA V Legacy's lighting programs, with hand-written water, far stand-ins, terrain shadow, sky table, stars and post chain.
 - **A pack that fails falls back in silence.**
-- **The lint that should have stopped this reads the wrong thing.** `crates/runtime/or-renderer/tests/bake_first_lint.rs` walks files of one extension, and every hand-written program but one is a string inside a Rust file.
+- **A lint that walks files of one extension cannot hold the rule**: every hand-written program but one is a string inside a Rust file. `crates/runtime/or-renderer/tests/shader_ledger.rs` finds a module by the call that makes it.
 - **The game draws a world entity with one draw.** Its G-buffer technique has no instanced variant in any effect. The techniques named instanced replicate one object across several views, and their geometry stage only passes a triangle through and names its viewport; each has an ordinary twin that needs no such stage. Only the grass and batch effects draw many objects with one draw, and they are plain vertex and pixel programs (the census).
-- **The seam the rule needs is already there.** In one pass of `render_deferred`, a scene's surfaces drawn by game programs and the world's instances drawn by the hand-written shader fill the same four targets and one depth.
+- **The seam the rule needs is one pass of `render_deferred`.** It fills four targets and one depth with a scene's surfaces drawn by game programs, and at `ca212792` the world's instances, drawn by the hand-written shader, filled the same targets in the same pass. It draws one drawable and no world until a world's entities enter it by the game's programs.
 
-By class, the renderer and the two bridges hold about 8,500 lines of hand-written shading and pass code, 1,900 lines of host code that serves only a hand-written program, 7,900 lines of arithmetic on the CPU of which about 4,600 feed only hand-written programs, and 15,000 lines of host mechanics that stay (the first inventory, 2026-11-30 at `ca212792`; the splits inside a file are estimates).
+By class, at `ca212792` the renderer and the two bridges held about 8,500 lines of hand-written shading and pass code, 1,900 lines of host code that serves only a hand-written program, 7,900 lines of arithmetic on the CPU of which about 4,600 feed only hand-written programs, and 15,000 lines of host mechanics that stay (the first inventory, 2026-11-30; the splits inside a file are estimates).
 
 ## The shape
 
@@ -73,7 +73,7 @@ The pack is cached under the game and the install it was baked from, where today
 
 ### One feed
 
-A frame's values come from one place for the viewport and the world: the adapter states the day, weather and place, and the renderer's existing feeders turn the game's own files into registers. `WorldLook::frame` already takes a `Feed` it never writes to; the invented `FrameFacts` and `SkyFacts` go. The day of a GTA V world is the path `src/render/viewport/day.rs` runs for one drawable, given the session's hour, weather and camera.
+A frame's values come from one place for the viewport and the world: the adapter states the day, weather and place, and the renderer's existing feeders turn the game's own files into registers. `WorldLook::frame` takes a `Feed` it never writes to and returns nothing. The day of a GTA V world is the path `src/render/viewport/day.rs` runs for one drawable, given the session's hour, weather and camera.
 
 ### When a program cannot run
 
@@ -101,12 +101,12 @@ One test replaces the lint that read one extension. It finds every shader module
 
 | What | Where | Row |
 |---|---|---|
-| The GTA V world's invented look: sun, ambient, exposure, the tint that stands for ambient, gradient sky, sun disc, far-light sprites, level water of one colour, glow by lists of names | `src/render/viewport/world_plain.rs`, `crates/runtime/or-renderer/src/world/plain_sky.rs`, the look of `crates/domain/or-world-gta5/src/install.rs`, `crates/domain/or-world-gta5/src/sky.rs`, the glow lists of `crates/domain/or-world-gta5/src/models.rs`, `SkyFacts` and `FrameFacts` of `crates/domain/or-world/src/model.rs` | R74a |
-| GTA VI's hand port: the families, G-buffer, cast, glow and blended stages of `WORLD_SHADER`, its water, far stand-ins and their bake, terrain shadow, sky table, stars and discs, temporal pass, meter, grade, bloom, sharpen, room masks, lamps, and the arithmetic that feeds only them | `crates/runtime/or-renderer/src/world/`, `crates/runtime/or-renderer/src/viewport/post.rs` with its shaders and maths, `crates/runtime/or-renderer/src/viewport/meter.rs`, `crates/runtime/or-renderer/src/game_shaders/sky_view.rs`, `crates/runtime/or-renderer/src/game_shaders/sky_stars.rs`, `crates/runtime/or-renderer/src/game_shaders/grade.rs`, `crates/runtime/or-renderer/src/game_shaders/room_mask.rs`, `src/render/viewport/world_material.rs`, the feeders of `src/state/gta6_worldview/` nothing else reads | R74a |
-| GTA VI's day turned into GTA V's variables, and the GTA VI world's use of a GTA V pack | `frame_keyframe` of `crates/io/or-io/src/gta6/timecycle.rs`, the eight-shell fit of `crates/domain/or-world-gta6/src/lights_law.rs` | R74a |
-| The pick's multiplier inside surface shading | `PICKED_TINT` | R74a |
-| Code no frame reaches | `crates/runtime/or-renderer/src/stencil/`, the unused arithmetic of `crates/runtime/or-renderer/src/world/light_math.rs` | R74a |
-| The world's packed vertex and the viewport's expanded buffers | `crates/runtime/or-renderer/src/world/material.rs`, the buffers of `crates/runtime/or-renderer/src/game_shaders/mesh/scene.rs` | R74c |
+| The GTA V world's invented look: sun, ambient, exposure, the tint that stands for ambient, gradient sky, sun disc, far-light sprites, level water of one colour, glow by lists of names | `src/render/viewport/world_plain.rs`, the renderer's plain sky, the look of `crates/domain/or-world-gta5/src/install.rs`, the sky module of `or-world-gta5`, the glow lists of `crates/domain/or-world-gta5/src/models.rs`, the sky's and the frame's facts of `crates/domain/or-world/src/model.rs` | R74a |
+| GTA VI's hand port: the families, G-buffer, cast, glow and blended stages of `WORLD_SHADER`, its water, far stand-ins and their bake, terrain shadow, sky table, stars and discs, temporal pass, meter, grade, bloom, sharpen, room masks, lamps, and the arithmetic that feeds only them | `crates/runtime/or-renderer/src/world/`; the viewport's post chain with its shaders and maths, and its meter; the sky table, the stars and discs, the grade and the room masks of `crates/runtime/or-renderer/src/game_shaders/`; the app's world material bridge; the feeders of `src/state/gta6_worldview/` nothing else reads | R74a |
+| GTA VI's day turned into GTA V's variables, and the GTA VI world's use of a GTA V pack | `frame_keyframe` of `crates/io/or-io/src/gta6/timecycle.rs`, the eight-shell fit of the light law of `or-world-gta6` | R74a |
+| The pick's multiplier inside surface shading | the instance record's picked flag and the tint the world's program multiplied by | R74a |
+| Code no frame reaches | the renderer's stencil module, the unused arithmetic of the world's light maths | R74a |
+| The world's packed vertex and the viewport's expanded buffers | the world's vertex of three attributes in `crates/runtime/or-renderer/src/world/pipelines.rs`, the buffers of `crates/runtime/or-renderer/src/game_shaders/mesh/scene.rs` | R74c |
 | The viewport's two plain shaders as two | `crates/runtime/or-renderer/src/viewport.rs`, what R74a left of the world's | R74c |
 | The viewport's fallback of Shaded to the Material shader | `crates/runtime/or-renderer/src/viewport.rs` | R74e |
 | Render state set by hand where the pack states it | `crates/runtime/or-renderer/src/game_shaders/mesh/scene.rs` and its neighbours | R74b |
@@ -144,7 +144,7 @@ Each line is an input a game program reads, what fills it today, and the row tha
 | Vertex colours and every other stream | white, dropped | the file's bytes, by the store | R74c |
 | Stencil material id | three ids | the id of each kind of entity | R74e |
 | Sky dome, stars and moon | run for one drawable | nothing to add: the shared frame draws them once the world is in it | R74e |
-| Emissive | a hand-written glow pass | nothing to add: the game's programs write it in the G-buffer | R74e |
+| Emissive | not drawn for a world | nothing to add: the game's programs write it in the G-buffer | R74e |
 | `globalScalars`: alpha, artificial and natural ambient, emissive scale | ones | the entity's two ambient bytes, its fade, with the value that means "ask the cycle" | R74f |
 | `globalFade` | ones | the stipple the game picks by alpha, and the forced alpha-clip group for a fading entity; the inverse mask for a cross-fade of drawable levels | R74f |
 | Interior flag, per draw | nought | the entity's place in an interior | R74f |
@@ -154,18 +154,18 @@ Each line is an input a game program reads, what fills it today, and the row tha
 | Wetness, wind | fixed by state | the weather file, read typed | R74f |
 | Dynamic bake and its settings, level-of-detail fade distances | defaults | visual settings | R74f |
 | Directional pass registers beyond direction and colour | unset | type, radius, water level, time, fades | R74f |
-| Cascades | one tile for a drawable; four with OpenRage's splits for the world | the game's split blend, bias rows, dither row and softness, the fog-shadow row | R74f |
+| Cascades | one tile for a drawable; none for the world, whose fit of four with OpenRage's splits stands uncalled | the game's split blend, bias rows, dither row and softness, the fog-shadow row | R74f |
 | Model lights | unread by the world | each light attribute of a streamed model, with hours, fades and flags | R74g |
-| LOD lights | sprites | deferred volumes with the game's unpack constants, ranges by category, the match against a streamed light | R74g |
-| Distant light sprites, coronas | GTA VI's feed only | GTA V's lists and settings, through the passes that exist | R74g |
+| LOD lights | read, not drawn | deferred volumes with the game's unpack constants, ranges by category, the match against a streamed light | R74g |
+| Distant light sprites, coronas | unfed for a world | GTA V's lists and settings, through the passes that exist | R74g |
 | Cloud hats | unread | the hat list and keyframes, through their own effect | R74h |
 | Fog | registers filled, no pass | the depth pass between water and sky | R74h |
 | Reflection map | sky only, made on the CPU | the sky first, then the world's far levels | R74h |
-| Water | level quads of one colour | the quads with their corner bytes through the water technique, the tuning file, the fog and refraction passes before it | R74i |
+| Water | the quads read, not drawn | the quads with their corner bytes through the water technique, the tuning file, the fog and refraction passes before it | R74i |
 | River and pool registers | unset | the flow registers and time | R74i |
 | Tree wind | none | the micro-movement registers and vertex colours | R74j |
 | Grass batches | positions, colour, scale | the game's instanced grass programs, their instance buffers filled with every byte of an instance | R74j |
-| Blended rows | hand-written | the forward technique groups, in the game's row order | R74k |
+| Blended rows | the plain shader's blend | the forward technique groups, in the game's row order | R74k |
 | Decals | three kinds | the write masks each pass states | R74k |
 | Exposure | assumed luminance | the lit frame measured through the post effect's own chain, then the curve and adaptation | R74k |
 | Bloom, composite, antialiasing | bloom, a simple resolve, antialiasing | the full composite pass | R74k |

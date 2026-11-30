@@ -1,7 +1,7 @@
 # GTA V World Viewer
 
 The World screen flies a free camera through the world of a GTA V install, Legacy or Enhanced, as
-its maps stream in, drawn by the renderer's plain pass. It reads the install and writes nothing
+its maps stream in, drawn in the viewport's plain modes. It reads the install and writes nothing
 into it. What it does not draw yet is listed at the end.
 
 ## Opening it
@@ -21,10 +21,21 @@ The view is flown as GTA VI's is: drag to look, W A S D or Z Q S D to move, E an
 Shift faster, and the wheel sets the speed. The corner says what is still loading. [The keys](#the-keys)
 says when the view takes a key and which of them are commands.
 
+## The modes
+
+The pills at the top right of the view are those of a drawable's viewport
+([the World screens](Viewport_Shading_Modes.md#the-world-screens)): **Wireframe**, **Solid** and
+**Material** draw the world, and it opens in Material. **Shaded** is offered and disabled, and
+its tooltip says why: "Shaded is not available for a world yet: no world is drawn by the game's
+own shaders". Wireframe is disabled on a device that draws no triangle as lines. The mode is not
+kept from one run to the next
+(`a_world_is_offered_the_four_modes_and_shaded_is_refused_with_its_reason`,
+`a_fed_frame_is_drawn_in_the_plain_mode_chosen_for_a_world_and_never_in_shaded`).
+
 ## Selecting a thing
 
-A click in the view that is no drag selects the entity drawn under it, and the view draws it in
-a warm tint so that it is told from the rest. **Escape**, while the view takes the keys, lets
+A click in the view that is no drag selects the entity drawn under it, and the view marks it with
+a warm tint drawn over it, so that it is told from the rest. **Escape**, while the view takes the keys, lets
 it go ([the keys](#the-keys)); so does a click on the sky or on anything the world does not draw,
 and the panel then says that nothing stands under the click. One thing is selected at a time.
 
@@ -33,7 +44,7 @@ holds a model file called by it, and by its hash; its position, rotation and sca
 detail; its map file by the path inside the install's archives, and its place among that file's
 entities; and, for a thing a far model stands for, that far model with its own file and place.
 ⚠ Where a second entity places the same model at the same place, the section says so with that
-entity's address, and both are tinted, since nothing on screen tells them apart. A pack's copy of
+entity's address, and both are marked, since nothing on screen tells them apart. A pack's copy of
 a map is no such second entity: one copy of a map streams ([what streams](#what-streams)).
 
 | Button | What it does |
@@ -127,7 +138,7 @@ one selected.
   (`an_added_object_is_drawn_by_the_model_its_archetype_names_as_one_the_game_places_is`). ⚠ A
   prop of dark painted metal reads near black, as the game's own of that kind do: its colour map
   is that dark (the smallest level of the bench the shots add is about an eighth of white), and
-  the plain pass draws no specular light over it.
+  the plain modes draw no specular light over it.
 - **One step of Undo**, drawn at once and written when the project is saved, as a move is.
 - **It goes into a map of the project's own**, the source called by the project file's name and
   `_added` (`city_added.metadata.src` for `city.openrage-proj`), made empty at the first add and
@@ -186,7 +197,7 @@ does not give way to its children in another.
 ## The manipulator
 
 With a project open that can take a change, the selected object carries a manipulator in the
-view, drawn over the frame in colours of its own, so that it shows at any hour: red, green and
+view, drawn over the frame in colours of its own: red, green and
 blue for X, Y and Z, and yellow under the pointer.
 
 | Tool | Key | Handles | A drag |
@@ -248,7 +259,7 @@ title's options, and none of GTA VI's own:
 | Section | What it does | Shown when |
 |---|---|---|
 | What stands in the way | the index being read with its progress, or why the world did not open, as a sentence in the language in use with the file and what its reader said after it | the world is not open |
-| Hour | the hour of the day: a map placed for some hours streams inside them, a model its type file states hours for is drawn inside them, the sun stands where the hour puts it, in the south at noon, and the sky, the far lights and what glows by night follow it | the world is open |
+| Hour | the hour of the day: a map placed for some hours streams inside them, and a model its type file states hours for is drawn inside them. It changes what is placed and no light | the world is open |
 | Go to | puts the camera at `X Y Z` in metres, keeping where it looks, or at a pasted camera line; the camera's own line is shown below to copy | the world is open |
 | Selection | what a click selected, with its buttons, or why nothing is selected ([selecting a thing](#selecting-a-thing)); where the world states an edit store, the fields that move it and the button that deletes it ([moving and deleting a thing](#moving-and-deleting-a-thing)), and the Add field and Duplicate ([adding and copying a thing](#adding-and-copying-a-thing)) | the world names what a pick meets |
 | Options | the title's choices at open: for GTA V the DLC pack the mount stops at, by the name `dlclist.xml` gives it, and the map as the story or as multiplayer has it, the story's where none is chosen. **Open the world with these** opens it again, with the camera where it stood and at the hour it stood at | the title states an option |
@@ -362,28 +373,14 @@ it on the device, and lays out the instances of the last selection the camera se
   a sampler reads of it.
 - **A surface** is one colour map and a bucket: opaque, cut out where the game's draw bucket says,
   or blended.
-- **The light** is one sun and the sky. The sun's way is the hour's, and at noon it stands about a
-  third of a right angle south of overhead, so that a wall is lit as the ground is; a face turned
-  from it takes the look's ambient light. The frame is then exposed under a shoulder, because the
-  game's colour maps are dark and made for a sun several times a surface's colour: asphalt and
-  roofs seen from height read as day, and white does not clip. By night the sun lights nothing
-  and the ambient light keeps a floor, so that a shape is told from the sky.
-- **The sky** runs from the colour of its horizon to that of its zenith, with the sun's disc where
-  the sun stands by day. The colours are the install's own: the time cycle file of the weather
-  chosen, read at the hour, each colour squared and times its intensity as the file states it and
-  bent under white. ⚠ The game's sun rises at 6 h and sets at 20 h and this screen's at 6 h and
-  18 h, so the cycle is read at the hour of the game's day at which its sun stands alike: noon
-  here reads the game's 13 h, and 18 h its 20 h. ⚠ The horizon is the mean of the file's east and
-  west, so the sky is the same all the way round; there is no cloud, no star and no moon. An
-  install that holds no cycle of the weather takes a plain sky by the height of the sun.
-- **A far light** of a map that streams is drawn as a round point added over the frame, behind
-  whatever stands nearer: its colour by its intensity as its file states them, in the hours the
-  file lights it. It is drawn no smaller than a little over a pixel and dimmer the farther it
-  stands. ⚠ It lights no surface, and what the game makes of the intensity byte is not measured.
-- **A surface that glows** is drawn at its own colour whatever the sun and the hour's tint: a
-  material whose shader is one of the game's emissive ones, by the name its file states. One of
-  the shaders that glow by night alone is lit as any surface by day and glows once the sun is
-  under the horizon. ⚠ It gives no light to what stands beside it.
+- **The light** is the viewport's: the key light, the head light and the ambient a drawable's
+  surface takes in Solid and Material, over the viewport's background, at every hour
+  (`a_fed_frame_leaves_the_key_light_and_the_background_the_viewport_has`). An instance is drawn
+  in the tint its body states and fades between levels of detail by a dither.
+- **The mark of a selection** is an overlay: the meshes of what is selected, and of a thing a
+  drag holds, drawn again after the world in a flat tint and tested against the frame's depth, so
+  that what hides the thing hides its mark
+  (`what_is_picked_is_marked_over_the_frame_in_the_overlays_tint_and_what_hides_it_hides_its_mark`).
 - **Grass** is laid out from a map's grass lists: each list draws all its instances while the
   camera is within the list's distance of the middle of its box, grown by half the box's diagonal,
   each instance where the file's three shares of the box put it, in the file's colour, at a size
@@ -391,9 +388,6 @@ it on the device, and lays out the instances of the last selection the camera se
   reads the scale byte, the ground normal and the shade byte of an instance is not measured: an
   instance stands upright and unturned. A list whose archetype no model draws is counted with the
   lists not laid out.
-- **Water** is the level's water file, `water.xml`: each rectangle at its height, and the half of
-  one where the file cuts it, as one flat surface of one colour. A rectangle the file hides or
-  leaves out is not drawn.
 
 ## Checking it without a window
 
@@ -408,10 +402,9 @@ own `click X Y` at a place of the view selects as a person's click does, and `ke
 `scripts/shots/gta5_world.shots` flies six fixed cameras of an install the environment names at
 noon (a street, the city from height, open country, the coast, low over the sea and over a lake),
 and shoots and dumps each; its head says how it is run. It judges nothing: the shots are looked
-at. A dump also names the weather, the sheets of water and what is not drawn.
+at. A dump also names the weather and what is not drawn.
 `scripts/shots/gta5_world_hours.shots` shoots the city from height and the street at noon, at
-17.5 h and at midnight, then a lake and a field; a dump says how many far lights the camera sees
-of how many are held, and how many draws show their own colour unlit.
+17.5 h and at midnight, then a lake and a field: an hour changes what is placed, and no light.
 `scripts/shots/gta5_world_layers.shots` shows the collision at the street, the road nodes and
 links at a crossroads from height, and the occluders and far lights over roofs; `world layers
 WORD[@RADIUS],...` shows those layers and no other, waits for the answer and prints its counts, and
@@ -441,15 +434,15 @@ head says how to make.
   points, of an interior's rooms and portals, of the levels of detail or of sound; a link whose
   far node is in a region out of reach is counted and not drawn; what is shown is not kept from
   one run to the next; and no item of a layer is edited.
-- **The game's own look.** No shader of the game runs: no shadow, cloud, star, moon, fog, tint
-  palette or normal map. The sun and the ambient light are the plain day's of `WorldLook::frame`;
-  the install's time cycle gives the colours of the sky alone, and the weather chosen changes
-  what streams and the sky and nothing of the light.
-- **Water as the game draws it.** The surface is flat, opaque and of one colour: no wave, no
-  reflection, no depth, no foam at a shore, and a river that is a mesh of a map is drawn as that
-  mesh. A pack's own water file (an island's) is not read.
-- **Lights and occluders.** A far light is a point on the frame and lights no surface; the lights
-  a model carries (a street lamp's own) are not read; nothing culls by a map's occluders.
+- **The game's own look.** No shader of the game runs, and Shaded is disabled: no sun, sky,
+  shadow, cloud, star, moon, fog, exposure, tint palette, normal map or glow. The hour and the
+  weather chosen change what streams and nothing of the light.
+- **Water.** The level's water file, `water.xml`, is read and not drawn, so the sea and a lake
+  show their beds; a river that is a mesh of a map is drawn as that mesh. A pack's own water file
+  (an island's) is not read.
+- **Lights and occluders.** No far light is drawn in the frame, though
+  [the Far lights layer](#layers) shows where each stands; the lights a model carries (a street
+  lamp's own) are not read; nothing culls by a map's occluders.
 - **Prop lists and stand-ins.** A map's prop lists are not laid out, and a thing placed whose
   model nothing names draws nothing; the panel counts both. Grass does not bend, is not thinned
   with distance, and is not placed where the game scatters it at run time over a surface.
@@ -460,10 +453,8 @@ head says how to make.
 - **Editing beyond a move, a turn, a scale, a deletion, an add and a copy.** No arrow key nudges,
   the manipulator snaps to nothing, an added object is not dropped to the ground it hangs over,
   and an object of an interior is refused. No outline, no selection of several things, and no
-  selection of an instance of a grass list or of a prop list. ⚠ The tint multiplies a surface's colour, so it shows little on a dark surface.
+  selection of an instance of a grass list or of a prop list.
 - **Maps a script asks for.** A map held back until a script asks is not streamed and cannot be
   asked for from the screen ([what streams](#what-streams)).
-- **Light by night.** A night frame is lit by its far lights, by what glows and by the floor of
-  the ambient light: no lamp lights the street under it, and no window lights a wall.
 - **A memory budget of its own.** Models and textures are let go by the budgets the GTA VI world
   uses, the longest unused first.

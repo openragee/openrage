@@ -1715,8 +1715,8 @@ documents (`crates/domain/or-world-gta6/src/index_mount.rs`), the scan of an arc
 and `index::open` and `index::keys` the configuration folder: the crate takes neither from the app, and
 `src/state/gta6_worldview/index_shell.rs` is where the app gives its own. `occluders` streams
 the occluders of the maps near a view through the core's `Pool`; `material` is a model's
-material record (`CpuMaterial`, `Family`); `lights_law` is the law of a local light as the nested volumes that
-draw it, and `lights_vars` the variables of the timecycle frame the lights read. The feature `made-up` builds
+material record (`CpuMaterial`); and `ambient` holds the ambient scales of an interior, by which the
+streaming tells indoors from outdoors. The feature `made-up` builds
 `index::tests_support`, indexes made up by hand, outside a test, for the tests of the app. It
 depends on `or-world`, `or-io`, `or-title` and `or-job`, and on no other adapter
 (`no_adapter_crate_depends_on_another_or_above_itself`).
@@ -1845,8 +1845,8 @@ of the viewer and rewrote none of it.
   `a_script_managed_map_read_empty_as_a_parent_stays_wanted_where_a_camera_that_starts_past_its_child_drops_it`.
 
 Left of the part, and what stands in its way. The world's thread still streams and selects
-through GTA VI's own `Streamer`, the occluders and the lights still have their own loops and
-pools, and `select_asking` is whole. The core's `Driver` cannot hold GTA VI as both are built:
+through GTA VI's own `Streamer`, the occluders still have their own loop and
+pool, and `select_asking` is whole. The core's `Driver` cannot hold GTA VI as both are built:
 
 - **It is made over a `WorldInstall`**, which wants a model reader and a look; GTA VI's are
   the fifth part's.
@@ -2489,39 +2489,31 @@ kind and lists Vulkan's first.
 
 What [R71m](../direction/Roadmap.md#r71m-the-measures-that-decide-the-design) measured of the frame and of RDR2 on 2026-11-27, at `cb55fc42` with this change, each with the command that measures it again; GTA VI's programs are in [GTA_VI_Builds.md](../features/GTA_VI_Builds.md#what-a-builds-programs-come-to).
 
-**The deferred frame is six kinds of step and five passes no kind states.** `render_deferred` in `crates/runtime/or-renderer/src/viewport/game_frame.rs` draws two frames today: a GTA V drawable in Shaded, and the GTA VI World screen, which branches on whether the day carries GTA VI's post. `crates/runtime/or-renderer/tests/the_frame_as_targets_and_passes.rs` lists both in order and counts the kinds (`cargo nextest run -p or-renderer --test the_frame_as_targets_and_passes --no-capture` prints the list); a pass added to the source, or a call that records into the frame added to, taken from or moved within `render_deferred`, fails it until it is entered. What kind a step is, whose program draws it and how often are a reading entered by hand.
+**The deferred frame is four kinds of step, each by a program of the game or by none.** `render_deferred` in `crates/runtime/or-renderer/src/viewport/game_frame.rs` draws one frame: a GTA V drawable in Shaded. It draws no world. `crates/runtime/or-renderer/tests/the_frame_as_targets_and_passes.rs` lists it in order and counts the kinds (`cargo nextest run -p or-renderer --test the_frame_as_targets_and_passes --no-capture` prints the list); a pass added to the source, or a call that records into the frame added to, taken from or moved within `render_deferred`, fails it until it is entered. What kind a step is, whose program draws it and how often are a reading entered by hand.
 
 | Target | Format | Written by |
 |---|---|---|
-| The G-buffer, four targets | `GBUFFER_FORMAT` | the G-buffer pass; the third's alpha by the shadow's receive and the terrain's, the fourth's red and green by the occlusion's last pass |
-| Depth and stencil | `DEPTH_STENCIL_FORMAT` | the G-buffer pass, the nearer the greater; the stencil holds a material (`MATERIAL_DEFAULT`, `MATERIAL_TREE`, `MATERIAL_CLEAR` where nothing drew) and, above it, a room's marks (`ROOM_BIT`) |
-| The sun's shadow | `MAP_FORMAT` of `shadow`, four tiles one above the other | the cast |
+| The G-buffer, four targets | `GBUFFER_FORMAT` | the G-buffer pass; the third's alpha by the shadow's receive, the fourth's red and green by the occlusion's last pass |
+| Depth and stencil | `DEPTH_STENCIL_FORMAT` | the G-buffer pass, the nearer the greater; the stencil holds a material (`MATERIAL_DEFAULT`, `MATERIAL_TREE`, `MATERIAL_CLEAR` where nothing drew) |
+| The sun's shadow | `MAP_FORMAT` of `shadow` | the cast |
 | The depth at half size, and two of occlusion | 16-bit float, 8-bit | the occlusion's passes |
 | The lit frame | `HDR_FORMAT` | the lighting pass and every pass after it until the frame is mapped |
 | The map of the sky | 16-bit float, with levels | the CPU, when the day changes (`ReflectionMap`) |
-| The cloud noise, the terrain's shadow, the copy water reads, the bloom's buffers, a history of two | their own | one pass or copy each |
-| The mapped frame, then the screen | the display's | the resolve, then the anti-aliasing or the sharpening |
+| The cloud noise, the copy water reads, the bloom's buffers | their own | one pass or copy each |
+| The mapped frame, then the screen | the display's | the resolve, then the anti-aliasing |
 
 | Kind of step | What it is | Where the frame uses it |
 |---|---|---|
-| Surfaces | a scene's surfaces, each by the program its material's effect has for the pass's route | the G-buffer, the cast, what blends, the water's fog, the dome and its two discs |
-| Buckets | the host's own shader over its buckets of instances | the World screen alone: the G-buffer, the cast, what glows, what blends |
-| Screen | one program over the whole target, with its stencil test, blend and write mask | the shadow's receive, the occlusion, the directional light, the noise, the bloom, the resolve with the background or the halo it maps where nothing drew, the anti-aliasing; GTA VI's history, grade, bloom and sharpening; the terrain's shadow |
-| Instances | one program over a mesh the host keeps, once a record of a list the frame wrote | the point, spot and capsule lights, the fog volumes, the distant lights, the coronas, a room's marks |
-| Copy | one texture into another | the copy water reads; GTA VI's history, grade and bloom back into the lit frame |
-| Measure | a compute program whose counts are read back late | the exposure's meter |
+| Surfaces | a scene's surfaces, each by the program its material's effect has for the pass's route | the G-buffer, the cast, what blends, the water's fog, the sky's dome and discs |
+| Screen | one program over the whole target, with its stencil test, blend and write mask | the shadow's receive, the occlusion, the directional light, the sky's noise, the bloom, the resolve with the background or the halo it maps where nothing drew, the anti-aliasing |
+| Instances | one program over a mesh the host keeps, once a record of a list the frame wrote | the light volumes, the distant lights, the fog volumes |
+| Copy | one texture into another | the copy water reads |
 
-The GTA V frame takes five of the six, every one but Buckets, and the World screen all six (`the_frame_is_listed_in_the_passes_the_source_labels_and_the_kinds_it_needs_are_counted`). A row of a list must also state what the reading found in every kind: a condition on the frame's values (the occlusion's strength, whether the sun shines, whether a camera stands in a fog volume), one of several passes of a technique picked by them (the sky's variants, the directional light's), a stencil reference, a blend constant, and whether the pass keeps or clears what its target held. Five passes are no row as they stand, and each is code in `or-renderer` today:
+`the_frame_is_listed_in_the_passes_the_source_labels_and_the_kinds_it_needs_are_counted` holds the list to the source, every step to a program of the game's or to none, and no step to a call on the world. A row of a list must also state what the reading found in every kind: a condition on the frame's values (the occlusion's strength, whether the sun shines, whether a camera stands in a fog volume), one of several passes of a technique picked by them (the sky's variants, the directional light's), a stencil reference, a blend constant, and whether the pass keeps or clears what its target held.
 
-- **The world's cast**: four tiles of one target, each with its viewport, its view and the instances the CPU culled to it (`Cascades`, `draw_shadow`).
-- **The rooms' lamps**: a pass that marks the stencil and a pass of lamps for each box a frame has, up to `MOST_BOXES`, the marks kept or cleared by whether two boxes share their lamps (`record_rooms`).
-- **The terrain's shadow** is marched again only when the sun has turned since it last was.
-- **GTA VI's history**: two targets swapped from frame to frame, a camera offset every earlier step takes, and a history thrown away by how far the camera went.
-- **The meter**: counts read back a frame or two late, which set a later frame's exposure, and no pass while a read is pending. It is the one such pass of the GTA V frame.
+Between passes the CPU picks the sky's variant and writes its constants, builds the map of the sky when the day changes, writes each list of lights as records, and writes every constant, a game program's by the name its reflection gives it (`EngineConstants::values`, `lighting_values` and each pass's own). The bloom is already a list of steps as data (`plan` in `crates/runtime/or-renderer/src/game_shaders/bloom.rs`).
 
-Between passes the CPU fits the cascades and culls the instances to them, picks the sky's variant and writes its constants, builds the map of the sky when the day changes, writes each list of lights as records, and writes every constant: a game program's by the name its reflection gives it (`EngineConstants::values`, `lighting_values` and each pass's own), a host shader's as one block. The bloom of the GTA V frame is already a list of steps as data (`plan` in `crates/runtime/or-renderer/src/game_shaders/bloom.rs`). Of the World screen's steps that run a program, more are GTA V Legacy's than OpenRage's: the shadow's receive, the occlusion, the directional light and the light volumes, the sky's noise, dome and discs, the distant lights, the coronas, the fog volumes and the resolve all come from the borrowed pack.
-
-**A fallback surface and a game's program share one frame's targets in the GTA V frame.** The G-buffer pass records the scene's surfaces by the pack's programs and then the host's buckets by its own shader into the same four targets and the same depth and stencil; the cast and the pass of what blends take both the same way. Each brings its own vertex buffers and pipeline, so nothing of a vertex layout is shared; what is shared is the encoding, which the host's shader writes as the game's programs do (`the_games_passes_light_an_instance_of_the_world_as_they_light_a_surface_of_the_default_effect`), and the stencil's material. `a_surface_of_the_games_own_effect_and_an_instance_of_the_world_fill_one_g_buffer_and_hide_each_other_by_its_one_depth` draws one of each into one frame and reads the G-buffer where each hides the other. Both need a pack (`OPENRAGE_GAME_PACK`) and a device, so the default tier ignores them. GTA VI's own frame is another matter: its pixel programs write their own targets over a float depth with no stencil (`TARGETS` in `crates/runtime/or-renderer/src/game_shaders/meshlets.rs`), and a surface its programs do not draw is drawn after the frame is lit, as Material over the same depth, never into those targets.
+**A world's instances enter no target of that frame.** A world is drawn in the plain modes by the host's own program, in the viewport's forward passes ([the world session](#the-world-session)). GTA VI's own frame is another matter: its pixel programs write their own targets over a float depth with no stencil (`TARGETS` in `crates/runtime/or-renderer/src/game_shaders/meshlets.rs`), and a surface its programs do not draw is drawn after the frame is lit, as Material over the same depth, never into those targets.
 
 **RDR2's maps and types are GTA V's, in paged metadata under another head.** `crates/io/or-io-verify/tests/rdr2_world_census.rs` mounts an install with the keys its executable unlocks, counts every file by extension, puts a sample of each world extension to every reader that could take it, and looks in the bodies for what a world asks (`OPENRAGE_GAME_ROOT`, then `cargo nextest run --profile all -p or-io-verify --test rdr2_world_census --no-capture`). On the owner's install:
 
@@ -2773,13 +2765,13 @@ and opens the next.
 |---|---|
 | `src/state/world_session.rs` | `WorldSession`, what the screen and the panel ask (where it stands, its capabilities, its title's options, its camera and hour, what is waited for, what could not be read with its reason), and `WorldFeed`, what the bridge takes and tells back: the last selection, models and textures as plain data, the look's frame values, where a model stands on the device |
 | `src/state/world_session/driven.rs` | `DrivenSession`: a title of `or_worlds` opens the install, the core's `Driver` streams and selects on the session's thread, and maps, models and textures are read in three of the core's `Pool`s; an interior is read on that thread. Nothing is read on the thread that draws |
-| `src/state/world_session/mesh.rs` | a core `Model`, the game's vertex bytes with their layout, decoded on a reader to the vertices the plain pass draws, and to the `Shape` a pick tests |
+| `src/state/world_session/mesh.rs` | a core `Model`, the game's vertex bytes with their layout, decoded on a reader to the vertices the world's program draws, and to the `Shape` a pick tests |
 | `src/state/world_session/gta6.rs` | `Gta6Session`, a shell over GTA VI's viewer that hands the bridge no feed, answers a click on a thread of its own, draws a map as its document's tree places it (`lay_document`) and states `Capability::Pick` and `Capability::Edits` |
 | `src/state/gta6_world_edit.rs` | the World screen's edits of a GTA VI build: `edit_gta6_world_selection` stands, turns or scales the entity picked in the document of its map, opened behind the screen, as one step of that document; `world_follows_the_documents` lays each such map over the world by its document's revision; `world_edited_document` is the document the screen's Undo steps |
 | `src/state/gta6_world_delete.rs` | an entity taken out from the World screen, a submodule of `gta6_map`: `delete_gta6_world_selection` asks the session which maps the removal renumbers (`WorldSession::renumbered_with`, from the index's parent names), reads those no document holds on a worker (`WorldRemoval`, a job the list shows and stops), and `poll_world_removal` makes `or_world_gta6::edit::entities`' removal a step of each document, kept as one group (`MapsWork::world_groups`) that `world_step_follows` steps together from `AppState::step` |
 | `src/state/gta6_world_fits.rs` | whether the map document the World screen last changed still fits its archive: `world_fit_is_asked` plans its save on a worker with `AppState::archive_copy_plan`, the plan File ▸ Save into a copy of the archive… makes, writing nothing; `world_fit` gives the `Fit` of the document's revision and asks again where it changed |
 | `src/ui/panels/world_viewer_keys.rs` | the keys of a World view, shared by GTA V's and GTA VI's: `holds_keys` (a field that holds the keyboard takes its keys), `fly`, `world_command`, `edit_key` and `run`, which runs Undo, Redo and Delete for a view that holds the keyboard and the view's own command |
-| `src/render/viewport/world_plain.rs` | the bridge's path for a feed: pages of the kind the GTA VI world's are, one material a colour map and bucket, instances culled by their spheres and laid a run a model and level, the sun, the ambient light, the exposure and the clear colour from the look (`lit_by`), the world's water as one mesh (`water_mesh`), and the look's sky, the far lights and what glows (`sky_of`, `point_of`, `glows`) |
+| `src/render/viewport/world_plain.rs` | the bridge's path for a feed: pages of the kind the GTA VI world's are, one material a colour map and bucket, instances culled by their spheres and laid a run a model and level, drawn in the plain mode chosen for the world under the viewport's own lights and background, and the overlay's draws of what is picked (`marks`) |
 | `src/ui/panels/world_viewer_plain.rs` | the view and the panel of a fed world; `sections` lists what it shows from the capabilities, the options and where the world stands, and the Selection section holds the fields that move what is picked and the button that deletes it where the world states an edit store |
 | `src/state/workbench/world_edit.rs` | the World screen's edits: `move_world_selection`, `turn_world_selection` and `delete_world_selection` apply an envelope of GTA V's store over the session the Map workspace holds the project's maps in, keep the step in that workspace's Undo, record an import as a step of History, and hand the changed bodies to the world session |
 | `src/state/workbench/world_tool.rs` | the World screen's manipulator: `WorldTool` (the tool, the handle under the pointer and the drag under way), `world_gizmo`, and a drag as `world_drag_begins`, `world_drag_moves`, `world_drag_ends` and `world_drag_given_up` |
@@ -2807,9 +2799,9 @@ and opens the next.
   but never the Escape that leaves a clean frame
   (`a_click_in_the_view_selects_what_stands_at_that_pixel_and_escape_lets_it_go`). The panel's
   Selection section is `selection_lines` with three buttons, shown where the world states
-  `Capability::Pick`. The bridge lays the picked node with
-  `PICKED_TINT`, asked of the feed as `picked_node`, and with it every instance of its model laid
-  exactly where it stands: `Picked::twins` names those, the panel says each, and which of two such
+  `Capability::Pick`. The bridge marks the picked node, asked of the feed as `picked_node`, by the
+  renderer's overlay (`marks`, `set_world_picked`, in the tint `PICK_TINT`), and with it every
+  instance of its model laid exactly where it stands: `Picked::twins` names those, the panel says each, and which of two such
   the device shows is only the order they are drawn in. ⚠ A model the device let go is not drawn and
   is not met. ⚠ The position is copied through GTA V's script forms whatever the title: a title
   with script forms of its own would need a slot for them.
@@ -2884,12 +2876,11 @@ and opens the next.
   and names what was met from its map's body read again (`Bodies`): the node's place is
   `Instance::node`, which the streamer now states for every instance it lays. `poll` takes the
   answer as the same `Picking`, and tells the viewer what to tint (`Viewer::picked`, a `Tinted`):
-  the bridge asks the layout to lay those instances as picked (`Layout::picked`), which is
-  `or_renderer::world::PICKED` in the instance's `cast_only`, and lays the frame out again when
-  the pick changes. ⚠ The tint is not laid in the instance's own tint, as the plain pass lays
-  GTA V's: a model's own material takes none of an instance's tint, so the world's program
-  multiplies the albedo of a picked instance by `PICKED_TINT` itself, in the G-buffer and in the
-  plain modes alike. The address is the archive, the offset of the
+  the bridge asks the layout which of the instances it laid are those (`Layout::picked`,
+  `picked_laid`), hands their meshes to the renderer's overlay (`set_world_picked`), and lays the
+  frame out again when the pick changes. The overlay draws them again after the world in the flat
+  tint `PICK_TINT`, tested against the frame's depth, so no surface's shading knows of a pick and
+  an instance keeps its own tint and fade. The address is the archive, the offset of the
   map's body and the place, the words `rpf map-entity` takes, the archive between quotes where
   its path holds a space
   (`an_archive_whose_path_holds_a_space_is_one_word_of_the_address`). ⚠ Each click's thread
@@ -2910,10 +2901,9 @@ and opens the next.
   `what_another_node_places_exactly_where_the_picked_stands_is_named_as_its_twin`,
   `a_click_at_a_pixel_selects_the_entity_that_stands_there_and_a_click_on_the_sky_lets_go` (a
   session over a viewer of its own, on a world `World::of_maps` holds by hand),
-  `what_a_person_picked_is_laid_as_picked_and_nothing_else_is_laid_otherwise_than_before`,
-  `the_program_multiplies_a_picked_instance_by_the_tint_the_renderer_states` and, on a device with
-  a pack,
-  `a_picked_instance_of_a_models_material_fills_the_g_buffer_in_the_tint_of_a_pick_and_a_tint_alone_does_not`.
+  `what_a_person_picked_is_laid_as_picked_and_nothing_else_is_laid_otherwise_than_before` and, on
+  a device,
+  `what_is_picked_is_marked_over_the_frame_in_the_overlays_tint_and_what_hides_it_hides_its_mark`.
   ⚠ The shapes are a second copy of the positions and indices of every model on the device; what
   that costs in memory is not measured. ⚠ The view's click, the panel's section and the opening of
   the map's document are drawn by `scripts/shots/gta6_world_pick.shots` on a build, and by no
@@ -2924,9 +2914,7 @@ and opens the next.
   7,647; the unselected frame of the program before the pick's change differed from the one
   after in 7,791. **Open in the Map screen** showed the entity's map with that entity selected,
   at the position the World panel gave. `the_world_reads_as_its_reference_says` held after the
-  change to the digests written before it, 961 of 961 on that build, 2026-11-29. ⚠ Back from the
-  Map screen the World view is over-exposed until its exposure has converged again; whether the
-  screen did so before this change was not checked.
+  change to the digests written before it, 961 of 961 on that build, 2026-11-29.
 - **An edit.** `WorldSession::opened` lends the opened world and its index to the thread that
   draws, where the project's store applies; `lay` hands the session's thread the body of each map
   an edit changed, or none for a map the install's body stands for again, and the thread hands
@@ -2978,7 +2966,7 @@ and opens the next.
   draws with too; the World view paints its lines with egui over the frame's image, so no pass
   of a title lights it. A drag changes nothing but how the frame draws the picked node:
   `WorldSession::shift_picked` hands the session a matrix, `WorldFeed::picked_shift` hands it to
-  the bridge, and the plain pass lays that node, and no twin of it, through it with its sphere
+  the bridge, which lays that node, and no twin of it, through it with its sphere
   (`the_picked_node_is_laid_through_the_shift_of_a_drag_and_a_twin_of_it_is_not`). Letting go
   asks `world_edit` for what the handle changed alone: a move, a turn, or a scale, which is
   `first_edit::Change::Scale` through `store::scale_to`. ⚠ The shift stands after the drag until
@@ -3002,8 +2990,9 @@ and opens the next.
   each is read once a frame. A stand-in box is asked of no reader, so an entity with no archetype
   draws nothing; the session counts such instances and the lists no body lays out (`Undrawn`), and
   the panel says how many.
-- **Light.** A fed world draws in Material, each material one colour map in the renderer's
-  standard family, under the key light and over the background the viewport has: the bridge sets
+- **Light.** A fed world draws in the plain mode chosen for it, Material at first
+  (`a_fed_frame_is_drawn_in_the_plain_mode_chosen_for_a_world_and_never_in_shaded`), each
+  material one colour map, under the key light and over the background the viewport has: the bridge sets
   no light, sky, exposure, water or glow of its own
   (`a_fed_frame_leaves_the_key_light_and_the_background_the_viewport_has`). An instance's tint is
   what its body states (`an_instance_takes_the_colour_its_body_states`).
@@ -3021,7 +3010,8 @@ and opens the next.
   file as placing it a second time. One copy of a map streams since the same day
   ([what streams](#what-streams-of-a-gta-v-mount)). Of the view's pixels, those that differ from the shot before the
   click by more than 24 of 255 in a channel: 19,107 for the building, and for the palm none while
-  the picked node alone was tinted and 3,341 once its twin was tinted with it.
+  the picked node alone was tinted and 3,341 once its twin was tinted with it, the tint then a
+  multiplier of the surface's colour and not the overlay.
 - **Measured.** On the owner's Mac on 2026-11-28, with the code as this section first described
   it, by a shots script kept in scratch at 1600 by 900 pixels (no suite of the tree holds these
   figures). At a street camera

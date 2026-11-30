@@ -124,6 +124,31 @@ edge of the ped once, from the vertices as the last pose wrote them, so a clip m
 moves the ped. Shaded is not offered: the game's passes belong to a document's materials. The
 self-check draws each view and the bones through the viewport.
 
+## The World screens
+
+Both World screens take the same pills, drawn by `world_mode_pills` in
+`src/ui/panels/viewport.rs`. The mode is the bridge's (`world_mode` and `set_world_mode` in
+`src/render/viewport/world.rs`): Material until one is chosen, and kept in no preference. Channel
+is not offered.
+
+| Mode | Draws of a world |
+|---|---|
+| Wireframe | each mesh's triangles as lines in the instance's tint, unlit; disabled, with its reason, on a device that draws no triangle as lines |
+| Solid | each mesh in the instance's tint, with no map |
+| Material | each mesh with its one colour map times the instance's tint: opaque, cut out by the map's coverage, or blended by it, as its bucket says |
+| Shaded | nothing: the pill is offered and disabled, and its tooltip says "Shaded is not available for a world yet: no world is drawn by the game's own shaders" |
+
+A world is drawn by one program, `WORLD_SHADER` in `crates/runtime/or-renderer/src/world/shader.rs`,
+whose Solid and Material stages take the key light, the head light and the ambient a drawable's
+surface takes, over the viewport's background. An instance keeps the tint its body states and its
+level-of-detail fade, a dither. No sky, sun, exposure, water, glow, shadow, lamp or post chain is
+drawn for a world. What is picked is marked after the world by an overlay in a flat tint
+(`PICK_TINT`), tested against the frame's depth. The tests are
+`a_world_is_offered_the_four_modes_and_shaded_is_refused_with_its_reason` and
+`a_world_is_drawn_as_each_plain_mode_draws_a_surface_and_shaded_draws_none_of_it`;
+[GTA_V_World_Viewer.md](GTA_V_World_Viewer.md) and [GTA_VI_World_Viewer.md](GTA_VI_World_Viewer.md)
+say what each screen hands the program.
+
 ## Out of scope
 
 A sky or an environment image behind the model; the game's post-processing; a

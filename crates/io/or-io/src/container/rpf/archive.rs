@@ -111,6 +111,7 @@ pub struct RpfArchive {
     /// the names were scanned and none carried a platform extension (a hash-named table).
     pub(super) names_platform: OnceLock<Option<u8>>,
     /// Which backend reads this archive's bodies and nested archives: a flat table, or RPF9's state.
+    #[cfg_attr(not(feature = "gta6"), allow(dead_code))]
     pub(super) backend: RpfBackend,
 }
 

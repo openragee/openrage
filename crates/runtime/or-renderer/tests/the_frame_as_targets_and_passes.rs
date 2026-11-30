@@ -67,14 +67,21 @@ const SITES: [(&str, Draws, [usize; 3]); 26] = [
         Draws::Apart,
         [1, 0, 1],
     ),
+    // The copy of the shadow's map the game's resolve of it samples, or of the traced rays'
+    // mask into the mask the lighting reads.
+    (
+        "game_shaders/meshlets/frame_shadow.rs",
+        Draws::Model,
+        [1, 0, 0],
+    ),
     // A step of a GTA VI frame taken by a pass or a compute program of the game's own: those
-    // that take each pixel's occlusion, and that meter, expose and tone the lit frame.
+    // that take each pixel's occlusion and resolve the sun's shadow, and that meter, expose
+    // and tone the lit frame.
     (
         "game_shaders/meshlets/frame_steps.rs",
         Draws::Model,
         [1, 1, 0],
     ),
-    ("game_shaders/meshlets/sun_mask.rs", Draws::Model, [1, 0, 0]),
     ("game_shaders/shadow.rs", Draws::Frame, [2, 0, 0]),
     ("game_shaders/stand_in.rs", Draws::Apart, [2, 0, 0]),
     // The sun's mask of a model written by rays, a tile at a time.

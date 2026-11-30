@@ -13,6 +13,7 @@ use super::forward::LIT;
 use super::frame_cones::Cones;
 use super::frame_covered::Covered;
 use super::frame_light::{checked, texel};
+use super::frame_shadow::Cascades;
 use super::frame_steps::{
     FrameCompute, FrameComputeStages, FrameDraw, FrameDrawStages, StepGroups,
 };
@@ -50,6 +51,8 @@ pub struct Tone {
     pub dark_at: f32,
     /// What the install and the cycle state of the occlusion.
     pub cones: Cones,
+    /// What the install states of the sun's shadow.
+    pub shadow: Cascades,
 }
 
 /// A curve from a luminance to stops.
@@ -240,11 +243,13 @@ const CORNERS: [f32; 6] = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
 
 /// The steps as the binder fed them: the three compute programs of the range (the first reads
 /// the lit frame, the second a level, the last a level one group takes whole), the two of the
-/// meter, and the passes that expose and tone; and the compute program that takes each
-/// pixel's occlusion, which runs before the frame is lit.
+/// meter, and the passes that expose and tone; and the compute programs that take each
+/// pixel's occlusion and resolve the sun's shadow into its mask, which run before the frame
+/// is lit.
 #[derive(Debug, Clone)]
 pub struct FrameToneStages {
     pub cones: FrameComputeStages,
+    pub cascades: FrameComputeStages,
     pub range: [FrameComputeStages; 3],
     pub bins: FrameComputeStages,
     pub means: FrameComputeStages,
@@ -255,6 +260,7 @@ pub struct FrameToneStages {
 /// The steps built for a device.
 pub struct FrameTone {
     pub(super) cones: FrameCompute,
+    pub(super) cascades: FrameCompute,
     range: [FrameCompute; 3],
     bins: FrameCompute,
     means: FrameCompute,
@@ -270,6 +276,7 @@ impl FrameTone {
             let [first, down, last] = &stages.range;
             Ok(Self {
                 cones: FrameCompute::build(device, &stages.cones)?,
+                cascades: FrameCompute::build(device, &stages.cascades)?,
                 range: [
                     FrameCompute::build(device, first)?,
                     FrameCompute::build(device, down)?,
@@ -541,6 +548,7 @@ mod tests {
             bright_at: -5.0,
             dark_at: -2.5,
             cones: Cones::UNSTATED,
+            shadow: Cascades::UNSTATED,
         }
     }
 

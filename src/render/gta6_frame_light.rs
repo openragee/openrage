@@ -45,12 +45,14 @@ struct Program {
 /// The programs of the lighting passes, read once: the full-screen vertex program, each kind's
 /// pixel program and the tables' own; then the three compute programs that take the lit
 /// frame's range and the two that meter it, and the two programs of the pass that exposes it
-/// and of the pass that tones it; and the compute program that takes each pixel's occlusion.
+/// and of the pass that tones it; and the compute programs that take each pixel's occlusion
+/// and resolve the sun's shadow.
 struct Programs {
     vertex: Program,
     kinds: BTreeMap<u32, Program>,
     tables: Vec<(Gta6Table, Program)>,
     cones: Program,
+    cascades: Program,
     range: [Program; 3],
     meter: [Program; 2],
     exposure: [Program; 2],
@@ -60,6 +62,8 @@ struct Programs {
 /// The compute program that takes each pixel's occlusion, a pair of pixels a thread as the
 /// game runs it, by how its name starts.
 const CONES: &str = "CS_ScreenSpaceBentConesCheckerboard_";
+/// The compute program that resolves the sun's shadow into its mask, a tile a group.
+const CASCADES: &str = "CS_ShadowRenderTiledCascades_";
 
 /// The compute programs that take the lit frame's least and greatest luminance, by how their
 /// names start: from the frame, from a level, and from the last level.
@@ -205,6 +209,7 @@ fn programs(archive: &Path) -> Result<Programs, String> {
             kinds,
             tables,
             cones: step(CONES)?,
+            cascades: step(CASCADES)?,
             range: [step(RANGE[0])?, step(RANGE[1])?, step(RANGE[2])?],
             meter: [step(METER[0])?, step(METER[1])?],
             exposure: pass(or_cli::GTA6_EXPOSURE_PASS)?,
@@ -265,6 +270,7 @@ fn tone_stages(programs: &Programs) -> Result<FrameToneStages, String> {
     let [first, down, last] = &programs.range;
     Ok(FrameToneStages {
         cones: counts(&programs.cones)?,
+        cascades: counts(&programs.cascades)?,
         range: [counts(first)?, counts(down)?, counts(last)?],
         bins: counts(&programs.meter[0])?,
         means: counts(&programs.meter[1])?,

@@ -1,4 +1,4 @@
-//! The scene's second writer of the sun's mask: the game's walk handed over, fed each frame,
+//! A writer of the sun's mask in the place of the resolve of the map: the game's walk handed over, fed each frame,
 //! recorded after the targets, and asked about by the Shaded line and the counters.
 
 use glam::{Mat4, Vec3};
@@ -27,7 +27,7 @@ pub fn light_for(view_proj: [f32; 16], towards: [f32; 3], camera: [f32; 3]) -> V
 }
 
 impl MeshletScene {
-    /// Have the sun's mask written by `traced` where it runs, or by the shadow map alone for `None`.
+    /// Have the sun's mask written by `traced` where it runs, or by the game's resolve of the shadow map alone for `None`.
     pub fn trace_with(&self, traced: Option<TracedMask>) {
         *self.traced.borrow_mut() = traced;
         self.forget();
@@ -61,7 +61,7 @@ impl MeshletScene {
         }
     }
 
-    /// Whether this frame's mask is the traced writer's, so the shadow map writes none.
+    /// Whether this frame's mask is the traced writer's, so the shadow map is resolved into none.
     pub(super) fn traced_writes(&self) -> bool {
         self.traced
             .borrow()
@@ -79,7 +79,7 @@ impl MeshletScene {
         let view = View {
             view_proj: lighting.view_proj.to_cols_array(),
             towards: lighting.sky.towards.to_array(),
-            disc: sun_shadow::words(&lighting.sky, true)[1],
+            disc: sun_shadow::disc_of(&lighting.sky),
             clouds: lighting.sky.scene.clouds.open,
         };
         // A ray starts where the shadow map's test does, so what it leaves lit the ray does too.

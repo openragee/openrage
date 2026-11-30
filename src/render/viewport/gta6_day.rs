@@ -8,7 +8,7 @@ use glam::Vec3;
 use or_io::gta5::data::timecycle::{Keyframe, TimeTable};
 use or_io::gta5::data::visual_settings::VisualSettings;
 use or_renderer::game_shaders::meshlets::{
-    nine_of, Clouds, Cones, Curve, Dome, Filmic, Scene, Sky, Tone,
+    nine_of, Cascades, Clouds, Cones, Curve, Dome, Filmic, Scene, Sky, Tone,
 };
 use or_title::TimecycleData;
 
@@ -277,6 +277,23 @@ fn cones_of(frame: &Keyframe, settings: &VisualSettings) -> Cones {
     }
 }
 
+/// What the install's tuning values state of the sun's shadow, with the game's own number
+/// where they state none.
+fn cascades_of(settings: &VisualSettings) -> Cascades {
+    let unstated = Cascades::UNSTATED;
+    let soft = |name: &str, unstated: f32| {
+        settings.get_f32(&format!("cascadeshadow.softshadows.{name}"), unstated)
+    };
+    Cascades {
+        edge_filter: settings.get_f32("cascadeshadows.edgeFilterScale", unstated.edge_filter),
+        slope_bias: settings.get_f32("cascadeshadows.shaderSlopeBiasFactor", unstated.slope_bias),
+        soft_within: soft("maxDistance", unstated.soft_within),
+        sun: soft("angularDiameterOfSun", unstated.sun),
+        sun_covered: soft("angularDiameterFullyCloudCoveredSun", unstated.sun_covered),
+        interior: soft("interiorsoftness", unstated.interior),
+    }
+}
+
 /// How a frame lit by `frame` is metered and toned, with the install's tuning values; `disc`
 /// is the tangent of half the lighting body's disc.
 fn tone_of(frame: &Keyframe, settings: &VisualSettings, disc: f32) -> Tone {
@@ -316,6 +333,7 @@ fn tone_of(frame: &Keyframe, settings: &VisualSettings, disc: f32) -> Tone {
         most: frame.get_or("postfx_exposure_max", 32.0),
         added: frame.get_or("postfx_exposure", 0.0) + frame.get_or("postfx_exposure_tweak", 0.0),
         cones: cones_of(frame, settings),
+        shadow: cascades_of(settings),
         bright,
         dark,
         bright_at,

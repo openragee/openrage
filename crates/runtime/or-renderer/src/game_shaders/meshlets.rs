@@ -372,12 +372,10 @@ pub struct MeshletScene {
     toned: wgpu::TextureView,
     toned_group: wgpu::BindGroup,
     light: wgpu::Buffer,
-    /// The screen's mask of the directional light, which the frame is lit through, and the pass
-    /// that fills it from the shadow's tile.
+    /// The mask of the directional light as the traced rays write it.
     mask: SunMask,
-    mask_layout: wgpu::BindGroupLayout,
-    mask_writer: wgpu::RenderPipeline,
-    /// The mask's second writer, the game's walk over the model's arena, where one is set.
+    /// A writer of the mask in the place of the game's own resolve of the map: the game's walk
+    /// over the model's arena, where one is set.
     traced: std::cell::RefCell<Option<super::trace::TracedMask>>,
     /// The game's own lighting passes bound to the targets, where any is set.
     frame_light: std::cell::RefCell<Option<frame_light::Lit>>,
@@ -385,7 +383,7 @@ pub struct MeshletScene {
     number: u64,
     /// The ground laid under the model, drawn into the targets after its surfaces.
     ground: ground::Ground,
-    /// The tile the sun's shadow is cast into, and the camera's matrix and the light's, which a
+    /// The map whose first row the sun's shadow is cast into, and the camera's matrix and the light's, which a
     /// frame copies in turn to where the surfaces read the view.
     shadow_map: wgpu::TextureView,
     matrices: wgpu::Buffer,
@@ -1372,7 +1370,7 @@ fn light_bytes(lighting: &Lighting, casts: bool) -> [u8; LIGHT_BYTES] {
     words[20..36].copy_from_slice(&lighting.view_proj.inverse().to_cols_array());
     let to_tile = sun_shadow::cast_of(sky).unwrap_or(Mat4::IDENTITY);
     words[36..52].copy_from_slice(&to_tile.to_cols_array());
-    words[52..56].copy_from_slice(&sun_shadow::words(sky, casts));
+    words[52..54].copy_from_slice(&[f32::from(u8::from(casts)), sun_shadow::disc_of(sky)]);
     words[56..176].copy_from_slice(&sky.scene.words());
     // The ground is a surface of the targets ([`ground`]): the resolve lays none of its own.
     words[56 + 7] = 0.0;
@@ -1472,10 +1470,6 @@ impl MeshletScene {
         }
 
         let (targets, depth) = targets_of(device, &formats, size);
-        let resolve_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("meshlet-resolve"),
-            source: wgpu::ShaderSource::Wgsl(RESOLVE.into()),
-        });
         let texture =
             |binding: u32, sample_type: wgpu::TextureSampleType| wgpu::BindGroupLayoutEntry {
                 binding,
@@ -1527,23 +1521,14 @@ impl MeshletScene {
                 resource: wgpu::BindingResource::TextureView(&toned),
             }],
         });
-        let shadow_map = sun_shadow::tile(device);
+        let shadow_map = sun_shadow::map(device);
         let matrices = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("meshlet-matrices"),
             size: 128,
             usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let mask_layout = sun_mask::layout(device);
-        let mask_writer = sun_mask::writer(device, &mask_layout, &resolve_shader);
-        let mask = SunMask::new(
-            device,
-            &mask_layout,
-            size,
-            (targets.as_slice(), &depth),
-            &light,
-            &shadow_map,
-        )?;
+        let mask = SunMask::new(device, size);
         let resolve_group = resolve_group(device, &resolve_layout, &targets, &depth, &light)?;
         let over = forward::Over::new(
             device,
@@ -1574,8 +1559,6 @@ impl MeshletScene {
             toned_group,
             light,
             mask,
-            mask_layout,
-            mask_writer,
             traced: Default::default(),
             frame_light: Default::default(),
             number: PREPARED.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
@@ -1630,16 +1613,7 @@ impl MeshletScene {
     /// Make the targets anew for a frame of `size`.
     pub fn resize(&mut self, device: &wgpu::Device, size: (u32, u32)) {
         let (targets, depth) = targets_of(device, &self.formats, size);
-        let Ok(mask) = SunMask::new(
-            device,
-            &self.mask_layout,
-            size,
-            (targets.as_slice(), &depth),
-            &self.light,
-            &self.shadow_map,
-        ) else {
-            return;
-        };
+        let mask = SunMask::new(device, size);
         let lit_by = &self.resolve_layout;
         if let Ok(group) = resolve_group(device, lit_by, &targets, &depth, &self.light) {
             self.resolve_group = group;
@@ -1806,7 +1780,7 @@ impl MeshletScene {
                 calls.written += written;
             });
             if let Some(lit) = self.frame_light.borrow().as_ref() {
-                lit.write(queue, lighting);
+                lit.write(queue, lighting, cast);
             }
         }
         self.update_traced(queue, lighting);
@@ -1834,6 +1808,8 @@ impl MeshletScene {
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        let [across, down, width, height] = sun_shadow::FIRST_ROW;
+        pass.set_viewport(across, down, width, height, 0.0, 1.0);
         self.draw_surfaces(&mut pass, true);
         drop(pass);
         for (buffer, at) in views() {
@@ -1861,9 +1837,6 @@ impl MeshletScene {
         mark(encoder, "model targets");
         // The traced mask moves with no stale of its own: what reads it is drawn again after it.
         now.lit |= self.record_traced(encoder);
-        if now.lit {
-            self.record_lit(encoder);
-        }
         if forward::redraws(now) {
             self.over.record(self, encoder);
         }
@@ -1909,14 +1882,6 @@ impl MeshletScene {
         }
     }
 
-    /// Fill the mask from the tile and the targets.
-    fn record_lit(&self, encoder: &mut wgpu::CommandEncoder) {
-        if !self.traced_writes() {
-            self.mask.record(encoder, &self.mask_writer);
-            self.count_full_screen(1, 1);
-        }
-    }
-
     /// Tone the lit frame onto the frame `pass` draws, with its depth.
     pub fn record(&self, pass: &mut wgpu::RenderPass<'_>) {
         self.over.show(self, pass);
@@ -1929,6 +1894,7 @@ mod frame_around;
 mod frame_cones;
 mod frame_covered;
 mod frame_light;
+mod frame_shadow;
 mod frame_steps;
 mod frame_tone;
 mod ground;
@@ -1944,6 +1910,7 @@ pub use frame_cones::Cones;
 pub use frame_light::{
     FrameLightPass, FrameLightStages, FrameLightTables, FrameTableStages, TableStages, LIT_KINDS,
 };
+pub use frame_shadow::Cascades;
 pub use frame_steps::{FrameCompute, FrameComputeStages, FrameDraw, FrameDrawStages};
 pub use frame_tone::{Curve, Filmic, FrameTone, FrameToneStages, Tone};
 use resolve::RESOLVE;

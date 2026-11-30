@@ -249,6 +249,11 @@ impl Open {
         })
     }
 
+    /// The copy of the depth, as floats a sampler filters.
+    pub(super) fn depth(&self) -> &wgpu::TextureView {
+        &self.copied[1]
+    }
+
     /// Write what `cones` states and the view of `view_proj` from `eye` into what the step and
     /// the lighting read.
     pub(super) fn write(&self, queue: &wgpu::Queue, cones: &Cones, view_proj: Mat4, eye: Vec3) {

@@ -11,6 +11,7 @@ use naga::ShaderStage;
 use super::forward::LIT;
 use super::frame_around::Around;
 use super::frame_cones::{Cones, Open};
+use super::frame_shadow::{Cascades, Cast};
 use super::frame_tone::{FrameTone, Toned};
 use super::shared::Made;
 use super::{bind, required_in, Feed, FrameFeed, Held, Lighting, MeshletScene, DEPTH, GROUPS};
@@ -465,6 +466,8 @@ pub(super) struct Lit {
     fit: Option<wgpu::TextureView>,
     /// The step that takes each pixel's occlusion before the passes read it.
     open: Open,
+    /// The step that resolves the sun's shadow into the mask the passes read.
+    cast: Cast,
     /// The steps that meter, expose and tone the lit frame.
     toned: Toned,
     size: (u32, u32),
@@ -530,7 +533,19 @@ impl Lit {
             wgpu::TextureDimension::D3,
             &NO_LIGHT.to_le_bytes(),
         );
+        // The step and the passes read the same records of the frame's light.
+        let mut made = Made::clamped(device);
+        let cast = Cast::bind(
+            device,
+            queue,
+            tone,
+            scene,
+            (open.depth(), &view_record, &open.lights),
+            &mut made,
+            size,
+        )?;
         let view = |view: &wgpu::TextureView| Some(Feed::Held(Held::View(view.clone())));
+        let buffer = |buffer: &wgpu::Buffer| Some(Feed::Held(Held::Buffer(buffer.clone())));
         // What the scene or the tables hold of a feed; `None` leaves it to the frame's own
         // records, or at nought.
         let held = |frame: FrameFeed| match frame {
@@ -540,8 +555,10 @@ impl Lit {
                 _ => Some(Feed::Bytes(Vec::new())),
             },
             FrameFeed::Depth => view(&scene.depth),
-            FrameFeed::SunMask => view(&scene.mask.roots),
-            FrameFeed::ViewRecord => Some(Feed::Held(Held::Buffer(view_record.clone()))),
+            FrameFeed::SunMask => view(&cast.roots),
+            FrameFeed::Kept(super::frame_shadow::TILES_READ) => buffer(&cast.tiles),
+            FrameFeed::Kept(super::frame_shadow::CASCADES) => buffer(&cast.cascades),
+            FrameFeed::ViewRecord => buffer(&view_record),
             FrameFeed::AroundMatte => view(&around.targets[0]),
             FrameFeed::AroundGloss => view(&around.targets[1]),
             FrameFeed::AroundGlossUnder => view(&around.targets[2]),
@@ -555,9 +572,7 @@ impl Lit {
             FrameFeed::EnvironmentFit => tables.fit.as_ref().and_then(view),
             FrameFeed::NoLights => view(&no_lights),
             FrameFeed::Kept(super::frame_cones::CONES) => view(&open.cones),
-            FrameFeed::Kept(super::frame_cones::LIGHTS) => {
-                Some(Feed::Held(Held::Buffer(open.lights.clone())))
-            }
+            FrameFeed::Kept(super::frame_cones::LIGHTS) => buffer(&open.lights),
             // The eye at the origin: the view's record takes a pixel to a place about the eye.
             FrameFeed::Kept(super::frame_cones::VIEW) => Some(Feed::Bytes(Vec::new())),
             // Nothing exposes the light before it is toned: the frame's scale is one.
@@ -566,7 +581,6 @@ impl Lit {
             }
             _ => None,
         };
-        let mut made = Made::clamped(device);
         let mut bound = Vec::new();
         for pass in passes {
             let mut feeds = pass.feeds.clone();
@@ -600,13 +614,15 @@ impl Lit {
             around,
             fit: tables.fit.clone(),
             open,
+            cast,
             toned,
             size,
         })
     }
 
-    /// Write what `lighting` lights by into what the passes read of it.
-    pub(super) fn write(&self, queue: &wgpu::Queue, lighting: &Lighting) {
+    /// Write what `lighting` lights by, and the shadow `cast` casts into the map, into what the
+    /// passes and the steps read of them.
+    pub(super) fn write(&self, queue: &wgpu::Queue, lighting: &Lighting, cast: Option<Mat4>) {
         let record = view_record(lighting.view_proj, lighting.camera, self.size);
         queue.write_buffer(&self.view_record, 0, &record);
         // The eye is the origin of the places the view's record gives.
@@ -614,6 +630,9 @@ impl Lit {
         self.toned.write(queue, &lighting.sky);
         let cones = lighting.sky.tone.map_or(Cones::UNSTATED, |tone| tone.cones);
         (self.open).write(queue, &cones, lighting.view_proj, lighting.camera);
+        let tuned = (lighting.sky.tone).map_or(Cascades::UNSTATED, |tone| tone.shadow);
+        let view = (lighting.view_proj, lighting.camera);
+        self.cast.write(queue, &tuned, cast, view);
     }
 }
 
@@ -716,6 +735,13 @@ impl MeshletScene {
             // The copies' pass, then the step's.
             self.count(|calls| {
                 calls.passes += 2;
+                calls.draws += 1;
+                calls.binds += binds;
+            });
+            // After the copies: the mask's step reads the depth they hold.
+            let (passes, binds) = lit.cast.record(encoder, self.traced_writes());
+            self.count(|calls| {
+                calls.passes += passes;
                 calls.draws += 1;
                 calls.binds += binds;
             });

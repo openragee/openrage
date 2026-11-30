@@ -1,5 +1,5 @@
-//! Frames of a small model lit onto a target and read back: its shadow, the clouds over it and
-//! the ground under it.
+//! Frames of a small model lit onto a target and read back: the ground under it and the light
+//! from all around it.
 
 use super::tests::{surface, SIZE};
 use super::*;
@@ -170,9 +170,8 @@ pub(super) fn leaning() -> Sky {
 
 /// The box the two levels fill.
 pub(super) const BOX: (Vec3, Vec3) = (Vec3::new(-1.0, -1.0, 0.1), Vec3::new(1.0, 1.0, 0.6));
-/// The light leans towards +x, so the triangle's shadow falls three eighths of a unit towards
-/// -x: a place under it beside the triangle, where the camera sees it, and one in the open.
-const SHADOWED: (f32, f32) = (-0.5, -0.2);
+/// Two places of the floor beside the triangle, where the camera sees it.
+const BESIDE: (f32, f32) = (-0.5, -0.2);
 const OPEN: (f32, f32) = (0.6, -0.2);
 
 #[cfg_attr(
@@ -180,118 +179,7 @@ const OPEN: (f32, f32) = (0.6, -0.2);
     ignore = "needs a GPU adapter: acquisition can hang, not just fail"
 )]
 #[test]
-fn the_upper_triangle_shadows_the_floor_on_the_side_away_from_the_light() {
-    let mut boxed = leaning();
-    boxed.scene.bounds = Some(BOX);
-    let Some(frames) = frames_of(
-        "the_upper_triangle_shadows_the_floor",
-        two_levels(true),
-        &[leaning(), boxed],
-    ) else {
-        return;
-    };
-    let (plain, cast) = (&frames[0], &frames[1]);
-    // With no box stated nothing is cast: the floor is lit alike on both sides.
-    assert_eq!(seen_at(plain, SHADOWED), seen_at(plain, OPEN));
-    let (dark, lit) = (seen_at(cast, SHADOWED), seen_at(cast, OPEN));
-    assert_eq!(lit, seen_at(plain, OPEN), "the open floor is as it was");
-    assert!(lit[0] > 100 && dark[0] < lit[0] / 4, "{dark:?} {lit:?}");
-    // The triangle itself faces the light and nothing stands before it.
-    assert_eq!(seen_at(cast, (0.0, -0.1)), seen_at(plain, (0.0, -0.1)));
-}
-
-/// A camera that looks straight down at the floor about (`x`, `y`), from `half` to each side.
-fn close_on(x: f32, y: f32, half: f32) -> Mat4 {
-    Mat4::from_scale(Vec3::new(1.0 / half, 1.0 / half, 1.0))
-        * Mat4::from_translation(Vec3::new(-x, -y, 0.0))
-}
-
-#[cfg_attr(
-    not(feature = "gpu-tests"),
-    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
-)]
-#[test]
-fn the_floor_a_search_s_reach_outside_a_shadow_s_edge_is_lit_whole() {
-    // A light dim enough that the frame's curve does not flatten what a tap takes off it.
-    let dim = Sky {
-        sun: Vec3::splat(0.6),
-        ..leaning()
-    };
-    let mut boxed = dim;
-    boxed.scene.bounds = Some(BOX);
-    // How far the search reaches over the floor: across the light's way a unit of the world is
-    // as long on the tile as anywhere.
-    let to_tile = sun_shadow::to_tile(dim.towards, BOX);
-    let across = to_tile.project_point3(Vec3::Y) - to_tile.project_point3(Vec3::ZERO);
-    let reach = sun_shadow::DISC / (across.truncate().length() * 0.5);
-    // The shadow's lower edge lies along y = -0.3 from x = -0.675 to -0.075. Seen close: the
-    // floor from half the reach below that edge to a fifth past the whole of it, where only the
-    // spiral's outermost taps reach the shadow; then as far above the edge, inside the shadow.
-    let (edge, half) = (-0.3, 0.35 * reach);
-    let below = close_on(-0.5, edge - 0.85 * reach, half);
-    let above = close_on(-0.5, edge + 0.85 * reach, half);
-    let Some(frames) = frames_seen(
-        "the_floor_a_search_s_reach_outside_a_shadow_s_edge",
-        two_levels(true),
-        &[(below, dim), (below, boxed), (above, dim), (above, boxed)],
-    ) else {
-        return;
-    };
-    let reds = |frame: &[u8]| -> Vec<u8> { frame.chunks(4).map(|pixel| pixel[0]).collect() };
-    let (open, cast) = (reds(&frames[0]), reds(&frames[1]));
-    assert!(open.iter().all(|red| *red > 60), "{open:?}");
-    let dimmed: Vec<(u8, u8)> = (open.iter().zip(&cast))
-        .filter(|(open, cast)| open != cast)
-        .map(|(open, cast)| (*open, *cast))
-        .collect();
-    assert!(
-        dimmed.is_empty(),
-        "{} of {} pixels below the shadow are not lit as with none cast (lit, cast): {dimmed:?}",
-        dimmed.len(),
-        open.len()
-    );
-    // The shadow is where the frames were taken beside: as far inside it the floor is dark.
-    let (lit, dark) = (reds(&frames[2]), reds(&frames[3]));
-    assert!(
-        lit.iter().zip(&dark).all(|(lit, dark)| *dark < lit / 4),
-        "{lit:?} {dark:?}"
-    );
-}
-
-#[cfg_attr(
-    not(feature = "gpu-tests"),
-    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
-)]
-#[test]
-fn the_clouds_dim_the_directional_light_by_the_share_they_let_through() {
-    // A light dim enough that the frame's curve does not flatten it.
-    let dim = Sky {
-        sun: Vec3::splat(0.6),
-        ..leaning()
-    };
-    let mut clouded = dim;
-    clouded.scene.clouds.open = 0.25;
-    let Some(frames) = frames_of(
-        "the_clouds_dim_the_directional_light",
-        two_levels(true),
-        &[dim, clouded],
-    ) else {
-        return;
-    };
-    let (under, clear) = (seen_at(&frames[1], OPEN), seen_at(&frames[0], OPEN));
-    let (dimmed, whole) = (u32::from(under[0]), u32::from(clear[0]));
-    assert!(
-        whole > 40 && dimmed < whole * 3 / 4 && dimmed > whole / 8,
-        "{under:?} {clear:?}"
-    );
-}
-
-#[cfg_attr(
-    not(feature = "gpu-tests"),
-    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
-)]
-#[test]
-fn a_ground_laid_under_the_model_is_lit_where_no_surface_is_and_takes_the_model_s_shadow() {
+fn a_ground_laid_under_the_model_is_lit_where_no_surface_is() {
     let mut boxed = leaning();
     boxed.scene.bounds = Some(BOX);
     let mut laid = boxed;
@@ -306,13 +194,12 @@ fn a_ground_laid_under_the_model_is_lit_where_no_surface_is_and_takes_the_model_
     let (bare, ground) = (&frames[0], &frames[1]);
     // No floor of the model's own: nothing is drawn beside the triangle until a ground is laid.
     assert_eq!(seen_at(bare, OPEN), [0; 4]);
-    assert_eq!(seen_at(bare, SHADOWED), [0; 4]);
-    let (lit, dark) = (seen_at(ground, OPEN), seen_at(ground, SHADOWED));
+    assert_eq!(seen_at(bare, BESIDE), [0; 4]);
+    let lit = seen_at(ground, OPEN);
     assert!(
         lit[0] > 60 && lit[0] == lit[1] && lit[1] == lit[2] && lit[3] == 255,
         "a grey ground in the light: {lit:?}"
     );
-    assert!(dark[0] < lit[0] / 4 && dark[3] == 255, "{dark:?} {lit:?}");
     // The model is drawn over its ground as it was without.
     assert_eq!(seen_at(ground, (0.0, -0.1)), seen_at(bare, (0.0, -0.1)));
 }

@@ -1,8 +1,7 @@
 //! What the passes about GTA VI's own lighting programs share, as WGSL.
 
 /// What the passes about GTA VI's own lighting programs share: the light's block, the editor's
-/// surroundings (a probe's nine numbers, a studio to mirror), and the writer of the sun's mask
-/// from the shadow's tile.
+/// surroundings (a probe's nine numbers, a studio to mirror).
 // The normal is an octahedral one in the world's space. The colour is linear light: a pixel
 // program writes what it samples of a map that states sRGB, scaled, with no transfer of its own.
 pub(super) const RESOLVE: &str = r#"struct Light {
@@ -19,12 +18,11 @@ pub(super) const RESOLVE: &str = r#"struct Light {
     // From the clip space back to the world.
     unproject: mat4x4<f32>,
     // From the world to the tile the sun's shadow is cast into, then: one where a shadow is
-    // cast, how far across the tile it is searched for, the depth a surface is held clear of
-    // itself by, and the penumbra a unit of the tile's depth opens, as a share of that search.
+    // cast, and the tangent of half the angle the light's disc is seen under.
     to_shadow: mat4x4<f32>,
     shadow: vec4<f32>,
     // The clouds over the model: the share of the directional light they let through, which
-    // the mask's writer takes into the mask, how far the light's roughness is taken towards one
+    // the traced rays take into the mask, how far the light's roughness is taken towards one
     // under them, how far a light they hide is taken towards what the surroundings give along
     // its way, and that light's strength.
     clouds: vec4<f32>,
@@ -47,9 +45,6 @@ pub(super) const RESOLVE: &str = r#"struct Light {
 @group(0) @binding(3) var<uniform> light: Light;
 @group(0) @binding(4) var specular: texture_2d<f32>;
 @group(0) @binding(5) var ambient: texture_2d<f32>;
-// The model's surfaces as the light sees them: the nearest is nought. The mask's first writer
-// reads it, and the lighting does not.
-@group(0) @binding(6) var shadow_map: texture_depth_2d;
 // The coat of a clear-coated surface: its roughness, then its own normal, packed as the surface's is.
 @group(0) @binding(9) var coat_terms: texture_2d<f32>;
 // The lit frame as the game's own programs exposed and toned it.
@@ -146,90 +141,6 @@ fn normal_of(packed_normal: vec4<f32>) -> vec3<f32> {
     return normalize(vec3<f32>(n.x + select(fold, -fold, n.x >= 0.0), n.y + select(fold, -fold, n.y >= 0.0), n.z));
 }
 
-// The radius of tap `i` of the spiral the shadow is searched on, as a share of the widest.
-fn tap_radius(i: i32) -> f32 {
-    return pow(f32(3 + 2 * i) / 24.0, 1.5);
-}
-
-// One where the tile holds nothing before `deep` at `uv`, nought where something stands there.
-fn open_at(uv: vec2<f32>, deep: f32) -> f32 {
-    let size = vec2<f32>(textureDimensions(shadow_map));
-    let texel = vec2<i32>(clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)) * (size - 1.0));
-    return select(0.0, 1.0, textureLoad(shadow_map, texel, 0) >= deep);
-}
-
-// The share of the sun's or the moon's light that reaches `world`, on a surface that stands
-// `n_l` to it, by the arithmetic GTA VI filters its cascades with: three taps beside the place,
-// a search over twelve taps of a spiral for what stands before it, a penumbra as wide as that
-// stands far, and the share of the penumbra's disc the taps leave open, ring by ring.
-// The editor's own, and no reading of the game's filter: the turn of the spiral by the pixel;
-// the 150 degrees from a tap to the next, the game's angles being read and their order not; how
-// far the search reaches; the bias; a tap that loads the nearest texel, where the game's
-// compares and filters; the one tile about the model, where the game has four cascades about
-// its camera; and that the outermost tap, which stands past the search, weighs nothing.
-fn sunlit(world: vec3<f32>, n_l: f32, pixel: vec2<f32>) -> f32 {
-    if light.shadow.x <= 0.0 {
-        return 1.0;
-    }
-    let clip = light.to_shadow * vec4<f32>(world, 1.0);
-    let uv = clip.xy * vec2<f32>(0.5, -0.5) + 0.5;
-    if any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) {
-        return 1.0;
-    }
-    let size = vec2<f32>(textureDimensions(shadow_map));
-    let texel = 1.0 / size;
-    // How much deeper the surface lies a unit across the tile.
-    let slope = min(sqrt(max(1.0 - n_l * n_l, 0.0)) / max(n_l, 1e-3), 8.0);
-    let deep = min(clip.z, 1.0) - light.shadow.z;
-    let turn = 6.2831853 * fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
-    let c = cos(turn);
-    let s = sin(turn);
-    // A texel holds the depth at its middle: a place anywhere in it lies that much off.
-    let lean = texel.x * slope;
-    let beside = deep - 3.0 * lean;
-    let near = (open_at(uv + texel * vec2<f32>(2.0 * c, 0.5 * s), beside)
-        + open_at(uv + texel * vec2<f32>(-s, 0.25 * c), beside)
-        + open_at(uv + texel * vec2<f32>(0.5 * c, -0.125 * s), beside)) / 3.0;
-    let reach = light.shadow.y;
-    var hidden: array<bool, 12>;
-    var before = 0.0;
-    var weight = 0.0;
-    for (var i = 0; i < 12; i++) {
-        let r = tap_radius(i);
-        let angle = turn + f32(i) * 2.6179939;
-        let at = clamp(uv + reach * r * vec2<f32>(cos(angle), sin(angle)), vec2<f32>(0.0), vec2<f32>(1.0));
-        let held = textureLoad(shadow_map, vec2<i32>(at * (size - 1.0)), 0);
-        hidden[i] = deep - r * reach * slope - lean > held;
-        // A tap weighs less the farther it stands, and the last stands past the search, where
-        // that would be under nought: it weighs nothing, so the weights never sum to less than
-        // one of them and the mean depth is a depth some tap holds.
-        let weighs = max(1.0 - r, 0.0);
-        if hidden[i] {
-            before += weighs * held;
-            weight += weighs;
-        }
-    }
-    var penumbra = 0.0;
-    if weight > 0.0 {
-        penumbra = (deep - before / weight) * light.shadow.w;
-    }
-    let p = max(clamp(penumbra, 0.0, 1.0), 0.03125);
-    let disc = p * p;
-    // The middle of the disc by the taps beside the place, then a ring a tap.
-    var open = 0.0009765625 * near;
-    var inner = 0.0009765625;
-    for (var i = 0; i < 12; i++) {
-        let outer = tap_radius(i) * tap_radius(i);
-        if !hidden[i] {
-            open += clamp(min(outer, disc) - inner, 0.0, 1.0);
-        }
-        inner = outer;
-    }
-    let share = clamp(open / disc, 0.0, 1.0);
-    let squared = share * share;
-    return squared + clamp(3.0 * p, 0.0, 1.0) * (squared * (3.0 - 2.0 * share) - squared);
-}
-
 // The kind GTA VI's tiled lighting picks a pixel's lighting program by: the low five bits of the
 // colour target's fourth channel as a byte, cut, not rounded.
 fn kind_of(colour_a: f32) -> u32 {
@@ -238,21 +149,4 @@ fn kind_of(colour_a: f32) -> u32 {
 
 // The kind of a surface under a clear coat.
 const CLEARCOAT: u32 = 1u;
-
-// The root of the share of the directional light that reaches the surface the pixel shows: what
-// the shadow map leaves of it, times what the clouds let through, as GTA VI's cascade resolve
-// multiplies its clouds' shadow into the share before it takes the root. One where the pixel
-// shows none. A surface that faces away from the light is filtered as one that faces it at the
-// same angle, since a leaf takes the light behind it.
-@fragment fn masked(corner: Corner) -> @location(0) vec4<f32> {
-    let texel = vec2<i32>(corner.at.xy);
-    let far = textureLoad(depth, texel, 0);
-    if far <= 0.0 {
-        return vec4<f32>(1.0);
-    }
-    let world = light.unproject * vec4<f32>(corner.clip.x, corner.clip.y, far, 1.0);
-    let n = normal_of(textureLoad(normal, texel, 0));
-    let n_l = abs(dot(n, light.towards.xyz));
-    return vec4<f32>(sqrt(sunlit(world.xyz / world.w, n_l, vec2<f32>(texel)) * light.clouds.x));
-}
 "#;

@@ -157,6 +157,17 @@ const TONE_PIXEL: &str = "
     return vec4<f32>(select(high, linear * 12.92, linear <= vec3<f32>(0.0031308)), 1.0);
 }";
 
+/// A step shaped as the game's resolve of the sun's shadow is, for a test that has none of the
+/// game's programs: a group a tile, in one row, that writes every pixel's share as one.
+const SUN_ROOTS: &str = "
+@group(0) @binding(0) var roots: texture_storage_2d<rgba16float, write>;
+@compute @workgroup_size(16, 16, 1)
+fn main(@builtin(local_invocation_id) thread: vec3<u32>, @builtin(workgroup_id) group: vec3<u32>) {
+    let across = (textureDimensions(roots).x + 15u) / 16u;
+    let tile = vec2<u32>(group.x % across, group.x / across);
+    textureStore(roots, vec2<i32>(tile * 16u + thread.xy), vec4<f32>(1.0));
+}";
+
 /// The stand-in steps built for `device`.
 pub(super) fn tone(device: &wgpu::Device) -> Arc<FrameTone> {
     use super::frame_tone::{FRAME_SCALE, TONED};
@@ -172,6 +183,10 @@ pub(super) fn tone(device: &wgpu::Device) -> Arc<FrameTone> {
     let kept = |hash| Feed::Frame(FrameFeed::Kept(hash));
     let stages = FrameToneStages {
         cones: counts(),
+        cascades: FrameComputeStages {
+            module: Arc::new(wgsl(SUN_ROOTS)),
+            feeds: BTreeMap::from([((0, 0), kept(super::frame_shadow::ROOTS))]),
+        },
         range: [counts(), counts(), counts()],
         bins: counts(),
         means: counts(),

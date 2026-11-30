@@ -217,3 +217,28 @@ fn a_tree_that_is_no_catalogue_or_states_no_kits_is_refused_by_name() {
         Err(PedCatalogueError::NotACatalogue(0))
     ));
 }
+
+#[test]
+fn a_worn_state_takes_each_word_and_its_palette_from_the_nearest_kit_that_states_one() {
+    // A tone's kit states an albedo alone; its template the rest; that one's template a palette.
+    let mut tone = asset_kit(1, 2, &[(7, 0)]);
+    tone.states[0].albedo = 0xA1;
+    let mut template = asset_kit(2, 3, &[(7, 0xD2)]);
+    (template.states[0].albedo, template.states[0].normal) = (0xA2, 0xB2);
+    template.states[0].more = vec![(9, 0xF2)];
+    let mut root = asset_kit(3, 0, &[(7, 0xD3)]);
+    (root.states[0].material, root.palette, root.tints) = (0xC3, 0x50, [4, 5, 6]);
+    root.states[0].more = vec![(9, 0xF3), (8, 0xE3)];
+    let catalogue = PedCatalogue {
+        asset_lists: vec![vec![tone, template, root]],
+        set_lists: Vec::new(),
+    };
+    let tone = &catalogue.asset_lists[0][0];
+    let worn = catalogue.worn_state(tone, 7);
+    let words = (worn.drawable, worn.albedo, worn.normal, worn.material);
+    assert_eq!(words, (0xD2, 0xA1, 0xB2, 0xC3));
+    assert_eq!(worn.more, [(9, 0xF2), (8, 0xE3)]);
+    assert_eq!(catalogue.worn_palette(tone), Some((0x50, [4, 5, 6])));
+    // A state no kit of the chain states is worn as nothing.
+    assert_eq!(catalogue.worn_state(tone, 8).drawable, 0);
+}

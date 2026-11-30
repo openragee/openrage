@@ -115,6 +115,7 @@ fn studio(sky: &mut or_renderer::game_shaders::meshlets::Sky) {
         nine.iter_mut().for_each(|number| *number = white(*number));
     }
     sky.scene.hidden = 1.0;
+    sky.scene.studio = 1.0;
     if let Some(tone) = sky.tone.as_mut() {
         (tone.least, tone.most, tone.added) = (STUDIO_STOPS.0, STUDIO_STOPS.1, 0.0);
     }

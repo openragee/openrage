@@ -195,12 +195,14 @@ fn the_occluders_are_the_boxes_and_the_triangles_their_map_states() {
     assert_eq!(whole.category(first), "box occluder");
 
     let (whole, models) = scene.one(layers::OCCLUDE_MODELS, AT, 300.0);
-    // The one model whose bytes are whole is a square of two triangles; the two that are not give none.
+    // The one model whose bytes are whole is a square of two triangles, named by its place in the file; the two that are not give none and are counted.
     let parts: Vec<(u32, Option<u32>)> = (models.items.iter())
         .map(|item| (item.place, item.part))
         .collect();
+    let square = hand_built::SQUARE as u32;
     assert_eq!(parts.len(), 2);
-    assert!(parts.contains(&(0, Some(0))) && parts.contains(&(0, Some(1))));
+    assert!(parts.contains(&(square, Some(0))) && parts.contains(&(square, Some(1))));
+    assert_eq!(models.unsound, hand_built::occlude_models().len() - 1);
     assert!(
         whole.opened.is_empty() && whole.reused == 1,
         "the map is held"
@@ -308,6 +310,14 @@ fn the_boxes_of_the_maps_that_stream_are_named_and_open_no_file() {
     assert!(!names.iter().any(|name| name.contains("m_night")));
     assert!(whole.opened.is_empty() && whole.reused == 0);
     assert!(maps.items.iter().all(|item| item.distance == 0.0));
+    // 5 km over the yard is in the column of every map and within reach of none: no box is given, and no map is opened for its records.
+    let over = AT + Vec3::Z * 5000.0;
+    assert!(scene.one(layers::MAP_BOXES, over, 300.0).1.items.is_empty());
+    for layer in [layers::OCCLUDER_BOXES, layers::PARKED_VEHICLES] {
+        let (whole, none) = scene.one(layer, over, 300.0);
+        assert!(none.items.is_empty());
+        assert_eq!(whole.opened, Vec::<String>::new());
+    }
 }
 
 #[test]

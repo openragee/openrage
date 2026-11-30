@@ -601,7 +601,8 @@ pub fn boxes() -> Vec<Boxed> {
 /// How many grass lists and prop lists the map of occluders states.
 pub const LISTS: (usize, usize) = (2, 1);
 
-/// A square of two triangles, a model whose count of triangles is not what its bytes hold, and one whose triangle names a point it does not hold.
+/// A model whose count of triangles is not what its bytes hold, a square of two triangles at [`SQUARE`], and a model whose triangle names a point it does not hold.
+// ⚠ The square is not the first: what names a model by its place in the file is told from what counts the models that read.
 pub fn occlude_models() -> Vec<Occluding> {
     let square = Occluding {
         points: vec![
@@ -621,8 +622,11 @@ pub fn occlude_models() -> Vec<Occluding> {
         triangles: vec![[0, 1, 4]],
         ..square.clone()
     };
-    vec![square, bad, past]
+    vec![bad, square, past]
 }
+
+/// The place of the one model of [`occlude_models`] that reads.
+pub const SQUARE: usize = 1;
 
 /// A parent at the origin drawn to 1,000 m that states two children and 100 m for them.
 pub fn parent() -> Ent {

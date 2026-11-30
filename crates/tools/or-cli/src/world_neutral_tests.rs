@@ -350,3 +350,49 @@ fn the_layers_a_world_states_are_said_within_a_radius_as_lines_and_as_json() {
         Err("the world states no layers".to_string())
     );
 }
+
+#[test]
+fn where_the_layers_are_asked_is_read_before_a_world_is_opened_and_a_wrong_one_is_refused() {
+    let args = |words: &[&str]| -> Vec<String> { words.iter().map(|w| w.to_string()).collect() };
+    // A folder no title opens a world of: what is wrong of the place is said first, since a world takes minutes to open.
+    let dir = tempfile::tempdir().expect("a scratch folder");
+    std::fs::write(dir.path().join("RDR2.exe"), []).expect("a file");
+    let install = dir.path().to_string_lossy().into_owned();
+    let layers = |rest: &[&str]| {
+        let mut words = vec![install.as_str()];
+        words.extend(rest);
+        said("layers", &args(&words))
+    };
+    assert_eq!(layers(&[]), Err("`--at <x,y,z>` says where".to_string()));
+    assert_eq!(
+        layers(&["--at", "1,2"]),
+        Err("`--at` is three numbers, x,y,z, not `1,2`".to_string())
+    );
+    assert_eq!(
+        layers(&["--at", "1,2,north"]),
+        Err("`--at` is a place, x,y,z, not `1,2,north`".to_string())
+    );
+    assert_eq!(
+        layers(&["--at", "1,2,3", "--radius", "far"]),
+        Err("`--radius` is a number of metres, not `far`".to_string())
+    );
+    for radius in ["-1", "inf", "NaN"] {
+        assert_eq!(
+            layers(&["--at", "1,2,3", "--radius", radius]),
+            Err("`--radius` is a number of metres, not below nought".to_string()),
+            "{radius}"
+        );
+    }
+    // A place below nought and one apart by spaces are places, and the install is asked for next.
+    for place in ["-1850,-1230.5,3", "1 2 3"] {
+        assert_eq!(
+            layers(&["--at", place, "--radius", "40", "--json"]),
+            Err("no title of this build opens a world of that install".to_string()),
+            "{place}"
+        );
+    }
+    assert_eq!(
+        layers_asked(&args(&["--at", "-1,2.5,3"])),
+        Ok((Vec3::new(-1.0, 2.5, 3.0), None))
+    );
+}

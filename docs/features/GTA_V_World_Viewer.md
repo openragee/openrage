@@ -293,7 +293,8 @@ The items are painted over the frame as lines, a point as a mark with a tick the
 ⚠ They are painted by the interface and by no pass of the renderer, so they are not tested
 against the depth of the world: a wall does not hide them, and the section says so. The layers
 are asked on a thread of their own once a layer is on, again when the camera has moved a quarter
-of the smallest radius shown, and with no layer on nothing is asked and nothing is painted
+of the smallest radius shown; a layer switched off leaves the picture at once, and with no layer
+on nothing is asked and nothing is painted
 (`with_no_layer_on_nothing_is_asked_and_a_layer_switched_on_is_answered_about_the_camera`).
 
 A click within a few pixels of an item of a layer that is shown selects the item before what

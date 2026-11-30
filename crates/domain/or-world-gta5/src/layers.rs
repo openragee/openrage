@@ -13,7 +13,7 @@
 
 mod read;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glam::{Mat3, Quat, Vec3};
@@ -583,6 +583,7 @@ impl Asking<'_> {
         let by_box = world.bounds_near_column(at.x, at.y, radius);
         let boxless = world.boxless_bounds_near_column(at.x, at.y, radius);
         let mut wanted: Vec<(usize, &str)> = Vec::new();
+        let mut listed: HashSet<&str> = HashSet::new();
         for found in by_box.iter().chain(&boxless) {
             // ⚠ An interior's file states its box about the interior, so it is in the world only
             // by the interior's placement, which nothing here applies: it is not opened.
@@ -590,8 +591,7 @@ impl Asking<'_> {
                 .bound
                 .span
                 .is_none_or(|(min, max)| gathered.reaches_box(min, max));
-            let listed = (wanted.iter()).any(|(_, logical)| *logical == found.bound.logical);
-            if near && !listed && !of_an_interior(found) {
+            if near && !of_an_interior(found) && listed.insert(&found.bound.logical) {
                 wanted.push((found.bound.archive, &found.bound.logical));
             }
         }
@@ -677,6 +677,10 @@ impl Asking<'_> {
                 OCCLUDE_MODELS => {
                     let category = self.categories.of("occlude model");
                     for (place, triangles) in map.occlude_models.iter().enumerate() {
+                        let Some(triangles) = triangles else {
+                            gathered.lose();
+                            continue;
+                        };
                         for (nth, corners) in triangles.iter().enumerate() {
                             let (mut min, mut max) = (Vec3::MAX, Vec3::MIN);
                             for corner in corners {

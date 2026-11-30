@@ -39,8 +39,8 @@ pub(super) struct CarRecord {
 pub(super) struct MapRecords {
     /// Each box occluder as a box in the world.
     pub box_occluders: Vec<Shape>,
-    /// The triangles of each occlude model that reads.
-    pub occlude_models: Vec<Vec<[Vec3; 3]>>,
+    /// The triangles of each occlude model, at its place in the file; `None` for one that does not read.
+    pub occlude_models: Vec<Option<Vec<[Vec3; 3]>>>,
     pub car_generators: Vec<CarRecord>,
     /// Each modifier's name and box.
     pub time_cycle_modifiers: Vec<(u32, Span)>,
@@ -94,7 +94,8 @@ impl Held {
         let bytes = match self {
             Held::Map(map) => {
                 run_bytes(&map.box_occluders)
-                    + (map.occlude_models.iter())
+                    + run_bytes(&map.occlude_models)
+                    + (map.occlude_models.iter().flatten())
                         .map(|triangles| run_bytes(triangles))
                         .sum::<usize>()
                     + run_bytes(&map.car_generators)
@@ -152,8 +153,8 @@ fn map(bytes: &[u8]) -> Result<MapRecords, String> {
             model: car.car_model(),
         })
     };
-    let beside = crate::beside::beside(&map, None);
-    let triangles = |mesh: &or_world::model::OccluderMesh| {
+    // ⚠ A mesh that reads names no point it lacks, so a corner is found.
+    let triangles = |mesh: or_world::model::OccluderMesh| {
         let corner = |index: &u32| mesh.vertices[*index as usize];
         let (triangles, _) = mesh.indices.as_chunks::<3>();
         (triangles.iter())
@@ -162,10 +163,12 @@ fn map(bytes: &[u8]) -> Result<MapRecords, String> {
     };
     let distant = map.distant_lod_lights();
     Ok(MapRecords {
-        box_occluders: (beside.occluders.boxes.iter())
+        box_occluders: (crate::beside::occluder_boxes(&map).iter())
             .map(|placed| box_of(&placed.rows))
             .collect(),
-        occlude_models: beside.occluders.meshes.iter().map(triangles).collect(),
+        occlude_models: (crate::beside::occlude_meshes(&map).into_iter())
+            .map(|mesh| mesh.map(triangles))
+            .collect(),
         car_generators: map.car_generators().filter_map(car).collect(),
         time_cycle_modifiers: (map.time_cycle_modifiers())
             .filter_map(|modifier| Some((modifier.name(), modifier.extents()?)))

@@ -15935,9 +15935,6 @@ msgstr "통계 블록이 편집된 세이브는 게임이 모든 통계를 초�
 msgid "An enciphered story save: set the GTA VI install folder in Settings, then open it again to edit it"
 msgstr "암호화된 스토리 세이브: 설정에서 GTA VI 설치 폴더를 지정한 뒤 다시 열면 편집할 수 있습니다"
 
-msgid "Inventory record {record}: wallet {wallet} $, BuckMe account {account} $, BuckMe savings {savings} $"
-msgstr "인벤토리 레코드 {record}: 지갑 {wallet} $, BuckMe 계좌 {account} $, BuckMe 저축 {savings} $"
-
 msgid "Set every cash slot to its cap"
 msgstr "모든 현금 슬롯을 한도로 설정"
 
@@ -15958,6 +15955,90 @@ msgstr "모든 체격 레벨을 최대로 올리기"
 
 msgid "The save's file 1 is not restated: {e}"
 msgstr "세이브의 파일 1이 갱신되지 않았습니다: {e}"
+
+msgid "Wallet"
+msgstr "지갑"
+
+msgid "BuckMe account"
+msgstr "BuckMe 계좌"
+
+msgid "BuckMe savings"
+msgstr "BuckMe 저축"
+
+msgid "Inventory record {record}"
+msgstr "인벤토리 레코드 {record}"
+
+msgid "$, at most {cap}"
+msgstr "$, 최대 {cap}"
+
+msgid "$ in each of {items} items, at most {cap} each: {sum} $ in all"
+msgstr "$ ({items}개 아이템 각각의 금액, 각 최대 {cap}): 합계 {sum} $"
+
+msgid "{on} of {count} unlocks are on"
+msgstr "잠금 해제 {count}개 중 {on}개가 켜져 있음"
+
+msgid "Filter by hash"
+msgstr "해시로 필터"
+
+msgid "{unlock}, state {state}"
+msgstr "{unlock}, 상태 {state}"
+
+msgid "Character {character}, flags"
+msgstr "캐릭터 {character}, 플래그"
+
+msgid "Premium card"
+msgstr "프리미엄 카드"
+
+msgid "reasons held: {reasons}"
+msgstr "보유 중인 사유: {reasons}"
+
+msgid "{character}, three levels of at most {most}"
+msgstr "{character}, 세 가지 레벨, 최대 {most}"
+
+msgid "Group {group}: {count} contents"
+msgstr "그룹 {group}: 콘텐츠 {count}개"
+
+msgid "Content hashes to count as completed, one a line or with spaces between"
+msgstr "완료로 계산할 콘텐츠 해시, 한 줄에 하나씩 또는 공백으로 구분"
+
+msgid "in group"
+msgstr "그룹"
+
+msgid "Count as completed"
+msgstr "완료로 계산"
+
+msgid "Category {category}: {count} names"
+msgstr "카테고리 {category}: 이름 {count}개"
+
+msgid "List this name or 0x hash"
+msgstr "이 이름 또는 0x 해시 추가"
+
+msgid "Money"
+msgstr "돈"
+
+msgid "Unlocks"
+msgstr "잠금 해제"
+
+msgid "Characters"
+msgstr "캐릭터"
+
+msgid "Physique"
+msgstr "체격"
+
+msgid "Completed content"
+msgstr "완료된 콘텐츠"
+
+msgid "Discoveries"
+msgstr "발견"
+
+msgid "Write as the slot of another save…"
+msgstr "다른 세이브의 슬롯으로 기록…"
+
+msgid "The save now writes as slot {slot}: save it as file 0 of a version folder of that slot"
+msgstr "이제 세이브가 슬롯 {slot}(으)로 기록됩니다: 해당 슬롯의 버전 폴더에 파일 0으로 저장하세요"
+
+msgid "That file is no console story save this executable opens: {e}"
+msgstr "이 파일은 이 실행 파일로 열 수 있는 콘솔 스토리 세이브가 아닙니다: {e}"
 
 msgid "a packed story save"
 msgstr "패킹된 스토리 세이브"

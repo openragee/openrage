@@ -5,7 +5,7 @@
 //! A console story save's file `0` is deciphered with the executable of the GTA VI install set,
 //! opens as the story it holds, and is written back under its own header and tag.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -13,7 +13,6 @@ use or_io::gta6::names::Vocabulary;
 use or_io::gta6::save::{self, Save, SaveError};
 use or_io::gta6::save_codec::StorySave;
 use or_io::gta6::save_crypto::SaveCipher;
-use or_io::gta6::save_story::{self, Inventory};
 use or_io::meta::binary::hash_index::default_hash_index;
 use serde_json::Value;
 
@@ -52,64 +51,10 @@ struct Sealed {
     cipher: SaveCipher,
 }
 
-/// What a story save states about its players, for the facts pane.
-#[derive(Clone, Default, PartialEq, Eq, Debug)]
-struct Players {
-    /// Each inventory record that holds cash: its wallet, its BuckMe account and its BuckMe savings.
-    cash: Vec<(usize, i64, i64, i64)>,
-    /// How many cash items are not at the cap of their slot.
-    off_cap: usize,
-    /// The state of the BuckMe freeze unlock, where the save lists it.
-    freeze: Option<i64>,
-    /// Whether the save holds a physique block.
-    physique: bool,
-}
-
-impl Players {
-    fn read(save: &Save) -> Self {
-        let Save::Story(story) = save else {
-            return Self::default();
-        };
-        let block = |hash: u32| story.blocks().find(|block| block.hash == hash);
-        let mut players = Self {
-            freeze: block(save_story::UNLOCKS_BLOCK)
-                .and_then(|b| save_story::unlock_state(b, save_story::BUCKME_FROZEN).ok())
-                .flatten(),
-            physique: block(save_story::PHYSIQUE_BLOCK).is_some(),
-            ..Self::default()
-        };
-        let inventory = block(save_story::INVENTORY_BLOCK).and_then(|b| Inventory::read(b).ok());
-        if let Some(inventory) = inventory {
-            let records: BTreeSet<usize> = inventory.cash().map(|item| item.record).collect();
-            players.cash = (records.into_iter())
-                .map(|record| {
-                    let under = |container| inventory.cash_under(record, container);
-                    (
-                        record,
-                        under(save_story::WALLET),
-                        under(save_story::BUCKME_ACCOUNT),
-                        under(save_story::BUCKME_SAVINGS),
-                    )
-                })
-                .collect();
-            players.off_cap = (inventory.cash())
-                .filter(|item| save_story::cash_cap(item.slot).is_some_and(|cap| cap != item.count))
-                .count();
-        }
-        players
-    }
-}
-
-/// An edit of a story save that a block's own layout decides, not a path.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SaveAction {
-    /// Every cash item of a slot whose cap was measured, at that cap.
-    MaxCash,
-    /// The BuckMe freeze unlock on or off.
-    Freeze(bool),
-    /// Every physique level at the most its character's entry states.
-    MaxPhysique,
-}
+#[path = "gta6_save_players.rs"]
+mod players;
+use players::Players;
+pub(crate) use players::SaveAction;
 
 /// The story-save cipher of the GTA VI executable set, read once for each executable; `None`
 /// where none is set or the one set holds no cipher, as a PlayStation 5 dump's.
@@ -277,14 +222,27 @@ impl Gta6SaveDocument {
         doc
     }
 
+    /// Have the save write under the slot of the console save's file `0` in `file0`: that
+    /// file's header around this story. The slot it then writes as.
+    fn adopt(&mut self, file0: &[u8]) -> Result<String, String> {
+        let sealed = (self.sealed.as_ref())
+            .ok_or_else(|| tr!("The save holds no such block").to_string())?;
+        let story = StorySave::open(file0, &sealed.cipher).map_err(|e| {
+            tr!(
+                "That file is no console story save this executable opens: {e}",
+                e = e
+            )
+        })?;
+        let slot = story.header().slot.clone();
+        let cipher = sealed.cipher.clone();
+        self.sealed = Some(Arc::new(Sealed { story, cipher }));
+        Ok(slot)
+    }
+
     /// Make `action` on the story: the row of the block it changed and the text the block held
     /// before, or `None` where it changed nothing.
-    fn act(&mut self, action: SaveAction) -> Result<Option<(usize, String)>, String> {
-        let hash = match action {
-            SaveAction::MaxCash => save_story::INVENTORY_BLOCK,
-            SaveAction::Freeze(_) => save_story::UNLOCKS_BLOCK,
-            SaveAction::MaxPhysique => save_story::PHYSIQUE_BLOCK,
-        };
+    fn act(&mut self, action: &SaveAction) -> Result<Option<(usize, String)>, String> {
+        let hash = action.block();
         let Save::Story(story) = &self.save else {
             return Err(tr!("The save holds no such block").to_string());
         };
@@ -293,15 +251,7 @@ impl Gta6SaveDocument {
             .ok_or_else(|| tr!("The save holds no such block").to_string())?;
         // The edit is made on a copy, so a refusal leaves the block as it was.
         let mut edited = block.clone();
-        match action {
-            SaveAction::MaxCash => save_story::max_cash(&mut edited).map(drop),
-            SaveAction::Freeze(on) => {
-                let state = [save_story::LOCKED, save_story::UNLOCKED][usize::from(on)];
-                save_story::set_unlock_state(&mut edited, save_story::BUCKME_FROZEN, state)
-            }
-            SaveAction::MaxPhysique => save_story::max_physique(&mut edited).map(drop),
-        }
-        .map_err(|e| e.to_string())?;
+        action.apply(&mut edited).map_err(|e| e.to_string())?;
         if edited.text == block.text {
             return Ok(None);
         }
@@ -564,6 +514,23 @@ impl AppState {
         Ok(())
     }
 
+    /// Have the console story save `doc` write under the slot of the file `0` at `path`; the slot.
+    /// It is no step of undo: the save is marked changed, and writes as that slot from then on.
+    pub(crate) fn adopt_gta6_save_slot(
+        &mut self,
+        doc: DocumentId,
+        path: &std::path::Path,
+    ) -> Result<String, String> {
+        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let document = (self.document_mut(doc)).ok_or_else(|| tr!("its document is closed"))?;
+        let DocPayload::Gta6Save(save) = &mut document.payload else {
+            return Err(tr!("The save holds no such block").to_string());
+        };
+        let slot = Arc::make_mut(save).adopt(&bytes)?;
+        document.dirty = true;
+        Ok(slot)
+    }
+
     /// Make `action` on the story save `doc`, as a step of its history.
     pub(crate) fn act_on_gta6_save(
         &mut self,
@@ -574,7 +541,7 @@ impl AppState {
         let DocPayload::Gta6Save(save) = &mut document.payload else {
             return Err(tr!("The save holds no such block").to_string());
         };
-        let Some((row, before)) = Arc::make_mut(save).act(action)? else {
+        let Some((row, before)) = Arc::make_mut(save).act(&action)? else {
             return Ok(());
         };
         let change = Change::Part {
@@ -890,59 +857,34 @@ fn draw_facts(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId, selec
     for line in doc.facts() {
         ui.label(line);
     }
-    let action = draw_players(ui, &doc.players);
+    let scrolled = egui::ScrollArea::vertical()
+        .id_salt("gta6_save_players")
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            let action = players::draw(ui, &doc.players);
+            let adopt = doc.sealed.is_some() && {
+                ui.separator();
+                ui.button(tr!("Write as the slot of another save…"))
+                    .clicked()
+            };
+            (action, adopt)
+        });
+    let (action, adopt) = scrolled.inner;
     super::gta6_save_text::draw(ui, &doc.save);
     if let Some(action) = action {
         if let Err(why) = state.act_on_gta6_save(doc_id, action) {
             state.show_error_toast(why);
         }
     }
-}
-
-/// What the story states about its players, and the edits a block's layout decides; the one asked for.
-fn draw_players(ui: &mut egui::Ui, players: &Players) -> Option<SaveAction> {
-    if *players == Players::default() {
-        return None;
-    }
-    let mut action = None;
-    ui.separator();
-    for (record, wallet, account, savings) in &players.cash {
-        ui.label(tr!(
-            "Inventory record {record}: wallet {wallet} $, BuckMe account {account} $, BuckMe savings {savings} $",
-            record = record,
-            wallet = wallet,
-            account = account,
-            savings = savings
-        ));
-    }
-    if players.off_cap > 0 && ui.button(tr!("Set every cash slot to its cap")).clicked() {
-        action = Some(SaveAction::MaxCash);
-    }
-    if let Some(state) = players.freeze {
-        let frozen = state == i64::from(save_story::UNLOCKED);
-        let (said, offer) = match frozen {
-            true => (
-                tr!("BuckMe account: frozen"),
-                tr!("Unfreeze the BuckMe account"),
-            ),
-            false => (
-                tr!("BuckMe account: not frozen"),
-                tr!("Freeze the BuckMe account"),
-            ),
-        };
-        ui.label(said);
-        if ui.button(offer).clicked() {
-            action = Some(SaveAction::Freeze(!frozen));
+    if let Some(path) = adopt.then(file_dialogs::open_any_file).flatten() {
+        match state.adopt_gta6_save_slot(doc_id, &path) {
+            Ok(slot) => state.show_toast(tr!(
+                "The save now writes as slot {slot}: save it as file 0 of a version folder of that slot",
+                slot = slot
+            )),
+            Err(why) => state.show_error_toast(why),
         }
     }
-    if players.physique
-        && ui
-            .button(tr!("Raise every physique level to its most"))
-            .clicked()
-    {
-        action = Some(SaveAction::MaxPhysique);
-    }
-    action
 }
 
 #[cfg(test)]

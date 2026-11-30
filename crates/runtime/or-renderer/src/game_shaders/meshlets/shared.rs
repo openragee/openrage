@@ -277,6 +277,8 @@ pub(super) fn digest(feeds: &BTreeMap<(u32, u32), Feed>, group: u32) -> u64 {
             Feed::View { bytes, view_proj } => (1u8, bytes, view_proj).hash(&mut digest),
             Feed::Frame(frame) => (3u8, frame).hash(&mut digest),
             Feed::Volume(volume) => (4u8, Arc::as_ptr(volume) as usize).hash(&mut digest),
+            // What the scene holds is bound once, by whoever states it.
+            Feed::Held(_) => 5u8.hash(&mut digest),
             Feed::Textures(images) => {
                 2u8.hash(&mut digest);
                 for image in images {

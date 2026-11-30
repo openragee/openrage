@@ -51,7 +51,8 @@ const STAGE_BINDINGS: u32 = 64;
 /// no pass is then built but on a software adapter; `meter=frame` has a frame lit by an
 /// install's cycles metered whole, as the game meters one, and not by the model's surfaces alone.
 /// `traced` and `traced=FILE` have the sun's mask written by the game's walk, which
-/// [`super::trace::traced_aid`] reads.
+/// [`super::trace::traced_aid`] reads. `lit=game` has the pixels of the standard material lit by
+/// the game's own lighting program, translated ([`FrameLightPass`]), where a caller hands one.
 #[derive(Debug, Default, PartialEq)]
 struct Aids {
     target: f32,
@@ -62,6 +63,7 @@ struct Aids {
     plain_device: bool,
     unguarded: bool,
     whole_frame: bool,
+    lit_by_game: bool,
 }
 
 impl Aids {
@@ -75,6 +77,7 @@ impl Aids {
                 Some(("mesh", file)) => aids.mesh = Some(file.to_owned()),
                 Some(("record", file)) => aids.record = Some(file.to_owned()),
                 Some(("meter", "frame")) => aids.whole_frame = true,
+                Some(("lit", "game")) => aids.lit_by_game = true,
                 None if word == "plain-device" => aids.plain_device = true,
                 None if word == "unguarded" => aids.unguarded = true,
                 _ => {}
@@ -89,6 +92,11 @@ pub fn record_aid() -> Option<Vec<u32>> {
     let bytes = std::fs::read(aids().record.as_ref()?).ok()?;
     let (dwords, _) = bytes.as_chunks::<4>();
     Some(dwords.iter().map(|c| u32::from_le_bytes(*c)).collect())
+}
+
+/// Whether the developer's aid `lit=game` is given.
+pub fn lit_by_game_aid() -> bool {
+    aids().lit_by_game
 }
 
 /// Whether the developer's aid `meter=frame` is given.
@@ -175,6 +183,15 @@ pub enum Feed {
     Frame(FrameFeed),
     /// A volume texture, bound where the stage declares a three-dimensional one.
     Volume(Arc<Volume>),
+    /// What the scene itself holds on the device: a target a pass of its own reads back.
+    Held(Held),
+}
+
+/// A texture or a buffer made already, bound as it is.
+#[derive(Debug, Clone)]
+pub enum Held {
+    View(wgpu::TextureView),
+    Buffer(wgpu::Buffer),
 }
 
 /// A volume texture's texels: slice after slice, each row after row, of one level.
@@ -364,6 +381,8 @@ pub struct MeshletScene {
     mask_writer: wgpu::RenderPipeline,
     /// The mask's second writer, the game's walk over the model's arena, where one is set.
     traced: std::cell::RefCell<Option<super::trace::TracedMask>>,
+    /// The game's own lighting pass bound to the targets, where one is set.
+    frame_light: std::cell::RefCell<Option<frame_light::Lit>>,
     /// The tile the sun's shadow is cast into, and the camera's matrix and the light's, which a
     /// frame copies in turn to where the surfaces read the view.
     shadow_map: wgpu::TextureView,
@@ -595,6 +614,20 @@ fn bind(
             &mut textures,
         );
         if let Some(what) = framed {
+            bound.push((*binding, what));
+            continue;
+        }
+        if let Some(Feed::Held(held)) = feed {
+            let what = match held {
+                Held::View(view) => {
+                    textures.push(view.clone());
+                    Bound::View(textures.len() - 1)
+                }
+                Held::Buffer(buffer) => {
+                    buffers.push(buffer.clone());
+                    Bound::Buffer(buffers.len() - 1)
+                }
+            };
             bound.push((*binding, what));
             continue;
         }
@@ -1333,11 +1366,14 @@ pub struct Lighting {
     pub camera: Vec3,
 }
 
-fn light_bytes(lighting: &Lighting, casts: bool) -> [u8; LIGHT_BYTES] {
+/// The bytes the resolve reads of `lighting`: with `casts`, a shadow is cast; with `game`, the
+/// game's own program lights the pixels of the standard material.
+fn light_bytes(lighting: &Lighting, casts: bool, game: bool) -> [u8; LIGHT_BYTES] {
     let sky = &lighting.sky;
     let towards = sky.towards.try_normalize().unwrap_or(Vec3::Z);
     let mut words = [0f32; LIGHT_BYTES / 4];
-    words[..4].copy_from_slice(&[towards.x, towards.y, towards.z, 0.0]);
+    let game = f32::from(u8::from(game));
+    words[..4].copy_from_slice(&[towards.x, towards.y, towards.z, game]);
     words[4..8].copy_from_slice(&[sky.sun.x, sky.sun.y, sky.sun.z, sky.exposure]);
     words[8..12].copy_from_slice(&[sky.sky.x, sky.sky.y, sky.sky.z, sky.scene.hidden]);
     words[12..16].copy_from_slice(&[sky.ground.x, sky.ground.y, sky.ground.z, sky.scene.studio]);
@@ -1592,7 +1628,9 @@ impl MeshletScene {
             resolve_group(device, &resolve_layout, &targets, &depth, &light, &mask)?;
         // Lit into a frame of its own from the first where any surface is a forward one, those
         // whose pass a worker still builds among them.
-        let over = match surfaces.iter().any(|surface| surface.forward.is_some()) {
+        // And where the game's own program is to light it, which writes that frame.
+        let laid_over = aids().lit_by_game || surfaces.iter().any(|s| s.forward.is_some());
+        let over = match laid_over {
             true => Some(forward::Over::new(
                 device,
                 queue,
@@ -1628,6 +1666,7 @@ impl MeshletScene {
             mask_layout,
             mask_writer,
             traced: Default::default(),
+            frame_light: Default::default(),
             shadow_map,
             matrices,
             rest: Vec::new(),
@@ -1703,6 +1742,8 @@ impl MeshletScene {
             if let Some(traced) = self.traced.get_mut() {
                 traced.resized();
             }
+            // Bound to the targets that went: its caller hands the pass again.
+            *self.frame_light.get_mut() = None;
             self.forget();
         }
     }
@@ -1816,7 +1857,8 @@ impl MeshletScene {
         // Compared as bytes: a nought of the other sign is another matrix to a program.
         let bytes = |matrix: Mat4| -> [u8; 64] { bytemuck::cast(matrix.to_cols_array()) };
         let (view, tile) = (bytes(lighting.view_proj), cast.map(bytes));
-        let light = light_bytes(lighting, cast.is_some());
+        let game = self.frame_light.borrow().is_some();
+        let light = light_bytes(lighting, cast.is_some(), game);
         let writes = self.kept.borrow_mut().take(view, tile, &light);
         if writes.view {
             for (buffer, at) in self.draws.iter().flat_map(|draw| &draw.views) {
@@ -1844,6 +1886,9 @@ impl MeshletScene {
                 calls.writes += writes;
                 calls.written += written;
             });
+            if let Some(lit) = self.frame_light.borrow().as_ref() {
+                lit.write(queue, lighting);
+            }
         }
         self.update_traced(queue, lighting);
     }
@@ -1986,6 +2031,7 @@ impl MeshletScene {
 mod env_fit;
 mod forward;
 mod forward_frame;
+mod frame_light;
 mod resolve;
 mod scene;
 mod shared;
@@ -1995,6 +2041,7 @@ mod tone;
 mod traced;
 pub use forward::Forward;
 pub use forward_frame::FrameFeed;
+pub use frame_light::{FrameLightPass, FrameLightStages};
 use resolve::RESOLVE;
 pub use scene::{falls_on, nine_of, Clouds, Dome, Scene};
 pub use shared::Uploads;

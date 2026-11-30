@@ -349,14 +349,7 @@ fn feeds(
             Filled::Heap { .. } => Feed::Textures(heap.to_vec()),
             Filled::Blank | Filled::White => Feed::Textures(vec![None]),
             Filled::Stated(bytes) => Feed::Bytes(headed(*header, bytes)),
-            Filled::Frame(frame) => Feed::Frame(match frame {
-                or_cli::Gta6Frame::DirectionalLight => FrameFeed::DirectionalLight,
-                or_cli::Gta6Frame::AmbientMap => FrameFeed::AmbientMap,
-                or_cli::Gta6Frame::ViewLighting => FrameFeed::ViewLighting,
-                or_cli::Gta6Frame::EnvironmentFit => FrameFeed::EnvironmentFit,
-                or_cli::Gta6Frame::ProbeRadiance => FrameFeed::ProbeRadiance,
-                or_cli::Gta6Frame::ProbeVisibility => FrameFeed::ProbeVisibility,
-            }),
+            Filled::Frame(frame) => Feed::Frame(frame_feed(*frame)),
             Filled::HeapWords => Feed::Bytes(heap_words(heap, rows)),
             Filled::Texture(number) => {
                 Feed::Textures(vec![heap.get(*number as usize + 1).cloned().flatten()])
@@ -394,6 +387,26 @@ fn feeds(
         out.insert((*group, *binding), filled);
     }
     zeroed
+}
+
+/// What the renderer fills a binding with that the binder says the frame fills.
+pub(super) fn frame_feed(frame: or_cli::Gta6Frame) -> FrameFeed {
+    use or_cli::Gta6Frame as Frame;
+    match frame {
+        Frame::DirectionalLight => FrameFeed::DirectionalLight,
+        Frame::AmbientMap => FrameFeed::AmbientMap,
+        Frame::ViewLighting => FrameFeed::ViewLighting,
+        Frame::EnvironmentFit => FrameFeed::EnvironmentFit,
+        Frame::ProbeRadiance => FrameFeed::ProbeRadiance,
+        Frame::ProbeVisibility => FrameFeed::ProbeVisibility,
+        Frame::Target(at) => FrameFeed::Target(at),
+        Frame::Depth => FrameFeed::Depth,
+        Frame::SunMask => FrameFeed::SunMask,
+        Frame::ViewRecord => FrameFeed::ViewRecord,
+        Frame::Falloff => FrameFeed::Falloff,
+        Frame::MeanAround => FrameFeed::MeanAround,
+        Frame::NoLights => FrameFeed::NoLights,
+    }
 }
 
 /// Whether `pass` reads a record a material's texture numbers head.

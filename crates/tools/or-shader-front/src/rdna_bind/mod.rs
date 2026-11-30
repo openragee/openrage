@@ -619,6 +619,7 @@ pub mod forward;
 pub mod forward_frame;
 pub mod frame_records;
 pub mod instances;
+pub mod lighting;
 pub mod ped;
 pub mod ped_layers;
 pub mod ped_skin;

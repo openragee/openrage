@@ -21,6 +21,22 @@ pub enum Frame {
     ProbeRadiance,
     /// How far each probe sees along every way, in tiles laid out as its light's.
     ProbeVisibility,
+    /// One of the targets the deferred passes wrote, by its location: what a lighting pass
+    /// lights ([`super::lighting`]).
+    Target(u8),
+    /// The depth the deferred passes drew with, the farthest at nought.
+    Depth,
+    /// The screen's mask of the directional light: the root of the share that reaches a pixel.
+    SunMask,
+    /// The view's own record of a lighting pass, 288 bytes: the rows that take a pixel to the
+    /// ray through it, the two planes a depth is taken to a distance by, and the frame's size.
+    ViewRecord,
+    /// The table a disc of light's share above a surface's horizon is read from.
+    Falloff,
+    /// The mean of the light from all around, one texel: every way alike.
+    MeanAround,
+    /// The lights by cell of the screen, one cell that holds none.
+    NoLights,
 }
 
 /// The directional light's record.
@@ -42,6 +58,16 @@ pub const AT_REST: &[u32] = &[VIEW_LIGHTING];
 pub const VIEW_WORDS: [(u32, u32); 1] = [(super::trees::VIEW_LEVELS as u32, 2)];
 
 impl Frame {
+    /// Whether it is filled with the frame's own picture or a table of the editor's, behind
+    /// which no state of the game's stands: what a lighting pass reads of the frame it lights.
+    pub fn own(self) -> bool {
+        use Frame::{Depth, Falloff, MeanAround, NoLights, SunMask, Target, ViewRecord};
+        matches!(
+            self,
+            Target(_) | Depth | SunMask | ViewRecord | Falloff | MeanAround | NoLights
+        )
+    }
+
     /// The hash of the name of the binding it fills; of a texture picked from the heap, the
     /// record's that picks it.
     pub fn hash(self) -> u32 {
@@ -51,6 +77,16 @@ impl Frame {
             Self::ViewLighting | Self::ProbeRadiance => VIEW_LIGHTING,
             Self::EnvironmentFit => ENVIRONMENT_FIT,
             Self::ProbeVisibility => PROBE_VISIBILITY,
+            Self::Target(0) => 0xFE00_AECB,
+            Self::Target(1) => 0x25CD_C3C1,
+            Self::Target(2) => 0x8FDE_7540,
+            Self::Target(_) => 0x819F_BAEC,
+            Self::Depth => 0x0CDE_1598,
+            Self::SunMask => 0x7549_43FC,
+            Self::ViewRecord => 0x314B_8C17,
+            Self::Falloff => 0xF10E_2D76,
+            Self::MeanAround => 0x8128_44E6,
+            Self::NoLights => 0xB95E_05A2,
         }
     }
 }

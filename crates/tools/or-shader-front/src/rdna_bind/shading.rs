@@ -227,6 +227,8 @@ pub enum Unfed {
     TerrainCells,
     #[error("it reads back the terrain's feedback texture, which only the game keeps")]
     TerrainFeedback,
+    #[error("it is a lighting pass that reads 0x{0:08X}, which only the game fills and whose state at rest is not stated")]
+    Unlit(u32),
 }
 
 /// One stage of a shading pass ready for the renderer: its module, what fills each binding, and
@@ -249,11 +251,12 @@ pub struct Stage {
 
 /// The buffers only the game fills whose state at rest is known, so that a loop may count up to
 /// a number of theirs: each owner's list, read as one.
-const AT_REST: [&[u32]; 4] = [
+const AT_REST: [&[u32]; 5] = [
     super::trees::AT_REST,
     &[super::ped_layers::DECORATIONS],
     super::frame_records::AT_REST,
     super::forward_frame::AT_REST,
+    super::lighting::AT_REST,
 ];
 
 /// Whether the buffer named `hash` is one of [`AT_REST`].
@@ -342,6 +345,8 @@ fn loop_bindings(feeds: &[Fed], written: &BTreeSet<(u32, u32)>) -> Vec<loops::Bi
                 Feed::Zero(Some(hash)) => (Words::Unknown, Some(*hash)),
                 // Filled from the frame: a loop ends by it only where its count is stated.
                 Feed::Frame(frame) if at_rest(frame.hash()) => (rest(frame.hash()), None),
+                // The frame's own picture: a loop that hangs on it is held to a cap.
+                Feed::Frame(frame) if frame.own() => (Words::Unknown, None),
                 Feed::Frame(frame) => (Words::Unknown, Some(frame.hash())),
                 // Filled from the component, but of a state no loop is known to end by.
                 Feed::PedComponent => (Words::Unknown, Some(super::ped::COMPONENT)),
@@ -894,13 +899,15 @@ pub fn refused_by_bindings(
     let mesh = kind == ShaderKind::Mesh;
     let picked = picks(&native.program.words);
     let forward = super::forward::forward_of(&picked.exports).filter(|_| !mesh);
-    if kind == ShaderKind::Pixel && !deferred_targets(&picked.exports) && forward.is_none() {
+    let lighting = kind == ShaderKind::Pixel && super::lighting::lighting_of(&picked.exports);
+    let established = deferred_targets(&picked.exports) || forward.is_some() || lighting;
+    if kind == ShaderKind::Pixel && !established {
         return Some(Unfed::Targets);
     }
     if let Some(Err(why)) = forward.map(super::forward::Forward::blend) {
         return Some(why);
     }
-    let material = match material_textures(&picked, &native.records, kind, effect) {
+    let material = match material_of(lighting, &picked, &native.records, kind, effect) {
         Ok(material) => material,
         Err(why) => return Some(why.into()),
     };
@@ -917,6 +924,11 @@ pub fn refused_by_bindings(
                             super::forward::picked(resource, kind, &native.records, table)
                         }
                         _ => None,
+                    })
+                    .or_else(|| {
+                        lighting
+                            .then(|| super::lighting::picked(resource))
+                            .flatten()
                     });
                 picked_feed(found, unguarded()).err()
             }
@@ -931,6 +943,26 @@ pub fn refused_by_bindings(
         }
     }
     None
+}
+
+/// The textures of a material the program picks by number: none for a `lighting` pass, which is
+/// no material's.
+fn material_of<'t>(
+    lighting: bool,
+    picked: &super::picks::Picks,
+    records: &[Record],
+    kind: ShaderKind,
+    effect: &'t Sgd5Table,
+) -> Result<super::picks::MaterialTextures<'t>, Unsettled> {
+    match lighting {
+        true => Ok(super::picks::MaterialTextures {
+            buffer: None,
+            textures: Vec::new(),
+            record: None,
+            listed: Vec::new(),
+        }),
+        false => material_textures(picked, records, kind, effect),
+    }
 }
 
 /// The stage and what was done to its buffers: held by its noughts to a device with default
@@ -951,13 +983,15 @@ fn fed(
     let stage_group = u32::from(kind == ShaderKind::Pixel);
     let picked = picks(&native.program.words);
     let forward = super::forward::forward_of(&picked.exports).filter(|_| !mesh);
-    if kind == ShaderKind::Pixel && !deferred_targets(&picked.exports) && forward.is_none() {
+    let lighting = kind == ShaderKind::Pixel && super::lighting::lighting_of(&picked.exports);
+    let established = deferred_targets(&picked.exports) || forward.is_some() || lighting;
+    if kind == ShaderKind::Pixel && !established {
         return Err(Unfed::Targets);
     }
     if let Some(forward) = forward {
         forward.blend()?;
     }
-    let material = material_textures(&picked, &native.records, kind, effect)?;
+    let material = material_of(lighting, &picked, &native.records, kind, effect)?;
     let filled = sources(&native.records, mesh, table, effect);
     let layered = terrain::layered(&filled);
     let layouts = constant_buffers(table, &|hash, _| Some(stated(hash, Some(effect))));
@@ -1019,6 +1053,11 @@ fn fed(
                             super::forward::picked(resource, kind, &native.records, table)
                         }
                         _ => None,
+                    })
+                    .or_else(|| {
+                        lighting
+                            .then(|| super::lighting::picked(resource))
+                            .flatten()
                     });
                 picked_feed(found, unguarded())?
             }
@@ -1083,8 +1122,10 @@ fn fed(
                         Feed::Bones
                     }
                     // Told by shape, as the matrix is: the one size of element, named by the effect.
+                    // A lighting pass's record of that size is the view's, no object's.
                     Some(Source::Game(hash))
-                        if record.class == Class::Srv
+                        if !lighting
+                            && record.class == Class::Srv
                             && record.stride == INSTANCE
                             && (effect.resources.iter()).any(|r| r.name_hash == hash) =>
                     {
@@ -1111,6 +1152,7 @@ fn fed(
         // Before the noughts are listed: a binding given the game's rest is no nought to merge.
         let feed = match forward {
             Some(forward) => super::forward::at_rest(forward, feed)?,
+            None if lighting => super::lighting::at_rest(feed)?,
             None => feed,
         };
         if let Feed::Heap { .. } = feed {
@@ -1185,8 +1227,9 @@ fn fed(
         });
     }
     terrain::held(&mut module, &feeds)?;
-    if forward == Some(super::forward::Forward::Lit) {
-        if let Some(why) = super::forward::unestablished(&module, &feeds) {
+    if forward == Some(super::forward::Forward::Lit) || lighting {
+        let more = lighting.then_some(super::lighting::VIEW_LIGHTING_READ);
+        if let Some(why) = super::forward::unestablished(&module, &feeds, more) {
             return Err(why);
         }
     }

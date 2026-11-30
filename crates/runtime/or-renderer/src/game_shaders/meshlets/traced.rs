@@ -23,7 +23,7 @@ pub fn light_for(view_proj: [f32; 16], towards: [f32; 3], camera: [f32; 3]) -> V
         sky,
         camera: Vec3::from(camera),
     };
-    light_bytes(&lighting, false).to_vec()
+    light_bytes(&lighting, false, false).to_vec()
 }
 
 impl MeshletScene {

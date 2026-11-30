@@ -11,7 +11,8 @@
 // The colour is linear light: a pixel program writes what it samples of a map that states sRGB,
 // scaled, with no transfer of its own.
 pub(super) const RESOLVE: &str = r#"struct Light {
-    // The way towards the sun or the moon.
+    // The way towards the sun or the moon, and one where the game's own lighting program
+    // lights the pixels of the standard material.
     towards: vec4<f32>,
     // What it gives a surface that faces it, and the exposure in w.
     sun: vec4<f32>,

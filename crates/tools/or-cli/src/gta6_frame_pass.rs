@@ -1,0 +1,171 @@
+//! A lighting pass of the frame for the renderer: the game's own full-screen vertex program and
+//! the program that lights one kind of material from the deferred targets, translated as one.
+
+use std::collections::BTreeSet;
+
+use or_io::gta5::shaders::sgd5::{Sgd5Effect, Sgd5File, Sgd5Program, Sgd5Table};
+use or_io::gta5::shaders::sgd5_pack::{technique_pass, vertex_pixel_passes};
+use or_shader_front::rdna::link::{self, Linked};
+use or_shader_front::rdna_bind::shading::{feed, Stage};
+use or_shader_front::rdna_bind::{self, lighting};
+
+/// The effect whose technique lights the standard material's pixels, a pass a kind.
+const LIGHTING_EFFECT: &str = "tiled_lighting_standard";
+const LIGHTING_TECHNIQUE: &str = "TiledLighting";
+/// The effect that draws with the game's full-screen vertex program, and how that program's
+/// name starts.
+const FULL_SCREEN_EFFECT: &str = "subsurfacescatter";
+const FULL_SCREEN_PROGRAM: &str = "VS_TiledLighting_FullScreen";
+
+/// The two stages of a lighting pass, linked.
+#[derive(Debug, Clone)]
+pub struct Gta6FramePass {
+    pub vertex: Stage,
+    pub pixel: Stage,
+    pub linked: Linked,
+}
+
+/// A program of a lighting pass with the first table of the effect that runs it.
+pub type FrameProgram<'f> = (&'f Sgd5Program, &'f Sgd5Table);
+
+fn effect_named<'f>(file: &'f Sgd5File, name: &str) -> Result<&'f Sgd5Effect, String> {
+    (file.effects.iter())
+        .find(|effect| effect.name == name)
+        .ok_or_else(|| format!("the container holds no effect {name}"))
+}
+
+/// The full-screen vertex program and the pixel program that lights material kind `kind`, as
+/// `file` holds them: the pass `kind` of the lighting technique.
+pub fn gta6_frame_programs(file: &Sgd5File, kind: usize) -> Result<[FrameProgram<'_>; 2], String> {
+    let lighting = effect_named(file, LIGHTING_EFFECT)?;
+    let (_, pixel) = technique_pass(file, lighting, LIGHTING_TECHNIQUE, kind)
+        .ok_or_else(|| format!("{LIGHTING_EFFECT} has no pass {kind} of {LIGHTING_TECHNIQUE}"))?;
+    let screen = effect_named(file, FULL_SCREEN_EFFECT)?;
+    let (_, vertex, _) = (vertex_pixel_passes(file, screen).into_iter())
+        .find(|(_, vertex, _)| vertex.name.starts_with(FULL_SCREEN_PROGRAM))
+        .ok_or_else(|| format!("{FULL_SCREEN_EFFECT} has no pass of {FULL_SCREEN_PROGRAM}"))?;
+    Ok([(vertex, &screen.parameters), (pixel, &lighting.parameters)])
+}
+
+fn said(stage: &str, why: &dyn std::fmt::Display) -> String {
+    format!("{stage} program: {why}")
+}
+
+/// The lighting pass of the inflated containers `vertex` and `pixel` translated, with what
+/// fills each binding; `tables` are the programs' own and `effects` the first table of the
+/// effect that runs each. `Err` says why the renderer cannot be handed it.
+pub fn translate_gta6_frame_pass(
+    vertex: &[u8],
+    pixel: &[u8],
+    tables: [&Sgd5Table; 2],
+    effects: [&Sgd5Table; 2],
+) -> Result<Gta6FramePass, String> {
+    let native = |container: &[u8]| rdna_bind::native(container).map_err(|why| why.to_string());
+    let (first, second) = (native(vertex)?, native(pixel)?);
+    let lowered = lighting::lower(&second, tables[1]).map_err(|why| said("pixel", &why))?;
+    let mut pixel =
+        feed(&second, lowered, tables[1], effects[1]).map_err(|why| said("pixel", &why))?;
+    let lowered =
+        rdna_bind::kept::lower(&first, &BTreeSet::new()).map_err(|why| said("vertex", &why))?;
+    let mut vertex =
+        feed(&first, lowered, tables[0], effects[0]).map_err(|why| said("vertex", &why))?;
+    let linked = link::link(
+        std::sync::Arc::make_mut(&mut vertex.module),
+        std::sync::Arc::make_mut(&mut pixel.module),
+        &link::Options::default(),
+    )
+    .map_err(|why| said("pass", &why))?;
+    Ok(Gta6FramePass {
+        vertex,
+        pixel,
+        linked,
+    })
+}
+
+/// `rpf scan-frame-pass`: the lighting pass of one material kind of the `SGD5` container at an
+/// offset, translated, with what fills each binding.
+pub(crate) fn cmd_scan_frame_pass(args: &[String]) -> Result<(), String> {
+    use or_io::container::rpf::read_rpf9_body;
+
+    let (limit, mut args) = super::rpf::split_limit(args)?;
+    let mut folder = None;
+    if let Some(at) = args.iter().position(|a| a == "--wgsl") {
+        if at + 1 < args.len() {
+            folder = Some(std::path::PathBuf::from(args.remove(at + 1)));
+        }
+        args.remove(at);
+    }
+    let mut kind = 0;
+    if let Some(at) = args.iter().position(|a| a == "--kind") {
+        if at + 1 < args.len() {
+            kind = (args.remove(at + 1).parse()).map_err(|_| "--kind takes a number")?;
+        }
+        args.remove(at);
+    }
+    let [path, offset] = args.as_slice() else {
+        return Err(
+            "usage: rpf scan-frame-pass <archive.rpf> <offset> [--kind <n>] [--wgsl <folder>] [--limit <bytes>]"
+                .to_string(),
+        );
+    };
+    // As the app binds for a hardware adapter: no stage is refused for its size.
+    or_shader_front::rdna_bind::shading::drawn_by_hardware(true);
+    let offset = super::rpf::parse_offset(offset)?;
+    let file = std::fs::File::open(path).map_err(|e| format!("open({path}): {e}"))?;
+    let (_, bytes) = read_rpf9_body(&file, offset, limit).map_err(|e| e.to_string())?;
+    let container = Sgd5File::open(&bytes)
+        .map_err(|e| format!("the SGD5 container at {offset:#X} does not read: {e}"))?;
+    let [(vertex, screen), (pixel, lit)] = gta6_frame_programs(&container, kind)?;
+    println!("  pass          {} + {}", vertex.name, pixel.name);
+    let inflated = |program: &Sgd5Program| {
+        let stream = bytes.get(program.stream.clone())?;
+        program.inflate(stream).ok()
+    };
+    let (Some(a), Some(b)) = (inflated(vertex), inflated(pixel)) else {
+        return Err("a program does not inflate".to_string());
+    };
+    let started = std::time::Instant::now();
+    let tables = [&vertex.variables, &pixel.variables];
+    let pass = translate_gta6_frame_pass(&a, &b, tables, [screen, lit]).inspect_err(|_| {
+        // What the pixel stage picks by a number, for the binding a refusal is about.
+        let lowered = rdna_bind::native(&b)
+            .ok()
+            .and_then(|native| lighting::lower(&native, tables[1]).ok());
+        for resource in lowered.iter().flat_map(|lowered| &lowered.resources) {
+            if rdna_bind::place(resource) == rdna_bind::Place::Picked {
+                println!(
+                    "  pixel: binding {} {:?} count {:?} at {:?}",
+                    resource.binding, resource.kind, resource.count, resource.at
+                );
+            }
+        }
+    })?;
+    println!("  lighting      translated in {:?}", started.elapsed());
+    for (word, stage) in [("vertex", &pass.vertex), ("pixel", &pass.pixel)] {
+        let (stores, branches) =
+            or_shader_front::rdna_bind::shading::stores_and_branches(&stage.module);
+        println!(
+            "  {word}: {stores} stores, {branches} branches, departs from the hardware by {:?}",
+            stage.approximations
+        );
+        if let Some(folder) = &folder {
+            let text = or_shader_front::rdna_bind::shading::wgsl(&stage.module)?;
+            let file = folder.join(format!("frame-pass-{kind}-{word}.wgsl"));
+            std::fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
+        }
+        let reads = or_shader_front::rdna_bind::shading::reads(&stage.module);
+        for fed in &stage.feeds {
+            let said = match &fed.feed {
+                super::Gta6Feed::Zero(Some(hash)) => format!("noughts, the game's 0x{hash:08X}"),
+                super::Gta6Feed::Stated(bytes) => format!("{} stated bytes", bytes.len()),
+                other => format!("{other:?}"),
+            };
+            println!("    ({}, {}) {said}", fed.group, fed.binding);
+            if let Some(reads) = reads.get(&(fed.group, fed.binding)) {
+                let reads: Vec<&str> = reads.iter().map(String::as_str).collect();
+                println!("      reads {}", reads.join(" "));
+            }
+        }
+    }
+    Ok(())
+}

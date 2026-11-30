@@ -227,6 +227,10 @@ fn raw_at(texel: vec2<i32>, shown: u32) -> vec3<f32> {
     if shown != 0u {
         return vec4<f32>(raw_at(texel, shown), 1.0);
     }
+    // Lit already by the game's own program, which is drawn before this one.
+    if light.towards.w > 0.0 && kind_of(textureLoad(colour, texel, 0).a) == 0u {
+        discard;
+    }
     return vec4<f32>(min(lit_at(texel, corner.clip, far), HELD), 1.0);
 }
 
@@ -555,10 +559,11 @@ impl Over {
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        // The game's own lighting first: the editor's then leaves the pixels it lit.
+        let (mut binds, mut vertices) = (1 + scene.record_frame_light(&mut pass), 0);
         pass.set_pipeline(&self.lights);
         pass.set_bind_group(0, &scene.resolve_group, &[]);
         pass.draw(0..3, 0..1);
-        let (mut binds, mut vertices) = (1, 0);
         let centres: Vec<Vec3> = self.draws.iter().map(|(_, centre)| *centre).collect();
         for at in farthest_first(&centres, self.camera.get()) {
             let (draw, _) = &self.draws[at];

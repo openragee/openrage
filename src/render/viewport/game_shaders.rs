@@ -395,6 +395,7 @@ impl RenderBridge {
         let building = self.gta6_building.is_some();
         let devices = (&*self.device, &*self.queue);
         let traced = crate::render::gta6_trace::refresh(devices, self.renderer.gta6_scene(), state);
+        crate::render::gta6_frame_light::refresh(devices, self.renderer.gta6_scene(), install);
         if !fresh && was == Some(running) && !building && !traced {
             return;
         }

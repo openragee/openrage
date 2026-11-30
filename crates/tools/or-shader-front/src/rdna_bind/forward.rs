@@ -301,7 +301,7 @@ enum Rest {
 }
 
 /// Noughts of `len` bytes with `floats` from byte `at`.
-fn floats_at(len: usize, at: usize, floats: &[f32]) -> Vec<u8> {
+pub(super) fn floats_at(len: usize, at: usize, floats: &[f32]) -> Vec<u8> {
     let mut bytes = vec![0; len];
     for (i, float) in floats.iter().enumerate() {
         bytes[at + 4 * i..at + 4 * i + 4].copy_from_slice(&float.to_le_bytes());
@@ -400,12 +400,18 @@ fn byte_of(place: &str) -> Option<u32> {
 /// stated index that the frame neither states nor keeps it from reaching.
 // ponytail: the constant-buffer form alone; the record's twin read by address starts after a
 // header, and its stated places are not checked. Check them when a stage reads one.
-pub(super) fn unestablished(module: &naga::Module, feeds: &[Fed]) -> Option<Unfed> {
+// `more` is one more range a stage of another kind may read: a lighting pass's.
+pub(super) fn unestablished(
+    module: &naga::Module,
+    feeds: &[Fed],
+    more: Option<(u32, u32)>,
+) -> Option<Unfed> {
     let read = super::shading::reads(module);
     let viewed = (feeds.iter())
         .filter(|fed| fed.feed == Feed::Frame(Frame::ViewLighting) && fed.header.is_none());
-    let allowed =
-        |byte: u32| (VIEW_LIGHTING_READ.iter()).any(|(from, to)| (*from..*to).contains(&byte));
+    let allowed = |byte: u32| {
+        (VIEW_LIGHTING_READ.iter().chain(&more)).any(|(from, to)| (*from..*to).contains(&byte))
+    };
     for fed in viewed {
         let places = read.get(&(fed.group, fed.binding)).into_iter().flatten();
         let unread: Vec<String> = (places.filter_map(|place| byte_of(place)))

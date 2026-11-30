@@ -1,4 +1,6 @@
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use or_io::decl::Heap;
@@ -36,9 +38,33 @@ impl SerialisableTarget {
     }
 }
 
+/// The rules of the particle list the loader read last, and the path it was read from.
+static PREPARED_RULES: Mutex<Option<(PathBuf, Arc<PtxFxList>)>> = Mutex::new(None);
+
+/// Copy `list`'s rules for the simulation on the loader, where the frame that first previews an
+/// effect of it otherwise copies them: 90 ms for `core.ypt`.
+pub(super) fn prepare_rules(path: &Path, list: &mut PtxFxList) {
+    let rules = or_simulation::manager::rules_from(list);
+    *PREPARED_RULES.lock().unwrap_or_else(|p| p.into_inner()) = Some((path.to_path_buf(), rules));
+}
+
+/// The rules the loader copied of the file at `path`, taken.
+fn take_prepared_rules(path: &Path) -> Option<Arc<PtxFxList>> {
+    let mut slot = PREPARED_RULES.lock().unwrap_or_else(|p| p.into_inner());
+    match slot.take() {
+        Some((read, rules)) if read == path => Some(rules),
+        other => {
+            *slot = other;
+            None
+        }
+    }
+}
+
 pub struct SimSession {
     pub manager: PtfxManager,
     pub last_built: Option<SimBuildKey>,
+    /// The document the manager's rules were copied from.
+    rules_of: Option<DocumentId>,
     last_tick: Option<Instant>,
     pub pending_rebuild: bool,
     pub last_sim_ms: f32,
@@ -51,6 +77,7 @@ impl Default for SimSession {
         Self {
             manager: PtfxManager::new(),
             last_built: None,
+            rules_of: None,
             last_tick: None,
             pending_rebuild: false,
             last_sim_ms: 0.0,
@@ -85,16 +112,23 @@ impl SimSession {
         }
     }
 
+    /// Build `target` of `asset`; `unedited` is the file `asset` was read from while no edit has changed it.
     pub fn rebuild(
         &mut self,
         doc_id: DocumentId,
-        asset: &or_io::gta5::PtxFxList,
+        asset: &mut or_io::gta5::PtxFxList,
         target: SerialisableTarget,
+        unedited: Option<&Path>,
     ) {
         let key = SimBuildKey { doc_id, target };
         if !self.pending_rebuild && self.last_built.as_ref() == Some(&key) {
             return;
         }
+        // ⚠ The rules are copied only for another document or an edit: copying the whole list on
+        // each pick of an effect held that frame 90 to 180 ms.
+        let edited = self.pending_rebuild;
+        let rules_stale =
+            edited || self.manager.asset_snapshot.is_none() || self.rules_of != Some(doc_id);
         self.last_built = Some(key);
         self.pending_rebuild = false;
         let Some(preview) = target.into_preview() else {
@@ -105,7 +139,12 @@ impl SimSession {
             self.manager.clear_effect();
             return;
         };
-        self.manager.set_asset_snapshot(asset.clone());
+        if rules_stale {
+            let prepared = unedited.filter(|_| !edited).and_then(take_prepared_rules);
+            let rules = prepared.unwrap_or_else(|| or_simulation::manager::rules_from(asset));
+            self.manager.asset_snapshot = Some(rules);
+            self.rules_of = Some(doc_id);
+        }
         self.manager.set_effect(inst);
         self.manager.spawned_effects.clear();
         for pin in self.pinned_effects.iter().filter(|p| p.doc_id == doc_id) {
@@ -450,7 +489,12 @@ mod tests {
         };
         sim.toggle_pin(pin.clone());
         sim.set_pin_offset(pin.clone(), 1.5);
-        sim.rebuild(primary_doc, &asset, SerialisableTarget::Effect(primary));
+        sim.rebuild(
+            primary_doc,
+            &mut asset,
+            SerialisableTarget::Effect(primary),
+            None,
+        );
         let pinned = sim.manager.spawned_effects.first().expect("pin built");
         assert!(
             (pinned.time_seconds - 1.5).abs() < 1e-5,

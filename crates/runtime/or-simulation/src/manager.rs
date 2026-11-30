@@ -136,6 +136,69 @@ pub fn rules_of(mut asset: PtxFxList) -> Arc<PtxFxList> {
     }
     Arc::new(asset)
 }
+
+/// [`rules_of`] a copy of `asset`, copying none of what it drops: those parts leave `asset` for
+/// the copy and come back to it.
+///
+/// ⚠ A copy of `core.ypt` made whole took 150 ms of a frame, almost all of it meshes and textures.
+pub fn rules_from(asset: &mut PtxFxList) -> Arc<PtxFxList> {
+    let dictionaries = (asset.texture_dict.take(), asset.model_dict.take());
+    let mut meshes = Vec::new();
+    for rule in list::particle_rules_mut(asset) {
+        for d in &mut rule.drawables {
+            meshes.push(std::mem::replace(&mut d.drawable, OwnedOrKeyed::Own(None)));
+        }
+    }
+    let emitters: std::collections::HashSet<String> =
+        list::emitter_rules(asset).map(|r| r.name.clone()).collect();
+    let particles: std::collections::HashSet<String> = list::particle_rules(asset)
+        .map(|r| r.name.clone())
+        .collect();
+    let mut named = Vec::new();
+    for effect in list::effect_rules_mut(asset) {
+        for event in list::events_mut(effect) {
+            let emitter = (emitters.contains(&event.emitter_rule_name))
+                .then(|| std::mem::replace(&mut event.emitter_rule, OwnedOrKeyed::Own(None)));
+            let particle = (particles.contains(&event.particle_rule_name))
+                .then(|| std::mem::replace(&mut event.particle_rule, OwnedOrKeyed::Own(None)));
+            if let OwnedOrKeyed::Own(Some(rule)) = &mut event.particle_rule {
+                for d in &mut rule.drawables {
+                    meshes.push(std::mem::replace(&mut d.drawable, OwnedOrKeyed::Own(None)));
+                }
+            }
+            named.push((emitter, particle));
+        }
+    }
+    let rules = Arc::new(asset.clone());
+
+    // Back in the order they left: an event's own rule before the named one it was replaced by.
+    (asset.texture_dict, asset.model_dict) = dictionaries;
+    let mut meshes = meshes.into_iter();
+    for rule in list::particle_rules_mut(asset) {
+        for d in &mut rule.drawables {
+            d.drawable = meshes.next().unwrap_or(OwnedOrKeyed::Own(None));
+        }
+    }
+    let mut named = named.into_iter();
+    for effect in list::effect_rules_mut(asset) {
+        for event in list::events_mut(effect) {
+            if let OwnedOrKeyed::Own(Some(rule)) = &mut event.particle_rule {
+                for d in &mut rule.drawables {
+                    d.drawable = meshes.next().unwrap_or(OwnedOrKeyed::Own(None));
+                }
+            }
+            let (emitter, particle) = named.next().unwrap_or((None, None));
+            if let Some(emitter) = emitter {
+                event.emitter_rule = emitter;
+            }
+            if let Some(particle) = particle {
+                event.particle_rule = particle;
+            }
+        }
+    }
+    rules
+}
+
 #[derive(Clone, Copy)]
 pub struct WorldHooks<'a> {
     pub gravity: f32,

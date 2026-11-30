@@ -1,14 +1,17 @@
 use super::*;
 
-pub(super) fn draw_yft(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
-    match state.document(doc_id).map(|d| &d.payload) {
-        Some(DocPayload::Resource(or_io::Asset::Fragment(f))) => {
-            let frag = f.clone();
-            draw_fragment(ui, state, doc_id, &frag);
+pub(super) fn draw_yft(
+    ui: &mut egui::Ui,
+    state: &mut AppState,
+    doc_id: DocumentId,
+    payload: &DocPayload,
+) {
+    match payload {
+        DocPayload::Resource(or_io::Asset::Fragment(frag)) => {
+            draw_fragment(ui, state, doc_id, frag)
         }
-        Some(DocPayload::Resource(or_io::Asset::FragmentGen9(f))) => {
-            let frag = f.clone();
-            draw_fragment(ui, state, doc_id, &frag);
+        DocPayload::Resource(or_io::Asset::FragmentGen9(frag)) => {
+            draw_fragment(ui, state, doc_id, frag)
         }
         _ => {}
     }

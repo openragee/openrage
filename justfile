@@ -72,9 +72,9 @@ slow-tier *ARGS:
 gta6_names := env_var_or_default("OPENRAGE_GTA6_NAMES", justfile_directory() / "assets" / "gta6_names")
 gta6_script_names := env_var_or_default("OPENRAGE_GTA6_SCRIPT_NAMES", justfile_directory() / "assets" / "gta6_script_names")
 
-# Run the editor, reading the names folders a package ships from `assets/`. ⚠ Opens a window and takes the desktop's focus: the owner's recipe, never an agent's.
+# Run the editor, reading the names folders a package ships from `assets/`, with the dependencies optimised (`dev-ui`): a frame about half of `dev`'s, an edit rebuilt as fast. ⚠ Opens a window and takes the desktop's focus: the owner's recipe, never an agent's.
 dev $OPENRAGE_GTA6_NAMES=gta6_names $OPENRAGE_GTA6_SCRIPT_NAMES=gta6_script_names:
-    cargo run --package openrage --bin openrage
+    cargo run --profile dev-ui --package openrage --bin openrage
 
 # Run the editor as `dev` does, built with LLVM and the interface's crates optimised: a frame is about a tenth of `dev`'s, the first build a few minutes. ⚠ Opens a window: the owner's recipe.
 dev-fast $OPENRAGE_GTA6_NAMES=gta6_names $OPENRAGE_GTA6_SCRIPT_NAMES=gta6_script_names:

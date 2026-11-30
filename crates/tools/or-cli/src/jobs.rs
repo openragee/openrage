@@ -10,7 +10,7 @@
 
 use std::io::Write;
 use std::sync::atomic::AtomicBool as Flag;
-#[cfg(any(windows, test))]
+#[cfg(windows)]
 use std::sync::atomic::AtomicBool;
 #[cfg(any(windows, unix, test))]
 use std::sync::atomic::Ordering;
@@ -81,7 +81,7 @@ pub(crate) fn install_stop_handler(on_signal: impl Fn() + Send + 'static) -> Res
 /// Whether a console event is handled: the first runs `on_signal`, and once
 /// `stopped` is set every later one is left to the default handler, which
 /// ends the process.
-#[cfg(any(windows, test))]
+#[cfg(windows)]
 fn console_event(on_signal: Option<&(dyn Fn() + Send)>, stopped: &AtomicBool) -> i32 {
     let Some(f) = on_signal else {
         return 0;

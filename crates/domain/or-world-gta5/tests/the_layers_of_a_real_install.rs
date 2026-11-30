@@ -112,6 +112,8 @@ fn the_layers_of_a_real_install_at_three_places() {
     let mut flagged = BTreeMap::from([("occluders", (0usize, 0usize)), ("far lights", (0, 0))]);
     let (mut nodes_in_cell, mut nodes_out, mut corners_in_cell, mut corners_out) = (0, 0, 0, 0);
     let (mut on_the_ground, mut off_the_ground, mut no_ground) = (0usize, 0usize, 0usize);
+    // The navmesh polygons within 30 m whose middle has ground within a metre, further, or over none: what holds a corner's height.
+    let mut walked = (0usize, 0usize, 0usize);
     for (name, x, y) in PLACES {
         let down = GroundProbe {
             max_rise: 0.0,
@@ -184,6 +186,18 @@ fn the_layers_of_a_real_install_at_three_places() {
                 Cell::Nav(true) => corners_in_cell += 1,
                 Cell::Nav(false) => corners_out += 1,
             });
+            if kind.id == layers::NAVMESH {
+                for item in answer.items.iter().filter(|item| item.distance <= 30.0) {
+                    let middle = item.shape.anchor();
+                    let from = middle + Vec3::Z * 3.0;
+                    let under = install.ground(&index, from, &probe, &mut worker);
+                    match under.expect("the ground answers") {
+                        Some(hit) if (hit.position.z - middle.z).abs() <= 1.0 => walked.0 += 1,
+                        Some(_) => walked.1 += 1,
+                        None => walked.2 += 1,
+                    }
+                }
+            }
             if kind.id == layers::ROAD_NODES {
                 // The vehicle nodes within 100 m, each held to the ground under it.
                 let vehicle = first.categories.iter().position(|c| c == "vehicle");
@@ -270,6 +284,15 @@ fn the_layers_of_a_real_install_at_three_places() {
     .expect("a line");
     writeln!(
         said,
+        "navmesh polygons within 30 m with ground within 1 m of their middle: {} of {} ({} further, {} over none)",
+        walked.0,
+        walked.0 + walked.1 + walked.2,
+        walked.1,
+        walked.2
+    )
+    .expect("a line");
+    writeln!(
+        said,
         "maps within 300 m that hold a record, with and without the flag that says so: {flagged:?}"
     )
     .expect("a line");
@@ -289,6 +312,13 @@ fn the_layers_of_a_real_install_at_three_places() {
     }
     if nodes_in_cell == 0 || corners_in_cell == 0 {
         wrong.push("no road node or no navmesh corner was read at any place".into());
+    }
+    // ⚠ A polygon over no static bound is in an interior or on a prop, whose bounds this asks nothing of: it is told and not judged.
+    if walked.0 == 0 || walked.0 * 10 < (walked.0 + walked.1) * 9 {
+        wrong.push(
+            "fewer than nine navmesh polygons in ten of those over ground stand within a metre of it"
+                .into(),
+        );
     }
     if on_the_ground * 10 < (on_the_ground + off_the_ground + no_ground) * 9 {
         wrong

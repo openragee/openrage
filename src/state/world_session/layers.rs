@@ -34,7 +34,7 @@ pub struct LayerPicture {
     pub answer: Result<LayersAnswer, String>,
 }
 
-/// One item of the picture a click took: the layer's place among the answer's and the item's among that layer's.
+/// One item of the picture a click took, as what it says of itself: it is held by its address, not by its place in an answer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LayerPick {
     pub layer: LayerId,
@@ -106,6 +106,28 @@ fn run(desk: &Desk) {
     }
 }
 
+/// `picture` less every layer `shown` does not hold, whatever its radius; `None` where nothing of it is left.
+// ⚠ A frame paints and picks from the picture held: a layer switched off leaves it here, not when the next answer comes.
+fn of_what_is_shown(
+    picture: Arc<LayerPicture>,
+    shown: &[(LayerId, f32)],
+) -> Option<Arc<LayerPicture>> {
+    let on = |layer: LayerId| shown.iter().any(|(shown, _)| *shown == layer);
+    if picture.question.asks.iter().all(|ask| on(ask.layer)) {
+        return Some(picture);
+    }
+    let mut question = picture.question.clone();
+    question.asks.retain(|ask| on(ask.layer));
+    if question.asks.is_empty() {
+        return None;
+    }
+    let mut answer = picture.answer.clone();
+    if let Ok(answer) = &mut answer {
+        answer.layers.retain(|layer| on(layer.layer));
+    }
+    Some(Arc::new(LayerPicture { question, answer }))
+}
+
 /// What a session holds of its world's layers.
 #[derive(Default)]
 pub struct Layers {
@@ -145,9 +167,8 @@ impl Layers {
     pub fn show(&mut self, mut shown: Vec<(LayerId, f32)>) {
         shown.retain(|(layer, _)| self.kinds.iter().any(|kind| kind.id == *layer));
         self.shown = shown;
-        if self.shown.is_empty() {
-            (self.picture, self.picked) = (None, None);
-        }
+        let held = self.picture.take();
+        self.picture = held.and_then(|picture| of_what_is_shown(picture, &self.shown));
         let on = |pick: &LayerPick| self.shown.iter().any(|(layer, _)| *layer == pick.layer);
         self.picked = self.picked.take().filter(on);
     }
@@ -238,7 +259,9 @@ impl Layers {
             desk
         });
         let mut state = desk.state();
-        if let Some(answer) = state.answer.take() {
+        // An answer to layers since switched off is not drawn, and what is held stays.
+        let taken = state.answer.take();
+        if let Some(answer) = taken.and_then(|answer| of_what_is_shown(answer, &self.shown)) {
             self.picture = Some(answer);
         }
         let step = (asks.iter().map(|ask| ask.radius)).fold(f32::MAX, f32::min) * STEP;

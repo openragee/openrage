@@ -618,7 +618,7 @@ fn a_body_states_the_far_lights_and_the_occluders_of_its_map() {
     let [mesh] = &occluders.meshes[..] else {
         panic!("{} meshes", occluders.meshes.len());
     };
-    let square = &hand_built::occlude_models()[0];
+    let square = &hand_built::occlude_models()[hand_built::SQUARE];
     let points: Vec<Vec3> = square
         .points
         .iter()

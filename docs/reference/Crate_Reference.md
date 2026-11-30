@@ -2721,7 +2721,9 @@ and `presets` the three sets.
   opened world holds them under the file and its archive within `KEPT_BYTES`, 256 MiB, and sheds
   the file asked for longest ago, never one of the question in hand
   (`what_is_kept_is_shed_oldest_first_down_to_its_bound_and_never_of_the_question_in_hand`), so a
-  question asked again opens nothing.
+  question asked again opens nothing. An occlude model is named by its place in its map, and one
+  whose bytes are no mesh is counted as lost, so that a model after it keeps its address
+  (`the_occluders_are_the_boxes_and_the_triangles_their_map_states`).
 - **What holds it.** The install built by hand has an item or two of each layer by its yard
   (`crates/domain/or-world-gta5/tests/hand_built/layers.rs`); the kit's rule of the layers runs
   over it in `crates/domain/or-worlds/tests/gta5_passes_the_kit.rs`, and
@@ -2732,25 +2734,30 @@ and `presets` the three sets.
   and on Enhanced. Every road node given lies in the cell its region's name states (2,993 of
   2,993 on Legacy, 2,634 of 2,634 on Enhanced) and every navmesh corner in its mesh's (26,772 of
   26,772 on both); 176 of the 184 vehicle nodes within 100 m have ground within a metre, and the
-  other 8 stand over no static bound; of the maps within 300 m, the 46 that hold occluders and the
-  118 that state where far lights stand all state the flag the layer asks by. At the crossroads
-  on Legacy the collision within 40 m is 3,782 pieces of 9 files, the road nodes within 300 m are
-  2,354 and their links 4,744, the far lights within 1,000 m 13,185 of 81 maps, and the parked
-  vehicles within 150 m 100, for which 428 maps were opened. A second question opens no file and
-  takes under 15 ms for every layer but one of 91 ms. A first question took from under a
-  millisecond (the map boxes) to 28 s (the time cycle zones in open country, 140 maps) on the
-  first run over an install, and to 3.8 s for the same on a second run of the suite on Legacy,
-  with the files in the system's cache; the first question of the roads, which lists every
-  archive, took 19 s and then 2.9 s on Legacy, and 9 s on Enhanced. ⚠ Both runs were taken with a
-  load average above 80 from other builds on the machine. 37 navmeshes of each
+  other 8 stand over no static bound; of the 1,315 navmesh polygons within 30 m, 1,053 stand over
+  a static bound and 1,039 of those have it within a metre of their middle, which holds a corner's
+  height; of the maps within 300 m, the 46 that hold occluders and the 118 that state where far
+  lights stand all state the flag the layer asks by. At the crossroads on Legacy the collision
+  within 40 m is 3,782 pieces of 9 files, the road nodes within 300 m are 2,354 and their links
+  4,744, the far lights within 1,000 m 13,185 of 81 maps, and the parked vehicles within 150 m
+  100, for which 428 maps were opened. A second question opens no file and takes under 6 ms for
+  every layer. A first question took from under a millisecond (the map boxes) to 15 s on Legacy
+  and 1.6 s on Enhanced (the time cycle zones in open country, about 140 maps); the first question
+  of the roads, which lists every archive, took 2.5 s on Legacy and 4.0 s on Enhanced. ⚠ Both
+  runs were taken with a load average near 100 from other builds on the machine. 37 navmeshes of
+  each
   install state no cell in their name and are not opened.
 - **The screen.** `src/state/world_session/layers.rs` holds what is shown, asks on a thread made
-  when a layer is first switched on, and keeps the last answer (`Layers`);
+  when a layer is first switched on, and keeps the last answer (`Layers`), less a layer since
+  switched off, which leaves the picture at once and not with the next answer
+  (`a_layer_switched_off_leaves_the_picture_at_once_and_the_rest_is_not_asked_again`);
   `src/ui/panels/world_viewer_layers.rs` is the section, the painting over the frame, the legend
   and the pick in pixels (`src/state/the_world_screen_shows_layers.rs`).
 - **The verb.** `openrage-cli world layers <install> --at <x,y,z> [--radius <m>] [--layers
   <word>,...] [--json]` answers through the registry for any title that states layers
-  (`the_layers_a_world_states_are_said_within_a_radius_as_lines_and_as_json`).
+  (`the_layers_a_world_states_are_said_within_a_radius_as_lines_and_as_json`), and reads the place
+  and the radius before it opens the world
+  (`where_the_layers_are_asked_is_read_before_a_world_is_opened_and_a_wrong_one_is_refused`).
 
 ### The world session
 

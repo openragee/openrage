@@ -464,6 +464,26 @@ mod tests {
     }
 
     #[test]
+    fn a_turned_box_is_measured_and_drawn_the_way_it_is_turned_and_not_the_other() {
+        // A third of a quarter turn: a turn the other way is another box, which a quarter turn of a box does not tell.
+        let turn = Quat::from_rotation_z(std::f32::consts::FRAC_PI_6);
+        let (centre, half) = (Vec3::new(10.0, 20.0, 30.0), Vec3::new(1.0, 2.0, 3.0));
+        let turned = Shape::Box { centre, half, turn };
+        // 6 m along the box's own y is 4 m past its face, and its own corner is on it.
+        assert!((turned.distance(centre + turn * Vec3::new(0.0, 6.0, 0.0)) - 4.0).abs() < 1e-4);
+        assert!(turned.distance(centre + turn * half) < 1e-4);
+        let mut edges = Vec::new();
+        turned.lines(&mut edges);
+        let corner = centre + turn * half;
+        let ends = || edges.iter().flatten();
+        assert!(
+            ends().any(|end| end.distance(corner) < 1e-4),
+            "an edge ends at the box's own corner"
+        );
+        assert!(ends().all(|end| turned.distance(*end) < 1e-4));
+    }
+
+    #[test]
     fn a_shape_draws_as_its_edges_and_an_unsound_one_is_told() {
         let lines = |shape: &Shape| {
             let mut out = Vec::new();
@@ -481,7 +501,25 @@ mod tests {
             .iter()
             .all(|[a, b]| (a.distance(*b) - 2.0).abs() < 1e-6));
         let triangle = Shape::Polygon(vec![Vec3::ZERO, Vec3::X, Vec3::Y]);
-        assert_eq!(lines(&triangle).len(), 3);
+        assert_eq!(
+            lines(&triangle),
+            [
+                [Vec3::ZERO, Vec3::X],
+                [Vec3::X, Vec3::Y],
+                [Vec3::Y, Vec3::ZERO]
+            ],
+            "each corner to the next, and the last to the first"
+        );
+        let (centre, radius) = (Vec3::new(1.0, 2.0, 3.0), 2.5);
+        let rings = lines(&Shape::Sphere { centre, radius });
+        assert_eq!(rings.len(), 48, "three rings of sixteen");
+        let on_it = |end: &Vec3| (end.distance(centre) - radius).abs() < 1e-4;
+        assert!(rings.iter().flatten().all(on_it));
+        // A ring closes: each line begins where the one before it ended.
+        assert!(rings[..16]
+            .windows(2)
+            .all(|pair| pair[0][1].distance(pair[1][0]) < 1e-4));
+        assert!(rings[15][1].distance(rings[0][0]) < 1e-4);
         assert!(lines(&point(1.0)).is_empty());
         assert!(triangle.sound() && unit.sound());
         assert!(!Shape::Polygon(vec![Vec3::ZERO, Vec3::X]).sound());

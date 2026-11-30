@@ -152,6 +152,16 @@ fn light_of(far: &LodLight, at: &DistantLodLight) -> Option<Light> {
     })
 }
 
+/// The box occluders `map` states, in the file's order.
+pub(crate) fn occluder_boxes(map: &MapData<'_>) -> Vec<OccluderBox> {
+    (field::structs_at(map.instance(), keys::BOX_OCCLUDERS).map(box_of)).collect()
+}
+
+/// The occlude models `map` states, each at its place in the file; `None` for one whose bytes are no mesh.
+pub(crate) fn occlude_meshes(map: &MapData<'_>) -> Vec<Option<OccluderMesh>> {
+    (field::structs_at(map.instance(), keys::OCCLUDE_MODELS).map(mesh_of)).collect()
+}
+
 /// What `map` states beside its entities; `parent` is the map it names as its parent, read, where the mount holds it.
 // ⚠ Far light `i` of a map stands where the map it names as its parent says light `i` does, so a
 // map of far lights whose parent is absent states none, and the parent states none by itself.

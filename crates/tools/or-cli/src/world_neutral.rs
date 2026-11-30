@@ -385,6 +385,21 @@ fn place_of(text: &str) -> Result<Vec3, String> {
     }
 }
 
+/// Where `world layers` asks and within what radius, as `args` state them.
+fn layers_asked(args: &[String]) -> Result<(Vec3, Option<f32>), String> {
+    let at = flag_value(args, "--at").ok_or("`--at <x,y,z>` says where")?;
+    let at = place_of(at)?;
+    let Some(word) = flag_value(args, "--radius") else {
+        return Ok((at, None));
+    };
+    let radius: f32 =
+        (word.parse()).map_err(|_| format!("`--radius` is a number of metres, not `{word}`"))?;
+    if !radius.is_finite() || radius < 0.0 {
+        return Err("`--radius` is a number of metres, not below nought".to_string());
+    }
+    Ok((at, Some(radius)))
+}
+
 /// What a shape is called and the numbers that place it, as a line states them.
 fn shape_words(shape: &Shape) -> (&'static str, Vec<f32>) {
     let of = |points: &[Vec3]| points.iter().flat_map(|p| p.to_array()).collect();
@@ -606,6 +621,8 @@ fn said(verb: &str, args: &[String]) -> Result<Vec<String>, String> {
     if let Some(flag) = (args.last()).filter(|arg| VALUED_FLAGS.contains(&arg.as_str())) {
         return Err(format!("`{flag}` takes a value"));
     }
+    // ⚠ Read before the world is opened, which takes minutes on an install: a place mistyped is said at once.
+    let layers_asked = (verb == "layers").then(|| layers_asked(args)).transpose()?;
     let (install, rest) = super::world_index::install_of(args, VALUED_FLAGS)?;
     let root = std::fs::canonicalize(&install).map_err(|e| format!("{install}: {e}"))?;
     let (entry, game) = or_worlds::of_install(&root)
@@ -663,17 +680,10 @@ fn said(verb: &str, args: &[String]) -> Result<Vec<String>, String> {
             find_lines(&opened, text.ok_or("what to find comes after the install")?)
         }
         "layers" => {
-            let at = flag_value(args, "--at").ok_or("`--at <x,y,z>` says where")?;
-            let radius = match flag_value(args, "--radius") {
-                Some(word) => Some(
-                    word.parse::<f32>()
-                        .map_err(|_| format!("`--radius` is a number of metres, not `{word}`"))?,
-                ),
-                None => None,
-            };
+            let (at, radius) = layers_asked.ok_or("`--at <x,y,z>` says where")?;
             let json = args.iter().any(|arg| arg == "--json");
             let words = flag_value(args, "--layers");
-            layers_lines(&opened, place_of(at)?, radius, words, json)
+            layers_lines(&opened, at, radius, words, json)
         }
         other => Err(format!("`{other}` is no neutral verb")),
     }

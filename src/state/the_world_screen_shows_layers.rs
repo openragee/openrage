@@ -157,6 +157,47 @@ fn with_no_layer_on_nothing_is_asked_and_a_layer_switched_on_is_answered_about_t
 }
 
 #[test]
+fn a_layer_switched_off_leaves_the_picture_at_once_and_the_rest_is_not_asked_again() {
+    let dir = tempfile::tempdir().expect("a scratch folder");
+    let (mut state, _folders) = over_the_yard(dir.path());
+    let both = shown(&mut state, &[(ROAD_NODES, 300.0), (MAP_BOXES, 300.0)]);
+    assert!(counts_of(&both, MAP_BOXES).is_some_and(|(count, _)| count > 0));
+    let before = answered(&mut state);
+    // No poll between: the frame that follows the switch draws and picks from what is held.
+    let layers = session(&mut state).layers().expect("layers");
+    layers.show(vec![(ROAD_NODES, 300.0)]);
+    let held = Arc::clone(layers.picture().expect("the road nodes stay"));
+    assert_eq!(counts_of(&held, MAP_BOXES), None);
+    assert_eq!(counts_of(&held, ROAD_NODES), counts_of(&both, ROAD_NODES));
+    let asked: Vec<LayerId> = held.question.asks.iter().map(|ask| ask.layer).collect();
+    assert_eq!(asked, [ROAD_NODES]);
+    // What is held answers what is shown, so the world is not asked again.
+    polled(&mut state, 30);
+    assert_eq!(answered(&mut state), before);
+    // An answer that comes for layers since switched off is not taken as the picture.
+    let layers = session(&mut state).layers().expect("layers");
+    layers.show(vec![(ROAD_NODES, 300.0), (ROAD_LINKS, 300.0)]);
+    session(&mut state).poll();
+    let layers = session(&mut state).layers().expect("layers");
+    layers.show(vec![(MAP_BOXES, 300.0)]);
+    let started = Instant::now();
+    while answered(&mut state) == before {
+        std::thread::sleep(Duration::from_millis(5));
+        assert!(started.elapsed() < PATIENCE, "the layers were not answered");
+    }
+    session(&mut state).poll();
+    let layers = session(&mut state).layers().expect("layers");
+    let drawn = layers.picture().map(|picture| {
+        let asks = picture.question.asks.iter();
+        asks.map(|ask| ask.layer).collect::<Vec<_>>()
+    });
+    assert!(
+        drawn.as_ref().is_none_or(|drawn| drawn == &[MAP_BOXES]),
+        "{drawn:?} is held while the map boxes alone are shown"
+    );
+}
+
+#[test]
 fn an_answer_cut_at_the_screens_count_says_how_many_it_left_out() {
     let dir = tempfile::tempdir().expect("a scratch folder");
     let (mut state, _folders) = over_the_yard(dir.path());

@@ -51,10 +51,11 @@ const STAGE_BINDINGS: u32 = 64;
 /// no pass is then built but on a software adapter; `meter=frame` has a frame lit by an
 /// install's cycles metered whole, as the game meters one, and not by the model's surfaces alone.
 /// `traced` and `traced=FILE` have the sun's mask written by the game's walk, which
-/// [`super::trace::traced_aid`] reads. `lit=game` has the pixels of the standard material lit by
-/// the game's own lighting program, translated ([`FrameLightPass`]), where a caller hands one, and
-/// `light=FILE` draws that pass with a pixel stage of WGSL of one's own, such as one
-/// `rpf scan-frame-pass --wgsl` wrote.
+/// [`super::trace::traced_aid`] reads. `lit=game` has the pixels of each kind of material lit by
+/// the game's own lighting program for it, translated ([`FrameLightPass`]), where a caller hands
+/// them; `lit=all` hands it the pass of every kind that has one, whatever its targets hold, and
+/// `light=FILE` draws the standard material's pass with a pixel stage of WGSL of one's
+/// own, such as one `rpf scan-frame-pass --wgsl` wrote.
 #[derive(Debug, Default, PartialEq)]
 struct Aids {
     target: f32,
@@ -66,6 +67,7 @@ struct Aids {
     unguarded: bool,
     whole_frame: bool,
     lit_by_game: bool,
+    every_kind: bool,
     light: Option<String>,
 }
 
@@ -81,6 +83,7 @@ impl Aids {
                 Some(("record", file)) => aids.record = Some(file.to_owned()),
                 Some(("meter", "frame")) => aids.whole_frame = true,
                 Some(("lit", "game")) => aids.lit_by_game = true,
+                Some(("lit", "all")) => (aids.lit_by_game, aids.every_kind) = (true, true),
                 Some(("light", file)) => aids.light = Some(file.to_owned()),
                 None if word == "plain-device" => aids.plain_device = true,
                 None if word == "unguarded" => aids.unguarded = true,
@@ -101,6 +104,11 @@ pub fn record_aid() -> Option<Vec<u32>> {
 /// Whether the developer's aid `lit=game` is given.
 pub fn lit_by_game_aid() -> bool {
     aids().lit_by_game
+}
+
+/// Whether the developer's aid `lit=all` is given.
+pub fn lit_every_kind_aid() -> bool {
+    aids().every_kind
 }
 
 /// Whether the developer's aid `meter=frame` is given.
@@ -385,8 +393,10 @@ pub struct MeshletScene {
     mask_writer: wgpu::RenderPipeline,
     /// The mask's second writer, the game's walk over the model's arena, where one is set.
     traced: std::cell::RefCell<Option<super::trace::TracedMask>>,
-    /// The game's own lighting pass bound to the targets, where one is set.
+    /// The game's own lighting passes bound to the targets, where any is set.
     frame_light: std::cell::RefCell<Option<frame_light::Lit>>,
+    /// Its number among the scenes prepared: a caller tells a scene from the one before it by it.
+    number: u64,
     /// The tile the sun's shadow is cast into, and the camera's matrix and the light's, which a
     /// frame copies in turn to where the surfaces read the view.
     shadow_map: wgpu::TextureView,
@@ -1370,13 +1380,13 @@ pub struct Lighting {
     pub camera: Vec3,
 }
 
-/// The bytes the resolve reads of `lighting`: with `casts`, a shadow is cast; with `game`, the
-/// game's own program lights the pixels of the standard material.
-fn light_bytes(lighting: &Lighting, casts: bool, game: bool) -> [u8; LIGHT_BYTES] {
+/// The bytes the resolve reads of `lighting`: with `casts`, a shadow is cast; `game` holds a bit
+/// for each kind of material the game's own program lights ([`frame_light::Lit::slots`]).
+fn light_bytes(lighting: &Lighting, casts: bool, game: u32) -> [u8; LIGHT_BYTES] {
     let sky = &lighting.sky;
     let towards = sky.towards.try_normalize().unwrap_or(Vec3::Z);
     let mut words = [0f32; LIGHT_BYTES / 4];
-    let game = f32::from(u8::from(game));
+    let game = game as f32;
     words[..4].copy_from_slice(&[towards.x, towards.y, towards.z, game]);
     words[4..8].copy_from_slice(&[sky.sun.x, sky.sun.y, sky.sun.z, sky.exposure]);
     words[8..12].copy_from_slice(&[sky.sky.x, sky.sky.y, sky.sky.z, sky.scene.hidden]);
@@ -1396,6 +1406,9 @@ fn light_bytes(lighting: &Lighting, casts: bool, game: bool) -> [u8; LIGHT_BYTES
     }
     bytemuck::cast(words)
 }
+
+/// How many scenes were prepared so far.
+static PREPARED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Why no scene draws two surfaces whose passes do not write the same targets.
 const SHAPES: &str = "two pixel programs write targets of different shapes";
@@ -1671,6 +1684,7 @@ impl MeshletScene {
             mask_writer,
             traced: Default::default(),
             frame_light: Default::default(),
+            number: PREPARED.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             shadow_map,
             matrices,
             rest: Vec::new(),
@@ -1750,6 +1764,11 @@ impl MeshletScene {
             *self.frame_light.get_mut() = None;
             self.forget();
         }
+    }
+
+    /// Its number among the scenes prepared, which no other scene of the process has.
+    pub fn number(&self) -> u64 {
+        self.number
     }
 
     /// Forget what was drawn and written: the next frame asks the device for all of it again.
@@ -1861,7 +1880,7 @@ impl MeshletScene {
         // Compared as bytes: a nought of the other sign is another matrix to a program.
         let bytes = |matrix: Mat4| -> [u8; 64] { bytemuck::cast(matrix.to_cols_array()) };
         let (view, tile) = (bytes(lighting.view_proj), cast.map(bytes));
-        let game = self.frame_light.borrow().is_some();
+        let game = self.game_lit_slots();
         let light = light_bytes(lighting, cast.is_some(), game);
         let writes = self.kept.borrow_mut().take(view, tile, &light);
         if writes.view {
@@ -2035,6 +2054,7 @@ impl MeshletScene {
 mod env_fit;
 mod forward;
 mod forward_frame;
+mod frame_around;
 mod frame_light;
 mod resolve;
 mod scene;
@@ -2045,7 +2065,9 @@ mod tone;
 mod traced;
 pub use forward::Forward;
 pub use forward_frame::FrameFeed;
-pub use frame_light::{FrameLightPass, FrameLightStages};
+pub use frame_light::{
+    FrameLightPass, FrameLightStages, FrameLightTables, FrameTableStages, TableStages, LIT_KINDS,
+};
 use resolve::RESOLVE;
 pub use scene::{falls_on, nine_of, Clouds, Dome, Scene};
 pub use shared::Uploads;

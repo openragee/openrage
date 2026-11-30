@@ -871,7 +871,18 @@ pub fn feed_noting(
     table: &Sgd5Table,
     effect: &Sgd5Table,
 ) -> Result<(Stage, Fitted), Unfed> {
-    fed(native, lowered, table, effect, None)
+    fed(native, lowered, table, effect, None, false)
+}
+
+/// [`feed`] for the pixel program of a pass that bakes a table a lighting pass reads: whatever
+/// target it writes is the table, and no material or forward pass is looked for in it.
+pub fn feed_table(
+    native: &Native,
+    lowered: Lowered,
+    table: &Sgd5Table,
+    effect: &Sgd5Table,
+) -> Result<Stage, Unfed> {
+    fed(native, lowered, table, effect, None, true).map(|(stage, _)| stage)
 }
 
 /// [`feed`] for a device that gives a stage `budget`: where the bindings the editor leaves at
@@ -884,7 +895,7 @@ pub fn feed_within(
     effect: &Sgd5Table,
     budget: &Budget,
 ) -> Result<(Stage, Fitted), Unfed> {
-    fed(native, lowered, table, effect, Some(budget))
+    fed(native, lowered, table, effect, Some(budget), false)
 }
 
 /// Why [`feed`] refuses a stage of `native` whose lowering binds `resources`, where its program and
@@ -895,13 +906,34 @@ pub fn refused_by_bindings(
     table: &Sgd5Table,
     effect: &Sgd5Table,
 ) -> Option<Unfed> {
+    refused(native, resources, table, effect, false)
+}
+
+/// The forward pass a `kind` program that exports `exports` is, and whether it is a pass of the
+/// frame's lighting: one that lights, or with `baked` one that bakes a table for it.
+fn roles(
+    kind: ShaderKind,
+    exports: &[(u8, u8)],
+    baked: bool,
+) -> (Option<super::forward::Forward>, bool) {
+    let pixel = kind == ShaderKind::Pixel;
+    let lighting = pixel && (baked || super::lighting::lighting_of(exports));
+    let forward =
+        super::forward::forward_of(exports).filter(|_| kind != ShaderKind::Mesh && !lighting);
+    (forward, lighting)
+}
+
+/// [`refused_by_bindings`], for a pass that bakes a table with `baked`.
+fn refused(
+    native: &Native,
+    resources: &[Resource],
+    table: &Sgd5Table,
+    effect: &Sgd5Table,
+    baked: bool,
+) -> Option<Unfed> {
     let kind = native.program.kind;
-    let mesh = kind == ShaderKind::Mesh;
     let picked = picks(&native.program.words);
-    let forward = super::forward::forward_of(&picked.exports).filter(|_| !mesh);
-    let lighting = kind == ShaderKind::Pixel
-        && (super::lighting::lighting_of(&picked.exports)
-            || super::lighting::table_of(&picked.exports));
+    let (forward, lighting) = roles(kind, &picked.exports, baked);
     let established = deferred_targets(&picked.exports) || forward.is_some() || lighting;
     if kind == ShaderKind::Pixel && !established {
         return Some(Unfed::Targets);
@@ -975,19 +1007,17 @@ fn fed(
     table: &Sgd5Table,
     effect: &Sgd5Table,
     merging: Option<&Budget>,
+    baked: bool,
 ) -> Result<(Stage, Fitted), Unfed> {
     // First, so that a caller that asked it before the optimiser ran is told the same.
-    if let Some(why) = refused_by_bindings(native, &lowered.resources, table, effect) {
+    if let Some(why) = refused(native, &lowered.resources, table, effect, baked) {
         return Err(why);
     }
     let kind = native.program.kind;
     let mesh = kind == ShaderKind::Mesh;
     let stage_group = u32::from(kind == ShaderKind::Pixel);
     let picked = picks(&native.program.words);
-    let forward = super::forward::forward_of(&picked.exports).filter(|_| !mesh);
-    let lighting = kind == ShaderKind::Pixel
-        && (super::lighting::lighting_of(&picked.exports)
-            || super::lighting::table_of(&picked.exports));
+    let (forward, lighting) = roles(kind, &picked.exports, baked);
     let established = deferred_targets(&picked.exports) || forward.is_some() || lighting;
     if kind == ShaderKind::Pixel && !established {
         return Err(Unfed::Targets);

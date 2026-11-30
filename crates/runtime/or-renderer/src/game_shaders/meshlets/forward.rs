@@ -227,8 +227,8 @@ fn raw_at(texel: vec2<i32>, shown: u32) -> vec3<f32> {
     if shown != 0u {
         return vec4<f32>(raw_at(texel, shown), 1.0);
     }
-    // Lit already by the game's own program, which is drawn before this one.
-    if light.towards.w > 0.0 && kind_of(textureLoad(colour, texel, 0).a) == 0u {
+    // Lit already by the game's own program for its kind, which is drawn before this one.
+    if game_lights(kind_of(textureLoad(colour, texel, 0).a)) {
         discard;
     }
     return vec4<f32>(min(lit_at(texel, corner.clip, far), HELD), 1.0);
@@ -348,7 +348,8 @@ impl Over {
         surfaces: &[(usize, &MeshletSurface, Arc<Built>)],
         made: &mut Made,
     ) -> Result<Self, String> {
-        let source = format!("{}{LIT_FRAME}", super::resolve::RESOLVE);
+        let told = super::frame_light::game_lights_wgsl();
+        let source = format!("{}{told}{LIT_FRAME}", super::resolve::RESOLVE);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("meshlet-lit"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -538,6 +539,7 @@ impl Over {
     /// Light the targets of `scene` into the lit frame and lay the forward surfaces over it, in a
     /// pass of their own.
     pub(super) fn record(&self, scene: &MeshletScene, encoder: &mut wgpu::CommandEncoder) {
+        scene.record_around(encoder);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("meshlet-forward"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {

@@ -6,8 +6,14 @@ use std::collections::BTreeSet;
 use or_io::gta5::shaders::sgd5::{Sgd5Effect, Sgd5File, Sgd5Program, Sgd5Table};
 use or_io::gta5::shaders::sgd5_pack::{technique_pass, vertex_pixel_passes};
 use or_shader_front::rdna::link::{self, Linked};
-use or_shader_front::rdna_bind::shading::{feed, Stage};
+use or_shader_front::rdna_bind::shading::{feed, feed_table, Stage};
 use or_shader_front::rdna_bind::{self, lighting};
+
+pub use or_shader_front::rdna_bind::lighting::Lights;
+
+/// The kinds of material that have a lighting program of their own here: the standard one,
+/// clear coat, emissive, translucency and skin. Any other kind is lit by the standard program.
+pub const LIT_KINDS: [u32; 5] = [0, 1, 4, 5, 29];
 
 /// The effect whose technique lights the standard material's pixels, a pass a kind.
 const LIGHTING_EFFECT: &str = "tiled_lighting_standard";
@@ -47,16 +53,33 @@ pub fn gta6_frame_programs(file: &Sgd5File, kind: usize) -> Result<[FrameProgram
     Ok([(vertex, &screen.parameters), (pixel, &lighting.parameters)])
 }
 
-/// The effect and the technique that bake the table a lighting program reads a disc of
-/// light's share above a surface's horizon from.
-const FALLOFF_EFFECT: &str = "deferred_lighting";
-const FALLOFF_TECHNIQUE: &str = "areaLightIlluminance";
+/// A table a lighting program reads that the game bakes with a program of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gta6Table {
+    /// A disc of light's share above a surface's horizon, by the cosine to it and its size.
+    Falloff,
+    /// What a surface reflects of an even light, by the cosine to the eye and its roughness.
+    EnvironmentFit,
+}
 
-/// The pixel program that bakes the falloff table, as `file` holds it.
-pub fn gta6_falloff_program(file: &Sgd5File) -> Result<FrameProgram<'_>, String> {
-    let effect = effect_named(file, FALLOFF_EFFECT)?;
-    let (_, pixel) = technique_pass(file, effect, FALLOFF_TECHNIQUE, 0)
-        .ok_or_else(|| format!("{FALLOFF_EFFECT} has no pass of {FALLOFF_TECHNIQUE}"))?;
+/// The effect that bakes the tables, and the name of the pass that bakes each; the falloff's
+/// has none of its own and is its technique's one pass.
+const TABLE_EFFECT: &str = "deferred_lighting";
+const FALLOFF_TECHNIQUE: &str = "areaLightIlluminance";
+const FIT_PASS: &str = "pass_integrate_env_brdf";
+
+/// The pixel program that bakes `table`, as `file` holds it.
+pub fn gta6_table_program(file: &Sgd5File, table: Gta6Table) -> Result<FrameProgram<'_>, String> {
+    let effect = effect_named(file, TABLE_EFFECT)?;
+    let pixel = match table {
+        Gta6Table::Falloff => {
+            technique_pass(file, effect, FALLOFF_TECHNIQUE, 0).map(|(_, pixel)| pixel)
+        }
+        Gta6Table::EnvironmentFit => (vertex_pixel_passes(file, effect).into_iter())
+            .find(|(pass, _, _)| effect.passes[*pass].name == FIT_PASS)
+            .map(|(_, _, pixel)| pixel),
+    };
+    let pixel = pixel.ok_or_else(|| format!("{TABLE_EFFECT} has no pass that bakes {table:?}"))?;
     Ok((pixel, &effect.parameters))
 }
 
@@ -73,7 +96,8 @@ pub fn translate_gta6_table_pass(
     let native = rdna_bind::native(pixel).map_err(|why| why.to_string())?;
     let lowered =
         rdna_bind::kept::lower(&native, &BTreeSet::new()).map_err(|why| said("pixel", &why))?;
-    let mut stage = feed(&native, lowered, table, effect).map_err(|why| said("pixel", &why))?;
+    let mut stage =
+        feed_table(&native, lowered, table, effect).map_err(|why| said("pixel", &why))?;
     let slots = (native.program.inputs.iter())
         .map(|input| u32::from(input.slot))
         .collect();
@@ -96,12 +120,14 @@ fn said(stage: &str, why: &dyn std::fmt::Display) -> String {
 
 /// The lighting pass of the inflated containers `vertex` and `pixel` translated, with what
 /// fills each binding; `tables` are the programs' own and `effects` the first table of the
-/// effect that runs each. `Err` says why the renderer cannot be handed it.
+/// effect that runs each. The pass lights the pixels `lights` says and discards the rest.
+/// `Err` says why the renderer cannot be handed it.
 pub fn translate_gta6_frame_pass(
     vertex: &[u8],
     pixel: &[u8],
     tables: [&Sgd5Table; 2],
     effects: [&Sgd5Table; 2],
+    lights: &Lights,
 ) -> Result<Gta6FramePass, String> {
     let native = |container: &[u8]| rdna_bind::native(container).map_err(|why| why.to_string());
     let (first, second) = (native(vertex)?, native(pixel)?);
@@ -118,6 +144,12 @@ pub fn translate_gta6_frame_pass(
         &link::Options::default(),
     )
     .map_err(|why| said("pass", &why))?;
+    lighting::guard(
+        std::sync::Arc::make_mut(&mut pixel.module),
+        &pixel.feeds,
+        lights,
+    )
+    .map_err(|why| said("pixel", &why))?;
     Ok(Gta6FramePass {
         vertex,
         pixel,
@@ -169,20 +201,22 @@ pub(crate) fn cmd_scan_frame_pass(args: &[String]) -> Result<(), String> {
     };
     let started = std::time::Instant::now();
     let tables = [&vertex.variables, &pixel.variables];
-    let pass = translate_gta6_frame_pass(&a, &b, tables, [screen, lit]).inspect_err(|_| {
-        // What the pixel stage picks by a number, for the binding a refusal is about.
-        let lowered = rdna_bind::native(&b)
-            .ok()
-            .and_then(|native| lighting::lower(&native, tables[1]).ok());
-        for resource in lowered.iter().flat_map(|lowered| &lowered.resources) {
-            if rdna_bind::place(resource) == rdna_bind::Place::Picked {
-                println!(
-                    "  pixel: binding {} {:?} count {:?} at {:?}",
-                    resource.binding, resource.kind, resource.count, resource.at
-                );
+    let lights = Lights::of(kind as u32, &LIT_KINDS);
+    let pass =
+        translate_gta6_frame_pass(&a, &b, tables, [screen, lit], &lights).inspect_err(|_| {
+            // What the pixel stage picks by a number, for the binding a refusal is about.
+            let lowered = rdna_bind::native(&b)
+                .ok()
+                .and_then(|native| lighting::lower(&native, tables[1]).ok());
+            for resource in lowered.iter().flat_map(|lowered| &lowered.resources) {
+                if rdna_bind::place(resource) == rdna_bind::Place::Picked {
+                    println!(
+                        "  pixel: binding {} {:?} count {:?} at {:?}",
+                        resource.binding, resource.kind, resource.count, resource.at
+                    );
+                }
             }
-        }
-    })?;
+        })?;
     println!("  lighting      translated in {:?}", started.elapsed());
     for (word, stage) in [("vertex", &pass.vertex), ("pixel", &pass.pixel)] {
         let (stores, branches) =

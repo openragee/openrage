@@ -309,7 +309,7 @@ fn a_stage_s_bindings_are_read_with_their_group_and_a_light_of_no_length_points_
             },
             camera: Vec3::ONE,
         };
-        light_bytes(&lighting, false, false)
+        light_bytes(&lighting, false, 0)
     };
     assert_eq!(lit(Vec3::ZERO), lit(Vec3::Z));
 }
@@ -495,12 +495,15 @@ fn the_developer_s_aids_are_words_separated_by_commas() {
             unguarded: true,
             whole_frame: true,
             lit_by_game: true,
+            every_kind: false,
             light: Some("l.wgsl".into()),
         }
     );
     assert_eq!(Aids::parse(""), Aids::default());
     assert!(!Aids::parse("meter=model").whole_frame);
     assert!(!Aids::parse("lit=port").lit_by_game);
+    let all = Aids::parse("lit=all");
+    assert!(all.lit_by_game && all.every_kind);
 }
 
 /// The pixel stage with `more` constant buffers beside its own, each read, declared as bound

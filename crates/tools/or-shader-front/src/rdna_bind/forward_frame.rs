@@ -33,8 +33,15 @@ pub enum Frame {
     ViewRecord,
     /// The table a disc of light's share above a surface's horizon is read from.
     Falloff,
-    /// The mean of the light from all around, one texel: every way alike.
-    MeanAround,
+    /// The light from all around that falls on what each pixel shows, over pi, before the
+    /// surface's colour: what a lighting pass takes as the indirect matte light.
+    AroundMatte,
+    /// The light that comes to each pixel along the way its surface mirrors the eye, spread by
+    /// its roughness: the indirect gloss; under a clear coat, the coat's.
+    AroundGloss,
+    /// The same for the surface under a clear coat, which a coated pixel takes its second gloss
+    /// from.
+    AroundGlossUnder,
     /// The lights by cell of the screen, one cell that holds none.
     NoLights,
 }
@@ -61,10 +68,14 @@ impl Frame {
     /// Whether it is filled with the frame's own picture or a table of the editor's, behind
     /// which no state of the game's stands: what a lighting pass reads of the frame it lights.
     pub fn own(self) -> bool {
-        use Frame::{Depth, Falloff, MeanAround, NoLights, SunMask, Target, ViewRecord};
-        matches!(
+        !matches!(
             self,
-            Target(_) | Depth | SunMask | ViewRecord | Falloff | MeanAround | NoLights
+            Self::DirectionalLight
+                | Self::AmbientMap
+                | Self::ViewLighting
+                | Self::EnvironmentFit
+                | Self::ProbeRadiance
+                | Self::ProbeVisibility
         )
     }
 
@@ -80,12 +91,15 @@ impl Frame {
             Self::Target(0) => 0xFE00_AECB,
             Self::Target(1) => 0x25CD_C3C1,
             Self::Target(2) => 0x8FDE_7540,
-            Self::Target(_) => 0x819F_BAEC,
+            Self::Target(3) => 0x819F_BAEC,
+            Self::Target(_) => 0x26AC_6217,
             Self::Depth => 0x0CDE_1598,
             Self::SunMask => 0x7549_43FC,
             Self::ViewRecord => 0x314B_8C17,
             Self::Falloff => 0xF10E_2D76,
-            Self::MeanAround => 0x8128_44E6,
+            Self::AroundMatte => 0x8128_44E6,
+            Self::AroundGloss => 0x28F6_C2DF,
+            Self::AroundGlossUnder => 0xFC3B_DE55,
             Self::NoLights => 0xB95E_05A2,
         }
     }

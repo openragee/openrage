@@ -38,8 +38,11 @@ pub enum FrameFeed {
     ViewRecord,
     /// The table a disc of light's share above a surface's horizon is read from.
     Falloff,
-    /// The mean of the light from all around, one texel.
-    MeanAround,
+    /// The light from all around on what each pixel shows: the matte light, the gloss, and the
+    /// gloss of a surface under a clear coat ([`super::frame_around`]).
+    AroundMatte,
+    AroundGloss,
+    AroundGlossUnder,
     /// The lights by cell of the screen: one cell that holds none.
     NoLights,
 }
@@ -453,7 +456,7 @@ pub(super) struct FrameHeld {
 }
 
 /// A half-float texture of four channels, `side` texels a side.
-pub(super) fn halves(device: &wgpu::Device, label: &str, side: u32) -> wgpu::Texture {
+fn halves(device: &wgpu::Device, label: &str, side: u32) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d {
@@ -471,11 +474,7 @@ pub(super) fn halves(device: &wgpu::Device, label: &str, side: u32) -> wgpu::Tex
 }
 
 /// Write `texels`, four halves each, into the square `texture`; their bytes.
-pub(super) fn write_halves(
-    queue: &wgpu::Queue,
-    texture: &wgpu::Texture,
-    texels: &[[f32; 4]],
-) -> u64 {
+fn write_halves(queue: &wgpu::Queue, texture: &wgpu::Texture, texels: &[[f32; 4]]) -> u64 {
     let side = texture.width();
     let bytes: Vec<u8> = (texels.iter().flatten())
         .flat_map(|value| or_io::half::f32_to_half(*value).to_le_bytes())
@@ -801,7 +800,7 @@ mod tests {
         // Whether the frame's records are written (the scene writes them with its light), and
         // whether the forward surfaces are drawn again over the frame lit anew.
         let mut take = |lighting: &Lighting| {
-            let writes = kept.take([0; 64], None, &light_bytes(lighting, false, false));
+            let writes = kept.take([0; 64], None, &light_bytes(lighting, false, 0));
             (writes.light, redraws(kept.draws()))
         };
         let (first, moved) = (lit(Vec3::Z), lit(Vec3::new(0.6, 0.0, 0.8)));
@@ -986,7 +985,7 @@ mod tests {
         };
         let mut kept = Kept::default();
         let mut take = |lighting: &Lighting| {
-            let light = light_bytes(lighting, false, false);
+            let light = light_bytes(lighting, false, 0);
             kept.take([0; 64], None, &light).light
         };
         assert!(take(&lit(Vec3::Z)), "the first frame");

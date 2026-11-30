@@ -404,7 +404,9 @@ pub(super) fn frame_feed(frame: or_cli::Gta6Frame) -> FrameFeed {
         Frame::SunMask => FrameFeed::SunMask,
         Frame::ViewRecord => FrameFeed::ViewRecord,
         Frame::Falloff => FrameFeed::Falloff,
-        Frame::MeanAround => FrameFeed::MeanAround,
+        Frame::AroundMatte => FrameFeed::AroundMatte,
+        Frame::AroundGloss => FrameFeed::AroundGloss,
+        Frame::AroundGlossUnder => FrameFeed::AroundGlossUnder,
         Frame::NoLights => FrameFeed::NoLights,
     }
 }

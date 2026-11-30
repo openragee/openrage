@@ -1,26 +1,27 @@
-//! The game's own lighting pass in Shaded, where the developer's aid `lit=game` asks for it:
-//! read from the install's effect container and translated once a session, built for the device
-//! on a worker, and handed to each scene that lacks it.
+//! The game's own lighting passes in Shaded, where the developer's aid `lit=game` asks for them:
+//! their programs read from the install's effect container once a session, and for each scene
+//! the pass of each kind of material its targets hold translated, built for the device on a
+//! worker and handed to it.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use or_cli::{Gta6Feed as Filled, Gta6Stage as Stage};
+use or_cli::{Gta6Feed as Filled, Gta6Lights, Gta6Stage as Stage, Gta6Table};
 use or_io::container::rpf::{read_rpf9_body, Rpf9BodyKind, Rpf9Scan};
-use or_io::gta5::shaders::sgd5::{Sgd5File, Sgd5Program};
+use or_io::gta5::shaders::sgd5::{Sgd5File, Sgd5Program, Sgd5Table};
 use or_renderer::game_shaders::meshlets::{
-    self, Feed, FrameLightPass, FrameLightStages, MeshletScene,
+    self, Feed, FrameLightPass, FrameLightStages, FrameLightTables, FrameTableStages, MeshletScene,
+    TableStages, LIT_KINDS,
 };
 use or_renderer::game_shaders::trace;
 
 /// The bytes one effect container is read to.
 const CONTAINER_LIMIT: u64 = 1 << 30;
-/// The kind of material the pass lights: the standard one.
-const STANDARD: usize = 0;
 
-/// The vertex stage the falloff table is baked with: a triangle over the whole target that hands
-/// the game's program each texel's place, from nought to one across and down.
+/// The vertex stage a table is baked with: a triangle over the whole target that hands the
+/// game's program each texel's place, from nought to one across and down.
 const TABLE_VERTEX: &str = "
 struct Out { @builtin(position) position: vec4<f32>, @location(0) param0_: vec4<f32> }
 @vertex fn main(@builtin(vertex_index) i: u32) -> Out {
@@ -28,13 +29,67 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) param0_: vec4<
     return Out(vec4<f32>(corner * 2.0 - 1.0, 0.0, 1.0), vec4<f32>(corner.x, 1.0 - corner.y, 0.0, 1.0));
 }";
 
-/// The pass as far as it is built: nothing while the worker builds it, then the pass or why
-/// there is none.
-type Slot = Arc<Mutex<Option<Result<Arc<FrameLightPass>, String>>>>;
+/// What a worker makes: nothing yet, then the thing or why there is none.
+type Slot<T> = Arc<Mutex<Option<Result<Arc<T>, String>>>>;
 
-// ponytail: one pass a session, built for the device that first asked; a device made anew is
-// not handed one. Key it by the device if the aid outlives a lost device.
-static PASS: Mutex<Option<Slot>> = Mutex::new(None);
+/// One program as its container holds it: inflated, with its own table and the first table of
+/// the effect that runs it.
+struct Program {
+    container: Vec<u8>,
+    table: Sgd5Table,
+    effect: Sgd5Table,
+}
+
+/// The programs of the lighting passes, read once: the full-screen vertex program, each kind's
+/// pixel program and the tables' own.
+struct Programs {
+    vertex: Program,
+    kinds: BTreeMap<u32, Program>,
+    tables: Vec<(Gta6Table, Program)>,
+}
+
+/// Where the passes stand, across frames.
+#[derive(Default)]
+struct Glue {
+    programs: Option<Slot<Programs>>,
+    tables: Option<Slot<FrameLightTables>>,
+    passes: BTreeMap<u32, Slot<FrameLightPass>>,
+    /// The pixels of each kind the targets of the scene of this number hold.
+    held: Option<(u64, [u32; 32])>,
+    /// Why no scene is handed a pass any more.
+    given_up: Option<String>,
+}
+
+// ponytail: one set of passes a session, built for the device that first asked; a device made
+// anew is not handed them. Key them by the device if the aid outlives a lost device.
+static GLUE: Mutex<Option<Glue>> = Mutex::new(None);
+/// Whether the last frame left nothing to wait for: its scene lit, or given up on.
+static SETTLED: AtomicBool = AtomicBool::new(false);
+
+/// `work` run on the trace's worker, off the frame, one task after another.
+fn start<T: Send + Sync + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Slot<T> {
+    let slot: Slot<T> = Arc::default();
+    let theirs = Arc::clone(&slot);
+    let task = move || {
+        let made = work().map(Arc::new);
+        *theirs.lock().unwrap_or_else(PoisonError::into_inner) = Some(made);
+    };
+    if let Err(error) = trace::worker().run(task) {
+        *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(Err(error.to_string()));
+    }
+    slot
+}
+
+fn peek<T>(slot: &Slot<T>) -> Option<Result<Arc<T>, String>> {
+    slot.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+/// What a task started after `slot`'s made of it: the worker runs them in turn.
+fn made_before<T>(slot: &Slot<T>) -> Result<Arc<T>, String> {
+    peek(slot).unwrap_or_else(|| Err("the task before this one has not run".to_string()))
+}
 
 /// What fills each binding of `stage`, into `out`: a binding with no feed is noughts.
 fn feeds(stage: &Stage, out: &mut BTreeMap<(u32, u32), Feed>) {
@@ -45,15 +100,22 @@ fn feeds(stage: &Stage, out: &mut BTreeMap<(u32, u32), Feed>) {
             Filled::Zero(_) if fed.header.is_some() => Feed::Bytes(headed(&[])),
             Filled::Blank | Filled::White => Feed::Textures(vec![None]),
             Filled::Frame(frame) => Feed::Frame(super::gta6_meshlets::frame_feed(*frame)),
+            // Skin's tone table and an object's record, at rest: no ped is told from another.
+            Filled::SkinTones => Feed::Bytes(headed(
+                &or_cli::gta6_ped_skin::SkinToneRecord::AT_REST.bytes(),
+            )),
+            Filled::ObjectData => {
+                Feed::Bytes(headed(&or_cli::gta6_ped_layers::object_data_at_rest()))
+            }
             _ => continue,
         };
         out.insert((fed.group, fed.binding), feed);
     }
 }
 
-/// The two stages of the lighting pass, read from the first effect container of `archive` that
-/// holds its programs, and translated.
-fn stages(archive: &Path) -> Result<FrameLightStages, String> {
+/// The programs of the lighting passes, from the first effect container of `archive` that
+/// holds them.
+fn programs(archive: &Path) -> Result<Programs, String> {
     let file = std::fs::File::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
     let scan = Rpf9Scan::new(&file, 0..u64::MAX).map_err(|e| e.to_string())?;
     let mut why = "the archive holds no effect container".to_string();
@@ -65,66 +127,99 @@ fn stages(archive: &Path) -> Result<FrameLightStages, String> {
         let (_, bytes) =
             read_rpf9_body(&file, find.offset, CONTAINER_LIMIT).map_err(|e| e.to_string())?;
         let container = Sgd5File::open(&bytes).map_err(|e| e.to_string())?;
-        let [(vertex, screen), (pixel, lit)] =
-            match or_cli::gta6_frame_programs(&container, STANDARD) {
-                Ok(programs) => programs,
-                Err(refusal) => {
-                    why = refusal;
-                    continue;
-                }
-            };
-        let inflated = |program: &Sgd5Program| {
+        let read = |(program, effect): (&Sgd5Program, &Sgd5Table)| -> Result<Program, String> {
             let stream = (bytes.get(program.stream.clone()))
                 .ok_or_else(|| format!("{} lies past its container", program.name))?;
-            program.inflate(stream).map_err(|e| e.to_string())
+            Ok(Program {
+                container: program.inflate(stream).map_err(|e| e.to_string())?,
+                table: program.variables.clone(),
+                effect: effect.clone(),
+            })
         };
-        let pass = or_cli::translate_gta6_frame_pass(
-            &inflated(vertex)?,
-            &inflated(pixel)?,
-            [&vertex.variables, &pixel.variables],
-            [screen, lit],
-        )?;
-        tracing::info!(vertex = %vertex.name, pixel = %pixel.name, "GTA VI's lighting pass was translated");
-        let mut fed = BTreeMap::new();
-        feeds(&pass.vertex, &mut fed);
-        feeds(&pass.pixel, &mut fed);
-        let falloff = or_cli::gta6_falloff_program(&container).and_then(|(program, effect)| {
-            let mut producer = wgpu::naga::front::wgsl::parse_str(TABLE_VERTEX)
-                .map_err(|e| e.emit_to_string(TABLE_VERTEX))?;
-            let table = &program.variables;
-            let pixel = inflated(program)?;
-            let stage = or_cli::translate_gta6_table_pass(&mut producer, &pixel, table, effect)?;
-            Ok((Arc::new(producer), stage.module))
-        });
-        if let Err(why) = &falloff {
-            tracing::warn!(%why, "the falloff table is not baked by the game's program: a surface is lit whichever way it faces the light");
+        let standard = match or_cli::gta6_frame_programs(&container, 0) {
+            Ok(programs) => programs,
+            Err(refusal) => {
+                why = refusal;
+                continue;
+            }
+        };
+        let mut kinds = BTreeMap::new();
+        for kind in LIT_KINDS {
+            let [_, pixel] = or_cli::gta6_frame_programs(&container, kind as usize)?;
+            kinds.insert(kind, read(pixel)?);
         }
-        return Ok(FrameLightStages {
-            vertex: pass.vertex.module,
-            fragment: pass.pixel.module,
-            feeds: fed,
-            falloff: falloff.ok(),
+        let mut tables = Vec::new();
+        for table in [Gta6Table::Falloff, Gta6Table::EnvironmentFit] {
+            let program = or_cli::gta6_table_program(&container, table)?;
+            tables.push((table, read(program)?));
+        }
+        return Ok(Programs {
+            vertex: read(standard[0])?,
+            kinds,
+            tables,
         });
     }
     Err(why)
 }
 
-/// Whether the aid asks for the pass and the worker has not finished it: a picture taken then
-/// is lit by the editor's own lighting.
-pub(crate) fn awaits() -> bool {
-    if !meshlets::lit_by_game_aid() {
-        return false;
-    }
-    let held = PASS.lock().unwrap_or_else(PoisonError::into_inner);
-    (held.as_ref()).is_none_or(|slot| {
-        slot.lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_none()
+/// The pass that lights the pixels of `kind`, translated, linked and guarded.
+fn stages_of(programs: &Programs, kind: u32) -> Result<FrameLightStages, String> {
+    let (vertex, pixel) = (&programs.vertex, &programs.kinds[&kind]);
+    let pass = or_cli::translate_gta6_frame_pass(
+        &vertex.container,
+        &pixel.container,
+        [&vertex.table, &pixel.table],
+        [&vertex.effect, &pixel.effect],
+        &Gta6Lights::of(kind, &LIT_KINDS),
+    )?;
+    let mut fed = BTreeMap::new();
+    feeds(&pass.vertex, &mut fed);
+    feeds(&pass.pixel, &mut fed);
+    Ok(FrameLightStages {
+        kind,
+        vertex: pass.vertex.module,
+        fragment: pass.pixel.module,
+        feeds: fed,
     })
 }
 
-/// Advance the pass for this frame of `scene`, where the aid asks for it: started on the worker
-/// from the install's `archive` the first time, and handed to a scene that is not lit by it.
+/// The passes that bake the tables, each translated and linked to [`TABLE_VERTEX`].
+fn table_stages(programs: &Programs) -> Result<FrameTableStages, String> {
+    let stages = |wanted: Gta6Table| -> Result<Option<TableStages>, String> {
+        let Some((_, program)) = programs.tables.iter().find(|(table, _)| *table == wanted) else {
+            return Ok(None);
+        };
+        let mut producer = wgpu::naga::front::wgsl::parse_str(TABLE_VERTEX)
+            .map_err(|e| e.emit_to_string(TABLE_VERTEX))?;
+        let stage = or_cli::translate_gta6_table_pass(
+            &mut producer,
+            &program.container,
+            &program.table,
+            &program.effect,
+        )?;
+        Ok(Some((Arc::new(producer), stage.module)))
+    };
+    Ok(FrameTableStages {
+        falloff: stages(Gta6Table::Falloff)?,
+        fit: stages(Gta6Table::EnvironmentFit)?,
+    })
+}
+
+/// Whether the aid asks for the passes and the scene last drawn still waits for one: a picture
+/// taken then is lit by the editor's own lighting.
+pub(crate) fn awaits() -> bool {
+    meshlets::lit_by_game_aid() && !SETTLED.load(Ordering::Relaxed)
+}
+
+/// `said`, warned once, as why no scene is handed a pass from here on.
+fn give_up(glue: &mut Glue, said: String) {
+    tracing::warn!(why = %said, "GTA VI's lighting passes did not prepare: the frame is lit by the editor's own lighting");
+    glue.given_up = Some(said);
+}
+
+/// Advance the passes for this frame of `scene`, where the aid asks for them: the programs are
+/// read from the install's `archive` the first time, and a scene the game's programs do not
+/// light yet is handed the pass of each kind its targets hold, once a worker has built them.
 pub(crate) fn refresh(
     (device, queue): (&wgpu::Device, &wgpu::Queue),
     scene: Option<&MeshletScene>,
@@ -133,46 +228,91 @@ pub(crate) fn refresh(
     if !meshlets::lit_by_game_aid() {
         return;
     }
-    let mut held = PASS.lock().unwrap_or_else(PoisonError::into_inner);
-    let slot = held.get_or_insert_with(|| {
-        let slot = Slot::default();
-        let (theirs, device, queue) = (Arc::clone(&slot), device.clone(), queue.clone());
+    let mut held = GLUE.lock().unwrap_or_else(PoisonError::into_inner);
+    let glue = held.get_or_insert_with(Glue::default);
+    let read = Arc::clone(glue.programs.get_or_insert_with(|| {
         let archive = archive();
-        let task = move || {
-            let built = archive
-                .ok_or_else(|| "no GTA VI install holds the effect container".to_string())
-                .and_then(|archive| stages(&archive))
-                .and_then(|stages| FrameLightPass::build(&device, &queue, &stages));
-            if let Err(why) = &built {
-                tracing::warn!(%why, "GTA VI's lighting pass did not prepare: the frame is lit by the editor's own lighting");
-            }
-            *theirs.lock().unwrap_or_else(PoisonError::into_inner) = Some(built.map(Arc::new));
-        };
-        if let Err(error) = trace::worker().run(task) {
-            *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(Err(error.to_string()));
-        }
-        slot
-    });
-    let built = slot.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    let (Some(Ok(pass)), Some(scene)) = (built, scene) else {
+        start(move || {
+            let archive = archive.ok_or("no GTA VI install holds the effect container")?;
+            programs(&archive)
+        })
+    }));
+    let tables = Arc::clone(glue.tables.get_or_insert_with(|| {
+        let (read, device, queue) = (Arc::clone(&read), device.clone(), queue.clone());
+        start(move || {
+            let stages = table_stages(&*made_before(&read)?)?;
+            FrameLightTables::bake(&device, &queue, &stages)
+        })
+    }));
+    // Nothing to wait for where no scene is drawn by its own passes, or this one is lit.
+    let lit = scene.is_none_or(MeshletScene::lit_by_game);
+    SETTLED.store(lit || glue.given_up.is_some(), Ordering::Relaxed);
+    let Some(scene) = scene.filter(|_| !lit && glue.given_up.is_none()) else {
         return;
     };
-    if scene.lit_by_game() {
+    let kinds = match glue.held {
+        Some((number, kinds)) if number == scene.number() => kinds,
+        _ => {
+            let Some(kinds) = scene.kinds_held(device, queue) else {
+                return;
+            };
+            let said: Vec<String> = (kinds.iter().enumerate())
+                .filter(|(_, pixels)| **pixels > 0)
+                .map(|(kind, pixels)| format!("{kind}: {pixels}"))
+                .collect();
+            tracing::info!(kinds = %said.join(", "), "the pixels of each kind of material a GTA VI frame holds, the background among kind 0's");
+            glue.held = Some((scene.number(), kinds));
+            kinds
+        }
+    };
+    // The standard program always: it lights every kind that has no program of its own.
+    let every = meshlets::lit_every_kind_aid();
+    let wanted =
+        (LIT_KINDS.iter().copied()).filter(|kind| every || *kind == 0 || kinds[*kind as usize] > 0);
+    let mut built = Vec::new();
+    let mut waiting = peek(&tables).is_none();
+    for kind in wanted {
+        let slot = glue.passes.entry(kind).or_insert_with(|| {
+            let (read, device) = (Arc::clone(&read), device.clone());
+            start(move || {
+                let stages = stages_of(&*made_before(&read)?, kind)?;
+                let pass = FrameLightPass::build(&device, &stages);
+                if let Err(why) = &pass {
+                    tracing::warn!(kind, %why, "a GTA VI lighting pass was not built: the pixels of its kind are lit by the editor's own lighting");
+                }
+                pass
+            })
+        });
+        match peek(slot) {
+            Some(Ok(pass)) => built.push(pass),
+            Some(Err(_)) => {}
+            None => waiting = true,
+        }
+    }
+    if waiting {
         return;
     }
-    // What the device refuses of the groups is the pass's refusal, and no panic.
+    let tables = match peek(&tables) {
+        Some(Ok(tables)) => tables,
+        Some(Err(why)) => return give_up(glue, why),
+        None => return,
+    };
+    if built.is_empty() {
+        return give_up(glue, "no pass was built".to_string());
+    }
+    // What the device refuses of the groups is the passes' refusal, and no panic.
     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let bound = scene.light_with(device, queue, Some(pass));
+    let bound = scene.light_with(device, queue, &built, &tables);
     let refused = pollster::block_on(validation.pop()).map(|error| error.to_string());
     match bound.and(refused.map_or(Ok(()), Err)) {
-        Ok(()) => tracing::info!(
-            "a GTA VI frame's standard pixels are lit by the game's own lighting program"
-        ),
-        // ponytail: one scene's refusal ends the pass for the session; no scene is asked again.
+        Ok(()) => {
+            let lit: Vec<String> = built.iter().map(|pass| pass.kind().to_string()).collect();
+            tracing::info!(kinds = %lit.join(", "), "a GTA VI frame is lit by the game's own lighting program of each of these kinds");
+        }
+        // ponytail: one scene's refusal ends the passes for the session; no scene is asked again.
         Err(why) => {
-            tracing::warn!(%why, "GTA VI's lighting pass does not bind to the scene");
-            let _ = scene.light_with(device, queue, None);
-            *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(Err(why));
+            let _ = scene.light_with(device, queue, &[], &tables);
+            give_up(glue, why);
         }
     }
 }

@@ -1,6 +1,7 @@
-//! The frame lit by the game's own lighting program: its full-screen vertex program and the
-//! program that lights the standard material's pixels from the deferred targets, translated,
-//! drawn into the lit frame before the editor's lighting, which then leaves those pixels alone.
+//! The frame lit by the game's own lighting programs: its full-screen vertex program and, for
+//! each kind of material that has one, the program that lights that kind's pixels from the
+//! deferred targets, translated, drawn into the lit frame before the editor's lighting, which
+//! then leaves those pixels alone.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -9,46 +10,99 @@ use glam::{Mat4, Vec3};
 use naga::ShaderStage;
 
 use super::forward::LIT;
-use super::forward_frame::{ambient_slices, halves, write_halves};
+use super::frame_around::Around;
 use super::shared::Made;
 use super::{bind, required_in, Feed, FrameFeed, Held, Lighting, MeshletScene, DEPTH, GROUPS};
 use crate::game_shaders::bindings::Resource;
 use crate::game_shaders::kept_dx12;
 use crate::game_shaders::pipeline::{entry_of, position_w_as_direct3d};
 
-/// The two stages of a lighting pass as the binder linked them, the vertex stage's bindings in
-/// group 0 and the pixel stage's in group 1, with what fills each binding.
+/// The kinds of material that have a lighting program of their own here, the standard one
+/// first: a pixel of any other kind is the standard program's.
+pub const LIT_KINDS: [u32; 5] = [0, 1, 4, 5, 29];
+
+/// The WGSL of `game_lights`, which tells the editor's lighting whether the game's own program
+/// lights a pixel of a kind: the bit of the light's `towards.w` at the kind's place among
+/// [`LIT_KINDS`], the standard program's for a kind with none.
+pub(super) fn game_lights_wgsl() -> String {
+    let own: String = (LIT_KINDS.iter().enumerate().skip(1))
+        .map(|(slot, kind)| format!("    if kind == {kind}u {{ slot = {slot}u; }}\n"))
+        .collect();
+    format!(
+        "fn game_lights(kind: u32) -> bool {{\n    var slot = 0u;\n{own}    return ((u32(light.towards.w) >> slot) & 1u) != 0u;\n}}\n"
+    )
+}
+
+/// The two stages of one kind's lighting pass as the binder linked and guarded them, the vertex
+/// stage's bindings in group 0 and the pixel stage's in group 1, with what fills each binding.
 #[derive(Debug, Clone)]
 pub struct FrameLightStages {
+    /// The kind of material whose pixels the pass lights; nought is the standard program.
+    pub kind: u32,
     pub vertex: Arc<naga::Module>,
     pub fragment: Arc<naga::Module>,
     pub feeds: BTreeMap<(u32, u32), Feed>,
-    /// The pass that bakes the falloff table, where one is translated: a vertex stage that
-    /// covers the target and gives each texel's place, and the game's program, linked.
-    pub falloff: Option<(Arc<naga::Module>, Arc<naga::Module>)>,
 }
 
-/// A lighting pass built for a device: the stages as they are drawn, the layout of each group
-/// and the pipeline.
+/// The two stages of a pass that bakes a table: a vertex stage that covers the target and gives
+/// each texel's place, and the game's program, linked.
+pub type TableStages = (Arc<naga::Module>, Arc<naga::Module>);
+
+/// The passes that bake the tables the lighting programs read, where each is translated.
+#[derive(Debug, Clone, Default)]
+pub struct FrameTableStages {
+    pub falloff: Option<TableStages>,
+    pub fit: Option<TableStages>,
+}
+
+/// The tables as the game's own programs baked them, once a device.
+#[derive(Default)]
+pub struct FrameLightTables {
+    falloff: Option<wgpu::TextureView>,
+    fit: Option<wgpu::TextureView>,
+}
+
+/// One kind's lighting pass built for a device: the stages as they are drawn, the layout of
+/// each group and the pipeline.
 pub struct FrameLightPass {
+    kind: u32,
     vertex: naga::Module,
     fragment: naga::Module,
     layouts: Vec<Option<wgpu::BindGroupLayout>>,
     pipeline: wgpu::RenderPipeline,
     feeds: BTreeMap<(u32, u32), Feed>,
-    /// The falloff table as the game's own program baked it, where its pass was handed.
-    falloff: Option<wgpu::TextureView>,
+}
+
+/// `build` with what the device refuses of it as the reason.
+// A scope is its thread's: nothing a frame draws meanwhile is taken for the build's.
+fn checked<T>(device: &wgpu::Device, build: &dyn Fn() -> Result<T, String>) -> Result<T, String> {
+    let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let built = build();
+    let refused = pollster::block_on(validation.pop()).or(pollster::block_on(internal.pop()));
+    if kept_dx12::forget_handed(refused.is_some()) {
+        return kept_dx12::without(|| checked(device, build));
+    }
+    match refused {
+        Some(error) => Err(error.to_string()),
+        None => built,
+    }
 }
 
 /// The falloff table's texels across and down, and its format: two channels of half floats.
 const FALLOFF: (u32, u32) = (127, 128);
 const FALLOFF_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
+/// The environment fit's texels a side, and its format.
+const FIT: (u32, u32) = (256, 256);
+const FIT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
-/// The falloff table: the two `stages` of its pass drawn once over a target of its size.
+/// A table: the two `stages` of its pass drawn once over a target of `size` texels of `format`.
 fn baked(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    stages: &(Arc<naga::Module>, Arc<naga::Module>),
+    stages: &TableStages,
+    size: (u32, u32),
+    format: wgpu::TextureFormat,
 ) -> Result<wgpu::TextureView, String> {
     let (mut vertex, mut fragment) = ((*stages.0).clone(), (*stages.1).clone());
     if device.adapter_info().backend == wgpu::Backend::Dx12 {
@@ -64,7 +118,7 @@ fn baked(
         layouts.push(super::layout_of(device, module, group, visibility)?);
     }
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("frame-light-falloff"),
+        label: Some("frame-light-table"),
         bind_group_layouts: &layouts.iter().map(Option::as_ref).collect::<Vec<_>>(),
         immediate_size: 0,
     });
@@ -72,7 +126,7 @@ fn baked(
     let vertex_entry = entry_of(&vertex, ShaderStage::Vertex).map_err(|e| e.to_string())?;
     let fragment_entry = entry_of(&fragment, ShaderStage::Fragment).map_err(|e| e.to_string())?;
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("frame-light-falloff"),
+        label: Some("frame-light-table"),
         layout: Some(&layout),
         vertex: wgpu::VertexState {
             module: &shader(&vertex),
@@ -87,7 +141,7 @@ fn baked(
             module: &shader(&fragment),
             entry_point: Some(&fragment_entry.name),
             compilation_options: Default::default(),
-            targets: &[Some(FALLOFF_FORMAT.into())],
+            targets: &[Some(format.into())],
         }),
         multiview_mask: None,
         cache: None,
@@ -108,15 +162,15 @@ fn baked(
     }
     let table = crate::game_shaders::targets::render_target(
         device,
-        "frame-light-falloff",
-        FALLOFF,
-        FALLOFF_FORMAT,
+        "frame-light-table",
+        size,
+        format,
         wgpu::TextureUsages::COPY_SRC,
     );
     let mut encoder = device.create_command_encoder(&Default::default());
     {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("frame-light-falloff"),
+            label: Some("frame-light-table"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &table,
                 depth_slice: None,
@@ -138,6 +192,13 @@ fn baked(
         pass.draw(0..3, 0..1);
     }
     queue.submit([encoder.finish()]);
+    Ok(table)
+}
+
+/// Whether the falloff `table` holds a falloff: its first channel on the last row read back, a
+/// small disc's, is nought where the light stands behind the surface, at the left, and near one
+/// where the surface faces it, at the right.
+fn falls_off(device: &wgpu::Device, queue: &wgpu::Queue, table: &wgpu::TextureView) -> bool {
     let read = crate::game_shaders::frame::read_back(
         device,
         queue,
@@ -145,15 +206,36 @@ fn baked(
         FALLOFF_FORMAT,
         FALLOFF.0,
     );
-    // Its first channel on the last row read back, a small disc's: nought where the light stands
-    // behind the surface, at the left, and near one where the surface faces it, at the right.
     let front = |x: u32| {
         let at = (((FALLOFF.0 - 1) * FALLOFF.0 + x) * 4) as usize;
         or_io::half::half_to_f32(u16::from_le_bytes([read.bytes[at], read.bytes[at + 1]]))
     };
-    match front(0) == 0.0 && front(FALLOFF.0 - 1) > 0.9 {
-        true => Ok(table),
-        false => Err("the falloff table the game's program baked holds no falloff".to_string()),
+    front(0) == 0.0 && front(FALLOFF.0 - 1) > 0.9
+}
+
+impl FrameLightTables {
+    /// The tables of `stages` baked on `device`; `Err` says why one is not, the device's own
+    /// refusal among them.
+    pub fn bake(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        stages: &FrameTableStages,
+    ) -> Result<Self, String> {
+        checked(device, &|| {
+            let falloff = (stages.falloff.as_ref())
+                .map(|stages| baked(device, queue, stages, FALLOFF, FALLOFF_FORMAT))
+                .transpose()?;
+            if falloff
+                .as_ref()
+                .is_some_and(|table| !falls_off(device, queue, table))
+            {
+                return Err("the falloff table the game's program baked holds no falloff".into());
+            }
+            let fit = (stages.fit.as_ref())
+                .map(|stages| baked(device, queue, stages, FIT, FIT_FORMAT))
+                .transpose()?;
+            Ok(Self { falloff, fit })
+        })
     }
 }
 
@@ -259,35 +341,20 @@ fn too_many_textures(device: &wgpu::Device, fragment: &naga::Module) -> Option<S
 impl FrameLightPass {
     /// The pass of `stages` built for `device`; `Err` says why it has none, the device's own
     /// refusal among them.
-    // A scope is its thread's: nothing a frame draws meanwhile is taken for the pass's.
-    pub fn build(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        stages: &FrameLightStages,
-    ) -> Result<Self, String> {
-        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
-        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let started = std::time::Instant::now();
-        let built = Self::made(device, queue, stages);
-        let refused = pollster::block_on(validation.pop()).or(pollster::block_on(internal.pop()));
-        tracing::info!(elapsed = ?started.elapsed(), refused = refused.is_some(), "GTA VI's lighting pass was built for the device");
-        if kept_dx12::forget_handed(refused.is_some()) {
-            return kept_dx12::without(|| Self::build(device, queue, stages));
-        }
-        match refused {
-            Some(error) => Err(error.to_string()),
-            None => built,
-        }
+    pub fn build(device: &wgpu::Device, stages: &FrameLightStages) -> Result<Self, String> {
+        checked(device, &|| Self::made(device, stages))
     }
 
-    fn made(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        stages: &FrameLightStages,
-    ) -> Result<Self, String> {
+    /// The kind of material whose pixels it lights.
+    pub fn kind(&self) -> u32 {
+        self.kind
+    }
+
+    fn made(device: &wgpu::Device, stages: &FrameLightStages) -> Result<Self, String> {
         let backend = device.adapter_info().backend;
         let (mut vertex, mut fragment) = ((*stages.vertex).clone(), (*stages.fragment).clone());
-        if let Some(file) = &super::aids().light {
+        // The aid's stage stands in for the standard program's.
+        if let Some(file) = super::aids().light.as_ref().filter(|_| stages.kind == 0) {
             fragment = super::stage_of(file)?;
         }
         if let Some(why) = too_many_textures(device, &fragment) {
@@ -348,26 +415,27 @@ impl FrameLightPass {
             cache: None,
         });
         Ok(Self {
+            kind: stages.kind,
             vertex,
             fragment,
             layouts,
             pipeline,
             feeds: stages.feeds.clone(),
-            falloff: (stages.falloff.as_ref())
-                .map(|stages| baked(device, queue, stages))
-                .transpose()?,
         })
     }
 }
 
-/// A lighting pass bound to a scene's targets, with what it holds of its own.
+/// One kind's pass with the groups it is bound to a scene by.
+type BoundPass = (Arc<FrameLightPass>, Vec<(u32, wgpu::BindGroup)>);
+
+/// The lighting passes bound to a scene's targets, with what they hold of their own.
 pub(super) struct Lit {
-    pass: Arc<FrameLightPass>,
-    groups: Vec<(u32, wgpu::BindGroup)>,
+    passes: Vec<BoundPass>,
     /// The records and textures of the frame's light, written each time it moves.
     made: Made,
     view_record: wgpu::Buffer,
-    mean_around: wgpu::Texture,
+    /// The light from all around, written before the passes read it.
+    around: Around,
     size: (u32, u32),
 }
 
@@ -399,11 +467,12 @@ fn texel(
 }
 
 impl Lit {
-    /// `pass` bound to what `scene` holds: its targets, its depth and its mask.
+    /// `passes` bound to what `scene` holds: its targets, its depth and its mask, with `tables`.
     fn bind(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        pass: Arc<FrameLightPass>,
+        passes: &[Arc<FrameLightPass>],
+        tables: &FrameLightTables,
         scene: &MeshletScene,
     ) -> Result<Self, String> {
         let view_record = device.create_buffer(&wgpu::BufferDescriptor {
@@ -412,124 +481,236 @@ impl Lit {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let mean_around = halves(device, "frame-light-around", 1);
-        let view = |view: &wgpu::TextureView| Feed::Held(Held::View(view.clone()));
-        let mut feeds = pass.feeds.clone();
-        for feed in feeds.values_mut() {
-            let Feed::Frame(frame) = feed else {
-                continue;
-            };
-            *feed = match frame {
-                FrameFeed::Target(at) => match scene.targets.get(usize::from(*at)) {
-                    Some(Some(target)) => view(target),
-                    _ => return Err(format!("the scene holds no target {at} to light")),
-                },
-                FrameFeed::Depth => view(&scene.depth),
-                FrameFeed::SunMask => view(&scene.mask.roots),
-                FrameFeed::ViewRecord => Feed::Held(Held::Buffer(view_record.clone())),
-                FrameFeed::MeanAround => view(&mean_around.create_view(&Default::default())),
-                // ponytail: with no table baked, one white texel, which lights a surface the
-                // light stands behind as one that faces it.
-                FrameFeed::Falloff => match &pass.falloff {
-                    Some(table) => view(table),
-                    None => Feed::Textures(vec![None]),
-                },
-                FrameFeed::NoLights => view(&texel(
-                    device,
-                    queue,
-                    wgpu::TextureFormat::R32Uint,
-                    wgpu::TextureDimension::D3,
-                    &NO_LIGHT.to_le_bytes(),
-                )),
-                _ => continue,
-            };
-        }
-        let mut made = Made::clamped(device);
-        let mut groups = Vec::new();
-        for (group, layout) in (0..).zip(&pass.layouts) {
-            let Some(layout) = layout else {
-                continue;
-            };
-            let module = match group % 2 {
-                0 => &pass.vertex,
-                _ => &pass.fragment,
-            };
-            let bound = bind(device, queue, module, group, layout, &feeds, &mut made)?;
-            groups.push((group, bound.group));
-        }
         let size = scene.depth.texture().size();
+        let size = (size.width, size.height);
+        let around = Around::new(device, &scene.resolve_layout, size);
+        let no_lights = texel(
+            device,
+            queue,
+            wgpu::TextureFormat::R32Uint,
+            wgpu::TextureDimension::D3,
+            &NO_LIGHT.to_le_bytes(),
+        );
+        let view = |view: &wgpu::TextureView| Some(Feed::Held(Held::View(view.clone())));
+        // What the scene or the tables hold of a feed; `None` leaves it to the frame's own
+        // records, or at nought.
+        let held = |frame: FrameFeed| match frame {
+            // A device with no room for the fifth target has none: noughts, which is no coat.
+            FrameFeed::Target(at) => match scene.targets.get(usize::from(at)) {
+                Some(Some(target)) => view(target),
+                _ => Some(Feed::Bytes(Vec::new())),
+            },
+            FrameFeed::Depth => view(&scene.depth),
+            FrameFeed::SunMask => view(&scene.mask.roots),
+            FrameFeed::ViewRecord => Some(Feed::Held(Held::Buffer(view_record.clone()))),
+            FrameFeed::AroundMatte => view(&around.targets[0]),
+            FrameFeed::AroundGloss => view(&around.targets[1]),
+            FrameFeed::AroundGlossUnder => view(&around.targets[2]),
+            // ponytail: with no table baked, one white texel, which lights a surface the light
+            // stands behind as one that faces it.
+            FrameFeed::Falloff => match &tables.falloff {
+                Some(table) => view(table),
+                None => Some(Feed::Textures(vec![None])),
+            },
+            // With none baked, the editor's own table, which the frame's records hold.
+            FrameFeed::EnvironmentFit => tables.fit.as_ref().and_then(view),
+            FrameFeed::NoLights => view(&no_lights),
+            _ => None,
+        };
+        let mut made = Made::clamped(device);
+        let mut bound = Vec::new();
+        for pass in passes {
+            let mut feeds = pass.feeds.clone();
+            for feed in feeds.values_mut() {
+                if let Feed::Frame(frame) = feed {
+                    if let Some(held) = held(*frame) {
+                        *feed = held;
+                    }
+                }
+            }
+            let mut groups = Vec::new();
+            for (group, layout) in (0..).zip(&pass.layouts) {
+                let Some(layout) = layout else {
+                    continue;
+                };
+                let module = match group % 2 {
+                    0 => &pass.vertex,
+                    _ => &pass.fragment,
+                };
+                let group_bound = bind(device, queue, module, group, layout, &feeds, &mut made)?;
+                groups.push((group, group_bound.group));
+            }
+            bound.push((Arc::clone(pass), groups));
+        }
         Ok(Self {
-            pass,
-            groups,
+            passes: bound,
             made,
             view_record,
-            mean_around,
-            size: (size.width, size.height),
+            around,
+            size,
         })
     }
 
-    /// Write what `lighting` lights by into what the pass reads of it.
+    /// The kinds whose pixels the passes light, a bit for each at its place among
+    /// [`LIT_KINDS`]: what the editor's lighting is told to leave.
+    pub(super) fn slots(&self) -> u32 {
+        (self.passes.iter())
+            .filter_map(|(pass, _)| LIT_KINDS.iter().position(|kind| *kind == pass.kind))
+            .fold(0, |slots, slot| slots | 1 << slot)
+    }
+
+    /// Write what `lighting` lights by into what the passes read of it.
     pub(super) fn write(&self, queue: &wgpu::Queue, lighting: &Lighting) {
         let record = view_record(lighting.view_proj, lighting.camera, self.size);
         queue.write_buffer(&self.view_record, 0, &record);
-        // The probe's first number times its weight: the mean over every way.
-        let [mean, ..] = ambient_slices(&lighting.sky);
-        let mean = [mean[0], mean[1], mean[2]].map(|c| 0.282_095 * c);
-        write_halves(
-            queue,
-            &self.mean_around,
-            &[[mean[0], mean[1], mean[2], 1.0]],
-        );
         // The eye is the origin of the places the view's record gives.
         self.made.frame.write(queue, &lighting.sky, Vec3::ZERO);
     }
 }
 
+/// How many pixels of each kind `texels` hold, four bytes a pixel: the kind is the low five
+/// bits of the fourth.
+fn kinds_of(texels: &[u8]) -> [u32; 32] {
+    let mut kinds = [0; 32];
+    let (pixels, _) = texels.as_chunks::<4>();
+    for pixel in pixels {
+        kinds[usize::from(pixel[3] & 31)] += 1;
+    }
+    kinds
+}
+
 impl MeshletScene {
-    /// Light the pixels of the standard material by `pass`, the game's own lighting program,
-    /// or with `None` by the editor's again. `Err` says why the pass does not bind to the scene.
+    /// Light the pixels of the kinds `passes` are of by them, the game's own lighting programs,
+    /// reading `tables`; with none, by the editor's lighting again. `Err` says why a pass does
+    /// not bind to the scene.
     pub fn light_with(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        pass: Option<Arc<FrameLightPass>>,
+        passes: &[Arc<FrameLightPass>],
+        tables: &FrameLightTables,
     ) -> Result<(), String> {
-        let lit = match (pass, &self.over) {
-            (Some(pass), Some(_)) => Some(Lit::bind(device, queue, pass, self)?),
-            (Some(_), None) => return Err("the scene keeps no lit frame of its own".to_string()),
-            (None, _) => None,
+        let lit = match (passes.is_empty(), &self.over) {
+            (true, _) => None,
+            (false, Some(_)) => Some(Lit::bind(device, queue, passes, tables, self)?),
+            (false, None) => return Err("the scene keeps no lit frame of its own".to_string()),
         };
         *self.frame_light.borrow_mut() = lit;
-        // The light's bytes say who lights, and the pass's own records hold nothing yet.
+        // The light's bytes say who lights, and the passes' own records hold nothing yet.
         self.forget();
         Ok(())
     }
 
-    /// Whether the game's own lighting program lights the pixels of the standard material.
+    /// Whether the game's own lighting programs light any pixel of the scene.
     pub fn lit_by_game(&self) -> bool {
         self.frame_light.borrow().is_some()
     }
 
-    /// Draw the game's lighting into `pass`, the lit frame's, where one is set: how many groups
-    /// it bound.
+    /// How many pixels of each kind of material the colour target holds, the frame's background
+    /// among kind nought's; `None` until every surface has been drawn into the targets.
+    // Read back once a scene by a caller that builds a lighting pass only for a kind it holds.
+    pub fn kinds_held(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<[u32; 32]> {
+        let drawn = {
+            let kept = self.kept.borrow();
+            kept.view.is_some() && !kept.stale.targets
+        };
+        if !drawn || !self.waiting.is_empty() {
+            return None;
+        }
+        let texture = self.target(0)?;
+        let (width, height) = (texture.width(), texture.height());
+        let row = (4 * width).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("frame-light-kinds"),
+            size: u64::from(row) * u64::from(height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: Some(height),
+                },
+            },
+            texture.size(),
+        );
+        queue.submit([encoder.finish()]);
+        let slice = buffer.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |_| {});
+        device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
+        let mapped = slice.get_mapped_range();
+        let mut kinds = [0; 32];
+        for line in mapped.chunks(row as usize) {
+            let held = kinds_of(&line[..(4 * width) as usize]);
+            (kinds.iter_mut().zip(held)).for_each(|(kind, more)| *kind += more);
+        }
+        Some(kinds)
+    }
+
+    /// Write the light from all around the game's lighting reads, where it lights the scene.
+    pub(super) fn record_around(&self, encoder: &mut wgpu::CommandEncoder) {
+        if let Some(lit) = self.frame_light.borrow().as_ref() {
+            lit.around.record(encoder, &self.resolve_group);
+            self.count_full_screen(1, 1);
+        }
+    }
+
+    /// Draw the game's lighting into `pass`, the lit frame's, where it lights the scene: how
+    /// many groups it bound.
     pub(super) fn record_frame_light(&self, pass: &mut wgpu::RenderPass<'_>) -> u32 {
         let lit = self.frame_light.borrow();
-        let Some(lit) = lit.as_ref() else {
-            return 0;
-        };
-        pass.set_pipeline(&lit.pass.pipeline);
-        for (group, bound) in &lit.groups {
-            pass.set_bind_group(*group, bound, &[]);
+        let mut binds = 0;
+        for (built, groups) in lit.iter().flat_map(|lit| &lit.passes) {
+            pass.set_pipeline(&built.pipeline);
+            for (group, bound) in groups {
+                pass.set_bind_group(*group, bound, &[]);
+            }
+            pass.draw(0..3, 0..1);
+            binds += groups.len() as u32;
+            self.count(|calls| calls.draws += 1);
         }
-        pass.draw(0..3, 0..1);
-        self.count(|calls| calls.draws += 1);
-        lit.groups.len() as u32
+        binds
+    }
+
+    /// The bits of [`Lit::slots`], nought where the editor lights every pixel.
+    pub(super) fn game_lit_slots(&self) -> u32 {
+        self.frame_light.borrow().as_ref().map_or(0, Lit::slots)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_editor_s_lighting_is_told_each_kind_s_bit_and_the_standard_one_for_the_rest() {
+        let text = game_lights_wgsl();
+        for (slot, kind) in LIT_KINDS.iter().enumerate().skip(1) {
+            assert!(
+                text.contains(&format!("if kind == {kind}u {{ slot = {slot}u; }}")),
+                "{text}"
+            );
+        }
+        assert_eq!(LIT_KINDS[0], 0, "the standard program's bit is the first");
+        // It parses beside the light it reads.
+        let source =
+            format!("struct Light {{ towards: vec4<f32> }}\nvar<private> light: Light;\n{text}");
+        assert!(naga::front::wgsl::parse_str(&source).is_ok(), "{source}");
+    }
+
+    #[test]
+    fn the_kinds_a_target_holds_are_counted_by_the_low_bits_of_its_fourth_channel() {
+        // Kind 1 under the bit a coat doubles by, kind 29, and two of kind 0.
+        let texels = [0, 0, 0, 0x81, 9, 9, 9, 29, 1, 2, 3, 0, 0, 0, 0, 0x20];
+        let kinds = kinds_of(&texels);
+        assert_eq!((kinds[0], kinds[1], kinds[29]), (2, 1, 1));
+        assert_eq!(kinds.iter().sum::<u32>(), 4);
+    }
 
     fn float(bytes: &[u8], at: usize) -> f32 {
         f32::from_le_bytes(bytes[at..at + 4].try_into().expect("four bytes"))

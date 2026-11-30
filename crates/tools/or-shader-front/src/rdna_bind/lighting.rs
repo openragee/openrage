@@ -1,6 +1,7 @@
 //! A lighting pass of the frame: a pixel program of the game's that reads the targets the
 //! deferred passes wrote and writes the lit frame, drawn over the whole screen. What fills each
-//! binding of the standard material's program, by the hash of its name.
+//! binding of the programs of the kinds the editor's models write, by the hash of its name, and
+//! the guard that has each program light the pixels of its own kind.
 
 use std::collections::BTreeSet;
 
@@ -8,7 +9,7 @@ use or_io::gta5::shaders::sgd5::Sgd5Table;
 
 use super::forward::{floats_at, CascadeRecord, EntityRecord};
 use super::forward_frame::Frame;
-use super::shading::{Feed, Unfed};
+use super::shading::{Fed, Feed, Unfed};
 use super::{join, numbered, place, Join, Native};
 use crate::rdna::{Loc, Lowered, Options, Resource, ResourceKind};
 use crate::rdna_cache::Cached;
@@ -30,13 +31,6 @@ pub fn lighting_of(exports: &[(u8, u8)]) -> bool {
     colour == [(0, WHOLE), (1, TWO)]
 }
 
-/// Whether `exports` are those of a pass that bakes a table a lighting pass reads: two channels
-/// of one target.
-pub fn table_of(exports: &[(u8, u8)]) -> bool {
-    let mut colour = (exports.iter()).filter(|(target, _)| *target < COLOUR_TARGETS);
-    colour.next() == Some(&(0, TWO)) && colour.all(|export| *export == (0, TWO))
-}
-
 /// The lights' constant buffer, 544 bytes.
 const LIGHTS: u32 = 0xBC56_297B;
 const LIGHTS_BYTES: usize = 544;
@@ -52,7 +46,7 @@ const FRAME_RECORD_BYTES: usize = 2048;
 /// holds no light is.
 const INTEGERS: [u32; 3] = [0xB95E_05A2, 0xAAB0_CCB1, 0xBC85_1C9B];
 
-/// What fills the binding named `hash` of the standard material's lighting program.
+/// What fills the binding named `hash` of a lighting program.
 #[derive(Debug, Clone, PartialEq)]
 enum Rest {
     /// Noughts, which are the game's own state while what writes the binding is off, or which
@@ -107,10 +101,19 @@ pub(super) const AT_REST: &[u32] = &[
     0x9280_A9BF,
     // The draws' records, of which record nought is picked.
     0xE9DA_8713,
+    // Skin's blue noise and its tables of materials and profiles: profile nought, one lobe and
+    // no subsurface flag, with which the program adds nothing of them.
+    0x12A7_C75B,
+    0x124C_2194,
+    0x3B31_6B01,
+    0x8311_FF80,
+    0x7216_1051,
+    0x880B_9F1C,
+    0xCE94_CDE4,
 ];
 
-/// The feed of each binding the standard material's lighting program names; `None` for a name
-/// it does not bind, which another kind's program may.
+/// The feed of each binding the lighting programs of the kinds the editor's models write name
+/// (the standard, clear coat, emissive, translucency and skin); `None` for any other name.
 fn rest_of(hash: u32) -> Option<Rest> {
     use Rest::{Bytes, Noughts, White};
     let frame = |frame| Some(Rest::Frame(frame));
@@ -123,14 +126,18 @@ fn rest_of(hash: u32) -> Option<Rest> {
         0x819F_BAEC => frame(Frame::Target(3)),
         0x0CDE_1598 | 0x4CE9_4B63 => frame(Frame::Depth),
         0x7549_43FC => frame(Frame::SunMask),
+        // The fifth target: a clear coat's roughness and normal, an emissive surface's light.
+        0x26AC_6217 => frame(Frame::Target(5)),
         // The tint translucent casters leave on the sun: white leaves the light as it is.
         0x1609_AB73 => Some(White),
         // The air's transmittance by height: white, the editor's sun being stated whole.
         0x136D_4AF8 => Some(White),
         0xF10E_2D76 => frame(Frame::Falloff),
-        // The light from all around, matte and gloss: one texel each of the probe's mean, which
-        // switches off its direction, what stands close and any reflection of the surroundings.
-        0x8128_44E6 | 0x28F6_C2DF => frame(Frame::MeanAround),
+        // The light from all around, matte and gloss, which the game gathers by rays and the
+        // editor writes from its own surroundings.
+        0x8128_44E6 => frame(Frame::AroundMatte),
+        0x28F6_C2DF => frame(Frame::AroundGloss),
+        0xFC3B_DE55 => frame(Frame::AroundGlossUnder),
         0xB95E_05A2 => frame(Frame::NoLights),
         // The ambient cube's scalar that multiplies the directional light, and the frame's
         // scale: one, where nothing pre-exposes.
@@ -233,6 +240,146 @@ pub fn lower(native: &Native, table: &Sgd5Table) -> Result<Lowered, String> {
     translate(&options)
 }
 
+/// The kinds of material whose pixels one lighting pass lights.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Lights {
+    /// The pixels of this kind, by its own program.
+    Only(u32),
+    /// Every pixel but those of these kinds: the standard program, which lights each kind that
+    /// has no program of its own drawn beside it.
+    AllBut(Vec<u32>),
+}
+
+impl Lights {
+    /// What the pass of `kind`'s program lights where the programs of `drawn` are drawn in one
+    /// frame: kind nought's is the standard program.
+    pub fn of(kind: u32, drawn: &[u32]) -> Self {
+        match kind {
+            0 => Self::AllBut(drawn.iter().copied().filter(|kind| *kind != 0).collect()),
+            kind => Self::Only(kind),
+        }
+    }
+
+    /// Whether the pass lights a pixel of `kind`.
+    pub fn lights(&self, kind: u32) -> bool {
+        match self {
+            Self::Only(only) => *only == kind,
+            Self::AllBut(others) => !others.contains(&kind),
+        }
+    }
+}
+
+/// The low bits of the colour target's fourth channel, as a byte, that hold a pixel's kind.
+const KIND_BITS: u32 = 31;
+
+/// Have the pixel stage `module`, a lighting pass fed as `feeds`, light only the pixels `lights`
+/// says: its entry point first loads the colour target's texel under the pixel and discards one
+/// of another kind, before the translated program runs, which is left as it is.
+// The editor's own selection: the game draws each kind over the tiles a compute pass lists for
+// it, at a depth its engine tests, and neither that pass nor that state is the editor's.
+pub fn guard(module: &mut naga::Module, feeds: &[Fed], lights: &Lights) -> Result<(), String> {
+    use naga::{BinaryOperator as Op, Expression as E, Literal, ScalarKind, Span, Statement};
+    let colour = (feeds.iter())
+        .find(|fed| fed.feed == Feed::Frame(Frame::Target(0)))
+        .ok_or("the stage binds no colour target to tell a pixel's kind by")?;
+    let (texture, _) = (module.global_variables.iter())
+        .find(|(_, global)| {
+            (global.binding.as_ref())
+                .is_some_and(|at| (at.group, at.binding) == (colour.group, colour.binding))
+        })
+        .ok_or("the colour target's binding is not the module's")?;
+    let entry = (module.entry_points.iter_mut())
+        .find(|entry| entry.stage == naga::ShaderStage::Fragment)
+        .ok_or("the module has no pixel stage")?;
+    let function = &mut entry.function;
+    let position = (function.arguments.iter())
+        .position(|argument| {
+            matches!(
+                argument.binding,
+                Some(naga::Binding::BuiltIn(naga::BuiltIn::Position { .. }))
+            )
+        })
+        .ok_or("the pixel stage takes no position")?;
+    let mut add = |expression: E| function.expressions.append(expression, Span::UNDEFINED);
+    // What no statement emits: the argument, the texture and the numbers.
+    let at = add(E::FunctionArgument(position as u32));
+    let texture = add(E::GlobalVariable(texture));
+    let level = add(E::Literal(Literal::I32(0)));
+    let byte = add(E::Literal(Literal::F32(255.0)));
+    let bits = add(E::Literal(Literal::U32(KIND_BITS)));
+    let kinds: Vec<_> = match lights {
+        Lights::Only(kind) => vec![add(E::Literal(Literal::U32(*kind)))],
+        Lights::AllBut(others) => (others.iter())
+            .map(|kind| add(E::Literal(Literal::U32(*kind))))
+            .collect(),
+    };
+    let binary = |op, left, right| E::Binary { op, left, right };
+    let pixel = add(E::Swizzle {
+        size: naga::VectorSize::Bi,
+        vector: at,
+        pattern: [
+            naga::SwizzleComponent::X,
+            naga::SwizzleComponent::Y,
+            naga::SwizzleComponent::X,
+            naga::SwizzleComponent::X,
+        ],
+    });
+    let first = pixel;
+    let texel = add(E::As {
+        expr: pixel,
+        kind: ScalarKind::Sint,
+        convert: Some(4),
+    });
+    let held = add(E::ImageLoad {
+        image: texture,
+        coordinate: texel,
+        array_index: None,
+        sample: None,
+        level: Some(level),
+    });
+    let fourth = add(E::AccessIndex {
+        base: held,
+        index: 3,
+    });
+    let scaled = add(binary(Op::Multiply, fourth, byte));
+    let cut = add(E::As {
+        expr: scaled,
+        kind: ScalarKind::Uint,
+        convert: Some(4),
+    });
+    let kind = add(binary(Op::And, cut, bits));
+    // Discarded: a pixel of another kind than the one, or of any of the others.
+    let mut discarded = None;
+    for other in kinds {
+        let op = match lights {
+            Lights::Only(_) => Op::NotEqual,
+            Lights::AllBut(_) => Op::Equal,
+        };
+        let test = add(binary(op, kind, other));
+        discarded = Some(match discarded {
+            Some(before) => add(binary(Op::LogicalOr, before, test)),
+            None => test,
+        });
+    }
+    let Some(discarded) = discarded else {
+        return Ok(());
+    };
+    let emitted = function.expressions.range_from(first.index());
+    let mut body = naga::Block::new();
+    body.push(Statement::Emit(emitted), Span::UNDEFINED);
+    body.push(
+        Statement::If {
+            condition: discarded,
+            accept: naga::Block::from_vec(vec![Statement::Kill]),
+            reject: naga::Block::new(),
+        },
+        Span::UNDEFINED,
+    );
+    body.extend_block(std::mem::take(&mut function.body));
+    function.body = body;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,6 +388,8 @@ mod tests {
     use crate::rdna_bind::shading::feed;
 
     const FRAME_RECORD: u32 = 0x6E87_25E4;
+    /// A name of the game's no lighting program of these kinds binds.
+    const UNSTATED: u32 = 0xA000_0001;
     const LIGHTING: [(u32, u32); 3] = [(9, 0), (0, 15), (1, 3)];
     /// The occlusion's strength in the view's lighting record, +0x228: row 34, its third dword.
     const OCCLUSION: &str = "cb0_[34].z";
@@ -261,11 +410,20 @@ mod tests {
         let (other, table) = exporting(&[(9, 0), (0, 15), (1, 1)], &names);
         let fed = feed(&other, lowered(OCCLUSION), &table, &none);
         assert_eq!(fed.err(), Some(Unfed::Targets));
-        // A name the table does not state is refused by that name: the clear coat's fifth target.
-        let coated = [VIEW_LIGHTING, LIGHTS, FRAME_RECORD, 0x26AC_6217];
-        let (native, table) = exporting(&LIGHTING, &coated);
+        // A name the table does not state is refused by that name.
+        let other = [VIEW_LIGHTING, LIGHTS, FRAME_RECORD, UNSTATED];
+        let (native, table) = exporting(&LIGHTING, &other);
         let fed = feed(&native, lowered(OCCLUSION), &table, &none);
-        assert_eq!(fed.err(), Some(Unfed::Unlit(0x26AC_6217)));
+        assert_eq!(fed.err(), Some(Unfed::Unlit(UNSTATED)));
+        // A pass that bakes a table is fed whatever one target it writes, and only when asked.
+        let (bake, table) = exporting(&[(0, 15)], &[UNSTATED; 4]);
+        let fed = crate::rdna_bind::shading::feed_table(&bake, lowered(OCCLUSION), &table, &none);
+        assert_eq!(fed.err(), Some(Unfed::Unlit(UNSTATED)));
+        let (bake, table) = exporting(&[(0, 3)], &[LIGHTS; 4]);
+        assert_eq!(
+            feed(&bake, lowered(OCCLUSION), &table, &none).err(),
+            Some(Unfed::Targets)
+        );
         // The occlusion's strength is a lighting pass's to read: a lit forward one is refused it,
         // and a lighting pass is refused a place of the record nothing states.
         let (forward, table) = exporting(&[(9, 0), (0, 15), (1, 15)], &names);
@@ -340,10 +498,6 @@ mod tests {
         assert!(!lighting_of(&[(0, 15)]), "an emissive forward pass");
         let deferred = [(0, 15), (1, 15), (2, 15), (3, 15), (4, 3)];
         assert!(!lighting_of(&deferred));
-        // A table's bake writes two channels of one target, and a lighting pass does not.
-        assert!(table_of(&[(0, 3)]) && table_of(&[(0, 3), (9, 0)]));
-        assert!(!table_of(&[(0, 15)]) && !table_of(&[(0, 3), (1, 3)]) && !table_of(&[]));
-        assert!(!table_of(&[(0, 15), (1, 3)]) && !lighting_of(&[(0, 3)]));
     }
 
     #[test]
@@ -351,11 +505,24 @@ mod tests {
         for name in NAMES {
             assert!(rest_of(name).is_some(), "0x{name:08X} is not stated");
         }
-        // The fifth target, which the clear-coat's program reads and the standard's does not.
-        assert_eq!(rest_of(0x26AC_6217), None);
+        // The names the other kinds' programs add: the fifth target, the gloss under a coat,
+        // and skin's tables, at nought.
+        assert_eq!(rest_of(0x26AC_6217), Some(Rest::Frame(Frame::Target(5))));
         assert_eq!(
-            at_rest(Feed::Zero(Some(0x26AC_6217))),
-            Err(Unfed::Unlit(0x26AC_6217))
+            rest_of(0xFC3B_DE55),
+            Some(Rest::Frame(Frame::AroundGlossUnder))
+        );
+        for skin in [0x12A7_C75B, 0x124C_2194, 0x3B31_6B01, 0x8311_FF80] {
+            assert_eq!(rest_of(skin), Some(Rest::Noughts));
+        }
+        for skin in [0x7216_1051, 0x880B_9F1C, 0xCE94_CDE4] {
+            assert_eq!(rest_of(skin), Some(Rest::Noughts));
+        }
+        // A name no table states is refused by that name.
+        assert_eq!(rest_of(UNSTATED), None);
+        assert_eq!(
+            at_rest(Feed::Zero(Some(UNSTATED))),
+            Err(Unfed::Unlit(UNSTATED))
         );
         // A binding with no name of the game's stays what it was.
         assert_eq!(at_rest(Feed::Sampler), Ok(Feed::Sampler));
@@ -378,7 +545,8 @@ mod tests {
         assert_eq!(frame(0x819F_BAEC), Ok(Feed::Frame(Frame::Target(3))));
         assert_eq!(frame(0x0CDE_1598), frame(0x4CE9_4B63));
         assert_eq!(frame(0xB95E_05A2), Ok(Feed::Frame(Frame::NoLights)));
-        assert_eq!(frame(0x8128_44E6), frame(0x28F6_C2DF));
+        assert_eq!(frame(0x8128_44E6), Ok(Feed::Frame(Frame::AroundMatte)));
+        assert_eq!(frame(0x28F6_C2DF), Ok(Feed::Frame(Frame::AroundGloss)));
         assert_eq!(frame(0xA96F_368C), Ok(Feed::Frame(Frame::DirectionalLight)));
         // A deferred pass's record of the view's lighting gives way to the frame's.
         assert_eq!(
@@ -390,5 +558,62 @@ mod tests {
         assert!(AT_REST
             .iter()
             .all(|name| rest_of(*name) == Some(Rest::Noughts)));
+    }
+
+    /// A pixel stage that binds the colour target and runs a program of its own.
+    const GUARDED: &str = "@group(1) @binding(8) var colour: texture_2d<f32>;
+fn main_body() {}
+@fragment fn main(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    main_body();
+    return vec4<f32>(1.0);
+}";
+
+    #[test]
+    fn each_kind_is_lit_once_and_a_kind_with_no_program_by_the_standard_one() {
+        let drawn = [0, 1, 4];
+        assert_eq!(Lights::of(1, &drawn), Lights::Only(1));
+        let standard = Lights::of(0, &drawn);
+        assert_eq!(standard, Lights::AllBut(vec![1, 4]));
+        // Hair has no program here, and skin's is not drawn: both are the standard one's.
+        assert!(standard.lights(0) && standard.lights(6) && standard.lights(29));
+        assert!(!standard.lights(1) && !standard.lights(4));
+        for kind in 0..32 {
+            let lit = (drawn.iter()).filter(|pass| Lights::of(**pass, &drawn).lights(kind));
+            assert_eq!(lit.count(), 1, "kind {kind}");
+        }
+    }
+
+    #[test]
+    fn the_guard_discards_a_pixel_of_another_kind_before_the_program_runs() {
+        use crate::rdna_bind::shading::{wgsl, Fed};
+        let parsed = || naga::front::wgsl::parse_str(GUARDED).expect("the WGSL parses");
+        let feeds = [Fed {
+            group: 1,
+            binding: 8,
+            feed: Feed::Frame(Frame::Target(0)),
+            header: None,
+        }];
+        let mut only = parsed();
+        guard(&mut only, &feeds, &Lights::Only(5)).expect("the stage is guarded");
+        let text = wgsl(&only).expect("the guarded stage is valid");
+        let (discard, program) = (text.find("discard"), text.rfind("main_body()"));
+        assert!(discard.is_some() && discard < program, "{text}");
+        assert!(
+            text.contains("textureLoad(colour") && text.contains("& 31u"),
+            "{text}"
+        );
+        assert!(text.contains("!= 5u"), "{text}");
+        // The standard pass leaves the kinds that have a program of their own.
+        let mut standard = parsed();
+        guard(&mut standard, &feeds, &Lights::AllBut(vec![1, 4])).expect("guarded");
+        let text = wgsl(&standard).expect("the guarded stage is valid");
+        assert!(text.contains("== 1u") && text.contains("== 4u"), "{text}");
+        assert!(text.contains("||") && text.contains("discard"), "{text}");
+        // Alone, it lights every pixel and nothing is added.
+        let mut alone = parsed();
+        guard(&mut alone, &feeds, &Lights::AllBut(Vec::new())).expect("guarded");
+        assert!(!wgsl(&alone).expect("valid").contains("discard"));
+        // A stage that binds no colour target has no kind to tell.
+        assert!(guard(&mut parsed(), &[], &Lights::Only(5)).is_err());
     }
 }

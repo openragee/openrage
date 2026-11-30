@@ -162,8 +162,8 @@ pub use gta6_anim::{replace_gta6_animation, AnimReplace as Gta6AnimReplace};
 pub use gta6_export::carry_images as gta6_carry_images;
 pub use gta6_export::{scene as gta6_scene, Names as Gta6Names};
 pub use gta6_frame_pass::{
-    gta6_falloff_program, gta6_frame_programs, translate_gta6_frame_pass,
-    translate_gta6_table_pass, Gta6FramePass,
+    gta6_frame_programs, gta6_table_program, translate_gta6_frame_pass, translate_gta6_table_pass,
+    Gta6FramePass, Gta6Table, Lights as Gta6Lights, LIT_KINDS as GTA6_LIT_KINDS,
 };
 pub use gta6_import::geometry::{replace_gta6_geometry, GeometryReplace};
 pub use gta6_import::{replace_gta6_mesh, replace_gta6_mesh_with};

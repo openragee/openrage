@@ -127,7 +127,7 @@ self-check draws each view and the bones through the viewport.
 ## The World screens
 
 Both World screens take the same pills, drawn by `world_mode_pills` in
-`src/ui/panels/viewport.rs`. The mode is the bridge's (`world_mode` and `set_world_mode` in
+`src/ui/panels/viewport_mode_pills.rs`. The mode is the bridge's (`world_mode` and `set_world_mode` in
 `src/render/viewport/world.rs`): Material until one is chosen, and kept in no preference. Channel
 is not offered.
 

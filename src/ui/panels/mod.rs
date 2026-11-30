@@ -64,6 +64,7 @@ pub mod tour;
 pub mod viewport;
 pub mod viewport_drawable_row;
 pub mod viewport_layout;
+pub mod viewport_mode_pills;
 pub mod viewport_texture_badge;
 pub mod wardrobe;
 pub mod weapons;

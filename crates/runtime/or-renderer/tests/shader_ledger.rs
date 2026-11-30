@@ -267,9 +267,12 @@ fn closed(code: &[u8], open: usize) -> usize {
     code.len()
 }
 
+/// A module declared for tests alone: its name, and the path it states where it states one.
+type TestModule = (String, Option<String>);
+
 /// What `#[cfg(test)]` marks in a file: the modules it declares in files of their own, each by its name or by the path it states, and the spans of the items it holds in this one.
 // Test-only modules are excluded by rule: a module built for tests alone reaches no frame a user sees.
-fn test_only(source: &str, code: &[u8]) -> (Vec<(String, Option<String>)>, Vec<(usize, usize)>) {
+fn test_only(source: &str, code: &[u8]) -> (Vec<TestModule>, Vec<(usize, usize)>) {
     let (mut modules, mut spans) = (Vec::new(), Vec::new());
     let mut from = 0;
     while let Some(at) = find(code, from, b"#[cfg(test)]") {

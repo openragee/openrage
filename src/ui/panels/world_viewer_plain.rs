@@ -510,7 +510,7 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                 }
             }
             if !clean {
-                super::viewport::world_mode_pills(ui, rect, bridge);
+                super::viewport_mode_pills::world_mode_pills(ui, rect, bridge);
             }
         }
         _ => {

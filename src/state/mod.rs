@@ -152,7 +152,7 @@ pub mod explorer;
 pub mod extract_job;
 pub mod extract_planning;
 pub mod file_index;
-mod file_io;
+pub(crate) mod file_io;
 pub mod file_watcher;
 pub mod files_view;
 #[cfg(test)]
@@ -510,7 +510,6 @@ pub use document_io::{described_root, never_written};
 pub use edit_history::{Change, ClipFieldSnapshot, EditDirection, EditHistory, Swap};
 pub use expander::*;
 pub use extract_job::{ExtractJobs, PendingExportFixes, TypeFilter};
-pub use file_io::command_line_paths;
 pub use frame_stats::FrameStats;
 pub use game_pack::{GamePackController, GamePackStatus};
 pub use keys::*;

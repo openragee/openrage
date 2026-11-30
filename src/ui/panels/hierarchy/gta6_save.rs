@@ -527,7 +527,7 @@ impl AppState {
             return Err(tr!("The save holds no such block").to_string());
         };
         let slot = Arc::make_mut(save).adopt(&bytes)?;
-        document.dirty = true;
+        document.mark_edited();
         Ok(slot)
     }
 

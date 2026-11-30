@@ -59,6 +59,10 @@ hits with `CARGO_TARGET_DIR` in the environment, 10 of 10 with `--target-dir`.
 A lane's target directory is cargo's default, `target/` under the worktree, and
 the runner's ambient `CARGO_TARGET_DIR` passes through untouched.
 
+To keep build output on another drive, set `OPENRAGE_TARGET_ROOT` to a folder
+there: `just agent-worktree NAME` then makes the lane's `target` a link to
+`NAME` under it (a junction on Windows), so every path above still holds.
+
 - ⚠ Leave `CARGO_TARGET_DIR` and `CARGO_INCREMENTAL` unset in a lane. A target directory shared
   between worktrees serves one lane another's stale build of a crate such as
   `or-io-macros`, and its suites go green measuring nothing.

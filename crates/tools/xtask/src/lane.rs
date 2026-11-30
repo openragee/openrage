@@ -46,12 +46,37 @@ pub fn new(name: &str) -> Result<ExitCode> {
         worktree.join(MARKER),
         format!("agent lane, created {}\n", utc_now()),
     )?;
+    if let Some(drive) = std::env::var_os(TARGET_ROOT).filter(|d| !d.is_empty()) {
+        link_target(&worktree.join("target"), &Path::new(&drive).join(name))?;
+    }
     println!(
         "lane ready at {} on {branch}. Build output stays in the worktree; leave CARGO_TARGET_DIR unset, and create nothing outside {}.",
         worktree.display(),
         lanes.display()
     );
     Ok(ExitCode::SUCCESS)
+}
+
+/// The folder, on another drive, that holds each lane's build output when set.
+const TARGET_ROOT: &str = "OPENRAGE_TARGET_ROOT";
+
+/// ⚠ A link and not `CARGO_TARGET_DIR`: cargo, the skip ledger and sccache's
+/// keys all still see `target/` under the worktree.
+fn link_target(link: &Path, to: &Path) -> Result<()> {
+    std::fs::create_dir_all(to)?;
+    #[cfg(windows)]
+    let made = std::process::Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .args([link, to])
+        .stdout(std::process::Stdio::null())
+        .status()?
+        .success();
+    #[cfg(not(windows))]
+    let made = std::os::unix::fs::symlink(to, link).is_ok();
+    if !made {
+        bail!("could not link {} to {}", link.display(), to.display());
+    }
+    Ok(())
 }
 
 /// The current UTC time as `2026-10-06T14:49:51Z`.

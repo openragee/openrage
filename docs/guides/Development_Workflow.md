@@ -732,8 +732,19 @@ link, which neither option touches.
   46 s before and 37 to 51 s after. Worth it where the target directory is
   kept, as on the runner, and not for a fresh lane, whose gate runs no corpus
   suite. `opt-level` 2 or 3 on one of them does not link (`undefined symbol:
-  __declspec(dllimport) generic_array::hex::LOWER_CHARS`), and `egui` with its
-  font crates on LLVM ends the app's tests in an access violation.
+  __declspec(dllimport) generic_array::hex::LOWER_CHARS`), and `egui` on LLVM
+  ends the app in an access violation.
+- `just dev` builds the `dev-ui` profile: every dependency on LLVM at
+  `opt-level = 3` but `egui`, every workspace crate on Cranelift as in `dev`.
+  `egui` alone is the crate that cannot cross the backends: compiled by LLVM
+  and called from Cranelift code it ends the app in `0xC0000005` on its first
+  texture dictionary (3 runs of 3), and bisecting the interface's crates found
+  no other (`epaint`, `emath`, `ecolor`, the other egui crates and the font
+  crates run on LLVM). Measured 2026-11-30 over a scripted sweep of eight files
+  and six workspaces: the sum of the median frames 392 ms on `dev`, 138 ms on
+  `dev-ui`; an edit of the app rebuilds in 14.0 s and 13.7 s; the cold build of
+  `dev-ui` is 2 min 28 s, once, into its own folder of the target directory. Every app test
+  passes on it but the one that fails on `dev` too.
 - Cranelift aborts the process on an x86 SIMD intrinsic it does not implement.
   The config keeps the crates that use or call one on LLVM; a new dependency
   with its own SIMD can add to that list, and the symptom is `is not yet

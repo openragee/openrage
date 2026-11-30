@@ -9,7 +9,6 @@ use or_renderer::game_shaders::meshlets::Feed;
 
 /// The game's names of the buffers filled here.
 const IDS: u32 = 0x6437_8121;
-const SURFACES: u32 = 0x6D4B_64B0;
 const PAINTS: u32 = 0x025B_5B12;
 const SECONDS: u32 = 0x0FE0_DE3C;
 /// A tyre's record, one an instance.
@@ -20,8 +19,8 @@ const DRAW_STRIDE: u32 = 68;
 
 /// The surface ids a vertex can name.
 const COUNT: usize = 256;
-/// The bytes of a surface's record, which at nought is a plain surface, and of a paint record.
-const SURFACE: usize = 100;
+/// The bytes of a paint record. A surface's own record of 100 bytes is left at nought, which is
+/// a plain surface and a pane of glass no part tints, as a stock window's is.
 const PAINT: usize = 76;
 /// Where a paint record holds its colour, red lowest, and its metal and roughness, each twice:
 /// the two ends a map of the drawable mixes.
@@ -32,6 +31,23 @@ const FINISH: usize = 24;
 // The program's answer to the two bytes is measured; that the build's finish items state them
 // as their two coat members is an estimate.
 const COAT: usize = 60;
+/// Where a paint record holds its flake: how many of the paint's cells hold one, how large a
+/// cell is, and how far a flake tilts from the surface, of 255. The pixel program turns the
+/// normal of a cell that holds one, and samples no map for it.
+const FLAKE: usize = 64;
+/// A vehicle's own record, and where it holds what scales the place a flake's cell is found by.
+const VEHICLE: u32 = 0xA86A_5F60;
+const VEHICLE_BYTES: usize = 1024;
+const FLAKE_SCALE: usize = 956;
+
+/// A vehicle's record at rest but for the scale of its flake's cells.
+// ponytail: one, an estimate: at nought every pixel falls in one cell and no flake shows; the
+// game's own value is not read.
+fn vehicle() -> Vec<u8> {
+    let mut record = vec![0u8; VEHICLE_BYTES];
+    record[FLAKE_SCALE..FLAKE_SCALE + 4].copy_from_slice(&1f32.to_le_bytes());
+    record
+}
 
 /// A painted panel's roughness, of 255.
 // ponytail: one roughness for every paint and one for chrome; the finish's own row is not read.
@@ -44,8 +60,8 @@ static PAINTED: Mutex<Option<Painted>> = Mutex::new(None);
 
 /// The finish of a surface as its paint record holds it: its metal at the two ends a map of
 /// the drawable mixes, then its roughness at the two, then its clear coat's strength and
-/// roughness, of 255.
-pub(crate) type Finish = [u8; 6];
+/// roughness, then its flake's amount, size and tilt, of 255.
+pub(crate) type Finish = [u8; 9];
 
 /// The finish of each surface id of each model drawn, where the build's tables state one.
 type Finished = HashMap<String, Arc<Vec<Option<Finish>>>>;
@@ -70,21 +86,6 @@ pub(crate) fn paint_with(colours: HashMap<String, Vec<[u8; 3]>>) {
 fn ids() -> Vec<u8> {
     let table = (0..COUNT as u32).chain([0]);
     table.flat_map(u32::to_le_bytes).collect()
-}
-
-/// Where a surface's record holds the tint of a pane of glass, red lowest: what the pane takes
-/// of each colour, which its mesh stage hands its pixel stage in place of a whole one.
-const TINT: usize = 96;
-/// A clear pane's tint.
-// ponytail: an estimate, about three quarters through seen square on. What writes the tint for
-// a stock window is not read; at nought a pane takes nearly all the light behind it.
-const CLEAR: [u8; 4] = [0x1A, 0x1A, 0x1A, 0];
-
-/// A record a surface, plain but for a pane's tint.
-fn surfaces() -> Vec<u8> {
-    let mut record = [0u8; SURFACE];
-    record[TINT..].copy_from_slice(&CLEAR);
-    record.repeat(COUNT)
 }
 
 /// A tyre's records at rest: 112 bytes an instance, floats.
@@ -148,9 +149,10 @@ fn paints(colours: &[[u8; 3]], finishes: &[Option<Finish>], plain: (u8, u8)) -> 
             false => plain,
         };
         let stated = finishes.get(id).copied().flatten();
-        let finish = stated.unwrap_or([metal, metal, rough, rough, 0, 0]);
+        let finish = stated.unwrap_or([metal, metal, rough, rough, 0, 0, 0, 0, 0]);
         record[FINISH..FINISH + 4].copy_from_slice(&finish[..4]);
-        record[COAT..COAT + 2].copy_from_slice(&finish[4..]);
+        record[COAT..COAT + 2].copy_from_slice(&finish[4..6]);
+        record[FLAKE..FLAKE + 3].copy_from_slice(&finish[6..]);
     }
     bytes
 }
@@ -172,10 +174,10 @@ pub(crate) fn fill(pass: &Gta6ShadingPass, name: &str, feeds: &mut BTreeMap<(u32
     for fed in pass.mesh.feeds.iter().chain(&pass.pixel.feeds) {
         let bytes = match fed.feed {
             Filled::Zero(Some(IDS)) => ids(),
-            Filled::Zero(Some(SURFACES)) => surfaces(),
             Filled::Zero(Some(PAINTS)) => paints(&colours, finishes, finish_of(&model)),
             Filled::Zero(Some(SECONDS)) => seconds(),
             Filled::Zero(Some(TYRES)) => tyres(),
+            Filled::Zero(Some(VEHICLE)) => vehicle(),
             // A skinned mesh stage reads the table of ids through its draw's own record, an
             // entry every stride of that record.
             Filled::Zero(Some(DRAW)) if fed.header == Some(DRAW_STRIDE) => spread(&ids()),
@@ -197,7 +199,7 @@ mod tests {
         assert_eq!(table[4 * 7..4 * 8], 7u32.to_le_bytes());
         assert_eq!(table[4 * COUNT..], [0; 4], "the base of the draw");
 
-        let stated = [None, None, Some([1, 2, 3, 4, 5, 6])];
+        let stated = [None, None, Some([1, 2, 3, 4, 5, 6, 7, 8, 9])];
         let records = paints(
             &[[255, 128, 0], CHROME.0, [9, 9, 9]],
             &stated,
@@ -205,7 +207,9 @@ mod tests {
         );
         // A finish the build states is the record's, whatever the model.
         assert_eq!(records[6 * PAINT + FINISH..][..4], [1, 2, 3, 4]);
-        assert_eq!(records[6 * PAINT + COAT..][..4], [5, 6, 0, 0]);
+        assert_eq!(records[6 * PAINT + COAT..][..8], [5, 6, 0, 0, 7, 8, 9, 0]);
+        let scale = &vehicle()[FLAKE_SCALE..FLAKE_SCALE + 4];
+        assert_eq!(scale, 1f32.to_le_bytes(), "or no flake shows");
         assert_eq!(
             records[COAT..COAT + 4],
             [0; 4],
@@ -240,7 +244,6 @@ mod tests {
         assert_eq!(finish_of("tyre_sport_01"), (0, 0xF0));
         assert_eq!(finish_of("rim_sport_01"), (255, 0x60));
         assert_eq!(finish_of("granger"), (0, ROUGH));
-        assert_eq!(surfaces()[SURFACE + TINT..2 * SURFACE], CLEAR);
         // The word a mesh stage hands on is a float that is a number.
         assert_eq!(seconds()[12..14], [0x41, 0x01]);
     }

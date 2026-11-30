@@ -781,6 +781,25 @@ pub(super) fn declaration(v: Bytes, at: usize, data_len: usize) -> Result<(u32, 
     Ok((count, channels))
 }
 
+/// Where each meshlet's vertex list entries and triangles start, of the word of each record
+/// that states the two.
+///
+/// ⚠ A record holds each offset in sixteen bits, and a geometry of more entries or triangles
+/// than those count passes them: an offset under the one before it has wrapped.
+fn meshlet_starts(words: &[u32]) -> Vec<(usize, usize)> {
+    let mut starts: Vec<(usize, usize)> = Vec::with_capacity(words.len());
+    let mut wrapped = (0, 0);
+    for w in words {
+        let (entries, triangles) = ((w & 0xFFFF) as usize, (w >> 16) as usize);
+        if let Some(before) = starts.last() {
+            wrapped.0 += usize::from(entries + wrapped.0 < before.0) << 16;
+            wrapped.1 += usize::from(triangles + wrapped.1 < before.1) << 16;
+        }
+        starts.push((entries + wrapped.0, triangles + wrapped.1));
+    }
+    starts
+}
+
 /// The triangles of a meshlet list: a header, meshlet records, triangle words and a vertex list.
 fn meshlets(v: Bytes, data: &[u8], record: usize, vertex_count: u32) -> Result<Vec<[u32; 3]>> {
     let refuse = |why| HeaderlessError::Meshlets { why };
@@ -809,11 +828,8 @@ fn meshlets(v: Bytes, data: &[u8], record: usize, vertex_count: u32) -> Result<V
     if (3 + 4 * m + t + list.div_ceil(2) + extra).next_multiple_of(4) != words {
         return Err(refuse("its length is not the sum of its parts"));
     }
-    let mut starts = Vec::with_capacity(m);
-    for j in 0..m {
-        let w = word(3 + 4 * j + 1)?;
-        starts.push(((w & 0xFFFF) as usize, (w >> 16) as usize));
-    }
+    let words: Result<Vec<u32>> = (0..m).map(|j| word(3 + 4 * j + 1)).collect();
+    let starts = meshlet_starts(&words?);
     let ordered = starts.first().is_none_or(|s| *s == (0, 0))
         && starts
             .windows(2)
@@ -860,4 +876,22 @@ fn meshlets(v: Bytes, data: &[u8], record: usize, vertex_count: u32) -> Result<V
         triangles.push(triangle);
     }
     Ok(triangles)
+}
+
+#[cfg(test)]
+mod meshlet_tests {
+    #[test]
+    fn a_meshlet_s_offsets_carry_on_past_sixteen_bits() {
+        // Entries pass 65,536 after the second meshlet, triangles after the third.
+        let words = [0, 0x8000_FFC0, 0xFFF0_0020, 0x0010_0060];
+        assert_eq!(
+            super::meshlet_starts(&words),
+            [
+                (0, 0),
+                (0xFFC0, 0x8000),
+                (0x1_0020, 0xFFF0),
+                (0x1_0060, 0x1_0010)
+            ]
+        );
+    }
 }

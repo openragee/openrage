@@ -16,7 +16,8 @@ pub(super) const RESOLVE: &str = r#"struct Light {
     // What it gives a surface that faces it, and the exposure in w.
     sun: vec4<f32>,
     // What the sky gives from above, with how far what stands close hides the light from all
-    // around, and what the ground gives from below.
+    // around, and what the ground gives from below, with one where a smooth surface mirrors
+    // a studio.
     sky: vec4<f32>,
     ground: vec4<f32>,
     // Where the camera stands, and which target is shown raw: nought for the lit frame.
@@ -135,6 +136,34 @@ fn fit_at(n_v: f32, roughness: f32) -> vec3<f32> {
     return mix(upper, lower, part.y);
 }
 
+// How far inside a lamp's edge `inside` stands, softened over `soft`: nought outside, one within.
+fn within(inside: f32, soft: f32) -> f32 {
+    return smoothstep(-soft, soft, inside);
+}
+
+// What a photographer's studio shows along `way` to a surface of `roughness`, as a multiple of
+// the light the probe holds evenly: pale walls that brighten upwards over a dark floor, a long
+// lamp overhead and a strip lamp to each side, their edges softer as the surface is rougher.
+// The editor's own, for a model photographed alone: a model has no surroundings of the game's
+// to mirror, and an even light shows no shape in a smooth surface. Its mean over all ways is
+// near one, so a rough surface is lit as by the probe.
+fn studio_at(way: vec3<f32>, roughness: f32) -> f32 {
+    let soft = 0.03 + 1.5 * roughness * roughness;
+    let walls = mix(0.12, 0.45 + 0.35 * way.z, within(way.z, soft));
+    // The lamp overhead, on the ceiling one unit up: wider along the model than across it.
+    let up = max(way.z, 1e-3);
+    let over = abs(way.xy) / up;
+    let reach = soft * (1.0 + dot(over, over));
+    let overhead = within(way.z, soft) * within(0.7 - over.x, reach) * within(1.8 - over.y, reach);
+    // A strip to each side, on a wall one unit off: long, and a little over the horizon.
+    let off = max(abs(way.x), 1e-3);
+    let along = abs(way.y) / off;
+    let high = way.z / off;
+    let strip = within(2.5 - along, soft * (1.0 + along * along))
+        * within(0.14 - abs(high - 0.32), soft * (1.0 + high * high));
+    return walls + 5.0 * overhead + 3.0 * strip;
+}
+
 // The light that comes to a surface of `roughness` along `way` for its gloss, of what the
 // probe's nine numbers hold: the mean over a cone about the way, each way of it weighed by its
 // cosine to the cone's axis, as GTA VI takes a reflection it does not trace of a probe. The
@@ -143,6 +172,9 @@ fn fit_at(n_v: f32, roughness: f32) -> vec3<f32> {
 // The editor's own: that the probe is the one the matte light is taken of. The game traces the
 // reflection, and where it does not, reads a volume of such probes about the camera.
 fn mirrored(way: vec3<f32>, roughness: f32) -> vec3<f32> {
+    if light.ground.w > 0.0 {
+        return studio_at(way, roughness) * 0.282095 * light.around[0].rgb;
+    }
     let r4 = roughness * roughness * roughness * roughness;
     let k = min(0.8, inverseSqrt(1.0 + 9.0 * r4 * r4));
     let even = 0.886227 * (1.0 - k * k) * light.around[0].rgb;

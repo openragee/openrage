@@ -158,8 +158,8 @@ type FinishTable =
 type SurfaceTable = std::collections::HashMap<String, Vec<[u8; 3]>>;
 
 /// The tables a `--surfaces` file holds: `{ "<model>": [[r, g, b], ...] }`, a colour for each
-/// surface id, which six more numbers may follow: its metal at two ends, its roughness at two,
-/// and its clear coat's strength and roughness.
+/// surface id, which nine more numbers may follow: its metal at two ends, its roughness at two,
+/// its clear coat's strength and roughness, and its flake's amount, size and tilt.
 fn surfaces_from(file: &Path) -> Result<(SurfaceTable, FinishTable), String> {
     let wrong = |what: &str| format!("{}: {what}", file.display());
     let text = std::fs::read_to_string(file).map_err(|e| wrong(&e.to_string()))?;
@@ -170,7 +170,7 @@ fn surfaces_from(file: &Path) -> Result<(SurfaceTable, FinishTable), String> {
         let colour = |id: &Vec<u8>| id.first_chunk::<3>().copied();
         let of_ids: Option<Vec<[u8; 3]>> = ids.iter().map(colour).collect();
         let of_ids = of_ids.ok_or_else(|| wrong(&format!("{model}: a surface has no colour")))?;
-        let finish = |id: &Vec<u8>| id.get(3..9).and_then(|f| f.try_into().ok());
+        let finish = |id: &Vec<u8>| id.get(3..12).and_then(|f| f.try_into().ok());
         finishes.insert(model.clone(), ids.iter().map(finish).collect());
         colours.insert(model, of_ids);
     }
@@ -272,7 +272,6 @@ pub(super) fn photograph(
             tally.kept += 1;
             continue;
         }
-        let model = &model.whole();
         let shaded = SHADED.load(std::sync::atomic::Ordering::Relaxed);
         let fitted = (WHEELS.get().zip(WHEEL_MODELS.get()))
             .and_then(|(table, models)| Some((table.get(&model.name)?, models)))

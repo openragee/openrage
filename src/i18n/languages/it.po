@@ -17513,8 +17513,14 @@ msgstr "Questo script è stato decompilato da solo: una funzione che ha bisogno 
 msgid "A lit one among them takes the sun with no shadow: the game's cascades are stated empty, and the editor's shadow tile is not handed to it"
 msgstr "Una illuminata tra esse riceve il sole senza ombra: le cascate del gioco sono dichiarate vuote e la tessera d'ombra dell'editor non le viene passata"
 
-msgid "Of the game's thirty material kinds, the standard, the translucent and skin are lit by their own arithmetic; clear coat, sheen and the rest are lit as the standard one for now"
-msgstr "Dei trenta tipi di materiale del gioco, lo standard, il traslucido e la pelle sono illuminati con la loro aritmetica; trasparente, lucentezza e gli altri sono illuminati per ora come lo standard"
+msgid "Lit by GTA VI's own lighting programs, translated: one each for the standard, clear coat, emissive, translucent and skin kinds, and the standard one for every other kind"
+msgstr "Illuminato dai programmi di illuminazione propri di GTA VI, tradotti: uno per ciascuno dei tipi standard, trasparente, emissivo, traslucido e pelle, e quello standard per ogni altro tipo"
+
+msgid "GTA VI's lighting programs did not prepare, so the model is drawn as Material: {why}"
+msgstr "I programmi di illuminazione di GTA VI non sono stati preparati, quindi il modello è disegnato come Materiale: {why}"
+
+msgid "GTA VI's lighting programs are being prepared: the model is drawn as Material until they are"
+msgstr "I programmi di illuminazione di GTA VI sono in preparazione: fino ad allora il modello è disegnato come Materiale"
 
 msgid "No GTA VI keys: the {platform} build's folder holds no executable OpenRage reads them from, so they come only from a key snapshot of that build."
 msgstr "Nessuna chiave di GTA VI: la cartella della build {platform} non ha un eseguibile da cui OpenRage le legga, quindi provengono solo da uno snapshot di chiavi di quella build."

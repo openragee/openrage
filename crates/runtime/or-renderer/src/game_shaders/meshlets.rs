@@ -51,9 +51,8 @@ const STAGE_BINDINGS: u32 = 64;
 /// no pass is then built but on a software adapter; `meter=frame` has a frame lit by an
 /// install's cycles metered whole, as the game meters one, and not by the model's surfaces alone.
 /// `traced` and `traced=FILE` have the sun's mask written by the game's walk, which
-/// [`super::trace::traced_aid`] reads. `lit=game` has the pixels of each kind of material lit by
-/// the game's own lighting program for it, translated ([`FrameLightPass`]), where a caller hands
-/// them; `lit=all` hands it the pass of every kind that has one, whatever its targets hold, and
+/// [`super::trace::traced_aid`] reads. `lit=all` has a caller hand the scene the lighting pass
+/// ([`FrameLightPass`]) of every kind of material that has one, whatever its targets hold, and
 /// `light=FILE` draws the standard material's pass with a pixel stage of WGSL of one's
 /// own, such as one `rpf scan-frame-pass --wgsl` wrote.
 #[derive(Debug, Default, PartialEq)]
@@ -66,7 +65,6 @@ struct Aids {
     plain_device: bool,
     unguarded: bool,
     whole_frame: bool,
-    lit_by_game: bool,
     every_kind: bool,
     light: Option<String>,
 }
@@ -82,8 +80,7 @@ impl Aids {
                 Some(("mesh", file)) => aids.mesh = Some(file.to_owned()),
                 Some(("record", file)) => aids.record = Some(file.to_owned()),
                 Some(("meter", "frame")) => aids.whole_frame = true,
-                Some(("lit", "game")) => aids.lit_by_game = true,
-                Some(("lit", "all")) => (aids.lit_by_game, aids.every_kind) = (true, true),
+                Some(("lit", "all")) => aids.every_kind = true,
                 Some(("light", file)) => aids.light = Some(file.to_owned()),
                 None if word == "plain-device" => aids.plain_device = true,
                 None if word == "unguarded" => aids.unguarded = true,
@@ -99,11 +96,6 @@ pub fn record_aid() -> Option<Vec<u32>> {
     let bytes = std::fs::read(aids().record.as_ref()?).ok()?;
     let (dwords, _) = bytes.as_chunks::<4>();
     Some(dwords.iter().map(|c| u32::from_le_bytes(*c)).collect())
-}
-
-/// Whether the developer's aid `lit=game` is given.
-pub fn lit_by_game_aid() -> bool {
-    aids().lit_by_game
 }
 
 /// Whether the developer's aid `lit=all` is given.
@@ -1993,11 +1985,7 @@ mod calls_tests;
 #[cfg(test)]
 mod far_tests;
 #[cfg(test)]
-mod mask_tests;
-#[cfg(test)]
 mod scene_tests;
-#[cfg(test)]
-mod skin_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

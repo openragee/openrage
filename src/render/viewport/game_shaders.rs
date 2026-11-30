@@ -395,8 +395,9 @@ impl RenderBridge {
         let building = self.gta6_building.is_some();
         let devices = (&*self.device, &*self.queue);
         let traced = crate::render::gta6_trace::refresh(devices, self.renderer.gta6_scene(), state);
-        crate::render::gta6_frame_light::refresh(devices, self.renderer.gta6_scene(), install);
-        if !fresh && was == Some(running) && !building && !traced {
+        let lighting =
+            crate::render::gta6_frame_light::refresh(devices, self.renderer.gta6_scene(), install);
+        if !fresh && was == Some(running) && !building && !traced && !lighting {
             return;
         }
         let kept = report
@@ -460,6 +461,7 @@ impl RenderBridge {
             .is_some_and(|tables| super::gta6_day::lights(&tables, state.drivers.weather.state));
         let said = crate::render::gta6_shaded::said_of_own(said, self.gta6_own.as_ref(), by_cycles);
         let said = crate::render::gta6_trace::said(said);
+        let said = crate::render::gta6_frame_light::said(said);
         self.game_scene_report = Some(GameSceneReport {
             drawn,
             left_out,

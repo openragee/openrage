@@ -85,7 +85,10 @@ pub(super) fn frames_on(
     let mut scene = loop {
         let scene = MeshletScene::prepare(&device, &queue, &mut pipelines, &surfaces, size, &frame);
         match scene.expect("the scene prepares") {
-            Some(scene) => break scene,
+            Some(scene) => {
+                super::tests::light(&device, &queue, &scene);
+                break scene;
+            }
             None => std::thread::sleep(std::time::Duration::from_millis(5)),
         }
     };
@@ -268,18 +271,10 @@ fn the_clouds_dim_the_directional_light_by_the_share_they_let_through() {
     };
     let mut clouded = dim;
     clouded.scene.clouds.open = 0.25;
-    // Half hidden, and what is hidden taken all the way towards surroundings that give
-    // nothing: half the light is left, and half of that comes through.
-    let mut hazed = dim;
-    hazed.scene.clouds = Clouds {
-        open: 0.5,
-        haze_blend: 1.0,
-        ..Clouds::default()
-    };
     let Some(frames) = frames_of(
         "the_clouds_dim_the_directional_light",
         two_levels(true),
-        &[dim, clouded, hazed],
+        &[dim, clouded],
     ) else {
         return;
     };
@@ -289,7 +284,6 @@ fn the_clouds_dim_the_directional_light_by_the_share_they_let_through() {
         whole > 40 && dimmed < whole * 3 / 4 && dimmed > whole / 8,
         "{under:?} {clear:?}"
     );
-    assert_eq!(seen_at(&frames[2], OPEN), under);
 }
 
 #[cfg_attr(
@@ -507,116 +501,4 @@ fn each_of_a_probe_s_nine_numbers_lights_a_floor_that_leans_along_every_axis() {
         );
     }
     assert_ne!(seen_at(&frames[2], OPEN), by_nine, "two rows changed over");
-}
-
-#[cfg_attr(
-    not(feature = "gpu-tests"),
-    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
-)]
-#[test]
-fn a_surface_s_gloss_takes_the_probe_s_light_from_about_the_mirrored_way_as_the_table_weighs_it() {
-    // A floor that leans, as the floor of the nine numbers' test leans, half rough; and the
-    // same floor reflecting all the light it takes head on.
-    let e = Vec3::new(3040.0, 2606.0, 0.0) / 2047.5 - Vec3::new(1.0, 1.0, 0.0);
-    let n = Vec3::new(e.x, e.y, 1.0 - e.x.abs() - e.y.abs()).normalize();
-    let upright = "2047u | (2047u << 12u)";
-    let dull = "vec4<f32>(0.5, bytes / 255.0),\n        vec4<f32>(0.0),";
-    let mirror = "vec4<f32>(0.5, bytes / 255.0),\n        vec4<f32>(1.0, 1.0, 1.0, 0.0),";
-    assert!(super::tests::PIXEL.contains(upright) && super::tests::PIXEL.contains(dull));
-    let leaning_pixel = super::tests::PIXEL.replace(upright, "3040u | (2606u << 12u)");
-    let floor = |pixel: &str| {
-        let mut floor = two_levels(true);
-        floor.fragment = Arc::new(naga::front::wgsl::parse_str(pixel).expect("the WGSL parses"));
-        floor
-    };
-    // Where the floor is seen, the way to the camera and the way that mirrors it; and a way
-    // across the floor's own, along which a probe's light leans without a matte floor's
-    // taking more or less of it.
-    // The middle of the pixel that shows the place.
-    let middle = |along: f32| {
-        (((along + 1.0) * 0.5 * SIZE as f32).floor() + 0.5) / (0.5 * SIZE as f32) - 1.0
-    };
-    let at = Vec3::new(middle(OPEN.0), -middle(-OPEN.1), 0.1);
-    let v = (Vec3::new(0.0, 0.0, 4.0) - at).normalize();
-    let mirrored = 2.0 * n.dot(v) * n - v;
-    let across = (mirrored - mirrored.dot(n) * n).normalize();
-    assert!(across.dot(n).abs() < 1e-5 && across.dot(mirrored) > 0.5);
-    // An even light from all around, and the same with more of it from that way, or less.
-    let (even, lean) = (0.4, 0.2);
-    let probe = |lean: f32| {
-        let mut nine = [Vec3::ZERO; 9];
-        nine[0] = Vec3::splat(even);
-        nine[1] = Vec3::splat(lean * across.y);
-        nine[2] = Vec3::splat(lean * across.z);
-        nine[3] = Vec3::splat(lean * across.x);
-        nine
-    };
-    // A tone that exposes every frame alike, by no stops.
-    let tone = Tone {
-        least: 0.0,
-        most: 0.0,
-        ..metering(false)
-    };
-    let lit = |lean: f32| {
-        let mut sky = Sky {
-            sun: Vec3::ZERO,
-            tone: Some(tone),
-            ..leaning()
-        };
-        sky.scene.around = Some(probe(lean));
-        sky
-    };
-    let skies = [lit(lean), lit(0.0), lit(-lean)];
-    let test = "a_surface_s_gloss_takes_the_probe_s_light";
-    let pixel = leaning_pixel.replace(dull, mirror);
-    let Some(mirrors) = frames_of(test, floor(&pixel), &skies) else {
-        return;
-    };
-    let Some(dulls) = frames_of(test, floor(&leaning_pixel), &skies) else {
-        return;
-    };
-    // The floor is red, so its green is its gloss alone. The mirror's gloss is brighter with
-    // the light that leans towards the mirrored way, and dimmer with the light that leans
-    // from it; and the dull floor, which reflects only at grazing angles, shows far less.
-    let green = |frames: &[Vec<u8>], frame: usize| seen_at(&frames[frame], OPEN)[1];
-    let [towards, level, away] = [0, 1, 2].map(|frame| green(&mirrors, frame));
-    assert!(
-        towards > level + 10 && level > away + 10,
-        "{towards} {level} {away}"
-    );
-    assert!(
-        green(&dulls, 0) + 30 < towards,
-        "{} {towards}",
-        green(&dulls, 0)
-    );
-    // What the mirror shows is what the cone about the mirrored way holds, whole: half rough,
-    // the cone is the narrowest, and a surface that reflects everything head on reflects what
-    // its facets send onto one another too.
-    let k: f32 = 0.8;
-    let cone = |lean: f32| {
-        let held = 0.886_227 * (1.0 - k * k) * even
-            + 1.023_328 * (1.0 - k.powi(3)) * lean * across.dot(mirrored);
-        held / (std::f32::consts::PI * (1.0 - k * k))
-    };
-    for (frame, lean) in [(0, lean), (1, 0.0), (2, -lean)] {
-        let shown = tone.filmic(1.0).toned(cone(lean)).powf(0.4545) * 255.0;
-        let seen = f32::from(green(&mirrors, frame));
-        assert!((seen - shown).abs() <= 3.0, "{seen} against {shown}");
-    }
-    // The dull floor reflects nothing head on. Its green is the cone's light by the share its
-    // facets reflect at this angle, and its red that and its matte light: the even light that
-    // falls on it, less that share, by the matte share the table holds for it.
-    let [grazing, _, matte] = env_fit::fit_at(n.dot(v), 0.5);
-    let shown = |light: f32| tone.filmic(1.0).toned(light).powf(0.4545) * 255.0;
-    let fallen = 0.886_227 * even / std::f32::consts::PI;
-    let [red, green, ..] = seen_at(&dulls[1], OPEN).map(f32::from);
-    let gloss = cone(0.0) * grazing;
-    assert!(
-        (green - shown(gloss)).abs() <= 3.0,
-        "{green} against {}",
-        shown(gloss)
-    );
-    let weighed = shown(fallen * (1.0 - grazing) * matte + gloss);
-    assert!((red - weighed).abs() <= 3.0, "{red} against {weighed}");
-    assert!(shown(fallen + gloss) > weighed + 6.0, "the weighing shows");
 }

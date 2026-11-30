@@ -105,6 +105,57 @@ struct Targets {
 
 pub(super) const SIZE: u32 = 16;
 
+/// A lighting pass shaped as the game's is, for a test that has none of the game's programs:
+/// a triangle over the frame at the farthest depth, and a pixel stage that lights the colour
+/// target by the directional light's record through the square of the sun's mask, and by the
+/// matte light from all around.
+const LIGHT_VERTEX: &str = "
+@vertex fn main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let corner = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
+    return vec4<f32>(corner, 0.0, 1.0);
+}";
+const LIGHT_PIXEL: &str = "
+@group(1) @binding(0) var colour: texture_2d<f32>;
+@group(1) @binding(1) var normal: texture_2d<f32>;
+@group(1) @binding(2) var mask: texture_2d<f32>;
+@group(1) @binding(3) var around: texture_2d<f32>;
+// The way the light travels in the words from 68, and its light in those from 75.
+@group(1) @binding(4) var<uniform> sun: array<vec4<f32>, 21>;
+
+@fragment fn main(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let texel = vec2<i32>(at.xy);
+    let bytes = vec3<u32>(round(textureLoad(normal, texel, 0).yzw * 255.0));
+    let packed = bytes.x | (bytes.y << 8u) | (bytes.z << 16u);
+    let e = vec2<f32>(f32(packed & 0xFFFu), f32(packed >> 12u)) / 2047.5 - 1.0;
+    let n = normalize(vec3<f32>(e, 1.0 - abs(e.x) - abs(e.y)));
+    let from_sun = vec3<f32>(sun[18].w, sun[19].x, sun[19].y);
+    let root = textureLoad(mask, texel, 0).r;
+    let direct = from_sun * max(dot(n, -sun[17].xyz), 0.0) * root * root / 3.14159265;
+    let lit = textureLoad(colour, texel, 0).rgb * (direct + textureLoad(around, texel, 0).rgb);
+    return vec4<f32>(lit, 1.0);
+}";
+
+/// Light `scene` by the stand-in pass, as a caller hands a scene the game's.
+pub(super) fn light(device: &wgpu::Device, queue: &wgpu::Queue, scene: &MeshletScene) {
+    let frame = |feed: FrameFeed| Feed::Frame(feed);
+    let stages = FrameLightStages {
+        kind: 0,
+        vertex: Arc::new(wgsl(LIGHT_VERTEX)),
+        fragment: Arc::new(wgsl(LIGHT_PIXEL)),
+        feeds: BTreeMap::from([
+            ((1, 0), frame(FrameFeed::Target(0))),
+            ((1, 1), frame(FrameFeed::Target(1))),
+            ((1, 2), frame(FrameFeed::SunMask)),
+            ((1, 3), frame(FrameFeed::AroundMatte)),
+            ((1, 4), frame(FrameFeed::DirectionalLight)),
+        ]),
+    };
+    let pass = FrameLightPass::build(device, &stages).expect("the stand-in pass builds");
+    scene
+        .light_with(device, queue, &[Arc::new(pass)], &Default::default())
+        .expect("the stand-in pass binds");
+}
+
 fn dwords(values: &[u32]) -> Vec<u8> {
     bytemuck::cast_slice(values).to_vec()
 }
@@ -185,6 +236,7 @@ fn a_model_drawn_by_a_mesh_and_a_pixel_stage_is_lit_onto_the_frame() {
             }
         };
         let scene = prepare();
+        light(&device, &queue, &scene);
         // The same two stages again build nothing more.
         prepare();
         assert_eq!(pipelines.len(), 1);
@@ -481,7 +533,7 @@ fn the_passes_of_a_batch_keep_what_the_driver_compiled_once_and_whole() {
 #[test]
 fn the_developer_s_aids_are_words_separated_by_commas() {
     let aids = Aids::parse(
-        "target=3, pixel=C:/a b/p.wgsl,over=o.wgsl,plain-device,unknown,mesh=m.wgsl,record=r.bin,unguarded,meter=frame,lit=game,light=l.wgsl",
+        "target=3, pixel=C:/a b/p.wgsl,over=o.wgsl,plain-device,unknown,mesh=m.wgsl,record=r.bin,unguarded,meter=frame,lit=all,light=l.wgsl",
     );
     assert_eq!(
         aids,
@@ -494,16 +546,13 @@ fn the_developer_s_aids_are_words_separated_by_commas() {
             plain_device: true,
             unguarded: true,
             whole_frame: true,
-            lit_by_game: true,
-            every_kind: false,
+            every_kind: true,
             light: Some("l.wgsl".into()),
         }
     );
     assert_eq!(Aids::parse(""), Aids::default());
     assert!(!Aids::parse("meter=model").whole_frame);
-    assert!(!Aids::parse("lit=port").lit_by_game);
-    let all = Aids::parse("lit=all");
-    assert!(all.lit_by_game && all.every_kind);
+    assert!(!Aids::parse("lit=game").every_kind);
 }
 
 /// The pixel stage with `more` constant buffers beside its own, each read, declared as bound

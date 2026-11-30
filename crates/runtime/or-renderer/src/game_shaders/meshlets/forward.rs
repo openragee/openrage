@@ -1055,7 +1055,10 @@ struct Out { @location(0) light: vec4<f32>, @location(1) through: vec4<f32> }
                     (SIZE, SIZE),
                     &frame,
                 ) {
-                    Ok(Some(scene)) if scene.waiting.is_empty() => break scene,
+                    Ok(Some(scene)) if scene.waiting.is_empty() => {
+                        super::super::tests::light(&device, &queue, &scene);
+                        break scene;
+                    }
                     Ok(_) => std::thread::sleep(std::time::Duration::from_millis(5)),
                     Err(why) => panic!("the scene does not prepare: {why}"),
                 }
@@ -1216,7 +1219,10 @@ struct Out { @location(0) light: vec4<f32>, @location(1) through: vec4<f32> }
                     (SIZE, SIZE),
                     &frame,
                 ) {
-                    Ok(Some(scene)) if scene.waiting.is_empty() => break scene,
+                    Ok(Some(scene)) if scene.waiting.is_empty() => {
+                        super::super::tests::light(&device, &queue, &scene);
+                        break scene;
+                    }
                     Ok(_) => std::thread::sleep(std::time::Duration::from_millis(5)),
                     Err(why) => panic!("the scene does not prepare: {why}"),
                 }

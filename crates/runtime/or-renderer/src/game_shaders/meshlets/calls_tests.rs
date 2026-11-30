@@ -59,7 +59,10 @@ fn prepared(
     for _ in 0..4000 {
         let scene = MeshletScene::prepare(device, queue, pipelines, surfaces, (SIDE, SIDE), frame);
         match scene.expect("the scene prepares") {
-            Some(scene) if scene.waiting.len() == waiting => return scene,
+            Some(scene) if scene.waiting.len() == waiting => {
+                super::tests::light(device, queue, &scene);
+                return scene;
+            }
             _ => std::thread::sleep(std::time::Duration::from_millis(5)),
         }
     }
@@ -105,15 +108,16 @@ fn a_frame_of_two_surfaces_is_counted_pass_by_pass_and_its_three_stages_are_mark
     let camera = OrbitCamera::default();
     let calls = frame((&device, &queue), &mut renderer, &camera, casting());
     let cast = MeshletCalls {
-        // The shadow's tile, the targets, the mask, the lit frame, the meter, the forward
-        // surfaces and what they let through.
-        passes: 7,
-        // Each surface into the tile and into the targets, then five full-screen draws: the
-        // mask and the lit frame of one group each, the meter of two, and the frame shown, by
-        // what is let through of four and by the lit frame of three.
-        draws: 2 * s + 5,
+        // The shadow's tile, the targets, the mask, the light from all around, the lit frame,
+        // the meter, the forward surfaces and what they let through.
+        passes: 8,
+        // Each surface into the tile and into the targets, then seven full-screen draws: the
+        // mask, the light from all around, the lighting pass and the raw views of one group
+        // each, the meter of two, and the frame shown, by what is let through of four and by
+        // the lit frame of three.
+        draws: 2 * s + 7,
         surface_draws: 2 * s,
-        binds: 2 * g * s + 11,
+        binds: 2 * g * s + 13,
         // The view matrix into each buffer that holds one, the ground, the shadow's two
         // matrices, the light.
         writes: v + 3,
@@ -128,10 +132,10 @@ fn a_frame_of_two_surfaces_is_counted_pass_by_pass_and_its_three_stages_are_mark
     let camera = OrbitCamera { yaw: 1.5, ..camera };
     let calls = frame((&device, &queue), &mut renderer, &camera, leaning());
     let uncast = MeshletCalls {
-        passes: 6,
-        draws: s + 5,
+        passes: 7,
+        draws: s + 7,
         surface_draws: s,
-        binds: g * s + 11,
+        binds: g * s + 13,
         writes: v + 2,
         written: u64::from(64 * v + 96) + LIGHT_BYTES as u64,
         copies: 0,
@@ -258,7 +262,7 @@ fn a_surface_draws_by_its_own_pass_while_a_worker_builds_another_s_and_both_as_b
     renderer.set_gta6_scene(Some(ahead));
     // The one surface into the tile and into the targets, and the floor is not in them.
     let calls = frame(gpu, &mut renderer, &camera, casting());
-    assert_eq!((calls.passes, calls.surface_draws), (7, 2));
+    assert_eq!((calls.passes, calls.surface_draws), (8, 2));
     let ahead = seen(gpu, &renderer);
     assert!(ahead[1] != whole.1[1] && ahead[1].iter().any(|byte| *byte != 0));
     // Asked to build on, the held pass is still the only one waited for, no third is started,
@@ -522,9 +526,19 @@ fn a_frame_after_the_viewport_is_resized_and_back_is_the_frame_drawn_in_full() {
     let whole = seen(gpu, &renderer);
     // To another size and back under the same camera and sky: the targets are made anew each
     // time, so every pass draws again though no byte a frame is drawn by moved.
+    // A caller hands a scene its lighting passes again once its targets are made anew.
+    let relit = |renderer: &ViewportRenderer| {
+        super::tests::light(
+            &device,
+            &queue,
+            renderer.gta6_scene().expect("a model is set"),
+        );
+    };
     renderer.resize(&device, SIDE / 2, SIDE / 2);
+    relit(&renderer);
     let halved = frame(gpu, &mut renderer, &camera, casting());
     renderer.resize(&device, SIDE, SIDE);
+    relit(&renderer);
     let back = frame(gpu, &mut renderer, &camera, casting());
     assert_eq!((halved, back), (in_full, in_full));
     for (part, (now, before)) in seen(gpu, &renderer).iter().zip(&whole).enumerate() {
@@ -590,4 +604,42 @@ fn a_frame_writes_and_draws_again_only_what_the_bytes_it_is_drawn_by_moved() {
     let owed = (writes(false, true, false), draws(true, false, false));
     assert_eq!(frame(&mut kept, b, Some(b), 1), owed);
     assert_eq!(frame(&mut kept, b, Some(b), 1), (nothing, none));
+}
+
+#[cfg_attr(
+    not(feature = "gpu-tests"),
+    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+)]
+#[test]
+fn a_scene_no_lighting_pass_lights_is_left_to_the_material_draw_until_one_does() {
+    let test = "a_scene_no_lighting_pass_lights_is_left_to_the_material_draw";
+    let Some((device, queue, mut renderer)) = shown(test, &[two_levels(true)]) else {
+        return;
+    };
+    let gpu = (&device, &queue);
+    let camera = OrbitCamera {
+        distance: 2.5,
+        ..OrbitCamera::default()
+    };
+    frame(gpu, &mut renderer, &camera, casting());
+    let [lit, _, _] = seen(gpu, &renderer);
+    // Its passes taken away, as a scene stands until a caller hands it them.
+    let scene = renderer.gta6_scene().expect("a model is set");
+    scene
+        .light_with(&device, &queue, &[], &Default::default())
+        .expect("no pass binds");
+    assert!(!scene.lit_by_game());
+    // The targets are drawn all the same, for a caller to count the kinds they hold, and the
+    // frame shows nothing of them: the viewport has no mesh of this model to draw as a material.
+    let calls = frame(gpu, &mut renderer, &camera, casting());
+    assert!(calls.surface_draws > 0, "{calls:?}");
+    let [unlit, _, _] = seen(gpu, &renderer);
+    assert_ne!(unlit, lit);
+    let scene = renderer.gta6_scene().expect("a model is set");
+    super::tests::light(&device, &queue, scene);
+    frame(gpu, &mut renderer, &camera, casting());
+    assert!(
+        seen(gpu, &renderer)[0] == lit,
+        "lit again, the frame is as it was"
+    );
 }

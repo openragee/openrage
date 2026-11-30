@@ -367,10 +367,6 @@ pub(crate) fn said_of_own(
                     zeroed = own.zeroed,
                 ),
             };
-            if by_cycles {
-                said.push('\n');
-                said.push_str(tr!("Of the game's thirty material kinds, the standard, the translucent and skin are lit by their own arithmetic; clear coat, sheen and the rest are lit as the standard one for now"));
-            }
             if own.forward > 0 {
                 said.push('\n');
                 said.push_str(&tr!(
@@ -462,13 +458,6 @@ mod tests {
         let lit = said_of_own(String::new(), Some(&Ok(own.clone())), true);
         assert!(
             lit.contains("the install's weather cycle") && !whole.contains("weather cycle"),
-            "{lit}"
-        );
-        // The game's lighting names the material kinds it lights as the standard one.
-        assert!(
-            lit.contains("the translucent and skin are lit by their own arithmetic")
-                && lit.contains("lit as the standard one for now")
-                && !whole.contains("material kinds"),
             "{lit}"
         );
         let laid = Own {

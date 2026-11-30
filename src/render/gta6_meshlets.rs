@@ -620,6 +620,20 @@ pub(crate) fn show_beside(parts: Option<Vec<Part>>) {
     *BESIDE.lock().unwrap_or_else(|p| p.into_inner()) = parts.map(Arc::new);
 }
 
+/// Whether the view frames the parts beside the document's drawable with it: a ped's parts,
+/// which make the figure, and not a vehicle's wheels.
+static FRAMED_WHOLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Have the parts [`show_beside`] keeps framed with the document's drawable, or not.
+pub(crate) fn frame_beside(whole: bool) {
+    FRAMED_WHOLE.store(whole, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The parts [`show_beside`] kept, where the view frames them with the document's drawable.
+pub(crate) fn framed_beside() -> Option<Arc<Vec<Part>>> {
+    beside().filter(|_| FRAMED_WHOLE.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 /// The parts [`show_beside`] kept.
 pub(crate) fn beside() -> Option<Arc<Vec<Part>>> {
     BESIDE.lock().unwrap_or_else(|p| p.into_inner()).clone()

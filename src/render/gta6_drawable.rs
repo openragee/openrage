@@ -947,8 +947,8 @@ pub(crate) fn bounds(req: &GeometryRequest<'_>) -> Option<(Vec3, f32)> {
         _ => return None,
     };
     let (mut min, mut max) = (Vec3::from(min), Vec3::from(max));
-    // The parts a run draws beside the document's drawable are framed with it.
-    let beside = super::gta6_meshlets::beside();
+    // The parts a run draws beside the document's drawable as one figure are framed with it.
+    let beside = super::gta6_meshlets::framed_beside();
     for part in beside.iter().flat_map(|parts| parts.iter()) {
         let Some(d) = drawable_of(&part.resource, None) else {
             continue;

@@ -173,12 +173,13 @@ impl Walk<'_> {
                 }
                 continue;
             }
-            if !matches!(
-                kind.as_ref(),
-                "drawable" | "fragment" | "drawable dictionary"
-            ) || entry.cipher.is_some()
-                || entry.stored.is_some()
-            {
+            // A ped's part is a dictionary of one drawable; a vehicle's dictionary is no model of it.
+            let model = match kind.as_ref() {
+                "drawable" | "fragment" => true,
+                "drawable dictionary" => self.kits.is_some(),
+                _ => false,
+            };
+            if !model || entry.cipher.is_some() || entry.stored.is_some() {
                 continue;
             }
             let path = below(folder, &entry.display_name());

@@ -418,6 +418,7 @@ fn photograph_kits(
         }
     };
     println!("the build's ped asset lists are read");
+    crate::render::gta6_meshlets::frame_beside(true);
     let mut settle = FIRST_SETTLE;
     for (name, kit) in kits {
         let target = options
@@ -461,6 +462,7 @@ fn photograph_kits(
         tally.record(name, made);
     }
     crate::render::gta6_meshlets::show_beside(None);
+    crate::render::gta6_meshlets::frame_beside(false);
     index::dress(None);
     Ok(())
 }

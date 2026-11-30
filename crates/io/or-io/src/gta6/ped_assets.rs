@@ -20,6 +20,8 @@ const MATERIALS: u32 = name_hash32(b"materials");
 const WRINKLES: u32 = 0xFE2D_8293;
 /// A texture entry's own word, and its map of names to texture keys.
 const GUID: u32 = name_hash32(b"guid");
+/// An entry's one colour, which the game shows its part in from afar: red in its low byte.
+const SLOD_COLOUR: u32 = name_hash32(b"slodColor");
 const NAMES: u32 = 0x5376_0AF2;
 
 /// The names a ped component asks its textures by.
@@ -51,6 +53,8 @@ pub enum PedAssetsError {
 pub struct TextureEntry {
     pub word: u64,
     pub names: Vec<(u32, u64)>,
+    /// The entry's one colour, red first; noughts where it states none.
+    pub slod_colour: [u8; 4],
 }
 
 /// An asset list's texture maps, each entry by its key.
@@ -110,7 +114,13 @@ fn entries(
             _ => Vec::new(),
         };
         let own = member(entry, GUID).and_then(word).unwrap_or(key);
-        Some((key, TextureEntry { word: own, names }))
+        let slod = member(entry, SLOD_COLOUR).and_then(word).unwrap_or(0) as u32;
+        let entry = TextureEntry {
+            word: own,
+            names,
+            slod_colour: slod.to_le_bytes(),
+        };
+        Some((key, entry))
     };
     Ok(pairs.iter().filter_map(entry).collect())
 }
@@ -176,6 +186,8 @@ pub struct PedTextures {
     pub wrinkled: bool,
     /// Each other name with its texture key, the first entry that states a name giving it.
     pub named: Vec<(u32, u64)>,
+    /// The one colour the albedo's entry states, red first; `None` where it is in no list.
+    pub slod_colour: Option<[u8; 4]>,
 }
 
 impl PedTextures {
@@ -280,6 +292,7 @@ fn textures(
         listed: albedo.is_some(),
         wrinkled: asset(WRINKLE_ASSET).is_some(),
         named,
+        slod_colour: albedo.map(|entry| entry.slod_colour),
     }
 }
 

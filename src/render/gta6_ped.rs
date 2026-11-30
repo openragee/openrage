@@ -46,7 +46,8 @@ pub(crate) fn joined_for<'h>(
 // A picked texture the join gives no key of, or no pack holds, is left unfed: it reads as
 // noughts, as the game's own default for it does, an array of layers of nought. A material
 // texture the component writes takes the join's map, else the drawable's own, else the texel
-// the game resets the component's record with.
+// the game resets the component's record with. An albedo no pack holds, as a body part's that
+// the game composes of others, is the one colour its entry states for the part seen from afar.
 // ⚠ A component with a wrinkle map is fed as one with none: the number the game then sets to
 // have its pixel program sample the map is not read, and the map only deepens the folds of a
 // face that moves.
@@ -84,14 +85,16 @@ pub(crate) fn fill(
                     });
                     let own = matches!(feeds.get(&at), Some(Feed::Textures(images))
                         if images.first().is_some_and(Option::is_some));
+                    let afar = (joined.and_then(|joined| joined.slod_colour))
+                        .filter(|colour| wears == Map::Albedo && colour[3] != 0);
                     match key.and_then(&mut *map) {
                         Some(image) => Feed::Textures(vec![Some(image)]),
                         None if own => continue,
                         None => Feed::Textures(vec![Some(Arc::new(Image {
                             width: 1,
                             height: 1,
-                            rgba: texel.to_vec(),
-                            srgb: false,
+                            rgba: afar.unwrap_or(texel).to_vec(),
+                            srgb: afar.is_some(),
                         }))]),
                     }
                 }
@@ -209,6 +212,7 @@ mod tests {
             listed: true,
             wrinkled,
             named: vec![(WRINKLE_MASK, 0xF3)],
+            slod_colour: None,
         }
     }
 

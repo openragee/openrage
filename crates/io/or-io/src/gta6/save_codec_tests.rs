@@ -30,6 +30,114 @@ fn real_save() -> Option<(Vec<u8>, Vec<u8>)> {
     Some((body, payload[payload.len() - MAC..].to_vec()))
 }
 
+/// Names a story save's slot version folder (`SARC00xx~...\vN`, holding `0`, `1` and `manifest`).
+const STORY_SAVE_ENV: &str = "OPENRAGE_GTA6_STORY_SAVE";
+
+/// The cipher of `OPENRAGE_GTA6_EXE` and files `0` and `1` of the folder `OPENRAGE_GTA6_STORY_SAVE` names.
+fn story_files(what: &str) -> Option<(SaveCipher, Vec<u8>, Vec<u8>)> {
+    use crate::container::rpf::GTA6_EXE_ENV;
+    let (Some(exe), Some(dir)) = (
+        std::env::var_os(GTA6_EXE_ENV),
+        std::env::var_os(STORY_SAVE_ENV),
+    ) else {
+        or_test_support::skip_install(
+            what,
+            format_args!("set {GTA6_EXE_ENV} and {STORY_SAVE_ENV}"),
+        );
+        return None;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let read = |path: &std::path::Path| {
+        std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    };
+    let cipher = SaveCipher::from_exe(&read(exe.as_ref())).expect("the executable's save cipher");
+    Some((cipher, read(&dir.join("0")), read(&dir.join("1"))))
+}
+
+#[test]
+fn a_real_story_save_opens_and_saves_back_with_a_valid_tag() {
+    let Some((cipher, file0, file1)) = story_files("a real story save's round trip") else {
+        return;
+    };
+    let story = StorySave::open(&file0, &cipher).expect("the story save opens, its tag verified");
+    let jsav = story.jsav.save().expect("the JSAV saves");
+    // The header the game wrote restates the sizes the writer computes for it.
+    assert_eq!(story.header().size as usize, ASAV_HEADER + jsav.len());
+    assert_eq!(story.header().size_again as usize, file0.len());
+
+    let written = story.save(&cipher).expect("the story save writes");
+    let again =
+        StorySave::open(&written, &cipher).expect("the written file opens, its tag verified");
+    assert_eq!(
+        again.jsav.save().expect("saves"),
+        jsav,
+        "the JSAV bytes survive"
+    );
+    assert_eq!(again.header().size_again as usize, written.len());
+    assert_eq!(again.header().size as usize, ASAV_HEADER + jsav.len());
+    // Only the stream's size, the checksum and the file's end are restated in the header.
+    for at in (0..ASAV_HEADER).filter(|at| ![0x18, 0x160, 0x168].contains(&(at & !3))) {
+        assert_eq!(written[at], file0[at], "header byte {at:#X}");
+    }
+
+    // File `1` the game wrote is what the updater states for file `0`, and restates for the new one.
+    assert_eq!(story_meta(&file1, &file0).expect("file 1 restates"), file1);
+    let meta = story_meta(&file1, &written).expect("file 1 restates for the new file 0");
+    assert_eq!(u32_at(&meta, 0x04) as usize, written.len());
+    assert_eq!(u32_at(&meta, 0x08), rage_joaat_signed(&written, 0));
+    assert_eq!(
+        story_meta(&meta, &written).expect("the new file 1 verifies"),
+        meta
+    );
+
+    // A flipped tag byte, or a flipped body byte, is refused.
+    for at in [written.len() - 1, ASAV_HEADER + 5] {
+        let mut bad = written.clone();
+        bad[at] ^= 1;
+        assert_eq!(StorySave::open(&bad, &cipher), Err(CodecError::Tag));
+    }
+}
+
+#[test]
+fn a_real_story_save_s_stats_read_by_key_and_a_save_keeps_every_key() {
+    use crate::gta6::save_stats::{key_texts, StatKey, COMPLETIONS, PROGRESS, STORY};
+    let Some((cipher, file0, _)) = story_files("a real story save's stats") else {
+        return;
+    };
+    let story = StorySave::open(&file0, &cipher).expect("the story save opens");
+    let stats = story.stats().expect("the statistics read");
+    let completions = (stats.entries())
+        .filter(|(c, ..)| *c == COMPLETIONS)
+        .count();
+    assert_eq!(
+        completions, 1579,
+        "the completion counters the mission recap reads"
+    );
+    let story_context = StatKey::new(PROGRESS, None, STORY).context;
+    assert!((stats.entries()).any(|(_, key, _)| {
+        key.name == StatKey::new(PROGRESS, None, STORY).name && key.context == story_context
+    }));
+
+    let stats_block = |save: &StorySave| {
+        let block = save.jsav.blocks().find(|b| b.hash == STATS_BLOCK);
+        block.expect("the statistics block").clone()
+    };
+    let written = story.save(&cipher).expect("the save writes");
+    let again = StorySave::open(&written, &cipher).expect("the written save opens");
+    assert_eq!(
+        key_texts(&stats_block(&again)),
+        key_texts(&stats_block(&story)),
+        "no hash table or index array changed"
+    );
+    assert_eq!(again.jsav, story.jsav);
+    let entries = |stats: &Stats| -> Vec<_> {
+        (stats.entries())
+            .map(|(c, key, value)| (c.to_owned(), key, value.clone()))
+            .collect()
+    };
+    assert_eq!(entries(&again.stats().expect("reads")), entries(&stats));
+}
+
 #[test]
 fn the_format_round_trips_small_inputs() {
     for data in [
@@ -39,6 +147,17 @@ fn the_format_round_trips_small_inputs() {
         b"{'json':'text'},\r\n{'json':'text'},\r\n{'json':'text'}",
     ] {
         let stream = lz4_compress(data);
+        let back = lz4_decompress(&stream, 1 << 20).expect("a made stream decodes");
+        assert_eq!(back, data);
+    }
+    // Literal runs and matches of 15 and of 15 + 255 take an extension byte of zero.
+    for unique in [15usize, 19, 270, 525] {
+        let mut data: Vec<u8> = (0..unique).map(|i| (i * 37 % 251) as u8).collect();
+        data.extend(std::iter::repeat_n(b'a', 4 + 15 + 1));
+        data.extend_from_within(..unique);
+        data.extend(std::iter::repeat_n(b'b', 4 + 270 + 1));
+        data.extend_from_slice(b"0123456789abcdef");
+        let stream = lz4_compress(&data);
         let back = lz4_decompress(&stream, 1 << 20).expect("a made stream decodes");
         assert_eq!(back, data);
     }
@@ -86,7 +205,7 @@ fn the_real_save_decodes_and_round_trips() {
     let saved = jsav.save().expect("the decoded JSAV saves back");
     let mac = [0u8; MAC];
     let payload = encode(&saved, mac);
-    let again = decode(&payload).expect("the written payload decodes");
+    let again = decode(&payload[..payload.len() - MAC]).expect("the written payload decodes");
     let saved_again = again.save().expect("it saves again");
     assert_eq!(saved, saved_again, "the JSAV survives the codec round trip");
 }

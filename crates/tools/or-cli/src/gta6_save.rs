@@ -1,25 +1,69 @@
 //! `openrage-cli gta6-save`: what a GTA VI save container states, a value of a story save read
-//! or replaced into a new file, and the key a name hashes to.
+//! or replaced into a new file or a console story save's version folder, and the key a name hashes to.
 
 use std::collections::{BTreeSet, HashMap};
+use std::path::Path;
 use std::process::ExitCode;
 
+use or_io::container::rpf::GTA6_EXE_ENV;
 use or_io::gta6::save::{self, AsavHeader, Block, Jsav, SaveKind, Slayer1};
+use or_io::gta6::save_codec::{story_meta, StorySave};
+use or_io::gta6::save_crypto::SaveCipher;
+use or_io::gta6::save_stats::{self, StatKey};
+use or_io::gta6::save_story::{self, Inventory};
 
-const USAGE: &str = "usage: gta6-save info <file>\n       \
-     gta6-save get <file> <block> <path>\n       \
-     gta6-save set <file> <block> <path> <json> <out_file>\n       \
+const USAGE: &str = "usage: gta6-save info <file | slot> [--exe <exe>]\n       \
+     gta6-save get <file | slot> <block> <path> [--exe <exe>]\n       \
+     gta6-save set <file | slot> <block> <path> <json> <out> [--exe <exe>]\n       \
+     gta6-save money <file | slot> [--exe <exe>]\n       \
+     gta6-save money max <file | slot> <out> [--exe <exe>]\n       \
+     gta6-save money set <file | slot> <cash-slot> <amount> <out> [--exe <exe>]\n       \
+     gta6-save unlock <file | slot> <unlock> [on | off | <state> <out>] [--exe <exe>]\n       \
+     gta6-save into <slot> <story-slot> <out> [--exe <exe>]\n       \
      gta6-save key <name>...\n\
+     money lists the cash of each inventory record: in the wallet, on the BuckMe account and in \
+     the BuckMe savings, then every cash slot; max states each slot's measured cap, set states \
+     <amount> for every cash item of <cash-slot>. unlock states an unlock's state, and with on, \
+     off or a number writes it: unlock 0x35FBEA7B is the BuckMe freeze, frozen while on. into \
+     writes the story of <story-slot> under the identity of <slot>, so one slot's save loads from \
+     another: the game's autosave replaces its own slot whenever the pause menu opens. \
+     <slot> is a story save's version folder (SARC00xx~...\\vN) holding 0, 1 and manifest; set \
+     writes all three into <out>, a folder. The game drops a statistics block whose values were \
+     edited, so set leaves that block alone. Its encrypted file 0 is read with the cipher of game_scarlett_master.exe, from --exe or OPENRAGE_GTA6_EXE. \
      <block> is a block's id in hex (0x...) or its name; <path> is steps joined by '/', each a \
      name, a key as the file writes it ($0x..., $x) or an array index, from inside the block";
 
 pub fn run(args: &[String]) -> ExitCode {
-    let done = match args.split_first() {
-        Some((verb, [file])) if verb == "info" => info(file),
-        Some((verb, [file, block, path])) if verb == "get" => get(file, block, path),
-        Some((verb, [file, block, path, json, out])) if verb == "set" => {
-            set(file, block, path, json, out)
+    let mut exe = None;
+    let mut rest = Vec::new();
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--exe" => match it.next() {
+                Some(path) => exe = Some(path.as_str()),
+                None => return crate::usage_error(USAGE),
+            },
+            _ => rest.push(arg.clone()),
         }
+    }
+    let done = match rest.split_first() {
+        Some((verb, [file])) if verb == "info" => info(file, exe),
+        Some((verb, [file, block, path])) if verb == "get" => get(file, block, path, exe),
+        Some((verb, [file, block, path, json, out])) if verb == "set" => {
+            set(file, block, path, json, out, exe)
+        }
+        Some((verb, [file])) if verb == "money" => money(file, exe),
+        Some((verb, [sub, file, out])) if verb == "money" && sub == "max" => {
+            money_edit(file, None, out, exe)
+        }
+        Some((verb, [sub, file, slot, amount, out])) if verb == "money" && sub == "set" => {
+            money_edit(file, Some((slot, amount)), out, exe)
+        }
+        Some((verb, [file, name])) if verb == "unlock" => unlock(file, name, None, exe),
+        Some((verb, [file, name, state, out])) if verb == "unlock" => {
+            unlock(file, name, Some((state, out)), exe)
+        }
+        Some((verb, [slot, source, out])) if verb == "into" => into(slot, source, out, exe),
         Some((verb, names)) if verb == "key" && !names.is_empty() => {
             for name in names {
                 println!("{}  {name}", save::key_text(name));
@@ -116,7 +160,126 @@ fn block_line(group: &str, block: &Block, names: &HashMap<u32, String>) -> Strin
     )
 }
 
-fn info(file: &str) -> Result<(), String> {
+/// The save cipher of the executable `--exe` or `OPENRAGE_GTA6_EXE` names.
+fn cipher(exe: Option<&str>) -> Result<SaveCipher, String> {
+    let path = (exe.map(str::to_owned))
+        .or_else(|| std::env::var(GTA6_EXE_ENV).ok())
+        .ok_or_else(|| {
+            format!(
+                "a story save's file 0 is encrypted: pass --exe with the path to \
+                 game_scarlett_master.exe, or set {GTA6_EXE_ENV}"
+            )
+        })?;
+    SaveCipher::from_exe(&read(&path)?).map_err(|e| format!("{path}: {e}"))
+}
+
+/// A story save's version folder: its file `0` opened, and files `1` and `manifest` as they stand.
+struct Slot {
+    save: StorySave,
+    cipher: SaveCipher,
+    file0: Vec<u8>,
+    meta: Vec<u8>,
+    manifest: Vec<u8>,
+}
+
+fn open_slot(dir: &str, exe: Option<&str>) -> Result<Slot, String> {
+    let part = |name: &str| read(&Path::new(dir).join(name).to_string_lossy());
+    let file0 = part("0")?;
+    let cipher = cipher(exe)?;
+    let save = StorySave::open(&file0, &cipher).map_err(|e| format!("{dir}: file 0: {e}"))?;
+    Ok(Slot {
+        save,
+        cipher,
+        file0,
+        meta: part("1")?,
+        manifest: part("manifest")?,
+    })
+}
+
+impl Slot {
+    /// Write files `0`, `1` and `manifest` into the folder `out`; the size of the new file `0`.
+    fn write(&self, out: &str) -> Result<usize, String> {
+        let file0 = (self.save.save(&self.cipher)).map_err(|e| e.to_string())?;
+        let meta = story_meta(&self.meta, &file0).map_err(|e| format!("file 1: {e}"))?;
+        std::fs::create_dir_all(out).map_err(|e| format!("{out}: {e}"))?;
+        for (name, bytes) in [("0", &file0), ("1", &meta), ("manifest", &self.manifest)] {
+            let path = Path::new(out).join(name);
+            std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        Ok(file0.len())
+    }
+}
+
+/// The blocks of a story save, one line each, and how many of its keys have names.
+fn print_blocks(story: &Jsav) {
+    let names = key_names();
+    for block in &story.code {
+        println!("{}", block_line("code  ", block, &names));
+    }
+    for block in &story.script {
+        println!("{}", block_line("script", block, &names));
+    }
+    let (named, keys) = key_tally(story.blocks().map(|b| b.text.as_str()), &names);
+    println!(
+        "  keys          {named} of its {keys} distinct hashed keys are the hash, case kept, of a name the metadata names hold"
+    );
+}
+
+/// What a decrypted story save states: its tag, its mission counters, its progress and its blocks.
+fn print_sealed(save: &StorySave) {
+    println!(
+        "  tag           verified: the HMAC-SHA-256 of the header and the encrypted body\n  \
+         JSAV          {} code blocks and {} script blocks",
+        save.jsav.code.len(),
+        save.jsav.script.len()
+    );
+    match save.stats() {
+        Ok(stats) => {
+            let completions: Vec<_> = (stats.entries())
+                .filter(|(container, ..)| *container == save_stats::COMPLETIONS)
+                .map(|(.., value)| value.as_f64().unwrap_or(0.0))
+                .collect();
+            println!(
+                "  missions      {} of {} completion counters above zero",
+                completions.iter().filter(|n| **n > 0.0).count(),
+                completions.len()
+            );
+            let progress = StatKey::new(save_stats::PROGRESS, None, save_stats::STORY);
+            let categories: Vec<_> = (stats.entries())
+                .filter(|(_, key, _)| {
+                    key.name == progress.name && key.sub != 0 && key.context == progress.context
+                })
+                .map(|(.., value)| value.as_f64().unwrap_or(0.0))
+                .collect();
+            println!(
+                "  progress      {} of {} {} categories of {} at 100",
+                categories.iter().filter(|n| **n >= 100.0).count(),
+                categories.len(),
+                save_stats::PROGRESS,
+                save_stats::STORY
+            );
+        }
+        Err(e) => println!("  statistics    not read: {e}"),
+    }
+    print_blocks(&save.jsav);
+}
+
+fn info(file: &str, exe: Option<&str>) -> Result<(), String> {
+    if Path::new(file).is_dir() {
+        let slot = open_slot(file, exe)?;
+        println!("a story save's version folder");
+        for line in header_lines(slot.save.header()) {
+            println!("{line}");
+        }
+        let meta = match story_meta(&slot.meta, &slot.file0) {
+            Ok(restated) if restated == slot.meta => "states file 0's size, hash and sizes".into(),
+            Ok(_) => "is stale: it does not state file 0's size, hash and sizes".into(),
+            Err(e) => e.to_string(),
+        };
+        println!("  file 1        {meta}");
+        print_sealed(&slot.save);
+        return Ok(());
+    }
     let bytes = read(file)?;
     match SaveKind::of(&bytes).ok_or_else(|| save::SaveError::NotASave.to_string())? {
         SaveKind::Story => {
@@ -134,17 +297,7 @@ fn info(file: &str) -> Result<(), String> {
                 "differs from the file"
             };
             println!("  rebuild       {rebuild}");
-            let names = key_names();
-            for block in &story.code {
-                println!("{}", block_line("code  ", block, &names));
-            }
-            for block in &story.script {
-                println!("{}", block_line("script", block, &names));
-            }
-            let (named, keys) = key_tally(story.blocks().map(|b| b.text.as_str()), &names);
-            println!(
-                "  keys          {named} of its {keys} distinct hashed keys are the hash, case kept, of a name the metadata names hold"
-            );
+            print_blocks(&story);
         }
         SaveKind::Record => {
             let record = save::Asav::open(&bytes).map_err(|e| e.to_string())?;
@@ -155,6 +308,12 @@ fn info(file: &str) -> Result<(), String> {
             );
             for line in header_lines(&record.header) {
                 println!("{line}");
+            }
+            if record.header.kind == 1 {
+                let cipher = cipher(exe)?;
+                let story = StorySave::open(&bytes, &cipher).map_err(|e| e.to_string())?;
+                print_sealed(&story);
+                return Ok(());
             }
             let json = (record.text())
                 .is_some_and(|t| serde_json::from_str::<serde_json::Value>(t).is_ok());
@@ -214,18 +373,56 @@ fn steps(block: &Block, path: &str) -> Vec<String> {
     outer.chain(inner).collect()
 }
 
-fn opened(file: &str, block: &str) -> Result<(Jsav, u32), String> {
-    let story = Jsav::open(&read(file)?).map_err(|e| format!("{file}: {e}"))?;
-    Ok((story, block_id(block)?))
+/// A story save to edit: a plain `JSAV` file, or a version folder whose file `0` is encrypted.
+enum Story {
+    Plain(Jsav),
+    Slot(Box<Slot>),
+}
+
+impl Story {
+    fn open(file: &str, exe: Option<&str>) -> Result<Self, String> {
+        if Path::new(file).is_dir() {
+            return open_slot(file, exe).map(|slot| Self::Slot(Box::new(slot)));
+        }
+        let bytes = read(file)?;
+        if SaveKind::of(&bytes) == Some(SaveKind::Record) {
+            return Err(format!(
+                "{file}: an ASAV file is edited through the version folder that holds it, so its \
+                 file 1 is written to match"
+            ));
+        }
+        Jsav::open(&bytes)
+            .map(Self::Plain)
+            .map_err(|e| format!("{file}: {e}"))
+    }
+
+    fn jsav(&mut self) -> &mut Jsav {
+        match self {
+            Self::Plain(jsav) => jsav,
+            Self::Slot(slot) => &mut slot.save.jsav,
+        }
+    }
+
+    /// Write the story to `out`, a file for a plain one and a folder for a slot; the bytes written.
+    fn write(&self, out: &str) -> Result<usize, String> {
+        match self {
+            Self::Plain(jsav) => {
+                let bytes = jsav.save().map_err(|e| e.to_string())?;
+                std::fs::write(out, &bytes).map_err(|e| format!("{out}: {e}"))?;
+                Ok(bytes.len())
+            }
+            Self::Slot(slot) => slot.write(out),
+        }
+    }
 }
 
 fn no_block(id: u32) -> String {
     format!("the save has no block {id:#010X}")
 }
 
-fn get(file: &str, block: &str, path: &str) -> Result<(), String> {
-    let (mut story, id) = opened(file, block)?;
-    let block = story.block_mut(id).ok_or_else(|| no_block(id))?;
+fn get(file: &str, block: &str, path: &str, exe: Option<&str>) -> Result<(), String> {
+    let (mut story, id) = (Story::open(file, exe)?, block_id(block)?);
+    let block = story.jsav().block_mut(id).ok_or_else(|| no_block(id))?;
     let steps = steps(block, path);
     let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
     let value =
@@ -234,18 +431,143 @@ fn get(file: &str, block: &str, path: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn set(file: &str, block: &str, path: &str, json: &str, out: &str) -> Result<(), String> {
-    let (mut story, id) = opened(file, block)?;
-    let block = story.block_mut(id).ok_or_else(|| no_block(id))?;
+fn set(
+    file: &str,
+    block: &str,
+    path: &str,
+    json: &str,
+    out: &str,
+    exe: Option<&str>,
+) -> Result<(), String> {
+    let (mut story, id) = (Story::open(file, exe)?, block_id(block)?);
+    if id == save_stats::STATS_BLOCK && matches!(story, Story::Slot(_)) {
+        return Err(format!(
+            "block {id:#010X} holds the statistics, and the game drops it, every stat reset, once \
+             a value in it is edited"
+        ));
+    }
+    let block = story.jsav().block_mut(id).ok_or_else(|| no_block(id))?;
     let steps = steps(block, path);
     let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
     block.set(&steps, json).map_err(|e| e.to_string())?;
-    let bytes = story.save().map_err(|e| e.to_string())?;
-    std::fs::write(out, &bytes).map_err(|e| format!("{out}: {e}"))?;
+    let size = story.write(out)?;
     println!(
-        "wrote {out}: {} bytes, block {id:#010X} edited at {}",
-        bytes.len(),
+        "wrote {out}: {size} bytes, block {id:#010X} edited at {}",
         steps.join("/")
+    );
+    Ok(())
+}
+
+/// The cash of each inventory record: under the three containers, then slot by slot.
+fn money(file: &str, exe: Option<&str>) -> Result<(), String> {
+    let mut story = Story::open(file, exe)?;
+    let id = save_story::INVENTORY_BLOCK;
+    let block = story.jsav().block_mut(id).ok_or_else(|| no_block(id))?;
+    let inventory = Inventory::read(block).map_err(|e| e.to_string())?;
+    let records: BTreeSet<usize> = inventory.cash().map(|item| item.record).collect();
+    for record in records {
+        println!("record {record}");
+        for (name, container) in [
+            ("wallet", save_story::WALLET),
+            ("BuckMe account", save_story::BUCKME_ACCOUNT),
+            ("BuckMe savings", save_story::BUCKME_SAVINGS),
+        ] {
+            println!("  {name:<15} {}", inventory.cash_under(record, container));
+        }
+        // One line for each slot under each holder: how many cash items, and their sum.
+        let mut slots: Vec<(String, u32, usize, i64)> = Vec::new();
+        for item in inventory.cash().filter(|item| item.record == record) {
+            let holders: Vec<String> = (inventory.holders(item).iter())
+                .map(|holder| format!("{:#010X}", holder.key))
+                .collect();
+            let holders = holders.join(" in ");
+            match (slots.iter_mut()).find(|(held, slot, ..)| *held == holders && *slot == item.slot)
+            {
+                Some(line) => (line.2, line.3) = (line.2 + 1, line.3 + item.count),
+                None => slots.push((holders, item.slot, 1, item.count)),
+            }
+        }
+        for (holders, slot, items, sum) in slots {
+            let cap = save_story::cash_cap(slot).map_or("no cap measured".to_owned(), |cap| {
+                format!("cap {cap} an item")
+            });
+            println!("  slot {slot:#010X}  {sum} in {items} item(s), {cap}; in {holders}");
+        }
+    }
+    Ok(())
+}
+
+/// Every capped cash slot at its cap, or every cash item of one slot at an amount, written to `out`.
+fn money_edit(
+    file: &str,
+    set: Option<(&String, &String)>,
+    out: &str,
+    exe: Option<&str>,
+) -> Result<(), String> {
+    let mut story = Story::open(file, exe)?;
+    let id = save_story::INVENTORY_BLOCK;
+    let block = story.jsav().block_mut(id).ok_or_else(|| no_block(id))?;
+    let changed = match set {
+        None => save_story::max_cash(block).map_err(|e| e.to_string())?,
+        Some((slot, amount)) => {
+            let slot = block_id(slot)?;
+            let amount: i64 = amount.parse().map_err(|e| format!("{amount}: {e}"))?;
+            let inventory = Inventory::read(block).map_err(|e| e.to_string())?;
+            let items: Vec<_> = inventory.cash().filter(|item| item.slot == slot).collect();
+            if items.is_empty() {
+                return Err(format!("no cash item sits in slot {slot:#010X}"));
+            }
+            for item in &items {
+                save_story::set_count(block, item, amount).map_err(|e| e.to_string())?;
+            }
+            items.len()
+        }
+    };
+    let size = story.write(out)?;
+    println!("wrote {out}: {size} bytes, {changed} cash item(s) restated");
+    Ok(())
+}
+
+/// An unlock's state, printed, or written to `out` as on, off or a number.
+fn unlock(
+    file: &str,
+    name: &str,
+    write: Option<(&String, &String)>,
+    exe: Option<&str>,
+) -> Result<(), String> {
+    let (mut story, hash) = (Story::open(file, exe)?, block_id(name)?);
+    let id = save_story::UNLOCKS_BLOCK;
+    let block = story.jsav().block_mut(id).ok_or_else(|| no_block(id))?;
+    let state = (save_story::unlock_state(block, hash).map_err(|e| e.to_string())?)
+        .ok_or_else(|| format!("the save lists no unlock {hash:#010X}"))?;
+    let Some((to, out)) = write else {
+        let reads = match u8::try_from(state) {
+            Ok(save_story::UNLOCKED) => "on",
+            Ok(save_story::LOCKED) => "off",
+            _ => "a state not measured",
+        };
+        println!("unlock {hash:#010X}: state {state} ({reads})");
+        return Ok(());
+    };
+    let to = match to.as_str() {
+        "on" => save_story::UNLOCKED,
+        "off" => save_story::LOCKED,
+        number => number.parse().map_err(|e| format!("{number}: {e}"))?,
+    };
+    save_story::set_unlock_state(block, hash, to).map_err(|e| e.to_string())?;
+    let size = story.write(out)?;
+    println!("wrote {out}: {size} bytes, unlock {hash:#010X} state {state} -> {to}");
+    Ok(())
+}
+
+/// The story of the version folder `source` written under the identity of the version folder `slot`.
+fn into(slot: &str, source: &str, out: &str, exe: Option<&str>) -> Result<(), String> {
+    let mut target = open_slot(slot, exe)?;
+    target.save.jsav = open_slot(source, exe)?.save.jsav;
+    let size = target.write(out)?;
+    println!(
+        "wrote {out}: {size} bytes, the story of {source} as slot {}",
+        target.save.header().slot
     );
     Ok(())
 }

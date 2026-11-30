@@ -37,6 +37,10 @@ const ARRAY_ENTRIES: u32 = 4096;
 /// The buffers and textures of one stage a device is asked for where its adapter has them: a
 /// translated program binds each buffer the game fills, which is more than a device gives unasked.
 const STAGE_BINDINGS: u32 = 64;
+/// The textures of one stage a device is asked for where its adapter has them: a pass of a
+/// layered material binds each texture its layers can number, 73 for a ped's garment and 219
+/// for one that is blended, which is more than the buffers of a stage.
+const STAGE_TEXTURES: u32 = 256;
 
 /// A developer's aids for reading what a translated pass does, from the environment variable
 /// `OPENRAGE_GTA6_SHADED`: words separated by commas. `target=N` shows a target raw in place
@@ -142,10 +146,11 @@ pub fn device_needs(
         limits.max_uniform_buffers_per_shader_stage,
         has.max_uniform_buffers_per_shader_stage,
     );
-    limits.max_sampled_textures_per_shader_stage = raised(
-        limits.max_sampled_textures_per_shader_stage,
-        has.max_sampled_textures_per_shader_stage,
-    );
+    limits.max_sampled_textures_per_shader_stage = (limits.max_sampled_textures_per_shader_stage)
+        .max(
+            has.max_sampled_textures_per_shader_stage
+                .min(STAGE_TEXTURES),
+        );
     limits.max_samplers_per_shader_stage = raised(
         limits.max_samplers_per_shader_stage,
         has.max_samplers_per_shader_stage,

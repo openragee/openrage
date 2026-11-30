@@ -16,6 +16,7 @@ use or_job::{Cancel, Progress};
 use crate::caps::WorldCaps;
 use crate::collision::{BoxOverlap, GroundProbe, Hit, OrientedBox};
 use crate::kept::{Inputs, Section, SectionError};
+use crate::layers::{LayerAsk, LayersAnswer};
 use crate::model::{
     AssetKey, Drawn, Draws, Feed, FrameFacts, Gate, Index, IndexFault, Instances, InteriorPlaced,
     Light, MapId, Model, Moment, Occluders, PlacementRow, SkyFacts, Texture, TextureAsk, WaterQuad,
@@ -237,6 +238,18 @@ pub trait WorldInstall: Send + Sync {
     /// The node of `body`, the body of a map an edit session states as its own, that `address` names as [`Self::name_of`] wrote it; `None` where it names none of that body.
     fn node_in(&self, _body: &dyn MapBody, _address: &str) -> Option<u32> {
         None
+    }
+    /// What there is of each layer of `asks` within its radius of `at`, nearest first and cut at its count; an error where the world states no layer, or `asks` names one it does not state.
+    // ⚠ Only a file whose box meets a radius is opened, and what one gave is kept within a bound the
+    // title states, so the same question asked again opens nothing.
+    fn layers(
+        &self,
+        _index: &Index,
+        _at: Vec3,
+        _asks: &[LayerAsk],
+        _worker: &mut Worker,
+    ) -> Result<LayersAnswer, WorldError> {
+        Err(WorldError::Lacks("layers"))
     }
     /// The world as its title's own type, for the title's edit store to find; `None` for a world that lends none, as one made over borrowed values.
     fn own(&self) -> Option<&(dyn Any + Send + Sync)> {

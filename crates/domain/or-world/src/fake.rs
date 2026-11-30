@@ -24,8 +24,11 @@ use crate::contract::{
 };
 use crate::kept::{Fnv, Input, Inputs, Section, SectionReader, Stamp};
 use crate::kit::{
-    EditFixture, Fixture, Grounded, HeldBack, InteriorAt, Ladder, ListAt, Lit, OwnFixture, Scene,
-    Timed,
+    EditFixture, Fixture, Grounded, HeldBack, InteriorAt, Ladder, LayerAt, ListAt, Lit, OwnFixture,
+    Scene, Timed,
+};
+use crate::layers::{
+    Figure, Gathered, LayerAsk, LayerId, LayerKind, LayerPreset, LayersAnswer, Shape, Words,
 };
 use crate::model::{
     interior_key, interior_of_key, rows_at, signed_fade, skipped_of, Alpha, AssetKey, Drawn, Draws,
@@ -182,10 +185,20 @@ pub enum Fault {
     OwnNotReadBack,
     /// The edit session still states its own map, as it stood, once the last node is taken out of it.
     OwnKept,
+    /// A layer's answer gives the furthest item first.
+    LayerFurthestFirst,
+    /// A layer's answer cut at a count says it left nothing out.
+    LayerCutUnsaid,
+    /// A layer's file is opened again by a question already answered.
+    LayerReadsAgain,
+    /// A layer gives every item of a file it opened, whatever the radius.
+    LayerPastRadius,
+    /// A layer the world does not state is answered with nothing, not refused.
+    LayerUnstatedAnswered,
 }
 
 impl Fault {
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 42] = [
         Self::LinkForgets,
         Self::ParentUnlinked,
         Self::ChildrenMiscounted,
@@ -223,6 +236,11 @@ impl Fault {
         Self::OwnUnnamed,
         Self::OwnNotReadBack,
         Self::OwnKept,
+        Self::LayerFurthestFirst,
+        Self::LayerCutUnsaid,
+        Self::LayerReadsAgain,
+        Self::LayerPastRadius,
+        Self::LayerUnstatedAnswered,
     ];
 }
 
@@ -583,6 +601,7 @@ impl WorldTitle for FakeTitle {
         Ok(Arc::new(Install {
             shared: Arc::clone(&self.shared),
             remembered: Mutex::new(HashMap::new()),
+            layer_files: Mutex::new(Vec::new()),
         }))
     }
 }
@@ -592,6 +611,88 @@ struct Install {
     shared: Arc<Shared>,
     /// The gates the rows read by this open stated, by map: what [`Fault::LinkForgets`] links from.
     remembered: Mutex<HashMap<u64, Gate>>,
+    /// The layer files this world has opened, each once: every file of the fake world at the most, which is the bound of what it keeps.
+    layer_files: Mutex<Vec<&'static str>>,
+}
+
+/// The layer of posts: places that face a way.
+pub const POSTS: LayerId = LayerId(1);
+/// The layer of zones: boxes.
+pub const ZONES: LayerId = LayerId(2);
+/// Where the posts and the zones of the yard are asked from.
+pub const LAYERS_AT: Vec3 = Vec3::new(5000.0, 0.0, 0.0);
+
+/// One file of the fake world's layers: its layer, its name, the box that places it, and what it states, each a category and a shape.
+struct LayerFile {
+    layer: LayerId,
+    name: &'static str,
+    span: (Vec3, Vec3),
+    items: Vec<(&'static str, Shape)>,
+}
+
+/// The files of the fake world's layers: posts and zones about the yard, and posts far from it.
+fn layer_files() -> Vec<LayerFile> {
+    let post = |x: f32, y: f32| Shape::Point {
+        at: Vec3::new(x, y, 0.0),
+        facing: Some(Vec3::Y),
+    };
+    let zone = |centre: Vec3, half: f32| Shape::Box {
+        centre,
+        half: Vec3::splat(half),
+        turn: glam::Quat::from_rotation_z(0.5),
+    };
+    let about = |centre: Vec3, half: f32| (centre - Vec3::splat(half), centre + Vec3::splat(half));
+    let far = LAYERS_AT + Vec3::new(4000.0, 0.0, 0.0);
+    vec![
+        LayerFile {
+            layer: POSTS,
+            name: "posts/yard",
+            span: about(LAYERS_AT, 50.0),
+            items: vec![
+                ("lamp", post(5012.0, 0.0)),
+                ("sign", post(5003.0, 0.0)),
+                ("lamp", post(5000.0, 30.0)),
+                ("sign", post(5007.0, 0.0)),
+            ],
+        },
+        LayerFile {
+            layer: POSTS,
+            name: "posts/far",
+            span: about(far, 50.0),
+            items: vec![("lamp", post(far.x, far.y))],
+        },
+        LayerFile {
+            layer: ZONES,
+            name: "zones/yard",
+            span: about(LAYERS_AT, 60.0),
+            items: vec![
+                ("quiet", zone(LAYERS_AT + Vec3::new(0.0, 40.0, 0.0), 5.0)),
+                ("loud", zone(LAYERS_AT + Vec3::new(10.0, 0.0, 0.0), 2.0)),
+            ],
+        },
+    ]
+}
+
+/// The layers the fake world states.
+fn layer_kinds() -> Vec<LayerKind> {
+    vec![
+        LayerKind {
+            id: POSTS,
+            word: "posts",
+            label: sentence!("Posts"),
+            figure: Figure::Point,
+            radius: 20,
+            most: 3,
+        },
+        LayerKind {
+            id: ZONES,
+            word: "zones",
+            label: sentence!("Zones"),
+            figure: Figure::Box,
+            radius: 50,
+            most: 8,
+        },
+    ]
 }
 
 /// What a link of the fake title leaves on the index: where each map stands in its archives.
@@ -1301,9 +1402,11 @@ impl WorldInstall for Install {
 
     fn extras(&self) -> Extras {
         Extras {
-            layers: vec![Slot {
+            layers: layer_kinds(),
+            presets: vec![LayerPreset {
                 id: 1,
-                label: sentence!("Lights"),
+                label: sentence!("Posts alone"),
+                layers: vec![POSTS],
             }],
             rules: vec![Slot {
                 id: 1,
@@ -1315,6 +1418,70 @@ impl WorldInstall for Install {
             }],
             streamed: Vec::new(),
         }
+    }
+
+    fn layers(
+        &self,
+        _index: &Index,
+        at: Vec3,
+        asks: &[LayerAsk],
+        _worker: &mut Worker,
+    ) -> Result<LayersAnswer, WorldError> {
+        let has = |fault| self.shared.has(fault);
+        let kinds = layer_kinds();
+        let files = layer_files();
+        let (mut categories, mut names) = (Words::default(), Words::default());
+        let mut answer = LayersAnswer::default();
+        let mut held = lock(&self.layer_files);
+        for ask in asks {
+            let Some(kind) = kinds.iter().find(|kind| kind.id == ask.layer) else {
+                if has(Fault::LayerUnstatedAnswered) {
+                    continue;
+                }
+                return Err(WorldError::Lacks("such layer"));
+            };
+            let mut gathered = Gathered::about(at, ask.radius);
+            let wide = Gathered::about(at, f32::MAX);
+            for file in files.iter().filter(|file| file.layer == ask.layer) {
+                if !gathered.reaches_box(file.span.0, file.span.1) {
+                    continue;
+                }
+                if held.contains(&file.name) && !has(Fault::LayerReadsAgain) {
+                    answer.reused += 1;
+                } else {
+                    held.push(file.name);
+                    answer.opened.push(file.name.to_owned());
+                }
+                let name = names.of(file.name);
+                for (place, (category, shape)) in file.items.iter().enumerate() {
+                    let category = categories.of(category);
+                    gathered.take(shape.clone(), category, name, place as u32, None);
+                }
+            }
+            if has(Fault::LayerPastRadius) && gathered.asks() {
+                gathered = wide;
+                for file in files.iter().filter(|file| file.layer == ask.layer) {
+                    let name = names.of(file.name);
+                    for (place, (category, shape)) in file.items.iter().enumerate() {
+                        let category = categories.of(category);
+                        gathered.take(shape.clone(), category, name, place as u32, None);
+                    }
+                }
+            }
+            let most = ask.most.map_or(kind.most, |most| most.min(kind.most));
+            let mut cut = gathered.cut(ask.layer, most);
+            cut.radius = ask.radius;
+            if has(Fault::LayerFurthestFirst) {
+                cut.items.reverse();
+            }
+            if has(Fault::LayerCutUnsaid) {
+                cut.left_out = 0;
+            }
+            answer.layers.push(cut);
+        }
+        answer.categories = categories.into_list();
+        answer.files = names.into_list();
+        Ok(answer)
     }
 
     fn inputs(&self) -> Inputs {
@@ -1724,6 +1891,16 @@ pub fn fixture(title: FakeTitle) -> Fixture {
             },
         },
         edit: Some(edit),
+        layers: vec![
+            LayerAt {
+                layer: POSTS,
+                at: LAYERS_AT,
+            },
+            LayerAt {
+                layer: ZONES,
+                at: LAYERS_AT,
+            },
+        ],
         keeps: None,
         executable: None,
     }

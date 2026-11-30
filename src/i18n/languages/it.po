@@ -19235,3 +19235,84 @@ msgstr "Ciò che un interno disegna è posizionato dall'entità che posiziona l'
 
 msgid "A change made here is a step of its map's document, opened behind this screen, which Undo takes back. Saving that document into a copy of its archive writes a patched copy where the changed body fits its place, else a rebuilt archive, which the game refuses because only its maker can sign the table; Save As writes the body as a file of its own. The build's own files are never written"
 msgstr "Una modifica fatta qui è un passo del documento della sua mappa, aperto dietro questa schermata, che Annulla riprende. Salvare quel documento in una copia del suo archivio scrive una copia corretta quando il corpo modificato sta al suo posto, altrimenti un archivio ricostruito, che il gioco rifiuta perché solo il suo autore può firmare la tabella; Salva con nome scrive il corpo come file a sé. I file della build non vengono mai scritti"
+
+msgid "Layers"
+msgstr "Livelli"
+
+msgid "Navmesh"
+msgstr "Navmesh"
+
+msgid "Posts"
+msgstr "Pali"
+
+msgid "Zones"
+msgstr "Zone"
+
+msgid "Posts alone"
+msgstr "Solo pali"
+
+msgid "Road nodes"
+msgstr "Nodi stradali"
+
+msgid "Road links"
+msgstr "Collegamenti stradali"
+
+msgid "Occluder boxes"
+msgstr "Scatole di occlusione"
+
+msgid "Occlude models"
+msgstr "Modelli di occlusione"
+
+msgid "Far lights"
+msgstr "Luci lontane"
+
+msgid "Time cycle zones"
+msgstr "Zone del ciclo orario"
+
+msgid "Map boxes"
+msgstr "Scatole delle mappe"
+
+msgid "Occlusion and lights"
+msgstr "Occlusione e luci"
+
+msgid "Within {radius} m: {count}"
+msgstr "Entro {radius} m: {count}"
+
+msgid "Within {radius} m: {count} nearest drawn, {left} more left out"
+msgstr "Entro {radius} m: i {count} più vicini disegnati, altri {left} esclusi"
+
+msgid "Being read…"
+msgstr "In lettura…"
+
+msgid "{layer}: {category}"
+msgstr "{layer}: {category}"
+
+msgid "At {place}"
+msgstr "In {place}"
+
+msgid "Stated by {file}"
+msgstr "Indicato da {file}"
+
+msgid "Address: {address}"
+msgstr "Indirizzo: {address}"
+
+msgid "Layer item"
+msgstr "Elemento del livello"
+
+msgid "An item of a layer is read here and not edited"
+msgstr "Un elemento di un livello qui si legge e non si modifica"
+
+msgid "The radius {layer} is shown within, in metres"
+msgstr "Il raggio, in metri, entro cui viene mostrato {layer}"
+
+msgid "The layers did not answer: {why}"
+msgstr "I livelli non hanno risposto: {why}"
+
+msgid "Files of the layers that did not read: {count}"
+msgstr "File dei livelli non letti: {count}"
+
+msgid "Layers are drawn over the picture: a wall does not hide them. A click on an item selects it before what stands behind"
+msgstr "I livelli sono disegnati sopra l'immagine: un muro non li nasconde. Un clic su un elemento lo seleziona prima di ciò che sta dietro"
+
+msgid "and {count} more categories"
+msgstr "e altre {count} categorie"

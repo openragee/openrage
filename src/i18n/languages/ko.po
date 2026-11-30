@@ -19235,3 +19235,84 @@ msgstr "인테리어가 그리는 것은 그 인테리어를 배치하는 엔티
 
 msgid "A change made here is a step of its map's document, opened behind this screen, which Undo takes back. Saving that document into a copy of its archive writes a patched copy where the changed body fits its place, else a rebuilt archive, which the game refuses because only its maker can sign the table; Save As writes the body as a file of its own. The build's own files are never written"
 msgstr "여기서 한 변경은 이 화면 뒤에서 열리는 해당 맵 문서의 한 단계이며, 실행 취소로 되돌립니다. 그 문서를 아카이브의 사본에 저장하면 변경된 본문이 제자리에 들어맞을 때는 패치된 사본을, 그렇지 않으면 다시 만든 아카이브를 씁니다. 다시 만든 아카이브는 제작자만 테이블에 서명할 수 있어 게임이 거부합니다. 다른 이름으로 저장은 본문을 별도의 파일로 씁니다. 빌드 자체의 파일에는 절대 쓰지 않습니다"
+
+msgid "Layers"
+msgstr "레이어"
+
+msgid "Navmesh"
+msgstr "내비메시"
+
+msgid "Posts"
+msgstr "기둥"
+
+msgid "Zones"
+msgstr "구역"
+
+msgid "Posts alone"
+msgstr "기둥만"
+
+msgid "Road nodes"
+msgstr "도로 노드"
+
+msgid "Road links"
+msgstr "도로 링크"
+
+msgid "Occluder boxes"
+msgstr "오클루더 상자"
+
+msgid "Occlude models"
+msgstr "오클루드 모델"
+
+msgid "Far lights"
+msgstr "원거리 조명"
+
+msgid "Time cycle zones"
+msgstr "타임 사이클 구역"
+
+msgid "Map boxes"
+msgstr "맵 상자"
+
+msgid "Occlusion and lights"
+msgstr "오클루전과 조명"
+
+msgid "Within {radius} m: {count}"
+msgstr "{radius} m 이내: {count}"
+
+msgid "Within {radius} m: {count} nearest drawn, {left} more left out"
+msgstr "{radius} m 이내: 가까운 {count}개 표시, 나머지 {left}개 생략"
+
+msgid "Being read…"
+msgstr "읽는 중…"
+
+msgid "{layer}: {category}"
+msgstr "{layer}: {category}"
+
+msgid "At {place}"
+msgstr "위치 {place}"
+
+msgid "Stated by {file}"
+msgstr "{file}에 기재됨"
+
+msgid "Address: {address}"
+msgstr "주소: {address}"
+
+msgid "Layer item"
+msgstr "레이어 항목"
+
+msgid "An item of a layer is read here and not edited"
+msgstr "레이어 항목은 여기서 읽기만 하며 편집하지 않습니다"
+
+msgid "The radius {layer} is shown within, in metres"
+msgstr "{layer}을(를) 표시하는 반경(미터)"
+
+msgid "The layers did not answer: {why}"
+msgstr "레이어가 응답하지 않았습니다: {why}"
+
+msgid "Files of the layers that did not read: {count}"
+msgstr "읽지 못한 레이어 파일: {count}"
+
+msgid "Layers are drawn over the picture: a wall does not hide them. A click on an item selects it before what stands behind"
+msgstr "레이어는 화면 위에 그려지므로 벽에 가려지지 않습니다. 항목을 클릭하면 뒤에 있는 것보다 먼저 선택됩니다"
+
+msgid "and {count} more categories"
+msgstr "외 {count}개 범주"

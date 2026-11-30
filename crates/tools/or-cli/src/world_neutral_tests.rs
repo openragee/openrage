@@ -278,3 +278,75 @@ fn an_install_no_title_opens_a_world_of_and_a_flag_no_verb_knows_are_refused() {
         Err(true)
     );
 }
+
+#[test]
+fn the_layers_a_world_states_are_said_within_a_radius_as_lines_and_as_json() {
+    use or_world::fake::LAYERS_AT;
+    let config = tempfile::tempdir().expect("a scratch folder");
+    let opened = opened(config.path());
+    let lines = layers_lines(&opened, LAYERS_AT, None, Some("posts"), false)
+        .expect("the fake states layers");
+    assert_eq!(lines[0], "Layers about (5000, 0, 0):");
+    // Three of the yard's four posts are within the layer's own 20 m, the nearest first.
+    assert_eq!(
+        lines[1],
+        "  posts within 20 m: 3 item(s), 0 left out past the nearest 3, 0 of no sound shape"
+    );
+    assert_eq!(
+        lines[2],
+        "    3.0 m  point at (5003.00, 0.00, 0.00)  sign  posts@posts/yard#1"
+    );
+    assert_eq!(
+        lines.last().map(String::as_str),
+        Some("Files opened: 1, held from before: 0, not read: 0")
+    );
+    // A radius of 50 m holds the fourth, which the layer's count of three leaves out.
+    let wide =
+        layers_lines(&opened, LAYERS_AT, Some(50.0), Some("posts"), false).expect("an answer");
+    assert_eq!(
+        wide[1],
+        "  posts within 50 m: 3 item(s), 1 left out past the nearest 3, 0 of no sound shape"
+    );
+    assert_eq!(
+        wide.last().map(String::as_str),
+        Some("Files opened: 0, held from before: 1, not read: 0")
+    );
+    // Every layer where none is named, in the title's order, and the same as one JSON value.
+    let every = layers_lines(&opened, LAYERS_AT, None, None, false).expect("an answer");
+    let heads: Vec<&String> = (every.iter())
+        .filter(|line| line.starts_with("  posts within") || line.starts_with("  zones within"))
+        .collect();
+    assert_eq!(heads.len(), 2);
+    assert!(heads[0].starts_with("  posts") && heads[1].starts_with("  zones"));
+    let json =
+        layers_lines(&opened, LAYERS_AT, None, Some("zones,posts"), true).expect("an answer");
+    let value: serde_json::Value = serde_json::from_str(&json[0]).expect("one JSON value");
+    assert_eq!(value["layers"][0]["layer"], "zones");
+    assert_eq!(
+        value["layers"][1]["items"].as_array().map(Vec::len),
+        Some(3)
+    );
+    assert_eq!(
+        value["layers"][1]["items"][0]["address"],
+        "posts@posts/yard#1"
+    );
+    assert_eq!(value["layers"][1]["items"][0]["shape"], "point");
+    assert_eq!(value["layers"][0]["items"][0]["shape"], "box");
+
+    let odd = layers_lines(&opened, LAYERS_AT, None, Some("posts,walls"), false);
+    assert_eq!(
+        odd,
+        Err("`walls` is no layer of this world: it states posts, zones".to_string())
+    );
+    assert!(layers_lines(&opened, LAYERS_AT, Some(-1.0), None, false).is_err());
+    // A world that lists layers and answers none says so.
+    let (title, other) = (
+        BareTitle(FakeTitle::new()),
+        tempfile::tempdir().expect("a folder"),
+    );
+    let bare = open(&title, &FakeTitle::spec(), Keys::None, other.path()).expect("it opens");
+    assert_eq!(
+        layers_lines(&bare, LAYERS_AT, None, None, false),
+        Err("the world states no layers".to_string())
+    );
+}

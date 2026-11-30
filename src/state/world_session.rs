@@ -27,6 +27,7 @@ use super::AppState;
 
 pub mod driven;
 pub mod gta6;
+pub mod layers;
 pub mod mesh;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -249,6 +250,10 @@ pub trait WorldSession {
     fn unread(&self) -> Vec<Unread>;
     /// What the bridge's neutral path draws; `None` where the session draws through a path of its own.
     fn feed(&mut self) -> Option<&mut dyn WorldFeed>;
+    /// The layers of the world and what is shown of them; `None` for a session whose world states no layer.
+    fn layers(&mut self) -> Option<&mut layers::Layers> {
+        None
+    }
     /// Ask what stands first along `ray`: a later poll answers, and nothing is tested on the caller's thread.
     fn click(&mut self, _ray: Ray) {}
     /// Let go of what was picked.

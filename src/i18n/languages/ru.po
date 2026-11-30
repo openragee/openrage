@@ -19422,3 +19422,84 @@ msgstr "То, что рисует интерьер, размещает сущн�
 
 msgid "A change made here is a step of its map's document, opened behind this screen, which Undo takes back. Saving that document into a copy of its archive writes a patched copy where the changed body fits its place, else a rebuilt archive, which the game refuses because only its maker can sign the table; Save As writes the body as a file of its own. The build's own files are never written"
 msgstr "Изменение, сделанное здесь, — это шаг документа его карты, открытого за этим экраном, и «Отменить» возвращает его. Сохранение этого документа в копию его архива записывает исправленную копию, если изменённое тело помещается на своё место, иначе — пересобранный архив, который игра отвергает, потому что подписать таблицу может только её создатель; «Сохранить как» записывает тело отдельным файлом. Файлы самой сборки никогда не записываются"
+
+msgid "Layers"
+msgstr "Слои"
+
+msgid "Navmesh"
+msgstr "Навигационная сетка"
+
+msgid "Posts"
+msgstr "Столбы"
+
+msgid "Zones"
+msgstr "Зоны"
+
+msgid "Posts alone"
+msgstr "Только столбы"
+
+msgid "Road nodes"
+msgstr "Узлы дорог"
+
+msgid "Road links"
+msgstr "Связи дорог"
+
+msgid "Occluder boxes"
+msgstr "Блоки перекрытия"
+
+msgid "Occlude models"
+msgstr "Модели перекрытия"
+
+msgid "Far lights"
+msgstr "Дальние огни"
+
+msgid "Time cycle zones"
+msgstr "Зоны цикла времени"
+
+msgid "Map boxes"
+msgstr "Границы карт"
+
+msgid "Occlusion and lights"
+msgstr "Перекрытие и огни"
+
+msgid "Within {radius} m: {count}"
+msgstr "В пределах {radius} м: {count}"
+
+msgid "Within {radius} m: {count} nearest drawn, {left} more left out"
+msgstr "В пределах {radius} м: нарисовано ближайших: {count}, пропущено ещё: {left}"
+
+msgid "Being read…"
+msgstr "Читается…"
+
+msgid "{layer}: {category}"
+msgstr "{layer}: {category}"
+
+msgid "At {place}"
+msgstr "В точке {place}"
+
+msgid "Stated by {file}"
+msgstr "Задано в {file}"
+
+msgid "Address: {address}"
+msgstr "Адрес: {address}"
+
+msgid "Layer item"
+msgstr "Элемент слоя"
+
+msgid "An item of a layer is read here and not edited"
+msgstr "Элемент слоя здесь читается и не редактируется"
+
+msgid "The radius {layer} is shown within, in metres"
+msgstr "Радиус в метрах, в пределах которого показывается {layer}"
+
+msgid "The layers did not answer: {why}"
+msgstr "Слои не ответили: {why}"
+
+msgid "Files of the layers that did not read: {count}"
+msgstr "Файлы слоёв, которые не прочитались: {count}"
+
+msgid "Layers are drawn over the picture: a wall does not hide them. A click on an item selects it before what stands behind"
+msgstr "Слои рисуются поверх картинки: стена их не скрывает. Щелчок по элементу выбирает его раньше того, что стоит позади"
+
+msgid "and {count} more categories"
+msgstr "и ещё категорий: {count}"

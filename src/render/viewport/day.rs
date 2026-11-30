@@ -90,9 +90,9 @@ pub(crate) fn light_as_a_studio() {
 
 /// The share of the open sky's light a studio leaves all around a model.
 const STUDIO_AROUND: f32 = 0.4;
-/// The least and the most stops a studio's frame is exposed by: about what the game meters a
-/// street at noon to, and two stops and a quarter more, which a dark model is lifted by.
-const STUDIO_STOPS: (f32, f32) = (-10.5, -8.25);
+/// The least and the most stops a studio's frame is exposed by. The game's meter counts the lit
+/// ground, so a model on its ground stands at the least and a dark one alone at the most.
+const STUDIO_STOPS: (f32, f32) = (-9.6, -8.25);
 
 /// `sky` as a studio lights a model that stands alone: less light from all around, and an
 /// exposure held to a narrow range.

@@ -15935,9 +15935,6 @@ msgstr "Das Spiel setzt alle Statistiken eines Spielstands zurück, dessen Stati
 msgid "An enciphered story save: set the GTA VI install folder in Settings, then open it again to edit it"
 msgstr "Ein verschlüsselter Story-Spielstand: Lege in den Einstellungen den Installationsordner von GTA VI fest und öffne ihn dann erneut, um ihn zu bearbeiten"
 
-msgid "Inventory record {record}: wallet {wallet} $, BuckMe account {account} $, BuckMe savings {savings} $"
-msgstr "Inventardatensatz {record}: Geldbörse {wallet} $, BuckMe-Konto {account} $, BuckMe-Sparkonto {savings} $"
-
 msgid "Set every cash slot to its cap"
 msgstr "Jeden Bargeldplatz auf seine Obergrenze setzen"
 
@@ -15958,6 +15955,90 @@ msgstr "Jede Körperstufe auf ihr Maximum anheben"
 
 msgid "The save's file 1 is not restated: {e}"
 msgstr "Datei 1 des Spielstands wird nicht angepasst: {e}"
+
+msgid "Wallet"
+msgstr "Geldbörse"
+
+msgid "BuckMe account"
+msgstr "BuckMe-Konto"
+
+msgid "BuckMe savings"
+msgstr "BuckMe-Sparkonto"
+
+msgid "Inventory record {record}"
+msgstr "Inventardatensatz {record}"
+
+msgid "$, at most {cap}"
+msgstr "$, höchstens {cap}"
+
+msgid "$ in each of {items} items, at most {cap} each: {sum} $ in all"
+msgstr "$ in jedem der {items} Objekte, je höchstens {cap}: insgesamt {sum} $"
+
+msgid "{on} of {count} unlocks are on"
+msgstr "{on} von {count} Freischaltungen sind an"
+
+msgid "Filter by hash"
+msgstr "Nach Hash filtern"
+
+msgid "{unlock}, state {state}"
+msgstr "{unlock}, Zustand {state}"
+
+msgid "Character {character}, flags"
+msgstr "Figur {character}, Flags"
+
+msgid "Premium card"
+msgstr "Premium-Karte"
+
+msgid "reasons held: {reasons}"
+msgstr "gehaltene Gründe: {reasons}"
+
+msgid "{character}, three levels of at most {most}"
+msgstr "{character}, drei Stufen von höchstens {most}"
+
+msgid "Group {group}: {count} contents"
+msgstr "Gruppe {group}: {count} Inhalte"
+
+msgid "Content hashes to count as completed, one a line or with spaces between"
+msgstr "Inhalts-Hashes, die als abgeschlossen zählen sollen, einer pro Zeile oder durch Leerzeichen getrennt"
+
+msgid "in group"
+msgstr "in Gruppe"
+
+msgid "Count as completed"
+msgstr "Als abgeschlossen zählen"
+
+msgid "Category {category}: {count} names"
+msgstr "Kategorie {category}: {count} Namen"
+
+msgid "List this name or 0x hash"
+msgstr "Diesen Namen oder 0x-Hash eintragen"
+
+msgid "Money"
+msgstr "Geld"
+
+msgid "Unlocks"
+msgstr "Freischaltungen"
+
+msgid "Characters"
+msgstr "Figuren"
+
+msgid "Physique"
+msgstr "Körper"
+
+msgid "Completed content"
+msgstr "Abgeschlossene Inhalte"
+
+msgid "Discoveries"
+msgstr "Entdeckungen"
+
+msgid "Write as the slot of another save…"
+msgstr "Unter dem Slot eines anderen Spielstands schreiben…"
+
+msgid "The save now writes as slot {slot}: save it as file 0 of a version folder of that slot"
+msgstr "Der Spielstand wird jetzt als Slot {slot} geschrieben: Speichere ihn als Datei 0 eines Versionsordners dieses Slots"
+
+msgid "That file is no console story save this executable opens: {e}"
+msgstr "Diese Datei ist kein Story-Spielstand der Konsole, den diese ausführbare Datei öffnet: {e}"
 
 msgid "a packed story save"
 msgstr "ein gepackter Story-Spielstand"

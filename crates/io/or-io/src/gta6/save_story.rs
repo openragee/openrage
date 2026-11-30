@@ -46,21 +46,40 @@ pub const BUCKME_SAVINGS: u32 = 0x3CC1_25DE;
 /// The slot a pocket takes in its container.
 pub const POCKET_SLOT: u32 = 0x58DD_14DA;
 
-/// The most cash one item holds in a slot, as the running game states it for each slot measured.
-pub const CASH_SLOT_CAPS: &[(u32, i64)] = &[
-    (0xF824_8DC6, 20_000),
-    (0x81CC_2559, 85_000),
-    (0x9E5F_7B71, 400_000),
-    (0x33AF_F5CF, 1_500_000),
-    (0x937A_1270, 5_000),
-    (0x788D_0627, 95_000),
-    (0xA437_3F43, 400_000),
-    (0x8D33_9A67, 500_000),
+/// A place cash sits in: a pocket of a container, and the slot of that pocket the cash takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CashPlace {
+    pub container: u32,
+    pub pocket: u32,
+    pub slot: u32,
+    /// The most one cash item holds there, as the running game states it.
+    pub cap: i64,
+}
+
+const fn place(container: u32, pocket: u32, slot: u32, cap: i64) -> CashPlace {
+    CashPlace {
+        container,
+        pocket,
+        slot,
+        cap,
+    }
+}
+
+/// The places measured: the wallet's pocket, three pockets of the BuckMe account and four of the savings.
+pub const CASH_PLACES: &[CashPlace] = &[
+    place(WALLET, 0xED7F_9A66, 0xF824_8DC6, 20_000),
+    place(BUCKME_ACCOUNT, 0x3389_4998, 0x81CC_2559, 85_000),
+    place(BUCKME_ACCOUNT, 0x00FC_0216, 0x9E5F_7B71, 400_000),
+    place(BUCKME_ACCOUNT, 0xDB44_180C, 0x33AF_F5CF, 1_500_000),
+    place(BUCKME_SAVINGS, 0xCFEF_DCF1, 0x937A_1270, 5_000),
+    place(BUCKME_SAVINGS, 0xB84A_2DA6, 0x788D_0627, 95_000),
+    place(BUCKME_SAVINGS, 0xA61B_8949, 0xA437_3F43, 400_000),
+    place(BUCKME_SAVINGS, 0x6AB8_1283, 0x8D33_9A67, 500_000),
 ];
 
 /// The most cash one item holds in `slot`; `None` for a slot not measured, the uncapped one among them.
 pub fn cash_cap(slot: u32) -> Option<i64> {
-    (CASH_SLOT_CAPS.iter()).find_map(|(s, cap)| (*s == slot).then_some(*cap))
+    (CASH_PLACES.iter()).find_map(|place| (place.slot == slot).then_some(place.cap))
 }
 
 /// The key a save writes for the hash `hash`.
@@ -305,6 +324,47 @@ pub fn add_item(
     Ok(id)
 }
 
+/// State `amount` for the cash at `place` of the record `record`. Every cash item the place
+/// already holds takes it; where it holds none, one is added in the pocket the place names, and
+/// that pocket is added to its container first where the container lacks it.
+pub fn set_place_cash(
+    block: &mut Block,
+    record: usize,
+    place: &CashPlace,
+    amount: i64,
+) -> Result<(), SaveError> {
+    let inventory = Inventory::read(block)?;
+    let under = |item: &&Item| {
+        item.record == record
+            && (inventory.holders(item).iter()).any(|holder| holder.key == place.container)
+    };
+    let held: Vec<&Item> = (inventory.cash())
+        .filter(|item| item.slot == place.slot)
+        .filter(under)
+        .collect();
+    if !held.is_empty() {
+        return held
+            .into_iter()
+            .try_for_each(|item| set_count(block, item, amount));
+    }
+    let of_record = || inventory.items.iter().filter(|item| item.record == record);
+    let container = (of_record().find(|item| item.key == place.container))
+        .ok_or_else(|| {
+            no(format!(
+                "container {:#010x} of record {record}",
+                place.container
+            ))
+        })?
+        .id;
+    let pocket =
+        of_record().find(|item| item.key == place.pocket && item.parent == Some(container));
+    let pocket = match pocket {
+        Some(pocket) => pocket.id,
+        None => add_item(block, record, container, place.pocket, POCKET_SLOT, 1)?,
+    };
+    add_item(block, record, pocket, CASH, place.slot, amount).map(drop)
+}
+
 /// The block of the unlocks a player has: a list of unlock hashes and, beside it, one state each.
 pub const UNLOCKS_BLOCK: u32 = 0x7F58_7594;
 const UNLOCK_KEYS: &str = "$0xc17a88eb";
@@ -334,6 +394,18 @@ fn unlock_cell(block: &Block, unlock: u32) -> Result<Option<(Vec<String>, i64)>,
     let mut cell = column_path(block, &states).ok_or_else(|| no(states.join("/")))?;
     cell.push(at.to_string());
     Ok(Some((cell, state)))
+}
+
+/// Every unlock the unlock block `block` lists with its state, in the file's order.
+pub fn unlocks(block: &Block) -> Result<Vec<(u32, i64)>, SaveError> {
+    let value = block.value()?;
+    let inner = (value.get(CODE_GROUP))
+        .and_then(|group| group.get(key(block.hash)))
+        .ok_or_else(|| no("the unlocks"))?;
+    let states = column(inner, UNLOCK_STATES);
+    Ok((column(inner, UNLOCK_KEYS).iter().zip(states))
+        .filter_map(|(unlock, state)| Some((hash_of(unlock)?, state.as_i64()?)))
+        .collect())
 }
 
 /// The state the unlock block `block` gives `unlock`; `None` where the block does not list it.
@@ -415,6 +487,65 @@ pub const PHYSIQUE_BLOCK: u32 = 0x46F1_4889;
 pub const PHYSIQUE_LEVELS: [&str; 3] = ["$0x381bd0ae", "$0x62d12a89", "$0xd3de8c6b"];
 const PHYSIQUE_MOST: &str = "$0x98a91935";
 
+/// What the physique block states of one character.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Physique {
+    /// The key the block writes the character under.
+    pub character: String,
+    pub levels: [i64; 3],
+    /// The most a level reaches.
+    pub most: i64,
+}
+
+fn physique_root() -> [String; 3] {
+    [
+        SCRIPT_GROUP.to_owned(),
+        key(PHYSIQUE_BLOCK),
+        SCRIPT_DATA.to_owned(),
+    ]
+}
+
+/// The physique of every character the physique block `block` holds.
+pub fn physiques(block: &Block) -> Result<Vec<Physique>, SaveError> {
+    let value = block.value()?;
+    let characters = (physique_root().iter())
+        .try_fold(&value, |at, step| at.get(step))
+        .and_then(Value::as_object)
+        .ok_or_else(|| no("the physiques"))?;
+    let number = |entry: &Value, name: &str| entry.get(name).and_then(Value::as_i64);
+    Ok((characters.iter())
+        .filter_map(|(character, entry)| {
+            Some(Physique {
+                character: character.clone(),
+                levels: [
+                    number(entry, PHYSIQUE_LEVELS[0])?,
+                    number(entry, PHYSIQUE_LEVELS[1])?,
+                    number(entry, PHYSIQUE_LEVELS[2])?,
+                ],
+                most: number(entry, PHYSIQUE_MOST)?,
+            })
+        })
+        .collect())
+}
+
+/// State `value` for the level `level`, 0 to 2, of the character written under `character`.
+pub fn set_physique_level(
+    block: &mut Block,
+    character: &str,
+    level: usize,
+    value: i64,
+) -> Result<(), SaveError> {
+    let name = PHYSIQUE_LEVELS
+        .get(level)
+        .copied()
+        .ok_or_else(|| no(format!("physique level {level}")))?;
+    let root = physique_root();
+    block.set(
+        &[&*root[0], &*root[1], &*root[2], character, name],
+        &value.to_string(),
+    )
+}
+
 /// State, for every character of the physique block `block`, each level at the most the
 /// character's entry states; how many levels changed.
 pub fn max_physique(block: &mut Block) -> Result<usize, SaveError> {
@@ -484,10 +615,17 @@ pub fn completions(block: &Block) -> Result<Vec<(u32, i64)>, SaveError> {
 /// State the group `group` for the content `content` in the completion block `block`, adding
 /// the entry where the list has none: the list is written again, ordered by content hash.
 pub fn set_completion(block: &mut Block, content: u32, group: i64) -> Result<(), SaveError> {
+    set_completions(block, &[content], group)
+}
+
+/// [`set_completion`] for every content of `contents`, the list written once.
+pub fn set_completions(block: &mut Block, contents: &[u32], group: i64) -> Result<(), SaveError> {
     let mut entries = completions(block)?;
-    match entries.iter_mut().find(|(held, _)| *held == content) {
-        Some(entry) => entry.1 = group,
-        None => entries.push((content, group)),
+    for content in contents {
+        match entries.iter_mut().find(|(held, _)| held == content) {
+            Some(entry) => entry.1 = group,
+            None => entries.push((*content, group)),
+        }
     }
     entries.sort_by_key(|(content, _)| *content);
     let entries: Vec<String> = (entries.iter())
@@ -509,6 +647,26 @@ const DISCOVERY_CATEGORIES: &str = "$0x1b02caf4";
 const DISCOVERY_CATEGORY: &str = "$0x53786a88";
 const DISCOVERY_NAMES: &str = "$0x872289a1";
 const DISCOVERY_LEVELS: &str = "$0x4b621302";
+
+/// Each category of the discoveries block `block`, with how many names it lists.
+pub fn discovery_categories(block: &Block) -> Result<Vec<(i64, usize)>, SaveError> {
+    let value = block.value()?;
+    let root = [
+        CODE_GROUP.to_owned(),
+        key(DISCOVERIES_BLOCK),
+        DISCOVERY_CATEGORIES.to_owned(),
+    ];
+    let categories = (root.iter())
+        .try_fold(&value, |at, step| at.get(step))
+        .and_then(Value::as_array)
+        .ok_or_else(|| no("the discoveries"))?;
+    Ok((categories.iter())
+        .filter_map(|held| {
+            let category = held.get(DISCOVERY_CATEGORY)?.as_i64()?;
+            Some((category, column(held, DISCOVERY_NAMES).len()))
+        })
+        .collect())
+}
 
 /// List `name` at `level` in the category `category` of the discoveries block `block`; `false`
 /// where the category already lists it.

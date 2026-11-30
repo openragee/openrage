@@ -13,8 +13,9 @@ use or_world::slots::{Choices, OptionId, OptionKind, OptionValue};
 use or_world::streaming::Level;
 
 use super::log::grouped;
-use super::world_viewer::{keys, whole_window, Capture, Pose, CLEAN, VIEW_MIN};
+use super::world_viewer::{whole_window, Capture, Pose, CLEAN, VIEW_MIN};
 use super::world_viewer_change::{change, turn_of, Typed};
+use super::world_viewer_keys as view_keys;
 use crate::render::RenderBridge;
 use crate::state::prefs::Game;
 use crate::state::workbench::NoWorldEdit;
@@ -264,6 +265,8 @@ pub(super) struct ViewKeys {
     pub tools: String,
     pub copy: Option<String>,
     pub let_go: Option<String>,
+    /// What the Delete button says it does, where it is not what a project's world does.
+    pub delete: Option<&'static str>,
 }
 
 impl ViewKeys {
@@ -281,6 +284,7 @@ impl ViewKeys {
             tools: tools.collect::<Vec<_>>().join(" · "),
             copy: key(Action::WorldDuplicate),
             let_go: key(Action::WorldLetGo),
+            delete: None,
         }
     }
 }
@@ -376,31 +380,15 @@ pub(super) fn selection(
         }
     });
     if let Some(refused) = edits {
-        asked = change(ui, picked, refused, typed, tool, &keys.tools, no_delete).or(asked);
+        asked = change(ui, picked, refused, typed, tool, keys, no_delete).or(asked);
     }
     asked
-}
-
-/// The command of the World view a key pressed this frame is bound to.
-pub(super) fn world_command(ui: &egui::Ui, prefs: &crate::state::Prefs) -> Option<Action> {
-    ui.input(|i| {
-        (i.events.iter()).find_map(|event| {
-            crate::ui::shortcuts::action_for_event(commands::Place::World, event, prefs)
-        })
-    })
 }
 
 /// The view: the world through the fly camera.
 pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderBridge>) {
     state.world_follows_the_project();
-    // The Undo, the Redo or the Delete pressed this frame, by the keys a person bound to them.
-    let keyed = ui.input(|i| {
-        i.events.iter().find_map(|event| {
-            let press = crate::ui::shortcuts::press_of_event(event)?;
-            crate::ui::shortcuts::action_for(press.mods, press.typed, &state.prefs)
-                .filter(|action| matches!(action, Action::Undo | Action::Redo | Action::Delete))
-        })
-    });
+    let keyed = view_keys::edit_key(ui, &state.prefs);
     let held = state.panels.get::<Capture>();
     let was_clean = held.clean;
     // A clean frame draws no control, so Escape is the way back from it.
@@ -439,10 +427,7 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
         origin: Vec2::new(rect.left(), rect.top()),
         size: Vec2::new(rect.width().max(1.0), rect.height().max(1.0)),
     };
-    // ⚠ A field that holds the keyboard takes its keys: the view reads one only while it holds the keyboard itself, or the pointer
-    // is over it and nothing else does.
-    let holds_keys =
-        response.has_focus() || (response.hovered() && !ui.ctx().egui_wants_keyboard_input());
+    let holds_keys = view_keys::holds_keys(ui, &response);
     let (gave_up, on_a_handle) =
         super::world_viewer_gizmo::drive(ui, state, &response, &screen, &mut camera, clean);
     let Some(session) = state.world_session() else {
@@ -469,7 +454,7 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     }
     // ⚠ Never the Escape that left a clean frame or gave a drag up: that one lets nothing else go.
     let pressed = match holds_keys && !was_clean && !gave_up {
-        true => world_command(ui, &state.prefs),
+        true => view_keys::world_command(ui, &state.prefs),
         false => None,
     };
     let Some(session) = state.world_session() else {
@@ -477,16 +462,7 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     };
     let mut moving = response.dragged();
     if holds_keys {
-        // ⚠ The arrows are the camera's: without the lock egui moves the keyboard to the widget beside the view.
-        crate::ui::focus_ring::reads_typed_text(ui.ctx(), response.id);
-        let (along, across, up, fast) = keys(ui);
-        // A letter held with the key of a command is that command's, not a step of the camera.
-        let commanding = ui.input(|i| i.modifiers.command);
-        if !commanding && (along, across, up) != (0.0, 0.0, 0.0) {
-            let dt = ui.input(|i| i.stable_dt).min(0.1);
-            camera.fly(along, across, up, fast, dt);
-            moving = true;
-        }
+        moving |= view_keys::fly(ui, &response, &mut camera);
     }
     if response.hovered() {
         let notches = ui.input(|i| i.smooth_scroll_delta.y) / 50.0;
@@ -544,23 +520,13 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     }
     // ⚠ The view holds the keyboard for the keys that fly, and the window leaves the keys of Undo, Redo and Delete to whatever
     // holds it: pressed while the view holds it, they are run here.
-    match (focused, keyed) {
-        // ⚠ What the view has selected, whichever panel the dock counts as the last clicked; with nothing selected it says nothing.
-        (true, Some(Action::Delete)) => {
-            let picked = (state.world.peek()).is_some_and(|held| held.picking().picked().is_some());
-            if picks && picked {
-                state.delete_world_selection();
-            }
-        }
-        (true, Some(action)) => commands::run_action(state, ui.ctx(), action),
-        _ => {}
-    }
-    // ⚠ A key of the view with nothing to act on says nothing: Escape with nothing selected is no fault to tell a person of.
-    if let Some(action) = pressed {
-        if commands::of(state, action).is_some_and(|command| command.enabled.is_ok()) {
-            commands::run_action(state, ui.ctx(), action);
-        }
-    }
+    view_keys::run(
+        ui,
+        state,
+        focused,
+        keyed.filter(|key| picks || *key != Action::Delete),
+        pressed,
+    );
     if state.workbench.maps.world_add.pending() {
         ui.ctx().request_repaint();
     }
@@ -869,11 +835,14 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     }
 }
 
-/// The Selection section with no edit store behind it, for a panel with sections of its own.
-pub(super) fn selection_alone(ui: &mut egui::Ui, picking: &Picking) -> Option<Asked> {
-    // ⚠ Such a panel's view reads Escape itself, and no command a person binds again.
+/// The Selection section with no edit store behind it, for a panel with sections of its own, whose view lets go on the key `let_go`.
+pub(super) fn selection_alone(
+    ui: &mut egui::Ui,
+    picking: &Picking,
+    let_go: Option<String>,
+) -> Option<Asked> {
     let keys = ViewKeys {
-        let_go: Some(crate::ui::shortcuts::key_label(egui::Key::Escape).to_owned()),
+        let_go,
         ..ViewKeys::default()
     };
     selection(ui, picking, None, &mut None, Mode::default(), &keys, None)

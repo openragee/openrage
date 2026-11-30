@@ -128,12 +128,16 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     };
     let refused = state.world_edit_refused();
     let tool = state.workbench.maps.world_tool.mode;
-    // ⚠ The tools' keys are the commands a person bound; this view reads Escape itself, and copies nothing.
+    // The keys are the commands a person bound, as in every World view; this one copies nothing.
     let keys = ViewKeys {
         copy: None,
-        let_go: Some(crate::ui::shortcuts::key_label(egui::Key::Escape).to_owned()),
+        delete: Some(tr!(
+            "Takes the entity out of its map, with every map that names its map renumbered, as one step of Undo"
+        )),
         ..ViewKeys::of(&state.prefs)
     };
+    let fit = state.world_fit();
+    let removing = state.world_removal_runs();
     let mut typed = std::mem::take(&mut state.panels.get::<SelectionTyped>().typed);
     let mut selection = None;
     let mut viewer = gta6_worldview::viewer();
@@ -152,8 +156,11 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                 typed: &mut typed,
                 tool,
                 keys: &keys,
+                fit: fit.as_ref(),
+                removing,
             });
-            selection = Some(selection_drawn(ui, &picking, opens, edits));
+            let let_go = keys.let_go.clone();
+            selection = Some(selection_drawn(ui, &picking, opens, edits, let_go));
             ui.separator();
         }
         streams(ui, state, &mut viewer);

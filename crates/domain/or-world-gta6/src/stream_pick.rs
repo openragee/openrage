@@ -142,6 +142,17 @@ impl Bodies {
     }
 }
 
+/// What of a map a click met: what its map holds a record of, and so what an edit of the map can change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// An entity, which has a record of its own.
+    Entity,
+    /// What an interior draws: the record is the entity's that places the interior.
+    Interior,
+    /// An instance of a list of props or of grass, which has no record of its own.
+    Listed,
+}
+
 /// What a click met, with what the bridge tints it by.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Found {
@@ -149,6 +160,7 @@ pub struct Found {
     /// The archive that holds its map, the offset of the map's body there, and its node's place in the body.
     pub body: (PathBuf, u64, u32),
     pub tinted: Tinted,
+    pub kind: Kind,
 }
 
 /// The instances a frame draws apart from the rest: what was picked.
@@ -254,6 +266,8 @@ struct Stated {
     parent: Option<(u32, u32)>,
     /// Where it stands, how it is turned and its scales, for an entity that places an interior.
     interior: Option<(Vec3, Quat, Vec3)>,
+    /// Whether it is an entity, and no list.
+    entity: bool,
 }
 
 /// What `map` says of its node `place`: an entity, then a prop list, then a grass list; `None` past the last.
@@ -286,6 +300,7 @@ fn node_of(map: &StreamMap, place: u32) -> Option<Stated> {
         level: Level::from_raw(level),
         parent,
         interior,
+        entity: at < map.entities.len(),
     })
 }
 
@@ -420,6 +435,11 @@ fn describe(
             whole: stated.interior.is_some(),
             model: *model,
             rows: instance.rows,
+        },
+        kind: match (stated.interior.is_some(), stated.entity) {
+            (true, _) => Kind::Interior,
+            (false, true) => Kind::Entity,
+            (false, false) => Kind::Listed,
         },
     })
 }

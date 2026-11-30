@@ -19215,8 +19215,38 @@ msgstr "Die Welt gibt nicht an, was von ihr verlangt wurde"
 msgid "The opening was cancelled"
 msgstr "Das Öffnen wurde abgebrochen"
 
-msgid "The World screen takes no entity of a GTA VI map out yet: Open in the Map screen removes it there, with the maps that name its map renumbered"
-msgstr "Der Welt-Bildschirm entfernt noch keine Entität aus einer GTA-VI-Map: „Im Bereich „Map“ öffnen“ entfernt sie dort und nummeriert die Maps neu, die ihre Map benennen"
+msgid "An entity is already being taken out of a map: wait for it, or stop it in the job list"
+msgstr "Es wird bereits eine Entität aus einer Map entfernt: Warten Sie darauf oder halten Sie sie in der Auftragsliste an"
+
+msgid "The world's index holds no row of this map, so the maps that name it are not known and the entity is not taken out"
+msgstr "Der Index der Welt enthält keine Zeile dieser Map, daher sind die Maps, die sie nennen, nicht bekannt, und die Entität wird nicht entfernt"
+
+msgid "{edit}. The maps it renumbers took it in the same step, which one Undo takes back: {maps}"
+msgstr "{edit}. Die Maps, die sie neu nummeriert, haben sie im selben Schritt übernommen, den ein Rückgängig zurücknimmt: {maps}"
+
+msgid "{map} was changed since the removal renumbered it, so its step stays: Undo of that map's document takes it back"
+msgstr "{map} wurde geändert, seit das Entfernen sie neu nummeriert hat, daher bleibt ihr Schritt bestehen: Rückgängig im Dokument dieser Map nimmt ihn zurück"
+
+msgid "This map's document is written back as no body, so no save could hold a change of it and none is made: {why}"
+msgstr "Das Dokument dieser Map wird als kein Körper zurückgeschrieben, daher könnte kein Speichern eine Änderung daran halten, und es wird keine vorgenommen: {why}"
+
+msgid "Checking whether the changed map still fits its place in its archive…"
+msgstr "Es wird geprüft, ob die geänderte Map noch an ihren Platz in ihrem Archiv passt…"
+
+msgid "The changed map fits its place: saved into a copy of its archive, it goes in as a patched copy, whose table is unchanged"
+msgstr "Die geänderte Map passt an ihren Platz: In eine Kopie ihres Archivs gespeichert, wird sie eine gepatchte Kopie, deren Tabelle unverändert ist"
+
+msgid "The changed map does not fit its place: saved into a copy of its archive, it needs a rebuilt archive, which the game refuses ({why})"
+msgstr "Die geänderte Map passt nicht an ihren Platz: In eine Kopie ihres Archivs gespeichert, braucht sie ein neu aufgebautes Archiv, das das Spiel ablehnt ({why})"
+
+msgid "Whether the changed map fits its place in its archive is not known: {why}"
+msgstr "Ob die geänderte Map an ihren Platz in ihrem Archiv passt, ist nicht bekannt: {why}"
+
+msgid "Takes the entity out of its map, with every map that names its map renumbered, as one step of Undo"
+msgstr "Entfernt die Entität aus ihrer Map und nummeriert jede Map neu, die ihre Map nennt, als ein Schritt von Rückgängig"
+
+msgid "An entity is being taken out: the maps that name its map are being read"
+msgstr "Eine Entität wird entfernt: Die Maps, die ihre Map nennen, werden gelesen"
 
 msgid "The world holds no map of this document"
 msgstr "Die Welt enthält keine Map dieses Dokuments"
@@ -19227,11 +19257,11 @@ msgstr "Dieser Map wurde eine Entität hinzugefügt oder entnommen, was der Welt
 msgid "The world names what is selected by no body of an archive"
 msgstr "Die Welt benennt die Auswahl durch keinen Körper eines Archivs"
 
-msgid "An instance of a list of props or of grass has no record of its own, so the World screen does not move it"
-msgstr "Eine Instanz einer Liste von Requisiten oder Gras hat keinen eigenen Datensatz, daher verschiebt der Welt-Bildschirm sie nicht"
+msgid "An instance of a list of props or of grass has no record of its own, so the World screen changes nothing of it"
+msgstr "Eine Instanz einer Liste von Requisiten oder Gras hat keinen eigenen Datensatz, daher ändert der Welt-Bildschirm nichts an ihr"
 
-msgid "What an interior draws is placed by the entity that places the interior, which the World screen does not move yet: Open in the Map screen moves it there"
-msgstr "Was ein Innenraum zeichnet, wird von der Entität platziert, die den Innenraum platziert, und die verschiebt der Welt-Bildschirm noch nicht: „Im Bereich „Map“ öffnen“ verschiebt sie dort"
+msgid "What an interior draws is placed by the entity that places the interior, which the World screen neither moves nor takes out: Open in the Map screen moves it there"
+msgstr "Was ein Innenraum zeichnet, wird von der Entität platziert, die den Innenraum platziert, und die verschiebt und entfernt der Welt-Bildschirm nicht: „Im Bereich „Map“ öffnen“ verschiebt sie dort"
 
 msgid "A change made here is a step of its map's document, opened behind this screen, which Undo takes back. Saving that document into a copy of its archive writes a patched copy where the changed body fits its place, else a rebuilt archive, which the game refuses because only its maker can sign the table; Save As writes the body as a file of its own. The build's own files are never written"
 msgstr "Eine Änderung hier ist ein Schritt im Dokument ihrer Map, das hinter diesem Bildschirm geöffnet wird und den Rückgängig zurücknimmt. Wird dieses Dokument in eine Kopie seines Archivs gespeichert, entsteht eine gepatchte Kopie, wenn der geänderte Körper an seinen Platz passt, sonst ein neu aufgebautes Archiv, das das Spiel ablehnt, weil nur sein Hersteller die Tabelle signieren kann; Speichern unter schreibt den Körper als eigene Datei. Die Dateien des Builds werden nie beschrieben"

@@ -11013,32 +11013,33 @@ document; one apply verb takes any title's operations
 ([brief](Unified_World_Plan.md#one-edit-stack-r71i)).
 
 **Where it stands.** GTA V's entity edits go through the contract, an edit session states
-maps of its own, and GTA VI's placement is a pure function of its adapter; nothing else of the
-row is built
+maps of its own, and GTA VI's placement and removal are pure functions of its adapter; nothing
+else of the row is built
 ([moving and deleting a thing](../features/GTA_V_World_Viewer.md#moving-and-deleting-a-thing),
 [the project's own maps](../features/GTA_V_World_Viewer.md#the-projects-own-maps); detail in
 [Crate_Reference.md](../reference/Crate_Reference.md#the-world-session)).
-`crates/domain/or-maps/src/store.rs` is GTA V's store, which the registry lists: it places or
-deletes an entity, holds the edit unwritten, guards each map file, and answers each changed
-map as a body. The kit's four edit rules hold it
-(`crates/domain/or-worlds/tests/gta5_passes_the_kit.rs`).
+`crates/domain/or-maps/src/store.rs` is GTA V's store: it places or deletes an entity, holds
+the edit unwritten, guards each map file, and answers each changed map as a body. The kit's
+four edit rules hold it (`crates/domain/or-worlds/tests/gta5_passes_the_kit.rs`).
 
-*A session's own maps.* The contract gained `OwnMap`, the row an edit session states of a map
-the index holds none of. The driver streams it from the session alone, and a row stated under
-a name of the index replaces that map. The kit holds it
-(`a_sessions_own_map_streams_inside_its_box_alone_is_named_and_goes_when_let_go`) on the fake
-title and on GTA V, whose store adds an object to such a map (`store::ADD`).
+*A session's own maps.* `OwnMap` is the row an edit session states of a map the index holds
+none of: the driver streams it from the session alone
+(`a_sessions_own_map_streams_inside_its_box_alone_is_named_and_goes_when_let_go`, on the fake
+title and on GTA V, whose store adds an object to such a map).
 
-*GTA VI's placement.* `crates/domain/or-world-gta6/src/edit.rs` stands, turns and scales an
-entity in the tree a map's body reads to, grows the map's extents, and gives back the values
-that undo it; the Map screen's move and retype call it, and the app's document owns the tree
-(`a_placement_stands_the_entity_grows_the_extents_and_its_undo_gives_the_tree_back`,
-`a_placement_refused_changes_nothing_of_the_tree`).
+*GTA VI's placement and removal.* `crates/domain/or-world-gta6/src/edit.rs` stands, turns and
+scales an entity in the tree a map's body reads to and gives back what undoes it
+(`a_placement_stands_the_entity_grows_the_extents_and_its_undo_gives_the_tree_back`). Its
+`entities` copies, adds and removes over the sections of a body and of the maps that name it,
+moved from `or-cli` with its tests
+(`an_index_past_the_removed_entity_still_names_the_same_entity_in_its_map_and_a_child_map`).
+From the World screen a removal's steps across the maps are one step of Undo
+(`an_entity_taken_out_from_the_world_screen_renumbers_each_map_that_names_its_map_as_one_step_of_undo`).
 
 Left: the envelope's ordering rules; the trait of who keeps the steps; comparison, put-back and
-merge in the core; roads and collision behind the contract; GTA VI's retype, add and removal,
-still the app's and `or-cli`'s, and a guard of its body; the one apply verb; an interior a
-session's own map places. ⚠ The first edit's import, and the map added objects go to, are
+merge in the core; roads and collision behind the contract; GTA VI's retype, still the app's, a
+guard of its body and an inverse as bytes; the one apply verb; an interior a session's own map
+places. ⚠ The first edit's import, and the map added objects go to, are
 written at the apply, and no inverse takes them back. ⚠ On a real install GTA V's store ran
 through the World screen's shots alone, on Legacy.
 
@@ -11063,42 +11064,45 @@ command table, and placement rows as a capability, GTA VI's in place of the Map 
 ([brief](Unified_World_Plan.md#the-world-tools-built-once-r71j)).
 
 **Where it stands.** Four tools and the layers (`WorldInstall::layers`,
-[R70f](#r70f-layers-of-what-the-game-hides)) are built on GTA V, pick and first edit on GTA VI; detail in [Crate_Reference.md](../reference/Crate_Reference.md#the-world-session) and
+[R70f](#r70f-layers-of-what-the-game-hides)) are built on GTA V, pick and the edits on GTA VI; detail in [Crate_Reference.md](../reference/Crate_Reference.md#the-world-session) and
 [GTA_V_World_Viewer.md](../features/GTA_V_World_Viewer.md).
 
-*The pick and one selection.* `crates/domain/or-world/src/pick.rs` meets a ray with a selection's
-instances by a model's triangles and names what it met
-(`a_node_is_named_by_an_address_that_names_it_alone`); an instance the world names none for is
-passed through
-(`a_ray_passes_through_an_instance_the_world_names_none_for_and_meets_what_stands_behind`).
+*The pick.* `crates/domain/or-world/src/pick.rs` meets a ray with a selection's instances by a
+model's triangles and names what it met (`a_node_is_named_by_an_address_that_names_it_alone`),
+passing through what the world names none for.
 
 *The edits.* The Selection section moves, turns, scales and deletes what is picked through
 [R71i](#r71i-one-edit-stack-for-every-title)'s store, one step of the Map screen's Undo each
 (`src/state/the_world_screen_edits_a_project.rs`), and several fields typed before one Enter are
 one step (`a_place_and_a_scale_typed_before_one_enter_are_one_step_of_undo_that_holds_both`).
 
-*The manipulator.* `or_world::gizmo` stands at the selection, and a drag is one edit
+*The manipulator.* `or_world::gizmo`: a drag is one edit
 (`a_drag_of_an_arrow_moves_what_is_selected_by_the_dragged_distance_as_one_step_of_undo`).
 
-*Adding and copying.* Add places a model where the middle of the view meets the world, and
-Duplicate copies the selection
+*Adding and copying.* Add places a model where the view's middle meets the world, and Duplicate copies
 (`an_object_added_by_name_stands_under_the_middle_of_the_view_selected_and_one_undo_removes_it`).
 
-*The keys.* The tools, the copy and letting go are rows of the command table read by the view
+*The keys.* The tools, the copy and letting go are rows of the command table
 (`src/ui/commands/world.rs`), Edit ▸ Delete reaches the selection, and a field
 that holds the keyboard keeps its keys
 (`a_tool_key_bound_again_chooses_the_tool_and_the_old_key_no_longer_does`,
 `the_key_of_delete_pressed_while_the_view_holds_the_keyboard_deletes_what_is_selected`,
 `a_letter_typed_into_the_add_field_is_the_fields_and_flies_the_camera_only_once_no_field_holds_the_keyboard`).
 
-*GTA VI's first edit* ([moving a thing](../features/GTA_VI_World_Viewer.md#moving-a-thing)). The
-same section, manipulator and tool commands move, turn and scale the entity picked, as one step
-of its map's document, which the world then draws
+*GTA VI's edits* ([moving a thing](../features/GTA_VI_World_Viewer.md#moving-a-thing)). The
+same section, manipulator and keys move, turn, scale and take out the entity picked, in its
+map's document, which the world draws
 (`what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_and_put_back_by_undo`).
-Delete is refused with its reason, in the menu too.
+A drag is drawn while it runs
+(`a_drag_of_a_handle_draws_the_picked_entity_under_the_pointer_and_is_one_step_at_release`),
+the panel says whether the changed map still fits its archive, no tool is offered where
+nothing can change
+(`no_tool_field_or_delete_is_offered_where_what_is_picked_has_no_record_and_the_section_says_why`),
+and the keys are GTA V's code
+(`the_key_of_delete_pressed_while_gta_vis_view_holds_the_keyboard_takes_out_what_is_selected`).
 
 Left: an id pass; an outline; snapping, a drop to the ground and a nudge by key; the keys that fly
-as commands; GTA VI's delete, interiors, list instances and a drag drawn live; a selection of
+ as commands; a GTA VI interior's entity and a list's instance edited; a selection of
 several and a batch's instance; an object of an interior; the same tools on the fake title;
 GTA VI's layers; the registry of panel sections and a command's capability; GTA VI's placement
 rows in place of the Map screen's store, with the two files this row deletes.

@@ -234,6 +234,12 @@ pub struct MapsWork {
     pub wanted: Option<(PathBuf, usize)>,
     /// The GTA VI map document the World screen last changed, by its path: the one its Undo and Redo step.
     pub world_document: Option<PathBuf>,
+    /// The removal of a GTA VI entity the World screen started, while the maps it renumbers are read.
+    pub(crate) world_removal: Option<crate::state::gta6_map::WorldRemoval>,
+    /// The steps a removal of the World screen made as one, each by its document and its step there: one stepped back or forth takes the others with it.
+    pub world_groups: Vec<Vec<(crate::state::DocumentId, u64)>>,
+    /// Whether the GTA VI map document the World screen last changed still fits its place in its archive.
+    pub(crate) world_fits: crate::state::WorldFits,
 }
 
 impl Workbench {

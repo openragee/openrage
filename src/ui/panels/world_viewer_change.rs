@@ -5,7 +5,7 @@ use glam::Vec3;
 use or_world::gizmo::Mode;
 use or_world::pick::Picked;
 
-use super::world_viewer_plain::{warned, Asked};
+use super::world_viewer_plain::{warned, Asked, ViewKeys};
 use crate::state::workbench::{pose_of_picked, NoWorldEdit, TypedPose};
 use crate::ui::accessible_name::named;
 use crate::ui::commands::{self, Action};
@@ -96,14 +96,14 @@ fn typed_change(fields: &Typed, picked: &Picked) -> Option<Asked> {
     }
 }
 
-/// The tools of the manipulator with the keys `tool_keys` says they are on, the fields that move what is picked and the button that deletes it, greyed with the reason where `refused` gives one.
+/// The tools of the manipulator with the keys `keys` says they are on, the fields that move what is picked and the button that deletes it, greyed with the reason where `refused` gives one.
 pub(super) fn change(
     ui: &mut egui::Ui,
     picked: &Picked,
     refused: Option<&NoWorldEdit>,
     typed: &mut Option<Typed>,
     tool: Mode,
-    tool_keys: &str,
+    keys: &ViewKeys,
     no_delete: Option<&str>,
 ) -> Option<Asked> {
     let read = Typed::read(picked);
@@ -115,7 +115,7 @@ pub(super) fn change(
     let mut asked = None;
     let mut entered = false;
     ui.add_enabled_ui(refused.is_none(), |ui| {
-        if let Some(mode) = super::world_viewer_gizmo::tools(ui, tool, tool_keys) {
+        if let Some(mode) = super::world_viewer_gizmo::tools(ui, tool, &keys.tools) {
             asked = Some(Asked::Tool(mode));
         }
         let mut row = |ui: &mut egui::Ui, label: &str, hint: &str, values: &mut [f32], axes: &[&str], speed: f64| {
@@ -155,9 +155,9 @@ pub(super) fn change(
         );
         let delete = ui
             .add_enabled(no_delete.is_none(), egui::Button::new(tr!("Delete")))
-            .on_hover_text(tr!(
+            .on_hover_text(keys.delete.unwrap_or(tr!(
                 "Takes the object out of its map in the project, with the far models that stood for it alone, as one step of Undo"
-            ));
+            )));
         let delete = match no_delete {
             Some(why) => delete.on_disabled_hover_text(why),
             None => delete,

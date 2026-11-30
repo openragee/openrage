@@ -868,7 +868,7 @@ impl RenderBridge {
 }
 
 /// The three rows of an instance drawn through `shift` over where `rows` stand it.
-fn shifted_rows(shift: Mat4, rows: &[[f32; 4]; 3]) -> [[f32; 4]; 3] {
+pub(super) fn shifted_rows(shift: Mat4, rows: &[[f32; 4]; 3]) -> [[f32; 4]; 3] {
     let stood = Mat4::from_cols_array_2d(&[rows[0], rows[1], rows[2], [0.0, 0.0, 0.0, 1.0]]);
     // Rows were read as columns, so the product is taken the other way round and read back as rows.
     let moved = (stood * shift.transpose()).to_cols_array_2d();

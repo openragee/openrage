@@ -1,6 +1,6 @@
 //! A GTA VI map's entities copied in, a new one of an archetype placed, or one removed, across the
-//! maps that name it, with its extents following: the one edit `rpf map-entity` and the Map screen
-//! make.
+//! maps that name it, with its extents following: the one edit `rpf map-entity`, the Map screen and
+//! the World screen make, over the sections of each body.
 //!
 //! ⚠ A copy goes at the end of the entities, so no index of an entity before it moves, and the
 //! indices past them into the map's prop and grass lists are raised in its own map and in each map
@@ -444,6 +444,10 @@ fn put(
     Ok(())
 }
 
+#[cfg(any(test, feature = "made-up"))]
+#[path = "edit_entities_made_up.rs"]
+pub mod made_up;
+
 #[cfg(test)]
-#[path = "gta6_map_entity_place_tests.rs"]
+#[path = "edit_entities_tests.rs"]
 mod tests;

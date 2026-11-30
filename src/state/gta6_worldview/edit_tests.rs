@@ -20,7 +20,7 @@ use super::Viewer;
 use crate::state::document::MetaDocument;
 use crate::state::prefs::Game;
 use crate::state::rpf9_scan::{body_path, View};
-use crate::state::workbench::TypedPose;
+use crate::state::workbench::{NoWorldEdit, TypedPose};
 use crate::state::world_session::gta6::Gta6Session;
 use crate::state::world_session::{ray_through, Picking, WorldKey};
 use crate::state::{AppState, DocPayload};
@@ -237,6 +237,37 @@ fn what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_
         "{said:?}"
     );
     assert_eq!(state.documents.len(), open, "and no document was opened");
+    // Nothing is offered there: the reason the Selection section says, no manipulator, and Delete refused by the same reason.
+    let refused = state.world_edit_refused();
+    assert!(
+        matches!(&refused, Some(NoWorldEdit::Said(why)) if why.contains("has no record of its own")),
+        "{refused:?}"
+    );
+    let screen = or_world::gizmo::View {
+        view_proj: camera().view_proj(ASPECT),
+        origin: glam::Vec2::ZERO,
+        size: glam::Vec2::new(1600.0, 900.0),
+    };
+    assert!(
+        state.world_gizmo(&screen).is_none(),
+        "handles at an instance of a list"
+    );
+    state.active_workspace = Workspace::World;
+    (state.workspace_docks).reveal(Workspace::World, ids::WORLD_VIEW);
+    let delete = commands::of(&state, Action::Delete).expect("a command of the table");
+    let why = delete
+        .enabled
+        .expect_err("Delete is offered for an instance of a list");
+    assert!(why.contains("has no record of its own"), "{why}");
+    state.toasts.clear();
+    state.delete_world_selection();
+    let said: Vec<String> = state.toasts.iter().map(|t| t.message.clone()).collect();
+    assert!(
+        said.iter()
+            .any(|said| said.contains("has no record of its own")),
+        "{said:?}"
+    );
+    assert!(!state.world_removal_runs() && state.documents.len() == open);
 
     // The map's body is open as a document, as the Map screen opens it: its records and its tree.
     let path = body_path(&archive, OFFSET, View::Headerless);
@@ -285,6 +316,11 @@ fn what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_
     assert_eq!(
         (picked.name.place, picked.position),
         (0, Vec3::from(TREE_AT))
+    );
+    assert_eq!(state.world_edit_refused(), None);
+    assert!(
+        state.world_gizmo(&screen).is_some(),
+        "an entity has its handles"
     );
 
     // Moved three metres up: one step of its map's document, and the selection says where it stands at once.
@@ -368,21 +404,19 @@ fn what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_
         panic!("the click in the new world picked nothing");
     };
 
-    // Deleting is refused with its reason, and changes nothing.
+    // This document was put in by hand and is no body of an archive, so nothing can be taken out of it: Delete says so and changes nothing.
     state.delete_world_selection();
-    assert!(state.toasts.iter().any(|t| t
-        .message
-        .contains("takes no entity of a GTA VI map out yet")));
+    assert!(state
+        .toasts
+        .iter()
+        .any(|t| t.message.contains("metadata did not read")));
+    assert!(!state.world_removal_runs());
     assert_eq!(history(&state), Some(label.clone()));
     assert_eq!(tree_position(&state, doc), Value::Vec3(up));
-    // Edit ▸ Delete, with the World view the panel last clicked, reads as refused and says the same reason.
+    // Edit ▸ Delete, with the World view the panel last clicked, is offered for an entity.
     (state.workspace_docks).reveal(Workspace::World, ids::WORLD_VIEW);
     let delete = commands::of(&state, Action::Delete).expect("a command of the table");
-    let why = delete.enabled.expect_err("Delete reads as enabled");
-    assert!(
-        why.contains("takes no entity of a GTA VI map out yet"),
-        "{why}"
-    );
+    assert_eq!(delete.enabled, Ok(()));
     // The tools are the commands of the World view here too, as the keys a person bound them to choose them.
     let turn = commands::of(&state, Action::WorldToolTurn).expect("a command of the table");
     assert_eq!(turn.enabled, Ok(()));

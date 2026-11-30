@@ -217,6 +217,15 @@ pub struct LaidMap {
     pub own: Option<OwnMap>,
 }
 
+/// A map as its document holds it, for a session to draw.
+pub struct LaidTree<'a> {
+    /// What tells this tree from any other the session drew of the document's path.
+    pub revision: u64,
+    pub tree: &'a or_io::meta::MetaInstance,
+    /// The two sections the tree is written back as, where its document writes them: the body a session reads in place of the archive's.
+    pub sections: &'a dyn Fn() -> Option<(Vec<u8>, Vec<u8>)>,
+}
+
 /// One world session, as the World screen, its panel and the bridge read it.
 pub trait WorldSession {
     fn key(&self) -> &WorldKey;
@@ -292,8 +301,17 @@ pub trait WorldSession {
     fn shift_picked(&mut self, _shift: Option<glam::Mat4>) {}
 
     /// Why what is picked takes no edit of a document, said before a document is opened for it.
-    fn picked_takes_edits(&self) -> Result<(), String> {
+    fn picked_takes_edits(&self) -> Result<(), Sentence> {
         Ok(())
+    }
+
+    /// The documents of the maps a removal of an entity of the map of the document at `path` renumbers, as the world's index states them: each map that names that map as a level-of-detail parent, and the map named `parent`; `None` where the world holds no index, or no row of that map.
+    fn renumbered_with(
+        &self,
+        _path: &std::path::Path,
+        _parent: Option<u32>,
+    ) -> Option<Vec<PathBuf>> {
+        None
     }
 
     /// The documents whose maps the session draws as their trees place them, each with the number its tree was drawn under; none for a world whose edits no document holds.
@@ -301,11 +319,11 @@ pub trait WorldSession {
         Vec::new()
     }
 
-    /// Draw the map of the document at `path` as `tree`, the tree its document holds under that number, places its entities, or as the install has it for `None`, and say what is picked of it again; why the map is drawn as the install has it instead, where the tree cannot be drawn.
+    /// Draw the map of the document at `path` as its document holds it under the number `tree` gives, or as the install has it for `None`, and say what is picked of it again; why the map is drawn as the install has it instead, where what the document holds cannot be drawn.
     fn lay_document(
         &mut self,
         _path: &std::path::Path,
-        _tree: Option<(u64, &or_io::meta::MetaInstance)>,
+        _tree: Option<LaidTree<'_>>,
     ) -> Result<(), String> {
         Ok(())
     }

@@ -706,7 +706,7 @@ fn duplicate_offset(grid_on: bool, grid: f32) -> [f32; 3] {
 }
 
 /// What an edit made of the map's stored extents, as the job list says it.
-fn extents_said(extents: Gta6Extents) -> String {
+pub(super) fn extents_said(extents: Gta6Extents) -> String {
     match extents {
         Gta6Extents::Kept => tr!("The map's extents already hold it.").to_string(),
         Gta6Extents::Grown => tr!("The map's extents grew to hold it.").to_string(),
@@ -720,7 +720,7 @@ fn extents_said(extents: Gta6Extents) -> String {
 
 /// Whether the body grew or shrank, by its two sections' bytes before and after, and so which kind
 /// of archive the archive's Save as… writes.
-fn length_said((before, after): (usize, usize)) -> String {
+pub(super) fn length_said((before, after): (usize, usize)) -> String {
     match after.cmp(&before) {
         std::cmp::Ordering::Greater => tr!(
             "The body grew from {before} to {after} bytes, so the archive's Save as… writes a rebuilt archive, which the game refuses because only its maker can sign the table: a patched copy keeps every length its entry's chunks state.",

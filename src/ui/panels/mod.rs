@@ -72,6 +72,7 @@ mod world_viewer_add;
 mod world_viewer_change;
 mod world_viewer_gizmo;
 pub mod world_viewer_layers;
+mod world_viewer_keys;
 mod world_viewer_map;
 mod world_viewer_places;
 pub(crate) mod world_viewer_plain;

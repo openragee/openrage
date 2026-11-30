@@ -19215,8 +19215,38 @@ msgstr "월드가 요청받은 내용을 명시하지 않습니다"
 msgid "The opening was cancelled"
 msgstr "열기가 취소되었습니다"
 
-msgid "The World screen takes no entity of a GTA VI map out yet: Open in the Map screen removes it there, with the maps that name its map renumbered"
-msgstr "월드 화면은 아직 GTA VI 맵에서 엔티티를 빼지 않습니다. 맵 화면에서 열기를 사용하면 거기서 빼고, 그 맵을 가리키는 맵들의 번호를 다시 매깁니다"
+msgid "An entity is already being taken out of a map: wait for it, or stop it in the job list"
+msgstr "이미 맵에서 엔티티를 제거하는 중입니다. 끝날 때까지 기다리거나 작업 목록에서 중지하세요"
+
+msgid "The world's index holds no row of this map, so the maps that name it are not known and the entity is not taken out"
+msgstr "월드의 인덱스에 이 맵의 행이 없어 이 맵을 가리키는 맵을 알 수 없으므로 엔티티를 제거하지 않습니다"
+
+msgid "{edit}. The maps it renumbers took it in the same step, which one Undo takes back: {maps}"
+msgstr "{edit}. 번호를 다시 매긴 맵도 같은 단계에서 이를 받았으며, 실행 취소 한 번으로 되돌립니다: {maps}"
+
+msgid "{map} was changed since the removal renumbered it, so its step stays: Undo of that map's document takes it back"
+msgstr "{map}은(는) 제거로 번호가 다시 매겨진 뒤에 변경되어 그 단계가 남습니다. 그 맵 문서에서 실행 취소하면 되돌립니다"
+
+msgid "This map's document is written back as no body, so no save could hold a change of it and none is made: {why}"
+msgstr "이 맵의 문서는 본문으로 다시 쓰이지 않으므로 어떤 저장도 변경을 담을 수 없어 변경하지 않습니다: {why}"
+
+msgid "Checking whether the changed map still fits its place in its archive…"
+msgstr "변경된 맵이 아카이브의 제자리에 아직 들어맞는지 확인하는 중…"
+
+msgid "The changed map fits its place: saved into a copy of its archive, it goes in as a patched copy, whose table is unchanged"
+msgstr "변경된 맵은 제자리에 들어맞습니다. 아카이브의 사본에 저장하면 테이블이 바뀌지 않는 패치된 사본으로 들어갑니다"
+
+msgid "The changed map does not fit its place: saved into a copy of its archive, it needs a rebuilt archive, which the game refuses ({why})"
+msgstr "변경된 맵은 제자리에 들어맞지 않습니다. 아카이브의 사본에 저장하려면 다시 만든 아카이브가 필요하며, 게임은 이를 거부합니다({why})"
+
+msgid "Whether the changed map fits its place in its archive is not known: {why}"
+msgstr "변경된 맵이 아카이브의 제자리에 들어맞는지 알 수 없습니다: {why}"
+
+msgid "Takes the entity out of its map, with every map that names its map renumbered, as one step of Undo"
+msgstr "엔티티를 그 맵에서 제거하고, 그 맵을 가리키는 모든 맵의 번호를 다시 매깁니다. 실행 취소의 한 단계입니다"
+
+msgid "An entity is being taken out: the maps that name its map are being read"
+msgstr "엔티티를 제거하는 중입니다. 그 맵을 가리키는 맵을 읽고 있습니다"
 
 msgid "The world holds no map of this document"
 msgstr "월드에 이 문서의 맵이 없습니다"
@@ -19227,11 +19257,11 @@ msgstr "이 맵에 엔티티가 추가되었거나 빠졌는데, 월드 화면�
 msgid "The world names what is selected by no body of an archive"
 msgstr "월드가 선택한 것을 아카이브의 어떤 본문으로도 가리키지 않습니다"
 
-msgid "An instance of a list of props or of grass has no record of its own, so the World screen does not move it"
-msgstr "소품 또는 풀 목록의 인스턴스에는 자체 레코드가 없으므로 월드 화면에서 옮기지 않습니다"
+msgid "An instance of a list of props or of grass has no record of its own, so the World screen changes nothing of it"
+msgstr "소품 또는 풀 목록의 인스턴스에는 자체 레코드가 없으므로 월드 화면에서 아무것도 변경하지 않습니다"
 
-msgid "What an interior draws is placed by the entity that places the interior, which the World screen does not move yet: Open in the Map screen moves it there"
-msgstr "인테리어가 그리는 것은 그 인테리어를 배치하는 엔티티가 배치하며, 월드 화면은 아직 이를 옮기지 않습니다. 맵 화면에서 열기를 사용하면 거기서 옮깁니다"
+msgid "What an interior draws is placed by the entity that places the interior, which the World screen neither moves nor takes out: Open in the Map screen moves it there"
+msgstr "인테리어가 그리는 것은 그 인테리어를 배치하는 엔티티가 배치하며, 월드 화면은 이를 옮기지도 제거하지도 않습니다. 맵 화면에서 열기를 사용하면 거기서 옮깁니다"
 
 msgid "A change made here is a step of its map's document, opened behind this screen, which Undo takes back. Saving that document into a copy of its archive writes a patched copy where the changed body fits its place, else a rebuilt archive, which the game refuses because only its maker can sign the table; Save As writes the body as a file of its own. The build's own files are never written"
 msgstr "여기서 한 변경은 이 화면 뒤에서 열리는 해당 맵 문서의 한 단계이며, 실행 취소로 되돌립니다. 그 문서를 아카이브의 사본에 저장하면 변경된 본문이 제자리에 들어맞을 때는 패치된 사본을, 그렇지 않으면 다시 만든 아카이브를 씁니다. 다시 만든 아카이브는 제작자만 테이블에 서명할 수 있어 게임이 거부합니다. 다른 이름으로 저장은 본문을 별도의 파일로 씁니다. 빌드 자체의 파일에는 절대 쓰지 않습니다"

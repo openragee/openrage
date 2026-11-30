@@ -25,6 +25,9 @@ mod edit;
 mod grass;
 #[path = "index_shell.rs"]
 pub(crate) mod index;
+#[cfg(test)]
+#[path = "keys_tests.rs"]
+mod keys;
 pub(crate) mod lights;
 mod lights_corona;
 mod lights_distant;
@@ -46,6 +49,9 @@ mod stream_viewer;
 pub(crate) mod terrain;
 mod texture;
 pub(crate) mod water;
+#[cfg(test)]
+#[path = "whole_tests.rs"]
+mod whole;
 mod wind;
 
 pub use interior::Inside;
@@ -127,6 +133,8 @@ pub struct Viewer {
     shapes: HashMap<ModelRef, Arc<Shape>>,
     /// What a person picked, which a frame draws apart from the rest.
     pub picked: Option<stream::pick::Tinted>,
+    /// What a frame draws what was picked through, over where the selection stands it, with the rows of the instances it moves: a drag not yet applied.
+    pub picked_shift: Option<(stream::Rows, glam::Mat4)>,
     /// How many times the world's thread was found dead and started again.
     pub world_restarts: u32,
     /// How many of those deaths named no map it had taken in: only these give the thread up.
@@ -198,6 +206,7 @@ impl Default for Viewer {
             have: HashMap::new(),
             shapes: HashMap::new(),
             picked: None,
+            picked_shift: None,
             world_restarts: 0,
             unexplained: 0,
             skipped: HashSet::new(),
@@ -301,7 +310,7 @@ impl Viewer {
         };
         (self.index, self.world, self.models, self.failed) = (None, None, None, None);
         (self.have, self.world_restarts, self.unexplained) = (HashMap::new(), 0, 0);
-        (self.shapes, self.picked) = (HashMap::new(), None);
+        (self.shapes, self.picked, self.picked_shift) = (HashMap::new(), None, None);
         self.skipped.clear();
         (self.textures, self.lights) = (None, None);
         // What the workers held goes with them, and a new world's thread is told everything again.

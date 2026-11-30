@@ -139,7 +139,22 @@ pub const CURVE_LEFT: u32 = 0xE9AD_7A01;
 pub const TONE_CONSTANTS: u32 = 0x4EE7_C63F;
 pub const TONED: u32 = 0xE218_4FED;
 pub const PLACED: u32 = 0x6771_6450;
-const KEPT: [u32; 13] = [
+/// And for the three programs that take the least and the greatest luminance of the lit frame,
+/// a texel a group of sixteen by sixteen each time: the sums of the frame's thirds down and
+/// across and the least, the greatest and the mean as one step writes them, and the two
+/// thirds as the next reads them. The third is read under the lit frame's own name, and the
+/// last step's is the texel the meter reads.
+pub const RANGE_DOWN: u32 = 0x0866_6A56;
+pub const RANGE_ACROSS: u32 = 0x7250_C6B2;
+pub const RANGE: u32 = 0xE012_5631;
+pub const RANGE_DOWN_READ: u32 = 0x1315_D709;
+pub const RANGE_ACROSS_READ: u32 = 0xF087_ED7A;
+const KEPT: [u32; 18] = [
+    RANGE_DOWN,
+    RANGE_ACROSS,
+    RANGE,
+    RANGE_DOWN_READ,
+    RANGE_ACROSS_READ,
     METERED,
     LEAST_AND_GREATEST,
     METER_CONSTANTS,

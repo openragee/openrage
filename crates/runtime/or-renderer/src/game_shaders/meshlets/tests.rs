@@ -136,7 +136,7 @@ const LIGHT_PIXEL: &str = "
 }";
 
 /// Steps shaped as the game's are that meter, expose and tone a frame, for a test that has
-/// none of the game's programs: two compute programs that count nothing, a pass that states
+/// none of the game's programs: compute programs that take no range and count nothing, a pass that states
 /// no stop, and a pass that shows the lit frame times the editor's exposure by a curve of the
 /// tests' own, encoded for the frame.
 const TONE_COUNTS: &str = "@compute @workgroup_size(1) fn main() {}";
@@ -171,6 +171,7 @@ pub(super) fn tone(device: &wgpu::Device) -> Arc<FrameTone> {
     };
     let kept = |hash| Feed::Frame(FrameFeed::Kept(hash));
     let stages = FrameToneStages {
+        range: [counts(), counts(), counts()],
         bins: counts(),
         means: counts(),
         exposure: draws(TONE_STOPS, BTreeMap::new()),

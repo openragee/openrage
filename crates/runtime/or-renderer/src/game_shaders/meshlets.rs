@@ -124,10 +124,13 @@ pub fn device_needs(
     // Where a backend keeps what its driver compiled of a pipeline, the passes are built with it;
     // Direct3D 12 is handed the stages `kept_dx12` compiled.
     // A lit forward pass blends the two colours its pixel stage exports into one target.
+    // The step that takes a GTA VI frame's range reads and writes one texture of half floats,
+    // which a device allows only with its adapter's own format features.
     let kept = features
         & (wgpu::Features::PIPELINE_CACHE
             | super::kept_dx12::FEATURES
-            | wgpu::Features::DUAL_SOURCE_BLENDING);
+            | wgpu::Features::DUAL_SOURCE_BLENDING
+            | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
     let raised = |asked: u32, has: u32| asked.max(has.min(STAGE_BINDINGS));
     limits.max_storage_buffers_per_shader_stage = raised(
         limits.max_storage_buffers_per_shader_stage,

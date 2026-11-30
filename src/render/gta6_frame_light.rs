@@ -43,16 +43,26 @@ struct Program {
 }
 
 /// The programs of the lighting passes, read once: the full-screen vertex program, each kind's
-/// pixel program and the tables' own; then the two compute programs that meter the lit frame,
-/// and the two programs of the pass that exposes it and of the pass that tones it.
+/// pixel program and the tables' own; then the three compute programs that take the lit
+/// frame's range and the two that meter it, and the two programs of the pass that exposes it
+/// and of the pass that tones it.
 struct Programs {
     vertex: Program,
     kinds: BTreeMap<u32, Program>,
     tables: Vec<(Gta6Table, Program)>,
+    range: [Program; 3],
     meter: [Program; 2],
     exposure: [Program; 2],
     tone: [Program; 2],
 }
+
+/// The compute programs that take the lit frame's least and greatest luminance, by how their
+/// names start: from the frame, from a level, and from the last level.
+const RANGE: [&str; 3] = [
+    "LuminanceMinMaxDownsampleInitCS",
+    "LuminanceMinMaxDownsampleCS",
+    "LuminanceMinMaxDownsampleFinalCS",
+];
 
 /// The compute programs that count the lit frame's luminances into bins, and that take the
 /// means of them, by how their names start.
@@ -189,6 +199,7 @@ fn programs(archive: &Path) -> Result<Programs, String> {
             vertex: read(standard[0])?,
             kinds,
             tables,
+            range: [step(RANGE[0])?, step(RANGE[1])?, step(RANGE[2])?],
             meter: [step(METER[0])?, step(METER[1])?],
             exposure: pass(or_cli::GTA6_EXPOSURE_PASS)?,
             tone: pass(or_cli::GTA6_TONE_PASS)?,
@@ -245,7 +256,9 @@ fn tone_stages(programs: &Programs) -> Result<FrameToneStages, String> {
             feeds: fed,
         })
     };
+    let [first, down, last] = &programs.range;
     Ok(FrameToneStages {
+        range: [counts(first)?, counts(down)?, counts(last)?],
         bins: counts(&programs.meter[0])?,
         means: counts(&programs.meter[1])?,
         exposure: draws(&programs.exposure)?,

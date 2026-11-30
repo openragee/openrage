@@ -1,5 +1,6 @@
-//! A GTA VI frame metered, exposed and toned by the game's own programs: two compute programs
-//! count the lit frame's luminances into bins and take three means of them, a pass works out
+//! A GTA VI frame metered, exposed and toned by the game's own programs: three compute programs
+//! take the lit frame's least and greatest luminance, two count its luminances into bins
+//! between them and take three means of the bins, a pass works out
 //! the stops the frame is exposed by, and a pass tones the lit frame. What is here is what they
 //! are handed: the constants a cycle and an install's tuning values state, and the textures and
 //! buffers one step leaves the next.
@@ -63,7 +64,9 @@ pub struct Curve {
 pub struct Filmic(pub [f32; 7]);
 
 /// The names the game's programs know what the frame keeps for these steps by, as hashes: the
-/// lit frame the meter reads, the texel of its least and greatest luminance, the meter's
+/// lit frame the meter reads, the texel of its least and greatest luminance (and, after the
+/// rest, what the three steps that take it write and read on the way: the thirds down and
+/// across, and the texel itself as its writers name it), the meter's
 /// constants, the bins, the means as written and as read, the contrast weights, the scale the
 /// frame's light is held in, the texel of the stops, the buffer the exposure's program leaves
 /// the frame's curve in, the constants of the exposure and the tone, the frame the tone reads,
@@ -81,6 +84,11 @@ pub const CURVE_LEFT: u32 = 0xE9AD_7A01;
 pub const TONE_CONSTANTS: u32 = 0x4EE7_C63F;
 pub const TONED: u32 = 0xE218_4FED;
 pub const PLACED: u32 = 0x6771_6450;
+pub const RANGE_DOWN: u32 = 0x0866_6A56;
+pub const RANGE_ACROSS: u32 = 0x7250_C6B2;
+pub const RANGE: u32 = 0xE012_5631;
+pub const RANGE_DOWN_READ: u32 = 0x1315_D709;
+pub const RANGE_ACROSS_READ: u32 = 0xF087_ED7A;
 
 const METER_BYTES: usize = 240;
 const TONE_BYTES: usize = 1392;
@@ -92,13 +100,11 @@ const FLOOR: f32 = 1e-6;
 const HEADER: [u32; 4] = [4, (4 << 8) | 32, 0, 0];
 const BIN_COUNT: u64 = 256;
 
-/// The least and the greatest luminance the bins are spread between.
-// ponytail: the game takes them from the frame itself, by three compute programs of its own
-// (`LuminanceMinMaxDownsampleInitCS` and the two after it) that no step here runs. Stated, the
-// range is that of the lit frame's half floats, thirty stops, so a bin is about an eighth of a
-// stop wide and a mean is that much coarser. Run those programs to close it.
-const LEAST: f32 = 6.103_515_6e-5;
-const GREATEST: f32 = 65504.0;
+/// The side of the square of texels one group of a range step takes to one texel.
+const RANGE_GROUP: u32 = 16;
+/// The texels of the last range step's row: the frame's own least, greatest and mean in the
+/// first, and what it keeps from frame to frame in the third to the fifth.
+const RANGE_TEXELS: u32 = 5;
 
 /// The filmic curve a frame is toned by where no cycle of an install states one.
 // ponytail: GTA V's own seven numbers, not read from this game; an install's tuning values
@@ -124,6 +130,34 @@ fn meter_constants(tone: Option<&Tone>, size: (u32, u32)) -> [u8; METER_BYTES] {
     let (highs, lows) = tone.map_or((0.0, 0.0), |tone| (tone.highlights, tone.lowlights));
     put(&mut bytes, 0x40, &[highs, lows, FLOOR]);
     bytes
+}
+
+/// The constants of a range step that reads a level of `size`: the whole of it is taken.
+// A viewer keeps no frame before this one: the two rates the last step moves its kept texels
+// by (+0xC8, +0xCC) are one, with which it takes the frame's own and reads none before. The
+// five numbers after them weigh the frame's thirds into two texels no step here reads: noughts.
+fn range_constants(size: (u32, u32)) -> [u8; METER_BYTES] {
+    let mut bytes = [0; METER_BYTES];
+    put(&mut bytes, 0x20, &[0.0, 0.0, 1.0, 1.0]);
+    put(&mut bytes, 0x38, &[size.0 as f32, size.1 as f32]);
+    put(&mut bytes, 0xC8, &[1.0, 1.0]);
+    bytes
+}
+
+/// The sizes of the levels the range steps write for a frame of `size`, each a sixteenth of
+/// the one before, down to the first one group takes whole.
+fn range_levels(size: (u32, u32)) -> Vec<(u32, u32)> {
+    let smaller = |(w, h): (u32, u32)| {
+        (
+            w.div_ceil(RANGE_GROUP).max(1),
+            h.div_ceil(RANGE_GROUP).max(1),
+        )
+    };
+    let mut levels = vec![smaller(size)];
+    while levels.last().is_some_and(|(w, h)| *w.max(h) > RANGE_GROUP) {
+        levels.push(smaller(levels[levels.len() - 1]));
+    }
+    levels
 }
 
 /// The constants of the exposure's and the tone's programs for a frame toned by `tone`.
@@ -201,10 +235,12 @@ fn placed_constants() -> [u8; PLACED_BYTES] {
 /// The corners of a triangle that covers the frame, in the clip space.
 const CORNERS: [f32; 6] = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
 
-/// The steps as the binder fed them: the two compute programs of the meter, and the passes
-/// that expose and tone.
+/// The steps as the binder fed them: the three compute programs of the range (the first reads
+/// the lit frame, the second a level, the last a level one group takes whole), the two of the
+/// meter, and the passes that expose and tone.
 #[derive(Debug, Clone)]
 pub struct FrameToneStages {
+    pub range: [FrameComputeStages; 3],
     pub bins: FrameComputeStages,
     pub means: FrameComputeStages,
     pub exposure: FrameDrawStages,
@@ -213,6 +249,7 @@ pub struct FrameToneStages {
 
 /// The steps built for a device.
 pub struct FrameTone {
+    range: [FrameCompute; 3],
     bins: FrameCompute,
     means: FrameCompute,
     exposure: FrameDraw,
@@ -224,7 +261,13 @@ impl FrameTone {
     /// refusal among them.
     pub fn build(device: &wgpu::Device, stages: &FrameToneStages) -> Result<Self, String> {
         checked(device, &|| {
+            let [first, down, last] = &stages.range;
             Ok(Self {
+                range: [
+                    FrameCompute::build(device, first)?,
+                    FrameCompute::build(device, down)?,
+                    FrameCompute::build(device, last)?,
+                ],
                 bins: FrameCompute::build(device, &stages.bins)?,
                 means: FrameCompute::build(device, &stages.means)?,
                 exposure: FrameDraw::build(device, &stages.exposure, LIT)?,
@@ -237,6 +280,9 @@ impl FrameTone {
 /// The steps bound to a scene's lit frame, with what the frame keeps for them.
 pub(super) struct Toned {
     steps: Arc<FrameTone>,
+    /// The range's steps in turn: which of the three programs, its groups, and the groups of
+    /// threads it runs over.
+    range: Vec<(usize, StepGroups, (u32, u32))>,
     /// The groups of the bins', the means', the exposure's and the tone's step.
     groups: [StepGroups; 4],
     bins: wgpu::Buffer,
@@ -286,7 +332,6 @@ impl Toned {
             floats.into_iter().flat_map(half).collect()
         };
         let one = |bytes: &[u8]| texel(device, queue, LIT, wgpu::TextureDimension::D2, bytes);
-        let range = one(&halves([0.0, LEAST, GREATEST, 0.0]));
         let before = one(&halves([0.0; 4]));
         let means = render_target(
             device,
@@ -321,6 +366,62 @@ impl Toned {
         );
         let view = |view: &wgpu::TextureView| Some(Feed::Held(Held::View(view.clone())));
         let buffer = |buffer: &wgpu::Buffer| Some(Feed::Held(Held::Buffer(buffer.clone())));
+        let mut made = Made::clamped(device);
+        // The range: the first step takes the lit frame to a level, a step each further level,
+        // and the last the level one group takes whole to the row the meter reads the first
+        // texel of. A level is three textures: the thirds down, the thirds across, and the
+        // least, the greatest and the mean.
+        let level = |label, size| {
+            render_target(
+                device,
+                label,
+                size,
+                LIT,
+                wgpu::TextureUsages::STORAGE_BINDING,
+            )
+        };
+        let levels: Vec<((u32, u32), [wgpu::TextureView; 3])> = (range_levels(size).into_iter())
+            .map(|size| {
+                let of = |label| level(label, size);
+                let textures = [
+                    of("frame-range-down"),
+                    of("frame-range-across"),
+                    of("frame-range"),
+                ];
+                (size, textures)
+            })
+            .collect();
+        let range = level("frame-range-row", (RANGE_TEXELS, 1));
+        let mut ranged = Vec::new();
+        for step in 0..=levels.len() {
+            // What the step reads, with its size, and what it writes.
+            let read = step.checked_sub(1).map(|at| &levels[at]);
+            let written = levels.get(step);
+            let constants = match read {
+                None => meter_constants.clone(),
+                Some((size, _)) => constants("frame-range", &range_constants(*size)),
+            };
+            let kept = |frame: FrameFeed| match (frame, read, written) {
+                (FrameFeed::Kept(METER_CONSTANTS), ..) => buffer(&constants),
+                (FrameFeed::Kept(FRAME_SCALE), ..) => buffer(&unscaled),
+                (FrameFeed::Kept(METERED), None, _) => view(lit),
+                (FrameFeed::Kept(METERED), Some((_, [_, _, least])), _) => view(least),
+                (FrameFeed::Kept(RANGE_DOWN_READ), Some((_, [down, _, _])), _) => view(down),
+                (FrameFeed::Kept(RANGE_ACROSS_READ), Some((_, [_, across, _])), _) => view(across),
+                (FrameFeed::Kept(RANGE_DOWN), _, Some((_, [down, _, _]))) => view(down),
+                (FrameFeed::Kept(RANGE_ACROSS), _, Some((_, [_, across, _]))) => view(across),
+                (FrameFeed::Kept(RANGE), _, Some((_, [_, _, least]))) => view(least),
+                (FrameFeed::Kept(RANGE), _, None) => view(&range),
+                _ => None,
+            };
+            let (program, count) = match (read, written) {
+                (None, Some((size, _))) => (0, *size),
+                (Some(_), Some((size, _))) => (1, *size),
+                (_, None) => (2, (1, 1)),
+            };
+            let groups = steps.range[program].bind(device, queue, &kept, &mut made)?;
+            ranged.push((program, groups, count));
+        }
         // What the frame keeps under a name; the texel of the stops is the frame before's to
         // the step that writes this frame's, and the scale is the editor's to the tone alone.
         let kept = |frame: FrameFeed, tones: bool| match frame {
@@ -340,7 +441,6 @@ impl Toned {
             _ => None,
         };
         let (before_tone, at_tone) = (|f| kept(f, false), |f| kept(f, true));
-        let mut made = Made::clamped(device);
         let groups = [
             steps.bins.bind(device, queue, &before_tone, &mut made)?,
             steps.means.bind(device, queue, &before_tone, &mut made)?,
@@ -354,6 +454,7 @@ impl Toned {
         });
         Ok(Self {
             steps: Arc::clone(steps),
+            range: ranged,
             groups,
             bins,
             stops,
@@ -381,6 +482,9 @@ impl Toned {
     /// Meter, expose and tone the lit frame, a pass a step: how many groups were bound.
     pub(super) fn record(&self, encoder: &mut wgpu::CommandEncoder) -> u32 {
         self.covered.record(encoder);
+        for (program, groups, (across, down)) in &self.range {
+            self.steps.range[*program].dispatch(encoder, groups, [*across, *down, 1]);
+        }
         // The bins count from nought each frame; their header stays.
         encoder.clear_buffer(&self.bins, std::mem::size_of_val(&HEADER) as u64, None);
         let [bins, means, exposure, tone] = &self.groups;
@@ -391,7 +495,9 @@ impl Toned {
         (self.steps.exposure).draw(encoder, exposure, &self.stops, &self.corners);
         (self.steps.tone).draw(encoder, tone, &self.toned, &self.corners);
         // The count's one group, then the steps'.
-        1 + (self.groups.iter().map(|groups| groups.len() as u32)).sum::<u32>()
+        let range = self.range.iter().map(|(_, groups, _)| groups.len() as u32);
+        let rest = self.groups.iter().map(|groups| groups.len() as u32);
+        1 + range.sum::<u32>() + rest.sum::<u32>()
     }
 }
 
@@ -478,10 +584,20 @@ mod tests {
     fn a_buffer_a_step_writes_is_headed_by_its_element_size() {
         assert_eq!(HEADER[0], 4);
         assert_eq!(std::mem::size_of_val(&HEADER), 16);
-        // The stated range is one a half float holds at both ends.
-        for end in [LEAST, GREATEST] {
-            let half = or_io::half::f32_to_half(end);
-            assert_eq!(or_io::half::half_to_f32(half), end);
-        }
+    }
+
+    #[test]
+    fn a_frame_s_range_is_taken_by_levels_down_to_one_a_group_takes_whole() {
+        // A sixteenth each time, rounded up, until neither side is past a group's.
+        assert_eq!(range_levels((1536, 1536)), [(96, 96), (6, 6)]);
+        assert_eq!(range_levels((256, 100)), [(16, 7)]);
+        assert_eq!(range_levels((1, 1)), [(1, 1)]);
+        assert_eq!(range_levels((4097, 16)), [(257, 1), (17, 1), (2, 1)]);
+        // A level's step takes the whole of what it reads, and keeps nothing of a frame before.
+        let bytes = range_constants((96, 6));
+        let rectangle: Vec<f32> = (0..4).map(|i| float(&bytes, 0x20 + 4 * i)).collect();
+        assert_eq!(rectangle, [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!((float(&bytes, 0x38), float(&bytes, 0x3C)), (96.0, 6.0));
+        assert_eq!((float(&bytes, 0xC8), float(&bytes, 0xCC)), (1.0, 1.0));
     }
 }

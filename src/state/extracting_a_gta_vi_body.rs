@@ -67,6 +67,26 @@ fn rows_extract_as_files_named_by_their_offset_and_a_resource_opens_again_from_i
 }
 
 #[test]
+fn a_stored_rbm_resource_under_a_metadata_name_opens_through_the_resource_reader() {
+    let (_, stored) =
+        or_io::container::rpf::extract_rpf9_body(Cursor::new(archive()), 0x1000, u64::MAX)
+            .expect("it extracts");
+    let dir = tempfile::tempdir().expect("a scratch directory");
+    let path = dir.path().join("character_kits_streamed.zmt");
+    std::fs::write(&path, stored).expect("written");
+    let mut state = AppState::new();
+    state.load_file(path);
+    settle(&mut state);
+    let opened = state
+        .active_document
+        .unwrap_or_else(|| panic!("the resource: {}", state.error_dialog_message));
+    let Some(DocPayload::Meta(meta)) = state.document(opened).map(|d| &d.payload) else {
+        panic!("the RBM reader's document");
+    };
+    assert!(meta.text.encode().windows(2).any(|w| w == b"77"));
+}
+
+#[test]
 fn an_extracted_bound_cell_and_animation_each_open_from_their_own_file_in_the_view_of_their_kind() {
     use crate::state::DocumentKind;
     use crate::ui::dock::Workspace;

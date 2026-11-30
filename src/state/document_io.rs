@@ -275,6 +275,11 @@ pub(super) fn parse_payload(
         if let Some(script) = document::gta6_script::sniffed(data) {
             return Ok(script);
         }
+        if or_io::meta::binary::classify(data).is_meta() {
+            return Ok(DocPayload::Meta(document::MetaDocument::from_bytes(
+                data.to_vec(),
+            )));
+        }
     }
     if let Some(resource) = kind.resource_type() {
         let target = rsc7_version(data)

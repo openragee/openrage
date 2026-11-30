@@ -36,9 +36,7 @@ pub fn extents_of(tree: &MetaInstance) -> Option<(Aabb, Aabb)> {
     Some((entities, streaming))
 }
 
-/// The root members that change, with their values, for `entities` and `streaming` to hold `e`
-/// of archetype `a` placed at `pose`, and whether one grew to hold the position only because the
-/// archetype's box or the stream distance is not known.
+/// The root members that change, with their values, for `entities` and `streaming` to hold `e` of archetype `a` placed at `pose`, and whether one grew to hold the position only because the archetype's box or the stream distance is not known.
 pub fn grown(
     (entities, streaming): (Aabb, Aabb),
     e: &Entity,

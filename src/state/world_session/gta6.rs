@@ -19,7 +19,7 @@ use or_world::slots::OptionKind;
 
 use super::{Picking, Reason, Standing, Unread, Waiting, WorldFeed, WorldKey, WorldSession};
 use crate::state::gta6_world::worldview::stream::pick::{restated, Found, PickError, Tinted};
-use crate::state::gta6_world::worldview::stream::LaidBody;
+use crate::state::gta6_world::worldview::stream::{Laid, LaidBody, World};
 use crate::state::gta6_world::worldview::{viewer, Viewer};
 use crate::state::rpf9_scan::{body_path, View};
 
@@ -45,8 +45,8 @@ pub struct Gta6Session {
     laid: Vec<(PathBuf, u32, u64)>,
     /// Each of those maps as its archive holds it, read once.
     bases: HashMap<u32, LaidBody>,
-    /// How many times the viewer had started its world again when the maps were last laid: a world started again holds none of them.
-    restarts: u32,
+    /// The laid maps of the world the documents were last laid over: a world started in its place, after its thread died or its index was built again, holds none of them.
+    laid_on: Option<Laid>,
 }
 
 impl Gta6Session {
@@ -67,7 +67,7 @@ impl Gta6Session {
             answer: Arc::default(),
             laid: Vec::new(),
             bases: HashMap::new(),
-            restarts: 0,
+            laid_on: None,
         }
     }
 
@@ -130,9 +130,16 @@ impl WorldSession for Gta6Session {
         viewer.poll();
         // ⚠ After the open: a viewer opened on another install is made anew, with nothing picked.
         viewer.picked = self.tinted;
-        // ⚠ A world started again draws each map as its archive has it: every document is laid afresh.
-        if viewer.world_restarts != self.restarts {
-            self.restarts = viewer.world_restarts;
+        // ⚠ Another world draws each map as its archive has it: every document is laid afresh, over the bodies its archives hold now.
+        let on = viewer.world().map(World::laid);
+        let same = match (&on, &self.laid_on) {
+            (Some(on), Some(was)) => on.is(was),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            self.laid_on = on;
+            self.bases.clear();
             self.laid.iter_mut().for_each(|laid| laid.2 = u64::MAX);
         }
     }
@@ -222,6 +229,22 @@ impl WorldSession for Gta6Session {
         self.open
     }
 
+    fn picked_takes_edits(&self) -> Result<(), String> {
+        let Some(tinted) = self.tinted else {
+            return Ok(());
+        };
+        let viewer = (self.viewer)();
+        let Some(world) = viewer.world() else {
+            return Ok(());
+        };
+        let map = (world.bodies().read(tinted.node.0)).map_err(|e| e.to_string())?;
+        match map.entities.get(tinted.node.1 as usize) {
+            None => Err(tr!("An instance of a list of props or of grass has no record of its own, so the World screen does not move it").to_string()),
+            Some(e) if e.interior => Err(tr!("What an interior draws is placed by the entity that places the interior, which the World screen does not move yet: Open in the Map screen moves it there").to_string()),
+            Some(_) => Ok(()),
+        }
+    }
+
     fn laid_documents(&self) -> Vec<(PathBuf, u64)> {
         let each = self.laid.iter();
         each.map(|(path, _, revision)| (path.clone(), *revision))
@@ -233,11 +256,14 @@ impl WorldSession for Gta6Session {
         path: &Path,
         tree: Option<(u64, &or_io::meta::MetaInstance)>,
     ) -> Result<(), String> {
-        let was = self.laid.iter().position(|(laid, ..)| laid == path);
-        let was = was.map(|at| self.laid.swap_remove(at).1);
         let no_map = || tr!("The world holds no map of this document").to_string();
         let mut viewer = (self.viewer)();
-        let world = viewer.world().ok_or_else(no_map)?;
+        // ⚠ With no world yet, as while its index is built, nothing is laid and nothing forgotten: the world that comes is laid afresh.
+        let Some(world) = viewer.world() else {
+            return Ok(());
+        };
+        let was = self.laid.iter().position(|(laid, ..)| laid == path);
+        let was = was.map(|at| self.laid.swap_remove(at).1);
         let bodies = world.bodies();
         let name = match (body_of(path), was) {
             (_, Some(name)) => name,

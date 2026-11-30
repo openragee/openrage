@@ -286,12 +286,17 @@ pub trait WorldSession {
     /// Draw what is picked through `shift` over where its body stands it, or as its body stands it for `None`.
     fn shift_picked(&mut self, _shift: Option<glam::Mat4>) {}
 
-    /// The documents whose maps the session draws as their trees place them, each with the revision of the tree drawn; none for a world whose edits no document holds.
+    /// Why what is picked takes no edit of a document, said before a document is opened for it.
+    fn picked_takes_edits(&self) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// The documents whose maps the session draws as their trees place them, each with the number its tree was drawn under; none for a world whose edits no document holds.
     fn laid_documents(&self) -> Vec<(PathBuf, u64)> {
         Vec::new()
     }
 
-    /// Draw the map of the document at `path` as `tree`, the tree of that revision its document holds, places its entities, or as the install has it for `None`, and say what is picked of it again; why the map is drawn as the install has it instead, where the tree cannot be drawn.
+    /// Draw the map of the document at `path` as `tree`, the tree its document holds under that number, places its entities, or as the install has it for `None`, and say what is picked of it again; why the map is drawn as the install has it instead, where the tree cannot be drawn.
     fn lay_document(
         &mut self,
         _path: &std::path::Path,

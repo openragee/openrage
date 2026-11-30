@@ -104,8 +104,9 @@ pub fn sources(
 }
 
 /// The heap entries a pass that reads a material's record takes for its layers' tiles, which
-/// follow the entries of the material's own numbers.
-pub const LAYER_TILE_ENTRIES: u32 = 24;
+/// follow the entries of the material's own numbers: a record numbers seven textures for each
+/// of its eight layers, so no material asks for more.
+pub const LAYER_TILE_ENTRIES: u32 = 8 * 7;
 
 /// What the renderer gives one binding of a lowered program of a model's shading pass.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -57,33 +57,36 @@ pub(super) fn add_light(mut key: image::RgbaImage, fill: image::RgbaImage) -> im
 }
 
 /// Lay into `picture`, a model on a clear frame, the shadow it casts on the ground `whole`
-/// shows under it: black, as clear as the ground is lit.
+/// shows under it: black, as opaque as the ground there is darker than the ground in the open,
+/// so that a page under the picture is darkened by the share the ground was.
 pub(crate) fn lay_shadow(picture: &mut image::RgbaImage, whole: &image::RgbaImage) {
     let light = |pixel: &image::Rgba<u8>| pixel.0[..3].iter().map(|c| u32::from(*c)).sum::<u32>();
-    // The ground in the open: the brightest of it the frame shows.
+    // The ground in the open is the middle of what the frame shows of it, and how far its
+    // brighter half lies over that is how much it varies with no shadow on it: the brightest
+    // place is no measure, since a pixel at the model's edge holds some of the model.
     let pairs = picture.pixels().zip(whole.pixels());
-    let open = (pairs.filter(|(pixel, _)| pixel.0[3] == 0))
+    let mut ground: Vec<u32> = (pairs.filter(|(pixel, _)| pixel.0[3] == 0))
         .map(|(_, ground)| light(ground))
-        .max()
-        .unwrap_or(0);
-    if open == 0 {
+        .filter(|light| *light > 0)
+        .collect();
+    ground.sort_unstable();
+    let (Some(&open), Some(&bright)) = (
+        ground.get(ground.len() / 2),
+        ground.get(ground.len() * 9 / 10),
+    ) else {
         return;
-    }
+    };
+    let varies = (bright - open) as f32 / open as f32;
     for (pixel, ground) in picture.pixels_mut().zip(whole.pixels()) {
         // Where no ground is laid the frame is clear and stays so, and the ground in the open
         // is no shadow: a faint one over all of it would be a square in the picture.
         let dark = 1.0 - light(ground) as f32 / open as f32;
-        let dark = ((dark - SHADOW_FROM) / (1.0 - SHADOW_FROM)).clamp(0.0, 1.0);
+        let dark = ((dark - varies) / (1.0 - varies).max(1e-3)).clamp(0.0, 1.0);
         if pixel.0[3] == 0 && light(ground) > 0 && dark > 0.0 {
-            *pixel = image::Rgba([0, 0, 0, (SHADOW * 255.0 * dark).round() as u8]);
+            *pixel = image::Rgba([0, 0, 0, (255.0 * dark).round() as u8]);
         }
     }
 }
-
-/// How dark the shadow a photographed model casts is where the ground is wholly in it.
-const SHADOW: f32 = 0.85;
-/// How much darker than the open ground a place is before it counts as shadow.
-const SHADOW_FROM: f32 = 0.06;
 
 impl RenderBridge {
     pub fn thumbnail(
@@ -442,14 +445,17 @@ mod tests {
     #[test]
     fn a_shadow_is_laid_where_the_ground_is_darker_than_in_the_open_and_nowhere_else() {
         use image::Rgba;
-        // A model, the ground in the open, the ground in shadow, and a place with no ground.
-        let whole = image::RgbaImage::from_fn(4, 1, |x, _| {
+        // A model, the ground in the open twice, the ground in shadow, a place with no ground,
+        // and a place at the model's edge that holds some of the model's light.
+        let whole = image::RgbaImage::from_fn(6, 1, |x, _| {
             Rgba(
                 [
                     [90, 90, 90, 255],
                     [200, 200, 200, 255],
                     [50, 50, 50, 255],
                     [0, 0, 0, 0],
+                    [200, 200, 200, 255],
+                    [255, 255, 255, 255],
                 ][x as usize],
             )
         });
@@ -470,7 +476,15 @@ mod tests {
         );
         let shadow = picture.get_pixel(2, 0).0;
         assert_eq!(shadow[..3], [0, 0, 0]);
-        assert!(shadow[3] > 128, "{shadow:?}");
+        assert_eq!(
+            shadow[3], 191,
+            "as dark as the ground is: a quarter of the open's light"
+        );
+        assert_eq!(
+            picture.get_pixel(4, 0).0[3],
+            0,
+            "the open ground beside a bright edge"
+        );
         assert_eq!(picture.get_pixel(3, 0).0[3], 0, "no ground, no shadow");
     }
 

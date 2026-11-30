@@ -41,7 +41,7 @@ const STAGE_BINDINGS: u32 = 64;
 /// A developer's aids for reading what a translated pass does, from the environment variable
 /// `OPENRAGE_GTA6_SHADED`: words separated by commas. `target=N` shows a target raw in place
 /// of the lit frame (1 the colour, 2 the packed normal, 3 the normal, 4 the specular terms, 5
-/// the ambient ones, 6 the fourth channels); `pixel=FILE` and `mesh=FILE` draw with a stage
+/// the ambient ones, 6 the fourth channels, 7 the coat); `pixel=FILE` and `mesh=FILE` draw with a stage
 /// of WGSL of one's own in place of the translated one, such as one `rpf scan-shading --wgsl`
 /// wrote, edited to store a value, and `over=FILE` the same for a forward pass's pixel stage
 /// only; `record=FILE` draws with the bytes of FILE as the record a
@@ -141,6 +141,9 @@ pub fn device_needs(
         limits.max_samplers_per_shader_stage,
         has.max_samplers_per_shader_stage,
     );
+    // The coat a clear-coated surface is lit by is a fifth target, past what a device counts unasked.
+    limits.max_color_attachment_bytes_per_sample = (limits.max_color_attachment_bytes_per_sample)
+        .max(has.max_color_attachment_bytes_per_sample.min(COATED_BYTES));
     // Only a program that picks a texture at a place it computes binds an array: a device
     // without them still draws every other pass.
     if !features.contains(TEXTURE_ARRAYS) {
@@ -1019,7 +1022,7 @@ fn build(
     }
     let mut targets = match &forward {
         Some(forward) => vec![Some(forward::target(forward))],
-        None => formats_of(&fragment)?,
+        None => formats_of(&fragment, coated(device))?,
     };
     // The first target holds linear light, which eight bits band in the darks: it is kept
     // encoded, as a colour target is, and read back as the light the program wrote.
@@ -1107,13 +1110,28 @@ fn build(
     })
 }
 
-/// The targets the resolve reads: the colour, the normal, the specular terms and the ambient
-/// ones. A device counts eight bytes a sample for each, and takes 32 unasked, so the motion and
-/// whatever follows it are drawn to nothing.
+/// The targets the resolve reads of every surface: the colour, the normal, the specular terms
+/// and the ambient ones. A device counts eight bytes a sample for each, and takes 32 unasked, so
+/// the motion is drawn to nothing.
 const TARGETS: usize = 4;
 
-/// The colour formats the first [`TARGETS`] targets of `fragment` are made in, by location.
-fn formats_of(fragment: &naga::Module) -> Result<Vec<Option<wgpu::ColorTargetState>>, String> {
+/// The location of the coat a clear-coated surface exports: its roughness and its own normal.
+const COAT: usize = 5;
+
+/// The bytes a sample the first [`TARGETS`] targets and the coat's count for on a device.
+const COATED_BYTES: u32 = 8 * (TARGETS as u32 + 1);
+
+/// Whether `device` takes the coat's target beside the first [`TARGETS`].
+fn coated(device: &wgpu::Device) -> bool {
+    device.limits().max_color_attachment_bytes_per_sample >= COATED_BYTES
+}
+
+/// The colour formats the first [`TARGETS`] targets of `fragment` are made in, by location, and
+/// where `coat` the coat's at [`COAT`], which a program that exports none leaves as it is.
+fn formats_of(
+    fragment: &naga::Module,
+    coat: bool,
+) -> Result<Vec<Option<wgpu::ColorTargetState>>, String> {
     let entry = entry_of(fragment, ShaderStage::Fragment).map_err(|e| e.to_string())?;
     let target = Target {
         colour: wgpu::TextureFormat::Rgba8Unorm,
@@ -1124,7 +1142,17 @@ fn formats_of(fragment: &naga::Module) -> Result<Vec<Option<wgpu::ColorTargetSta
     };
     let (mut targets, _) =
         fragment_targets_in(fragment, entry, &target).map_err(|e| e.to_string())?;
+    let exported = targets.get(COAT).cloned().flatten();
     targets.truncate(TARGETS);
+    if coat {
+        // Every pass of a frame names the same targets, whether or not its program writes the coat.
+        targets.resize(COAT, None);
+        targets.push(Some(exported.unwrap_or(wgpu::ColorTargetState {
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            blend: None,
+            write_mask: wgpu::ColorWrites::empty(),
+        })));
+    }
     Ok(targets)
 }
 
@@ -1162,11 +1190,20 @@ fn resolve_group(
     light: &wgpu::Buffer,
     mask: &SunMask,
 ) -> Result<wgpu::BindGroup, String> {
-    let [Some(colour), Some(normal), Some(specular), Some(ambient)] = targets else {
+    let [Some(colour), Some(normal), Some(specular), Some(ambient), rest @ ..] = targets else {
         return Err(
             "the pixel programs do not write the four targets the frame is lit from".into(),
         );
     };
+    // A device with no room for the coat's target reads a texel of noughts, which is no coat.
+    let none = render_target(
+        device,
+        "meshlet-no-coat",
+        (1, 1),
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureUsages::empty(),
+    );
+    let coat = rest.get(COAT - TARGETS).and_then(Option::as_ref);
     let view = wgpu::BindingResource::TextureView;
     Ok(device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("meshlet-resolve"),
@@ -1203,6 +1240,10 @@ fn resolve_group(
             wgpu::BindGroupEntry {
                 binding: 8,
                 resource: view(&mask.tiles),
+            },
+            wgpu::BindGroupEntry {
+                binding: 9,
+                resource: view(coat.unwrap_or(&none)),
             },
         ],
     }))
@@ -1431,6 +1472,7 @@ impl MeshletScene {
                 texture(5, unfiltered),
                 texture(7, unfiltered),
                 texture(8, wgpu::TextureSampleType::Uint),
+                texture(9, unfiltered),
                 wgpu::BindGroupLayoutEntry {
                     binding: 3,
                     visibility: wgpu::ShaderStages::FRAGMENT,

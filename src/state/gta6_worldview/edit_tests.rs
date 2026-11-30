@@ -9,6 +9,7 @@ use glam::Vec3;
 use or_io::gta6::map::stream::StreamPropList;
 use or_io::gta6::map::{Aabb, Entity, MapBody, MapData};
 use or_io::meta::{MetaInstance, Value};
+use or_world::gizmo::Mode;
 use or_world_gta6::edit::{name, ENTITIES, POSITION, ROTATION, SCALE_XY, SCALE_Z};
 use or_world_gta6::index::MapRow;
 
@@ -19,9 +20,13 @@ use super::Viewer;
 use crate::state::document::MetaDocument;
 use crate::state::prefs::Game;
 use crate::state::rpf9_scan::{body_path, View};
+use crate::state::workbench::TypedPose;
 use crate::state::world_session::gta6::Gta6Session;
 use crate::state::world_session::{ray_through, Picking, WorldKey};
 use crate::state::{AppState, DocPayload};
+use crate::ui::commands::{self, Action};
+use crate::ui::dock::Workspace;
+use crate::ui::panels::registry::ids;
 
 /// Where the one lamp of the map's list of props stands, left of the tree.
 const LIST_AT: [f32; 3] = [-6.0, 20.0, 0.0];
@@ -370,6 +375,22 @@ fn what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_
         .contains("takes no entity of a GTA VI map out yet")));
     assert_eq!(history(&state), Some(label.clone()));
     assert_eq!(tree_position(&state, doc), Value::Vec3(up));
+    // Edit ▸ Delete, with the World view the panel last clicked, reads as refused and says the same reason.
+    (state.workspace_docks).reveal(Workspace::World, ids::WORLD_VIEW);
+    let delete = commands::of(&state, Action::Delete).expect("a command of the table");
+    let why = delete.enabled.expect_err("Delete reads as enabled");
+    assert!(
+        why.contains("takes no entity of a GTA VI map out yet"),
+        "{why}"
+    );
+    // The tools are the commands of the World view here too, as the keys a person bound them to choose them.
+    let turn = commands::of(&state, Action::WorldToolTurn).expect("a command of the table");
+    assert_eq!(turn.enabled, Ok(()));
+    commands::run_action(&mut state, &egui::Context::default(), Action::WorldToolTurn);
+    assert_eq!(state.workbench.maps.world_tool.mode, Mode::Rotate);
+    // The copy stays GTA V's: this screen adds nothing.
+    let copy = commands::of(&state, Action::WorldDuplicate).expect("a command of the table");
+    assert!(copy.enabled.is_err());
 
     // Undo, which on this screen is that document's, puts it back: in the tree, in the selection and in what is drawn.
     assert_eq!(state.undo(), Some(label));
@@ -420,6 +441,24 @@ fn what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_
             near(rows[1][0], 2.0) && near(rows[0][1], -2.0) && near(rows[2][2], 3.0)
         })
     });
+
+    // A place and a scale typed before one Enter are one step of the document that holds both: the turn, which nobody typed, stays, and one Undo takes both back.
+    state.place_world_selection(TypedPose {
+        position: Some(Vec3::from(TREE_AT)),
+        rotation: None,
+        scale: Some((1.5, 2.5)),
+    });
+    assert_eq!(tree_position(&state, doc), Value::Vec3(TREE_AT));
+    assert_eq!(tree_member(&state, doc, SCALE_XY), Value::Float(1.5));
+    assert_eq!(tree_member(&state, doc, SCALE_Z), Value::Float(2.5));
+    assert_eq!(tree_member(&state, doc, ROTATION), stored);
+    let both = format!("Moved and scaled 0x{TREE:016X}");
+    assert_eq!(history(&state), Some(both.clone()));
+    assert_eq!(state.undo(), Some(both));
+    state.world_follows_the_documents();
+    assert_eq!(tree_position(&state, doc), Value::Vec3(up));
+    assert_eq!(tree_member(&state, doc, SCALE_XY), Value::Float(2.0));
+    assert_eq!(tree_member(&state, doc, SCALE_Z), Value::Float(3.0));
 
     state.close_document(doc);
     state.answer_close(crate::state::CloseAnswer::DontSave);

@@ -318,15 +318,17 @@ An entity selected in the view is moved, turned and scaled where it is selected,
 and the manipulator the GTA V World screen has
 ([moving and deleting a thing](GTA_V_World_Viewer.md#moving-and-deleting-a-thing),
 [the manipulator](GTA_V_World_Viewer.md#the-manipulator)): the same section of the panel, the same
-handles painted over the frame, the keys **2**, **3** and **4** for Move, Turn and Scale. No
-project is asked for.
+handles painted over the frame, and the tools on the keys of their commands
+([the keys](GTA_V_World_Viewer.md#the-keys)), **2**, **3** and **4** until a person binds them
+again, read while the view holds the keyboard or the pointer is over it and no field does. Escape
+and the keys that fly are this view's own. No project is asked for.
 
 - **The edit lives in the map's document.** The body of the entity's map is opened as a document
   behind the screen, as **Open in the Map screen** opens it, or the one already open is used. A
   change is one step of that document's history, made by the placement the Map screen makes
   (`or_world_gta6::edit`): the entity's position, turn or scales alone, and the corners of the map's
-  extents that grow to hold it. **Undo** and **Redo**, on this screen, step the document last
-  changed here.
+  extents that grow to hold it. Several fields typed before one Enter are one step that holds
+  each typed part. **Undo** and **Redo**, on this screen, step the document last changed here.
 - **The world draws the document.** Once a frame the session draws each such map as its
   document's tree places its entities, in place of the body its archive holds, so an edit, an
   Undo, and a move made on the Map screen in a map this screen changed, all show at the next
@@ -340,8 +342,8 @@ project is asked for.
 
 Refused, each with its reason when it is tried:
 
-- **Delete.** The button is greyed and says why: taking an entity out renumbers the maps that
-  name its map, which the Map screen does across the archive's bodies.
+- **Delete.** The button is greyed and says why, and so does Edit ▸ Delete: taking an entity out
+  renumbers the maps that name its map, which the Map screen does across the archive's bodies.
 - **An instance of a prop or grass list**, which has no record of its own.
 - **What an interior draws**: the entity that places an interior is moved on the Map screen.
 - **A pose that is not finite**, and a tree that lacks a value the placement sets: nothing of the

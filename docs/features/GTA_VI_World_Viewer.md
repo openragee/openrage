@@ -329,9 +329,10 @@ project is asked for.
   changed here.
 - **The world draws the document.** Once a frame the session draws each such map as its
   document's tree places its entities, in place of the body its archive holds, so an edit, an
-  Undo and a move made on the Map screen all show at the next selection. Nothing is read again
-  but that map, on the streamer's own thread, and the far model does not stand in for it
-  meanwhile. A document closed gives its map back as the build has it.
+  Undo, and a move made on the Map screen in a map this screen changed, all show at the next
+  selection. Nothing is read again but that map, on the streamer's own thread, and the far
+  model does not stand in for it meanwhile. A document closed gives its map back as the build
+  has it, and a world started again, or one whose index was built again, is laid afresh.
 - **Saving.** Nothing is written until the document is saved, and never into the build: saving
   it into a copy of its archive writes a patched copy where the changed body fits its place, else
   a rebuilt archive, which the game refuses ([GTA_VI_Builds.md](GTA_VI_Builds.md#a-patched-copy));
@@ -348,8 +349,10 @@ Refused, each with its reason when it is tried:
 
 ⚠ A drag of a handle moves the handles alone: the entity is drawn at its new place when the
 drag is let go. ⚠ The handles stand at an instance of a list too, and at what an interior draws:
-the refusal comes when the change is tried, after the map's document was opened. ⚠ A map whose document gained or lost an entity on the Map screen is drawn as
-the build has it, and a toast says so. ⚠ The archetype's box is known only where a map types
+the refusal comes when the change is tried, before any document is opened for it. ⚠ A map whose document gained or lost an entity on the Map screen is drawn as
+the build has it, and a toast says so. ⚠ A map changed on the Map screen alone, never from this
+screen, is drawn as the build has it, and so is an entity given another archetype there: the
+world takes the position, turn and scales of the tree and nothing else. ⚠ The archetype's box is known only where a map types
 body that states it is open or was found by the Map screen's search; elsewhere the extents grow
 to hold the position alone, and a warning says so.
 

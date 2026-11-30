@@ -2757,7 +2757,11 @@ and opens the next.
   reads a loaded map again on the streamer's thread and swaps its nodes in the same turn, so
   the far model never stands in. `Gta6Session::lay_document` makes that map from the body the
   archive holds, read once, with `edit::over` of the document's tree, and says what is picked
-  again (`stream::pick::restated`). ⚠ A laid map keeps its archive's sections for its
+  again (`stream::pick::restated`). The session lays every document again over a world started
+in the place of the one it laid them over, which `Laid::is` tells apart, and lays nothing
+while there is none; a document is named beside its revision, which counts from nought in
+each. `picked_takes_edits` of the seam refuses an instance of a list and what an interior
+draws before a document is opened for it. ⚠ A laid map keeps its archive's sections for its
   interiors, so an interior's entity is refused. ⚠ A tree that gained or lost an entity is not
   drawn. ⚠ Taking an entity out stays `or-cli`'s map entity edit over sections, which the Map
   screen runs as a job: its tests stand on that crate's verbs, so it did not move into the
@@ -2765,7 +2769,8 @@ and opens the next.
   for this session. Held by
   `a_placement_stands_the_entity_grows_the_extents_and_its_undo_gives_the_tree_back`,
   `a_placement_refused_changes_nothing_of_the_tree`,
-  `a_map_an_edit_holds_is_drawn_and_named_as_the_edit_stands_it_and_as_its_archive_has_it_once_let_go`
+  `a_map_an_edit_holds_is_drawn_and_named_as_the_edit_stands_it_and_as_its_archive_has_it_once_let_go`,
+  `a_map_laid_again_while_a_reader_held_its_body_is_taken_in_as_it_is_laid_now`
   and
   `what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_and_put_back_by_undo`.
 - **GTA VI's pick.** GTA VI's world has no title behind the contract, so its session states

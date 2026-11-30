@@ -566,3 +566,39 @@ fn a_map_an_edit_holds_is_drawn_and_named_as_the_edit_stands_it_and_as_its_archi
     streamer.laid.put(MAP, None);
     assert_eq!(bodies.read(MAP).expect("read"), made_up());
 }
+
+#[test]
+fn a_map_laid_again_while_a_reader_held_its_body_is_taken_in_as_it_is_laid_now() {
+    let index = index();
+    let mut streamer = Streamer::new(Arc::clone(&index));
+    let view = View::at(Vec3::ZERO, 1.0);
+    let bodies = Bodies::made_up(Arc::clone(&index), vec![made_up()]).over(streamer.laid.clone());
+    let lay = |streamer: &Streamer, map: StreamMap| {
+        let sections = None;
+        streamer.laid.put(MAP, Some(LaidBody { map, sections }));
+    };
+    // The body laid first is the one a reader reads once the first turn asked for the map.
+    lay(&streamer, made_up());
+    streamer.stream(&view);
+    // ⚠ Time for the reader to have read it: read later, it reads the second body, and the test holds whatever takes it in.
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let up = [0.0, 20.0, 10.0];
+    let mut moved = made_up();
+    moved.entities[0].position = up;
+    lay(&streamer, moved);
+    assert!(
+        !streamer.relay(MAP),
+        "not loaded yet, nothing drawn changed"
+    );
+    let limit = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !streamer.loaded.contains_key(&MAP) {
+        assert!(std::time::Instant::now() < limit, "the map was not read");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        streamer.stream(&view);
+    }
+    let selected = streamer.select(&view, &|_| Some(true));
+    let shapes = shapes(&selected);
+    let met = pick(&ray(up), &selected, &shapes, &|_| true, &bodies, &none).expect("named");
+    let found = met.expect("the tree stands where the body laid last has it");
+    assert_eq!(found.picked.position, Vec3::from(up));
+}

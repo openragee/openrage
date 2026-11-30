@@ -6,8 +6,9 @@
 //! document is opened behind the screen where it is not open yet. Nothing is written until that document is saved, and never
 //! into the build.
 //!
-//! ⚠ **The world follows the documents by their revision**, once a frame: an edit, an Undo, a Redo or a move made on the Map
-//! screen is drawn by the next selection, and a document closed gives its map back as the build has it.
+//! ⚠ **The world follows the documents by their revision**, once a frame: of a map this screen changed, an edit, an Undo, a
+//! Redo or a move made on the Map screen is drawn by the next selection, and a document closed gives its map back as the build
+//! has it. A map the Map screen alone changed is not followed.
 
 use std::fs::File;
 use std::path::Path;
@@ -78,6 +79,8 @@ impl AppState {
         else {
             return Ok(());
         };
+        // ⚠ Before its map's document is opened: a thing refused leaves no tab behind.
+        session.picked_takes_edits()?;
         let doc = match self.meta_document_at(&path) {
             Some(doc) => doc,
             None => self.open_world_map(&path)?,
@@ -199,13 +202,19 @@ impl AppState {
             let was_laid = laid.iter().any(|(drawn, _)| *drawn == path);
             // ⚠ The tree is borrowed from the documents and the session from the world: each through its own field.
             let meta = self.documents.iter().find_map(|d| match &d.payload {
-                DocPayload::Meta(meta) if d.path.as_deref() == Some(path.as_path()) => Some(meta),
+                DocPayload::Meta(meta) if d.path.as_deref() == Some(path.as_path()) => {
+                    Some((d.id, meta))
+                }
                 _ => None,
             });
             // A document never edited holds the body as the build has it.
+            // ⚠ A revision counts from nought in each document: one closed and opened again reaches the revision drawn with another tree, so the document is named beside it.
             let tree = meta
-                .and_then(|meta| Some((meta.revision(), &meta.parsed.as_ref()?.instance)))
-                .filter(|(revision, _)| *revision != 0);
+                .filter(|(_, meta)| meta.revision() != 0)
+                .and_then(|(id, meta)| {
+                    let named = meta.revision().wrapping_add(id << 32);
+                    Some((named, &meta.parsed.as_ref()?.instance))
+                });
             // Drawn as its tree stands, or never drawn from a tree and holding none now: nothing to say.
             let stands = tree.is_some_and(|(revision, _)| was_laid && revision == drawn);
             if stands || (tree.is_none() && !was_laid) {

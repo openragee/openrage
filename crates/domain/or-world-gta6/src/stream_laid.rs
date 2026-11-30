@@ -29,6 +29,11 @@ impl Laid {
         held.get(&name).cloned()
     }
 
+    /// Whether `other` is this very set of maps: the one of the same world.
+    pub fn is(&self, other: &Laid) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
     /// Hold `body` for the map named `name`, or nothing for `None`.
     pub(super) fn put(&self, name: u32, body: Option<LaidBody>) {
         let mut held = self.0.lock().unwrap_or_else(|p| p.into_inner());

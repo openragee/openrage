@@ -166,6 +166,11 @@ impl World {
         self.bodies.clone()
     }
 
+    /// The maps laid over this world: another world, started in its place, holds none of them.
+    pub fn laid(&self) -> Laid {
+        self.laid.clone()
+    }
+
     /// Draw the map `body` holds in place of the one its archive holds under that name, and name what a click meets of it by it.
     pub fn lay(&self, body: LaidBody) {
         let name = body.map.name;

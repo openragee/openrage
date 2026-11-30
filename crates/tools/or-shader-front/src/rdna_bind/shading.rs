@@ -965,7 +965,9 @@ fn refused(
                     })
                     .or_else(|| {
                         lighting
-                            .then(|| super::lighting::picked(resource))
+                            .then(|| {
+                                super::lighting::picked(resource, kind, &native.records, table)
+                            })
                             .flatten()
                     });
                 picked_feed(found, unguarded()).err()
@@ -1094,7 +1096,9 @@ fn fed(
                     })
                     .or_else(|| {
                         lighting
-                            .then(|| super::lighting::picked(resource))
+                            .then(|| {
+                                super::lighting::picked(resource, kind, &native.records, table)
+                            })
                             .flatten()
                     });
                 picked_feed(found, unguarded())?
@@ -1195,6 +1199,13 @@ fn fed(
             Some(forward) => super::forward::at_rest(forward, feed)?,
             None if lighting => super::lighting::at_rest(feed)?,
             None => feed,
+        };
+        let feed = match (feed, &resource.kind) {
+            (
+                Feed::Frame(super::forward_frame::Frame::Kept(hash)),
+                ResourceKind::Texture { compared: true, .. },
+            ) => Feed::Frame(super::forward_frame::Frame::Compared(hash)),
+            (feed, _) => feed,
         };
         if let Feed::Heap { .. } = feed {
             let (array, row) = image_shape(&module, resource.group, resource.binding);

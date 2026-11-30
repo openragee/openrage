@@ -48,6 +48,9 @@ pub enum Frame {
     /// its lighting, by the hash of its name: what one pass writes and another reads, or what
     /// the renderer states of the frame it shows.
     Kept(u32),
+    /// A texture the frame keeps under that name, where a comparison sampler reads it: the
+    /// depths themselves, which a plain sampler's binding of the same name cannot be.
+    Compared(u32),
 }
 
 /// The directional light's record.
@@ -105,7 +108,7 @@ impl Frame {
             Self::AroundGloss => 0x28F6_C2DF,
             Self::AroundGlossUnder => 0xFC3B_DE55,
             Self::NoLights => 0xB95E_05A2,
-            Self::Kept(hash) => hash,
+            Self::Kept(hash) | Self::Compared(hash) => hash,
         }
     }
 }

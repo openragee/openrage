@@ -49,6 +49,8 @@ pub enum FrameFeed {
     /// lighting, by the hash of the name the game's programs know it by
     /// ([`super::frame_steps`]).
     Kept(u32),
+    /// A texture the frame keeps under that name, as a comparison sampler reads it.
+    Compared(u32),
 }
 
 /// The view's lighting record, 2,044 bytes, as a lit forward program reads it, with one probe

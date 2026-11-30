@@ -7,11 +7,12 @@ use std::collections::BTreeSet;
 
 use or_io::gta5::shaders::sgd5::Sgd5Table;
 
-use super::forward::{floats_at, CascadeRecord, EntityRecord};
+use super::forward::{floats_at, EntityRecord};
 use super::forward_frame::Frame;
 use super::shading::{Fed, Feed, Unfed};
-use super::{join, numbered, place, Join, Native};
-use crate::rdna::{Loc, Lowered, Options, Resource, ResourceKind};
+use super::{join, numbered, place, Join, Native, Place, Record};
+use crate::dxil::ShaderKind;
+use crate::rdna::{IndexSource, Loc, Lowered, Options, Resource, ResourceKind};
 use crate::rdna_cache::Cached;
 
 /// A target written whole, the two channels of the second target, and the first export target
@@ -38,6 +39,21 @@ pub const LIGHTS: u32 = 0xBC56_297B;
 /// the eye's place of it, and the occlusion's program the view's axes and its two scales.
 pub const VIEW: u32 = 0x0748_7391;
 const FRAME_RECORD_BYTES: usize = 2048;
+/// The frame record's word that lets every pixel take the nearest cascade of the sun's shadow:
+/// at one, the program that resolves the shadow reads no bit a pixel of the buffer that would
+/// say which may.
+const EVERY_PIXEL_NEAREST: (usize, f32) = (0x52C, 1.0);
+
+/// The frame record: every flag clear and no count, and every pixel let into the nearest
+/// cascade. The size it holds the water mask's place to is nought too, which leaves the place
+/// as it is.
+fn frame_record() -> Vec<u8> {
+    floats_at(
+        FRAME_RECORD_BYTES,
+        EVERY_PIXEL_NEAREST.0,
+        &[EVERY_PIXEL_NEAREST.1],
+    )
+}
 
 /// The textures a lighting program loads integers of: the lights by cell, the stencil plane and
 /// the water's mask. A texel loaded as floats loses a word that is no number, as the cell that
@@ -61,9 +77,6 @@ enum Rest {
 /// stated bytes of another binding keep the program from reading. A loop may count to a number
 /// of theirs.
 pub(super) const AT_REST: &[u32] = &[
-    // A word a tile of the mask: with bit 14 at nought no pixel's share is rebuilt from the
-    // pixels about it. No writer of the editor's sets a bit of its own tile words either.
-    0x5414_EF43,
     // The stencil plane: no interior, class nought.
     0xAAB0_CCB1,
     // The clouds' density map: a depth of nought through them, the share carried by the view's
@@ -104,9 +117,8 @@ pub(super) const AT_REST: &[u32] = &[
     0x9280_A9BF,
     // The draws' records, of which record nought is picked.
     0xE9DA_8713,
-    // Skin's blue noise and its tables of materials and profiles: profile nought, one lobe and
-    // no subsurface flag, with which the program adds nothing of them.
-    0x12A7_C75B,
+    // Skin's tables of materials and profiles: profile nought, one lobe and no subsurface flag,
+    // with which the program adds nothing of them.
     0x124C_2194,
     0x3B31_6B01,
     0x8311_FF80,
@@ -119,6 +131,26 @@ pub(super) const AT_REST: &[u32] = &[
     // The curve a frame metered by a key luminance is compensated by, which the exposure's
     // program samples only where its constants state no fixed compensation: they state one.
     0x723A_07E6,
+    // What the program that resolves the sun's shadow reads beside the map. The bucket of tiles
+    // a dispatch resolves and where each bucket's tiles begin: the first bucket, from the first
+    // tile.
+    0x00AF_7035,
+    0x5D60_8F34,
+    // A basis and three textures read only of a surface whose kind states one: kind nought
+    // states none.
+    0xB2D1_C3BC,
+    0x64CD_CF0B,
+    0xC596_7399,
+    // A bit a pixel that lets the nearest cascade be taken, read unless the frame record lets
+    // every pixel, and a texture read only where the march's block says so: neither is read.
+    0x668C_BC76,
+    0x8144_66D0,
+    // The colour translucent casters leave, sampled only where their own map holds something
+    // before the pixel: that map is white, the farthest.
+    0xE108_D4E3,
+    // The shadow at half the frame's size, read only for a tile whose word asks for it.
+    0x0165_AF8A,
+    0x42B2_34AF,
 ];
 
 /// What the frame keeps for the programs that meter it, by the names they bind: the lit frame
@@ -163,7 +195,29 @@ pub const DEPTH_COPY: u32 = 0xCD7F_345E;
 pub const CONES_WRITTEN: u32 = 0x5AF0_39AA;
 pub const CONES: u32 = 0x90E2_5369;
 pub const CONES_TILES: u32 = 0x2CAA_5D1F;
-const KEPT: [u32; 27] = [
+/// And for the program that resolves the sun's shadow into the mask the lighting reads: the
+/// cascades' constants, the block that states the view and the march through the screen, the
+/// tiles it resolves (read under another name by the lighting, which rebuilds a pixel's share
+/// where a tile's word asks), the map, the noise it turns its taps by, and the two textures it
+/// writes: the root of the share of the light that arrives, and the colour translucent casters
+/// leave.
+pub const CASCADES: u32 = 0xA6D7_79F9;
+pub const SHADOW_VIEW: u32 = 0x37F2_F968;
+pub const SHADOW_TILES: u32 = 0x7BBD_A276;
+pub const SUN_TILES: u32 = 0x5414_EF43;
+pub const SHADOW_MAP: u32 = 0x7826_2FB4;
+pub const SHADOW_NOISE: u32 = 0x12A7_C75B;
+pub const SUN_ROOTS: u32 = 0xD21D_C24E;
+pub const SUN_TINT: u32 = 0x9982_2A87;
+const KEPT: [u32; 35] = [
+    CASCADES,
+    SHADOW_VIEW,
+    SHADOW_TILES,
+    SUN_TILES,
+    SHADOW_MAP,
+    SHADOW_NOISE,
+    SUN_ROOTS,
+    SUN_TINT,
     LIGHTS,
     VIEW,
     CONES_CONSTANTS,
@@ -228,28 +282,58 @@ fn rest_of(hash: u32) -> Option<Rest> {
         // The ambient cube's scalar that multiplies the directional light.
         0xBD93_BF83 => Some(Bytes(floats_at(32 * 12, 0x54, &[1.0]))),
         OUTPUT => Some(Bytes(vec![0; OUTPUT_BYTES])),
-        // The frame record: every flag clear and no count. The size it holds the water mask's
-        // place to is nought too, which leaves the place as it is.
-        0x6E87_25E4 => Some(Bytes(vec![0; FRAME_RECORD_BYTES])),
+        0x6E87_25E4 => Some(Bytes(frame_record())),
         0x314B_8C17 => frame(Frame::ViewRecord),
-        0xA6D7_79F9 => Some(Bytes(CascadeRecord::AT_REST.bytes())),
+        // The map of the translucent casters: white, with nothing before any pixel.
+        0x7FF6_261C => Some(White),
         0x598E_AD6B => Some(Bytes(EntityRecord::AT_REST.bytes())),
         _ => super::forward_frame::frame_of(hash).map(Rest::Frame),
     }
 }
 
-/// The user register a lighting program holds the heap in.
-const HEAP: u8 = 14;
+/// The user registers a pass of the frame holds the heap in: a lighting program's, and a compute
+/// program's.
+const HEAPS: [u8; 2] = [14, 6];
+/// The dword of the lights' buffer that numbers the heap entry the shadow's march through the
+/// screen samples.
+const MARCHED: u32 = 0x218;
 
-/// What fills `resource`, which a lighting stage picks by a number it computes: the lights' own
-/// textures, arrays of the heap picked by a light's number. Bound as the heap is with no
-/// material's numbers, each lowers to its first entry, a blank texel, which no light reads
-/// while no cell holds one.
-pub(super) fn picked(resource: &Resource) -> Option<Feed> {
+/// What fills `resource`, which a stage of the frame's own picks by a number it computes: the
+/// lights' own textures, arrays of the heap picked by a light's number, and the texture the
+/// shadow's march through the screen samples. Bound as the heap is with no material's numbers,
+/// each lowers to its first entry, a blank texel, which no light reads while no cell holds one
+/// and which the march adds nothing by while its opacities are nought.
+pub(super) fn picked(
+    resource: &Resource,
+    kind: ShaderKind,
+    records: &[Record],
+    table: &Sgd5Table,
+) -> Option<Feed> {
     let at = resource.at.as_ref()?;
-    match (&resource.kind, resource.count) {
-        (ResourceKind::Texture { dim, .. }, Some(_)) if at.root == HEAP && at.path.is_empty() => {
-            Some(Feed::Heap { dim: *dim })
+    if !HEAPS.contains(&at.root) || !at.path.is_empty() {
+        return None;
+    }
+    match (&resource.kind, resource.count, &at.index) {
+        (ResourceKind::Texture { dim, .. }, Some(_), _) => Some(Feed::Heap { dim: *dim }),
+        // One entry, by the number the lights' buffer states for the march.
+        (ResourceKind::Texture { .. }, None, Some(index)) => {
+            let IndexSource::Data {
+                buffer,
+                offset: MARCHED,
+                plus: None,
+            } = &index.source
+            else {
+                return None;
+            };
+            let place = Place::Table {
+                root: buffer.root,
+                offset: buffer.offset,
+            };
+            let lights = matches!(
+                join(numbered(place, kind), records, table),
+                Join::Named { named, .. } if named.name_hash == LIGHTS
+            );
+            (lights && buffer.path.is_empty() && buffer.index.is_none()).then_some(Feed::Zero(None))
         }
         _ => None,
     }
@@ -480,7 +564,7 @@ mod tests {
         let feeds: Vec<Feed> = stage.feeds.into_iter().map(|fed| fed.feed).collect();
         assert_eq!(feeds[0], Feed::Frame(Frame::ViewLighting));
         assert_eq!(feeds[1], Feed::Frame(Frame::Kept(LIGHTS)));
-        assert_eq!(feeds[2], Feed::Stated(vec![0; FRAME_RECORD_BYTES]));
+        assert_eq!(feeds[2], Feed::Stated(frame_record()));
         assert_eq!(feeds[3], Feed::Frame(Frame::DirectionalLight));
         // One channel fewer of the second target is no lighting pass, and no pass the frame knows.
         let (other, table) = exporting(&[(9, 0), (0, 15), (1, 1)], &names);
@@ -632,6 +716,67 @@ mod tests {
         assert_eq!(rest_of(OUTPUT), Some(Rest::Bytes(vec![0; OUTPUT_BYTES])));
     }
 
+    #[test]
+    fn the_shadow_s_resolve_is_fed_what_the_frame_keeps_and_its_march_a_blank_texture() {
+        use crate::rdna::{Index, Loc};
+        let kept = [
+            CASCADES,
+            SHADOW_VIEW,
+            SHADOW_TILES,
+            SUN_TILES,
+            SHADOW_MAP,
+            SHADOW_NOISE,
+            SUN_ROOTS,
+            SUN_TINT,
+        ];
+        for name in kept {
+            assert_eq!(rest_of(name), Some(Rest::Frame(Frame::Kept(name))));
+        }
+        // No translucent caster stands before any pixel, and the first bucket's tiles are resolved.
+        assert_eq!(rest_of(0x7FF6_261C), Some(Rest::White));
+        for rest in [0x00AF_7035, 0x5D60_8F34, 0xE108_D4E3] {
+            assert_eq!(rest_of(rest), Some(Rest::Noughts));
+        }
+        // The march's texture: one entry of the heap, by the number the lights' buffer states.
+        let (native, table, _) = computing([LIGHTS, BINS, MEANS]);
+        let marched = |root: u8, offset: u32, buffer: u32| Resource {
+            kind: ResourceKind::Texture {
+                dim: 1,
+                compared: false,
+            },
+            at: Some(Loc {
+                root,
+                path: Vec::new(),
+                offset: 0,
+                index: Some(Index {
+                    source: IndexSource::Data {
+                        buffer: Box::new(Loc {
+                            root: 5,
+                            path: Vec::new(),
+                            offset: buffer,
+                            index: None,
+                        }),
+                        offset,
+                        plus: None,
+                    },
+                    shift: 5,
+                }),
+            }),
+            words: None,
+            group: 0,
+            binding: 9,
+            count: None,
+            written: false,
+        };
+        let fed =
+            |resource: Resource| picked(&resource, ShaderKind::Compute, &native.records, &table);
+        assert_eq!(fed(marched(6, MARCHED, 0)), Some(Feed::Zero(None)));
+        // No other table than the heap, no other dword, no other buffer than the lights'.
+        assert_eq!(fed(marched(7, MARCHED, 0)), None);
+        assert_eq!(fed(marched(6, MARCHED + 4, 0)), None);
+        assert_eq!(fed(marched(6, MARCHED, 0x20)), None);
+    }
+
     /// Every name the standard material's lighting program binds.
     const NAMES: [u32; 51] = [
         0x0048_742C,
@@ -710,7 +855,7 @@ mod tests {
             rest_of(0xFC3B_DE55),
             Some(Rest::Frame(Frame::AroundGlossUnder))
         );
-        for skin in [0x12A7_C75B, 0x124C_2194, 0x3B31_6B01, 0x8311_FF80] {
+        for skin in [0x124C_2194, 0x3B31_6B01, 0x8311_FF80] {
             assert_eq!(rest_of(skin), Some(Rest::Noughts));
         }
         for skin in [0x7216_1051, 0x880B_9F1C, 0xCE94_CDE4] {
@@ -746,7 +891,7 @@ mod tests {
             at_rest(crate::rdna_bind::trees::view_at_rest()),
             Ok(Feed::Frame(Frame::ViewLighting))
         );
-        assert_eq!(frame(0x5414_EF43), Ok(Feed::Zero(Some(0x5414_EF43))));
+        assert_eq!(frame(SUN_TILES), Ok(Feed::Frame(Frame::Kept(SUN_TILES))));
         assert!(INTEGERS.iter().all(|name| NAMES.contains(name)));
         assert!(AT_REST
             .iter()

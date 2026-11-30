@@ -409,6 +409,7 @@ pub(super) fn frame_feed(frame: or_cli::Gta6Frame) -> FrameFeed {
         Frame::AroundGlossUnder => FrameFeed::AroundGlossUnder,
         Frame::NoLights => FrameFeed::NoLights,
         Frame::Kept(hash) => FrameFeed::Kept(hash),
+        Frame::Compared(hash) => FrameFeed::Compared(hash),
     }
 }
 

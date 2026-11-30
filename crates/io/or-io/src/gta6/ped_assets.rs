@@ -232,8 +232,26 @@ pub fn join(
         .collect();
     sets.sort_unstable();
     sets.dedup();
-    let albedo = entry(lists, Map::Albedos, state.albedo);
     let asset = |key| further(catalogues, kit, state, key);
+    Some(textures(kit.id, state, sets.len(), &asset, lists))
+}
+
+/// The textures' keys of `state`, a state of the kit `kit` as a ped wears it
+/// ([`PedCatalogue::worn_state`]), from `lists`.
+pub fn worn_textures(kit: u32, state: &AssetState, lists: &[PedAssetList]) -> PedTextures {
+    textures(kit, state, 1, &|key| state.more_asset(key), lists)
+}
+
+/// The keys of the textures of `state` of the kit `kit`, one of `sets` sets, from `lists`;
+/// `asset` gives the word of a further asset of the state.
+fn textures(
+    kit: u32,
+    state: &AssetState,
+    sets: usize,
+    asset: &dyn Fn(u32) -> Option<u64>,
+    lists: &[PedAssetList],
+) -> PedTextures {
+    let albedo = entry(lists, Map::Albedos, state.albedo);
     // In the order the game appends their names: albedo, normal, material, then the two
     // further assets'.
     let entries = [
@@ -253,16 +271,16 @@ pub fn join(
         named.retain(|(name, _)| *name != BLOOD_MASK);
         named.push((BLOOD_MASK, blood));
     }
-    Some(PedTextures {
-        kit: kit.id,
+    PedTextures {
+        kit,
         state: state.name,
-        sets: sets.len(),
+        sets,
         albedo: state.albedo,
         normal: state.normal,
         listed: albedo.is_some(),
         wrinkled: asset(WRINKLE_ASSET).is_some(),
         named,
-    })
+    }
 }
 
 #[cfg(test)]

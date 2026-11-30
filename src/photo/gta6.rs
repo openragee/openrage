@@ -240,12 +240,10 @@ pub(super) fn photograph(
                 .filter(|line| !line.is_empty())
                 .collect::<std::collections::HashSet<String>>(),
         ),
-        None => KITS
-            .get()
-            .map(|kits| kits.values().flatten().cloned().collect()),
+        None => None,
     };
-    let models = crate::photo_timing::time("04 gta6: models", || {
-        crate::state::gta6_models(&root, under, only.as_ref())
+    let (models, kits) = crate::photo_timing::time("04 gta6: models", || {
+        crate::state::gta6_models_and_kits(&root, under, only.as_ref(), KITS.get())
     })?;
     println!(
         "{} models under {under} in {}",
@@ -268,8 +266,8 @@ pub(super) fn photograph(
         }
         println!("the build's layered materials are read");
     }
-    if let Some(kits) = KITS.get() {
-        return photograph_kits(state, bridge, &root, models, kits, options, tally);
+    if KITS.get().is_some() {
+        return photograph_kits(state, bridge, &root, models, &kits, options, tally);
     }
     let mut settle = FIRST_SETTLE;
     for model in &models {
@@ -315,62 +313,143 @@ pub(super) fn photograph(
     Ok(())
 }
 
-/// The part models of each ped kit `--kits` gave, for the run.
-static KITS: std::sync::OnceLock<BTreeMap<String, Vec<String>>> = std::sync::OnceLock::new();
+//// The ped kits `--kits` named, for the run.
+static KITS: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
 
-/// Read and keep `file`, a JSON object of ped kits, each with its part models, for the run.
+/// Read and keep the names `file` holds, a ped kit a line, for the run.
 pub(super) fn kits_from(file: &Path) -> Result<(), String> {
-    let wrong = |e: String| format!("{}: {e}", file.display());
-    let text = std::fs::read_to_string(file).map_err(|e| wrong(e.to_string()))?;
-    let _ = KITS.set(serde_json::from_str(&text).map_err(|e| wrong(e.to_string()))?);
+    let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let names = text.lines().map(|line| line.trim().to_string());
+    let _ = KITS.set(names.filter(|line| !line.is_empty()).collect());
     Ok(())
 }
 
-/// Each kit of `kits` photographed as its parts among `models`: the first found is the document,
-/// the rest are drawn beside it where they stand, as a ped's parts all share its skeleton at bind.
+/// What the first character of the kit whose catalogue is at `kit` wears: each part's model
+/// among `models`, which are by their drawable's word, and the textures of the state it is
+/// worn in, from `lists`.
+fn kit_parts<'m>(
+    kit: &crate::state::Gta6Model,
+    models: &std::collections::HashMap<u64, &'m crate::state::Gta6Model>,
+    lists: &[or_io::gta6::ped_assets::PedAssetList],
+) -> Result<
+    Vec<(
+        &'m crate::state::Gta6Model,
+        or_io::gta6::ped_assets::PedTextures,
+    )>,
+    String,
+> {
+    use or_io::container::rpf::{read_rpf9_body, Rpf9Sections};
+    use or_io::gta6::{ped_assets, ped_catalogue};
+    let file = std::fs::File::open(&kit.archive).map_err(|e| e.to_string())?;
+    let (find, bytes) = read_rpf9_body(&file, kit.offset, 64 << 20).map_err(|e| e.to_string())?;
+    let sections = Rpf9Sections::of(&find, &bytes).ok_or("its catalogue is no resource")?;
+    let body = ped_catalogue::open(&sections.virtual_section, &sections.physical)
+        .map_err(|e| e.to_string())?;
+    let character = body
+        .characters()
+        .next()
+        .ok_or("its catalogue holds no character")?;
+    let mut parts = Vec::new();
+    for (worn, state) in body.worn(character) {
+        let state = body.worn_state(worn, state);
+        let Some(model) = models.get(&state.drawable) else {
+            if state.drawable != 0 {
+                tracing::info!(
+                    kit = %kit.name,
+                    part = format!("0x{:08X}", worn.id),
+                    drawable = format!("0x{:016X}", state.drawable),
+                    "a part's drawable is no model found"
+                );
+            }
+            continue;
+        };
+        let textures = ped_assets::worn_textures(worn.id, &state, lists);
+        tracing::info!(
+            kit = %kit.name,
+            model = %model.name,
+            part = format!("0x{:08X}", worn.id),
+            albedo = format!("0x{:016X}", textures.albedo),
+            listed = textures.listed,
+            named = textures.named.len(),
+            wrinkled = textures.wrinkled,
+            "a kit's part and the textures of its state"
+        );
+        parts.push((*model, textures));
+    }
+    Ok(parts)
+}
+
+/// Each kit of `kits`, a catalogue by its name, photographed as the parts its first character
+/// wears among `models`: the first is the document, the rest are drawn beside it where they
+/// stand, as a ped's parts all share its skeleton at bind.
 fn photograph_kits(
     state: &mut AppState,
     bridge: &mut RenderBridge,
     root: &Path,
     models: Vec<crate::state::Gta6Model>,
-    kits: &BTreeMap<String, Vec<String>>,
+    kits: &BTreeMap<String, crate::state::Gta6Model>,
     options: &Options,
     tally: &mut Tally,
 ) -> Result<(), String> {
-    let models: std::collections::HashMap<_, _> =
-        models.into_iter().map(|m| (m.name.clone(), m)).collect();
+    use crate::state::gta6_shaders::ped_assets as index;
+    use or_io::gta6::ped_assets::drawable_word;
+    let models: std::collections::HashMap<u64, _> =
+        (models.iter().map(|m| (drawable_word(&m.name), m))).collect();
     println!("{} kits", kits.len());
+    // A part's maps are the ones its state names in the build's asset lists, which a worker reads.
+    let until = Instant::now() + FIRST_SETTLE;
+    let lists = loop {
+        match index::under(root) {
+            Some(read) => break read,
+            None if Instant::now() < until => std::thread::sleep(Duration::from_millis(50)),
+            None => return Err("the build's ped asset lists were not read in time".into()),
+        }
+    };
+    println!("the build's ped asset lists are read");
     let mut settle = FIRST_SETTLE;
-    for (kit, parts) in kits {
+    for (name, kit) in kits {
         let target = options
             .out
-            .join(format!("{}.webp", kit.to_ascii_lowercase()));
+            .join(format!("{}.webp", name.to_ascii_lowercase()));
         if target.exists() {
             tally.kept += 1;
             continue;
         }
-        let mut found = parts.iter().filter_map(|part| models.get(part));
-        let Some(first) = found.next() else {
-            tally.record(kit, Err("none of its parts was found".into()));
-            continue;
+        let parts = match kit_parts(kit, &models, &lists.lists) {
+            Ok(parts) if !parts.is_empty() => parts,
+            Ok(_) => {
+                tally.record(name, Err("none of its parts was found".into()));
+                continue;
+            }
+            Err(why) => {
+                tally.record(name, Err(why));
+                continue;
+            }
         };
-        let beside = (found.filter_map(drawable_at))
+        index::dress(Some(
+            (parts.iter())
+                .map(|(model, textures)| (drawable_word(&model.name), textures.clone()))
+                .collect(),
+        ));
+        let beside = (parts[1..].iter())
+            .filter_map(|(model, _)| drawable_at(model))
             .map(|resource| crate::state::gta6_weapon_parts::Part {
                 place: glam::Mat4::IDENTITY,
                 resource,
             })
             .collect();
         crate::render::gta6_meshlets::show_beside(Some(beside));
-        let made = state.hold_gta6_model(first, root).and_then(|id| {
+        let made = state.hold_gta6_model(parts[0].0, root).and_then(|id| {
             state.active_document = Some(id);
             let drawn = draw_gta6(state, bridge, id, options.size, settle);
             settle = LATER_SETTLE;
             state.let_go(&[id]);
             drawn.and_then(|image| save(&image, &target))
         });
-        tally.record(kit, made);
+        tally.record(name, made);
     }
     crate::render::gta6_meshlets::show_beside(None);
+    index::dress(None);
     Ok(())
 }
 

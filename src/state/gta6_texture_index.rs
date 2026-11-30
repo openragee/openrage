@@ -441,9 +441,17 @@ fn unheld_material_keys(state: &AppState, doc: &Document) -> Vec<u64> {
         let name = format!("hash_{key:016X}");
         (state.documents.iter()).any(|d| super::ttpf_document::holds(Some(doc), &d.payload, &name))
     };
-    let shaders = drawables.flat_map(|drawable| &drawable.shaders);
-    let keys = shaders.flat_map(|s| s.texture_keys.iter().flatten());
-    keys.copied().filter(|key| !held(*key)).collect()
+    // The parts a run draws beside the drawable bind maps too, and so do the states a ped's
+    // parts are worn in.
+    let beside = crate::render::gta6_meshlets::beside();
+    let beside = beside.iter().flat_map(|parts| parts.iter());
+    let beside = beside.filter_map(|part| super::gta6_resource::drawable_of(&part.resource, None));
+    let shaders = drawables
+        .chain(beside)
+        .flat_map(|drawable| &drawable.shaders);
+    let keys = shaders.flat_map(|s| s.texture_keys.iter().flatten().copied());
+    let keys = keys.chain(super::gta6_shaders::ped_assets::dressed_keys());
+    keys.filter(|key| !held(*key)).collect()
 }
 
 impl AppState {

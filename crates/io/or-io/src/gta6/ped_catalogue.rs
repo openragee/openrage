@@ -165,15 +165,38 @@ impl PedCatalogue {
         }
     }
 
-    /// The drawable word of state `state` of `kit`, else of the state of that name of the kit it
-    /// takes its template from, and so on up; 0 where none states one.
-    pub fn drawable(&self, kit: &AssetKit, state: u32) -> u64 {
+    /// State `state` of `kit` as a ped wears it: each of its four words and each further asset
+    /// from the nearest of the kit, the kit it takes its template from, and so on up, whose
+    /// state of that name states it; 0 and none where none does.
+    pub fn worn_state(&self, kit: &AssetKit, state: u32) -> AssetState {
+        let mut worn = AssetState {
+            name: state,
+            drawable: 0,
+            albedo: 0,
+            normal: 0,
+            material: 0,
+            more: Vec::new(),
+        };
         let mut at = kit;
         // A chain of templates no longer than the kits there are: one that loops ends.
         for _ in 0..=self.asset_kits().count() {
-            let own = at.states.iter().find(|s| s.name == state);
-            if let Some(word) = own.map(|s| s.drawable).filter(|w| *w != 0) {
-                return word;
+            if let Some(own) = at.states.iter().find(|s| s.name == state) {
+                let words = [
+                    (&mut worn.drawable, own.drawable),
+                    (&mut worn.albedo, own.albedo),
+                    (&mut worn.normal, own.normal),
+                    (&mut worn.material, own.material),
+                ];
+                for (word, stated) in words {
+                    if *word == 0 {
+                        *word = stated;
+                    }
+                }
+                for (key, word) in &own.more {
+                    if *word != 0 && worn.more_asset(*key).is_none() {
+                        worn.more.push((*key, *word));
+                    }
+                }
             }
             match self
                 .asset_kits()
@@ -183,7 +206,13 @@ impl PedCatalogue {
                 None => break,
             }
         }
-        0
+        worn
+    }
+
+    /// The drawable word of state `state` of `kit`, its own or a template's; 0 where none
+    /// states one.
+    pub fn drawable(&self, kit: &AssetKit, state: u32) -> u64 {
+        self.worn_state(kit, state).drawable
     }
 }
 

@@ -335,7 +335,7 @@ fn held(kind: JobKind) -> Held {
             Held::By("an_export_as_write_is_listed_as_an_export_and_cancel_export_reaches_it")
         }
         JobKind::ProjectBuild => {
-            Held::By("a_build_stopped_from_the_job_list_removes_what_it_was_writing_and_says_so")
+            Held::By("a_pack_built_by_the_app_is_read_against_the_line_about_a_story_pack_for_its_edition")
         }
         JobKind::ProjectRead => {
             Held::By("reading_a_project_is_a_job_in_the_status_bar_until_its_files_are_read")

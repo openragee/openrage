@@ -165,14 +165,24 @@ fn ypt_section_effects<T: ParticleTarget>(
                 ui.add(detail_label("(empty — right-click to add)"));
                 return;
             }
+            // ⚠ Every row is drawn while a row is revealed or every row opens or closes at once.
+            let every_row =
+                revealing(state, doc_id).is_some() || pulse_state_from_ctx(ui.ctx()).is_some();
+            let mut rows = ClosedRowsOutOfView::new(ui, "ypt_effects", every_row);
             for (effect_idx, effect) in list::effect_rules(asset).enumerate() {
                 if filter_active && !effect.name.to_ascii_lowercase().contains(&filter_lc) {
+                    continue;
+                }
+                let effect_id = id_root.with(("effect", effect_idx));
+                if rows.skip(ui, effect_id, effect_idx == 0) {
                     continue;
                 }
                 ypt_draw_effect(
                     ui, state, doc_id, asset, ref_cache, effect_idx, effect, id_root, ops,
                 );
+                rows.drawn(ui);
             }
+            rows.end(ui);
         },
     );
 
@@ -472,12 +482,18 @@ fn ypt_section_emitter_rules<T: ParticleTarget>(
                 ui.add(detail_label("(empty — right-click to add)"));
                 return;
             }
+            let every_row =
+                revealing(state, doc_id).is_some() || pulse_state_from_ctx(ui.ctx()).is_some();
+            let mut rows = ClosedRowsOutOfView::new(ui, "ypt_emitter_rules", every_row);
             for (idx, rule) in list::emitter_rules(asset).enumerate() {
                 if filter_active && !rule.name.to_ascii_lowercase().contains(&filter_lc) {
                     continue;
                 }
                 let sel = ypt_emitter_lib_id(idx);
                 let row_id = id_root.with(("em_rule", idx));
+                if rows.skip(ui, row_id, false) {
+                    continue;
+                }
                 consume_scroll_to(state, doc_id, sel, ui.ctx(), row_id);
                 let selected = state.selection.is_selected(doc_id, sel);
                 let refs = ref_cache.emitter_count.get(idx).copied().unwrap_or(0);
@@ -523,7 +539,9 @@ fn ypt_section_emitter_rules<T: ParticleTarget>(
                         ops,
                     );
                 });
+                rows.drawn(ui);
             }
+            rows.end(ui);
         },
     );
     if !in_place(state, doc_id) {
@@ -574,12 +592,18 @@ fn ypt_section_particle_rules<T: ParticleTarget>(
                 ui.add(detail_label("(empty — right-click to add)"));
                 return;
             }
+            let every_row =
+                revealing(state, doc_id).is_some() || pulse_state_from_ctx(ui.ctx()).is_some();
+            let mut rows = ClosedRowsOutOfView::new(ui, "ypt_particle_rules", every_row);
             for (idx, rule) in list::particle_rules(asset).enumerate() {
                 if filter_active && !rule.name.to_ascii_lowercase().contains(&filter_lc) {
                     continue;
                 }
                 let sel = ypt_particle_lib_id(idx);
                 let row_id = id_root.with(("part_rule", idx));
+                if rows.skip(ui, row_id, false) {
+                    continue;
+                }
                 consume_scroll_to(state, doc_id, sel, ui.ctx(), row_id);
                 let selected = state.selection.is_selected(doc_id, sel);
                 let refs = ref_cache.particle_count.get(idx).copied().unwrap_or(0);
@@ -657,7 +681,9 @@ fn ypt_section_particle_rules<T: ParticleTarget>(
                         ops,
                     );
                 });
+                rows.drawn(ui);
             }
+            rows.end(ui);
         },
     );
     if !in_place(state, doc_id) {

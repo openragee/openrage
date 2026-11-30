@@ -504,6 +504,13 @@ opt-level = 3
 [profile.editor.package.or-world-gta6]
 opt-level = 3
 
+# `just dev`: the workspace's crates as `dev` builds them, on Cranelift, so an edit rebuilds as fast,
+# and every dependency on LLVM and optimised, built once.
+[profile.dev-ui]
+inherits = "dev"
+[profile.dev-ui.package."*"]
+opt-level = 3
+
 # Build-script dependencies. The build script renders
 # `assets/brand/openrage-symbol.png` into a multi-resolution `.ico` and a
 # 256x256 PNG, then embeds the icon into the Windows PE resources of the

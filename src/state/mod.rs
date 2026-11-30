@@ -458,6 +458,8 @@ mod the_world_screen_edits_a_project;
 #[cfg(test)]
 mod the_world_screen_has_a_manipulator;
 #[cfg(test)]
+mod the_world_screen_shows_layers;
+#[cfg(test)]
 mod the_world_screen_takes_its_keys_as_commands;
 pub mod toasts;
 pub mod ttpf_document;

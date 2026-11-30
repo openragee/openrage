@@ -117,6 +117,25 @@ impl BoundCollider {
             .collect()
     }
 
+    /// The shapes whose own box touches `reach`, each with the piece it is and the material that piece is made of, in the order the bound lists them.
+    pub fn pieces_reaching(&self, reach: &Aabb) -> Vec<(Part, Option<u64>, Shape)> {
+        let mut found = Vec::new();
+        self.tree.overlap(reach, |item| found.push(item));
+        found.sort_unstable();
+        // ⚠ The tree visits every shape of a leaf whose box is touched, so each shape's own box is asked.
+        let touches = |shape: &Shape| {
+            let own = shape.aabb();
+            own.min.cmple(reach.max).all() && reach.min.cmple(own.max).all()
+        };
+        let piece = |item: u32| {
+            let source = &self.sources[item as usize];
+            (source.part, source.material, self.shapes[item as usize])
+        };
+        (found.into_iter().map(piece))
+            .filter(|(_, _, shape)| touches(shape))
+            .collect()
+    }
+
     pub(crate) fn hit(&self, touch: &Touch, item: usize) -> Hit {
         let source = &self.sources[item];
         Hit {

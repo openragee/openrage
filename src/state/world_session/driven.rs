@@ -220,6 +220,7 @@ pub struct DrivenSession {
     opened: Option<Opened>,
     /// What the picked node is drawn through while a drag of it is not applied.
     shift: Option<glam::Mat4>,
+    layers: super::layers::Layers,
 }
 
 /// A number no other session of the process bears.
@@ -314,6 +315,7 @@ impl DrivenSession {
             pick_open: false,
             opened: None,
             shift: None,
+            layers: super::layers::Layers::default(),
         }
     }
 
@@ -398,8 +400,12 @@ impl WorldSession for DrivenSession {
         self.pick_open = state.pick_open;
         if self.opened.is_none() {
             self.opened.clone_from(&state.opened);
+            if let Some(opened) = &self.opened {
+                self.layers.opened(opened);
+            }
         }
         drop(state);
+        self.layers.poll(self.camera.position);
         if moved {
             self.shared.woken.notify_all();
         }
@@ -427,6 +433,10 @@ impl WorldSession for DrivenSession {
 
     fn set_camera(&mut self, camera: FlyCamera) {
         self.camera = camera;
+    }
+
+    fn layers(&mut self) -> Option<&mut super::layers::Layers> {
+        (!self.layers.kinds.is_empty()).then_some(&mut self.layers)
     }
 
     fn hour(&self) -> f32 {

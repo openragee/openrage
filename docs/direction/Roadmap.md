@@ -9818,12 +9818,29 @@ timecycle zones and far lights once the data part of R70o types them; presets; t
 the list of maps only a script requests, with a stated naming rule for two versions of one place
 ([brief](World_Editor_Plan.md#layers-of-what-the-game-hides-r70f)).
 
-**Where it stands.** Not built. The viewport draws a `.ynv`'s polygons ([R33b](#r33b-navmesh-ynv)).
-`crates/domain/or-world-gta5/src/map_data.rs` reads a box occluder, the stored box of an occlusion mesh
-and, since the data part of [R70o](#r70o-parked-vehicles-zones-lights-and-occluders), a parked
-vehicle, a timecycle zone and a far light with every member the installs state. The GTA VI World
-panel lists the script-managed groups, and no screen uses
-`crates/domain/or-world-gta5/src/state.rs` for GTA V.
+**Where it stands.** Ten layers are built on GTA V, on [R71j](#r71j-the-world-tools-built-once)'s
+registry; detail and the measured figures in
+[Crate_Reference.md](../reference/Crate_Reference.md#the-layers-of-a-gta-v-world), what a person
+sees in [GTA_V_World_Viewer.md](../features/GTA_V_World_Viewer.md#layers).
+
+*The data.* `crates/domain/or-world-gta5/src/layers.rs` answers, within a radius of a place and
+nearest first: the static collision by material, road nodes and links by kind, box occluders and
+occlude models, far lights, parked vehicles, time cycle zones, navmesh polygons and the boxes of
+the maps that stream. Only a file whose box meets the radius is opened, and what it gave is kept
+within a bound of bytes. Each layer is held on an install built by hand
+(`crates/domain/or-world-gta5/tests/the_layers_of_a_mount.rs`) and by the kit's rule
+(`a_layer_gives_what_is_within_its_radius_nearest_first_and_says_what_it_left_out`), and measured
+on both installs by `the_layers_of_a_real_install_at_three_places`.
+
+*The screen.* The Layers section switches each layer with its radius and its count at the
+camera, with three presets; the items are painted over the frame, coloured by category with a
+legend; with no layer on nothing is asked; a click on an item takes it before what stands behind
+(`src/state/the_world_screen_shows_layers.rs`). `openrage-cli world layers` asks the same.
+
+Left: the items tested against the depth of the world; scenario points, whose region no test here
+could build by hand; rooms and portals; the levels of detail; sound zones and emitters; collision
+by version; a preview of what an occluder hides; presets a person keeps; the list of maps only a
+script requests; and drawing a synthetic file's records in real frames with a GPU.
 
 **Depends on.** [R70c](#r70c-the-gta-v-world-streamed-and-drawn) and
 [R70g](#r70g-collision-as-a-query); the data part of
@@ -11045,8 +11062,8 @@ the game's frame, the registries of layers and of panel sections, a command's ca
 command table, and placement rows as a capability, GTA VI's in place of the Map screen's world store
 ([brief](Unified_World_Plan.md#the-world-tools-built-once-r71j)).
 
-**Where it stands.** Four tools are built on GTA V, and the pick and the first edit on GTA VI
-too; detail in [Crate_Reference.md](../reference/Crate_Reference.md#the-world-session) and
+**Where it stands.** Four tools and the layers (`WorldInstall::layers`,
+[R70f](#r70f-layers-of-what-the-game-hides)) are built on GTA V, pick and first edit on GTA VI; detail in [Crate_Reference.md](../reference/Crate_Reference.md#the-world-session) and
 [GTA_V_World_Viewer.md](../features/GTA_V_World_Viewer.md).
 
 *The pick and one selection.* `crates/domain/or-world/src/pick.rs` meets a ray with a selection's
@@ -11082,9 +11099,9 @@ Delete is refused with its reason, in the menu too.
 
 Left: an id pass; an outline; snapping, a drop to the ground and a nudge by key; the keys that fly
 as commands; GTA VI's delete, interiors, list instances and a drag drawn live; a selection of
-several and a batch's instance; an object of an interior; the same tools on the fake title; the
-registries of layers and panel sections and a command's capability; GTA VI's placement rows in
-place of the Map screen's store, with the two files this row deletes.
+several and a batch's instance; an object of an interior; the same tools on the fake title;
+GTA VI's layers; the registry of panel sections and a command's capability; GTA VI's placement
+rows in place of the Map screen's store, with the two files this row deletes.
 
 **Depends on.** [R71c](#r71c-one-world-session-one-frame-host-and-panels-by-capability), [R71e](#r71e-the-gta-v-world-drawn-in-the-fallback-pass) and [R71i](#r71i-one-edit-stack-for-every-title).
 

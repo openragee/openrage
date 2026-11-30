@@ -1,0 +1,39 @@
+# The layers of the GTA V World screen with its panel open: the street with the collision layer on,
+# a crossroads from height with the road nodes and links on, and a view over roofs with the
+# occluders and the far lights on. Each layer is asked, its counts printed, then shot. It judges
+# nothing: look at the shots.
+#
+#   OPENRAGE_GTA5_EDITION=<legacy or enhanced> OPENRAGE_GTA5_INSTALL=<the install's folder> \
+#       OPENRAGE_CONFIG_DIR=<a scratch folder> just shots scripts/shots/gta5_world_layers.shots OUT
+#
+# The first run over an install takes its index, which reads every archive: several minutes; the
+# first question of the roads lists every archive again.
+size 1600 900
+game ${OPENRAGE_GTA5_EDITION} ${OPENRAGE_GTA5_INSTALL}
+workspace World
+world hour 12
+
+world camera 215 -900 34 20 -4 60
+world settle 1200
+shot street_no_layer
+world layers collision
+frames 6
+shot street_collision
+
+world layers none
+world camera 228 -860 190 0 -75 60
+world settle 1200
+world layers road-nodes,road-links
+frames 6
+shot crossroads_roads
+
+world layers none
+world camera 215 -900 110 20 -18 60
+world settle 1200
+world layers occluder-boxes,occlude-models,far-lights@400
+frames 6
+shot occluders_and_far_lights
+
+world layers none
+frames 6
+shot layers_off_again

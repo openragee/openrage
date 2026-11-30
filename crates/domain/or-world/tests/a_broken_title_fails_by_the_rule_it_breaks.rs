@@ -50,6 +50,11 @@ fn breaks(fault: Fault) -> Rule {
         | Fault::OwnUnnamed
         | Fault::OwnNotReadBack
         | Fault::OwnKept => Rule::OwnMap,
+        Fault::LayerFurthestFirst
+        | Fault::LayerCutUnsaid
+        | Fault::LayerReadsAgain
+        | Fault::LayerPastRadius
+        | Fault::LayerUnstatedAnswered => Rule::Layers,
     }
 }
 

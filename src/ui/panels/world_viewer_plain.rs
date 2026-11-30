@@ -459,8 +459,12 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
             (at.x - rect.left()) / rect.width().max(1.0),
             (at.y - rect.top()) / rect.height().max(1.0),
         );
-        if let Some(ray) = ray_through(&camera, aspect, across, down) {
-            session.click(ray);
+        // An item of a layer that is shown is taken before what stands behind it.
+        let item = super::world_viewer_layers::click(session, &screen, Vec2::new(at.x, at.y));
+        match (item, ray_through(&camera, aspect, across, down)) {
+            (true, _) => session.clear_pick(),
+            (false, Some(ray)) => session.click(ray),
+            (false, None) => {}
         }
     }
     // ⚠ Never the Escape that left a clean frame or gave a drag up: that one lets nothing else go.
@@ -536,6 +540,7 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     }
     if !clean {
         super::world_viewer_gizmo::paint(&painter, state, &screen);
+        super::world_viewer_layers::paint_over(ui.ctx(), &painter, state, &screen, rect);
     }
     // ⚠ The view holds the keyboard for the keys that fly, and the window leaves the keys of Undo, Redo and Delete to whatever
     // holds it: pressed while the view holds it, they are run here.
@@ -606,6 +611,8 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     let (weathers, mut weather, undrawn) =
         (session.weathers(), session.weather(), session.undrawn());
     let picking = session.picking();
+    let layers = (session.layers()).map(|layers| super::world_viewer_layers::Shown::of(layers));
+    let mut show = None;
     let opened_with = session.key().options.clone();
     let refused = state.world_edit_refused();
     let edits = caps.has(Capability::Edits).then_some(refused.as_ref());
@@ -699,6 +706,9 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                         let added =
                             super::world_viewer_add::add(ui, adding, &listed, refused, picked, copy);
                         asked = added.or(asked.take());
+                    }
+                    if let Some(layers) = &layers {
+                        layers.selected(ui);
                     }
                 }
                 Section::Options => {
@@ -798,7 +808,12 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                 }
             }
         }
+        if let (Some(layers), Standing::Open) = (&layers, &standing) {
+            ui.separator();
+            show = layers.section(ui);
+        }
     });
+    super::world_viewer_layers::show(state, show);
     if settings {
         super::settings_window::open_settings_at(state, SettingsCategory::Games);
     }

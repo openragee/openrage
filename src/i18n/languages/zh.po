@@ -19235,3 +19235,84 @@ msgstr "内景所绘制的内容由放置该内景的实体放置，世界界面
 
 msgid "A change made here is a step of its map's document, opened behind this screen, which Undo takes back. Saving that document into a copy of its archive writes a patched copy where the changed body fits its place, else a rebuilt archive, which the game refuses because only its maker can sign the table; Save As writes the body as a file of its own. The build's own files are never written"
 msgstr "在这里所做的更改是其地图文档的一个步骤，该文档会在此界面后方打开，可用“撤销”还原。将该文档保存到其归档的副本中时，如果更改后的主体能放回原位，则写入修补副本，否则写入重建的归档；由于只有其制作者才能为表签名，游戏会拒绝重建的归档；“另存为”会将主体写成单独的文件。构建版本自身的文件绝不会被写入"
+
+msgid "Layers"
+msgstr "图层"
+
+msgid "Navmesh"
+msgstr "导航网格"
+
+msgid "Posts"
+msgstr "桩"
+
+msgid "Zones"
+msgstr "区域"
+
+msgid "Posts alone"
+msgstr "仅桩"
+
+msgid "Road nodes"
+msgstr "道路节点"
+
+msgid "Road links"
+msgstr "道路连接"
+
+msgid "Occluder boxes"
+msgstr "遮挡盒"
+
+msgid "Occlude models"
+msgstr "遮挡模型"
+
+msgid "Far lights"
+msgstr "远处灯光"
+
+msgid "Time cycle zones"
+msgstr "时间周期区域"
+
+msgid "Map boxes"
+msgstr "地图范围盒"
+
+msgid "Occlusion and lights"
+msgstr "遮挡与灯光"
+
+msgid "Within {radius} m: {count}"
+msgstr "{radius} 米内：{count}"
+
+msgid "Within {radius} m: {count} nearest drawn, {left} more left out"
+msgstr "{radius} 米内：绘制最近的 {count} 个，另有 {left} 个未绘制"
+
+msgid "Being read…"
+msgstr "正在读取…"
+
+msgid "{layer}: {category}"
+msgstr "{layer}：{category}"
+
+msgid "At {place}"
+msgstr "位于 {place}"
+
+msgid "Stated by {file}"
+msgstr "由 {file} 给出"
+
+msgid "Address: {address}"
+msgstr "地址：{address}"
+
+msgid "Layer item"
+msgstr "图层项"
+
+msgid "An item of a layer is read here and not edited"
+msgstr "图层项在此处只读，不可编辑"
+
+msgid "The radius {layer} is shown within, in metres"
+msgstr "显示 {layer} 的半径（米）"
+
+msgid "The layers did not answer: {why}"
+msgstr "图层未作答：{why}"
+
+msgid "Files of the layers that did not read: {count}"
+msgstr "未能读取的图层文件：{count}"
+
+msgid "Layers are drawn over the picture: a wall does not hide them. A click on an item selects it before what stands behind"
+msgstr "图层绘制在画面之上：墙不会遮住它们。点击某项会先于其后方的物体选中它"
+
+msgid "and {count} more categories"
+msgstr "另有 {count} 个类别"

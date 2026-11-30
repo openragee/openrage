@@ -1969,6 +1969,19 @@ rules (the selecting half, above) emptied it: both ledgers hold nothing.
   keys open it, and state no list. `fake` is the title that
   proves the core with no game, a public module no registry lists, and each `Fault` of it breaks
   one rule and no other (`each_broken_fake_breaks_the_rule_it_was_built_to_break_and_no_other`).
+- `layers` is what a world holds and a frame does not draw, asked by place
+  ([R71j](../direction/Roadmap.md#r71j-the-world-tools-built-once),
+  [the layers of a GTA V world](#the-layers-of-a-gta-v-world)). A title lists its layers in
+  `Extras::layers`, each a `LayerKind` (an id, the word a command line names it by, a label, the
+  kind of shape, the radius it is asked at and the most items an answer holds), and sets of them
+  in `Extras::presets`. `WorldInstall::layers` answers the items of the layers asked within a
+  radius of a point as a `LayersAnswer`: each a `Shape` (a point with the way it faces, a segment,
+  a turned box, a polygon, a sphere), a category and a file by their place in the answer's lists,
+  and the address `word@file#place`. `Gathered` is what every title cuts an answer with: nearest
+  first, at the layer's count, with how many were left out
+  (`an_answer_is_cut_nearest_first_and_counts_what_it_left_out`). The kit's rule of the layers
+  asks each stated layer at a place its fixture names, again, cut at one, at half the nearest
+  distance and at a radius that is none, and the fake title's posts and zones break it five ways.
 - `pick` is the pick every title's world is clicked through
   ([R71j](../direction/Roadmap.md#r71j-the-world-tools-built-once)). `pick` meets a `Ray` with the
   instances of a selection and returns the one met first: an instance whose model's triangles are
@@ -2690,6 +2703,54 @@ harder in an immediate-mode UI (`the_shell_is_flat_rather_than_deep`).
 | `gta6_shaders.rs`, `gta6_effects.rs` | the effect containers read and the programs a drawable's effects run translated on a worker, once a session, into a pack held in memory |
 | `gta6_dialogue.rs`, `gta6_text.rs`, `gta6_audio_links.rs` | dialogue lines, radio and texts indexed from the open scans; a text table edited and saved; what audio game data links to |
 | `file_index.rs`, `vfs_session.rs` | every file of the install and of each folder and archive open in Files, nested archives included, walked off the UI thread: what Go to File and the search of every archive read. Each file keeps its size, its kind and its GTA VI table's name hash, no body; a folder's index is kept under the configuration folder between runs and an archive is read again only when its size or table hash changed; a query is words of the path and `kind:`, `ext:`, `hash:`, `in:`, `size:>N` and `size:<N` |
+
+### The layers of a GTA V world
+
+`crates/domain/or-world-gta5/src/layers.rs` answers `WorldInstall::layers` for a GTA V install
+([R70f](../direction/Roadmap.md#r70f-layers-of-what-the-game-hides); what a person sees is in
+[GTA_V_World_Viewer.md](../features/GTA_V_World_Viewer.md#layers)). Its `kinds` are the ten layers
+and `presets` the three sets.
+
+- **Which file is opened.** A bound by the box its header states, through the world index, and
+  never one only an interior carries; a map by its streaming extents, for occluders and far
+  lights only where its content flags state them; a path region and a navmesh by the cell their
+  file's name gives (`cell_of_path_region`, `cell_of_navmesh`), listed once through
+  `world_index::winning_files`, which walks every archive's entries and opens none. The boxes of
+  the maps come from the index alone.
+- **What is kept.** `layers/read.rs` keeps of a file the few numbers its items are drawn by. The
+  opened world holds them under the file and its archive within `KEPT_BYTES`, 256 MiB, and sheds
+  the file asked for longest ago, never one of the question in hand
+  (`what_is_kept_is_shed_oldest_first_down_to_its_bound_and_never_of_the_question_in_hand`), so a
+  question asked again opens nothing.
+- **What holds it.** The install built by hand has an item or two of each layer by its yard
+  (`crates/domain/or-world-gta5/tests/hand_built/layers.rs`); the kit's rule of the layers runs
+  over it in `crates/domain/or-worlds/tests/gta5_passes_the_kit.rs`, and
+  `crates/domain/or-world-gta5/tests/the_layers_of_a_mount.rs` holds each layer's item to where
+  its file puts it, inside the radius and not outside.
+- **Measured** by `the_layers_of_a_real_install_at_three_places` (slow tier, 2026-11-30) at a
+  city crossroads, in open country and at the coast, each asked 2 m over its ground, on Legacy
+  and on Enhanced. Every road node given lies in the cell its region's name states (2,993 of
+  2,993 on Legacy, 2,634 of 2,634 on Enhanced) and every navmesh corner in its mesh's (26,772 of
+  26,772 on both); 176 of the 184 vehicle nodes within 100 m have ground within a metre, and the
+  other 8 stand over no static bound; of the maps within 300 m, the 46 that hold occluders and the
+  118 that state where far lights stand all state the flag the layer asks by. At the crossroads
+  on Legacy the collision within 40 m is 3,782 pieces of 9 files, the road nodes within 300 m are
+  2,354 and their links 4,744, the far lights within 1,000 m 13,185 of 81 maps, and the parked
+  vehicles within 150 m 100, for which 428 maps were opened. A second question opens no file and
+  takes under 15 ms for every layer but one of 91 ms. A first question took from under a
+  millisecond (the map boxes) to 28 s (the time cycle zones in open country, 140 maps) on the
+  first run over an install, and to 3.8 s for the same on a second run of the suite on Legacy,
+  with the files in the system's cache; the first question of the roads, which lists every
+  archive, took 19 s and then 2.9 s on Legacy, and 9 s on Enhanced. ⚠ Both runs were taken with a
+  load average above 80 from other builds on the machine. 37 navmeshes of each
+  install state no cell in their name and are not opened.
+- **The screen.** `src/state/world_session/layers.rs` holds what is shown, asks on a thread made
+  when a layer is first switched on, and keeps the last answer (`Layers`);
+  `src/ui/panels/world_viewer_layers.rs` is the section, the painting over the frame, the legend
+  and the pick in pixels (`src/state/the_world_screen_shows_layers.rs`).
+- **The verb.** `openrage-cli world layers <install> --at <x,y,z> [--radius <m>] [--layers
+  <word>,...] [--json]` answers through the registry for any title that states layers
+  (`the_layers_a_world_states_are_said_within_a_radius_as_lines_and_as_json`).
 
 ### The world session
 

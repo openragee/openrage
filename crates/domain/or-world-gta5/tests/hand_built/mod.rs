@@ -31,6 +31,8 @@ use crate::forest_fixture::{
 use crate::world_fixture::Span;
 use crate::world_fixture::{cube, hash, level_square, mesh_bound_bytes};
 
+pub mod layers;
+
 /// Where the parent of the ladder draws alone: past its children's 100 m.
 pub const FAR_EYE: Vec3 = Vec3::new(240.0, 0.0, 0.0);
 /// Where its two children draw in its place.
@@ -316,6 +318,18 @@ const RECORDS: &str = r#"<?xml version="1.0"?>
     <u16 name="numTris"/>
     <u32 name="flags"/>
   </structdef>
+  <structdef type="CCarGen">
+    <Vector3 name="position"/>
+    <float name="orientX"/>
+    <float name="orientY"/>
+    <float name="perpendicularLength"/>
+    <string name="carModel" type="atHashString"/>
+  </structdef>
+  <structdef type="CTimeCycleModifier">
+    <string name="name" type="atHashString"/>
+    <Vector3 name="minExtents"/>
+    <Vector3 name="maxExtents"/>
+  </structdef>
   <structdef type="FloatXYZ">
     <float name="x"/>
     <float name="y"/>
@@ -358,11 +372,18 @@ const RECORDS: &str = r#"<?xml version="1.0"?>
     <Vector3 name="entitiesExtentsMax"/>
     <array name="boxOccluders" type="atArray"><struct type="BoxOccluder"/></array>
     <array name="occludeModels" type="atArray"><struct type="OccludeModel"/></array>
+    <array name="carGenerators" type="atArray"><struct type="CCarGen"/></array>
+    <array name="timeCycleModifiers" type="atArray"><struct type="CTimeCycleModifier"/></array>
     <struct name="LODLightsSOA" type="CLODLight"/>
     <struct name="DistantLODLightsSOA" type="CDistantLODLight"/>
     <struct name="instancedData" type="rage__fwInstancedMapData"/>
   </structdef>
 </ParserSchema>"#;
+
+/// The parked vehicle of the map of occluders: 3 m each way along +Y and 1 m across, by the yard.
+pub const PARKED: ([f32; 3], [f32; 2], f32, &str) = ([-4995.0, 5.0, 3.5], [0.0, 3.0], 1.0, "taxi");
+/// The time cycle modifier of the map of occluders, about the yard.
+pub const ZONE: (&str, Span) = ("yard_dusk", ([-5010.0, -10.0, 0.0], [-4990.0, 10.0, 10.0]));
 
 /// One far light as a map of far lights and its parent state it between them.
 #[derive(Clone, Copy)]
@@ -400,6 +421,10 @@ pub struct Records {
     pub models: Vec<Occluding>,
     /// How many grass lists and how many prop lists it states, each with no instance.
     pub lists: (usize, usize),
+    /// Each parked vehicle: where it stands, `orientX` and `orientY`, `perpendicularLength`, and its model.
+    pub cars: Vec<([f32; 3], [f32; 2], f32, &'static str)>,
+    /// Each time cycle modifier: its name and its box.
+    pub zones: Vec<(&'static str, Span)>,
 }
 
 fn held(items: Vec<MetaInstance>) -> Value {
@@ -433,7 +458,30 @@ pub fn records_bytes(name: &str, extents: Span, records: &Records) -> Vec<u8> {
     root.set("name", named(name));
     root.set("parent", named(records.parent));
     root.set("flags", Value::UInt(0));
-    root.set("contentFlags", Value::UInt(1));
+    // What it holds, as the game's own maps state it: occluders in bit 5, far lights in bit 7 and where they stand in bit 8.
+    let content = 1
+        | u64::from(!records.boxes.is_empty() || !records.models.is_empty()) << 5
+        | u64::from(!records.lights.is_empty()) << 7
+        | u64::from(!records.stands.is_empty()) << 8;
+    root.set("contentFlags", Value::UInt(content));
+    let cars = records.cars.iter().map(|(at, orient, across, model)| {
+        let mut inst = MetaInstance::new("CCarGen");
+        inst.set("position", Value::Vec3(*at));
+        inst.set("orientX", Value::Float(f64::from(orient[0])));
+        inst.set("orientY", Value::Float(f64::from(orient[1])));
+        inst.set("perpendicularLength", Value::Float(f64::from(*across)));
+        inst.set("carModel", named(model));
+        inst
+    });
+    root.set("carGenerators", held(cars.collect()));
+    let zones = records.zones.iter().map(|(name, (min, max))| {
+        let mut inst = MetaInstance::new("CTimeCycleModifier");
+        inst.set("name", named(name));
+        inst.set("minExtents", Value::Vec3(*min));
+        inst.set("maxExtents", Value::Vec3(*max));
+        inst
+    });
+    root.set("timeCycleModifiers", held(zones.collect()));
     root.set(
         "streamingExtentsMin",
         Value::Vec3(extents.0.map(|v| v - 500.0)),
@@ -673,6 +721,8 @@ pub fn files() -> Files {
         boxes: boxes(),
         models: occlude_models(),
         lists: LISTS,
+        cars: vec![PARKED],
+        zones: vec![ZONE],
         ..Records::default()
     };
     for (name, records) in [
@@ -697,6 +747,7 @@ pub fn files() -> Files {
             relationships_bytes(&[(OWN_TXD, MID_TXD), (MID_TXD, ROOT_TXD)]),
         ),
     ]);
+    files.extend(layers::files());
     files
 }
 
@@ -750,6 +801,7 @@ pub fn fixture() -> Fixture {
         world: WorldSpec::of(LEGACY, dir.path()),
         scene: scene(),
         edit: None,
+        layers: layers::places(),
         keeps: Some(Box::new(dir)),
         executable: None,
     }

@@ -255,11 +255,64 @@ title's options, and none of GTA VI's own:
 | Streaming | instances in view and draws, models and textures on the device with their megabytes, what is waited for, and how many things placed with no model named and how many instance lists of the maps loaded are not laid out (prop lists, and a grass list that did not read) | the world is open |
 | Weather | the weather the world is looked at under, by the game's own word for it, or its number where a map names a weather no word is known for: a map placed for some weathers streams under them alone. A world opens on a clear day | the world states a weather gate |
 | Could not be read | each reason a map, a model or a texture gave nothing, with how many | something was not read |
+| Layers | a switch and a radius for each layer the world states, its count at the camera, the presets and the legend ([layers](#layers)) | the world is open and its title states a layer |
 
 A world opened with other options is another world: it has an index of its own, read from the
 install the first time. A world let go while its index is still read stops at the next archive
 and keeps no file, and a world opened on a kept file another session still reads into waits for
 that one to end, so one file is never built twice at once.
+
+## Layers
+
+A layer is a kind of thing the game's files state and a frame does not draw. A GTA V world states
+ten, each asked within a radius of the camera that its row sets:
+
+| Layer | An item is | Coloured by | Found by | Asked within |
+|---|---|---|---|---|
+| Collision | a piece of a static bound: a triangle, a sphere or a box, and the box about a capsule or a cylinder | the type of its material, the low byte of the word the bound states | the box the bound's header states | 40 m |
+| Road nodes | a node of a path region | vehicle or pedestrian, by the count the region states | the cell the region's file name states | 300 m |
+| Road links | the line from a node to the node its link names | its own node's kind | as the nodes | 300 m |
+| Occluder boxes | a box occluder, turned as its map states | one category | the maps whose content flags state occlusion | 300 m |
+| Occlude models | a triangle of an occlude model | one category | the same maps | 300 m |
+| Far lights | where a far light stands | the category its map states | the maps whose content flags state where far lights stand | 1,000 m |
+| Parked vehicles | a box at a generator's place, turned the way it heads | its model's name as a number, or any model | every map near | 150 m |
+| Time cycle zones | a modifier's box | its name as a number | every map near | 500 m |
+| Navmesh | a polygon of a navmesh | open, or disabled where no edge leads out of it or into it | the cell the mesh's file name states | 75 m |
+| Map boxes | the streaming extents of a map | what its content flags say it holds | the index alone: no file is opened | 300 m |
+
+The **Layers** section of the panel has a switch and a radius for each, the presets **Roads**,
+**Collision** and **Occlusion and lights** with **Everything** and **None**, and under each layer
+that is on what the last answer holds of it: how many items lie within the radius, and how many
+more were left out where the answer was cut. The screen asks for the nearest items of a
+layer up to a count of its own (`SCREEN_MOST`), since each is painted every frame; a smaller
+radius shows what a cut left out.
+A legend lists the categories in view with their colours and counts, so a colour is never the
+only sign of a category.
+
+The items are painted over the frame as lines, a point as a mark with a tick the way it faces.
+⚠ They are painted by the interface and by no pass of the renderer, so they are not tested
+against the depth of the world: a wall does not hide them, and the section says so. The layers
+are asked on a thread of their own once a layer is on, again when the camera has moved a quarter
+of the smallest radius shown, and with no layer on nothing is asked and nothing is painted
+(`with_no_layer_on_nothing_is_asked_and_a_layer_switched_on_is_answered_about_the_camera`).
+
+A click within a few pixels of an item of a layer that is shown selects the item before what
+stands behind it, and the ray is not asked of the world
+(`a_click_on_an_item_of_a_layer_that_is_shown_takes_the_item_and_asks_nothing_of_what_stands_behind`).
+The Selection section then says its layer and category, where it stands, the file that states it
+and its address: the layer's word, the file and the item's place in it, as
+`road-nodes@<file>#<place>`. An item is read here and not edited.
+
+`openrage-cli world layers <install> --at <x,y,z> [--radius <m>] [--layers <word>,<word>...]
+[--json]` answers the same question from the command line for any title that states layers, with
+each layer's own radius and every layer where none is given.
+
+⚠ **What a layer rests on that no file states.** A path region and a navmesh are found by the
+cell their file's name gives, and a node's place is read as quarters of a metre across and
+thirty-seconds of one in height. `the_layers_of_a_real_install_at_three_places` holds all three
+on each install ([measured](../reference/Crate_Reference.md#the-layers-of-a-gta-v-world)). A
+parked vehicle's box has a nominal size: its map states where it stands and which way it heads.
+A navmesh whose name states no cell is counted among the files not read and is not opened.
 
 ## What streams
 
@@ -358,6 +411,10 @@ at. A dump also names the weather, the sheets of water and what is not drawn.
 `scripts/shots/gta5_world_hours.shots` shoots the city from height and the street at noon, at
 17.5 h and at midnight, then a lake and a field; a dump says how many far lights the camera sees
 of how many are held, and how many draws show their own colour unlit.
+`scripts/shots/gta5_world_layers.shots` shows the collision at the street, the road nodes and
+links at a crossroads from height, and the occluders and far lights over roofs; `world layers
+WORD[@RADIUS],...` shows those layers and no other, waits for the answer and prints its counts, and
+`world layers none` shows none.
 `scripts/shots/gta5_world_pick.shots` stands at the street camera with the panel open, clicks two
 places of the view, and shoots and dumps each selection. `world shift DX DY DZ` moves what is
 selected by that many metres and `world delete` deletes it, both in the project a `project FILE`
@@ -378,6 +435,10 @@ head says how to make.
 
 ## What it does not do yet
 
+- **Layers.** The items are not hidden by what stands in front of them. No layer of scenario
+  points, of an interior's rooms and portals, of the levels of detail or of sound; a link whose
+  far node is in a region out of reach is counted and not drawn; what is shown is not kept from
+  one run to the next; and no item of a layer is edited.
 - **The game's own look.** No shader of the game runs: no shadow, cloud, star, moon, fog, tint
   palette or normal map. The sun and the ambient light are the plain day's of `WorldLook::frame`;
   the install's time cycle gives the colours of the sky alone, and the weather chosen changes

@@ -38,6 +38,7 @@ pub fn run(args: &[String]) -> ExitCode {
         "index" | "at" | "ground" | "find" | "select" if rest.iter().any(|a| a == "--neutral") => {
             super::world_neutral::cmd(sub, rest)
         }
+        "layers" => super::world_neutral::cmd(sub, rest),
         "index" => super::world_index::cmd_index(rest),
         "at" => super::world_index::cmd_at(rest),
         "ground" => super::world_ground::cmd_ground(rest),
@@ -1280,6 +1281,12 @@ fn print_usage() {
     eprintln!("                           install is detected as, by what its world states;");
     eprintln!("                           --option <id>=<value> sets an option of the title,");
     eprintln!("                           which index lists, and --weather takes its number.");
+    eprintln!(
+        "  layers <install> --at <x,y,z> [--radius <m>] [--layers <word>,<word>...] [--json]"
+    );
+    eprintln!("                           What the world holds and a frame does not draw, by");
+    eprintln!("                           the layers its title states: each item within the");
+    eprintln!("                           radius, nearest first, with its category and address.");
     eprintln!("  index <install>          Build the world index of an install, or refresh the");
     eprintln!("                           kept one: every map, type file, archetype and bound,");
     eprintln!("                           and which archives were read again. --kept <file>");

@@ -19235,3 +19235,84 @@ msgstr "インテリアが描画するものは、そのインテリアを配置
 
 msgid "A change made here is a step of its map's document, opened behind this screen, which Undo takes back. Saving that document into a copy of its archive writes a patched copy where the changed body fits its place, else a rebuilt archive, which the game refuses because only its maker can sign the table; Save As writes the body as a file of its own. The build's own files are never written"
 msgstr "ここでの変更は、この画面の裏で開かれるそのマップのドキュメントの 1 ステップになり、「元に戻す」で取り消せます。そのドキュメントをアーカイブのコピーに保存すると、変更されたボディが元の場所に収まる場合はパッチ済みコピーが、収まらない場合は再構築されたアーカイブが書き出されます。再構築されたアーカイブは、テーブルに署名できるのが作成者だけなので、ゲームに拒否されます。「名前を付けて保存」はボディを単独のファイルとして書き出します。ビルド自体のファイルに書き込むことはありません"
+
+msgid "Layers"
+msgstr "レイヤー"
+
+msgid "Navmesh"
+msgstr "ナビメッシュ"
+
+msgid "Posts"
+msgstr "ポスト"
+
+msgid "Zones"
+msgstr "ゾーン"
+
+msgid "Posts alone"
+msgstr "ポストのみ"
+
+msgid "Road nodes"
+msgstr "道路ノード"
+
+msgid "Road links"
+msgstr "道路リンク"
+
+msgid "Occluder boxes"
+msgstr "オクルーダーボックス"
+
+msgid "Occlude models"
+msgstr "オクルードモデル"
+
+msgid "Far lights"
+msgstr "遠方のライト"
+
+msgid "Time cycle zones"
+msgstr "タイムサイクルゾーン"
+
+msgid "Map boxes"
+msgstr "マップのボックス"
+
+msgid "Occlusion and lights"
+msgstr "オクルージョンとライト"
+
+msgid "Within {radius} m: {count}"
+msgstr "{radius} m 以内: {count}"
+
+msgid "Within {radius} m: {count} nearest drawn, {left} more left out"
+msgstr "{radius} m 以内: 近い順に {count} 個を描画、残り {left} 個は省略"
+
+msgid "Being read…"
+msgstr "読み込み中…"
+
+msgid "{layer}: {category}"
+msgstr "{layer}: {category}"
+
+msgid "At {place}"
+msgstr "位置 {place}"
+
+msgid "Stated by {file}"
+msgstr "{file} に記載"
+
+msgid "Address: {address}"
+msgstr "アドレス: {address}"
+
+msgid "Layer item"
+msgstr "レイヤーの項目"
+
+msgid "An item of a layer is read here and not edited"
+msgstr "レイヤーの項目はここでは読み取り専用で、編集できません"
+
+msgid "The radius {layer} is shown within, in metres"
+msgstr "{layer} を表示する半径 (メートル)"
+
+msgid "The layers did not answer: {why}"
+msgstr "レイヤーが応答しませんでした: {why}"
+
+msgid "Files of the layers that did not read: {count}"
+msgstr "読み取れなかったレイヤーのファイル: {count}"
+
+msgid "Layers are drawn over the picture: a wall does not hide them. A click on an item selects it before what stands behind"
+msgstr "レイヤーは画像の上に描かれるため、壁に隠れません。項目をクリックすると、その後ろにあるものより先に選択されます"
+
+msgid "and {count} more categories"
+msgstr "ほか {count} カテゴリ"

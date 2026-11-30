@@ -18,6 +18,8 @@ const QUIET_FRAMES: u32 = 24;
 const INDEX_DEADLINE: Duration = Duration::from_secs(2400);
 /// How often a wait says what it still waits for.
 const TOLD_EVERY: Duration = Duration::from_secs(10);
+/// How long `world layers` waits for the answer: a first question of an install lists its archives and opens hundreds of maps.
+const LAYERS_DEADLINE: Duration = Duration::from_secs(600);
 /// The frames a dump times of a world at rest.
 const TIMED_FRAMES: u32 = 30;
 
@@ -97,6 +99,35 @@ impl Shell {
                 let to = from + on_screen.ok_or("the arrow points at the camera")? * *pixels;
                 let at = |at: Vec2| egui::pos2(at.x, at.y);
                 self.drag(state, at(from), at(to), egui::Modifiers::NONE)?;
+            }
+            WorldStep::Layers(words) => {
+                self.fed_open(state)?;
+                let session = state.world_session().ok_or("no world session is held")?;
+                let layers = session.layers().ok_or("this world states no layers")?;
+                let mut shown = Vec::with_capacity(words.len());
+                for (word, radius) in words {
+                    let kind = (layers.kinds.iter().find(|kind| kind.word == word))
+                        .ok_or_else(|| format!("`{word}` is no layer of this world"))?;
+                    shown.push((kind.id, radius.unwrap_or(kind.radius as f32)));
+                }
+                layers.show(shown);
+                // The answer is drawn by the frames after it: the step ends once it is here.
+                let until = Instant::now() + LAYERS_DEADLINE;
+                loop {
+                    self.idle(state, 1)?;
+                    let session = state.world_session().ok_or("no world session is held")?;
+                    let layers = session.layers().ok_or("this world states no layers")?;
+                    if layers.answers_what_is_shown() {
+                        for line in layers.said() {
+                            println!("  {line}");
+                        }
+                        break;
+                    }
+                    if Instant::now() > until {
+                        return Err("the layers were not answered in time".into());
+                    }
+                    std::thread::sleep(Duration::from_millis(30));
+                }
             }
             other => {
                 return Err(format!(

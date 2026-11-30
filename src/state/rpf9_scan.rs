@@ -405,11 +405,13 @@ pub fn body_path(archive: &Path, offset: u64, view: View) -> PathBuf {
     archive.join(format!("{offset:#X}.{}", view.ext()))
 }
 
-/// The archive and offset of a path [`body_path`] made, or a file of no known kind that holds a
-/// resource on its own at offset 0; `None` for any other path.
+/// The archive and offset of a path [`body_path`] made, or a file of no known kind, or a metadata
+/// name, that holds a resource on its own at offset 0; `None` for any other path.
 pub fn scanned_body(path: &Path) -> Option<(&Path, u64)> {
     archived_body(path).or_else(|| {
-        if super::DocumentKind::from_path(path).is_some() {
+        // A GTA VI `.zmt` can be an RBM resource as its archive stores it.
+        let kind = super::DocumentKind::from_path(path);
+        if kind.is_some_and(|k| k != super::DocumentKind::Meta) {
             return None;
         }
         let mut head = Vec::with_capacity(LOOSE_HEAD as usize);

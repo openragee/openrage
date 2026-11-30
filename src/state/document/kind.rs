@@ -253,6 +253,8 @@ impl DocumentKind {
             "fxc" => Some(Self::Fxc),
             "rpf" => Some(Self::Rpf),
             "meta" | "ymt" | "ymf" | "pso" | "ymap" | "ytyp" | "cut" | "srl" => Some(Self::Meta),
+            // Every platform's spelling of a metadata name (`zmt`, `pmap`), whose bytes say the rest.
+            other if is_platform_metadata(other) => Some(Self::Meta),
             "dat" => Some(world_dat_kind(path).unwrap_or(Self::Text)),
             // `TextDocument::open` refuses a binary `.dat` no reader opens.
             other if TEXT_DOCUMENT_EXTENSIONS.contains(&other) => Some(Self::Text),
@@ -364,6 +366,12 @@ impl DocumentKind {
             Self::Registered(resource) => resource.extension(),
         }
     }
+}
+
+/// Whether `ext` is a RAGE platform letter before a metadata stub: `ymt`, `zmt`, `pmap`, `dtyp`.
+fn is_platform_metadata(ext: &str) -> bool {
+    or_io::container::rpf::platform_letter_of_name(&format!("x.{ext}")).is_some()
+        && matches!(&ext[1..], "mt" | "mf" | "map" | "typ")
 }
 
 /// The kind a binary world `.dat` opens as, by its file name: the game names each one.

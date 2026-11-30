@@ -91,11 +91,11 @@ pub(crate) fn light_as_a_studio() {
 /// The share of the open sky's light a studio leaves all around a model.
 const STUDIO_AROUND: f32 = 0.4;
 /// The least and the most stops a studio's frame is exposed by: about what the game meters a
-/// street at noon to, and a little over a stop more, which a dark model is lifted by.
-const STUDIO_STOPS: (f32, f32) = (-10.5, -9.25);
+/// street at noon to, and two stops and a quarter more, which a dark model is lifted by.
+const STUDIO_STOPS: (f32, f32) = (-10.5, -8.25);
 
-/// `sky` as a studio lights a model that stands alone: less light from all around, and an
-/// exposure held to a narrow range.
+/// `sky` as a studio lights a model that stands alone: less light from all around, hidden
+/// where the model's own parts stand close, and an exposure held to a narrow range.
 ///
 /// ⚠ A model alone is no scene. The game traces what a smooth surface reflects and hides the
 /// light from all around where things stand close; a lone model has the whole open sky in every
@@ -104,11 +104,17 @@ const STUDIO_STOPS: (f32, f32) = (-10.5, -9.25);
 // ponytail: the numbers are chosen by eye on a car, a pistol and a flare gun, not measured in
 // the game; a ground and walls to reflect would be the truer studio.
 fn studio(sky: &mut or_renderer::game_shaders::meshlets::Sky) {
-    sky.sky *= STUDIO_AROUND;
-    sky.ground *= STUDIO_AROUND;
+    // A studio's walls are white: the light from all around keeps its strength and not the
+    // sky's blue, which every smooth surface would show.
+    let white = |light: glam::Vec3| {
+        glam::Vec3::splat(light.dot(glam::Vec3::new(0.2125, 0.7154, 0.0721)) * STUDIO_AROUND)
+    };
+    sky.sky = white(sky.sky);
+    sky.ground = white(sky.ground);
     if let Some(nine) = sky.scene.around.as_mut() {
-        nine.iter_mut().for_each(|number| *number *= STUDIO_AROUND);
+        nine.iter_mut().for_each(|number| *number = white(*number));
     }
+    sky.scene.hidden = 1.0;
     if let Some(tone) = sky.tone.as_mut() {
         (tone.least, tone.most, tone.added) = (STUDIO_STOPS.0, STUDIO_STOPS.1, 0.0);
     }
@@ -245,12 +251,11 @@ mod tests {
         lit.scene.around = Some([glam::Vec3::ONE; 9]);
         studio(&mut lit);
         assert_eq!(lit.sun, open.sun);
-        assert_eq!(lit.sky, open.sky * STUDIO_AROUND);
-        assert_eq!(lit.ground, open.ground * STUDIO_AROUND);
-        assert_eq!(
-            lit.scene.around,
-            Some([glam::Vec3::splat(STUDIO_AROUND); 9])
-        );
+        // White light keeps its strength; a coloured one keeps its luminance and loses its hue.
+        let around = lit.scene.around.expect("the probe stays");
+        assert!((around[0] - glam::Vec3::splat(STUDIO_AROUND)).length() < 1e-5);
+        assert_eq!((lit.sky.x, lit.sky.y), (lit.sky.z, lit.sky.z));
+        assert_eq!(lit.scene.hidden, 1.0);
     }
 
     #[test]

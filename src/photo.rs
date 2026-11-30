@@ -22,7 +22,7 @@ use or_renderer::MeshVertex;
 const USAGE: &str = "\
 Usage: openrage-cli photo <FOLDER> --out <DIR> [--size <PX>]
        openrage-cli photo --game [--name <GLOB>] --out <DIR> [--size <PX>]
-       openrage-cli photo --gta6 --under <PATH> [--only <FILE>] [--layers <FILE>] [--surfaces <FILE>] [--wheels <FILE>] [--parts <FILE>] [--turn <DEG>] [--shaded] --out <DIR> [--size <PX>]
+       openrage-cli photo --gta6 --under <PATH> [--only <FILE>] [--layers <FILE>] [--surfaces <FILE>] [--wheels <FILE>] [--parts <FILE>] [--turn <DEG>] [--shaded] [--look <YAW,PITCH,LENS>] [--shadow] --out <DIR> [--size <PX>]
 
 A <PX>-square WebP picture on a transparent background of each .ydr and .yft, named after it, and
 of each texture variation of each .ydd garment, alone, as the freemode ped of the open install
@@ -44,6 +44,9 @@ OPENRAGE_GAME_PACK folder), else with the viewport's own shading; hair is always
   --only <FILE>  with --gta6, a file of names, one a line: no other model is taken
   --turn <DEG>   with --gta6, the whole degrees each model is turned about its up axis before it
                  is drawn: 180 shows the front of a model whose back the tile's view sees
+  --look <Y,P,L> with --shaded, where the camera looks from and through what lens: its yaw, its
+                 pitch and the angle it takes in, whole degrees, as 35,12,30
+  --shadow       with --shaded, the shadow each model casts on a ground under it is in its picture
   --shaded       with --gta6, each model as the viewport's Shaded draws it, by the game's own
                  programs, under the editor's sun and sky
   --parts <FILE>  with --gta6, a JSON object of weapon models, each with the part models its own
@@ -138,6 +141,8 @@ fn options_from(args: &[String]) -> Result<Options, String> {
             "--surfaces" => surfaces = Some(PathBuf::from(value("--surfaces")?)),
             "--wheels" => wheels = Some(PathBuf::from(value("--wheels")?)),
             "--parts" => parts = Some(PathBuf::from(value("--parts")?)),
+            "--look" => gta6::look_by(&value("--look")?)?,
+            "--shadow" => gta6::cast_shadow(),
             "--turn" => {
                 turn = (value("--turn")?.parse()).map_err(|_| "--turn takes whole degrees")?;
             }

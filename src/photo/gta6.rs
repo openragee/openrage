@@ -16,6 +16,35 @@ pub(super) fn turn() -> f32 {
     (*TURN.get().unwrap_or(&0) as f32).to_radians()
 }
 
+/// Where a Shaded picture's camera looks from and through what lens: its yaw, its pitch and
+/// the angle it takes in, in whole degrees.
+static LOOK: std::sync::OnceLock<[i32; 3]> = std::sync::OnceLock::new();
+
+/// Keep `stated`, a yaw, a pitch and a lens angle in whole degrees apart by commas, as the look
+/// of every Shaded picture of the run.
+pub(super) fn look_by(stated: &str) -> Result<(), String> {
+    let wrong = || "--look takes a yaw, a pitch and a lens angle in whole degrees, as 35,12,30";
+    let degrees: Vec<i32> = (stated.split(',').map(|part| part.trim().parse()))
+        .collect::<Result<_, _>>()
+        .map_err(|_| wrong())?;
+    let look: [i32; 3] = degrees.try_into().map_err(|_| wrong())?;
+    if !(1..=120).contains(&look[2]) {
+        return Err(wrong().into());
+    }
+    let _ = LOOK.set(look);
+    Ok(())
+}
+
+/// The room a picture leaves about its model for the shadow it casts, as a share of its side.
+const SHADOW_ROOM: f32 = 0.08;
+
+/// Whether a Shaded picture shows the shadow its model casts on a ground under it.
+static SHADOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(super) fn cast_shadow() {
+    SHADOW.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Whether the run draws each model in Shaded, by the game's own programs.
 static SHADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -32,14 +61,23 @@ fn draw_shaded(
     limit: Duration,
 ) -> Result<image::RgbaImage, String> {
     let px = size * SUPERSAMPLE;
-    // The model alone on a clear frame: neither the sky nor a ground is drawn behind it.
+    // The model alone on a clear frame: no sky is drawn behind it.
     state.drivers.world_background.colour = [0.0; 4];
     state.drivers.world_background.sky = false;
-    state.drivers.world_background.ground = false;
+    // A ground is laid only for the shadow the model casts on it, and is no part of the picture.
+    let shadow = SHADOW.load(std::sync::atomic::Ordering::Relaxed);
+    state.drivers.world_background.ground = shadow;
     crate::render::viewport::light_as_a_studio();
     let until = Instant::now() + limit;
     let mut quiet = 0;
+    let mut looked = false;
     while quiet < 3 && Instant::now() < until {
+        // The camera is the view's own, framed on the model by the first frame.
+        if let (Some(look), false, true) = (LOOK.get(), looked, quiet > 0) {
+            let [yaw, pitch, lens] = look.map(|degrees| (degrees as f32).to_radians());
+            state.look_active_camera(yaw, pitch, lens);
+            (looked, quiet) = (true, 0);
+        }
         state.poll_jobs();
         state.try_open_texture_pack();
         let packs = !state.texture_packs_opening()
@@ -52,11 +90,23 @@ fn draw_shaded(
             std::thread::sleep(Duration::from_millis(5));
         }
     }
-    let large = bridge.read_gta6_frame(px)?;
+    let (mut large, whole) = bridge.read_gta6_frame(px)?;
     if large.pixels().all(|pixel| pixel.0[3] == 0) {
         return Err("has no geometry to draw".into());
     }
-    Ok(shrink(&large, &framing(&large), size))
+    // The picture is framed on the model, with room about it for the shadow it casts: framed
+    // on the shadow too, a faint one at the ground's far edge would shrink the model.
+    let mut square = framing(&large);
+    if shadow {
+        crate::render::viewport::lay_shadow(&mut large, &whole);
+        let more = (square.side as f32 * SHADOW_ROOM) as u32;
+        square = Square {
+            x: square.x - i64::from(more),
+            y: square.y - i64::from(more),
+            side: square.side + 2 * more,
+        };
+    }
+    Ok(shrink(&large, &square, size))
 }
 
 /// Read and keep the tables the run was given, each for the rest of the run.
@@ -82,9 +132,10 @@ pub(super) fn take_tables(
         let _ = WHEELS.set(table);
     }
     if let Some(file) = surfaces {
-        let table = surfaces_from(file)?;
+        let (table, finishes) = surfaces_from(file)?;
         println!("{} models with their surfaces' colours", table.len());
         let _ = SURFACES.set(table);
+        let _ = FINISHES.set(finishes);
     }
     if let Some(file) = layers {
         let table = layers_from(file)?;
@@ -109,11 +160,30 @@ const WHEELS_UNDER: &str = "levels/americas/vehicles/vehicles_wheels/";
 static SURFACES: std::sync::OnceLock<std::collections::HashMap<String, Vec<[u8; 3]>>> =
     std::sync::OnceLock::new();
 
-/// The table a `--surfaces` file holds: `{ "<model>": [[r, g, b], ...] }`, a colour for each surface id.
-fn surfaces_from(file: &Path) -> Result<std::collections::HashMap<String, Vec<[u8; 3]>>, String> {
+/// The finish of each surface id of each model `--surfaces` gave one for, for the run.
+static FINISHES: std::sync::OnceLock<FinishTable> = std::sync::OnceLock::new();
+
+type FinishTable =
+    std::collections::HashMap<String, Vec<Option<crate::render::gta6_paint::Finish>>>;
+type SurfaceTable = std::collections::HashMap<String, Vec<[u8; 3]>>;
+
+/// The tables a `--surfaces` file holds: `{ "<model>": [[r, g, b], ...] }`, a colour for each
+/// surface id, which four more numbers may follow: its metal at two ends and its roughness at two.
+fn surfaces_from(file: &Path) -> Result<(SurfaceTable, FinishTable), String> {
     let wrong = |what: &str| format!("{}: {what}", file.display());
     let text = std::fs::read_to_string(file).map_err(|e| wrong(&e.to_string()))?;
-    serde_json::from_str(&text).map_err(|e| wrong(&e.to_string()))
+    let rows: std::collections::HashMap<String, Vec<Vec<u8>>> =
+        serde_json::from_str(&text).map_err(|e| wrong(&e.to_string()))?;
+    let (mut colours, mut finishes) = (SurfaceTable::new(), FinishTable::new());
+    for (model, ids) in rows {
+        let colour = |id: &Vec<u8>| id.first_chunk::<3>().copied();
+        let of_ids: Option<Vec<[u8; 3]>> = ids.iter().map(colour).collect();
+        let of_ids = of_ids.ok_or_else(|| wrong(&format!("{model}: a surface has no colour")))?;
+        let finish = |id: &Vec<u8>| id.get(3..7).and_then(|f| f.try_into().ok());
+        finishes.insert(model.clone(), ids.iter().map(finish).collect());
+        colours.insert(model, of_ids);
+    }
+    Ok((colours, finishes))
 }
 
 /// The layers of each weapon part model `--layers` gave, for the run.
@@ -224,6 +294,9 @@ pub(super) fn photograph(
             painted.insert(wheel.to_ascii_lowercase(), vec![*tone; 256]);
         }
         crate::render::gta6_paint::paint_with(painted);
+        let finished = (FINISHES.get().and_then(|table| table.get(&model.name)))
+            .map(|ids| (model.name.to_ascii_lowercase(), ids.clone()));
+        crate::render::gta6_paint::finish_with(finished.into_iter().collect());
         let made = state.hold_gta6_model(model, &root).and_then(|id| {
             state.active_document = Some(id);
             let beside = (fitted.zip(state.document(id))).map(|((wheels, models), doc)| {

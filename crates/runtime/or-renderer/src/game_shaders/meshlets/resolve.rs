@@ -15,7 +15,8 @@ pub(super) const RESOLVE: &str = r#"struct Light {
     towards: vec4<f32>,
     // What it gives a surface that faces it, and the exposure in w.
     sun: vec4<f32>,
-    // What the sky gives from above, and the ground from below.
+    // What the sky gives from above, with how far what stands close hides the light from all
+    // around, and what the ground gives from below.
     sky: vec4<f32>,
     ground: vec4<f32>,
     // Where the camera stands, and which target is shown raw: nought for the lit frame.
@@ -413,6 +414,45 @@ fn surface_at(texel: vec2<i32>, clip: vec2<f32>, far: f32) -> Surface {
     );
 }
 
+// The share of the light from all around that reaches `surface`, seen at `pixel`: what the
+// surfaces the frame shows near it leave open of the ways over it.
+// The editor's own, from the depth the pass drew, sixteen taps on a spiral turned by the pixel.
+// The game reads a target of bent normals its own pass writes, and weighs its reflections by it.
+fn open_around(surface: Surface, pixel: vec2<f32>) -> f32 {
+    let strength = light.sky.w;
+    if strength <= 0.0 {
+        return 1.0;
+    }
+    let size = vec2<f32>(textureDimensions(depth));
+    let own = textureLoad(depth, vec2<i32>(pixel), 0);
+    // How far the taps reach across the frame, and how far that is in the world at the surface.
+    let across = 0.04 * size.y;
+    let beside = (pixel + vec2<f32>(across + 0.5, 0.5)) / size * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0);
+    let edge = light.unproject * vec4<f32>(beside, own, 1.0);
+    let reach = max(length(edge.xyz / edge.w - surface.at), 1e-5);
+    let turn = 6.2831853 * fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
+    var hidden = 0.0;
+    for (var i = 0; i < 16; i++) {
+        let angle = turn + f32(i) * 2.3999632;
+        let at = pixel + across * sqrt((f32(i) + 0.5) / 16.0) * vec2<f32>(cos(angle), sin(angle));
+        if any(at < vec2<f32>(0.0)) || any(at >= size) {
+            continue;
+        }
+        let far = textureLoad(depth, vec2<i32>(at), 0);
+        if far <= 0.0 {
+            continue;
+        }
+        let clip = (at + 0.5) / size * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0);
+        let world = light.unproject * vec4<f32>(clip, far, 1.0);
+        let to = world.xyz / world.w - surface.at;
+        let apart = length(to);
+        // What stands over the surface's own plane hides, less the farther off it stands.
+        let over = max(dot(surface.n, to) / max(apart, 1e-5) - 0.15, 0.0);
+        hidden += over * clamp(1.0 - apart / (2.0 * reach), 0.0, 1.0);
+    }
+    return 1.0 - strength * clamp(hidden / 6.0, 0.0, 0.9);
+}
+
 // The light `surface` sends to the camera, in the light's own units, before any exposure;
 // `pixel` is where it is seen on the frame.
 fn shade(surface: Surface, pixel: vec2<f32>) -> vec3<f32> {
@@ -510,7 +550,7 @@ fn shade(surface: Surface, pixel: vec2<f32>) -> vec3<f32> {
         around = albedo * matte_around * (1.0 - reflects) * fit.z
             + mirrored(reflect(-v, n), roughness) * reflects * again;
     }
-    return direct + around;
+    return direct + around * open_around(surface, pixel);
 }
 
 // The light the surface at `texel` sends to the camera.

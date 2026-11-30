@@ -34,6 +34,7 @@ pub(crate) use day::light_as_a_studio;
 pub(crate) use framing::bound_rows;
 pub use framing::{compute_active_doc_bounds, compute_selection_bounds};
 pub use game_shaders::GameSceneReport;
+pub(crate) use photo::lay_shadow;
 pub(crate) use posing::pose_uploads;
 pub(crate) use texture_upload::bound_texture;
 use texture_upload::upload_texture;

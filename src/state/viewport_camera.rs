@@ -112,6 +112,18 @@ impl AppState {
         }
     }
 
+    /// Have the active document's camera look from `yaw` and `pitch` through a lens of `fov_y`,
+    /// all in radians, as far off as keeps what it framed in the frame; nothing where it has none yet.
+    pub fn look_active_camera(&mut self, yaw: f32, pitch: f32, fov_y: f32) {
+        let view = (self.active_document).and_then(|id| self.cameras.views.get_mut(&id));
+        if let Some(view) = view {
+            let camera = &mut view.camera;
+            // What a lens takes in at a distance goes by the sine of half its angle.
+            camera.distance *= (camera.fov_y / 2.0).sin() / (fov_y / 2.0).sin();
+            (camera.yaw, camera.pitch, camera.fov_y) = (yaw, pitch, fov_y);
+        }
+    }
+
     /// Frame the active document's camera on a sphere, as a script frames a part; nothing where it has none yet.
     pub fn frame_active_camera(&mut self, centre: glam::Vec3, radius: f32) {
         let view = (self.active_document).and_then(|id| self.cameras.views.get_mut(&id));

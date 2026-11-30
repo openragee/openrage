@@ -56,6 +56,35 @@ pub(super) fn add_light(mut key: image::RgbaImage, fill: image::RgbaImage) -> im
     key
 }
 
+/// Lay into `picture`, a model on a clear frame, the shadow it casts on the ground `whole`
+/// shows under it: black, as clear as the ground is lit.
+pub(crate) fn lay_shadow(picture: &mut image::RgbaImage, whole: &image::RgbaImage) {
+    let light = |pixel: &image::Rgba<u8>| pixel.0[..3].iter().map(|c| u32::from(*c)).sum::<u32>();
+    // The ground in the open: the brightest of it the frame shows.
+    let pairs = picture.pixels().zip(whole.pixels());
+    let open = (pairs.filter(|(pixel, _)| pixel.0[3] == 0))
+        .map(|(_, ground)| light(ground))
+        .max()
+        .unwrap_or(0);
+    if open == 0 {
+        return;
+    }
+    for (pixel, ground) in picture.pixels_mut().zip(whole.pixels()) {
+        // Where no ground is laid the frame is clear and stays so, and the ground in the open
+        // is no shadow: a faint one over all of it would be a square in the picture.
+        let dark = 1.0 - light(ground) as f32 / open as f32;
+        let dark = ((dark - SHADOW_FROM) / (1.0 - SHADOW_FROM)).clamp(0.0, 1.0);
+        if pixel.0[3] == 0 && light(ground) > 0 && dark > 0.0 {
+            *pixel = image::Rgba([0, 0, 0, (SHADOW * 255.0 * dark).round() as u8]);
+        }
+    }
+}
+
+/// How dark the shadow a photographed model casts is where the ground is wholly in it.
+const SHADOW: f32 = 0.85;
+/// How much darker than the open ground a place is before it counts as shadow.
+const SHADOW_FROM: f32 = 0.06;
+
 impl RenderBridge {
     pub fn thumbnail(
         &mut self,
@@ -174,11 +203,14 @@ impl RenderBridge {
             && self.gta6_fallback.is_empty()
     }
 
-    /// The frame [`Self::frame_gta6`] drew last, read back, clear where no mesh of the drawable is.
-    pub fn read_gta6_frame(&mut self, px: u32) -> Result<image::RgbaImage, String> {
+    /// The frame [`Self::frame_gta6`] drew last, read back, clear where no mesh of the drawable
+    /// is, and the same frame whole: what stands behind the model, and under it.
+    pub fn read_gta6_frame(
+        &mut self,
+        px: u32,
+    ) -> Result<(image::RgbaImage, image::RgbaImage), String> {
         let colour = self.renderer.colour_texture();
-        let mut picture =
-            crate::render::read_back::rgba(&self.device, &self.queue, colour, px, px)?;
+        let mut whole = crate::render::read_back::rgba(&self.device, &self.queue, colour, px, px)?;
         let camera = self.camera.clone();
         let covered = self.render_pass(&camera, ShadingMode::Solid, px)?;
         // The frame's texture encodes what is written to it, and the game's tone curve has encoded
@@ -193,13 +225,16 @@ impl RenderBridge {
                 (255.0 * linear).round() as u8
             })
             .collect();
-        for (pixel, cover) in picture.pixels_mut().zip(covered.pixels()) {
+        for pixel in whole.pixels_mut() {
             for channel in &mut pixel.0[..3] {
                 *channel = decoded[usize::from(*channel)];
             }
+        }
+        let mut picture = whole.clone();
+        for (pixel, cover) in picture.pixels_mut().zip(covered.pixels()) {
             pixel.0[3] = cover.0[3];
         }
-        Ok(picture)
+        Ok((picture, whole))
     }
 
     /// `uploads` of `selection` drawn alone, textured, from `camera`, on a transparent `px`-square target, read back.
@@ -404,6 +439,41 @@ impl RenderBridge {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_shadow_is_laid_where_the_ground_is_darker_than_in_the_open_and_nowhere_else() {
+        use image::Rgba;
+        // A model, the ground in the open, the ground in shadow, and a place with no ground.
+        let whole = image::RgbaImage::from_fn(4, 1, |x, _| {
+            Rgba(
+                [
+                    [90, 90, 90, 255],
+                    [200, 200, 200, 255],
+                    [50, 50, 50, 255],
+                    [0, 0, 0, 0],
+                ][x as usize],
+            )
+        });
+        let mut picture = whole.clone();
+        for (x, pixel) in picture.pixels_mut().enumerate() {
+            pixel.0[3] = if x == 0 { 255 } else { 0 };
+        }
+        super::lay_shadow(&mut picture, &whole);
+        assert_eq!(
+            picture.get_pixel(0, 0),
+            &Rgba([90, 90, 90, 255]),
+            "the model is kept"
+        );
+        assert_eq!(
+            picture.get_pixel(1, 0).0[3],
+            0,
+            "the open ground is left out"
+        );
+        let shadow = picture.get_pixel(2, 0).0;
+        assert_eq!(shadow[..3], [0, 0, 0]);
+        assert!(shadow[3] > 128, "{shadow:?}");
+        assert_eq!(picture.get_pixel(3, 0).0[3], 0, "no ground, no shadow");
+    }
+
     use super::*;
 
     #[test]

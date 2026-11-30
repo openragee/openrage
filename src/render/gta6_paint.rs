@@ -37,6 +37,23 @@ const CHROME: ([u8; 3], u8) = ([190, 190, 195], 0x18);
 type Painted = HashMap<String, Arc<Vec<[u8; 3]>>>;
 static PAINTED: Mutex<Option<Painted>> = Mutex::new(None);
 
+/// The finish of a surface as its paint record holds it: its metal at the two ends a map of
+/// the drawable mixes, then its roughness at the two, of 255.
+pub(crate) type Finish = [u8; 4];
+
+/// The finish of each surface id of each model drawn, where the build's tables state one.
+type Finished = HashMap<String, Arc<Vec<Option<Finish>>>>;
+static FINISHED: Mutex<Option<Finished>> = Mutex::new(None);
+
+/// Have the models drawn from now on finished as `finishes` state, a surface id each, by the
+/// model's name; an id with none keeps the finish the editor gives its kind of model.
+pub(crate) fn finish_with(finishes: HashMap<String, Vec<Option<Finish>>>) {
+    let finishes = finishes
+        .into_iter()
+        .map(|(name, ids)| (name, Arc::new(ids)));
+    *FINISHED.lock().unwrap_or_else(|p| p.into_inner()) = Some(finishes.collect());
+}
+
 /// Have the models drawn from now on painted with `colours`: one a surface id, by the model's name.
 pub(crate) fn paint_with(colours: HashMap<String, Vec<[u8; 3]>>) {
     let colours = colours.into_iter().map(|(name, ids)| (name, Arc::new(ids)));
@@ -47,6 +64,21 @@ pub(crate) fn paint_with(colours: HashMap<String, Vec<[u8; 3]>>) {
 fn ids() -> Vec<u8> {
     let table = (0..COUNT as u32).chain([0]);
     table.flat_map(u32::to_le_bytes).collect()
+}
+
+/// Where a surface's record holds the tint of a pane of glass, red lowest: what the pane takes
+/// of each colour, which its mesh stage hands its pixel stage in place of a whole one.
+const TINT: usize = 96;
+/// A clear pane's tint.
+// ponytail: an estimate, about three quarters through seen square on. What writes the tint for
+// a stock window is not read; at nought a pane takes nearly all the light behind it.
+const CLEAR: [u8; 4] = [0x1A, 0x1A, 0x1A, 0];
+
+/// A record a surface, plain but for a pane's tint.
+fn surfaces() -> Vec<u8> {
+    let mut record = [0u8; SURFACE];
+    record[TINT..].copy_from_slice(&CLEAR);
+    record.repeat(COUNT)
 }
 
 /// A tyre's records at rest: 112 bytes an instance, floats.
@@ -94,9 +126,10 @@ fn finish_of(model: &str) -> (u8, u8) {
     }
 }
 
-/// The paint records of `colours`: three a surface id, the first of which is the paint;
-/// `plain` is the metal and the roughness of a surface that is no chrome.
-fn paints(colours: &[[u8; 3]], plain: (u8, u8)) -> Vec<u8> {
+/// The paint records of `colours`: three a surface id, the first of which is the paint. A
+/// surface is finished as `finishes` state it, else `plain` is the metal and the roughness of
+/// one that is no chrome.
+fn paints(colours: &[[u8; 3]], finishes: &[Option<Finish>], plain: (u8, u8)) -> Vec<u8> {
     let mut bytes = vec![0; 3 * COUNT * PAINT];
     for (id, colour) in colours.iter().take(COUNT).enumerate() {
         let record = &mut bytes[3 * id * PAINT..][..PAINT];
@@ -108,7 +141,8 @@ fn paints(colours: &[[u8; 3]], plain: (u8, u8)) -> Vec<u8> {
             true => (255, CHROME.1),
             false => plain,
         };
-        record[FINISH..FINISH + 4].copy_from_slice(&[metal, metal, rough, rough]);
+        let stated = finishes.get(id).copied().flatten();
+        record[FINISH..FINISH + 4].copy_from_slice(&stated.unwrap_or([metal, metal, rough, rough]));
     }
     bytes
 }
@@ -123,11 +157,15 @@ pub(crate) fn fill(pass: &Gta6ShadingPass, name: &str, feeds: &mut BTreeMap<(u32
         return;
     };
     drop(painted);
+    let finished = FINISHED.lock().unwrap_or_else(|p| p.into_inner());
+    let finishes = finished.as_ref().and_then(|all| all.get(&model)).cloned();
+    drop(finished);
+    let finishes = finishes.as_deref().map_or(&[][..], Vec::as_slice);
     for fed in pass.mesh.feeds.iter().chain(&pass.pixel.feeds) {
         let bytes = match fed.feed {
             Filled::Zero(Some(IDS)) => ids(),
-            Filled::Zero(Some(SURFACES)) => vec![0; COUNT * SURFACE],
-            Filled::Zero(Some(PAINTS)) => paints(&colours, finish_of(&model)),
+            Filled::Zero(Some(SURFACES)) => surfaces(),
+            Filled::Zero(Some(PAINTS)) => paints(&colours, finishes, finish_of(&model)),
             Filled::Zero(Some(SECONDS)) => seconds(),
             Filled::Zero(Some(TYRES)) => tyres(),
             // A skinned mesh stage reads the table of ids through its draw's own record, an
@@ -151,7 +189,14 @@ mod tests {
         assert_eq!(table[4 * 7..4 * 8], 7u32.to_le_bytes());
         assert_eq!(table[4 * COUNT..], [0; 4], "the base of the draw");
 
-        let records = paints(&[[255, 128, 0], CHROME.0], finish_of("granger"));
+        let stated = [None, None, Some([1, 2, 3, 4])];
+        let records = paints(
+            &[[255, 128, 0], CHROME.0, [9, 9, 9]],
+            &stated,
+            finish_of("granger"),
+        );
+        // A finish the build states is the record's, whatever the model.
+        assert_eq!(records[6 * PAINT + FINISH..][..4], [1, 2, 3, 4]);
         assert_eq!(records.len(), 3 * COUNT * PAINT);
         // Black in a channel is written as one: a colour of nought names a palette.
         assert_eq!(records[COLOUR..COLOUR + 4], [255, 128, 1, 0]);
@@ -160,7 +205,7 @@ mod tests {
         assert_eq!(chrome[FINISH..FINISH + 4], [255, 255, CHROME.1, CHROME.1]);
         // The second and third records of an id, and every id given no colour, stay at nought.
         assert!(records[PAINT..3 * PAINT].iter().all(|byte| *byte == 0));
-        assert!(records[6 * PAINT..].iter().all(|byte| *byte == 0));
+        assert!(records[9 * PAINT..].iter().all(|byte| *byte == 0));
     }
 
     #[test]
@@ -181,6 +226,7 @@ mod tests {
         assert_eq!(finish_of("tyre_sport_01"), (0, 0xF0));
         assert_eq!(finish_of("rim_sport_01"), (255, 0x60));
         assert_eq!(finish_of("granger"), (0, ROUGH));
+        assert_eq!(surfaces()[SURFACE + TINT..2 * SURFACE], CLEAR);
         // The word a mesh stage hands on is a float that is a number.
         assert_eq!(seconds()[12..14], [0x41, 0x01]);
     }

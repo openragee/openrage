@@ -31,6 +31,14 @@ pub(super) fn take_picker_choice(
     ctx.data_mut(|d| d.remove_temp::<String>(picker_choice_id(category)))
 }
 
+/// Whether a name picker is open, the only reader of the names' snapshot.
+pub(super) fn any_picker_open(ctx: &egui::Context) -> bool {
+    ctx.data(|d| {
+        (NameIndexCategory::ALL.iter())
+            .any(|&category| d.get_temp::<bool>(picker_open_id(category)) == Some(true))
+    })
+}
+
 fn picker_open_id(category: NameIndexCategory) -> egui::Id {
     egui::Id::new(("meta_picker_open", category as u8))
 }

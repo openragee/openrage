@@ -1,11 +1,15 @@
 use super::*;
 
-pub(super) fn draw_yfd(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
-    let dict: or_io::gta5::CrFrameFilterDictionary =
-        match state.document(doc_id).map(|d| &d.payload) {
-            Some(DocPayload::Resource(or_io::Asset::FrameFilterDict(d))) => d.clone(),
-            _ => return,
-        };
+pub(super) fn draw_yfd(
+    ui: &mut egui::Ui,
+    state: &mut AppState,
+    doc_id: DocumentId,
+    payload: &DocPayload,
+) {
+    let dict: &or_io::gta5::CrFrameFilterDictionary = match payload {
+        DocPayload::Resource(or_io::Asset::FrameFilterDict(d)) => d,
+        _ => return,
+    };
 
     if dict.entries.is_empty() {
         empty_centered(ui, "No filters in this dictionary");

@@ -130,6 +130,13 @@ impl RenderBridge {
         self.thumbnails.forget_document(doc, egui_renderer);
     }
 
+    /// Starts building the thumbnails' renderer on a worker, which the first model otherwise builds on its frame.
+    pub fn warm_thumbnails(mut self) -> Self {
+        let (device, queue) = (self.device.clone(), self.queue.clone());
+        self.thumbnails.warm(device, queue);
+        self
+    }
+
     pub fn render_thumbnails(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,

@@ -324,6 +324,9 @@ pub(super) fn kits_from(file: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// The start of the name of the placeholder model a character wears where a cutscene hides it.
+const HIDDEN: &str = "scextrahiddenpoly";
+
 /// What the first character of the kit whose catalogue is at `kit` wears: each part's model
 /// among `models`, which are by their drawable's word, and the textures of the state it is
 /// worn in, from `lists`.
@@ -345,14 +348,21 @@ fn kit_parts<'m>(
     let sections = Rpf9Sections::of(&find, &bytes).ok_or("its catalogue is no resource")?;
     let body = ped_catalogue::open(&sections.virtual_section, &sections.physical)
         .map_err(|e| e.to_string())?;
-    let character = body
-        .characters()
-        .next()
-        .ok_or("its catalogue holds no character")?;
+    // A character may wear only the placeholder a cutscene hides: the first that wears a model
+    // other than one is taken.
+    let character = (body.characters())
+        .find(|character| {
+            let words = (body.worn(character).into_iter())
+                .map(|(worn, state)| body.worn_state(worn, state).drawable);
+            let mut worn = words.filter_map(|word| models.get(&word));
+            worn.any(|model| !model.name.starts_with(HIDDEN))
+        })
+        .ok_or("no character of its catalogue wears a model found")?;
     let mut parts = Vec::new();
     for (worn, state) in body.worn(character) {
         let state = body.worn_state(worn, state);
-        let Some(model) = models.get(&state.drawable) else {
+        let Some(model) = (models.get(&state.drawable)).filter(|m| !m.name.starts_with(HIDDEN))
+        else {
             if state.drawable != 0 {
                 tracing::info!(
                     kit = %kit.name,

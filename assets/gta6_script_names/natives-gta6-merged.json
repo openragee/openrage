@@ -662,18 +662,6 @@
    "return_type": "Any",
    "types_source": "modpapi"
   },
-  "0x079672557DDCDDD8": {
-   "name": "_FIND_CLOSEST_VEHICLE_NODE",
-   "confidence": "exe-behaviour-medium",
-   "rva": "0x0445D730",
-   "arg_cells": 1,
-   "return_cells": 1,
-   "calls": 42,
-   "evidence": "(&search params: coords, radius 25.0, flag bitsets) -> node id: 141a2e900 copies the params (141a2e970, 0x33 flag bits) and searches path nodes (14513b940); the result goes to IS_VEHICLE_NODE_ID_VALID and GET_VEHICLE_NODE_POSITION; just before FIND_SCENARIO_OF_TYPE_HASH",
-   "params": [{"type": "Any", "name": "any0"}],
-   "return_type": "int",
-   "types_source": "modpapi"
-  },
   "0x07A98578D6B1A671": {
    "name": "_0x07A98578D6B1A671",
    "confidence": "unnamed",
@@ -1024,18 +1012,6 @@
    "estimate_evidence": "(key hash) -> 144be3e30 -> 141dc5300(DAT_14a9ec928, category 1, key): removes the (thread, key) hold that 0x0B8F0D65765931F0 adds; keys are script hashes or css_ufoaes; what category 1 inhibits is not identified",
    "params": [{"type": "int", "name": "i0"}],
    "return_type": "void",
-   "types_source": "modpapi"
-  },
-  "0x0AA0D35B0AD89469": {
-   "name": "_GET_REAL_ESTATE_HASHES",
-   "confidence": "exe-behaviour-medium",
-   "rva": "0x0445EBA0",
-   "arg_cells": 0,
-   "return_cells": 1,
-   "calls": 1,
-   "evidence": "() -> script u32 array of every definition hash in table 147bd5be8 (count 147bd5bf0, stride 0x90; 1420f35b0, service 0xfb9e...), the definitions 7054 and D87F read; between _GET_REAL_ESTATE_ENTRIES and _GET_REAL_ESTATE_LOCATIONS",
-   "params": [],
-   "return_type": "Any",
    "types_source": "modpapi"
   },
   "0x0AA5AD4EC65D03A5": {
@@ -1764,18 +1740,6 @@
    "estimate_evidence": "Heli/blimp (+0xFA 5 or 6): heli task 0x1ff float +0x878 = value; scripts pass 1.0 beside roll/pitch/steer bias and TASK_VEHICLE_FOLLOW_WAYPOINT_RECORDING",
    "params": [{"type": "Vehicle", "name": "vehicle0"}, {"type": "float", "name": "f1"}],
    "return_type": "void",
-   "types_source": "modpapi"
-  },
-  "0x100615D94FDC6AED": {
-   "name": "_GET_SCENARIO_POINT_ARRAY_FROM_ENTITY",
-   "confidence": "exe-behaviour-medium",
-   "rva": "0x0445EE50",
-   "arg_cells": 3,
-   "return_cells": 1,
-   "calls": 19,
-   "evidence": "(entity, &array) -> count: 144483500 allocates a script array and fills it with the scenario points attached to the entity; scripts loop it with TASK_USE_SCENARIO_POINT and _SET_SCENARIO_POINT_FLAG; wording forced below _GET_SCENARIO_POINT_DIRECTION",
-   "params": [{"type": "Entity", "name": "entity0"}, {"type": "Any*", "name": "ref1"}],
-   "return_type": "int",
    "types_source": "modpapi"
   },
   "0x100DBD1AE690A29E": {
@@ -3420,18 +3384,6 @@
    "estimate_evidence": "FUN_1445178a0 validates the object joint and returns the part byte +0x8C (FUN_142064d00) or 0xFF; script loops joints 0..7 with 0x36281907 and picks one whose state is 0",
    "params": [{"type": "Entity", "name": "entity0"}, {"type": "int", "name": "i1"}],
    "return_type": "Hash",
-   "types_source": "modpapi"
-  },
-  "0x1E5C6769E414BD3C": {
-   "name": "_REQUEST_SCENARIO_TYPE_FOR_PED",
-   "confidence": "exe-behaviour-medium",
-   "rva": "0x04461110",
-   "arg_cells": 5,
-   "return_cells": 1,
-   "calls": 31,
-   "evidence": "(ped, scenario type hash, int, int) -> int: resolves the ped, type index 1404a56a0 and info 144f1b9b0, builds request 1429eab90 and submits it to 140a54d90, returns its id; bracket REQUEST_NAMED..REQUEST_THREAD_EXIT forces REQUEST_S; wording from the model guess",
-   "params": [{"type": "Ped", "name": "ped0"}, {"type": "Hash", "name": "hash1"}, {"type": "int", "name": "i2"}, {"type": "int", "name": "i3"}],
-   "return_type": "int",
    "types_source": "modpapi"
   },
   "0x1E9DC3DD4AF70C88": {
@@ -9324,18 +9276,6 @@
    "estimate_confidence": "low",
    "estimate_evidence": "current slot of DAT_14a4b9c50 exists, type 6, has entity and point index +0x194 matches +0x2a8/+0x2ac; story000 sets a state bit when true",
    "params": [],
-   "return_type": "BOOL",
-   "types_source": "modpapi"
-  },
-  "0x50B18F26E9C848CF": {
-   "name": "_CREATE_SCENARIO_POINT_ATTACHED_TO_ENTITY",
-   "confidence": "exe-behaviour-medium",
-   "rva": "0x0445D030",
-   "arg_cells": 5,
-   "return_cells": 1,
-   "calls": 39,
-   "evidence": "(entity, scenario type hash, bool, bool) -> bool: 1444876b0 resolves the type (14439df40), builds flags 0x4000 | bools<<27/<<25 and adds a point on the entity to the scenario point registry 14ab5d000 (14111b630), true on success; just before CREATE_SCENARIO_POINT_HASH_ATTACHED_TO_ENTITY",
-   "params": [{"type": "Entity", "name": "entity0"}, {"type": "int", "name": "i1"}, {"type": "BOOL", "name": "b2"}, {"type": "BOOL", "name": "b3"}],
    "return_type": "BOOL",
    "types_source": "modpapi"
   },
@@ -20479,18 +20419,6 @@
    "return_type": "void",
    "types_source": "modpapi"
   },
-  "0xB4557A3C46C158E7": {
-   "name": "_GET_SCENARIO_POINT_DIRECTION",
-   "confidence": "exe-behaviour-medium",
-   "rva": "0x0445EFB0",
-   "arg_cells": 3,
-   "return_cells": 1,
-   "calls": 51,
-   "evidence": "(point, bool) -> float: point from registry 14ab5d000 (14074a300); the bool picks 14075e560 (world) else 145456fd0(+0xc); used beside the point coords for TASK_START_SCENARIO_AT_POSITION; RDR GET_SCENARIO_POINT_HEADING fits too but must sort before 1682 = GET_SCENARIO_POINT_ENTITY",
-   "params": [{"type": "Entity", "name": "entity0"}, {"type": "BOOL", "name": "p1"}],
-   "return_type": "float",
-   "types_source": "modpapi"
-  },
   "0xB45E11C68DBF9030": {
    "name": "_0xB45E11C68DBF9030",
    "confidence": "unnamed",
@@ -23392,18 +23320,6 @@
    "estimate_evidence": "collects the nonzero hashes of a script array, resolves them through FUN_143b6ec10 and writes each result's +0x118 (the model field 0x57CE returns) into the out array; story000 passes a one-element hash array",
    "params": [{"type": "Any", "name": "any0"}, {"type": "Any*", "name": "ref1"}],
    "return_type": "void",
-   "types_source": "modpapi"
-  },
-  "0xCAE602E79CABC8C5": {
-   "name": "_IS_SCENARIO_INFO_FLAG_SET",
-   "confidence": "exe-behaviour-medium",
-   "rva": "0x044601D0",
-   "arg_cells": 3,
-   "return_cells": 1,
-   "calls": 28,
-   "evidence": "(point, flag index) -> bool: 144482a10 finds the point in 14ab5d000, takes its type index (+0x4c), the type info via 144f1ba00, tests the bit in info+0x28; literals 11, 130, 132; bracket unordered, between scenario listing-guesses",
-   "params": [{"type": "Entity", "name": "entity0"}, {"type": "int", "name": "i1"}],
-   "return_type": "BOOL",
    "types_source": "modpapi"
   },
   "0xCAF5A18E7A234107": {
@@ -29354,18 +29270,6 @@
    "estimate_evidence": "FUN_144517690: preset entry +0 u32; gamemodes passes it as the first half of a two-part texture reference with 0x7ED1 (entry +8) for the preset menu item",
    "params": [{"type": "int", "name": "i0"}],
    "return_type": "int",
-   "types_source": "modpapi"
-  },
-  "0xFBB64A2F78B3A94C": {
-   "name": "_GET_VEHICLE_NODE_TYPE",
-   "confidence": "exe-behaviour-medium",
-   "rva": "0x0445F680",
-   "arg_cells": 2,
-   "return_cells": 1,
-   "calls": 26,
-   "evidence": "(node id, &int) -> bool: 141490fa0 resolves the node and writes byte +0x2b; scripts accept values <=1 or ==11 after _FIND_CLOSEST_VEHICLE_NODE; after GET_VEHICLE_NODE_PROPERTIES; the field's meaning is a guess",
-   "params": [{"type": "int", "name": "i0"}, {"type": "Any*", "name": "ref1"}],
-   "return_type": "BOOL",
    "types_source": "modpapi"
   },
   "0xFBD63755D7BFF6D3": {
@@ -59766,6 +59670,18 @@
    "return_type": "void",
    "types_source": "modpapi"
   },
+  "0x0AA0D35B0AD89469": {
+   "name": "_GET_REAL_ESTATE_HASHES",
+   "confidence": "exe-behaviour-medium",
+   "rva": "0x0445EBA0",
+   "arg_cells": 0,
+   "return_cells": 1,
+   "calls": 1,
+   "evidence": "() -> script u32 array of every definition hash in table 147bd5be8 (count 147bd5bf0, stride 0x90; 1420f35b0, service 0xfb9e...), the definitions 7054 and D87F read; between _GET_REAL_ESTATE_ENTRIES and _GET_REAL_ESTATE_LOCATIONS",
+   "params": [],
+   "return_type": "Any",
+   "types_source": "modpapi"
+  },
   "0x0BB20F74B5A25613": {
    "name": "_GET_TARGET_FRAME_RATE",
    "confidence": "exe-behaviour-medium",
@@ -66701,6 +66617,18 @@
    "return_type": "void",
    "types_source": "modpapi"
   },
+  "0x100615D94FDC6AED": {
+   "name": "_GET_SCENARIO_POINT_ARRAY_FROM_ENTITY",
+   "confidence": "exe-behaviour-medium",
+   "rva": "0x0445EE50",
+   "arg_cells": 3,
+   "return_cells": 1,
+   "calls": 19,
+   "evidence": "(entity, &array) -> count: 144483500 allocates a script array and fills it with the scenario points attached to the entity; scripts loop it with TASK_USE_SCENARIO_POINT and _SET_SCENARIO_POINT_FLAG; wording forced below _GET_SCENARIO_POINT_DIRECTION",
+   "params": [{"type": "Entity", "name": "entity0"}, {"type": "Any*", "name": "ref1"}],
+   "return_type": "int",
+   "types_source": "modpapi"
+  },
   "0x1070FE7F53D6DAC1": {
    "name": "IS_PED_STILL",
    "confidence": "listing",
@@ -68012,6 +67940,18 @@
    "params": [{"type": "Ped", "name": "ped"}, {"type": "float", "name": "p1"}, {"type": "int", "name": "flags"}],
    "return_type": "void",
    "evidence": "FUN_1444d4dc0: a wander task built with TASK_WANDER_STANDARD's helpers, script task 0xfb (STANDARD is 0xfc); scripts pass (40000.0, 0) as GTA V passes to TASK_WANDER_STANDARD; words after WANDER guessed | third blind reading agrees: _TASK_WANDER_WITH_FLAGS"
+  },
+  "0x50B18F26E9C848CF": {
+   "name": "_CREATE_SCENARIO_POINT_ATTACHED_TO_ENTITY",
+   "confidence": "exe-behaviour-medium",
+   "rva": "0x0445D030",
+   "arg_cells": 5,
+   "return_cells": 1,
+   "calls": 39,
+   "evidence": "(entity, scenario type hash, bool, bool) -> bool: 1444876b0 resolves the type (14439df40), builds flags 0x4000 | bools<<27/<<25 and adds a point on the entity to the scenario point registry 14ab5d000 (14111b630), true on success; just before CREATE_SCENARIO_POINT_HASH_ATTACHED_TO_ENTITY",
+   "params": [{"type": "Entity", "name": "entity0"}, {"type": "int", "name": "i1"}, {"type": "BOOL", "name": "b2"}, {"type": "BOOL", "name": "b3"}],
+   "return_type": "BOOL",
+   "types_source": "modpapi"
   },
   "0x51410BD04F41FE3C": {
    "name": "_BREACH_DOOR",
@@ -69677,6 +69617,18 @@
    "params": [{"type": "Vehicle", "name": "vehicle"}],
    "return_type": "BOOL"
   },
+  "0xB4557A3C46C158E7": {
+   "name": "_GET_SCENARIO_POINT_DIRECTION",
+   "confidence": "exe-behaviour-medium",
+   "rva": "0x0445EFB0",
+   "arg_cells": 3,
+   "return_cells": 1,
+   "calls": 51,
+   "evidence": "(point, bool) -> float: point from registry 14ab5d000 (14074a300); the bool picks 14075e560 (world) else 145456fd0(+0xc); used beside the point coords for TASK_START_SCENARIO_AT_POSITION; RDR GET_SCENARIO_POINT_HEADING fits too but must sort before 1682 = GET_SCENARIO_POINT_ENTITY",
+   "params": [{"type": "Entity", "name": "entity0"}, {"type": "BOOL", "name": "p1"}],
+   "return_type": "float",
+   "types_source": "modpapi"
+  },
   "0xB4957DE3332519CD": {
    "name": "TASK_USE_SCENARIO_POINT",
    "confidence": "listing",
@@ -70076,6 +70028,18 @@
    "calls": 8,
    "params": [{"type": "Ped", "name": "ped"}, {"type": "Hash", "name": "itemInteractionState"}, {"type": "float", "name": "p2"}],
    "return_type": "void",
+   "types_source": "modpapi"
+  },
+  "0xCAE602E79CABC8C5": {
+   "name": "_IS_SCENARIO_INFO_FLAG_SET",
+   "confidence": "exe-behaviour-medium",
+   "rva": "0x044601D0",
+   "arg_cells": 3,
+   "return_cells": 1,
+   "calls": 28,
+   "evidence": "(point, flag index) -> bool: 144482a10 finds the point in 14ab5d000, takes its type index (+0x4c), the type info via 144f1ba00, tests the bit in info+0x28; literals 11, 130, 132; bracket unordered, between scenario listing-guesses",
+   "params": [{"type": "Entity", "name": "entity0"}, {"type": "int", "name": "i1"}],
+   "return_type": "BOOL",
    "types_source": "modpapi"
   },
   "0xCB50C32EB2E09E03": {
@@ -72267,6 +72231,18 @@
    "evidence": "(bool): stores it at byte +0xd9 of the population/streaming system keyed 0x2b95ea5e, which SET_VEHICLE_POPULATION_BUDGET also reaches (0x1441f8ec0); heist chase/getaway scripts set it to 1. Official GTA V name, signature fits.",
    "params": [{"type": "BOOL", "name": "toggle"}],
    "return_type": "void"
+  },
+  "0x1E5C6769E414BD3C": {
+   "name": "_REQUEST_SCENARIO_TYPE_FOR_PED",
+   "confidence": "exe-behaviour-medium",
+   "rva": "0x04461110",
+   "arg_cells": 5,
+   "return_cells": 1,
+   "calls": 31,
+   "evidence": "(ped, scenario type hash, int, int) -> int: resolves the ped, type index 1404a56a0 and info 144f1b9b0, builds request 1429eab90 and submits it to 140a54d90, returns its id; bracket REQUEST_NAMED..REQUEST_THREAD_EXIT forces REQUEST_S; wording from the model guess",
+   "params": [{"type": "Ped", "name": "ped0"}, {"type": "Hash", "name": "hash1"}, {"type": "int", "name": "i2"}, {"type": "int", "name": "i3"}],
+   "return_type": "int",
+   "types_source": "modpapi"
   },
   "0x25E33C4DE0DC2949": {
    "name": "HAS_CLIP_SET_LOADED",
@@ -79444,6 +79420,18 @@
    "return_type": "void",
    "types_source": "modpapi"
   },
+  "0x079672557DDCDDD8": {
+   "name": "_FIND_CLOSEST_VEHICLE_NODE",
+   "confidence": "exe-behaviour-medium",
+   "rva": "0x0445D730",
+   "arg_cells": 1,
+   "return_cells": 1,
+   "calls": 42,
+   "evidence": "(&search params: coords, radius 25.0, flag bitsets) -> node id: 141a2e900 copies the params (141a2e970, 0x33 flag bits) and searches path nodes (14513b940); the result goes to IS_VEHICLE_NODE_ID_VALID and GET_VEHICLE_NODE_POSITION; just before FIND_SCENARIO_OF_TYPE_HASH",
+   "params": [{"type": "Any", "name": "any0"}],
+   "return_type": "int",
+   "types_source": "modpapi"
+  },
   "0x0A37557A444BA3C3": {
    "name": "GET_GPS_BLIP_ROUTE_LENGTH",
    "confidence": "listing",
@@ -80200,6 +80188,18 @@
    "evidence": "Runs a road-node proximity query (IsPointOnRoad setup, 30 m radius, flag from bool) then a fallback road test; scripts call it on entity coords before _FIND_CLOSEST_VEHICLE_NODE, as a looser IS_POINT_ON_ROAD",
    "params": [{"type": "Vector3", "name": "coords"}, {"type": "BOOL", "name": "includeSwitchedOff"}],
    "return_type": "BOOL"
+  },
+  "0xFBB64A2F78B3A94C": {
+   "name": "_GET_VEHICLE_NODE_TYPE",
+   "confidence": "exe-behaviour-medium",
+   "rva": "0x0445F680",
+   "arg_cells": 2,
+   "return_cells": 1,
+   "calls": 26,
+   "evidence": "(node id, &int) -> bool: 141490fa0 resolves the node and writes byte +0x2b; scripts accept values <=1 or ==11 after _FIND_CLOSEST_VEHICLE_NODE; after GET_VEHICLE_NODE_PROPERTIES; the field's meaning is a guess",
+   "params": [{"type": "int", "name": "i0"}, {"type": "Any*", "name": "ref1"}],
+   "return_type": "BOOL",
+   "types_source": "modpapi"
   },
   "0xFC4479F9AD84683D": {
    "name": "_NAVMESH_SWAP_DEACTIVATE",

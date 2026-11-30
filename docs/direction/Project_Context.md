@@ -28,12 +28,12 @@ Newest first. An entry records a decision as it was taken; one a later decision 
 
 ### A Shaded frame is drawn by the game's own programs, fed as the game feeds them (2026-11-30)
 
-Told that both World screens draw their surfaces with OpenRage's own shaders, the owner ruled: "in anything we do for "shaded render mode" we should never write render / shader code if it is already integrated by the game own compiled shaders, we should use correctly our own shaders baking translation pipeline to use them at runtime and feed them the data they need, and ideally the data needs to be correctly fed just like the game is doing, of course the world viewer by default render in "shaded render mode" so it should respect that".
+Told that both World screens draw their surfaces with OpenRage's own shaders, the owner ruled: "in anything we do for "shaded render mode" we should never write render / shader code if it is already integrated by the game own compiled shaders, we should use correctly our own shaders baking translation pipeline to use them at runtime and feed them the data they need, and ideally the data needs to be correctly fed just like the game is doing".
 
-- **What it binds.** Every Shaded frame: the viewport of one model and the World screen, which opens in Shaded, for every title.
-- **What it ends.** The plain fallback pass that [option C](#each-game-draws-its-world-with-its-own-shader-programs-in-one-shared-frame-host-2026-11-26) allowed inside a game's frame, and the hand-written world shading built since: the owner asked for it to be removed, "completely removing the bad render code you implemented".
-- **What it does not say, and the plan assumes.** That the editor's overlays stay OpenRage's own, that the other shading modes are outside it, and that a frame no game program can draw is shown in another mode and never called Shaded. Each is asked in [the plan's rulings](Shaded_World_Plan.md#asked-of-the-owner).
-- **What the tree holds against it.** The GTA V world runs no game program; the GTA VI world is drawn by a hand-written shader and lit by GTA V Legacy's passes. [Shaded_World_Plan.md](Shaded_World_Plan.md) says what is deleted and what replaces it, in the rows of [R74](Roadmap.md#r74-shaded-is-drawn-by-the-programs-of-the-game).
+- **What it binds.** Every Shaded frame, of the viewport of one model and of the World screen, for every title.
+- **What the owner added that day.** The World switches between Wireframe, Solid, Material and Shaded as a drawable's viewport does, the first three by OpenRage's own shaders. The game's programs are fed and never altered, with overlays built on top. GTA VI's hand-written world shading is deleted at once, and its world draws in Material until its own programs run.
+- **What it ends.** The plain fallback pass that [option C](#each-game-draws-its-world-with-its-own-shader-programs-in-one-shared-frame-host-2026-11-26) allowed inside a game's frame, and the hand-written world shading built since.
+- **What the tree holds against it.** The GTA V world runs no game program; the GTA VI world is drawn by a hand-written shader and lit by GTA V Legacy's passes. [Shaded_World_Plan.md](Shaded_World_Plan.md) says what is deleted and what replaces it, with [what is still asked](Shaded_World_Plan.md#rulings), in the rows of [R74](Roadmap.md#r74-shaded-is-drawn-by-the-programs-of-the-game).
 
 ### Each game draws its world with its own shader programs in one shared frame host (2026-11-26)
 

@@ -789,6 +789,69 @@ fn collapsing_row<HeaderRet, BodyRet>(
     header_inner.inner
 }
 
+/// Rows that open, laid out only while open or in view: a closed row out of view is space of a
+/// closed row's height, measured from the last one drawn.
+///
+/// ⚠ Every closed row is one line: a closed row of another height shifts the rows after it.
+pub(crate) struct ClosedRowsOutOfView {
+    height_id: egui::Id,
+    height: Option<f32>,
+    clip: egui::Rect,
+    gap: f32,
+    top: f32,
+    closed: bool,
+}
+
+impl ClosedRowsOutOfView {
+    /// `every_row` draws them all, for a frame that opens or reveals rows out of view.
+    pub(crate) fn new(ui: &egui::Ui, salt: impl std::hash::Hash, every_row: bool) -> Self {
+        let height_id = ui.make_persistent_id(("closed_row_height", salt));
+        let height = ui.ctx().data(|d| d.get_temp(height_id));
+        Self {
+            height_id,
+            height: height.filter(|_| !every_row),
+            clip: ui.clip_rect(),
+            gap: 0.0,
+            top: 0.0,
+            closed: false,
+        }
+    }
+
+    /// Whether the row whose state is kept at `id` is left out; when it is not, it is drawn next.
+    pub(crate) fn skip(&mut self, ui: &mut egui::Ui, id: egui::Id, default_open: bool) -> bool {
+        let state = egui::collapsing_header::CollapsingState::load_with_default_open(
+            ui.ctx(),
+            id,
+            default_open,
+        );
+        self.closed = state.openness(ui.ctx()) == 0.0;
+        if let Some(height) = self.height.filter(|_| self.closed) {
+            let top = ui.cursor().top() + self.gap;
+            if top + height < self.clip.top() || top > self.clip.bottom() {
+                self.gap += height;
+                return true;
+            }
+        }
+        ui.add_space(std::mem::take(&mut self.gap));
+        self.top = ui.cursor().top();
+        false
+    }
+
+    /// After the row `skip` let through is drawn.
+    pub(crate) fn drawn(&mut self, ui: &egui::Ui) {
+        if self.closed {
+            let height = ui.cursor().top() - self.top;
+            self.height = Some(height);
+            ui.ctx().data_mut(|d| d.insert_temp(self.height_id, height));
+        }
+    }
+
+    /// After the last row.
+    pub(crate) fn end(self, ui: &mut egui::Ui) {
+        ui.add_space(self.gap);
+    }
+}
+
 fn leaf_row<HeaderRet>(
     ui: &mut egui::Ui,
     add_header: impl FnOnce(&mut egui::Ui) -> HeaderRet,

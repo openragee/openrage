@@ -796,6 +796,13 @@ fn filmic(x: vec3<f32>, exposure: f32) -> vec3<f32> {
     return pow(curved, vec3<f32>(0.4545));
 }
 
+// Whether what the targets hold at `clip`, as deep as `far`, is the ground laid under the model:
+// the place its ray meets the ground's square lies as deep.
+fn on_ground(clip: vec2<f32>, far: f32) -> bool {
+    let ground = ground_at(clip);
+    return light.plane.w > 0.0 && ground.met && abs(ground.far - far) <= 1e-3 * far;
+}
+
 // The surfaces the meter looks at: a lattice of this many a side over the frame.
 const LATTICE: i32 = 32;
 
@@ -841,6 +848,11 @@ fn beyond(texel: vec2<i32>, clip: vec2<f32>) -> f32 {
             }
             let at = (vec2<f32>(texel) + 0.5) / vec2<f32>(size) * 2.0 - 1.0;
             let clip = vec2<f32>(at.x, -at.y);
+            // The ground laid under the model is none of its surfaces: metered only with the
+            // whole frame.
+            if far > 0.0 && !whole && on_ground(clip, far) {
+                continue;
+            }
             var luminance = 0.0;
             if far > 0.0 {
                 luminance = dot(lit_at(texel, clip, far), LUMINANCE);

@@ -397,6 +397,8 @@ pub struct MeshletScene {
     frame_light: std::cell::RefCell<Option<frame_light::Lit>>,
     /// Its number among the scenes prepared: a caller tells a scene from the one before it by it.
     number: u64,
+    /// The ground laid under the model, drawn into the targets after its surfaces.
+    ground: ground::Ground,
     /// The tile the sun's shadow is cast into, and the camera's matrix and the light's, which a
     /// frame copies in turn to where the surfaces read the view.
     shadow_map: wgpu::TextureView,
@@ -1399,6 +1401,9 @@ fn light_bytes(lighting: &Lighting, casts: bool, game: u32) -> [u8; LIGHT_BYTES]
     words[72..88].copy_from_slice(&to_tile.to_cols_array());
     words[88..92].copy_from_slice(&sun_shadow::words(sky, casts));
     words[92..212].copy_from_slice(&sky.scene.words());
+    // The ground is a surface of the targets ([`ground`]): the resolve lays none of its own,
+    // and keeps the plane to tell the ground's pixels from the model's where it meters.
+    words[92 + 7] = 0.0;
     words[212..228].copy_from_slice(&lighting.view_proj.to_cols_array());
     let (fits, _) = words[228..].as_chunks_mut::<4>();
     for (held, fit) in fits.iter_mut().zip(env_fit::table()) {
@@ -1662,6 +1667,7 @@ impl MeshletScene {
             )?),
             false => None,
         };
+        let ground = ground::Ground::new(device, &formats);
         Ok(Some(Self {
             draws,
             made,
@@ -1685,6 +1691,7 @@ impl MeshletScene {
             traced: Default::default(),
             frame_light: Default::default(),
             number: PREPARED.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            ground,
             shadow_map,
             matrices,
             rest: Vec::new(),
@@ -1894,6 +1901,13 @@ impl MeshletScene {
         if let Some(over) = &self.over {
             over.update(lighting.camera);
         }
+        if writes.view || writes.light {
+            let written = self.ground.write(queue, lighting) as u64;
+            self.count(|calls| {
+                calls.writes += 1;
+                calls.written += written;
+            });
+        }
         if let (Some(tile), true) = (tile, writes.matrices) {
             self.write(
                 queue,
@@ -2008,6 +2022,12 @@ impl MeshletScene {
             multiview_mask: None,
         });
         self.draw_surfaces(&mut pass, false);
+        if self.ground.record(&mut pass) {
+            self.count(|calls| {
+                calls.draws += 2;
+                calls.binds += 1;
+            });
+        }
     }
 
     /// Fill the mask from the tile and the targets, and meter what the surfaces come to.
@@ -2056,6 +2076,7 @@ mod forward;
 mod forward_frame;
 mod frame_around;
 mod frame_light;
+mod ground;
 mod resolve;
 mod scene;
 mod shared;

@@ -519,10 +519,25 @@ fn effects() -> MutexGuard<'static, Option<ShaderDefinitions>> {
     let mut known = EFFECTS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if !KEPT_READ.swap(true, Ordering::Relaxed) && known.is_none() {
-        *known = kept_effects_path().and_then(|path| kept_effects(&path));
+    // Set once the read is done, under the lock, so `kept_effects_ready` says false until then.
+    if !KEPT_READ.load(Ordering::Acquire) {
+        if known.is_none() {
+            *known = kept_effects_path().and_then(|path| kept_effects(&path));
+        }
+        KEPT_READ.store(true, Ordering::Release);
     }
     known
+}
+
+/// Whether the effects an earlier run kept have been read; the first call starts reading them on a worker.
+///
+/// ⚠ The kept file is tens of megabytes of JSON: read on the UI thread it held a frame half a second.
+pub(super) fn kept_effects_ready() -> bool {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if !STARTED.swap(true, Ordering::Relaxed) {
+        std::thread::spawn(|| drop(effects()));
+    }
+    KEPT_READ.load(Ordering::Acquire)
 }
 
 /// The effects kept at `path`; `None` where there are none or they do not read.

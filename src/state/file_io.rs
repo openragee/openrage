@@ -13,6 +13,16 @@ pub(super) struct SaveJob {
     pub(super) receiver: Receiver<SaveResult>,
 }
 
+/// `payload` with the check its first frame makes already made, on the loader rather than the UI thread.
+///
+/// ⚠ A metadata document's check writes the whole document: 100 ms of a 1 MB body's first frame.
+fn validated(mut payload: DocPayload) -> DocPayload {
+    if let DocPayload::Meta(meta) = &mut payload {
+        meta.refresh_validation();
+    }
+    payload
+}
+
 /// The files and folders named on the command line, which is how the shell
 /// hands OpenRage something it has been asked to open.
 pub fn command_line_paths(args: impl IntoIterator<Item = std::ffi::OsString>) -> Vec<PathBuf> {
@@ -153,7 +163,7 @@ impl AppState {
         if self.load_receiver.is_some() {
             return;
         }
-        if let Some((path, kind, data, row)) = self.next_waiting_gta6_script() {
+        if let Some((path, kind, data, row)) = self.next_waiting_load() {
             return self.spawn_inline_load(path, kind, data, row);
         }
         let path = match self.pending_loads.pop_front() {
@@ -200,7 +210,7 @@ impl AppState {
                 parse_payload_from_path(&path_clone, kind, provider).map(|(payload, resource)| {
                     LoadResult::Success {
                         path: path_clone.clone(),
-                        payload,
+                        payload: validated(payload),
                         binding: None,
                         resource,
                     }
@@ -314,21 +324,11 @@ impl AppState {
         data: Vec<u8>,
         binding: Option<RpfEntryBinding>,
     ) {
-        // ⚠ A script decompiles for seconds: it waits for the load worker and is never read here.
-        if self.load_receiver.is_some() && gta6_script::may_be_script(kind, &data) {
-            return self.gta6_script_waits((path, kind, data, binding));
+        // ⚠ Never read here while the worker is busy: a parse on the UI thread froze the window for as long as it took.
+        if self.load_receiver.is_some() {
+            return self.wait_for_the_loader((path, kind, data, binding));
         }
         let provider = self.keys.provider();
-        if self.load_receiver.is_some() {
-            match parse_payload(&path, kind, &data, provider) {
-                Ok(payload) => {
-                    let resource = resource_image_for(kind, &data);
-                    let _id = self.insert_document(path, payload, binding, resource);
-                }
-                Err(e) => self.report_load_error(&path, e),
-            }
-            return;
-        }
         self.loading = LoadingState::Loading;
         let (tx, rx): (Sender<LoadResult>, Receiver<LoadResult>) = channel();
         self.load_receiver = Some((path.clone(), rx));
@@ -339,7 +339,7 @@ impl AppState {
             let result = parse_payload(&path_clone, kind, &data, provider).map(|payload| {
                 LoadResult::Success {
                     path: path_clone.clone(),
-                    payload,
+                    payload: validated(payload),
                     binding,
                     resource: resource_image_for(kind, &data),
                 }
@@ -457,7 +457,7 @@ impl AppState {
             return false;
         }
         self.pending_loads.clear();
-        self.forget_waiting_gta6_scripts();
+        self.forget_waiting_loads();
         self.batch_loading = false;
         self.loading = LoadingState::Idle;
         true

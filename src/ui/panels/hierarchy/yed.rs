@@ -8,12 +8,16 @@ pub(crate) fn short_name(expr: &or_io::gta5::CrExpressions) -> String {
     stem.to_ascii_lowercase()
 }
 
-pub(super) fn draw_yed(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
-    let dict: or_io::gta5::CrExpressionsDictionary =
-        match state.document(doc_id).map(|d| &d.payload) {
-            Some(DocPayload::Resource(or_io::Asset::ExpressionDict(d))) => d.clone(),
-            _ => return,
-        };
+pub(super) fn draw_yed(
+    ui: &mut egui::Ui,
+    state: &mut AppState,
+    doc_id: DocumentId,
+    payload: &DocPayload,
+) {
+    let dict: &or_io::gta5::CrExpressionsDictionary = match payload {
+        DocPayload::Resource(or_io::Asset::ExpressionDict(d)) => d,
+        _ => return,
+    };
 
     if dict.entries.is_empty() {
         empty_centered(ui, "No expressions in this dictionary");

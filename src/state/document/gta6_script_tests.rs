@@ -541,11 +541,9 @@ fn a_script_opened_while_another_load_is_in_flight_waits_for_the_load_worker() {
     state.open_bytes("demo_second".into(), DocumentKind::Hex, vec![0u8; 64]);
     state.open_bytes("demo_second".into(), DocumentKind::Hex, vec![0u8; 64]);
     assert!(state.documents.is_empty());
-    // Bytes no script starts as are read at once, as they were.
+    // Any other bytes wait too: nothing is read on the UI thread while the worker is busy.
     state.open_bytes("demo_third".into(), DocumentKind::Hex, vec![1u8; 64]);
-    assert_eq!(state.documents.len(), 1);
-    assert!(may_be_script(DocumentKind::Gta6Script, &[]));
-    assert!(!may_be_script(DocumentKind::Text, &[0u8; 64]));
+    assert!(state.documents.is_empty());
 
     // The worker is free once the first load ends: the script that waited is the load in flight.
     tx.send(LoadResult::Error {
@@ -556,8 +554,10 @@ fn a_script_opened_while_another_load_is_in_flight_waits_for_the_load_worker() {
     state.poll_load_result();
     let in_flight = state.load_receiver.as_ref().map(|(path, _)| path.clone());
     assert_eq!(in_flight, Some(PathBuf::from("demo_second")));
-    // It waited once, however often it was asked.
-    assert!(state.next_waiting_gta6_script().is_none());
+    // Each waited once, however often it was asked.
+    let next = state.next_waiting_load().map(|load| load.0);
+    assert_eq!(next, Some(PathBuf::from("demo_third")));
+    assert!(state.next_waiting_load().is_none());
 }
 
 #[test]

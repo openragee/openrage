@@ -1,12 +1,16 @@
 use super::*;
 
-pub(super) fn draw_ycd(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
-    let dict: or_io::gta5::CrClipDictionary = match state.document(doc_id).map(|d| &d.payload) {
-        Some(DocPayload::Resource(or_io::Asset::Clips(d))) => d.clone(),
-        _ => return,
+pub(super) fn draw_ycd(
+    ui: &mut egui::Ui,
+    state: &mut AppState,
+    doc_id: DocumentId,
+    payload: &DocPayload,
+) {
+    let DocPayload::Resource(or_io::Asset::Clips(dict)) = payload else {
+        return;
     };
 
-    if or_anim::clip::clips(&dict).next().is_none() {
+    if or_anim::clip::clips(dict).next().is_none() {
         empty_centered(ui, "No clips in this dictionary");
         return;
     }
@@ -15,35 +19,27 @@ pub(super) fn draw_ycd(ui: &mut egui::Ui, state: &mut AppState, doc_id: Document
     let filter_active = !super::ui_state(state).filter.is_empty();
     let filter_lc = super::ui_state(state).filter.to_ascii_lowercase();
 
-    let rows: Vec<(u32, String, f32, u16, usize)> = or_anim::clip::clips(&dict)
-        .map(|(key, clip)| {
+    let mut total = 0;
+    let rows: Vec<(u32, String, &or_io::gta5::CrClipAny)> = or_anim::clip::clips(dict)
+        .filter_map(|(key, clip)| {
+            total += 1;
             let name = &or_anim::clip::header(clip).name.data;
             let label = if name.is_empty() {
                 format!("#{key:08X}")
             } else {
                 name.clone()
             };
-            let animation = or_anim::clip::primary(&dict, clip);
-            let frames = animation.map(|a| a.num_frames).unwrap_or(0);
-            let bones = animation
-                .map(|a| or_anim::clip::bone_ids(a).len())
-                .unwrap_or(0);
-            (key, label, or_anim::clip::duration(clip), frames, bones)
+            (!filter_active || label.to_ascii_lowercase().contains(&filter_lc))
+                .then_some((key, label, clip))
         })
         .collect();
 
-    let visible = rows
-        .iter()
-        .filter(|(_, label, _, _, _)| {
-            !filter_active || label.to_ascii_lowercase().contains(&filter_lc)
-        })
-        .count();
     let count_text = if filter_active {
-        format!("{} of {} clips match", visible, rows.len())
+        format!("{} of {} clips match", rows.len(), total)
     } else {
         format!(
             "{} clips, {} animations",
-            rows.len(),
+            total,
             dict.anim_dictionary
                 .as_deref()
                 .map_or(0, |a| a.animations.entries().count())
@@ -57,11 +53,11 @@ pub(super) fn draw_ycd(ui: &mut egui::Ui, state: &mut AppState, doc_id: Document
         .clip
         .filter(|c| c.document == doc_id)
         .map(|c| c.clip_key);
+    let reveal = revealing(state, doc_id)
+        .and_then(|sel| rows.iter().position(|(key, ..)| dict_entry_id(*key) == sel));
 
-    for (key, label, duration, frames, bones) in &rows {
-        if filter_active && !label.to_ascii_lowercase().contains(&filter_lc) {
-            continue;
-        }
+    rows_in_view(ui, rows.len(), reveal, |ui, i| {
+        let (key, label, clip) = &rows[i];
         let sel = dict_entry_id(*key);
         let row_id = id_root.with(("ycd_clip", *key));
         consume_scroll_to(state, doc_id, sel, ui.ctx(), row_id);
@@ -72,6 +68,10 @@ pub(super) fn draw_ycd(ui: &mut egui::Ui, state: &mut AppState, doc_id: Document
         } else {
             theme::TEXT_PRIMARY
         };
+        let animation = or_anim::clip::primary(dict, clip);
+        let frames = animation.map_or(0, |a| a.num_frames);
+        let bones = animation.map_or(0, |a| or_anim::clip::bone_ids(a).len());
+        let duration = or_anim::clip::duration(clip);
 
         let resp = leaf_row(ui, |ui| {
             let job = icons::icon_label(
@@ -95,5 +95,5 @@ pub(super) fn draw_ycd(ui: &mut egui::Ui, state: &mut AppState, doc_id: Document
             state.preview_scene.set_clip(doc_id, *key);
             state.anim.invalidate();
         }
-    }
+    });
 }

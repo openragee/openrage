@@ -159,7 +159,7 @@ pub struct StarsPass {
     bind: RefCell<Option<wgpu::BindGroup>>,
     /// The catalogue last uploaded and its buffer, and the profile last bound.
     held: RefCell<Option<(Arc<PointStars>, wgpu::Buffer)>>,
-    profile: RefCell<Option<*const SkyMap>>,
+    profile: RefCell<Option<usize>>,
     /// How many stars the frame draws.
     drawn: Cell<u32>,
 }
@@ -346,7 +346,7 @@ impl StarsPass {
             queue.write_buffer(&buffer, 0, bytemuck::cast_slice(&bytes));
             *self.held.borrow_mut() = Some((Arc::clone(stars), buffer));
         }
-        if *self.profile.borrow() != Some(std::ptr::from_ref(profile)) {
+        if *self.profile.borrow() != Some(std::ptr::from_ref(profile).addr()) {
             let texture = super::sky_view::map_texture(&self.device, queue, Some(profile));
             *self.bind.borrow_mut() = Some(bind_of(
                 &self.device,
@@ -355,7 +355,7 @@ impl StarsPass {
                 &texture,
                 &self.sampler,
             ));
-            *self.profile.borrow_mut() = Some(std::ptr::from_ref(profile));
+            *self.profile.borrow_mut() = Some(std::ptr::from_ref(profile).addr());
         }
         let turn = Mat4::from_mat3(Mat3::from_mat4(view));
         queue.write_buffer(
@@ -475,7 +475,7 @@ pub struct DiscsPass {
     sampler: wgpu::Sampler,
     bind: RefCell<Option<wgpu::BindGroup>>,
     /// The face of the moon last bound: a black texel stands for one not read.
-    face: RefCell<Option<Option<*const SkyMap>>>,
+    face: RefCell<Option<Option<usize>>>,
     shown: Cell<bool>,
 }
 
@@ -525,7 +525,7 @@ impl DiscsPass {
         let Some(night) = night else {
             return;
         };
-        let held = face.map(std::ptr::from_ref);
+        let held = face.map(|f| std::ptr::from_ref(f).addr());
         if *self.face.borrow() != Some(held) {
             let texture = super::sky_view::map_texture(&self.device, queue, face);
             *self.bind.borrow_mut() = Some(bind_of(

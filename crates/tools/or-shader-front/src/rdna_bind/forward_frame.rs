@@ -105,7 +105,7 @@ pub fn frame_of(hash: u32) -> Option<Frame> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use or_io::gta5::shaders::sgd5::{Sgd5Resource, Sgd5Table};
 
     use super::*;
@@ -123,7 +123,15 @@ mod tests {
     /// A lit forward pixel program (targets 0 and 1 written whole) whose four constant buffers,
     /// at registers 0 to 3, are named `names`.
     fn native(names: &[u32; 4]) -> (Native, Sgd5Table) {
-        let exports = [(9u32, 0u32), (0, 15), (1, 15)];
+        exporting(&[(9, 0), (0, 15), (1, 15)], names)
+    }
+
+    /// A pixel program that exports `exports`, each a target and a component mask, whose four
+    /// constant buffers, at registers 0 to 3, are named `names`.
+    pub(in crate::rdna_bind) fn exporting(
+        exports: &[(u32, u32)],
+        names: &[u32; 4],
+    ) -> (Native, Sgd5Table) {
         let words = (exports.iter())
             .flat_map(|(target, en)| [(0x3E << 26) | (target << 4) | en, 0])
             .collect();
@@ -173,7 +181,7 @@ mod tests {
 
     /// The stage: the probe levels' do-while as the lit program runs it, on binding 0's dword
     /// `count` (it goes on while `count - 1` is past the level), and a read of each other buffer.
-    fn lowered(count: &str) -> Lowered {
+    pub(in crate::rdna_bind) fn lowered(count: &str) -> Lowered {
         let wgsl = format!(
             "@group(0) @binding(0) var<uniform> cb0_: array<vec4<u32>, 128>;
 @group(0) @binding(1) var<uniform> cb1_: array<vec4<u32>, 41>;

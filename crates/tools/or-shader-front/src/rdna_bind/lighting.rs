@@ -30,6 +30,13 @@ pub fn lighting_of(exports: &[(u8, u8)]) -> bool {
     colour == [(0, WHOLE), (1, TWO)]
 }
 
+/// Whether `exports` are those of a pass that bakes a table a lighting pass reads: two channels
+/// of one target.
+pub fn table_of(exports: &[(u8, u8)]) -> bool {
+    let mut colour = (exports.iter()).filter(|(target, _)| *target < COLOUR_TARGETS);
+    colour.next() == Some(&(0, TWO)) && colour.all(|export| *export == (0, TWO))
+}
+
 /// The lights' constant buffer, 544 bytes.
 const LIGHTS: u32 = 0xBC56_297B;
 const LIGHTS_BYTES: usize = 544;
@@ -229,6 +236,45 @@ pub fn lower(native: &Native, table: &Sgd5Table) -> Result<Lowered, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rdna_bind::forward_frame::tests::{exporting, lowered};
+    use crate::rdna_bind::forward_frame::{DIRECTIONAL_LIGHT, VIEW_LIGHTING};
+    use crate::rdna_bind::shading::feed;
+
+    const FRAME_RECORD: u32 = 0x6E87_25E4;
+    const LIGHTING: [(u32, u32); 3] = [(9, 0), (0, 15), (1, 3)];
+    /// The occlusion's strength in the view's lighting record, +0x228: row 34, its third dword.
+    const OCCLUSION: &str = "cb0_[34].z";
+
+    #[test]
+    fn a_lighting_stage_is_fed_whole_and_one_of_other_targets_or_names_is_not() {
+        let names = [VIEW_LIGHTING, LIGHTS, FRAME_RECORD, DIRECTIONAL_LIGHT];
+        let (native, table) = exporting(&LIGHTING, &names);
+        let none = Sgd5Table::default();
+        let stage = feed(&native, lowered(OCCLUSION), &table, &none)
+            .expect("a lighting stage is fed whole");
+        let feeds: Vec<Feed> = stage.feeds.into_iter().map(|fed| fed.feed).collect();
+        assert_eq!(feeds[0], Feed::Frame(Frame::ViewLighting));
+        assert_eq!(feeds[1], at_rest(Feed::Zero(Some(LIGHTS))).unwrap());
+        assert_eq!(feeds[2], Feed::Stated(vec![0; FRAME_RECORD_BYTES]));
+        assert_eq!(feeds[3], Feed::Frame(Frame::DirectionalLight));
+        // One channel fewer of the second target is no lighting pass, and no pass the frame knows.
+        let (other, table) = exporting(&[(9, 0), (0, 15), (1, 1)], &names);
+        let fed = feed(&other, lowered(OCCLUSION), &table, &none);
+        assert_eq!(fed.err(), Some(Unfed::Targets));
+        // A name the table does not state is refused by that name: the clear coat's fifth target.
+        let coated = [VIEW_LIGHTING, LIGHTS, FRAME_RECORD, 0x26AC_6217];
+        let (native, table) = exporting(&LIGHTING, &coated);
+        let fed = feed(&native, lowered(OCCLUSION), &table, &none);
+        assert_eq!(fed.err(), Some(Unfed::Unlit(0x26AC_6217)));
+        // The occlusion's strength is a lighting pass's to read: a lit forward one is refused it,
+        // and a lighting pass is refused a place of the record nothing states.
+        let (forward, table) = exporting(&[(9, 0), (0, 15), (1, 15)], &names);
+        let fed = feed(&forward, lowered(OCCLUSION), &table, &none);
+        assert_eq!(fed.err(), Some(Unfed::Unread(VIEW_LIGHTING)));
+        let (native, table) = exporting(&LIGHTING, &names);
+        let fed = feed(&native, lowered("cb0_[4].x"), &table, &none);
+        assert_eq!(fed.err(), Some(Unfed::Unread(VIEW_LIGHTING)));
+    }
 
     /// Every name the standard material's lighting program binds.
     const NAMES: [u32; 51] = [
@@ -294,6 +340,10 @@ mod tests {
         assert!(!lighting_of(&[(0, 15)]), "an emissive forward pass");
         let deferred = [(0, 15), (1, 15), (2, 15), (3, 15), (4, 3)];
         assert!(!lighting_of(&deferred));
+        // A table's bake writes two channels of one target, and a lighting pass does not.
+        assert!(table_of(&[(0, 3)]) && table_of(&[(0, 3), (9, 0)]));
+        assert!(!table_of(&[(0, 15)]) && !table_of(&[(0, 3), (1, 3)]) && !table_of(&[]));
+        assert!(!table_of(&[(0, 15), (1, 3)]) && !lighting_of(&[(0, 3)]));
     }
 
     #[test]

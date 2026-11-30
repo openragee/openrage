@@ -481,7 +481,7 @@ fn the_passes_of_a_batch_keep_what_the_driver_compiled_once_and_whole() {
 #[test]
 fn the_developer_s_aids_are_words_separated_by_commas() {
     let aids = Aids::parse(
-        "target=3, pixel=C:/a b/p.wgsl,over=o.wgsl,plain-device,unknown,mesh=m.wgsl,record=r.bin,unguarded,meter=frame",
+        "target=3, pixel=C:/a b/p.wgsl,over=o.wgsl,plain-device,unknown,mesh=m.wgsl,record=r.bin,unguarded,meter=frame,lit=game,light=l.wgsl",
     );
     assert_eq!(
         aids,
@@ -494,10 +494,13 @@ fn the_developer_s_aids_are_words_separated_by_commas() {
             plain_device: true,
             unguarded: true,
             whole_frame: true,
+            lit_by_game: true,
+            light: Some("l.wgsl".into()),
         }
     );
     assert_eq!(Aids::parse(""), Aids::default());
     assert!(!Aids::parse("meter=model").whole_frame);
+    assert!(!Aids::parse("lit=port").lit_by_game);
 }
 
 /// The pixel stage with `more` constant buffers beside its own, each read, declared as bound

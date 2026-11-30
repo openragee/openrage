@@ -19,6 +19,15 @@ const CONTAINER_LIMIT: u64 = 1 << 30;
 /// The kind of material the pass lights: the standard one.
 const STANDARD: usize = 0;
 
+/// The vertex stage the falloff table is baked with: a triangle over the whole target that hands
+/// the game's program each texel's place, from nought to one across and down.
+const TABLE_VERTEX: &str = "
+struct Out { @builtin(position) position: vec4<f32>, @location(0) param0_: vec4<f32> }
+@vertex fn main(@builtin(vertex_index) i: u32) -> Out {
+    let corner = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return Out(vec4<f32>(corner * 2.0 - 1.0, 0.0, 1.0), vec4<f32>(corner.x, 1.0 - corner.y, 0.0, 1.0));
+}";
+
 /// The pass as far as it is built: nothing while the worker builds it, then the pass or why
 /// there is none.
 type Slot = Arc<Mutex<Option<Result<Arc<FrameLightPass>, String>>>>;
@@ -46,9 +55,9 @@ fn feeds(stage: &Stage, out: &mut BTreeMap<(u32, u32), Feed>) {
 /// holds its programs, and translated.
 fn stages(archive: &Path) -> Result<FrameLightStages, String> {
     let file = std::fs::File::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
-    let mut scan = Rpf9Scan::new(&file, 0..u64::MAX).map_err(|e| e.to_string())?;
+    let scan = Rpf9Scan::new(&file, 0..u64::MAX).map_err(|e| e.to_string())?;
     let mut why = "the archive holds no effect container".to_string();
-    while let Some(find) = scan.next() {
+    for find in scan {
         let find = find.map_err(|e| e.to_string())?;
         if !matches!(find.kind, Rpf9BodyKind::Sgd5 { .. }) {
             continue;
@@ -79,10 +88,22 @@ fn stages(archive: &Path) -> Result<FrameLightStages, String> {
         let mut fed = BTreeMap::new();
         feeds(&pass.vertex, &mut fed);
         feeds(&pass.pixel, &mut fed);
+        let falloff = or_cli::gta6_falloff_program(&container).and_then(|(program, effect)| {
+            let mut producer = wgpu::naga::front::wgsl::parse_str(TABLE_VERTEX)
+                .map_err(|e| e.emit_to_string(TABLE_VERTEX))?;
+            let table = &program.variables;
+            let pixel = inflated(program)?;
+            let stage = or_cli::translate_gta6_table_pass(&mut producer, &pixel, table, effect)?;
+            Ok((Arc::new(producer), stage.module))
+        });
+        if let Err(why) = &falloff {
+            tracing::warn!(%why, "the falloff table is not baked by the game's program: a surface is lit whichever way it faces the light");
+        }
         return Ok(FrameLightStages {
             vertex: pass.vertex.module,
             fragment: pass.pixel.module,
             feeds: fed,
+            falloff: falloff.ok(),
         });
     }
     Err(why)
@@ -115,13 +136,13 @@ pub(crate) fn refresh(
     let mut held = PASS.lock().unwrap_or_else(PoisonError::into_inner);
     let slot = held.get_or_insert_with(|| {
         let slot = Slot::default();
-        let (theirs, device) = (Arc::clone(&slot), device.clone());
+        let (theirs, device, queue) = (Arc::clone(&slot), device.clone(), queue.clone());
         let archive = archive();
         let task = move || {
             let built = archive
                 .ok_or_else(|| "no GTA VI install holds the effect container".to_string())
                 .and_then(|archive| stages(&archive))
-                .and_then(|stages| FrameLightPass::build(&device, &stages));
+                .and_then(|stages| FrameLightPass::build(&device, &queue, &stages));
             if let Err(why) = &built {
                 tracing::warn!(%why, "GTA VI's lighting pass did not prepare: the frame is lit by the editor's own lighting");
             }
@@ -139,12 +160,18 @@ pub(crate) fn refresh(
     if scene.lit_by_game() {
         return;
     }
-    match scene.light_with(device, queue, Some(pass)) {
+    // What the device refuses of the groups is the pass's refusal, and no panic.
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let bound = scene.light_with(device, queue, Some(pass));
+    let refused = pollster::block_on(validation.pop()).map(|error| error.to_string());
+    match bound.and(refused.map_or(Ok(()), Err)) {
         Ok(()) => tracing::info!(
             "a GTA VI frame's standard pixels are lit by the game's own lighting program"
         ),
+        // ponytail: one scene's refusal ends the pass for the session; no scene is asked again.
         Err(why) => {
             tracing::warn!(%why, "GTA VI's lighting pass does not bind to the scene");
+            let _ = scene.light_with(device, queue, None);
             *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(Err(why));
         }
     }

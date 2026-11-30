@@ -84,6 +84,20 @@ fn digests(bytes: &[u8]) -> (u64, u64) {
 }
 
 impl Made {
+    /// What a pass that samples the screen and tables makes: its sampler holds a place past an
+    /// edge to the edge, where a material's repeats.
+    pub(super) fn clamped(device: &wgpu::Device) -> Self {
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        Self {
+            samplers: HashMap::from([(false, sampler)]),
+            ..Self::default()
+        }
+    }
+
     /// A buffer holding `bytes` for `usage`: with `shared`, the one already made of the same
     /// where there is one. A buffer a frame writes, or a stage may write, is never shared.
     pub(super) fn buffer(

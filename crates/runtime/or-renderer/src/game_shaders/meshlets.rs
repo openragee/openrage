@@ -52,7 +52,9 @@ const STAGE_BINDINGS: u32 = 64;
 /// install's cycles metered whole, as the game meters one, and not by the model's surfaces alone.
 /// `traced` and `traced=FILE` have the sun's mask written by the game's walk, which
 /// [`super::trace::traced_aid`] reads. `lit=game` has the pixels of the standard material lit by
-/// the game's own lighting program, translated ([`FrameLightPass`]), where a caller hands one.
+/// the game's own lighting program, translated ([`FrameLightPass`]), where a caller hands one, and
+/// `light=FILE` draws that pass with a pixel stage of WGSL of one's own, such as one
+/// `rpf scan-frame-pass --wgsl` wrote.
 #[derive(Debug, Default, PartialEq)]
 struct Aids {
     target: f32,
@@ -64,6 +66,7 @@ struct Aids {
     unguarded: bool,
     whole_frame: bool,
     lit_by_game: bool,
+    light: Option<String>,
 }
 
 impl Aids {
@@ -78,6 +81,7 @@ impl Aids {
                 Some(("record", file)) => aids.record = Some(file.to_owned()),
                 Some(("meter", "frame")) => aids.whole_frame = true,
                 Some(("lit", "game")) => aids.lit_by_game = true,
+                Some(("light", file)) => aids.light = Some(file.to_owned()),
                 None if word == "plain-device" => aids.plain_device = true,
                 None if word == "unguarded" => aids.unguarded = true,
                 _ => {}

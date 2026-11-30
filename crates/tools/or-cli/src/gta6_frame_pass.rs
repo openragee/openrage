@@ -47,6 +47,49 @@ pub fn gta6_frame_programs(file: &Sgd5File, kind: usize) -> Result<[FrameProgram
     Ok([(vertex, &screen.parameters), (pixel, &lighting.parameters)])
 }
 
+/// The effect and the technique that bake the table a lighting program reads a disc of
+/// light's share above a surface's horizon from.
+const FALLOFF_EFFECT: &str = "deferred_lighting";
+const FALLOFF_TECHNIQUE: &str = "areaLightIlluminance";
+
+/// The pixel program that bakes the falloff table, as `file` holds it.
+pub fn gta6_falloff_program(file: &Sgd5File) -> Result<FrameProgram<'_>, String> {
+    let effect = effect_named(file, FALLOFF_EFFECT)?;
+    let (_, pixel) = technique_pass(file, effect, FALLOFF_TECHNIQUE, 0)
+        .ok_or_else(|| format!("{FALLOFF_EFFECT} has no pass of {FALLOFF_TECHNIQUE}"))?;
+    Ok((pixel, &effect.parameters))
+}
+
+/// The pixel stage of a pass that bakes a table: the inflated container `pixel` translated and
+/// linked to `producer`, a vertex stage that covers the target and gives, as its parameters in
+/// order, what the program reads of each slot it takes; `table` is the program's own and
+/// `effect` the first table of the effect that runs it.
+pub fn translate_gta6_table_pass(
+    producer: &mut naga::Module,
+    pixel: &[u8],
+    table: &Sgd5Table,
+    effect: &Sgd5Table,
+) -> Result<Stage, String> {
+    let native = rdna_bind::native(pixel).map_err(|why| why.to_string())?;
+    let lowered =
+        rdna_bind::kept::lower(&native, &BTreeSet::new()).map_err(|why| said("pixel", &why))?;
+    let mut stage = feed(&native, lowered, table, effect).map_err(|why| said("pixel", &why))?;
+    let slots = (native.program.inputs.iter())
+        .map(|input| u32::from(input.slot))
+        .collect();
+    let options = link::Options {
+        slots,
+        ..link::Options::default()
+    };
+    link::link(
+        producer,
+        std::sync::Arc::make_mut(&mut stage.module),
+        &options,
+    )
+    .map_err(|why| said("pass", &why))?;
+    Ok(stage)
+}
+
 fn said(stage: &str, why: &dyn std::fmt::Display) -> String {
     format!("{stage} program: {why}")
 }

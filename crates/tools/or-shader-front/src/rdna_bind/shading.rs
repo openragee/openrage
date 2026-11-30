@@ -899,7 +899,9 @@ pub fn refused_by_bindings(
     let mesh = kind == ShaderKind::Mesh;
     let picked = picks(&native.program.words);
     let forward = super::forward::forward_of(&picked.exports).filter(|_| !mesh);
-    let lighting = kind == ShaderKind::Pixel && super::lighting::lighting_of(&picked.exports);
+    let lighting = kind == ShaderKind::Pixel
+        && (super::lighting::lighting_of(&picked.exports)
+            || super::lighting::table_of(&picked.exports));
     let established = deferred_targets(&picked.exports) || forward.is_some() || lighting;
     if kind == ShaderKind::Pixel && !established {
         return Some(Unfed::Targets);
@@ -983,7 +985,9 @@ fn fed(
     let stage_group = u32::from(kind == ShaderKind::Pixel);
     let picked = picks(&native.program.words);
     let forward = super::forward::forward_of(&picked.exports).filter(|_| !mesh);
-    let lighting = kind == ShaderKind::Pixel && super::lighting::lighting_of(&picked.exports);
+    let lighting = kind == ShaderKind::Pixel
+        && (super::lighting::lighting_of(&picked.exports)
+            || super::lighting::table_of(&picked.exports));
     let established = deferred_targets(&picked.exports) || forward.is_some() || lighting;
     if kind == ShaderKind::Pixel && !established {
         return Err(Unfed::Targets);

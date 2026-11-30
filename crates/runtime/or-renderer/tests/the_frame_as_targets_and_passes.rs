@@ -33,7 +33,7 @@ enum Draws {
 
 /// Each source file that begins a render pass, a compute pass or a copy between textures, with
 /// how many places of each it holds.
-const SITES: [(&str, Draws, [usize; 3]); 21] = [
+const SITES: [(&str, Draws, [usize; 3]); 22] = [
     ("game_shaders/ambient.rs", Draws::Frame, [1, 0, 0]),
     ("game_shaders/bloom.rs", Draws::Frame, [1, 0, 0]),
     ("game_shaders/deferred.rs", Draws::Frame, [2, 0, 0]),
@@ -43,6 +43,12 @@ const SITES: [(&str, Draws, [usize; 3]); 21] = [
     ("game_shaders/meshlets.rs", Draws::Model, [3, 0, 0]),
     // The forward surfaces over the lit frame, and before them what each lets through of it.
     ("game_shaders/meshlets/forward.rs", Draws::Model, [2, 0, 0]),
+    // The falloff table GTA VI's lighting program reads, baked once a device.
+    (
+        "game_shaders/meshlets/frame_light.rs",
+        Draws::Apart,
+        [1, 0, 0],
+    ),
     ("game_shaders/meshlets/sun_mask.rs", Draws::Model, [1, 0, 0]),
     ("game_shaders/shadow.rs", Draws::Frame, [2, 0, 0]),
     ("game_shaders/stand_in.rs", Draws::Apart, [2, 0, 0]),

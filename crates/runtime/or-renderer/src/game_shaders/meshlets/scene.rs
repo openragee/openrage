@@ -23,6 +23,9 @@ pub struct Scene {
     /// How far what stands close to a surface hides the light from all around from it: nought
     /// hides none, one all that the frame's depth shows standing in the way.
     pub hidden: f32,
+    /// One where a smooth surface mirrors a photographer's studio and not the probe: a lamp
+    /// overhead, a strip to each side, pale walls and a dark floor.
+    pub studio: f32,
 }
 
 /// How bright the sky is along seventy-two ways over the upper half: six rings of twelve, from

@@ -1,8 +1,13 @@
 use super::*;
 
-pub(super) fn draw_ydr(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
-    let drawable = match state.document(doc_id).map(|d| &d.payload) {
-        Some(DocPayload::Resource(or_io::Asset::Drawable(d))) => d.clone(),
+pub(super) fn draw_ydr(
+    ui: &mut egui::Ui,
+    state: &mut AppState,
+    doc_id: DocumentId,
+    payload: &DocPayload,
+) {
+    let drawable = match payload {
+        DocPayload::Resource(or_io::Asset::Drawable(d)) => d,
         _ => return,
     };
     let outline = DrawableOutline::of(&drawable.base, &drawable.lights, drawable.bound.as_deref());

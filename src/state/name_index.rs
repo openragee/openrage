@@ -342,25 +342,28 @@ impl NameIndex {
     }
 
     /// Take the names the scan has sent; once it has ended, how many it sent in all.
+    ///
+    /// ⚠ Runs on the UI thread each frame, so it takes what fits in a few milliseconds and leaves the
+    /// rest in the channel: a whole install's names at once held the first frame 0.5 s.
     pub fn drain_bg(&mut self) -> Option<usize> {
-        let mut pending: Vec<NameBatch> = Vec::new();
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(4);
         let mut ended = false;
-        if let Some(rx) = self.bg_rx.as_ref() {
-            loop {
-                match rx.try_recv() {
-                    Ok(batch) => pending.push(batch),
-                    Err(TryRecvError::Empty) => break,
-                    Err(TryRecvError::Disconnected) => {
-                        ended = true;
-                        break;
+        while std::time::Instant::now() < until {
+            let Some(rx) = self.bg_rx.as_ref() else {
+                break;
+            };
+            match rx.try_recv() {
+                Ok(batch) => {
+                    self.scan_found += batch.len();
+                    for (category, name) in batch {
+                        self.add(category, name);
                     }
                 }
-            }
-        }
-        for batch in pending {
-            self.scan_found += batch.len();
-            for (category, name) in batch {
-                self.add(category, name);
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    ended = true;
+                    break;
+                }
             }
         }
         if !ended {

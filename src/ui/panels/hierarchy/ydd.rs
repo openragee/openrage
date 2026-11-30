@@ -1,8 +1,13 @@
 use super::*;
 
-pub(super) fn draw_ydd(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
-    let dict = match state.document(doc_id).map(|d| &d.payload) {
-        Some(DocPayload::Resource(or_io::Asset::DrawableDict(d))) => d.clone(),
+pub(super) fn draw_ydd(
+    ui: &mut egui::Ui,
+    state: &mut AppState,
+    doc_id: DocumentId,
+    payload: &DocPayload,
+) {
+    let dict = match payload {
+        DocPayload::Resource(or_io::Asset::DrawableDict(d)) => d,
         _ => return,
     };
     let entries: Vec<(usize, u32, DrawableOutline<'_>)> = (dict.codes.iter().zip(&dict.entries))

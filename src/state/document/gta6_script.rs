@@ -26,7 +26,6 @@ mod jobs;
 #[path = "gta6_script_lists.rs"]
 mod lists;
 
-pub(crate) use jobs::may_be_script;
 use lists::Stamp;
 
 /// The stack a decompile runs on: a pass recurses as deep as a function's statements nest.

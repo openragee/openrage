@@ -49,10 +49,10 @@ impl PanelState for Offered {
     const KEY: &'static str = "gta6_script_offered";
 }
 
-/// The bytes of a script that wait for the load worker, as the inline loader was handed them.
+/// The bytes of a file that wait for the load worker, as the inline loader was handed them.
 pub(crate) type WaitingLoad = (PathBuf, DocumentKind, Vec<u8>, Option<RpfEntryBinding>);
 
-/// The scripts opened while another load was in flight, in the order asked.
+/// The files opened from bytes while another load was in flight, in the order asked.
 #[derive(Default)]
 pub struct Waiting(VecDeque<WaitingLoad>);
 
@@ -60,30 +60,24 @@ impl PanelState for Waiting {
     const KEY: &'static str = "gta6_script_waiting";
 }
 
-/// Whether `data`, opened as `kind`, goes to the script's reader: a decompile takes seconds, so such bytes are never read on the UI thread.
-pub(crate) fn may_be_script(kind: DocumentKind, data: &[u8]) -> bool {
-    let sniffed = matches!(kind, DocumentKind::Hex) && data.starts_with(&[0u8; 8]);
-    sniffed || matches!(kind, DocumentKind::Gta6Script)
-}
-
 impl AppState {
-    /// Keep a script's bytes for the load worker, which is busy; a path that waits already is kept once.
-    pub(crate) fn gta6_script_waits(&mut self, load: WaitingLoad) {
+    /// Keep a file's bytes for the load worker, which is busy; a path that waits already is kept once.
+    pub(crate) fn wait_for_the_loader(&mut self, load: WaitingLoad) {
         let waiting = &mut self.panels.get::<Waiting>().0;
         if !waiting.iter().any(|held| held.0 == load.0) {
             waiting.push_back(load);
         }
     }
 
-    /// The script that has waited longest for the load worker.
-    pub(crate) fn next_waiting_gta6_script(&mut self) -> Option<WaitingLoad> {
-        // No store is made for a session that queued no script.
+    /// The file that has waited longest for the load worker.
+    pub(crate) fn next_waiting_load(&mut self) -> Option<WaitingLoad> {
+        // No store is made for a session that queued nothing.
         self.panels.peek::<Waiting>()?;
         self.panels.get::<Waiting>().0.pop_front()
     }
 
-    /// Drop every script that waits for the load worker.
-    pub(crate) fn forget_waiting_gta6_scripts(&mut self) {
+    /// Drop every file that waits for the load worker.
+    pub(crate) fn forget_waiting_loads(&mut self) {
         if self.panels.peek::<Waiting>().is_some() {
             self.panels.get::<Waiting>().0.clear();
         }

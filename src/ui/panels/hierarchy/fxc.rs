@@ -1,8 +1,13 @@
 use super::*;
 
-pub(super) fn draw_fxc(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
-    let doc: crate::state::FxcDocument = match state.document(doc_id).map(|d| &d.payload) {
-        Some(DocPayload::Fxc(d)) => d.clone(),
+pub(super) fn draw_fxc(
+    ui: &mut egui::Ui,
+    state: &mut AppState,
+    _doc_id: DocumentId,
+    payload: &DocPayload,
+) {
+    let doc: &crate::state::FxcDocument = match payload {
+        DocPayload::Fxc(d) => d,
         _ => return,
     };
     let effect = &doc.effect;

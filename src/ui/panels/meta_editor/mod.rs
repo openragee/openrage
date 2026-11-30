@@ -73,7 +73,12 @@ fn draw_visual_view(ui: &mut egui::Ui, state: &mut AppState, doc_id: crate::stat
         Some(DocPayload::Meta(meta)) => meta.schema(),
         _ => crate::state::meta_schema(),
     };
-    let name_index = state.name_index.snapshot();
+    // ⚠ Built only for an open picker: sorting every name the install holds took 150 ms, again each
+    // frame the scan added names.
+    let name_index = match picker::any_picker_open(ui.ctx()) {
+        true => state.name_index.snapshot(),
+        false => Default::default(),
+    };
     let text_names = match state.document(doc_id).map(|d| &d.payload) {
         Some(DocPayload::Meta(meta)) => {
             crate::state::meta_names_from_the_text(meta.layout.as_ref())

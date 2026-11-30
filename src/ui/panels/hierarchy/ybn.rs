@@ -2,15 +2,20 @@ use super::*;
 
 use or_io::gta5::PhBoundAny;
 
-pub(super) fn draw_ybn(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
-    let bound = match state.document(doc_id).map(|d| &d.payload) {
-        Some(DocPayload::Resource(or_io::Asset::Bounds(b))) => b.clone(),
+pub(super) fn draw_ybn(
+    ui: &mut egui::Ui,
+    state: &mut AppState,
+    doc_id: DocumentId,
+    payload: &DocPayload,
+) {
+    let bound = match payload {
+        DocPayload::Resource(or_io::Asset::Bounds(b)) => b,
         _ => return,
     };
 
     let id_root = ui.make_persistent_id("hierarchy_ybn");
     let mut next_id: u64 = 0;
-    draw_ybn_node(ui, state, doc_id, &bound, &mut next_id, id_root, "Root");
+    draw_ybn_node(ui, state, doc_id, bound, &mut next_id, id_root, "Root");
 }
 
 /// A bound's type as a row names it, lowercase.

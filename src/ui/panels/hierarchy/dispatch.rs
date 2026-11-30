@@ -7,6 +7,26 @@ use super::*;
 pub(crate) mod outline {
     use super::*;
 
+    /// Draws an outline with the payload moved out of its document for the frame, where a clone copied a whole clip dictionary every frame.
+    ///
+    /// ⚠ While lent the document holds an empty text: a drawer reads the payload it is given, never the document's.
+    fn lent(
+        ui: &mut egui::Ui,
+        state: &mut AppState,
+        doc_id: DocumentId,
+        draw: fn(&mut egui::Ui, &mut AppState, DocumentId, &DocPayload),
+    ) {
+        let Some(doc) = state.document_mut(doc_id) else {
+            return;
+        };
+        let empty = DocPayload::Text(crate::state::TextDocument::empty());
+        let payload = std::mem::replace(&mut doc.payload, empty);
+        draw(ui, state, doc_id, &payload);
+        if let Some(doc) = state.document_mut(doc_id) {
+            doc.payload = payload;
+        }
+    }
+
     pub(crate) fn ypt(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
         draw_ypt(ui, state, doc_id);
     }
@@ -23,9 +43,11 @@ pub(crate) mod outline {
 
     pub(crate) fn ydr(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
         match state.document(doc_id).map(|d| &d.payload) {
-            Some(DocPayload::Resource(or_io::Asset::Drawable(_))) => draw_ydr(ui, state, doc_id),
+            Some(DocPayload::Resource(or_io::Asset::Drawable(_))) => {
+                lent(ui, state, doc_id, draw_ydr)
+            }
             Some(DocPayload::Resource(or_io::Asset::DrawableGen9(_))) => {
-                draw_ydr_gen9(ui, state, doc_id)
+                lent(ui, state, doc_id, draw_ydr_gen9)
             }
             _ => {}
         }
@@ -34,10 +56,10 @@ pub(crate) mod outline {
     pub(crate) fn ydd(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
         match state.document(doc_id).map(|d| &d.payload) {
             Some(DocPayload::Resource(or_io::Asset::DrawableDict(_))) => {
-                draw_ydd(ui, state, doc_id)
+                lent(ui, state, doc_id, draw_ydd)
             }
             Some(DocPayload::Resource(or_io::Asset::DrawableDictGen9(_))) => {
-                draw_ydd_gen9(ui, state, doc_id)
+                lent(ui, state, doc_id, draw_ydd_gen9)
             }
             _ => {}
         }
@@ -48,23 +70,23 @@ pub(crate) mod outline {
     }
 
     pub(crate) fn ybn(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
-        draw_ybn(ui, state, doc_id);
+        lent(ui, state, doc_id, draw_ybn);
     }
 
     pub(crate) fn yld(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
-        draw_yld(ui, state, doc_id);
+        lent(ui, state, doc_id, draw_yld);
     }
 
     pub(crate) fn ycd(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
-        draw_ycd(ui, state, doc_id);
+        lent(ui, state, doc_id, draw_ycd);
     }
 
     pub(crate) fn yed(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
-        yed::draw_yed(ui, state, doc_id);
+        lent(ui, state, doc_id, yed::draw_yed);
     }
 
     pub(crate) fn yfd(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
-        yfd::draw_yfd(ui, state, doc_id);
+        lent(ui, state, doc_id, yfd::draw_yfd);
     }
 
     pub(crate) fn ynd(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
@@ -76,11 +98,11 @@ pub(crate) mod outline {
     }
 
     pub(crate) fn ypdb(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
-        ypdb::draw_ypdb(ui, state, doc_id);
+        lent(ui, state, doc_id, ypdb::draw_ypdb);
     }
 
     pub(crate) fn fxc(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
-        draw_fxc(ui, state, doc_id);
+        lent(ui, state, doc_id, draw_fxc);
     }
 
     pub(crate) fn rpf(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {

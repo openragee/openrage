@@ -15926,6 +15926,39 @@ msgstr "Registro de jogo salvo do GTA VI {slot}: {title}"
 msgid "A save writes every block's text as it is held, so a save nothing edited is written as the same bytes"
 msgstr "Salvar grava o texto de cada bloco como está mantido, então um jogo salvo que nada editou é gravado com os mesmos bytes"
 
+msgid "A console story save: file 0 was deciphered with the game's executable, and a save writes it back under its header and tag, with file 1 beside it restated"
+msgstr "Um jogo salvo de história de console: o arquivo 0 foi decifrado com o executável do jogo, e ao salvar ele é regravado sob seu cabeçalho e sua assinatura, com o arquivo 1 ao lado atualizado"
+
+msgid "The game resets every statistic of a save whose statistics block was edited"
+msgstr "O jogo zera todas as estatísticas de um jogo salvo cujo bloco de estatísticas foi editado"
+
+msgid "An enciphered story save: set the GTA VI install folder in Settings, then open it again to edit it"
+msgstr "Um jogo salvo de história cifrado: defina a pasta de instalação do GTA VI nas Configurações e abra-o de novo para editá-lo"
+
+msgid "Inventory record {record}: wallet {wallet} $, BuckMe account {account} $, BuckMe savings {savings} $"
+msgstr "Registro de inventário {record}: carteira {wallet} $, conta BuckMe {account} $, poupança BuckMe {savings} $"
+
+msgid "Set every cash slot to its cap"
+msgstr "Definir cada compartimento de dinheiro no seu limite"
+
+msgid "BuckMe account: frozen"
+msgstr "Conta BuckMe: congelada"
+
+msgid "BuckMe account: not frozen"
+msgstr "Conta BuckMe: não congelada"
+
+msgid "Unfreeze the BuckMe account"
+msgstr "Descongelar a conta BuckMe"
+
+msgid "Freeze the BuckMe account"
+msgstr "Congelar a conta BuckMe"
+
+msgid "Raise every physique level to its most"
+msgstr "Elevar cada nível do físico ao máximo"
+
+msgid "The save's file 1 is not restated: {e}"
+msgstr "O arquivo 1 do jogo salvo não é atualizado: {e}"
+
 msgid "a packed story save"
 msgstr "um jogo salvo de história empacotado"
 

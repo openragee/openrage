@@ -35,8 +35,6 @@ const PIXELS_BY_DISTANCE: [(f32, u32); 4] = [(30.0, 1024), (90.0, 512), (300.0, 
 /// The longest side asked for past the last of those distances.
 const FAR_PIXELS: u32 = 64;
 
-use or_renderer::world::PICKED_TINT;
-
 /// A texture by its scope and its name.
 type MapKey = (AssetKey, u64);
 
@@ -112,8 +110,10 @@ pub(in crate::render::viewport) struct Plain {
     laid_for: Option<LaidFor>,
     laid: Vec<WorldInstance>,
     spheres: Vec<[f32; 4]>,
-    /// The node the session's person picked, drawn apart from the rest.
+    /// The node the session's person picked, marked over the frame.
     picked: Option<NodeId>,
+    /// Where what is picked stands among `laid`.
+    picked_laid: Vec<u32>,
     /// What the picked node is drawn through, over where the selection stands it: a drag not yet applied.
     shift: Option<Mat4>,
     was: Option<Instant>,
@@ -421,6 +421,7 @@ impl RenderBridge {
             if self.renderer.has_world() {
                 (self.renderer).set_world(&self.device, &self.queue, &[], Vec::new());
             }
+            (self.renderer).set_world_picked(&self.device, &self.queue, &[], Vec::new());
             plain.laid_for = None;
             self.world.drawn = WorldDrawn::default();
             return;
@@ -530,6 +531,8 @@ impl RenderBridge {
 
         // A draw for each mesh of each run, in the order the renderer sends most of them together.
         let mut keyed = Vec::with_capacity(runs.runs.len());
+        // The meshes of the runs that hold what is picked, which the overlay draws again.
+        let mut marked = Vec::new();
         for (model, level, range, away) in &runs.runs {
             let Some(named) = instances.models.get(*model as usize) else {
                 continue;
@@ -563,6 +566,9 @@ impl RenderBridge {
                 let Some((drawn, _)) = &mesh.drawn else {
                     continue;
                 };
+                if plain.picked_laid.iter().any(|at| range.contains(at)) {
+                    marked.push((Arc::clone(drawn), range.clone()));
+                }
                 keyed.push((
                     order(material.bucket, *away, mesh.place.page, made.key()),
                     WorldDraw {
@@ -594,6 +600,8 @@ impl RenderBridge {
             pages,
         };
         (self.renderer).set_world(&self.device, &self.queue, &plain.laid, draws);
+        let (instances, marks) = marks(&plain.laid, &plain.picked_laid, &marked);
+        (self.renderer).set_world_picked(&self.device, &self.queue, &instances, marks);
         for model in plain.evict_models(budgets.models_kept) {
             feed.tell(model, NodeState::Loading);
             plain.changes += 1;
@@ -613,6 +621,29 @@ impl RenderBridge {
     pub fn world_feed_changes(&self) -> u64 {
         self.world.plain.changes
     }
+}
+
+/// What the overlay draws to mark a pick: each mesh of `drawn` once for each place of `picked` its run of `laid` holds, with the instances those draws place.
+pub(super) fn marks(
+    laid: &[WorldInstance],
+    picked: &[u32],
+    drawn: &[(Arc<WorldMesh>, std::ops::Range<u32>)],
+) -> (Vec<WorldInstance>, Vec<WorldDraw>) {
+    let (mut instances, mut draws) = (Vec::new(), Vec::new());
+    for at in picked {
+        let Some(instance) = laid.get(*at as usize) else {
+            continue;
+        };
+        let place = instances.len() as u32;
+        instances.push(*instance);
+        for (mesh, _) in drawn.iter().filter(|(_, run)| run.contains(at)) {
+            draws.push(WorldDraw {
+                mesh: Arc::clone(mesh),
+                instances: place..place + 1,
+            });
+        }
+    }
+    (instances, draws)
 }
 
 /// The three rows of an instance drawn through `shift` over where `rows` stand it.
@@ -664,6 +695,7 @@ impl Plain {
             Some((instances.model[at], instances.rows[at]))
         });
         self.laid.clear();
+        self.picked_laid.clear();
         self.spheres.clear();
         let mut runs: Vec<(u32, u32, std::ops::Range<u32>, f32)> = Vec::new();
         for (key, away, at) in &seen {
@@ -674,10 +706,10 @@ impl Plain {
                 _ => runs.push((model, level, here..here + 1, *away)),
             }
             let at = *at as usize;
-            let [r, g, b] = match picked == Some((instances.model[at], instances.rows[at])) {
-                true => PICKED_TINT,
-                false => instances.tint.get(at).copied().unwrap_or([1.0; 3]),
-            };
+            if picked == Some((instances.model[at], instances.rows[at])) {
+                self.picked_laid.push(here);
+            }
+            let [r, g, b] = instances.tint.get(at).copied().unwrap_or([1.0; 3]);
             let moved = shifted.filter(|(moved, _)| *moved == at);
             let (rows, sphere) = match moved {
                 Some((_, shift)) => {
@@ -695,7 +727,6 @@ impl Plain {
             self.laid.push(WorldInstance {
                 rows,
                 tint: [r, g, b, instances.fade[at]],
-                cast_only: 0.0,
             });
             self.spheres.push(sphere);
         }
@@ -732,11 +763,15 @@ mod tests {
     struct Fed {
         selection: Option<Arc<crate::state::world_session::Selection>>,
         models: Vec<(AssetKey, Option<ArrivedModel>)>,
+        picked: Option<NodeId>,
     }
 
     impl WorldFeed for Fed {
         fn id(&self) -> u64 {
             1
+        }
+        fn picked_node(&self) -> Option<NodeId> {
+            self.picked
         }
         fn camera(&self) -> or_renderer::FlyCamera {
             or_renderer::FlyCamera {
@@ -777,6 +812,7 @@ mod tests {
         let mut fed = Fed {
             selection: None,
             models: Vec::new(),
+            picked: None,
         };
         let mut drawn_in = |bridge: &mut RenderBridge| {
             bridge.begin_frame();
@@ -845,12 +881,29 @@ mod tests {
                 ..Default::default()
             })),
             models: vec![(AssetKey(7), Some(model))],
+            picked: None,
         };
         bridge.begin_frame();
         bridge.refresh_world_feed(&mut fed);
         assert_eq!(bridge.renderer.world_instances(), 1, "the world is drawn");
         assert_eq!(bridge.renderer.key_light(), key);
         assert_eq!(bridge.renderer.background(), background);
+
+        // What is picked is marked by a draw of the overlay for each mesh of it, and by nothing once the pick is let go.
+        assert_eq!(bridge.renderer.world_picked(), 0);
+        fed.picked = Some((0, 0));
+        bridge.begin_frame();
+        bridge.refresh_world_feed(&mut fed);
+        assert_eq!(bridge.renderer.world_picked(), 1);
+        assert_eq!(
+            bridge.renderer.world_instances(),
+            1,
+            "it is drawn as it was"
+        );
+        fed.picked = None;
+        bridge.begin_frame();
+        bridge.refresh_world_feed(&mut fed);
+        assert_eq!(bridge.renderer.world_picked(), 0);
     }
 
     #[test]
@@ -947,6 +1000,12 @@ mod tests {
             .filter(|laid| laid.rows != rows_at(stood))
             .collect();
         assert_eq!(moved.len(), 1, "the twin stands where its file places it");
+        // Both are marked as picked, the node where the drag holds it, and no instance's tint says so.
+        let (marked, _) = marks(&plain.laid, &plain.picked_laid, &[]);
+        assert_eq!(marked.len(), 2);
+        assert!(marked.iter().any(|mark| mark.rows == moved[0].rows));
+        let tints = plain.laid.iter().map(|laid| laid.tint);
+        assert!(tints.clone().all(|tint| Some(tint) == tints.clone().next()));
         // A point one metre along the model's X is drawn two metres along the world's Y from where the drag holds it.
         let drawn = at_rows(&moved[0].rows, Vec3::X);
         let wanted = stood + by + Vec3::new(0.0, 2.0, 0.0);

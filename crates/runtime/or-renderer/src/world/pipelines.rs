@@ -24,6 +24,8 @@ pub(super) struct Pipelines {
     pub(super) material: ByBucket,
     /// Each triangle as its three edges; none on a device that draws no triangle as lines.
     pub(super) wire: ByBucket,
+    /// What a person picked, in a flat tint over the surface the frame drew of it.
+    pub(super) picked: wgpu::RenderPipeline,
 }
 
 /// How far a decal is held in front of the surface it lies on: in the least steps of the depth target, and by how steeply it meets the view. The nearer a surface the greater its depth, so it is held nearer by adding.
@@ -68,7 +70,6 @@ impl Pipelines {
                     6 => Float32x4,
                     7 => Float32x4,
                     8 => Float32x4,
-                    11 => Float32,
                     // The record of its material, which only the program that reads a table takes
                     12 => Uint32,
                 ],
@@ -180,10 +181,53 @@ impl Pipelines {
         };
         let wire = [wire(), wire(), None, wire()];
 
+        let pick = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("viewport-world-pick-shader"),
+            source: wgpu::ShaderSource::Wgsl(super::shader::pick_shader().into()),
+        });
+        let seen = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("viewport-world-pick-pipeline-layout"),
+            bind_group_layouts: &[Some(camera)],
+            immediate_size: 0,
+        });
+        // ⚠ Held in front as a decal is: the overlay's stage and the world's place a vertex by the same arithmetic, which two programs are not bound to round alike.
+        let picked = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("viewport-world-pick-pipeline"),
+            layout: Some(&seen),
+            vertex: wgpu::VertexState {
+                module: &pick,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &buffers,
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_STENCIL_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                stencil: wgpu::StencilState::default(),
+                bias: DECAL_BIAS,
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &pick,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: colour_format,
+                    blend: over,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
         Self {
             solid,
             material,
             wire,
+            picked,
         }
     }
 }

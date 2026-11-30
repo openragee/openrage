@@ -347,11 +347,12 @@ impl RenderBridge {
             if self.renderer.has_world() {
                 (self.renderer).set_world(&self.device, &self.queue, &[], Vec::new());
             }
+            (self.renderer).set_world_picked(&self.device, &self.queue, &[], Vec::new());
             world.laid_for = None;
             world.drawn = WorldDrawn::default();
             return;
         };
-        // ⚠ What is picked is tinted by the layout: a pick made or let go lays the frame out again.
+        // ⚠ What is picked is marked from the layout: a pick made or let go lays the frame out again.
         // ⚠ So is the shift of a drag: each step of the drag lays what is picked out again.
         if (world.picked, world.shift) != (picked, shift) {
             (world.picked, world.shift) = (picked, shift);
@@ -421,7 +422,7 @@ impl RenderBridge {
             let places = (0..instances.len() as u32).filter(|at| moved(&instances[*at as usize]));
             world.layout.shifted.extend(places);
             world.layout.shift = Some(shift);
-            // What a drag moves is what was picked, tinted as such until the selection says so itself.
+            // What a drag moves is what was picked, marked as such until the selection says so itself.
             let moved = world.layout.shifted.clone();
             world.layout.picked.extend(moved);
             world.layout.picked.sort_unstable();
@@ -565,6 +566,8 @@ impl RenderBridge {
 
         // A draw for each mesh of each run, in the order the renderer sends most of them together.
         let mut keyed = Vec::with_capacity(runs.len());
+        // The meshes of the runs that hold what is picked, which the overlay draws again.
+        let mut marked = Vec::new();
         for run in &runs {
             let Some(Slot::Ready { lods, .. }) = world.models.get_mut(&selected.models[run.model])
             else {
@@ -595,6 +598,10 @@ impl RenderBridge {
                 let Some((drawn, _)) = &mesh.drawn else {
                     continue;
                 };
+                let laid = world.layout.run(run.slot);
+                if world.layout.picked_laid.iter().any(|at| laid.contains(at)) {
+                    marked.push((Arc::clone(drawn), laid));
+                }
                 keyed.push((
                     order(material.bucket, run.away, mesh.place.page, made.key()),
                     WorldDraw {
@@ -620,6 +627,9 @@ impl RenderBridge {
             pages,
         };
         (self.renderer).set_world(&self.device, &self.queue, &world.layout.laid, draws);
+        let (instances, marks) =
+            plain::marks(&world.layout.laid, &world.layout.picked_laid, &marked);
+        (self.renderer).set_world_picked(&self.device, &self.queue, &instances, marks);
         world.evict(&budgets, frame, eye);
         world.compact((&self.device, &self.queue), &budgets);
         let layout = &world.layout;
@@ -640,6 +650,7 @@ impl RenderBridge {
     pub(super) fn end_world(&mut self) {
         if !self.world.shown && self.renderer.has_world() {
             (self.renderer).set_world(&self.device, &self.queue, &[], Vec::new());
+            (self.renderer).set_world_picked(&self.device, &self.queue, &[], Vec::new());
             self.world.laid_for = None;
             self.world.plain.forget_layout();
         }

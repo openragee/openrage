@@ -1,4 +1,4 @@
-//! The program the world is drawn with in the plain modes: one vertex stage that places an instance, and a fragment stage for a surface with no map, for each way a surface with its colour map is drawn, and for a wireframe.
+//! The program the world is drawn with in the plain modes: one vertex stage that places an instance, and a fragment stage for a surface with no map, for each way a surface with its colour map is drawn, and for a wireframe. And the overlay's program, which marks what a person picked.
 
 pub(super) const WORLD_SHADER: &str = r#"
 // Every field of the viewport's `CameraUniform`, in order: a uniform struct is addressed by byte offset.
@@ -13,9 +13,6 @@ struct Camera {
 @group(1) @binding(0) var colour_map: texture_2d<f32>;
 @group(1) @binding(1) var map_smp: sampler;
 
-// What the colour of an instance a person picked is multiplied by, as `world::PICKED_TINT` states it.
-const PICKED_TINT: vec3<f32> = vec3<f32>(2.2, 1.5, 0.35);
-
 struct VsIn {
     @location(0) position: vec3<f32>,
     @location(1) normal:   vec3<f32>,
@@ -24,7 +21,6 @@ struct VsIn {
     @location(6) row1:     vec4<f32>,
     @location(7) row2:     vec4<f32>,
     @location(8) tint:     vec4<f32>,
-    @location(11) picked:  f32,
 };
 
 struct VsOut {
@@ -50,9 +46,6 @@ fn vs_main(in: VsIn) -> VsOut {
     out.uv = in.uv;
     out.world_pos = world;
     out.tint = in.tint;
-    if (in.picked > 1.5) {
-        out.tint = vec4<f32>(in.tint.rgb * PICKED_TINT, in.tint.a);
-    }
     out.clip_pos = camera.view_proj * vec4<f32>(world, 1.0);
     return out;
 }
@@ -138,6 +131,44 @@ fn fs_wire(in: VsOut) -> @location(0) vec4<f32> {
 }
 "#;
 
+/// The program of the overlay that marks what a person picked: its meshes placed as the world's program places them, in the flat tint [`super::PICK_TINT`] whatever their surface.
+pub(super) fn pick_shader() -> String {
+    let [r, g, b, a] = super::PICK_TINT;
+    format!(
+        "{PICK_STAGES}
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {{
+    return vec4<f32>({r:?}, {g:?}, {b:?}, {a:?});
+}}
+"
+    )
+}
+
+const PICK_STAGES: &str = r#"
+struct Camera {
+    view_proj: mat4x4<f32>,
+    inv_view_proj: mat4x4<f32>,
+    camera_pos_ws: vec4<f32>,
+    camera_misc: vec4<f32>,
+    key_light: vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> camera: Camera;
+
+struct VsIn {
+    @location(0) position: vec3<f32>,
+    @location(5) row0:     vec4<f32>,
+    @location(6) row1:     vec4<f32>,
+    @location(7) row2:     vec4<f32>,
+};
+
+@vertex
+fn vs_main(in: VsIn) -> @builtin(position) vec4<f32> {
+    let local = vec4<f32>(in.position, 1.0);
+    let world = vec3<f32>(dot(in.row0, local), dot(in.row1, local), dot(in.row2, local));
+    return camera.view_proj * vec4<f32>(world, 1.0);
+}
+"#;
+
 /// What [`tabled`] binds a material by in place of its own map: every material's map in one array, and a record of the place of each material's map, which a draw's instances name.
 const TABLE: &str = "struct WorldMaterial { maps: array<u32, 4>, };
 @group(1) @binding(0) var world_maps: binding_array<texture_2d<f32>>;
@@ -183,7 +214,7 @@ mod tests {
 
     #[test]
     fn both_forms_of_the_program_are_valid_and_the_tabled_one_reads_its_map_through_the_table() {
-        for source in [WORLD_SHADER.to_string(), tabled()] {
+        for source in [WORLD_SHADER.to_string(), tabled(), pick_shader()] {
             let module = naga::front::wgsl::parse_str(&source)
                 .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
             let flags = naga::valid::ValidationFlags::all();

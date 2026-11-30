@@ -106,18 +106,73 @@ fn tabled() -> Option<(wgpu::Device, wgpu::Queue)> {
     .ok()
 }
 
+#[cfg_attr(
+    not(feature = "gpu-tests"),
+    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+)]
 #[test]
-fn the_program_multiplies_a_picked_instance_by_the_tint_the_renderer_states() {
-    let [r, g, b] = PICKED_TINT;
-    let stated = format!("const PICKED_TINT: vec3<f32> = vec3<f32>({r:?}, {g:?}, {b:?});");
-    assert!(shader::WORLD_SHADER.contains(&stated), "{stated}");
-    // The constant stated is the one used: a tint is multiplied by it where its instance says it is picked.
-    for used in [
-        "if (in.picked > 1.5) {",
-        "out.tint = vec4<f32>(in.tint.rgb * PICKED_TINT, in.tint.a);",
-    ] {
-        assert!(shader::WORLD_SHADER.contains(used), "{used}");
+fn what_is_picked_is_marked_over_the_frame_in_the_overlays_tint_and_what_hides_it_hides_its_mark() {
+    let test = "what_is_picked_is_marked_over_the_frame_in_the_overlays_tint";
+    let Some((device, queue)) = gpu(test) else {
+        return;
+    };
+    let mut renderer =
+        ViewportRenderer::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, SIZE, SIZE);
+    let camera = overhead();
+    let at = pixel_of(&camera, INSIDE);
+    let low = square(&device, 1.0, plain(&device, &renderer, WorldBucket::Opaque));
+    let wall = square(&device, 2.0, plain(&device, &renderer, WorldBucket::Opaque));
+    let grey = [0.5, 0.5, 0.5, 1.0];
+    let raised = Mat4::from_translation(Vec3::new(0.0, 0.0, 1.0));
+    let instances = [
+        WorldInstance::of(Mat4::IDENTITY, WHITE),
+        WorldInstance::of(raised, grey),
+    ];
+    let draw = |mesh: &Arc<WorldMesh>, instance: u32| WorldDraw {
+        mesh: Arc::clone(mesh),
+        instances: instance..instance + 1,
+    };
+    let mode = ShadingMode::Material;
+
+    renderer.set_world(&device, &queue, &instances, vec![draw(&low, 0)]);
+    let unpicked = frame(&device, &queue, &renderer, &camera, mode);
+    renderer.set_world_picked(&device, &queue, &instances[..1], vec![draw(&low, 0)]);
+    let picked = frame(&device, &queue, &renderer, &camera, mode);
+    // The mark is the overlay's tint over the surface, by its alpha, and nowhere but on the surface.
+    let [r, g, b, a] = PICK_TINT;
+    let over = |under: u8, tint: f32| (f32::from(under) * (1.0 - a) + 255.0 * tint * a).round();
+    for (k, tint) in [r, g, b].into_iter().enumerate() {
+        let marked = f32::from(picked[at][k]);
+        let stated = over(unpicked[at][k], tint);
+        assert!(
+            (marked - stated).abs() <= 2.0,
+            "{:?} over {:?}",
+            picked[at],
+            unpicked[at]
+        );
     }
+    assert_ne!(picked[at], unpicked[at]);
+    assert_eq!(
+        picked[0], unpicked[0],
+        "a corner of the frame holds no square"
+    );
+    assert_eq!(renderer.world_picked(), 1);
+
+    // A wall drawn nearer the camera hides the square and its mark with it.
+    let both = || vec![draw(&low, 0), draw(&wall, 1)];
+    renderer.set_world(&device, &queue, &instances, both());
+    let hidden = frame(&device, &queue, &renderer, &camera, mode);
+    renderer.set_world_picked(&device, &queue, &[], Vec::new());
+    let walled = frame(&device, &queue, &renderer, &camera, mode);
+    assert!(
+        hidden == walled,
+        "the wall's pixels are the wall's, picked or not"
+    );
+    assert_ne!(walled[at], unpicked[at]);
+
+    // A pick let go leaves the frame as it was.
+    renderer.set_world(&device, &queue, &instances, vec![draw(&low, 0)]);
+    assert!(frame(&device, &queue, &renderer, &camera, mode) == unpicked);
 }
 
 /// A point inside the first triangle of a square of half 1, half a metre from each of its edges or more.

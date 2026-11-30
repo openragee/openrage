@@ -67,6 +67,12 @@ const LEDGER: &[Entry] = &[
     ),
     entry(
         WORLD_PIPELINES,
+        "super::shader::pick_shader()",
+        "the mark of what a person picked in a world, drawn again over the frame in a flat tint",
+        Kind::Overlay,
+    ),
+    entry(
+        WORLD_PIPELINES,
         "source",
         "Wireframe, Solid and Material of a world's instances",
         Kind::OtherMode,

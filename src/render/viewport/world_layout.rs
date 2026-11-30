@@ -62,8 +62,10 @@ pub(super) struct Layout {
     pub laid: Vec<WorldInstance>,
     /// The sphere about each instance of `laid`, `[x, y, z, radius]`.
     pub spheres: Vec<[f32; 4]>,
-    /// The instances of the selection a person picked, by their place, in rising order: each is laid as picked.
+    /// The instances of the selection a person picked, by their place, in rising order.
     pub picked: Vec<u32>,
+    /// Where those of them the camera sees stand among `laid`, for the overlay that marks them.
+    pub picked_laid: Vec<u32>,
     /// The instances of the selection a drag moves, by their place, in rising order, and what each is laid through over where the selection stands it.
     pub shifted: Vec<u32>,
     pub shift: Option<glam::Mat4>,
@@ -183,15 +185,17 @@ impl Layout {
             WorldInstance {
                 rows: [[0.0; 4]; 3],
                 tint: [1.0; 4],
-                cast_only: 0.0,
             },
         );
         self.spheres.clear();
         self.spheres.resize(total as usize, [0.0; 4]);
+        self.picked_laid.clear();
         for seen in &self.seen {
             let instance = &instances[seen.at as usize];
             let end = &mut self.ends[seen.slot as usize];
-            let picked = self.picked.binary_search(&seen.at).is_ok();
+            if self.picked.binary_search(&seen.at).is_ok() {
+                self.picked_laid.push(*end);
+            }
             let shift = (self.shift).filter(|_| self.shifted.binary_search(&seen.at).is_ok());
             self.laid[*end as usize] = WorldInstance {
                 rows: match shift {
@@ -204,10 +208,6 @@ impl Layout {
                     instance.tint[2],
                     instance.fade,
                 ],
-                cast_only: match picked {
-                    true => or_renderer::world::PICKED,
-                    false => 0.0,
-                },
             };
             // As wide as the cull takes it, and where the shift of a drag puts it.
             let (centre, radius) = match shift {
@@ -239,6 +239,12 @@ impl Layout {
         order.sort_unstable_by(|a, b| away(&self.spheres[*b]).total_cmp(&away(&self.spheres[*a])));
         let laid: Vec<WorldInstance> = order.iter().map(|at| self.laid[*at]).collect();
         let spheres: Vec<[f32; 4]> = order.iter().map(|at| self.spheres[*at]).collect();
+        // What is picked goes where its instance went.
+        for at in &mut self.picked_laid {
+            if let Some(now) = order.iter().position(|was| *was == *at as usize) {
+                *at = (run.start + now) as u32;
+            }
+        }
         self.laid[run.clone()].copy_from_slice(&laid);
         self.spheres[run].copy_from_slice(&spheres);
     }
@@ -345,7 +351,6 @@ mod tests {
 
     #[test]
     fn what_a_person_picked_is_laid_as_picked_and_nothing_else_is_laid_otherwise_than_before() {
-        use or_renderer::world::PICKED;
         let mut shadow = instance(0, Vec3::new(0.0, 30.0, 0.0), 1.0);
         shadow.cast_only = true;
         let mut grass = instance(0, Vec3::new(0.0, 20.0, 0.0), 0.5);
@@ -365,23 +370,24 @@ mod tests {
             layout.picked = picked.to_vec();
             layout.cull((&chunks, &[]), &instances, &view());
             layout.place(&instances);
-            let at = |y: f32| (layout.laid.iter()).find(|laid| laid.rows[1][3] == y);
-            [10.0, 20.0, 30.0].map(|y| at(y).map(|laid| (laid.tint, laid.cast_only)))
+            let at = |y: f32| (layout.laid.iter()).position(|laid| laid.rows[1][3] == y);
+            let marked = |at: usize| layout.picked_laid.contains(&(at as u32));
+            [10.0, 20.0, 30.0].map(|y| at(y).map(|at| (layout.laid[at].tint, marked(at))))
         };
         // Nothing picked: each as its own tint and fade say, and the one that only casts its shadow not laid.
         let unpicked = [
-            Some(([1.0; 4], 0.0)),
-            Some(([0.5, 1.0, 0.25, 0.5], 0.0)),
+            Some(([1.0; 4], false)),
+            Some(([0.5, 1.0, 0.25, 0.5], false)),
             None,
         ];
         assert_eq!(lay(&[]), unpicked);
         // The second picked: its own tint and fade kept, and the others as they were.
         let second = lay(&[1]);
-        assert_eq!(second[1], Some(([0.5, 1.0, 0.25, 0.5], PICKED)));
+        assert_eq!(second[1], Some(([0.5, 1.0, 0.25, 0.5], true)));
         assert_eq!((second[0], second[2]), (unpicked[0], unpicked[2]));
         // One that only casts its shadow is not laid though it is of what was picked.
         let both = lay(&[0, 2]);
-        assert_eq!(both, [Some(([1.0; 4], PICKED)), unpicked[1], None]);
+        assert_eq!(both, [Some(([1.0; 4], true)), unpicked[1], None]);
     }
 
     #[test]

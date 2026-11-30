@@ -173,8 +173,6 @@ impl WorldMesh {
 pub struct WorldInstance {
     pub rows: [[f32; 4]; 3],
     pub tint: [f32; 4],
-    /// [`PICKED`] where it is seen in the tint of a pick, else 0.
-    pub cast_only: f32,
 }
 
 /// An instance as a draw is issued it: each draw has its own run, so that its instances name its material's record in the table.
@@ -185,12 +183,8 @@ pub(crate) struct Placed {
     material: u32,
 }
 
-/// What [`WorldInstance::cast_only`] holds for an instance a person picked: the colour of its surface is multiplied by [`PICKED_TINT`].
-pub const PICKED: f32 = 2.0;
-// ⚠ The world's program reads a pick above 1.5.
-const _: () = assert!(PICKED > 1.5);
-/// What the colour of the instance a person picked is multiplied by: a warm light that no surface of a world has by itself.
-pub const PICKED_TINT: [f32; 3] = [2.2, 1.5, 0.35];
+/// The flat tint the overlay marks what a person picked in, and how much of the surface under it it takes the place of: a warm light that no surface of a world has by itself.
+pub const PICK_TINT: [f32; 4] = [1.0, 0.62, 0.1, 0.45];
 
 impl WorldInstance {
     /// The instance `matrix` places, its surface multiplied by `tint`.
@@ -198,7 +192,6 @@ impl WorldInstance {
         Self {
             rows: [0, 1, 2].map(|row| matrix.row(row).to_array()),
             tint,
-            cast_only: 0.0,
         }
     }
 }
@@ -248,6 +241,9 @@ pub(crate) struct World {
     calls: WorldCalls,
     /// The frame's instances, a run for each draw.
     given: Vec<Placed>,
+    /// What a person picked, drawn again over the frame: its draws, and the instances they place.
+    picked: Vec<WorldDraw>,
+    picked_instances: Option<wgpu::Buffer>,
     /// The map of each material made, by its view, so that materials alike bind one group and their draws join; and the size past which the dead are let go.
     alike: RefCell<(Alike, usize)>,
 }
@@ -377,6 +373,8 @@ impl World {
             ),
             calls: WorldCalls::default(),
             given: Vec::new(),
+            picked: Vec::new(),
+            picked_instances: None,
             alike: RefCell::default(),
             materials,
             sampler,
@@ -604,6 +602,59 @@ impl World {
             pass.set_bind_group(0, camera, &[]);
             self.record(pass, pipelines);
         }
+        self.record_picked(pass, camera);
+    }
+
+    fn set_picked(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        instances: &[WorldInstance],
+        mut draws: Vec<WorldDraw>,
+    ) {
+        let count = instances.len().min(u32::MAX as usize) as u32;
+        for draw in &mut draws {
+            draw.instances.end = draw.instances.end.min(count);
+        }
+        draws.retain(|draw| !draw.instances.is_empty() && draw.mesh.index_count > 0);
+        if !draws.is_empty() {
+            let placed: Vec<Placed> = (instances.iter())
+                .map(|instance| Placed {
+                    instance: *instance,
+                    material: 0,
+                })
+                .collect();
+            fill(
+                device,
+                queue,
+                &mut self.picked_instances,
+                "viewport-world-picked",
+                wgpu::BufferUsages::VERTEX,
+                bytemuck::cast_slice(&placed),
+            );
+        }
+        self.picked = draws;
+    }
+
+    /// Draw what a person picked again over what the frame drew of it, in the overlay's flat tint: where the frame's depth is its own surface's, so that what hides it hides its mark.
+    fn record_picked(&self, pass: &mut wgpu::RenderPass<'_>, camera: &wgpu::BindGroup) {
+        let Some(instances) = (self.picked_instances.as_ref()).filter(|_| !self.picked.is_empty())
+        else {
+            return;
+        };
+        pass.set_pipeline(&self.pipelines.picked);
+        pass.set_bind_group(0, camera, &[]);
+        pass.set_vertex_buffer(1, instances.slice(..));
+        for draw in &self.picked {
+            let mesh = &draw.mesh;
+            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(
+                mesh.first_index..mesh.first_index + mesh.index_count,
+                mesh.base_vertex,
+                draw.instances.clone(),
+            );
+        }
     }
 }
 
@@ -637,6 +688,22 @@ impl ViewportRenderer {
         draws: Vec<WorldDraw>,
     ) {
         self.world.set(device, queue, instances, draws);
+    }
+
+    /// Mark what a person picked over the frame: `draws` drawn again in the overlay's tint, each a run of `instances`, which place them where the frame shows them; an empty list marks nothing.
+    pub fn set_world_picked(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        instances: &[WorldInstance],
+        draws: Vec<WorldDraw>,
+    ) {
+        self.world.set_picked(device, queue, instances, draws);
+    }
+
+    /// How many draws mark what a person picked.
+    pub fn world_picked(&self) -> usize {
+        self.world.picked.len()
     }
 
     /// How many instances the world draws.

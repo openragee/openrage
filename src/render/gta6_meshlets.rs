@@ -119,11 +119,7 @@ fn heap(
     for (number, hash) in numbered() {
         let entry = &mut images[*number as usize + 1];
         if entry.is_none() {
-            // ponytail: a weapon is drawn new, its wear map left out. With the map a part's
-            // layers drift from their own colours (a yellow goes tan, a wood grey), as the record
-            // is made here: what scales the wear by a weapon's condition is not read.
-            let own = (*hash != WEAPON_WEAR).then(|| texture(*hash)).flatten();
-            *entry = own.or_else(|| neutral(*hash));
+            *entry = texture(*hash).or_else(|| neutral(*hash));
         }
     }
     images
@@ -194,14 +190,14 @@ fn neutral(hash: u32) -> Option<Arc<Image>> {
             srgb: false,
         })
     };
-    // ⚠ A weapon's wear map is no black: its blue lightens a part towards its light shade, and
-    // under 3 of 255 the program writes no colour at all, which draws the part a black mirror.
+    // ⚠ A weapon's wear map is no black: under 3 of 255 in its blue the program writes no colour
+    // at all, which draws the part a black mirror. A half is the blue that leaves a layer as it is.
     static WEAR: std::sync::OnceLock<Arc<Image>> = std::sync::OnceLock::new();
     let [bump, specular] =
         NEUTRAL.get_or_init(|| [texel(vec![128, 128, 255, 255]), texel(vec![0, 0, 0, 255])]);
     match hash {
         h if h == string_hash_str("BumpTex") || h == VEHICLE_BUMP => Some(Arc::clone(bump)),
-        h if h == WEAPON_WEAR => Some(Arc::clone(WEAR.get_or_init(|| texel(vec![0, 0, 13, 255])))),
+        h if h == WEAPON_WEAR => Some(Arc::clone(WEAR.get_or_init(|| texel(vec![0, 0, 128, 255])))),
         // A part with no map of layer numbers is all its first layer: the blank white entry is its last.
         h if h == string_hash_str("SpecularTex") || h == MATERIAL_ID => Some(Arc::clone(specular)),
         _ => None,

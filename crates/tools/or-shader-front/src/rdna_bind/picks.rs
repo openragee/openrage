@@ -310,8 +310,9 @@ const MATERIAL_ID: u32 = 0x8ADB_8480;
 /// map of layer numbers, the fourth register's, then the second's, the first's and the third's.
 /// Headed in register order a part takes its layers from a map that holds none, and the program
 /// tests the layer numbers as wear, which draws most of the part black.
-// Measured on the weapons' own maps: the fourth register's holds whole layer numbers, and of the
-// orders tried only this one draws each part in its layers' colours.
+// The game writes the head from a fixed list of four parameters, whatever the effect: the map
+// of layer numbers, the normal, then the two the first and third registers hold. A map a part
+// lacks is a black texel there, and a flat normal.
 fn head_order(flat: &mut [&Sgd5Resource]) {
     if flat.get(3).is_some_and(|r| r.name_hash == MATERIAL_ID) {
         flat[..4].rotate_right(1);

@@ -47,6 +47,10 @@ const SCALED: u32 = 0x1B0B_9800;
 /// keeps the first pair's value, and the second's squared.
 const FIRST_PAIR: u32 = 0x5864_5355;
 const SECOND_PAIR: u32 = 0x2830_B00C;
+/// The middles a material's roughness, its wear and one more are weighed against, in the order
+/// the record holds them, and how far a part's first map takes a layer to its second colour.
+const MIDDLES: [u32; 3] = [0x913F_3671, 0x8D9C_4984, 0x7D57_8005];
+const SECOND_SHARE: u32 = 0x8DFF_D2CD;
 /// A material's two colours for all its layers, index 0 and 1.
 const WHOLE_COLOUR: u32 = 0x4A7B_E614;
 /// The textures of a layer, in the order the record numbers them: a tile's two, one more, then
@@ -73,6 +77,16 @@ const FIRST_COLOUR: usize = 0x910;
 const SECOND_COLOUR: usize = 0x990;
 const MATERIAL_FLAGS: usize = 0xE10;
 const WHOLE_COLOURS: usize = 0xE34;
+const WHOLE_MIDDLES: usize = 0xE14;
+const SECOND_SHARES: usize = 0xE20;
+
+/// A share of sRGB in linear light.
+fn linear(srgb: f32) -> f32 {
+    match srgb <= 0.04045 {
+        true => srgb / 12.92,
+        false => ((srgb + 0.055) / 1.055).powf(2.4),
+    }
+}
 
 /// A row of a list: a value of four bytes by name, for one index and one layer or for every one.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -362,6 +376,18 @@ pub(crate) fn record(
     walk(&rows.colours, WHOLE_COLOUR, 1, &[0, 1], |_, slot, value| {
         record[WHOLE_COLOURS / 4 + slot] = value;
     });
+    // What a part's own maps are weighed against: the map's value that leaves a layer as it is.
+    // ponytail: a half where no row states one, an estimate of the game's table of defaults,
+    // which is not found: it is what the parts' wear maps hold over a clean surface.
+    for (at, name) in MIDDLES.into_iter().enumerate() {
+        let stated = first(&rows.floats, name).map_or(0.5, f32::from_bits);
+        // The second is a colour's: the record holds it in linear light.
+        let held = if at == 1 { linear(stated) } else { stated };
+        record[WHOLE_MIDDLES / 4 + at] = held.to_bits();
+    }
+    if let Some(second) = first(&rows.floats, SECOND_SHARE) {
+        record[SECOND_SHARES / 4] = second;
+    }
     for (at, layer) in layers.iter().enumerate() {
         // ponytail: a layer no row gives a roughness scale takes one, the whole of its tile's
         // roughness; the game takes its own default, which is not read, and nought there makes
@@ -589,6 +615,11 @@ mod tests {
         assert_eq!(at(SCALED_ROW, 0)[0], 0.125f32.to_bits());
         assert_eq!(at(PAIRS, 2), [0; 4]);
         assert_eq!(record[MATERIAL_FLAGS / 4], 0x820);
+        // No row states a middle: each is a half, the wear's in linear light.
+        let middles: Vec<f32> = (at(WHOLE_MIDDLES, 0).iter().map(|w| f32::from_bits(*w))).collect();
+        assert_eq!(middles[0], 0.5);
+        assert!((middles[1] - 0.2140).abs() < 1e-4, "{}", middles[1]);
+        assert_eq!(middles[2], 0.5);
         // The tile repeats sixteen times, and thirty-five where the material says so.
         let floats = |at: &[u32]| [at[0], at[1], at[2], at[3]].map(f32::from_bits);
         assert_eq!(floats(at(TRANSFORM_U, 0)), [16.0, 0.0, 0.0, 0.0]);

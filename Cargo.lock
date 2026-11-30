@@ -3188,6 +3188,7 @@ dependencies = [
  "or-weapons",
  "or-world",
  "or-world-gta5",
+ "or-world-gta6",
  "or-worlds",
  "serde",
  "serde_json",

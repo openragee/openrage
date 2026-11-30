@@ -84,7 +84,7 @@ impl AppState {
             self.show_error_toast(said);
             return None;
         }
-        let label = step.label.clone();
+        let (label, id) = (step.label.clone(), step.id);
         let stale = step.change.stale_trees();
         if let Some(document) = self.document_mut(doc) {
             document.stepped(step, direction);
@@ -105,6 +105,8 @@ impl AppState {
         // ⚠ Decoded previews are keyed by name, so a step that swapped a texture's pixels would leave the old ones shown.
         self.texture_cache.forget_document(doc);
         self.rebuild_after_an_edit(doc);
+        // ⚠ A removal the World screen made across several maps is one step: the others' go with this one.
+        self.world_step_follows(doc, id, direction);
         Some(label)
     }
 

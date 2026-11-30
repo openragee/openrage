@@ -17,7 +17,7 @@ pub(crate) type Tick<'a> = &'a mut dyn FnMut(&str, u64, u64) -> bool;
 
 /// The largest changed chunk the optimal parse is run over by a save of rows on their own, through
 /// [`plan_save`] or [`save_tracked`]; the tree's save plans at `OPTIMAL_CAP`.
-const SAVE_OPTIMAL_CAP: usize = 256 << 10;
+pub(crate) const SAVE_OPTIMAL_CAP: usize = 256 << 10;
 
 /// Why a tree's save gave no plan.
 #[derive(Debug)]
@@ -208,7 +208,7 @@ pub(crate) fn plan_save(
 
 /// [`plan_save`] with the optimal parse run over changed chunks of at most `cap` bytes, telling
 /// `tick` the row in hand and the bytes planned of every changed body's; `false` stops the plan.
-pub(super) fn plan_save_with(
+pub(crate) fn plan_save_with(
     source: &Path,
     keys: &GtaViKeys,
     replaced: &[Replaced],

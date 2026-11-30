@@ -81,6 +81,9 @@ pub(super) struct Layout {
     pub spheres: Vec<[f32; 4]>,
     /// The instances of the selection a person picked, by their place, in rising order: each is laid as picked.
     pub picked: Vec<u32>,
+    /// The instances of the selection a drag moves, by their place, in rising order, and what each is laid through over where the selection stands it.
+    pub shifted: Vec<u32>,
+    pub shift: Option<glam::Mat4>,
     /// The chunks in view the last cull left out as the occluders hide them.
     pub hidden: usize,
     /// The occluders as last drawn: a chunk they hide is not laid out.
@@ -213,8 +216,12 @@ impl Layout {
             let end = &mut self.ends[seen.slot as usize];
             // ⚠ One that only casts its shadow stays unseen though it is of what was picked.
             let picked = !instance.cast_only && self.picked.binary_search(&seen.at).is_ok();
+            let shift = (self.shift).filter(|_| self.shifted.binary_search(&seen.at).is_ok());
             self.laid[*end as usize] = WorldInstance {
-                rows: instance.rows,
+                rows: match shift {
+                    Some(shift) => super::plain::shifted_rows(shift, &instance.rows),
+                    None => instance.rows,
+                },
                 tint: [
                     instance.tint[0],
                     instance.tint[1],
@@ -227,8 +234,18 @@ impl Layout {
                     false => f32::from(u8::from(instance.cast_only)),
                 },
             };
-            // As wide as the cull takes it.
-            self.spheres[*end as usize] = instance.centre.extend(instance.radius.max(0.01)).into();
+            // As wide as the cull takes it, and where the shift of a drag puts it.
+            let (centre, radius) = match shift {
+                Some(shift) => {
+                    let grown = shift.to_scale_rotation_translation().0.max_element();
+                    (
+                        shift.transform_point3(instance.centre),
+                        instance.radius * grown,
+                    )
+                }
+                None => (instance.centre, instance.radius),
+            };
+            self.spheres[*end as usize] = centre.extend(radius.max(0.01)).into();
             *end += 1;
         }
     }
@@ -316,6 +333,54 @@ mod tests {
         // A last level that ends still draws past its end, and no level is the first.
         assert_eq!(level(&[20.0, 80.0], 500.0, 1.0), 1);
         assert_eq!(level(&[], 5.0, 1.0), 0);
+    }
+
+    #[test]
+    fn what_a_drag_moves_is_laid_through_its_shift_with_its_sphere_and_nothing_else_moves() {
+        let stood = [Vec3::new(0.0, 10.0, 0.0), Vec3::new(4.0, 20.0, 0.0)];
+        let instances = stood.map(|at| instance(0, at, 1.0));
+        let chunks = [Chunk {
+            centre: Vec3::ZERO,
+            radius: 100.0,
+            from: 0,
+            to: 2,
+            gate: None,
+        }];
+        // Three metres up and twice the size about the place the second stands at.
+        let by = Vec3::new(0.0, 0.0, 3.0);
+        let shift = glam::Mat4::from_translation(stood[1] + by)
+            * glam::Mat4::from_scale(Vec3::splat(2.0))
+            * glam::Mat4::from_translation(-stood[1]);
+        let mut layout = Layout::default();
+        let mut lay = |shifted: &[u32], shift: Option<glam::Mat4>| {
+            layout.clear();
+            layout.model([f32::INFINITY].into_iter());
+            (layout.shifted, layout.shift) = (shifted.to_vec(), shift);
+            layout.cull((&chunks, &[]), &instances, &view(None));
+            layout.place(&instances);
+            let placed = |laid: &WorldInstance| [laid.rows[0][3], laid.rows[1][3], laid.rows[2][3]];
+            let mut laid: Vec<_> = (layout.laid.iter().zip(&layout.spheres))
+                .map(|(laid, sphere)| (placed(laid), laid.rows[0][0], *sphere))
+                .collect();
+            laid.sort_by(|a, b| a.0[1].total_cmp(&b.0[1]));
+            laid
+        };
+        let as_stood = lay(&[], None);
+        assert_eq!(as_stood[1].0, stood[1].to_array());
+        assert_eq!(as_stood[1].2, [4.0, 20.0, 0.0, 1.0]);
+        // With no instance named, a shift moves nothing; with no shift, a name moves nothing.
+        assert_eq!(lay(&[], Some(shift)), as_stood);
+        assert_eq!(lay(&[1], None), as_stood);
+        let dragged = lay(&[1], Some(shift));
+        assert_eq!(dragged[0], as_stood[0], "what is not dragged stays");
+        let (at, across, sphere) = dragged[1];
+        assert_eq!(
+            at,
+            (stood[1] + by).to_array(),
+            "drawn where the drag has it"
+        );
+        assert_eq!(across, 2.0, "and as large");
+        assert_eq!(sphere, [4.0, 20.0, 3.0, 2.0], "its sphere with it");
     }
 
     #[test]

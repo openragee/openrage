@@ -19402,8 +19402,38 @@ msgstr "Мир не содержит того, что у него запроше
 msgid "The opening was cancelled"
 msgstr "Открытие отменено"
 
-msgid "The World screen takes no entity of a GTA VI map out yet: Open in the Map screen removes it there, with the maps that name its map renumbered"
-msgstr "Экран «Мир» пока не удаляет сущности из карты GTA VI: «Открыть на экране «Карта»» удаляет её там, перенумеровывая карты, которые называют её карту"
+msgid "An entity is already being taken out of a map: wait for it, or stop it in the job list"
+msgstr "Сущность уже удаляется из карты: дождитесь окончания или остановите удаление в списке задач"
+
+msgid "The world's index holds no row of this map, so the maps that name it are not known and the entity is not taken out"
+msgstr "В индексе мира нет строки этой карты, поэтому карты, которые её называют, неизвестны, и сущность не удаляется"
+
+msgid "{edit}. The maps it renumbers took it in the same step, which one Undo takes back: {maps}"
+msgstr "{edit}. Карты, которые она перенумеровывает, приняли её в том же шаге, который возвращает одно «Отменить»: {maps}"
+
+msgid "{map} was changed since the removal renumbered it, so its step stays: Undo of that map's document takes it back"
+msgstr "{map} изменена после того, как удаление её перенумеровало, поэтому её шаг остаётся: «Отменить» в документе этой карты возвращает его"
+
+msgid "This map's document is written back as no body, so no save could hold a change of it and none is made: {why}"
+msgstr "Документ этой карты не записывается обратно ни в какое тело, поэтому ни одно сохранение не удержало бы его изменение, и оно не вносится: {why}"
+
+msgid "Checking whether the changed map still fits its place in its archive…"
+msgstr "Проверка, помещается ли изменённая карта на своё место в архиве…"
+
+msgid "The changed map fits its place: saved into a copy of its archive, it goes in as a patched copy, whose table is unchanged"
+msgstr "Изменённая карта помещается на своё место: при сохранении в копию архива она войдёт как исправленная копия, таблица которой не изменена"
+
+msgid "The changed map does not fit its place: saved into a copy of its archive, it needs a rebuilt archive, which the game refuses ({why})"
+msgstr "Изменённая карта не помещается на своё место: при сохранении в копию архива ей нужен пересобранный архив, который игра отвергает ({why})"
+
+msgid "Whether the changed map fits its place in its archive is not known: {why}"
+msgstr "Неизвестно, помещается ли изменённая карта на своё место в архиве: {why}"
+
+msgid "Takes the entity out of its map, with every map that names its map renumbered, as one step of Undo"
+msgstr "Удаляет сущность из её карты, перенумеровывая каждую карту, которая называет её карту, одним шагом «Отменить»"
+
+msgid "An entity is being taken out: the maps that name its map are being read"
+msgstr "Сущность удаляется: читаются карты, которые называют её карту"
 
 msgid "The world holds no map of this document"
 msgstr "В мире нет карты этого документа"
@@ -19414,11 +19444,11 @@ msgstr "В эту карту добавили сущность или убрал
 msgid "The world names what is selected by no body of an archive"
 msgstr "Мир не называет выбранное ни одним телом архива"
 
-msgid "An instance of a list of props or of grass has no record of its own, so the World screen does not move it"
-msgstr "У экземпляра списка объектов или травы нет собственной записи, поэтому экран «Мир» его не перемещает"
+msgid "An instance of a list of props or of grass has no record of its own, so the World screen changes nothing of it"
+msgstr "У экземпляра списка объектов или травы нет собственной записи, поэтому экран «Мир» ничего в нём не меняет"
 
-msgid "What an interior draws is placed by the entity that places the interior, which the World screen does not move yet: Open in the Map screen moves it there"
-msgstr "То, что рисует интерьер, размещает сущность, которая размещает интерьер, а её экран «Мир» пока не перемещает: «Открыть на экране «Карта»» перемещает её там"
+msgid "What an interior draws is placed by the entity that places the interior, which the World screen neither moves nor takes out: Open in the Map screen moves it there"
+msgstr "То, что рисует интерьер, размещает сущность, которая размещает интерьер, а её экран «Мир» не перемещает и не удаляет: «Открыть на экране «Карта»» перемещает её там"
 
 msgid "A change made here is a step of its map's document, opened behind this screen, which Undo takes back. Saving that document into a copy of its archive writes a patched copy where the changed body fits its place, else a rebuilt archive, which the game refuses because only its maker can sign the table; Save As writes the body as a file of its own. The build's own files are never written"
 msgstr "Изменение, сделанное здесь, — это шаг документа его карты, открытого за этим экраном, и «Отменить» возвращает его. Сохранение этого документа в копию его архива записывает исправленную копию, если изменённое тело помещается на своё место, иначе — пересобранный архив, который игра отвергает, потому что подписать таблицу может только её создатель; «Сохранить как» записывает тело отдельным файлом. Файлы самой сборки никогда не записываются"

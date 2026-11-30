@@ -14,9 +14,11 @@ use crate::state::document::DocumentId;
 use crate::state::extract_job::ExtractItem;
 use crate::state::gta6_resource_save::EditedSave;
 use crate::state::jobs::{JobKind, Outcome, Then};
-use crate::state::rpf_archive_open::tree_verbs::plan_job::{save_tracked, Unplanned};
+use crate::state::rpf_archive_open::tree_verbs::plan_job::{
+    plan_save_with, save_tracked, Tick, Unplanned, SAVE_OPTIMAL_CAP,
+};
 use crate::state::rpf_archive_open::tree_verbs::{
-    as_read_said, patched_said, with_kept, Replaced, Saved,
+    as_read_said, patched_said, with_kept, Replaced, Saved, Writes,
 };
 use crate::state::{AppState, DocPayload, Document, RpfNodeBacking};
 
@@ -49,6 +51,13 @@ fn ended() -> MutexGuard<'static, Vec<Ended>> {
 
 /// Where a save finds the keys the archive's tables open with.
 type Keys = fn() -> Result<Arc<GtaViKeys>, String>;
+
+/// Which copy a planned save would write, and why each row named keeps it from being patched in place.
+pub(crate) type CopyPlanned = (Writes, Vec<String>);
+
+/// What plans a save into a copy with the keys it is handed, telling its tick how far it is and stopping where the tick says so.
+pub(crate) type CopyPlan =
+    Box<dyn FnOnce(&GtaViKeys, Tick<'_>) -> Result<CopyPlanned, String> + Send>;
 
 /// The archive a document at `path` was read out of and the body's offset there; `None` for a
 /// document of a file of its own.
@@ -160,12 +169,30 @@ impl AppState {
         }
     }
 
+    /// What plans on a worker, writing nothing, which copy a save of the document `id` into a copy of its archive would be, with why each row named keeps it from being patched in place; refused where nothing of it is to be saved.
+    pub(crate) fn archive_copy_plan(&self, id: DocumentId) -> Result<CopyPlan, String> {
+        let pending = self.pending_copy_of(Some(id))?;
+        Ok(Box::new(move |keys: &GtaViKeys, tick: Tick<'_>| {
+            let body = (pending.body)()?;
+            let (archive, offset) = (pending.archive, pending.offset);
+            let (row, writer) = replaced(&archive, offset, pending.name, body, keys)?;
+            let cap = SAVE_OPTIMAL_CAP;
+            let planned = plan_save_with(&archive, keys, &[row], Vec::new(), writer, cap, tick)?;
+            Ok((planned.writes(), planned.kept))
+        }))
+    }
+
     /// The active document's save into a copy of its archive, its body still to be made; refused
     /// where it is no archive's or nothing in it is to be saved.
     fn pending_copy(&mut self) -> Result<Pending, String> {
+        self.pending_copy_of(self.active_document)
+    }
+
+    /// [`Self::pending_copy`] of the document `id`.
+    fn pending_copy_of(&self, id: Option<DocumentId>) -> Result<Pending, String> {
         let refused =
             || tr!("Only a document opened from a GTA VI archive is saved into a copy of it");
-        let id = self.active_document.ok_or_else(|| refused().to_string())?;
+        let id = id.ok_or_else(|| refused().to_string())?;
         let doc = self.document(id).ok_or_else(|| refused().to_string())?;
         let (archive, offset) = (doc.path.as_deref())
             .and_then(|p| self.copy_origin(p))
@@ -374,6 +401,19 @@ fn write_copy(
     out: &Path,
     keys: &GtaViKeys,
 ) -> Result<Saved, Unplanned> {
+    let (row, writer) = replaced(archive, offset, name, body, keys)?;
+    save_tracked(archive, out, keys, &[row], writer)
+}
+
+/// `body` as the row a save writes in place of the entry whose body is at `offset` of the archive
+/// at `archive`, with the writer that rebuilds the archive around it.
+fn replaced(
+    archive: &Path,
+    offset: u64,
+    name: Option<String>,
+    body: Vec<u8>,
+    keys: &GtaViKeys,
+) -> Result<(Replaced, Rpf9ArchiveWriter), String> {
     let mut file = File::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
     let wanted = BTreeSet::from([offset]);
     let mut found = crate::state::rpf_archive_open::tree_verbs::chains(&mut file, &wanted, keys)?;
@@ -390,7 +430,7 @@ fn write_copy(
         at,
         body,
     };
-    save_tracked(archive, out, keys, &[row], writer)
+    Ok((row, writer))
 }
 
 #[cfg(test)]

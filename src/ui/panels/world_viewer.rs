@@ -2,13 +2,15 @@
 //! that has no pivot; the panel beside it is `world_viewer_side`.
 //!
 //! ⚠ No orbit: a drag turns the camera where it stands, the keys move it, and the wheel sets how
-//! fast. The keys are read only while the pointer is over the view or the view holds the focus.
+//! fast. The keys are read as every World view reads them (`world_viewer_keys`): a field that
+//! holds the keyboard takes its own.
 
 use std::path::{Path, PathBuf};
 
 use glam::Vec3;
 use or_renderer::FlyCamera;
 
+use super::world_viewer_keys as view_keys;
 use super::world_viewer_prefs::WorldViewerPrefs;
 use super::world_viewer_side::draw_side as draw_own_side;
 use crate::render::RenderBridge;
@@ -230,64 +232,23 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     state.world_tool_settles();
     let (gave_up, on_a_handle) =
         super::world_viewer_gizmo::drive(ui, state, &response, &screen, &mut turned, clean);
-    // ⚠ A field that holds the keyboard takes its keys: a tool's key is read only while the view holds the keyboard itself, or the
-    // pointer is over it and nothing else does.
-    let holds_keys =
-        response.has_focus() || (response.hovered() && !ui.ctx().egui_wants_keyboard_input());
-    // The tools are commands of the World view, on the keys a person bound them to.
-    // ⚠ Escape and the keys that fly stay this view's own.
-    let tool = (holds_keys.then(|| super::world_viewer_plain::world_command(ui, &state.prefs)))
-        .flatten()
-        .filter(|action| {
-            use crate::ui::commands::Action;
-            let tools = [
-                Action::WorldToolMove,
-                Action::WorldToolTurn,
-                Action::WorldToolScale,
-            ];
-            tools.contains(action)
-        });
-    if let Some(action) = tool {
-        let enabled =
-            crate::ui::commands::of(state, action).is_some_and(|command| command.enabled.is_ok());
-        if enabled {
-            crate::ui::commands::run_action(state, ui.ctx(), action);
-        }
-    }
-    // The Undo or the Redo pressed this frame, by the keys a person bound to them: the view holds the keys.
-    let keyed = ui.input(|i| {
-        i.events.iter().find_map(|event| {
-            let press = crate::ui::shortcuts::press_of_event(event)?;
-            crate::ui::shortcuts::action_for(press.mods, press.typed, &state.prefs).filter(
-                |action| {
-                    matches!(
-                        action,
-                        crate::ui::commands::Action::Undo | crate::ui::commands::Action::Redo
-                    )
-                },
-            )
-        })
-    });
-    if let (true, Some(action)) = (response.has_focus(), keyed) {
-        crate::ui::commands::run_action(state, ui.ctx(), action);
-        state.world_follows_the_documents();
+    let holds_keys = view_keys::holds_keys(ui, &response);
+    // ⚠ Never the Escape that left a clean frame or gave a drag up: that one lets nothing else go.
+    let pressed = match holds_keys && !was_clean && !gave_up {
+        true => view_keys::world_command(ui, &state.prefs),
+        false => None,
+    };
+    let keyed = view_keys::edit_key(ui, &state.prefs);
+    // ⚠ Run with the viewer let go, as the manipulator is: a command of the view reaches the viewer through the session.
+    let mut asked = pressed.is_some() || keyed.is_some();
+    view_keys::run(ui, state, response.has_focus(), keyed, pressed);
+    state.world_follows_the_documents();
+    let mut moving = response.dragged();
+    if holds_keys {
+        moving |= view_keys::fly(ui, &response, &mut turned);
     }
     let mut viewer = gta6_worldview::viewer();
     viewer.camera = turned;
-    let over = response.hovered() || response.has_focus();
-    let mut moving = response.dragged();
-    if over {
-        // ⚠ The arrows are the camera's: without the lock egui moves the keyboard to the widget beside the view.
-        crate::ui::focus_ring::reads_typed_text(ui.ctx(), response.id);
-        let (along, across, up, fast) = keys(ui);
-        // A letter held with the key of a command is that command's, not a step of the camera.
-        let commanding = ui.input(|i| i.modifiers.command);
-        if !commanding && (along, across, up) != (0.0, 0.0, 0.0) {
-            let dt = ui.input(|i| i.stable_dt).min(0.1);
-            viewer.camera.fly(along, across, up, fast, dt);
-            moving = true;
-        }
-    }
     if response.hovered() {
         let notches = ui.input(|i| i.smooth_scroll_delta.y) / 50.0;
         if notches != 0.0 {
@@ -303,10 +264,9 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     let camera = viewer.camera.clone();
     drop(viewer);
     // ⚠ Asked of the session only now: it reaches the viewer itself, which is no longer held here.
-    let mut asked = false;
     if let Some(session) = state.world_session() {
         // ⚠ The frame an answer is taken in is drawn once more: the panel may have been drawn before the view.
-        asked = session.pick_pending();
+        asked |= session.pick_pending();
         session.poll();
         // A click that was no drag picks what stands under it; the ray is tested on a thread of the session's.
         let at = (response.clicked())
@@ -322,16 +282,10 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                 session.click(ray);
             }
         }
-        // ⚠ Never the Escape that left a clean frame: that one lets nothing else go.
-        // ⚠ Nor the one that gave a drag of the manipulator up: what is selected stays.
-        if !was_clean && !gave_up && over && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-            session.clear_pick();
-            asked = true;
-        }
         asked |= session.pick_pending();
     }
-    // The frame is drawn again while the camera moves, while anything is still arriving and while a click is unanswered.
-    if moving || asked || loading.any() || building.is_some() {
+    // The frame is drawn again while the camera moves, while anything is still arriving, while a click is unanswered and while a removal reads its maps.
+    if moving || asked || loading.any() || building.is_some() || state.world_removal_runs() {
         ui.ctx().request_repaint();
     }
 

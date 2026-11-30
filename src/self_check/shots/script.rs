@@ -736,7 +736,7 @@ mod tests {
             steps,
             [
                 Step::World(WorldStep::Tool(Mode::Rotate)),
-                Step::World(WorldStep::Pull(Axis::Z, -40.5))
+                Step::World(WorldStep::Pull(Axis::Z, -40.5, false))
             ]
         );
         for refused in [
@@ -744,6 +744,8 @@ mod tests {
             "world pull w 3",
             "world pull x",
             "world pull x far",
+            "world pull x 3 kept",
+            "world letgo now",
         ] {
             assert!(parse(refused).is_err(), "{refused}");
         }

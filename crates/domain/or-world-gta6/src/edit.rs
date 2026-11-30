@@ -3,7 +3,7 @@
 //! undoes it. They hold no document and write no file: the app's document owns the tree.
 //!
 //! ⚠ An entity is taken out, copied or added over the sections of its body and of the maps that
-//! name it, which is `or-cli`'s map entity edit: its tests stand on that crate's verbs.
+//! name it, not over a tree: that edit is [`entities`].
 
 use or_io::gta6::map::stream::StreamMap;
 use or_io::gta6::map::{Archetype, Entity};
@@ -12,6 +12,8 @@ use or_io::meta::binary::hash_index::default_hash_index;
 use or_io::meta::{MetaInstance, Value};
 use or_world::transform::Pose;
 
+#[path = "edit_entities.rs"]
+pub mod entities;
 #[path = "edit_extents.rs"]
 pub mod extents;
 

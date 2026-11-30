@@ -22,7 +22,7 @@ use super::RenderBridge;
 use crate::state::drivers::WeatherState;
 use crate::state::gta6_world::worldview::index::ModelRef;
 use crate::state::gta6_world::worldview::stream::pick::Tinted;
-use crate::state::gta6_world::worldview::stream::Instance;
+use crate::state::gta6_world::worldview::stream::{Instance, Rows};
 use crate::state::gta6_world::worldview::{Bucket, CpuMaterial};
 
 #[path = "world_budget.rs"]
@@ -194,6 +194,8 @@ pub(super) struct WorldGpu {
     terrain: usize,
     /// What a person picked, as the last layout was asked to tint it.
     picked: Option<Tinted>,
+    /// What the last layout was asked to draw what was picked through, with the rows of the instances it moves.
+    shift: Option<(Rows, glam::Mat4)>,
     /// A world a session feeds through the seam, drawn in the plain pass.
     pub(super) plain: plain::Plain,
 }
@@ -403,7 +405,7 @@ impl RenderBridge {
         }
 
         let selected = viewer.selected(&mut world.told);
-        let picked = viewer.picked;
+        let (picked, shift) = (viewer.picked, viewer.picked_shift);
         let (width, height) = self.desired_size;
         let aspect = width.max(1) as f32 / height.max(1) as f32;
         let view_proj = viewer.camera.view_proj(aspect);
@@ -420,8 +422,9 @@ impl RenderBridge {
             return;
         };
         // ⚠ What is picked is tinted by the layout: a pick made or let go lays the frame out again.
-        if world.picked != picked {
-            world.picked = picked;
+        // ⚠ So is the shift of a drag: each step of the drag lays what is picked out again.
+        if (world.picked, world.shift) != (picked, shift) {
+            (world.picked, world.shift) = (picked, shift);
             world.changes += 1;
         }
         // What casts a shadow into the view draws as well, where the sun's shadows are cast.
@@ -484,6 +487,20 @@ impl RenderBridge {
             let held = |i: &Instance| model_of(i).is_some_and(|model| picked.holds(i, model));
             let places = (0..instances.len() as u32).filter(|at| held(&instances[*at as usize]));
             world.layout.picked.extend(places);
+        }
+        world.layout.shifted.clear();
+        world.layout.shift = None;
+        if let Some((picked, (from, shift))) = picked.zip(shift) {
+            // ⚠ By the rows the drag began over: once the edit is applied and the selection places them anew, nothing is moved twice.
+            let moved = |i: &Instance| i.node == picked.node && i.rows == from && !picked.whole;
+            let places = (0..instances.len() as u32).filter(|at| moved(&instances[*at as usize]));
+            world.layout.shifted.extend(places);
+            world.layout.shift = Some(shift);
+            // What a drag moves is what was picked, tinted as such until the selection says so itself.
+            let moved = world.layout.shifted.clone();
+            world.layout.picked.extend(moved);
+            world.layout.picked.sort_unstable();
+            world.layout.picked.dedup();
         }
         world.layout.place(instances);
         let culled = occluding.elapsed() - occluded;

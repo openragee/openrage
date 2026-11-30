@@ -23,6 +23,8 @@ or-worlds.workspace = true
 # GTA V's world: its model, for openrage-cli world on a `.ymap` or `.ytyp`, and its index, its forest, its collision
 # and its search, for the world verbs of GTA V's own.
 or-world-gta5.workspace = true
+# GTA VI's world: the edit of a map's entities across the maps that name it, for `rpf map-entity`.
+or-world-gta6.workspace = true
 # The vector type `or_world_gta5::generate` takes a drawable's bounds in.
 glam.workspace = true
 # The dependency graph over a mount, for openrage-cli depends.
@@ -68,6 +70,8 @@ tracing-subscriber.workspace = true
 ureq = { version = "3.1", default-features = false, features = ["rustls", "platform-verifier"] }
 
 [dev-dependencies]
+# The map bodies built by hand the entity verbs are tested on.
+or-world-gta6 = { workspace = true, features = ["made-up"] }
 # The made-up tables file and coded bodies the texture pack tests list and export.
 or-io = { workspace = true, features = ["made-up"] }
 # The command tests write real files, because most of what these commands do

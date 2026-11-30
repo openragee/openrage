@@ -152,9 +152,10 @@ fn leaf(logical: &str) -> &str {
 impl AppState {
     /// Why an edit of the World screen's selection would be refused before it is tried; `None` where one can be tried.
     pub fn world_edit_refused(&self) -> Option<NoWorldEdit> {
-        // A GTA VI map's document takes the edit: no project is asked for.
+        // A GTA VI map's document takes the edit: no project is asked for, and only what has no record of its own is refused.
         if self.world_is_of_documents() {
-            return None;
+            let refused = (self.world.peek()).and_then(|held| held.picked_takes_edits().err());
+            return refused.map(|why| NoWorldEdit::Said(crate::i18n::tr(why.key()).to_string()));
         }
         if self.project_path.is_none() {
             return Some(NoWorldEdit::NoProject);

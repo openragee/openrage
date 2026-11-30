@@ -423,7 +423,8 @@ step opened; `key z ctrl` is Undo. `world add NAME` adds the first model the Add
 the view meets the world, and `world duplicate` copies what is selected; a `world settle` after
 either draws the frames that place and select it. `world tool move`, `turn` or `scale` chooses the manipulator's
 tool, and `world pull AXIS PIXELS` drags the arrow of the axis `x`, `y` or `z` that many pixels along
-itself with the pointer, as a person does. `scripts/shots/gta5_world_manipulator.shots` selects the same prop,
+itself with the pointer, as a person does; with `held` after the pixels the button stays down, so a
+`shot` shows the drag while it runs, and `world letgo` ends it. `scripts/shots/gta5_world_manipulator.shots` selects the same prop,
 shoots the manipulator on it, pulls it along X and shoots it again, takes that back, and shoots
 the rings and the scale handles. `scripts/shots/gta5_world_add.shots` adds a prop at the same
 square by its name, copies it, and pulls the copy along X, with a shot and a dump of each. Run on

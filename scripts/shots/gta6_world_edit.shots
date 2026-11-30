@@ -1,8 +1,9 @@
-# The first edit of the GTA VI World screen, at the city camera of gta6_world_reference.shots with
-# the panel open: a click on a building, shot with the manipulator on it and then with the panel
-# scrolled to its tools; the building moved ten metres up; Undo by its key; Delete, which this
-# screen refuses with its reason; then a click on a tree beside it and the same move asked of it.
-# It judges nothing: look at the shots.
+# The edits of the GTA VI World screen, at the city camera of gta6_world_reference.shots with the
+# panel open: a click on a building, shot with the manipulator on it and then with the panel
+# scrolled to its tools; the building held mid-drag up its arrow, the button still down, and then
+# let go; Undo by its key; a tower beside it taken out, with the maps that name its map renumbered,
+# and put back by one Undo; then a click on a tree, an instance of a list, where no tool is
+# offered. It judges nothing: look at the shots.
 #
 #   OPENRAGE_GTA6_BUILD=<the build's folder> OPENRAGE_GTA6_EXE=<its executable> \
 #       OPENRAGE_CONFIG_DIR=<a scratch folder> OPENRAGE_GAME_PACK=<a baked shader pack> \
@@ -31,26 +32,42 @@ scroll 1425 600 -400
 frames 5
 shot 1_panel
 
-world shift 0 0 10
+# The arrow that points up, pulled 120 pixels and held there: the building is drawn under the pointer.
+world pull z 120 held
+frames 20
+shot 2_dragging
+world letgo
 world settle 600
 frames 30
-shot 2_moved
+shot 3_let_go
+scroll 1425 600 -400
+frames 5
+shot 3_panel
 
 key z ctrl
 world settle 600
 frames 30
-shot 3_undone
+shot 4_undone
 
+# A tower to the left taken out: a worker reads the maps the index says name its map, and each takes
+# the removal. ⚠ The building of the first click is the one child of its far model, which the
+# removal refuses to leave with none.
+click 250 300
+frames 60
+world settle 600
 world delete
+frames 240
+world settle 600
 frames 30
-shot 4_delete_refused
+shot 5_taken_out
 
-# A tree in the lower left, once a tab stands above the view: what its move comes to is shot.
+key z ctrl
+world settle 600
+frames 30
+shot 6_put_back
+
+# A tree in the lower left, once a tab stands above the view: an instance of a list, with no tool.
 click 300 720
 frames 60
 world settle 600
-shot 5_tree_selected
-world shift 0 0 10
-world settle 600
-frames 30
-shot 6_tree_moved
+shot 7_tree_selected

@@ -19215,8 +19215,38 @@ msgstr "该世界没有说明所要求的内容"
 msgid "The opening was cancelled"
 msgstr "打开操作已取消"
 
-msgid "The World screen takes no entity of a GTA VI map out yet: Open in the Map screen removes it there, with the maps that name its map renumbered"
-msgstr "世界界面暂时无法从 GTA VI 的地图中移除实体：“在“地图”界面中打开”会在那里移除它，并为指向其地图的各地图重新编号"
+msgid "An entity is already being taken out of a map: wait for it, or stop it in the job list"
+msgstr "已有实体正在从地图中移除：请等待完成，或在任务列表中停止它"
+
+msgid "The world's index holds no row of this map, so the maps that name it are not known and the entity is not taken out"
+msgstr "世界的索引中没有此地图的行，因此无法得知引用它的地图，实体不会被移除"
+
+msgid "{edit}. The maps it renumbers took it in the same step, which one Undo takes back: {maps}"
+msgstr "{edit}。它重新编号的地图在同一步骤中接受了此编辑，一次“撤销”即可还原：{maps}"
+
+msgid "{map} was changed since the removal renumbered it, so its step stays: Undo of that map's document takes it back"
+msgstr "{map} 在移除操作为其重新编号之后又被更改，因此它的步骤保留：在该地图的文档中“撤销”可将其还原"
+
+msgid "This map's document is written back as no body, so no save could hold a change of it and none is made: {why}"
+msgstr "此地图的文档无法写回为主体，因此任何保存都无法保留对它的更改，故不作更改：{why}"
+
+msgid "Checking whether the changed map still fits its place in its archive…"
+msgstr "正在检查更改后的地图是否仍能放回其归档中的原位…"
+
+msgid "The changed map fits its place: saved into a copy of its archive, it goes in as a patched copy, whose table is unchanged"
+msgstr "更改后的地图能放回原位：保存到其归档的副本时，它将作为修补副本写入，其表保持不变"
+
+msgid "The changed map does not fit its place: saved into a copy of its archive, it needs a rebuilt archive, which the game refuses ({why})"
+msgstr "更改后的地图无法放回原位：保存到其归档的副本时，它需要重建的归档，而游戏会拒绝重建的归档（{why}）"
+
+msgid "Whether the changed map fits its place in its archive is not known: {why}"
+msgstr "无法得知更改后的地图是否能放回其归档中的原位：{why}"
+
+msgid "Takes the entity out of its map, with every map that names its map renumbered, as one step of Undo"
+msgstr "将实体从其地图中移除，并为引用其地图的每个地图重新编号，作为“撤销”的一步"
+
+msgid "An entity is being taken out: the maps that name its map are being read"
+msgstr "正在移除实体：正在读取引用其地图的地图"
 
 msgid "The world holds no map of this document"
 msgstr "世界中没有此文档的地图"
@@ -19227,11 +19257,11 @@ msgstr "此地图添加或移除了实体，世界界面暂时不会绘制这一
 msgid "The world names what is selected by no body of an archive"
 msgstr "世界没有用任何归档主体来指称所选内容"
 
-msgid "An instance of a list of props or of grass has no record of its own, so the World screen does not move it"
-msgstr "道具或草丛列表中的实例没有自己的记录，因此世界界面不会移动它"
+msgid "An instance of a list of props or of grass has no record of its own, so the World screen changes nothing of it"
+msgstr "道具或草丛列表中的实例没有自己的记录，因此世界界面不会更改它的任何内容"
 
-msgid "What an interior draws is placed by the entity that places the interior, which the World screen does not move yet: Open in the Map screen moves it there"
-msgstr "内景所绘制的内容由放置该内景的实体放置，世界界面暂时无法移动它：“在“地图”界面中打开”可在那里移动它"
+msgid "What an interior draws is placed by the entity that places the interior, which the World screen neither moves nor takes out: Open in the Map screen moves it there"
+msgstr "内景所绘制的内容由放置该内景的实体放置，世界界面既不移动也不移除它：“在“地图”界面中打开”可在那里移动它"
 
 msgid "A change made here is a step of its map's document, opened behind this screen, which Undo takes back. Saving that document into a copy of its archive writes a patched copy where the changed body fits its place, else a rebuilt archive, which the game refuses because only its maker can sign the table; Save As writes the body as a file of its own. The build's own files are never written"
 msgstr "在这里所做的更改是其地图文档的一个步骤，该文档会在此界面后方打开，可用“撤销”还原。将该文档保存到其归档的副本中时，如果更改后的主体能放回原位，则写入修补副本，否则写入重建的归档；由于只有其制作者才能为表签名，游戏会拒绝重建的归档；“另存为”会将主体写成单独的文件。构建版本自身的文件绝不会被写入"

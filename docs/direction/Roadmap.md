@@ -576,6 +576,23 @@ and three of R71b's five parts are built.
   - [ ] [R71l Leftovers and the ledger of what was deleted](#r71l-leftovers-and-the-ledger-of-what-was-deleted)
   - [ ] [R71m The measures that decide the design](#r71m-the-measures-that-decide-the-design)
   - [ ] [R71n The GTA V files moved into the adapter](#r71n-the-gta-v-files-moved-into-the-adapter)
+- [ ] [R74 Shaded is drawn by the programs of the game](#r74-shaded-is-drawn-by-the-programs-of-the-game) — the plan of 2026-11-30, in the parts below, after the owner's rule of that day; nothing of it is built, and the World screens of R71 are what it starts from
+  - [ ] [R74a The rule held by a ledger and the invented look removed](#r74a-the-rule-held-by-a-ledger-and-the-invented-look-removed)
+  - [ ] [R74b The pack states its passes and a test can have one](#r74b-the-pack-states-its-passes-and-a-test-can-have-one)
+  - [ ] [R74c One store with a model as its file lays it](#r74c-one-store-with-a-model-as-its-file-lays-it)
+  - [ ] [R74d The record of a draw](#r74d-the-record-of-a-draw)
+  - [ ] [R74e The GTA V world G-buffer and shadows by the programs of the game](#r74e-the-gta-v-world-g-buffer-and-shadows-by-the-programs-of-the-game)
+  - [ ] [R74f The day and each entity fed as the game feeds them](#r74f-the-day-and-each-entity-fed-as-the-game-feeds-them)
+  - [ ] [R74g The lights of the GTA V world](#r74g-the-lights-of-the-gta-v-world)
+  - [ ] [R74h Sky clouds fog and the reflection map](#r74h-sky-clouds-fog-and-the-reflection-map)
+  - [ ] [R74i Water by the water effect](#r74i-water-by-the-water-effect)
+  - [ ] [R74j Trees and grass](#r74j-trees-and-grass)
+  - [ ] [R74k Forward surfaces and the post chain](#r74k-forward-surfaces-and-the-post-chain)
+  - [ ] [R74l The frame as a list a profile states](#r74l-the-frame-as-a-list-a-profile-states)
+  - [ ] [R74m The programs of GTA V Enhanced in Shaded](#r74m-the-programs-of-gta-v-enhanced-in-shaded)
+  - [ ] [R74n GTA VI surfaces by its own programs](#r74n-gta-vi-surfaces-by-its-own-programs)
+  - [ ] [R74o GTA VI lighting sky water and post by its own programs](#r74o-gta-vi-lighting-sky-water-and-post-by-its-own-programs)
+  - [ ] [R74p The ledger closes](#r74p-the-ledger-closes)
 
 ---
 
@@ -11354,6 +11371,217 @@ mod…, a Mods panel — which the CLI covers today; and the PlayStation 5 key s
 light that build's rows up.
 
 ---
+
+### R74 Shaded is drawn by the programs of the game
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** The owner's rule of 2026-11-30
+([the record](Project_Context.md#a-shaded-frame-is-drawn-by-the-games-own-programs-fed-as-the-game-feeds-them-2026-11-30)):
+a Shaded frame is drawn by the game's own compiled programs, translated by OpenRage's pipeline and
+fed as the game feeds them, and no hand-written shading stands in for one. The World screens open
+in Shaded and are drawn today by OpenRage's own shaders, GTA V's whole and GTA VI's but for its
+lighting, which a GTA V Legacy pack does. [Shaded_World_Plan.md](Shaded_World_Plan.md) owns the
+rule's words, what is deleted, kept and reused, how each input is fed, the briefs of the rows below
+and [the rulings asked](Shaded_World_Plan.md#asked-of-the-owner). It restates
+[R71e](#r71e-the-gta-v-world-drawn-in-the-fallback-pass),
+[R71f](#r71f-the-render-profile-and-the-programs-of-gta-v-legacy),
+[R71g](#r71g-the-programs-of-gta-v-enhanced) and
+[R71h](#r71h-the-programs-of-gta-vi-over-a-world), whose fallback pass the rule ends.
+
+**Where it stands.** Not started: the plan is written and no row is begun.
+
+### R74a The rule held by a ledger and the invented look removed
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** One test that holds every shader module made from OpenRage's own text to a ledger of overlays, other modes, host utilities and debts, and the removal of the GTA V world's invented look: its sun, sky, water colour, glow lists, exposure and day tint. ([brief](Shaded_World_Plan.md#the-rule-held-by-a-ledger-and-the-invented-look-removed-r74a)).
+
+**Where it stands.** Not started. `crates/runtime/or-renderer/tests/bake_first_lint.rs` reads files of one extension and so sees one of the hand-written programs; the GTA V world is drawn whole by `src/render/viewport/world_plain.rs` and `crates/runtime/or-renderer/src/world/plain_sky.rs`.
+
+**Depends on.** Nothing.
+
+**Done when.** A module with no entry and a new debt each fail the ledger, both seen failing; the GTA V shots script draws the city in Material mode with the instances it drew before; and a Wireframe and a Material frame of one drawable are unchanged.
+
+### R74b The pack states its passes and a test can have one
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** The pack's manifest carries each pass's render states and each sampler's state, the cache is keyed by game and install, a census says which stages read which per-draw registers, a slow-tier fixture bakes a pack from an install, and the synthetic pack gains a per-draw register. ([brief](Shaded_World_Plan.md#the-pack-states-its-passes-and-a-test-can-have-one-r74b)).
+
+**Where it stands.** Not started. `GrcEffectPass` parses a pass's render states and the manifest drops them; the cache is one folder for the machine; the tests that need a real pack run in no gate.
+
+**Depends on.** Nothing.
+
+**Done when.** One drawable in Shaded draws the same frame from the manifest's states as from the hand-set ones, before those go; and a translated module staged in a commit fails the hook.
+
+### R74c One store with a model as its file lays it
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** A model's vertex bytes and indices on the device as the file holds them, in pages by stride, with a layout from the declaration and the program's inputs; a material as every parameter and sampler by name; one plain shader for the other modes; and one bridge for both worlds' host. ([brief](Shaded_World_Plan.md#one-store-a-model-on-the-device-as-its-file-lays-it-r74c)).
+
+**Where it stands.** Not started. The world packs a vertex of three attributes and drops the vertex colours; the Shaded viewport expands every index into a buffer for each surface; the two bridges are `src/render/viewport/world.rs` and `src/render/viewport/world_plain.rs`.
+
+**Depends on.** [R74a](#r74a-the-rule-held-by-a-ledger-and-the-invented-look-removed).
+
+**Done when.** A drawable in Shaded draws the same frame from the store as from the expanded buffers; over each install at fixed cameras every geometry drawn states a declaration the store lays out, each repacked attribute counted; and a vertex colour of a synthetic model reaches a program that outputs it.
+
+### R74d The record of a draw
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** The registers the game sets for each draw, for each instance: first one draw an instance, then a lowering that re-points their loads to an element of a storage buffer, in both stages, with the first as the oracle of the second. ([brief](Shaded_World_Plan.md#the-record-of-a-draw-r74d)).
+
+**Where it stands.** Not started. The game's path draws one vertex buffer with one draw and one world matrix; modules are already rewritten in memory by `match_interpolation` and `position_w_as_direct3d`.
+
+**Depends on.** [R74b](#r74b-the-pack-states-its-passes-and-a-test-can-have-one) and [R74c](#r74c-one-store-with-a-model-as-its-file-lays-it).
+
+**Done when.** On the synthetic pack two instances of one batch differ in a value read in the pixel stage, seen failing with the value withheld; on a baked pack the lowered frame of a fixed city view equals the slow one, with the share of programs lowered, each refusal's reason and both timings recorded.
+
+### R74e The GTA V world G-buffer and shadows by the programs of the game
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** The world's instances drawn into the G-buffer by each material's own technique in the game's order of rows, the cascades cast by the game's caster technique, the stencil id of each kind of entity, a refusing material drawn by the game's default effect and listed, and the World screen opening a Legacy install in Shaded. ([brief](Shaded_World_Plan.md#the-gta-v-worlds-g-buffer-and-shadows-by-the-games-programs-r74e)).
+
+**Where it stands.** Not started. The seam exists: in one pass a scene's game programs and the world's hand-written shader fill the same targets.
+
+**Depends on.** [R74d](#r74d-the-record-of-a-draw).
+
+**Done when.** A drawable in Shaded and the same drawable alone in the world at the same hour draw the same frame; over the Legacy install each material drawn names its effect and technique and each refusal its reason; a frame with the pack withheld is Material and says so; and the hand-written G-buffer, cast and glow stages draw nothing of GTA V.
+
+### R74f The day and each entity fed as the game feeds them
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** The per-draw scalars from an entity's ambient bytes and fade, the stipple and forced group of a fade, the tint palette, the clock, a keyframe of two weathers with region and modifiers, the weather file read typed, the visual settings the frame reads, and the cascades' and the directional pass's constants. ([brief](Shaded_World_Plan.md#the-day-and-each-entity-fed-as-the-game-feeds-them-r74f)).
+
+**Where it stands.** Not started. Each of these is a fixed value today, listed in [the feed table](Shaded_World_Plan.md#feeding-gta-v-as-the-game-does).
+
+**Depends on.** [R74e](#r74e-the-gta-v-world-g-buffer-and-shadows-by-the-programs-of-the-game).
+
+**Done when.** One test a register computes what a synthetic entity's byte, tint or fade must yield; a model inside its fade band covers the share of pixels its stipple states; and the panel lists the rules no note or file states as unverified.
+
+### R74g The lights of the GTA V world
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** Each light attribute of a streamed model as a deferred volume with its hours, fades and flags; LOD lights as volumes with the game's constants and ranges; distant sprites and coronas through the passes that exist. ([brief](Shaded_World_Plan.md#lights-r74g)).
+
+**Where it stands.** Not started. The GTA V world reads no model light and draws its LOD lights as sprites that light nothing.
+
+**Depends on.** [R74e](#r74e-the-gta-v-world-g-buffer-and-shadows-by-the-programs-of-the-game).
+
+**Done when.** A synthetic lamp lights a wall inside its radius at the hours its bits state and not otherwise; and by night a street's LOD lights and its streamed lamps are not both drawn.
+
+### R74h Sky clouds fog and the reflection map
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** The dome's effect in the world's frame, the cloud hats through their own effect, the depth fog pass in its place, and the reflection map from the sky and then the world's far levels. ([brief](Shaded_World_Plan.md#sky-clouds-fog-and-the-reflection-map-r74h)).
+
+**Where it stands.** Not started. The dome runs for one drawable; the hat list and its keyframes are read by nothing; the fog registers are filled and no pass applies them.
+
+**Depends on.** [R74e](#r74e-the-gta-v-world-g-buffer-and-shadows-by-the-programs-of-the-game).
+
+**Done when.** The world's sky and one drawable's at the same hour and weather are the same frame; a frame with the fog pass withheld differs at a foggy weather; and each hat a weather names is drawn or listed.
+
+### R74i Water by the water effect
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** The water quads drawn by the water effect's technique with the tuning file, the fog pass and refraction composite before it, and the river and pool registers. ([brief](Shaded_World_Plan.md#water-r74i)).
+
+**Where it stands.** Not started. The water passes run for one drawable; the world's water is level quads of one colour.
+
+**Depends on.** [R74h](#r74h-sky-clouds-fog-and-the-reflection-map).
+
+**Done when.** The sea at a fixed camera is drawn by the water effect, by the frame's list of calls; and a river's surface moves with the clock and stands still with it stopped.
+
+### R74j Trees and grass
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** The tree effects' wind registers from the weather's wind, and grass batches through the game's grass effect with every byte of an instance. ([brief](Shaded_World_Plan.md#trees-and-grass-r74j)).
+
+**Where it stands.** Not started. No wind reaches a GTA V program, and a grass batch is read for its positions, colour and scale.
+
+**Depends on.** [R74f](#r74f-the-day-and-each-entity-fed-as-the-game-feeds-them).
+
+**Done when.** A synthetic tree vertex with a wind weight moves with the clock and one with none stays; and a grass batch at a fixed camera is drawn by the grass effect or listed with its reason.
+
+### R74k Forward surfaces and the post chain
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** Blended, glass and decal rows by the game's forward technique groups with each pass's write masks, exposure measured through the post effect's own chain, and the full composite pass. ([brief](Shaded_World_Plan.md#forward-surfaces-and-the-post-chain-r74k)).
+
+**Where it stands.** Not started. Bloom, a simple resolve and antialiasing run for one drawable on an assumed luminance.
+
+**Depends on.** [R74f](#r74f-the-day-and-each-entity-fed-as-the-game-feeds-them).
+
+**Done when.** A window over a lit wall is drawn by the glass effect; exposure settles at different values on a bright and a dark view and holds; and the ledger holds no debt of GTA V.
+
+### R74l The frame as a list a profile states
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** The render profile in the contract and the fake title, and GTA V Legacy's frame restated as targets and steps. ([brief](Shaded_World_Plan.md#the-frame-as-a-list-a-profile-states-r74l)).
+
+**Where it stands.** Not started. The frame is the function `render_deferred`, whose calls `crates/runtime/or-renderer/tests/the_frame_as_targets_and_passes.rs` lists.
+
+**Depends on.** [R74k](#r74k-forward-surfaces-and-the-post-chain).
+
+**Done when.** The frame drawn from the list equals the function's, for a drawable and for the GTA V world, before the function is deleted; and the fake title's profile draws with its refusing material listed.
+
+### R74m The programs of GTA V Enhanced in Shaded
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** A reader of the technique and pass structure of Enhanced's container, a bake into a pack of the same manifest, and Enhanced's profile. ([brief](Shaded_World_Plan.md#gta-v-enhanced-r74m)).
+
+**Where it stands.** Not started. No Enhanced program has been translated, and an Enhanced install's world is not Shaded.
+
+**Depends on.** [R74l](#r74l-the-frame-as-a-list-a-profile-states).
+
+**Done when.** The share of Enhanced's programs that lower and that each backend takes is recorded; and over the Enhanced install the world draws in Shaded through its own programs, with what does not listed.
+
+### R74n GTA VI surfaces by its own programs
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** GTA VI's profile and its opaque and alpha-clip mesh passes over the host's instances, with the world-matrix buffer and the object, draw and instance records filled, and materials through the game's own buffer and texture table. ([brief](Shaded_World_Plan.md#gta-vis-surfaces-by-its-own-programs-r74n)).
+
+**Where it stands.** Not started. The model viewport runs these passes for one model with the game-filled records at nought; the world's surfaces are the hand-written families.
+
+**Depends on.** [R74l](#r74l-the-frame-as-a-list-a-profile-states).
+
+**Done when.** A model alone in Shaded and alone in the world fill the same targets; each material of a map is drawn by its own program or listed with its reason, on Metal among the backends; and each family no backend draws with is deleted.
+
+### R74o GTA VI lighting sky water and post by its own programs
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** The frame and context records, the lighting programs by class of pixel with the screen textures they read, and the sky's, clouds', fog's, water's, exposure's and post chain's own programs. ([brief](Shaded_World_Plan.md#gta-vis-lighting-sky-water-and-post-by-its-own-programs-r74o)).
+
+**Where it stands.** Not started. The lighting translates and is not run, most of what it reads being filled by the game alone; the frame is lit by a pack borrowed from GTA V Legacy.
+
+**Depends on.** [R74n](#r74n-gta-vi-surfaces-by-its-own-programs).
+
+**Done when.** A frame's list of calls names no GTA V effect; each pass not yet fed is listed in the panel; and each piece of the hand port is deleted as its program runs. The row is split into parts when R74n closes.
+
+### R74p The ledger closes
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** The documents brought to the tree, and the debt kind removed from the ledger so that none can be entered again. ([brief](Shaded_World_Plan.md#the-ledger-closes-r74p)).
+
+**Where it stands.** Not started.
+
+**Depends on.** [R74m](#r74m-the-programs-of-gta-v-enhanced-in-shaded) and [R74o](#r74o-gta-vi-lighting-sky-water-and-post-by-its-own-programs).
+
+**Done when.** The ledger holds overlays, other modes and host utilities only.
 
 ## Appendix A — union coverage index
 

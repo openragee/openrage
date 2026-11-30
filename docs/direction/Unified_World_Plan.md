@@ -280,11 +280,9 @@ The translators stay tools: the profile names its translator and the app hands t
 
 ### The fallback
 
-What cannot be translated, or what a device cannot build, is drawn in the fallback, and the panel lists what fell back and why. The neutral fallback is the host's own shader over the `Surface` a model states for each mesh. The fake title, GTA V and a new game draw with it; no port of GTA V's materials into it is built.
+The owner's rule of 2026-11-30 ends the fallback inside a Shaded frame: no hand-written shader stands in for a game's program ([the record](Project_Context.md#a-shaded-frame-is-drawn-by-the-games-own-programs-fed-as-the-game-feeds-them-2026-11-30)). [Shaded_World_Plan.md](Shaded_World_Plan.md#when-a-program-cannot-run) says what is drawn when a program cannot run, and restates the drawing rows R71e to R71h as [R74](Roadmap.md#r74-shaded-is-drawn-by-the-programs-of-the-game).
 
-- **How it composes.** In GTA V Legacy's frame a fallback surface and a game's program already fill one G-buffer, depth and stencil, and one lighting pass lights both (a test of `crates/runtime/or-renderer/src/world/tests.rs` that needs a baked pack and a device, and so runs in no gate). Each brings its own vertex buffers and pipeline; what is shared is the targets' encoding and the stencil's material. So in GTA V a material that refuses falls back alone; GTA VI's frame has no such encoder until R71h writes one, and a refusal there puts the whole frame in the fallback ([ruling 13](#asked-of-the-owner)).
-- **GTA VI's is richer and stays.** Its ten families are a hand port of what its programs do: the rejected option A, already built. The bucket is neutral and stated once, in the core; the family is GTA VI's, read by the renderer's GTA VI module from the material record a model carries, with the mapping `src/render/viewport/world_material.rs` holds today. The families gain none. Until R71h they are GTA VI's whole frame, and that frame's shadow, occlusion, lights, sky, fog volumes, distant lights, coronas and resolve are borrowed from a pack baked from a GTA V Legacy install, which the architecture test lists step by step ([ruling 4](#asked-of-the-owner)).
-- **It is drawn on every gate.** A session has a fallback-only switch, and each title's shots script takes one shot with it on. The fake title has no material that refuses yet ([ruling 17](#asked-of-the-owner)).
+The tree still holds what the rule ends, each piece a debt that plan deletes: the host's own shader over the `Surface` a model states, which draws the fake title and GTA V; and GTA VI's ten families, a hand port of what its programs do, lit by a pack baked from a GTA V Legacy install.
 
 ### What the graphics library cannot run
 

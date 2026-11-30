@@ -26,7 +26,18 @@ A RAGE byte layout exists in one place. Since 2026-09-24 that place is the `or-i
 
 Newest first. An entry records a decision as it was taken; one a later decision overturns says so on a `Superseded` line. or-io's D1–D18 are in full, with the owner's words, in [the specification's table](OR_IO_Specification.md#owner-decisions).
 
+### A Shaded frame is drawn by the game's own programs, fed as the game feeds them (2026-11-30)
+
+Told that both World screens draw their surfaces with OpenRage's own shaders, the owner ruled: "in anything we do for "shaded render mode" we should never write render / shader code if it is already integrated by the game own compiled shaders, we should use correctly our own shaders baking translation pipeline to use them at runtime and feed them the data they need, and ideally the data needs to be correctly fed just like the game is doing, of course the world viewer by default render in "shaded render mode" so it should respect that".
+
+- **What it binds.** Every Shaded frame: the viewport of one model and the World screen, which opens in Shaded, for every title.
+- **What it ends.** The plain fallback pass that [option C](#each-game-draws-its-world-with-its-own-shader-programs-in-one-shared-frame-host-2026-11-26) allowed inside a game's frame, and the hand-written world shading built since: the owner asked for it to be removed, "completely removing the bad render code you implemented".
+- **What it does not say, and the plan assumes.** That the editor's overlays stay OpenRage's own, that the other shading modes are outside it, and that a frame no game program can draw is shown in another mode and never called Shaded. Each is asked in [the plan's rulings](Shaded_World_Plan.md#asked-of-the-owner).
+- **What the tree holds against it.** The GTA V world runs no game program; the GTA VI world is drawn by a hand-written shader and lit by GTA V Legacy's passes. [Shaded_World_Plan.md](Shaded_World_Plan.md) says what is deleted and what replaces it, in the rows of [R74](Roadmap.md#r74-shaded-is-drawn-by-the-programs-of-the-game).
+
 ### Each game draws its world with its own shader programs in one shared frame host (2026-11-26)
+
+Its fallback clause is superseded on 2026-11-30 by [the Shaded rule](#a-shaded-frame-is-drawn-by-the-games-own-programs-fed-as-the-game-feeds-them-2026-11-30).
 
 Offered four ways to draw a world for several games, the owner chose: "option C like you said".
 

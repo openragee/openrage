@@ -45,6 +45,10 @@ pub enum FrameFeed {
     AroundGlossUnder,
     /// The lights by cell of the screen: one cell that holds none.
     NoLights,
+    /// A texture, a buffer or a block of constants the frame keeps for the steps beside its
+    /// lighting, by the hash of the name the game's programs know it by
+    /// ([`super::frame_steps`]).
+    Kept(u32),
 }
 
 /// The view's lighting record, 2,044 bytes, as a lit forward program reads it, with one probe

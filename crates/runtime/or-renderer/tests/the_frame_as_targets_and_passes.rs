@@ -33,7 +33,7 @@ enum Draws {
 
 /// Each source file that begins a render pass, a compute pass or a copy between textures, with
 /// how many places of each it holds.
-const SITES: [(&str, Draws, [usize; 3]); 23] = [
+const SITES: [(&str, Draws, [usize; 3]); 24] = [
     ("game_shaders/ambient.rs", Draws::Frame, [1, 0, 0]),
     ("game_shaders/bloom.rs", Draws::Frame, [1, 0, 0]),
     ("game_shaders/deferred.rs", Draws::Frame, [2, 0, 0]),
@@ -55,6 +55,12 @@ const SITES: [(&str, Draws, [usize; 3]); 23] = [
         "game_shaders/meshlets/frame_light.rs",
         Draws::Apart,
         [1, 0, 1],
+    ),
+    // A step of a GTA VI frame taken by a compute program of the game's own.
+    (
+        "game_shaders/meshlets/frame_steps.rs",
+        Draws::Model,
+        [0, 1, 0],
     ),
     ("game_shaders/meshlets/sun_mask.rs", Draws::Model, [1, 0, 0]),
     ("game_shaders/shadow.rs", Draws::Frame, [2, 0, 0]),

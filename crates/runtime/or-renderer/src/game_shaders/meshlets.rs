@@ -582,6 +582,8 @@ fn layout_of(
 
 /// The groups a pass binds: a stage's own, then each stage's arrays.
 const GROUPS: u32 = 4;
+/// Why a stage that writes a texture does not bind where its feed hands it none.
+const NOTHING_KEPT: &str = "a stage writes a texture the frame keeps none for";
 
 /// The bind group `module` reads as group `group`, laid out as `layout`, each binding filled
 /// by its feed.
@@ -712,9 +714,8 @@ fn bind(
                 samplers.push(made.sampler(device, *comparison));
                 Bound::Sampler(samplers.len() - 1)
             }
-            Resource::StorageTexture { .. } => {
-                return Err("a stage writes a texture".to_string());
-            }
+            // A texture a stage writes is one its frame keeps, handed as it is.
+            Resource::StorageTexture { .. } => return Err(NOTHING_KEPT.to_string()),
         };
         bound.push((*binding, what));
     }
@@ -1939,6 +1940,7 @@ mod forward;
 mod forward_frame;
 mod frame_around;
 mod frame_light;
+mod frame_steps;
 mod ground;
 mod resolve;
 mod scene;
@@ -1952,6 +1954,7 @@ pub use forward_frame::FrameFeed;
 pub use frame_light::{
     FrameLightPass, FrameLightStages, FrameLightTables, FrameTableStages, TableStages, LIT_KINDS,
 };
+pub use frame_steps::{FrameCompute, FrameComputeStages};
 use resolve::RESOLVE;
 pub use scene::{falls_on, nine_of, Clouds, Dome, Scene};
 pub use shared::Uploads;

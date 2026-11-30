@@ -110,15 +110,38 @@ pub(super) const AT_REST: &[u32] = &[
     0x7216_1051,
     0x880B_9F1C,
     0xCE94_CDE4,
+    // The frame without its surfaces' colours, which the meter reads only where its constants
+    // state an amount of it: none.
+    0xE714_702C,
+];
+
+/// What the frame keeps for the programs that meter it, by the names they bind: the lit frame
+/// they read, the texel of its least and greatest luminance, the meter's constants, the bins
+/// the first program counts into, and the means and the contrast weights the second writes.
+pub const METERED: u32 = 0x8CD7_EA24;
+pub const LEAST_AND_GREATEST: u32 = 0x40D6_CB7B;
+pub const METER_CONSTANTS: u32 = 0x3916_9F08;
+pub const BINS: u32 = 0xFD8F_6AF7;
+pub const MEANS: u32 = 0x629C_DEC0;
+pub const CONTRAST: u32 = 0x4453_E49C;
+const KEPT: [u32; 6] = [
+    METERED,
+    LEAST_AND_GREATEST,
+    METER_CONSTANTS,
+    BINS,
+    MEANS,
+    CONTRAST,
 ];
 
 /// The feed of each binding the lighting programs of the kinds the editor's models write name
-/// (the standard, clear coat, emissive, translucency and skin); `None` for any other name.
+/// (the standard, clear coat, emissive, translucency and skin), and of each the compute
+/// programs that meter the lit frame name; `None` for any other name.
 fn rest_of(hash: u32) -> Option<Rest> {
     use Rest::{Bytes, Noughts, White};
     let frame = |frame| Some(Rest::Frame(frame));
     match hash {
         _ if AT_REST.contains(&hash) => Some(Noughts),
+        _ if KEPT.contains(&hash) => frame(Frame::Kept(hash)),
         // The four targets, the depth twice (the second for the mask's rebuild) and the mask.
         0xFE00_AECB => frame(Frame::Target(0)),
         0x25CD_C3C1 => frame(Frame::Target(1)),
@@ -432,6 +455,122 @@ mod tests {
         let (native, table) = exporting(&LIGHTING, &names);
         let fed = feed(&native, lowered("cb0_[4].x"), &table, &none);
         assert_eq!(fed.err(), Some(Unfed::Unread(VIEW_LIGHTING)));
+    }
+
+    /// A compute program that reads constants and adds to a buffer of bins, and writes a
+    /// texture: its three bindings named `names`, in that order.
+    fn computing(names: [u32; 3]) -> (Native, Sgd5Table, Lowered) {
+        use crate::rdna::{Loc, Program, Resource, ResourceKind};
+        use crate::rdna_bind::{Class, Record};
+        use or_io::gta5::shaders::sgd5::Sgd5Resource;
+        const WGSL: &str = "@group(0) @binding(0) var<uniform> cb0_: array<vec4<u32>, 15>;
+@group(0) @binding(1) var<storage, read_write> buf0_: array<atomic<u32>>;
+@group(0) @binding(2) var target0_: texture_storage_2d<rgba16float, write>;
+@compute @workgroup_size(16, 16, 1) fn main(@builtin(local_invocation_id) thread: vec3<u32>) {
+    atomicAdd(&buf0_[thread.x], cb0_[2].x);
+    textureStore(target0_, vec2<i32>(thread.xy), vec4<f32>(1.0));
+}";
+        // The constants, an unordered buffer and an unordered texture, by their codes.
+        let shapes = [
+            (Class::Cbv, 0x30, ResourceKind::ConstantBuffer { rows: 15 }),
+            (Class::Uav, 0x14, ResourceKind::Buffer { stride: None }),
+            (
+                Class::Uav,
+                0x1C,
+                ResourceKind::StorageTexture {
+                    dim: 1,
+                    format: naga::StorageFormat::Rgba16Float,
+                },
+            ),
+        ];
+        let (mut records, mut named, mut resources) = (Vec::new(), Vec::new(), Vec::new());
+        for (at, (class, code, kind)) in (0u32..).zip(shapes) {
+            records.push(Record {
+                class,
+                register: at,
+                root: 5,
+                offset: 0x20 * at,
+                dwords: 4,
+                stride: 4,
+            });
+            named.push(Sgd5Resource {
+                code,
+                flags: 0,
+                slot: at as u16,
+                members: 0,
+                buffer_size: 240,
+                name_hash: names[at as usize],
+                semantic_hash: names[at as usize],
+            });
+            resources.push(Resource {
+                kind,
+                at: Some(Loc {
+                    root: 5,
+                    path: Vec::new(),
+                    offset: 0x20 * at,
+                    index: None,
+                }),
+                words: None,
+                group: 0,
+                binding: at,
+                count: None,
+                written: at > 0,
+            });
+        }
+        let native = Native {
+            program: Program {
+                kind: crate::dxil::ShaderKind::Compute,
+                slot: 11,
+                words: Vec::new(),
+                wave32: false,
+                inputs: Vec::new(),
+                vertex_inputs: Vec::new(),
+                position_read: 0,
+                front_face: false,
+                launch: None,
+            },
+            records,
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+        };
+        let table = Sgd5Table {
+            resources: named,
+            ..Sgd5Table::default()
+        };
+        let lowered = Lowered {
+            module: naga::front::wgsl::parse_str(WGSL).expect("the WGSL parses"),
+            resources,
+            approximations: Default::default(),
+            half_slots: Default::default(),
+            subgroups: false,
+            intersections: Vec::new(),
+            region: None,
+        };
+        (native, table, lowered)
+    }
+
+    #[test]
+    fn a_compute_program_is_fed_what_the_frame_keeps_and_one_of_an_unstated_name_is_not() {
+        let (native, table, lowered) = computing([METER_CONSTANTS, BINS, MEANS]);
+        // A compute program is a step of the frame whether or not a caller says it bakes.
+        let stage = feed(&native, lowered, &table, &table).expect("a compute program is fed");
+        let feeds: Vec<Feed> = (stage.feeds.iter()).map(|fed| fed.feed.clone()).collect();
+        let kept = |hash| Feed::Frame(Frame::Kept(hash));
+        assert_eq!(feeds, [kept(METER_CONSTANTS), kept(BINS), kept(MEANS)]);
+        // Its bindings stay in the first group, and the texture is still one it writes.
+        assert!(stage.feeds.iter().all(|fed| fed.group == 0));
+        let text = crate::rdna_bind::shading::wgsl(&stage.module).expect("the stage is valid");
+        assert!(
+            text.contains("texture_storage_2d<rgba16float,write>"),
+            "{text}"
+        );
+        assert!(text.contains("@compute"), "{text}");
+        // A texture it writes under a name nothing states is refused by that name.
+        let (native, table, lowered) = computing([METER_CONSTANTS, BINS, UNSTATED]);
+        let fed = feed(&native, lowered, &table, &table);
+        assert_eq!(fed.err(), Some(Unfed::Unlit(UNSTATED)));
+        // The frame without its surfaces' colours is at rest: the meter's constants state none.
+        assert_eq!(rest_of(0xE714_702C), Some(Rest::Noughts));
     }
 
     /// Every name the standard material's lighting program binds.

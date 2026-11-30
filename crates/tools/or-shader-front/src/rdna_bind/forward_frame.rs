@@ -44,6 +44,10 @@ pub enum Frame {
     AroundGlossUnder,
     /// The lights by cell of the screen, one cell that holds none.
     NoLights,
+    /// A texture, a buffer or a block of constants the frame keeps for the passes that follow
+    /// its lighting, by the hash of its name: what one pass writes and another reads, or what
+    /// the renderer states of the frame it shows.
+    Kept(u32),
 }
 
 /// The directional light's record.
@@ -101,6 +105,7 @@ impl Frame {
             Self::AroundGloss => 0x28F6_C2DF,
             Self::AroundGlossUnder => 0xFC3B_DE55,
             Self::NoLights => 0xB95E_05A2,
+            Self::Kept(hash) => hash,
         }
     }
 }

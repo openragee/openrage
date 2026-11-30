@@ -62,7 +62,10 @@ pub struct FrameLightPass {
 
 /// `build` with what the device refuses of it as the reason.
 // A scope is its thread's: nothing a frame draws meanwhile is taken for the build's.
-fn checked<T>(device: &wgpu::Device, build: &dyn Fn() -> Result<T, String>) -> Result<T, String> {
+pub(super) fn checked<T>(
+    device: &wgpu::Device,
+    build: &dyn Fn() -> Result<T, String>,
+) -> Result<T, String> {
     let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let built = build();

@@ -5,7 +5,7 @@ fn wgsl(source: &str) -> naga::Module {
     naga::front::wgsl::parse_str(source).expect("the WGSL parses")
 }
 
-fn gpu(test: &str) -> Option<(wgpu::Device, wgpu::Queue)> {
+pub(super) fn gpu(test: &str) -> Option<(wgpu::Device, wgpu::Queue)> {
     gpu_with(test, false)
 }
 

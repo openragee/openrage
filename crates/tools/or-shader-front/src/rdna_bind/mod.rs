@@ -30,10 +30,12 @@ const NO_LIST: u64 = 0xDEAD_BEEF_DEAD_BEEF;
 /// Five dwords: the type, the table offset in dwords, the register, the element size, and the
 /// descriptor's dwords with its user register in the next byte.
 const RECORD: usize = 20;
-/// The package slot of the block a vertex, a pixel and a mesh program draw with.
+/// The package slot of the block a vertex, a pixel and a mesh program draw with, and of the
+/// block a compute program runs.
 const VERTEX_SLOT: usize = 4;
 const PIXEL_SLOT: usize = 5;
 const MESH_SLOT: usize = 8;
+const COMPUTE_SLOT: usize = 11;
 /// The effect container's resource code of a constant buffer, and of each unordered-access kind;
 /// bit 7 of a code adds 256 to its record's register.
 const CONSTANT_BUFFER: u8 = 0x30;
@@ -369,7 +371,8 @@ pub struct Native {
     pub outputs: Vec<SignatureElement>,
 }
 
-/// The block of `container` its stage draws with; a stage other than vertex, pixel and mesh is refused.
+/// The block of `container` its stage draws or runs with; a stage other than vertex, pixel, mesh
+/// and compute is refused.
 pub fn native(container: &[u8]) -> Result<Native, Unbound> {
     let parts = Container::read(container)?;
     let part = (parts.part(b"DXIL")).ok_or(ContainerError::NoPart("DXIL"))?;
@@ -380,6 +383,7 @@ pub fn native(container: &[u8]) -> Result<Native, Unbound> {
         ShaderKind::Vertex => VERTEX_SLOT,
         ShaderKind::Pixel => PIXEL_SLOT,
         ShaderKind::Mesh => MESH_SLOT,
+        ShaderKind::Compute => COMPUTE_SLOT,
         _ => return Err(Unbound::Stage(kind)),
     };
     // `unwrap` gives the blocks in the directory's order, which is the stages'.

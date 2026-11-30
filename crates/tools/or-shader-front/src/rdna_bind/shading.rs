@@ -910,14 +910,16 @@ pub fn refused_by_bindings(
 }
 
 /// The forward pass a `kind` program that exports `exports` is, and whether it is a pass of the
-/// frame's lighting: one that lights, or with `baked` one that bakes a table for it.
+/// frame's own: one that lights, with `baked` a pixel program that bakes a table or draws a
+/// step of the frame after its lighting, or a compute program, which no model's pass is.
 fn roles(
     kind: ShaderKind,
     exports: &[(u8, u8)],
     baked: bool,
 ) -> (Option<super::forward::Forward>, bool) {
     let pixel = kind == ShaderKind::Pixel;
-    let lighting = pixel && (baked || super::lighting::lighting_of(exports));
+    let lighting =
+        kind == ShaderKind::Compute || pixel && (baked || super::lighting::lighting_of(exports));
     let forward =
         super::forward::forward_of(exports).filter(|_| kind != ShaderKind::Mesh && !lighting);
     (forward, lighting)
@@ -1114,6 +1116,9 @@ fn fed(
                     _ if material.record == Some(at) => Feed::Listed(material.listed.clone()),
                     Some(Source::VertexData) => Feed::VertexData,
                     Some(Source::Meshlets) => Feed::Meshlets,
+                    // A pass of the frame's own has no material: its constants are the
+                    // frame's, by their name.
+                    Some(Source::Material) if lighting => Feed::Zero(Some(named.name_hash)),
                     Some(Source::View) => Feed::View(layout(named)),
                     Some(Source::Material) => Feed::Material(layout(named)),
                     Some(Source::Sampler) => Feed::Sampler,

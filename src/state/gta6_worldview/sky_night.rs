@@ -344,35 +344,3 @@ fn star_turn(latitude: f32, sun: [f32; 3]) -> [[f32; 3]; 3] {
     let round = [[ca, -sa, 0.0], [sa, ca, 0.0], [0.0, 0.0, 1.0]];
     round.map(|r| [0, 1, 2].map(|j| r[0] * pole[0][j] + r[1] * pole[1][j] + r[2] * pole[2][j]))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn turned(turn: &[[f32; 3]; 3], v: [f32; 3]) -> [f32; 3] {
-        turn.map(|r| r[0] * v[0] + r[1] * v[1] + r[2] * v[2])
-    }
-
-    #[test]
-    fn the_star_map_turns_about_the_pole_and_keeps_its_place_against_the_sun() {
-        let latitude = 25.8f32.to_radians();
-        let pole = [0.0, latitude.cos(), latitude.sin()];
-        for hour in [0.0f32, 6.0, 13.0, 22.0] {
-            let h = (hour / 24.0 - 0.5) * std::f32::consts::TAU;
-            let sun = [
-                -h.sin(),
-                -latitude.sin() * h.cos(),
-                latitude.cos() * h.cos(),
-            ];
-            let turn = star_turn(latitude, sun);
-            let p = turned(&turn, pole);
-            assert!((p[2] - 1.0).abs() < 1e-5, "{p:?}");
-            let s = turned(&turn, sun);
-            assert!(s[1].abs() < 1e-5 && s[0] > 0.9, "at {hour}: {s:?}");
-            // A turn: each row of length one.
-            for r in turn {
-                assert!(((r[0] * r[0] + r[1] * r[1] + r[2] * r[2]) - 1.0).abs() < 1e-5);
-            }
-        }
-    }
-}

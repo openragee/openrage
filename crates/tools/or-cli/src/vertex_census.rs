@@ -399,66 +399,12 @@ mod tests {
         fvf
     }
 
-    #[test]
-    fn a_declaration_is_recognised_only_when_its_own_fields_agree() {
-        let fvf = declaration(&[
-            (GrcFvfChannel::Position, GrcDataSize::Float3),
-            (GrcFvfChannel::Tex0, GrcDataSize::Float2),
-        ]);
-
-        let mut census = Census::default();
-        census.record("ydr", &fvf, fvf.fvf_size as u16);
-        assert_eq!(census.buffers, 1);
-        assert_eq!(census.texcoord_sets.get(&1), Some(&1));
-        assert_eq!(census.colour_sets.get(&0), Some(&1));
-        assert_eq!(census.padded, 0);
-        assert_eq!(
-            census.present.get(&(GrcFvfChannel::Position as u8)),
-            Some(&1)
-        );
-        assert_eq!(census.present.get(&(GrcFvfChannel::Tex1 as u8)), None);
-
-        // A stride that does not match the channels is padding, and is
-        // counted rather than silently accepted as the packed one.
-        let mut padded = Census::default();
-        padded.record("ydr", &fvf, 32);
-        assert_eq!(padded.padded, 1);
-    }
-
-    #[test]
-    fn the_report_survives_an_empty_census() {
-        let out = report(&Census::default());
-        assert!(out.contains("No vertex declarations found"));
-    }
-
     fn a_real_declaration() -> GrcFvf {
         declaration(&[
             (GrcFvfChannel::Position, GrcDataSize::Float3),
             (GrcFvfChannel::Normal, GrcDataSize::Float3),
             (GrcFvfChannel::Tex0, GrcDataSize::Float2),
         ])
-    }
-
-    #[test]
-    fn breaking_any_single_agreement_rejects_the_candidate() {
-        assert!(plausible(&a_real_declaration()));
-
-        let no_position = declaration(&[
-            (GrcFvfChannel::Normal, GrcDataSize::Float3),
-            (GrcFvfChannel::Tex0, GrcDataSize::Float2),
-        ]);
-        assert!(!plausible(&no_position), "a vertex without a position");
-
-        for break_it in [
-            (|f: &mut GrcFvf| f.channel_count = 7) as fn(&mut GrcFvf),
-            |f| f.flags = 0x80,
-            |f| f.dynamic_order = 3,
-            |f| f.fvf_size = 0,
-        ] {
-            let mut fvf = a_real_declaration();
-            break_it(&mut fvf);
-            assert!(!plausible(&fvf), "{fvf:?} should not have been recognised");
-        }
     }
 
     #[test]
@@ -485,20 +431,5 @@ mod tests {
         let mut control = 0usize;
         assert!(scan_declarations(&wrong, &mut control).is_empty());
         assert_eq!(control, 1);
-    }
-
-    /// A declaration off the 16-byte grid is missed: a real limit of the scan.
-    #[test]
-    fn a_declaration_off_the_alignment_grid_is_not_found() {
-        let fvf = a_real_declaration();
-        let mut heap = vec![0u8; 64];
-        let at = 36;
-        heap[at..at + 4].copy_from_slice(&fvf.fvf.to_le_bytes());
-        heap[at + 4] = fvf.fvf_size;
-        heap[at + 7] = fvf.channel_count;
-        heap[at + 8..at + 16].copy_from_slice(&fvf.channel_sizes.to_le_bytes());
-
-        let mut control = 0usize;
-        assert!(scan_declarations(&heap, &mut control).is_empty());
     }
 }

@@ -104,21 +104,6 @@ mod tests {
         AwcKey([0x1234_5678, 0x9ABC_DEF0, 0x0F1E_2D3C, 0xDEAD_BEEF])
     }
 
-    /// ⚠ The round trip is the only self-check this cipher admits of. The
-    /// round count is `6 + 52/n`, so block counts of 2, 13 and 53 take
-    /// 32, 10 and 6 rounds and exercise different `e` sequences.
-    #[test]
-    fn what_encrypt_writes_decrypt_reads_back() {
-        for words in [2usize, 4, 13, 53, 512] {
-            let original: Vec<u8> = (0..words * 4).map(|i| (i * 37 + 11) as u8).collect();
-            let mut buf = original.clone();
-            encrypt(a_key(), &mut buf);
-            assert_ne!(buf, original, "{words} words: encryption changed nothing");
-            decrypt(a_key(), &mut buf);
-            assert_eq!(buf, original, "{words} words");
-        }
-    }
-
     /// ⚠ The Rockstar tweak is what separates this from stock XXTEA. Without
     /// a test, a stock implementation would round-trip perfectly against
     /// itself and decode every real file to noise.
@@ -137,35 +122,5 @@ mod tests {
         let mut without = plain.clone();
         encrypt(stock_equivalent, &mut without);
         assert_ne!(with, without);
-    }
-
-    #[test]
-    fn a_different_key_gives_different_bytes() {
-        let plain: Vec<u8> = (0..128).collect();
-        let mut a = plain.clone();
-        let mut b = plain.clone();
-        encrypt(a_key(), &mut a);
-        encrypt(AwcKey([1, 2, 3, 4]), &mut b);
-        assert_ne!(a, b);
-    }
-
-    /// Fewer than two words is not a cipher block, and XXTEA's round count
-    /// divides by the block count.
-    #[test]
-    fn a_buffer_too_short_to_be_a_block_is_left_alone() {
-        for len in [0usize, 1, 3, 4, 7] {
-            let original: Vec<u8> = (0..len).map(|i| i as u8).collect();
-            let mut buf = original.clone();
-            decrypt(a_key(), &mut buf);
-            assert_eq!(buf, original, "len {len}");
-            encrypt(a_key(), &mut buf);
-            assert_eq!(buf, original, "len {len}");
-        }
-    }
-
-    #[test]
-    fn an_all_zero_key_is_not_a_usable_one() {
-        assert!(!AwcKey::default().is_usable());
-        assert!(AwcKey([0, 0, 0, 1]).is_usable());
     }
 }

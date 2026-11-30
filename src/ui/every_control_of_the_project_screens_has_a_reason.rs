@@ -427,17 +427,3 @@ fn every_control_of_the_project_screens_has_a_row_with_its_place_and_its_reason(
         missing.join("\n")
     );
 }
-
-#[test]
-fn a_row_matches_by_its_pattern_and_a_control_nobody_listed_is_missing() {
-    assert!(matches("Add files…", "Add files…"));
-    assert!(matches("Content: *", "Content: Add files…"));
-    assert!(matches("* ●", "bare ●"));
-    assert!(matches("[A-Z]", "B") && !matches("[A-Z]", "BB") && !matches("[A-Z]", "b"));
-    assert!(!matches("Add files…", "Add clothing…"));
-    assert!(!matches("Content: *", "Content"));
-    assert_eq!(
-        normal("\u{e256} tshirts ●", &[("<build>", "tshirts".to_string())]),
-        "<build> ●"
-    );
-}

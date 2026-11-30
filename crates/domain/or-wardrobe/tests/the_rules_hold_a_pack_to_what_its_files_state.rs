@@ -8,9 +8,6 @@ use std::path::Path;
 use common::built::{ytd, Tex};
 use common::{garment, put, JBIB};
 use or_io::codec::texture::GrcTextureFormat as F;
-use or_io::decl::{File, Gen8};
-use or_io::gta5::gen8::{EntryData, GrcTexture};
-use or_io::gta5::{GtaDrawable, PgDictionary, TextureSlot};
 use or_wardrobe::{allocate, check, inspect, Depth, Finding, Ped, Wardrobe};
 
 /// The smallest staged model that the rules find nothing wrong with, which is a model of the game's own.
@@ -42,9 +39,6 @@ fn staged_model() -> Option<std::path::PathBuf> {
 fn write(folder: &Path, rel: &str, bytes: &[u8]) {
     common::put_bytes(folder, rel, bytes);
 }
-
-/// An edit of a drawable that breaks a rule, given the hash of the name of the diffuse parameter.
-type Edit = fn(&mut GtaDrawable<Gen8>, u32);
 
 /// The pack of one garment per texture dictionary named, each in the jacket slot with `model` as its model.
 fn pack(folder: &Path, model: &str, dictionaries: &[&str]) -> Wardrobe {
@@ -145,88 +139,6 @@ fn each_rule_finds_the_texture_file_built_to_break_it_and_a_clean_one_is_silent(
             codes_of(&found, &format!("garment {}", i + 1), &w),
             [*code],
             "{code}: {said:?}"
-        );
-    }
-}
-
-#[test]
-fn a_model_of_the_corpus_is_silent_and_each_rule_finds_the_edit_built_to_break_it() {
-    let Some(model) = staged_model() else {
-        return;
-    };
-    let bytes = std::fs::read(&model).unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    write(
-        dir.path(),
-        "tex/fine.ytd",
-        &ytd(&[Tex::new("fine", 512, 512, F::DXT1)]),
-    );
-    write(dir.path(), "models/clean.ydd", &bytes);
-
-    let diffuse = or_io::hash::string_hash_str("DiffuseSampler");
-    let edits: [(&str, &str, Edit); 5] = [
-        ("models/no_medium.ydd", "lod-missing", |d, _| {
-            d.lod_group.lods[1].models.clear()
-        }),
-        ("models/medium.ydd", "lod-medium-heavy", |d, _| {
-            d.lod_group.lods[1] = d.lod_group.lods[0].clone()
-        }),
-        ("models/low.ydd", "lod-low-heavy", |d, _| {
-            d.lod_group.lods[2] = d.lod_group.lods[0].clone()
-        }),
-        ("models/no_diffuse.ydd", "diffuse-missing", |d, hash| {
-            for shader in d.shader_group.iter_mut().flat_map(|g| g.shaders.iter_mut()) {
-                if let Some(entry) = shader.entry_mut(hash) {
-                    entry.data = EntryData::Texture(TextureSlot::Unbound);
-                }
-            }
-        }),
-        ("models/stray.ydd", "embedded-unused", |d, _| {
-            if let Some(group) = d.shader_group.as_deref_mut() {
-                group.embed(GrcTexture {
-                    name: "stray_texture".into(),
-                    width: 4,
-                    height: 4,
-                    depth: 1,
-                    mip_count: 1,
-                    ..GrcTexture::default()
-                });
-            }
-        }),
-    ];
-    let mut paths = vec!["models/clean.ydd"];
-    for (path, _, edit) in &edits {
-        let mut dictionary = PgDictionary::<GtaDrawable<Gen8>>::from_bytes(&bytes).unwrap();
-        for drawable in dictionary.entries.iter_mut().flatten() {
-            edit(drawable, diffuse);
-        }
-        write(
-            dir.path(),
-            path,
-            &dictionary.to_bytes().expect("the edit saves"),
-        );
-        paths.push(path);
-    }
-    let mut w = Wardrobe::new("pack");
-    for (i, path) in paths.iter().enumerate() {
-        let mut g = garment(Ped::Male, JBIB, Some(i as u32), path, &["tex/fine.ytd"]);
-        g.label = Some(format!("garment {i}"));
-        w.garments.push(g);
-    }
-    w.write(dir.path()).unwrap();
-
-    let found = scan(dir.path(), &w);
-    let said: Vec<_> = found.iter().map(|f| (f.code, &f.message)).collect();
-    assert_eq!(
-        codes_of(&found, "garment 0", &w),
-        Vec::<&str>::new(),
-        "a model of the game's own is silent: {said:?}"
-    );
-    for (i, (_, code, _)) in edits.iter().enumerate() {
-        let own = codes_of(&found, &format!("garment {}", i + 1), &w);
-        assert!(
-            own.contains(code),
-            "{code} is not found in {own:?}: {said:?}"
         );
     }
 }

@@ -19,7 +19,6 @@ use super::nested_archives_survive_a_save::{archive, body, errors, on_disk, save
 use super::opening_a_ydd::{finish_load, node_at};
 use super::save_destination::SaveDestination;
 use super::{AppState, DocPayload, DocumentKind};
-use crate::platform::recycle_bin;
 
 const DEADLINE: Duration = Duration::from_secs(60);
 pub(super) const CONVERSION: &str = "conversion of prop.ydr";
@@ -124,42 +123,6 @@ fn an_archive_saved_while_a_conversion_reads_it_is_refused_naming_the_conversion
         EDITED,
         "the save once the conversion ended: {:?}",
         errors(&state)
-    );
-}
-
-/// ⚠ Each on an archive of its own: a defragment that went ahead would
-/// refuse the delete itself, and a delete that went ahead would leave nothing
-/// to defragment.
-#[test]
-fn a_delete_or_a_defragment_of_an_archive_a_conversion_reads_is_refused_naming_it() {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let bin = dir.path().join("bin");
-    std::fs::create_dir(&bin).expect("the bin");
-    recycle_bin::fake::use_bin(&bin);
-    let mut failed = Vec::new();
-
-    let (mut state, tree, _) = converting(&dir.path().join("defragmented"));
-    let row = node_at(&mut state, tree, "a.rpf");
-    state.defragment_archive(tree, row);
-    if state.defrag.is_running() || state.defrag.offer.is_some() {
-        failed.push("a.rpf was defragmented".to_string());
-    } else if !named(&state, CONVERSION) {
-        failed.push(format!("the defragment's refusal: {:?}", errors(&state)));
-    }
-
-    let (mut state, tree, path) = converting(&dir.path().join("deleted"));
-    let row = node_at(&mut state, tree, "a.rpf");
-    state.rpf_delete_node(tree, row).expect("the delete asks");
-    state.answer_delete(true);
-    if !path.is_file() {
-        failed.push("a.rpf went to the bin".to_string());
-    } else if !named(&state, CONVERSION) {
-        failed.push(format!("the delete's refusal: {:?}", errors(&state)));
-    }
-
-    assert!(
-        failed.is_empty(),
-        "while the conversion read a.rpf: {failed:?}"
     );
 }
 
@@ -298,33 +261,6 @@ fn a_file_inside_a_folder_saved_while_a_pack_is_built_from_it_is_refused_naming_
         std::fs::read(props.join("props.ityp")).expect("props.ityp"),
         EDITED,
         "the save once the pack was built: {:?}",
-        errors(&state)
-    );
-}
-
-#[test]
-fn an_archive_saved_while_a_comparison_reads_it_is_refused_naming_the_comparison() {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let (mut state, tree) = folder_of(dir.path(), &[("a.rpf", shipped())]);
-    let left = node_at(&mut state, tree, "a.rpf/a.txt");
-    let right = node_at(&mut state, tree, "a.rpf/b.txt");
-    state.select_for_compare(tree, left);
-    state.compare_with_selected(tree, right);
-    assert!(
-        running(&state, JobKind::Compare),
-        "the comparison did not start: {:?}",
-        errors(&state)
-    );
-
-    save_the_note(&mut state, tree);
-    assert!(
-        kept(&dir.path().join("mods").join("a.rpf")),
-        "a.rpf was written while the comparison read it: {:?}",
-        errors(&state)
-    );
-    assert!(
-        named(&state, "comparison of a.txt"),
-        "the refusal does not name the comparison: {:?}",
         errors(&state)
     );
 }

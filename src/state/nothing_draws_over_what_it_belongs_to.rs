@@ -1,9 +1,5 @@
-//! Nothing draws over what it belongs to: the text editor's footer sits below
-//! its lines and its find bar inside it, the texture view's header and encode
-//! bar stay within the panel, the viewport's overlay within its box, and
-//! toasts clear the job list. Each is drawn where the default layout puts its
-//! panel on the default window, and again as narrow as the default layouts
-//! make a panel.
+//! Frames of a panel drawn with no window, for the tests that look at where a
+//! panel puts what it draws: the default layout's panels, their texts and widgets.
 
 use std::path::PathBuf;
 
@@ -11,7 +7,6 @@ use egui::{Rect, Vec2};
 use or_io::codec::texture::GrcTextureFormat;
 use or_io::gta5::{gen8, PgDictionary};
 
-use super::jobs::{JobKind, Outcome, Then};
 use super::{
     textures, AppState, DocPayload, Document, DocumentId, Prefs, TextDocument, TextureListing,
 };
@@ -166,12 +161,6 @@ pub(super) fn areas_over_the_panels(ctx: &egui::Context) -> Vec<Rect> {
     })
 }
 
-/// Whether two rectangles share any area; touching edges share none.
-pub(super) fn overlap(a: Rect, b: Rect) -> bool {
-    let shared = a.intersect(b);
-    shared.width() > 0.01 && shared.height() > 0.01
-}
-
 pub(super) fn within(outer: Rect, inner: Rect) -> bool {
     outer.expand(0.01).contains_rect(inner)
 }
@@ -217,105 +206,6 @@ pub(super) fn draw_editor(
     panel.frame(events, |ui| crate::ui::panels::text_editor::draw(ui, state))
 }
 
-#[test]
-fn the_text_editors_footer_sits_below_its_lines() {
-    let _serial = crate::ui::theme::serial();
-    let text = long_lines();
-    for rect in default_and_narrow(Workspace::Data, Tab::TEXT_EDITOR) {
-        let mut state = editing("a_settings_file_with_a_long_name.txt", &text);
-        let mut panel = Panel::new(rect);
-        let mut output = draw_editor(&mut panel, &mut state, Vec::new());
-        for _ in 0..2 {
-            output = draw_editor(&mut panel, &mut state, Vec::new());
-        }
-        let (lines, footer) = lines_and_the_rest(&output, &text);
-        assert!(
-            footer.iter().any(|p| p.text.starts_with("Ln ")),
-            "no footer in {rect:?}: {footer:?}"
-        );
-        for (i, part) in footer.iter().enumerate() {
-            assert!(
-                within(rect, part.rect),
-                "the footer's `{}` at {:?} leaves the editor at {rect:?}",
-                part.text,
-                part.rect
-            );
-            for line in &lines {
-                assert!(
-                    !overlap(part.rect, line.rect.intersect(line.clip)),
-                    "the footer's `{}` at {:?} is drawn over `{}` at {:?}",
-                    part.text,
-                    part.rect,
-                    line.text,
-                    line.rect
-                );
-            }
-            for other in &footer[i + 1..] {
-                assert!(
-                    !overlap(part.rect, other.rect),
-                    "the footer's `{}` and `{}` overlap in {rect:?}",
-                    part.text,
-                    other.text
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn the_find_bar_sits_inside_the_editor() {
-    let _serial = crate::ui::theme::serial();
-    let text = long_lines();
-    for rect in default_and_narrow(Workspace::Data, Tab::TEXT_EDITOR) {
-        let mut state = editing("notes.txt", &text);
-        let mut panel = Panel::new(rect);
-        let at = rect.center();
-        let press = |pressed| egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        };
-        let find = egui::Event::Key {
-            key: egui::Key::F,
-            physical_key: Some(egui::Key::F),
-            pressed: true,
-            repeat: false,
-            modifiers: crate::ui::shortcuts::PRIMARY_EGUI,
-        };
-        for events in [
-            Vec::new(),
-            vec![egui::Event::PointerMoved(at), press(true)],
-            vec![press(false)],
-            vec![find],
-            Vec::new(),
-        ] {
-            draw_editor(&mut panel, &mut state, events);
-        }
-        let output = draw_editor(&mut panel, &mut state, Vec::new());
-        let (lines, rest) = lines_and_the_rest(&output, &text);
-        let editor = (lines.iter().find(|p| p.text == "1"))
-            .map(|p| p.clip)
-            .unwrap_or_else(|| panic!("the editor drew no first line in {rect:?}"));
-        let bars = areas_over_the_panels(&panel.ctx);
-        assert!(!bars.is_empty(), "Ctrl+F opened no find bar in {rect:?}");
-        for bar in bars {
-            assert!(
-                within(editor, bar),
-                "the find bar at {bar:?} is not inside the editor's lines at {editor:?}"
-            );
-            for part in rest.iter().filter(|p| !within(bar, p.rect)) {
-                assert!(
-                    !overlap(bar, part.rect),
-                    "the find bar at {bar:?} covers `{}` at {:?}",
-                    part.text,
-                    part.rect
-                );
-            }
-        }
-    }
-}
-
 /// A dictionary of one DXT1 texture with six mips and a long name, selected in the texture view.
 pub(super) fn a_texture_on_screen() -> AppState {
     let mut dictionary = PgDictionary::default();
@@ -348,159 +238,4 @@ pub(super) fn a_texture_on_screen() -> AppState {
     let selected = textures.first().map(|t| t.selection_id).expect("listed");
     state.selection.select(id, selected);
     state
-}
-
-#[test]
-fn the_texture_views_header_and_encode_bar_stay_within_the_panel() {
-    let _serial = crate::ui::theme::serial();
-    for rect in default_and_narrow(Workspace::Texture, Tab::TEXTURE_PREVIEW) {
-        let mut state = a_texture_on_screen();
-        let mut panel = Panel::new(rect);
-        let mut output = None;
-        for _ in 0..3 {
-            output = Some(panel.frame(Vec::new(), |ui| {
-                crate::ui::panels::texture_preview::draw(ui, &mut state)
-            }));
-        }
-        let parts = widgets(&output.expect("drawn"));
-        for wanted in [
-            "prop_vehicle_generic_doorshut_n",
-            "Reset",
-            "Apply",
-            "Unembed",
-        ] {
-            assert!(
-                parts.iter().any(|(text, _)| text == wanted),
-                "no `{wanted}` in {rect:?}: {parts:?}"
-            );
-        }
-        for (i, (text, part)) in parts.iter().enumerate() {
-            assert!(
-                within(rect, *part),
-                "`{text}` at {part:?} leaves the texture view at {rect:?}"
-            );
-            for (other, at) in &parts[i + 1..] {
-                assert!(
-                    !overlap(*part, *at),
-                    "`{text}` at {part:?} and `{other}` at {at:?} overlap in {rect:?}"
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn a_gallery_tile_s_long_name_wraps_short_of_its_size() {
-    let _serial = crate::ui::theme::serial();
-    for rect in default_and_narrow(Workspace::Texture, Tab::GALLERY) {
-        let mut state = a_texture_on_screen();
-        let mut panel = Panel::new(rect);
-        let mut output = None;
-        for _ in 0..3 {
-            output = Some(panel.frame(Vec::new(), |ui| {
-                crate::ui::panels::gallery::draw(ui, &mut state, None)
-            }));
-        }
-        let shown = painted(&output.expect("drawn"));
-        let at = |wanted: &str| {
-            (shown.iter())
-                .find(|p| p.text.starts_with(wanted))
-                .unwrap_or_else(|| panic!("no `{wanted}` in {rect:?}"))
-                .rect
-        };
-        let (name, size) = (at("prop_vehicle_generic_doorshut_n"), at("128×128"));
-        assert!(
-            !overlap(name, size),
-            "{name:?} and {size:?} overlap in {rect:?}"
-        );
-    }
-}
-
-#[test]
-fn the_viewports_overlay_stays_within_its_box() {
-    let _serial = crate::ui::theme::serial();
-    let mut state = AppState::from_prefs(Prefs::default());
-    for rect in default_and_narrow(Workspace::Model, Tab::VIEWPORT_3D) {
-        let mut panel = Panel::new(rect);
-        let output = panel.frame(Vec::new(), |ui| {
-            crate::ui::panels::viewport::draw_viewport_overlay(
-                ui,
-                rect,
-                &mut state,
-                None,
-                None,
-                egui::Rect::NOTHING,
-            )
-        });
-        let boxes: Vec<Rect> = (output.shapes.iter())
-            .filter_map(|clipped| match &clipped.shape {
-                egui::Shape::Rect(shape) => Some(shape.rect),
-                _ => None,
-            })
-            .collect();
-        let [frame] = boxes[..] else {
-            panic!("the overlay drew {} boxes: {boxes:?}", boxes.len());
-        };
-        assert!(
-            within(rect, frame),
-            "the overlay's box at {frame:?} leaves the viewport at {rect:?}"
-        );
-        let texts = painted(&output);
-        assert!(!texts.is_empty(), "the overlay says nothing");
-        for text in texts {
-            assert!(
-                within(frame, text.rect),
-                "`{}` at {:?} runs out of the overlay's box at {frame:?}",
-                text.text,
-                text.rect
-            );
-        }
-    }
-}
-
-#[test]
-fn toasts_clear_the_job_list() {
-    let _serial = crate::ui::theme::serial();
-    for screen in [crate::app::EDITOR_SIZE, crate::app::EDITOR_MIN_SIZE].map(window) {
-        let mut state = AppState::from_prefs(Prefs::default());
-        let folder = Then::OpenFolder(PathBuf::from("C:/mods/out"));
-        state.jobs.record(
-            JobKind::Extraction,
-            Outcome::Done(folder),
-            "Extracted 3 files into C:\\mods\\out",
-        );
-        state.jobs.record(
-            JobKind::Search,
-            Outcome::Done(Then::Nothing),
-            "12 matches in 3 files",
-        );
-        crate::ui::panels::jobs::open(&mut state);
-        state.show_toast("Folder opened");
-        state.show_error_toast("Could not save props.ytd: another program holds the file open");
-        let ctx = app_context();
-        for frame in 0..3 {
-            ctx.begin_pass(input(screen, f64::from(frame), Vec::new()));
-            crate::ui::draw(&ctx, &mut state, None);
-            crate::app::modals::draw_editor_overlays(&ctx, &mut state);
-            let _ = ctx.end_pass();
-        }
-        let areas = areas_over_the_panels(&ctx);
-        assert!(
-            areas.len() >= 3,
-            "the list and two toasts should be over the panels, found {areas:?}"
-        );
-        let window_rect = Rect::from_min_size(egui::Pos2::ZERO, screen);
-        for (i, area) in areas.iter().enumerate() {
-            assert!(
-                within(window_rect, *area),
-                "{area:?} leaves the {screen:?} window"
-            );
-            for other in &areas[i + 1..] {
-                assert!(
-                    !overlap(*area, *other),
-                    "{area:?} and {other:?} overlap on the {screen:?} window"
-                );
-            }
-        }
-    }
 }

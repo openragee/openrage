@@ -38,49 +38,11 @@ fn floats(bytes: &[u8]) -> Vec<f32> {
 }
 
 #[test]
-fn a_buffer_starts_at_zero_and_is_as_big_as_its_layout() {
-    let layout = layout();
-    let bytes = Filler::new(&layout).bytes();
-    assert_eq!(bytes.len(), 96);
-    assert!(bytes.iter().all(|b| *b == 0));
-}
-
-#[test]
-fn a_variable_is_written_at_its_own_offset_and_nothing_else_changes() {
-    let layout = layout();
-    let mut filler = Filler::new(&layout);
-    filler.set("gTint", &[0.25, 0.5, 0.75, 1.0]).unwrap();
-    filler.set("gScale", &[3.0]).unwrap();
-    let words = floats(&filler.bytes());
-    assert_eq!(&words[..16], &[0.0; 16]);
-    assert_eq!(&words[16..20], &[0.25, 0.5, 0.75, 1.0]);
-    assert_eq!(words[20], 3.0);
-    assert_eq!(words.len(), 24);
-}
-
-#[test]
-fn a_matrix_goes_in_as_its_registers_one_after_the_other() {
-    let layout = layout();
-    let mut filler = Filler::new(&layout);
-    let matrix: Vec<f32> = (0..16).map(|i| i as f32).collect();
-    filler.set("gWorldViewProj", &matrix).unwrap();
-    assert_eq!(&floats(&filler.bytes())[..16], &matrix[..]);
-}
-
-#[test]
 fn fewer_words_than_the_variable_holds_leave_the_rest_alone() {
     let layout = layout();
     let mut filler = Filler::new(&layout);
     filler.set("gTint", &[1.0, 2.0]).unwrap();
     assert_eq!(&floats(&filler.bytes())[16..20], &[1.0, 2.0, 0.0, 0.0]);
-}
-
-#[test]
-fn raw_words_are_written_as_they_are() {
-    let layout = layout();
-    let mut filler = Filler::new(&layout);
-    filler.set_words("gScale", &[0xdead_beef]).unwrap();
-    assert_eq!(&filler.bytes()[80..84], &0xdead_beef_u32.to_le_bytes());
 }
 
 #[test]

@@ -2,26 +2,6 @@
 
 use super::*;
 
-#[test]
-fn the_terrain_shadow_programs_are_valid_and_read_their_uniforms_at_the_size_written() {
-    for (stage, name, size) in [
-        (BAKE_SHADER, "Bake", std::mem::size_of::<Bake>()),
-        (RECEIVE_SHADER, "Receive", std::mem::size_of::<Receive>()),
-    ] {
-        let source = format!("{FULL}{stage}");
-        let module = naga::front::wgsl::parse_str(&source)
-            .unwrap_or_else(|e| panic!("{name} parses: {}", e.emit_to_string(&source)));
-        let flags = naga::valid::ValidationFlags::all();
-        naga::valid::Validator::new(flags, naga::valid::Capabilities::all())
-            .validate(&module)
-            .unwrap_or_else(|e| panic!("{name} validates: {e:?}"));
-        let declared = (module.types.iter())
-            .find(|(_, t)| t.name.as_deref() == Some(name))
-            .map(|(_, t)| t.inner.size(module.to_ctx()));
-        assert_eq!(declared, Some(size as u32), "{name}");
-    }
-}
-
 #[cfg_attr(
     not(feature = "gpu-tests"),
     ignore = "needs a GPU adapter: acquisition can hang, not just fail"

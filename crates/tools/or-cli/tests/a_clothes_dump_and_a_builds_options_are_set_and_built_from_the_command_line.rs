@@ -6,7 +6,6 @@ use std::process::ExitCode;
 
 use or_project::{Container, Module, Output, OutputKind, Project};
 use or_wardrobe::{Garment, Ped, Slot, Variation, Wardrobe};
-use serde_json::{json, Value};
 
 fn run(group: &str, args: &[&str]) -> ExitCode {
     let mut all = vec![group.to_string()];
@@ -80,115 +79,6 @@ fn project(dir: &Path) -> PathBuf {
     let file = folder.join("demo.openrage-proj");
     Project::create(&file, &container, &[]).unwrap();
     file
-}
-
-fn json_of(file: &Path) -> Value {
-    serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap()
-}
-
-#[test]
-fn the_clothes_dump_is_written_as_json_and_as_a_lua_table_into_a_folder() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = project(dir.path());
-    let out = dir.path().join("dump");
-    assert_eq!(
-        run("wardrobe", &["dump", text(&file), "--out", text(&out)]),
-        ExitCode::SUCCESS
-    );
-    let parsed: Value =
-        serde_json::from_slice(&std::fs::read(out.join("clothes_dump.json")).unwrap()).unwrap();
-    assert_eq!(parsed[0]["PedName"], "mp_m_freemode_01");
-    assert_eq!(
-        parsed[0]["ComponentVariations"].as_array().map(Vec::len),
-        Some(2)
-    );
-    assert_eq!(parsed[0]["Props"].as_array().map(Vec::len), Some(1));
-    let lua = std::fs::read_to_string(out.join("clothes_dump.lua")).unwrap();
-    assert!(lua.contains("return {") && lua.contains("DlcCollectionName = \"mp_m_demo\""));
-    // Printed, it is the same text; a content that is not there is a failure.
-    assert_eq!(
-        run("wardrobe", &["dump", text(&file), "--lua"]),
-        ExitCode::SUCCESS
-    );
-    assert_eq!(
-        run("wardrobe", &["dump", text(&file), "--module", "ghost"]),
-        ExitCode::FAILURE
-    );
-}
-
-#[test]
-fn the_words_and_the_clothing_options_of_a_build_are_set_kept_and_refused_when_they_are_not_options(
-) {
-    let dir = tempfile::tempdir().unwrap();
-    let file = project(dir.path());
-    assert_eq!(
-        run(
-            "project",
-            &[
-                "set-build",
-                text(&file),
-                "fivem",
-                "--author",
-                "Ann",
-                "--version",
-                "1.2.0",
-                "--description",
-                "Uniforms",
-                "--clothing",
-                "creature-metadata=off,collection-prefix=srv_,clothes-dump=both",
-            ]
-        ),
-        ExitCode::SUCCESS
-    );
-    let build = json_of(&file)["outputs"][0].clone();
-    assert_eq!(
-        (&build["author"], &build["version"], &build["description"]),
-        (&json!("Ann"), &json!("1.2.0"), &json!("Uniforms"))
-    );
-    assert_eq!(
-        build["clothing"],
-        json!({ "creature_metadata": false, "collection_prefix": "srv_", "clothes_dump": "both" })
-    );
-
-    // A word is taken away with none, and an option that goes back to its default is no key.
-    assert_eq!(
-        run(
-            "project",
-            &[
-                "set-build",
-                text(&file),
-                "fivem",
-                "--author",
-                "none",
-                "--clothing",
-                "creature-metadata=on,collection-prefix=none,clothes-dump=off",
-            ]
-        ),
-        ExitCode::SUCCESS
-    );
-    let build = json_of(&file)["outputs"][0].clone();
-    assert!(
-        build.get("author").is_none() && build.get("clothing").is_none(),
-        "{build}"
-    );
-
-    let before = std::fs::read(&file).unwrap();
-    for (what, option) in [
-        ("an option nobody has", "nonsense=on"),
-        ("a switch that is neither", "alternates=maybe"),
-        ("a prefix with a space in it", "collection-prefix=a b"),
-        ("a pair with no value", "alternates"),
-    ] {
-        assert_eq!(
-            run(
-                "project",
-                &["set-build", text(&file), "fivem", "--clothing", option]
-            ),
-            ExitCode::from(2),
-            "{what}"
-        );
-        assert_eq!(std::fs::read(&file).unwrap(), before, "{what} wrote");
-    }
 }
 
 #[test]

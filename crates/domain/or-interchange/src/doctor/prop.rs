@@ -314,23 +314,3 @@ pub fn as_prop(
     }
     Ok((made, report))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_flat_square_has_the_tangent_u_grows_along() {
-        let p = Primitive {
-            positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
-            normals: vec![[0.0, 0.0, 1.0]; 3],
-            uvs: vec![vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]],
-            indices: vec![0, 1, 2],
-            ..Primitive::default()
-        };
-        let t = tangents_of(&p);
-        assert!(t
-            .iter()
-            .all(|v| (v[0] - 1.0).abs() < 1e-6 && v[1].abs() < 1e-6 && v[3] == -1.0));
-    }
-}

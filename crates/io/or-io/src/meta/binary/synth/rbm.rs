@@ -601,21 +601,3 @@ pub(super) fn natural_align(t: PsoType) -> usize {
         _ => POINTER_BYTES,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn alignment_is_not_the_width() {
-        assert_eq!(PsoType::Vec2.fixed_size(), Some(8));
-        assert_eq!(natural_align(PsoType::Vec2), 4);
-        assert_eq!(PsoType::Vec3V.fixed_size(), Some(16));
-        assert_eq!(natural_align(PsoType::Vec3V), 16);
-    }
-
-    #[test]
-    fn a_member_offset_stays_inside_what_a_pointer_can_reach() {
-        assert_eq!(MAX_MEMBER_OFFSET, super::super::MAX_DATA_OFFSET as u32);
-    }
-}

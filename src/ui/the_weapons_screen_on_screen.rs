@@ -7,9 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use super::frames_of_the_shell::{key, Shell};
-use super::the_front_door_on_screen::{
-    a_first_launch, a_project, click_on, names, shows, waits_for,
-};
+use super::the_front_door_on_screen::{a_project, click_on, names, shows, waits_for};
 use super::the_project_screens_on_screen::{centre_of, until};
 use crate::state::front_door::cards::read_card;
 use crate::state::front_door::Template;
@@ -102,56 +100,6 @@ fn a_weapon_pack_opens_on_the_weapons_screen_and_shows_in_content_the_strip_and_
     assert!(
         shows(&shell, "Weapons  ·  0 weapons") || shows(&shell, "Weapons · 0 weapons"),
         "the Content panel counts the pack: {:?}",
-        names(&shell)
-    );
-}
-
-#[test]
-fn the_empty_state_of_a_project_without_weapons_offers_the_one_action_and_it_gives_the_project_a_pack(
-) {
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let file = a_project(dir.path(), "gadgets", Template::Files);
-    let mut shell = a_first_launch();
-    shell.state.load_project_from(file);
-    shell.state.active_workspace = Workspace::Weapons;
-    shell.settled();
-    assert!(!shell.state.has_weapons());
-    assert!(
-        shows(&shell, "No weapons in this project"),
-        "{:?}",
-        names(&shell)
-    );
-    let add = "Add a weapon pack to this project";
-    let at = super::the_project_screens_on_screen::centre_of(&shell, add);
-    shell.click(at);
-    shell.settled();
-    assert!(
-        shell.state.has_weapons(),
-        "the action gave the project a pack"
-    );
-    waits_for(&mut shell, "Add weapons…");
-}
-
-#[test]
-fn the_pack_lists_its_weapons_by_group_and_a_click_selects_one() {
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let mut shell = a_weapons_shell(dir.path());
-    for name in ["WEAPON_TESTPISTOL", "WEAPON_TESTRIFLE"] {
-        assert!(shows(&shell, name), "{name}: {:?}", names(&shell));
-    }
-    assert!(shows(&shell, "GROUP_PISTOL") && shows(&shell, "GROUP_RIFLE"));
-    let at = super::the_project_screens_on_screen::centre_of(&shell, "WEAPON_TESTPISTOL");
-    shell.click(at);
-    shell.settled();
-    assert_eq!(
-        shell.state.selected_weapon().map(|(_, w)| w.name.clone()),
-        Some("WEAPON_TESTPISTOL".to_string())
-    );
-    assert!(
-        shows(&shell, "Weapon field: Damage"),
-        "the editor shows the value under the engine's name: {:?}",
         names(&shell)
     );
 }

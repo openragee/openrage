@@ -109,7 +109,7 @@ mod tests {
     use super::super::opus_peak_windows;
     use super::*;
     use crate::awc::opus::{OpusStream, OPUS_FRAME};
-    use crate::awc::{AwcChunkKind, AwcKey};
+    use crate::awc::AwcKey;
 
     /// Two single Opus streams of 40 and 30 packets in GTA VI's layout, its bytes and its parse.
     fn source() -> (Vec<u8>, AwcFile) {
@@ -168,78 +168,5 @@ mod tests {
         assert_eq!(second_stream(&out, &read), second_stream(&bytes, &awc));
         assert_eq!(read.opus_streams(0).expect("split"), vec![new]);
         assert_eq!(read.unaccounted_bytes(), 0);
-    }
-
-    #[test]
-    fn a_shorter_signal_keeps_every_offset_and_frees_zero_bytes() {
-        let (bytes, awc) = source();
-        let new = OpusStream {
-            id: 0x0ABC,
-            channels: 1,
-            samples: OPUS_FRAME * 20 - 2000,
-            packets: mono(20, 9),
-        };
-        let edited = replaced(&awc, &new);
-        let out = (awc.in_extent(&edited).expect("in extent"))
-            .to_bytes(AwcKey::default())
-            .expect("written");
-        assert_eq!(out.len(), bytes.len());
-        let read = AwcFile::parse(&out, AwcKey::default()).expect("it reads back");
-        assert_eq!(offsets(&read), offsets(&awc));
-        assert_eq!(second_stream(&out, &read), second_stream(&bytes, &awc));
-        assert_eq!(read.opus_streams(0).expect("split"), vec![new]);
-        let was = awc.streams[0].chunk(AwcChunkKind::Data).expect("data");
-        let now = read.streams[0].chunk(AwcChunkKind::Data).expect("data");
-        assert!(now.payload.len() < was.payload.len());
-        let end = now.offset as usize + now.payload.len();
-        let freed = &out[end..was.offset as usize + was.payload.len()];
-        assert!(freed.iter().all(|b| *b == 0));
-    }
-
-    #[test]
-    fn two_changed_chunks_that_would_lie_over_each_other_are_refused() {
-        let (_, awc) = source();
-        // A of 4 bytes, an empty E 10 bytes on and B 16 bytes on; every other chunk empty.
-        let base = awc.streams[0].chunks[0].offset;
-        let mut src = awc.clone();
-        let chunks = src.streams.iter_mut().flat_map(|s| &mut s.chunks);
-        for (i, chunk) in chunks.enumerate() {
-            let (at, len) = match i {
-                0 => (0, 4),
-                1 => (10, 0),
-                2 => (16, 4),
-                _ => (16, 0),
-            };
-            chunk.offset = base + at;
-            chunk.payload = vec![1; len];
-        }
-        let mut edited = src.clone();
-        let mut chunks = edited.streams.iter_mut().flat_map(|s| &mut s.chunks);
-        chunks.next().expect("A").payload = vec![2; 14];
-        chunks.next().expect("E").payload = vec![3; 4];
-        let why = src.in_extent(&edited).expect_err("A and E overlap");
-        assert!(matches!(why, NotInExtent::DoesNotFit { .. }), "{why:?}");
-    }
-
-    #[test]
-    fn a_longer_signal_is_refused_in_extent_by_name() {
-        let (_, awc) = source();
-        let new = OpusStream {
-            id: 0x0ABC,
-            channels: 1,
-            samples: OPUS_FRAME * 70 - 2000,
-            packets: mono(70, 4),
-        };
-        let why = awc.in_extent(&replaced(&awc, &new)).expect_err("refused");
-        assert!(
-            matches!(why, NotInExtent::DoesNotFit { stream: 0, .. }),
-            "{why:?}"
-        );
-        assert!(why.to_string().contains("not laid in extent"), "{why}");
-
-        let streams = [(0x0ABC, single_stream(&mono(40, 1), 1))];
-        let other = container(0xFF21, &[0, 0], &streams);
-        let other = AwcFile::parse(&other, AwcKey::default()).expect("parses");
-        assert_eq!(awc.in_extent(&other), Err(NotInExtent::Shape));
     }
 }

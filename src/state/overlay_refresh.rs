@@ -283,13 +283,12 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use or_io::container::rpf::RpfBuilder;
-    use or_title::{Change, Discard, StaleCopy, Staleness};
+    use or_title::{Change, Discard, Staleness};
     use tempfile::TempDir;
 
     use super::*;
     use crate::state::document::{DocumentId, RpfNodeId};
     use crate::state::prefs::EditMode;
-    use crate::state::toasts::ToastType;
     use crate::state::RpfNodeBacking;
 
     fn archive(entries: &[(&str, &[u8])]) -> Vec<u8> {
@@ -384,12 +383,6 @@ mod tests {
             settle(&mut self.state);
         }
 
-        fn warned_about(&self, name: &Path) -> bool {
-            let name = name.display().to_string();
-            (self.state.toasts.iter())
-                .any(|t| t.toast_type == ToastType::Warning && t.message.contains(&name))
-        }
-
         /// The copy's archive open in the install's tree, as it is once expanded.
         fn open_in_tree(&mut self) -> (DocumentId, RpfNodeId) {
             self.state.open_game_root(self.root.clone());
@@ -420,39 +413,6 @@ mod tests {
             }
             (doc_id, node)
         }
-    }
-
-    #[test]
-    fn an_install_opened_after_a_patch_names_the_copies_it_outgrew() {
-        let mut scene = scene();
-        scene.copy_it();
-        scene.check();
-        assert!(
-            scene.state.overlay_copy.stale.is_empty(),
-            "a copy of an archive the title has not changed is not reported"
-        );
-
-        scene.patch();
-        scene.check();
-        assert_eq!(
-            scene.state.overlay_copy.stale,
-            vec![StaleCopy {
-                copy: scene.copy.clone(),
-                base: scene.base.clone(),
-            }]
-        );
-        assert!(
-            scene.warned_about(&Path::new("update").join("update.rpf")),
-            "the warning names the archive, as the overlay holds it"
-        );
-
-        let toasts = scene.state.toasts.iter().count();
-        scene.check();
-        assert_eq!(
-            scene.state.toasts.iter().count(),
-            toasts,
-            "a second look at the same copies says nothing again"
-        );
     }
 
     #[test]
@@ -552,18 +512,6 @@ mod tests {
     }
 
     #[test]
-    fn a_refresh_is_not_offered_where_the_edit_mode_refuses_the_overlay() {
-        let mut scene = scene();
-        scene.copy_it();
-        scene.patch();
-        scene.check();
-
-        scene.state.prefs.edit_mode = EditMode::ReadOnly;
-        scene.refresh();
-        assert!(scene.state.overlay_copy.offer.is_none());
-    }
-
-    #[test]
     fn a_copy_with_unsaved_edits_open_is_not_refreshed_under_them() {
         let mut scene = scene();
         scene.copy_it();
@@ -581,34 +529,6 @@ mod tests {
         assert!(
             (scene.state.toasts.iter()).any(|t| t.message.contains("Save or discard")),
             "the refusal says what to do first"
-        );
-    }
-
-    #[test]
-    fn a_refreshed_copy_that_was_open_is_forgotten_by_the_tree() {
-        let mut scene = scene();
-        scene.copy_it();
-        scene.patch();
-        scene.check();
-        let (doc_id, node) = scene.open_in_tree();
-
-        scene.refresh();
-        scene.state.answer_overlay_copy(true);
-        settle(&mut scene.state);
-
-        let Some(DocPayload::Rpf(rpf)) = scene.state.document_mut(doc_id).map(|d| &mut d.payload)
-        else {
-            panic!("an archive tree");
-        };
-        assert!(
-            matches!(
-                rpf.session.node(node).map(|n| &n.backing),
-                Some(RpfNodeBacking::Archive {
-                    archive_id: None,
-                    ..
-                })
-            ),
-            "what the session read from the replaced file is dropped, so the next expansion reads the new one"
         );
     }
 

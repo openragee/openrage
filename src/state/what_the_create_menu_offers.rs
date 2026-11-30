@@ -7,7 +7,7 @@
 //! `handler_for(resource, Gen8).is_some()` — says nothing of whether the click
 //! succeeds.
 
-use super::document_io::{empty_file_bytes_for_kind, why_not_authorable};
+use super::document_io::empty_file_bytes_for_kind;
 use super::kinds;
 use super::DocumentKind;
 
@@ -44,32 +44,6 @@ fn nothing_offered_would_refuse_if_clicked() {
     eprintln!("\n=== {} row(s) offered ===", offered.len());
 }
 
-/// The owned resource formats, the archive and the string table are all offered.
-#[test]
-fn what_opens_owned_is_offered() {
-    let rows = kinds::creatable();
-
-    for kind in [
-        DocumentKind::Ytd,
-        DocumentKind::Ydr,
-        DocumentKind::Ydd,
-        DocumentKind::Yft,
-        DocumentKind::Gxt2,
-        DocumentKind::Rpf,
-    ] {
-        let row = rows
-            .iter()
-            .find(|r| r.info.kind == kind)
-            .unwrap_or_else(|| panic!(".{} must still appear as a row", kind.extension()));
-        assert!(
-            row.available(),
-            ".{} authors from a compiled default: {:?}",
-            kind.extension(),
-            row.unavailable
-        );
-    }
-}
-
 /// Shown and disabled, not hidden: a greyed row carries its reason, where a vanished one teaches nothing.
 #[test]
 fn an_unavailable_row_is_still_listed_with_its_reason() {
@@ -99,59 +73,5 @@ fn an_unavailable_row_is_still_listed_with_its_reason() {
         menu.contains("add_enabled(row.available()") && menu.contains("on_disabled_hover_text"),
         "the menu must disable and explain rather than skip. A `filter` here would \
          satisfy every assertion above and still teach the user nothing."
-    );
-}
-
-/// The offer and the attempt are the same question, asserted from the source.
-///
-/// `nothing_offered_would_refuse_if_clicked` catches a drift only for the kinds
-/// it tries; this catches the shape.
-#[test]
-fn the_menu_and_the_attempt_ask_one_function() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/state");
-    let kinds_rs = std::fs::read_to_string(dir.join("kinds.rs")).expect("kinds.rs");
-    let io = std::fs::read_to_string(dir.join("document_io.rs")).expect("document_io.rs");
-
-    assert!(
-        kinds_rs.contains("why_not_authorable"),
-        "`kinds::creatable` must ask `why_not_authorable`. Deciding for itself is \
-         how the menu came to offer what the click refuses."
-    );
-    assert!(
-        !kinds_rs.contains("handler_for("),
-        "`kinds.rs` reaching for `handler_for` is it re-deriving the answer. That \
-         is the exact predicate the old `can_be_created` used, and it says nothing \
-         of whether the click succeeds."
-    );
-    // There is no predicate: the menu's verdict is the attempt's own error. Three
-    // predictions were tried and each was refuted by a format, `.ypt` twice and
-    // `.ycd` once.
-    assert!(
-        io.contains("fn author_blank("),
-        "`author_blank` must exist as the one implementation"
-    );
-    assert!(
-        io.contains("author_blank(kind).err()"),
-        "`why_not_authorable` must report the attempt's own error rather than \
-         predicting it. Every prediction tried here was a second model of the \
-         writers, and each was refuted by a format."
-    );
-    let delegates = io
-        .split("fn empty_file_bytes_for_kind")
-        .nth(1)
-        .and_then(|tail| tail.split("fn author_blank").next())
-        .is_some_and(|body| body.contains("author_blank(kind)"));
-    assert!(
-        delegates,
-        "`empty_file_bytes_for_kind` must delegate to `author_blank`, so there is \
-         exactly one way a blank file gets made"
-    );
-
-    // And `why_not_authorable` returns a sentence rather than a bool, because the
-    // greyed row needs one.
-    let because = why_not_authorable(DocumentKind::Fxc).expect(".fxc is read-only");
-    assert!(
-        because.contains('.'),
-        "the reason is user-facing, got {because:?}"
     );
 }

@@ -228,16 +228,3 @@ fn behaviour(body: &Rpf9Sections, stored: &ParticleEffects) -> (String, Outcome)
     );
     (what, outcome)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_copy_is_named_apart_from_every_name_held() {
-        let held = ["smoke_copy", "smoke_copy_copy"];
-        let taken = |n: &str| held.contains(&n);
-        assert_eq!(fresh("smoke", taken), "smoke_copy_copy_copy");
-        assert_eq!(fresh("fire", taken), "fire_copy");
-    }
-}

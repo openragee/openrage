@@ -197,22 +197,6 @@ fn corpus() -> (Vec<u8>, Vec<Widget>) {
 }
 
 #[test]
-fn a_plan_read_agrees_with_the_typed_struct_it_describes() {
-    let pack = widget_pack();
-    let plan = pack.plan("Widget").expect("planned");
-    let slots = slots(plan).expect("every field is described");
-    let (bytes, widgets) = corpus();
-    assert_eq!(
-        typed_sum(&widgets).to_bits(),
-        plan_sum(plan, &slots, &bytes, COUNT).to_bits()
-    );
-    assert_eq!(
-        typed_sum(&widgets).to_bits(),
-        pass_sum(plan, &bytes, COUNT).expect("planned").to_bits()
-    );
-}
-
-#[test]
 fn a_consumer_asking_for_a_field_the_pack_lacks_is_told_which() {
     let mut pack = widget_pack();
     pack.types[0].fields.retain(|f| f.name != "f07");

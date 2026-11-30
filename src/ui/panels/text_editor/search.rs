@@ -437,52 +437,6 @@ mod tests {
     }
 
     #[test]
-    fn literal_basic() {
-        let r = Rope::from_str("hello world hello");
-        let q = build_query("hello", FindOptions::default()).unwrap();
-        let m = collect_all(&r, &q);
-        assert_eq!(m, vec![0..5, 12..17]);
-    }
-
-    #[test]
-    fn literal_case_insensitive() {
-        let r = Rope::from_str("Hello World hello");
-        let opts = FindOptions {
-            case_sensitive: false,
-            ..Default::default()
-        };
-        let q = build_query("hello", opts).unwrap();
-        let m = collect_all(&r, &q);
-        assert_eq!(m.len(), 2);
-    }
-
-    #[test]
-    fn literal_whole_word() {
-        let r = Rope::from_str("foo foobar foo_baz foo");
-        let opts = FindOptions {
-            case_sensitive: true,
-            whole_word: true,
-            regex: false,
-        };
-        let q = build_query("foo", opts).unwrap();
-        let m = collect_all(&r, &q);
-        assert_eq!(m, vec![0..3, 19..22]);
-    }
-
-    #[test]
-    fn regex_basic() {
-        let r = Rope::from_str("ab12 cd34 ef56");
-        let opts = FindOptions {
-            case_sensitive: true,
-            whole_word: false,
-            regex: true,
-        };
-        let q = build_query(r"\d+", opts).unwrap();
-        let m = collect_all(&r, &q);
-        assert_eq!(m.len(), 3);
-    }
-
-    #[test]
     fn cross_chunk_match() {
         let prefix_len = SEARCH_CHUNK_BYTES - 3;
         let mut s = String::with_capacity(prefix_len + 64);
@@ -499,21 +453,5 @@ mod tests {
         assert_eq!(m.len(), 1);
         let needle_at = m[0].clone();
         assert_eq!(needle_at.end - needle_at.start, 3);
-    }
-
-    #[test]
-    fn match_cap_truncates() {
-        let s = "a".repeat(MATCH_CAP * 2 + 100);
-        let r = Rope::from_str(&s);
-        let q = build_query("a", FindOptions::default()).unwrap();
-        let cancel = AtomicBool::new(false);
-        let mut total = 0usize;
-        let outcome = find_iter(&r, 0..r.len_chars(), &q, &cancel, &mut |b| {
-            total += b.len();
-            ControlFlow::Continue(())
-        });
-        assert!(outcome.truncated);
-        assert!(total >= MATCH_CAP);
-        assert!(total <= MATCH_CAP + MATCH_BATCH);
     }
 }

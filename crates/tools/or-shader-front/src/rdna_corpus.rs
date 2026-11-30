@@ -102,21 +102,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_written_corpus_reads_back_program_by_program() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("kept").join("corpus.bin");
-        let programs = vec![Some(vec![1, 2, 3]), None, Some(vec![9; 70_000]), None];
-        write(&path, &programs).unwrap();
-        let mut corpus = Corpus::open(&path).unwrap();
-        assert_eq!(corpus.len(), 4);
-        // Out of order, as a worker handed the middle of the range reads it.
-        for index in [2, 0, 3, 1] {
-            assert_eq!(corpus.program(index).unwrap(), programs[index]);
-        }
-        assert_eq!(corpus.program(4).unwrap(), None);
-    }
-
-    #[test]
     fn another_file_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("other.bin");

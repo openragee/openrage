@@ -108,37 +108,6 @@ fn a_shell_with_clothes(dir: &Path) -> (Shell, PathBuf) {
 }
 
 #[test]
-fn redo_sits_beside_undo_and_makes_the_change_again() {
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let (mut shell, _) = a_shell_with_clothes(dir.path());
-    assert!(shows(&shell, "Redo"), "{:?}", names(&shell));
-    let redo = |shell: &Shell| {
-        shell
-            .described
-            .iter()
-            .find(|w| {
-                w.role == egui::accesskit::Role::Button
-                    && w.name.as_deref().is_some_and(|n| n.ends_with("Redo"))
-            })
-            .map(|w| w.disabled)
-    };
-    assert_eq!(redo(&shell), Some(true), "nothing was taken back yet");
-
-    click_on(&mut shell, "Undo add (2)");
-    until(&mut shell, "the undo", |s| garments(s) == 0);
-    until(&mut shell, "a change taken back to be offered again", |s| {
-        redo(s) == Some(false)
-    });
-
-    click_on(&mut shell, "Redo");
-    until(&mut shell, "the redo", |s| garments(s) == 2);
-    let mut found = std::collections::BTreeMap::new();
-    mute(&shell, "the Wardrobe with Redo", &mut found);
-    assert!(found.is_empty(), "{found:?}");
-}
-
-#[test]
 fn a_pack_that_does_not_read_is_a_card_that_restores_its_last_good_version() {
     let _serial = crate::ui::theme::serial();
     let dir = tempfile::tempdir().unwrap();

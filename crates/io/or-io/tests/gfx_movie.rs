@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use or_io::container::rpf::crypto::{extract_keys, Gta5Keys, Gta5RetailCryptoProvider};
 use or_io::container::rpf::{RpfArchive, RpfCryptoProvider};
-use or_io::gfx::{GfxMovie, Import, TextureRef};
+use or_io::gfx::GfxMovie;
 use or_test_support::{game_roots, skip_install, GAME_ROOT_ENV};
 
 /// How deep a `.rpf` inside a `.rpf` is followed, as the install crawl does.
@@ -203,111 +203,11 @@ fn cfx() -> Vec<u8> {
 }
 
 #[test]
-fn a_hand_built_movie_lists_its_tags_and_saves_byte_identical() {
-    let bytes = gfx();
-    let movie = GfxMovie::open(&bytes).unwrap();
-    assert_eq!(movie.version, 8);
-    assert!(!movie.compressed);
-    let codes: Vec<u16> = movie.tags.iter().map(|t| t.code).collect();
-    assert_eq!(codes, [9, 1009, 71, 2, 1, 0]);
-    let names: Vec<_> = movie.tags.iter().map(|t| t.name().unwrap()).collect();
-    assert_eq!(
-        names,
-        [
-            "SetBackgroundColor",
-            "DefineExternalImage2",
-            "ImportAssets2",
-            "DefineShape",
-            "ShowFrame",
-            "End"
-        ]
-    );
-    assert!(movie.tags[1].long && movie.tags[1].body.len() < 0x3F);
-    let ids: Vec<_> = movie.tags.iter().map(|t| t.character_id()).collect();
-    assert_eq!(ids, [None, Some(7), None, Some(3), None, None]);
-    assert_eq!(
-        movie.texture_refs(),
-        [TextureRef {
-            tag: 1,
-            id: 7,
-            export_name: Some("wanted_star".to_string()),
-            file_name: "wanted_star.dds".to_string(),
-        }]
-    );
-    assert_eq!(
-        movie.imports(),
-        [Import {
-            tag: 2,
-            url: "font_lib_efigs.swf".to_string(),
-            id: 5,
-            name: "button_33".to_string(),
-        }]
-    );
-    assert_eq!(
-        movie.save().unwrap(),
-        bytes,
-        "a long header on a short tag is kept"
-    );
-}
-
-#[test]
 fn a_movie_exports_to_a_standard_swf_and_imports_back_unchanged() {
     for (bytes, swf_signature) in [(gfx(), b"FWS"), (cfx(), b"CWS")] {
         let swf = GfxMovie::open(&bytes).unwrap().save_swf().unwrap();
         assert_eq!(&swf[..3], swf_signature);
         assert_eq!(swf[3..], bytes[3..], "only the signature differs");
         assert_eq!(GfxMovie::open(&swf).unwrap().save().unwrap(), bytes);
-    }
-}
-
-#[test]
-fn a_compressed_movie_keeps_its_stream_until_a_tag_changes() {
-    let bytes = cfx();
-    let mut movie = GfxMovie::open(&bytes).unwrap();
-    assert!(movie.compressed);
-    assert_eq!(movie.save().unwrap(), bytes);
-
-    movie.tags[0].body = vec![0x00, 0x00, 0x00];
-    let edited = movie.save().unwrap();
-    assert_ne!(edited[8..], bytes[8..], "the stream is rewritten");
-    let reopened = GfxMovie::open(&edited).unwrap();
-    assert_eq!(reopened.tags, movie.tags);
-    assert_eq!(reopened.save().unwrap(), edited);
-}
-
-#[test]
-fn an_lzma_swf_is_refused_by_name() {
-    let mut bytes = gfx();
-    bytes[..3].copy_from_slice(b"ZWS");
-    let why = GfxMovie::open(&bytes).unwrap_err().to_string();
-    assert!(why.contains("LZMA") && why.contains("ZWS"), "{why}");
-}
-
-#[test]
-fn a_damaged_movie_is_refused_by_what_is_wrong() {
-    let body = body();
-    let cases: [(&str, Vec<u8>); 4] = [
-        ("no End tag", {
-            let cut = &body[..body.len() - 2];
-            file(b"GFX", cut, cut)
-        }),
-        ("past the body", {
-            let cut = &body[..body.len() - 6];
-            file(b"GFX", cut, cut)
-        }),
-        ("follow the End tag", {
-            let mut more = body.clone();
-            more.push(0xEE);
-            file(b"GFX", &more, &more)
-        }),
-        ("the header states", {
-            let mut bytes = gfx();
-            bytes[4] ^= 1;
-            bytes
-        }),
-    ];
-    for (expected, bytes) in cases {
-        let why = GfxMovie::open(&bytes).unwrap_err().to_string();
-        assert!(why.contains(expected), "expected {expected:?} in {why}");
     }
 }

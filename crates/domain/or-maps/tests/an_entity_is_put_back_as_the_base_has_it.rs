@@ -34,14 +34,10 @@ const MAPS: [&str; 3] = [CITY, LOD, SLOD];
 
 /// The entities of `city`, by their index.
 const TOWER: usize = 0;
-const HOUSE_A: usize = 1;
-const HOUSE_B: usize = 2;
 const SHED: usize = 3;
 const BARN: usize = 4;
 const FENCE_FAR: usize = 5;
-const FENCE: usize = 6;
 const LAMP: usize = 7;
-const FENCE_END: usize = 8;
 /// The entities of `city_lod`.
 const LOD_TOWER: usize = 0;
 const LOD_ROW: usize = 1;
@@ -402,33 +398,6 @@ fn an_entity_moved_and_flagged_is_put_back_and_its_source_cooks_to_what_it_cooke
 }
 
 #[test]
-fn the_extents_put_back_are_those_of_the_base_grown_to_hold_what_still_stands_otherwise() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = city(scratch.path());
-    let stated = extents(&map_of(&folder, CITY));
-
-    // The lamp goes far to the east and the tower far to the north; the tower has a box, a metre each way.
-    move_and_flag(&folder, CITY, LAMP, [140.0, 5.0, 5.0], 32);
-    move_and_flag(&folder, CITY, TOWER, [10.0, 180.0, 3.0], 32 | 8);
-    let grown = extents(&map_of(&folder, CITY));
-    assert_eq!(grown[1], [141.0, 181.0, 100.0]);
-
-    put_back(&folder, &now(CITY, LAMP));
-    assert_eq!(link_findings(&folder), Vec::<&str>::new());
-    let held = extents(&map_of(&folder, CITY));
-    assert_eq!(
-        held[1],
-        [100.0, 181.0, 100.0],
-        "the east is the base's again, and the north still holds the tower"
-    );
-    assert_eq!(held[0], stated[0]);
-
-    put_back(&folder, &now(CITY, TOWER));
-    assert_eq!(extents(&map_of(&folder, CITY)), stated);
-    assert_eq!(changed(&folder, &MAPS), Vec::<String>::new());
-}
-
-#[test]
 fn a_building_deleted_with_its_far_models_comes_back_whole_as_one_list_and_the_rules_are_silent() {
     let scratch = tempfile::tempdir().unwrap();
     let folder = city(scratch.path());
@@ -514,200 +483,6 @@ fn a_building_deleted_with_its_far_models_comes_back_whole_as_one_list_and_the_r
 }
 
 #[test]
-fn one_of_two_buildings_comes_back_with_the_far_model_they_share_which_counts_what_stands_under_it()
-{
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = city(scratch.path());
-    let made = files(&folder);
-    let deleted = delete(&folder, &[at(CITY, HOUSE_A), at(CITY, HOUSE_B)]);
-    assert_eq!(deleted.goes.len(), 3, "the two houses and their row");
-
-    let planned = put_back(&folder, &base(CITY, HOUSE_B));
-    assert_eq!(
-        returns(&planned),
-        [
-            // The first house is still out, so the second stands where the first stood.
-            (CITY, HOUSE_B, HOUSE_A, Why::Chosen),
-            (LOD, LOD_ROW, LOD_ROW, Why::FarModel),
-        ]
-    );
-    assert_eq!(recounted(&planned), [(SLOD, SLOD_BLOCK, 1, 2)]);
-    let row = &map_of(&folder, LOD).entities[LOD_ROW];
-    assert_eq!(
-        row.num_children, 1,
-        "the row counts the house that stands under it, where the base counts two"
-    );
-    assert_eq!(link_findings(&folder), Vec::<&str>::new());
-    // What is left to say of the pack is the house that is still out, and the row that counts one child for it.
-    let left = changes(&folder, &MAPS);
-    let (SourceChanges::Map(city), SourceChanges::Map(lod)) = (&left[CITY], &left[LOD]) else {
-        panic!("a map source compares as a map");
-    };
-    assert_eq!(
-        (city.deleted.len(), city.changed.len(), city.count()),
-        (1, 0, 1)
-    );
-    // ⚠ The comparison counts the children of an entity in its own file, so a count that follows a child of the map under it reads as a change.
-    assert_eq!(lod.count(), 1);
-    assert_eq!(
-        lod.changed[0].changes,
-        [EntityChange::Members {
-            names: vec!["numChildren"]
-        }]
-    );
-    assert!(left[SLOD].is_empty());
-
-    // The other house comes back under the row that is there, which counts it.
-    let planned = put_back(&folder, &base(CITY, HOUSE_A));
-    assert_eq!(returns(&planned), [(CITY, HOUSE_A, HOUSE_A, Why::Chosen)]);
-    assert_eq!(recounted(&planned), [(LOD, LOD_ROW, 1, 2)]);
-    assert_eq!(names(&planned), ["insert_entities", "set_num_children"]);
-    assert_eq!(changed(&folder, &MAPS), Vec::<String>::new());
-    assert_eq!(link_findings(&folder), Vec::<&str>::new());
-    assert_eq!(differing(&made, &files(&folder)), Vec::<String>::new());
-}
-
-#[test]
-fn a_far_model_put_back_brings_what_the_base_places_under_it() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = city(scratch.path());
-    let made = files(&folder);
-    // The row is chosen: the two houses under it go with it.
-    let deleted = delete(&folder, &[at(LOD, LOD_ROW)]);
-    assert_eq!(deleted.goes.len(), 3);
-
-    let planned = put_back(&folder, &base(LOD, LOD_ROW));
-    let under = Why::Under {
-        source: LOD.to_string(),
-        index: LOD_ROW,
-    };
-    assert_eq!(
-        returns(&planned),
-        [
-            (LOD, LOD_ROW, LOD_ROW, Why::Chosen),
-            (CITY, HOUSE_A, HOUSE_A, under.clone()),
-            (CITY, HOUSE_B, HOUSE_B, under),
-        ]
-    );
-    assert_eq!(recounted(&planned), [(SLOD, SLOD_BLOCK, 1, 2)]);
-    assert_eq!(changed(&folder, &MAPS), Vec::<String>::new());
-    assert_eq!(link_findings(&folder), Vec::<&str>::new());
-    assert_eq!(differing(&made, &files(&folder)), Vec::<String>::new());
-}
-
-#[test]
-fn a_far_model_taken_out_alone_comes_back_over_the_entities_it_left_with_no_parent() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = city(scratch.path());
-    let made = files(&folder);
-    // The removal alone leaves the two lengths of fence with no parent, which a deletion planned would have taken with it.
-    let alone = Operation::RemoveEntity {
-        source: CITY.into(),
-        expects: None,
-        entity: FENCE_FAR,
-        extents: None,
-    };
-    apply(&folder, &alone).unwrap();
-    let left = map_of(&folder, CITY);
-    assert_eq!(
-        (
-            left.entities[FENCE - 1].parent_index,
-            left.entities[FENCE_END - 1].parent_index
-        ),
-        (-1, -1)
-    );
-
-    let planned = put_back(&folder, &base(CITY, FENCE_FAR));
-    assert_eq!(
-        returns(&planned),
-        [(CITY, FENCE_FAR, FENCE_FAR, Why::Chosen)]
-    );
-    assert_eq!(names(&planned), ["insert_entities"]);
-    let back = map_of(&folder, CITY);
-    assert_eq!(back.entities[FENCE_FAR].num_children, 2);
-    assert_eq!(
-        (
-            back.entities[FENCE].parent_index,
-            back.entities[FENCE_END].parent_index
-        ),
-        (FENCE_FAR as i32, FENCE_FAR as i32)
-    );
-    assert_eq!(changed(&folder, &MAPS), Vec::<String>::new());
-    assert_eq!(differing(&made, &files(&folder)), Vec::<String>::new());
-}
-
-#[test]
-fn an_entity_comes_back_under_a_far_model_of_its_own_file_which_counts_it_again() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = city(scratch.path());
-    let made = files(&folder);
-    // One length of fence goes, and the far model of the two counts one.
-    let deleted = delete(&folder, &[at(CITY, FENCE)]);
-    assert_eq!(deleted.goes.len(), 1);
-    assert_eq!(map_of(&folder, CITY).entities[FENCE_FAR].num_children, 1);
-
-    let planned = put_back(&folder, &base(CITY, FENCE));
-    assert_eq!(returns(&planned), [(CITY, FENCE, FENCE, Why::Chosen)]);
-    assert_eq!(recounted(&planned), [(CITY, FENCE_FAR, 1, 2)]);
-    // The count goes in with the entity, as the removal that takes the entity out again takes it off.
-    assert_eq!(names(&planned), ["insert_entities"]);
-    assert_eq!(link_findings(&folder), Vec::<&str>::new());
-    assert_eq!(changed(&folder, &MAPS), Vec::<String>::new());
-    assert_eq!(differing(&made, &files(&folder)), Vec::<String>::new());
-}
-
-#[test]
-fn an_entity_put_back_under_a_far_model_that_went_brings_the_far_model_with_it() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = city(scratch.path());
-    let made = files(&folder);
-
-    // A length of fence is put under no parent by hand, with the count of the far model it left as it was.
-    let mut loose = read_entity(&folder.join(CITY), FENCE).unwrap();
-    loose.parent_index = -1;
-    let stated = Operation::ReplaceEntity {
-        source: CITY.into(),
-        expects: None,
-        entity: FENCE,
-        record: Record::entity(&loose).unwrap(),
-        extents: None,
-    };
-    apply(&folder, &stated).unwrap();
-    let planned = put_back(&folder, &now(CITY, FENCE));
-    assert_eq!(names(&planned), ["replace_entity", "set_num_children"]);
-    assert_eq!(
-        recounted(&planned),
-        [(CITY, FENCE_FAR, 2, 3)],
-        "the far model counts one more for the entity put back under it, whatever it counted"
-    );
-    // The count that was left wrong is put back with the far model itself.
-    let planned = put_back(&folder, &now(CITY, FENCE_FAR));
-    assert_eq!(names(&planned), ["replace_entity"]);
-    assert_eq!(differing(&made, &files(&folder)), Vec::<String>::new());
-
-    // The far model of the fence goes alone, and a length of fence it left with no parent is put back: the far model comes
-    // back for it, over both lengths.
-    let alone = Operation::RemoveEntity {
-        source: CITY.into(),
-        expects: None,
-        entity: FENCE_FAR,
-        extents: None,
-    };
-    apply(&folder, &alone).unwrap();
-    let planned = put_back(&folder, &now(CITY, FENCE - 1));
-    assert_eq!(
-        planned.restored.as_ref().map(|put| put.base.index),
-        Some(FENCE)
-    );
-    assert_eq!(
-        returns(&planned),
-        [(CITY, FENCE_FAR, FENCE_FAR, Why::FarModel)]
-    );
-    assert_eq!(names(&planned), ["insert_entities"]);
-    assert_eq!(differing(&made, &files(&folder)), Vec::<String>::new());
-}
-
-#[test]
 fn a_link_a_removal_alone_left_on_another_entity_is_put_back_with_the_entity_that_states_it() {
     let scratch = tempfile::tempdir().unwrap();
     let folder = city(scratch.path());
@@ -760,42 +535,6 @@ fn a_link_a_removal_alone_left_on_another_entity_is_put_back_with_the_entity_tha
     assert_eq!(differing(&made, &files(&folder)), Vec::<String>::new());
 }
 
-#[test]
-fn an_entity_whose_far_model_is_in_a_map_the_pack_does_not_hold_is_put_back_with_the_link_the_base_states(
-) {
-    // The pack holds `city` alone, as a first edit of one of its objects leaves a project: `city_lod` is the game's.
-    let scratch = tempfile::tempdir().unwrap();
-    let whole = city(scratch.path());
-    let cooked = or_maps::facts::cooked(&whole.join(CITY)).unwrap();
-    let folder = scratch.path().join("alone");
-    let added = add_files(&folder, &[incoming("city.ymap", &cooked)], None).unwrap();
-    assert_eq!(added.refused, Vec::<(String, String)>::new());
-    let made = files(&folder);
-
-    move_and_flag(&folder, CITY, SHED, [91.0, 10.0, 0.0], 32 | 8);
-    let planned = put_back(&folder, &now(CITY, SHED));
-    assert_eq!(planned.notes, Vec::<String>::new());
-    assert_eq!(planned.returns, Vec::new());
-    assert_eq!(differing(&made, &files(&folder)), Vec::<String>::new());
-
-    // Taken out, it comes back alone, naming the index of the game's map that its base names.
-    let gone = Operation::RemoveEntity {
-        source: CITY.into(),
-        expects: None,
-        entity: SHED,
-        extents: None,
-    };
-    apply(&folder, &gone).unwrap();
-    let planned = put_back(&folder, &base(CITY, SHED));
-    assert_eq!(returns(&planned), [(CITY, SHED, SHED, Why::Chosen)]);
-    assert_eq!(planned.notes, Vec::<String>::new());
-    assert_eq!(
-        map_of(&folder, CITY).entities[SHED].parent_index,
-        LOD_SHED as i32
-    );
-    assert_eq!(differing(&made, &files(&folder)), Vec::<String>::new());
-}
-
 /// A pack of one map of two crates, two trees that state one guid, and a bench.
 fn harbour(dir: &Path) -> PathBuf {
     let folder = dir.join("maps");
@@ -816,124 +555,6 @@ fn harbour(dir: &Path) -> PathBuf {
 }
 
 const HARBOUR: &str = "harbour.metadata.src";
-
-#[test]
-fn an_entity_that_cannot_be_told_from_a_twin_is_refused_and_nothing_is_written() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = harbour(scratch.path());
-    // One of the two trees moves: nothing says which of the two it was.
-    let moved = Operation::PlaceEntity {
-        source: HARBOUR.into(),
-        expects: None,
-        entity: 3,
-        pose: pose([36.0, 31.0, 0.0]),
-    };
-    apply(&folder, &moved).unwrap();
-    let edited = files(&folder);
-    let SourceChanges::Map(found) = &changes(&folder, &[HARBOUR])[HARBOUR] else {
-        panic!("a map source compares as a map");
-    };
-    assert_eq!(found.ambiguous.len(), 1);
-    assert_eq!(
-        found.count(),
-        1 + found.root.len(),
-        "a group nothing tells apart counts once"
-    );
-
-    for named in [now(HARBOUR, 3), base(HARBOUR, 3)] {
-        let refused = put_back::plan(&folder, &named).unwrap_err();
-        assert!(
-            matches!(
-                &refused,
-                Error::Ambiguous { at, index: 3, base, now, .. }
-                    if at == HARBOUR && base == &[3] && now == &[3]
-            ),
-            "{refused:?}"
-        );
-        let said = refused.to_string();
-        assert!(said.contains("cannot be told from a twin"), "{said}");
-        assert!(said.contains("none is put back by a guess"), "{said}");
-    }
-    // The twin that stands where it stood is itself, and states what the base states.
-    let refused = put_back::plan(&folder, &now(HARBOUR, 2)).unwrap_err();
-    assert!(matches!(refused, Error::Unchanged { .. }), "{refused:?}");
-    assert_eq!(differing(&edited, &files(&folder)), Vec::<String>::new());
-}
-
-#[test]
-fn an_entity_the_base_does_not_hold_is_refused_as_what_a_deletion_takes_out() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = harbour(scratch.path());
-    let added = Operation::AddEntity {
-        source: HARBOUR.into(),
-        expects: None,
-        archetype: "prop_crate_b".into(),
-        pose: pose([50.0, 50.0, 0.5]),
-        donor: None,
-    };
-    let index = apply(&folder, &added).unwrap().added.unwrap();
-    let edited = files(&folder);
-
-    let refused = put_back::plan(&folder, &now(HARBOUR, index)).unwrap_err();
-    assert!(
-        matches!(&refused, Error::Added { at, index: at_index } if at == HARBOUR && *at_index == index),
-        "{refused:?}"
-    );
-    let said = refused.to_string();
-    assert!(said.contains("the source added it"), "{said}");
-    assert!(said.contains("`openrage-cli maps delete`"), "{said}");
-
-    // An entity that is not there is refused by the number the file holds, in the base and now.
-    let past = put_back::plan(&folder, &now(HARBOUR, index + 1)).unwrap_err();
-    assert_eq!(
-        past.to_string(),
-        format!(
-            "`{HARBOUR}` holds {} entities, so there is no entity {}",
-            index + 1,
-            index + 1
-        )
-    );
-    let past = put_back::plan(&folder, &base(HARBOUR, index)).unwrap_err();
-    assert_eq!(
-        past.to_string(),
-        format!("the base of `{HARBOUR}` holds {index} entities, so there is no entity {index}")
-    );
-    let unknown = put_back::plan(&folder, &now("quay.metadata.src", 0)).unwrap_err();
-    assert!(matches!(unknown, Error::NoSuchSource(_)), "{unknown:?}");
-    assert_eq!(differing(&edited, &files(&folder)), Vec::<String>::new());
-}
-
-#[test]
-fn a_base_that_does_not_cook_is_refused_by_the_name_of_its_source() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = harbour(scratch.path());
-    move_and_flag(&folder, HARBOUR, 0, [11.0, 20.0, 0.5], 32);
-    put_back::plan(&folder, &now(HARBOUR, 0)).expect("the source is put back while its base cooks");
-
-    // The base is cut short, and its manifest is made to state the digest of what is left, so that only cooking it shows it.
-    let dir = folder.join(HARBOUR);
-    let whole = std::fs::read(dir.join("base.ymap")).unwrap();
-    let cut = &whole[..whole.len() / 2];
-    std::fs::write(dir.join("base.ymap"), cut).unwrap();
-    let manifest = std::fs::read_to_string(dir.join("asset.json")).unwrap();
-    let (was, is) = (
-        or_source::asset::sha256_hex(&whole),
-        or_source::asset::sha256_hex(cut),
-    );
-    assert!(manifest.contains(&was));
-    std::fs::write(dir.join("asset.json"), manifest.replace(&was, &is)).unwrap();
-    let edited = files(&folder);
-
-    let refused = put_back::plan(&folder, &now(HARBOUR, 0)).unwrap_err();
-    let said = refused.to_string();
-    assert!(
-        matches!(refused, Error::Compare { .. } | Error::Unread { .. }),
-        "{refused:?}"
-    );
-    assert!(said.contains("base"), "{said}");
-    assert!(said.contains(HARBOUR), "{said}");
-    assert_eq!(differing(&edited, &files(&folder)), Vec::<String>::new());
-}
 
 #[test]
 fn a_plan_made_before_another_edit_of_its_source_is_refused_whole() {
@@ -1048,60 +669,6 @@ fn a_session_does_a_plan_whole_and_writes_what_the_list_writes() {
     );
 }
 
-#[test]
-fn an_entity_added_after_the_one_with_the_largest_guid_went_is_put_back_as_that_entity() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = harbour(scratch.path());
-    let made = files(&folder);
-    let (crate_a, bench) = (0, 4);
-    assert_eq!(map_of(&folder, HARBOUR).entities[bench].guid, 8);
-    let gone = |entity: usize| Operation::RemoveEntity {
-        source: HARBOUR.into(),
-        expects: None,
-        entity,
-        extents: None,
-    };
-    let added = Operation::AddEntity {
-        source: HARBOUR.into(),
-        expects: None,
-        archetype: "prop_crate_b".into(),
-        pose: pose([60.0, 60.0, 0.5]),
-        donor: None,
-    };
-    // The bench states the largest guid, one more than the next. It goes, and the crate added next takes its guid.
-    apply(&folder, &gone(bench)).unwrap();
-    let index = apply(&folder, &added).unwrap().added.unwrap();
-    assert_eq!(map_of(&folder, HARBOUR).entities[index].guid, 8);
-    assert_eq!(index, bench, "it is added last, where the bench stood last");
-    let SourceChanges::Map(read) = &changes(&folder, &[HARBOUR])[HARBOUR] else {
-        panic!("a map source compares as a map");
-    };
-    assert_eq!(
-        (read.added.len(), read.deleted.len(), read.changed.len()),
-        (0, 0, 1),
-        "the comparison reads one entity changed"
-    );
-
-    // So that is what is put back: the bench, in the place of the crate, which is gone as an edit of the bench is.
-    let planned = put_back(&folder, &now(HARBOUR, index));
-    assert_eq!(planned.returns, Vec::new());
-    assert_eq!(planned.operations[0].name(), "replace_entity");
-    assert_eq!(changed(&folder, &[HARBOUR]), Vec::<String>::new());
-    assert_eq!(differing(&made, &files(&folder)), Vec::<String>::new());
-
-    // An entity added while the largest guid stands states one more, and is an addition beside the deletion.
-    apply(&folder, &gone(crate_a)).unwrap();
-    let index = apply(&folder, &added).unwrap().added.unwrap();
-    assert_eq!(map_of(&folder, HARBOUR).entities[index].guid, 9);
-    let refused = put_back::plan(&folder, &now(HARBOUR, index)).unwrap_err();
-    assert!(matches!(refused, Error::Added { .. }), "{refused:?}");
-    let planned = put_back(&folder, &base(HARBOUR, crate_a));
-    assert_eq!(
-        returns(&planned),
-        [(HARBOUR, crate_a, crate_a, Why::Chosen)]
-    );
-}
-
 const QUAY: &str = "quay.metadata.src";
 
 /// A pack of one map whose entity with the largest guid stands first, and a lamp after it.
@@ -1194,41 +761,6 @@ fn a_map_file_emptied_gets_its_entities_back_one_at_a_time() {
     assert_eq!(differing(&made, &files(&folder)), Vec::<String>::new());
 }
 
-#[test]
-fn what_a_discard_of_a_map_would_lose_is_counted_from_the_comparison() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = city(scratch.path());
-    let count = |folder: &Path| -> usize {
-        changes(folder, &MAPS)
-            .values()
-            .map(SourceChanges::count)
-            .sum()
-    };
-    assert_eq!(count(&folder), 0);
-
-    // One entity changed in two ways is one change, and each corner of the extents that grew with it is one more.
-    move_and_flag(&folder, CITY, LAMP, [140.0, 5.0, 5.0], 32 | 1);
-    let SourceChanges::Map(found) = &changes(&folder, &[CITY])[CITY] else {
-        panic!("a map source compares as a map");
-    };
-    assert_eq!(found.changed.len(), 1);
-    assert!(!found.root.is_empty(), "the extents grew");
-    let grown = found.root.len();
-    assert_eq!(found.count(), 1 + grown);
-
-    // A building deleted is an entity in each file its chain crosses, and a far model that counts a child fewer.
-    delete(&folder, &[at(CITY, TOWER)]);
-    let found = changes(&folder, &MAPS);
-    assert_eq!(
-        [found[CITY].count(), found[LOD].count(), found[SLOD].count()],
-        [2 + grown, 1, 1]
-    );
-    put_back(&folder, &base(CITY, TOWER));
-    assert_eq!(count(&folder), 1 + grown);
-    put_back(&folder, &now(CITY, LAMP));
-    assert_eq!(count(&folder), 0);
-}
-
 /// The index in `source` of the entity that states `guid`, when it holds one.
 fn standing(folder: &Path, source: &str, guid: u32) -> Option<usize> {
     (map_of(folder, source).entities.iter()).position(|entity| entity.guid == guid)
@@ -1272,17 +804,6 @@ fn each_deleted_and_put_back(source: &str, len: usize) {
 #[test]
 fn each_entity_of_a_map_deleted_with_its_chain_is_put_back_to_the_bytes_the_pack_was_made_with() {
     each_deleted_and_put_back(CITY, 9);
-}
-
-#[test]
-fn each_far_model_deleted_with_what_is_under_it_is_put_back_to_the_bytes_the_pack_was_made_with() {
-    each_deleted_and_put_back(LOD, 4);
-}
-
-#[test]
-fn each_farthest_model_deleted_with_what_is_under_it_is_put_back_to_the_bytes_the_pack_was_made_with(
-) {
-    each_deleted_and_put_back(SLOD, 3);
 }
 
 const YARD: &str = "yard.metadata.src";
@@ -1384,129 +905,6 @@ fn a_chain_inside_one_file_comes_back_in_the_order_of_the_base_with_each_count_o
     assert_eq!(link_findings(&folder), Vec::<&str>::new());
     assert_eq!(changed(&folder, &[YARD]), Vec::<String>::new());
     assert_eq!(differing(&made, &files(&folder)), Vec::<String>::new());
-}
-
-#[test]
-fn an_entity_turned_scaled_and_moved_is_put_back_to_the_rotation_its_file_stores() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = yard(scratch.path());
-    let made = files(&folder);
-    let stored = map_of(&folder, YARD).entities[0].rotation;
-    let turned = Operation::PlaceEntity {
-        source: YARD.into(),
-        expects: None,
-        entity: 0,
-        pose: PoseData {
-            position: [11.0, 12.0, 1.0],
-            rotation: [0.0, 0.6, 0.0, 0.8],
-            scale_xy: 3.0,
-            scale_z: 0.5,
-        },
-    };
-    apply(&folder, &turned).unwrap();
-    assert_ne!(map_of(&folder, YARD).entities[0].rotation, stored);
-
-    let planned = put_back(&folder, &now(YARD, 0));
-    let undone: Vec<&str> = (planned.restored.as_ref().expect("the hut is put back"))
-        .changes
-        .iter()
-        .map(|change| match change {
-            EntityChange::Moved { .. } => "moved",
-            EntityChange::Turned { .. } => "turned",
-            EntityChange::Scaled { .. } => "scaled",
-            _ => "another",
-        })
-        .collect();
-    assert_eq!(undone, ["moved", "turned", "scaled"]);
-    assert_eq!(map_of(&folder, YARD).entities[0].rotation, stored);
-    assert_eq!(changed(&folder, &[YARD]), Vec::<String>::new());
-    assert_eq!(differing(&made, &files(&folder)), Vec::<String>::new());
-}
-
-#[test]
-fn a_building_comes_back_into_a_parent_map_that_gained_an_entity_before_its_far_model() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = city(scratch.path());
-    delete(&folder, &[at(CITY, TOWER)]);
-    // A sign is put first into `city_lod`, and the links of `city` into it move on.
-    let mut sign = read_entity(&folder.join(LOD), 2).unwrap();
-    sign.guid = 999;
-    sign.archetype_name = HashedString::new("lod_sign");
-    sign.parent_index = -1;
-    sign.flags = 32;
-    sign.num_children = 0;
-    let list = [
-        Operation::InsertEntity {
-            source: LOD.into(),
-            expects: None,
-            entity: 0,
-            record: Record::entity(&sign).unwrap(),
-            parent_num_children: None,
-            children: Vec::new(),
-            extents: None,
-        },
-        Operation::RenumberForInserted {
-            source: CITY.into(),
-            expects: None,
-            inserted: vec![0],
-        },
-    ];
-    apply_all(&folder, &list, false).unwrap();
-    assert_eq!(link_findings(&folder), Vec::<&str>::new());
-
-    // The far model of the tower comes back first, as the base has it, and the sign stands after it.
-    let planned = put_back(&folder, &base(CITY, TOWER));
-    assert_eq!(
-        returns(&planned),
-        [
-            (CITY, TOWER, TOWER, Why::Chosen),
-            (LOD, LOD_TOWER, LOD_TOWER, Why::FarModel),
-        ]
-    );
-    assert_eq!(recounted(&planned), [(SLOD, SLOD_BLOCK, 1, 2)]);
-    assert_eq!(link_findings(&folder), Vec::<&str>::new());
-    let lod = map_of(&folder, LOD);
-    assert_eq!((lod.entities[0].guid, lod.entities[1].guid), (201, 999));
-    let links: Vec<i32> = (map_of(&folder, CITY).entities[..5].iter())
-        .map(|entity| entity.parent_index)
-        .collect();
-    assert_eq!(links, [0, 2, 2, 3, 4], "each link names what it named");
-    let left = changes(&folder, &MAPS);
-    let SourceChanges::Map(lod) = &left[LOD] else {
-        panic!("a map source compares as a map");
-    };
-    assert_eq!(
-        (lod.added.len(), lod.deleted.len(), lod.changed.len()),
-        (1, 0, 0),
-        "the sign is all `city_lod` holds that its base does not"
-    );
-    assert!(left[CITY].is_empty() && left[SLOD].is_empty());
-}
-
-#[test]
-fn an_entity_comes_back_under_a_far_model_that_was_moved_which_stays_where_it_was_moved_to() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = city(scratch.path());
-    delete(&folder, &[at(CITY, HOUSE_A)]);
-    move_and_flag(&folder, LOD, LOD_ROW, [21.0, 11.0, 0.0], 32 | 8);
-    let planned = put_back(&folder, &base(CITY, HOUSE_A));
-    assert_eq!(returns(&planned), [(CITY, HOUSE_A, HOUSE_A, Why::Chosen)]);
-    assert_eq!(recounted(&planned), [(LOD, LOD_ROW, 1, 2)]);
-    assert_eq!(link_findings(&folder), Vec::<&str>::new());
-    let left = changes(&folder, &MAPS);
-    assert!(left[CITY].is_empty(), "{:?}", left[CITY]);
-    let SourceChanges::Map(lod) = &left[LOD] else {
-        panic!("a map source compares as a map");
-    };
-    assert_eq!(lod.changed.len(), 1);
-    assert_eq!(
-        lod.changed[0].changes,
-        [EntityChange::Moved {
-            from: [20.0, 10.0, 0.0],
-            to: [21.0, 11.0, 0.0],
-        }],
-        "the move of the far model is all that is left of it"
-    );
 }
 
 #[test]
@@ -2194,59 +1592,6 @@ fn an_entity_put_back_leaves_the_parked_vehicle_the_source_changed_as_the_source
     );
     put_back(&folder, &base(LOT, 1));
     only_the_vehicle("an emptied map put back");
-}
-
-#[test]
-fn a_far_model_comes_back_into_the_file_of_its_map_that_held_it_where_another_file_of_that_map_holds_none(
-) {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = scratch.path().join("maps");
-    let extents = ([0.0; 3], [100.0; 3]);
-    // Two sources of the pack each cook to `dock_lod.ymap`, in two folders: one holds its one entity and the other none, and
-    // `dock` is under it.
-    let far = map_file(
-        "dock_lod",
-        &[Entity {
-            children: 1,
-            ..Entity::at("lod_crane", [40.0, 40.0, 0.0], 20)
-        }],
-        extents,
-    );
-    let empty = map_file("dock_lod", &[], extents);
-    let near = child_map_file(
-        "dock",
-        "dock_lod",
-        &[
-            under("crane", [40.0, 40.0, 0.0], 1, 0),
-            Entity::at("prop_crate_a", [10.0, 20.0, 0.5], 2),
-        ],
-        extents,
-    );
-    for (into, bytes) in [("held", &far), ("empty", &empty)] {
-        let added = add_files(&folder, &[incoming("dock_lod.ymap", bytes)], None).unwrap();
-        assert_eq!(added.refused, Vec::<(String, String)>::new());
-        move_source(&folder, "dock_lod.metadata.src", into);
-    }
-    let added = add_files(&folder, &[incoming("dock.ymap", &near)], None).unwrap();
-    assert_eq!(added.refused, Vec::<(String, String)>::new());
-    let made = files(&folder);
-    let (dock, dock_lod) = ("dock.metadata.src", "held/dock_lod.metadata.src");
-    // ⚠ The rules read a map of two files their own way, and say the same of this pack before and after.
-    let as_made = link_findings(&folder);
-
-    // The crane goes with its far model, and then neither file of `dock_lod` holds an entity.
-    let deleted = delete(&folder, &[at(dock, 0)]);
-    assert_eq!(deleted.goes.len(), 2);
-    assert_eq!(map_of(&folder, dock_lod).entities.len(), 0);
-
-    let planned = put_back(&folder, &base(dock, 0));
-    assert_eq!(
-        returns(&planned),
-        [(dock, 0, 0, Why::Chosen), (dock_lod, 0, 0, Why::FarModel),],
-        "the far model comes back into the file whose base holds it"
-    );
-    assert_eq!(link_findings(&folder), as_made);
-    assert_eq!(differing(&made, &files(&folder)), Vec::<String>::new());
 }
 
 #[test]

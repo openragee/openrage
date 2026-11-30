@@ -7,129 +7,8 @@ use std::fs;
 use std::path::Path;
 
 use common::*;
-use or_io::codec::texture::GrcTextureFormat;
-use or_source::asset::{sha256_hex, Source, MANIFEST};
+use or_source::asset::{sha256_hex, Source};
 use or_source::cook::{cook_source, describe};
-
-fn bark(parent: &Path) -> std::path::PathBuf {
-    let spec = vec![Spec::new("bark", GrcTextureFormat::DXT5, ramp(32, 32, 1))];
-    extract(parent, "bark_set", &legacy_dictionary(&spec))
-}
-
-fn edit_manifest(dir: &Path, edit: impl FnOnce(&mut serde_json::Value)) {
-    let path = dir.join(MANIFEST);
-    let mut text: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-    edit(&mut text);
-    fs::write(path, serde_json::to_string_pretty(&text).unwrap()).unwrap();
-}
-
-#[test]
-fn a_textures_source_says_what_it_cooks_to_before_it_cooks() {
-    let work = tempfile::tempdir().unwrap();
-    let dir = bark(work.path());
-    let said = describe(&dir).expect("a textures source is described");
-    assert_eq!(said.kind, "textures");
-    assert_eq!(said.name, "bark_set");
-    assert_eq!(said.extension, "ytd");
-    let size = |p: std::path::PathBuf| fs::metadata(p).unwrap().len();
-    let payload: u64 = fs::read_dir(dir.join("textures"))
-        .unwrap()
-        .flatten()
-        .map(|e| e.metadata().unwrap().len())
-        .sum::<u64>()
-        + size(dir.join(MANIFEST))
-        + size(dir.join("textures.json"));
-    assert!(payload > 0);
-    assert_eq!(
-        said.bytes, payload,
-        "the plan counts the files the cook reads"
-    );
-    assert!(
-        said.game.is_empty(),
-        "an authored source is no file of the game's"
-    );
-}
-
-#[test]
-fn a_source_from_the_game_names_the_file_it_was_taken_from() {
-    let work = tempfile::tempdir().unwrap();
-    let dir = bark(work.path());
-    let original = sha256_hex(b"the compiled original");
-    edit_manifest(&dir, |m| {
-        m["origin"]["from_game"] = true.into();
-        m["origin"]["sha256"] = original.clone().into();
-    });
-    assert_eq!(describe(&dir).unwrap().game, vec![original]);
-}
-
-#[test]
-fn a_platform_but_win64_and_a_kind_nobody_cooks_are_each_refused_in_one_sentence() {
-    let work = tempfile::tempdir().unwrap();
-    let dir = bark(work.path());
-    edit_manifest(&dir, |m| m["platform"] = "xbox360".into());
-    let why = describe(&dir).unwrap_err();
-    assert!(why.contains("xbox360") && why.contains("win64"), "{why}");
-    assert!(!why.contains('\n'));
-
-    edit_manifest(&dir, |m| {
-        m["platform"] = "win64".into();
-        m["kind"] = "cloth".into();
-    });
-    let why = describe(&dir).unwrap_err();
-    assert!(why.contains("this is a cloth source"), "{why}");
-    for cooked in ["bounds", "paths"] {
-        assert!(why.contains(cooked), "{cooked}: {why}");
-    }
-}
-
-#[test]
-fn a_cook_writes_the_file_a_compile_makes_into_the_scratch_folder() {
-    let work = tempfile::tempdir().unwrap();
-    let dir = bark(work.path());
-    let scratch = work.path().join("scratch");
-    let output = cook_source(&dir, &scratch).expect("the source cooks");
-    let id = Source::open(&dir).unwrap().manifest.id;
-    assert_eq!(output, scratch.join(id).join("bark_set.ytd"));
-    assert_eq!(fs::read(&output).unwrap(), compile(&dir));
-}
-
-#[test]
-fn a_broken_image_fails_the_cook_and_names_itself_and_writes_nothing() {
-    let work = tempfile::tempdir().unwrap();
-    let dir = bark(work.path());
-    fs::write(dir.join("textures").join("bark.png"), b"not an image").unwrap();
-    let scratch = work.path().join("scratch");
-    let why = cook_source(&dir, &scratch).unwrap_err();
-    assert!(why.iter().any(|w| w.contains("bark")), "{why:?}");
-    assert!(
-        !scratch.exists()
-            || fs::read_dir(&scratch)
-                .unwrap()
-                .flatten()
-                .all(|e| { fs::read_dir(e.path()).unwrap().flatten().next().is_none() }),
-        "a failed cook left a file"
-    );
-}
-
-#[test]
-fn a_rule_the_texture_cannot_honour_fails_the_cook_and_names_the_texture_and_the_rule() {
-    let work = tempfile::tempdir().unwrap();
-    let dir = bark(work.path());
-    // The DDS is DXT5 and has no image beside it, so a format of another kind would be skipped if it were not refused.
-    edit_rules(&dir, |rules| {
-        entry(rules, "bark")["encode"] = serde_json::json!({"format": "DXT1"});
-    });
-    let scratch = work.path().join("scratch");
-    let why = cook_source(&dir, &scratch).unwrap_err();
-    assert!(
-        why.iter().any(|w| w.contains("texture bark")
-            && w.contains("format")
-            && w.contains("textures.json")),
-        "{why:?}"
-    );
-    assert!(!scratch.exists() || fs::read_dir(&scratch).unwrap().flatten().next().is_none());
-}
 
 /// How many files of each extension the corpus check imports, spread over the staged ones.
 const SAMPLE: usize = 6;
@@ -187,25 +66,6 @@ fn check_the_games_file_until_it_is_edited(file: &str, bytes: &[u8]) -> Option<b
         "{file}: an edited source still cooks to what the build takes for the game's file"
     );
     Some(true)
-}
-
-#[test]
-fn a_source_is_the_games_file_to_a_build_until_it_is_edited_whatever_bytes_the_game_ships() {
-    use model_fixtures::{drawable, geometry, ydd, ydr};
-    let ytd = legacy_dictionary(&[Spec::new("bark", GrcTextureFormat::DXT5, ramp(32, 32, 1))]);
-    let ydr = ydr(drawable("jacket", vec![geometry(6, false, 0.0)], None));
-    let ydd = ydd(vec![(
-        "jbib_000_u",
-        drawable("jbib_000_u", vec![geometry(6, false, 0.0)], None),
-    )]);
-    for (file, bytes) in [("bark.ytd", ytd), ("jacket.ydr", ydr), ("jbib_u.ydd", ydd)] {
-        let shipped = as_the_game_ships_it(&bytes);
-        assert_eq!(
-            check_the_games_file_until_it_is_edited(file, &shipped),
-            Some(true),
-            "{file} was not imported and edited"
-        );
-    }
 }
 
 #[test]

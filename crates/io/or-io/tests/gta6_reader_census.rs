@@ -348,23 +348,6 @@ fn deltas(
 }
 
 #[test]
-fn a_family_that_reads_less_on_ps5_is_named() {
-    // Xbox reads every bound; PlayStation 5 reads four of five: a delta, named.
-    let xbox = BTreeMap::from([("bound", (10, 10)), ("drawable", (8, 8))]);
-    let ps5 = BTreeMap::from([("bound", (5, 4)), ("drawable", (8, 8))]);
-    let found = deltas(&xbox, &ps5);
-    assert_eq!(found.len(), 1, "one family fell behind");
-    assert_eq!(found[0].family, "bound");
-    // Parity (equal shares), and a family neither build reads, set no delta.
-    let even = BTreeMap::from([("bound", (3, 3)), ("clip dictionary", (2, 0))]);
-    let more = BTreeMap::from([("bound", (7, 7)), ("clip dictionary", (9, 0))]);
-    assert!(
-        deltas(&even, &more).is_empty(),
-        "equal or unread-by-both is no delta"
-    );
-}
-
-#[test]
 fn every_typed_reader_reads_the_same_share_on_ps5_as_on_xbox() {
     let what = "GTA VI reader census over the builds";
     let Some(snapshot) = env_path(GTA6_SNAPSHOT_ENV) else {

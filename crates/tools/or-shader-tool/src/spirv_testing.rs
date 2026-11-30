@@ -117,41 +117,6 @@ pub fn vertex_with_clip_distance(through_chain: bool) -> Vec<u8> {
     dwords(&words)
 }
 
-/// A fragment shader that reads its clip distance input and writes it to its output, as a colour.
-pub fn fragment_with_clip_distance_input() -> Vec<u8> {
-    let mut words = vec![0x0723_0203, 0x0001_0000, 0, 24, 0];
-    words.extend(op(17, &[1]));
-    words.extend(op(17, &[32]));
-    words.extend(op(14, &[0, 1]));
-    let mut entry_words = vec![4, 1];
-    entry_words.extend(string("main"));
-    entry_words.extend([5, 6]);
-    words.extend(op(15, &entry_words));
-    words.extend(op(16, &[1, 7]));
-    words.extend(op(71, &[5, 11, 3]));
-    words.extend(op(71, &[6, 30, 0]));
-    words.extend(op(19, &[2]));
-    words.extend(op(33, &[3, 2]));
-    words.extend(op(22, &[7, 32]));
-    words.extend(op(23, &[8, 7, 4]));
-    words.extend(op(21, &[9, 32, 0]));
-    words.extend(op(43, &[9, 10, 1]));
-    words.extend(op(28, &[11, 7, 10]));
-    words.extend(op(32, &[12, 1, 11]));
-    words.extend(op(32, &[13, 3, 8]));
-    words.extend(op(59, &[12, 5, 1]));
-    words.extend(op(59, &[13, 6, 3]));
-    words.extend(op(54, &[2, 1, 0, 3]));
-    words.extend(op(248, &[14]));
-    words.extend(op(61, &[11, 15, 5]));
-    words.extend(op(81, &[7, 16, 15, 0]));
-    words.extend(op(80, &[8, 17, 16, 16, 16, 16]));
-    words.extend(op(62, &[6, 17]));
-    words.extend(op(253, &[]));
-    words.extend(op(56, &[]));
-    dwords(&words)
-}
-
 /// [`naga_validates`] against a device that offers no clip distance, as Metal does not.
 pub fn naga_validates_without_clip_distance(bytes: &[u8]) -> Result<naga::Module, String> {
     let module = naga_reads(bytes)?;
@@ -162,37 +127,4 @@ pub fn naga_validates_without_clip_distance(bytes: &[u8]) -> Result<naga::Module
     .validate(&module)
     .map_err(|e| format!("{:?}", e.as_inner()))?;
     Ok(module)
-}
-
-/// A vertex shader that reads a built-in draw parameter, `built_in` of the SPIR-V enumeration, and writes it as the position's x.
-pub fn vertex_reading_a_draw_parameter(built_in: u32) -> Vec<u8> {
-    let mut words = vec![0x0723_0203, 0x0001_0000, 0, 20, 0];
-    words.extend(op(17, &[1]));
-    // DrawParameters
-    words.extend(op(17, &[4427]));
-    words.extend(op(14, &[0, 1]));
-    let mut entry_words = vec![0, 1];
-    entry_words.extend(string("main"));
-    entry_words.extend([5, 6]);
-    words.extend(op(15, &entry_words));
-    words.extend(op(71, &[5, 11, built_in]));
-    words.extend(op(71, &[6, 11, 0]));
-    words.extend(op(19, &[2]));
-    words.extend(op(33, &[3, 2]));
-    words.extend(op(22, &[7, 32]));
-    words.extend(op(23, &[8, 7, 4]));
-    words.extend(op(21, &[9, 32, 0]));
-    words.extend(op(32, &[10, 1, 9]));
-    words.extend(op(32, &[11, 3, 8]));
-    words.extend(op(59, &[10, 5, 1]));
-    words.extend(op(59, &[11, 6, 3]));
-    words.extend(op(54, &[2, 1, 0, 3]));
-    words.extend(op(248, &[12]));
-    words.extend(op(61, &[9, 13, 5]));
-    words.extend(op(112, &[7, 14, 13]));
-    words.extend(op(80, &[8, 15, 14, 14, 14, 14]));
-    words.extend(op(62, &[6, 15]));
-    words.extend(op(253, &[]));
-    words.extend(op(56, &[]));
-    dwords(&words)
 }

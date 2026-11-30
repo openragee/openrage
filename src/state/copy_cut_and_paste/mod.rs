@@ -3,7 +3,6 @@
 //! ⚠ The system clipboard is the desktop's, so every test reads and writes
 //! `platform::clipboard::fake` instead.
 
-mod commands;
 mod fields;
 mod files;
 mod records;

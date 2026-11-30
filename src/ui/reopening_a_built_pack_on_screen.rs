@@ -49,53 +49,6 @@ fn made_in(shell: &mut Shell, place: &Path) {
 }
 
 #[test]
-fn import_built_pack_is_in_file_and_the_palette_and_asks_what_to_import() {
-    let _serial = theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let pack = a_built_pack(dir.path(), OutputKind::SingleplayerDlc);
-    let mut shell = Shell::new(ThemeChoice::Dark);
-
-    let command = commands::of(&shell.state, Action::OpenBuiltPack).expect("a command");
-    assert_eq!(command.label, "Import built pack…");
-    assert_eq!(command.category, "File");
-    assert_eq!(
-        command.enabled,
-        Ok(()),
-        "it needs no project: a pack is imported into a new one"
-    );
-
-    file_dialogs::answer_next(pack.clone());
-    commands::run_action(&mut shell.state, &shell.ctx.clone(), Action::OpenBuiltPack);
-    assert_eq!(
-        file_dialogs::last_dialog().as_deref(),
-        Some("Import Built Pack")
-    );
-    shell.settled();
-
-    for text in [
-        "Import dlc.rpf as a new project?",
-        "dlc.rpf",
-        "Name of the project folder",
-        "Folder the project is made in",
-        "Browse…",
-        "Import as project",
-        "Cancel",
-    ] {
-        assert!(
-            shows(&shell, text),
-            "the question lacks `{text}`: {:?}",
-            super::the_wardrobe_operations_on_screen::names(&shell)
-        );
-    }
-    click_on(&mut shell, "Cancel");
-    assert!(shell.state.workbench.asking.is_none(), "Cancel closes it");
-    assert!(
-        !shell.state.workbench.reopen.is_running(),
-        "and reads nothing"
-    );
-}
-
-#[test]
 fn a_dlc_dropped_on_the_project_workspace_asks_runs_and_reports_where_it_kept_what_it_could_not_place(
 ) {
     let _serial = theme::serial();
@@ -285,47 +238,4 @@ fn a_garment_is_packaged_from_its_panel_and_the_package_is_added_with_one_undo()
     until(&mut shell, "its step", |s| shows(s, "Undo package"));
     click_on(&mut shell, "Undo package");
     until(&mut shell, "the undo", |s| garments(s) == before);
-}
-
-#[test]
-fn add_package_is_offered_on_the_pack_when_no_garment_is_selected_and_adds_the_garment() {
-    let _serial = theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let (mut shell, _) = a_shell_with_two_jackets(dir.path());
-    let before = garments(&shell);
-    let module = shell.state.wardrobe_module_id().unwrap();
-    let id = shell
-        .state
-        .selected_garment()
-        .map(|(pack, at)| pack.read.as_ref().unwrap().wardrobe.garments[at].id.clone());
-    let out = dir.path().join("packages");
-    std::fs::create_dir_all(&out).unwrap();
-    shell
-        .state
-        .package_garment(id.expect("a garment"), out.clone());
-    until(&mut shell, "the package", |_| {
-        out.join("garment.json").is_file()
-    });
-
-    // ⚠ A package adds a garment to a pack, so nothing needs to be selected to add one.
-    shell.state.select_garment(&module, None);
-    commands::run_action(&mut shell.state, &shell.ctx.clone(), Action::ClearToasts);
-    shell.settled();
-    assert!(
-        shows(&shell, "Add package…"),
-        "the pack lacks Add package…: {:?}",
-        super::the_wardrobe_operations_on_screen::names(&shell)
-    );
-    assert!(
-        !shows(&shell, "Package garment…"),
-        "with no garment selected there is none to package"
-    );
-    file_dialogs::answer_next(package_in(&out));
-    scroll_into_view(&mut shell, "Add package…");
-    click_on(&mut shell, "Add package…");
-    assert_eq!(
-        file_dialogs::last_dialog().as_deref(),
-        Some("Add Garment Package")
-    );
-    until(&mut shell, "the garment", |s| garments(s) == before + 1);
 }

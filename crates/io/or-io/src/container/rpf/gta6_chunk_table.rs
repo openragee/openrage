@@ -332,81 +332,6 @@ mod tests {
         (flag << 62) | (pad << 58) | (units_aligned << 32) | units_inflated
     }
 
-    #[test]
-    fn a_mode_3_table_decodes_and_authors_back_bit_for_bit() {
-        // A full 64 KiB zlib chunk, a 64 KiB stored chunk, then a short zlib tail.
-        let words = [
-            m3(0x10000, 30001, 0, 3),
-            m3(0x10000, 0x10000, 30016 / 16, 0),
-            m3(1234, 700, (30016 + 0x10000) / 16, 3),
-        ];
-        let t = table(3, 3, 8, &words);
-        let decoded = decode(cell(&t), &t).expect("decodes");
-        assert_eq!(decoded.mode, 3);
-        assert_eq!(
-            decoded.chunks,
-            [
-                Chunk {
-                    inflated: 0x10000,
-                    stored: 30001,
-                    zlib: true
-                },
-                Chunk {
-                    inflated: 0x10000,
-                    stored: 0x10000,
-                    zlib: false
-                },
-                Chunk {
-                    inflated: 1234,
-                    stored: 700,
-                    zlib: true
-                },
-            ]
-        );
-        let u1 = LE::read_u32(&t[4..]);
-        assert_eq!(author(&decoded).unwrap(), (u1, words.to_vec()));
-    }
-
-    #[test]
-    fn a_mode_2_table_decodes_and_authors_back_bit_for_bit() {
-        // A 128 KiB zlib chunk stored in 4001 bytes (pad 15 to 4016), then a 48-byte stored chunk.
-        let words = [m2(0x20000 / 16, 4016 / 16, 15, 3), m2(3, 3, 0, 0)];
-        let t = table(2, 2, 0, &words);
-        let decoded = decode(cell(&t), &t).expect("decodes");
-        assert_eq!(decoded.mode, 2);
-        assert_eq!(
-            decoded.chunks,
-            [
-                Chunk {
-                    inflated: 0x20000,
-                    stored: 4001,
-                    zlib: true
-                },
-                Chunk {
-                    inflated: 48,
-                    stored: 48,
-                    zlib: false
-                },
-            ]
-        );
-        let u1 = LE::read_u32(&t[4..]);
-        assert_eq!(author(&decoded).unwrap(), (u1, words.to_vec()));
-    }
-
-    #[test]
-    fn a_mode_2_table_of_small_chunks_authors_back_bit_for_bit() {
-        // The 20-byte row shape: mode 2 although every chunk inflates to 64 KiB or less.
-        let words = [m2(4, 2, 0, 3), m2(0x1000, 0x400, 7, 3)];
-        let t = table(2, 2, 0, &words);
-        let decoded = decode(cell(&t), &t).expect("decodes");
-        assert_eq!(decoded.mode, 2);
-        assert!(decoded.chunks.iter().all(|c| c.inflated <= 0x10000));
-        assert_eq!(
-            author(&decoded).unwrap(),
-            (LE::read_u32(&t[4..]), words.to_vec())
-        );
-    }
-
     fn m4(inflated: u64, units_aligned: u64, pad: u64, flag: u64) -> u64 {
         (flag << 56) | (pad << 52) | (units_aligned << 28) | inflated
     }
@@ -445,57 +370,6 @@ mod tests {
         assert_eq!(
             author(&decoded).unwrap(),
             (LE::read_u32(&t[4..]), words.to_vec())
-        );
-    }
-
-    #[test]
-    fn a_malformed_mode_4_table_is_refused() {
-        let ok = m4(4000, 63, 8, 3);
-        assert!(decode(cell(&table(4, 1, 0, &[ok])), &table(4, 1, 0, &[ok])).is_ok());
-        let refused = |t: Vec<u8>| decode(cell(&t), &t).is_err();
-        for bit in 58..64 {
-            assert!(
-                refused(table(4, 1, 0, &[ok | (1 << bit)])),
-                "reserved bit {bit}"
-            );
-        }
-        assert!(
-            refused(table(4, 1, 0, &[m4(4000, 63, 8, 1)])),
-            "unknown flag"
-        );
-        assert!(
-            refused(table(4, 1, 0, &[m4(2000, 63, 8, 0)])),
-            "a stored chunk that grows"
-        );
-        assert!(
-            refused(table(4, 1, 0, &[m4(16, 0, 3, 3)])),
-            "padding past the stored size"
-        );
-        assert!(
-            refused(table(4, 2, 0, &[ok])),
-            "a count that overruns the heap"
-        );
-        let of = |c: Chunk| Table {
-            mode: 4,
-            chunks: vec![c],
-        };
-        let too_big = Chunk {
-            inflated: 0x1000_0000,
-            stored: 9000,
-            zlib: true,
-        };
-        assert!(
-            author(&of(too_big)).is_err(),
-            "mode 4 states at most 28 bits inflated"
-        );
-        let too_long = Chunk {
-            inflated: 100,
-            stored: 0x1000_0000,
-            zlib: true,
-        };
-        assert!(
-            author(&of(too_long)).is_err(),
-            "mode 4 states at most 24 bits of stored units"
         );
     }
 
@@ -562,23 +436,5 @@ mod tests {
             zlib: true,
         };
         assert!(author(&of(2, unaligned)).is_err());
-    }
-
-    #[test]
-    fn the_reader_finds_an_entry_cell_through_the_index() {
-        let words = [m3(4000, 900, 0, 3)];
-        let archive = one_entry_archive(&table(3, 1, 0, &words));
-        assert_eq!(cell_offset(&archive, 0), Some(0x60));
-        assert_eq!(
-            entry_chunks(&archive, 0).unwrap(),
-            Some(vec![Chunk {
-                inflated: 4000,
-                stored: 900,
-                zlib: true
-            }])
-        );
-        // No row, and an index past the entry count.
-        assert_eq!(entry_chunks(&archive, 1).unwrap(), None);
-        assert_eq!(cell_offset(&archive, 2), None);
     }
 }

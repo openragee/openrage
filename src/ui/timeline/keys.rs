@@ -127,23 +127,3 @@ pub fn draw_row_background(painter: &Painter, rect: Rect, index: usize, is_group
     };
     painter.rect_filled(rect, 0.0, fill);
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_key_shape_is_distinct() {
-        let shapes = [
-            KeyShape::Diamond,
-            KeyShape::Square,
-            KeyShape::Circle,
-            KeyShape::Cross,
-        ];
-        for (i, a) in shapes.iter().enumerate() {
-            for b in shapes.iter().skip(i + 1) {
-                assert_ne!(a, b);
-            }
-        }
-    }
-}

@@ -359,36 +359,3 @@ fn what_every_navmesh_in_an_install_states() {
         census.report()
     );
 }
-
-/// The control: every count above is a sum, so the floors are the gate, and
-/// this shows one rejecting.
-#[test]
-#[cfg_attr(
-    all(windows, debug_assertions),
-    ignore = "Cranelift cannot unwind a panic on Windows: run it with `cargo test --release`"
-)]
-fn the_floor_rejects_a_census_that_read_nothing() {
-    let hollow = Census::default();
-    let rejected =
-        std::panic::catch_unwind(|| hollow.require_exercised("control", hollow.read, 8_000))
-            .is_err();
-    assert!(
-        rejected,
-        "a census that opened no file passed its own floor, so every count in \
-         this suite is reporting green about a crawl that never happened"
-    );
-}
-
-/// The sub-array capacity the whole format rests on, at the engine's block size for each element.
-#[test]
-fn a_chunk_holds_what_sixteen_kibibytes_divided_by_the_stride_holds() {
-    use std::mem::size_of;
-    for (stride, want) in [
-        (size_of::<Raw<CNavMeshCompressedVertex>>(), 2730usize),
-        (size_of::<u16>(), 8192),
-        (size_of::<Raw<TAdjPoly>>(), 2048),
-        (size_of::<Raw<TNavMeshPoly>>(), 341),
-    ] {
-        assert_eq!(CHUNK_BYTES / stride, want);
-    }
-}

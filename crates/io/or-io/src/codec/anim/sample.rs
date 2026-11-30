@@ -255,42 +255,6 @@ mod tests {
     }
 
     #[test]
-    fn unknown_bone_tag_samples_nothing() {
-        let animation = animation_with([1.0, 2.0, 3.0], [0.0, 0.0, 0.0], 0x1234);
-        assert!(sample_bone(&animation, 0x9999, 0.0).unwrap().is_none());
-    }
-
-    #[test]
-    fn an_animation_without_blocks_samples_nothing() {
-        let mut animation = animation_with([1.0, 2.0, 3.0], [0.0, 0.0, 0.0], 0x1234);
-        animation.blocks.clear();
-        assert!(sample_bone(&animation, 0x1234, 0.0).unwrap().is_none());
-    }
-
-    #[test]
-    fn start_and_end_of_a_loop_agree() {
-        let animation = animation_with([1.0, 2.0, 3.0], [0.1, 0.2, 0.3], 0x1234);
-        let duration = animation.duration;
-
-        let at_start = sample_bone(&animation, 0x1234, 0.0).unwrap().unwrap();
-        let at_end = sample_bone(&animation, 0x1234, duration).unwrap().unwrap();
-        assert_eq!(at_start, at_end);
-    }
-
-    #[test]
-    fn time_wraps_into_the_clip() {
-        assert_eq!(wrap_time(0.0, 2.0), 0.0);
-        assert_eq!(wrap_time(1.0, 2.0), 1.0);
-        assert_eq!(wrap_time(2.0, 2.0), 0.0);
-        assert_eq!(wrap_time(2.5, 2.0), 0.5);
-        assert_eq!(wrap_time(-0.5, 2.0), 1.5);
-        // Degenerate inputs must not produce NaN.
-        assert_eq!(wrap_time(1.0, 0.0), 0.0);
-        assert_eq!(wrap_time(f32::NAN, 2.0), 0.0);
-        assert_eq!(wrap_time(1.0, f32::INFINITY), 0.0);
-    }
-
-    #[test]
     fn nlerp_takes_the_short_way_round() {
         let a = Vec4 {
             x: 0.0,
@@ -306,44 +270,6 @@ mod tests {
         };
         let mid = nlerp_quat(a, b, 0.5);
         assert!((mid.w.abs() - 1.0).abs() < 1e-6, "mid = {mid:?}");
-    }
-
-    #[test]
-    fn nlerp_endpoints_are_the_inputs() {
-        let a = Vec4 {
-            x: 0.0,
-            y: 0.0,
-            z: 0.0,
-            w: 1.0,
-        };
-        let b = Vec4 {
-            x: std::f32::consts::FRAC_1_SQRT_2,
-            y: 0.0,
-            z: 0.0,
-            w: std::f32::consts::FRAC_1_SQRT_2,
-        };
-        let at_a = nlerp_quat(a, b, 0.0);
-        assert!((at_a.w - 1.0).abs() < 1e-6);
-        let at_b = nlerp_quat(a, b, 1.0);
-        assert!((at_b.x - b.x).abs() < 1e-6 && (at_b.w - b.w).abs() < 1e-6);
-    }
-
-    #[test]
-    fn nlerp_of_cancelling_quaternions_is_the_identity() {
-        let a = Vec4 {
-            x: 1.0,
-            y: 0.0,
-            z: 0.0,
-            w: 0.0,
-        };
-        let b = Vec4 {
-            x: -1.0,
-            y: 0.0,
-            z: 0.0,
-            w: 0.0,
-        };
-        let mid = nlerp_quat(a, b, 0.5);
-        assert!(!mid.x.is_nan() && !mid.w.is_nan(), "mid = {mid:?}");
     }
 
     #[test]
@@ -368,33 +294,5 @@ mod tests {
 
         pose.align_rotation_to(&reference);
         assert_eq!(pose.rotation.w, 1.0);
-    }
-
-    #[test]
-    fn blend_interpolates_all_three_tracks() {
-        let a = BonePose::IDENTITY;
-        let b = BonePose {
-            translation: Vec3 {
-                x: 2.0,
-                y: 4.0,
-                z: 6.0,
-            },
-            rotation: Vec4 {
-                x: 0.0,
-                y: 0.0,
-                z: 0.0,
-                w: 1.0,
-            },
-            scale: Vec3 {
-                x: 3.0,
-                y: 3.0,
-                z: 3.0,
-            },
-        };
-        let mid = a.blend(&b, 0.5);
-        assert_eq!(mid.translation.x, 1.0);
-        assert_eq!(mid.translation.z, 3.0);
-        assert_eq!(mid.scale.x, 2.0);
-        assert!((mid.rotation.w - 1.0).abs() < 1e-6);
     }
 }

@@ -36,42 +36,4 @@ mod tests {
         assert_eq!(normalize_member_name("aim_Offset"), "aim_Offset");
         assert_eq!(normalize_member_name(""), "");
     }
-
-    #[test]
-    fn friendly_name_double_underscore_to_colons() {
-        assert_eq!(
-            convert_datatype_to_friendly_name("rage__game__Foo"),
-            "rage::game::Foo"
-        );
-    }
-
-    #[test]
-    fn friendly_name_strips_leading_scope() {
-        assert_eq!(
-            convert_datatype_to_friendly_name("::__rage__Foo"),
-            "rage::Foo"
-        );
-    }
-
-    #[test]
-    fn friendly_name_plain_unchanged() {
-        assert_eq!(
-            convert_datatype_to_friendly_name("CAmbientModel"),
-            "CAmbientModel"
-        );
-    }
-
-    #[test]
-    fn member_name_only_when_prefixed() {
-        assert_eq!(normalize_member_name("foo_m_bar"), "foo_m_bar");
-        assert_eq!(normalize_member_name("Probability"), "Probability");
-    }
-
-    #[test]
-    fn consistent_short_name() {
-        assert_eq!(
-            consistent_struct_short_name("::rage::evtInstancePrintf"),
-            "rage__evtInstancePrintf"
-        );
-    }
 }

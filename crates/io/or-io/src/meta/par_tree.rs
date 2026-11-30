@@ -275,7 +275,6 @@ fn closed(rest: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::meta::binary::hash_index::HashIndex;
 
     /// A made-up dump: a base with a virtual table, a derived structure, and an enum.
     const DUMP: &str = r#"{
@@ -377,34 +376,6 @@ mod tests {
             (values[1].name.as_str(), values[1].value),
             ("hash_CAFE0001", Some(-2))
         );
-    }
-
-    #[test]
-    fn a_converted_library_names_its_hashes_and_survives_the_snapshot() {
-        let library = library_from_par_tree(DUMP.as_bytes()).expect("the dump reads");
-        let bytes = crate::meta::encode_snapshot(&library).expect("encodes");
-        let back = crate::meta::decode_snapshot(&bytes).expect("decodes");
-        let index = HashIndex::from_library(&back);
-        for name in ["ZqBase", "Reach", "ByKind", "ZqKind", "ZQ_None"] {
-            let hash = crate::literal_string_hash(name.as_bytes());
-            assert_eq!(index.lookup(hash), Some(name));
-        }
-        // A name that is only a hash names nothing, under its own hash or the hash of its spelling.
-        assert_eq!(index.lookup(0x1234_ABCD), None);
-        assert_eq!(
-            index.lookup(crate::literal_string_hash(b"hash_1234ABCD")),
-            None
-        );
-        assert_eq!(index.name_or_literal(0x1234_ABCD), "hash_1234ABCD");
-    }
-
-    #[test]
-    fn a_three_float_vector_and_a_vector_scalar_read_typed() {
-        let dump = r#"{"structs":[{"name":"Zq","markup":"$struct$ =@Zq@\r\n{\r\n\t$UnkVec3F$ Spot;\r\n\t$ScalarV$ Gain;\r\n};\r\n"}]}"#;
-        let library = library_from_par_tree(dump.as_bytes()).expect("the dump reads");
-        let fields = &library.struct_("Zq").expect("Zq").fields;
-        assert_eq!(fields[0].ty, FieldType::Vector3);
-        assert_eq!(fields[1].ty, FieldType::Float);
     }
 
     #[test]

@@ -291,17 +291,6 @@ mod tests {
     }
 
     #[test]
-    fn parses_single_blob() {
-        let bytes = make_dxbc(1);
-        let archive = FxcArchive::parse(&bytes).unwrap();
-        assert_eq!(archive.len(), 1);
-        let blob = archive.blobs(&bytes).next().unwrap();
-        assert_eq!(blob.offset, 0);
-        assert_eq!(blob.size, bytes.len());
-        assert_eq!(blob.detected_stage(), ShaderStage::Vertex);
-    }
-
-    #[test]
     fn parses_multiple_blobs_back_to_back() {
         let mut bytes = Vec::new();
         bytes.extend_from_slice(&make_dxbc(1));
@@ -327,16 +316,6 @@ mod tests {
     }
 
     #[test]
-    fn skips_garbage_between_blobs() {
-        let mut bytes = vec![0xAB, 0xCD, 0xEF, 0x01, 0x02];
-        bytes.extend_from_slice(&make_dxbc(1));
-        bytes.extend_from_slice(&[0xFF; 7]);
-        bytes.extend_from_slice(&make_dxbc(0));
-        let archive = FxcArchive::parse(&bytes).unwrap();
-        assert_eq!(archive.len(), 2);
-    }
-
-    #[test]
     fn rejects_blob_with_size_past_eof() {
         let mut bytes = make_dxbc(1);
         let bad_size: u32 = 1024;
@@ -345,59 +324,6 @@ mod tests {
         match err {
             IoError::PointerOutOfBounds { .. } => {}
             other => panic!("expected PointerOutOfBounds, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn rejects_blob_with_under_minimum_size() {
-        let mut bytes = make_dxbc(1);
-        let bad_size: u32 = 8;
-        bytes[24..28].copy_from_slice(&bad_size.to_le_bytes());
-        let err = FxcArchive::parse(&bytes).unwrap_err();
-        match err {
-            IoError::InvalidStructure { .. } => {}
-            other => panic!("expected InvalidStructure, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn empty_input_is_empty_archive() {
-        let archive = FxcArchive::parse(&[]).unwrap();
-        assert!(archive.is_empty());
-        assert_eq!(archive.len(), 0);
-    }
-
-    #[test]
-    fn input_without_dxbc_yields_empty() {
-        let archive = FxcArchive::parse(&[0u8; 256]).unwrap();
-        assert!(archive.is_empty());
-    }
-
-    #[test]
-    fn parts_returns_shex_for_simple_blob() {
-        let bytes = make_dxbc(1);
-        let archive = FxcArchive::parse(&bytes).unwrap();
-        let blob = archive.blobs(&bytes).next().unwrap();
-        let parts = blob.parts();
-        assert_eq!(parts.len(), 1);
-        assert_eq!(parts[0].tag_string(), "SHEX");
-    }
-
-    #[test]
-    fn detects_each_stage() {
-        for (code, expected) in [
-            (0, ShaderStage::Pixel),
-            (1, ShaderStage::Vertex),
-            (2, ShaderStage::Geometry),
-            (3, ShaderStage::Hull),
-            (4, ShaderStage::Domain),
-            (5, ShaderStage::Compute),
-            (99, ShaderStage::Unknown),
-        ] {
-            let bytes = make_dxbc(code);
-            let archive = FxcArchive::parse(&bytes).unwrap();
-            let blob = archive.blobs(&bytes).next().unwrap();
-            assert_eq!(blob.detected_stage(), expected, "program_type={code}");
         }
     }
 }

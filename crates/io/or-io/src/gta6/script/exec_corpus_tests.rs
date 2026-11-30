@@ -2120,49 +2120,6 @@ fn two_runs_write_the_same_bytes() {
     assert!(found.wrong.is_empty());
 }
 
-#[test]
-#[ignore = "prints one function as lifted and as its listing reads, named by OPENRAGE_LIFTED_SHOW as `program file|listing path|function`; run by name"]
-fn shows_one_function_lifted_beside_its_listing() {
-    let named = std::env::var("OPENRAGE_LIFTED_SHOW").expect("the function is named");
-    let parts: Vec<&str> = named.split('|').collect();
-    let [compiled, listing, wanted] = parts.as_slice() else {
-        panic!("`program file|listing path|function`");
-    };
-    let project = whole_project().unwrap_or_default();
-    let bytes = std::fs::read(compiled).expect("the program reads");
-    let program = lift::read(&bytes, &project).expect("the program is one");
-    let text = std::fs::read_to_string(listing).expect("the listing is text");
-    let listing = Listing::open(&text).expect("the listing opens");
-    let shown = |f: &cfg::Function| {
-        let mut writer = print::ListingWriter::new(f.head.program, &[]);
-        writer.function(&super::flat(f));
-        let text = writer.finish();
-        let kept = |line: &&str| !line.contains("ref VmValue ") && !line.contains(" = default;");
-        let body: Vec<&str> = text.lines().filter(kept).collect();
-        body.join("\n")
-    };
-    for f in listing.functions().flatten() {
-        if f.head.name != *wanted {
-            continue;
-        }
-        let row = program.function(f.head.at).expect("the program has it");
-        let read = cfg::lower(f).expect("the function lowers");
-        eprintln!("======== listing ========\n{}", shown(&read));
-        match lift::function_in(&program, &project, row) {
-            Ok(lifted) => {
-                eprintln!("======== lifted ========\n{}", shown(&lifted.function));
-                let (mut a, mut b) = (lifted.function, read);
-                by_address(&mut a);
-                by_address(&mut b);
-                eprintln!("======== parts at {} ========", cause(&a, &b));
-                eprintln!("branches turned: {:X?}", turned(&a, &b).0);
-                eprintln!("{:?}", agree(&a, &b, Limits::CORPUS, &project));
-            }
-            Err(why) => eprintln!("======== not lifted: {why} ========"),
-        }
-    }
-}
-
 /// The opcodes that no test written by hand holds to a meaning: this suite is their check.
 const CHECKED: [u16; 3] = [168, 349, 352];
 

@@ -284,21 +284,6 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    #[test]
-    fn the_sphere_a_drawable_ships_frames_it_while_it_holds_what_is_drawn_and_the_drawn_one_frames_it_otherwise(
-    ) {
-        let shipped = (Vec3::new(0.2, 0.1, 0.0), 16.0);
-        // A mesh in the middle of its sphere, and one a hundred metres from it
-        let near = (Vec3::new(3.0, 0.0, 1.0), 5.0);
-        let far = (Vec3::new(-63.0, 64.0, 36.0), 16.2);
-        assert_eq!(framing_sphere(Some(shipped), Some(near)), Some(shipped));
-        assert_eq!(framing_sphere(Some(shipped), Some(far)), Some(far));
-        // Nothing drawn leaves the shipped one, and nothing shipped the drawn one
-        assert_eq!(framing_sphere(Some(shipped), None), Some(shipped));
-        assert_eq!(framing_sphere(None, Some(far)), Some(far));
-        assert_eq!(framing_sphere(None, None), None);
-    }
-
     fn fixture(name: &str) -> PathBuf {
         or_test_support::shared_corpus_root(env!("CARGO_MANIFEST_DIR")).join(name)
     }

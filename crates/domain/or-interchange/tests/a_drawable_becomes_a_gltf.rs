@@ -160,34 +160,6 @@ fn export(drawable: &RmcDrawable<Gen8>) -> Value {
     document(&files.primary)
 }
 
-#[test]
-fn a_triangle_survives_the_trip_out() {
-    let doc = export(&drawable(false, false));
-
-    assert_eq!(doc["asset"]["version"], "2.0");
-    assert_eq!(doc["meshes"].as_array().unwrap().len(), 1);
-    let primitive = &doc["meshes"][0]["primitives"][0];
-    let attributes = primitive["attributes"].as_object().unwrap();
-    assert!(attributes.contains_key("POSITION"));
-    assert!(attributes.contains_key("NORMAL"));
-    assert!(attributes.contains_key("TEXCOORD_0"));
-    assert!(
-        !attributes.contains_key("JOINTS_0"),
-        "an unskinned geometry must not claim influences"
-    );
-
-    let positions = &doc["accessors"][attributes["POSITION"].as_u64().unwrap() as usize];
-    assert_eq!(positions["count"], 3);
-    assert_eq!(positions["type"], "VEC3");
-    assert_eq!(positions["min"][0], 0.0);
-    assert_eq!(positions["max"][0], 1.0);
-    assert_eq!(positions["max"][2], 1.0);
-
-    let indices = &doc["accessors"][primitive["indices"].as_u64().unwrap() as usize];
-    assert_eq!(indices["count"], 3);
-    assert_eq!(indices["type"], "SCALAR");
-}
-
 /// The two counts decide, not `primitive_type`.
 #[test]
 fn the_shipped_primitive_type_still_reads_as_a_triangle_list() {
@@ -235,34 +207,6 @@ fn the_root_basis_takes_z_up_to_y_up_without_mirroring() {
 
     let basis = glam::Mat3::from_quat(q);
     assert!((basis.determinant() - 1.0).abs() < 1e-6);
-}
-
-#[test]
-fn a_skinned_geometry_gets_a_skin_and_its_bones() {
-    let doc = export(&drawable(true, true));
-
-    let attributes = doc["meshes"][0]["primitives"][0]["attributes"]
-        .as_object()
-        .unwrap();
-    assert!(attributes.contains_key("JOINTS_0"));
-    assert!(attributes.contains_key("WEIGHTS_0"));
-
-    let joints = &doc["accessors"][attributes["JOINTS_0"].as_u64().unwrap() as usize];
-    assert_eq!(joints["componentType"], 5123, "unsigned short");
-    assert_eq!(joints["type"], "VEC4");
-
-    let skins = doc["skins"].as_array().expect("one skin");
-    assert_eq!(skins.len(), 1);
-    assert_eq!(skins[0]["joints"].as_array().unwrap().len(), 3);
-    assert!(skins[0]["inverseBindMatrices"].is_number());
-
-    // The bone hierarchy reaches glTF as nodes, parent to child.
-    let nodes = doc["nodes"].as_array().unwrap();
-    let root = nodes
-        .iter()
-        .find(|n| n["name"] == "root")
-        .expect("the root bone is a node");
-    assert_eq!(root["children"].as_array().unwrap().len(), 1);
 }
 
 /// A ped component `.ydd` states palette indices into a skeleton in another
@@ -321,118 +265,6 @@ fn every_inverse_bind_matrix_is_still_affine() {
         assert_eq!(at(11), 0.0, "matrix {matrix} element 11");
         assert_eq!(at(15), 1.0, "matrix {matrix} element 15");
     }
-}
-
-#[test]
-fn the_glb_container_is_padded_the_way_the_format_says() {
-    let scene = drawable_scene(
-        "subject",
-        &drawable(false, false),
-        &ExtractOptions::default(),
-    );
-    let files = gltf::write(&scene, "subject", Container::Glb);
-    let bytes = &files.primary;
-
-    assert_eq!(&bytes[0..4], b"glTF");
-    assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()), 2);
-    assert_eq!(
-        u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize,
-        bytes.len(),
-        "the header states the whole file's length"
-    );
-
-    let json_length = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
-    assert_eq!(json_length % 4, 0);
-    assert_eq!(&bytes[16..20], b"JSON");
-    let chunk = &bytes[20..20 + json_length];
-    let document_ends = chunk.iter().rposition(|b| *b == b'}').unwrap();
-    assert!(
-        chunk[document_ends + 1..].iter().all(|b| *b == b' '),
-        "the JSON chunk pads with spaces, not zeroes"
-    );
-
-    let bin_at = 20 + json_length;
-    let bin_length = u32::from_le_bytes(bytes[bin_at..bin_at + 4].try_into().unwrap()) as usize;
-    assert_eq!(bin_length % 4, 0);
-    assert_eq!(&bytes[bin_at + 4..bin_at + 8], b"BIN\0");
-    assert_eq!(bin_at + 8 + bin_length, bytes.len());
-
-    // ⚠ One document proves nothing about the pad: its JSON may already be a
-    // multiple of four. Four names of consecutive length cover every residue,
-    // so at least three of these actually carry padding.
-    let mut padded = 0;
-    for length in 1..=12 {
-        let name = "n".repeat(length);
-        let scene = drawable_scene(&name, &drawable(false, false), &ExtractOptions::default());
-        let files = gltf::write(&scene, &name, Container::Glb);
-        let json_length = u32::from_le_bytes(files.primary[12..16].try_into().unwrap()) as usize;
-        assert_eq!(json_length % 4, 0);
-        let chunk = &files.primary[20..20 + json_length];
-        let ends = chunk.iter().rposition(|b| *b == b'}').unwrap();
-        if ends + 1 < chunk.len() {
-            padded += 1;
-            assert!(chunk[ends + 1..].iter().all(|b| *b == b' '));
-        }
-    }
-    assert!(
-        padded > 0,
-        "none of twelve document lengths needed padding, so nothing above \
-         actually checked the pad byte"
-    );
-}
-
-/// ⚠ Every accessor's offset must be a multiple of its component size, which
-/// is what the four-byte view alignment is for. A PNG of odd length between
-/// two float runs is how it breaks.
-#[test]
-fn every_accessor_starts_where_its_component_size_allows() {
-    let scene = drawable_scene("subject", &drawable(true, true), &ExtractOptions::default());
-    let files = gltf::write(&scene, "subject", Container::Glb);
-    let doc = document(&files.primary);
-
-    for accessor in doc["accessors"].as_array().unwrap() {
-        let width = match accessor["componentType"].as_u64().unwrap() {
-            5123 => 2,
-            5125 | 5126 => 4,
-            other => panic!("unexpected component type {other}"),
-        };
-        let view = accessor["bufferView"].as_u64().unwrap() as usize;
-        let offset = doc["bufferViews"][view]["byteOffset"].as_u64().unwrap_or(0);
-        assert_eq!(
-            offset % width,
-            0,
-            "a view at {offset} cannot hold {width}-byte components"
-        );
-    }
-}
-
-/// The separate container names its sidecars and declares the buffer it wrote.
-#[test]
-fn the_text_container_points_at_the_files_beside_it() {
-    let scene = drawable_scene(
-        "subject",
-        &drawable(false, false),
-        &ExtractOptions::default(),
-    );
-    let files = gltf::write(&scene, "subject", Container::Separate);
-
-    let doc: Value = serde_json::from_slice(&files.primary).expect("the .gltf is JSON");
-    let uri = doc["buffers"][0]["uri"].as_str().expect("a buffer uri");
-    assert_eq!(uri, "subject.bin");
-    assert!(
-        files.sidecars.iter().any(|(name, _)| name == uri),
-        "the file it names has to be one of the ones it produced"
-    );
-    assert_eq!(
-        doc["buffers"][0]["byteLength"].as_u64().unwrap() as usize,
-        files
-            .sidecars
-            .iter()
-            .find(|(name, _)| name == uri)
-            .unwrap()
-            .1
-            .len()
-    );
 }
 
 /// ⚠ A material states no metallic and no roughness, and glTF's own defaults

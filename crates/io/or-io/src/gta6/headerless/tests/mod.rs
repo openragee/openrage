@@ -84,7 +84,6 @@ const TRIANGLE_AT: [[f32; 3]; 3] = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0,
 struct BoundParts {
     root: usize,
     primitives: usize,
-    nodes: usize,
 }
 
 /// A composite of one geometry child: three vertices, a triangle and a sphere, and a BVH of one
@@ -137,11 +136,7 @@ fn bound_into(img: &mut Image) -> BoundParts {
     let flags = img.alloc(16);
     img.u64(flags, 0x13);
     img.ptr(root + 0x88, flags);
-    BoundParts {
-        root,
-        primitives,
-        nodes,
-    }
+    BoundParts { root, primitives }
 }
 
 fn bound() -> (Image, BoundParts) {
@@ -154,7 +149,6 @@ fn bound() -> (Image, BoundParts) {
 struct DrawableParts {
     root: usize,
     shader: usize,
-    parameter_infos: usize,
     vertex_buffer: usize,
     declaration: usize,
     index_buffer: usize,
@@ -344,7 +338,7 @@ fn drawable_into(img: &mut Image, phys: &mut Vec<u8>, box_max: [f32; 3]) -> Draw
     img.put(name, b"box#dr\0");
     img.ptr(root + 0xA8, name);
 
-    let (shader, infos) = shader_into(img);
+    let (shader, _) = shader_into(img);
     let shaders = img.pointers(&[shader]);
     let group = img.alloc(0x40);
     img.ptr(group + 0x10, shaders);
@@ -363,7 +357,6 @@ fn drawable_into(img: &mut Image, phys: &mut Vec<u8>, box_max: [f32; 3]) -> Draw
     let mut parts = DrawableParts {
         root,
         shader,
-        parameter_infos: infos,
         vertex_buffer: vb,
         declaration,
         index_buffer: ib,

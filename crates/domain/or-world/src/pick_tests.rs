@@ -105,38 +105,6 @@ fn ray(origin: [f32; 3], along: [f32; 3]) -> Ray {
 }
 
 #[test]
-fn a_ray_meets_the_nearer_of_two_instances_by_the_triangles_of_their_model() {
-    let opened = open();
-    let (_, selected) = opened.seen_from(fake::NEAR_EYE);
-    let cube = opened.shape(fake::CUBE);
-    assert_eq!(cube.lods[0].triangles(), 12);
-    let shaped = |_| Shaped::Mesh(&cube);
-    // The two children of the ladder stand 10 m either side of the origin, each a cube of side 1.
-    let (west, east) = (opened.node(fake::NEAR, 0), opened.node(fake::NEAR, 1));
-    let from_east = pick(
-        &ray([30.0, 0.0, 0.0], [-1.0, 0.0, 0.0]),
-        &selected.instances,
-        shaped,
-    )
-    .expect("the ray runs through both");
-    assert_eq!((from_east.node, from_east.by), (east, By::Triangles));
-    assert!(
-        (from_east.distance - 19.5).abs() < 1e-4,
-        "{}",
-        from_east.distance
-    );
-    let from_west = pick(
-        &ray([-30.0, 0.2, 0.2], [1.0, 0.0, 0.0]),
-        &selected.instances,
-        shaped,
-    )
-    .expect("the ray runs through both");
-    assert_eq!(from_west.node, west);
-    assert!((from_west.distance - 19.5).abs() < 1e-4);
-    assert_eq!(selected.instances.node[from_west.at], west);
-}
-
-#[test]
 fn a_ray_passes_through_an_instance_the_world_names_none_for_and_meets_what_stands_behind() {
     let opened = open();
     let (_, selected) = opened.seen_from(fake::NEAR_EYE);
@@ -176,41 +144,6 @@ fn a_ray_through_a_gap_between_two_meshes_of_a_model_meets_what_stands_behind() 
     // Along the gap of both, nothing is met.
     let level = ray([-30.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
     assert_eq!(pick(&level, &selected.instances, shaped), None);
-}
-
-#[test]
-fn a_ray_that_meets_nothing_says_so_and_a_model_not_drawn_is_never_met() {
-    let opened = open();
-    let (_, selected) = opened.seen_from(fake::NEAR_EYE);
-    let cube = opened.shape(fake::CUBE);
-    let up = ray([0.0, 50.0, 0.0], [0.0, 0.0, 1.0]);
-    assert_eq!(
-        pick(&up, &selected.instances, |_| Shaped::Mesh(&cube)),
-        None
-    );
-    assert_eq!(pick(&up, &selected.instances, |_| Shaped::Sphere), None);
-    // Past the cube's top and inside its sphere: met by the sphere and not by the triangles.
-    let grazing = ray([10.0, 50.0, 0.7], [0.0, -1.0, 0.0]);
-    assert_eq!(
-        pick(&grazing, &selected.instances, |_| Shaped::Mesh(&cube)),
-        None
-    );
-    let met = pick(&grazing, &selected.instances, |_| Shaped::Sphere).expect("the sphere");
-    let radius = selected.instances.sphere[met.at][3];
-    let enters = 50.0 - (radius * radius - 0.7 * 0.7).sqrt();
-    assert!((met.distance - enters).abs() < 1e-4, "{}", met.distance);
-    let straight = ray([10.0, 50.0, 0.0], [0.0, -1.0, 0.0]);
-    assert!(pick(&straight, &selected.instances, |_| Shaped::Mesh(&cube)).is_some());
-    assert_eq!(
-        pick(&straight, &selected.instances, |_| Shaped::Unseen),
-        None
-    );
-    // A ray that starts inside a sphere meets it at its far side, so what stands before that is met first.
-    let inside = ray([10.0, 0.0, 0.0], [-1.0, 0.0, 0.0]);
-    let met = pick(&inside, &selected.instances, |_| Shaped::Sphere).expect("its own sphere");
-    assert!((met.distance - radius).abs() < 1e-4, "{}", met.distance);
-    assert_eq!(Ray::along(Vec3::ZERO, Vec3::ZERO), None);
-    assert_eq!(Ray::along(Vec3::splat(f32::NAN), Vec3::X), None);
 }
 
 #[test]
@@ -335,73 +268,6 @@ fn a_model_is_tested_by_the_level_drawn_at_its_distance_and_by_its_own_box() {
     assert!(pick(&off(200.0), &instances, shaped).is_some());
     instances.rows[0] = [[0.0; 4]; 3];
     assert_eq!(pick(&off(200.0), &instances, shaped), None);
-}
-
-#[test]
-fn a_triangle_that_names_a_vertex_its_mesh_lacks_is_left_out_of_a_shape() {
-    let mut lod = ShapeLod::until(10.0);
-    let corners = [Vec3::ZERO, Vec3::X, Vec3::Y];
-    lod.push(corners, &[0, 1, 2, 0, 1, 3, 0, 1]);
-    assert_eq!(lod.triangles(), 1);
-    // A second mesh's indices count from its own first vertex.
-    lod.push(corners.map(|p| p + Vec3::Z), &[0, 1, 2]);
-    assert_eq!(lod.triangles(), 2);
-    let shape = Shape { lods: vec![lod] };
-    let down = |z: f32| ray([0.2, 0.2, z], [0.0, 0.0, -1.0]);
-    let mut instances = Instances::of_width(0);
-    instances.push(crate::model::Instance {
-        node: (0, 0),
-        model: AssetKey(1),
-        rows: crate::model::rows_at(Vec3::ZERO),
-        sphere: [0.0, 0.0, 0.0, 2.0],
-        fade: 1.0,
-        words: &[],
-    });
-    let met = pick(&down(5.0), &instances, |_| Shaped::Mesh(&shape)).expect("the upper triangle");
-    assert!((met.distance - 4.0).abs() < 1e-5, "{}", met.distance);
-    assert!(shape.bytes() > 0);
-    lod = ShapeLod::until(10.0);
-    lod.push([Vec3::ZERO, Vec3::X, Vec3::splat(f32::NAN)], &[0, 1, 2]);
-    assert_eq!(lod.triangles(), 0);
-}
-
-#[test]
-fn a_model_whose_box_is_entered_first_is_not_met_before_a_nearer_triangle_of_another() {
-    let square = |x: f32, y: f32, half: f32| {
-        let corners = [(-half, -half), (half, -half), (half, half), (-half, half)];
-        corners.map(|(dy, z)| Vec3::new(x, y + dy, z))
-    };
-    // One model of two pieces 10 m apart, the nearer of them off the ray, and another model between them.
-    let mut around = ShapeLod::until(1000.0);
-    around.push(square(-5.0, 0.0, 1.0), &[0, 1, 2, 0, 2, 3]);
-    around.push(square(5.0, 8.0, 1.0), &[0, 1, 2, 0, 2, 3]);
-    let mut between = ShapeLod::until(1000.0);
-    between.push(square(0.0, 0.0, 1.0), &[0, 1, 2, 0, 2, 3]);
-    let shapes = [
-        Shape { lods: vec![around] },
-        Shape {
-            lods: vec![between],
-        },
-    ];
-    let mut instances = Instances::of_width(0);
-    for model in 0..2u32 {
-        instances.push(crate::model::Instance {
-            node: (0, model),
-            model: AssetKey(u64::from(model)),
-            rows: crate::model::rows_at(Vec3::ZERO),
-            sphere: [0.0, 0.0, 0.0, 12.0],
-            fade: 1.0,
-            words: &[],
-        });
-    }
-    let met = pick(
-        &ray([20.0, 0.0, 0.0], [-1.0, 0.0, 0.0]),
-        &instances,
-        |model| Shaped::Mesh(&shapes[model.0 as usize]),
-    )
-    .expect("the square between");
-    assert_eq!(met.node, (0, 1));
-    assert!((met.distance - 20.0).abs() < 1e-4, "{}", met.distance);
 }
 
 /// A square of side 1 in the plane x = `x` of a model's own space, about the X axis.

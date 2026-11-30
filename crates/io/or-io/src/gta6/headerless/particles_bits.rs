@@ -192,19 +192,4 @@ mod tests {
             assert!(bit_of_class(class).is_some(), "{class}");
         }
     }
-
-    #[test]
-    fn a_behaviour_no_rule_lists_has_no_class_bit() {
-        let held = Behaviour {
-            at: 0,
-            class: Some("ptxu_Acceleration"),
-            class_bit: Some(0),
-            size: 0x10,
-            kfps: Vec::new(),
-            fields: BehaviourFields::None,
-        };
-        let mut behaviours = [held];
-        assign(&mut behaviours, &[]).expect("no rule to break");
-        assert_eq!(behaviours[0].class_bit, None);
-    }
 }

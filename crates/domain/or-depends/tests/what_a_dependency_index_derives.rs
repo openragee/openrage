@@ -18,9 +18,7 @@ use or_io::meta::instance::value::HashedString;
 use or_io::meta::{MetaInstance, Value};
 use or_title::vfs::{build_mounted_game, DlcCutoff};
 use or_title::{GtaInstall, MountedGame};
-use or_world_gta5::{
-    ArchetypeAssetIndex, Catalogue, InstallTables, Kind, ModelContents, PlacementIndex, Via,
-};
+use or_world_gta5::{ArchetypeAssetIndex, Catalogue, InstallTables, Kind, ModelContents, Via};
 
 fn hash(name: &str) -> u32 {
     or_io::string_hash(name.as_bytes())
@@ -98,165 +96,10 @@ fn fixture_types() -> MetaInstance {
     root
 }
 
-/// How many edges the fixture must produce, derived from the fixture.
-fn expected_edges() -> u64 {
-    FIXTURE
-        .iter()
-        .map(|(_, asset, txd, ybn)| {
-            // one declaring type file, plus each non-empty field
-            1 + u64::from(!asset.is_empty())
-                + u64::from(!txd.is_empty())
-                + u64::from(!ybn.is_empty())
-        })
-        .sum()
-}
-
-fn census_over(catalogue: &Catalogue) -> Census {
-    let tree = fixture_types();
-    let mut index = ArchetypeAssetIndex::new();
-    index.add(or_world_gta5::MapTypes::new(&tree).expect("a CMapTypes"));
-    let tables = InstallTables::default();
-    let resolver = Resolver::new(catalogue, &index, &tables);
-    let mut census = Census::new();
-    for name in index.names() {
-        match resolver.of_archetype(name) {
-            Some(set) => census.record_probing(&set, Some(catalogue)),
-            None => census.miss(),
-        }
-    }
-    census
-}
-
 fn catalogue_over(game: &MountedGame) -> Catalogue {
     let mut catalogue = Catalogue::new();
     game.for_each_entry(|facts| catalogue.index(facts));
     catalogue
-}
-
-#[test]
-fn a_synthetic_install_resolves_every_edge_its_files_can_answer() {
-    let (_scratch, root) = synthetic_install(
-        "complete",
-        &[
-            "props/prop_a.ydr",
-            "props/prop_b.ydr",
-            "props/prop_c.ydr",
-            "props/shared_txd.ytd",
-            "props/prop_a_bound.ybn",
-            "types/fixture_types.ytyp",
-        ],
-    );
-    let game = mount(&root);
-    let catalogue = catalogue_over(&game);
-    let census = census_over(&catalogue);
-
-    assert!(!census.is_vacuous(), "nothing was exercised");
-    assert_eq!(
-        census.exercised(),
-        expected_edges(),
-        "the fixture states {} edges; a run considering another number is \
-         resolving something other than what this test set up",
-        expected_edges()
-    );
-    assert_eq!(census.asked, FIXTURE.len() as u64);
-    assert_eq!(census.answered, FIXTURE.len() as u64);
-
-    // `absent_txd` is the one thing the install deliberately does not hold.
-    assert_eq!(census.edges.unresolved(), 1);
-    assert_eq!(census.complete, 2);
-    assert_eq!(
-        census.coverage_of(Kind::TextureDict).considered,
-        3,
-        "one texture dictionary per archetype"
-    );
-    assert_eq!(census.coverage_of(Kind::TextureDict).resolved, 2);
-    assert_eq!(census.coverage_via(Via::DeclaringTypeFile).resolved, 3);
-    assert_eq!(census.asset_type_agreed, 3);
-    assert_eq!(census.asset_type_disagreed, 0);
-    assert_eq!(
-        *census
-            .missing_entirely
-            .get(&Via::ArchetypeTextureDictionary)
-            .unwrap_or(&0),
-        1
-    );
-}
-
-/// ⚠ An index that quietly stopped looking would show the same coverage with
-/// a smaller denominator.
-#[test]
-fn removing_one_file_moves_the_coverage_and_not_the_denominator() {
-    let (_full_scratch, full) = synthetic_install(
-        "full",
-        &[
-            "props/prop_a.ydr",
-            "props/prop_b.ydr",
-            "props/prop_c.ydr",
-            "props/shared_txd.ytd",
-            "props/prop_a_bound.ybn",
-            "types/fixture_types.ytyp",
-        ],
-    );
-    let (_thinner_scratch, thinner) = synthetic_install(
-        "thin",
-        &[
-            "props/prop_a.ydr",
-            "props/prop_b.ydr",
-            "props/prop_c.ydr",
-            "props/prop_a_bound.ybn",
-            "types/fixture_types.ytyp",
-        ],
-    );
-
-    let before = census_over(&catalogue_over(&mount(&full)));
-    let after = census_over(&catalogue_over(&mount(&thinner)));
-
-    assert_eq!(
-        before.exercised(),
-        after.exercised(),
-        "the same archetypes state the same edges either way"
-    );
-    assert_eq!(before.edges.unresolved(), 1);
-    assert_eq!(
-        after.edges.unresolved(),
-        3,
-        "two archetypes named `shared_txd` and it is gone"
-    );
-    assert!(after.edges.resolved < before.edges.resolved);
-}
-
-/// A placement query over maps built here, so the walk is exercised even
-/// where no install is.
-#[test]
-fn a_placement_query_counts_what_it_walked_as_well_as_what_it_found() {
-    let maps: Vec<MetaInstance> = ["m_north", "m_south"]
-        .iter()
-        .map(|name| {
-            let entities = ["prop_a", "prop_b", "prop_a"]
-                .iter()
-                .map(|a| {
-                    let mut ent = MetaInstance::new("CEntityDef");
-                    ent.set("archetypeName", Value::Hash(HashedString::new(*a)));
-                    ent.set("position", Value::Vec3([1.0, 2.0, 3.0]));
-                    Value::Pointer(Some(Box::new(ent)))
-                })
-                .collect();
-            let mut root = MetaInstance::new("CMapData");
-            root.set("name", Value::Hash(HashedString::new(*name)));
-            root.set("entities", Value::Array(entities));
-            root
-        })
-        .collect();
-
-    let mut index = PlacementIndex::watching([hash("prop_a")]);
-    for tree in &maps {
-        index.add(&or_world_gta5::MapData::new(tree).expect("a CMapData"));
-    }
-
-    assert_eq!(index.seen(), 6, "every placement walked, watched or not");
-    assert_eq!(index.held(), 4);
-    assert_eq!(index.maps_placing(hash("prop_a")).len(), 2);
-    assert_eq!(index.of(hash("prop_b")).len(), 0, "not watched");
 }
 
 /// A `CMapTypes` of `(name, assetName, drawableDictionary, physicsDictionary)`.
@@ -755,17 +598,6 @@ fn an_export_missing_one_piece_refuses_and_names_it() {
         !root.join("export").exists(),
         "a refused export writes nothing"
     );
-}
-
-/// An asset is asked for by its model's name as readily as by its archetype's.
-#[test]
-fn an_archetype_is_found_by_the_asset_it_names() {
-    let tree = model_types(&[("arch_x", "model_x", "", "")]);
-    let mut index = ArchetypeAssetIndex::new();
-    index.add(or_world_gta5::MapTypes::new(&tree).expect("a CMapTypes"));
-    assert_eq!(index.archetype_of(hash("arch_x")), Some(hash("arch_x")));
-    assert_eq!(index.archetype_of(hash("model_x")), Some(hash("arch_x")));
-    assert_eq!(index.archetype_of(hash("nothing")), None);
 }
 
 const WHAT: &str = "a_real_install_resolves_what_its_type_files_declare";

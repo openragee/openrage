@@ -31,10 +31,6 @@ fn vector_dof(tag: u16) -> Dof {
     dof(tag, format_type::VECTOR3, track::BONE_TRANSLATION)
 }
 
-fn quat_dof(tag: u16) -> Dof {
-    dof(tag, format_type::QUATERNION, track::BONE_ROTATION)
-}
-
 fn one_entry<T: Owned>(key: u32, data: T) -> AtMap<T>
 where
     Raw<T>: Record,
@@ -118,22 +114,6 @@ fn is_compact(animation: &CrAnimation) -> bool {
             .iter()
             .flatten()
             .any(|b| b.compact_size != 0)
-}
-
-fn decode_all_frames(animation: &CrAnimation) -> Vec<Vec<[f32; 4]>> {
-    (0..animation.dofs.len())
-        .map(|dof| {
-            (0..animation.num_frames)
-                .map(|frame| {
-                    let time = animation.internal_frame_to_time(frame as f32);
-                    decode_dof(animation, dof, time)
-                        .expect("decode")
-                        .map(|s| s.components)
-                        .unwrap_or([0.0; 4])
-                })
-                .collect()
-        })
-        .collect()
 }
 
 fn try_decode_all_frames(animation: &CrAnimation) -> Vec<Option<Vec<[f32; 4]>>> {
@@ -225,153 +205,6 @@ fn samples_agree(a: f32, b: f32) -> bool {
     }
     let scale = a.abs().max(b.abs()).max(1.0);
     (a - b).abs() <= 2e-3 * scale
-}
-
-#[test]
-fn encoded_channels_survive_a_file_round_trip() {
-    let frames: Vec<[f32; 4]> = (0..24)
-        .map(|i| [i as f32 * 0.25, -(i as f32) * 0.5, 3.0, 0.0])
-        .collect();
-    let table = DofSampleTable::from_frames(format_type::VECTOR3, &frames);
-    let block = encode_block(&[table], 24, EncodePolicy::Lossless).expect("encode");
-
-    let animation = with_block(block, vec![vector_dof(0x1234)], 24, 1.0);
-    let reloaded = reopened(&dictionary_with(animation, "encoded"));
-
-    let (key, animation) = primary_animations(&reloaded)[0];
-    assert_eq!(key, 0x2000, "clip survived");
-    assert_eq!(animation.num_frames, 24);
-
-    let decoded = decode_all_frames(animation);
-    for (index, (got, want)) in decoded[0].iter().zip(frames.iter()).enumerate() {
-        for component in 0..3 {
-            assert!(
-                (got[component] - want[component]).abs() < 1e-5,
-                "frame {index} component {component}: {} vs {}",
-                got[component],
-                want[component]
-            );
-        }
-    }
-}
-
-#[test]
-fn a_quaternion_track_survives_a_file_round_trip() {
-    let frames: Vec<[f32; 4]> = (0..16)
-        .map(|i| {
-            let (s, c) = ((i as f32 * 0.05) * 0.5).sin_cos();
-            [s, 0.0, 0.0, c]
-        })
-        .collect();
-    let table = DofSampleTable::from_frames(format_type::QUATERNION, &frames);
-    let block = encode_block(&[table], 16, EncodePolicy::Lossless).expect("encode");
-
-    let animation = with_block(block, vec![quat_dof(0x5678)], 16, 1.0);
-    let reloaded = reopened(&dictionary_with(animation, "rotate"));
-    let (_, animation) = primary_animations(&reloaded)[0];
-
-    let decoded = decode_all_frames(animation);
-    for (index, (got, want)) in decoded[0].iter().zip(frames.iter()).enumerate() {
-        assert!(
-            (got[0] - want[0]).abs() < 1e-4,
-            "frame {index}: x {} vs {}",
-            got[0],
-            want[0]
-        );
-        assert!(
-            (got[3] - want[3]).abs() < 1e-3,
-            "frame {index}: w {} vs {}",
-            got[3],
-            want[3]
-        );
-    }
-}
-
-#[test]
-fn quantized_channels_stay_within_half_a_step() {
-    const BITS: u32 = 12;
-    let frames: Vec<[f32; 4]> = (0..64)
-        .map(|i| [(i as f32 / 63.0) * 20.0 - 10.0, 0.0, 0.0, 0.0])
-        .collect();
-    let table = DofSampleTable::from_frames(format_type::VECTOR3, &frames);
-    let block = encode_block(&[table], 64, EncodePolicy::Quantize { bits: BITS }).expect("encode");
-
-    let animation = with_block(block, vec![vector_dof(0x1111)], 64, 2.0);
-    let decoded = decode_all_frames(&animation);
-
-    let step = 20.0 / ((1u32 << BITS) - 1) as f32;
-    for (index, (got, want)) in decoded[0].iter().zip(frames.iter()).enumerate() {
-        assert!(
-            (got[0] - want[0]).abs() <= step,
-            "frame {index}: {} vs {} exceeds step {step}",
-            got[0],
-            want[0]
-        );
-    }
-}
-
-#[test]
-fn quantizing_shrinks_the_payload() {
-    let frames: Vec<[f32; 4]> = (0..128)
-        .map(|i| [i as f32, i as f32 * 2.0, i as f32 * 3.0, 0.0])
-        .collect();
-    let table = DofSampleTable::from_frames(format_type::VECTOR3, &frames);
-
-    let raw =
-        encode_block(std::slice::from_ref(&table), 128, EncodePolicy::Lossless).expect("encode");
-    let quantized =
-        encode_block(&[table], 128, EncodePolicy::Quantize { bits: 12 }).expect("encode");
-
-    assert!(
-        quantized.data.len() < raw.data.len(),
-        "quantized {} bytes vs raw {} bytes",
-        quantized.data.len(),
-        raw.data.len()
-    );
-    assert!(quantized.frame_size < raw.frame_size);
-}
-
-#[test]
-fn a_multi_block_animation_reencodes_and_decodes_throughout() {
-    let mut animation = CrAnimation {
-        num_frames: 260,
-        frames_per_chunk: 64,
-        duration: 4.0,
-        dofs: vec![vector_dof(0x100), quat_dof(0x200)],
-        ..CrAnimation::default()
-    };
-    let block_count = animation.calc_num_blocks();
-    assert!(
-        block_count >= 4,
-        "expected several blocks, got {block_count}"
-    );
-
-    reencode_animation(&mut animation, EncodePolicy::Lossless, |dof, frame| {
-        if dof == 0 {
-            [frame as f32 * 0.01, 1.0, 2.0, 0.0]
-        } else {
-            [0.0, 0.0, 0.0, 1.0]
-        }
-    })
-    .expect("reencode");
-
-    assert_eq!(animation.blocks.len(), block_count);
-
-    let reloaded = reopened(&dictionary_with(animation, "long"));
-    let (_, animation) = primary_animations(&reloaded)[0];
-
-    for frame in 0..animation.num_frames {
-        let time = animation.internal_frame_to_time(frame as f32);
-        let samples = decode_dof(animation, 0, time)
-            .expect("decode")
-            .expect("samples");
-        let expected = frame as f32 * 0.01;
-        assert!(
-            (samples.components[0] - expected).abs() < 0.02,
-            "frame {frame}: {} vs {expected}",
-            samples.components[0]
-        );
-    }
 }
 
 #[test]

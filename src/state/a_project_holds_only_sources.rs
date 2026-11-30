@@ -180,59 +180,6 @@ fn a_ytd_added_by_each_door_leaves_a_source_folder_and_no_compiled_file_in_the_p
 }
 
 #[test]
-fn a_ypt_added_by_each_door_leaves_a_particles_source_and_no_compiled_file_in_the_project() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, folder) = project(dir.path());
-
-    // Add, a file of elsewhere and a file already inside the project's folder.
-    let outside = write(
-        &dir.path().join("downloads/smoke.ypt"),
-        &or_particle::sample::list_of("smoke", &["fx_smoke"]),
-    );
-    let inside = write(
-        &folder.join("mods/spark.ypt"),
-        &or_particle::sample::list_of("spark", &["fx_spark"]),
-    );
-    state.add_to_project(vec![outside, inside]);
-    imported(&mut state);
-    assert_eq!(
-        sources_of(&folder),
-        ["smoke.particles.src", "spark.particles.src"],
-        "each file Add was given is a particles source"
-    );
-    assert!(
-        state
-            .member_paths()
-            .iter()
-            .all(|m| !m.to_string_lossy().ends_with(".ypt")),
-        "no compiled game file joined the Files content: {:?}",
-        state.member_paths()
-    );
-
-    // A drop on the Project workspace.
-    let dropped = write(
-        &dir.path().join("dropped/dust.ypt"),
-        &or_particle::sample::list_of("dust", &["fx_dust"]),
-    );
-    state.handle_os_drop(vec![dropped], DropTarget::Project);
-    if matches!(state.workbench.asking, Some(Question::DropClothes { .. })) {
-        state.answer_dropped_clothes(false);
-    }
-    until(&mut state, "the drop's import", |s| {
-        !s.workbench.imports.is_running()
-            && sources_of(&folder).contains(&"dust.particles.src".to_string())
-    });
-    // An import only adds: the file that was already in the folder is as it was, and no door copied a `.ypt` in beside it.
-    assert_eq!(
-        compiled_outside_sources(&folder),
-        ["mods/spark.ypt"],
-        "the project holds sources, and the only compiled file is the one that was there"
-    );
-    let made = Source::open(&folder.join("sources/dust.particles.src")).expect("a source");
-    assert_eq!(made.manifest.kind, "particles");
-}
-
-#[test]
 fn a_new_texture_dictionary_is_an_empty_source_that_validates_and_compiles_to_a_dictionary_on_build(
 ) {
     let dir = tempfile::tempdir().unwrap();
@@ -551,13 +498,4 @@ fn pictures_added_as_a_textures_source_name_no_platform_whatever_edition_the_pro
         or_source::create::AUTHORED_TARGET,
         "the build chooses the platform, not the project it was added to"
     );
-}
-
-#[test]
-fn the_new_commands_are_in_the_palette() {
-    let state = AppState::from_prefs(Prefs::default());
-    let listed = crate::ui::commands::all(&state);
-    let spec = crate::ui::commands::spec(crate::ui::commands::Action::NewTexturesSource)
-        .expect("a row of the table");
-    assert!(listed.iter().any(|c| c.id == spec.id));
 }

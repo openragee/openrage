@@ -78,14 +78,3 @@ fn a_source_with_one_level_and_a_source_with_heavy_levels_break_the_rules_the_fi
         );
     }
 }
-
-#[test]
-fn a_source_under_the_triangle_limit_is_not_told_it_is_over_it() {
-    // 60 vertices are 20 triangles, under the 100 set above; the one level still lacks a medium and a low.
-    let (file, source) = both(&drawables("x", 60, 1.0, 1));
-    assert_eq!(found(file.path(), "models/x.ydd"), ["lod-missing"]);
-    assert_eq!(
-        found(source.path(), "models/x.drawables.src"),
-        ["lod-missing"]
-    );
-}

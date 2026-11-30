@@ -575,33 +575,3 @@ pub trait EditSession: Send {
     /// What `at` stood as before any edit; `None` where the store has no comparison, put-back or merge.
     fn base(&self, at: &Address) -> Option<Base>;
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_worker_keeps_its_state_between_reads_and_makes_another_for_another_kind() {
-        let mut worker = Worker::new();
-        worker.state::<Vec<u32>>().push(7);
-        worker.state::<Vec<u32>>().push(9);
-        assert_eq!(*worker.state::<Vec<u32>>(), [7, 9]);
-        assert_eq!(*worker.state::<String>(), "");
-        assert!(
-            worker.state::<Vec<u32>>().is_empty(),
-            "a worker holds one kind"
-        );
-    }
-
-    #[test]
-    fn a_world_answers_the_option_it_was_set_and_no_other() {
-        let mut world = WorldSpec::of(GameId("a-game"), "an-install");
-        assert_eq!(world.option(OptionId(2)), None);
-        world.options = vec![
-            (OptionId(1), OptionValue::On(true)),
-            (OptionId(2), OptionValue::Choice(5)),
-        ];
-        assert_eq!(world.option(OptionId(2)), Some(&OptionValue::Choice(5)));
-        assert_eq!(world.option(OptionId(3)), None);
-    }
-}

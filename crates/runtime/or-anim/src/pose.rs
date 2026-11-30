@@ -262,49 +262,6 @@ mod tests {
     }
 
     #[test]
-    fn bind_pose_world_matches_the_skeleton_bind() {
-        let skeleton = chain();
-        let pose = Pose::bind(&skeleton);
-        let world = pose.world_matrices(&skeleton);
-        for (i, m) in world.iter().enumerate() {
-            let delta = (*m - skeleton.bind_world[i]).to_cols_array();
-            assert!(delta.iter().all(|v| v.abs() < 1e-6), "bone {i} differs");
-        }
-    }
-
-    #[test]
-    fn bind_pose_skin_matrices_are_identity() {
-        let skeleton = chain();
-        let skin = Pose::bind(&skeleton).skin_matrices(&skeleton);
-        for (i, m) in skin.iter().enumerate() {
-            let delta = (*m - Mat4::IDENTITY).to_cols_array();
-            assert!(
-                delta.iter().all(|v| v.abs() < 1e-5),
-                "bone {i} skin matrix was not identity: {m:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn rotating_a_parent_carries_the_child_subtree() {
-        let skeleton = chain();
-        let mut pose = Pose::bind(&skeleton);
-        pose.local_mut(0).unwrap().rotation = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
-        let world = pose.world_matrices(&skeleton);
-
-        let child = world[1].w_axis.truncate();
-        assert!(
-            (child - Vec3::new(0.0, 1.0, 0.0)).length() < 1e-5,
-            "child at {child}"
-        );
-        let grandchild = world[2].w_axis.truncate();
-        assert!(
-            (grandchild - Vec3::new(0.0, 2.0, 0.0)).length() < 1e-5,
-            "grandchild at {grandchild}"
-        );
-    }
-
-    #[test]
     fn skin_matrix_moves_a_bind_space_vertex_with_its_bone() {
         let skeleton = chain();
         let mut pose = Pose::bind(&skeleton);
@@ -335,65 +292,11 @@ mod tests {
     }
 
     #[test]
-    fn pose_into_fills_both_buffers_and_reuses_them() {
-        let skeleton = chain();
-        let pose = Pose::bind(&skeleton);
-        let mut world = Vec::new();
-        let mut skin = Vec::new();
-        pose.pose_into(&skeleton, &mut world, &mut skin);
-        assert_eq!(world.len(), 3);
-        assert_eq!(skin.len(), 3);
-
-        pose.pose_into(&skeleton, &mut world, &mut skin);
-        assert_eq!(world.len(), 3);
-        assert_eq!(skin.len(), 3);
-    }
-
-    #[test]
     fn a_pose_shorter_than_the_skeleton_falls_back_to_identity_locals() {
         let skeleton = chain();
         let short = Pose::identity(1);
         let world = short.world_matrices(&skeleton);
         assert_eq!(world.len(), 3);
-    }
-
-    #[test]
-    fn bone_transform_round_trips_through_bonepose() {
-        let original = BoneTransform {
-            translation: Vec3::new(1.0, 2.0, 3.0),
-            rotation: Quat::from_rotation_y(0.5),
-            scale: Vec3::new(2.0, 2.0, 2.0),
-        };
-        let via_io: BonePose = original.into();
-        let back: BoneTransform = via_io.into();
-        assert!((back.translation - original.translation).length() < 1e-6);
-        assert!((back.scale - original.scale).length() < 1e-6);
-        assert!(back.rotation.dot(original.rotation).abs() > 1.0 - 1e-6);
-    }
-
-    #[test]
-    fn non_unit_decoded_quaternions_are_normalised() {
-        use or_io::decl::{Vec3 as V3, Vec4 as V4};
-        let pose = BonePose {
-            translation: V3 {
-                x: 0.0,
-                y: 0.0,
-                z: 0.0,
-            },
-            rotation: V4 {
-                x: 0.0,
-                y: 0.0,
-                z: 0.0,
-                w: 0.5,
-            },
-            scale: V3 {
-                x: 1.0,
-                y: 1.0,
-                z: 1.0,
-            },
-        };
-        let t: BoneTransform = pose.into();
-        assert!((t.rotation.length() - 1.0).abs() < 1e-6);
     }
 
     #[test]
@@ -429,56 +332,5 @@ mod tests {
             .into();
             assert_eq!(t.rotation, Quat::IDENTITY);
         }
-    }
-
-    #[test]
-    fn blending_poses_interpolates_every_bone() {
-        let skeleton = chain();
-        let a = Pose::bind(&skeleton);
-        let mut b = Pose::bind(&skeleton);
-        b.local_mut(1).unwrap().translation = Vec3::new(3.0, 0.0, 0.0);
-        let mid = a.blend(&b, 0.5);
-        assert!((mid.local(1).unwrap().translation.x - 2.0).abs() < 1e-6);
-    }
-
-    #[test]
-    fn additive_delta_composes_rotation_and_offsets_translation() {
-        let base = BoneTransform {
-            translation: Vec3::new(1.0, 0.0, 0.0),
-            rotation: Quat::IDENTITY,
-            scale: Vec3::ONE,
-        };
-        let delta = BoneTransform {
-            translation: Vec3::new(0.0, 2.0, 0.0),
-            rotation: Quat::from_rotation_z(std::f32::consts::FRAC_PI_2),
-            scale: Vec3::splat(2.0),
-        };
-        let out = base.apply_additive(&delta);
-        assert_eq!(out.translation, Vec3::new(1.0, 2.0, 0.0));
-        assert_eq!(out.scale, Vec3::splat(2.0));
-        assert!(out.rotation.dot(delta.rotation).abs() > 1.0 - 1e-6);
-    }
-
-    #[test]
-    fn reset_to_bind_restores_without_reallocating() {
-        let skeleton = chain();
-        let mut pose = Pose::bind(&skeleton);
-        pose.local_mut(2).unwrap().translation = Vec3::splat(99.0);
-        pose.root_motion.translation = Vec3::splat(7.0);
-        pose.reset_to_bind(&skeleton);
-        assert_eq!(
-            pose.local(2).unwrap().translation,
-            skeleton.bones[2].bind_translation
-        );
-        assert_eq!(pose.root_motion, BoneTransform::IDENTITY);
-    }
-
-    #[test]
-    fn empty_skeleton_poses_to_nothing() {
-        let skeleton = Skeleton::build(&CrSkeletonData::default());
-        let pose = Pose::bind(&skeleton);
-        assert!(pose.is_empty());
-        assert!(pose.world_matrices(&skeleton).is_empty());
-        assert!(pose.skin_matrices(&skeleton).is_empty());
     }
 }

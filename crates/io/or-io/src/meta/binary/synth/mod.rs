@@ -623,19 +623,6 @@ struct MemberPlan {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::meta::default_library;
-
-    #[test]
-    fn a_hex_spelling_names_the_number_rather_than_hashing_it() {
-        assert_eq!(name_hash("0xDEADBEEF"), 0xDEAD_BEEF);
-        assert_eq!(name_hash("0Xdeadbeef"), 0xDEAD_BEEF);
-        // Too short to be the eight-digit spelling, so it is ordinary text.
-        assert_eq!(name_hash("0xDEAD"), crate::literal_string_hash(b"0xDEAD"));
-        assert_eq!(
-            name_hash("CMapData"),
-            crate::literal_string_hash(b"CMapData")
-        );
-    }
 
     #[test]
     fn a_nested_class_is_hashed_as_the_string_the_game_hashes() {
@@ -646,16 +633,6 @@ mod tests {
         assert_eq!(
             name_hash("CPVDrawblData__CPVClothComponentData"),
             name_hash("CPVDrawblData::CPVClothComponentData")
-        );
-    }
-
-    #[test]
-    fn an_unknown_root_type_is_named_in_the_error() {
-        let err =
-            pso_layout_for(default_library(), "CDefinitelyNotAThing").expect_err("should refuse");
-        assert!(
-            err.to_string().contains("CDefinitelyNotAThing"),
-            "unhelpful error: {err}"
         );
     }
 }

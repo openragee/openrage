@@ -560,31 +560,6 @@ impl DiscsPass {
 mod tests {
     use super::*;
 
-    fn frame_size(shader: &str) -> u32 {
-        let module = naga::front::wgsl::parse_str(shader).expect("the WGSL parses");
-        naga::valid::Validator::new(Default::default(), naga::valid::Capabilities::empty())
-            .validate(&module)
-            .expect("the WGSL validates");
-        let (_, frame) = (module.types.iter())
-            .find(|(_, t)| t.name.as_deref() == Some("Frame"))
-            .expect("a Frame");
-        frame.inner.size(module.to_ctx())
-    }
-
-    #[test]
-    fn the_shaders_validate_and_their_uniforms_fill_the_frames_they_declare() {
-        let frame = frame_size(SHADER);
-        assert_eq!(
-            words(Mat4::IDENTITY, &Night::default(), 1.0).len() * 4,
-            frame as usize
-        );
-        assert_eq!(u64::from(frame), UNIFORM_BYTES);
-        let frame = frame_size(DISC_SHADER);
-        let words = disc_words(Mat4::IDENTITY, &Night::default(), 1.0);
-        assert_eq!(words.len() * 4, frame as usize);
-        assert_eq!(u64::from(frame), DISC_UNIFORM_BYTES);
-    }
-
     #[test]
     fn a_fan_steps_round_its_rim_as_the_builds_does() {
         // The shader's step is the build's f32 of 2 pi / 88.

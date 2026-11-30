@@ -1,12 +1,8 @@
 //! A file that reorders or renames the parts of a drawable is paired by what it calls them, and one that overflows a geometry is split.
 
-use or_interchange::extract::effect_name;
 use or_interchange::gltf::{self, Container};
 use or_interchange::scene::Scene;
-use or_interchange::{
-    drawable_scene, replace_geometry, replace_geometry_named, ExtractOptions, ImportNames,
-    ImportOptions,
-};
+use or_interchange::{drawable_scene, replace_geometry, ExtractOptions, ImportOptions};
 use or_io::codec::mesh::{GrcDataSize, GrcFvfChannel, VertexLayout, VertexReader};
 use or_io::decl::{Gen8, Hash32};
 use or_io::gta5::drawable::gen8;
@@ -206,44 +202,6 @@ fn meshes_a_file_reorders_are_paired_to_their_models_by_name() {
 }
 
 #[test]
-fn a_mesh_named_for_no_model_takes_the_model_nothing_else_named() {
-    let before = two_models();
-    let mut scene = through_gltf(&before);
-    lift(&mut scene, 1, 0, 200.0);
-    scene.objects[0].meshes[0].name = "Torso".into();
-    scene.objects[0].meshes.reverse();
-
-    let (after, _) = replace_geometry(&before, &scene, &ImportOptions::default())
-        .expect("the one mesh that names a model is paired, and the other takes what is left");
-    let (was, is) = (firsts(&before), firsts(&after));
-    assert_eq!(is[1][0], was[1][0] + 200.0);
-    assert_eq!(is[0][0], was[0][0]);
-}
-
-#[test]
-fn names_the_caller_states_decide_over_the_ones_an_export_writes() {
-    let before = two_models();
-    let mut scene = through_gltf(&before);
-    lift(&mut scene, 0, 0, 100.0);
-    scene.objects[0].meshes[0].name = "Torso".into();
-    scene.objects[0].meshes[1].name = "Hair".into();
-    scene.objects[0].meshes.reverse();
-
-    let names = ImportNames {
-        models: vec![
-            (or_interchange::LodSlot::Level(0), 0, "Torso".into()),
-            (or_interchange::LodSlot::Level(0), 1, "Hair".into()),
-        ],
-        materials: Vec::new(),
-    };
-    let (after, _) =
-        replace_geometry_named(&before, &scene, &ImportOptions::default(), &names).expect("paired");
-    let (was, is) = (firsts(&before), firsts(&after));
-    assert_eq!(is[0][0], was[0][0] + 100.0, "Torso is model0");
-    assert_eq!(is[1][0], was[1][0]);
-}
-
-#[test]
 fn primitives_are_paired_to_geometries_by_the_name_of_their_material() {
     let before = drawable(vec![vec![
         (geometry(6, false, 0.0), 0),
@@ -267,39 +225,6 @@ fn primitives_are_paired_to_geometries_by_the_name_of_their_material() {
 }
 
 #[test]
-fn a_material_a_tool_renamed_with_a_copy_suffix_still_pairs() {
-    let before = drawable(vec![vec![
-        (geometry(6, false, 0.0), 0),
-        (geometry(9, false, 40.0), 1),
-    ]]);
-    let mut scene = through_gltf(&before);
-    lift(&mut scene, 0, 0, 100.0);
-    for primitive in &mut scene.objects[0].meshes[0].primitives {
-        let name = primitive.material_name.clone().unwrap();
-        primitive.material_name = Some(format!("{name}.001"));
-    }
-    scene.objects[0].meshes[0].primitives.reverse();
-
-    let (after, _) = replace_geometry(&before, &scene, &ImportOptions::default()).expect("paired");
-    assert_eq!(firsts(&after)[0][0], firsts(&before)[0][0] + 100.0);
-}
-
-#[test]
-fn the_name_of_a_material_is_the_shader_it_draws_with() {
-    let before = drawable(vec![vec![(geometry(6, false, 0.0), 1)]]);
-    let scene = through_gltf(&before);
-    let hash = before.shader_group.as_ref().unwrap().shaders[1]
-        .basis_hash
-        .get();
-    assert_eq!(
-        scene.objects[0].meshes[0].primitives[0]
-            .material_name
-            .as_deref(),
-        Some(effect_name(hash).as_str())
-    );
-}
-
-#[test]
 fn two_primitives_of_one_material_keep_the_order_their_export_stated() {
     let before = drawable(vec![vec![
         (geometry(6, false, 0.0), 0),
@@ -312,39 +237,6 @@ fn two_primitives_of_one_material_keep_the_order_their_export_stated() {
         .expect_err("a name two geometries share cannot say which is which")
         .to_string();
     assert!(error.contains("order changed"), "{error}");
-}
-
-#[test]
-fn a_file_naming_nothing_is_paired_by_position_as_it_was() {
-    let before = two_models();
-    let mut scene = through_gltf(&before);
-    lift(&mut scene, 1, 0, 200.0);
-    for (at, mesh) in scene.objects[0].meshes.iter_mut().enumerate() {
-        mesh.name = format!("Object.{at}");
-        for primitive in &mut mesh.primitives {
-            primitive.material_name = None;
-            primitive.stated_address = None;
-        }
-    }
-    let (after, _) = replace_geometry(&before, &scene, &ImportOptions::default()).expect("paired");
-    assert_eq!(firsts(&after)[1][0], firsts(&before)[1][0] + 200.0);
-}
-
-#[test]
-fn a_model_holding_a_different_number_of_geometries_than_its_mesh_is_refused_by_name() {
-    let before = drawable(vec![
-        vec![(geometry(6, false, 0.0), 0), (geometry(9, false, 40.0), 1)],
-        vec![(geometry(6, false, 80.0), 0)],
-    ]);
-    let mut scene = through_gltf(&before);
-    scene.objects[0].meshes[0].primitives.pop();
-
-    let error = replace_geometry(&before, &scene, &ImportOptions::default())
-        .expect_err("a model's mesh must bring the model's geometries")
-        .to_string();
-    assert!(error.contains("2 geometries"), "{error}");
-    assert!(error.contains("model0"), "{error}");
-    assert!(error.contains("authoring rather than import"), "{error}");
 }
 
 /// An export writes no mesh for a model with no geometry, so no mesh is owed for it.

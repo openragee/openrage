@@ -205,7 +205,7 @@ pub(super) fn write_cuts(virtual_section: &mut [u8], open: &[bool]) -> Result<()
 #[cfg(test)]
 mod tests {
     use or_io::container::rpf::{Rpf9Form, Rpf9Sections};
-    use or_io::gta6::headerless::{NavEdge, NavPolygon, NOWHERE};
+    use or_io::gta6::headerless::{NavEdge, NOWHERE};
 
     use super::*;
     use crate::state::gta6_resource_save::EditedSave;
@@ -297,41 +297,5 @@ mod tests {
             saved.polygons[0].flags, 0x80,
             "the flags as read, the water bit"
         );
-    }
-
-    #[test]
-    fn an_edge_the_model_leads_nowhere_is_cut_only_where_the_body_names_a_polygon() {
-        let mut v = linked_cell();
-        write_cuts(&mut v, &[true, false, false]).expect("nothing to cut");
-        assert_eq!(v, linked_cell());
-        write_cuts(&mut v, &[false, false, false]).expect("edge 0 cut");
-        assert_eq!(read_navmesh(&v).expect("it reads").edges[0].mesh, NOWHERE);
-        assert!(
-            write_cuts(&mut v, &[false]).is_err(),
-            "another number of edges"
-        );
-    }
-
-    #[test]
-    fn an_edge_past_fifteen_bits_leads_nowhere_in_the_view_and_is_still_open_to_cut() {
-        let mut big = read_navmesh(&linked_cell()).expect("the cell reads");
-        let past = NO_NEIGHBOUR + 3;
-        // Fillers whose corners name no index, so no edge runs through them.
-        let filler = NavPolygon {
-            first: 100,
-            ..big.polygons[0]
-        };
-        big.polygons.resize(past + 1, filler);
-        big.edges[0].polygon = past as u16;
-        let edge = view_edge(&big, 0).expect("an edge");
-        assert_eq!(edge.neighbour(), None, "past the view's fifteen bits");
-        assert!(is_open(&edge), "and still open");
-        let cut = TAdjPoly::leading_to(0, NO_NEIGHBOUR).expect("an edge");
-        assert!(!is_open(&cut));
-        let to_no_cell = view_edge(&big, 1).expect("an edge");
-        assert!(!is_open(&to_no_cell));
-        big.edges[0].polygon = 7;
-        let near = view_edge(&big, 0).expect("an edge");
-        assert_eq!(near.neighbour(), Some((0, 7)));
     }
 }

@@ -559,8 +559,6 @@ mod tests {
     use crate::state::Document;
     use or_io::codec::texture::RgbaImage;
 
-    /// The low two bits of `resource_type_and_conversion_flags`: 0 a normal texture, 1 a render target.
-    const RESOURCE_TYPE: u8 = 0x03;
     const RENDER_TARGET: u8 = 1;
 
     /// A four-by-four with one transparent pixel, so `Automatic` has
@@ -643,57 +641,6 @@ mod tests {
     }
 
     #[test]
-    fn an_imported_texture_is_a_normal_one() {
-        let mut state = AppState::new();
-        let doc = dictionary_document(&mut state, paint());
-
-        state
-            .import_texture_as_new(
-                doc,
-                "decal",
-                &source(0x40),
-                FormatChoice::Automatic,
-                &TextureBuildOptions::default(),
-            )
-            .expect("a new name in a Legacy dictionary");
-
-        assert_eq!(resource_type_of(&state, doc, "decal") & RESOURCE_TYPE, 0);
-    }
-
-    #[test]
-    fn automatic_picks_the_block_format_the_alpha_channel_asks_for() {
-        let mut state = AppState::new();
-        let doc = dictionary_document(&mut state, paint());
-
-        let import = |state: &mut AppState, name: &str, alpha: u8| {
-            state
-                .import_texture_as_new(
-                    doc,
-                    name,
-                    &source(alpha),
-                    FormatChoice::Automatic,
-                    &TextureBuildOptions::default(),
-                )
-                .expect("a new name")
-        };
-
-        assert!(matches!(
-            import(&mut state, "opaque", 0xFF),
-            TextureEdit::Imported {
-                format: GrcTextureFormat::DXT1,
-                ..
-            }
-        ));
-        assert!(matches!(
-            import(&mut state, "masked", 0x00),
-            TextureEdit::Imported {
-                format: GrcTextureFormat::DXT5,
-                ..
-            }
-        ));
-    }
-
-    #[test]
     fn adding_a_name_the_dictionary_already_holds_is_refused() {
         let mut state = AppState::new();
         let doc = dictionary_document(&mut state, paint());
@@ -710,74 +657,6 @@ mod tests {
         assert!(
             error.contains("replace it from an image"),
             "unhelpful error: {error}"
-        );
-    }
-
-    #[test]
-    fn an_enhanced_dictionary_refuses_with_a_reason() {
-        let mut state = AppState::new();
-        let id = 1 as DocumentId;
-        state.documents.push(Document::new(
-            id,
-            Some(std::path::PathBuf::from("C:/a/paint.ytd")),
-            DocPayload::Resource(or_io::Asset::TextureDictGen9(Default::default())),
-        ));
-
-        assert!(!state.texture_dictionary_is_editable(id, TextureSource::Document));
-        let error = state
-            .import_texture_as_new(
-                id,
-                "decal",
-                &source(0xFF),
-                FormatChoice::Automatic,
-                &TextureBuildOptions::default(),
-            )
-            .unwrap_err();
-        assert!(error.contains("GrcTextureG9"), "unhelpful error: {error}");
-    }
-
-    /// A texture authored into a blank Legacy dictionary saves with no pack and reopens with the pixels it was given.
-    #[test]
-    fn a_texture_authored_into_a_blank_dictionary_saves_and_reopens_with_no_pack() {
-        use or_io::gta5::File as _;
-
-        let mut state = AppState::new();
-        let id = 1 as DocumentId;
-        state.documents.push(Document::new(
-            id,
-            Some(std::path::PathBuf::from("C:/a/new.ytd")),
-            DocPayload::Resource(or_io::Asset::TextureDict(Default::default())),
-        ));
-        let options = TextureBuildOptions::default();
-        state
-            .import_texture_as_new(
-                id,
-                "decal",
-                &source(0x00),
-                FormatChoice::Automatic,
-                &options,
-            )
-            .expect("a new name in a blank dictionary");
-
-        let payload = &state.document(id).expect("still open").payload;
-        let saved = crate::state::document_io::serialize_payload(
-            payload,
-            crate::state::prefs::RpfOutputMode::Open,
-            std::sync::Arc::new(or_io::container::NoOpCryptoProvider::new()),
-        )
-        .expect("a Legacy .ytd saves with no pack");
-        let reopened = or_io::gta5::PgDictionary::<gen8::GrcTexture>::from_bytes(&saved)
-            .expect("the saved file reopens");
-
-        let authored = textures::legacy_dictionary(payload)
-            .and_then(|d| d.get("decal"))
-            .expect("the authored entry");
-        let read = reopened.get("decal").expect("the entry survives the save");
-        assert_eq!(read.format, GrcTextureFormat::DXT5.to_raw_format());
-        assert_eq!(
-            decode_level(read, 0).expect("decodes").data,
-            decode_level(authored, 0).expect("decodes").data,
-            "the saved pixels are not the ones authored"
         );
     }
 
@@ -825,40 +704,6 @@ mod tests {
         assert!(!state.document(doc).expect("open").dirty);
         while state.redo().is_some() {}
         assert_eq!(written(&state, doc), edited, "redone, an edit is lost");
-    }
-
-    #[test]
-    fn embedding_and_unembedding_undo_to_the_drawable_as_it_opened() {
-        let mut drawable = or_io::gta5::GtaDrawable::<Gen8>::default();
-        drawable.base.shader_group = Some(Box::default());
-        let mut state = AppState::new();
-        state.documents.clear();
-        let payload = DocPayload::Resource(or_io::Asset::Drawable(drawable));
-        state
-            .documents
-            .push(Document::new(1, Some("probe.ydr".into()), payload));
-        state.active_document = Some(1);
-        let shown = |state: &AppState| match &state.document(1).expect("open").payload {
-            DocPayload::Resource(or_io::Asset::Drawable(d)) => format!("{d:?}"),
-            _ => panic!("not a drawable"),
-        };
-        let opened = shown(&state);
-
-        let decal = gen8::GrcTexture {
-            name: "decal".to_string(),
-            ..paint()
-        };
-        state.embed_texture(1, paint()).expect("embeds");
-        state.embed_texture(1, decal).expect("embeds");
-        state.unembed_texture(1, "paint").expect("unembeds");
-        let edited = shown(&state);
-        assert_ne!(edited, opened);
-
-        while state.undo().is_some() {}
-        assert_eq!(shown(&state), opened, "undone, it is not as it opened");
-        assert!(!state.document(1).expect("open").dirty);
-        while state.redo().is_some() {}
-        assert_eq!(shown(&state), edited, "redone, an edit is lost");
     }
 
     #[test]

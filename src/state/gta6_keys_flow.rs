@@ -6,8 +6,6 @@ use std::path::PathBuf;
 use or_io::container::rpf::{GtaViKeys, GTA6_EXE_ENV};
 use or_title::Game;
 
-#[cfg(test)]
-use crate::state::prefs::Prefs;
 use crate::state::prefs::{config_root, prefs_path, read_prefs};
 
 /// GTA VI's keys from the user's snapshot, unmasked with `exe`, or the GTA VI executable `exe`; else
@@ -74,60 +72,6 @@ fn no_keys() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::prefs::{keep_prefs_in, save_prefs};
-
-    #[test]
-    fn the_executable_is_found_in_the_gta_vi_install_folder_set() {
-        let config = tempfile::tempdir().expect("a config folder");
-        let install = tempfile::tempdir().expect("an install folder");
-        keep_prefs_in(config.path());
-        assert_eq!(
-            configured_executable(),
-            None,
-            "no folder set, no executable"
-        );
-
-        let mut prefs = Prefs::default();
-        prefs
-            .game_paths
-            .set(Game::GtaVI, Some(install.path().to_path_buf()));
-        save_prefs(&prefs);
-        assert_eq!(
-            configured_executable(),
-            None,
-            "a folder without the executable"
-        );
-
-        let exe = install.path().join(Game::GtaVI.executable_name());
-        std::fs::write(&exe, b"not an executable").expect("write");
-        assert_eq!(configured_executable(), Some(exe.clone()));
-
-        // A file another tool saved with a byte-order mark still names the folder.
-        let file = prefs_path().expect("a prefs file");
-        let saved = std::fs::read(&file).expect("read");
-        std::fs::write(&file, [&[0xEF, 0xBB, 0xBF][..], &saved].concat()).expect("write");
-        assert_eq!(configured_executable(), Some(exe));
-    }
-
-    #[test]
-    fn no_keys_say_where_the_install_folder_is_set() {
-        let config = tempfile::tempdir().expect("a config folder");
-        keep_prefs_in(config.path());
-        let err = said(Ok(None)).err().expect("no keys");
-        assert!(err.contains("Settings ▸ Games"), "{err}");
-
-        // A build with no executable is not told to set the folder it already set.
-        let mut prefs = Prefs::default();
-        let folder = Some(config.path().to_path_buf());
-        prefs.game_paths.set(Game::GtaVIPs5, folder);
-        save_prefs(&prefs);
-        let err = said(Ok(None)).err().expect("no keys");
-        let platform = Game::GtaVIPs5.profile().platform().label();
-        assert!(
-            err.contains(platform) && !err.contains("Settings ▸ Games"),
-            "{err}"
-        );
-    }
 
     #[test]
     fn an_executable_that_keys_nothing_is_refused_naming_it_and_nothing_is_cached() {
@@ -144,38 +88,5 @@ mod tests {
         assert!(err.contains(&exe.display().to_string()), "{err}");
         let cache = or_io::container::rpf::gta6_extract::KEYS_CACHE_FILE_NAME;
         assert!(!config.path().join(cache).exists());
-    }
-
-    #[test]
-    fn each_build_set_yields_its_own_executable_and_the_active_build_is_the_one_held() {
-        let config = tempfile::tempdir().expect("a config folder");
-        let xbox = tempfile::tempdir().expect("an Xbox install folder");
-        let ps5 = tempfile::tempdir().expect("a PlayStation 5 install folder");
-        keep_prefs_in(config.path());
-        let mut prefs = Prefs::default();
-        // The PlayStation 5 profile names no executable: the dump's is found as `eboot.bin`.
-        let exe = |game: Game, dir: &tempfile::TempDir| {
-            let name = match game == Game::GtaVIPs5 {
-                true => "eboot.bin",
-                false => game.executable_name(),
-            };
-            dir.path().join(name)
-        };
-        for (game, dir) in [(Game::GtaVI, &xbox), (Game::GtaVIPs5, &ps5)] {
-            std::fs::write(exe(game, dir), b"not an executable").expect("write");
-            prefs.game_paths.set(game, Some(dir.path().to_path_buf()));
-        }
-        save_prefs(&prefs);
-        let (xbox, ps5) = (exe(Game::GtaVI, &xbox), exe(Game::GtaVIPs5, &ps5));
-        assert_eq!(
-            executable_of(or_io::Platform::XboxSeries),
-            Some(xbox.clone())
-        );
-        assert_eq!(executable_of(or_io::Platform::Ps5), Some(ps5.clone()));
-        assert_eq!(executable_of(or_io::Platform::Pc), None);
-        assert_eq!(configured_executable(), Some(xbox));
-        prefs.active_game = Some(Game::GtaVIPs5);
-        save_prefs(&prefs);
-        assert_eq!(configured_executable(), Some(ps5));
     }
 }

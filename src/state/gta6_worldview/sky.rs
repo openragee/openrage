@@ -648,21 +648,6 @@ fn worked_out(of: &SkyOf) -> Radiance {
     .radiance
 }
 
-/// What a light the game states in its own unit is multiplied by to be the frame's at `hour` in `weather` for a camera `y` metres north: the moment's exposure over pi, and the old stand-in where no GTA VI day is read.
-#[cfg(test)]
-pub fn light_scale(
-    tables: Option<&Arc<DayTables>>,
-    hour: f32,
-    weather: WeatherState,
-    y: f32,
-) -> f32 {
-    scale_of(
-        tables
-            .and_then(|tables| moment(tables, hour, Weathers::steady(weather), y, None))
-            .as_ref(),
-    )
-}
-
 /// What a light the game states in its own unit is multiplied by under `moment`: its exposure over pi, and the old stand-in where no GTA VI day is read.
 pub fn scale_of(moment: Option<&Moment>) -> f32 {
     moment.map_or(NO_DAY_LIGHT_SCALE, |moment| moment.light_scale)

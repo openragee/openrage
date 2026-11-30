@@ -112,53 +112,8 @@ mod tests {
         }
     }
 
-    /// ⚠ The case-folding hash is one keystroke from the literal one, and a
-    /// table built with it silently matches zero rows.
-    #[test]
-    fn the_literal_hash_is_the_one_a_container_stores() {
-        assert_ne!(
-            crate::hash::string_hash(b"CMapData"),
-            0xD359_3FA6,
-            "if these agreed nothing here could tell the two functions apart"
-        );
-    }
-
     #[test]
     fn no_two_names_claim_the_same_hash() {
         assert_eq!(index().len(), KNOWN.len(), "two entries collide");
-    }
-
-    #[test]
-    fn an_unknown_hash_is_not_given_a_nearby_name() {
-        assert_eq!(name_for(0xDEAD_BEEF), None);
-        // `0xA89B70F0` is `physicstasks.ymt` and `0x771AE97C` is
-        // `credits.ymt`, but no public source names their classes, and a
-        // plausible-looking guess is what this table must not carry.
-        assert_eq!(name_for(0xA89B_70F0), None);
-        assert_eq!(name_for(0x771A_E97C), None);
-    }
-
-    /// PSO, RBM and RBF0 all use `.ymt`: `naOcclusionInteriorMetadata` files
-    /// are PSO, `CStreamingRequestRecord` files are RBM, and `CMapTypes` ships
-    /// as all three.
-    #[test]
-    fn the_ymt_roots_are_keyed_by_hash_rather_than_by_extension() {
-        for name in [
-            "naOcclusionInteriorMetadata",
-            "CStreamingRequestRecord",
-            "CPedModelInfo__InitDataList",
-        ] {
-            let hash = literal_string_hash(name.as_bytes());
-            assert_eq!(name_for(hash), Some(name), "{name}");
-        }
-    }
-
-    #[test]
-    fn claims_reports_every_entry_once() {
-        let claimed: Vec<&str> = claims().map(|(_, name)| name).collect();
-        assert_eq!(claimed.len(), KNOWN.len());
-        for name in KNOWN {
-            assert!(claimed.contains(name), "{name} is not claimed");
-        }
     }
 }

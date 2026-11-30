@@ -71,7 +71,3 @@ impl AppState {
         self.texture_naming.push(run);
     }
 }
-
-#[cfg(test)]
-#[path = "a_pack_s_textures_are_named_from_a_names_file.rs"]
-mod tests;

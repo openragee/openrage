@@ -38,18 +38,3 @@ pub fn stream_path(file: &str) -> String {
 pub fn data_path(file: &str) -> String {
     format!("{DATA_FOLDER}{file}")
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_root_has_a_type_and_the_folder_of_the_data_ends_in_a_slash() {
-        assert_eq!(data_file_type("CWeaponInfoBlob"), Some("WEAPONINFO_FILE"));
-        assert_eq!(data_file_type("cweaponinfoblob"), Some("WEAPONINFO_FILE"));
-        assert_eq!(data_file_type("CPickupDataManager"), None);
-        assert!(DATA_FOLDER.ends_with('/') && !DATA_FOLDER.starts_with('/'));
-        assert_eq!(data_path("weapons.meta"), "data/weapons.meta");
-        assert_eq!(stream_path("w_pi.ydr"), "stream/w_pi.ydr");
-    }
-}

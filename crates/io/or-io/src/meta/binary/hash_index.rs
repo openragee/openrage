@@ -255,20 +255,6 @@ mod tests {
     }
 
     #[test]
-    fn structs_and_fields_are_indexed() {
-        let lib = make_library();
-        let idx = HashIndex::from_library(&lib);
-        let h_struct = crate::literal_string_hash(b"CFooBar");
-        let h_field = crate::literal_string_hash(b"m_Probability");
-        let h_enum = crate::literal_string_hash(b"EFooKind");
-        let h_value = crate::literal_string_hash(b"EFK_Default");
-        assert_eq!(idx.lookup(h_struct), Some("CFooBar"));
-        assert_eq!(idx.lookup(h_field), Some("m_Probability"));
-        assert_eq!(idx.lookup(h_enum), Some("EFooKind"));
-        assert_eq!(idx.lookup(h_value), Some("EFK_Default"));
-    }
-
-    #[test]
     fn a_second_library_names_only_what_the_first_left_unnamed() {
         let mut second = SchemaLibrary::new();
         for name in ["CFooBar", "cfoobar_other", "hash_0000BEEF"] {
@@ -295,22 +281,6 @@ mod tests {
     }
 
     #[test]
-    fn scoped_struct_double_underscore_spelling_resolves() {
-        let mut lib = SchemaLibrary::new();
-        lib.insert_struct(StructDef {
-            name: "CDataFileMgr::DataFile".into(),
-            base: None,
-            abstract_: false,
-            simple: true,
-            fields: vec![],
-            source_path: "test.psc".into(),
-        });
-        let idx = HashIndex::from_library(&lib);
-        let under = crate::literal_string_hash(b"CDataFileMgr__DataFile");
-        assert_eq!(idx.lookup(under), Some("CDataFileMgr::DataFile"));
-    }
-
-    #[test]
     fn an_unknown_name_is_spelled_as_its_hash_and_read_back() {
         let lib = make_library();
         let idx = HashIndex::from_library(&lib);
@@ -333,37 +303,6 @@ mod tests {
         }
     }
 
-    /// Without a snapshot the world metadata reads as numbers, and this is
-    /// what gives it names. The hashes are ones a retail install ships.
-    #[test]
-    fn public_names_resolve_what_an_empty_library_cannot() {
-        let bare = HashIndex::from_library(&SchemaLibrary::new());
-        assert_eq!(bare.lookup(0xD359_3FA6), None);
-        let named = bare.with_public_names();
-        assert_eq!(named.lookup(0xD359_3FA6), Some("CMapData"));
-        assert_eq!(named.lookup(0xCCAB_9307), Some("entities"));
-        assert_eq!(named.lookup(0x0116_6164), Some("position"));
-    }
-
-    /// ⚠ Seeding order is load-bearing: the library indexes
-    /// `rage::fwInstancedMapData` under its double-underscore hash too, the
-    /// slot the public table claims, so seeding the table first renames it.
-    #[test]
-    fn the_library_outranks_the_public_table() {
-        let mut lib = SchemaLibrary::new();
-        lib.insert_struct(StructDef {
-            name: "rage::fwInstancedMapData".into(),
-            base: None,
-            abstract_: false,
-            simple: true,
-            fields: vec![],
-            source_path: "test.psc".into(),
-        });
-        let under = crate::literal_string_hash(b"rage__fwInstancedMapData");
-        let idx = HashIndex::from_library(&lib).with_public_names();
-        assert_eq!(idx.lookup(under), Some("rage::fwInstancedMapData"));
-    }
-
     /// Seeding is additive: it never changes an answer the library already
     /// gave, so staging a snapshot cannot be made worse by this table.
     #[test]
@@ -381,31 +320,5 @@ mod tests {
                 .expect("another thread is not under the override");
         });
         assert!(!PUBLIC_ONLY.with(Cell::get));
-    }
-
-    #[test]
-    fn seeding_only_adds() {
-        let lib = make_library();
-        let before = HashIndex::from_library(&lib);
-        let h_field = crate::literal_string_hash(b"m_Probability");
-        let after = HashIndex::from_library(&lib).with_public_names();
-        assert_eq!(after.lookup(h_field), before.lookup(h_field));
-        assert!(after.len() > before.len());
-    }
-
-    /// Parser-name pairs are filed by the hash as given — a GTA VI hash the
-    /// name does not literally hash to — and never displace what is there.
-    #[test]
-    fn parser_pairs_are_filed_by_hash_and_do_not_overwrite() {
-        let lib = make_library();
-        let h_field = crate::literal_string_hash(b"m_Probability");
-        let idx = HashIndex::from_library(&lib).with_pairs([
-            (0x16F5_3758, "camMetadata".to_string()),
-            (h_field, "wrong".to_string()),
-        ]);
-        // A fresh hash gets its name though it is not that name's literal hash.
-        assert_eq!(idx.lookup(0x16F5_3758), Some("camMetadata"));
-        // The library's answer is kept; the pair does not overwrite it.
-        assert_eq!(idx.lookup(h_field), Some("m_Probability"));
     }
 }

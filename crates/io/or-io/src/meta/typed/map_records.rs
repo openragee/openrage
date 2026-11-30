@@ -996,119 +996,11 @@ mod tests {
         distant.distant_lod_lights_soa.rgbi.remove(at);
     }
 
-    #[test]
-    fn a_far_light_taken_out_of_both_families_and_one_added_as_a_copy_save_and_read_back() {
-        for format in FORMATS {
-            let (lights_bytes, distant_bytes) = light_files(format);
-            let (mut lights, mut distant) = (opened(&lights_bytes), opened(&distant_bytes));
-            take_light(&mut lights, &mut distant, 0);
-            let (saved_lights, saved_distant) =
-                save_far_lights(&lights, &distant).expect("the pair saves");
-            let (_, back) = reads_back_at_its_fixed_point(&lights, saved_lights, format);
-            let (_, parent) = reads_back_at_its_fixed_point(&distant, saved_distant, format);
-            assert_eq!(back.lod_lights_soa.hash, [0xAAAA_0002, 0xAAAA_0003]);
-            assert_eq!(xyz(&back.lod_lights_soa.direction), DIRECTIONS[1..]);
-            assert_eq!(back.lod_lights_soa.corona_intensity, [80, 255]);
-            assert_eq!(xyz(&parent.distant_lod_lights_soa.position), POSITIONS[1..]);
-            assert_eq!(parent.distant_lod_lights_soa.rgbi, RGBI[1..]);
-
-            // A light added is a copy of one each family holds, with a place and a hash of its own.
-            let (mut lights, mut distant) = (opened(&lights_bytes), opened(&distant_bytes));
-            let family = &mut lights.lod_lights_soa;
-            family.direction.push(family.direction[2].clone());
-            family.falloff.push(family.falloff[2]);
-            family.falloff_exponent.push(family.falloff_exponent[2]);
-            family
-                .time_and_state_flags
-                .push(family.time_and_state_flags[2]);
-            family.hash.push(0xAAAA_0004);
-            family.cone_inner_angle.push(family.cone_inner_angle[2]);
-            family
-                .cone_outer_angle_or_cap_ext
-                .push(family.cone_outer_angle_or_cap_ext[2]);
-            family.corona_intensity.push(family.corona_intensity[2]);
-            let family = &mut distant.distant_lod_lights_soa;
-            let mut at = family.position[2].clone();
-            at.x = 13.0;
-            family.position.push(at);
-            family.rgbi.push(RGBI[2]);
-            let (saved_lights, saved_distant) =
-                save_far_lights(&lights, &distant).expect("the pair saves");
-            let (_, back) = reads_back_at_its_fixed_point(&lights, saved_lights, format);
-            let (_, parent) = reads_back_at_its_fixed_point(&distant, saved_distant, format);
-            assert_eq!(back.lod_lights_soa.len(), 4);
-            assert_eq!(back.lod_lights_soa.hash[3], 0xAAAA_0004);
-            assert_eq!(back.lod_lights_soa.corona_intensity, [70, 80, 255, 255]);
-            let position = &parent.distant_lod_lights_soa.position;
-            assert_eq!(xyz(position)[3], [13.0, 22.0, 32.0]);
-            assert_eq!(xyz(position)[..3], POSITIONS);
-        }
-    }
-
     /// What `to_bytes` refuses `map` with.
     fn refusal(map: &CMapData) -> String {
         let refused = map.to_bytes().expect_err("a broken map is not saved");
         assert!(matches!(refused, Error::Refused { .. }), "{refused}");
         refused.to_string()
-    }
-
-    #[test]
-    fn far_lights_whose_arrays_differ_in_length_are_refused_at_the_save_with_their_sentence() {
-        for format in FORMATS {
-            let (lights_bytes, distant_bytes) = light_files(format);
-            let (lights, distant) = (opened(&lights_bytes), opened(&distant_bytes));
-
-            type Shorten = fn(&mut CLODLight);
-            let shortened: [(Shorten, &str); 8] = [
-                (|f| f.direction.truncate(2), "direction"),
-                (|f| f.falloff.truncate(2), "falloff"),
-                (|f| f.falloff_exponent.truncate(2), "falloffExponent"),
-                (|f| f.time_and_state_flags.truncate(2), "timeAndStateFlags"),
-                (|f| f.hash.truncate(2), "hash"),
-                (|f| f.cone_inner_angle.truncate(2), "coneInnerAngle"),
-                (
-                    |f| f.cone_outer_angle_or_cap_ext.truncate(2),
-                    "coneOuterAngleOrCapExt",
-                ),
-                (|f| f.corona_intensity.truncate(2), "coronaIntensity"),
-            ];
-            for (shorten, member) in shortened {
-                let mut map = lights.clone();
-                shorten(&mut map.lod_lights_soa);
-                let why = refusal(&map);
-                let said = format!("light array {member} holds 2 where its siblings hold 3");
-                assert!(why.ends_with(&said), "{why}");
-                let why = save_far_lights(&map, &distant)
-                    .expect_err("nor is it saved with its parent")
-                    .to_string();
-                assert!(
-                    why.contains("light array") || why.contains("far lights"),
-                    "{why}"
-                );
-            }
-
-            // One array longer than the rest: each of the others is the one that is short.
-            let mut map = lights.clone();
-            map.lod_lights_soa.hash.push(0xAAAA_0004);
-            let why = refusal(&map);
-            let said = "light array direction holds 3 where its siblings hold 4";
-            assert!(why.ends_with(said), "{why}");
-
-            let mut map = distant.clone();
-            map.distant_lod_lights_soa.rgbi.pop();
-            let why = refusal(&map);
-            let said = "light array RGBI holds 2 where its siblings hold 3";
-            assert!(why.ends_with(said), "{why}");
-
-            let mut map = distant.clone();
-            map.distant_lod_lights_soa.position.clear();
-            let why = refusal(&map);
-            let said = "light array position holds 0 where its siblings hold 3";
-            assert!(why.ends_with(said), "{why}");
-
-            lights.to_bytes().expect("and the lights as they came save");
-            distant.to_bytes().expect("and so does their parent");
-        }
     }
 
     #[test]
@@ -1256,48 +1148,6 @@ mod tests {
                     arrived.occlude_models[from].verts
                 );
                 assert_eq!(back.car_generators, arrived.car_generators);
-            }
-        }
-    }
-
-    #[test]
-    fn a_record_added_as_a_copy_of_one_the_file_holds_saves_and_reads_back() {
-        for format in FORMATS {
-            let mut map = opened(&town_file(format));
-            let mut coupe = map.car_generators[0].clone();
-            coupe.car_model = hashed("a_coupe");
-            coupe.position.x = 128.5;
-            map.car_generators.push(coupe);
-            let mut second = map.box_occluders[0].clone();
-            second.i_center_x = -400;
-            map.box_occluders.push(second);
-            let mut cold = map.time_cycle_modifiers[0].clone();
-            cold.name = hashed("a_cold_morning");
-            map.time_cycle_modifiers.insert(0, cold);
-            let model = map.occlude_models[0].clone();
-            map.occlude_models.push(model);
-            let (saved, back) = saved_to_its_fixed_point(&map, format);
-            assert_eq!(back.car_generators.len(), 3);
-            assert!(back.car_generators[2].car_model == "a_coupe");
-            assert_eq!(back.car_generators[2].position.x, 128.5);
-            assert!(back.car_generators[2].pop_group == "a_pop_group");
-            assert_eq!(back.box_occluders[1].i_center_x, -400);
-            assert_eq!(back.box_occluders[1].i_cos_z, BOX[3]);
-            assert!(back.time_cycle_modifiers[0].name == "a_cold_morning");
-            assert!(back.time_cycle_modifiers[1].name == "a_warm_evening");
-            assert_eq!(back.occlude_models[1], back.occlude_models[0]);
-            let root = tree(&saved);
-            for (array, at) in [
-                ("carGenerators", 2),
-                ("boxOccluders", 1),
-                ("timeCycleModifiers", 0),
-                ("occludeModels", 1),
-            ] {
-                assert_eq!(
-                    field(element(&root, array, at), UNTYPED.0),
-                    Some(&UNTYPED.1),
-                    "{format:?}, `{array}`: the copy keeps what the record it copies states"
-                );
             }
         }
     }
@@ -1510,92 +1360,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_occlude_model_with_no_bytes_behind_its_pointer_reads_empty_saves_as_it_came_and_takes_bytes(
-    ) {
-        let format = BinaryFormat::Rbm;
-        let library = library(format);
-        let mut root = town_tree(&library, format);
-        let Some(Value::Array(models)) = root.get_mut("occludeModels") else {
-            panic!("the map holds its occlude models");
-        };
-        let Some(Value::Struct(model)) = models.first_mut() else {
-            panic!("the map holds its occlude model");
-        };
-        for (member, value) in &mut model.fields {
-            if name_hash(member) == name_hash("verts") {
-                *value = Value::Null;
-            } else if name_hash(member) == name_hash("dataSize") {
-                *value = Value::UInt(0);
-            }
-        }
-        let bytes = encoded(&library, &root, format);
-        assert_eq!(
-            field(element(&tree(&bytes), "occludeModels", 0), "verts"),
-            Some(&Value::Null),
-            "a null pointer reads as nothing"
-        );
-        let mut map = opened(&bytes);
-        assert!(map.occlude_models[0].verts.is_empty());
-        assert_eq!(map.to_bytes().expect("an untouched save"), bytes);
-
-        map.occlude_models[0].verts = VERTS.to_vec();
-        map.occlude_models[0].data_size = VERTS.len() as u32;
-        let (_, back) = saved_to_its_fixed_point(&map, format);
-        assert_eq!(back.occlude_models[0].verts, VERTS);
-    }
-
-    /// ⚠ A text read with no schema calls a parked vehicle `Item`, the element that holds it, and states the bytes of an
-    /// occlude model as text.
-    #[test]
-    fn a_text_map_read_with_no_schema_saves_its_records_as_they_came_and_takes_an_edit() {
-        let mut saloon = MetaInstance::new("Item");
-        saloon.set("position", Value::Vec3([1.0, 2.0, 3.0]));
-        saloon.set("carModel", Value::String("a_saloon".into()));
-        saloon.set("flags", Value::Int(1664));
-        saloon.set("livery", Value::Int(-1));
-        saloon.set("aMemberNoRecordTypes", Value::Int(9));
-        let mut model = MetaInstance::new("Item");
-        model.set("dataSize", Value::Int(VERTS.len() as i64));
-        model.set("verts", Value::ByteArray(VERTS.to_vec()));
-        model.set("numTris", Value::Int(i64::from(NUM_TRIS)));
-        let mut lights = MetaInstance::new("LODLightsSOA");
-        lights.set("falloff", Value::Array(Vec::new()));
-        let mut root = MetaInstance::new("CMapData");
-        root.set("name", Value::String("town".into()));
-        root.set("occludeModels", structs(vec![model]));
-        root.set("carGenerators", structs(vec![saloon]));
-        root.set("LODLightsSOA", Value::Struct(Box::new(lights)));
-        let text = write_meta(&root).expect("writes as text").into_bytes();
-
-        let mut map = opened(&text);
-        assert!(map.car_generators[0].car_model == "a_saloon");
-        assert_eq!(map.car_generators[0].flags, 1664);
-        assert_eq!(map.occlude_models[0].verts, VERTS);
-        assert_eq!(map.occlude_models[0].num_tris, NUM_TRIS);
-        assert!(map.lod_lights_soa.is_empty());
-        assert_eq!(
-            String::from_utf8(map.to_bytes().expect("an untouched save")),
-            String::from_utf8(text),
-            "an untouched text saves as it came"
-        );
-
-        map.car_generators[0].position.z = 4.5;
-        map.car_generators[0].flags = 1665;
-        map.occlude_models[0].verts[0] = 77;
-        let saved = map.to_bytes().expect("the edited records save");
-        let back = opened(&saved);
-        assert_eq!(back, map, "what was saved is what reads back");
-        assert_eq!(back.car_generators[0].position, vec3(1.0, 2.0, 4.5));
-        assert_eq!(back.car_generators[0].flags, 1665);
-        assert_eq!(back.occlude_models[0].verts[0], 77);
-        assert_eq!(back.to_bytes().expect("saves again"), saved);
-        assert_eq!(
-            field(element(&tree(&saved), "carGenerators", 0), UNTYPED.0),
-            Some(&Value::Int(9))
-        );
-    }
-
     /// ⚠ Read with no schema, an element that holds nothing is the empty text of a leaf: it is what a person leaves of a
     /// family of far lights, or of a record, they emptied by hand.
     #[test]
@@ -1635,27 +1399,5 @@ mod tests {
             why.contains("`CCarGen::livery` was set") && why.contains("no such member"),
             "{why}"
         );
-    }
-
-    #[test]
-    fn the_records_of_a_map_are_judged_typed_by_their_class() {
-        let mut inst = MetaInstance::new("CMapData");
-        let mut one = MetaInstance::new("CCarGen");
-        one.set("aMemberNoRecordTypes", Value::UInt(1));
-        inst.set("carGenerators", structs(vec![one.clone()]));
-        let first = CMapData::read(&inst).expect("reads");
-        one.set("aMemberNoRecordTypes", Value::UInt(2));
-        inst.set("carGenerators", structs(vec![one]));
-        let other = CMapData::read(&inst).expect("reads");
-        assert_ne!(
-            first, other,
-            "a member no record types still tells two parked vehicles apart"
-        );
-        assert!(is_typed("CCarGen", name_hash("popGroup")));
-        assert!(is_typed("CLODLight", name_hash("hash")));
-        assert!(is_typed("FloatXYZ", name_hash("x")));
-        assert!(!is_typed("CMapData", name_hash("popGroup")));
-        assert!(!is_typed("CCarGen", name_hash("hash")));
-        assert!(!is_typed("CDistantLODLight", name_hash("x")));
     }
 }

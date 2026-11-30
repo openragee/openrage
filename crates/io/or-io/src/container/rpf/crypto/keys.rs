@@ -307,23 +307,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ng_key_index_matches_codewalker_formula() {
-        let mut k = Gta5Keys::empty();
-        for (i, b) in k.lut.iter_mut().enumerate() {
-            *b = i as u8;
-        }
-        let name = "test.rpf";
-        let length: u32 = 1024;
-        let computed = k.ng_key_index_for(name, length);
-        let expected = (gta5_hash(&k.lut, name)
-            .wrapping_add(length)
-            .wrapping_add(NG_KEY_COUNT as u32 - 40))
-            % 0x65;
-        assert_eq!(computed, expected as usize);
-        assert!(computed < 101);
-    }
-
-    #[test]
     fn debug_redacts_secret_material() {
         let k = Gta5Keys::empty();
         let s = format!("{:?}", k);

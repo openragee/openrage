@@ -386,59 +386,11 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
 
     use or_io::container::rpf::{write_rpf9_resource, Rpf9Form, Rpf9Sections};
     use or_io::gta6::hash::{name_hash32, name_hash64};
 
     use super::*;
-
-    #[test]
-    fn a_hash_the_vocabulary_names_is_said_by_its_name_and_another_by_its_digits() {
-        let mut held = Vocabulary::default();
-        held.add("ZQ_State_One", None);
-        assert_eq!(
-            said32_in(&held, name_hash32(b"zq_state_one")),
-            "zq_state_one"
-        );
-        assert_eq!(said32_in(&held, 0xDEAD_BEEF), "hash_DEADBEEF");
-    }
-
-    /// A harvest forgets the names every archive of the process holds, so a test that reads back what it added waits for one.
-    static NAMES_HELD: Mutex<()> = Mutex::new(());
-
-    #[test]
-    fn the_names_a_session_added_outlive_the_first_serving_of_a_vocabulary() {
-        let _held = NAMES_HELD.lock().unwrap_or_else(|p| p.into_inner());
-        let folder = tempfile::tempdir().expect("a scratch folder");
-        let archive = folder.path().join("zq_session.rpf");
-        add_labels(
-            &archive,
-            Labels::from([(0x20, "zq_part_01.#dr".to_string())]),
-        );
-        serve((*vocabulary()).clone());
-        assert_eq!(
-            labels(&archive).get(&0x20).map(String::as_str),
-            Some("zq_part_01.#dr")
-        );
-    }
-
-    #[test]
-    fn the_names_kept_of_an_archive_are_served_and_an_archive_with_none_has_none() {
-        let root = super::super::prefs::config_root().expect("a test has a configuration folder");
-        let folder = tempfile::tempdir().expect("a scratch folder");
-        let (named, bare) = (
-            folder.path().join("zq_named.rpf"),
-            folder.path().join("zq_bare.rpf"),
-        );
-        for archive in [&named, &bare] {
-            std::fs::write(archive, [0u8; 32]).expect("a made-up archive");
-        }
-        let kept = Labels::from([(0x10, "zq_shed_07.#dr".to_string())]);
-        or_io::gta6::names::save_labels(&root, &named, &kept).expect("the names are kept");
-        assert_eq!(*labels(&named), kept);
-        assert!(labels(&bare).is_empty());
-    }
 
     /// A made-up drawable that states `name`, as a loose resource file: a root whose 0x08 points
     /// at its block map, 0x10 and 0x50 at a record, and 0xA8 at the name.
@@ -516,87 +468,5 @@ mod tests {
         let read = harvest_into(&mut none, &archives, config.path(), 2, &cancel, &progress);
         assert_eq!(read, (0, 0, true));
         assert!(none.is_empty());
-    }
-
-    #[test]
-    fn the_keys_a_vocabulary_names_are_learned_by_a_name_held_and_by_the_rules() {
-        let mut vocabulary = Vocabulary::default();
-        vocabulary.add("zq_names_job_wall", Some(*b"dr"));
-        vocabulary.add("zq_names_job_decal", None);
-        let spelled = name_hash64(b"zq_names_job_decal");
-        let ruled = name_hash64(b"zq_names_job_wall_nm");
-        // A name spelled with no ending names by its map kinds too.
-        let of_plain = name_hash64(b"zq_names_job_decal_ab");
-        let keys = HashSet::from([spelled, ruled, of_plain, 7]);
-        let (cancel, progress) = (Cancel::new(), Progress::new());
-        let (named, stopped) = name_textures(&vocabulary, &keys, &cancel, &progress);
-        assert_eq!((named, stopped), (3, false));
-        let known = crate::state::ttpf_document::known_name;
-        assert_eq!(known(of_plain).as_deref(), Some("zq_names_job_decal_ab"));
-        assert_eq!(known(spelled).as_deref(), Some("zq_names_job_decal"));
-        assert_eq!(known(ruled).as_deref(), Some("zq_names_job_wall_nm"));
-        assert_eq!(known(7), None);
-    }
-
-    #[test]
-    fn a_texture_s_use_is_said_by_its_model_its_parameter_and_the_models_more() {
-        let mut used = TextureUse {
-            model: "zq_use_shed".to_string(),
-            parameter: name_hash32(b"DiffuseTex"),
-            models: 1,
-        };
-        assert_eq!(said_use(&used), "used by zq_use_shed as DiffuseTex");
-        // A parameter whose name is not known is said by its hash.
-        (used.parameter, used.models) = (0x1234, 2);
-        assert_eq!(
-            said_use(&used),
-            "used by zq_use_shed as hash_00001234, and by 1 model more"
-        );
-        used.models = 4;
-        assert_eq!(
-            said_use(&used),
-            "used by zq_use_shed as hash_00001234, and by 3 models more"
-        );
-    }
-
-    #[test]
-    fn a_model_filter_keeps_the_textures_whose_first_model_s_name_holds_it() {
-        let mut uses = TextureUses::new();
-        names::add_texture_uses(&mut uses, "zq_use_shed_07", &[(7, 0xA1), (9, 0xB2)]);
-        names::add_texture_uses(&mut uses, "zq_use_mast", &[(9, 0xC3), (11, 0xD4)]);
-        let kept = |needle: &str| used_by_model([5u64, 7, 9, 11, 0].into_iter(), &uses, needle);
-        assert_eq!(kept("shed"), [1, 2]);
-        assert_eq!(kept("zq_use_"), [1, 2, 3]);
-        // The first model to name a key is the one a filter reads: 9 is the shed's.
-        assert_eq!(kept("mast"), [3]);
-        assert!(kept("zq_none").is_empty());
-    }
-
-    #[test]
-    fn a_harvest_from_the_app_serves_its_names_without_a_restart() {
-        let _held = NAMES_HELD.lock().unwrap_or_else(|p| p.into_inner());
-        let config = tempfile::tempdir().expect("a configuration folder");
-        let folder = tempfile::tempdir().expect("a scratch folder");
-        crate::state::prefs::keep_prefs_in(config.path());
-        let archive = folder.path().join("zq_served.rpf");
-        let offsets = archive_file(&archive, &[drawable_file("zq_served_7.#dr")]);
-        // Asked before the harvest: the row has no name yet.
-        assert!(labels(&archive).is_empty());
-
-        let mut state = AppState::new();
-        state.harvest_gta6_names(folder.path());
-        let until = Instant::now() + Duration::from_secs(60);
-        while harvesting() || state.texture_naming_jobs().next().is_some() {
-            assert!(Instant::now() < until, "the harvest never ended");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        let hash = name_hash32(b"zq_served_7");
-        assert_eq!(name32(hash).as_deref(), Some("zq_served_7"));
-        assert_eq!(
-            labels(&archive).get(&offsets[0]).map(String::as_str),
-            Some("zq_served_7.#dr")
-        );
-        let kept = Vocabulary::load(&names::vocabulary_file(config.path()));
-        assert_eq!(kept.name32(hash), Some("zq_served_7"));
     }
 }

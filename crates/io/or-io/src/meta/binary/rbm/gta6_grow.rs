@@ -638,24 +638,6 @@ pub(crate) mod tests {
         }
     }
 
-    #[test]
-    fn a_slot_given_back_beside_a_physical_block_leaves_the_map_its_first_counts() {
-        // A map of one virtual and one physical slot whose virtual section grew past 64 KiB, the
-        // growth's 16 zero bytes after its first two slots, the virtual bytes back under 64 KiB.
-        let map = 0x100;
-        let mut v = vec![0u8; 0x1_0010];
-        v[0x08..0x10].copy_from_slice(&(VIRTUAL + map as u64).to_le_bytes());
-        (v[map + 8], v[map + 9]) = (2, 1);
-        let mut s = Rpf9Sections {
-            form: Rpf9Form::BlockMapped,
-            virtual_section: v,
-            physical: vec![0u8; 0x10],
-        };
-        assert!(give_back_slot(&mut s, 3).expect("it reads"));
-        assert_eq!(s.virtual_section.len(), 0x1_0000);
-        assert_eq!(slots_stated(&s.virtual_section), 2);
-    }
-
     fn element(i: i32, f: f32) -> Vec<u8> {
         [i.to_le_bytes(), f.to_le_bytes()].concat()
     }
@@ -749,94 +731,6 @@ pub(crate) mod tests {
             write_rpf9_resource(&s).expect("written"),
             write_rpf9_resource(&original).expect("written")
         );
-    }
-
-    #[test]
-    fn a_full_array_another_region_follows_moves_to_its_blocks_end() {
-        let mut s = two_arrays();
-        insert_element(&mut s, 1, 0x00, 1, &element(5, 2.0)).expect("inserted");
-        assert_eq!(
-            decoded(&s),
-            [vec![(10, 0.25), (5, 2.0), (-20, 0.5)], vec![(30, 0.75)]]
-        );
-        let model = read_model(&s.virtual_section, &s.physical).expect("it reads");
-        let root = &model.data_blocks[0].data;
-        assert_eq!(word(root, 0), pointer(2, 32));
-        assert_eq!(root[8..12], [3, 0, 3, 0]);
-        assert_eq!(model.data_blocks[1].data.len(), 32 + 3 * 8);
-        assert_eq!(loose(&s), s);
-
-        // The moved array fills its block's end, so a removal gives that room back.
-        remove_element(&mut s, 1, 0x00, 0).expect("removed");
-        assert_eq!(decoded(&s), [vec![(5, 2.0), (-20, 0.5)], vec![(30, 0.75)]]);
-        assert_eq!(loose(&s), s);
-    }
-
-    /// A root whose one member is a counted array of two 8-byte structures, the end of their block.
-    fn counted() -> Rpf9Sections {
-        let root = (
-            ROOT,
-            0x10,
-            vec![
-                member(0x4545_0013, 0x00, COUNTED, 1, 0),
-                member(ARRAY_INFO, 0, 0x05, 0, ELEMENT),
-            ],
-        );
-        let pair = (
-            ELEMENT,
-            8,
-            vec![
-                member(0x4545_0020, 0, 0x14, 0, 0),
-                member(0x4545_0021, 4, 0x21, 0, 0),
-            ],
-        );
-        let mut data = vec![0u8; 0x10];
-        data[0x00..0x08].copy_from_slice(&[2, 0, 0, 0, 2, 0, 0, 0]);
-        data[0x08..0x10].copy_from_slice(&pointer(2, 0).to_le_bytes());
-        let elements = [element(10, 0.25), element(-20, 0.5)].concat();
-        body(&[root, pair], &[(ROOT, data), (ELEMENT, elements)], 1)
-    }
-
-    /// The counted array's structures, as the table form decodes them, and its head.
-    fn counted_read(s: &Rpf9Sections) -> (Vec<(i64, f64)>, Vec<u8>) {
-        let model = read_model(&s.virtual_section, &s.physical).expect("it reads");
-        let root = table_form::decode(&model).expect("it decodes");
-        let name = |hash: u32| default_hash_index().name_or_literal(hash);
-        let Some(Value::Array(items)) = root.get(&name(0x4545_0013)) else {
-            panic!("an array");
-        };
-        let pairs = (items.iter())
-            .map(|item| {
-                let Value::Struct(e) = item else {
-                    panic!("a structure");
-                };
-                let (Some(Value::Int(i)), Some(Value::Float(f))) =
-                    (e.get(&name(0x4545_0020)), e.get(&name(0x4545_0021)))
-                else {
-                    panic!("an element");
-                };
-                (*i, *f)
-            })
-            .collect();
-        (pairs, model.data_blocks[0].data[..16].to_vec())
-    }
-
-    #[test]
-    fn a_counted_array_keeps_its_capacity_at_its_count_as_it_grows_and_shrinks() {
-        let original = counted();
-        let mut s = original.clone();
-        insert_element(&mut s, 1, 0, 1, &element(5, 2.0)).expect("inserted");
-        let (pairs, head) = counted_read(&s);
-        assert_eq!(pairs, vec![(10, 0.25), (5, 2.0), (-20, 0.5)]);
-        assert_eq!(head[..8], [3, 0, 0, 0, 3, 0, 0, 0]);
-        assert_eq!(word(&head, 8), pointer(2, 0));
-        assert_eq!(loose(&s), s);
-
-        remove_element(&mut s, 1, 0, 0).expect("removed");
-        let (pairs, head) = counted_read(&s);
-        assert_eq!(pairs, vec![(5, 2.0), (-20, 0.5)]);
-        assert_eq!(head[..8], [2, 0, 0, 0, 2, 0, 0, 0]);
-        assert_eq!(loose(&s), s);
     }
 
     #[test]

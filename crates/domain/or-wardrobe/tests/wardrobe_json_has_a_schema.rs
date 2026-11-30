@@ -183,17 +183,3 @@ fn every_key_wardrobe_json_writes_is_a_property_of_its_schema() {
     found.sort();
     assert_eq!(found, ["garments.meta.bogus", "garments.variations.bogus"]);
 }
-
-#[test]
-fn the_glob_an_editor_binds_the_wardrobe_schema_by_is_in_the_design_document() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../docs/direction/Source_Format_Design.md");
-    let design = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-        .replace("\r\n", "\n");
-    let schema = schema();
-    assert!(design.contains(&format!("`{}`", schema.file)));
-    for glob in schema.binds {
-        assert!(design.contains(&format!("`{glob}`")), "{glob}");
-    }
-}

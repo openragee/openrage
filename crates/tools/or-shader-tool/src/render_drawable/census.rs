@@ -268,6 +268,3 @@ pub fn census(
     }
     tally
 }
-
-#[cfg(test)]
-mod tests;

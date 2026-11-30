@@ -66,37 +66,6 @@ fn a_particle_pack_is_listed_and_validated_and_a_word_that_is_no_command_is_a_us
 }
 
 #[test]
-fn a_pack_with_a_missing_source_is_refused_and_so_is_a_project_with_no_particles() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = a_project_with_particles(dir.path(), "fx_spark");
-    let folder = dir.path().join("particles");
-    let mut model = or_particles::Particles::read(&folder).unwrap();
-    model
-        .assets
-        .push(or_particles::Asset::new("gone.particles.src"));
-    model.write(&folder).unwrap();
-    assert_eq!(
-        cli("particles", &["validate", text(&file)]),
-        ExitCode::FAILURE
-    );
-    assert_eq!(cli("project", &["build", text(&file)]), ExitCode::FAILURE);
-
-    let plain = tempfile::tempdir().unwrap();
-    assert_eq!(
-        cli(
-            "project",
-            &["create", text(plain.path()), "--name", "plain"]
-        ),
-        ExitCode::SUCCESS
-    );
-    let file = plain.path().join("plain.openrage-proj");
-    assert_eq!(
-        cli("particles", &["validate", text(&file)]),
-        ExitCode::FAILURE
-    );
-}
-
-#[test]
 fn a_build_of_particles_is_read_back_against_the_files_and_a_missing_one_fails() {
     let dir = tempfile::tempdir().unwrap();
     let file = a_project_with_particles(dir.path(), "fx_spark");

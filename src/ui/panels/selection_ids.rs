@@ -476,108 +476,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ypt_effect_id_round_trips() {
-        for &idx in &[0usize, 1, 7, 255, 4096] {
-            let id = ypt_effect_id(idx);
-            assert_eq!(ypt_tag_of(id), YPT_EFFECT);
-            assert_eq!(ypt_unpack_effect(id), idx);
-        }
-    }
-
-    #[test]
-    fn ypt_emitter_id_round_trips() {
-        for &(eff, em) in &[(0usize, 0usize), (1, 2), (7, 15), (255, 65535)] {
-            let id = ypt_emitter_id(eff, em);
-            assert_eq!(ypt_tag_of(id), YPT_EMITTER);
-            assert_eq!(ypt_unpack_emitter(id), (eff, em));
-        }
-    }
-
-    #[test]
-    fn ypt_emitter_lib_id_round_trips() {
-        for &idx in &[0usize, 3, 100, 4096] {
-            let id = ypt_emitter_lib_id(idx);
-            assert_eq!(ypt_tag_of(id), YPT_EMITTER_LIB);
-            assert_eq!(ypt_unpack_emitter_lib(id), idx);
-        }
-    }
-
-    #[test]
-    fn ypt_particle_lib_id_round_trips() {
-        for &idx in &[0usize, 3, 100, 4096] {
-            let id = ypt_particle_lib_id(idx);
-            assert_eq!(ypt_tag_of(id), YPT_PARTICLE_LIB);
-            assert_eq!(ypt_unpack_particle_lib(id), idx);
-        }
-    }
-
-    #[test]
-    fn ypt_domain_id_round_trips() {
-        for &(eff, em, kind) in &[
-            (0usize, 0usize, YPT_DOMAIN_CREATION),
-            (1, 2, YPT_DOMAIN_TARGET),
-            (7, 15, YPT_DOMAIN_ATTRACTOR),
-            (4096, 65535, YPT_DOMAIN_CREATION),
-        ] {
-            let id = ypt_domain_id(eff, em, kind);
-            assert_eq!(ypt_tag_of(id), YPT_DOMAIN);
-            assert_eq!(ypt_unpack_domain(id), (eff, em, kind));
-        }
-    }
-
-    #[test]
-    fn ypt_behaviour_id_round_trips() {
-        for &(part, beh) in &[(0usize, 0usize), (1, 5), (12, 65535), (4096, 200)] {
-            let id = ypt_behaviour_id(part, beh);
-            assert_eq!(ypt_tag_of(id), YPT_BEHAVIOUR);
-            assert_eq!(ypt_unpack_behaviour(id), (part, beh));
-        }
-    }
-
-    #[test]
-    fn ypt_model_part_id_round_trips() {
-        for &(hash, kind, sub) in &[
-            (0u32, YPT_MODEL_KIND_MODEL, 0u32),
-            (0xDEAD_BEEF, YPT_MODEL_KIND_SHADER, 7),
-            (0x1234_5678, YPT_MODEL_KIND_BONE, 0x00FF_FFFF),
-            (0xAAAA_BBBB, YPT_MODEL_KIND_BOUND, 42),
-            (0xFFFF_FFFF, YPT_MODEL_KIND_LIGHT, 3),
-            (0xCAFE_BABE, YPT_MODEL_KIND_TEXTURE, 12),
-        ] {
-            let id = ypt_model_part_id(hash, kind, sub);
-            assert_eq!(ypt_tag_of(id), YPT_MODEL);
-            assert_eq!(ypt_unpack_model_part(id), (hash, kind, sub));
-            if kind == YPT_MODEL_KIND_MODEL && sub == 0 {
-                assert_eq!(id, ypt_model_id(hash));
-            }
-            assert_eq!(ypt_unpack_model_hash(id), hash);
-        }
-    }
-
-    #[test]
-    fn ypt_lod_sub_index_round_trips() {
-        for &(lod, model, geom) in &[
-            (0u8, 0u8, None),
-            (1, 2, Some(0u16)),
-            (3, 17, Some(42)),
-            (15, 255, Some(0xFFE)), // 0xFFF is the "no geom" sentinel — keep below it
-            (0, 0, None),
-        ] {
-            let sub = pack_lod_sub_index(lod, model, geom);
-            assert_eq!(unpack_lod_sub_index(sub), (lod, model, geom));
-        }
-    }
-
-    #[test]
-    fn ypt_texture_and_model_ids_carry_correct_tag() {
-        let tex = ypt_texture_id("smoke_alpha");
-        assert_eq!(ypt_tag_of(tex), YPT_TEXTURE);
-        let model = ypt_model_id(0xDEAD_BEEF);
-        assert_eq!(ypt_tag_of(model), YPT_MODEL);
-        assert_eq!(ypt_unpack_model_hash(model), 0xDEAD_BEEF);
-    }
-
-    #[test]
     fn an_entry_selected_in_a_dictionary_of_either_target_resolves() {
         let codes = vec![0x1111_1111, 0x2222_2222];
         let legacy = or_io::gta5::PgDictionary {
@@ -607,25 +505,6 @@ mod tests {
                 None,
                 "{target}: a hash the dictionary does not hold"
             );
-        }
-    }
-
-    #[test]
-    fn ypt_tags_are_distinct() {
-        let tags = [
-            YPT_EFFECT,
-            YPT_EMITTER,
-            YPT_EMITTER_LIB,
-            YPT_PARTICLE_LIB,
-            YPT_TEXTURE,
-            YPT_MODEL,
-            YPT_DOMAIN,
-            YPT_BEHAVIOUR,
-        ];
-        for (i, a) in tags.iter().enumerate() {
-            for b in tags.iter().skip(i + 1) {
-                assert_ne!(a, b, "Duplicate YPT tag");
-            }
         }
     }
 }

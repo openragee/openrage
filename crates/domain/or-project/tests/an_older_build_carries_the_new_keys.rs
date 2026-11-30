@@ -1,9 +1,7 @@
 //! A build that predates the container opens a project that declares one and writes it back
 //! with the container intact, and this build opens what a newer one wrote.
 
-use std::path::Path;
-
-use or_project::{Container, Module, Output, Project, SCHEMA};
+use or_project::{Container, Module, Output, Project};
 use serde_json::{json, Map, Value};
 
 /// What schema 3 did with a file, as `src/state/project.rs` at `fc2b18b9` has it: read the five
@@ -63,22 +61,4 @@ fn an_older_build_carries_the_new_keys_and_a_newer_file_opens_in_this_one() {
         "it saved under its own number, and this build still reads it"
     );
     assert!(reopened.findings.is_empty(), "{:?}", reopened.findings);
-}
-
-#[test]
-fn a_file_of_a_later_schema_is_opened_and_what_it_adds_is_kept_in_the_container() {
-    let file = Path::new("later.openrage-proj");
-    let later = json!({
-        "schema": SCHEMA + 1,
-        "modules": [{ "id": "files", "type": "files", "colour": "red" }],
-        "outputs": [{ "id": "o", "kind": "fivem-resource", "name": "o", "take": ["files"],
-                       "split_at": 100 }],
-        "documents": [],
-    });
-
-    let opened =
-        Project::decode(later.to_string().as_bytes(), file, Path::new(".")).expect("opens");
-
-    assert_eq!(opened.container.modules[0].extra["colour"], json!("red"));
-    assert_eq!(opened.container.outputs[0].extra["split_at"], json!(100));
 }

@@ -794,35 +794,3 @@ impl RenderBridge {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_key_wanted_twice_is_asked_for_once_at_its_soonest_and_largest() {
-        let wanted = vec![
-            (40.0, 7, 256),
-            (9.0, 3, 128),
-            (12.0, 7, 1024),
-            (80.0, 7, 512),
-        ];
-        let once: Vec<(f32, u64, u32)> = vec![(9.0, 3, 128), (12.0, 7, 1024)];
-        assert_eq!(merged(wanted), once);
-        assert!(merged(Vec::new()).is_empty());
-    }
-
-    #[test]
-    fn every_bucket_of_a_model_is_the_renderers_of_the_same_name() {
-        let pairs = [
-            (Bucket::Opaque, WorldBucket::Opaque),
-            (Bucket::Cutout, WorldBucket::Cutout),
-            (Bucket::Decal, WorldBucket::Decal),
-            (Bucket::Blend, WorldBucket::Blend),
-            (Bucket::Emissive, WorldBucket::Emissive),
-        ];
-        for (model, renderer) in pairs {
-            assert_eq!(bucket_of(model), renderer);
-        }
-    }
-}

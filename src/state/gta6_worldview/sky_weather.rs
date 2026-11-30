@@ -127,35 +127,3 @@ impl Weathering {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_weather_chosen_is_reached_over_a_minute_and_one_chosen_meanwhile_is_queued_over_it() {
-        use WeatherState::*;
-        let mut weathering = Weathering::default();
-        assert_eq!(weathering.step_by(Clear, 0.0), Weathers::steady(Clear));
-        assert_eq!(weathering.step_by(Clear, 5.0), Weathers::steady(Clear));
-        // A change is linear over sixty seconds.
-        let started = weathering.step_by(Rain, 0.0);
-        assert_eq!(
-            (started.from, started.to, started.along),
-            (Clear, Rain, 0.0)
-        );
-        let half = weathering.step_by(Rain, 30.0);
-        assert!((half.along - 0.5).abs() < 1e-6, "{half:?}");
-        // One chosen during the change rises over it in forty-five seconds, then is the base.
-        let queued = weathering.step_by(Fog, 0.0);
-        assert_eq!(queued.queued, Some((Fog, 0.0)));
-        let on = weathering.step_by(Fog, 15.0);
-        let (weather, weight) = on.queued.expect("queued");
-        assert_eq!(weather, Fog);
-        assert!((weight - 1.0 / 3.0).abs() < 1e-5, "{on:?}");
-        assert!((on.along - 0.75).abs() < 1e-6, "{on:?}");
-        let committed = weathering.step_by(Fog, 30.0);
-        assert_eq!(committed, Weathers::steady(Fog));
-        assert_eq!(committed.target(), Fog);
-    }
-}

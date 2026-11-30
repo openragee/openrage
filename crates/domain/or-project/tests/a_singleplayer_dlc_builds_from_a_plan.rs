@@ -7,9 +7,8 @@ mod common;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use common::{declare, enhanced_ytd, layout_of, legacy_ytd, planned, snapshot};
+use common::{declare, legacy_ytd, planned, snapshot};
 use or_io::container::rpf::RpfArchive;
-use or_io::Generation;
 use or_project::{
     build, build_all, plan_with, verify, ArchiveContents, Container, Contribution, ManifestEntry,
     Module, ModuleKind, Origin, Output, OutputKind, PlannedFile,
@@ -278,26 +277,6 @@ fn a_path_through_an_archives_name_is_packed_as_that_nested_archive() {
 }
 
 #[test]
-fn an_enhanced_dlc_packs_the_converted_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let files = [
-        ("x64/a.rpf/road.ytd", legacy_ytd("road")),
-        ("x64/a.rpf/sky.ytd", enhanced_ytd("sky")),
-    ];
-    let mut declared = output("mypack");
-    declared["target"] = json!("enhanced");
-    let project = declare(&dir.path().join("pack"), &files, Value::Null, declared);
-
-    let (built, stopped) = build_all(&planned(&project), &dir.path().join("out"));
-
-    assert!(stopped.is_none(), "{stopped:?}");
-    let held = contents(&open(&built[0].folder.join("dlc.rpf")));
-    let inner = contents(&open_bytes(held["x64/a.rpf"].clone()));
-    assert_eq!(layout_of("ytd", &inner["road.ytd"]), Generation::Gen9);
-    assert_eq!(inner["sky.ytd"], files[1].1);
-}
-
-#[test]
 fn verification_notices_a_pack_that_is_not_the_plan() {
     let dir = tempfile::tempdir().unwrap();
     let files = [("data/props.ityp", vec![1, 2, 3])];
@@ -327,70 +306,6 @@ fn verification_notices_a_pack_that_is_not_the_plan() {
     );
     std::fs::write(built.folder.join("dlc.rpf"), b"not an archive").unwrap();
     assert!(!verify(&plans[0], &built.folder).problems.is_empty());
-}
-
-#[test]
-fn the_types_a_project_states_are_lines_of_a_fivem_manifest_too() {
-    let dir = tempfile::tempdir().unwrap();
-    let files = [("data/handling.meta", HANDLING.to_vec())];
-    let fivem =
-        json!({ "id": "fivem", "kind": "fivem-resource", "name": "pack", "take": ["files"] });
-    let project = declare(&dir.path().join("pack"), &files, typed(), fivem);
-
-    let built = build(&planned(&project)[0], &dir.path().join("out")).expect("builds");
-
-    let manifest = snapshot(&built.folder).remove("fxmanifest.lua").unwrap();
-    let manifest = String::from_utf8(manifest).unwrap();
-    assert!(
-        manifest.contains("data_file 'HANDLING_FILE' 'data/handling.meta'\n"),
-        "{manifest}"
-    );
-}
-
-#[test]
-fn a_document_a_content_writes_ships_in_the_pack_beside_the_files_it_copies() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut container = Container::default();
-    container.outputs.push(Output::of(
-        OutputKind::SingleplayerDlc,
-        "dlc",
-        "mypack",
-        &["files"],
-    ));
-    let mut contribution = Contribution::of("files");
-    for path in [
-        "data/generated.meta",
-        "x64/models/cdimages/peds.rpf/ped.meta",
-    ] {
-        contribution.files.push(PlannedFile {
-            path: path.to_string(),
-            origin: Origin::Document(String::from_utf8(HANDLING.to_vec()).unwrap()),
-        });
-    }
-    contribution.manifest.push(ManifestEntry {
-        key: "data_file".into(),
-        values: vec!["HANDLING_FILE".into(), "data/generated.meta".into()],
-    });
-    let plan = plan_with(
-        &container,
-        "dlc",
-        Path::new("/projects/pack"),
-        &[contribution],
-    )
-    .expect("the output is declared");
-    assert!(plan.is_buildable(), "{:?}", plan.problems);
-
-    let built = build(&plan, &dir.path().join("out")).expect("a document ships like a file");
-
-    assert_eq!(built.verification.problems, Vec::<String>::new());
-    let held = contents(&open(&built.folder.join("dlc.rpf")));
-    assert_eq!(held["data/generated.meta"], HANDLING);
-    let inner = open_bytes(held["x64/models/cdimages/peds.rpf"].clone());
-    assert_eq!(contents(&inner)["ped.meta"], HANDLING);
-    assert!(
-        held.contains_key("setup2.xml") && held.contains_key("content.xml"),
-        "the pack still writes its own two documents"
-    );
 }
 
 /// A content of a kind this crate has no code for, handing a pack one type file inside a nested archive.

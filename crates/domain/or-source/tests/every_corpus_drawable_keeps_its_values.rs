@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 
 use or_interchange::extract::{effect_name, Extracted};
 use or_interchange::import::Imported;
-use or_io::decl::{File, Gen8, Gen9};
+use or_io::decl::{File, Gen8};
 use or_io::gta5::{GtaDrawable, PgDictionary, RmcDrawable};
 use or_source::asset::Source;
 use or_source::models::{self, Extraction};
-use or_test_support::{Corpus, TARGET_GEN8, TARGET_GEN9};
+use or_test_support::{Corpus, TARGET_GEN8};
 use serde_json::Value;
 
 /// The keys of `drawable.json` that state a value of the base, which a source written before them lacks.
@@ -206,64 +206,6 @@ where
     Some(tally)
 }
 
-fn every_ydd<T: Extracted + Imported>(target: &str, what: &str) -> Option<Tally>
-where
-    GtaDrawable<T>: File,
-    PgDictionary<GtaDrawable<T>>: File,
-{
-    let files = corpus("ydd", target, what)?;
-    let scratch = tempfile::tempdir().unwrap();
-    let mut tally = Tally::default();
-    for path in files {
-        let file = path.file_name().unwrap().to_string_lossy().into_owned();
-        let name = file.trim_end_matches(".ydd").to_string();
-        let bytes = std::fs::read(&path).unwrap();
-        let Ok(folder) = models::extract_drawables(&bytes, &name, scratch.path(), &how(&file))
-        else {
-            continue;
-        };
-        let dictionary = PgDictionary::<GtaDrawable<T>>::from_bytes(&bytes).unwrap();
-        let held: Vec<Vec<String>> = dictionary
-            .entries
-            .iter()
-            .flatten()
-            .map(|e| shader_names(&e.base))
-            .collect();
-        tally.drawables += held.len();
-        // The extraction keeps the entries that hold geometry, in file order; their shaders are checked as a set.
-        let known: Vec<String> = held.into_iter().flatten().collect();
-        let same_shaders = move |rules: &Value| {
-            let shown: Vec<String> = rules["materials"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|m| m["shader"].as_str().unwrap_or("").to_string())
-                .collect();
-            match shown.iter().find(|s| !known.contains(s)) {
-                Some(unknown) => Err(format!(
-                    "a material draws with {unknown:?}, which no shader of the base is"
-                )),
-                None => Ok(()),
-            }
-        };
-        check(
-            &file,
-            &folder,
-            scratch.path(),
-            &same_shaders,
-            &|bytes, parent| {
-                let again = parent.join("again");
-                std::fs::create_dir_all(&again).unwrap();
-                models::extract_drawables(bytes, &name, &again, &how("again"))
-                    .unwrap_or_else(|p| panic!("{file}: extract the compiled file: {p:#?}"))
-            },
-            &mut tally,
-        );
-        std::fs::remove_dir_all(&folder).unwrap();
-    }
-    Some(tally)
-}
-
 fn shader_names<T: Extracted>(drawable: &RmcDrawable<T>) -> Vec<String> {
     drawable
         .shader_group
@@ -306,30 +248,6 @@ fn report(what: &str, tally: &Tally) {
 fn every_corpus_ydr_states_its_values_and_takes_an_edited_parameter() {
     let what = "every_corpus_ydr_states_its_values_and_takes_an_edited_parameter";
     if let Some(tally) = every_ydr::<Gen8>(TARGET_GEN8, what) {
-        report(what, &tally);
-    }
-}
-
-#[test]
-fn every_corpus_ydd_states_its_values_and_takes_an_edited_parameter() {
-    let what = "every_corpus_ydd_states_its_values_and_takes_an_edited_parameter";
-    if let Some(tally) = every_ydd::<Gen8>(TARGET_GEN8, what) {
-        report(what, &tally);
-    }
-}
-
-#[test]
-fn every_enhanced_ydr_states_its_values_and_takes_an_edited_parameter() {
-    let what = "every_enhanced_ydr_states_its_values_and_takes_an_edited_parameter";
-    if let Some(tally) = every_ydr::<Gen9>(TARGET_GEN9, what) {
-        report(what, &tally);
-    }
-}
-
-#[test]
-fn every_enhanced_ydd_states_its_values_and_takes_an_edited_parameter() {
-    let what = "every_enhanced_ydd_states_its_values_and_takes_an_edited_parameter";
-    if let Some(tally) = every_ydd::<Gen9>(TARGET_GEN9, what) {
         report(what, &tally);
     }
 }

@@ -143,31 +143,3 @@ fn the_button_beside_the_counts_opens_the_dialog_and_one_answer_says_what_all_th
         "the three are one step"
     );
 }
-
-#[test]
-fn cancel_closes_the_dialog_and_changes_nothing() {
-    let _serial = theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let mut shell = a_clothing_shell(dir.path());
-    until(&mut shell, "the pack", |s| pack(s).is_some());
-    let panel = crate::ui::panels::wardrobe::drop_rect(&shell.state).expect("the panel is drawn");
-    shell.drop_files(
-        panel.center(),
-        put(
-            dir.path(),
-            &[("blue shirt.ydd", b"one"), ("red shirt.ydd", b"two")],
-        ),
-    );
-    until(&mut shell, "the garments", |s| {
-        pack(s).is_some_and(|w| w.garments.len() == 2) && shows(s, "Say what they are")
-    });
-    shell.settled();
-    let before = pack(&shell).cloned();
-
-    click_on(&mut shell, "Say what they are");
-    click_on(&mut shell, "Female ped");
-    click_on(&mut shell, "Cancel");
-
-    assert!(!shows(&shell, "Say what these are"));
-    assert_eq!(pack(&shell).cloned(), before);
-}

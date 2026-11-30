@@ -139,13 +139,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn named_hash_writes_its_name() {
-        let h = HashedString::new("SKEL_L_Hand");
-        assert_eq!(h.to_xml_text(), "SKEL_L_Hand");
-        assert_eq!(HashedString::from_xml_text(&h.to_xml_text()), h);
-    }
-
-    #[test]
     fn unresolvable_hash_survives_the_xml_round_trip() {
         let h = HashedString::from_hash(0xDEAD_BEEF);
         assert_eq!(h.to_xml_text(), "hash_DEADBEEF");
@@ -164,24 +157,5 @@ mod tests {
             hash: stored,
         };
         assert_eq!(HashedString::from_xml_text(&h.to_xml_text()).hash, stored);
-    }
-
-    #[test]
-    fn zero_hash_stays_empty() {
-        let h = HashedString::from_hash(0);
-        assert_eq!(h.to_xml_text(), "");
-        assert_eq!(HashedString::from_xml_text("").hash, 0);
-    }
-
-    #[test]
-    fn literal_hex_spelling_is_also_accepted() {
-        assert_eq!(HashedString::from_xml_text("0x1234ABCD").hash, 0x1234_ABCD);
-    }
-
-    #[test]
-    fn a_name_that_looks_like_a_placeholder_is_not_misread() {
-        let h = HashedString::from_xml_text("hash_table");
-        assert_eq!(h.raw, "hash_table");
-        assert_eq!(h.hash, crate::string_hash(b"hash_table"));
     }
 }

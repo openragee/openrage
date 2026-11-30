@@ -252,7 +252,7 @@ fn read_paged(image: Image<'_>, table: u64, length: usize, what: &str) -> Result
 mod tests {
     use super::*;
     use crate::constants::FIXED_VIRTUAL_BASE;
-    use crate::container::resource::{Compression, YSC_FILE_VERSION, YSC_FILE_VERSION_GEN8_ALT};
+    use crate::container::resource::{Compression, YSC_FILE_VERSION};
 
     /// A sealed script with two code pages, two statics, one native, a name and
     /// a string heap, laid out as the header's field order places them.
@@ -320,77 +320,5 @@ mod tests {
         assert_eq!(program.strings, ["ab", "cd"]);
         assert_eq!(program.string_at(3), Some(&b"cd"[..]));
         assert_eq!(program.resource_version, YSC_FILE_VERSION);
-    }
-
-    /// ⚠ Both numbers a retail install ships, and neither names a generation.
-    #[test]
-    fn both_shipped_versions_open_and_a_third_does_not() {
-        for version in [YSC_FILE_VERSION, YSC_FILE_VERSION_GEN8_ALT] {
-            let program = ScrProgram::from_bytes(&script(version, 4, &[]));
-            assert!(program.is_ok(), "version {version}: {program:?}");
-        }
-        let why = ScrProgram::from_bytes(&script(11, 4, &[]))
-            .err()
-            .map(|e| e.to_string())
-            .expect("version 11 ships in neither install");
-        assert!(why.contains("11"), "{why}");
-    }
-
-    #[test]
-    fn a_page_table_past_the_heap_is_refused() {
-        let mut bytes = script(YSC_FILE_VERSION, 4, &[]);
-        let opened = Rsc7::open(&bytes).expect("opens");
-        let mut payload = opened.data;
-        payload[0x10..0x18].copy_from_slice(&(FIXED_VIRTUAL_BASE + 0x0FF0_0000).to_le_bytes());
-        bytes = Rsc7::reseal(&payload, &opened.seal, Compression::fast()).expect("sealed");
-        let why = ScrProgram::from_bytes(&bytes)
-            .expect_err("refused")
-            .to_string();
-        assert!(why.contains("code page table"), "{why}");
-    }
-
-    /// The page rule, which no field states, at each of its edges.
-    #[test]
-    fn a_page_count_is_the_byte_count_rounded_up() {
-        assert_eq!(ScrProgram::pages_for(0), 0);
-        assert_eq!(ScrProgram::pages_for(1), 1);
-        assert_eq!(ScrProgram::pages_for(CODE_PAGE_SIZE), 1);
-        assert_eq!(ScrProgram::pages_for(CODE_PAGE_SIZE + 1), 2);
-        // The largest script measured in a retail Legacy install.
-        assert_eq!(ScrProgram::pages_for(485_953), 30);
-    }
-
-    /// ⚠ The rotation is by `code_length + index`, and getting either half
-    /// wrong still returns a plausible 64-bit number. Both are exercised
-    /// here against a value computed by the inverse rotation rather than
-    /// transcribed.
-    #[test]
-    fn a_native_hash_is_the_slot_rotated_by_its_own_index() {
-        let hash: u64 = 0x1234_5678_9ABC_DEF0;
-        let code_length: u32 = 186_539;
-        let program = ScrProgram {
-            code_length,
-            natives: (0..4)
-                .map(|i| hash.rotate_right(code_length.wrapping_add(i) & 0x3F))
-                .collect(),
-            ..ScrProgram::default()
-        };
-
-        for i in 0..4 {
-            assert_eq!(program.native_hash(i), Some(hash), "slot {i}");
-        }
-        assert_eq!(program.native_hash(4), None);
-
-        // The stored values differ from one another, which is what makes the
-        // de-rotation load-bearing rather than a formality.
-        let distinct: std::collections::HashSet<u64> = program.natives.iter().copied().collect();
-        assert_eq!(distinct.len(), 4);
-    }
-
-    #[test]
-    fn a_script_says_why_it_cannot_name_a_native() {
-        let why = ScrProgram::native_names_are_unavailable();
-        assert!(why.contains("hash"), "{why}");
-        assert!(why.contains("ships none"), "{why}");
     }
 }

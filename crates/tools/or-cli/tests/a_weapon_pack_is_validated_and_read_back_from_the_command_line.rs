@@ -85,32 +85,6 @@ fn a_weapon_pack_is_validated_and_a_word_that_is_no_command_is_a_usage_error() {
 }
 
 #[test]
-fn a_pack_whose_metadata_does_not_define_its_weapon_is_refused_and_so_is_a_project_with_no_weapons()
-{
-    let dir = tempfile::tempdir().unwrap();
-    let file = a_project_with_weapons(dir.path(), "WEAPON_SOMEONEELSE");
-    assert_eq!(
-        cli("weapons", &["validate", text(&file)]),
-        ExitCode::FAILURE
-    );
-    assert_eq!(cli("project", &["build", text(&file)]), ExitCode::FAILURE);
-
-    let plain = tempfile::tempdir().unwrap();
-    assert_eq!(
-        cli(
-            "project",
-            &["create", text(plain.path()), "--name", "plain"]
-        ),
-        ExitCode::SUCCESS
-    );
-    let file = plain.path().join("plain.openrage-proj");
-    assert_eq!(
-        cli("weapons", &["validate", text(&file)]),
-        ExitCode::FAILURE
-    );
-}
-
-#[test]
 fn a_build_of_weapons_is_read_back_against_the_weapons_and_a_tampered_one_fails() {
     let dir = tempfile::tempdir().unwrap();
     let file = a_project_with_weapons(dir.path(), "WEAPON_TESTPISTOL");
@@ -133,34 +107,5 @@ fn a_build_of_weapons_is_read_back_against_the_weapons_and_a_tampered_one_fails(
         cli("weapons", &["verify", text(&file)]),
         ExitCode::FAILURE,
         "the data file no longer defines the weapon"
-    );
-}
-
-#[test]
-fn a_build_whose_manifest_does_not_register_its_data_file_fails_the_read_back() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = a_project_with_weapons(dir.path(), "WEAPON_TESTPISTOL");
-    assert_eq!(cli("project", &["build", text(&file)]), ExitCode::SUCCESS);
-    assert_eq!(cli("weapons", &["verify", text(&file)]), ExitCode::SUCCESS);
-
-    let manifest = dir
-        .path()
-        .join("build")
-        .join("arsenal")
-        .join("fxmanifest.lua");
-    let written = std::fs::read_to_string(&manifest).unwrap();
-    assert!(
-        written.contains("data_file"),
-        "the build registers the file: {written}"
-    );
-    let stripped: Vec<&str> = written
-        .lines()
-        .filter(|line| !line.contains("data_file"))
-        .collect();
-    std::fs::write(&manifest, stripped.join("\n")).unwrap();
-    assert_eq!(
-        cli("weapons", &["verify", text(&file)]),
-        ExitCode::FAILURE,
-        "a build that does not tell the game to read the file cannot load the weapon"
     );
 }

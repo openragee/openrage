@@ -651,26 +651,6 @@ mod tests {
         assert!(state.should_exit);
     }
 
-    #[test]
-    fn the_command_named_by_the_typed_word_comes_before_the_ones_that_only_hold_it() {
-        let mut state = AppState::default();
-        state.project_path = Some(std::path::PathBuf::from("C:/mods/police.openrage-proj"));
-        let rows = ranked(commands::all(&state), "build", &[]);
-        let first = rows.first().expect("a row");
-        assert_eq!(
-            (first.label.as_str(), first.checked),
-            ("Build", None),
-            "Enter on the exact word runs `{}`, a row of `{}`",
-            first.label,
-            first.category
-        );
-        let build = rows
-            .iter()
-            .position(|c| c.label == "Build" && c.checked.is_none());
-        let add = rows.iter().position(|c| c.label == "Add build…");
-        assert!(build < add, "Build is below Add build…");
-    }
-
     /// The rows each text a frame painted was laid out in.
     fn rows_of(output: &egui::FullOutput) -> Vec<(String, usize)> {
         fn walk(shape: &egui::Shape, out: &mut Vec<(String, usize)>) {

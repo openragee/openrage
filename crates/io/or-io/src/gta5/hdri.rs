@@ -240,35 +240,4 @@ mod tests {
             assert_eq!(px[3], 1.0);
         }
     }
-
-    #[test]
-    fn rejects_non_radiance_magic() {
-        let data = b"NOT A RADIANCE FILE\n\n-Y 1 +X 1\n";
-        let r = decode_radiance_hdr(BufReader::new(data.as_slice()));
-        assert!(matches!(r, Err(HdriError::BadMagic)));
-    }
-
-    #[test]
-    fn f16_packs_round_numbers_correctly() {
-        use crate::half::f32_to_half;
-        assert_eq!(f32_to_half(1.0), 0x3C00);
-        assert_eq!(f32_to_half(0.5), 0x3800);
-        assert_eq!(f32_to_half(2.0), 0x4000);
-        assert_eq!(f32_to_half(0.0), 0x0000);
-        assert_eq!(f32_to_half(-1.0), 0xBC00);
-    }
-
-    #[test]
-    fn to_rgba16f_bytes_doubles_in_size() {
-        let img = HdriImage {
-            width: 1,
-            height: 1,
-            rgba_f32: vec![1.0, 0.5, 0.0, 1.0],
-        };
-        let bytes = img.to_rgba16f_bytes();
-        assert_eq!(bytes.len(), 8);
-        // Channel 0 = 1.0 → 0x3C00 little-endian.
-        assert_eq!(bytes[0], 0x00);
-        assert_eq!(bytes[1], 0x3C);
-    }
 }

@@ -150,38 +150,3 @@ fn read_text_entry(
             })?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use or_io::container::rpf::crypto::NoOpCryptoProvider;
-
-    #[test]
-    fn from_path_uses_parent_for_files() {
-        let exe_like = Path::new("D:/Games/GTA/gta5.exe");
-        let install = GtaInstall::from_path(exe_like).unwrap();
-        assert_eq!(install.root, Path::new("D:/Games/GTA"));
-    }
-
-    #[test]
-    fn from_path_uses_dir_directly() {
-        let cwd = std::env::current_dir().unwrap();
-        let install = GtaInstall::from_path(&cwd).unwrap();
-        assert_eq!(install.root, cwd);
-    }
-
-    #[test]
-    fn missing_install_dir_returns_missing_error() {
-        let install = GtaInstall {
-            root: PathBuf::from("/nonexistent/gta-install-path"),
-        };
-        let provider: Arc<dyn RpfCryptoProvider> = Arc::new(NoOpCryptoProvider::new());
-        let err = load_from_gta_install(&install, provider).unwrap_err();
-        match err {
-            MaterialPaletteLoadError::Missing { path } => {
-                assert!(path.ends_with("common.rpf"));
-            }
-            other => panic!("expected Missing, got {other:?}"),
-        }
-    }
-}

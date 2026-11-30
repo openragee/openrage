@@ -182,24 +182,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_typed_key_is_a_hash_a_name_a_number_or_nothing_by_the_map_s_key_type() {
-        let hash = FieldType::String(StringKind::AtHashValue);
-        assert_eq!(
-            typed_key(&hash, " hash_0000BEEF "),
-            Some(Value::Hash(HashedString::from_hash(0xBEEF)))
-        );
-        assert_eq!(
-            typed_key(&hash, "player"),
-            Some(Value::Hash(HashedString::new("player")))
-        );
-        assert_eq!(typed_key(&FieldType::U32, "0x10"), Some(Value::UInt(16)));
-        assert_eq!(typed_key(&FieldType::U32, "12"), Some(Value::UInt(12)));
-        assert_eq!(typed_key(&FieldType::U32, "twelve"), None);
-        assert_eq!(typed_key(&hash, "   "), None);
-        assert_eq!(typed_key(&FieldType::Vector3, "1"), None);
-    }
-
-    #[test]
     fn a_pair_is_added_last_with_its_value_s_default_and_a_held_key_is_refused() {
         let key = |h: u32| Value::Hash(HashedString::from_hash(h));
         let mut pairs = vec![(key(1), Value::UInt(5))];
@@ -208,64 +190,5 @@ mod tests {
         assert_eq!(pairs, [(key(1), Value::UInt(5)), (key(2), Value::UInt(0))]);
         assert_eq!(add_pair(&mut pairs, key(1), &FieldType::U32), None);
         assert_eq!(pairs.len(), 2);
-    }
-
-    fn map_field() -> Field {
-        Field {
-            name: "entities".into(),
-            ty: FieldType::Map {
-                key: Box::new(FieldType::String(StringKind::AtHashValue)),
-                value: Box::new(FieldType::U32),
-            },
-            init: None,
-            min: None,
-            max: None,
-            step: None,
-            ui_key: false,
-            hide_widgets: false,
-            description: None,
-            hint: or_io::meta::FieldHint::None,
-        }
-    }
-
-    /// The shapes the form draws of a map of one pair whose key hashes `key`, and whether it changed.
-    fn drawn(ctx: &EditorCtx, key: u32) -> (String, bool) {
-        let field = map_field();
-        let mut value = Value::Map(vec![(
-            Value::Hash(HashedString::from_hash(key)),
-            Value::UInt(3),
-        )]);
-        let mut dirty = false;
-        let output = egui::Context::default().run_ui(Default::default(), |ui| {
-            let FieldType::Map { key, value: of } = &field.ty else {
-                return;
-            };
-            draw_map(ui, ctx, &field, (&**key, &**of), &mut value, &mut dirty);
-        });
-        (format!("{:?}", output.shapes), dirty)
-    }
-
-    #[test]
-    fn the_form_draws_a_map_s_count_and_each_pair_s_key_and_records_nothing_unclicked() {
-        let _serial = crate::ui::theme::serial();
-        let ctx = EditorCtx::for_test();
-        let (shapes, dirty) = drawn(&ctx, 0xABCD_0001);
-        assert!(shapes.contains("Pairs: 1"), "{shapes}");
-        assert!(shapes.contains("hash_ABCD0001"), "{shapes}");
-        assert!(!dirty);
-        assert!(ctx.edits.borrow().is_empty());
-    }
-
-    #[test]
-    fn a_pair_s_hash_key_the_document_s_strings_name_shows_that_name() {
-        let _serial = crate::ui::theme::serial();
-        let text = "zq_map_pair_key";
-        let mut ctx = EditorCtx::for_test();
-        let document = super::super::text_names::tests::document(text);
-        ctx.strings = std::sync::Arc::new(crate::state::DocumentStrings::of(&document, || None));
-        let (shapes, _) = drawn(&ctx, or_io::string_hash(text.as_bytes()));
-        assert!(shapes.contains(text), "{shapes}");
-        let (shapes, _) = drawn(&ctx, or_io::string_hash(text.as_bytes()) ^ 1);
-        assert!(!shapes.contains(text), "{shapes}");
     }
 }

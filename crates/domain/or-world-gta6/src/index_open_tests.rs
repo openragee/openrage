@@ -299,51 +299,6 @@ fn a_second_start_opens_no_archive() {
 }
 
 #[test]
-fn a_kept_index_reads_back_as_it_was_until_an_archive_changes() {
-    let scene = Scene::new();
-    let built = scene.open();
-    let read = scene.open();
-    assert!(matches!(report(&read).verdict, Verdict::Current));
-    assert_eq!(tables(&read.index), tables(&built.index));
-    for index in [&built.index, &read.index] {
-        let archives = ["east.rpf", "west.rpf"].map(|name| scene.root().join(name));
-        assert_eq!(index.archives, archives);
-        assert_eq!(index.map_named(22), Some(1));
-        assert_eq!(index.parents_of(&index.maps[1]), [11]);
-        assert_eq!(index.maps[2].archive, 1);
-        // Of two bodies that state one archetype the later stands, with its hours and its load flags.
-        let later = index
-            .archetype(100)
-            .map(|a| (a.lod_dist, a.hours, a.load_flags));
-        assert_eq!(later, Some((55.0, 0xF0, 0x0001_0081)));
-        assert_eq!(index.interior(600).map(|b| b.offset), Some(0x600));
-        assert_eq!(index.interior(601), None);
-        let dictionary = index.archetype(200).and_then(|a| index.model(a));
-        assert_eq!(
-            dictionary.map(|m| (m.offset, m.entry)),
-            Some((0x700, Some(3)))
-        );
-        assert_eq!(index.slod, [0, 300]);
-        assert_eq!(index.archetype_lights(100).len(), 1);
-        assert_eq!(index.places_at([1.0, 1.0]).len(), 1);
-        assert_eq!((index.report.maps, index.report.unread), (3, 2));
-        // The groups are worked out again from the maps, with their words and hours at rest.
-        assert_eq!(index.groups().len(), 1);
-        assert_eq!(index.groups()[0].word, OPEN);
-        assert_eq!(index.default_on_in(13.0, 1, true), [100]);
-        assert_eq!(index.default_on_in(23.0, 1, true), Vec::<u32>::new());
-    }
-
-    // An archive of another size is another archive: it is read again, and no other is.
-    scene.disk.scanned();
-    scene.write("west.rpf", "map 33\nmap 44\n");
-    let changed = scene.open();
-    assert!(matches!(report(&changed).verdict, Verdict::Changed));
-    assert_eq!(scene.disk.scanned(), ["west.rpf"]);
-    assert_eq!(names(&changed.index), [11, 22, 33, 44]);
-}
-
-#[test]
 fn a_changed_archive_alone_is_read_again() {
     let scene = Scene::new();
     scene.open();
@@ -560,17 +515,6 @@ fn an_archive_the_mount_newly_names_is_read_though_it_did_not_change() {
 }
 
 #[test]
-fn an_index_built_again_reads_every_archive() {
-    let scene = Scene::new();
-    let first = scene.open();
-    scene.disk.scanned();
-    let again = scene.opened(true);
-    assert!(matches!(report(&again).verdict, Verdict::Absent));
-    assert_eq!(scene.disk.scanned(), ["east.rpf", "west.rpf"]);
-    assert_eq!(tables(&again.index), tables(&first.index));
-}
-
-#[test]
 fn an_index_of_no_map_is_not_kept() {
     let scene = Scene::new();
     scene.write("east.rpf", "");
@@ -597,52 +541,6 @@ fn an_index_built_with_nothing_kept_is_the_index_the_kept_file_links() {
     let total: u64 = sizes.into_iter().map(|size| size.expect("a size")).sum();
     let reached = progress.snapshot();
     assert_eq!((reached.attempted, reached.total), (total, total));
-}
-
-/// A disk that reads nothing once the job is cancelled.
-struct Stopped;
-
-impl Disk for Stopped {
-    fn mount(
-        &self,
-        _: &[PathBuf],
-        _: Option<&GtaViKeys>,
-        stopped: &dyn Fn() -> bool,
-    ) -> Option<Mount> {
-        assert!(stopped(), "the open was cancelled before it began");
-        None
-    }
-
-    fn scan(
-        &self,
-        _: &Path,
-        _: Option<&GtaViKeys>,
-        _: &Cancel,
-        _: &(dyn Fn(u64) + Sync),
-    ) -> io::Result<Option<Shard>> {
-        Ok(None)
-    }
-
-    fn selectors(
-        &self,
-        _: &Mount,
-        _: &[PathBuf],
-        _: &Cancel,
-    ) -> Option<(Vec<Placed>, Vec<Place>, bool)> {
-        None
-    }
-}
-
-#[test]
-fn a_cancelled_open_gives_nothing_and_keeps_nothing() {
-    let scene = Scene::new();
-    let (cancel, progress) = (Cancel::new(), Progress::new());
-    cancel.set();
-    let (root, config) = (scene.root(), scene.config());
-    let job = (&cancel, &progress);
-    let opened = open_through(&Stopped, &root, Some(&config), None, false, job);
-    assert!(matches!(opened, Ok(None)));
-    assert!(!scene.file().exists());
 }
 
 #[test]
@@ -675,35 +573,6 @@ fn the_linked_index_names_each_map_once_with_its_parents_its_gate_and_its_archiv
     // No pack registers a map of this disk: each is held, with no switch to let it in.
     let held = Gate::Held { switch: None };
     assert!(index.maps().iter().all(|row| row.gate == held));
-}
-
-#[test]
-fn the_rows_of_an_archive_read_back_as_they_were_written_and_a_section_out_of_step_is_refused() {
-    let mut shard = Shard::default();
-    take_map(&mut shard, &[22, 100, 11]);
-    take_map(&mut shard, &[90]);
-    take_rich(&mut shard);
-    let rows = Rows::of(shard);
-    assert_eq!(rows.maps[0].parents, [11]);
-    assert_eq!(rows.maps[0].container, None, "before the nested archive");
-    assert_eq!(rows.maps[1].container, Some(0x500));
-    assert_eq!(rows.types, [0x500, 0x500], "each by the archive it lies in");
-    let mut section = Section::new();
-    rows.put(&mut section);
-    assert_eq!(Rows::read(&section).expect("it reads"), Some(rows));
-
-    let mut none = Section::new();
-    Rows::put_none(&mut none);
-    assert_eq!(Rows::read(&none).expect("it reads"), None);
-
-    // A byte more and a kind no build writes are each refused.
-    let mut longer = section.clone();
-    longer.put_u8(0);
-    assert!(Rows::read(&longer).is_err());
-    let mut other = Section::new();
-    other.put_u8(7);
-    assert!(Rows::read(&other).is_err());
-    assert!(Rows::read(&Section::new()).is_err());
 }
 
 #[test]

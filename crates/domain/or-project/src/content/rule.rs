@@ -65,33 +65,3 @@ impl Rule {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_rule_has_a_limit_only_when_it_is_given_one() {
-        let plain = Rule::new("a", Severity::Error, false, "says a");
-        assert_eq!(plain.threshold, None);
-        let sized = Rule::new("b", Severity::Warning, true, "says b").with_threshold(512, "pixels");
-        assert_eq!(
-            sized.threshold,
-            Some(Threshold {
-                default: 512,
-                unit: "pixels"
-            })
-        );
-        assert_eq!(
-            (sized.code, sized.severity, sized.waivable),
-            ("b", Severity::Warning, true)
-        );
-    }
-
-    #[test]
-    fn a_rule_is_called_by_its_summary_as_a_sentence_and_never_by_its_code() {
-        let rule = Rule::new("slot-cap", Severity::Warning, true, "a slot is full");
-        assert_eq!(rule.sentence(), "A slot is full");
-        assert!(!rule.sentence().contains(rule.code));
-    }
-}

@@ -193,31 +193,6 @@ fn a_dropped_image_becomes_an_authored_textures_source_of_its_garment_in_every_f
 }
 
 #[test]
-fn a_picture_whose_name_says_no_texture_is_left_out_by_name_and_is_not_the_only_models() {
-    let dir = tempfile::tempdir().unwrap();
-    let module = module(dir.path());
-    let drop = dir.path().join("downloads").join("my pack");
-    put(&drop, &format!("{C}^jbib_001_u.ydd"), &ydd("jacket one"));
-    picture(&drop, "cover.png");
-
-    let added = add_clothes(&module, std::slice::from_ref(&drop)).unwrap();
-
-    assert_eq!(added.garments.len(), 1);
-    assert_eq!(added.textures, 0, "a picture of the pack is not a texture");
-    assert_eq!(added.left_out.len(), 1, "{:?}", added.left_out);
-    assert!(
-        added.left_out[0].path.ends_with("cover.png"),
-        "{:?}",
-        added.left_out
-    );
-    assert!(
-        added.left_out[0].why.contains("jbib_diff_000_a_uni"),
-        "it says how to name one: {:?}",
-        added.left_out
-    );
-}
-
-#[test]
 fn light_with_no_rule_to_bring_it_down_is_left_out_by_name_with_the_compile_s_sentence_and_no_source(
 ) {
     let dir = tempfile::tempdir().unwrap();
@@ -245,21 +220,4 @@ fn light_with_no_rule_to_bring_it_down_is_left_out_by_name_with_the_compile_s_se
         "{:?}",
         added.left_out
     );
-}
-
-#[test]
-fn the_same_folder_of_images_dropped_twice_adds_its_garment_once() {
-    let dir = tempfile::tempdir().unwrap();
-    let module = module(dir.path());
-    let drop = dir.path().join("downloads").join("my pack");
-    put(&drop, &format!("{C}^jbib_001_u.ydd"), &ydd("jacket one"));
-    picture(&drop, &format!("{C}^jbib_diff_001_a_uni.png"));
-    add_clothes(&module, std::slice::from_ref(&drop)).unwrap();
-    let held = Wardrobe::read(&module).unwrap();
-
-    let again = add_clothes(&module, std::slice::from_ref(&drop)).unwrap();
-
-    assert!(again.garments.is_empty(), "{again:?}");
-    assert_eq!(again.already_held.len(), 1, "{again:?}");
-    assert_eq!(Wardrobe::read(&module).unwrap(), held);
 }

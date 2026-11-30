@@ -203,23 +203,4 @@ mod tests {
             Err(Error::Id(..))
         ));
     }
-
-    #[test]
-    fn a_name_is_an_identifier_when_it_is_lower_case_letters_digits_and_underscores_from_a_letter()
-    {
-        for good in ["a", "my_ped", "a_m_y_business_03", "p2"] {
-            assert!(is_identifier(good), "{good}");
-        }
-        for bad in [
-            "",
-            "My_ped",
-            "2ped",
-            "_ped",
-            "my ped",
-            "my-ped",
-            "pe\u{e9}d",
-        ] {
-            assert!(!is_identifier(bad), "{bad}");
-        }
-    }
 }

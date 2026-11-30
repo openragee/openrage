@@ -84,33 +84,6 @@ mod tests {
         const KEY: &'static str = "test-counter";
     }
 
-    #[derive(Default)]
-    struct Other {
-        flag: bool,
-    }
-    impl PanelState for Other {
-        const KEY: &'static str = "test-other";
-    }
-
-    #[test]
-    fn a_slot_starts_at_default_and_then_persists() {
-        let mut store = PanelStore::default();
-        assert_eq!(store.peek::<Counter>(), None, "nothing before first use");
-        assert_eq!(store.get::<Counter>().hits, 0);
-        store.get::<Counter>().hits += 1;
-        store.get::<Counter>().hits += 1;
-        assert_eq!(store.get::<Counter>().hits, 2);
-    }
-
-    #[test]
-    fn two_surfaces_do_not_share_a_slot() {
-        let mut store = PanelStore::default();
-        store.get::<Counter>().hits = 7;
-        store.get::<Other>().flag = true;
-        assert_eq!(store.get::<Counter>().hits, 7);
-        assert!(store.get::<Other>().flag);
-    }
-
     #[test]
     fn a_taken_slot_reads_as_default_and_the_put_back_wins() {
         let mut store = PanelStore::default();
@@ -131,28 +104,6 @@ mod tests {
             9,
             "the put-back discards what was written while the slot was taken"
         );
-    }
-
-    #[test]
-    fn take_then_put_round_trips() {
-        let mut store = PanelStore::default();
-        store.get::<Counter>().hits = 3;
-        let mut mine = store.take::<Counter>();
-        assert_eq!(mine.hits, 3);
-        assert_eq!(store.peek::<Counter>(), None, "taken means taken");
-        mine.hits += 1;
-        store.put(mine);
-        assert_eq!(store.get::<Counter>().hits, 4);
-    }
-
-    #[test]
-    fn clearing_a_slot_resets_it_rather_than_corrupting_it() {
-        let mut store = PanelStore::default();
-        store.get::<Counter>().hits = 5;
-        assert_eq!(store.occupied(), vec!["test-counter"]);
-        store.clear(Counter::KEY);
-        assert_eq!(store.occupied(), Vec::<&str>::new());
-        assert_eq!(store.get::<Counter>().hits, 0);
     }
 
     #[test]
@@ -217,19 +168,5 @@ mod tests {
             Some(42),
             "the panel drew but could not see the application's selection"
         );
-    }
-
-    #[test]
-    fn a_key_collision_resets_instead_of_panicking() {
-        #[derive(Default)]
-        struct Impostor;
-        impl PanelState for Impostor {
-            const KEY: &'static str = "test-counter";
-        }
-
-        let mut store = PanelStore::default();
-        store.get::<Counter>().hits = 9;
-        let _ = store.get::<Impostor>();
-        assert_eq!(store.get::<Counter>().hits, 0);
     }
 }

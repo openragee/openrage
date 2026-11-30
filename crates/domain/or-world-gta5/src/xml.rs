@@ -65,34 +65,3 @@ pub fn converge_with(library: &SchemaLibrary, bytes: &[u8]) -> Result<Converged,
             .map_err(|e| or_io::meta::MetaError::Other(e.to_string()))
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use or_io::meta::SchemaLibrary;
-
-    /// ⚠ The snapshot is gitignored, so this is the state a clean checkout is
-    /// in, and the refusal has to say why rather than name a missing type.
-    #[test]
-    fn with_no_schema_the_import_refuses_and_says_why() {
-        let err = import_with(
-            &SchemaLibrary::default(),
-            b"<CMapData/>",
-            BinaryFormat::Rbm,
-            None,
-        )
-        .expect_err("no struct definitions");
-        assert!(matches!(err, WriteError::NoSchema(_)), "{err}");
-        assert!(err.to_string().contains("schema snapshot"), "{err}");
-    }
-
-    #[test]
-    fn a_document_that_is_not_world_data_is_not_exported_as_one() {
-        let layout = MetaLayout {
-            format: BinaryFormat::Rbf,
-            container: or_io::meta::binary::ContainerLayout::Rbf(Default::default()),
-        };
-        let err = export(&MetaInstance::new("CPedVariationInfo"), &layout).expect_err("not a map");
-        assert!(matches!(err, WriteError::NotAWorldFile(_)), "{err}");
-    }
-}

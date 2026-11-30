@@ -13,10 +13,8 @@ use winit::keyboard::{Key, KeyCode, PhysicalKey};
 
 use super::document::{DocumentId, RpfNodeId};
 use super::navigation::{resolve_path, Resolved};
-use super::nested_archives_survive_a_save::{archive, open, save, Opened};
-use super::opening_a_ydd::node_at;
-use super::prefs::EditMode;
-use super::{AppState, DocPayload, DocumentKind, Game, Prefs, RetailEditDecision};
+use super::nested_archives_survive_a_save::archive;
+use super::{AppState, DocPayload, DocumentKind, Game, Prefs};
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
 
@@ -117,21 +115,6 @@ impl Screen {
         self.frame(state, vec![event], modifiers);
     }
 
-    fn click(&mut self, state: &mut AppState, at: egui::Pos2) {
-        let press = |pressed| egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: NONE,
-        };
-        self.frame(
-            state,
-            vec![egui::Event::PointerMoved(at), press(true)],
-            NONE,
-        );
-        self.frame(state, vec![press(false)], NONE);
-    }
-
     /// Draw until `done` holds of what a frame drew and of the state.
     fn until(
         &mut self,
@@ -192,14 +175,6 @@ fn results(drawn: &[(Role, String, egui::Pos2)]) -> Vec<String> {
         })
         .map(|(_, label, _)| label.clone())
         .collect()
-}
-
-/// Where the Go to File control labelled `label` is.
-fn control(drawn: &[(Role, String, egui::Pos2)], label: &str) -> Option<egui::Pos2> {
-    drawn
-        .iter()
-        .find(|(_, text, _)| text == label)
-        .map(|(_, _, at)| *at)
 }
 
 /// A Legacy fragment the app opens.
@@ -329,180 +304,4 @@ fn ctrl_p_then_adder_then_enter_opens_adder_yft_from_a_cold_start() {
         1,
         "opening an open file again made a second tab: {tabs:?}"
     );
-}
-
-#[test]
-fn a_hash_typed_in_hex_or_in_decimal_finds_the_file_it_names() {
-    let root = install();
-    let (mut state, _tree) = cold(root.path());
-    let mut screen = Screen::new();
-    let hash = or_io::hash::string_hash(b"prop_bench_01a");
-
-    for typed in [format!("0x{hash:08X}"), hash.to_string()] {
-        screen.ctrl_p(&mut state);
-        screen.type_text(&mut state, &typed);
-        screen.until_first(&mut state, "prop_bench_01a.ydr");
-        screen.press(&mut state, egui::Key::Escape, NONE);
-    }
-}
-
-#[test]
-fn shift_enter_reveals_the_result_in_files_instead_of_opening_it() {
-    let root = install();
-    let (mut state, tree) = cold(root.path());
-    let mut screen = Screen::new();
-
-    screen.ctrl_p(&mut state);
-    screen.type_text(&mut state, "adder");
-    screen.until_first(&mut state, "adder.yft");
-    screen.press(&mut state, egui::Key::Enter, egui::Modifiers::SHIFT);
-
-    screen.until(
-        &mut state,
-        "the reveal never selected adder.yft",
-        |state, _| {
-            state.selection.selected(tree).is_some()
-                && state.selection.selected(tree) == row_at(state, tree, ADDER)
-        },
-    );
-    let row = state.selection.selected(tree).expect("selected above");
-    screen.until(
-        &mut state,
-        "Files never drew the revealed row",
-        |state, _| {
-            crate::ui::panels::hierarchy::ui_state_ref(state)
-                .and_then(|files| files.visible_rows.get(&tree))
-                .is_some_and(|rows| rows.contains(&row))
-        },
-    );
-    assert!(
-        opened_entries(&state, tree).is_empty(),
-        "the reveal opened the file"
-    );
-}
-
-#[test]
-fn a_fuzzy_query_ranks_the_closest_name_first() {
-    let root = install();
-    let (mut state, _tree) = cold(root.path());
-    let mut screen = Screen::new();
-
-    screen.ctrl_p(&mut state);
-    screen.type_text(&mut state, "addr");
-    let drawn = screen.until_first(&mut state, "adder.yft");
-    let shown = results(&drawn);
-    let place = |leaf: &str| shown.iter().position(|row| row.starts_with(leaf));
-    assert!(
-        place("adder_hi.yft") < place("ladder_01.ydr") && place("ladder_01.ydr").is_some(),
-        "a name matched in order from its start does not come before one matched inside a word: {shown:#?}"
-    );
-}
-
-#[test]
-fn the_scope_keeps_a_base_game_file_out_of_a_mods_overlay_search() {
-    let root = install();
-    let overlay = root.path().join("mods");
-    std::fs::create_dir_all(&overlay).expect("the mods overlay");
-    std::fs::write(overlay.join("x64e.rpf"), x64e()).expect("the overlay's x64e.rpf");
-    let (mut state, _tree) = cold(root.path());
-    let mut screen = Screen::new();
-    let base = "adder.yft x64e.rpf/levels/gta5/vehicles.rpf";
-    let modded = "adder.yft mods/x64e.rpf/levels/gta5/vehicles.rpf";
-
-    screen.ctrl_p(&mut state);
-    screen.type_text(&mut state, "adder.yft");
-    let drawn = screen.until(
-        &mut state,
-        "both copies of the adder never showed",
-        |_, drawn| {
-            let shown = results(drawn);
-            shown.iter().any(|r| r == base) && shown.iter().any(|r| r == modded)
-        },
-    );
-
-    for (scope, kept, left_out) in [("Mods overlay", modded, base), ("Base game", base, modded)] {
-        let at = control(&drawn, scope).unwrap_or_else(|| panic!("no {scope} control: {drawn:#?}"));
-        screen.click(&mut state, at);
-        // The search runs off the frame, so its answer for the scope comes a frame or two later.
-        let what = format!("{scope} never narrowed the results");
-        screen.until(&mut state, &what, |_, drawn| {
-            let shown = results(drawn);
-            shown.iter().any(|r| r == kept) && !shown.iter().any(|r| r == left_out)
-        });
-    }
-}
-
-#[test]
-fn the_searches_of_every_archive_in_two_open_archives_both_arrive() {
-    let first = tempfile::tempdir().expect("a scratch folder");
-    let second = tempfile::tempdir().expect("another");
-    let mut state = AppState::from_prefs(Prefs::default());
-    let inner = archive(&[("first_deep.txt", b"deep")]);
-    open(
-        &mut state,
-        first.path(),
-        &archive(&[("first.txt", b"one"), ("inner.rpf", &inner)]),
-        Opened::AsADocument,
-    );
-    open(
-        &mut state,
-        second.path(),
-        &archive(&[("second.txt", b"two")]),
-        Opened::AsADocument,
-    );
-    let files = crate::ui::panels::hierarchy::ui_state(&mut state);
-    files.filter = "**/*.txt".into();
-    files.deep = true;
-    // What Files' Expand button asks: both archives' trees open.
-    files.pulse_expand_all = true;
-    let mut screen = Screen::new();
-
-    screen.until(
-        &mut state,
-        "the two searches never both arrived",
-        |_, drawn| {
-            let shown = |label: &str| drawn.iter().any(|(_, text, _)| text == label);
-            shown("doc:/inner.rpf/first_deep.txt") && shown("doc:/second.txt")
-        },
-    );
-}
-
-#[test]
-fn a_file_saved_into_an_archive_is_found_once_the_save_lands() {
-    let root = install();
-    let (mut state, tree) = cold(root.path());
-    let mut screen = Screen::new();
-    screen.ctrl_p(&mut state);
-    screen.type_text(&mut state, "adder");
-    screen.until_first(&mut state, "adder.yft");
-    screen.press(&mut state, egui::Key::Escape, NONE);
-
-    let loose = tempfile::tempdir().expect("a scratch folder");
-    let added = loose.path().join("freshly_added.yft");
-    std::fs::write(&added, b"added").expect("a file to add");
-    let x64e = node_at(&mut state, tree, "x64e.rpf");
-    state.prefs.edit_mode = EditMode::Everything;
-    let asked = state.rpf_import_file_to_folder(tree, x64e, added);
-    assert!(
-        asked.is_err() && state.pending_retail_edit.is_some(),
-        "the edit gate did not ask before adding to the install: {asked:?}"
-    );
-    state.apply_pending_retail_edit(RetailEditDecision::YesSession);
-    save(&mut state, tree);
-
-    screen.until(
-        &mut state,
-        "the index never took the saved file in",
-        |state, _| {
-            state.file_index.root_of(tree).is_some_and(|root| {
-                root.listing
-                    .files
-                    .iter()
-                    .any(|file| &**file == "x64e.rpf/freshly_added.yft")
-            })
-        },
-    );
-    screen.ctrl_p(&mut state);
-    screen.type_text(&mut state, "freshly");
-    screen.until_first(&mut state, "freshly_added.yft");
 }

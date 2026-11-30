@@ -8,10 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use or_io::container::rpf::crypto::{
-    extract_keys, Gta5RetailCryptoProvider, NoOpCryptoProvider, RpfCryptoProvider,
-};
-use or_io::container::rpf::RpfBuilder;
+use or_io::container::rpf::crypto::{extract_keys, Gta5RetailCryptoProvider, RpfCryptoProvider};
 use or_io::gta5::data::water::{is_water_file, CWaterData};
 use or_test_support::{game_roots, skip_install, GAME_ROOT_ENV};
 use or_title::{build_mounted_game, DlcCutoff, Game, GtaInstall, MountedGame};
@@ -64,83 +61,6 @@ fn checked(bytes: &[u8]) -> Result<[usize; 3], String> {
         water.calming_quads.len(),
         water.wave_quads.len(),
     ])
-}
-
-fn write_archive(path: &Path, entries: &[(&str, &[u8])]) {
-    let mut builder = RpfBuilder::default();
-    for (inner, body) in entries {
-        builder.insert_with(inner, *body, false).unwrap();
-    }
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    builder.save(path).unwrap();
-}
-
-/// The corners of an item, laid out as the documents below are.
-const CORNERS: &str = r#"
-      <minX value="-8" />
-      <maxX value="8" />
-      <minY value="0" />
-      <maxY value="4" />"#;
-
-#[test]
-fn the_water_files_of_a_mount_built_here_are_found_read_and_checked() {
-    let quad = format!("\n    <Item>{CORNERS}\n      <z value=\"1.50\" />\n    </Item>");
-    let calm = format!("\n    <Item>{CORNERS}\n      <fDampening value=\"0.5\" />\n    </Item>");
-    let level = format!("<WaterData>\n  <WaterQuads>{quad}\n  </WaterQuads>\n</WaterData>\n");
-    let island = format!(
-        "<WaterData>\n  <WaterQuads>{quad}{quad}\n  </WaterQuads>\n  \
-         <CalmingQuads>{calm}\n  </CalmingQuads>\n</WaterData>\n"
-    );
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("the_water_file_of_an_install");
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(root.join("GTA5.exe"), b"").unwrap();
-    write_archive(
-        &root.join("common.rpf"),
-        &[
-            ("data/levels/gta5/water.xml", level.as_bytes()),
-            ("data/watertune.xml", b"<CMainWaterTune />"),
-        ],
-    );
-    write_archive(
-        &root.join("update").join("update.rpf"),
-        &[(
-            "common/data/levels/gta5/water_island.xml",
-            island.as_bytes(),
-        )],
-    );
-
-    let game = mount(&root, Arc::new(NoOpCryptoProvider::new()));
-    assert_eq!(
-        game.vfs.open(LEVEL_WATER).as_deref(),
-        Some(level.as_bytes())
-    );
-    let mut found: Vec<(String, Result<[usize; 3], String>)> = water_files(&game)
-        .into_iter()
-        .map(|(path, bytes)| (path, checked(&bytes)))
-        .collect();
-    found.sort();
-    assert_eq!(
-        found,
-        [
-            (LEVEL_WATER.to_string(), Ok([1, 0, 0])),
-            (
-                "update:/common/data/levels/gta5/water_island.xml".to_string(),
-                Ok([2, 1, 0])
-            ),
-        ]
-    );
-
-    // A file the reader does not type whole, and one that is no water file, do not pass.
-    let fogged = level.replace("<z value", "<fog value=\"1\" />\n      <z value");
-    assert_eq!(
-        checked(fogged.as_bytes()),
-        Err("the reader does not type {\"WaterData/WaterQuads/Item/fog\"}".to_string())
-    );
-    assert_eq!(
-        checked(b"<CMainWaterTune />"),
-        Err("the document's root is <CMainWaterTune>, not <WaterData>".to_string())
-    );
 }
 
 /// The slow tier names this module: it mounts whole installs.

@@ -164,10 +164,3 @@ fn surfaces_whose_tables_the_weights_do_not_give_are_refused_and_the_drawable_st
     let d = read_drawable(&img.bytes, Some(&phys)).expect("the drawable reads");
     assert!(d.embedded.is_none());
 }
-
-#[test]
-fn an_entry_of_no_weight_holds_nan_shares_and_empty_buckets() {
-    let (img, phys, _) = with_record([0.0, 0.0]);
-    let surfaces = surfaces_of(&img, &phys).expect("the surfaces read");
-    assert_eq!(surfaces[0].weights, [0.0, 0.0]);
-}

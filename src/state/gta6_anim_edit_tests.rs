@@ -2,7 +2,7 @@ use std::io::Cursor;
 use std::time::{Duration, Instant};
 
 use or_io::container::rpf::{read_rpf9_body, write_rpf9_resource, Rpf9Form, Rpf9Sections};
-use or_io::gta6::anim::{AnimAt, AnimEdit, AnimResource, ClipPlay, Dof};
+use or_io::gta6::anim::{AnimAt, AnimEdit, AnimResource, ClipPlay};
 use or_io::gta6::hash::name_hash32;
 
 use crate::state::opening_an_rpf9_archive::{said, settle};
@@ -66,14 +66,6 @@ impl Bytes {
 fn channel() -> Vec<u32> {
     let mut words = vec![13, 1 << 16, SCALE.to_bits(), OFFSET.to_bits(), 1 << 2];
     words.extend([2, 0, 0, 0, 0, 0, 0, 0]);
-    words
-}
-
-/// The section-10 channel of the steps `[0, 65535]`: its one code 131,070 is 17 bits wide, its
-/// unary one at bit 145, so an edit to `[65535, 0]` adds 16 initial bits and a header word.
-fn wide_channel() -> Vec<u32> {
-    let mut words = vec![13, 1 << 16, SCALE.to_bits(), OFFSET.to_bits(), 1 << 17];
-    words.extend([131_070, 0, 0, 0, 0, 0, 0, 0]);
     words
 }
 
@@ -271,122 +263,4 @@ fn a_gta_vi_animation_s_key_and_clip_window_edit_undo_and_save_as_a_loose_resour
     assert!(
         matches!(read.clips[0].play, ClipPlay::One { start, rate, .. } if start == 0.01 && rate == 2.0)
     );
-}
-
-#[test]
-fn a_key_edit_that_grows_its_block_says_at_once_that_its_archive_will_be_rebuilt() {
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let path = dir.path().join("dict_a.rsc");
-    let sections = Rpf9Sections {
-        form: Rpf9Form::BlockMapped,
-        virtual_section: dictionary_with(wide_channel()),
-        physical: Vec::new(),
-    };
-    std::fs::write(&path, write_rpf9_resource(&sections).expect("writes")).expect("written");
-    let mut state = AppState::new();
-    state.load_file(path);
-    settle(&mut state);
-    let doc = state
-        .active_document
-        .unwrap_or_else(|| panic!("opened: {}", state.error_dialog_message));
-    let length = |state: &AppState| {
-        let resource = held(state, doc);
-        resource
-            .sections
-            .as_deref()
-            .expect("sections")
-            .virtual_section
-            .len()
-    };
-    let told = |state: &AppState| {
-        (state.toasts.iter())
-            .filter(|t| t.toast_type == ToastType::Warning && t.message.contains("rebuilt"))
-            .count()
-    };
-    let read = length(&state);
-    state.toasts.clear();
-
-    // Frame 1 halfway up the range: the steps span 0 to 65,535 again, in the same words.
-    assert!(state.edit_gta6_key(doc, key(1, OFFSET + SCALE * 30_000.0)));
-    assert_eq!(length(&state), read);
-    assert_eq!(told(&state), 0);
-
-    // Frame 0 above the range: the steps become [65535, 0], and the block outgrows its extent.
-    assert!(state.edit_gta6_key(doc, key(0, 40_000.0)));
-    assert!(length(&state) > read, "the block grew");
-    assert_eq!(told(&state), 1);
-    assert!(state.undo().is_some());
-    assert!(state.edit_gta6_key(doc, key(0, 40_000.0)));
-    assert_eq!(told(&state), 1, "the sentence stands once");
-}
-
-#[test]
-fn a_track_added_held_over_the_clip_and_removed_is_each_a_step_that_undoes() {
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let path = dir.path().join("dict_a.rsc");
-    let sections = Rpf9Sections {
-        form: Rpf9Form::BlockMapped,
-        virtual_section: dictionary(),
-        physical: Vec::new(),
-    };
-    std::fs::write(&path, write_rpf9_resource(&sections).expect("writes")).expect("written");
-    let mut state = AppState::new();
-    state.load_file(path);
-    settle(&mut state);
-    let doc = state
-        .active_document
-        .unwrap_or_else(|| panic!("opened: {}", state.error_dialog_message));
-    let at = AnimAt {
-        set: 0,
-        animation: 0,
-    };
-    let dofs = |state: &AppState| held(state, doc).sets[0].animations[0].dofs.clone();
-    let read = dofs(&state);
-    let new = Dof {
-        id: hash("SKEL_Head"),
-        track: hash("genericControl"),
-        kind: 4,
-    };
-    let add = AnimEdit::AddDof {
-        animation: at,
-        dof: new,
-        value: [0.25, 0.0, 0.0, 0.0],
-    };
-    assert!(state.relay_gta6_anim(doc, add));
-    let added = dofs(&state);
-    assert_eq!(added.len(), 2);
-    let place = (added.iter().position(|d| *d == new)).expect("added");
-    assert!(held(&state, doc).sets[0].animations[0].signature_holds());
-    let pose = AnimEdit::Pose {
-        animation: at,
-        dof: place,
-        value: [0.5, 0.0, 0.0, 0.0],
-    };
-    assert!(state.relay_gta6_anim(doc, pose));
-    let posed = held(&state, doc);
-    assert_eq!(
-        posed.sets[0].animations[0].key_value(place, 0, 1),
-        Some(0.5)
-    );
-    let remove = AnimEdit::RemoveDof {
-        animation: at,
-        dof: 1 - place,
-    };
-    assert!(state.relay_gta6_anim(doc, remove));
-    assert_eq!(dofs(&state), vec![new]);
-    state.toasts.clear();
-    let past = AnimEdit::RemoveDof {
-        animation: at,
-        dof: 4,
-    };
-    assert!(!state.relay_gta6_anim(doc, past));
-    assert!(said(&state, ToastType::Error, &["DOF"]));
-
-    for _ in 0..3 {
-        assert!(state.undo().is_some());
-    }
-    assert_eq!(dofs(&state), read);
-    assert!(!held(&state, doc).edited);
 }

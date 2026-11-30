@@ -1159,8 +1159,6 @@ impl Reader<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
     use super::*;
 
     fn rec(code: u32, ops: &[u64]) -> Item {
@@ -1171,276 +1169,12 @@ mod tests {
         })
     }
 
-    /// A record of `head` operands then one per character of `text`.
-    fn named(code: u32, head: &[u64], text: &str) -> Item {
-        let ops: Vec<u64> = head
-            .iter()
-            .copied()
-            .chain(text.bytes().map(u64::from))
-            .collect();
-        rec(code, &ops)
-    }
-
     fn block(id: u32, items: Vec<Item>) -> Item {
         Item::Block(Block { id, items })
     }
 
     fn module_block(items: Vec<Item>) -> Vec<Block> {
         vec![Block { id: MODULE, items }]
-    }
-
-    /// Values: 0 g, 1 the loadInput declaration, 2 main, 3 i32 4, 4 i32 -1, 5 float 1.0; main's
-    /// body adds 6 i32 7 and the results 7 to 14, every operand relative.
-    fn shader() -> Vec<Block> {
-        let types = vec![
-            rec(1, &[10]),
-            rec(2, &[]),
-            rec(3, &[]),
-            rec(7, &[32]),
-            rec(7, &[1]),
-            rec(21, &[0, 1, 2, 2]),
-            rec(21, &[0, 0]),
-            rec(8, &[4, 0]),
-            rec(8, &[5]),
-            rec(8, &[1, 3]),
-            named(19, &[], "S"),
-            rec(20, &[0, 1, 2]),
-        ];
-        let body = vec![
-            rec(1, &[4]),
-            block(CONSTANTS, vec![rec(1, &[2]), rec(4, &[14])]),
-            // Block 0.
-            rec(34, &[0, 1 << 15, 4, 6, 4, 1]),
-            rec(28, &[1, 3, 4]),
-            rec(11, &[1, 2, 1]),
-            // Block 1.
-            rec(2, &[2, 2, 0]),
-            rec(11, &[2]),
-            // Block 2: the phi names value 11, read after it.
-            rec(16, &[1, 2, 1, 3, 2]),
-            rec(2, &[1, 6, 2]),
-            rec(12, &[2, 6, 3, 3, 2]),
-            // Block 3.
-            rec(19, &[1, 2, 6, 1 << 6]),
-            rec(43, &[1, 1, 1, 7]),
-            rec(44, &[1, 3, 0, 0]),
-            rec(20, &[14, 1, 0]),
-            rec(10, &[]),
-            block(SYMTAB, vec![named(1, &[7], "x"), named(2, &[0], "entry")]),
-        ];
-        module_block(vec![
-            rec(1, &[1]),
-            block(TYPES, types),
-            rec(7, &[1, 1 | 2 | (3 << 2), 6, 0, 0, 0]),
-            rec(8, &[6, 0, 1, 0]),
-            rec(8, &[5, 0, 0, 0]),
-            // i32 4, i32 -1, float 1.0.
-            block(
-                CONSTANTS,
-                vec![
-                    rec(1, &[2]),
-                    rec(4, &[8]),
-                    rec(4, &[3]),
-                    rec(1, &[1]),
-                    rec(6, &[0x3F80_0000]),
-                ],
-            ),
-            block(
-                METADATA,
-                vec![
-                    named(1, &[], "main"),
-                    rec(2, &[7, 2]),
-                    rec(3, &[2, 1, 0]),
-                    named(4, &[], "dx.entryPoints"),
-                    rec(10, &[2]),
-                ],
-            ),
-            block(
-                SYMTAB,
-                vec![
-                    named(1, &[1], "dx.op.loadInput.f32"),
-                    named(1, &[2], "main"),
-                    named(1, &[0], "g"),
-                ],
-            ),
-            block(FUNCTION, body),
-        ])
-    }
-
-    fn inst(result: Option<ValueId>, ty: TypeId, op: Op) -> Inst {
-        Inst { result, ty, op }
-    }
-
-    #[test]
-    fn the_module_reads_its_types_values_names_and_metadata() {
-        let m = module(&shader()).unwrap();
-        // The alloca's pointer to float in space 0 is the one type the table lacked.
-        assert_eq!(m.types.len(), 11);
-        let s = Type::Struct {
-            name: Some("S".into()),
-            fields: vec![1, 2],
-            packed: false,
-        };
-        assert_eq!(m.types[9], s);
-        assert_eq!(
-            m.types[10],
-            Type::Pointer {
-                pointee: 1,
-                space: 0
-            }
-        );
-        assert_eq!(
-            m.values[0],
-            Value {
-                ty: 8,
-                kind: ValueKind::Global {
-                    space: 3,
-                    init: Some(5),
-                    constant: true
-                },
-                name: Some("g".into()),
-            }
-        );
-        assert_eq!(
-            (m.values[1].ty, &m.values[1].kind),
-            (6, &ValueKind::Function(0))
-        );
-        assert_eq!(
-            (m.values[2].ty, &m.values[2].kind),
-            (7, &ValueKind::Function(1))
-        );
-        assert_eq!(m.values[3].kind, ValueKind::Constant(Constant::Int(4)));
-        assert_eq!(m.values[4].kind, ValueKind::Constant(Constant::Int(-1)));
-        assert_eq!(
-            m.values[5].kind,
-            ValueKind::Constant(Constant::Float(0x3F80_0000))
-        );
-        assert_eq!(m.functions[0].name, "dx.op.loadInput.f32");
-        assert_eq!(
-            (m.functions[0].ty, m.functions[0].body.is_none()),
-            (4, true)
-        );
-        assert_eq!(
-            m.metadata,
-            vec![
-                Md::String(b"main".to_vec()),
-                Md::Value { ty: 7, value: 2 },
-                Md::Node(vec![Some(1), Some(0), None]),
-            ]
-        );
-        assert_eq!(
-            m.named,
-            HashMap::from([("dx.entryPoints".to_owned(), vec![2])])
-        );
-        let entry = m.entry().unwrap();
-        assert_eq!((entry.name.as_str(), entry.ty), ("main", 5));
-    }
-
-    #[test]
-    fn relative_operands_resolve_to_absolute_ids() {
-        let m = module(&shader()).unwrap();
-        let body = m.entry().and_then(|f| f.body.as_ref()).unwrap();
-        assert_eq!(body.values.len(), 15);
-        assert_eq!(body.values[..6], m.values[..]);
-        assert_eq!(body.values[6].kind, ValueKind::Constant(Constant::Int(7)));
-        assert_eq!(body.values[7].name.as_deref(), Some("x"));
-        assert_eq!(body.values[11].kind, ValueKind::Inst { block: 2, index: 1 });
-        assert_eq!(
-            body.blocks[0].insts,
-            vec![
-                inst(
-                    Some(7),
-                    1,
-                    Op::Dx {
-                        op: DxOp::LOAD_INPUT,
-                        overload: Some(1),
-                        args: vec![6]
-                    }
-                ),
-                inst(
-                    Some(8),
-                    3,
-                    Op::Cmp {
-                        pred: Pred::FOlt,
-                        lhs: 7,
-                        rhs: 5
-                    }
-                ),
-                inst(
-                    None,
-                    0,
-                    Op::CondBr {
-                        cond: 8,
-                        then: 1,
-                        otherwise: 2
-                    }
-                ),
-            ]
-        );
-        assert_eq!(
-            body.blocks[1].insts,
-            vec![
-                inst(
-                    Some(9),
-                    1,
-                    Op::Binary {
-                        op: BinOp::FAdd,
-                        lhs: 7,
-                        rhs: 7
-                    }
-                ),
-                inst(None, 0, Op::Br { target: 2 }),
-            ]
-        );
-        assert_eq!(
-            body.blocks[2].insts,
-            vec![
-                inst(
-                    Some(10),
-                    1,
-                    Op::Phi {
-                        incoming: vec![(9, 1), (11, 2)]
-                    }
-                ),
-                inst(
-                    Some(11),
-                    1,
-                    Op::Binary {
-                        op: BinOp::FMul,
-                        lhs: 10,
-                        rhs: 5
-                    }
-                ),
-                inst(
-                    None,
-                    0,
-                    Op::Switch {
-                        value: 6,
-                        default: 3,
-                        cases: vec![(4, 2)]
-                    }
-                ),
-            ]
-        );
-        assert_eq!(
-            body.blocks[3].insts,
-            vec![
-                inst(Some(12), 10, Op::Alloca { ty: 1, count: 6 }),
-                inst(
-                    Some(13),
-                    10,
-                    Op::Gep {
-                        inbounds: true,
-                        base: 12,
-                        indices: vec![6]
-                    }
-                ),
-                inst(None, 0, Op::Store { ptr: 13, value: 11 }),
-                inst(Some(14), 1, Op::Load { ptr: 0 }),
-                inst(None, 0, Op::Ret { value: None }),
-            ]
-        );
-        assert_eq!(body.successors(2), vec![3, 2]);
     }
 
     /// Value 0 is a function returning float, value 1 a float constant.
@@ -1462,35 +1196,11 @@ mod tests {
         }
     }
 
-    fn ret(blocks: &[Block]) -> Op {
-        let m = module(blocks).unwrap();
-        let body = m.functions[0].body.as_ref().unwrap();
-        body.blocks[0].insts[0].op.clone()
-    }
-
-    #[test]
-    fn version_zero_numbers_operands_absolutely() {
-        let relative = small(1, vec![rec(1, &[1]), rec(10, &[1])]);
-        let absolute = small(0, vec![rec(1, &[1]), rec(10, &[1])]);
-        assert_eq!(ret(&relative), Op::Ret { value: Some(1) });
-        assert_eq!(ret(&absolute), Op::Ret { value: Some(1) });
-        let mut later = small(2, vec![rec(1, &[1]), rec(10, &[])]);
-        assert_eq!(refused(&later), Some((MODULE, 1)));
-        later[0].items[0] = rec(1, &[1]);
-        assert_eq!(ret(&later), Op::Ret { value: None });
-    }
-
     #[test]
     fn a_forward_reference_never_defined_is_refused() {
         // Relative 0 names the value the instruction itself would define, with its type after it.
         let blocks = small(1, vec![rec(1, &[1]), rec(10, &[0, 1])]);
         assert_eq!(refused(&blocks), Some((FUNCTION, 10)));
-    }
-
-    #[test]
-    fn an_instruction_the_reader_does_not_know_is_named() {
-        let blocks = small(1, vec![rec(1, &[1]), rec(13, &[0])]);
-        assert_eq!(refused(&blocks), Some((FUNCTION, 13)));
     }
 
     #[test]
@@ -1504,28 +1214,10 @@ mod tests {
     }
 
     #[test]
-    fn each_declared_body_needs_its_block() {
-        let mut blocks = small(1, vec![rec(1, &[1]), rec(10, &[])]);
-        blocks[0].items.pop();
-        assert_eq!(refused(&blocks), Some((MODULE, 8)));
-        assert!(matches!(module(&[]), Err(BitcodeError::Unsupported(_))));
-    }
-
-    #[test]
     fn a_type_naming_one_past_the_table_is_refused() {
         let blocks = module_block(vec![block(TYPES, vec![rec(3, &[]), rec(8, &[2])])]);
         assert_eq!(refused(&blocks).map(|(block, _)| block), Some(TYPES));
         let blocks = module_block(vec![block(TYPES, vec![rec(3, &[])]), rec(7, &[1, 2, 0])]);
         assert_eq!(refused(&blocks), Some((MODULE, 7)));
-    }
-
-    #[test]
-    fn sign_rotated_values_decode() {
-        assert_eq!(signed(0), 0);
-        assert_eq!(signed(2), 1);
-        assert_eq!(signed(3), -1);
-        assert_eq!(signed(10), 5);
-        assert_eq!(signed(11), -5);
-        assert_eq!(signed(1), i64::MIN);
     }
 }

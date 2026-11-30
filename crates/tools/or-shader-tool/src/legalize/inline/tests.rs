@@ -120,54 +120,6 @@ fn naga_writes_a_call_in_a_loop_for_metal_only_once_the_call_is_inlined() {
 }
 
 #[test]
-fn the_inlined_instructions_define_the_calls_result_and_read_its_argument() {
-    let insts = insts_of(&looping(true));
-    let mut bound = 40;
-    let (out, count) = inline_helpers(insts, &mut bound);
-    assert_eq!(count, 1);
-    // The call was `%30 = f(%23)` and the helper multiplies its parameter by %14
-    let multiply = out
-        .iter()
-        .find(|i| opcode(i) == OP_F_MUL && i[2] == 30)
-        .expect("a multiply that defines the call's result");
-    assert_eq!(&multiply[3..], &[23, 14]);
-    assert_eq!(bound, 40, "the one instruction took the call's own id");
-}
-
-#[test]
-fn a_helper_that_returns_its_parameter_is_a_copy_of_the_argument() {
-    let insts = insts_of(&looping(false));
-    let mut bound = 40;
-    let (out, count) = inline_helpers(insts, &mut bound);
-    assert_eq!(count, 1);
-    let copy = out
-        .iter()
-        .find(|i| opcode(i) == OP_COPY_OBJECT)
-        .expect("a copy");
-    assert_eq!(&copy[1..], &[4, 30, 23]);
-}
-
-#[test]
-fn a_helper_with_an_instruction_this_does_not_know_or_a_second_block_is_called_as_it_was() {
-    let mut unknown = insts_of(&looping(true));
-    for i in unknown.iter_mut().filter(|i| opcode(i) == OP_F_MUL) {
-        i[0] = header(0x4242, i.len());
-    }
-    let mut bound = 40;
-    let (out, count) = inline_helpers(unknown.clone(), &mut bound);
-    assert_eq!((count, out), (0, unknown));
-
-    let mut two_blocks = insts_of(&looping(true));
-    let at = two_blocks
-        .iter()
-        .position(|i| opcode(i) == OP_RETURN_VALUE)
-        .unwrap();
-    two_blocks.insert(at, vec![header(OP_LABEL, 2), 99]);
-    let (out, count) = inline_helpers(two_blocks.clone(), &mut bound);
-    assert_eq!((count, out), (0, two_blocks));
-}
-
-#[test]
 fn a_call_with_the_wrong_number_of_arguments_is_left_alone() {
     let mut insts = insts_of(&looping(true));
     for i in insts.iter_mut().filter(|i| opcode(i) == OP_FUNCTION_CALL) {

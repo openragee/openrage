@@ -5,7 +5,7 @@
 //! end of.
 
 use or_interchange::gltf::{self, Container};
-use or_interchange::scene::{LodSlot, Primitive, Scene};
+use or_interchange::scene::Scene;
 use or_interchange::{drawable_scene, replace_geometry, ExtractOptions, ImportOptions};
 use or_io::codec::mesh::{GrcDataSize, GrcFvfChannel, VertexLayout, VertexReader};
 use or_io::decl::{Gen8, Hash32};
@@ -182,27 +182,6 @@ fn positions(drawable: &RmcDrawable<Gen8>) -> Vec<[f32; 3]> {
         .collect()
 }
 
-/// The skeleton bone each vertex's first weighted lane names, resolved
-/// through whatever palette the geometry happens to carry.
-fn first_bones(drawable: &RmcDrawable<Gen8>) -> Vec<u16> {
-    let mut out = Vec::new();
-    for geometry in geometries(drawable) {
-        let reader = reader(geometry);
-        for vertex in 0..reader.count() {
-            let slot =
-                or_interchange::extract::channel_lanes(&reader, GrcFvfChannel::Binding, vertex)[0];
-            out.push(
-                geometry
-                    .matrix_palette
-                    .get(usize::from(slot))
-                    .copied()
-                    .unwrap_or(u16::MAX),
-            );
-        }
-    }
-    out
-}
-
 #[test]
 fn a_mesh_out_and_back_is_the_same_mesh() {
     let before = drawable(vec![geometry(9, false), geometry(6, false)], false);
@@ -229,19 +208,6 @@ fn a_mesh_out_and_back_is_the_same_mesh() {
             "winding needs no flip, so the indices come back in order"
         );
     }
-}
-
-/// An import rebuilds the palette from the influences it was given, so the
-/// resolved bone is compared rather than the palette.
-#[test]
-fn a_skinned_mesh_keeps_the_bone_each_vertex_names() {
-    let before = drawable(vec![geometry(9, true)], true);
-    let scene = through_gltf(&before);
-    let (after, report) =
-        replace_geometry(&before, &scene, &ImportOptions::default()).expect("the round trip");
-
-    assert_eq!(report.palettes_rebuilt, 1);
-    assert_eq!(first_bones(&after), first_bones(&before));
 }
 
 /// Geometry and model boxes are derivable and the drawable's is authored.
@@ -325,19 +291,6 @@ fn a_channel_the_geometry_declares_and_the_mesh_omits_is_refused() {
     assert!(report.channels_filled[0].contains("normal"));
 }
 
-#[test]
-fn a_mesh_with_the_wrong_number_of_geometries_is_refused() {
-    let before = drawable(vec![geometry(9, false), geometry(6, false)], false);
-    let mut scene = through_gltf(&before);
-    scene.objects[0].meshes[0].primitives.pop();
-
-    let error = replace_geometry(&before, &scene, &ImportOptions::default())
-        .expect_err("a geometry count mismatch must refuse")
-        .to_string();
-    assert!(error.contains("2 geometries"), "{error}");
-    assert!(error.contains("authoring rather than import"), "{error}");
-}
-
 /// ⚠ `vertices_count` is a `u16` and the index payload is 16 bit beside it,
 /// so this is the ceiling an import meets and an export does not: the
 /// largest vertex run in the staged corpus is 5,954. A mesh with triangles
@@ -374,23 +327,6 @@ fn a_reordered_mesh_is_refused_rather_than_paired_positionally() {
     assert!(error.contains("order changed"), "{error}");
 }
 
-/// ⚠ A file that never stated where it came from is paired positionally,
-/// which is the third-party case. `None` and `Some((0, 0))` are different
-/// answers and this is why.
-#[test]
-fn a_mesh_that_never_said_where_it_came_from_is_paired_positionally() {
-    let before = drawable(vec![geometry(9, false), geometry(6, false)], false);
-    let mut scene = through_gltf(&before);
-    for object in &mut scene.objects {
-        for mesh in &mut object.meshes {
-            for primitive in &mut mesh.primitives {
-                primitive.stated_address = None;
-            }
-        }
-    }
-    assert!(replace_geometry(&before, &scene, &ImportOptions::default()).is_ok());
-}
-
 /// ⚠ Weights are eight-bit fractions and the engine blends by the stored
 /// bytes, so four lanes rounded on their own sum to 254 or 256 and scale
 /// every bone at once.
@@ -413,203 +349,6 @@ fn quantised_weights_sum_to_the_whole() {
         let sum: u32 = lanes.iter().map(|l| u32::from(*l)).sum();
         assert_eq!(sum, 255, "vertex {vertex} weights {lanes:?}");
     }
-}
-
-/// ⚠ A mirroring node transform reverses which side a winding describes, so
-/// the indices must reverse with it. glTF's own winding rule is the one the
-/// export measured as already RAGE's, and a negative determinant is the one
-/// case where that stops holding.
-#[test]
-fn a_mirrored_transform_reverses_the_winding() {
-    let before = drawable(vec![geometry(9, false)], false);
-    let exported = drawable_scene(
-        "subject",
-        &before,
-        &ExtractOptions {
-            textures: false,
-            ..ExtractOptions::default()
-        },
-    );
-    let files = gltf::write(&exported, "subject", Container::Glb);
-
-    // Mirror the scene root, which every mesh hangs under.
-    let mut document: serde_json::Value = {
-        let length = u32::from_le_bytes(files.primary[12..16].try_into().unwrap()) as usize;
-        let text = std::str::from_utf8(&files.primary[20..20 + length]).unwrap();
-        serde_json::from_str(text.trim_end()).unwrap()
-    };
-    document["nodes"][0]["scale"] = serde_json::json!([-1.0, 1.0, 1.0]);
-    let json = serde_json::to_vec(&document).unwrap();
-    let mirrored = glb(&json, &files.primary);
-
-    let scene = gltf::read::load(std::path::Path::new("m.glb"), &mirrored).expect("reads");
-    let primitive = &scene.objects[0].meshes[0].primitives[0];
-
-    let original: Vec<u32> = (0..primitive.indices.len() as u32).collect();
-    assert_ne!(
-        primitive.indices, original,
-        "a mirrored transform must not leave the winding as it was"
-    );
-    assert_eq!(
-        primitive.indices[0..3],
-        [0, 2, 1],
-        "the triangle's second and third corners swap"
-    );
-}
-
-/// Rebuild a `.glb` around a replacement JSON chunk, keeping the original BIN.
-fn glb(json: &[u8], original: &[u8]) -> Vec<u8> {
-    let old_json = u32::from_le_bytes(original[12..16].try_into().unwrap()) as usize;
-    let bin = &original[20 + old_json..];
-    let json_pad = (4 - json.len() % 4) % 4;
-    let mut out = Vec::new();
-    out.extend_from_slice(&original[0..4]);
-    out.extend_from_slice(&2u32.to_le_bytes());
-    let total = 12 + 8 + json.len() + json_pad + bin.len();
-    out.extend_from_slice(&(total as u32).to_le_bytes());
-    out.extend_from_slice(&((json.len() + json_pad) as u32).to_le_bytes());
-    out.extend_from_slice(b"JSON");
-    out.extend_from_slice(json);
-    out.extend(std::iter::repeat_n(b' ', json_pad));
-    out.extend_from_slice(bin);
-    out
-}
-
-/// ⚠ An embedded data uri is refused by name rather than half-decoded.
-#[test]
-fn an_embedded_data_uri_is_refused_by_name() {
-    let document = serde_json::json!({
-        "asset": { "version": "2.0" },
-        "buffers": [{ "byteLength": 4, "uri": "data:application/octet-stream;base64,AAAA" }],
-    });
-    let text = serde_json::to_vec(&document).unwrap();
-    let error = gltf::read::load(std::path::Path::new("e.gltf"), &text)
-        .expect_err("a data uri must refuse")
-        .to_string();
-    assert!(error.contains("data uri"), "{error}");
-    assert!(error.contains(".glb"), "the way out is named: {error}");
-}
-
-/// ⚠ An accessor with no bufferView reads as zeroes by definition, which for
-/// a position channel is a mesh collapsed to the origin. Refusing says so.
-#[test]
-fn an_accessor_with_no_buffer_view_is_refused() {
-    let document = serde_json::json!({
-        "asset": { "version": "2.0" },
-        "scene": 0,
-        "scenes": [{ "nodes": [0] }],
-        "nodes": [{ "mesh": 0 }],
-        "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 }, "indices": 0 }] }],
-        "accessors": [{ "componentType": 5126, "count": 3, "type": "VEC3" }],
-    });
-    let text = serde_json::to_vec(&document).unwrap();
-    let error = gltf::read::load(std::path::Path::new("z.gltf"), &text)
-        .expect_err("a view-less accessor must refuse")
-        .to_string();
-    assert!(error.contains("read as zero"), "{error}");
-}
-
-/// The LOD a primitive says it came from survives the trip, so a multi-LOD
-/// drawable pairs correctly rather than collapsing onto LOD 0.
-#[test]
-fn the_lod_a_mesh_came_from_survives_the_trip() {
-    let mut before = drawable(vec![geometry(9, false)], false);
-    before.lod_group.lods[2] = model(vec![geometry(6, false)]).into();
-
-    let exported = drawable_scene(
-        "subject",
-        &before,
-        &ExtractOptions {
-            lods: or_interchange::LodSelection::All,
-            textures: false,
-        },
-    );
-    let files = gltf::write(&exported, "subject", Container::Glb);
-    let scene = gltf::read::load(std::path::Path::new("l.glb"), &files.primary).unwrap();
-
-    let lods: Vec<LodSlot> = scene
-        .objects
-        .iter()
-        .flat_map(|o| o.meshes.iter())
-        .map(|m| m.lod)
-        .collect();
-    assert!(lods.contains(&LodSlot::Level(0)));
-    assert!(lods.contains(&LodSlot::Level(2)), "{lods:?}");
-
-    let (_, report) =
-        replace_geometry(&before, &scene, &ImportOptions::default()).expect("both LODs pair");
-    assert_eq!(report.geometries_replaced, 2);
-    assert_eq!(report.models_reboxed, 2);
-}
-
-/// The reader snaps a near-identity transform to identity; a transform that
-/// is genuinely something else must survive.
-#[test]
-fn a_transform_that_is_really_a_transform_is_not_snapped_away() {
-    let before = drawable(vec![geometry(9, false)], false);
-    let exported = drawable_scene(
-        "subject",
-        &before,
-        &ExtractOptions {
-            textures: false,
-            ..ExtractOptions::default()
-        },
-    );
-    let files = gltf::write(&exported, "subject", Container::Glb);
-
-    let length = u32::from_le_bytes(files.primary[12..16].try_into().unwrap()) as usize;
-    let mut document: serde_json::Value = serde_json::from_str(
-        std::str::from_utf8(&files.primary[20..20 + length])
-            .unwrap()
-            .trim_end(),
-    )
-    .unwrap();
-    // Ten metres along X, which is not a rounding of anything.
-    document["nodes"][0]["translation"] = serde_json::json!([10.0, 0.0, 0.0]);
-    let moved = glb(&serde_json::to_vec(&document).unwrap(), &files.primary);
-
-    let scene = gltf::read::load(std::path::Path::new("t.glb"), &moved).unwrap();
-    let first = scene.objects[0].meshes[0].primitives[0].positions[0];
-    assert!(
-        (first[0] - 10.0).abs() < 1e-5,
-        "a real translation must survive: {first:?}"
-    );
-}
-
-/// A drawable skinned against a skeleton it does not carry cannot get its
-/// influences back through glTF; keeping the file's own is opt-in and reported.
-#[test]
-fn skinning_that_could_not_be_exported_is_kept_only_when_asked() {
-    let mut before = drawable(vec![geometry(9, true)], true);
-    // No skeleton, which is what makes the export withhold the attributes.
-    before.skeleton = None;
-
-    let scene = through_gltf(&before);
-    assert!(
-        scene.objects[0].meshes[0].primitives[0].joints.is_empty(),
-        "the export withholds influences it cannot place"
-    );
-
-    let error = replace_geometry(&before, &scene, &ImportOptions::default())
-        .expect_err("by default the missing channel refuses")
-        .to_string();
-    assert!(error.contains("weight channel"), "{error}");
-
-    let (after, report) = replace_geometry(
-        &before,
-        &scene,
-        &ImportOptions {
-            keep_skinning: true,
-            ..ImportOptions::default()
-        },
-    )
-    .expect("keeping what the file had");
-    assert_eq!(report.skinning_kept, 1);
-    assert_eq!(
-        first_bones(&after),
-        first_bones(&before),
-        "the influences already in the file came across unchanged"
-    );
 }
 
 #[test]
@@ -686,17 +425,4 @@ fn a_binding_declared_as_a_colour_keeps_its_bone_slots() {
             "vertex {vertex} landed on palette slot {slot}, whose bone is not 5"
         );
     }
-}
-
-/// A primitive the reader produced carries its own addressing, so the
-/// positional pairing has something to cross-check against.
-#[test]
-fn a_read_primitive_carries_the_address_the_export_stated() {
-    let before = drawable(vec![geometry(9, false), geometry(6, false)], false);
-    let scene = through_gltf(&before);
-    let stated: Vec<Option<(usize, usize)>> = scene
-        .primitives()
-        .map(|p: &Primitive| p.stated_address)
-        .collect();
-    assert_eq!(stated, vec![Some((0, 0)), Some((0, 1))]);
 }

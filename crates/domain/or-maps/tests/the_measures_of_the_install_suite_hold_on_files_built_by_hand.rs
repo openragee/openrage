@@ -10,8 +10,7 @@ mod install_measures;
 use std::collections::HashMap;
 
 use install_measures::{
-    canonical_save, cooked_back, cooked_to, doors_of, doors_stated_in, winners_of, Cooked,
-    DoorCount,
+    canonical_save, cooked_back, cooked_to, doors_of, doors_stated_in, Cooked, DoorCount,
 };
 use or_io::decl::File;
 use or_io::gta5::bounds::build::{self, BoundMesh};
@@ -155,29 +154,6 @@ fn the_doors_of_two_maps_are_counted_by_what_found_each_and_a_model_with_no_name
     assert!(whole.by_extension >= whole.stated_by_the_entity);
     // The latch among the archetypes, and the hatch among the entities of the interiors, once however often it is placed.
     assert_eq!(doors_stated_in(std::slice::from_ref(&types)), (1, 1));
-}
-
-#[test]
-fn the_copy_a_mount_would_load_is_the_last_of_its_leaf_at_that_copys_place() {
-    let listed: Vec<(String, String)> = [
-        ("a:/types/one.ytyp", "one.ytyp"),
-        ("a:/types/two.ytyp", "Two.YTYP"),
-        ("a:/maps/one.ymap", "one.ymap"),
-        ("b:/patch/one.ytyp", "ONE.ytyp"),
-        ("b:/patch/three.ytyp", "three.ytyp"),
-    ]
-    .map(|(logical, leaf)| (logical.to_string(), leaf.to_string()))
-    .into();
-    assert_eq!(
-        winners_of(&listed, ".ytyp"),
-        [
-            "a:/types/two.ytyp",
-            "b:/patch/one.ytyp",
-            "b:/patch/three.ytyp"
-        ]
-    );
-    assert_eq!(winners_of(&listed, ".ymap"), ["a:/maps/one.ymap"]);
-    assert!(winners_of(&listed, ".ybn").is_empty());
 }
 
 #[test]

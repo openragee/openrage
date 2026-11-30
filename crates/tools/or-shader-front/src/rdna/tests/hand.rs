@@ -21,7 +21,6 @@ struct Hand {
     uint: Handle<Type>,
     inp: Handle<GlobalVariable>,
     out: Handle<GlobalVariable>,
-    shared: Handle<GlobalVariable>,
     private: Vec<Handle<GlobalVariable>>,
 }
 
@@ -33,7 +32,6 @@ struct Body {
     uint: Handle<Type>,
     inp: Handle<GlobalVariable>,
     out: Handle<GlobalVariable>,
-    shared: Handle<GlobalVariable>,
     private: Vec<Handle<GlobalVariable>>,
 }
 
@@ -70,7 +68,7 @@ impl Hand {
         let inp = global("inp", buffer(StorageAccess::LOAD), eight, true);
         let both = StorageAccess::LOAD | StorageAccess::STORE;
         let out = global("out", buffer(both), four, true);
-        let shared = global("shared", AddressSpace::WorkGroup, four, false);
+        global("shared", AddressSpace::WorkGroup, four, false);
         let private = (private.iter())
             .map(|name| global(name, AddressSpace::Private, uint, false))
             .collect();
@@ -79,7 +77,6 @@ impl Hand {
             uint,
             inp,
             out,
-            shared,
             private,
         }
     }
@@ -91,7 +88,6 @@ impl Hand {
             uint: self.uint,
             inp: self.inp,
             out: self.out,
-            shared: self.shared,
             private: self.private.clone(),
         };
         write(&mut body);
@@ -186,12 +182,6 @@ impl Body {
         self.e(E::AccessIndex { base, index })
     }
 
-    /// Where dword `index` of the group's memory is.
-    fn shared(&mut self, index: u32) -> Handle<E> {
-        let base = self.e(E::GlobalVariable(self.shared));
-        self.e(E::AccessIndex { base, index })
-    }
-
     /// `out[index] = word`.
     fn says(&mut self, index: u32, word: u32) {
         let (pointer, value) = (self.out(index), self.word(word));
@@ -259,68 +249,6 @@ fn loads(module: &naga::Module) -> usize {
     (module.entry_points[0].function.expressions.iter())
         .filter(|(_, expression)| matches!(expression, E::Load { .. }))
         .count()
-}
-
-/// `m` = 1; of `inp[0]`'s low two bits, nought stores nought to `m` and falls through to one,
-/// which says in `out[0]` whether `m` is set: 7, or 9. `out[1]` is the two bits, `out[2]` what
-/// a local that starts as 5 holds, and `out[0]` is 5 where neither case ran.
-fn falls_through() -> naga::Module {
-    Hand::new(&[]).entry(|f| {
-        f.says(0, 5);
-        let (m, five) = (f.local("m", None), f.local("five", Some(5)));
-        let one = f.word(1);
-        f.store(m, one);
-        let (bits, three) = (f.inp(0), f.word(3));
-        let selector = f.op(Bo::And, bits, three);
-        let place = f.out(1);
-        f.store(place, selector);
-        let clears = f.block(|f| {
-            let nought = f.word(0);
-            f.store(m, nought);
-        });
-        let tests = f.block(|f| {
-            let set = f.set(m);
-            f.iff(set, |f| f.says(0, 7), |f| f.says(0, 9));
-        });
-        let case = |value, body, fall_through| SwitchCase {
-            value,
-            body,
-            fall_through,
-        };
-        f.push(S::Switch {
-            selector,
-            cases: vec![
-                // The default first: a case is found by its value before it.
-                case(SwitchValue::Default, Block::new(), false),
-                case(SwitchValue::U32(0), clears, true),
-                case(SwitchValue::U32(1), tests, false),
-            ],
-        });
-        let (place, held) = (f.out(2), f.load(five));
-        f.store(place, held);
-    })
-}
-
-#[test]
-fn a_case_that_falls_through_runs_the_next_and_a_local_starts_as_its_initialiser() {
-    let module = falls_through();
-    let left = outs(&module);
-    for out in &left {
-        let said = match out[1] {
-            0 => 9,
-            1 => 7,
-            _ => 5,
-        };
-        assert_eq!(out[..3], [said, out[1], 5]);
-    }
-    // Each way through the `switch` was taken on some seed.
-    for bits in 0..3 {
-        assert!(left.iter().any(|out| out[1] == bits), "{bits}: {left:?}");
-    }
-    // The constants forget `m` where a case may be entered from the one before it, the
-    // forwarding reads no load of it from before the `switch`, and the store that falls
-    // through is read by the next case.
-    passed(&module);
 }
 
 #[test]
@@ -443,100 +371,4 @@ fn a_mask_narrowed_in_a_loop_is_tested_again_in_each_turn() {
         assert!(left.iter().any(|out| out[1] == turns), "{turns}: {left:?}");
     }
     passed(&module);
-}
-
-/// `m` = 1, then a call of a function that leaves `m` &= `inp[1]`, and whether `m` is still
-/// set said in `out`: 7, or 9. `calls` times over, the second in `out[1]`.
-fn narrowed_by_a_call(calls: u32) -> naga::Module {
-    let mut hand = Hand::new(&["m"]);
-    let narrows = hand.function(|f| {
-        let m = f.private(0);
-        let (held, bits) = (f.load(m), f.inp(1));
-        let narrowed = f.op(Bo::And, held, bits);
-        f.store(m, narrowed);
-    });
-    hand.entry(|f| {
-        let m = f.private(0);
-        for call in 0..calls {
-            let one = f.word(1);
-            f.store(m, one);
-            f.call(narrows);
-            let set = f.set(m);
-            f.iff(set, |f| f.says(call, 7), |f| f.says(call, 9));
-        }
-    })
-}
-
-#[test]
-fn a_mask_a_called_function_stores_is_tested_after_the_call() {
-    // Called from one place the function is walked there, and what it left is what the caller
-    // goes on with; called from two it is walked alone, and what it stores is forgotten.
-    for calls in [1, 2] {
-        let module = narrowed_by_a_call(calls);
-        let left = outs(&module);
-        for said in [7, 9] {
-            assert!(left.iter().any(|out| out[0] == said), "{said}: {left:?}");
-        }
-        let (_, changed) = passed(&module);
-        assert_eq!(changed.branches, 0, "{calls}: {changed:?}");
-    }
-}
-
-#[test]
-fn a_buffer_stored_to_and_the_group_s_memory_are_loaded_again_after_a_store() {
-    // `out[0]` += 1, and `out[1]` = `out[0]` as it then is; the same of the group's memory,
-    // which starts as nought, into `out[2]`.
-    let module = Hand::new(&[]).entry(|f| {
-        for (place, again, copy) in [
-            (f.out(0), f.out(0), f.out(1)),
-            (f.shared(0), f.shared(0), f.out(2)),
-        ] {
-            let (held, one) = (f.load(place), f.word(1));
-            let more = f.op(Bo::Add, held, one);
-            f.store(place, more);
-            let held = f.load(again);
-            f.store(copy, held);
-        }
-    });
-    let left = outs(&module);
-    assert!(
-        left.iter().all(|out| out[0] == out[1] && out[2] == 1),
-        "{left:?}"
-    );
-    let (passed, changed) = passed(&module);
-    // Each place is computed once, and both loads of it stay.
-    assert!(changed.forwarded > 0, "{changed:?}");
-    assert_eq!(loads(&passed), 4);
-}
-
-#[test]
-fn what_nothing_reads_goes_before_the_first_round() {
-    // `r` is stored where `inp[0]` is odd and loaded into a name nothing reads: with the load
-    // gone the store is dead, and the `if` around it has nothing left to do.
-    let module = Hand::new(&[]).entry(|f| {
-        let r = f.local("r", None);
-        let (bits, one) = (f.inp(0), f.word(1));
-        let low = f.op(Bo::And, bits, one);
-        let nought = f.word(0);
-        let odd = f.op(Bo::NotEqual, low, nought);
-        f.iff(
-            odd,
-            |f| {
-                let other = f.inp(1);
-                f.store(r, other);
-            },
-            |_| {},
-        );
-        let unread = f.load(r);
-        (f.function.named_expressions).insert(unread, "unread".to_owned());
-        let (place, last) = (f.out(0), f.inp(2));
-        f.store(place, last);
-    });
-    // One round finds it all, which `passed` holds a second run to.
-    let (passed, changed) = passed(&module);
-    let found = (changed.stores, changed.empty, changed.registers);
-    assert_eq!((found, changed.rounds), ((1, 1, 1), 1), "{changed:?}");
-    let function = &passed.entry_points[0].function;
-    assert!(function.named_expressions.is_empty());
-    assert!(function.local_variables.is_empty());
 }

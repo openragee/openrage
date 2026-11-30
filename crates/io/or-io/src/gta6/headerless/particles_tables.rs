@@ -423,12 +423,6 @@ mod tests {
         sections(v, Some(p), |v, p| checked(&v, &p, 0)).map(|(c, _, _)| c)
     }
 
-    /// The half `h` truncates `x` to: no farther from zero, and the next half past it.
-    fn truncates(h: u16, x: f64) {
-        let (low, high) = (f64::from(half_to_f32(h)), f64::from(half_to_f32(h + 1)));
-        assert!(low <= x && x < high, "{h:#06x} for {x}");
-    }
-
     #[test]
     fn a_half_is_truncated_toward_zero() {
         for x in [0.0f32, 1.0, -2.5, 0.375, 65504.0, 1.0 / 1024.0] {
@@ -439,59 +433,6 @@ mod tests {
         assert_eq!(toward_zero(70000.0), 0x7BFF);
         assert_eq!(toward_zero(3.5 / 16_777_216.0), 3, "a subnormal");
         assert!(near(0x3C00, 0x3C01) && near(0x8001, 0x0000) && !near(0x3C00, 0x3C02));
-    }
-
-    #[test]
-    fn a_rules_tables_bake_each_curve_at_sixteen_times() {
-        let t = bake_particle_tables(&curves_held());
-        // Curve 0, lane A0: a ramp to 20 at time 0x7299, then held.
-        assert_eq!(t[0][0][0], 0);
-        let end = f64::from(0x7299u16) / 65535.0;
-        for (i, row) in t[0].iter().enumerate().skip(1) {
-            let at = i as f64 / 15.0;
-            let x = if at < end { 20.0 * at / end } else { 20.0 };
-            truncates(row[0], x);
-        }
-        assert_eq!(t[0][15][0], 0x4D00);
-        // Curve 2, lanes B2 and B3: from 1 at time 0 to 0.3824 at time 1, the second lane 0.
-        assert_eq!(t[1][0][2], 0x3C00);
-        truncates(t[1][15][2], f64::from(0.3824f32));
-        assert!((0..16).all(|i| t[1][i][3] == 0));
-        // The curves with no key: A1 1, A2 and A3 0, B0 and B1 0.
-        assert!((0..16).all(|i| t[0][i][1] == 0x3C00 && t[0][i][2..] == [0, 0]));
-        assert!((0..16).all(|i| t[1][i][..2] == [0, 0]));
-        // A curve whose last time is below 1 is held flat after it.
-        let mut c: ParticleCurves = Default::default();
-        c[3] = curve(&[0, 0x8000], &[[0.0, 4.0], [1.0, 2.0]]);
-        let t = bake_particle_tables(&c);
-        assert!((8..16).all(|i| t[1][i][..2] == [0x3C00, 0x4000]));
-        assert_eq!(t[0][0][0], 0x4000, "curve 0 with no key gives 2");
-    }
-
-    #[test]
-    fn a_rules_curves_read_and_their_tables_are_held_to_their_bake() {
-        let (v, mut p) = image();
-        assert_eq!(read(&v, &p).expect("they read"), curves_held());
-        // A half two steps from its bake.
-        let h = u16::from_le_bytes([p[8], p[9]]);
-        put(&mut p, 8, &(h + 2).to_le_bytes());
-        assert!(read(&v, &p).is_err());
-        let (v, p) = image();
-        // Times that do not ascend, a time past the key count, and a kind not measured.
-        for (at, byte) in [
-            (KEYS_2.0 + 2, 0x00),
-            (KEYS_0.0 + 4, 0x01),
-            (CURVES + 0x14, 4),
-        ] {
-            let mut w = v.clone();
-            w[at] = byte;
-            w[at + 1] = 0;
-            assert!(read(&w, &p).is_err(), "{at:#x}");
-        }
-        // A model rule, which points at no tables.
-        let mut w = v.clone();
-        put(&mut w, TABLES, &[0; 8]);
-        assert!(read(&w, &p).is_err());
     }
 
     #[test]

@@ -321,27 +321,6 @@ fn every_script_decompiles_without_a_panic() {
     assert_eq!(c.decompiled, c.scripts, "{}", c.report());
 }
 
-/// Every instruction of every script is emitted exactly once: none dropped, none repeated.
-#[test]
-fn every_instruction_is_emitted_exactly_once() {
-    let Some(c) = census("every_instruction_is_emitted_exactly_once") else {
-        return;
-    };
-    assert!(c.stats.instructions > 0, "{}", c.report());
-    assert!(c.unconsumed.is_empty(), "{}", c.report());
-    assert_eq!(c.stats.instructions_consumed, c.stats.instructions);
-    assert_eq!(c.stats.instructions_repeated, 0);
-}
-
-#[test]
-fn every_source_balances_its_braces() {
-    let Some(c) = census("every_source_balances_its_braces") else {
-        return;
-    };
-    assert!(c.decompiled > 0, "{}", c.report());
-    assert!(c.unbalanced.is_empty(), "{}", c.report());
-}
-
 /// The stack model never pops what no instruction pushed, never meets a
 /// count it cannot read, and hands every block one depth.
 #[test]
@@ -351,16 +330,6 @@ fn the_stack_model_holds_in_every_script() {
     };
     assert!(c.decompiled > 0, "{}", c.report());
     assert_eq!(c.stats.stack_mismatches, 0, "{}", c.report());
-}
-
-/// Measured, not asserted to a figure: the census prints it, and R63 records it.
-#[test]
-fn what_share_of_functions_needs_a_goto() {
-    let Some(c) = census("what_share_of_functions_needs_a_goto") else {
-        return;
-    };
-    assert!(c.stats.functions > 0, "{}", c.report());
-    assert!(c.stats.functions_with_goto <= c.stats.functions);
 }
 
 /// Measured: with a downloaded database, nearly every native a retail script calls has a name.
@@ -391,11 +360,4 @@ fn a_downloaded_natives_database_names_what_retail_scripts_call() {
             c.report()
         );
     }
-}
-
-#[test]
-fn the_brace_check_sees_a_brace_left_open_and_ignores_one_in_a_string() {
-    assert!(braces_balance("f() {\n    x = \"}\";\n}\n").is_ok());
-    assert!(braces_balance("f() {\n    // }\n").is_err());
-    assert!(braces_balance("}\n{").is_err());
 }

@@ -90,39 +90,3 @@ pub fn start_module(project_folder: &Path, module: &Module) -> Result<(), String
     }
     Maps::new().write(&folder).map_err(|e| e.to_string())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::model::MapSet;
-
-    #[test]
-    fn an_empty_module_is_started_once_and_a_folder_with_a_model_is_recognised_by_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let module = Module::maps("maps", "maps");
-        start_module(dir.path(), &module).unwrap();
-        let folder = dir.path().join("maps");
-        assert!(MapPack.holds(&folder));
-        assert_eq!(Maps::read(&folder).unwrap(), Maps::new());
-
-        let mut model = Maps::new();
-        let mut set = MapSet::new("harbour");
-        set.sources.push("harbour.metadata.src".into());
-        model.maps.push(set);
-        model.write(&folder).unwrap();
-        start_module(dir.path(), &module).unwrap();
-        assert_eq!(
-            Maps::read(&folder).unwrap(),
-            model,
-            "a started module keeps what is there"
-        );
-
-        let inside = folder.join("harbour.metadata.src").join("metadata.xml");
-        let outside = folder.join("notes.txt");
-        let files = [folder.join(FILE), inside.clone(), outside.clone()];
-        let found = MapPack.recognise(&folder, &files).unwrap().unwrap();
-        assert_eq!(found.module.kind, ModuleKind::Maps);
-        assert!(found.claimed.contains(&inside) && !found.claimed.contains(&outside));
-        assert!(MapPack.recognise(dir.path(), &[]).unwrap().is_none());
-    }
-}

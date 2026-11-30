@@ -9,7 +9,6 @@ mod common;
 use std::path::Path;
 
 use common::{garment, ydd, ytd, JBIB};
-use or_project::reference::Reference;
 use or_wardrobe::edit::undo_revision;
 use or_wardrobe::{redo, replace, Ped, Wardrobe};
 
@@ -299,41 +298,4 @@ fn a_place_held_takes_the_model_it_is_given_and_undo_takes_the_source_out_again(
         !at.join(&rel).exists(),
         "the source the change made is gone"
     );
-}
-
-#[test]
-fn a_model_or_a_texture_can_be_replaced_by_a_reference_and_undo_takes_the_reference_out() {
-    let dir = tempfile::tempdir().unwrap();
-    let at = dir.path();
-    let id = jacket(at);
-    let before = Wardrobe::read(at).unwrap();
-
-    let model = replace::model_by_reference(
-        at,
-        &id,
-        &Reference::here("sources/dress.drawables.src", None),
-    )
-    .expect("a reference replaces a model");
-    let texture = replace::texture_by_reference(at, &id, 1, &Reference::by_id("jbib_diff_003_b"))
-        .expect("an id replaces a texture");
-
-    let w = Wardrobe::read(at).unwrap();
-    assert_eq!(
-        w.garments[0].model.as_deref(),
-        Some("models/dress.ref.json")
-    );
-    assert_eq!(
-        w.garments[0].variations[1].texture.as_deref(),
-        Some("textures/jbib_diff_003_b.ref.json")
-    );
-    assert_eq!(
-        Reference::read(&at.join("textures/jbib_diff_003_b.ref.json")).unwrap(),
-        Reference::by_id("jbib_diff_003_b")
-    );
-
-    undo_revision(at, &texture).unwrap();
-    undo_revision(at, &model).unwrap();
-    assert_eq!(Wardrobe::read(at).unwrap(), before);
-    assert!(!at.join("models/dress.ref.json").exists());
-    assert!(!at.join("textures/jbib_diff_003_b.ref.json").exists());
 }

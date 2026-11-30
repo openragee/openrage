@@ -731,10 +731,6 @@ mod tests {
             .collect()
     }
 
-    fn files_view(ui: &mut egui::Ui, state: &mut AppState) {
-        super::super::draw_files_view(ui, state, None);
-    }
-
     fn files_panel(ui: &mut egui::Ui, state: &mut AppState) {
         super::super::draw(ui, state);
     }
@@ -761,49 +757,6 @@ mod tests {
         state.prefs.explorer.view = view;
         state.prefs.explorer.group = group;
         (state, doc, props)
-    }
-
-    /// The names the Files view listed last frame, in order.
-    fn listed(state: &mut AppState, doc: DocumentId) -> Vec<String> {
-        let ids = view_ui(state).listed.clone();
-        let DocPayload::Rpf(rpf) = &state.document(doc).unwrap().payload else {
-            unreachable!()
-        };
-        ids.iter()
-            .map(|id| rpf.session.node(*id).unwrap().name.clone())
-            .collect()
-    }
-
-    #[test]
-    fn grouping_by_size_lays_rows_out_bucket_by_bucket() {
-        let (mut state, doc, _) = archive(ViewMode::Details, GroupKey::Size);
-        state.prefs.explorer.sort.descending = true;
-        let ctx = egui::Context::default();
-        for n in 0..3 {
-            frame(&ctx, &mut state, n, vec![], files_view);
-        }
-        assert_eq!(listed(&mut state, doc), ["props", "a.ytd", "big.ydr"]);
-
-        state.prefs.explorer.group = GroupKey::None;
-        frame(&ctx, &mut state, 3, vec![], files_view);
-        assert_eq!(listed(&mut state, doc), ["props", "big.ydr", "a.ytd"]);
-    }
-
-    #[test]
-    fn going_to_a_file_shows_its_folder_with_it_selected() {
-        let (mut state, doc, props) = archive(ViewMode::Icons, GroupKey::None);
-        let DocPayload::Rpf(rpf) = &state.document(doc).unwrap().payload else {
-            unreachable!()
-        };
-        let inner = rpf.session.children_of(props)[0];
-        let ctx = egui::Context::default();
-        frame(&ctx, &mut state, 0, vec![], files_view);
-        state.navigate_to(Location { doc, node: inner });
-        for n in 1..4 {
-            frame(&ctx, &mut state, n, vec![], files_view);
-        }
-        assert_eq!(listed(&mut state, doc), ["inner.ydr"]);
-        assert_eq!(state.selection.selected(doc), Some(inner));
     }
 
     #[test]

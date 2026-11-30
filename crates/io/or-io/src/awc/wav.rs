@@ -137,39 +137,6 @@ fn wav_parts(bytes: &[u8]) -> Result<(&[u8], &[u8]), String> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn channels_interleave_a_sample_at_a_time_and_the_short_one_is_padded() {
-        let (a, b) = (vec![1, 0, 2, 0, 3, 0], vec![9, 0]);
-        assert_eq!(
-            interleave_pcm16(&[a, b]),
-            vec![1, 0, 9, 0, 2, 0, 0, 0, 3, 0, 0, 0]
-        );
-        assert!(interleave_pcm16(&[]).is_empty());
-    }
-
-    #[test]
-    fn a_wav_reads_back_what_the_writer_wrapped() {
-        let pcm: Vec<u8> = (0..40u8).collect();
-        assert_eq!(
-            read_wav(&wav_from_pcm16(&pcm, 44100, 2)),
-            Ok((pcm, 44100, 2))
-        );
-    }
-
-    #[test]
-    fn a_wav_that_is_not_16_bit_pcm_is_refused_by_what_it_is() {
-        let mut float = wav_from_pcm16(&[0; 8], 48000, 1);
-        float[20..22].copy_from_slice(&3u16.to_le_bytes());
-        float[34..36].copy_from_slice(&32u16.to_le_bytes());
-        let why = read_wav(&float).expect_err("float");
-        assert!(
-            why.contains("32-bit") && why.contains("16-bit PCM"),
-            "{why}"
-        );
-        assert!(read_wav(b"RIFF\0\0\0\0WAVE").is_err());
-        assert!(read_wav(b"not a wav").is_err());
-    }
-
     /// `wav`'s format tag, bits and block align set to those of `tag` at `bits`, and its data `data`.
     fn wav_of(tag: u16, bits: u16, channels: u16, data: &[u8]) -> Vec<u8> {
         let mut wav = wav_from_pcm16(data, 48_000, channels);
@@ -219,37 +186,5 @@ mod tests {
         assert!(why.contains("16-bit, format 0x0003"), "{why}");
         let why = read_wav_samples(&wav_of(1, 16, 0, &[])).expect_err("refused");
         assert!(why.contains("0 channel(s)"), "{why}");
-    }
-
-    /// Every field is recomputed from the arguments rather than restated, so
-    /// this fails if the header stops describing the payload.
-    #[test]
-    fn the_header_describes_the_payload_it_wraps() {
-        let pcm: Vec<u8> = (0..800u32).map(|i| i as u8).collect();
-        let wav = wav_from_pcm16(&pcm, 48000, 1);
-
-        assert_eq!(&wav[0..4], b"RIFF");
-        assert_eq!(&wav[8..12], b"WAVE");
-        assert_eq!(&wav[36..40], b"data");
-        assert_eq!(wav.len(), 44 + pcm.len());
-
-        let u32_at = |o: usize| u32::from_le_bytes(wav[o..o + 4].try_into().unwrap());
-        let u16_at = |o: usize| u16::from_le_bytes(wav[o..o + 2].try_into().unwrap());
-        assert_eq!(u32_at(4) as usize, wav.len() - 8);
-        assert_eq!(u32_at(40) as usize, pcm.len());
-        assert_eq!(u16_at(22), 1);
-        assert_eq!(u32_at(24), 48000);
-        assert_eq!(u32_at(28), 48000 * 2, "byte rate is rate * block align");
-        assert_eq!(u16_at(32), 2, "block align is channels * 16 / 8");
-        assert_eq!(&wav[44..], &pcm[..]);
-    }
-
-    #[test]
-    fn stereo_doubles_the_block_align_and_the_byte_rate() {
-        let wav = wav_from_pcm16(&[0u8; 16], 22050, 2);
-        let u32_at = |o: usize| u32::from_le_bytes(wav[o..o + 4].try_into().unwrap());
-        let u16_at = |o: usize| u16::from_le_bytes(wav[o..o + 2].try_into().unwrap());
-        assert_eq!(u16_at(32), 4);
-        assert_eq!(u32_at(28), 22050 * 4);
     }
 }

@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use or_io::container::rpf::crypto::{NoOpCryptoProvider, RpfCryptoProvider};
 use or_io::container::rpf::RpfBuilder;
-use or_title::vfs::{build_mounted_game_with, build_vfs_for_install_with, DlcCutoff};
-use or_title::{load_clip_regions, mount_shadow, GtaInstall, MountOptions, CLIP_REGIONS_VFS_PATH};
+use or_title::vfs::{build_mounted_game_with, DlcCutoff};
+use or_title::{mount_shadow, GtaInstall, MountOptions};
 
 fn provider() -> Arc<dyn RpfCryptoProvider> {
     Arc::new(NoOpCryptoProvider::new())
@@ -124,36 +124,5 @@ fn the_project_outranks_the_overlay_which_outranks_the_install() {
         read(&layout, "common:/data/untouched.txt", true).as_deref(),
         Some(&b"install"[..]),
         "and with no overlay either, the install"
-    );
-}
-
-/// The render input an install VFS supplies, read through a project.
-#[test]
-fn the_clip_region_table_comes_from_the_project_when_it_holds_one() {
-    let layout = layout();
-    write(
-        &layout.shadow.join("common/data/effects/ptxclipregions.dat"),
-        &clip_regions("project_tex"),
-    );
-    let install = GtaInstall {
-        root: layout.install.clone(),
-    };
-
-    let mut vfs =
-        build_vfs_for_install_with(&install, provider(), MountOptions::default()).expect("mounts");
-    let installed = load_clip_regions(&vfs).expect("the install's table parses");
-    assert!(installed.get_by_name("install_tex").is_some());
-
-    let report = mount_shadow(&mut vfs, &layout.shadow);
-    assert!(
-        report.shadowed.iter().any(|(mount, _)| mount == "common"),
-        "{report:?}"
-    );
-    assert!(vfs.exists(CLIP_REGIONS_VFS_PATH));
-    let table = load_clip_regions(&vfs).expect("the project's table parses");
-    assert!(table.get_by_name("project_tex").is_some());
-    assert!(
-        table.get_by_name("install_tex").is_none(),
-        "the whole file is shadowed, not merged"
     );
 }

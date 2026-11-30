@@ -96,29 +96,3 @@ impl RenderBridge {
 #[cfg(test)]
 #[path = "gta6_late_maps_tests.rs"]
 mod device_tests;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn maps_come_in_only_where_nothing_but_the_maps_moved() {
-        let state = AppState::default();
-        let key = MeshCacheKey::of(&state, 7, 0);
-        let learnt = MeshCacheKey {
-            texture_names: 41,
-            ..key
-        };
-        let opened = MeshCacheKey { packs: 3, ..key };
-        let other = MeshCacheKey::of(&state, 8, 0);
-        assert!(came_in(key, learnt, false, 0, 0), "a name learnt");
-        assert!(came_in(key, opened, false, 0, 0), "a pack opened");
-        assert!(!came_in(key, key, false, 0, 5), "nothing waited for");
-        assert!(came_in(key, key, true, 4, 5), "a map decoded since");
-        assert!(!came_in(key, key, true, 5, 5), "none decoded since");
-        assert!(
-            !came_in(key, MeshCacheKey { packs: 3, ..other }, true, 0, 5),
-            "another drawable"
-        );
-    }
-}

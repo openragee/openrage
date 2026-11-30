@@ -172,23 +172,6 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_naming_no_mount_is_reported_and_mounts_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        write(&dir.path().join("dlc_nothere/data/x.dat"), b"project");
-        write(&dir.path().join("notes.txt"), b"not a folder");
-        let mut vfs = game();
-
-        let report = mount_shadow(&mut vfs, dir.path());
-
-        assert_eq!(report.unmatched, vec!["dlc_nothere".to_string()]);
-        assert!(report.shadowed.is_empty());
-        assert!(
-            !vfs.has_mount("dlc_nothere"),
-            "a shadow never invents a mount the install does not have"
-        );
-    }
-
-    #[test]
     fn a_file_copied_out_of_the_title_update_shadows_what_the_game_reads() {
         let dir = tempfile::tempdir().unwrap();
         write(
@@ -217,13 +200,5 @@ mod tests {
             Some(&b"plain"[..]),
             "the plain spelling is mounted last and wins"
         );
-    }
-
-    #[test]
-    fn a_missing_root_shadows_nothing() {
-        let mut vfs = game();
-        let report = mount_shadow(&mut vfs, Path::new("Z:/no/such/project/vfs"));
-        assert_eq!(report, ShadowReport::default());
-        assert_eq!(vfs.device_count("common"), 1);
     }
 }

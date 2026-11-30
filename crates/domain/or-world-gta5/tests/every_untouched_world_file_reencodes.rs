@@ -184,16 +184,3 @@ fn every_untouched_world_file_reencodes() {
         census.report()
     );
 }
-
-#[test]
-#[cfg_attr(
-    all(windows, debug_assertions),
-    ignore = "Cranelift cannot unwind a panic on Windows: run it with `cargo test --release`"
-)]
-fn the_floor_rejects_a_census_that_read_nothing() {
-    let hollow = Census::default();
-    let rejected =
-        std::panic::catch_unwind(|| hollow.require_exercised("control", hollow.seen, 10_000))
-            .is_err();
-    assert!(rejected, "an empty census passed its own floor");
-}

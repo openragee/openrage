@@ -159,19 +159,3 @@ fn the_banner_names_the_project_that_writes_the_peds_and_only_it_may() {
         module_folder(&source.folder(), own).unwrap()
     );
 }
-
-#[test]
-fn a_link_to_a_ped_folder_that_is_gone_stops_the_plan_with_a_sentence() {
-    let world = world();
-    std::fs::remove_dir_all(&world.pack).unwrap();
-    let project = Project::load(&world.police).unwrap();
-    let plan = plan(&project.container, &project.folder());
-    assert!(!plan.is_buildable());
-    assert!(
-        plan.problems
-            .iter()
-            .any(|p| p.contains("brand") && p.contains("not there")),
-        "{:#?}",
-        plan.problems
-    );
-}

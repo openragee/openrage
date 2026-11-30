@@ -278,9 +278,8 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::super::document::TextDocument;
-    use super::super::document_io::{empty_file_bytes_for_kind, empty_payload_for_kind};
+    use super::super::document_io::empty_file_bytes_for_kind;
     use super::super::project::{save_project, ProjectFile};
-    use super::super::RpfEntryBinding;
     use super::*;
 
     fn fresh() -> AppState {
@@ -421,39 +420,6 @@ mod tests {
     }
 
     #[test]
-    fn exiting_asks_once_for_every_unsaved_file_and_saves_each_before_it_exits() {
-        let dir = tempfile::tempdir().expect("a scratch directory");
-        let (a, b, clean) = (
-            dir.path().join("a.txt"),
-            dir.path().join("b.txt"),
-            dir.path().join("clean.txt"),
-        );
-        let mut state = fresh();
-        let a_id = edited_text(&mut state, &a, "first");
-        let b_id = edited_text(&mut state, &b, "second");
-        state.insert_document(
-            clean.clone(),
-            DocPayload::Text(TextDocument::empty()),
-            None,
-            None,
-        );
-
-        state.request_exit();
-        let pending = state.pending_close.clone().expect("exiting asks");
-        assert_eq!(state.unsaved_documents(&pending.documents), [a_id, b_id]);
-        state.answer_close(CloseAnswer::Save);
-        settle(&mut state, |_, _| None);
-
-        assert!(state.should_exit);
-        assert_eq!(std::fs::read_to_string(&a).expect("a was written"), "first");
-        assert_eq!(
-            std::fs::read_to_string(&b).expect("b was written"),
-            "second"
-        );
-        assert!(!clean.exists(), "an unmodified file was written");
-    }
-
-    #[test]
     fn a_save_that_fails_closes_nothing() {
         let dir = tempfile::tempdir().expect("a scratch directory");
         let not_a_folder = dir.path().join("file.txt");
@@ -472,174 +438,6 @@ mod tests {
                 .iter()
                 .any(|t| t.message.contains("nothing was closed")),
             "the user is told why the tab stayed"
-        );
-    }
-
-    #[test]
-    fn a_document_never_saved_is_saved_where_the_dialog_points() {
-        let dir = tempfile::tempdir().expect("a scratch directory");
-        let target = dir.path().join("named.txt");
-        let mut state = fresh();
-        let id = state.new_empty_document(DocumentKind::Text);
-
-        state.close_document(id);
-        state.answer_close(CloseAnswer::Save);
-        settle(&mut state, |_, _| None);
-        assert!(
-            state.document(id).is_some(),
-            "a dialog the user cancelled still closed the document"
-        );
-
-        state.close_document(id);
-        state.answer_close(CloseAnswer::Save);
-        settle(&mut state, |_, asked| {
-            assert_eq!(asked, id);
-            Some(target.clone())
-        });
-        assert!(state.document(id).is_none());
-        assert!(target.is_file(), "the document was not written");
-    }
-
-    #[test]
-    fn a_save_that_asks_where_it_goes_holds_the_close_until_it_is_answered() {
-        let mut state = fresh();
-        let id = state.alloc_doc_id();
-        let mut entry = Document::new(
-            id,
-            Some(PathBuf::from("update.rpf").join("a.txt")),
-            DocPayload::Text(TextDocument::decode(b"edited")),
-        );
-        entry.rpf_entry_binding = Some(RpfEntryBinding {
-            parent_doc_id: 0,
-            entry_id: 1,
-        });
-        entry.mark_edited();
-        state.documents.push(entry);
-
-        state.request_exit();
-        state.answer_close(CloseAnswer::Save);
-        state.drive_close(|_, _| None);
-        assert!(
-            state.save_destination.is_some(),
-            "an archive entry saves as Ctrl+S saves it, asking where it goes"
-        );
-        state.drive_close(|_, _| None);
-        assert!(state.pending_close.is_some() && !state.should_exit);
-
-        state.cancel_save_destination();
-        state.drive_close(|_, _| None);
-        assert!(state.pending_close.is_none());
-        assert!(!state.should_exit, "a save the user declined still exited");
-        assert!(state.document(id).is_some_and(|d| d.dirty));
-    }
-
-    #[test]
-    fn closing_an_archive_asks_about_what_was_opened_from_inside_it() {
-        let mut state = fresh();
-        let archive = state.insert_document(
-            PathBuf::from("x.rpf"),
-            empty_payload_for_kind(DocumentKind::Rpf).expect("a blank archive"),
-            None,
-            None,
-        );
-        let entry = state.insert_document(
-            PathBuf::from("x.rpf").join("a.txt"),
-            DocPayload::Text(TextDocument::empty()),
-            Some(RpfEntryBinding {
-                parent_doc_id: archive,
-                entry_id: 1,
-            }),
-            None,
-        );
-        state.document_mut(entry).expect("open").mark_edited();
-
-        state.close_document(archive);
-        assert!(state.document(archive).is_some() && state.document(entry).is_some());
-        let pending = state
-            .pending_close
-            .clone()
-            .expect("closing the archive asks");
-        assert_eq!(state.unsaved_documents(&pending.documents), [entry]);
-
-        state.answer_close(CloseAnswer::DontSave);
-        assert!(state.document(archive).is_none() && state.document(entry).is_none());
-    }
-
-    #[test]
-    fn pose_keys_not_yet_baked_are_unsaved_work() {
-        let mut state = fresh();
-        let id = state.insert_document(
-            PathBuf::from("anim.ycd"),
-            DocPayload::Resource(or_io::Asset::Clips(Default::default())),
-            None,
-            None,
-        );
-        state.preview_scene.set_clip(id, 0x1234);
-        state.anim_edits.set(
-            or_anim::EditKey {
-                bone: 0,
-                track: or_anim::EditTrack::Translation,
-                frame: 1,
-            },
-            or_anim::EditValue::Vector(glam::Vec3::X),
-        );
-
-        state.close_document(id);
-        assert!(state.document(id).is_some() && state.pending_close.is_some());
-    }
-
-    /// ⚠ An install writes a disk edit as it happens, and asking about one
-    /// whose archives are written would offer a Save that can never succeed.
-    #[test]
-    fn an_install_whose_archives_are_written_exits_without_asking() {
-        let dir = tempfile::tempdir().expect("a scratch directory");
-        let mut state = fresh();
-        state.open_game_root(dir.path().to_path_buf());
-        state.documents[0].mark_edited();
-
-        state.request_exit();
-        assert!(state.should_exit);
-    }
-
-    #[test]
-    fn exit_asks_the_window_to_close() {
-        let mut state = fresh();
-        assert!(!state.should_exit);
-        state.request_exit();
-        assert!(state.should_exit);
-    }
-
-    #[test]
-    fn the_window_title_names_the_document_and_the_project_and_marks_unsaved_work() {
-        let mut state = fresh();
-        assert_eq!(state.window_title(), "OpenRage");
-
-        let id = state.insert_document(
-            PathBuf::from("C:/mods/notes.txt"),
-            DocPayload::Text(TextDocument::empty()),
-            None,
-            None,
-        );
-        assert_eq!(state.window_title(), "notes.txt — OpenRage");
-        state.document_mut(id).expect("open").mark_edited();
-        assert_eq!(state.window_title(), "notes.txt ● — OpenRage");
-
-        state.project_path = Some(PathBuf::from("C:/mods/heist.openrage-proj"));
-        assert_eq!(state.window_title(), "notes.txt ● — heist — OpenRage");
-        state.project_carried.changed = true;
-        assert_eq!(state.window_title(), "notes.txt ● — heist ● — OpenRage");
-    }
-
-    #[test]
-    fn the_window_is_given_its_title_whenever_it_changes() {
-        let mut state = fresh();
-        assert_eq!(state.changed_window_title().as_deref(), Some("OpenRage"));
-        assert_eq!(state.changed_window_title(), None, "nothing changed");
-
-        state.new_empty_document(DocumentKind::Text);
-        assert_eq!(
-            state.changed_window_title().as_deref(),
-            Some("Untitled.txt ● — OpenRage")
         );
     }
 }

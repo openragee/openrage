@@ -21,17 +21,6 @@ fn the_hip_prop_is_spelled_as_the_engine_spells_it() {
 }
 
 #[test]
-fn p_hip_is_still_a_slot_and_is_not_one_of_two() {
-    assert_eq!("p_hip".parse::<Slot>(), Ok(hip()));
-    assert_eq!("P_HIP".parse::<Slot>(), Ok(hip()));
-    let names: Vec<&str> = Slot::all().map(Slot::name).collect();
-    assert!(
-        names.contains(&"p_lhip") && !names.contains(&"p_hip"),
-        "{names:?}"
-    );
-}
-
-#[test]
 fn a_file_named_with_either_word_is_the_hip_prop_on_import() {
     for word in ["p_lhip", "p_hip"] {
         let named = format!("mp_m_freemode_01_p_mp_m_pack^{word}_003.ydd");

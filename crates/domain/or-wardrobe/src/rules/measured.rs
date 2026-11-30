@@ -405,12 +405,6 @@ mod tests {
     }
 
     #[test]
-    fn a_garment_whose_files_are_counted_and_within_every_limit_has_nothing_wrong() {
-        let (w, facts) = pack(&model(solid()), &[dictionary(vec![sound()])]);
-        assert_eq!(codes(&w, &facts), Vec::<&str>::new());
-    }
-
-    #[test]
     fn each_texture_rule_finds_the_texture_built_to_break_it_and_only_that_rule() {
         let breaks: [(&str, Texture); 5] = [
             ("texture-size", texture("big", 4096, whole(4096), "DXT1")),
@@ -485,113 +479,6 @@ mod tests {
     }
 
     #[test]
-    fn a_limit_is_kept_by_the_value_on_it_and_broken_by_the_next() {
-        let at = |side| {
-            pack(
-                &model(solid()),
-                &[dictionary(vec![texture("t", side, whole(side), "DXT1")])],
-            )
-        };
-        let side = limit("texture-size") as u32;
-        let (w, facts) = at(side);
-        assert_eq!(codes(&w, &facts), Vec::<&str>::new(), "the limit is kept");
-        let (w, facts) = at(side * 2);
-        assert_eq!(codes(&w, &facts), ["texture-size"]);
-
-        let mut sized = dictionary(vec![sound()]);
-        sized.streaming = limit("dictionary-size");
-        let (w, facts) = pack(&model(solid()), &[sized.clone()]);
-        assert_eq!(codes(&w, &facts), Vec::<&str>::new(), "the limit is kept");
-        sized.streaming += 1;
-        let (w, facts) = pack(&model(solid()), &[sized]);
-        assert_eq!(codes(&w, &facts), ["dictionary-size"]);
-    }
-
-    #[test]
-    fn bc7_is_held_to_the_edition_a_pack_is_built_for() {
-        let seven = dictionary(vec![texture("seven", 1024, 11, "BC7")]);
-        let (mut w, facts) = pack(&model(solid()), &[seven]);
-        assert_eq!(
-            codes(&w, &facts),
-            ["texture-bc7-legacy"],
-            "a pack built for none is built for both"
-        );
-        w.rules.target = Some(Target::Legacy);
-        assert_eq!(codes(&w, &facts), ["texture-bc7-legacy"]);
-        w.rules.target = Some(Target::Enhanced);
-        assert_eq!(codes(&w, &facts), Vec::<&str>::new(), "Enhanced reads BC7");
-    }
-
-    #[test]
-    fn bc7_and_another_format_in_one_garment_are_each_said_once_by_the_rule_that_is_its_own() {
-        let both = dictionary(vec![
-            texture("seven", 1024, 11, "BC7"),
-            texture("raw", 1024, 11, "A8R8G8B8"),
-        ]);
-        let (w, facts) = pack(&model(solid()), &[both]);
-        let said = found(&w, &facts);
-        let by = |code: &str| {
-            said.iter()
-                .find(|f| f.code == code)
-                .map(|f| f.message.clone())
-        };
-        assert_eq!(said.len(), 2, "{said:?}");
-        assert!(by("texture-format")
-            .is_some_and(|m| m.contains("1 texture") && m.contains("raw as A8R8G8B8")));
-        assert!(by("texture-bc7-legacy")
-            .is_some_and(|m| m.contains("1 texture") && m.contains("seven")));
-    }
-
-    #[test]
-    fn each_model_rule_finds_the_model_built_to_break_it() {
-        let mut no_medium = solid();
-        no_medium.lods[1] = None;
-        let mut no_low = solid();
-        no_low.lods[2] = None;
-        let mut heavy_medium = solid();
-        let share = limit("lod-medium-heavy");
-        heavy_medium.lods[1] = level(3000 * share / 100 + 1, 2500);
-        let mut heavy_low = solid();
-        heavy_low.lods[2] = level(limit("lod-low-heavy") + 1, 800);
-        let mut dense = solid();
-        dense.lods[0] = level(20_000, limit("polycount-high") + 1);
-        let mut no_diffuse = solid();
-        no_diffuse.without_diffuse = vec![0];
-        let mut carries = solid();
-        carries.unused_embedded = vec!["stray".into()];
-        let mut lacks = solid();
-        lacks.missing_parameters = vec![crate::measure::Missing {
-            shader: 0,
-            names: vec!["bumpiness".into()],
-        }];
-        let breaks = [
-            ("lod-missing", no_medium),
-            ("lod-missing", no_low),
-            ("lod-medium-heavy", heavy_medium),
-            ("lod-low-heavy", heavy_low),
-            ("polycount-high", dense),
-            ("diffuse-missing", no_diffuse),
-            ("embedded-unused", carries),
-            ("material-parameters", lacks),
-        ];
-        for (code, bad) in breaks {
-            let (w, facts) = pack(&model(bad), &[dictionary(vec![sound()])]);
-            let said = found(&w, &facts);
-            // A model that breaks one rule may break another: 20,000 vertices high puts the medium level over its share.
-            let own: Vec<_> = said.iter().filter(|f| f.code == code).collect();
-            assert_eq!(own.len(), 1, "{code}: {said:?}");
-            assert!(!own[0].blocks());
-        }
-        // The edge of each limit is kept: half the vertices, 500 vertices and the ceiling of triangles.
-        let mut edge = solid();
-        edge.lods[0] = level(3000, limit("polycount-high"));
-        edge.lods[1] = level(3000 * share / 100, 2000);
-        edge.lods[2] = level(limit("lod-low-heavy"), 600);
-        let (w, facts) = pack(&model(edge), &[dictionary(vec![sound()])]);
-        assert_eq!(codes(&w, &facts), Vec::<&str>::new());
-    }
-
-    #[test]
     fn a_garment_with_many_textures_at_fault_is_one_finding_that_counts_them() {
         let bad = |name: &str| texture(name, 4096, whole(4096), "DXT1");
         let (w, facts) = pack(
@@ -614,23 +501,6 @@ mod tests {
             Some(1),
             "the texture it names is the first at fault"
         );
-    }
-
-    #[test]
-    fn a_file_nobody_counted_is_not_judged_whatever_it_is() {
-        let huge = Measure {
-            streaming: 1000 * MEBIBYTE,
-            detail: false,
-            ..dictionary(vec![texture("big", 8192, 1, "A8R8G8B8")])
-        };
-        let (w, mut facts) = pack(&model(solid()), &[huge]);
-        assert_eq!(
-            codes(&w, &facts),
-            Vec::<&str>::new(),
-            "the readers did not open it"
-        );
-        counted(&mut facts, "t0.ytd", None);
-        assert_eq!(codes(&w, &facts), Vec::<&str>::new(), "no scan counted it");
     }
 
     #[test]

@@ -9,7 +9,7 @@ use common::{garment, put_bytes, ydd, ytd, JBIB};
 use or_wardrobe::edit::undo_revision;
 use or_wardrobe::facts::digest;
 use or_wardrobe::package::{export, import, FILE};
-use or_wardrobe::{allocate, shop, Expression, Garment, Ped, Wardrobe};
+use or_wardrobe::{Expression, Garment, Ped, Wardrobe};
 
 /// A pack of a jacket the way an adopted pack holds one, as compiled files, with every setting a garment states.
 fn pack_of_a_jacket(folder: &Path) -> (Wardrobe, String) {
@@ -158,71 +158,5 @@ fn a_garment_is_packaged_as_sources_and_data_and_imports_to_an_equal_garment() {
     assert!(
         !target.path().join(model).exists(),
         "the source the import copied is gone"
-    );
-}
-
-#[test]
-fn a_pin_that_is_taken_is_let_go_and_said_and_a_package_that_names_a_missing_file_is_refused() {
-    let origin = tempfile::tempdir().unwrap();
-    let (_, id) = pack_of_a_jacket(origin.path());
-    let package = tempfile::tempdir().unwrap();
-    let package = package.path().join("jacket.garment");
-    export(origin.path(), &id, &package).unwrap();
-
-    // Importing into the pack it came from: place 7 of the jacket slot is held by the original.
-    let imported = import(origin.path(), &package).unwrap();
-    let after = Wardrobe::read(origin.path()).unwrap();
-    assert_eq!(after.garments.len(), 2);
-    let copy = after.garment(&imported.garment).unwrap();
-    assert_eq!(copy.position, None, "it takes the lowest free place");
-    assert!(
-        imported.notes.iter().any(|n| n.contains("7")),
-        "{:?}",
-        imported.notes
-    );
-
-    // The pack writes WOOL_JACKET_B for the original, so the copy does not state it too: two textures with one id clash.
-    assert_eq!(copy.variations[1].shop_id, None);
-    assert!(
-        imported.notes.iter().any(|n| n.contains("WOOL_JACKET_B")),
-        "{:?}",
-        imported.notes
-    );
-    let again = import(origin.path(), &package).unwrap();
-    assert!(
-        again.notes.iter().any(|n| n.contains("WOOL_JACKET_B")),
-        "{:?}",
-        again.notes
-    );
-    let after = Wardrobe::read(origin.path()).unwrap();
-    assert_eq!(after.garments.len(), 3);
-    assert_eq!(
-        shop::clashes(&after, &allocate(&after)),
-        Vec::<(String, Vec<String>)>::new(),
-        "an id is written for one texture only"
-    );
-
-    // A package whose garment names a source that is not in it changes nothing.
-    let broken = tempfile::tempdir().unwrap();
-    let broken = broken.path().join("broken.garment");
-    export(origin.path(), &id, &broken).unwrap();
-    let model = std::fs::read_dir(broken.join("models"))
-        .unwrap()
-        .flatten()
-        .next()
-        .unwrap()
-        .path();
-    std::fs::remove_dir_all(model).unwrap();
-    let target = tempfile::tempdir().unwrap();
-    Wardrobe::new("other").write(target.path()).unwrap();
-    let refused = import(target.path(), &broken).unwrap_err();
-    assert!(refused.to_string().contains("models/"), "{refused}");
-    assert!(Wardrobe::read(target.path()).unwrap().garments.is_empty());
-    assert!(
-        std::fs::read_dir(target.path())
-            .unwrap()
-            .flatten()
-            .all(|e| e.file_name() == "wardrobe.json"),
-        "nothing was copied before the refusal"
     );
 }

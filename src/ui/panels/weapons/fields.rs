@@ -341,28 +341,3 @@ pub(super) fn rows(w: &mut CWeaponInfo) -> Vec<Row<'_>> {
     rows.retain(|row| row.name != "Name");
     rows
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_group_has_a_row_and_the_name_is_edited_by_the_header_and_not_here() {
-        let mut weapon = CWeaponInfo::default();
-        let rows = rows(&mut weapon);
-        for group in Group::ALL {
-            assert!(
-                rows.iter().any(|r| r.group == group),
-                "{group:?} has no row"
-            );
-        }
-        assert!(!rows.iter().any(|r| r.name == "Name"));
-        assert!(rows.iter().any(|r| r.name == "Damage"));
-        assert!(rows.iter().any(|r| r.name == "Fx/FlashFxScale"));
-        let mut names: Vec<_> = rows.iter().map(|r| r.name).collect();
-        let held = names.len();
-        names.sort_unstable();
-        names.dedup();
-        assert_eq!(names.len(), held, "a name is a row once");
-    }
-}

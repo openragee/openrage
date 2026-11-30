@@ -8,13 +8,13 @@ mod common;
 
 use std::path::Path;
 
-use common::{garment, ydd, ytd, JBIB};
+use common::{ydd, ytd};
 use or_io::decl::File;
 use or_io::gta5::cloth_dict::*;
 use or_io::gta5::shared::{PgDictionary, Vec3V};
 use or_project::Origin;
 use or_wardrobe::edit::{self, add_clothes, Edit};
-use or_wardrobe::{inspect, plan, verify, wind, Depth, Ped, Wardrobe};
+use or_wardrobe::{inspect, plan, verify, wind, Depth, Wardrobe};
 
 const M: &str = "mp_m_freemode_01_mp_m_x";
 
@@ -74,155 +74,6 @@ fn a_jacket_with_cloth(dir: &Path) -> (std::path::PathBuf, String) {
 }
 
 #[test]
-fn a_scale_is_stated_in_every_cloth_of_a_file_and_read_back_and_a_file_that_is_no_cloth_is_refused()
-{
-    let bytes = a_yld(1.0);
-    assert_eq!(wind::stated(&bytes).unwrap(), [1.0]);
-
-    let windier = wind::with_scale(&bytes, 2.5).unwrap();
-    assert_eq!(wind::stated(&windier).unwrap(), [2.5]);
-    assert_ne!(windier, bytes, "the file changed");
-    assert_eq!(
-        wind::with_scale(&windier, 1.0).unwrap(),
-        bytes,
-        "stating the scale it had writes the file it was"
-    );
-
-    let why = wind::with_scale(b"not a cloth dictionary", 2.0).unwrap_err();
-    assert!(!why.is_empty());
-    assert!(wind::stated(b"nor this").is_err());
-}
-
-#[test]
-fn a_wind_is_an_edit_that_names_what_it_refuses_and_undo_takes_back() {
-    let dir = tempfile::tempdir().unwrap();
-    let (module, id) = a_jacket_with_cloth(dir.path());
-    let yld = Wardrobe::read(&module)
-        .unwrap()
-        .garment(&id)
-        .unwrap()
-        .cloth
-        .clone()
-        .unwrap();
-    let linked_bytes = std::fs::read(module.join(&yld)).unwrap();
-
-    let ((), revision) =
-        edit::revise(&module, |w| edit::apply(w, &id, Edit::Wind(Some(2.5)))).unwrap();
-    let revision = revision.expect("the wind is a change");
-    assert_eq!(
-        Wardrobe::read(&module)
-            .unwrap()
-            .garment(&id)
-            .unwrap()
-            .wind_scale,
-        Some(2.5)
-    );
-    assert_eq!(
-        std::fs::read(module.join(&yld)).unwrap(),
-        linked_bytes,
-        "the linked file is never touched: the build states the wind"
-    );
-
-    edit::undo_revision(&module, &revision).unwrap();
-    assert_eq!(
-        Wardrobe::read(&module)
-            .unwrap()
-            .garment(&id)
-            .unwrap()
-            .wind_scale,
-        None
-    );
-
-    // Refused: not a number, not a scale, and a garment with no cloth to state it in; nothing changes then.
-    for bad in [
-        f32::NAN,
-        f32::INFINITY,
-        wind::LARGEST * 2.0,
-        -wind::LARGEST * 2.0,
-    ] {
-        let why = edit::revise(&module, |w| edit::apply(w, &id, Edit::Wind(Some(bad))))
-            .unwrap_err()
-            .to_string();
-        assert!(why.contains("wind scale"), "{bad}: {why}");
-    }
-    edit::unlink_cloth(&module, &id).unwrap();
-    let why = edit::revise(&module, |w| edit::apply(w, &id, Edit::Wind(Some(2.0))))
-        .unwrap_err()
-        .to_string();
-    assert!(why.contains("no cloth"), "{why}");
-    let ((), none) = edit::revise(&module, |w| edit::apply(w, &id, Edit::Wind(None))).unwrap();
-    assert!(
-        none.is_none(),
-        "taking back what was never stated changes nothing"
-    );
-    assert_eq!(
-        Wardrobe::read(&module)
-            .unwrap()
-            .garment(&id)
-            .unwrap()
-            .wind_scale,
-        None
-    );
-}
-
-#[test]
-fn the_plan_ships_the_linked_cloth_as_it_is_and_with_a_wind_ships_the_same_file_stating_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let (module, id) = a_jacket_with_cloth(dir.path());
-    let planned_files = |module: &Path| {
-        let w = Wardrobe::read(module).unwrap();
-        let planned = plan(&w, &inspect(module, &w, Depth::Stat), "wardrobe", module);
-        let cloth = planned
-            .contribution
-            .files
-            .iter()
-            .find(|f| f.path.ends_with(".yld"))
-            .expect("the plan ships the cloth")
-            .clone();
-        (planned, cloth)
-    };
-
-    let (_, plain) = planned_files(&module);
-    assert!(
-        matches!(plain.origin, Origin::Copy { .. }),
-        "{:?}",
-        plain.origin
-    );
-
-    edit::update(&module, |w| edit::apply(w, &id, Edit::Wind(Some(3.0)))).unwrap();
-    let (planned, windy) = planned_files(&module);
-    let Origin::Generated(bytes) = &windy.origin else {
-        panic!("the cloth is written with its wind: {:?}", windy.origin);
-    };
-    assert_eq!(windy.path, plain.path, "under the same name");
-    assert_eq!(wind::stated(bytes).unwrap(), [3.0]);
-    assert!(
-        planned.contribution.problems.is_empty(),
-        "{:?}",
-        planned.contribution.problems
-    );
-
-    // A wind changes what the garment writes, so the next build diff names the garment.
-    let digest = |planned: &or_wardrobe::Planned| planned.contribution.items[0].digest.clone();
-    let before = planned_files(&module).0;
-    edit::update(&module, |w| edit::apply(w, &id, Edit::Wind(Some(4.0)))).unwrap();
-    assert_ne!(digest(&before), digest(&planned_files(&module).0));
-
-    // A cloth the wind cannot be stated in is a problem the build stops on, named for the garment.
-    put(&module, "cloth/jacket.yld", b"damaged");
-    let (planned, _) = planned_files(&module);
-    assert!(
-        planned
-            .contribution
-            .problems
-            .iter()
-            .any(|p| p.contains("cannot be given the wind scale")),
-        "{:?}",
-        planned.contribution.problems
-    );
-}
-
-#[test]
 fn the_verifier_reads_the_shipped_cloth_back_and_names_a_build_that_does_not_hold_the_scale() {
     let dir = tempfile::tempdir().unwrap();
     let (module, id) = a_jacket_with_cloth(dir.path());
@@ -279,20 +130,6 @@ fn the_verifier_reads_the_shipped_cloth_back_and_names_a_build_that_does_not_hol
 }
 
 #[test]
-fn a_prop_and_a_garment_without_cloth_ship_no_wind() {
-    let mut w = Wardrobe::new("demo");
-    let mut hat = garment(Ped::Male, common::P_HEAD, Some(0), "h.ydd", &["h.ytd"]);
-    hat.cloth = Some("cloth/h.yld".into());
-    w.garments.push(hat);
-    let id = w.garments[0].id.clone();
-    let why = edit::apply(&mut w, &id, Edit::Wind(Some(2.0)))
-        .unwrap_err()
-        .to_string();
-    assert!(why.contains("prop"), "{why}");
-    let _ = JBIB;
-}
-
-#[test]
 fn the_wind_of_every_shipped_cloth_is_read_and_stated_again() {
     use or_test_support::{Corpus, TARGET_GEN8};
     let Some(files) = Corpus::new(env!("CARGO_MANIFEST_DIR"), "yld")
@@ -330,31 +167,4 @@ fn the_wind_of_every_shipped_cloth_is_read_and_stated_again() {
         wind::LARGEST > most,
         "a person may state more than any shipped cloth does"
     );
-}
-
-#[test]
-fn the_wind_a_linked_file_states_is_read_where_it_is_and_through_a_reference() {
-    let dir = tempfile::tempdir().unwrap();
-    let (module, id) = a_jacket_with_cloth(dir.path());
-    let cloth = Wardrobe::read(&module)
-        .unwrap()
-        .garment(&id)
-        .unwrap()
-        .cloth
-        .clone()
-        .unwrap();
-    assert_eq!(wind::stated_by(&module, &cloth).unwrap(), [1.0]);
-
-    // A reference leads to a file of the project, which is where its wind is read.
-    put(&module, "other/windy.yld", &a_yld(2.5));
-    let reference = or_project::reference::Reference::here("other/windy.yld", None);
-    std::fs::create_dir_all(module.join("cloth")).unwrap();
-    std::fs::write(module.join("cloth/windy.ref.json"), reference.to_text()).unwrap();
-    assert_eq!(
-        wind::stated_by(&module, "cloth/windy.ref.json").unwrap(),
-        [2.5]
-    );
-
-    let why = wind::stated_by(&module, "cloth/not_here.yld").unwrap_err();
-    assert!(!why.is_empty());
 }

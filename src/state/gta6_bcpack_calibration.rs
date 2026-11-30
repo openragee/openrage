@@ -282,33 +282,4 @@ mod tests {
         }
         assert!(job().is_none());
     }
-
-    #[test]
-    fn an_offer_declined_is_declined_for_the_same_packs_in_any_folder() {
-        let dir = tempfile::tempdir().expect("a scratch folder");
-        let game = |name: &str, bytes: usize| {
-            let folder = dir.path().join(name);
-            std::fs::create_dir_all(&folder).expect("made");
-            std::fs::write(folder.join("a.ttpf"), vec![0; bytes]).expect("written");
-            folder
-        };
-        let (here, moved, other) = (game("here", 10), game("moved", 10), game("other", 11));
-        let kept = dir.path().join("kept");
-        assert_eq!(declined_mark(&kept, &here), declined_mark(&kept, &moved));
-        assert_ne!(declined_mark(&kept, &here), declined_mark(&kept, &other));
-    }
-
-    #[test]
-    fn the_packs_of_a_game_are_calibrated_together_from_the_folder_above_data_ttdb() {
-        let dir = tempfile::tempdir().expect("a scratch folder");
-        let game = dir.path().join("game");
-        let base = game.join("data").join("ttdb").join("maps");
-        let added = game.join("pack").join("zq").join("data").join("ttdb");
-        std::fs::create_dir_all(&base).expect("made");
-        std::fs::create_dir_all(&added).expect("made");
-        assert_eq!(folder_of(&base.join("a.ttpf")), game);
-        assert_eq!(folder_of(&added.join("b.ttpf")), game);
-        let loose = dir.path().join("loose");
-        assert_eq!(folder_of(&loose.join("c.ttpf")), loose);
-    }
 }

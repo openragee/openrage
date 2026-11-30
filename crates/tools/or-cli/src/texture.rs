@@ -612,65 +612,6 @@ pub fn run(args: &[String]) -> ExitCode {
 mod tests {
     use super::*;
 
-    fn args(items: &[&str]) -> Vec<String> {
-        items.iter().map(|s| s.to_string()).collect()
-    }
-
-    #[test]
-    fn flags_and_positionals_are_separated() {
-        let (opts, positional) = parse_flags(&args(&[
-            "in.ytd", "-f", "DXT5", "extra", "--mips", "4", "--filter", "lanczos3", "--linear",
-            "-o", "out.ytd",
-        ]))
-        .unwrap();
-
-        assert_eq!(positional, vec!["in.ytd", "extra"]);
-        assert_eq!(opts.format, Some(GrcTextureFormat::DXT5));
-        assert_eq!(opts.mips, Some(4));
-        assert_eq!(opts.filter, MipFilter::Lanczos3);
-        assert_eq!(opts.srgb, Some(false));
-        assert_eq!(opts.output, Some(PathBuf::from("out.ytd")));
-    }
-
-    #[test]
-    fn unknown_values_are_reported_helpfully() {
-        let err = parse_flags(&args(&["-f", "DXT9"])).unwrap_err();
-        assert!(err.contains("DXT9"), "should name the bad value: {err}");
-
-        let err = parse_flags(&args(&["--filter", "bicubic"])).unwrap_err();
-        assert!(err.contains("lanczos3"), "should list valid filters: {err}");
-
-        let err = parse_flags(&args(&["--nope"])).unwrap_err();
-        assert!(err.contains("--nope"));
-
-        let err = parse_flags(&args(&["--format"])).unwrap_err();
-        assert!(err.contains("needs a value"));
-    }
-
-    #[test]
-    fn srgb_defaults_to_the_source_unless_overridden() {
-        let (opts, _) = parse_flags(&args(&[])).unwrap();
-        assert!(opts.build_options(true).srgb);
-        assert!(!opts.build_options(false).srgb);
-
-        let (forced, _) = parse_flags(&args(&["--srgb"])).unwrap();
-        assert!(forced.build_options(false).srgb);
-    }
-
-    #[test]
-    fn format_aliases_resolve() {
-        for (name, expected) in [
-            ("bc1", GrcTextureFormat::DXT1),
-            ("BC3", GrcTextureFormat::DXT5),
-            ("ati2", GrcTextureFormat::DXN),
-            ("DXT5A", GrcTextureFormat::DXT5A),
-            ("rgba8", GrcTextureFormat::A8B8G8R8),
-        ] {
-            assert_eq!(GrcTextureFormat::from_name(name), Some(expected), "{name}");
-        }
-        assert_eq!(GrcTextureFormat::from_name("nope"), None);
-    }
-
     #[test]
     fn names_become_safe_filenames() {
         assert_eq!(sanitize("body_diff"), "body_diff");

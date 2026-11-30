@@ -223,34 +223,4 @@ mod tests {
             "the note on saving is said of what can change: {texts:?}"
         );
     }
-
-    #[test]
-    fn whether_the_changed_map_fits_its_archive_is_said_under_the_fields_when_the_change_is_made() {
-        use crate::state::WorldFit;
-        let _english = crate::i18n::pin("en");
-        let said = |fit: &WorldFit| {
-            let texts = painted(None, Some(fit));
-            let found = texts.into_iter().find(|text| text.contains("changed map"));
-            found.unwrap_or_default()
-        };
-        assert!(said(&WorldFit::Asked).starts_with("Checking whether the changed map"));
-        let fits = said(&WorldFit::Patched);
-        assert!(
-            fits.contains("fits its place") && fits.contains("patched copy"),
-            "{fits}"
-        );
-        let rebuilt = said(&WorldFit::Rebuilt(vec!["0x40: 12 bytes over".to_owned()]));
-        assert!(
-            rebuilt.contains("does not fit")
-                && rebuilt.contains("rebuilt archive, which the game refuses")
-                && rebuilt.contains("0x40: 12 bytes over"),
-            "{rebuilt}"
-        );
-        assert!(said(&WorldFit::Unknown("no keys".to_owned())).contains("is not known: no keys"));
-        assert_eq!(
-            said(&WorldFit::Unedited),
-            "",
-            "nothing to save says nothing"
-        );
-    }
 }

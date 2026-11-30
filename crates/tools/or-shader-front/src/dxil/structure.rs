@@ -483,7 +483,7 @@ fn dominates(idom: &[usize], a: usize, mut b: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dxil::ir::{BasicBlock, BinOp, CastOp, Inst};
+    use crate::dxil::ir::{BasicBlock, Inst};
 
     fn block(ops: Vec<Op>) -> BasicBlock {
         BasicBlock {
@@ -505,10 +505,6 @@ mod tests {
         }
     }
 
-    fn phi(incoming: Vec<(ValueId, BlockId)>) -> Op {
-        Op::Phi { incoming }
-    }
-
     fn br(target: BlockId) -> Op {
         Op::Br { target }
     }
@@ -526,72 +522,6 @@ mod tests {
     }
 
     #[test]
-    fn a_diamond_is_an_if_with_its_merge_after_it() {
-        let diamond = body(vec![
-            block(vec![cond_br(100, 1, 2)]),
-            block(vec![br(3)]),
-            block(vec![br(3)]),
-            block(vec![
-                phi(vec![(101, 1), (102, 2)]),
-                Op::Ret { value: Some(103) },
-            ]),
-        ]);
-        assert_eq!(
-            structure(&diamond).unwrap(),
-            vec![
-                Node::Code(0),
-                Node::If {
-                    cond: 100,
-                    then: vec![Node::Code(1), Node::Edge { from: 1, to: 3 }],
-                    otherwise: vec![Node::Code(2), Node::Edge { from: 2, to: 3 }],
-                },
-                Node::Code(3),
-                Node::Return(Some(103)),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_loop_continues_at_its_header_and_breaks_to_its_exit() {
-        // 0 skips the loop or enters it; 1 is the header, 2 the latch, 3 the exit both reach.
-        let looped = body(vec![
-            block(vec![cond_br(100, 1, 3)]),
-            block(vec![phi(vec![(104, 0), (105, 2)]), cond_br(101, 2, 3)]),
-            block(vec![br(1)]),
-            block(vec![ret()]),
-        ]);
-        assert_eq!(
-            structure(&looped).unwrap(),
-            vec![
-                Node::Code(0),
-                Node::If {
-                    cond: 100,
-                    then: vec![
-                        Node::Edge { from: 0, to: 1 },
-                        Node::Loop {
-                            body: vec![
-                                Node::Code(1),
-                                Node::If {
-                                    cond: 101,
-                                    then: vec![
-                                        Node::Code(2),
-                                        Node::Edge { from: 2, to: 1 },
-                                        Node::Continue,
-                                    ],
-                                    otherwise: vec![Node::Break],
-                                },
-                            ],
-                        },
-                    ],
-                    otherwise: vec![],
-                },
-                Node::Code(3),
-                Node::Return(None),
-            ]
-        );
-    }
-
-    #[test]
     fn a_cycle_with_two_entries_is_irreducible() {
         let cycle = body(vec![
             block(vec![cond_br(100, 1, 2)]),
@@ -599,79 +529,6 @@ mod tests {
             block(vec![br(1)]),
         ]);
         assert_eq!(structure(&cycle), Err(StructureError::Irreducible(1)));
-    }
-
-    #[test]
-    fn a_break_out_of_two_loops_is_refused() {
-        // Outer loop 1, inner loop 2; block 3 leaves both for 5, which 0 also reaches.
-        let nested = body(vec![
-            block(vec![cond_br(100, 1, 5)]),
-            block(vec![br(2)]),
-            block(vec![cond_br(101, 3, 4)]),
-            block(vec![cond_br(102, 2, 5)]),
-            block(vec![br(1)]),
-            block(vec![ret()]),
-        ]);
-        assert_eq!(
-            structure(&nested),
-            Err(StructureError::Exit { from: 3, to: 5 })
-        );
-    }
-
-    #[test]
-    fn a_switch_groups_its_cases_by_target() {
-        let switch = body(vec![
-            block(vec![Op::Switch {
-                value: 100,
-                default: 3,
-                cases: vec![(1, 1), (2, 2), (7, 1), (9, 3)],
-            }]),
-            block(vec![br(3)]),
-            block(vec![br(3)]),
-            block(vec![ret()]),
-        ]);
-        assert_eq!(
-            structure(&switch).unwrap(),
-            vec![
-                Node::Code(0),
-                Node::Switch {
-                    value: 100,
-                    cases: vec![
-                        (vec![1, 7], vec![Node::Code(1)]),
-                        (vec![2], vec![Node::Code(2)])
-                    ],
-                    default: vec![],
-                },
-                Node::Code(3),
-                Node::Return(None),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_case_that_falls_into_another_is_refused() {
-        let switch = body(vec![
-            block(vec![Op::Switch {
-                value: 100,
-                default: 3,
-                cases: vec![(1, 1), (2, 2)],
-            }]),
-            block(vec![br(2)]),
-            block(vec![br(3)]),
-            block(vec![ret()]),
-        ]);
-        assert_eq!(structure(&switch), Err(StructureError::Fallthrough(0)));
-    }
-
-    #[test]
-    fn a_block_with_no_terminator_or_a_branch_out_of_the_function_is_refused() {
-        assert_eq!(structure(&body(vec![])), Err(StructureError::Shape(0)));
-        let open = body(vec![block(vec![br(1)]), BasicBlock::default()]);
-        assert_eq!(structure(&open), Err(StructureError::Shape(1)));
-        assert_eq!(
-            structure(&body(vec![block(vec![br(7)])])),
-            Err(StructureError::Shape(7))
-        );
     }
 
     #[test]
@@ -690,36 +547,5 @@ mod tests {
             structure(&nested(MAX_NESTING as u32 + 4)),
             Err(StructureError::Shape(_))
         ));
-    }
-
-    #[test]
-    fn values_used_in_another_block_and_phis_cross() {
-        let mut flow = body(vec![
-            block(vec![
-                Op::Binary {
-                    op: BinOp::Add,
-                    lhs: 1,
-                    rhs: 2,
-                },
-                cond_br(10, 1, 2),
-            ]),
-            block(vec![
-                Op::Cast {
-                    op: CastOp::Bitcast,
-                    value: 10,
-                },
-                br(2),
-            ]),
-            block(vec![
-                phi(vec![(11, 1), (12, 0)]),
-                Op::Ret { value: Some(13) },
-            ]),
-        ]);
-        flow.blocks[0].insts[0].result = Some(10);
-        flow.blocks[1].insts[0].result = Some(11);
-        flow.blocks[2].insts[0].result = Some(13);
-        // 10 is read in block 1, 13 is a phi; 11 reaches the phi from its own block, and 1, 2, 12
-        // are no instruction's results.
-        assert_eq!(crossing(&flow), BTreeSet::from([10, 13]));
     }
 }

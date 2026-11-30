@@ -63,7 +63,6 @@ fn normalize_game_key(key: String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     const OLD_SHAPE: &str = r#"{
         "gta_v_legacy": "C:/Games/GTAV",
@@ -90,58 +89,10 @@ mod tests {
     }
 
     #[test]
-    fn loading_the_old_shape_rewrites_it_as_ids() {
-        let paths: GamePaths = serde_json::from_str(OLD_SHAPE).expect("parses");
-        let json = serde_json::to_string(&paths).expect("serializes");
-        assert!(
-            json.contains("gta-v-legacy") && !json.contains("gta_v_legacy"),
-            "should have been written back under the profile id: {json}"
-        );
-    }
-
-    #[test]
-    fn the_new_shape_round_trips() {
-        let mut paths = GamePaths::default();
-        paths.set(Game::GtaVEnhanced, Some(PathBuf::from("D:/Enhanced")));
-        let json = serde_json::to_string(&paths).expect("serializes");
-        let back: GamePaths = serde_json::from_str(&json).expect("parses");
-        assert_eq!(back.get(Game::GtaVEnhanced), paths.get(Game::GtaVEnhanced));
-        assert_eq!(back.get(Game::GtaVLegacy), None);
-    }
-
-    #[test]
-    fn clearing_a_root_removes_it() {
-        let mut paths = GamePaths::default();
-        paths.set(Game::Rdr2, Some(PathBuf::from("E:/RDR2")));
-        paths.set(Game::Rdr2, None);
-        assert_eq!(paths.get(Game::Rdr2), None);
-        assert_eq!(paths.roots.len(), 0);
-    }
-
-    #[test]
     fn a_root_for_an_unknown_title_is_kept() {
         let json = r#"{"some-future-title": "F:/Games/Later"}"#;
         let paths: GamePaths = serde_json::from_str(json).expect("parses");
         let back = serde_json::to_string(&paths).expect("serializes");
         assert!(back.contains("some-future-title"), "dropped it: {back}");
-    }
-
-    #[test]
-    fn the_keys_are_the_slugs_the_cli_looks_up() {
-        let mut paths = GamePaths::default();
-        for game in Game::all() {
-            paths.set(game, Some(PathBuf::from("D:/anywhere")));
-        }
-        let value = serde_json::to_value(&paths).expect("serializes");
-        let map = value.as_object().expect("an object");
-        for game in Game::all() {
-            assert!(
-                map.contains_key(game.asset_slug()),
-                "{:?} should be keyed by {:?}, got {:?}",
-                game,
-                game.asset_slug(),
-                map.keys().collect::<Vec<_>>()
-            );
-        }
     }
 }

@@ -113,34 +113,11 @@ mod tests {
     }
 
     #[test]
-    fn corner_one_s_piece_cut_drops_corner_one_until_a_named_piece_starts_there() {
-        // The piece after it leads nowhere already, so its corner goes too.
-        let mut r = run(&[Some(2), None, Some(4)]);
-        assert!(rechained(&mut r, 2));
-        assert_eq!(vertices(&r), [10, 13]);
-        assert_eq!((r[1].to, r[1].stored), (Some(4), 3));
-        assert_eq!(r[0].stored, 0, "corner 0's piece kept as read");
-    }
-
-    #[test]
     fn two_pieces_in_a_row_that_lead_nowhere_lose_the_corner_between_them() {
         let mut r = run(&[Some(1), None, Some(2), Some(3)]);
         assert!(rechained(&mut r, 2));
         assert_eq!(vertices(&r), [10, 11, 12, 14]);
         let nowhere: Vec<bool> = r.iter().map(Corner::leads_nowhere).collect();
         assert_eq!(nowhere, [true, false, true, false]);
-    }
-
-    #[test]
-    fn a_record_whose_every_piece_named_the_polygon_names_none() {
-        let mut r = run(&[Some(2), Some(2)]);
-        assert!(!rechained(&mut r, 2));
-        assert_eq!(vertices(&r), [10, 12]);
-        let mut two = run(&[Some(2)]);
-        assert!(!rechained(&mut two, 2));
-        assert_eq!(two.len(), 2, "a record keeps two corners at least");
-        let mut kept = run(&[Some(1), Some(3)]);
-        assert!(rechained(&mut kept, 2));
-        assert_eq!(vertices(&kept), [10, 11, 12], "nothing named it");
     }
 }

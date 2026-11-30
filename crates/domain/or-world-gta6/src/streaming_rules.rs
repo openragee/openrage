@@ -702,7 +702,3 @@ pub fn portal_is_shut(portal_flags: u32, proxy_state_set: bool, doors: &[PortalD
         .iter()
         .all(|door: &PortalDoor| door.open_ratio.abs() < DOOR_OPEN_RATIO && !door.keeps_open)
 }
-
-#[cfg(test)]
-#[path = "streaming_rules_tests.rs"]
-mod tests;

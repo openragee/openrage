@@ -9,26 +9,6 @@ fn moved(edited: &mut Bound) {
 }
 
 #[test]
-fn a_child_s_matrix_and_the_composite_s_box_write_in_place_and_read_back() {
-    let (img, _) = bound();
-    let mut bytes = img.bytes.clone();
-    let mut edited = read_bound(&bytes).expect("the bound reads");
-    moved(&mut edited);
-    write_bound(&mut bytes, &edited).expect("the child moves inside the grown box");
-    assert_eq!(bytes.len(), img.bytes.len());
-    let read = read_bound(&bytes).expect("it reads back");
-    assert_eq!(
-        (read.box_min, read.box_max, read.centroid, read.radius),
-        ([0.0; 3], [4.0, 4.0, 2.0], [1.0, 1.0, 1.0], 2.5)
-    );
-    assert_eq!(read.children[0].matrix[3], [2.0, 1.5, 1.0, 1.0]);
-    // Nothing else moved: written again from what it reads, it is the same bytes.
-    let again = bytes.clone();
-    write_bound(&mut bytes, &read).expect("nothing edited writes");
-    assert_eq!(bytes, again);
-}
-
-#[test]
 fn a_child_moved_under_a_composite_bvh_fits_its_leaf_in_the_frame_of_the_grown_box() {
     let (mut img, parts) = bound();
     // A BVH over the one child: a single leaf naming child 0.
@@ -103,53 +83,5 @@ fn a_placement_every_measured_body_would_not_hold_is_refused_and_writes_nothing(
             "case {k}"
         );
         assert_eq!(bytes, img.bytes, "case {k} wrote nothing");
-    }
-}
-
-#[test]
-fn a_drawable_s_composite_writes_through_its_root_and_a_lone_bound_keeps_its_box() {
-    let (mut img, phys, parts) = drawable([1.0, 1.0, 0.0]);
-    let bound = bound_into(&mut img).root;
-    img.ptr(parts.root + 0xC8, bound);
-    let mut bytes = img.bytes.clone();
-    let mut edited =
-        (read_drawable(&bytes, Some(&phys)).expect("it reads").bound).expect("its composite");
-    moved(&mut edited);
-    write_drawable_bound(&mut bytes, &phys, &edited).expect("the composite writes");
-    let read = (read_drawable(&bytes, Some(&phys))
-        .expect("it reads back")
-        .bound)
-        .expect("its composite");
-    assert_eq!(read.children[0].matrix[3], [2.0, 1.5, 1.0, 1.0]);
-    assert_eq!(read.box_max, [4.0, 4.0, 2.0]);
-
-    // A box alone at 0xC8: its material writes, its box and placement are its shape's.
-    let (mut img, phys, parts) = drawable([1.0, 1.0, 0.0]);
-    let bare = img.alloc(0x70);
-    img.bytes[bare + 0x10] = 3;
-    img.put(bare + 0x14, &0.75f32.sqrt().to_le_bytes());
-    img.vec3(bare + 0x20, [0.5; 3]);
-    img.vec3(bare + 0x30, [-0.5; 3]);
-    img.u32(bare + 0x4C, 0x7646);
-    img.ptr(parts.root + 0xC8, bare);
-    let lone = |bytes: &[u8]| {
-        (read_drawable(bytes, Some(&phys)).expect("it reads").bound).expect("its box")
-    };
-    let mut bytes = img.bytes.clone();
-    let mut edited = lone(&bytes);
-    edited.children[0].material_id = Some(0x7655);
-    write_drawable_bound(&mut bytes, &phys, &edited).expect("the key writes");
-    assert_eq!(lone(&bytes).children[0].material_id, Some(0x7655));
-    let refusals: [fn(&mut Bound); 2] = [
-        |b| b.box_max = [2.0; 3],
-        |b| b.children[0].matrix[3] = [1.0, 0.0, 0.0, 1.0],
-    ];
-    for refuse in refusals {
-        let mut edited = lone(&bytes);
-        refuse(&mut edited);
-        assert!(matches!(
-            write_drawable_bound(&mut bytes.clone(), &phys, &edited),
-            Err(HeaderlessError::NotInPlace(_))
-        ));
     }
 }

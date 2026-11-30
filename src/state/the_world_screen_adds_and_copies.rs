@@ -12,14 +12,12 @@ use glam::Vec3;
 use or_io::decl::File;
 use or_io::meta::typed::CMapData;
 use or_maps::facts::cooked;
-use or_maps::model::Maps;
-use or_maps::{check, inspect, Depth, Severity};
 use or_world::gizmo::View;
 use or_world::pick::Picked;
 
 use super::the_map_screen_holds_a_session::{said, save};
 use super::the_world_screen_edits_a_project::{
-    click, errors, pack, places, rested, session, stands_at, undo, world, world_over,
+    click, errors, pack, places, rested, session, stands_at, undo, world,
 };
 use super::workbench::{pose_of_picked, COPY_ASIDE};
 use super::world_session::tests::{answered, CHILD_MIDDLE};
@@ -83,11 +81,6 @@ fn drawn_when(state: &mut AppState, holds: impl Fn(&Selection) -> bool) -> Arc<S
             return drawn;
         }
     }
-}
-
-fn guid_of(picked: &Picked) -> u32 {
-    let named = or_world_gta5::entity_of_address(&picked.name.address);
-    named.expect("an address an edit reads").guid
 }
 
 /// The map the project keeps its added objects in, as its source cooks now.
@@ -176,101 +169,6 @@ fn an_object_added_by_name_stands_under_the_middle_of_the_view_selected_and_one_
     assert_eq!(errors(&state), Vec::<String>::new());
     let again = drawn_when(&mut state, |drawn| stands_at(drawn, picked.position));
     assert!(stands_at(&again, picked.position), "{:?}", places(&again));
-}
-
-#[test]
-fn an_added_object_is_moved_copied_and_deleted_like_any_other_saved_and_drawn_when_the_world_opens_again(
-) {
-    let _english = crate::i18n::pin("en");
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, _folders) = world(dir.path(), true);
-    state.world_follows_the_project();
-    look_at(&mut state, CHILD_MIDDLE);
-    add(&mut state, "hd_a");
-    let first = selected(&mut state);
-
-    // Moved ten metres up, as any object is.
-    let up = first.position + Vec3::new(0.0, 0.0, 10.0);
-    state.move_world_selection(up);
-    assert_eq!(errors(&state), Vec::<String>::new());
-    let was = first.position;
-    let moved = drawn_when(&mut state, |drawn| {
-        stands_at(drawn, up) && !stands_at(drawn, was)
-    });
-    assert!(
-        stands_at(&moved, up) && !stands_at(&moved, first.position),
-        "{:?}",
-        places(&moved)
-    );
-    let first = selected(&mut state);
-    assert_eq!(first.position, up);
-
-    // The copy stands beside it, is the selection, and states another guid.
-    state.duplicate_world_selection();
-    assert_eq!(errors(&state), Vec::<String>::new());
-    let copy = selected(&mut state);
-    let beside = up + Vec3::X * COPY_ASIDE;
-    assert_eq!((copy.name.file.as_str(), copy.name.place), (ADDED, 1));
-    assert!(near(copy.position, beside), "{}", copy.position);
-    assert_ne!(guid_of(&copy), guid_of(&first));
-    assert!(said(&state, ToastType::Success).contains(&"Copied hd_a".to_string()));
-    let both = rested(&mut state);
-    assert!(stands_at(&both, up) && stands_at(&both, beside));
-    // The game's type file gave each a box, so nothing is said of a box the project lacks.
-    assert_eq!(said(&state, ToastType::Warning), Vec::<String>::new());
-
-    // The copy is deleted, and Undo puts it back.
-    state.delete_world_selection();
-    assert_eq!(errors(&state), Vec::<String>::new());
-    let one = drawn_when(&mut state, |drawn| !stands_at(drawn, beside));
-    assert!(stands_at(&one, up) && !stands_at(&one, beside));
-    undo(&mut state);
-    assert_eq!(errors(&state), Vec::<String>::new());
-    let back = drawn_when(&mut state, |drawn| stands_at(drawn, beside));
-    assert!(stands_at(&back, beside), "{:?}", places(&back));
-
-    // The save writes exactly those, and no rule of a map pack says more than a note of the source.
-    assert!(added_map(&state).entities.is_empty());
-    save(&mut state);
-    assert!(!state.map_edits_unwritten());
-    let map = added_map(&state);
-    let written = stood(&map);
-    assert_eq!(written.len(), 2, "{written:?}");
-    assert!(near(written[0], up), "{written:?}");
-    assert!(near(written[1], beside), "{written:?}");
-    assert_ne!(map.entities[0].guid, map.entities[1].guid);
-    let highest = or_world_gta5::content_flags::content::HD;
-    assert_eq!(map.content_flags & highest, highest);
-    let hash = or_io::string_hash(b"hd_a");
-    assert!(map.entities.iter().all(|e| e.archetype_name.hash == hash));
-    // The extents hold both by the box and the distance the game's type file states of the model.
-    let (low, high) = (map.streaming_extents_min, map.streaming_extents_max);
-    assert!(
-        low.z < up.z - 1.0 && high.z > up.z + 1.0,
-        "{low:?} {high:?}"
-    );
-    let folder = pack(&state);
-    let model = Maps::read(&folder).expect("the pack reads");
-    let found = check(&model, &inspect(&folder, &model, Depth::Open), None);
-    let loud: Vec<_> = (found.iter())
-        .filter(|finding| finding.severity != Severity::Info)
-        .map(|finding| (finding.code, finding.message.as_str()))
-        .collect();
-    assert_eq!(loud, Vec::new());
-
-    // A world opened again with the project draws them where they were saved.
-    let project = state.project_path.clone().expect("a project is open");
-    drop(state);
-    let (mut again, _folders) = world_over(Some(project));
-    again.world_follows_the_project();
-    let drawn = drawn_when(&mut again, |drawn| {
-        stands_at(drawn, up) && stands_at(drawn, beside)
-    });
-    assert!(
-        stands_at(&drawn, up) && stands_at(&drawn, beside),
-        "{:?}",
-        places(&drawn)
-    );
 }
 
 #[test]

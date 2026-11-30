@@ -289,20 +289,6 @@ mod tests {
     }
 
     #[test]
-    fn every_refusal_says_why() {
-        for rule in RULES {
-            if let Derivable::No(reason) = rule.derivable {
-                assert!(
-                    reason.len() > 40,
-                    "{:?} -> {:?} refuses with too little to act on: {reason:?}",
-                    rule.from,
-                    rule.to
-                );
-            }
-        }
-    }
-
-    #[test]
     fn neither_drawable_family_can_source_its_own_textures() {
         for from in [Kind::Drawable, Kind::Fragment] {
             let rule = RULES

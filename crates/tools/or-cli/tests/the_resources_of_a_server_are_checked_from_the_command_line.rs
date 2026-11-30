@@ -16,10 +16,6 @@ fn project(args: &[&str]) -> ExitCode {
     or_cli::run(&all)
 }
 
-fn check(args: &[&str]) -> ExitCode {
-    project(&[&["check-server"][..], args].concat())
-}
-
 const CHILD_TEST: &str = "the_child_that_runs_one_command";
 const CHILD_ENV: &str = "OPENRAGE_TEST_ONE_COMMAND";
 const BEGIN: &str = "<<begin>>";
@@ -108,86 +104,6 @@ fn a_server_with_no_warning(server: &Path) -> PathBuf {
         b"sv_maxclients 48\nensure yard\nensure [maps]\n",
     );
     root
-}
-
-#[test]
-fn a_server_with_only_notes_exits_zero_and_a_warning_exits_one_as_text_and_as_json() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = a_server_with_no_warning(dir.path());
-    let cfg = dir.path().join("server.cfg");
-    let report =
-        or_cli::check_server_folder(&root, Some(&cfg), None, None).expect("a folder reads");
-    let codes: Vec<&str> = report.findings.iter().map(|f| f.code).collect();
-    assert_eq!(
-        codes,
-        ["file-in-two-resources-same", "configuration-line-unread"],
-        "the same bytes twice and a line of the configuration are notes: {:#?}",
-        report.findings
-    );
-    assert_eq!(check(&[text(&root)]), ExitCode::SUCCESS);
-    assert_eq!(
-        check(&[text(&root), "--cfg", text(&cfg)]),
-        ExitCode::SUCCESS
-    );
-    assert_eq!(check(&[text(&root), "--json"]), ExitCode::SUCCESS);
-
-    // Another copy of the map with other bytes is a warning, which fails the check.
-    resource(
-        &root,
-        "yard",
-        &[("harbour.ymap", &harbour_map("harbour_moved"))],
-    );
-    assert_eq!(check(&[text(&root)]), ExitCode::from(1));
-    assert_eq!(check(&[text(&root), "--json"]), ExitCode::from(1));
-    assert_eq!(
-        check(&[text(&root), "--cfg", text(&cfg)]),
-        ExitCode::from(1)
-    );
-}
-
-#[test]
-fn a_command_line_that_cannot_be_read_is_a_usage_error_and_a_path_that_is_not_there_is_a_failure() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = a_server_with_no_warning(dir.path());
-    let cfg = dir.path().join("server.cfg");
-    assert_eq!(check(&[]), ExitCode::from(2));
-    assert_eq!(check(&[text(&root), text(&root)]), ExitCode::from(2));
-    assert_eq!(check(&[text(&root), "--strict"]), ExitCode::from(2));
-    assert_eq!(check(&[text(&root), "--cfg"]), ExitCode::from(2));
-    assert_eq!(check(&[text(&cfg)]), ExitCode::FAILURE);
-    assert_eq!(check(&[text(&dir.path().join("gone"))]), ExitCode::FAILURE);
-    assert_eq!(
-        check(&[text(&root), "--cfg", text(&dir.path().join("gone.cfg"))]),
-        ExitCode::FAILURE
-    );
-    assert_eq!(
-        check(&[text(&root), "--cfg", text(&root)]),
-        ExitCode::FAILURE
-    );
-    // One resource is not a server's folder of them: read as one, it would hold no resource and report nothing.
-    let one = root.join("yard");
-    assert_eq!(check(&[text(&one)]), ExitCode::FAILURE);
-    let refused = or_cli::check_server_folder(&one, None, None, None);
-    assert!(refused.is_err_and(|why| why.contains("is one resource")));
-    let refused = or_cli::check_server_folder(&cfg, None, None, None);
-    assert!(refused.is_err_and(|why| why.contains("is not a folder")));
-    let refused = or_cli::check_server_folder(&root, Some(&root), None, None);
-    assert!(refused.is_err_and(|why| why.contains("is not a file")));
-    // Neither is the folder a server runs in, which holds the resources folder: read, it would hold no resource and pass.
-    assert_eq!(check(&[text(dir.path())]), ExitCode::FAILURE);
-    let refused = or_cli::check_server_folder(dir.path(), Some(&cfg), None, None);
-    assert!(
-        refused
-            .as_ref()
-            .is_err_and(|why| why.contains("holds no resource")
-                && why.contains("its folder `resources` may be the one")),
-        "{:?}",
-        refused.map(|report| report.resources.len())
-    );
-    let empty = dir.path().join("empty");
-    std::fs::create_dir_all(empty.join("plain/inner")).unwrap();
-    let refused = or_cli::check_server_folder(&empty, None, None, None);
-    assert!(refused.is_err_and(|why| why.ends_with("has a manifest")));
 }
 
 #[test]

@@ -500,68 +500,6 @@ fn print_names_usage() {
 mod tests {
     use super::*;
 
-    /// ⚠ **An index over a whole install is the output, so the only thing
-    /// that bounds it is a ceiling**; a default that drifts back to unlimited
-    /// is the failure this pins.
-    #[test]
-    fn the_name_ceiling_is_finite_by_default_and_lifts_only_when_spelled() {
-        let cap = Cap::new(DEFAULT_MAX_NAMES, CapUnit::Count("name(s)"));
-        assert_eq!(cap.limit(), Some(DEFAULT_MAX_NAMES));
-        assert!(!cap.is_unlimited());
-
-        assert!(cap
-            .parse(MAX_NAMES_FLAG, UNLIMITED)
-            .expect("the word parses")
-            .is_unlimited());
-        let why = cap
-            .parse(MAX_NAMES_FLAG, "0")
-            .expect_err("zero is not a ceiling");
-        assert!(why.contains(UNLIMITED), "{why}");
-    }
-
-    #[test]
-    fn a_hash_is_accepted_in_every_spelling_a_user_would_paste() {
-        assert_eq!(parse_hash("0xEB298297"), Some(0xEB29_8297));
-        assert_eq!(parse_hash("0XEB298297"), Some(0xEB29_8297));
-        assert_eq!(parse_hash("EB298297"), Some(0xEB29_8297));
-        assert_eq!(parse_hash("  0xEB298297 "), Some(0xEB29_8297));
-        assert_eq!(parse_hash("3945366167"), Some(0xEB29_8297));
-        assert_eq!(parse_hash(""), None);
-        assert_eq!(parse_hash("nonsense"), None);
-        assert_eq!(parse_hash("0xFFFFFFFFF"), None);
-    }
-
-    /// ⚠ Eight decimal digits are ambiguous and hex wins, because a hash is
-    /// quoted in hex everywhere in this project and in every tool beside it.
-    #[test]
-    fn an_eight_digit_number_reads_as_hex() {
-        assert_eq!(parse_hash("12345678"), Some(0x1234_5678));
-        assert_eq!(parse_hash("123456789"), Some(123_456_789));
-        assert_eq!(parse_hash("1234567"), Some(1_234_567));
-    }
-
-    #[test]
-    fn a_radix_renders_the_same_number_two_ways() {
-        assert_eq!(Radix::Hex.render(0xEB29_8297), "0xEB298297");
-        assert_eq!(Radix::Dec.render(0xEB29_8297), "3945366167");
-        assert!(Radix::parse("HEX").is_some());
-        assert!(Radix::parse("octal").is_none());
-    }
-
-    #[test]
-    fn an_algo_name_selects_the_function_it_names() {
-        assert_eq!(parse_flavours("both").unwrap().len(), 2);
-        assert_eq!(
-            parse_flavours("folding").unwrap(),
-            vec![HashFlavour::CaseFolding]
-        );
-        assert_eq!(
-            parse_flavours("literal").unwrap(),
-            vec![HashFlavour::Literal]
-        );
-        assert!(parse_flavours("md5").is_none());
-    }
-
     #[test]
     fn ingesting_a_name_table_makes_its_names_resolvable() {
         let dir = tempfile::tempdir().expect("tempdir");

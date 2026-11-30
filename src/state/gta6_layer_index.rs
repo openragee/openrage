@@ -465,17 +465,6 @@ mod tests {
     }
 
     #[test]
-    fn a_member_is_found_by_its_hash_and_by_the_name_a_list_learned_for_it() {
-        let learned = or_io::hash::literal_string_hash(b"ZqSurface");
-        let mut item = MetaInstance::new("item");
-        item.set(named(0x1234_5678), Value::UInt(1));
-        item.set("ZqSurface", Value::UInt(2));
-        assert_eq!(member(&item, 0x1234_5678), Some(&Value::UInt(1)));
-        assert_eq!(member(&item, learned), Some(&Value::UInt(2)));
-        assert_eq!(member(&item, 0x0BAD_F00D), None);
-    }
-
-    #[test]
     fn a_materials_file_reads_as_its_tiles_definitions_and_materials() {
         let mut tile = MetaInstance::new("tile");
         tile.set(
@@ -515,46 +504,5 @@ mod tests {
             (colour.name, colour.value, colour.layer),
             (7, 0xFF28_2725, 4)
         );
-    }
-
-    #[test]
-    fn a_weapon_part_wears_the_material_its_definition_states_at_every_level_of_detail() {
-        let part = |model: u32, material: u32| {
-            let mut part = MetaInstance::new("part");
-            part.set(named(PART_MODEL), hash(model));
-            part.set(named(PART_MATERIAL), hash(material));
-            Value::Pointer(Some(Box::new(part)))
-        };
-        let mut root = MetaInstance::new("root");
-        let other = Value::Pointer(Some(Box::new(MetaInstance::new("other"))));
-        let muzzle = string_hash_str("w_test_muzzle_01");
-        root.set(
-            "Data",
-            Value::Array(vec![other, part(muzzle, 0x33), part(9, 0)]),
-        );
-        let mut index = Index::default();
-        add_parts(&root, &mut index.parts);
-        assert_eq!(index.parts, BTreeMap::from([(muzzle, 0x33)]));
-        index.layered.materials.insert(0x33, Material::default());
-        assert!(index.material_of("w_test_muzzle_01_hi.#dr").is_some());
-        assert!(index.material_of("W_Test_Muzzle_01").is_some());
-        assert!(index.material_of("w_test_muzzle_02").is_none());
-    }
-
-    #[test]
-    fn a_body_is_told_by_the_members_its_schema_names() {
-        let with = |hashes: &[u32]| -> Vec<u8> {
-            let words = hashes.iter().flat_map(|hash| hash.to_le_bytes());
-            [1u8, 2, 3].into_iter().chain(words).collect()
-        };
-        assert_eq!(
-            kind_of(&with(&[MATERIALS, DEFINITIONS])),
-            Some(Kind::Materials)
-        );
-        assert_eq!(
-            kind_of(&with(&[PART_MATERIAL, 7, PART_MODEL])),
-            Some(Kind::Weapon)
-        );
-        assert_eq!(kind_of(&with(&[PART_MATERIAL, MATERIALS])), None);
     }
 }

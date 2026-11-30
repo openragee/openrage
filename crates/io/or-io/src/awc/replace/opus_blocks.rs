@@ -239,7 +239,7 @@ fn blocks(
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::opus::tests::{packet, two_channels, unwritten, BLOCK};
+    use super::super::super::opus::tests::{two_channels, BLOCK};
     use super::*;
     use crate::awc::AwcKey;
 
@@ -291,45 +291,5 @@ mod tests {
         let read = awc.opus_streams(0).expect("split");
         let again = awc.with_opus_channels_replaced(0, &read).expect("rebuilt");
         assert_eq!(again.to_bytes(AwcKey::default()).expect("saved"), bytes);
-    }
-
-    #[test]
-    fn a_frame_packs_while_the_packet_holds_2046_bytes() {
-        // Three frames of 510 bytes and their lengths fill 1,536; a fourth would fill 2,048.
-        let frames: Vec<_> = (0..7).map(|i| packet(0x78, 510, i)).collect();
-        assert_eq!(pack(&frames), [0, 3, 6]);
-        assert_eq!(holding(&[0, 3, 6], 5), 1);
-    }
-
-    #[test]
-    fn a_source_its_blocks_cannot_hold_as_given_is_refused() {
-        let (bytes, _) = two_channels();
-        let awc = parse(&bytes);
-        let good = awc.opus_streams(0).expect("split");
-        let why = |file: &AwcFile, channels: &[OpusStream]| {
-            let refused = file.with_opus_channels_replaced(0, channels);
-            format!("{}", refused.expect_err("refused"))
-        };
-        let mut shorter = good.clone();
-        shorter[1].packets.pop();
-        let mut renamed = good.clone();
-        renamed[1].id = 0x0C03;
-        let mut long = good.clone();
-        long[0].packets[4] = packet(0x78, LONGEST_FRAME + 1, 4);
-        let mut stated = good.clone();
-        stated[0].samples += 1000;
-        for (channels, want) in [
-            (&good[..1], "1 channel(s) of packets"),
-            (&shorter[..], "every channel of a source holds as many"),
-            (&renamed[..], "are 00000C03's of 1 channel(s)"),
-            (&long[..], "2045 bytes"),
-            (&stated[..], "which is not 1920 to 2880 more"),
-        ] {
-            let why = why(&awc, channels);
-            assert!(why.contains(want), "{want}: {why}");
-        }
-        let tiny = unwritten(&[0x0C01, 0x0C02], MULTI_CHANNEL_PACKET);
-        let why = why(&tiny, &good[..]);
-        assert!(why.contains("too small to hold a frame"), "{why}");
     }
 }

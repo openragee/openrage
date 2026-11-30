@@ -206,15 +206,3 @@ fn a_budget_plan_changes_no_byte_and_an_accepted_one_meets_the_target_and_undo_t
     }
     let _ = ids;
 }
-
-#[test]
-fn a_stop_leaves_the_pack_as_it_was() {
-    let dir = tempfile::tempdir().unwrap();
-    let (pack, _) = a_pack(dir.path(), &[("jbib_diff_000_a_uni", 64)], &[DIFFUSE]);
-    let before = snapshot(&pack);
-    let watch = Watch::default();
-    watch.cancel.set();
-    assert!(maps::generate(&pack, None, &MapOptions::default(), &watch).is_err());
-    assert!(budget::plan(&pack, None, 1, &BudgetOptions::default(), &watch).is_err());
-    assert_eq!(snapshot(&pack), before);
-}

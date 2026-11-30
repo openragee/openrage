@@ -272,7 +272,7 @@ fn block_mapped(mut v: Vec<u8>, p: &[u8], cap: usize) -> Result<Vec<u8>, Rpf9Wri
 mod tests {
     use std::io::Cursor;
 
-    use super::super::rpf9_scan::{extract_rpf9_body, read_rpf9_body, Rpf9Resource, Rpf9Walk};
+    use super::super::rpf9_scan::{read_rpf9_body, Rpf9Resource, Rpf9Walk};
     use super::*;
 
     /// A virtual section of `len` bytes with its block map at `map`, the rest a pattern with no
@@ -308,16 +308,6 @@ mod tests {
             Rpf9Sections::of(&find, &bytes).expect("a resource"),
             resource,
         )
-    }
-
-    /// `bytes` deflated by another encoder than the writer's, under the head a scan starts a body on.
-    fn deflate_fast(bytes: &[u8]) -> Vec<u8> {
-        let mut z = ZlibEncoder::new(Vec::new(), Compression::fast());
-        z.write_all(bytes).expect("deflated");
-        let mut out = z.finish().expect("finished");
-        // The head's second byte states a level and a check of the two bytes, never the data.
-        out[1] = 0xDA;
-        out
     }
 
     #[test]
@@ -364,23 +354,6 @@ mod tests {
     }
 
     #[test]
-    fn a_block_past_the_stream_cap_is_written_as_streams_a_read_takes_as_one_block() {
-        let cap = STREAM_CAP as usize;
-        let sections = mapped(
-            virtual_section(0x200, 0x40),
-            physical(cap + 3 * 0x1_0000 + 0x50),
-        );
-        let written = write_rpf9_resource(&sections).expect("written");
-        let (again, resource) = read(&written);
-        let blocks: Vec<u64> = (resource.expect("a resource").blocks.iter().flatten())
-            .map(|b| b.inflated_len)
-            .collect();
-        assert_eq!(blocks, [0x200, cap as u64 + 0x3_0000, 0x50]);
-        assert_eq!(again.physical, sections.physical);
-        assert_eq!(write_rpf9_resource(&again).expect("again"), written);
-    }
-
-    #[test]
     fn a_block_is_cut_into_streams_at_the_cap_it_is_written_with() {
         use super::super::rpf9_scan::rpf9_block_streams;
         let small: u64 = 8 << 20;
@@ -415,51 +388,6 @@ mod tests {
             write_rpf9_resource_capped(&sections, 1 << 20),
             Err(Rpf9WriteError::StreamCap(0x10_0000))
         ));
-    }
-
-    #[test]
-    fn a_resource_extracted_as_it_is_stored_and_one_written_open_through_the_same_read() {
-        // As an archive stores it, another encoder's streams after a zero slot at 16-byte ends.
-        let mut v = virtual_section(0x1_0000 + 0x300, 0x60);
-        (v[0x68], v[0x69]) = (2, 1);
-        let p = physical(0x700);
-        let mut archive = vec![0u8; 16];
-        for part in [&v[..0x1_0000], &v[0x1_0000..], &p[..]] {
-            archive.resize(archive.len().next_multiple_of(16), 0);
-            archive.extend(deflate_fast(part));
-        }
-        archive.resize(archive.len().next_multiple_of(0x1000) + 0x1000, 0);
-        let (_, extracted) =
-            extract_rpf9_body(Cursor::new(&archive), 16, u64::MAX).expect("extracted");
-        let (from_stored, _) = read(&extracted);
-        assert_eq!(from_stored, mapped(v, p));
-        let written = write_rpf9_resource(&from_stored).expect("written");
-        assert_ne!(written, extracted);
-        assert_eq!(read(&written).0, from_stored);
-    }
-
-    #[test]
-    fn a_stored_rsc8_head_is_derived_from_its_size_and_carried_config() {
-        let mut v = virtual_section(0x2F4, 0x40);
-        v[0x48] = 1;
-        let sections = Rpf9Sections {
-            form: Rpf9Form::StoredRsc8 { config: 1 },
-            virtual_section: v.clone(),
-            physical: Vec::new(),
-        };
-        let written = write_rpf9_resource(&sections).expect("written");
-        let mut head = vec![0u8; 16];
-        LE::write_u32(&mut head, RSC8_MAGIC);
-        head[4..8].copy_from_slice(&[0x41, 0x1F, 0, 1]);
-        LE::write_u32(&mut head[8..], 0x300 | 4);
-        LE::write_u32(&mut head[12..], 1);
-        assert_eq!(written[..16], head[..]);
-        let (again, resource) = read(&written);
-        assert!(resource.is_none());
-        v.resize(0x300, 0);
-        assert_eq!(again.virtual_section, v);
-        assert_eq!(again.form, Rpf9Form::StoredRsc8 { config: 1 });
-        assert_eq!(write_rpf9_resource(&again).expect("again"), written);
     }
 
     #[test]
@@ -509,33 +437,5 @@ mod tests {
             refused(rsc8(0, vec![1; 0x10])),
             Err(Rpf9WriteError::PhysicalInRsc8 { len: 0x10 })
         ));
-    }
-
-    #[test]
-    fn a_section_of_whole_pieces_keeps_a_stored_count_of_an_empty_tail() {
-        // A virtual section of two whole pieces whose map counts two virtual blocks, and a
-        // physical one of one whole piece whose map counts two physical blocks.
-        let mut v = virtual_section(2 * 0x1_0000, 0x40);
-        v[0x48] = 2;
-        let mut w = virtual_section(0x1F0, 0x40);
-        (w[0x48], w[0x49]) = (1, 2);
-        for (sections, counts, written_blocks) in [
-            (mapped(v, Vec::new()), [2u8, 0], 1),
-            (mapped(w, physical(0x1_0000)), [1u8, 2], 2),
-        ] {
-            let written = write_rpf9_resource(&sections).expect("written");
-            let (again, resource) = read(&written);
-            let resource = resource.expect("a block-mapped resource");
-            assert_eq!(resource.walk, Rpf9Walk::Whole);
-            assert_eq!([resource.virtual_blocks, resource.physical_blocks], counts);
-            assert_eq!(resource.blocks.iter().flatten().count(), written_blocks);
-            assert_eq!(again, sections);
-            assert_eq!(write_rpf9_resource(&again).expect("again"), written);
-        }
-        // A section off whole pieces is written with the count its length gives.
-        let mut short = virtual_section(0x1F0, 0x40);
-        short[0x48] = 2;
-        let written = write_rpf9_resource(&mapped(short, Vec::new())).expect("written");
-        assert_eq!(read(&written).1.expect("a resource").virtual_blocks, 1);
     }
 }

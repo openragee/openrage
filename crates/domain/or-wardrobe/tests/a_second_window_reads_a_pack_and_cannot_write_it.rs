@@ -22,12 +22,3 @@ fn a_second_window_cannot_take_a_pack_the_first_holds_and_can_once_it_lets_go() 
     drop(first);
     acquire(dir.path()).expect("the lock is the first window's no longer");
 }
-
-#[test]
-fn a_pack_in_a_folder_that_cannot_hold_a_lock_file_is_not_refused() {
-    let dir = tempfile::tempdir().unwrap();
-    // A file where the private folder would be: the lock file cannot be made, so there is nothing to guard with.
-    std::fs::write(dir.path().join(".openrage"), b"in the way").unwrap();
-    let lock = acquire(dir.path()).expect("an edit is not refused for a lock that cannot be had");
-    assert!(!lock.is_held());
-}

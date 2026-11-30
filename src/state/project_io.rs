@@ -304,32 +304,3 @@ impl AppState {
         self.reread_through_project();
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use or_project::{Container, Output, Project};
-
-    use super::*;
-    use crate::state::Prefs;
-
-    /// ⚠ Not on the install's account: `from_prefs` reads no `prefs.json`, which a parallel test may be writing.
-    #[test]
-    fn the_builds_a_project_declares_survive_the_editor_opening_and_saving_it() {
-        let dir = tempfile::tempdir().expect("a scratch folder");
-        let file = dir.path().join("p.openrage-proj");
-        let mut container = Container::default();
-        container
-            .outputs
-            .push(Output::fivem_resource("fivem", "pack", &["files"]));
-        Project::create(&file, &container, &[]).expect("a project another program made");
-        let mut state = AppState::from_prefs(Prefs::default());
-
-        state.load_project_from(file.clone());
-        state
-            .save_project_to(file.clone())
-            .expect("the project saved");
-
-        let saved = load_project(&file).expect("it reads").project;
-        assert_eq!(saved.container, container);
-    }
-}

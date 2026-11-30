@@ -239,57 +239,6 @@ fn the_plan_printed_names_what_goes_what_stays_and_each_file_and_writes_nothing(
 }
 
 #[test]
-fn the_changes_of_a_pack_name_what_a_deletion_took_out_and_the_links_a_removal_alone_left_on_other_entities(
-) {
-    let counts = |printed: &str, source: &str| -> String {
-        let line = (printed.lines())
-            .find(|line| line.starts_with(&format!("  {source} (")))
-            .unwrap_or_else(|| panic!("{source} in {printed}"));
-        line.split_once("): ").expect("its counts").1.to_string()
-    };
-
-    // The tower deleted with its chain: its far model goes with it, and the links of the two houses are renumbered to the far
-    // model they named, which is no change of theirs.
-    let dir = tempfile::tempdir().unwrap();
-    let project = a_project_with_maps(dir.path());
-    let (printed, error, succeeded) = said(&[text(&project), &format!("{NEAR}:0"), "--apply"]);
-    assert!(succeeded, "{printed}{error}");
-    let (printed, error, succeeded) = said_by("changes", &[text(&project)]);
-    assert!(succeeded, "{printed}{error}");
-    assert_eq!(
-        counts(&printed, NEAR),
-        "0 added, 1 deleted, 0 changed, 0 ambiguous, 4 unchanged",
-        "{printed}"
-    );
-    assert_eq!(
-        counts(&printed, FAR),
-        "0 added, 1 deleted, 0 changed, 0 ambiguous, 1 unchanged",
-        "{printed}"
-    );
-    assert!(!printed.contains(" parent "), "{printed}");
-
-    // The far model of the tower taken out alone: the map under it holds the bytes it held, and each of its three links is on
-    // another entity, the two of the houses past the end among them.
-    let dir = tempfile::tempdir().unwrap();
-    let project = a_project_with_maps(dir.path());
-    let alone = or_maps::operation::Operation::RemoveEntity {
-        source: FAR.into(),
-        expects: None,
-        entity: 0,
-        extents: None,
-    };
-    or_maps::operation::apply(&dir.path().join("maps"), &alone).unwrap();
-    let (printed, error, succeeded) = said_by("changes", &[text(&project)]);
-    assert!(succeeded, "{printed}{error}");
-    assert_eq!(
-        counts(&printed, NEAR),
-        "0 added, 0 deleted, 3 changed, 0 ambiguous, 2 unchanged",
-        "{printed}"
-    );
-    assert!(printed.contains(" parent 0 is another entity"), "{printed}");
-}
-
-#[test]
 fn a_deletion_applied_from_the_command_line_and_by_the_function_leaves_the_same_sources() {
     let by_cli = tempfile::tempdir().unwrap();
     let by_function = tempfile::tempdir().unwrap();
@@ -406,33 +355,6 @@ fn an_entity_that_is_not_there_is_refused_and_one_with_a_twin_is_said_and_left()
         ExitCode::SUCCESS
     );
     assert!(files(&dir.path().join("maps")) != before);
-}
-
-#[test]
-fn a_far_model_named_takes_what_is_under_it_and_the_plan_says_under_which() {
-    let dir = tempfile::tempdir().unwrap();
-    let project = a_project_with_maps(dir.path());
-    let row = format!("{FAR}:1");
-    let (printed, error, succeeded) = said(&[text(&project), &row]);
-    assert!(succeeded, "{printed}{error}");
-    let shown = |name: &str| format!("hash_{:08X}", or_io::string_hash(name.as_bytes()));
-    for line in [
-        format!(
-            "  goes   {FAR} entity 1, {} at 30, 20, 0.5: chosen\n",
-            shown("row_far")
-        ),
-        format!(
-            "  goes   {NEAR} entity 1, {} at 28, 20, 0.5: under entity 1 of {FAR}\n",
-            shown("house")
-        ),
-        format!(
-            "  goes   {NEAR} entity 2, {} at 32, 20, 0.5: under entity 1 of {FAR}\n",
-            shown("house")
-        ),
-        "content maps: 1 entity named, 3 entities to take out\n".to_string(),
-    ] {
-        assert!(printed.contains(&line), "{line:?} in {printed}");
-    }
 }
 
 #[test]

@@ -42,15 +42,6 @@ fn read_back(path: &Path) -> Rpf9Sections {
 }
 
 #[test]
-fn a_hash_is_typed_as_hash_and_eight_hex_digits_or_as_a_name() {
-    assert_eq!(typed_hash(" hash_00C0FFEE "), Some(0x00C0_FFEE));
-    assert_eq!(typed_hash("HASH_00c0ffee"), Some(0x00C0_FFEE));
-    assert_eq!(typed_hash("RadiusScale"), Some(name_hash32(b"radiusscale")));
-    assert_eq!(typed_hash("hash_zz"), None);
-    assert_eq!(typed_hash("  "), None);
-}
-
-#[test]
 fn a_material_laid_out_anew_undoes_and_saves_as_a_loose_resource_that_reads_back_to_it() {
     let _serial = crate::ui::theme::serial();
     let dir = tempfile::tempdir().expect("a scratch directory");

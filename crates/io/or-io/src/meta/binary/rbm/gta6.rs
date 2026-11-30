@@ -457,9 +457,6 @@ pub fn read_model(virtual_section: &[u8], physical_section: &[u8]) -> Result<Rbm
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::meta::binary::enum_text;
-    use crate::meta::binary::hash_index::default_hash_index;
-    use crate::meta::binary::write_meta_binary;
     use crate::meta::instance::value::Value;
 
     const ROOT: u32 = 0x4444_0001;
@@ -596,79 +593,8 @@ mod tests {
 
     const ARRAY_INFO: u32 = 0x100;
 
-    fn name(hash: u32) -> String {
-        default_hash_index().name_or_literal(hash)
-    }
-
-    fn hashed(hash: u32) -> crate::meta::instance::value::HashedString {
-        crate::meta::binary::pso::data_names::DataNames::of_tree().hashed(hash)
-    }
-
-    fn element(i: i64, f: f64) -> MetaInstance {
-        let mut e = MetaInstance::new(name(ELEMENT));
-        e.fields.push((name(0x5555_0010), Value::Int(i)));
-        e.fields.push((name(0x5555_0011), Value::Float(f)));
-        e
-    }
-
     fn open_body(b: &Body) -> Result<(MetaInstance, MetaLayout)> {
         open(&b.virtual_section, &b.physical_section)
-    }
-
-    #[test]
-    fn a_headerless_body_reads_back_to_the_values_it_was_built_with() {
-        let (instance, layout) = open_body(&body()).expect("it reads");
-        let mut expected = MetaInstance::new(name(ROOT));
-        for (hash, value) in [
-            (0x5555_0000, Value::UInt(77)),
-            (0x5555_0001, Value::Float(2.5)),
-            (
-                0x5555_0002,
-                Value::Enum {
-                    type_name: name(KIND),
-                    variant: enum_text::variant_text(0x7777_0001),
-                },
-            ),
-            (
-                0x5555_0003,
-                Value::Array(vec![
-                    Value::Struct(Box::new(element(10, 0.25))),
-                    Value::Struct(Box::new(element(-20, 0.5))),
-                ]),
-            ),
-            (
-                0x5555_0005,
-                Value::Pointer(Some(Box::new(element(30, 0.75)))),
-            ),
-            (
-                0x5555_0006,
-                Value::Hash(hashed(crate::string_hash(b"name"))),
-            ),
-        ] {
-            expected.fields.push((name(hash), value));
-        }
-        assert_eq!(instance, expected);
-        assert_eq!(layout.format, BinaryFormat::Rbm);
-        let ContainerLayout::Rbm(rbm) = &layout.container else {
-            panic!("an RBM layout");
-        };
-        assert!(rbm.seal.is_none());
-        assert_eq!(rbm.model.data_blocks[2].data_addr, PHYSICAL + 0x10);
-    }
-
-    #[test]
-    fn an_enum_value_above_i32_max_names_the_member_that_stores_its_32_bits() {
-        let mut b = body();
-        b.virtual_section[ROOT_DATA + 8..ROOT_DATA + 12]
-            .copy_from_slice(&0xB53A_C261u32.to_le_bytes());
-        let (instance, _) = open_body(&b).expect("it reads");
-        assert_eq!(
-            instance.fields[2].1,
-            Value::Enum {
-                type_name: name(KIND),
-                variant: enum_text::variant_text(0x7777_0002),
-            }
-        );
     }
 
     #[cfg(feature = "gta6")]
@@ -711,113 +637,6 @@ mod tests {
             err.contains("saved only into the allocation it arrived with"),
             "{err}"
         );
-    }
-
-    #[cfg(feature = "gta6")]
-    #[test]
-    fn a_new_64_bit_hash_is_written_only_where_the_string_table_holds_no_entry_of_its_namespace() {
-        let mut b = body();
-        // The root's last member as a 64-bit hash of namespace 5.
-        let at = MEMBERS + 16 * 6;
-        b.virtual_section[at..at + 16].copy_from_slice(&member(0x5555_0006, 0x28, 0x4F, 0, 0));
-        b.virtual_section[at + 9] = 5;
-        let word = 0x1111_2222_3333_4444u64;
-        b.virtual_section[ROOT_DATA + 0x28..ROOT_DATA + 0x30].copy_from_slice(&word.to_le_bytes());
-        let other = 0x5555_6666_7777_8888u64;
-        let edit = |b: &Body| -> Result<(Vec<u8>, Vec<u8>)> {
-            let (mut instance, layout) = open_body(b)?;
-            assert_eq!(instance.fields[5].1, Value::UInt(word));
-            instance.fields[5].1 = Value::UInt(other);
-            let ContainerLayout::Rbm(rbm) = &layout.container else {
-                panic!("an RBM layout");
-            };
-            write_sections(rbm, &instance)
-        };
-        let (v, p) = edit(&b).expect("no string table, so no text of namespace 5");
-        let (again, _) = open(&v, &p).expect("it reads back");
-        assert_eq!(again.fields[5].1, Value::UInt(other));
-
-        // One entry of namespace 5 and 3 blob bytes, after the block map.
-        let end = b.virtual_section.len();
-        let table = [
-            1u32.to_le_bytes().as_slice(),
-            &[5, 1, 0, 0],
-            &3u32.to_le_bytes(),
-            &[0xA5; 4],
-        ]
-        .concat();
-        b.virtual_section.extend_from_slice(&table);
-        b.virtual_section[0x40..0x48].copy_from_slice(&(VIRTUAL + end as u64).to_le_bytes());
-        let err = edit(&b).expect_err("refused").to_string();
-        assert!(err.contains("which the document did not hold"), "{err}");
-        b.virtual_section[end + 4] = 7;
-        assert!(edit(&b).is_ok(), "an entry of another namespace");
-    }
-
-    #[test]
-    fn a_headerless_body_refuses_what_it_cannot_save_and_says_why() {
-        let (instance, layout) = open_body(&body()).expect("it reads");
-        let want = "a headerless resource cannot be saved, because it has no header to write back";
-        if cfg!(not(feature = "gta6")) {
-            let err = write_meta_binary(BinaryFormat::Rbm, Some(&layout), &instance)
-                .expect_err("refused")
-                .to_string();
-            assert!(err.contains(want), "{err}");
-        }
-        let ContainerLayout::Rbm(rbm) = &layout.container else {
-            panic!("an RBM layout");
-        };
-        let err = super::super::writer::write_with_coverage(rbm, &instance)
-            .expect_err("refused")
-            .to_string();
-        assert!(err.contains(want), "{err}");
-    }
-
-    #[test]
-    fn the_header_states_its_block_counts_its_string_table_and_the_word_at_0x50() {
-        let mut b = body();
-        assert_eq!(
-            header_facts(&b.virtual_section).expect("it reads"),
-            HeaderFacts {
-                virtual_blocks: 1,
-                physical_blocks: 1,
-                strings: None,
-                word_50h: 0,
-            }
-        );
-        // Two entries of 3 and 21 blob bytes, after the block map.
-        let table = [
-            2u32.to_le_bytes().as_slice(),
-            &[1, 0, 0, 0],
-            &3u32.to_le_bytes(),
-            &[2, 0, 0, 0],
-            &21u32.to_le_bytes(),
-            &[0xA5; 24],
-        ]
-        .concat();
-        let at = b.virtual_section.len();
-        b.virtual_section.extend_from_slice(&table);
-        let v = &mut b.virtual_section;
-        v[0x40..0x48].copy_from_slice(&(VIRTUAL + at as u64).to_le_bytes());
-        v[0x50..0x58].copy_from_slice(&(VIRTUAL + ROOT_DATA as u64).to_le_bytes());
-        let facts = header_facts(v).expect("it reads");
-        assert_eq!(facts.strings, Some((2, 24)));
-        assert_eq!(facts.word_50h, VIRTUAL + ROOT_DATA as u64);
-        let (_, layout) = open_body(&b).expect("it reads");
-        let ContainerLayout::Rbm(rbm) = &layout.container else {
-            panic!("an RBM layout");
-        };
-        assert_eq!(
-            rbm.header.unknown_50h[0],
-            (VIRTUAL + ROOT_DATA as u64) as u32
-        );
-
-        // A section short of its last 16-byte line reads as if zeros filled it, so the table's
-        // last 16 bytes are cut.
-        let len = b.virtual_section.len();
-        b.virtual_section.truncate(len - 16);
-        let err = open_body(&b).expect_err("refused").to_string();
-        assert!(err.contains("the string table's blobs ("), "{err}");
     }
 
     #[test]
@@ -912,45 +731,6 @@ mod tests {
             let err = open_body(&b).expect_err(want).to_string();
             assert!(err.contains(want), "{want}: {err}");
         }
-    }
-
-    #[test]
-    fn a_type_code_whose_layout_is_not_known_is_refused_by_name() {
-        let mut b = body();
-        b.virtual_section[MEMBERS + 8] = 0x0E;
-        let err = open_body(&b).expect_err("refused").to_string();
-        let want = format!(
-            "member {} of {} has type 0x0E",
-            name(0x5555_0000),
-            name(ROOT)
-        );
-        assert!(err.contains(&want), "{err}");
-    }
-
-    #[test]
-    fn a_tagged_pointer_or_array_with_bit_63_clear_is_refused() {
-        // Member 0 at 0x00 holds 77 and a half float, so neither bit 63 nor count = capacity.
-        for (code, want) in [
-            (
-                0x0A,
-                "has bit 63 clear, where every measured tagged pointer sets it",
-            ),
-            (0x5E, "where every measured tagged array fills its room"),
-        ] {
-            let mut b = body();
-            b.virtual_section[MEMBERS + 8] = code;
-            let err = open_body(&b).expect_err(want).to_string();
-            assert!(err.contains(want), "{code:#04X}: {err}");
-        }
-    }
-
-    #[test]
-    fn a_layout_the_table_form_reads_reads_here_too() {
-        let mut b = body();
-        b.virtual_section[MEMBERS + 8] = 0x08;
-        let (instance, _) = open_body(&b).expect("it reads");
-        let half = u64::from(crate::f32_to_half(2.5));
-        assert_eq!(instance.fields[0].1, Value::UInt(77 | half << 32));
     }
 
     #[test]

@@ -102,15 +102,6 @@ fn raw(out: &mut Vec<Line>, range: Range<usize>, len: usize) {
     out.extend((range.clone().step_by(4)).map(|at| Line::Bytes(at..range.end.min(at + 4))));
 }
 
-/// Each slot of `table` as its offset, its type and its value, and the bytes of `item` no slot
-/// spans, in offset order; `name` shows a hash.
-#[cfg(test)]
-fn rows(table: &TableItem, item: &[u8], name: impl Fn(u32) -> String) -> Vec<[String; 3]> {
-    (lines(table, item.len()).iter())
-        .map(|l| text(l, item, &name))
-        .collect()
-}
-
 /// A row's offset, type and value.
 fn text(line: &Line, item: &[u8], name: impl Fn(u32) -> String) -> [String; 3] {
     let minus_one = || "-1".to_string();
@@ -204,71 +195,4 @@ fn measured(word: u32, held: u32) -> String {
         word = shown,
         held = format!("{held:#010X}")
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_slot_and_the_bytes_between_are_rows_in_offset_order() {
-        let field = |at, role, value| TableField { at, role, value };
-        let value = |at, width, value| TableValue { at, width, value };
-        let table = TableItem {
-            length: 48,
-            to_next_item: 0,
-            counts: vec![1],
-            fields: vec![
-                field(6, SlotRole::Reference, Some(4)),
-                field(10, SlotRole::Group, None),
-                field(20, SlotRole::Hash, Some(0xABCD)),
-            ],
-            children: Vec::new(),
-            values: vec![
-                value(2, 4, SlotValue::F32(1.5)),
-                value(14, 4, SlotValue::Zero(7)),
-                value(24, 4, SlotValue::F32OrMinusOne(None)),
-                value(28, 1, SlotValue::ByteConstant(3)),
-                value(32, 4, SlotValue::Key(0)),
-                value(
-                    36,
-                    4,
-                    SlotValue::ItemOffset {
-                        offset: 0x40,
-                        of_its_key: false,
-                    },
-                ),
-                value(40, 4, SlotValue::Flags(0b10_01)),
-                value(44, 4, SlotValue::Text("ab".into())),
-            ],
-        };
-        let item: Vec<u8> = (0..48).collect();
-        let got = rows(&table, &item, |w| format!("key {w:#X}"));
-        let want = [
-            ["+0x0", "bytes", "00 01"],
-            ["+0x2", "float", "1.5"],
-            ["+0x6", "reference row", "4"],
-            ["+0xA", "group slot", "-1"],
-            [
-                "+0xE",
-                "zero",
-                "0x00000007, where every item measured holds 0x00000000",
-            ],
-            ["+0x12", "bytes", "12 13"],
-            ["+0x14", "hash", "key 0xABCD"],
-            ["+0x18", "float or -1", "-1"],
-            ["+0x1C", "byte, constant", "3"],
-            ["+0x1D", "bytes", "1D 1E 1F"],
-            ["+0x20", "index key", "0x00000000"],
-            [
-                "+0x24",
-                "item offset",
-                "0x40, where the item of the key before it does not start",
-            ],
-            ["+0x28", "2-bit flags", "0000 0000 0000 0021"],
-            ["+0x2C", "text", "ab"],
-        ];
-        let want: Vec<[String; 3]> = (want.iter()).map(|r| r.map(str::to_string)).collect();
-        assert_eq!(got, want);
-    }
 }

@@ -37,8 +37,6 @@ pub use read::Rows;
 use read::{place, stretch, Drawn, Instances, Loaded};
 pub use read::{read_map, ReadMap};
 pub use slod::{CardList, Species};
-#[cfg(test)]
-use world::velocity_at;
 pub use world::World;
 
 /// The bytes a map body is read to.

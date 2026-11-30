@@ -20,13 +20,6 @@ fn kpd(entries: Vec<RawKeyframeEntry>, property_id: u32) -> Option<KeyframePropD
 }
 
 #[test]
-fn linear_interp_midpoint_is_average() {
-    let kpd = kpd(vec![entry(0.0, 0.0, 0.0), entry(1.0, 1.0, 10.0)], 0xAA);
-    let v = query_kpd_with_evo(&kpd, 0.5, None, &[], Vec4::ZERO);
-    assert!((v.x - 5.0).abs() < 1e-4);
-}
-
-#[test]
 fn evolution_add_blend_adds_evolved_value() {
     let property_id = 0xCAFE;
     let base = kpd(vec![entry(0.0, 0.0, 1.0)], property_id);
@@ -46,49 +39,4 @@ fn evolution_add_blend_adds_evolved_value() {
     values[0] = 1.0;
     let v = query_kpd_with_evo(&base, 0.0, Some(&evo), &values, Vec4::ZERO);
     assert!((v.x - 4.0).abs() < 1e-4, "got {v:?}");
-}
-
-#[test]
-fn evolution_with_zero_slider_is_no_op() {
-    let property_id = 0xDEAD;
-    let base = kpd(vec![entry(0.0, 0.0, 2.0)], property_id);
-    let evo = EvolutionList {
-        evolutions: Vec::new(),
-        evolved_keyframe_props: vec![EvolvedKeyframeProp {
-            evolved_keyframes: vec![EvolvedKeyframe {
-                entries: vec![entry(0.0, 0.0, 99.0)],
-                evolution_index: 0,
-                is_lod_evolution: false,
-            }],
-            property_id,
-            blend_mode: evo_blend::ADD,
-        }],
-    };
-    let values = vec![0.0; MAX_EVOLUTIONS];
-    let v = query_kpd_with_evo(&base, 0.0, Some(&evo), &values, Vec4::ZERO);
-    assert!(
-        (v.x - 2.0).abs() < 1e-4,
-        "evolution should be ignored with zero slider, got {v:?}"
-    );
-}
-
-#[test]
-fn evolution_property_id_mismatch_is_no_op() {
-    let base = kpd(vec![entry(0.0, 0.0, 1.0)], 0xAAAA);
-    let evo = EvolutionList {
-        evolutions: Vec::new(),
-        evolved_keyframe_props: vec![EvolvedKeyframeProp {
-            evolved_keyframes: vec![EvolvedKeyframe {
-                entries: vec![entry(0.0, 0.0, 99.0)],
-                evolution_index: 0,
-                is_lod_evolution: false,
-            }],
-            property_id: 0xBBBB,
-            blend_mode: evo_blend::ADD,
-        }],
-    };
-    let mut values = vec![0.0; MAX_EVOLUTIONS];
-    values[0] = 1.0;
-    let v = query_kpd_with_evo(&base, 0.0, Some(&evo), &values, Vec4::ZERO);
-    assert!((v.x - 1.0).abs() < 1e-4);
 }

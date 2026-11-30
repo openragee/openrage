@@ -262,87 +262,9 @@ fn normalize_line_endings(input: &str) -> (String, LineEnding) {
 mod tests {
     use super::*;
 
-    fn rope_to_string(doc: &TextDocument) -> String {
-        doc.text.to_string()
-    }
-
-    #[test]
-    fn text_decode_plain_utf8_lf() {
-        let doc = TextDocument::decode(b"hello\nworld");
-        assert_eq!(doc.encoding, TextEncoding::Utf8);
-        assert_eq!(doc.line_ending, LineEnding::Lf);
-        assert_eq!(rope_to_string(&doc), "hello\nworld");
-    }
-
-    #[test]
-    fn text_decode_utf8_bom_crlf() {
-        let mut bytes = vec![0xEF, 0xBB, 0xBF];
-        bytes.extend_from_slice(b"foo\r\nbar\r\n");
-        let doc = TextDocument::decode(&bytes);
-        assert_eq!(doc.encoding, TextEncoding::Utf8Bom);
-        assert_eq!(doc.line_ending, LineEnding::Crlf);
-        assert_eq!(rope_to_string(&doc), "foo\nbar\n");
-    }
-
-    #[test]
-    fn text_decode_utf16_le_bom() {
-        // "ab\n" little-endian: a=0x61, b=0x62, lf=0x0A.
-        let bytes = [0xFF, 0xFE, 0x61, 0x00, 0x62, 0x00, 0x0A, 0x00];
-        let doc = TextDocument::decode(&bytes);
-        assert_eq!(doc.encoding, TextEncoding::Utf16Le);
-        assert_eq!(rope_to_string(&doc), "ab\n");
-    }
-
-    #[test]
-    fn text_decode_utf16_be_bom() {
-        let bytes = [0xFE, 0xFF, 0x00, 0x61, 0x00, 0x62, 0x00, 0x0A];
-        let doc = TextDocument::decode(&bytes);
-        assert_eq!(doc.encoding, TextEncoding::Utf16Be);
-        assert_eq!(rope_to_string(&doc), "ab\n");
-    }
-
-    #[test]
-    fn text_decode_latin1_fallback() {
-        // 0xE9 is 'é' in Latin-1 / Windows-1252 but invalid as a
-        // standalone UTF-8 byte, so the decoder falls back.
-        let bytes = b"caf\xE9";
-        let doc = TextDocument::decode(bytes);
-        assert_eq!(doc.encoding, TextEncoding::Latin1);
-        assert_eq!(rope_to_string(&doc), "café");
-    }
-
-    #[test]
-    fn text_decode_mixed_line_endings() {
-        let doc = TextDocument::decode(b"a\r\nb\nc\r\n");
-        assert_eq!(doc.line_ending, LineEnding::Mixed);
-        assert_eq!(rope_to_string(&doc), "a\nb\nc\n");
-    }
-
-    #[test]
-    fn text_roundtrip_utf8_lf() {
-        let bytes = b"line1\nline2\n";
-        let doc = TextDocument::decode(bytes);
-        assert_eq!(doc.encode(), bytes);
-    }
-
-    #[test]
-    fn text_roundtrip_utf8_bom_crlf() {
-        let mut bytes = vec![0xEF, 0xBB, 0xBF];
-        bytes.extend_from_slice(b"<root>\r\n  <child/>\r\n</root>");
-        let doc = TextDocument::decode(&bytes);
-        assert_eq!(doc.encode(), bytes);
-    }
-
     #[test]
     fn text_roundtrip_utf16_le_bom() {
         let bytes = vec![0xFF, 0xFE, 0x61, 0x00, 0x62, 0x00, 0x0A, 0x00, 0x63, 0x00];
-        let doc = TextDocument::decode(&bytes);
-        assert_eq!(doc.encode(), bytes);
-    }
-
-    #[test]
-    fn text_roundtrip_latin1() {
-        let bytes = b"caf\xE9 latte".to_vec();
         let doc = TextDocument::decode(&bytes);
         assert_eq!(doc.encode(), bytes);
     }

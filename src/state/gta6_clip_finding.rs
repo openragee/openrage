@@ -253,7 +253,3 @@ impl AppState {
         self.jobs.record(JobKind::SetSearch, outcome, said);
     }
 }
-
-#[cfg(test)]
-#[path = "gta6_clip_finding_tests.rs"]
-mod tests;

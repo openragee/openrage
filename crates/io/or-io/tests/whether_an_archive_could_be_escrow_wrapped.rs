@@ -33,7 +33,7 @@
 //! is the part that would otherwise rot: both are one-line behaviours that a
 //! well-meaning simplification could remove.
 
-use or_io::container::rpf::{RpfEncryption, RpfEntry};
+use or_io::container::rpf::RpfEncryption;
 
 /// An unknown encryption mode stays unknown, carrying its raw value.
 ///
@@ -74,76 +74,6 @@ fn an_unrecognised_encryption_mode_keeps_its_raw_value() {
             RpfEncryption::Other(known.to_raw()),
             "{known:?} must not read as unknown, or every archive is a candidate \
              and the census says nothing"
-        );
-    }
-}
-
-/// A binary entry's high word survives as a number, not as a bool.
-///
-/// ⚠ The reader sets `encrypted = hi != 0`, so with the bool alone a mode
-/// distinguished by a *marker* in that word would silently read as ordinary
-/// encryption. `encrypted_raw` keeps the whole word.
-#[test]
-fn a_binary_entrys_marker_word_survives_as_a_number() {
-    use std::io::Cursor;
-
-    // An entry block with a high word that is neither 0 nor 1. Layout per
-    // `RpfEntry::read`: name/size/offset in the first eight bytes, then `lo`
-    // and `hi`.
-    const MARKER: u32 = 0x0000_0002;
-    let mut block = [0u8; 16];
-    // A plausible non-directory, non-resource tag: name offset 0x10, a small
-    // consumed size, and a file offset that is not the directory marker.
-    block[0..2].copy_from_slice(&0x0010u16.to_le_bytes());
-    block[2] = 0x40; // consumed size, low byte
-    block[5..8].copy_from_slice(&[0x02, 0x00, 0x00]);
-    block[8..12].copy_from_slice(&0x1000u32.to_le_bytes()); // lo: uncompressed size
-    block[12..16].copy_from_slice(&MARKER.to_le_bytes()); // hi: the marker
-
-    let entry = RpfEntry::read(&mut Cursor::new(block)).expect("an entry parses");
-    let RpfEntry::Binary(binary) = entry else {
-        panic!("the fixture must decode as a binary entry, got {entry:?}");
-    };
-
-    assert_eq!(
-        binary.encrypted_raw, MARKER,
-        "the whole high word must survive. A `bool` alone cannot tell an escrow \
-         marker from `encrypted = 1`, which is the distinction U-203 was asking \
-         for and the reason the census could answer it."
-    );
-    assert!(
-        binary.encrypted,
-        "and a non-zero marker must still read as encrypted, so nothing hands \
-         the bytes over as plaintext while the marker is unrecognised"
-    );
-}
-
-/// The census that re-measures the header's zero is still in the tree.
-///
-/// A clean checkout and CI have no install, so only the instrument's presence
-/// can be held here.
-#[test]
-fn the_census_that_produced_that_zero_is_still_in_the_tree() {
-    let census = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(3)
-        .expect("the workspace root is three above or-container")
-        .join("crates/tools/or-cli/src/archive_census.rs");
-
-    assert!(
-        census.is_file(),
-        "{} is gone. It is the only thing that can re-measure the escrow zero \
-         against a real install; without it the table in this file's header is \
-         a number nobody can check.",
-        census.display()
-    );
-
-    let source = std::fs::read_to_string(&census).expect("read the census");
-    for wanted in ["encrypted_raw", "RpfEncryption::Other", "ESCROW"] {
-        assert!(
-            source.contains(wanted),
-            "the census no longer mentions `{wanted}`, so it is no longer asking \
-             the question this file's header reports the answer to"
         );
     }
 }

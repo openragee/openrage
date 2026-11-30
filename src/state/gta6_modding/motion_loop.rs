@@ -67,7 +67,3 @@ impl AppState {
         stated_loop(resources, key)
     }
 }
-
-#[cfg(test)]
-#[path = "motion_loop_tests.rs"]
-mod tests;

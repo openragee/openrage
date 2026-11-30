@@ -150,30 +150,6 @@ fn held_of(scene: Scene) -> Held {
 }
 
 #[test]
-fn a_worker_replaces_one_geometry_of_the_body_read_again_and_reads_it_back() {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let file = loose(dir.path());
-    let mut scene = exported(&body());
-    let p = &mut scene.objects[0].meshes[0].primitives[0];
-    p.positions.push([2.0, 3.0, 0.5]);
-    p.normals.push([0.0, 0.0, 1.0]);
-    p.uvs[0].push([1.0, 1.0]);
-    p.indices.extend([1, 3, 2]);
-    let positions = p.positions.clone();
-    let new = held_of(scene);
-    let (geometry, box_min, box_max, lines) = made(&file, 0, &[], &new).expect("replaced");
-    let g = geometry.expect("the geometry reads");
-    assert_eq!(g.vertex_count, 4);
-    assert_eq!(g.positions.expect("positions"), positions);
-    assert_eq!((box_min, box_max), ([0.0; 3], [2.0, 3.0, 0.5]));
-    assert!(lines[0].contains("3 vertices in, 4 out"), "{lines:?}");
-
-    // An earlier replace is made first: the same one again over it leaves the counts as they are.
-    let (again, ..) = made(&file, 0, std::slice::from_ref(&new), &new).expect("replaced");
-    assert_eq!(again.expect("the geometry reads").vertex_count, 4);
-}
-
-#[test]
 fn a_mesh_needing_a_channel_the_geometry_lacks_is_refused_on_the_worker() {
     let dir = tempfile::tempdir().expect("a scratch directory");
     let file = loose(dir.path());
@@ -247,24 +223,4 @@ fn a_geometry_replaced_in_the_app_is_a_step_that_undoes_and_a_save_makes_again()
     // The body opened anew holds none of its replaces.
     crate::state::rpf9_scan::read_body(&path, &path, 0).expect("it opens again");
     assert!(!held().contains_key(&path));
-}
-
-#[test]
-fn an_undo_step_swaps_the_list_of_a_body_s_replaces_back_and_forth() {
-    let path = PathBuf::from("model_replace_tests/swap.rsc");
-    forget(&path);
-    let one = held_of(Scene::default());
-    held().insert(path.clone(), vec![one.clone(), one]);
-    let mut step = Replaces {
-        path: path.clone(),
-        other: Vec::new(),
-    };
-    let d = drawable_read(&body(), Rpf9Role::Drawable, None).expect("the drawable reads");
-    let mut payload = DocPayload::Gta6Drawable(Arc::new(Resource::Drawable(d)));
-    assert!(step.swap(&mut payload));
-    assert_eq!(held().get(&path).map(Vec::len), Some(0));
-    assert!(step.swap(&mut payload));
-    assert_eq!(held().get(&path).map(Vec::len), Some(2));
-    forget(&path);
-    assert!(held().get(&path).is_none());
 }

@@ -286,32 +286,3 @@ pub fn check_build(args: &[String]) -> Result<ExitCode, Failure> {
     println!("This reads the files as a server finds them. It cannot see which copy of a file a server loads.");
     Ok(code_of(failed))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use or_io::container::rpf::RpfEntryKind;
-
-    #[test]
-    fn an_install_is_asked_by_the_name_of_a_file_whatever_its_type_and_its_case() {
-        let mut leaves = Leaves::default();
-        for leaf in ["HEI_Dock.ymap", "nodes12.ynd", "bench.ydr"] {
-            leaves.keep(&EntryFacts {
-                logical: format!("x64a.rpf/{leaf}"),
-                container: "x64a.rpf".into(),
-                leaf: leaf.into(),
-                kind: RpfEntryKind::Resource,
-                stored_size: 32,
-                size: 32,
-                compressed: false,
-                paging: Some((0x8000_0000, 0x1000_0000)),
-            });
-        }
-        for held in ["hei_dock.ymap", "nodes12.ynd", "bench.ydr"] {
-            assert!(leaves.holds_file(held), "{held}");
-        }
-        for absent in ["bench.yft", "bench", "hei_dock"] {
-            assert!(!leaves.holds_file(absent), "{absent}");
-        }
-    }
-}

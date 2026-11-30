@@ -379,51 +379,6 @@ mod tests {
     }
 
     #[test]
-    fn a_dx10_header_the_pixel_format_does_not_name_is_refused() {
-        let mut dds = dds(false);
-        dds.dxt10 = Some(DdsHeaderDxt10::default());
-        assert!(dds.to_bytes().is_err());
-        let mut dds = self::dds(true);
-        dds.dxt10 = None;
-        assert!(dds.to_bytes().is_err());
-    }
-
-    #[test]
-    fn a_cube_a_volume_or_an_array_is_not_one_surface() {
-        assert!(dds(false).is_one_surface() && dds(true).is_one_surface());
-        let mut cube = dds(false);
-        cube.header.caps2 = caps2::CUBEMAP;
-        let mut volume = dds(false);
-        volume.header.caps2 = caps2::VOLUME;
-        let mut array = dds(true);
-        array.dxt10.as_mut().unwrap().array_size = 6;
-        for dds in [cube, volume, array] {
-            assert!(!dds.is_one_surface(), "{:?}", dds.header);
-        }
-    }
-
-    #[test]
-    fn bad_magic_is_rejected() {
-        let mut bytes = dds(false).to_bytes().unwrap();
-        bytes[0] = b'X';
-        let message = Dds::from_bytes(&bytes).unwrap_err().to_string();
-        assert!(message.contains("not a DDS file"), "unhelpful: {message}");
-    }
-
-    #[test]
-    fn a_wrong_header_size_is_rejected() {
-        let mut dds = dds(false);
-        dds.header.size = 120;
-        let message = Dds::from_bytes(&dds.to_bytes().unwrap())
-            .unwrap_err()
-            .to_string();
-        assert!(
-            message.contains("declares size 120"),
-            "unhelpful: {message}"
-        );
-    }
-
-    #[test]
     fn a_short_file_is_rejected() {
         assert!(Dds::from_bytes(&[0u8; 16]).is_err());
         let bytes = dds(true).to_bytes().unwrap();

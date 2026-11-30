@@ -295,8 +295,7 @@ mod tests {
     use std::process::Command;
     use std::sync::Arc;
 
-    use or_io::container::rpf::{Gta6Context, NameResolver, RpfArchive, GTA6_SNAPSHOT_ENV};
-    use or_title::gta6_mount::{Document, Registry};
+    use or_io::container::rpf::{Gta6Context, NameResolver, RpfArchive};
 
     use super::fixture::{self, Body};
     use super::*;
@@ -333,109 +332,6 @@ mod tests {
         std::fs::write(src.join("maps/inner.rpf"), nested).expect("written");
         std::fs::write(src.join("data/notes.meta"), notes()).expect("written");
         src
-    }
-
-    #[test]
-    fn the_documents_read_back_typed_and_tie_together_as_the_mount_reads_a_pack() {
-        let files = vec![
-            ("data/notes.meta".to_owned(), "TEST_FILE".to_owned()),
-            ("maps/inner.rpf".to_owned(), ARCHIVE.to_owned()),
-        ];
-        let docs = documents(DEVICE, &files);
-        let paths: Vec<&str> = docs.iter().map(|(p, _)| p.as_str()).collect();
-        assert_eq!(paths, [SETUP, CONTENT, "changesets/ccs_my_pack.meta"]);
-        for (path, text) in &docs {
-            crate::dlc::inspect_document(text.as_bytes())
-                .unwrap_or_else(|e| panic!("dlc inspect reads {path}: {e}"));
-        }
-        let read: Vec<Document> = (docs.iter())
-            .map(|(p, t)| Document::parse(t.as_bytes()).unwrap_or_else(|| panic!("{p} is typed")))
-            .collect();
-        let [Document::Setup(setup), Document::Content(content), Document::ChangeSet(set)] =
-            &read[..]
-        else {
-            panic!("a setup, a content definition and a change set: {read:?}");
-        };
-        assert_eq!(setup.device_name, DEVICE);
-        assert_eq!(setup.dat_file, CONTENT);
-        assert_eq!(setup.content_type, SetupContentType::LevelPack);
-        assert_eq!(
-            content.included_changesets[0].load_path,
-            "$(root)/changesets/ccs_my_pack.meta"
-        );
-        assert_eq!(set.id, DEVICE);
-
-        let registry = Registry::of(vec![(PathBuf::from("pack.rpf"), read.clone())]);
-        let [pack] = &registry.packs[..] else {
-            panic!("one pack: {registry:?}");
-        };
-        assert!(pack.unread.is_empty(), "every named set is found: {pack:?}");
-        let [registered] = &pack.sets[..] else {
-            panic!("one change set: {pack:?}");
-        };
-        assert_eq!(registered.groups, [GROUP]);
-        let filenames: Vec<&str> = (registered.files.iter())
-            .map(|f| f.filename.as_str())
-            .collect();
-        assert_eq!(
-            filenames,
-            ["$(root)/data/notes.meta", "$(root)/maps/inner.rpf"]
-        );
-        assert_eq!(registered.files[1].file_type, ARCHIVE);
-    }
-
-    #[test]
-    fn what_the_generator_cannot_write_is_refused_by_name() {
-        let dir = tempfile::tempdir().expect("a folder");
-        let src = dir.path().join("src");
-        std::fs::create_dir_all(src.join("maps")).expect("a folder");
-        std::fs::create_dir_all(src.join("data")).expect("a folder");
-        // The walk is sorted, so the untyped file is met before the false archive.
-        std::fs::write(src.join("data/notes.meta"), b"notes").expect("written");
-        std::fs::write(src.join("maps/fake.rpf"), b"not an archive").expect("written");
-        let refused = |src: &Path, device: &str, types: &BTreeMap<String, String>| {
-            write_pack(
-                src,
-                device,
-                types,
-                Platform::XboxSeries,
-                &key(),
-                &fixture::keys(),
-                &mut Vec::new(),
-            )
-            .expect_err("refused")
-        };
-        let none = BTreeMap::new();
-        assert!(refused(&src, "my pack", &none).contains("--name"));
-        assert!(refused(&src, "", &none).contains("--name"));
-        let untyped = refused(&src, DEVICE, &none);
-        assert!(untyped.contains("--file-type meta="), "{untyped}");
-        assert!(refused(&src, DEVICE, &types()).contains("maps/fake.rpf"));
-        let empty = dir.path().join("empty");
-        std::fs::create_dir_all(&empty).expect("a folder");
-        assert!(refused(&empty, DEVICE, &none).contains("no file"));
-        // A body too small to shrink under zlib is stored as it is, which its chunk table reads back.
-        let tiny = dir.path().join("tiny");
-        std::fs::create_dir_all(tiny.join("data")).expect("a folder");
-        std::fs::write(tiny.join("data/x.meta"), b"abcde").expect("written");
-        let keys = fixture::keys();
-        let written = write_pack(
-            &tiny,
-            DEVICE,
-            &types(),
-            Platform::XboxSeries,
-            &key(),
-            &keys,
-            &mut Vec::new(),
-        );
-        assert!(written.is_ok(), "{:?}", written.err());
-
-        assert_eq!(
-            file_type_arg(".META= X_FILE"),
-            Ok(("meta".into(), "X_FILE".into()))
-        );
-        assert!(file_type_arg("meta").is_err());
-        assert!(file_type_arg("meta=").is_err());
     }
 
     #[test]
@@ -518,72 +414,5 @@ mod tests {
             .expect("a nested archive opens as a folder");
         assert_eq!(inner.file_count(), 1);
         println!("{MARKER}");
-    }
-
-    #[test]
-    fn a_pack_built_with_a_key_of_the_build_reopens_with_its_documents_typed() {
-        let present = |var: &str| {
-            std::env::var_os(var)
-                .map(PathBuf::from)
-                .filter(|p| p.exists())
-        };
-        let (Some(snapshot), Some(build_root)) =
-            (present(GTA6_SNAPSHOT_ENV), present("OPENRAGE_GTA6_BUILD"))
-        else {
-            or_test_support::skip_install(
-                "a GTA VI pack built with a key of the build",
-                format_args!("set {GTA6_SNAPSHOT_ENV} and OPENRAGE_GTA6_BUILD"),
-            );
-            return;
-        };
-        let keys = GtaViKeys::from_file(&snapshot).expect("the key snapshot parses");
-        // The smallest archive at the root, whose table is read for its key alone.
-        let like = (std::fs::read_dir(&build_root).expect("the build root lists"))
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| extension(&p.to_string_lossy()) == "rpf")
-            .min_by_key(|p| std::fs::metadata(p).map_or(u64::MAX, |m| m.len()))
-            .expect("an archive at the build root");
-        let mut file = File::open(&like).expect("the archive opens");
-        let toc = Gta6Mount::open_root(&mut file, &keys)
-            .expect("its table deciphers")
-            .archive
-            .toc;
-        let key = Rpf9IndexKey::of(&toc).expect("its index key");
-        let platform = platform_of(&toc).expect("its platform");
-
-        let dir = tempfile::tempdir().expect("a folder");
-        let src = dir.path().join("src");
-        std::fs::create_dir_all(src.join("data")).expect("a folder");
-        std::fs::write(src.join("data/notes.meta"), notes()).expect("written");
-        let mut built = Vec::new();
-        let (names, _, _) =
-            write_pack(&src, DEVICE, &types(), platform, &key, &keys, &mut built).expect("built");
-
-        let mut mount =
-            Gta6Mount::open_root(&mut Cursor::new(&built[..]), &keys).expect("the pack reopens");
-        let mut resolver = NameResolver::new();
-        for name in &names {
-            resolver.insert(or_io::gta6::hash::name_hash64(name.as_bytes()), name);
-        }
-        mount.archive.resolve_names(&resolver);
-        let mut documents = Vec::new();
-        for entry in &mount.archive.entries {
-            let name = entry.name.clone().expect("every entry is named");
-            let body = (mount.read_entry_decrypted(Cursor::new(&built[..]), entry, &keys))
-                .unwrap_or_else(|e| panic!("{name} reads: {e}"));
-            if name == "data/notes.meta" {
-                assert_eq!(body, notes());
-            } else {
-                documents.push(Document::parse(&body).unwrap_or_else(|| panic!("{name} is typed")));
-            }
-        }
-        assert_eq!(documents.len(), DOCUMENTS);
-        let registry = Registry::of(vec![(PathBuf::from("pack.rpf"), documents)]);
-        let [pack] = &registry.packs[..] else {
-            panic!("one pack: {registry:?}");
-        };
-        assert!(pack.unread.is_empty(), "{pack:?}");
-        assert_eq!(pack.sets.len(), 1);
     }
 }

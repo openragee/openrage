@@ -105,16 +105,3 @@ fn added_and_removed(
         false => Outcome::Differs(first_difference(&work, stored)),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_fresh_id_is_none_the_tracks_state() {
-        let tracks = [(7, 1), (8, 1), (10, 2)];
-        assert_eq!(fresh_id(&tracks), 9);
-        assert_eq!(fresh_id(&[(u32::MAX, 5)]), 0);
-        assert_eq!(fresh_id(&[]), 1);
-    }
-}

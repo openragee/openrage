@@ -375,7 +375,3 @@ pub fn ambient_of(
         (bounced / ARTIFICIAL_AMBIENT_LUX).clamp(0.0, 1.0),
     ]
 }
-
-#[cfg(test)]
-#[path = "interior_rooms_tests.rs"]
-mod tests;

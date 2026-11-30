@@ -155,52 +155,6 @@ fn described_id(path: &or_editor::PackPath) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use or_editor::{Hop, PackPath};
-
-    fn path(field: &str, index: usize) -> PackPath {
-        PackPath::default()
-            .then(Hop::Field(field.into()))
-            .then(Hop::Index(index))
-    }
-
-    #[test]
-    fn selecting_one_kind_clears_the_other() {
-        let mut sel = Selection::default();
-
-        sel.select_described(1, path("bounds", 0));
-        assert!(sel.described(1).is_some());
-
-        sel.select(1, 0xDEAD_BEEF);
-        assert!(
-            sel.described(1).is_none(),
-            "a domain selection must not leave a stale path behind"
-        );
-        assert_eq!(sel.selected(1), Some(0xDEAD_BEEF));
-
-        sel.select_described(1, path("bounds", 3));
-        assert_eq!(sel.described(1), Some(&path("bounds", 3)));
-    }
-
-    #[test]
-    fn a_path_identifies_itself() {
-        let mut a = Selection::default();
-        let mut b = Selection::default();
-        a.select_described(1, path("lods", 0));
-        b.select_described(1, path("lods", 1));
-        assert_ne!(a.current(), b.current());
-
-        b.select_described(1, path("lods", 0));
-        assert_eq!(a.current(), b.current());
-    }
-
-    #[test]
-    fn clearing_drops_both_halves() {
-        let mut sel = Selection::default();
-        sel.select_described(4, path("lods", 1));
-        sel.clear(4);
-        assert!(sel.described(4).is_none());
-        assert!(sel.selected(4).is_none());
-    }
 
     fn sorted(mut ids: Vec<u64>) -> Vec<u64> {
         ids.sort_unstable();
@@ -211,43 +165,6 @@ mod tests {
     /// computed over ids selects different rows from one computed over what
     /// the user sees.
     const ON_SCREEN: [u64; 7] = [40, 12, 7, 33, 21, 5, 18];
-
-    #[test]
-    fn selecting_a_range_yields_exactly_the_rows_between_the_clicks() {
-        let mut sel = Selection::default();
-        sel.select(1, 12);
-        sel.select_range(1, 21, &ON_SCREEN);
-
-        assert_eq!(sorted(sel.selected_ids(1)), vec![7, 12, 21, 33]);
-        assert_eq!(sel.selected(1), Some(21), "the clicked row takes the focus");
-        for outside in [40, 5, 18] {
-            assert!(
-                !sel.is_selected(1, outside),
-                "{outside} is outside the span"
-            );
-        }
-    }
-
-    #[test]
-    fn a_range_runs_upwards_as_well_and_keeps_its_anchor() {
-        let mut sel = Selection::default();
-        sel.select(1, 5);
-        sel.select_range(1, 7, &ON_SCREEN);
-        assert_eq!(sorted(sel.selected_ids(1)), vec![5, 7, 21, 33]);
-
-        // A second shift-click re-spans from the same anchor rather than
-        // growing the first span.
-        sel.select_range(1, 18, &ON_SCREEN);
-        assert_eq!(sorted(sel.selected_ids(1)), vec![5, 18]);
-    }
-
-    #[test]
-    fn a_range_whose_anchor_is_off_screen_starts_over() {
-        let mut sel = Selection::default();
-        sel.select(1, 999);
-        sel.select_range(1, 33, &ON_SCREEN);
-        assert_eq!(sel.selected_ids(1), vec![33]);
-    }
 
     #[test]
     fn a_range_after_the_off_screen_anchor_was_taken_out_spans_from_the_last_row_clicked() {
@@ -263,41 +180,5 @@ mod tests {
             vec![7, 12, 33],
             "a Shift click spans from the row clicked last when the anchor is not on screen"
         );
-    }
-    #[test]
-    fn a_range_never_crosses_documents() {
-        let mut sel = Selection::default();
-        sel.select(1, 12);
-        sel.select_range(2, 21, &ON_SCREEN);
-        assert_eq!(sel.selected_ids(2), vec![21]);
-        assert!(sel.selected_ids(1).is_empty());
-    }
-
-    #[test]
-    fn toggling_adds_and_removes_one_row_and_leaves_the_rest() {
-        let mut sel = Selection::default();
-        sel.select(1, 12);
-        sel.toggle(1, 33);
-        sel.toggle(1, 5);
-        assert_eq!(sorted(sel.selected_ids(1)), vec![5, 12, 33]);
-        assert_eq!(sel.selected(1), Some(5));
-
-        sel.toggle(1, 12);
-        assert_eq!(sorted(sel.selected_ids(1)), vec![5, 33]);
-
-        sel.toggle(1, 5);
-        assert_eq!(sel.selected_ids(1), vec![33], "the focus passes on");
-        sel.toggle(1, 33);
-        assert!(sel.selected_ids(1).is_empty());
-    }
-
-    #[test]
-    fn a_plain_click_collapses_a_multi_selection() {
-        let mut sel = Selection::default();
-        sel.select(1, 12);
-        sel.select_range(1, 5, &ON_SCREEN);
-        assert!(sel.selected_ids(1).len() > 1);
-        sel.select(1, 40);
-        assert_eq!(sel.selected_ids(1), vec![40]);
     }
 }

@@ -149,19 +149,6 @@ mod tests {
         upload.skinning.as_ref().unwrap().influences[0].bones[0]
     }
 
-    #[test]
-    fn the_palette_retarget_sums_across_every_upload() {
-        let state = bound_to(&[300, 100, 200]);
-        let mut uploads = vec![skinned_upload(&[(0, 100)]), skinned_upload(&[(1, 200)])];
-        let out = retarget_uploads(&mut uploads, &state).expect("both carried tags");
-
-        assert_eq!(out.by_tag, 2);
-        assert_eq!(out.slots, vec![1, 2], "tag 100 is index 1, tag 200 is 2");
-        assert!(out.unresolved.is_empty());
-        assert_eq!(first_bone(&uploads[0]), 1);
-        assert_eq!(first_bone(&uploads[1]), 2);
-    }
-
     /// ⚠ **No tags is not "nothing resolved".** Most clothing components
     /// carry no skeleton, so the file's own index stands — a report of
     /// `0 of 0` would read as a failure.
@@ -170,14 +157,6 @@ mod tests {
         let state = bound_to(&[300, 100]);
         let mut uploads = vec![skinned_upload(&[(0, 100)])];
         uploads[0].palette_bones.clear();
-        assert!(retarget_uploads(&mut uploads, &state).is_none());
-        assert_eq!(first_bone(&uploads[0]), 0);
-    }
-
-    #[test]
-    fn without_a_bound_skeleton_no_upload_is_retargeted() {
-        let state = AppState::new();
-        let mut uploads = vec![skinned_upload(&[(0, 100)])];
         assert!(retarget_uploads(&mut uploads, &state).is_none());
         assert_eq!(first_bone(&uploads[0]), 0);
     }

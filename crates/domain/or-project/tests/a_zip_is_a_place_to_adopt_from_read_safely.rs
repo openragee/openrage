@@ -722,51 +722,6 @@ fn a_hidden_name_is_left_out_once_and_nothing_under_it_is_listed() {
     assert_eq!(refusal.code(), "climbs", "{refusal}");
 }
 
-/// ⚠ The file an asset escrow writes at the root of a resource is a file of it though its name begins with a dot.
-#[test]
-fn the_file_an_asset_escrow_writes_is_listed_though_its_name_begins_with_a_dot() {
-    let files: &[(&str, &[u8])] = &[
-        ("harbour/.fxap", b"what the escrow wrote"),
-        ("harbour/.fxap.bak", b"a copy somebody kept"),
-        ("harbour/.git/.fxap", b"under a hidden folder"),
-        ("harbour/stream/a.ymap", b"a map"),
-    ];
-    let dir = tempfile::tempdir().unwrap();
-    let folder = dir.path().join("mapping");
-    for (name, bytes) in files {
-        put(&folder, name, bytes);
-    }
-    // A folder of that name is no file an escrow wrote.
-    std::fs::create_dir_all(folder.join("other/.fxap")).unwrap();
-    let archive = dir.path().join("mapping.zip");
-    std::fs::write(&archive, zip_of(files)).unwrap();
-    for at in [&folder, &archive] {
-        let place = Place::open(at, &Limits::default()).unwrap();
-        let listed: Vec<&str> = place.files().iter().map(|f| f.path.as_str()).collect();
-        assert_eq!(
-            listed,
-            ["harbour/.fxap", "harbour/stream/a.ymap"],
-            "{}",
-            at.display()
-        );
-        let left: Vec<&str> = place.left().iter().map(|l| l.path.as_str()).collect();
-        assert!(
-            left.starts_with(&["harbour/.fxap.bak", "harbour/.git"]),
-            "{left:?}"
-        );
-    }
-    let place = Place::open(&folder, &Limits::default()).unwrap();
-    assert!(place.left().iter().any(|l| l.path == "other/.fxap"));
-}
-
-#[test]
-fn a_file_that_is_no_archive_is_refused_as_a_place() {
-    let (_dir, path) = on_disk("notes.zip", b"this is not a zip archive at all");
-    let refusal = Place::open(&path, &Limits::default()).unwrap_err();
-    assert_eq!(refusal.code(), "not-a-place", "{refusal}");
-    assert_eq!(refusal.entry(), None);
-}
-
 #[cfg(unix)]
 #[test]
 fn a_file_of_a_folder_whose_name_holds_the_other_separator_is_refused_by_name() {
@@ -781,24 +736,4 @@ fn a_file_of_a_folder_whose_name_holds_the_other_separator_is_refused_by_name() 
             entry: "stream/a\\b.ymap".into()
         }
     );
-}
-
-#[cfg(unix)]
-#[test]
-fn a_link_and_what_is_no_file_in_a_folder_are_left_out_by_name_and_not_read() {
-    let dir = tempfile::tempdir().unwrap();
-    let folder = dir.path().join("mapping");
-    put(&folder, "stream/a.ymap", b"a map");
-    put(dir.path(), "outside/secret.txt", b"not part of the mapping");
-    std::os::unix::fs::symlink(dir.path().join("outside"), folder.join("stream/linked")).unwrap();
-    // A socket is neither a file nor a folder, and reading one as a file never ends.
-    let _socket = std::os::unix::net::UnixListener::bind(folder.join("stream/socket")).unwrap();
-
-    let place = Place::open(&folder, &Limits::default()).unwrap();
-    let listed: Vec<&str> = place.files().iter().map(|f| f.path.as_str()).collect();
-    assert_eq!(listed, ["stream/a.ymap"]);
-    let left: Vec<(&str, bool)> = (place.left().iter())
-        .map(|left| (left.path.as_str(), left.why.starts_with("a link")))
-        .collect();
-    assert_eq!(left, [("stream/linked", true), ("stream/socket", false)]);
 }

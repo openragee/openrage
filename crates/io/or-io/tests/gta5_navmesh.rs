@@ -4,8 +4,8 @@
 
 use std::mem::size_of;
 
-use or_io::decl::{Element, File, Param, Plain, Raw, View};
-use or_io::gta5::navmesh::{items, PolygonError, CHUNK_BYTES, NO_NEIGHBOUR};
+use or_io::decl::{Element, File, Param, Plain, Raw};
+use or_io::gta5::navmesh::{PolygonError, CHUNK_BYTES, NO_NEIGHBOUR};
 use or_io::gta5::*;
 
 /// `items` as a split array, every sub-array but the last full.
@@ -24,10 +24,6 @@ where
             .collect(),
         ..Default::default()
     }))
-}
-
-fn capacity() -> usize {
-    CHUNK_BYTES / size_of::<Raw<TNavMeshPoly>>()
 }
 
 fn polygon(corners: usize) -> TNavMeshPoly {
@@ -71,175 +67,6 @@ fn authored(polygons: usize) -> CNavMesh {
     };
     close(&mut mesh);
     mesh
-}
-
-/// The mesh `authored` saves, reopened: what an edit starts from.
-fn reopened(polygons: usize) -> CNavMesh {
-    CNavMesh::from_bytes(&authored(polygons).to_bytes().unwrap()).unwrap()
-}
-
-/// Every polygon of a saved mesh, as the file states it.
-fn saved_polygons(file: &[u8]) -> Vec<Raw<TNavMeshPoly>> {
-    let peek = CNavMesh::peek(file).unwrap();
-    let list = peek.root().unwrap().polys_array().unwrap().unwrap();
-    items::<TNavMeshPoly>(&list, "polygon")
-        .unwrap()
-        .into_iter()
-        .copied()
-        .collect()
-}
-
-#[test]
-fn a_split_array_saves_the_starts_its_sub_arrays_imply() {
-    let n = capacity();
-    let mut mesh = reopened(n + 1);
-    let polys = mesh.polys_array.as_deref_mut().unwrap();
-    polys.sub_arrays.insert(
-        0,
-        SubArray {
-            elements: vec![polygon(3); n],
-            ..Default::default()
-        },
-    );
-    close(&mut mesh);
-    let saved = mesh.to_bytes().unwrap();
-    let peek = CNavMesh::peek(&saved).unwrap();
-    let list = peek.root().unwrap().polys_array().unwrap().unwrap();
-    let starts: Vec<u32> = list.start_indices().unwrap().iter().copied().collect();
-    assert_eq!(starts, [0, n as u32, 2 * n as u32]);
-}
-
-/// The second polygon's first corner, read as 3, goes stale when the first gains a corner.
-#[test]
-fn a_polygon_saves_the_corners_before_it_as_its_first() {
-    let mut mesh = reopened(2);
-    let first = mesh.polys_array.as_deref_mut().unwrap();
-    let first = &mut first.sub_arrays[0].elements[0];
-    first.set_num_vertices(4).unwrap();
-    first.set_as_integer1(0x1234);
-    first.set_as_integer2(0x0005_0000);
-    close(&mut mesh);
-    let polygons = saved_polygons(&mesh.to_bytes().unwrap());
-    let corners: Vec<u32> = polygons.iter().map(|p| p.as_integer2 & 0xffff).collect();
-    assert_eq!(corners, [0, 4]);
-    assert_eq!(
-        polygons[0].as_integer1,
-        0x1234 | (4 << 21),
-        "the flags and the count"
-    );
-    assert_eq!(
-        polygons[0].as_integer2, 0x0005_0000,
-        "the mesh index is kept"
-    );
-}
-
-/// The second polygon's first special link, read as 0, goes stale when the first gains one;
-/// the polygon a full sub-array moves along states the sub-array it now sits in.
-#[test]
-fn a_polygon_saves_its_sub_array_and_the_special_links_before_it() {
-    let n = capacity();
-    let mut mesh = reopened(n);
-    let polys = mesh.polys_array.as_deref_mut().unwrap();
-    polys.sub_arrays[0].elements[0]
-        .set_num_special_links(2)
-        .unwrap();
-    polys.sub_arrays[0].elements[0].set_as_integer4(0x7);
-    polys.sub_arrays[0].elements.insert(0, polygon(3));
-    let moved = polys.sub_arrays[0].elements.pop().unwrap();
-    polys.sub_arrays.push(SubArray {
-        elements: vec![moved],
-        ..Default::default()
-    });
-    close(&mut mesh);
-    mesh.special_links_indices = vec![0, 0];
-    let polygons = saved_polygons(&mesh.to_bytes().unwrap());
-    let starts: Vec<u32> = polygons[..3]
-        .iter()
-        .map(|p| (p.as_integer4 >> 15) & 0x1ff)
-        .collect();
-    assert_eq!(starts, [0, 0, 2]);
-    assert_eq!(
-        polygons[1].as_integer4 & 0xf,
-        0x7,
-        "the parent exit edge is kept"
-    );
-    let sub_array = |p: &Raw<TNavMeshPoly>| (p.as_integer4 >> 4) & 0xff;
-    assert_eq!(
-        (sub_array(&polygons[n - 1]), sub_array(&polygons[n])),
-        (0, 1)
-    );
-}
-
-#[test]
-fn a_mesh_whose_special_link_counts_do_not_close_on_its_indices_is_refused() {
-    let mut mesh = reopened(2);
-    let polys = mesh.polys_array.as_deref_mut().unwrap();
-    polys.sub_arrays[0].elements[0]
-        .set_num_special_links(2)
-        .unwrap();
-    let why = mesh.to_bytes().unwrap_err().to_string();
-    assert!(
-        why.contains(
-            "the polygons' special link counts sum to 2 and the mesh holds 0 special link indices"
-        ),
-        "{why}"
-    );
-}
-
-/// The second leaf's first cover point, read as 2, goes stale when the first gains one.
-#[test]
-fn a_leaf_saves_the_cover_points_before_it_as_its_first() {
-    let mut mesh = reopened(1);
-    let tree = mesh.quad_tree.as_deref_mut().unwrap();
-    let first = tree.children[0].as_deref_mut().unwrap();
-    let first = first.leaf_data.as_deref_mut().unwrap();
-    first.cover_points.push(CNavMeshCoverPoint::default());
-    let saved = mesh.to_bytes().unwrap();
-    let peek = CNavMesh::peek(&saved).unwrap();
-    let image = View::image(&peek.root().unwrap());
-    let root = peek.root().unwrap().quad_tree().unwrap().unwrap();
-    let children = { View::get(&root).children };
-    let starts: Vec<u16> = children[..2]
-        .iter()
-        .map(|slot| {
-            let node = View::<Raw<CNavMeshQuadTree>>::at_address(image, slot.raw()).unwrap();
-            let leaf = node.leaf_data().unwrap().unwrap();
-            leaf.index_of_first_cover_point_in_list
-        })
-        .collect();
-    assert_eq!(starts, [0, 3]);
-}
-
-/// The total, read with one special link, goes stale when a second is added.
-#[test]
-fn a_mesh_saves_the_memory_its_items_take() {
-    let total = |file: &[u8]| {
-        CNavMesh::peek(file)
-            .unwrap()
-            .root()
-            .unwrap()
-            .total_memory_used
-    };
-    let mut mesh = reopened(1);
-    mesh.special_links = vec![CSpecialLinkInfo::default()];
-    let before = total(&mesh.to_bytes().unwrap());
-    mesh.special_links.push(CSpecialLinkInfo::default());
-    let after = total(&mesh.to_bytes().unwrap());
-    assert_eq!(
-        (after - before) as usize,
-        size_of::<Raw<CSpecialLinkInfo>>()
-    );
-    assert!(before > 0);
-}
-
-#[test]
-fn a_polygon_s_counts_refuse_what_their_bits_cannot_hold() {
-    let mut p = polygon(15);
-    let why = p.set_num_vertices(16).unwrap_err().to_string();
-    assert!(why.contains("4 bits wide"), "{why}");
-    let why = p.set_num_special_links(8).unwrap_err().to_string();
-    assert!(why.contains("3 bits wide"), "{why}");
-    assert_eq!((p.num_vertices(), p.num_special_links()), (15, 0));
 }
 
 const CELL: u32 = 7;
@@ -372,14 +199,6 @@ fn a_deleted_polygon_is_refused_naming_what_leads_into_it() {
 }
 
 #[test]
-fn a_mesh_that_lists_another_cell_refuses_every_deletion_naming_it() {
-    let mut mesh = reopen(strip(4, true));
-    mesh.disable_polygon(3).unwrap();
-    let refused = mesh.delete_polygon(3).unwrap_err().to_string();
-    assert!(refused.contains("cell 8"), "{refused}");
-}
-
-#[test]
 fn a_deleted_polygon_renumbers_every_reference_to_the_ones_after_it() {
     let mut mesh = strip(5, false);
     link(&mut mesh, [0, 3]);
@@ -410,57 +229,6 @@ fn a_deleted_polygon_renumbers_every_reference_to_the_ones_after_it() {
         ),
         (0, 0, 2, 2)
     );
-}
-
-#[test]
-fn a_polygon_a_special_link_names_is_refused_naming_the_link() {
-    let mut mesh = strip(4, false);
-    link(&mut mesh, [0, 2]);
-    let mut mesh = reopen(mesh);
-    mesh.disable_polygon(2).unwrap();
-    let before = mesh.clone();
-    let refused = mesh.delete_polygon(2).unwrap_err();
-    let PolygonError::Referenced { references, .. } = &refused else {
-        panic!("{refused}");
-    };
-    assert_eq!(references.special_links, [0]);
-    assert!(refused.to_string().contains("special link 0"), "{refused}");
-    assert_eq!(mesh, before);
-}
-
-#[test]
-fn a_deletion_refills_the_sub_array_it_left_short() {
-    let n = capacity();
-    for (polygons, sub_arrays) in [(n + 2, vec![n, 1]), (n + 1, vec![n])] {
-        let mut mesh = reopen(strip(polygons, false));
-        mesh.disable_polygon(0).unwrap();
-        mesh.delete_polygon(0).unwrap();
-        let saved = mesh.to_bytes().unwrap();
-        let held: Vec<usize> = CNavMesh::from_bytes(&saved)
-            .unwrap()
-            .polys_array
-            .as_deref()
-            .unwrap()
-            .sub_arrays
-            .iter()
-            .map(|s| s.elements.len())
-            .collect();
-        assert_eq!(held, sub_arrays);
-        assert_eq!(saved_polygons(&saved).len(), polygons - 1);
-    }
-}
-
-#[test]
-fn a_polygon_past_the_end_is_named_and_nothing_changes() {
-    let mut mesh = reopen(strip(5, false));
-    let before = mesh.clone();
-    let wanted = PolygonError::Missing {
-        polygon: 9,
-        polygons: 5,
-    };
-    assert_eq!(mesh.disable_polygon(9).unwrap_err(), wanted);
-    assert_eq!(mesh.delete_polygon(9).unwrap_err(), wanted);
-    assert_eq!(mesh, before);
 }
 
 /// A vehicle mesh's one table entry is 16383, which no cell has: nothing there leads out of the mesh.

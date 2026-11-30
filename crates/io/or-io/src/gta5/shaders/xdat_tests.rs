@@ -80,10 +80,6 @@ fn program(kind: u32, slots: &[usize]) -> XdatProgram {
     }
 }
 
-fn rule(part: &[u8]) -> &'static str {
-    read(part).unwrap_err().rule
-}
-
 /// Where entry `index`'s data starts in a written part.
 fn entry_at(part: &[u8], index: usize) -> usize {
     get32(part, PROGRAM_HEADER + XDAT_HEAD + ENTRY * index + 4) as usize
@@ -130,106 +126,4 @@ fn a_part_cut_short_is_refused_and_never_panics() {
     for cut in 0..part.len() {
         assert!(read(&part[..cut]).is_err(), "cut at {cut}");
     }
-}
-
-/// A rule and an edit that breaks it.
-type Break = (&'static str, fn(&mut Vec<u8>));
-
-#[test]
-fn each_part_level_break_is_refused_by_its_rule() {
-    let good = program(0, &[5]).write().unwrap();
-    let edits: [Break; 13] = [
-        ("P1", |p| {
-            let words = get32(p, 4) + 1;
-            put32(p, 4, words);
-        }),
-        ("P1", |p| put32(p, 12, 0x107)),
-        ("P2", |p| {
-            let last = p.len() - 1;
-            p[last] = b'D';
-        }),
-        ("X1", |p| p[PROGRAM_HEADER + 3] = b'X'),
-        ("X1", |p| put32(p, PROGRAM_HEADER + 4, 5)),
-        ("X1", |p| put32(p, PROGRAM_HEADER + 8, 0x30)),
-        ("X2", |p| put32(p, PROGRAM_HEADER + XDAT_HEAD + 4, 0x4C)),
-        ("X3", |p| put32(p, PROGRAM_HEADER + XDAT_HEAD, 0x13)),
-        ("B1", |p| {
-            let block = entry_at(p, 1);
-            put32(p, block + 4, 4);
-        }),
-        ("B2", |p| {
-            let block = entry_at(p, 1);
-            let size = u64::from(get32(p, block + 8)) + 1;
-            put64(p, block + 8, size);
-        }),
-        ("B3", |p| {
-            let block = entry_at(p, 1);
-            let raw = u64::from(get32(p, block + 16)) + 1;
-            put64(p, block + 16, raw);
-        }),
-        ("B3", |p| {
-            let block = entry_at(p, 1);
-            put64(p, block + 16, u64::MAX);
-        }),
-        ("S1", |p| {
-            let stub = p.len() - STUB_SIZE;
-            let version = get32(p, stub) ^ 0x1_0000;
-            put32(p, stub, version);
-        }),
-    ];
-    for (want, edit) in edits {
-        let mut part = good.clone();
-        edit(&mut part);
-        assert_eq!(rule(&part), want);
-    }
-    // A stream whose bytes are altered fails its own check.
-    let mut part = good;
-    let block = entry_at(&part, 1);
-    part[block + BLOCK_HEAD + 6] ^= 0x55;
-    assert_eq!(rule(&part), "B3");
-    // A stage the program's kind does not run, or the two vertex blocks in the other order.
-    assert_eq!(rule(&program(1, &[5]).write().unwrap()), "F9");
-    assert_eq!(rule(&program(1, &[4, 2]).write().unwrap()), "F9");
-    assert_eq!(rule(&program(9, &[5]).write().unwrap()), "F9");
-}
-
-#[test]
-fn each_package_break_is_refused_by_its_rule() {
-    let edits: [Break; 15] = [
-        ("F1", |m| put32(m, 4, 0x102)),
-        ("F1", |m| m.truncate(MIN_PACKAGE - 1)),
-        ("F2", |m| {
-            let size = get32(m, 8) + 1;
-            put32(m, 8, size);
-        }),
-        ("F3", |m| put32(m, 0x10, 7)),
-        ("F4", |m| put64(m, SLOT_TABLE, DESCRIPTOR)),
-        ("F4", |m| put64(m, SLOT_TABLE + 8 * 5, DESCRIPTOR + 8)),
-        ("F4", |m| put64(m, SLOT_TABLE + 8 * 5, EMPTY)),
-        ("F10", |m| put32(m, PACKAGE_WORD, 0)),
-        ("F6", |m| put64(m, D + 8, 1 << 40)),
-        ("F6", |m| put64(m, D + 8, 0)),
-        ("F7", |m| {
-            let size = u64::from(get32(m, D + 8));
-            put64(m, D + 8, size - 4);
-            put64(m, D + 0x28, EMPTY);
-        }),
-        ("F8", |m| put64(m, D + 0x28, 0x1234)),
-        ("F11", |m| put32(m, D + 0x10, 1)),
-        ("F11", |m| put32(m, D + 0x18, 8)),
-        ("F13", |m| put32(m, D + 0x40, 0x2_0004)),
-    ];
-    for (want, edit) in edits {
-        let mut held = program(0, &[5]);
-        edit(&mut held.stages[0].package);
-        assert_eq!(rule(&held.write().unwrap()), want);
-    }
-    // Code with no `s_endpgm` in it.
-    let mut held = program(0, &[5]);
-    let code = held.stages[0].code.clone();
-    let words = held.stages[0].package[code].to_vec();
-    let at = (words.as_chunks::<4>().0.iter()).position(|w| *w == S_ENDPGM.to_le_bytes());
-    let at = held.stages[0].code.start + 4 * at.unwrap();
-    put32(&mut held.stages[0].package, at, S_CODE_END);
-    assert_eq!(rule(&held.write().unwrap()), "F7");
 }

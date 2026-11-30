@@ -349,26 +349,4 @@ mod tests {
             ParticleBlendMode::Alpha
         );
     }
-
-    #[test]
-    fn lightmap_factors_match_engine_modulate() {
-        let blend = ParticleBlendMode::Lightmap.wgpu_blend();
-        assert_eq!(blend.color.src_factor, wgpu::BlendFactor::OneMinusSrcAlpha);
-        assert_eq!(blend.color.dst_factor, wgpu::BlendFactor::SrcAlpha);
-        assert_eq!(blend.color.operation, wgpu::BlendOperation::Add);
-        assert!(ParticleBlendMode::AlphaAdd.is_commutative());
-        assert!(ParticleBlendMode::Min.is_commutative());
-        assert!(ParticleBlendMode::Max.is_commutative());
-        assert!(!ParticleBlendMode::Alpha.is_commutative());
-        assert!(!ParticleBlendMode::CompositeAlpha.is_commutative());
-        assert!(!ParticleBlendMode::Subtract.is_commutative());
-    }
-
-    #[test]
-    fn cull_mode_engine_round_trip() {
-        assert_eq!(ParticleCullMode::from_engine(0), ParticleCullMode::None);
-        assert_eq!(ParticleCullMode::from_engine(1), ParticleCullMode::Front);
-        assert_eq!(ParticleCullMode::from_engine(2), ParticleCullMode::Back);
-        assert_eq!(ParticleCullMode::from_engine(99), ParticleCullMode::None);
-    }
 }

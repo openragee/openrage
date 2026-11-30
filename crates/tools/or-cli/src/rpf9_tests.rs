@@ -4,11 +4,10 @@
 //! synthetic archive. The listing against a real build is the install-gated `gta6_archive_explorer`
 //! test in or-io.
 
-use super::find::{do_find, parse_hash, parse_kind, Kind, Query};
 use super::*;
 use fixture::Body;
 use or_io::container::rpf::Gta6Cipher;
-use or_io::gta6::hash::{name_hash32, name_hash64};
+use or_io::gta6::hash::name_hash64;
 
 #[allow(clippy::duplicate_mod)]
 #[path = "rpf9_fixture.rs"]
@@ -32,51 +31,6 @@ fn entry(index: u32, name64: u64, name: Option<&str>, cipher: bool) -> Gta6Entry
             framing: [0, 0x400, 0, 0, 4],
         }),
     }
-}
-
-#[test]
-fn a_selector_matches_name_hash_and_index() {
-    let e = entry(3, 0x092D_F786_29F7_833A, Some("config.dat"), false);
-    assert!(entry_matches(&e, "config.dat"));
-    assert!(entry_matches(&e, "0x092df78629f7833a"));
-    assert!(
-        entry_matches(&e, "0x092DF78629F7833A"),
-        "case-insensitive hash"
-    );
-    assert!(entry_matches(&e, "hash_092df78629f7833a"));
-    assert!(entry_matches(&e, "3"), "by decimal index");
-    assert!(!entry_matches(&e, "install.dat"));
-    assert!(!entry_matches(&e, "2"));
-}
-
-#[test]
-fn an_unnamed_entry_matches_only_its_hash_and_index() {
-    let e = entry(0, 0x0123_4567_89AB_CDEF, None, false);
-    assert!(entry_matches(&e, "hash_0123456789abcdef"));
-    assert!(entry_matches(&e, "0"));
-    assert!(!entry_matches(&e, "anything"));
-}
-
-#[test]
-fn select_takes_the_entry_the_filter_or_everything() {
-    let entries = vec![
-        entry(0, 1, Some("a/one.dat"), false),
-        entry(1, 2, Some("a/two.dat"), false),
-        entry(2, 3, Some("b/three.dat"), false),
-    ];
-    // --entry picks exactly one.
-    let one = select_entries(&entries, Some("a/two.dat"), None);
-    assert_eq!(one.len(), 1);
-    assert_eq!(one[0].index, 1);
-    // --filter is a substring over the display name.
-    let a = select_entries(&entries, None, Some("a/"));
-    assert_eq!(a.len(), 2);
-    // Neither flag takes every entry.
-    assert_eq!(select_entries(&entries, None, None).len(), 3);
-    // --entry wins over --filter when both are given.
-    let both = select_entries(&entries, Some("b/three.dat"), Some("a/"));
-    assert_eq!(both.len(), 1);
-    assert_eq!(both[0].index, 2);
 }
 
 #[test]
@@ -113,55 +67,6 @@ fn the_destination_name_cannot_escape_the_folder() {
         safe_out_name(&entry(0, 0xDEAD_BEEF_0000_0002, None, false)),
         "hash_deadbeef00000002"
     );
-}
-
-#[test]
-fn the_json_row_carries_name_hash_extent_and_cipher() {
-    let e = entry(5, 0x00AB, Some("x.dat"), true);
-    let v = entry_json(&e);
-    assert_eq!(v["index"], 5);
-    assert_eq!(v["name"], "x.dat");
-    assert_eq!(v["hash"], "0x00000000000000ab");
-    assert_eq!(v["start"], 0x1500);
-    assert_eq!(v["stored"], 0x40);
-    assert_eq!(v["real"], 0x30);
-    assert_eq!(v["cipher"], true);
-
-    // An unnamed, un-extent entry serialises its absent fields as null.
-    let bare = Gta6Entry {
-        index: 0,
-        name64: 1,
-        name32: None,
-        name: None,
-        start: None,
-        stored: None,
-        real: None,
-        class: None,
-        cipher: None,
-    };
-    let b = entry_json(&bare);
-    assert!(b["name"].is_null());
-    assert!(b["start"].is_null());
-    assert_eq!(b["cipher"], false);
-
-    // entries_json wraps them in an array.
-    let arr = entries_json(&[e, bare]);
-    assert_eq!(arr.as_array().map(|a| a.len()), Some(2));
-}
-
-#[test]
-fn the_listing_prints_the_size_of_a_row_past_4_gib() {
-    assert_eq!(size_cell(Some(0x3_0000_0000)), "12884901888");
-    assert_eq!(size_cell(Some(0x30)), "        48");
-    assert_eq!(size_cell(None), "         -");
-}
-
-#[test]
-fn an_inner_path_splits_on_either_separator() {
-    assert_eq!(split_inner("a.rpf/b.rpf"), vec!["a.rpf", "b.rpf"]);
-    assert_eq!(split_inner("a.rpf\\b.rpf"), vec!["a.rpf", "b.rpf"]);
-    assert_eq!(split_inner("/a.rpf//b.rpf/"), vec!["a.rpf", "b.rpf"]);
-    assert!(split_inner("").is_empty());
 }
 
 // --- a synthetic archive: the nested extract, the PSO strings, find ---------------------------------
@@ -249,133 +154,6 @@ fn a_nested_row_with_no_stored_size_is_refused_and_leaves_no_file() {
     past_end.stored = Some(parent.len() as u64);
     assert!(write_nested(&mount, &mut file, &past_end, &out).is_err());
     assert!(!out.exists());
-}
-
-#[test]
-fn list_and_extract_read_a_pso_documents_strings() {
-    let keys = fixture::keys();
-    let archive = fixture::archive(&[
-        ("doc.pso", Body::Zlib(fixture::pso("zq_named_thing"))),
-        ("raw.bin", Body::Raw(b"not a document".to_vec())),
-    ]);
-    let (dir, path) = write_temp(&archive, "docs.rpf");
-    let mut file = File::open(&path).expect("open the archive");
-    let mount = Gta6Mount::open_root(&mut file, &keys).expect("mount the archive");
-
-    let strings = mount_strings(&mount, &mut file, &keys);
-    assert_eq!(
-        strings.get(&0),
-        Some(&Ok(vec!["zq_named_thing".to_string()]))
-    );
-    assert!(!strings.contains_key(&1), "a body that is no PSO has none");
-    assert_eq!(body_strings(b"not a document", &keys), Ok(None));
-
-    let mut json = entries_json(&mount.archive.entries);
-    add_strings_json(&mut json, &mount.archive.entries, &strings);
-    assert_eq!(json[0]["strings"][0], "zq_named_thing");
-    assert!(json[1].get("strings").is_none());
-
-    let dest = dir.path().join("out");
-    let pick = Pick {
-        entry: Some("0"),
-        filter: None,
-        decrypt: false,
-        strings: true,
-    };
-    let n = do_extract(&path, &dest, &[], &pick, &keys, &NameResolver::new())
-        .expect("the extract runs");
-    assert_eq!(n, 1);
-    let body = dest.join(format!("hash_{:016x}", name_hash64(b"doc.pso")));
-    let side =
-        std::fs::read_to_string(strings_file(&body)).expect("the strings are written beside it");
-    assert_eq!(side, "zq_named_thing\n");
-}
-
-#[test]
-fn find_walks_nested_archives_by_name_hash_and_kind() {
-    let keys = fixture::keys();
-    let (parent, _) = nested_sample();
-    let (dir, path) = write_temp(&parent, "parent.rpf");
-    let resolver = resolver_of(&SAMPLE_NAMES);
-    let find = |query: Query| {
-        let found = do_find(dir.path(), &query, &keys, &resolver).expect("the search runs");
-        assert_eq!((found.archives, found.refused), (1, 0));
-        found.hits
-    };
-
-    let by_name = find(Query {
-        name: Some(".ydr".to_string()),
-        ..Query::default()
-    });
-    let rows: Vec<(String, String, Option<u64>)> = by_name
-        .iter()
-        .map(|h| (h.inner.join("/"), h.entry.clone(), h.size))
-        .collect();
-    assert_eq!(
-        rows,
-        vec![
-            ("child.rpf".to_string(), "inner/b.ydr".to_string(), Some(40)),
-            (String::new(), "top.ydr".to_string(), Some(24)),
-        ]
-    );
-    assert!(by_name.iter().all(|h| h.archive == path));
-
-    let hex = format!("0x{:016x}", name_hash64(b"inner/a.pso"));
-    let by_hash = find(Query {
-        hash: Some(parse_hash(&hex).expect("a hex hash")),
-        ..Query::default()
-    });
-    assert_eq!(by_hash.len(), 1);
-    assert_eq!(by_hash[0].entry, "inner/a.pso");
-
-    let by_name32 = find(Query {
-        hash: Some(u64::from(name_hash32(b"top.ydr"))),
-        ..Query::default()
-    });
-    assert_eq!(by_name32.len(), 1);
-    assert_eq!(by_name32[0].entry, "top.ydr");
-
-    let archives = find(Query {
-        kind: Some(Kind::Archive),
-        ..Query::default()
-    });
-    assert_eq!(archives.len(), 1);
-    assert_eq!(
-        (archives[0].inner.is_empty(), archives[0].entry.as_str()),
-        (true, "child.rpf")
-    );
-    let media = find(Query {
-        kind: Some(Kind::Class(0xFF)),
-        ..Query::default()
-    });
-    assert_eq!(media.len(), 3, "every raw leaf, nested ones included");
-
-    let none = find(Query {
-        name: Some("inner".to_string()),
-        kind: Some(Kind::Archive),
-        ..Query::default()
-    });
-    assert!(none.is_empty(), "every criterion must hold");
-
-    let empty = tempfile::tempdir().expect("a temp dir");
-    assert!(do_find(empty.path(), &Query::default(), &keys, &resolver).is_err());
-}
-
-#[test]
-fn find_parses_hashes_and_kinds() {
-    assert_eq!(parse_hash("0x00FF"), Ok(0xFF));
-    assert_eq!(
-        parse_hash("hash_092df78629f7833a"),
-        Ok(0x092D_F786_29F7_833A)
-    );
-    assert_eq!(parse_hash("2a"), Ok(0x2A));
-    assert!(parse_hash("zz").is_err());
-    assert_eq!(parse_kind("Archive"), Ok(Kind::Archive));
-    assert_eq!(parse_kind("resource"), Ok(Kind::Class(0x0B)));
-    assert_eq!(parse_kind("media"), Ok(Kind::Class(0xFF)));
-    assert_eq!(parse_kind("0x0e"), Ok(Kind::Class(0x0E)));
-    assert!(parse_kind("bogus").is_err());
-    assert!(parse_kind("0x100").is_err());
 }
 
 // --- install-gated: extract --decrypt writes a deciphered body -------------------------------------

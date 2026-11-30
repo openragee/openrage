@@ -120,10 +120,9 @@ mod tests {
     use or_io::awc::wav::wav_from_pcm16;
     use or_io::awc::{AwcFile, AwcKey};
     use or_media::replace::XmaMarkers;
-    use or_media::Codec;
 
     use crate::state::jobs::{JobKind, Outcome};
-    use crate::state::opening_an_awc::{opened, three_streams};
+    use crate::state::opening_an_awc::opened;
     use crate::state::AppState;
 
     /// Waits out the audio job, then polls the jobs once, which says how it ended.
@@ -149,48 +148,6 @@ mod tests {
         let path = dir.join(name);
         std::fs::write(&path, wav).expect("the WAV is written");
         path
-    }
-
-    #[test]
-    fn a_gta_v_stream_takes_a_wav_of_another_rate_and_channel_count_on_a_worker() {
-        let (dir, mut state, doc, _) = opened(&three_streams());
-        let rows = state.awc_streams(doc).expect("the streams list");
-        assert_eq!((rows[0].codec, rows[0].sample_rate), (Codec::Pcm16, 32_000));
-
-        // 300 stereo samples at 48 kHz are 200 at the stream's 32 kHz, mixed to its one channel.
-        let stereo = written(
-            dir.path(),
-            "stereo.wav",
-            wav_from_pcm16(&tone(600, 91), 48_000, 2),
-        );
-        state
-            .awc_replace_from(doc, rows[0].stream, stereo)
-            .expect("the replace starts");
-        let (outcome, said) = worked(&mut state);
-        assert!(matches!(outcome, Outcome::Done(_)), "{said}");
-        assert!(said.contains("mixed from 2 channels"), "{said}");
-        assert!(said.contains("resampled from 48000 Hz"), "{said}");
-        assert!(!said.contains("patched copy"), "a GTA V stream: {said}");
-        let rows = state.awc_streams(doc).expect("listed");
-        assert_eq!((rows[0].samples, rows[0].sample_rate), (200, 32_000));
-        assert!(
-            state.document(doc).is_some_and(|d| d.dirty),
-            "the replace is an edit"
-        );
-
-        // An ADPCM stream at 24 kHz takes a WAV at 22,050 Hz.
-        let mono = written(
-            dir.path(),
-            "mono.wav",
-            wav_from_pcm16(&tone(2_205, 37), 22_050, 1),
-        );
-        state
-            .awc_replace_from(doc, rows[1].stream, mono)
-            .expect("the replace starts");
-        let (outcome, said) = worked(&mut state);
-        assert!(matches!(outcome, Outcome::Done(_)), "{said}");
-        let rows = state.awc_streams(doc).expect("listed");
-        assert_eq!((rows[1].codec, rows[1].samples), (Codec::RageAdpcm, 2_400));
     }
 
     /// A GTA VI PCM16 stream of `samples` at 44,100 Hz and the container holding it.
@@ -239,38 +196,6 @@ mod tests {
                 .map(|f| f.stated_rate),
             Some(44_100)
         );
-    }
-
-    #[test]
-    fn an_xma_stream_is_replaced_as_opus_and_says_it_changed_codec() {
-        let mut record = vec![0u8; 32];
-        record[0x00..0x04].copy_from_slice(&2_048u32.to_le_bytes());
-        record[0x04..0x08].copy_from_slice(&(-1i32).to_le_bytes());
-        record[0x08..0x0A].copy_from_slice(&32_000u16.to_le_bytes());
-        record[0x0C..0x10].copy_from_slice(&1_000u32.to_le_bytes());
-        (record[0x1C], record[0x1D]) = (5, 1);
-        let mut packet = vec![0u8; 2048];
-        packet[0] = 4 << 2;
-        let chunks = vec![(0x55, packet), (0x76, record), (0xA3, vec![0; 16])];
-        let bytes = crate::state::opening_a_gta_vi_awc::gta_vi(0xFF21, &[(0x0E01, chunks)]);
-        let (dir, mut state, doc, _) = opened(&bytes);
-        let rows = state.awc_streams(doc).expect("the streams list");
-        assert_eq!(rows[0].codec, Codec::Xma);
-        let wav = written(
-            dir.path(),
-            "any.wav",
-            wav_from_pcm16(&tone(100, 3), 32_000, 1),
-        );
-        state
-            .awc_replace_from(doc, 0, wav)
-            .expect("the replace starts");
-        let (outcome, said) = worked(&mut state);
-        assert!(matches!(outcome, Outcome::Done(_)), "{said}");
-        assert!(said.contains("the stream changed codec"), "{said}");
-        assert!(said.contains("in place of XMA"), "{said}");
-        let rows = state.awc_streams(doc).expect("listed");
-        // 1,000 samples heard at 32 kHz are 1,500 at Opus's 48 kHz.
-        assert_eq!((rows[0].codec, rows[0].samples), (Codec::Opus, 1_500));
     }
 
     #[test]

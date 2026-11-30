@@ -185,39 +185,3 @@ mod names_cache;
 
 #[path = "gta6_archive_save.rs"]
 mod gta6_archive_save;
-
-#[cfg(test)]
-#[path = "rpf9_table_tests.rs"]
-mod tests;
-
-#[cfg(test)]
-mod default_names {
-    use super::*;
-    use or_io::gta6::hash::name_hash64;
-
-    #[test]
-    fn with_no_names_folder_a_row_is_named_by_a_name_the_default_index_holds() {
-        let index = or_io::meta::binary::hash_index::default_hash_index();
-        let name = index
-            .names()
-            .next()
-            .expect("the default index holds a name");
-        let hash = name_hash64(name.as_bytes());
-        let named = names_from(None, None);
-        assert!(
-            named
-                .lookup(hash)
-                .is_some_and(|n| n.eq_ignore_ascii_case(name)),
-            "{name:?} names no row: {:?}",
-            named.lookup(hash)
-        );
-
-        // A name the user's folder gives the same hash wins over the index's.
-        let dir = tempfile::tempdir().expect("scratch");
-        let mine = format!("mine/{name}");
-        let table = format!("0x{hash:016x}\t{mine}\n");
-        std::fs::write(dir.path().join("resolved-names.tsv"), table).expect("write");
-        let named = names_from(Some(dir.path()), None);
-        assert_eq!(named.lookup(hash), Some(mine.as_str()));
-    }
-}

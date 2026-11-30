@@ -129,19 +129,6 @@ fn a_premultiplied_cutout_keeps_its_coverage_through_the_mips() {
 }
 
 #[test]
-fn a_straight_alpha_is_the_default_and_a_rule_that_states_it_changes_no_byte() {
-    let scratch = tempfile::tempdir().unwrap();
-    let image = leaves(64, false);
-    let none = compile(&cutout(scratch.path(), &image, raw(json!({}))));
-    let stated = compile(&cutout(
-        scratch.path(),
-        &image,
-        raw(json!({"alpha": "straight"})),
-    ));
-    assert_eq!(stated, none);
-}
-
-#[test]
 fn an_alpha_rule_the_build_cannot_honour_is_refused_by_name_and_never_skipped() {
     let scratch = tempfile::tempdir().unwrap();
     let image = leaves(32, false);

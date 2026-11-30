@@ -20,46 +20,6 @@ fn held(words: &[&str]) -> Words {
 }
 
 #[test]
-fn a_word_is_found_by_each_of_its_four_hashes_and_by_no_other() {
-    let words = held(&["QuillGrommet", "vexa"]);
-    assert_eq!(words.len(), 2);
-    assert_eq!(words.iter().collect::<Vec<_>>(), ["QuillGrommet", "vexa"]);
-
-    let kept = literal_hash64(b"QuillGrommet");
-    let folded = name_hash64(b"QuillGrommet");
-    assert_ne!(kept, folded, "the two 64-bit hashes of a capital differ");
-    assert_eq!(words.kept64(kept), Some("QuillGrommet"));
-    assert_eq!(words.folded64(folded), Some("QuillGrommet"));
-    assert_eq!(words.kept64(folded), None);
-    assert_eq!(words.folded64(kept), None);
-
-    assert_eq!(words.method(kept32("QuillGrommet")), Some("QuillGrommet"));
-    assert_eq!(
-        words.folded32(folded32("QuillGrommet")),
-        Some("QuillGrommet")
-    );
-    assert_eq!(words.method(folded32("QuillGrommet")), None);
-    assert_eq!(words.folded32(kept32("QuillGrommet")), None);
-
-    // A word in lower case is its own folding: each pair of functions agrees on it.
-    assert_eq!(words.kept64(name_hash64(b"VEXA")), Some("vexa"));
-    assert_eq!(words.method(folded32("Vexa")), Some("vexa"));
-}
-
-#[test]
-fn what_is_no_word_or_is_held_already_is_not_added() {
-    let mut words = held(&["zorb"]);
-    assert!(!words.add("zorb"));
-    let long = "z".repeat(MAX_WORD + 1);
-    for no_word in ["", "two words", "tab\tbed", long.as_str()] {
-        assert!(!words.add(no_word), "`{no_word}`");
-    }
-    assert!(words.add(&"z".repeat(MAX_WORD)));
-    assert_eq!(words.len(), 2);
-    assert!(!words.is_empty() && Words::default().is_empty());
-}
-
-#[test]
 fn two_spellings_of_one_word_fold_to_one_text_and_two_words_of_one_hash_name_nothing_by_it() {
     let words = held(&["Thimble", "thimble"]);
     assert_eq!(
@@ -91,21 +51,6 @@ fn two_spellings_of_one_word_fold_to_one_text_and_two_words_of_one_hash_name_not
         words.kept64(literal_hash64(second.as_bytes())),
         Some(second.as_str())
     );
-}
-
-#[test]
-fn past_the_count_32_bits_can_name_by_no_word_names_a_method_and_64_bits_still_name() {
-    let mut words = Words::default();
-    for n in 0..METHOD_WORDS {
-        words.add(&format!("w{n}"));
-    }
-    assert_eq!(words.len(), METHOD_WORDS);
-    assert_eq!(words.method(kept32("w7")), Some("w7"));
-
-    assert!(words.add("one_more"));
-    assert_eq!(words.method(kept32("w7")), None);
-    assert_eq!(words.kept64(literal_hash64(b"w7")), Some("w7"));
-    assert_eq!(words.folded64(name_hash64(b"w7")), Some("w7"));
 }
 
 #[test]

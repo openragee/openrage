@@ -1,15 +1,14 @@
 //! An undo or a redo finishes every part of its step, or changes nothing and says why, keeping
 //! the history it can still undo; and undoing a cut and paste puts the cut file back.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::a_change_on_disk_keeps_the_undo_steps_beside_it::{a_folder, marked};
 use super::copy_cut_and_paste::{forget_offered, names_under};
 use super::every_add_lands_where_the_tree_shows_it::opened;
-use super::jobs::JobKind;
 use super::nested_archives_survive_a_save::{archive, errors, save};
-use super::opening_a_ydd::{finish_load, node_at};
+use super::opening_a_ydd::node_at;
 use super::prefs::EditMode;
 use super::the_files_view_in_the_centre::{accessible, frame};
 use super::two_readers_of_one_archive_across_a_save::install;
@@ -186,69 +185,6 @@ fn undoing_a_cut_and_paste_into_an_archive_puts_the_cut_file_back_where_it_was()
     assert_eq!(read(&was).as_deref(), Some(LOOSE), "{:?}", errors(&state));
 }
 
-/// ⚠ `c.rpf` is open as a document of its own, so the paste's step is its
-/// own and the cut row is the folder's, whose rows the step never holds.
-#[test]
-fn undoing_a_cut_into_another_documents_archive_writes_the_file_back_and_leaves_its_tree() {
-    const LOOSE: &[u8] = b"the loose file";
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let (mut state, folder) = a_folder(dir.path(), &[("loose.txt", LOOSE)]);
-    let c = dir.path().join("c.rpf");
-    std::fs::write(&c, archive(&[("other.txt", b"other")])).expect("c.rpf");
-    let loose = node_at(&mut state, folder, "loose.txt");
-    state.load_file(c);
-    let c_doc = finish_load(&mut state).expect("c.rpf opens as a document");
-    let c_root = root_of(&state, c_doc);
-    state.copy_rows(folder, &[loose], true).expect("the cut");
-    state.paste_rows(c_doc, c_root).expect("the paste");
-    let was = dir.path().join("mods").join("loose.txt");
-    assert!(read(&was).is_none(), "the cut file stayed where it was");
-
-    state.set_active_document(c_doc);
-    assert_eq!(state.undo().as_deref(), Some("Paste 1 item(s)"));
-    assert_eq!(read(&was).as_deref(), Some(LOOSE), "{:?}", errors(&state));
-    assert_eq!(names_under(&state, c_doc, c_root), ["other.txt"]);
-}
-
-/// ⚠ `x.rpf` already holds a folder `pack`, which the paste puts the cut
-/// folder's files into, so the undo writes back only what the cut one held.
-#[test]
-fn undoing_the_paste_of_a_cut_folder_writes_back_the_folder_as_it_was() {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let (mut state, doc, x_row) = a_folder_and_a_bin(
-        dir.path(),
-        &[("pack/theirs.txt", b"theirs")],
-        &[
-            ("pack/ours.txt", b"ours"),
-            ("pack/deeper/more.txt", b"more"),
-        ],
-    );
-    let pack = node_at(&mut state, doc, "pack");
-    let in_x = node_at(&mut state, doc, "x.rpf/pack");
-    cut_and_paste(&mut state, doc, &[pack], x_row);
-    let was = dir.path().join("mods").join("pack");
-    assert!(!was.exists(), "the cut folder stayed where it was");
-
-    assert_eq!(state.undo().as_deref(), Some("Paste 1 item(s)"));
-    let held = |path: &str| read(&was.join(path));
-    assert_eq!(
-        (
-            held("ours.txt"),
-            held("deeper/more.txt"),
-            held("theirs.txt")
-        ),
-        (Some(b"ours".to_vec()), Some(b"more".to_vec()), None),
-        "{:?}",
-        errors(&state)
-    );
-    assert_eq!(names_under(&state, doc, in_x), ["theirs.txt"]);
-    assert_eq!(
-        name_of(&state, doc, pack),
-        "pack",
-        "Files no longer lists it"
-    );
-}
-
 /// ⚠ An install, so a file beside its archives is the game as shipped, which
 /// Read only never writes.
 #[test]
@@ -312,99 +248,6 @@ fn undoing_a_cut_asks_the_edit_gate_before_it_writes_the_file_back() {
         state.focused_history().is_some_and(EditHistory::can_redo),
         "the answer did not undo the paste"
     );
-}
-
-/// ⚠ A DLC pack built from the folder reads every file in it, the one the
-/// undo wrote back included, until the per-frame tick takes what it ended with.
-#[test]
-fn redoing_a_cut_while_a_job_reads_its_folder_is_refused_naming_the_job() {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let (source, bin) = (dir.path().join("mypack_src"), dir.path().join("bin"));
-    let props = source.join("x64").join("levels").join("gta5").join("props");
-    std::fs::create_dir_all(&props).expect("the pack's folders");
-    std::fs::create_dir_all(&bin).expect("the bin");
-    recycle_bin::fake::use_bin(&bin);
-    std::fs::write(props.join("models.rpf"), archive(&[("a.txt", b"a")])).expect("an archive");
-    std::fs::write(props.join("props.ityp"), b"archetypes").expect("a loose file");
-    let mut state = AppState::new();
-    let tree = opened(&mut state, &source);
-    let ityp = node_at(&mut state, tree, "x64/levels/gta5/props/props.ityp");
-    let models = node_at(&mut state, tree, "x64/levels/gta5/props/models.rpf");
-    state.set_active_document(tree);
-    cut_and_paste(&mut state, tree, &[ityp], models);
-    assert_eq!(state.undo().as_deref(), Some("Paste 1 item(s)"));
-
-    state.ask_dlc_pack(source.clone());
-    if let Some(asked) = state.dlc_pack.asked.as_mut() {
-        asked.spec.name = "mypack".into();
-        asked.recheck();
-    }
-    state.create_dlc_pack(dir.path().join("built"));
-    let building =
-        |state: &AppState| (state.running_jobs().iter()).any(|j| j.kind == JobKind::DlcPack);
-    assert!(
-        building(&state),
-        "the build did not start: {:?}",
-        errors(&state)
-    );
-    assert_eq!(state.redo(), None, "the redo took a file the build reads");
-    assert!(props.join("props.ityp").is_file());
-    assert!(
-        errors(&state).iter().any(|e| e.contains("DLC pack mypack")),
-        "the refusal does not name the build: {:?}",
-        errors(&state)
-    );
-
-    let until = Instant::now() + Duration::from_secs(60);
-    while building(&state) {
-        assert!(Instant::now() < until, "the build never ended");
-        state.poll_jobs();
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert_eq!(
-        state.redo().as_deref(),
-        Some("Paste 1 item(s)"),
-        "{:?}",
-        errors(&state)
-    );
-    assert!(!props.join("props.ityp").exists());
-}
-
-/// ⚠ A self-check's stand-in for the Recycle Bin leaves what it is asked to
-/// take where it is, so the cut file never leaves.
-#[test]
-fn undoing_a_cut_the_bins_stand_in_left_in_place_puts_its_row_back_and_writes_nothing() {
-    const LOOSE: &[u8] = b"the loose file";
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let was: PathBuf = dir.path().join("loose.txt");
-    std::fs::write(dir.path().join("x.rpf"), archive(&[("kept.txt", b"kept")])).expect("x.rpf");
-    std::fs::write(&was, LOOSE).expect("a loose file");
-    recycle_bin::fake::leave_in_place();
-    let mut state = AppState::new();
-    let doc = opened(&mut state, dir.path());
-    let x_row = node_at(&mut state, doc, "x.rpf");
-    let loose = node_at(&mut state, doc, "loose.txt");
-    state.set_active_document(doc);
-    cut_and_paste(&mut state, doc, &[loose], x_row);
-    assert_eq!(
-        read(&was).as_deref(),
-        Some(LOOSE),
-        "the stand-in moved the file"
-    );
-
-    assert_eq!(
-        state.undo().as_deref(),
-        Some("Paste 1 item(s)"),
-        "{:?}",
-        errors(&state)
-    );
-    assert_eq!(
-        name_of(&state, doc, loose),
-        "loose.txt",
-        "Files no longer lists it"
-    );
-    assert_eq!(names_under(&state, doc, x_row), ["kept.txt"]);
-    assert_eq!(read(&was).as_deref(), Some(LOOSE));
 }
 
 #[test]

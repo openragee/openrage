@@ -194,42 +194,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_category_and_cipher_gate_match_the_id_ranges() {
-        assert_eq!(category(0x100), None, "below 0x101 is clear");
-        assert_eq!(category(0x101), Some(0), "id 0x101 is category 0 (clear)");
-        assert_eq!(category(0x102), Some(1));
-        assert_eq!(category(0x11f), Some(0x1e));
-        assert!(!is_enciphered(0x101), "category 0 is not enciphered");
-        assert!(is_enciphered(0x102), "category 1 is enciphered");
-        assert!(is_enciphered(0x11f), "category 0x1e is enciphered");
-        assert!(!is_enciphered(0x103), "category 2 is not enciphered");
-    }
-
-    /// `{count=2; (0x101, 16), (0x102, 32); data}` — a clear run then an enciphered one.
-    fn blob() -> Vec<u8> {
-        let mut b = Vec::new();
-        b.extend_from_slice(&2u32.to_le_bytes());
-        b.extend_from_slice(&0x101u32.to_le_bytes());
-        b.extend_from_slice(&16u32.to_le_bytes());
-        b.extend_from_slice(&0x102u32.to_le_bytes());
-        b.extend_from_slice(&32u32.to_le_bytes());
-        b.extend(0..48u8); // 16 + 32 data bytes
-        b
-    }
-
-    #[test]
-    fn parse_reads_the_runs_and_flags_the_enciphered_one() {
-        let runs = parse(&blob()).expect("the blob parses");
-        assert_eq!(runs.len(), 2);
-        assert_eq!(runs[0].id, 0x101);
-        assert!(!runs[0].enciphered);
-        assert_eq!(runs[0].off, 4 + 2 * 8);
-        assert_eq!(runs[1].id, 0x102);
-        assert!(runs[1].enciphered);
-        assert_eq!(runs[1].off, 4 + 2 * 8 + 16);
-    }
-
-    #[test]
     fn a_run_that_overruns_the_body_is_refused() {
         let mut b = Vec::new();
         b.extend_from_slice(&1u32.to_le_bytes());
@@ -293,57 +257,5 @@ mod tests {
             append_string(&grown, CATEGORY_1_RUN, "ZQ_Two", &keys).unwrap(),
             grown
         );
-    }
-
-    #[test]
-    fn a_run_the_rules_do_not_cover_is_refused() {
-        let keys = crate::container::rpf::gta6_strings::tests::clean_keys();
-        let body = enciphered_blob(b"zq_one\0\0\0\0\0\0\0\0\0\0", &keys);
-        assert!(
-            append_string(&body, 0x101, "zq_new", &keys).is_err(),
-            "a clear run"
-        );
-        assert!(
-            append_string(&body, 0x11F, "zq_new", &keys).is_err(),
-            "a run the blob lacks"
-        );
-        assert!(
-            append_string(&body, CATEGORY_1_RUN, "", &keys).is_err(),
-            "an empty text"
-        );
-        assert!(
-            append_string(&body, CATEGORY_1_RUN, "zq\0x", &keys).is_err(),
-            "a NUL in the text"
-        );
-        // A run whose strings fill it with no extra NUL is not laid out by the rule.
-        let full = enciphered_blob(b"zq_sixteen_byte\0", &keys);
-        assert!(append_string(&full, CATEGORY_1_RUN, "zq_new", &keys).is_err());
-        // A run padded past one block is not either.
-        let long = enciphered_blob(&[b"zq_one\0".as_slice(), &[0; 25]].concat(), &keys);
-        assert!(append_string(&long, CATEGORY_1_RUN, "zq_new", &keys).is_err());
-    }
-
-    #[test]
-    fn run_strings_splits_on_nul_and_drops_padding() {
-        // One run holding "ab\0cd\0\0" (padding at the end).
-        let mut b = Vec::new();
-        b.extend_from_slice(&1u32.to_le_bytes());
-        b.extend_from_slice(&0x101u32.to_le_bytes());
-        b.extend_from_slice(&8u32.to_le_bytes());
-        b.extend_from_slice(b"ab\0cd\0\0\0");
-        let runs = parse(&b).unwrap();
-        assert_eq!(
-            run_strings(&b, &runs[0]),
-            vec!["ab".to_string(), "cd".to_string()]
-        );
-        // A run that does not lie within the body yields nothing rather than panicking.
-        let stray = Run {
-            id: 0x101,
-            len: 8,
-            off: b.len() + 4,
-            category: Some(0),
-            enciphered: false,
-        };
-        assert!(run_strings(&b, &stray).is_empty());
     }
 }

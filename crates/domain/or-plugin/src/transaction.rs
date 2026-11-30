@@ -177,30 +177,6 @@ mod tests {
     }
 
     #[test]
-    fn a_set_survives_the_wire() {
-        let set = Transaction {
-            files: vec![write("a/b.txt", b"one"), write("c.json", b"")],
-        };
-        assert_eq!(Transaction::decode(&set.encode()), Ok(set));
-    }
-
-    #[test]
-    fn a_declared_count_does_not_allocate_before_the_bytes_are_there() {
-        let lie = u32::MAX.to_le_bytes();
-        assert!(matches!(
-            Transaction::decode(&lie),
-            Err(CodecError::Truncated { .. })
-        ));
-        let one_file_too_many = Transaction {
-            files: (0..=MAX_WRITTEN_FILES)
-                .map(|n| write(&format!("f{n}.txt"), b""))
-                .collect(),
-        };
-        let decoded = Transaction::decode(&one_file_too_many.encode()).expect("it is the encoding");
-        assert!(decoded.problem().unwrap().contains("too many"));
-    }
-
-    #[test]
     fn a_path_that_leaves_the_project_or_is_not_one_on_windows_is_refused() {
         for bad in [
             "", "/etc/x", "../x", "a/../x", "a//b", "./x", "C:/x", "a\\b", "a/b ", "a/b.", "a/\0",

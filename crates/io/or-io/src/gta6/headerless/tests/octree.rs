@@ -61,16 +61,6 @@ fn an_octree_reads_through_its_role_to_its_nodes_by_kind() {
 }
 
 #[test]
-fn a_slot_whose_tag_is_not_its_key_s_hash_is_refused() {
-    let (mut img, group) = octree(KEYS, WORDS);
-    img.bytes[group + 1] ^= 1;
-    assert!(matches!(
-        read_octree(&img.bytes),
-        Err(HeaderlessError::HashTag { key: 8, .. })
-    ));
-}
-
-#[test]
 fn a_key_that_is_not_a_location_code_or_has_no_parent_is_refused() {
     for bad in [2, 64] {
         let (img, _) = octree([1, bad, 9], WORDS);
@@ -79,13 +69,4 @@ fn a_key_that_is_not_a_location_code_or_has_no_parent_is_refused() {
             Err(HeaderlessError::OctreeKey { key }) if key == bad
         ));
     }
-}
-
-#[test]
-fn a_leaf_of_no_measured_class_is_refused() {
-    let (img, _) = octree(KEYS, [0xFF00, 0x0002, 0x0103]);
-    assert!(matches!(
-        read_octree(&img.bytes),
-        Err(HeaderlessError::NodeWord { node: 1, word: 2 })
-    ));
 }

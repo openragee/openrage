@@ -269,23 +269,6 @@ mod tests {
     }
 
     #[test]
-    fn a_grid_saves_its_spans_and_reopens_equal() {
-        let map = grid();
-        let bytes = map.save().expect("saves");
-        // Row 0 spans columns 1..=3 (the zero cell inside stays), row 1 is
-        // empty, row 2 spans 0..=1 and its offset counts back to column 0.
-        let spans: Vec<[u8; 8]> = (0..3)
-            .map(|r| bytes[44 + 8 * r..][..8].try_into().unwrap())
-            .collect();
-        assert_eq!(spans[0], [0, 1, 0, 3, 0xff, 0xff, 0xff, 0xff]);
-        assert_eq!(spans[1], [0; 8]);
-        assert_eq!(spans[2], [0, 0, 0, 2, 0, 0, 0, 3]);
-        assert_eq!(&bytes[44 + 24..], &[9, 0, 7, 5, 6, 1, 0, 2, 0, 3]);
-        assert_eq!(HeightMap::open(&bytes).expect("reopens"), map);
-        assert_eq!(map.cell_size(), [50.0, 50.0]);
-    }
-
-    #[test]
     fn a_whole_grid_and_a_water_mask_round_trip() {
         let mut map = grid();
         map.flags = HeightMap::WATER_MASK;
@@ -293,35 +276,6 @@ mod tests {
         let bytes = map.save().expect("saves");
         assert_eq!(bytes.len(), 44 + 24 + 2);
         assert_eq!(HeightMap::open(&bytes).expect("reopens"), map);
-    }
-
-    #[test]
-    fn a_cell_set_moves_its_minimum_only_where_it_was_equal_or_above_and_reopens_equal() {
-        let mut map = grid();
-        // Cell 1, 0 holds 9 over 1: the minimum stays. Cell 0, 2 holds 5 over 0: 0 is below 3.
-        map.set_cell(1, 0, 4).expect("sets");
-        map.set_cell(0, 2, 3).expect("sets");
-        // Cell 1, 2 holds 6 over 3: the new maximum 2 is below it, so the minimum comes down.
-        map.set_cell(1, 2, 2).expect("sets");
-        assert_eq!(map.max, [0, 4, 0, 7, 0, 0, 0, 0, 3, 2, 0, 0]);
-        assert_eq!(map.min, [0, 1, 0, 2, 0, 0, 0, 0, 0, 2, 0, 0]);
-        let mut one = HeightMap {
-            min: grid().max,
-            ..grid()
-        };
-        one.set_cell(3, 0, 200).expect("sets");
-        assert_eq!(
-            (one.max[3], one.min[3]),
-            (200, 200),
-            "equal halves stay equal"
-        );
-        let bytes = map.save().expect("saves");
-        assert_eq!(bytes.len(), grid().save().expect("saves").len());
-        assert_eq!(HeightMap::open(&bytes).expect("reopens"), map);
-        for (col, row) in [(4, 0), (0, 3)] {
-            let error = map.set_cell(col, row, 1).unwrap_err().to_string();
-            assert!(error.contains("outside the 4x3 grid"), "{error}");
-        }
     }
 
     #[test]

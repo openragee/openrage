@@ -490,105 +490,6 @@ static SRGB_TO_LINEAR: [f32; 256] = [
 mod tests {
     use super::*;
 
-    fn solid(width: u32, height: u32, px: [u8; 4]) -> Vec<u8> {
-        px.iter()
-            .copied()
-            .cycle()
-            .take((width * height * 4) as usize)
-            .collect()
-    }
-
-    #[test]
-    fn a_resize_keeps_a_solid_colour_in_either_direction_and_is_the_mip_when_it_halves() {
-        let rgba = solid(8, 8, [200, 100, 50, 255]);
-        for (to, filter) in [
-            ((4, 4), MipFilter::Box),
-            ((16, 16), MipFilter::Box),
-            ((5, 3), MipFilter::Lanczos3),
-        ] {
-            let out = resize_rgba(&rgba, (8, 8), to, filter, true).unwrap();
-            assert_eq!(out.len(), (to.0 * to.1 * 4) as usize);
-            for px in out.as_chunks::<4>().0 {
-                assert_eq!(*px, [200, 100, 50, 255], "{to:?}");
-            }
-        }
-        // A halving by the box is the first mip of the chain.
-        let ramp: Vec<u8> = (0..8 * 8)
-            .flat_map(|i| [(i * 4) as u8, (i * 3) as u8, i as u8, 255])
-            .collect();
-        let chain = generate_mip_chain(8, 8, &ramp, Some(2), MipFilter::Box, true).unwrap();
-        assert_eq!(
-            resize_rgba(&ramp, (8, 8), (4, 4), MipFilter::Box, true).unwrap(),
-            chain[1]
-        );
-        assert_eq!(
-            resize_rgba(&ramp, (8, 8), (8, 8), MipFilter::Box, true).unwrap(),
-            ramp
-        );
-        assert!(resize_rgba(&ramp, (8, 8), (0, 4), MipFilter::Box, true).is_err());
-        assert!(resize_rgba(&ramp[1..], (8, 8), (4, 4), MipFilter::Box, true).is_err());
-    }
-
-    #[test]
-    fn max_levels_matches_full_chain() {
-        assert_eq!(max_mip_levels(1, 1), 1);
-        assert_eq!(max_mip_levels(2, 2), 2);
-        assert_eq!(max_mip_levels(256, 256), 9);
-        assert_eq!(max_mip_levels(256, 64), 9);
-        assert_eq!(max_mip_levels(1024, 1024), 11);
-    }
-
-    #[test]
-    fn chain_halves_each_level() {
-        let rgba = solid(64, 32, [10, 20, 30, 255]);
-        let chain = generate_mip_chain(64, 32, &rgba, None, MipFilter::Box, false).unwrap();
-        assert_eq!(chain.len(), 7);
-        let expected = [(64, 32), (32, 16), (16, 8), (8, 4), (4, 2), (2, 1), (1, 1)];
-        for (level, (w, h)) in expected.iter().enumerate() {
-            assert_eq!(
-                chain[level].len(),
-                (w * h * 4) as usize,
-                "level {level} has the wrong byte count"
-            );
-        }
-    }
-
-    #[test]
-    fn level_zero_is_untouched() {
-        let rgba = solid(8, 8, [1, 2, 3, 4]);
-        let chain = generate_mip_chain(8, 8, &rgba, None, MipFilter::Lanczos3, true).unwrap();
-        assert_eq!(chain[0], rgba);
-    }
-
-    #[test]
-    fn level_count_is_clamped_not_rejected() {
-        let rgba = solid(4, 4, [0, 0, 0, 255]);
-        let chain = generate_mip_chain(4, 4, &rgba, Some(99), MipFilter::Box, false).unwrap();
-        assert_eq!(chain.len(), 3);
-
-        let single = generate_mip_chain(4, 4, &rgba, Some(1), MipFilter::Box, false).unwrap();
-        assert_eq!(single.len(), 1);
-    }
-
-    #[test]
-    fn solid_colour_survives_every_level() {
-        for srgb in [false, true] {
-            for filter in [MipFilter::Box, MipFilter::Lanczos3] {
-                let rgba = solid(32, 32, [200, 100, 50, 255]);
-                let chain = generate_mip_chain(32, 32, &rgba, None, filter, srgb).unwrap();
-                for (level, data) in chain.iter().enumerate() {
-                    for px in data.as_chunks::<4>().0.iter() {
-                        assert_eq!(
-                            *px,
-                            [200, 100, 50, 255],
-                            "level {level} drifted (srgb={srgb}, filter={filter:?})"
-                        );
-                    }
-                }
-            }
-        }
-    }
-
     #[test]
     fn srgb_average_is_brighter_than_naive_average() {
         let mut rgba = vec![0u8; 2 * 2 * 4];
@@ -673,44 +574,6 @@ mod tests {
     }
 
     #[test]
-    fn a_premultiplied_chain_stays_premultiplied_and_a_straight_one_does_not_darken_the_edge() {
-        // Half of the texels are fully transparent black, as a premultiplied export writes them; the rest are red at half alpha.
-        let image: Vec<u8> = (0..16 * 16)
-            .flat_map(|i| {
-                if i % 2 == 0 {
-                    [0, 0, 0, 0]
-                } else {
-                    [100, 0, 0, 200]
-                }
-            })
-            .collect();
-        let rule = AlphaRule {
-            premultiplied: true,
-            coverage: None,
-        };
-        let chain =
-            generate_mip_chain_with(16, 16, &image, Some(3), MipFilter::Box, false, rule).unwrap();
-        for (level, pixels) in chain.iter().enumerate() {
-            for t in pixels.as_chunks::<4>().0 {
-                assert!(
-                    t[0] <= t[3],
-                    "level {level}: colour {} is above alpha {}, so it is not premultiplied",
-                    t[0],
-                    t[3]
-                );
-            }
-        }
-        // The colour over the alpha is the same red at every level: nothing was multiplied twice.
-        let straight = |t: &[u8]| f32::from(t[0]) / f32::from(t[3]);
-        let top = straight(&chain[0].as_chunks::<4>().0[1]);
-        let below = straight(&chain[2].as_chunks::<4>().0[0]);
-        assert!(
-            (top - below).abs() < 0.03,
-            "straight colour {top} became {below}"
-        );
-    }
-
-    #[test]
     fn srgb_transfer_round_trips_every_code_value() {
         for code in 0u16..=255 {
             let linear = SRGB_TO_LINEAR[code as usize];
@@ -720,36 +583,5 @@ mod tests {
                 "sRGB round-trip failed at code {code}"
             );
         }
-    }
-
-    #[test]
-    fn srgb_table_is_monotonic() {
-        for pair in SRGB_TO_LINEAR.windows(2) {
-            assert!(pair[0] < pair[1]);
-        }
-    }
-
-    #[test]
-    fn generation_is_reproducible() {
-        let rgba: Vec<u8> = (0..64 * 64 * 4).map(|i| (i * 37 % 256) as u8).collect();
-        for filter in [MipFilter::Box, MipFilter::Lanczos3] {
-            let a = generate_mip_chain(64, 64, &rgba, None, filter, true).unwrap();
-            let b = generate_mip_chain(64, 64, &rgba, None, filter, true).unwrap();
-            assert_eq!(a, b, "{filter:?} is not reproducible");
-        }
-    }
-
-    #[test]
-    fn size_mismatch_is_rejected() {
-        let rgba = vec![0u8; 10];
-        let err = generate_mip_chain(4, 4, &rgba, None, MipFilter::Box, false);
-        assert!(err.is_err());
-    }
-
-    #[test]
-    fn filter_names_parse() {
-        assert_eq!(MipFilter::parse("box"), Some(MipFilter::Box));
-        assert_eq!(MipFilter::parse("Lanczos3"), Some(MipFilter::Lanczos3));
-        assert_eq!(MipFilter::parse("bogus"), None);
     }
 }

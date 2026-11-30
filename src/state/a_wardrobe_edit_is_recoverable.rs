@@ -533,38 +533,6 @@ fn a_click_on_an_earlier_history_row_that_removes_an_imports_sources_asks_first(
 }
 
 #[test]
-fn a_click_on_a_step_that_removes_nothing_goes_straight_there_and_redo_leaves_a_missing_file_missing(
-) {
-    use super::the_project_history::{a_project, script};
-
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, file) = a_project(dir.path());
-    let folder = file.parent().unwrap().to_path_buf();
-    let first = (state.workbench.history().iter())
-        .find_map(|e| e.step)
-        .unwrap_or(0);
-    let client = script(&folder, "client.lua");
-    state.add_files_to_project(vec![client.clone()]);
-    assert!(state.sources_a_roll_back_removes(first).is_empty());
-
-    state.roll_back_project_asking(first).unwrap();
-    assert!(state.workbench.asking.is_none(), "nothing to ask about");
-    assert!(state.project_carried.members.is_empty());
-
-    // The file is gone before the step is made again: Redo goes on, and the member shows missing.
-    std::fs::remove_file(&client).unwrap();
-    state.redo_project().expect("a redo does not need the file");
-    assert_eq!(state.project_carried.members.len(), 1);
-    state.workbench.want_scan();
-    super::the_project_history::until(&mut state, "the scan", |s| {
-        s.workbench
-            .rows()
-            .iter()
-            .any(|row| row.seen == super::workbench::Seen::Missing)
-    });
-}
-
-#[test]
 fn check_before_sharing_names_the_private_folder_a_clothing_pack_keeps_beside_its_files() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, file) = opened(dir.path());

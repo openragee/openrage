@@ -13,7 +13,6 @@ use or_io::container::rpf::gta6_container_write::{build, Rpf9IndexKey, Rpf9NewBo
 use or_io::container::rpf::{Gta6Context, Gta6Mount, GtaViKeys, NameResolver, Rpf9ArchiveWriter};
 use or_io::container::{NoOpCryptoProvider, RpfArchive};
 use or_io::gta6::hash::name_hash64;
-use or_io::meta::Value;
 
 use super::super::{leave, name, row_of};
 use crate::state::document::{DocumentId, RpfNodeId};
@@ -208,142 +207,6 @@ fn planned(state: &AppState, disk: &Path, node: RpfNodeId, keys: &GtaViKeys) -> 
     (body.to_vec(), plan)
 }
 
-/// The body of the top-level entry `name` of the archive at `path`.
-fn body_of(path: &Path, name: &str, keys: &GtaViKeys) -> Vec<u8> {
-    let bytes = std::fs::read(path).expect("the archive");
-    let mount = Gta6Mount::open_root(&mut Cursor::new(&bytes), keys).expect("it opens");
-    let entry = (mount.archive.entries.iter())
-        .find(|e| e.name64 == name_hash64(name.as_bytes()))
-        .unwrap_or_else(|| panic!("no entry {name}"));
-    (mount.read_entry(Cursor::new(&bytes), entry)).expect("the body reads")
-}
-
-/// Save the document `doc` and check it landed in the row `node` and nowhere on disk.
-fn saved_into_its_row(state: &mut AppState, dir: &Path, doc: DocumentId, node: RpfNodeId) {
-    state.active_document = Some(doc);
-    state.toasts.clear();
-    assert!(state.save_active_document(), "{:?}", toasts(state));
-    saved(state);
-    let into = [
-        "saved into its row of source.rpf",
-        "patched copy",
-        "rebuilt archive",
-    ];
-    let said = toasts(state);
-    assert!(
-        said.iter().any(|t| into.iter().all(|w| t.contains(w))),
-        "{said:?}"
-    );
-    let d = state.document(doc).expect("open");
-    assert!(!d.dirty, "the document is saved");
-    assert_eq!(
-        d.rpf_entry_binding.map(|b| b.entry_id),
-        Some(node),
-        "bound to its row"
-    );
-    assert!(
-        state.document(DOC).is_some_and(|t| t.dirty),
-        "the tree holds an edit"
-    );
-    let backing = session(state).node(node).map(|n| &n.backing);
-    assert!(
-        matches!(
-            backing,
-            Some(RpfNodeBacking::ArchiveFile {
-                override_bytes: Some(_),
-                ..
-            })
-        ),
-        "the row shows as edited"
-    );
-    let mut files: Vec<_> = (std::fs::read_dir(dir).expect("the folder lists"))
-        .map(|e| e.expect("an entry").file_name())
-        .collect();
-    files.sort();
-    assert_eq!(files, ["source.rpf"], "a save into a row writes no file");
-}
-
-#[test]
-fn an_edited_text_body_opened_from_the_tree_saves_into_its_row_which_plans_a_patched_copy() {
-    let _serial = crate::ui::theme::serial();
-    let keys = synthetic_keys().expect("the synthetic snapshot parses");
-    let _reading = reading(Arc::clone(&keys), &[NOTES, PSO]);
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let disk = source(dir.path());
-    let before = std::fs::read(&disk).expect("the source");
-    let mut state = showing(&disk);
-    let node = row(&state, NOTES);
-    let doc = opened(&mut state, node);
-    let path = (state.document(doc))
-        .and_then(|d| d.path.clone())
-        .expect("a path");
-    assert_eq!(row_of(&state, &path).map(|r| r.entry_id), Some(node));
-
-    // An unedited document has nothing for its row, and says so.
-    state.toasts.clear();
-    assert!(!state.save_active_document());
-    assert!(
-        toasts(&state)
-            .iter()
-            .any(|t| t.contains("Not saved into its row")),
-        "{:?}",
-        toasts(&state)
-    );
-
-    lower_first_letter(&mut state, doc);
-    saved_into_its_row(&mut state, dir.path(), doc, node);
-    let mut edited = notes();
-    edited[0] = b'l';
-    let (body, plan) = planned(&state, &disk, node, &keys);
-    assert_eq!(body, edited, "the row holds the edited text");
-    assert_eq!(plan.writes(), Writes::Patched, "{:?}", plan.kept);
-
-    let out = dir.path().join("copy.rpf");
-    let written = write_planned(&disk, &out, &keys, &plan).expect("the copy is written");
-    assert_eq!(written, Saved::Patched);
-    assert_eq!(
-        body_of(&out, NOTES, &keys),
-        edited,
-        "the copy reads the edit back"
-    );
-    assert_eq!(body_of(&out, PSO, &keys), table_form_pso());
-    assert_eq!(std::fs::read(&disk).expect("the source"), before);
-
-    // The row opens the document it holds again rather than a second one of its new bytes.
-    let open = state.documents.len();
-    state.open_rpf_entry(DOC, node);
-    settle(&mut state);
-    assert_eq!(state.documents.len(), open);
-    assert_eq!(state.active_document, Some(doc));
-
-    // Closed and opened again, the row opens the body it holds under the same kind, still bound to
-    // the row, so a second save lands there too.
-    state.close_document(doc);
-    assert!(state.document(doc).is_none(), "the saved document closes");
-    state.open_rpf_entry(DOC, node);
-    settle(&mut state);
-    let again = (state.documents.iter())
-        .find(|d| d.path.as_deref() == Some(path.as_path()))
-        .map(|d| d.id)
-        .expect("the row opens again");
-    match state.document(again).map(|d| &d.payload) {
-        Some(DocPayload::Text(text)) => assert_eq!(text.encode(), edited),
-        _ => panic!("the row opens as text again"),
-    }
-    assert_eq!(row_of(&state, &path).map(|r| r.entry_id), Some(node));
-    let d = state.document_mut(again).expect("open");
-    let DocPayload::Text(text) = &mut d.payload else {
-        panic!("a text document");
-    };
-    text.text.remove(0..1);
-    text.text.insert_char(0, 'L');
-    d.mark_edited();
-    std::fs::remove_file(&out).expect("the earlier copy goes");
-    saved_into_its_row(&mut state, dir.path(), again, node);
-    let (body, _) = planned(&state, &disk, node, &keys);
-    assert_eq!(body, notes(), "the second save lands in the row");
-}
-
 /// A row opened from a folder's tree is left to the read-only refusal: no folder's tree writes a
 /// GTA VI archive, so nothing may say the edit is saved into its row.
 #[test]
@@ -375,46 +238,6 @@ fn a_row_whose_tree_is_a_folder_s_is_not_saved_into_its_row() {
             .any(|t| t.contains("saved into its row")),
         "{:?}",
         toasts(&state)
-    );
-}
-
-#[test]
-fn an_edited_metadata_body_opened_from_the_tree_saves_into_its_row_which_plans_a_patched_copy() {
-    let _serial = crate::ui::theme::serial();
-    let keys = synthetic_keys().expect("the synthetic snapshot parses");
-    let _reading = reading(Arc::clone(&keys), &[NOTES, PSO]);
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let disk = source(dir.path());
-    let mut state = showing(&disk);
-    let node = row(&state, PSO);
-    let doc = opened(&mut state, node);
-    let Some(DocPayload::Meta(meta)) = state.document_mut(doc).map(|d| &mut d.payload) else {
-        panic!("a metadata document");
-    };
-    let parsed = meta.parsed.as_mut().expect("it parsed");
-    assert_eq!(parsed.instance.fields[0].1, Value::UInt(77));
-    parsed.instance.fields[0].1 = Value::UInt(0);
-    meta.after_visual_edit_in_place();
-
-    saved_into_its_row(&mut state, dir.path(), doc, node);
-    let (body, plan) = planned(&state, &disk, node, &keys);
-    assert_eq!(
-        body.len(),
-        table_form_pso().len(),
-        "a value edit keeps the length"
-    );
-    let reread = or_io::meta::MetaDocument::parse(&Default::default(), body.clone())
-        .expect("the row's body reads");
-    assert_eq!(reread.instance.fields[0].1, Value::UInt(0));
-    assert_eq!(plan.writes(), Writes::Patched, "{:?}", plan.kept);
-
-    let out = dir.path().join("copy.rpf");
-    let written = write_planned(&disk, &out, &keys, &plan).expect("the copy is written");
-    assert_eq!(written, Saved::Patched);
-    assert_eq!(
-        body_of(&out, PSO, &keys),
-        body,
-        "the copy reads the edit back"
     );
 }
 

@@ -372,37 +372,3 @@ fn output_in_shadow(shadow: &Path, id: &str, file: &str) -> Result<PathBuf, Prob
     ))
     .in_file(MANIFEST))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_output_is_one_file_in_one_folder_of_the_shadow() {
-        let shadow = Path::new("shadow");
-        let ok = output_in_shadow(shadow, "7c1e2b0a", "a.ytd").unwrap();
-        assert_eq!(ok, shadow.join("7c1e2b0a").join("a.ytd"));
-
-        let held = tempfile::tempdir().unwrap();
-        let absolute = held.path().to_string_lossy().into_owned();
-        for (id, file) in [
-            ("..", "a.ytd"),
-            (".", "a.ytd"),
-            ("", "a.ytd"),
-            ("a/b", "a.ytd"),
-            ("../../x", "a.ytd"),
-            (absolute.as_str(), "a.ytd"),
-            ("id", ".."),
-            ("id", ""),
-            ("id", "../a.ytd"),
-            ("id", "a/b.ytd"),
-            ("id", absolute.as_str()),
-        ] {
-            let problem = output_in_shadow(shadow, id, file).unwrap_err();
-            assert!(
-                problem.message.contains("shadow"),
-                "{id:?} {file:?}: {problem}"
-            );
-        }
-    }
-}

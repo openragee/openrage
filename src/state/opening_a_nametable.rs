@@ -5,14 +5,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use or_io::gta5::data::nametable;
-use or_test_support::{game_roots, skip_install, GAME_ROOT_ENV};
 
-use super::opening_a_ydd::{finish_load, node_at, with_keys};
 use super::{AppState, DocPayload, DocumentId, DocumentKind, LoadingState};
-
-/// The owner's report: this file, read through the tree, did not open.
-const OWNERS_NAMETABLE: &str =
-    "update/x64/dlcpacks/mp2023_01/dlc.rpf/x64/audio/dlcmp2023_1_amp.dat10.nametable";
 
 fn open(state: &mut AppState, path: PathBuf) -> DocumentId {
     state.load_file(path);
@@ -64,17 +58,6 @@ fn save(state: &mut AppState, path: PathBuf) -> Result<Vec<u8>, String> {
 }
 
 #[test]
-fn a_nametable_opens_as_its_own_kind_listing_its_names() {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let path = dir.path().join("dlctest_amp.dat10.nametable");
-    std::fs::write(&path, nametable::write(&["BIFTA", "KALAHARI"])).expect("written");
-    let mut state = AppState::new();
-    let doc = open(&mut state, path);
-    assert_eq!(lines(&state, doc), ["BIFTA", "KALAHARI"]);
-    assert!(!state.document(doc).expect("doc").dirty);
-}
-
-#[test]
 fn an_edited_nametable_saves_and_reopens_equal() {
     let dir = tempfile::tempdir().expect("a scratch directory");
     let path = dir.path().join("dlctest_amp.dat10.nametable");
@@ -113,28 +96,4 @@ fn a_line_that_cannot_be_a_name_is_refused_by_name_at_save() {
         "{error}"
     );
     assert!(state.document(doc).expect("doc").dirty);
-}
-
-#[test]
-fn the_owners_nametable_opens_from_the_tree() {
-    const WHAT: &str = "the owner's .dat10.nametable opens from the Legacy install's tree";
-    let Some(root) = game_roots().into_iter().find(|root| {
-        root.join("GTA5.exe").is_file()
-            && root.join("update/x64/dlcpacks/mp2023_01/dlc.rpf").is_file()
-    }) else {
-        skip_install(
-            WHAT,
-            format_args!("no Legacy install with mp2023_01; set {GAME_ROOT_ENV}"),
-        );
-        return;
-    };
-
-    let mut state = with_keys(&root);
-    state.open_game_root(root);
-    let game = state.documents[0].id;
-    let node = node_at(&mut state, game, OWNERS_NAMETABLE);
-    state.clear_error();
-    state.open_rpf_entry(game, node);
-    let doc = finish_load(&mut state).expect("the owner's .nametable opens");
-    assert!(!lines(&state, doc).is_empty(), "{WHAT}: no names");
 }

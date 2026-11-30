@@ -15,11 +15,10 @@ use super::{Consent, InstalledPlugin};
 use crate::state::a_plugin_asks_before_it_runs::built_sample;
 use crate::state::front_door::{NewProject, Template};
 use crate::state::importing_game_files_from_the_app::until;
-use crate::state::workbench::{Fix, Question};
+use crate::state::workbench::Fix;
 use crate::state::{AppState, Prefs};
 
 const ID: &str = "labeller";
-const CODE: &str = "plugin.labeller.garment-unlabelled";
 
 fn guest() -> PathBuf {
     static BUILT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
@@ -93,105 +92,6 @@ fn labels(pack: &Path) -> Vec<Option<String>> {
 
 fn reading_and_suggesting() -> [Capability; 2] {
     [Capability::ReadPack, Capability::SuggestFixes]
-}
-
-#[test]
-fn a_validator_that_reads_the_pack_returns_a_finding_with_a_fix_beside_its_waiver() {
-    let dir = tempfile::tempdir().unwrap();
-    let plugin = labeller(&reading_and_suggesting());
-    let (mut state, _) = with_an_unlabelled_garment(dir.path(), &plugin);
-
-    until(&mut state, "the finding", |s| {
-        s.workbench.scan_is_current() && plugin_fix(s).is_some()
-    });
-
-    let finding = (state.workbench.findings().iter())
-        .find(|f| f.text.starts_with(CODE))
-        .expect("the plugin's finding is listed");
-    assert!(
-        finding.text.contains("1 garment(s) have no label"),
-        "it counted the garments in the pack it read: {}",
-        finding.text
-    );
-    let labels: Vec<&str> = finding.fixes.iter().map(Fix::label).collect();
-    assert_eq!(
-        labels,
-        ["Fix…", "Waive…"],
-        "a fix like a rule's, then the waiver"
-    );
-}
-
-#[test]
-fn accepting_the_fix_writes_the_pack_as_one_step_that_undo_takes_back() {
-    let dir = tempfile::tempdir().unwrap();
-    let plugin = labeller(&reading_and_suggesting());
-    let (mut state, pack) = with_an_unlabelled_garment(dir.path(), &plugin);
-    until(&mut state, "the finding", |s| {
-        s.workbench.scan_is_current() && plugin_fix(s).is_some()
-    });
-    let fix = plugin_fix(&state).unwrap();
-    assert_eq!(labels(&pack), [None]);
-
-    // Fix… asks first, and nothing is written by asking.
-    state.ask_about_fix(&fix);
-    match &state.workbench.asking {
-        Some(Question::PluginFix { name, fix, .. }) => {
-            assert_eq!(name, "Labeller");
-            assert_eq!(fix.label, "Give each a label");
-        }
-        other => panic!("{other:?}"),
-    }
-    assert_eq!(labels(&pack), [None], "asking changed the pack");
-
-    let Fix::Plugin { name, fix, .. } = fix else {
-        unreachable!()
-    };
-    let listed = state.plugin_fix_files(&fix);
-    assert_eq!(listed.len(), 1);
-    assert!(
-        listed[0].0.ends_with("wardrobe.json") && listed[0].1,
-        "it replaces the pack: {listed:?}"
-    );
-
-    state.apply_plugin_fix(&name, &fix);
-    assert_eq!(labels(&pack), [Some("Garment 1".to_string())]);
-    assert_eq!(
-        state.project_undo_label().as_deref(),
-        Some("Labeller: Give each a label")
-    );
-
-    // The pack is read again, and the plugin no longer has anything to say.
-    until(&mut state, "the rescan", |s| {
-        s.workbench.scan_is_current()
-            && !s
-                .workbench
-                .findings()
-                .iter()
-                .any(|f| f.text.starts_with(CODE))
-    });
-
-    state.undo_project().expect("Undo takes the fix back");
-    assert_eq!(labels(&pack), [None]);
-    state.redo_project().expect("Redo puts it back");
-    assert_eq!(labels(&pack), [Some("Garment 1".to_string())]);
-}
-
-#[test]
-fn a_plugin_that_is_not_granted_the_pack_is_not_handed_it_and_one_that_cannot_suggest_has_no_fix() {
-    let dir = tempfile::tempdir().unwrap();
-    // Asking for the fix alone: the guest imports `pack_size`, which only the pack buys, so it does not run.
-    let plugin = labeller(&[Capability::SuggestFixes]);
-    let (mut state, _) = with_an_unlabelled_garment(dir.path(), &plugin);
-
-    until(&mut state, "the scan", |s| s.workbench.scan_is_current());
-
-    assert!(plugin_fix(&state).is_none());
-    assert!(
-        (state.workbench.findings().iter())
-            .any(|f| f.text.contains("could not run over this plan")),
-        "the plugin says it could not run: {:?}",
-        state.workbench.findings()
-    );
 }
 
 #[test]

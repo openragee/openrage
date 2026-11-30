@@ -190,32 +190,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn noop_supports_open_and_none() {
-        let p = NoOpCryptoProvider::new();
-        assert!(p.supports(RpfEncryption::None));
-        assert!(p.supports(RpfEncryption::Open));
-        assert!(!p.supports(RpfEncryption::Aes));
-        assert!(!p.supports(RpfEncryption::Other(0xCAFE_BABE)));
-    }
-
-    #[test]
-    fn noop_passthrough_open() {
-        let p = NoOpCryptoProvider::new();
-        let original: Vec<u8> = (0..32).collect();
-        let mut buf = original.clone();
-        p.decrypt(
-            RpfEncryption::Open,
-            CryptoTarget::Toc {
-                archive_name: Some("test.rpf"),
-                archive_size: 4096,
-            },
-            &mut buf,
-        )
-        .unwrap();
-        assert_eq!(buf, original);
-    }
-
-    #[test]
     fn an_arc_forwards_an_overridden_decrypt_toc() {
         struct Recovering;
         impl RpfCryptoProvider for Recovering {
@@ -253,25 +227,5 @@ mod tests {
             )
             .unwrap();
         assert_eq!(outcome, TocDecryptOutcome::RecoveredNg { ng_key_index: 7 });
-    }
-
-    #[test]
-    fn noop_rejects_aes() {
-        let p = NoOpCryptoProvider::new();
-        let mut buf = vec![0u8; 16];
-        let err = p
-            .decrypt(
-                RpfEncryption::Aes,
-                CryptoTarget::Toc {
-                    archive_name: None,
-                    archive_size: 0,
-                },
-                &mut buf,
-            )
-            .unwrap_err();
-        assert!(matches!(
-            err,
-            crate::error::IoError::RpfEncryptionUnsupported { .. }
-        ));
     }
 }

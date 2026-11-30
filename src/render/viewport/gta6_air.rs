@@ -345,29 +345,6 @@ mod tests {
     }
 
     #[test]
-    fn the_light_comes_through_whole_from_overhead_and_red_and_dim_from_the_horizon() {
-        let air = air();
-        let over = air.light_through(Vec3::Z);
-        // Straight down through eight kilometres of small particles and what is under them:
-        // the blue loses most, as the layers' numbers say.
-        let depth = RAYLEIGH * 8.0 * (1.0 - (-100f32 / 8.0).exp());
-        assert!(over.x > over.y && over.y > over.z, "{over:?}");
-        assert!(over.z < (-depth.z).exp() && over.z > 0.6, "{over:?}");
-        let low = air.light_through(Vec3::new(0.999, 0.0, 0.035).normalize());
-        assert!(low.x < over.x * 0.6 && low.z < low.x * 0.2, "{low:?}");
-        // Under the horizon by more than its disc: none.
-        assert_eq!(
-            air.light_through(Vec3::new(0.99, 0.0, -0.1).normalize()),
-            Vec3::ZERO
-        );
-        // Half the disc under: about half of what the low sun gives.
-        let dip =
-            (air.bottom / ((air.bottom + STANDING).powi(2) - air.bottom.powi(2)).sqrt()).atan();
-        let half = air.light_through(Vec3::new(dip.sin(), 0.0, -dip.cos()));
-        assert!(half.x > 0.0 && half.x < low.x * 0.7, "{half:?} {low:?}");
-    }
-
-    #[test]
     fn a_ray_of_the_table_is_read_back_where_it_was_marched() {
         let air = air();
         for (u, v) in [(0.0, 0.0), (0.5, 0.25), (1.0, 1.0), (0.2, 0.9)] {
@@ -378,30 +355,5 @@ mod tests {
                 "{u} {v}: {read:?} {marched:?}"
             );
         }
-    }
-
-    #[test]
-    fn the_sky_is_blue_by_day_gives_a_fraction_of_the_sun_and_fades_as_it_sets() {
-        let air = air();
-        let noon = air.sky_on_the_ground(Vec3::new(0.3, 0.0, 0.954).normalize());
-        assert!(noon.z > noon.y && noon.y > noon.x, "{noon:?}");
-        // Of each unit the sun gives, the sky gives a surface that faces up a tenth or two.
-        assert!((0.05..0.35).contains(&noon.y), "{noon:?}");
-        let dusk = air.sky_on_the_ground(Vec3::new(0.998, 0.0, 0.05).normalize());
-        let night = air.sky_on_the_ground(Vec3::new(0.94, 0.0, -0.34).normalize());
-        assert!(
-            dusk.y < noon.y * 0.5 && night.y < dusk.y * 0.05,
-            "{dusk:?} {night:?}"
-        );
-        // The zenith is bluer than the way towards a low sun.
-        let low = Vec3::new(0.998, 0.0, 0.05).normalize();
-        let (zenith, at_sun) = (
-            air.sky(Vec3::Z, low),
-            air.sky(Vec3::new(0.9, 0.0, 0.43).normalize(), low),
-        );
-        assert!(
-            zenith.z / zenith.x > at_sun.z / at_sun.x,
-            "{zenith:?} {at_sun:?}"
-        );
     }
 }

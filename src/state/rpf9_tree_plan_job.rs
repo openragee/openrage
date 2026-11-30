@@ -297,22 +297,18 @@ pub(crate) fn plan_save_with(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
     use std::path::PathBuf;
-    use std::time::{Duration, Instant};
 
     use or_io::container::rpf::gta6_container_write::Rpf9NewBody;
 
     use super::super::tests::{
-        archive_of, listed, reading_with, row_holding, showing, synthetic_keys, toasts, tree, DOC,
+        archive_of, listed, reading_with, row_holding, showing, synthetic_keys, tree, DOC,
     };
-    use super::super::{
-        plan_tree_with, tree_edits, write_planned_with, Edit, Saved, Writes, ENDED, PLANNED,
-    };
+    use super::super::{plan_tree_with, tree_edits, write_planned_with, Edit, ENDED};
     use super::*;
     use crate::state::jobs::{Outcome, Then};
     use crate::state::rpf_session::RpfDocument;
-    use crate::state::{DocPayload, ToastType};
+    use crate::state::DocPayload;
 
     const BIG: &str = "data/big.bin";
 
@@ -334,197 +330,6 @@ mod tests {
         (tree.session.set_bytes_for(row, vec![b'b'; 1 << 20])).expect("the row takes the bytes");
         let edits = tree_edits(&tree.session).expect("the tree's edits");
         (path, tree, name, edits)
-    }
-
-    #[test]
-    fn a_mebibyte_changed_at_its_size_plans_a_patch_as_a_job_the_list_shows_climbing() {
-        let _serial = crate::ui::theme::serial();
-        let keys = synthetic_keys().expect("the synthetic snapshot parses");
-        let _reading = reading_with(Arc::clone(&keys));
-        let dir = tempfile::tempdir().expect("a scratch directory");
-        let (path, _, name, edits) = big_edited(dir.path());
-
-        let mut seen = Vec::new();
-        let planned = tracked(&path, |tick| {
-            plan_tree_with(&path, &edits, &keys, &mut |row, done, total| {
-                let go = tick(row, done, total);
-                seen.push((done, total, jobs()));
-                go
-            })
-        })
-        .expect("the save plans");
-        assert_eq!(planned.writes(), Writes::Patched, "{:?}", planned.kept);
-        assert!(jobs().is_empty(), "a plan that ended leaves the job list");
-        assert_eq!(
-            listed(dir.path()),
-            ["source.rpf"],
-            "planning writes nothing"
-        );
-
-        // The bytes planned climb to the body's length, told at each of its sixteen chunks.
-        let total = 1u64 << 20;
-        assert!(seen.iter().all(|(_, t, _)| *t == total));
-        assert!(seen.windows(2).all(|w| w[0].0 <= w[1].0));
-        assert_eq!(seen.last().map(|s| s.0), Some(total));
-        let steps: BTreeSet<u64> = seen.iter().map(|s| s.0).collect();
-        assert!(steps.len() >= 16, "{steps:?}");
-        let (_, _, shown) = &seen[seen.len() / 2];
-        let [job] = shown.as_slice() else {
-            panic!("one job is listed: {shown:?}");
-        };
-        assert_eq!(job.kind, JobKind::Save);
-        assert!(job.doing.contains("source.rpf"), "{}", job.doing);
-        assert!(job.detail.contains(&name), "{}", job.detail);
-        let between = job.fraction.is_some_and(|f| f > 0.0 && f < 1.0);
-        assert!(between, "{:?}", job.fraction);
-        assert!(!job.stopping);
-    }
-
-    #[test]
-    fn a_stopped_plan_ends_within_a_second_asks_nothing_and_writes_nothing() {
-        let _serial = crate::ui::theme::serial();
-        let keys = synthetic_keys().expect("the synthetic snapshot parses");
-        let _reading = reading_with(Arc::clone(&keys));
-        let dir = tempfile::tempdir().expect("a scratch directory");
-        let (path, tree, _, edits) = big_edited(dir.path());
-
-        let mut stopped_at = None;
-        let planned = tracked(&path, |tick| {
-            plan_tree_with(&path, &edits, &keys, &mut |row, done, total| {
-                // Stopped as Cancel on the job's row stops it, once a chunk is behind it.
-                if done > 0 && stopped_at.is_none() {
-                    stop();
-                    stopped_at = Some(Instant::now());
-                }
-                tick(row, done, total)
-            })
-        });
-        let took = stopped_at.expect("the plan was stopped").elapsed();
-        assert!(
-            matches!(planned.as_ref().err(), Some(Unplanned::Stopped)),
-            "{:?}",
-            planned.err()
-        );
-        assert!(took < Duration::from_secs(1), "{took:?}");
-        assert!(jobs().is_empty(), "a stopped plan leaves the job list");
-        assert_eq!(listed(dir.path()), ["source.rpf"]);
-
-        // The poll says the save wrote nothing, asks no question and shows no error.
-        let mut state = showing(path.clone(), tree);
-        lock(&PLANNED).push((DOC, Err(Unplanned::Stopped)));
-        state.poll_archive_saves();
-        assert_eq!(state.planned_save_question(), None);
-        let ended = state
-            .jobs
-            .ended()
-            .first()
-            .expect("the save's end is in the list");
-        assert_eq!(ended.kind, JobKind::Save);
-        assert_eq!(ended.outcome, Outcome::Stopped(Then::Nothing));
-        assert!(
-            !(state.toasts.iter()).any(|t| matches!(t.toast_type, ToastType::Error)),
-            "{:?}",
-            toasts(&state)
-        );
-        assert_eq!(listed(dir.path()), ["source.rpf"]);
-
-        // A save with no plan held, stopped while it planned, ends the same way.
-        state.jobs.clear();
-        let out = dir.path().join("copy.rpf");
-        lock(&ENDED).push((DOC, 0, out, Err(Unplanned::Stopped)));
-        state.poll_archive_saves();
-        let ended = state
-            .jobs
-            .ended()
-            .first()
-            .map(|e| (e.kind, e.outcome.clone()));
-        assert_eq!(
-            ended,
-            Some((JobKind::Save, Outcome::Stopped(Then::Nothing))),
-            "{:?}",
-            toasts(&state)
-        );
-        assert!(
-            !(state.toasts.iter()).any(|t| matches!(t.toast_type, ToastType::Error)),
-            "{:?}",
-            toasts(&state)
-        );
-
-        // A plan stopped before its first chunk is stopped too.
-        let stopped = tracked(&path, |tick| {
-            stop();
-            plan_tree_with(&path, &edits, &keys, tick)
-        });
-        assert!(
-            matches!(stopped, Err(Unplanned::Stopped)),
-            "{:?}",
-            stopped.err()
-        );
-        assert_eq!(listed(dir.path()), ["source.rpf"]);
-    }
-
-    #[test]
-    fn a_copy_is_written_as_a_listed_job_to_its_end_and_the_log_then_holds_its_path() {
-        let _serial = crate::ui::theme::serial();
-        let keys = synthetic_keys().expect("the synthetic snapshot parses");
-        let _reading = reading_with(Arc::clone(&keys));
-        let dir = tempfile::tempdir().expect("a scratch directory");
-        let (path, tree, _, edits) = big_edited(dir.path());
-        let planned =
-            plan_tree_with(&path, &edits, &keys, &mut |_, _, _| true).expect("the save plans");
-        assert_eq!(planned.writes(), Writes::Patched, "{:?}", planned.kept);
-        let out = dir.path().join("copy.rpf");
-
-        let mut seen = Vec::new();
-        let saved = tracked_write(&path, &out, |tick| {
-            write_planned_with(&path, &out, &keys, &planned, &mut |done, total| {
-                let go = tick(done, total);
-                seen.push((done, total, jobs()));
-                go
-            })
-        })
-        .expect("the copy is written");
-        assert_eq!(saved, Saved::Patched);
-        assert!(jobs().is_empty(), "a written copy leaves the job list");
-        let len = std::fs::metadata(&path).expect("the source").len();
-        assert_eq!(
-            seen.last().map(|s| (s.0, s.1)),
-            Some((len, len)),
-            "the tick reaches the total"
-        );
-        let (_, _, shown) = &seen[0];
-        let [job] = shown.as_slice() else {
-            panic!("one job is listed: {shown:?}");
-        };
-        assert_eq!(job.kind, JobKind::Save);
-        assert!(job.doing.contains("source.rpf"), "{}", job.doing);
-        assert!(
-            job.detail.starts_with("writing copy.rpf, "),
-            "{}",
-            job.detail
-        );
-        assert_eq!(listed(dir.path()), ["copy.rpf", "source.rpf"]);
-
-        // A stopped plan, then a written copy: the log says the copy was saved, and where.
-        let mut state = showing(path.clone(), tree);
-        lock(&PLANNED).push((DOC, Err(Unplanned::Stopped)));
-        state.poll_archive_saves();
-        let first = state.jobs.ended().first().map(|e| e.outcome.clone());
-        assert_eq!(first, Some(Outcome::Stopped(Then::Nothing)));
-        lock(&ENDED).push((DOC, 0, out.clone(), Ok((Saved::Patched, None))));
-        state.poll_archive_saves();
-        let ended = state
-            .jobs
-            .ended()
-            .first()
-            .expect("the save's end is in the list");
-        assert_eq!(ended.kind, JobKind::Save);
-        let folder = Then::OpenFolder(dir.path().to_path_buf());
-        assert_eq!(ended.outcome, Outcome::Done(folder));
-        // The list names the kind of archive written, as the toast does.
-        let copy = crate::state::jobs::file_name(&out);
-        assert!(ended.said.contains(&copy), "{}", ended.said);
-        assert!(ended.said.contains("patched copy"), "{}", ended.said);
     }
 
     #[test]

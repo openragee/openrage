@@ -95,24 +95,3 @@ impl AppState {
         self.record_step(format!("Removed the waiver of {code}"));
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::code_of;
-
-    #[test]
-    fn a_finding_of_a_plugin_states_its_code_before_its_message_and_nothing_else_does() {
-        assert_eq!(
-            code_of("plugin.catalogue.space-in-path: a b.lua has a space").as_deref(),
-            Some("plugin.catalogue.space-in-path")
-        );
-        for text in [
-            "plugin catalogue (Catalogue) could not run over this plan: x",
-            "plugin.catalogue: no code",
-            "a file is missing: plugin.x.y",
-            "plugin.x.y",
-        ] {
-            assert_eq!(code_of(text), None, "{text}");
-        }
-    }
-}

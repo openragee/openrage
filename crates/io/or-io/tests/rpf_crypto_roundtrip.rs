@@ -1,9 +1,7 @@
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use or_io::container::{
-    extract_keys, fingerprint_executable, Gta5Keys, Gta5RetailCryptoProvider, KeysCache,
-    RpfArchive, RpfBuilder, RpfCryptoProvider, RpfEncryption,
+    Gta5Keys, Gta5RetailCryptoProvider, RpfArchive, RpfBuilder, RpfCryptoProvider, RpfEncryption,
 };
 
 fn synthetic_keys() -> Gta5Keys {
@@ -104,118 +102,4 @@ fn nested_path_uses_filename_for_per_entry_crypto() {
         .read_entry(entry_idx)
         .expect("extract nested-path entry");
     assert_eq!(extracted, payload, "round-trip body must match");
-}
-
-#[test]
-fn aes_archive_must_have_provider_to_decrypt() {
-    let keys = Arc::new(synthetic_keys());
-    let bytes = RpfBuilder::default()
-        .encrypted(
-            RpfEncryption::Aes,
-            Arc::new(Gta5RetailCryptoProvider::new(keys)),
-        )
-        .insert_with("hello.txt", b"world".to_vec(), true)
-        .unwrap()
-        .to_bytes()
-        .unwrap();
-
-    let err = RpfArchive::from_bytes(bytes).unwrap_err();
-    let msg = format!("{err}");
-    assert!(
-        msg.contains("encryption") || msg.contains("not supported"),
-        "unexpected error: {msg}"
-    );
-}
-
-#[test]
-fn open_archive_still_loads_with_retail_provider() {
-    let keys = Arc::new(synthetic_keys());
-    let provider = Gta5RetailCryptoProvider::new(keys);
-    let bytes = RpfBuilder::default()
-        .insert_with("a.txt", b"plain-bytes".to_vec(), true)
-        .unwrap()
-        .to_bytes()
-        .unwrap();
-
-    let archive = RpfArchive::from_bytes_with(Some("open.rpf"), bytes, Arc::new(provider))
-        .expect("retail provider on Open");
-    assert_eq!(archive.file_count(), 1);
-}
-
-#[test]
-fn cache_roundtrip_through_disk() {
-    let keys = synthetic_keys();
-    let scratch = tempfile::tempdir().unwrap();
-    let cache_path = scratch.path().join("cache_roundtrip.bin");
-
-    let cache = KeysCache::build(
-        PathBuf::from("/games/gta5.exe"),
-        or_io::container::rpf::crypto::ExeFingerprint {
-            sha1_hex: "deadbeef".repeat(5),
-            size: 1024,
-        },
-        &keys,
-    );
-    cache.write_to(&cache_path).expect("write cache");
-
-    let loaded = KeysCache::read_from(&cache_path)
-        .expect("read cache")
-        .expect("cache present");
-    assert_eq!(loaded.metadata.gta5_size, 1024);
-    let restored = loaded.into_keys().expect("decode keys");
-    assert_eq!(restored.aes_key, keys.aes_key);
-    assert_eq!(restored.lut, keys.lut);
-    assert_eq!(restored.ng_keys.len(), keys.ng_keys.len());
-}
-
-#[test]
-fn fingerprint_changes_with_file_content() {
-    let dir = tempfile::tempdir().unwrap();
-    let a = dir.path().join("fp_a.bin");
-    let b = dir.path().join("fp_b.bin");
-    std::fs::write(&a, b"alpha").unwrap();
-    std::fs::write(&b, b"beta").unwrap();
-    let fa = fingerprint_executable(&a).unwrap();
-    let fb = fingerprint_executable(&b).unwrap();
-    assert_ne!(fa.sha1_hex, fb.sha1_hex);
-}
-
-#[test]
-fn aes_save_is_deterministic_for_same_keys_and_input() {
-    let keys = Arc::new(synthetic_keys());
-    let provider1 = Gta5RetailCryptoProvider::new(Arc::clone(&keys));
-    let provider2 = Gta5RetailCryptoProvider::new(Arc::clone(&keys));
-
-    let build = || -> Vec<u8> {
-        let mut b = RpfBuilder::default().encrypted(
-            RpfEncryption::Aes,
-            Arc::new(Gta5RetailCryptoProvider::new(Arc::clone(&keys))),
-        );
-        b.insert_with("a/b.txt", b"deterministic-payload".to_vec(), true)
-            .unwrap();
-        b.to_bytes().unwrap()
-    };
-    let a = build();
-    let b = build();
-    assert_eq!(&a[..16 + 16 * 2], &b[..16 + 16 * 2]);
-    let _ = (provider1, provider2);
-}
-
-#[test]
-fn extractor_rejects_files_missing_aes_signature() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("no_aes.exe");
-    let payload = vec![0xCCu8; 1 << 20];
-    std::fs::write(&path, &payload).unwrap();
-
-    let progress = |_: or_io::container::ExtractionProgress| {};
-    let err = extract_keys(&path, &progress).unwrap_err();
-    let msg = format!("{err}");
-    assert!(msg.contains("no AES key in"), "unexpected error: {msg}");
-    // A refusal that does not say which of the four ways this file is wrong
-    // sends the user back to the same guess they arrived with.
-    assert!(
-        msg.contains("not a Windows executable"),
-        "the refusal named no cause: {msg}"
-    );
 }

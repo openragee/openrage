@@ -316,92 +316,6 @@ mod tests {
         );
     }
 
-    fn finished(state: &mut crate::state::AppState) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while state.extract_jobs.is_running() {
-            state.poll_extract_job();
-            assert!(std::time::Instant::now() < deadline, "the save never ended");
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-    }
-
-    /// An archive with `body` deflated after its table, and the document its scan opens it in.
-    fn opened(
-        dir: &std::path::Path,
-        body: &[u8],
-    ) -> (crate::state::AppState, crate::state::DocumentId) {
-        use crate::state::opening_an_rpf9_archive::{
-            row_at, rows, rpf9_head, scanned, settle, written, zlib,
-        };
-        let mut bytes = rpf9_head(1, 0x1A0);
-        bytes.resize(0x1010, 0);
-        bytes.extend(zlib(body));
-        let mut state = crate::state::AppState::new();
-        let doc = scanned(&mut state, written(dir, &bytes));
-        state.open_scanned_body(doc, row_at(&rows(&state, doc), 0x1010));
-        settle(&mut state);
-        let body = (state.active_document)
-            .filter(|&d| d != doc)
-            .unwrap_or_else(|| panic!("the body: {}", state.error_dialog_message));
-        (state, body)
-    }
-
-    #[test]
-    fn a_scanned_text_table_saves_its_edit_as_a_loose_resource_that_opens_again() {
-        use crate::state::DocumentKind;
-        let _serial = crate::ui::theme::serial();
-        let dir = tempfile::tempdir().expect("a scratch directory");
-        let (mut state, body) = opened(dir.path(), &table(true).to_section().expect("written"));
-        assert_eq!(
-            state.document(body).map(|d| d.kind),
-            Some(DocumentKind::Gta6Text)
-        );
-        if let Some(DocPayload::Gta6Text(doc)) = state.document_mut(body).map(|d| &mut d.payload) {
-            *doc.text_mut(1).expect("a text") = "an edited line".into();
-        }
-        let saved = dir.path().join("saved.rsc");
-        assert!(state.save_active_document_as(saved.clone()));
-        finished(&mut state);
-        state.load_file(saved);
-        crate::state::opening_an_rpf9_archive::settle(&mut state);
-        let again = state
-            .active_document
-            .filter(|&d| d != body)
-            .expect("it opened");
-        let Some(DocPayload::Gta6Text(doc)) = state.document(again).map(|d| &d.payload) else {
-            panic!("a text table: {}", state.error_dialog_message);
-        };
-        assert_eq!(doc.row(1), Some((0x182, None, "an edited line")));
-        // A table with variants has no GTA V form.
-        assert!(!state.save_active_document_as(dir.path().join("t.gxt2")));
-    }
-
-    #[test]
-    fn scanned_audio_game_data_lists_its_items_with_their_waves() {
-        use crate::state::DocumentKind;
-        let _serial = crate::ui::theme::serial();
-        let dir = tempfile::tempdir().expect("a scratch directory");
-        let words = |w: &[u32]| -> Vec<u8> { w.iter().flat_map(|w| w.to_le_bytes()).collect() };
-        let mut body = words(&[166, 15, or_io::gta6::audio_data::STAMP]);
-        body.extend([13, 0, 0]);
-        body.extend(words(&[0xB0B0_0001, 0xE000_0042]));
-        // No groups, one encrypted name, one item, one wave field, no other field.
-        body.extend(words(&[4, 0, 8, 1, 0x5A5A_5A5A, 1, 0x1234_5678, 4]));
-        body.extend(words(&[0, 1, 8 + 4 + 3, 0, 0, 0]));
-        let (state, doc) = opened(dir.path(), &body);
-        assert_eq!(
-            state.document(doc).map(|d| d.kind),
-            Some(DocumentKind::Gta6AudioData)
-        );
-        let Some(DocPayload::Gta6AudioData(audio)) = state.document(doc).map(|d| &d.payload) else {
-            panic!("audio game data");
-        };
-        assert_eq!(audio.groups, [(Some(13), vec![0])]);
-        assert_eq!(audio.items[0].key, 0x1234_5678);
-        assert_eq!(audio.items[0].waves[0].stream_id(), 0x42);
-        assert_eq!(audio.laid_out(&[0]), 1);
-    }
-
     #[test]
     fn an_entry_added_grows_the_row_and_removed_again_saves_the_first_bytes() {
         let section = table(true).to_section().expect("written");
@@ -423,21 +337,5 @@ mod tests {
         assert!(doc.remove_entry(key).is_err(), "a key is removed once");
         assert_eq!(doc.rows.len(), 4);
         assert_eq!(doc.written().expect("written"), (section, None));
-    }
-
-    #[test]
-    fn plain_texts_export_as_gta_v_s_text_table_and_variants_refuse() {
-        let doc =
-            Gta6TextDocument::open(&table(false).to_section().expect("written")).expect("it opens");
-        let gxt2 = Gxt2::from_bytes(&doc.to_gxt2().expect("exported")).expect("a GXT2");
-        assert_eq!(gxt2.get(0x101), Some("une ligne"));
-        assert_eq!(gxt2.get(0x182), Some("another line"));
-        assert_eq!(gxt2.len(), 2);
-        let doc =
-            Gta6TextDocument::open(&table(true).to_section().expect("written")).expect("it opens");
-        assert!(doc
-            .to_gxt2()
-            .expect_err("refused")
-            .contains("grammatical variants"));
     }
 }

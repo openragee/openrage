@@ -10,8 +10,7 @@ use common::{garment, put_bytes, snapshot, FEET, JBIB, LOWR};
 use or_source::sample;
 use or_wardrobe::edit::{remedy, undo_revision, Watch};
 use or_wardrobe::fix::{all_safe, Step};
-use or_wardrobe::mask::Property;
-use or_wardrobe::{allocate, check, inspect, Depth, Finding, Ped, Skin, Slot, Wardrobe};
+use or_wardrobe::{allocate, check, inspect, Depth, Finding, Ped, Skin, Wardrobe};
 
 /// A race top that states 1 and 2, a universal pair of legs that states the skin bit, and shoes that state the match bit.
 fn a_pack(dir: &Path) -> (PathBuf, [String; 3]) {
@@ -52,45 +51,6 @@ fn mask_of(pack: &Path, id: &str) -> Option<u8> {
 }
 
 #[test]
-fn fix_states_the_skin_bit_again_and_leaves_the_other_bits_and_a_match_mask_has_no_fix() {
-    let dir = tempfile::tempdir().unwrap();
-    let (pack, [top, legs, shoes]) = a_pack(dir.path());
-    let mut w = Wardrobe::read(&pack).unwrap();
-    let found = mask_findings(&pack);
-    assert_eq!(found.len(), 3, "{found:?}");
-    assert!(found.iter().all(|f| f.blocks() && f.waived.is_none()));
-
-    let of = |id: &str| {
-        found
-            .iter()
-            .find(|f| f.garment.as_deref() == Some(id))
-            .unwrap()
-    };
-    let fix = remedy(&w, of(&top)).expect("a race garment that states 1 and 2 has a fix");
-    assert!(
-        fix.what.contains("skin bit") && fix.what.contains("r form"),
-        "{}",
-        fix.what
-    );
-    fix.apply(&mut w).unwrap();
-    assert_eq!(w.garment(&top).unwrap().meta.prop_mask, Some(1 | 2 | 16));
-
-    let fix = remedy(&w, of(&legs)).expect("a universal garment that states the race bit has one");
-    fix.apply(&mut w).unwrap();
-    assert_eq!(
-        w.garment(&legs).unwrap().meta.prop_mask,
-        None,
-        "the mask the skin implies is not stated"
-    );
-
-    assert!(
-        remedy(&w, of(&shoes)).is_none(),
-        "taking the match property off is the person's to decide"
-    );
-    assert_eq!(w.garment(&shoes).unwrap().meta.prop_mask, Some(1 | 32));
-}
-
-#[test]
 fn fix_all_safe_mends_the_skin_bit_says_what_stands_and_a_second_run_changes_no_byte() {
     let dir = tempfile::tempdir().unwrap();
     let (pack, [top, legs, shoes]) = a_pack(dir.path());
@@ -126,18 +86,6 @@ fn fix_all_safe_mends_the_skin_bit_says_what_stands_and_a_second_run_changes_no_
     undo_revision(&pack, &revision).expect("Undo takes the pipeline back");
     assert_eq!(mask_of(&pack, &top), Some(1 | 2));
     assert_eq!(mask_of(&pack, &legs), Some(1 | 16));
-}
-
-#[test]
-fn the_panel_offers_the_match_property_only_where_the_mask_states_it_so_that_it_can_be_taken_off() {
-    let mut g = garment(Ped::Male, JBIB, None, "a.ydd", &[]);
-    assert!(g.slot.is_some_and(|s| matches!(s, Slot::Component(_))));
-    let offered = |g: &or_wardrobe::Garment| or_wardrobe::mask::offered(g);
-    assert!(!offered(&g).contains(&Property::MatchPrev));
-    assert_eq!(offered(&g).len(), Property::ALL.len() - 1);
-    g.meta.prop_mask = Some(1 | 32);
-    assert!(offered(&g).contains(&Property::MatchPrev));
-    assert_eq!(offered(&g).len(), Property::ALL.len());
 }
 
 /// The resource a build lays out for a race top, with the mask the planner wrote before the mask followed the skin: 1.

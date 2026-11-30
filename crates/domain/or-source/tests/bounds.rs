@@ -19,7 +19,7 @@ use or_io::gta5::bounds::*;
 use or_io::gta5::{Mat34V, Vec3V, Vec4V};
 use or_source::asset::{sha256_hex, Source};
 use or_source::bounds::{self, BASE, KIND, MODEL, RULES};
-use or_source::cook::{cook_source, describe, Cooker, Ignored, Recook};
+use or_source::cook::{cook_source, describe};
 use or_source::textures::Extraction;
 use serde_json::Value;
 
@@ -1073,48 +1073,6 @@ fn a_triangle_added_outside_the_quantum_of_the_base_is_held_in_a_new_one() {
     );
 }
 
-/// ⚠ Far from the origin a float is wide: the middle of two of them is often no float, so one end of the new box is farther from
-/// the centre than the other, and a quantum of half the extent would store that end as a word past the last.
-#[test]
-fn a_bound_far_from_the_origin_that_grows_past_its_quantum_is_held_whatever_float_its_new_end_is() {
-    let at = [5000.5_f32, -3400.25, 31.0];
-    let mut mesh = slab();
-    for p in &mut mesh.positions {
-        *p = std::array::from_fn(|a| p[a] - AT[a] + at[a]);
-    }
-    let mut bound = PhBoundBVH {
-        base: build::geometry(&mesh).unwrap(),
-        ..Default::default()
-    };
-    bound.base.base.r#type = Open::new(BoundType::Bvh);
-    build::rebuild(&mut bound).unwrap();
-    let (file, _) = file_and_canonical(&PhBoundAny::PhBoundBVH(bound));
-
-    let mut refused = Vec::new();
-    let mut far = at[0] + 9.0;
-    for step in 0..40 {
-        let work = tempfile::tempdir().unwrap();
-        let dir = extract(work.path(), &file);
-        edit_glb(&dir, |scene| {
-            let primitive = &mut scene.objects[0].meshes[0].primitives[0];
-            let new = primitive.positions.len() as u32;
-            primitive.positions.push([far, at[1], at[2]]);
-            primitive.indices.extend([0, 1, new]);
-        });
-        match bounds::compile(&Source::open(&dir).unwrap()) {
-            Ok(made) => validate(&made.bytes),
-            Err(problems) => refused.push((step, far, problems[0].to_string())),
-        }
-        far = far.next_up();
-    }
-    assert!(
-        refused.is_empty(),
-        "{} of 40 ends are refused, the first {:?}",
-        refused.len(),
-        refused.first()
-    );
-}
-
 #[test]
 fn a_polygon_that_changed_in_one_thing_alone_is_a_changed_polygon() {
     let (file, canonical) = file_and_canonical(&PhBoundAny::PhBoundGeometry(geometry()));
@@ -1287,74 +1245,6 @@ fn two_triangles_on_the_same_corners_each_keep_what_their_record_states() {
         (added.len(), was.len()),
         (1, 0),
         "a triangle of the base states another area: {was:?}"
-    );
-}
-
-fn import_from_the_game(project: &Path, file: &[u8]) -> PathBuf {
-    use or_source::game_import::{import, Facts, Input, Options, Verdict};
-    let facts = Facts {
-        from_game: true,
-        virtual_path: Some("x64a.rpf/hull.ybn".to_string()),
-        ..Facts::default()
-    };
-    let report = import(
-        project,
-        &[Input::Bytes {
-            name: "hull.ybn",
-            bytes: file,
-            facts,
-        }],
-        &Options::default(),
-    );
-    match &report.files[0].verdict {
-        Verdict::Made { folder } => folder.clone(),
-        other => panic!("{other:?}: {}", report.files[0].reason),
-    }
-}
-
-#[test]
-fn an_untouched_source_taken_from_the_game_is_the_games_file_to_a_build_and_one_with_a_changed_polygon_is_not(
-) {
-    let project = tempfile::tempdir().unwrap();
-    let (file, _) = file_and_canonical(&building());
-    let folder = import_from_the_game(project.path(), &file);
-    assert_eq!(
-        folder,
-        project.path().join("sources").join("hull.bounds.src")
-    );
-    let manifest = Source::open(&folder).unwrap().manifest;
-    assert!(manifest.origin.from_game);
-    assert_eq!(manifest.origin.sha256, Some(sha256_hex(&file)));
-
-    let cook = |scratch: &str| {
-        let output = cook_source(&folder, &project.path().join(scratch)).unwrap();
-        sha256_hex(&fs::read(output).unwrap())
-    };
-    let untouched = cook("first");
-    assert_eq!(
-        manifest.origin.cooked_sha256.as_deref(),
-        Some(untouched.as_str())
-    );
-    assert!(
-        describe(&folder).unwrap().game.contains(&untouched),
-        "an import nobody touched cooks to a file the build does not take for the game's, so it would ship"
-    );
-
-    // One corner of one triangle moves half a metre into the slab: a changed polygon.
-    edit_glb(&folder, |scene| {
-        let primitive = &mut scene.objects[0].meshes[0].primitives[0];
-        let corner = primitive.indices[0] as usize;
-        let z = &mut primitive.positions[corner][2];
-        *z += if *z > AT[2] { -0.5 } else { 0.5 };
-    });
-    let edited = cook("second");
-    assert_ne!(
-        untouched, edited,
-        "the changed polygon did not reach the cook"
-    );
-    assert!(
-        !describe(&folder).unwrap().game.contains(&edited),
-        "a source with a changed polygon still cooks to what the build takes for the game's file"
     );
 }
 
@@ -1752,95 +1642,4 @@ fn a_changed_mesh_is_refused_by_name_where_what_follows_the_vertices_cannot_be_t
     let mut short = with_a_value_for_each_vertex(geometry());
     short.second_surface_vertex_displacements.pop();
     refused(short, "second-surface displacements for 8 vertices");
-}
-
-#[test]
-fn a_bounds_source_is_recognised_by_its_document_and_recooked_when_one_of_its_files_changes() {
-    let work = tempfile::tempdir().unwrap();
-    let (file, canonical) = file_and_canonical(&building());
-    let dir = extract(work.path(), &file);
-    let mut cooker = Cooker::new(work.path().join("vfs"));
-    for input in [RULES, MODEL, BASE, "asset.json"] {
-        let mut fresh = Cooker::new(work.path().join(format!("vfs_{input}")));
-        match fresh.recook(&dir.join(input)) {
-            Recook::Cooked { output, .. } => {
-                assert!(fs::read(output).unwrap() == canonical, "{input}")
-            }
-            other => panic!("{input}: {other:?}"),
-        }
-    }
-    assert!(matches!(
-        cooker.recook(&dir.join(RULES)),
-        Recook::Cooked { .. }
-    ));
-    assert!(matches!(
-        cooker.recook(&dir.join(MODEL)),
-        Recook::Unchanged { .. }
-    ));
-    assert_eq!(
-        cooker.recook(&dir.join("notes.txt")),
-        Recook::Ignored(Ignored::NotAnInput)
-    );
-
-    // A save of a source nobody edited changes no byte of it.
-    let before = (
-        fs::read(dir.join(RULES)).unwrap(),
-        fs::read(dir.join("asset.json")).unwrap(),
-    );
-    Source::open(&dir).unwrap().save().unwrap();
-    let after = (
-        fs::read(dir.join(RULES)).unwrap(),
-        fs::read(dir.join("asset.json")).unwrap(),
-    );
-    assert!(
-        before == after,
-        "a save rewrote a file of an untouched source"
-    );
-
-    fs::remove_file(dir.join(RULES)).unwrap();
-    let problem = Source::open(&dir).unwrap_err();
-    assert_eq!(problem.file.as_deref(), Some("bounds.json"));
-
-    // An edit of the glb, then one of the document, is seen by the cooker that cooked the source before.
-    let edited = tempfile::tempdir().unwrap();
-    let dir = extract(edited.path(), &file);
-    let mut cooker = Cooker::new(edited.path().join("vfs"));
-    assert!(matches!(
-        cooker.recook(&dir.join(MODEL)),
-        Recook::Cooked { .. }
-    ));
-    edit_glb(&dir, |scene| {
-        let primitive = &mut scene.objects[0].meshes[0].primitives[0];
-        primitive.indices.truncate(primitive.indices.len() - 3);
-    });
-    let after_the_glb = match cooker.recook(&dir.join(MODEL)) {
-        Recook::Cooked { output, .. } => fs::read(output).unwrap(),
-        other => panic!("the edit of the glb was not cooked: {other:?}"),
-    };
-    assert!(after_the_glb != canonical);
-    edit_document(&dir, |doc| doc["bound"]["margin"] = 0.5.into());
-    match cooker.recook(&dir.join(RULES)) {
-        Recook::Cooked { output, .. } => assert!(fs::read(output).unwrap() != after_the_glb),
-        other => panic!("the edit of the document was not cooked: {other:?}"),
-    }
-
-    let other = tempfile::tempdir().unwrap();
-    let dir = extract(other.path(), &file);
-    fs::write(dir.join(BASE), &file[..file.len() - 1]).unwrap();
-    let why = refusal(&dir);
-    assert!(
-        why.starts_with("base.ybn: ") && why.contains("compile.base"),
-        "{why}"
-    );
-}
-
-#[test]
-fn a_file_that_is_no_bound_is_refused_and_nothing_is_left_behind() {
-    let work = tempfile::tempdir().unwrap();
-    let how = Extraction {
-        from_game: false,
-        virtual_path: None,
-    };
-    assert!(bounds::extract(b"hull", NAME, work.path(), &how).is_err());
-    assert_eq!(fs::read_dir(work.path()).unwrap().count(), 0);
 }

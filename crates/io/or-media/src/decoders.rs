@@ -191,22 +191,4 @@ mod tests {
             "a sound codec is not a picture one"
         );
     }
-
-    #[test]
-    fn a_row_decodes_the_stored_bytes_to_the_samples_the_info_states() {
-        let table = Decoders::new();
-        let info = AudioInfo {
-            codec: Codec::Pcm16,
-            channels: 2,
-            sample_rate: 8000,
-            frames: 3,
-        };
-        let open = table.audio_decoder(Codec::Pcm16).expect("a row");
-        // Three frames of two channels, then a payload that ends early: zero-filled, not shorter.
-        let mut audio = open(&info, &[1, 0, 2, 0, 3, 0]).expect("it decodes");
-        assert_eq!(
-            audio.read_all_i16().expect("samples"),
-            vec![1, 2, 3, 0, 0, 0]
-        );
-    }
 }

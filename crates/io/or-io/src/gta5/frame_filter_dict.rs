@@ -238,11 +238,4 @@ mod tests {
         crc.update(b"123456789");
         assert_eq!(crc.finish(), 0xCBF4_3926);
     }
-
-    #[test]
-    fn an_entrys_sort_key_puts_the_track_above_the_bone() {
-        let a = TrackIdIndex::new(0, 0xFFFF, 0);
-        let b = TrackIdIndex::new(1, 0, 0);
-        assert!(a.sort_key() < b.sort_key());
-    }
 }

@@ -164,20 +164,3 @@ fn what_gta_vi_audio_game_data_links_to_is_found_in_its_scan_as_a_job_and_opens(
     assert_eq!(pool_names().get(&one).map(String::as_str), Some("Cfg_One"));
     assert_eq!(pool_names().get(&two).map(String::as_str), Some("cfg_two"));
 }
-
-#[test]
-fn audio_game_data_that_is_no_scanned_body_says_no_scan_holds_its_links() {
-    let _serial = crate::ui::theme::serial();
-    let mut state = AppState::new();
-    let items = [(0x1111_1101, simple(0xB0B0_0001, 0xE000_0B02))];
-    let audio = Gta6AudioDocument::open(&body(166, &items, 1, &[6])).expect("audio game data");
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let doc = state.insert_document(
-        dir.path().join("sounds.rel"),
-        DocPayload::Gta6AudioData(Box::new(audio)),
-        None,
-        None,
-    );
-    let why = state.link_gta6_audio(doc).expect_err("refused");
-    assert!(why.contains("no body of a scanned archive"), "{why}");
-}

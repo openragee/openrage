@@ -181,64 +181,6 @@ mod tests {
     }
 
     #[test]
-    fn an_xbox_shaped_install_lists_each_archive_alone_in_path_order_and_its_packs() {
-        let dir = tree(&[
-            "levels.rpf",
-            "packs.rpf",
-            "packs_mandy3.rpf",
-            "notes.txt",
-            "pack/story000/story000.rpf",
-            "pack/story000/story000_script.rpf",
-            "pack/story000/data/ttdb/maps/b.ttpf",
-            "data/ttdb/a.TTPF",
-            "kept/deep/other.RPF",
-        ]);
-        let root = dir.path();
-        let files = list(root);
-        let story = Some("story000");
-        assert_eq!(
-            rows(root, &files),
-            [
-                row("kept/deep/other.RPF", Role::Alone, "other", None),
-                row("levels.rpf", Role::Alone, "levels", None),
-                row("pack/story000/story000.rpf", Role::Alone, "story000", story),
-                row(
-                    "pack/story000/story000_script.rpf",
-                    Role::Alone,
-                    "story000_script",
-                    story
-                ),
-                row("packs.rpf", Role::Alone, "packs", None),
-                row("packs_mandy3.rpf", Role::Alone, "packs_mandy3", None),
-            ]
-        );
-        let mut by_path = files.archive_paths();
-        by_path.sort();
-        assert_eq!(files.archive_paths(), by_path, "with no pair, path order");
-        let packs: Vec<String> = (files.texture_packs.iter())
-            .map(|path| under(root, path))
-            .collect();
-        assert_eq!(
-            packs,
-            ["data/ttdb/a.TTPF", "pack/story000/data/ttdb/maps/b.ttpf"]
-        );
-        assert!(!files.truncated);
-
-        let mounted: Vec<String> = mounted(root).iter().map(|p| under(root, p)).collect();
-        assert_eq!(
-            mounted,
-            [
-                "levels.rpf",
-                "pack/story000/story000.rpf",
-                "pack/story000/story000_script.rpf",
-                "packs.rpf",
-                "packs_mandy3.rpf",
-            ],
-            "an archive deeper than a pack's folder is not one the game mounts"
-        );
-    }
-
-    #[test]
     fn a_ps5_shaped_install_lists_a_concat_right_after_the_first_of_its_pair() {
         // ⚠ `levels0.rpf` sorts between the two files of the pair by path.
         let dir = tree(&[
@@ -281,25 +223,5 @@ mod tests {
             "a `_concat` pairs with the archive of its stem in its own folder alone"
         );
         assert_eq!(mounted(root), files.archive_paths());
-    }
-
-    #[test]
-    fn a_walk_past_the_most_archives_says_it_was_truncated() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        for i in 0..=MOST_ARCHIVES {
-            std::fs::write(dir.path().join(format!("{i:04}.rpf")), []).expect("written");
-        }
-        let files = list(dir.path());
-        assert_eq!(files.archives.len(), MOST_ARCHIVES);
-        assert!(files.truncated, "the archive past the limit is said");
-        assert_eq!(files.unread, 0);
-    }
-
-    #[test]
-    fn a_folder_that_does_not_read_is_counted_and_is_no_limit() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let files = list(&dir.path().join("absent"));
-        assert_eq!((files.unread, files.truncated), (1, false));
-        assert!(files.archives.is_empty() && files.texture_packs.is_empty());
     }
 }

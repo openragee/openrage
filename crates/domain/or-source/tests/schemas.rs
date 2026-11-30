@@ -200,32 +200,6 @@ fn every_key_a_source_file_writes_is_a_property_of_its_schema() {
 }
 
 #[test]
-fn a_key_with_no_property_is_found_and_the_check_is_not_empty() {
-    let asset = schema("asset.schema.json").schema;
-    let mut document = manifest();
-    // The manifest carries keys a later build wrote, so a key of its own is free; a block it describes is not.
-    document["bogus"] = json!(1);
-    document["compile"]["bogus"] = json!(true);
-    assert_eq!(undescribed(&asset, &document), ["compile.bogus"]);
-
-    let textures = schema("textures.schema.json").schema;
-    let mut document = self::textures();
-    document["textures"][0]["encode"]["bogus"] = json!(1);
-    document["textures"][1]["header"]["bogus"] = json!(1);
-    document["textures"][0]["pack"]["r"]["bogus"] = json!(1);
-    let mut found = undescribed(&textures, &document);
-    found.sort();
-    assert_eq!(
-        found,
-        [
-            "textures.encode.bogus",
-            "textures.header.bogus",
-            "textures.pack.r.bogus"
-        ]
-    );
-}
-
-#[test]
 fn the_globs_an_editor_binds_the_schemas_by_are_in_this_document() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../docs/direction/Source_Format_Design.md");

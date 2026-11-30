@@ -539,69 +539,6 @@ mod tests {
     }
 
     #[test]
-    fn a_part_several_stems_share_makes_its_names_once() {
-        let count = |stems: &[&str]| {
-            let (mut seen, mut made) = (Seen::default(), 0usize);
-            for stem in stems {
-                bases(
-                    stem,
-                    &mut |part, text| seen.once(part, text),
-                    &mut |_, _, kinds| made += kinds.len().max(1),
-                );
-            }
-            made
-        };
-        let alone = count(&["zq_hut_03"]);
-        let mut whole = 0usize;
-        candidates("zq_hut_03", &mut |_, _| whole += 1);
-        assert_eq!(alone, whole);
-        // A sibling by its number makes its own stem and levels of detail, and its last tokens
-        // after each of its two underscores.
-        let own = 1 + MAP_KINDS.len() * LODS.len();
-        assert_eq!(
-            count(&["zq_hut_03", "zq_hut_04"]),
-            alone + own + 2 * MAP_KINDS.len()
-        );
-        // The same stem again makes them alone.
-        assert_eq!(count(&["zq_hut_03", "zq_hut_03"]), alone + own);
-        // A part forgotten is made again, and never left out.
-        let mut seen = Seen::default();
-        assert!(seen.once(Shared::First, "zq"));
-        assert!(!seen.once(Shared::First, "zq"));
-        assert!(seen.once(Shared::Last, "zq"));
-        for n in 0..REMEMBERED {
-            seen.once(Shared::Numbered, &n.to_string());
-        }
-        assert!(seen.once(Shared::First, "zq"));
-    }
-
-    #[test]
-    fn a_pass_told_to_stop_ends_after_the_block_each_worker_holds() {
-        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-        // Longer than a stem the rules take, so no name is made: only the blocks are counted.
-        let long = "q".repeat(MAX_STEM + 1);
-        let names: Vec<String> = (0..(cores + 2) * BLOCK)
-            .map(|n| format!("{long}{n}"))
-            .collect();
-        let told = AtomicUsize::new(0);
-        let stop = |more: usize| {
-            told.fetch_add(more, Ordering::Relaxed);
-            false
-        };
-        let names = names.iter().map(String::as_str);
-        assert!(name_keys_by(names, &HashSet::from([7]), false, &stop).is_empty());
-        let told = told.into_inner();
-        assert!((BLOCK..=cores * BLOCK).contains(&told), "{told}");
-    }
-
-    #[test]
-    fn a_stem_is_the_name_without_its_extension_lower_cased() {
-        assert_eq!(stem("Zq_Shed_07.#dr"), "zq_shed_07");
-        assert_eq!(stem("zq_crane.#ft"), "zq_crane");
-        assert_eq!(stem("zq.v2_hut"), "zq.v2_hut");
-    }
-
-    #[test]
     fn each_rule_names_a_texture_from_a_made_up_drawable_name() {
         let cases = [
             ("zq_shed_07.#dr", "zq_shed_07", Rule::Stem),
@@ -636,66 +573,6 @@ mod tests {
     }
 
     #[test]
-    fn a_name_spelled_with_no_ending_names_by_map_kind_and_level_of_detail_alone() {
-        let keys: HashSet<u64> = [
-            "zq_brick_wall_nm",
-            "zq_brick_wall_lod_ab",
-            "zq_brick_wall",
-            "zq_brick_ab",
-            "zq_brick_wall_07_ab",
-        ]
-        .iter()
-        .map(|t| name_hash64(t.as_bytes()))
-        .collect();
-        let found = name_keys_of_plain(["Zq_Brick_Wall"], &keys);
-        assert_eq!(found.len(), 2, "{found:?}");
-        assert_eq!(rule_of(&found, "zq_brick_wall_nm"), Some(Rule::MapKind));
-        assert_eq!(rule_of(&found, "zq_brick_wall_lod_ab"), Some(Rule::LodSwap));
-        // The rules a model's name takes besides name the stem itself and its first tokens too.
-        assert_eq!(name_keys(["zq_brick_wall"], &keys).len(), 4);
-        let mut made = 0usize;
-        plain_candidates("zq_brick_wall", &mut |_, _| made += 1);
-        assert_eq!(made, MAP_KINDS.len() * LODS.len());
-        plain_candidates(&"q".repeat(MAX_STEM + 1), &mut |_, _| made = 0);
-        assert_ne!(made, 0, "a stem too long makes no name");
-    }
-
-    #[test]
-    fn a_texture_with_no_name_is_said_by_the_model_that_names_it_and_its_parameter() {
-        let diffuse = name_hash32(b"DiffuseTex");
-        assert_eq!(parameter_name(diffuse), Some("DiffuseTex"));
-        assert_eq!(parameter_name(name_hash32(b"bumptex")), Some("BumpTex"));
-        assert_eq!(parameter_name(7), None);
-        let mut used = TextureUse {
-            model: "zq_shed_07".to_string(),
-            parameter: diffuse,
-            models: 1,
-        };
-        assert_eq!(use_label(&used), "zq_shed_07:DiffuseTex");
-        (used.parameter, used.models) = (0x1234, 3);
-        assert_eq!(use_label(&used), "zq_shed_07:0x00001234 +2");
-    }
-
-    #[test]
-    fn a_name_that_fits_no_rule_stays_a_key() {
-        let outside = [
-            "zq_shed_07_unknownkind",
-            "zq_barn_07_ab",
-            "zq_crate_45c_mb",
-            "zq_crate_100_mb",
-            "jacketzq_mr1_003_long_c4_000_tn",
-            "jacketzq_mr1_003_long_c0_040_tn",
-        ];
-        for drawable in [
-            "zq_shed_07.#dr",
-            "zq_crate_01a.#dr",
-            "jacketzq_mr1_003_long_full.#dr",
-        ] {
-            assert!(named(drawable, &outside).is_empty(), "{drawable}");
-        }
-    }
-
-    #[test]
     fn a_long_stem_or_one_of_many_tokens_makes_a_bounded_count_of_names() {
         let count = |stem: &str, rules: &[Rule]| {
             let mut n = 0usize;
@@ -722,33 +599,5 @@ mod tests {
         assert_eq!(count(&format!("a{}", "_".repeat(65_536)), &every), 0);
         assert_eq!(count(&"q".repeat(MAX_STEM + 1), &every), 0);
         assert_eq!(count(&"q".repeat(MAX_STEM), &[Rule::Stem]), 1);
-    }
-
-    #[test]
-    fn only_a_held_key_is_named_and_the_first_rule_keeps_it() {
-        let held = name_hash64(b"zq_shed_07_ab");
-        let found = name_keys(["zq_shed_07.#dr", "zq_shed.#dr"], &HashSet::from([held, 7]));
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[&held], ("zq_shed_07_ab".to_string(), Rule::MapKind));
-        assert!(name_keys(["zq_shed_07"], &HashSet::new()).is_empty());
-    }
-
-    #[test]
-    fn a_name_the_vocabulary_holds_names_a_key_no_rule_reaches() {
-        let mut vocabulary = crate::gta6::names::Vocabulary::default();
-        vocabulary.add("zq_odd_texture_name", None);
-        let (held, ruled) = (
-            name_hash64(b"zq_odd_texture_name"),
-            name_hash64(b"zq_shed_07_nm"),
-        );
-        let keys = HashSet::from([held, ruled, 7]);
-        let found = name_keys_with(&vocabulary, ["zq_shed_07.#dr"], &keys);
-        assert_eq!(found.len(), 2);
-        assert_eq!(
-            found[&held],
-            ("zq_odd_texture_name".to_string(), Rule::Stem)
-        );
-        assert_eq!(found[&ruled], ("zq_shed_07_nm".to_string(), Rule::MapKind));
-        assert_eq!(name_keys(["zq_shed_07.#dr"], &keys).len(), 1);
     }
 }

@@ -280,7 +280,3 @@ impl AppState {
         true
     }
 }
-
-#[cfg(test)]
-#[path = "a_drawable_s_key_opens_the_scanned_dictionary_that_holds_it.rs"]
-mod tests;

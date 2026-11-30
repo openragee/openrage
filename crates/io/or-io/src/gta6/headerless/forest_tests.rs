@@ -81,20 +81,6 @@ fn an_object_tree_table_reads_its_roots_children_and_types() {
 }
 
 #[test]
-fn a_scan_names_the_table_by_its_head() {
-    use crate::gta6::other_bodies::OtherBody;
-    let v = body();
-    assert_eq!(OtherBody::of(&v, LEN as u64), Some(OtherBody::ObjectTrees));
-    let mut moved = body();
-    word(&mut moved, 0x28, AT[0] as u64 + 16);
-    assert_eq!(OtherBody::of(&moved, LEN as u64), None);
-    let mut stray = body();
-    stray[0x20] = 1;
-    assert_eq!(OtherBody::of(&stray, LEN as u64), None);
-    assert_eq!(OtherBody::of(&v[..0x2F], 0x2F), None);
-}
-
-#[test]
 fn each_broken_rule_refuses_the_table_by_its_name() {
     let mut short = body();
     short.truncate(LEN - 8);

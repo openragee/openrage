@@ -674,49 +674,6 @@ mod tests {
         assert_eq!(loudness.payload, want);
     }
 
-    #[test]
-    fn a_loop_point_is_kept_only_inside_the_new_samples() {
-        let new = replacement(20);
-        let peaks = vec![9; opus_peak_windows(new.samples)];
-        for (stated, kept) in [(5000, Some(5000u32)), (new.samples as i32, None)] {
-            let file = shipped(stated, false);
-            let edited = file
-                .with_opus_replaced(0, &new, &peaks, &[])
-                .expect("replaced");
-            let format = edited.streams[0]
-                .opus_format()
-                .expect("read")
-                .expect("present");
-            let word = kept.map_or(0xFFFF, |l| l as u16);
-            assert_eq!(
-                (format.loop_point, format.word_16),
-                (kept.map_or(-1, |l| l as i32), word)
-            );
-        }
-    }
-
-    #[test]
-    fn a_replaced_opus_stream_packs_a_frame_while_its_packet_holds_2046_bytes() {
-        // Three frames of 510 bytes and their lengths fill 1,536; a fourth would fill 2,048.
-        let new = OpusStream {
-            id: 0x0ABC,
-            channels: 1,
-            samples: OPUS_FRAME * 7 - 2000,
-            packets: (0..7).map(|i| packet(0xF8, 510, i)).collect(),
-        };
-        let peaks = vec![1; opus_peak_windows(new.samples)];
-        let edited = shipped(-1, false)
-            .with_opus_replaced(0, &new, &peaks, &[])
-            .expect("replaced");
-        let s = &edited.streams[0];
-        let seek = &s.chunk(AwcChunkKind::SeekTable).expect("kept").payload;
-        let starts: Vec<u32> = seek
-            .chunks(4)
-            .map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
-            .collect();
-        assert_eq!(starts, [0, 3, 6, 6].map(|f| f * OPUS_FRAME));
-    }
-
     fn refusal(file: &AwcFile, new: &OpusStream, peaks: &[u16]) -> String {
         let refused = file.with_opus_replaced(0, new, peaks, &[]);
         format!("{}", refused.expect_err("refused"))

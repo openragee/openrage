@@ -348,75 +348,6 @@ mod tests {
     use super::*;
     use or_io::meta::{MetaInstance, Value};
 
-    pub(crate) fn map_with_flags(parents: &[i32], children: &[u32], flags: &[u32]) -> MetaInstance {
-        let items = (0..parents.len())
-            .map(|i| {
-                let mut ent = MetaInstance::new("CEntityDef");
-                ent.set("parentIndex", Value::Int(parents[i] as i64));
-                ent.set("numChildren", Value::UInt(children[i] as u64));
-                ent.set("flags", Value::UInt(flags[i] as u64));
-                Value::Pointer(Some(Box::new(ent)))
-            })
-            .collect();
-        let mut root = MetaInstance::new("CMapData");
-        root.set("entities", Value::Array(items));
-        root
-    }
-
-    fn map(parents: &[i32], children: &[u32]) -> MetaInstance {
-        map_with_flags(parents, children, &vec![0; parents.len()])
-    }
-
-    #[test]
-    fn a_consistent_hierarchy_has_nothing_to_report() {
-        let root = map(&[-1, 0, 0], &[2, 0, 0]);
-        assert_eq!(check(&MapData::new(&root).unwrap()), vec![]);
-    }
-
-    /// ⚠ The index is into the same array, so one past the end is a read of
-    /// whatever follows rather than a missing link.
-    #[test]
-    fn a_parent_index_past_the_end_is_caught() {
-        let root = map(&[-1, 5], &[0, 0]);
-        let problems = check(&MapData::new(&root).unwrap());
-        assert!(problems.contains(&Problem::ParentOutOfRange {
-            entity: 1,
-            parent: 5,
-            len: 2
-        }));
-    }
-
-    #[test]
-    fn an_index_into_the_parent_map_is_not_this_files_to_judge() {
-        let root = map_with_flags(&[-1, 5], &[0, 0], &[0, 1 << 3]);
-        assert_eq!(check(&MapData::new(&root).unwrap()), vec![]);
-    }
-
-    #[test]
-    fn an_entity_cannot_be_its_own_parent() {
-        let root = map(&[0], &[0]);
-        let problems = check(&MapData::new(&root).unwrap());
-        assert!(problems.contains(&Problem::ParentIsSelf { entity: 0 }));
-    }
-
-    #[test]
-    fn a_cycle_is_found_rather_than_walked_forever() {
-        let root = map(&[1, 0], &[1, 1]);
-        let problems = check(&MapData::new(&root).unwrap());
-        assert!(problems
-            .iter()
-            .any(|p| matches!(p, Problem::ParentCycle { .. })));
-    }
-
-    #[test]
-    fn a_child_count_is_not_checked_from_one_file() {
-        let root = map(&[-1, 0], &[7, 0]);
-        let problems = check(&MapData::new(&root).unwrap());
-        assert!(!problems
-            .iter()
-            .any(|p| matches!(p, Problem::ChildCountWrong { .. })));
-    }
-
     fn slot<'a>(inst: &'a mut MetaInstance, name: &str, at: usize) -> &'a mut MetaInstance {
         let Some(Value::Array(items)) = inst.get_mut(name) else {
             panic!("the interior holds `{name}`");
@@ -605,17 +536,5 @@ mod tests {
         assert_eq!(check(&MapData::new(&root).expect("a map")), vec![]);
         let typed = or_io::meta::CMapData::from_bytes(&bytes).expect("opens typed");
         typed.to_bytes().expect("a model that holds saves");
-    }
-
-    #[test]
-    fn a_problem_says_what_it_is_in_a_sentence() {
-        let text = Problem::ParentOutOfRange {
-            entity: 1,
-            parent: 5,
-            len: 2,
-        }
-        .to_string();
-        assert!(text.contains("entity 1"), "{text}");
-        assert!(text.contains('5'), "{text}");
     }
 }

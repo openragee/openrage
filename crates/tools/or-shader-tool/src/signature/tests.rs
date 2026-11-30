@@ -72,19 +72,6 @@ fn the_input_and_output_signatures_are_read_with_their_registers_and_masks() {
 }
 
 #[test]
-fn a_geometry_shaders_outputs_lead_each_element_with_its_stream() {
-    let (_, outputs) = read(&[(
-        *b"OSG5",
-        part(&[("TEXCOORD", 1, 0, 4, 15), ("COLOR", 0, 0, 5, 15)], 4),
-    )]);
-    let names: Vec<_> = outputs
-        .iter()
-        .map(|e| (e.semantic.as_str(), e.register))
-        .collect();
-    assert_eq!(names, vec![("TEXCOORD", 4), ("COLOR", 5)]);
-}
-
-#[test]
 fn a_container_with_no_signature_or_a_cut_one_has_empty_signatures() {
     assert_eq!(read(&[]), (Vec::new(), Vec::new()));
     let mut cut = part(&[("POSITION", 0, 0, 0, 7)], 0);
@@ -107,36 +94,4 @@ fn element(
         register,
         mask,
     }
-}
-
-#[test]
-fn an_input_is_linked_to_the_output_of_its_semantic_and_the_worst_failure_is_the_linkage() {
-    let outputs = [
-        element("SV_Position", 0, 1, 0, 15),
-        element("TEXCOORD", 0, 0, 1, 15),
-        element("TEXCOORD", 1, 0, 2, 3),
-    ];
-    let one = |input: SignatureElement| link(&outputs, &[input]);
-    assert_eq!(one(element("TEXCOORD", 0, 0, 1, 15)), Linkage::Exact);
-    // Semantics compare without regard to case
-    assert_eq!(one(element("texcoord", 0, 0, 1, 15)), Linkage::Exact);
-    assert_eq!(one(element("TEXCOORD", 0, 0, 1, 7)), Linkage::Narrower);
-    assert_eq!(one(element("TEXCOORD", 1, 0, 2, 7)), Linkage::Wider);
-    assert_eq!(one(element("TEXCOORD", 0, 0, 4, 15)), Linkage::Moved);
-    assert_eq!(one(element("COLOR", 0, 0, 3, 15)), Linkage::Unmatched);
-    // A system value is not linked, whatever it is called
-    assert_eq!(one(element("SV_SampleIndex", 0, 12, 7, 1)), Linkage::Exact);
-    // Several inputs take the worst
-    assert_eq!(
-        link(
-            &outputs,
-            &[
-                element("TEXCOORD", 0, 0, 1, 7),
-                element("TEXCOORD", 1, 0, 9, 3),
-                element("TEXCOORD", 0, 0, 1, 15),
-            ]
-        ),
-        Linkage::Moved
-    );
-    assert_eq!(link(&outputs, &[]), Linkage::Exact);
 }

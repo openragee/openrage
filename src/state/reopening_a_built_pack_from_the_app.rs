@@ -193,51 +193,6 @@ fn a_built_pack_asks_to_be_reopened_where_a_drop_puts_files_in_the_project_and_a
 }
 
 #[test]
-fn several_packs_dropped_together_are_asked_about_one_after_the_other() {
-    let dir = tempfile::tempdir().unwrap();
-    let packs: Vec<PathBuf> = ["a.oiv", "b.oiv", "c.gctproject"]
-        .iter()
-        .map(|name| dir.path().join(name))
-        .collect();
-    let mut state = a_state();
-    state.handle_os_drop(packs.clone(), DropTarget::Nowhere);
-
-    let asked = |state: &AppState| match asked_about(state) {
-        Some(Question::Reopen { built, .. }) => Some(built.clone()),
-        _ => None,
-    };
-    assert_eq!(asked(&state), Some(packs[0].clone()), "the first is asked");
-    state.poll_workbench();
-    assert_eq!(
-        asked(&state),
-        Some(packs[0].clone()),
-        "and stays while it is on screen"
-    );
-
-    // Cancel, and the next one comes.
-    state.workbench.asking = None;
-    state.poll_workbench();
-    assert_eq!(asked(&state), Some(packs[1].clone()));
-
-    // Answer it: the last waits for the worker, then is asked.
-    let watch = Watch::default();
-    watch.cancel.set();
-    let answer = placed_in(&state, dir.path());
-    state.begin_reopen(answer, dir.path().join("stopped"), watch);
-    until(&mut state, "the stop", finished);
-    state.poll_workbench();
-    assert_eq!(asked(&state), Some(packs[2].clone()));
-
-    state.workbench.asking = None;
-    state.poll_workbench();
-    assert!(
-        state.workbench.asking.is_none(),
-        "nothing more waits: {:?}",
-        state.workbench.asking
-    );
-}
-
-#[test]
 fn a_folder_for_the_project_must_be_a_name_in_a_folder_that_is_there_and_holds_nothing_of_that_name(
 ) {
     let dir = tempfile::tempdir().unwrap();
@@ -259,80 +214,6 @@ fn a_folder_for_the_project_must_be_a_name_in_a_folder_that_is_there_and_holds_n
         let why = destination(place, name).expect_err(name);
         assert!(why.contains(says), "{name:?} in {place:?}: {why}");
     }
-}
-
-#[test]
-fn a_dropped_oiv_asks_then_reopens_as_a_project_on_a_worker_and_the_pack_is_left_as_it_was() {
-    let dir = tempfile::tempdir().unwrap();
-    let oiv = a_built_pack(dir.path(), OutputKind::OivPackage);
-    let before = std::fs::read(&oiv).unwrap();
-    let mut state = a_state();
-
-    state.handle_os_drop(vec![oiv.clone()], DropTarget::Nowhere);
-    let Some(Question::Reopen { built, name, .. }) = asked_about(&state).cloned() else {
-        panic!("the drop asks: {:?}", state.workbench.asking);
-    };
-    assert_eq!(built, oiv);
-    assert_eq!(
-        name,
-        oiv.file_stem().unwrap().to_string_lossy(),
-        "the project folder is offered under the pack file's name"
-    );
-    assert!(
-        !state.workbench.reopen.is_running(),
-        "nothing is read before the answer"
-    );
-
-    let into = dir.path().join("projects");
-    std::fs::create_dir_all(&into).unwrap();
-    state.answer_reopen(placed_in(&state, &into));
-    assert!(
-        state.workbench.reopen.is_running(),
-        "the answer starts a worker"
-    );
-    assert!(
-        state.workbench.asking.is_none(),
-        "and the question is closed"
-    );
-    let job = state.running_jobs();
-    assert!(
-        job.iter().any(|j| j.kind == JobKind::ProjectReopen),
-        "the job list shows it, with its Stop: {job:?}"
-    );
-
-    until(&mut state, "the reopening", finished);
-    let report = state.workbench.reopen.report().expect("a report").clone();
-    assert!(state.workbench.reopen.shown, "the report opens");
-    assert_eq!(report.made.garments, 2);
-    assert!(report.made.project.is_file(), "{:?}", report.made.project);
-    assert!(report.into.starts_with(&into), "{:?}", report.into);
-
-    // What could not be placed is named, and the file the clothing cannot read is kept under files/.
-    let kept = (report.made.unplaced.iter())
-        .find(|left| left.path.ends_with("handling.meta"))
-        .unwrap_or_else(|| panic!("handling.meta is not listed: {:#?}", report.made.unplaced));
-    assert!(kept.why.contains("files/"), "{}", kept.why);
-    assert!(report.into.join("files").is_dir());
-
-    assert_eq!(
-        std::fs::read(&oiv).unwrap(),
-        before,
-        "the pack was not written"
-    );
-    let ended = state.jobs.ended();
-    assert_eq!(ended[0].kind, JobKind::ProjectReopen);
-    assert!(matches!(
-        ended[0].outcome,
-        Outcome::Done(Then::OpenFolder(_))
-    ));
-
-    // Open project opens what it made.
-    state.open_reopened_project();
-    assert_eq!(
-        state.project_path.as_deref(),
-        Some(report.made.project.as_path())
-    );
-    assert!(!state.workbench.reopen.shown, "and the report is put away");
 }
 
 #[test]

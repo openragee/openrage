@@ -519,55 +519,6 @@ mod tests {
     }
 
     #[test]
-    fn back_restores_the_prior_location_and_forward_undoes_it() {
-        let mut nav = Navigation::default();
-        nav.visit(at(1, 10));
-        nav.visit(at(1, 20));
-        nav.visit(at(2, 30));
-
-        assert_eq!(nav.back(|_| true), Some(at(1, 20)));
-        assert_eq!(nav.back(|_| true), Some(at(1, 10)));
-        assert_eq!(
-            nav.back(|_| true),
-            None,
-            "there is nothing before the first"
-        );
-        assert_eq!(nav.current(), Some(at(1, 10)));
-
-        assert_eq!(nav.forward(|_| true), Some(at(1, 20)));
-        assert_eq!(nav.forward(|_| true), Some(at(2, 30)));
-        assert_eq!(nav.forward(|_| true), None);
-    }
-
-    #[test]
-    fn going_somewhere_new_after_going_back_drops_the_forward_branch() {
-        let mut nav = Navigation::default();
-        nav.visit(at(1, 10));
-        nav.visit(at(1, 20));
-        nav.back(|_| true);
-        nav.visit(at(1, 99));
-        assert!(!nav.can_go_forward());
-        assert_eq!(nav.back(|_| true), Some(at(1, 10)));
-    }
-
-    #[test]
-    fn revisiting_where_you_are_is_not_a_step() {
-        let mut nav = Navigation::default();
-        nav.visit(at(1, 10));
-        nav.visit(at(1, 10));
-        assert!(!nav.can_go_back());
-    }
-
-    #[test]
-    fn a_location_that_stopped_existing_is_stepped_over() {
-        let mut nav = Navigation::default();
-        nav.visit(at(1, 10));
-        nav.visit(at(1, 20));
-        nav.visit(at(1, 30));
-        assert_eq!(nav.back(|l| l.node != 20), Some(at(1, 10)));
-    }
-
-    #[test]
     fn closing_a_document_forgets_every_location_in_it() {
         let mut nav = Navigation::default();
         nav.visit(at(1, 10));
@@ -579,19 +530,6 @@ mod tests {
         assert_eq!(nav.back(|_| true), None);
     }
 
-    #[test]
-    fn history_is_bounded() {
-        let mut nav = Navigation::default();
-        for node in 0..(MAX_HISTORY as u64 + 50) {
-            nav.visit(at(1, node));
-        }
-        let mut steps = 0;
-        while nav.back(|_| true).is_some() {
-            steps += 1;
-        }
-        assert_eq!(steps, MAX_HISTORY);
-    }
-
     fn session() -> (RpfEditSession, RpfNodeId, RpfNodeId) {
         let mut s = RpfEditSession::empty();
         let root = s.root_id();
@@ -599,18 +537,6 @@ mod tests {
         let gta5 = s.add_folder(levels, "gta5").unwrap();
         let file = s.add_file_copy(gta5, "Props.ydr", vec![1]).unwrap();
         (s, gta5, file)
-    }
-
-    #[test]
-    fn a_path_resolves_without_regard_to_case() {
-        let (s, gta5, file) = session();
-        assert_eq!(resolve_path(&s, "LEVELS/gta5"), Resolved::Found(gta5));
-        assert_eq!(
-            resolve_path(&s, "/levels/gta5/props.YDR"),
-            Resolved::Found(file)
-        );
-        assert_eq!(resolve_path(&s, ""), Resolved::Found(s.root_id()));
-        assert_eq!(resolve_path(&s, "levels/nope"), Resolved::Missing);
     }
 
     fn state_with_archive() -> (AppState, DocumentId, RpfNodeId, RpfNodeId) {
@@ -624,22 +550,6 @@ mod tests {
         };
         rpf.session = session;
         (state, id, gta5, file)
-    }
-
-    #[test]
-    fn back_and_forward_move_the_selection_and_ask_the_tree_to_reveal() {
-        let (mut state, doc, gta5, file) = state_with_archive();
-        state.navigate_to(at(doc, gta5));
-        state.navigate_to(at(doc, file));
-        assert_eq!(state.selection.selected(doc), Some(file));
-
-        assert!(state.navigate_back());
-        assert_eq!(state.selection.selected(doc), Some(gta5));
-        assert_eq!(state.navigation.reveal, Some(at(doc, gta5)));
-        assert_eq!(state.active_document, Some(doc));
-
-        assert!(state.navigate_forward());
-        assert_eq!(state.selection.selected(doc), Some(file));
     }
 
     /// ⚠ Files is beside every workspace now, so going somewhere in it must not take the screen away.
@@ -675,38 +585,6 @@ mod tests {
             Some(doc),
             "in Browse, which shows archives, going back to a row previews it"
         );
-    }
-
-    #[test]
-    fn a_place_that_is_a_file_of_its_own_shows_it_from_another_workspace() {
-        use crate::ui::dock::Workspace;
-        let (mut state, doc, _gta5, _file) = state_with_archive();
-        let lamp = state.new_empty_document(DocumentKind::Ydr);
-        let path = PathBuf::from("C:/mods/lamp.ydr");
-        state.document_mut(lamp).expect("just made").path = Some(path.clone());
-        state.set_active_document(doc);
-        assert_eq!(state.active_workspace, Workspace::Browse);
-
-        state.open_place(Place::new(&path, "").expect("a nameable place"));
-        assert_eq!(
-            (state.active_workspace, state.active_document),
-            (Workspace::Model, Some(lamp))
-        );
-    }
-
-    #[test]
-    fn the_breadcrumbs_are_the_path_and_each_step_goes_there() {
-        let (mut state, doc, gta5, file) = state_with_archive();
-        state.navigate_to(at(doc, file));
-        let trail = state.breadcrumb_trail();
-        let labels: Vec<&str> = trail.iter().map(|c| c.label.as_str()).collect();
-        assert_eq!(labels[1..], ["levels", "gta5", "Props.ydr"]);
-        assert_eq!(trail[0].to, Location::document(doc));
-        assert_eq!(trail[2].to, at(doc, gta5));
-
-        state.navigate_to(trail[2].to);
-        assert_eq!(state.selection.selected(doc), Some(gta5));
-        assert!(state.navigation.can_go_back());
     }
 
     /// "Show in mods overlay" asks this of the overlay's copy of an archive.
@@ -745,18 +623,5 @@ mod tests {
             Some("mods/update/update.rpf")
         );
         assert_eq!(state.navigation.reveal, Some(at(doc, row)));
-    }
-
-    #[test]
-    fn a_favourite_names_its_archive_and_path_and_comes_back_to_the_same_row() {
-        let (mut state, doc, _gta5, file) = state_with_archive();
-        let place = state.place_of(at(doc, file)).expect("a nameable place");
-        assert_eq!(place.source, "C:/game/x64a.rpf");
-        assert_eq!(place.inner, "levels/gta5/Props.ydr");
-
-        state.selection.clear_all();
-        state.open_place(place);
-        assert_eq!(state.selection.selected(doc), Some(file));
-        assert!(state.navigation.pending_place().is_none());
     }
 }

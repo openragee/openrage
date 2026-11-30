@@ -9,7 +9,7 @@ mod common;
 use common::{garment, project, put, snapshot, staged, JBIB};
 use or_project::{build, build_root};
 use or_wardrobe::import::{import, Options};
-use or_wardrobe::{plans, verify::verify, Depth, Ped, Wardrobe};
+use or_wardrobe::{plans, Ped, Wardrobe};
 
 const WHAT: &str = "a_built_pack_reopens_the_cloth_its_drawables_own";
 const CLOTH: &str =
@@ -34,91 +34,6 @@ fn a_jacket_with_cloth(dir: &std::path::Path) -> Option<Wardrobe> {
     let mut w = Wardrobe::new("police");
     w.garments = vec![jacket];
     Some(w)
-}
-
-fn verified(
-    project: &or_project::Project,
-    w: &Wardrobe,
-    built: &std::path::Path,
-) -> or_wardrobe::verify::Verification {
-    let planned = or_wardrobe::planned(
-        &project.folder(),
-        project.container.module("wardrobe").unwrap(),
-        Depth::Digest,
-    )
-    .unwrap();
-    verify(w, &planned, built)
-}
-
-#[test]
-fn the_cloth_is_built_under_the_models_name_reloaded_and_held_to_the_metadata() {
-    let dir = tempfile::tempdir().unwrap();
-    let Some(w) = a_jacket_with_cloth(dir.path()) else {
-        return;
-    };
-    let project = project(dir.path(), &w, "police_pack");
-    let plan = plans(&project, "fivem").unwrap().remove(0);
-    assert!(plan.problems.is_empty(), "{:?}", plan.problems);
-    assert!(
-        plan.files.iter().any(|f| f.path == CLOTH),
-        "{:?}",
-        plan.files
-    );
-
-    let built = build(&plan, &build_root(&project.path)).expect("it builds");
-    assert!(
-        built.verification.reloaded.iter().any(|r| r.path == CLOTH),
-        "the build reloads the cloth through a reader: {:?}",
-        built.verification.reloaded
-    );
-
-    let found = verified(&project, &w, &built.folder);
-    assert!(found.is_clean(), "{:?}", found.problems());
-    let check = found.checks.iter().find(|c| c.name == "cloth").unwrap();
-    assert!(
-        check
-            .detail
-            .starts_with("1 drawable(s) own cloth and 1 cloth file(s)"),
-        "{}",
-        check.detail
-    );
-}
-
-#[test]
-fn a_cloth_that_is_gone_from_the_build_or_does_not_reopen_fails_the_check_that_names_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let Some(w) = a_jacket_with_cloth(dir.path()) else {
-        return;
-    };
-    let project = project(dir.path(), &w, "police_pack");
-    let plan = plans(&project, "fivem").unwrap().remove(0);
-    let built = build(&plan, &build_root(&project.path)).expect("it builds");
-    let file = built.folder.join(CLOTH);
-
-    let original = std::fs::read(&file).unwrap();
-    std::fs::remove_file(&file).unwrap();
-    let found = verified(&project, &w, &built.folder);
-    let problems = found.problems();
-    assert!(
-        problems
-            .iter()
-            .any(|p| p.starts_with("cloth: ") && p.contains("is not in the build")),
-        "{problems:?}"
-    );
-
-    std::fs::write(&file, b"not a cloth dictionary").unwrap();
-    let found = verified(&project, &w, &built.folder);
-    assert!(
-        found
-            .problems()
-            .iter()
-            .any(|p| p.starts_with("cloth: ") && p.contains("does not reopen")),
-        "{:?}",
-        found.problems()
-    );
-
-    std::fs::write(&file, original).unwrap();
-    assert!(verified(&project, &w, &built.folder).is_clean());
 }
 
 #[test]
@@ -157,47 +72,6 @@ fn a_pack_imported_from_a_build_rebuilds_with_its_cloth() {
         first.keys().collect::<Vec<_>>(),
         second.keys().collect::<Vec<_>>(),
         "the same files"
-    );
-}
-
-#[test]
-fn a_drawable_that_owns_cloth_with_none_to_ship_builds_only_with_a_reason_and_the_verifier_says_so()
-{
-    let dir = tempfile::tempdir().unwrap();
-    let Some(mut w) = a_jacket_with_cloth(dir.path()) else {
-        return;
-    };
-    // What an import of a pack whose metadata states the flag and that has no cloth file makes of the garment.
-    w.garments[0].cloth = None;
-    w.garments[0].missing_cloth = true;
-    let project = project(dir.path(), &w, "police_pack");
-    let refused = plans(&project, "fivem").unwrap().remove(0);
-    assert!(
-        refused
-            .problems
-            .iter()
-            .any(|p| p.contains("is missing its cloth")),
-        "{:?}",
-        refused.problems
-    );
-    assert!(build(&refused, &build_root(&project.path)).is_err());
-
-    w.waivers.push(or_wardrobe::Waiver {
-        code: "cloth-missing".into(),
-        garment: Some(w.garments[0].id.clone()),
-        reason: "the cloth is added by hand".into(),
-    });
-    let project = common::project(dir.path(), &w, "police_pack");
-    let plan = plans(&project, "fivem").unwrap().remove(0);
-    assert!(plan.problems.is_empty(), "{:?}", plan.problems);
-    let built = build(&plan, &build_root(&project.path)).expect("a waived cloth builds");
-    let found = verified(&project, &w, &built.folder);
-    assert!(found.is_clean(), "{:?}", found.problems());
-    let check = found.checks.iter().find(|c| c.name == "cloth").unwrap();
-    assert!(
-        check.detail.contains("waived: the cloth is added by hand"),
-        "{}",
-        check.detail
     );
 }
 

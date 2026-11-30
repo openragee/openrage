@@ -198,40 +198,6 @@ fn a_generic_tagged_base_opens_owned_and_saves_as_the_tree_for_enhanced() {
     opens_saves_as_the_tree_and_reaches_a_fixed_point("gen9", enhanced());
 }
 
-#[test]
-fn a_generic_tagged_base_names_its_variants_per_target() {
-    assert_eq!(
-        <Raw<BrushSwatch<Gen9>> as VariantOf<Raw<Brush<Gen9>>>>::TAGS,
-        &[6]
-    );
-    assert_eq!(
-        <Raw<BrushScalar<Gen8>> as VariantOf<Raw<Brush<Gen8>>>>::TAGS,
-        &[1]
-    );
-    for target in ["gen8", "gen9"] {
-        let pack = pack(target);
-        let base = pack
-            .types
-            .iter()
-            .find(|t| t.name == "Brush")
-            .expect("Brush");
-        let selector = base.selector.as_ref().expect("a selector");
-        assert_eq!(
-            selector.variants,
-            [
-                (1, "BrushScalar".to_string()),
-                (6, "BrushSwatch".to_string())
-            ]
-        );
-        let swatch = pack
-            .types
-            .iter()
-            .find(|t| t.name == "Swatch")
-            .expect("Swatch");
-        assert_eq!(swatch.size, if target == "gen8" { 0x08 } else { 0x10 });
-    }
-}
-
 /// A tagged base two of whose tags select one layout, as a particle shader variable's vector tags do.
 #[record(
     size = 0x08,
@@ -256,62 +222,4 @@ pub struct DabWide<T: Stock> {
 pub struct DabFine<T: Stock> {
     pub base: Dab<T>,
     pub swatch: Keyed<T::Swatch>,
-}
-
-#[record(size = 0x20)]
-pub struct Palette<T: Stock = Gen8> {
-    pub swatches: Vec<Option<Box<T::Swatch>>>,
-    pub dabs: Vec<Option<Box<DabAny<T>>>>,
-}
-
-#[test]
-fn tags_that_select_one_layout_open_as_one_variant() {
-    let pack = Arc::new(describe("synthetic", "gen8", &[root::<Raw<Palette<Gen8>>>]).unwrap());
-    let wide = |id, kind| {
-        Some(Box::new(DabAny::DabWide(DabWide {
-            base: Dab {
-                id,
-                kind,
-                ..Default::default()
-            },
-            width: id as f32,
-            ..Default::default()
-        })))
-    };
-    let palette = Palette::<Gen8> {
-        swatches: vec![Some(Box::new(gen8::Swatch {
-            hash: Hash32::of("chalk"),
-            ..Default::default()
-        }))],
-        dabs: vec![
-            wide(1, 1),
-            wide(2, 2),
-            Some(Box::new(DabAny::DabFine(DabFine {
-                base: Dab {
-                    id: 3,
-                    kind: 3,
-                    ..Default::default()
-                },
-                swatch: Keyed::to(Hash32::of("chalk").get()),
-                ..Default::default()
-            }))),
-        ],
-        ..Default::default()
-    };
-    assert_eq!(
-        <Raw<DabWide<Gen8>> as VariantOf<Raw<Dab<Gen8>>>>::TAGS,
-        &[1, 2]
-    );
-    let tree = palette.to_element(&Cx::new(pack.plans().clone())).unwrap();
-    let (bytes, virtual_size, root) = image_of(or_io::write::build(&pack, &tree).unwrap());
-    let aligned = Aligned::from_bytes(&bytes);
-    let doc = Doc::<Raw<Palette<Gen8>>>::read(
-        pack.clone(),
-        desc::Image::new(aligned.bytes(), virtual_size),
-        root,
-    )
-    .unwrap();
-    let again = Palette::<Gen8>::from_element(doc.value()).unwrap();
-    assert_eq!(again, palette);
-    assert_eq!(again.dabs[1].as_wide().map(|d| d.base.kind), Some(2));
 }

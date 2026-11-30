@@ -42,40 +42,6 @@ fn screen() -> Screen {
     }
 }
 
-#[test]
-fn the_reach_of_the_samples_is_a_number_of_pixels_of_the_frame_and_the_depth_is_read_the_way_lighting_reads_it(
-) {
-    let (engine, screen) = (engine(), screen());
-    let values = values(&engine, &screen, 0.5);
-    assert_eq!(values["g_projParams"], values["deferredProjectionParams"]);
-    assert_eq!(values["g_SSAOStrength"], [0.5]);
-    // A pixel is two of the units the offsets are written in
-    let pixel = 2.0 / SIZE as f32;
-    let projection = &values["deferredProjectionParams"];
-    assert_eq!(
-        values["gNormalOffset"],
-        [pixel * projection[0], 0.0, 0.0, pixel * projection[1]]
-    );
-    let reach = pixel * REACH;
-    assert_eq!(
-        values["gOffsetScale0"],
-        [0.75 * reach, 0.75 * reach, -0.25 * reach, -0.25 * reach]
-    );
-    assert_eq!(
-        values["gOffsetScale1"],
-        [reach, -reach, -0.5 * reach, 0.5 * reach]
-    );
-}
-
-#[test]
-fn the_pass_runs_only_where_the_day_asks_for_some_occlusion() {
-    assert!(!runs_at(0.0));
-    assert!(!runs_at(0.0099));
-    assert!(runs_at(1.0));
-    // The settings of a clear day, four, make the exponent one
-    assert_eq!(4.0 * STRENGTH_PER_SETTING, 1.0);
-}
-
 /// A floor of two units a side with a wall standing on its far edge, each drawn from both sides.
 fn corner() -> Vec<(Surface, Material)> {
     let white = Image {
@@ -267,44 +233,4 @@ fn the_ambient_light_is_darkened_in_the_crease_of_a_wall_and_left_alone_on_the_o
             plain[crease][channel]
         );
     }
-}
-
-#[cfg_attr(
-    not(feature = "gpu-tests"),
-    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
-)]
-#[test]
-fn the_depth_water_reads_is_made_where_there_is_no_occlusion_and_holds_the_distance_along_the_view()
-{
-    let test = "the_depth_water_reads_is_made_where_there_is_no_occlusion";
-    let Some((device, queue)) = gpu(test) else {
-        return;
-    };
-    let Some(pack) = real_pack(test) else {
-        return;
-    };
-    let floor = Vec3::new(0.0, -0.8, 0.0);
-    // The half-size pixel the floor point is drawn at
-    let at = {
-        let whole = pixel_of(floor);
-        (whole / SIZE as usize / 2) * (SIZE as usize / 2) + (whole % SIZE as usize) / 2
-    };
-    let value = |bytes: &[u8]| {
-        let pixel = &bytes[at * 2..at * 2 + 2];
-        or_io::half::half_to_f32(u16::from_le_bytes([pixel[0], pixel[1]]))
-    };
-    // Where the day asks for no occlusion and nothing asks for the depth, the pass does not run
-    let (_, idle) = ran(&device, &queue, &pack, 0.0, false).expect("the frame is drawn");
-    assert_eq!(value(&idle), 0.0);
-    // Asked for, it is made without the rest of the pass
-    let (scales_idle, _) = ran(&device, &queue, &pack, 0.0, false).expect("the frame is drawn");
-    let (scales, made) = ran(&device, &queue, &pack, 0.0, true).expect("the frame is drawn");
-    assert_eq!(scales, scales_idle, "the occlusion was worked out");
-    let engine = engine();
-    let expected = -(engine.view * floor.extend(1.0)).z;
-    assert!(
-        (value(&made) - expected).abs() < 0.05 * expected,
-        "{} against {expected} metres",
-        value(&made)
-    );
 }

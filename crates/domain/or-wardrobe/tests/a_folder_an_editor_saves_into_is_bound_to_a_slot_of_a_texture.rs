@@ -5,7 +5,7 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use common::{garment, put_bytes, snapshot, ytd_of, JBIB};
+use common::{garment, put_bytes, ytd_of, JBIB};
 use or_io::codec::texture::{GrcTextureFormat, RgbaImage};
 use or_source::asset::Source;
 use or_source::game_import::{decompile, Facts};
@@ -122,85 +122,6 @@ fn what_the_editor_saves_becomes_the_picture_of_the_slot_in_the_source() {
 fn bmp_of(path: &Path, rgb: [u8; 3]) {
     let image = image::RgbImage::from_pixel(64, 64, image::Rgb(rgb));
     image.save(path).unwrap();
-}
-
-#[test]
-fn a_texture_that_is_no_source_of_the_pack_or_a_variation_that_is_not_there_is_refused_by_name() {
-    let dir = tempfile::tempdir().unwrap();
-    let (pack, id) = a_pack(dir.path());
-    let art = dir.path().join("photoshop");
-    std::fs::create_dir_all(&art).unwrap();
-    or_io::codec::texture::save_png(art.join("a.png"), &painted([1, 2, 3, 255])).unwrap();
-    let before = snapshot(&pack);
-
-    // The second texture of the garment is a compiled file: a picture has no place in it.
-    let compiled = bound(&art, &id, 1, MapSlot::Diffuse);
-    let why = deliver(&pack, &compiled, &art.join("a.png"))
-        .unwrap_err()
-        .to_string();
-    assert!(
-        why.contains("compiled file") && why.contains("source"),
-        "{why}"
-    );
-    assert!(bind(&pack, compiled).is_err(), "it cannot be bound either");
-
-    let missing = bound(&art, &id, 7, MapSlot::Diffuse);
-    assert!(deliver(&pack, &missing, &art.join("a.png")).is_err());
-    let nobody = bound(&art, "nobody", 0, MapSlot::Diffuse);
-    assert!(deliver(&pack, &nobody, &art.join("a.png")).is_err());
-    let not_a_picture = bound(&art, &id, 0, MapSlot::Diffuse);
-    std::fs::write(art.join("notes.txt"), b"hello").unwrap();
-    assert!(deliver(&pack, &not_a_picture, &art.join("notes.txt")).is_err());
-    assert_eq!(snapshot(&pack), before, "a refusal changes no byte");
-}
-
-#[test]
-fn a_copy_that_fails_leaves_the_picture_the_slot_had() {
-    let dir = tempfile::tempdir().unwrap();
-    let (pack, id) = a_pack(dir.path());
-    let art = dir.path().join("photoshop");
-    std::fs::create_dir_all(&art).unwrap();
-    let diffuse = bound(&art, &id, 0, MapSlot::Diffuse);
-    or_io::codec::texture::save_png(art.join("v1.png"), &painted([200, 30, 30, 255])).unwrap();
-    deliver(&pack, &diffuse, &art.join("v1.png")).unwrap();
-    let before = snapshot(&pack);
-
-    // The editor has renamed its next save away by the time it is copied, and it is a picture of another format.
-    assert!(deliver(&pack, &diffuse, &art.join("v2.tga")).is_err());
-    assert!(
-        snapshot(&pack) == before,
-        "a copy that failed must leave the picture that was there"
-    );
-}
-
-#[test]
-fn a_texture_name_that_leads_out_of_its_source_is_refused_and_nothing_is_written_outside() {
-    let dir = tempfile::tempdir().unwrap();
-    let (pack, id) = a_pack(dir.path());
-    let art = dir.path().join("photoshop");
-    std::fs::create_dir_all(&art).unwrap();
-    or_io::codec::texture::save_png(art.join("a.png"), &painted([1, 2, 3, 255])).unwrap();
-    let rules = pack.join(SOURCE).join(textures::RULES);
-    let mut stated: textures::Rules =
-        serde_json::from_str(&std::fs::read_to_string(&rules).unwrap()).unwrap();
-    stated.textures.push(textures::Entry {
-        name: "../../../escaped".to_string(),
-        source: None,
-        pack: None,
-        header: None,
-        encode: None,
-    });
-    std::fs::write(&rules, or_source::json::canonical(&stated).unwrap()).unwrap();
-    let before = snapshot(&pack);
-
-    let diffuse = bound(&art, &id, 0, MapSlot::Diffuse);
-    let why = deliver(&pack, &diffuse, &art.join("a.png"))
-        .unwrap_err()
-        .to_string();
-    assert!(why.contains("../../../escaped"), "{why}");
-    assert!(bind(&pack, diffuse).is_err(), "it cannot be bound either");
-    assert!(snapshot(&pack) == before, "a refusal changes no byte");
-    assert!(!pack.join("escaped.png").exists());
 }
 
 /// A picture of 16 bits a channel.

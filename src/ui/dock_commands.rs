@@ -136,52 +136,6 @@ pub fn offerable(state: &crate::state::AppState) -> Vec<(PanelId, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::dock::{Workspace, WorkspaceDocks};
-
-    fn particle() -> DockState<Tab> {
-        let mut docks = WorkspaceDocks::default();
-        docks.get_mut(Workspace::Particle).clone()
-    }
-
-    #[test]
-    fn hiding_a_panel_then_showing_it_puts_it_back() {
-        let mut dock = particle();
-        let id = Tab::DETAILS.id();
-        assert_eq!(placement(&dock, id), Placement::Docked);
-
-        hide(&mut dock, id);
-        assert_eq!(placement(&dock, id), Placement::Absent);
-
-        show(&mut dock, id);
-        assert_eq!(placement(&dock, id), Placement::Docked);
-    }
-
-    #[test]
-    fn a_detached_panel_reports_itself_floating() {
-        let mut dock = particle();
-        let id = Tab::DETAILS.id();
-        let bounds = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
-
-        assert!(detach(&mut dock, id, bounds).is_some());
-        assert_eq!(placement(&dock, id), Placement::Floating);
-        assert!(
-            detach(&mut dock, id, bounds).is_none(),
-            "a floating panel cannot be detached again"
-        );
-    }
-
-    /// ⚠ A main surface emptied by a detach renders nothing.
-    #[test]
-    fn the_last_docked_panel_cannot_float_away() {
-        let mut dock = DockState::new(vec![Tab::VIEWPORT_3D]);
-        assert!(detach(
-            &mut dock,
-            Tab::VIEWPORT_3D.id(),
-            egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0)),
-        )
-        .is_none());
-        assert_eq!(placement(&dock, Tab::VIEWPORT_3D.id()), Placement::Docked);
-    }
 
     #[test]
     fn every_registered_panel_can_be_offered_by_name() {

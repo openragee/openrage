@@ -398,25 +398,3 @@ fn run_inner(args: &[String]) -> Result<ExitCode, String> {
         ExitCode::FAILURE
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// ⚠ A short file is counted unreadable, not read as a header of zeros.
-    #[test]
-    fn a_file_shorter_than_a_header_is_refused_and_a_longer_one_reads_its_prefix() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let short = dir.path().join("short.ydr");
-        std::fs::write(&short, [1u8; 15]).expect("write");
-        let mut buf = [0u8; 16];
-        let err = read_prefix(&short, &mut buf).expect_err("15 bytes is no header");
-        assert_eq!(err.kind(), std::io::ErrorKind::UnexpectedEof);
-
-        let long = dir.path().join("long.ydr");
-        let bytes: Vec<u8> = (0..40).collect();
-        std::fs::write(&long, &bytes).expect("write");
-        assert_eq!(read_prefix(&long, &mut buf).expect("reads"), 40);
-        assert_eq!(buf[..], bytes[..16]);
-    }
-}

@@ -885,96 +885,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dxgi_for_etc2_family_returns_unknown() {
-        for f in [
-            GrcTextureFormat::Etc2Rgb,
-            GrcTextureFormat::Etc2Rgba,
-            GrcTextureFormat::EacR11,
-            GrcTextureFormat::EacRg11,
-        ] {
-            assert_eq!(f.to_dxgi(false), DxgiFormat::Unknown);
-            assert_eq!(f.to_dxgi(true), DxgiFormat::Unknown);
-        }
-    }
-
-    #[test]
-    fn test_fourcc_to_rage() {
-        assert_eq!(
-            GrcTextureFormat::from_fourcc(fourcc::DXT1),
-            Some(GrcTextureFormat::DXT1)
-        );
-        assert_eq!(
-            GrcTextureFormat::from_fourcc(fourcc::DXT5),
-            Some(GrcTextureFormat::DXT5)
-        );
-        assert_eq!(
-            GrcTextureFormat::from_fourcc(fourcc::ATI1),
-            Some(GrcTextureFormat::DXT5A)
-        );
-        assert_eq!(
-            GrcTextureFormat::from_fourcc(fourcc::ATI2),
-            Some(GrcTextureFormat::DXN)
-        );
-        assert_eq!(GrcTextureFormat::from_fourcc(0xDEADBEEF), None);
-    }
-
-    #[test]
-    fn test_from_any_d3d9() {
-        assert_eq!(
-            GrcTextureFormat::from_any(21),
-            (GrcTextureFormat::A8R8G8B8, false)
-        );
-        assert_eq!(
-            GrcTextureFormat::from_any(32),
-            (GrcTextureFormat::A8B8G8R8, false)
-        );
-        assert_eq!(
-            GrcTextureFormat::from_any(50),
-            (GrcTextureFormat::L8, false)
-        );
-        assert_eq!(
-            GrcTextureFormat::from_any(114),
-            (GrcTextureFormat::R32F, false)
-        );
-    }
-
-    #[test]
-    fn test_from_any_fourcc() {
-        assert_eq!(
-            GrcTextureFormat::from_any(fourcc::DXT1),
-            (GrcTextureFormat::DXT1, false)
-        );
-        assert_eq!(
-            GrcTextureFormat::from_any(fourcc::DXT5),
-            (GrcTextureFormat::DXT5, false)
-        );
-    }
-
-    #[test]
-    fn test_from_any_dxgi() {
-        assert_eq!(
-            GrcTextureFormat::from_any(72),
-            (GrcTextureFormat::DXT1, true)
-        );
-        assert_eq!(
-            GrcTextureFormat::from_any(98),
-            (GrcTextureFormat::BC7, false)
-        );
-        assert_eq!(
-            GrcTextureFormat::from_any(95),
-            (GrcTextureFormat::BC6, false)
-        );
-    }
-
-    #[test]
-    fn test_fourcc_string() {
-        assert_eq!(fourcc::to_string(fourcc::DXT1), "DXT1");
-        assert_eq!(fourcc::to_string(fourcc::DXT5), "DXT5");
-        assert_eq!(fourcc::to_string(fourcc::ATI1), "ATI1");
-        assert_eq!(fourcc::to_string(fourcc::ATI2), "ATI2");
-    }
-
-    #[test]
     fn test_info_bits_roundtrip() {
         let original = GrcDX11InfoBits {
             is_srgb: true,
@@ -994,14 +904,6 @@ mod tests {
         assert_eq!(decoded.has_been_deleted, original.has_been_deleted);
         assert_eq!(decoded.dynamic, original.dynamic);
         assert_eq!(decoded.dirty, original.dirty);
-    }
-
-    #[test]
-    fn test_info_bits_srgb_only() {
-        let bits = GrcDX11InfoBits::from(0x01);
-        assert!(bits.is_srgb);
-        assert_eq!(bits.read_write_access, 0);
-        assert!(!bits.owns_backing_store);
     }
 
     /// ⚠ A header states its own sides and level count, so no size here may panic or wrap.

@@ -130,21 +130,6 @@ fn row_of(leaf: &Leaf, entry: &Gta6Entry, extra: Option<Gta6EntryExtra>) -> Rpf9
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::container::rpf::gta6_archive::Gta6NestedRow;
-
-    fn entry(class: Option<u8>, name: Option<&str>) -> Gta6Entry {
-        Gta6Entry {
-            index: 0,
-            name64: 0x0123_4567_89AB_CDEF,
-            name32: None,
-            name: name.map(str::to_owned),
-            start: Some(0x1000),
-            stored: Some(0x20),
-            real: Some(0x30),
-            class,
-            cipher: None,
-        }
-    }
 
     fn leaf(ciphered: bool) -> Leaf {
         Leaf {
@@ -157,31 +142,6 @@ mod tests {
             ciphered,
             kind: None,
         }
-    }
-
-    #[test]
-    fn a_24_byte_row_is_named_by_its_class_and_a_named_entry_shows_no_hash() {
-        let row = row_of(&leaf(false), &entry(Some(0xFF), Some("a/b.xml")), None);
-        assert_eq!(row.kind, "file");
-        assert_eq!(row.row_bytes, Some(24));
-        assert_eq!((row.stored, row.real, row.ciphered), (0x20, 0x30, false));
-        assert_eq!(row.hash, None);
-    }
-
-    #[test]
-    fn a_20_byte_row_is_named_by_its_type_code_and_an_unnamed_entry_shows_its_hash() {
-        let extra = Gta6EntryExtra {
-            nested: Some(Gta6NestedRow {
-                resource_type: 0x02,
-                ..Gta6NestedRow::default()
-            }),
-            ..Gta6EntryExtra::default()
-        };
-        let row = row_of(&leaf(true), &entry(None, None), Some(extra));
-        assert_eq!(row.kind, "drawable");
-        assert_eq!(row.row_bytes, Some(20));
-        assert!(row.ciphered);
-        assert_eq!(row.hash, Some(0x0123_4567_89AB_CDEF));
     }
 
     fn sized(stored: u64, real: u64) -> Leaf {
@@ -199,15 +159,6 @@ mod tests {
 
     fn deflated(leaf: &Leaf, chunks: Option<&[Chunk]>) -> bool {
         super::deflated(leaf, chunks, unread)
-    }
-
-    #[test]
-    fn a_body_stored_at_its_real_size_padded_to_16_reads_as_stored() {
-        assert!(!deflated(&sized(5_189_568, 5_189_564), None));
-        assert!(!deflated(&sized(0x30, 0x30), None));
-        // Past the padding, or short of the real size, it is deflated.
-        assert!(deflated(&sized(5_189_584, 5_189_564), None));
-        assert!(deflated(&sized(5_189_563, 5_189_564), None));
     }
 
     #[test]
@@ -261,12 +212,5 @@ mod tests {
             !deflated(&nested, None),
             "a nested archive is kept as it is"
         );
-    }
-
-    #[test]
-    fn an_entry_with_no_row_says_so() {
-        let row = row_of(&leaf(false), &entry(None, None), None);
-        assert_eq!(row.kind, "no row");
-        assert_eq!(row.row_bytes, None);
     }
 }

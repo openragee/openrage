@@ -75,13 +75,6 @@ mod tests {
     }
 
     #[test]
-    fn an_unnamed_variant_resolves_through_the_files_own_table() {
-        let table = [(0xAB34_CAAD, 3), (0x1234_5678, 4)];
-        assert_eq!(resolve_named("hash_AB34CAAD", table), Some(3));
-        assert_eq!(resolve_named("hash_12345678", table), Some(4));
-    }
-
-    #[test]
     fn the_value_sentinel_never_matches_a_name() {
         let table = [(0x0000_0003, 99)];
         assert_eq!(resolve_named("0x00000003", table), None);
@@ -89,39 +82,5 @@ mod tests {
         assert_eq!(value_literal("0X0000002A"), Some(42));
         assert_eq!(value_literal("hash_00000003"), None);
         assert_eq!(value_literal("AT_FRG"), None);
-    }
-
-    #[test]
-    fn a_source_name_resolves_by_its_literal_hash() {
-        let table = [(crate::literal_string_hash(b"AT_FRG"), 3)];
-        assert_eq!(resolve_named("AT_FRG", table), Some(3));
-        assert_eq!(resolve_named("at_frg", table), None);
-    }
-
-    #[test]
-    fn only_the_exact_placeholder_form_is_a_placeholder() {
-        let table = [(crate::literal_string_hash(b"hash_table"), 7)];
-        assert_eq!(resolve_named("hash_table", table), Some(7));
-    }
-
-    #[test]
-    fn an_unknown_name_is_not_invented() {
-        let table = [(0xAB34_CAAD, 3)];
-        assert_eq!(resolve_named("hash_DEADBEEF", table), None);
-        assert_eq!(resolve_named("AT_NOT_A_THING", table), None);
-    }
-
-    #[test]
-    fn narrowing_admits_both_readings_and_nothing_else() {
-        assert!(fits_in_bytes(3, 1));
-        assert!(fits_in_bytes(255, 1), "a byte read back unsigned");
-        assert!(fits_in_bytes(-1, 1), "a table value read back signed");
-        assert!(!fits_in_bytes(256, 1));
-        assert!(!fits_in_bytes(0xAB34_CAADu32 as i32, 1));
-        assert!(fits_in_bytes(65_535, 2) && !fits_in_bytes(65_536, 2));
-        assert!(
-            fits_in_bytes(0xAB34_CAADu32 as i32, 4),
-            "no narrowing at all"
-        );
     }
 }

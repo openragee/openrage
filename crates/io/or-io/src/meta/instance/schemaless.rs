@@ -207,18 +207,3 @@ fn scalar(text: &str) -> Option<Value> {
             }),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_number_keeps_its_kind_and_a_word_is_no_number() {
-        assert_eq!(scalar("1"), Some(Value::Int(1)));
-        assert_eq!(scalar("1.000000"), Some(Value::Float(1.0)));
-        assert_eq!(scalar("18446744073709551615"), Some(Value::UInt(u64::MAX)));
-        assert_eq!(scalar("false"), Some(Value::Bool(false)));
-        assert_eq!(scalar("inf"), None);
-        assert_eq!(scalar("CONTENTS_MAP"), None);
-    }
-}

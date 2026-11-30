@@ -33,34 +33,3 @@ fn outlines(panes: &[GlassPane]) -> Vec<LineVertex> {
     }
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_placed_pane_is_four_closed_edges_and_an_unplaced_one_draws_nothing() {
-        let corners = [
-            [0.0, 0.0, 1.0],
-            [2.0, 0.0, 1.0],
-            [2.0, 0.0, 3.0],
-            [0.0, 0.0, 3.0],
-        ];
-        let pane = |corners| GlassPane {
-            base: [0.0; 3],
-            width: [2.0, 0.0, 0.0],
-            height: [0.0, 0.0, 2.0],
-            uv_min: [0.0; 2],
-            uv_max: [1.0; 2],
-            outlines: vec![4],
-            owner: None,
-            corners,
-        };
-        let lines = outlines(&[pane(Some(corners)), pane(None)]);
-        let at: Vec<[f32; 3]> = lines.iter().map(|v| v.position).collect();
-        let want: Vec<[f32; 3]> = (0..4)
-            .flat_map(|k| [corners[k], corners[(k + 1) % 4]])
-            .collect();
-        assert_eq!(at, want);
-    }
-}

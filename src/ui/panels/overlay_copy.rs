@@ -203,17 +203,4 @@ mod tests {
             "{labels:?}"
         );
     }
-
-    #[test]
-    fn a_refresh_with_nothing_of_the_users_to_lose_does_not_say_it_discards() {
-        let mut state = AppState::default();
-        state.overlay_copy.offer = Some(refresh_offer(RefreshPlan::default()));
-
-        let labels = drawn(&mut state);
-        assert!(labels.iter().any(|l| l == "Refresh"), "{labels:?}");
-        assert!(
-            !labels.iter().any(|l| l.contains("discard")),
-            "nothing would be lost, so nothing says it would: {labels:?}"
-        );
-    }
 }

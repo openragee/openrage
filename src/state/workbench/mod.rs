@@ -66,8 +66,6 @@ pub use alternates::AlternatesEdit;
 pub use build_edits::{NewBuild, KINDS};
 #[cfg(test)]
 pub use builds::BuiltSummary;
-#[cfg(test)]
-pub use builds::Job;
 pub use builds::{verifies, BuildDot, Builds, BuiltPart, LastBuild, STEPS, VERIFY};
 pub(super) use commands::is_a_place;
 use cook::{Cook, Cooks};
@@ -89,8 +87,6 @@ pub use maps::{
     held_by as maps_held, on_disk as maps_on_disk, pose_of_box, MapsRead, MapsWork, Pick, PickKind,
     PlanView, Preview,
 };
-#[cfg(test)]
-pub use members::asks_for_a_folder;
 pub use originals::Originals;
 pub use particles::{
     held_by as particles_held, on_disk as particles_on_disk, EffectRow, ParticlesRead,
@@ -719,19 +715,5 @@ impl Workbench {
         if let Some(cooks) = self.cooks.as_mut() {
             cooks.saved(path, at);
         }
-    }
-
-    /// Cook only what `file_saved` is told of, as a test that plays the watcher needs.
-    #[cfg(test)]
-    pub fn cook_only_what_is_saved(&mut self) {
-        if let Some(cooks) = self.cooks.as_mut() {
-            cooks.stop_listening();
-        }
-    }
-
-    /// Whether every path `file_saved` was given has been cooked, or ignored, and its answer taken.
-    #[cfg(test)]
-    pub fn cooks_are_idle(&self) -> bool {
-        self.cooks.as_ref().is_none_or(Cooks::is_idle)
     }
 }

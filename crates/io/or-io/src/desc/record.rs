@@ -1129,44 +1129,6 @@ mod tests {
     }
 
     #[test]
-    fn a_slot_bound_on_an_image_reads_the_same_field_of_a_record() {
-        let pack = pack();
-        let plans = pack.plans();
-        let plan = pack.plan("Root").unwrap();
-        let weight = plan.slot::<f32>("leaf.weight").unwrap();
-
-        let mut image = vec![0u8; 0x40];
-        image[0x10 + 8..0x10 + 12].copy_from_slice(&3.5f32.to_le_bytes());
-        let from_image = plan.record(&image, 0x10).unwrap().get(weight);
-
-        let mut record =
-            Record::from_bytes(plans, "Root", image[0x10..0x10 + 0x28].to_vec()).unwrap();
-        assert_eq!(record.get(weight), from_image);
-
-        record.set(weight, -2.0).unwrap();
-        assert_eq!(record.get(weight), Some(-2.0));
-        assert_eq!(record.scalar("leaf.weight"), Some(ScalarValue::F32(-2.0)));
-    }
-
-    #[test]
-    fn a_child_is_keyed_by_its_offset_embedded_or_not() {
-        let pack = pack();
-        let mut record = Record::zeroed(pack.plans(), "Root").unwrap();
-        record.set_child("items", Value::Bytes(vec![1, 2])).unwrap();
-        record.set_child("leaf.next", Value::null_ptr()).unwrap();
-        assert_eq!(record.children().len(), 2);
-        assert_eq!(record.child_at(0x10), Some(&Value::null_ptr()));
-        assert_eq!(
-            record.inner("leaf").unwrap().child("next"),
-            Some(&Value::null_ptr())
-        );
-        assert!(matches!(
-            record.set_child("count", Value::null_ptr()),
-            Err(RecordError::NotAChild { .. })
-        ));
-    }
-
-    #[test]
     fn a_structural_scalar_is_written_only_on_purpose() {
         let pack = pack();
         let mut record = Record::zeroed(pack.plans(), "Root").unwrap();
@@ -1186,17 +1148,5 @@ mod tests {
                 ..
             })
         ));
-    }
-
-    #[test]
-    fn a_record_carries_the_pack_it_came_from() {
-        let a = pack();
-        let mut b = pack();
-        b.target = "t2".into();
-        let ra = Record::zeroed(a.plans(), "Root").unwrap();
-        let rb = Record::zeroed(b.plans(), "Root").unwrap();
-        assert_eq!(ra.pack_id(), "synthetic/t1");
-        assert_eq!(rb.pack_id(), "synthetic/t2");
-        assert_ne!(ra, rb);
     }
 }

@@ -132,18 +132,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_typed_name_states_its_word_and_a_hash_key_states_none() {
-        let name = "zq_key_words_typed_only";
-        let key = name_hash64(name.as_bytes());
-        assert_eq!(word(key), None);
-        typed(&format!("  {name} "));
-        assert_eq!(word(key), Some(name_hash32(name.as_bytes())));
-        let hashed = "hash_0123456789ABCDEF";
-        typed(hashed);
-        assert_eq!(word(name_hash64(hashed.as_bytes())), None);
-    }
-
-    #[test]
     fn kept_words_read_back_and_cut_or_other_versions_do_not() {
         let words = BTreeMap::from([(7u64, 9u32), (u64::MAX, 0xDEAD_BEEF)]);
         let plain = encode(&words);

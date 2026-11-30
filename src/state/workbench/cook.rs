@@ -75,20 +75,6 @@ impl Cooks {
         }
     }
 
-    /// Stop hearing the disk, so that only [`Cooks::saved`] says what changed.
-    ///
-    /// ⚠ A test that tells the cook of a write itself needs it: the watcher reports the same write again, whenever it gets to it.
-    #[cfg(test)]
-    pub fn stop_listening(&mut self) {
-        self.watcher = None;
-    }
-
-    /// Whether no path waits for its quiet time and the worker has answered every path it was given.
-    #[cfg(test)]
-    pub fn is_idle(&self) -> bool {
-        self.pending.is_empty() && self.asked == 0
-    }
-
     /// Watch a source folder, and everything in it, for saves.
     pub fn watch(&mut self, dir: &Path) {
         if !self.watched.insert(dir.to_path_buf()) {

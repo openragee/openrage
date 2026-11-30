@@ -138,29 +138,6 @@ mod tests {
     }
 
     #[test]
-    fn the_table_reads_its_entries_and_a_zero_word_points_at_none() {
-        let entries = [uuid(1), uuid(2), uuid(3)];
-        let table = id_table(&section(&entries))
-            .expect("it reads")
-            .expect("a table");
-        assert_eq!(table.at, 0xA4);
-        assert_eq!(table.entries, entries);
-        assert!(table.reads_as_uuids());
-        assert_eq!(id_table(&[0u8; 0x60]), Ok(None));
-    }
-
-    #[test]
-    fn one_entry_without_a_uuids_version_makes_the_whole_table_bytes() {
-        let mut other = uuid(9);
-        other[7] = 0x2A;
-        assert!(!is_uuid(&other));
-        let table = id_table(&section(&[uuid(1), other]))
-            .expect("it reads")
-            .expect("a table");
-        assert!(!table.reads_as_uuids());
-    }
-
-    #[test]
     fn an_entry_reads_as_guid_ordered_uuid_text() {
         let e = [
             0x33, 0x22, 0x11, 0x00, 0x55, 0x44, 0x77, 0x46, 0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD,

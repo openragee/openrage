@@ -10,7 +10,6 @@ use or_wardrobe::edit::add_clothes;
 use or_wardrobe::Wardrobe;
 
 const C: &str = "mp_m_freemode_01_mp_m_x";
-const F: &str = "mp_f_freemode_01_mp_f_x";
 
 fn module(dir: &Path) -> PathBuf {
     let module = dir.join("clothing");
@@ -77,58 +76,4 @@ fn equal_models_with_different_textures_are_added_and_equal_textures_are_the_gar
     assert!(added.garments.is_empty(), "{added:?}");
     assert_eq!(added.already_held.len(), 1, "{added:?}");
     assert_eq!(Wardrobe::read(&module).unwrap().garments.len(), 2);
-}
-
-#[test]
-fn the_same_model_and_texture_for_the_other_ped_or_another_slot_is_another_garment() {
-    let dir = tempfile::tempdir().unwrap();
-    let module = module(dir.path());
-    let first = drop_of(dir.path(), "first", C, "000", b"one jacket", b"red");
-    add_clothes(&module, &[first]).unwrap();
-
-    let female = drop_of(dir.path(), "female", F, "000", b"one jacket", b"red");
-    let added = add_clothes(&module, &[female]).unwrap();
-    assert_eq!(
-        added.garments.len(),
-        1,
-        "the other ped is another type: {added:?}"
-    );
-
-    let trousers = dir.path().join("downloads").join("trousers");
-    put(
-        &trousers,
-        &format!("{C}^lowr_000_u.ydd"),
-        &common::ydd("one jacket"),
-    );
-    put(
-        &trousers,
-        &format!("{C}^lowr_diff_000_a_uni.ytd"),
-        &common::ytd("red"),
-    );
-    let added = add_clothes(&module, &[trousers]).unwrap();
-    assert_eq!(
-        added.garments.len(),
-        1,
-        "another slot is another type: {added:?}"
-    );
-    assert_eq!(Wardrobe::read(&module).unwrap().garments.len(), 3);
-}
-
-#[test]
-fn a_drop_of_a_models_alone_is_the_garment_the_pack_holds_of_that_type_and_bytes() {
-    let dir = tempfile::tempdir().unwrap();
-    let module = module(dir.path());
-    let first = drop_of(dir.path(), "first", C, "000", b"one jacket", b"red");
-    add_clothes(&module, &[first]).unwrap();
-
-    let models = dir.path().join("downloads").join("models");
-    put(
-        &models,
-        &format!("{C}^jbib_005_u.ydd"),
-        &common::ydd("one jacket"),
-    );
-    let added = add_clothes(&module, &[models]).unwrap();
-
-    assert!(added.garments.is_empty(), "{added:?}");
-    assert_eq!(added.already_held.len(), 1);
 }

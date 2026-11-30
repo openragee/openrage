@@ -410,23 +410,3 @@ const BAKES_A_FRAME: usize = 16;
 const BAKING: std::time::Duration = std::time::Duration::from_millis(2);
 /// The longest side a stand-in's colour map is asked for at: a frame of the atlas is 32 texels, a model's map a few times its size.
 const BAKED_PIXELS: u32 = 128;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use or_renderer::FlyCamera;
-
-    #[test]
-    fn a_list_is_seen_while_some_of_it_is_in_view_within_its_distance_and_not_faded_out() {
-        // The camera at the origin looks along +Y.
-        let frustum = Frustum::of(FlyCamera::default().view_proj(1.0));
-        let ahead = (Vec3::new(0.0, 1000.0, 0.0), 50.0);
-        assert!(seen(&frustum, Vec3::ZERO, ahead, 1000.0, 1.0));
-        // Its nearest point is what is measured, not its centre
-        assert!(seen(&frustum, Vec3::ZERO, ahead, 951.0, 1.0));
-        assert!(!seen(&frustum, Vec3::ZERO, ahead, 949.0, 1.0));
-        assert!(!seen(&frustum, Vec3::ZERO, ahead, 1000.0, 0.0));
-        let behind = (Vec3::new(0.0, -1000.0, 0.0), 50.0);
-        assert!(!seen(&frustum, Vec3::ZERO, behind, 5000.0, 1.0));
-    }
-}

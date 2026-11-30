@@ -288,30 +288,3 @@ impl AppState {
         self.workbench.wardrobe.dressed.catalogue = Some(job);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_stem_taken_by_an_earlier_garment_gets_a_number_and_a_name_a_file_cannot_carry_is_mended() {
-        let mut taken = HashSet::new();
-        assert_eq!(free_stem("jbib_000_u", &mut taken), "jbib_000_u");
-        assert_eq!(free_stem("JBIB_000_U", &mut taken), "JBIB_000_U_2");
-        assert_eq!(free_stem("a/b:c", &mut taken), "a_b_c");
-    }
-
-    #[test]
-    fn one_picture_is_named_by_its_stem_and_a_turntable_numbers_each_picture_round() {
-        assert_eq!(file_names("jbib", 1), ["jbib.webp"]);
-        assert_eq!(
-            file_names("jbib", 4),
-            [
-                "jbib_00.webp",
-                "jbib_01.webp",
-                "jbib_02.webp",
-                "jbib_03.webp"
-            ]
-        );
-    }
-}

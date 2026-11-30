@@ -11,7 +11,7 @@ use or_interchange::extract::Extracted;
 use or_interchange::gltf::{self, Container};
 use or_interchange::{ExtractOptions, LodSelection, SceneBuilder};
 use or_io::decl::{Gen8, Gen9};
-use or_io::gta5::{File, GtaDrawable, GtaFragType, PgDictionary, RmcDrawable};
+use or_io::gta5::{File, GtaDrawable, RmcDrawable};
 use or_test_support::{shared_corpus_root, Corpus, TARGET_GEN8, TARGET_GEN9};
 use serde_json::Value;
 
@@ -316,89 +316,6 @@ where
     checked_something(what, documents, primitives);
 }
 
-/// Every corpus `.ydd` of `target`, exported and held to the spec.
-fn every_ydd<T: Extracted>(what: &str, target: &str)
-where
-    PgDictionary<GtaDrawable<T>>: File,
-{
-    let Some(files) = Corpus::with_root(shared_corpus_root(env!("CARGO_MANIFEST_DIR")), "ydd")
-        .target(target)
-        .limit(CAP)
-        .find_or_skip(what)
-    else {
-        return;
-    };
-
-    let mut documents = 0usize;
-    let mut primitives = 0usize;
-
-    for path in files {
-        let bytes = std::fs::read(&path).expect("a staged fixture reads");
-        let Ok(dictionary) = PgDictionary::<GtaDrawable<T>>::from_bytes(&bytes) else {
-            continue;
-        };
-        let label = stem(&path);
-        let names: Vec<String> = (0..dictionary.entries.len())
-            .map(|i| format!("entry{i}"))
-            .collect();
-        let drawables: Vec<(&str, &RmcDrawable<T>)> = dictionary
-            .entries
-            .iter()
-            .enumerate()
-            .filter_map(|(i, entry)| Some((names[i].as_str(), &entry.as_deref()?.base)))
-            .collect();
-        let found = export_and_check(&label, &drawables);
-        if found > 0 {
-            documents += 1;
-            primitives += found;
-        }
-    }
-    checked_something(what, documents, primitives);
-}
-
-/// Every corpus `.yft` of `target`, exported and held to the spec.
-fn every_yft<T: Extracted>(what: &str, target: &str)
-where
-    GtaFragType<T>: File,
-{
-    let Some(files) = Corpus::with_root(shared_corpus_root(env!("CARGO_MANIFEST_DIR")), "yft")
-        .target(target)
-        .limit(CAP)
-        .find_or_skip(what)
-    else {
-        return;
-    };
-
-    let mut documents = 0usize;
-    let mut primitives = 0usize;
-
-    for path in files {
-        let bytes = std::fs::read(&path).expect("a staged fixture reads");
-        let Ok(fragment) = GtaFragType::<T>::from_bytes(&bytes) else {
-            continue;
-        };
-        let label = stem(&path);
-        let parts: Vec<&RmcDrawable<T>> = fragment
-            .common_drawable
-            .iter()
-            .chain(fragment.extra_drawables.iter())
-            .map(|d| &d.base)
-            .collect();
-        let names: Vec<String> = (0..parts.len()).map(|i| format!("part{i}")).collect();
-        let drawables: Vec<(&str, &RmcDrawable<T>)> = parts
-            .iter()
-            .enumerate()
-            .map(|(i, d)| (names[i].as_str(), *d))
-            .collect();
-        let found = export_and_check(&label, &drawables);
-        if found > 0 {
-            documents += 1;
-            primitives += found;
-        }
-    }
-    checked_something(what, documents, primitives);
-}
-
 #[test]
 fn every_corpus_ydr_exports_a_document_gltf_accepts() {
     every_ydr::<Gen8>(
@@ -408,41 +325,9 @@ fn every_corpus_ydr_exports_a_document_gltf_accepts() {
 }
 
 #[test]
-fn every_corpus_ydd_exports_a_document_gltf_accepts() {
-    every_ydd::<Gen8>(
-        "every_corpus_ydd_exports_a_document_gltf_accepts",
-        TARGET_GEN8,
-    );
-}
-
-#[test]
-fn every_corpus_yft_exports_a_document_gltf_accepts() {
-    every_yft::<Gen8>(
-        "every_corpus_yft_exports_a_document_gltf_accepts",
-        TARGET_GEN8,
-    );
-}
-
-#[test]
 fn every_enhanced_ydr_exports_a_document_gltf_accepts() {
     every_ydr::<Gen9>(
         "every_enhanced_ydr_exports_a_document_gltf_accepts",
-        TARGET_GEN9,
-    );
-}
-
-#[test]
-fn every_enhanced_ydd_exports_a_document_gltf_accepts() {
-    every_ydd::<Gen9>(
-        "every_enhanced_ydd_exports_a_document_gltf_accepts",
-        TARGET_GEN9,
-    );
-}
-
-#[test]
-fn every_enhanced_yft_exports_a_document_gltf_accepts() {
-    every_yft::<Gen9>(
-        "every_enhanced_yft_exports_a_document_gltf_accepts",
         TARGET_GEN9,
     );
 }

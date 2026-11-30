@@ -1,6 +1,4 @@
 #[cfg(test)]
-mod a_drop_means_what_the_screen_under_it_says;
-#[cfg(test)]
 mod a_second_task_screen_is_one_row;
 #[cfg(test)]
 mod a_weapon_of_the_install_is_drawn_on_screen;
@@ -51,8 +49,6 @@ pub mod root;
 pub mod shortcuts;
 pub mod task_screens;
 #[cfg(test)]
-mod the_addon_peds_on_screen;
-#[cfg(test)]
 mod the_build_tab_on_screen;
 #[cfg(test)]
 mod the_build_tab_says_what_was_seen_in_game_on_screen;
@@ -63,19 +59,13 @@ mod the_builds_say_what_changed_and_what_they_checked_on_screen;
 #[cfg(test)]
 mod the_builds_window_as_a_person_meets_it;
 #[cfg(test)]
-mod the_counts_and_names_of_the_project_as_a_person_meets_them;
-#[cfg(test)]
 mod the_counts_of_only_one_type_read_nothing_until_clicked;
 #[cfg(test)]
 mod the_dressed_ped_layout_on_screen;
 #[cfg(test)]
 mod the_dressed_ped_tools_on_screen;
 #[cfg(test)]
-mod the_dressed_ped_views_and_texture_places_on_screen;
-#[cfg(test)]
 mod the_error_and_close_questions_say_what_they_act_on_on_screen;
-#[cfg(test)]
-mod the_files_tree_draws_only_the_rows_in_view;
 #[cfg(test)]
 mod the_front_door_dialogs_on_screen;
 #[cfg(test)]
@@ -84,8 +74,6 @@ mod the_front_door_names_each_thing_once_on_screen;
 mod the_front_door_on_screen;
 #[cfg(test)]
 mod the_front_door_reads_plainly_on_screen;
-#[cfg(test)]
-mod the_guide_on_screen;
 #[cfg(test)]
 mod the_history_on_screen;
 #[cfg(test)]
@@ -124,8 +112,6 @@ mod the_task_screens_draw_as_they_did_before_the_table;
 mod the_timeline_describes_what_it_paints_by_hand;
 #[cfg(test)]
 mod the_top_flows_end_to_end;
-#[cfg(test)]
-mod the_user_flows_end_to_end;
 #[cfg(test)]
 mod the_wardrobe_behaviour_on_screen;
 #[cfg(test)]

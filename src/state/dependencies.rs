@@ -209,15 +209,6 @@ impl Dependencies {
         self.held
     }
 
-    /// What the finished index's mount holds, apart from its catalogue.
-    #[cfg(test)]
-    pub(super) fn mount_bytes(&self) -> usize {
-        match &self.index {
-            Some(Stage::Read(Ok(index))) => index.mount.held_bytes(),
-            _ => 0,
-        }
-    }
-
     /// Drop the read running, which the next menu starts again; `true` when one ran.
     ///
     /// ⚠ A mount cannot stop halfway, so its worker finishes unheard; a read

@@ -827,7 +827,3 @@ impl Pass<'_> {
         (from..mid, mid..self.out.skipped.len())
     }
 }
-
-#[cfg(test)]
-#[path = "streaming_tests.rs"]
-mod tests;

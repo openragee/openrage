@@ -876,12 +876,6 @@ pub(crate) fn scanned_skeleton(path: &Path) -> Result<Skeleton, String> {
     })
 }
 
-/// Keep `skeleton` as the one the scanned body at `path` was read with.
-#[cfg(test)]
-pub(crate) fn keep_scanned_skeleton(path: &Path, skeleton: Skeleton) {
-    skeletons().insert(path.to_path_buf(), Ok(skeleton));
-}
-
 fn skeleton_of(virtual_section: &[u8], fragment: bool) -> Result<Skeleton, String> {
     or_io::gta6::headerless::read_skeleton(virtual_section, fragment)
         .map_err(|e| {

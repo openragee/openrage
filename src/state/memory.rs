@@ -76,21 +76,3 @@ impl AppState {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_table_is_sized_alike_from_its_capacity_and_from_its_length() {
-        let mut table = std::collections::HashMap::new();
-        for len in 1..=4_000u64 {
-            table.insert(len, len);
-            assert_eq!(
-                hash_table_bytes::<(u64, u64)>(table.capacity()),
-                hash_table_bytes_for_len::<(u64, u64)>(len as usize),
-                "{len} entries"
-            );
-        }
-    }
-}

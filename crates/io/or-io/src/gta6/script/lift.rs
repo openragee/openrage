@@ -29,9 +29,9 @@ use super::{Context, DecompileError, Names, Output, Stats};
 #[path = "lift_sized.rs"]
 mod sizing;
 
-use sizing::{counts, learn, sized, Learned, Reached, Sizes, Slots, AMBIGUOUS, TOO_MANY};
 #[cfg(test)]
-use sizing::{elements, too_deep, Elements};
+use sizing::too_deep;
+use sizing::{counts, learn, sized, Learned, Reached, Sizes, Slots, AMBIGUOUS, TOO_MANY};
 
 /// The most rounds in which a program's functions that failed for want of a count are lifted again, each with what the rounds before it learned.
 const ROUNDS: usize = 4;

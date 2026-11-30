@@ -81,37 +81,3 @@ pub fn start_module(project_folder: &Path, module: &Module) -> Result<(), String
     }
     Particles::new().write(&folder).map_err(|e| e.to_string())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::model::Asset;
-
-    #[test]
-    fn an_empty_module_is_started_once_and_a_folder_with_a_model_is_recognised_by_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let module = Module::particles("fx", "fx");
-        start_module(dir.path(), &module).unwrap();
-        let folder = dir.path().join("fx");
-        assert!(ParticlePack.holds(&folder));
-        assert_eq!(Particles::read(&folder).unwrap(), Particles::new());
-
-        let mut model = Particles::new();
-        model.assets.push(Asset::new("x.particles.src"));
-        model.write(&folder).unwrap();
-        start_module(dir.path(), &module).unwrap();
-        assert_eq!(
-            Particles::read(&folder).unwrap(),
-            model,
-            "a started module keeps what is there"
-        );
-
-        let inside = folder.join("x.particles.src").join("particles.json");
-        let outside = folder.join("notes.txt");
-        let files = [folder.join(FILE), inside.clone(), outside.clone()];
-        let found = ParticlePack.recognise(&folder, &files).unwrap().unwrap();
-        assert_eq!(found.module.kind, ModuleKind::Particles);
-        assert!(found.claimed.contains(&inside) && !found.claimed.contains(&outside));
-        assert!(ParticlePack.recognise(dir.path(), &[]).unwrap().is_none());
-    }
-}

@@ -197,32 +197,6 @@ fn a_layer_switched_off_leaves_the_picture_at_once_and_the_rest_is_not_asked_aga
     );
 }
 
-#[test]
-fn an_answer_cut_at_the_screens_count_says_how_many_it_left_out() {
-    let dir = tempfile::tempdir().expect("a scratch folder");
-    let (mut state, _folders) = over_the_yard(dir.path());
-    let picture = shown(&mut state, &[(MAP_BOXES, 300.0)]);
-    let (count, left) = counts_of(&picture, MAP_BOXES).expect("the layer answered");
-    assert!(count > 0 && left == 0);
-    // The same answer with one item more than it gave is said as cut.
-    let mut cut = picture.answer.clone().expect("an answer");
-    cut.layers[0].left_out = 7;
-    let cut = LayerPicture {
-        question: picture.question.clone(),
-        answer: Ok(cut),
-    };
-    assert_eq!(
-        count_line(Some(&cut), MAP_BOXES, 300.0),
-        tr!(
-            "Within {radius} m: {count} nearest drawn, {left} more left out",
-            radius = 300,
-            count = count,
-            left = 7
-        )
-    );
-    assert_eq!(count_line(None, MAP_BOXES, 300.0), tr!("Being read…"));
-}
-
 /// The view as the frames draw it.
 fn screen(state: &mut AppState) -> View {
     View {

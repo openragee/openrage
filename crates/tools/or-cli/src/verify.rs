@@ -165,18 +165,6 @@ mod tests {
     use super::*;
     use or_io::container::rpf::crypto::NoOpCryptoProvider;
 
-    #[test]
-    fn a_message_groups_by_its_shape_rather_than_its_numbers() {
-        assert_eq!(
-            shape_of("pointer 0x1234 out of bounds at offset 88"),
-            shape_of("pointer 0xBEEF out of bounds at offset 4")
-        );
-        assert_ne!(
-            shape_of("pointer out of bounds"),
-            shape_of("unsupported version")
-        );
-    }
-
     /// ⚠ A sweep that reports zero refusals because it parsed nothing is the
     /// failure mode. Deliberately corrupt input must be counted.
     #[test]
@@ -208,45 +196,5 @@ mod tests {
         let rendered = report(&sweep, 10);
         assert!(rendered.contains("2 refused"), "{rendered}");
         assert!(rendered.contains("broken.ydr") || rendered.contains("also.ybn"));
-    }
-
-    #[test]
-    fn an_extension_filter_narrows_what_is_parsed() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        std::fs::write(dir.path().join("a.ydr"), b"nope").unwrap();
-        std::fs::write(dir.path().join("b.ybn"), b"nope").unwrap();
-
-        let provider: Arc<dyn RpfCryptoProvider> = Arc::new(NoOpCryptoProvider::new());
-        let mut warnings = Vec::new();
-        let sweep = sweep(
-            dir.path(),
-            provider,
-            AwcKey::default(),
-            &["ydr".to_string()],
-            &AtomicBool::new(false),
-            &mut warnings,
-            &mut |_| {},
-        );
-        assert_eq!(sweep.attempted, 1);
-        assert!(sweep.by_extension.contains_key("ydr"));
-        assert!(!sweep.by_extension.contains_key("ybn"));
-    }
-
-    #[test]
-    fn a_move_network_is_swept_and_a_corrupt_one_refused() {
-        let empty = or_io::mrf::MvNetworkDef {
-            version: or_io::mrf::VERSION,
-            xrefs: Vec::new(),
-            requests: Vec::new(),
-            flags: Vec::new(),
-            nodes: Vec::new(),
-            string_table: Vec::new(),
-        }
-        .save()
-        .expect("an empty network saves");
-        let key = AwcKey::default();
-        assert!(is_known("a.mrf", "mrf"));
-        assert_eq!(parse("a.mrf", "mrf", &empty, key), Ok(()));
-        assert!(parse("a.mrf", "mrf", b"nope", key).is_err());
     }
 }

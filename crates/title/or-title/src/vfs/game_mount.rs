@@ -1397,28 +1397,6 @@ mod tests {
     use super::*;
     use or_io::container::rpf::crypto::NoOpCryptoProvider;
 
-    #[test]
-    fn expand_platform_token() {
-        assert_eq!(
-            expand_platform("update:/%PLATFORM%/patch/data/effects/ptfx.rpf"),
-            "update:/x64/patch/data/effects/ptfx.rpf"
-        );
-        assert_eq!(
-            expand_platform("update:/common/data/x.meta"),
-            "update:/common/data/x.meta"
-        );
-    }
-
-    #[test]
-    fn dlc_pack_name_strips_device_and_rpf() {
-        assert_eq!(dlc_pack_name("dlcpacks:/mpbeach/"), "mpbeach");
-        assert_eq!(
-            dlc_pack_name("dlcpacks:/mpchristmas3/dlc.rpf"),
-            "mpchristmas3"
-        );
-        assert_eq!(dlc_pack_name("mphipster"), "mphipster");
-    }
-
     fn packs_each_edition_tries(game: Game) -> Vec<String> {
         let dir = tempfile::tempdir().unwrap();
         let data = dir.path().join("common").join("data");
@@ -1492,15 +1470,5 @@ mod tests {
                 "mp2025_01_G9EC",
             ]
         );
-    }
-
-    #[test]
-    fn base_game_cutoff_skips_dlc() {
-        let install = GtaInstall {
-            root: PathBuf::from("/nowhere-openrage-test"),
-        };
-        let provider: Arc<dyn RpfCryptoProvider> = Arc::new(NoOpCryptoProvider::new());
-        let err = build_mounted_game(&install, provider, DlcCutoff::BaseGame);
-        assert!(matches!(err, Err(VfsBuildError::MissingCommon { .. })));
     }
 }

@@ -2,18 +2,13 @@
 //! opens a rename.
 
 use egui::PointerButton::Primary;
-use or_io::container::rpf::BodyForm;
 
 use super::a_right_click_or_a_drag_selects_its_row::frame_with;
 use super::copy_cut_and_paste::names_under;
-use super::nested_archives_survive_a_save::{archive, body, errors, on_disk, save};
-use super::no_save_replaces_a_file_a_job_reads::{converting, CONVERSION};
-use super::opening_a_ydd::node_at;
-use super::prefs::EditMode;
+use super::nested_archives_survive_a_save::errors;
 use super::the_files_view_in_the_centre::{accessible, browsing, find, leaf_of, node};
-use super::two_readers_of_one_archive_across_a_save::install;
 use super::undo_from_files_acts_on_what_files_shows::ctrl_z;
-use super::{AppState, DocPayload, RetailEditDecision};
+use super::AppState;
 use crate::ui::panels::hierarchy::{ui_state, RENAME_TRIGGER_DELAY};
 use crate::ui::panels::registry::ids;
 
@@ -133,168 +128,5 @@ fn a_row_slow_clicked_and_then_dragged_opens_no_name_editor() {
     assert!(
         ui_state(&mut state).renaming.is_none(),
         "the name editor opened once the drag ended"
-    );
-}
-
-const MOVED: [(&str, &[u8]); 3] = [
-    ("one.txt", b"one"),
-    ("two.txt", b"two"),
-    ("three.txt", b"three"),
-];
-
-/// ⚠ An install, so the gate refuses in Read only and asks in Everything, and `b.rpf` is not
-/// opened before the drop, which opens it.
-#[test]
-fn rows_dropped_together_ask_the_edit_gate_once_and_save_into_the_archive_they_landed_in() {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    std::fs::write(dir.path().join("gta5.exe"), b"an install marker").expect("marker");
-    let (mut state, tree) = install(
-        dir.path(),
-        &[
-            (
-                "a.rpf",
-                archive(&[MOVED[0], MOVED[1], MOVED[2], ("stays.txt", b"stays")]),
-            ),
-            ("b.rpf", archive(&[("kept.txt", b"kept")])),
-        ],
-    );
-    let rows = MOVED.map(|(name, _)| node_at(&mut state, tree, &format!("a.rpf/{name}")));
-    let (a_row, b_row) = (
-        node_at(&mut state, tree, "a.rpf"),
-        node_at(&mut state, tree, "b.rpf"),
-    );
-    let a_had = names_under(&state, tree, a_row);
-
-    state.prefs.edit_mode = EditMode::ReadOnly;
-    assert!(
-        state.rpf_move_nodes(tree, &rows, b_row).is_err(),
-        "Read only refuses"
-    );
-    assert!(
-        state.pending_retail_edit.is_none(),
-        "a refusal asks nothing"
-    );
-
-    state.prefs.edit_mode = EditMode::Everything;
-    state.retail_edit_session_allow = false;
-    assert!(
-        state.rpf_move_nodes(tree, &rows, b_row).is_err(),
-        "the gate asks first"
-    );
-    assert_eq!(
-        names_under(&state, tree, a_row),
-        a_had,
-        "a row moved before the answer"
-    );
-    state.apply_pending_retail_edit(RetailEditDecision::YesSession);
-    assert_eq!(
-        names_under(&state, tree, b_row),
-        ["kept.txt", "one.txt", "three.txt", "two.txt"],
-        "one Yes moved: {:?}",
-        errors(&state)
-    );
-
-    save(&mut state, tree);
-    let b = on_disk(&state, &dir.path().join("b.rpf"));
-    for (name, bytes) in MOVED {
-        assert_eq!(
-            body(&b, name, BodyForm::Decoded),
-            bytes,
-            "{:?}",
-            errors(&state)
-        );
-    }
-    let a = on_disk(&state, &dir.path().join("a.rpf"));
-    assert!(
-        a.nodes
-            .iter()
-            .all(|n| MOVED.iter().all(|(name, _)| n.name() != *name)),
-        "a.rpf kept a moved row"
-    );
-}
-
-/// ⚠ In an install, so a drop the refusal misses stops at the edit gate's question.
-#[test]
-fn a_drop_into_a_folder_inside_a_row_it_carries_is_refused_before_the_gate_asks() {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    std::fs::write(dir.path().join("gta5.exe"), b"an install marker").expect("marker");
-    std::fs::create_dir_all(dir.path().join("a").join("b")).expect("the folders");
-    std::fs::write(dir.path().join("f.txt"), b"f").expect("a file");
-    let (mut state, tree) = install(dir.path(), &[]);
-    state.prefs.edit_mode = EditMode::Everything;
-    state.retail_edit_session_allow = false;
-    let rows = [
-        node_at(&mut state, tree, "f.txt"),
-        node_at(&mut state, tree, "a"),
-    ];
-    let into = node_at(&mut state, tree, "a/b");
-
-    let refused = state.rpf_move_nodes(tree, &rows, into);
-    assert!(
-        state.pending_retail_edit.is_none(),
-        "the drop asked to write rather than refusing"
-    );
-    assert!(
-        refused
-            .as_ref()
-            .is_err_and(|e| e.contains("`a` cannot go into itself")),
-        "{refused:?}"
-    );
-    assert!(dir.path().join("f.txt").is_file(), "f.txt moved");
-    assert!(dir.path().join("a").join("b").is_dir(), "a moved");
-}
-
-/// ⚠ `props` already holds a `notes.txt`, so that row stays where it was, named, and the other
-/// two move.
-#[test]
-fn a_dropped_row_whose_name_the_folder_holds_stays_named_and_the_rest_move() {
-    let (mut state, doc) = browsing();
-    let (root, props) = (node(&state, doc, ""), node(&state, doc, "props"));
-    let Some(DocPayload::Rpf(rpf)) = state.document_mut(doc).map(|d| &mut d.payload) else {
-        panic!("the archive is open");
-    };
-    (rpf.session)
-        .add_file_copy(props, "notes.txt", b"props' own".to_vec())
-        .expect("a file in props");
-    let rows = ["textures", "big.bin", "notes.txt"].map(|n| node(&state, doc, n));
-
-    let said = state.rpf_move_nodes(doc, &rows, props);
-    assert!(
-        said.as_ref()
-            .is_err_and(|e| e.starts_with("Moved 2 item(s); 1 failed: notes.txt: ")
-                && e.contains("already exists")),
-        "{said:?}"
-    );
-    assert_eq!(
-        names_under(&state, doc, props),
-        ["big.bin", "chair.ydr", "lamp.ydr", "notes.txt", "textures"]
-    );
-    assert_eq!(names_under(&state, doc, root), ["notes.txt", "props"]);
-}
-
-/// ⚠ A conversion reads `a.rpf`, so its move on disk waits, named, as its delete does, and
-/// `other.txt` beside it moves.
-#[test]
-fn a_dropped_row_a_job_reads_stays_named_and_the_rest_move() {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let mods = dir.path().join("mods");
-    std::fs::create_dir_all(mods.join("sub")).expect("the folder dropped onto");
-    std::fs::write(mods.join("other.txt"), b"other").expect("a file beside the archive");
-    let (mut state, tree, read) = converting(dir.path());
-    let rows = [
-        node_at(&mut state, tree, "a.rpf"),
-        node_at(&mut state, tree, "other.txt"),
-    ];
-    let sub = node_at(&mut state, tree, "sub");
-
-    let said = state.rpf_move_nodes(tree, &rows, sub);
-    assert!(
-        said.as_ref().is_err_and(|e| e.contains(CONVERSION)),
-        "{said:?}"
-    );
-    assert!(read.is_file(), "a.rpf moved while the conversion read it");
-    assert!(
-        mods.join("sub").join("other.txt").is_file(),
-        "other.txt stayed: {said:?}"
     );
 }

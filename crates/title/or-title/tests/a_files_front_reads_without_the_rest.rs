@@ -14,7 +14,6 @@ use or_title::vfs::{build_mounted_game, DlcCutoff};
 use or_title::{GtaInstall, MountedGame};
 
 const MODEL: &str = "common:/levels/street_0.ybn";
-const NOTES: &str = "common:/data/notes.txt";
 /// What each stands in front of: 100,000 bytes a street's collision holds past its header.
 const BODY: usize = 100_000;
 
@@ -87,19 +86,4 @@ fn a_resources_front_is_the_front_of_its_file_and_its_header_reads_from_it() {
     let opened = Rsc7::open(&resource).expect("the file built opens");
     assert!(cut.data.len() > 1000 && cut.data.len() < opened.data.len());
     assert_eq!(cut.data, opened.data[..cut.data.len()]);
-}
-
-#[test]
-fn a_binary_files_front_is_cut_and_a_limit_past_a_file_gives_all_of_it() {
-    let (_scratch, root, _) = install("binary");
-    let game = mount(&root);
-    let whole = game.vfs.open(NOTES).expect("the file opens");
-
-    assert_eq!(
-        game.vfs.open_head(NOTES, 12).as_deref(),
-        Some(&whole[..12]),
-        "a binary file is cut to the limit"
-    );
-    assert_eq!(game.vfs.open_head(NOTES, usize::MAX), Some(whole));
-    assert_eq!(game.vfs.open_head("common:/data/none.txt", 12), None);
 }

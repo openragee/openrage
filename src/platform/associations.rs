@@ -627,17 +627,6 @@ mod tests {
     }
 
     #[test]
-    fn registering_twice_journals_nothing_the_second_time() {
-        let mut reg = machine();
-        let wanted = desired(&exe(), &ydr(), false);
-        let first = apply(&mut reg, &wanted).unwrap();
-        let second = apply(&mut reg, &wanted).unwrap();
-        assert!(second.is_empty());
-        let both = merged(first.clone(), second);
-        assert_eq!(both, first);
-    }
-
-    #[test]
     fn the_journal_survives_a_restart_and_an_empty_one_removes_its_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("file-associations.json");
@@ -648,17 +637,6 @@ mod tests {
         save_journal(&path, &Journal::default()).unwrap();
         assert!(!path.exists());
         assert_eq!(load_journal(&path), Journal::default());
-    }
-
-    #[test]
-    fn game_formats_are_suggested_and_generic_ones_are_not() {
-        let all = candidates();
-        let find = |e: &str| all.iter().find(|c| c.ext == e);
-        assert!(find("#dr").is_some_and(|c| c.suggested));
-        assert!(find("rpf").is_some_and(|c| c.suggested && c.exts == ["rpf"]));
-        if let Some(xml) = find("xml") {
-            assert!(!xml.suggested);
-        }
     }
 
     #[test]

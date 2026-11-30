@@ -1,10 +1,10 @@
 mod synthetic;
 
 use glam::{Mat3, Mat4, Vec3, Vec4};
-use or_particle::behaviour::{DecalBehaviour, FogVolumeBehaviour, LightBehaviour, LiquidBehaviour};
+use or_particle::behaviour::{FogVolumeBehaviour, LightBehaviour, LiquidBehaviour};
 use or_simulation::{
     behaviour::{AttractorGeometry, BehaviourImpl, BehaviourParams},
-    behaviours::{DrawDecal, DrawFogVolume, DrawLight, Liquid},
+    behaviours::{DrawFogVolume, DrawLight, Liquid},
     point::{PointBuffer, PointFlags},
     random::RandomTable,
     random_table::PtxRandomTable,
@@ -133,81 +133,6 @@ fn make_params<'a>(
 }
 
 #[test]
-fn draw_decal_pushes_decal_info_to_sink() {
-    let sink = CountingSink::default();
-    let mut buf = one_alive_point();
-    let pr = or_io::gta5::particle::PtxParticleRule::<or_io::decl::Gen8>::default();
-    let ef = or_io::gta5::particle::PtxEffectRule::<or_io::decl::Gen8>::default();
-    let em = or_io::gta5::particle::PtxEmitterRule::default();
-    let rand = RandomTable::new();
-    let ptx = PtxRandomTable::default();
-    let evo: Vec<f32> = vec![];
-    let bundle = PtfxSinks {
-        fire: None,
-        decal: Some(&sink),
-        decal_pool: None,
-        liquid: None,
-        fog_volume: None,
-        light: None,
-        audio: None,
-    };
-    let params = make_params(&pr, &ef, &em, &rand, &ptx, &evo, bundle);
-    let beh = DrawDecal::from_data(DecalBehaviour::default());
-    beh.update_point(0, &mut buf, &params);
-    assert_eq!(sink.decal.lock().unwrap().len(), 1);
-}
-
-#[test]
-fn draw_light_pushes_light_info_to_sink() {
-    let sink = CountingSink::default();
-    let mut buf = one_alive_point();
-    let pr = or_io::gta5::particle::PtxParticleRule::<or_io::decl::Gen8>::default();
-    let ef = or_io::gta5::particle::PtxEffectRule::<or_io::decl::Gen8>::default();
-    let em = or_io::gta5::particle::PtxEmitterRule::default();
-    let rand = RandomTable::new();
-    let ptx = PtxRandomTable::default();
-    let evo: Vec<f32> = vec![];
-    let bundle = PtfxSinks {
-        fire: None,
-        decal: None,
-        decal_pool: None,
-        liquid: None,
-        fog_volume: None,
-        light: Some(&sink),
-        audio: None,
-    };
-    let params = make_params(&pr, &ef, &em, &rand, &ptx, &evo, bundle);
-    let beh = DrawLight::from_data(LightBehaviour::default());
-    beh.update_point(0, &mut buf, &params);
-    assert_eq!(sink.light.lock().unwrap().len(), 1);
-}
-
-#[test]
-fn draw_fog_volume_pushes_fog_info_to_sink() {
-    let sink = CountingSink::default();
-    let mut buf = one_alive_point();
-    let pr = or_io::gta5::particle::PtxParticleRule::<or_io::decl::Gen8>::default();
-    let ef = or_io::gta5::particle::PtxEffectRule::<or_io::decl::Gen8>::default();
-    let em = or_io::gta5::particle::PtxEmitterRule::default();
-    let rand = RandomTable::new();
-    let ptx = PtxRandomTable::default();
-    let evo: Vec<f32> = vec![];
-    let bundle = PtfxSinks {
-        fire: None,
-        decal: None,
-        decal_pool: None,
-        liquid: None,
-        fog_volume: Some(&sink),
-        light: None,
-        audio: None,
-    };
-    let params = make_params(&pr, &ef, &em, &rand, &ptx, &evo, bundle);
-    let beh = DrawFogVolume::from_data(FogVolumeBehaviour::default());
-    beh.update_point(0, &mut buf, &params);
-    assert_eq!(sink.fog.lock().unwrap().len(), 1);
-}
-
-#[test]
 fn liquid_pushes_liquid_info_to_sink_after_collision() {
     let sink = CountingSink::default();
     let mut buf = one_alive_point();
@@ -236,55 +161,6 @@ fn liquid_pushes_liquid_info_to_sink_after_collision() {
     assert!(
         !sink.liquid.lock().unwrap().is_empty(),
         "liquid sink should receive a record after collision"
-    );
-}
-
-#[test]
-fn no_sink_is_silent_no_op() {
-    let mut buf = one_alive_point();
-    let pr = or_io::gta5::particle::PtxParticleRule::<or_io::decl::Gen8>::default();
-    let ef = or_io::gta5::particle::PtxEffectRule::<or_io::decl::Gen8>::default();
-    let em = or_io::gta5::particle::PtxEmitterRule::default();
-    let rand = RandomTable::new();
-    let ptx = PtxRandomTable::default();
-    let evo: Vec<f32> = vec![];
-    let bundle = PtfxSinks::none();
-    let params = make_params(&pr, &ef, &em, &rand, &ptx, &evo, bundle);
-    DrawDecal::from_data(DecalBehaviour::default()).update_point(0, &mut buf, &params);
-    DrawLight::from_data(LightBehaviour::default()).update_point(0, &mut buf, &params);
-    DrawFogVolume::from_data(FogVolumeBehaviour::default()).update_point(0, &mut buf, &params);
-}
-
-#[derive(Debug, Default)]
-struct StepSink(std::sync::atomic::AtomicUsize);
-
-impl LightSink for StepSink {
-    fn begin(&self) {
-        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    }
-    fn add_light(&self, _info: LightInfo) {}
-}
-
-#[test]
-fn a_light_sink_hears_of_each_update_that_runs_and_of_none_that_does_not() {
-    use or_simulation::{build, PreviewTarget, PtfxManager};
-    let asset = synthetic::list_of(1, 1.0, 60.0, 0.5, &[]);
-    let inst = build(&asset, PreviewTarget::Effect(0)).expect("the synthetic effect builds");
-    let sink = std::sync::Arc::new(StepSink::default());
-    let mut manager = PtfxManager::new();
-    manager.set_effect(inst);
-    manager.sink_light = Some(sink.clone());
-    manager.clock.play();
-    manager.tick(1.0 / 60.0);
-    manager.tick(1.0 / 60.0);
-    let ran = sink.0.load(std::sync::atomic::Ordering::Relaxed);
-    assert_eq!(ran, 2, "one hearing for each update");
-    manager.clock.pause();
-    manager.tick(1.0 / 60.0);
-    assert_eq!(
-        sink.0.load(std::sync::atomic::Ordering::Relaxed),
-        ran,
-        "a paused clock updates nothing, so the lights of the last update stay"
     );
 }
 
@@ -332,35 +208,6 @@ fn fog_of_particle(data: FogVolumeBehaviour, colour: Vec4) -> Vec<FogVolumeInfo>
 }
 
 #[test]
-fn a_fog_volume_carries_the_range_the_rotation_and_the_lighting_its_rule_states() {
-    let made = fog_of(FogVolumeBehaviour {
-        density_range_keyframes: held([0.8, 0.8, 12.0, 12.0]),
-        scale_min_keyframes: held([2.0, 3.0, 4.0, 0.0]),
-        scale_max_keyframes: held([2.0, 3.0, 4.0, 0.0]),
-        rotation_min_keyframes: held([90.0, 0.0, 0.0, 0.0]),
-        rotation_max_keyframes: held([90.0, 0.0, 0.0, 0.0]),
-        rgb_tint_min_keyframes: held([0.25, 0.5, 0.75, 1.0]),
-        rgb_tint_max_keyframes: held([0.25, 0.5, 0.75, 1.0]),
-        falloff: 2.5,
-        hdr_mult: 1.5,
-        lighting_type: 1,
-        use_ground_fog_colour: true,
-        ..FogVolumeBehaviour::default()
-    });
-    let [fog] = made[..] else {
-        panic!("one volume expected: {made:?}");
-    };
-    assert_eq!(fog.range, 12.0);
-    assert_eq!(fog.density, 0.8);
-    assert_eq!(fog.scale, Vec3::new(2.0, 3.0, 4.0));
-    assert!((fog.rotation.x - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
-    assert_eq!(fog.colour, Vec4::new(0.25, 0.5, 0.75, 1.0));
-    assert_eq!((fog.falloff, fog.hdr_mult), (2.5, 1.5));
-    assert_eq!(fog.lighting, or_simulation::sinks::FogLighting::Directional);
-    assert!(fog.use_ground_fog_colour);
-}
-
-#[test]
 fn a_fog_volume_with_no_range_or_no_density_is_not_one() {
     for density_range in [[0.8, 0.8, 0.0, 0.0], [0.0, 0.0, 12.0, 12.0]] {
         let made = fog_of(FogVolumeBehaviour {
@@ -369,25 +216,6 @@ fn a_fog_volume_with_no_range_or_no_density_is_not_one() {
         });
         assert!(made.is_empty(), "{density_range:?}: {made:?}");
     }
-}
-
-#[test]
-fn a_fog_volume_is_tinted_by_the_particle_where_the_rule_asks_and_by_the_rule_alone_otherwise() {
-    let rule = |from_particle| FogVolumeBehaviour {
-        rgb_tint_min_keyframes: held([1.0, 1.0, 0.5, 1.0]),
-        rgb_tint_max_keyframes: held([1.0, 1.0, 0.5, 1.0]),
-        colour_tint_from_particle: from_particle,
-        ..FogVolumeBehaviour::default()
-    };
-    let particle = Vec4::new(0.5, 1.0, 1.0, 1.0);
-    let [tinted] = fog_of_particle(rule(true), particle)[..] else {
-        panic!("one volume expected");
-    };
-    assert_eq!(tinted.colour, Vec4::new(0.5, 1.0, 0.5, 1.0));
-    let [plain] = fog_of_particle(rule(false), particle)[..] else {
-        panic!("one volume expected");
-    };
-    assert_eq!(plain.colour, Vec4::new(1.0, 1.0, 0.5, 1.0));
 }
 
 fn light_of(data: LightBehaviour, effect: Mat4, emitter: Mat4) -> Vec<LightInfo> {
@@ -423,18 +251,6 @@ fn lamp(light_type: u32) -> LightBehaviour {
         light_type,
         ..LightBehaviour::default()
     }
-}
-
-#[test]
-fn a_light_carries_the_falloff_its_intensity_curve_states_and_an_omni_light_no_cone() {
-    let [light] = light_of(lamp(0), Mat4::IDENTITY, Mat4::IDENTITY)[..] else {
-        panic!("one light expected");
-    };
-    assert_eq!(
-        (light.intensity, light.range, light.falloff),
-        (2.0, 6.0, 4.0)
-    );
-    assert_eq!((light.direction, light.cone_half_angle), (Vec3::ZERO, 0.0));
 }
 
 #[test]

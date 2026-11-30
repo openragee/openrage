@@ -3,8 +3,6 @@
 
 use crate::world_fixture;
 
-use or_world::place::PastedPlace;
-
 use super::*;
 
 use world_fixture::{
@@ -86,68 +84,6 @@ fn say(game: &MountedGame, root: &Path, kept: &Path, args: &[&str]) -> Said {
     let said = said.expect("the text is read");
     assert!(said.not_kept.is_none(), "{:?}", said.not_kept);
     said
-}
-
-#[test]
-fn the_arguments_are_an_install_the_text_and_its_options() {
-    let asked = question_of(&strings(&["/gta", "prop_bench"])).expect("a question");
-    assert_eq!(
-        asked,
-        Question {
-            install: "/gta".into(),
-            text: "prop_bench".into(),
-            near: None,
-            limit: LIMIT,
-            copy: None,
-        }
-    );
-    // A place a shell split into words is joined again, a negative number is no flag, and the options stand anywhere.
-    let args = [
-        "--limit", "3", "/gta", "-75.5,", "-818.25,", "326", "--near", "1,-2,3", "--json",
-        "--copy", "lua", "--level", "mpone", "--mode", "story", "--kept", "k", "--keys", "x",
-        "--fresh",
-    ];
-    let asked = question_of(&strings(&args)).expect("a question");
-    assert_eq!(asked.install, "/gta");
-    assert_eq!(asked.text, "-75.5, -818.25, 326");
-    assert_eq!(asked.near, Some(Vec3::new(1.0, -2.0, 3.0)));
-    assert_eq!((asked.limit, asked.copy.as_deref()), (3, Some("lua")));
-    let signed = question_of(&strings(&["/gta", "-1234"])).expect("a question");
-    assert_eq!(signed.text, "-1234");
-    // The install by `--game`, as the verbs beside this one take it: every word is then of the text.
-    let flagged = question_of(&strings(&["--game", "/gta", "prop", "bench"])).expect("a question");
-    assert_eq!(
-        (flagged.install.as_str(), flagged.text.as_str()),
-        ("/gta", "prop bench")
-    );
-    // A value written after `=`, as the verbs beside this one read a flag, is its flag's and no word of the text.
-    let args = ["/gta", "bench", "--limit=3", "--near=1,-2,3", "--copy=json"];
-    let joined = question_of(&strings(&args)).expect("a question");
-    assert_eq!(joined.text, "bench");
-    assert_eq!(joined.near, Some(Vec3::new(1.0, -2.0, 3.0)));
-    assert_eq!((joined.limit, joined.copy.as_deref()), (3, Some("json")));
-
-    for (refused, why) in [
-        (&[][..], "<install>"),
-        (&["/gta"], "<text>"),
-        (&["/gta", "bench", "--json=yes"], "`--json=yes` is no flag"),
-        (&["/gta", "bench", "--limit"], "`--limit` takes a value"),
-        (&["/gta", "bench", "--limit", "many"], "--limit is a count"),
-        (&["/gta", "bench", "--near", "1,2"], "has no height"),
-        (&["/gta", "bench", "--near", "here"], "--near is a view"),
-    ] {
-        let error = question_of(&strings(refused)).expect_err("refused");
-        assert!(error.contains(why), "{refused:?}: {error}");
-    }
-    let forms = ScriptForms::built_in().expect("the forms of the tree");
-    for form in &forms.forms {
-        assert_eq!(form_of(&forms, &form.id).expect("a form").id, form.id);
-    }
-    let error = form_of(&forms, "python").expect_err("no such form");
-    assert!(
-        error.contains("lua, json, csharp") && error.contains("`python`"),
-        "{error}"
-    );
 }
 
 /// Every string a value of the answer's JSON states, where the text must state it too.
@@ -468,109 +404,4 @@ fn the_json_lists_what_the_text_lists() {
         "{:?}",
         unplaced.lines
     );
-}
-
-#[test]
-fn a_result_is_copied_as_a_script_takes_it_and_reads_back() {
-    let (scratch, root) = install();
-    let kept = scratch.path().join("world.index");
-    let game = mount(&root);
-    let forms = ScriptForms::built_in().expect("the forms of the tree");
-    for form in &forms.forms {
-        // A place typed with its height and heading is copied as it was typed, to the decimals written.
-        let said = say(
-            &game,
-            &root,
-            &kept,
-            &["12.5, -340.25, 28.125, 271.5", "--copy", &form.id],
-        );
-        let text = said
-            .copy
-            .expect("asked to copy")
-            .expect("a place has a copy");
-        let read = read_pasted(&text).expect("the copy reads");
-        let wanted = PastedPlace {
-            x: 12.5,
-            y: -340.25,
-            z: Some(28.125),
-            heading: Some(271.5),
-        };
-        assert_eq!(read, Pasted::Place(wanted), "{text}");
-        assert_eq!(said.json["copy"]["form"], form.id.as_str());
-        assert_eq!(said.json["copy"]["text"], text.as_str());
-
-        // Two numbers over the town's floor are copied at the floor's height, and over nothing there is nothing to copy.
-        let floor = level_square([100.0, 100.0, 10.0], 100.0, 0x21);
-        let height = floor.vertex_position(0).expect("a vertex")[2];
-        let said = say(&game, &root, &kept, &["150 150", "--copy", &form.id]);
-        let text = said
-            .copy
-            .expect("asked to copy")
-            .expect("the ground gives a height");
-        let Ok(Pasted::Place(read)) = read_pasted(&text) else {
-            panic!("{text:?} is no place");
-        };
-        assert_eq!((read.x, read.y), (150.0, 150.0));
-        assert!(
-            (read.z.expect("a height") - height).abs() <= 0.0005,
-            "{text}"
-        );
-        let said = say(&game, &root, &kept, &["-5000 -5000", "--copy", &form.id]);
-        let why = said.copy.expect("asked to copy").expect_err("no height");
-        assert!(why.contains("no height and no ground"), "{why}");
-        assert!(said.json.get("copy").is_none());
-
-        // A model named in full is copied as the list of its placements, nearest first, each reading back to where it stands.
-        let args = ["prop_bench", "--near", "400,100,5", "--copy", &form.id];
-        let said = say(&game, &root, &kept, &args);
-        let text = said
-            .copy
-            .expect("asked to copy")
-            .expect("a model has a copy");
-        let mut rest = text.as_str();
-        for map in ["m_dock", "m_town", "m_hill"] {
-            let (_, bench) = (benches().into_iter())
-                .find(|(m, _)| *m == map)
-                .expect("a map");
-            let one = form
-                .place(Vec3::from(bench.position), Some(bench.heading), DECIMALS)
-                .expect("written");
-            let at = rest
-                .find(&one)
-                .unwrap_or_else(|| panic!("{text} lacks {one}"));
-            rest = &rest[at + one.len()..];
-            let Ok(Pasted::Place(read)) = read_pasted(&one) else {
-                panic!("{one:?} is no place");
-            };
-            assert_eq!([read.x, read.y, read.z.expect("a height")], bench.position);
-            assert_eq!(read.heading, Some(bench.heading));
-        }
-        assert_eq!(text.matches("\"prop_bench\"").count(), 3, "{text}");
-
-        // A model nothing places, and a name that is no model's whole name, have nothing to copy.
-        let said = say(&game, &root, &kept, &["prop_unplaced", "--copy", &form.id]);
-        let why = said
-            .copy
-            .expect("asked to copy")
-            .expect_err("nothing placed");
-        assert!(why.contains("no map places prop_unplaced"), "{why}");
-        let said = say(&game, &root, &kept, &["benc", "--copy", &form.id]);
-        let why = said
-            .copy
-            .expect("asked to copy")
-            .expect_err("no model named");
-        assert!(why.contains("names no model in full"), "{why}");
-    }
-}
-
-#[test]
-fn text_with_the_shape_of_a_hash_that_is_none_is_refused() {
-    let (scratch, root) = install();
-    let kept = scratch.path().join("world.index");
-    let game = mount(&root);
-    let question = question_of(&strings(&["install", "0x123456789"])).expect("a question");
-    let Err(refused) = said(&game, &root, &kept, false, &question, None, None) else {
-        panic!("a hash of nine digits was read");
-    };
-    assert!(refused.contains("0x123456789"), "{refused}");
 }

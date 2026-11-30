@@ -101,7 +101,7 @@ above zero. Each particle captures the evolution values at spawn
 (`set_evo_snapshot`) and its behaviours query with those, so moving a slider
 changes new particles and leaves live ones as they were. The drivers write the
 slots their names match (`write_named_evolutions`) and skip overridden ones. An emitter whose
-event carries its own list (`emitter_evolution_lists`) keeps its own values,
+event carries its own list keeps its own values,
 seeded from its overrides; the Inspector's sliders and the drivers write the
 effect's. A bias link overwrites the random index of every keyframe property it
 lists, so linked curves draw the same random sample.

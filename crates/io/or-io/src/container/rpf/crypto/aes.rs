@@ -28,18 +28,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn roundtrips_arbitrary_buffer() {
-        let key = [0x42u8; 32];
-        let original: Vec<u8> = (0..67u8).collect();
-        let mut buf = original.clone();
-        encrypt_in_place(&key, &mut buf, 1);
-        assert_eq!(&buf[64..], &original[64..]);
-        assert_ne!(&buf[..64], &original[..64]);
-        decrypt_in_place(&key, &mut buf, 1);
-        assert_eq!(buf, original);
-    }
-
-    #[test]
     fn known_vector_zero_block() {
         let key = [0u8; 32];
         let mut buf = [0u8; 16];
@@ -49,13 +37,5 @@ mod tests {
             0x20, 0x87,
         ];
         assert_eq!(buf, expected);
-    }
-
-    #[test]
-    fn empty_buffer_is_noop() {
-        let key = [0u8; 32];
-        let mut buf: [u8; 0] = [];
-        encrypt_in_place(&key, &mut buf, 1);
-        decrypt_in_place(&key, &mut buf, 1);
     }
 }

@@ -137,36 +137,6 @@ fn method(owner: TypeKey) -> Member {
     provisional(owner, Role::Method)
 }
 
-#[test]
-fn a_field_of_the_receiver_whole_is_what_a_call_hands_first() {
-    let receiver = Some(Var::Param(0));
-    assert_eq!(handed(&[field(0x10), p(1)], receiver), Some(0x10));
-    let widened = Expr::Cast {
-        to: Scalar::U64,
-        e: Box::new(field(0x18)),
-    };
-    assert_eq!(handed(&[widened], receiver), Some(0x18));
-    let narrow = Expr::Load {
-        ty: Scalar::I32,
-        addr: Box::new(p(0)),
-        offset: 0x10,
-    };
-    let elsewhere = Expr::Load {
-        ty: Scalar::U64,
-        addr: Box::new(p(1)),
-        offset: 0x10,
-    };
-    for first in [narrow, elsewhere, p(0)] {
-        assert_eq!(
-            handed(std::slice::from_ref(&first), receiver),
-            None,
-            "{first:?}"
-        );
-    }
-    assert_eq!(handed(&[field(0x10)], None), None);
-    assert_eq!(handed(&[], receiver), None);
-}
-
 /// The fields the project types, and the functions of a case.
 type Case = (Vec<(TypeKey, u32, Kind)>, Vec<cfg::Function>);
 

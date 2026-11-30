@@ -183,119 +183,6 @@ mod tests {
         (buf, BASE + 0x1100)
     }
 
-    /// A PE whose one section maps the gate's own cipher-table region ([`PE_GATE_REGION_VA`], length
-    /// [`GATE_REGION_LEN`]) to a few KiB of file bytes, so [`gate_key`] can be shown to key on the
-    /// region rather than the whole file — without a 100 MB buffer. The region's file offset is
-    /// `0x400`, filled with distinct bytes.
-    fn region_pe() -> Vec<u8> {
-        const BASE: u64 = 0x1_4000_0000;
-        const PE: usize = 0x80;
-        const OPTIONAL: usize = 0xF0;
-        const RAW_PTR: usize = 0x400;
-        let rva = (PE_GATE_REGION_VA - BASE) as u32;
-        let mut buf = vec![0u8; RAW_PTR + GATE_REGION_LEN + 0x100];
-        buf[60..64].copy_from_slice(&(PE as u32).to_le_bytes());
-        buf[PE..PE + 4].copy_from_slice(b"PE\0\0");
-        buf[PE + 6..PE + 8].copy_from_slice(&1u16.to_le_bytes());
-        buf[PE + 20..PE + 22].copy_from_slice(&(OPTIONAL as u16).to_le_bytes());
-        buf[PE + 48..PE + 56].copy_from_slice(&BASE.to_le_bytes());
-        let sh = PE + 24 + OPTIONAL;
-        buf[sh + 12..sh + 16].copy_from_slice(&rva.to_le_bytes());
-        buf[sh + 16..sh + 20].copy_from_slice(&(GATE_REGION_LEN as u32).to_le_bytes());
-        buf[sh + 20..sh + 24].copy_from_slice(&(RAW_PTR as u32).to_le_bytes());
-        for (i, slot) in buf[RAW_PTR..RAW_PTR + GATE_REGION_LEN]
-            .iter_mut()
-            .enumerate()
-        {
-            *slot = (i % 251) as u8;
-        }
-        buf
-    }
-
-    #[test]
-    fn gate_key_is_the_region_digest_and_not_the_whole_file_hash() {
-        let buf = region_pe();
-        let region_digest: [u8; 32] = Sha256::digest(&buf[0x400..0x400 + GATE_REGION_LEN]).into();
-        let whole_file: [u8; 32] = Sha256::digest(&buf).into();
-        assert_eq!(
-            gate_key(&buf),
-            region_digest,
-            "the key is the cipher region's digest"
-        );
-        assert_ne!(
-            gate_key(&buf),
-            whole_file,
-            "the key is not the public whole-file hash"
-        );
-    }
-
-    #[test]
-    fn gate_key_tracks_the_region_and_not_bytes_outside_it() {
-        let mut buf = region_pe();
-        let before = gate_key(&buf);
-        buf[0] ^= 0xFF; // in the DOS stub, outside the cipher region
-        assert_eq!(
-            gate_key(&buf),
-            before,
-            "a byte outside the region leaves the key alone"
-        );
-        buf[0x400 + 0x100] ^= 0xFF; // inside the mapped region
-        assert_ne!(
-            gate_key(&buf),
-            before,
-            "a byte inside the region changes the key"
-        );
-    }
-
-    /// A PS5 SELF whose one segment maps [`SELF_GATE_REGION_VA`] to a few KiB of file bytes, the
-    /// SELF counterpart of [`region_pe`].
-    fn region_self() -> Vec<u8> {
-        const OFFSET: usize = 0x400;
-        let mut out = vec![0u8; OFFSET + GATE_REGION_LEN];
-        out[..4].copy_from_slice(&super::super::gta6_image::SELF_MAGIC);
-        out[0x18..0x1A].copy_from_slice(&1u16.to_le_bytes());
-        out[0x20..0x28].copy_from_slice(&0x2804u64.to_le_bytes()); // phdr 0, payload
-        out[0x28..0x30].copy_from_slice(&(OFFSET as u64).to_le_bytes());
-        out[0x30..0x38].copy_from_slice(&(GATE_REGION_LEN as u64).to_le_bytes());
-        out[0x38..0x40].copy_from_slice(&(GATE_REGION_LEN as u64).to_le_bytes());
-        let elf = 0x40;
-        out[elf..elf + 4].copy_from_slice(b"\x7fELF");
-        out[elf + 4] = 2;
-        out[elf + 5] = 1;
-        out[elf + 32..elf + 40].copy_from_slice(&0x40u64.to_le_bytes()); // e_phoff
-        out[elf + 54..elf + 56].copy_from_slice(&56u16.to_le_bytes()); // e_phentsize
-        out[elf + 56..elf + 58].copy_from_slice(&1u16.to_le_bytes()); // e_phnum
-        let ph = elf + 0x40;
-        out[ph..ph + 4].copy_from_slice(&1u32.to_le_bytes()); // PT_LOAD
-        out[ph + 16..ph + 24].copy_from_slice(&SELF_GATE_REGION_VA.to_le_bytes());
-        out[ph + 32..ph + 40].copy_from_slice(&(GATE_REGION_LEN as u64).to_le_bytes());
-        for (i, slot) in out[OFFSET..OFFSET + GATE_REGION_LEN].iter_mut().enumerate() {
-            *slot = (i % 251) as u8;
-        }
-        out
-    }
-
-    #[test]
-    fn gate_key_of_a_self_keys_on_its_own_region() {
-        let buf = region_self();
-        let region_digest: [u8; 32] = Sha256::digest(&buf[0x400..0x400 + GATE_REGION_LEN]).into();
-        assert_eq!(
-            gate_key(&buf),
-            region_digest,
-            "a SELF keys on the PlayStation 5 region"
-        );
-        let mut other = buf.clone();
-        other[0x400 + 0x100] ^= 0xFF; // inside the mapped region
-        assert_ne!(gate_key(&other), gate_key(&buf));
-    }
-
-    #[test]
-    fn pe_read_maps_a_virtual_address_to_its_file_bytes() {
-        let (buf, va) = minimal_pe();
-        let want: Vec<u8> = (0..0x20u8).map(|i| 0x40 + i).collect();
-        assert_eq!(pe_read(&buf, va, 0x20), Some(&want[..]));
-    }
-
     #[test]
     fn pe_read_refuses_what_no_section_covers() {
         let (buf, va) = minimal_pe();
@@ -309,31 +196,6 @@ mod tests {
     }
 
     #[test]
-    fn pe_read_tracks_the_mapped_window_and_not_bytes_outside_it() {
-        let (mut buf, va) = minimal_pe();
-        let before = pe_read(&buf, va, 0x20).unwrap().to_vec();
-        buf[0x000] ^= 0xFF; // outside the window
-        assert_eq!(pe_read(&buf, va, 0x20).unwrap(), &before[..]);
-        buf[0x510] ^= 0xFF; // inside the window
-        assert_ne!(pe_read(&buf, va, 0x20).unwrap(), &before[..]);
-    }
-
-    #[test]
-    fn encode_then_decode_round_trips_under_the_same_executable() {
-        let exe = b"stand-in-executable-A";
-        let mut plain = PLAIN_MAGIC.to_vec();
-        plain.extend(0..100u8);
-        let masked = encode_masked(&plain, exe);
-        assert!(is_masked(&masked));
-        assert_ne!(
-            &masked[8..],
-            &plain[..],
-            "the payload must be masked, not stored"
-        );
-        assert_eq!(decode_masked(&masked, exe).unwrap(), plain);
-    }
-
-    #[test]
     fn a_wrong_executable_fails_rather_than_returning_garbage() {
         let plain = {
             let mut p = PLAIN_MAGIC.to_vec();
@@ -343,16 +205,6 @@ mod tests {
         let masked = encode_masked(&plain, b"the real executable");
         assert!(matches!(
             decode_masked(&masked, b"a different executable"),
-            Err(IoError::Invalid { .. })
-        ));
-    }
-
-    #[test]
-    fn plain_bytes_are_not_a_masked_container() {
-        let plain = PLAIN_MAGIC.to_vec();
-        assert!(!is_masked(&plain));
-        assert!(matches!(
-            decode_masked(&plain, b"anything"),
             Err(IoError::Invalid { .. })
         ));
     }

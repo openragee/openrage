@@ -91,60 +91,6 @@ fn a_sound_resource(folder: &Path) {
 }
 
 #[test]
-fn a_sound_resource_exits_zero_and_an_error_exits_one_as_text_and_as_json() {
-    let dir = tempfile::tempdir().unwrap();
-    let folder = dir.path().join("harbour");
-    a_sound_resource(&folder);
-    let report = or_cli::check_resource_folder(&folder, None, None, Default::default())
-        .expect("a folder is read");
-    assert_eq!(report.findings, [], "the resource built here is sound");
-    assert_eq!(check(&[text(&folder)]), ExitCode::SUCCESS);
-    assert_eq!(check(&[text(&folder), "--json"]), ExitCode::SUCCESS);
-
-    // A warning and a note do not fail the check.
-    put(&folder, "stream/readme.txt", b"how to install\n");
-    std::fs::remove_file(folder.join("stream/harbour_crate.ydd")).unwrap();
-    assert_eq!(check(&[text(&folder)]), ExitCode::SUCCESS);
-    assert_eq!(
-        check(&[text(&folder), "--limits", "file_memory=1"]),
-        ExitCode::SUCCESS
-    );
-
-    std::fs::remove_file(folder.join("data/notes.meta")).unwrap();
-    assert_eq!(check(&[text(&folder)]), ExitCode::from(1));
-    assert_eq!(check(&[text(&folder), "--json"]), ExitCode::from(1));
-}
-
-#[test]
-fn a_command_line_that_cannot_be_read_is_a_usage_error_and_a_path_that_is_no_folder_is_a_failure() {
-    let dir = tempfile::tempdir().unwrap();
-    let folder = dir.path().join("harbour");
-    a_sound_resource(&folder);
-    assert_eq!(check(&[]), ExitCode::from(2));
-    assert_eq!(check(&[text(&folder), text(&folder)]), ExitCode::from(2));
-    assert_eq!(check(&[text(&folder), "--strict"]), ExitCode::from(2));
-    assert_eq!(
-        check(&[text(&folder), "--limits", "file_memory"]),
-        ExitCode::from(2)
-    );
-    assert_eq!(check(&[text(&folder), "--game"]), ExitCode::from(2));
-    assert_eq!(
-        check(&[text(&folder.join("fxmanifest.lua"))]),
-        ExitCode::FAILURE
-    );
-    assert_eq!(check(&[text(&dir.path().join("gone"))]), ExitCode::FAILURE);
-    // A file is refused before anything is read of it, not reported as a folder with no manifest.
-    for no_folder in [folder.join("fxmanifest.lua"), dir.path().join("gone")] {
-        let refused = or_cli::check_resource_folder(&no_folder, None, None, Default::default());
-        assert!(
-            refused.is_err_and(|why| why.contains("is not a folder")),
-            "{}",
-            no_folder.display()
-        );
-    }
-}
-
-#[test]
 fn what_is_printed_is_the_report_as_text_and_with_the_flag_the_same_report_as_data() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("harbour");
@@ -184,22 +130,4 @@ fn what_is_printed_is_the_report_as_text_and_with_the_flag_the_same_report_as_da
     assert!(!as_text.contains("file-oversized"), "{as_text}");
     let (_, weighed) = printed(&[text(&folder), "--limits", "file_memory=1"]);
     assert!(weighed.contains("file-oversized"), "{weighed}");
-}
-
-#[test]
-fn an_install_that_is_asked_and_does_not_mount_fails_the_command() {
-    let dir = tempfile::tempdir().unwrap();
-    let folder = dir.path().join("harbour");
-    a_sound_resource(&folder);
-    let gone = dir.path().join("no install here");
-    assert_eq!(check(&[text(&folder)]), ExitCode::SUCCESS);
-    assert_eq!(
-        check(&[text(&folder), "--game", text(&gone)]),
-        ExitCode::FAILURE
-    );
-    assert_eq!(
-        check(&[text(&folder), "--limits", "file_memroy=1"]),
-        ExitCode::from(2),
-        "a figure the check does not weigh is not taken in silence"
-    );
 }

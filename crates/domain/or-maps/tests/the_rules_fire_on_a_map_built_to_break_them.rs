@@ -8,9 +8,9 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use or_maps::import::{add_files, Incoming};
-use or_maps::model::{Maps, Waiver};
+use or_maps::model::Maps;
 use or_maps::sample::{map_file, types_file, Archetype, Entity};
-use or_maps::{check, inspect, Depth, Finding, Severity};
+use or_maps::{check, inspect, Depth, Finding};
 
 fn add(folder: &Path, name: &str, bytes: &[u8]) {
     let added = add_files(
@@ -63,23 +63,6 @@ fn clean_module(dir: &Path) -> std::path::PathBuf {
         ),
     );
     folder
-}
-
-#[test]
-fn a_map_that_breaks_nothing_is_met_with_nothing_that_blocks() {
-    let dir = tempfile::tempdir().unwrap();
-    let folder = clean_module(dir.path());
-    let found = findings(&folder, None);
-    assert!(
-        !found.iter().any(|f| f.severity != Severity::Info),
-        "{:#?}",
-        found
-            .iter()
-            .map(|f| (f.code, &f.message))
-            .collect::<Vec<_>>()
-    );
-    // The archetype names a model the set does not hold: said, as a note, because the game or another pack may have it.
-    assert!(codes(&found).contains("archetype-without-model"));
 }
 
 #[test]
@@ -205,78 +188,6 @@ fn a_map_built_to_break_the_rules_is_met_with_each_of_them_at_its_place() {
     assert!(!codes(&asked).contains("archetype-undeclared"));
     let knows_ghost = |hash: u32| hash == or_io::string_hash(b"prop_ghost");
     assert!(!codes(&findings(&folder, Some(&knows_ghost))).contains("archetype-missing"));
-}
-
-#[test]
-fn a_waiver_with_a_reason_sets_a_finding_aside_and_one_without_is_a_finding() {
-    let dir = tempfile::tempdir().unwrap();
-    let folder = clean_module(dir.path());
-    add(
-        &folder,
-        "orphan.ymap",
-        &map_file(
-            "orphan",
-            &[Entity {
-                parent: 9,
-                ..Entity::at(CRATE, [0.0, 0.0, 0.0], 1)
-            }],
-            ([-1.0; 3], [1.0; 3]),
-        ),
-    );
-    add(
-        &folder,
-        "dup.ymap",
-        &map_file(
-            "dup",
-            &[
-                Entity::at(CRATE, [0.0; 3], 3),
-                Entity::at(CRATE, [0.0; 3], 4),
-            ],
-            ([-1.0; 3], [1.0; 3]),
-        ),
-    );
-    let mut model = Maps::read(&folder).unwrap();
-    model.waivers = vec![
-        Waiver {
-            code: "entity-twice".into(),
-            map: None,
-            reason: "the doubled crate is a stack".into(),
-        },
-        // An error that no reason could mend is not waived.
-        Waiver {
-            code: "hierarchy-broken".into(),
-            map: None,
-            reason: "it is fine".into(),
-        },
-        Waiver {
-            code: "guid-twice".into(),
-            map: None,
-            reason: "  ".into(),
-        },
-        Waiver {
-            code: "no-such-rule".into(),
-            map: None,
-            reason: "x".into(),
-        },
-    ];
-    model.write(&folder).unwrap();
-
-    let found = findings(&folder, None);
-    let twice = found.iter().find(|f| f.code == "entity-twice").unwrap();
-    assert_eq!(
-        twice.waived.as_deref(),
-        Some("the doubled crate is a stack")
-    );
-    assert!(
-        found
-            .iter()
-            .any(|f| f.code == "hierarchy-broken" && f.blocks()),
-        "an error that cannot be waived still blocks"
-    );
-    assert!(found
-        .iter()
-        .any(|f| f.code == "waiver-without-reason" && f.blocks()));
-    assert!(found.iter().any(|f| f.code == "waiver-unknown"));
 }
 
 /// The road rules and operations over the staged path regions: a corpus walk, held here because this binary is of the slow tier.

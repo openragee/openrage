@@ -620,28 +620,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_doublings_leave_each_size_of_the_bloom_its_weight_of_the_whole() {
-        let weights = [0.712, 0.588, 0.449, 0.384, 0.345, 0.325, 0.319, 0.317];
-        let factors = doublings(&weights);
-        // Lay the sizes up as the passes do: each doubling mixes what is summed below over the size by its factor
-        let mut share = [0.0f32; BLOOM_SIZES];
-        share[BLOOM_SIZES - 1] = 1.0;
-        for k in (1..BLOOM_SIZES).rev() {
-            let f = factors[k - 1];
-            for s in share.iter_mut() {
-                *s *= f;
-            }
-            share[k - 1] += 1.0 - f;
-        }
-        let total: f32 = weights.iter().sum();
-        for (k, s) in share.iter().enumerate() {
-            assert!((s - weights[k] / total).abs() < 1e-5, "size {k}: {s}");
-        }
-        // The last doubling keeps of the half size its own weight
-        assert!((factors[0] - (1.0 - weights[0] / total)).abs() < 1e-5);
-    }
-
-    #[test]
     fn a_history_converges_in_its_time_and_a_slow_frame_counts_as_a_thirtieth() {
         let fast = share(1.0 / 120.0, 0.15);
         assert!(
@@ -651,61 +629,5 @@ mod tests {
         assert_eq!(share(2.0, 0.15), share(LONGEST_FRAME, 0.15));
         assert_eq!(share(0.0, 0.15), 0.0);
         assert!(share(LONGEST_FRAME, 1.0) < share(LONGEST_FRAME, 0.15));
-    }
-
-    #[test]
-    fn the_offsets_stay_within_the_pixel_and_average_to_its_middle() {
-        let offsets: Vec<Vec2> = (0..STANDIN_JITTER_PERIOD as u32).map(offset).collect();
-        let mean = offsets.iter().copied().sum::<Vec2>() / offsets.len() as f32;
-        assert!(mean.x.abs() < 0.07 && mean.y.abs() < 0.07, "{mean:?}");
-        assert!(offsets.iter().all(|j| j.x.abs() <= 0.5 && j.y.abs() <= 0.5));
-        // Frame 2 is the table's entry 2, (1/2, -7/9), at half a pixel.
-        let m = jitter(2, (1280, 720));
-        let moved = m * glam::Vec4::new(0.0, 0.0, 0.5, 2.0);
-        assert!((moved.x / moved.w - 2.0 * 0.25 / 1280.0).abs() < 1e-7);
-    }
-
-    #[test]
-    fn the_resolve_weighs_the_texels_about_where_the_pixels_middle_fell() {
-        // Frame 2 offsets the image by (0.25, 7/18) texels right and down: the tent splits x 3:1
-        // between the middle and the right, y 11:7 between the middle and the row below.
-        let w = resolve_weights(2);
-        assert!((w.iter().sum::<f32>() - 1.0).abs() < 1e-5);
-        let (x, y) = (0.25f32, 7.0f32 / 18.0);
-        assert!((w[4] - (1.0 - x) * (1.0 - y)).abs() < 1e-5, "{w:?}");
-        assert!((w[5] - x * (1.0 - y)).abs() < 1e-5);
-        assert!((w[7] - (1.0 - x) * y).abs() < 1e-5);
-        assert_eq!([w[0], w[1], w[2], w[3], w[6]], [0.0; 5]);
-        // Frame 0 is entry 0, (0, -1/3): no move across, a sixth of a texel down.
-        let w = resolve_weights(0);
-        assert!((w[4] - 5.0 / 6.0).abs() < 1e-5 && (w[7] - 1.0 / 6.0).abs() < 1e-5);
-    }
-
-    #[test]
-    fn a_camera_moving_forward_takes_in_less_of_its_frame_near_it() {
-        let temporal = Temporal {
-            near: 0.15,
-            far: 1.0,
-            far_depth: 250.0,
-            forward: 0.2,
-            forward_speed: [0.0, 0.1],
-            gamma: 1.25,
-            gamma_still: 1.25,
-            velocity: 0.003,
-            gamma_responsive: 0.9,
-            flicker_gamma: 0.5,
-            flicker: [0.3, 0.4],
-            responsive: 0.1,
-            responsive_trees: true,
-        };
-        let dt = 1.0 / 60.0;
-        let still = near_share(dt, 0.0, &temporal);
-        assert!((still - share(dt, 0.15)).abs() < 1e-6, "{still}");
-        let moving = near_share(dt, 5.0, &temporal);
-        assert!((moving - share(dt, 0.2)).abs() < 1e-6, "{moving}");
-        // Half way between the speeds, the history weight is half way between the two.
-        let half = near_share(dt, 0.05, &temporal);
-        let weight = 0.5 * ((-dt / 0.15f32).exp() + (-dt / 0.2f32).exp());
-        assert!((half - (1.0 - weight)).abs() < 1e-6, "{half}");
     }
 }

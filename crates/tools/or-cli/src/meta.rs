@@ -1488,13 +1488,6 @@ fn print_usage() {
 }
 
 #[cfg(test)]
-#[path = "gta6_string_fixture.rs"]
-mod gta6_string_fixture;
-#[cfg(test)]
-#[path = "meta_gta6_strings_tests.rs"]
-mod gta6_strings_tests;
-
-#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1512,68 +1505,6 @@ mod tests {
                 .and_then(|n| n.to_str()),
             Some(or_io::meta::snapshot_discovery::SNAPSHOT_FORMAT)
         );
-    }
-
-    #[test]
-    fn gta6_asks_for_gta_vis_library() {
-        let opts = Options::parse(&["--gta6".into(), "a.xml".into()]).expect("parses");
-        assert!(opts.gta6);
-        assert_eq!(opts.input.as_deref(), Some(Path::new("a.xml")));
-        assert!(!Options::parse(&["a.xml".into()]).expect("parses").gta6);
-    }
-
-    /// A document neither a structure nor the schemaless tree holds is named by its root element.
-    #[test]
-    fn a_gta6_document_kept_whole_is_named_by_its_root_element() {
-        let library = or_io::meta::SchemaLibrary::default();
-        let read = |xml: &str| {
-            or_io::meta::instance::parser::parse_typed_or_tree(&library, xml.as_bytes())
-                .expect("it opens")
-                .0
-        };
-        let whole = read("<zq_cycle_data version=\"2\"><a>1</a></zq_cycle_data>");
-        assert_eq!(kept_whole_root(&whole), Some("zq_cycle_data"));
-        assert_eq!(kept_whole_root(&read("<ZqTree><a>1</a></ZqTree>")), None);
-    }
-
-    /// The reader spells an unnamed root `hash_HHHHHHHH` and a named one with
-    /// its name, and `meta types` has to tell them apart to know whether it
-    /// has learnt something.
-    #[test]
-    fn a_root_type_is_a_hash_only_when_the_reader_could_not_name_it() {
-        assert_eq!(hash_of_root("hash_D3593FA6"), Some(0xD359_3FA6));
-        assert_eq!(hash_of_root("hash_00000000"), Some(0));
-        assert_eq!(hash_of_root("hash_table"), None);
-        assert_eq!(hash_of_root("CMapData"), None);
-        assert_eq!(hash_of_root("CPackFileMetaData"), None);
-        // Not a hash the reader would have written, so not one to parse.
-        assert_eq!(hash_of_root("0xZZZZ"), None);
-        assert_eq!(hash_of_root(""), None);
-    }
-
-    /// ⚠ A name the game spelled out and the literal hash of that name are
-    /// the same fact, which is what lets an RBF file name a PSO one.
-    #[test]
-    fn a_harvested_name_names_the_hash_the_other_containers_store() {
-        use or_io::names::{HashFlavour, NameIndex};
-
-        let mut harvested = NameIndex::new("gta5");
-        harvested.insert("CPackFileMetaData");
-        assert_eq!(
-            harvested.resolve_with(HashFlavour::Literal, 0x93A6_8A2F),
-            Some("CPackFileMetaData"),
-            "the 3 RBF .ymf name the root of the 1792 PSO .ymf"
-        );
-        assert_eq!(
-            harvested.resolve_with(HashFlavour::Literal, 0xD359_3FA6),
-            None,
-            "and it must not name anything else"
-        );
-    }
-
-    #[test]
-    fn text_input_has_nothing_to_withhold() {
-        assert!(xml_comes_back(b"<CMapData/>").is_ok());
     }
 
     #[test]

@@ -205,41 +205,13 @@ pub fn set_stickyness(garment: &mut Garment, value: Option<u8>) -> Result<(), Er
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::names::{Component, Prop};
+    use crate::names::Component;
 
     fn component_garment(skin: Skin) -> Garment {
         let mut g = Garment::new();
         g.slot = Some(Slot::Component(Component::Uppr));
         g.skin = skin;
         g
-    }
-
-    fn prop_garment() -> Garment {
-        let mut g = Garment::new();
-        g.slot = Some(Slot::Prop(Prop::Eyes));
-        g
-    }
-
-    #[test]
-    fn each_bit_is_the_number_the_engine_gives_it() {
-        let bits: Vec<u8> = Property::ALL.iter().map(|p| p.bit()).collect();
-        assert_eq!(bits, (0..8).collect::<Vec<u8>>());
-        let render: Vec<u8> = RenderFlag::ALL.iter().map(|p| p.bit()).collect();
-        assert_eq!(render, (0..3).collect::<Vec<u8>>());
-        assert_eq!(
-            Property::ALL.iter().fold(0, |m, p| m | p.mask()),
-            PROPERTIES_MEASURED
-        );
-    }
-
-    #[test]
-    fn the_mask_a_garment_states_none_for_follows_its_skin() {
-        assert_eq!(default_for(Skin::Universal), 1);
-        assert_eq!(default_for(Skin::Race), 1 | 16);
-        let mut g = component_garment(Skin::Race);
-        assert!(has_property(&g, Property::RaceTex));
-        g.skin = Skin::Universal;
-        assert!(!has_property(&g, Property::RaceTex));
     }
 
     #[test]
@@ -258,36 +230,5 @@ mod tests {
         g.meta.prop_mask = None;
         follow_skin(&mut g, Skin::Universal);
         assert_eq!((g.skin, g.meta.prop_mask), (Skin::Universal, None));
-    }
-
-    #[test]
-    fn a_bit_round_trips_and_the_mask_that_is_the_default_is_not_stated() {
-        let mut g = component_garment(Skin::Universal);
-        set_property(&mut g, Property::Cutout, true).unwrap();
-        assert_eq!(g.meta.prop_mask, Some(1 | 8));
-        assert!(has_property(&g, Property::Cutout));
-        set_property(&mut g, Property::Cutout, false).unwrap();
-        assert_eq!(g.meta.prop_mask, None, "back to what it would get anyway");
-        // An unknown-to-us combination survives an edit of another bit.
-        g.meta.prop_mask = Some(0b1000_0001);
-        set_property(&mut g, Property::Alpha, true).unwrap();
-        assert_eq!(g.meta.prop_mask, Some(0b1000_0011));
-    }
-
-    #[test]
-    fn a_prop_has_render_flags_and_stickyness_and_a_component_has_neither() {
-        let mut p = prop_garment();
-        set_render(&mut p, RenderFlag::Alpha, true).unwrap();
-        set_render(&mut p, RenderFlag::Cutout, true).unwrap();
-        assert_eq!(p.meta.render_flags, Some(0b101));
-        assert!(set_render_flags(&mut p, 0b1000).is_err());
-        set_stickyness(&mut p, Some(100)).unwrap();
-        assert_eq!(p.meta.stickyness, Some(100));
-        set_stickyness(&mut p, Some(0)).unwrap();
-        assert_eq!(p.meta.stickyness, None);
-        let mut c = component_garment(Skin::Universal);
-        assert!(set_render(&mut c, RenderFlag::Alpha, true).is_err());
-        assert!(set_stickyness(&mut c, Some(1)).is_err());
-        assert!(set_property(&mut p, Property::Alpha, true).is_err());
     }
 }

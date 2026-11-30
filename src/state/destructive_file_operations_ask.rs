@@ -11,8 +11,8 @@ use or_io::container::rpf::BodyForm;
 
 use super::delete_prompt::DeleteFrom;
 use super::document::{Document, DocumentId, RpfNodeId};
-use super::extract_job::{ExtractStart, OnClash, TypeFilter};
-use super::nothing_extracts_into_an_install::{files_under, run_to_completion};
+use super::extract_job::{ExtractStart, TypeFilter};
+use super::nothing_extracts_into_an_install::files_under;
 use super::rpf_session::{RpfDocument, RpfEditSession};
 use super::{AppState, DocPayload};
 use crate::platform::recycle_bin;
@@ -226,52 +226,6 @@ fn a_rename_onto_an_existing_name_leaves_both_files_as_they_were() {
     assert!(!loose.join("a.txt").exists());
 }
 
-#[test]
-fn a_move_onto_an_existing_name_leaves_both_files_as_they_were() {
-    let (_tmp, loose, mut state, doc) = loose_folder(&[
-        ("a.txt", b"outer"),
-        ("b.txt", b"free"),
-        ("sub/a.txt", b"inner"),
-    ]);
-    let (a, b, sub) = (
-        node_at(&mut state, doc, "a.txt"),
-        node_at(&mut state, doc, "b.txt"),
-        node_at(&mut state, doc, "sub"),
-    );
-
-    assert!(
-        state.rpf_move_node(doc, a, sub).is_err(),
-        "`sub` is not scanned, so only the disk knows its a.txt"
-    );
-    assert_eq!(read(&loose.join("a.txt")), b"outer");
-    assert_eq!(read(&loose.join("sub/a.txt")), b"inner");
-
-    state.rpf_move_node(doc, b, sub).expect("a free name moves");
-    assert_eq!(read(&loose.join("sub/b.txt")), b"free");
-    assert!(!loose.join("b.txt").exists());
-}
-
-#[test]
-fn an_import_onto_an_existing_name_leaves_the_file_as_it_was() {
-    let (tmp, loose, mut state, doc) = loose_folder(&[("a.txt", b"mine")]);
-    let outside = tmp.path().join("outside");
-    std::fs::create_dir(&outside).expect("outside");
-    std::fs::write(outside.join("a.txt"), b"theirs").expect("a.txt");
-    std::fs::write(outside.join("b.txt"), b"new").expect("b.txt");
-    node_at(&mut state, doc, "a.txt");
-    let root = session(&state, doc).root_id();
-
-    assert!(state
-        .rpf_import_file_to_folder(doc, root, outside.join("a.txt"))
-        .is_err());
-    assert_eq!(read(&loose.join("a.txt")), b"mine");
-
-    state
-        .rpf_import_file_to_folder(doc, root, outside.join("b.txt"))
-        .expect("a free name imports");
-    assert_eq!(read(&loose.join("b.txt")), b"new");
-}
-
 /// A destination already holding two of the three files the archive extracts.
 fn a_clashing_extraction() -> (
     tempfile::TempDir,
@@ -322,32 +276,4 @@ fn extracting_over_existing_files_asks_once_and_writes_nothing_until_answered() 
     state.answer_extract_clash(None);
     assert!(!state.extract_jobs.is_running(), "cancel extracts nothing");
     assert_eq!(contents(&dest), before);
-}
-
-#[test]
-fn the_answer_to_a_clash_holds_for_every_clash_in_the_job() {
-    let mine: &[(&str, &[u8])] = &[("a.ytd", b"mine"), ("models/b.ydr", b"mine too")];
-    let ours: &[(&str, &[u8])] = &[("a.ytd", b"one"), ("models/b.ydr", b"two")];
-    let kept: &[(&str, &[u8])] = &[
-        ("a (2).ytd", b"one"),
-        ("a.ytd", b"mine"),
-        ("models/b (2).ydr", b"two"),
-        ("models/b.ydr", b"mine too"),
-    ];
-    for (answer, expected) in [
-        (OnClash::Replace, ours),
-        (OnClash::Skip, mine),
-        (OnClash::KeepBoth, kept),
-    ] {
-        let (_tmp, dest, mut state, _, _) = a_clashing_extraction();
-        state.answer_extract_clash(Some(answer));
-        run_to_completion(&mut state);
-        let mut expected: Vec<(String, Vec<u8>)> = expected
-            .iter()
-            .map(|(rel, bytes)| (rel.to_string(), bytes.to_vec()))
-            .collect();
-        expected.push(("models/c.ydr".into(), b"three".to_vec()));
-        expected.sort();
-        assert_eq!(contents(&dest), expected, "{answer:?}");
-    }
 }

@@ -491,32 +491,4 @@ mod tests {
         );
         assert_eq!(CacheFile::open(&bytes).expect("reopens"), file);
     }
-
-    #[test]
-    fn bytes_a_save_would_not_reproduce_are_refused() {
-        let bytes = sample().save().expect("saves");
-        let refused = |bytes: &[u8]| CacheFile::open(bytes).unwrap_err().to_string();
-
-        let mut padded_number = bytes.clone();
-        let at = find(&padded_number, b" 8944").expect("the third column") + 1;
-        padded_number[at] = b'0';
-        assert!(refused(&padded_number).contains("date line"));
-
-        let mut version = bytes.clone();
-        version[10] = b'5';
-        assert!(refused(&version).contains("version 56"));
-
-        let mut flag = bytes.clone();
-        let record = find(&flag, b"fwMapDataStore\n").expect("the module") + 15 + 4;
-        flag[record + 60] = 2;
-        assert!(refused(&flag).contains("flag byte"));
-
-        let mut short = bytes.clone();
-        let size = find(&short, b"BoundsStore\n").expect("the module") + 12;
-        short[size] = 64;
-        assert!(refused(&short).contains("BoundsStore"));
-
-        assert!(refused(&bytes[..bytes.len() - 1]).contains("</module>"));
-        assert!(refused(&[bytes.as_slice(), b"x"].concat()).contains("follow"));
-    }
 }

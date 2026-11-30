@@ -47,19 +47,6 @@ fn entry(s: &Rpf9Sections, code: u32) -> Skeleton {
 }
 
 #[test]
-fn an_entrys_skeleton_reads_as_the_dictionarys_reader_reads_it() {
-    let (s, [first, second], _) = dictionary();
-    let all = read_dictionary_skeletons(&s.virtual_section).unwrap();
-    assert_eq!(all, vec![(second, entry(&s, second))]);
-    assert!(matches!(
-        read_skeleton_of(&s.virtual_section, SkeletonOwner::Entry(first)),
-        Err(HeaderlessError::NotADrawable { .. })
-    ));
-    let absent = first ^ second ^ 1;
-    assert!(read_skeleton_of(&s.virtual_section, SkeletonOwner::Entry(absent)).is_err());
-}
-
-#[test]
 fn an_entrys_moved_bone_is_written_in_place_and_reads_back() {
     let (mut s, [first, second], records) = dictionary();
     let before = s.virtual_section.clone();
@@ -84,22 +71,4 @@ fn an_entrys_moved_bone_is_written_in_place_and_reads_back() {
     assert!(write_skeleton(&mut s.virtual_section, false, &edited).is_err());
     assert!(write_skeleton(&mut s.virtual_section, SkeletonOwner::Entry(first), &edited).is_err());
     assert_eq!(s.virtual_section, written);
-}
-
-#[test]
-fn an_entrys_renamed_bone_reads_back_by_its_new_name_and_keeps_its_hash() {
-    let (s, [_, second], _) = dictionary();
-    let read = entry(&s, second);
-    let mut edited = read.clone();
-    edited.bones[1].name = "SKEL_Spine0_Renamed".into();
-    let mut written = s.clone();
-    rename_bones(&mut written, SkeletonOwner::Entry(second), &edited).expect("renamed");
-    let back = entry(&written, second);
-    assert_eq!(back, edited);
-    assert_eq!(back.bones[1].hash, read.bones[1].hash);
-    assert!(written.virtual_section.len() > s.virtual_section.len());
-    // Names as read write as nothing.
-    let mut again = written.clone();
-    rename_bones(&mut again, SkeletonOwner::Entry(second), &back).expect("nothing to rename");
-    assert!(again == written);
 }

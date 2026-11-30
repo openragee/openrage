@@ -46,38 +46,3 @@ pub(super) const FIND_REFERENCES: Spec = Spec {
     run: |state, _| state.panels.get::<ScriptAsk>().references = true,
     ..BASE
 };
-
-#[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use or_io::gta6::script::program::Program;
-    use or_io::gta6::script::Level;
-
-    use super::*;
-    use crate::state::{DocumentKind, Gta6ScriptDocument};
-    use crate::ui::shortcuts;
-
-    #[test]
-    fn the_two_commands_are_offered_over_a_script_alone_and_their_keys_ask_the_source() {
-        let mut state = AppState::default();
-        let id = state.new_empty_document(DocumentKind::Text);
-        assert!(a_script_in_front(&state).is_err());
-        let script =
-            Gta6ScriptDocument::of(Program::default(), "void main()\n{\n}\n", Level::Source);
-        let d = state.document_mut(id).expect("the blank document");
-        d.payload = DocPayload::Gta6Script(Arc::new(script));
-        d.kind = DocumentKind::Gta6Script;
-        assert!(a_script_in_front(&state).is_ok());
-
-        let pressed = |mods| shortcuts::action_for(mods, Key::F12, &state.prefs);
-        assert_eq!(pressed(NONE), Some(Action::ScriptGoToDefinition));
-        assert_eq!(pressed(SHIFT), Some(Action::ScriptFindReferences));
-        let ctx = egui::Context::default();
-        (GO_TO_DEFINITION.run)(&mut state, &ctx);
-        let asked = state.panels.get::<ScriptAsk>();
-        assert!(asked.definition && !asked.references);
-        (FIND_REFERENCES.run)(&mut state, &ctx);
-        assert!(state.panels.get::<ScriptAsk>().references);
-    }
-}

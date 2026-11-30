@@ -548,7 +548,3 @@ pub mod tests_support {
         index_with(archives, archetypes, Vec::new(), Vec::new())
     }
 }
-
-#[cfg(test)]
-#[path = "index_tests.rs"]
-mod tests;

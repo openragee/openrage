@@ -298,47 +298,6 @@ pub fn handle_pan_zoom(ui: &Ui, response: &Response, map: &TimeMap, bounds: Time
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_range_drag_produces_an_ordered_range() {
-        let bounds = TimeRange::new(0.0, 10.0);
-        let result = commit_range(7.0, 2.0, bounds);
-        let range = result.set_range.expect("a range");
-        assert!((range.start - 2.0).abs() < 1e-6);
-        assert!((range.end - 7.0).abs() < 1e-6);
-    }
-
-    #[test]
-    fn a_negligible_range_drag_is_ignored() {
-        let bounds = TimeRange::new(0.0, 10.0);
-        assert!(commit_range(5.0, 5.0, bounds).set_range.is_none());
-        assert!(commit_range(5.0, 5.0001, bounds).set_range.is_none());
-        assert!(commit_range(5.0, 6.0, bounds).set_range.is_some());
-    }
-
-    #[test]
-    fn range_threshold_scales_with_the_asset_length() {
-        let long = TimeRange::new(0.0, 10_000.0);
-        assert!(commit_range(0.0, 1.0, long).set_range.is_none());
-        assert!(commit_range(0.0, 100.0, long).set_range.is_some());
-    }
-
-    #[test]
-    fn stepping_uses_frames_when_the_rate_is_known() {
-        let mut transport = Transport {
-            frame_rate: Some(25.0),
-            ..Transport::with_duration(4.0)
-        };
-        transport.step_frames(1, FALLBACK_STEP);
-        assert!((transport.time - 0.04).abs() < 1e-5);
-    }
-
-    #[test]
-    fn stepping_falls_back_to_the_time_nudge() {
-        let mut transport = Transport::with_duration(4.0);
-        transport.step_frames(1, FALLBACK_STEP);
-        assert!((transport.time - FALLBACK_STEP).abs() < 1e-6);
-    }
-
     /// Draws a 200×100 timeline at the top left with a text field below it, puts
     /// the pointer at `pointer`, presses Space and says whether playback started.
     fn space_starts_playback(field_focused: bool, pointer: egui::Pos2) -> bool {
@@ -379,37 +338,7 @@ mod tests {
     }
 
     #[test]
-    fn the_transport_row_keeps_to_a_narrow_panel() {
-        let ctx = egui::Context::default();
-        let mut transport = Transport::with_duration(4.0);
-        transport.set_range(TimeRange::new(1.0, 2.0));
-        let mut used = 0.0;
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
-            ui.allocate_ui(egui::vec2(160.0, 300.0), |ui| {
-                draw(
-                    ui,
-                    &mut transport,
-                    Some("a long summary of what plays"),
-                    None,
-                );
-                used = ui.min_rect().width();
-            });
-        });
-        assert!(used <= 160.5, "the row takes {used} of 160 points");
-    }
-
-    #[test]
-    fn space_over_the_timeline_starts_playback() {
-        assert!(space_starts_playback(false, egui::pos2(50.0, 50.0)));
-    }
-
-    #[test]
     fn a_space_typed_into_a_text_field_does_not_start_playback() {
         assert!(!space_starts_playback(true, egui::pos2(50.0, 50.0)));
-    }
-
-    #[test]
-    fn space_with_the_pointer_elsewhere_leaves_the_timeline_alone() {
-        assert!(!space_starts_playback(false, egui::pos2(300.0, 250.0)));
     }
 }

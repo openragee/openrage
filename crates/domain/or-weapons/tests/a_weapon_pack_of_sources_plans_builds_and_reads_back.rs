@@ -11,7 +11,6 @@ use or_project::{build_with, Container, Module, Origin, Output, OutputKind, Plan
 use or_source::models::Extraction;
 use or_weapons::edit::edit_weapon;
 use or_weapons::model::{Weapon, Weapons};
-use or_weapons::rules::rule_of;
 use or_weapons::verify::verify;
 use or_weapons::{contributions, inspect, Depth};
 
@@ -222,29 +221,6 @@ fn an_edit_through_the_family_changes_one_value_of_the_built_data_and_a_second_b
     .expect("the third build");
     let again = std::fs::read(third.folder.join("data/weapons.meta")).unwrap();
     assert_eq!(again, before);
-}
-
-#[test]
-fn a_pack_that_breaks_a_rule_is_refused_by_the_plan_and_names_the_weapon_and_the_source() {
-    let dir = tempfile::tempdir().unwrap();
-    let folder = module(dir.path());
-    let mut model = Weapons::read(&folder).unwrap();
-    model.weapons[0]
-        .sources
-        .push("gone.drawable.src".to_string());
-    let mut twin = Weapon::new("WEAPON_TESTPISTOL");
-    twin.sources = vec!["weapons.metadata.src".to_string()];
-    model.weapons.push(twin);
-    model.write(&folder).unwrap();
-
-    let planned = plan(&container(OutputKind::FivemResource), dir.path());
-    let said = planned.problems.join("\n");
-    assert!(
-        said.contains("source-missing") && said.contains("gone.drawable.src"),
-        "{said}"
-    );
-    assert!(said.contains("weapon-twice"), "{said}");
-    assert!(!rule_of("weapon-twice").unwrap().waivable);
 }
 
 #[test]

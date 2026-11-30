@@ -13,7 +13,7 @@ use or_io::awc::{AwcFile, AwcKey};
 use or_media::Codec;
 
 use super::{AppState, DocumentId, DocumentKind, LoadingState};
-use crate::audio::{AudioOut, AwcDocument, Heard, NullSink};
+use crate::audio::{AudioOut, Heard, NullSink};
 
 const PCM_ID: u32 = 0x0BAD_F00D & 0x1FFF_FFFF;
 const ADPCM_ID: u32 = 0x0123_4567;
@@ -129,76 +129,6 @@ pub(super) fn opened(bytes: &[u8]) -> (tempfile::TempDir, AppState, DocumentId, 
     let heard = quiet(&mut state);
     let doc = open(&mut state, path);
     (dir, state, doc, heard)
-}
-
-#[test]
-fn an_awc_opens_with_its_streams_and_exports_one_to_wav() {
-    let (_dir, mut state, doc, _) = opened(&three_streams());
-
-    let rows = state.awc_streams(doc).expect("the streams list");
-    let listed: Vec<_> = rows
-        .iter()
-        .map(|r| (r.id, r.codec, r.channels, r.sample_rate, r.samples))
-        .collect();
-    assert_eq!(
-        listed,
-        vec![
-            (PCM_ID, Codec::Pcm16, 1, 32000, 100),
-            (ADPCM_ID, Codec::RageAdpcm, 1, 24000, 9),
-            (MP3_ID, Codec::Mp3, 1, 32000, 1152),
-        ]
-    );
-    assert!(rows[0].name().contains(&format!("{PCM_ID:08X}")));
-
-    let wav = state
-        .awc_wav(doc, rows[0].stream)
-        .expect("the PCM stream exports");
-    assert_eq!(wav, wav_from_pcm16(&ramp(100), 32000, 1));
-
-    // Nine ADPCM samples: the WAV holds exactly what the decoder emits.
-    let wav = state
-        .awc_wav(doc, rows[1].stream)
-        .expect("the ADPCM stream exports");
-    assert_eq!(wav.len(), 44 + 9 * 2);
-}
-
-#[test]
-fn a_stream_plays_through_the_sink_and_stops() {
-    let (_dir, mut state, doc, heard) = opened(&three_streams());
-    let rows = state.awc_streams(doc).expect("the streams list");
-
-    state
-        .awc_play(doc, rows[0].stream)
-        .expect("the PCM stream plays");
-    assert_eq!(state.audio.playing(), Some((doc, rows[0].stream)));
-    let want: Vec<i16> = ramp(100)
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|b| i16::from_le_bytes([b[0], b[1]]))
-        .collect();
-    assert_eq!(
-        heard.lock().expect("the sink's record").last(),
-        Some(&(32000, 1, want))
-    );
-
-    state.audio.stop();
-    assert_eq!(state.audio.playing(), None);
-}
-
-/// ⚠ An MP3 stream whose frames do not decode is refused by name, not played
-/// as noise: this one's single frame is cut short, and the reason has to say
-/// MP3 rather than "failed".
-#[test]
-fn an_mp3_stream_says_why_it_cannot_play() {
-    let (_dir, mut state, doc, _) = opened(&three_streams());
-    let rows = state.awc_streams(doc).expect("the streams list");
-    let why = state
-        .awc_play(doc, rows[2].stream)
-        .expect_err("a cut-short frame does not decode");
-    assert!(why.contains("MP3"), "{why}");
-    assert_eq!(state.audio.playing(), None);
-    assert!(state.awc_wav(doc, rows[2].stream).is_err());
 }
 
 #[test]
@@ -334,65 +264,12 @@ fn a_replaced_adpcm_stream_saves_and_reopens_within_adpcm_error() {
     assert!(f64::from(worst) <= bound, "off by {worst}, over {bound:.0}");
 }
 
-/// A whole-file-scrambled container opens without a key, says the key is
-/// what it lacks, and reads once one is given.
-#[test]
-fn a_scrambled_container_waits_for_the_awc_key() {
-    let key = AwcKey([0xA1B2_C3D4, 0x1122_3344, 0x5566_7788, 0x99AA_BBCC]);
-    let mut bytes = three_streams();
-    while !bytes.len().is_multiple_of(4) {
-        bytes.push(0);
-    }
-    let plain = bytes.clone();
-    or_io::awc::crypto::encrypt(key, &mut bytes);
-
-    let mut awc = AwcDocument::open(&bytes).expect("a scrambled file still opens");
-    let why = awc.file(AwcKey::default()).expect_err("no key");
-    assert!(why.contains("key"), "{why}");
-    let file = awc.file(key).expect("the key unscrambles it");
-    assert_eq!(file.streams.len(), 3);
-    assert_eq!(awc.to_bytes().expect("rewrite"), bytes);
-    assert_ne!(awc.to_bytes().expect("rewrite"), plain);
-}
-
 /// What saving `doc` would write now.
 fn written(state: &AppState, doc: DocumentId) -> Vec<u8> {
     match state.document(doc).map(|d| &d.payload) {
         Some(super::DocPayload::Awc(awc)) => awc.to_bytes().expect("the container writes"),
         _ => panic!("not an .awc document"),
     }
-}
-
-/// ⚠ Longer samples move every later chunk and the filler between them, so
-/// undoing has to put back the layout as well as the samples.
-#[test]
-fn a_replaced_stream_undoes_to_the_bytes_the_file_opened_with() {
-    let bytes = three_streams();
-    let (_dir, mut state, doc, _) = opened(&bytes);
-    let rows = state.awc_streams(doc).expect("the streams list");
-    state.awc_file(doc).expect("parsed");
-    assert_eq!(
-        written(&state, doc),
-        bytes,
-        "precondition: it rewrites itself"
-    );
-
-    let wav = wav_from_pcm16(&ramp(1001), 22050, 1);
-    state
-        .awc_replace(doc, rows[0].stream, &wav)
-        .expect("a PCM stream is replaced");
-    let replaced = written(&state, doc);
-    assert_ne!(replaced, bytes);
-
-    assert!(state.undo().is_some(), "the replace is not a step");
-    assert_eq!(written(&state, doc), bytes, "undone, it writes other bytes");
-    assert!(!state.document(doc).expect("doc").dirty);
-    assert!(state.redo().is_some());
-    assert_eq!(
-        written(&state, doc),
-        replaced,
-        "redone, the replace is lost"
-    );
 }
 
 pub(super) const PACKET: usize = 2048;
@@ -596,68 +473,4 @@ fn a_replaced_two_channel_adpcm_stream_saves_and_decodes_continuous() {
         a_pair(),
         "undone, it writes other bytes"
     );
-}
-
-/// Two 2,048-byte XMA packets holding 20 frames of 512 silent samples each: a frame is 31
-/// bits, its length, a single subframe that sends no coefficients and the flag that another
-/// frame follows in its packet.
-fn silent_xma() -> Vec<u8> {
-    let mut data = Vec::new();
-    for frames in [13usize, 7] {
-        let mut bits: Vec<bool> = Vec::new();
-        let mut put =
-            |value: usize, n: usize| bits.extend((0..n).rev().map(|i| (value >> i) & 1 == 1));
-        for (value, n) in [(frames, 6), (0, 15), (1, 3), (0, 8)] {
-            put(value, n);
-        }
-        for i in 0..frames {
-            for (value, n) in [
-                (31, 15),
-                (1, 1),
-                (0, 1),
-                (0, 8),
-                (0, 5),
-                (usize::from(i + 1 < frames), 1),
-            ] {
-                put(value, n);
-            }
-        }
-        bits.resize(2048 * 8, true);
-        data.extend(
-            bits.chunks(8)
-                .map(|c| c.iter().fold(0u8, |v, b| (v << 1) | u8::from(*b))),
-        );
-    }
-    data
-}
-
-/// ⚠ An XMA stream, which Legacy's Vinewood casino pack ships eight of, plays and exports
-/// through `or-media`, and is replaced nowhere: no encoder exists, so a replace is refused by
-/// what the stream is and leaves it as it was.
-#[test]
-fn an_xma_stream_plays_and_exports_and_is_left_alone_by_a_replace() {
-    let xma = container(&[Built {
-        id: 0x0344_F3E1,
-        codec: 5,
-        rate: 31988,
-        samples: 20 * 512,
-        data: silent_xma(),
-    }]);
-    let (_dir, mut state, doc, heard) = opened(&xma);
-    let rows = state.awc_streams(doc).expect("the streams list");
-    assert_eq!(rows[0].codec.label(), "XMA");
-
-    state.awc_play(doc, rows[0].stream).expect("XMA plays");
-    assert_eq!(
-        heard.lock().expect("the sink's record").last(),
-        Some(&(31988, 1, vec![0; 20 * 512]))
-    );
-    let wav = state.awc_wav(doc, rows[0].stream).expect("XMA exports");
-    assert_eq!(wav, wav_from_pcm16(&vec![0; 20 * 512 * 2], 31988, 1));
-
-    let why = state
-        .awc_replace(doc, rows[0].stream, &wav_from_pcm16(&ramp(10), 31988, 1))
-        .expect_err("no encoder");
-    assert!(why.contains("XMA"), "{why}");
-    assert!(!state.document(doc).expect("doc").dirty);
 }

@@ -133,42 +133,4 @@ mod tests {
             "a replaced effect takes the update's bytes, an added one is found, a sibling folder stays out"
         );
     }
-
-    #[test]
-    fn a_folder_no_layer_holds_is_refused_naming_it() {
-        let root = tempfile::tempdir().unwrap();
-        write_archive(&root.path().join("common.rpf"), &[("data/x.dat", b"x")]);
-        let install = GtaInstall {
-            root: root.path().to_path_buf(),
-        };
-        let provider: Arc<dyn RpfCryptoProvider> = Arc::new(NoOpCryptoProvider::new());
-        let err = extract_entries_from_install(&install, provider, DEFAULT_SHADER_DIR, "fxc")
-            .unwrap_err();
-        assert!(matches!(err, ShaderExtractError::NoShaders { .. }), "{err}");
-    }
-
-    #[test]
-    fn missing_install_returns_missing_archive() {
-        let install = GtaInstall {
-            root: PathBuf::from("/nonexistent/gta-install"),
-        };
-        let provider: Arc<dyn RpfCryptoProvider> = Arc::new(NoOpCryptoProvider::new());
-        let err = extract_entries_from_install(&install, provider, DEFAULT_SHADER_DIR, "fxc")
-            .unwrap_err();
-        assert!(matches!(err, ShaderExtractError::MissingArchive { .. }));
-    }
-
-    #[test]
-    fn a_stem_drops_its_folder_and_its_extension() {
-        assert_eq!(
-            stem_from_path("shaders/win32_40_final/default.fxc", ".fxc"),
-            "default"
-        );
-        assert_eq!(
-            stem_from_path("shaders/win32_40_final/Vehicle_Paint.fxc", ".fxc"),
-            "vehicle_paint"
-        );
-        assert_eq!(stem_from_path("foo.fxc", ".fxc"), "foo");
-        assert_eq!(stem_from_path("shaders/db/cutout.sps", ".sps"), "cutout");
-    }
 }

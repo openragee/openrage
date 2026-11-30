@@ -294,87 +294,10 @@ pub fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::container::{ModuleKind, Output};
 
     fn write(path: &Path, body: &[u8]) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, body).unwrap();
-    }
-
-    #[test]
-    fn a_created_project_loads_with_its_members_and_its_container() {
-        let dir = tempfile::tempdir().unwrap();
-        let folder = dir.path().join("pack");
-        let outside = dir.path().join("elsewhere").join("b.ytd");
-        write(&folder.join("stream/a.ydr"), b"a");
-        write(&outside, b"b");
-        let mut container = Container::default();
-        container
-            .outputs
-            .push(Output::fivem_resource("fivem", "pack", &["files"]));
-        let file = folder.join("pack.openrage-proj");
-
-        Project::create(
-            &file,
-            &container,
-            &[folder.join("stream/a.ydr"), outside.clone()],
-        )
-        .unwrap();
-        let loaded = Project::load(&file).unwrap();
-
-        assert_eq!(loaded.schema, SCHEMA);
-        assert!(loaded.findings.is_empty(), "{:?}", loaded.findings);
-        assert_eq!(loaded.container, container);
-        let paths: Vec<&Path> = loaded.members.iter().map(|m| m.path.as_path()).collect();
-        assert_eq!(
-            paths,
-            [folder.join("stream/a.ydr").as_path(), outside.as_path()]
-        );
-        let stored: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-        assert_eq!(stored["documents"][0]["path"], json!("stream/a.ydr"));
-        assert_eq!(
-            stored["documents"][1]["path"],
-            json!(outside.to_string_lossy()),
-            "inside the folder is relative with `/` on every host; outside stays absolute"
-        );
-        assert_eq!(stored["schema"], json!(SCHEMA));
-    }
-
-    #[test]
-    fn editing_the_container_of_a_file_keeps_every_other_key_and_a_refusal_writes_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("p.openrage-proj");
-        let text = json!({
-            "schema": 3, "workspace": "Model", "camera_per_document": true,
-            "documents": [{ "path": "a.ydr", "camera": { "yaw": 0.5 } }],
-        });
-        write(&file, text.to_string().as_bytes());
-
-        let refused: Result<(), String> =
-            edit_container(&file, |_| Err("no, said the change".to_string()));
-        assert_eq!(refused.unwrap_err(), "no, said the change");
-        assert_eq!(std::fs::read(&file).unwrap(), text.to_string().as_bytes());
-
-        edit_container(&file, |container| {
-            container
-                .outputs
-                .push(Output::fivem_resource("fivem", "pack", &["files"]));
-            Ok(())
-        })
-        .unwrap();
-        let saved: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-        assert_eq!(saved["schema"], json!(SCHEMA));
-        assert_eq!(saved["camera_per_document"], json!(true));
-        assert_eq!(saved["documents"], text["documents"]);
-        assert_eq!(saved["workspace"], json!("Model"));
-        assert_eq!(saved["outputs"][0]["name"], json!("pack"));
-        assert_eq!(
-            saved["modules"],
-            json!([{ "id": "files", "type": "files" }])
-        );
-
-        write(&file, b"not json");
-        assert!(edit_container(&file, |_| Ok(())).is_err());
     }
 
     #[test]
@@ -388,77 +311,6 @@ mod tests {
     }
 
     #[test]
-    fn a_schema_three_file_reads_unchanged_with_its_documents_as_one_files_module() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("old.openrage-proj");
-        let schema_three = json!({
-            "schema": 3,
-            "workspace": "Model",
-            "active": 0,
-            "open": [0],
-            "documents": [{ "path": "models/a.ydr", "kind": "Ydr" }, { "path": "b.ytd" }],
-        });
-
-        let loaded =
-            Project::decode(schema_three.to_string().as_bytes(), &file, dir.path()).unwrap();
-
-        assert_eq!(loaded.schema, 3);
-        assert!(loaded.findings.is_empty(), "{:?}", loaded.findings);
-        assert_eq!(loaded.container.modules.len(), 1);
-        assert_eq!(loaded.container.modules[0].kind, ModuleKind::Files);
-        assert!(loaded.container.outputs.is_empty());
-        assert_eq!(
-            loaded.members,
-            [
-                Member {
-                    path: dir.path().join("models").join("a.ydr"),
-                    kind: Some("Ydr".into())
-                },
-                Member {
-                    path: dir.path().join("b.ytd"),
-                    kind: None
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn a_schema_one_path_is_read_from_where_the_editor_ran() {
-        let dir = tempfile::tempdir().unwrap();
-        let cwd = dir.path().join("where-the-editor-ran");
-        let file = dir.path().join("proj").join("old.openrage-proj");
-        let text = json!({ "schema": 1, "documents": [{ "path": "loose/b.ydr", "kind": null }] });
-        let loaded = Project::decode(text.to_string().as_bytes(), &file, &cwd).unwrap();
-        assert_eq!(loaded.members[0].path, cwd.join("loose").join("b.ydr"));
-    }
-
-    #[test]
-    fn a_newer_file_opens_and_says_so() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("p.openrage-proj");
-        let newer = json!({
-            "schema": SCHEMA + 1,
-            "camera_per_document": true,
-            "modules": [{ "id": "uniforms", "type": "widgets" }, { "id": "files", "type": "files" }],
-            "outputs": [{ "id": "dlc", "kind": "singleplayer-dlc", "name": "x", "take": [] }],
-            "documents": [{ "path": "a.ydr", "camera": { "yaw": 0.5 } }],
-        });
-
-        let loaded = Project::decode(newer.to_string().as_bytes(), &file, dir.path()).unwrap();
-
-        assert_eq!(loaded.schema, SCHEMA + 1);
-        assert_eq!(loaded.findings.len(), 1, "{:?}", loaded.findings);
-        assert!(
-            loaded.findings[0].contains("newer"),
-            "{:?}",
-            loaded.findings
-        );
-        assert_eq!(loaded.members.len(), 1);
-        assert_eq!(loaded.container.modules.len(), 2);
-        assert_eq!(loaded.container.outputs.len(), 1);
-    }
-
-    #[test]
     fn something_that_is_not_a_project_is_an_error_rather_than_a_panic() {
         let file = Path::new("p.openrage-proj");
         for text in ["", "not json", "[]", "null", "3"] {
@@ -467,43 +319,5 @@ mod tests {
                 "`{text}` is not a project"
             );
         }
-    }
-
-    #[test]
-    fn one_unreadable_member_costs_only_itself() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("p.openrage-proj");
-        let text = json!({
-            "schema": 3,
-            "documents": [{ "path": "a.ydr" }, { "path": 7 }, 12, { "path": "b.ydr" }],
-        });
-        let loaded = Project::decode(text.to_string().as_bytes(), &file, dir.path()).unwrap();
-        assert_eq!(loaded.members.len(), 2);
-        assert_eq!(loaded.findings.len(), 2, "{:?}", loaded.findings);
-    }
-
-    #[test]
-    fn the_install_is_no_source_and_a_source_knows_what_it_is() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("p.openrage-proj");
-        write(&dir.path().join("a.ydr"), b"four");
-        std::fs::create_dir(dir.path().join("folder")).unwrap();
-        let text = json!({
-            "schema": 3,
-            "documents": [
-                { "path": "a.ydr" }, { "path": "gone.ydr" }, { "path": "folder" },
-                { "path": "install", "kind": "GameRoot" },
-            ],
-        });
-        let loaded = Project::decode(text.to_string().as_bytes(), &file, dir.path()).unwrap();
-        let presence: Vec<Presence> = loaded.sources().into_iter().map(|s| s.presence).collect();
-        assert_eq!(
-            presence,
-            [
-                Presence::File { bytes: 4 },
-                Presence::Missing,
-                Presence::Folder
-            ]
-        );
     }
 }

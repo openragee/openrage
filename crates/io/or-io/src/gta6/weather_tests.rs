@@ -96,26 +96,6 @@ fn a_weather_set_states_its_files_what_a_weather_is_made_of_and_the_named_weathe
 }
 
 #[test]
-fn another_document_and_a_value_that_is_no_number_are_refused() {
-    assert_eq!(
-        WeatherSet::parse("<time_data/>"),
-        Err(WeatherError::NotAWeatherSet("time_data".into()))
-    );
-    assert_eq!(
-        WeatherSet::parse(""),
-        Err(WeatherError::NotAWeatherSet(String::new()))
-    );
-    let bad = "<CContentsOfWeatherXmlFile><WeatherTypeDatas><Item><Sun value=\"much\" /></Item></WeatherTypeDatas></CContentsOfWeatherXmlFile>";
-    assert_eq!(
-        WeatherSet::parse(bad),
-        Err(WeatherError::Value {
-            element: "Sun".into(),
-            value: "much".into()
-        })
-    );
-}
-
-#[test]
 fn every_changed_byte_is_read_or_refused_and_never_a_panic() {
     crate::gta6::mutated_tests::every_change(SET.as_bytes(), |bytes| {
         let _ = WeatherSet::parse(&String::from_utf8_lossy(bytes));

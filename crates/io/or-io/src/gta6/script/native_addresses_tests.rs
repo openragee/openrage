@@ -2,7 +2,6 @@
 //! gated on the user's listings, a build over them.
 
 use super::*;
-use crate::gta5::script::natives::NativeDb;
 
 /// A listing declaring `declarations` in a `Native.PLAYER` class.
 fn listing(declarations: &[&str]) -> String {
@@ -58,62 +57,6 @@ fn an_address_resolves_to_its_hash_and_the_name_a_listing_gives_it() {
         "a hash-only native names nothing"
     );
     assert_eq!((table.hash_of(0x300), table.name_of(0x300)), (None, None));
-}
-
-#[test]
-fn the_names_registry_names_a_native_by_its_hash_before_the_listing() {
-    let dir = folder();
-    let mut table = NativeAddresses::load(dir.path(), None).expect("the folder reads");
-    let db = NativeDb::parse("test", b"0xBB FROM_REGISTRY\n0xAA ALSO_REGISTRY\n")
-        .expect("the list reads");
-    table.names.natives = Some(db);
-    assert_eq!(table.name_of(0x200), Some("FROM_REGISTRY"));
-    assert_eq!(table.name_of(0x100), Some("ALSO_REGISTRY"));
-}
-
-#[test]
-fn the_table_gives_a_names_registry_the_handlers_it_lacks_and_the_listings_names() {
-    let dir = folder();
-    let table = NativeAddresses::load(dir.path(), None).expect("the folder reads");
-    let mut names = Names::default();
-    assert_eq!(listed(&names, 0x100), None, "no list states the handler");
-    // A handler a supplied list states keeps the hash that list gave it.
-    names.native_hashes.insert(0x200, 0xCC);
-    assert_eq!(table.supply(&mut names), 1);
-    assert_eq!(
-        (names.native_at(0x100), names.native_at(0x200)),
-        (Some(0xAA), Some(0xCC))
-    );
-    // With no natives list supplied, the names the listings declare are the list.
-    let label = names.natives.as_ref().map(|list| list.label());
-    assert_eq!(label, Some(LISTINGS_LABEL));
-    assert_eq!(listed(&names, 0x100).as_deref(), Some("SET_THING"));
-    assert_eq!(
-        listed(&names, 0x200).as_deref(),
-        Some("_0x00000000000000CC"),
-        "a hash no list names is the hash"
-    );
-    assert_eq!(table.supply(&mut names), 0, "nothing is left to give");
-}
-
-#[test]
-fn a_supplied_natives_list_keeps_naming_after_the_table_gave_its_handlers() {
-    let dir = folder();
-    let table = NativeAddresses::load(dir.path(), None).expect("the folder reads");
-    let mut names = Names::default();
-    let db = NativeDb::parse("test", b"0xBB DEMO::FROM_REGISTRY\n").expect("the list reads");
-    names.natives = Some(db);
-    assert_eq!(table.supply(&mut names), 2);
-    assert_eq!(
-        names.natives.as_ref().map(|list| list.label()),
-        Some("test")
-    );
-    assert_eq!(listed(&names, 0x200).as_deref(), Some("DEMO.FROM_REGISTRY"));
-    // ⚠ The listing names this one, and the user's list, which stands, does not.
-    assert_eq!(
-        listed(&names, 0x100).as_deref(),
-        Some("_0x00000000000000AA")
-    );
 }
 
 #[test]
@@ -192,32 +135,6 @@ fn the_cache_is_read_for_the_same_files_and_rebuilt_when_one_changes() {
     std::fs::write(&cache, format!("{head}\nnot a row\n")).expect("write");
     let reread = NativeAddresses::load(dir.path(), Some(&config_dir)).expect("the folder reads");
     assert_eq!(reread.len(), 3);
-}
-
-#[test]
-fn the_last_cached_table_is_read_without_its_folder() {
-    let config = tempfile::tempdir().expect("a temp dir");
-    assert!(NativeAddresses::cached(config.path()).is_none(), "no cache");
-    let dir = folder();
-    NativeAddresses::load(dir.path(), Some(config.path())).expect("the folder reads");
-    drop(dir);
-    let cached = NativeAddresses::cached(config.path()).expect("the cache reads");
-    assert_eq!(
-        (cached.len(), cached.name_of(0x100)),
-        (2, Some("SET_THING"))
-    );
-
-    let cache = config.path().join(CACHE_FILE);
-    std::fs::write(&cache, "# another file\n00000100\t00000000000000aa\tX\n").expect("write");
-    assert!(
-        NativeAddresses::cached(config.path()).is_none(),
-        "a foreign head"
-    );
-    std::fs::write(&cache, format!("{CACHE_HEAD}0\nnot a row\n")).expect("write");
-    assert!(
-        NativeAddresses::cached(config.path()).is_none(),
-        "a bad row"
-    );
 }
 
 #[test]

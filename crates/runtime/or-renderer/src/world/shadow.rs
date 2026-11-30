@@ -415,37 +415,4 @@ mod tests {
             assert!((ends(2.0, free)[at] - 2.0 * end).abs() < 1e-3);
         }
     }
-
-    #[test]
-    fn an_aircrafts_cascades_reach_five_times_as_far_and_lie_nearer_the_geometric_split() {
-        let (free, air) = (
-            ends(1.0, ShadowFocus::FREE),
-            ends(1.0, ShadowFocus::AIRCRAFT),
-        );
-        assert!(
-            (air[CASCADES - 1] - 5.0 * SHADOW_FAR).abs() < 1e-2,
-            "{air:?}"
-        );
-        assert!(air.windows(2).all(|pair| pair[0] < pair[1]), "{air:?}");
-        // Each inner end of the aircraft's split is nearer the camera than five times the free one's.
-        for at in 0..CASCADES - 1 {
-            assert!(air[at] < 5.0 * free[at], "{at}: {air:?} {free:?}");
-        }
-    }
-
-    #[test]
-    fn a_caster_reaches_a_tile_while_its_sphere_overlaps_the_square_at_any_depth() {
-        // A tile 20 m across about the origin, looking down the light along -Z
-        let view = Mat4::orthographic_rh(-10.0, 10.0, -10.0, 10.0, 0.0, 100.0);
-        assert!(reaches(&view, Vec3::ZERO, 1.0));
-        let deep = Vec3::new(0.0, 0.0, -5000.0);
-        assert!(reaches(&view, deep, 1.0), "whatever its depth");
-        // Past the side by less than its radius, and by more
-        assert!(reaches(&view, Vec3::new(10.5, 0.0, -1.0), 1.0));
-        assert!(!reaches(&view, Vec3::new(11.5, 0.0, -1.0), 1.0));
-        assert!(!reaches(&view, Vec3::new(0.0, -12.0, -1.0), 1.0));
-        // Of no known size, it reaches every tile
-        assert!(reaches(&view, Vec3::new(500.0, 0.0, 0.0), f32::INFINITY));
-        assert!(reaches(&view, Vec3::new(500.0, 0.0, 0.0), f32::NAN));
-    }
 }

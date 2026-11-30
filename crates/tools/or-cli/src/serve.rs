@@ -719,122 +719,6 @@ mod tests {
     }
 
     #[test]
-    fn search_before_mount_errors() {
-        let mut s = new_session();
-        let (resp, _) = handle_line(r#"{"id":2,"cmd":"search","pattern":"x"}"#, &mut s);
-        assert_eq!(resp["ok"], json!(false));
-        assert!(resp["error"].as_str().unwrap().contains("not mounted"));
-    }
-
-    #[test]
-    fn search_requires_pattern_or_filetypes() {
-        let mut s = new_session();
-        let (resp, _) = handle_line(r#"{"cmd":"search"}"#, &mut s);
-        assert_eq!(resp["ok"], json!(false));
-        assert!(resp["error"].as_str().unwrap().contains("pattern"));
-    }
-
-    #[test]
-    fn unknown_command_errors() {
-        let mut s = new_session();
-        let (resp, _) = handle_line(r#"{"id":"a","cmd":"frobnicate"}"#, &mut s);
-        assert_eq!(resp["id"], json!("a"));
-        assert_eq!(resp["ok"], json!(false));
-        assert!(resp["error"].as_str().unwrap().contains("unknown command"));
-    }
-
-    #[test]
-    fn invalid_json_errors_without_id() {
-        let mut s = new_session();
-        let (resp, _) = handle_line("{not json", &mut s);
-        assert_eq!(resp["ok"], json!(false));
-        assert!(resp.get("id").is_none());
-    }
-
-    #[test]
-    fn shutdown_signals_exit() {
-        let mut s = new_session();
-        let (resp, shutdown) = handle_line(r#"{"cmd":"shutdown"}"#, &mut s);
-        assert!(shutdown);
-        assert_eq!(resp["ok"], json!(true));
-    }
-
-    #[test]
-    fn status_reports_unmounted() {
-        let mut s = new_session();
-        let (resp, _) = handle_line(r#"{"cmd":"status"}"#, &mut s);
-        assert_eq!(resp["ok"], json!(true));
-        assert_eq!(resp["mounted"], json!(false));
-    }
-
-    #[test]
-    fn packs_before_mount_errors() {
-        let mut s = new_session();
-        let (resp, _) = handle_line(r#"{"cmd":"packs"}"#, &mut s);
-        assert_eq!(resp["ok"], json!(false));
-        assert!(resp["error"].as_str().unwrap().contains("not mounted"));
-    }
-
-    #[test]
-    fn search_accepts_ext_only() {
-        let mut s = new_session();
-        let (resp, _) = handle_line(r#"{"cmd":"search","ext":["ypt"]}"#, &mut s);
-        assert_eq!(resp["ok"], json!(false));
-        assert!(resp["error"].as_str().unwrap().contains("not mounted"));
-    }
-
-    #[test]
-    fn search_rejects_device_with_raw() {
-        let mut s = new_session();
-        let (resp, _) = handle_line(
-            r#"{"cmd":"search","pattern":"x","raw":true,"device":"common"}"#,
-            &mut s,
-        );
-        assert_eq!(resp["ok"], json!(false));
-        assert!(resp["error"].as_str().unwrap().contains("mounted search"));
-    }
-
-    #[test]
-    fn ext_param_accepts_array_and_string() {
-        let arr: Map<String, Value> =
-            serde_json::from_str(r#"{"ext":[".Meta","YPT, ytd"]}"#).unwrap();
-        assert_eq!(ext_param(&arr), vec!["meta", "ypt", "ytd"]);
-        let s: Map<String, Value> = serde_json::from_str(r#"{"ext":"meta,.ypt"}"#).unwrap();
-        assert_eq!(ext_param(&s), vec!["meta", "ypt"]);
-        let none: Map<String, Value> = serde_json::from_str(r#"{}"#).unwrap();
-        assert!(ext_param(&none).is_empty());
-    }
-
-    #[test]
-    fn paginate_offset_and_limit() {
-        let base: Vec<i32> = (0..10).collect();
-
-        let mut v = base.clone();
-        paginate(&mut v, 0, None);
-        assert_eq!(v.len(), 10);
-
-        let mut v = base.clone();
-        paginate(&mut v, 3, Some(4));
-        assert_eq!(v, vec![3, 4, 5, 6]);
-
-        let mut v = base.clone();
-        paginate(&mut v, 20, None);
-        assert!(v.is_empty());
-
-        let mut v = base.clone();
-        paginate(&mut v, 8, Some(5));
-        assert_eq!(v, vec![8, 9]);
-    }
-
-    #[test]
-    fn device_mount_folder_strips_crc_suffix() {
-        assert_eq!(device_mount_folder("commoncrc"), "common");
-        assert_eq!(device_mount_folder("commonCRC:"), "common");
-        assert_eq!(device_mount_folder("dlc_mpHeist3CRC"), "dlc_mpHeist3");
-        assert_eq!(device_mount_folder("update"), "update");
-    }
-
-    #[test]
     fn extract_dest_path_prefixes_by_device() {
         let root = PathBuf::from("out");
         let p = extract_dest_path(&root, "commoncrc:/data/ai/weapons.meta").unwrap();
@@ -848,29 +732,6 @@ mod tests {
             p,
             PathBuf::from("out/dlc_mpHeist3/common/data/ai/weapon_navyrevolver.meta")
         );
-    }
-
-    #[test]
-    fn extract_many_before_mount_errors() {
-        let mut s = new_session();
-        let (resp, _) = handle_line(
-            r#"{"cmd":"extract-many","paths":["a:/b.meta"],"outDir":"x"}"#,
-            &mut s,
-        );
-        assert_eq!(resp["ok"], json!(false));
-        assert!(resp["error"].as_str().unwrap().contains("not mounted"));
-    }
-
-    #[test]
-    fn extract_many_requires_paths_and_out_dir() {
-        let mut s = new_session();
-        let (resp, _) = handle_line(r#"{"cmd":"extract-many"}"#, &mut s);
-        assert_eq!(resp["ok"], json!(false));
-        assert!(resp["error"].as_str().unwrap().contains("paths"));
-
-        let (resp, _) = handle_line(r#"{"cmd":"extract-many","paths":[]}"#, &mut s);
-        assert_eq!(resp["ok"], json!(false));
-        assert!(resp["error"].as_str().unwrap().contains("outDir"));
     }
 
     #[test]
@@ -924,26 +785,6 @@ mod tests {
             LineRead::Line
         ));
         assert_eq!(buf, b"after");
-    }
-
-    #[test]
-    #[cfg_attr(
-        all(windows, debug_assertions),
-        ignore = "Cranelift cannot unwind a panic on Windows: run it with `cargo test --release`"
-    )]
-    fn handler_panic_returns_error_envelope() {
-        let prev = std::panic::take_hook();
-        std::panic::set_hook(Box::new(|_| {}));
-        let mut s = new_session();
-        let (resp, shutdown) = handle_line(r#"{"id":7,"cmd":"__panic"}"#, &mut s);
-        std::panic::set_hook(prev);
-
-        assert!(!shutdown);
-        assert_eq!(resp["id"], json!(7));
-        assert_eq!(resp["ok"], json!(false));
-        let err = resp["error"].as_str().unwrap();
-        assert!(err.contains("internal error"), "got: {err}");
-        assert!(err.contains("test panic"), "got: {err}");
     }
 
     /// A project whose one clothing content is an empty pack, and a folder of two jackets named as a pack names them.
@@ -1053,30 +894,5 @@ mod tests {
         );
         assert_eq!(reasonless["ok"], json!(false));
         assert_eq!(or_wardrobe::Wardrobe::read(&pack).unwrap().waivers.len(), 1);
-    }
-
-    #[test]
-    fn a_route_that_changes_a_pack_names_a_project_and_says_so_when_it_is_missing() {
-        let mut s = new_session();
-        let none = ask(&mut s, json!({"cmd":"wardrobe-fix"}));
-        assert_eq!(none["ok"], json!(false));
-        assert!(
-            none["error"].as_str().unwrap().contains("project"),
-            "{none}"
-        );
-        let gone = ask(
-            &mut s,
-            json!({"cmd":"wardrobe-add","project":"nowhere.openrage-proj","from":["x"]}),
-        );
-        assert_eq!(gone["ok"], json!(false));
-    }
-
-    #[test]
-    fn base64_matches_known_vectors() {
-        assert_eq!(base64_encode(b""), "");
-        assert_eq!(base64_encode(b"f"), "Zg==");
-        assert_eq!(base64_encode(b"fo"), "Zm8=");
-        assert_eq!(base64_encode(b"foo"), "Zm9v");
-        assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
     }
 }

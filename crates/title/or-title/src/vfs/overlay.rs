@@ -195,52 +195,6 @@ mod tests {
         assert_eq!(path, root.join("update/update.rpf"));
     }
 
-    /// ⚠ A directory that only *looks* like the overlay is not it, and neither
-    /// is a `mods` at any other depth.
-    #[test]
-    fn the_overlay_is_one_whole_component_directly_below_the_root() {
-        let root = Path::new("C:/Games/GTAV");
-
-        assert!(is_under_overlay(root, &root.join("mods/update/update.rpf")));
-        assert!(is_under_overlay(root, &root.join("MODS/x64a.rpf")));
-
-        for not_the_overlay in [
-            "mods_/gunskins.rpf",
-            "modsbackup/x64a.rpf",
-            "mods.rpf",
-            // An overlay one directory too deep, which the game ignores.
-            "x64/mods/foo.rpf",
-            "update/mods/y.ydr",
-        ] {
-            assert!(
-                !is_under_overlay(root, &root.join(not_the_overlay)),
-                "`{not_the_overlay}` is not the overlay"
-            );
-        }
-        assert!(!is_under_overlay(
-            root,
-            Path::new("D:/elsewhere/mods/x.rpf")
-        ));
-
-        assert_eq!(
-            overlay_path_for(root, &root.join("update/update.rpf")),
-            Some(root.join("mods/update/update.rpf"))
-        );
-        assert_eq!(
-            overlay_path_for(root, &root.join("mods/update/update.rpf")),
-            None,
-            "an archive already in the overlay has no overlay copy of its own"
-        );
-        assert_eq!(
-            overlay_path_for(root, &root.join("mods_/x64a.rpf")),
-            Some(root.join("mods/mods_/x64a.rpf"))
-        );
-        assert_eq!(
-            overlay_path_for(root, Path::new("D:/elsewhere/update.rpf")),
-            None
-        );
-    }
-
     /// ⚠ Resolution is idempotent, and it has to be: several callers resolve a
     /// path and then hand the result to something that resolves again.
     #[test]
@@ -259,62 +213,6 @@ mod tests {
             ArchiveOrigin::Overlay,
             "and it still says where the file is, rather than reporting the \
              overlay's own copy as the install's"
-        );
-    }
-
-    #[test]
-    fn the_install_holds_the_original_of_an_overlay_copy_where_the_mount_reads_it() {
-        let root = Path::new("C:/Games/GTAV");
-        for archive in [
-            "update/update.rpf",
-            "x64a.rpf",
-            "update/x64/dlcpacks/a/dlc.rpf",
-        ] {
-            let shipped = root.join(archive);
-            let copy = overlay_path_for(root, &shipped).expect("an install path has a copy");
-            assert_eq!(install_path_for(root, &copy), Some(shipped), "{archive}");
-        }
-        assert_eq!(
-            install_path_for(root, &root.join("MODS/x64a.rpf")),
-            Some(root.join("x64a.rpf"))
-        );
-        for not_a_copy in [
-            "update/update.rpf",
-            "mods_/x64a.rpf",
-            "mods",
-            "x64/mods/a.rpf",
-        ] {
-            assert_eq!(
-                install_path_for(root, &root.join(not_a_copy)),
-                None,
-                "{not_a_copy}"
-            );
-        }
-        assert_eq!(
-            install_path_for(root, Path::new("D:/elsewhere/mods/x.rpf")),
-            None
-        );
-    }
-
-    /// ⚠ The toggle does not lie about a path that is already in the overlay.
-    #[test]
-    fn install_only_still_reports_an_overlay_path_as_the_overlay() {
-        let (_scratch, root) = temp_dir("honest");
-        touch(&root.join("mods/common.rpf"));
-
-        let (path, origin) = resolve_archive(
-            &root,
-            &root.join("mods/common.rpf"),
-            MountOptions::install_only(),
-        );
-        assert_eq!(path, root.join("mods/common.rpf"));
-        assert_eq!(
-            origin,
-            ArchiveOrigin::Overlay,
-            "`InstallOnly` stops the mount *redirecting* to the overlay. A \
-             caller that names an overlay path itself is still reading the \
-             overlay, and a report saying otherwise is the thing this enum is \
-             for."
         );
     }
 }

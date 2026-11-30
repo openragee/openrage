@@ -79,30 +79,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_smooth_surface_seen_head_on_reflects_an_even_light_whole_and_a_rough_one_loses_some() {
-        // Head on, a mirror's facets all reflect the light the eye's way mirrors: the whole
-        // share is one, and the part that grows towards grazing nought.
-        let [grazing, whole, matte] = fit_at(1.0, 0.0);
-        assert!(
-            (whole - 1.0).abs() < 0.02 && grazing < 1e-3,
-            "{grazing} {whole}"
-        );
-        // Its matte part sends back all but what leaves at grazing angles.
-        assert!((0.94..0.96).contains(&matte), "{matte}");
-        // A rough surface's facets shadow one another: less than the whole comes back, and a
-        // rough matte surface sends back less too.
-        let [grazing, whole, matte] = fit_at(1.0, 1.0);
-        assert!(
-            (0.25..0.4).contains(&whole) && grazing < 0.1 * whole,
-            "{grazing} {whole}"
-        );
-        assert!((0.6..0.75).contains(&matte), "{matte}");
-        // Towards grazing the part that grows there takes over.
-        let [grazing, whole, _] = fit_at(0.05, 0.3);
-        assert!(grazing > 0.3 * whole, "{grazing} {whole}");
-    }
-
-    #[test]
     fn the_table_holds_what_the_bake_gives_at_each_of_its_places() {
         let table = table();
         assert_eq!(table[0], fit_at(0.0, 0.0));

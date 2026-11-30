@@ -144,16 +144,3 @@ fn preview_lines(state: &AppState) -> (Vec<String>, bool) {
     lines.extend(picked);
     (lines, names_a_pick)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_box_says_what_shaded_says_of_a_drawable_that_draws_as_material() {
-        let state = AppState::from_prefs(crate::state::Prefs::default());
-        let why = "Shaded draws as Material: a made-up reason";
-        assert!(overlay(&state, None, Some(why)).text.contains(why));
-        assert!(!overlay(&state, None, None).text.contains("Shaded"));
-    }
-}

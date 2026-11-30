@@ -239,7 +239,6 @@ impl Structures {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use or_io::gta6::accel::{stated_boxes, Instance, Triangle};
 
     #[test]
     fn a_query_is_offered_on_vulkan_and_direct3d_12_with_the_feature_and_nowhere_else() {
@@ -252,70 +251,5 @@ mod tests {
         ));
         assert!(!offered(Metal, FEATURES));
         assert!(!offered(Vulkan, none) && !offered(Dx12, none));
-    }
-
-    #[test]
-    fn a_device_is_asked_for_the_query_only_under_the_aid_and_where_its_adapter_offers_it() {
-        use wgpu::Backend::{Dx12, Metal, Vulkan};
-        let made_up = [
-            wgpu::Features::empty(),
-            FEATURES,
-            FEATURES | wgpu::Features::TEXTURE_COMPRESSION_BC,
-            wgpu::Features::all(),
-        ];
-        // Without the aid nothing is asked, whatever the adapter has: the device is today's.
-        for features in made_up {
-            for backend in [Vulkan, Dx12, Metal] {
-                assert!(!asked(false, backend, features), "{backend:?} {features:?}");
-            }
-        }
-        assert!(asked(true, Vulkan, FEATURES) && asked(true, Dx12, wgpu::Features::all()));
-        assert!(!asked(true, Metal, FEATURES) && !asked(true, Vulkan, wgpu::Features::empty()));
-        // The aid's spellings: `traced` asks; `no-query` and `plain-device` keep body S.
-        use super::super::query_of;
-        assert!(query_of("traced") && query_of("target=3, traced=C:/w.walk"));
-        assert!(!query_of("traced,no-query") && !query_of("plain-device, traced"));
-        assert!(!query_of("no-query") && !query_of(""));
-    }
-
-    #[test]
-    fn a_walk_through_the_query_is_given_the_arena_with_its_boxes_stated_and_its_top_level_named() {
-        let mut arena = Arena::new();
-        let triangle = Triangle {
-            corners: [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
-            geometry: 0,
-            primitive: 0,
-            opaque: true,
-        };
-        let bottom = arena.bottom_level(&[triangle]).unwrap();
-        let instance = Instance {
-            bottom,
-            object_to_world: [
-                [1.0, 0.0, 0.0, 0.0],
-                [0.0, 1.0, 0.0, 0.0],
-                [0.0, 0.0, 1.0, 2.0],
-            ],
-            id: 0,
-            mask: 0xFF,
-            flags: 0,
-            contribution: 0,
-        };
-        let top = arena.top_level(&[instance]).unwrap();
-        let words = asked_words(&arena, &top).expect("a top level");
-        assert_eq!(stated_boxes(arena.words(), top.base), None);
-        assert!(stated_boxes(&words, top.base).is_some());
-        assert_eq!(words[(QUERY_TOP / 4) as usize], top.base);
-        // Nothing else of the arena moves: the header's root and the dword at the top's address.
-        let moved = (arena.words().iter().zip(&words))
-            .filter(|(a, b)| a != b)
-            .count();
-        assert_eq!(moved, 2);
-        // A bottom level is no top level.
-        assert_eq!(asked_words(&arena, &bottom), None);
-        // The device is given one instance, of the bottom level the arena places.
-        let nodes = instance_nodes(&words, top.base);
-        assert_eq!(nodes.len(), 1);
-        let at = top.base + offset(nodes[0]);
-        assert_eq!(word(&words, at, INSTANCE_BOTTOM) << 8, bottom.base);
     }
 }

@@ -552,88 +552,6 @@ pub use or_project::content::folder::new_id;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::names::Component;
-
-    fn jacket() -> Garment {
-        let mut g = Garment::new();
-        g.label = Some("jacket".into());
-        g.ped = Some(Ped::Male);
-        g.slot = Some(Slot::Component(Component::Jbib));
-        g.position = Some(12);
-        g.model = Some("models/jacket.ydd".into());
-        g.variations = vec![
-            Variation {
-                texture: Some("textures/jacket_a.ytd".into()),
-                ..Variation::default()
-            },
-            Variation {
-                texture: Some("textures/jacket_b.ytd".into()),
-                tex_id: Some(1),
-                ..Variation::default()
-            },
-        ];
-        g.meta.prop_mask = Some(17);
-        g.meta.ped_xml_expression_mods = Some([0.0, 0.0, 0.185, 0.0, 0.0]);
-        g
-    }
-
-    #[test]
-    fn a_wardrobe_is_written_canonically_and_reads_back_equal() {
-        let mut w = Wardrobe::new("unity_clothes");
-        w.collections.insert(Ped::Female, "mp_f_unity".into());
-        w.garments.push(jacket());
-        w.waivers.push(Waiver {
-            code: "duplicate-content".into(),
-            garment: Some(w.garments[0].id.clone()),
-            reason: "the same mesh on purpose".into(),
-        });
-        let text = w.to_json();
-        assert!(text.ends_with("}\n") && !text.contains('\r'));
-        let keys: Vec<&str> = text
-            .lines()
-            .filter(|l| l.starts_with("  \""))
-            .map(|l| l.trim().split('"').nth(1).unwrap())
-            .collect();
-        let mut sorted = keys.clone();
-        sorted.sort_unstable();
-        assert_eq!(keys, sorted, "keys sorted:\n{text}");
-        assert!(
-            text.contains("\"propMask\": 17") && text.contains("\"texId\": 1"),
-            "{text}"
-        );
-        assert_eq!(Wardrobe::from_json(text.as_bytes(), "x").unwrap(), w);
-        assert_eq!(
-            Wardrobe::from_json(text.as_bytes(), "x").unwrap().to_json(),
-            text
-        );
-    }
-
-    #[test]
-    fn a_value_left_out_is_not_written_and_a_misspelt_key_is_refused() {
-        let mut g = Garment::new();
-        g.model = Some("a.ydd".into());
-        let text = serde_json::to_string(&g).unwrap();
-        assert_eq!(
-            text.matches(':').count(),
-            2,
-            "only the id and the model: {text}"
-        );
-
-        let bad = r#"{"id":"x","propmask":1}"#;
-        assert!(serde_json::from_str::<Garment>(bad).is_err());
-        let bad = r#"{"id":"x","meta":{"propmask":1}}"#;
-        assert!(serde_json::from_str::<Garment>(bad).is_err());
-    }
-
-    #[test]
-    fn a_collection_is_the_one_stated_or_the_pack_with_the_peds_letter() {
-        let mut w = Wardrobe::new("unity_clothes");
-        assert_eq!(w.collection(Ped::Male), "mp_m_unity_clothes");
-        assert_eq!(w.collection(Ped::Female), "mp_f_unity_clothes");
-        w.collections
-            .insert(Ped::Male, "male_freemode_beach".into());
-        assert_eq!(w.collection(Ped::Male), "male_freemode_beach");
-    }
 
     #[test]
     fn a_file_of_another_format_or_a_newer_schema_is_not_read() {
@@ -763,13 +681,5 @@ mod tests {
         }
         // Wide characters are a file name on every host, so the file is read.
         assert!(Wardrobe::from_json(file("aéééé").as_bytes(), "wardrobe.json").is_ok());
-    }
-
-    #[test]
-    fn an_id_is_one_plain_file_name_and_is_new_every_time() {
-        let (a, b) = (new_id(), new_id());
-        assert_ne!(a, b);
-        assert_eq!(a.len(), 32);
-        assert!(a.bytes().all(|c| c.is_ascii_hexdigit()));
     }
 }

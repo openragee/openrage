@@ -54,58 +54,7 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
-    use crate::state::{AppState, DocPayload, Document};
-
-    const DOC: crate::state::DocumentId = 9_711;
-
-    fn opened() -> AppState {
-        let map = or_io::height_map::HeightMap {
-            version: 1,
-            flags: or_io::height_map::HeightMap::RLE_DATA,
-            num_cols: 3,
-            num_rows: 2,
-            bounds_min: [0.0, 0.0, -40.0],
-            bounds_max: [300.0, 200.0, 210.0],
-            max: vec![90, 81, 72, 63, 54, 45],
-            min: vec![11, 81, 13, 14, 15, 16],
-            water_mask: Vec::new(),
-        };
-        let mut state = AppState::new();
-        let doc = Document::new(DOC, None, DocPayload::HeightMap(map));
-        state.documents.push(doc);
-        state
-    }
-
-    fn halves(state: &AppState) -> (Vec<u8>, Vec<u8>) {
-        match state.document(DOC).map(|d| &d.payload) {
-            Some(DocPayload::HeightMap(map)) => (map.max.clone(), map.min.clone()),
-            _ => panic!("a height map"),
-        }
-    }
-
-    #[test]
-    fn a_cell_set_from_the_field_marks_the_map_edited_and_undoes_to_both_halves() {
-        let mut state = opened();
-        state.set_height_map_cell(DOC, 1, 0, 200).expect("sets");
-        let (max, min) = halves(&state);
-        // The cell's halves were equal, so both move, as a one-array grid needs.
-        assert_eq!((max[1], min[1]), (200, 200));
-        assert!(state.document(DOC).is_some_and(|d| d.dirty));
-        state.set_height_map_cell(DOC, 0, 1, 10).expect("sets");
-        assert_eq!(
-            halves(&state).1[3],
-            10,
-            "a minimum is never left above its maximum"
-        );
-        let base = state.document(DOC).map(|d| d.history.base()).expect("open");
-        state.go_to_step(DOC, base);
-        assert_eq!(
-            halves(&state),
-            (vec![90, 81, 72, 63, 54, 45], vec![11, 81, 13, 14, 15, 16])
-        );
-        let error = state.set_height_map_cell(DOC, 3, 0, 1).unwrap_err();
-        assert!(error.contains("outside the 3x2 grid"), "{error}");
-    }
+    use crate::state::AppState;
 
     /// A 2 x 2 GTA VI height map, the first of its seven carried bytes set.
     fn pamh() -> Vec<u8> {

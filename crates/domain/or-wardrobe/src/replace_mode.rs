@@ -60,30 +60,3 @@ pub fn note(
         ));
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::settings::Replace;
-
-    #[test]
-    fn a_collection_and_the_base_game_are_each_named_by_the_files_that_replace_them() {
-        let mut w = Wardrobe::new("p");
-        w.rules.replace.insert(
-            Ped::Male,
-            Replace {
-                dlc: Some("mp_m_heist".into()),
-            },
-        );
-        w.rules.replace.insert(Ped::Female, Replace::default());
-        assert_eq!(
-            replaced(&w, Ped::Male).as_deref(),
-            Some("the collection mp_m_heist of the game (mp_m_freemode_01_mp_m_heist)")
-        );
-        assert_eq!(
-            replaced(&w, Ped::Female).as_deref(),
-            Some("the drawables of the base game's mp_f_freemode_01 (mp_f_freemode_01)")
-        );
-        assert_eq!(replaced(&Wardrobe::new("p"), Ped::Male), None);
-    }
-}

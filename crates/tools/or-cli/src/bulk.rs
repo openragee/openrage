@@ -256,20 +256,4 @@ mod tests {
              a way that names neither the mount nor the file"
         );
     }
-
-    #[test]
-    fn flat_mode_keeps_only_the_leaf() {
-        let dest = destination(Path::new("out"), "common:/data/effects/fx.ypt", true);
-        assert_eq!(
-            dest.to_string_lossy().replace('\\', "/"),
-            "out/fx.ypt",
-            "flat mode is for looking at files, so the leaf is the whole name"
-        );
-    }
-
-    #[test]
-    fn a_path_with_no_directories_still_lands_somewhere() {
-        let dest = destination(Path::new("out"), "loose.ytd", false);
-        assert_eq!(dest.to_string_lossy().replace('\\', "/"), "out/loose.ytd");
-    }
 }

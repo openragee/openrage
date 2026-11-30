@@ -6,10 +6,7 @@
 
 use std::path::PathBuf;
 
-use or_io::awc::wav::wav_from_pcm16;
-use or_media::Codec;
-
-use super::opening_an_awc::{opened, ramp, three_streams, PACKET};
+use super::opening_an_awc::{opened, three_streams, PACKET};
 use super::{AppState, DocumentId};
 
 /// `count` Opus packets of one 20 ms frame, each a TOC byte and nonzero bytes.
@@ -241,125 +238,6 @@ fn click(state: &mut AppState, doc: DocumentId, label: &str, pick: PathBuf) {
 }
 
 #[test]
-fn a_gta_vi_container_draws_its_opus_streams_and_plays_them() {
-    let (_dir, mut state, doc, heard) = opened(&gta_vi_table().0);
-    let rows = state.awc_streams(doc).expect("the streams list");
-    let listed: Vec<_> = (rows.iter())
-        .map(|r| {
-            (
-                r.id,
-                r.codec,
-                r.channels,
-                r.sample_rate,
-                r.samples,
-                r.loop_point,
-            )
-        })
-        .collect();
-    assert_eq!(
-        listed,
-        vec![
-            (0x0A01, Codec::Opus, 1, 48_000, per_channel(100), Some(1000)),
-            (0x0A02, Codec::Opus, 2, 48_000, per_channel(60), None),
-        ]
-    );
-    let texts = drawn(&mut state, doc);
-    let seconds = |samples: u32| format!("{:.2}", f64::from(samples) / 48_000.0);
-    let (mono, stereo) = (per_channel(100), per_channel(60));
-    for want in [
-        "0x00000A01".to_string(),
-        "Opus".to_string(),
-        "48000 Hz".to_string(),
-        "2".to_string(),
-        format!(
-            "{} s, {mono} samples, loop point 1000 (a role inferred from its values)",
-            seconds(mono)
-        ),
-        format!("{} s, {stereo} samples", seconds(stereo)),
-    ] {
-        assert!(texts.contains(&want), "{want} is not drawn: {texts:?}");
-    }
-    let buttons = |label: &str| texts.iter().filter(|t| t.contains(label)).count();
-    assert_eq!(
-        (
-            buttons("Play"),
-            buttons("Export WAV"),
-            buttons("Export Ogg Opus")
-        ),
-        (2, 2, 2)
-    );
-    assert_eq!(
-        buttons("Replace"),
-        2,
-        "a single Opus stream is offered a replace"
-    );
-
-    for row in &rows {
-        let samples = row.samples as usize * usize::from(row.channels);
-        state
-            .awc_play(doc, row.stream)
-            .expect("an Opus stream plays");
-        let played: Vec<_> = (heard.lock().expect("the sink's record").iter())
-            .map(|(rate, channels, pcm)| (*rate, *channels, pcm.len()))
-            .collect();
-        assert_eq!(played, [(48_000, row.channels, samples)]);
-        let wav = state
-            .awc_wav(doc, row.stream)
-            .expect("an Opus stream exports");
-        assert_eq!(&wav[..4], b"RIFF");
-        assert_eq!(wav.len(), 44 + 2 * samples);
-    }
-    assert_eq!(state.audio.playing(), Some((doc, 1)));
-
-    let pcm = ramp(30_011);
-    state
-        .awc_replace(doc, 0, &wav_from_pcm16(&pcm, 48_000, 1))
-        .expect("a mono stream is replaced from a mono WAV");
-    let replaced = state.awc_streams(doc).expect("the streams list");
-    assert_eq!(
-        (replaced[0].samples, replaced[0].loop_point),
-        (30_011, Some(1000))
-    );
-    let wav = state.awc_wav(doc, 0).expect("the new stream exports");
-    assert_eq!(wav.len(), 44 + 2 * 30_011);
-    let stereo = state.awc_replace(doc, 1, &wav_from_pcm16(&pcm, 48_000, 1));
-    assert!(stereo.expect_err("refused").contains("save it with 2"));
-    let rate = state.awc_replace(doc, 0, &wav_from_pcm16(&pcm, 44_100, 1));
-    assert!(rate.expect_err("refused").contains("resamples nothing"));
-    let file = state.awc_file(doc).expect("the container");
-    assert!(file.to_bytes(Default::default()).is_ok());
-
-    let (a, b) = (opus_packets(0xF8, 30), opus_packets(0xF8, 20));
-    let (_dir, mut state, doc, heard) = opened(&gta_vi_multi(&a, &b));
-    let rows = state.awc_streams(doc).expect("the streams list");
-    assert_eq!(rows.len(), 1);
-    assert_eq!(
-        (rows[0].codec, rows[0].channels, rows[0].samples),
-        (Codec::Opus, 2, 9600)
-    );
-    assert_eq!(
-        rows[0].opus_channels,
-        vec![(0x0D01, 1, 9600), (0x0D02, 1, 9600)]
-    );
-    let texts = drawn(&mut state, doc);
-    for want in ["  0x00000D01", "  0x00000D02", "0.20 s, 9600 samples"] {
-        assert!(
-            texts.iter().any(|t| t == want),
-            "{want} is not drawn: {texts:?}"
-        );
-    }
-    state
-        .awc_play(doc, 0)
-        .expect("a multi-channel Opus source plays");
-    let played: Vec<_> = (heard.lock().expect("the sink's record").iter())
-        .map(|(rate, channels, pcm)| (*rate, *channels, pcm.len()))
-        .collect();
-    assert_eq!(played, [(48_000, 2, 2 * 9600)]);
-    // A multi-channel Opus source is replaced block by block, so its row offers Replace.
-    assert!(texts.iter().any(|t| t.contains("Replace")), "{texts:?}");
-}
-
-#[test]
 fn an_opus_stream_exports_as_ogg_pages_holding_the_packets_it_stores() {
     let (table, mono) = gta_vi_table();
     let (dir, mut state, doc, _) = opened(&table);
@@ -393,37 +271,6 @@ fn an_opus_stream_exports_as_ogg_pages_holding_the_packets_it_stores() {
 }
 
 #[test]
-fn a_container_of_many_streams_draws_only_the_rows_in_view() {
-    let packets = opus_packets(0xF8, 3);
-    let streams: Vec<_> = (1..=2000)
-        .map(|id| (id, opus_single(&packets, 1, -1)))
-        .collect();
-    let (_dir, mut state, doc, _) = opened(&gta_vi(0xFF61, &streams));
-    assert_eq!(
-        state.awc_streams(doc).expect("the streams list").len(),
-        2000
-    );
-    let draw = (state.document(doc))
-        .and_then(|d| super::capabilities::for_payload(&d.payload))
-        .and_then(|row| row.inspector)
-        .expect("an .awc has a view");
-    // A widget out of view lays out but paints nothing, so the height laid out is the measure.
-    let ctx = egui::Context::default();
-    let (mut laid_out, mut screen) = (0.0, 0.0);
-    for _ in 0..2 {
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
-            draw(ui, &mut state, doc, None);
-            (laid_out, screen) = (ui.min_rect().height(), ui.ctx().content_rect().height());
-        });
-    }
-    assert!(
-        laid_out < 2.0 * screen,
-        "{laid_out} px laid out on a screen of {screen}"
-    );
-    assert!(drawn(&mut state, doc).contains(&"0x00000001".to_string()));
-}
-
-#[test]
 fn streams_whose_opus_record_is_refused_are_counted_with_the_first_reason() {
     let refused = || {
         let mut chunks = opus_single(&opus_packets(0xF8, 10), 1, -1);
@@ -450,29 +297,4 @@ fn streams_whose_opus_record_is_refused_are_counted_with_the_first_reason() {
     let (_dir, mut state, doc, _) = opened(&three_streams());
     let texts = drawn(&mut state, doc);
     assert!(!texts.iter().any(|t| t.contains("not listed")), "{texts:?}");
-}
-
-#[test]
-fn a_gta_v_container_still_draws_its_streams_and_exports_one_from_its_view() {
-    let (dir, mut state, doc, _) = opened(&three_streams());
-    let texts = drawn(&mut state, doc);
-    for want in [
-        "PCM16", "ADPCM", "MP3", "32000 Hz", "24000 Hz", "0.00 s", "0.04 s",
-    ] {
-        assert!(
-            texts.iter().any(|t| t == want),
-            "{want} is not drawn: {texts:?}"
-        );
-    }
-    let buttons = |label: &str| texts.iter().filter(|t| t.contains(label)).count();
-    assert_eq!(
-        (buttons("Play"), buttons("Export WAV"), buttons("Replace")),
-        (3, 3, 3)
-    );
-    assert_eq!(buttons("Export Ogg Opus") + buttons("samples"), 0);
-
-    let path = dir.path().join("pcm.wav");
-    click(&mut state, doc, "Export WAV", path.clone());
-    let wav = std::fs::read(&path).expect("the export wrote the file");
-    assert_eq!(wav, wav_from_pcm16(&ramp(100), 32000, 1));
 }

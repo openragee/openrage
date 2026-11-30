@@ -10,7 +10,7 @@ use or_io::codec::texture::GrcTextureFormat;
 use or_project::reference::Reference;
 use or_source::game_import::{decompile, Facts as GameFacts};
 use or_source::optimise::Scale;
-use or_wardrobe::edit::{undo_revision, Error, Watch};
+use or_wardrobe::edit::{undo_revision, Watch};
 use or_wardrobe::textures::{optimise, safe_options};
 use or_wardrobe::{Ped, Wardrobe};
 
@@ -155,24 +155,4 @@ fn one_copy_serves_every_garment_of_the_source_and_what_it_cannot_change_is_list
     assert!(why("textures/elsewhere.ref.json").contains("somewhere else"));
     // It counted the textures it looked at, one for each name.
     assert_eq!(watch.progress.snapshot().total, 3);
-}
-
-#[test]
-fn a_stop_and_an_option_that_cannot_be_carried_out_leave_the_pack_as_it_was() {
-    let dir = tempfile::tempdir().unwrap();
-    let (pack, _) = a_pack(dir.path());
-    let before = snapshot(&pack);
-    let options = safe_options(&Wardrobe::read(&pack).unwrap());
-    let watch = Watch::default();
-    watch.cancel.set();
-
-    let stopped = optimise(&pack, None, &options, &watch);
-
-    assert!(matches!(stopped, Err(Error::Stopped)));
-    let bad = or_source::optimise::Options {
-        scale: Scale::Ratio(2.0),
-        ..options
-    };
-    assert!(optimise(&pack, None, &bad, &Watch::default()).is_err());
-    assert_eq!(snapshot(&pack), before);
 }

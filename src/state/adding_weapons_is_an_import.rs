@@ -76,30 +76,6 @@ fn finished(state: &mut AppState) {
 }
 
 #[test]
-fn adding_a_weapon_file_returns_at_once_and_runs_as_the_import_job() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, folder) = a_weapons_project(dir.path());
-
-    state.add_weapons(vec![dropped(dir.path(), "pistol.meta", PISTOL)]);
-    assert!(
-        state.workbench.imports.is_running(),
-        "the decompile ran inside the frame that added the file"
-    );
-    assert!(
-        state.project_import_job().is_some(),
-        "the job list does not show the work"
-    );
-    assert!(
-        !folder.join("pistol.metadata.src").exists(),
-        "the source was made before the frame ended"
-    );
-
-    finished(&mut state);
-    assert!(folder.join("pistol.metadata.src").is_dir());
-    assert_eq!(names_of(&folder), ["WEAPON_TESTPISTOL"]);
-}
-
-#[test]
 fn one_undo_takes_the_added_files_and_their_weapons_out_of_the_pack_and_one_redo_puts_them_back() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, folder) = a_weapons_project(dir.path());

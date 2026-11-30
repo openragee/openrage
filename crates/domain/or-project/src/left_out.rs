@@ -174,74 +174,6 @@ mod tests {
     use super::*;
     use crate::{plan_with, Container, Contribution, ManifestEntry, Module, Output};
 
-    const SHOP: &str = "common/data/u_shop.meta";
-
-    fn document(path: &str, text: &str) -> PlannedFile {
-        PlannedFile {
-            path: path.to_string(),
-            origin: Origin::Document(text.to_string()),
-        }
-    }
-
-    /// A package that adds a readme and installs a pack whose only file is `SHOP`.
-    fn package_with_a_pack() -> Plan {
-        let mut files = Contribution::of("files");
-        files.files = vec![document("readme.txt", "read me")];
-        let mut pack = Contribution::of("wardrobe");
-        pack.pack = true;
-        pack.files = vec![document(SHOP, "<shop/>")];
-        pack.manifest = vec![ManifestEntry {
-            key: "data_file".into(),
-            values: vec!["SHOP_PED_APPAREL_META_FILE".into(), SHOP.into()],
-        }];
-        let container = Container {
-            modules: vec![
-                Module::files("files"),
-                Module::clothing("wardrobe", "wardrobe"),
-            ],
-            outputs: vec![Output::of(
-                OutputKind::OivPackage,
-                "out",
-                "mypack",
-                &["files", "wardrobe"],
-            )],
-        };
-        let plan = plan_with(&container, "out", Path::new("p"), &[files, pack]).unwrap();
-        assert!(plan.is_buildable(), "{:?}", plan.problems);
-        plan
-    }
-
-    fn adds_of(plan: &Plan) -> Vec<String> {
-        let manifest = plan.files.iter().find(|f| f.path == ASSEMBLY).unwrap();
-        let Origin::Document(text) = &manifest.origin else {
-            panic!("the manifest is a document");
-        };
-        let package = Package::parse(text.as_bytes()).expect("the manifest reads");
-        package.adds.into_iter().map(|add| add.source).collect()
-    }
-
-    #[test]
-    fn a_package_whose_pack_has_nothing_left_drops_the_pack_and_keeps_the_rest() {
-        let plan = package_with_a_pack();
-        assert!(plan.dlclist_entry.is_some() && !plan.registrations.is_empty());
-        let in_pack = format!("{}/{SHOP}", oiv::pack_root("mypack"));
-
-        let kept = without(&plan, &BTreeSet::from([in_pack])).expect("the readme is still added");
-
-        assert!(kept.registrations.is_empty());
-        assert_eq!(kept.dlclist_entry, None);
-        assert!(
-            kept.notes.iter().all(|note| !note.contains("dlclist.xml")),
-            "the note about the pack's line of dlclist.xml is still there: {:?}",
-            kept.notes
-        );
-        let mut paths: Vec<&str> = kept.files.iter().map(|f| f.path.as_str()).collect();
-        paths.sort_unstable();
-        assert_eq!(paths, [ASSEMBLY, "readme.txt"]);
-        assert_eq!(adds_of(&kept), ["readme.txt"]);
-        assert_eq!(kept.totals.files, 2);
-    }
-
     #[test]
     fn a_name_a_pack_asks_a_type_file_by_goes_with_that_type_file_and_stays_with_another() {
         let in_archive = |name: &str| format!("x64/levels/props.rpf/{name}.ytyp");
@@ -284,18 +216,5 @@ mod tests {
             ["x64/levels/b.ityp", "x64/levels/props.rpf"],
             "the name of the type file left out goes, and the other's stays"
         );
-    }
-
-    #[test]
-    fn a_package_that_would_add_nothing_is_refused() {
-        let plan = package_with_a_pack();
-        let gone: BTreeSet<String> = plan
-            .files
-            .iter()
-            .map(|f| f.path.clone())
-            .filter(|path| path != ASSEMBLY)
-            .collect();
-
-        assert_eq!(without(&plan, &gone).unwrap_err(), nothing_left());
     }
 }

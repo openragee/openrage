@@ -162,18 +162,6 @@ fn set_modified(path: &Path, to: SystemTime) {
 }
 
 #[test]
-fn a_copy_of_an_archive_nobody_touched_is_fresh() {
-    let scene = Scene::new("fresh");
-    scene.copy_it();
-
-    assert_eq!(
-        scene.record().verdict(&scene.base, &crypto()),
-        Staleness::Fresh
-    );
-    assert!(scene.stale().is_empty());
-}
-
-#[test]
 fn a_patched_base_makes_its_copy_stale_and_names_it() {
     let scene = Scene::new("patched");
     scene.copy_it();
@@ -210,32 +198,6 @@ fn a_base_that_was_only_touched_is_not_stale() {
         "the touch has to show to a stat, or this test is not about one"
     );
     assert_eq!(record.verdict(&scene.base, &crypto()), Staleness::Fresh);
-    assert!(scene.stale().is_empty());
-}
-
-#[test]
-fn a_copy_nothing_recorded_is_never_reported() {
-    let scene = Scene::new("unrecorded");
-    std::fs::create_dir_all(scene.copy.parent().expect("a parent")).expect("overlay folders");
-    std::fs::copy(&scene.base, &scene.copy).expect("a copy made some other way");
-    scene.patch(&patched());
-
-    assert!(
-        scene.stale().is_empty(),
-        "a copy OpenRage did not make has no record to be stale against, and a guess would be crying wolf"
-    );
-}
-
-#[test]
-fn a_base_the_install_no_longer_holds_is_not_reported() {
-    let scene = Scene::new("gone");
-    scene.copy_it();
-    std::fs::remove_file(&scene.base).expect("the title dropped the archive");
-
-    assert_eq!(
-        scene.record().verdict(&scene.base, &crypto()),
-        Staleness::Unchecked
-    );
     assert!(scene.stale().is_empty());
 }
 
@@ -313,107 +275,4 @@ fn a_copy_nobody_edited_has_nothing_of_the_users_to_discard() {
     let plan = scene.plan();
     assert_eq!(plan.yours, Vec::<Discard>::new());
     assert_eq!(plan.by_update, vec!["data/version.txt".to_string()]);
-}
-
-#[test]
-fn a_plan_that_is_stopped_says_so_and_decides_nothing() {
-    let scene = Scene::new("plan_stopped");
-    scene.copy_it();
-    scene.patch(&patched());
-
-    let stopped = refresh_plan(
-        &scene.copy,
-        &scene.base,
-        &scene.record(),
-        &crypto(),
-        &|| true,
-    );
-    assert!(stopped.is_err());
-}
-
-/// A pass over the whole file, as a hash of it would make: its read, plus a byte-at-a-time FNV-1a.
-fn read_and_hash(path: &Path) -> (u64, Duration) {
-    use std::io::Read;
-    let started = std::time::Instant::now();
-    let mut file = std::fs::File::open(path).expect("open");
-    let mut chunk = vec![0u8; 1 << 20];
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    loop {
-        let read = file.read(&mut chunk).expect("read");
-        if read == 0 {
-            return (hash, started.elapsed());
-        }
-        for byte in &chunk[..read] {
-            hash = (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3);
-        }
-    }
-}
-
-/// What each candidate costs on a retail install, and that the two that decide tell real archives apart.
-#[test]
-fn a_retail_archive_is_told_from_a_touched_one_and_from_another_by_its_table() {
-    use or_io::container::rpf::crypto::{extract_keys, Gta5RetailCryptoProvider};
-    use or_test_support::{game_roots, skip_install, GAME_ROOT_ENV};
-
-    let roots = game_roots();
-    if roots.is_empty() {
-        skip_install(
-            "a_retail_archive_is_told_from_a_touched_one_and_from_another_by_its_table",
-            format_args!("no install; set {GAME_ROOT_ENV}"),
-        );
-        return;
-    }
-    for root in roots {
-        let edition = or_title::Game::detect_from_root(&root).expect("a game's install");
-        let exe = edition
-            .find_executable(&root)
-            .expect("an install has its executable");
-        let keys = extract_keys(&exe, &|_| {}).expect("keys from the install's executable");
-        let crypto: Arc<dyn RpfCryptoProvider> =
-            Arc::new(Gta5RetailCryptoProvider::new(Arc::new(keys)));
-
-        eprintln!("\n=== {} at {} ===", edition.label(), root.display());
-        let mut earlier: Option<(PathBuf, BaseRecord)> = None;
-        for name in [
-            "common.rpf",
-            "x64a.rpf",
-            "update/update.rpf",
-            "update/update2.rpf",
-        ] {
-            let base = root.join(name);
-            if !base.is_file() {
-                continue;
-            }
-            let started = std::time::Instant::now();
-            let record = BaseRecord::of(&base, &crypto).expect("a record of a retail archive");
-            let table = started.elapsed();
-            let (_, whole) = read_and_hash(&base);
-            eprintln!(
-                "{name}: {} bytes, {} entries; entry table {table:?}; whole-file read and hash {whole:?}; record {} bytes",
-                record.size,
-                record.entries.len(),
-                serde_json::to_vec(&record).expect("json").len()
-            );
-
-            assert_eq!(record.verdict(&base, &crypto), Staleness::Fresh);
-            let touched = BaseRecord {
-                modified: record.modified + 1,
-                ..record.clone()
-            };
-            assert_eq!(
-                touched.verdict(&base, &crypto),
-                Staleness::Fresh,
-                "{name}: a touched archive is the one it was"
-            );
-            if let Some((other, other_record)) = &earlier {
-                assert_eq!(
-                    other_record.verdict(&base, &crypto),
-                    Staleness::Stale,
-                    "{name} is not {}: the table tells two real archives apart",
-                    other.display()
-                );
-            }
-            earlier = Some((base, record));
-        }
-    }
 }

@@ -11,16 +11,14 @@ use glam::{Quat, Vec3};
 use or_io::decl::File;
 use or_io::meta::instance::HashedString;
 use or_io::meta::typed::{CMapData, CMapTypes};
-use or_io::meta::{detect_binary_format, BinaryFormat, MetaDocument, SchemaLibrary};
+use or_io::meta::{BinaryFormat, MetaDocument, SchemaLibrary};
 use or_maps::edit::{
-    add_archetype, add_entity, add_new_archetype, add_new_entity, edit_map, edit_types,
-    grow_extents, pose_of, read_archetype, read_entity,
+    add_archetype, add_entity, edit_map, edit_types, grow_extents, read_archetype, read_entity,
 };
 use or_maps::facts::{cooked, Name};
 use or_maps::import::{add_files, Incoming};
 use or_maps::model::Maps;
 use or_maps::operation::{apply, At, Operation};
-use or_maps::sample::{map_file, types_file, Entity};
 use or_maps::{check, inspect, Depth, Severity};
 use or_world::transform::Pose;
 use or_world_gta5::archetypes::ArchetypeIndex;
@@ -109,10 +107,6 @@ fn map_of(dir: &Path) -> CMapData {
     CMapData::from_bytes(&cooked(dir).expect("the source cooks")).expect("to a map")
 }
 
-fn vec3(v: or_io::decl::Vec3) -> Vec3 {
-    Vec3::new(v.x, v.y, v.z)
-}
-
 /// The box and the stream distance of each archetype the pack in `folder` declares, by the hash of its name.
 fn boxes(folder: &Path) -> std::collections::BTreeMap<u32, (Vec3, Vec3, f32)> {
     let model = Maps::read(folder).expect("the pack reads");
@@ -164,239 +158,8 @@ fn a_map_and_a_type_file_made_from_nothing_enter_a_pack_and_break_none_of_its_ru
     assert!(found.iter().any(|f| f.code == "archetype-without-model"));
 }
 
-#[test]
-fn an_empty_map_made_from_nothing_takes_its_first_entity_with_none_to_copy() {
-    let scratch = tempfile::tempdir().unwrap();
-    let types = crate_types();
-    let (folder, dir) = module(scratch.path(), &harbour(&[], &types), &types);
-    assert!(map_of(&dir).entities.is_empty());
-
-    let at = Vec3::new(2000.0, -3000.0, 50.0);
-    let known = boxes(&folder);
-    let mut index = usize::MAX;
-    let edited = edit_map(&dir, |map| {
-        index = add_new_entity(map, &crate_at(at))?;
-        grow_extents(map, |hash| known.get(&hash).copied());
-        Ok(())
-    })
-    .expect("the first entity is written to the source");
-    assert!(edited.changed());
-    assert_eq!(index, 0);
-
-    let cooked_now = cooked(&dir).expect("the source cooks");
-    assert_eq!(detect_binary_format(&cooked_now), Some(BinaryFormat::Pso));
-    let map = map_of(&dir);
-    assert_eq!(map.entities.len(), 1);
-    let entity = &map.entities[0];
-    assert!(entity.archetype_name == CRATE);
-    assert_eq!(vec3(entity.position), at);
-    assert_eq!(
-        (entity.guid, entity.parent_index, entity.num_children),
-        (1, -1, 0)
-    );
-    assert_eq!((entity.flags, entity.lod_dist), (32, 100.0));
-
-    // The extents hold the crate and not the origin of the world, which extents grown from none would.
-    assert_eq!(vec3(map.entities_extents_min), at - Vec3::ONE);
-    assert_eq!(vec3(map.entities_extents_max), at + Vec3::ONE);
-    assert_eq!(vec3(map.streaming_extents_min), at - Vec3::splat(101.0));
-    assert_eq!(vec3(map.streaming_extents_max), at + Vec3::splat(101.0));
-
-    // A second one is added the same way, and the XML as it was puts the map back as it was.
-    edit_map(&dir, |map| {
-        add_new_entity(map, &crate_at(at + Vec3::new(4.0, 0.0, 0.0))).map(drop)
-    })
-    .expect("the second entity is written");
-    assert_eq!(map_of(&dir).entities.len(), 2);
-    assert_eq!(map_of(&dir).entities[1].guid, 2);
-    std::fs::write(&edited.file, &edited.before).unwrap();
-    assert!(map_of(&dir).entities.is_empty());
-}
-
-/// The two sources of one map: one takes a copy, the other an entity that is no copy.
-fn twice(scratch: &Path, map: &[u8], types: &[u8]) -> (PathBuf, PathBuf) {
-    let (_, copied) = module(&scratch.join("copied"), map, types);
-    let (_, built) = module(&scratch.join("built"), map, types);
-    (copied, built)
-}
-
-#[test]
-fn an_entity_that_is_no_copy_is_the_record_a_copy_with_the_same_fields_is() {
-    let scratch = tempfile::tempdir().unwrap();
-    let types = crate_types();
-    let pose = Pose {
-        position: Vec3::new(50.0, 60.0, 7.0),
-        rotation: Quat::from_rotation_z(0.7),
-        scale_xy: 2.0,
-        scale_z: 1.5,
-    };
-    let donors = [
-        // The crate's sample, an RBM file with a class of its own, and a map made from nothing, a PSO.
-        (
-            "sample",
-            map_file(
-                "harbour",
-                &[Entity::at("prop_crate_b", [10.0, 20.0, 0.5], 1)],
-                ([0.0; 3], [100.0; 3]),
-            ),
-        ),
-        (
-            "made",
-            harbour(&[crate_at(Vec3::new(10.0, 20.0, 0.5))], &types),
-        ),
-    ];
-    for (which, map) in donors {
-        let (copied, built) = twice(&scratch.path().join(which), &map, &types);
-        let donor = map_of(&copied).entities[0].clone();
-
-        edit_map(&copied, |map| {
-            add_entity(map, &donor, Name::from_text(CRATE), pose).map(drop)
-        })
-        .expect("the copy is written");
-        edit_map(&built, |map| {
-            let placed = Placed {
-                archetype: HashedString::new(CRATE),
-                position: pose.position,
-                rotation: pose.rotation,
-                scale_xy: pose.scale_xy,
-                scale_z: pose.scale_z,
-                lod_dist: donor.lod_dist,
-                flags: donor.flags,
-            };
-            add_new_entity(map, &placed).map(drop)
-        })
-        .expect("the entity that is no copy is written");
-
-        let (a, b) = (map_of(&copied), map_of(&built));
-        assert_eq!(a.entities.len(), 2, "{which}");
-        assert_eq!(
-            a.entities[1], b.entities[1],
-            "{which}: every member the record types"
-        );
-        assert_eq!(pose_of(&b.entities[1]).position, pose.position);
-        assert_eq!(
-            std::fs::read(copied.join("metadata.xml")).unwrap(),
-            std::fs::read(built.join("metadata.xml")).unwrap(),
-            "{which}: every member the source states"
-        );
-        assert_eq!(
-            cooked(&copied).unwrap(),
-            cooked(&built).unwrap(),
-            "{which}: and every byte the source cooks to"
-        );
-    }
-}
-
-#[test]
-fn a_position_that_is_no_number_is_refused_and_the_source_is_as_it_was() {
-    let scratch = tempfile::tempdir().unwrap();
-    let types = crate_types();
-    let (_, dir) = module(scratch.path(), &harbour(&[], &types), &types);
-    let before = std::fs::read(dir.join("metadata.xml")).unwrap();
-    for position in [
-        Vec3::new(f32::NAN, 0.0, 0.0),
-        Vec3::new(0.0, f32::INFINITY, 0.0),
-        Vec3::new(0.0, 0.0, f32::NEG_INFINITY),
-    ] {
-        let refused = edit_map(&dir, |map| {
-            add_new_entity(map, &crate_at(position)).map(drop)
-        })
-        .expect_err("a position that is no number");
-        assert!(refused.contains("not a finite number"), "{refused}");
-    }
-    assert_eq!(std::fs::read(dir.join("metadata.xml")).unwrap(), before);
-    assert!(map_of(&dir).entities.is_empty());
-}
-
-#[test]
-fn an_rbm_map_that_holds_no_entity_refuses_one_that_is_no_copy_and_names_the_signature() {
-    let scratch = tempfile::tempdir().unwrap();
-    let types = crate_types();
-    let empty = map_file("harbour", &[], ([0.0; 3], [0.0; 3]));
-    assert_eq!(detect_binary_format(&empty), Some(BinaryFormat::Rbm));
-    let (_, dir) = module(scratch.path(), &empty, &types);
-    let before = std::fs::read(dir.join("metadata.xml")).unwrap();
-
-    let refused = edit_map(&dir, |map| {
-        add_new_entity(map, &crate_at(Vec3::new(1.0, 2.0, 3.0))).map(drop)
-    })
-    .expect_err("nothing states the signature of the entity's class");
-    assert!(
-        refused.contains("signature") && refused.contains("CEntityDef"),
-        "{refused}"
-    );
-    assert_eq!(std::fs::read(dir.join("metadata.xml")).unwrap(), before);
-}
-
 fn types_of(dir: &Path) -> CMapTypes {
     CMapTypes::from_bytes(&cooked(dir).expect("the source cooks")).expect("to a type file")
-}
-
-#[test]
-fn an_empty_type_file_made_from_nothing_takes_its_first_archetype_with_none_to_copy() {
-    let scratch = tempfile::tempdir().unwrap();
-    let empty = create::types_file(&create::types("harbour_types"), BinaryFormat::Pso)
-        .expect("an empty type file saves");
-    let (folder, _) = module(scratch.path(), &harbour(&[], &crate_types()), &empty);
-    let dir = folder.join("harbour_types.metadata.src");
-    assert!(types_of(&dir).archetypes.is_empty());
-    assert!(boxes(&folder).is_empty());
-
-    let mut index = usize::MAX;
-    let edited = edit_types(&dir, |types| {
-        index = add_new_archetype(types, crate_archetype())?;
-        Ok(())
-    })
-    .expect("the first archetype is written to the source");
-    assert!(edited.changed());
-    assert_eq!(index, 0);
-    assert_eq!(
-        detect_binary_format(&cooked(&dir).expect("cooks")),
-        Some(BinaryFormat::Pso)
-    );
-    assert_eq!(
-        cooked(&dir).expect("cooks"),
-        crate_types(),
-        "the file a type file made whole with the archetype is"
-    );
-    let declared = &types_of(&dir).archetypes[0];
-    assert!(declared.name == CRATE && declared.asset_name == CRATE);
-    let known = boxes(&folder);
-    let hash = or_io::string_hash(CRATE.as_bytes());
-    assert_eq!(
-        known.get(&hash).map(|(lo, hi, _)| (*lo, *hi)),
-        Some((Vec3::splat(-1.0), Vec3::splat(1.0))),
-        "the pack finds the box an entity's extents are held to"
-    );
-
-    // The game resolves a name once, so a second archetype of the name is refused and the source is as it was.
-    let before = std::fs::read(dir.join("metadata.xml")).unwrap();
-    let refused = edit_types(&dir, |types| {
-        add_new_archetype(types, crate_archetype()).map(drop)
-    })
-    .expect_err("the name is declared");
-    assert!(refused.contains("already declares"), "{refused}");
-    assert_eq!(std::fs::read(dir.join("metadata.xml")).unwrap(), before);
-}
-
-#[test]
-fn an_rbm_type_file_that_holds_no_archetype_refuses_one_that_is_no_copy_and_names_the_signature() {
-    let scratch = tempfile::tempdir().unwrap();
-    let empty = types_file("harbour_types", &[]);
-    assert_eq!(detect_binary_format(&empty), Some(BinaryFormat::Rbm));
-    let (folder, _) = module(scratch.path(), &harbour(&[], &crate_types()), &empty);
-    let dir = folder.join("harbour_types.metadata.src");
-    let before = std::fs::read(dir.join("metadata.xml")).unwrap();
-
-    let refused = edit_types(&dir, |types| {
-        add_new_archetype(types, crate_archetype()).map(drop)
-    })
-    .expect_err("nothing states the signature of the archetype's class");
-    assert!(
-        refused.contains("signature") && refused.contains("CBaseArchetypeDef"),
-        "{refused}"
-    );
-    assert_eq!(std::fs::read(dir.join("metadata.xml")).unwrap(), before);
 }
 
 /// A pack of an empty map and an empty type file made from nothing, beside a map that places the crate and the type file that

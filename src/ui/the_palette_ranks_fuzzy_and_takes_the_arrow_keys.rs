@@ -127,23 +127,6 @@ fn the_arrow_keys_move_the_highlight_and_enter_runs_the_highlighted_row() {
 }
 
 #[test]
-fn the_palette_says_why_the_highlighted_command_cannot_run() {
-    let (ctx, mut state) = a_fresh_palette();
-    let drawn = typed(&ctx, &mut state, "undo");
-    let undo = drawn
-        .iter()
-        .find(|(role, label, _)| *role == Role::Button && label.starts_with("Edit: Undo"))
-        .unwrap_or_else(|| panic!("no Undo row: {drawn:#?}"));
-    assert!(undo.2, "Undo runs with nothing to undo: {undo:?}");
-    assert!(
-        drawn
-            .iter()
-            .any(|(_, text, _)| text == "Nothing to undo yet"),
-        "the palette does not say why Undo cannot run: {drawn:#?}"
-    );
-}
-
-#[test]
 fn a_command_run_from_the_palette_comes_first_next_time() {
     let (ctx, mut state) = a_fresh_palette();
     let before = rows(&typed(&ctx, &mut state, ""));

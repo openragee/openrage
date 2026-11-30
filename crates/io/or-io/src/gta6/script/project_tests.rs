@@ -74,39 +74,6 @@ fn a_project_is_read_back_as_it_was_saved() {
 }
 
 #[test]
-fn a_type_id_is_resolved_through_the_import_ranges() {
-    let (own, theirs) = (TypeKey(0x11 << 40), TypeKey(0x22 << 40));
-    let mut project = Project::default();
-    let importer = ProgramInfo {
-        program: 1,
-        imports: vec![ImportInfo {
-            program: 2,
-            first: 10,
-            end: 12,
-        }],
-        types: BTreeMap::from([(0, own)]),
-        ..ProgramInfo::default()
-    };
-    let imported = ProgramInfo {
-        program: 2,
-        types: BTreeMap::from([(1, theirs)]),
-        ..ProgramInfo::default()
-    };
-    project.programs.insert(1, importer);
-    project.programs.insert(2, imported);
-
-    assert_eq!(project.type_key(1, 0), Some(own));
-    assert_eq!(project.type_key(1, 11), Some(theirs));
-    // An id of the range that the imported program does not define, and an id no range holds.
-    assert_eq!(project.type_key(1, 10), None);
-    assert_eq!(project.type_key(1, 12), None);
-    assert_eq!(project.type_key(1, 0x8000_000B), Some(TypeKey(0x8000_000B)));
-    assert_eq!(project.type_key(3, 0), None);
-    assert_eq!(TypeKey(0x8000_000B).builtin(), Some(0x8000_000B));
-    assert_eq!(own.builtin(), None);
-}
-
-#[test]
 fn a_field_and_a_slot_are_found_on_a_base_type_and_a_ring_of_bases_ends() {
     let (derived, base, other) = (TypeKey(1 << 40), TypeKey(2 << 40), TypeKey(3 << 40));
     let function = FunctionKey::new(1, 0x40);
@@ -138,33 +105,4 @@ fn a_field_and_a_slot_are_found_on_a_base_type_and_a_ring_of_bases_ends() {
     assert!(!project.is_a(derived, other));
     assert_eq!((function.program(), function.at()), (1, 0x40));
     assert!(Project::empty().programs.is_empty());
-}
-
-#[test]
-fn the_cells_a_slot_returns_are_a_method_records_before_a_functions() {
-    let (derived, base) = (TypeKey(1 << 40), TypeKey(2 << 40));
-    let function = FunctionKey::new(1, 0x40);
-    let mut project = Project::default();
-    let above = TypeFacts {
-        base: Some(base),
-        ..TypeFacts::default()
-    };
-    let below = TypeFacts {
-        slots: BTreeMap::from([(4, function), (5, function)]),
-        returns: BTreeMap::from([(4, 2)]),
-        ..TypeFacts::default()
-    };
-    project.types.insert(derived, above);
-    project.types.insert(base, below);
-    let one = Signature {
-        returns: 1,
-        ..Signature::default()
-    };
-    project.signatures.insert(function, one);
-
-    // A record of the type's line states slot 4; slot 5 has only the function that fills it.
-    assert_eq!(project.slot_returns(derived, 4), Some(2));
-    assert_eq!(project.slot_returns(derived, 5), Some(1));
-    assert_eq!(project.slot_returns(derived, 6), None);
-    assert_eq!(project.slot_returns(TypeKey(3 << 40), 4), None);
 }

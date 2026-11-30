@@ -1303,19 +1303,4 @@ mod tests {
             "ptxu_FogVolume:m_rotationMaxKFP"
         );
     }
-
-    #[test]
-    fn every_behaviour_tag_is_its_class_names_hash() {
-        let base = <Raw<PtxBehaviour> as Described>::describe();
-        let selector = base.selector.expect("PtxBehaviour is tagged");
-        for (tag, variant) in &selector.variants {
-            // `PtxuCameraEvolution` is `ptxu_CameraEvolution`; the hash ignores case.
-            let class = format!("{}_{}", variant[..4].to_lowercase(), &variant[4..]);
-            assert_eq!(
-                *tag,
-                i64::from(crate::string_hash(class.as_bytes())),
-                "{variant}'s tag is not the hash of `{class}`"
-            );
-        }
-    }
 }

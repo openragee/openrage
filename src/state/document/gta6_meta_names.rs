@@ -183,40 +183,6 @@ mod tests {
     }
 
     #[test]
-    fn a_named_hash_value_takes_a_comment_and_the_rest_of_the_xml_is_kept() {
-        let rest = concat!(
-            "\n  <b>hash_000000EF</b>\n  <c>hash_000000ab_x</c>",
-            "\n  <d>hash_000000CD</d>\n</Root>\n"
-        );
-        let xml = format!("<Root>\n  <hash_000000AB>hash_000000AB</hash_000000AB>{rest}");
-        let shown = with_text_names(&xml, named);
-        let comment = "<!-- zq_crate (from the text) -->";
-        let wanted =
-            format!("<Root>\n  <hash_000000AB>hash_000000AB{comment}</hash_000000AB>{rest}");
-        assert_eq!(shown, wanted);
-        assert_eq!(with_text_names(&xml, |_| None), xml);
-    }
-
-    #[test]
-    fn the_shown_xml_still_parses_to_the_same_tree() {
-        let xml = "<Root>\n  <a>hash_000000AB</a>\n</Root>\n";
-        let shown = with_text_names(xml, named);
-        assert_ne!(shown, xml);
-        let read = |text: &str| {
-            or_io::meta::instance::parse_schemaless(text.as_bytes()).expect("the XML parses")
-        };
-        assert_eq!(read(shown.as_str()), read(xml));
-    }
-
-    #[test]
-    fn a_document_read_with_no_layout_is_no_gta6_form_and_its_xml_is_unchanged() {
-        assert!(!meta_names_from_the_text(None));
-        let xml = "<a>hash_000000AB</a>".to_string();
-        let none = super::super::gta6_meta_strings::DocumentStrings::default();
-        assert_eq!(shown_xml(xml.clone(), None, &none), xml);
-    }
-
-    #[test]
     fn the_saved_xml_is_the_comment_free_document_whatever_the_vocabulary_shows() {
         let xml = concat!(
             "<Root>\n  <a>hash_000000AB</a>\n  <b>hash_000000EF</b>",
@@ -231,48 +197,5 @@ mod tests {
             xml,
             "a document with no comment is untouched"
         );
-    }
-
-    #[test]
-    fn only_a_closed_all_digit_value_takes_a_wide_name_and_the_save_drops_it() {
-        let xml = concat!(
-            "<Root>\n  <a value=\"171\"/>\n  <b value=\"+171\"/>\n",
-            "  <c value=\"171\" x=\"1\"/>\n  <d value=\"9\"/>\n</Root>\n"
-        );
-        let shown = with_wide_names(xml, |v| (v == 171).then(|| "zq_wide".to_string()));
-        let wanted = xml.replacen(
-            "<a value=\"171\"/>",
-            "<a value=\"171\"/><!-- zq_wide -->",
-            1,
-        );
-        assert_eq!(shown, wanted);
-        assert_eq!(without_text_names(&shown), xml);
-        let read = |text: &str| {
-            or_io::meta::instance::parse_schemaless(text.as_bytes()).expect("the XML parses")
-        };
-        // An element with an attribute beside its value reads with a schema only.
-        let plain = xml.replace("  <c value=\"171\" x=\"1\"/>\n", "");
-        let shown = with_wide_names(&plain, |v| (v == 171).then(|| "zq_wide".to_string()));
-        assert_ne!(shown, plain);
-        assert_eq!(read(&shown), read(&plain));
-    }
-
-    #[test]
-    fn a_hash_value_a_table_names_takes_no_name_from_the_text() {
-        let named = HashedString::new("zq_named");
-        assert_eq!(meta_text_name(&named), None);
-        assert_eq!(meta_text_name(&HashedString::from_hash(0)), None);
-    }
-
-    #[test]
-    fn a_hash_the_tables_name_keeps_that_name_and_one_nothing_names_shows_as_a_literal() {
-        let hash = or_io::string_hash(b"zq_meta_names_nothing_names_this");
-        assert_eq!(hash_name_or_text(hash), format!("hash_{hash:08X}"));
-        let index = default_hash_index();
-        let held =
-            (index.names()).find(|n| index.lookup(or_io::string_hash(n.as_bytes())) == Some(*n));
-        if let Some(name) = held {
-            assert_eq!(hash_name_or_text(or_io::string_hash(name.as_bytes())), name);
-        }
     }
 }

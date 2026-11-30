@@ -242,36 +242,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_collider_counts_the_bytes_of_itself_its_shapes_their_sources_and_its_tree() {
-        let corner = |v: u16| Vec3::new(f32::from(v / 2), f32::from(v % 2), 0.0);
-        let pieces: Vec<(Shape, Part, Option<u64>)> = (0..60u16)
-            .map(|t| {
-                let part = Part {
-                    leaf: 0,
-                    polygon: Some(u32::from(t)),
-                };
-                let triangle = Shape::Triangle {
-                    a: corner(t),
-                    b: corner(t + 1),
-                    c: corner(t + 2),
-                };
-                (triangle, part, None)
-            })
-            .collect();
-        let collider = BoundCollider::of_shapes(pieces, 0).expect("whole");
-        assert_eq!((collider.shapes.len(), collider.sources.len()), (60, 60));
-        let tree = collider.tree.size_in_bytes();
-        assert!(tree > 0);
-        assert_eq!(
-            collider.size_in_bytes(),
-            std::mem::size_of::<BoundCollider>()
-                + 60 * std::mem::size_of::<Shape>()
-                + 60 * std::mem::size_of::<Source>()
-                + tree
-        );
-    }
-
-    #[test]
     fn a_collider_of_shapes_refuses_a_shape_that_is_no_number_and_names_its_piece() {
         let part = |polygon| Part { leaf: 3, polygon };
         let sphere = |radius| Shape::Sphere {

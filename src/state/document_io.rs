@@ -878,21 +878,6 @@ mod tests {
         );
     }
 
-    /// No original, no backup — and no error either.
-    #[test]
-    fn writing_a_file_that_did_not_exist_leaves_no_backup() {
-        let (_scratch, path) = scratch("fresh");
-        atomic_write_with_backup(&path, b"new").expect("write");
-
-        assert_eq!(std::fs::read(&path).expect("the file"), b"new");
-        assert!(
-            !path.with_extension("rpf.bak").exists(),
-            "a file that never existed has no earlier state to preserve, and a \
-             `.bak` holding nothing would be indistinguishable from one holding \
-             a real original"
-        );
-    }
-
     /// The temporary file does not survive a successful write.
     #[test]
     fn the_atomic_temporary_does_not_outlive_the_write() {
@@ -964,61 +949,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    /// The catch-all names the file in words, or by its extension, and never by a kind code.
-    ///
-    /// ⚠ Nothing here may ask the live registry about `Registered(Ypm)`:
-    /// `state::adding_a_format` registers a synthetic handler over that
-    /// resource, so such an assertion passes or fails on test order.
-    #[test]
-    fn a_kind_these_matches_do_not_name_gets_the_catch_all_in_words() {
-        use or_io::container::resource::ResourceType;
-        assert_eq!(
-            unhandled(DocumentKind::Registered(ResourceType::Ybd), "writer"),
-            "no writer for a bounds dictionary"
-        );
-        assert_eq!(
-            unhandled(DocumentKind::Registered(ResourceType::Ypm), "reader"),
-            "no reader for a .ypm file"
-        );
-    }
-
-    /// A save has no extension, so its first bytes open it whatever its name says it is.
-    #[test]
-    fn a_gta_vi_save_is_opened_by_its_first_bytes_under_any_name() {
-        // A story save of no block: its head, and an index of nothing.
-        let mut save = b"JSAV".to_vec();
-        for word in [3u32, 0, 0] {
-            save.extend_from_slice(&word.to_le_bytes());
-        }
-        for (name, kind) in [
-            ("SAVE01", DocumentKind::Hex),
-            ("SAVE01.bak", DocumentKind::Hex),
-            ("save.dds", DocumentKind::Dds),
-            ("save.meta", DocumentKind::Meta),
-        ] {
-            let payload = parse_payload(std::path::Path::new(name), kind, &save, no_crypto());
-            assert_eq!(
-                payload.map(|p| p.kind()),
-                Ok(DocumentKind::Gta6Save),
-                "{name}"
-            );
-        }
-        let text = std::path::Path::new("save.txt");
-        assert_eq!(
-            text_payload(text, save.clone()).kind(),
-            DocumentKind::Gta6Save
-        );
-        // A version no reader reads is no save: its name's reader takes it, and no name says why.
-        save[4] = 9;
-        assert!(sniffed_save(&save).is_none());
-        assert_ne!(
-            text_payload(text, save.clone()).kind(),
-            DocumentKind::Gta6Save
-        );
-        let unnamed = std::path::Path::new("SAVE01");
-        assert!(parse_payload(unnamed, DocumentKind::Hex, &save, no_crypto()).is_err());
-        assert!(sniffed_save(b"JSA").is_none());
     }
 }

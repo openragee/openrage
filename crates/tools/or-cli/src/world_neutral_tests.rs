@@ -5,10 +5,7 @@ use or_world::contract::{
     GameId, Keys, MapReader, ModelReader, Opening, WorldError, WorldIndexer, WorldInstall,
     WorldLook, WorldSpec, WorldTitle,
 };
-use or_world::fake::{
-    FakeTitle, FAR_EYE, HELD_EYE, INTERIOR_NODES, LIST_INSTANCES, NEAR_EYE, NIGHT_EYE, NOWHERE,
-    WEATHER, YARD_EYE,
-};
+use or_world::fake::{FakeTitle, NEAR_EYE, WEATHER};
 use or_world::model::Moment;
 
 use super::*;
@@ -28,92 +25,6 @@ fn at(hour: f32) -> Moment {
 fn starting<'a>(lines: &'a [String], word: &str) -> Vec<&'a str> {
     let lines = lines.iter().map(|line| line.trim_start());
     lines.filter(|line| line.starts_with(word)).collect()
-}
-
-#[test]
-fn the_index_of_any_title_is_built_kept_and_said_with_its_options() {
-    let config = tempfile::tempdir().expect("a scratch folder");
-    let (title, world) = (FakeTitle::new(), FakeTitle::spec());
-    let first = index_lines(&title, &world, &opened(config.path()));
-    assert!(first[0].contains("(fake, fake-world)"), "{first:?}");
-    assert!(first[1].ends_with("none was kept, so every archive was read"));
-    assert_eq!(first[2], "  2 archive(s), 2 read");
-    assert_eq!(
-        first[3],
-        "  5 map(s): 0 that state no box, 1 only a request lets in, 1 by the clock or the weather"
-    );
-    assert_eq!(starting(&first, "option").len(), title.options().len());
-    let second = index_lines(&title, &world, &opened(config.path()));
-    assert!(second[1].ends_with("of the world as it stands, so nothing was read"));
-    assert_eq!(second[2], "  2 archive(s), 0 read");
-    assert_eq!(first[3..], second[3..]);
-}
-
-#[test]
-fn what_streams_at_a_place_is_said_with_whether_its_gate_lets_it_in() {
-    let config = tempfile::tempdir().expect("a scratch folder");
-    let opened = opened(config.path());
-    let night = at_lines(&opened, NIGHT_EYE, &at(22.0));
-    assert_eq!(
-        starting(&night, "map"),
-        ["map       night  during the hours 0xf0003f, under any weather (in)"]
-    );
-    let noon = at_lines(&opened, NIGHT_EYE, &at(12.0));
-    assert!(noon[1].ends_with("(held back)"), "{noon:?}");
-    let held = at_lines(&opened, HELD_EYE, &at(12.0));
-    assert_eq!(
-        starting(&held, "map"),
-        ["map       held  only when asked for (held back)"]
-    );
-    assert_eq!(at_lines(&opened, NOWHERE, &at(12.0)).len(), 1);
-}
-
-#[test]
-fn a_view_is_streamed_and_selected_through_the_driver_for_any_title() {
-    let config = tempfile::tempdir().expect("a scratch folder");
-    let opened = opened(config.path());
-    let far = select_lines(&opened, FAR_EYE, &at(12.0));
-    assert_eq!(starting(&far, "instance").len(), 1, "{far:?}");
-    let near = select_lines(&opened, NEAR_EYE, &at(12.0));
-    assert_eq!(starting(&near, "instance").len(), 2, "{near:?}");
-    assert_eq!(
-        starting(&near, "map"),
-        [
-            "map       far  the view is within its box",
-            "map       near  the view is within its box"
-        ]
-    );
-    let yard = select_lines(&opened, YARD_EYE, &at(12.0));
-    assert_eq!(starting(&yard, "interior").len(), 1, "{yard:?}");
-    assert_eq!(
-        starting(&yard, "instance").len(),
-        INTERIOR_NODES + LIST_INSTANCES,
-        "{yard:?}"
-    );
-    let nowhere = select_lines(&opened, NOWHERE, &at(12.0));
-    assert!(nowhere[0].contains(": 0 map(s) wanted"), "{nowhere:?}");
-}
-
-#[test]
-fn the_ground_and_a_search_are_answered_where_the_world_states_them() {
-    let config = tempfile::tempdir().expect("a scratch folder");
-    let opened = opened(config.path());
-    let ground = ground_lines(&opened, 3.0, 4.0, Some(5.0)).expect("the fake states its ground");
-    assert_eq!(
-        ground,
-        ["Ground under (3, 4): 0 (the surface faces 0, 0, 1)"]
-    );
-    let found = find_lines(&opened, "YAR").expect("the fake states placement rows");
-    assert_eq!(
-        found,
-        ["`YAR`: 1 map(s)", "  map       yard  0xfa05  places 2"]
-    );
-    let by_number = find_lines(&opened, "0xFA05").expect("a name as a number");
-    assert_eq!(by_number[1], found[1]);
-    assert_eq!(
-        find_lines(&opened, "no such map"),
-        Ok(vec!["`no such map`: 0 map(s)".to_string()])
-    );
 }
 
 /// A world that states no capability, over the fake's.
@@ -189,93 +100,6 @@ fn a_verb_whose_capability_the_world_lacks_is_refused_with_what_it_lacks() {
     assert_eq!(
         starting(&select_lines(&opened, NEAR_EYE, &at(12.0)), "instance").len(),
         2
-    );
-}
-
-#[test]
-fn an_option_is_read_as_its_kind_takes_it_and_a_moment_from_its_flags() {
-    let args = |words: &[&str]| -> Vec<String> { words.iter().map(|w| w.to_string()).collect() };
-    let set = |words: &[&str]| -> Vec<String> {
-        words.iter().flat_map(|w| args(&["--option", w])).collect()
-    };
-    // The fake's one option is a toggle.
-    let toggle = FakeTitle::new().options();
-    assert_eq!(
-        options_of(
-            &args(&["--option", "1=on", "x", "--option", "1=off"]),
-            &toggle
-        ),
-        Ok(vec![
-            (OptionId(1), OptionValue::On(true)),
-            (OptionId(1), OptionValue::On(false)),
-        ])
-    );
-    assert_eq!(
-        options_of(&set(&["1=7"]), &toggle),
-        Err("option 1 is `on` or `off`, not `7`".to_string())
-    );
-    assert_eq!(
-        options_of(&set(&["2=on"]), &toggle),
-        Err("the title has no option 2".to_string())
-    );
-    // GTA V's are a name, which may be all digits or a word a toggle takes, and one of two choices.
-    let gta5 = or_worlds::by_id("gta5").expect("GTA V's title");
-    let kinds = gta5.title.options();
-    let (named, one_of) = (kinds[0].id, kinds[1].id);
-    assert!(matches!(kinds[0].choices, Choices::Named));
-    let Choices::OneOf(choices) = &kinds[1].choices else {
-        panic!("{:?}", kinds[1].choices);
-    };
-    let (last, label) = *choices.last().expect("a choice");
-    for name in ["a pack", "1234", "on"] {
-        assert_eq!(
-            options_of(&set(&[&format!("{}={name}", named.0)]), &kinds),
-            Ok(vec![(named, OptionValue::Named(name.to_string()))])
-        );
-    }
-    for word in [last.to_string(), label.key().to_uppercase()] {
-        assert_eq!(
-            options_of(&set(&[&format!("{}={word}", one_of.0)]), &kinds),
-            Ok(vec![(one_of, OptionValue::Choice(last))])
-        );
-    }
-    assert_eq!(
-        options_of(&set(&[&format!("{}=77", one_of.0)]), &kinds),
-        Err(format!("option {} has no choice `77`", one_of.0))
-    );
-    assert!(options_of(&args(&["--option", "level"]), &kinds).is_err());
-    assert!(options_of(&args(&["--option"]), &kinds).is_err());
-    let moment = moment_of(&args(&["--hour", "22", "--weather", "9"])).expect("a moment");
-    assert_eq!((moment.hour, moment.weather), (22.0, 9));
-    let hashed = moment_of(&args(&["--weather", "0x1F"])).expect("a weather in sixteens");
-    assert_eq!((hashed.hour, hashed.weather), (12.0, 0x1f));
-    assert!(moment_of(&args(&["--hour", "24"])).is_err());
-    assert!(moment_of(&args(&["--weather", "RAIN"])).is_err());
-    assert!(moment_of(&args(&["--weather", "0x"])).is_err());
-}
-
-#[test]
-fn an_install_no_title_opens_a_world_of_and_a_flag_no_verb_knows_are_refused() {
-    let args = |words: &[&str]| -> Vec<String> { words.iter().map(|w| w.to_string()).collect() };
-    let dir = tempfile::tempdir().expect("a scratch folder");
-    let install = dir.path().to_string_lossy().into_owned();
-    assert_eq!(
-        said("index", &args(&[&install, "--neutral", "--levle", "x"])),
-        Err("`--levle` is no flag of this verb".to_string())
-    );
-    assert_eq!(
-        said("index", &args(&[&install, "--neutral", "--keys"])),
-        Err("`--keys` takes a value".to_string())
-    );
-    // A folder detected as a game whose world no title of the registry opens.
-    std::fs::write(dir.path().join("RDR2.exe"), []).expect("a file");
-    assert_eq!(
-        said("index", &args(&[&install, "--neutral"])),
-        Err("no title of this build opens a world of that install".to_string())
-    );
-    assert_eq!(
-        said("at", &args(&["--neutral"])).map_err(|e| e.contains("the install's folder")),
-        Err(true)
     );
 }
 

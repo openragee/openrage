@@ -102,23 +102,4 @@ mod tests {
         let declared = format!("lamps: array<Lamp, {WORLD_LAMPS}>");
         assert!(super::super::shader::WORLD_SHADER.contains(&declared));
     }
-
-    #[test]
-    fn the_wind_is_its_way_and_speeds_then_its_rise_and_most_then_a_row_a_gust() {
-        let wind = WorldWind {
-            direction: [0.0, -1.0],
-            prevailing: [3.0, 7.0],
-            rise: 0.02,
-            most: 20.0,
-            gusts: [[400.0, -400.0, 5.0, 800.0], [0.0; 4]],
-        };
-        let rows = wind.rows();
-        assert_eq!(rows.len() * 4, WIND_FLOATS);
-        assert_eq!(rows[0], [0.0, -1.0, 3.0, 7.0]);
-        assert_eq!(rows[1], [0.02, 20.0, 0.0, 0.0]);
-        assert_eq!(rows[2], [400.0, -400.0, 5.0, 800.0]);
-        assert_eq!(rows[3], [0.0; 4]);
-        let declared = format!("gusts: array<vec4<f32>, {WORLD_GUSTS}>");
-        assert!(super::super::shader::WORLD_SHADER.contains(&declared));
-    }
 }

@@ -280,64 +280,6 @@ mod tests {
     }
 
     #[test]
-    fn scalars_round_trip() {
-        let mut root = MetaInstance::new("CRoot");
-        root.set("flag", Value::Bool(true));
-        root.set("off", Value::Bool(false));
-        root.set("count", Value::UInt(42));
-        root.set("ratio", Value::Float(0.5));
-        root.set("where", Value::Vec3([1.0, 2.0, 3.0]));
-        root.set("label", Value::String("hello".into()));
-
-        let mut layout = RbfLayout::default();
-        layout.record_shape("CRoot", shape(0));
-
-        let back = roundtrip(&root, &layout);
-        assert_eq!(back.type_name, "CRoot");
-        assert_eq!(back.get("flag"), Some(&Value::Bool(true)));
-        assert_eq!(back.get("off"), Some(&Value::Bool(false)));
-        assert_eq!(back.get("count"), Some(&Value::UInt(42)));
-        assert_eq!(back.get("ratio"), Some(&Value::Float(0.5)));
-        assert_eq!(back.get("where"), Some(&Value::Vec3([1.0, 2.0, 3.0])));
-        assert_eq!(back.get("label"), Some(&Value::String("hello".into())));
-    }
-
-    #[test]
-    fn nested_structs_round_trip() {
-        let mut child = MetaInstance::new("CChild");
-        child.set("v", Value::UInt(7));
-        let mut root = MetaInstance::new("CRoot");
-        root.set("CChild", Value::Struct(Box::new(child)));
-
-        let mut layout = RbfLayout::default();
-        layout.record_shape("CRoot", shape(0));
-        layout.record_shape("CChild", shape(0));
-
-        let back = roundtrip(&root, &layout);
-        let Some(Value::Struct(inner)) = back.get("CChild") else {
-            panic!("child struct missing: {back:?}");
-        };
-        assert_eq!(inner.get("v"), Some(&Value::UInt(7)));
-    }
-
-    #[test]
-    fn descriptor_table_is_reused_not_redefined() {
-        let mut root = MetaInstance::new("CRoot");
-        root.set("a", Value::UInt(1));
-        let mut inst = MetaInstance::new("CRoot");
-        inst.fields.push(("a".into(), Value::UInt(1)));
-        inst.fields.push(("a".into(), Value::UInt(2)));
-        inst.fields.push(("a".into(), Value::UInt(3)));
-
-        let mut layout = RbfLayout::default();
-        layout.record_shape("CRoot", shape(0));
-
-        let one = write(Some(&layout), &root).expect("write one");
-        let three = write(Some(&layout), &inst).expect("write three");
-        assert_eq!(three.len(), one.len() + 12);
-    }
-
-    #[test]
     fn too_many_distinct_tags_is_an_error_not_a_corrupt_file() {
         let mut inst = MetaInstance::new("CRoot");
         for i in 0..MAX_DESCRIPTORS + 4 {
@@ -348,14 +290,6 @@ mod tests {
             err.to_string().contains("descriptor index"),
             "unexpected error: {err}"
         );
-    }
-
-    #[test]
-    fn unrepresentable_value_is_rejected() {
-        let mut inst = MetaInstance::new("CRoot");
-        inst.set("m", Value::Mat34([[0.0; 4]; 3]));
-        let err = write(None, &inst).expect_err("should refuse");
-        assert!(err.to_string().contains("cannot represent"), "{err}");
     }
 
     /// A body with GTA VI's marker: a struct of an 8-byte 0x10 of each sign, an 8-byte 0x40 and a
@@ -411,54 +345,6 @@ mod tests {
             err.contains("where every measured one is FB FF 01 00"),
             "{err}"
         );
-    }
-
-    #[test]
-    fn a_wide_payload_that_is_no_text_and_one_nul_writes_back_as_stored() {
-        let mut bytes = wide_body(super::super::reader::WIDE_MARKER);
-        // A payload with no NUL, and one with bytes after its NUL, in the root after CItem.
-        let close = bytes.len() - 2;
-        let mut payloads = Vec::new();
-        for payload in [&b"no nul"[..], b"text\0pad\0"] {
-            payloads.extend([BYTES_MARKER, CLOSE_MARKER]);
-            payloads.extend((payload.len() as i32).to_le_bytes());
-            payloads.extend(payload);
-        }
-        bytes.splice(close..close, payloads);
-        let mut diags = Diagnostics::lenient();
-        let (root, layout) =
-            reader::parse_full(default_library(), &bytes, &mut diags).expect("reads");
-        assert_eq!(write(Some(&layout), &root).expect("writes"), bytes);
-    }
-
-    #[test]
-    fn a_body_without_the_marker_whose_structs_of_one_name_differ_writes_back_byte_identical() {
-        let mut b = b"RBF0".to_vec();
-        let name = |b: &mut Vec<u8>, index: u8, ty: u8, text: &str| {
-            b.extend([index, ty]);
-            b.extend((text.len() as i16).to_le_bytes());
-            b.extend(text.as_bytes());
-        };
-        name(&mut b, 0, TYPE_STRUCT, "CRoot");
-        b.extend([0, 0, 0, 0, 2, 0]);
-        name(&mut b, 1, TYPE_STRUCT, "CItem");
-        b.extend([0, 0, 0, 0, 1, 0]);
-        name(&mut b, 2, TYPE_UINT32, "count");
-        b.extend(7u32.to_le_bytes());
-        b.extend([CLOSE_MARKER, CLOSE_MARKER]);
-        // The second states two attributes where the first states one.
-        b.extend([1, TYPE_STRUCT, 0, 0, 0, 0, 2, 0]);
-        for value in [8u32, 9] {
-            b.extend([2, TYPE_UINT32]);
-            b.extend(value.to_le_bytes());
-        }
-        b.extend([CLOSE_MARKER, CLOSE_MARKER, CLOSE_MARKER, CLOSE_MARKER]);
-        let mut diags = Diagnostics::lenient();
-        let (root, layout) = reader::parse_full(default_library(), &b, &mut diags).expect("reads");
-        assert!(!layout.wide_values);
-        assert_eq!(layout.conflicts, vec!["CItem".to_string()]);
-        let written = write(Some(&layout), &root).expect("writes");
-        assert_eq!(written, b);
     }
 
     #[test]

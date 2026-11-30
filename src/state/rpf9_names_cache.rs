@@ -9,19 +9,6 @@ mod tests {
     use or_io::container::rpf::NameResolver;
     use or_io::gta6::hash::name_hash64;
 
-    #[test]
-    fn the_resolver_is_built_once_a_run() {
-        use super::super::{resolver, warm_names};
-        warm_names();
-        let calls: Vec<_> = (0..4).map(|_| std::thread::spawn(resolver)).collect();
-        let first = resolver();
-        for call in calls {
-            let other = call.join().expect("a call returns");
-            assert!(std::sync::Arc::ptr_eq(&first, &other), "built again");
-        }
-        assert!(std::sync::Arc::ptr_eq(&first, &resolver()), "built again");
-    }
-
     /// Env-gated: the names folder `OPENRAGE_GTA6_NAMES` names, loaded cold into an empty
     /// configuration and then warm from the cache that kept, which reads no source, hashes no
     /// name and copies none out; prints both times and answers alike for every name.

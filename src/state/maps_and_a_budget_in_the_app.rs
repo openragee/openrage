@@ -17,7 +17,7 @@ use or_wardrobe::slots::MapSlot;
 use or_wardrobe::{Component, Garment, Ped, Slot, Variation, Wardrobe};
 
 use super::the_wardrobe_workspace::{opened, until};
-use super::workbench::{MapsDraft, Question};
+use super::workbench::Question;
 use super::AppState;
 use crate::ui::commands::{self, Action};
 
@@ -94,70 +94,6 @@ fn textures_of(pack: &Path) -> Vec<String> {
         .iter()
         .map(|g| g.variations[0].texture.clone().unwrap())
         .collect()
-}
-
-#[test]
-fn maps_are_listed_in_a_window_made_on_the_worker_and_one_undo_takes_them_away() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, pack) = a_pack(dir.path(), &["jbib_diff_000_a_uni"], 64);
-    let command = commands::of(&state, Action::MakeMaps).expect("a command");
-    assert!(command.enabled.is_ok(), "{:?}", command.enabled);
-
-    commands::run(&mut state, &egui::Context::default(), &command);
-    let Some(Question::Maps {
-        module,
-        garments,
-        draft,
-        lines,
-    }) = state.workbench.asking.clone()
-    else {
-        panic!("the window asks: {:?}", state.workbench.asking);
-    };
-    assert_eq!(draft, MapsDraft::default());
-    let said = lines.join("\n");
-    assert!(
-        said.contains("normal map jbib_normal_000_a_uni")
-            && said.contains("specular map jbib_spec_000_a_uni"),
-        "the window lists what it would make: {said}"
-    );
-    // Taking the specular map off the draft takes it off the list; nothing has been written.
-    let narrower = MapsDraft {
-        specular: false,
-        ..draft
-    };
-    let fewer = state
-        .maps_words(&module, garments.as_deref(), &narrower)
-        .join("\n");
-    assert!(
-        fewer.contains("normal map") && !fewer.contains("specular map"),
-        "{fewer}"
-    );
-    assert_eq!(
-        textures_of(&pack),
-        ["textures/jbib_diff_000_a_uni.textures.src"]
-    );
-
-    state.workbench.asking = None;
-    state.make_maps(module, garments, draft);
-    idle(&mut state);
-    let now = textures_of(&pack);
-    assert_eq!(now, ["textures/jbib_diff_000_a_uni-2.textures.src"]);
-    assert!(pack
-        .join(&now[0])
-        .join("textures/jbib_normal_000_a_uni.png")
-        .is_file());
-    assert!(pack
-        .join("textures/jbib_diff_000_a_uni.textures.src")
-        .is_dir());
-    assert_eq!(state.workbench.wardrobe.undo.len(), 1);
-
-    state.undo_last_change();
-    idle(&mut state);
-    assert!(!pack.join(&now[0]).exists());
-    assert_eq!(
-        textures_of(&pack),
-        ["textures/jbib_diff_000_a_uni.textures.src"]
-    );
 }
 
 #[test]

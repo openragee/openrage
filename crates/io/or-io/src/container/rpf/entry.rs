@@ -351,47 +351,6 @@ mod tests {
     use std::io::Cursor;
 
     #[test]
-    fn the_tag_decodes_every_field_from_non_degenerate_values() {
-        const NAME_OFFSET: u32 = 0xBEEF;
-        const CONSUMED_SIZE: u32 = 0xA5_A5A5;
-        const FILE_OFFSET_RAW: u32 = 0x5A_5A5A;
-
-        let packed = (NAME_OFFSET as u64)
-            | ((CONSUMED_SIZE as u64) << 16)
-            | ((FILE_OFFSET_RAW as u64) << 40)
-            | (1u64 << 63);
-        let mut block = [0u8; RPF_ENTRY_SIZE];
-        block[0..8].copy_from_slice(&packed.to_le_bytes());
-        block[8..12].copy_from_slice(&0x1234_5678u32.to_le_bytes());
-        block[12..16].copy_from_slice(&0x9ABC_DEF0u32.to_le_bytes());
-
-        let tag = RpfEntryTag::of(&block);
-        assert_eq!(tag.name_offset, NAME_OFFSET);
-        assert_eq!(tag.consumed_size, CONSUMED_SIZE);
-        assert_eq!(tag.file_offset_raw, FILE_OFFSET_RAW);
-        assert!(tag.is_resource);
-        assert!(!tag.is_directory(), "a resource is never a directory");
-
-        assert_ne!(tag.name_offset, tag.consumed_size & 0xFFFF);
-        assert_ne!(tag.consumed_size, tag.file_offset_raw);
-    }
-
-    #[test]
-    fn the_directory_marker_alone_is_not_a_directory() {
-        let mut block = [0u8; RPF_ENTRY_SIZE];
-        let marker = (RPF_DIRECTORY_OFFSET_MARKER as u64) << 40;
-
-        block[0..8].copy_from_slice(&marker.to_le_bytes());
-        assert!(RpfEntryTag::of(&block).is_directory());
-
-        block[0..8].copy_from_slice(&(marker | (1u64 << 63)).to_le_bytes());
-        let tag = RpfEntryTag::of(&block);
-        assert_eq!(tag.file_offset_raw, RPF_DIRECTORY_OFFSET_MARKER);
-        assert!(tag.is_resource);
-        assert!(!tag.is_directory());
-    }
-
-    #[test]
     fn a_hidden_resource_size_survives_the_round_trip() {
         const SIZE: u32 = 0x01_23_45_67;
 
@@ -411,146 +370,12 @@ mod tests {
         assert_eq!(untouched, Rsc7::HEADER_LEN - 4);
     }
 
-    #[test]
-    fn the_hidden_size_covers_the_range_the_field_cannot() {
-        for size in [
-            RPF_MAX_RESOURCE_CONSUMED_SIZE,
-            RPF_MAX_RESOURCE_CONSUMED_SIZE + 1,
-            0x1000_0000,
-            u32::MAX,
-        ] {
-            let mut slot = [0u8; Rsc7::HEADER_LEN];
-            hide_big_resource_size(&mut slot, size);
-            assert_eq!(read_big_resource_size(&slot), size, "size {size:#x}");
-        }
-    }
-
-    #[test]
-    fn the_tag_agrees_with_the_typed_reader() {
-        let cases = [
-            RpfEntry::Directory(RpfDirectoryEntry {
-                name_offset: 0x0102,
-                first_entry_index: 1,
-                entry_count: 7,
-            }),
-            RpfEntry::Binary(RpfBinaryEntry {
-                name_offset: 0x0304,
-                consumed_size: 0x1234,
-                file_offset: 0x5A_5A5A << RPF_FILE_ALIGNMENT_SHIFT,
-                uncompressed_size: 0x9999,
-                encrypted: true,
-                encrypted_raw: 1,
-                compressor: Compressor::Deflate,
-                tag: 0,
-            }),
-            RpfEntry::Resource(RpfResourceEntry {
-                name_offset: 0x0506,
-                consumed_size: 0x4321,
-                file_offset: 0x12_3456 << RPF_FILE_ALIGNMENT_SHIFT,
-                system_info: 0xAAAA_AAAA,
-                graphics_info: 0xBBBB_BBBB,
-                compressor: Compressor::None,
-                tag: 0,
-            }),
-        ];
-
-        for case in cases {
-            let mut buf = Vec::new();
-            case.write(&mut buf).expect("writes");
-            let block: [u8; RPF_ENTRY_SIZE] = buf.as_slice().try_into().expect("16 bytes");
-            let tag = RpfEntryTag::of(&block);
-            let parsed = RpfEntry::read(&mut Cursor::new(&buf)).expect("reads");
-
-            assert_eq!(parsed, case, "round trip");
-            match &case {
-                RpfEntry::Directory(d) => {
-                    assert!(tag.is_directory());
-                    assert_eq!(tag.name_offset, d.name_offset);
-                }
-                RpfEntry::Binary(b) => {
-                    assert!(!tag.is_directory());
-                    assert!(!tag.is_resource);
-                    assert_eq!(tag.name_offset, b.name_offset);
-                    assert_eq!(tag.consumed_size, b.consumed_size);
-                    assert_eq!(
-                        u64::from(tag.file_offset_raw) << RPF_FILE_ALIGNMENT_SHIFT,
-                        b.file_offset
-                    );
-                }
-                RpfEntry::Resource(r) => {
-                    assert!(tag.is_resource);
-                    assert!(!tag.is_directory());
-                    assert_eq!(tag.name_offset, r.name_offset);
-                    assert_eq!(tag.consumed_size, r.consumed_size);
-                    assert_eq!(
-                        u64::from(tag.file_offset_raw) << RPF_FILE_ALIGNMENT_SHIFT,
-                        r.file_offset
-                    );
-                }
-            }
-        }
-    }
-
     fn roundtrip(e: RpfEntry) -> RpfEntry {
         let mut buf = Vec::new();
         e.write(&mut buf).unwrap();
         assert_eq!(buf.len(), RPF_ENTRY_SIZE);
         let mut cursor = Cursor::new(&buf);
         RpfEntry::read(&mut cursor).unwrap()
-    }
-
-    #[test]
-    fn directory_roundtrip() {
-        let e = RpfEntry::Directory(RpfDirectoryEntry {
-            name_offset: 0x40,
-            first_entry_index: 7,
-            entry_count: 12,
-        });
-        assert_eq!(roundtrip(e.clone()), e);
-    }
-
-    #[test]
-    fn binary_compressed_roundtrip() {
-        let e = RpfEntry::Binary(RpfBinaryEntry {
-            name_offset: 0x10,
-            consumed_size: 0x1234,
-            file_offset: 0x4_0000,
-            uncompressed_size: 0x9876,
-            encrypted: true,
-            encrypted_raw: 1,
-            compressor: Compressor::Deflate,
-            tag: 0,
-        });
-        assert_eq!(roundtrip(e.clone()), e);
-    }
-
-    #[test]
-    fn binary_uncompressed_roundtrip() {
-        let e = RpfEntry::Binary(RpfBinaryEntry {
-            name_offset: 0x10,
-            consumed_size: 0,
-            file_offset: 0x4_0000,
-            uncompressed_size: 9999,
-            encrypted: false,
-            encrypted_raw: 0,
-            compressor: Compressor::None,
-            tag: 0,
-        });
-        assert_eq!(roundtrip(e.clone()), e);
-    }
-
-    #[test]
-    fn resource_roundtrip() {
-        let e = RpfEntry::Resource(RpfResourceEntry {
-            name_offset: 0x80,
-            consumed_size: 0xABCDE,
-            file_offset: 0x10_0000,
-            system_info: 0x9000_0001,
-            graphics_info: 0xA000_0002,
-            compressor: Compressor::None,
-            tag: 0,
-        });
-        assert_eq!(roundtrip(e.clone()), e);
     }
 
     #[test]

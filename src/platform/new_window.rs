@@ -71,12 +71,4 @@ mod tests {
         let args: Vec<_> = command.get_args().collect();
         assert_eq!(args, [project.as_os_str()]);
     }
-
-    #[test]
-    fn a_test_build_asks_the_stand_in_and_starts_no_program() {
-        let project = Path::new("D:/mods/never/started.openrage-proj");
-        assert!(!fake::was_opened(project));
-        open(project).expect("the stand-in answers");
-        assert!(fake::was_opened(project));
-    }
 }

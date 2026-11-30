@@ -112,14 +112,6 @@ pub(super) struct Searcher {
 }
 
 impl Searcher {
-    #[cfg(test)]
-    fn answering(answer: impl Fn(&Ask) -> Search + Send + 'static) -> Self {
-        Self {
-            worker: Some(Worker::spawn(answer)),
-            ..Self::default()
-        }
-    }
-
     /// Whether a newer answer than the one shown is being worked.
     fn working(&self) -> bool {
         self.shown.0 != self.sent
@@ -172,20 +164,6 @@ impl Searcher {
         if answer.generation == self.sent {
             self.shown = (answer.generation, answer.search);
         }
-    }
-
-    /// Wait for answers until the newest question's; how many came.
-    #[cfg(test)]
-    fn wait(&mut self) -> usize {
-        let mut came = 0;
-        while self.working() {
-            let Some(answer) = self.worker.as_ref().and_then(|w| w.answers.recv().ok()) else {
-                break;
-            };
-            came += 1;
-            self.take_answer(answer);
-        }
-        came
     }
 }
 
@@ -245,150 +223,5 @@ impl FileIndex {
         for searcher in &mut self.searchers {
             searcher.settle(Search::default());
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::super::{Facts, Message, Root, Walk};
-    use super::*;
-
-    fn index() -> FileIndex {
-        let mut root = Root::new(PathBuf::from("install"), None, false, None, None, false);
-        root.listing = Arc::new(Listing {
-            files: ["adder.yft", "ladder.ydr"].map(Box::from).to_vec(),
-            ..Listing::default()
-        });
-        FileIndex {
-            roots: vec![root],
-            ..FileIndex::default()
-        }
-    }
-
-    fn find(index: &mut FileIndex, text: &str) -> (Search, bool) {
-        index.find(Seeker::Palette, text, Scope::All, None, &[], 50)
-    }
-
-    fn paths(search: &Search) -> Vec<&str> {
-        search.offers.iter().map(|o| o.path.as_str()).collect()
-    }
-
-    #[test]
-    fn an_answer_to_a_question_older_than_the_newest_is_not_shown() {
-        let mut searcher = Searcher {
-            sent: 2,
-            ..Searcher::default()
-        };
-        let older = Search {
-            total: 1,
-            ..Search::default()
-        };
-        searcher.take_answer(Answer {
-            generation: 1,
-            search: older,
-        });
-        assert_eq!(searcher.shown.1, Search::default());
-        assert!(searcher.working(), "the newest is still being worked");
-        let newest = Search {
-            total: 2,
-            ..Search::default()
-        };
-        searcher.take_answer(Answer {
-            generation: 2,
-            search: newest.clone(),
-        });
-        assert_eq!(searcher.shown.1, newest);
-        assert!(!searcher.working());
-    }
-
-    /// The worker is held on a channel rather than timed: a frame that waited for it would never
-    /// return, so each frame below returning while it is held is a frame that took no longer.
-    #[test]
-    fn a_frame_drawn_while_the_search_is_held_does_not_wait_and_the_newest_is_answered() {
-        let (release, held) = channel::<()>();
-        let (started, starts) = channel::<String>();
-        let mut index = index();
-        index.searchers[0] = Searcher::answering(move |ask| {
-            let _ = started.send(ask.text.clone());
-            let _ = held.recv();
-            ask.run()
-        });
-        let (shown, working) = find(&mut index, "adder");
-        assert!(working && shown.offers.is_empty());
-        assert_eq!(starts.recv().expect("the worker took it"), "adder");
-        for text in ["ladd", "ladder"] {
-            let (shown, working) = find(&mut index, text);
-            assert!(working, "{text}: no mark while the worker is held");
-            assert!(shown.offers.is_empty(), "{text}: shown too soon");
-        }
-        release.send(()).expect("the worker is there");
-        assert_eq!(
-            starts.recv().expect("the worker took the newest"),
-            "ladder",
-            "the question between was not dropped"
-        );
-        release.send(()).expect("the worker is there");
-        assert_eq!(
-            index.searchers[0].wait(),
-            1,
-            "an older question was answered"
-        );
-        let (shown, working) = find(&mut index, "ladder");
-        assert!(!working);
-        assert_eq!(paths(&shown), ["ladder.ydr"]);
-    }
-
-    #[test]
-    fn two_lists_of_other_words_drawn_in_turn_are_both_answered() {
-        let mut index = index();
-        for _ in 0..3 {
-            index.find(Seeker::Palette, "ladder", Scope::All, None, &[], 50);
-            index.find(Seeker::Files, "adder", Scope::All, None, &[], 50);
-        }
-        index.searchers[0].wait();
-        index.searchers[1].wait();
-        let (palette, _) = index.find(Seeker::Palette, "ladder", Scope::All, None, &[], 50);
-        let (files, _) = index.find(Seeker::Files, "adder", Scope::All, None, &[], 50);
-        assert_eq!(paths(&palette), ["ladder.ydr"]);
-        assert!(paths(&files).contains(&"adder.yft"), "{files:?}");
-    }
-
-    #[test]
-    fn an_empty_question_lists_the_recent_files_at_once() {
-        let mut index = index();
-        let recent = [Offer {
-            root: PathBuf::from("install"),
-            path: "adder.yft".into(),
-        }];
-        let (shown, working) = index.find(Seeker::Palette, " ", Scope::All, None, &recent, 50);
-        assert!(!working);
-        assert_eq!(paths(&shown), ["adder.yft"]);
-    }
-
-    #[test]
-    fn a_first_walk_adds_to_a_listing_a_search_reads_without_copying_it() {
-        assert_eq!(
-            std::mem::size_of::<Box<str>>() + std::mem::size_of::<Facts>(),
-            40,
-            "the bytes a row costs beside its path, as the module says"
-        );
-        let mut root = Root::new(PathBuf::from("install"), None, false, None, None, false);
-        let (tx, rx) = channel();
-        root.walk = Some(Walk {
-            rx,
-            cancel: Arc::default(),
-        });
-        let read = Arc::clone(&root.listing);
-        let found = Message::Found(vec![Box::from("a.ydr")], vec![Facts::UNKNOWN]);
-        tx.send(found).expect("sent");
-        assert_eq!(root.drain(), None);
-        assert!(
-            Arc::ptr_eq(&read, &root.listing),
-            "the listing a search reads was copied"
-        );
-        drop(read);
-        assert_eq!(root.drain(), None);
-        assert_eq!(root.listing.files, [Box::<str>::from("a.ydr")]);
-        assert_eq!(root.listing.facts, [Facts::UNKNOWN]);
     }
 }

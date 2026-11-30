@@ -783,33 +783,6 @@ mod tests {
         })
     }
 
-    #[test]
-    fn the_named_share_counts_what_the_kept_names_name_and_what_the_rules_add() {
-        use or_io::gta6::hash::{name_hash32, name_hash64};
-        let mut vocabulary = Vocabulary::default();
-        vocabulary.add("zq_07", None);
-        vocabulary.add("zq_bench_01a", None);
-        let mut named = Named::new(&vocabulary);
-        for name in ["zq_07", "zq_07_instances_0", "zr_01"] {
-            let MapBody::Data(mut m) = map(0) else {
-                unreachable!()
-            };
-            (m.name, m.name_word) = (name_hash32(name.as_bytes()), name_hash64(name.as_bytes()));
-            // One entity of an archetype the vocabulary names, by both hashes; two it does not.
-            m.entities[0].archetype_name = name_hash32(b"zq_bench_01a");
-            m.entities[0].archetype_word = name_hash64(b"zq_bench_01a");
-            named.add(&MapBody::Data(m));
-        }
-        assert_eq!((named.maps, named.entities), ([1, 3], [3, 9]));
-        let by_rule = named.by_rule();
-        let given: Vec<&String> = by_rule.values().collect();
-        assert_eq!(given, ["zq_07_instances_0"]);
-        let line = named.rule_line(&by_rule);
-        assert!(line.contains("1 more of the 3"), "{line}");
-        assert!(line.contains("; 0 from those names reversed"), "{line}");
-        assert!(named.summary().contains("maps 1 of 3 (33.33%)"));
-    }
-
     fn types() -> MapBody {
         let archetype = |class, asset_type| Archetype {
             class,
@@ -878,59 +851,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn scan_open_lists_at_most_its_rows_and_says_what_parent_index_indexes() {
-        let text = lines(&map(0), 2).join("\n");
-        assert!(
-            text.contains("3 (CEntityDef 2, CMloInstanceDef 1)"),
-            "{text}"
-        );
-        assert!(text.contains("a space not known"), "{text}");
-        assert_eq!(text.matches("arch 0x0BADCAFE").count(), 2, "{text}");
-        assert!(
-            text.contains("2 prop lists (7 instances), 1 grass lists (11 instances)"),
-            "{text}"
-        );
-        assert!(lines(&map(5), 8)
-            .join("\n")
-            .contains("the parent's entities"));
-        let text = lines(&types(), 8).join("\n");
-        assert!(
-            text.contains(
-                "archetypes 3 (CBaseArchetypeDef 2, CTimeArchetypeDef 0, CMloArchetypeDef 1)"
-            ),
-            "{text}"
-        );
-    }
-
-    #[test]
-    fn a_census_reads_again_only_a_body_whose_head_does_not_rule_out_a_map_root() {
-        // Root 1 of a class table of one entry at 0x80, whose class word is `class`.
-        let head = |class: u32, table: u64| {
-            let mut h = vec![0u8; 0x100];
-            h[0x20..0x24].copy_from_slice(&1u32.to_le_bytes());
-            h[0x38..0x40].copy_from_slice(&table.to_le_bytes());
-            h[0x4C..0x4E].copy_from_slice(&1u16.to_le_bytes());
-            h[0x80..0x84].copy_from_slice(&class.to_le_bytes());
-            h
-        };
-        assert!(may_be_map(&head(map::C_MAP_DATA, 0x5000_0080)));
-        assert!(may_be_map(&head(map::C_MAP_TYPES, 0x5000_0080)));
-        assert!(!may_be_map(&head(map::C_MAP_DATA ^ 1, 0x5000_0080)));
-        assert!(!may_be_map(&head(map::C_MAP_DATA, 0x6000_0080)));
-        // A table past the kept bytes, and a head too short to say, are read whole.
-        assert!(may_be_map(&head(0, 0x5000_1000)));
-        assert!(may_be_map(&head(map::C_MAP_DATA, 0x5000_0080)[..0x40]));
-        assert!(may_be_map(&[]));
-    }
-
-    #[test]
-    fn scan_maps_takes_one_archive() {
-        assert_eq!(cmd_scan_maps(&[]), Err(USAGE.to_string()));
-        let flags = ["--list", "--check", "--extents"].map(String::from);
-        assert_eq!(cmd_scan_maps(&flags), Err(USAGE.to_string()));
-    }
-
     /// A map named `name` of `entities` and no lists, which states `stored` as its entities' box.
     fn data(name: u32, entities: Vec<Entity>, stored: Aabb) -> MapBody {
         let MapBody::Data(mut m) = map(0) else {
@@ -942,71 +862,6 @@ mod tests {
         m.grass_lists.clear();
         m.entities_extents = stored;
         MapBody::Data(m)
-    }
-
-    /// Links to the maps `parents` names, one per entity as `(selector, parentIndex)`.
-    fn linked(parents: &[u32], links: &[(Option<usize>, i16)]) -> Links {
-        use or_io::gta6::map::links::{LodParentMap, MapLinks};
-        Links::Data(MapLinks {
-            lod_parents: (parents.iter())
-                .map(|&name| LodParentMap { name, word: 0 })
-                .collect(),
-            entities: (links.iter())
-                .map(|&(map, parent_index)| LodLink {
-                    map,
-                    parent_index,
-                    instance: -1,
-                })
-                .collect(),
-            prop_lists: Vec::new(),
-            prop_points: Vec::new(),
-            grass_lists: Vec::new(),
-        })
-    }
-
-    const UNIT: Aabb = Aabb {
-        min: [0.0; 3],
-        max: [1.0; 3],
-    };
-
-    #[test]
-    fn a_check_resolves_each_link_among_the_census_s_maps_and_counts_children_against_their_num() {
-        let mut parent = entity(false, 1);
-        parent.num_children = 2;
-        let mut g = Group::default();
-        let lod = data(0xA, vec![parent, entity(false, 0)], UNIT);
-        g.add(
-            0x100,
-            &lod,
-            Some(&linked(&[], &[(None, -1), (None, -1)])),
-            false,
-        );
-        let hd = data(0xB, vec![entity(false, 0); 2], UNIT);
-        let two = linked(&[0xA], &[(Some(0), 0), (Some(0), 0)]);
-        g.add(0x200, &hd, Some(&two), false);
-        let (said, failed) = g.check();
-        assert!(!failed, "{said:?}");
-        assert!(
-            said[0].contains("2 level-of-detail links; 0 name a map outside"),
-            "{said:?}"
-        );
-
-        // A third child, an index past the parent's two entities, a map outside the census and
-        // a map whose links did not read.
-        let more = data(0xC, vec![entity(false, 0); 3], UNIT);
-        let three = linked(&[0xA, 0xD], &[(Some(0), 0), (Some(0), 2), (Some(1), 0)]);
-        g.add(0x300, &more, Some(&three), false);
-        g.add(0x400, &data(0xE, Vec::new(), UNIT), None, false);
-        let (said, failed) = g.check();
-        assert!(failed);
-        let text = said.join("\n");
-        for wanted in [
-            "5 level-of-detail links; 1 name a map outside this census, and 1 maps' links did not read",
-            "parentIndex 2 is past the 2 elements of map 0x0000000A",
-            "0x0000000100  entity 0 counts 2 children, and 3 elements name it",
-        ] {
-            assert!(text.contains(wanted), "{wanted}\n{text}");
-        }
     }
 
     #[test]

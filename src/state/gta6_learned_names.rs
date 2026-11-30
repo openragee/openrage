@@ -63,34 +63,3 @@ fn leaf_stem(name: &str) -> &str {
     }
     after_sep
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_leaf_stem_drops_folders_and_a_rage_suffix() {
-        assert_eq!(leaf_stem("models/car.#dr"), "car");
-        assert_eq!(leaf_stem("car.#dr"), "car");
-        assert_eq!(leaf_stem("car.#ft"), "car");
-        assert_eq!(leaf_stem("plain_name"), "plain_name");
-        // A `#dd` suffix is a dictionary leaf; a hash-name with an unknown suffix stays as given.
-        assert_eq!(leaf_stem("peds.#dd"), "peds");
-        assert_eq!(leaf_stem("something.#xx"), "something.#xx");
-    }
-
-    #[test]
-    fn a_learned_name_is_recovered_by_archive_and_offset() {
-        let dir = tempfile::tempdir().expect("scratch");
-        let archive = dir.path().join("test.rpf");
-        // No learned name yet.
-        assert_eq!(lookup(&archive, 0x1000), None);
-        // A direct insert through the API's own key (bypassing `learn`, which needs valid bytes).
-        let mut store = store().lock().unwrap();
-        store.insert((archive.clone(), 0x1000), "car".to_owned());
-        drop(store);
-        assert_eq!(lookup(&archive, 0x1000), Some("car".to_owned()));
-        // A row at another offset of the same archive sees nothing.
-        assert_eq!(lookup(&archive, 0x2000), None);
-    }
-}

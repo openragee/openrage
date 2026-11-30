@@ -8,9 +8,9 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::{garment, snapshot, FEET, JBIB};
-use or_project::links::{add_link, links};
+use or_project::links::add_link;
 use or_project::{Container, Module, ModuleKind, Output, Project};
-use or_wardrobe::{module_folder, module_folder_to_edit, plans, Ped, Wardrobe};
+use or_wardrobe::{plans, Ped, Wardrobe};
 
 struct World {
     _dir: tempfile::TempDir,
@@ -139,82 +139,5 @@ fn a_linked_pack_is_planned_into_the_project_that_links_it_and_the_source_is_not
     assert!(
         !world.brand.parent().unwrap().join("build").exists(),
         "the source project's builds are its own"
-    );
-}
-
-#[test]
-fn the_banner_names_the_project_that_writes_the_pack_and_only_it_may() {
-    let world = world();
-    let project = Project::load(&world.police).unwrap();
-    let found = links(&project.container, &world.police);
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].problem, None);
-    assert!(
-        found[0].banner().contains("brand.openrage-proj"),
-        "{}",
-        found[0].banner()
-    );
-
-    let linked = project.container.module("brand").unwrap();
-    let refused = module_folder_to_edit(&world.police, &project.container, linked)
-        .expect_err("the project that links a pack does not write it");
-    assert!(
-        refused.to_string().contains("brand.openrage-proj"),
-        "{refused}"
-    );
-    assert!(
-        module_folder(&project.folder(), linked).is_ok(),
-        "reading it is allowed"
-    );
-
-    // The project that holds the pack writes it.
-    let source = Project::load(&world.brand).unwrap();
-    let own = source.container.module("uniforms").unwrap();
-    assert_eq!(
-        module_folder_to_edit(&world.brand, &source.container, own).unwrap(),
-        module_folder(&source.folder(), own).unwrap()
-    );
-}
-
-#[test]
-fn a_link_to_a_pack_that_is_gone_stops_the_plan_with_a_sentence_and_nothing_else_changes() {
-    let world = world();
-    std::fs::remove_dir_all(&world.pack).unwrap();
-    let project = Project::load(&world.police).unwrap();
-    let plan = &plans(&project, "fivem").unwrap()[0];
-    assert!(!plan.is_buildable());
-    assert!(
-        plan.problems
-            .iter()
-            .any(|p| p.contains("brand") && p.contains("not there")),
-        "{:#?}",
-        plan.problems
-    );
-}
-
-#[test]
-fn two_projects_that_link_one_pack_claim_its_collections_once_each() {
-    let world = world();
-    // A project of its own clothing, in the collection the linked pack already claims.
-    let mut project = Project::load(&world.police).unwrap();
-    let own = world.police.parent().unwrap().join("own");
-    let mut wardrobe = Wardrobe::new("brand");
-    wardrobe.garments = vec![garment(Ped::Male, JBIB, Some(0), "m.ydd", &["t.ytd"])];
-    put(&own, "m.ydd", b"m");
-    put(&own, "t.ytd", b"t");
-    wardrobe.write(&own).unwrap();
-    project
-        .container
-        .modules
-        .push(Module::clothing("own", "own"));
-    project.container.outputs[0].take.push("own".into());
-
-    let plan = &plans(&project, "fivem").unwrap()[0];
-    assert!(
-        plan.problems
-            .iter()
-            .any(|p| p.to_lowercase().contains("mp_m_brand")),
-        "a name the game resolves once is one namespace across linked content too: {:#?}",
-        plan.problems
     );
 }

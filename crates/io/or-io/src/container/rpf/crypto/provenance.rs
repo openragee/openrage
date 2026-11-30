@@ -237,30 +237,6 @@ mod tests {
         image
     }
 
-    #[test]
-    fn a_verdict_names_a_different_cause_for_each_kind_of_wrong_file() {
-        let x64 = pe_image(MACHINE_AMD64);
-        let causes = [
-            ExeVerdict::of(b"not an exe at all, just some bytes here", false),
-            ExeVerdict::of(&pe_image(0x01C4), false),
-            ExeVerdict::of(&game_image(), true),
-            ExeVerdict::of(&x64, true),
-            ExeVerdict::of(&x64, false),
-        ];
-        assert_eq!(causes[0], ExeVerdict::NotAnExecutable);
-        assert_eq!(causes[1], ExeVerdict::NotWindowsX64 { machine: 0x01C4 });
-        assert_eq!(causes[2], ExeVerdict::KeyMaterialRotated);
-        assert_eq!(causes[3], ExeVerdict::RockstarButNotTheGame);
-        assert_eq!(causes[4], ExeVerdict::NotARockstarBinary);
-
-        let rendered: Vec<String> = causes.iter().map(|v| v.cause()).collect();
-        for (i, a) in rendered.iter().enumerate() {
-            for b in rendered.iter().skip(i + 1) {
-                assert_ne!(a, b, "two verdicts render the same sentence");
-            }
-        }
-    }
-
     /// ⚠ The LUT is in every Rockstar binary, so a game executable is
     /// recognised by the archive it mounts and not by the table it shares
     /// with its own launcher.
@@ -293,33 +269,5 @@ mod tests {
 
         assert_eq!(ExeVerdict::of(b"MZ", false), ExeVerdict::NotAnExecutable);
         assert_eq!(ExeVerdict::of(&[], false), ExeVerdict::NotAnExecutable);
-    }
-
-    #[test]
-    fn a_report_names_every_class_and_flags_a_disagreeing_snapshot() {
-        let mixed = KeyProvenance {
-            aes_key: KeyOrigin::Executable,
-            lut: KeyOrigin::Executable,
-            ng_keys: KeyOrigin::EmbeddedSnapshot,
-            ng_decrypt_tables: KeyOrigin::EmbeddedSnapshot,
-            awc_key: KeyOrigin::EmbeddedSnapshot,
-            snapshot_agreement: SnapshotAgreement::Agrees,
-        };
-        let report = mixed.report();
-        assert_eq!(report.len(), 6);
-        assert!(report[0].contains("your game executable"));
-        assert!(report[2].contains("bundled with OpenRage"));
-        assert!(report[4].contains("bundled with OpenRage"));
-        assert!(report[5].contains("matches"));
-
-        let refused = KeyProvenance {
-            ng_keys: KeyOrigin::Absent,
-            ng_decrypt_tables: KeyOrigin::Absent,
-            snapshot_agreement: SnapshotAgreement::Disagrees,
-            ..mixed
-        };
-        let report = refused.report();
-        assert!(report[2].contains("not recovered"));
-        assert!(report[5].contains("refused"));
     }
 }

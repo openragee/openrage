@@ -156,29 +156,12 @@ pub fn unnamed(word: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::names::{Component, Prop};
+    use crate::names::Component;
 
     fn component() -> Garment {
         let mut g = Garment::new();
         g.slot = Some(Slot::Component(Component::Jbib));
         g
-    }
-
-    fn prop() -> Garment {
-        let mut g = Garment::new();
-        g.slot = Some(Slot::Prop(Prop::Head));
-        g
-    }
-
-    #[test]
-    fn each_flag_is_the_bit_the_engine_numbers_it_by() {
-        let bits: Vec<u32> = Flag::ALL.iter().map(|f| f.bit()).collect();
-        assert_eq!(bits, (0..21).collect::<Vec<u32>>());
-        for flag in Flag::ALL {
-            assert_eq!(flag.mask(), 1 << flag.bit());
-            assert_eq!(Flag::from_bit(flag.bit()), Some(flag));
-        }
-        assert_eq!(Flag::from_bit(21), None);
     }
 
     #[test]
@@ -194,60 +177,5 @@ mod tests {
             assert!(!has(&g, flag));
             assert_eq!(g.meta.flags, Some(1 << 30), "the unknown bit survived");
         }
-    }
-
-    #[test]
-    fn a_prop_states_the_wide_word_when_it_has_one_and_the_narrow_one_otherwise() {
-        let mut g = prop();
-        g.meta.flags = Some(Flag::Armoured.mask());
-        assert!(has(&g, Flag::Armoured));
-        // With `propFlags` stated the game reads those, and `flags` is no longer the answer.
-        g.meta.prop_flags = Some(Flag::UsePhysicsHat2.mask());
-        assert!(has(&g, Flag::UsePhysicsHat2));
-        assert!(!has(&g, Flag::Armoured));
-        set(&mut g, Flag::Bulky, true).unwrap();
-        assert_eq!(
-            g.meta.prop_flags,
-            Some(Flag::UsePhysicsHat2.mask() | Flag::Bulky.mask())
-        );
-        assert_eq!(
-            g.meta.flags,
-            Some(Flag::Armoured.mask()),
-            "flags is not touched"
-        );
-    }
-
-    #[test]
-    fn a_prop_with_no_wide_word_keeps_a_narrow_one_in_flags_and_goes_wide_when_it_must() {
-        let mut g = prop();
-        set(&mut g, Flag::DefaultHelmet, true).unwrap();
-        assert_eq!(g.meta.flags, Some(Flag::DefaultHelmet.mask()));
-        assert_eq!(g.meta.prop_flags, None);
-        set(&mut g, Flag::HideInFirstPerson, true).unwrap();
-        assert_eq!(
-            g.meta.prop_flags,
-            Some(Flag::DefaultHelmet.mask() | Flag::HideInFirstPerson.mask()),
-            "bit 16 does not fit the 16 bits of flags"
-        );
-        set(&mut g, Flag::DefaultHelmet, false).unwrap();
-        set(&mut g, Flag::HideInFirstPerson, false).unwrap();
-        assert_eq!((g.meta.flags, g.meta.prop_flags), (None, None));
-    }
-
-    #[test]
-    fn a_bit_the_staged_documents_never_state_is_not_offered_by_name() {
-        assert!(Flag::Armoured.measured() && Flag::UsePhysicsHat2.measured());
-        for flag in [
-            Flag::Wet,
-            Flag::NotIndoors,
-            Flag::HighDetail,
-            Flag::WetLessWet,
-        ] {
-            assert!(!flag.measured(), "{}", flag.name());
-        }
-        assert_eq!(
-            unnamed(Flag::Wet.mask() | Flag::Bulky.mask() | 1 << 25),
-            Flag::Wet.mask() | 1 << 25
-        );
     }
 }

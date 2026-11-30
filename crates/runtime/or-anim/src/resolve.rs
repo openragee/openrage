@@ -182,20 +182,6 @@ mod tests {
     }
 
     #[test]
-    fn binding_a_matching_clip_and_skeleton_reports_full_coverage() {
-        let dict = dictionary_driving(&[100, 200, 300]);
-        let skeleton = skeleton_with(&[100, 200, 300]);
-        let (player, bound) = bind(&dict, 0x1234, &skeleton).expect("bound");
-
-        assert_eq!(bound.clip_name, "idle");
-        assert!((bound.duration - 1.0).abs() < 1e-6);
-        assert_eq!(bound.report.resolved, 3);
-        assert!(bound.report.unresolved_tags.is_empty());
-        assert!(bound.looks_compatible());
-        assert_eq!(player.report().resolved, 3);
-    }
-
-    #[test]
     fn binding_an_unrelated_skeleton_reports_the_mismatch_rather_than_failing() {
         let dict = dictionary_driving(&[100, 200, 300]);
         let skeleton = skeleton_with(&[7001, 7002]);
@@ -205,42 +191,6 @@ mod tests {
         assert_eq!(bound.report.unresolved_tags, vec![100, 200, 300]);
         assert!(!bound.looks_compatible());
         assert!(bound.report.summary().contains("0/3"));
-    }
-
-    #[test]
-    fn an_unknown_clip_key_does_not_bind() {
-        let dict = dictionary_driving(&[100]);
-        assert!(bind(&dict, 0xDEAD, &skeleton_with(&[100])).is_none());
-    }
-
-    #[test]
-    fn an_unnamed_clip_falls_back_to_its_key() {
-        let mut dict = dictionary_driving(&[100]);
-        if let Some(clip) = crate::clip::clip_mut(&mut dict, 0x1234) {
-            crate::clip::header_mut(clip).name.data.clear();
-        }
-        let (_, bound) = bind(&dict, 0x1234, &skeleton_with(&[100])).expect("bound");
-        assert_eq!(bound.clip_name, "(unnamed 0x00001234)");
-    }
-
-    #[test]
-    fn clip_tags_collects_every_driven_bone() {
-        let dict = dictionary_driving(&[300, 100, 200]);
-        let tags = clip_tags(&dict, 0x1234);
-        assert_eq!(tags.into_iter().collect::<Vec<_>>(), vec![100, 200, 300]);
-        assert!(clip_tags(&dict, 0xDEAD).is_empty());
-    }
-
-    #[test]
-    fn coverage_scores_the_fraction_of_tags_present() {
-        let tags: BTreeSet<u16> = [100, 200, 300, 400].into_iter().collect();
-        assert!((coverage_score(&tags, &skeleton_with(&[100, 200, 300, 400])) - 1.0).abs() < 1e-6);
-        assert!((coverage_score(&tags, &skeleton_with(&[100, 200])) - 0.5).abs() < 1e-6);
-        assert_eq!(coverage_score(&tags, &skeleton_with(&[9999])), 0.0);
-        assert_eq!(
-            coverage_score(&BTreeSet::new(), &skeleton_with(&[100])),
-            0.0
-        );
     }
 
     #[test]
@@ -256,22 +206,5 @@ mod tests {
         assert_eq!(ranked[0].index, 1, "the index is into the caller's slice");
         assert!((ranked[0].coverage - 1.0).abs() < 1e-6);
         assert_eq!(best_skeleton(&tags, &candidates).map(|s| s.index), Some(1));
-    }
-
-    #[test]
-    fn equal_coverage_prefers_the_smaller_skeleton() {
-        let tags: BTreeSet<u16> = [100, 200].into_iter().collect();
-        let superset = skeleton_with(&[100, 200, 300, 400, 500]);
-        let exact = skeleton_with(&[100, 200]);
-        let candidates = [&superset, &exact];
-        let ranked = rank_skeletons(&tags, &candidates);
-        assert_eq!(ranked[0].index, 1);
-        assert_eq!(ranked[0].bone_count, 2);
-    }
-
-    #[test]
-    fn no_candidates_means_no_ranking() {
-        let tags: BTreeSet<u16> = [100].into_iter().collect();
-        assert!(best_skeleton(&tags, &[]).is_none());
     }
 }

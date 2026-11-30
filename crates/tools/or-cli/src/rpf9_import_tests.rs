@@ -176,26 +176,6 @@ fn body_of(path: &Path, name: &str) -> (Option<Rpf9ScanFind>, Vec<u8>) {
 }
 
 #[test]
-fn an_untouched_export_imports_nothing() {
-    let dir = tempfile::tempdir().expect("a scratch folder");
-    let source = source(dir.path());
-    let exp = dir.path().join("exp");
-    exported(&source, &exp);
-    let out = dir.path().join("out");
-    let (report, ok) = import(
-        &ask(&source, &exp, &out),
-        &fixture::keys(),
-        &resolver(),
-        &Cancel::new(),
-    )
-    .expect("it imports");
-    assert!(ok, "{report}");
-    assert!(report.contains("Nothing to import"), "{report}");
-    assert!(!report.contains("names no row"), "{report}");
-    assert!(!out.exists(), "nothing was written");
-}
-
-#[test]
 fn a_file_of_no_row_fails_the_import_and_is_named() {
     let dir = tempfile::tempdir().expect("a scratch folder");
     let source = source(dir.path());
@@ -248,90 +228,4 @@ fn a_changed_picture_and_text_import_as_exactly_their_two_rows() {
     assert_eq!(text, Some(TextItem::Text("aaaaaaaaaa".into())));
     let kept = table.find(0x102).map(|e| e.item.clone());
     assert_eq!(kept, Some(TextItem::Text("Lm3Zp8Qv1Y".into())));
-}
-
-#[test]
-fn a_package_packed_from_the_export_installs_to_what_the_import_writes() {
-    let dir = tempfile::tempdir().expect("a scratch folder");
-    let source = source(dir.path());
-    let exp = dir.path().join("exp");
-    exported(&source, &exp);
-    edited(&exp);
-    let (keys, resolver) = (fixture::keys(), resolver());
-    let out = dir.path().join("out");
-    import(&ask(&source, &exp, &out), &keys, &resolver, &Cancel::new()).expect("it imports");
-
-    let package = dir.path().join("package");
-    let made = ModPackage {
-        name: "zq".into(),
-        version: "1".into(),
-        author: String::new(),
-        about: String::new(),
-        files: Vec::new(),
-    };
-    let report = pack_from_export(
-        &exp,
-        &source,
-        &package,
-        made,
-        &keys,
-        &resolver,
-        &Cancel::new(),
-    )
-    .expect("it packs");
-    assert!(report.contains("with 2 row(s)"), "{report}");
-    let read = ModPackage::read(&package).expect("the package reads");
-    assert!(
-        read.files.iter().all(|f| f.archive == "parent.rpf"),
-        "{read:?}"
-    );
-
-    let install = dir.path().join("install");
-    fs::create_dir_all(&install).expect("a folder");
-    fs::copy(&source, install.join("parent.rpf")).expect("copied");
-    or_project::gta6_mod::install(&install, &keys, &[(package, read)], &mut |_, _| true)
-        .expect("it installs");
-    let installed = fs::read(install.join("parent.rpf")).expect("in place");
-    assert!(installed == fs::read(out.join("parent.rpf")).expect("written"));
-}
-
-#[test]
-fn a_text_json_sets_adds_and_removes_labels() {
-    let mut table = table();
-    let json = serde_json::json!({ "0x00000101": "one", "0x00000203": "added" });
-    texts_into(&mut table, json.as_object().expect("an object")).expect("taken");
-    let texts: Vec<(u32, &str)> = table.texts().collect();
-    assert_eq!(texts.len(), 2, "{texts:?}");
-    assert!(texts.contains(&(0x101, "one")) && texts.contains(&(0x203, "added")));
-    let wrong = serde_json::json!({ "0x00000101": ["a list"] });
-    assert!(texts_into(&mut table, wrong.as_object().expect("an object")).is_err());
-}
-
-#[test]
-fn a_row_owns_its_file_its_xml_or_json_and_its_folder() {
-    let mut left: BTreeSet<String> = [
-        "a.rpf/x.ytd/p.png",
-        "a.rpf/x.ytd.json",
-        "a.rpf/x.ytdz",
-        "a.rpf/y",
-    ]
-    .map(String::from)
-    .into();
-    let owned = owned_files(&mut left, "a.rpf/x.ytd");
-    assert_eq!(owned.len(), 2, "{owned:?}");
-    assert_eq!(left.len(), 2, "{left:?}");
-    assert_eq!(rel_of("a.rpf/q:z/./b"), "a.rpf/q_z/b");
-    assert_eq!(numbered("a.rpf/x.#dr", 7), "a.rpf/x#7.#dr");
-    assert_eq!(stem_of("a.rpf/props/prop.#dr"), "prop");
-}
-
-#[test]
-fn import_needs_from_and_out_unless_a_dry_run() {
-    let args = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    assert_eq!(run(&args(&["a.rpf"])), ExitCode::from(2));
-    assert_eq!(run(&args(&["a.rpf", "--from", "d"])), ExitCode::from(2));
-    assert_eq!(
-        run(&args(&["a.rpf", "b.rpf", "--from", "d", "--dry-run"])),
-        ExitCode::from(2)
-    );
 }

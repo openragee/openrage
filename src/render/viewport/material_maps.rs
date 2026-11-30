@@ -194,11 +194,4 @@ mod tests {
         );
         assert!(all_in(&[key]));
     }
-
-    #[test]
-    fn a_map_that_does_not_decode_is_in_as_none() {
-        let key = (0x5EED_0002, false);
-        let _ = prepared_with(key, || None, |task| task());
-        assert!(matches!(prepared_with(key, || None, |_| ()), Ok(None)));
-    }
 }

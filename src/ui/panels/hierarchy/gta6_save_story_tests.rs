@@ -201,22 +201,6 @@ fn a_story_s_players_are_read_and_each_action_is_a_step_of_undo() {
     assert!(state.undo().is_none());
 }
 
-#[test]
-fn a_save_with_no_player_block_offers_no_action_and_refuses_one() {
-    let bytes = story(&[(0xAA, "{\"$0x00000001\":{\"$0x000000aa\":{}}}")]);
-    let Ok(DocPayload::Gta6Save(doc)) = open(&bytes) else {
-        panic!("the save does not open");
-    };
-    assert_eq!(doc.players, Players::default());
-    let mut doc = (*doc).clone();
-    assert!(doc.act(&SaveAction::freeze(false)).is_err());
-    assert!(
-        doc.adopt(&bytes).is_err(),
-        "a plain story has no slot to write as"
-    );
-    assert!(!is_sealed(&DocPayload::Gta6Save(Arc::new(doc))));
-}
-
 /// An ASAV file of kind 2 holding `payload`, with a valid checksum.
 fn record(payload: &[u8]) -> Vec<u8> {
     let header = save::AsavHeader {

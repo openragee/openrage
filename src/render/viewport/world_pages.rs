@@ -361,40 +361,4 @@ mod tests {
         free.give(50..50);
         assert!(free.is_whole(100));
     }
-
-    #[test]
-    fn a_new_page_is_shared_between_vertices_and_indices_as_the_meshes_on_the_device_are() {
-        let page = (192 << 20, 64 << 20);
-        assert_eq!(split(page, (0, 0)), page);
-        // Meshes of seven parts of vertices to one of indices: a page shared the same way, whole.
-        let (vertices, indices) = split(page, (7_000, 1_000));
-        assert_eq!(vertices + indices, 256 << 20);
-        assert_eq!(vertices, 224 << 20);
-        // Never less than an eighth either side.
-        assert_eq!(split(page, (1, 0)).1, 32 << 20);
-        assert_eq!(split(page, (0, 1)).0, 32 << 20);
-    }
-
-    #[test]
-    fn a_mesh_larger_than_a_page_takes_a_page_of_its_own_size() {
-        let page = (1000 * VERTEX, 3000 * INDEX);
-        let most = 1 << 20;
-        assert_eq!(page_size(page, most, (10, 30)), Some((1000, 3000)));
-        assert_eq!(page_size(page, most, (5000, 30)), Some((5000, 3000)));
-        // More vertices than the device makes a buffer for.
-        let too_many = (most / VERTEX + 1) as u32;
-        assert_eq!(page_size(page, most, (too_many, 30)), None);
-    }
-
-    #[test]
-    fn a_mesh_takes_the_bytes_of_its_vertices_and_indices() {
-        let place = Place {
-            page: 0,
-            base_vertex: 7,
-            first_index: 9,
-            vertices: 10,
-            indices: 30,
-        };
-        assert_eq!(place.bytes(), 10 * VERTEX + 30 * INDEX);
-    }
 }

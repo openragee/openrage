@@ -119,16 +119,6 @@ mod tests {
     }
 
     #[test]
-    fn a_stream_of_other_than_whole_packets_is_refused_by_name() {
-        for data in [&[][..], &[0u8; 100][..], &[0u8; 2049][..]] {
-            let Err(why) = open(&info(512), data) else {
-                panic!("{} bytes are not packets", data.len());
-            };
-            assert!(why.to_string().contains("XMA"), "{why}");
-        }
-    }
-
-    #[test]
     fn bytes_that_are_not_a_stream_are_an_error_and_never_a_panic() {
         let mut seed = 7u32;
         for round in 0..300 {

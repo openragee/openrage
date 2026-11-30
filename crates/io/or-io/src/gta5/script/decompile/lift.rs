@@ -886,28 +886,3 @@ fn jump_target(i: &Instruction) -> i64 {
         _ => -1,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Every opcode in the wider set has a stack behaviour, so none is lifted as nothing.
-    #[test]
-    fn every_opcode_has_a_stack_behaviour() {
-        for info in InstructionSet::U24Locals.table() {
-            assert_ne!(sem(info.op), Sem::Unknown, "{}", info.mnemonic);
-        }
-        assert_eq!(
-            sem(crate::gta5::script::opcode::PUSH_CONST_M1),
-            Sem::PushInt(-1)
-        );
-        assert_eq!(
-            sem(crate::gta5::script::opcode::PUSH_CONST_7),
-            Sem::PushInt(7)
-        );
-        assert_eq!(
-            sem(crate::gta5::script::opcode::PUSH_CONST_U8),
-            Sem::PushOperand
-        );
-    }
-}

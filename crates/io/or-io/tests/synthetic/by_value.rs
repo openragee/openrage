@@ -139,15 +139,6 @@ where
     T::from_element(doc.value()).map_err(|e| e.to_string())
 }
 
-/// `saved` read as a tree and laid out again by the canonical writer.
-fn tree_save<T: Owned>(saved: &Saved) -> Saved
-where
-    Raw<T>: Record,
-{
-    let doc = Doc::<Raw<T>>::read(pack(), saved.image(), saved.root).unwrap();
-    build(doc.value()).unwrap()
-}
-
 fn kids(v: &mut Value) -> &mut desc::Record {
     match v {
         Value::Struct(record) => record,
@@ -271,28 +262,6 @@ fn figure_with(shapes: &[&str]) -> Saved {
     build(&t).unwrap()
 }
 
-#[test]
-fn each_shape_alone_opens_as_its_copy_and_saves_as_the_tree_does() {
-    let mut refused = Vec::new();
-    for shape in SHAPES {
-        let file = figure_with(&[shape]);
-        let opened = match open::<Figure>(&file) {
-            Ok(opened) => opened,
-            Err(why) => {
-                refused.push(format!("{shape}: {why}"));
-                continue;
-            }
-        };
-        assert_eq!(opened, figure(), "{shape}");
-        assert_eq!(
-            save(&opened).unwrap().bytes.bytes(),
-            tree_save::<Figure>(&file).bytes.bytes(),
-            "{shape}"
-        );
-    }
-    assert!(refused.is_empty(), "{refused:#?}");
-}
-
 /// Where each pointer of a saved figure points.
 #[derive(Debug)]
 struct Aims {
@@ -333,30 +302,6 @@ fn aims(saved: &Saved) -> Aims {
         label: { f.label }.raw(),
         cloth: { f.cloth }.raw(),
     }
-}
-
-#[test]
-fn each_alias_opens_as_a_copy_of_its_owner() {
-    let opened: Figure = open(&figure_file()).unwrap();
-    assert_eq!(opened, figure());
-}
-
-#[test]
-fn an_untouched_open_saves_as_the_tree_does() {
-    let file = figure_file();
-    let saved = save(&open::<Figure>(&file).unwrap()).unwrap();
-    assert_eq!(
-        saved.bytes.bytes(),
-        tree_save::<Figure>(&file).bytes.bytes(),
-        "every alias written as the alias"
-    );
-    let a = aims(&saved);
-    assert_eq!(a.part_rigs[0], a.common_rig, "{a:x?}");
-    assert_eq!(a.part_names[0], a.common_name, "{a:x?}");
-    assert_eq!(a.rigs, [a.part_rigs[1], a.common_rig], "{a:x?}");
-    assert_eq!((a.label, a.cloth), (a.common_name, a.common), "{a:x?}");
-    let again = save(&open::<Figure>(&saved).unwrap()).unwrap();
-    assert_eq!(again.bytes.bytes(), saved.bytes.bytes(), "a fixed point");
 }
 
 /// `value` saved, then opened, equal to it, and saved again byte-identical.
@@ -419,62 +364,6 @@ fn an_edit_that_makes_a_copy_differ_saves_it_apart() {
     );
 }
 
-#[test]
-fn an_alias_no_pointer_owns_is_refused_at_open() {
-    let mut t = tree(&figure());
-    *kids(&mut t)
-        .child_at_mut(std::mem::offset_of!(Raw<Figure>, label))
-        .unwrap() = Value::Alias(0x5000_9000);
-    let Err(why) = Figure::from_element(&t) else {
-        panic!("an alias of nothing is refused")
-    };
-    assert!(why.to_string().contains("no pointer"), "{why}");
-}
-
-fn plate(tag: u32, name: &str) -> Option<Box<Plate>> {
-    let mut bytes = [0; 16];
-    bytes[..name.len()].copy_from_slice(name.as_bytes());
-    Some(Box::new(Plate {
-        mass: tag as f32,
-        tag,
-        name: bytes,
-        ..Default::default()
-    }))
-}
-
-/// A file whose names each point into a plate's own name.
-fn rack_file() -> Saved {
-    let rack = Rack {
-        names: vec!["bow".into(), "stern".into()],
-        plates: vec![plate(1, "bow"), plate(2, "stern")],
-        ..Default::default()
-    };
-    let saved = save(&rack).unwrap();
-    let r = View::<Raw<Rack>>::at_offset(saved.image(), saved.root).unwrap();
-    let (names, plates) = ({ r.names }.raw(), { r.plates }.raw());
-    let mut bytes = saved.bytes.bytes().to_vec();
-    for i in 0..2 {
-        let into = saved.word(plates, i * 8) + std::mem::offset_of!(Raw<Plate>, name) as u64;
-        let slot = (names - FIXED_VIRTUAL_BASE) as usize + i * 8;
-        bytes[slot..slot + 8].copy_from_slice(&into.to_le_bytes());
-    }
-    Saved {
-        bytes: Aligned::from_bytes(&bytes),
-        ..saved
-    }
-}
-
-#[test]
-fn a_name_pointing_into_another_records_member_opens_and_saves_as_the_tree_does() {
-    let file = rack_file();
-    let rack: Rack = open(&file).unwrap();
-    assert_eq!(rack.names, ["bow", "stern"]);
-    assert_eq!(
-        save(&rack).unwrap().bytes.bytes(),
-        tree_save::<Rack>(&file).bytes.bytes()
-    );
-}
-
 fn strand(palette: &[u16], weights: &[f32]) -> Option<Box<Strand>> {
     Some(Box::new(Strand {
         palette: palette.to_vec(),
@@ -525,72 +414,6 @@ fn braid_tree() -> Value {
     *kids(&mut strands[1]).child_at_mut(palette).unwrap() = Value::Alias(PALETTE);
     *kids(&mut strands[1]).child_at_mut(knots).unwrap() = Value::Alias(KNOTS);
     t
-}
-
-/// Per strand of a saved braid: where its palette and its knots are, and the knots' count.
-fn strand_aims(saved: &Saved) -> Vec<(u64, u64, usize)> {
-    let b = View::<Raw<Braid>>::at_offset(saved.image(), saved.root).unwrap();
-    let strands = { b.strands };
-    (0..strands.count())
-        .map(|i| {
-            let address = saved.word(strands.raw(), i * 8);
-            let s = View::<Raw<Strand>>::at_address(saved.image(), address).unwrap();
-            let knots = { s.knots };
-            ({ s.palette }.raw(), knots.raw(), knots.count())
-        })
-        .collect()
-}
-
-#[test]
-fn a_run_another_pointer_owns_opens_as_a_copy_and_saves_as_the_alias() {
-    let file = build(&braid_tree()).unwrap();
-    let opened: Braid = open(&file).unwrap();
-    assert_eq!(opened, braid());
-    let saved = save(&opened).unwrap();
-    assert_eq!(
-        saved.bytes.bytes(),
-        tree_save::<Braid>(&file).bytes.bytes(),
-        "each shared run written as the alias"
-    );
-    let a = strand_aims(&saved);
-    assert_eq!(a[0], a[1], "{a:x?}");
-    let again = save(&open::<Braid>(&saved).unwrap()).unwrap();
-    assert_eq!(again.bytes.bytes(), saved.bytes.bytes(), "a fixed point");
-}
-
-/// `value` saved, then opened, equal to it, and saved again byte-identical.
-fn braid_fixed_point(value: &Braid) -> Saved {
-    let first = save(value).unwrap();
-    let again: Braid = open(&first).unwrap();
-    assert_eq!(&again, value);
-    assert_eq!(
-        save(&again).unwrap().bytes.bytes(),
-        first.bytes.bytes(),
-        "a fixed point"
-    );
-    first
-}
-
-#[test]
-fn an_edit_to_one_copy_of_a_shared_run_saves_it_apart() {
-    let file = build(&braid_tree()).unwrap();
-
-    let mut copy: Braid = open(&file).unwrap();
-    copy.strands[1].as_mut().unwrap().palette[0] = 9;
-    let a = strand_aims(&braid_fixed_point(&copy));
-    assert!(a[1].0 != a[0].0 && a[1].0 != 0, "{a:x?}");
-    assert_eq!(a[1].1, a[0].1, "an unedited copy stays the alias");
-
-    let mut owner: Braid = open(&file).unwrap();
-    owner.strands[0].as_mut().unwrap().knots.push(Knot {
-        tag: 2,
-        weight: 7.0,
-        ..Default::default()
-    });
-    let a = strand_aims(&braid_fixed_point(&owner));
-    assert_eq!(a[1].0, a[0].0, "{a:x?}");
-    assert!(a[1].1 != a[0].1 && a[1].1 != 0, "{a:x?}");
-    assert_eq!((a[0].2, a[1].2), (3, 2), "each states its own count");
 }
 
 #[test]

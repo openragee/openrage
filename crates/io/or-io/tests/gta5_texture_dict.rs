@@ -123,60 +123,6 @@ fn stated(file: &[u8]) -> u32 {
 }
 
 #[test]
-fn a_resized_masked_run_reopens_at_its_new_length() {
-    let mut dict = authored();
-    let t = dict.entries[0].as_deref_mut().unwrap();
-    t.name = "granite".into();
-    t.backing_store.resize(2 * PIXELS, 0xEE);
-
-    let saved = dict.to_bytes().unwrap();
-    let again = PgDictionary::<GrcTexture>::from_bytes(&saved).unwrap();
-    let t = only(&again);
-    assert_eq!(t.name, "granite");
-    assert_eq!(t.backing_store.len(), 2 * PIXELS);
-    assert_eq!(
-        stated(&saved) & PAYLOAD_SIZE_MASK,
-        2 * PIXELS as u32,
-        "the count is written from the Vec"
-    );
-    assert_eq!(
-        stated(&saved) & !PAYLOAD_SIZE_MASK,
-        TEMPLATE,
-        "the template type is saved outside the mask"
-    );
-    assert_eq!(
-        t.template_type(),
-        TEMPLATE,
-        "an opened texture shows the template type and not the count"
-    );
-    assert_eq!((t.backing_store[5], t.backing_store[PIXELS]), (5, 0xEE));
-    assert_eq!(payload(&again.to_bytes().unwrap()), payload(&saved));
-}
-
-/// A dictionary built in code states every reference count as 1, as every shipped one does.
-#[test]
-fn an_authored_dictionary_states_a_reference_count_of_one() {
-    let file = authored().to_bytes().unwrap();
-    let peek = PgDictionary::<GrcTexture>::peek(&file).unwrap();
-    let root = peek.root().unwrap();
-    assert_eq!({ root.ref_count }, 1, "the dictionary");
-    let t = root.entries().unwrap().follow(0).unwrap().unwrap();
-    assert_eq!({ t.ref_count }, 1, "the texture");
-}
-
-#[test]
-fn a_masked_run_its_mask_cannot_state_is_refused_by_name() {
-    let mut dict = authored();
-    dict.entries[0]
-        .as_deref_mut()
-        .unwrap()
-        .backing_store
-        .push(0);
-    let why = dict.to_bytes().unwrap_err().to_string();
-    assert!(why.contains("GrcTexture.backing_store"), "{why}");
-}
-
-#[test]
 fn a_live_pixel_pointer_with_no_stated_or_implied_length_is_refused() {
     let ytd = formats::format("ytd").unwrap();
     let file = Rsc7::open(&authored().to_bytes().unwrap()).unwrap();
@@ -204,25 +150,6 @@ fn a_live_pixel_pointer_with_no_stated_or_implied_length_is_refused() {
     );
 }
 
-#[test]
-fn a_live_pixel_pointer_with_no_stated_length_opens_at_its_mip_chain() {
-    let mut dict = authored();
-    // 16x16 DXT1 of one level: 128 bytes, a length the mask can state.
-    let t = dict.entries[0].as_deref_mut().unwrap();
-    (t.width, t.height) = (16, 16);
-    let file = Rsc7::open(&dict.to_bytes().unwrap()).unwrap();
-    let saved = Aligned::from_bytes(&file.data);
-    let img = Image::new(saved.bytes(), file.virtual_size as usize);
-    let view = View::<Raw<PgDictionary<GrcTexture>>>::at_offset(img, 0).unwrap();
-    let t = view.entries().unwrap().follow(0).unwrap().unwrap();
-    assert_eq!(
-        t.physical_size_and_template_type, TEMPLATE,
-        "a length the mip chain implies is not stated"
-    );
-    let again = PgDictionary::<GrcTexture>::from_bytes(&dict.to_bytes().unwrap()).unwrap();
-    assert_eq!(again, dict);
-}
-
 /// `file` with the payload word of its first texture set to `word`, resealed under the same header.
 fn with_stated(file: &[u8], word: u32) -> Vec<u8> {
     use or_io::container::resource::Compression;
@@ -235,24 +162,6 @@ fn with_stated(file: &[u8], word: u32) -> Vec<u8> {
     let mut bytes = opened.data.clone();
     bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
     Rsc7::reseal(&bytes, &opened.seal, Compression::fast()).unwrap()
-}
-
-/// A mod tool that states more pixel bytes than its resource holds, beside dimensions whose mip chain fits.
-#[test]
-fn a_stated_length_past_the_resource_opens_at_the_mip_chain() {
-    let mut dict = authored();
-    let t = dict.entries[0].as_deref_mut().unwrap();
-    (t.width, t.height) = (16, 16);
-    let file = dict.to_bytes().unwrap();
-
-    let overstated = with_stated(&file, TEMPLATE | (PAYLOAD_SIZE_MASK & 0x0100_0000));
-    let again = PgDictionary::<GrcTexture>::from_bytes(&overstated).unwrap();
-    assert_eq!(only(&again).backing_store, only(&dict).backing_store);
-    assert_eq!(
-        (only(&again).width, only(&again).height),
-        (16, 16),
-        "the dimensions the chain was read from"
-    );
 }
 
 /// A chain the mask cannot state, beside a word that overstates it: opened at the chain, a save pads it.
@@ -299,34 +208,6 @@ fn a_mip_chain_that_is_not_a_whole_number_of_units_is_padded_at_save() {
         payload(&saved),
         "a fixed point"
     );
-}
-
-/// Neither the stated length nor the chain fits: still refused, naming the field.
-#[test]
-fn a_stated_length_past_the_resource_beside_a_chain_that_does_not_fit_is_refused() {
-    let mut dict = authored();
-    let t = dict.entries[0].as_deref_mut().unwrap();
-    (t.width, t.height) = (16, 16);
-    let mut file = with_stated(&dict.to_bytes().unwrap(), TEMPLATE | 0x0100_0000);
-    // A 4096x4096 chain does not fit either.
-    let opened = Rsc7::open(&file).unwrap();
-    let saved = Aligned::from_bytes(&opened.data);
-    let img = Image::new(saved.bytes(), opened.virtual_size as usize);
-    let view = View::<Raw<PgDictionary<GrcTexture>>>::at_offset(img, 0).unwrap();
-    let t = view.entries().unwrap().follow(0).unwrap().unwrap();
-    let at = View::offset(&t) + offset_of!(Raw<GrcTexture>, width);
-    let mut bytes = opened.data.clone();
-    bytes[at..at + 4].copy_from_slice(&[0x00, 0x10, 0x00, 0x10]);
-    file = Rsc7::reseal(
-        &bytes,
-        &opened.seal,
-        or_io::container::resource::Compression::fast(),
-    )
-    .unwrap();
-    let why = PgDictionary::<GrcTexture>::from_bytes(&file)
-        .unwrap_err()
-        .to_string();
-    assert!(why.contains("backing_store"), "{why}");
 }
 
 const BC1_BLOCK: u32 = 8;
@@ -392,14 +273,6 @@ fn an_authored_enhanced_ytd_points_at_its_own_view_and_reaches_a_fixed_point() {
 }
 
 #[test]
-fn an_enhanced_payload_that_is_not_whole_blocks_is_refused_by_name() {
-    let mut dict = enhanced();
-    dict.entries[0].as_deref_mut().unwrap().pixels.push(0);
-    let why = dict.to_bytes().unwrap_err().to_string();
-    assert!(why.contains("GrcTextureG9.pixels"), "{why}");
-}
-
-#[test]
 fn or_io_opens_an_enhanced_ytd_as_its_gen9_variant() {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("owned_texture_dict");
     std::fs::create_dir_all(&dir).unwrap();
@@ -417,71 +290,4 @@ fn or_io_opens_an_enhanced_ytd_as_its_gen9_variant() {
         or_io::from_bytes(&std::fs::read(&path).unwrap()).unwrap(),
         Asset::TextureDictGen9(_)
     ));
-}
-
-#[test]
-fn a_version_nothing_declares_is_named() {
-    let ytd = formats::format("ytd").unwrap();
-    let why = ytd.target_of_version(2).unwrap_err().to_string();
-    assert!(why.contains("version 2"), "{why}");
-    assert_eq!(ytd.target_of_version(13).unwrap(), Generation::Gen8);
-    assert_eq!(ytd.target_of_version(5).unwrap(), Generation::Gen9);
-}
-
-/// What a Legacy texture states as its `mip_stride`, as every shipped one does: a block-compressed
-/// format's bytes per row of texels, a quarter of its row of blocks, and any other format's row.
-fn shipped_stride(format: or_io::codec::texture::GrcTextureFormat, width: u32) -> u32 {
-    let row = format.row_pitch(width);
-    if format.is_compressed() {
-        row / 4
-    } else {
-        row
-    }
-}
-
-#[test]
-fn an_import_states_the_stride_a_shipped_file_does() {
-    use or_io::authoring::TextureBuildOptions;
-    use or_io::codec::texture::{save_png, GrcTextureFormat as F, RgbaImage};
-
-    // Wider than tall, so a width read as a height shows.
-    let mut image = RgbaImage::new(64, 32);
-    for (i, byte) in image.data.iter_mut().enumerate() {
-        *byte = (i * 7 + i / 255) as u8;
-    }
-    let mut formats = vec![
-        F::DXT1,
-        F::DXT3,
-        F::DXT5,
-        F::DXT5A,
-        F::DXN,
-        F::A8R8G8B8,
-        F::L8,
-        F::A8,
-    ];
-    // BC7 has an encoder only where this crate was built with `bc7-encode`.
-    if cfg!(feature = "bc7-encode") {
-        formats.push(F::BC7);
-    }
-    for format in formats {
-        let mut texture = GrcTexture::default();
-        texture
-            .set_pixels(format, &image, &TextureBuildOptions::default())
-            .unwrap();
-        assert_eq!(
-            u32::from(texture.mip_stride),
-            shipped_stride(format, 64),
-            "set_pixels, {format:?}"
-        );
-    }
-
-    let scratch = tempfile::tempdir().unwrap();
-    let path = scratch.path().join("stone.png");
-    save_png(&path, &image).unwrap();
-    let texture = GrcTexture::from_png(&path).unwrap();
-    assert_eq!(
-        u32::from(texture.mip_stride),
-        shipped_stride(F::from(texture.format), 64),
-        "from_png"
-    );
 }

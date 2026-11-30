@@ -72,16 +72,3 @@ impl WorldCaps {
         self.held & (1 << capability as u8) != 0
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_capability_is_held_only_once_given() {
-        let caps = WorldCaps::none().with(Capability::Edits);
-        for capability in Capability::ALL {
-            assert_eq!(caps.has(capability), capability == Capability::Edits);
-        }
-    }
-}

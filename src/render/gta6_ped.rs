@@ -234,6 +234,7 @@ mod tests {
             named: vec![(WRINKLE_MASK, 0xF3)],
             slod_colour: None,
             palette: None,
+            layered: 0,
         }
     }
 

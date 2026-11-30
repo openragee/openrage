@@ -196,6 +196,8 @@ pub struct PedTextures {
     /// The name hash of the palette the albedo is tinted by and the row each of the three tints
     /// picks; `None` where the albedo's entry is not tinted or its kit names no palette.
     pub palette: Option<(u32, [u8; 3])>,
+    /// The name hash of the layered material the kit is worn in, 0 where the join states none.
+    pub layered: u32,
 }
 
 impl PedTextures {
@@ -308,6 +310,7 @@ fn textures(
         named,
         slod_colour: albedo.map(|entry| entry.slod_colour),
         palette: palette.filter(|_| albedo.is_some_and(|entry| entry.tinted)),
+        layered: 0,
     }
 }
 

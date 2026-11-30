@@ -142,7 +142,7 @@ fn read_archive(path: &Path) -> Option<Index> {
 }
 
 /// The version of what is kept of a ped index: a change to it takes another.
-const KEPT_VERSION: u32 = 3;
+const KEPT_VERSION: u32 = 4;
 /// The most a kept ped index inflates to.
 const KEPT_BYTES: usize = 1 << 30;
 
@@ -298,6 +298,12 @@ pub(crate) fn dress(parts: Option<BTreeMap<u64, PedTextures>>) {
     *DRESSED.lock().unwrap_or_else(|p| p.into_inner()) = parts.map(Arc::new);
 }
 
+/// What [`dress`] gave the drawable named `name`.
+pub(crate) fn dressed(name: &str) -> Option<PedTextures> {
+    let dressed = DRESSED.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    dressed?.get(&ped_assets::drawable_word(name)).cloned()
+}
+
 /// The key of every texture [`dress`] gave a drawable.
 pub(crate) fn dressed_keys() -> Vec<u64> {
     let dressed = DRESSED.lock().unwrap_or_else(|p| p.into_inner()).clone();
@@ -314,8 +320,7 @@ pub(crate) fn dressed_keys() -> Vec<u64> {
 /// What the GTA VI drawable named `name` the active document shows joins to; `None` where the
 /// document is in no folder. The first ask has a worker read the index of its install.
 pub(crate) fn worn(state: &crate::state::AppState, name: &str) -> Option<Worn> {
-    let dressed = DRESSED.lock().unwrap_or_else(|p| p.into_inner()).clone();
-    if let Some(worn) = dressed.and_then(|d| d.get(&ped_assets::drawable_word(name)).cloned()) {
+    if let Some(worn) = dressed(name) {
         return Some(Worn::Joined(Some(worn)));
     }
     let doc = state.active_document()?;
@@ -343,6 +348,7 @@ mod tests {
                 category: 2,
                 palette: 0,
                 tints: [255; 3],
+                layered: 0,
                 states: vec![AssetState {
                     name: BASE,
                     drawable: 0xD1,

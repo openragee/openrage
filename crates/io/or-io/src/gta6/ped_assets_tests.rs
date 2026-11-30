@@ -73,6 +73,7 @@ fn kit(id: u32, template_name: u32, states: Vec<AssetState>) -> AssetKit {
         category: 0,
         palette: 0,
         tints: [255; 3],
+        layered: 0,
         states,
     }
 }

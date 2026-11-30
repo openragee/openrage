@@ -111,6 +111,7 @@ fn asset_kit(id: u32, template_name: u32, states: &[(u32, u64)]) -> AssetKit {
         category: 0,
         palette: 0,
         tints: [255; 3],
+        layered: 0,
         states: (states.iter())
             .map(|&(name, drawable)| AssetState {
                 name,
@@ -228,6 +229,7 @@ fn a_worn_state_takes_each_word_and_its_palette_from_the_nearest_kit_that_states
     template.states[0].more = vec![(9, 0xF2)];
     let mut root = asset_kit(3, 0, &[(7, 0xD3)]);
     (root.states[0].material, root.palette, root.tints) = (0xC3, 0x50, [4, 5, 6]);
+    root.layered = 0x60;
     root.states[0].more = vec![(9, 0xF3), (8, 0xE3)];
     let catalogue = PedCatalogue {
         asset_lists: vec![vec![tone, template, root]],
@@ -239,6 +241,7 @@ fn a_worn_state_takes_each_word_and_its_palette_from_the_nearest_kit_that_states
     assert_eq!(words, (0xD2, 0xA1, 0xB2, 0xC3));
     assert_eq!(worn.more, [(9, 0xF2), (8, 0xE3)]);
     assert_eq!(catalogue.worn_palette(tone), Some((0x50, [4, 5, 6])));
+    assert_eq!(catalogue.worn_layered(tone), 0x60);
     // A state no kit of the chain states is worn as nothing.
     assert_eq!(catalogue.worn_state(tone, 8).drawable, 0);
 }

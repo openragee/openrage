@@ -374,7 +374,8 @@ fn kit_parts<'m>(
             continue;
         };
         let palette = body.worn_palette(worn);
-        let textures = ped_assets::worn_textures(worn.id, &state, palette, lists);
+        let mut textures = ped_assets::worn_textures(worn.id, &state, palette, lists);
+        textures.layered = body.worn_layered(worn);
         tracing::info!(
             kit = %kit.name,
             model = %model.name,
@@ -384,6 +385,7 @@ fn kit_parts<'m>(
             named = textures.named.len(),
             wrinkled = textures.wrinkled,
             palette = ?textures.palette,
+            layered = format!("0x{:08X}", textures.layered),
             "a kit's part and the textures of its state"
         );
         parts.push((*model, textures));

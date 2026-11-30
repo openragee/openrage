@@ -25,6 +25,8 @@ const STATE_NAME: u32 = 0x3EAD_DCD7;
 const STATE_ASSETS: u32 = 0xE7CB_9E1B;
 /// The map of a state's assets beyond the four.
 const MORE_ASSETS: u32 = 0xB70A_22C1;
+/// The name hash of the layered material an asset kit's part is drawn in.
+const LAYERED: u32 = 0xE13E_BAF8;
 /// A set kit's members.
 const SET_MEMBERS: u32 = 0xFB5B_B20D;
 
@@ -67,6 +69,9 @@ pub struct AssetKit {
     /// of its three tints picks; a tint of 255 picks none.
     pub palette: u32,
     pub tints: [u8; 3],
+    /// The name hash of the layered material its part is drawn in, 0 for none: a key of the
+    /// materials a build's materials files state.
+    pub layered: u32,
 }
 
 /// One state of an asset kit: the 64-bit name words of its drawable and its three maps.
@@ -226,6 +231,22 @@ impl PedCatalogue {
         None
     }
 
+    /// The layered material `kit` is worn in: its own where it names one, else that of the
+    /// nearest kit it takes its template from that names one; 0 where none does.
+    pub fn worn_layered(&self, kit: &AssetKit) -> u32 {
+        let mut at = kit;
+        for _ in 0..=self.asset_kits().count() {
+            if at.layered != 0 {
+                return at.layered;
+            }
+            match (self.asset_kits()).find(|k| k.id == at.template_name && k.id != 0) {
+                Some(template) => at = template,
+                None => break,
+            }
+        }
+        0
+    }
+
     /// The drawable word of state `state` of `kit`, its own or a template's; 0 where none
     /// states one.
     pub fn drawable(&self, kit: &AssetKit, state: u32) -> u64 {
@@ -340,6 +361,7 @@ fn asset_kit(kit: &Members) -> Result<AssetKit> {
         states,
         palette: kit.hash(lit(b"Palette")),
         tints: [b"Tint0", b"Tint1", b"Tint2"].map(|tint| kit.word(lit(tint)) as u8),
+        layered: kit.hash(LAYERED),
     })
 }
 

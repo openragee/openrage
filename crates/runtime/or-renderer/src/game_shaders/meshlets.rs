@@ -1298,7 +1298,7 @@ fn light_bytes(lighting: &Lighting, casts: bool) -> [u8; LIGHT_BYTES] {
     let mut words = [0f32; LIGHT_BYTES / 4];
     words[..4].copy_from_slice(&[towards.x, towards.y, towards.z, 0.0]);
     words[4..8].copy_from_slice(&[sky.sun.x, sky.sun.y, sky.sun.z, sky.exposure]);
-    words[8..12].copy_from_slice(&[sky.sky.x, sky.sky.y, sky.sky.z, 0.0]);
+    words[8..12].copy_from_slice(&[sky.sky.x, sky.sky.y, sky.sky.z, sky.scene.hidden]);
     words[12..16].copy_from_slice(&[sky.ground.x, sky.ground.y, sky.ground.z, 0.0]);
     let camera = lighting.camera;
     words[16..20].copy_from_slice(&[camera.x, camera.y, camera.z, aids().target]);

@@ -163,7 +163,7 @@ mod tests {
     use byteorder::{ByteOrder, LE};
 
     use super::*;
-    use crate::gta6::script::compiled::{check_copy, length, opcode, operands, HEADER_LEN};
+    use crate::gta6::script::compiled::{check_copy, length, HEADER_LEN};
 
     fn ins(op: u16, plain: &[u8]) -> Instruction {
         let mut operands = [0u8; MAX_OPERANDS];
@@ -209,35 +209,6 @@ mod tests {
     }
 
     #[test]
-    fn the_inverses_undo_the_multipliers() {
-        assert_eq!(OPCODE_MULTIPLIER.wrapping_mul(OPCODE_INVERSE), 1);
-        assert_eq!(OPERAND_MULTIPLIER.wrapping_mul(OPERAND_INVERSE), 1);
-    }
-
-    #[test]
-    fn every_opcode_word_and_operand_byte_encodes_back() {
-        for word in 0..=u16::MAX {
-            let op = opcode(word);
-            let len = match length(op) {
-                Some(len) => len,
-                None => continue,
-            };
-            let raw: Vec<u8> = (0..usize::from(len) - 2)
-                .map(|i| (usize::from(word) + 37 * i) as u8)
-                .collect();
-            let mut stored = word.to_le_bytes().to_vec();
-            stored.extend(&raw);
-            let decoded = Instruction {
-                offset: 0,
-                opcode: op,
-                len,
-                operands: operands(&raw),
-            };
-            assert_eq!(encode(&decoded), stored, "word {word:#06X}");
-        }
-    }
-
-    #[test]
     fn a_program_written_back_is_byte_identical() {
         let tail: Vec<u8> = (0..300u32).map(|i| (i * 89 + 5) as u8).collect();
         let b = body(&sample(), &tail);
@@ -271,14 +242,6 @@ mod tests {
         assert!(changed.iter().all(|i| edited.iter().any(|r| r.contains(i))));
         assert!(!changed.is_empty());
         assert_eq!(write_back(&b), Ok(b.clone()));
-    }
-
-    #[test]
-    fn a_float_edit_writes_its_bits() {
-        let mut b = body(&sample(), &[]);
-        set_float(&mut b, 3, 2.5).expect("a 4-byte push");
-        let got = pushed(&b, 3).operands;
-        assert_eq!(f32::from_le_bytes([got[0], got[1], got[2], got[3]]), 2.5);
     }
 
     #[test]

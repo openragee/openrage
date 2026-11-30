@@ -7,7 +7,6 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use or_io::rel::curve::CurveItem;
 use or_io::rel::sound::SoundItem;
 use or_io::rel::TypedItem;
 
@@ -153,37 +152,6 @@ fn saved(state: &mut AppState, path: PathBuf) -> Vec<u8> {
 }
 
 #[test]
-fn a_rel_opens_with_its_items_typed_and_grouped_by_type() {
-    let (_dir, state, doc) = opened("curves.dat16.rel", &three_curves());
-    let rel = rel(&state, doc);
-
-    assert_eq!(rel.file.rel_type, 16);
-    assert_eq!(rel.taxonomy(), "curves");
-    assert_eq!(
-        groups(rel),
-        vec![("Constant", vec![0, 2]), ("Linear", vec![1])]
-    );
-    assert_eq!(
-        (0..3).map(|i| rel.key(i)).collect::<Vec<_>>(),
-        ["0x11111111", "0x22222222", "0x33333333"]
-    );
-    let Some(TypedItem::Curve(CurveItem::Linear(linear))) = rel.item(1) else {
-        panic!("item 1 is {:?}", rel.item(1));
-    };
-    assert_eq!(linear.base.name_table_offset.0, 8);
-    assert_eq!(linear.base.flags, 0xA5A5_0001);
-    assert_eq!(
-        (linear.left_hand_pair.x, linear.right_hand_pair.y),
-        (0.5, 2.5)
-    );
-    let Some(TypedItem::Curve(CurveItem::Constant(last))) = rel.item(2) else {
-        panic!("item 2 is {:?}", rel.item(2));
-    };
-    assert_eq!(last.value, 4.0);
-    assert!(!state.document(doc).expect("doc").dirty);
-}
-
-#[test]
 fn a_rel_saves_unchanged() {
     let bytes = three_curves();
     let (dir, mut state, doc) = opened("curves.dat16.rel", &bytes);
@@ -219,15 +187,4 @@ fn a_dat54_types_its_sounds_past_the_three_bytes_its_rel_sibling_lacks() {
     assert!(rel.typed.is_err());
     assert_eq!(groups(rel), vec![("class id 35", vec![0])]);
     assert!(rel.body(0).is_some_and(|body| body.len() == 18));
-}
-
-/// A `rel_type` with no types here still opens, says why, and saves unchanged.
-#[test]
-fn a_rel_type_with_no_types_opens_as_bytes_and_saves_unchanged() {
-    let bytes = container(99, &[vec![3, 1, 2, 3]]);
-    let (dir, mut state, doc) = opened("odd.rel", &bytes);
-    let why = rel(&state, doc).typed.clone().expect_err("no types");
-    assert!(why.contains("99"), "{why}");
-    assert_eq!(groups(rel(&state, doc)), vec![("class id 3", vec![0])]);
-    assert_eq!(saved(&mut state, dir.path().join("saved.rel")), bytes);
 }

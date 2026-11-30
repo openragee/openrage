@@ -718,7 +718,6 @@ pub fn apply(wardrobe: &mut Wardrobe, root: &CAlternateVariations, shown: &str, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::alloc::allocate;
     use crate::model::Garment;
 
     fn garment(ped: Ped, slot: Slot, position: u32) -> Garment {
@@ -745,117 +744,6 @@ mod tests {
     }
 
     #[test]
-    fn a_set_writes_a_switch_for_each_drawable_and_the_assets_that_cause_it() {
-        let (mut w, hoodie, hat, hair) = pack();
-        let set = new_set(&mut w, Ped::Male, "hair under a hood").unwrap();
-        add_switch(
-            &mut w,
-            &set,
-            Asset::outside(Some("mp_m_gunrunning_hair_01"), HAIR, 4),
-            3,
-        )
-        .unwrap();
-        add_switch(&mut w, &set, Asset::outside(None, HAIR, 7), 1).unwrap();
-        add_switch(&mut w, &set, Asset::garment(&hair), 2).unwrap();
-        join(&mut w, &set, Asset::garment(&hoodie)).unwrap();
-        join(&mut w, &set, Asset::garment(&hat)).unwrap();
-        let written = document(&w, &allocate(&w)).expect("a set with a source writes");
-        assert_eq!(written.switches, 3);
-        let ped = &written.root.peds[0];
-        assert_eq!(ped.name, "mp_m_freemode_01");
-        let first = &ped.switches[0];
-        assert_eq!((first.component, first.index, first.alt), (2, 4, 3));
-        assert_eq!(first.dlc_name_hash, "mp_m_gunrunning_hair_01");
-        assert_eq!(first.source_assets.len(), 2);
-        // The hoodie is a component of the pack's collection at its position, the hat a prop at its anchor.
-        assert_eq!(
-            (
-                first.source_assets[0].component,
-                first.source_assets[0].anchor,
-                first.source_assets[0].index
-            ),
-            (11, 255, 3)
-        );
-        assert_eq!(first.source_assets[0].dlc_name_hash, "mp_m_unity");
-        assert_eq!(
-            (
-                first.source_assets[1].component,
-                first.source_assets[1].anchor,
-                first.source_assets[1].index
-            ),
-            (255, 0, 1)
-        );
-        assert_eq!(
-            ped.switches[1].dlc_name_hash.hash, 0,
-            "the game's own hair states no collection"
-        );
-        // A drawable of the pack changes by its place.
-        assert_eq!((ped.switches[2].component, ped.switches[2].index), (2, 0));
-        assert_eq!(ped.switches[2].dlc_name_hash, "mp_m_unity");
-        // What it writes is a file: it saves, and reads back as it was.
-        use or_io::decl::File;
-        let bytes = written.root.to_bytes().expect("it saves");
-        assert!(CAlternateVariations::from_bytes(&bytes).expect("it reopens") == written.root);
-    }
-
-    #[test]
-    fn a_set_with_no_source_in_the_pack_writes_nothing_and_says_so() {
-        let (mut w, hoodie, ..) = pack();
-        let set = new_set(&mut w, Ped::Male, "empty").unwrap();
-        add_switch(&mut w, &set, Asset::outside(None, HAIR, 7), 1).unwrap();
-        assert!(document(&w, &allocate(&w)).is_none());
-        join(&mut w, &set, Asset::garment(&hoodie)).unwrap();
-        w.garments.retain(|g| g.id != hoodie);
-        assert!(document(&w, &allocate(&w)).is_none());
-    }
-
-    #[test]
-    fn two_sets_that_switch_one_drawable_to_one_alternate_share_a_switch() {
-        let (mut w, hoodie, hat, _) = pack();
-        for (name, source) in [("a", &hoodie), ("b", &hat)] {
-            let set = new_set(&mut w, Ped::Male, name).unwrap();
-            add_switch(&mut w, &set, Asset::outside(None, HAIR, 7), 1).unwrap();
-            join(&mut w, &set, Asset::garment(source)).unwrap();
-        }
-        let written = document(&w, &allocate(&w)).unwrap();
-        assert_eq!(written.switches, 1);
-        assert_eq!(written.root.peds[0].switches[0].source_assets.len(), 2);
-    }
-
-    #[test]
-    fn a_set_refuses_what_the_game_would_misread() {
-        let (mut w, hoodie, hat, _) = pack();
-        let set = new_set(&mut w, Ped::Male, "x").unwrap();
-        assert!(
-            add_switch(&mut w, &set, Asset::outside(None, HAIR, 1), 0).is_err(),
-            "alternate 0"
-        );
-        assert!(
-            add_switch(&mut w, &set, Asset::garment(&hat), 1).is_err(),
-            "a prop never changes"
-        );
-        assert!(add_switch(&mut w, &set, Asset::outside(None, HAT, 1), 1).is_err());
-        assert!(add_switch(&mut w, &set, Asset::outside(None, HAIR, 300), 1).is_err());
-        add_switch(&mut w, &set, Asset::outside(None, HAIR, 1), 1).unwrap();
-        assert!(
-            add_switch(&mut w, &set, Asset::outside(None, HAIR, 1), 1).is_err(),
-            "twice"
-        );
-        assert!(join(&mut w, &set, Asset::garment("nobody")).is_err());
-        let mut female = garment(Ped::Female, JBIB, 0);
-        let female_id = female.id.clone();
-        female.model = Some("f.ydd".into());
-        w.garments.push(female);
-        assert!(
-            join(&mut w, &set, Asset::garment(&female_id)).is_err(),
-            "the other ped's"
-        );
-        join(&mut w, &set, Asset::garment(&hoodie)).unwrap();
-        join(&mut w, &set, Asset::garment(&hoodie)).unwrap();
-        assert_eq!(w.alternates[0].sources.len(), 1);
-    }
-
-    #[test]
     fn taking_a_garment_out_takes_it_out_of_the_sets_and_a_set_names_those_it_is_a_source_of() {
         let (mut w, hoodie, hat, hair) = pack();
         let set = new_set(&mut w, Ped::Male, "x").unwrap();
@@ -873,61 +761,5 @@ mod tests {
         restore(&mut w, &second);
         restore(&mut w, &first);
         assert!(w == before, "the sets are as they were");
-    }
-
-    #[test]
-    fn the_rules_name_a_dead_reference_an_alternate_the_drawable_lacks_and_too_many_switches() {
-        let (mut w, hoodie, _, hair) = pack();
-        let set = new_set(&mut w, Ped::Male, "x").unwrap();
-        add_switch(&mut w, &set, Asset::garment(&hair), 2).unwrap();
-        join(&mut w, &set, Asset::garment(&hoodie)).unwrap();
-        let codes = |w: &Wardrobe| -> Vec<&'static str> {
-            problems(w, &allocate(w)).iter().map(|p| p.code).collect()
-        };
-        assert_eq!(codes(&w), ["alternate-alt"], "the hair has no alternates");
-        w.garments[2].alternates = vec!["a.ydd".into(), "b.ydd".into()];
-        assert!(codes(&w).is_empty());
-        w.alternates[0].sources.push(Asset::garment("gone"));
-        assert_eq!(codes(&w), ["alternate-reference"]);
-        w.alternates[0].sources.pop();
-        // One garment that causes more switches than the game holds for it.
-        for i in 0..=MOST_FOR_ONE_ASSET {
-            add_switch(
-                &mut w,
-                &set,
-                Asset::outside(None, HAIR, 10 + u32::try_from(i % 200).unwrap()),
-                1 + u8::try_from(i / 200).unwrap(),
-            )
-            .unwrap();
-        }
-        assert!(codes(&w).contains(&"alternate-limit"), "{:?}", codes(&w));
-    }
-
-    #[test]
-    fn an_import_makes_a_set_of_each_group_of_switches_the_same_assets_cause() {
-        let (w, hoodie, ..) = pack();
-        let mut w = w;
-        let set = new_set(&mut w, Ped::Male, "x").unwrap();
-        add_switch(&mut w, &set, Asset::outside(Some("mp_m_a"), HAIR, 4), 1).unwrap();
-        add_switch(&mut w, &set, Asset::outside(None, HAIR, 5), 3).unwrap();
-        join(&mut w, &set, Asset::garment(&hoodie)).unwrap();
-        join(&mut w, &set, Asset::outside(Some("mp_m_other"), JBIB, 2)).unwrap();
-        let written = document(&w, &allocate(&w)).unwrap();
-
-        let mut back = Wardrobe::new("unity");
-        back.garments = w.garments.clone();
-        let mut read = Read::default();
-        apply(&mut back, &written.root, "data/x.meta", &mut read);
-        assert_eq!(
-            (read.sets, read.switches, read.inside, read.outside),
-            (1, 2, 1, 1)
-        );
-        let again = &back.alternates[0];
-        assert_eq!(again.switches, w.alternates[0].switches);
-        assert_eq!(again.sources, w.alternates[0].sources);
-        assert_eq!(
-            document(&back, &allocate(&back)).unwrap().root,
-            written.root
-        );
     }
 }

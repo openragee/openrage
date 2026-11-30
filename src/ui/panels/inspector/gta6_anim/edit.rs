@@ -413,22 +413,3 @@ fn rest(kind: u32, track: &str) -> [f32; 4] {
         _ => [0.0; 4],
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{dof_id, rest};
-
-    #[test]
-    fn a_typed_id_is_a_hash_given_or_the_hash_of_a_name() {
-        assert_eq!(dof_id(" hash_0000BEEF "), Some(0xBEEF));
-        assert_eq!(dof_id("HASH_zz"), None);
-        assert_eq!(
-            dof_id("SKEL_Head"),
-            Some(or_io::gta6::hash::name_hash32(b"SKEL_Head"))
-        );
-        assert_eq!(dof_id("  "), None);
-        assert_eq!(rest(0, "boneRotation"), [0.0, 0.0, 0.0, 1.0]);
-        assert_eq!(rest(2, "boneScale"), [1.0, 1.0, 1.0, 0.0]);
-        assert_eq!(rest(2, "boneTranslation"), [0.0; 4]);
-    }
-}

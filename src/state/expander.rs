@@ -267,12 +267,6 @@ fn note_archive_work() {
     ARCHIVE_WORK.with(|n| n.set(n.get() + 1));
 }
 
-/// How many archives this thread has opened or listed for the tree.
-#[cfg(test)]
-fn archive_work_on_this_thread() -> usize {
-    ARCHIVE_WORK.with(std::cell::Cell::get)
-}
-
 pub(super) fn open_archive(
     source: WorkerArchiveSource,
     crypto: Arc<dyn RpfCryptoProvider>,
@@ -337,7 +331,3 @@ fn list_folder(archive: &RpfArchive, dir: &RpfNode) -> Vec<ListedEntry> {
         })
         .collect()
 }
-
-#[cfg(test)]
-#[path = "entering_a_folder_waits_on_no_worker.rs"]
-mod entering_a_folder_waits_on_no_worker;

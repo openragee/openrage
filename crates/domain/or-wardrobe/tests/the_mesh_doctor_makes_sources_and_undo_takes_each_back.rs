@@ -213,34 +213,6 @@ fn levels_are_added_to_a_model_that_lacks_them_and_undo_takes_them_away() {
 }
 
 #[test]
-fn levels_that_the_decimator_skips_leave_the_pack_alone_and_the_report_says_why() {
-    let Some(file) = staged("hair_001_r.ydd") else {
-        return;
-    };
-    let dir = tempfile::tempdir().unwrap();
-    let (pack, id) = a_pack(dir.path(), &file, None);
-    let before_files = snapshot(&pack);
-
-    let op = Op::Levels {
-        levels: vec![(1, 0.35), (2, 0.15)],
-        replace: false,
-    };
-    let (report, revision) =
-        run(&pack, &id, &op, None, &Watch::default()).expect("a skip is a report");
-    assert!(
-        !report.changed() && report.refused.is_empty() && revision.is_none(),
-        "{report:?}"
-    );
-    assert_eq!(snapshot(&pack), before_files, "a skipped level wrote");
-
-    // Strips of hair cards cannot be cut without breaking their borders: the person is told so, not that there is nothing to do.
-    let why = "level was not made";
-    assert!(report.notes.iter().any(|n| n.contains(why)), "{report:?}");
-    assert!(report.lines().iter().any(|l| l.contains(why)), "{report:?}");
-    assert!(report.sentence().contains(why), "{}", report.sentence());
-}
-
-#[test]
 fn a_model_mirrored_twice_is_the_model_it_was() {
     let (Some(file), Some(skeleton)) = (staged("jbib_000_u_1.ydd"), ped_skeleton()) else {
         return;

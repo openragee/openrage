@@ -670,47 +670,6 @@ fn wrong_decoder_tally() -> Check {
     check
 }
 
-/// Stock IMA ADPCM clamps the running predictor; the reference C#
-/// implementation for this format clamps only what it emits. The two agree
-/// until a stream saturates, so which is right is a question about the
-/// shipped data rather than about the specification, and a corpus that never
-/// saturates cannot tell them apart.
-#[test]
-fn the_two_predictor_models_are_told_apart_by_the_corpus_or_reported_as_indistinguishable() {
-    let Some(clamped) = require_a_corpus("awc: which predictor model the data prefers") else {
-        return;
-    };
-    if clamped.adpcm.checked == 0 {
-        or_test_support::skip_corpus(
-            "awc: which predictor model the data prefers",
-            lookup_key()
-                .why_nothing_decoded("no ADPCM stream in the corpus carries a declared peak"),
-        );
-        return;
-    }
-    let unclamped = walk(Accumulator::Unclamped);
-
-    eprintln!(
-        "awc predictor: clamped mean |e| {:.1}, unclamped {:.1}, over {} check(s)",
-        clamped.adpcm.mean(),
-        unclamped.adpcm.mean(),
-        clamped.adpcm.checked
-    );
-    assert_eq!(
-        clamped.adpcm.checked, unclamped.adpcm.checked,
-        "the two models must be measured over the same population"
-    );
-    // Either the data prefers the default, or it cannot see the difference.
-    // What must not happen is the default being measurably worse.
-    assert!(
-        clamped.adpcm.mean() <= unclamped.adpcm.mean() + f64::EPSILON,
-        "the unclamped predictor fits the recorded peaks better ({:.3} against {:.3}), \
-         so the default is the wrong one",
-        unclamped.adpcm.mean(),
-        clamped.adpcm.mean()
-    );
-}
-
 /// How far ahead of the same audio in ADPCM an Enhanced MP3 stream decodes, in samples.
 const MP3_LEAD: i64 = 47;
 

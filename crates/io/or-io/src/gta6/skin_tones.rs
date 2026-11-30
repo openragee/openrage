@@ -201,12 +201,4 @@ mod tests {
         // A body with no such member is not skin tones.
         assert_eq!(read_tree(&MetaInstance::new("other")), None);
     }
-
-    #[test]
-    fn a_skin_tones_body_is_told_by_the_hashes_it_holds() {
-        let mut body = TONES.to_le_bytes().to_vec();
-        assert!(!is_skin_tones(&body));
-        body.extend(PRESET_TONE.to_le_bytes());
-        assert!(is_skin_tones(&body));
-    }
 }

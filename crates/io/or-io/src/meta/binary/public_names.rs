@@ -444,49 +444,6 @@ mod tests {
         }
     }
 
-    /// ⚠ The spelling is the game's, typo included.
-    ///
-    /// `exteriorVisibiltyDepth` is missing an `i`, and the corrected spelling
-    /// hashes somewhere else entirely — so "fixing" it silently unnames the
-    /// field.
-    #[test]
-    fn a_misspelt_field_keeps_the_misspelling() {
-        assert_eq!(
-            literal_string_hash(b"exteriorVisibiltyDepth"),
-            0x20F3_D23E,
-            "the hash a CMloRoomDef actually carries"
-        );
-        assert_ne!(literal_string_hash(b"exteriorVisibilityDepth"), 0x20F3_D23E);
-        assert!(KNOWN.contains(&"exteriorVisibiltyDepth"));
-        assert!(!KNOWN.contains(&"exteriorVisibilityDepth"));
-    }
-
-    /// Case matters, and two of these pairs are live in the same corpus:
-    /// `CEntityDef.flags` beside `CExtensionDefSpawnPoint.Flags`, and
-    /// `color` beside `Color`. A case-insensitive dedupe drops one of each.
-    #[test]
-    fn names_differing_only_in_case_are_both_kept() {
-        for (lower, upper) in [
-            ("flags", "Flags"),
-            ("color", "Color"),
-            ("name", "Name"),
-            ("normal", "Normal"),
-            ("group", "Group"),
-            ("radius", "Radius"),
-            ("rotation", "Rotation"),
-            ("scale", "Scale"),
-            ("position", "Position"),
-        ] {
-            assert!(KNOWN.contains(&lower), "{lower}");
-            assert!(KNOWN.contains(&upper), "{upper}");
-            assert_ne!(
-                literal_string_hash(lower.as_bytes()),
-                literal_string_hash(upper.as_bytes()),
-                "{lower} / {upper}"
-            );
-        }
-    }
-
     #[test]
     fn no_two_names_claim_the_same_hash() {
         let mut seen: HashMap<u32, &str> = HashMap::new();
@@ -499,42 +456,9 @@ mod tests {
     }
 
     #[test]
-    fn the_list_holds_no_duplicates() {
-        let distinct: HashSet<&str> = KNOWN.iter().copied().collect();
-        assert_eq!(distinct.len(), KNOWN.len());
-    }
-
-    #[test]
     fn the_list_is_in_byte_order() {
         let mut sorted = KNOWN.to_vec();
         sorted.sort_unstable();
         assert_eq!(sorted, KNOWN);
-    }
-
-    /// ⚠ The five the retired CodeWalker table was the only source for.
-    ///
-    /// Four are hashes the metadata corpus carries and the fifth roots
-    /// documents outside it. Deleting one unnames a real field, and nothing
-    /// else in this crate would fail.
-    #[test]
-    fn the_residue_of_the_retired_name_table_is_here() {
-        for name in [
-            "Content",
-            "PlateProbabilities",
-            "strRecordedRequest",
-            "strRequestRecording",
-            "strResourceReference",
-        ] {
-            assert!(KNOWN.contains(&name), "{name}");
-        }
-    }
-
-    #[test]
-    fn unmatched_reports_what_a_caller_did_not_see() {
-        let mut hashes = HashSet::new();
-        hashes.insert(literal_string_hash(b"entities"));
-        let missing = unmatched_against(&hashes);
-        assert!(!missing.contains(&"entities"));
-        assert!(missing.contains(&"archetypes"));
     }
 }

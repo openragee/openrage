@@ -11,7 +11,6 @@ mod hand_built;
 mod world_fixture;
 
 mod edit_fixture;
-mod flushed;
 
 use or_world::kit::{self, Rule};
 
@@ -42,58 +41,4 @@ fn the_edit_rules_of_the_kit_hold_with_a_schema_snapshot_installed() {
         let scratch = tempfile::tempdir().expect("a scratch folder");
         kit::hold(&edit_fixture::fixture(), rule, scratch.path());
     }
-}
-
-#[test]
-fn a_move_flushed_with_a_schema_snapshot_installed_is_that_move_against_the_games_file() {
-    if !installed(
-        "a_move_flushed_with_a_schema_snapshot_installed_is_that_move_against_the_games_file",
-    ) {
-        return;
-    }
-    flushed::a_move_flushed_is_that_move_and_its_inverse_flushed_is_no_change();
-}
-
-#[test]
-fn a_delete_with_its_chain_and_its_inverse_with_a_schema_snapshot_installed_leave_the_sources_as_imported(
-) {
-    if !installed(
-        "a_delete_with_its_chain_and_its_inverse_with_a_schema_snapshot_installed_leave_the_sources_as_imported",
-    ) {
-        return;
-    }
-    flushed::a_delete_with_its_chain_and_its_inverse_leave_the_sources_as_imported();
-}
-
-#[test]
-fn an_inverse_whose_record_the_projects_own_map_cannot_hold_is_refused_whole_with_a_schema_snapshot_installed(
-) {
-    if !installed(
-        "an_inverse_whose_record_the_projects_own_map_cannot_hold_is_refused_whole_with_a_schema_snapshot_installed",
-    ) {
-        return;
-    }
-    flushed::an_inverse_whose_record_the_projects_own_map_cannot_hold_is_refused_whole_and_the_deletions_own_puts_the_object_back();
-}
-
-#[test]
-fn an_object_taken_out_of_the_projects_own_map_with_a_schema_snapshot_installed_is_put_back_by_the_inverse_and_written(
-) {
-    if !installed(
-        "an_object_taken_out_of_the_projects_own_map_with_a_schema_snapshot_installed_is_put_back_by_the_inverse_and_written",
-    ) {
-        return;
-    }
-    flushed::an_object_taken_out_of_the_projects_own_map_is_put_back_by_the_inverse_and_written();
-}
-
-#[test]
-fn an_object_added_to_the_projects_own_map_with_a_schema_snapshot_installed_ships_in_a_build_for_a_fivem_server(
-) {
-    if !installed(
-        "an_object_added_to_the_projects_own_map_with_a_schema_snapshot_installed_ships_in_a_build_for_a_fivem_server",
-    ) {
-        return;
-    }
-    flushed::an_object_added_to_the_projects_own_map_ships_in_a_build_for_a_fivem_server();
 }

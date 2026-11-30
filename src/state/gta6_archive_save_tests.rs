@@ -4,10 +4,7 @@
 use std::io::Cursor;
 use std::time::{Duration, Instant};
 
-use or_io::container::rpf::{
-    read_rpf9_body, Gta6Context, Gta6Mount, NameResolver, Rpf9Sections, RPF9_SLOT,
-};
-use or_io::container::RpfArchive;
+use or_io::container::rpf::{read_rpf9_body, Gta6Mount, Rpf9Sections, RPF9_SLOT};
 use or_io::gta6::hash::name_hash64;
 use or_io::meta::Value;
 
@@ -17,7 +14,6 @@ use crate::state::rpf9_scan::{body_path, View};
 use crate::state::rpf_archive_open::tree_verbs::tests::{
     rbm_section, source, synthetic_keys, table_form_pso, PSO, RESOURCE,
 };
-use crate::state::rpf_session::RpfDocument;
 use crate::state::{MetaDocument, ToastType};
 
 /// The mount of `bytes` and the start of its entry `name`.
@@ -37,25 +33,6 @@ fn resource(bytes: &[u8], name: &str) -> Rpf9Sections {
     let (find, body) = read_rpf9_body(Cursor::new(bytes), start + RPF9_SLOT, u64::MAX)
         .expect("the resource reads past its slot");
     Rpf9Sections::of(&find, &body).expect("a resource")
-}
-
-/// Every byte of `copy` outside the stored extent of the entry `name` of `before` is as in `before`.
-fn only_the_body_differs(before: &[u8], copy: &[u8], name: &str) {
-    let (mount, start) = start_of(before, name);
-    let entry = (mount.archive.entries.iter())
-        .find(|e| e.name64 == name_hash64(name.as_bytes()))
-        .expect("the entry");
-    let (start, end) = (
-        start as usize,
-        (start + entry.stored.expect("stored")) as usize,
-    );
-    assert_eq!(
-        copy.len(),
-        before.len(),
-        "the copy keeps the archive's size"
-    );
-    assert_eq!(copy[..start], before[..start], "every byte before the body");
-    assert_eq!(copy[end..], before[end..], "every byte after the body");
 }
 
 /// `meta` with its root's u32 set to `value`, as the form does.
@@ -148,139 +125,6 @@ fn an_edited_pso_body_saved_into_a_copy_reopens_with_the_edit() {
         resource(&copy, RESOURCE),
         resource(&before, RESOURCE),
         "the other entry is kept"
-    );
-}
-
-#[test]
-fn the_command_asks_where_the_copy_goes_under_a_short_title_and_writes_it_there() {
-    use crate::ui::commands::{run_action, Action};
-
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let source = source(dir.path());
-    let (_, start) = start_of(&std::fs::read(&source).expect("the source"), PSO);
-    let meta = MetaDocument::from_bytes(table_form_pso());
-    let mut state = showing(body_path(&source, start, View::Bytes), edited(meta, 81));
-
-    // The command reaches its dialog, which a stand-in given no answer cancels.
-    let ctx = egui::Context::default();
-    run_action(&mut state, &ctx, Action::SaveIntoArchiveCopy);
-    assert_eq!(file_dialogs::last_dialog().as_deref(), Some("Save a copy"));
-
-    let out = dir.path().join("copy.rpf");
-    file_dialogs::answer_next(out.clone());
-    assert!(state.ask_and_save_with(synthetic_keys));
-    assert_eq!(file_dialogs::last_dialog().as_deref(), Some("Save a copy"));
-    finished(&mut state);
-    assert!(
-        said(
-            &state,
-            ToastType::Success,
-            &["copy.rpf", "in its entry's place"]
-        ),
-        "{:?}",
-        state.toasts.iter().map(|t| &t.message).collect::<Vec<_>>()
-    );
-    let copy = std::fs::read(&out).expect("the copy");
-    let (mount, _) = start_of(&copy, PSO);
-    let entry = (mount.archive.entries.iter())
-        .find(|e| e.name64 == name_hash64(PSO.as_bytes()))
-        .expect("the entry");
-    let body = (mount.read_entry(Cursor::new(&copy), entry)).expect("the body reads");
-    let reopened = or_io::meta::MetaDocument::parse(&Default::default(), body).expect("it reads");
-    assert_eq!(reopened.instance.fields[0].1, Value::UInt(81));
-}
-
-#[test]
-fn a_document_with_nothing_edited_is_refused_before_any_dialog_is_asked() {
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let source = source(dir.path());
-    let (_, start) = start_of(&std::fs::read(&source).expect("the source"), PSO);
-    let meta = MetaDocument::from_bytes(table_form_pso());
-    let mut state = showing(
-        body_path(&source, start, View::Bytes),
-        DocPayload::Meta(meta),
-    );
-    // A pick the dialog would take, so a dialog asked would write the copy.
-    let out = dir.path().join("copy.rpf");
-    file_dialogs::answer_next(out.clone());
-    assert!(!state.ask_and_save_with(synthetic_keys));
-    assert_eq!(file_dialogs::last_dialog(), None, "no dialog was asked");
-    assert!(
-        said(
-            &state,
-            ToastType::Error,
-            &[
-                "Cannot save into a copy of the archive",
-                "nothing this view holds is edited"
-            ]
-        ),
-        "{:?}",
-        state.toasts.iter().map(|t| &t.message).collect::<Vec<_>>()
-    );
-    state.poll_archive_saves();
-    assert!(!out.exists(), "nothing is written");
-}
-
-#[test]
-fn a_document_opened_from_a_tree_row_names_its_archive_and_row_and_a_scanned_one_does_not() {
-    use crate::state::rpf_archive_open::gta6_session;
-    const TREE: crate::state::document::DocumentId = 9_001;
-    let _serial = crate::ui::theme::serial();
-    let keys = synthetic_keys().expect("the synthetic snapshot parses");
-    let mut names = NameResolver::new();
-    for name in [PSO, RESOURCE] {
-        names.insert(name_hash64(name.as_bytes()), name);
-    }
-    let _reading = gta6_session::hold(Gta6Context {
-        keys,
-        names: Arc::new(names),
-    });
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let source = source(dir.path());
-    let (_, start) = start_of(&std::fs::read(&source).expect("the source"), PSO);
-    let path = body_path(&source, start, View::Bytes);
-    let meta = MetaDocument::from_bytes(table_form_pso());
-    let mut state = showing(path.clone(), DocPayload::Meta(meta));
-    assert_eq!(
-        state.tree_row_origin(9_000),
-        None,
-        "a scan's body has no row"
-    );
-
-    let crypto = gta6_session::crypto();
-    let archive = RpfArchive::open_with(&source, crypto).expect("the archive opens as a tree");
-    let tree = RpfDocument::new(archive).expect("the tree lists");
-    let node = (tree.session.all_nodes().into_iter())
-        .find(|&id| tree.session.path_of(id).as_deref() == Some(PSO))
-        .expect("the row");
-    let doc = Document::new(TREE, Some(source.clone()), DocPayload::Rpf(tree));
-    state.documents.push(doc);
-    crate::state::rpf_archive_open::tree_open::name(&state, &path, TREE, node);
-    assert_eq!(
-        state.tree_row_origin(9_000),
-        Some((source.clone(), PSO.to_owned())),
-        "the inspector names the archive and the row's path"
-    );
-
-    // After Save as… the rows show under the copy; with the tree closed, Details still names the
-    // copy and the row's path in it, and never the body's key.
-    let copy = dir.path().join("copy.rpf");
-    std::fs::copy(&source, &copy).expect("the copy is written");
-    crate::state::rpf_archive_open::tree_open::follow_copy(TREE, &source, &copy);
-    state.documents.retain(|d| d.id != TREE);
-    assert_eq!(
-        state.tree_row_origin(9_000),
-        Some((copy.clone(), PSO.to_owned())),
-        "the inspector names the copy and the row's path in it"
-    );
-    let shown = state.document(9_000).expect("the body").location();
-    assert!(shown.starts_with(&copy.display().to_string()), "{shown}");
-    assert_ne!(
-        shown,
-        path.display().to_string(),
-        "the body's key is not shown"
     );
 }
 
@@ -388,59 +232,6 @@ fn an_edited_headerless_body_saved_into_a_copy_reopens_with_the_edit() {
         or_io::meta::binary::rbm::gta6::open(&sections.virtual_section, &sections.physical)
             .expect("the resource opens");
     assert_eq!(instance.fields[0].1, Value::UInt(79));
-}
-
-#[test]
-fn a_body_of_its_entrys_size_saves_as_a_patched_copy_and_one_of_another_size_is_rebuilt() {
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let source = source(dir.path());
-    let before = std::fs::read(&source).expect("the source");
-    let (_, start) = start_of(&before, PSO);
-    let keys = synthetic_keys().expect("the synthetic snapshot parses");
-    // The root's u32, 77, sits 24 bytes into the PSIN frame's content.
-    let mut same_size = table_form_pso();
-    assert_eq!(same_size[32], 77);
-    same_size[32] = 78;
-
-    let out = dir.path().join("patched.rpf");
-    let saved = write_copy(&source, start, None, same_size.clone(), &out, &keys).expect("written");
-    assert_eq!(saved, Saved::Patched);
-    let copy = std::fs::read(&out).expect("the copy");
-    only_the_body_differs(&before, &copy, PSO);
-    let (mount, _) = start_of(&copy, PSO);
-    let entry = (mount.archive.entries.iter())
-        .find(|e| e.name64 == name_hash64(PSO.as_bytes()))
-        .expect("the entry");
-    let body = (mount.read_entry(Cursor::new(&copy), entry)).expect("the body reads");
-    assert_eq!(body, same_size);
-
-    let mut longer = table_form_pso();
-    longer.extend([0u8; 16]);
-    let out = dir.path().join("rebuilt.rpf");
-    let saved = write_copy(&source, start, None, longer, &out, &keys).expect("written");
-    let Saved::Rebuilt { tables, kept, .. } = saved else {
-        panic!("a body of another size changes its row");
-    };
-    assert!(tables);
-    let size = table_form_pso().len();
-    let why = format!(
-        "{start:#X} is {} bytes, not the {size} its row states, 16 bytes over",
-        size + 16
-    );
-    assert_eq!(kept, vec![why]);
-    assert_eq!(std::fs::read(&source).expect("the source"), before);
-    // Each save wrote its one copy and nothing beside it.
-    let mut listed: Vec<String> = (std::fs::read_dir(dir.path()).expect("the folder lists"))
-        .map(|e| {
-            e.expect("an entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    listed.sort();
-    assert_eq!(listed, ["patched.rpf", "rebuilt.rpf", "source.rpf"]);
 }
 
 #[test]

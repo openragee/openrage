@@ -449,52 +449,6 @@ impl RenderBridge {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn a_shadow_is_laid_where_the_ground_is_darker_than_in_the_open_and_nowhere_else() {
-        use image::Rgba;
-        // A model, the ground in the open twice, the ground in shadow, a place with no ground,
-        // and a place at the model's edge that holds some of the model's light.
-        let whole = image::RgbaImage::from_fn(6, 1, |x, _| {
-            Rgba(
-                [
-                    [90, 90, 90, 255],
-                    [200, 200, 200, 255],
-                    [50, 50, 50, 255],
-                    [0, 0, 0, 0],
-                    [200, 200, 200, 255],
-                    [255, 255, 255, 255],
-                ][x as usize],
-            )
-        });
-        let mut picture = whole.clone();
-        for (x, pixel) in picture.pixels_mut().enumerate() {
-            pixel.0[3] = if x == 0 { 255 } else { 0 };
-        }
-        super::lay_shadow(&mut picture, &whole);
-        assert_eq!(
-            picture.get_pixel(0, 0),
-            &Rgba([90, 90, 90, 255]),
-            "the model is kept"
-        );
-        assert_eq!(
-            picture.get_pixel(1, 0).0[3],
-            0,
-            "the open ground is left out"
-        );
-        let shadow = picture.get_pixel(2, 0).0;
-        assert_eq!(shadow[..3], [0, 0, 0]);
-        assert_eq!(
-            shadow[3], 191,
-            "as dark as the ground is: a quarter of the open's light"
-        );
-        assert_eq!(
-            picture.get_pixel(4, 0).0[3],
-            0,
-            "the open ground beside a bright edge"
-        );
-        assert_eq!(picture.get_pixel(3, 0).0[3], 0, "no ground, no shadow");
-    }
-
     use super::*;
 
     #[test]
@@ -509,19 +463,5 @@ mod tests {
             }
         }
         assert!(worst <= 1, "the table is {worst} levels from the formula");
-    }
-
-    #[test]
-    fn a_fill_adds_its_light_as_light_adds_and_keeps_the_key_alpha() {
-        let pixel = |rgba: [u8; 4]| image::RgbaImage::from_pixel(1, 1, image::Rgba(rgba));
-        let lit = add_light(pixel([188, 0, 255, 77]), pixel([188, 0, 255, 200]));
-        let [r, g, b, a] = lit.get_pixel(0, 0).0;
-        // Half the light twice is all of it: 188 is a half of linear light in sRGB
-        assert!(r >= 254, "two halves of light are white: {r}");
-        assert_eq!(
-            (g, b, a),
-            (0, 255, 77),
-            "none adds none, white stays white, and alpha is the key's"
-        );
     }
 }

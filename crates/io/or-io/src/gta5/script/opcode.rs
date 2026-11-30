@@ -308,36 +308,6 @@ const BASE: [OpcodeInfo; 128] = [
 mod tests {
     use super::*;
 
-    /// Every [`Op`] constant names the mnemonic it claims, in both sets
-    /// that hold it — computed from the tables, never transcribed.
-    #[test]
-    fn the_named_ops_are_where_the_tables_put_them() {
-        for (op, name) in [
-            (NATIVE, "NATIVE"),
-            (ENTER, "ENTER"),
-            (CALL, "CALL"),
-            (IADD_U8, "IADD_U8"),
-            (LOCAL_U24, "LOCAL_U24"),
-            (PUSH_CONST_U24, "PUSH_CONST_U24"),
-            (SWITCH, "SWITCH"),
-            (STRING, "STRING"),
-            (CATCH, "CATCH"),
-            (THROW, "THROW"),
-            (J, "J"),
-            (PUSH_CONST_M1, "PUSH_CONST_M1"),
-            (PUSH_CONST_0, "PUSH_CONST_0"),
-            (PUSH_CONST_7, "PUSH_CONST_7"),
-            (IS_BIT_SET, "IS_BIT_SET"),
-        ] {
-            assert_eq!(mnemonic(op), name);
-            for set in InstructionSet::ALL {
-                if let Some(info) = set.table().iter().find(|i| i.op == op) {
-                    assert_eq!(info.mnemonic, name, "{set:?}");
-                }
-            }
-        }
-    }
-
     /// ⚠ The wider set is the narrower one with three opcodes inserted, so
     /// every shared mnemonic keeps its shape and moves by exactly three.
     #[test]

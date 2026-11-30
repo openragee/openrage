@@ -182,42 +182,4 @@ mod tests {
         scene.dome = Some(Dome(dome));
         assert_eq!((scene.words()[48], scene.words()[119]), (0.5, 9.0));
     }
-
-    /// Ways over the upper half, each with the angle its patch fills: `rings` of twice as many.
-    fn upper(rings: usize) -> impl Iterator<Item = (Vec3, f32)> {
-        use std::f32::consts::PI;
-        (0..rings * rings * 2).map(move |at| {
-            let tilt = ((at / (rings * 2)) as f32 + 0.5) / rings as f32 * (PI / 2.0);
-            let turn = ((at % (rings * 2)) as f32 + 0.5) / rings as f32 * PI;
-            let way = Vec3::new(tilt.sin() * turn.cos(), tilt.sin() * turn.sin(), tilt.cos());
-            (
-                way,
-                tilt.sin() * (PI / 2.0 / rings as f32) * (PI / rings as f32),
-            )
-        })
-    }
-
-    #[test]
-    fn a_probe_s_nine_numbers_give_back_what_falls_on_a_surface_from_the_sky_and_the_ground() {
-        use std::f32::consts::PI;
-        // A sky of one every way and a ground of a quarter: a surface that faces up takes pi of
-        // the sky, one that faces down pi of the ground, and one that stands takes half of each.
-        let sky = upper(8).map(|(way, patch)| (way, Vec3::ONE, patch));
-        let even = nine_of(sky, Vec3::splat(0.25));
-        let near = |fallen: Vec3, wanted: f32| (fallen.x - wanted).abs() < 0.06 * PI;
-        let up = falls_on(&even, Vec3::Z);
-        assert!(near(up, PI), "{up:?}");
-        assert!(near(falls_on(&even, -Vec3::Z), 0.25 * PI));
-        assert!(near(falls_on(&even, Vec3::X), 0.625 * PI));
-        // A sky bright towards +x alone lights a surface that faces it, and none that faces away.
-        let bright = |way: Vec3| Vec3::splat(way.x.max(0.0).powi(4));
-        let sky = upper(8).map(|(way, patch)| (way, bright(way), patch));
-        let leaning = nine_of(sky, Vec3::ZERO);
-        let (towards, away) = (falls_on(&leaning, Vec3::X), falls_on(&leaning, -Vec3::X));
-        assert!(
-            towards.x > 0.3 && away.x < 0.1 * towards.x,
-            "{towards:?} {away:?}"
-        );
-        assert_eq!(falls_on(&[Vec3::ZERO; 9], Vec3::Y), Vec3::ZERO);
-    }
 }

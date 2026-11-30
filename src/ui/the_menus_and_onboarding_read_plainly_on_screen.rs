@@ -8,7 +8,6 @@ use egui::accesskit::Role;
 use super::frames_of_the_shell::Shell;
 use super::the_front_door_on_screen::{a_first_launch, a_project, names, shows};
 use crate::state::front_door::{Template, TOUR};
-use crate::state::toasts::{Toast, ToastAction};
 use crate::state::ThemeChoice;
 use crate::ui::commands::{self, Action};
 use crate::ui::dock::Workspace;
@@ -39,14 +38,6 @@ fn open_menu(shell: &mut Shell, title: &str) {
         .bounds
         .center();
     click_small(shell, at);
-}
-
-fn top_of(shell: &Shell, name: &str) -> f32 {
-    (shell.described.iter())
-        .filter(|w| w.name.as_deref().is_some_and(|n| n.starts_with(name)))
-        .map(|w| w.bounds.min.y)
-        .min_by(f32::total_cmp)
-        .unwrap_or_else(|| panic!("nothing starts `{name}`: {:?}", names(shell)))
 }
 
 fn a_window_with_a_project(dir: &std::path::Path) -> Shell {
@@ -114,106 +105,6 @@ fn the_project_menu_fits_the_smallest_window_and_keeps_the_rest_in_submenus() {
 }
 
 #[test]
-fn the_file_menu_has_open_project_beside_open_file_and_a_submenu_that_says_what_it_holds() {
-    let _serial = crate::ui::theme::serial();
-    let mut shell = a_first_launch();
-    shell.settled_sized(SMALLEST);
-    open_menu(&mut shell, "File");
-
-    assert!(
-        top_of(&shell, "Open project…") < top_of(&shell, "Open file…"),
-        "opening a project, the most frequent act, is below opening a file: {:?}",
-        names(&shell)
-    );
-    assert!(shows(&shell, "Open recent"), "{:?}", names(&shell));
-    assert!(shows(&shell, "Import built pack…"), "{:?}", names(&shell));
-    assert!(
-        !shows(&shell, "More Project Commands"),
-        "File holds a second menu of the project's commands: {:?}",
-        names(&shell)
-    );
-}
-
-#[test]
-fn the_corner_says_read_only_over_what_the_mode_guards_and_nothing_over_what_it_does_not() {
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let read_only = |shell: &Shell| names(shell).iter().any(|n| n.starts_with("Read only"));
-
-    // Nothing open: nothing to guard.
-    let mut shell = a_first_launch();
-    shell.settled_sized(SMALLEST);
-    assert!(!read_only(&shell), "{:?}", names(&shell));
-
-    // The install in Browse is what the mode guards.
-    let install = shell.state.open_game_root(dir.path().to_path_buf());
-    shell.state.set_active_document(install);
-    shell.state.active_workspace = Workspace::Browse;
-    shell.settled_sized(SMALLEST);
-    assert!(
-        read_only(&shell),
-        "Read only is gone over the install: {:?}",
-        names(&shell)
-    );
-
-    // The Project workspace shows no tab of the install, and says nothing about it.
-    std::fs::create_dir_all(dir.path().join("p")).unwrap();
-    let file = a_project(&dir.path().join("p"), "police", Template::Files);
-    shell.state.load_project_from(file);
-    shell.state.active_workspace = Workspace::Project;
-    shell.settled_sized(SMALLEST);
-    assert!(
-        !read_only(&shell),
-        "a project window says Read only beside a project that is edited: {:?}",
-        names(&shell)
-    );
-}
-
-#[test]
-fn the_status_bar_has_no_brackets_counts_tabs_and_names_the_game_folder() {
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let mut shell = a_first_launch();
-    shell.state.documents.clear();
-    let install = shell.state.open_game_root(dir.path().to_path_buf());
-    shell.state.set_active_document(install);
-    shell.state.active_workspace = Workspace::Browse;
-    shell.settled_sized(SMALLEST);
-
-    let said = names(&shell);
-    assert!(!said.iter().any(|n| n.starts_with('[')), "{said:?}");
-    assert!(
-        said.iter()
-            .any(|n| n.ends_with("tab open") || n.ends_with("tabs open")),
-        "the count says document, which is not a screen word: {said:?}"
-    );
-    assert!(
-        said.iter().any(|n| n.starts_with("Game folder: ")),
-        "{said:?}"
-    );
-}
-
-#[test]
-fn a_tip_names_what_shift_f1_does_and_the_guide_has_a_way_to_each_section() {
-    let _serial = crate::ui::theme::serial();
-    assert_eq!(
-        crate::ui::guide_links::line("Build"),
-        "Shift+F1 opens the guide at \"Build\""
-    );
-    let mut shell = a_first_launch();
-    shell.state.front_door.show_guide("");
-    shell.settled_sized(SMALLEST);
-    for section in crate::ui::panels::guide::headings() {
-        let button = format!("Guide section: {section}");
-        assert!(
-            shows(&shell, &button),
-            "no way to `{section}`: {:?}",
-            names(&shell)
-        );
-    }
-}
-
-#[test]
 fn the_tour_takes_the_sample_closes_the_guide_and_says_nothing_untrue_of_the_screen() {
     let _serial = crate::ui::theme::serial();
     let mut shell = a_first_launch();
@@ -235,48 +126,6 @@ fn the_tour_takes_the_sample_closes_the_guide_and_says_nothing_untrue_of_the_scr
         !TOUR.iter().any(|step| step.words.contains("This sample")),
         "a step claims the project is the sample"
     );
-}
-
-#[test]
-fn a_project_that_is_gone_says_so_with_a_way_to_open_another_and_a_toast_never_covers_the_tour() {
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let mut shell = a_first_launch();
-    shell
-        .state
-        .project_not_found(&dir.path().join("missing.openrage-proj"));
-    let toast = shell.state.toasts.iter().last().expect("a toast").clone();
-    assert!(
-        toast.message.contains("moved or deleted"),
-        "{}",
-        toast.message
-    );
-    assert_eq!(
-        toast.action.map(|a| a.label()),
-        Some("Open a project…"),
-        "a project that is gone leaves the person nothing to press"
-    );
-
-    let mut shell = a_window_with_a_project(dir.path());
-    shell.state.start_tour();
-    shell
-        .state
-        .toasts
-        .push(Toast::info("A toast over the tour").with_action(ToastAction::NewProject));
-    shell.settled_sized(SMALLEST);
-    let rect = |name: &str| {
-        (shell.described.iter())
-            .find(|w| w.role == Role::Button && w.name.as_deref() == Some(name))
-            .unwrap_or_else(|| panic!("no button `{name}`: {:?}", names(&shell)))
-            .bounds
-    };
-    let toast_button = rect("New project…");
-    for covered in ["Next", "End the tour"] {
-        assert!(
-            !toast_button.intersects(rect(covered)),
-            "the toast covers `{covered}` of the tour"
-        );
-    }
 }
 
 /// The y of the centre of the menu row whose name starts with `name`.

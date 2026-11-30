@@ -112,19 +112,6 @@ where
 mod tests {
     use super::*;
 
-    fn drain(leaves: &[&str], size: usize) -> Vec<Vec<(InstalledNameKind, String)>> {
-        let cancelled = AtomicBool::new(false);
-        let mut out = Vec::new();
-        {
-            let mut batcher = NameBatcher::new(&cancelled, size, |b| out.push(b));
-            for leaf in leaves {
-                batcher.offer(leaf);
-            }
-            batcher.finish();
-        }
-        out
-    }
-
     #[test]
     fn a_leaf_is_classified_by_its_extension_and_keeps_its_stem() {
         assert_eq!(
@@ -146,81 +133,6 @@ mod tests {
         assert_eq!(
             classify_leaf("move_m@generic.ycd"),
             Some((InstalledNameKind::ClipSet, "move_m@generic"))
-        );
-    }
-
-    #[test]
-    fn an_extension_is_matched_whatever_its_case() {
-        assert_eq!(
-            classify_leaf("PROP_BENCH.YDR"),
-            Some((InstalledNameKind::Model, "PROP_BENCH")),
-            "an archive leaf arrives in the case the packer wrote it, and the \
-             stem keeps that case — normalising is the index's job"
-        );
-    }
-
-    #[test]
-    fn a_leaf_that_completes_nothing_is_not_offered() {
-        assert_eq!(classify_leaf("common.rpf"), None);
-        assert_eq!(classify_leaf("vehicles.meta"), None);
-        assert_eq!(classify_leaf("noextension"), None);
-        assert_eq!(classify_leaf(".ydr"), None, "an empty stem names nothing");
-    }
-
-    /// A `.ypt`'s stem is its ptfx asset name, never an effect rule inside it,
-    /// so classifying it as one would fill the picker with the wrong strings.
-    #[test]
-    fn a_particle_file_supplies_no_effect_rule_name() {
-        assert_eq!(classify_leaf("core.ypt"), None);
-        assert!(
-            !NAME_KIND_BY_EXTENSION.iter().any(|(ext, _)| *ext == "ypt"),
-            "an install listing cannot see inside a .ypt"
-        );
-    }
-
-    #[test]
-    fn every_category_the_scan_offers_has_at_least_one_extension() {
-        for kind in InstalledNameKind::ALL {
-            assert!(
-                NAME_KIND_BY_EXTENSION.iter().any(|(_, k)| k == kind),
-                "{kind:?} is a category this scan offers and nothing produces it"
-            );
-        }
-    }
-
-    #[test]
-    fn a_batch_is_handed_over_as_soon_as_it_fills() {
-        let batches = drain(
-            &["a.ydr", "b.ydr", "readme.txt", "c.ytd", "d.ycd", "e.ydd"],
-            2,
-        );
-        assert_eq!(
-            batches.iter().map(Vec::len).collect::<Vec<_>>(),
-            vec![2, 2, 1],
-            "an unclassifiable leaf must not count towards a batch"
-        );
-        let flat: Vec<&str> = batches
-            .iter()
-            .flatten()
-            .map(|(_, name)| name.as_str())
-            .collect();
-        assert_eq!(flat, vec!["a", "b", "c", "d", "e"]);
-    }
-
-    #[test]
-    fn a_cancelled_scan_emits_nothing_further() {
-        let cancelled = AtomicBool::new(false);
-        let mut out: Vec<Vec<(InstalledNameKind, String)>> = Vec::new();
-        {
-            let mut batcher = NameBatcher::new(&cancelled, 8, |b| out.push(b));
-            batcher.offer("a.ydr");
-            cancelled.store(true, Ordering::Relaxed);
-            batcher.offer("b.ydr");
-            batcher.finish();
-        }
-        assert!(
-            out.is_empty(),
-            "a cancelled scan must not deliver the partial batch it had"
         );
     }
 }

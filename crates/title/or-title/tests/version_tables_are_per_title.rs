@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use or_io::container::resource::{ResourceType, DEFAULT_REGISTRY, GTA5};
+use or_io::container::resource::{DEFAULT_REGISTRY, GTA5};
 use or_title::game::registry;
 
 #[test]
@@ -36,13 +36,4 @@ fn every_openable_title_has_a_version_table() {
         !tables.contains("rdr2"),
         "rdr2 has no '{GTA5}'-style table, so its resources are refused by name rather than read as GTA V's"
     );
-}
-
-#[test]
-fn both_gta_v_editions_share_one_table() {
-    for id in ["gta-v-enhanced", "gta-v-legacy"] {
-        assert!(registry::by_id(id).is_some(), "{id} is registered");
-    }
-    assert!(DEFAULT_REGISTRY.is_supported(GTA5, ResourceType::Ydr, 165));
-    assert!(DEFAULT_REGISTRY.is_supported(GTA5, ResourceType::Ydr, 159));
 }

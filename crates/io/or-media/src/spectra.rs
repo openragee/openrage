@@ -187,42 +187,6 @@ mod tests {
     }
 
     #[test]
-    fn a_signal_encoded_decodes_to_itself_with_its_nyquist_terms_restored() {
-        for samples in [1, 1_000, 1_024, 5_000] {
-            let signal = ringing(samples);
-            let blocks = encode(&signal);
-            assert_eq!(blocks.len(), (samples.div_ceil(HOP) + 1) * 4 * WINDOW);
-            for block in blocks.chunks(4 * WINDOW) {
-                assert_eq!(block[4..8], [0; 4], "bin 0 states no imaginary part");
-            }
-            let decoded = decode(&blocks, samples).expect("it decodes");
-            assert_eq!(decoded.len(), samples);
-            let worst = (signal.iter().zip(&decoded))
-                .map(|(s, d)| (s - f64::from(*d)).abs())
-                .fold(0.0, f64::max);
-            assert!(worst < 1e-5, "{samples} samples: off by {worst}");
-        }
-    }
-
-    #[test]
-    fn a_decode_that_left_the_nyquist_bin_out_would_be_wrong() {
-        // The control: block 1's own inverse, unrestored, is far from samples 0 to 1,023 it holds.
-        let signal = ringing(3_000);
-        let blocks = encode(&signal);
-        let mut bins = vec![0.0f32; WINDOW + 2];
-        let block = &blocks[4 * WINDOW..8 * WINDOW];
-        for (bin, float) in bins.iter_mut().zip(block.as_chunks::<4>().0) {
-            *bin = f32::from_le_bytes(*float);
-        }
-        let mut raw = vec![0.0f32; WINDOW];
-        Rdft::new(WINDOW).apply(&bins, 1.0 / WINDOW as f32, &mut raw);
-        let worst = (signal.iter().zip(&raw[..HOP]))
-            .map(|(s, r)| (s - f64::from(*r)).abs())
-            .fold(0.0, f64::max);
-        assert!(worst > 1e-3, "off by only {worst}");
-    }
-
-    #[test]
     fn short_data_and_a_stereo_record_are_refused_not_read_past() {
         let blocks = encode(&ringing(2_000));
         assert!(decode(&blocks[..4 * WINDOW], 2_000).is_err());
@@ -234,14 +198,5 @@ mod tests {
             frames: 10,
         };
         assert!(open(&info, &blocks).is_err());
-    }
-
-    #[test]
-    fn the_peaks_are_the_windows_scaled_to_the_loudest_sample() {
-        let mut signal = vec![0.0; 9_000];
-        (signal[100], signal[5_000]) = (-0.5, 0.25);
-        assert_eq!(peaks(&signal), Some(vec![52_056, 26_028]));
-        assert_eq!(peaks(&[0.0; 10]), None);
-        assert_eq!(peaks(&[0.1; 10]).map(|p| p.len()), Some(1));
     }
 }

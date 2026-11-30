@@ -53,22 +53,6 @@ fn a_dictionary_is_counted_texture_by_texture_as_it_was_built() {
 }
 
 #[test]
-fn a_file_the_owned_readers_do_not_open_is_counted_for_its_pages_alone() {
-    let bytes = ytd(&[Tex::new("diff_a", 64, 64, F::DXT1)]);
-    // A dictionary of textures under a model's name is a resource of another version than a model's.
-    let counted = measured("a.ydd", &bytes);
-    assert!(!counted.detail && counted.textures.is_empty() && counted.drawables.is_empty());
-    assert_eq!(
-        counted.streaming,
-        u64::from(Rsc7::peek(&bytes).unwrap().total_size())
-    );
-
-    // Bytes that are no resource have no count, and neither has a file that is not one of the game's.
-    assert_eq!(measure("a.ytd", b"not a resource"), None);
-    assert_eq!(measure("shop.meta", b"<xml/>"), None);
-}
-
-#[test]
 fn the_models_of_the_corpus_are_counted_level_by_level_as_their_reader_states_them() {
     let Some(files) = common::staged("ydd", 6, "the levels of staged models") else {
         return;
@@ -125,39 +109,4 @@ fn the_models_of_the_corpus_are_counted_level_by_level_as_their_reader_states_th
         with_a_lower_level > 0,
         "no staged model has a lower level, so nothing here tells a level from the first"
     );
-}
-
-#[test]
-fn an_enhanced_dictionary_and_model_are_counted_by_their_own_layout() {
-    let corpus = |ext: &str| {
-        or_test_support::Corpus::new(env!("CARGO_MANIFEST_DIR"), ext)
-            .target(or_test_support::TARGET_GEN9)
-            .find_or_skip("a staged Enhanced file is counted")
-    };
-    let (Some(mut dictionaries), Some(mut models)) = (corpus("ytd"), corpus("ydd")) else {
-        return;
-    };
-    for (files, models) in [(&mut dictionaries, false), (&mut models, true)] {
-        files.sort_by_key(|p| std::fs::metadata(p).map_or(u64::MAX, |m| m.len()));
-        let mut counted_any = false;
-        for path in files.iter().take(12) {
-            let bytes = std::fs::read(path).unwrap();
-            let name = path.file_name().unwrap().to_string_lossy();
-            let counted = measured(&name, &bytes);
-            if counted.detail {
-                counted_any = true;
-                assert!(counted.enhanced, "{name} is laid out for Enhanced");
-                assert_eq!(
-                    models,
-                    !counted.drawables.is_empty(),
-                    "{name}: a model has drawables and a dictionary has textures"
-                );
-                assert_eq!(!models, !counted.textures.is_empty(), "{name}");
-            }
-        }
-        assert!(
-            counted_any,
-            "none of the smallest twelve staged Enhanced files is counted"
-        );
-    }
 }

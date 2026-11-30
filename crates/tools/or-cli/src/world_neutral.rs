@@ -1,5 +1,6 @@
 //! The world verbs any registered title answers through the world contract: `world index`, `at`,
-//! `ground`, `find` and `select` with `--neutral`, each by the capabilities the opened world states.
+//! `ground`, `find` and `select` with `--neutral`, each by the capabilities the opened world states,
+//! and `world layers`, by the layers it states.
 //!
 //! ⚠ A weather is the title's own number of it, and an option is asked by the title's number of
 //! it: no shared code turns a name a person reads into either.
@@ -16,6 +17,7 @@ use or_world::collision::GroundProbe;
 use or_world::contract::{Keys, Opening, Worker, WorldInstall, WorldSpec, WorldTitle};
 use or_world::driver::{Driver, Why};
 use or_world::kept::{self, Report, Verdict};
+use or_world::layers::{LayerAsk, LayerKind, Shape};
 use or_world::model::{Gate, Index, MapId, Moment, Switched};
 use or_world::sentence::Sentence;
 use or_world::slots::{Choices, OptionId, OptionKind, OptionValue};
@@ -24,13 +26,26 @@ use or_world::streaming::NodeState;
 use super::world::flag_value;
 
 /// The flags of these verbs that take a value.
-const VALUED_FLAGS: &[&str] = &["--game", "--keys", "--option", "--hour", "--weather"];
+const VALUED_FLAGS: &[&str] = &[
+    "--game",
+    "--keys",
+    "--option",
+    "--hour",
+    "--weather",
+    "--at",
+    "--radius",
+    "--layers",
+];
+
+/// The most items of a layer `world layers` prints as lines; its JSON holds every one.
+const MOST_LINES: usize = 20;
 
 /// The most maps a search reads the placement rows of.
 const MOST_READ: usize = 20;
 
 const USAGE: &str = "world <index|at|ground|find|select> <install> [<x,y,z> | <text>] --neutral \
-                     [--option <id>=<value>]... [--hour <0-23>] [--weather <number>] [--keys <file>]";
+                     [--option <id>=<value>]... [--hour <0-23>] [--weather <number>] [--keys <file>]\n       \
+                     world layers <install> --at <x,y,z> [--radius <m>] [--layers <word>,<word>...] [--json]";
 
 /// A world opened through its title, with its index from the kept file.
 pub(super) struct Opened {
@@ -356,6 +371,179 @@ pub(super) fn select_lines(opened: &Opened, eye: Vec3, moment: &Moment) -> Vec<S
     lines
 }
 
+/// A place as the three numbers of `text`, apart by commas or spaces.
+fn place_of(text: &str) -> Result<Vec3, String> {
+    let numbers: Vec<f32> = text
+        .split([',', ' '])
+        .filter(|word| !word.is_empty())
+        .map(|word| word.parse::<f32>().ok().filter(|n| n.is_finite()))
+        .collect::<Option<_>>()
+        .ok_or_else(|| format!("`--at` is a place, x,y,z, not `{text}`"))?;
+    match numbers[..] {
+        [x, y, z] => Ok(Vec3::new(x, y, z)),
+        _ => Err(format!("`--at` is three numbers, x,y,z, not `{text}`")),
+    }
+}
+
+/// Where `world layers` asks and within what radius, as `args` state them.
+fn layers_asked(args: &[String]) -> Result<(Vec3, Option<f32>), String> {
+    let at = flag_value(args, "--at").ok_or("`--at <x,y,z>` says where")?;
+    let at = place_of(at)?;
+    let Some(word) = flag_value(args, "--radius") else {
+        return Ok((at, None));
+    };
+    let radius: f32 =
+        (word.parse()).map_err(|_| format!("`--radius` is a number of metres, not `{word}`"))?;
+    if !radius.is_finite() || radius < 0.0 {
+        return Err("`--radius` is a number of metres, not below nought".to_string());
+    }
+    Ok((at, Some(radius)))
+}
+
+/// What a shape is called and the numbers that place it, as a line states them.
+fn shape_words(shape: &Shape) -> (&'static str, Vec<f32>) {
+    let of = |points: &[Vec3]| points.iter().flat_map(|p| p.to_array()).collect();
+    match shape {
+        Shape::Point { at, facing } => match facing {
+            Some(facing) => ("point", of(&[*at, *facing])),
+            None => ("point", of(&[*at])),
+        },
+        Shape::Segment { from, to } => ("segment", of(&[*from, *to])),
+        Shape::Box { centre, half, turn } => {
+            let mut numbers: Vec<f32> = of(&[*centre, *half]);
+            numbers.extend(turn.to_array());
+            ("box", numbers)
+        }
+        Shape::Polygon(corners) => ("polygon", of(corners)),
+        Shape::Sphere { centre, radius } => {
+            let mut numbers: Vec<f32> = of(&[*centre]);
+            numbers.push(*radius);
+            ("sphere", numbers)
+        }
+    }
+}
+
+/// What `world layers` prints: what the world holds of each layer `words` names, or of every layer it states, within `radius` metres of `at`, or within each layer's own radius; as one JSON value with `json`.
+pub(super) fn layers_lines(
+    opened: &Opened,
+    at: Vec3,
+    radius: Option<f32>,
+    words: Option<&str>,
+    json: bool,
+) -> Result<Vec<String>, String> {
+    let kinds = opened.install.extras().layers;
+    if kinds.is_empty() {
+        return Err("this world states no layers".to_string());
+    }
+    let known = || {
+        let words: Vec<&str> = kinds.iter().map(|kind| kind.word).collect();
+        words.join(", ")
+    };
+    let asked: Vec<&LayerKind> = match words {
+        None => kinds.iter().collect(),
+        Some(words) => (words.split(',').map(str::trim))
+            .map(|word| {
+                (kinds.iter().find(|kind| kind.word == word)).ok_or_else(|| {
+                    format!("`{word}` is no layer of this world: it states {}", known())
+                })
+            })
+            .collect::<Result<_, _>>()?,
+    };
+    if radius.is_some_and(|radius| !radius.is_finite() || radius < 0.0) {
+        return Err("`--radius` is a number of metres, not below nought".to_string());
+    }
+    let asks: Vec<LayerAsk> = (asked.iter())
+        .map(|kind| LayerAsk {
+            layer: kind.id,
+            radius: radius.unwrap_or(kind.radius as f32),
+            most: None,
+        })
+        .collect();
+    let mut worker = Worker::new();
+    let answer = (opened.install)
+        .layers(&opened.index, at, &asks, &mut worker)
+        .map_err(|e| e.to_string())?;
+    if json {
+        let layers: Vec<serde_json::Value> = (asked.iter().zip(&answer.layers))
+            .map(|(kind, layer)| {
+                let items: Vec<serde_json::Value> = (layer.items.iter())
+                    .map(|item| {
+                        let (shape, numbers) = shape_words(&item.shape);
+                        serde_json::json!({
+                            "address": answer.address(kind.word, item),
+                            "category": answer.category(item),
+                            "file": answer.files.get(item.file as usize),
+                            "shape": shape,
+                            "numbers": numbers,
+                            "distance": item.distance,
+                        })
+                    })
+                    .collect();
+                serde_json::json!({
+                    "layer": kind.word,
+                    "radius": layer.radius,
+                    "most": layer.most,
+                    "left_out": layer.left_out,
+                    "unsound": layer.unsound,
+                    "items": items,
+                })
+            })
+            .collect();
+        let unread: Vec<serde_json::Value> = (answer.unread.iter())
+            .map(|(file, why)| serde_json::json!({ "file": file, "why": why }))
+            .collect();
+        let whole = serde_json::json!({
+            "at": at.to_array(),
+            "layers": layers,
+            "opened": answer.opened,
+            "reused": answer.reused,
+            "unread": unread,
+        });
+        return Ok(vec![whole.to_string()]);
+    }
+    let mut lines = vec![format!("Layers about ({}, {}, {}):", at.x, at.y, at.z)];
+    for (kind, layer) in asked.iter().zip(&answer.layers) {
+        lines.push(format!(
+            "  {} within {} m: {} item(s), {} left out past the nearest {}, {} of no sound shape",
+            kind.word,
+            layer.radius,
+            layer.items.len(),
+            layer.left_out,
+            layer.most,
+            layer.unsound
+        ));
+        for item in layer.items.iter().take(MOST_LINES) {
+            let (shape, _) = shape_words(&item.shape);
+            let anchor = item.shape.anchor();
+            lines.push(format!(
+                "    {:.1} m  {shape} at ({:.2}, {:.2}, {:.2})  {}  {}",
+                item.distance,
+                anchor.x,
+                anchor.y,
+                anchor.z,
+                answer.category(item),
+                answer.address(kind.word, item)
+            ));
+        }
+        if layer.items.len() > MOST_LINES {
+            lines.push(format!(
+                "    and {} more, which --json lists",
+                layer.items.len() - MOST_LINES
+            ));
+        }
+    }
+    lines.push(format!(
+        "Files opened: {}, held from before: {}, not read: {}",
+        answer.opened.len(),
+        answer.reused,
+        answer.unread.len()
+    ));
+    for (file, why) in &answer.unread {
+        lines.push(format!("  not read: {file}: {why}"));
+    }
+    Ok(lines)
+}
+
 /// The options `args` set with `--option <id>=<value>`, each read as its kind among `kinds` takes it: `on` or `off` for a toggle, the number of a choice or its label in any case, and the text as it stands for a name.
 fn options_of(
     args: &[String],
@@ -424,13 +612,17 @@ fn moment_of(args: &[String]) -> Result<Moment, String> {
 
 /// What the verb `verb` says of `args` through the registry's title for the install they name.
 fn said(verb: &str, args: &[String]) -> Result<Vec<String>, String> {
-    let known = |arg: &str| VALUED_FLAGS.contains(&arg) || arg == "--neutral";
+    let known = |arg: &str| {
+        VALUED_FLAGS.contains(&arg) || arg == "--neutral" || (verb == "layers" && arg == "--json")
+    };
     if let Some(flag) = (args.iter()).find(|arg| arg.starts_with("--") && !known(arg)) {
         return Err(format!("`{flag}` is no flag of this verb"));
     }
     if let Some(flag) = (args.last()).filter(|arg| VALUED_FLAGS.contains(&arg.as_str())) {
         return Err(format!("`{flag}` takes a value"));
     }
+    // ⚠ Read before the world is opened, which takes minutes on an install: a place mistyped is said at once.
+    let layers_asked = (verb == "layers").then(|| layers_asked(args)).transpose()?;
     let (install, rest) = super::world_index::install_of(args, VALUED_FLAGS)?;
     let root = std::fs::canonicalize(&install).map_err(|e| format!("{install}: {e}"))?;
     let (entry, game) = or_worlds::of_install(&root)
@@ -486,6 +678,12 @@ fn said(verb: &str, args: &[String]) -> Result<Vec<String>, String> {
                 !value && !arg.starts_with("--")
             });
             find_lines(&opened, text.ok_or("what to find comes after the install")?)
+        }
+        "layers" => {
+            let (at, radius) = layers_asked.ok_or("`--at <x,y,z>` says where")?;
+            let json = args.iter().any(|arg| arg == "--json");
+            let words = flag_value(args, "--layers");
+            layers_lines(&opened, at, radius, words, json)
         }
         other => Err(format!("`{other}` is no neutral verb")),
     }

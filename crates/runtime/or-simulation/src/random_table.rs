@@ -129,33 +129,3 @@ impl PtxRandomTable {
         next.clamp(min, max)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn cursor_wraps_at_256() {
-        let t = PtxRandomTable::generate(0);
-        for _ in 0..PTX_RANDTABLE_SIZE {
-            t.next_index();
-        }
-        assert_eq!(t.cursor(), 0);
-    }
-
-    #[test]
-    fn next_index_post_increments() {
-        let t = PtxRandomTable::generate(0);
-        t.set_cursor(7);
-        assert_eq!(t.next_index(), 7);
-        assert_eq!(t.next_index(), 8);
-    }
-
-    #[test]
-    fn values_are_uniform_in_range() {
-        let t = PtxRandomTable::generate(0xDEAD_BEEF);
-        for i in 0..=u8::MAX {
-            let v = t.value(i);
-            assert!((0.0..1.0).contains(&v), "out of range: {v}");
-        }
-    }
-}

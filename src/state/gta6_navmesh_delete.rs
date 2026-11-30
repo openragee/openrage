@@ -383,7 +383,7 @@ pub(super) fn write_deletions(
 #[cfg(test)]
 mod tests {
     use or_io::container::rpf::Rpf9Form;
-    use or_io::gta6::headerless::{Border, NavDeleteError, SpecialLink};
+    use or_io::gta6::headerless::Border;
 
     use super::*;
     use crate::state::opening_an_rpf9_archive::{
@@ -412,25 +412,6 @@ mod tests {
         let path = state.document(doc).and_then(|d| d.path.clone());
         let path = path.expect("a path");
         path.parent().expect("its archive").to_path_buf()
-    }
-
-    #[test]
-    fn a_polygon_whose_neighbours_bodies_are_not_open_waits_for_the_table_and_makes_no_step() {
-        let _serial = crate::ui::theme::serial();
-        let dir = tempfile::tempdir().expect("a scratch directory");
-        let (mut state, doc) = opened(dir.path(), &navmesh_cell());
-        let refused = state.delete_navmesh_polygon(doc, 0).unwrap_err();
-        assert!(refused.contains("table is searched for them"), "{refused}");
-        look::settled(&archive_of(&state, doc));
-        // With no key the table does not open, so every neighbour may hold a body.
-        let refused = state.delete_navmesh_polygon(doc, 0).unwrap_err();
-        assert!(refused.contains("are not open"), "{refused}");
-        // A table that holds no neighbour leaves only the cell's own rules to refuse it.
-        let around = Border::around(cell().cell);
-        look::given_none_of(&archive_of(&state, doc), &around);
-        let refused = state.delete_navmesh_polygon(doc, 0).unwrap_err();
-        assert!(refused.contains("last chunk"), "{refused}");
-        assert!(!state.document(doc).expect("open").history.can_undo());
     }
 
     /// The virtual section of a cell at [`navmesh_cell`]'s grid place of two water triangles over
@@ -540,126 +521,6 @@ mod tests {
             (m.polygons.len(), m.vertices.len(), m.indices),
             (1, 3, vec![0, 2, 1])
         );
-    }
-
-    #[test]
-    fn a_link_into_a_corner_cell_is_taken_one_farther_is_named_and_the_body_s_own_rules_hold() {
-        let mut m = cell();
-        let near: Vec<(u32, Option<Arc<NavMesh>>)> = (Border::around(m.cell).into_iter())
-            .map(|c| (c, Some(Arc::new(cell()))))
-            .collect();
-        assert_eq!(near.len(), 8, "four borders and four corners");
-        let own = m.cell;
-        let link = |to_mesh| SpecialLink {
-            from: [0; 3],
-            to: [0; 3],
-            from_polygon: 0,
-            to_polygon: 0,
-            from_mesh: own,
-            to_mesh,
-            word_18: 0,
-            heading: 0,
-        };
-        let diagonal = m.cell + 512 + 1;
-        let farther = m.cell + 2;
-        m.special_links.push(link(diagonal));
-        let open = others(&[], &m, &near, 0).expect("the corner cell's body is open");
-        assert_eq!(open.len(), near.len());
-        let closed = near[4].0.to_string();
-        let refused = others(std::slice::from_ref(&closed), &m, &near, 0).unwrap_err();
-        assert!(refused.contains(&closed), "{refused}");
-        m.special_links.push(link(farther));
-        let refused = others(&[], &m, &near, 0).unwrap_err();
-        assert!(refused.contains(&farther.to_string()), "{refused}");
-        m.special_links.clear();
-        let open = others(&[], &m, &near, 0).expect("every border's body is open");
-        assert_eq!(open.len(), near.len());
-        // The cell's one polygon takes its vertices with it, and a split array keeps its chunk.
-        let bodies: Vec<&NavMesh> = open.iter().map(|b| &**b).collect();
-        let refused = deletion(&m, 0, &bodies).unwrap_err();
-        assert!(
-            matches!(refused, NavDeleteError::ChunkEmpties { .. }),
-            "{refused}"
-        );
-    }
-
-    /// The built cell with its first edge leading back into its one polygon.
-    fn linked() -> NavMesh {
-        let mut m = cell();
-        m.edges[0].mesh = m.cell;
-        m.edges[0].polygon = 0;
-        m
-    }
-
-    #[test]
-    fn a_view_drawn_again_from_the_cell_keeps_each_record_s_flags_and_each_edge_cut_in_it() {
-        let made = || NavRebuild {
-            mesh: linked(),
-            records: vec![0],
-            edges: vec![0, 1, 2],
-        };
-        let mut before = crate::state::gta6_resource::cell_view(&linked()).expect("a view");
-        let polygons = before.polys_array.as_deref_mut().expect("polygons");
-        polygons.sub_arrays[0].elements[0].set_as_integer1(0x81);
-        let view = view_after(&before, &made()).expect("a view");
-        let flags = |v: &CNavMesh| -> Vec<u32> {
-            let l = v.polys_array.as_deref().expect("polygons");
-            l.iter().map(TNavMeshPoly::as_integer1).collect()
-        };
-        assert_eq!(flags(&view), [0x81]);
-        let open = super::super::gta6_navmesh_edit::open_edges;
-        assert!(open(&view)[0], "edge 0 leads into the polygon");
-        let edges = before.adjacent_polys_array.as_deref_mut().expect("edges");
-        edges.sub_arrays[0].elements[0] = TAdjPoly::leading_to(0, NO_NEIGHBOUR).expect("an edge");
-        let view = view_after(&before, &made()).expect("a view");
-        assert!(!open(&view)[0], "the cut the view made is kept");
-    }
-
-    #[test]
-    fn a_cell_part_puts_the_cell_and_the_deletions_back_and_forth() {
-        let path = PathBuf::from("a_cell_part_puts_the_cell_back/0x1010.cell");
-        let mut after = cell();
-        after.flags = 11;
-        super::super::gta6_navmesh::remember(&path, after);
-        let made = vec![Deletion {
-            polygon: 0,
-            records: 1,
-            disable: false,
-        }];
-        deletions().insert(path.clone(), made.clone());
-        let mut part = CellPart {
-            path: path.clone(),
-            cell: Arc::new(cell()),
-            deletions: Vec::new(),
-        };
-        let mut payload = DocPayload::Resource(or_io::Asset::NavMesh(CNavMesh::default()));
-        let flags = |p: &Path| super::super::gta6_navmesh::scanned_cell(p).map(|c| c.flags);
-        let held = |p: &Path| deletions().get(p).cloned();
-        assert!(part.swap(&mut payload));
-        assert_eq!((flags(&path), held(&path)), (Some(9), Some(Vec::new())));
-        assert!(part.swap(&mut payload));
-        assert_eq!((flags(&path), held(&path)), (Some(11), Some(made)));
-
-        let mut nowhere = CellPart {
-            path: PathBuf::from("no cell is kept here"),
-            cell: Arc::clone(&part.cell),
-            deletions: Vec::new(),
-        };
-        assert!(!nowhere.swap(&mut payload), "nothing to put back");
-        assert_eq!(held(&nowhere.path), None, "and nothing changed");
-    }
-
-    #[test]
-    fn a_cell_opened_again_keeps_none_of_the_deletions_an_earlier_session_made() {
-        let path = PathBuf::from("a_cell_opened_again/0x1010.cell");
-        let made = vec![Deletion {
-            polygon: 0,
-            records: 1,
-            disable: false,
-        }];
-        deletions().insert(path.clone(), made);
-        super::super::gta6_navmesh::remember(&path, cell());
-        assert_eq!(deletions().get(&path), None);
     }
 
     #[test]

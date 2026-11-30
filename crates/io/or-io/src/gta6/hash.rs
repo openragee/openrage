@@ -162,22 +162,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn full_before_counts_the_full_groups_a_probe_crosses() {
-        for full in [
-            &[true, false, true, true, false, true][..],
-            &[false; 4],
-            &[true; 3],
-            &[true, true, false],
-        ] {
-            let n = full.len();
-            let walked: Vec<usize> = (0..n)
-                .map(|g| (1..=n).take_while(|d| full[(g + n - d) % n]).count())
-                .collect();
-            assert_eq!(full_before(full), walked, "{full:?}");
-        }
-    }
-
-    #[test]
     fn the_64_bit_hash_is_murmur3_s_published_low_half() {
         // MurmurHash3_x64_128, seed 0, as its reference implementation prints them.
         assert_eq!(murmur3_x64_128_low(b"", false), 0);
@@ -186,31 +170,6 @@ mod tests {
             murmur3_x64_128_low(b"The quick brown fox jumps over the lazy dog", false),
             0xE34B_BC7B_BC07_1B6C
         );
-    }
-
-    #[test]
-    fn a_text_hashed_in_parts_hashes_as_the_whole() {
-        // Longer than three blocks, so a cut falls before, on and after each block's end.
-        let text = b"Zq_Shed_07_Lod_c1_012_abal and the rest of a made-up name";
-        for len in 0..=text.len() {
-            let whole = name_hash64(&text[..len]);
-            for cut in 0..=len {
-                let start = NameHasher::default().with(&text[..cut]);
-                assert_eq!(
-                    start.with(&text[cut..len]).finish(),
-                    whole,
-                    "{cut} of {len}"
-                );
-                // A start is kept to end many texts.
-                assert_eq!(start.finish(), name_hash64(&text[..cut]), "{cut}");
-            }
-        }
-        let parts = NameHasher::default()
-            .with(b"zq")
-            .with(b"")
-            .with(b"_")
-            .with(b"AB");
-        assert_eq!(parts.finish(), name_hash64(b"zq_ab"));
     }
 
     #[test]

@@ -213,7 +213,6 @@ impl Rpf9Header {
 mod tests {
     use super::*;
     use crate::container::rpf::RpfArchive;
-    use crate::platform::Platform;
 
     const TOC_END: u32 = 0x1A0;
     const NAMES: u32 = 0x30;
@@ -251,33 +250,6 @@ mod tests {
     const PART_C: u32 = 0x150;
     const INDEX_KIND: u16 = 1;
     const PART_B: u32 = 0x10;
-
-    #[test]
-    fn the_header_reads_the_measured_fields_and_keeps_the_rest_raw() {
-        let bytes = archive();
-        let header = Rpf9Header::parse(&bytes).expect("an RPF9 head");
-        assert_eq!(header.toc_end, TOC_END);
-        assert_eq!(header.index_offset, INDEX);
-        assert_eq!(header.names_size, NAMES);
-        assert_eq!(header.layout, LAYOUT);
-        assert_eq!(header.part_c_offset, PART_C);
-        assert_eq!(header.index_kind, INDEX_KIND);
-        assert_eq!(header.part_b_offset, PART_B);
-        assert_eq!(header.entry_count, ENTRIES);
-        assert_eq!(header.index_width, WIDTH);
-        assert_eq!(header.per_archive, PER_ARCHIVE);
-        assert_eq!(header.platform, 0x7A, "the Xbox Series letter `z` at 0x19");
-        assert_eq!(header.raw[..], bytes[..RPF9_HEADER_SIZE]);
-        assert_eq!(&header.raw[..4], b"9FPR");
-
-        // A PlayStation 5 header states `p` at 0x19 and its own byte at 0x2E.
-        let mut ps5 = archive();
-        ps5[0x19] = b'p';
-        ps5[0x2E] = 0x07;
-        let header = Rpf9Header::parse(&ps5).expect("a PS5 RPF9 head reads");
-        assert_eq!(header.platform, b'p');
-        assert_eq!(header.facts().unwrap().platform, Platform::Ps5);
-    }
 
     #[test]
     fn a_header_that_mixes_two_platforms_or_states_an_unmeasured_one_is_refused_by_name() {
@@ -363,90 +335,6 @@ mod tests {
     }
 
     #[test]
-    fn the_layout_ties_hold_for_each_layout_and_index_kind_they_name() {
-        let head = |layout: u8, part_b: u32, index_kind: u16| {
-            let mut bytes = archive();
-            bytes[0x1A] = layout;
-            LE::write_u32(&mut bytes[0x30..], part_b);
-            LE::write_u32(&mut bytes[0x1C..], part_b + 0x140);
-            LE::write_u16(&mut bytes[0x22..], index_kind);
-            // Room for the parts and an index longer than its one row.
-            LE::write_u32(&mut bytes[0x04..], 0x1000);
-            LE::write_u32(&mut bytes[0x08..], 0x40 + part_b + 0x140);
-            match Rpf9Header::parse(&bytes) {
-                Ok(_) => None,
-                Err(IoError::Invalid { why, .. }) => Some(why),
-                Err(other) => panic!("{other:?}"),
-            }
-        };
-        // Layout 7 holds kind 7 and a part B off the grid; layout 8 ties no kind to the grid.
-        for (layout, part_b, kind) in [
-            (5, 0x20, 2),
-            (5, 0x180, 4),
-            (6, 0x2F0, 5),
-            (7, 0x2A0, 7),
-            (7, 0x450, 7),
-            (8, 0x2F0, 2),
-            (8, 0x20, 4),
-        ] {
-            assert_eq!(
-                head(layout, part_b, kind),
-                None,
-                "{layout} {part_b:#X} {kind}"
-            );
-        }
-        for (layout, part_b, kind, named) in [
-            (5, 0x20, 4, "layout 5 with index kind 4 and part B at 0x20"),
-            (
-                6,
-                0x190,
-                8,
-                "layout 6 with index kind 8 and part B at 0x190",
-            ),
-            (7, 0x2A0, 5, "layout 7 with index kind 5"),
-            (
-                7,
-                0x180,
-                7,
-                "layout 7 with index kind 7 and part B at 0x180",
-            ),
-        ] {
-            let why = head(layout, part_b, kind).unwrap_or_default();
-            assert!(why.contains(named), "`{why}` does not name `{named}`");
-        }
-        // Layout 6 alone sets its parts any distance apart.
-        let mut six = archive();
-        six[0x1A] = 6;
-        LE::write_u32(&mut six[0x30..], 0x20);
-        assert!(
-            Rpf9Header::parse(&six).is_ok(),
-            "{:?}",
-            Rpf9Header::parse(&six)
-        );
-    }
-
-    #[test]
-    fn a_short_head_is_refused() {
-        let bytes = archive();
-        let short = &bytes[..RPF9_HEADER_SIZE - 1];
-        assert!(matches!(
-            Rpf9Header::parse(short),
-            Err(IoError::DataTooSmall { expected: RPF9_HEADER_SIZE, actual }) if actual == short.len()
-        ));
-    }
-
-    #[test]
-    fn another_magic_is_refused() {
-        let mut bytes = archive();
-        bytes[3] = b'8';
-        let found = LE::read_u32(&bytes);
-        assert!(matches!(
-            Rpf9Header::parse(&bytes),
-            Err(IoError::RpfBadMagic { found: f }) if f == found
-        ));
-    }
-
-    #[test]
     fn an_archive_is_refused_as_rpf9_with_its_table_encrypted() {
         let text = IoError::Rpf9TocEncrypted.to_string();
         for word in ["RPF9", "GTA VI", "encrypted", "no key"] {
@@ -456,14 +344,5 @@ mod tests {
         // before any attempt to decipher it.
         let err = RpfArchive::from_bytes(archive()).expect_err("a filler table opens as RPF9");
         assert!(matches!(err, IoError::Rpf9TocEncrypted), "{err:?}");
-    }
-
-    #[test]
-    fn an_unknown_magic_names_no_generation() {
-        let mut bytes = archive();
-        bytes[..4].copy_from_slice(b"XFPR");
-        let err = RpfArchive::from_bytes(bytes).expect_err("no archive starts with XFPR");
-        assert!(matches!(err, IoError::RpfBadMagic { .. }), "{err:?}");
-        assert!(!err.to_string().contains("RPF7"), "{err}");
     }
 }

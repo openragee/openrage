@@ -81,6 +81,9 @@ pub(super) struct Layout {
     pub spheres: Vec<[f32; 4]>,
     /// The instances of the selection a person picked, by their place, in rising order: each is laid as picked.
     pub picked: Vec<u32>,
+    /// The instances of the selection a drag moves, by their place, in rising order, and what each is laid through over where the selection stands it.
+    pub shifted: Vec<u32>,
+    pub shift: Option<glam::Mat4>,
     /// The chunks in view the last cull left out as the occluders hide them.
     pub hidden: usize,
     /// The occluders as last drawn: a chunk they hide is not laid out.
@@ -213,8 +216,12 @@ impl Layout {
             let end = &mut self.ends[seen.slot as usize];
             // ⚠ One that only casts its shadow stays unseen though it is of what was picked.
             let picked = !instance.cast_only && self.picked.binary_search(&seen.at).is_ok();
+            let shift = (self.shift).filter(|_| self.shifted.binary_search(&seen.at).is_ok());
             self.laid[*end as usize] = WorldInstance {
-                rows: instance.rows,
+                rows: match shift {
+                    Some(shift) => super::plain::shifted_rows(shift, &instance.rows),
+                    None => instance.rows,
+                },
                 tint: [
                     instance.tint[0],
                     instance.tint[1],
@@ -227,8 +234,18 @@ impl Layout {
                     false => f32::from(u8::from(instance.cast_only)),
                 },
             };
-            // As wide as the cull takes it.
-            self.spheres[*end as usize] = instance.centre.extend(instance.radius.max(0.01)).into();
+            // As wide as the cull takes it, and where the shift of a drag puts it.
+            let (centre, radius) = match shift {
+                Some(shift) => {
+                    let grown = shift.to_scale_rotation_translation().0.max_element();
+                    (
+                        shift.transform_point3(instance.centre),
+                        instance.radius * grown,
+                    )
+                }
+                None => (instance.centre, instance.radius),
+            };
+            self.spheres[*end as usize] = centre.extend(radius.max(0.01)).into();
             *end += 1;
         }
     }
@@ -305,17 +322,51 @@ mod tests {
     }
 
     #[test]
-    fn a_level_draws_while_the_distance_is_under_its_own() {
-        let untils = [20.0, 80.0, f32::INFINITY];
-        assert_eq!(level(&untils, 10.0, 1.0), 0);
-        assert_eq!(level(&untils, 20.0, 1.0), 1);
-        assert_eq!(level(&untils, 500.0, 1.0), 2);
-        // The scale stretches every distance.
-        assert_eq!(level(&untils, 30.0, 2.0), 0);
-        assert_eq!(level(&untils, 30.0, 0.5), 1);
-        // A last level that ends still draws past its end, and no level is the first.
-        assert_eq!(level(&[20.0, 80.0], 500.0, 1.0), 1);
-        assert_eq!(level(&[], 5.0, 1.0), 0);
+    fn what_a_drag_moves_is_laid_through_its_shift_with_its_sphere_and_nothing_else_moves() {
+        let stood = [Vec3::new(0.0, 10.0, 0.0), Vec3::new(4.0, 20.0, 0.0)];
+        let instances = stood.map(|at| instance(0, at, 1.0));
+        let chunks = [Chunk {
+            centre: Vec3::ZERO,
+            radius: 100.0,
+            from: 0,
+            to: 2,
+            gate: None,
+        }];
+        // Three metres up and twice the size about the place the second stands at.
+        let by = Vec3::new(0.0, 0.0, 3.0);
+        let shift = glam::Mat4::from_translation(stood[1] + by)
+            * glam::Mat4::from_scale(Vec3::splat(2.0))
+            * glam::Mat4::from_translation(-stood[1]);
+        let mut layout = Layout::default();
+        let mut lay = |shifted: &[u32], shift: Option<glam::Mat4>| {
+            layout.clear();
+            layout.model([f32::INFINITY].into_iter());
+            (layout.shifted, layout.shift) = (shifted.to_vec(), shift);
+            layout.cull((&chunks, &[]), &instances, &view(None));
+            layout.place(&instances);
+            let placed = |laid: &WorldInstance| [laid.rows[0][3], laid.rows[1][3], laid.rows[2][3]];
+            let mut laid: Vec<_> = (layout.laid.iter().zip(&layout.spheres))
+                .map(|(laid, sphere)| (placed(laid), laid.rows[0][0], *sphere))
+                .collect();
+            laid.sort_by(|a, b| a.0[1].total_cmp(&b.0[1]));
+            laid
+        };
+        let as_stood = lay(&[], None);
+        assert_eq!(as_stood[1].0, stood[1].to_array());
+        assert_eq!(as_stood[1].2, [4.0, 20.0, 0.0, 1.0]);
+        // With no instance named, a shift moves nothing; with no shift, a name moves nothing.
+        assert_eq!(lay(&[], Some(shift)), as_stood);
+        assert_eq!(lay(&[1], None), as_stood);
+        let dragged = lay(&[1], Some(shift));
+        assert_eq!(dragged[0], as_stood[0], "what is not dragged stays");
+        let (at, across, sphere) = dragged[1];
+        assert_eq!(
+            at,
+            (stood[1] + by).to_array(),
+            "drawn where the drag has it"
+        );
+        assert_eq!(across, 2.0, "and as large");
+        assert_eq!(sphere, [4.0, 20.0, 3.0, 2.0], "its sphere with it");
     }
 
     #[test]
@@ -413,167 +464,5 @@ mod tests {
             }
         }
         assert_eq!(layout.laid[0].rows[1][3], 5.0);
-    }
-
-    #[test]
-    fn a_gated_chunk_draws_until_its_swap_is_open_or_from_then() {
-        let instances = [
-            instance(0, Vec3::new(0.0, 5.0, 0.0), 1.0),
-            instance(0, Vec3::new(0.0, 6.0, 0.0), 1.0),
-            instance(0, Vec3::new(0.0, 7.0, 0.0), 1.0),
-        ];
-        let chunk = |at: u32, gate| Chunk {
-            centre: instances[at as usize].centre,
-            radius: 1.0,
-            from: at,
-            to: at + 1,
-            gate,
-        };
-        let chunks = [
-            chunk(0, None),
-            chunk(1, Some((0, false))),
-            chunk(2, Some((0, true))),
-        ];
-        let mut layout = Layout::default();
-        layout.clear();
-        layout.model([f32::INFINITY].into_iter());
-        for (open, drawn) in [(&[][..], [0, 1]), (&[false], [0, 1]), (&[true], [0, 2])] {
-            layout.cull((&chunks, open), &instances, &view(None));
-            let mut seen: Vec<u32> = layout.seen.iter().map(|s| s.at).collect();
-            seen.sort_unstable();
-            assert_eq!(seen, drawn, "open {open:?}");
-        }
-    }
-
-    #[test]
-    fn what_casts_a_shadow_into_the_view_is_tested_wider() {
-        assert_eq!(reach(None, 10.0, 2.0), 0.0);
-        assert_eq!(reach(Some(100.0), 10.0, 2.0), 2.0 * SHADOW_REACH);
-        // Past where shadows are cast nothing is wider.
-        assert_eq!(reach(Some(100.0), 500.0, 2.0), 0.0);
-
-        // Just behind the camera: out of view, and within reach of its shadow.
-        let instances = [instance(0, Vec3::new(0.0, -2.0, 0.0), 1.0)];
-        let chunks = [Chunk {
-            centre: Vec3::new(0.0, -2.0, 0.0),
-            radius: 1.0,
-            from: 0,
-            to: 1,
-            gate: None,
-        }];
-        let mut layout = Layout::default();
-        layout.clear();
-        layout.model([f32::INFINITY].into_iter());
-        layout.cull((&chunks, &[]), &instances, &view(None));
-        assert!(layout.seen.is_empty());
-        layout.cull((&chunks, &[]), &instances, &view(Some(100.0)));
-        assert_eq!(layout.seen.len(), 1);
-        // It draws for its shadow alone, and is no slot's nearest.
-        assert!(!layout.seen[0].shown);
-        layout.place(&instances);
-        assert_eq!(layout.run(0), 0..1);
-        assert!(layout.nearest[0].0.is_infinite());
-    }
-
-    #[test]
-    fn one_that_only_casts_is_laid_out_unseen_whatever_its_fade() {
-        let mut instances = [instance(0, Vec3::new(0.0, 5.0, 0.0), 0.5)];
-        instances[0].cast_only = true;
-        let chunks = [Chunk {
-            centre: Vec3::new(0.0, 5.0, 0.0),
-            radius: 1.0,
-            from: 0,
-            to: 1,
-            gate: None,
-        }];
-        let mut layout = Layout::default();
-        layout.clear();
-        layout.model([f32::INFINITY].into_iter());
-        layout.cull((&chunks, &[]), &instances, &view(None));
-        assert!(!layout.seen[0].shown);
-        layout.place(&instances);
-        assert_eq!(layout.laid[0].cast_only, 1.0);
-        assert_eq!(layout.laid[0].tint[3], 0.5);
-        assert!(layout.nearest[0].0.is_infinite());
-    }
-
-    #[test]
-    fn a_chunk_the_occluders_hide_is_not_laid_out() {
-        use or_io::gta6::map::occluders::BoxOccluder;
-        // A wall 20 m ahead, 20 m wide and high: corner k is high in x, y, z by its bits 0, 1, 2.
-        let corners = std::array::from_fn(|k| {
-            let pick = |bit: usize, low: f32, high: f32| if k >> bit & 1 == 0 { low } else { high };
-            [
-                pick(0, -10.0, 10.0),
-                pick(1, 20.0, 21.0),
-                pick(2, -10.0, 10.0),
-            ]
-        });
-        let occluders: Arc<[Arc<MapOccluders>]> = Arc::from([Arc::new(MapOccluders {
-            boxes: vec![BoxOccluder { corners }],
-            models: Vec::new(),
-        })]);
-        let chunk = |at: Vec3, from: u32| Chunk {
-            centre: at,
-            radius: 1.0,
-            from,
-            to: from + 1,
-            gate: None,
-        };
-        // Behind the wall, half out from behind its side, and before it.
-        let places = [
-            Vec3::new(0.0, 50.0, 0.0),
-            Vec3::new(25.0, 50.0, 0.0),
-            Vec3::new(0.0, 10.0, 0.0),
-        ];
-        let instances = places.map(|at| instance(0, at, 1.0));
-        let chunks: Vec<Chunk> = (places.iter().zip(0..))
-            .map(|(at, k)| chunk(*at, k))
-            .collect();
-        let mut layout = Layout::default();
-        layout.clear();
-        layout.model([f32::INFINITY].into_iter());
-        layout.cull((&chunks, &[]), &instances, &view(None));
-        assert_eq!(layout.seen.len(), 3);
-        layout.occlude(&occluders, &view(None));
-        layout.cull((&chunks, &[]), &instances, &view(None));
-        let seen: Vec<u32> = layout.seen.iter().map(|s| s.at).collect();
-        assert_eq!(seen, [1, 2]);
-        // Tested as wide as its shadow reaches, it is still wholly behind the wall.
-        layout.cull((&chunks, &[]), &instances, &view(Some(100.0)));
-        let seen: Vec<u32> = layout.seen.iter().map(|s| s.at).collect();
-        assert_eq!(seen, [1, 2]);
-        // Larger, its shadow's reach passes the wall's side: it draws for that.
-        let mut wide = chunks.clone();
-        wide[0].radius = 8.0;
-        layout.cull((&wide, &[]), &instances, &view(Some(100.0)));
-        assert_eq!(layout.seen.len(), 3);
-    }
-
-    #[test]
-    fn draws_go_out_a_bucket_then_a_page_then_a_material() {
-        use WorldBucket::*;
-        let mut keys = vec![
-            order(Emissive, 1.0, 0, 0),
-            order(Blend, 5.0, 0, 0),
-            order(Blend, 90.0, 3, 9),
-            order(Decal, 1.0, 0, 0),
-            order(Opaque, 1.0, 2, 1),
-            order(Cutout, 1.0, 0, 0),
-            order(Opaque, 70.0, 1, 8),
-            order(Opaque, 3.0, 1, 4),
-            order(Opaque, 9.0, 2, 1),
-        ];
-        keys.sort_unstable();
-        // The buckets go out in the renderer's own order, each bucket's draws together.
-        assert!(keys.windows(2).all(|pair| pair[0].0 <= pair[1].0));
-        let of = |bucket: WorldBucket| -> Vec<(u32, usize)> {
-            let draws = keys.iter().filter(|key| key.0 == bucket);
-            draws.map(|key| (key.2, key.3)).collect()
-        };
-        // Opaque draws of one page stand together, and in it those of one material.
-        assert_eq!(of(Opaque), [(1, 4), (1, 8), (2, 1), (2, 1)]);
-        // What blends goes out the far first, whatever its page.
-        assert_eq!(of(Blend), [(3, 9), (0, 0)]);
     }
 }

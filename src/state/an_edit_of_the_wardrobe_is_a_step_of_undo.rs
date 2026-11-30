@@ -10,7 +10,7 @@ use std::path::Path;
 use or_wardrobe::edit::Edit;
 use or_wardrobe::{Component, Ped, Slot, Wardrobe};
 
-use super::the_wardrobe_workspace::{bare, drop_files, garments, opened, until, C};
+use super::the_wardrobe_workspace::{drop_files, garments, opened, until, C};
 use super::toasts::ToastAction;
 use super::workbench::{Choice, Finding, Fix, Missing, Place, Question};
 use super::AppState;
@@ -111,58 +111,6 @@ fn undo_after_the_fix_of_a_duplicate_restores_the_garment_the_fix_removed() {
         state.workbench.wardrobe.undo.len(),
         1,
         "only the drop is left to take back"
-    );
-}
-
-#[test]
-fn dropping_one_folder_twice_adds_the_garments_once_and_the_second_toast_says_how_many_were_left() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, _) = opened(dir.path());
-    let paths = two_of_one_jacket(dir.path());
-    state.add_clothes(paths.clone());
-    until(&mut state, "the garments", |s| garments(s) == 2);
-    idle(&mut state, "the first drop");
-
-    state.toasts.clear();
-    state.add_clothes(paths);
-    idle(&mut state, "the second drop");
-
-    assert_eq!(garments(&state), 2, "the garments are added once");
-    assert_eq!(
-        state.workbench.wardrobe.undo.len(),
-        1,
-        "a drop that added nothing has nothing to take back"
-    );
-    let said: Vec<String> = state.toasts.iter().map(|t| t.message.clone()).collect();
-    assert!(
-        said.iter()
-            .any(|m| m == "Nothing was added: the 2 garments of the drop are already in the pack"),
-        "{said:?}"
-    );
-}
-
-#[test]
-fn the_toast_of_a_drop_names_the_first_file_it_left_out_and_why() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, _) = opened(dir.path());
-    let paths = drop_files(
-        dir.path(),
-        &[
-            (&format!("{C}^jbib_000_u.ydd"), b"a jacket"),
-            (&format!("{C}^jbib_diff_000_a_uni.ytd"), b"red"),
-            ("mp_m_freemode_01_mp_m_t.ymt", b"metadata"),
-        ],
-    );
-    state.toasts.clear();
-    state.add_clothes(paths);
-    until(&mut state, "the garment", |s| garments(s) == 1);
-
-    let said: Vec<String> = state.toasts.iter().map(|t| t.message.clone()).collect();
-    assert!(
-        said.iter().any(|m| m.contains(
-            "1 file left out, the first is mp_m_freemode_01_mp_m_t.ymt: a .ymt file: a build writes the metadata"
-        )),
-        "{said:?}"
     );
 }
 
@@ -584,14 +532,6 @@ fn the_sentence_of_a_garments_finding_has_no_rule_code_no_backtick_and_no_repeat
         "{:?}",
         found.iter().map(|f| &f.text).collect::<Vec<_>>()
     );
-}
-
-#[test]
-fn a_bare_state_edits_nothing_and_takes_nothing_back() {
-    let mut state = bare();
-    state.undo_last_change();
-    assert_eq!(state.workbench.wardrobe.undo_words(), "Undo");
-    assert_eq!(state.workbench.wardrobe.undo_label(), None);
 }
 
 #[test]

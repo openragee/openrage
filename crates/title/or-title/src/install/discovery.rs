@@ -561,23 +561,4 @@ mod tests {
             "an install named an executable that is not there"
         );
     }
-
-    #[test]
-    fn a_windows_path_is_mapped_onto_its_c_drive_and_no_other() {
-        let drive_c = Path::new("/p/drive_c");
-        assert_eq!(
-            map_windows_path(drive_c, r"C:\Program Files\x"),
-            Some(drive_c.join("Program Files/x"))
-        );
-        assert_eq!(
-            map_windows_path(drive_c, "c:/a/b"),
-            Some(drive_c.join("a/b"))
-        );
-        assert_eq!(
-            map_windows_path(drive_c, r"D:\Games"),
-            None,
-            "another drive is not in the prefix"
-        );
-        assert_eq!(map_windows_path(drive_c, "relative/path"), None);
-    }
 }

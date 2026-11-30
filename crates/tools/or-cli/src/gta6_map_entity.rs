@@ -15,8 +15,7 @@ use or_io::gta6::map::grow::lod_parent;
 use or_io::gta6::map::links::{self, Links};
 use or_io::gta6::map::{self, MapBody, MapData};
 
-#[path = "gta6_map_entity_place.rs"]
-pub mod place;
+pub use or_world_gta6::edit::entities as place;
 
 use place::{gta6_entity_edit, Gta6Archetypes, Gta6EntityEdit, Gta6Extents, Gta6Placement};
 
@@ -357,131 +356,52 @@ fn loose(s: &Rpf9Sections) -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
 
-    fn words(words: &[&str]) -> Vec<String> {
-        words.iter().map(|w| w.to_string()).collect()
-    }
-
     #[test]
-    fn a_verb_entity_or_form_it_does_not_know_is_refused_before_any_file_is_read() {
-        let missing = "no-such-archive.rpf";
-        let refused = |args: &[&str]| cmd_map_entity(&words(args)).expect_err("refused");
-        assert_eq!(refused(&["move", missing, "0", "1", "out"]), USAGE);
-        assert_eq!(refused(&["add", missing, "0", "1"]), USAGE);
-        assert_eq!(refused(&["new", missing, "0", "prop_bench", "out"]), USAGE);
-        let err = refused(&["remove", missing, "0", "1", "out", "--orphan"]);
-        assert!(err.contains("an added entity"), "{err}");
-        let err = refused(&["add", missing, "0", "x", "out"]);
-        assert!(err.contains("not an entity number"), "{err}");
-        let err = refused(&["add", missing, "0", "1,y", "out"]);
-        assert!(err.contains("'y' is not an entity number"), "{err}");
-        let err = refused(&["add", missing, "0", "1", "out", "--offset", "1,2"]);
-        assert!(err.contains("not a position"), "{err}");
-        let err = refused(&["add", missing, "0", "1", "out", "--from", "0"]);
-        assert!(err.contains("--from"), "{err}");
-        let err = refused(&["new", missing, "0", "a", "1,2,nan", "out"]);
-        assert!(err.contains("not a position"), "{err}");
-        let err = refused(&["new", missing, "0", "a", "1,2,3", "out", "--orphan"]);
-        assert!(err.contains("always an orphan"), "{err}");
-        let err = refused(&["remove", missing, "0", "1", "out", "--offset", "1,2,3"]);
-        assert!(err.contains("no --offset"), "{err}");
-        let err = refused(&["add", missing, "0", "1", "out", "--offset"]);
-        assert!(err.contains("needs a value"), "{err}");
-        let err = refused(&["add", missing, "0x10", "1,0", "out", "--orphan"]);
-        assert!(err.contains("open(no-such-archive.rpf)"), "{err}");
-        let err = refused(&["new", missing, "0x10", "a", "1,2,3", "out", "--from", "2"]);
-        assert!(err.contains("open(no-such-archive.rpf)"), "{err}");
-    }
-
-    #[test]
-    fn a_position_is_three_finite_numbers_and_a_flag_s_value_is_taken_with_it() {
-        assert_eq!(point(" 1.5, -2,3 "), Ok([1.5, -2.0, 3.0]));
-        assert!(point("1,2,3,4").is_err());
-        assert!(point("1,2,inf").is_err());
-        let (value, rest) = take_value(words(&["a", "--from", "3", "b"]), "--from").expect("taken");
-        assert_eq!((value.as_deref(), rest), (Some("3"), words(&["a", "b"])));
-        let (had, rest) = take_flag(words(&["--orphan", "a"]), "--orphan");
-        assert_eq!((had, rest), (true, words(&["a"])));
-    }
-
-    #[test]
-    fn the_body_s_length_says_which_kind_of_archive_it_goes_back_in() {
-        assert_eq!(length_said((10, 26)), "the body grew from 10 to 26 bytes");
-        assert_eq!(length_said((26, 10)), "the body shrank from 26 to 10 bytes");
-        assert_eq!(
-            length_said((10, 10)),
-            "the body keeps its length of 10 bytes"
-        );
-        assert!(archive_said((10, 26)).contains("only as a rebuilt archive"));
-        assert!(archive_said((26, 10)).contains("the game refuses"));
-        let same = archive_said((10, 10));
-        assert!(same.contains("patched copy where it deflates"), "{same}");
-        assert!(same.contains("no run of the game"), "{same}");
-    }
-
-    #[test]
-    fn an_archetype_is_hashed_from_text_or_looked_up_by_its_name_and_a_template_found() {
-        use or_io::gta6::map::{Aabb, Entity};
-        let entity = |interior: bool, word: u64, name: u32, lod_level: u8| Entity {
-            interior,
-            id: 1,
+    fn a_new_entity_of_an_archetype_named_takes_the_defaults_its_map_types_state() {
+        // The Map screen's New: the archetype by its name, the record the verb starts from, the edit.
+        use or_io::gta6::map::ArchetypeClass;
+        use place::made_up::{archetype, entity, lod_entity, map_of, MAP, WORD};
+        /// `LODTYPES_DEPTH_ORPHANHD`.
+        const ORPHAN_HD: u8 = 5;
+        let s = map_of(MAP, &[], &[entity(1, ORPHAN_HD, -1), lod_entity(2, 1)]);
+        let Ok(MapBody::Data(m)) = map::open(&s.virtual_section, &s.physical) else {
+            panic!("a map");
+        };
+        let archetypes = Gta6Archetypes::from([(
+            WORD,
+            archetype(ArchetypeClass::Base, WORD, 0xAAAA_0001, 300.0),
+        )]);
+        let named = archetype_named("0xAAAA0001", &m, &archetypes).expect("known");
+        assert_eq!(named, (0xAAAA_0001, WORD, true));
+        let template = template(&m, WORD).expect("a record");
+        assert_eq!(template, 0, "the first HD or ORPHANHD one");
+        let at = Gta6Placement {
+            position: [4.0, 5.0, 6.0],
             rotation: [0.0, 0.0, 0.0, 1.0],
-            archetype_word: word,
-            position: [0.0; 3],
-            archetype_name: name,
-            flags: 0,
             scale_xy: 1.0,
             scale_z: 1.0,
-            parent_index: -1,
-            hash_e74c3c23: -1,
-            lod_dist: -1.0,
-            child_lod_dist: 0.0,
-            num_children: u32::from(!matches!(lod_level, 0 | 5)),
-            tint_value: 0,
-            priority_level: 0,
-            lod_level,
         };
-        let cube = Aabb {
-            min: [-1.0; 3],
-            max: [1.0; 3],
+        let edit = Gta6EntityEdit::New {
+            template,
+            name: named.0,
+            word: named.1,
+            at,
         };
-        let m = MapData {
-            name: 1,
-            name_word: 2,
-            parent: 0,
-            hash_6c0f9c8c: 0,
-            hash_9e8d32a0: 0,
-            hash_ec16451d: 0,
-            hash_36c898aa: 0,
-            flags: 0,
-            content_flags: 0,
-            streaming_extents: cube,
-            entities_extents: cube,
-            entities: vec![
-                entity(true, 7, 0x70, 5),
-                entity(false, 8, 0x80, 1),
-                entity(false, 9, 0x90, 5),
-            ],
-            prop_lists: Vec::new(),
-            grass_lists: Vec::new(),
+        let done = gta6_entity_edit(&s, &[], &edit, &archetypes).expect("added");
+        let read = |s: &Rpf9Sections| match map::open(&s.virtual_section, &s.physical) {
+            Ok(MapBody::Data(m)) => m,
+            _ => panic!("a map"),
         };
-        let none = Gta6Archetypes::new();
-        let (name, word, stated) = archetype_named(" Prop_Bench ", &m, &none).expect("text");
+        let e = &read(&done.map).entities[2];
+        assert_eq!((e.archetype_word, e.archetype_name), (WORD, 0xAAAA_0001));
+        assert_eq!(e.position, [4.0, 5.0, 6.0]);
+        // −1 is where the archetype's stream distance applies, and the extents reach it.
         assert_eq!(
-            (name, word),
-            (name_hash32(b"prop_bench"), name_hash64(b"prop_bench"))
+            (e.lod_dist, e.lod_level, e.num_children),
+            (-1.0, ORPHAN_HD, 0)
         );
-        assert!(!stated);
-        assert_eq!(archetype_named("0x80", &m, &none), Ok((0x80, 8, false)));
-        let err = archetype_named("0x81", &m, &none).expect_err("not known");
-        assert!(err.contains("give its name as text"), "{err}");
-        // The entity of that archetype, else the first HD or ORPHANHD one; never an interior.
-        assert_eq!(template(&m, 8), Ok(1));
-        assert_eq!(template(&m, 7), Ok(2));
-        assert_eq!(template(&m, 3), Ok(2));
-        let interiors = MapData {
-            entities: vec![entity(true, 7, 0x70, 5)],
-            ..m
-        };
-        assert!(template(&interiors, 7).is_err());
+        assert_eq!(done.extents, Gta6Extents::Grown);
+        let grown = read(&done.map).streaming_extents;
+        assert_eq!(grown.max, [304.0, 305.0, 306.0]);
     }
 }

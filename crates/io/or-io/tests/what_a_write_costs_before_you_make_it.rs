@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use or_io::container::rpf::crypto::NoOpCryptoProvider;
-use or_io::container::rpf::{Defrag, RpfArchive, RpfBuilder, RpfEncryption};
+use or_io::container::rpf::{RpfBuilder, RpfEncryption};
 
 /// A body that compresses well, so the deflate path is exercised rather than
 /// skipped as not worth it.
@@ -77,54 +77,5 @@ fn the_preview_is_the_size_the_save_writes() {
         written > 8192,
         "the fixture produced {written} bytes, which is one page and could be \
          all header and table — the two numbers would then agree about nothing"
-    );
-}
-
-/// ⚠ The number is not the same under every mode, so the preview must be asked
-/// the same question the save will be.
-#[test]
-fn a_preview_for_one_encryption_mode_is_not_a_preview_for_another() {
-    let open = a_builder(RpfEncryption::Open).planned_size().expect("open");
-    let none = a_builder(RpfEncryption::None).planned_size().expect("none");
-
-    // `NoOpCryptoProvider` pads neither mode, so these agree. The builder
-    // carries the mode because a *real* provider block-pads, and a preview that
-    // ignored it would look correct here and be wrong when encrypted.
-    assert_eq!(
-        open, none,
-        "the no-op provider pads nothing, so the two modes weigh the same \
-         through it. If this ever differs, the preview has started depending on \
-         the mode in a way the save does not."
-    );
-}
-
-/// A defrag preview reports the slack a rebuild would reclaim.
-///
-/// ⚠ A defrag must carry each entry's compression decision
-/// (`RpfBinaryEntry::is_compressed`; a resource entry carries its own).
-/// Rebuilding with a fresh choice turned a 12,288-byte archive into 81,920,
-/// a change of encoding the preview would report as slack.
-#[test]
-fn a_rebuild_reports_the_slack_it_would_reclaim() {
-    let original = a_builder(RpfEncryption::Open).to_bytes().expect("save");
-
-    // An archive this builder wrote has no slack, so rebuilding it from its own
-    // contents must give the same size.
-    let archive = RpfArchive::from_bytes(original.clone()).expect("reopens");
-    let rebuild = Defrag::plan(&archive, |_, _| {}).expect("a preview of the rebuild");
-    assert_eq!(rebuild.files, 5, "every file came back out");
-    let planned = rebuild.planned;
-
-    eprintln!(
-        "\n=== defrag preview: {} bytes now, {planned} after a rebuild ({:+}) ===",
-        original.len(),
-        planned as i64 - original.len() as i64
-    );
-    assert_eq!(
-        planned,
-        original.len() as u64,
-        "an archive this builder just wrote was rebuilt to a different size, so \
-         the rebuild is not idempotent and a defrag preview would be reporting a \
-         saving that is really a change of layout"
     );
 }

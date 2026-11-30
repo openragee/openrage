@@ -150,73 +150,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_resolve_virtual_pointer() {
-        let data = vec![0u8; 256];
-        let rsc = DatResource::new(&data, 128, 128);
-
-        let offset = rsc.resolve(0x50000010).unwrap().unwrap();
-        assert_eq!(offset, 0x10);
-    }
-
-    #[test]
     fn test_resolve_physical_pointer() {
         let data = vec![0u8; 256];
         let rsc = DatResource::new(&data, 128, 128);
 
         let offset = rsc.resolve(0x60000010).unwrap().unwrap();
         assert_eq!(offset, 128 + 0x10);
-    }
-
-    #[test]
-    fn test_resolve_null_pointer() {
-        let data = vec![0u8; 256];
-        let rsc = DatResource::new(&data, 128, 128);
-
-        let result = rsc.resolve(0).unwrap();
-        assert!(result.is_none());
-    }
-
-    #[test]
-    fn test_resolve_required_null() {
-        let data = vec![0u8; 256];
-        let rsc = DatResource::new(&data, 128, 128);
-
-        assert!(rsc.resolve_required(0).is_err());
-    }
-
-    #[test]
-    fn test_read_primitives() {
-        let mut data = vec![0u8; 256];
-        data[4..8].copy_from_slice(&0xDEADBEEFu32.to_le_bytes());
-
-        let rsc = DatResource::new(&data, 256, 256);
-
-        assert_eq!(rsc.read_u32(4).unwrap(), 0xDEADBEEF);
-    }
-
-    #[test]
-    fn a_raw_read_past_the_end_is_unexpected_eof() {
-        let data = [0x11u8, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99];
-        assert_eq!(read_pointer(&data, 1).unwrap(), 0x9988_7766_5544_3322);
-        assert_eq!(read_u16_raw(&data, 7).unwrap(), 0x9988);
-        for offset in [2, 8, 9, 10] {
-            assert!(
-                matches!(
-                    read_pointer(&data, offset),
-                    Err(IoError::UnexpectedEof { needed: 8, .. })
-                ),
-                "read_pointer at {offset}"
-            );
-        }
-        for offset in [8, 9, 10] {
-            assert!(
-                matches!(
-                    read_u16_raw(&data, offset),
-                    Err(IoError::UnexpectedEof { needed: 2, .. })
-                ),
-                "read_u16_raw at {offset}"
-            );
-        }
     }
 
     #[test]

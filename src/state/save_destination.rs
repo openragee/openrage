@@ -14,6 +14,21 @@ use super::{
     PendingRetailEdit, PendingRetailEditPrompt, RpfEntryBinding,
 };
 
+/// File `1` beside a console story save's file `0`, restated for the file `0` just written: the
+/// game refuses a version folder whose file `1` states another file `0`. A file `0` saved where
+/// no file `1` lies is left alone.
+pub(crate) fn restate_story_meta(file0: &Path, bytes: &[u8]) -> Result<(), String> {
+    let meta_path = file0.with_file_name("1");
+    if file0.file_name() != Some("0".as_ref()) || !meta_path.is_file() {
+        return Ok(());
+    }
+    let write = |e: std::io::Error| tr!("Write '{path}': {e}", e = e, path = meta_path.display());
+    let meta = std::fs::read(&meta_path).map_err(write)?;
+    let restated = or_io::gta6::save_codec::story_meta(&meta, bytes)
+        .map_err(|e| tr!("The save's file 1 is not restated: {e}", e = e))?;
+    atomic_write_with_backup(&meta_path, &restated).map_err(write)
+}
+
 /// Where the user sends a save of an archive entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SaveDestination {
@@ -311,6 +326,7 @@ impl AppState {
                     self.prefs.rpf_output_mode,
                     self.keys.provider(),
                 )?;
+                let sealed = crate::ui::panels::hierarchy::gta6_save::is_sealed(&doc.payload);
                 let written = match dest {
                     Some(dest) => {
                         self.no_job_reads(&dest, "save")?;
@@ -326,6 +342,9 @@ impl AppState {
                         path
                     }
                 };
+                if sealed {
+                    restate_story_meta(&written, &bytes)?;
+                }
                 self.file_replaced(&written);
                 if let Some(doc) = self.document_mut(parent) {
                     doc.path = Some(written.clone());

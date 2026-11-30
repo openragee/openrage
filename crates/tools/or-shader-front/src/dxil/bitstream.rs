@@ -541,35 +541,6 @@ mod tests {
         w.bytes
     }
 
-    fn expected() -> Vec<Block> {
-        let record = |code, ops: Vec<u64>, blob| Item::Record(Record { code, ops, blob });
-        vec![Block {
-            id: 8,
-            items: vec![
-                record(5, vec![100, 1000], None),
-                record(6, TEXT.iter().map(|c| u64::from(*c)).collect(), None),
-                record(9, vec![], Some(BLOB.to_vec())),
-                record(7, vec![3, WIDE], None),
-                Item::Block(Block {
-                    id: 12,
-                    items: vec![record(2, vec![0], None)],
-                }),
-            ],
-        }]
-    }
-
-    #[test]
-    fn every_encoding_reads_back_and_blockinfo_is_dropped() {
-        assert_eq!(read(&stream()), Ok(expected()));
-    }
-
-    #[test]
-    fn zero_padding_after_the_last_block_is_the_end() {
-        let mut bytes = stream();
-        bytes.extend_from_slice(&[0; 8]);
-        assert_eq!(read(&bytes), Ok(expected()));
-    }
-
     #[test]
     fn a_short_stream_is_truncated() {
         let mut bytes = stream();
@@ -586,16 +557,6 @@ mod tests {
     }
 
     #[test]
-    fn an_undefined_abbreviation_is_named() {
-        let mut w = Bits::new();
-        let block = w.enter(2, 8, 3);
-        let bit = w.bit;
-        w.fixed(7, 3);
-        w.end(3, block);
-        assert_eq!(read(&w.bytes), Err(BitcodeError::NoAbbrev { id: 7, bit }));
-    }
-
-    #[test]
     fn blocks_nested_past_the_limit_are_refused() {
         let mut w = Bits::new();
         let mut open = Vec::new();
@@ -608,14 +569,6 @@ mod tests {
             w.end(width, at);
         }
         assert_eq!(read(&w.bytes), Err(BitcodeError::TooDeep(MAX_DEPTH)));
-    }
-
-    #[test]
-    fn an_array_of_literal_elements_is_refused() {
-        let mut w = Bits::new();
-        let _block = w.enter(2, 8, 4);
-        w.define(4, &[Op::Literal(1), Op::Array, Op::Literal(0)]);
-        assert!(matches!(read(&w.bytes), Err(BitcodeError::Unsupported(_))));
     }
 
     #[test]

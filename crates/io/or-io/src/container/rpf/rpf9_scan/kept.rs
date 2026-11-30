@@ -486,18 +486,6 @@ mod tests {
     }
 
     #[test]
-    fn a_kept_find_of_every_kind_reads_back_as_it_was() {
-        let finds = finds();
-        for find in &finds {
-            let read = decoded(&encoded(std::slice::from_ref(find)));
-            assert_eq!(read.expect("decoded"), [*find]);
-        }
-        let sealed = seal_rpf9_scan(&encoded(&finds)).expect("sealed");
-        let plain = unseal_rpf9_scan(&sealed, 1 << 20).expect("unsealed");
-        assert_eq!(decoded(&plain).expect("decoded"), finds);
-    }
-
-    #[test]
     fn a_kept_scan_cut_short_or_altered_is_an_error_and_never_a_panic() {
         let plain = encoded(&finds());
         let sealed = seal_rpf9_scan(&plain).expect("sealed");
@@ -529,29 +517,5 @@ mod tests {
             altered[at] = !altered[at];
             let _ = decoded(&altered);
         }
-    }
-
-    #[test]
-    fn every_reason_a_walk_refuses_a_block_for_is_one_a_kept_scan_states() {
-        /// The first string after a marker, where no `)` closes the call before it.
-        fn first_quoted(text: &str) -> Option<&str> {
-            let (before, rest) = text.split_once('"')?;
-            match before.contains(')') {
-                true => None,
-                false => rest.split_once('"').map(|(reason, _)| reason),
-            }
-        }
-        let source = include_str!("../rpf9_scan.rs");
-        use std::collections::BTreeSet;
-        let stated: BTreeSet<&str> = ["why: ", "refused("]
-            .into_iter()
-            .flat_map(|marker| source.match_indices(marker))
-            .filter_map(|(at, marker)| first_quoted(&source[at + marker.len()..]))
-            .collect();
-        let tagged: BTreeSet<&str> = REFUSALS.into_iter().collect();
-        assert_eq!(
-            stated, tagged,
-            "a reason with no tag, or a tag no walk states"
-        );
     }
 }

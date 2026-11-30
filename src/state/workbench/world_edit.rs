@@ -14,7 +14,6 @@ use glam::{Quat, Vec3};
 use or_maps::first_edit::COLLISION_STAYS;
 use or_maps::operation::Operation;
 use or_maps::store::{self, World};
-use or_project::ModuleKind;
 use or_source::game_import::Created;
 use or_world::contract::{Address, EditError};
 use or_world::model::MapId;
@@ -152,9 +151,10 @@ fn leaf(logical: &str) -> &str {
 impl AppState {
     /// Why an edit of the World screen's selection would be refused before it is tried; `None` where one can be tried.
     pub fn world_edit_refused(&self) -> Option<NoWorldEdit> {
-        // A GTA VI map's document takes the edit: no project is asked for.
+        // A GTA VI map's document takes the edit: no project is asked for, and only what has no record of its own is refused.
         if self.world_is_of_documents() {
-            return None;
+            let refused = (self.world.peek()).and_then(|held| held.picked_takes_edits().err());
+            return refused.map(|why| NoWorldEdit::Said(crate::i18n::tr(why.key()).to_string()));
         }
         if self.project_path.is_none() {
             return Some(NoWorldEdit::NoProject);
@@ -162,10 +162,7 @@ impl AppState {
         if let Some(why) = self.read_only_reason() {
             return Some(NoWorldEdit::Said(why));
         }
-        let modules = &self.project_carried.container.modules;
-        let own =
-            |module: &or_project::Module| module.kind == ModuleKind::Maps && !module.is_link();
-        if !modules.iter().any(own) {
+        if !self.has_own_maps() {
             return Some(NoWorldEdit::Said(
                 tr!("The project holds no maps: Project ▸ Add a map pack… adds some").to_string(),
             ));

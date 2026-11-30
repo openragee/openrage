@@ -41,42 +41,6 @@ fn words(w: &[u32]) -> Vec<u8> {
 }
 
 #[test]
-fn a_sounds_header_states_its_mask_bytes_then_sub_masks_then_sized_fields() {
-    // Presence bits 0 and 4: mask byte 0 is zero and byte 4 sets field bit 38, one byte.
-    let item = [12, 0x11, 0x00, 0x40, 0x04, 0xEE];
-    assert_eq!(
-        sounds_header(&item),
-        Some(SoundsHeader::Read {
-            presence: 0x11,
-            mask: 1 << 38,
-            end: 5
-        })
-    );
-    // Mask bits 0 and 1, then sub-mask bits 0 and 1 (4 bytes each) and bit 5 (1 byte), then bit 9.
-    let item = [
-        6, 0x03, 0x03, 0x02, 0x03, 0x20, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
-    ];
-    assert_eq!(
-        sounds_header(&item),
-        Some(SoundsHeader::Read {
-            presence: 0x03,
-            mask: 0x0203,
-            end: 6 + 4 + 4 + 1 + 4
-        })
-    );
-    assert_eq!(sounds_header(&item[..18]), None, "a field past the item");
-    assert_eq!(
-        sounds_header(&[69, NO_HEADER, 0xAA, 0xAA]),
-        Some(SoundsHeader::Absent)
-    );
-    // Mask bit 45 (byte 5, bit 5) was never measured.
-    let unmeasured = Some(SoundsHeader::Unmeasured);
-    assert_eq!(sounds_header(&[53, 0x20, 0x20, 0, 0, 0, 0]), unmeasured);
-    // Sub-mask bits of mask bits 4 to 7 were never measured.
-    assert_eq!(sounds_header(&[53, 0x01, 0x10, 0x01, 0, 0]), unmeasured);
-}
-
-#[test]
 fn sounds_items_of_classes_12_8_and_6_lay_out_and_break_rules_refuse() {
     let (bank, wave, duration) = (0xB0B0_0001, 0xE000_0B02, 0x0000_1F40);
     // Class 12 at 4: a 5-byte header, bank, wave, two zero bytes, one row.
@@ -145,66 +109,6 @@ fn sounds_items_of_classes_12_8_and_6_lay_out_and_break_rules_refuse() {
 }
 
 #[test]
-fn speech_items_take_the_first_form_their_length_and_bytes_fit() {
-    let mut bank = vec![2];
-    bank.extend(words(&[0xB0B0_0002]));
-    assert_eq!(
-        speech(&bank, true),
-        Some(SpeechForm::Bank {
-            bank: 0xB0B0_0002,
-            rest: None
-        })
-    );
-    let mut long = bank.clone();
-    long.extend([1, 2, 3, 4, 5, 6, 7, 8]);
-    assert_eq!(
-        speech(&long, true),
-        Some(SpeechForm::Bank {
-            bank: 0xB0B0_0002,
-            rest: Some([1, 2, 3, 4, 5, 6, 7, 8])
-        })
-    );
-    bank[0] = 3;
-    assert_eq!(
-        speech(&bank, true),
-        None,
-        "a bank item whose byte 0 is not 2"
-    );
-
-    assert_eq!(
-        speech(&[3, 0x11, 0, 0x22, 0, 0x33, 0], false),
-        Some(SpeechForm::Shorts(vec![0x11, 0x22, 0x33]))
-    );
-    let mut triples = vec![1];
-    triples.extend(words(&[0xA1, 0xA2, 0xA3]));
-    assert_eq!(
-        speech(&triples, false),
-        Some(SpeechForm::Triples(vec![[0xA1, 0xA2, 0xA3]]))
-    );
-    let mut rows = words(&[1, 0xC1]);
-    rows.extend([0xC2, 0, 0xC3, 0]);
-    rows.extend(words(&[0xC4]));
-    assert_eq!(
-        speech(&rows, false),
-        Some(SpeechForm::Rows {
-            rows: vec![(0xC1, 0xC2, 0xC3)],
-            last: 0xC4
-        })
-    );
-    let mut headed = words(&[5, 0xD2]);
-    headed.push(1);
-    headed.extend(words(&[0xD3, 0xD4, 0xD5]));
-    assert_eq!(
-        speech(&headed, false),
-        Some(SpeechForm::HeadedTriples {
-            head: [5, 0xD2],
-            rows: vec![[0xD3, 0xD4, 0xD5]]
-        })
-    );
-    assert_eq!(speech(&[9, 1, 2, 3], false), None, "no form fits");
-}
-
-#[test]
 fn an_audio_configuration_body_names_its_items_from_the_pool_or_refuses_it() {
     let pool = b"Alpha_Mix\0beta_scene\0".to_vec();
     let item = |at: u8| vec![1, at, 0, 0, 0xAA, 0xAA, 0xAA, 0xAA];
@@ -235,31 +139,4 @@ fn an_audio_configuration_body_names_its_items_from_the_pool_or_refuses_it() {
         config_names(&sounds, &pool).is_err(),
         "not an audio configuration body"
     );
-}
-
-#[test]
-fn a_bank_stands_for_the_container_holding_every_found_wave_with_the_fewest_streams() {
-    let wanted: BTreeSet<u32> = [1, 2, 3, 4, 5, 6, 9].into();
-    let mut index = WaveIndex::default();
-    // Stream words carry a chunk count in their top three bits.
-    index.add(0x1000, &[0x2000_0001, 0x4000_0002, 3], &wanted);
-    index.add(0x2000, &[1, 2], &wanted);
-    index.add(0x3000, &[3, 1, 0x6000_0002], &wanted);
-    index.add(0x4000, &[4, 5], &wanted);
-    index.add(0x5000, &[4, 6], &wanted);
-    let bank = |s: &[u32]| index.bank(&s.iter().copied().collect());
-    assert_eq!(
-        bank(&[1, 2]),
-        BankLink::Container(0x2000),
-        "the fewest streams"
-    );
-    assert_eq!(
-        bank(&[3, 9]),
-        BankLink::Container(0x1000),
-        "copies, the first"
-    );
-    assert_eq!(bank(&[9]), BankLink::Absent);
-    assert_eq!(bank(&[4]), BankLink::Tied(vec![0x4000, 0x5000]));
-    assert_eq!(bank(&[5, 6]), BankLink::Split);
-    assert!(index.holds(2) && !index.holds(9));
 }

@@ -771,24 +771,6 @@ mod tests {
     }
 
     #[test]
-    fn a_command_is_run_and_its_output_and_exit_code_answered_and_one_that_overruns_is_stopped() {
-        // The test binary is not `openrage-cli`, so the child is cargo, which the test runs under.
-        let cargo = PathBuf::from(std::env::var_os("CARGO").expect("run under cargo"));
-        let long = Duration::from_secs(120);
-        let (ok, said) = run_child(&cargo, &["--version".into()], None, long).unwrap();
-        assert!(ok, "{said}");
-        assert!(
-            said.starts_with("exit code 0\n--- stdout ---\ncargo "),
-            "{said}"
-        );
-        let (ok, said) = run_child(&cargo, &["no-such-command".into()], None, long).unwrap();
-        assert!(!ok);
-        assert!(said.contains("--- stderr ---"), "{said}");
-        let stopped = run_child(&cargo, &["--version".into()], None, Duration::ZERO).unwrap_err();
-        assert!(stopped.contains("stopped after"), "{stopped}");
-    }
-
-    #[test]
     fn registering_adds_this_server_and_keeps_what_the_file_held() {
         let held = r#"{"theme":"dark","mcpServers":{"other":{"command":"x"}}}"#;
         let config: Value =

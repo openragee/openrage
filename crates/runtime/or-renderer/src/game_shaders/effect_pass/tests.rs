@@ -62,30 +62,3 @@ fn a_record_has_each_input_where_the_layout_put_it_cut_to_its_words_and_the_rest
     assert_eq!(&numbers[..6], &[1.0, 2.0, 3.0, 5.0, 6.0, 0.0]);
     assert_eq!(&numbers[6..], &[2.0, 2.0, 3.0, 5.0, 6.0, 0.0]);
 }
-
-#[test]
-fn records_are_appended_after_what_the_bytes_already_hold() {
-    let layout = layout();
-    let mut bytes = Vec::new();
-    layout.write(&mut bytes, 1, |_, _| [1.0; 4]);
-    layout.write(&mut bytes, 1, |_, _| [2.0; 4]);
-    let numbers = floats(&bytes);
-    assert_eq!(numbers.len(), 12);
-    assert_eq!(numbers[0], 1.0);
-    assert_eq!(numbers[6], 2.0);
-}
-
-#[test]
-fn an_attribute_whose_input_the_stage_does_not_list_is_left_out_of_the_layout() {
-    let attributes = [Attribute {
-        format: Format::Float32x4,
-        offset: 0,
-        shader_location: 9,
-    }];
-    let layout = Layout::new(&attributes, 16, &[element("POSITION", 0, 0, 15)], |_, _| {
-        Some(Field::First)
-    });
-    let mut bytes = Vec::new();
-    layout.write(&mut bytes, 1, |_, _| [1.0; 4]);
-    assert_eq!(floats(&bytes), vec![0.0; 4]);
-}

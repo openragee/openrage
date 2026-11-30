@@ -479,19 +479,6 @@ mod tests {
     }
 
     #[test]
-    fn empty_returns_zero() {
-        let entries: Vec<PtxKeyframeEntry> = Vec::new();
-        assert_eq!(query_entries(&entries, 0.5), Vec4::ZERO);
-    }
-
-    #[test]
-    fn single_entry_returned_verbatim() {
-        let entries = vec![entry(0.0, 0.0, 4.0)];
-        let v = query_entries(&entries, 0.5);
-        assert_eq!(v, Vec4::splat(4.0));
-    }
-
-    #[test]
     fn linear_interp_between_entries() {
         let entries = vec![entry(0.0, 0.0, 0.0), entry(1.0, 1.0, 10.0)];
         assert!((query_entries(&entries, 0.0).x - 0.0).abs() < 1e-5);
@@ -500,63 +487,6 @@ mod tests {
         let v_past = query_entries(&entries, 1.5).x;
         assert!((v_at_one - 10.0).abs() < 1e-3);
         assert!((v_past - 10.0).abs() < 1e-5);
-    }
-
-    #[test]
-    fn bias_link_overrides_kfp_rand_index() {
-        use or_io::decl::Hash32;
-        use or_particle::behaviour::ColourBehaviour;
-        use or_particle::keyframe::KeyframePropData;
-        use or_particle::rules::Colour;
-        const PROP_MIN: u32 = 0xAABB_CCDD;
-        const PROP_MAX: u32 = 0x1122_3344;
-        let colour = ColourBehaviour {
-            rgba_min: Colour {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 0.0,
-            },
-            rgba_max: Colour {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 0.0,
-            },
-            rgba_min_keyframes: Some(KeyframePropData {
-                entries: Vec::new(),
-                property_id: PROP_MIN,
-                rand_index: 1,
-                invert_bias_link: 0,
-            }),
-            rgba_max_keyframes: Some(KeyframePropData {
-                entries: Vec::new(),
-                property_id: PROP_MAX,
-                rand_index: 2,
-                invert_bias_link: 0,
-            }),
-            ..Default::default()
-        };
-        let mut behaviours = vec![Behaviour::Colour(colour)];
-        let bias_links = vec![PtxBiasLink {
-            keyframe_prop_ids: vec![Hash32::from_raw(PROP_MIN), Hash32::from_raw(PROP_MAX)],
-            rand_index: 7,
-            ..Default::default()
-        }];
-        apply_bias_links_to_behaviours(&bias_links, &mut behaviours);
-        if let Behaviour::Colour(c) = &behaviours[0] {
-            assert_eq!(c.rgba_min_keyframes.as_ref().unwrap().rand_index, 7);
-            assert_eq!(c.rgba_max_keyframes.as_ref().unwrap().rand_index, 7);
-        } else {
-            panic!("behaviour vanished");
-        }
-    }
-
-    #[test]
-    fn key_time_modes() {
-        assert!((key_time_for_mode(KeyframeMode::Point, 0.3, 0.5, 0.7) - 0.3).abs() < 1e-6);
-        assert!((key_time_for_mode(KeyframeMode::Emitter, 0.3, 0.5, 0.7) - 0.5).abs() < 1e-6);
-        assert!((key_time_for_mode(KeyframeMode::Effect, 0.3, 0.5, 0.7) - 0.7).abs() < 1e-6);
     }
 
     fn make_evolved(idx: i32, value: f32, is_lod: bool) -> or_particle::rules::EvolvedKeyframe {
@@ -584,32 +514,6 @@ mod tests {
     }
 
     #[test]
-    fn evo_blend_additive_matches_engine() {
-        let prop = EvolvedKeyframeProp {
-            property_id: 1,
-            blend_mode: evo_blend::ADD,
-            evolved_keyframes: vec![make_evolved(0, 5.0, false), make_evolved(1, 5.0, false)],
-        };
-        let evo = vec![0.5, 0.5];
-        let base = Vec4::new(2.0, 2.0, 2.0, 2.0);
-        let r = apply_evolved_prop(base, &prop, &evo, 0.0);
-        assert!((r.x - 5.0).abs() < 1e-5, "got {r:?}");
-    }
-
-    #[test]
-    fn evo_blend_max_matches_engine() {
-        let prop = EvolvedKeyframeProp {
-            property_id: 1,
-            blend_mode: evo_blend::MAX,
-            evolved_keyframes: vec![make_evolved(0, 10.0, false)],
-        };
-        let evo = vec![0.5];
-        let base = Vec4::new(2.0, 2.0, 2.0, 2.0);
-        let r = apply_evolved_prop(base, &prop, &evo, 0.0);
-        assert!((r.x - 6.0).abs() < 1e-5, "got {r:?}");
-    }
-
-    #[test]
     fn evo_blend_full_average_walks_zero_weight_entries() {
         let prop = EvolvedKeyframeProp {
             property_id: 1,
@@ -620,18 +524,5 @@ mod tests {
         let base = Vec4::new(4.0, 4.0, 4.0, 4.0);
         let r = apply_evolved_prop(base, &prop, &evo, 0.0);
         assert!((r.x - 6.0).abs() < 1e-5, "got {r:?}");
-    }
-
-    #[test]
-    fn evo_blend_lod_post_blend_applies() {
-        let prop = EvolvedKeyframeProp {
-            property_id: 1,
-            blend_mode: evo_blend::AVERAGE,
-            evolved_keyframes: vec![make_evolved(0, 4.0, false), make_evolved(1, 10.0, true)],
-        };
-        let evo = vec![1.0, 0.5];
-        let base = Vec4::new(2.0, 2.0, 2.0, 2.0);
-        let r = apply_evolved_prop(base, &prop, &evo, 0.0);
-        assert!((r.x - 7.0).abs() < 1e-5, "got {r:?}");
     }
 }

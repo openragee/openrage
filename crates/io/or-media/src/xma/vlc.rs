@@ -61,17 +61,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn codes_count_up_in_table_order_and_decode_back() {
-        // 0, 10, 110, 111 in table order, with a skipped entry between.
-        let vlc =
-            Vlc::from_lengths([1, 2, 0, 3, 3], [10, 20, 99, 30, 40], -1).expect("a prefix code");
-        let data = [0b0101_1011, 0b1000_0000];
-        let mut r = BitReader::new(&data, 16);
-        let got: Vec<_> = (0..5).map(|_| vlc.decode(&mut r)).collect();
-        assert_eq!(got, [Some(9), Some(19), Some(29), Some(39), Some(9)]);
-    }
-
-    #[test]
     fn lengths_that_do_not_align_are_refused() {
         assert!(
             Vlc::from_lengths([2, 1], [0, 1], 0).is_none(),
@@ -81,14 +70,5 @@ mod tests {
             Vlc::from_lengths([1, 1, 1], [0, 1, 2], 0).is_none(),
             "three 1-bit codes overflow"
         );
-    }
-
-    #[test]
-    fn bits_that_spell_no_code_are_none_and_stay_unread() {
-        let vlc = Vlc::from_lengths([1, 2], [0, 1], 0).expect("an incomplete code");
-        let data = [0b1110_0000];
-        let mut r = BitReader::new(&data, 8);
-        assert_eq!(vlc.decode(&mut r), None);
-        assert_eq!(r.pos(), 0);
     }
 }

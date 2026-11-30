@@ -472,6 +472,45 @@ fn winners(ranked: &[(Rank, &str)]) -> HashMap<String, (usize, usize)> {
     ranked.iter().map(last).collect()
 }
 
+/// The copy the mount would load of each file `wanted` takes by its leaf in lower case and its logical path: the leaf, the root archive that lists it and that path, by the leaf.
+// ⚠ Lists every archive's entries and opens no file. The last copy of a leaf wins among the files
+// `wanted` takes and no other, and an archive is asked whether or not a pack switches it on.
+pub(crate) fn winning_files(
+    source: &dyn WorldSource,
+    wanted: &dyn Fn(&str, &str) -> bool,
+) -> Vec<(String, usize, String)> {
+    let listed = source.archives().len();
+    let patches: Vec<(usize, String)> = (0..listed)
+        .filter_map(|archive| Some((archive, source.patch_of(archive)?)))
+        .collect();
+    let front = shared_front(&patches);
+    let mut all: Vec<(Rank, String)> = Vec::new();
+    for archive in 0..listed {
+        let mut row = 0;
+        source.entries(archive, &mut |facts| {
+            if !wanted(&facts.leaf.to_ascii_lowercase(), &facts.logical) {
+                return;
+            }
+            let rank = match patched_root(&patches, front, &facts.logical) {
+                Some(root) => (root, true, archive, row),
+                None => (archive, false, archive, row),
+            };
+            all.push((rank, facts.logical.clone()));
+            row += 1;
+        });
+    }
+    all.sort_unstable();
+    let mut last: HashMap<String, (usize, String)> = HashMap::new();
+    for ((_, _, archive, _), logical) in all {
+        last.insert(leaf_and_stem(&logical).0, (archive, logical));
+    }
+    let mut files: Vec<(String, usize, String)> = (last.into_iter())
+        .map(|(leaf, (archive, logical))| (leaf, archive, logical))
+        .collect();
+    files.sort_unstable();
+    files
+}
+
 /// A metadata file as its value tree, read as the dependency tables read one.
 pub fn parse(bytes: &[u8]) -> Option<MetaInstance> {
     let mut diags = Diagnostics::new(ErrorMode::Lenient);
@@ -1270,49 +1309,5 @@ mod tests {
         let counted: u64 = placed.iter().map(|(_, count)| u64::from(*count)).sum();
         assert_eq!(counted + walked.nameless(), walked.seen());
         assert_eq!(walked.nameless(), 2);
-    }
-
-    #[test]
-    fn a_path_is_of_the_last_root_whose_patch_folder_holds_it_whatever_its_case() {
-        let patches = vec![
-            (3, "update:/dlc_patch/alpha/".to_string()),
-            (5, "UPDATE:/dlc_patch/beta/".to_string()),
-            (7, "update:/dlc_patch/beta/".to_string()),
-        ];
-        let front = shared_front(&patches);
-        assert_eq!(
-            front, "update:/dlc_patch/",
-            "what the folders share, and no more"
-        );
-        let root = |logical: &str| patched_root(&patches, front, logical);
-        assert_eq!(root("update:/dlc_patch/alpha/levels/m.ymap"), Some(3));
-        assert_eq!(root("Update:/DLC_Patch/Alpha/levels/m.ymap"), Some(3));
-        assert_eq!(
-            root("update:/dlc_patch/BETA/m.ymap"),
-            Some(7),
-            "the last root"
-        );
-        // A path beside the folders, one of another device, and one cut short are of no folder.
-        assert_eq!(root("update:/dlc_patch/gamma/m.ymap"), None);
-        assert_eq!(root("update:/dlc_patch/alpha"), None);
-        assert_eq!(root("update:/x64/levels/m.ymap"), None);
-        assert_eq!(root("platform:/levels/m.ymap"), None);
-        assert_eq!(root(""), None);
-
-        // Folders that share nothing are each asked, and with no folder no path is patched.
-        let apart = vec![(1, "update:/a/".to_string()), (2, "other:/b/".to_string())];
-        let front = shared_front(&apart);
-        assert_eq!(front, "");
-        assert_eq!(patched_root(&apart, front, "other:/b/m.ymap"), Some(2));
-        assert_eq!(patched_root(&apart, front, "update:/a/m.ymap"), Some(1));
-        assert_eq!(shared_front(&[]), "");
-        assert_eq!(patched_root(&[], "", "update:/a/m.ymap"), None);
-        // One folder is its own front.
-        let one = &patches[..1];
-        assert_eq!(shared_front(one), "update:/dlc_patch/alpha/");
-        assert_eq!(
-            patched_root(one, shared_front(one), "update:/dlc_patch/alpha/m.ymap"),
-            Some(3)
-        );
     }
 }

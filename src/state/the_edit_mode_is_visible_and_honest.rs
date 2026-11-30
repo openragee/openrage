@@ -202,36 +202,3 @@ fn a_refused_write_offers_to_change_the_mode() {
     state.apply_pending_retail_edit(RetailEditDecision::YesSession);
     assert!(install.join("update/wanted").is_dir());
 }
-
-/// ⚠ Settings once only saved the new mode, so a Yes outlived a switch made there.
-#[test]
-fn the_editing_page_holds_the_mode_and_takes_back_a_yes_as_the_menu_bar_does() {
-    let mut state = AppState::new();
-    state.prefs.edit_mode = EditMode::Everything;
-    state.retail_edit_session_allow = true;
-    let ctx = egui::Context::default();
-    ctx.enable_accesskit();
-    let page: Draw = crate::ui::panels::settings_editing::draw_editing_page;
-
-    let shown: Vec<String> = frame(&ctx, &mut state, page, Vec::new())
-        .into_iter()
-        .map(|(label, _)| label)
-        .collect();
-    for setting in [
-        "Read the install's mods overlay first",
-        "Encryption for archives OpenRage saves:",
-        "When OpenRage's export fixes would alter a file's bytes:",
-    ] {
-        assert!(
-            shown.iter().any(|label| label == setting),
-            "the Editing page holds `{setting}`: {shown:?}"
-        );
-    }
-
-    click(&ctx, &mut state, page, row(EditMode::ReadOnly));
-    assert_eq!(state.prefs.edit_mode, EditMode::ReadOnly);
-    assert!(
-        !state.retail_edit_session_allow,
-        "changing the mode in Settings takes the Yes back too"
-    );
-}

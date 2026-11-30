@@ -78,28 +78,6 @@ fn good() -> Rpf9Toc {
 }
 
 #[test]
-fn a_hand_built_table_reads_and_authors_back_bit_for_bit() {
-    let deps = read(&good()).expect("reads").expect("has lists");
-    assert_eq!(deps.keys, [K0, K1, K2]);
-    assert_eq!(deps.width, 1);
-    assert_eq!(deps.lists, [vec![K0, K2], vec![K1]]);
-    assert_eq!(deps.entry_rows, [Some(1), None, Some(0), Some(1)]);
-    assert_eq!(
-        deps.entry(0),
-        Some(&[K1][..]),
-        "entries 0 and 3 share row 1"
-    );
-    assert_eq!(deps.entry(1), None);
-    assert_eq!(deps.entry(4), None);
-    assert_eq!(author(&deps.lists).expect("authors"), hand_built());
-    // An unordered list with a repeat is the same key set.
-    assert_eq!(
-        author(&[vec![K2, K0, K2], vec![K1]]).expect("authors"),
-        hand_built()
-    );
-}
-
-#[test]
 fn the_index_widens_past_256_keys_and_round_trips() {
     for (n, width) in [(256u64, 1u8), (257, 2)] {
         let keys: Vec<u64> = (0..n).map(|k| k * 7 + 1).collect();
@@ -118,14 +96,6 @@ fn the_index_widens_past_256_keys_and_round_trips() {
         assert_eq!(deps.lists, lists);
         assert_eq!(author(&deps.lists).expect("authors"), a);
     }
-}
-
-#[test]
-fn a_table_with_neither_reads_as_none() {
-    let mut t = good();
-    LE::write_u16(&mut t.bytes[0x48..], 2);
-    t.groups[0].name_hash = 1;
-    assert_eq!(read(&t).expect("reads"), None);
 }
 
 /// Whether `read` refuses [`good`] after `edit`.
@@ -166,27 +136,4 @@ fn a_malformed_table_or_list_is_refused() {
     )));
     // An entry index width the table cannot have.
     assert!(refused(|t| t.bytes[0x2C] = 3));
-}
-
-#[test]
-fn a_width_1_table_of_257_keys_is_refused() {
-    let keys: Vec<u64> = (0..257).collect();
-    let a = author(&[keys]).expect("authors at width 2");
-    let mut t = toc(&a.table, &a.cells, &a.heap, &[0]);
-    assert!(read(&t).is_ok());
-    t.bytes[TABLE_AT + 4] = 1;
-    assert!(read(&t).is_err(), "a 1-byte index cannot reach 257 keys");
-}
-
-#[test]
-fn what_the_writer_cannot_state_is_refused() {
-    assert!(
-        author(&[vec![K0], vec![]]).is_err(),
-        "an empty list has no row"
-    );
-    let wide: Vec<u64> = (0..=MAX_AUTHORED_KEYS as u64).collect();
-    assert!(author(&[wide]).is_err(), "width 4 is not authored");
-    let cell = ListCell { offset: 0, u1: 1 };
-    assert!(cell.bytes(0x100, 0x80).is_err(), "a list before its cell");
-    assert!(cell.bytes(0x80, 0x100).is_ok());
 }

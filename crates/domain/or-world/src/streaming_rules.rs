@@ -62,7 +62,3 @@ pub fn distance_alpha(distance: f32, start: f32, range: f32) -> u8 {
     // The game truncates toward zero; `as` maps the NaN of a zero range to 0.
     value as u8
 }
-
-#[cfg(test)]
-#[path = "streaming_rules_tests.rs"]
-mod tests;

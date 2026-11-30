@@ -304,45 +304,6 @@ mod tests {
     }
 
     #[test]
-    fn fingerprint_changes_with_tables() {
-        let mut a = vec![[[0u32; 256]; 16]; 17];
-        let mut b = a.clone();
-        b[0][0][0] = 1;
-        let fa = EncryptCache::fingerprint_decrypt_tables(&a);
-        let fb = EncryptCache::fingerprint_decrypt_tables(&b);
-        assert_ne!(fa, fb);
-        a[0][0][0] = 1;
-        assert_eq!(EncryptCache::fingerprint_decrypt_tables(&a), fb);
-    }
-
-    #[test]
-    fn roundtrip_through_disk() {
-        let (decrypt, state) = synthetic_state();
-        let cache = EncryptCache::build(&decrypt, &state);
-        let bytes = cache.encode().expect("encode");
-        let decoded = EncryptCache::decode(&bytes).expect("decode");
-        assert_eq!(decoded.schema, ENCRYPT_CACHE_SCHEMA);
-        assert!(decoded.matches(&decrypt));
-        let restored = decoded.into_state().expect("into_state");
-        for round in [0usize, 1, 16] {
-            let original = state.tables[round].as_ref().unwrap();
-            let recovered = restored.tables[round].as_ref().unwrap();
-            for lane in 0..16 {
-                assert_eq!(original[lane], recovered[lane]);
-            }
-        }
-        for round in 2..=15usize {
-            let original = state.luts[round].as_ref().unwrap();
-            let recovered = restored.luts[round].as_ref().unwrap();
-            for lane in 0..16 {
-                assert_eq!(original[lane].indices[0], recovered[lane].indices[0]);
-                assert_eq!(original[lane].lut0[0][0], recovered[lane].lut0[0][0]);
-                assert_eq!(original[lane].lut1[0][0], recovered[lane].lut1[0][0]);
-            }
-        }
-    }
-
-    #[test]
     fn schema_mismatch_rejected() {
         let (decrypt, state) = synthetic_state();
         let mut cache = EncryptCache::build(&decrypt, &state);

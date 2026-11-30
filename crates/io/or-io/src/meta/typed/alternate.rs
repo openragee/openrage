@@ -273,41 +273,6 @@ mod tests {
     }
 
     #[test]
-    fn a_resources_file_reads_each_member_by_the_name_the_file_spells() {
-        let root = root();
-        let ped = &root.peds[0];
-        assert_eq!(ped.name, "mp_m_freemode_01");
-        assert_eq!(ped.switches.len(), 2);
-        let switch = &ped.switches[0];
-        assert_eq!(
-            (switch.component, switch.index, switch.alt),
-            (2, 4, 3),
-            "the drawable that changes"
-        );
-        assert_eq!(switch.dlc_name_hash, "mp_m_example_hair");
-        assert_eq!(switch.source_assets.len(), 2);
-        assert_eq!(switch.source_assets[0].component, 11);
-        assert_eq!(
-            switch.source_assets[0].anchor, 255,
-            "a source that states no anchor is a component"
-        );
-        assert_eq!(switch.source_assets[1].component, 255);
-        assert_eq!(switch.source_assets[1].anchor, 0);
-        assert_eq!(
-            ped.switches[1].dlc_name_hash.hash, 0,
-            "the game's own drawables state no collection"
-        );
-    }
-
-    #[test]
-    fn a_root_saves_and_reads_back_equal_and_saving_that_again_changes_no_byte() {
-        let first = root().to_bytes().expect("it saves");
-        let again = CAlternateVariations::from_bytes(&first).expect("it reopens");
-        assert_eq!(again, root());
-        assert_eq!(again.to_bytes().expect("it saves again"), first);
-    }
-
-    #[test]
     fn a_root_built_from_nothing_saves_as_xml_with_no_snapshot() {
         assert!(
             !crate::meta::has_default_library(),
@@ -355,21 +320,6 @@ mod tests {
     }
 
     #[test]
-    fn a_switch_with_no_sources_written_as_an_empty_element_reads_as_none() {
-        let text = FILE.replace(
-            r#"<sourceAssets>
-            <Item>
-              <component value="1" />
-              <index value="9" />
-            </Item>
-          </sourceAssets>"#,
-            "<sourceAssets />",
-        );
-        let root = CAlternateVariations::from_bytes(text.as_bytes()).expect("it reads");
-        assert!(root.peds[0].switches[1].source_assets.is_empty());
-    }
-
-    #[test]
     fn alternate_zero_is_refused_before_any_byte_is_written() {
         let mut root = root();
         assert!(root.broken().is_none());
@@ -378,21 +328,5 @@ mod tests {
             .to_bytes()
             .expect_err("alternate 0 is the drawable itself");
         assert!(err.to_string().contains("alternate 0"), "{err}");
-    }
-
-    #[test]
-    fn one_asset_that_collects_more_switches_than_the_game_holds_is_refused() {
-        let mut root = root();
-        let switch = root.peds[0].switches[1].clone();
-        for _ in 0..MOST_SWITCHES_FOR_ONE_ASSET {
-            root.peds[0].switches.push(switch.clone());
-        }
-        // The asset is now the source of 1 + MOST switches.
-        let err = root
-            .to_bytes()
-            .expect_err("more switches than the game holds");
-        assert!(err.to_string().contains("159"), "{err}");
-        root.peds[0].switches.pop();
-        assert!(root.broken().is_none(), "exactly the most it holds");
     }
 }

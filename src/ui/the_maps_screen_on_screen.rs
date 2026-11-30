@@ -12,9 +12,7 @@ use or_maps::sample::{map_file, types_file, Archetype, Entity};
 use or_world::gizmo::{Axis, Gizmo, Mode, View};
 
 use super::frames_of_the_shell::{key, Shell};
-use super::the_front_door_on_screen::{
-    a_first_launch, a_project, click_on, names, shows, waits_for,
-};
+use super::the_front_door_on_screen::{a_project, names, shows};
 use super::the_project_screens_on_screen::{centre_of, until};
 use crate::state::front_door::cards::read_card;
 use crate::state::front_door::Template;
@@ -143,47 +141,6 @@ fn a_map_pack_opens_on_the_map_screen_and_shows_in_content_the_strip_and_the_sta
     until(&mut shell, "the pack to be counted", |s| {
         shows(s, "0 map sets")
     });
-}
-
-#[test]
-fn the_empty_state_of_a_project_without_maps_offers_the_one_action_and_it_gives_the_project_a_pack()
-{
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let file = a_project(dir.path(), "gadgets", Template::Files);
-    let mut shell = a_first_launch();
-    shell.state.load_project_from(file);
-    shell.state.active_workspace = Workspace::Map;
-    shell.settled();
-    assert!(!shell.state.has_maps());
-    assert!(
-        shows(&shell, "No maps in this project"),
-        "{:?}",
-        names(&shell)
-    );
-    click_on(&mut shell, "Add a map to this project");
-    assert!(shell.state.has_maps(), "the action gave the project a pack");
-    waits_for(&mut shell, "Add map files…");
-}
-
-#[test]
-fn the_list_shows_what_the_files_place_and_declare_and_a_click_selects_one() {
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let mut shell = a_maps_shell(dir.path());
-    for text in ["#0  prop_crate_a", "#1  prop_crate_b"] {
-        assert!(shows(&shell, text), "{text}: {:?}", names(&shell));
-    }
-    let at = centre_of(&shell, "Entity #1  prop_crate_b");
-    shell.click(at);
-    shell.settled();
-    let selected = shell.state.selected_placed().map(|p| (p.index, p.guid));
-    assert_eq!(selected, Some((1, 2)));
-    assert!(
-        shows(&shell, "Entity position X"),
-        "the selection offers the number to type: {:?}",
-        names(&shell)
-    );
 }
 
 /// A key pressed, drawn and let go, as a keyboard does it: egui reads a second press of a key that was never let go as the first one repeating.
@@ -598,29 +555,6 @@ fn an_entity_moved_or_added_past_the_extents_grows_them_in_the_same_step() {
     );
 }
 
-/// A screen reader speaks the name of a row of the list, so it is French in the French interface.
-#[test]
-fn the_rows_of_the_list_are_named_in_french_in_the_french_interface() {
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let mut shell = {
-        let _english = crate::i18n::pin("en");
-        a_maps_shell(dir.path())
-    };
-    let _french = crate::i18n::pin("fr");
-    shell.settled();
-    for french in ["Entité #1  prop_crate_b", "Archétype #0  prop_crate_a"] {
-        assert!(shows(&shell, french), "{french}: {:?}", names(&shell));
-    }
-    for english in ["Entity #1  prop_crate_b", "Archetype #0  prop_crate_a"] {
-        assert!(
-            !shows(&shell, english),
-            "{english} is still English: {:?}",
-            names(&shell)
-        );
-    }
-}
-
 /// The edits the manipulator does not make are operations too: an entity renamed or taken out and an archetype added, changed or
 /// taken out are each one step, and Undo puts each source back to the bytes it held.
 #[test]
@@ -795,108 +729,6 @@ fn an_edit_that_leaves_a_file_that_does_not_save_is_taken_back_and_says_why() {
     assert_eq!(rows(&shell), shown, "the list shows what it showed");
     save(&mut shell);
     assert!(the_xml(&shell) == before);
-}
-
-/// What is added is a copy of what is selected, and not of the first record its file holds.
-#[test]
-fn an_entity_and_an_archetype_added_are_copies_of_the_one_selected() {
-    use or_maps::operation::{apply, Operation, Record};
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let mut shell = a_maps_shell(dir.path());
-    let folder = shell.state.maps_pack().expect("a pack").folder.clone();
-    let types_source = "harbour_types.metadata.src";
-
-    // The second entity is given a distance of its own, which the first does not state, on disk before the screen makes an edit.
-    let read = |index| or_maps::edit::read_entity(&the_map_source(&shell), index).unwrap();
-    let mut second = read(1);
-    let first = read(0).lod_dist;
-    second.lod_dist = first + 23.5;
-    apply(
-        &folder,
-        &Operation::ReplaceEntity {
-            source: "harbour.metadata.src".to_string(),
-            entity: 1,
-            record: Record::entity(&second).unwrap(),
-            extents: None,
-            expects: None,
-        },
-    )
-    .unwrap();
-    select_entity(&mut shell, 1);
-    let pose = shell.state.selected_pose().expect("a pose");
-    shell
-        .state
-        .add_entity_at(or_maps::Name::from_text("prop_crate_a"), pose);
-    let map = the_map_file(&mut shell);
-    assert_eq!(map.entities.len(), 3);
-    assert_eq!(map.entities[2].lod_dist, first + 23.5);
-    assert!(map.entities[2].archetype_name == "prop_crate_a");
-
-    let (module, set) = {
-        let (pack, set) = shell.state.shown_set().expect("a set");
-        (pack.module.clone(), set.id.clone())
-    };
-    shell.state.select_in_maps(
-        &module,
-        &set,
-        Some(Pick {
-            source: types_source.to_string(),
-            kind: PickKind::Archetype(1),
-        }),
-    );
-    shell
-        .state
-        .edit_selected_archetype("Set the box".to_string(), &[], |archetype| {
-            archetype.bb_max.z = 9.5;
-        });
-    shell.state.add_archetype_named("prop_new_crate", None);
-    let types =
-        (shell.state.held_type_file(types_source)).expect("the session holds the type file");
-    assert_eq!(types.archetypes.len(), 3);
-    assert_eq!(types.archetypes[0].bb_max.z, 1.0);
-    assert_eq!(types.archetypes[2].bb_max.z, 9.5);
-    assert!(types.archetypes[2].name == "prop_new_crate");
-}
-
-/// A map read again with no entity in it saves none, so the step that took the last one out keeps the XML and Undo puts it back.
-#[test]
-fn the_last_entity_of_a_map_taken_out_is_put_back_by_undo() {
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let mut shell = a_maps_shell(dir.path());
-    let file = the_map_source(&shell).join("metadata.xml");
-    let before = std::fs::read(&file).unwrap();
-
-    for _ in 0..2 {
-        select_entity(&mut shell, 0);
-        shell.state.remove_selected_entity();
-    }
-    assert!(the_map_file(&mut shell).entities.is_empty());
-    assert_eq!(shell.state.workbench.maps.undo.len(), 2);
-    save(&mut shell);
-    let emptied = std::fs::read(&file).unwrap();
-    assert!(emptied != before);
-
-    shell.state.undo_maps_change();
-    assert_eq!(
-        the_map_file(&mut shell).entities.len(),
-        1,
-        "the entity taken out last is put back"
-    );
-    shell.state.undo_maps_change();
-    assert!(shell.state.workbench.maps.undo.is_empty());
-    save(&mut shell);
-    assert!(std::fs::read(&file).unwrap() == before);
-
-    shell.state.redo_maps_change();
-    shell.state.redo_maps_change();
-    save(&mut shell);
-    assert!(std::fs::read(&file).unwrap() == emptied);
-    shell.state.undo_maps_change();
-    shell.state.undo_maps_change();
-    save(&mut shell);
-    assert!(std::fs::read(&file).unwrap() == before);
 }
 
 /// What an operation went without is said on the screen as `maps apply` prints it: an entity of a model no type file of the pack

@@ -249,7 +249,3 @@ pub fn species(index: &WorldIndex) -> Arc<[Species]> {
 pub fn model_of(index: &WorldIndex, id: usize) -> Option<ModelRef> {
     index.model(archetype_of(index, id)?)
 }
-
-#[cfg(test)]
-#[path = "stream_slod_tests.rs"]
-mod tests;

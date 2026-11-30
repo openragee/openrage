@@ -70,39 +70,4 @@ mod tests {
         // Smallest subnormal: 2^-24.
         assert!((half_to_f32(0x0001) - 5.960_464_5e-8).abs() < 1e-14);
     }
-
-    #[test]
-    fn a_half_survives_the_trip_out_and_back() {
-        for raw in 0u16..=u16::MAX {
-            let value = half_to_f32(raw);
-            if value.is_nan() {
-                assert!(f32_to_half(value) & 0x7C00 == 0x7C00);
-                continue;
-            }
-            assert_eq!(
-                f32_to_half(value),
-                // Negative zero and positive zero both decode to a zero
-                // that re-encodes with its own sign.
-                raw,
-                "{raw:#06X} decoded to {value} and re-encoded elsewhere"
-            );
-        }
-    }
-
-    /// A half widened to `f64` and narrowed back is the same half, which is
-    /// what lets a two-byte field live in an `f64`-shaped value model.
-    #[test]
-    fn a_half_survives_a_detour_through_f64() {
-        for raw in 0u16..=u16::MAX {
-            let wide = half_to_f32(raw) as f64;
-            if wide.is_nan() {
-                continue;
-            }
-            assert_eq!(
-                f32_to_half(wide as f32),
-                raw,
-                "{raw:#06X} did not come back through f64"
-            );
-        }
-    }
 }

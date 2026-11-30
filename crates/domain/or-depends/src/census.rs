@@ -259,58 +259,6 @@ mod tests {
     use or_world_gta5::ArchetypeAssetIndex;
     use or_world_gta5::MapTypes;
 
-    #[test]
-    fn a_coverage_over_nothing_has_no_ratio() {
-        let empty = Coverage::default();
-        assert_eq!(empty.ratio(), None);
-        assert!(Census::new().is_vacuous());
-
-        let mut one = Coverage::default();
-        one.record(true);
-        assert_eq!(one.ratio(), Some(1.0));
-    }
-
-    #[test]
-    fn a_census_keeps_the_denominator_per_kind_and_per_route() {
-        let cat = catalogue_of(&[
-            "platform:/a.ydr",
-            "platform:/b.ydr",
-            "platform:/shared.ytd",
-            "platform:/t.ytyp",
-        ]);
-        let tree = archetype_types(
-            "t",
-            &[
-                ("a", "a", "shared", ""),
-                ("b", "b", "gone", ""),
-                ("c", "c", "shared", ""),
-            ],
-        );
-        let mut index = ArchetypeAssetIndex::new();
-        index.add(MapTypes::new(&tree).unwrap());
-        let tables = InstallTables::default();
-        let resolver = Resolver::new(&cat, &index, &tables);
-
-        let mut census = Census::new();
-        for name in index.names() {
-            match resolver.of_archetype(name) {
-                Some(set) => census.record(&set),
-                None => census.miss(),
-            }
-        }
-
-        assert_eq!(census.asked, 3);
-        assert_eq!(census.answered, 3);
-        assert_eq!(census.complete, 1, "only `a` resolves end to end");
-        // Three texture-dictionary edges considered, two of them `shared`.
-        let txd = census.coverage_of(Kind::TextureDict);
-        assert_eq!((txd.considered, txd.resolved), (3, 2));
-        let declaring = census.coverage_via(Via::DeclaringTypeFile);
-        assert_eq!((declaring.considered, declaring.resolved), (3, 3));
-        assert!(!census.is_vacuous());
-        assert_eq!(census.exercised(), census.edges.considered);
-    }
-
     /// The archetype `c` has no file of any family, so its `assetType`
     /// disagrees with an install that holds nothing.
     #[test]

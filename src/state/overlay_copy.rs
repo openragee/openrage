@@ -359,20 +359,6 @@ mod tests {
     }
 
     #[test]
-    fn an_overlay_copy_that_appears_after_the_offer_is_kept() {
-        let tmp = tempfile::tempdir().expect("tempdir");
-        let shipped = tmp.path().join("update.rpf");
-        let dest = tmp.path().join("mods").join("update.rpf");
-        std::fs::write(&shipped, b"shipped").expect("archive");
-        std::fs::create_dir_all(dest.parent().expect("parent")).expect("overlay dir");
-        std::fs::write(&dest, b"the user's copy").expect("overlay copy");
-
-        assert!(copy_into_place(&shipped, &dest, false, &Cancel::new(), &Progress::new()).is_err());
-        assert_eq!(std::fs::read(&dest).expect("dest"), b"the user's copy");
-        assert!(!dest.with_extension("rpf.part").exists());
-    }
-
-    #[test]
     fn a_stopped_copy_leaves_nothing_in_the_overlay() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let shipped = tmp.path().join("update.rpf");

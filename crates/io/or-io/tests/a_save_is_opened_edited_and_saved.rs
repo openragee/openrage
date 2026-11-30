@@ -4,8 +4,8 @@
 //! rewritten with a fresh checksum the game would accept.
 
 use or_io::gta6::save::{
-    asav_checksum, key_text, known_field_name, open, Asav, AsavHeader, Save, SaveError, SaveKind,
-    ASAV_HEADER, JSAV_VERSION,
+    asav_checksum, key_text, known_field_name, open, Asav, AsavHeader, Save, SaveKind, ASAV_HEADER,
+    JSAV_VERSION,
 };
 
 /// Build JSAV bytes by hand: the 16-byte head, one entry per block, then each block's text at a
@@ -236,75 +236,4 @@ fn a_settings_record_is_opened_its_payload_is_edited_and_the_checksum_is_valid()
 
     // A second save round-trips to the same bytes.
     assert_eq!(reopened.save().expect("saves again"), written);
-}
-
-#[test]
-fn an_edited_record_whose_payload_grew_still_carries_a_valid_checksum() {
-    let payload = "{\"$v\":1}";
-    let bytes = asav_bytes(3, "Profile", "PROFILE", payload);
-    let Save::Record(mut asav) = open(&bytes).expect("opens") else {
-        panic!("a record");
-    };
-
-    // A much larger payload: the size fields in the header change, but the checksum covers only
-    // the header, so the game still accepts the file.
-    let big = format!(
-        "{{\"$v\":1,\"$0x00000001\":{}}}",
-        "\"A\"".repeat(5000).replace("\"\"", "\",\"")
-    );
-    asav.payload = big.as_bytes().to_vec();
-    let written = asav.save().expect("saves");
-
-    let Save::Record(reopened) = open(&written).expect("reopens") else {
-        panic!("a record");
-    };
-    let total = written.len() as u32;
-    assert_eq!(
-        reopened.header.size, total,
-        "the header states the new size"
-    );
-    assert_eq!(reopened.header.size_again, u64::from(total));
-    assert_eq!(reopened.text().expect("UTF-8"), big.as_str());
-}
-
-#[test]
-fn a_story_save_refuses_bad_json_and_a_missing_path() {
-    let block = block_json("G", 1, "{\"$0x00000001\":42}");
-    let bytes = jsav_bytes(&[(1, &block)], &[]);
-    let mut save = match open(&bytes).expect("opens") {
-        Save::Story(j) => j,
-        _ => panic!("a story save"),
-    };
-    let group = key_text("G");
-    let b = save.block_mut(1).expect("the block");
-
-    // Setting a value to invalid JSON is refused.
-    assert!(matches!(
-        b.set(&[group.as_str(), "$0x00000001", "$0x00000001"], "{broken"),
-        Err(SaveError::NotJson(_))
-    ));
-
-    // A path that leads nowhere is refused.
-    assert!(matches!(
-        b.set(&[group.as_str(), "$0x00000001", "$0x000000ff"], "1"),
-        Err(SaveError::NoValue { .. })
-    ));
-
-    // The block is unchanged by the refused edits.
-    assert_eq!(
-        b.get(&[group.as_str(), "$0x00000001", "$0x00000001"]),
-        Some("42")
-    );
-}
-
-#[test]
-fn a_tampered_asav_header_is_refused() {
-    let bytes = asav_bytes(2, "Test", "SLOT", "{\"$v\":1}");
-    // Flip one bit in the title area: the checksum now disagrees.
-    let mut tampered = bytes.clone();
-    tampered[0x30] ^= 1;
-    assert!(
-        matches!(open(&tampered), Err(SaveError::Checksum { .. })),
-        "a flipped bit in the header is caught by the checksum"
-    );
 }

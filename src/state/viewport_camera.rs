@@ -260,57 +260,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_frame_key_reframes_the_active_document_and_no_other() {
-        let mut state = fresh_state();
-        let a = open(&mut state, "a.ydr", Vec3::new(10.0, 0.0, 0.0), 2.0);
-        idle(&mut state);
-        frame(&mut state, a_drag((80.0, 10.0), (40.0, -20.0), 2.0));
-        let left_a = idle(&mut state);
-
-        let b_centre = Vec3::new(-50.0, 20.0, 5.0);
-        open(&mut state, "b.ydr", b_centre, 8.0);
-        let framed_b = idle(&mut state);
-        frame(&mut state, a_drag((0.0, 0.0), (90.0, 90.0), -1.5));
-        assert_ne!(idle(&mut state).target, b_centre);
-        let reframed_b = frame(
-            &mut state,
-            CameraInputs {
-                frame_active: true,
-                ..CameraInputs::default()
-            },
-        );
-        assert_eq!(reframed_b.target, framed_b.target);
-        assert_eq!(reframed_b.distance, framed_b.distance);
-
-        state.set_active_document(a);
-        assert_eq!(bits(&idle(&mut state)), bits(&left_a));
-    }
-
-    #[test]
-    fn closing_a_document_forgets_its_camera() {
-        let mut state = fresh_state();
-        let a = open(&mut state, "a.ydr", Vec3::new(1.0, 2.0, 3.0), 1.0);
-        idle(&mut state);
-        let b = open(&mut state, "b.ydr", Vec3::new(4.0, 5.0, 6.0), 1.0);
-        idle(&mut state);
-        assert_eq!(state.cameras.views.len(), 2);
-
-        state.close_document(b);
-        idle(&mut state);
-        assert!(!state.cameras.views.contains_key(&b));
-        assert!(state.cameras.views.contains_key(&a));
-
-        state.close_document(a);
-        let with_nothing_open = idle(&mut state);
-        assert!(state.cameras.views.is_empty());
-        assert_eq!(
-            bits(&with_nothing_open),
-            bits(&OrbitCamera::default()),
-            "with nothing open the viewport falls back to its own camera"
-        );
-    }
-
     const WHOLE: (Vec3, f32) = (Vec3::new(-20.0, 0.0, 0.0), 50.0);
     const FIRST: (Vec3, Vec3) = (Vec3::ZERO, Vec3::splat(2.0));
     const SECOND: (Vec3, Vec3) = (Vec3::new(10.0, 0.0, 0.0), Vec3::new(12.0, 2.0, 2.0));

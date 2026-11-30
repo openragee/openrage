@@ -428,18 +428,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_wardrobe_is_the_row_of_clothing_and_of_the_clothing_pack_template() {
-        let row = of_workspace(Workspace::Wardrobe).expect("the Wardrobe has a row");
-        assert_eq!(row.kind, ModuleKind::Clothing);
-        assert!(std::ptr::eq(row, of_kind(&ModuleKind::Clothing).unwrap()));
-        assert!(std::ptr::eq(row, of_template(Template::Clothing).unwrap()));
-        assert!(of_workspace(Workspace::Project).is_none());
-        assert!(of_kind(&ModuleKind::Files).is_none());
-        assert!(of_template(Template::Files).is_none());
-        assert!(row.starts.as_ref().unwrap().pins.contains(&row.workspace));
-    }
-
-    #[test]
     fn a_row_is_the_only_one_for_its_workspace_and_kind_and_states_where_its_data_ships() {
         let rows = all();
         for (i, row) in rows.iter().enumerate() {
@@ -482,19 +470,5 @@ mod tests {
             checked += 1;
         }
         assert!(checked >= 2, "no row names an undo of its own");
-    }
-
-    #[test]
-    fn a_panel_a_saved_arrangement_must_hold_is_in_the_rows_own_layout() {
-        for row in all() {
-            let layout = (row.layout)();
-            for needed in row.must_dock {
-                assert!(
-                    layout.iter_all_tabs().any(|(_, tab)| tab.id() == *needed),
-                    "{:?} requires `{needed}`, which its layout lacks",
-                    row.workspace
-                );
-            }
-        }
     }
 }

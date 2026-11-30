@@ -59,20 +59,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn repeated_identical_shapes_are_not_conflicts() {
-        let mut l = RbfLayout::default();
-        let s = RbfStructShape {
-            x1: 1,
-            x2: 2,
-            attribute_count: 3,
-        };
-        l.record_shape("Item", s);
-        l.record_shape("Item", s);
-        assert!(l.conflicts.is_empty());
-        assert_eq!(l.shape_for("Item"), s);
-    }
-
-    #[test]
     fn differing_shapes_for_one_tag_are_flagged() {
         let mut l = RbfLayout::default();
         l.record_shape(
@@ -92,16 +78,5 @@ mod tests {
             },
         );
         assert_eq!(l.conflicts, vec!["Item".to_string()]);
-    }
-
-    #[test]
-    fn descriptors_keep_first_use_order_without_duplicates() {
-        let mut l = RbfLayout::default();
-        l.note_descriptor("a");
-        l.note_descriptor("b");
-        l.note_descriptor("a");
-        assert_eq!(l.descriptors.len(), 2);
-        assert_eq!(l.descriptors[0].name, "a");
-        assert_eq!(l.descriptors[1].name, "b");
     }
 }

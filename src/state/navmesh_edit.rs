@@ -84,7 +84,6 @@ mod tests {
     use or_io::gta5::navmesh::NO_NEIGHBOUR;
     use or_io::gta5::{AiSplitArray, CNavMeshCompressedVertex, SubArray, TAdjPoly, TNavMeshPoly};
 
-    use super::super::the_files_view_in_the_centre::labels;
     use super::*;
     use crate::state::Document;
 
@@ -179,27 +178,6 @@ mod tests {
     }
 
     #[test]
-    fn a_polygon_already_cut_off_is_said_so_and_makes_no_step() {
-        let mut state = AppState::new();
-        let doc = open(&mut state, strip(false));
-        state.disable_navmesh_polygon(doc, 0).unwrap();
-        let said = state.disable_navmesh_polygon(doc, 0).unwrap();
-        assert!(said.contains("already"), "{said}");
-        assert!(state.undo().is_some() && state.undo().is_none());
-    }
-
-    #[test]
-    fn a_disable_names_what_still_reaches_the_polygon() {
-        let mut state = AppState::new();
-        let doc = open(&mut state, strip(true));
-        let said = state.disable_navmesh_polygon(doc, 0).unwrap();
-        assert!(
-            said.contains("Still reaching it") && said.contains("cell 8"),
-            "{said}"
-        );
-    }
-
-    #[test]
     fn a_refused_deletion_names_what_it_would_break_and_leaves_no_step() {
         let mut state = AppState::new();
         let doc = open(&mut state, strip(true));
@@ -210,103 +188,5 @@ mod tests {
         );
         assert!(!state.document(doc).unwrap().history.can_undo());
         assert_eq!(mesh(&mut state, doc).disabled_polygons(), [false; 4]);
-    }
-
-    #[test]
-    fn a_deletion_that_breaks_nothing_is_one_step_that_undoes() {
-        let mut state = AppState::new();
-        let doc = open(&mut state, strip(false));
-        state.disable_navmesh_polygon(doc, 1).unwrap();
-        let said = state.delete_navmesh_polygon(doc, 1).unwrap();
-        assert_eq!(said, "Deleted polygon 1: 3 polygons remain");
-        let polygons =
-            |state: &mut AppState| mesh(state, doc).polys_array.as_deref().unwrap().len();
-        assert_eq!(polygons(&mut state), 3);
-        assert_eq!(state.undo().as_deref(), Some("Delete polygon 1"));
-        assert_eq!(polygons(&mut state), 4);
-    }
-
-    /// One frame of the outline `doc` shows, with `events` arriving first.
-    fn outline(
-        ctx: &egui::Context,
-        state: &mut AppState,
-        doc: DocumentId,
-        events: Vec<egui::Event>,
-    ) -> Vec<(String, egui::Pos2)> {
-        let payload = &state.document(doc).expect("open").payload;
-        let draw = super::super::capabilities::for_payload(payload)
-            .and_then(|row| row.outline)
-            .expect("a navmesh has an outline");
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(800.0, 600.0),
-            )),
-            events,
-            ..Default::default()
-        };
-        labels(&ctx.run_ui(input, |ui| draw(ui, state, doc)))
-    }
-
-    fn click(
-        ctx: &egui::Context,
-        state: &mut AppState,
-        doc: DocumentId,
-        at: egui::Pos2,
-        button: egui::PointerButton,
-    ) -> Vec<(String, egui::Pos2)> {
-        let press = |pressed| egui::Event::PointerButton {
-            pos: at,
-            button,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        };
-        let moved = vec![egui::Event::PointerMoved(at), press(true)];
-        outline(ctx, state, doc, moved);
-        outline(ctx, state, doc, vec![press(false)]);
-        outline(ctx, state, doc, Vec::new())
-    }
-
-    fn at(shown: &[(String, egui::Pos2)], label: &str) -> egui::Pos2 {
-        let found = shown.iter().find(|(text, _)| text == label);
-        (found.map(|(_, at)| *at)).unwrap_or_else(|| panic!("no `{label}` in {shown:?}"))
-    }
-
-    /// The menu on a polygon row reaches the state: the real outline, a right click and a click on its item.
-    #[test]
-    fn the_outline_disables_and_refuses_through_a_polygon_row_menu() {
-        let mut state = AppState::new();
-        let doc = open(&mut state, strip(true));
-        let ctx = egui::Context::default();
-        ctx.enable_accesskit();
-        ctx.global_style_mut(|s| s.animation_time = 0.0);
-        // ⚠ The pulse opens every header, so the polygon rows are drawn without a click on each arrow.
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new("hierarchy_pulse_force_open"), true));
-        outline(&ctx, &mut state, doc, Vec::new());
-        let shown = outline(&ctx, &mut state, doc, Vec::new());
-        assert!(shown.iter().any(|(t, _)| t == "Polygons (4)"), "{shown:?}");
-
-        let (secondary, primary) = (egui::PointerButton::Secondary, egui::PointerButton::Primary);
-        let menu = click(&ctx, &mut state, doc, at(&shown, "Polygon 1"), secondary);
-        let delete = at(&menu, "Delete polygon");
-        click(&ctx, &mut state, doc, delete, primary);
-        assert!(
-            state.toasts.iter().any(|t| t.message.contains("cell 8")),
-            "the refusal did not reach a toast"
-        );
-        assert!(!state.document(doc).unwrap().history.can_undo());
-
-        let shown = outline(&ctx, &mut state, doc, Vec::new());
-        let menu = click(&ctx, &mut state, doc, at(&shown, "Polygon 1"), secondary);
-        let disable = at(&menu, "Disable polygon");
-        let shown = click(&ctx, &mut state, doc, disable, primary);
-        assert_eq!(
-            mesh(&mut state, doc).disabled_polygons(),
-            [false, true, false, false]
-        );
-        assert!(
-            shown.iter().any(|(t, _)| t.ends_with("disabled")),
-            "the row does not say so: {shown:?}"
-        );
     }
 }

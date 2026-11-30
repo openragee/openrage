@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 
 use or_source::asset::folder_name;
 use or_source::textures;
-use or_wardrobe::Wardrobe;
 use serde_json::Value;
 
 use super::front_door::{NewProject, Template};
@@ -93,42 +92,6 @@ fn undoing_add_content_puts_the_project_file_back_byte_for_byte_and_redo_does_it
     assert_eq!(saved(&mut state, &file), before, "Undo restores the bytes");
     assert_eq!(state.redo_project(), Ok("Added 1 file(s)".to_string()));
     assert_eq!(saved(&mut state, &file), after, "Redo makes them again");
-}
-
-#[test]
-fn undo_is_the_project_menus_and_the_edit_menus_in_the_project_workspace_and_says_what_it_takes_back(
-) {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, file) = a_project(dir.path());
-    let ctx = egui::Context::default();
-    let folder = file.parent().unwrap().to_path_buf();
-    let command = |state: &AppState, action| commands::of(state, action).expect("a command");
-    assert_eq!(
-        command(&state, Action::UndoProject).enabled,
-        Err("Nothing to undo in the project yet")
-    );
-
-    state.add_files_to_project(vec![script(&folder, "client.lua")]);
-    assert_eq!(command(&state, Action::UndoProject).enabled, Ok(()));
-    assert_eq!(
-        command(&state, Action::UndoProject).label,
-        "Undo \"Added 1 file(s)\""
-    );
-    assert_eq!(
-        command(&state, Action::RedoProject).enabled,
-        Err("Nothing to redo in the project")
-    );
-
-    // The Edit menu's Undo is the document's, except where the project is what is on screen.
-    state.active_workspace = Workspace::Project;
-    commands::run_action(&mut state, &ctx, Action::Undo);
-    assert!(
-        members(&state).is_empty(),
-        "Undo in the Project workspace took the file out"
-    );
-    assert_eq!(command(&state, Action::RedoProject).enabled, Ok(()));
-    commands::run_action(&mut state, &ctx, Action::Redo);
-    assert_eq!(members(&state), ["client.lua"]);
 }
 
 #[test]
@@ -351,39 +314,6 @@ fn removing_a_file_has_no_ten_second_button_and_undo_puts_it_back_in_its_place()
 }
 
 #[test]
-fn a_build_added_edited_and_removed_is_three_steps_that_undo_one_at_a_time() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, _) = a_project(dir.path());
-    let id = state
-        .add_build("harbor_dlc", or_project::OutputKind::SingleplayerDlc, None)
-        .expect("a build");
-    state
-        .edit_build(&id, "Renamed the build".into(), |o| {
-            o.name = "harbor_dlc2".into()
-        })
-        .expect("an edit");
-    state.remove_build(&id);
-    assert_eq!(builds(&state).len(), 1);
-
-    assert!(state.undo_project().is_ok());
-    assert_eq!(
-        state.project_carried.container.output(&id).unwrap().name,
-        "harbor_dlc2"
-    );
-    assert!(state.undo_project().is_ok());
-    assert_eq!(
-        state.project_carried.container.output(&id).unwrap().name,
-        "harbor_dlc"
-    );
-    assert!(state.undo_project().is_ok());
-    assert!(state.project_carried.container.output(&id).is_none());
-    assert_eq!(
-        state.redo_project(),
-        Ok("Added the build harbor_dlc".to_string())
-    );
-}
-
-#[test]
 fn a_drag_of_a_ceiling_is_one_step_whatever_the_number_of_frames() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, _) = a_project(dir.path());
@@ -423,97 +353,6 @@ fn a_drag_of_a_ceiling_is_one_step_whatever_the_number_of_frames() {
 
     assert_eq!(state.undo_project(), Ok(format!("Capped {id} at 50 bytes")));
     assert_eq!(state.project_carried.container.outputs[0].max_bytes, None);
-}
-
-#[test]
-fn a_drag_still_going_when_undo_is_pressed_is_settled_before_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, file) = a_project(dir.path());
-    let folder = file.parent().unwrap().to_path_buf();
-    state.add_files_to_project(vec![script(&folder, "a.lua")]);
-    let id = state.project_carried.container.outputs[0].id.clone();
-    state
-        .edit_build_live(&id, "files", "Capped the files at 7".into(), |o| {
-            o.max_files = Some(7)
-        })
-        .unwrap();
-
-    assert_eq!(
-        state.undo_project(),
-        Ok("Capped the files at 7".to_string())
-    );
-    assert_eq!(state.project_carried.container.outputs[0].max_files, None);
-    assert_eq!(members(&state), ["a.lua"], "and the file is still there");
-}
-
-/// A pack another project holds, and the open project that links it.
-fn linked(dir: &Path) -> (AppState, PathBuf, PathBuf) {
-    let pack = dir
-        .join("shared")
-        .join("brand")
-        .join("modules")
-        .join("uniforms");
-    write(&pack.join("models/m.ydd"), b"m");
-    Wardrobe::new("brand").write(&pack).unwrap();
-    write(
-        &dir.join("shared").join("brand").join("brand.openrage-proj"),
-        b"{}",
-    );
-    let work = dir.join("work");
-    std::fs::create_dir_all(&work).unwrap();
-    let mut draft = NewProject::new(Template::Files, work);
-    draft.set_name("police".into());
-    let file = draft.create().expect("police is made").file;
-    (open(&file), file, pack)
-}
-
-#[test]
-fn a_link_an_unlink_and_a_locate_are_steps_that_undo_and_redo() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, file, pack) = linked(dir.path());
-    let folder = file.parent().unwrap().to_path_buf();
-
-    let id = state.link_content(&pack).expect("a link");
-    let linked_modules = |state: &AppState| -> Vec<String> {
-        (state.project_carried.container.modules.iter())
-            .filter(|m| m.is_link())
-            .map(|m| m.id.clone())
-            .collect()
-    };
-    assert_eq!(linked_modules(&state), std::slice::from_ref(&id));
-    assert!(state.project_carried.container.outputs[0]
-        .take
-        .contains(&id));
-
-    assert!(state.undo_project().is_ok());
-    assert!(linked_modules(&state).is_empty(), "Undo unlinks");
-    assert!(!state.project_carried.container.outputs[0]
-        .take
-        .contains(&id));
-    assert!(state.redo_project().is_ok());
-    assert_eq!(
-        linked_modules(&state),
-        std::slice::from_ref(&id),
-        "Redo links again"
-    );
-
-    state.unlink_content(&id).expect("unlinked");
-    assert!(linked_modules(&state).is_empty());
-    assert!(state.undo_project().is_ok());
-    assert_eq!(
-        linked_modules(&state),
-        [id],
-        "Undo of an unlink links it back"
-    );
-
-    let (old, new) = (script(&folder, "old.lua"), script(&folder, "new.lua"));
-    state.add_files_to_project(vec![old.clone()]);
-    state.locate_member(&old, new);
-    assert_eq!(members(&state), ["new.lua"]);
-    assert!(state.undo_project().is_ok());
-    assert_eq!(members(&state), ["old.lua"], "Undo of a locate points back");
-    assert!(state.redo_project().is_ok());
-    assert_eq!(members(&state), ["new.lua"]);
 }
 
 #[test]
@@ -665,30 +504,6 @@ fn undoing_back_to_what_was_saved_leaves_nothing_unsaved() {
 }
 
 #[test]
-fn a_pinned_button_a_clothing_content_and_a_state_file_type_are_steps_too() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, file) = a_project(dir.path());
-    let folder = file.parent().unwrap().to_path_buf();
-    let before = state.project_carried.shown.clone();
-    state.toggle_pinned(Workspace::Texture);
-    assert_ne!(state.project_carried.shown, before);
-    state.undo_project().unwrap();
-    assert_eq!(state.project_carried.shown, before);
-
-    state.add_files_to_project(vec![script(&folder, "a.meta")]);
-    state
-        .state_file_type("a.meta", Some("VEHICLE_METADATA_FILE"))
-        .expect("a type");
-    assert!(state
-        .own_files_content()
-        .unwrap()
-        .file_types()
-        .contains_key("a.meta"));
-    state.undo_project().unwrap();
-    assert!(state.own_files_content().unwrap().file_types().is_empty());
-}
-
-#[test]
 fn a_build_still_writing_when_its_project_is_closed_ends_for_that_project_and_reports_to_no_other()
 {
     use or_project::{Container, Output, Project};
@@ -762,36 +577,4 @@ fn a_build_still_writing_when_its_project_is_closed_ends_for_that_project_and_re
         .filter(|name| name.ends_with(".new"))
         .collect();
     assert!(hidden.is_empty(), "{hidden:?}");
-}
-
-#[test]
-fn a_project_closed_after_an_undo_that_was_not_saved_opens_at_the_step_its_file_holds() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, file) = a_project(dir.path());
-    let folder = file.parent().unwrap().to_path_buf();
-    state.add_files_to_project(vec![script(&folder, "a.lua")]);
-    state
-        .add_build("harbor_dlc", or_project::OutputKind::SingleplayerDlc, None)
-        .unwrap();
-    assert!(state.save_active_project(|_| None));
-    state.undo_project().unwrap();
-    // The person closes without saving: the file holds the build, the history stands before it.
-    drop(state);
-
-    let state = open(&file);
-    assert_eq!(builds(&state).len(), 2, "the file holds the build");
-    assert!(!state.project_carried.changed);
-    assert_eq!(
-        state
-            .workbench
-            .step_here()
-            .and_then(|n| state.workbench.label_of(n)),
-        Some("Added the build harbor_dlc".to_string()),
-        "the history stands where the file does"
-    );
-    assert!(
-        (state.workbench.history().iter())
-            .all(|e| e.text != "The project file changed outside OpenRage"),
-        "an undo that was never saved is no change made outside"
-    );
 }

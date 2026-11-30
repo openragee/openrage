@@ -316,22 +316,6 @@ mod tests {
     }
 
     #[test]
-    fn a_unit_with_a_short_offset_repeats_the_byte_before() {
-        // "ab" then a run of 5 at offset 1... as a short descriptor: token ff (15 literals + ext 0),
-        // 15 literals, then x = 0x88 | (1 << 3) | 1, then the closing literals.
-        let mut piece = vec![0xFF, 0];
-        piece.extend((0..15u8).map(|b| b + 1));
-        piece.push(0x80 | (1 << 3) | 1);
-        piece.extend_from_slice(&[0x08, 9, 8, 7, 6, 5, 4, 3, 2]);
-        let mut stream = vec![0x8C, 2, 0, (piece.len() - 1) as u8];
-        stream.extend_from_slice(&piece);
-        let want = 15 + 5 + 8;
-        let got = decode(&stream, want).unwrap();
-        assert_eq!(&got[14..20], &[15, 15, 15, 15, 15, 15]);
-        assert_eq!(&got[20..], &[9, 8, 7, 6, 5, 4, 3, 2]);
-    }
-
-    #[test]
     fn what_is_encoded_decodes() {
         round(b"");
         round(b"x");

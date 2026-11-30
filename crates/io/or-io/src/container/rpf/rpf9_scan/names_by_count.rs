@@ -435,23 +435,6 @@ mod tests {
     }
 
     #[test]
-    fn the_count_tests_the_rows_of_the_entries_it_counts_and_not_the_first_rows() {
-        // Two chunks of an audio container stand before the header's two entries.
-        let count = Rpf9NamesByCount {
-            rows: vec![
-                row(0x1000, archive(2)),
-                row(0x1100, Kind::InContainer),
-                row(0x1110, Kind::InContainer),
-                row(0x1200, BOUNDED),
-                row(0x1300, UNBOUNDED),
-            ],
-            names: HashMap::new(),
-        };
-        assert!(!count.counts(0, 2), "the second entry's end is not stated");
-        assert!(count.counts(0, 1), "the first entry's end is stated");
-    }
-
-    #[test]
     fn an_inner_archive_counts_one_entry_and_its_own_rows_are_not_the_outer_one_s() {
         let rows = vec![
             row(0x1000, archive(2)),

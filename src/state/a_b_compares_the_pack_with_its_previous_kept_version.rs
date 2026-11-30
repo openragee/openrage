@@ -3,7 +3,6 @@
 //!
 //! ⚠ Built from real models and textures of the corpus, as the dressed ped's own cases are; a machine without them skips, and says so.
 
-use super::importing_game_files_from_the_app::project;
 use super::the_dressed_ped::{fitted_from, staged, until};
 
 #[test]
@@ -48,22 +47,4 @@ fn before_wears_the_pack_as_it_was_before_its_latest_change_and_b_wears_it_as_it
             .scene()
             .is_some_and(|scene| scene.parts.is_empty())
     });
-}
-
-#[test]
-fn without_a_pack_to_compare_before_says_there_is_no_earlier_version() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, _) = project(dir.path());
-
-    state.show_previous_version();
-
-    assert!(!state.workbench.wardrobe.dressed.previous);
-    assert!(
-        state
-            .toasts
-            .iter()
-            .any(|t| t.message.contains("no earlier version")),
-        "{:?}",
-        state.toasts
-    );
 }

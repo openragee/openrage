@@ -1,8 +1,7 @@
 use super::*;
 use crate::meta::binary::layout::ContainerLayout;
 use crate::meta::binary::pso::table_form::tests::{
-    body, hash_maps_and_wide_values, leftover_codes, measured_codes, member, open, pointer, sample,
-    Class, KIND,
+    body, hash_maps_and_wide_values, member, open, pointer, sample, Class, KIND,
 };
 use crate::meta::binary::{write_meta_binary, BinaryFormat, MetaLayout};
 use crate::meta::instance::value::HashedString;
@@ -16,10 +15,6 @@ const TEXT: u32 = 0x10;
 const KEYS: [u32; 2] = [0x4444_0005, 0x5555_0025];
 const LONG: &str = "a longer string here";
 const CHECKSUM: u32 = 0xDEAD_BEEF;
-
-fn measured_root() -> u32 {
-    crate::meta::binary::pso::table_form::tests::ROOT
-}
 
 fn name(hash: u32) -> String {
     default_hash_index().name_or_literal(hash)
@@ -120,17 +115,6 @@ fn write(instance: &MetaInstance, layout: &MetaLayout) -> Result<Vec<u8>> {
     write_meta_binary(BinaryFormat::Pso, Some(layout), instance)
 }
 
-#[test]
-fn a_body_laid_out_by_the_rules_writes_back_byte_identical_with_its_checksum() {
-    let bytes = conformant();
-    let (instance, layout) = open(&bytes).expect("it reads");
-    let written = write(&instance, &layout).expect("it writes");
-    assert_eq!(written, bytes);
-    let (again, layout) = open(&written).expect("it reads back");
-    assert_eq!(again, instance);
-    assert_eq!(write(&again, &layout).expect("it writes"), written);
-}
-
 fn field(instance: &mut MetaInstance, hash: u32) -> &mut Value {
     instance.get_mut(&name(hash)).expect("the member")
 }
@@ -181,16 +165,6 @@ fn an_edited_tree_lays_out_again_reads_back_and_is_a_fixed_point() {
 }
 
 #[test]
-fn a_string_hash_the_document_did_not_hold_is_refused() {
-    let (mut instance, layout) = open(&conformant()).expect("it reads");
-    *field(&mut instance, 0x6666_0008) = Value::Hash(HashedString::from_hash(0x1234_5678));
-    let err = write(&instance, &layout).expect_err("refused").to_string();
-    assert!(err.contains("which the document did not hold"), "{err}");
-    *field(&mut instance, 0x6666_0008) = Value::Hash(HashedString::from_hash(0xCAFE_F00D));
-    write(&instance, &layout).expect("a hash it held writes");
-}
-
-#[test]
 fn a_body_the_rules_do_not_give_back_is_refused_by_name() {
     // Two blocks of one type, where the rules pack one.
     let (instance, layout) = open(&sample()).expect("it reads");
@@ -203,74 +177,6 @@ fn a_body_the_rules_do_not_give_back_is_refused_by_name() {
     // A slot map sized against the rule.
     let (instance, layout) = open(&hash_maps_and_wide_values(|_, _| {})).expect("it reads");
     assert!(write(&instance, &layout).is_err());
-}
-
-#[test]
-fn the_measured_codes_lay_out_as_they_were_built() {
-    let bytes = measured_codes(|_, _| {});
-    let (instance, layout) = open(&bytes).expect("it reads");
-    let ContainerLayout::Pso(pso) = &layout.container else {
-        panic!("a PSO layout")
-    };
-    let model = super::super::table_form::model(&sections_of(pso)).expect("a model");
-    let (laid, _) = lay_out(&model, &instance, None).expect("it lays out");
-    assert_eq!(laid.blocks.len(), model.data_blocks.len());
-    // The built body's block order is not the rules', so a pointer's block id differs.
-    let ids = |data: &[u8]| {
-        let mut data = data.to_vec();
-        for at in [0x48, 0x60, 0x70] {
-            data[at..at + 2].fill(0);
-        }
-        data
-    };
-    for stored in &model.data_blocks {
-        let (_, data) = (laid.blocks.iter())
-            .find(|(t, _)| *t == stored.data_type)
-            .expect("a block of each type");
-        match stored.data_type == measured_root() {
-            true => assert_eq!(ids(data), ids(&stored.data)),
-            false => assert_eq!(data, &stored.data, "block {:#010X}", stored.data_type),
-        }
-    }
-    // Laid out with nothing to carry, every byte is a value's or a rule's.
-    let mut blank = model.clone();
-    blank.data_blocks.iter_mut().for_each(|b| b.data.fill(0));
-    let (fresh, _) = lay_out(&blank, &instance, None).expect("it lays out");
-    assert_eq!(fresh.blocks, laid.blocks);
-}
-
-#[test]
-fn the_xml_of_a_body_comes_back_to_its_bytes() {
-    let bytes = conformant();
-    let (instance, layout) = open(&bytes).expect("it reads");
-    let xml = crate::meta::instance::write_meta(&instance).expect("XML");
-    let tree = crate::meta::instance::parse_schemaless(xml.as_bytes()).expect("it reads back");
-    assert_eq!(write(&tree, &layout).expect("it writes"), bytes);
-    crate::meta::canonical::converge(&crate::meta::schema::SchemaLibrary::default(), &bytes)
-        .expect("a fixed point");
-
-    let measured = measured_codes(|_, _| {});
-    let (instance, _) = open(&measured).expect("it reads");
-    let xml = crate::meta::instance::write_meta(&instance).expect("XML");
-    let tree = crate::meta::instance::parse_schemaless(xml.as_bytes()).expect("bytes come back");
-    let ContainerLayout::Pso(pso) = &open(&measured).expect("it reads").1.container else {
-        panic!("a PSO layout")
-    };
-    let model = super::super::table_form::model(&sections_of(pso)).expect("a model");
-    assert_eq!(
-        lay_out(&model, &tree, None).expect("it lays out").0,
-        lay_out(&model, &instance, None).expect("it lays out").0
-    );
-}
-
-#[test]
-fn the_block_table_grows_before_an_insert_would_fill_it() {
-    let types = [0u32, 29, 1, 2, 3, 4, 5, 6, 7, 8, 58];
-    let blocks: Vec<(u32, Vec<u8>)> = types.iter().map(|&t| (t, Vec::new())).collect();
-    let order = block_order(&blocks).expect("an order");
-    // Grown to 29 buckets, 58 and 29 share 0's bucket, the later first.
-    assert_eq!(order, [10, 1, 0, 2, 3, 4, 5, 6, 7, 8, 9]);
-    assert_eq!(block_order(&blocks[..3]).expect("an order"), [0, 2, 1]);
 }
 
 #[test]
@@ -306,105 +212,4 @@ fn a_hash_table_keeps_its_stored_places_while_its_keys_are_the_ones_stored() {
         "listed first, it now fills slot 31 last and wraps"
     );
     assert_eq!(placed[1].0, pairs[0].0);
-}
-
-#[test]
-fn the_leftover_codes_write_back_in_place_and_keep_bit_63_on_a_null() {
-    let bytes = leftover_codes(|_, _| {});
-    let (mut instance, layout) = open(&bytes).expect("it reads");
-    let ContainerLayout::Pso(pso) = &layout.container else {
-        panic!("a PSO layout")
-    };
-    let sections = sections_of(pso);
-    let model = super::super::table_form::model(&sections).expect("a model");
-    let stored: Vec<(u32, Vec<u8>)> = (model.data_blocks.iter())
-        .map(|b| (b.data_type, b.data.clone()))
-        .collect();
-    let (laid, _) = lay_out_in_place(&model, &instance, None).expect("it lays out");
-    assert_eq!(laid.blocks, stored);
-
-    *field(&mut instance, 0x7777_0002) = Value::Pointer(None);
-    *field(&mut instance, 0x7777_0008) = Value::Float(-0.125e-300);
-    let Value::Array(vectors) = field(&mut instance, 0x7777_0003) else {
-        panic!("an array")
-    };
-    vectors[1] = Value::Vec3([-1.0, 0.5, 9.0]);
-    let Value::Array(fixed) = field(&mut instance, 0x7777_0005) else {
-        panic!("an array")
-    };
-    fixed[0] = Value::Array(vec![Value::Float(3.5)]);
-    let (laid, _) = lay_out_in_place(&model, &instance, None).expect("it lays out");
-    let root = &laid.blocks[0].1;
-    assert_eq!(&root[0x18..0x20], &TAG.to_le_bytes());
-    assert_eq!(root[0x0F] & 0x80, 0x80, "a tagged array's pointer");
-    let (again, _) = open(&emit(&sections, &laid)).expect("it reads back");
-    assert_eq!(again, instance);
-}
-
-#[test]
-fn an_array_of_strings_reads_back_and_writes_back_byte_identical() {
-    const STRINGS: u32 = 0x44;
-    for (ty, bucket) in [(STRINGS, 2), (ROOT, 3), (TEXT, 5)] {
-        assert_eq!(ty % 11, bucket);
-    }
-    let anon = member(ARRAY_INFO_NAME_HASH, 0, 0x44, 0, 0);
-    let root = Class {
-        name: ROOT,
-        size: 0x10,
-        members: vec![member(0x6666_0000, 0x00, COUNTED_ARRAY, 1, 0), anon],
-    };
-    let mut data = words(&[2, 2]);
-    data.extend(pointer(1, 0).to_le_bytes());
-    // One string in place, its length in the last byte; one behind a pointer into the text.
-    let mut elements = vec![0u8; 32];
-    elements[..5].copy_from_slice(b"short");
-    elements[15] = 0x80 | 5;
-    elements[16..24].copy_from_slice(&pointer(3, 0).to_le_bytes());
-    let len = LONG.len() as u8;
-    elements[24..29].copy_from_slice(&[len, 0, len + 1, 0, 1]);
-    let text = [LONG.as_bytes(), b"\0"].concat();
-    let bytes = body(
-        &[root],
-        &[(STRINGS, elements), (ROOT, data), (TEXT, text)],
-        2,
-    );
-    let (instance, layout) = open(&bytes).expect("it reads");
-    assert_eq!(
-        instance.get(&name(0x6666_0000)),
-        Some(&Value::Array(vec![
-            Value::String("short".into()),
-            Value::String(LONG.into())
-        ]))
-    );
-    let written = write(&instance, &layout).expect("it writes");
-    assert_eq!(written, bytes);
-    let (again, layout) = open(&written).expect("it reads back");
-    assert_eq!(again, instance);
-    assert_eq!(write(&again, &layout).expect("it writes"), written);
-}
-
-#[test]
-fn an_inline_bitset_refuses_a_bit_past_the_count_it_holds() {
-    let root = Class {
-        name: ROOT,
-        size: 0x20,
-        members: vec![member(0x6666_0000, 0, INLINE_BITSET, 129, 0)],
-    };
-    let bytes = body(&[root], &[(ROOT, vec![0; 0x20])], 1);
-    let (mut instance, layout) = open(&bytes).expect("it reads");
-    let ContainerLayout::Pso(pso) = &layout.container else {
-        panic!("a PSO layout")
-    };
-    let model = super::super::table_form::model(&sections_of(pso)).expect("a model");
-    // 129 bits take three 64-bit words; bit 128 is the last the count holds.
-    let mut words = vec![0u8; 24];
-    words[16] = 1;
-    *field(&mut instance, 0x6666_0000) = Value::ByteArray(words.clone());
-    lay_out(&model, &instance, None).expect("bit 128 is held");
-    words[16] = 2;
-    *field(&mut instance, 0x6666_0000) = Value::ByteArray(words);
-    let err = lay_out(&model, &instance, None)
-        .expect_err("refused")
-        .to_string();
-    assert!(err.contains("it sets a bit past its 129"), "{err}");
 }

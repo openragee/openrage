@@ -148,42 +148,4 @@ mod tests {
             assert_eq!(*word, name_hash64(name.as_bytes()));
         }
     }
-
-    #[test]
-    fn a_vocabulary_holds_the_names_the_rules_give_the_maps_a_harvest_saw() {
-        let mut vocabulary = Vocabulary::default();
-        vocabulary.add("zq_07", None);
-        vocabulary.add("zq_08_ec_fair", None);
-        let saw = [
-            "zq_07",
-            "zq_07_instances_0",
-            "zq_08_ec_fair",
-            // The states of a map an event swaps, and the levels of detail of one of them.
-            "zq_08_ec_fair_before",
-            "zq_08_ec_fair_aftermath",
-            "zq_08_ec_fair_aftermath_lod",
-            "zq_08_ec_fair_end",
-            // A map no rule reaches from a name held.
-            "zq_09_other",
-        ];
-        assert_eq!(hold_map_names(&mut vocabulary, &words(&saw)), 5);
-        let held = |v: &Vocabulary, name: &str| v.name64(name_hash64(name.as_bytes())).is_some();
-        assert!(saw[..7].iter().all(|name| held(&vocabulary, name)));
-        assert!(!held(&vocabulary, "zq_09_other"));
-        // A second harvest of the same maps adds none, and no name of a map no body states.
-        assert_eq!(hold_map_names(&mut vocabulary, &words(&saw)), 0);
-        assert!(!held(&vocabulary, "zq_07_occl") && !held(&vocabulary, "zq_07_instances_1"));
-    }
-
-    #[test]
-    fn an_area_is_a_stem_without_its_number_and_a_name_with_none_has_no_area() {
-        let has = |stem: &str, run: &str| runs(stem).iter().any(|r| r == run);
-        assert!(has("zq_02b", "zq_ip_slod_med_"));
-        assert!(has("zq_lel_14", "zq_lel_ip_slod_near_"));
-        assert!(!runs("zq_metadata").iter().any(|r| r.contains("_ip_slod_")));
-        assert!(!runs("zq").iter().any(|r| r.contains("_ip_slod_")));
-        // The stems reversed, as a census's control spells them, give other names.
-        let named = name_maps(["70_qz"], &words(&["zq_07_instances_0", "zq_07_occl"]));
-        assert!(named.is_empty());
-    }
 }

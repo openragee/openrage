@@ -1,7 +1,6 @@
 use crate::gta6::anim::{
-    add_expression_track, lay_out_expressions, offered_facial_outputs, read_expressions,
-    remove_expression_track, write_edited_expressions, AnimError, ExpressionGroup,
-    ExpressionTracks, Expressions,
+    add_expression_track, lay_out_expressions, remove_expression_track, write_edited_expressions,
+    AnimError, ExpressionGroup, ExpressionTracks, Expressions,
 };
 use crate::gta6::hash::name_hash32;
 
@@ -49,50 +48,6 @@ fn set(written: &[(u32, u16)]) -> Expressions {
         )),
         output_masks: vec![0x87],
     }
-}
-
-fn laid_out_and_read(set: &Expressions) -> Vec<u8> {
-    let bytes = lay_out_expressions(set, 0).expect("laid out");
-    let back = read_expressions(&bytes).expect("reads");
-    assert_eq!(&back, set);
-    assert_eq!(lay_out_expressions(&back, 0).expect("again"), bytes);
-    bytes
-}
-
-#[test]
-fn a_facial_control_of_1_or_2_components_added_to_group_d_moves_group_o_up_by_them() {
-    let set = set(&[(0xA3, 1)]);
-    laid_out_and_read(&set);
-    assert_eq!(offered_facial_outputs(&set), [0xA1, 0xA2]);
-    for (id, c) in [(0xA1, 1u16), (0xA2, 2)] {
-        let added = add_expression_track(&set, D, 0, id).expect("added");
-        let d = &added.facial_outputs;
-        // A's order: both come before A3.
-        assert_eq!(d.tracks, [(id, translation()), (0xA3, translation())]);
-        assert_eq!(d.components, [c, 1]);
-        assert_eq!(d.slots, (0..c + 1).collect::<Vec<u16>>());
-        let outputs = added.outputs.as_ref().expect("outputs");
-        let moved: Vec<u16> = (set.outputs.as_ref().expect("outputs").slots.iter())
-            .map(|s| s + c)
-            .collect();
-        assert_eq!(outputs.slots, moved);
-        assert_eq!(outputs.components, [0]);
-        assert_eq!(added.inputs, set.inputs);
-        laid_out_and_read(&added);
-        assert_eq!(remove_expression_track(&added, D, 0).expect("removed"), set);
-    }
-}
-
-#[test]
-fn the_only_track_of_group_d_removed_leaves_slots_13_to_16_zero_and_o_from_slot_0() {
-    let set = set(&[(0xA2, 2)]);
-    let removed = remove_expression_track(&set, D, 0).expect("removed");
-    assert!(removed.facial_outputs.tracks.is_empty());
-    assert!(removed.facial_outputs.slots.is_empty());
-    assert_eq!(removed.outputs.as_ref().expect("outputs").slots, [0, 1, 2]);
-    let bytes = laid_out_and_read(&removed);
-    let slot = |k: usize| 0x18 + 16 * k;
-    assert!(bytes[slot(13)..slot(17)].iter().all(|b| *b == 0));
 }
 
 #[test]

@@ -16057,6 +16057,120 @@ msgstr "Запись сохранения GTA VI {slot}: {title}"
 msgid "A save writes every block's text as it is held, so a save nothing edited is written as the same bytes"
 msgstr "При сохранении текст каждого блока записывается в том виде, в каком он хранится, поэтому сохранение, в которое ничего не вносилось, записывается теми же байтами"
 
+msgid "A console story save: file 0 was deciphered with the game's executable, and a save writes it back under its header and tag, with file 1 beside it restated"
+msgstr "Консольное сохранение сюжета: файл 0 расшифрован исполняемым файлом игры, и при сохранении он записывается обратно со своим заголовком и подписью, а файл 1 рядом обновляется"
+
+msgid "The game resets every statistic of a save whose statistics block was edited"
+msgstr "Игра сбрасывает всю статистику сохранения, в котором изменён блок статистики"
+
+msgid "An enciphered story save: set the GTA VI install folder in Settings, then open it again to edit it"
+msgstr "Зашифрованное сохранение сюжета: укажите папку установки GTA VI в настройках и откройте его снова, чтобы редактировать"
+
+msgid "Set every cash slot to its cap"
+msgstr "Установить каждый слот наличных на его предел"
+
+msgid "BuckMe account: frozen"
+msgstr "Счёт BuckMe: заморожен"
+
+msgid "BuckMe account: not frozen"
+msgstr "Счёт BuckMe: не заморожен"
+
+msgid "Unfreeze the BuckMe account"
+msgstr "Разморозить счёт BuckMe"
+
+msgid "Freeze the BuckMe account"
+msgstr "Заморозить счёт BuckMe"
+
+msgid "Raise every physique level to its most"
+msgstr "Поднять каждый уровень физической формы до максимума"
+
+msgid "The save's file 1 is not restated: {e}"
+msgstr "Файл 1 сохранения не обновлён: {e}"
+
+msgid "Wallet"
+msgstr "Кошелёк"
+
+msgid "BuckMe account"
+msgstr "Счёт BuckMe"
+
+msgid "BuckMe savings"
+msgstr "Сбережения BuckMe"
+
+msgid "Inventory record {record}"
+msgstr "Запись инвентаря {record}"
+
+msgid "$, at most {cap}"
+msgstr "$, не более {cap}"
+
+msgid "$ in each of {items} items, at most {cap} each: {sum} $ in all"
+msgstr "$ в каждом из {items} предметов, не более {cap} в каждом: всего {sum} $"
+
+msgid "{on} of {count} unlocks are on"
+msgstr "Включено разблокировок: {on} из {count}"
+
+msgid "Filter by hash"
+msgstr "Фильтр по хешу"
+
+msgid "{unlock}, state {state}"
+msgstr "{unlock}, состояние {state}"
+
+msgid "Character {character}, flags"
+msgstr "Персонаж {character}, флаги"
+
+msgid "Premium card"
+msgstr "Премиум-карта"
+
+msgid "reasons held: {reasons}"
+msgstr "удерживаемые причины: {reasons}"
+
+msgid "{character}, three levels of at most {most}"
+msgstr "{character}, три уровня не выше {most}"
+
+msgid "Group {group}: {count} contents"
+msgstr "Группа {group}: содержимого {count}"
+
+msgid "Content hashes to count as completed, one a line or with spaces between"
+msgstr "Хеши содержимого, которое считать завершённым, по одному в строке или через пробел"
+
+msgid "in group"
+msgstr "в группе"
+
+msgid "Count as completed"
+msgstr "Считать завершённым"
+
+msgid "Category {category}: {count} names"
+msgstr "Категория {category}: имён {count}"
+
+msgid "List this name or 0x hash"
+msgstr "Добавить это имя или хеш 0x"
+
+msgid "Money"
+msgstr "Деньги"
+
+msgid "Unlocks"
+msgstr "Разблокировки"
+
+msgid "Characters"
+msgstr "Персонажи"
+
+msgid "Physique"
+msgstr "Физическая форма"
+
+msgid "Completed content"
+msgstr "Завершённое содержимое"
+
+msgid "Discoveries"
+msgstr "Открытия"
+
+msgid "Write as the slot of another save…"
+msgstr "Записывать в слот другого сохранения…"
+
+msgid "The save now writes as slot {slot}: save it as file 0 of a version folder of that slot"
+msgstr "Сохранение теперь записывается как слот {slot}: сохраните его как файл 0 папки версии этого слота"
+
+msgid "That file is no console story save this executable opens: {e}"
+msgstr "Этот файл не является консольным сохранением сюжета, которое открывает этот исполняемый файл: {e}"
+
 msgid "a packed story save"
 msgstr "упакованное сюжетное сохранение"
 
@@ -19375,8 +19489,38 @@ msgstr "Мир не содержит того, что у него запроше
 msgid "The opening was cancelled"
 msgstr "Открытие отменено"
 
-msgid "The World screen takes no entity of a GTA VI map out yet: Open in the Map screen removes it there, with the maps that name its map renumbered"
-msgstr "Экран «Мир» пока не удаляет сущности из карты GTA VI: «Открыть на экране «Карта»» удаляет её там, перенумеровывая карты, которые называют её карту"
+msgid "An entity is already being taken out of a map: wait for it, or stop it in the job list"
+msgstr "Сущность уже удаляется из карты: дождитесь окончания или остановите удаление в списке задач"
+
+msgid "The world's index holds no row of this map, so the maps that name it are not known and the entity is not taken out"
+msgstr "В индексе мира нет строки этой карты, поэтому карты, которые её называют, неизвестны, и сущность не удаляется"
+
+msgid "{edit}. The maps it renumbers took it in the same step, which one Undo takes back: {maps}"
+msgstr "{edit}. Карты, которые она перенумеровывает, приняли её в том же шаге, который возвращает одно «Отменить»: {maps}"
+
+msgid "{map} was changed since the removal renumbered it, so its step stays: Undo of that map's document takes it back"
+msgstr "{map} изменена после того, как удаление её перенумеровало, поэтому её шаг остаётся: «Отменить» в документе этой карты возвращает его"
+
+msgid "This map's document is written back as no body, so no save could hold a change of it and none is made: {why}"
+msgstr "Документ этой карты не записывается обратно ни в какое тело, поэтому ни одно сохранение не удержало бы его изменение, и оно не вносится: {why}"
+
+msgid "Checking whether the changed map still fits its place in its archive…"
+msgstr "Проверка, помещается ли изменённая карта на своё место в архиве…"
+
+msgid "The changed map fits its place: saved into a copy of its archive, it goes in as a patched copy, whose table is unchanged"
+msgstr "Изменённая карта помещается на своё место: при сохранении в копию архива она войдёт как исправленная копия, таблица которой не изменена"
+
+msgid "The changed map does not fit its place: saved into a copy of its archive, it needs a rebuilt archive, which the game refuses ({why})"
+msgstr "Изменённая карта не помещается на своё место: при сохранении в копию архива ей нужен пересобранный архив, который игра отвергает ({why})"
+
+msgid "Whether the changed map fits its place in its archive is not known: {why}"
+msgstr "Неизвестно, помещается ли изменённая карта на своё место в архиве: {why}"
+
+msgid "Takes the entity out of its map, with every map that names its map renumbered, as one step of Undo"
+msgstr "Удаляет сущность из её карты, перенумеровывая каждую карту, которая называет её карту, одним шагом «Отменить»"
+
+msgid "An entity is being taken out: the maps that name its map are being read"
+msgstr "Сущность удаляется: читаются карты, которые называют её карту"
 
 msgid "The world holds no map of this document"
 msgstr "В мире нет карты этого документа"
@@ -19387,11 +19531,95 @@ msgstr "В эту карту добавили сущность или убрал
 msgid "The world names what is selected by no body of an archive"
 msgstr "Мир не называет выбранное ни одним телом архива"
 
-msgid "An instance of a list of props or of grass has no record of its own, so the World screen does not move it"
-msgstr "У экземпляра списка объектов или травы нет собственной записи, поэтому экран «Мир» его не перемещает"
+msgid "An instance of a list of props or of grass has no record of its own, so the World screen changes nothing of it"
+msgstr "У экземпляра списка объектов или травы нет собственной записи, поэтому экран «Мир» ничего в нём не меняет"
 
-msgid "What an interior draws is placed by the entity that places the interior, which the World screen does not move yet: Open in the Map screen moves it there"
-msgstr "То, что рисует интерьер, размещает сущность, которая размещает интерьер, а её экран «Мир» пока не перемещает: «Открыть на экране «Карта»» перемещает её там"
+msgid "What an interior draws is placed by the entity that places the interior, which the World screen neither moves nor takes out: Open in the Map screen moves it there"
+msgstr "То, что рисует интерьер, размещает сущность, которая размещает интерьер, а её экран «Мир» не перемещает и не удаляет: «Открыть на экране «Карта»» перемещает её там"
 
 msgid "A change made here is a step of its map's document, opened behind this screen, which Undo takes back. Saving that document into a copy of its archive writes a patched copy where the changed body fits its place, else a rebuilt archive, which the game refuses because only its maker can sign the table; Save As writes the body as a file of its own. The build's own files are never written"
 msgstr "Изменение, сделанное здесь, — это шаг документа его карты, открытого за этим экраном, и «Отменить» возвращает его. Сохранение этого документа в копию его архива записывает исправленную копию, если изменённое тело помещается на своё место, иначе — пересобранный архив, который игра отвергает, потому что подписать таблицу может только её создатель; «Сохранить как» записывает тело отдельным файлом. Файлы самой сборки никогда не записываются"
+
+msgid "Layers"
+msgstr "Слои"
+
+msgid "Navmesh"
+msgstr "Навигационная сетка"
+
+msgid "Posts"
+msgstr "Столбы"
+
+msgid "Zones"
+msgstr "Зоны"
+
+msgid "Posts alone"
+msgstr "Только столбы"
+
+msgid "Road nodes"
+msgstr "Узлы дорог"
+
+msgid "Road links"
+msgstr "Связи дорог"
+
+msgid "Occluder boxes"
+msgstr "Блоки перекрытия"
+
+msgid "Occlude models"
+msgstr "Модели перекрытия"
+
+msgid "Far lights"
+msgstr "Дальние огни"
+
+msgid "Time cycle zones"
+msgstr "Зоны цикла времени"
+
+msgid "Map boxes"
+msgstr "Границы карт"
+
+msgid "Occlusion and lights"
+msgstr "Перекрытие и огни"
+
+msgid "Within {radius} m: {count}"
+msgstr "В пределах {radius} м: {count}"
+
+msgid "Within {radius} m: {count} nearest drawn, {left} more left out"
+msgstr "В пределах {radius} м: нарисовано ближайших: {count}, пропущено ещё: {left}"
+
+msgid "Being read…"
+msgstr "Читается…"
+
+msgid "{layer}: {category}"
+msgstr "{layer}: {category}"
+
+msgid "At {place}"
+msgstr "В точке {place}"
+
+msgid "Stated by {file}"
+msgstr "Задано в {file}"
+
+msgid "Address: {address}"
+msgstr "Адрес: {address}"
+
+msgid "Layer item"
+msgstr "Элемент слоя"
+
+msgid "An item of a layer is read here and not edited"
+msgstr "Элемент слоя здесь читается и не редактируется"
+
+msgid "The radius {layer} is shown within, in metres"
+msgstr "Радиус в метрах, в пределах которого показывается {layer}"
+
+msgid "The layers did not answer: {why}"
+msgstr "Слои не ответили: {why}"
+
+msgid "Files of the layers that did not read: {count}"
+msgstr "Файлы слоёв, которые не прочитались: {count}"
+
+msgid "Layers are drawn over the picture: a wall does not hide them. A click on an item selects it before what stands behind"
+msgstr "Слои рисуются поверх картинки: стена их не скрывает. Щелчок по элементу выбирает его раньше того, что стоит позади"
+
+msgid "and {count} more categories"
+msgstr "и ещё категорий: {count}"
+
+msgid "The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed"
+msgstr "Документ карты содержит на этом месте другую сущность, а не выбранную: таким его оставило изменение, которое экран «Мир» не рисует. Ничего не изменено"

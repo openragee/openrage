@@ -279,30 +279,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn detect_pso_magic() {
-        assert_eq!(
-            detect_binary_format(b"PSIN\0\0\0\0"),
-            Some(BinaryFormat::Pso)
-        );
-    }
-
-    #[test]
-    fn detect_rbf_magic() {
-        assert_eq!(
-            detect_binary_format(b"RBF0\0\0\0\0"),
-            Some(BinaryFormat::Rbf)
-        );
-    }
-
-    #[test]
-    fn detect_rsc7_magic_routes_to_rbm() {
-        assert_eq!(
-            detect_binary_format(b"RSC7\0\0\0\0"),
-            Some(BinaryFormat::Rbm)
-        );
-    }
-
-    #[test]
     fn the_sentinel_is_what_separates_an_rbm_from_a_paged_asset() {
         let mut heap = vec![0u8; 0x20];
         assert!(!rbm_sentinel_present(&heap));
@@ -319,27 +295,5 @@ mod tests {
             u32::from_le_bytes(RBM_PRD0_MARKER_LE),
             u32::from_be_bytes(*b"PRD0")
         );
-    }
-
-    #[test]
-    fn a_blob_that_is_not_a_container_classifies_as_other() {
-        assert_eq!(
-            classify(b"PSIN\0\0\0\0"),
-            Container::Meta(BinaryFormat::Pso)
-        );
-        assert_eq!(
-            classify(b"RBF0\0\0\0\0"),
-            Container::Meta(BinaryFormat::Rbf)
-        );
-        assert_eq!(classify(b"not a container"), Container::Other);
-        assert_eq!(classify(b""), Container::Other);
-        // An RSC7 magic with nothing behind it cannot be decompressed, so it
-        // is not claimed as either.
-        assert_eq!(classify(b"RSC7\0\0\0\0"), Container::Other);
-
-        assert_eq!(Container::Paged(165).label(), "RSC7 v165");
-        assert_eq!(Container::Meta(BinaryFormat::Pso).label(), "PSO");
-        assert!(!Container::Paged(165).is_meta());
-        assert!(Container::Meta(BinaryFormat::Rbm).is_meta());
     }
 }

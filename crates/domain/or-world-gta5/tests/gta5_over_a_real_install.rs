@@ -311,6 +311,7 @@ fn the_rules_of_the_kit_that_take_no_built_scene_hold_over_a_real_install() {
         world: spec,
         scene,
         edit: None,
+        layers: Vec::new(),
         keeps: None,
         executable: Some(exe),
     };

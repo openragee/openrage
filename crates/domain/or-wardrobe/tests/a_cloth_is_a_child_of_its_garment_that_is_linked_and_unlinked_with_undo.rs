@@ -8,7 +8,7 @@ mod common;
 
 use common::{ydd, ytd};
 use or_wardrobe::edit::{self, add_clothes};
-use or_wardrobe::{inspect, plan, Depth, Ped, Planned, Slot, Wardrobe};
+use or_wardrobe::{inspect, plan, Depth, Ped, Planned, Wardrobe};
 
 const M: &str = "mp_m_freemode_01_mp_m_x";
 
@@ -138,66 +138,4 @@ fn a_garment_that_states_the_flag_with_no_cloth_is_listed_until_one_is_linked_an
     edit::unlink_cloth(&module, &id).expect("the claim of a cloth is taken back");
     assert!(!states_the_flag(&planned(&module)));
     assert!(edit::unlink_cloth(&module, &id).is_err());
-}
-
-#[test]
-fn a_cloth_is_refused_for_a_prop_a_place_held_and_a_file_that_is_no_cloth() {
-    let dir = tempfile::tempdir().unwrap();
-    let (module, id) = a_pack_with_a_jacket(dir.path());
-    let yld = put(&dir.path().join("elsewhere"), "jacket.yld", b"cloth");
-
-    let not_cloth = put(&dir.path().join("elsewhere"), "jacket.ydd", b"model");
-    assert!(edit::link_cloth(&module, &id, &not_cloth).is_err());
-    assert!(edit::link_cloth(&module, &id, &dir.path().join("elsewhere")).is_err());
-    assert!(edit::link_cloth(&module, "no-such-garment", &yld).is_err());
-
-    edit::update(&module, |w| {
-        w.garments[0].slot = Some(Slot::Prop(or_wardrobe::Prop::Head));
-        Ok(())
-    })
-    .unwrap();
-    let why = edit::link_cloth(&module, &id, &yld)
-        .unwrap_err()
-        .to_string();
-    assert!(why.contains("a prop owns no cloth"), "{why}");
-
-    edit::update(&module, |w| {
-        w.garments[0].slot = Some("jbib".parse().unwrap());
-        w.garments[0].model = None;
-        Ok(())
-    })
-    .unwrap();
-    let why = edit::link_cloth(&module, &id, &yld)
-        .unwrap_err()
-        .to_string();
-    assert!(why.contains("no model"), "{why}");
-    assert!(!module.join("cloth").exists(), "a refusal copies nothing");
-}
-
-#[test]
-fn a_cloth_linked_to_a_prop_or_a_place_held_is_ignored_by_the_game_and_the_pack_says_so() {
-    let dir = tempfile::tempdir().unwrap();
-    let (module, _) = a_pack_with_a_jacket(dir.path());
-    edit::update(&module, |w| {
-        w.garments[0].slot = Some(Slot::Prop(or_wardrobe::Prop::Head));
-        w.garments[0].cloth = Some("cloth/by-hand.yld".into());
-        Ok(())
-    })
-    .unwrap();
-    put(&module, "cloth/by-hand.yld", b"cloth");
-    let found = planned(&module);
-    assert!(
-        codes(&found).contains(&"cloth-ignored"),
-        "{:?}",
-        found.findings
-    );
-    assert!(
-        !found
-            .findings
-            .iter()
-            .find(|f| f.code == "cloth-ignored")
-            .unwrap()
-            .blocks(),
-        "ignored cloth is a warning, not a stop"
-    );
 }

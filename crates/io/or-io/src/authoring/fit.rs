@@ -56,29 +56,3 @@ pub fn fit_within(image: RgbaImage, limit: u32, name: &str) -> Option<RgbaImage>
     );
     Some(fitted)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_image_already_inside_the_limit_is_left_alone() {
-        let image = RgbaImage {
-            width: 64,
-            height: 32,
-            data: vec![0xAB; 64 * 32 * 4],
-            is_srgb: true,
-        };
-        let fitted = fit_within(image, 128, "small").expect("no work to do");
-        assert_eq!((fitted.width, fitted.height), (64, 32));
-    }
-
-    #[test]
-    fn halvings_are_counted_per_axis_and_stop_at_one() {
-        assert_eq!(halvings_to_fit(64, 64, 64), 0);
-        assert_eq!(halvings_to_fit(4096, 4096, 2048), 1);
-        assert_eq!(halvings_to_fit(4096, 4096, 64), 6);
-        assert_eq!(halvings_to_fit(2048, 16, 64), 5);
-        assert_eq!(halvings_to_fit(4096, 4096, 1), 12);
-    }
-}

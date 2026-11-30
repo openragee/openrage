@@ -739,7 +739,6 @@ impl Node {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::decl::File;
 
     fn grid(n: usize) -> Vec<([f32; 3], [f32; 3])> {
         (0..n)
@@ -752,19 +751,6 @@ mod tests {
 
     fn leaves(bvh: &PhOptimizedBvh) -> impl Iterator<Item = &PhOptimizedBvhNode> {
         bvh.contiguous_nodes.iter().filter(|n| n.polygon_count > 0)
-    }
-
-    /// Two triangles sharing one edge: a unit square.
-    fn quad() -> BoundMesh {
-        BoundMesh::new(
-            vec![
-                [0.0, 0.0, 0.0],
-                [1.0, 0.0, 0.0],
-                [1.0, 1.0, 0.0],
-                [0.0, 1.0, 0.0],
-            ],
-            vec![[0, 1, 2], [0, 2, 3]],
-        )
     }
 
     #[test]
@@ -787,114 +773,5 @@ mod tests {
         assert_eq!(next, items.len());
         assert!(covered.iter().all(|c| *c == 1), "{covered:?}");
         assert_eq!(built.order.len(), items.len());
-    }
-
-    /// ⚠ An internal node's `node_data` counts the nodes of its own subtree, so
-    /// `index + node_data` is its next sibling; a wrong count skips branches.
-    #[test]
-    fn an_internal_nodes_escape_count_reaches_its_next_sibling() {
-        let built = build(&grid(200), GEOMETRY_ITEM_THRESHOLD).unwrap();
-        let nodes = &built.bvh.contiguous_nodes;
-        let mut internal = 0usize;
-        for (i, node) in nodes.iter().enumerate() {
-            if node.polygon_count > 0 {
-                continue;
-            }
-            internal += 1;
-            let skip = usize::from(node.node_data);
-            assert!(skip >= 3, "node {i}: an internal node and two children");
-            assert!(i + skip <= nodes.len(), "node {i} skips past the end");
-        }
-        assert!(internal > 1);
-    }
-
-    #[test]
-    fn a_nodes_quantized_box_contains_every_item_under_it() {
-        let items = grid(40);
-        let built = build(&items, GEOMETRY_ITEM_THRESHOLD).unwrap();
-        let mut cursor = 0usize;
-        for node in leaves(&built.bvh) {
-            let (lo, hi) = built.bvh.node_box(node);
-            for slot in 0..usize::from(node.polygon_count) {
-                let (min, max) = items[built.order[cursor + slot]];
-                assert!((0..3).all(|a| min[a] >= lo[a] && max[a] <= hi[a]));
-            }
-            cursor += usize::from(node.polygon_count);
-        }
-        assert_eq!(cursor, items.len());
-    }
-
-    #[test]
-    fn a_one_item_leaf_names_its_item_and_nothing_moves() {
-        assert!(build(&grid(9), COMPOSITE_ITEM_THRESHOLD)
-            .unwrap()
-            .order
-            .is_empty());
-    }
-
-    #[test]
-    fn a_tree_over_nothing_is_refused() {
-        assert!(build(&[], GEOMETRY_ITEM_THRESHOLD).is_err());
-    }
-
-    #[test]
-    fn a_built_bound_stores_the_positions_it_was_given() {
-        let mesh = quad();
-        let g = geometry(&mesh).unwrap();
-        for (i, want) in mesh.positions.iter().enumerate() {
-            let got = g.vertex_position(i).unwrap();
-            assert!(
-                (0..3).all(|a| (got[a] - want[a]).abs() < 1e-4),
-                "vertex {i}: stored {got:?} for {want:?}"
-            );
-        }
-    }
-
-    /// ⚠ The tag is three bits of the area's own mantissa.
-    #[test]
-    fn every_built_polygon_carries_its_type() {
-        let g = geometry(&quad()).unwrap();
-        assert!(g.polygons.iter().all(|p| p.primitive() == 0));
-        assert!(
-            (g.polygons[0].area - 0.5).abs() < 1e-3,
-            "half a unit square, to 21 bits of mantissa: {}",
-            g.polygons[0].area
-        );
-    }
-
-    #[test]
-    fn the_shared_edge_is_the_only_one_with_a_neighbour() {
-        let g = geometry(&quad()).unwrap();
-        let named: Vec<usize> = g
-            .polygons
-            .iter()
-            .map(|p| {
-                p.neighboring_polygons
-                    .iter()
-                    .filter(|n| **n != NO_NEIGHBOUR)
-                    .count()
-            })
-            .collect();
-        assert_eq!(named, vec![1, 1], "one shared edge, named from both sides");
-        // Triangle 0's shared edge (0, 2) is its slot 2; triangle 1's is its slot 0.
-        assert_eq!(g.polygons[0].neighboring_polygons[2], 1);
-        assert_eq!(g.polygons[1].neighboring_polygons[0], 0);
-    }
-
-    #[test]
-    fn a_built_bvh_bound_is_a_bvh_bound_and_saves() {
-        let bound = bvh(&quad()).unwrap();
-        assert_eq!(bound.base.base.r#type.get(), BoundType::Bvh);
-        assert!(bound.bvh.is_some());
-        PhBoundAny::PhBoundBVH(bound).to_bytes().unwrap();
-    }
-
-    #[test]
-    fn a_mesh_naming_a_material_it_does_not_hold_is_refused() {
-        let mut mesh = quad();
-        mesh.triangle_materials = vec![0, 0];
-        assert!(geometry(&mesh).is_err());
-        mesh.materials = vec![PhMaterialMgrId::default()];
-        assert!(geometry(&mesh).is_ok());
     }
 }

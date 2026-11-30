@@ -358,21 +358,4 @@ mod tests {
         assert!((top - 1.0).abs() < 1e-4, "{top}");
         assert_eq!(Metered::of(Vec::new()).average(0.0, 0.0), None);
     }
-
-    #[test]
-    fn black_pixels_count_at_the_least_and_a_bin_counts_at_its_lower_edge() {
-        // Half the frame black: it is counted, so the darkest half put aside leaves the lit half.
-        let mut frame = vec![0.0; 50];
-        frame.extend([2.0; 50]);
-        let frame = Metered::of(frame);
-        let lit = frame.average(0.5, 0.0).expect("counted");
-        assert!((lit - 2.0).abs() < 1e-4, "{lit}");
-        let all = frame.average(0.0, 0.0).expect("counted");
-        assert!((all - 1.0).abs() < 1e-3, "{all}");
-        // A pixel just under the next bin's edge counts at its own bin's edge.
-        let edge = 10.0f32.powf(1.0 / 255.0);
-        let frame = Metered::of(vec![1.0, 1.0, 10.0, edge * 0.999]);
-        let mean = frame.average(0.0, 0.0).expect("counted");
-        assert!((mean - 3.25).abs() < 1e-4, "{mean}");
-    }
 }

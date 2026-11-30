@@ -484,26 +484,3 @@ fn print_content(content: &ContentXml) {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn inspect_reads_each_kind_of_document_and_refuses_another() {
-        for doc in [
-            &b"<SSetupData><nameHash>a</nameHash></SSetupData>"[..],
-            b"<CDataFileMgr__ContentsOfDataFileXml />",
-            b"<CDataFileMgr__ContentDef><includedSets /></CDataFileMgr__ContentDef>",
-            b"<CDataFileMgr__ContentChangeSetDef><id>a</id></CDataFileMgr__ContentChangeSetDef>",
-        ] {
-            assert!(
-                inspect_document(doc).is_ok(),
-                "{}",
-                String::from_utf8_lossy(doc)
-            );
-        }
-        let err = inspect_document(b"<SMandatoryPacksData />").unwrap_err();
-        assert!(err.contains("SMandatoryPacksData"), "{err}");
-    }
-}

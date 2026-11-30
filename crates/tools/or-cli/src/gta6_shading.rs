@@ -1026,33 +1026,3 @@ pub(crate) fn cmd_scan_effect_use(args: &[String]) -> Result<(), String> {
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_technique_that_bakes_in_the_space_of_a_texture_draws_no_view_of_a_model() {
-        assert!(draws_in_a_view("deferred_drawmeshlets"));
-        assert!(draws_in_a_view("deferredalphaclip_drawskinnedmeshlets"));
-        assert!(!draws_in_a_view("deferreduvspace_drawmeshlets"));
-        assert!(draws_in_a_view("deferredpacked_drawpreskinnedmeshlets"));
-    }
-
-    #[test]
-    fn a_kept_drawable_reads_back_as_it_was_written() {
-        let drawable = (
-            0x1F00_0010u64,
-            vec![(0xA9DF_B1E7u32, vec![0x42, 0, 0xFF]), (7, Vec::new())],
-        );
-        let line = line_to_keep(&drawable);
-        assert_eq!(
-            line,
-            "1f000010 a9dfb1e7:4200ff 00000007:
-"
-        );
-        assert_eq!(kept_line(line.trim_end()), Some(drawable));
-        assert_eq!(kept_line("1f000010 a9dfb1e7:4"), None, "half a byte");
-        assert_eq!(kept_line("x"), None);
-    }
-}

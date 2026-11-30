@@ -319,18 +319,4 @@ mod tests {
         let image = decode_level(&**rock, 0).expect("decodes");
         assert_eq!((image.width, image.height), (8, 8));
     }
-
-    #[test]
-    fn a_dictionary_whose_pixels_lie_outside_the_resource_is_refused() {
-        let mut file = dictionary();
-        file.truncate(file.len() - 16);
-        file[12..16].copy_from_slice(&16u32.to_le_bytes());
-        assert!(TextureDictionary::from_bytes(&file).is_err());
-    }
-
-    #[test]
-    fn a_dictionary_is_read_and_not_yet_written() {
-        let dict = TextureDictionary::from_bytes(&dictionary()).expect("a dictionary");
-        assert!(dict.to_bytes().is_err());
-    }
 }

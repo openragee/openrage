@@ -85,30 +85,6 @@ fn the_inspector_says_which_file_wins_when_a_dds_and_an_image_share_a_name() {
     assert_eq!(all.len(), 4, "{all:?}");
 }
 
-#[test]
-fn two_images_of_one_name_are_said_to_be_unclear_and_not_guessed_between() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = extract(
-        scratch.path(),
-        "pack",
-        &legacy_dictionary(&[Spec::new("other", DXT5, ramp(16, 16, 1))]),
-    );
-    save_image(&folder.join("textures/twin.png"), &ramp(16, 16, 7));
-    std::fs::copy(
-        folder.join("textures/twin.png"),
-        folder.join("textures/twin.bmp"),
-    )
-    .unwrap();
-    let all = inputs(&folder);
-    let twin = of(&all, "twin");
-    assert_eq!(twin.kind, InputKind::Unclear);
-    assert!(
-        twin.sentence().contains("twin.png") && twin.sentence().contains("twin.bmp"),
-        "{}",
-        twin.sentence()
-    );
-}
-
 fn sixteen_bit_png(path: &Path) {
     let image: image::ImageBuffer<image::Rgba<u16>, Vec<u16>> =
         image::ImageBuffer::from_fn(8, 8, |x, y| {

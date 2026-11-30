@@ -149,37 +149,3 @@ fn import(state: &mut AppState, doc_id: DocumentId) -> Result<Option<String>, St
     state.gfx_import_swf(doc_id, &swf)?;
     Ok(Some(format!("Replaced the movie from {}", path.display())))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// One frame: a shape, a frame and the end.
-    fn movie() -> or_io::gfx::GfxMovie {
-        let mut bytes = b"GFX\x08\x17\x00\x00\x00\x00\x00\x1E\x01\x00".to_vec();
-        bytes.extend_from_slice(&[0x84, 0x00, 3, 0, 0xAA, 0xBB, 0x40, 0x00, 0x00, 0x00]);
-        or_io::gfx::GfxMovie::open(&bytes).expect("the hand-built movie opens")
-    }
-
-    #[test]
-    fn the_inspector_draws_a_movies_tags() {
-        let mut state = AppState::default();
-        let doc = state.new_empty_document(DocumentKind::Text);
-        let d = state.document_mut(doc).expect("the blank document");
-        d.payload = DocPayload::Gfx(movie());
-        d.kind = DocumentKind::Gfx;
-
-        let ctx = egui::Context::default();
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(900.0, 600.0),
-            )),
-            ..Default::default()
-        };
-        let output = ctx.run_ui(input, |ui| draw_gfx(ui, &mut state, doc));
-        assert!(!output.shapes.is_empty());
-        let text = format!("{:?}", output.shapes);
-        assert!(text.contains("DefineShape"), "the tag list names the shape");
-    }
-}

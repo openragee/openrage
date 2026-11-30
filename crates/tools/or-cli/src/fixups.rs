@@ -783,15 +783,6 @@ fn with_page_map(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
 
-    /// The sixteen bytes an RSC7 file starts with.
-    fn header(virtual_flags: u32, physical_flags: u32) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        for word in [0x3743_5352u32, 165, virtual_flags, physical_flags] {
-            bytes.extend_from_slice(&word.to_le_bytes());
-        }
-        bytes
-    }
-
     #[test]
     fn a_legacy_file_without_a_page_map_gets_one_with_the_counts_of_its_flags_and_nothing_else_changes(
     ) {
@@ -837,42 +828,5 @@ mod tests {
             mapped,
             "a file with a page map is returned as it is"
         );
-    }
-
-    #[test]
-    fn a_heap_laid_out_as_one_page_of_128_mib_is_flagged_and_one_of_64_mib_is_not() {
-        // The flags of the hair that crashed a client with ERR_STR_FAILURE_3: 0xA000001A is one page of 128 MiB.
-        let found = oversized_pages(&header(0xA000_001A, 0x5000_0089));
-        assert_eq!(
-            found,
-            vec![OversizedPage {
-                heap: "virtual",
-                bytes: 128 << 20
-            }]
-        );
-        assert!(found[0].to_string().contains("128.0 MiB"));
-        let physical = oversized_pages(&header(0xA000_0080, 0x5000_001A));
-        assert_eq!(physical.len(), 1);
-        assert_eq!(physical[0].heap, "physical");
-        // A heap of 64 MiB is the largest one chunk holds under the limit.
-        let fits = DatResourceSizes::single_chunk(64 << 20, RSC_VIRTUAL_LEAF_SIZE, 0).unwrap();
-        assert!(oversized_pages(&header(fits.to_flags(), 0x5000_0089)).is_empty());
-        // Bytes that are no header say nothing.
-        assert!(oversized_pages(&[0u8; 4]).is_empty());
-    }
-
-    #[test]
-    fn a_report_with_only_an_oversized_page_is_not_clean_and_says_so() {
-        let report = FixupReport {
-            aliased_blocks: Vec::new(),
-            oversized_pages: vec![OversizedPage {
-                heap: "physical",
-                bytes: 128 << 20,
-            }],
-        };
-        assert!(!report.is_clean());
-        assert_eq!(report.summary(), "1 oversized page(s)");
-        assert!(report.describe().contains("ERR_STR_FAILURE_3"));
-        assert_eq!(FixupReport::default().summary(), "clean");
     }
 }

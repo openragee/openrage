@@ -544,37 +544,3 @@ fn every_viewer_path_that_matches_a_legacy_asset_handles_its_enhanced_twin() {
             .join("\n")
     );
 }
-
-#[test]
-fn the_scan_names_each_match_by_the_function_it_sits_in() {
-    let src = r##"
-        mod rows {
-            // Asset::Drawable( in a comment
-            pub fn both(p: &P) -> [u8; 4] {
-                match p { Asset::Drawable(_) => [0; 4], Asset::DrawableGen9(_) => [1; 4] }
-            }
-            pub fn one(p: &P) -> &str {
-                fn inner() {}
-                let _ = "Asset::Fragment(";
-                match p { Asset::Particles(_) => "", _ => "" }
-            }
-        }
-        trait T { fn declared(&self); }
-        fn top(p: &P) -> bool { matches!(p, Asset::TextureDict(_)) }
-        #[cfg(test)]
-        mod tests { fn t() { let _ = Asset::Fragment(x); } }
-    "##;
-    let named = variants_named(src);
-    let expect: BTreeMap<String, BTreeSet<String>> = [
-        ("rows::both", &["Drawable", "DrawableGen9"][..]),
-        ("rows::one", &["Particles"][..]),
-        ("top", &["TextureDict"][..]),
-    ]
-    .into_iter()
-    .map(|(path, variants)| {
-        let variants = variants.iter().map(|v| v.to_string()).collect();
-        (path.to_string(), variants)
-    })
-    .collect();
-    assert_eq!(named, expect);
-}

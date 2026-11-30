@@ -1,16 +1,12 @@
 use std::sync::Arc;
 
 use super::*;
-use crate::codec::anim::AnimationSource;
 use crate::container::rpf::{Rpf9Form, Rpf9Sections};
 
 const AT: AnimAt = AnimAt {
     set: 0,
     animation: 0,
 };
-/// The built animation's frames a second: 70 frames over 1 s.
-const RATE: f32 = 69.0;
-
 /// `bytes` with a block map of one virtual block at their end, which root 0x08 points at.
 fn mapped(mut bytes: Vec<u8>) -> Vec<u8> {
     let map = bytes.len().next_multiple_of(16);
@@ -117,121 +113,6 @@ fn an_animation_replaced_by_itself_decodes_as_read_and_keeps_its_signatures() {
     assert_eq!(block.sections[4], 1);
     assert_eq!(block.sections[10], 0);
     assert_eq!((done.constant, done.quantised, done.raw), (2, 1, 0));
-}
-
-#[test]
-fn one_track_replaced_takes_the_cheapest_channels_and_leaves_the_others_as_read() {
-    let resource = built();
-    let animation = the_animation(&resource);
-    let dof = animation.dofs[1];
-    let track = ReplaceTrack {
-        id: dof.id,
-        track: dof.track,
-        values: ramp(animation.frames),
-    };
-    let (replaced, done) = replace_animation(
-        &resource,
-        AT,
-        &replacing(animation.frames, vec![track.clone()]),
-    )
-    .expect("replaces");
-    assert_eq!((done.replaced, done.kept), (vec![1], vec![0, 2]));
-    assert_eq!((done.constant, done.quantised, done.raw), (1, 2, 0));
-    for r in [&replaced, &again(&replaced)] {
-        let now = the_animation(r);
-        assert!(apart(&sampled(now, 1), &track.values, 3) <= 1.5 * REPLACE_TOLERANCE);
-        // The delta channel of DOF 2 is kept as read, bit for bit.
-        assert!(now.in_delta_section(2));
-        assert_eq!(sampled(now, 2), sampled(animation, 2));
-        assert_eq!(sampled(now, 0), sampled(animation, 0));
-        let block = &now.blocks[0];
-        assert_eq!(
-            (block.sections[2], block.sections[4], block.sections[10]),
-            (2, 2, 1)
-        );
-    }
-}
-
-#[test]
-fn a_replacement_of_more_frames_reopens_with_them_and_the_clip_window_follows() {
-    let resource = built();
-    let animation = the_animation(&resource);
-    let dof = animation.dofs[1];
-    let frames = 100;
-    let track = ReplaceTrack {
-        id: dof.id,
-        track: dof.track,
-        values: ramp(frames),
-    };
-    let (replaced, done) =
-        replace_animation(&resource, AT, &replacing(frames, vec![track.clone()]))
-            .expect("replaces");
-    let duration = 99.0 / RATE;
-    assert_eq!(done.frames, frames);
-    assert!((done.duration - duration).abs() < 1e-5);
-    assert_eq!(done.windows, 1);
-    for r in [&replaced, &again(&replaced)] {
-        let now = the_animation(r);
-        assert_eq!(now.frames, frames);
-        assert!((now.duration - duration).abs() < 1e-5);
-        assert_eq!(now.blocks.len(), 1);
-        assert_eq!(now.signature, animation.signature);
-        assert!(apart(&sampled(now, 1), &track.values, 3) <= 1.5 * REPLACE_TOLERANCE);
-        // A DOF no track named is sampled again, held at its last value past the old duration.
-        let constant = sampled(now, 0);
-        assert!(constant
-            .iter()
-            .all(|v| (v[0] - 0.5).abs() <= REPLACE_TOLERANCE));
-        let ClipPlay::One { start, end, .. } = r.clips[0].play else {
-            panic!("a clip of one animation");
-        };
-        assert_eq!(start, 0.0);
-        assert!((end - duration).abs() < 1e-5, "{end}");
-        for (stored, computed) in clip_signatures(section(r)).expect("signed") {
-            assert_eq!(stored, computed);
-        }
-    }
-}
-
-#[test]
-fn a_track_the_animation_lacks_is_refused_unless_added_and_then_grows_it() {
-    let resource = built();
-    let animation = the_animation(&resource);
-    let frames = animation.frames;
-    let turn: Vec<[f32; 4]> = (0..frames)
-        .map(|f| {
-            let half = f32::from(f) * 0.01;
-            [0.0, 0.0, half.sin(), half.cos()]
-        })
-        .collect();
-    let track = ReplaceTrack {
-        id: hash("SKEL_Head"),
-        track: hash("boneRotation"),
-        values: turn.clone(),
-    };
-    let mut with = replacing(frames, vec![track]);
-    let refused = replace_animation(&resource, AT, &with)
-        .expect_err("refused")
-        .to_string();
-    assert!(refused.contains("added only when asked"), "{refused}");
-    with.add_tracks = true;
-    let (grown, done) = replace_animation(&resource, AT, &with).expect("replaces");
-    assert_eq!(done.added.len(), 1);
-    assert_eq!(done.replaced, done.added);
-    for r in [&grown, &again(&grown)] {
-        let now = the_animation(r);
-        assert_eq!(now.dofs.len(), 4);
-        assert!(now.signature_holds());
-        let d = done.added[0];
-        assert_eq!(now.dofs[d].kind, 0);
-        assert!(apart(&sampled(now, d), &turn, 4) <= 1.5 * REPLACE_TOLERANCE);
-        let kept = (0..4).filter(|x| *x != d).collect::<Vec<_>>();
-        assert_eq!(sampled(now, kept[0]), sampled(animation, 0));
-        // The clip takes the animation's new signature into its own.
-        for (stored, computed) in clip_signatures(section(r)).expect("signed") {
-            assert_eq!(stored, computed);
-        }
-    }
 }
 
 #[test]

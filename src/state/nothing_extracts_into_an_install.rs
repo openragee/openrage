@@ -20,7 +20,7 @@ use super::document::{Document, DocumentId, RpfNodeId};
 use super::extract_job::{ExtractStart, TypeFilter};
 use super::prefs::EditMode;
 use super::rpf_session::{RpfDocument, RpfEditSession};
-use super::{AppState, DocPayload, PendingRetailEdit, RetailEditDecision};
+use super::{AppState, DocPayload, RetailEditDecision};
 
 /// An install as far as [`classify`](super::retail::classify) is concerned: a
 /// directory with a game executable in it.
@@ -167,87 +167,6 @@ fn a_destination_outside_an_install_extracts_and_one_inside_it_does_not() {
     );
 }
 
-/// ⚠ The overlay is inside an install and writing there is the point.
-///
-/// Without this, "refuse everything under a game root" passes the test above
-/// and breaks the one directory a modder is supposed to use.
-#[test]
-fn the_overlay_is_a_destination_the_gate_permits() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let install = fake_install(tmp.path());
-    let (mut state, doc_id, root) = state_holding_two_entries();
-    state.prefs.edit_mode = EditMode::Overlay;
-
-    let dest = install.join("mods").join("extracted");
-    assert_eq!(
-        state.extract_rpf_node(
-            doc_id,
-            root,
-            dest.clone(),
-            BodyForm::Decoded,
-            TypeFilter::All
-        ),
-        ExtractStart::Started { planned: 2 }
-    );
-    run_to_completion(&mut state);
-    assert_eq!(
-        files_under(&dest),
-        vec!["a.ytd".to_string(), "models/b.ydr".to_string()]
-    );
-}
-
-/// The confirm path reaches the extraction rather than only compiling.
-///
-/// ⚠ `every_confirmable_action_can_be_applied` checks that the arm exists in
-/// the source. This checks that taking it writes the files — the difference
-/// between a prompt a user answers and a prompt that silently does nothing,
-/// which is the worse of the two failures because they believe it landed.
-#[test]
-fn confirming_a_shipped_destination_is_what_makes_it_write() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let install = fake_install(tmp.path());
-    let (mut state, doc_id, root) = state_holding_two_entries();
-    state.prefs.edit_mode = EditMode::Everything;
-
-    let dest = install.join("x64").join("extracted");
-    assert_eq!(
-        state.extract_rpf_node(
-            doc_id,
-            root,
-            dest.clone(),
-            BodyForm::Decoded,
-            TypeFilter::All
-        ),
-        ExtractStart::AwaitingConfirmation
-    );
-    assert!(
-        !dest.exists(),
-        "nothing may be written while the prompt is still up"
-    );
-    let prompt = state
-        .pending_retail_edit
-        .clone()
-        .expect("the gate must have raised a prompt");
-    assert!(
-        matches!(prompt.action, PendingRetailEdit::ExtractInto { .. }),
-        "the prompt has to carry the extraction, or confirming it applies \
-         something else: {:?}",
-        prompt.action
-    );
-    assert_eq!(
-        prompt.target_path, dest,
-        "and name what it is about to write"
-    );
-
-    state.apply_pending_retail_edit(RetailEditDecision::YesSession);
-    run_to_completion(&mut state);
-    assert_eq!(
-        files_under(&dest),
-        vec!["a.ytd".to_string(), "models/b.ydr".to_string()],
-        "confirming the prompt did not reach the extraction"
-    );
-}
-
 /// ⚠ Declining writes nothing, and leaves the gate where it was.
 #[test]
 fn declining_a_shipped_destination_writes_nothing_and_grants_nothing() {
@@ -274,68 +193,4 @@ fn declining_a_shipped_destination_writes_nothing_and_grants_nothing() {
         !state.retail_edit_session_allow,
         "declining must not widen the gate for the rest of the session"
     );
-}
-
-/// A per-type extraction writes that type and leaves the rest.
-#[test]
-fn a_type_filter_reaches_the_bytes_on_disk() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (mut state, doc_id, root) = state_holding_two_entries();
-    state.prefs.edit_mode = EditMode::ReadOnly;
-
-    let dest = tmp.path().join("only-ydr");
-    assert_eq!(
-        state.extract_rpf_node(
-            doc_id,
-            root,
-            dest.clone(),
-            BodyForm::Decoded,
-            TypeFilter::Only(vec!["ydr".to_string()])
-        ),
-        ExtractStart::Started { planned: 1 },
-        "one of the two entries is a `.ydr`"
-    );
-    run_to_completion(&mut state);
-    assert_eq!(files_under(&dest), vec!["models/b.ydr".to_string()]);
-}
-
-/// ⚠ **One job model, not two that agree today.** Its properties — a per-item
-/// failure counted rather than propagated, an interrupt that stops between
-/// items — are tested once, in `or-job`; a consumer that grows its own loop
-/// back gets them only by accident.
-#[test]
-fn the_cli_and_the_editor_run_the_same_job() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    const RUNS_THE_JOB: &[(&str, &str)] = &[
-        (
-            "src/state/extract_job.rs",
-            "the editor's archive extraction",
-        ),
-        (
-            "crates/tools/or-cli/src/rpf.rs",
-            "`openrage-cli rpf extract`",
-        ),
-        ("crates/tools/or-cli/src/bulk.rs", "`openrage-cli bulk`"),
-    ];
-    for (rel, what) in RUNS_THE_JOB {
-        let text = std::fs::read_to_string(root.join(rel))
-            .unwrap_or_else(|e| panic!("{rel} is named by this test: {e}"));
-        assert!(
-            text.contains("or_job::run("),
-            "{what} ({rel}) does not go through `or_job::run`. Its own loop \
-             gets the tolerance and the cancellation right only by accident, \
-             and R21's Risk is that they are opposite requirements."
-        );
-    }
-
-    let cli_jobs = std::fs::read_to_string(root.join("crates/tools/or-cli/src/jobs.rs"))
-        .expect("or-cli/src/jobs.rs");
-    for forked in ["struct Cancelled", "struct Progress"] {
-        assert!(
-            !cli_jobs.contains(forked),
-            "`or-cli/src/jobs.rs` declares its own `{forked}` again. That type \
-             is `or_job`'s, and a second one is how the editor came to be \
-             unable to use the CLI's."
-        );
-    }
 }

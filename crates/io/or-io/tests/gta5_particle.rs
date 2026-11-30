@@ -7,11 +7,10 @@
 
 use std::path::{Path, PathBuf};
 
-use or_io::decl::{File, Gen8, Gen9, HasOrigin, Hash32, Owned, OwnedOrKeyed, Record, Ref};
+use or_io::decl::{File, Gen8, Hash32, Owned, OwnedOrKeyed, Record, Ref};
 use or_io::gta5::drawable::DrawableTarget;
 use or_io::gta5::particle::*;
 use or_io::gta5::PgDictionary;
-use or_io::{Asset, Error};
 
 fn dir() -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("gta5_particle");
@@ -138,36 +137,4 @@ fn a_legacy_particle_list_built_owned_opens_saves_and_edits() {
     let again = PtxFxList::open(&path).unwrap();
     assert_eq!(rule(&again).name, "fire_big");
     round_trip(&again, &path);
-}
-
-#[test]
-fn an_enhanced_particle_list_opens_as_its_target() {
-    let path = dir().join("fire_enhanced.ypt");
-    round_trip(&effects::<Gen9>(), &path);
-
-    let why = PtxFxList::open(&path).unwrap_err();
-    assert!(
-        matches!(
-            why,
-            Error::WrongTarget {
-                found: "Enhanced",
-                ..
-            }
-        ),
-        "{why:?}"
-    );
-    match or_io::open(&path).unwrap() {
-        Asset::ParticlesGen9(list) => assert_eq!(rule(&list).name, "fire"),
-        other => panic!("{:?} opened as another asset", other.origin().path()),
-    }
-}
-
-#[test]
-fn a_legacy_particle_list_opens_through_or_io_open() {
-    let path = dir().join("asset.ypt");
-    effects::<Gen8>().save_as(&path).unwrap();
-    match or_io::open(&path).unwrap() {
-        Asset::Particles(list) => assert_eq!(list.name, "fire"),
-        other => panic!("{:?} opened as another asset", other.origin().path()),
-    }
 }

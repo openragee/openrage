@@ -3054,7 +3054,7 @@ dependencies = [
 
 [[package]]
 name = "openrage"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3136,7 +3136,7 @@ checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
 name = "or-addonped"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "or-io",
  "or-project",
@@ -3150,7 +3150,7 @@ dependencies = [
 
 [[package]]
 name = "or-anim"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "or-io",
@@ -3162,7 +3162,7 @@ dependencies = [
 
 [[package]]
 name = "or-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dirs",
  "flate2",
@@ -3188,6 +3188,7 @@ dependencies = [
  "or-weapons",
  "or-world",
  "or-world-gta5",
+ "or-world-gta6",
  "or-worlds",
  "serde",
  "serde_json",
@@ -3201,7 +3202,7 @@ dependencies = [
 
 [[package]]
 name = "or-content"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "or-addonped",
  "or-maps",
@@ -3216,7 +3217,7 @@ dependencies = [
 
 [[package]]
 name = "or-depends"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "glam",
@@ -3231,14 +3232,14 @@ dependencies = [
 
 [[package]]
 name = "or-editor"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "or-io",
 ]
 
 [[package]]
 name = "or-interchange"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fbxcel",
  "glam",
@@ -3250,7 +3251,7 @@ dependencies = [
 
 [[package]]
 name = "or-io"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aes",
  "bcdec_rs",
@@ -3284,7 +3285,7 @@ dependencies = [
 
 [[package]]
 name = "or-io-macros"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3293,7 +3294,7 @@ dependencies = [
 
 [[package]]
 name = "or-io-verify"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "foldhash 0.2.0",
@@ -3306,25 +3307,26 @@ dependencies = [
 
 [[package]]
 name = "or-job"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "or-kraken"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "oozextract",
 ]
 
 [[package]]
 name = "or-loader"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "tempfile",
  "windows-sys 0.59.0",
 ]
 
 [[package]]
 name = "or-maps"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "or-io",
@@ -3345,7 +3347,7 @@ dependencies = [
 
 [[package]]
 name = "or-media"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "or-io",
  "or-test-support",
@@ -3356,7 +3358,7 @@ dependencies = [
 
 [[package]]
 name = "or-particle"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "or-io",
  "or-test-support",
@@ -3366,7 +3368,7 @@ dependencies = [
 
 [[package]]
 name = "or-particles"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "or-io",
  "or-particle",
@@ -3383,7 +3385,7 @@ dependencies = [
 
 [[package]]
 name = "or-plugin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "or-io",
  "or-test-support",
@@ -3394,7 +3396,7 @@ dependencies = [
 
 [[package]]
 name = "or-project"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "getrandom 0.3.4",
@@ -3412,7 +3414,7 @@ dependencies = [
 
 [[package]]
 name = "or-renderer"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "glam",
@@ -3442,7 +3444,7 @@ dependencies = [
 
 [[package]]
 name = "or-shader-front"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bincode",
  "cc",
@@ -3459,7 +3461,7 @@ dependencies = [
 
 [[package]]
 name = "or-shader-tool"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "image",
@@ -3484,7 +3486,7 @@ dependencies = [
 
 [[package]]
 name = "or-simulation"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "glam",
@@ -3500,7 +3502,7 @@ dependencies = [
 
 [[package]]
 name = "or-source"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fbxcel",
  "getrandom 0.3.4",
@@ -3518,14 +3520,14 @@ dependencies = [
 
 [[package]]
 name = "or-test-support"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "or-title"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dirs",
  "glam",
@@ -3545,11 +3547,11 @@ dependencies = [
 
 [[package]]
 name = "or-transport"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "or-wardrobe"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "image",
  "or-interchange",
@@ -3572,7 +3574,7 @@ dependencies = [
 
 [[package]]
 name = "or-weapons"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "or-io",
  "or-project",
@@ -3588,7 +3590,7 @@ dependencies = [
 
 [[package]]
 name = "or-world"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "or-io",
@@ -3602,7 +3604,7 @@ dependencies = [
 
 [[package]]
 name = "or-world-gta5"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "glam",
@@ -3620,7 +3622,7 @@ dependencies = [
 
 [[package]]
 name = "or-world-gta6"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "glam",
@@ -3638,7 +3640,7 @@ dependencies = [
 
 [[package]]
 name = "or-worlds"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "or-io",
@@ -6634,7 +6636,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "regex",

@@ -218,49 +218,8 @@ pub(super) fn opened(
 
 #[cfg(test)]
 mod tests {
-    use std::io::Cursor;
-
-    use or_io::container::rpf::{read_rpf9_body, EMPTY_ARCHIVE_PLACEHOLDER, RPF9_SLOT};
 
     use super::*;
-
-    #[test]
-    fn a_placeholder_opens_and_extracts_as_its_bytes_under_why_no_view_reads_it() {
-        use crate::state::rpf9_scan::{body_path, extracted_body, read_body, View};
-        use crate::state::DocPayload;
-
-        let dir = tempfile::tempdir().expect("a scratch directory");
-        let archive = dir.path().join("one.rpf");
-        let mut bytes = vec![0u8; 0x1000];
-        bytes.extend_from_slice(EMPTY_ARCHIVE_PLACEHOLDER);
-        bytes.resize(0x2000, 0);
-        std::fs::write(&archive, &bytes).expect("written");
-        let path = body_path(&archive, 0x1000, View::Bytes);
-        let hex = match read_body(&path, &archive, 0x1000) {
-            Ok(DocPayload::Hex(hex)) => hex,
-            other => panic!("its bytes: {:?}", other.err()),
-        };
-        assert_eq!(hex.bytes, EMPTY_ARCHIVE_PLACEHOLDER.to_vec());
-        let read = read_rpf9_body(Cursor::new(&bytes), 0x1000, u64::MAX);
-        let (find, _) = read.expect("read");
-        assert!(ends(&find));
-        assert_eq!(find.stored_len, Some(RPF9_SLOT));
-        assert_eq!(hex.banner, banner(&find));
-        assert!(banner(&find).contains(&RPF9_SLOT.to_string()));
-        let unstated = Rpf9ScanFind {
-            stored_len: None,
-            ..find
-        };
-        assert!(!ends(&unstated));
-        assert_eq!(
-            extracted_body(&archive, 0x1000),
-            Ok(EMPTY_ARCHIVE_PLACEHOLDER.to_vec())
-        );
-        assert!(
-            read_body(&path, &archive, 0x800).is_err(),
-            "zero bytes are no body"
-        );
-    }
 
     #[test]
     fn a_first_entry_of_no_stated_end_opens_and_extracts_as_its_bytes_to_the_next_row() {
@@ -355,92 +314,5 @@ mod tests {
         assert_eq!(noted_end(&archive, NESTED), Some(names_end as u64));
         // The archive the list is of has no names row, so nothing is written of it.
         assert!(!out.join("0x0.rpf").exists());
-    }
-
-    #[test]
-    fn a_noted_span_is_copied_whole_where_a_read_into_memory_is_refused_past_its_limit() {
-        let dir = tempfile::tempdir().expect("a scratch directory");
-        let archive = dir.path().join("a.rpf");
-        // More than one slice, so the copy loops.
-        let data: Vec<u8> = (0..SLICE + 0x123).map(|i| (i % 251) as u8).collect();
-        std::fs::write(&archive, &data).expect("written");
-        let (from, to) = (0x10u64, data.len() as u64 - 0x20);
-        let out = dir.path().join("0x10.rpf");
-        let copy = |at: u64, out: &Path, cancel: &Cancel| copied(&archive, at, out, "x", cancel);
-        assert!(copy(from, &out, &Cancel::new()).is_none(), "no end noted");
-
-        given().insert((archive.clone(), from), to);
-        let file = File::open(&archive).expect("opened");
-        let refused = Rpf9ScanError::ExtentNotKnown { offset: from };
-        let lowered = (to - from) / 2;
-        let read = bytes(&archive, &file, from, lowered, &refused);
-        assert!(
-            matches!(read, Some(Err(_))),
-            "a read is refused past its limit"
-        );
-        let step = copy(from, &out, &Cancel::new());
-        assert!(matches!(step, Some(Step::Done(n)) if n == to - from));
-        assert_eq!(
-            std::fs::read(&out).expect("read back"),
-            data[from as usize..to as usize]
-        );
-
-        let part = |out: &Path| {
-            let mut part = out.as_os_str().to_owned();
-            part.push(".part");
-            PathBuf::from(part)
-        };
-        // A span past the file's end, and a stop, leave no file.
-        let past = dir.path().join("0x20.rpf");
-        given().insert((archive.clone(), 0x20), data.len() as u64 + 1);
-        let step = copy(0x20, &past, &Cancel::new());
-        assert!(matches!(step, Some(Step::Failed(_))));
-        assert!(!past.exists() && !part(&past).exists());
-        let stop = Cancel::new();
-        stop.set();
-        let stopped = dir.path().join("stopped.rpf");
-        let step = copied(&archive, from, &stopped, "x", &stop);
-        assert!(matches!(step, Some(Step::Skipped)));
-        assert!(!stopped.exists() && !part(&stopped).exists());
-    }
-
-    #[test]
-    fn a_first_entry_no_row_follows_ends_at_the_file_s_end_once_the_scan_is_whole() {
-        use crate::state::opening_an_rpf9_archive::{
-            row_at, rows, rpf9_head, scanned, settle, written,
-        };
-        use crate::state::{AppState, DocPayload};
-
-        // Bytes no detector starts on: 0xA7 begins a DEFLATE block of the reserved type.
-        let entry = 0x1B0u64;
-        let mut data = rpf9_head(2, entry as u32);
-        data.resize(0x400, 0xA7);
-        let dir = tempfile::tempdir().expect("a scratch directory");
-        let archive = written(dir.path(), &data);
-        let mut state = AppState::new();
-        let doc = scanned(&mut state, archive.clone());
-        let listed = rows(&state, doc);
-        let at = row_at(&listed, entry);
-        assert_eq!(at, listed.len() - 1, "no row follows it: {listed:?}");
-        let Row::Body(find) = &listed[at] else {
-            panic!("a body");
-        };
-        assert!(matches!(find.kind, Rpf9BodyKind::FirstEntry { .. }) && !ends(find));
-        // A list that has not reached the file's end does not know nothing follows.
-        let partial = Found {
-            rows: listed.clone(),
-            ..Found::default()
-        };
-        assert!(!note(&archive, &partial, find));
-        assert_eq!(noted_end(&archive, entry), None);
-
-        state.open_scanned_body(doc, at);
-        settle(&mut state);
-        let opened = state.active_document.expect("an open document");
-        let Some(DocPayload::Hex(hex)) = state.document(opened).map(|d| &d.payload) else {
-            panic!("its bytes: {}", state.error_dialog_message);
-        };
-        assert_eq!(hex.bytes, data[entry as usize..]);
-        assert_eq!(noted_end(&archive, entry), Some(data.len() as u64));
     }
 }

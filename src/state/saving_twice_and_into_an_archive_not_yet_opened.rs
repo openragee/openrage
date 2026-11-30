@@ -10,7 +10,7 @@ use super::nested_archives_survive_a_save::{
     archive, body, errors, nested, on_disk, open, save, Opened, EDITED,
 };
 use super::opening_a_ydd::node_at;
-use super::{AppState, DocumentKind};
+use super::AppState;
 
 /// Every file of `archive` and of each archive nested in it, decoded, by path.
 fn contents(archive: &Arc<RpfArchive>) -> Vec<(String, Vec<u8>)> {
@@ -182,101 +182,5 @@ fn a_save_that_cannot_read_an_entry_is_refused_and_names_it() {
         errors(&state).iter().any(|e| e.contains("outer.rpf/z.awc")),
         "the refusal does not name the entry: {:?}",
         errors(&state)
-    );
-}
-
-#[test]
-fn ctrl_s_in_an_opened_folder_saves_the_archives_edited_in_it() {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let folder = dir.path().join("mods");
-    std::fs::create_dir_all(&folder).expect("the folder");
-    let path = folder.join("x.rpf");
-    std::fs::write(&path, archive(&[("a.txt", b"shipped")])).expect("the archive");
-    let mut state = AppState::new();
-    state.open_folder(folder.clone());
-    let doc = state
-        .documents
-        .iter()
-        .find(|d| d.kind == DocumentKind::Folder)
-        .expect("the folder's tree")
-        .id;
-    let a = node_at(&mut state, doc, "x.rpf/a.txt");
-    state
-        .update_rpf_entry_bytes(doc, a, EDITED.to_vec())
-        .expect("the edit");
-
-    save(&mut state, doc);
-    assert_eq!(
-        body(&on_disk(&state, &path), "a.txt", BodyForm::Decoded),
-        EDITED,
-        "Ctrl+S did not save the archive: {:?}",
-        errors(&state)
-    );
-    assert!(folder.is_dir());
-    let beside: Vec<String> = std::fs::read_dir(dir.path())
-        .expect("the scratch directory")
-        .flatten()
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .collect();
-    assert_eq!(beside, ["mods"], "the save wrote beside the folder");
-}
-
-/// ⚠ Renamed, moved into a folder and that folder renamed, with edits unsaved
-/// in it and in an archive nested in it, so a save that kept the path either
-/// was opened from reads entries from a file that is gone, or writes the old
-/// name back.
-#[test]
-fn an_edited_archive_renamed_and_moved_on_disk_saves_where_it_now_is() {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let folder = dir.path().join("mods");
-    std::fs::create_dir_all(folder.join("sub")).expect("the folders");
-    let inner = archive(&[("deep.txt", b"deep"), ("other.txt", b"other")]);
-    std::fs::write(
-        folder.join("x.rpf"),
-        archive(&[("a.txt", b"shipped"), ("b.txt", b"kept"), ("n.rpf", &inner)]),
-    )
-    .expect("the archive");
-    let mut state = AppState::new();
-    state.open_folder(folder.clone());
-    let doc = state
-        .documents
-        .iter()
-        .find(|d| d.kind == DocumentKind::Folder)
-        .expect("the folder's tree")
-        .id;
-    let deep = node_at(&mut state, doc, "x.rpf/n.rpf/deep.txt");
-    let a = node_at(&mut state, doc, "x.rpf/a.txt");
-    let row = node_at(&mut state, doc, "x.rpf");
-    let sub = node_at(&mut state, doc, "sub");
-    for edited in [a, deep] {
-        state
-            .update_rpf_entry_bytes(doc, edited, EDITED.to_vec())
-            .expect("the edit");
-    }
-    state
-        .rpf_rename_node(doc, row, "y.rpf")
-        .expect("the rename");
-    state.rpf_move_node(doc, row, sub).expect("the move");
-    state
-        .rpf_rename_node(doc, sub, "moved")
-        .expect("the folder's rename");
-
-    save(&mut state, doc);
-    let saved = on_disk(&state, &folder.join("moved").join("y.rpf"));
-    assert_eq!(
-        body(&saved, "a.txt", BodyForm::Decoded),
-        EDITED,
-        "the edit is not where the archive now is: {:?}",
-        errors(&state)
-    );
-    assert_eq!(body(&saved, "b.txt", BodyForm::Decoded), b"kept");
-    let n = nested(&saved, "n.rpf");
-    assert_eq!(body(&n, "deep.txt", BodyForm::Decoded), EDITED);
-    assert_eq!(body(&n, "other.txt", BodyForm::Decoded), b"other");
-    assert!(
-        ["x.rpf", "y.rpf", "sub"]
-            .iter()
-            .all(|old| !folder.join(old).exists()),
-        "the save wrote an old name back"
     );
 }

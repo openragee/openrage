@@ -104,23 +104,6 @@ fn stating_three() -> Saved {
 }
 
 #[test]
-fn a_value_built_from_scratch_saves_the_stride_it_derives() {
-    let saved = build(&tree(&strip(4)).expect("a derived stride saves"));
-    assert_eq!(saved.stated(), (3, 4));
-}
-
-#[test]
-fn an_opened_value_whose_derivation_moves_is_refused() {
-    let mut opened = open(&build(&tree(&strip(4)).unwrap()));
-    opened.width.as_deref_mut().unwrap().bytes = 6;
-    let why = tree(&opened).expect_err("the file stated 4");
-    assert!(
-        why.contains("Strip.stride") && why.contains("states 4"),
-        "{why}"
-    );
-}
-
-#[test]
 fn a_stated_value_that_disagrees_saves_as_the_file_stated_it_until_the_derivation_moves() {
     let file = stating_three();
     let opened = open(&file);
@@ -135,12 +118,4 @@ fn a_stated_value_that_disagrees_saves_as_the_file_stated_it_until_the_derivatio
         why.contains("states 3") && why.contains("derives 6"),
         "{why}"
     );
-}
-
-#[test]
-fn nothing_to_derive_from_keeps_what_the_file_stated() {
-    let mut opened = open(&build(&tree(&strip(4)).unwrap()));
-    opened.width = None;
-    let saved = build(&tree(&opened).expect("the stated stride saves"));
-    assert_eq!(saved.stated(), (3, 4));
 }

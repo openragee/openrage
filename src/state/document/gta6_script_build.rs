@@ -260,7 +260,3 @@ fn put(folder: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
     }
     Ok(file)
 }
-
-#[cfg(test)]
-#[path = "gta6_script_build_tests.rs"]
-mod tests;

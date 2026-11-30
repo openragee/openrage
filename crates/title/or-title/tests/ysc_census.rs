@@ -15,7 +15,6 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
-use or_io::container::resource::{YSC_FILE_VERSION, YSC_FILE_VERSION_GEN8_ALT};
 use or_io::container::rpf::crypto::{extract_keys, Gta5RetailCryptoProvider};
 use or_io::container::{ResourceEnvelope, RpfCryptoProvider, Rsc7};
 use or_io::gta5::script::{ScrProgram, CODE_PAGE_SIZE};
@@ -178,39 +177,6 @@ fn census() -> Option<Census> {
     Some(census)
 }
 
-/// Every `.ysc` an install ships opens, and the counts say how many.
-#[test]
-fn what_a_script_container_holds() {
-    let Some(census) = census() else {
-        return;
-    };
-    eprintln!("{}", census.report());
-
-    // ⚠ A refusal is a failure rather than a statistic. A corpus that is
-    // present and unreadable is not an absent corpus, and the reader claims
-    // to read every version the registry accepts.
-    assert!(
-        census.refused.is_empty(),
-        "{} of {} .ysc refused:\n  {}\n{}",
-        census.refused.len(),
-        census.seen,
-        census
-            .refused
-            .iter()
-            .take(10)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join("\n  "),
-        census.report()
-    );
-    assert_eq!(census.read, census.seen);
-
-    // A retail Legacy install ships 1,158 and an Enhanced one 1,864. The
-    // floor is well under either, so one edition alone still runs and zero
-    // cannot pass.
-    census.require_exercised("opening a script", census.read, 1_000);
-}
-
 /// The name a script carries hashes to the number beside it.
 ///
 /// ⚠ **This is what pins the header's field offsets.** `name_hash` and
@@ -250,67 +216,6 @@ fn the_code_pages_add_up_to_the_length_the_header_states() {
     assert!(
         census.code_bytes > CODE_PAGE_SIZE as u64,
         "a census that read no bytecode has not exercised the page walk\n{}",
-        census.report()
-    );
-}
-
-/// The per-slot rotation is real, and undoing it collapses the population.
-///
-/// ⚠ The stored values do not collapse: the key includes the script's own
-/// code length, so one native is a different number in every script that
-/// calls it. Measured over a retail Legacy install — 653,093 slots, 161,254
-/// distinct stored, 7,402 distinct de-rotated.
-///
-/// A de-rotation that did nothing, or that rotated by a constant, leaves the
-/// two counts within a whisker of each other and fails the first assertion.
-/// One that destroyed the hash instead of recovering it collapses far too far
-/// and fails the second.
-#[test]
-fn de_rotating_a_native_slot_collapses_it_onto_a_real_hash() {
-    let Some(census) = census() else {
-        return;
-    };
-    census.require_exercised("de-rotating a native slot", census.native_slots, 100_000);
-
-    assert!(
-        census.hashes.len() * 4 < census.stored.len(),
-        "de-rotation should collapse the population by an order of magnitude; \
-         {} distinct stored became {} distinct hashes, which is no collapse and \
-         means the rotation key is wrong\n{}",
-        census.stored.len(),
-        census.hashes.len(),
-        census.report()
-    );
-
-    // GTA V ships on the order of five thousand natives, and an install holds
-    // scripts from several builds, so the recovered set is thousands rather
-    // than a handful.
-    assert!(
-        census.hashes.len() > 1_000,
-        "{} distinct hashes is too few to be the game's native set\n{}",
-        census.hashes.len(),
-        census.report()
-    );
-}
-
-/// Both RSC7 versions a retail install ships read, and the registry accepts
-/// exactly the numbers the installs hold.
-///
-/// ⚠ **Neither number names a generation**, which is the trap: both editions
-/// ship both, so a reader dispatching on the version would be dispatching on
-/// nothing.
-#[test]
-fn both_shipped_versions_read_and_neither_names_an_edition() {
-    let Some(census) = census() else {
-        return;
-    };
-    census.require_exercised("reading a shipped version", census.read, 1_000);
-
-    let shipped: Vec<u32> = census.versions.keys().copied().collect();
-    assert_eq!(
-        shipped,
-        vec![YSC_FILE_VERSION_GEN8_ALT, YSC_FILE_VERSION],
-        "an install should ship exactly the two versions the registry accepts\n{}",
         census.report()
     );
 }

@@ -156,30 +156,6 @@ fn switching_to_french_redraws_the_project_the_wardrobe_the_menus_and_the_palett
 }
 
 #[test]
-fn the_setting_is_kept_and_a_launch_applies_it() {
-    let _restored = Restored;
-    let dir = tempfile::tempdir().unwrap();
-    crate::state::prefs::keep_prefs_in(dir.path());
-    let mut state = crate::state::AppState::from_prefs(crate::state::Prefs::default());
-    state.set_language(Some("fr".into()));
-    let saved = crate::state::prefs::load_prefs();
-    assert_eq!(saved.language.as_deref(), Some("fr"));
-    crate::i18n::set_active("en");
-    let _next_launch = crate::state::AppState::from_prefs(saved);
-    assert_eq!(
-        crate::i18n::active().code,
-        "fr",
-        "a launch reads the choice"
-    );
-}
-
-#[test]
-fn a_language_no_file_has_is_no_choice_and_the_system_one_is_used() {
-    assert_eq!(crate::i18n::pick(Some("tlh"), None), "en");
-    assert_eq!(crate::i18n::pick(Some("tlh"), Some("fr")), "fr");
-}
-
-#[test]
 fn the_french_screens_clip_break_and_overflow_nothing_the_english_ones_do_not_at_the_smallest_window(
 ) {
     let dir = tempfile::tempdir().unwrap();

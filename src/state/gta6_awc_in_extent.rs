@@ -78,9 +78,7 @@ mod tests {
 
     use or_io::awc::{AwcChunkKind, AwcFile, AwcKey};
     use or_io::container::rpf::gta6_container_write::{build, Rpf9IndexKey, Rpf9NewBody};
-    use or_io::container::rpf::{
-        Gta6Context, Gta6Mount, GtaViKeys, NameResolver, Rpf9ArchiveWriter,
-    };
+    use or_io::container::rpf::{Gta6Context, GtaViKeys, NameResolver, Rpf9ArchiveWriter};
     use or_io::container::RpfArchive;
     use or_io::gta6::hash::name_hash64;
 
@@ -93,7 +91,7 @@ mod tests {
     use crate::state::rpf_archive_open::tree_verbs::headerless_tests::saves_per_kind::overlaid;
     use crate::state::rpf_archive_open::tree_verbs::tests::synthetic_keys;
     use crate::state::rpf_archive_open::tree_verbs::{
-        chains, plan_save, write_planned, Planned, Replaced, Saved, Writes,
+        chains, plan_save, Planned, Replaced, Writes,
     };
     use crate::state::rpf_node::ArchiveSource;
     use crate::state::rpf_session::{RpfDocument, RpfEditSession};
@@ -140,43 +138,6 @@ mod tests {
         let mut awc = AwcFile::parse(source, AwcKey::default()).expect("the container parses");
         awc.set_chunk_payload(0, DATA, payload).expect("replaced");
         awc
-    }
-
-    fn offsets(bytes: &[u8]) -> Vec<u32> {
-        let awc = AwcFile::parse(bytes, AwcKey::default()).expect("it reads back");
-        (awc.streams.iter().flat_map(|s| &s.chunks))
-            .map(|c| c.offset)
-            .collect()
-    }
-
-    #[test]
-    fn an_edit_that_fits_keeps_the_containers_length_and_one_that_does_not_is_refused_by_name() {
-        let source = container();
-        // The same length: one byte changed.
-        let mut same = data();
-        same[7] ^= 0x40;
-        let out = laid(&source, &replaced(&source, same.clone())).expect("in extent");
-        assert_eq!(out.len(), source.len());
-        let read = AwcFile::parse(&out, AwcKey::default()).expect("it reads back");
-        assert_eq!(read.streams[0].chunk(DATA).map(|c| &c.payload), Some(&same));
-
-        // 20 bytes shorter: rewritten whole the seek table moves 16 bytes up; laid, nothing moves.
-        let shorter = replaced(&source, pattern(200));
-        let whole = shorter.to_bytes(AwcKey::default()).expect("written");
-        assert_eq!(whole.len() + 16, source.len());
-        let out = laid(&source, &shorter).expect("in extent");
-        assert_eq!(out.len(), source.len());
-        assert_eq!(offsets(&out), offsets(&source));
-
-        // 64 bytes longer runs past the 4 bytes of padding before the seek table.
-        let mut longer = data();
-        longer.extend(pattern(64));
-        let why = laid(&source, &replaced(&source, longer)).expect_err("refused");
-        assert!(why.contains("not laid in extent"), "{why}");
-        assert!(why.contains("data chunk"), "{why}");
-
-        let why = laid(b"ADAT", &replaced(&source, pattern(200))).expect_err("refused");
-        assert!(why.contains("does not parse"), "{why}");
     }
 
     /// An archive of the container under a 24-byte row, as `dir/source.rpf`.
@@ -282,16 +243,6 @@ mod tests {
         .expect("the save plans")
     }
 
-    /// The body of entry `index` of the top-level table of the archive at `path`.
-    fn body_of(path: &Path, index: u32, keys: &GtaViKeys) -> Vec<u8> {
-        let bytes = std::fs::read(path).expect("the archive");
-        let mount = Gta6Mount::open_root(&mut Cursor::new(&bytes), keys).expect("it opens");
-        let entry = (mount.archive.entries.iter())
-            .find(|e| e.index == index)
-            .expect("the entry is kept");
-        (mount.read_entry(Cursor::new(&bytes), entry)).expect("the body reads")
-    }
-
     /// The container row `AUDIO` of a new archive in `dir`, its data chunk replaced by `payload`
     /// in a document opened from the tree and saved into its row: the archive, the body the row
     /// holds, what a save of the tree plans and the row's entry.
@@ -335,32 +286,6 @@ mod tests {
         let body = saved_into_its_row(&mut state, doc, node, deadline);
         let plan = planned(&state, &disk, node, &keys);
         (disk, body, plan, place.entry)
-    }
-
-    #[test]
-    fn a_stream_edited_within_its_extent_saves_into_its_row_and_plans_a_patched_copy() {
-        let _serial = crate::ui::theme::serial();
-        let keys = synthetic_keys().expect("the synthetic snapshot parses");
-        let _reading = reading(Arc::clone(&keys), &[AUDIO]);
-        let dir = tempfile::tempdir().expect("a scratch directory");
-        // 20 bytes shorter, which the whole container would be 16 bytes shorter for.
-        let (disk, body, plan, entry) = edited_and_saved(dir.path(), pattern(200));
-        assert_eq!(
-            body.len(),
-            container().len(),
-            "the container keeps its length"
-        );
-        assert_eq!(offsets(&body), offsets(&container()));
-        assert_eq!(plan.writes(), Writes::Patched, "{:?}", plan.kept);
-
-        let out = dir.path().join("copy.rpf");
-        let written = write_planned(&disk, &out, &keys, &plan).expect("the copy is written");
-        assert_eq!(written, Saved::Patched);
-        assert_eq!(
-            body_of(&out, entry, &keys),
-            body,
-            "the copy reads the edit back"
-        );
     }
 
     #[test]

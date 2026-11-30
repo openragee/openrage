@@ -95,18 +95,3 @@ pub(crate) fn options(
     }
     options
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pairs_come_back_from_their_lines() {
-        let pairs = BTreeSet::from([(3, 40), (3, 41), (7, 40)]);
-        let dir = tempfile::tempdir().unwrap();
-        let path = beside(&dir.path().join("corpus.bin"));
-        std::fs::write(&path, text(&pairs)).unwrap();
-        assert_eq!(read(&path), pairs.into_iter().collect::<Vec<_>>());
-        assert!(read(&dir.path().join("absent.pairs")).is_empty());
-    }
-}

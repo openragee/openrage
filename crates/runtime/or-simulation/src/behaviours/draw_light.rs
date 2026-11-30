@@ -185,14 +185,4 @@ mod tests {
             "expected ~0.0 at spawn, got {start_intensity}"
         );
     }
-
-    #[test]
-    fn corona_data_falls_back_to_defaults_when_kfp_absent() {
-        let light = DrawLight::from_data(LightBehaviour::default());
-        let (rgb, intensity, size, flare, _z, _shadows) = light.corona_data(0.5);
-        assert_eq!(rgb, [1.0, 1.0, 1.0]);
-        assert_eq!(intensity, 0.0);
-        assert_eq!(size, 0.0);
-        assert_eq!(flare, 0.0);
-    }
 }

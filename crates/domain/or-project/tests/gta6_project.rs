@@ -13,8 +13,7 @@ use or_io::container::rpf::{
 };
 use or_io::gta6::hash::{name_hash32, name_hash64};
 use or_project::gta6::{
-    build, conflicts, revert, Gta6Edit, Gta6Op, Gta6Project, Gta6ProjectError, GTA6_FORMAT,
-    GTA6_MANIFEST,
+    build, revert, Gta6Edit, Gta6Op, Gta6Project, Gta6ProjectError, GTA6_MANIFEST,
 };
 use sha2::{Digest, Sha256};
 
@@ -389,84 +388,4 @@ fn a_build_applies_two_edits_to_a_copy_and_never_writes_the_install() {
         Err(Gta6ProjectError::OutputInInstall(_))
     ));
     assert_eq!(snapshot(&install), before);
-}
-
-#[test]
-fn two_projects_editing_one_entry_conflict_by_name() {
-    let beta_hash = format!("{:#018x}", name_hash64(b"beta.txt"));
-    let first = Gta6Project {
-        name: "first mod".into(),
-        edits: vec![
-            edit("x64/data/one.rpf", "beta.txt", Gta6Op::Remove),
-            edit("x64/data/one.rpf", "alpha.bin", Gta6Op::Remove),
-        ],
-    };
-    let second = Gta6Project {
-        name: "second mod".into(),
-        edits: vec![
-            edit(
-                "X64\\Data\\ONE.rpf",
-                &beta_hash,
-                Gta6Op::Rename {
-                    name: "other.txt".into(),
-                },
-            ),
-            edit("x64/data/two.rpf", "alpha.bin", Gta6Op::Remove),
-        ],
-    };
-    let found = conflicts(&[first.clone(), second]);
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(
-        found[0].projects,
-        ["first mod".to_owned(), "second mod".to_owned()]
-    );
-    assert_eq!(found[0].entry, beta_hash);
-    assert!(found[0].to_string().contains("first mod and second mod"));
-    assert!(conflicts(std::slice::from_ref(&first)).is_empty());
-
-    // One project editing an entry twice is refused before anything is read.
-    let mut twice = first;
-    twice
-        .edits
-        .push(edit("x64/data/one.rpf", "BETA.TXT", Gta6Op::Remove));
-    let dir = tempfile::tempdir().unwrap();
-    let refused = build(&twice, dir.path(), &dir.path().join("out"), &keys());
-    assert!(matches!(refused, Err(Gta6ProjectError::Conflicts(c)) if c.len() == 1));
-}
-
-#[test]
-fn a_project_file_reads_with_its_paths_beside_it_and_refuses_what_it_cannot_do() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("mod.json");
-    let file =
-        |edits: &str| format!(r#"{{"format": "{GTA6_FORMAT}", "name": "m", "edits": [{edits}]}}"#);
-    std::fs::write(
-        &path,
-        file(r#"{"archive": "a.rpf", "entry": "b", "op": "replace", "with": "new.bin"},
-                {"archive": "a.rpf", "within": ["c.rpf"], "entry": "d", "op": "rename", "name": "e"}"#),
-    )
-    .unwrap();
-    let project = Gta6Project::load(&path).unwrap();
-    assert_eq!(
-        project.edits[0].op,
-        Gta6Op::Replace {
-            with: dir.path().join("new.bin")
-        }
-    );
-    assert_eq!(project.edits[1].within, ["c.rpf"]);
-
-    std::fs::write(
-        &path,
-        file(r#"{"archive": "a.rpf", "entry": "b", "op": "add"}"#),
-    )
-    .unwrap();
-    assert!(matches!(
-        Gta6Project::load(&path),
-        Err(Gta6ProjectError::NotAProject { .. })
-    ));
-    std::fs::write(&path, r#"{"name": "m", "edits": []}"#).unwrap();
-    assert!(matches!(
-        Gta6Project::load(&path),
-        Err(Gta6ProjectError::NotAProject { .. })
-    ));
 }

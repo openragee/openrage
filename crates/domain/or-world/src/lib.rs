@@ -12,6 +12,7 @@ pub mod gizmo;
 pub mod interior_portals;
 pub mod kept;
 pub mod kit;
+pub mod layers;
 pub mod model;
 pub mod pick;
 pub mod place;

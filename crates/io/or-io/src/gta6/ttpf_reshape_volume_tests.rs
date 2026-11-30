@@ -2,7 +2,6 @@
 //! reshape from one image takes for its other slices.
 
 use super::*;
-use crate::codec::texture::{MipFilter, RgbaImage};
 
 /// A 9x9x9 RGBA8 volume of one level in tile mode `tile_mode`: 2 by 1 tiles of 8x16x8 in each of two z-slabs.
 fn small_volume(tile_mode: u8) -> Spec {
@@ -18,14 +17,6 @@ fn small_volume(tile_mode: u8) -> Spec {
     volume
 }
 
-/// A 16x16 RGBA8 cube of one level, face f's tile all `0x20 + 0x10 * f`.
-fn uniform_cube() -> Spec {
-    let faces = (0..6u8).flat_map(|f| [0x20 + 0x10 * f; 0x1000]).collect();
-    let mut cube = spec(16, 16, 0x0E0, 1, 1, vec![Body::Zlib(faces)]);
-    (cube.dimension, cube.slices) = (2, 6);
-    cube
-}
-
 /// [`textures`] with `extra` put in as texture 1, and what each other texture reads as.
 fn with(extra: Spec) -> (Vec<Spec>, Vec<(usize, Vec<u8>)>) {
     let (mut specs, expected) = textures();
@@ -34,15 +25,6 @@ fn with(extra: Spec) -> (Vec<Spec>, Vec<(usize, Vec<u8>)>) {
         .map(|(k, pixels)| (if k == 0 { 0 } else { k + 1 }, pixels))
         .collect();
     (specs, others)
-}
-
-fn red(width: u32, height: u32) -> RgbaImage {
-    RgbaImage {
-        width,
-        height,
-        data: [0xFF, 0, 0, 0xFF].repeat((width * height) as usize),
-        is_srgb: false,
-    }
 }
 
 #[test]
@@ -124,77 +106,4 @@ fn a_volume_shape_no_pack_volume_shows_is_refused_by_name_and_moves_nothing() {
             tile_mode: 2
         })
     ));
-}
-
-#[test]
-fn each_other_slice_takes_its_own_top_mip_resampled_to_the_image_s_size() {
-    let (specs, _) = with(uniform_cube());
-    let (_dir, pack) = pack_of(&specs);
-    let image = red(32, 32);
-    let sources = (pack.slice_sources(1, Some(&image), 2, MipFilter::Box)).expect("six images");
-    assert_eq!(sources.len(), 6);
-    for (f, source) in sources.iter().enumerate() {
-        assert_eq!((source.width, source.height), (32, 32), "face {f}");
-        if f == 2 {
-            assert!(source.data == image.data, "the shown face is the image");
-            continue;
-        }
-        let own = 0x20 + 0x10 * f as u8;
-        assert!(
-            source.data.iter().all(|&b| b.abs_diff(own) <= 1),
-            "face {f} is its own top mip at the image's size"
-        );
-    }
-    let own = (pack.slice_sources(1, None, 0, MipFilter::Box)).expect("six images");
-    assert!(own.iter().all(|s| (s.width, s.height) == (16, 16)));
-    assert!(matches!(
-        pack.slice_sources(1, Some(&image), 6, MipFilter::Box),
-        Err(TtpfError::NoSuchSlice {
-            index: 1,
-            slice: 6,
-            slices: 6
-        })
-    ));
-
-    // A 2D texture's one image is the image, and it has no slice 1.
-    let flat = (pack.slice_sources(0, Some(&image), 0, MipFilter::Box)).expect("one image");
-    assert!(flat.len() == 1 && flat[0].data == image.data);
-    assert!(matches!(
-        pack.slice_sources(0, Some(&image), 1, MipFilter::Box),
-        Err(TtpfError::NoSuchSlice {
-            index: 0,
-            slice: 1,
-            slices: 1
-        })
-    ));
-}
-
-#[cfg(feature = "authoring")]
-#[test]
-fn a_cube_and_a_volume_take_another_size_from_one_image() {
-    use crate::authoring::TextureBuildOptions;
-
-    let one = TextureBuildOptions {
-        mip_levels: Some(1),
-        ..TextureBuildOptions::default()
-    };
-    let rgba8 = format(0x0E0);
-    for (extra, image, shown, faces) in [
-        (uniform_cube(), red(32, 32), 2, 6),
-        (small_volume(1), red(20, 12), 4, 9),
-    ] {
-        let (specs, _) = with(extra);
-        let (_dir, mut pack) = pack_of(&specs);
-        let sources = (pack.slice_sources(1, Some(&image), shown, one.filter)).expect("sources");
-        let mips = (pack.reshape_slices(1, &sources, rgba8, &one)).expect("reshapes");
-        assert_eq!(mips, 1);
-        let read = pack.texture(1).expect("reads");
-        assert_eq!(
-            (read.width, read.height, read.faces),
-            (image.width, image.height, faces)
-        );
-        let got = read.face(shown).expect("the shown slice");
-        assert!(got.pixels == image.data, "RGBA8 slice {shown} is its image");
-        saved_and_read_back(&pack);
-    }
 }

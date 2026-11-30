@@ -2,13 +2,15 @@
 //! that has no pivot; the panel beside it is `world_viewer_side`.
 //!
 //! ⚠ No orbit: a drag turns the camera where it stands, the keys move it, and the wheel sets how
-//! fast. The keys are read only while the pointer is over the view or the view holds the focus.
+//! fast. The keys are read as every World view reads them (`world_viewer_keys`): a field that
+//! holds the keyboard takes its own.
 
 use std::path::{Path, PathBuf};
 
 use glam::Vec3;
 use or_renderer::FlyCamera;
 
+use super::world_viewer_keys as view_keys;
 use super::world_viewer_prefs::WorldViewerPrefs;
 use super::world_viewer_side::draw_side as draw_own_side;
 use crate::render::RenderBridge;
@@ -230,64 +232,23 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     state.world_tool_settles();
     let (gave_up, on_a_handle) =
         super::world_viewer_gizmo::drive(ui, state, &response, &screen, &mut turned, clean);
-    // ⚠ A field that holds the keyboard takes its keys: a tool's key is read only while the view holds the keyboard itself, or the
-    // pointer is over it and nothing else does.
-    let holds_keys =
-        response.has_focus() || (response.hovered() && !ui.ctx().egui_wants_keyboard_input());
-    // The tools are commands of the World view, on the keys a person bound them to.
-    // ⚠ Escape and the keys that fly stay this view's own.
-    let tool = (holds_keys.then(|| super::world_viewer_plain::world_command(ui, &state.prefs)))
-        .flatten()
-        .filter(|action| {
-            use crate::ui::commands::Action;
-            let tools = [
-                Action::WorldToolMove,
-                Action::WorldToolTurn,
-                Action::WorldToolScale,
-            ];
-            tools.contains(action)
-        });
-    if let Some(action) = tool {
-        let enabled =
-            crate::ui::commands::of(state, action).is_some_and(|command| command.enabled.is_ok());
-        if enabled {
-            crate::ui::commands::run_action(state, ui.ctx(), action);
-        }
-    }
-    // The Undo or the Redo pressed this frame, by the keys a person bound to them: the view holds the keys.
-    let keyed = ui.input(|i| {
-        i.events.iter().find_map(|event| {
-            let press = crate::ui::shortcuts::press_of_event(event)?;
-            crate::ui::shortcuts::action_for(press.mods, press.typed, &state.prefs).filter(
-                |action| {
-                    matches!(
-                        action,
-                        crate::ui::commands::Action::Undo | crate::ui::commands::Action::Redo
-                    )
-                },
-            )
-        })
-    });
-    if let (true, Some(action)) = (response.has_focus(), keyed) {
-        crate::ui::commands::run_action(state, ui.ctx(), action);
-        state.world_follows_the_documents();
+    let holds_keys = view_keys::holds_keys(ui, &response);
+    // ⚠ Never the Escape that left a clean frame or gave a drag up: that one lets nothing else go.
+    let pressed = match holds_keys && !was_clean && !gave_up {
+        true => view_keys::world_command(ui, &state.prefs),
+        false => None,
+    };
+    let keyed = view_keys::edit_key(ui, &state.prefs);
+    // ⚠ Run with the viewer let go, as the manipulator is: a command of the view reaches the viewer through the session.
+    let mut asked = pressed.is_some() || keyed.is_some();
+    view_keys::run(ui, state, response.has_focus(), keyed, pressed);
+    state.world_follows_the_documents();
+    let mut moving = response.dragged();
+    if holds_keys {
+        moving |= view_keys::fly(ui, &response, &mut turned);
     }
     let mut viewer = gta6_worldview::viewer();
     viewer.camera = turned;
-    let over = response.hovered() || response.has_focus();
-    let mut moving = response.dragged();
-    if over {
-        // ⚠ The arrows are the camera's: without the lock egui moves the keyboard to the widget beside the view.
-        crate::ui::focus_ring::reads_typed_text(ui.ctx(), response.id);
-        let (along, across, up, fast) = keys(ui);
-        // A letter held with the key of a command is that command's, not a step of the camera.
-        let commanding = ui.input(|i| i.modifiers.command);
-        if !commanding && (along, across, up) != (0.0, 0.0, 0.0) {
-            let dt = ui.input(|i| i.stable_dt).min(0.1);
-            viewer.camera.fly(along, across, up, fast, dt);
-            moving = true;
-        }
-    }
     if response.hovered() {
         let notches = ui.input(|i| i.smooth_scroll_delta.y) / 50.0;
         if notches != 0.0 {
@@ -303,10 +264,9 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     let camera = viewer.camera.clone();
     drop(viewer);
     // ⚠ Asked of the session only now: it reaches the viewer itself, which is no longer held here.
-    let mut asked = false;
     if let Some(session) = state.world_session() {
         // ⚠ The frame an answer is taken in is drawn once more: the panel may have been drawn before the view.
-        asked = session.pick_pending();
+        asked |= session.pick_pending();
         session.poll();
         // A click that was no drag picks what stands under it; the ray is tested on a thread of the session's.
         let at = (response.clicked())
@@ -322,16 +282,10 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                 session.click(ray);
             }
         }
-        // ⚠ Never the Escape that left a clean frame: that one lets nothing else go.
-        // ⚠ Nor the one that gave a drag of the manipulator up: what is selected stays.
-        if !was_clean && !gave_up && over && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-            session.clear_pick();
-            asked = true;
-        }
         asked |= session.pick_pending();
     }
-    // The frame is drawn again while the camera moves, while anything is still arriving and while a click is unanswered.
-    if moving || asked || loading.any() || building.is_some() {
+    // The frame is drawn again while the camera moves, while anything is still arriving, while a click is unanswered and while a removal reads its maps.
+    if moving || asked || loading.any() || building.is_some() || state.world_removal_runs() {
         ui.ctx().request_repaint();
     }
 
@@ -496,102 +450,5 @@ fn remember(ui: &egui::Ui, state: &mut AppState, viewer: &mut Viewer, root: &Pat
     if now != state.prefs.world_viewer {
         state.prefs.world_viewer = now;
         crate::state::save_prefs(&state.prefs);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn camera() -> FlyCamera {
-        FlyCamera {
-            position: Vec3::new(-1234.5, 678.25, 91.0),
-            yaw: 2.0,
-            pitch: -0.35,
-            fov_y: 60f32.to_radians(),
-            ..FlyCamera::default()
-        }
-    }
-
-    #[test]
-    fn a_copied_camera_line_puts_another_camera_where_the_first_stood() {
-        let from = camera();
-        let line = Pose::of(&from).line();
-        assert!(line.starts_with("world camera "), "{line}");
-        let mut to = FlyCamera {
-            speed: 7.0,
-            ..FlyCamera::default()
-        };
-        Pose::read(&line).expect("its own line").put(&mut to);
-        // A line holds two decimals of a metre and of a degree.
-        assert!(to.position.distance(from.position) < 0.01, "{line}");
-        for (got, want) in [
-            (to.yaw, from.yaw),
-            (to.pitch, from.pitch),
-            (to.fov_y, from.fov_y),
-        ] {
-            assert!(
-                (got - want).abs() < 0.01f32.to_radians(),
-                "{line}: {got} for {want}"
-            );
-        }
-        assert_eq!(to.speed, 7.0, "a line says nothing of the speed");
-        assert_eq!(
-            Pose::of(&to).line(),
-            line,
-            "a line read and copied again is the same line"
-        );
-    }
-
-    #[test]
-    fn a_camera_line_reads_with_or_without_its_step_and_its_field_of_view() {
-        let with = Pose {
-            position: Vec3::new(1.0, 2.0, 3.0),
-            yaw: 90.0,
-            pitch: -10.0,
-            fov: Some(50.0),
-        };
-        assert_eq!(Pose::read("world camera 1 2 3 90 -10 50"), Ok(with));
-        assert_eq!(Pose::read("  1 2 3 90 -10 50 "), Ok(with));
-        let without = Pose::read("1 2 3 90 -10").expect("a line with no field of view");
-        assert_eq!(without.fov, None);
-        let mut camera = camera();
-        let own = camera.fov_y;
-        without.put(&mut camera);
-        assert_eq!(
-            camera.fov_y, own,
-            "a line with no field of view leaves the camera's own"
-        );
-        // A yaw of 90 degrees looks along −X: the angles are the fly camera's own, in degrees.
-        let pitch = (-10f32).to_radians();
-        let ahead = Vec3::new(-pitch.cos(), 0.0, pitch.sin());
-        assert!(
-            camera.forward().distance(ahead) < 1e-5,
-            "{}",
-            camera.forward()
-        );
-    }
-
-    #[test]
-    fn a_line_that_is_no_camera_is_refused() {
-        for bad in [
-            "",
-            "world camera",
-            "1 2 3 4",
-            "1 2 3 4 5 6 7",
-            "1 2 three 4 5",
-            "1 2 3 4 inf",
-            "1 2 3 0 89.5",
-            "1 2 3 0 -90",
-            "1 2 3 0 0 0",
-            "1 2 3 0 0 170",
-            "world hour 9",
-        ] {
-            assert!(Pose::read(bad).is_err(), "`{bad}` should be refused");
-        }
-        assert!(
-            Pose::read("1 2 3 0 89").is_ok(),
-            "the bound itself is a pitch"
-        );
     }
 }

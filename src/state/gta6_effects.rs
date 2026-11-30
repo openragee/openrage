@@ -242,7 +242,10 @@ impl AppState {
                 _ => None,
             })
             .collect();
-        if let Some((_, read)) = install_read().as_mut() {
+        // ⚠ Only by the state whose folder it was started for: another state of the process would
+        // say the end in its own job list, and the one that asked would wait for it for ever.
+        let root = super::gta_vi::install(&self.prefs).map(|(_, root)| root);
+        if let Some((_, read)) = (install_read().as_mut()).filter(|(of, _)| root == Some(of)) {
             if let Some(end) = read.as_ref().and_then(EffectsRead::ended) {
                 ended.push(end);
                 *read = None;

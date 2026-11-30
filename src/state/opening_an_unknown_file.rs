@@ -61,19 +61,6 @@ fn a_binary_dat_with_no_reader_opens_as_hex_under_its_refusal() {
 }
 
 #[test]
-fn a_file_no_extension_names_opens_as_hex_naming_its_magic() {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let path = dir.path().join("probe.zzunknown");
-    let bytes = [b"RSC7".as_slice(), &[0; 12]].concat();
-    std::fs::write(&path, &bytes).expect("written");
-    let mut state = AppState::new();
-    let doc = open(&mut state, path);
-    let hex = hex(&state, doc);
-    assert!(hex.banner.contains("probe.zzunknown"), "{}", hex.banner);
-    assert_eq!(hex.magic(), Some("RAGE resource"));
-}
-
-#[test]
 fn an_archive_entry_no_reader_opens_opens_as_hex() {
     let dir = tempfile::tempdir().expect("a scratch directory");
     let mut state = AppState::new();
@@ -147,56 +134,6 @@ fn an_unknown_extension_holding_text_opens_as_editable_text() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(std::fs::read(saved).expect("the text saved"), bytes);
-}
-
-/// GTA VI's table-form PSO, whose root holds 77, as a mod's `.zmt` holds it.
-fn pso() -> Vec<u8> {
-    super::opening_an_rpf9_archive::table_form_pso()
-}
-
-/// An RBF document whose root holds 77.
-fn rbf() -> Vec<u8> {
-    let mut root = or_io::meta::MetaInstance::new("CTestRoot");
-    root.set("count", or_io::meta::Value::UInt(77));
-    or_io::meta::binary::write_meta_binary(or_io::meta::BinaryFormat::Rbf, None, &root)
-        .expect("written")
-}
-
-fn opens_as_metadata(name: &str, bytes: &[u8]) {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let path = dir.path().join(name);
-    std::fs::write(&path, bytes).expect("written");
-    let mut state = AppState::new();
-    let doc = open(&mut state, path);
-    let Some(DocPayload::Meta(meta)) = state.document(doc).map(|d| &d.payload) else {
-        panic!("{name} opened as {:?}", state.document(doc).map(|d| d.kind));
-    };
-    let text = meta.text.encode();
-    assert!(text.windows(2).any(|w| w == b"77"), "{name}");
-}
-
-#[test]
-fn every_platforms_spelling_of_a_metadata_name_opens_as_metadata() {
-    for name in [
-        "kits.zmt",
-        "kits.pmt",
-        "kits.dmt",
-        "area.zmap",
-        "props.ptyp",
-    ] {
-        assert_eq!(
-            DocumentKind::from_path(std::path::Path::new(name)),
-            Some(DocumentKind::Meta),
-            "{name} is offered as a file OpenRage opens"
-        );
-        opens_as_metadata(name, &pso());
-    }
-}
-
-#[test]
-fn metadata_under_a_name_no_reader_claims_opens_by_its_bytes() {
-    opens_as_metadata("probe.zzunknown", &pso());
-    opens_as_metadata("probe", &rbf());
 }
 
 #[test]

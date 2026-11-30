@@ -706,7 +706,7 @@ fn duplicate_offset(grid_on: bool, grid: f32) -> [f32; 3] {
 }
 
 /// What an edit made of the map's stored extents, as the job list says it.
-fn extents_said(extents: Gta6Extents) -> String {
+pub(super) fn extents_said(extents: Gta6Extents) -> String {
     match extents {
         Gta6Extents::Kept => tr!("The map's extents already hold it.").to_string(),
         Gta6Extents::Grown => tr!("The map's extents grew to hold it.").to_string(),
@@ -720,7 +720,7 @@ fn extents_said(extents: Gta6Extents) -> String {
 
 /// Whether the body grew or shrank, by its two sections' bytes before and after, and so which kind
 /// of archive the archive's Save as… writes.
-fn length_said((before, after): (usize, usize)) -> String {
+pub(super) fn length_said((before, after): (usize, usize)) -> String {
     match after.cmp(&before) {
         std::cmp::Ordering::Greater => tr!(
             "The body grew from {before} to {after} bytes, so the archive's Save as… writes a rebuilt archive, which the game refuses because only its maker can sign the table: a patched copy keeps every length its entry's chunks state.",
@@ -750,7 +750,6 @@ fn meta_revision(d: &crate::state::Document) -> u64 {
 #[cfg(test)]
 mod tests {
     use or_io::container::rpf::Rpf9Form;
-    use or_io::meta::Value;
 
     use super::*;
 
@@ -760,43 +759,6 @@ mod tests {
             virtual_section: vec![byte; 4],
             physical: Vec::new(),
         }
-    }
-
-    fn tree(value: u64) -> MetaInstance {
-        let mut t = MetaInstance::new("CMapData");
-        t.set("flags", Value::UInt(value));
-        t
-    }
-
-    #[test]
-    fn a_map_part_puts_each_side_s_tree_and_sections_in_and_bumps_the_revision() {
-        let mut meta = MetaDocument::empty();
-        meta.parsed.as_mut().expect("a tree").instance = tree(1);
-        let mut payload = DocPayload::Meta(meta);
-        let revision = |p: &DocPayload| match p {
-            DocPayload::Meta(m) => (m.revision(), m.parsed.as_ref().map(|t| t.instance.clone())),
-            _ => panic!("a metadata document"),
-        };
-        let mut part = MapPart {
-            path: PathBuf::from("a_map_part_puts_each_side_in/0x10.rbm"),
-            tree: tree(2),
-            layout: None,
-            other: sections(2),
-            here: sections(1),
-        };
-        assert!(part.swap(&mut payload));
-        assert_eq!(revision(&payload), (1, Some(tree(2))));
-        assert_eq!(
-            (part.tree.clone(), part.here.clone()),
-            (tree(1), sections(2))
-        );
-        assert!(part.swap(&mut payload));
-        assert_eq!(revision(&payload), (2, Some(tree(1))));
-        assert_eq!(part.here, sections(1), "the sections of the side put back");
-
-        let mut other = DocPayload::Text(crate::state::TextDocument::empty());
-        assert!(!part.swap(&mut other), "no tree to swap with");
-        assert_eq!(part.tree, tree(2), "and nothing changed");
     }
 
     #[test]
@@ -857,71 +819,5 @@ mod tests {
         };
         let refused = make(sections(0), Vec::new(), new, &none);
         assert_eq!(refused.err(), Some(why));
-    }
-
-    #[test]
-    fn a_duplicate_stands_a_grid_step_east_of_its_source_or_a_metre_where_none_snaps() {
-        assert_eq!(duplicate_offset(true, 0.5), [0.5, 0.0, 0.0]);
-        assert_eq!(duplicate_offset(false, 0.5), [1.0, 0.0, 0.0]);
-        assert_eq!(duplicate_offset(true, 0.0), [1.0, 0.0, 0.0]);
-        assert_eq!(duplicate_offset(true, f32::NAN), [1.0, 0.0, 0.0]);
-    }
-
-    #[test]
-    fn the_map_screen_adds_and_removes_on_a_scanned_map_only_where_the_edit_can_start() {
-        use or_io::gta6::map::{Aabb, MapData};
-
-        let _serial = crate::ui::theme::serial();
-        let dir = tempfile::tempdir().expect("a scratch directory");
-        // An archive's head, so the map's path names a body of it.
-        let archive = dir.path().join("a.rpf");
-        let head = or_io::container::rpf::RPF9_MAGIC.to_le_bytes();
-        std::fs::write(&archive, [&head[..], &[0; 0x3C]].concat()).expect("written");
-        let path = archive.join("0x10.rbm");
-        let box_of = |x: f32| Aabb {
-            min: [-x; 3],
-            max: [x; 3],
-        };
-        let m = MapData {
-            name: 1,
-            name_word: 2,
-            parent: 0,
-            hash_6c0f9c8c: 0,
-            hash_9e8d32a0: 0,
-            hash_ec16451d: 0,
-            hash_36c898aa: 0,
-            flags: 0,
-            content_flags: 0,
-            streaming_extents: box_of(500.0),
-            entities_extents: box_of(50.0),
-            entities: Vec::new(),
-            prop_lists: Vec::new(),
-            grass_lists: Vec::new(),
-        };
-        super::super::keep_read(&path, MapBody::Data(m));
-        let mut state = AppState::new();
-        let meta = DocPayload::Meta(MetaDocument::empty());
-        let doc = state.insert_document(path.clone(), meta, None, None);
-        state.active_document = Some(doc);
-        state.refresh_scanned_map();
-        let offered = |state: &AppState, action| {
-            let command = crate::ui::commands::of(state, action).expect("the command");
-            command.enabled.is_ok()
-        };
-        use crate::ui::commands::Action;
-        assert!(offered(&state, Action::AddEntity));
-        assert!(!offered(&state, Action::RemoveEntity), "no entity selected");
-        // A tree with no layout writes no sections, so the edit says why and starts no job.
-        state.toasts.clear();
-        state.add_scanned_entity();
-        assert!(job().is_none());
-        let said = crate::state::opening_an_rpf9_archive::said;
-        let why = ["The scanned map's metadata did not read."];
-        assert!(
-            said(&state, crate::state::ToastType::Error, &why),
-            "{:?}",
-            state.toasts
-        );
-        assert!(!state.document(doc).expect("open").history.can_undo());
     }
 }

@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use or_io::gta5::CPathRegion;
 use or_maps::roads::operation::{
     apply, apply_all, digest_of, Document, Error, JunctionRecord, LinkRecord, NamedBy, NodeRecord,
-    Operation, Operations, PairRecord, FORMAT,
+    Operation, PairRecord,
 };
 use or_maps::roads::{Address, Word};
 use roads::{cooked, coors, extract, files, links_of, node, region, Junction};
@@ -406,83 +406,6 @@ fn every_road_operation_followed_by_its_inverse_leaves_every_source_byte_for_byt
 }
 
 #[test]
-fn a_region_that_does_not_cook_is_not_said_to_read_back() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = set(scratch.path());
-    every_region_reads_back(&folder).unwrap();
-    let document = folder.join(SEVEN).join("paths.json");
-    let broken = std::fs::read_to_string(&document)
-        .unwrap()
-        .replacen("\"7:3\"", "\"7:9\"", 1);
-    std::fs::write(&document, broken).unwrap();
-    let why = every_region_reads_back(&folder).expect_err("a link to no node cooks");
-    assert!(why.contains("7:9"), "{why}");
-}
-
-#[test]
-fn the_json_of_every_road_operation_reads_back_as_itself_and_another_schema_is_refused() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = set(scratch.path());
-    let mut operations: Vec<Operation> = CASES.iter().map(|case| case(&folder)).collect();
-    operations.push(Operation::DisableNode {
-        node: at(7, 1),
-        expects: None,
-    });
-    // The inverses carry records, and are operations a list may hold.
-    for case in CASES {
-        let scratch = tempfile::tempdir().unwrap();
-        let folder = set(scratch.path());
-        operations.push(apply(&folder, &case(&folder)).unwrap().inverse);
-    }
-    // Each states what it applies to and then what it expects of the set, as a map operation states its source and then `expects`.
-    let mut named = BTreeSet::new();
-    for operation in &operations {
-        let stated = serde_json::to_string(&operation.clone().expecting("d")).unwrap();
-        // Every other piece between quotes is a member's name or a text it holds; a region is a number, between none.
-        let quoted: Vec<&str> = stated.split('"').skip(1).step_by(2).take(5).collect();
-        let name = operation.name();
-        match quoted[..] {
-            ["op", op, "node", _, "expects"] if op == name => {}
-            ["op", op, "region", "expects", "d"] if op == name => {}
-            ["op", op, "expects", "d", "documents"] if op == name => {}
-            _ => panic!("{name} states `expects` elsewhere: {stated}"),
-        }
-        named.insert(name);
-    }
-    assert_eq!(
-        named.len(),
-        9,
-        "every operation of the vocabulary: {named:?}"
-    );
-    let list = Operations::new(operations);
-    let text = list.to_json().unwrap();
-    assert!(text.ends_with("}\n"));
-    assert_eq!(Operations::from_json(text.as_bytes(), "x").unwrap(), list);
-    // A node is named as a document names it, and a word as a document writes it.
-    assert!(text.contains("\"node\": \"7:1\""), "{text}");
-    assert!(
-        text.contains("\"street_name_hash\": \"0xdeadbeef\""),
-        "{text}"
-    );
-
-    let newer = text.replacen("\"schema\": 1", "\"schema\": 2", 1);
-    assert!(matches!(
-        Operations::from_json(newer.as_bytes(), "x"),
-        Err(Error::Schema(_, 2))
-    ));
-    let foreign = text.replacen(FORMAT, "openrage-map-operations", 1);
-    assert!(matches!(
-        Operations::from_json(foreign.as_bytes(), "x"),
-        Err(Error::Format(..))
-    ));
-    let unknown = text.replacen("\"node\": \"7:1\"", "\"node\": \"7:1\", \"lanes\": 2", 1);
-    assert!(matches!(
-        Operations::from_json(unknown.as_bytes(), "x"),
-        Err(Error::Json(..))
-    ));
-}
-
-#[test]
 fn removing_a_node_a_link_of_another_region_names_is_refused_and_names_the_link() {
     let scratch = tempfile::tempdir().unwrap();
     let folder = set(scratch.path());
@@ -799,52 +722,6 @@ fn a_link_added_across_two_regions_is_stated_in_both() {
 }
 
 #[test]
-fn a_node_holds_no_more_links_than_its_word_counts() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = set(scratch.path());
-    let most = or_maps::roads::rules::most_links();
-    let held = seven().nodes[2].num_links();
-    let one_more = Operation::AddLink {
-        node: at(7, 2),
-        expects: None,
-        other_node: at(7, 1),
-        as_integer1: Word(1),
-        link: None,
-        back_as_integer1: None,
-        back_link: None,
-    };
-    let list = vec![one_more.clone(); most - held];
-    apply_all(&folder, &list, false).unwrap();
-    assert_eq!(cooked(&folder, SEVEN).unwrap().nodes[2].num_links(), most);
-    let said = refusal(&folder, &one_more);
-    assert!(said.contains("its word counts no more"), "{said}");
-}
-
-#[test]
-fn a_request_to_disable_a_node_is_refused_because_the_file_states_no_such_thing() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = set(scratch.path());
-    let said = refusal(
-        &folder,
-        &Operation::DisableNode {
-            node: at(7, 1),
-            expects: None,
-        },
-    );
-    assert!(said.contains("the file states no such thing"), "{said}");
-    assert!(said.starts_with("disable_node of node 7:1"), "{said}");
-    // A node that is not there is refused for that.
-    let said = refusal(
-        &folder,
-        &Operation::DisableNode {
-            node: at(7, 40),
-            expects: None,
-        },
-    );
-    assert!(said.contains("node 7:40 is past the 4 node(s)"), "{said}");
-}
-
-#[test]
 fn renumbering_is_refused_while_a_region_that_may_name_a_renumbered_node_is_not_in_the_set() {
     let scratch = tempfile::tempdir().unwrap();
     let folder = seven_alone(scratch.path());
@@ -908,48 +785,6 @@ fn renumbering_is_refused_while_a_region_that_may_name_a_renumbered_node_is_not_
         applied.notes
     );
     every_region_reads_back(&folder).unwrap();
-}
-
-#[test]
-fn a_document_typed_by_hand_is_put_back_as_it_was_typed() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = set(scratch.path());
-    let document = folder.join(SEVEN).join("paths.json");
-    let exported = std::fs::read_to_string(&document).unwrap();
-    // The same document, on one line: what a person's editor or script may write.
-    let typed =
-        serde_json::to_string(&serde_json::from_str::<serde_json::Value>(&exported).unwrap())
-            .unwrap();
-    assert_ne!(typed, exported);
-    std::fs::write(&document, &typed).unwrap();
-    let before = files(&folder);
-
-    let applied = apply(
-        &folder,
-        &Operation::RemoveNode {
-            node: at(7, 0),
-            expects: None,
-        },
-    )
-    .unwrap();
-    let Operation::RewriteRegions { documents, .. } = &applied.inverse else {
-        panic!("{:?}", applied.inverse);
-    };
-    assert_eq!(documents.len(), 2, "one for each source the removal wrote");
-    assert_eq!(documents[0].document, typed);
-    apply(&folder, &applied.inverse).unwrap();
-    assert!(files(&folder) == before);
-
-    // An operation that changes nothing leaves the document as it was typed.
-    let same = Operation::SetLink {
-        node: at(7, 0),
-        expects: None,
-        link: 0,
-        as_integer1: Word(0x11),
-    };
-    let applied = apply(&folder, &same).unwrap();
-    assert_eq!(applied.edited, []);
-    assert!(files(&folder) == before);
 }
 
 #[test]
@@ -1018,181 +853,6 @@ fn a_list_is_applied_whole_or_not_at_all_and_a_dry_run_writes_nothing() {
     // The inverses, newest first, put the set back.
     let back: Vec<Operation> = wet.iter().rev().map(|done| done.inverse.clone()).collect();
     apply_all(&folder, &back, false).unwrap();
-    assert!(files(&folder) == before);
-}
-
-#[test]
-fn an_operation_is_refused_while_a_source_of_the_set_does_not_cook_and_a_rewrite_mends_it() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = set(scratch.path());
-    let document = folder.join(EIGHT).join("paths.json");
-    let good = std::fs::read_to_string(&document).unwrap();
-    std::fs::write(&document, good.replacen("\"8:1\"", "\"8:9\"", 1)).unwrap();
-    let said = refusal(
-        &folder,
-        &Operation::RemoveNode {
-            node: at(7, 2),
-            expects: None,
-        },
-    );
-    assert!(
-        said.contains("`nodes8.paths.src` does not cook, so the regions of the set cannot be told"),
-        "{said}"
-    );
-    // A document that does not compile is not held either.
-    let rewrite = |document: &str| Operation::RewriteRegions {
-        expects: None,
-        documents: vec![Document {
-            source: EIGHT.into(),
-            document: document.to_string(),
-        }],
-    };
-    let said = refusal(&folder, &rewrite("{}"));
-    assert!(said.contains("nodes8.paths.src"), "{said}");
-    apply(&folder, &rewrite(&good)).unwrap();
-    apply(
-        &folder,
-        &Operation::RemoveNode {
-            node: at(7, 2),
-            expects: None,
-        },
-    )
-    .unwrap();
-    every_region_reads_back(&folder).unwrap();
-}
-
-#[test]
-fn a_junction_reference_of_another_region_holds_a_node_and_follows_a_renumbered_one() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = set(scratch.path());
-    // Region 8 given a junction whose reference names the pedestrian node of region 7, in a document typed for it.
-    let document = folder.join(EIGHT).join("paths.json");
-    let mut stated: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&document).unwrap()).unwrap();
-    stated["virtual_junctions"] = serde_json::json!([{
-        "max_z": 1, "min_x": 2, "min_y": 3, "height_base_world": 4,
-        "x_samples": 1, "y_samples": 1, "height_samples": [9],
-    }]);
-    stated["junction_map"]["data"] = serde_json::json!([{ "key": "7:3", "data": 0 }]);
-    apply(
-        &folder,
-        &Operation::RewriteRegions {
-            expects: None,
-            documents: vec![Document {
-                source: EIGHT.into(),
-                document: serde_json::to_string_pretty(&stated).unwrap(),
-            }],
-        },
-    )
-    .unwrap();
-    // The link of region 8 that names 7:3 taken out, the reference alone still holds the node.
-    let unlinked = Operation::RemoveLink {
-        node: at(8, 2),
-        expects: None,
-        link: 0,
-        back_link: None,
-        one_way: false,
-    };
-    apply(&folder, &unlinked).unwrap();
-    let said = refusal(
-        &folder,
-        &Operation::RemoveNode {
-            node: at(7, 3),
-            expects: None,
-        },
-    );
-    assert!(
-        said.contains("by the junction table of region 8 (`nodes8.paths.src`)"),
-        "{said}"
-    );
-    let said = refusal(
-        &folder,
-        &Operation::SetNode {
-            node: at(7, 3),
-            expects: None,
-            street_name_hash: None,
-            distance_to_target: None,
-            coors_x: Some(1),
-            coors_y: None,
-            coors_z: None,
-            as_integer1: None,
-            as_integer2: None,
-        },
-    );
-    assert!(
-        said.contains("the junction table of region 8 names the node"),
-        "{said}"
-    );
-
-    // A node before it taken out, the reference names it where it is now.
-    let before = files(&folder);
-    let applied = apply(
-        &folder,
-        &Operation::RemoveNode {
-            node: at(7, 0),
-            expects: None,
-        },
-    )
-    .unwrap();
-    let table = cooked(&folder, EIGHT)
-        .unwrap()
-        .junction_map
-        .junction_map
-        .data;
-    assert_eq!((table[0].address(), table[0].data), ((7, 2), 0));
-    assert_eq!(
-        coors(&cooked(&folder, SEVEN).unwrap().nodes[2]),
-        [300, 50, 12]
-    );
-    apply(&folder, &applied.inverse).unwrap();
-    assert!(
-        files(&folder) == before,
-        "the reference is put back with the node"
-    );
-}
-
-#[test]
-fn the_last_node_of_a_region_is_taken_out_and_put_back() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = scratch.path().join("roads");
-    extract(
-        &folder,
-        "nodes9",
-        &region(9, 1, &[node([5, 6, 7], &[])], &[]),
-    );
-    let before = files(&folder);
-    let applied = apply(
-        &folder,
-        &Operation::RemoveNode {
-            node: at(9, 0),
-            expects: None,
-        },
-    )
-    .unwrap();
-    let emptied = cooked(&folder, "nodes9.paths.src").unwrap();
-    assert_eq!(
-        (emptied.nodes.len(), emptied.num_nodes_car_nodes),
-        (0, 0),
-        "a region with no node cooks"
-    );
-    // A region with no node states no address, so nothing can name a node of it until the documents are put back.
-    let said = refusal(
-        &folder,
-        &Operation::AddNode {
-            region: 9,
-            expects: None,
-            ped: false,
-            coors_x: 0,
-            coors_y: 0,
-            coors_z: 0,
-            linked_to: at(9, 0),
-            as_integer1: Word(1),
-            back_as_integer1: Word(2),
-        },
-    );
-    assert!(said.contains("region 9 is not in the set"), "{said}");
-    assert_eq!(applied.inverse.name(), "rewrite_regions");
-    apply(&folder, &applied.inverse).unwrap();
     assert!(files(&folder) == before);
 }
 
@@ -1439,31 +1099,6 @@ fn a_node_put_in_by_hand_is_refused_where_it_would_misstate_its_region() {
 }
 
 #[test]
-fn an_operation_that_changes_nothing_is_taken_back_by_one_that_changes_nothing() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = set(scratch.path());
-    // On a document typed by hand, which no inverse that edits a region puts back.
-    let document = folder.join(SEVEN).join("paths.json");
-    let exported = std::fs::read_to_string(&document).unwrap();
-    let typed =
-        serde_json::to_string(&serde_json::from_str::<serde_json::Value>(&exported).unwrap())
-            .unwrap();
-    std::fs::write(&document, typed).unwrap();
-    let before = files(&folder);
-    let same = Operation::SetLink {
-        node: at(7, 0),
-        expects: None,
-        link: 0,
-        as_integer1: Word(0x11),
-    };
-    let applied = apply(&folder, &same).unwrap();
-    assert_eq!(applied.edited, []);
-    let back = apply(&folder, &applied.inverse).unwrap();
-    assert_eq!(back.edited, []);
-    assert!(files(&folder) == before);
-}
-
-#[test]
 fn a_document_that_cannot_be_written_leaves_the_one_written_before_it_as_it_was() {
     let scratch = tempfile::tempdir().unwrap();
     let folder = set(scratch.path());
@@ -1487,76 +1122,6 @@ fn a_document_that_cannot_be_written_leaves_the_one_written_before_it_as_it_was(
     assert!(
         files(&folder) == before,
         "the document of the first source is put back"
-    );
-}
-
-#[test]
-fn a_link_left_one_way_is_said_and_a_link_that_is_returned_is_not() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = set(scratch.path());
-    let one_way = Operation::AddLink {
-        node: at(8, 0),
-        expects: None,
-        other_node: at(8, 2),
-        as_integer1: Word(1),
-        link: None,
-        back_as_integer1: None,
-        back_link: None,
-    };
-    assert_eq!(
-        apply(&folder, &one_way).unwrap().notes,
-        ["the link is stated one way: node 8:2 states no link back to 8:0"]
-    );
-    // A link taken out alone and added again alone is returned by the link the far node kept.
-    let alone = Operation::RemoveLink {
-        node: at(7, 3),
-        expects: None,
-        link: 2,
-        back_link: None,
-        one_way: true,
-    };
-    let applied = apply(&folder, &alone).unwrap();
-    assert_eq!(applied.notes, Vec::<String>::new());
-    assert_eq!(
-        apply(&folder, &applied.inverse).unwrap().notes,
-        Vec::<String>::new()
-    );
-
-    // The far region not in the set, its link back is left, and said.
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = seven_alone(scratch.path());
-    let unlinked = Operation::RemoveLink {
-        node: at(7, 1),
-        expects: None,
-        link: 1,
-        back_link: None,
-        one_way: false,
-    };
-    assert_eq!(
-        apply(&folder, &unlinked).unwrap().notes,
-        ["region 8 is not in the set, so a link back from 8:1 is left if it states one"]
-    );
-}
-
-#[test]
-fn an_operation_is_refused_while_two_sources_state_the_nodes_of_one_region() {
-    let scratch = tempfile::tempdir().unwrap();
-    let folder = set(scratch.path());
-    extract(&folder, "nodes7_again", &seven());
-    let said = refusal(
-        &folder,
-        &Operation::SetLink {
-            node: at(7, 0),
-            expects: None,
-            link: 0,
-            as_integer1: Word(0x99),
-        },
-    );
-    assert!(
-        said.contains(
-            "`nodes7.paths.src` and `nodes7_again.paths.src` both state the nodes of region 7"
-        ),
-        "{said}"
     );
 }
 

@@ -171,7 +171,7 @@ Click a game to open its table.
 - **Keys.** Archives open with the keys of your own executable. Without them, an archive is only scanned.
 - **Saving.** Every write goes to a new file. An edit that fits the body it replaces saves as a *patched copy*, which keeps the game's signed table. Anything else rebuilds the table, and the game refuses it ([what fits](docs/guides/GTA_VI_Modding.md#what-fits-today)).
 - **Not tried in the game.** No file OpenRage wrote for GTA VI has been run in the game.
-- **Saves.** A plain save and a settings record are edited. A console story save's enciphered payload is deciphered in `or-io` only so far.
+- **Saves.** A plain save and a settings record are edited. A console story save is opened, edited and written by `openrage-cli gta6-save`, and by the app once the GTA VI install folder is set: its file `0` opens as the story it holds, and a save writes files `0` and `1` back.
 - **PlayStation 5.** Reads like Xbox. Only a 2D texture of a pack can be replaced, and its shader packs are refused ([the differences](docs/features/GTA_VI_Builds.md#a-playstation-5-build)).
 - More detail: [GTA_VI_Builds.md](docs/features/GTA_VI_Builds.md), [the script decompiler](docs/features/GTA_VI_Script_Decompiler.md), [the world viewer](docs/features/GTA_VI_World_Viewer.md).
 

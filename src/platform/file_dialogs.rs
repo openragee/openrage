@@ -263,6 +263,11 @@ pub fn pick_model() -> Option<PathBuf> {
     })
 }
 
+/// Pick any file, under `title`.
+pub fn pick_file(title: &str) -> Option<PathBuf> {
+    ask(title, rfd::FileDialog::pick_file)
+}
+
 /// Pick a folder, under `title`.
 pub fn pick_folder(title: &str) -> Option<PathBuf> {
     ask(title, rfd::FileDialog::pick_folder)

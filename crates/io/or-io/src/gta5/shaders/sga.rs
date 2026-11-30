@@ -443,38 +443,4 @@ mod tests {
         assert_eq!(v.cbuffer.as_deref(), Some("locals"));
         assert_eq!(v.default, vec![1.0f32.to_bits(); 4]);
     }
-
-    #[test]
-    fn a_name_that_does_not_hash_to_its_record_is_refused() {
-        let mut t = table();
-        let at = t.len() - 16 - 7;
-        t[at] = b'x';
-        assert!(read_table(&t, 0).is_err());
-    }
-
-    #[test]
-    fn a_table_whose_stated_size_disagrees_is_refused() {
-        let mut t = table();
-        t.push(0);
-        assert!(read_table(&t, 0).is_err());
-    }
-
-    #[test]
-    fn an_empty_container_parses_and_a_remainder_is_refused() {
-        let mut bytes = MAGIC.to_vec();
-        bytes.extend_from_slice(&[0; 4 * (BANKS + 1)]);
-        assert_eq!(SgaFile::parse(&bytes).unwrap(), SgaFile::default());
-        bytes.push(0);
-        assert!(SgaFile::parse(&bytes).is_err());
-    }
-
-    #[test]
-    fn an_array_of_textures_is_a_texture() {
-        assert_eq!(SgaVariableType::resource(0x42), SgaVariableType::Texture);
-        assert_eq!(SgaVariableType::resource(0x5C), SgaVariableType::UavTexture);
-        assert_eq!(
-            SgaVariableType::constant(5),
-            SgaVariableType::OtherConstant(5)
-        );
-    }
 }

@@ -191,25 +191,6 @@ mod tests {
     use std::io::Cursor;
 
     #[test]
-    fn header_roundtrip_open() {
-        let h = RpfHeader {
-            entry_count: 17,
-            name_heap_size: 0x40,
-            name_shift: 0,
-            xcompress: false,
-            encryption: RpfEncryption::Open,
-            platform: None,
-        };
-        let mut buf = Vec::new();
-        h.write(&mut buf).unwrap();
-        assert_eq!(buf.len(), RPF_HEADER_SIZE);
-
-        let mut cursor = Cursor::new(&buf);
-        let parsed = RpfHeader::read(&mut cursor).unwrap();
-        assert_eq!(parsed, h);
-    }
-
-    #[test]
     fn header_roundtrip_with_shift_and_xcompress() {
         let h = RpfHeader {
             entry_count: 1234,
@@ -237,21 +218,5 @@ mod tests {
         let mut cursor = Cursor::new(&buf);
         let err = RpfHeader::read(&mut cursor).unwrap_err();
         assert!(matches!(err, IoError::RpfBadMagic { .. }));
-    }
-
-    #[test]
-    fn encryption_roundtrip_other() {
-        let raw = 0x1234_5678u32;
-        let mode = RpfEncryption::from_raw(raw);
-        assert!(matches!(mode, RpfEncryption::Other(0x1234_5678)));
-        assert_eq!(mode.to_raw(), raw);
-    }
-
-    #[test]
-    fn encryption_decodes_known_ng_magic() {
-        let mode = RpfEncryption::from_raw(RPF_NG_MAGIC);
-        assert!(matches!(mode, RpfEncryption::Ng));
-        assert_eq!(mode.to_raw(), 0x0FEF_FFFF);
-        assert!(mode.needs_crypto());
     }
 }

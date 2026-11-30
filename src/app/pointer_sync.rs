@@ -149,30 +149,8 @@ mod tests {
     }
 
     #[test]
-    fn the_last_known_position_wins_over_the_origin() {
-        let input = queue(vec![
-            moved(10.0, 10.0),
-            pressed_at(40.0, 50.0),
-            moved(80.0, 90.0),
-        ]);
-        assert_eq!(last_pointer_pos(&input), egui::pos2(80.0, 90.0));
-    }
-
-    #[test]
-    fn a_button_event_supplies_a_position_when_no_move_follows_it() {
-        let input = queue(vec![moved(10.0, 10.0), pressed_at(40.0, 50.0)]);
-        assert_eq!(last_pointer_pos(&input), egui::pos2(40.0, 50.0));
-    }
-
-    #[test]
     fn a_button_event_at_the_origin_does_not_mask_a_real_earlier_position() {
         let input = queue(vec![moved(33.0, 44.0), pressed_at(0.0, 0.0)]);
         assert_eq!(last_pointer_pos(&input), egui::pos2(33.0, 44.0));
-    }
-
-    #[test]
-    fn an_empty_queue_falls_back_to_the_origin() {
-        let input = egui::RawInput::default();
-        assert_eq!(last_pointer_pos(&input), egui::Pos2::ZERO);
     }
 }

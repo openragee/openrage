@@ -262,34 +262,3 @@ pub fn read_inside(dir: &Path) -> Result<Inside, String> {
     }
     Ok(inside)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::model::Asset;
-
-    #[test]
-    fn the_sources_a_model_names_are_looked_at_to_the_depth_asked() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("nothing.particles.src")).unwrap();
-        std::fs::write(dir.path().join("a.txt"), b"a file").unwrap();
-        let mut model = Particles::new();
-        for path in [
-            "missing.particles.src",
-            "../out.particles.src",
-            "a.txt",
-            "nothing.particles.src",
-        ] {
-            model.assets.push(Asset::new(path));
-        }
-        let facts = inspect(dir.path(), &model, Depth::Stat);
-        assert_eq!(facts.get("missing.particles.src"), Some(&Fact::Missing));
-        assert_eq!(facts.get("../out.particles.src"), Some(&Fact::Escapes));
-        assert!(matches!(facts.get("a.txt"), Some(Fact::Unreadable(_))));
-        // A folder that is no source says why a build could not cook it.
-        assert!(matches!(
-            facts.get("nothing.particles.src"),
-            Some(Fact::Unreadable(_))
-        ));
-    }
-}

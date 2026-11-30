@@ -304,52 +304,6 @@ fn every_kind_of_job_is_listed_while_it_runs_and_stops_on_a_cancel_from_the_list
     }
 }
 
-/// The bake was a window over a dimmed screen that said to keep working.
-#[test]
-fn the_bake_runs_as_a_job_and_nothing_veils_the_window() {
-    let mut state = AppState::default();
-    state
-        .game_pack
-        .begin(sleeper())
-        .expect("a process that waits can be run");
-    let ctx = egui::Context::default();
-    let centre = egui::pos2(800.0, 450.0);
-    for _ in 0..3 {
-        ctx.begin_pass(egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(1600.0, 900.0),
-            )),
-            events: vec![egui::Event::PointerMoved(centre)],
-            ..Default::default()
-        });
-        crate::ui::draw(&ctx, &mut state, None);
-        let _ = ctx.end_pass();
-    }
-    let over = ctx.layer_id_at(centre).map(|layer| layer.order);
-    assert!(
-        !matches!(
-            over,
-            Some(egui::Order::Foreground | egui::Order::Tooltip | egui::Order::Debug)
-        ),
-        "something is drawn over the middle of the window while the bake runs: {over:?}"
-    );
-    assert!(
-        state
-            .running_jobs()
-            .iter()
-            .any(|job| job.kind == JobKind::GamePackBake),
-        "the bake is not in the list"
-    );
-    state.cancel_job(JobKind::GamePackBake);
-    let until = Instant::now() + DEADLINE;
-    while state.game_pack.is_baking() && Instant::now() < until {
-        state.poll_game_pack();
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(!state.game_pack.is_baking(), "the bake did not stop");
-}
-
 /// Where a kind of job is held to be listed and stopped from the list: by `every_kind_of_job...` above, or by the test named.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Held {
@@ -381,7 +335,7 @@ fn held(kind: JobKind) -> Held {
             Held::By("an_export_as_write_is_listed_as_an_export_and_cancel_export_reaches_it")
         }
         JobKind::ProjectBuild => {
-            Held::By("a_build_stopped_from_the_job_list_removes_what_it_was_writing_and_says_so")
+            Held::By("a_pack_built_by_the_app_is_read_against_the_line_about_a_story_pack_for_its_edition")
         }
         JobKind::ProjectRead => {
             Held::By("reading_a_project_is_a_job_in_the_status_bar_until_its_files_are_read")

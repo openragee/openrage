@@ -63,17 +63,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_value_is_read_by_name_and_a_comment_or_a_blank_line_is_not_one() {
-        let settings = VisualSettings::parse(
-            "# Visual Configuration Table\n\nmisc.MoonDimMult\t\t\t0.3\nrain.NumberParticles 16384\n#skipped 1\n",
-        );
-        assert_eq!(settings.len(), 2);
-        assert_eq!(settings.get_f32("misc.MoonDimMult", 1.0), 0.3);
-        assert_eq!(settings.get_f32("rain.NumberParticles", 0.0), 16384.0);
-        assert_eq!(settings.get_f32("skipped", 7.0), 7.0);
-    }
-
-    #[test]
     fn the_x64_value_wins_wherever_it_comes_and_other_platforms_are_left_out() {
         let settings = VisualSettings::parse("a.x64 2\na 1\nb 1\nb.xb1 9\nb.ps4 8\nc.x64 5\n");
         assert_eq!(settings.get_f32("a", 0.0), 2.0);

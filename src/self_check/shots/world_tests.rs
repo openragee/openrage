@@ -77,6 +77,14 @@ fn the_steps_of_the_world_are_read() {
         Ok(WorldStep::Group(0x0D93_912D, true))
     );
     assert_eq!(parse("group 0x1 off"), Ok(WorldStep::Group(1, false)));
+    assert_eq!(parse("layers none"), Ok(WorldStep::Layers(Vec::new())));
+    assert_eq!(
+        parse("layers collision@25, road-nodes"),
+        Ok(WorldStep::Layers(vec![
+            ("collision".to_owned(), Some(25.0)),
+            ("road-nodes".to_owned(), None)
+        ]))
+    );
     assert_eq!(
         parse("weather cloudy"),
         Ok(WorldStep::Weather(WeatherState::Cloudy))
@@ -128,6 +136,8 @@ fn a_wrong_world_step_is_refused() {
         "modes base online",
         "weather",
         "weather sunny",
+        "layers",
+        "layers roads@far",
         "group",
         "group 0D93912D",
         "group zz on",

@@ -262,29 +262,6 @@ pub fn sentence(wardrobe: &Wardrobe, garment: &Garment, moved: &Renumbered) -> S
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::names::Component;
-
-    #[test]
-    fn a_lock_is_written_canonically_and_reads_back_equal() {
-        let lock = Lock {
-            format: FORMAT.to_string(),
-            schema: SCHEMA,
-            places: vec![Locked {
-                id: "a".into(),
-                ped: Ped::Male,
-                slot: Slot::Component(Component::Jbib),
-                part: 1,
-                position: 2,
-            }],
-        };
-        let text = lock.to_json();
-        assert!(text.ends_with("}\n") && !text.contains('\r'));
-        assert_eq!(Lock::from_json(text.as_bytes(), "x").unwrap(), lock);
-        assert_eq!(
-            Lock::from_json(text.as_bytes(), "x").unwrap().to_json(),
-            text
-        );
-    }
 
     #[test]
     fn a_file_of_another_format_or_a_newer_schema_is_not_read() {

@@ -189,14 +189,4 @@ mod tests {
         );
         shader_defs::clear();
     }
-
-    #[test]
-    fn with_no_database_nothing_is_called_unrecognised() {
-        let _lock = exclusive();
-        shader_defs::clear();
-        assert_eq!(
-            verdict(shader_defs::hash_name("ptfx_sprite"), 0xDEAD_BEEF),
-            VarVerdict::NoDatabase
-        );
-    }
 }

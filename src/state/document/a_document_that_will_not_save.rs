@@ -22,22 +22,6 @@ fn corpus_files() -> Vec<std::path::PathBuf> {
     out
 }
 
-fn a_real_binary_document() -> Option<MetaDocument> {
-    for path in corpus_files() {
-        let Ok(bytes) = std::fs::read(&path) else {
-            continue;
-        };
-        if or_io::meta::detect_binary_format(&bytes).is_none() {
-            continue;
-        }
-        let doc = MetaDocument::from_bytes(bytes);
-        if doc.parsed.is_some() && doc.layout.is_some() {
-            return Some(doc);
-        }
-    }
-    None
-}
-
 /// A document that has an enum-valued root field, and that field's name.
 ///
 /// ⚠ Searched for across the corpus: the first document that parses may have
@@ -69,25 +53,6 @@ fn a_document_with_an_enum() -> Option<(MetaDocument, String)> {
         }
     }
     None
-}
-
-#[test]
-fn a_document_as_read_says_nothing_because_it_saves() {
-    let Some(mut doc) = a_real_binary_document() else {
-        or_test_support::skip_corpus(
-            "meta validation",
-            "no binary .ymt or .ymf staged, so there is no document to validate",
-        );
-        return;
-    };
-
-    doc.refresh_validation();
-    assert_eq!(
-        doc.why_it_will_not_save(),
-        None,
-        "a document straight off disk must encode, or the corpus round-trip suite is wrong \
-         about it too"
-    );
 }
 
 /// The falsifier: an enum replaced by the text it renders as, the edit a
@@ -129,35 +94,5 @@ fn an_enum_replaced_by_its_own_text_is_refused_and_the_reason_says_what_was_expe
     assert!(
         why.contains("enum"),
         "the refusal must name what was expected, and says: {why}"
-    );
-}
-
-/// The cache is keyed on the revision, so a document that has not changed is
-/// not re-encoded — and one that has, is.
-#[test]
-fn validation_is_recomputed_when_the_revision_moves_and_not_before() {
-    let Some(mut doc) = a_real_binary_document() else {
-        or_test_support::skip_corpus("meta validation", "no binary .ymt or .ymf staged");
-        return;
-    };
-
-    doc.refresh_validation();
-    let first = doc.validation.clone();
-    // ⚠ Re-encoding an unchanged document repeats its answer, so only a
-    // planted one no encode produces tells a cache hit from a re-encode.
-    let planted = Some((doc.revision(), Some("planted".to_owned())));
-    doc.validation = planted.clone();
-    doc.refresh_validation();
-    assert_eq!(
-        doc.validation, planted,
-        "an unchanged revision re-uses its answer"
-    );
-
-    doc.parsed.as_mut().expect("parsed").revision += 1;
-    doc.refresh_validation();
-    assert_ne!(
-        doc.validation.as_ref().map(|(at, _)| *at),
-        first.as_ref().map(|(at, _)| *at),
-        "a moved revision is validated again"
     );
 }

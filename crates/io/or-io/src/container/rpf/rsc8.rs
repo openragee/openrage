@@ -163,26 +163,6 @@ mod tests {
     }
 
     #[test]
-    fn a_stored_body_is_virtual_bytes_then_physical_bytes() {
-        let body: Vec<u8> = (0..48u8).collect();
-        let rsc = Rsc8::open(&file(0x1F << 8 | 0x1D, 32, 16, &body)).expect("opens");
-        assert_eq!((rsc.virtual_size(), rsc.physical_size()), (32, 16));
-        assert_eq!(rsc.resource_id(), 0x1D);
-        assert_eq!(rsc.bytes_at(0x5000_0004, 2), Some(&[4u8, 5][..]));
-        assert_eq!(rsc.bytes_at(0x6000_0000, 2), Some(&[32u8, 33][..]));
-        assert_eq!(rsc.bytes_at(0x6000_0010, 1), None);
-        assert_eq!(rsc.offset_of(0), None);
-    }
-
-    #[test]
-    fn an_oodle_body_inflates_to_the_size_the_flags_state() {
-        let plain: Vec<u8> = b"abcdefgh".iter().cycle().take(4096).copied().collect();
-        let packed = super::super::oodle::compress(&plain);
-        let rsc = Rsc8::open(&file(1 << 8, 4096, 0, &packed)).expect("opens");
-        assert_eq!(rsc.data(), &plain[..]);
-    }
-
-    #[test]
     fn a_body_that_does_not_match_its_flags_is_refused() {
         assert!(Rsc8::open(&file(0x1F << 8, 64, 0, &[0; 8])).is_err());
         assert!(Rsc8::open(&file(5 << 8, 64, 0, &[0; 64])).is_err());

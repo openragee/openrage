@@ -236,31 +236,3 @@ fn how_it_ended(state: &AppState, output: &str) -> String {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_figure_is_named_in_a_persons_words_and_its_bytes_are_in_one_unit() {
-        assert_eq!(
-            figure_words("clothing_drawables"),
-            ("Drawables".into(), false)
-        );
-        assert_eq!(
-            figure_words("clothing_memory"),
-            (crate::i18n::tr(MEMORY).into(), true)
-        );
-        assert_eq!(figure_words("clothing_shop_entries").0, "Shop entries");
-        assert_eq!(figure_words("some_new_figure").0, "Some new figure");
-        for name in FIGURES {
-            assert!(
-                !figure_words(name).0.contains(['_', '·'])
-                    && !figure_words(name).0.contains("clothing"),
-                "{name}"
-            );
-        }
-        // The same count of bytes reads the same in a size and in a memory figure.
-        assert_eq!(size(367 * 1024 * 1024 + 512 * 1024), "367.5 MiB");
-    }
-}

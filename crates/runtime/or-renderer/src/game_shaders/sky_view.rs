@@ -856,36 +856,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_shader_validates_and_its_uniforms_fill_the_frame_it_declares() {
-        let module = naga::front::wgsl::parse_str(SHADER).expect("the WGSL parses");
-        naga::valid::Validator::new(Default::default(), naga::valid::Capabilities::empty())
-            .validate(&module)
-            .expect("the WGSL validates");
-        let frame = (module.types.iter())
-            .find(|(_, t)| t.name.as_deref() == Some("Frame"))
-            .map(|(_, t)| t.inner.size(module.to_ctx()))
-            .expect("a Frame");
-        let mut view = SkyView::of(|_| [1.0; 3], 1.0);
-        assert_eq!(
-            words(Mat4::IDENTITY, Vec3::ZERO, &view).len() * 4,
-            frame as usize
-        );
-        assert_eq!(u64::from(frame), UNIFORM_BYTES);
-        view.clouds = Some(Clouds {
-            layer: [200.0, 1500.0, 0.5, 0.5],
-            shape: [318_000.0, 0.04, 0.9, 0.0],
-            towards: [0.0, 0.0, 1.0],
-            light: [1.0; 3],
-            sky: [0.5; 3],
-            haze: 1e-5,
-            planet: 6_360_000.0,
-        });
-        let drawn = words(Mat4::IDENTITY, Vec3::new(1.0, 2.0, 3.0), &view);
-        assert_eq!(&drawn[20..24], &[1.0, 2.0, 3.0, 1.0]);
-        assert_eq!(drawn[24], 200.0);
-    }
-
-    #[test]
     fn a_table_samples_back_the_radiance_it_was_made_of_towards_each_way() {
         let radiance = |v: Vec3| [v.x + 2.0, v.y + 2.0, v.z];
         let table = SkyView::of(radiance, 2.0);

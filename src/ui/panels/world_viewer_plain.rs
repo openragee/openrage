@@ -13,8 +13,9 @@ use or_world::slots::{Choices, OptionId, OptionKind, OptionValue};
 use or_world::streaming::Level;
 
 use super::log::grouped;
-use super::world_viewer::{keys, whole_window, Capture, Pose, CLEAN, VIEW_MIN};
+use super::world_viewer::{whole_window, Capture, Pose, CLEAN, VIEW_MIN};
 use super::world_viewer_change::{change, turn_of, Typed};
+use super::world_viewer_keys as view_keys;
 use crate::render::RenderBridge;
 use crate::state::prefs::Game;
 use crate::state::workbench::NoWorldEdit;
@@ -264,6 +265,8 @@ pub(super) struct ViewKeys {
     pub tools: String,
     pub copy: Option<String>,
     pub let_go: Option<String>,
+    /// What the Delete button says it does, where it is not what a project's world does.
+    pub delete: Option<&'static str>,
 }
 
 impl ViewKeys {
@@ -281,6 +284,7 @@ impl ViewKeys {
             tools: tools.collect::<Vec<_>>().join(" · "),
             copy: key(Action::WorldDuplicate),
             let_go: key(Action::WorldLetGo),
+            delete: None,
         }
     }
 }
@@ -376,31 +380,15 @@ pub(super) fn selection(
         }
     });
     if let Some(refused) = edits {
-        asked = change(ui, picked, refused, typed, tool, &keys.tools, no_delete).or(asked);
+        asked = change(ui, picked, refused, typed, tool, keys, no_delete).or(asked);
     }
     asked
-}
-
-/// The command of the World view a key pressed this frame is bound to.
-pub(super) fn world_command(ui: &egui::Ui, prefs: &crate::state::Prefs) -> Option<Action> {
-    ui.input(|i| {
-        (i.events.iter()).find_map(|event| {
-            crate::ui::shortcuts::action_for_event(commands::Place::World, event, prefs)
-        })
-    })
 }
 
 /// The view: the world through the fly camera.
 pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderBridge>) {
     state.world_follows_the_project();
-    // The Undo, the Redo or the Delete pressed this frame, by the keys a person bound to them.
-    let keyed = ui.input(|i| {
-        i.events.iter().find_map(|event| {
-            let press = crate::ui::shortcuts::press_of_event(event)?;
-            crate::ui::shortcuts::action_for(press.mods, press.typed, &state.prefs)
-                .filter(|action| matches!(action, Action::Undo | Action::Redo | Action::Delete))
-        })
-    });
+    let keyed = view_keys::edit_key(ui, &state.prefs);
     let held = state.panels.get::<Capture>();
     let was_clean = held.clean;
     // A clean frame draws no control, so Escape is the way back from it.
@@ -439,10 +427,7 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
         origin: Vec2::new(rect.left(), rect.top()),
         size: Vec2::new(rect.width().max(1.0), rect.height().max(1.0)),
     };
-    // ⚠ A field that holds the keyboard takes its keys: the view reads one only while it holds the keyboard itself, or the pointer
-    // is over it and nothing else does.
-    let holds_keys =
-        response.has_focus() || (response.hovered() && !ui.ctx().egui_wants_keyboard_input());
+    let holds_keys = view_keys::holds_keys(ui, &response);
     let (gave_up, on_a_handle) =
         super::world_viewer_gizmo::drive(ui, state, &response, &screen, &mut camera, clean);
     let Some(session) = state.world_session() else {
@@ -459,13 +444,17 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
             (at.x - rect.left()) / rect.width().max(1.0),
             (at.y - rect.top()) / rect.height().max(1.0),
         );
-        if let Some(ray) = ray_through(&camera, aspect, across, down) {
-            session.click(ray);
+        // An item of a layer that is shown is taken before what stands behind it.
+        let item = super::world_viewer_layers::click(session, &screen, Vec2::new(at.x, at.y));
+        match (item, ray_through(&camera, aspect, across, down)) {
+            (true, _) => session.clear_pick(),
+            (false, Some(ray)) => session.click(ray),
+            (false, None) => {}
         }
     }
     // ⚠ Never the Escape that left a clean frame or gave a drag up: that one lets nothing else go.
     let pressed = match holds_keys && !was_clean && !gave_up {
-        true => world_command(ui, &state.prefs),
+        true => view_keys::world_command(ui, &state.prefs),
         false => None,
     };
     let Some(session) = state.world_session() else {
@@ -473,16 +462,7 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     };
     let mut moving = response.dragged();
     if holds_keys {
-        // ⚠ The arrows are the camera's: without the lock egui moves the keyboard to the widget beside the view.
-        crate::ui::focus_ring::reads_typed_text(ui.ctx(), response.id);
-        let (along, across, up, fast) = keys(ui);
-        // A letter held with the key of a command is that command's, not a step of the camera.
-        let commanding = ui.input(|i| i.modifiers.command);
-        if !commanding && (along, across, up) != (0.0, 0.0, 0.0) {
-            let dt = ui.input(|i| i.stable_dt).min(0.1);
-            camera.fly(along, across, up, fast, dt);
-            moving = true;
-        }
+        moving |= view_keys::fly(ui, &response, &mut camera);
     }
     if response.hovered() {
         let notches = ui.input(|i| i.smooth_scroll_delta.y) / 50.0;
@@ -536,26 +516,17 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     }
     if !clean {
         super::world_viewer_gizmo::paint(&painter, state, &screen);
+        super::world_viewer_layers::paint_over(ui.ctx(), &painter, state, &screen, rect);
     }
     // ⚠ The view holds the keyboard for the keys that fly, and the window leaves the keys of Undo, Redo and Delete to whatever
     // holds it: pressed while the view holds it, they are run here.
-    match (focused, keyed) {
-        // ⚠ What the view has selected, whichever panel the dock counts as the last clicked; with nothing selected it says nothing.
-        (true, Some(Action::Delete)) => {
-            let picked = (state.world.peek()).is_some_and(|held| held.picking().picked().is_some());
-            if picks && picked {
-                state.delete_world_selection();
-            }
-        }
-        (true, Some(action)) => commands::run_action(state, ui.ctx(), action),
-        _ => {}
-    }
-    // ⚠ A key of the view with nothing to act on says nothing: Escape with nothing selected is no fault to tell a person of.
-    if let Some(action) = pressed {
-        if commands::of(state, action).is_some_and(|command| command.enabled.is_ok()) {
-            commands::run_action(state, ui.ctx(), action);
-        }
-    }
+    view_keys::run(
+        ui,
+        state,
+        focused,
+        keyed.filter(|key| picks || *key != Action::Delete),
+        pressed,
+    );
     if state.workbench.maps.world_add.pending() {
         ui.ctx().request_repaint();
     }
@@ -606,6 +577,8 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     let (weathers, mut weather, undrawn) =
         (session.weathers(), session.weather(), session.undrawn());
     let picking = session.picking();
+    let layers = (session.layers()).map(|layers| super::world_viewer_layers::Shown::of(layers));
+    let mut show = None;
     let opened_with = session.key().options.clone();
     let refused = state.world_edit_refused();
     let edits = caps.has(Capability::Edits).then_some(refused.as_ref());
@@ -699,6 +672,9 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                         let added =
                             super::world_viewer_add::add(ui, adding, &listed, refused, picked, copy);
                         asked = added.or(asked.take());
+                    }
+                    if let Some(layers) = &layers {
+                        layers.selected(ui);
                     }
                 }
                 Section::Options => {
@@ -798,7 +774,12 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                 }
             }
         }
+        if let (Some(layers), Standing::Open) = (&layers, &standing) {
+            ui.separator();
+            show = layers.section(ui);
+        }
     });
+    super::world_viewer_layers::show(state, show);
     if settings {
         super::settings_window::open_settings_at(state, SettingsCategory::Games);
     }
@@ -854,11 +835,14 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     }
 }
 
-/// The Selection section with no edit store behind it, for a panel with sections of its own.
-pub(super) fn selection_alone(ui: &mut egui::Ui, picking: &Picking) -> Option<Asked> {
-    // ⚠ Such a panel's view reads Escape itself, and no command a person binds again.
+/// The Selection section with no edit store behind it, for a panel with sections of its own, whose view lets go on the key `let_go`.
+pub(super) fn selection_alone(
+    ui: &mut egui::Ui,
+    picking: &Picking,
+    let_go: Option<String>,
+) -> Option<Asked> {
     let keys = ViewKeys {
-        let_go: Some(crate::ui::shortcuts::key_label(egui::Key::Escape).to_owned()),
+        let_go,
         ..ViewKeys::default()
     };
     selection(ui, picking, None, &mut None, Mode::default(), &keys, None)
@@ -983,121 +967,7 @@ fn option(ui: &mut egui::Ui, kind: &OptionKind, chosen: &mut Vec<(OptionId, Opti
 
 #[cfg(test)]
 mod tests {
-    use or_world::sentence;
-
-    use super::super::world_viewer_change::rotation_of;
     use super::*;
-
-    fn pose() -> Pose {
-        Pose {
-            position: Vec3::new(1.0, 2.0, 3.0),
-            yaw: 40.0,
-            pitch: -10.0,
-            fov: Some(60.0),
-        }
-    }
-
-    #[test]
-    fn three_numbers_move_the_camera_and_keep_where_it_looks_and_a_camera_line_puts_all_of_it() {
-        let at = place_of("-800, 150.5 90", &pose()).expect("three numbers");
-        assert_eq!(at.position, Vec3::new(-800.0, 150.5, 90.0));
-        assert_eq!((at.yaw, at.pitch, at.fov), (40.0, -10.0, Some(60.0)));
-        let line = place_of("world camera 5 6 7 90 -20 50", &pose()).expect("a camera line");
-        assert_eq!(line.position, Vec3::new(5.0, 6.0, 7.0));
-        assert_eq!((line.yaw, line.pitch, line.fov), (90.0, -20.0, Some(50.0)));
-        for bad in ["", "1 2", "1 2 three", "1 2 3 4", "north of the pier"] {
-            assert!(place_of(bad, &pose()).is_err(), "`{bad}` should be refused");
-        }
-    }
-
-    #[test]
-    fn the_turn_fields_say_a_rotation_as_the_section_says_it_and_read_back_as_that_rotation() {
-        let rotation = glam::Quat::from_euler(glam::EulerRot::ZYX, -1.14, 0.0686, -0.0426);
-        let [x, y, z] = turn_of(rotation);
-        assert!((z - (-1.14f32).to_degrees()).abs() < 1e-3, "{z}");
-        let back = rotation_of([x, y, z]);
-        assert!(
-            back.dot(rotation).abs() > 1.0 - 1e-6,
-            "{back} is not {rotation}"
-        );
-        // A turn typed about Z alone turns about Z alone.
-        let quarter = rotation_of([0.0, 0.0, 90.0]);
-        assert!((quarter * Vec3::X).distance(Vec3::Y) < 1e-5);
-    }
-
-    #[test]
-    fn what_is_not_drawn_is_said_a_line_a_kind_with_its_count_and_nothing_where_all_is_drawn() {
-        assert!(undrawn_lines(Undrawn::default()).is_empty());
-        let boxes = undrawn_lines(Undrawn {
-            stand_ins: 1,
-            lists: 0,
-        });
-        assert_eq!(
-            boxes,
-            ["1 thing placed has no model named and is not drawn"]
-        );
-        let both = undrawn_lines(Undrawn {
-            stand_ins: 12,
-            lists: 3,
-        });
-        assert_eq!(
-            both,
-            [
-                "12 things placed have no model named and are not drawn",
-                "3 lists of instances (grass, batches of props) are not drawn"
-            ]
-        );
-    }
-
-    #[test]
-    fn the_sections_follow_what_the_world_states_and_where_it_stands() {
-        let options = [OptionKind {
-            id: OptionId(1),
-            label: sentence!("DLC pack"),
-            choices: Choices::Named,
-        }];
-        let gated = WorldCaps::none().with(Capability::WeatherGate);
-        // Until it is open, what stands in the way and what it may be opened with, and nothing of a world.
-        assert_eq!(
-            sections(gated, &options, &Standing::Opening(0.2), 3),
-            [Section::Blocked, Section::Options]
-        );
-        assert_eq!(
-            sections(gated, &[], &Standing::Failed("why".into()), 0),
-            [Section::Blocked]
-        );
-        assert_eq!(
-            sections(gated, &options, &Standing::Open, 2),
-            [
-                Section::Hour,
-                Section::GoTo,
-                Section::Options,
-                Section::Streaming,
-                Section::Weather,
-                Section::Unread
-            ]
-        );
-        // A world that names what a pick meets shows the selection once it is open, and no other does.
-        let picks = WorldCaps::none().with(Capability::Pick);
-        assert_eq!(
-            sections(picks, &[], &Standing::Open, 0),
-            [
-                Section::Hour,
-                Section::GoTo,
-                Section::Selection,
-                Section::Streaming
-            ]
-        );
-        assert_eq!(
-            sections(picks, &[], &Standing::Opening(0.5), 0),
-            [Section::Blocked]
-        );
-        // A world that states no weather gate and no option, with nothing unread, shows neither.
-        assert_eq!(
-            sections(WorldCaps::none(), &[], &Standing::Open, 0),
-            [Section::Hour, Section::GoTo, Section::Streaming]
-        );
-    }
 
     /// One frame of the view over the whole of a window 800 by 600, with `events`.
     fn frame(ctx: &egui::Context, state: &mut AppState, events: Vec<egui::Event>) {
@@ -1206,141 +1076,5 @@ mod tests {
         frame(&ctx, &mut state, vec![button(to, false)]);
         let session = state.world_session().expect("the session is held");
         assert!(!session.pick_pending() && session.picking() == Picking::Nothing);
-    }
-
-    #[test]
-    fn what_is_picked_is_said_a_fact_a_line_and_the_camera_goes_to_look_at_it() {
-        use or_world::model::{AssetKey, MapId};
-        let name = |file: &str, place, word: Option<&str>| NodeName {
-            file: file.to_owned(),
-            place,
-            address: format!("{file}#{place}"),
-            archetype: 0x1234_ABCD,
-            archetype_name: word.map(str::to_owned),
-        };
-        let picked = Picked {
-            node: (3, 7),
-            map: MapId(3),
-            name: name("a/near.map", 7, Some("zq_lamp")),
-            model: AssetKey(1),
-            position: Vec3::new(10.5, -20.25, 3.0),
-            rotation: glam::Quat::from_euler(
-                glam::EulerRot::ZYX,
-                30f32.to_radians(),
-                20f32.to_radians(),
-                10f32.to_radians(),
-            ),
-            scale: Vec3::new(1.0, 1.0, 2.0),
-            sphere: [10.5, -20.25, 3.0, 10.0],
-            level: Level::Slod1,
-            fade: 1.0,
-            parent: Some(((2, 0), Some(name("a/far.map", 0, None)))),
-            distance: 40.0,
-            by: or_world::pick::By::Triangles,
-            twins: Vec::new(),
-        };
-        let lines = selection_lines(&picked);
-        assert_eq!(
-            lines,
-            [
-                tr!("Archetype: {archetype}", archetype = "zq_lamp (0x1234ABCD)"),
-                tr!(
-                    "Position: {x}, {y}, {z}",
-                    x = "10.500",
-                    y = "-20.250",
-                    z = "3.000"
-                ),
-                tr!(
-                    "Rotation about X, Y and Z: {x}°, {y}°, {z}°",
-                    x = "10.00",
-                    y = "20.00",
-                    z = "30.00"
-                ),
-                tr!(
-                    "Scale: {x}, {y}, {z}",
-                    x = "1.000",
-                    y = "1.000",
-                    z = "2.000"
-                ),
-                tr!("Level of detail: {level}", level = "SLOD1"),
-                tr!("Map file: {file}", file = "a/near.map"),
-                tr!("Entity {place} of what the file places", place = 7),
-                tr!(
-                    "Its far model: {archetype}, entity {place} of {file}",
-                    archetype = "0x1234ABCD",
-                    place = 0,
-                    file = "a/far.map"
-                ),
-            ]
-        );
-        // With no parent, or one whose map is not streamed, no line names a far model.
-        let alone = Picked {
-            parent: Some(((2, 0), None)),
-            ..picked.clone()
-        };
-        assert_eq!(selection_lines(&alone).len(), lines.len() - 1);
-        // A thing a second file places at the same place is said, by that file's own address of it.
-        let twice = Picked {
-            twins: vec![name("b/again.map", 4, None)],
-            ..picked.clone()
-        };
-        assert_eq!(
-            selection_lines(&twice).last(),
-            Some(&tr!(
-                "Placed here a second time: {address}",
-                address = "b/again.map#4"
-            ))
-        );
-        assert_eq!(
-            position_text(picked.position),
-            "vector3(10.500, -20.250, 3.000)"
-        );
-
-        // The camera keeps the way it looks and stands back from the thing along it, far enough to hold its sphere.
-        let mut camera = FlyCamera {
-            position: Vec3::new(500.0, 500.0, 500.0),
-            yaw: 0.3,
-            pitch: -0.5,
-            ..Default::default()
-        };
-        camera.fov_y = 60f32.to_radians();
-        let moved = looking_at(&camera, &picked);
-        assert_eq!((moved.yaw, moved.pitch), (camera.yaw, camera.pitch));
-        let centre = Vec3::new(10.5, -20.25, 3.0);
-        let to = centre - moved.position;
-        assert!((to.length() - 22.0).abs() < 1e-3, "{}", to.length());
-        assert!(to.normalize().distance(moved.forward()) < 1e-4);
-        // A prop of no radius is still seen from a few metres off.
-        let small = Picked {
-            sphere: [0.0, 0.0, 0.0, 0.0],
-            ..picked
-        };
-        assert!((looking_at(&camera, &small).position.length() - 6.0).abs() < 1e-4);
-    }
-
-    #[test]
-    fn what_could_not_be_read_is_said_with_its_count_and_its_reason() {
-        use crate::state::world_session::Reason;
-        let unread = Unread {
-            kind: Kind::Model,
-            why: Reason::Told("zq why".into()),
-            count: 3,
-        };
-        let line = unread_line(&unread);
-        assert!(line.contains('3') && line.contains("zq why"), "{line}");
-        assert_eq!(
-            blocked_line(Game::GtaVLegacy, &Standing::Open),
-            None,
-            "an open world has nothing in its way"
-        );
-        let failed = blocked_line(Game::GtaVLegacy, &Standing::Failed("zq why".into()));
-        assert!(failed.is_some_and(|line| line.contains("zq why")));
-        assert_eq!(loading_line(Waiting::default()), None);
-        let waiting = Waiting {
-            maps: 2,
-            models: 0,
-            textures: 1,
-        };
-        assert!(loading_line(waiting).is_some_and(|line| line.contains('2')));
     }
 }

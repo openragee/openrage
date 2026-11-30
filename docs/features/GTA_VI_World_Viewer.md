@@ -274,7 +274,8 @@ interior, a room or a script-managed group the vocabulary does not name is shown
 ## Selecting a thing
 
 A click in the view that is no drag selects what is drawn under it, and the view draws it in a
-warm tint. **Escape**, with the pointer over the view, lets it go; so does a click on the sky, on
+warm tint. The key of the command that selects nothing, **Escape** until a person binds it again,
+lets it go while the view holds the keys ([the keys](#the-keys)); so does a click on the sky, on
 the water or on a far stand-in's card, and the panel then says that nothing the world draws stands
 under the click. One thing is selected at a time. It is the selection the GTA V World screen has
 ([selecting a thing](GTA_V_World_Viewer.md#selecting-a-thing)): the same pick of the world core,
@@ -317,11 +318,8 @@ same thing opened in the Map screen, and a click on the sky.
 An entity selected in the view is moved, turned and scaled where it is selected, with the fields
 and the manipulator the GTA V World screen has
 ([moving and deleting a thing](GTA_V_World_Viewer.md#moving-and-deleting-a-thing),
-[the manipulator](GTA_V_World_Viewer.md#the-manipulator)): the same section of the panel, the same
-handles painted over the frame, and the tools on the keys of their commands
-([the keys](GTA_V_World_Viewer.md#the-keys)), **2**, **3** and **4** until a person binds them
-again, read while the view holds the keyboard or the pointer is over it and no field does. Escape
-and the keys that fly are this view's own. No project is asked for.
+[the manipulator](GTA_V_World_Viewer.md#the-manipulator)): the same section of the panel and the
+same handles painted over the frame. No project is asked for.
 
 - **The edit lives in the map's document.** The body of the entity's map is opened as a document
   behind the screen, as **Open in the Map screen** opens it, or the one already open is used. A
@@ -329,38 +327,114 @@ and the keys that fly are this view's own. No project is asked for.
   (`or_world_gta6::edit`): the entity's position, turn or scales alone, and the corners of the map's
   extents that grow to hold it. Several fields typed before one Enter are one step that holds
   each typed part. **Undo** and **Redo**, on this screen, step the document last changed here.
-- **The world draws the document.** Once a frame the session draws each such map as its
-  document's tree places its entities, in place of the body its archive holds, so an edit, an
-  Undo, and a move made on the Map screen in a map this screen changed, all show at the next
-  selection. Nothing is read again but that map, on the streamer's own thread, and the far
-  model does not stand in for it meanwhile. A document closed gives its map back as the build
-  has it, and a world started again, or one whose index was built again, is laid afresh.
-- **Saving.** Nothing is written until the document is saved, and never into the build: saving
-  it into a copy of its archive writes a patched copy where the changed body fits its place, else
-  a rebuilt archive, which the game refuses ([GTA_VI_Builds.md](GTA_VI_Builds.md#a-patched-copy));
-  Save As writes the body as a file of its own. The panel says so under the fields.
+- **A drag is drawn while it runs.** While a handle is dragged the entity is drawn under the
+  pointer: the frame lays the picked instance through the shift of the drag, with nothing changed.
+  Letting go is one step of the document, and the shift stands until the map is read again and
+  draws the entity there itself, so it never jumps back; **Escape** gives the drag up and changes
+  nothing. ⚠ The instance is culled by where it stood: dragged out of a view its old place has
+  left, it is not drawn until the drag ends.
+- **The world draws the document.** Once a frame the session draws each such map as its document
+  holds it, in place of the body its archive holds: the body the document writes back, read as the
+  streamer reads an archive's, so an edit, an Undo, and a move made on the Map screen in a map this
+  screen changed, all show at the next selection. Nothing is read again but that map, on the
+  streamer's own thread, and the far model does not stand in for it meanwhile. A document closed
+  gives its map back as the build has it, and a world started again, or one whose index was built
+  again, is laid afresh.
+- **Whether it still fits is said at once.** Under the fields the panel says, of the map last
+  changed, whether a save into a copy of its archive would write a patched copy, whose table the
+  game still accepts, or would need a rebuilt archive, which the game refuses, with the reason the
+  save itself would give ([GTA_VI_Builds.md](GTA_VI_Builds.md#a-patched-copy)). A worker plans the
+  save as File ▸ Save into a copy of the archive… plans it and writes nothing; the line reads
+  *Checking…* meanwhile, and an Undo or a later change asks again. A move, a turn and a scale keep
+  the body's length; whether its chunks still deflate into their places is what the plan answers.
+- **Saving.** Nothing is written until the document is saved, and never into the build; Save As
+  writes the body as a file of its own. The panel says so under the fields.
 
-Refused, each with its reason when it is tried:
+Refused, each with its reason:
 
-- **Delete.** The button is greyed and says why, and so does Edit ▸ Delete: taking an entity out
-  renumbers the maps that name its map, which the Map screen does across the archive's bodies.
-- **An instance of a prop or grass list**, which has no record of its own.
-- **What an interior draws**: the entity that places an interior is moved on the Map screen.
+- **An instance of a prop or grass list**, which has no record of its own, and **what an interior
+  draws**, which the entity that places the interior places: the Selection section shows no tool,
+  no field and no Delete for them, the manipulator is not drawn, and the section says why. What
+  was clicked is known from the click itself, so nothing is read and no document is opened.
 - **A pose that is not finite**, and a tree that lacks a value the placement sets: nothing of the
   tree changes.
+- **A map whose document is written back as no body**, as after an edit elsewhere that left its
+  tree in no shape the writer lays out: no save could hold the change, so it is refused when it
+  is asked for, with what the writer said.
 
-⚠ A drag of a handle moves the handles alone: the entity is drawn at its new place when the
-drag is let go. ⚠ The handles stand at an instance of a list too, and at what an interior draws:
-the refusal comes when the change is tried, before any document is opened for it. ⚠ A map whose document gained or lost an entity on the Map screen is drawn as
-the build has it, and a toast says so. ⚠ A map changed on the Map screen alone, never from this
-screen, is drawn as the build has it, and so is an entity given another archetype there: the
-world takes the position, turn and scales of the tree and nothing else. ⚠ The archetype's box is known only where a map types
-body that states it is open or was found by the Map screen's search; elsewhere the extents grow
-to hold the position alone, and a warning says so.
+⚠ A map changed on the Map screen alone, never from this screen, is drawn as the build has it. ⚠
+The archetype's box is known only where a map types body that states it is open or was found by
+the Map screen's search; elsewhere the extents grow to hold the position alone, and a warning says
+so. ⚠ The body of a map is read and written back on the UI thread at each change of it.
 
-`scripts/shots/gta6_world_edit.shots` draws it: a click on a building with the manipulator on it
-and the panel scrolled to its tools, the building moved ten metres up, Undo by its key, Delete
-refused, and a tree of a prop list whose move is refused.
+## Taking a thing out
+
+**Delete**, in the Selection section, by Edit ▸ Delete and by Delete's key while the view holds the
+keyboard, takes the selected entity out of its map: the removal `rpf map-entity remove` and the
+Map screen make (`or_world_gta6::edit::entities`), with every index past the entity lowered in its
+map and in each map that names it, its children made orphans, its parent's count of children
+lowered and the entities' extents recomputed.
+
+- **The world's index names the maps to renumber.** For each map the index states the maps its
+  level-of-detail parents lie in. The maps that name the entity's map are the rows that state it,
+  and the entity's own parent map is the row of that name: no scan of an archive is asked for,
+  and the maps may lie in any archive of the build. ⚠ The index states the build as it was
+  indexed, not a document: a map an open document links to this one since is found among the open
+  documents, read as their trees stand. ⚠ A map whose body did not read when the index was built
+  has no row, so that it names this map cannot be known here.
+- **Only those bodies are read, on a worker.** The job list shows it with its progress and stops
+  it; a body a document holds is read from the document. A body that does not read refuses the
+  removal, as the index says it is renumbered. One removal runs at a time, and the button is
+  greyed meanwhile.
+- **One step of Undo across the maps.** Each body the removal changed is a document, opened behind
+  the screen where it was not open, and takes the removal as a step of its own history; the steps
+  are kept as one. Undo on this screen takes all of them back, every byte of each body, and Redo
+  makes them again; an Undo asked of any one of those documents, on any screen, takes the others
+  with it. ⚠ A step that is no longer the next of its document, because that map was changed
+  since, stays, and a warning names the map. ⚠ A map changed or closed while the others were read
+  refuses the removal: make it again. So does one opened meanwhile that holds another body than
+  the worker read, and a document that cannot take its step: every document is found or opened
+  and seen to take a step before any takes one, so a removal one map cannot take is made in none
+  (`a_removal_one_of_its_maps_cannot_take_is_made_in_none_of_them`,
+  `a_map_opened_as_another_body_while_a_removal_read_it_keeps_what_its_document_holds`).
+- **The document must hold what is selected.** A click names an entity by its place in the map
+  the world draws, and the world draws a document only once this screen changed it. Where the
+  body the document writes holds another archetype or another position at that place, as after
+  an entity taken out on the Map screen, a move, a turn, a scale and a removal are refused with
+  the reason and change nothing
+  (`what_is_selected_is_changed_and_taken_out_only_where_its_maps_document_holds_it_at_its_place`).
+- **The world draws each of them from its document**, and nothing is selected afterwards.
+- **It no longer fits.** A removal shortens the body, so the line under the fields says a rebuilt
+  archive, which the game refuses.
+
+An instance of a list and what an interior draws are refused as they are for a move. The entity
+that places an interior cannot be selected as itself: a click on what it draws selects that. The
+removal's own refusals are said as it says them: the one child of a far model, a far model that
+still has children, and a child whose form no orphan of the build has.
+
+## The keys
+
+The view reads its keys as the GTA V World view does ([the keys](GTA_V_World_Viewer.md#the-keys)),
+through the same code (`src/ui/panels/world_viewer_keys.rs`):
+
+- A field that holds the keyboard takes its keys. The view reads one only while it holds the
+  keyboard itself, or the pointer is over it and nothing else does, so a letter typed into a field
+  of the panel does not fly the camera.
+- The tools (**2**, **3** and **4**) and letting go (**Escape**) are commands of the World place,
+  on the keys a person bound them to. The Escape that leaves a clean frame, or gives a drag up,
+  lets nothing else go.
+- **Undo**, **Redo** and **Delete** are the app's commands, run by the view while it holds the
+  keyboard.
+- The keys that fly (W A S D, Z Q S D, the arrows, E, Space, C and Shift) are read raw.
+
+`scripts/shots/gta6_world_edit.shots` draws all of it: a click on a building with the manipulator
+on it and the panel scrolled to its tools, the building held mid-drag up its arrow and then let
+go, Undo by its key, a tower beside it taken out and put back by one Undo, and a tree of a prop
+list, where no tool is offered. Run on build 1.0.2.1 on 2026-11-30, lit by a baked pack: the
+moved building fitted its place, and the tower's removal renumbered five other maps of the same
+archive and shortened its body by 160 bytes, which the panel said needs a rebuilt archive. ⚠ The
+removal refuses an entity that is the one child of its far model, as the first building is: a far
+model is never left with no child (`MapGrowError::ChildCount`).
 
 ## Time, weather and what streams
 

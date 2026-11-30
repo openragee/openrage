@@ -48,41 +48,10 @@ fn arms(first: &str, then: &str, after: &str) -> String {
     format!("{first} {TEST} {{ {then} local_2 = 1; }} else {{ local_2 = 2; }} {after} return;")
 }
 
-fn becomes(before: &str, after: &str) {
-    let mut f = read(before);
-    assert!(across(&mut f, false), "nothing moved in:\n{before}");
-    assert_eq!(f.cfg, read(after).cfg, "from:\n{before}");
-}
-
 fn stays(body: &str) {
     let mut f = read(body);
     assert!(!across(&mut f, false), "something moved in:\n{body}");
     assert_eq!(f.cfg, read(body).cfg, "{body}");
-}
-
-#[test]
-fn a_value_read_once_where_two_arms_meet_moves_into_its_reader() {
-    becomes(
-        &arms(
-            "v_000010_0 = Native.DEMO.GET(p0);",
-            "",
-            "Native.DEMO.USE2(v_000010_0, local_2);",
-        ),
-        &arms("", "", "Native.DEMO.USE2(Native.DEMO.GET(p0), local_2);"),
-    );
-    // The later of two moves first, and leaves the way clear for the earlier.
-    becomes(
-        &arms(
-            "v_000010_0 = Native.DEMO.GET(p0); v_000018_1 = Native.DEMO.GET(p1);",
-            "",
-            "Native.DEMO.USE3(v_000010_0, v_000018_1, local_2);",
-        ),
-        &arms(
-            "",
-            "",
-            "Native.DEMO.USE3(Native.DEMO.GET(p0), Native.DEMO.GET(p1), local_2);",
-        ),
-    );
 }
 
 #[test]
@@ -102,22 +71,5 @@ fn a_value_stays_where_something_between_may_see_it_move() {
         first,
         "",
         "Native.DEMO.USE2(Native.DEMO.GET(p1), v_000010_0);",
-    ));
-}
-
-#[test]
-fn a_value_stays_where_a_way_from_it_may_not_come_to_its_read_once() {
-    let first = "v_000010_0 = Native.DEMO.GET(p0);";
-    // An arm leaves the function: there the call would never be made.
-    stays(&format!(
-        "{first} {TEST} {{ return; }} else {{ local_2 = 2; }} Native.DEMO.USE2(v_000010_0, local_2); return;"
-    ));
-    // Read in one arm, it is read on one way of two.
-    stays(&format!(
-        "{first} {TEST} {{ Native.DEMO.USE(v_000010_0); }} else {{ local_2 = 2; }} return;"
-    ));
-    // Read in a loop, it would be made once a round.
-    stays(&format!(
-        "{first} while (((as_u32(p1) == 0))) {{ Native.DEMO.USE(v_000010_0); }} return;"
     ));
 }

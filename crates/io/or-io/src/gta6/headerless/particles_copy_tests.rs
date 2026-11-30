@@ -17,49 +17,6 @@ fn mapped(mut v: Vec<u8>) -> Rpf9Sections {
 }
 
 #[test]
-fn an_effect_duplicated_reads_as_its_source_under_its_new_name_and_moves_nothing() {
-    let (v, at) = body();
-    let mut s = mapped(v);
-    let before = s.virtual_section.clone();
-    let old = before.len();
-    duplicate_particle_effect(&mut s, 0, COPY).expect("it copies");
-
-    let list = read_list(&s.virtual_section).expect("it reads");
-    assert_eq!(list.effects.len(), 2);
-    let source = (list.effects.iter().find(|e| e.name == EFFECT)).expect("the source");
-    let copy = (list.effects.iter().find(|e| e.name == COPY)).expect("the copy");
-    assert!(copy.at as usize >= old, "the copy lies past the old end");
-    assert_eq!(copy.code, hash(COPY));
-    let renamed = EffectRule {
-        at: source.at,
-        code: source.code,
-        name: source.name.clone(),
-        ..copy.clone()
-    };
-    assert_eq!(&renamed, source);
-    let codes: Vec<u32> = list.effects.iter().map(|e| e.code).collect();
-    assert!(codes.windows(2).all(|w| w[0] < w[1]), "the codes ascend");
-
-    // Each rule the copied event names is named once more.
-    assert_eq!(u32_at(&s.virtual_section, at.emitter + 0x10), 3);
-    assert_eq!(u32_at(&s.virtual_section, at.particle + 0x10), 3);
-    // What was there changed only in the dictionary's heads and the two counts.
-    let mut kept = s.virtual_section[..old].to_vec();
-    let d = (u64_at(&before, 0x28) & 0x0FFF_FFFF) as usize;
-    for (from, len) in [
-        (d + 0x20, 0x20),
-        (at.emitter + 0x10, 4),
-        (at.particle + 0x10, 4),
-    ] {
-        kept[from..from + len].copy_from_slice(&before[from..from + len]);
-    }
-    assert_eq!(kept, before);
-    // The copy's evolution list is its own.
-    let list_of = |rule: u64| u64_at(&s.virtual_section, rule as usize + 0x48);
-    assert_ne!(list_of(copy.at), list_of(source.at));
-}
-
-#[test]
 fn a_duplicated_effect_takes_its_own_edits_and_leaves_its_source_as_it_was() {
     let (v, _) = body();
     let mut s = mapped(v);

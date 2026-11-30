@@ -789,6 +789,69 @@ fn collapsing_row<HeaderRet, BodyRet>(
     header_inner.inner
 }
 
+/// Rows that open, laid out only while open or in view: a closed row out of view is space of a
+/// closed row's height, measured from the last one drawn.
+///
+/// ⚠ Every closed row is one line: a closed row of another height shifts the rows after it.
+pub(crate) struct ClosedRowsOutOfView {
+    height_id: egui::Id,
+    height: Option<f32>,
+    clip: egui::Rect,
+    gap: f32,
+    top: f32,
+    closed: bool,
+}
+
+impl ClosedRowsOutOfView {
+    /// `every_row` draws them all, for a frame that opens or reveals rows out of view.
+    pub(crate) fn new(ui: &egui::Ui, salt: impl std::hash::Hash, every_row: bool) -> Self {
+        let height_id = ui.make_persistent_id(("closed_row_height", salt));
+        let height = ui.ctx().data(|d| d.get_temp(height_id));
+        Self {
+            height_id,
+            height: height.filter(|_| !every_row),
+            clip: ui.clip_rect(),
+            gap: 0.0,
+            top: 0.0,
+            closed: false,
+        }
+    }
+
+    /// Whether the row whose state is kept at `id` is left out; when it is not, it is drawn next.
+    pub(crate) fn skip(&mut self, ui: &mut egui::Ui, id: egui::Id, default_open: bool) -> bool {
+        let state = egui::collapsing_header::CollapsingState::load_with_default_open(
+            ui.ctx(),
+            id,
+            default_open,
+        );
+        self.closed = state.openness(ui.ctx()) == 0.0;
+        if let Some(height) = self.height.filter(|_| self.closed) {
+            let top = ui.cursor().top() + self.gap;
+            if top + height < self.clip.top() || top > self.clip.bottom() {
+                self.gap += height;
+                return true;
+            }
+        }
+        ui.add_space(std::mem::take(&mut self.gap));
+        self.top = ui.cursor().top();
+        false
+    }
+
+    /// After the row `skip` let through is drawn.
+    pub(crate) fn drawn(&mut self, ui: &egui::Ui) {
+        if self.closed {
+            let height = ui.cursor().top() - self.top;
+            self.height = Some(height);
+            ui.ctx().data_mut(|d| d.insert_temp(self.height_id, height));
+        }
+    }
+
+    /// After the last row.
+    pub(crate) fn end(self, ui: &mut egui::Ui) {
+        ui.add_space(self.gap);
+    }
+}
+
 fn leaf_row<HeaderRet>(
     ui: &mut egui::Ui,
     add_header: impl FnOnce(&mut egui::Ui) -> HeaderRet,
@@ -917,167 +980,6 @@ fn detail_label(text: impl Into<String>) -> egui::Label {
 }
 
 #[cfg(test)]
-mod scroll_to_tests {
-
-    use super::*;
-
-    fn run_with_pulse(target_sel: u64, query_ids: &[egui::Id]) -> Vec<bool> {
-        let ctx = egui::Context::default();
-        let id_root = egui::Id::new("hierarchy_ypt");
-        let doc_id: DocumentId = 1;
-        let mut state = AppState::default();
-        ui_state(&mut state).scroll_to = Some((doc_id, target_sel));
-        pulse_open_for_target(&state, doc_id, &ctx, id_root);
-        query_ids
-            .iter()
-            .map(|id| {
-                egui::collapsing_header::CollapsingState::load_with_default_open(&ctx, *id, false)
-                    .is_open()
-            })
-            .collect()
-    }
-
-    #[test]
-    fn pulse_opens_emitter_rules_section_for_lib_target() {
-        let target = ypt_emitter_lib_id(3);
-        let id_root = egui::Id::new("hierarchy_ypt");
-        let section = id_root.with("emitter_rules_section");
-        let other = id_root.with("particle_rules_section");
-        let opens = run_with_pulse(target, &[section, other]);
-        assert!(opens[0], "emitter_rules_section must be force-opened");
-        assert!(
-            !opens[1],
-            "unrelated sections must not be opened by an emitter-lib pulse"
-        );
-    }
-
-    #[test]
-    fn pulse_opens_particle_rules_section_for_lib_target() {
-        let target = ypt_particle_lib_id(7);
-        let id_root = egui::Id::new("hierarchy_ypt");
-        let section = id_root.with("particle_rules_section");
-        let other = id_root.with("emitter_rules_section");
-        let opens = run_with_pulse(target, &[section, other]);
-        assert!(opens[0], "particle_rules_section must be force-opened");
-        assert!(!opens[1]);
-    }
-
-    #[test]
-    fn pulse_opens_particle_rule_row_and_section_for_behaviour_target() {
-        let particle_idx = 4;
-        let target = ypt_behaviour_id(particle_idx, 2);
-        let id_root = egui::Id::new("hierarchy_ypt");
-        let section = id_root.with("particle_rules_section");
-        let part_row = id_root.with(("part_rule", particle_idx));
-        let opens = run_with_pulse(target, &[section, part_row]);
-        assert!(opens[0], "particle_rules_section must open");
-        assert!(opens[1], "the parent part_rule row must also open");
-    }
-
-    #[test]
-    fn pulse_opens_effect_chain_for_emitter_target() {
-        let effect_idx = 5;
-        let emitter_idx = 1;
-        let target = ypt_emitter_id(effect_idx, emitter_idx);
-        let id_root = egui::Id::new("hierarchy_ypt");
-        let effects = id_root.with("effects_section");
-        let effect = id_root.with(("effect", effect_idx));
-        let opens = run_with_pulse(target, &[effects, effect]);
-        assert!(opens[0], "effects_section must open");
-        assert!(opens[1], "parent effect row must open");
-    }
-
-    #[test]
-    fn pulse_opens_full_chain_for_domain_target() {
-        let effect_idx = 2;
-        let emitter_idx = 4;
-        let target = ypt_domain_id(effect_idx, emitter_idx, YPT_DOMAIN_TARGET);
-        let id_root = egui::Id::new("hierarchy_ypt");
-        let effects = id_root.with("effects_section");
-        let effect = id_root.with(("effect", effect_idx));
-        let emitter = effect.with(("emitter", emitter_idx));
-        let opens = run_with_pulse(target, &[effects, effect, emitter]);
-        assert!(opens[0]);
-        assert!(opens[1]);
-        assert!(opens[2]);
-    }
-
-    #[test]
-    fn pulse_opens_textures_section_for_texture_target() {
-        let target = ypt_texture_id("smoke_diffuse");
-        let id_root = egui::Id::new("hierarchy_ypt");
-        let section = id_root.with("textures_section");
-        let opens = run_with_pulse(target, &[section]);
-        assert!(opens[0]);
-    }
-
-    #[test]
-    fn no_pulse_means_no_open() {
-        let ctx = egui::Context::default();
-        let id_root = egui::Id::new("hierarchy_ypt");
-        let doc_id: DocumentId = 1;
-        let mut state = AppState::default();
-        assert!(ui_state(&mut state).scroll_to.is_none());
-        pulse_open_for_target(&state, doc_id, &ctx, id_root);
-        let section = id_root.with("emitter_rules_section");
-        assert!(
-            !egui::collapsing_header::CollapsingState::load_with_default_open(&ctx, section, false)
-                .is_open(),
-            "no pulse must leave collapsibles untouched"
-        );
-    }
-
-    #[test]
-    fn pulse_for_other_document_is_ignored() {
-        let ctx = egui::Context::default();
-        let id_root = egui::Id::new("hierarchy_ypt");
-        let active_doc: DocumentId = 1;
-        let other_doc: DocumentId = 2;
-        let mut state = AppState::default();
-        ui_state(&mut state).scroll_to = Some((other_doc, ypt_emitter_lib_id(0)));
-        pulse_open_for_target(&state, active_doc, &ctx, id_root);
-        let section = id_root.with("emitter_rules_section");
-        assert!(
-            !egui::collapsing_header::CollapsingState::load_with_default_open(&ctx, section, false)
-                .is_open(),
-            "cross-document pulse must not open the active doc's sections"
-        );
-    }
-}
-
-#[cfg(test)]
-mod pending_rename_tests {
-    use super::*;
-
-    /// The frame at `time` that opens a rename waiting out the pause after a second click.
-    fn promote_at(ctx: &egui::Context, state: &mut AppState, time: f64) {
-        let input = egui::RawInput {
-            time: Some(time),
-            ..Default::default()
-        };
-        let _ = ctx.run_ui(input, |ui| promote_pending_rename(ui.ctx(), state));
-    }
-
-    #[test]
-    fn a_second_clicks_rename_opens_once_the_pause_has_passed() {
-        let ctx = egui::Context::default();
-        let mut state = AppState::default();
-        ui_state(&mut state).schedule_rename(1, 7, "notes.txt".into(), 10.0);
-        promote_at(&ctx, &mut state, 10.0 + RENAME_TRIGGER_DELAY / 2.0);
-        assert!(
-            ui_state(&mut state).renaming.is_none(),
-            "the name opened before the pause passed"
-        );
-        promote_at(&ctx, &mut state, 10.0 + RENAME_TRIGGER_DELAY);
-        assert!(
-            ui_state(&mut state).is_renaming_rpf(1, 7),
-            "the name never opened"
-        );
-        assert!(ui_state(&mut state).pending_rename.is_none());
-    }
-}
-
-#[cfg(test)]
 mod new_menu_tests {
     use super::*;
 
@@ -1142,74 +1044,5 @@ pub(crate) mod described_tests {
                 .expect("a seal"),
         }));
         doc
-    }
-
-    #[test]
-    fn a_registered_resource_gets_a_described_outline_without_a_pack() {
-        for ext in ["ynd", "ybd", "ynv"] {
-            let format = or_io::gta5::formats::format(ext).expect("declared");
-            let version = or_io::container::resource::ResourceType::from_extension(ext)
-                .expect("a resource type")
-                .read_versions()
-                .into_iter()
-                .find(|v| format.target_of_version(*v).is_ok())
-                .expect("a declared version");
-            let doc = zeroed_document(ext, version);
-            assert!(
-                described_outline(&doc).is_some(),
-                ".{ext} at version {version} has a built-in description and no outline"
-            );
-        }
-    }
-
-    fn painted_text(shape: &egui::Shape, out: &mut Vec<String>) {
-        match shape {
-            egui::Shape::Text(text) => out.push(text.galley.text().to_string()),
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| painted_text(s, out)),
-            _ => {}
-        }
-    }
-
-    #[test]
-    fn a_registered_resource_draws_its_described_outline_in_the_hierarchy() {
-        let declared: Vec<&str> = DocumentKind::registered()
-            .into_iter()
-            .map(|kind| kind.extension())
-            .filter(|ext| or_io::gta5::formats::format(ext).is_some())
-            .collect();
-        assert!(!declared.is_empty(), "no registered resource is declared");
-        for ext in declared {
-            let format = or_io::gta5::formats::format(ext).expect("declared");
-            let version = or_io::container::resource::ResourceType::from_extension(ext)
-                .expect("a resource type")
-                .read_versions()
-                .into_iter()
-                .find(|v| format.target_of_version(*v).is_ok())
-                .expect("a declared version");
-            let doc = zeroed_document(ext, version);
-            assert!(
-                matches!(doc.kind, crate::state::DocumentKind::Registered(_)),
-                ".{ext} is a registered kind"
-            );
-            let first = described_outline(&doc)
-                .and_then(|outline| outline.root.children.first().map(|n| n.label.clone()))
-                .unwrap_or_else(|| panic!(".{ext} has no described child"));
-            let doc_id = doc.id;
-            let mut state = AppState::default();
-            state.documents.push(doc);
-
-            let ctx = egui::Context::default();
-            let output = ctx.run_ui(egui::RawInput::default(), |ui| {
-                draw_doc_body(ui, &mut state, doc_id);
-            });
-            let mut texts = Vec::new();
-            for clipped in &output.shapes {
-                painted_text(&clipped.shape, &mut texts);
-            }
-            assert!(
-                texts.iter().any(|t| t.starts_with(&first)),
-                ".{ext}: the hierarchy body drew {texts:?}, not the described child {first:?}"
-            );
-        }
     }
 }

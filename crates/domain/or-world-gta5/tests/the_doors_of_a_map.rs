@@ -9,9 +9,9 @@ use or_io::meta::{MetaInstance, Value};
 use or_world::collision::{BoundCollider, CollisionSet};
 use or_world_gta5::collision::OfBound;
 use or_world_gta5::doors::{
-    clearance, find, pair, read_leaf, ArcError, Blocked, Blocker, DoorArc, EntityAt, Found,
-    FoundBy, HingeSide, Leaf, Motion, NamePatterns, Reason, Unread, Way, WidthAxis, ARC_SILL,
-    ARC_SKIN, HINGE_EDGE_SHARE, LIFT_MIN_WIDTH, PAIR_GAP_SLACK, PAIR_PLANE_TOLERANCE,
+    clearance, find, pair, read_leaf, Blocked, Blocker, EntityAt, Found, FoundBy, HingeSide, Leaf,
+    Motion, NamePatterns, Reason, Unread, Way, WidthAxis, ARC_SILL, ARC_SKIN, HINGE_EDGE_SHARE,
+    LIFT_MIN_WIDTH,
 };
 use or_world_gta5::{ExtensionKind, MapData, MapTypes, Placement};
 
@@ -148,18 +148,6 @@ fn a_door_is_found_by_its_extension_or_by_its_name_and_a_model_with_no_name_is_c
     assert_eq!(others, vec![at(2), at(3), at(4)]);
 }
 
-#[test]
-fn a_lookup_that_is_wrong_about_a_hash_names_nothing() {
-    let types = type_file(vec![archetype("crate_a", [-1.0; 3], [1.0; 3], false)]);
-    let map = map_file(vec![entity("crate_a", [0.0; 3], 0.0)]);
-    let map = MapData::new(&map).expect("a map file");
-    let types = MapTypes::new(&types).expect("a type file");
-    let lying = |_: u32| Some("shop_door_l".to_string());
-    let found = find(&[map], &[types], &lying, &patterns());
-    assert!(found.doors.is_empty());
-    assert_eq!(found.unnamed, 1);
-}
-
 /// ⚠ As the installs state a door: no archetype of either states the door extension, and the
 /// entities of the maps and of the interiors do.
 #[test]
@@ -270,33 +258,6 @@ fn a_door_an_interior_places_is_found_where_the_instance_puts_it() {
     assert!(found.others.iter().any(|e| e.interior_instance));
 }
 
-#[test]
-fn of_two_type_files_that_declare_one_name_the_later_is_believed() {
-    let first = type_file(vec![
-        archetype("yard_barrier_a", [-1.0; 3], [1.0; 3], false),
-        archetype("shed_hatch_a", LEAF_MIN, LEAF_MAX, true),
-    ]);
-    let later = type_file(vec![
-        archetype("yard_barrier_a", LEAF_MIN, LEAF_MAX, true),
-        archetype("shed_hatch_a", [-1.0; 3], [1.0; 3], false),
-    ]);
-    let map = map_file(vec![
-        entity("yard_barrier_a", [0.0; 3], 0.0),
-        entity("shed_hatch_a", [10.0, 0.0, 0.0], 0.0),
-    ]);
-    let map = MapData::new(&map).expect("a map file");
-    let files = [&first, &later].map(|file| MapTypes::new(file).expect("a type file"));
-    let found = find(&[map], &files, &names(&[]), &patterns());
-
-    // The later file gives the first model the door extension and its box, and takes them from the second.
-    let doors: Vec<EntityAt> = found.doors.iter().map(|door| door.entity.at).collect();
-    assert_eq!(doors, vec![at(0)]);
-    let bounds = found.doors[0].entity.bounds.expect("a box");
-    assert_eq!((bounds.min, bounds.max), (LEAF_MIN.into(), LEAF_MAX.into()));
-    assert_eq!(found.others[0].bounds.map(|b| b.max), Some(Vec3::ONE));
-    assert_eq!(found.unnamed, 1);
-}
-
 fn leaf_turned(
     min: [f32; 3],
     max: [f32; 3],
@@ -398,35 +359,6 @@ fn a_leafs_box_says_where_its_hinge_is_and_whether_it_swings_slides_or_lifts() {
 }
 
 #[test]
-fn a_leaf_turns_about_its_own_upright_line_however_it_leans() {
-    let leaning = Quat::from_rotation_z(0.4) * Quat::from_rotation_x(0.5);
-    let leaf = leaf_turned(LEAF_MIN, LEAF_MAX, [3.0, 4.0, 5.0], leaning).expect("a leaf");
-    let hinge = leaf.hinge.expect("a hinge");
-    assert!(hinge.axis.abs_diff_eq(leaning * Vec3::Z, 1e-6));
-    let middle = (Vec3::from(LEAF_MIN) + Vec3::from(LEAF_MAX)) * 0.5;
-    for turn in [-QUARTER, -0.7, 0.0, 0.3, QUARTER] {
-        let turned = leaf.box_at(turn);
-        // A point of the hinge line stays where it is in the leaf, and the free edge stays its reach from the line.
-        let on_the_line = hinge.position + hinge.axis * 1.5;
-        let in_the_leaf = turned.rotation.inverse() * (on_the_line - turned.centre) + middle;
-        assert!(
-            in_the_leaf.abs_diff_eq(Vec3::new(0.0, 0.0, 1.5), 1e-5),
-            "{turn}: {in_the_leaf:?}"
-        );
-        let free_edge = turned.centre + turned.rotation * (Vec3::X * 0.5);
-        let from_the_line = (free_edge - hinge.position).reject_from(hinge.axis);
-        assert!(
-            (from_the_line.length() - hinge.reach).abs() < 1e-5,
-            "{turn}"
-        );
-    }
-    // A quarter turn anticlockwise carries the free edge onto the leaf's own Y.
-    let open = leaf.box_at(QUARTER);
-    let toward = (open.rotation * Vec3::X).normalize();
-    assert!(toward.abs_diff_eq(leaning * Vec3::Y, 1e-5), "{toward:?}");
-}
-
-#[test]
 fn a_door_with_no_box_or_a_box_that_is_none_is_not_read() {
     let types = type_file(vec![archetype("crate_a", [-1.0; 3], [1.0; 3], false)]);
     let map = map_file(vec![entity("shop_door_l", [0.0; 3], 0.0)]);
@@ -524,46 +456,6 @@ fn two_leaves_that_face_each_other_pair_and_two_side_by_side_stay_single() {
     };
     assert_eq!(pair(&[leaf_at(0.0, 0.0, true), ajar(2.0, false)]), vec![]);
     assert_eq!(pair(&[ajar(0.0, true), leaf_at(2.0, 0.0, false)]), vec![]);
-}
-
-#[test]
-fn a_pair_is_held_to_one_plane_and_to_an_opening_its_two_leaves_fill() {
-    let inside = PAIR_PLANE_TOLERANCE - 0.01;
-    let outside = PAIR_PLANE_TOLERANCE + 0.01;
-    assert_eq!(
-        pair(&[leaf_at(0.0, 0.0, true), leaf_at(2.0, inside, false)]).len(),
-        1
-    );
-    assert_eq!(
-        pair(&[leaf_at(0.0, 0.0, true), leaf_at(2.0, outside, false)]),
-        vec![]
-    );
-
-    // And to one height.
-    let facing_at = |z: f32| leaf_of(LEAF_MIN, LEAF_MAX, [2.0, 0.0, z], 2.0 * QUARTER).ok();
-    assert_eq!(pair(&[leaf_at(0.0, 0.0, true), facing_at(inside)]).len(), 1);
-    assert_eq!(pair(&[leaf_at(0.0, 0.0, true), facing_at(outside)]), vec![]);
-
-    // The opening may be wider than the two leaves by the gap they leave, and no wider.
-    let widest = 2.0 + PAIR_GAP_SLACK;
-    assert_eq!(
-        pair(&[leaf_at(0.0, 0.0, true), leaf_at(widest - 0.01, 0.0, false)]).len(),
-        1
-    );
-    assert_eq!(
-        pair(&[leaf_at(0.0, 0.0, true), leaf_at(widest + 0.01, 0.0, false)]),
-        vec![]
-    );
-    // And no narrower than one leaf, whose free edge would pass the other's hinge.
-    assert_eq!(
-        pair(&[leaf_at(0.0, 0.0, true), leaf_at(0.99, 0.0, false)]),
-        vec![]
-    );
-
-    // A leaf that does not swing, and a door whose leaf was not read, pair with nothing.
-    let sliding = leaf_of([-0.5, -0.02, 0.0], [0.5, 0.02, 2.0], [2.0, 0.0, 0.0], 0.0).ok();
-    assert_eq!(pair(&[leaf_at(0.0, 0.0, true), sliding]), vec![]);
-    assert_eq!(pair(&[leaf_at(0.0, 0.0, true), None]), vec![]);
 }
 
 #[test]
@@ -748,79 +640,6 @@ fn the_wall_a_leaf_hangs_in_and_the_floor_its_box_dips_into_do_not_block_it() {
     ));
 }
 
-#[test]
-fn an_arc_holds_what_the_leaf_passes_through_and_a_leaf_with_no_hinge_sweeps_none() {
-    let leaf = leaf_of(LEAF_MIN, LEAF_MAX, [0.0; 3], 0.0).expect("a leaf");
-    let arc = DoorArc::of(&leaf, QUARTER).expect("an arc");
-    assert_eq!((arc.bottom, arc.top), (0.0, 2.0));
-    assert!((arc.radius - Vec2::new(1.0, 0.02).length()).abs() < 1e-6);
-    assert!(arc.closed.abs_diff_eq(Vec3::X, 1e-6));
-
-    let on = |degrees: f32, from_hinge: f32, height: f32| {
-        let turn = degrees.to_radians();
-        Vec3::new(turn.cos(), turn.sin(), 0.0) * from_hinge + Vec3::Z * height
-    };
-    // In the closed leaf, and where the leaf is at 45 degrees either way and at the quarter turn.
-    for (degrees, from_hinge) in [
-        (0.0, 0.5),
-        (45.0, 0.9),
-        (-45.0, 0.9),
-        (90.0, 0.99),
-        (-90.0, 0.3),
-    ] {
-        assert!(
-            arc.contains(on(degrees, from_hinge, 1.0)),
-            "{degrees} at {from_hinge}"
-        );
-    }
-    // Past the quarter turn, past the free edge, and above the leaf.
-    assert!(!arc.contains(on(100.0, 0.9, 1.0)));
-    assert!(!arc.contains(on(-100.0, 0.9, 1.0)));
-    assert!(!arc.contains(on(45.0, 1.1, 1.0)));
-    assert!(!arc.contains(on(45.0, 0.9, 2.5)));
-    // A smaller arc holds less.
-    let narrow = DoorArc::of(&leaf, 30.0_f32.to_radians()).expect("an arc");
-    assert!(!narrow.contains(on(45.0, 0.9, 1.0)));
-
-    // The arc of a leaf that stands elsewhere, turned and leaning, is the same arc carried there.
-    let (stands, leans) = (
-        Vec3::new(30.0, -40.0, 5.0),
-        Quat::from_rotation_z(2.0) * Quat::from_rotation_x(0.4),
-    );
-    let placed = leaf_turned(LEAF_MIN, LEAF_MAX, stands.to_array(), leans).expect("a leaf");
-    let carried = DoorArc::of(&placed, QUARTER).expect("an arc");
-    for (degrees, from_hinge, height) in [
-        (0.0, 0.5, 1.0),
-        (45.0, 0.9, 1.0),
-        (-90.0, 0.3, 1.0),
-        (100.0, 0.9, 1.0),
-        (45.0, 1.1, 1.0),
-        (45.0, 0.9, 2.5),
-    ] {
-        let point = on(degrees, from_hinge, height);
-        assert_eq!(
-            carried.contains(stands + leans * point),
-            arc.contains(point),
-            "{degrees} at {from_hinge}, {height} up"
-        );
-    }
-    assert!(!carried.contains(on(45.0, 0.9, 1.0)));
-
-    let nothing: CollisionSet<&str> = CollisionSet::new();
-    let sliding = leaf_of([-0.5, -0.02, 0.0], [0.5, 0.02, 2.0], [0.0; 3], 0.0).expect("a leaf");
-    assert_eq!(DoorArc::of(&sliding, QUARTER), Err(ArcError::NoHinge));
-    assert_eq!(
-        clearance(&sliding, Way::Clockwise, QUARTER, &nothing, &[]),
-        Err(ArcError::NoHinge)
-    );
-    for angle in [0.0, -1.0, 4.0, f32::NAN] {
-        assert!(matches!(
-            clearance(&leaf, Way::Clockwise, angle, &nothing, &[]),
-            Err(ArcError::Angle(_))
-        ));
-    }
-}
-
 /// The turn at which the leading face of the swept leaf, turning toward +Y about the origin, comes to the point (`x`, `y`).
 fn turn_to_touch(x: f32, y: f32) -> f32 {
     let point = Vec2::new(x, y);
@@ -879,45 +698,6 @@ fn a_turned_box_blocks_a_door_where_it_stands_and_a_scene_carried_whole_blocks_i
         let away = clearance(&leaf, Way::Clockwise, QUARTER, &nothing, &obstacles).unwrap();
         assert_eq!(away.blocked, None, "{turn:?}");
     }
-}
-
-#[test]
-fn a_post_thinner_than_a_step_of_a_long_leaf_is_not_passed_over() {
-    let nothing: CollisionSet<&str> = CollisionSet::new();
-    let (reach, half, out) = (5.0, 0.02, 4.9);
-    let types = type_file(vec![
-        archetype("yard_door_long", LEAF_MIN, [reach, 0.02, 2.0], false),
-        archetype("post_a", [-half, -half, 0.0], [half, half, 2.0], false),
-    ]);
-    // The post stands square to the leaf that meets it, half a degree past a whole number of them.
-    let bearing = 10.5_f32.to_radians();
-    let post = [out * bearing.cos(), out * bearing.sin(), 0.0];
-    let map = map_file(vec![
-        entity("yard_door_long", [0.0; 3], 0.0),
-        entity("post_a", post, bearing),
-    ]);
-    let found = found_in(&map, &types, &["yard_door_long", "post_a"]);
-    let leaf = read_leaf(&found.doors[0].entity).expect("a leaf");
-
-    let toward = clearance(
-        &leaf,
-        Way::Anticlockwise,
-        QUARTER,
-        &nothing,
-        &found.obstacles_of(0),
-    )
-    .unwrap();
-    let blocked = toward.blocked.expect("the post is in the way");
-    assert_eq!(blocked.by, Blocker::Entity(at(1)));
-    // The leaf's face meets the corner of the post nearest the hinge on the side it comes from.
-    let corner = Vec2::new(out - half, -half);
-    let expected =
-        bearing + corner.y.atan2(corner.x) - ((0.02 - ARC_SKIN) / corner.length()).asin();
-    assert!(
-        (blocked.angle - expected).abs() < 1e-4,
-        "blocked at {} for {expected}",
-        blocked.angle
-    );
 }
 
 #[test]

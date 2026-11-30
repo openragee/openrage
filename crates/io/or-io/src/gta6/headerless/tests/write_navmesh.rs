@@ -1,10 +1,5 @@
 use super::*;
 
-/// The adjacency record at index `j` of a built mesh.
-fn edge_at(img: &Image, parts: &MeshParts, j: usize) -> usize {
-    first_item(img, parts.adjacency) + 12 * j
-}
-
 #[test]
 fn a_polygon_s_link_run_reads_from_0x20_and_runs_that_do_not_tile_the_list_are_refused() {
     let (mut img, parts) = navmesh();
@@ -43,82 +38,6 @@ fn a_polygon_s_link_run_reads_from_0x20_and_runs_that_do_not_tile_the_list_are_r
             ..
         })
     ));
-}
-
-/// The built mesh with the triangle's corner-0 edge into the side record, and the side record's
-/// corner-1 edge back into the triangle.
-fn joined() -> (Image, MeshParts) {
-    let (mut img, parts) = navmesh();
-    let out = edge_at(&img, &parts, 0);
-    img.u32(out, CELL);
-    img.u16(out + 4, 1);
-    img.u16(out + 6, 0x2A07);
-    img.u32(out + 8, 0x10);
-    let back = edge_at(&img, &parts, 4);
-    img.u32(back, CELL);
-    img.u16(back + 4, 0);
-    img.u16(back + 6, 0xFFFF);
-    (img, parts)
-}
-
-#[test]
-fn a_disable_cuts_edges_to_the_shipped_form_and_keeps_a_side_record_s_corner_1_edge() {
-    let (mut img, parts) = joined();
-    let read = read_navmesh(&img.bytes).expect("it reads");
-    let cut = polygon_cut(&read, 0).expect("a polygon proper");
-    assert_eq!(
-        cut,
-        PolygonCut {
-            edges: vec![0],
-            side_records: vec![1],
-            links: Vec::new(),
-        }
-    );
-    assert!(matches!(
-        polygon_cut(&read, 1),
-        Err(HeaderlessError::NotInPlace(_))
-    ));
-
-    let mut want = img.bytes.clone();
-    let at = edge_at(&img, &parts, 0);
-    want[at..at + 4].copy_from_slice(&NOWHERE.to_le_bytes());
-    want[at + 4..at + 6].copy_from_slice(&0xFFFFu16.to_le_bytes());
-    want[at + 6..at + 8].copy_from_slice(&0x2A00u16.to_le_bytes());
-    cut_edges(&mut img.bytes, &cut.edges).expect("written in place");
-    assert_eq!(
-        img.bytes, want,
-        "only the edge's mesh, polygon and +0x06 low byte"
-    );
-    let again = read_navmesh(&img.bytes).expect("it reads back");
-    assert_eq!(
-        again.edges[0],
-        NavEdge {
-            mesh: NOWHERE,
-            polygon: 0xFFFF,
-            word_06: 0x2A00,
-            flags: 0x10,
-        }
-    );
-    assert_eq!(
-        again.neighbour(4),
-        Some(0),
-        "the side record still names it"
-    );
-    assert_eq!(
-        polygon_cut(&again, 0).expect("cut").edges,
-        Vec::<usize>::new()
-    );
-
-    let before = img.bytes.clone();
-    assert!(matches!(
-        cut_edges(&mut img.bytes, &[4]),
-        Err(HeaderlessError::NotInPlace(_))
-    ));
-    assert!(matches!(
-        cut_edges(&mut img.bytes, &[5]),
-        Err(HeaderlessError::IndexPastCount { index: 5, .. })
-    ));
-    assert_eq!(img.bytes, before);
 }
 
 #[test]

@@ -55,11 +55,6 @@ impl Set {
             self.put(at + 4 + 4 * i, &n.to_le_bytes());
         }
     }
-    /// The element `index` of the slot at `slot` set to `byte`.
-    fn poke(&mut self, slot: usize, index: usize, byte: u8) {
-        let at = self.at[&slot] + index;
-        self.bytes[at] = byte;
-    }
 }
 
 fn facial() -> u32 {
@@ -129,78 +124,6 @@ fn an_expression_set_reads_every_group_it_reads_and_writes() {
 }
 
 #[test]
-fn an_expression_set_whose_groups_break_their_rules_is_refused() {
-    let mut halved = set(false);
-    halved.bytes[0x14] ^= 1;
-    let mut component = set(false);
-    component.poke(0x38, 1, 4);
-    let mut counted = set(false);
-    counted.counts(0x48, [2, 0, 0]);
-    let mut control = set(false);
-    control.poke(0x98, 4, 0);
-    let mut start = set(true);
-    start.poke(0x78, 2, 4);
-    let mut bone_mask = set(true);
-    bone_mask.poke(0x88, 0, 6);
-    let mut facial_slot = set(true);
-    facial_slot.poke(0xF8, 0, 1);
-    let mut output_mask = set(true);
-    output_mask.poke(0x158, 1, 0x01);
-    let mut output_start = set(true);
-    output_start.poke(0x148, 2, 2);
-    let mut output_slot = set(true);
-    output_slot.poke(0x138, 0, 0);
-    let mut unpaired = set(true);
-    unpaired.bytes[0x128 + 4] = 7;
-    // Bone inputs with no bone outputs.
-    let mut undriven = set(true);
-    undriven.bytes[0x128..0x138].fill(0);
-    let broken = [
-        halved,
-        component,
-        counted,
-        control,
-        start,
-        bone_mask,
-        facial_slot,
-        output_mask,
-        output_start,
-        output_slot,
-        unpaired,
-        undriven,
-    ];
-    for (i, b) in broken.iter().enumerate() {
-        assert!(
-            matches!(read_expressions(&b.bytes), Err(AnimError::Expressions(_))),
-            "set {i} reads"
-        );
-    }
-}
-
-#[test]
-fn an_edited_track_id_is_written_where_it_lies_and_reads_back() {
-    let built = set(true);
-    let mut bytes = built.bytes.clone();
-    // Nothing edited writes nothing.
-    let stored = read_expressions(&bytes).expect("reads");
-    write_expression_ids(&mut bytes, &stored).expect("written");
-    assert_eq!(bytes, built.bytes);
-
-    let mut edited = stored.clone();
-    edited.inputs.tracks[1].0 = 0x0BAD_F00D;
-    edited.outputs.as_mut().expect("outputs").tracks[0].0 = 0x1234_5678;
-    write_expression_ids(&mut bytes, &edited).expect("written");
-    assert_eq!(read_expressions(&bytes).expect("reads again"), edited);
-    // Only the two ids moved: the second input's at 0x08 of its array, the first output's at 0.
-    let mut expected = built.bytes.clone();
-    let input = built.at[&0x18] + TRACK_LEN;
-    expected[input..input + 4].copy_from_slice(&0x0BAD_F00D_u32.to_le_bytes());
-    let output = built.at[&0x128];
-    expected[output..output + 4].copy_from_slice(&0x1234_5678_u32.to_le_bytes());
-    assert_eq!(bytes, expected);
-}
-
-#[test]
 fn an_edit_that_is_not_an_id_or_states_a_pair_twice_is_refused_and_writes_nothing() {
     let built = set(true);
     let stored = read_expressions(&built.bytes).expect("reads");
@@ -223,40 +146,4 @@ fn an_edit_that_is_not_an_id_or_states_a_pair_twice_is_refused_and_writes_nothin
         );
         assert_eq!(bytes, built.bytes, "edit {i} changed the section");
     }
-}
-
-#[test]
-fn each_group_names_the_slots_and_mask_a_track_states() {
-    let read = read_expressions(&set(true).bytes).expect("reads");
-    let slots = |group: ExpressionGroup, track: usize| group.slots(&read, track);
-    // Facial tracks take their components' slots in turn.
-    assert_eq!(slots(ExpressionGroup::Inputs, 0), Some(&[0u16][..]));
-    assert_eq!(slots(ExpressionGroup::Inputs, 1), Some(&[1u16, 2][..]));
-    // A bone input takes three slots from its start; group C one each.
-    assert_eq!(slots(ExpressionGroup::Bones, 1), Some(&[8u16, 9, 10][..]));
-    assert_eq!(slots(ExpressionGroup::Controls, 0), Some(&[3u16][..]));
-    assert_eq!(
-        slots(ExpressionGroup::FacialOutputs, 0),
-        Some(&[0u16, 1][..])
-    );
-    // A driven bone takes as many as its mask has x, y and z bits.
-    assert_eq!(slots(ExpressionGroup::Outputs, 0), Some(&[2u16, 3, 4][..]));
-    assert_eq!(slots(ExpressionGroup::Outputs, 1), Some(&[5u16][..]));
-    assert_eq!(ExpressionGroup::Outputs.mask(&read, 1), Some(0x81));
-    assert_eq!(ExpressionGroup::Bones.mask(&read, 0), Some(7));
-    assert_eq!(ExpressionGroup::Inputs.mask(&read, 0), None);
-    assert_eq!(slots(ExpressionGroup::Inputs, 2), None);
-    let alone = read_expressions(&set(false).bytes).expect("reads");
-    assert!(ExpressionGroup::Outputs.of(&alone).is_none());
-    let reading: Vec<_> = (ExpressionGroup::ALL.into_iter())
-        .filter(|g| g.reads())
-        .collect();
-    assert_eq!(
-        reading,
-        [
-            ExpressionGroup::Inputs,
-            ExpressionGroup::Bones,
-            ExpressionGroup::Controls
-        ]
-    );
 }

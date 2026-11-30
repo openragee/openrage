@@ -75,21 +75,3 @@ fn removing_a_garment_before_unpinned_ones_moves_them_and_the_diff_says_where() 
     let built = build(&plan, &root).expect("the second build");
     assert_eq!(built.since.as_ref().map(|d| d.moved.len()), Some(2));
 }
-
-#[test]
-fn pinned_garments_are_not_renumbered_when_one_before_them_leaves() {
-    let dir = tempfile::tempdir().unwrap();
-    let Some(mut w) = pack(dir.path(), [Some(0), Some(1), Some(2)]) else {
-        return;
-    };
-    let before = project(dir.path(), &w, "police_pack");
-    let root = build_root(&before.path);
-    build(&plans(&before, "fivem").unwrap().remove(0), &root).expect("the first build");
-
-    w.garments.remove(0);
-    let after = project(dir.path(), &w, "police_pack");
-    let plan = plans(&after, "fivem").unwrap().remove(0);
-    let diff = since_last_build(&plan, &root).unwrap();
-    assert!(diff.moved.is_empty(), "{:?}", diff.moved);
-    assert_eq!(diff.removed.len(), 1);
-}

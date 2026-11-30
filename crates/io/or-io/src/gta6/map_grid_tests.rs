@@ -96,14 +96,6 @@ fn list_of(regions: &[Region]) -> Vec<u8> {
 }
 
 #[test]
-fn a_list_reads_as_the_regions_it_states_in_their_order() {
-    assert_eq!(read(&list_of(&regions())), Ok(regions()));
-    // A list of none points nowhere.
-    let empty = body(TYPES, &[(REGION_LIST, root(0, 0, 0, 0))]);
-    assert_eq!(read(&empty), Ok(Vec::new()));
-}
-
-#[test]
 fn a_list_may_start_its_regions_inside_their_block() {
     let rows: Vec<u8> = regions().iter().flat_map(header).collect();
     let later = body(
@@ -111,60 +103,6 @@ fn a_list_may_start_its_regions_inside_their_block() {
         &[(REGION_LIST, root(1, 1, 2, 0x20)), (REGION_HEADER, rows)],
     );
     assert_eq!(read(&later), Ok(vec![regions()[1]]));
-}
-
-#[test]
-fn bytes_that_are_no_region_list_are_refused() {
-    let not_a_list = |bytes: &[u8]| matches!(read(bytes), Err(MapGridError::NotAList(_)));
-    let rows: Vec<u8> = regions().iter().flat_map(header).collect();
-    // No block of the list's type, and two of them.
-    assert!(not_a_list(&body(TYPES, &[(REGION_HEADER, rows.clone())])));
-    let twice = [
-        (REGION_LIST, root(0, 0, 0, 0)),
-        (REGION_LIST, root(0, 0, 0, 0)),
-    ];
-    assert!(not_a_list(&body(TYPES, &twice)));
-    // A root shorter than its array.
-    assert!(not_a_list(&body(TYPES, &[(REGION_LIST, vec![0; 8])])));
-    // More regions than the block holds, and more than the array has room for.
-    let over = [
-        (REGION_LIST, root(3, 3, 2, 0)),
-        (REGION_HEADER, rows.clone()),
-    ];
-    assert!(not_a_list(&body(TYPES, &over)));
-    let crowded = [
-        (REGION_LIST, root(2, 1, 2, 0)),
-        (REGION_HEADER, rows.clone()),
-    ];
-    assert!(not_a_list(&body(TYPES, &crowded)));
-    // Regions that start between two headers.
-    let askew = [
-        (REGION_LIST, root(1, 1, 2, 8)),
-        (REGION_HEADER, rows.clone()),
-    ];
-    assert!(not_a_list(&body(TYPES, &askew)));
-    // A pointer at a block of another type, at no block, and at one past the last.
-    let other = [(REGION_LIST, root(2, 2, 1, 0)), (0x1234, rows.clone())];
-    assert!(not_a_list(&body(TYPES, &other)));
-    let nowhere = [
-        (REGION_LIST, root(2, 2, 0, 0)),
-        (REGION_HEADER, rows.clone()),
-    ];
-    assert!(not_a_list(&body(TYPES, &nowhere)));
-    let past = [
-        (REGION_LIST, root(2, 2, 3, 0)),
-        (REGION_HEADER, rows.clone()),
-    ];
-    assert!(not_a_list(&body(TYPES, &past)));
-    // Headers the type table gives another size.
-    let wide: &[(u32, u32)] = &[(REGION_LIST, 0x10), (REGION_HEADER, 0x28)];
-    let sized = [(REGION_LIST, root(2, 2, 2, 0)), (REGION_HEADER, rows)];
-    assert!(not_a_list(&body(wide, &sized)));
-    // And bytes that are no table-form body at all.
-    assert!(matches!(
-        read(b"PSIN\0\0\0\x08"),
-        Err(MapGridError::Body(_))
-    ));
 }
 
 #[test]

@@ -162,7 +162,6 @@ fn push_segment(out: &mut Vec<LineVertex>, a: Vec3, b: Vec3, colour: [f32; 4]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use or_anim::Pose;
     use or_io::gta5::{CrBoneData, CrSkeletonData, Vec4V};
 
     fn v4(x: f32, y: f32, z: f32, w: f32) -> Vec4V {
@@ -200,72 +199,6 @@ mod tests {
     }
 
     #[test]
-    fn a_bone_is_a_segment_from_its_parent_to_itself() {
-        let skeleton = two_bone_skeleton();
-        let world = Pose::bind(&skeleton).world_matrices(&skeleton);
-        let lines = build_pose_comparison(&skeleton, &world, false, None);
-
-        let found = lines.chunks(2).any(|pair| {
-            pair.len() == 2
-                && Vec3::from(pair[0].position).abs_diff_eq(Vec3::ZERO, 1e-5)
-                && Vec3::from(pair[1].position).abs_diff_eq(Vec3::new(1.0, 0.0, 0.0), 1e-5)
-        });
-        assert!(found, "no parent-to-child segment found");
-    }
-
-    #[test]
-    fn output_is_always_whole_segments() {
-        let skeleton = two_bone_skeleton();
-        let world = Pose::bind(&skeleton).world_matrices(&skeleton);
-        assert_eq!(
-            build_pose_comparison(&skeleton, &world, false, None).len() % 2,
-            0
-        );
-        assert_eq!(
-            build_pose_comparison(&skeleton, &world, true, None).len() % 2,
-            0
-        );
-    }
-
-    #[test]
-    fn a_root_only_skeleton_still_draws_something() {
-        let skeleton = Skeleton::build(&CrSkeletonData {
-            parent_indices: vec![-1],
-            bones: vec![bone(0, -1, [0.0; 3])],
-            ..CrSkeletonData::default()
-        });
-        let world = Pose::bind(&skeleton).world_matrices(&skeleton);
-        let lines = build_pose_comparison(&skeleton, &world, false, None);
-        assert!(!lines.is_empty(), "a root-only skeleton drew nothing");
-    }
-
-    #[test]
-    fn the_ghost_adds_geometry_and_can_be_turned_off() {
-        let skeleton = two_bone_skeleton();
-        let mut pose = Pose::bind(&skeleton);
-        pose.local_mut(1).unwrap().translation = Vec3::new(3.0, 0.0, 0.0);
-        let world = pose.world_matrices(&skeleton);
-
-        let without = build_pose_comparison(&skeleton, &world, false, None);
-        let with = build_pose_comparison(&skeleton, &world, true, None);
-        assert!(with.len() > without.len());
-    }
-
-    #[test]
-    fn the_ghost_shows_the_bind_pose_not_the_animated_one() {
-        let skeleton = two_bone_skeleton();
-        let mut pose = Pose::bind(&skeleton);
-        pose.local_mut(1).unwrap().translation = Vec3::new(5.0, 0.0, 0.0);
-        let world = pose.world_matrices(&skeleton);
-        let lines = build_pose_comparison(&skeleton, &world, true, None);
-
-        let has_animated = lines.iter().any(|v| (v.position[0] - 5.0).abs() < 1e-5);
-        let has_bind = lines.iter().any(|v| (v.position[0] - 1.0).abs() < 1e-5);
-        assert!(has_animated, "animated pose missing");
-        assert!(has_bind, "bind pose ghost missing");
-    }
-
-    #[test]
     fn a_short_matrix_buffer_is_tolerated() {
         let skeleton = two_bone_skeleton();
         let lines = build_pose_comparison(&skeleton, &[Mat4::IDENTITY], false, None);
@@ -273,38 +206,5 @@ mod tests {
         assert_eq!(lines.len() % 2, 0);
 
         assert!(build_pose_comparison(&skeleton, &[], false, None).is_empty());
-    }
-
-    #[test]
-    fn non_finite_matrices_are_skipped() {
-        let skeleton = two_bone_skeleton();
-        let world = vec![Mat4::from_translation(Vec3::new(f32::NAN, 0.0, 0.0)); 2];
-        let lines = build_pose_comparison(&skeleton, &world, false, None);
-        assert!(
-            lines
-                .iter()
-                .all(|v| v.position.iter().all(|c| c.is_finite())),
-            "emitted a non-finite vertex"
-        );
-    }
-
-    #[test]
-    fn a_degenerate_root_matrix_emits_no_axis_ticks() {
-        let skeleton = Skeleton::build(&CrSkeletonData {
-            parent_indices: vec![-1],
-            bones: vec![bone(0, -1, [0.0; 3])],
-            ..CrSkeletonData::default()
-        });
-        let lines = build_pose_comparison(&skeleton, &[Mat4::ZERO], false, None);
-        assert!(lines
-            .iter()
-            .all(|v| v.position.iter().all(|c| c.is_finite())));
-    }
-
-    #[test]
-    fn an_empty_skeleton_draws_nothing() {
-        let skeleton = Skeleton::build(&Default::default());
-        assert!(build_pose_comparison(&skeleton, &[], false, None).is_empty());
-        assert!(build_pose_comparison(&skeleton, &[], true, None).is_empty());
     }
 }

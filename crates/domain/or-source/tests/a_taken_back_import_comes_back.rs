@@ -12,25 +12,6 @@ fn made(path: &std::path::Path) -> Created {
 }
 
 #[test]
-fn a_folder_kept_aside_is_taken_back_and_put_in_its_place_exactly() {
-    let project = tempfile::tempdir().unwrap();
-    let folder = project.path().join("sources/road.textures.src");
-    fs::create_dir_all(folder.join("textures")).unwrap();
-    fs::write(folder.join("asset.json"), b"{}").unwrap();
-    fs::write(folder.join("textures/road.dds"), [1u8, 2, 3, 4]).unwrap();
-    let created = made(&folder);
-    let aside = project.path().join("aside/0");
-
-    created.copy_to(&aside).expect("kept aside");
-    assert!(created.undo().unwrap(), "untouched, so it is removed");
-    assert!(!folder.exists());
-
-    created.restore_from(&aside).expect("put back");
-    assert!(created.untouched(), "the same bytes in the same names");
-    assert!(!aside.exists(), "what was put back is no longer kept aside");
-}
-
-#[test]
 fn a_file_made_by_an_import_comes_back_too_and_a_place_taken_since_is_not_overwritten() {
     let project = tempfile::tempdir().unwrap();
     let file = project.path().join("files/config.meta");

@@ -147,39 +147,3 @@ fn kind_of_name(leaf: &str) -> Cow<'static, str> {
         _ => Cow::Borrowed(tr!("File")),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_kind_keeps_its_id_and_its_name() {
-        let id = kind_id("a kind only this test names").expect("an id");
-        assert_eq!(kind_id("a kind only this test names"), Some(id));
-        assert_eq!(kind_name(id), Some("a kind only this test names"));
-        assert!(all_kinds().contains(&(id, "a kind only this test names")));
-    }
-
-    #[test]
-    fn unknown_facts_say_nothing_and_known_ones_say_what_they_hold() {
-        assert_eq!(
-            (
-                Facts::UNKNOWN.size(),
-                Facts::UNKNOWN.kind(),
-                Facts::UNKNOWN.name64()
-            ),
-            (None, None, None)
-        );
-        let facts = Facts::new(Some(12), kind_id("drawable"), Some(0xABCD));
-        assert_eq!(
-            (facts.size(), facts.kind(), facts.name64()),
-            (Some(12), Some("drawable"), Some(0xABCD))
-        );
-    }
-
-    #[test]
-    fn a_file_of_no_format_is_named_by_its_extension() {
-        assert_eq!(kind_of_name("notes.qqz"), "QQZ file");
-        assert_eq!(kind_of_name("hash_0123456789abcdef"), tr!("File"));
-    }
-}

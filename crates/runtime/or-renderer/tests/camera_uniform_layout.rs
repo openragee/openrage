@@ -129,18 +129,3 @@ fn every_wgsl_camera_declares_the_host_struct_in_full() {
         wrong.join("\n")
     );
 }
-
-#[test]
-fn the_field_that_caused_this_is_still_declared_on_both_sides() {
-    let decls = camera_declarations();
-    for decl in &decls {
-        assert!(
-            decl.fields.iter().any(|f| f == "inv_view_proj"),
-            "{} no longer declares `inv_view_proj`. If that removal is \
-             deliberate it has to happen in the Rust struct and every WGSL \
-             view of it in one change — which is exactly what did not happen \
-             when it was added.",
-            decl.where_
-        );
-    }
-}

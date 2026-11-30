@@ -101,10 +101,11 @@ impl SaveCipher {
         let offset = |rva: u32| -> Result<usize, CryptoError> {
             for i in 0..count {
                 let s = table + i * 40;
-                let va = u32::from_le_bytes(exe[s + 12..s + 16].try_into().unwrap());
-                let raw = u32::from_le_bytes(exe[s + 16..s + 20].try_into().unwrap());
-                let size = u32::from_le_bytes(exe[s + 20..s + 24].try_into().unwrap());
-                if va <= rva && rva < va + size.max(raw) {
+                // A section header: virtual size, virtual address, raw size, raw pointer from +8.
+                let word =
+                    |at: usize| u32::from_le_bytes(exe[s + at..s + at + 4].try_into().unwrap());
+                let (size, va, raw_size, raw) = (word(8), word(12), word(16), word(20));
+                if va <= rva && rva < va + size.max(raw_size) {
                     return Ok(rva as usize - va as usize + raw as usize);
                 }
             }

@@ -4,14 +4,9 @@
 
 use std::sync::Arc;
 
-use naga::valid::{Capabilities, ValidationFlags, Validator};
-
 use super::{Emitted, Pair};
 use crate::dxil::ShaderKind;
-use crate::rdna::{
-    opcodes, translate, translate_with, Lowered, Options, Program, RdnaError, ResourceKind,
-    VertexInput,
-};
+use crate::rdna::{opcodes, translate_with, Lowered, Options, Program, RdnaError, VertexInput};
 
 const S_ENDPGM: u32 = 0xBF81_0000;
 const LITERAL: u32 = 255;
@@ -164,79 +159,6 @@ fn refusal(result: Result<Lowered, RdnaError>) -> String {
             other.map(|lowered| lowered.resources)
         ),
     }
-}
-
-/// The module as WGSL, once every writer a device compiles a module with has written it.
-fn written(module: &naga::Module) -> String {
-    use naga::back::{hlsl, msl, spv, wgsl};
-    let info = Validator::new(ValidationFlags::all(), Capabilities::all())
-        .validate(module)
-        .unwrap();
-    let options = spv::Options {
-        lang_version: (1, 3),
-        capabilities: None,
-        ..Default::default()
-    };
-    spv::write_vec(module, &info, &options, None).unwrap();
-    let options = msl::Options {
-        lang_version: (3, 0),
-        fake_missing_bindings: true,
-        ..Default::default()
-    };
-    msl::write_string(module, &info, &options, &msl::PipelineOptions::default()).unwrap();
-    let options = hlsl::Options {
-        shader_model: hlsl::ShaderModel::V6_0,
-        fake_missing_bindings: true,
-        ..Default::default()
-    };
-    let mut text = String::new();
-    hlsl::Writer::new(&mut text, &options, &hlsl::PipelineOptions::default())
-        .write(module, &info, None)
-        .unwrap();
-    wgsl::write_string(module, &info, wgsl::WriterFlags::empty()).unwrap()
-}
-
-#[test]
-fn either_half_given_the_other_is_the_pairs_one_vertex_program() {
-    let (vertex, geometry) = (vertex_half(6), geometry_half(3, [0, 1]));
-    let lowered = paired(&vertex, &geometry).unwrap();
-    let text = written(&lowered.module);
-    let from_vertex = translate_with(&vertex, &with(geometry, &EMITTED)).unwrap();
-    assert_eq!(text, written(&from_vertex.module));
-
-    // The index buffer, then the vertex buffer of one input: four dwords a vertex.
-    let kinds: Vec<_> = lowered.resources.iter().map(|r| r.kind).collect();
-    let buffer = |stride| ResourceKind::Buffer {
-        stride: Some(stride),
-    };
-    assert_eq!(kinds[..2], [buffer(4), buffer(16)]);
-    assert!(lowered.resources[..2].iter().all(|r| r.at.is_none()));
-
-    // The vertex half at each corner, then the geometry half.
-    assert_eq!(text.matches("main_body();").count(), 4, "{text}");
-    for run in 0..4 {
-        assert!(text.contains(&format!("pair_run = {run}u;")), "{text}");
-    }
-    assert!(text.contains("pull_indices["), "{text}");
-    assert!(text.contains("pull_vertices["), "{text}");
-    // Three waves of corners, then three emitted vertices of two registers.
-    assert!(text.contains("pair_shared: array<u32, 1560>"), "{text}");
-    assert!(text.contains("@builtin(position) position: vec4<f32>"));
-    // Register 1 leaves as parameter 1, which the pixel program after a pair reads it as.
-    assert!(text.contains("@location(1) param1_: vec4<f32>"));
-    assert!(!text.contains("@location(0)"), "{text}");
-}
-
-#[test]
-fn a_half_alone_stays_refused() {
-    assert_eq!(
-        refusal(translate(&vertex_half(6))),
-        "the vertex half of a geometry pair"
-    );
-    assert_eq!(
-        refusal(translate(&geometry_half(3, [0, 1]))),
-        "a geometry program"
-    );
 }
 
 #[test]

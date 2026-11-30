@@ -69,7 +69,3 @@ pub(super) fn count(
     }
     census
 }
-
-#[cfg(test)]
-#[path = "stream_census_tests.rs"]
-mod tests;

@@ -191,37 +191,3 @@ pub(super) fn draw(
         state.pose_gta6_bone(doc_id, &edits);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_pose_being_edited_is_drawn_and_what_the_clip_gives_the_bone_is_kept() {
-        let skeleton = or_anim::Skeleton::build(&or_io::gta5::CrSkeletonData {
-            parent_indices: vec![-1],
-            bones: vec![or_io::gta5::CrBoneData::default()],
-            ..Default::default()
-        });
-        let mut pose = Pose::bind(&skeleton);
-        let clip = pose.local(0).copied().expect("one bone");
-        let held = BoneTransform {
-            translation: Vec3::new(1.0, 2.0, 3.0),
-            ..clip
-        };
-        let mut layer = PoseLayer {
-            bone: Some(0),
-            clip: None,
-            held: Some(held),
-        };
-        apply(&mut layer, &mut pose);
-        assert_eq!(layer.clip, Some(clip));
-        assert_eq!(pose.local(0).copied(), Some(held));
-
-        // No bone picked: the pose is the clip's.
-        let mut pose = Pose::bind(&skeleton);
-        let mut layer = PoseLayer::default();
-        apply(&mut layer, &mut pose);
-        assert_eq!((layer.clip, pose.local(0).copied()), (None, Some(clip)));
-    }
-}

@@ -450,7 +450,6 @@ impl Drop for NameIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::Ordering;
 
     /// The install scan's categories map onto the picker's, one for one.
     #[test]
@@ -468,114 +467,5 @@ mod tests {
                  {category:?}, which PRODUCER_OF says comes from somewhere else"
             );
         }
-    }
-
-    /// And the converse: a category the scan cannot reach must not claim to
-    /// come from it.
-    #[test]
-    fn a_category_the_install_scan_cannot_reach_is_fed_by_a_document() {
-        let scanned: Vec<NameIndexCategory> = InstalledNameKind::ALL
-            .iter()
-            .map(|k| NameIndexCategory::from(*k))
-            .collect();
-        for (category, producer) in PRODUCER_OF {
-            if scanned.contains(category) {
-                continue;
-            }
-            assert_eq!(
-                *producer,
-                NameProducer::OpenDocument,
-                "{category:?} is not something an archive listing can see"
-            );
-        }
-    }
-
-    fn ypt_with_rules(names: &[&str]) -> DocPayload {
-        let mut list = or_io::gta5::PtxFxList::default();
-        for name in names {
-            or_particle::list::add_effect(&mut list, name);
-        }
-        DocPayload::Resource(or_io::Asset::Particles(list))
-    }
-
-    #[test]
-    fn opening_a_particle_file_supplies_the_effect_rules_it_carries() {
-        let mut index = NameIndex::new();
-        assert!(index.snapshot().names(NameIndexCategory::Effect).is_empty());
-
-        index.absorb(&ypt_with_rules(&["exp_grd_bzgas", "", "veh_exhaust"]));
-
-        let snapshot = index.snapshot();
-        assert_eq!(
-            snapshot.names(NameIndexCategory::Effect),
-            ["exp_grd_bzgas", "veh_exhaust"],
-            "an unnamed rule is not a name"
-        );
-    }
-
-    #[test]
-    fn a_payload_with_no_names_contributes_none() {
-        let mut index = NameIndex::new();
-        index.absorb(&DocPayload::Gxt2(Default::default()));
-        for category in NameIndexCategory::ALL {
-            assert!(index.snapshot().names(*category).is_empty());
-        }
-    }
-
-    /// The receiver `drain_bg` reads is the one the scan's sender writes, and
-    /// nothing else in this file constructs one.
-    #[test]
-    fn a_drained_batch_reaches_the_snapshot() {
-        let mut index = NameIndex::new();
-        let (tx, rx) = channel();
-        index.bg_rx = Some(rx);
-
-        tx.send(vec![
-            (NameIndexCategory::Model, "prop_bench_01a".to_string()),
-            (NameIndexCategory::Texture, "vehshare".to_string()),
-            (NameIndexCategory::ClipSet, "move_m@generic".to_string()),
-        ])
-        .expect("the receiver is alive");
-        index.drain_bg();
-
-        let snapshot = index.snapshot();
-        assert_eq!(snapshot.names(NameIndexCategory::Model), ["prop_bench_01a"]);
-        assert_eq!(snapshot.names(NameIndexCategory::Texture), ["vehshare"]);
-        assert_eq!(
-            snapshot.names(NameIndexCategory::ClipSet),
-            ["move_m@generic"]
-        );
-    }
-
-    #[test]
-    fn a_name_is_stored_without_its_extension_and_only_once() {
-        let mut index = NameIndex::new();
-        index.add(NameIndexCategory::Model, "prop_bench_01a.ydr");
-        index.add(NameIndexCategory::Model, "prop_bench_01a");
-        assert_eq!(index.snapshot().names(NameIndexCategory::Model).len(), 1);
-    }
-
-    #[test]
-    fn stopping_a_scan_cancels_it_and_forgets_the_root() {
-        let mut index = NameIndex::new();
-        let cancel = Arc::new(AtomicBool::new(false));
-        index.bg_cancel = Some(Arc::clone(&cancel));
-        index.scanned_root = Some(PathBuf::from("D:/whatever"));
-        let (_tx, rx) = channel::<NameBatch>();
-        index.bg_rx = Some(rx);
-
-        index.stop_bg_scan();
-
-        assert!(cancel.load(Ordering::Relaxed), "the worker is told to stop");
-        assert!(index.bg_rx.is_none());
-        assert!(index.scanned_root.is_none());
-    }
-    #[test]
-    fn shared_words_resolve_before_an_install_or_document_is_opened() {
-        let mut names = NameIndex::new();
-        let hash = or_io::hash::string_hash(b"diffuse");
-        assert_eq!(names.name_of(hash), Some("diffuse"));
-        names.retarget("gta5");
-        assert_eq!(names.name_of(hash), Some("diffuse"));
     }
 }

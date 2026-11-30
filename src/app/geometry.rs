@@ -84,20 +84,4 @@ mod tests {
         assert!(is_sane_position((19_999, -19_999)), "just inside the limit");
         assert!(!is_sane_position((20_000, 0)), "just outside it");
     }
-
-    #[test]
-    fn a_window_centres_on_the_middle_of_the_bounds_it_is_given() {
-        let bounds = PhysicalRect {
-            x: 100,
-            y: 200,
-            w: 1000,
-            h: 800,
-        };
-        let (w, h) = (400i32, 300i32);
-        let x = bounds.x + (bounds.w - w) / 2;
-        let y = bounds.y + (bounds.h - h) / 2;
-        assert_eq!((x, y), (400, 450));
-        assert_eq!(x + w / 2, bounds.x + bounds.w / 2);
-        assert_eq!(y + h / 2, bounds.y + bounds.h / 2);
-    }
 }

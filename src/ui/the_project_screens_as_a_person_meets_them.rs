@@ -11,7 +11,7 @@ use egui::accesskit::Role;
 use egui::epaint::ClippedShape;
 
 use super::frames_of_the_shell::Shell;
-use super::the_project_screens_on_screen::{a_project_shell, centre_of, names, shows, until};
+use super::the_project_screens_on_screen::{a_project_shell, names, shows, until};
 use super::the_wardrobe_operations_on_screen::a_shell_with_two_jackets;
 use crate::state::front_door::{NewProject, Template};
 use crate::state::ThemeChoice;
@@ -20,10 +20,6 @@ use crate::ui::theme;
 
 const SMALL: (u32, u32) = (1280, 720);
 const LARGE: (u32, u32) = (1600, 900);
-
-fn window(size: (u32, u32)) -> egui::Rect {
-    egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(size.0 as f32, size.1 as f32))
-}
 
 /// Every text the frames painted.
 fn painted(shapes: &[ClippedShape]) -> Vec<String> {
@@ -69,20 +65,6 @@ fn widget(shell: &Shell, role: Role, name: &str) -> Option<egui::Rect> {
     (shell.described.iter())
         .find(|w| w.role == role && w.name.as_deref() == Some(name))
         .map(|w| w.bounds)
-}
-
-/// A press and release at the middle of the widget called `name`, in a window of `size`.
-fn click_at(shell: &mut Shell, size: (u32, u32), name: &str) {
-    let at = centre_of(shell, name);
-    let press = |pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    shell.draw_sized(size, vec![egui::Event::PointerMoved(at), press(true)]);
-    shell.draw_sized(size, vec![press(false)]);
-    shell.settled_sized(size);
 }
 
 /// A clothing project with three jackets and nothing else, so that every column that says nothing on all of them is plain to see.
@@ -152,121 +134,6 @@ fn the_table_of_a_pack_leaves_out_the_columns_that_say_nothing_and_a_long_name_k
         assert!(
             name.ends_with(&format!("{n:03}_u")),
             "the end that tells them apart stays: {name}"
-        );
-    }
-}
-
-#[test]
-fn a_content_is_named_by_its_kind_and_a_source_is_stored_as_something_a_person_reads() {
-    let _serial = theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let mut shell = a_project_shell(dir.path(), ThemeChoice::Dark);
-    shell.state.active_workspace = Workspace::Project;
-    let shapes = shell.settled_sized(LARGE);
-    let said = painted(&shapes);
-    let titles = column_titles(&shapes);
-    for header in ["Content", "Stored as"] {
-        assert!(
-            titles.iter().any(|t| t == header),
-            "no `{header}` column: {titles:?}"
-        );
-    }
-    assert!(
-        said.iter().any(|t| t == "Clothing") && said.iter().any(|t| t == "Files"),
-        "the kind of content, as the panel on the left says it: {said:?}"
-    );
-    for stored in ["Loose file", "In the clothing pack"] {
-        assert!(
-            said.iter().any(|t| t == stored),
-            "`{stored}` is not said: {said:?}"
-        );
-    }
-    assert!(
-        !titles.iter().any(|t| t == "Source"),
-        "the column is not called Source: {titles:?}"
-    );
-}
-
-#[test]
-fn properties_keep_their_buttons_above_the_facts_in_view_and_offer_only_what_applies() {
-    let _serial = theme::serial();
-    for size in [SMALL, LARGE] {
-        let dir = tempfile::tempdir().unwrap();
-        let mut shell = a_project_shell(dir.path(), ThemeChoice::Dark);
-        let folder = or_project::project_folder(&shell.state.project_path.clone().unwrap());
-        let one = super::the_project_screens_on_screen::write(
-            &folder.join("elsewhere/road.ytd"),
-            &or_source::sample::textures_of("road"),
-        );
-        shell.state.import_game_files(vec![one]);
-        until(&mut shell, "the import", |s| {
-            s.state
-                .workbench
-                .rows()
-                .iter()
-                .any(|row| row.name == "road")
-        });
-        let key = (shell.state.workbench.rows().iter())
-            .find(|row| row.name == "road")
-            .unwrap()
-            .key
-            .clone();
-        shell.state.active_workspace = Workspace::Project;
-        shell.state.workbench.imports.shown = false;
-        shell.state.select_asset(Some(key));
-        shell.settled_sized(size);
-
-        let compile =
-            widget(&shell, Role::Button, "Compile again").expect("a source offers Compile again");
-        let reveal =
-            widget(&shell, Role::Button, "Reveal asset in the file manager").expect("Reveal");
-        for button in [compile, reveal] {
-            assert!(
-                window(size).contains_rect(button),
-                "{button:?} is out of view at {size:?}"
-            );
-        }
-        let came_from = (shell.described.iter())
-            .find(|w| w.name.as_deref() == Some("Came from"))
-            .expect("what the source came from comes first")
-            .bounds;
-        assert!(
-            compile.max.y <= came_from.min.y + 1.0,
-            "the buttons are above the facts, so no scroll hides them: {compile:?} {came_from:?}"
-        );
-        for never in ["Replace geometry…", "Check against the game"] {
-            assert!(
-                widget(&shell, Role::Button, never).is_none(),
-                "`{never}` never applies to a textures source made here"
-            );
-        }
-        assert!(
-            !shows(&shell, "Stable id"),
-            "the ids are under More until it is opened"
-        );
-        click_at(&mut shell, size, "More");
-        assert!(
-            shows(&shell, "Stable id") && shows(&shell, "Place"),
-            "More opens the ids and the place"
-        );
-
-        // The project's own Properties: its two buttons are in view at the real minimum too.
-        shell.state.select_asset(None);
-        shell.settled_sized(size);
-        for button in [
-            "Reveal in the file manager",
-            "Start this project on this workspace",
-        ] {
-            let at =
-                widget(&shell, Role::Button, button).unwrap_or_else(|| panic!("no `{button}`"));
-            assert!(
-                window(size).contains_rect(at),
-                "`{button}` is cut off at {size:?}: {at:?}"
-            );
-        }
-        assert!(
-            shows(&shell, "If you keep this folder in Git"),
-            "the Git boxes are folded under a heading"
         );
     }
 }

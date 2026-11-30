@@ -461,6 +461,7 @@ impl AppState {
             .chain(self.models_in_place_job())
             .chain(super::gta6_world::fill::job())
             .chain(entity::job())
+            .chain((self.workbench.maps.world_removal.as_ref()).and_then(WorldRemoval::job))
             .chain(super::gta6_world::worldview::viewer().job())
     }
 
@@ -470,6 +471,9 @@ impl AppState {
         self.stop_models_in_place();
         super::gta6_world::fill::stop();
         entity::stop();
+        if let Some(removal) = &self.workbench.maps.world_removal {
+            removal.stop();
+        }
     }
 
     /// Say in the job list how each search that ended went, and drop it.
@@ -520,6 +524,7 @@ impl AppState {
             self.jobs.record(JobKind::ArchetypeSearch, outcome, said);
         }
         self.poll_entity_edit();
+        self.poll_world_removal();
         let indexed = super::gta6_world::worldview::viewer().ended();
         if let Some((outcome, said)) = indexed {
             self.jobs.record(JobKind::WorldIndex, outcome, said);
@@ -760,6 +765,9 @@ pub(crate) mod links;
 
 #[path = "gta6_map_entity.rs"]
 mod entity;
+#[path = "gta6_world_delete.rs"]
+mod world_delete;
+pub(crate) use world_delete::WorldRemoval;
 
 #[path = "gta6_map_types_edit.rs"]
 mod types_edit;

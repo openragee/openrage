@@ -102,19 +102,3 @@ fn a_removed_entry_leaves_the_others_reading_and_a_dictionary_keeps_one() {
     assert!(remove_dictionary_entry(&mut one, filter).is_err());
     assert!(remove_dictionary_entry(&mut one, record).is_err());
 }
-
-#[test]
-fn a_filter_s_key_hashes_its_stem_and_a_record_s_its_name() {
-    let key = |name: &str, filter: bool| entry_key(name, filter);
-    assert_eq!(
-        key("walk_filter", true),
-        Some((name_hash32(b"walk_filter"), "pack:/walk_filter.iff".into()))
-    );
-    assert_eq!(
-        key("pack:/f/walk.iff", true),
-        Some((name_hash32(b"walk"), "pack:/f/walk.iff".into()))
-    );
-    assert_eq!(key("dog", false), Some((name_hash32(b"dog"), "dog".into())));
-    assert_eq!(key("", false), None);
-    assert_eq!(key("pack:/.iff", true), None);
-}

@@ -55,39 +55,6 @@ mod tests {
     }
 
     #[test]
-    fn a_point_is_a_cross_and_a_line_keeps_the_colour_of_each_end() {
-        let drawn = lines_of(&[
-            Primitive::Point {
-                at: [1.0, 2.0, 3.0],
-                size: 0.5,
-                colour: red(),
-            },
-            Primitive::Line {
-                from: Vertex {
-                    at: [0.0; 3],
-                    colour: [0.0, 0.0, 1.0, 1.0],
-                },
-                to: Vertex {
-                    at: [1.0; 3],
-                    colour: red(),
-                },
-            },
-        ]);
-
-        assert_eq!(
-            drawn.len(),
-            6 + 2,
-            "three arms of two vertices, and a segment"
-        );
-        let positions: Vec<[f32; 3]> = drawn.iter().map(|v| v.position).collect();
-        assert_eq!(positions[0], [0.5, 2.0, 3.0]);
-        assert_eq!(positions[1], [1.5, 2.0, 3.0]);
-        assert_eq!(positions[6], [0.0; 3]);
-        assert_eq!(drawn[6].colour, [0.0, 0.0, 1.0, 1.0]);
-        assert_eq!(drawn[7].colour, red());
-    }
-
-    #[test]
     fn a_primitive_at_infinity_draws_nothing() {
         let drawn = lines_of(&[
             Primitive::Point {

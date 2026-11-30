@@ -745,29 +745,19 @@ fn draw_array(
         let mut to_delete: Option<usize> = None;
         let mut to_move: Option<(usize, isize)> = None;
         let total = items.len();
-        // ⚠ A closed item out of view is space of a closed item's height, measured as one is drawn:
-        // every item laid out held `credits.ymt` at 1.6 s a frame.
-        let row_height_id = ui.make_persistent_id("meta_array_row_height");
-        let mut row_height = ui.ctx().data(|d| d.get_temp::<f32>(row_height_id));
-        let clip = ui.clip_rect();
-        let mut gap = 0.0f32;
+        // ⚠ Every item laid out held `credits.ymt` at 1.6 s a frame.
+        let mut rows =
+            crate::ui::panels::hierarchy::ClosedRowsOutOfView::new(ui, "meta_array", false);
         for (idx, item) in items.iter_mut().enumerate() {
             let header_id = ui.make_persistent_id(("meta_array_hdr", idx));
+            if rows.skip(ui, header_id, false) {
+                continue;
+            }
             let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
                 ui.ctx(),
                 header_id,
                 false,
             );
-            let closed = state.openness(ui.ctx()) == 0.0;
-            if let Some(height) = row_height.filter(|_| closed) {
-                let top = ui.cursor().top() + gap;
-                if top + height < clip.top() || top > clip.bottom() {
-                    gap += height;
-                    continue;
-                }
-            }
-            ui.add_space(std::mem::take(&mut gap));
-            let top = ui.cursor().top();
             ui.push_id(("meta_array_item", idx), |ui| {
                 let summary = item_summary(item);
                 let header_resp = ui.horizontal(|ui| {
@@ -811,13 +801,9 @@ fn draw_array(
                     draw_field(ui, &ctx.index(idx), &element_of(array, elem), item, dirty);
                 });
             });
-            if closed {
-                let height = ui.cursor().top() - top;
-                row_height = Some(height);
-                ui.ctx().data_mut(|d| d.insert_temp(row_height_id, height));
-            }
+            rows.drawn(ui);
         }
-        ui.add_space(gap);
+        rows.end(ui);
         super::presets::forget_selection_if(ctx, to_delete.is_some() || to_move.is_some());
         if let Some(i) = to_delete {
             ctx.record(element(ctx, i, Some(items.remove(i))));

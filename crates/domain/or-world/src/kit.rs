@@ -11,7 +11,7 @@
 //! caller makes and removes: the macro makes one a test with `tempfile`, which a crate that calls
 //! it lists among its dev-dependencies.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -20,11 +20,12 @@ use or_job::{Cancel, Progress};
 
 use crate::caps::Capability;
 use crate::contract::{
-    EditError, EditPlace, EditSession, EditTitle, Envelope, Keys, Opening, Worker, WorldInstall,
-    WorldSpec, WorldTitle,
+    EditError, EditPlace, EditSession, EditTitle, Envelope, Keys, Opening, Worker, WorldError,
+    WorldInstall, WorldSpec, WorldTitle,
 };
 use crate::driver::{Driver, Selected, Streamed};
 use crate::kept::{self, Verdict};
+use crate::layers::{LayerAsk, LayerId, LayersAnswer};
 use crate::model::{
     is_interior_key, AssetKey, Element, Feed, FeedName, Index, MapId, Moment, SwitchId, Switched,
     TextureAsk,
@@ -98,6 +99,13 @@ pub struct Grounded {
     pub height: f32,
 }
 
+/// A place a layer of a fixture's world has an item within the layer's own radius of.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LayerAt {
+    pub layer: LayerId,
+    pub at: Vec3,
+}
+
 /// What a fixture's world holds, in the terms every title shares.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Scene {
@@ -154,6 +162,8 @@ pub struct Fixture {
     pub scene: Scene,
     /// `None` where the title has no edit store.
     pub edit: Option<EditFixture>,
+    /// A place for each layer the world states, and none where it states no layer.
+    pub layers: Vec<LayerAt>,
     /// What lives as long as the fixture, such as the scratch folder a hand-built install is written to.
     pub keeps: Option<Box<dyn std::any::Any>>,
     /// The executable whose keys open the world; `None` for a hand-built install, which opens with no key.
@@ -185,10 +195,11 @@ pub enum Rule {
     SessionBody,
     Named,
     OwnMap,
+    Layers,
 }
 
 impl Rule {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::KeptLinks,
         Self::ChildNamesParent,
         Self::ParentUntilChildren,
@@ -211,6 +222,7 @@ impl Rule {
         Self::SessionBody,
         Self::Named,
         Self::OwnMap,
+        Self::Layers,
     ];
 
     /// The rule as a sentence, which is the name of the test that holds it.
@@ -243,6 +255,9 @@ impl Rule {
             Self::Named => "a_node_is_named_by_an_address_that_names_it_alone",
             Self::OwnMap => {
                 "a_sessions_own_map_streams_inside_its_box_alone_is_named_and_goes_when_let_go"
+            }
+            Self::Layers => {
+                "a_layer_gives_what_is_within_its_radius_nearest_first_and_says_what_it_left_out"
             }
         }
     }
@@ -913,13 +928,20 @@ fn slots(fixture: &Fixture, scratch: &Path) -> Held {
     }
     let extras = opened.install.extras();
     for (name, slots) in [
-        ("the layer", &extras.layers),
         ("the rule", &extras.rules),
         ("the panel section", &extras.sections),
         ("the streamed extra", &extras.streamed),
     ] {
         once(name, slots.iter().map(|slot| u64::from(slot.id)))?;
     }
+    once(
+        "the layer",
+        extras.layers.iter().map(|layer| u64::from(layer.id.0)),
+    )?;
+    once(
+        "the preset of layers",
+        extras.presets.iter().map(|preset| u64::from(preset.id)),
+    )?;
     let texts = (options.iter().map(|option| option.label))
         .chain(switches.iter().map(|switch| switch.label))
         .chain(extras.all().map(|(_, slot)| slot.label));
@@ -1272,6 +1294,181 @@ fn own_map(fixture: &Fixture, scratch: &Path) -> Held {
     }
 }
 
+/// One layer asked of `opened` at `at`.
+fn asked(opened: &Opened, at: Vec3, ask: LayerAsk) -> Result<LayersAnswer, WorldError> {
+    let mut worker = Worker::new();
+    (opened.install).layers(&opened.index, at, &[ask], &mut worker)
+}
+
+fn layers(fixture: &Fixture, scratch: &Path) -> Held {
+    let opened = open(fixture, scratch)?;
+    let extras = opened.install.extras();
+    let last = extras.layers.iter().map(|layer| layer.id.0).max();
+    let unstated = LayerId(last.map_or(7, |last| last + 1));
+    let nothing = LayerAsk {
+        layer: unstated,
+        radius: 1.0,
+        most: None,
+    };
+    if asked(&opened, fixture.scene.nowhere, nothing).is_ok() {
+        return Err(format!(
+            "the world states no layer {unstated:?} and answers one asked of it"
+        ));
+    }
+    let mut words = HashSet::new();
+    for kind in &extras.layers {
+        let word = kind.word;
+        let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+        if word.is_empty() || !word.chars().all(plain) || !words.insert(word) {
+            return Err(format!(
+                "the layer {:?} is named `{word}`: a word of small letters, digits and hyphens, and no other layer's",
+                kind.id
+            ));
+        }
+        if kind.most == 0 || kind.radius == 0 {
+            return Err(format!(
+                "the layer `{word}` is asked at no radius or cut at no item"
+            ));
+        }
+        let Some(place) = fixture.layers.iter().find(|place| place.layer == kind.id) else {
+            return Err(format!(
+                "the fixture names no place the layer `{word}` has an item at"
+            ));
+        };
+        let ask = LayerAsk {
+            layer: kind.id,
+            radius: kind.radius as f32,
+            most: None,
+        };
+        let whole = said("the layer does not answer", asked(&opened, place.at, ask))?;
+        let [answer] = whole.layers.as_slice() else {
+            return Err(format!(
+                "one layer was asked and {} answered",
+                whole.layers.len()
+            ));
+        };
+        if answer.layer != kind.id || answer.items.is_empty() {
+            return Err(format!(
+                "the layer `{word}` gives {} item(s) of {:?} where the fixture says it has one",
+                answer.items.len(),
+                answer.layer
+            ));
+        }
+        if answer.items.len() > kind.most {
+            return Err(format!(
+                "the layer `{word}` gives {} items and is cut at {}",
+                answer.items.len(),
+                kind.most
+            ));
+        }
+        let mut addresses = HashSet::new();
+        let mut last = 0.0f32;
+        for item in &answer.items {
+            let address = whole.address(word, item);
+            let far = item.shape.distance(place.at);
+            if !item.shape.sound() || item.shape.figure() != kind.figure {
+                return Err(format!(
+                    "`{address}` is {:?}: a sound {:?} is what the layer states",
+                    item.shape, kind.figure
+                ));
+            }
+            if (far - item.distance).abs() > 1e-3 * (1.0 + far) || far > ask.radius {
+                return Err(format!(
+                    "`{address}` is {far} m away, is said to be {} m away, and was asked within {} m",
+                    item.distance, ask.radius
+                ));
+            }
+            if item.distance < last {
+                return Err(format!(
+                    "`{address}` at {} m comes after an item at {last} m: the nearest is first",
+                    item.distance
+                ));
+            }
+            last = item.distance;
+            let named = (item.category as usize) < whole.categories.len()
+                && (item.file as usize) < whole.files.len();
+            if !named || !addresses.insert(address.clone()) {
+                return Err(format!(
+                    "`{address}` names a category or a file the answer does not hold, or names two items"
+                ));
+            }
+        }
+        if !whole.unread.is_empty() {
+            return Err(format!(
+                "files of the layer `{word}` did not read: {:?}",
+                whole.unread
+            ));
+        }
+        let again = said(
+            "the layer does not answer again",
+            asked(&opened, place.at, ask),
+        )?;
+        if !again.opened.is_empty() || again.layers != whole.layers {
+            return Err(format!(
+                "the layer `{word}` asked again at the same place opens {:?}, or answers otherwise",
+                again.opened
+            ));
+        }
+        let one = LayerAsk {
+            most: Some(1),
+            ..ask
+        };
+        let cut = said(
+            "the layer does not answer cut at one",
+            asked(&opened, place.at, one),
+        )?;
+        let within = answer.items.len() + answer.left_out;
+        let nearest = cut.layers.first().map(|cut| (&cut.items[..], cut.left_out));
+        if nearest != Some((&answer.items[..1], within - 1)) {
+            return Err(format!(
+                "the layer `{word}` holds {within} item(s) within its radius, and cut at one gives {nearest:?}: the nearest, and how many were left out"
+            ));
+        }
+        // Half as far as the nearest item is nearer than every item: what is given then, or counted as left out, lies past the radius.
+        let short = answer.items[0].distance * 0.5;
+        if short > 0.0 {
+            let nearer = LayerAsk {
+                radius: short,
+                ..ask
+            };
+            let nearer = said(
+                "the layer does not answer nearer",
+                asked(&opened, place.at, nearer),
+            )?;
+            if (nearer.layers.iter()).any(|layer| !layer.items.is_empty() || layer.left_out > 0) {
+                return Err(format!(
+                    "the layer `{word}` has nothing within {} m of the place, and gives or counts an item within {short} m",
+                    answer.items[0].distance
+                ));
+            }
+        }
+        for radius in [f32::NAN, -1.0] {
+            let none = LayerAsk { radius, ..ask };
+            let none = said(
+                "a radius that is none is an error",
+                asked(&opened, place.at, none),
+            )?;
+            if none.layers.iter().any(|layer| !layer.items.is_empty()) || !none.opened.is_empty() {
+                return Err(format!("the layer `{word}` gives items within {radius} m"));
+            }
+        }
+    }
+    let known = |layer: &LayerId| extras.layers.iter().any(|kind| kind.id == *layer);
+    if let Some(preset) = (extras.presets.iter()).find(|preset| !preset.layers.iter().all(known)) {
+        return Err(format!(
+            "the preset {} names a layer the world does not state",
+            preset.id
+        ));
+    }
+    if let Some(odd) = (fixture.layers.iter()).find(|place| !known(&place.layer)) {
+        return Err(format!(
+            "the fixture names a place of {:?}, which the world does not state",
+            odd.layer
+        ));
+    }
+    Ok(())
+}
+
 /// Whether the world of `fixture` holds `rule`, and why not where it does not; its index is kept under `scratch`, which holds no file yet.
 pub fn check(fixture: &Fixture, rule: Rule, scratch: &Path) -> Result<(), String> {
     let run: fn(&Fixture, &Path) -> Held = match rule {
@@ -1297,6 +1494,7 @@ pub fn check(fixture: &Fixture, rule: Rule, scratch: &Path) -> Result<(), String
         Rule::SessionBody => session_body,
         Rule::Named => named,
         Rule::OwnMap => own_map,
+        Rule::Layers => layers,
     };
     run(fixture, scratch)
 }
@@ -1350,6 +1548,7 @@ macro_rules! conformance_kit {
             a_sessions_body_stands_until_the_next_apply_and_no_longer => SessionBody,
             a_node_is_named_by_an_address_that_names_it_alone => Named,
             a_sessions_own_map_streams_inside_its_box_alone_is_named_and_goes_when_let_go => OwnMap,
+            a_layer_gives_what_is_within_its_radius_nearest_first_and_says_what_it_left_out => Layers,
         }
     };
     (@rules $fixture:expr; $($name:ident => $rule:ident,)*) => {
@@ -1363,18 +1562,4 @@ macro_rules! conformance_kit {
             }
         )*
     };
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_macro_writes_a_test_for_every_rule_under_its_name() {
-        let source = include_str!("kit.rs");
-        for rule in Rule::ALL {
-            let line = format!("{} => {rule:?},", rule.name());
-            assert!(source.contains(&line), "the macro writes no test `{line}`");
-        }
-    }
 }

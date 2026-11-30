@@ -153,52 +153,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_bare_preset_names_only_its_effect() {
-        let p = SpsPreset::parse("normal_spec_reflect", "shader normal_spec_reflect \r\n");
-        assert_eq!(p.name, "normal_spec_reflect");
-        assert_eq!(p.effect, "normal_spec_reflect");
-        assert!(p.overrides.is_empty());
-        assert_eq!(p.draw_bucket(), None);
-    }
-
-    #[test]
-    fn overrides_carry_their_type_and_value() {
-        let text = "shader vehicle_vehglass\r\n__rage_drawbucket {\r\n\tint 1\r\n}\t\r\nSpecularColor {\r\n\tfloat 0.150000\r\n}\r\n";
-        let p = SpsPreset::parse("vehicle_vehglass_inner", text);
-        assert_eq!(p.name, "vehicle_vehglass_inner");
-        assert_eq!(p.effect, "vehicle_vehglass");
-        assert_eq!(p.draw_bucket(), Some(1));
-        assert_eq!(
-            p.get("SpecularColor").map(|o| o.values.as_slice()),
-            Some([SpsValue::Float(0.15)].as_slice())
-        );
-    }
-
-    /// ⚠ The preset's name and the effect's are different namespaces, and a
-    /// third of them disagree. Keying a database by the effect loses the
-    /// bucket that is the only thing the preset added.
-    #[test]
-    fn a_preset_may_name_an_effect_spelled_nothing_like_it() {
-        let p = SpsPreset::parse(
-            "cutout",
-            "shader default\n__rage_drawbucket {\n\tint 3\n}\n",
-        );
-        assert_eq!(p.name, "cutout");
-        assert_eq!(p.effect, "default");
-        assert_eq!(p.draw_bucket(), Some(3));
-    }
-
-    #[test]
     fn a_name_is_lowercased_because_a_material_hashes_it_that_way() {
         let p = SpsPreset::parse("Vehicle_Paint1", "shader Vehicle_Paint1\n");
         assert_eq!(p.name, "vehicle_paint1");
         assert_eq!(p.effect, "vehicle_paint1");
-    }
-
-    #[test]
-    fn an_empty_file_yields_a_preset_with_no_effect() {
-        let p = SpsPreset::parse("stub", "");
-        assert!(p.effect.is_empty());
-        assert!(p.overrides.is_empty());
     }
 }

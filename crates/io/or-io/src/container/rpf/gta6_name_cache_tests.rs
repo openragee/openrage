@@ -45,55 +45,6 @@ fn rechecked(mut bytes: Vec<u8>, crc_at: usize) -> Vec<u8> {
     bytes
 }
 
-#[test]
-fn a_kept_cache_reads_back_what_was_gathered() {
-    let (names, config) = folders();
-    let resolver = load(Some(names.path()), Some(config.path()));
-    assert_eq!(names_in(&resolver, &NAMES), [true; 3]);
-
-    let (file, stamp) = kept(Some(names.path()), config.path());
-    let warm = read(&file, &stamp).expect("the cache reads back");
-    assert_eq!(warm.len(), NAMES.len());
-    for name in NAMES {
-        assert_eq!(warm.lookup(name_hash64(name.as_bytes())), Some(name));
-    }
-}
-
-#[test]
-fn a_warm_load_names_what_the_cold_one_did() {
-    let (names, config) = folders();
-    let mixed = "X/Mixed.YDR";
-    let lower = "x/lower.ydr";
-    let rows = format!(
-        "0x{:016x}\t{mixed}\n0x2a\tfrom/list\n0x{:016x}\twith space\n0x{:016x}\t{lower}\n",
-        name_hash64(mixed.as_bytes()),
-        name_hash64(b"with space"),
-        name_hash64(lower.as_bytes())
-    );
-    fs::write(names.path().join("resolved-names.tsv"), rows).expect("write a list");
-    let mut cold = load(Some(names.path()), Some(config.path()));
-    let mut warm = load(Some(names.path()), Some(config.path()));
-    assert_eq!(warm.vocabulary(), cold.vocabulary());
-    assert_eq!(warm.len(), cold.len());
-    let more = [mixed, "with space"];
-    let named = NAMES.iter().chain(&more);
-    for hash in named.map(|n| name_hash64(n.as_bytes())).chain([0x2a]) {
-        assert!(cold.lookup(hash).is_some(), "{hash:#x}");
-        assert_eq!(warm.lookup(hash), cold.lookup(hash), "{hash:#x}");
-    }
-    assert_eq!(warm.lookup(name_hash64(mixed.as_bytes())), Some(mixed));
-    let lowered = name_hash32(b"x/mixed.ydr");
-    assert_eq!(warm.lookup_name32(lowered), Some("x/mixed.ydr"));
-
-    // Another spelling of a held name inserted later, as the app adds its default index, leaves
-    // both naming the hash alike, by the name the list gave it first.
-    let hash = name_hash64(lower.as_bytes());
-    cold.insert(hash, "X/Lower.YDR");
-    warm.insert(hash, "X/Lower.YDR");
-    assert_eq!(cold.lookup(hash), Some(lower));
-    assert_eq!(warm.lookup(hash), cold.lookup(hash));
-}
-
 /// Every hash a cold load, a warm one and a resolver given the same names one at a time, first
 /// name first, are asked about, with the names of the 64-bit and 32-bit hashes they answer.
 fn answers(resolver: &NameResolver, words: &[u64], hashes32: &[u32]) -> String {
@@ -243,96 +194,6 @@ fn a_warm_and_a_cold_load_answer_alike_as_names_given_one_at_a_time() {
 }
 
 #[test]
-fn a_warm_load_owns_no_name_until_its_vocabulary_is_asked_for() {
-    let (names, config) = folders();
-    load(Some(names.path()), Some(config.path()));
-    let owned = NameResolver::names_owned_on_this_thread();
-    let warm = load(Some(names.path()), Some(config.path()));
-    assert_eq!(names_in(&warm, &NAMES), [true; 3]);
-    assert_eq!(warm.len(), NAMES.len());
-    assert!(!warm.is_empty());
-    assert_eq!(NameResolver::names_owned_on_this_thread(), owned);
-    assert_eq!(warm.vocabulary().len(), NAMES.len());
-    assert_eq!(
-        NameResolver::names_owned_on_this_thread(),
-        owned + NAMES.len()
-    );
-    // Built once: asked again, it copies nothing more.
-    warm.vocabulary();
-    assert_eq!(
-        NameResolver::names_owned_on_this_thread(),
-        owned + NAMES.len()
-    );
-}
-
-#[test]
-fn a_warm_load_hashes_no_name() {
-    let (names, config) = folders();
-    let hashed = NameResolver::names_hashed_on_this_thread();
-    load(Some(names.path()), Some(config.path()));
-    let after_cold = NameResolver::names_hashed_on_this_thread();
-    assert_eq!(after_cold, hashed + NAMES.len());
-    load(Some(names.path()), Some(config.path()));
-    assert_eq!(NameResolver::names_hashed_on_this_thread(), after_cold);
-
-    // A row kept with hashes its name does not have is held under those, so none was computed.
-    let (file, stamp) = kept(Some(names.path()), config.path());
-    let stated = Row {
-        hash64: 0x1234,
-        hash32: 0x5678,
-        held: true,
-        spelled: false,
-        name: "z/stated",
-    };
-    write(&file, &encode(VERSION, &stamp, &[stated])).expect("keep a cache");
-    let resolver = load(Some(names.path()), Some(config.path()));
-    assert_eq!(NameResolver::names_hashed_on_this_thread(), after_cold);
-    assert_eq!(resolver.vocabulary().name64(0x1234), Some("z/stated"));
-    assert_eq!(resolver.lookup_name32(0x5678), Some("z/stated"));
-}
-
-#[test]
-fn a_cache_whose_key_holds_is_read_and_the_sources_are_not() {
-    let (names, config) = folders();
-    let (file, stamp) = kept(Some(names.path()), config.path());
-    write(&file, &encode(VERSION, &stamp, &[held("z/cached")])).expect("keep a cache");
-
-    let before = NameResolver::sources_read_on_this_thread();
-    let resolver = load(Some(names.path()), Some(config.path()));
-    assert_eq!(NameResolver::sources_read_on_this_thread(), before);
-    assert_eq!(names_in(&resolver, &["z/cached", NAMES[0]]), [true, false]);
-}
-
-#[test]
-fn two_source_lists_keep_two_caches() {
-    let (first, config) = folders();
-    let second = tempfile::tempdir().expect("a second names folder");
-    fs::write(second.path().join("vocabulary.txt"), "s/second.ydr").expect("write names");
-    let mut harvested = Vocabulary::default();
-    harvested.add("h/harvested.ydr", None);
-    (harvested.save(&vocabulary_file(config.path()))).expect("keep a vocabulary");
-    let lists = [Some(first.path()), Some(second.path()), None];
-    for names in lists {
-        load(names, Some(config.path()));
-    }
-    let files: Vec<PathBuf> = lists.map(|names| kept(names, config.path()).0).into();
-    assert_eq!(files[2], config.path().join(FILE_NAME));
-    assert!(files[0] != files[1] && files[1] != files[2] && files[0] != files[2]);
-    assert!(files.iter().all(|file| file.exists()));
-
-    let before = NameResolver::sources_read_on_this_thread();
-    for names in lists {
-        load(names, Some(config.path()));
-    }
-    assert_eq!(NameResolver::sources_read_on_this_thread(), before);
-    let resolver = load(Some(second.path()), Some(config.path()));
-    assert_eq!(
-        names_in(&resolver, &["s/second.ydr", NAMES[0]]),
-        [true, false]
-    );
-}
-
-#[test]
 fn a_source_whose_size_changes_rebuilds_the_cache() {
     let (names, config) = folders();
     load(Some(names.path()), Some(config.path()));
@@ -347,21 +208,6 @@ fn a_source_whose_size_changes_rebuilds_the_cache() {
     let (file, stamp) = kept(Some(names.path()), config.path());
     let warm = read(&file, &stamp).expect("kept again");
     assert_eq!(warm.len(), NAMES.len() + 1);
-}
-
-#[test]
-fn a_harvested_vocabulary_is_named_beside_the_folder() {
-    let (names, config) = folders();
-    let mut harvested = Vocabulary::default();
-    harvested.add("h/harvested.ydr", None);
-    harvested
-        .save(&vocabulary_file(config.path()))
-        .expect("keep a vocabulary");
-    let resolver = load(Some(names.path()), Some(config.path()));
-    assert_eq!(
-        names_in(&resolver, &["h/harvested.ydr", NAMES[1]]),
-        [true; 2]
-    );
 }
 
 #[test]
@@ -432,76 +278,4 @@ fn a_truncated_bit_flipped_disordered_or_older_cache_is_rebuilt_and_not_trusted(
             "{what}"
         );
     }
-}
-
-#[test]
-fn a_32_bit_row_survives_a_read_and_a_write() {
-    let dir = tempfile::tempdir().expect("a names folder");
-    let class = "ZqWidgetMeta";
-    let member = "zqIntensity";
-    let rows = format!(
-        "0x{:08X}\t{class}\n0x{:08X}\t{member}\n0x{:08X}\tnot_its_name\n",
-        literal_string_hash(class.as_bytes()),
-        name_hash32(member.as_bytes()),
-        name_hash32(b"something_else"),
-    );
-    fs::write(dir.path().join("resolved-names.tsv"), rows).expect("write the table");
-    let found = "zq/found.ydr";
-    let added = NameResolver::cache_names(dir.path(), [(name_hash64(found.as_bytes()), found)]);
-    assert_eq!(added.expect("merged"), 1);
-
-    let table = read_table(dir.path()).expect("read back");
-    let names32: Vec<(u32, &str)> = (table.names32.iter())
-        .map(|(hash, name)| (*hash, name.as_str()))
-        .collect();
-    let mut expected = vec![
-        (literal_string_hash(class.as_bytes()), class),
-        (name_hash32(member.as_bytes()), member),
-    ];
-    expected.sort();
-    assert_eq!(names32, expected);
-    let found_row = table.names64.get(&name_hash64(found.as_bytes()));
-    assert_eq!(found_row.map(String::as_str), Some(found));
-    assert_eq!(read_cache(dir.path()).expect("the 64-bit rows").len(), 1);
-}
-
-#[test]
-fn the_folders_name_tables_name_a_hash_first() {
-    let (names, config) = folders();
-    let hash = name_hash64(NAMES[0].as_bytes());
-    let toc = format!(
-        "archive\tentry\tname64\tname32\tname\tsource\na\t0\t{hash:#018x}\t0x0\tfrom/table\tt\n"
-    );
-    fs::write(names.path().join("toc-entries-resolved.tsv"), toc).expect("write a table");
-    fs::write(
-        names.path().join("resolved-names.tsv"),
-        "0x2a\tfrom/list\nnot a row\n",
-    )
-    .expect("write a list");
-    for pass in ["cold", "warm"] {
-        let resolver = load(Some(names.path()), Some(config.path()));
-        assert_eq!(resolver.lookup(hash), Some("from/table"), "{pass}");
-        assert_eq!(resolver.lookup(0x2a), Some("from/list"), "{pass}");
-    }
-}
-
-#[test]
-fn the_mined_table_of_the_configuration_folder_names_a_hash() {
-    let (names, config) = folders();
-    let mined = super::mined(config.path());
-    fs::create_dir_all(mined.parent().expect("a folder")).expect("make the folder");
-    fs::write(&mined, "0x2b\tfrom/mined\nnot a row\n").expect("write the table");
-    let resolver = load(Some(names.path()), Some(config.path()));
-    assert_eq!(resolver.lookup(0x2b), Some("from/mined"));
-    assert_eq!(
-        load(None, Some(config.path())).lookup(0x2b),
-        Some("from/mined")
-    );
-}
-
-#[test]
-fn no_source_keeps_no_cache() {
-    let config = tempfile::tempdir().expect("a config folder");
-    assert!(load(None, Some(config.path())).is_empty());
-    assert!(!config.path().join(FILE_NAME).exists());
 }

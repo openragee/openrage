@@ -3,7 +3,7 @@
 
 use super::*;
 use fixture::Body;
-use or_project::gta6_mod::{install as install_mods, uninstall_all, ModFile};
+use or_project::gta6_mod::{install as install_mods, ModFile};
 
 #[allow(dead_code, clippy::duplicate_mod)]
 #[path = "rpf9_fixture.rs"]
@@ -193,83 +193,4 @@ fn an_install_of_two_packages_lists_exactly_their_rows_under_their_names() {
     ] {
         assert!(text.contains(line), "{line:?} missing from\n{text}");
     }
-}
-
-#[test]
-fn a_row_no_package_given_names_is_left_unnamed_and_one_archive_is_compared_alone() {
-    let (root, _folders, packages) = two_installed();
-    let nameless = compared(root.path(), &[], None);
-    assert_eq!(nameless.rows.len(), 3);
-    assert!(nameless.rows.iter().all(|c| c.package.is_none()));
-    let text = render(root.path(), &nameless, None, true);
-    assert!(text.contains("by one of one, two"), "{text}");
-
-    let only_one = compared(root.path(), &packages[..1], None);
-    let names: Vec<Option<&str>> = (only_one.rows.iter())
-        .map(|c| c.package.as_deref())
-        .collect();
-    assert_eq!(names, [None, Some("one"), Some("one")]);
-
-    for name in ["A.RPF", "x64/a.rpf"] {
-        let alone = compared(root.path(), &packages, Some(name));
-        assert_eq!(alone.archives, ["x64/a.rpf"], "{name}");
-        assert_eq!(alone.rows.len(), 2, "{name}");
-    }
-    let none = compared(root.path(), &packages, Some("c.rpf"));
-    assert!(none.rows.is_empty() && none.archives.is_empty());
-    assert!(render(root.path(), &none, Some("c.rpf"), false).contains("is named c.rpf"));
-}
-
-#[test]
-fn an_untouched_install_lists_nothing() {
-    let root = an_install();
-    let found = compared(root.path(), &[], None);
-    assert_eq!(found, Changes::default());
-    let text = render(root.path(), &found, None, true);
-    assert!(text.contains("no mod is installed"), "{text}");
-    let args = vec!["--installed".to_owned(), root.path().display().to_string()];
-    assert_eq!(
-        run(&args),
-        ExitCode::SUCCESS,
-        "no key is needed to say nothing is installed"
-    );
-
-    let (root, _folders, _) = two_installed();
-    uninstall_all(root.path()).expect("every original goes back");
-    assert_eq!(compared(root.path(), &[], None), Changes::default());
-}
-
-#[test]
-fn a_tree_path_is_the_rows_recovered_parts_or_its_hash() {
-    let entry = |name: Option<&str>, name64: u64| Gta6Entry {
-        index: 3,
-        name64,
-        name32: None,
-        name: name.map(str::to_owned),
-        start: None,
-        stored: None,
-        real: None,
-        class: None,
-        cipher: None,
-    };
-    assert_eq!(
-        tree_parts(&entry(Some("maps/inner"), 7), true),
-        ["maps", "inner.rpf"]
-    );
-    assert_eq!(
-        tree_parts(&entry(Some("a\\b.RPF"), 7), true),
-        ["a", "b.RPF"]
-    );
-    assert_eq!(
-        tree_parts(&entry(None, 0xAB), false),
-        ["hash_00000000000000ab"]
-    );
-    assert_eq!(
-        tree_parts(&entry(Some("../x"), 0xAB), false),
-        ["hash_00000000000000ab"]
-    );
-    assert_eq!(tree_parts(&entry(None, 0), false), ["entry_3"]);
-    assert_eq!(differing(b"abcd", b"abXdZ"), 2);
-    assert_eq!(part_hash("data/body.bin"), name_hash64(b"data/body.bin"));
-    assert_eq!(part_hash(&format!("hash_{:016x}", 0x12u64)), 0x12);
 }

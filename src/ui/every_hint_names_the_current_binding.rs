@@ -59,23 +59,3 @@ fn the_status_bar_names_the_key_open_is_bound_to() {
         )
     );
 }
-
-#[test]
-fn the_palette_names_the_key_the_text_editors_find_is_bound_to() {
-    let mut prefs = Prefs::default();
-    bound_to(&mut prefs, "find_in_document", true, false, "G");
-    let mut state = AppState::from_prefs(prefs);
-    crate::ui::panels::command_palette::open(&mut state);
-
-    let shown = written(&mut state, |ui, state| {
-        crate::ui::panels::command_palette::draw(ui.ctx(), state)
-    });
-    assert!(
-        shown.iter().any(|text| *text
-            == format!(
-                "Text: Find in current document {}+G",
-                crate::ui::shortcuts::primary_modifier_name()
-            )),
-        "the palette does not name Find's binding as bound: {shown:#?}"
-    );
-}

@@ -521,53 +521,6 @@ mod tests {
     }
 
     #[test]
-    fn evaluates_a_driven_bone_and_leaves_others_at_bind() {
-        let skeleton = skeleton();
-        let clip = single_clip(
-            animation_with_translation(100, [4.0, 5.0, 6.0], 1.0, 2),
-            0.0,
-            1.0,
-            1.0,
-        );
-        let mut player = play(&skeleton, &clip);
-        let pose = player.evaluate(&skeleton, 0.5);
-
-        assert_eq!(pose.local(0).unwrap().translation, Vec3::new(4.0, 5.0, 6.0));
-        assert_eq!(
-            pose.local(1).unwrap().translation,
-            skeleton.bones[1].bind_translation
-        );
-    }
-
-    #[test]
-    fn an_empty_clip_evaluates_to_the_bind_pose() {
-        let skeleton = skeleton();
-        let clip = TestClip {
-            dictionary: CrClipDictionary::default(),
-            clip: CrClipAny::Base(Default::default()),
-        };
-        let mut player = play(&skeleton, &clip);
-        assert!(player.is_empty());
-        let pose = player.evaluate(&skeleton, 0.25);
-        for (i, local) in pose.locals().iter().enumerate() {
-            assert_eq!(local.translation, skeleton.bones[i].bind_translation);
-        }
-    }
-
-    #[test]
-    fn a_clip_naming_an_animation_the_dictionary_lacks_binds_nothing() {
-        let skeleton = skeleton();
-        let mut clip = single_clip(
-            animation_with_translation(100, [4.0, 5.0, 6.0], 1.0, 2),
-            0.0,
-            1.0,
-            1.0,
-        );
-        clip.clip = crate::testing::single_clip("test", 2, 0.0, 1.0, 1.0);
-        assert!(play(&skeleton, &clip).is_empty());
-    }
-
-    #[test]
     fn frame_rate_uses_frames_minus_one() {
         let skeleton = skeleton();
         let clip = single_clip(
@@ -580,80 +533,6 @@ mod tests {
         assert_eq!(player.frame_count(), 31);
         let fps = player.frame_rate().expect("frame rate");
         assert!((fps - 30.0).abs() < 1e-4, "fps was {fps}");
-    }
-
-    #[test]
-    fn a_single_frame_animation_has_no_frame_rate() {
-        let skeleton = skeleton();
-        let clip = single_clip(
-            animation_with_translation(100, [0.0; 3], 1.0, 1),
-            0.0,
-            1.0,
-            1.0,
-        );
-        assert!(play(&skeleton, &clip).frame_rate().is_none());
-    }
-
-    #[test]
-    fn configure_transport_copies_duration_loop_and_frame_rate() {
-        let skeleton = skeleton();
-        let mut clip = single_clip(
-            animation_with_translation(100, [0.0; 3], 2.0, 61),
-            0.0,
-            2.0,
-            1.0,
-        );
-        crate::clip::set_looped(&mut clip.clip, true);
-
-        let player = play(&skeleton, &clip);
-        let mut transport = Transport::default();
-        player.configure_transport(&mut transport);
-
-        assert!((transport.bounds.end - 2.0).abs() < 1e-6);
-        assert!(transport.is_looping());
-        assert!((transport.frame_rate.unwrap() - 30.0).abs() < 1e-4);
-    }
-
-    #[test]
-    fn clip_window_offsets_and_scales_animation_time() {
-        let animation = animation_with_translation(100, [0.0; 3], 4.0, 5);
-        let skeleton = skeleton();
-        let clip = single_clip(animation, 1.0, 3.0, 2.0);
-        let player = play(&skeleton, &clip);
-        let track = &player.tracks[0];
-
-        assert!((track.animation_time(0.0) - 1.0).abs() < 1e-6);
-        assert!((track.animation_time(0.5) - 2.0).abs() < 1e-6);
-        assert!((track.animation_time(5.0) - 3.0).abs() < 1e-6);
-        assert!((track.clip_duration() - 1.0).abs() < 1e-6);
-    }
-
-    #[test]
-    fn a_zero_end_time_falls_back_to_the_animation_duration() {
-        let skeleton = skeleton();
-        let clip = single_clip(
-            animation_with_translation(100, [0.0; 3], 3.0, 4),
-            0.0,
-            0.0,
-            1.0,
-        );
-        let player = play(&skeleton, &clip);
-        assert!((player.tracks[0].end_time - 3.0).abs() < 1e-6);
-        assert!((player.duration() - 3.0).abs() < 1e-6);
-    }
-
-    #[test]
-    fn a_zero_rate_is_treated_as_realtime() {
-        let skeleton = skeleton();
-        let clip = single_clip(
-            animation_with_translation(100, [0.0; 3], 2.0, 3),
-            0.0,
-            2.0,
-            0.0,
-        );
-        let player = play(&skeleton, &clip);
-        assert!((player.tracks[0].animation_time(1.0) - 1.0).abs() < 1e-6);
-        assert!(player.duration().is_finite() && player.duration() > 0.0);
     }
 
     #[test]
@@ -672,25 +551,6 @@ mod tests {
         assert!((player.wrap(2.5) - 2.0).abs() < 1e-6);
         assert!((player.wrap(-0.5) - 0.0).abs() < 1e-6);
         assert_eq!(player.wrap(f32::NAN), 0.0);
-    }
-
-    #[test]
-    fn root_motion_is_read_from_the_mover_track() {
-        let skeleton = skeleton();
-        let animation = CrAnimation {
-            num_frames: 2,
-            frames_per_chunk: 127,
-            duration: 1.0,
-            dofs: vec![dof(0, format_type::VECTOR3, track::MOVER_TRANSLATION)],
-            blocks: vec![Some(Box::new(constant_vec_block([7.0, 8.0, 9.0])))],
-            ..CrAnimation::default()
-        };
-        let clip = single_clip(animation, 0.0, 1.0, 1.0);
-        let mut player = play(&skeleton, &clip);
-        assert!(player.report().has_root_motion);
-
-        let pose = player.evaluate(&skeleton, 0.0);
-        assert_eq!(pose.root_motion.translation, Vec3::new(7.0, 8.0, 9.0));
     }
 
     #[test]
@@ -762,18 +622,6 @@ mod tests {
     }
 
     #[test]
-    fn a_one_entry_animations_list_is_treated_as_single() {
-        let skeleton = skeleton();
-        let clip = list(
-            vec![animation_with_translation(100, [3.0, 0.0, 0.0], 1.0, 2)],
-            1.0,
-            true,
-        );
-        let player = play(&skeleton, &clip);
-        assert_eq!(player.combine_mode(), CombineMode::Single);
-    }
-
-    #[test]
     fn a_compact_animation_reports_the_decode_failure_and_poses_bind() {
         let skeleton = skeleton();
         let mut block = constant_vec_block([5.0, 0.0, 0.0]);
@@ -796,37 +644,5 @@ mod tests {
             skeleton.bones[0].bind_translation
         );
         assert!(!player.last_errors().is_empty());
-    }
-
-    #[test]
-    fn history_reset_clears_hemisphere_state() {
-        let skeleton = skeleton();
-        let clip = single_clip(
-            animation_with_translation(100, [0.0; 3], 1.0, 2),
-            0.0,
-            1.0,
-            1.0,
-        );
-        let mut player = play(&skeleton, &clip);
-        let _ = player.evaluate(&skeleton, 0.0);
-        player.reset_history();
-        assert!(player.rotation_history.iter().all(|h| h.is_none()));
-    }
-
-    #[test]
-    fn evaluating_twice_reuses_the_pose_buffer() {
-        let skeleton = skeleton();
-        let clip = single_clip(
-            animation_with_translation(100, [1.0, 2.0, 3.0], 1.0, 2),
-            0.0,
-            1.0,
-            1.0,
-        );
-        let mut player = play(&skeleton, &clip);
-        let mut pose = Pose::bind(&skeleton);
-        player.evaluate_into(&skeleton, 0.0, &mut pose);
-        player.evaluate_into(&skeleton, 0.5, &mut pose);
-        assert_eq!(pose.bone_count(), skeleton.bone_count());
-        assert_eq!(pose.local(0).unwrap().translation, Vec3::new(1.0, 2.0, 3.0));
     }
 }

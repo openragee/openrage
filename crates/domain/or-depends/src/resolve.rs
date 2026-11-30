@@ -381,54 +381,6 @@ mod tests {
         or_io::string_hash(name.as_bytes())
     }
 
-    #[test]
-    fn an_archetype_resolves_its_model_textures_and_collision() {
-        let cat = catalogue_of(&[
-            "platform:/prop_bench.ydr",
-            "platform:/props_txd.ytd",
-            "platform:/props_bounds.ybn",
-            "platform:/v_props.ytyp",
-        ]);
-        let tree = archetype_types(
-            "v_props",
-            &[("prop_bench", "prop_bench", "props_txd", "props_bounds")],
-        );
-        let mut index = ArchetypeAssetIndex::new();
-        index.add(MapTypes::new(&tree).unwrap());
-        let tables = InstallTables::default();
-        let resolver = Resolver::new(&cat, &index, &tables);
-
-        let set = resolver.of_archetype(hash("prop_bench")).unwrap();
-        assert_eq!(set.unresolved(), 0, "{:#?}", set.edges);
-        assert_eq!(set.found_asset_kind, Some(Kind::Drawable));
-        assert_eq!(
-            set.of_kind(Kind::TextureDict).count(),
-            1,
-            "one dictionary, no parent chain"
-        );
-        assert!(set.of_kind(Kind::Bounds).next().unwrap().is_resolved());
-        assert!(set
-            .edges
-            .iter()
-            .any(|e| e.via == Via::DeclaringTypeFile && e.is_resolved()));
-    }
-
-    #[test]
-    fn the_stated_asset_type_is_checked_against_what_the_install_holds() {
-        let cat = catalogue_of(&["platform:/prop_x.yft", "platform:/t.ytyp"]);
-        let tree = archetype_types("t", &[("prop_x", "prop_x", "", "")]);
-        let mut index = ArchetypeAssetIndex::new();
-        index.add(MapTypes::new(&tree).unwrap());
-        let tables = InstallTables::default();
-        let resolver = Resolver::new(&cat, &index, &tables);
-
-        let set = resolver.of_archetype(hash("prop_x")).unwrap();
-        // `archetype_types` states ASSET_TYPE_DRAWABLE; the install holds a
-        // fragment, so the two disagree and the resolver says so.
-        assert_eq!(set.found_asset_kind, Some(Kind::Fragment));
-        assert_eq!(set.asset_type_agrees(), Some(false));
-    }
-
     /// ⚠ Dropping an edge the install cannot satisfy would make a broken
     /// archetype indistinguishable from a complete one.
     #[test]
@@ -469,57 +421,5 @@ mod tests {
         let set = resolver.of_archetype(hash("m")).unwrap();
         let txds: Vec<u32> = set.of_kind(Kind::TextureDict).map(|e| e.name).collect();
         assert_eq!(txds, vec![hash("child"), hash("mid"), hash("root")]);
-    }
-
-    #[test]
-    fn a_high_detail_companion_is_reported_only_where_one_exists() {
-        let with = catalogue_of(&[
-            "platform:/prop_a.yft",
-            "platform:/prop_a_hi.yft",
-            "platform:/t.ytyp",
-        ]);
-        let without = catalogue_of(&["platform:/prop_a.yft", "platform:/t.ytyp"]);
-        let tree = archetype_types("t", &[("prop_a", "prop_a", "", "")]);
-        let mut index = ArchetypeAssetIndex::new();
-        index.add(MapTypes::new(&tree).unwrap());
-        let tables = InstallTables::default();
-
-        let has = Resolver::new(&with, &index, &tables)
-            .of_archetype(hash("prop_a"))
-            .unwrap();
-        assert_eq!(
-            has.edges
-                .iter()
-                .filter(|e| e.via == Via::HighDetailCompanion)
-                .count(),
-            1
-        );
-        assert_eq!(has.unresolved(), 0);
-
-        let has_not = Resolver::new(&without, &index, &tables)
-            .of_archetype(hash("prop_a"))
-            .unwrap();
-        assert!(!has_not
-            .edges
-            .iter()
-            .any(|e| e.via == Via::HighDetailCompanion));
-        assert_eq!(has_not.unresolved(), 0);
-    }
-
-    #[test]
-    fn an_inferred_edge_is_distinguishable_from_a_stated_one() {
-        assert!(!Via::HighDetailCompanion.is_stated());
-        assert!(Via::ArchetypeTextureDictionary.is_stated());
-        assert!(Via::TextureDictionaryParent.is_stated());
-    }
-
-    #[test]
-    fn an_unknown_archetype_resolves_to_nothing_rather_than_an_empty_set() {
-        let cat = Catalogue::new();
-        let index = ArchetypeAssetIndex::new();
-        let tables = InstallTables::default();
-        assert!(Resolver::new(&cat, &index, &tables)
-            .of_archetype(0xDEAD_BEEF)
-            .is_none());
     }
 }

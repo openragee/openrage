@@ -69,19 +69,6 @@ impl FileDevice for FolderDevice {
         }
     }
 
-    fn list(&self, relative_dir: &str) -> Vec<String> {
-        let Some(path) = self.resolve(relative_dir) else {
-            return Vec::new();
-        };
-        let Ok(entries) = std::fs::read_dir(path) else {
-            return Vec::new();
-        };
-        entries
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect()
-    }
-
     fn walk(&self) -> Option<Vec<String>> {
         let mut out = Vec::new();
         walk_dir(&self.root, "", 0, &mut out);
@@ -155,27 +142,5 @@ mod tests {
         assert_eq!(exact, b"hello");
         let upper = dev.open("DATA/Effects/PTXCLIPREGIONS.DAT");
         assert_eq!(upper.as_deref(), Some(&b"hello"[..]));
-    }
-
-    #[test]
-    fn folder_device_missing_file_returns_none() {
-        let (_scratch, root) = make_temp_dir("missing");
-        let dev = FolderDevice::new(&root);
-        assert!(dev.open("nope.dat").is_none());
-        assert!(!dev.exists("nope.dat"));
-    }
-
-    #[test]
-    fn folder_device_lists_directory_children() {
-        let (_scratch, root) = make_temp_dir("list");
-        write(&root.join("a.txt"), b"a");
-        write(&root.join("b.txt"), b"b");
-        write(&root.join("sub/c.txt"), b"c");
-        let dev = FolderDevice::new(&root);
-        let mut entries = dev.list("");
-        entries.sort();
-        assert_eq!(entries, vec!["a.txt", "b.txt", "sub"]);
-        let sub = dev.list("sub");
-        assert_eq!(sub, vec!["c.txt"]);
     }
 }

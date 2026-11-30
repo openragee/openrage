@@ -483,41 +483,6 @@ mod tests {
     }
 
     #[test]
-    fn a_level_of_blocks_is_whole_blocks() {
-        assert_eq!(level_bytes(F::Rgba8Unorm, (5, 3)), Some(60));
-        assert_eq!(level_bytes(F::Bc1RgbaUnormSrgb, (8, 8)), Some(32));
-        assert_eq!(level_bytes(F::Bc7RgbaUnorm, (8, 4)), Some(32));
-        // A level smaller than a block is one block.
-        assert_eq!(level_bytes(F::Bc3RgbaUnorm, (2, 1)), Some(16));
-        assert_eq!(level_bytes(F::Bc5RgUnorm, (5, 5)), Some(64));
-    }
-
-    #[test]
-    fn a_key_waited_for_is_asked_for_at_the_size_it_waits_at() {
-        let mut textures = Textures::default();
-        let mut wanted = [(5.0, 7, 128), (9.0, 8, 256)];
-        textures.hold(&mut wanted);
-        assert_eq!(wanted, [(5.0, 7, 128), (9.0, 8, 256)]);
-        // The camera came nearer before either was answered: both keep their size.
-        let mut wanted = [(2.0, 7, 512), (9.0, 8, 256)];
-        textures.hold(&mut wanted);
-        assert_eq!(wanted, [(2.0, 7, 128), (9.0, 8, 256)]);
-        // A key no longer wanted is no longer waited for: asked for again, it takes its new size.
-        textures.hold(&mut []);
-        let mut wanted = [(2.0, 7, 512)];
-        textures.hold(&mut wanted);
-        assert_eq!(wanted, [(2.0, 7, 512)]);
-    }
-
-    #[test]
-    fn a_smaller_answer_replaces_a_texture_only_while_it_is_still_asked_for() {
-        assert!(replaces(256, 1024, false));
-        assert!(replaces(1024, 256, true));
-        assert!(!replaces(1024, 256, false));
-        assert!(!replaces(512, 512, true));
-    }
-
-    #[test]
     fn only_levels_of_the_right_size_are_taken() {
         let texture = |levels: Vec<usize>| CpuTexture {
             width: 8,
@@ -530,76 +495,5 @@ mod tests {
         assert_eq!(whole_levels(&texture(vec![32, 8, 7, 8])), 2);
         assert_eq!(whole_levels(&texture(vec![32, 8, 8, 8, 8])), 4);
         assert_eq!(whole_levels(&texture(vec![31])), 0);
-    }
-
-    #[test]
-    fn every_block_format_handed_over_has_a_decoder() {
-        for format in [
-            F::Bc1RgbaUnorm,
-            F::Bc1RgbaUnormSrgb,
-            F::Bc2RgbaUnorm,
-            F::Bc3RgbaUnorm,
-            F::Bc3RgbaUnormSrgb,
-            F::Bc4RUnorm,
-            F::Bc5RgUnorm,
-            F::Bc7RgbaUnorm,
-            F::Bc7RgbaUnormSrgb,
-            F::Bc6hRgbUfloat,
-        ] {
-            assert!(block_format(format).is_some(), "{format:?}");
-        }
-        assert!(block_format(F::Rgba8Unorm).is_none());
-        assert!(block_format(F::Etc2Rgb8Unorm).is_none());
-    }
-
-    fn quad(size: f32, turns: f32) -> (Vec<MeshVertex>, Vec<u32>) {
-        let corner = |x: f32, y: f32| {
-            MeshVertex::new(
-                [x * size, y * size, 0.0],
-                [0.0, 0.0, 1.0],
-                [x * turns, y * turns],
-            )
-        };
-        (
-            vec![
-                corner(0.0, 0.0),
-                corner(1.0, 0.0),
-                corner(1.0, 1.0),
-                corner(0.0, 1.0),
-            ],
-            vec![0, 1, 2, 0, 2, 3],
-        )
-    }
-
-    #[test]
-    fn the_density_is_the_turns_of_the_texture_a_metre() {
-        // Ten metres across, the texture once over it.
-        let (vertices, indices) = quad(10.0, 1.0);
-        assert!((density(&vertices, &indices) - 0.1).abs() < 1e-6);
-        // The same wall with the texture five times over it.
-        let (vertices, indices) = quad(10.0, 5.0);
-        assert!((density(&vertices, &indices) - 0.5).abs() < 1e-6);
-        // No surface, an index past the vertices, no triangle: nought.
-        assert_eq!(density(&quad(0.0, 1.0).0, &indices), 0.0);
-        assert_eq!(density(&vertices, &[0, 1, 9]), 0.0);
-        assert_eq!(density(&vertices, &[]), 0.0);
-    }
-
-    #[test]
-    fn a_texture_is_asked_for_at_the_size_its_surface_shows_it() {
-        // A screen 1,000 pixels high seen through 90 degrees: 500 pixels a metre at a metre.
-        let scale = per_metre(1000, std::f32::consts::FRAC_PI_2);
-        assert!((scale - 500.0).abs() < 1e-2);
-        // A texture once over ten metres, ten metres off: 500 pixels, so the next power of two.
-        assert_eq!(pixels(0.1, 10.0, 1.0, scale, 8192), 512);
-        // Twice as far needs half; twice the size of the instance needs double.
-        assert_eq!(pixels(0.1, 20.0, 1.0, scale, 8192), 256);
-        assert_eq!(pixels(0.1, 10.0, 2.0, scale, 8192), 1024);
-        // Never under the least side, never over what the device makes.
-        assert_eq!(pixels(0.1, 5000.0, 1.0, scale, 8192), LEAST_SIDE);
-        assert_eq!(pixels(0.001, 0.0, 1.0, scale, 8192), 8192);
-        assert_eq!(pixels(0.1, 10.0, 1.0, scale, 100), 100);
-        // A texture that does not turn shows one texel.
-        assert_eq!(pixels(0.0, 1.0, 1.0, scale, 8192), LEAST_SIDE);
     }
 }

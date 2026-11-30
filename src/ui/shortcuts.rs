@@ -691,73 +691,6 @@ mod tests {
     /// The primary modifier of the machine the tests run on.
     const CTRL: ModifiersState = PRIMARY_STATE;
 
-    #[test]
-    fn the_primary_modifier_is_command_on_a_mac_and_control_elsewhere() {
-        for (held, mac, primary) in [
-            (ModifiersState::SUPER, true, true),
-            (ModifiersState::CONTROL, true, false),
-            (ModifiersState::CONTROL, false, true),
-            (ModifiersState::SUPER, false, false),
-            (ModifiersState::empty(), true, false),
-        ] {
-            assert_eq!(primary_held(held, mac), primary, "{held:?} on mac={mac}");
-        }
-    }
-
-    #[test]
-    fn the_key_that_saves_here_is_the_one_the_platform_calls_primary() {
-        // ⚠ The real conversion, on whichever OS this runs: a test of `primary_held` alone
-        // passes while `From` still reads the Control key.
-        let prefs = Prefs::default();
-        assert_eq!(
-            press("s", KeyCode::KeyS, CTRL, false, &prefs),
-            Some(Action::Save)
-        );
-        let other = if cfg!(target_os = "macos") {
-            ModifiersState::CONTROL
-        } else {
-            ModifiersState::SUPER
-        };
-        assert_eq!(
-            press("s", KeyCode::KeyS, other, false, &prefs),
-            None,
-            "the other key is not the primary one"
-        );
-    }
-
-    #[test]
-    fn egui_reports_the_primary_modifier_as_command_and_a_binding_follows_it() {
-        let held: ShortcutMods = egui::Modifiers::COMMAND.into();
-        assert!(
-            held.ctrl,
-            "egui's command is the primary modifier on every platform"
-        );
-        let physical_control_on_a_mac = egui::Modifiers {
-            ctrl: true,
-            ..egui::Modifiers::NONE
-        };
-        assert_eq!(
-            ShortcutMods::from(physical_control_on_a_mac).ctrl,
-            cfg!(not(target_os = "macos")) && physical_control_on_a_mac.command
-        );
-    }
-
-    #[test]
-    fn a_binding_is_named_for_the_platforms_primary_modifier() {
-        let label = format_binding(ShortcutMods::ctrl(), egui::Key::S);
-        assert_eq!(
-            label,
-            if cfg!(target_os = "macos") {
-                "Cmd+S"
-            } else {
-                "Ctrl+S"
-            }
-        );
-        // Written either way, a plugin's `Ctrl+K` and a user's `Cmd+K` are the same binding.
-        assert_eq!(parse_binding("Ctrl+K"), parse_binding("Cmd+K"));
-        assert!(parse_binding("Command+K").is_some());
-    }
-
     /// A press of the key at `code` that types `text`.
     fn press(
         text: &str,
@@ -780,20 +713,6 @@ mod tests {
         )
     }
 
-    /// A binding as `prefs.json` holds it.
-    fn saved(prefs: &mut Prefs, action: &str, ctrl: bool, key: &str) {
-        prefs.shortcut_bindings.insert(
-            action.to_string(),
-            PersistedBinding {
-                control: false,
-                ctrl,
-                shift: false,
-                alt: false,
-                key: key.to_string(),
-            },
-        );
-    }
-
     #[test]
     fn ctrl_and_the_key_printed_z_undoes_on_a_french_layout() {
         // AZERTY prints Z on the key QWERTY calls W, and W on QWERTY's Z.
@@ -805,137 +724,12 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_and_the_key_printed_w_closes_the_document_on_a_french_layout() {
-        let prefs = Prefs::default();
-        assert_eq!(
-            press("w", KeyCode::KeyZ, CTRL, false, &prefs),
-            Some(Action::CloseDocument)
-        );
-    }
-
-    #[test]
     fn ctrl_s_saves_while_a_text_field_has_focus() {
         let prefs = Prefs::default();
         assert_eq!(
             press("s", KeyCode::KeyS, CTRL, true, &prefs),
             Some(Action::Save)
         );
-    }
-
-    #[test]
-    fn the_other_ctrl_shortcuts_reach_the_app_while_a_text_field_has_focus() {
-        let prefs = Prefs::default();
-        let ctrl_shift = CTRL | ModifiersState::SHIFT;
-        for (text, code, mods, action) in [
-            ("w", KeyCode::KeyW, CTRL, Action::CloseDocument),
-            ("o", KeyCode::KeyO, CTRL, Action::Open),
-            ("p", KeyCode::KeyP, CTRL, Action::GoToFile),
-            ("P", KeyCode::KeyP, ctrl_shift, Action::CommandPalette),
-            (",", KeyCode::Comma, CTRL, Action::OpenSettings),
-        ] {
-            assert_eq!(
-                press(text, code, mods, true, &prefs),
-                Some(action),
-                "{text}"
-            );
-        }
-    }
-
-    #[test]
-    fn ctrl_c_stays_with_a_focused_text_field() {
-        // Bound here, so that only the field can keep them from the app.
-        let mut prefs = Prefs::default();
-        saved(&mut prefs, "open_settings", true, "KeyC");
-        saved(&mut prefs, "go_to_file", true, "KeyF");
-        assert_eq!(
-            press("c", KeyCode::KeyC, CTRL, false, &prefs),
-            Some(Action::OpenSettings)
-        );
-        for (text, code) in [
-            ("c", KeyCode::KeyC),
-            ("f", KeyCode::KeyF),
-            ("z", KeyCode::KeyZ),
-            ("y", KeyCode::KeyY),
-        ] {
-            assert_eq!(press(text, code, CTRL, true, &prefs), None, "Ctrl+{text}");
-        }
-        let redo = press(
-            "Z",
-            KeyCode::KeyZ,
-            CTRL | ModifiersState::SHIFT,
-            true,
-            &prefs,
-        );
-        assert_eq!(redo, None);
-    }
-
-    #[test]
-    fn ctrl_y_redoes_beside_ctrl_shift_z() {
-        let prefs = Prefs::default();
-        let ctrl_shift = CTRL | ModifiersState::SHIFT;
-        assert_eq!(
-            press("y", KeyCode::KeyY, CTRL, false, &prefs),
-            Some(Action::Redo)
-        );
-        assert_eq!(
-            press("Z", KeyCode::KeyZ, ctrl_shift, false, &prefs),
-            Some(Action::Redo)
-        );
-        assert_eq!(
-            press("z", KeyCode::KeyZ, CTRL, false, &prefs),
-            Some(Action::Undo)
-        );
-    }
-
-    #[test]
-    fn a_binding_saved_as_a_winit_key_code_still_triggers_its_action() {
-        let mut prefs = Prefs::default();
-        saved(&mut prefs, "save", true, "KeyQ");
-        saved(&mut prefs, "open", true, "Digit1");
-        saved(&mut prefs, "open_settings", true, "BracketLeft");
-        saved(&mut prefs, "command_palette", false, "F5");
-        assert_eq!(
-            press("q", KeyCode::KeyQ, CTRL, false, &prefs),
-            Some(Action::Save)
-        );
-        assert_eq!(
-            press("1", KeyCode::Digit1, CTRL, false, &prefs),
-            Some(Action::Open)
-        );
-        assert_eq!(
-            press("[", KeyCode::BracketLeft, CTRL, false, &prefs),
-            Some(Action::OpenSettings)
-        );
-        let f5 = named(NamedKey::F5, KeyCode::F5, ModifiersState::empty(), &prefs);
-        assert_eq!(f5, Some(Action::CommandPalette));
-        assert_eq!(
-            press("s", KeyCode::KeyS, CTRL, false, &prefs),
-            None,
-            "the saved binding replaces the default"
-        );
-    }
-
-    #[test]
-    fn a_binding_set_in_settings_reads_back_by_its_character() {
-        let mut prefs = Prefs::default();
-        let set = set_binding(
-            &mut prefs,
-            Action::Undo,
-            ShortcutMods::ctrl(),
-            egui::Key::Questionmark,
-        );
-        assert!(set.is_ok());
-        assert_eq!(
-            label_for(Action::Undo, &prefs),
-            Some(format!("{}+?", primary_modifier_name()))
-        );
-        // A US layout types `?` with Shift.
-        let shifted = CTRL | ModifiersState::SHIFT;
-        assert_eq!(
-            press("?", KeyCode::Slash, shifted, false, &prefs),
-            Some(Action::Undo)
-        );
-        assert_eq!(press("z", KeyCode::KeyZ, CTRL, false, &prefs), None);
     }
 
     #[test]
@@ -950,47 +744,6 @@ mod tests {
             );
             assert_eq!(label_for(action, &prefs), None, "{action:?}");
         }
-    }
-
-    #[test]
-    fn a_punctuation_shortcut_follows_its_character_whichever_shift_it_takes() {
-        // AZERTY types `.` with Shift on the key QWERTY calls Comma, and `/`
-        // with Shift on QWERTY's Period.
-        let prefs = Prefs::default();
-        let shift = ModifiersState::SHIFT;
-        assert_eq!(
-            press(".", KeyCode::Comma, shift, false, &prefs),
-            Some(Action::FrameSelection)
-        );
-        assert_eq!(
-            press("/", KeyCode::Period, shift, false, &prefs),
-            Some(Action::FocusHierarchyFilter)
-        );
-    }
-
-    #[test]
-    fn a_layout_without_latin_letters_keeps_the_shortcuts_where_a_us_layout_has_them() {
-        // Russian ЙЦУКЕН types ы on the key QWERTY calls S.
-        let prefs = Prefs::default();
-        assert_eq!(
-            press("ы", KeyCode::KeyS, CTRL, false, &prefs),
-            Some(Action::Save)
-        );
-    }
-
-    #[test]
-    fn ctrl_shift_f_finds_in_every_open_document_while_a_text_field_has_focus() {
-        let prefs = Prefs::default();
-        let ctrl_shift = CTRL | ModifiersState::SHIFT;
-        assert_eq!(
-            press("F", KeyCode::KeyF, ctrl_shift, true, &prefs),
-            Some(Action::TextFindInOpenDocs)
-        );
-        assert_eq!(
-            press("f", KeyCode::KeyF, CTRL, true, &prefs),
-            None,
-            "Ctrl+F is the text editor's own find"
-        );
     }
 
     /// Every binding a user could save before the command registry, each

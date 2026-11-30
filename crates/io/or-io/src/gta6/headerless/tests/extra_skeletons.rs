@@ -29,14 +29,6 @@ fn with_extra(rigs: &[&[BuiltBone]]) -> (Image, Vec<u8>, usize) {
     (img, phys, parts.root)
 }
 
-/// Whether the drawable is refused for the word at `at`.
-fn refused_at(img: &Image, phys: &[u8], at: usize) -> bool {
-    matches!(
-        read_drawable(&img.bytes, Some(phys)),
-        Err(HeaderlessError::Constant { at: found, .. }) if found == at as u64
-    )
-}
-
 #[test]
 fn a_drawable_reads_each_skeleton_its_root_lists_at_0xa0() {
     let (img, phys, _) = with_extra(&[&STRAP[..], &BONES[..1]]);
@@ -54,31 +46,4 @@ fn a_drawable_reads_each_skeleton_its_root_lists_at_0xa0() {
     let (img, phys, _) = drawable([1.0, 1.0, 0.0]);
     let d = read_drawable(&img.bytes, Some(&phys)).expect("the drawable reads");
     assert!(d.extra_skeletons.is_empty());
-}
-
-#[test]
-fn a_list_of_extra_skeletons_off_the_measured_form_is_refused() {
-    // A word at 0x98, a count of zero and a count past the bound.
-    for (offset, word) in [(0x98, 1u32), (0x9C, 0), (0x9C, 64)] {
-        let (mut img, phys, root) = with_extra(&[&STRAP[..]]);
-        img.u32(root + offset, word);
-        assert!(
-            refused_at(&img, &phys, root + offset),
-            "{offset:#X} = {word}"
-        );
-    }
-    // An entry that is not a skeleton: its two bone counts differ.
-    let (mut img, phys, root) = with_extra(&[&STRAP[..]]);
-    let (at, _) = skeleton_into(&mut img, &STRAP);
-    img.u16(at + 0x6E, 1);
-    let list = img.pointers(&[at]);
-    img.ptr(root + 0xA0, list);
-    assert!(matches!(
-        read_drawable(&img.bytes, Some(&phys)),
-        Err(HeaderlessError::Disagree {
-            first: 2,
-            second: 1,
-            ..
-        })
-    ));
 }

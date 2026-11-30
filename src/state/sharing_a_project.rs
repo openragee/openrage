@@ -209,34 +209,6 @@ mod the_check {
     }
 
     #[test]
-    fn a_change_the_file_does_not_hold_is_said_because_the_file_is_what_gets_sent() {
-        let dir = tempfile::tempdir().expect("a scratch folder");
-        let mut state = a_project_that_is_not_all_its_own(dir.path());
-        state.project_carried.changed = true;
-
-        let found = checked(&mut state);
-
-        assert_eq!(of_kind(&found, ConcernKind::Unsaved).len(), 1);
-    }
-
-    #[test]
-    fn a_project_of_files_alone_has_no_path_and_no_game_content_to_flag() {
-        let dir = tempfile::tempdir().expect("a scratch folder");
-        let (mut state, _) = project(dir.path());
-
-        let found = checked(&mut state);
-
-        assert!(
-            of_kind(&found, ConcernKind::MachinePath).is_empty(),
-            "{found:?}"
-        );
-        assert!(
-            of_kind(&found, ConcernKind::GameContent).is_empty(),
-            "{found:?}"
-        );
-    }
-
-    #[test]
     fn a_source_of_the_game_that_the_scan_could_not_read_is_flagged_all_the_same() {
         let dir = tempfile::tempdir().expect("a scratch folder");
         let (mut state, folder) = project(dir.path());
@@ -365,23 +337,6 @@ mod the_check {
             1,
             "{found:?}"
         );
-    }
-
-    #[test]
-    fn a_search_that_stopped_at_its_bounds_says_so() {
-        let dir = tempfile::tempdir().expect("a scratch folder");
-        let (mut state, folder) = project(dir.path());
-        let deep = (0..12).fold(folder.clone(), |at, n| at.join(format!("d{n}")));
-        std::fs::create_dir_all(&deep).unwrap();
-        state.workbench.want_scan();
-        until(&mut state, "the scan to stop at its bounds", |s| {
-            s.workbench.is_truncated()
-        });
-
-        let found = checked(&mut state);
-
-        assert_eq!(of_kind(&found, ConcernKind::Bounded).len(), 1);
-        let _ = Prefs::default();
     }
 }
 

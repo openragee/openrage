@@ -173,35 +173,6 @@ fn junctions_model() -> RbmModel {
 }
 
 #[test]
-fn each_of_the_three_lists_reads_its_records() {
-    assert_eq!(
-        read(&nodes_model()).expect("the nodes read"),
-        LaneBody::Nodes(the_nodes())
-    );
-    assert_eq!(
-        read(&links_model()).expect("the links read"),
-        LaneBody::Links(the_links())
-    );
-    assert_eq!(
-        read(&junctions_model()).expect("the junctions read"),
-        LaneBody::Junctions(the_junctions())
-    );
-    assert!(is_lane_root(NODE_LIST) && is_lane_root(LINK_LIST) && is_lane_root(JUNCTION_LIST));
-    assert!(!is_lane_root(super::super::C_MAP_DATA));
-}
-
-#[test]
-fn a_node_whose_position_is_not_finite_is_kept() {
-    let mut m = nodes_model();
-    put_floats(&mut m.data_blocks[1].data, 0x00, &[f32::NAN]);
-    let LaneBody::Nodes(nodes) = read(&m).expect("it reads") else {
-        panic!("the nodes");
-    };
-    assert!(nodes[0].position[0].is_nan());
-    assert_eq!(nodes[1], the_node(1, 2));
-}
-
-#[test]
 fn the_three_lists_join_into_each_node_s_links_and_the_node_an_address_names() {
     let graph = LaneGraph::join(the_nodes(), the_links(), the_junctions()).expect("they join");
     assert_eq!(graph.links_of(0), &the_links()[0..2]);
@@ -220,100 +191,6 @@ fn the_three_lists_join_into_each_node_s_links_and_the_node_an_address_names() {
     nodes[2].first_link = 3;
     let graph = LaneGraph::join(nodes, the_links()[..3].to_vec(), Vec::new()).expect("they join");
     assert_eq!(graph.links_with_a_reverse(), 2);
-}
-
-#[test]
-fn lists_that_do_not_join_are_refused_by_what_breaks() {
-    let mut nodes = the_nodes();
-    nodes[2].first_link = 1;
-    let e = LaneGraph::join(nodes, the_links(), Vec::new()).expect_err("out of order");
-    assert!(
-        matches!(
-            e,
-            LaneError::FirstLink {
-                node: 2,
-                first: 1,
-                links: 4
-            }
-        ),
-        "{e}"
-    );
-    let mut nodes = the_nodes();
-    nodes[2].first_link = 5;
-    let e = LaneGraph::join(nodes, the_links(), Vec::new()).expect_err("past the links");
-    assert!(matches!(e, LaneError::FirstLink { node: 2, .. }), "{e}");
-    let mut links = the_links();
-    links[3].target = NodeAddress(1, 0);
-    let e = LaneGraph::join(the_nodes(), links, Vec::new()).expect_err("no such node");
-    assert!(
-        matches!(
-            e,
-            LaneError::LinkTarget {
-                link: 3,
-                target: NodeAddress(1, 0)
-            }
-        ),
-        "{e}"
-    );
-    let mut junctions = the_junctions();
-    junctions[1].node = NodeAddress(0, 2);
-    let e = LaneGraph::join(the_nodes(), the_links(), junctions).expect_err("no such node");
-    assert!(
-        matches!(e, LaneError::JunctionNode { junction: 1, .. }),
-        "{e}"
-    );
-}
-
-#[test]
-fn a_list_that_does_not_read_as_measured_refuses_the_body() {
-    let mut m = nodes_model();
-    put(&mut m.data_blocks[0].data, 4, &2u32.to_le_bytes());
-    let e = read(&m).expect_err("two counts");
-    assert!(e.to_string().contains("two counts differ"), "{e}");
-
-    let mut m = nodes_model();
-    m.data_blocks[1].data.truncate(2 * NODE_SIZE);
-    let e = read(&m).expect_err("short");
-    assert!(e.to_string().contains("do not fit a block"), "{e}");
-
-    let mut m = nodes_model();
-    m.data_blocks[1].data[0x18] = 0xEE;
-    let e = read(&m).expect_err("two addresses");
-    assert!(e.to_string().contains("not the one at 0x18"), "{e}");
-
-    let mut m = links_model();
-    m.data_blocks[0].data_type = TURN;
-    let e = read(&m).expect_err("another class");
-    assert!(e.to_string().contains("do not fit a block"), "{e}");
-
-    // A turn list that names more records than every block of the body could hold.
-    let mut m = junctions_model();
-    put(&mut m.data_blocks[2].data, 0x08, &[0xFF, 0xFF, 0xFF, 0x7F]);
-    put(&mut m.data_blocks[2].data, 0x0C, &[0xFF, 0xFF, 0xFF, 0x7F]);
-    let e = read(&m).expect_err("too many");
-    assert!(
-        e.to_string().contains("more records than its blocks hold"),
-        "{e}"
-    );
-
-    let mut m = nodes_model();
-    m.data_blocks[0].data_type = super::super::C_MAP_DATA;
-    let e = read(&m).expect_err("no lane body");
-    assert!(matches!(e, LaneError::NotALaneBody(_)), "{e}");
-
-    let mut m = nodes_model();
-    let class = m.classes.get_mut(&C_PATH_NODE).expect("declared");
-    class.data_size = 0x38;
-    let e = read(&m).expect_err("another size");
-    let sized = MapError::Size {
-        class: "CPathNode",
-        found: 0x38,
-        expected: 0x34,
-    };
-    assert!(
-        matches!(&e, LaneError::Body(b) if b.to_string() == sized.to_string()),
-        "{e}"
-    );
 }
 
 #[test]

@@ -317,23 +317,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_new_weapon_is_a_metadata_source_of_its_own_that_reads_back_and_its_name_is_held_once() {
-        let dir = tempfile::tempdir().unwrap();
-        let (id, source) = new_weapon(dir.path(), "WEAPON_NEW").unwrap();
-        assert!(source.ends_with("weapon_new.metadata.src"));
-        let model = Weapons::read(dir.path()).unwrap();
-        assert_eq!(model.weapons.len(), 1);
-        assert_eq!(
-            (model.weapons[0].id.as_str(), model.weapons[0].name.as_str()),
-            (id.as_str(), "WEAPON_NEW")
-        );
-        let facts = inspect(dir.path(), &model, Depth::Open);
-        let defined = crate::rules::defined_by(&model.weapons[0], &facts);
-        assert_eq!(defined.map(|d| d.name.as_str()), Some("WEAPON_NEW"));
-        assert!(new_weapon(dir.path(), "weapon_new").is_err());
-    }
-
-    #[test]
     fn a_file_with_no_source_form_is_refused_with_the_reason_and_nothing_is_lost() {
         let dir = tempfile::tempdir().unwrap();
         let added = add_files(

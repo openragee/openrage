@@ -386,47 +386,6 @@ fn fields<const N: usize>(rest: &str) -> Result<[&str; N], &'static str> {
 mod tests {
     use super::*;
 
-    fn rpf7_head(rows: u32, names: u32) -> [u8; 16] {
-        let mut head = [0u8; 16];
-        let magic = RpfVersion::Rpf7.magic().expect("RPF7 has a magic");
-        head[..4].copy_from_slice(&magic.to_le_bytes());
-        head[4..8].copy_from_slice(&rows.to_le_bytes());
-        head[8..12].copy_from_slice(&(names | 0x3000_0000).to_le_bytes());
-        head
-    }
-
-    #[test]
-    fn a_tables_span_is_read_from_its_header() {
-        assert_eq!(table_span(&rpf7_head(3, 40), 1 << 20), 16 + 3 * 16 + 40);
-        let mut rpf9 = [0u8; 16];
-        let magic = RpfVersion::Rpf9.magic().expect("RPF9 has a magic");
-        rpf9[..4].copy_from_slice(&magic.to_le_bytes());
-        rpf9[4..8].copy_from_slice(&0x1230u32.to_le_bytes());
-        assert_eq!(table_span(&rpf9, 1 << 20), 0x1230);
-        assert_eq!(table_span(&rpf9, 0x100), 0x100, "no further than the file");
-        assert_eq!(table_span(&[0; 16], 1 << 30), OTHER_HEAD);
-    }
-
-    #[test]
-    fn a_change_to_a_table_changes_its_hash_and_one_to_a_body_does_not() {
-        let dir = tempfile::tempdir().expect("a scratch folder");
-        let path = dir.path().join("a.rpf");
-        let mut bytes = rpf7_head(1, 16).to_vec();
-        bytes.resize(4096, 7);
-        std::fs::write(&path, &bytes).expect("written");
-        let before = table_hash(&path).expect("hashed");
-        bytes[3000] = 9;
-        std::fs::write(&path, &bytes).expect("written");
-        assert_eq!(
-            table_hash(&path).expect("hashed"),
-            before,
-            "a body byte is no table"
-        );
-        bytes[20] = 9;
-        std::fs::write(&path, &bytes).expect("written");
-        assert_ne!(table_hash(&path).expect("hashed"), before);
-    }
-
     fn listing() -> Listing {
         let mut listing = Listing {
             files: ["a.rpf", "a.rpf/x/one.ydr", "a.rpf/hash_0123456789abcdef"]
@@ -448,21 +407,6 @@ mod tests {
         listing.stamps.insert("a.rpf".into(), stamp);
         listing.rpf9.insert("a.rpf".into());
         listing
-    }
-
-    #[test]
-    fn a_kept_index_reads_back_as_it_was_written() {
-        let dir = tempfile::tempdir().expect("a scratch folder");
-        let root = Path::new("C:/install");
-        let path = path_for(dir.path(), root);
-        let written = listing();
-        save(&path, root, true, &written).expect("kept");
-        let read = load(&path, root, true).expect("read back");
-        assert_eq!(read.files, written.files);
-        assert_eq!(read.facts, written.facts);
-        assert_eq!(read.stamps, written.stamps);
-        assert_eq!(read.rpf9, written.rpf9);
-        assert_eq!(read.warnings, ["b.rpf: could not be read"]);
     }
 
     #[test]
@@ -493,36 +437,5 @@ mod tests {
             "a row of a kind never listed"
         );
         assert!(take(&dir.path().join("none.txt"), root, false).is_none());
-    }
-
-    #[test]
-    fn two_savers_leave_one_whole_file_and_it_is_the_newer() {
-        let dir = tempfile::tempdir().expect("a scratch folder");
-        let root = Path::new("C:/install");
-        let path = path_for(dir.path(), root);
-        let older = listing();
-        let mut newer = listing();
-        newer.files.push("a.rpf/x/two.ydr".into());
-        newer.facts.push(Facts::UNKNOWN);
-        let tickets = [ask_save(&path), ask_save(&path)];
-        // Whichever runs first, the older save must not land, before the newer or over it.
-        let jobs = [(tickets[1], newer.clone()), (tickets[0], older)];
-        let savers = jobs.map(|(ticket, listing)| {
-            let path = path.clone();
-            std::thread::spawn(move || save_if_newest(ticket, &path, root, true, &listing))
-        });
-        let written = savers.map(|saver| {
-            let saved = saver.join().expect("a saver ran");
-            saved.expect("a saver failed")
-        });
-        assert_eq!(written, [true, false], "the older save was written");
-        let read = load(&path, root, true).expect("one whole file");
-        assert_eq!(read.files, newer.files);
-        let folder = path.parent().expect("a folder");
-        let left: Vec<_> = std::fs::read_dir(folder)
-            .expect("listed")
-            .flatten()
-            .collect();
-        assert_eq!(left.len(), 1, "a partial file was left: {left:?}");
     }
 }

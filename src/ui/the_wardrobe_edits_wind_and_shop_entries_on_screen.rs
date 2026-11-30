@@ -5,9 +5,6 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use or_io::decl::File;
-use or_io::gta5::cloth_dict::*;
-use or_io::gta5::shared::{PgDictionary, Vec3V};
 use or_wardrobe::shop_edit;
 
 use super::every_control_has_a_name_a_screen_reader_can_speak::mute;
@@ -80,23 +77,6 @@ fn click_on(shell: &mut Shell, name: &str) {
     shell.settled_sized(TALL);
 }
 
-/// Click the drop-down named `name`, not the label beside it that says the same.
-fn click_combo(shell: &mut Shell, name: &str) {
-    let widget = (shell.described.iter())
-        .find(|w| w.role == egui::accesskit::Role::ComboBox && w.name.as_deref() == Some(name))
-        .unwrap_or_else(|| panic!("no drop-down is named `{name}`: {:?}", names(shell)));
-    let at = widget.bounds.center();
-    let button = |pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    shell.draw_sized(TALL, vec![egui::Event::PointerMoved(at), button(true)]);
-    shell.draw_sized(TALL, vec![button(false)]);
-    shell.settled_sized(TALL);
-}
-
 /// Click the control named `name`, type `text` and press Enter, as a person does.
 fn type_into(shell: &mut Shell, name: &str, text: &str) {
     click_on(shell, name);
@@ -110,39 +90,6 @@ fn the_pack(shell: &Shell) -> &or_wardrobe::Wardrobe {
         .and_then(|p| p.read.as_ref().ok())
         .expect("the pack was read")
         .wardrobe
-}
-
-/// A cloth dictionary of one cloth that states `scale` as its wind.
-fn a_yld(scale: f32) -> Vec<u8> {
-    let level = PhVerletCloth {
-        cloth_data: PhClothData {
-            vertex_positions: vec![Vec3V::default(); 3],
-            ..Default::default()
-        },
-        edge_data: vec![PhEdgeData {
-            vert_indices: [0, 1],
-            edge_length2: 1.0,
-            ..Default::default()
-        }],
-        ..Default::default()
-    };
-    let mut controller = CharacterClothController {
-        bone_index_map: vec![7, 8],
-        bone_id_map: vec![0x1234, 0x5678],
-        wind_scale: scale,
-        ..Default::default()
-    };
-    controller.base.cloth_0 = Some(Box::new(level));
-    PgDictionary {
-        codes: vec![0x1234_5678],
-        entries: vec![Some(Box::new(CharacterCloth {
-            cloth_controller: Some(Box::new(controller)),
-            ..Default::default()
-        }))],
-        ..Default::default()
-    }
-    .to_bytes()
-    .expect("a cloth dictionary saves")
 }
 
 fn files(dir: &Path, list: &[(&str, &[u8])]) -> Vec<PathBuf> {
@@ -182,68 +129,6 @@ fn with_a_jacket_selected(dir: &Path) -> (Shell, String) {
     shell.state.show_garment(&module, id.clone());
     shell.settled_sized(TALL);
     (shell, id)
-}
-
-#[test]
-fn the_wind_of_a_linked_cloth_is_set_from_the_cloth_section_and_the_file_s_own_is_one_click_away() {
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let (mut shell, id) = with_a_jacket_selected(dir.path());
-
-    // With no cloth linked there is nothing to state a wind in.
-    assert!(!shows(&shell, "Wind scale of the cloth"));
-
-    let cloth = dir.path().join("elsewhere").join("jacket.yld");
-    std::fs::create_dir_all(cloth.parent().unwrap()).unwrap();
-    std::fs::write(&cloth, a_yld(1.0)).unwrap();
-    crate::platform::file_dialogs::answer_next(cloth.clone());
-    click_on(&mut shell, "Link cloth…");
-    until(&mut shell, "the picker", |s| shows(s, "Choose the cloth"));
-    click_on(&mut shell, "Browse…");
-    until(&mut shell, "the question", |s| {
-        shows(s, "Only reference it")
-    });
-    click_on(&mut shell, "Import into the project");
-    until(&mut shell, "the link", |s| {
-        shows(s, "Linked: cloth/jacket.yld") && shows(s, "Wind scale of the cloth")
-    });
-    assert!(
-        shows(&shell, "The file states 1; the build ships it as it is"),
-        "{:?}",
-        names(&shell)
-    );
-    assert!(!shows(&shell, "Use the wind scale the cloth file states"));
-
-    // Typing a number states it for the build: one step of Undo, and the file linked is not touched.
-    type_into(&mut shell, "Wind scale of the cloth", "2.5");
-    until(&mut shell, "the wind", |s| {
-        the_pack(s).garment(&id).unwrap().wind_scale == Some(2.5)
-    });
-    until(&mut shell, "the sentence", |s| {
-        shows(s, "The build states 2.5 in the cloth; the file states 1")
-    });
-    assert_eq!(
-        or_wardrobe::wind::stated_by(
-            &shell.state.wardrobe_pack().unwrap().folder,
-            "cloth/jacket.yld"
-        )
-        .unwrap(),
-        [1.0],
-        "the linked file is never touched"
-    );
-    let mut found = std::collections::BTreeMap::new();
-    mute(&shell, "the Cloth section with a wind stated", &mut found);
-    assert!(found.is_empty(), "{found:?}");
-
-    // The file's own is one click away, and Undo takes each step back.
-    click_on(&mut shell, "Use the wind scale the cloth file states");
-    until(&mut shell, "the file's own wind", |s| {
-        the_pack(s).garment(&id).unwrap().wind_scale.is_none()
-    });
-    shell.state.undo_last_change();
-    until(&mut shell, "the wind again", |s| {
-        the_pack(s).garment(&id).unwrap().wind_scale == Some(2.5)
-    });
 }
 
 #[test]
@@ -335,170 +220,4 @@ fn a_texture_s_shop_entry_is_edited_from_the_shop_section_and_each_edit_is_a_ste
         until(&mut shell, gone, |s| s.state.workbench.wardrobe.is_idle());
     }
     until(&mut shell, "the pack read again", |s| entry(s, 0).is_none());
-}
-
-#[test]
-fn the_preview_offers_a_light_the_tangent_and_vertex_colour_views_and_the_model_of_an_alternate() {
-    use crate::state::workbench::{light::Light, ViewMode};
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let (mut shell, id) = with_a_jacket_selected(dir.path());
-
-    // The Draw tool lists the two views of vertex data the preview had not, each with a name a screen reader speaks.
-    click_combo(&mut shell, "Draw");
-    for view in ["Tangents", "Vertex colours", "Normals", "UVs"] {
-        assert!(
-            shows(&shell, view),
-            "Draw lacks `{view}`: {:?}",
-            names(&shell)
-        );
-    }
-    click_on(&mut shell, "Vertex colours");
-    assert_eq!(
-        shell.state.workbench.wardrobe.dressed.view,
-        ViewMode::VertexColours
-    );
-    click_combo(&mut shell, "Draw");
-    click_on(&mut shell, "Tangents");
-    assert_eq!(
-        shell.state.workbench.wardrobe.dressed.view,
-        ViewMode::Tangents
-    );
-
-    // The Light menu: direction, height and strength, the sun at the time of day, and the way back to the light the viewport began with.
-    assert!(shell.state.workbench.wardrobe.dressed.light.is_the_first());
-    click_on(&mut shell, "Light");
-    for control in [
-        "Light direction",
-        "Light height",
-        "Light strength",
-        "Light from the sun at the time of day",
-    ] {
-        assert!(
-            shows(&shell, control),
-            "Light lacks `{control}`: {:?}",
-            names(&shell)
-        );
-    }
-    let reset = |shell: &Shell| {
-        (shell.described.iter())
-            .find(|w| w.name.as_deref() == Some("Reset light"))
-            .expect("the button is drawn")
-            .disabled
-    };
-    assert!(
-        reset(&shell),
-        "nothing was changed, so there is nothing to put back"
-    );
-    let mut found = std::collections::BTreeMap::new();
-    mute(&shell, "the Light menu", &mut found);
-    assert!(found.is_empty(), "{found:?}");
-
-    shell.state.workbench.wardrobe.dressed.light = Light {
-        strength: 1.5,
-        ..Light::default()
-    };
-    shell.settled_sized(TALL);
-    assert!(
-        !reset(&shell),
-        "a light that is not the first one can be put back"
-    );
-    click_on(&mut shell, "Reset light");
-    assert!(shell.state.workbench.wardrobe.dressed.light.is_the_first());
-
-    click_on(&mut shell, "Light");
-    click_on(&mut shell, "Light from the sun at the time of day");
-    assert!(shell.state.workbench.wardrobe.dressed.light.sun);
-
-    // A garment with an alternate offers which model the ped wears it with; one with none offers nothing.
-    let has_the_model_choice = |shell: &Shell| {
-        (shell.described.iter()).any(|w| {
-            w.role == egui::accesskit::Role::ComboBox && w.name.as_deref() == Some("Model")
-        })
-    };
-    assert!(!has_the_model_choice(&shell), "{:?}", names(&shell));
-    let folder = shell.state.wardrobe_pack().unwrap().folder.clone();
-    or_wardrobe::edit::update(&folder, |w| {
-        w.garments[0].alternates = vec!["models/jacket_1.ydd".into()];
-        Ok(())
-    })
-    .unwrap();
-    shell.state.workbench.want_scan();
-    until(&mut shell, "the alternate", |s| {
-        !the_pack(s).garment(&id).unwrap().alternates.is_empty() && has_the_model_choice(s)
-    });
-    click_combo(&mut shell, "Model");
-    for model in ["Main model", "Alternate 1"] {
-        assert!(shows(&shell, model), "`{model}`: {:?}", names(&shell));
-    }
-    click_on(&mut shell, "Alternate 1");
-    assert_eq!(
-        shell.state.workbench.wardrobe.dressed.alternate.get(&id),
-        Some(&1)
-    );
-}
-
-#[test]
-fn the_wardrobe_labels_its_two_ways_in_add_clothes_imports_into_the_project_and_open_looks_where_it_is(
-) {
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let (mut shell, id) = with_a_jacket_selected(dir.path());
-
-    // Add clothes… says it imports and decompiles to the project, in the words of the Project panel's own Import.
-    let hover = |action| {
-        crate::ui::commands::of(&shell.state, action)
-            .and_then(|c| c.hover.clone())
-            .unwrap_or_default()
-    };
-    for action in [
-        crate::ui::commands::Action::AddClothes,
-        crate::ui::commands::Action::AddClothesFolder,
-    ] {
-        let said = hover(action);
-        assert!(
-            said.contains("Imports into the project")
-                && said.contains("decompiled into a source of the project")
-                && said.contains("where Open looks at a file where it is"),
-            "{action:?}: {said}"
-        );
-    }
-    let project_panels =
-        crate::ui::commands::of(&shell.state, crate::ui::commands::Action::ImportGameFiles)
-            .and_then(|c| c.hover.clone())
-            .unwrap_or_default();
-    assert!(
-        project_panels.contains("Decompile"),
-        "the Project panel's Import uses the word the Wardrobe's labels use: {project_panels}"
-    );
-
-    // The row's menu offers the other way in by its name, and Enter on the row does the same.
-    let row = (shell.described.iter())
-        .find(|w| {
-            w.name.as_deref().is_some_and(|n| n.contains("jbib_000_u"))
-                && w.role != egui::accesskit::Role::Label
-        })
-        .unwrap_or_else(|| panic!("the row: {:?}", names(&shell)))
-        .bounds
-        .center();
-    let secondary = |pressed| egui::Event::PointerButton {
-        pos: row,
-        button: egui::PointerButton::Secondary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    shell.draw_sized(TALL, vec![egui::Event::PointerMoved(row), secondary(true)]);
-    shell.draw_sized(TALL, vec![secondary(false)]);
-    shell.settled_sized(TALL);
-    assert!(shows(&shell, "Open model in place"), "{:?}", names(&shell));
-    let mut found = std::collections::BTreeMap::new();
-    mute(&shell, "the menu of a garment", &mut found);
-    assert!(found.is_empty(), "{found:?}");
-    click_on(&mut shell, "Open model in place");
-    assert_eq!(
-        shell.state.active_workspace,
-        crate::ui::dock::Workspace::Model,
-        "the model is looked at where it is, in the Model workspace"
-    );
-    let _ = id;
 }

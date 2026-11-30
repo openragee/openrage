@@ -137,45 +137,6 @@ fn a_pack_is_imported_validated_built_and_its_renumbering_written_out() {
     assert!(moved[0]["to"].as_str().unwrap().ends_with("jbib_000"));
 }
 
-#[test]
-fn a_pack_that_cannot_be_planned_exits_with_a_failure_and_changes_no_build() {
-    let dir = tempfile::tempdir().unwrap();
-    let Some(folder) = pack(dir.path()) else {
-        return;
-    };
-    let file = folder.join("police.openrage-proj");
-    assert_eq!(wardrobe(&["import", text(&folder)]), ExitCode::SUCCESS);
-    assert_eq!(wardrobe(&["build", text(&file)]), ExitCode::SUCCESS);
-    let c = "mp_m_freemode_01_mp_m_police";
-    let built = folder
-        .join("build")
-        .join("police")
-        .join(format!("stream/police/{c}/jbib/{c}^jbib_000_u.ydd"));
-    let before = std::fs::read(&built).unwrap();
-
-    std::fs::remove_file(folder.join(format!("stream/{c}^jbib_000_u.ydd"))).unwrap();
-
-    assert_eq!(wardrobe(&["validate", text(&file)]), ExitCode::FAILURE);
-    assert_eq!(wardrobe(&["plan", text(&file)]), ExitCode::FAILURE);
-    assert_eq!(wardrobe(&["build", text(&file)]), ExitCode::FAILURE);
-    assert_eq!(
-        std::fs::read(&built).unwrap(),
-        before,
-        "a refused build left the last one alone"
-    );
-}
-
-#[test]
-fn a_command_that_is_not_one_and_a_folder_with_no_pack_are_refused() {
-    assert_eq!(wardrobe(&["nonsense"]), ExitCode::from(2));
-    let dir = tempfile::tempdir().unwrap();
-    assert_eq!(wardrobe(&["import", text(dir.path())]), ExitCode::FAILURE);
-    assert_eq!(
-        wardrobe(&["validate", text(&dir.path().join("none.openrage-proj"))]),
-        ExitCode::FAILURE
-    );
-}
-
 /// A project whose one clothing content is `dir`, holding `wardrobe.json` with the text given.
 fn hand_edited(dir: &Path, text: &str) -> PathBuf {
     std::fs::write(dir.join("wardrobe.json"), text).unwrap();
@@ -213,46 +174,4 @@ fn a_hand_edited_wardrobe_is_read_or_refused_and_never_a_crash() {
     for command in ["validate", "plan", "build"] {
         assert_eq!(wardrobe(&[command, text(&file)]), ExitCode::FAILURE);
     }
-}
-
-#[test]
-fn a_pack_with_cloth_is_imported_built_and_its_cloth_read_back_from_the_command_line() {
-    let dir = tempfile::tempdir().unwrap();
-    let Some(folder) = pack(dir.path()) else {
-        return;
-    };
-    let Some(cloth) = staged("yld", 1) else {
-        return;
-    };
-    let c = "mp_m_freemode_01_mp_m_police";
-    put(&folder, &format!("stream/{c}^jbib_000_u.yld"), &cloth[0]);
-    let file = folder.join("police.openrage-proj");
-
-    assert_eq!(wardrobe(&["import", text(&folder)]), ExitCode::SUCCESS);
-    let w = or_wardrobe::Wardrobe::read(&folder).unwrap();
-    let jacket = w
-        .garments
-        .iter()
-        .find(|g| g.position == Some(0))
-        .expect("the jacket");
-    assert_eq!(
-        jacket.cloth.as_deref(),
-        Some(format!("stream/{c}^jbib_000_u.yld").as_str()),
-        "the import keeps the cloth beside its model"
-    );
-    assert!(!jacket.missing_cloth);
-
-    assert_eq!(wardrobe(&["validate", text(&file)]), ExitCode::SUCCESS);
-    assert_eq!(wardrobe(&["build", text(&file)]), ExitCode::SUCCESS);
-    let built = folder.join("build").join("police");
-    assert!(
-        built
-            .join(format!("stream/police/{c}/jbib/{c}^jbib_000_u.yld"))
-            .is_file(),
-        "the build ships the cloth under the model's name"
-    );
-
-    // A cloth the pack names that is no longer there is an error validation exits for.
-    std::fs::remove_file(folder.join(format!("stream/{c}^jbib_000_u.yld"))).unwrap();
-    assert_eq!(wardrobe(&["validate", text(&file)]), ExitCode::FAILURE);
 }

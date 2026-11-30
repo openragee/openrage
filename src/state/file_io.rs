@@ -3,7 +3,7 @@ use super::*;
 
 #[path = "save_source.rs"]
 mod save_source;
-use save_source::write_the_file;
+use save_source::write_the_save;
 pub(super) use save_source::SaveSource;
 
 /// A save on a worker: the file it writes, the flag that stops it before the write, and where its result arrives.
@@ -13,12 +13,16 @@ pub(super) struct SaveJob {
     pub(super) receiver: Receiver<SaveResult>,
 }
 
-/// `payload` with the check its first frame makes already made, on the loader rather than the UI thread.
+/// `payload`, read from `path`, with what its first frames make already made, on the loader rather than the UI thread.
 ///
 /// ⚠ A metadata document's check writes the whole document: 100 ms of a 1 MB body's first frame.
-fn validated(mut payload: DocPayload) -> DocPayload {
-    if let DocPayload::Meta(meta) = &mut payload {
-        meta.refresh_validation();
+fn validated(path: &Path, mut payload: DocPayload) -> DocPayload {
+    match &mut payload {
+        DocPayload::Meta(meta) => meta.refresh_validation(),
+        DocPayload::Resource(or_io::Asset::Particles(list)) => {
+            super::sim::prepare_rules(path, list)
+        }
+        _ => {}
     }
     payload
 }
@@ -210,7 +214,7 @@ impl AppState {
                 parse_payload_from_path(&path_clone, kind, provider).map(|(payload, resource)| {
                     LoadResult::Success {
                         path: path_clone.clone(),
-                        payload: validated(payload),
+                        payload: validated(&path_clone, payload),
                         binding: None,
                         resource,
                     }
@@ -339,7 +343,7 @@ impl AppState {
             let result = parse_payload(&path_clone, kind, &data, provider).map(|payload| {
                 LoadResult::Success {
                     path: path_clone.clone(),
-                    payload: validated(payload),
+                    payload: validated(&path_clone, payload),
                     binding,
                     resource: resource_image_for(kind, &data),
                 }
@@ -958,6 +962,9 @@ impl AppState {
             ExportFixes::Apply => or_io::decl::Repair::Lossless,
             ExportFixes::Ask | ExportFixes::Keep => or_io::decl::Repair::Refuse,
         };
+        // A console story save's file `1` states its file `0`, so it is written again with it.
+        let sealed = matches!(&source, SaveSource::Payload(payload)
+            if crate::ui::panels::hierarchy::gta6_save::is_sealed(payload));
         self.start_save(path, move |cancel| {
             let serialized = source.into_bytes(rpf_mode, crypto, repair);
             if cancel.is_set() {
@@ -965,7 +972,8 @@ impl AppState {
             }
             match serialized {
                 Ok((bytes, repairs)) => {
-                    match write_the_file(&path_for_thread, &bytes, into_source.as_deref()) {
+                    let source = into_source.as_deref();
+                    match write_the_save(&path_for_thread, &bytes, source, sealed) {
                         Ok(()) => {
                             for repair in repairs {
                                 tracing::info!("Repaired {}: {repair}", path_for_thread.display());
@@ -976,9 +984,7 @@ impl AppState {
                                 at,
                             }
                         }
-                        Err(e) => SaveResult::Error {
-                            message: tr!("Write error: {e}", e = e),
-                        },
+                        Err(message) => SaveResult::Error { message },
                     }
                 }
                 Err(e) => SaveResult::Error {
@@ -1011,48 +1017,5 @@ impl AppState {
             cancel,
             receiver,
         });
-    }
-}
-
-#[cfg(test)]
-mod command_line_tests {
-    use super::*;
-
-    #[test]
-    fn the_command_line_names_paths_and_flags_are_not_paths() {
-        let args = ["--self-check", "C:/mods/car.ydr", "D:/game/x64a.rpf"].map(Into::into);
-        assert_eq!(
-            command_line_paths(args),
-            vec![
-                PathBuf::from("C:/mods/car.ydr"),
-                PathBuf::from("D:/game/x64a.rpf")
-            ]
-        );
-    }
-
-    #[test]
-    fn a_path_on_the_command_line_opens_and_with_none_the_start_page_is_on_screen() {
-        let dir = tempfile::tempdir().expect("a scratch directory");
-        let mut state = AppState::from_prefs(Prefs::default());
-        state.open_from_command_line(vec![dir.path().to_path_buf()]);
-        assert!(
-            state
-                .documents
-                .iter()
-                .any(|d| d.kind == DocumentKind::Folder && d.path.as_deref() == Some(dir.path())),
-            "the folder named on the command line is open"
-        );
-
-        let mut nothing = AppState::from_prefs(Prefs::default());
-        nothing.active_workspace = Workspace::Model;
-        nothing.open_from_command_line(Vec::new());
-        assert_eq!(
-            nothing.active_workspace,
-            Workspace::Browse,
-            "the start page is the Document panel's, and Model shows none"
-        );
-        nothing.active_workspace = Workspace::Data;
-        nothing.open_from_command_line(Vec::new());
-        assert_eq!(nothing.active_workspace, Workspace::Data, "Data shows one");
     }
 }

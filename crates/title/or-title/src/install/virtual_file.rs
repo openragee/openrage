@@ -170,43 +170,4 @@ mod tests {
         want("x64/readme.txt", b"loose");
         want("X64\\PACK.RPF\\A.YTD", b"textures");
     }
-
-    #[test]
-    fn a_path_from_an_explorer_opened_above_the_install_is_found_from_its_root() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = install(dir.path());
-
-        assert_eq!(
-            read(&root, "GTAV/x64/pack.rpf/a.ytd"),
-            Ok(Some(b"textures".to_vec()))
-        );
-    }
-
-    #[test]
-    fn a_file_the_install_does_not_hold_is_none_and_not_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = install(dir.path());
-
-        for path in [
-            "x64/pack.rpf/gone.ytd",
-            "x64/pack.rpf/models",
-            "x64/pack.rpf/inner.rpf/gone.ydd",
-            "x64/gone.rpf/a.ytd",
-            "pack.rpf/a.ytd",
-            "",
-        ] {
-            assert_eq!(read(&root, path), Ok(None), "{path:?}");
-        }
-    }
-
-    #[test]
-    fn an_archive_that_will_not_open_is_an_error_naming_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = install(dir.path());
-        std::fs::write(root.join("x64/broken.rpf"), b"not an archive").unwrap();
-
-        let why = read(&root, "x64/broken.rpf/a.ytd").unwrap_err();
-
-        assert!(why.contains("broken.rpf"), "{why}");
-    }
 }

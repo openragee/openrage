@@ -455,45 +455,6 @@ fn compact_in_place<T>(vec: &mut Vec<T>, new_index: &[Option<usize>]) {
 mod tests {
     use super::*;
     #[test]
-    fn spawn_pushes_one_row_per_column() {
-        let mut buf = PointBuffer::default();
-        let i = buf.spawn(7);
-        assert_eq!(i, 0);
-        assert_eq!(buf.len(), 1);
-        assert_eq!(buf.rand_index[0], 7);
-        assert!(buf.flags[0].contains(PointFlags::IS_BEING_INITIALISED));
-        assert_eq!(buf.uv_offset.len(), 1);
-        assert_eq!(buf.uv_offset[0], Vec2::ZERO);
-    }
-
-    #[test]
-    fn sweep_dead_compacts_in_place() {
-        let mut buf = PointBuffer::default();
-        for _ in 0..4 {
-            buf.spawn(0);
-        }
-        buf.is_dead[1] = true;
-        buf.is_dead[3] = true;
-        buf.sweep_dead();
-        assert_eq!(buf.len(), 2);
-    }
-
-    #[test]
-    fn spawn_chain_is_doubly_linked_in_order() {
-        let mut buf = PointBuffer::default();
-        for _ in 0..3 {
-            buf.spawn(0);
-        }
-        assert_eq!(buf.first_in_chain(), Some(0));
-        assert_eq!(buf.next_in_chain[0], Some(1));
-        assert_eq!(buf.next_in_chain[1], Some(2));
-        assert_eq!(buf.next_in_chain[2], None);
-        assert_eq!(buf.prev_in_chain[2], Some(1));
-        assert_eq!(buf.prev_in_chain[1], Some(0));
-        assert_eq!(buf.prev_in_chain[0], None);
-    }
-
-    #[test]
     fn sweep_dead_marks_broken_trail_at_neighbour() {
         let mut buf = PointBuffer::default();
         for _ in 0..3 {

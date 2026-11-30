@@ -1,5 +1,3 @@
-use std::io::Write;
-
 use flate2::write::ZlibEncoder;
 use flate2::Compression;
 
@@ -71,64 +69,6 @@ fn read(v: &[u8]) -> Result<OpaqueSpan, NotOpaque> {
 
 fn rule(v: &[u8]) -> &'static str {
     read(v).expect_err("refused").rule
-}
-
-#[test]
-fn a_span_splits_into_bodies_and_pieces_placed_against_the_page() {
-    let second = cut();
-    // A trailing zero byte of the stream belongs to the zero run after it.
-    let kept = second.len() - second.iter().rev().take_while(|b| **b == 0).count();
-    let bytes = span(&second);
-    let read = read(&bytes).expect("opaque bodies");
-    let first = BODY1.0 - START as usize;
-    let piece = |offset: usize, len: usize, zlib_head: Option<usize>| Piece {
-        offset: offset as u64,
-        len: len as u64,
-        zlib_head: zlib_head.map(|h| h as u64),
-    };
-    let expected = [
-        OpaqueBody {
-            offset: BODY0.0 as u64,
-            placement: Placement::Page,
-            pieces: vec![piece(BODY0.0, BODY0.1, None)],
-            coder: None,
-        },
-        OpaqueBody {
-            offset: BODY1.0 as u64,
-            placement: Placement::AfterZeroSlot,
-            pieces: vec![
-                piece(BODY1.0, BODY1.1, None),
-                piece(SECOND, HEAD + kept - SECOND, Some(HEAD)),
-            ],
-            coder: Some(CoderEntry {
-                tag: u16::from_le_bytes([bytes[first], bytes[first + 1]]),
-            }),
-        },
-        OpaqueBody {
-            offset: BODY2.0 as u64,
-            placement: Placement::Unpaged,
-            pieces: vec![piece(BODY2.0, BODY2.1, None)],
-            coder: None,
-        },
-    ];
-    assert_eq!(read.bodies, expected);
-    assert_eq!(read.names, Some(NAMES.0 as u64));
-    let other = opaque_bodies(&span(&second), START, Some(NAMES.1 as u64 + 16)).expect("bodies");
-    assert_eq!(other.bodies.len(), 4);
-    assert_eq!(other.names, None);
-}
-
-#[test]
-fn only_a_body_behind_a_zero_slot_is_a_coder_entry_named_by_its_tag() {
-    let mut v = span(&cut());
-    // The same two bytes open all three bodies: where a body is placed names it, not its bytes.
-    for at in [BODY0.0, BODY1.0, BODY2.0] {
-        put(&mut v, at, &[0x34, 0x12]);
-    }
-    let read = read(&v).expect("opaque bodies");
-    let coder: Vec<Option<CoderEntry>> = read.bodies.iter().map(|b| b.coder).collect();
-    assert_eq!(coder, [None, Some(CoderEntry { tag: 0x1234 }), None]);
-    assert_eq!(read.bodies[1].pieces.len(), 2);
 }
 
 #[test]

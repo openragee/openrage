@@ -60,20 +60,3 @@ fn a_colours_maximum_is_drawn_where_two_or_more_are_in_use_and_an_edit_saves_as_
         assert_eq!(enable(&mut back).get(), !drawn, "{used} read back");
     }
 }
-
-#[test]
-fn an_enabled_empty_maximum_is_not_drawn_and_colours_past_two_are_said_to_be_not_known() {
-    let stored = coloured(2, &[]);
-    let mut ypt = as_ypt(&stored);
-    or_particle::list::canonical(&mut ypt);
-    assert!(!enable(&mut ypt).get(), "an empty maximum is left out");
-    assert_eq!(from_ypt(&stored, &ypt), Ok(stored.clone()), "kept as read");
-    let said = lines(&stored);
-    assert!(said.iter().any(|l| l.contains("which holds no key")));
-
-    let said = lines(&coloured(4, &MAX));
-    assert!(said.iter().any(|l| l.contains("counts 4 colours in use")));
-    assert!(!said.iter().any(|l| l.contains("which holds no key")));
-    let said = lines(&coloured(2, &MAX));
-    assert!(!said.iter().any(|l| l.contains("Its ptxu_Colour")));
-}

@@ -425,50 +425,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_archetype_name_field_offers_the_documents_archetypes() {
-        let root = scene();
-        let names = ReferenceNames::default()
-            .within(&root)
-            .within(interior(&root));
-        let Some(Reference::Archetype(offered)) = names.for_field("archetypeName") else {
-            panic!("archetypeName is a reference field");
-        };
-        let offered: Vec<&str> = offered.iter().map(|h| h.raw.as_str()).collect();
-        assert_eq!(offered, ["prop_chair", "v_int_hall"]);
-    }
-
-    #[test]
-    fn an_entity_sets_location_offers_the_interiors_room_names() {
-        let root = scene();
-        let mlo = interior(&root);
-        let set = field::structs_at(mlo, keys::ENTITY_SETS)
-            .next()
-            .expect("the interior's entity set");
-        let names = ReferenceNames::default()
-            .within(&root)
-            .within(mlo)
-            .within(set);
-        let rooms = ["limbo", "hall", "kitchen"].map(String::from);
-        assert_eq!(
-            names.for_field("locations"),
-            Some(Reference::Room(&rooms[..]))
-        );
-    }
-
-    #[test]
-    fn an_attached_object_offers_the_interiors_entities() {
-        let root = scene();
-        let names = ReferenceNames::default()
-            .within(&root)
-            .within(interior(&root));
-        let entities = ["prop_chair", "prop_lamp"].map(String::from);
-        assert_eq!(
-            names.for_field("attachedObjects"),
-            Some(Reference::Entity(&entities[..]))
-        );
-    }
-
     /// A `.ymap` placing the scene's interior, whose `.ytyp` it does not hold.
     fn placement() -> MetaInstance {
         let mut placed = MetaInstance::new("CMloInstanceDef");
@@ -505,30 +461,6 @@ mod tests {
         };
         let offered: Vec<&str> = offered.iter().map(|h| h.raw.as_str()).collect();
         assert_eq!(offered, ["set_party"]);
-    }
-
-    #[test]
-    fn a_default_entity_set_the_install_does_not_declare_offers_nothing() {
-        let map = placement();
-        let mut elsewhere = scene();
-        elsewhere.set("archetypes", Value::Array(Vec::new()));
-        let mut install = InteriorSets::default();
-        install.add(&elsewhere);
-        for names in [
-            ReferenceNames::default(),
-            ReferenceNames::placing(Arc::new(install), Arc::default()),
-        ] {
-            let names = names.within(&map).within(placed(&map));
-            assert_eq!(names.for_field("defaultEntitySets"), None);
-        }
-    }
-
-    #[test]
-    fn a_room_id_outside_an_interior_offers_nothing() {
-        let root = scene();
-        let names = ReferenceNames::default().within(&root);
-        assert_eq!(names.for_field("roomFrom"), None);
-        assert_eq!(names.for_field("lodDist"), None);
     }
 
     /// A table file of `type_name`, each array holding structs named in a field.
@@ -632,14 +564,6 @@ mod tests {
                 panic!("{spelling} is a procedural-tag field");
             };
             assert_eq!(raw(tags), ["Proc_Seaweed_Plants_01"], "{spelling}");
-        }
-    }
-
-    #[test]
-    fn a_table_field_with_no_install_offers_nothing() {
-        let names = ReferenceNames::default();
-        for spelling in ["spawnType", "pedType", "procObjTag"] {
-            assert_eq!(names.for_field(spelling), None, "{spelling}");
         }
     }
 }

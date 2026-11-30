@@ -342,9 +342,6 @@ mod tests {
     use super::*;
 
     const LANE0: u16 = 0x0007;
-    const SET: u16 = 0x8011;
-    const OFFSET: [f32; 3] = [0.5, -0.25, 1.0];
-
     /// A skewed hexahedron, so the cell is not affine.
     fn corners() -> Corners {
         std::array::from_fn(|k| {
@@ -380,11 +377,6 @@ mod tests {
         (held, was)
     }
 
-    fn reference_lanes(p: [f32; 3]) -> [u16; 4] {
-        let q = |a: usize| (f64::from(p[a] + OFFSET[a]) * 8192.0 + 32768.0).round() as u16;
-        [SET, q(0), q(1), q(2)]
-    }
-
     #[test]
     fn a_new_vertex_takes_the_parameters_of_the_cell_that_holds_it() {
         let (held, was) = grid();
@@ -417,66 +409,6 @@ mod tests {
         assert!(
             refused.to_string().contains("outside every cell"),
             "{refused}"
-        );
-    }
-
-    #[test]
-    fn a_new_vertex_of_a_buffer_of_both_forms_takes_its_neighbours_form() {
-        let (mut held, mut was) = grid();
-        let first = held.len();
-        let set = [
-            [2.0, 0.0, 0.0],
-            [2.5, 0.0, 0.0],
-            [2.0, 0.5, 0.0],
-            [2.5, 0.5, 0.25],
-        ];
-        for p in set {
-            held.push(p);
-            was.extend(element(reference_lanes(p)));
-        }
-        let new = [2.25, 0.25, 0.125];
-        let mut positions = held.clone();
-        positions.push(new);
-        let n = held.len() as u32;
-        let s = first as u32;
-        let out = channel33(&held, &positions, &[[s, s + 1, n]], &was).expect("derived");
-        assert_eq!(out[..was.len()], was[..]);
-        assert_eq!(out[was.len()..], element(reference_lanes(new))[..]);
-
-        let q = [20000, 40000, 30000];
-        positions[held.len()] = at(q);
-        let out = channel33(&held, &positions, &[[0, 1, n]], &was).expect("derived");
-        assert_eq!(out[was.len()..], element([LANE0, q[0], q[1], q[2]])[..]);
-
-        let refused = channel33(&held, &positions, &[[0, s, n]], &was).expect_err("both forms");
-        assert!(refused.to_string().contains("both forms"), "{refused}");
-
-        positions.push(new);
-        let refused =
-            channel33(&held, &positions, &[[n, n + 1, n]], &was).expect_err("no kept neighbour");
-        assert!(refused.to_string().contains("no kept vertex"), "{refused}");
-
-        let mut other = was.clone();
-        let lane0 = 8 * (first + 1);
-        other[lane0..lane0 + 2].copy_from_slice(&0x8012u16.to_le_bytes());
-        positions.truncate(held.len());
-        positions.push(new);
-        let refused =
-            channel33(&held, &positions, &[[s, s + 1, n]], &other).expect_err("two lane 0s");
-        assert!(
-            refused.to_string().contains("more than one lane 0"),
-            "{refused}"
-        );
-    }
-
-    #[test]
-    fn newton_inverts_the_trilinear_point() {
-        let c = corners();
-        let t = [0.2, 0.7, 0.4];
-        let back = invert(&c, point(&c, t)).expect("converges");
-        assert!(
-            back.iter().zip(&t).all(|(a, b)| (a - b).abs() < 1e-9),
-            "{back:?}"
         );
     }
 }

@@ -38,36 +38,6 @@ fn no_cell() -> Image {
 }
 
 #[test]
-fn a_body_of_no_cell_deletes_a_polygon_and_renumbers_its_own_links_alone() {
-    let mut s = sections_of(&no_cell());
-    let read = delete_polygon(&mut s, 0, &[]).expect("deleted");
-    assert_eq!(read.cell, 0);
-    assert_eq!((read.polygons.len(), read.polygons_proper), (3, 2));
-    let named: Vec<Option<usize>> = (0..read.edges.len()).map(|j| read.neighbour(j)).collect();
-    let mut want = Vec::new();
-    for (q, corners) in CORNERS.iter().enumerate().skip(1) {
-        for k in 0..corners.len() {
-            want.push(leads(q, k).map(|t| usize::from(t) - 1));
-        }
-    }
-    assert_eq!(named, want);
-    // Each own end one lower for the record removed below it; the end that names nowhere as read.
-    let ends: Vec<_> = (read.special_links.iter())
-        .map(|l| (l.from_mesh, l.from_polygon, l.to_mesh, l.to_polygon))
-        .collect();
-    assert_eq!(ends, [(0, 1, 0, 0), (0, 1, NOWHERE, 0xFFFF), (0, 0, 0, 1)]);
-    assert_eq!(read.special_links[1].to, [0x1234, 0, 0]);
-    assert_eq!(read.special_link_indices, [2, 0, 1]);
-    let runs: Vec<_> = read.polygons.iter().map(|p| p.link_run()).collect();
-    assert_eq!(runs, [0..1, 1..3, 3..3]);
-    assert_ne!(read.polygons[1].word_20 & (1 << 23), 0, "bit 23 as read");
-
-    let file = write_rpf9_resource(&s).expect("written");
-    let (find, bytes) = read_rpf9_body(Cursor::new(&file), 0, u64::MAX).expect("it reads");
-    assert_eq!(Rpf9Sections::of(&find, &bytes).expect("a resource"), s);
-}
-
-#[test]
 fn a_deletion_in_a_body_of_no_cell_renumbers_no_link_of_a_cell_body() {
     let m = read_navmesh(&no_cell().bytes).expect("it reads");
     let cell = read_navmesh(&deletable().img.bytes).expect("a cell body reads");

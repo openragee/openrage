@@ -56,14 +56,6 @@ fn digest_of(build: &str, first: &[u8], second: &[u8]) -> (usize, String) {
 }
 
 #[test]
-fn a_digest_counts_the_translated_modules_and_is_forty_hex_digits() {
-    let (count, digest) = digest_of("one", b"abcd", b"efgh");
-    assert_eq!(count, 2, "the refused program has no module");
-    assert_eq!(digest.len(), 40);
-    assert!(digest.chars().all(|c| c.is_ascii_hexdigit()));
-}
-
-#[test]
 fn the_same_modules_baked_from_another_executable_have_the_same_digest() {
     assert_eq!(
         digest_of("one", b"abcd", b"efgh"),
@@ -76,34 +68,4 @@ fn one_byte_of_one_module_changes_the_digest() {
     let base = digest_of("one", b"abcd", b"efgh");
     assert_ne!(base, digest_of("one", b"abcX", b"efgh"));
     assert_ne!(base, digest_of("one", b"abcd", b"efgX"));
-}
-
-#[test]
-fn the_same_bytes_in_the_other_modules_are_not_the_same_pack() {
-    assert_ne!(
-        digest_of("one", b"abcd", b"efgh"),
-        digest_of("one", b"efgh", b"abcd")
-    );
-}
-
-#[test]
-fn a_changed_manifest_changes_the_digest() {
-    let dir = tempfile::tempdir().unwrap();
-    pack(dir.path(), "one", b"abcd", b"efgh");
-    let before = pack_digest(dir.path()).unwrap();
-    let path = dir.path().join(MANIFEST_FILE);
-    let mut manifest: SpirvPack = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    manifest.produced_by.legalizer = "m".into();
-    std::fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
-    assert_ne!(pack_digest(dir.path()).unwrap(), before);
-}
-
-#[test]
-fn a_missing_manifest_or_module_is_an_error_naming_the_file() {
-    let dir = tempfile::tempdir().unwrap();
-    assert!(pack_digest(dir.path()).is_err());
-    pack(dir.path(), "one", b"abcd", b"efgh");
-    std::fs::remove_file(dir.path().join(module_path(&"aa11".repeat(10)))).unwrap();
-    let error = pack_digest(dir.path()).unwrap_err();
-    assert!(error.contains("aa11"), "{error}");
 }

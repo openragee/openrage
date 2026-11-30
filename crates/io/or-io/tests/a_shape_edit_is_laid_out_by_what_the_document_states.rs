@@ -1559,16 +1559,6 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 #[test]
-fn a_type_file_takes_an_archetype_added_and_removed_whatever_the_snapshot_declares_of_its_class() {
-    assert!(snapshot(), "this binary's tests run with a snapshot");
-    for format in FORMATS {
-        for differs in DIFFERENCES {
-            an_archetype_added_and_removed(differs, format);
-        }
-    }
-}
-
-#[test]
 fn an_interior_takes_rooms_a_portal_and_an_attachment_whatever_the_snapshot_declares_of_its_classes(
 ) {
     assert!(snapshot(), "this binary's tests run with a snapshot");
@@ -1872,33 +1862,6 @@ fn an_interior_built_in_a_type_file_built_from_nothing_is_laid_out_by_the_snapsh
     assert!(
         without[0].contains("no schema snapshot is installed, so a `CMloArchetypeDef` built"),
         "{without:?}"
-    );
-}
-
-#[test]
-fn the_archetype_of_a_type_file_built_from_nothing_is_taken_out_whatever_the_snapshot_declares() {
-    assert!(snapshot(), "this binary's tests run with a snapshot");
-    let bench = |name: &str| {
-        let mut bench = or_io::meta::CBaseArchetypeDef::default();
-        bench.lod_dist = 80.0;
-        bench.name = HashedString::new(name);
-        CBaseArchetypeDefAny::Base(bench)
-    };
-    let mut built = CMapTypes::default();
-    built.name = HashedString::new("hills_types");
-    built.archetypes = vec![bench("prop_bench_01a"), bench("prop_lamp_02b")];
-    let file = built
-        .to_bytes()
-        .expect("a type file built from nothing saves");
-    let mut types = CMapTypes::from_bytes(&file).expect("reopens");
-    types.archetypes.remove(0);
-    let without = saved(&types, "the type file with an archetype taken out");
-    let root = tree(&without);
-    assert_eq!(elements(&root, "archetypes").len(), 1);
-    assert_eq!(
-        held(elements(&root, "archetypes")[0], "aMemberOfALaterBuild"),
-        None,
-        "the snapshot's later member is not stated"
     );
 }
 

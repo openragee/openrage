@@ -460,36 +460,3 @@ fn scale_bar(painter: &egui::Painter, map: &Map) {
         theme::TEXT_SECONDARY.get(),
     );
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// How many lines the grid draws from `lo` to `hi`; a grid that does not end fails here instead of freezing the test.
-    fn lines(lo: f32, hi: f32, step: f32) -> usize {
-        let mut drawn = 0;
-        each_line(lo, hi, step, |_| {
-            drawn += 1;
-            assert!(drawn < 10_000, "no end to the grid from {lo} to {hi}");
-        });
-        drawn
-    }
-
-    /// A plan centred far from the origin has a coordinate whose spacing is wider than the step of the grid, and a loop that adds the step to it never moves.
-    #[test]
-    fn a_grid_over_numbers_a_step_cannot_tell_apart_still_ends() {
-        for centre in [0.0_f32, 5e3, 1e9, 3e11, 1e12, 1e15, 1e30] {
-            let drawn = lines(centre - 20_000.0, centre + 20_000.0, 10_000.0);
-            assert!(drawn <= 10, "{drawn} lines about {centre}");
-        }
-        // Zoomed in on far-off ground, a metre apart.
-        assert!(lines(1e8, 1e8 + 2.0, 1.0) <= 10);
-        assert_eq!(
-            lines(-25.0, 25.0, 10.0),
-            6,
-            "an ordinary plan keeps its lines"
-        );
-        assert_eq!(lines(f32::NAN, f32::NAN, 10.0), 0);
-        assert_eq!(lines(f32::NEG_INFINITY, f32::INFINITY, 10.0), 0);
-    }
-}

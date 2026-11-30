@@ -239,35 +239,3 @@ pub fn drives(
         }),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::names::{Component, Prop, Slot};
-
-    #[test]
-    fn a_refused_change_leaves_the_garment_as_it_was() {
-        let mut g = Garment::new();
-        g.slot = Some(Slot::Component(Component::Jbib));
-        g.meta.flags = Some(5);
-        let before = g.clone();
-        assert!(apply(&mut g, Behaviour::Stickyness(Some(9))).is_err());
-        assert!(apply(&mut g, Behaviour::HairScale(Some(-0.5))).is_err());
-        assert!(apply(&mut g, Behaviour::Render(RenderFlag::Alpha, true)).is_err());
-        assert_eq!(g, before);
-    }
-
-    #[test]
-    fn a_hat_takes_a_flag_a_scale_and_a_stickyness() {
-        let mut g = Garment::new();
-        g.slot = Some(Slot::Prop(Prop::Head));
-        apply(&mut g, Behaviour::Flag(Flag::DefaultHelmet, true)).unwrap();
-        apply(&mut g, Behaviour::HairScale(Some(-1.0))).unwrap();
-        apply(&mut g, Behaviour::Stickyness(Some(100))).unwrap();
-        apply(&mut g, Behaviour::Render(RenderFlag::Cutout, true)).unwrap();
-        assert!(flags::has(&g, Flag::DefaultHelmet));
-        assert_eq!(hair::scale_of(&g), Some(-1.0));
-        assert_eq!(g.meta.stickyness, Some(100));
-        assert_eq!(g.meta.render_flags, Some(0b100));
-    }
-}

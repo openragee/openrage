@@ -15926,6 +15926,120 @@ msgstr "GTA VIセーブレコード {slot}：{title}"
 msgid "A save writes every block's text as it is held, so a save nothing edited is written as the same bytes"
 msgstr "保存すると、すべてのブロックのテキストが保持されているとおりに書き込まれるため、何も編集していないセーブデータは同じバイト列で書き込まれます"
 
+msgid "A console story save: file 0 was deciphered with the game's executable, and a save writes it back under its header and tag, with file 1 beside it restated"
+msgstr "コンソール版ストーリーセーブ：ファイル 0 はゲームの実行ファイルで復号され、保存時には元のヘッダーと署名で書き戻され、隣のファイル 1 も更新されます"
+
+msgid "The game resets every statistic of a save whose statistics block was edited"
+msgstr "統計ブロックを編集したセーブは、ゲームがすべての統計をリセットします"
+
+msgid "An enciphered story save: set the GTA VI install folder in Settings, then open it again to edit it"
+msgstr "暗号化されたストーリーセーブ：設定で GTA VI のインストールフォルダーを指定し、開き直すと編集できます"
+
+msgid "Set every cash slot to its cap"
+msgstr "すべての現金スロットを上限にする"
+
+msgid "BuckMe account: frozen"
+msgstr "BuckMe 口座：凍結中"
+
+msgid "BuckMe account: not frozen"
+msgstr "BuckMe 口座：凍結されていません"
+
+msgid "Unfreeze the BuckMe account"
+msgstr "BuckMe 口座の凍結を解除"
+
+msgid "Freeze the BuckMe account"
+msgstr "BuckMe 口座を凍結"
+
+msgid "Raise every physique level to its most"
+msgstr "すべての体格レベルを最大にする"
+
+msgid "The save's file 1 is not restated: {e}"
+msgstr "セーブのファイル 1 が更新されません：{e}"
+
+msgid "Wallet"
+msgstr "財布"
+
+msgid "BuckMe account"
+msgstr "BuckMe 口座"
+
+msgid "BuckMe savings"
+msgstr "BuckMe 貯蓄"
+
+msgid "Inventory record {record}"
+msgstr "インベントリレコード {record}"
+
+msgid "$, at most {cap}"
+msgstr "$、上限 {cap}"
+
+msgid "$ in each of {items} items, at most {cap} each: {sum} $ in all"
+msgstr "$（{items} 個のアイテムそれぞれの額、各上限 {cap}）：合計 {sum} $"
+
+msgid "{on} of {count} unlocks are on"
+msgstr "{count} 件のアンロック中 {on} 件がオン"
+
+msgid "Filter by hash"
+msgstr "ハッシュで絞り込む"
+
+msgid "{unlock}, state {state}"
+msgstr "{unlock}、状態 {state}"
+
+msgid "Character {character}, flags"
+msgstr "キャラクター {character}、フラグ"
+
+msgid "Premium card"
+msgstr "プレミアムカード"
+
+msgid "reasons held: {reasons}"
+msgstr "保持中の理由：{reasons}"
+
+msgid "{character}, three levels of at most {most}"
+msgstr "{character}、3 つのレベル、最大 {most}"
+
+msgid "Group {group}: {count} contents"
+msgstr "グループ {group}：{count} 件のコンテンツ"
+
+msgid "Content hashes to count as completed, one a line or with spaces between"
+msgstr "完了として数えるコンテンツのハッシュ。1 行に 1 つ、または空白区切り"
+
+msgid "in group"
+msgstr "グループ"
+
+msgid "Count as completed"
+msgstr "完了として数える"
+
+msgid "Category {category}: {count} names"
+msgstr "カテゴリー {category}：{count} 件の名前"
+
+msgid "List this name or 0x hash"
+msgstr "この名前または 0x ハッシュを追加"
+
+msgid "Money"
+msgstr "お金"
+
+msgid "Unlocks"
+msgstr "アンロック"
+
+msgid "Characters"
+msgstr "キャラクター"
+
+msgid "Physique"
+msgstr "体格"
+
+msgid "Completed content"
+msgstr "完了したコンテンツ"
+
+msgid "Discoveries"
+msgstr "発見"
+
+msgid "Write as the slot of another save…"
+msgstr "別のセーブのスロットとして書き込む…"
+
+msgid "The save now writes as slot {slot}: save it as file 0 of a version folder of that slot"
+msgstr "このセーブはスロット {slot} として書き込まれます：そのスロットのバージョンフォルダーのファイル 0 として保存してください"
+
+msgid "That file is no console story save this executable opens: {e}"
+msgstr "そのファイルは、この実行ファイルで開けるコンソール版ストーリーセーブではありません：{e}"
+
 msgid "a packed story save"
 msgstr "パックされたストーリーセーブデータ"
 
@@ -19188,8 +19302,38 @@ msgstr "ワールドは求められた内容を示していません"
 msgid "The opening was cancelled"
 msgstr "開く処理はキャンセルされました"
 
-msgid "The World screen takes no entity of a GTA VI map out yet: Open in the Map screen removes it there, with the maps that name its map renumbered"
-msgstr "ワールド画面ではまだ GTA VI のマップからエンティティを取り除けません。「マップ画面で開く」を使うと、そこで取り除かれ、そのマップを名指すマップの番号も振り直されます"
+msgid "An entity is already being taken out of a map: wait for it, or stop it in the job list"
+msgstr "すでにマップからエンティティを取り除いています。終わるまで待つか、ジョブ一覧で停止してください"
+
+msgid "The world's index holds no row of this map, so the maps that name it are not known and the entity is not taken out"
+msgstr "ワールドのインデックスにこのマップの行がないため、このマップを名指すマップが分からず、エンティティは取り除かれません"
+
+msgid "{edit}. The maps it renumbers took it in the same step, which one Undo takes back: {maps}"
+msgstr "{edit}。番号を振り直したマップも同じステップでこれを受け取り、1回の「元に戻す」で取り消せます：{maps}"
+
+msgid "{map} was changed since the removal renumbered it, so its step stays: Undo of that map's document takes it back"
+msgstr "{map}は削除によって番号が振り直された後に変更されたため、そのステップは残ります。そのマップのドキュメントで「元に戻す」を使うと取り消せます"
+
+msgid "This map's document is written back as no body, so no save could hold a change of it and none is made: {why}"
+msgstr "このマップのドキュメントはボディとして書き戻せないため、変更を保存できず、変更は行われません：{why}"
+
+msgid "Checking whether the changed map still fits its place in its archive…"
+msgstr "変更されたマップがアーカイブ内の元の場所にまだ収まるかを確認しています…"
+
+msgid "The changed map fits its place: saved into a copy of its archive, it goes in as a patched copy, whose table is unchanged"
+msgstr "変更されたマップは元の場所に収まります。アーカイブのコピーに保存すると、テーブルが変わらないパッチ済みコピーになります"
+
+msgid "The changed map does not fit its place: saved into a copy of its archive, it needs a rebuilt archive, which the game refuses ({why})"
+msgstr "変更されたマップは元の場所に収まりません。アーカイブのコピーに保存するには再構築されたアーカイブが必要で、ゲームはそれを拒否します（{why}）"
+
+msgid "Whether the changed map fits its place in its archive is not known: {why}"
+msgstr "変更されたマップがアーカイブ内の元の場所に収まるかどうかは分かりません：{why}"
+
+msgid "Takes the entity out of its map, with every map that names its map renumbered, as one step of Undo"
+msgstr "エンティティをそのマップから取り除き、そのマップを名指すすべてのマップの番号を振り直します。「元に戻す」の1ステップです"
+
+msgid "An entity is being taken out: the maps that name its map are being read"
+msgstr "エンティティを取り除いています。そのマップを名指すマップを読み込んでいます"
 
 msgid "The world holds no map of this document"
 msgstr "このドキュメントのマップはワールドにありません"
@@ -19200,11 +19344,95 @@ msgstr "このマップにエンティティが追加されたか取り除かれ
 msgid "The world names what is selected by no body of an archive"
 msgstr "選択中のものはアーカイブのどのボディでも名指されていません"
 
-msgid "An instance of a list of props or of grass has no record of its own, so the World screen does not move it"
-msgstr "小道具や草のリストのインスタンスには固有のレコードがないため、ワールド画面では移動できません"
+msgid "An instance of a list of props or of grass has no record of its own, so the World screen changes nothing of it"
+msgstr "小道具や草のリストのインスタンスには固有のレコードがないため、ワールド画面では何も変更できません"
 
-msgid "What an interior draws is placed by the entity that places the interior, which the World screen does not move yet: Open in the Map screen moves it there"
-msgstr "インテリアが描画するものは、そのインテリアを配置するエンティティによって配置されますが、ワールド画面ではまだそれを移動できません。「マップ画面で開く」を使うとそこで移動できます"
+msgid "What an interior draws is placed by the entity that places the interior, which the World screen neither moves nor takes out: Open in the Map screen moves it there"
+msgstr "インテリアが描画するものは、そのインテリアを配置するエンティティによって配置されますが、ワールド画面ではそれを移動も削除もできません。「マップ画面で開く」を使うとそこで移動できます"
 
 msgid "A change made here is a step of its map's document, opened behind this screen, which Undo takes back. Saving that document into a copy of its archive writes a patched copy where the changed body fits its place, else a rebuilt archive, which the game refuses because only its maker can sign the table; Save As writes the body as a file of its own. The build's own files are never written"
 msgstr "ここでの変更は、この画面の裏で開かれるそのマップのドキュメントの 1 ステップになり、「元に戻す」で取り消せます。そのドキュメントをアーカイブのコピーに保存すると、変更されたボディが元の場所に収まる場合はパッチ済みコピーが、収まらない場合は再構築されたアーカイブが書き出されます。再構築されたアーカイブは、テーブルに署名できるのが作成者だけなので、ゲームに拒否されます。「名前を付けて保存」はボディを単独のファイルとして書き出します。ビルド自体のファイルに書き込むことはありません"
+
+msgid "Layers"
+msgstr "レイヤー"
+
+msgid "Navmesh"
+msgstr "ナビメッシュ"
+
+msgid "Posts"
+msgstr "ポスト"
+
+msgid "Zones"
+msgstr "ゾーン"
+
+msgid "Posts alone"
+msgstr "ポストのみ"
+
+msgid "Road nodes"
+msgstr "道路ノード"
+
+msgid "Road links"
+msgstr "道路リンク"
+
+msgid "Occluder boxes"
+msgstr "オクルーダーボックス"
+
+msgid "Occlude models"
+msgstr "オクルードモデル"
+
+msgid "Far lights"
+msgstr "遠方のライト"
+
+msgid "Time cycle zones"
+msgstr "タイムサイクルゾーン"
+
+msgid "Map boxes"
+msgstr "マップのボックス"
+
+msgid "Occlusion and lights"
+msgstr "オクルージョンとライト"
+
+msgid "Within {radius} m: {count}"
+msgstr "{radius} m 以内: {count}"
+
+msgid "Within {radius} m: {count} nearest drawn, {left} more left out"
+msgstr "{radius} m 以内: 近い順に {count} 個を描画、残り {left} 個は省略"
+
+msgid "Being read…"
+msgstr "読み込み中…"
+
+msgid "{layer}: {category}"
+msgstr "{layer}: {category}"
+
+msgid "At {place}"
+msgstr "位置 {place}"
+
+msgid "Stated by {file}"
+msgstr "{file} に記載"
+
+msgid "Address: {address}"
+msgstr "アドレス: {address}"
+
+msgid "Layer item"
+msgstr "レイヤーの項目"
+
+msgid "An item of a layer is read here and not edited"
+msgstr "レイヤーの項目はここでは読み取り専用で、編集できません"
+
+msgid "The radius {layer} is shown within, in metres"
+msgstr "{layer} を表示する半径 (メートル)"
+
+msgid "The layers did not answer: {why}"
+msgstr "レイヤーが応答しませんでした: {why}"
+
+msgid "Files of the layers that did not read: {count}"
+msgstr "読み取れなかったレイヤーのファイル: {count}"
+
+msgid "Layers are drawn over the picture: a wall does not hide them. A click on an item selects it before what stands behind"
+msgstr "レイヤーは画像の上に描かれるため、壁に隠れません。項目をクリックすると、その後ろにあるものより先に選択されます"
+
+msgid "and {count} more categories"
+msgstr "ほか {count} カテゴリ"
+
+msgid "The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed"
+msgstr "マップのドキュメントは、その位置に選択したものとは別のエンティティを保持しています。ワールド画面が描画しない変更によるものです。何も変更されません"

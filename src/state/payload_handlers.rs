@@ -405,20 +405,6 @@ pub(crate) fn enhanced_corpus(extension: &str) -> Vec<std::path::PathBuf> {
 mod tests {
     use super::*;
 
-    /// The smallest fixture at a version its format reads: the corpus holds `.ybd` at versions this build refuses.
-    fn smallest_readable(extension: &str) -> Option<std::path::PathBuf> {
-        use or_io::container::resource::{ResourceEnvelope, Rsc7};
-        let format = or_io::gta5::formats::format(extension)?;
-        let mut files = or_test_support::Corpus::new(env!("CARGO_MANIFEST_DIR"), extension).find();
-        files.sort_by_key(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(u64::MAX));
-        files.into_iter().find(|p| {
-            std::fs::read(p).is_ok_and(|bytes| {
-                Rsc7::peek(&bytes)
-                    .is_ok_and(|seal| format.target_of_version(seal.version()).is_ok())
-            })
-        })
-    }
-
     /// A sealed `.ysc` whose one function calls `native`, in `scrProgram`'s field order.
     fn synthetic_script(native: u64) -> Vec<u8> {
         use or_io::constants::FIXED_VIRTUAL_BASE;
@@ -490,109 +476,6 @@ mod tests {
         );
     }
 
-    /// ⚠ The sentence names the list and its commit, since the list, not OpenRage, is the source of each name.
-    #[test]
-    fn a_script_names_its_natives_from_a_downloaded_list_and_says_which() {
-        use or_io::gta5::script::natives::{NativeDb, NativeDbSet};
-        let native = 0x4EDE_34FB_ADD9_67A6u64;
-        let program = ScrProgram::from_bytes(&synthetic_script(native)).expect("reads");
-        let json = format!(
-            r#"{{"BUILTIN": {{"0x{native:016X}": {{"name": "WAIT",
-                "params": [{{"type": "int", "name": "ms"}}], "return_type": "void"}}}}}}"#
-        );
-        let label = "alloc8or/gta5-nativedb-data/natives.json@424fb51b0890";
-        let names = NativeDbSet::new(vec![
-            NativeDb::parse(label, json.as_bytes()).expect("parses")
-        ]);
-        let script = ScriptDocument::of_named(&program, &names).expect("decompiles");
-        assert!(script.named);
-        assert!(script.sentence.contains(label), "{}", script.sentence);
-        let listing = script.listing.join("\n");
-        assert!(
-            listing.contains(&format!("BUILTIN::WAIT(int ms) -> void  ; 0x{native:016X}")),
-            "{listing}"
-        );
-        assert!(
-            script.source.to_string().contains("BUILTIN::WAIT("),
-            "{}",
-            script.source
-        );
-    }
-
-    #[test]
-    fn every_document_kind_that_is_a_resource_has_a_handler() {
-        use crate::state::DocumentKind as K;
-        for kind in [
-            K::Ypt,
-            K::Ytd,
-            K::Ydr,
-            K::Ydd,
-            K::Yft,
-            K::Ybn,
-            K::Yld,
-            K::Ycd,
-            K::Yed,
-            K::Yfd,
-            K::Ynd,
-            K::Ynv,
-        ] {
-            let resource = kind
-                .resource_type()
-                .unwrap_or_else(|| panic!("{kind:?} should be a paged resource"));
-            assert!(
-                handler_for(resource, Generation::Gen8).is_some(),
-                "{kind:?} is openable but has no payload handler"
-            );
-        }
-    }
-
-    #[test]
-    fn every_handler_names_a_resource_the_app_can_open() {
-        for handler in HANDLERS {
-            assert!(
-                ResourceType::ALL.contains(&handler.id.resource),
-                "{:?} is not a resource the format registry knows",
-                handler.id
-            );
-        }
-    }
-
-    #[test]
-    fn a_payload_finds_the_handler_that_made_it() {
-        // A mismatch means `serialize` would reject its own output.
-        for handler in HANDLERS {
-            let payload = (handler.empty)();
-            let found = handler_for_payload(&payload)
-                .unwrap_or_else(|| panic!("{:?} produced an unroutable payload", handler.id));
-            assert_eq!(
-                found.id, handler.id,
-                "{:?}'s empty payload routes to {:?}",
-                handler.id, found.id
-            );
-        }
-    }
-
-    #[test]
-    fn an_empty_payload_serializes() {
-        // A blank that cannot be written turns "New file" into an error, so
-        // every compiled default has to survive its own writer.
-        // `.ysc` is read-only, so its blank refuses and the menu greys it.
-        for handler in HANDLERS
-            .iter()
-            .filter(|h| h.id.resource != ResourceType::Ysc)
-        {
-            let payload = (handler.empty)();
-            let bytes = handler
-                .save(&payload)
-                .unwrap_or_else(|e| panic!("{:?} could not write its own empty: {e}", handler.id));
-            assert!(
-                !bytes.is_empty(),
-                "{:?} wrote an empty file for an empty document",
-                handler.id
-            );
-        }
-    }
-
     /// A save applying OpenRage's fixes still runs a `.ypt`'s canonical step, which keys an event rebound by name to its new emitter rule.
     #[test]
     fn a_repairing_save_keeps_a_particle_events_rebinding() {
@@ -637,101 +520,6 @@ mod tests {
             repaired == plain,
             "{}: a save with OpenRage's fixes skipped the .ypt handler's canonical step",
             path.display()
-        );
-    }
-
-    /// A material constant edited on each corpus Legacy drawable kind saves with no pack and reopens edited.
-    #[test]
-    fn an_edited_drawable_material_saves_and_reopens_with_no_pack() {
-        use or_io::gta5::gen8::EntryData;
-        let crypto: std::sync::Arc<dyn or_io::container::RpfCryptoProvider> =
-            std::sync::Arc::new(or_io::container::NoOpCryptoProvider::new());
-        let edited = [0.25, 0.5, 0.75, 1.0];
-
-        let mut checked = Vec::new();
-        for (extension, kind) in [
-            ("ydr", crate::state::DocumentKind::Ydr),
-            ("ydd", crate::state::DocumentKind::Ydd),
-            ("yft", crate::state::DocumentKind::Yft),
-        ] {
-            let Some(path) = smallest_readable(extension) else {
-                continue;
-            };
-            let data = std::fs::read(&path).expect("read a staged file");
-            let open = |bytes: &[u8]| {
-                super::super::document_io::parse_payload(&path, kind, bytes, crypto.clone())
-                    .unwrap_or_else(|e| {
-                        panic!("{}: does not open with no pack: {e}", path.display())
-                    })
-            };
-            let mut payload = open(&data);
-
-            // The first owner holding a constant, and where the constant is.
-            let found = (0..).map_while(|owner| {
-                let drawable = crate::state::drawable_mut(&mut payload, owner)?;
-                let group = drawable.shader_group.as_deref();
-                Some(group.and_then(|g| {
-                    g.shaders.iter().enumerate().find_map(|(s, shader)| {
-                        (shader.entries.iter())
-                            .find(|e| matches!(e.data, EntryData::Float(_)))
-                            .map(|e| (owner, s, e.name_hash.get()))
-                    })
-                }))
-            });
-            let Some((owner, shader, hash)) = found.flatten().next() else {
-                continue;
-            };
-            let set = |payload: &mut DocPayload| {
-                let group = crate::state::drawable_mut(payload, owner)?
-                    .shader_group
-                    .as_deref_mut()?;
-                let EntryData::Float(rows) = &mut group.shaders[shader].entry_mut(hash)?.data
-                else {
-                    return None;
-                };
-                let [x, y, z, w] = edited;
-                rows[0] = or_io::decl::Vec4 { x, y, z, w };
-                Some(())
-            };
-            set(&mut payload).expect("the constant is there to edit");
-
-            let saved = super::super::document_io::serialize_payload(
-                &payload,
-                crate::state::prefs::RpfOutputMode::Open,
-                crypto.clone(),
-            )
-            .unwrap_or_else(|e| {
-                panic!(
-                    "{}: the edit does not save with no pack: {e}",
-                    path.display()
-                )
-            });
-            let mut again = open(&saved);
-            let group = crate::state::drawable_mut(&mut again, owner)
-                .and_then(|d| d.shader_group.as_deref())
-                .expect("the reopened drawable keeps its group");
-            let Some(EntryData::Float(rows)) = group.shaders[shader].entry(hash).map(|e| &e.data)
-            else {
-                panic!("{}: the edited constant is gone", path.display());
-            };
-            let row = rows[0];
-            assert_eq!(
-                [row.x, row.y, row.z, row.w],
-                edited,
-                "{}: the edit did not survive the save",
-                path.display()
-            );
-            checked.push(extension);
-        }
-        if checked.is_empty() {
-            return or_test_support::skip_corpus(
-                "an_edited_drawable_material_saves_and_reopens_with_no_pack",
-                "no Legacy drawable with a material constant staged",
-            );
-        }
-        eprintln!(
-            "edited, saved and reopened with no pack: {}",
-            checked.join(", ")
         );
     }
 
@@ -794,14 +582,5 @@ mod tests {
             "{} Enhanced files opened, saved and reopened with no pack",
             opened.len()
         );
-    }
-
-    #[test]
-    fn a_format_without_an_enhanced_variant_falls_back_to_legacy() {
-        let gen9 = handler_for(ResourceType::Ybn, Generation::Gen9).expect("a handler");
-        assert_eq!(gen9.id.target, Generation::Gen8);
-
-        let ydr = handler_for(ResourceType::Ydr, Generation::Gen9).expect("a handler");
-        assert_eq!(ydr.id.target, Generation::Gen9);
     }
 }

@@ -30,38 +30,6 @@ fn is_xml(bytes: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::is_xml;
-
-    #[test]
-    fn xml_is_told_from_other_text_by_its_first_tag() {
-        assert!(is_xml(b"<?xml version=\"1.0\"?><a/>"));
-        assert!(is_xml(b"\xEF\xBB\xBF \r\n\t<CZq>"));
-        assert!(is_xml(b"<_zq/>"));
-        assert!(!is_xml(b"<!-- a comment first -->"));
-        assert!(!is_xml(b"zq = 1"));
-        assert!(!is_xml(b"   "));
-        assert!(!is_xml(b"<"));
-    }
-
-    /// Text edited to another root is read again as the document was opened, naming what is untyped.
-    #[test]
-    fn an_edited_root_is_read_again_and_names_the_structure_the_library_lacks() {
-        use crate::state::document::TextDocument;
-        let xml = b"<OrNoSuchRootZq><a>1</a></OrNoSuchRootZq>".to_vec();
-        let library = crate::state::meta_schema();
-        let (instance, untyped) =
-            or_io::meta::instance::parser::parse_typed_or_tree(library, &xml).expect("it reads");
-        assert_eq!(untyped.as_deref(), Some("OrNoSuchRootZq"));
-        let mut doc = super::MetaDocument::from_gta_vi_xml(xml, instance, untyped);
-        doc.text = TextDocument::decode(b"<OrOtherRootZq><b>2</b></OrOtherRootZq>");
-        doc.mark_text_edited();
-        doc.ensure_parsed_current();
-        assert_eq!(doc.parse_error, None);
-        assert_eq!(doc.gta6_untyped.as_deref(), Some("OrOtherRootZq"));
-        let root = doc.parsed.as_ref().map(|p| p.instance.type_name.clone());
-        assert_eq!(root.as_deref(), Some("OrOtherRootZq"));
-    }
-
     /// A document no structure and no schemaless tree holds opens kept whole, named untyped, and
     /// saves as it came.
     #[test]

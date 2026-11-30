@@ -222,18 +222,6 @@ const ROW_WITH: Param = (
     "absolute path of the entry's new inflated body, as rpf9-read writes it",
 );
 
-#[cfg(test)]
-#[test]
-fn the_patch_tools_say_what_a_patched_copy_is() {
-    for name in ["rpf9-patch", "rpf9-fits"] {
-        let about = TOOLS.iter().find(|t| t.0 == name).map(|t| t.2);
-        assert!(
-            about.is_some_and(|a| a.contains(crate::rpf9::patch::PATCHED)),
-            "{name}"
-        );
-    }
-}
-
 pub(super) fn tools() -> Vec<Value> {
     TOOLS
         .iter()

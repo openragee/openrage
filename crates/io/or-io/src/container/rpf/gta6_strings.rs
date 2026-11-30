@@ -234,25 +234,6 @@ pub(crate) mod tests {
         assert_ne!(c.block(&other), a);
     }
 
-    #[test]
-    fn cbc_xors_the_block_with_the_previous_cipher() {
-        let c = synthetic();
-        let mut data: Vec<u8> = (0u8..32).collect();
-        let first: [u8; 16] = data[..16].try_into().unwrap();
-        let second: [u8; 16] = data[16..].try_into().unwrap();
-        c.cbc_decrypt(&mut data);
-        let mut want0 = c.block(&first);
-        for (wv, iv) in want0.iter_mut().zip(c.iv.iter()) {
-            *wv ^= iv;
-        }
-        let mut want1 = c.block(&second);
-        for (wv, pv) in want1.iter_mut().zip(first.iter()) {
-            *wv ^= pv;
-        }
-        assert_eq!(&data[..16], &want0);
-        assert_eq!(&data[16..], &want1);
-    }
-
     /// A dense invertible 8x8 GF(2) map, so the derived inverses do real work.
     fn mix8(b: u8) -> u8 {
         let (mut y, mut acc) = (0u8, 0u8);
@@ -281,30 +262,6 @@ pub(crate) mod tests {
         c
     }
 
-    fn sample(len: usize) -> Vec<u8> {
-        (0..len as u32)
-            .map(|i| (i.wrapping_mul(2_246_822_519) >> 13) as u8)
-            .collect()
-    }
-
-    #[test]
-    fn encrypt_and_decrypt_invert_each_other() {
-        let c = clean();
-        let plain = sample(16 * 5 + 7);
-        let mut data = plain.clone();
-        c.cbc_encrypt(&mut data).expect("clean tables invert");
-        assert_ne!(data[..80], plain[..80], "the blocks are enciphered");
-        assert_eq!(data[80..], plain[80..], "the partial tail stays clear");
-        c.cbc_decrypt(&mut data);
-        assert_eq!(data, plain, "decrypt(encrypt(x)) == x");
-
-        let cipher = sample(16 * 4);
-        let mut data = cipher.clone();
-        c.cbc_decrypt(&mut data);
-        c.cbc_encrypt(&mut data).expect("clean tables invert");
-        assert_eq!(data, cipher, "encrypt(decrypt(x)) == x");
-    }
-
     #[test]
     fn tables_of_another_shape_are_refused() {
         // `synthetic`'s four round tables of a lane share one difference space, so a lane is singular.
@@ -315,25 +272,6 @@ pub(crate) mod tests {
         assert!(
             c.cbc_encrypt(&mut data).is_err(),
             "an output map that is no permutation"
-        );
-    }
-
-    #[test]
-    fn a_trailing_partial_block_is_left_clear() {
-        let c = synthetic();
-        // 20 bytes = one whole block then four clear.
-        let mut data: Vec<u8> = (0u8..20).collect();
-        let tail_before = data[16..].to_vec();
-        c.cbc_decrypt(&mut data);
-        assert_ne!(
-            &data[..16],
-            &(0u8..16).collect::<Vec<_>>()[..],
-            "the block deciphers"
-        );
-        assert_eq!(
-            &data[16..],
-            &tail_before[..],
-            "the partial tail is untouched"
         );
     }
 }

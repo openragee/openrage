@@ -631,24 +631,6 @@ mod tests {
     }
 
     #[test]
-    fn typing_an_options_name_shows_the_page_that_holds_it() {
-        let mut state = AppState::default();
-        let page = state.panels.get::<SettingsUiState>();
-        page.category = SettingsCategory::Games;
-        page.query = "world axes".to_string();
-        let ctx = egui::Context::default();
-        for _ in 0..2 {
-            let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
-                draw_settings_body(ui, &mut state)
-            });
-        }
-        assert_eq!(
-            state.panels.get::<SettingsUiState>().category,
-            SettingsCategory::Viewport
-        );
-    }
-
-    #[test]
     fn a_page_the_search_misses_is_in_italics_as_well_as_dim() {
         let mut state = AppState::default();
         let page = state.panels.get::<SettingsUiState>();

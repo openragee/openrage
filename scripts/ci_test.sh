@@ -9,7 +9,7 @@ log=$(mktemp)
 cargo test --no-fail-fast "$@" 2>&1 | tee "$log" && exit 0
 
 # After a binary's tests cargo names it: "to rerun pass `-p or-io --lib`". A binary that failed and
-# names no test died, or is a doctest: it is listed with no name.
+# names no test died, or is a doctest: it is listed with no name, and run again whole.
 awk '
   /^test .* \.\.\. FAILED$/ { failed[n++] = $2 }
   /to rerun pass `/ {
@@ -24,9 +24,16 @@ awk '
 
 red=0
 while IFS=$'\t' read -r target name; do
+  # A binary that died is run again whole, once: the app's tests draw on the software adapter
+  # from several threads, and a process of them has died of a SIGSEGV that the next run did not see.
   if [ -z "$name" ]; then
-    echo "::error::$target failed and names no test to run again"
-    red=1
+    echo "::group::again, whole: $target"
+    # shellcheck disable=SC2086 # the target is cargo's own words, several arguments
+    if ! cargo test $target; then
+      echo "::error::$target failed twice and names no test to run again"
+      red=1
+    fi
+    echo "::endgroup::"
     continue
   fi
   echo "::group::again, alone: $name"

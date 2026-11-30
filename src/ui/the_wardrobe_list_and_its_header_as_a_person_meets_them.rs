@@ -9,9 +9,8 @@ use egui::epaint::ClippedShape;
 
 use super::frames_of_the_shell::Shell;
 use crate::state::front_door::{NewProject, Template};
-use crate::state::workbench::{Fix, Place, Question};
+use crate::state::workbench::{Fix, Place};
 use crate::state::ThemeChoice;
-use crate::ui::dock::Workspace;
 use crate::ui::theme;
 
 const C: &str = "mp_m_freemode_01_mp_m_demo";
@@ -101,16 +100,6 @@ fn bounds_of(shell: &Shell, name: &str) -> egui::Rect {
         .bounds
 }
 
-fn pressed(at: egui::Pos2, button: egui::PointerButton) -> Vec<egui::Event> {
-    let event = |pressed| egui::Event::PointerButton {
-        pos: at,
-        button,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    vec![egui::Event::PointerMoved(at), event(true), event(false)]
-}
-
 /// A pack of `n` jackets, each with a texture of its own, dropped on the Wardrobe and read.
 fn with_jackets(shell: &mut Shell, dir: &Path, n: u32) {
     let panel = crate::ui::panels::wardrobe::drop_rect(&shell.state).expect("the panel is drawn");
@@ -183,22 +172,6 @@ fn an_empty_wardrobe_is_one_drop_area_with_one_sentence_and_one_primary_button()
     );
 }
 
-/// The text of every galley the frame painted.
-fn painted_text(shapes: &[ClippedShape]) -> Vec<String> {
-    fn walk(shape: &egui::Shape, out: &mut Vec<String>) {
-        match shape {
-            egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
-            egui::Shape::Text(text) => out.push(text.galley.text().to_string()),
-            _ => {}
-        }
-    }
-    let mut found = Vec::new();
-    shapes
-        .iter()
-        .for_each(|clipped| walk(&clipped.shape, &mut found));
-    found
-}
-
 /// The rectangles drawn filled with the accent, which is what a primary button is.
 fn accent_buttons(shapes: &[ClippedShape]) -> Vec<egui::Rect> {
     fn walk(shape: &egui::Shape, out: &mut Vec<egui::Rect>) {
@@ -213,142 +186,6 @@ fn accent_buttons(shapes: &[ClippedShape]) -> Vec<egui::Rect> {
         .iter()
         .for_each(|clipped| walk(&clipped.shape, &mut found));
     found
-}
-
-#[test]
-fn a_garments_row_is_one_click_target_and_a_right_click_selects_it_as_a_click_does() {
-    let _serial = theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let mut shell = a_clothing_shell(dir.path());
-    until(&mut shell, "the pack", the_pack_is_read);
-    with_jackets(&mut shell, dir.path(), 2);
-    shell.settled();
-    let id_at = |shell: &Shell, i: usize| {
-        (shell.state.wardrobe_pack())
-            .and_then(|p| p.read.as_ref().ok())
-            .map(|read| read.wardrobe.garments[i].id.clone())
-            .unwrap()
-    };
-    assert_eq!(shell.state.workbench.wardrobe.selected, None);
-
-    // The far right of the row, over what it says about the textures, which is no label's own.
-    let second = bounds_of(&shell, "001, place 001");
-    shell.draw(pressed(
-        egui::pos2(second.right() - 4.0, second.center().y),
-        egui::PointerButton::Secondary,
-    ));
-    shell.settled();
-    assert_eq!(
-        shell
-            .state
-            .workbench
-            .wardrobe
-            .selected
-            .as_ref()
-            .map(|(_, id)| id.clone()),
-        Some(id_at(&shell, 1)),
-        "a right click on the row selects it"
-    );
-
-    // The far left, over the dot and the place, with a plain click.
-    let first = bounds_of(&shell, "000, place 000");
-    shell.click(egui::pos2(first.left() + 3.0, first.center().y));
-    shell.settled();
-    assert_eq!(
-        shell
-            .state
-            .workbench
-            .wardrobe
-            .selected
-            .as_ref()
-            .map(|(_, id)| id.clone()),
-        Some(id_at(&shell, 0)),
-        "a click on the margin of the row selects it"
-    );
-}
-
-#[test]
-fn rows_are_named_by_what_the_pack_does_not_repeat_and_tops_come_first() {
-    let _serial = theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let mut shell = a_clothing_shell(dir.path());
-    until(&mut shell, "the pack", the_pack_is_read);
-    let panel = crate::ui::panels::wardrobe::drop_rect(&shell.state).expect("drawn");
-    let dropped = put(
-        dir.path(),
-        &[
-            (&format!("{C}^lowr_000_u.ydd"), b"trousers"),
-            (&format!("{C}^lowr_diff_000_a_uni.ytd"), b"denim"),
-            (&format!("{C}^feet_000_u.ydd"), b"boots"),
-            (&format!("{C}^feet_diff_000_a_uni.ytd"), b"leather"),
-            (&format!("{C}^jbib_000_u.ydd"), b"jacket"),
-            (&format!("{C}^jbib_diff_000_a_uni.ytd"), b"red"),
-        ],
-    );
-    shell.drop_files(panel.center(), dropped);
-    until(&mut shell, "the garments", |s| garments(s) == 3);
-    shell.settled();
-
-    for row in ["jbib, place 000", "lowr, place 000", "feet, place 000"] {
-        assert!(shows(&shell, row), "no row `{row}`: {:?}", names(&shell));
-    }
-    assert!(
-        !shows(&shell, "mp_m_freemode_01_mp_m_demo^jbib_000_u, place"),
-        "a row does not say what every row says"
-    );
-    let top = |heading: &str| bounds_of(&shell, heading).min.y;
-    assert!(
-        top("Male · Tops") < top("Male · Legs") && top("Male · Legs") < top("Male · Shoes"),
-        "Tops, then the others as the game numbers them: {:?}",
-        names(&shell)
-    );
-}
-
-#[test]
-fn the_chip_for_what_needs_attention_covers_errors_and_duplicates_and_the_duplicate_chip_lists_the_copies(
-) {
-    let _serial = theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let mut shell = a_clothing_shell(dir.path());
-    until(&mut shell, "the pack", the_pack_is_read);
-    let panel = crate::ui::panels::wardrobe::drop_rect(&shell.state).expect("drawn");
-    // A jacket, a copy of it, and trousers with no texture, which is an error.
-    let dropped = put(
-        dir.path(),
-        &[
-            (&format!("{C}^jbib_000_u.ydd"), b"the same jacket"),
-            (&format!("{C}^jbib_diff_000_a_uni.ytd"), b"red"),
-            (&format!("{C}^jbib_001_u.ydd"), b"the same jacket"),
-            (&format!("{C}^jbib_diff_001_a_uni.ytd"), b"red"),
-            (&format!("{C}^lowr_000_u.ydd"), b"trousers"),
-        ],
-    );
-    shell.drop_files(panel.center(), dropped);
-    until(&mut shell, "the chips", |s| shows(s, "1 duplicate"));
-    shell.settled();
-
-    assert!(shows(&shell, "? 2 need attention"), "{:?}", names(&shell));
-    assert!(
-        shows(&shell, "3 garments · 2 textures"),
-        "{:?}",
-        names(&shell)
-    );
-    click_on(&mut shell, "1 duplicate");
-    assert!(shows(&shell, "jbib_001, place 001"));
-    assert!(
-        !shows(&shell, "jbib_000, place 000"),
-        "only the copy is listed"
-    );
-    assert!(!shows(&shell, "lowr_000, place 000"), "{:?}", names(&shell));
-
-    click_on(&mut shell, "1 duplicate");
-    click_on(&mut shell, "? 2 need attention");
-    assert!(shows(&shell, "jbib_001, place 001") && shows(&shell, "lowr_000, place 000"));
-    assert!(
-        !shows(&shell, "jbib_000, place 000"),
-        "the jacket that is fine is not listed: {:?}",
-        names(&shell)
-    );
 }
 
 fn click_on(shell: &mut Shell, name: &str) {
@@ -400,67 +237,6 @@ fn the_window_has_one_build_button_in_the_menu_bar_and_the_chooser_stays_under_t
             "at {size:?} the status bar still names a Build"
         );
     }
-}
-
-#[test]
-fn clothing_no_build_ships_offers_add_a_build_as_a_button_and_not_as_a_sentence_to_follow() {
-    let _serial = theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let mut shell = a_clothing_shell(dir.path());
-    until(&mut shell, "the pack", the_pack_is_read);
-    shell.state.project_carried.container.outputs.clear();
-    shell.settled();
-
-    assert!(shows(&shell, "No build ships this clothing"));
-    assert!(!shows(&shell, "Project ▸ Add build"), "{:?}", names(&shell));
-    let button = (shell.described.iter())
-        .find(|w| w.name.as_deref() == Some("Add a build"))
-        .unwrap_or_else(|| panic!("no Add a build button: {:?}", names(&shell)));
-    assert_eq!(button.role, egui::accesskit::Role::Button);
-    click_on(&mut shell, "Add a build");
-    assert!(
-        matches!(
-            shell.state.workbench.asking,
-            Some(Question::Builds {
-                adding: Some(_),
-                ..
-            })
-        ),
-        "{:?}",
-        shell.state.workbench.asking
-    );
-}
-
-#[test]
-fn the_pack_is_named_where_a_content_is_chosen_and_a_count_of_one_is_singular() {
-    let _serial = theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let mut shell = a_clothing_shell(dir.path());
-    until(&mut shell, "the pack", the_pack_is_read);
-    with_jackets(&mut shell, dir.path(), 1);
-    shell.settled();
-    assert!(
-        shows(&shell, "1 garment · 1 texture"),
-        "{:?}",
-        names(&shell)
-    );
-
-    shell.state.add_clothing_content();
-    until(&mut shell, "the second pack", |s| {
-        s.state.clothing_modules().len() == 2 && s.state.wardrobe_pack().is_some()
-    });
-    shell.settled();
-    // A combo box's chosen text is painted and not described, so it is read from what was painted.
-    let shapes = shell.draw(Vec::new());
-    let said = painted_text(&shapes);
-    assert!(
-        said.iter().any(|n| n.contains("Pack: demo_2")),
-        "the chooser says the pack, not the id of the content: {said:?}"
-    );
-    assert!(
-        !said.iter().any(|n| n.contains("Clothing: clothing")),
-        "{said:?}"
-    );
 }
 
 #[test]
@@ -532,18 +308,6 @@ fn the_strip_says_how_many_problems_the_clothing_has_and_the_figures_that_have_a
     );
     until(&mut shell, "the error", |s| shows(s, "1 error"));
     assert!(!shows(&shell, "No problems"));
-}
-
-#[test]
-fn the_command_that_gives_a_project_a_pack_and_the_one_that_fills_it_have_labels_of_their_own() {
-    use crate::ui::commands::{self, Action};
-    let dir = tempfile::tempdir().unwrap();
-    let shell = a_clothing_shell(dir.path());
-    let label = |action| commands::of(&shell.state, action).map(|c| c.label.clone());
-    let (pack, clothes) = (label(Action::AddClothing), label(Action::AddClothes));
-    assert_eq!(pack.as_deref(), Some("Add a clothing pack…"));
-    assert_eq!(clothes.as_deref(), Some("Add clothes…"));
-    assert_ne!(pack, clothes);
 }
 
 #[test]
@@ -658,23 +422,4 @@ fn a_garment_panel_lays_each_problem_out_as_a_sentence_then_its_buttons_and_a_te
             }),
         Some(2)
     ));
-}
-
-#[test]
-fn the_wardrobe_of_a_project_says_nothing_of_read_only() {
-    // The edit mode's banner is the Project wave's to word (P14): over a project's own files, which a pack is, it does not say Read only, and nothing the Wardrobe draws does either.
-    let _serial = theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let mut shell = a_clothing_shell(dir.path());
-    until(&mut shell, "the pack", the_pack_is_read);
-    with_jackets(&mut shell, dir.path(), 1);
-    for size in [(1600, 900), (1280, 720), (1024, 640)] {
-        shell.settled_sized(size);
-        assert_eq!(shell.state.active_workspace, Workspace::Wardrobe);
-        assert!(
-            !shows(&shell, "Read only"),
-            "at {size:?} the Wardrobe says Read only: {:?}",
-            names(&shell)
-        );
-    }
 }

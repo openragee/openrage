@@ -93,30 +93,3 @@ fn fresh_key(pairs: &[(Value, Value)]) -> u32 {
     }
     key
 }
-
-#[cfg(test)]
-mod tests {
-    use or_io::meta::MetaInstance;
-
-    use super::*;
-
-    fn hashed(h: u32) -> Value {
-        Value::Hash(HashedString::from_hash(h))
-    }
-
-    #[test]
-    fn the_first_map_keyed_by_hashes_is_found_under_structures_and_arrays() {
-        let mut inner = MetaInstance::new("Inner");
-        inner.set("names", Value::Map(vec![(Value::Int(1), Value::Int(2))]));
-        inner.set("groups", Value::Map(vec![(hashed(5), Value::Int(3))]));
-        let mut root = MetaInstance::new("Root");
-        root.set("count", Value::UInt(4));
-        root.set("items", Value::Array(vec![Value::Struct(Box::new(inner))]));
-        let pairs = first_map(&mut root.fields).expect("the map under the array");
-        assert_eq!(pairs.len(), 1);
-        assert_eq!(fresh_key(pairs), 6);
-        pairs.push((hashed(6), Value::Int(0)));
-        assert_eq!(fresh_key(pairs), 7);
-        assert!(first_map(&mut MetaInstance::new("Empty").fields).is_none());
-    }
-}

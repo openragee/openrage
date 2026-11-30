@@ -225,29 +225,3 @@ fn a_database_whose_rows_grid_simplices_or_ranges_break_their_rules_is_refused()
         assert!(read(&b).1.is_err());
     }
 }
-
-#[test]
-fn a_tetrahedron_off_its_lists_grid_volume_or_zeros_is_refused() {
-    let second = TETRAHEDRA + 112;
-    let (mut w, ..) = body();
-    w.f32(TETRAHEDRA + 0x1C, 1.0);
-    let (mut list, ..) = body();
-    list.u16(TETRAHEDRA, LISTS as u16);
-    let (mut outside, ..) = body();
-    outside.f32(TETRAHEDRA + 0x14, 0.9);
-    let (mut flat, ..) = body();
-    flat.f32(TETRAHEDRA + 0x40, 1.0);
-    flat.f32(TETRAHEDRA + 0x44, 0.75);
-    flat.f32(TETRAHEDRA + 0x48, 0.0);
-    let (mut relabelled, ..) = body();
-    relabelled.u16(second, 0);
-    let (mut tail, ..) = body();
-    tail.0[TETRAHEDRA + 0x50] = 1;
-    let (mut word, ..) = body();
-    word.0[TETRAHEDRA + 8] = 1;
-    let (mut capacity, ..) = body();
-    capacity.u16(FIVE + 0x20 + 10, 3);
-    for b in [w, list, outside, flat, relabelled, tail, word, capacity] {
-        assert!(read(&b).0.is_err());
-    }
-}

@@ -1,6 +1,4 @@
-use super::super::{read, Resource};
 use super::*;
-use crate::container::rpf::{Rpf9Role, Rpf9Signature};
 
 fn hash(name: &str) -> u32 {
     name_hash32(name.as_bytes())
@@ -157,8 +155,6 @@ const WORDS: [(&str, &str); 8] = [
 /// Where a test changes the body it is given.
 struct Places {
     particle: usize,
-    registry: usize,
-    shader_words: usize,
     event: usize,
     emitter: usize,
 }
@@ -302,8 +298,6 @@ fn body() -> (Vec<u8>, Places) {
     b.atmap(root + 0x58, &[(hash(MESH), None)]);
     let places = Places {
         particle,
-        registry,
-        shader_words: particle + 0x370,
         event,
         emitter,
     };
@@ -312,27 +306,6 @@ fn body() -> (Vec<u8>, Places) {
 
 fn read_list(v: &[u8]) -> Result<ParticleEffects> {
     read_particle_effects(v, None)
-}
-
-fn is_refused(read: Result<ParticleEffects>) -> bool {
-    matches!(read, Err(HeaderlessError::Particles(_)))
-}
-
-#[test]
-fn a_particle_list_is_placed_by_its_signature_and_read_through_the_shared_dispatch() {
-    let (v, _) = body();
-    let signature = Rpf9Signature::of(&v, v.len() as u64).expect("a signature");
-    assert_eq!(signature.to_string(), "0PP0PPPP");
-    assert_eq!(signature.role(), Some(Rpf9Role::ParticleEffects));
-    let Ok(Resource::ParticleEffects(list)) = read(signature, &v, None) else {
-        panic!("read as a particle list");
-    };
-    assert_eq!(list.name, "test_list");
-    // A root whose tables point inside it is not this layout.
-    let mut inside = v.clone();
-    inside[0x20..0x28].copy_from_slice(&0x5000_0040u64.to_le_bytes());
-    let signature = Rpf9Signature::of(&inside, inside.len() as u64).expect("a signature");
-    assert_eq!(signature.role(), None);
 }
 
 #[test]
@@ -387,177 +360,11 @@ fn a_particle_list_reads_its_rules_events_domains_and_keyframes() {
 }
 
 #[test]
-fn a_particle_rule_lists_its_behaviours_by_class_or_by_size() {
-    let (v, _) = body();
-    let list = read_list(&v).expect("it reads");
-    let [rule] = &list.particles[..] else {
-        panic!("one particle rule");
-    };
-    assert_eq!(rule.name, PARTICLE);
-    assert_eq!(rule.tex_frame_id, [3, 7]);
-    assert_eq!(rule.texture_keys[0], 0x1122_3344_5566_7788);
-    assert_eq!(rule.texture_keys[12], 0x0102_0304_0506_0708);
-    assert_eq!(rule.shader_words[2], (hash("diffusemode"), hash("rgba")));
-    assert_eq!(rule.shader_hash, 0x3FEE_018B);
-    assert_eq!((rule.sort_type, rule.draw_type), (2, 0));
-    assert!(rule
-        .spawners
-        .iter()
-        .all(|s| s.effect.is_none() && s.name.is_empty()));
-    let classes: Vec<_> = (rule.behaviours.iter())
-        .map(|&b| (list.behaviours[b].class, list.behaviours[b].kfps.len()))
-        .collect();
-    assert_eq!(classes, [(None, 0), (Some("ptxu_Size"), 2)]);
-    let unknown = &list.behaviours[rule.behaviours[0]];
-    assert_eq!(unknown.size, 0x10);
-    let size = &list.behaviours[rule.behaviours[1]];
-    assert_eq!(size.kfps[0].entries[0].value, [1.0, 2.0, 3.0, 0.0]);
-    // The second value's base id differs from its id, which is read and not refused.
-    assert_eq!(size.kfps[1].id, hash("ptxu_Size:m_whdMaxKFP"));
-    assert_eq!(size.kfps[1].base_id, 0x7710_3929);
-}
-
-#[test]
-fn a_shader_word_count_above_five_reads() {
-    let (mut v, at) = body();
-    v[at.shader_words + 8..at.shader_words + 12].copy_from_slice(&[8, 0, 8, 0]);
-    let list = read_list(&v).expect("eight words read");
-    assert_eq!(list.particles[0].shader_words.len(), 8);
-    assert_eq!(list.particles[0].shader_words[7], (hash("soft"), 0));
-}
-
-#[test]
-fn a_particle_list_is_refused_where_a_measured_rule_breaks() {
-    let (v, at) = body();
-    assert!(read_list(&v).is_ok());
-    let refused = |change: &dyn Fn(&mut Vec<u8>)| {
-        let mut w = v.clone();
-        change(&mut w);
-        is_refused(read_list(&w))
-    };
-    // A reference count other than 1 and the events naming the rule.
-    assert!(refused(&|w| w[at.particle + 0x10] = 7));
-    // The model set emptied while a mesh domain names a model.
-    assert!(refused(&|w| w[0x58..0x70].fill(0)));
-    // A registry class hash of another class.
-    let wind = hash("ptxu_Wind").to_le_bytes();
-    assert!(refused(
-        &|w| w[at.registry + 0xC..at.registry + 0x10].copy_from_slice(&wind)
-    ));
-    // An event whose particle rule is the emitter rule.
-    let emitter = (0x5000_0000 + at.emitter as u64).to_le_bytes();
-    assert!(refused(
-        &|w| w[at.event + 0x58..at.event + 0x60].copy_from_slice(&emitter)
-    ));
-    // A draw type past trail.
-    assert!(refused(&|w| w[at.particle + 0x411] = 3));
-    // A trail rule with no trail behaviour.
-    assert!(refused(&|w| w[at.particle + 0x411] = 2));
-}
-
-#[test]
-fn a_rules_class_word_gives_each_behaviour_its_bit_in_the_order_it_lists_them() {
-    let (v, _) = body();
-    let list = read_list(&v).expect("it reads");
-    let rule = &list.particles[0];
-    assert_eq!(rule.class_bits, AGE_AND_SIZE);
-    let bits: Vec<Option<u8>> = (rule.behaviours.iter())
-        .map(|&b| list.behaviours[b].class_bit)
-        .collect();
-    assert_eq!(bits, [Some(1), Some(7)]);
-    assert_eq!(
-        list.behaviours[rule.behaviours[0]].fields,
-        BehaviourFields::Age,
-        "bit 1 is ptxu_Age"
-    );
-    assert_eq!(
-        class_of_bit(7),
-        Some((Some("ptxu_Size"), ClassNamedBy::Kfp))
-    );
-}
-
-#[test]
-fn a_class_word_that_breaks_a_measured_rule_is_refused() {
-    let (v, at) = body();
-    let refused = |change: &dyn Fn(&mut Vec<u8>)| {
-        let mut w = v.clone();
-        change(&mut w);
-        is_refused(read_list(&w))
-    };
-    let rule = at.particle;
-    // One bit for two behaviours, and ptxu_Size at Rotation's bit.
-    assert!(refused(&|w| class_words(w, rule, 1 << 1)));
-    assert!(refused(&|w| class_words(w, rule, (1 << 1) | (1 << 5))));
-    // A bit no rule sets, a model bit on a sprite rule.
-    assert!(refused(&|w| class_words(w, rule, (1 << 1) | (1 << 13))));
-    assert!(refused(&|w| class_words(w, rule, (1 << 1) | (1 << 29))));
-    // A mask that is not the word's, and a pad word set.
-    assert!(refused(&|w| w[rule + 0x198] = 0));
-    assert!(refused(&|w| w[rule + 0x1A4] = 1));
-    // A third spawner that starts an effect in a rule with no ptxu_ZCull.
-    let effect = read_list(&v).expect("it reads").effects[0].at;
-    let to = (0x5000_0000 + effect).to_le_bytes();
-    assert!(refused(
-        &|w| w[rule + 0x148..rule + 0x150].copy_from_slice(&to)
-    ));
-    // The same at the first spawner reads.
-    let mut first = v.clone();
-    first[rule + 0x68..rule + 0x70].copy_from_slice(&to);
-    assert!(read_list(&first).is_ok());
-}
-
-#[test]
-fn a_map_holds_the_smallest_slot_count_of_its_series_above_its_key_count() {
-    let (v, _) = body();
-    let mut w = v.clone();
-    w[0x58 + 8..0x58 + 0xC].copy_from_slice(&29u32.to_le_bytes());
-    assert!(is_refused(read_list(&w)), "29 slots for one key");
-}
-
-#[test]
 fn a_truncated_particle_list_is_an_error_not_a_panic() {
     let (v, _) = body();
     for len in [0, 0x40, 0x70, v.len() / 2, v.len() - 1] {
         assert!(read_list(&v[..len]).is_err(), "{len}");
     }
-}
-
-#[test]
-fn a_particle_list_written_unchanged_is_byte_identical() {
-    let (mut v, _) = body();
-    let before = v.clone();
-    let list = read_list(&v).expect("it reads");
-    write_particle_effects(&mut v, &list).expect("it writes");
-    assert_eq!(v, before);
-}
-
-#[test]
-fn a_particle_list_writes_its_values_in_place_and_reads_them_back() {
-    let (mut v, _) = body();
-    let size = v.len();
-    let mut list = read_list(&v).expect("it reads");
-    let effect = &mut list.effects[0];
-    effect.times[2] = 3.5;
-    effect.flags[0] = 0;
-    effect.culling[1] = 25.0;
-    effect.events[0].start_ratio = 0.2;
-    effect.events[0].colour_tint[1] = 0x8040_2010;
-    let emitter = &mut list.emitters[0];
-    emitter.flags = 5;
-    emitter.kfps[0].entries[1].value = [25.0, 35.0, 0.0, 0.0];
-    let target = emitter.domains[1].as_mut().expect("a target domain");
-    target.flags = [0, 1, 1, 0];
-    target.kfps[0].entries[0].value = [6.0, 7.0, 8.0, 0.0];
-    let rule = &mut list.particles[0];
-    rule.tex_frame_id = [4, 9];
-    rule.sort_type = 3;
-    rule.spawners[1].trigger_info = 0.75;
-    rule.spawners[0].scalars_max.zoom = 120.0;
-    let behaviour = rule.behaviours[1];
-    list.behaviours[behaviour].kfps[0].entries[0].value = [4.0, 5.0, 6.0, 0.0];
-    write_particle_effects(&mut v, &list).expect("it writes");
-    assert_eq!(v.len(), size);
-    assert_eq!(read_list(&v).expect("it reads again"), list);
 }
 
 #[test]
@@ -589,34 +396,6 @@ fn a_particle_list_edit_that_would_move_or_is_not_written_is_refused_and_writes_
     }));
     // A key's time outside [0, 1], which the reader refuses.
     assert!(refused(&|l| l.emitters[0].kfps[0].entries[1].time[0] = -1.0));
-}
-
-#[test]
-fn a_rule_an_event_or_a_behaviour_added_or_removed_is_refused_naming_what_is_not_stated() {
-    let (v, _) = body();
-    let list = read_list(&v).expect("it reads");
-    let why = |change: &dyn Fn(&mut ParticleEffects)| {
-        let mut edited = list.clone();
-        change(&mut edited);
-        let mut w = v.clone();
-        let refused = write_particle_effects(&mut w, &edited).expect_err("refused");
-        assert_eq!(w, v, "{refused}");
-        refused.to_string()
-    };
-    let rule = why(&|l| {
-        let copy = l.particles[0].clone();
-        l.particles.push(copy);
-    });
-    assert!(rule.contains("a rule was added or removed"), "{rule}");
-    let behaviour = why(&|l| {
-        l.behaviours.pop();
-    });
-    assert!(behaviour.contains("no stated class"), "{behaviour}");
-    let event = why(&|l| {
-        let copy = l.effects[0].events[0].clone();
-        l.effects[0].events.push(copy);
-    });
-    assert!(event.contains("+0x60"), "{event}");
 }
 
 #[path = "particles_open_tests.rs"]

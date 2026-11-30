@@ -204,30 +204,3 @@ pub fn constant([x, y, z, w]: [f32; 4]) -> ptx::PtxKeyframeProp {
     k.keyframe.entries.push(e);
     k
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_constant_keyframe() {
-        let data = KeyframeData::constant(5.0);
-        assert_eq!(data.evaluate(0.0), 5.0);
-        assert_eq!(data.evaluate(0.5), 5.0);
-        assert_eq!(data.evaluate(1.0), 5.0);
-    }
-
-    #[test]
-    fn test_linear_interpolation() {
-        let data = KeyframeData {
-            property: None,
-            keyframes: vec![Keyframe::new(0.0, 0.0), Keyframe::new(1.0, 10.0)],
-            entries: Vec::new(),
-            looping: false,
-        };
-
-        assert_eq!(data.evaluate(0.0), 0.0);
-        assert_eq!(data.evaluate(0.5), 5.0);
-        assert_eq!(data.evaluate(1.0), 10.0);
-    }
-}

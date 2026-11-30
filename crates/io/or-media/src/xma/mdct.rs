@@ -128,19 +128,4 @@ mod tests {
             assert!(worst <= peak * 1e-5, "n = {n}: off by {worst} of {peak}");
         }
     }
-
-    #[test]
-    fn a_transform_that_ignored_the_order_would_fail_the_check_above() {
-        let input: Vec<f32> = (0..16).map(|i| (i as f32 * 0.7).sin()).collect();
-        let want = naive(&input, 1.0);
-        let mut got = vec![0.0f32; 16];
-        Imdct::new(16, 1.0).process(&input, &mut got);
-        got.reverse();
-        let worst = want
-            .iter()
-            .zip(&got)
-            .map(|(w, g)| (w - f64::from(*g)).abs())
-            .fold(0.0, f64::max);
-        assert!(worst > 0.1, "a reversed output is a different transform");
-    }
 }

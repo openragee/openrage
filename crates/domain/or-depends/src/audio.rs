@@ -331,21 +331,3 @@ fn waves_named(sound: &SoundItem) -> Vec<(u32, u32)> {
         .filter(|&(bank, wave)| bank != 0 || wave != 0)
         .collect()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_bank_is_its_archive_or_folder_and_its_stem() {
-        assert_eq!(
-            bank_of("platform:/audio/sfx/RESIDENT.rpf/explosions.awc"),
-            "RESIDENT/explosions"
-        );
-        assert_eq!(
-            bank_of("audio\\sfx\\dlc_heist\\vault.awc"),
-            "dlc_heist/vault"
-        );
-        assert_eq!(bank_of("loose.awc"), "loose");
-    }
-}

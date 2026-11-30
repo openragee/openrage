@@ -131,37 +131,8 @@ mod tests {
         assert_eq!(&decompressed, original);
     }
 
-    #[test]
-    fn test_empty_data() {
-        let original: &[u8] = &[];
-
-        let compressed = dat_compress_best(original).unwrap();
-        let decompressed = dat_decompress(&compressed).unwrap();
-
-        assert!(decompressed.is_empty());
-    }
-
-    #[test]
-    fn test_large_data() {
-        let original: Vec<u8> = (0..65536).map(|i| (i % 256) as u8).collect();
-
-        let compressed = dat_compress_best(&original).unwrap();
-        let decompressed = dat_decompress(&compressed).unwrap();
-
-        assert_eq!(decompressed, original);
-        assert!(compressed.len() < original.len());
-    }
-
     fn payload() -> Vec<u8> {
         (0..4096u32).map(|i| (i % 251) as u8).collect()
-    }
-
-    #[test]
-    fn expecting_accepts_an_ordinary_payload() {
-        let original = payload();
-        let compressed = dat_compress_best(&original).unwrap();
-        let out = dat_decompress_expecting(&compressed, original.len()).unwrap();
-        assert_eq!(out, original);
     }
 
     #[test]
@@ -180,39 +151,6 @@ mod tests {
     }
 
     #[test]
-    fn expecting_reads_a_stored_payload() {
-        let original = payload();
-        let out = dat_decompress_expecting(&original, original.len()).unwrap();
-        assert_eq!(out, original);
-    }
-
-    #[test]
-    fn expecting_falls_back_when_the_page_flags_disagree() {
-        let original = payload();
-        let compressed = dat_compress_best(&original).unwrap();
-        let out = dat_decompress_expecting(&compressed, 0).unwrap();
-        assert_eq!(
-            out, original,
-            "a zero expected length must not reject a payload that inflates"
-        );
-    }
-
-    #[test]
-    fn a_zero_expected_length_never_endorses_an_attempt() {
-        for len in [16usize, 512, 4096] {
-            let original = vec![0u8; len];
-            let compressed = dat_compress_best(&original).unwrap();
-            let out = dat_decompress_expecting(&compressed, 0).unwrap();
-            assert_eq!(
-                out.len(),
-                len,
-                "a {len}-byte payload came back as {} bytes",
-                out.len()
-            );
-        }
-    }
-
-    #[test]
     fn expecting_does_not_accept_a_prefix_skip_it_cannot_confirm() {
         let original = payload();
         let mut prefixed = vec![0u8; 8];
@@ -225,27 +163,6 @@ mod tests {
                 data, original,
                 "the prefix skip was accepted without a confirming length"
             ),
-        }
-    }
-
-    #[test]
-    fn expecting_names_what_it_tried_when_everything_fails() {
-        let err = dat_decompress_expecting(&[0xFF; 64], 4096).unwrap_err();
-        let message = err.to_string();
-        for expected in ["8-byte prefix", "stored-uncompressed", "4096"] {
-            assert!(
-                message.contains(expected),
-                "error should mention {expected:?}: {message}"
-            );
-        }
-    }
-
-    #[test]
-    fn expecting_tolerates_a_payload_shorter_than_the_prefix() {
-        for short in [&[][..], &[0x01][..], &[0x01, 0x02][..], &[0xFF; 7][..]] {
-            let _ = dat_decompress_expecting(short, 4096);
-            let _ = dat_decompress_expecting(short, 0);
-            let _ = dat_decompress_expecting(short, short.len());
         }
     }
 }

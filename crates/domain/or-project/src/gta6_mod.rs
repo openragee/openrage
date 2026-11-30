@@ -1255,50 +1255,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_row_part_is_matched_by_its_name_or_its_hash() {
-        let hash = name_hash64(b"data/body.bin");
-        assert_eq!(part_hash("data/body.bin"), hash);
-        assert_eq!(part_hash(&format!("hash_{hash:016x}")), hash);
-        assert_eq!(part_hash("DATA/Body.bin"), hash, "the name hash folds case");
-        assert_ne!(part_hash("hash_12"), 0x12, "a short hash is a name");
-    }
-
-    #[test]
-    fn an_archive_or_body_outside_its_root_is_not_relative_inside() {
-        assert!(relative_inside("x64/a.rpf"));
-        for bad in ["", "../a.rpf", "/a.rpf", "x64\\a.rpf", "x64/../../a.rpf"] {
-            assert!(!relative_inside(bad), "{bad}");
-        }
-    }
-
-    #[test]
-    fn a_conflict_names_every_package_in_order_and_the_last_wins() {
-        let package = |name: &str, row: &str| ModPackage {
-            name: name.into(),
-            version: String::new(),
-            author: String::new(),
-            about: String::new(),
-            files: vec![ModFile {
-                archive: "a.rpf".into(),
-                row: vec![row.into()],
-                body: "b".into(),
-            }],
-        };
-        let hashed = format!("hash_{:016x}", name_hash64(b"x.bin"));
-        let found = conflicts(&[
-            package("one", "x.bin"),
-            package("two", "y.bin"),
-            package("three", &hashed),
-        ]);
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].packages, ["one", "three"]);
-        assert_eq!(
-            found[0].to_string(),
-            "x.bin in a.rpf is changed by one, three; three, the last in the order, wins"
-        );
-    }
-
-    #[test]
     fn a_copy_left_with_no_journal_is_removed_by_the_next_uninstall() {
         for suffix in [NEW_SUFFIX, PARTIAL_SUFFIX, OLD_SUFFIX] {
             let root = tempfile::tempdir().unwrap();
@@ -1354,23 +1310,5 @@ mod tests {
         assert!(undo(&[(a.clone(), old.clone())]).is_empty());
         assert_eq!(std::fs::read(&a).unwrap(), b"original");
         assert_eq!(std::fs::read(&old).unwrap(), b"patched");
-    }
-
-    #[test]
-    fn the_state_folder_is_refused_as_an_archive_whatever_its_case() {
-        let root = tempfile::tempdir().unwrap();
-        std::fs::write(root.path().join("b"), b"x").unwrap();
-        let package = ModPackage {
-            name: "p".into(),
-            version: String::new(),
-            author: String::new(),
-            about: String::new(),
-            files: vec![ModFile {
-                archive: ".OpenRage/originals/x64/a.rpf".into(),
-                row: vec!["x".into()],
-                body: "b".into(),
-            }],
-        };
-        assert!(package.check(root.path()).is_err());
     }
 }

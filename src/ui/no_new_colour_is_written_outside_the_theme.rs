@@ -39,8 +39,8 @@ const LEDGER: [(&str, usize); 16] = [
     ("src/ui/panels/timeline_ycd.rs", 9),
     ("src/ui/panels/viewport.rs", 13),
     ("src/ui/panels/world_viewer_gizmo.rs", 2),
+    ("src/ui/panels/world_viewer_layers.rs", 2),
     ("src/ui/panels/world_viewer_map.rs", 1),
-    ("src/ui/timeline/channels.rs", 1),
     ("src/ui/timeline/provider.rs", 1),
     ("src/ui/timeline/ruler.rs", 2),
 ];

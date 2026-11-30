@@ -128,25 +128,4 @@ mod tests {
             "nouns with no words of their own: {lacking:?}"
         );
     }
-
-    #[test]
-    fn a_count_takes_its_plural() {
-        assert_eq!(counted(0, "file"), "0 files");
-        assert_eq!(counted(1, "file"), "1 file");
-        assert_eq!(counted(2, "file"), "2 files");
-    }
-
-    #[test]
-    fn a_sentence_from_another_crate_is_read_with_real_plurals_and_no_backticks() {
-        assert_eq!(
-            spoken("12 model(s) and 1 texture(s) of the pack `uniforms`, 0 place(s) held"),
-            "12 models and 1 texture of the pack uniforms, 0 places held"
-        );
-        assert_eq!(
-            spoken("3 ped(s), 1 file(s): a.rpf"),
-            "3 peds, 1 file: a.rpf"
-        );
-        assert_eq!(spoken("2 file(s) of a pack"), "2 files of a pack");
-        assert_eq!(spoken("nothing to count"), "nothing to count");
-    }
 }

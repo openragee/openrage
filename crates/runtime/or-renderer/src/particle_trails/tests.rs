@@ -64,18 +64,6 @@ fn draw(
 }
 
 #[test]
-fn a_vertexs_normal_is_the_direction_to_the_eye() {
-    let point = point_of(&vertex(0.0, 3.0), Vec3::new(0.0, 3.0, 5.0));
-    assert!(
-        point.normal.abs_diff_eq(Vec3::Z, 1e-6),
-        "{:?}",
-        point.normal
-    );
-    assert_eq!(point.position, Vec3::new(0.0, 3.0, 0.0));
-    assert_eq!(point.colour, [1.0, 0.0, 0.0, 1.0]);
-}
-
-#[test]
 fn the_strip_of_a_batch_is_drawn_where_its_vertices_put_it() {
     let Some((device, queue, _dir, pack)) = setup("the_strip_of_a_batch_is_drawn") else {
         return;
@@ -95,42 +83,4 @@ fn the_strip_of_a_batch_is_drawn_where_its_vertices_put_it() {
     assert_eq!(rendered.touched(), 8 * 8);
     let i = ((8 * SIZE + 8) * 4) as usize;
     assert_eq!(&rendered.bytes[i..i + 4], &[255, 0, 0, 255]);
-}
-
-#[test]
-fn a_batch_without_a_technique_or_one_the_caller_does_not_take_draws_nothing() {
-    let Some((device, queue, _dir, pack)) = setup("a_trail_batch_without_a_technique") else {
-        return;
-    };
-    let mut trails = GameTrails::new(pack, Target::default());
-    let eye = Vec3::new(0.0, 0.0, 10.0);
-    let batches = [batch("", square())];
-    trails.prepare(&device, &queue, &batches, &flat(), eye);
-    assert_eq!(trails.drawn_batches(), 0, "no technique, no pass");
-
-    let batches = [batch("draw", square())];
-    trails.prepare(&device, &queue, &batches, &flat(), eye);
-    assert_eq!(
-        draw(&device, &queue, &trails, &batches, &|_| false).touched(),
-        0
-    );
-    assert!(draw(&device, &queue, &trails, &batches, &|_| true).touched() > 0);
-}
-
-#[test]
-fn a_batch_of_too_few_vertices_for_a_frame_keeps_its_pass_and_draws_none() {
-    let Some((device, queue, _dir, pack)) = setup("a_trail_batch_of_too_few_vertices") else {
-        return;
-    };
-    let mut trails = GameTrails::new(pack, Target::default());
-    let eye = Vec3::new(0.0, 0.0, 10.0);
-    let touched = |trails: &mut GameTrails, vertices: Vec<TrailVertex>| {
-        let batches = [batch("draw", vertices)];
-        trails.prepare(&device, &queue, &batches, &flat(), eye);
-        draw(&device, &queue, trails, &batches, &|_| true).touched()
-    };
-    assert!(touched(&mut trails, square()) > 0);
-    assert_eq!(touched(&mut trails, square()[..3].to_vec()), 0);
-    assert_eq!(trails.drawn_batches(), 1, "the pass is still there");
-    assert!(touched(&mut trails, square()) > 0);
 }

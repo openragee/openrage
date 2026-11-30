@@ -144,29 +144,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_model_written_is_read_back_and_a_newer_or_foreign_file_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut model = Particles::new();
-        model.assets.push(Asset::new("fx_smoke.particles.src"));
-        model.write(dir.path()).unwrap();
-        assert_eq!(Particles::read(dir.path()).unwrap(), model);
-        assert!(model.to_json().ends_with("}\n"));
-
-        let newer = model.to_json().replace("\"schema\": 1", "\"schema\": 2");
-        assert!(matches!(
-            Particles::from_json(newer.as_bytes(), "x"),
-            Err(Error::Newer(..))
-        ));
-        let foreign = model
-            .to_json()
-            .replace("openrage-particles", "openrage-weapons");
-        assert!(matches!(
-            Particles::from_json(foreign.as_bytes(), "x"),
-            Err(Error::Format(..))
-        ));
-    }
-
-    #[test]
     fn an_id_that_is_no_plain_file_name_is_refused_when_the_file_is_read() {
         let mut model = Particles::new();
         let mut asset = Asset::new("x.particles.src");

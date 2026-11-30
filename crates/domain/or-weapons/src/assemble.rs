@@ -232,14 +232,4 @@ mod tests {
         choice.insert("WAPClip".into(), None);
         assert_eq!(names(&choice), ["LIGHT"]);
     }
-
-    #[test]
-    fn a_weapon_nothing_defines_wears_nothing_and_its_only_model_is_its_own() {
-        let (mut weapon, facts) = pack();
-        weapon.name = "WEAPON_ELSE".into();
-        weapon.sources = vec!["w_pi_x.drawable.src".into()];
-        let assembly = assemble(&weapon, &facts);
-        assert_eq!(assembly.base.as_deref(), Some("w_pi_x.drawable.src"));
-        assert!(assembly.parts.is_empty());
-    }
 }

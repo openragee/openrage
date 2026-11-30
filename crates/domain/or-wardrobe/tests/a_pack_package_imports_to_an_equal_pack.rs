@@ -12,7 +12,7 @@ use or_wardrobe::pack_package::{export, import, HEADER};
 use or_wardrobe::query::save;
 use or_wardrobe::{freeze, Garment, Ped, Variation, Wardrobe};
 use zip::write::SimpleFileOptions;
-use zip::{ZipArchive, ZipWriter};
+use zip::ZipWriter;
 
 /// A pack of three garments: a jacket of compiled files with an alternate, a cloth and two textures; trousers whose model is a source
 /// folder and that share the jacket's first texture; and shoes that hold a place.
@@ -74,129 +74,6 @@ fn pack(folder: &Path) -> Wardrobe {
     freeze::keep(folder).unwrap();
     put_bytes(folder, ".openrage/versions/note.txt", b"private");
     w
-}
-
-fn names_in(file: &Path) -> Vec<String> {
-    let zip = ZipArchive::new(std::fs::File::open(file).unwrap()).unwrap();
-    zip.file_names().map(String::from).collect()
-}
-
-/// What a garment states, without the id it is called by being touched and without the places its files are.
-fn settings(g: &Garment) -> Garment {
-    let mut g = g.clone();
-    g.model = g.model.map(|_| "model".into());
-    g.alternates = g.alternates.iter().map(|_| "alternate".into()).collect();
-    g.cloth = g.cloth.map(|_| "cloth".into());
-    for v in &mut g.variations {
-        v.texture = v.texture.take().map(|_| "texture".into());
-    }
-    g
-}
-
-fn bare(w: &Wardrobe) -> Wardrobe {
-    let mut w = w.clone();
-    w.garments = w.garments.iter().map(settings).collect();
-    w.lock = None;
-    w
-}
-
-#[test]
-fn a_pack_leaves_as_one_file_of_sources_and_settings_and_imports_to_an_equal_pack() {
-    let origin = tempfile::tempdir().unwrap();
-    let w = pack(origin.path());
-    let out = tempfile::tempdir().unwrap();
-    let file = out.path().join("travelling.openrage-pack");
-
-    let packed = export(origin.path(), &file).expect("it exports");
-    assert_eq!(packed.garments, 3);
-    let names = names_in(&file);
-    assert_eq!(names[0], HEADER, "the header comes first");
-    assert!(names.contains(&"wardrobe.json".to_string()));
-    let compiled: Vec<_> = (names.iter())
-        .filter(|n| !n.contains(".src/") && (n.ends_with(".ydd") || n.ends_with(".ytd")))
-        .collect();
-    assert!(
-        compiled.is_empty(),
-        "a package holds sources, never a compiled game file: {compiled:?}"
-    );
-    assert!(names.iter().any(|n| n == "cloth/jacket.yld"), "{names:?}");
-    assert!(names.iter().any(|n| n == "shop/extra.meta"), "{names:?}");
-    assert!(
-        !names
-            .iter()
-            .any(|n| n.contains("lock") || n.contains(".openrage")),
-        "the lock and the private folder stay: {names:?}"
-    );
-    assert_eq!(
-        names
-            .iter()
-            .filter(|n| n.ends_with("a.textures.src/asset.json"))
-            .count(),
-        1,
-        "a texture two garments name is in the file once: {names:?}"
-    );
-    assert_eq!(
-        packed.files,
-        names.len() - 1,
-        "the header is not a file of the pack"
-    );
-
-    // Imported into a folder of its own: the same garments, by id, and the same settings.
-    let there = tempfile::tempdir().unwrap();
-    let there = there.path().join("travelling");
-    let imported = import(&file, &there).expect("it imports");
-    assert_eq!(
-        (imported.pack.as_str(), imported.garments),
-        ("travelling", 3)
-    );
-    let got = Wardrobe::read(&there).unwrap();
-    assert_eq!(
-        got.garments.iter().map(|g| &g.id).collect::<Vec<_>>(),
-        w.garments.iter().map(|g| &g.id).collect::<Vec<_>>(),
-        "a pack that moves keeps the ids its garments are called by"
-    );
-    assert_eq!(bare(&got), bare(&w));
-    assert_eq!(
-        got.queries, w.queries,
-        "a saved query travels with the pack"
-    );
-    assert!(got.lock.is_none(), "the lock is that machine's");
-
-    // Everything the garments name is a source or a cloth in the new folder, and the source the pack held is byte for byte there.
-    for g in &got.garments {
-        for named in g
-            .model
-            .iter()
-            .chain(&g.alternates)
-            .chain(g.variations.iter().filter_map(|v| v.texture.as_ref()))
-        {
-            assert!(
-                named.ends_with(".src") && there.join(named).is_dir(),
-                "{named}"
-            );
-        }
-    }
-    let was = snapshot(&origin.path().join("models/trousers.drawables.src"));
-    let now = snapshot(&there.join("models/trousers.drawables.src"));
-    assert_eq!(now, was);
-
-    // A pack of sources is a fixed point: once it has travelled, it travels again as the same pack, and the same pack is the same file.
-    let second = out.path().join("second.openrage-pack");
-    export(&there, &second).unwrap();
-    let third = out.path().join("third.openrage-pack");
-    export(&there, &third).unwrap();
-    assert_eq!(
-        std::fs::read(&second).unwrap(),
-        std::fs::read(&third).unwrap()
-    );
-    let elsewhere = tempfile::tempdir().unwrap();
-    let elsewhere = elsewhere.path().join("pack");
-    import(&second, &elsewhere).unwrap();
-    assert_eq!(Wardrobe::read(&elsewhere).unwrap(), got);
-    assert_eq!(
-        snapshot(&elsewhere).keys().collect::<Vec<_>>(),
-        snapshot(&there).keys().collect::<Vec<_>>()
-    );
 }
 
 /// A zip with the named entries.

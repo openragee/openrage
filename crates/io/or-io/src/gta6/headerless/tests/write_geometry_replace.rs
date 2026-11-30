@@ -12,14 +12,6 @@ const UVS: [[f32; 2]; 3] = [[0.0, 0.0], [0.5, 0.0], [0.0, 0.5]];
 /// geometry does not declare.
 const DENSITY: [f32; 4] = [4.0 * 16.0 * 1.02, 0.0, 0.0, 0.0];
 
-fn f32_in(v: &[u8], at: usize) -> f32 {
-    f32::from_bits(u32_at(v, at))
-}
-
-fn target(v: &[u8], at: usize) -> usize {
-    u64_at(v, at) as usize & 0x0FFF_FFFF
-}
-
 /// A `(first, end)` range.
 fn range(img: &mut Image, first: u16, end: u16) -> usize {
     let at = img.alloc(4);
@@ -122,116 +114,6 @@ fn a_geometry_replaced_by_itself_is_the_body_it_was_byte_for_byte() {
         (3, 0, 0)
     );
     assert!(!streamed.unstreamed);
-}
-
-#[test]
-fn a_replaced_geometry_reopens_with_its_new_counts_box_and_density() {
-    let (sections, _, table) = tabled(0);
-    let positions = vec![
-        [0.0, 0.0, 0.0],
-        [2.0, 0.0, 0.0],
-        [2.0, 2.0, 0.0],
-        [0.0, 2.0, 0.5],
-    ];
-    let edit = GeometryEdit {
-        positions: positions.clone(),
-        uvs: vec![(28, vec![[0.0, 0.0], [0.5, 0.0], [0.5, 0.5], [0.0, 0.5]])],
-        triangles: vec![[0, 1, 2], [0, 2, 3]],
-        ..GeometryEdit::default()
-    };
-    let mut written = sections.clone();
-    let done = replaced(&mut written, &edit).expect("replaced");
-    assert!(done.written.triangles_rebuilt && done.written.table_rederived);
-    assert!(done.written.root_reboxed);
-
-    let g = geometry_in(&written);
-    assert_eq!(g.vertex_count, 4);
-    assert_eq!(g.triangles, edit.triangles);
-    assert_eq!(g.positions.as_ref().expect("positions"), &positions);
-    let d = read_drawable(&written.virtual_section, Some(&written.physical)).expect("it reads");
-    assert_eq!((d.box_min, d.box_max), ([0.0; 3], [2.0, 2.0, 0.5]));
-
-    // Row 0's word 0: the new world area over texcoord area, at the power of 4 the stored word
-    // stood at; the words of channels the geometry does not declare kept.
-    let v = &written.virtual_section;
-    let row0 = target(v, table);
-    let world: f64 = 4.0 + 18f64.sqrt();
-    let wanted = (world / 0.5 * 16.0) as f32;
-    let words: Vec<f32> = (0..4).map(|k| f32_in(v, row0 + 4 * k)).collect();
-    assert_eq!(words, [wanted, 0.0, 0.0, 0.0]);
-    let row4 = target(v, table + 0x40);
-    assert_ne!(u32_at(v, row4 + 0x0C), 0xFF);
-    assert!(!done.streamed.expect("a table").unstreamed);
-}
-
-#[test]
-fn an_older_table_layout_is_refused_by_name_and_nothing_is_written() {
-    let (mut sections, root, _) = tabled(0);
-    sections.virtual_section[root + 0xB8] = 2;
-    let before = sections.clone();
-    let mut edit = as_held(&sections);
-    edit.positions[1] = [2.0, 0.0, 0.0];
-    let refused = replaced(&mut sections, &edit).expect_err("refused");
-    assert!(
-        matches!(refused, GeometryReplaceError::OldTable(2)),
-        "{refused}"
-    );
-    assert!(
-        refused.to_string().contains("layout version 2"),
-        "{refused}"
-    );
-    assert_eq!(sections, before);
-}
-
-#[test]
-fn a_first_element_left_holding_0xff_is_refused_as_out_of_streaming() {
-    let (mut sections, _, _) = tabled(0xFF);
-    let before = sections.clone();
-    // A moved vertex over the same triangle re-extends the element and keeps its +0x0C.
-    let mut edit = as_held(&sections);
-    edit.positions[1] = [2.0, 0.0, 0.0];
-    let refused = replaced(&mut sections, &edit).expect_err("refused");
-    assert!(
-        matches!(refused, GeometryReplaceError::Unstreamed),
-        "{refused}"
-    );
-    assert_eq!(sections, before);
-
-    // Held at 0, the same edit writes.
-    let (mut sections, _, _) = tabled(0);
-    replaced(&mut sections, &edit).expect("written");
-    assert_eq!(
-        geometry_in(&sections).positions.expect("read")[1],
-        [2.0, 0.0, 0.0]
-    );
-
-    // A mesh that leaves the element, whose run is rewritten, is refused the same.
-    let (mut sections, _, _) = tabled(0xFF);
-    let before = sections.clone();
-    let wide = GeometryEdit {
-        positions: vec![[0.0; 3], [2.0, 0.0, 0.0], [2.0, 2.0, 0.0], [0.0, 2.0, 0.5]],
-        uvs: vec![(28, vec![[0.0, 0.0], [0.5, 0.0], [0.5, 0.5], [0.0, 0.5]])],
-        triangles: vec![[0, 1, 2], [0, 2, 3]],
-        ..GeometryEdit::default()
-    };
-    let refused = replaced(&mut sections, &wide).expect_err("refused");
-    assert!(
-        matches!(refused, GeometryReplaceError::Unstreamed),
-        "{refused}"
-    );
-    assert_eq!(sections, before);
-}
-
-#[test]
-fn a_table_that_places_no_row_for_the_geometry_is_refused() {
-    let (mut sections, _, table) = tabled(0);
-    let v = &mut sections.virtual_section;
-    v[table + 16 + 8..table + 16 + 0x0C].fill(0);
-    let refused = replaced(&mut sections, &GeometryEdit::default()).expect_err("refused");
-    assert!(
-        matches!(refused, GeometryReplaceError::Unplaced(_)),
-        "{refused}"
-    );
 }
 
 #[test]

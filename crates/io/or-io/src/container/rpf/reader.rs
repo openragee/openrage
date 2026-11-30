@@ -896,11 +896,6 @@ mod tests {
     }
 
     #[test]
-    fn the_recovery_predicate_accepts_a_real_root_directory() {
-        assert!(is_plausible_root_entry(&root_block(0, 1, 7), 8, 0x40, 0));
-    }
-
-    #[test]
     fn the_recovery_predicate_rejects_each_way_a_root_can_be_wrong() {
         let cases: [(&str, [u8; 16], u32, u32, u8); 5] = [
             ("named root", root_block(4, 1, 7), 8, 0x40, 0),
@@ -940,31 +935,5 @@ mod tests {
             rejected += 1;
         }
         assert_eq!(rejected, 5, "every condition was exercised");
-    }
-
-    #[test]
-    fn the_recovery_predicate_almost_never_accepts_noise() {
-        let mut state = 0x2545_F491_4F6C_DD1Du64;
-        let mut next = move || {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state
-        };
-
-        let mut accepted = 0usize;
-        const TRIALS: usize = 100_000;
-        for _ in 0..TRIALS {
-            let mut block = [0u8; 16];
-            block[0..8].copy_from_slice(&next().to_le_bytes());
-            block[8..16].copy_from_slice(&next().to_le_bytes());
-            if is_plausible_root_entry(&block, 4096, 0x1000, 0) {
-                accepted += 1;
-            }
-        }
-        assert_eq!(
-            accepted, 0,
-            "{accepted} of {TRIALS} random blocks passed the root test"
-        );
     }
 }

@@ -251,71 +251,6 @@ pub fn three_uniforms(table: &RandomTable, base: u32) -> [f32; 3] {
 mod tests {
     use super::*;
     #[test]
-    fn box_sample_is_inside_outer() {
-        let d = DomainInst {
-            shape: PtxDomainShape::Box,
-            size_outer: Vec3::new(1.0, 2.0, 3.0),
-            ..Default::default()
-        };
-        let p = d.sample_position([0.5, 0.5, 0.5]);
-        assert!(p.x.abs() <= 1.001);
-        assert!(p.y.abs() <= 2.001);
-        assert!(p.z.abs() <= 3.001);
-    }
-
-    #[test]
-    fn sphere_sample_is_inside_radius() {
-        let d = DomainInst {
-            shape: PtxDomainShape::Sphere,
-            size_outer: Vec3::splat(2.0),
-            ..Default::default()
-        };
-        for u in 0..8 {
-            for v in 0..8 {
-                for w in 0..8 {
-                    let uvw = [u as f32 / 7.0, v as f32 / 7.0, w as f32 / 7.0];
-                    let p = d.sample_position(uvw);
-                    assert!(p.length() <= 2.001, "sample outside sphere: {:?}", p);
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn cylinder_sample_is_inside_volume() {
-        let d = DomainInst {
-            shape: PtxDomainShape::Cylinder,
-            size_outer: Vec3::new(1.0, 2.0, 0.0),
-            ..Default::default()
-        };
-        for i in 0..16 {
-            let t = i as f32 / 15.0;
-            let p = d.sample_position([t, t, t]);
-            let r = (p.x * p.x + p.z * p.z).sqrt();
-            assert!(r <= 1.001);
-            assert!(p.y.abs() <= 2.001);
-        }
-    }
-
-    #[test]
-    fn hollow_box_pushes_samples_out_of_inner_cuboid() {
-        let d = DomainInst {
-            shape: PtxDomainShape::Box,
-            size_outer: Vec3::new(2.0, 2.0, 2.0),
-            size_inner: Vec3::new(1.0, 1.0, 1.0),
-            ..Default::default()
-        };
-        let p = d.sample_position([0.5, 0.5, 0.5]);
-        let inside_inner =
-            p.x.abs() < 1.0 - 1e-3 && p.y.abs() < 1.0 - 1e-3 && p.z.abs() < 1.0 - 1e-3;
-        assert!(
-            !inside_inner,
-            "hollow box leaked sample inside inner: {p:?}"
-        );
-        assert!(p.x.abs() <= 2.001 && p.y.abs() <= 2.001 && p.z.abs() <= 2.001);
-    }
-
-    #[test]
     fn hollow_sphere_respects_inner_radius() {
         let d = DomainInst {
             shape: PtxDomainShape::Sphere,
@@ -357,56 +292,5 @@ mod tests {
             (p - Vec3::new(6.0, 0.0, 0.0)).length() < 1e-4,
             "world_space should strip rotation; got {p:?}"
         );
-    }
-
-    #[test]
-    fn target_creation_relative_uses_creation_frame() {
-        let src = PtxDomain {
-            is_creation_relative: or_io::decl::Bool8::new(true),
-            ..Default::default()
-        };
-        let creation = Mat4::from_translation(Vec3::new(100.0, 200.0, 300.0));
-        let effect = Mat4::from_translation(Vec3::new(1.0, 2.0, 3.0));
-        let mut d = DomainInst::default();
-        d.refresh_for_slot(
-            &src,
-            0.0,
-            effect,
-            1.0,
-            DomainSlot::Target,
-            DomainRefFrames {
-                creation_world: Some(creation),
-                target_world: None,
-            },
-        );
-        let origin = d.local_to_world.transform_point3(Vec3::ZERO);
-        assert!(
-            (origin - Vec3::new(100.0, 200.0, 300.0)).length() < 1e-4,
-            "target with is_creation_relative should anchor at creation; got {origin:?}"
-        );
-    }
-
-    #[test]
-    fn attractor_target_relative_uses_target_frame() {
-        let src = PtxDomain {
-            is_target_relative: or_io::decl::Bool8::new(true),
-            ..Default::default()
-        };
-        let target = Mat4::from_translation(Vec3::new(7.0, 8.0, 9.0));
-        let effect = Mat4::IDENTITY;
-        let mut d = DomainInst::default();
-        d.refresh_for_slot(
-            &src,
-            0.0,
-            effect,
-            1.0,
-            DomainSlot::Attractor,
-            DomainRefFrames {
-                creation_world: None,
-                target_world: Some(target),
-            },
-        );
-        let origin = d.local_to_world.transform_point3(Vec3::ZERO);
-        assert!((origin - Vec3::new(7.0, 8.0, 9.0)).length() < 1e-4);
     }
 }

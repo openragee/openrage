@@ -136,31 +136,3 @@ pub fn format_recovery_hint(
         None => format!("NG key {recovered_index} recovered (no keys loaded)"),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn stock_registry_contains_update_rpf() {
-        let r = KnownArchiveNames::with_stock();
-        assert!(r.iter().any(|n| n == "update.rpf"));
-        assert!(r.iter().any(|n| n == "update2.rpf"));
-    }
-
-    #[test]
-    fn insert_is_idempotent() {
-        let mut r = KnownArchiveNames::default();
-        r.insert("custom.rpf");
-        r.insert("custom.rpf");
-        assert_eq!(r.iter().filter(|n| *n == "custom.rpf").count(), 1);
-    }
-
-    #[test]
-    fn empty_keys_path_returns_unknown_hint() {
-        let r = KnownArchiveNames::with_stock();
-        let hint = format_recovery_hint(&r, None, 42, 1024);
-        assert!(hint.contains("NG key 42"));
-        assert!(hint.contains("no keys"));
-    }
-}

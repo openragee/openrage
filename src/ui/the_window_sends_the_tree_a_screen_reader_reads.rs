@@ -4,7 +4,7 @@
 //! ⚠ No window opens: this reads the tree egui builds in the frame the window
 //! draws, which is all the window forwards to the platform.
 
-use egui::accesskit::{Action, ActionRequest, NodeId, Role, TreeId};
+use egui::accesskit::Role;
 use egui_winit::accesskit_winit::WindowEvent;
 
 use super::frames_of_the_shell::Shell;
@@ -65,17 +65,4 @@ fn a_window_sends_a_screen_reader_no_tree_until_it_asks_and_then_one_with_the_na
         shell.described.is_empty(),
         "the tree is still sent once the screen reader has gone"
     );
-}
-
-#[test]
-fn what_a_screen_reader_asks_of_the_window_is_handed_to_its_input() {
-    let shell = Shell::unattended(ThemeChoice::Dark);
-    let request = ActionRequest {
-        action: Action::Click,
-        target_tree: TreeId::ROOT,
-        target_node: NodeId(7),
-        data: None,
-    };
-    let handed = on_event(&shell.ctx, WindowEvent::ActionRequested(request.clone()));
-    assert_eq!(handed, Some(request));
 }

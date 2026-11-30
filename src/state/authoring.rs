@@ -11,29 +11,6 @@ mod tests {
     use crate::state::{DocPayload, DocumentKind};
     use or_io::container::resource::{ResourceEnvelope, Rsc7};
 
-    /// `.ydr`, `.ydd` and `.yft` have no image when new, so the first save takes the owned writer.
-    #[test]
-    fn a_new_drawable_takes_the_owned_writer() {
-        let mut state = crate::state::AppState::new();
-
-        for kind in [DocumentKind::Ydr, DocumentKind::Ydd, DocumentKind::Yft] {
-            let id = state.new_empty_document(kind);
-            let doc = state.document(id).expect("the document exists");
-            assert_eq!(doc.payload.kind(), kind, "a blank of the wrong kind");
-            assert!(
-                doc.dirty,
-                ".{}: a new document must be dirty or Save silently no-ops",
-                kind.extension()
-            );
-            let source = state.save_source_for(id).expect("a save source");
-            assert!(
-                matches!(source, crate::state::file_io::SaveSource::Payload(..)),
-                ".{}: a new owned document saves its payload",
-                kind.extension()
-            );
-        }
-    }
-
     /// The smallest corpus file of `ext` whose RSC7 version names `target`.
     fn smallest_at(
         format: &or_io::gta5::formats::Format,

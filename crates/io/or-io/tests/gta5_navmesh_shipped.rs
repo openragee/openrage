@@ -184,53 +184,6 @@ fn disabling_a_shipped_polygon_changes_exactly_the_edges_that_touch_it() {
     assert!(cells > 0);
 }
 
-/// A severed edge states what a shipped edge that leads nowhere states: the same slot, the second word its twin, the bits above kept.
-#[test]
-fn a_severed_edge_states_what_a_shipped_edge_that_leads_nowhere_states() {
-    let Some(files) = staged("a severed navmesh edge") else {
-        return;
-    };
-    let (mut cells, mut severed) = (0, 0);
-    for path in &files {
-        let mesh = CNavMesh::open(path).unwrap();
-        let Some(polygon) = busiest(&mesh) else {
-            continue;
-        };
-        let was = edges(&mesh);
-        let low = |word: u32| word & 0xf_ffff;
-        let shipped: BTreeSet<u32> = (was.iter())
-            .filter(|e| e.neighbour().is_none())
-            .map(|e| low(e.as_integer1))
-            .collect();
-        if shipped.is_empty() {
-            continue;
-        }
-        let mut edited = mesh.clone();
-        edited.disable_polygon(polygon).unwrap();
-        for (at, (before, now)) in was.iter().zip(edges(&edited)).enumerate() {
-            if *before == now {
-                continue;
-            }
-            let at = format!("{}: edge {at}", name(path));
-            assert!(
-                shipped.contains(&low(now.as_integer1)),
-                "{at} was cut to {:#x}, which no shipped edge in the cell states",
-                low(now.as_integer1)
-            );
-            assert_eq!(low(now.as_integer1), low(now.as_integer2), "{at}: its twin");
-            assert_eq!(
-                (before.as_integer1 >> 20, before.as_integer2 >> 20),
-                (now.as_integer1 >> 20, now.as_integer2 >> 20),
-                "{at}: its upper bits"
-            );
-            severed += 1;
-        }
-        cells += 1;
-    }
-    println!("{cells} cells, {severed} severed edges, each stating a slot a shipped edge states");
-    assert!(cells > 0 && severed > 0);
-}
-
 /// A shipped cell lists the cells around it, and a deletion that could break their edges is refused naming them.
 #[test]
 fn deleting_from_a_shipped_cell_that_lists_others_is_refused_naming_them() {

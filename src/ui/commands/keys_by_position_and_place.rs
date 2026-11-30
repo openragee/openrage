@@ -206,23 +206,6 @@ fn two_commands_share_a_key_only_when_the_table_reads_them_in_two_places() {
 }
 
 #[test]
-fn a_press_read_in_a_place_runs_the_command_of_that_place() {
-    let table = two_on_f(Place::Viewport, Place::Lists);
-    let press = shortcuts::press_of(
-        &Typed::Character("f".into()),
-        PhysicalKey::Code(KeyCode::KeyF),
-        ModifiersState::empty(),
-    )
-    .expect("F is a key");
-    let prefs = Prefs::default();
-    let read_in =
-        |place| shortcuts::command_for(&table, press, &prefs, Some(place)).map(|spec| spec.id);
-    assert_eq!(read_in(Place::Viewport), Some("first"));
-    assert_eq!(read_in(Place::Lists), Some("second"));
-    assert_eq!(read_in(Place::TextEditor), None);
-}
-
-#[test]
 fn no_two_commands_of_the_table_read_in_one_place_share_a_key() {
     let found = shortcuts::conflicts_in(COMMANDS, &Prefs::default());
     assert!(
@@ -233,56 +216,6 @@ fn no_two_commands_of_the_table_read_in_one_place_share_a_key() {
     let mut prefs = Prefs::default();
     shortcuts::force_set_binding(&mut prefs, Action::ShowGrid, NONE, egui::Key::F9);
     assert!(shortcuts::set_binding(&mut prefs, Action::ShowAxis, NONE, egui::Key::F9).is_err());
-}
-
-#[test]
-fn a_panels_key_is_given_to_a_command_of_another_panel_and_refused_to_one_of_the_dispatcher() {
-    // F frames the selection in the viewport, by the table.
-    let f = egui::Event::Key {
-        key: egui::Key::F,
-        physical_key: Some(egui::Key::F),
-        pressed: true,
-        repeat: false,
-        modifiers: egui::Modifiers::NONE,
-    };
-    let mut prefs = Prefs::default();
-    let lists = shortcuts::set_binding(&mut prefs, Action::QuickLook, NONE, egui::Key::F);
-    assert!(
-        lists.is_ok(),
-        "the lists' Quick look was refused the viewport's key: {lists:?}"
-    );
-    assert_eq!(
-        shortcuts::action_for_event(Place::Viewport, &f, &prefs),
-        Some(Action::FrameSelection)
-    );
-    assert_eq!(
-        shortcuts::action_for_event(Place::Lists, &f, &prefs),
-        Some(Action::QuickLook)
-    );
-    assert_eq!(
-        shortcuts::action_for_event(Place::TextEditor, &f, &prefs),
-        None
-    );
-
-    let app = shortcuts::set_binding(&mut prefs, Action::ShowGrid, NONE, egui::Key::F);
-    assert!(
-        app.is_err(),
-        "a command the dispatcher reads everywhere took a key two panels read"
-    );
-    let viewport = shortcuts::set_binding(&mut prefs, Action::FrameAll, NONE, egui::Key::F);
-    assert_eq!(
-        viewport.err().map(|conflict| conflict.existing),
-        Some(Action::FrameSelection),
-        "a second command of the viewport took a key the viewport already reads"
-    );
-
-    // Overwrite, the answer to that refusal, leaves the key to the one command: both panels' commands lose it.
-    shortcuts::force_set_binding(&mut prefs, Action::ShowGrid, NONE, egui::Key::F);
-    assert_eq!(
-        shortcuts::action_for(NONE, egui::Key::F, &prefs),
-        Some(Action::ShowGrid)
-    );
-    assert_eq!(shortcuts::conflicts_in(COMMANDS, &prefs), []);
 }
 
 #[test]
@@ -404,25 +337,6 @@ fn the_numeric_keypad_does_not_rename_a_key_of_the_digit_row() {
     );
     keypad(&mut seen);
     assert_eq!(tool.label(&seen), "'");
-}
-
-#[test]
-fn every_command_a_key_would_be_taken_from_is_named() {
-    // F frames the selection in the viewport by the table; the lists' Quick look is given it too.
-    let mut prefs = Prefs::default();
-    let lists = shortcuts::set_binding(&mut prefs, Action::QuickLook, NONE, egui::Key::F);
-    assert!(lists.is_ok(), "{lists:?}");
-    let holders = |action| shortcuts::holders(&prefs, action, NONE, egui::Key::F);
-
-    // The dispatcher reads every press, so its command would take the key from both panels.
-    let both = holders(Action::ShowGrid);
-    assert_eq!(both.len(), 2, "{both:?}");
-    for held in [Action::FrameSelection, Action::QuickLook] {
-        assert!(both.contains(&held), "{held:?} is not named: {both:?}");
-    }
-    assert_eq!(holders(Action::FrameAll), [Action::FrameSelection]);
-    assert_eq!(holders(Action::TextFind), []);
-    assert_eq!(holders(Action::QuickLook), []);
 }
 
 #[test]

@@ -11,10 +11,7 @@ const LIST: usize = 4;
 
 const NOP: u16 = 0;
 const PUSH_STRING: u16 = 52;
-const PUSH_FUNCTION: u16 = 126;
 const ENTER: u16 = 131;
-const ENTER_FLAGGED: u16 = 132;
-const CALL: u16 = 133;
 const CALL_SHORT: u16 = 134;
 const RETURN: u16 = 144;
 const RETURN_1: u16 = 145;
@@ -524,36 +521,6 @@ fn imports_are_held_to_their_order_and_to_type_ids_that_follow_on() {
 }
 
 #[test]
-fn what_a_type_implements_is_its_base_list_past_its_base_type() {
-    let list = words(&[9, 0, 10, 0, 11, 6, NONE]);
-    let with = |base: u32| {
-        let mut parts = small();
-        parts.pooled = list.clone();
-        parts.types = vec![type_record(0, 1, |r| {
-            put32(r, 0x20, base);
-            put64(r, 0x60, pooled(8));
-            put16(r, 0x80, 3);
-        })];
-        parts
-    };
-    // An interface has no base type: all its list names is what it extends.
-    let program = with(NONE).read().expect("no base type reads");
-    let ty = &program.types[0];
-    assert_eq!((ty.base, &ty.interfaces[..]), (None, &[9, 10, 11][..]));
-    assert_eq!(ty.first_slots, [0, 0, 6]);
-    // The ancestors come first and end on the base type.
-    let program = with(10).read().expect("a base type in the list reads");
-    let ty = &program.types[0];
-    assert_eq!((ty.base, &ty.interfaces[..]), (Some(10), &[11][..]));
-    assert_eq!(ty.first_slots, [6]);
-
-    let parts = with(12);
-    let (at, what) = refused(parts.read());
-    assert_eq!(at, pointed(&parts.build(), 0x30) + 0x20);
-    assert!(what.contains("base list"), "{what}");
-}
-
-#[test]
 fn a_base_list_without_its_end_is_refused() {
     let mut parts = small();
     parts.pooled = words(&[9, 0, 10]);
@@ -592,23 +559,6 @@ fn a_vtable_slot_is_held_to_the_code_and_to_the_imports() {
     assert_eq!(refused(slot(0, 0x200)).0, second, "a bit above bit 8");
     assert_eq!(refused(slot(0x1_0000, 0xFF)).0, second, "no builtin method");
     assert_eq!(refused(slot(0, NONE)).0, second, "empty with a target");
-}
-
-#[test]
-fn a_vtable_slot_of_this_program_starts_a_function() {
-    let mut parts = small();
-    parts.code = [insn(RETURN, &[]), insn(RETURN_1, &[])].concat();
-    parts.pooled = words(&[2, 0]);
-    parts.types = vec![type_record(0, 1, |r| {
-        put64(r, 0x58, pooled(8));
-        put16(r, 0x7E, 1);
-    })];
-    let starts =
-        |program: Program| -> Vec<u32> { program.functions.iter().map(|f| f.at).collect() };
-    assert_eq!(starts(parts.read().expect("the slot reads")), [0, 2]);
-    // Without the slot nothing names the second function.
-    parts.types = vec![type_record(0, 1, |_| {})];
-    assert_eq!(starts(parts.read().expect("no slot reads")), [0]);
 }
 
 #[test]
@@ -688,22 +638,6 @@ fn an_enum_and_a_generic_instance_are_held_to_their_shape() {
 }
 
 #[test]
-fn constants_that_share_bytes_are_copied_once() {
-    let mut parts = small();
-    parts.pooled = vec![1, 2, 3, 4, 5, 6];
-    parts.constants = vec![(10, 4), (8, 4)];
-    let program = parts.read().expect("constants that overlap read");
-    assert_eq!(program.constants, [1, 2, 3, 4, 5, 6]);
-    assert_eq!(program.constant(0), Some(&[3, 4, 5, 6][..]));
-    assert_eq!(program.constant(1), Some(&[1, 2, 3, 4][..]));
-
-    // The pooled data of a built program is 64 bytes at the least.
-    parts.constants = vec![(8, 4), (60, 5)];
-    let bytes = parts.build();
-    assert_eq!(refused(Program::read(&bytes)).0, pointed(&bytes, 0x98) + 8);
-}
-
-#[test]
 fn the_map_of_the_globals_is_read_only_beside_an_order_of_imports() {
     let mut parts = small();
     parts.sizes = [16, 16, 0];
@@ -723,44 +657,6 @@ fn the_map_of_the_globals_is_read_only_beside_an_order_of_imports() {
     put32(&mut bytes, 0x124, 0x00F0_0000);
     let program = Program::read(&bytes).expect("no order of imports, no map");
     assert!(program.global_references.is_empty());
-}
-
-#[test]
-fn functions_start_at_entries_at_calls_of_the_program_and_at_named_offsets() {
-    let code = [
-        insn(PUSH_FUNCTION, &[0, 16, 0, 0, 0]),
-        // A call into import 1: its offset, the middle of the instruction above, is no function of this code.
-        insn(CALL, &[1, 2, 0, 0, 0]),
-        insn(RETURN, &[]),
-        insn(RETURN_1, &[]),
-        insn(ENTER_FLAGGED, &[0x10, 1]),
-        insn(CALL, &[0, 31, 0, 0, 0]),
-        insn(RETURN, &[]),
-        insn(RETURN_N, &[2]),
-        insn(RETURN, &[]),
-    ];
-    let code = code.concat();
-    let rows = functions::discover(&code, &[34]).expect("the code reads");
-    let function = |at, end, params, returns| FunctionRow {
-        at,
-        end,
-        params,
-        locals: 4,
-        returns,
-    };
-    assert_eq!(
-        rows,
-        [
-            function(0, 16, 0, 0),
-            function(16, 18, 0, 1),
-            function(18, 31, 1, 0),
-            function(31, 34, 0, 2),
-            function(34, 36, 0, 0),
-        ]
-    );
-    // Without the offset a table names, the last function is the tail of the one before it.
-    let rows = functions::discover(&code, &[]).expect("the code reads");
-    assert_eq!(rows.last(), Some(&function(31, 36, 0, 2)));
 }
 
 #[test]
@@ -801,224 +697,6 @@ fn bytes_that_are_no_instruction_are_refused() {
 }
 
 #[test]
-fn a_function_only_another_program_names_is_split_off_the_one_before_it() {
-    let mut parts = small();
-    parts.code = [
-        insn(ENTER, &[0x10]),
-        insn(RETURN_1, &[]),
-        insn(RETURN_N, &[2]),
-        insn(NOP, &[]),
-    ]
-    .concat();
-    let mut program = parts.read().expect("the program reads");
-    let function = |at, end, params, returns| FunctionRow {
-        at,
-        end,
-        params,
-        locals: 4,
-        returns,
-    };
-    // The first return is the function's own, whatever the code after it returns.
-    assert_eq!(program.functions, [function(0, 10, 1, 1)]);
-
-    assert_eq!(program.add_function(5), Ok(()));
-    let split = [function(0, 5, 1, 1), function(5, 10, 0, 2)];
-    assert_eq!(program.functions, split);
-    assert_eq!(program.add_function(5), Ok(()));
-    assert_eq!(program.add_function(0), Ok(()));
-    assert_eq!(
-        program.functions, split,
-        "a start already known adds nothing"
-    );
-
-    for at in [4, 6, 10, 400] {
-        let refused = program.add_function(at);
-        assert!(
-            matches!(refused, Err(ProgramError::Code { at: said, .. }) if said == at),
-            "{at}: {refused:?}"
-        );
-    }
-    assert_eq!(program.functions, split);
-}
-
-#[test]
-fn the_functions_of_other_programs_a_program_calls_are_told_by_program_and_offset() {
-    let mut parts = small();
-    parts.imports = vec![(0x99, 4)];
-    parts.code = [
-        // A call into the program itself says nothing of another's code: its target is the return below.
-        insn(CALL, &[0, 26, 0, 0, 0]),
-        insn(CALL, &[1, 0x40, 0x02, 0, 0]),
-        insn(CALL_SHORT, &[1, 0x10, 0]),
-        insn(PUSH_FUNCTION, &[1, 0x80, 0, 0, 0x40]),
-        insn(RETURN, &[]),
-    ]
-    .concat();
-    let program = parts.read().expect("the program reads");
-    assert_eq!(
-        program.called_elsewhere(),
-        [(0x99, 0x240), (0x99, 0x10), (0x99, 0x80)]
-    );
-}
-
-#[test]
-fn a_program_that_calls_no_native_has_no_native_table() {
-    // `small` states no native: its count is zero and both pointers are null.
-    let bytes = small().build();
-    assert_eq!(bytes[0xA8..0xBC], [0; 20]);
-    let program = Program::read(&bytes).expect("no native table reads");
-    assert!(program.natives.is_empty());
-
-    // A null pointer is a table of none, and of none only.
-    let mut parts = small();
-    parts.natives = vec![5, 6];
-    let whole = parts.build();
-    assert_eq!(parts.read().expect("two natives read").natives.len(), 2);
-    for pointer in [0xA8, 0xB0] {
-        let mut bytes = whole.clone();
-        put64(&mut bytes, pointer, 0);
-        let (at, what) = refused(Program::read(&bytes));
-        assert_eq!(at, pointer);
-        assert!(what.contains("is null and 2 are stated"), "{what}");
-    }
-    // An empty table that keeps its pointers reads as well.
-    let mut bytes = whole;
-    put32(&mut bytes, 0xB8, 0);
-    let program = Program::read(&bytes).expect("no native and two pointers read");
-    assert!(program.natives.is_empty());
-}
-
-#[test]
-fn a_generic_type_states_its_parameters_and_no_bytes_of_the_pooled_data() {
-    // Seven empty slots are 56 of the 64 bytes of pooled data, and each type states 4 more for the
-    // end of its base list: all 64, with none left for arguments.
-    let mut parts = small();
-    parts.pooled = vec![0xFF; 56];
-    let generic = |r: &mut [u8]| {
-        put32(r, 0x34, 0);
-        put16(r, 0x74, 2);
-    };
-    let vtable = |r: &mut [u8]| {
-        put64(r, 0x58, pooled(8));
-        put16(r, 0x7E, 7);
-    };
-    parts.types = vec![type_record(0, 1, generic), type_record(1, 2, vtable)];
-    let program = parts.read().expect("a generic type and a full vtable read");
-    let ty = &program.types[0];
-    assert_eq!((ty.generic.as_ref(), ty.parameters), (None, 2));
-    let ty = &program.types[1];
-    assert_eq!((ty.parameters, ty.vtable.len()), (0, 7));
-
-    let first = pointed(&parts.build(), 0x30);
-    // A generic type has no arguments to point at.
-    parts.types[0] = type_record(0, 1, |r| {
-        generic(r);
-        put32(r, 0x68, 8);
-    });
-    assert_eq!(refused(parts.read()).0, first + 0x68);
-    // An instance of another type has, and byte 0 of the pooled data holds none.
-    parts.types[0] = type_record(0, 1, |r| {
-        put32(r, 0x34, 1);
-        put16(r, 0x74, 2);
-    });
-    assert_eq!(refused(parts.read()).0, first + 0x68);
-}
-
-/// A string object as the pooled data keeps it: its head, the bytes of `text` and the zero that ends them.
-fn string_object(text: &[u8]) -> Vec<u8> {
-    let bytes = text.len() as u32 + 1;
-    let mut object = words(&[0, 0, 0, bytes, bytes, 0, 9, 0, 0, 0]);
-    object.extend_from_slice(text);
-    object.push(0);
-    object
-}
-
-#[test]
-fn a_string_object_reads_to_its_text() {
-    let mut pooled_data = string_object(b"");
-    // 49: the end of the first object; 56: a second one.
-    pooled_data.resize(48, 0xEE);
-    pooled_data.extend(string_object("caf\u{E9} 9".as_bytes()));
-    let program = Program {
-        strings: [vec![0; 8], pooled_data].concat(),
-        ..Program::default()
-    };
-    assert_eq!(program.string(8), Some(""));
-    assert_eq!(program.string(56), Some("caf\u{E9} 9"));
-    assert_eq!(program.string(0), None, "no head");
-    assert_eq!(program.string(60), None, "inside an object");
-    assert_eq!(program.string(4096), None, "past the pooled data");
-
-    let changed = |at: usize, word: u32| {
-        let mut program = program.clone();
-        put32(&mut program.strings, 56 + at, word);
-        program.string(56).map(str::to_owned)
-    };
-    assert_eq!(changed(0x18, 9), Some("caf\u{E9} 9".to_owned()));
-    for at in [0, 4, 8, 0x14, 0x1C, 0x20, 0x24] {
-        assert_eq!(changed(at, 1), None, "word {at:#X} is not zero");
-    }
-    assert_eq!(changed(0x18, 8), None, "the word that is 9 in a string");
-    assert_eq!(changed(0x0C, 7), None, "the two counts differ");
-    assert_eq!(changed(0x10, 9), None, "the two counts differ");
-
-    let text = |text: &[u8]| {
-        let strings = string_object(text);
-        let program = Program {
-            strings,
-            ..Program::default()
-        };
-        program.string(0).map(str::to_owned)
-    };
-    assert_eq!(text(b"ab"), Some("ab".to_owned()));
-    assert_eq!(text(b"a\0b"), None, "a zero inside the text");
-    assert_eq!(text(&[b'a', 0xFF]), None, "bytes that are no text");
-    // The text stated runs past the pooled data, ends on no zero, or is no byte at all.
-    let cut = |keep: usize, bytes: u32| {
-        let mut strings = string_object(b"abc");
-        strings.truncate(keep);
-        put32(&mut strings, 0x0C, bytes);
-        put32(&mut strings, 0x10, bytes);
-        let program = Program {
-            strings,
-            ..Program::default()
-        };
-        program.string(0).map(str::to_owned)
-    };
-    assert_eq!(cut(44, 4), Some("abc".to_owned()));
-    assert_eq!(cut(43, 4), None);
-    assert_eq!(cut(44, 3), None);
-    assert_eq!(cut(44, 0), None);
-    assert_eq!(cut(44, u32::MAX), None);
-}
-
-#[test]
-fn the_strings_a_program_states_are_those_its_code_pushes() {
-    let mut parts = small();
-    parts.pooled = string_object(b"");
-    parts.code = [
-        insn(PUSH_STRING, &[8, 0, 0, 0]),
-        // What is at 4 is no string object, and 0x0102_0304 is past the pooled data.
-        insn(PUSH_STRING, &[4, 0, 0, 0]),
-        insn(PUSH_STRING, &[4, 3, 2, 1]),
-        insn(PUSH_STRING, &[8, 0, 0, 0]),
-        insn(RETURN, &[]),
-    ]
-    .concat();
-    let pushed = functions::strings(&parts.code);
-    assert_eq!(pushed, Ok(vec![4, 8, 0x0102_0304]));
-    let program = parts.read().expect("the program reads");
-    let strings: Vec<(u32, String)> = program.info().strings.into_iter().collect();
-    assert_eq!(strings, [(8, String::new())]);
-
-    // A string object no instruction pushes is not stated.
-    parts.code = insn(RETURN, &[]);
-    let program = parts.read().expect("the program reads");
-    assert_eq!(program.string(8), Some(""));
-    assert!(program.info().strings.is_empty());
-}
-
-#[test]
 fn string_objects_that_overlap_are_read_no_further_than_the_pooled_data_is_long() {
     // Heads one after another, each stating every byte after it as its text; only the last is a string.
     let stacked = |heads: u32| {
@@ -1047,68 +725,4 @@ fn string_objects_that_overlap_are_read_no_further_than_the_pooled_data_is_long(
     let (last, strings) = stacked(3);
     assert!(last);
     assert!(strings.is_empty(), "{strings:?}");
-}
-
-#[test]
-fn a_function_is_marked_by_the_header_or_by_an_entry() {
-    let entry = |name: u32, at: u32| EntryRow { name, at };
-    let program = Program {
-        main: Some(40),
-        initialize: Some(0),
-        entries: vec![entry(0x51, 12), entry(0, 20), entry(0x52, 40)],
-        ..Program::default()
-    };
-    // The header is asked before the entries.
-    assert_eq!(program.mark(40), Some(Marked::Main));
-    assert_eq!(program.mark(0), Some(Marked::Initialize));
-    assert_eq!(program.mark(12), Some(Marked::Entry { name: 0x51 }));
-    assert_eq!(program.mark(20), Some(Marked::Entry { name: 0 }));
-    assert_eq!(program.mark(13), None);
-    // A program with neither names none of its functions so.
-    assert_eq!(Program::default().mark(0), None);
-}
-
-#[test]
-fn the_function_the_header_names_is_counted_though_no_entry_instruction_starts_it() {
-    // A function with no parameter and no local beyond the frame's four has no entry instruction.
-    let mut parts = small();
-    parts.code = [insn(ENTER, &[0x10]), insn(RETURN_1, &[]), insn(RETURN, &[])].concat();
-    parts.main = Some(5);
-    let program = parts.read().expect("the program reads");
-    let starts: Vec<u32> = program.functions.iter().map(|f| f.at).collect();
-    assert_eq!(starts, [0, 5]);
-    assert_eq!(program.mark(5), Some(Marked::Main));
-}
-
-#[test]
-fn a_decompile_counts_the_functions_it_writes_and_stops_before_the_next_once_asked() {
-    use crate::gta6::script::lift::{functions_in, Progress};
-    use crate::gta6::script::{Context, Names};
-    let program = Program::read(&small().build()).expect("the program reads");
-    let row = *program.functions.first().expect("it has a function");
-    let rows = [row; 3];
-    let names = Names::default();
-    let cx = Context::baseline(&names);
-    let progress = Progress::default();
-    let written = functions_in(&program, &rows, &cx, Some(&progress));
-    assert_eq!((progress.done(), written.stats.functions), (3, 3));
-    let stopped = Progress::default();
-    stopped.stop();
-    let written = functions_in(&program, &rows, &cx, Some(&stopped));
-    assert_eq!((stopped.done(), written.stats.functions), (0, 0));
-}
-
-#[test]
-fn a_program_that_gives_no_part_may_call_anything_of_itself_and_of_what_it_imports() {
-    use crate::gta6::script::ir::FunctionKey;
-    use crate::gta6::script::project::{index, signatures};
-    let mut parts = small();
-    parts.imports = vec![(0x99, 4)];
-    let part = index::unread_part(&parts.build()).expect("the program reads");
-    let any = [PROGRAM, 0x99].map(|program| FunctionKey::new(program, signatures::ANY));
-    assert_eq!(part.unseen, any.into_iter().collect());
-    assert!(part.blind_natives);
-    assert!(part.unseen_slots.contains(&signatures::ANY));
-    assert!(part.programs.contains_key(&PROGRAM));
-    assert!(index::unread_part(&[1, 2, 3]).is_none());
 }

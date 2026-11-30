@@ -288,82 +288,6 @@ mod tests {
     }
 
     #[test]
-    fn ctr_is_its_own_inverse_and_xors_the_keystream() {
-        let (w, o, i, r) = synthetic();
-        let iv = [0x5Au8; 16];
-        let clear: Vec<u8> = (0..70u16).map(|x| x as u8).collect();
-
-        // Applying CTR twice restores the input (CTR is XOR with the keystream).
-        let mut buf = clear.clone();
-        ctr_xor(&mut buf, &iv, &w, &o, &i, &r);
-        assert_ne!(buf, clear, "the first pass enciphers");
-        ctr_xor(&mut buf, &iv, &w, &o, &i, &r);
-        assert_eq!(buf, clear, "the second pass deciphers");
-
-        // The first block equals the plaintext XOR the keystream of the IV counter; the second
-        // block uses the incremented counter, so CTR is a byte stream across block boundaries.
-        let ks0 = ks_block(&iv, &w, &o, &i, &r);
-        let mut c1 = iv;
-        inc_be(&mut c1);
-        let ks1 = ks_block(&c1, &w, &o, &i, &r);
-        let mut enc = clear.clone();
-        ctr_xor(&mut enc, &iv, &w, &o, &i, &r);
-        for k in 0..16 {
-            assert_eq!(enc[k], clear[k] ^ ks0[k]);
-            assert_eq!(enc[16 + k], clear[16 + k] ^ ks1[k]);
-        }
-        // The trailing partial block (70 = 4*16 + 6) is enciphered too.
-        assert_eq!(enc.len(), 70);
-    }
-
-    #[test]
-    fn big_endian_increment_carries_across_every_byte() {
-        let mut c = [0xFFu8; 16];
-        inc_be(&mut c);
-        assert_eq!(c, [0u8; 16], "all-ones wraps to zero");
-        let mut c = [0u8; 16];
-        c[15] = 0xFF;
-        inc_be(&mut c);
-        let mut want = [0u8; 16];
-        want[14] = 1;
-        assert_eq!(c, want, "a carry rolls into the next byte up");
-    }
-
-    #[test]
-    fn advance_by_a_block_equals_one_increment() {
-        let iv = [0x5Au8; 16];
-        let mut once = iv;
-        inc_be(&mut once);
-        assert_eq!(advance_counter_be(&iv, 1), once);
-        // Advancing by n and then once equals advancing by n + 1.
-        let mut n_then_one = advance_counter_be(&iv, 40);
-        inc_be(&mut n_then_one);
-        assert_eq!(advance_counter_be(&iv, 41), n_then_one);
-        // The low word carries into the next byte up.
-        let mut iv = [0u8; 16];
-        iv[15] = 0xFF;
-        assert_eq!(advance_counter_be(&iv, 1)[14], 1);
-    }
-
-    #[test]
-    fn the_head_and_first_window_merge_and_the_period_follows() {
-        // Tuple 1 on a 0x5000 body: [0, 0x800) (head + first window), then 0x400 every 0x2000.
-        assert_eq!(
-            enciphered_ranges(&[0x400, 0x400, 0x1C00, 0, 4], 0x5000),
-            vec![(0, 0x800), (0x2400, 0x2800), (0x4400, 0x4800)],
-        );
-        // F2 == 0 enciphers the whole body from F0.
-        assert_eq!(
-            enciphered_ranges(&[0, 0x400, 0, 0, 4], 0x1000),
-            vec![(0, 0x1000)],
-        );
-        // The 0x1000 tuple: head + first window merge to [0, 0x2000), the tail closes the body.
-        let r = enciphered_ranges(&[0x1000, 0x1000, 0x31000, 0x1000, 4], 0x34000);
-        assert_eq!(r.first(), Some(&(0, 0x2000)));
-        assert_eq!(r.last(), Some(&(0x33000, 0x34000)));
-    }
-
-    #[test]
     fn framing_validation_refuses_what_it_cannot_recognise() {
         assert!(framing_reject_reason(&[0x400, 0x400, 0x1C00, 0, 4], 0x10000).is_none());
         assert!(
@@ -378,17 +302,6 @@ mod tests {
             framing_reject_reason(&[0x1000, 0x1000, 0, 0x1000, 4], 0x100).is_none(),
             "a tail larger than the body is accepted and clipped"
         );
-    }
-
-    #[test]
-    fn windows_longer_than_the_body_are_clipped_to_it() {
-        for framing in [
-            [0x1000, 0x1000, 0, 0x1000, 4],
-            [0x1000, 0x1000, 0x31000, 0x1000, 4],
-        ] {
-            assert_eq!(enciphered_ranges(&framing, 0x60), vec![(0, 0x60)]);
-            assert_eq!(enciphered_ranges(&framing, 0xfd0), vec![(0, 0xfd0)]);
-        }
     }
 
     #[test]

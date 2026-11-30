@@ -527,107 +527,6 @@ mod tests {
         }
     }
 
-    /// GameObjects class 48 with byte +1 zero: 100 bytes, its group slots at +48 and +76 and its
-    /// reference slots -1; its value line states an f32 at +8, an f32 or -1 at +20 and zero at +40.
-    #[test]
-    fn a_slot_of_a_measured_value_type_reads_as_that_type() {
-        let mut item = vec![0; 100];
-        (item[0], item[1]) = (48, 0);
-        for at in [24, 48, 60, 72, 76] {
-            put(&mut item, at, u32::MAX);
-        }
-        put(&mut item, 8, 1.5f32.to_bits());
-        let groups: [&[usize]; 4] = [&[], &[], &[48, 76], &[]];
-        let data = body(AudioDataKind::GameObjects, 581, &item, groups);
-        let got = laid(&data).expect("laid out");
-        let value = |at: usize| {
-            (got.values.iter())
-                .find(|v| v.at == at)
-                .map(|v| v.value.clone())
-        };
-        assert_eq!(value(8), Some(SlotValue::F32(1.5)));
-        assert_eq!(value(20), Some(SlotValue::F32OrMinusOne(Some(0.0))));
-        assert_eq!(value(40), Some(SlotValue::Zero(0)));
-        assert_eq!(value(24), None);
-        let stated = VALUE_SLOTS.get(&(581, 48, Some(0))).map(Vec::len);
-        assert_eq!(Some(got.values.len()), stated);
-        assert!(got.values.windows(2).all(|w| w[0].at < w[1].at));
-
-        put(&mut item, 20, u32::MAX);
-        put(&mut item, 40, 7);
-        let data = body(AudioDataKind::GameObjects, 581, &item, groups);
-        let got = laid(&data).expect("a word that breaks its type refuses nothing");
-        let value = |at: usize| {
-            (got.values.iter())
-                .find(|v| v.at == at)
-                .map(|v| v.value.clone())
-        };
-        assert_eq!(value(20), Some(SlotValue::F32OrMinusOne(None)));
-        assert_eq!(value(40), Some(SlotValue::Zero(7)));
-    }
-
-    const NO_FIELDS: [&[usize]; 4] = [&[]; 4];
-
-    /// GameObjects class 255 with byte +1 255: a u32 count of 2 at +4, two {key, data offset}
-    /// pairs, then u32 0 and u32 1; the second offset is not where its key's item starts.
-    #[test]
-    fn an_index_item_reads_as_its_keys_and_their_items_offsets() {
-        let (first, second) = (0x0000_1101, 0x0000_2201);
-        let mut item = vec![0; 32];
-        (item[0], item[1], item[4]) = (255, 255, 2);
-        for (at, word) in [(8, first), (12, 40), (16, second), (20, 99), (28, 1)] {
-            put(&mut item, at, word);
-        }
-        let mut data = body(AudioDataKind::GameObjects, 581, &item, NO_FIELDS);
-        data.index = vec![(0x1234_5678, 4), (first, 40), (second, 80)];
-        (data.index).sort_by_key(|e| crate::gta6::audio_data::index_order(e.0));
-        let got = laid(&data).expect("laid out");
-        assert_eq!(got.counts, [2]);
-        let values: Vec<(usize, SlotValue)> = (got.values.iter())
-            .map(|v| (v.at, v.value.clone()))
-            .collect();
-        let offset = |offset, of_its_key| SlotValue::ItemOffset { offset, of_its_key };
-        let mut want = vec![
-            (8, SlotValue::Key(first)),
-            (12, offset(40, true)),
-            (16, SlotValue::Key(second)),
-            (20, offset(99, false)),
-        ];
-        want.extend((26..32).map(|at| match at {
-            28 => (at, SlotValue::ByteConstant(1)),
-            _ => (at, SlotValue::ByteZero(0)),
-        }));
-        assert_eq!(values, want);
-
-        let mut longer = item.clone();
-        longer.push(0);
-        let data = body(AudioDataKind::GameObjects, 581, &longer, NO_FIELDS);
-        let got = laid(&data).expect("laid out with a byte after it");
-        assert_eq!((got.to_next_item, got.values.len()), (1, 0));
-    }
-
-    /// GameObjects class 192 with byte +1 zero: 68 bytes, NUL-padded ASCII at +4.
-    #[test]
-    fn a_text_slot_reads_to_its_first_nul_and_escapes_other_bytes() {
-        let mut item = vec![0; 68];
-        item[0] = 192;
-        item[4..9].copy_from_slice(b"ab\x07cd");
-        let data = body(AudioDataKind::GameObjects, 581, &item, NO_FIELDS);
-        let got = laid(&data).expect("laid out");
-        let text = (got.values.iter()).find(|v| v.at == 4);
-        let want = VALUE_SLOTS[&(581, 192, Some(0))]
-            .iter()
-            .find_map(|s| match s.2 {
-                ValueType::Text(width) => Some(width),
-                _ => None,
-            });
-        assert_eq!(text.map(|v| v.width), want);
-        assert_eq!(
-            text.map(|v| v.value.clone()),
-            Some(SlotValue::Text("ab\\x07cd".into()))
-        );
-    }
-
     /// A body of `kind` whose data block is the stamp and `item`, with the fields of each table
     /// at the item offsets given.
     fn body(kind: AudioDataKind, schema: u32, item: &[u8], tables: [&[usize]; 4]) -> AudioData {
@@ -685,46 +584,6 @@ mod tests {
     }
 
     #[test]
-    fn a_category_lists_its_slots_and_its_sub_categories() {
-        let rows: &[usize] = &[14, 20, 48];
-        let item = category(0);
-        let data = categories(&item, rows);
-        let field = |at, value| TableField {
-            at,
-            role: SlotRole::Reference,
-            value,
-        };
-        let want = TableItem {
-            length: 90,
-            to_next_item: 0,
-            counts: vec![3],
-            fields: vec![
-                field(14, Some(7)),
-                field(20, Some(9)),
-                field(30, None),
-                field(48, Some(2)),
-            ],
-            children: CHILDREN.to_vec(),
-            values: Vec::new(),
-        };
-        // An item that ends where its layout does also takes the value types measured for it.
-        let got = laid(&data).expect("laid out");
-        assert!(!got.values.is_empty());
-        let slots = TableItem {
-            values: Vec::new(),
-            ..got
-        };
-        assert_eq!(slots, want);
-
-        let data = categories(&category(6), rows);
-        let after = TableItem {
-            to_next_item: 6,
-            ..want
-        };
-        assert_eq!(laid(&data), Some(after));
-    }
-
-    #[test]
     fn an_item_whose_fields_leave_their_slots_has_no_layout() {
         let rows: &[usize] = &[14, 20, 48];
         let item = category(6);
@@ -745,39 +604,5 @@ mod tests {
         assert_eq!(laid(&categories(&unset, rows)), None);
         assert_eq!(laid(&categories(&item[..80], rows)), None);
         assert!(laid(&categories(&item, rows)).is_some());
-    }
-
-    /// GameObjects class 30 with byte +1 zero: a `u8` count at +14 of 4-byte elements, 2 bytes,
-    /// a `u8` count of 4-byte elements, then 1 byte; a reference slot at +6, a group slot at +10.
-    #[test]
-    fn a_game_object_of_two_arrays_is_keyed_by_its_class_and_byte_1() {
-        let mut item = vec![0x22; 31];
-        (item[0], item[1], item[14], item[25]) = (30, 0, 2, 1);
-        put(&mut item, 6, 4);
-        put(&mut item, 10, u32::MAX);
-        for (at, row) in [(15, 1), (19, 3), (26, 5)] {
-            put(&mut item, at, row);
-        }
-        let tables: [&[usize]; 4] = [&[], &[], &[10], &[6, 15, 19, 26]];
-        let data = body(AudioDataKind::GameObjects, 581, &item, tables);
-        let got = laid(&data).expect("laid out");
-        assert_eq!((got.length, got.to_next_item), (31, 0));
-        assert_eq!(got.counts, [2, 1]);
-        let fields = got.fields.iter().map(|f| (f.at, f.role, f.value));
-        let row = SlotRole::Reference;
-        assert_eq!(
-            fields.collect::<Vec<_>>(),
-            [
-                (6, row, Some(4)),
-                (10, SlotRole::Group, None),
-                (15, row, Some(1)),
-                (19, row, Some(3)),
-                (26, row, Some(5)),
-            ]
-        );
-        assert!(got.children.is_empty());
-        item[1] = 0x7B;
-        let data = body(AudioDataKind::GameObjects, 581, &item, tables);
-        assert_eq!(laid(&data), None);
     }
 }

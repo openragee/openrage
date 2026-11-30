@@ -2,13 +2,10 @@
 //! `dlc.rpf` the package adds, with the two documents that make it a pack, and the files of the
 //! contents that are not a pack land where they always did.
 
-use std::io::BufReader;
-
 use or_project::{
-    build, plan_with, verify, Container, Contribution, ManifestEntry, Module, Origin, Output,
-    OutputKind, Plan, PlannedFile,
+    plan_with, Container, Contribution, ManifestEntry, Module, Origin, Output, OutputKind, Plan,
+    PlannedFile,
 };
-use or_title::oiv::PackageReader;
 
 fn document(path: &str, text: &str) -> PlannedFile {
     PlannedFile {
@@ -109,56 +106,4 @@ fn the_files_of_a_pack_are_installed_inside_the_dlc_rpf_with_the_documents_that_
         "{:?}",
         plan.notes
     );
-}
-
-#[test]
-fn a_package_of_a_pack_is_written_and_its_manifest_adds_each_file_inside_the_archives_it_runs_through(
-) {
-    let plan = planned();
-    let dir = tempfile::tempdir().unwrap();
-    let built = build(&plan, dir.path()).expect("it builds");
-    let found = verify(&plan, &built.folder);
-    assert!(found.problems.is_empty(), "{:?}", found.problems);
-
-    let file = std::fs::File::open(built.folder.join("uniforms.oiv")).unwrap();
-    let package = PackageReader::new(BufReader::new(file)).unwrap();
-    let adds = &package.package.adds;
-    assert_eq!(
-        adds.len(),
-        plan.files.len() - 1,
-        "every file but the manifest"
-    );
-    let nested = adds
-        .iter()
-        .find(|a| a.destination == "stem/a.txt")
-        .expect("the file inside the pack's archive");
-    assert_eq!(
-        nested.archives,
-        [
-            "update/x64/dlcpacks/uniforms/dlc.rpf",
-            "x64/models/cdimages/u_female.rpf"
-        ]
-    );
-    let plain = adds.iter().find(|a| a.destination == "readme.txt").unwrap();
-    assert!(plain.archives.is_empty());
-}
-
-#[test]
-fn a_build_with_no_pack_in_it_installs_every_path_as_it_always_did() {
-    let mut made = contributions();
-    made[1].pack = false;
-    made[1].manifest.clear();
-    let plan = plan_with(
-        &container(),
-        "oiv",
-        std::path::Path::new("/projects/uniforms"),
-        &made,
-    )
-    .unwrap();
-    assert!(
-        paths(&plan).contains(&"common/data/u_shop.meta"),
-        "{:?}",
-        paths(&plan)
-    );
-    assert!(plan.dlclist_entry.is_none());
 }

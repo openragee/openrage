@@ -566,24 +566,6 @@ fn measure(every_ymt: bool) -> Option<(Vec<String>, Differing)> {
     (mounted > 0).then_some((lines, differing))
 }
 
-/// Not a test of its own: the measure a parent runs in a child that installs no snapshot.
-#[test]
-fn measure_for_a_parent_with_no_snapshot() {
-    use std::io::Write;
-    if std::env::var_os(CHILD_ENV).is_none() {
-        return;
-    }
-    assert!(
-        !or_io::meta::has_default_library(),
-        "the child installs no snapshot"
-    );
-    let (lines, _) = measure(false).unwrap_or_default();
-    assert!(!or_io::meta::has_default_library());
-    let mut out = std::io::stdout();
-    let _ = write!(out, "{BEGIN}{}{END}", lines.join("\n"));
-    let _ = out.flush();
-}
-
 fn measured_with_no_snapshot() -> Vec<String> {
     let output = Command::new(std::env::current_exe().expect("this test binary"))
         .args([CHILD_TEST, "--exact", "--nocapture", "--test-threads=1"])

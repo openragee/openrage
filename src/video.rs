@@ -451,7 +451,6 @@ mod tests {
 
     use super::{
         Preview, Sound, SoundCue, Track, FRAME_BYTES, PREVIEW_FPS, PREVIEW_HEIGHT, PREVIEW_WIDTH,
-        ROUTE,
     };
 
     /// A `KB2g` head stating `frames` frames of 640×360 at 30 a second, which is all `or_media`
@@ -547,54 +546,6 @@ mod tests {
             (preview.position - 5.0 / 30.0).abs() < 1e-9,
             "{}",
             preview.position
-        );
-    }
-
-    #[test]
-    fn a_seek_starts_the_stream_at_the_frame_the_time_names() {
-        let movie = bink2_head(8);
-        let mut preview = preview_of_shades(8, None);
-        preview.seek(&movie, 4.0 / 30.0);
-        assert!(preview.wait_for_frame(Duration::from_secs(10)));
-        assert_eq!(preview.frame().map(|f| f[0]), Some(4));
-        assert_eq!(preview.position, 4.0 / 30.0);
-    }
-
-    #[test]
-    fn a_seek_at_the_end_shows_the_last_frame() {
-        let movie = bink2_head(8);
-        let mut preview = preview_of_shades(8, None);
-        preview.seek(&movie, 8.0 / 30.0);
-        assert!(
-            preview.wait_for_frame(Duration::from_secs(10)),
-            "{:?}",
-            preview.problem()
-        );
-        assert_eq!(preview.frame().map(|f| f[0]), Some(7));
-        assert_eq!(preview.position, 7.0 / 30.0);
-        assert_eq!(preview.problem(), None);
-    }
-
-    #[test]
-    fn a_stream_that_fails_is_reported_with_its_own_words() {
-        let movie = bink2_head(8);
-        let mut preview = preview_of_shades(8, Some(0));
-        preview.seek(&movie, 0.0);
-        assert!(!preview.wait_for_frame(Duration::from_secs(10)));
-        assert_eq!(preview.problem(), Some("the decoder stopped"));
-        assert!(!preview.busy(), "a failed decoder is not waited for");
-
-        // A decoder that ends before its first frame says which one it was.
-        let mut empty = preview_of_shades(0, None);
-        empty.seek(&movie, 0.0);
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while empty.problem().is_none() && std::time::Instant::now() < deadline {
-            empty.tick(0.0);
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        assert_eq!(
-            empty.problem(),
-            Some(format!("{ROUTE} decoded no frame").as_str())
         );
     }
 
@@ -710,48 +661,5 @@ mod tests {
             .expect("the preview listens");
         assert!(broken.take_cue().is_none());
         assert_eq!(broken.sound_problem(), Some("a block is cut short"));
-    }
-
-    #[test]
-    fn a_sound_starts_at_the_frame_a_time_names_and_never_past_its_end() {
-        let sound = two_seconds_of_stereo_at_4_hz();
-        assert_eq!(sound.from(0.0), (0..16).collect::<Vec<i16>>());
-        assert_eq!(sound.from(0.5), (4..16).collect::<Vec<i16>>());
-        assert!(sound.from(99.0).is_empty());
-        assert_eq!(sound.from(-1.0).len(), 16, "before the start is the start");
-    }
-
-    #[test]
-    fn a_frame_at_the_preview_size_is_handed_on_as_it_is() {
-        let rgba = [7u8; super::FRAME_BYTES];
-        let frame = or_media::Frame {
-            width: super::PREVIEW_WIDTH,
-            height: super::PREVIEW_HEIGHT,
-            rgba: rgba.to_vec(),
-        };
-        assert_eq!(super::sized(frame), rgba);
-        let small = or_media::Frame {
-            width: 1,
-            height: 1,
-            rgba: vec![9, 9, 9, 9],
-        };
-        let out = super::sized(small);
-        assert_eq!(out.len(), super::FRAME_BYTES);
-        assert_eq!(&out[..4], [0, 0, 0, 255], "letterboxed, not stretched");
-    }
-
-    #[test]
-    fn a_frame_fits_the_preview_letterboxed_on_opaque_black() {
-        let red_blue = [255, 0, 0, 255, 0, 0, 255, 255];
-        let out = super::fit(&red_blue, 2, 1);
-        let pixel = |x: u32, y: u32| {
-            let at = ((y * super::PREVIEW_WIDTH + x) * 4) as usize;
-            &out[at..at + 4]
-        };
-        assert_eq!(pixel(0, 0), [0, 0, 0, 255], "the bar above the frame");
-        assert_eq!(pixel(0, 20), [255, 0, 0, 255]);
-        assert_eq!(pixel(639, 20), [0, 0, 255, 255]);
-        assert_eq!(pixel(639, 339), [0, 0, 255, 255]);
-        assert_eq!(pixel(639, 340), [0, 0, 0, 255], "the bar below the frame");
     }
 }

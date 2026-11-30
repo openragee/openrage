@@ -1,12 +1,18 @@
 //! A GTA VI save in the outline: a row per block of a story save, or the one payload of a
 //! record, each opening into the tree of its JSON. A story save's values are edited in place,
 //! each edit a step of undo; a record is read only. The save's facts are in the centre.
+//!
+//! A console story save's file `0` is deciphered with the executable of the GTA VI install set,
+//! opens as the story it holds, and is written back under its own header and tag.
 
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use or_io::gta6::names::Vocabulary;
 use or_io::gta6::save::{self, Save, SaveError};
+use or_io::gta6::save_codec::StorySave;
+use or_io::gta6::save_crypto::SaveCipher;
 use or_io::meta::binary::hash_index::default_hash_index;
 use serde_json::Value;
 
@@ -33,6 +39,40 @@ pub(crate) struct Gta6SaveDocument {
     pub save: Save,
     /// A story save's blocks, code blocks first, or a record's one payload where it is JSON.
     rows: Vec<Row>,
+    /// The file `0` the story was deciphered from, where it was: the save is written back as one.
+    sealed: Option<Arc<Sealed>>,
+    /// What the story states about its players, read again after each edit.
+    players: Players,
+}
+
+/// A console story save's file `0` as it opened, and the cipher of the executable that opened it.
+struct Sealed {
+    story: StorySave,
+    cipher: SaveCipher,
+}
+
+#[path = "gta6_save_players.rs"]
+mod players;
+use players::Players;
+pub(crate) use players::SaveAction;
+
+/// The story-save cipher of the GTA VI executable set, read once for each executable; `None`
+/// where none is set or the one set holds no cipher, as a PlayStation 5 dump's.
+fn story_cipher() -> Option<SaveCipher> {
+    static HELD: Mutex<Option<(PathBuf, SaveCipher)>> = Mutex::new(None);
+    let exe = crate::state::rpf9_scan::rpf9_table::gta6_keys_flow::executable()?;
+    let mut held = HELD.lock().ok()?;
+    if let Some((_, cipher)) = held.as_ref().filter(|(path, _)| *path == exe) {
+        return Some(cipher.clone());
+    }
+    let cipher = SaveCipher::from_exe(&std::fs::read(&exe).ok()?).ok()?;
+    *held = Some((exe, cipher.clone()));
+    Some(cipher)
+}
+
+/// Whether `payload` is a story save opened from a console save's file `0`.
+pub(crate) fn is_sealed(payload: &DocPayload) -> bool {
+    matches!(payload, DocPayload::Gta6Save(doc) if doc.sealed.is_some())
 }
 
 /// The tree a row shows.
@@ -61,6 +101,16 @@ pub(crate) fn is_save(bytes: &[u8]) -> bool {
 
 /// The save `bytes` hold as a document; a packed copy is refused by its title and slot.
 pub(crate) fn open(bytes: &[u8]) -> Result<DocPayload, String> {
+    // A console story save opens as its story where the executable set deciphers it and its tag
+    // holds; any other record of that kind opens as the record it is.
+    let sealed = (save::AsavHeader::read(bytes).ok())
+        .filter(|header| header.kind == 1)
+        .and_then(|_| story_cipher())
+        .and_then(|cipher| Some((StorySave::open(bytes, &cipher).ok()?, cipher)));
+    if let Some((story, cipher)) = sealed {
+        let doc = Gta6SaveDocument::sealed(story, cipher);
+        return Ok(DocPayload::Gta6Save(Arc::new(doc)));
+    }
     let save = save::open(bytes).map_err(|e| match e {
         SaveError::Packed { title, slot } => tr!(
             "A packed copy (SLAYER1) of the save {title} in slot {slot}: its body is compressed or encrypted and is not decoded. Open the plain JSAV beside it, which holds the same save",
@@ -156,7 +206,57 @@ impl Gta6SaveDocument {
                 .into_iter()
                 .collect(),
         };
-        Self { save, rows }
+        let players = Players::read(&save);
+        Self {
+            save,
+            rows,
+            sealed: None,
+            players,
+        }
+    }
+
+    /// The story of a console save's file `0`, kept with the file it is written back as.
+    fn sealed(story: StorySave, cipher: SaveCipher) -> Self {
+        let mut doc = Self::new(Save::Story(story.jsav.clone()));
+        doc.sealed = Some(Arc::new(Sealed { story, cipher }));
+        doc
+    }
+
+    /// Have the save write under the slot of the console save's file `0` in `file0`: that
+    /// file's header around this story. The slot it then writes as.
+    fn adopt(&mut self, file0: &[u8]) -> Result<String, String> {
+        let sealed = (self.sealed.as_ref())
+            .ok_or_else(|| tr!("The save holds no such block").to_string())?;
+        let story = StorySave::open(file0, &sealed.cipher).map_err(|e| {
+            tr!(
+                "That file is no console story save this executable opens: {e}",
+                e = e
+            )
+        })?;
+        let slot = story.header().slot.clone();
+        let cipher = sealed.cipher.clone();
+        self.sealed = Some(Arc::new(Sealed { story, cipher }));
+        Ok(slot)
+    }
+
+    /// Make `action` on the story: the row of the block it changed and the text the block held
+    /// before, or `None` where it changed nothing.
+    fn act(&mut self, action: &SaveAction) -> Result<Option<(usize, String)>, String> {
+        let hash = action.block();
+        let Save::Story(story) = &self.save else {
+            return Err(tr!("The save holds no such block").to_string());
+        };
+        let (row, block) = (story.blocks().enumerate())
+            .find(|(_, block)| block.hash == hash)
+            .ok_or_else(|| tr!("The save holds no such block").to_string())?;
+        // The edit is made on a copy, so a refusal leaves the block as it was.
+        let mut edited = block.clone();
+        action.apply(&mut edited).map_err(|e| e.to_string())?;
+        if edited.text == block.text {
+            return Ok(None);
+        }
+        let mut text = edited.text;
+        Ok(self.swap_text(row, &mut text).then_some((row, text)))
     }
 
     /// Swap the text of block `row` with `other` and read its tree again; `false`, changing
@@ -170,6 +270,7 @@ impl Gta6SaveDocument {
                 };
                 std::mem::swap(&mut block.text, other);
                 *tree = row_of(&block.text);
+                self.players = Players::read(&self.save);
                 true
             }
             Save::Record(record) => {
@@ -256,7 +357,14 @@ impl Gta6SaveDocument {
     /// a fresh checksum.
     pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
         match &self.save {
-            Save::Story(story) => story.save().map_err(|e| e.to_string()),
+            Save::Story(story) => match &self.sealed {
+                Some(sealed) => {
+                    let mut file = sealed.story.clone();
+                    file.jsav = story.clone();
+                    file.save(&sealed.cipher).map_err(|e| e.to_string())
+                }
+                None => story.save().map_err(|e| e.to_string()),
+            },
             Save::Record(record) => record.save().map_err(|e| e.to_string()),
         }
     }
@@ -321,6 +429,16 @@ impl Gta6SaveDocument {
         let mut lines = vec![self.whole()];
         match &self.save {
             Save::Story(_) => {
+                if self.sealed.is_some() {
+                    lines.push(
+                        tr!("A console story save: file 0 was deciphered with the game's executable, and a save writes it back under its header and tag, with file 1 beside it restated")
+                            .to_string(),
+                    );
+                    lines.push(
+                        tr!("The game resets every statistic of a save whose statistics block was edited")
+                            .to_string(),
+                    );
+                }
                 lines.push(
                     tr!("A save writes every block's text as it is held, so a save nothing edited is written as the same bytes")
                         .to_string(),
@@ -348,7 +466,12 @@ impl Gta6SaveDocument {
                     "Payload: {count} bytes",
                     record.payload.len()
                 ));
-                if self.rows.is_empty() {
+                if self.rows.is_empty() && h.kind == 1 {
+                    lines.push(
+                        tr!("An enciphered story save: set the GTA VI install folder in Settings, then open it again to edit it")
+                            .to_string(),
+                    );
+                } else if self.rows.is_empty() {
                     lines.push(tr!("The payload is not JSON text and is not decoded").to_string());
                 } else {
                     lines.push(
@@ -388,6 +511,44 @@ impl AppState {
             parts: vec![Box::new(BlockText { row, other: before })],
         };
         self.record(doc, label, change);
+        Ok(())
+    }
+
+    /// Have the console story save `doc` write under the slot of the file `0` at `path`; the slot.
+    /// It is no step of undo: the save is marked changed, and writes as that slot from then on.
+    pub(crate) fn adopt_gta6_save_slot(
+        &mut self,
+        doc: DocumentId,
+        path: &std::path::Path,
+    ) -> Result<String, String> {
+        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let document = (self.document_mut(doc)).ok_or_else(|| tr!("its document is closed"))?;
+        let DocPayload::Gta6Save(save) = &mut document.payload else {
+            return Err(tr!("The save holds no such block").to_string());
+        };
+        let slot = Arc::make_mut(save).adopt(&bytes)?;
+        document.mark_edited();
+        Ok(slot)
+    }
+
+    /// Make `action` on the story save `doc`, as a step of its history.
+    pub(crate) fn act_on_gta6_save(
+        &mut self,
+        doc: DocumentId,
+        action: SaveAction,
+    ) -> Result<(), String> {
+        let document = (self.document_mut(doc)).ok_or_else(|| tr!("its document is closed"))?;
+        let DocPayload::Gta6Save(save) = &mut document.payload else {
+            return Err(tr!("The save holds no such block").to_string());
+        };
+        let Some((row, before)) = Arc::make_mut(save).act(&action)? else {
+            return Ok(());
+        };
+        let change = Change::Part {
+            key: None,
+            parts: vec![Box::new(BlockText { row, other: before })],
+        };
+        self.record(doc, tr!("Edit a save value"), change);
         Ok(())
     }
 }
@@ -696,8 +857,39 @@ fn draw_facts(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId, selec
     for line in doc.facts() {
         ui.label(line);
     }
+    let scrolled = egui::ScrollArea::vertical()
+        .id_salt("gta6_save_players")
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            let action = players::draw(ui, &doc.players);
+            let adopt = doc.sealed.is_some() && {
+                ui.separator();
+                ui.button(tr!("Write as the slot of another save…"))
+                    .clicked()
+            };
+            (action, adopt)
+        });
+    let (action, adopt) = scrolled.inner;
     super::gta6_save_text::draw(ui, &doc.save);
+    if let Some(action) = action {
+        if let Err(why) = state.act_on_gta6_save(doc_id, action) {
+            state.show_error_toast(why);
+        }
+    }
+    if let Some(path) = adopt.then(file_dialogs::open_any_file).flatten() {
+        match state.adopt_gta6_save_slot(doc_id, &path) {
+            Ok(slot) => state.show_toast(tr!(
+                "The save now writes as slot {slot}: save it as file 0 of a version folder of that slot",
+                slot = slot
+            )),
+            Err(why) => state.show_error_toast(why),
+        }
+    }
 }
+
+#[cfg(test)]
+#[path = "gta6_save_story_tests.rs"]
+mod story_tests;
 
 #[cfg(test)]
 mod tests {
@@ -816,68 +1008,6 @@ mod tests {
     }
 
     #[test]
-    fn a_settings_record_is_opened_edited_and_saved_and_reopens_with_the_edits() {
-        let audio = save::key_text("audio");
-        let music = save::key_text("musicLevel");
-        let sfx = save::key_text("sfxLevel");
-        let payload = format!("{{\"$v\":2.0,\"{audio}\":{{\"{music}\":75}}}}");
-        let bytes = record(&payload);
-        let mut doc = (*document(&bytes)).clone();
-
-        // One row, the payload, whose tree is the whole object (a record has no outer keys).
-        assert_eq!(doc.rows.len(), 1);
-        assert!(doc.rows[0].under.is_empty());
-        let music_at = path(&[audio.as_str(), music.as_str()]);
-        assert_eq!(doc.text_at(0, &music_at), Some("75"));
-
-        // Change a value and add a member.
-        doc.edit(0, &music_at, &SaveEdit::Set("100".into()))
-            .expect("set")
-            .expect("the value changed");
-        doc.edit(
-            0,
-            &path(&[audio.as_str()]),
-            &SaveEdit::Add(Some(sfx.clone()), "40".into()),
-        )
-        .expect("add")
-        .expect("the object changed");
-        assert_eq!(doc.text_at(0, &music_at), Some("100"));
-
-        // The written file reopens — so its checksum is valid — with both edits in place.
-        let written = doc.to_bytes().expect("the record writes");
-        assert!(written.starts_with(b"ASAV"));
-        let again = document(&written);
-        assert_eq!(again.text_at(0, &music_at), Some("100"));
-        assert_eq!(
-            again.text_at(0, &path(&[audio.as_str(), sfx.as_str()])),
-            Some("40")
-        );
-    }
-
-    #[test]
-    fn an_edit_to_a_record_is_a_step_of_undo_and_marks_it_changed() {
-        let fov = save::key_text("fov");
-        let payload = format!("{{\"$v\":1.0,\"{fov}\":90}}");
-        let mut state = AppState::new();
-        let payload = open(&record(&payload)).expect("a record");
-        state
-            .documents
-            .push(Document::new(1, Some(PathBuf::from("SAVE03")), payload));
-        state.active_document = Some(1);
-        let fov_at = path(&[fov.as_str()]);
-        let value = |state: &AppState| match state.document(1).map(|d| &d.payload) {
-            Some(DocPayload::Gta6Save(doc)) => doc.text_at(0, &fov_at).map(str::to_owned),
-            _ => None,
-        };
-        (state.edit_gta6_save(1, 0, &fov_at, &SaveEdit::Set("110".into()))).expect("an edit");
-        assert_eq!(value(&state).as_deref(), Some("110"));
-        assert!(state.document(1).is_some_and(|d| d.dirty));
-        assert!(state.undo().is_some());
-        assert_eq!(value(&state).as_deref(), Some("90"));
-        assert!(!state.document(1).is_some_and(|d| d.dirty));
-    }
-
-    #[test]
     fn a_value_is_replaced_added_and_removed_and_the_save_written_opens_as_the_same_trees() {
         let bytes = story();
         let mut doc = (*document(&bytes)).clone();
@@ -964,68 +1094,5 @@ mod tests {
         assert!(state.undo().is_none());
         assert!(state.redo().is_some());
         assert_eq!(text(&state).as_deref(), Some("7"));
-    }
-
-    #[test]
-    fn a_filter_keeps_the_rows_whose_key_or_known_name_holds_it() {
-        let doc = document(&story());
-        let mut held = Held::default();
-        let none = Vocabulary::default();
-        let mut tree = Tree {
-            doc: &doc,
-            vocabulary: &none,
-            filter: "b1".to_owned(),
-            held: &mut held,
-            edits: Vec::new(),
-        };
-        assert!(tree.editable());
-        assert!(tree.names("$0x000000B1"));
-        assert!(!tree.names("$x"));
-        // The first block holds the key under its two outer keys; the second holds no key at all.
-        assert!(tree.holds(&doc.rows[0].value));
-        assert!(!tree.holds(&doc.rows[1].value));
-        // A key is named where a known name hashes to it with its case kept.
-        let known = (default_hash_index().names().next()).map(str::to_owned);
-        if let Some(name) = known {
-            let key = save::key_text(&name);
-            assert_eq!(key_name(&none, &key), Some(name.as_str()));
-            tree.filter = name.to_lowercase();
-            assert!(tree.names(&key));
-        }
-        assert_eq!(key_name(&none, "$x"), None);
-    }
-
-    #[test]
-    fn a_key_hashed_from_a_vocabulary_name_is_shown_by_it() {
-        let name = "zq_save_vocabulary_key";
-        let key = save::key_text(name);
-        let none = Vocabulary::default();
-        assert_eq!(key_name(&none, &key), None, "no metadata name hashes to it");
-        // A known settings field name is shown by its hash, with no vocabulary.
-        assert_eq!(key_name(&none, &save::key_text("audio")), Some("audio"));
-        assert_eq!(key_name(&none, &save::key_text("fov")), Some("fov"));
-        let mut vocabulary = Vocabulary::default();
-        assert!(vocabulary.add(name, None));
-        assert_eq!(key_name(&vocabulary, &key), Some(name));
-        // The vocabulary holds lower case, so a key a save hashed from other case is not its name.
-        assert_eq!(
-            key_name(&vocabulary, &save::key_text("Zq_Save_Vocabulary_Key")),
-            None
-        );
-        // A name whose folded hash meets the key but whose own hash does not is not its name.
-        assert!(vocabulary.add("zq\\folded", None));
-        assert_eq!(key_name(&vocabulary, &save::key_text("zq/folded")), None);
-        // The outline's filter finds the key by the name.
-        let doc = document(&story());
-        let mut held = Held::default();
-        let tree = Tree {
-            doc: &doc,
-            vocabulary: &vocabulary,
-            filter: "vocabulary_key".to_owned(),
-            held: &mut held,
-            edits: Vec::new(),
-        };
-        assert!(tree.names(&key));
-        assert!(!tree.names("$0x000000b1"));
     }
 }

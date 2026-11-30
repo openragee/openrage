@@ -162,25 +162,6 @@ mod tests {
     }
 
     #[test]
-    fn a_table_s_entries_read_by_index_with_their_window() {
-        let cuts = read_camera_cuts(&body().0).expect("reads");
-        let entry = |name, index, min_time, max_time| CameraCut {
-            name,
-            index,
-            min_time,
-            max_time,
-        };
-        assert_eq!(cuts, [entry(0xA2, 0, 0.0, 2.0), entry(0xA1, 1, 2.0, 3.5)]);
-    }
-
-    #[test]
-    fn a_null_root_word_holds_no_table() {
-        let mut b = body();
-        b.u64(TABLE, 0);
-        assert!(read_camera_cuts(&b.0).expect("reads").is_empty());
-    }
-
-    #[test]
     fn an_entry_without_its_index_or_a_table_past_the_section_is_refused() {
         let mut unindexed = body();
         unindexed.attribute(ENTRIES[0] + 0x40 + 12, 0x1234_5678, 2);

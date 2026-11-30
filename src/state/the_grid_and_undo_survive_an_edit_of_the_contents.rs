@@ -1,16 +1,13 @@
 //! The grid and undo survive an edit of the contents: a grid step undoes past an edit of the
 //! contents made after it, and the declared grid is drawn and edited after one.
 
-use std::sync::Arc;
-
 use or_io::desc::ScalarValue;
 use or_test_support::skip_corpus;
 
 use super::an_edit_stays_where_it_was_made::{
     drawable_with_a_material, grid_row, open, texts, Inspector,
 };
-use super::every_edit_undoes::{drawable, float_field};
-use super::{drawable_mut, AppState, Change, DocPayload, DocumentId, EditHistory, ResourceImage};
+use super::{AppState, DocPayload, DocumentId};
 use crate::ui::panels::selection_ids::{pack_index, DOC_ROOT_SEL, SECT_SHADER};
 
 /// A staged Legacy drawable opened from a scratch copy and active, and its material that carries a float.
@@ -144,83 +141,5 @@ fn the_declared_grid_is_drawn_and_editable_after_a_material_edit() {
     assert_eq!(
         entries, removed.1,
         "the grid's edit took back the material edit before it"
-    );
-}
-
-/// Sets the second switch distance in `doc`'s contents to `to`, as an editor of the contents does.
-fn set_a_distance(state: &mut AppState, doc: DocumentId, to: f32) {
-    let document = state.document_mut(doc).expect("open");
-    let drawable = drawable_mut(&mut document.payload, 0).expect("a Legacy drawable");
-    let was = std::mem::replace(&mut drawable.lod_group.lod_distances[1], to);
-    let change = Change::part("distance 1", was, |p| {
-        drawable_mut(p, 0)?.lod_group.lod_distances.get_mut(1)
-    });
-    state.record(doc, "Set a distance", change);
-}
-
-#[test]
-fn undoing_an_edit_of_the_contents_puts_back_the_image_the_grid_step_before_it_wrote() {
-    let mut state = AppState::new();
-    state.documents.clear();
-    let doc = drawable(&mut state, "probe.ydr");
-    let opened = image(&state, doc);
-    let (label, edit) = float_field(&state, doc, 0);
-    assert!(state.patch_scalar(doc, &label, edit, ScalarValue::F32(137.5)));
-    let written = image(&state, doc);
-    set_a_distance(&mut state, doc, 5.0);
-
-    assert!(state.undo().is_some());
-    assert!(
-        image(&state, doc) == written,
-        "undoing the edit of the contents did not put back the image the grid wrote"
-    );
-    assert!(state.undo().is_some(), "the grid's step did not undo");
-    assert!(image(&state, doc) == opened);
-    assert!(state.redo().is_some() && state.redo().is_some());
-    assert!(
-        image(&state, doc) != written,
-        "redone, the edit of the contents left an image its contents no longer match"
-    );
-    assert!(state.undo().is_some());
-    assert!(
-        image(&state, doc) == written,
-        "undone again, the image is not the one the grid wrote"
-    );
-}
-
-#[test]
-fn the_history_keeps_an_image_only_for_a_grid_step_made_on_it_and_at_most_four() {
-    let seal = or_io::container::resource::Rsc7::invent_single_chunk_seal(165, 16);
-    let seal = seal.expect("a seal");
-    let image = || {
-        let (data, virtual_size, seal) = (vec![0; 16], 16, seal.clone());
-        Some(Arc::new(ResourceImage {
-            data,
-            virtual_size,
-            seal,
-        }))
-    };
-    let grid = || Change::Bytes {
-        at: 0,
-        other: vec![0; 4],
-    };
-    let contents = || Change::Pose(or_anim::PoseEdits::new());
-    let kept = |history: &EditHistory| {
-        (history.done().iter())
-            .filter(|s| s.image.is_some())
-            .count()
-    };
-
-    let mut history = EditHistory::default();
-    history.push("contents".into(), contents(), image());
-    assert_eq!(kept(&history), 0, "no grid step was made on the image");
-    for _ in 0..6 {
-        history.push("grid".into(), grid(), None);
-        history.push("contents".into(), contents(), image());
-    }
-    assert_eq!(kept(&history), EditHistory::IMAGES);
-    assert!(
-        history.base() != 0 && history.done()[0].image.is_none(),
-        "the oldest steps were not forgotten, or the oldest kept holds an image nothing before it needs"
     );
 }

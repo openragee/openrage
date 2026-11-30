@@ -15926,6 +15926,120 @@ msgstr "GTA VI 세이브 레코드 {slot}: {title}"
 msgid "A save writes every block's text as it is held, so a save nothing edited is written as the same bytes"
 msgstr "저장은 각 블록의 텍스트를 보관된 그대로 기록하므로, 아무것도 편집하지 않은 세이브는 같은 바이트로 기록됩니다"
 
+msgid "A console story save: file 0 was deciphered with the game's executable, and a save writes it back under its header and tag, with file 1 beside it restated"
+msgstr "콘솔 스토리 세이브: 파일 0은 게임 실행 파일로 복호화되었으며, 저장하면 원래의 헤더와 서명으로 다시 기록되고 옆의 파일 1도 갱신됩니다"
+
+msgid "The game resets every statistic of a save whose statistics block was edited"
+msgstr "통계 블록이 편집된 세이브는 게임이 모든 통계를 초기화합니다"
+
+msgid "An enciphered story save: set the GTA VI install folder in Settings, then open it again to edit it"
+msgstr "암호화된 스토리 세이브: 설정에서 GTA VI 설치 폴더를 지정한 뒤 다시 열면 편집할 수 있습니다"
+
+msgid "Set every cash slot to its cap"
+msgstr "모든 현금 슬롯을 한도로 설정"
+
+msgid "BuckMe account: frozen"
+msgstr "BuckMe 계좌: 동결됨"
+
+msgid "BuckMe account: not frozen"
+msgstr "BuckMe 계좌: 동결되지 않음"
+
+msgid "Unfreeze the BuckMe account"
+msgstr "BuckMe 계좌 동결 해제"
+
+msgid "Freeze the BuckMe account"
+msgstr "BuckMe 계좌 동결"
+
+msgid "Raise every physique level to its most"
+msgstr "모든 체격 레벨을 최대로 올리기"
+
+msgid "The save's file 1 is not restated: {e}"
+msgstr "세이브의 파일 1이 갱신되지 않았습니다: {e}"
+
+msgid "Wallet"
+msgstr "지갑"
+
+msgid "BuckMe account"
+msgstr "BuckMe 계좌"
+
+msgid "BuckMe savings"
+msgstr "BuckMe 저축"
+
+msgid "Inventory record {record}"
+msgstr "인벤토리 레코드 {record}"
+
+msgid "$, at most {cap}"
+msgstr "$, 최대 {cap}"
+
+msgid "$ in each of {items} items, at most {cap} each: {sum} $ in all"
+msgstr "$ ({items}개 아이템 각각의 금액, 각 최대 {cap}): 합계 {sum} $"
+
+msgid "{on} of {count} unlocks are on"
+msgstr "잠금 해제 {count}개 중 {on}개가 켜져 있음"
+
+msgid "Filter by hash"
+msgstr "해시로 필터"
+
+msgid "{unlock}, state {state}"
+msgstr "{unlock}, 상태 {state}"
+
+msgid "Character {character}, flags"
+msgstr "캐릭터 {character}, 플래그"
+
+msgid "Premium card"
+msgstr "프리미엄 카드"
+
+msgid "reasons held: {reasons}"
+msgstr "보유 중인 사유: {reasons}"
+
+msgid "{character}, three levels of at most {most}"
+msgstr "{character}, 세 가지 레벨, 최대 {most}"
+
+msgid "Group {group}: {count} contents"
+msgstr "그룹 {group}: 콘텐츠 {count}개"
+
+msgid "Content hashes to count as completed, one a line or with spaces between"
+msgstr "완료로 계산할 콘텐츠 해시, 한 줄에 하나씩 또는 공백으로 구분"
+
+msgid "in group"
+msgstr "그룹"
+
+msgid "Count as completed"
+msgstr "완료로 계산"
+
+msgid "Category {category}: {count} names"
+msgstr "카테고리 {category}: 이름 {count}개"
+
+msgid "List this name or 0x hash"
+msgstr "이 이름 또는 0x 해시 추가"
+
+msgid "Money"
+msgstr "돈"
+
+msgid "Unlocks"
+msgstr "잠금 해제"
+
+msgid "Characters"
+msgstr "캐릭터"
+
+msgid "Physique"
+msgstr "체격"
+
+msgid "Completed content"
+msgstr "완료된 콘텐츠"
+
+msgid "Discoveries"
+msgstr "발견"
+
+msgid "Write as the slot of another save…"
+msgstr "다른 세이브의 슬롯으로 기록…"
+
+msgid "The save now writes as slot {slot}: save it as file 0 of a version folder of that slot"
+msgstr "이제 세이브가 슬롯 {slot}(으)로 기록됩니다: 해당 슬롯의 버전 폴더에 파일 0으로 저장하세요"
+
+msgid "That file is no console story save this executable opens: {e}"
+msgstr "이 파일은 이 실행 파일로 열 수 있는 콘솔 스토리 세이브가 아닙니다: {e}"
+
 msgid "a packed story save"
 msgstr "패킹된 스토리 세이브"
 
@@ -19188,8 +19302,38 @@ msgstr "월드가 요청받은 내용을 명시하지 않습니다"
 msgid "The opening was cancelled"
 msgstr "열기가 취소되었습니다"
 
-msgid "The World screen takes no entity of a GTA VI map out yet: Open in the Map screen removes it there, with the maps that name its map renumbered"
-msgstr "월드 화면은 아직 GTA VI 맵에서 엔티티를 빼지 않습니다. 맵 화면에서 열기를 사용하면 거기서 빼고, 그 맵을 가리키는 맵들의 번호를 다시 매깁니다"
+msgid "An entity is already being taken out of a map: wait for it, or stop it in the job list"
+msgstr "이미 맵에서 엔티티를 제거하는 중입니다. 끝날 때까지 기다리거나 작업 목록에서 중지하세요"
+
+msgid "The world's index holds no row of this map, so the maps that name it are not known and the entity is not taken out"
+msgstr "월드의 인덱스에 이 맵의 행이 없어 이 맵을 가리키는 맵을 알 수 없으므로 엔티티를 제거하지 않습니다"
+
+msgid "{edit}. The maps it renumbers took it in the same step, which one Undo takes back: {maps}"
+msgstr "{edit}. 번호를 다시 매긴 맵도 같은 단계에서 이를 받았으며, 실행 취소 한 번으로 되돌립니다: {maps}"
+
+msgid "{map} was changed since the removal renumbered it, so its step stays: Undo of that map's document takes it back"
+msgstr "{map}은(는) 제거로 번호가 다시 매겨진 뒤에 변경되어 그 단계가 남습니다. 그 맵 문서에서 실행 취소하면 되돌립니다"
+
+msgid "This map's document is written back as no body, so no save could hold a change of it and none is made: {why}"
+msgstr "이 맵의 문서는 본문으로 다시 쓰이지 않으므로 어떤 저장도 변경을 담을 수 없어 변경하지 않습니다: {why}"
+
+msgid "Checking whether the changed map still fits its place in its archive…"
+msgstr "변경된 맵이 아카이브의 제자리에 아직 들어맞는지 확인하는 중…"
+
+msgid "The changed map fits its place: saved into a copy of its archive, it goes in as a patched copy, whose table is unchanged"
+msgstr "변경된 맵은 제자리에 들어맞습니다. 아카이브의 사본에 저장하면 테이블이 바뀌지 않는 패치된 사본으로 들어갑니다"
+
+msgid "The changed map does not fit its place: saved into a copy of its archive, it needs a rebuilt archive, which the game refuses ({why})"
+msgstr "변경된 맵은 제자리에 들어맞지 않습니다. 아카이브의 사본에 저장하려면 다시 만든 아카이브가 필요하며, 게임은 이를 거부합니다({why})"
+
+msgid "Whether the changed map fits its place in its archive is not known: {why}"
+msgstr "변경된 맵이 아카이브의 제자리에 들어맞는지 알 수 없습니다: {why}"
+
+msgid "Takes the entity out of its map, with every map that names its map renumbered, as one step of Undo"
+msgstr "엔티티를 그 맵에서 제거하고, 그 맵을 가리키는 모든 맵의 번호를 다시 매깁니다. 실행 취소의 한 단계입니다"
+
+msgid "An entity is being taken out: the maps that name its map are being read"
+msgstr "엔티티를 제거하는 중입니다. 그 맵을 가리키는 맵을 읽고 있습니다"
 
 msgid "The world holds no map of this document"
 msgstr "월드에 이 문서의 맵이 없습니다"
@@ -19200,11 +19344,95 @@ msgstr "이 맵에 엔티티가 추가되었거나 빠졌는데, 월드 화면�
 msgid "The world names what is selected by no body of an archive"
 msgstr "월드가 선택한 것을 아카이브의 어떤 본문으로도 가리키지 않습니다"
 
-msgid "An instance of a list of props or of grass has no record of its own, so the World screen does not move it"
-msgstr "소품 또는 풀 목록의 인스턴스에는 자체 레코드가 없으므로 월드 화면에서 옮기지 않습니다"
+msgid "An instance of a list of props or of grass has no record of its own, so the World screen changes nothing of it"
+msgstr "소품 또는 풀 목록의 인스턴스에는 자체 레코드가 없으므로 월드 화면에서 아무것도 변경하지 않습니다"
 
-msgid "What an interior draws is placed by the entity that places the interior, which the World screen does not move yet: Open in the Map screen moves it there"
-msgstr "인테리어가 그리는 것은 그 인테리어를 배치하는 엔티티가 배치하며, 월드 화면은 아직 이를 옮기지 않습니다. 맵 화면에서 열기를 사용하면 거기서 옮깁니다"
+msgid "What an interior draws is placed by the entity that places the interior, which the World screen neither moves nor takes out: Open in the Map screen moves it there"
+msgstr "인테리어가 그리는 것은 그 인테리어를 배치하는 엔티티가 배치하며, 월드 화면은 이를 옮기지도 제거하지도 않습니다. 맵 화면에서 열기를 사용하면 거기서 옮깁니다"
 
 msgid "A change made here is a step of its map's document, opened behind this screen, which Undo takes back. Saving that document into a copy of its archive writes a patched copy where the changed body fits its place, else a rebuilt archive, which the game refuses because only its maker can sign the table; Save As writes the body as a file of its own. The build's own files are never written"
 msgstr "여기서 한 변경은 이 화면 뒤에서 열리는 해당 맵 문서의 한 단계이며, 실행 취소로 되돌립니다. 그 문서를 아카이브의 사본에 저장하면 변경된 본문이 제자리에 들어맞을 때는 패치된 사본을, 그렇지 않으면 다시 만든 아카이브를 씁니다. 다시 만든 아카이브는 제작자만 테이블에 서명할 수 있어 게임이 거부합니다. 다른 이름으로 저장은 본문을 별도의 파일로 씁니다. 빌드 자체의 파일에는 절대 쓰지 않습니다"
+
+msgid "Layers"
+msgstr "레이어"
+
+msgid "Navmesh"
+msgstr "내비메시"
+
+msgid "Posts"
+msgstr "기둥"
+
+msgid "Zones"
+msgstr "구역"
+
+msgid "Posts alone"
+msgstr "기둥만"
+
+msgid "Road nodes"
+msgstr "도로 노드"
+
+msgid "Road links"
+msgstr "도로 링크"
+
+msgid "Occluder boxes"
+msgstr "오클루더 상자"
+
+msgid "Occlude models"
+msgstr "오클루드 모델"
+
+msgid "Far lights"
+msgstr "원거리 조명"
+
+msgid "Time cycle zones"
+msgstr "타임 사이클 구역"
+
+msgid "Map boxes"
+msgstr "맵 상자"
+
+msgid "Occlusion and lights"
+msgstr "오클루전과 조명"
+
+msgid "Within {radius} m: {count}"
+msgstr "{radius} m 이내: {count}"
+
+msgid "Within {radius} m: {count} nearest drawn, {left} more left out"
+msgstr "{radius} m 이내: 가까운 {count}개 표시, 나머지 {left}개 생략"
+
+msgid "Being read…"
+msgstr "읽는 중…"
+
+msgid "{layer}: {category}"
+msgstr "{layer}: {category}"
+
+msgid "At {place}"
+msgstr "위치 {place}"
+
+msgid "Stated by {file}"
+msgstr "{file}에 기재됨"
+
+msgid "Address: {address}"
+msgstr "주소: {address}"
+
+msgid "Layer item"
+msgstr "레이어 항목"
+
+msgid "An item of a layer is read here and not edited"
+msgstr "레이어 항목은 여기서 읽기만 하며 편집하지 않습니다"
+
+msgid "The radius {layer} is shown within, in metres"
+msgstr "{layer}을(를) 표시하는 반경(미터)"
+
+msgid "The layers did not answer: {why}"
+msgstr "레이어가 응답하지 않았습니다: {why}"
+
+msgid "Files of the layers that did not read: {count}"
+msgstr "읽지 못한 레이어 파일: {count}"
+
+msgid "Layers are drawn over the picture: a wall does not hide them. A click on an item selects it before what stands behind"
+msgstr "레이어는 화면 위에 그려지므로 벽에 가려지지 않습니다. 항목을 클릭하면 뒤에 있는 것보다 먼저 선택됩니다"
+
+msgid "and {count} more categories"
+msgstr "외 {count}개 범주"
+
+msgid "The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed"
+msgstr "맵 문서의 해당 위치에는 선택한 것과 다른 엔티티가 있습니다. 월드 화면이 그리지 않는 변경이 남긴 것입니다. 아무것도 변경되지 않습니다"

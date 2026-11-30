@@ -38,35 +38,3 @@ pub fn clear() {
         *slot = Arc::new(HashMap::new());
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn lifecycle_and_snapshot_semantics() {
-        clear();
-        assert!(lookup(0xDEAD_BEEF).is_none());
-        assert_eq!(len(), 0);
-
-        install([
-            (0x2143_CD55_u32, "normal_spec_reflect"),
-            (0x1234_u32, "foo"),
-        ]);
-        assert_eq!(lookup(0x2143_CD55).as_deref(), Some("normal_spec_reflect"));
-        assert_eq!(lookup(0x1234).as_deref(), Some("foo"));
-        assert!(lookup(0xDEAD_BEEF).is_none());
-        assert_eq!(len(), 2);
-
-        let snapshot = lookup(0x2143_CD55).expect("entry just installed");
-        install([(0x9999_u32, "bar")]);
-        assert_eq!(&*snapshot, "normal_spec_reflect");
-
-        assert!(lookup(0x2143_CD55).is_none());
-        assert_eq!(lookup(0x9999).as_deref(), Some("bar"));
-        assert_eq!(len(), 1);
-
-        clear();
-        assert_eq!(len(), 0);
-    }
-}

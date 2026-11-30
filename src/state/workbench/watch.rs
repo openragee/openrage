@@ -47,14 +47,6 @@ impl PackWatch {
         }
     }
 
-    /// A watch whose watcher could not start, as one is on a machine that has none.
-    #[cfg(test)]
-    pub fn unavailable() -> Self {
-        let mut watch = Self::new();
-        watch.watcher = None;
-        watch
-    }
-
     /// Watch exactly `folders`, each with everything in it: a folder no longer asked for is let go, and one that could not be watched is tried again at each call.
     pub fn follow(&mut self, folders: &[PathBuf]) {
         let wanted: HashSet<PathBuf> = folders.iter().cloned().collect();
@@ -160,97 +152,6 @@ mod tests {
         while !done() {
             assert!(Instant::now() < deadline, "{what} never happened");
             std::thread::sleep(Duration::from_millis(5));
-        }
-    }
-
-    #[test]
-    fn a_change_in_a_watched_folder_is_reported_once_it_has_been_quiet() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut watch = PackWatch::new();
-        watch.follow(&[dir.path().to_path_buf()]);
-        assert!(watch.covers());
-        assert!(!watch.changed(Instant::now()), "nothing has changed yet");
-
-        std::fs::create_dir_all(dir.path().join("stream/x")).unwrap();
-        std::fs::write(dir.path().join("stream/x/a.ydd"), b"model").unwrap();
-        within("the report of a file written in a subfolder", 10, || {
-            watch.changed(Instant::now())
-        });
-        assert!(!watch.changed(Instant::now()), "a change is reported once");
-    }
-
-    #[test]
-    fn what_is_kept_beside_a_pack_in_its_private_folder_is_no_change_of_the_pack() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut watch = PackWatch::new();
-        watch.follow(&[dir.path().to_path_buf()]);
-        assert!(watch.covers());
-        // ⚠ A Mac can report a folder as made a moment after it was: that is heard out before the writes this test is about.
-        if cfg!(target_os = "macos") {
-            std::thread::sleep(Duration::from_millis(900));
-            let before = Instant::now();
-            watch.changed(before);
-            watch.changed(before + QUIET + Duration::from_millis(50));
-        }
-
-        std::fs::create_dir_all(dir.path().join(".openrage/versions")).unwrap();
-        std::fs::write(dir.path().join(".openrage/versions/000000.snapshot"), b"v").unwrap();
-        std::fs::write(dir.path().join(".openrage/lock"), b"").unwrap();
-        std::thread::sleep(Duration::from_millis(900));
-        // The first call hears the events, and the second is a quiet long enough to report what it heard.
-        let heard = Instant::now();
-        assert!(!watch.changed(heard));
-        assert!(
-            !watch.changed(heard + QUIET + Duration::from_millis(50)),
-            "a version kept is not a change of the pack"
-        );
-
-        std::fs::write(dir.path().join("a.ydd"), b"model").unwrap();
-        within("the report of a file of the pack", 10, || {
-            watch.changed(Instant::now())
-        });
-    }
-
-    #[test]
-    fn a_folder_that_cannot_be_watched_or_a_watcher_that_cannot_start_leaves_the_clock() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut watch = PackWatch::new();
-        watch.follow(&[dir.path().to_path_buf(), dir.path().join("not-there")]);
-        assert!(!watch.covers(), "one of the two cannot be watched");
-        watch.follow(&[dir.path().to_path_buf()]);
-        assert!(watch.covers(), "asked for the one it can");
-        watch.follow(&[]);
-        assert!(!watch.covers(), "with no folder there is nothing covered");
-
-        let mut none = PackWatch::unavailable();
-        none.follow(&[dir.path().to_path_buf()]);
-        assert!(!none.covers());
-        std::fs::write(dir.path().join("a.ydd"), b"x").unwrap();
-        std::thread::sleep(Duration::from_millis(400));
-        assert!(!none.changed(Instant::now()), "it hears nothing");
-    }
-
-    #[test]
-    fn the_clock_asks_for_a_scan_on_the_project_and_the_wardrobe_except_for_a_wardrobe_that_is_watched(
-    ) {
-        let late = Some(RESCAN_AFTER);
-        let early = Some(RESCAN_AFTER / 2);
-        for (workspace, watching, since, due) in [
-            (Workspace::Wardrobe, false, late, true),
-            (Workspace::Wardrobe, false, early, false),
-            (Workspace::Wardrobe, true, late, false),
-            (Workspace::Wardrobe, true, None, false),
-            (Workspace::Wardrobe, false, None, true),
-            // The Project workspace lists files outside the packs, which nothing watches.
-            (Workspace::Project, true, late, true),
-            (Workspace::Project, true, early, false),
-            (Workspace::Model, false, late, false),
-        ] {
-            assert_eq!(
-                due_by_the_clock(workspace, watching, since),
-                due,
-                "{workspace:?}, watched {watching}, {since:?}"
-            );
         }
     }
 

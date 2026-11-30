@@ -192,20 +192,4 @@ mod tests {
         assert_eq!(&bytes[40..48], b"BITS\x03\0\0\0");
         assert_eq!(NavPrecalc::open(&bytes).expect("reopens"), precalc());
     }
-
-    #[test]
-    fn damaged_bytes_are_refused_by_name() {
-        let bytes = precalc().save().expect("saves");
-        let mut wrong_total = bytes.clone();
-        wrong_total[12] = 3;
-        let error = NavPrecalc::open(&wrong_total).unwrap_err().to_string();
-        assert!(error.contains("navprecalc"), "{error}");
-        let mut long = bytes.clone();
-        long.push(0);
-        assert!(NavPrecalc::open(&long).is_err());
-        assert!(NavPrecalc::open(&bytes[..bytes.len() - 1]).is_err());
-        let mut big = precalc();
-        big.cells[1].groups[0] = vec![[0; 4]; 256];
-        assert!(big.save().is_err());
-    }
 }

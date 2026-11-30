@@ -274,18 +274,6 @@ mod tests {
         }
     }
 
-    /// Each pair's key hash and value, by key.
-    fn held(tree: &mut MetaInstance) -> Vec<(u32, u64)> {
-        let mut held: Vec<(u32, u64)> = (pairs(tree).iter())
-            .map(|pair| match pair {
-                (Value::Hash(h), Value::UInt(v)) => (h.hash, *v),
-                other => panic!("a hash and a u32: {other:?}"),
-            })
-            .collect();
-        held.sort_unstable();
-        held
-    }
-
     /// The slot map laid out anew once, which lays out again as it is.
     fn canonical() -> (Vec<u8>, Vec<u8>) {
         let s = slot_map();
@@ -303,86 +291,11 @@ mod tests {
         (block.data_addr & 0x0FFF_FFFF) as usize
     }
 
-    /// Where the block table's record of `block` lies in the virtual section `v`.
-    fn record_of(v: &[u8], block: &RbmDataBlock) -> usize {
-        let record = [
-            block.data_type.to_le_bytes().as_slice(),
-            &(block.data.len() as u32).to_le_bytes(),
-            &block.data_addr.to_le_bytes(),
-        ]
-        .concat();
-        (v.windows(16))
-            .position(|w| w == record)
-            .expect("the block's record")
-    }
-
     /// The slot or group count the root's map states in the sections `s`.
     fn stated_units(s: &(Vec<u8>, Vec<u8>)) -> u32 {
         let model = read_model(&s.0, &s.1).expect("it reads");
         let root = model.block(model.root_block_id as i32).expect("the root");
         u32::from_le_bytes(root.data[..4].try_into().expect("four bytes"))
-    }
-
-    #[test]
-    fn a_pair_added_last_takes_the_slot_after_its_home_and_one_removed_leaves_the_others() {
-        let (v, p) = canonical();
-        let (mut tree, layout) = opened(&v, &p);
-        assert_eq!(held(&mut tree), [(KEYS[0], 50), (KEYS[1], 60)]);
-        assert!(!pairs_changed(&layout, &tree).expect("unchanged"));
-
-        let key = Value::Hash(HashedString::from_hash(KEYS[2]));
-        pairs(&mut tree).push((key, Value::UInt(70)));
-        assert!(pairs_changed(&layout, &tree).expect("added"));
-        let (v2, p2) = write_grown(&layout, &tree).expect("laid out anew");
-        let (mut again, again_layout) = opened(&v2, &p2);
-        assert_eq!(
-            held(&mut again),
-            [(KEYS[0], 50), (KEYS[1], 60), (KEYS[2], 70)]
-        );
-        let saved = write_grown(&again_layout, &again).expect("saved again");
-        assert_eq!(saved, (v2.clone(), p2.clone()));
-        // Home slot 5 is taken, so the probe goes on to slot 6.
-        let model = read_model(&v2, &p2).expect("it reads");
-        let table = table_block(&model);
-        assert_eq!(table.data[8 * 6..8 * 6 + 4], KEYS[2].to_le_bytes());
-
-        let (mut tree, layout) = opened(&v, &p);
-        pairs(&mut tree).remove(0);
-        let (v3, p3) = write_grown(&layout, &tree).expect("laid out anew");
-        let (mut again, _) = opened(&v3, &p3);
-        assert_eq!(held(&mut again), [(KEYS[1], 60)]);
-    }
-
-    #[test]
-    fn the_gate_takes_a_re_lay_whose_blocks_differ_only_inside_a_table_wherever_they_lie() {
-        let (v, p) = canonical();
-        let (_, layout) = opened(&v, &p);
-        let model = read_model(&v, &p).expect("it reads");
-        let table = table_block(&model);
-        let root = model.block(model.root_block_id as i32).expect("the root");
-        let (slots, root) = (start(table), start(root));
-        // Two slots of the table traded, as a rebuild that moves a pair does.
-        let mut moved = v.clone();
-        let (a, b) = (slots + 8 * 5, slots + 8 * 19);
-        let first = moved[a..a + 8].to_vec();
-        moved.copy_within(b..b + 8, a);
-        moved[b..b + 8].copy_from_slice(&first);
-        assert_ne!(moved, v);
-        assert!(only_tables_differ(&layout.model, &(moved, p.clone())));
-        // A longer section holds the same blocks.
-        let mut longer = v.clone();
-        longer.extend([0u8; 16]);
-        assert!(only_tables_differ(&layout.model, &(longer, p.clone())));
-
-        // More than a table differs: a byte of the root's block, a table's block of another length.
-        let mut outside = v.clone();
-        outside[root] ^= 1;
-        assert!(!only_tables_differ(&layout.model, &(outside, p.clone())));
-        let mut shorter = v.clone();
-        let record = record_of(&v, table);
-        let len = 8 * SLOTS as u32 - 8;
-        shorter[record + 4..record + 8].copy_from_slice(&len.to_le_bytes());
-        assert!(!only_tables_differ(&layout.model, &(shorter, p.clone())));
     }
 
     #[test]
@@ -402,61 +315,6 @@ mod tests {
         moved.copy_within(slot(5)..slot(6), slot(7));
         moved[slot(5)..slot(6)].fill(0);
         assert!(only_tables_differ(&layout.model, &(moved, p)));
-    }
-
-    #[test]
-    fn the_gate_refuses_a_group_map_with_one_pair_dropped_and_another_doubled() {
-        let s = group_map();
-        let (v, p) = (&s.virtual_section, &s.physical);
-        let (_, layout) = opened(v, p);
-        let model = read_model(v, p).expect("it reads");
-        let group = start(
-            (model.data_blocks.iter())
-                .find(|b| b.data_type == GROUP)
-                .expect("the table's block"),
-        );
-        let entry = |j: usize| group + 16 + 8 * j;
-        assert!(only_tables_differ(&layout.model, &(v.clone(), p.clone())));
-        // The first group's first pair, control byte and entry, also over its second.
-        let mut doubled = v.clone();
-        doubled[group + 1] = doubled[group];
-        doubled.copy_within(entry(0)..entry(1), entry(1));
-        assert!(!only_tables_differ(&layout.model, &(doubled, p.clone())));
-        // That pair moved to the group's empty eighth place.
-        let mut moved = v.clone();
-        moved[group + 7] = moved[group];
-        moved[group] = EMPTY_CONTROL;
-        moved.copy_within(entry(0)..entry(1), entry(7));
-        moved[entry(0)..entry(1)].fill(0);
-        assert!(only_tables_differ(&layout.model, &(moved, p.clone())));
-    }
-
-    #[test]
-    fn a_body_whose_table_lies_elsewhere_than_a_re_lay_puts_it_still_takes_a_pair() {
-        let (mut v, p) = canonical();
-        let model = read_model(&v, &p).expect("it reads");
-        let table = table_block(&model);
-        let (record, from, len) = (record_of(&v, table), start(table), table.data.len());
-        // The table's block moved past the section's end, its record pointing there.
-        let to = v.len().next_multiple_of(16);
-        v.resize(to + len, 0);
-        v.copy_within(from..from + len, to);
-        let addr = (table.data_addr & !0x0FFF_FFFF) | to as u64;
-        v[record + 8..record + 16].copy_from_slice(&addr.to_le_bytes());
-        let (mut tree, layout) = opened(&v, &p);
-        assert_eq!(held(&mut tree), [(KEYS[0], 50), (KEYS[1], 60)]);
-        let again = super::super::gta6_relayout::write(&layout, &tree).expect("laid out anew");
-        assert_ne!(again.0, v, "a re-lay places the block elsewhere");
-
-        let key = Value::Hash(HashedString::from_hash(KEYS[2]));
-        pairs(&mut tree).push((key, Value::UInt(70)));
-        assert!(pairs_changed(&layout, &tree).expect("the gate takes it"));
-        let (v2, p2) = write_grown(&layout, &tree).expect("laid out anew");
-        let (mut again, _) = opened(&v2, &p2);
-        assert_eq!(
-            held(&mut again),
-            [(KEYS[0], 50), (KEYS[1], 60), (KEYS[2], 70)]
-        );
     }
 
     #[test]

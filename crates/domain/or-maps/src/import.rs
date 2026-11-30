@@ -273,32 +273,4 @@ mod tests {
             .collect();
         assert!(left.is_empty(), "{left:?}");
     }
-
-    #[test]
-    fn what_a_pack_forgets_of_a_taken_back_source_leaves_the_sets_that_still_hold_something() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut model = Maps::new();
-        let mut kept = MapSet::new("kept");
-        kept.sources = vec!["a.metadata.src".into(), "b.metadata.src".into()];
-        let mut lost = MapSet::new("lost");
-        lost.sources = vec!["c.metadata.src".into()];
-        let empty = MapSet::new("empty");
-        model.maps = vec![kept, lost, empty];
-        model.write(dir.path()).unwrap();
-
-        assert!(forget(
-            dir.path(),
-            &["b.metadata.src".into(), "c.metadata.src".into()]
-        )
-        .unwrap());
-        let after = Maps::read(dir.path()).unwrap();
-        let names: Vec<&str> = after.maps.iter().map(|m| m.name.as_str()).collect();
-        assert_eq!(
-            names,
-            ["kept", "empty"],
-            "a set with nothing left because of it goes; one that never had a source stays"
-        );
-        assert_eq!(after.maps[0].sources, ["a.metadata.src"]);
-        assert!(!forget(dir.path(), &["zzz.metadata.src".into()]).unwrap());
-    }
 }

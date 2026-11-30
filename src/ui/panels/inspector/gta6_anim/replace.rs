@@ -93,10 +93,7 @@ pub(super) fn draw_replace(
                 tr!("Add the tracks the animation lacks"),
             );
             if ui.button(tr!("Replace from a file…")).clicked() {
-                let picked = crate::platform::file_dialogs::ask(
-                    "Replace Animation from File",
-                    rfd::FileDialog::pick_file,
-                );
+                let picked = crate::platform::file_dialogs::pick_file("Replace Animation from File");
                 if let Some(from) = picked {
                     let how = or_cli::Gta6AnimReplace {
                         frames: pick.frames,

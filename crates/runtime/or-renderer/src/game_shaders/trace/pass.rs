@@ -1838,11 +1838,3 @@ fn tiles_of(rays: u64, lanes: u32) -> Vec<Tile> {
         })
         .collect()
 }
-
-#[cfg(test)]
-pub(super) fn tiles_for_test(rays: u64, lanes: u32) -> Vec<(u32, u32)> {
-    tiles_of(rays, lanes)
-        .iter()
-        .map(|tile| (tile.count, tile.padded))
-        .collect()
-}

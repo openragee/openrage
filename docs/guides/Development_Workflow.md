@@ -524,7 +524,7 @@ so that what reads that clock draws the same frames in two runs.
 | `world settle [SECONDS]` | draws frames until the viewer holds an index, waits for no map, model or texture, the exposure has arrived, and nothing streamed in has changed for two frames in a row; after `SECONDS`, 180 with no number, the run fails and says what was still arriving |
 | `world converge [SECONDS]` | over a settled world, twice in a row with nothing arriving, has the exposure taken whole from the camera's place and waits for it to arrive, then forgets the temporal history and draws 64 frames from the first camera offset with the game time started at nought, so that a `shot` after it is the same frame in any run; after `SECONDS`, 120 with no number, the run fails |
 | `world dump FILE` | writes, as JSON in the output folder, what the World screen's viewer wants and draws at its camera: the names of the maps wanted and loaded, the nodes of the loaded maps and those that draw by kind and level, the instances its lists draw, its far cards, the hour and the groups on, and each node that draws with how opaque, and under `frame` what the last frame drew and whether the game's passes lit it; `FILE` is a name, not a path |
-| `world shift DX DY DZ`, `world delete` | on a GTA V World screen with a project opened by `project FILE`: moves what a `click` selected by that many metres, or deletes it with the far models that stood for it alone, as the Selection section's fields and button do; both fail where nothing is selected, and the GTA VI world refuses them |
+| `world shift DX DY DZ`, `world delete` | moves what a `click` selected by that many metres, or takes it out, as the Selection section's fields and button do: on a GTA V World screen in the project opened by `project FILE`, with the far models that stood for it alone; on a GTA VI World screen in the document of its map, a removal as a job the frames after it end. Both fail where nothing is selected |
 | `world modes MODE…` | streams the game modes named, each `base`, `story` or `minigames`, in place of those on; the groups on follow them |
 | `world fly VX VY VZ SECONDS` | draws frames for `SECONDS`, moving the World screen's camera by the velocity given in metres a second as each frame is drawn, so that a `world dump` after it sees the world as a moving camera does |
 | `world glide VX VY VZ SECONDS` | `world fly` by the shots run's frame clock, a sixtieth of a second a frame, in place of the wall's: two runs stop at the same places, however long each frame takes |
@@ -738,8 +738,19 @@ link, which neither option touches.
   46 s before and 37 to 51 s after. Worth it where the target directory is
   kept, as on the runner, and not for a fresh lane, whose gate runs no corpus
   suite. `opt-level` 2 or 3 on one of them does not link (`undefined symbol:
-  __declspec(dllimport) generic_array::hex::LOWER_CHARS`), and `egui` with its
-  font crates on LLVM ends the app's tests in an access violation.
+  __declspec(dllimport) generic_array::hex::LOWER_CHARS`), and `egui` on LLVM
+  ends the app in an access violation.
+- `just dev` builds the `dev-ui` profile: every dependency on LLVM at
+  `opt-level = 3` but `egui`, every workspace crate on Cranelift as in `dev`.
+  `egui` alone is the crate that cannot cross the backends: compiled by LLVM
+  and called from Cranelift code it ends the app in `0xC0000005` on its first
+  texture dictionary (3 runs of 3), and bisecting the interface's crates found
+  no other (`epaint`, `emath`, `ecolor`, the other egui crates and the font
+  crates run on LLVM). Measured 2026-11-30 over a scripted sweep of eight files
+  and six workspaces: the sum of the median frames 392 ms on `dev`, 138 ms on
+  `dev-ui`; an edit of the app rebuilds in 14.0 s and 13.7 s; the cold build of
+  `dev-ui` is 2 min 28 s, once, into its own folder of the target directory. Every app test
+  passes on it but the one that fails on `dev` too.
 - Cranelift aborts the process on an x86 SIMD intrinsic it does not implement.
   The config keeps the crates that use or call one on LLVM; a new dependency
   with its own SIMD can add to that list, and the symptom is `is not yet

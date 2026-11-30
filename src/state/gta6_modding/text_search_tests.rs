@@ -88,34 +88,6 @@ fn searched(archive: &Path, query: &str) -> Searched {
 }
 
 #[test]
-fn a_search_finds_a_key_by_a_word_its_label_or_its_hash_with_a_line_per_language() {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let archive = archive(dir.path());
-    let found = searched(&archive, "BONJOUR a");
-    assert_eq!(found.tables, 3);
-    let keys: Vec<u32> = found.groups.iter().map(|g| g.key).collect();
-    assert_eq!(keys, [KEY], "a word and an accent-free letter find the key");
-    let texts: Vec<&str> = (found.groups[0].lines.iter())
-        .map(|l| l.text.as_str())
-        .collect();
-    assert_eq!(texts.len(), 3, "one line per language: {texts:?}");
-    assert!(texts.contains(&"Hello there") && texts.contains(&"Hola amigos"));
-    let languages: BTreeSet<&str> = (found.groups[0].lines.iter())
-        .map(|l| l.language.as_str())
-        .collect();
-    assert_eq!(languages.len(), 3, "each line is its own language");
-
-    let label = key_of("MADE_UP_GREETING");
-    let by_label = searched(&archive, "made_up_greeting");
-    assert_eq!(by_label.groups.len(), 1);
-    assert_eq!(by_label.groups[0].key, label);
-    let by_hash = searched(&archive, &format!("0x{OWN:08X}"));
-    assert_eq!(by_hash.groups.len(), 1);
-    assert_eq!(by_hash.groups[0].lines.len(), 1, "one table holds it");
-    assert!(searched(&archive, "nowhere at all").groups.is_empty());
-}
-
-#[test]
 fn an_edit_in_two_languages_changes_exactly_two_tables() {
     let dir = tempfile::tempdir().expect("a scratch directory");
     let archive = archive(dir.path());

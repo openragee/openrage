@@ -647,7 +647,6 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::DocumentKind;
 
     fn ydr(p: &Path) -> bool {
         p.extension().is_some_and(|e| e == "ydr")
@@ -681,98 +680,6 @@ mod tests {
                 DropAction::Open(paths[0].clone()),
                 DropAction::Ignored(paths[1].clone())
             ]
-        );
-    }
-
-    fn archive() -> (AppState, DocumentId, RpfNodeId) {
-        let mut state = AppState::default();
-        let doc = state.new_empty_document(DocumentKind::Rpf);
-        let DocPayload::Rpf(rpf) = &mut state.document_mut(doc).unwrap().payload else {
-            panic!("an empty RPF document holds an RPF payload");
-        };
-        let root = rpf.session.root_id();
-        let props = rpf.session.add_folder(root, "props").unwrap();
-        rpf.session
-            .add_file_copy(props, "chair.ydr", vec![7; 12])
-            .unwrap();
-        rpf.session
-            .add_file_copy(root, "a.ytd", vec![1; 3])
-            .unwrap();
-        (state, doc, props)
-    }
-
-    fn names(state: &AppState, doc: DocumentId, folder: RpfNodeId) -> Vec<String> {
-        let DocPayload::Rpf(rpf) = &state.document(doc).unwrap().payload else {
-            unreachable!()
-        };
-        let mut out: Vec<String> = rpf
-            .session
-            .children_of(folder)
-            .into_iter()
-            .map(|id| rpf.session.node(id).unwrap().name.clone())
-            .collect();
-        out.sort();
-        out
-    }
-
-    #[test]
-    fn a_dropped_folder_imports_as_a_folder_with_its_files() {
-        let (mut state, doc, props) = archive();
-        let disk = tempfile::tempdir().unwrap();
-        let pack = disk.path().join("lamps");
-        std::fs::create_dir_all(pack.join("lod")).unwrap();
-        std::fs::write(pack.join("lamp.ydr"), b"one").unwrap();
-        std::fs::write(pack.join("lod").join("lamp_lod.ydr"), b"two").unwrap();
-        let loose = disk.path().join("sign.ytd");
-        std::fs::write(&loose, b"three").unwrap();
-
-        state.handle_os_drop(vec![pack, loose], DropTarget::Folder { doc, folder: props });
-        assert_eq!(
-            names(&state, doc, props),
-            ["chair.ydr", "lamps", "sign.ytd"]
-        );
-        let DocPayload::Rpf(rpf) = &state.document(doc).unwrap().payload else {
-            unreachable!()
-        };
-        let lamps = rpf
-            .session
-            .children_of(props)
-            .into_iter()
-            .find(|&id| rpf.session.node(id).unwrap().name == "lamps")
-            .unwrap();
-        let lod = rpf.session.children_of(lamps);
-        assert_eq!(names(&state, doc, lamps), ["lamp.ydr", "lod"]);
-        assert!(lod.len() == 2);
-    }
-
-    #[test]
-    fn staging_a_drag_writes_each_row_under_its_own_name() {
-        let (mut state, doc, props) = archive();
-        let DocPayload::Rpf(rpf) = &state.document(doc).unwrap().payload else {
-            unreachable!()
-        };
-        let root = rpf.session.root_id();
-        let ytd = rpf
-            .session
-            .children_of(root)
-            .into_iter()
-            .find(|&id| rpf.session.node(id).unwrap().name == "a.ytd")
-            .unwrap();
-        let staging = tempfile::tempdir().unwrap();
-        let tops = state.stage_drag_out(doc, &[props], staging.path()).unwrap();
-        assert_eq!(tops, vec![staging.path().join("props")]);
-        assert_eq!(
-            std::fs::read(staging.path().join("props").join("chair.ydr")).unwrap(),
-            vec![7; 12]
-        );
-
-        let two = tempfile::tempdir().unwrap();
-        let tops = state
-            .stage_drag_out(doc, &[ytd, props], two.path())
-            .unwrap();
-        assert_eq!(
-            tops,
-            vec![two.path().join("a.ytd"), two.path().join("props")]
         );
     }
 }

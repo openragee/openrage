@@ -342,12 +342,6 @@ impl MeshScene {
         &self.skipped
     }
 
-    /// How many constant buffers the surfaces share out between them.
-    #[cfg(test)]
-    pub(super) fn buffers(&self) -> usize {
-        self.uniforms.len()
-    }
-
     /// Write the constants of this frame: what each effect declares, each material's over it, then the scene's over those.
     pub fn update(&self, queue: &wgpu::Queue, scene: &EngineConstants) {
         self.update_with(queue, &scene.values());

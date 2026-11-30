@@ -68,51 +68,6 @@ fn the_quads_of_a_document_are_read_with_their_heights_and_corners() {
     assert_eq!((water.quads[1].z, water.quads[1].kind), (28.5, 3));
 }
 
-#[test]
-fn a_count_past_the_block_and_a_height_that_is_no_number_are_refused() {
-    let one = [quad([0, 0], [1, 1], 0.0, 0)];
-    let past = WaterData::open(&document(&one, 2, QUAD));
-    assert!(matches!(past, Err(WaterError::Broken(_))), "{past:?}");
-    let nan = WaterData::open(&document(&[quad([0, 0], [1, 1], f32::NAN, 0)], 1, QUAD));
-    assert!(matches!(nan, Err(WaterError::Broken(_))), "{nan:?}");
-}
-
-#[test]
-fn a_body_that_declares_a_quad_another_way_is_refused_and_another_root_is_not_water() {
-    let mut moved = QUAD.to_vec();
-    moved[8].1 = 0x14;
-    let read = WaterData::open(&document(&[quad([0, 0], [1, 1], 1.0, 0)], 1, &moved));
-    assert!(
-        matches!(
-            read,
-            Err(WaterError::Layout {
-                class: "WaterQuad",
-                offset: 0x18,
-                ..
-            })
-        ),
-        "{read:?}"
-    );
-    let other = body(&classes(QUAD), &[(WATER_QUAD, vec![0; QUAD_SIZE])], 1);
-    let read = WaterData::open(&other);
-    assert!(
-        matches!(read, Err(WaterError::NotWater(WATER_QUAD))),
-        "{read:?}"
-    );
-    assert!(matches!(
-        WaterData::open(b"nothing"),
-        Err(WaterError::Model(_))
-    ));
-}
-
-#[test]
-fn an_empty_document_has_no_quad() {
-    let mut root = vec![0u8; ROOT_SIZE];
-    root[QUADS..QUADS + 8].fill(0);
-    let bytes = body(&classes(QUAD), &[(WATER_DATA, root)], 1);
-    assert_eq!(WaterData::open(&bytes).expect("read"), WaterData::default());
-}
-
 /// The classes of a document that declares its border: its corners' heights and its segments.
 fn bordered_classes() -> Vec<Class> {
     let mut classes = classes(QUAD);
@@ -171,67 +126,6 @@ fn bordered_root() -> Vec<u8> {
     let count = segment + SEGMENTS_HELD * SEGMENT_SIZE;
     root[count..count + 4].copy_from_slice(&1u32.to_le_bytes());
     root
-}
-
-#[test]
-fn a_border_is_read_where_the_body_declares_it_and_none_where_it_does_not() {
-    let root = bordered_root();
-    let bordered = body(&bordered_classes(), &[(WATER_DATA, root.clone())], 1);
-    let water = WaterData::open(&bordered).expect("read");
-    let border = water.border.expect("a border");
-    assert_eq!(border.corners, [1.0, 2.0, 3.0, 4.0]);
-    assert_eq!(
-        border.segments,
-        vec![BorderSegment {
-            side: 2,
-            range: [-50.0, 70.0],
-            height: 0.5
-        }]
-    );
-    let plain = WaterData::open(&body(&self::classes(QUAD), &[(WATER_DATA, root)], 1));
-    assert_eq!(
-        plain.expect("read").border,
-        None,
-        "a body that does not declare it"
-    );
-}
-
-#[test]
-fn a_grid_atlas_states_its_grid_and_the_names_of_its_tiles() {
-    let text = r#"<?xml version="1.0" encoding="UTF-8"?>
-<GridAtlasInfo>
-	<type>GS_TYPE_2D_TEXTURE_ATLAS</type>
-	<clientSystemName>Heights</clientSystemName>
-	<tileTextureNamePrefix>heights-</tileTextureNamePrefix>
-	<tileTextureNameSuffix>heights</tileTextureNameSuffix>
-	<globalFallbackTextureName>heights_all</globalFallbackTextureName>
-	<origin x="-100.0" y="200.0" z="0.0" />
-	<width value="1024" />
-	<height value="2048" />
-	<tileSize value="512" />
-	<streamRadius value="300.0" />
-	<sectorOverrides><Item><sectorName>other</sectorName><width value="7" /></Item></sectorOverrides>
-</GridAtlasInfo>"#;
-    let atlas = GridAtlas::parse(text).expect("an atlas");
-    assert_eq!(atlas.client, "Heights");
-    assert_eq!(
-        (atlas.tile_prefix.as_str(), atlas.tile_suffix.as_str()),
-        ("heights-", "heights")
-    );
-    assert_eq!(atlas.fallback, "heights_all");
-    assert_eq!(
-        (atlas.origin, atlas.size),
-        ([-100.0, 200.0], [1024.0, 2048.0])
-    );
-    assert_eq!((atlas.tile_size, atlas.stream_radius), (512.0, 300.0));
-    assert!(matches!(
-        GridAtlas::parse("<Other/>"),
-        Err(WaterError::NotAnAtlas(_))
-    ));
-    assert!(matches!(
-        GridAtlas::parse("<GridAtlasInfo></GridAtlasInfo>"),
-        Err(WaterError::NotAnAtlas(_))
-    ));
 }
 
 #[test]

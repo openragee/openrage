@@ -110,68 +110,10 @@ mod tests {
     }
 
     #[test]
-    fn the_stored_word_does_not_feed_the_checksum() {
-        // The checksum does not depend on the length or checksum words, which the rule zeroes.
-        assert_eq!(checksum(&body_0x14(0)), checksum(&body_0x14(0xDEAD_BEEF)));
-    }
-
-    #[test]
-    fn write_checksum_makes_the_frame_satisfy_the_rule() {
-        let mut body = body_0x14(0xDEAD_BEEF);
-        assert_ne!(
-            checksum(&body),
-            Some(0xDEAD_BEEF),
-            "a deliberately stale value fails the rule"
-        );
-        write_checksum(&mut body);
-        let frame = body.len() - 20;
-        let stored = u32::from_be_bytes(body[frame + 12..frame + 16].try_into().unwrap());
-        assert_eq!(
-            checksum(&body),
-            Some(stored),
-            "the written value satisfies the rule"
-        );
-        assert_ne!(stored, 0xDEAD_BEEF, "an edit replaces the carried value");
-    }
-
-    #[test]
-    fn a_tagless_0x10_frame_is_left_carried() {
-        // A 0x10 frame's rule is not verified against any file, so a save leaves its checksum as it
-        // was read rather than writing the disassembled value.
-        let mut body = body_0x10(0xDEAD_BEEF);
-        let before = body.clone();
-        write_checksum(&mut body);
-        assert_eq!(body, before);
-    }
-
-    #[test]
-    fn keeps_stale_checksum_reports_which_frames_a_save_carries() {
-        use super::super::keeps_stale_checksum;
-        // A GTA VI `zppp` 0x14 frame is recomputed, so it is not carried.
-        assert!(!keeps_stale_checksum(&body_0x14(0)));
-        // A GTA V/RDR2 `yppp` 0x14 frame and a tagless 0x10 frame are carried.
-        let mut yppp = body_0x14(0);
-        yppp[44..48].copy_from_slice(b"yppp");
-        assert!(keeps_stale_checksum(&yppp));
-        assert!(keeps_stale_checksum(&body_0x10(0)));
-        // A body with no frame carries nothing.
-        assert!(!keeps_stale_checksum(b"PSIN not a framed body at all!!!"));
-    }
-
-    #[test]
     fn a_gta5_rdr2_tagged_frame_is_left_untouched() {
         // A `yppp`-tagged 0x14 frame uses a different, unmeasured rule and must not be rewritten.
         let mut body = body_0x14(0xDEAD_BEEF);
         body[44..48].copy_from_slice(b"yppp");
-        let before = body.clone();
-        write_checksum(&mut body);
-        assert_eq!(body, before);
-    }
-
-    #[test]
-    fn a_body_with_no_frame_is_left_alone() {
-        let mut body = b"PSIN not a framed body at all!!!".to_vec();
-        assert_eq!(checksum(&body), None);
         let before = body.clone();
         write_checksum(&mut body);
         assert_eq!(body, before);

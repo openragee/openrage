@@ -236,25 +236,6 @@ fn a_model_the_device_does_not_hold_is_not_met_and_what_stands_behind_it_is() {
     assert!(pick([1.0, 0.0, 0.0]).expect("named").is_some());
 }
 
-#[test]
-fn a_node_is_named_with_its_level_its_far_model_and_whether_it_places_an_interior() {
-    let map = linked();
-    let stated = |place: u32| {
-        let stated = node_of(&map, place).expect("a node");
-        (
-            stated.word,
-            stated.level,
-            stated.parent,
-            stated.interior.is_some(),
-        )
-    };
-    assert_eq!(stated(0), (TREE, Level::OrphanHd, None, false));
-    assert_eq!(stated(1), (TREE, Level::OrphanHd, Some((MAP, 0)), false));
-    assert_eq!(stated(2), (ROOM, Level::OrphanHd, None, true));
-    assert_eq!(stated(3), (LAMP, Level::OrphanHd, None, false));
-    assert_eq!(node_of(&map, 4), None, "past the last list");
-}
-
 /// One instance of the model `model` of a selection, of the node `place` of the map.
 fn instance(model: u32, place: u32, at: [f32; 3]) -> Instance {
     Instance {

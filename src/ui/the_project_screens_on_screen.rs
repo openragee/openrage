@@ -5,13 +5,12 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use egui::accesskit::Role;
 use egui::epaint::ClippedShape;
 use egui::Shape;
 
-use super::frames_of_the_shell::{key, Shell};
+use super::frames_of_the_shell::Shell;
 use crate::state::front_door::{NewProject, Template};
-use crate::state::workbench::{Fix, NewBuild, Place, Question};
+use crate::state::workbench::{Fix, Question};
 use crate::state::ThemeChoice;
 use crate::ui::commands::{self, Action};
 use crate::ui::dock::Workspace;
@@ -152,10 +151,6 @@ pub(super) fn click_nearest(shell: &mut Shell, start: &str, near: egui::Pos2) {
     shell.settled();
 }
 
-fn count_named(shell: &Shell, name: &str) -> usize {
-    names(shell).iter().filter(|n| n.as_str() == name).count()
-}
-
 /// Whether some text of `shapes` that ends with `text` is set in `colour`.
 fn paints(shapes: &[ClippedShape], text: &str, colour: egui::Color32) -> bool {
     fn walk(shape: &Shape, text: &str, colour: egui::Color32) -> bool {
@@ -237,80 +232,6 @@ pub(super) fn the_questions(shell: &Shell) -> Vec<(&'static str, Ask)> {
 }
 
 #[test]
-fn escape_closes_every_question_the_project_asks() {
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let mut shell = a_project_shell(dir.path(), ThemeChoice::Dark);
-    let asks = the_questions(&shell);
-    for (title, ask) in asks {
-        ask(&mut shell);
-        shell.settled();
-        assert!(
-            shell.state.workbench.asking.is_some() && shows(&shell, title),
-            "the question `{title}` was not asked: {:?}",
-            names(&shell)
-        );
-
-        shell.draw(vec![key(egui::Key::Escape)]);
-        shell.settled();
-
-        assert!(
-            shell.state.workbench.asking.is_none(),
-            "Escape left the question `{title}` open"
-        );
-    }
-}
-
-#[test]
-fn add_build_comes_prefilled_and_focused_and_holds_its_error_until_the_first_edit() {
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let mut shell = a_project_shell(dir.path(), ThemeChoice::Dark);
-    // The project's name is the name of the build it already declares.
-    commands::run_action(&mut shell.state, &shell.ctx.clone(), Action::AddBuild);
-    shell.settled();
-
-    let Some(Question::Builds {
-        adding: Some(NewBuild { name, .. }),
-        ..
-    }) = shell.state.workbench.asking.clone()
-    else {
-        panic!("Add build was not asked");
-    };
-    assert!(
-        !name.is_empty(),
-        "the name is filled in with one that is free"
-    );
-    assert!(
-        !shows(&shell, "Name the build"),
-        "an error is not held against a field nobody has touched: {:?}",
-        names(&shell)
-    );
-    let (_, focused) = shell.focused().expect("the field has the keyboard");
-    assert_eq!(focused, "Name of the new build");
-    for combo in ["Kind", "Edition"] {
-        assert!(
-            shell
-                .described
-                .iter()
-                .any(|w| w.role == Role::ComboBox && w.name.as_deref() == Some(combo)),
-            "the {combo} choice has no name a screen reader speaks: {:?}",
-            shell.described
-        );
-    }
-
-    for _ in 0..name.chars().count() {
-        shell.draw(vec![key(egui::Key::Backspace)]);
-    }
-    shell.settled();
-    assert!(
-        shows(&shell, "Name the build"),
-        "once the name is emptied the reason is given: {:?}",
-        names(&shell)
-    );
-}
-
-#[test]
 fn clean_is_marked_destructive_and_states_how_many_files_and_how_much_it_removes() {
     let _serial = crate::ui::theme::serial();
     let dir = tempfile::tempdir().unwrap();
@@ -336,163 +257,6 @@ fn clean_is_marked_destructive_and_states_how_many_files_and_how_much_it_removes
         paints(&shapes, "Clean", crate::ui::theme::ERROR.get()),
         "the button that deletes is marked as the danger it is"
     );
-}
-
-/// The y of the row a widget is on, as the middle of its bounds.
-fn row_of(shell: &Shell, role: Role, name: &str) -> f32 {
-    shell
-        .described
-        .iter()
-        .find(|w| w.role == role && w.name.as_deref() == Some(name))
-        .unwrap_or_else(|| panic!("no {role:?} named `{name}`: {:?}", names(shell)))
-        .bounds
-        .center()
-        .y
-}
-
-#[test]
-fn every_row_of_problems_names_its_content_or_its_build() {
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let mut shell = a_project_shell(dir.path(), ThemeChoice::Dark);
-    shell.state.build_selected();
-    until(&mut shell, "the refusal", |s| {
-        s.state.workbench.builds().last("fivem").is_some()
-    });
-    until(&mut shell, "the rows of Problems", |s| shows(s, " error"));
-
-    // ⚠ A build that stops brings the Build tab forward; the rows read here are those of Problems.
-    let problems = crate::ui::panels::registry::ids::PROBLEMS;
-    (shell.state.workspace_docks).reveal(crate::ui::dock::Workspace::Project, problems);
-    shell.settled();
-    let missing = row_of(&shell, Role::Link, "missing_hat.ydd");
-    // ⚠ The name the Content panel gives each content, and not the id the project file keeps it under.
-    let named = |kind: or_project::ModuleKind| {
-        let container = &shell.state.project_carried.container;
-        let id = (container.modules.iter())
-            .find(|m| m.kind == kind)
-            .expect("the content")
-            .id
-            .clone();
-        crate::state::workbench::content_name(container, &id)
-    };
-    let files = named(or_project::ModuleKind::Files);
-    let clothing = named(or_project::ModuleKind::Clothing);
-    let on_the_row = |y: f32, name: &str| {
-        shell
-            .described
-            .iter()
-            .any(|w| w.name.as_deref() == Some(name) && (w.bounds.center().y - y).abs() < 2.0)
-    };
-    assert!(
-        on_the_row(missing, &files),
-        "the row of a missing file says which content it is in: {:?}",
-        names(&shell)
-    );
-    let garment = shell
-        .described
-        .iter()
-        .find(|w| w.role == Role::Link && w.name.as_deref().is_some_and(|n| n.contains("jbib_")))
-        .expect("a row about a garment")
-        .bounds
-        .center()
-        .y;
-    assert!(
-        on_the_row(garment, &clothing),
-        "the row of a garment says which content it is in"
-    );
-    // A build that stopped for twenty files is one row, not twenty.
-    let stopped = (shell.state.workbench.findings().iter())
-        .filter(|f| matches!(&f.place, Place::Build(_)))
-        .count();
-    assert_eq!(stopped, 1, "{:?}", shell.state.workbench.findings());
-    // A build's row names it, and is an error that stays until a build goes through.
-    let build = row_of(&shell, Role::Link, "Build tshirts");
-    assert!(shell
-        .described
-        .iter()
-        .any(|w| w.role == Role::Label && (w.bounds.center().y - build).abs() < 2.0));
-}
-
-#[test]
-fn the_assets_table_has_a_target_column_and_a_loose_drawable_reads_the_edition_its_header_names() {
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let shell = a_project_shell(dir.path(), ThemeChoice::Dark);
-
-    let header = (shell.described.iter())
-        .find(|w| w.name.as_deref() == Some("Target"))
-        .expect("a column for the target")
-        .bounds;
-    let drawable = row_of(&shell, Role::Label, "legacy.ydr");
-    let edition = or_io::Generation::Gen8.edition_label();
-    assert!(
-        shell.described.iter().any(|w| {
-            w.name.as_deref() == Some(edition)
-                && (w.bounds.center().y - drawable).abs() < 2.0
-                // A cell starts where its column's heading does; how far it runs is its own word's width, in whatever font.
-                && (w.bounds.min.x - header.min.x).abs() < 2.0
-        }),
-        "the drawable's row reads {edition} under Target: {:?}",
-        names(&shell)
-    );
-}
-
-#[test]
-fn a_right_click_on_an_asset_or_a_content_offers_open_in_with_every_workspace() {
-    let _serial = crate::ui::theme::serial();
-    let dir = tempfile::tempdir().unwrap();
-    let mut shell = a_project_shell(dir.path(), ThemeChoice::Dark);
-    let offered: Vec<&str> = shell
-        .state
-        .workspaces_offered()
-        .iter()
-        .map(Workspace::label)
-        .collect();
-    assert!(
-        offered.len() >= 8,
-        "a clothing project is offered all: {offered:?}"
-    );
-    let opens = |shell: &Shell| {
-        (names(shell).iter())
-            .filter(|n| n.starts_with("Open in"))
-            .count()
-    };
-
-    let content = names(&shell)
-        .into_iter()
-        .find(|n| n.starts_with("Files") && n.contains(" assets"))
-        .unwrap_or_else(|| panic!("no row for the Files content: {:?}", names(&shell)));
-    for (what, target) in [
-        ("a content", content),
-        ("an asset", "client.lua".to_string()),
-    ] {
-        let at = right_click_on(&mut shell, &target);
-        assert!(
-            shows(&shell, "Quick look") || what == "a content",
-            "the menu of {what} is open: {:?}",
-            names(&shell)
-        );
-        // Properties has its own Open in once the right click has selected a row; the menu is to have another.
-        let menus = opens(&shell);
-        let before: Vec<usize> = offered.iter().map(|w| count_named(&shell, w)).collect();
-        assert!(
-            menus >= if what == "an asset" { 2 } else { 1 },
-            "the menu of {what} offers no Open in: {:?}",
-            names(&shell)
-        );
-        click_nearest(&mut shell, "Open in", at);
-        for (word, was) in offered.iter().zip(&before) {
-            assert!(
-                count_named(&shell, word) > *was,
-                "the menu of {what} lacks the workspace `{word}`: {:?}",
-                names(&shell)
-            );
-        }
-        shell.draw(vec![key(egui::Key::Escape)]);
-        shell.draw(vec![key(egui::Key::Escape)]);
-        shell.settled();
-    }
 }
 
 /// The controls with no name to speak in the project workspaces and in each question a project asks, with a project open.

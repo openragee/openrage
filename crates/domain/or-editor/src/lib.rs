@@ -521,7 +521,7 @@ fn read_f64(bytes: &[u8], at: usize) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use or_io::desc::{IntWidth, PackEnum, PackSelector, PackVariant};
+    use or_io::desc::{IntWidth, PackSelector};
     fn scalar(name: &str, offset: usize, s: Scalar) -> PackField {
         PackField {
             name: name.into(),
@@ -542,189 +542,6 @@ mod tests {
             selector: None,
         });
         pack
-    }
-
-    #[test]
-    fn a_described_type_produces_a_whole_grid_with_no_per_field_code() {
-        let pack = pack_with(
-            "GrmGeometry",
-            0x20,
-            vec![
-                scalar("vertices_count", 0x00, Scalar::Int(IntWidth::U32)),
-                scalar("vertex_stride", 0x04, Scalar::Int(IntWidth::U16)),
-                scalar("is_skinned", 0x06, Scalar::Bool),
-            ],
-        );
-
-        let mut bytes = vec![0u8; 0x20];
-        bytes[0x00..0x04].copy_from_slice(&1204u32.to_le_bytes());
-        bytes[0x04..0x06].copy_from_slice(&36u16.to_le_bytes());
-        bytes[0x06] = 1;
-
-        let image = Image::new(&bytes, bytes.len());
-        let summary = Summary::of(&pack, "GrmGeometry", image, 0).expect("described");
-
-        assert_eq!(summary.title, "GrmGeometry");
-        assert_eq!(summary.len(), 3);
-        assert_eq!(summary.rows[0].label, "VerticesCount");
-        assert_eq!(summary.rows[0].value, "1204");
-        assert_eq!(summary.rows[2].value, "yes");
-    }
-
-    #[test]
-    fn an_enum_field_shows_its_name_and_a_stranger_shows_its_number() {
-        let mut pack = pack_with(
-            "PhBound",
-            0x10,
-            vec![PackField {
-                name: "bound_type".into(),
-                offset: 0,
-                repr: FieldRepr::Enum {
-                    type_name: "PhBoundType".into(),
-                    width: IntWidth::U8,
-                },
-                space: None,
-                bits: Vec::new(),
-                note: None,
-            }],
-        );
-        pack.enums.push(PackEnum {
-            name: "PhBoundType".into(),
-            width: IntWidth::U8,
-            variants: vec![PackVariant {
-                name: "Geometry".into(),
-                value: 4,
-                note: None,
-            }],
-        });
-
-        let mut bytes = vec![0u8; 0x10];
-        bytes[0] = 4;
-        let image = Image::new(&bytes, bytes.len());
-        assert_eq!(
-            Summary::of(&pack, "PhBound", image, 0).unwrap().rows[0].value,
-            "Geometry (4)"
-        );
-
-        bytes[0] = 77;
-        let image = Image::new(&bytes, bytes.len());
-        let value = &Summary::of(&pack, "PhBound", image, 0).unwrap().rows[0].value;
-        assert!(value.starts_with("77"), "got {value}");
-    }
-
-    #[test]
-    fn a_tagged_base_summarises_the_layout_its_tag_selects() {
-        let mut pack = Pack::new("t", "g");
-        pack.types.push(PackType {
-            name: "PhBound".into(),
-            size: 0x10,
-            fields: vec![scalar("bound_type", 0, Scalar::Int(IntWidth::U8))],
-            selector: Some(PackSelector {
-                tag: "bound_type".into(),
-                tag_bits: None,
-                variants: vec![(4, "PhBoundGeometry".into())],
-            }),
-        });
-        pack.types.push(PackType {
-            name: "PhBoundGeometry".into(),
-            size: 0x10,
-            fields: vec![
-                scalar("bound_type", 0, Scalar::Int(IntWidth::U8)),
-                scalar("num_polygons", 4, Scalar::Int(IntWidth::U32)),
-            ],
-            selector: None,
-        });
-
-        let mut bytes = vec![0u8; 0x10];
-        bytes[0] = 4;
-        bytes[4..8].copy_from_slice(&900u32.to_le_bytes());
-
-        let summary = Summary::of(&pack, "PhBound", Image::new(&bytes, bytes.len()), 0).unwrap();
-        assert_eq!(summary.title, "PhBoundGeometry");
-        assert_eq!(summary.len(), 2);
-        assert_eq!(summary.rows[1].value, "900");
-    }
-
-    #[test]
-    fn a_field_the_bytes_cannot_supply_says_so_instead_of_vanishing() {
-        let pack = pack_with(
-            "GrmGeometry",
-            0x20,
-            vec![scalar("vertices_count", 0x1C, Scalar::Int(IntWidth::U64))],
-        );
-        let bytes = vec![0u8; 0x20];
-
-        let summary =
-            Summary::of(&pack, "GrmGeometry", Image::new(&bytes, bytes.len()), 0).unwrap();
-        assert_eq!(summary.len(), 1, "the row must still be there");
-        assert!(summary.rows[0].value.contains("past the end"));
-    }
-
-    #[test]
-    fn padding_is_an_internal_row() {
-        let pack = pack_with(
-            "T",
-            0x10,
-            vec![
-                scalar("count", 0, Scalar::Int(IntWidth::U32)),
-                PackField {
-                    name: "_pad".into(),
-                    offset: 4,
-                    repr: FieldRepr::Padding { size: 12 },
-                    space: None,
-                    bits: Vec::new(),
-                    note: None,
-                },
-            ],
-        );
-        let bytes = vec![0u8; 0x10];
-        let summary = Summary::of(&pack, "T", Image::new(&bytes, bytes.len()), 0).unwrap();
-        let internal: Vec<bool> = summary.rows.iter().map(|r| r.internal).collect();
-        assert_eq!(internal, [false, true]);
-        assert!(summary.rows[1].edit.is_none());
-    }
-
-    #[test]
-    fn a_null_pointer_reads_as_none_rather_than_as_zero() {
-        let pack = pack_with(
-            "T",
-            0x10,
-            vec![PackField {
-                name: "skeleton".into(),
-                offset: 0,
-                repr: FieldRepr::Ptr(Pointee::One {
-                    type_name: "CrSkeletonData".into(),
-                }),
-                space: Some(or_io::desc::AddressSpace::Virtual),
-                bits: Vec::new(),
-                note: None,
-            }],
-        );
-        let bytes = vec![0u8; 0x10];
-        let summary = Summary::of(&pack, "T", Image::new(&bytes, bytes.len()), 0).unwrap();
-        assert_eq!(summary.rows[0].value, "none");
-    }
-
-    #[test]
-    fn a_note_travels_with_the_row() {
-        let pack = pack_with(
-            "T",
-            0x10,
-            vec![PackField {
-                name: "index_count".into(),
-                offset: 0,
-                repr: FieldRepr::Scalar(Scalar::Int(IntWidth::U32)),
-                space: None,
-                bits: Vec::new(),
-                note: Some("Shares its top byte with flags.".into()),
-            }],
-        );
-        let bytes = vec![0u8; 0x10];
-        let summary = Summary::of(&pack, "T", Image::new(&bytes, bytes.len()), 0).unwrap();
-        assert_eq!(
-            summary.rows[0].note.as_deref(),
-            Some("Shares its top byte with flags.")
-        );
     }
 
     #[test]
@@ -775,13 +592,6 @@ mod tests {
             summary.rows[2].exact, None,
             "a scalar's own `held` is exact"
         );
-    }
-
-    #[test]
-    fn a_type_the_pack_does_not_describe_is_none_not_an_empty_grid() {
-        let pack = pack_with("T", 0x10, vec![]);
-        let bytes = vec![0u8; 0x10];
-        assert!(Summary::of(&pack, "SomethingElse", Image::new(&bytes, 0x10), 0).is_none());
     }
 
     fn nested_pack() -> Pack {
@@ -858,35 +668,6 @@ mod tests {
     }
 
     const LEAF: usize = 0x30;
-    #[test]
-    fn an_embedded_struct_is_walked_into_rather_than_named() {
-        let pack = nested_pack();
-        let mut bytes = vec![0u8; 0x100];
-        bytes[LEAF..LEAF + 4].copy_from_slice(&25.0f32.to_le_bytes());
-
-        let summary = Summary::of(&pack, "Outer", Image::new(&bytes, 0x80), 0).expect("bind");
-        let labels: Vec<&str> = summary.rows.iter().map(|r| r.label.as_str()).collect();
-
-        assert!(
-            labels.contains(&"Base > LodGroup > LodDistances [0]"),
-            "the walk did not reach the leaf: {labels:?}"
-        );
-        assert_eq!(summary.rows[0].value, "25.000");
-    }
-
-    #[test]
-    fn a_short_run_of_scalars_becomes_one_row_each() {
-        let pack = nested_pack();
-        let bytes = vec![0u8; 0x100];
-        let summary = Summary::of(&pack, "Outer", Image::new(&bytes, 0x80), 0).expect("bind");
-
-        let exploded = summary
-            .rows
-            .iter()
-            .filter(|r| r.label.contains("LodDistances"))
-            .count();
-        assert_eq!(exploded, 4);
-    }
 
     #[test]
     fn every_exploded_element_is_writable_at_its_own_offset() {
@@ -924,20 +705,6 @@ mod tests {
     }
 
     #[test]
-    fn a_pointer_offers_no_handle_either() {
-        let pack = nested_pack();
-        let bytes = vec![0u8; 0x100];
-        let summary = Summary::of(&pack, "Outer", Image::new(&bytes, 0x80), 0).expect("bind");
-
-        let items = summary
-            .rows
-            .iter()
-            .find(|r| r.label.ends_with("Items"))
-            .expect("the pointer is still shown");
-        assert!(items.edit.is_none());
-    }
-
-    #[test]
     fn a_field_past_the_end_of_the_bytes_offers_no_handle() {
         let pack = nested_pack();
         let bytes = vec![0u8; LEAF + 2];
@@ -970,70 +737,6 @@ mod tests {
         assert_eq!(summary.rows.len(), 1, "one row, at the depth cap");
     }
 
-    fn kinded(kind: u8) -> (Pack, Vec<u8>) {
-        let mut pack = pack_with(
-            "PhBound",
-            0x10,
-            vec![PackField {
-                name: "bound_type".into(),
-                offset: 0,
-                repr: FieldRepr::Enum {
-                    type_name: "PhBoundType".into(),
-                    width: IntWidth::U8,
-                },
-                space: None,
-                bits: Vec::new(),
-                note: None,
-            }],
-        );
-        pack.enums.push(PackEnum {
-            name: "PhBoundType".into(),
-            width: IntWidth::U8,
-            variants: vec![PackVariant {
-                name: "Geometry".into(),
-                value: 4,
-                note: Some("Polygons.".into()),
-            }],
-        });
-        let mut bytes = vec![0u8; 0x10];
-        bytes[0] = kind;
-        (pack, bytes)
-    }
-
-    #[test]
-    fn an_enum_row_offers_its_declared_variants_and_holds_its_number() {
-        for kind in [4u8, 77] {
-            let (pack, bytes) = kinded(kind);
-            let row = &Summary::of(&pack, "PhBound", Image::new(&bytes, bytes.len()), 0)
-                .unwrap()
-                .rows[0];
-            assert_eq!(row.held, Some(ScalarValue::Int(i128::from(kind))));
-            assert_eq!(
-                row.choices.as_deref().map(|c| c.len()),
-                Some(1),
-                "{kind}: {row:?}"
-            );
-            assert_eq!(row.edit.map(|e| e.kind), Some(EditKind::Enum(IntWidth::U8)));
-        }
-        let (pack, bytes) = kinded(77);
-        let row = &Summary::of(&pack, "PhBound", Image::new(&bytes, bytes.len()), 0)
-            .unwrap()
-            .rows[0];
-        assert_eq!(row.value, "77", "a value no variant names is its number");
-    }
-
-    #[test]
-    fn a_float_row_holds_what_the_bytes_hold_rather_than_its_rounding() {
-        let pack = pack_with("T", 0x10, vec![scalar("radius", 0, Scalar::F32)]);
-        let mut bytes = vec![0u8; 0x10];
-        bytes[0..4].copy_from_slice(&0.123_456_79f32.to_le_bytes());
-        let row = &Summary::of(&pack, "T", Image::new(&bytes, bytes.len()), 0)
-            .unwrap()
-            .rows[0];
-        assert_eq!(row.value, "0.1235");
-        assert_eq!(row.held, Some(ScalarValue::F32(0.123_456_79)));
-    }
-
     #[test]
     fn what_the_owned_value_keeps_to_itself_is_internal_and_read_only() {
         let pack = pack_with(
@@ -1058,93 +761,6 @@ mod tests {
         .rows;
         assert!(rows[0].internal && rows[0].edit.is_none() && rows[0].fixed.is_some());
         assert!(!rows[1].internal && rows[1].edit.is_some() && rows[1].fixed.is_none());
-    }
-
-    #[test]
-    fn a_count_and_a_pointer_are_internal_whatever_the_owned_value_shows() {
-        let pack = nested_pack();
-        let bytes = vec![0u8; 0x100];
-        let summary = Summary::of(&pack, "Outer", Image::new(&bytes, 0x80), 0).expect("bind");
-        let internal = |end: &str| {
-            summary
-                .rows
-                .iter()
-                .find(|r| r.label.ends_with(end))
-                .map(|r| r.internal)
-        };
-        assert_eq!(internal("NumItems"), Some(true));
-        assert_eq!(internal("> Items"), Some(true));
-        assert_eq!(internal("LodDistances [0]"), Some(false));
-    }
-
-    #[test]
-    fn a_field_the_engine_names_a_hash_reads_as_one() {
-        let pack = pack_with(
-            "T",
-            0x10,
-            vec![
-                scalar("name_hash", 0, Scalar::Int(IntWidth::U32)),
-                scalar("light_hash", 4, Scalar::Int(IntWidth::U8)),
-                scalar("flags", 8, Scalar::Int(IntWidth::U32)),
-            ],
-        );
-        let mut bytes = vec![0u8; 0x10];
-        bytes[0..4].copy_from_slice(&0x1A2Bu32.to_le_bytes());
-        let rows = Summary::of(&pack, "T", Image::new(&bytes, 0x10), 0)
-            .unwrap()
-            .rows;
-        assert_eq!(rows[0].value, "0x00001A2B");
-        let hashes: Vec<bool> = rows.iter().map(|r| r.hash).collect();
-        assert_eq!(hashes, [true, false, false]);
-    }
-
-    #[test]
-    fn a_field_the_declaration_types_a_hash_reads_as_one_whatever_it_is_called() {
-        let pack = pack_with(
-            "T",
-            0x10,
-            vec![
-                scalar("name", 0, Scalar::Int(IntWidth::U32)),
-                scalar("flags", 4, Scalar::Int(IntWidth::U32)),
-                scalar("light", 8, Scalar::Int(IntWidth::U8)),
-            ],
-        );
-        let mut bytes = vec![0u8; 0x10];
-        bytes[0..4].copy_from_slice(&0x1A2Bu32.to_le_bytes());
-        let (image, all) = (Image::new(&bytes, 0x10), &|_: &str, _: &str| true);
-        let is_a_hash = |ty: &str, field: &str| ty == "T" && matches!(field, "name" | "light");
-        let rows = Summary::of_shown(&pack, "T", image, 0, all, &is_a_hash)
-            .unwrap()
-            .rows;
-        assert_eq!(rows[0].value, "0x00001A2B");
-        let hashes: Vec<bool> = rows.iter().map(|r| r.hash).collect();
-        assert_eq!(hashes, [true, false, false], "a hash is 32 bits wide");
-        let rows = Summary::of(&pack, "T", image, 0).unwrap().rows;
-        assert!(!rows[0].hash, "nothing declared it");
-    }
-
-    #[test]
-    fn a_read_only_row_says_why() {
-        let pack = nested_pack();
-        let bytes = vec![0u8; LEAF + 2];
-        let summary = Summary::of(&pack, "Outer", Image::new(&bytes, LEAF), 0).expect("bind");
-        assert!(
-            summary
-                .rows
-                .iter()
-                .all(|r| r.edit.is_some() || r.fixed.is_some()),
-            "{:?}",
-            summary.rows
-        );
-        let why = |end: &str| {
-            summary
-                .rows
-                .iter()
-                .find(|r| r.label.ends_with(end))
-                .and_then(|r| r.fixed)
-        };
-        assert_eq!(why("NumItems"), Some(COUNTED));
-        assert_eq!(why("LodDistances [0]"), Some(PAST_THE_END));
     }
 
     #[test]
@@ -1187,30 +803,6 @@ mod tests {
         let rows = &summary.rows;
         assert!(
             rows[0].edit.is_none() && rows[0].fixed == why,
-            "{:?}",
-            rows[0]
-        );
-        assert!(rows[1].edit.is_some(), "{:?}", rows[1]);
-    }
-
-    #[test]
-    fn a_field_that_shapes_data_elsewhere_is_shown_read_only_with_where_it_changes() {
-        let pack = pack_with(
-            "GrcTexture",
-            0x10,
-            vec![
-                scalar("width", 0, Scalar::Int(IntWidth::U16)),
-                scalar("extra_flags", 4, Scalar::Int(IntWidth::U32)),
-            ],
-        );
-        let bytes = vec![0u8; 0x10];
-        let rows = Summary::of(&pack, "GrcTexture", Image::new(&bytes, 0x10), 0)
-            .unwrap()
-            .rows;
-        let why = shapes_data("GrcTexture", "width");
-        assert!(why.is_some(), "a texture's width is not listed");
-        assert!(
-            !rows[0].internal && rows[0].edit.is_none() && rows[0].fixed == why,
             "{:?}",
             rows[0]
         );

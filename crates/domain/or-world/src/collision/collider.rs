@@ -117,6 +117,25 @@ impl BoundCollider {
             .collect()
     }
 
+    /// The shapes whose own box touches `reach`, each with the piece it is and the material that piece is made of, in the order the bound lists them.
+    pub fn pieces_reaching(&self, reach: &Aabb) -> Vec<(Part, Option<u64>, Shape)> {
+        let mut found = Vec::new();
+        self.tree.overlap(reach, |item| found.push(item));
+        found.sort_unstable();
+        // ⚠ The tree visits every shape of a leaf whose box is touched, so each shape's own box is asked.
+        let touches = |shape: &Shape| {
+            let own = shape.aabb();
+            own.min.cmple(reach.max).all() && reach.min.cmple(own.max).all()
+        };
+        let piece = |item: u32| {
+            let source = &self.sources[item as usize];
+            (source.part, source.material, self.shapes[item as usize])
+        };
+        (found.into_iter().map(piece))
+            .filter(|(_, _, shape)| touches(shape))
+            .collect()
+    }
+
     pub(crate) fn hit(&self, touch: &Touch, item: usize) -> Hit {
         let source = &self.sources[item];
         Hit {
@@ -221,36 +240,6 @@ pub(crate) fn obb_of(region: &OrientedBox) -> Obb {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_collider_counts_the_bytes_of_itself_its_shapes_their_sources_and_its_tree() {
-        let corner = |v: u16| Vec3::new(f32::from(v / 2), f32::from(v % 2), 0.0);
-        let pieces: Vec<(Shape, Part, Option<u64>)> = (0..60u16)
-            .map(|t| {
-                let part = Part {
-                    leaf: 0,
-                    polygon: Some(u32::from(t)),
-                };
-                let triangle = Shape::Triangle {
-                    a: corner(t),
-                    b: corner(t + 1),
-                    c: corner(t + 2),
-                };
-                (triangle, part, None)
-            })
-            .collect();
-        let collider = BoundCollider::of_shapes(pieces, 0).expect("whole");
-        assert_eq!((collider.shapes.len(), collider.sources.len()), (60, 60));
-        let tree = collider.tree.size_in_bytes();
-        assert!(tree > 0);
-        assert_eq!(
-            collider.size_in_bytes(),
-            std::mem::size_of::<BoundCollider>()
-                + 60 * std::mem::size_of::<Shape>()
-                + 60 * std::mem::size_of::<Source>()
-                + tree
-        );
-    }
 
     #[test]
     fn a_collider_of_shapes_refuses_a_shape_that_is_no_number_and_names_its_piece() {

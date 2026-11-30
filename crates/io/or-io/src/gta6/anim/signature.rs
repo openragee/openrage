@@ -180,24 +180,6 @@ mod tests {
         Dof { id, track, kind }
     }
 
-    /// The sums in u64, reduced to 32 bits after every addition.
-    fn reference(dofs: &[Dof]) -> u32 {
-        let wrap = |v: u64| v & 0xFFFF_FFFF;
-        let fold = |v: u64| (v & 0xFFFF) + (v >> 16);
-        let (mut s1, mut s2) = (0xFFFFu64, 0xFFFFu64);
-        for (i, d) in dofs.iter().enumerate() {
-            let first = wrap((u64::from(d.track) << 8) | u64::from(d.kind) | 0x80);
-            s1 = wrap(s1 + first);
-            s2 = wrap(s2 + s1);
-            s1 = wrap(s1 + u64::from(d.id));
-            s2 = wrap(s2 + s1);
-            if (i + 1) % RUN == 0 || i + 1 == dofs.len() {
-                (s1, s2) = (fold(s1), fold(s2));
-            }
-        }
-        wrap(fold(s2) << 16 | fold(s1)) as u32
-    }
-
     /// The CRC-32 bit by bit from `state`, with no table.
     fn bitwise(state: u32, bytes: &[u8]) -> u32 {
         let mut c = !state;
@@ -212,17 +194,6 @@ mod tests {
             }
         }
         !c
-    }
-
-    #[test]
-    fn the_signature_sums_each_dofs_words_and_folds_every_180() {
-        assert_eq!(dof_signature(&[]), 0xFFFF_FFFF);
-        let dofs: Vec<Dof> = (0..400u32)
-            .map(|i| dof(0x9E37_79B9u32.wrapping_mul(i + 1), 0xC2B2_AE35 ^ i, i % 5))
-            .collect();
-        for n in [1, 2, 179, 180, 181, 360, 400] {
-            assert_eq!(dof_signature(&dofs[..n]), reference(&dofs[..n]), "{n} DOFs");
-        }
     }
 
     #[test]

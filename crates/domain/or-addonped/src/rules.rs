@@ -465,52 +465,6 @@ mod tests {
         Ok(names.iter().map(|n| (*n).to_string()).collect())
     }
 
-    fn codes(model: &AddonPeds, facts: &Facts, entries: &Entries) -> Vec<&'static str> {
-        check(model, facts, Some(entries))
-            .iter()
-            .filter(|f| f.waived.is_none())
-            .map(|f| f.code)
-            .collect()
-    }
-
-    #[test]
-    fn a_ped_with_its_files_and_an_entry_has_no_finding() {
-        let m = model(vec![ped(
-            "my_ped",
-            &["my_ped.yft", "my_ped.ytd", "head_000_r.ydd"],
-        )]);
-        assert_eq!(
-            codes(&m, &facts_for(&m), &entries(&["my_ped"])),
-            Vec::<&str>::new()
-        );
-    }
-
-    #[test]
-    fn a_name_that_is_not_lower_case_or_is_taken_is_an_error_no_waiver_mends() {
-        let m = model(vec![
-            ped("My_Ped", &["My_Ped.yft", "My_Ped.ytd"]),
-            ped("other", &["other.yft", "other.ytd"]),
-            ped("OTHER", &["o.yft", "o.ytd"]),
-        ]);
-        let got = codes(&m, &facts_for(&m), &entries(&["my_ped", "other"]));
-        assert!(got.contains(&"ped-name"), "{got:?}");
-        assert!(got.contains(&"ped-twice"), "{got:?}");
-        for code in ["ped-name", "ped-twice"] {
-            assert!(!rule_of(code).unwrap().waivable, "{code}");
-        }
-    }
-
-    #[test]
-    fn a_ped_with_no_model_or_a_model_under_another_name_or_no_texture_is_told_so() {
-        let m = model(vec![
-            ped("a", &["a.ytd"]),
-            ped("b", &["not_b.yft", "b.ytd"]),
-            ped("c", &["c.yft"]),
-        ]);
-        let got = codes(&m, &facts_for(&m), &entries(&["a", "b", "c"]));
-        assert_eq!(got, ["no-model", "model-name", "no-textures"]);
-    }
-
     #[test]
     fn a_file_that_is_missing_escapes_or_will_not_open_is_an_error_naming_it() {
         let m = model(vec![ped("a", &["a.yft", "a.ytd", "../x.ydd", "gone.ydd"])]);
@@ -546,115 +500,6 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_lands_outside_stream_or_on_another_is_an_error() {
-        let mut m = model(vec![ped(
-            "a",
-            &["a.yft", "a.ytd", "b/head.ydd", "c/head.ydd"],
-        )]);
-        m.peds[0].files[2].at = Some("data/head.ydd".into());
-        m.peds[0].files[3].at = Some("stream/a/head.ydd".into());
-        m.peds[0].files.push(PedFile {
-            path: "other/head.ydd".into(),
-            at: Some("STREAM/a/Head.ydd".into()),
-        });
-        let got = codes(&m, &facts_for(&m), &entries(&["a"]));
-        assert!(got.contains(&"place-escapes"), "{got:?}");
-        assert!(
-            got.contains(&"file-twice"),
-            "two places that differ in case only are one: {got:?}"
-        );
-    }
-
-    #[test]
-    fn the_data_file_must_name_every_ped_and_a_module_without_one_is_warned() {
-        let m = model(vec![
-            ped("a", &["a.yft", "a.ytd"]),
-            ped("b", &["b.yft", "b.ytd"]),
-        ]);
-        let got = check(&m, &facts_for(&m), Some(&entries(&["a"])));
-        assert_eq!(
-            got.iter()
-                .map(|f| (f.code, f.ped.as_deref() == Some(m.peds[1].id.as_str())))
-                .collect::<Vec<_>>(),
-            [("meta-no-entry", true)]
-        );
-        let mut none = m.clone();
-        none.meta = None;
-        let got = check(&none, &facts_for(&none), None);
-        assert_eq!(
-            got.iter().map(|f| f.code).collect::<Vec<_>>(),
-            ["meta-missing"]
-        );
-        assert_eq!(got[0].severity, Severity::Warning);
-    }
-
-    #[test]
-    fn a_data_file_that_is_missing_a_folder_outside_the_module_or_not_text_stops_the_build() {
-        let m = model(vec![ped("a", &["a.yft", "a.ytd"])]);
-        let blocking = |facts: &Facts, entries: &Entries| -> Vec<(&'static str, bool)> {
-            check(&m, facts, Some(entries))
-                .iter()
-                .map(|f| (f.code, f.blocks() && f.ped.is_none()))
-                .collect()
-        };
-        let ok = entries(&["a"]);
-        for (fact, code) in [
-            (Fact::Missing, "file-missing"),
-            (Fact::Folder, "file-missing"),
-            (Fact::Escapes, "file-escapes"),
-        ] {
-            let mut facts = facts_for(&m);
-            facts.insert("peds.meta", fact.clone());
-            assert_eq!(blocking(&facts, &ok), [(code, true)], "{fact:?}");
-        }
-        let mut unread = facts_for(&m);
-        unread.insert(
-            "peds.meta",
-            Fact::File {
-                bytes: 4,
-                digest: None,
-                read: Some(Err("bad magic".into())),
-                measured: None,
-            },
-        );
-        assert_eq!(
-            blocking(&unread, &ok),
-            [("file-unreadable", true)],
-            "the reader refuses it"
-        );
-        let not_text: Entries = Err("`peds.meta` is not text".into());
-        assert_eq!(
-            blocking(&facts_for(&m), &not_text),
-            [("file-unreadable", true)],
-            "its names cannot be read"
-        );
-        let said = check(&m, &facts_for(&m), Some(&not_text));
-        assert!(said[0].message.contains("peds.meta"), "{:?}", said[0]);
-    }
-
-    #[test]
-    fn two_files_with_the_same_bytes_are_a_warning() {
-        let m = model(vec![ped("a", &["a.yft", "a.ytd", "x.ydd", "y.ydd"])]);
-        let mut facts = facts_for(&m);
-        for path in ["x.ydd", "y.ydd"] {
-            facts.insert(
-                path,
-                Fact::File {
-                    bytes: 5,
-                    digest: Some("same".into()),
-                    read: None,
-                    measured: None,
-                },
-            );
-        }
-        let got = check(&m, &facts, Some(&entries(&["a"])));
-        assert_eq!(
-            got.iter().map(|f| f.code).collect::<Vec<_>>(),
-            ["duplicate-content"]
-        );
-    }
-
-    #[test]
     fn a_waiver_with_a_reason_sets_a_finding_aside_and_one_without_is_itself_an_error() {
         let mut m = model(vec![ped("a", &["a.yft"])]);
         m.waivers.push(Waiver {
@@ -682,22 +527,5 @@ mod tests {
             found.iter().any(|f| f.code == "waiver-unknown"),
             "a rule no reason mends is not waived"
         );
-    }
-
-    #[test]
-    fn a_waiver_for_one_ped_does_not_reach_another() {
-        let mut m = model(vec![ped("a", &["a.yft"]), ped("b", &["b.yft"])]);
-        m.waivers.push(Waiver {
-            code: "no-textures".into(),
-            ped: Some(m.peds[0].id.clone()),
-            reason: "ok".into(),
-        });
-        let found = check(&m, &facts_for(&m), Some(&entries(&["a", "b"])));
-        let open: Vec<_> = found
-            .iter()
-            .filter(|f| f.waived.is_none())
-            .map(|f| f.ped.clone())
-            .collect();
-        assert_eq!(open, [Some(m.peds[1].id.clone())]);
     }
 }

@@ -1719,20 +1719,21 @@ Label "plain" 44.0 80.0 71.5 95.0
 Label "●" 44.0 185.5 55.2 200.5
 TextInput "Filter assets" 318.0 80.0 501.0 99.0
 ## the start page
+Button "Add a game folder…" 219.0 376.0 352.3 399.0
 Button "Automate" 167.3 4.0 227.0 22.0
 Button "Choose its folder…" 966.8 179.5 1092.0 202.5
 Button "Choose its folder…" 966.8 251.5 1092.0 274.5
 Button "Choose its folder…" 966.8 323.5 1092.0 346.5
-Button "Clothing pack" 434.9 577.0 530.5 600.0
+Button "Clothing pack" 434.9 604.0 530.5 627.0
 Button "Edit" 40.2 4.0 66.0 22.0
 Button "File" 8.0 4.0 32.2 22.0
-Button "Files project" 340.2 577.0 426.9 600.0
+Button "Files project" 340.2 604.0 426.9 627.0
 Button "Help" 235.0 4.0 265.6 22.0
-Button "Map pack" 740.8 577.0 813.6 600.0
-Button "Open in new window" 883.4 455.0 1036.8 472.0
-Button "Open" 1044.8 455.0 1092.0 478.0
-Button "Particle pack" 642.0 577.0 732.8 600.0
-Button "Project from a folder" 821.6 577.0 956.7 600.0
+Button "Map pack" 740.8 604.0 813.6 627.0
+Button "Open in new window" 883.4 482.0 1036.8 499.0
+Button "Open" 1044.8 482.0 1092.0 505.0
+Button "Particle pack" 642.0 604.0 732.8 627.0
+Button "Project from a folder" 821.6 604.0 956.7 627.0
 Button "Project" 114.5 4.0 159.3 22.0
 Button "Room: Automate" 4.0 134.0 34.0 164.0
 Button "Room: Game" 4.0 66.0 34.0 96.0
@@ -1741,56 +1742,57 @@ Button "Room: Home" 4.0 32.0 34.0 62.0
 Button "Room: Project" 4.0 100.0 34.0 130.0
 Button "Room: Settings…" 4.0 662.0 34.0 692.0
 Button "View" 74.0 4.0 106.5 22.0
-Button "Weapon pack" 538.5 577.0 634.0 600.0
-Button "\u{e230} Open file…" 612.7 612.0 707.8 635.0
-Button "\u{e256} Open folder…" 493.0 612.0 604.7 635.0
+Button "Weapon pack" 538.5 604.0 634.0 627.0
+Button "\u{e230} Open file…" 612.7 639.0 707.8 662.0
+Button "\u{e256} Open folder…" 493.0 639.0 604.7 662.0
 Button "\u{e26e} No game" 8.0 700.0 63.4 718.0
-Button "\u{e390} Import built pack…" 345.1 612.0 485.0 635.0
-Button "\u{e3d4} New project…" 219.0 577.0 332.2 600.0
-Button "\u{ea86} Open project…" 219.0 612.0 337.1 635.0
+Button "\u{e390} Import built pack…" 345.1 639.0 485.0 662.0
+Button "\u{e3d4} New project…" 219.0 604.0 332.2 627.0
+Button "\u{ea86} Open project…" 219.0 639.0 337.1 662.0
 Label "<path>"
-Label "Clothing · 0 garments" 226.0 495.0 326.2 507.0
+Label "Clothing · 0 garments" 226.0 522.0 326.2 534.0
 Label "GTA V (Enhanced)" 292.0 167.0 415.6 184.0
 Label "GTA V (Legacy)" 292.0 239.0 398.0 256.0
-Label "Looking for installs (Steam, Rockstar Games Launcher, Epic)…" 245.0 379.0 535.2 391.0
+Label "Looking for installs (Steam, Rockstar Games Launcher, Epic)…" 245.0 406.0 535.2 418.0
 Label "No document open — File ▸ Open file… (Ctrl+O)" 85.4 703.0 309.7 715.0
-Label "Not built" 345.1 495.0 384.3 507.0
+Label "Not built" 345.1 522.0 384.3 534.0
 Label "Not found on this machine" 292.0 188.0 415.0 200.0
 Label "Not found on this machine" 292.0 260.0 415.0 272.0
 Label "Not found on this machine" 292.0 332.0 415.0 344.0
 Label "Open an install" 219.0 134.0 324.3 152.0
 Label "OpenRage" 293.0 50.0 423.3 82.0
 Label "Reads, edits and writes the files of GTA V, Legacy and Enhanced" 293.0 86.0 667.7 101.0
-Label "Recent projects" 219.0 422.0 330.6 440.0
+Label "Recent projects" 219.0 449.0 330.6 467.0
 Label "Red Dead Redemption 2" 292.0 311.0 453.3 328.0
-Label "What do you want to make?" 219.0 551.0 416.7 569.0
+Label "What do you want to make?" 219.0 578.0 416.7 596.0
 Label "\u{e2f2} Log" 1241.9 703.0 1272.0 715.0
-Label "opened just now" 798.3 455.0 875.4 467.0
-Label "·" 334.2 495.0 337.1 507.0
-Link "clothes" 226.0 455.0 274.5 472.0
+Label "opened just now" 798.3 482.0 875.4 494.0
+Label "·" 334.2 522.0 337.1 534.0
+Link "clothes" 226.0 482.0 274.5 499.0
 ## new project, Gallery
+Button "Add a game folder…" 219.0 376.0 352.3 399.0
 Button "Automate" 167.3 4.0 227.0 22.0
 Button "Cancel" 922.9 623.0 979.0 646.0
 Button "Choose its folder…" 966.8 179.5 1092.0 202.5
 Button "Choose its folder…" 966.8 251.5 1092.0 274.5
 Button "Choose its folder…" 966.8 323.5 1092.0 346.5
 Button "Clothing pack" 250.0 254.0 608.8 282.0
-Button "Clothing pack" 434.9 577.0 530.5 600.0
+Button "Clothing pack" 434.9 604.0 530.5 627.0
 Button "Edit" 40.2 4.0 66.0 22.0
 Button "Empty project" 250.0 138.0 608.8 166.0
 Button "File" 8.0 4.0 32.2 22.0
 Button "Files project" 250.0 190.0 608.8 218.0
-Button "Files project" 340.2 577.0 426.9 600.0
+Button "Files project" 340.2 604.0 426.9 627.0
 Button "Help" 235.0 4.0 265.6 22.0
 Button "Map pack" 250.0 482.0 608.8 510.0
-Button "Map pack" 740.8 577.0 813.6 600.0
+Button "Map pack" 740.8 604.0 813.6 627.0
 Button "Next" 987.0 623.0 1030.0 646.0
-Button "Open in new window" 883.4 455.0 1036.8 472.0
-Button "Open" 1044.8 455.0 1092.0 478.0
+Button "Open in new window" 883.4 482.0 1036.8 499.0
+Button "Open" 1044.8 482.0 1092.0 505.0
 Button "Particle pack" 250.0 406.0 608.8 434.0
-Button "Particle pack" 642.0 577.0 732.8 600.0
+Button "Particle pack" 642.0 604.0 732.8 627.0
 Button "Project from a folder" 250.0 558.0 608.8 586.0
-Button "Project from a folder" 821.6 577.0 956.7 600.0
+Button "Project from a folder" 821.6 604.0 956.7 627.0
 Button "Project" 114.5 4.0 159.3 22.0
 Button "Room: Automate" 4.0 134.0 34.0 164.0
 Button "Room: Game" 4.0 66.0 34.0 96.0
@@ -1801,13 +1803,13 @@ Button "Room: Settings…" 4.0 662.0 34.0 692.0
 Button "Template file…" 507.1 546.0 608.8 569.0
 Button "View" 74.0 4.0 106.5 22.0
 Button "Weapon pack" 250.0 330.0 608.8 358.0
-Button "Weapon pack" 538.5 577.0 634.0 600.0
-Button "\u{e230} Open file…" 612.7 612.0 707.8 635.0
-Button "\u{e256} Open folder…" 493.0 612.0 604.7 635.0
+Button "Weapon pack" 538.5 604.0 634.0 627.0
+Button "\u{e230} Open file…" 612.7 639.0 707.8 662.0
+Button "\u{e256} Open folder…" 493.0 639.0 604.7 662.0
 Button "\u{e26e} No game" 8.0 700.0 63.4 718.0
-Button "\u{e390} Import built pack…" 345.1 612.0 485.0 635.0
-Button "\u{e3d4} New project…" 219.0 577.0 332.2 600.0
-Button "\u{ea86} Open project…" 219.0 612.0 337.1 635.0
+Button "\u{e390} Import built pack…" 345.1 639.0 485.0 662.0
+Button "\u{e3d4} New project…" 219.0 604.0 332.2 627.0
+Button "\u{ea86} Open project…" 219.0 639.0 337.1 662.0
 Label "<path>"
 Label "A FiveM resource, named after the project" 691.4 230.5 935.9 245.5
 Label "A map for the game: add .ymap and .ytyp files, and OpenRage shows what they place, lets you move, turn and scale each thing with a manipulator, checks the pack and makes a FiveM resource." 250.0 514.0 600.8 550.0
@@ -1816,17 +1818,17 @@ Label "Builds" 623.8 230.5 658.9 245.5
 Label "Clothes for the male and female freemode peds: drop models and textures, and OpenRage names, numbers and checks them and makes a FiveM resource." 250.0 286.0 602.8 322.0
 Label "Clothes for the male and female freemode peds: drop models and textures, and OpenRage names, numbers and checks them and makes a FiveM resource." 623.8 138.0 1007.2 183.0
 Label "Clothing pack" 623.8 116.0 721.8 134.0
-Label "Clothing · 0 garments" 226.0 495.0 326.2 507.0
+Label "Clothing · 0 garments" 226.0 522.0 326.2 534.0
 Label "Clothing: an empty pack, ready for the models and textures you drop on it" 691.4 195.0 986.8 225.0
 Label "Content" 623.8 202.5 669.6 217.5
 Label "GTA V (Enhanced)" 292.0 167.0 415.6 184.0
 Label "GTA V (Legacy)" 292.0 239.0 398.0 256.0
-Label "Looking for installs (Steam, Rockstar Games Launcher, Epic)…" 245.0 379.0 535.2 391.0
+Label "Looking for installs (Steam, Rockstar Games Launcher, Epic)…" 245.0 406.0 535.2 418.0
 Label "Loose files shipped as they are: scripts, interface and configuration, copied into a FiveM resource." 250.0 222.0 603.8 246.0
 Label "Make a folder you already have a project." 250.0 590.0 443.7 602.0
 Label "New project" 250.0 74.0 347.2 95.0
 Label "No document open — File ▸ Open file… (Ctrl+O)" 85.4 703.0 309.7 715.0
-Label "Not built" 345.1 495.0 384.3 507.0
+Label "Not built" 345.1 522.0 384.3 534.0
 Label "Not found on this machine" 292.0 188.0 415.0 200.0
 Label "Not found on this machine" 292.0 260.0 415.0 272.0
 Label "Not found on this machine" 292.0 332.0 415.0 344.0
@@ -1835,17 +1837,18 @@ Label "OpenRage" 293.0 50.0 423.3 82.0
 Label "Opens on" 623.8 252.5 679.4 267.5
 Label "Particle effects for the game: drop .ypt files, and OpenRage keeps each as a source of rules and textures you can read and change, checks the pack and makes a FiveM resource." 250.0 438.0 608.8 474.0
 Label "Reads, edits and writes the files of GTA V, Legacy and Enhanced" 293.0 86.0 667.7 101.0
-Label "Recent projects" 219.0 422.0 330.6 440.0
+Label "Recent projects" 219.0 449.0 330.6 467.0
 Label "Red Dead Redemption 2" 292.0 311.0 453.3 328.0
 Label "The Wardrobe workspace" 691.4 252.5 841.6 267.5
 Label "Weapons for the game: drop weapon models, textures and weapon files, and OpenRage reads what they define, lets you change it, checks the pack and makes a FiveM resource." 250.0 362.0 601.8 398.0
-Label "What do you want to make?" 219.0 551.0 416.7 569.0
+Label "What do you want to make?" 219.0 578.0 416.7 596.0
 Label "\u{e2f2} Log" 1241.9 703.0 1272.0 715.0
-Label "opened just now" 798.3 455.0 875.4 467.0
-Label "·" 334.2 495.0 337.1 507.0
-Link "clothes" 226.0 455.0 274.5 472.0
+Label "opened just now" 798.3 482.0 875.4 494.0
+Label "·" 334.2 522.0 337.1 534.0
+Link "clothes" 226.0 482.0 274.5 499.0
 TextInput "Search templates" 250.0 109.0 608.8 128.0
 ## new project, Details
+Button "Add a game folder…" 219.0 376.0 352.3 399.0
 Button "Automate" 167.3 4.0 227.0 22.0
 Button "Back" 858.8 623.0 903.3 646.0
 Button "Browse…" 538.8 204.0 608.8 227.0
@@ -1853,17 +1856,17 @@ Button "Cancel" 911.3 623.0 967.4 646.0
 Button "Choose its folder…" 966.8 179.5 1092.0 202.5
 Button "Choose its folder…" 966.8 251.5 1092.0 274.5
 Button "Choose its folder…" 966.8 323.5 1092.0 346.5
-Button "Clothing pack" 434.9 577.0 530.5 600.0
+Button "Clothing pack" 434.9 604.0 530.5 627.0
 Button "Create" 975.4 623.0 1030.0 646.0
 Button "Edit" 40.2 4.0 66.0 22.0
 Button "File" 8.0 4.0 32.2 22.0
-Button "Files project" 340.2 577.0 426.9 600.0
+Button "Files project" 340.2 604.0 426.9 627.0
 Button "Help" 235.0 4.0 265.6 22.0
-Button "Map pack" 740.8 577.0 813.6 600.0
-Button "Open in new window" 883.4 455.0 1036.8 472.0
-Button "Open" 1044.8 455.0 1092.0 478.0
-Button "Particle pack" 642.0 577.0 732.8 600.0
-Button "Project from a folder" 821.6 577.0 956.7 600.0
+Button "Map pack" 740.8 604.0 813.6 627.0
+Button "Open in new window" 883.4 482.0 1036.8 499.0
+Button "Open" 1044.8 482.0 1092.0 505.0
+Button "Particle pack" 642.0 604.0 732.8 627.0
+Button "Project from a folder" 821.6 604.0 956.7 627.0
 Button "Project" 114.5 4.0 159.3 22.0
 Button "Room: Automate" 4.0 134.0 34.0 164.0
 Button "Room: Game" 4.0 66.0 34.0 96.0
@@ -1872,13 +1875,13 @@ Button "Room: Home" 4.0 32.0 34.0 62.0
 Button "Room: Project" 4.0 100.0 34.0 130.0
 Button "Room: Settings…" 4.0 662.0 34.0 692.0
 Button "View" 74.0 4.0 106.5 22.0
-Button "Weapon pack" 538.5 577.0 634.0 600.0
-Button "\u{e230} Open file…" 612.7 612.0 707.8 635.0
-Button "\u{e256} Open folder…" 493.0 612.0 604.7 635.0
+Button "Weapon pack" 538.5 604.0 634.0 627.0
+Button "\u{e230} Open file…" 612.7 639.0 707.8 662.0
+Button "\u{e256} Open folder…" 493.0 639.0 604.7 662.0
 Button "\u{e26e} No game" 8.0 700.0 63.4 718.0
-Button "\u{e390} Import built pack…" 345.1 612.0 485.0 635.0
-Button "\u{e3d4} New project…" 219.0 577.0 332.2 600.0
-Button "\u{ea86} Open project…" 219.0 612.0 337.1 635.0
+Button "\u{e390} Import built pack…" 345.1 639.0 485.0 662.0
+Button "\u{e3d4} New project…" 219.0 604.0 332.2 627.0
+Button "\u{ea86} Open project…" 219.0 639.0 337.1 662.0
 Label "+     wardrobe.json" 623.8 196.0 772.5 211.0
 Label "+   .gitattributes" 623.8 253.0 764.7 268.0
 Label "+   .gitignore" 623.8 234.0 733.4 249.0
@@ -1889,33 +1892,33 @@ Label "+ police/" 623.8 139.0 694.2 154.0
 Label "<path>"
 Label "An empty clothing pack, and a FiveM resource for it. The Wardrobe opens, and you drop in the models and textures." 623.8 280.0 964.3 310.0
 Label "Clothing pack" 250.0 109.0 347.9 127.0
-Label "Clothing · 0 garments" 226.0 495.0 326.2 507.0
+Label "Clothing · 0 garments" 226.0 522.0 326.2 534.0
 Label "Create in" 250.0 185.0 302.2 200.0
 Label "FiveM resource name" 250.0 296.0 375.4 311.0
 Label "GTA V (Enhanced)" 292.0 167.0 415.6 184.0
 Label "GTA V (Legacy)" 292.0 239.0 398.0 256.0
 Label "Game" 250.0 235.0 283.8 250.0
-Label "Looking for installs (Steam, Rockstar Games Launcher, Epic)…" 245.0 379.0 535.2 391.0
+Label "Looking for installs (Steam, Rockstar Games Launcher, Epic)…" 245.0 406.0 535.2 418.0
 Label "Name" 250.0 139.0 283.9 154.0
 Label "New clothing pack" 250.0 74.0 398.7 95.0
 Label "No document open — File ▸ Open file… (Ctrl+O)" 85.4 703.0 309.7 715.0
-Label "Not built" 345.1 495.0 384.3 507.0
+Label "Not built" 345.1 522.0 384.3 534.0
 Label "Not found on this machine" 292.0 188.0 415.0 200.0
 Label "Not found on this machine" 292.0 260.0 415.0 272.0
 Label "Not found on this machine" 292.0 332.0 415.0 344.0
 Label "Open an install" 219.0 134.0 324.3 152.0
 Label "OpenRage" 293.0 50.0 423.3 82.0
 Label "Reads, edits and writes the files of GTA V, Legacy and Enhanced" 293.0 86.0 667.7 101.0
-Label "Recent projects" 219.0 422.0 330.6 440.0
+Label "Recent projects" 219.0 449.0 330.6 467.0
 Label "Red Dead Redemption 2" 292.0 311.0 453.3 328.0
 Label "The edition the pack is made for." 250.0 276.0 403.3 288.0
 Label "The folder name of the resource on your server. Filled in from the name; change it if the folder there differs." 250.0 338.0 589.8 362.0
-Label "What do you want to make?" 219.0 551.0 416.7 569.0
+Label "What do you want to make?" 219.0 578.0 416.7 596.0
 Label "What this writes" 623.8 116.0 716.6 131.0
 Label "\u{e2f2} Log" 1241.9 703.0 1272.0 715.0
-Label "opened just now" 798.3 455.0 875.4 467.0
-Label "·" 334.2 495.0 337.1 507.0
-Link "clothes" 226.0 455.0 274.5 472.0
+Label "opened just now" 798.3 482.0 875.4 494.0
+Label "·" 334.2 522.0 337.1 534.0
+Link "clothes" 226.0 482.0 274.5 499.0
 RadioButton "Enhanced" 318.2 254.0 393.7 272.0
 RadioButton "Legacy and Enhanced" 401.7 254.0 547.8 272.0
 RadioButton "Legacy" 250.0 254.0 310.2 272.0

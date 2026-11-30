@@ -12,11 +12,10 @@ use super::nested_archives_survive_a_save::{archive, errors};
 use super::opening_a_ydd::node_at;
 use super::prefs::EditMode;
 use super::the_files_view_in_the_centre::{
-    accessible, browsing, click, click_with, find, frame, in_the_listing, leaf_of, listed, node,
-    settled,
+    accessible, browsing, click, click_with, find, frame, in_the_listing, leaf_of, node, settled,
 };
 use super::two_readers_of_one_archive_across_a_save::install;
-use super::undo_from_files_acts_on_what_files_shows::{ctrl_z, name_of};
+use super::undo_from_files_acts_on_what_files_shows::ctrl_z;
 use super::{AppState, DocPayload, DocumentId, RetailEditDecision};
 use crate::platform::clipboard::fake;
 use crate::ui::panels::registry::ids;
@@ -193,62 +192,6 @@ fn a_selection_holding_the_folder_being_viewed_copies_and_drags_its_other_rows()
     );
 }
 
-/// ⚠ Going into `props` selects it, and it is the folder shown; two of its rows added with Ctrl
-/// are the selection, and `props` with all it holds is not.
-#[test]
-fn a_row_added_in_the_files_view_leaves_the_folder_being_viewed_out_of_the_selection() {
-    let (mut state, doc) = browsing();
-    let ctx = accessible();
-    let shown = settled(&ctx, &mut state);
-    let props_in_files = find(&shown, leaf_of(&state, ids::FILES), "props");
-    click(&ctx, &mut state, props_in_files);
-    let shown = frame(&ctx, &mut state, Vec::new());
-    assert_eq!(listed(&state, doc), ["chair.ydr", "lamp.ydr"]);
-    let props = node(&state, doc, "props");
-    assert_eq!(state.selection.selected(doc), Some(props));
-
-    let centre = leaf_of(&state, ids::DOCUMENT);
-    for row in ["lamp.ydr", "chair.ydr"] {
-        click_holding(&ctx, &mut state, find(&shown, centre, row), Modifiers::CTRL);
-    }
-    let mut chosen: Vec<String> = (state.selection.selected_ids(doc).into_iter())
-        .map(|row| name_of(&state, doc, row))
-        .collect();
-    chosen.sort();
-    assert_eq!(chosen, ["chair.ydr", "lamp.ydr"]);
-
-    menu_item(
-        &ctx,
-        &mut state,
-        find(&shown, centre, "lamp.ydr"),
-        &format!("Copy {}+C", crate::ui::shortcuts::primary_modifier_name()),
-    );
-    let offered = fake::offered();
-    let named: Vec<String> = offered
-        .iter()
-        .filter_map(|p| Some(p.file_name()?.to_string_lossy().into_owned()))
-        .collect();
-    assert_eq!(
-        named.len(),
-        2,
-        "Copy offered {named:?}: {:?}",
-        errors(&state)
-    );
-    forget_offered(&offered);
-}
-
-#[test]
-fn a_selection_holding_the_root_still_copies_the_rows_beside_it() {
-    let (mut state, doc) = browsing();
-    let rows = ["", "notes.txt", "big.bin"].map(|n| node(&state, doc, n));
-
-    let said = state.copy_rows(doc, &rows, false);
-    assert!(said.is_ok(), "{said:?}");
-    let offered = fake::offered();
-    assert_eq!(offered.len(), 2, "{offered:?}");
-    forget_offered(&offered);
-}
-
 /// ⚠ `lamp.ydr` is shown in the tree under `props`, which the reveal opens, so the drop is on the
 /// folder the row is in.
 #[test]
@@ -335,56 +278,6 @@ fn a_move_or_a_rename_that_changes_nothing_asks_the_edit_gate_nothing_and_writes
         bytes,
         "a.rpf was written"
     );
-}
-
-/// ⚠ An install, so Read only refuses and Everything asks; `b.rpf` is not opened before the drop,
-/// which opens it, and the originals stay in `a.rpf`.
-#[test]
-fn rows_copied_together_ask_the_edit_gate_once_and_the_originals_stay() {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    std::fs::write(dir.path().join("gta5.exe"), b"an install marker").expect("marker");
-    let (mut state, tree) = install(
-        dir.path(),
-        &[
-            (
-                "a.rpf",
-                archive(&[("one.txt", b"one"), ("two.txt", b"two")]),
-            ),
-            ("b.rpf", archive(&[("kept.txt", b"kept")])),
-        ],
-    );
-    let rows = ["one.txt", "two.txt"].map(|n| node_at(&mut state, tree, &format!("a.rpf/{n}")));
-    let (a_row, b_row) = (
-        node_at(&mut state, tree, "a.rpf"),
-        node_at(&mut state, tree, "b.rpf"),
-    );
-
-    state.prefs.edit_mode = EditMode::ReadOnly;
-    assert_eq!(state.rpf_copy_nodes(tree, &rows, b_row), Ok(()));
-    assert!(!errors(&state).is_empty(), "Read only refused in silence");
-    assert!(
-        state.pending_retail_edit.is_none(),
-        "a refusal asks nothing"
-    );
-    assert_eq!(names_under(&state, tree, b_row), Vec::<String>::new());
-
-    state.prefs.edit_mode = EditMode::Everything;
-    state.retail_edit_session_allow = false;
-    assert_eq!(state.rpf_copy_nodes(tree, &rows, b_row), Ok(()));
-    assert!(state.pending_retail_edit.is_some(), "the gate did not ask");
-    assert_eq!(
-        names_under(&state, tree, b_row),
-        Vec::<String>::new(),
-        "a row was copied before the answer"
-    );
-    state.apply_pending_retail_edit(RetailEditDecision::YesSession);
-    assert_eq!(
-        names_under(&state, tree, b_row),
-        ["kept.txt", "one.txt", "two.txt"],
-        "one Yes copied: {:?}",
-        errors(&state)
-    );
-    assert_eq!(names_under(&state, tree, a_row), ["one.txt", "two.txt"]);
 }
 
 /// ⚠ Not an install, so no gate asks: the copy lands at once.

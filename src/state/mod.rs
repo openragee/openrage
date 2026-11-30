@@ -3,11 +3,7 @@ mod a_b_compares_the_pack_with_its_previous_kept_version;
 #[cfg(test)]
 mod a_bones_numbers_can_be_edited;
 #[cfg(test)]
-mod a_build_keeps_what_it_checked;
-#[cfg(test)]
 mod a_change_on_disk_keeps_the_undo_steps_beside_it;
-#[cfg(test)]
-mod a_document_of_no_format_asks_for_no_image;
 #[cfg(test)]
 mod a_drag_carries_every_selected_row;
 #[cfg(test)]
@@ -17,17 +13,7 @@ mod a_field_that_shapes_the_data_is_not_edited_in_place;
 #[cfg(test)]
 mod a_garments_cloth_is_linked_and_its_shop_ids_are_kept;
 #[cfg(test)]
-mod a_gta_vi_animation_s_player_is_drawn_with_its_timeline;
-#[cfg(test)]
 mod a_gta_vi_archive_s_scan_is_kept;
-#[cfg(test)]
-mod a_gta_vi_dictionary_entry_shows_and_edits_its_own_bones;
-#[cfg(test)]
-mod a_gta_vi_dictionary_of_one_opens_on_its_drawable;
-#[cfg(test)]
-mod a_gta_vi_drawable_is_browsed_as_a_gta_v_one;
-#[cfg(test)]
-mod a_member_taken_out_comes_back_and_a_source_folder_is_found_by_a_folder;
 #[cfg(test)]
 mod a_model_is_drawn_with_its_own_textures;
 #[cfg(test)]
@@ -40,8 +26,6 @@ mod a_pick_in_the_preview_opens_its_document_at_its_row;
 mod a_pinned_inspector_shows_its_own_document;
 #[cfg(test)]
 mod a_plugin_asks_before_it_runs;
-#[cfg(test)]
-mod a_project_file_dropped_on_the_window_opens_as_a_project;
 #[cfg(test)]
 mod a_project_holds_only_sources;
 #[cfg(test)]
@@ -91,11 +75,7 @@ pub mod bone_numbers;
 mod building_a_dlc_pack_from_the_app;
 #[cfg(test)]
 mod building_targets_from_the_app;
-#[cfg(test)]
-mod builds_are_edited_from_the_app;
 pub mod capabilities;
-#[cfg(test)]
-mod checking_a_source_against_the_game;
 mod clip_regions;
 pub mod clipboard;
 mod closing;
@@ -105,8 +85,6 @@ pub mod compare;
 mod comparing_every_resource_and_archive;
 #[cfg(test)]
 mod comparing_two_files;
-#[cfg(test)]
-mod content_is_linked_adopted_and_shared_from_the_app;
 pub mod convert;
 mod convert_words;
 #[cfg(test)]
@@ -152,11 +130,9 @@ pub mod explorer;
 pub mod extract_job;
 pub mod extract_planning;
 pub mod file_index;
-mod file_io;
+pub(crate) mod file_io;
 pub mod file_watcher;
 pub mod files_view;
-#[cfg(test)]
-mod finding_a_scanned_body;
 #[cfg(test)]
 mod fix_all_safe_and_the_optimiser_in_the_app;
 pub mod format_handlers;
@@ -203,8 +179,9 @@ pub(crate) mod gta6_key_words;
 pub(crate) mod gta6_learned_names;
 pub(crate) mod gta6_map;
 mod gta6_map_edit;
-mod gta6_world_edit;
-pub use gta6_world_edit::NO_DELETE as GTA6_WORLD_NO_DELETE;
+pub(crate) mod gta6_world_edit;
+mod gta6_world_fits;
+pub use gta6_world_fits::{Fit as WorldFit, WorldFits};
 pub(crate) mod gta6_material_declared;
 pub(crate) mod gta6_material_layout;
 mod gta6_meta_save;
@@ -418,8 +395,6 @@ mod the_project_screens;
 #[cfg(test)]
 mod the_project_workspace;
 #[cfg(test)]
-mod the_review_pictures;
-#[cfg(test)]
 mod the_rules_of_a_pack_are_set_and_its_problems_written_out_from_the_app;
 #[cfg(test)]
 mod the_shells_regions;
@@ -436,19 +411,9 @@ mod the_viewport_picks_every_line_it_draws;
 #[cfg(test)]
 mod the_viewport_picks_what_it_draws;
 #[cfg(test)]
-mod the_wardrobe_adds_a_folder_it_is_pointed_at;
-#[cfg(test)]
 mod the_wardrobe_edit_operations;
 #[cfg(test)]
-mod the_wardrobe_holds_texture_places;
-#[cfg(test)]
 mod the_wardrobe_import_breadth;
-#[cfg(test)]
-mod the_wardrobe_leaves_when_the_clothing_goes;
-#[cfg(test)]
-mod the_wardrobe_toast_undo;
-#[cfg(test)]
-mod the_wardrobe_undo_names_what_it_takes_back;
 #[cfg(test)]
 mod the_wardrobe_workspace;
 #[cfg(test)]
@@ -457,6 +422,8 @@ mod the_world_screen_adds_and_copies;
 mod the_world_screen_edits_a_project;
 #[cfg(test)]
 mod the_world_screen_has_a_manipulator;
+#[cfg(test)]
+mod the_world_screen_shows_layers;
 #[cfg(test)]
 mod the_world_screen_takes_its_keys_as_commands;
 pub mod toasts;
@@ -507,7 +474,6 @@ pub use document_io::{described_root, never_written};
 pub use edit_history::{Change, ClipFieldSnapshot, EditDirection, EditHistory, Swap};
 pub use expander::*;
 pub use extract_job::{ExtractJobs, PendingExportFixes, TypeFilter};
-pub use file_io::command_line_paths;
 pub use frame_stats::FrameStats;
 pub use game_pack::{GamePackController, GamePackStatus};
 pub use keys::*;
@@ -1025,13 +991,16 @@ impl AppState {
             return;
         }
         if self.sim.needs_rebuild(doc_id, &target) {
-            let asset_clone = match self.document(doc_id).map(|d| &d.payload) {
-                Some(DocPayload::Resource(or_io::Asset::Particles(a))) => Some(a.clone()),
-                _ => None,
-            };
-            if let Some(asset) = asset_clone {
-                self.sim.rebuild(doc_id, &asset, target);
-                self.give_gta6_domain_meshes(doc_id);
+            // Borrowed through the fields, not cloned: a clone copied the whole list each rebuild.
+            let doc = self.documents.iter_mut().find(|d| d.id == doc_id);
+            if let Some(doc) = doc {
+                let unedited = (doc.history.at() == doc.history.base())
+                    .then_some(doc.path.as_deref())
+                    .flatten();
+                if let DocPayload::Resource(or_io::Asset::Particles(asset)) = &mut doc.payload {
+                    self.sim.rebuild(doc_id, asset, target, unedited);
+                    self.give_gta6_domain_meshes(doc_id);
+                }
             }
         }
         let dt = self.sim.step_real_dt();

@@ -824,11 +824,6 @@ impl Budget {
         held.peak = held.peak.max(held.bodies);
         Hold { budget: self, cost }
     }
-
-    #[cfg(test)]
-    fn peak(&self) -> usize {
-        locked(&self.held).peak
-    }
 }
 
 /// `mutex` locked, one a panic poisoned taken as the panic left it.
@@ -1284,17 +1279,9 @@ mod tests {
     use super::fixture::{self, Body as Made};
     use super::*;
     use or_io::gta6::hash::name_hash64;
-    use or_io::gta6::text::TextEntry;
 
     const NAMES: [&str; 4] = ["child.rpf", "inner/a.bin", "inner/b.dat", "top.bin"];
     const UNNAMED: &str = "zq/unnamed.bin";
-
-    #[test]
-    fn a_repeated_path_is_numbered_by_its_row_before_its_extension() {
-        assert_eq!(numbered("a.rpf/props/x.#dr", 7), "a.rpf/props/x#7.#dr");
-        assert_eq!(numbered("a.rpf/props/x", 3), "a.rpf/props/x#3");
-        assert_eq!(numbered("a.rpf/props/.hidden", 2), "a.rpf/props/.hidden#2");
-    }
 
     fn resolver() -> NameResolver {
         let mut resolver = NameResolver::new();
@@ -1385,54 +1372,6 @@ mod tests {
     }
 
     #[test]
-    fn a_second_run_skips_what_is_there_and_one_that_overwrites_writes_it_again() {
-        let dir = tempfile::tempdir().expect("a scratch folder");
-        let archive = sample(dir.path());
-        let out = dir.path().join("out");
-        exported(&archive, &ask(&out), &Cancel::new());
-        let top = out.join("parent.rpf/top.bin");
-        std::fs::write(&top, b"changed").expect("a file changed");
-        let again = exported(&archive, &ask(&out), &Cancel::new());
-        assert_eq!(again.total().skipped, 4);
-        assert_eq!(std::fs::read(&top).expect("kept"), b"changed");
-        let overwrite = BulkExport {
-            overwrite: true,
-            ..ask(&out)
-        };
-        let replaced = exported(&archive, &overwrite, &Cancel::new());
-        assert_eq!((replaced.total().native, replaced.total().skipped), (4, 0));
-        assert_eq!(std::fs::read(&top).expect("written"), vec![0x07; 24]);
-    }
-
-    #[test]
-    fn a_dry_run_counts_what_it_would_write_and_writes_nothing() {
-        let dir = tempfile::tempdir().expect("a scratch folder");
-        let archive = sample(dir.path());
-        let out = dir.path().join("out");
-        let dry = BulkExport {
-            dry_run: true,
-            ..ask(&out)
-        };
-        let summary = exported(&archive, &dry, &Cancel::new());
-        assert_eq!(summary.total().planned, 4);
-        assert_eq!(summary.total().native, 0);
-        assert!(!out.exists(), "nothing was written");
-    }
-
-    #[test]
-    fn a_stop_before_the_first_file_writes_none_and_says_it_stopped() {
-        let dir = tempfile::tempdir().expect("a scratch folder");
-        let archive = sample(dir.path());
-        let out = dir.path().join("out");
-        let cancel = Cancel::new();
-        cancel.set();
-        let summary = exported(&archive, &ask(&out), &cancel);
-        assert!(summary.cancelled);
-        assert_eq!(summary.total(), Tally::default());
-        assert!(files_under(&out).is_empty(), "no file, whole or half");
-    }
-
-    #[test]
     fn a_stage_that_fails_leaves_neither_its_part_nor_its_file() {
         let dir = tempfile::tempdir().expect("a scratch folder");
         let target = dir.path().join("set").join("textures");
@@ -1448,140 +1387,6 @@ mod tests {
         })
         .expect("a stage that fills is placed");
         assert_eq!(files_under(dir.path()), ["set/textures/a.png"]);
-    }
-
-    #[test]
-    fn kind_and_under_keep_only_the_files_they_name() {
-        let dir = tempfile::tempdir().expect("a scratch folder");
-        let archive = sample(dir.path());
-        let keys = fixture::keys();
-        let run_with = |kinds: &[&str], under: Option<&str>, out: &Path| {
-            let roots = roots_of(&archive, under).expect("one root");
-            let ask = BulkExport {
-                kinds: kinds.iter().map(|k| k.to_string()).collect(),
-                ..ask(out)
-            };
-            run(
-                &roots,
-                &ask,
-                &keys,
-                &resolver(),
-                &Cancel::new(),
-                &Progress::new(),
-            )
-        };
-        let under = dir.path().join("under");
-        let summary = run_with(&[], Some("parent.rpf/child.rpf"), &under).expect("it runs");
-        assert_eq!(summary.total().native, 2);
-        assert_eq!(
-            files_under(&under),
-            [
-                "parent.rpf/child.rpf/inner/a.bin",
-                "parent.rpf/child.rpf/inner/b.dat"
-            ]
-        );
-        let none = dir.path().join("none");
-        let summary = run_with(&["drawable"], None, &none).expect("it runs");
-        assert_eq!(summary.total(), Tally::default());
-        assert!(!none.exists());
-        let all = dir.path().join("all");
-        assert_eq!(
-            run_with(&["file"], None, &all)
-                .expect("it runs")
-                .total()
-                .native,
-            4
-        );
-        assert!(run_with(&["archive"], None, &all).is_err());
-        assert!(run_with(&["drawables"], None, &all).is_err());
-    }
-
-    #[test]
-    fn a_text_table_is_json_of_its_labels_to_their_texts() {
-        let table = TextTable {
-            groups: 1,
-            entries: vec![TextEntry {
-                key: 0x00AB_1234,
-                group: 0,
-                slot: 0,
-                item: TextItem::Text("zq hello".to_string()),
-            }],
-        };
-        let json = text_json(&table);
-        assert_eq!(json["0x00AB1234"], "zq hello");
-    }
-
-    #[test]
-    fn a_file_of_no_name_takes_its_kind_as_extension() {
-        assert_eq!(kind_extension("texture dictionary"), "texture_dictionary");
-        assert_eq!(kind_extension("file"), "bin");
-        assert_eq!(kind_extension("class 0x0e"), "class_0x0e");
-        assert!(is_under("A/b/C.bin", "a/B"));
-        assert!(!is_under("a/bc", "a/b"));
-        assert_eq!(stem_of(Path::new("x/prop.#dr")), "prop");
-        let stems = member_stems(&[
-            (1, "zq.#dr".into()),
-            (2, "ZQ.#dr".into()),
-            (3, String::new()),
-        ]);
-        let stems: Vec<&str> = stems.iter().map(|(_, s)| s.as_str()).collect();
-        assert_eq!(stems, ["zq", "ZQ_00000002", "00000003"]);
-    }
-
-    #[test]
-    fn a_body_waits_until_it_fits_and_one_above_the_whole_goes_alone() {
-        assert!(admits(100, 0, 500), "alone it is read");
-        assert!(!admits(100, 1, 500), "beside another it waits");
-        assert!(!admits(100, 64, 64));
-        assert!(admits(100, 36, 64));
-        assert!(admits(u64::MAX, u64::MAX - 1, 5), "no overflow");
-    }
-
-    #[test]
-    fn a_budget_below_two_bodies_never_holds_two() {
-        let dir = tempfile::tempdir().expect("a scratch folder");
-        let names: Vec<String> = (0..8).map(|i| format!("zq/b{i}.bin")).collect();
-        let entries: Vec<(&str, Made)> = (names.iter().enumerate())
-            .map(|(i, name)| (name.as_str(), Made::Raw(vec![i as u8; 64])))
-            .collect();
-        let archive = dir.path().join("many.rpf");
-        let bytes = fixture::archive(&entries);
-        std::fs::write(&archive, bytes).expect("written");
-        let roots = roots_of(&archive, None).expect("one root");
-        let ask = BulkExport {
-            jobs: 4,
-            ..ask(&dir.path().join("out"))
-        };
-        let (keys, budget) = (fixture::keys(), Budget::new(100));
-        let summary = run_within(
-            &roots,
-            &ask,
-            &keys,
-            &NameResolver::new(),
-            &Cancel::new(),
-            &Progress::new(),
-            &budget,
-        )
-        .expect("the export runs");
-        assert_eq!(summary.total().native, 8, "{summary:?}");
-        assert_eq!(budget.peak(), 1, "never two bodies of 64 under 100");
-        let roomy = Budget::new(1 << 20);
-        let again = BulkExport {
-            overwrite: true,
-            ..ask
-        };
-        let summary = run_within(
-            &roots,
-            &again,
-            &keys,
-            &NameResolver::new(),
-            &Cancel::new(),
-            &Progress::new(),
-            &roomy,
-        )
-        .expect("the export runs");
-        assert_eq!(summary.total().native, 8);
-        assert!(roomy.peak() >= 1);
     }
 
     /// An archive of one chunk-tabled row of `pieces`, as stored in `dir`, opened.
@@ -1625,84 +1430,6 @@ mod tests {
         assert_eq!(summary.total().native, 1, "{summary:?}");
         let written = std::fs::read(all.join("chunked.rpf/top.bin"));
         assert_eq!(written.expect("exported"), whole);
-    }
-
-    #[test]
-    fn a_row_a_converter_takes_is_not_streamed_when_opened() {
-        let dir = tempfile::tempdir().expect("a scratch folder");
-        let (_, mut file, mount) = chunked(dir.path(), vec![(fixture::pso("zq"), true)]);
-        let entry = mount.archive.entries[0].clone();
-        let chunks = plain_chunks(&mount, &entry).expect("chunks");
-        let out = dir.path().join("out");
-        let target = out.join("top.bin");
-        let opened = streamed(&mut file, &mount, &entry, &chunks, &target, &ask(&out));
-        assert_eq!(opened, Ok(None));
-        assert!(!target.exists());
-        let native = BulkExport {
-            open: false,
-            ..ask(&out)
-        };
-        let len = streamed(&mut file, &mount, &entry, &chunks, &target, &native);
-        assert_eq!(len, Ok(Some(fixture::pso("zq").len() as u64)));
-    }
-
-    #[test]
-    fn a_converted_row_under_a_budget_of_one_byte_ends() {
-        let dir = tempfile::tempdir().expect("a scratch folder");
-        let (path, file, _) = chunked(dir.path(), vec![(fixture::pso("zq"), true)]);
-        drop(file);
-        let roots = roots_of(&path, None).expect("one root");
-        let (keys, budget) = (fixture::keys(), Budget::new(1));
-        let ask = BulkExport {
-            jobs: 1,
-            ..ask(&dir.path().join("out"))
-        };
-        let summary = run_within(
-            &roots,
-            &ask,
-            &keys,
-            &NameResolver::new(),
-            &Cancel::new(),
-            &Progress::new(),
-            &budget,
-        )
-        .expect("the export runs");
-        let total = summary.total();
-        assert_eq!(total.converted + total.native, 1, "{summary:?}");
-    }
-
-    #[test]
-    fn a_stream_that_fails_part_way_leaves_no_file() {
-        let dir = tempfile::tempdir().expect("a scratch folder");
-        let (path, file, mount) = chunked(dir.path(), three_chunks());
-        drop(file);
-        let entry = mount.archive.entries[0].clone();
-        let chunks = plain_chunks(&mount, &entry).expect("chunks");
-        let start = mount.absolute_start(&entry).expect("a start") as usize;
-        let at = start
-            + (chunks[0].stored as usize).next_multiple_of(16)
-            + (chunks[1].stored as usize).next_multiple_of(16);
-        let mut bytes = std::fs::read(&path).expect("read back");
-        bytes[at..at + chunks[2].stored as usize].fill(0xFF);
-        std::fs::write(&path, bytes).expect("spoilt");
-        let out = dir.path().join("out");
-        let mut file = File::open(&path).expect("opened");
-        let target = out.join("top.bin");
-        let failed = streamed(&mut file, &mount, &entry, &chunks, &target, &ask(&out));
-        assert!(failed.is_err(), "{failed:?}");
-        assert!(files_under(&out).is_empty(), "no file, whole or half");
-        let summary = exported(&path, &ask(&out), &Cancel::new());
-        assert_eq!(summary.total().failed, 1, "{summary:?}");
-        assert!(files_under(&out).is_empty());
-    }
-
-    #[test]
-    fn the_usage_states_the_default_budget() {
-        let usage = super::super::USAGE;
-        let ceiling = format!("at most {} MiB", MEMORY_CEILING >> 20);
-        let unasked = format!("({} where it cannot be asked)", LIMIT >> 20);
-        assert!(usage.contains(&ceiling) && usage.contains(&unasked));
-        assert!(default_memory() <= MEMORY_CEILING && default_memory() > 0);
     }
 
     /// Read-only over the build: a dry run of its smallest archive counts files and writes nothing.

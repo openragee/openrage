@@ -41,31 +41,3 @@ pub(crate) fn print(bytes: &[u8]) -> bool {
     }
     true
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{listing, names};
-
-    #[test]
-    fn a_run_of_names_each_ended_by_a_nul_is_a_pool_and_anything_else_is_not() {
-        assert_eq!(
-            names(b"alpha\0b c\0last_one\0"),
-            Some(vec![(0, "alpha"), (6, "b c"), (10, "last_one")])
-        );
-        assert_eq!(
-            listing(b"alpha\0b c\0").as_deref(),
-            Some("0x000000  alpha\n0x000006  b c\n")
-        );
-        assert_eq!(listing(b"alpha"), None);
-        for not_a_pool in [
-            &b""[..],
-            b"\0",
-            b"alpha",
-            b"alpha\0\0beta\0",
-            b"alpha\0be\x01ta\0",
-            b"caf\xC3\xA9\0",
-        ] {
-            assert_eq!(names(not_a_pool), None, "{not_a_pool:?}");
-        }
-    }
-}

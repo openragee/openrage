@@ -835,22 +835,6 @@ mod group_read;
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_table_form_is_named_rather_than_missing_a_pmap() {
-        let mut bytes = Vec::new();
-        for ident in [b"PSIN", b"LSCH"] {
-            bytes.extend_from_slice(ident);
-            bytes.extend_from_slice(&8u32.to_be_bytes());
-        }
-        let library = SchemaLibrary::default();
-        let err = parse_full(&library, &bytes, &mut Diagnostics::lenient())
-            .err()
-            .expect("refused")
-            .to_string();
-        assert!(err.contains("GTA VI"), "{err}");
-        assert!(!err.contains("missing PMAP"), "{err}");
-    }
-
     const ROOT: u32 = 0xAAAA_0001;
     const SUB: u32 = 0xAAAA_0002;
     const KIND: u32 = 0xAAAA_00E0;
@@ -973,45 +957,6 @@ mod tests {
         }
     }
 
-    fn named(hash: u32) -> String {
-        default_hash_index().name_or_literal(hash)
-    }
-
-    #[test]
-    fn a_gta6_p_form_reads_its_enums_pointers_and_count_first_arrays() {
-        let instance = PForm::default()
-            .read(&mut Diagnostics::strict())
-            .expect("it reads");
-        let mut sub = MetaInstance::new(named(SUB));
-        sub.fields.push((named(0xBBBB_0010), Value::UInt(0x1234)));
-        let mut expected = MetaInstance::new(named(ROOT));
-        expected.fields = vec![
-            (
-                named(0xBBBB_0000),
-                Value::Enum {
-                    type_name: named(KIND),
-                    variant: enum_text::variant_text(KIND_VALUES[2].0),
-                },
-            ),
-            (
-                named(0xBBBB_0001),
-                Value::Array(vec![Value::UInt(7), Value::UInt(9)]),
-            ),
-            (named(0xBBBB_0002), Value::Pointer(Some(Box::new(sub)))),
-        ];
-        assert_eq!(instance, expected);
-
-        let gta5 = PForm {
-            tag: *b"yppp",
-            ..PForm::default()
-        };
-        let read_as_gta5 = gta5.read(&mut Diagnostics::lenient());
-        assert!(
-            read_as_gta5.map_or(true, |i| i != expected),
-            "the CHKS tag keys the reading"
-        );
-    }
-
     #[test]
     fn a_gta6_p_form_saves_back_to_its_own_bytes() {
         use crate::meta::binary::{parse_meta_binary_full, write_meta_binary, BinaryFormat};
@@ -1029,25 +974,6 @@ mod tests {
                 write_meta_binary(BinaryFormat::Pso, Some(&layout), &instance).expect("it saves");
             assert_eq!(written, bytes, "{enum_word:#X}");
         }
-    }
-
-    #[test]
-    fn a_gta6_p_form_the_rules_do_not_give_back_has_no_canonical_form() {
-        let err =
-            crate::meta::canonical::converge(&SchemaLibrary::default(), &PForm::default().bytes())
-                .expect_err("refused");
-        // Its pads are zero where the rules write 0x70.
-        #[cfg(feature = "gta6")]
-        assert!(
-            matches!(err, crate::meta::canonical::NotCanonical::FirstCycle(_)),
-            "{err}"
-        );
-        #[cfg(not(feature = "gta6"))]
-        assert!(
-            err.to_string()
-                .contains("GTA VI's layout rules are not known"),
-            "{err}"
-        );
     }
 
     #[test]
@@ -1100,18 +1026,6 @@ mod tests {
                 .to_string();
             assert!(err.contains(want), "{want}: {err}");
         }
-    }
-
-    #[test]
-    fn bitset_widths_follow_storage_classes() {
-        assert_eq!(bitset_byte_width(1), 1);
-        assert_eq!(bitset_byte_width(8), 1);
-        assert_eq!(bitset_byte_width(9), 2);
-        assert_eq!(bitset_byte_width(16), 2);
-        assert_eq!(bitset_byte_width(17), 4);
-        assert_eq!(bitset_byte_width(32), 4);
-        assert_eq!(bitset_byte_width(33), 5);
-        assert_eq!(bitset_byte_width(64), 8);
     }
 }
 

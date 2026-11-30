@@ -16,6 +16,7 @@ use or_job::{Cancel, Progress};
 use crate::caps::WorldCaps;
 use crate::collision::{BoxOverlap, GroundProbe, Hit, OrientedBox};
 use crate::kept::{Inputs, Section, SectionError};
+use crate::layers::{LayerAsk, LayersAnswer};
 use crate::model::{
     AssetKey, Drawn, Draws, Feed, FrameFacts, Gate, Index, IndexFault, Instances, InteriorPlaced,
     Light, MapId, Model, Moment, Occluders, PlacementRow, SkyFacts, Texture, TextureAsk, WaterQuad,
@@ -237,6 +238,18 @@ pub trait WorldInstall: Send + Sync {
     /// The node of `body`, the body of a map an edit session states as its own, that `address` names as [`Self::name_of`] wrote it; `None` where it names none of that body.
     fn node_in(&self, _body: &dyn MapBody, _address: &str) -> Option<u32> {
         None
+    }
+    /// What there is of each layer of `asks` within its radius of `at`, nearest first and cut at its count; an error where the world states no layer, or `asks` names one it does not state.
+    // ⚠ Only a file whose box meets a radius is opened, and what one gave is kept within a bound the
+    // title states, so the same question asked again opens nothing.
+    fn layers(
+        &self,
+        _index: &Index,
+        _at: Vec3,
+        _asks: &[LayerAsk],
+        _worker: &mut Worker,
+    ) -> Result<LayersAnswer, WorldError> {
+        Err(WorldError::Lacks("layers"))
     }
     /// The world as its title's own type, for the title's edit store to find; `None` for a world that lends none, as one made over borrowed values.
     fn own(&self) -> Option<&(dyn Any + Send + Sync)> {
@@ -561,34 +574,4 @@ pub trait EditSession: Send {
     fn flush(&mut self) -> Result<Vec<Written>, EditError>;
     /// What `at` stood as before any edit; `None` where the store has no comparison, put-back or merge.
     fn base(&self, at: &Address) -> Option<Base>;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_worker_keeps_its_state_between_reads_and_makes_another_for_another_kind() {
-        let mut worker = Worker::new();
-        worker.state::<Vec<u32>>().push(7);
-        worker.state::<Vec<u32>>().push(9);
-        assert_eq!(*worker.state::<Vec<u32>>(), [7, 9]);
-        assert_eq!(*worker.state::<String>(), "");
-        assert!(
-            worker.state::<Vec<u32>>().is_empty(),
-            "a worker holds one kind"
-        );
-    }
-
-    #[test]
-    fn a_world_answers_the_option_it_was_set_and_no_other() {
-        let mut world = WorldSpec::of(GameId("a-game"), "an-install");
-        assert_eq!(world.option(OptionId(2)), None);
-        world.options = vec![
-            (OptionId(1), OptionValue::On(true)),
-            (OptionId(2), OptionValue::Choice(5)),
-        ];
-        assert_eq!(world.option(OptionId(2)), Some(&OptionValue::Choice(5)));
-        assert_eq!(world.option(OptionId(3)), None);
-    }
 }

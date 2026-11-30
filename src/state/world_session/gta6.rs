@@ -17,9 +17,11 @@ use or_world::pick::Ray;
 use or_world::sentence;
 use or_world::slots::OptionKind;
 
-use super::{Picking, Reason, Standing, Unread, Waiting, WorldFeed, WorldKey, WorldSession};
-use crate::state::gta6_world::worldview::stream::pick::{restated, Found, PickError, Tinted};
-use crate::state::gta6_world::worldview::stream::{Laid, LaidBody, World};
+use super::{
+    LaidTree, Picking, Reason, Standing, Unread, Waiting, WorldFeed, WorldKey, WorldSession,
+};
+use crate::state::gta6_world::worldview::stream::pick::{restated, Found, Kind, PickError, Tinted};
+use crate::state::gta6_world::worldview::stream::{Laid, LaidBody, Rows, World};
 use crate::state::gta6_world::worldview::{viewer, Viewer};
 use crate::state::rpf9_scan::{body_path, View};
 
@@ -34,6 +36,12 @@ pub struct Gta6Session {
     picking: Picking,
     /// What the bridge tints, as the viewer is told at each poll.
     tinted: Option<Tinted>,
+    /// What of its map is picked: what an edit of the map's document can change.
+    kind: Option<Kind>,
+    /// What the bridge draws what is picked through, a drag not yet applied, with the rows the instances it moves are placed by.
+    shift: Option<(Rows, glam::Mat4)>,
+    /// A drag was applied and the selection drawn still places what was dragged by the rows it had before.
+    settling: bool,
     /// The archive that holds the map of what is picked, the offset of the map's body and the place of what is picked in it.
     body: Option<(PathBuf, u64, u32)>,
     /// How many times a click was asked or let go: an answer of another count is of a click no longer wanted.
@@ -61,6 +69,9 @@ impl Gta6Session {
             viewer,
             picking: Picking::Nothing,
             tinted: None,
+            kind: None,
+            shift: None,
+            settling: false,
             body: None,
             asked: 0,
             open: false,
@@ -79,6 +90,11 @@ impl Gta6Session {
             return;
         };
         self.open = false;
+        (self.shift, self.settling) = (None, false);
+        self.kind = answer
+            .as_ref()
+            .ok()
+            .and_then(|found| Some(found.as_ref()?.kind));
         (self.picking, self.tinted, self.body) = match answer {
             Ok(Some(found)) => (
                 Picking::Picked(Arc::new(found.picked)),
@@ -91,6 +107,22 @@ impl Gta6Session {
             }
             Err(why) => (Picking::Missed(Reason::Told(why.to_string())), None, None),
         };
+    }
+
+    /// Whether the selection `viewer` holds still places what is picked by the rows a drag moved it from.
+    fn drawn_as_before(&self, viewer: &Viewer) -> bool {
+        let (Some((from, _)), Some(tinted)) = (self.shift, self.tinted) else {
+            return false;
+        };
+        // Put back where the drag found it, as by an Undo: the shift would move it again.
+        if tinted.rows == from {
+            return false;
+        }
+        viewer.world().is_some_and(|world| {
+            let selected = world.latest();
+            let mut placed = selected.instances.iter();
+            placed.any(|i| i.node == tinted.node && i.rows == from)
+        })
     }
 }
 
@@ -130,6 +162,11 @@ impl WorldSession for Gta6Session {
         viewer.poll();
         // ⚠ After the open: a viewer opened on another install is made anew, with nothing picked.
         viewer.picked = self.tinted;
+        // The drag applied is drawn by the selection itself now: its shift has nothing left to move.
+        if self.settling && !self.drawn_as_before(&viewer) {
+            self.settling = false;
+        }
+        viewer.picked_shift = self.shift;
         // ⚠ Another world draws each map as its archive has it: every document is laid afresh, over the bodies its archives hold now.
         let on = viewer.world().map(World::laid);
         let same = match (&on, &self.laid_on) {
@@ -218,31 +255,56 @@ impl WorldSession for Gta6Session {
     fn clear_pick(&mut self) {
         self.asked += 1;
         (self.picking, self.tinted, self.body, self.open) = (Picking::Nothing, None, None, false);
-        (self.viewer)().picked = None;
+        (self.kind, self.shift, self.settling) = (None, None, false);
+        let mut viewer = (self.viewer)();
+        (viewer.picked, viewer.picked_shift) = (None, None);
     }
 
     fn picking(&self) -> Picking {
         self.picking.clone()
     }
 
+    // ⚠ Pending too while a drag that was applied is still drawn through its shift: the manipulator ends the shift once this says no.
     fn pick_pending(&self) -> bool {
-        self.open
+        self.open || self.settling
     }
 
-    fn picked_takes_edits(&self) -> Result<(), String> {
-        let Some(tinted) = self.tinted else {
-            return Ok(());
-        };
-        let viewer = (self.viewer)();
-        let Some(world) = viewer.world() else {
-            return Ok(());
-        };
-        let map = (world.bodies().read(tinted.node.0)).map_err(|e| e.to_string())?;
-        match map.entities.get(tinted.node.1 as usize) {
-            None => Err(tr!("An instance of a list of props or of grass has no record of its own, so the World screen does not move it").to_string()),
-            Some(e) if e.interior => Err(tr!("What an interior draws is placed by the entity that places the interior, which the World screen does not move yet: Open in the Map screen moves it there").to_string()),
-            Some(_) => Ok(()),
+    // ⚠ By what the click's own thread read of the map: nothing is read here, which is asked every frame.
+    fn picked_takes_edits(&self) -> Result<(), or_world::sentence::Sentence> {
+        match self.kind {
+            Some(Kind::Listed) => Err(crate::state::gta6_world_edit::NO_RECORD),
+            Some(Kind::Interior) => Err(crate::state::gta6_world_edit::OF_AN_INTERIOR),
+            Some(Kind::Entity) | None => Ok(()),
         }
+    }
+
+    fn shift_picked(&mut self, shift: Option<glam::Mat4>) {
+        // The rows a drag began over stay the ones its shift moves, whatever the selection says of what is picked meanwhile.
+        let from = (self.shift.map(|(from, _)| from)).or(self.tinted.map(|tinted| tinted.rows));
+        self.shift = shift.zip(from).map(|(shift, from)| (from, shift));
+        if self.shift.is_none() {
+            self.settling = false;
+        }
+        (self.viewer)().picked_shift = self.shift;
+    }
+
+    fn renumbered_with(&self, path: &Path, parent: Option<u32>) -> Option<Vec<PathBuf>> {
+        let viewer = (self.viewer)();
+        let index = viewer.index.as_ref()?;
+        let (archive, offset) = body_of(path)?;
+        let at = index.archives.iter().position(|a| a == archive)?;
+        let own = |row: &&or_world_gta6::index::MapRow| {
+            row.archive as usize == at && row.offset == offset
+        };
+        let name = index.maps.iter().find(own)?.name;
+        let named = index.maps.iter().filter(|row| {
+            row.name != name && (Some(row.name) == parent || index.parents_of(row).contains(&name))
+        });
+        let paths = named.filter_map(|row| {
+            let archive = index.archives.get(row.archive as usize)?;
+            Some(body_path(archive, row.offset, View::Headerless))
+        });
+        Some(paths.collect())
     }
 
     fn laid_documents(&self) -> Vec<(PathBuf, u64)> {
@@ -251,11 +313,7 @@ impl WorldSession for Gta6Session {
             .collect()
     }
 
-    fn lay_document(
-        &mut self,
-        path: &Path,
-        tree: Option<(u64, &or_io::meta::MetaInstance)>,
-    ) -> Result<(), String> {
+    fn lay_document(&mut self, path: &Path, tree: Option<LaidTree<'_>>) -> Result<(), String> {
         let no_map = || tr!("The world holds no map of this document").to_string();
         let mut viewer = (self.viewer)();
         // ⚠ With no world yet, as while its index is built, nothing is laid and nothing forgotten: the world that comes is laid afresh.
@@ -274,7 +332,11 @@ impl WorldSession for Gta6Session {
         };
         let mut drawn = Ok(());
         let stands = match tree {
-            Some((revision, tree)) => {
+            Some(LaidTree {
+                revision,
+                tree,
+                sections,
+            }) => {
                 // ⚠ Counted as drawn whatever comes of it: a tree that cannot be drawn is not tried again each frame.
                 self.laid.push((path.to_path_buf(), name, revision));
                 let base = match self.bases.entry(name) {
@@ -283,12 +345,26 @@ impl WorldSession for Gta6Session {
                         slot.insert(bodies.read_install(name).map_err(|e| e.to_string())?)
                     }
                 };
-                match or_world_gta6::edit::over(&base.map, tree) {
-                    Some(map) => {
-                        world.lay(LaidBody {
-                            map: map.clone(),
-                            sections: base.sections.clone(),
-                        });
+                // ⚠ The body the document writes first, read as the streamer reads an archive's: an entity taken out, and an index another map's removal lowered, are in it and in no placement of the tree.
+                let written = sections().and_then(|(virtual_section, physical)| {
+                    let read = or_io::gta6::map::stream::open(&virtual_section, &physical);
+                    let map = read.ok().filter(|map| map.name == name)?;
+                    Some(LaidBody {
+                        map,
+                        sections: Some(Arc::new((virtual_section, physical))),
+                    })
+                });
+                let placed = || {
+                    let map = or_world_gta6::edit::over(&base.map, tree)?;
+                    Some(LaidBody {
+                        map,
+                        sections: base.sections.clone(),
+                    })
+                };
+                match written.or_else(placed) {
+                    Some(body) => {
+                        let map = body.map.clone();
+                        world.lay(body);
                         Some(map)
                     }
                     None => {
@@ -311,7 +387,9 @@ impl WorldSession for Gta6Session {
                     picked,
                     body,
                     tinted,
+                    kind: self.kind.unwrap_or(Kind::Entity),
                 };
+                let was = tinted.rows;
                 (self.picking, self.tinted, self.body) = match restated(&found, &map) {
                     Some(found) => (
                         Picking::Picked(Arc::new(found.picked)),
@@ -320,7 +398,13 @@ impl WorldSession for Gta6Session {
                     ),
                     None => (Picking::Nothing, None, None),
                 };
-                viewer.picked = self.tinted;
+                if self.tinted.is_none() {
+                    (self.kind, self.shift) = (None, None);
+                }
+                // A drag applied: its shift stands until the selection drawn places what was dragged by its new rows.
+                let moved = self.tinted.is_some_and(|now| now.rows != was);
+                self.settling = moved && self.shift.is_some_and(|(from, _)| from == was);
+                (viewer.picked, viewer.picked_shift) = (self.tinted, self.shift);
             }
         }
         drawn

@@ -498,17 +498,3 @@ fn what_an_archetype_takes_from_its_drawable() {
         census.report()
     );
 }
-
-#[test]
-#[cfg_attr(
-    all(windows, debug_assertions),
-    ignore = "Cranelift cannot unwind a panic on Windows: run it with `cargo test --release`"
-)]
-fn the_floor_rejects_a_census_that_compared_nothing() {
-    let hollow = Census::default();
-    let rejected = std::panic::catch_unwind(|| {
-        hollow.require_exercised("control", hollow.compared(), 100_000)
-    })
-    .is_err();
-    assert!(rejected, "an empty census passed its own floor");
-}

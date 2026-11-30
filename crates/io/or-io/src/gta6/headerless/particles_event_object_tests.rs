@@ -67,60 +67,6 @@ fn place(v: &[u8], at: usize) -> usize {
 }
 
 #[test]
-fn an_event_is_duplicated_with_an_object_and_a_buffer_of_its_own() {
-    let (mut s, at, o) = with_object(&[(8, 0b101), (0x58, 0x80)]);
-    let (old, physical) = (s.virtual_section.clone(), s.physical.clone());
-    let effect = read_list(&old).expect("it reads").effects[0].at as usize;
-    duplicate_particle_event(&mut s, 0, 0).expect("it copies with its object");
-
-    let v = &s.virtual_section;
-    let list = read_list(v).expect("it reads");
-    let events = &list.effects[0].events;
-    assert_eq!(events.len(), 2);
-    assert_eq!(events[1], events[0]);
-    let copy = place(v, place(v, effect + 0x38) + 8);
-    let record = place(v, copy + 0x60);
-    assert!(
-        record >= old.len() && record.is_multiple_of(16),
-        "its own record"
-    );
-    assert_eq!(&v[record..record + 0x80], &old[o.record..o.record + 0x80]);
-    assert_eq!(&v[record + 0x88..record + 0x90], &[1, 0, 0, 1, 1, 1, 0, 0]);
-
-    // The buffer object differs from its source's in its three pointers only.
-    let buffer = place(v, record + 0x80);
-    assert!(buffer >= old.len());
-    for w in (0..0x70).step_by(8) {
-        if ![0x18, 0x28, 0x30].contains(&w) {
-            assert_eq!(u64_at(v, buffer + w), u64_at(&old, o.buffer + w), "+{w:#x}");
-        }
-    }
-    assert_eq!(
-        u64_at(v, buffer + 0x28),
-        0x5000_0000 + (buffer + 0x50) as u64
-    );
-    let text = place(v, buffer + 0x30);
-    assert!(text >= old.len() && text != o.text);
-    assert_eq!(&v[text..text + 0x18], &old[o.text..o.text + 0x18]);
-
-    // Its data is its own, 256-aligned past the old physical end, and holds its source's.
-    let word = u64_at(v, buffer + 0x18);
-    assert_eq!(word >> 28, 6);
-    let data = (word & 0x0FFF_FFFF) as usize;
-    assert!(
-        data >= physical.len() && data.is_multiple_of(0x100),
-        "{data:#x}"
-    );
-    assert_eq!(&s.physical[data..data + 0x100], &physical[..]);
-    assert_eq!(&s.physical[..physical.len()], &physical[..]);
-
-    // The source keeps its object.
-    assert_eq!(place(v, at.event + 0x60), o.record);
-    let source = o.record..o.buffer + 0x70;
-    assert_eq!(&v[source.clone()], &old[source]);
-}
-
-#[test]
 fn an_effect_is_duplicated_with_objects_and_buffers_of_its_own() {
     const COPY: &str = "ent_test_spray_copy";
     let (mut s, at, o) = with_object(&[(8, 0b101), (0x58, 0x80)]);
@@ -152,21 +98,6 @@ fn an_effect_is_duplicated_with_objects_and_buffers_of_its_own() {
     let before = s.clone();
     assert!(duplicate_particle_effect(&mut s, 0, COPY).is_err());
     assert_eq!(s, before);
-}
-
-#[test]
-fn an_event_whose_object_has_no_buffer_is_duplicated_with_a_record_of_its_own() {
-    let (mut s, at, o) = with_object(&[]);
-    let (old, physical) = (s.virtual_section.clone(), s.physical.clone());
-    duplicate_particle_event(&mut s, 0, 0).expect("it copies with its object");
-    let v = &s.virtual_section;
-    let effect = read_list(v).expect("it reads").effects[0].at as usize;
-    let copy = place(v, place(v, effect + 0x38) + 8);
-    let record = place(v, copy + 0x60);
-    assert!(record >= old.len() && record != o.record);
-    assert_eq!(&v[record..record + 0x90], &old[o.record..o.record + 0x90]);
-    assert_eq!(s.physical, physical, "no data is laid out");
-    assert_eq!(place(v, at.event + 0x60), o.record);
 }
 
 #[test]

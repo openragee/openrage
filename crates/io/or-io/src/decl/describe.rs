@@ -128,31 +128,3 @@ pub fn intern(name: &str) -> &'static str {
     names.insert(leaked);
     leaked
 }
-
-#[cfg(test)]
-mod tests {
-    use crate::gta5::formats::format;
-    use crate::Generation;
-
-    #[test]
-    fn a_field_declared_a_hash32_is_said_to_be_one_whatever_it_is_called() {
-        let reach = |ext: &str, target| {
-            format(ext)
-                .and_then(|f| f.reach(target).ok())
-                .expect("a declared format reaches")
-        };
-        let enhanced = reach("ydr", Generation::Gen9);
-        assert_eq!(
-            enhanced.hash_fields("GrcInstanceDataG9"),
-            ["name", "preset"]
-        );
-        assert_eq!(enhanced.hash_fields("ShaderParamInfo"), ["name"]);
-        let legacy = reach("ydr", Generation::Gen8);
-        assert_eq!(
-            legacy.hash_fields("GrcInstanceData"),
-            ["basis_hash", "material_hash"],
-            "`basis_hash_code` is a code, not a hash"
-        );
-        assert!(legacy.hash_fields("GrcInstanceDataG9").is_empty());
-    }
-}

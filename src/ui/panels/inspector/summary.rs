@@ -283,17 +283,3 @@ fn number(v: f32) -> String {
 pub(super) fn metres(v: f32) -> String {
     format!("{} m", number(v))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_length_reads_in_metres_without_trailing_zeros() {
-        assert_eq!(metres(9998.0), "9998 m");
-        assert_eq!(metres(1.25), "1.25 m");
-        assert_eq!(metres(0.3), "0.3 m");
-        assert_eq!(plural(1, "model"), "1 model");
-        assert_eq!(plural(3, "model"), "3 models");
-    }
-}

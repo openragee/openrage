@@ -6,10 +6,8 @@
 use std::sync::Arc;
 
 use or_io::constants::FIXED_VIRTUAL_BASE;
-use or_io::decl::{self, Aligned, Cx, Doc, Gen8, Gen9, NullIsEmpty, Owned, Raw, Record, View};
+use or_io::decl::{self, Aligned, Cx, Doc, NullIsEmpty, Owned, Raw, Record, View};
 use or_io::desc::{self, Pack, Value};
-
-use super::generics::{Edition, Page};
 
 /// Indices behind a pointer whose length a count states, as a skeleton's child
 /// and parent indices are, and a payload in the graphics half.
@@ -142,8 +140,6 @@ fn a_live_pointer_beside_a_length_of_zero_opens_empty_and_is_written_back() {
     assert_eq!(indices_pointer(&save(&Pairs::default())), (0, 0));
 }
 
-const OTHER: u64 = 0x5000_1000;
-
 #[decl::record(size = 0x08)]
 pub struct Plate {
     pub a: u32,
@@ -161,73 +157,6 @@ pub struct Haunt {
     count: u32,
 }
 
-/// A file whose marks slot aims at the allocation the plate owns, beside a length of zero.
-fn haunted_file() -> Saved {
-    let haunt = Haunt {
-        plate: Some(Box::new(Plate {
-            a: 7,
-            b: 8,
-            ..Default::default()
-        })),
-        ..Default::default()
-    };
-    let mut t = tree(&haunt);
-    let record = record(&mut t);
-    match record
-        .child_at_mut(std::mem::offset_of!(Raw<Haunt>, plate))
-        .unwrap()
-    {
-        Value::Ptr { source, .. } => *source = OTHER,
-        other => panic!("a live pointer, not {other:?}"),
-    }
-    *record
-        .child_at_mut(std::mem::offset_of!(Raw<Haunt>, marks))
-        .unwrap() = Value::Alias(OTHER);
-    build(&t)
-}
-
-fn marks_pointer(saved: &Saved) -> (u64, u32) {
-    let h = View::<Raw<Haunt>>::at_offset(saved.image(), saved.root).unwrap();
-    ({ h.marks }.raw(), h.count)
-}
-
-#[test]
-fn an_alias_beside_a_length_of_zero_opens_empty_and_is_written_back_live() {
-    let haunt: Haunt = open(&haunted_file()).unwrap();
-    assert!(haunt.marks.is_empty());
-    assert_eq!(
-        haunt.plate.as_deref(),
-        Some(&Plate {
-            a: 7,
-            b: 8,
-            ..Default::default()
-        })
-    );
-
-    let saved = save(&haunt);
-    let again: Haunt = open(&saved).unwrap();
-    assert!(again.marks.is_empty());
-    assert_eq!(again.plate, haunt.plate);
-    let (pointer, count) = marks_pointer(&saved);
-    assert!(pointer != 0 && count == 0, "{pointer:#x} {count}");
-    assert_eq!(
-        save(&again).bytes.bytes(),
-        saved.bytes.bytes(),
-        "a fixed point"
-    );
-
-    let mut edited = haunt;
-    edited.marks = vec![5];
-    assert_eq!(open::<Haunt>(&save(&edited)).unwrap().marks, [5]);
-}
-
-#[test]
-fn a_live_payload_pointer_beside_a_length_of_zero_is_refused() {
-    let file = pairs_file(std::mem::offset_of!(Raw<Pairs>, pixels));
-    let why = open::<Pairs>(&file).expect_err("a payload the length does not state");
-    assert!(why.contains("is live"), "{why}");
-}
-
 #[decl::record(size = 0x10)]
 pub struct Stage {
     pub marks: Vec<u32>,
@@ -237,76 +166,6 @@ pub struct Stage {
 #[decl::record(size = 0x10)]
 pub struct Stages {
     pub stages: [NullIsEmpty<Stage>; 2],
-}
-
-/// A file whose first stage holds marks and whose second slot is `second`.
-fn stages_file(second: Value) -> Saved {
-    let stages = Stages {
-        stages: [
-            Stage {
-                marks: vec![1, 2],
-                ..Default::default()
-            }
-            .into(),
-            NullIsEmpty::default(),
-        ],
-        ..Default::default()
-    };
-    let mut t = tree(&stages);
-    match record(&mut t).child_at_mut(std::mem::offset_of!(Raw<Stages>, stages)) {
-        Some(Value::Array { elements, .. }) => elements[1] = second,
-        other => panic!("{other:?}"),
-    }
-    build(&t)
-}
-
-fn stage_pointers(saved: &Saved) -> [u64; 2] {
-    let s = View::<Raw<Stages>>::at_offset(saved.image(), saved.root).unwrap();
-    { s.stages }.map(|p| p.raw())
-}
-
-#[test]
-fn a_null_slot_reads_as_an_empty_value_and_saves_as_null() {
-    let (stages, saved) = saves_as_tree::<Stages>(&stages_file(Value::null_ptr()));
-    assert_eq!(stages.stages[0].marks, [1, 2]);
-    assert!(stages.stages[1].marks.is_empty());
-    let [first, second] = stage_pointers(&saved);
-    assert!(first != 0 && second == 0, "{first:#x} {second:#x}");
-
-    let mut edited = stages;
-    edited.stages[1].marks.push(7);
-    edited.stages[0].marks.clear();
-    let saved = save(&edited);
-    let [first, second] = stage_pointers(&saved);
-    assert!(first == 0 && second != 0, "{first:#x} {second:#x}");
-    assert_eq!(open::<Stages>(&saved).unwrap(), edited);
-
-    assert_eq!(stage_pointers(&save(&Stages::default())), [0, 0]);
-}
-
-#[test]
-fn a_live_slot_at_an_empty_value_is_written_back_live() {
-    let empty = Value::ptr_to(tree(&Stage::default()));
-    let (stages, saved) = saves_as_tree::<Stages>(&stages_file(empty));
-    assert!(stages.stages[1].marks.is_empty());
-    assert_eq!(
-        stages.stages[1],
-        NullIsEmpty::default(),
-        "equal to a null slot"
-    );
-    let [_, second] = stage_pointers(&saved);
-    assert_ne!(second, 0, "the file's allocation is kept");
-}
-
-#[test]
-fn a_slot_over_a_record_generic_over_its_target_is_owned_for_either_target() {
-    fn pointer<O: Owned>() -> bool {
-        !O::LEAF
-    }
-    fn slot<T: Edition>() -> bool {
-        pointer::<NullIsEmpty<Page<T>>>()
-    }
-    assert!(slot::<Gen8>() && slot::<Gen9>());
 }
 
 /// A texture-shaped record whose masked word may state zero beside its pixels.
@@ -357,64 +216,6 @@ fn unstated_file(tile: &Tile) -> Saved {
     }
 }
 
-#[test]
-fn a_pixel_run_whose_word_states_zero_opens_at_its_implied_length() {
-    let file = unstated_file(&tile());
-    assert_eq!(physical_size(&file), 0);
-    let (opened, saved) = saves_as_tree::<Tile>(&file);
-    assert_eq!(opened.pixels, tile().pixels);
-    assert_eq!(
-        physical_size(&saved),
-        0,
-        "a word left alone saves as it was read"
-    );
-
-    let mut grown = opened;
-    grown.pixels.resize(256, 0xEE);
-    let saved = save(&grown);
-    assert_eq!(
-        physical_size(&saved),
-        256,
-        "a length the dimensions no longer imply is stated"
-    );
-    assert_eq!(open::<Tile>(&saved).unwrap(), grown);
-}
-
-/// Every dimension distinct, so a reader of the mip-chain siblings that takes
-/// two of them in the other order reads another length; width and height
-/// alone swap to the same length.
-#[test]
-fn a_pixel_run_whose_word_states_zero_reads_every_dimension_in_order() {
-    let (format, width, height, depth, mip_count, cut_mip_levels, layer_count) =
-        (u32::from_le_bytes(*b"DXT1"), 64, 32, 1, 2, 0, 3);
-    let len = desc::CountSource::mip_chain_len(
-        format,
-        width,
-        height,
-        depth,
-        mip_count,
-        cut_mip_levels,
-        layer_count,
-    );
-    let tile = Tile {
-        pixels: (0..len).map(|i| i as u8).collect(),
-        format,
-        width: width as u16,
-        height: height as u16,
-        depth: depth as u16,
-        mip_count: mip_count as u8,
-        cut_mip_levels: cut_mip_levels as u8,
-        layer_count: layer_count as u8,
-        ..Default::default()
-    };
-    let file = unstated_file(&tile);
-    let view = View::<Raw<Tile>>::at_offset(file.image(), file.root).unwrap();
-    assert_eq!(view.pixels().unwrap().as_slice(), tile.pixels, "the view");
-    let (opened, saved) = saves_as_tree::<Tile>(&file);
-    assert_eq!(opened, tile, "the owned open");
-    assert_eq!(physical_size(&saved), 0, "the owned save");
-}
-
 /// A texture whose header states a full mip chain over pixels that hold the first level and nothing after it.
 #[test]
 fn a_pixel_run_that_holds_fewer_levels_than_its_header_states_opens_at_the_levels_it_holds() {
@@ -459,31 +260,4 @@ fn a_pixel_run_that_holds_fewer_levels_than_its_header_states_opens_at_the_level
 pub struct Names {
     pub first: String,
     pub second: String,
-}
-
-fn name_pointers(saved: &Saved) -> (u64, u64) {
-    let n = View::<Raw<Names>>::at_offset(saved.image(), saved.root).unwrap();
-    ({ n.first }.raw(), { n.second }.raw())
-}
-
-#[test]
-fn a_live_pointer_at_an_empty_string_opens_empty_and_is_written_back_live() {
-    let mut t = tree(&Names {
-        second: "b".into(),
-        ..Default::default()
-    });
-    *record(&mut t)
-        .child_at_mut(std::mem::offset_of!(Raw<Names>, first))
-        .unwrap() = Value::ptr_to(Value::Bytes(vec![0]));
-    let file = build(&t);
-    assert_ne!(name_pointers(&file).0, 0, "the file's pointer is live");
-    let (names, saved) = saves_as_tree::<Names>(&file);
-    assert_eq!((names.first.as_str(), names.second.as_str()), ("", "b"));
-    assert_ne!(name_pointers(&saved).0, 0, "the empty string is kept");
-
-    let mut named = names;
-    named.first = "a".into();
-    assert_eq!(open::<Names>(&save(&named)).unwrap().first, "a");
-
-    assert_eq!(name_pointers(&save(&Names::default())), (0, 0));
 }

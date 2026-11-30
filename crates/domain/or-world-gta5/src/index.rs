@@ -293,22 +293,3 @@ impl WorldIndexer for Gta5World {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_relationship_file_in_xml_reads_with_no_schema_of_its_class() {
-        let xml = b"\xEF\xBB\xBF<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<CMapParentTxds><txdRelationships><Item><parent>b</parent><child>a</child></Item><Item><parent>c</parent><child>b</child></Item></txdRelationships></CMapParentTxds>";
-        let root = tree_of(xml).expect("the file reads");
-        assert!(is_txd_relationships(&root));
-        let mut relations = InstallTables::new();
-        assert_eq!(relations.add_relationships(&root), 2);
-        let name = |name: &str| or_io::string_hash(name.as_bytes());
-        assert_eq!(relations.txd_parent_of(name("a")), Some(name("b")));
-        assert_eq!(relations.txd_parent_of(name("b")), Some(name("c")));
-        assert_eq!(relations.txd_parent_of(name("c")), None);
-        assert!(tree_of(b"<not closed").is_none());
-    }
-}

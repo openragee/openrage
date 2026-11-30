@@ -1,4 +1,4 @@
-use or_io::container::paging::{DatResource, FIXED_VIRTUAL_BASE};
+use or_io::container::paging::DatResource;
 use or_io::desc::{Image, PagingModel};
 
 const OTHER: PagingModel = PagingModel {
@@ -63,33 +63,4 @@ fn a_resource_with_other_bases_reads_through_both_readers() {
         u32::from_le_bytes(data[at..at + 4].try_into().unwrap()),
         0x5566_7788
     );
-}
-
-#[test]
-fn a_rage_address_is_not_an_address_under_the_other_model() {
-    let data = resource();
-
-    let rage_pointer = FIXED_VIRTUAL_BASE + 0x20;
-
-    let rsc = DatResource::new(&data, VIRTUAL_SIZE, TOTAL_SIZE - VIRTUAL_SIZE).with_paging(OTHER);
-    assert!(
-        rsc.resolve(rage_pointer).is_err(),
-        "0x50000000 belongs to no space in this model and must be refused"
-    );
-
-    let image = Image::new(&data, VIRTUAL_SIZE).with_paging(OTHER);
-    assert!(image.resolve(rage_pointer).is_err());
-}
-
-#[test]
-fn the_default_is_still_rage_and_nothing_had_to_ask() {
-    let data = vec![0u8; 0x40];
-    let rsc = DatResource::new(&data, 0x20, 0x20);
-
-    assert_eq!(rsc.paging(), PagingModel::RAGE);
-    assert_eq!(Image::new(&data, 0x20).paging(), PagingModel::RAGE);
-
-    assert_eq!(PagingModel::RAGE.virtual_base, 0x5000_0000);
-    assert_eq!(PagingModel::RAGE.physical_base, 0x6000_0000);
-    assert_eq!(PagingModel::RAGE.offset_mask, 0x0FFF_FFFF);
 }

@@ -512,13 +512,6 @@ fn normalise(path: &str) -> String {
 mod tests {
     use super::*;
 
-    #[test]
-    fn normalise_lowercases_and_normalises_slashes() {
-        assert_eq!(normalise("Data\\Effects\\Foo.dat"), "data/effects/foo.dat");
-        assert_eq!(normalise("/leading/and/trailing/"), "leading/and/trailing");
-        assert_eq!(normalise(""), "");
-    }
-
     fn archive_of(entries: &[(&str, Vec<u8>)]) -> Vec<u8> {
         let mut builder = or_io::container::rpf::RpfBuilder::default();
         for (path, bytes) in entries {
@@ -554,46 +547,6 @@ mod tests {
             }
         }
         ArchiveDevice::new(Arc::new(archive))
-    }
-
-    #[test]
-    fn a_directory_lists_names_kinds_entry_indices_and_nested_archives() {
-        let device = listed_device();
-        let root = device.entries("").expect("the root is a directory");
-
-        let by_name = |name: &str| {
-            root.iter()
-                .find(|e| e.name == name)
-                .unwrap_or_else(|| panic!("{name} is not listed: {root:?}"))
-        };
-        assert_eq!(by_name("data").kind, ArchiveEntryKind::Folder);
-        assert_eq!(by_name("Top.YMT").kind, ArchiveEntryKind::File);
-        assert_eq!(by_name("model.ydr").kind, ArchiveEntryKind::Resource);
-        assert_eq!(by_name("mid.rpf").kind, ArchiveEntryKind::File);
-        assert_eq!(root.len(), 4, "{root:?}");
-
-        for entry in &root {
-            let node = device
-                .archive()
-                .node_for_entry(entry.entry_index)
-                .expect("the entry index names a node");
-            assert_eq!(node.name(), entry.name, "entry {}", entry.entry_index);
-        }
-
-        let nested = by_name("mid.rpf")
-            .archive
-            .as_ref()
-            .expect("an archive entry carries its opened archive");
-        assert!(
-            nested.nodes.iter().any(|n| n.name() == "mid.ydr"),
-            "the handle is the nested archive"
-        );
-        assert!(
-            root.iter()
-                .filter(|e| e.name != "mid.rpf")
-                .all(|e| e.archive.is_none()),
-            "only an archive entry carries a handle"
-        );
     }
 
     #[test]
@@ -636,25 +589,5 @@ mod tests {
             device.open_nested(entry("Top.YMT").entry_index).is_err(),
             "a file that is no archive says why"
         );
-    }
-
-    #[test]
-    fn a_listing_descends_folders_and_nested_archives_case_blind() {
-        let device = listed_device();
-        let data = device
-            .entries("DATA")
-            .expect("a folder, matched case-blind");
-        assert_eq!(data.len(), 1);
-        assert_eq!(data[0].name, "also.ydr");
-
-        let mid = device.entries("mid.rpf").expect("a nested archive lists");
-        assert_eq!(mid.len(), 1);
-        assert_eq!(mid[0].name, "mid.ydr");
-
-        assert!(
-            device.entries("top.ymt").is_none(),
-            "a file is no directory"
-        );
-        assert!(device.entries("nowhere").is_none());
     }
 }

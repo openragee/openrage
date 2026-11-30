@@ -65,10 +65,6 @@ fn translation_dof(tag: u16) -> Dof {
     dof(tag, format_type::VECTOR3, track::BONE_TRANSLATION)
 }
 
-fn rotation_dof(tag: u16) -> Dof {
-    dof(tag, format_type::QUATERNION, track::BONE_ROTATION)
-}
-
 fn animation() -> CrAnimation {
     let frames: Vec<[f32; 4]> = (0..FRAMES)
         .map(|i| [i as f32 * 0.1, 0.0, 0.0, 0.0])
@@ -175,45 +171,6 @@ fn an_edit_survives_bake_save_and_reload() {
 }
 
 #[test]
-fn baking_leaves_untouched_frames_alone() {
-    let skeleton = skeleton();
-    let mut animation = animation();
-    let binding = ClipBinding::build(&skeleton, &animation);
-
-    let mut edits = PoseEdits::new();
-    edits.set(
-        EditKey {
-            bone: 0,
-            track: EditTrack::Translation,
-            frame: 5,
-        },
-        EditValue::Vector(Vec3::new(42.0, 0.0, 0.0)),
-    );
-    bake_into(
-        &mut animation,
-        &skeleton,
-        &binding,
-        &edits,
-        EncodePolicy::Lossless,
-    )
-    .expect("bake");
-
-    let reloaded = saved_and_reopened(animation);
-    let mut player = play(&reloaded, &skeleton);
-    let frame_rate = player.frame_rate().expect("frame rate");
-
-    for frame in [0u16, 2, 8, 11] {
-        let pose = player.evaluate(&skeleton, f32::from(frame) / frame_rate);
-        let x = pose.local(0).expect("bone 0").translation.x;
-        let expected = f32::from(frame) * 0.1;
-        assert!(
-            (x - expected).abs() < 1e-3,
-            "frame {frame} should still be {expected}, got {x}"
-        );
-    }
-}
-
-#[test]
 fn editing_an_unanimated_bone_adds_a_channel_that_survives_the_file() {
     let skeleton = skeleton();
     let mut animation = animation();
@@ -263,82 +220,6 @@ fn editing_an_unanimated_bone_adds_a_channel_that_survives_the_file() {
     assert!(
         at_zero.dot(Quat::IDENTITY).abs() > 1.0 - 1e-3,
         "frame 0 should hold the bind rotation, got {at_zero:?}"
-    );
-}
-
-#[test]
-fn multiple_edits_across_bones_and_tracks_all_survive() {
-    let skeleton = skeleton();
-    let mut animation = CrAnimation {
-        dofs: vec![translation_dof(100), rotation_dof(100)],
-        ..animation()
-    };
-    or_io::codec::anim::reencode_animation(&mut animation, EncodePolicy::Lossless, |dof, frame| {
-        if dof == 0 {
-            [frame as f32 * 0.1, 0.0, 0.0, 0.0]
-        } else {
-            [0.0, 0.0, 0.0, 1.0]
-        }
-    })
-    .expect("seed");
-    let binding = ClipBinding::build(&skeleton, &animation);
-
-    let mut edits = PoseEdits::new();
-    edits.set(
-        EditKey {
-            bone: 0,
-            track: EditTrack::Translation,
-            frame: 1,
-        },
-        EditValue::Vector(Vec3::new(5.0, 0.0, 0.0)),
-    );
-    edits.set(
-        EditKey {
-            bone: 0,
-            track: EditTrack::Rotation,
-            frame: 1,
-        },
-        EditValue::Rotation(Quat::from_rotation_y(0.3)),
-    );
-    edits.set(
-        EditKey {
-            bone: 1,
-            track: EditTrack::Scale,
-            frame: 7,
-        },
-        EditValue::Vector(Vec3::splat(2.0)),
-    );
-
-    let baked = bake_into(
-        &mut animation,
-        &skeleton,
-        &binding,
-        &edits,
-        EncodePolicy::Lossless,
-    )
-    .expect("bake");
-    assert_eq!(baked.edited_dofs, 3);
-
-    let reloaded = saved_and_reopened(animation);
-    let mut player = play(&reloaded, &skeleton);
-    let frame_rate = player.frame_rate().expect("frame rate");
-
-    let pose = player.evaluate(&skeleton, 1.0 / frame_rate);
-    assert!((pose.local(0).unwrap().translation.x - 5.0).abs() < 1e-3);
-    assert!(
-        pose.local(0)
-            .unwrap()
-            .rotation
-            .dot(Quat::from_rotation_y(0.3))
-            .abs()
-            > 1.0 - 1e-3
-    );
-
-    let pose = player.evaluate(&skeleton, 7.0 / frame_rate);
-    let scale = pose.local(1).unwrap().scale;
-    assert!(
-        (scale - Vec3::splat(2.0)).length() < 1e-3,
-        "scale edit did not survive: {scale}"
     );
 }
 

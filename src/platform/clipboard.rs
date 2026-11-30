@@ -148,15 +148,4 @@ pub mod fake {
             }
         })
     }
-
-    /// Explorer's Copy of `paths`.
-    #[cfg(test)]
-    pub fn copied_in_explorer(paths: Vec<PathBuf>) {
-        HELD.with(|held| {
-            *held.borrow_mut() = Held {
-                files: paths,
-                from_elsewhere: true,
-            }
-        });
-    }
 }

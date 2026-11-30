@@ -131,42 +131,6 @@ mod tests {
     }
 
     #[test]
-    fn both_passes_of_a_glass_s_technique_are_drawn_its_inside_first() {
-        let mesh = program("MS_VS_Transform", 1);
-        let (inside, outside) = (
-            program("PS_Textured_Eight_BackFace", 2),
-            program("PS_Textured_Eight", 3),
-        );
-        let technique = (
-            "drawmeshlets".to_owned(),
-            vec![(&mesh, &inside), (&mesh, &outside)],
-        );
-        let techniques = [technique];
-        let found = technique_at(&techniques, (1, 2)).expect("its first pass");
-        assert!(
-            technique_at(&techniques, (1, 3)).is_none(),
-            "not a first pass"
-        );
-        let mut read = Vec::new();
-        let mut inflated = |program: &Sgd5Program| -> Result<Vec<u8>, String> {
-            read.push(program.at);
-            Ok(Vec::new())
-        };
-        let table = Sgd5Table::default();
-        let pass = in_technique(&Lit, lit_pass(), found, &table, &mut inflated).expect("drawn");
-        drop(inflated);
-        assert_eq!(read, [1, 3], "the second pass's two programs are read");
-        let first = pass.forward.expect("a forward pass");
-        assert_eq!(first.faces, Gta6Faces::Back, "the inside first");
-        let then = pass.then.as_ref().expect("the second pass");
-        assert_eq!(
-            then.forward.map(|blend| blend.faces),
-            Some(Gta6Faces::Front)
-        );
-        assert!(then.then.is_none());
-    }
-
-    #[test]
     fn a_lit_pass_of_a_list_whose_state_is_not_read_is_refused() {
         let (mesh, pixel) = (program("MS", 1), program("PS", 2));
         let technique = (

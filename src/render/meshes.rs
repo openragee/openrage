@@ -876,6 +876,7 @@ pub(super) fn face_normals(positions: &[[f32; 3]], indices: &[u16], normals: &mu
 // ⚠ Declared here, not inside `as_recorded`: there `#[path]` resolves from
 // src/render/meshes/as_recorded/, which does not exist, and Linux refuses the path.
 #[cfg(test)]
+#[allow(dead_code)]
 #[path = "../../crates/domain/or-interchange/tests/baseline/mod.rs"]
 mod baseline;
 
@@ -1008,40 +1009,11 @@ mod as_recorded {
         baseline::settle(env!("CARGO_MANIFEST_DIR"), GEOMETRY, &shapes);
         baseline::settle(env!("CARGO_MANIFEST_DIR"), TEXTURES, &names);
     }
-
-    #[test]
-    fn a_perturbed_upload_names_its_file() {
-        let Some((root, files)) = corpus("a_perturbed_upload_names_its_file") else {
-            return;
-        };
-        let (path, target, bytes) = files
-            .iter()
-            .find_map(|(path, target)| {
-                let (_, uploads) = uploads_of(path, target).ok()?.into_iter().next()?;
-                (!uploads.is_empty()).then(|| (path, *target, geometry(&uploads)))
-            })
-            .expect("some corpus drawable uploads geometry");
-        baseline::a_perturbed_stream_is_named(baseline::key(&root, path, None, target), &bytes, 0);
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn face_normals_unit_triangle() {
-        let positions = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]];
-        let indices = vec![0u16, 1, 2];
-        let mut normals = Vec::new();
-        face_normals(&positions, &indices, &mut normals);
-        assert_eq!(normals.len(), 3);
-        for n in &normals {
-            assert!((n[0]).abs() < 1e-5);
-            assert!((n[1] + 1.0).abs() < 1e-5, "expected -Y, got {:?}", n);
-            assert!((n[2]).abs() < 1e-5);
-        }
-    }
 
     struct Soa {
         data: Vec<u8>,

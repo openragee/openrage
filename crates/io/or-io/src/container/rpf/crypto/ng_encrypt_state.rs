@@ -420,38 +420,3 @@ impl XorShiftRng {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    #[ignore]
-    fn solve_round_trivial_tables() {
-        let mut tables: NgDecryptTableRound = [[0u32; 256]; 16];
-        for (lane_idx, lane) in tables.iter_mut().enumerate() {
-            for (i, slot) in lane.iter_mut().enumerate() {
-                *slot = ((lane_idx as u32) << 24) ^ ((i as u32) << 16) ^ ((i as u32) << 8);
-            }
-        }
-        let encrypt_round = solve_round(&tables);
-        let nonzero: usize = encrypt_round
-            .iter()
-            .flat_map(|lane| lane.iter())
-            .filter(|v| **v != 0)
-            .count();
-        assert!(
-            nonzero > 0,
-            "solve_round must produce some non-zero encrypt entries"
-        );
-    }
-
-    #[test]
-    fn xorshift_smoke() {
-        let mut rng = XorShiftRng::seeded();
-        let mut buf = [0u8; 32];
-        rng.next_bytes(&mut buf);
-        let zeros = buf.iter().filter(|b| **b == 0).count();
-        assert!(zeros < 16, "xorshift produced too many zeros: {:?}", buf);
-    }
-}

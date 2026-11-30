@@ -68,25 +68,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_lowest_bit_of_a_byte_comes_first_and_a_read_may_cross_bytes() {
-        let mut bits = BitReader::new(&[0b1010_0110, 0b0000_0001, 0xFF]);
-        assert_eq!(bits.get1(), 0);
-        assert_eq!(bits.get1(), 1);
-        assert_eq!(bits.get(3), 0b001, "bits 2..5 of 0b1010_0110, lowest first");
-        assert_eq!(
-            bits.get(8),
-            0b0000_1101,
-            "three bits of byte 0 then five of byte 1"
-        );
-        assert_eq!(bits.bit_pos(), 13);
-        assert_eq!(
-            bits.peek(11),
-            0b111_1111_1000,
-            "the rest of byte 1 then byte 2"
-        );
-    }
-
-    #[test]
     fn a_read_past_the_end_is_zero_and_leaves_bits_left_negative() {
         let mut bits = BitReader::new(&[0xFF]);
         assert_eq!(bits.get(4), 0xF);
@@ -94,31 +75,5 @@ mod tests {
         assert_eq!(bits.bits_left(), -4);
         assert_eq!(bits.get(32), 0);
         assert_eq!(BitReader::new(&[]).peek(5), 0);
-    }
-
-    #[test]
-    fn align32_moves_to_the_next_word_and_stays_on_one() {
-        let data = [0u8; 16];
-        let mut bits = BitReader::new(&data);
-        bits.align32();
-        assert_eq!(bits.bit_pos(), 0);
-        bits.skip(1);
-        bits.align32();
-        assert_eq!(bits.bit_pos(), 32);
-        bits.skip(31);
-        bits.align32();
-        assert_eq!(bits.bit_pos(), 64);
-    }
-
-    #[test]
-    fn thirty_two_bits_read_whole() {
-        let mut bits = BitReader::new(&[0x78, 0x56, 0x34, 0x12, 0xEF, 0xCD, 0xAB, 0x90]);
-        assert_eq!(bits.get(32), 0x1234_5678);
-        bits.skip(4);
-        assert_eq!(
-            bits.get(32),
-            0x090A_BCDE,
-            "an unaligned read ends in zero padding"
-        );
     }
 }

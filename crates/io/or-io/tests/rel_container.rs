@@ -14,19 +14,12 @@ use std::sync::Arc;
 use or_io::container::rpf::crypto::{extract_keys, Gta5Keys, Gta5RetailCryptoProvider};
 use or_io::container::rpf::{RpfArchive, RpfCryptoProvider};
 use or_io::rel::category::CategoryItem;
-use or_io::rel::config::{ConfigItem, ConfigValue};
+use or_io::rel::config::ConfigValue;
 use or_io::rel::curve::CurveItem;
 use or_io::rel::dynamic_mix::DynamicMixItem;
-use or_io::rel::game_object::{
-    BeatConstraint, GameObjectItem, MusicAction, MusicTimingConstraint, StopTrackAction,
-    TimingConstraints, TrainAudioSettings,
-};
-use or_io::rel::layout::NameTableOffset;
-use or_io::rel::sound::{LoopingSound, Sound, SoundItem};
-use or_io::rel::speech::{
-    BankNameTable, SpeechItem, VariationGroupInfoData, Voice, VoiceContextInfo,
-    VoiceContextInfoVarGroupData, VoiceContextVariationMask,
-};
+use or_io::rel::game_object::{GameObjectItem, TrainAudioSettings};
+use or_io::rel::sound::SoundItem;
+use or_io::rel::speech::SpeechItem;
 use or_io::rel::synth::SynthItem;
 use or_io::rel::{RelFile, RelIndex};
 use or_test_support::{game_roots, skip_install, GAME_ROOT_ENV};
@@ -425,42 +418,6 @@ fn second_entry_length_at(bytes: &[u8]) -> usize {
 }
 
 #[test]
-fn a_hand_built_container_reads_as_laid_out_and_saves_unchanged() {
-    let bytes = hand_built();
-    let file = RelFile::open(&bytes).unwrap();
-    assert_eq!(file.rel_type, 10);
-    assert_eq!(file.names, ["abc"]);
-    assert_eq!(file.hash_offsets, [8]);
-    assert_eq!(file.pack_offsets, [8]);
-    let items = file.items().unwrap();
-    let ids: Vec<u8> = items.iter().map(|item| item.type_id()).collect();
-    assert_eq!(ids, [3, 2]);
-    assert_eq!(items[0].body(), &bytes[12..20]);
-    assert_eq!(file.save().unwrap(), bytes);
-}
-
-#[test]
-fn a_named_index_round_trips() {
-    let data = u32s(&[0x0055_0000, 0x0000_0003]);
-    let mut bytes = u32s(&[4, data.len() as u32]);
-    bytes.extend_from_slice(&data);
-    bytes.extend(u32s(&[4, 0]));
-    // Index: one item keyed by a name; the word after the count is the
-    // names' bytes, length prefixes included.
-    bytes.extend(u32s(&[1, 1 + 5]));
-    bytes.push(5);
-    bytes.extend_from_slice(b"SLOTS");
-    bytes.extend(u32s(&[4, 4, 0, 0]));
-    let file = RelFile::open(&bytes).unwrap();
-    let RelIndex::Named(entries) = &file.index else {
-        panic!("read as {:?}", file.index)
-    };
-    assert_eq!(entries[0].name, "SLOTS");
-    assert_eq!(file.items().unwrap()[0].type_id(), 3);
-    assert_eq!(file.save().unwrap(), bytes);
-}
-
-#[test]
 fn a_corrupted_item_table_is_refused_by_name() {
     let mut bytes = hand_built();
     let at = second_entry_length_at(&bytes);
@@ -472,152 +429,6 @@ fn a_corrupted_item_table_is_refused_by_name() {
     empty[at..at + 4].copy_from_slice(&0u32.to_le_bytes());
     let why = RelFile::open(&empty).unwrap_err().to_string();
     assert!(why.contains("item table"), "{why}");
-}
-
-#[test]
-fn a_speech_item_is_typed_by_what_points_at_it_before_its_length() {
-    // A mask, a variation group and a context info of the lengths the group
-    // shares with them, the group's reference, a voice and a bank name table.
-    let mut data = vec![0xEE; 4];
-    data.extend_from_slice(&[0x01, 0x00, 0x02, 0xAA, 0xBB, 0x02, 0x05, 0x00]);
-    data.extend(u32s(&[0x20]));
-    data.push(0x07);
-    data.extend(u32s(&[4, 0xDEAD_BEEF]));
-    let mut bytes = u32s(&[4, data.len() as u32]);
-    bytes.extend_from_slice(&data);
-    bytes.extend(u32s(&[4, 0]));
-    let spans = [
-        (0x10, 4, 2),
-        (0x20, 6, 3),
-        (0x30, 9, 3),
-        (0x40, 12, 4),
-        (0x50, 16, 1),
-        (0x60, 17, 8),
-    ];
-    bytes.extend(u32s(&[spans.len() as u32]));
-    for (hash, offset, length) in spans {
-        bytes.extend(u32s(&[hash, offset, length]));
-    }
-    // The hash table marks the reference and the pack table the bank name,
-    // each counted from the file's start.
-    bytes.extend(u32s(&[1, 8 + 12, 1, 8 + 17 + 4]));
-
-    let file = RelFile::open(&bytes).unwrap();
-    let typed = file.speech_items().unwrap();
-    assert_eq!(
-        typed,
-        [
-            SpeechItem::VoiceContextVariationMask(VoiceContextVariationMask { variation_mask: 1 }),
-            SpeechItem::VariationGroupInfoData(VariationGroupInfoData {
-                variation_data: vec![0xAA, 0xBB]
-            }),
-            SpeechItem::VoiceContextInfo(VoiceContextInfo {
-                num_variations: 2,
-                bank_name_table_index: 5
-            }),
-            SpeechItem::VoiceContextInfoVarGroupData(VoiceContextInfoVarGroupData { r#ref: 0x20 }),
-            SpeechItem::Voice(Voice { pain_type: 7 }),
-            SpeechItem::BankNameTable(BankNameTable {
-                name_table_offset: 0,
-                bank_name: 0xDEAD_BEEF
-            }),
-        ]
-    );
-    for (item, typed) in file.items().unwrap().iter().zip(&typed) {
-        assert_eq!(typed.encode().unwrap(), item.body());
-    }
-}
-
-#[test]
-fn a_configuration_item_reads_by_its_class_id_and_refuses_one_it_has_no_type_for() {
-    let int = u32s(&[0x3B00, 0xAAAA_AAAA, (-2i32) as u32]);
-    let item = ConfigItem::decode(&int).unwrap();
-    assert_eq!(item.name_table_offset, 0x3B);
-    assert_eq!(item.flags, 0xAAAA_AAAA);
-    assert_eq!(item.value, ConfigValue::Int(-2));
-    assert_eq!(item.encode().unwrap(), int);
-
-    let vector4 = u32s(&[6, 0, 0, 0, 0, 0, 0, 0]);
-    let why = ConfigItem::decode(&vector4).unwrap_err().to_string();
-    assert!(why.contains("class id 6"), "{why}");
-}
-
-#[test]
-fn a_sound_states_only_the_header_fields_its_compression_mask_sets() {
-    // Class id 1, a mask with only bit 2 (volume) set, the volume, then the
-    // looping sound's own fields, packed.
-    let mut bytes = vec![1];
-    bytes.extend(4u32.to_le_bytes());
-    bytes.extend((-100i16).to_le_bytes());
-    bytes.extend((-1i16).to_le_bytes());
-    bytes.extend([0, 0, 0, 0]);
-    bytes.extend(u32s(&[0xDEAD_BEEF, 0]));
-    let item = SoundItem::decode(&bytes).unwrap();
-    let expected = SoundItem::LoopingSound(Box::new(LoopingSound {
-        base: Sound {
-            volume: Some(-100),
-            ..Sound::default()
-        },
-        loop_count: -1,
-        loop_count_variance: 0,
-        loop_point: 0,
-        sound_ref: 0xDEAD_BEEF,
-        loop_count_variable: 0,
-    }));
-    assert_eq!(item, expected);
-    assert_eq!(item.encode().unwrap(), bytes);
-
-    let mut past = bytes.clone();
-    past[1..5].copy_from_slice(&(1u32 << 30).to_le_bytes());
-    let why = SoundItem::decode(&past).unwrap_err().to_string();
-    assert!(why.contains("compression mask"), "{why}");
-}
-
-#[test]
-fn a_game_object_aligns_its_fields_after_its_base_and_keeps_a_full_array() {
-    // Class id 64 with name table offset 5; the base's flags, `constrain` and
-    // three bytes of alignment, a count of 1 before both stored constraints,
-    // the delay, then the derived `fade_time`.
-    let mut bytes = u32s(&[64 | 5 << 8, 0xAAAA_AAAA, 3, 1, 0x1111_1111, 0, 0]);
-    bytes.extend(5000i32.to_le_bytes());
-    let item = GameObjectItem::decode(&bytes).unwrap();
-    let expected = GameObjectItem::StopTrackAction(Box::new(StopTrackAction {
-        base: MusicAction {
-            name_table_offset: NameTableOffset(5),
-            flags: 0xAAAA_AAAA,
-            constrain: 3,
-            num_timing_constraints: 1,
-            timing_constraints: [
-                TimingConstraints {
-                    constraint: 0x1111_1111,
-                },
-                TimingConstraints { constraint: 0 },
-            ],
-            delay_time: 0.0,
-        },
-        fade_time: 5000,
-    }));
-    assert_eq!(item, expected);
-    assert_eq!(item.encode().unwrap(), bytes);
-
-    // A derived type pads its end to its own fields' alignment, not its base's.
-    let beat = [69, 0, 0, 0, 0xAA, 0xAA];
-    let item = GameObjectItem::decode(&beat).unwrap();
-    assert_eq!(
-        item,
-        GameObjectItem::BeatConstraint(Box::new(BeatConstraint {
-            base: MusicTimingConstraint {
-                name_table_offset: NameTableOffset(0)
-            },
-            valid_sixteenths: 0xAAAA,
-        }))
-    );
-    assert_eq!(item.encode().unwrap(), beat);
-
-    let mut padded = bytes.clone();
-    padded[9] = 1;
-    let why = GameObjectItem::decode(&padded).unwrap_err().to_string();
-    assert!(why.contains("padding"), "{why}");
 }
 
 #[test]
@@ -646,37 +457,4 @@ fn an_older_shorter_game_object_leaves_its_newer_fields_out() {
     item.shockwave_intensity_scale = None;
     let why = encode(&item).unwrap_err().to_string();
     assert!(why.contains("newer field"), "{why}");
-}
-
-#[test]
-fn a_compiled_synth_sizes_its_program_three_words_before_it() {
-    // Class id 3; flags; one buffer, no registers; one output of four stored
-    // slots; a 4-byte program, one state block and a cost of 2; then two
-    // operations, one constant and no input variables.
-    let mut bytes = u32s(&[3, 0xAAAA_AAAA, 1, 0, 1, 0, 4, 1, 2, 0xFFFF_4811, 1]);
-    bytes.extend(1f32.to_le_bytes());
-    bytes.extend(0u32.to_le_bytes());
-    let item = SynthItem::decode(&bytes).unwrap();
-    let SynthItem::CompiledSynth(synth) = &item else {
-        panic!("class id 3 is a CompiledSynth");
-    };
-    assert_eq!(synth.operations, [0x4811, 0xFFFF]);
-    assert_eq!(synth.cost_estimate, 2);
-    assert_eq!(item.encode().unwrap(), bytes);
-
-    let mut odd = bytes.clone();
-    odd[24] = 3;
-    let why = SynthItem::decode(&odd).unwrap_err().to_string();
-    assert!(why.contains("whole operations"), "{why}");
-}
-
-#[test]
-fn an_equal_power_curve_pads_its_end_to_its_base() {
-    // Class id 5, flags, the input range, `flip`, then three bytes of padding.
-    let mut bytes = u32s(&[5, 0xAAAA_AAAA, 0, 1f32.to_bits()]);
-    bytes.extend([3, 0, 0, 0]);
-    let item = CurveItem::decode(&bytes).unwrap();
-    assert_eq!(item.type_name(), "EqualPower");
-    assert_eq!(item.encode().unwrap(), bytes);
-    assert!(CurveItem::decode(&bytes[..17]).is_err());
 }

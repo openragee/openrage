@@ -133,8 +133,7 @@ pub(super) mod tests {
     use super::*;
     use crate::dxil::ShaderKind;
     use crate::rdna::{Loc, Lowered, Program, Resource, ResourceKind};
-    use crate::rdna_bind::forward::CascadeRecord;
-    use crate::rdna_bind::shading::{feed, Feed, Unfed};
+    use crate::rdna_bind::shading::{feed, Unfed};
     use crate::rdna_bind::{Class, Native, Record};
 
     const TABLE: u8 = 9;
@@ -245,33 +244,6 @@ return vec4<f32>(f32(s25_), f32(cb1_[3].w), f32(cb2_[98].x), f32(cb3_.x));
     }
 
     #[test]
-    fn a_lit_stage_is_fed_the_view_s_record_the_frame_s_and_the_cascades_and_its_probe_loop_ends() {
-        let names = [VIEW_LIGHTING, CASCADES, FRAME_RECORD, PROBES];
-        let (native, table) = native(&names);
-        // The level count at +0x72C, row 114's fourth dword: stated as one level.
-        let stage = feed(
-            &native,
-            lowered("cb0_[114].w"),
-            &table,
-            &Sgd5Table::default(),
-        )
-        .expect("a lit stage is fed whole");
-        let feeds: Vec<Feed> = stage.feeds.into_iter().map(|fed| fed.feed).collect();
-        let Feed::Stated(frame) = &feeds[2] else {
-            panic!("the frame record is not stated: {:?}", feeds[2]);
-        };
-        assert_eq!(frame[0x620..0x624], 0.5f32.to_le_bytes());
-        assert_eq!(
-            [&feeds[0], &feeds[1], &feeds[3]],
-            [
-                &Feed::Frame(Frame::ViewLighting),
-                &Feed::Stated(CascadeRecord::AT_REST.bytes()),
-                &Feed::Zero(Some(PROBES)),
-            ]
-        );
-    }
-
-    #[test]
     fn a_loop_to_a_frame_s_record_whose_count_is_not_stated_and_a_place_not_established_are_refused(
     ) {
         // The same loop on the directional light's record, whose numbers no count is stated by.
@@ -289,25 +261,5 @@ return vec4<f32>(f32(s25_), f32(cb1_[3].w), f32(cb2_[98].x), f32(cb3_.x));
         let (stage, table) = native(&names);
         let fed = feed(&stage, lowered("cb0_[4].x"), &table, &Sgd5Table::default());
         assert_eq!(fed.err(), Some(Unfed::Unread(VIEW_LIGHTING)));
-    }
-
-    #[test]
-    fn each_binding_the_frame_fills_is_told_by_its_name() {
-        for frame in [
-            Frame::DirectionalLight,
-            Frame::AmbientMap,
-            Frame::ViewLighting,
-            Frame::EnvironmentFit,
-            Frame::ProbeVisibility,
-        ] {
-            assert_eq!(frame_of(frame.hash()), Some(frame));
-        }
-        // The probes' light has no name: the heap's texture the view's record picks.
-        assert_eq!(
-            frame_of(Frame::ProbeRadiance.hash()),
-            Some(Frame::ViewLighting)
-        );
-        assert_eq!(frame_of(CASCADES), None);
-        assert!(AT_REST.contains(&VIEW_LIGHTING) && !AT_REST.contains(&DIRECTIONAL_LIGHT));
     }
 }

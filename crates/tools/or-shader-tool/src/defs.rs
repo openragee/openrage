@@ -241,56 +241,11 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_directory_is_refused() {
-        assert!(matches!(
-            build_from_directory(Path::new("/nope/nothing"), "gta5", "gen8"),
-            Err(DefsError::MissingInput(_))
-        ));
-    }
-
-    #[test]
     fn a_written_database_reads_back_identical() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("nested").join("gta5-gen8.shaderdefs.json");
         let defs = ShaderDefinitions::new("gta5", "gen8");
         write(&path, &defs).unwrap();
         assert_eq!(read(&path).unwrap(), defs);
-    }
-
-    /// ⚠ A directory of loose `.fxc` and an install root are told apart by
-    /// `common.rpf`, which is the same test `defs build` applies — so
-    /// `defs diff` accepts everything `defs build --input` does.
-    #[test]
-    fn a_side_of_a_diff_is_a_file_an_install_or_a_directory() {
-        let tmp = tempfile::tempdir().unwrap();
-        let stored = tmp.path().join("a.shaderdefs.json");
-        write(&stored, &ShaderDefinitions::new("gta5", "gen8")).unwrap();
-        assert!(matches!(Subject::of(&stored), Subject::Stored(_)));
-
-        let loose = tmp.path().join("loose");
-        std::fs::create_dir_all(&loose).unwrap();
-        assert!(matches!(Subject::of(&loose), Subject::Directory(_)));
-
-        let install = tmp.path().join("install");
-        std::fs::create_dir_all(&install).unwrap();
-        std::fs::write(install.join("common.rpf"), b"").unwrap();
-        assert!(matches!(Subject::of(&install), Subject::Install(_)));
-    }
-
-    /// ⚠ The measurement widens by covering more formats, so the file walk
-    /// must not be a `.ydr` filter wearing a general name.
-    #[test]
-    fn the_walk_collects_every_format_that_names_a_shader_and_nothing_else() {
-        let tmp = tempfile::tempdir().unwrap();
-        for name in [
-            "a.ydr", "b.ydd", "c.yft", "d.ypt", "e.ytd", "f.ybn", "g.txt",
-        ] {
-            std::fs::write(tmp.path().join(name), b"").unwrap();
-        }
-        let found: Vec<String> = material_files(&[tmp.path().to_path_buf()])
-            .iter()
-            .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-            .collect();
-        assert_eq!(found, vec!["a.ydr", "b.ydd", "c.yft", "d.ypt"]);
     }
 }

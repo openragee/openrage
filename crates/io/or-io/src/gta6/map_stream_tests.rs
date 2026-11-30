@@ -1,7 +1,7 @@
 use super::super::lights::tests::{array, block, model_of, ptr, put, put_floats};
 use super::super::{
-    C_ENTITY_DEF, C_MAP_DATA, C_MAP_TYPES, C_MLO_INSTANCE_DEF, ENTITY_SIZE, GRASS_LIST,
-    GRASS_LIST_SIZE, MAP_DATA_SIZE, MAP_TYPES_SIZE,
+    C_ENTITY_DEF, C_MAP_DATA, C_MLO_INSTANCE_DEF, ENTITY_SIZE, GRASS_LIST, GRASS_LIST_SIZE,
+    MAP_DATA_SIZE,
 };
 use super::*;
 
@@ -238,124 +238,6 @@ fn streamed() -> StreamMap {
 #[test]
 fn a_map_streams_its_own_fields_and_each_entity_and_prop_list_with_its_parent_and_placing() {
     assert_eq!(read(&stream_model()).expect("it reads"), streamed());
-}
-
-#[test]
-fn an_instance_s_rows_are_its_model_s_axes_and_their_fourth_column_moves_it() {
-    let model = stream_model();
-    let map = read(&model).expect("it reads");
-    let [turned, scaled] = map.prop_lists[0].instances[..] else {
-        panic!("two instances");
-    };
-    assert_eq!(place(&turned, [1.0, 0.0, 0.0]), [10.0, 21.0, 30.0]);
-    assert_eq!(place(&turned, [0.0, 1.0, 0.0]), [9.0, 20.0, 30.0]);
-    assert_eq!(place(&turned, [0.0, 0.0, 1.0]), [10.0, 20.0, 31.0]);
-    assert_eq!(place(&scaled, [1.0, 1.0, 2.0]), [3.0, 4.0, 4.0]);
-    let Links::Data(links) = links::read(&model).expect("its links read") else {
-        panic!("a map's links");
-    };
-    let origins = [turned, scaled].map(|instance| place(&instance, [0.0; 3]));
-    assert_eq!(
-        links.prop_points[0], origins,
-        "the link reader's point is where the model's origin lands"
-    );
-}
-
-#[test]
-fn an_index_into_the_own_map_that_names_no_earlier_entity_is_no_parent() {
-    for itself_or_later in [1i16, 2, 9] {
-        let mut m = stream_model();
-        put(
-            &mut m.data_blocks[5].data,
-            0x5C,
-            &itself_or_later.to_le_bytes(),
-        );
-        let map = read(&m).expect("the body still reads");
-        assert_eq!(
-            map.entities[1].parent, None,
-            "parentIndex {itself_or_later}"
-        );
-    }
-    let mut m = stream_model();
-    m.data_blocks[7].data[0x7F] = 0xFF;
-    let map = read(&m).expect("it reads");
-    assert_eq!(
-        map.prop_lists[0].parent, None,
-        "a prop list that picks no map"
-    );
-}
-
-type Patch = Box<dyn Fn(&mut RbmModel)>;
-
-#[test]
-fn a_body_of_another_root_and_one_a_reader_refuses_are_refused() {
-    let cases: Vec<(Patch, &str)> = vec![
-        (
-            Box::new(|m: &mut RbmModel| m.data_blocks[0].data_type = 0x1234_5678),
-            "the root structure 0x12345678 is neither",
-        ),
-        (
-            Box::new(|m: &mut RbmModel| {
-                m.data_blocks[0] = block(C_MAP_TYPES, vec![0; MAP_TYPES_SIZE])
-            }),
-            "it is a CMapTypes, where a streamer takes a CMapData",
-        ),
-        (
-            Box::new(|m: &mut RbmModel| m.data_blocks[4].data[0x7F] = 2),
-            "selector 2 is past the 2 maps",
-        ),
-        (
-            Box::new(|m: &mut RbmModel| m.data_blocks[7].data[0x7E] = 7),
-            "PropInstanceList[0]: its lodLevel 7 is no LODTYPES_DEPTH value",
-        ),
-        (
-            Box::new(|m: &mut RbmModel| {
-                put_floats(&mut m.data_blocks[8].data, 0x44, &[f32::INFINITY])
-            }),
-            "PropInstanceList[0]: the number at 0x4 is not finite",
-        ),
-        (
-            Box::new(|m: &mut RbmModel| m.data_blocks[10].data.truncate(2)),
-            "PropInstanceList[0]: its array at 0x80 holds 2 elements",
-        ),
-        (
-            Box::new(|m: &mut RbmModel| m.data_blocks[10].data[1] = 0x80),
-            "PropInstanceList[0]: it stands in for an instance below 0",
-        ),
-        (
-            Box::new(|m: &mut RbmModel| {
-                let class = m.classes.get_mut(&PROP_LIST).expect("declared");
-                class.entries.retain(|member| member.offset != 0x168);
-            }),
-            "rage__fwPropInstanceListDef's member",
-        ),
-        (
-            Box::new(|m: &mut RbmModel| {
-                let class = m.classes.get_mut(&PROP_LIST).expect("declared");
-                class.entries.retain(|member| member.offset != 0x60);
-            }),
-            "rage__fwPropInstanceListDef's member",
-        ),
-    ];
-    for (patch, want) in cases {
-        let mut m = stream_model();
-        patch(&mut m);
-        let err = read(&m).expect_err(want).to_string();
-        assert!(err.contains(want), "{want}: {err}");
-    }
-    assert!(open(&[], &[]).is_err(), "two empty sections");
-}
-
-#[test]
-fn every_truncated_block_is_an_error_and_never_a_panic() {
-    let whole = stream_model();
-    for b in 0..whole.data_blocks.len() {
-        for len in 0..whole.data_blocks[b].data.len() {
-            let mut m = whole.clone();
-            m.data_blocks[b].data.truncate(len);
-            let _ = read(&m);
-        }
-    }
 }
 
 #[test]

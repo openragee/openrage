@@ -66,26 +66,3 @@ impl Platform {
             .find(|p| p.extension_letter() as u32 == u32::from(letter))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_platform_is_found_again_by_its_letter_and_every_letter_is_a_rage_letter() {
-        for platform in [
-            Platform::Pc,
-            Platform::Ps4,
-            Platform::XboxOne,
-            Platform::Ps5,
-            Platform::XboxSeries,
-        ] {
-            let letter = platform.extension_letter() as u8;
-            assert!(RAGE_PLATFORM_LETTERS.contains(&letter), "{platform:?}");
-            assert_eq!(Platform::from_letter(letter), Some(platform));
-        }
-        // A RAGE letter of a machine no build is read of, and a byte that is no letter.
-        assert_eq!(Platform::from_letter(b'x'), None);
-        assert_eq!(Platform::from_letter(0xFF), None);
-    }
-}

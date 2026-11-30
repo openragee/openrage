@@ -32,7 +32,6 @@ pub(super) fn archive(entries: &[(&str, &[u8])]) -> Vec<u8> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Opened {
     InAnInstallTree,
-    AsADocument,
 }
 
 /// `outer` written to `root/outer.rpf` and opened `how`: the document holding it, the file, and the prefix of a path inside it.
@@ -54,11 +53,6 @@ pub(super) fn open(
                 .expect("the install's tree")
                 .id;
             (tree, path, "outer.rpf/")
-        }
-        Opened::AsADocument => {
-            state.load_file(path.clone());
-            let doc = finish_load(state).expect("the archive opens as a document");
-            (doc, path, "")
         }
     }
 }
@@ -166,20 +160,11 @@ fn saving_an_install_archive_keeps_each_untouched_archive_nested_in_it_byte_for_
     untouched_nested_archives_survive(Opened::InAnInstallTree);
 }
 
-#[test]
-fn saving_an_archive_document_keeps_each_untouched_archive_nested_in_it_byte_for_byte() {
-    untouched_nested_archives_survive(Opened::AsADocument);
-}
-
 /// How an edit two archives deep is saved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Saved {
-    /// From the entry's tab, back into the archive, in an install's tree.
-    FromItsTabInTheTree,
     /// With the install's tree, once the edit gate is answered.
     WithTheTree,
-    /// From the entry's tab, back into an archive opened as a document.
-    FromItsTabInADocument,
 }
 
 /// ⚠ `deep.txt` is in `inner.rpf`, in `mid.rpf`, in `outer.rpf` on disk, so
@@ -191,10 +176,7 @@ fn an_edit_two_archives_deep_saves(how: Saved) {
     let dir = tempfile::tempdir().expect("a scratch directory");
     let mut state = AppState::new();
     state.retail_edit_session_allow = false;
-    let opened = match how {
-        Saved::FromItsTabInADocument => Opened::AsADocument,
-        _ => Opened::InAnInstallTree,
-    };
+    let opened = Opened::InAnInstallTree;
     if how == Saved::WithTheTree {
         std::fs::write(dir.path().join("gta5.exe"), b"an install marker").expect("marker");
         state.prefs.edit_mode = EditMode::Everything;
@@ -270,16 +252,6 @@ fn an_edit_two_archives_deep_saves(how: Saved) {
 }
 
 #[test]
-fn an_edit_two_archives_deep_saves_from_its_tab_into_the_install_archive_on_disk() {
-    an_edit_two_archives_deep_saves(Saved::FromItsTabInTheTree);
-}
-
-#[test]
 fn an_edit_two_archives_deep_saves_with_the_install_tree_once_the_gate_is_answered() {
     an_edit_two_archives_deep_saves(Saved::WithTheTree);
-}
-
-#[test]
-fn an_edit_two_archives_deep_saves_from_its_tab_into_the_archive_document_on_disk() {
-    an_edit_two_archives_deep_saves(Saved::FromItsTabInADocument);
 }

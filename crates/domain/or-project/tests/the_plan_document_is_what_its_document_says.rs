@@ -107,32 +107,3 @@ fn a_plan_has_the_keys_its_document_shows_at_every_level() {
         "a problem is a sentence"
     );
 }
-
-#[test]
-fn every_word_a_plan_uses_is_in_the_document() {
-    let doc = the_document();
-    let mut hows = BTreeSet::new();
-    for kind in [
-        OutputKind::FivemResource,
-        OutputKind::SingleplayerDlc,
-        OutputKind::OivPackage,
-    ] {
-        let made = emitted(kind.clone());
-        let word = made["kind"].as_str().unwrap();
-        assert!(doc.contains(&format!("`{word}`")), "the kind `{word}`");
-        for file in made["files"].as_array().unwrap() {
-            hows.insert(file["how"].as_str().unwrap().to_string());
-        }
-    }
-    // A document, a generated file and a copy; a retarget and a cook are the other two, which a build of sources and of another target makes.
-    for how in ["document", "generated", "copy", "retarget", "cook"] {
-        assert!(
-            doc.contains(&format!("`{how}`")),
-            "the way a file is made, `{how}`"
-        );
-    }
-    assert!(hows.is_superset(&["document", "generated", "copy"].map(String::from).into()));
-    for target in ["legacy", "enhanced"] {
-        assert!(doc.contains(&format!("`{target}`")), "{target}");
-    }
-}

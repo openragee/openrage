@@ -15926,6 +15926,120 @@ msgstr "GTA VI 存档记录 {slot}：{title}"
 msgid "A save writes every block's text as it is held, so a save nothing edited is written as the same bytes"
 msgstr "保存时会按原样写出每个块的文本，因此没有任何编辑的存档会写出相同的字节"
 
+msgid "A console story save: file 0 was deciphered with the game's executable, and a save writes it back under its header and tag, with file 1 beside it restated"
+msgstr "主机版剧情存档：文件 0 已用游戏可执行文件解密，保存时会以原有的文件头和签名写回，并更新旁边的文件 1"
+
+msgid "The game resets every statistic of a save whose statistics block was edited"
+msgstr "统计数据块被编辑过的存档，游戏会重置其全部统计数据"
+
+msgid "An enciphered story save: set the GTA VI install folder in Settings, then open it again to edit it"
+msgstr "已加密的剧情存档：请在设置中指定 GTA VI 安装文件夹，然后重新打开以进行编辑"
+
+msgid "Set every cash slot to its cap"
+msgstr "将每个现金槽位设为上限"
+
+msgid "BuckMe account: frozen"
+msgstr "BuckMe 账户：已冻结"
+
+msgid "BuckMe account: not frozen"
+msgstr "BuckMe 账户：未冻结"
+
+msgid "Unfreeze the BuckMe account"
+msgstr "解冻 BuckMe 账户"
+
+msgid "Freeze the BuckMe account"
+msgstr "冻结 BuckMe 账户"
+
+msgid "Raise every physique level to its most"
+msgstr "将每项体格等级提升到上限"
+
+msgid "The save's file 1 is not restated: {e}"
+msgstr "存档的文件 1 未更新：{e}"
+
+msgid "Wallet"
+msgstr "钱包"
+
+msgid "BuckMe account"
+msgstr "BuckMe 账户"
+
+msgid "BuckMe savings"
+msgstr "BuckMe 储蓄"
+
+msgid "Inventory record {record}"
+msgstr "物品栏记录 {record}"
+
+msgid "$, at most {cap}"
+msgstr "$，最多 {cap}"
+
+msgid "$ in each of {items} items, at most {cap} each: {sum} $ in all"
+msgstr "$（{items} 个物品各自的数额，每个最多 {cap}）：共 {sum} $"
+
+msgid "{on} of {count} unlocks are on"
+msgstr "{count} 项解锁中有 {on} 项已开启"
+
+msgid "Filter by hash"
+msgstr "按哈希筛选"
+
+msgid "{unlock}, state {state}"
+msgstr "{unlock}，状态 {state}"
+
+msgid "Character {character}, flags"
+msgstr "角色 {character}，标志"
+
+msgid "Premium card"
+msgstr "高级卡"
+
+msgid "reasons held: {reasons}"
+msgstr "持有的原因：{reasons}"
+
+msgid "{character}, three levels of at most {most}"
+msgstr "{character}，三项等级，最高 {most}"
+
+msgid "Group {group}: {count} contents"
+msgstr "分组 {group}：{count} 项内容"
+
+msgid "Content hashes to count as completed, one a line or with spaces between"
+msgstr "要计为已完成的内容哈希，每行一个或用空格分隔"
+
+msgid "in group"
+msgstr "分组"
+
+msgid "Count as completed"
+msgstr "计为已完成"
+
+msgid "Category {category}: {count} names"
+msgstr "类别 {category}：{count} 个名称"
+
+msgid "List this name or 0x hash"
+msgstr "添加此名称或 0x 哈希"
+
+msgid "Money"
+msgstr "金钱"
+
+msgid "Unlocks"
+msgstr "解锁"
+
+msgid "Characters"
+msgstr "角色"
+
+msgid "Physique"
+msgstr "体格"
+
+msgid "Completed content"
+msgstr "已完成内容"
+
+msgid "Discoveries"
+msgstr "发现"
+
+msgid "Write as the slot of another save…"
+msgstr "以另一个存档的槽位写入…"
+
+msgid "The save now writes as slot {slot}: save it as file 0 of a version folder of that slot"
+msgstr "存档现在将写为槽位 {slot}：请把它保存为该槽位某个版本文件夹中的文件 0"
+
+msgid "That file is no console story save this executable opens: {e}"
+msgstr "该文件不是此可执行文件能打开的主机版剧情存档：{e}"
+
 msgid "a packed story save"
 msgstr "打包的剧情存档"
 
@@ -19188,8 +19302,38 @@ msgstr "该世界没有说明所要求的内容"
 msgid "The opening was cancelled"
 msgstr "打开操作已取消"
 
-msgid "The World screen takes no entity of a GTA VI map out yet: Open in the Map screen removes it there, with the maps that name its map renumbered"
-msgstr "世界界面暂时无法从 GTA VI 的地图中移除实体：“在“地图”界面中打开”会在那里移除它，并为指向其地图的各地图重新编号"
+msgid "An entity is already being taken out of a map: wait for it, or stop it in the job list"
+msgstr "已有实体正在从地图中移除：请等待完成，或在任务列表中停止它"
+
+msgid "The world's index holds no row of this map, so the maps that name it are not known and the entity is not taken out"
+msgstr "世界的索引中没有此地图的行，因此无法得知引用它的地图，实体不会被移除"
+
+msgid "{edit}. The maps it renumbers took it in the same step, which one Undo takes back: {maps}"
+msgstr "{edit}。它重新编号的地图在同一步骤中接受了此编辑，一次“撤销”即可还原：{maps}"
+
+msgid "{map} was changed since the removal renumbered it, so its step stays: Undo of that map's document takes it back"
+msgstr "{map} 在移除操作为其重新编号之后又被更改，因此它的步骤保留：在该地图的文档中“撤销”可将其还原"
+
+msgid "This map's document is written back as no body, so no save could hold a change of it and none is made: {why}"
+msgstr "此地图的文档无法写回为主体，因此任何保存都无法保留对它的更改，故不作更改：{why}"
+
+msgid "Checking whether the changed map still fits its place in its archive…"
+msgstr "正在检查更改后的地图是否仍能放回其归档中的原位…"
+
+msgid "The changed map fits its place: saved into a copy of its archive, it goes in as a patched copy, whose table is unchanged"
+msgstr "更改后的地图能放回原位：保存到其归档的副本时，它将作为修补副本写入，其表保持不变"
+
+msgid "The changed map does not fit its place: saved into a copy of its archive, it needs a rebuilt archive, which the game refuses ({why})"
+msgstr "更改后的地图无法放回原位：保存到其归档的副本时，它需要重建的归档，而游戏会拒绝重建的归档（{why}）"
+
+msgid "Whether the changed map fits its place in its archive is not known: {why}"
+msgstr "无法得知更改后的地图是否能放回其归档中的原位：{why}"
+
+msgid "Takes the entity out of its map, with every map that names its map renumbered, as one step of Undo"
+msgstr "将实体从其地图中移除，并为引用其地图的每个地图重新编号，作为“撤销”的一步"
+
+msgid "An entity is being taken out: the maps that name its map are being read"
+msgstr "正在移除实体：正在读取引用其地图的地图"
 
 msgid "The world holds no map of this document"
 msgstr "世界中没有此文档的地图"
@@ -19200,11 +19344,95 @@ msgstr "此地图添加或移除了实体，世界界面暂时不会绘制这一
 msgid "The world names what is selected by no body of an archive"
 msgstr "世界没有用任何归档主体来指称所选内容"
 
-msgid "An instance of a list of props or of grass has no record of its own, so the World screen does not move it"
-msgstr "道具或草丛列表中的实例没有自己的记录，因此世界界面不会移动它"
+msgid "An instance of a list of props or of grass has no record of its own, so the World screen changes nothing of it"
+msgstr "道具或草丛列表中的实例没有自己的记录，因此世界界面不会更改它的任何内容"
 
-msgid "What an interior draws is placed by the entity that places the interior, which the World screen does not move yet: Open in the Map screen moves it there"
-msgstr "内景所绘制的内容由放置该内景的实体放置，世界界面暂时无法移动它：“在“地图”界面中打开”可在那里移动它"
+msgid "What an interior draws is placed by the entity that places the interior, which the World screen neither moves nor takes out: Open in the Map screen moves it there"
+msgstr "内景所绘制的内容由放置该内景的实体放置，世界界面既不移动也不移除它：“在“地图”界面中打开”可在那里移动它"
 
 msgid "A change made here is a step of its map's document, opened behind this screen, which Undo takes back. Saving that document into a copy of its archive writes a patched copy where the changed body fits its place, else a rebuilt archive, which the game refuses because only its maker can sign the table; Save As writes the body as a file of its own. The build's own files are never written"
 msgstr "在这里所做的更改是其地图文档的一个步骤，该文档会在此界面后方打开，可用“撤销”还原。将该文档保存到其归档的副本中时，如果更改后的主体能放回原位，则写入修补副本，否则写入重建的归档；由于只有其制作者才能为表签名，游戏会拒绝重建的归档；“另存为”会将主体写成单独的文件。构建版本自身的文件绝不会被写入"
+
+msgid "Layers"
+msgstr "图层"
+
+msgid "Navmesh"
+msgstr "导航网格"
+
+msgid "Posts"
+msgstr "桩"
+
+msgid "Zones"
+msgstr "区域"
+
+msgid "Posts alone"
+msgstr "仅桩"
+
+msgid "Road nodes"
+msgstr "道路节点"
+
+msgid "Road links"
+msgstr "道路连接"
+
+msgid "Occluder boxes"
+msgstr "遮挡盒"
+
+msgid "Occlude models"
+msgstr "遮挡模型"
+
+msgid "Far lights"
+msgstr "远处灯光"
+
+msgid "Time cycle zones"
+msgstr "时间周期区域"
+
+msgid "Map boxes"
+msgstr "地图范围盒"
+
+msgid "Occlusion and lights"
+msgstr "遮挡与灯光"
+
+msgid "Within {radius} m: {count}"
+msgstr "{radius} 米内：{count}"
+
+msgid "Within {radius} m: {count} nearest drawn, {left} more left out"
+msgstr "{radius} 米内：绘制最近的 {count} 个，另有 {left} 个未绘制"
+
+msgid "Being read…"
+msgstr "正在读取…"
+
+msgid "{layer}: {category}"
+msgstr "{layer}：{category}"
+
+msgid "At {place}"
+msgstr "位于 {place}"
+
+msgid "Stated by {file}"
+msgstr "由 {file} 给出"
+
+msgid "Address: {address}"
+msgstr "地址：{address}"
+
+msgid "Layer item"
+msgstr "图层项"
+
+msgid "An item of a layer is read here and not edited"
+msgstr "图层项在此处只读，不可编辑"
+
+msgid "The radius {layer} is shown within, in metres"
+msgstr "显示 {layer} 的半径（米）"
+
+msgid "The layers did not answer: {why}"
+msgstr "图层未作答：{why}"
+
+msgid "Files of the layers that did not read: {count}"
+msgstr "未能读取的图层文件：{count}"
+
+msgid "Layers are drawn over the picture: a wall does not hide them. A click on an item selects it before what stands behind"
+msgstr "图层绘制在画面之上：墙不会遮住它们。点击某项会先于其后方的物体选中它"
+
+msgid "and {count} more categories"
+msgstr "另有 {count} 个类别"
+
+msgid "The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed"
+msgstr "地图文档在该位置保存的是另一个实体，而不是所选的实体，这是世界界面不绘制的更改留下的：未做任何更改"

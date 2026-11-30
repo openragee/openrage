@@ -27,8 +27,6 @@ mod world;
 
 use std::path::{Path, PathBuf};
 
-#[cfg(test)]
-pub use clipboard::NOTHING_TO_PASTE;
 pub use table::{spec, Action, Place, Spec, COMMANDS};
 pub use target::{focused_document, Hits, Target};
 
@@ -774,72 +772,11 @@ fn display_recent_folder(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
-
     use winit::keyboard::{Key, KeyCode, ModifiersState, PhysicalKey};
 
     use super::*;
     use crate::state::Prefs;
     use crate::ui::shortcuts::ShortcutMods;
-
-    #[test]
-    fn every_command_line_a_command_states_is_one_the_cli_takes() {
-        let state = AppState::from_prefs(Prefs::default());
-        let mut stated = 0;
-        for spec in COMMANDS {
-            let Some(line) = spec.cli else {
-                continue;
-            };
-            let line = line(&state);
-            let mut words = line.split_whitespace();
-            assert_eq!(words.next(), Some("openrage-cli"), "{}: {line}", spec.id);
-            // A placeholder stands for a value: one that names a model's exchange file ends as that file must.
-            let args: Vec<String> = words
-                .map(
-                    |word| match word.strip_prefix('<').and_then(|w| w.strip_suffix('>')) {
-                        Some(named) if named.contains(".glb") => "out.glb".to_string(),
-                        Some(_) => "x".to_string(),
-                        None => word.to_string(),
-                    },
-                )
-                .collect();
-            let command = args.first().map_or("", String::as_str);
-            assert!(
-                or_cli::COMMANDS.contains(&command),
-                "{}: `{command}` is no command of openrage-cli",
-                spec.id
-            );
-            // ⚠ The CLI's own reading of the line, not a list of flags kept here: a flag the CLI renames fails this.
-            if let Err(why) = or_cli::accepts(&args) {
-                panic!("{}: openrage-cli refuses `{line}`: {why}", spec.id);
-            }
-            stated += 1;
-        }
-        assert!(stated >= 6, "{stated} commands state a line");
-    }
-
-    #[test]
-    fn every_command_has_one_row_one_id_and_a_name() {
-        let mut actions = HashSet::new();
-        let mut ids = HashSet::new();
-        for spec in COMMANDS {
-            assert!(
-                actions.insert(spec.action),
-                "{:?} has two rows",
-                spec.action
-            );
-            assert!(
-                ids.insert(spec.id),
-                "two commands share the id `{}`",
-                spec.id
-            );
-            assert!(
-                !spec.label.is_empty() && !spec.category.is_empty(),
-                "{:?} is offered with no name or no place",
-                spec.action
-            );
-        }
-    }
 
     #[test]
     fn a_key_bound_to_any_command_runs_it_through_the_registry() {

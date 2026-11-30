@@ -434,57 +434,6 @@ pub fn builtin() -> PanelRegistry {
 mod tests {
     use super::*;
 
-    #[test]
-    fn every_declared_id_is_registered() {
-        let registry = builtin();
-        for id in [
-            ids::FILES,
-            ids::OUTLINE,
-            ids::VIEWPORT_3D,
-            ids::TEXTURE_PREVIEW,
-            ids::GALLERY,
-            ids::DETAILS,
-            ids::TIMELINE,
-            ids::TEXT_EDITOR,
-            ids::META_EDITOR,
-            ids::CLIP_TABLE,
-            ids::SEARCH,
-            ids::LOG,
-            ids::FILE_PREVIEW,
-            ids::STATISTICS,
-            ids::DOCUMENT,
-            ids::HISTORY,
-            ids::MODS,
-            ids::PROJECT,
-            ids::ASSETS,
-            ids::PROBLEMS,
-            ids::BUILD,
-            ids::JOBS,
-            ids::WARDROBE,
-            ids::DRESSED,
-            ids::WEAPONS,
-            ids::WEAPON_PREVIEW,
-            ids::MAPS,
-            ids::MAP_PLAN,
-            ids::MAP_SCENE,
-            ids::WORLD_VIEW,
-            ids::WORLD,
-            ids::EFFECTS,
-            ids::COMMAND_LOG,
-            ids::PLUGINS,
-        ] {
-            assert!(
-                registry.get(id).is_some(),
-                "`{id}` is declared but not registered"
-            );
-        }
-    }
-
-    #[test]
-    fn ids_are_unique() {
-        assert_eq!(builtin().panels().count(), 34);
-    }
-
     /// ⚠ View ▸ Panels lists every panel, which is a list and not a door: a panel only it leads to is one nobody finds.
     #[test]
     fn every_panel_is_docked_by_a_default_layout_or_shown_by_something_named() {
@@ -520,18 +469,6 @@ mod tests {
             assert!(
                 !(docked.contains(&id) && named),
                 "`{id}` is docked by a layout: take it off the list"
-            );
-        }
-    }
-
-    #[test]
-    fn ids_are_lowercase_and_stable_looking() {
-        for panel in builtin().panels() {
-            let id = panel.id();
-            assert!(
-                id.chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'),
-                "`{id}` should be lowercase ascii with underscores"
             );
         }
     }

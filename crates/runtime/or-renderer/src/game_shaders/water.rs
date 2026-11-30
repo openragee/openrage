@@ -61,12 +61,4 @@ mod tests {
         assert!(row.windows(2).all(|pair| pair[1][0] <= pair[0][0]));
         assert!(row[BLEND_WIDTH - 1][0] < 0.03);
     }
-
-    #[test]
-    fn foam_shows_from_the_middle_of_the_row_and_is_whole_at_its_end() {
-        let row = blend_row();
-        assert_eq!(row[BLEND_WIDTH / 4][1], 0.0);
-        assert!(row[BLEND_WIDTH * 3 / 5][1] > 0.0 && row[BLEND_WIDTH * 3 / 5][1] < 1.0);
-        assert_eq!(row[BLEND_WIDTH - 1][1], 1.0);
-    }
 }

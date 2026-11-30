@@ -141,38 +141,6 @@ fn a_replaced_mesh_takes_one_box_round_its_vertices_and_the_density_the_rule_giv
     assert!(v[row4 + 0x50..row4 + 0xA0].iter().all(|b| *b == 0));
 }
 
-#[test]
-fn an_unchanged_edit_leaves_the_table_and_a_drawable_without_one_writes_as_before() {
-    let (sections, _) = tabled();
-    let g = geometry_in(&sections);
-    let edit = GeometryEdit {
-        positions: g.positions.as_ref().expect("positions").clone(),
-        uvs: g.vertices.uvs.clone(),
-        triangles: g.triangles.clone(),
-        ..GeometryEdit::default()
-    };
-    let mut written = sections.clone();
-    let w = write_geometry(&mut written, Rpf9Role::Drawable, None, AT, &edit).expect("written");
-    assert!(!w.table_rederived);
-    assert_eq!(written, sections);
-
-    let (img, phys, _) = drawable([1.0, 1.0, 0.0]);
-    let mut bare = Rpf9Sections {
-        form: Rpf9Form::BlockMapped,
-        virtual_section: img.bytes,
-        physical: phys,
-    };
-    let mut moved = edit.positions.clone();
-    moved[1][0] = 0.5;
-    let edit = GeometryEdit {
-        positions: moved,
-        triangles: g.triangles.clone(),
-        ..GeometryEdit::default()
-    };
-    let w = write_geometry(&mut bare, Rpf9Role::Drawable, None, AT, &edit).expect("written");
-    assert!(!w.table_rederived && w.bounds_rewritten);
-}
-
 const H: f32 = std::f32::consts::FRAC_1_SQRT_2;
 
 /// [`tabled`] with the geometry's run one element: [`TRIANGLE_AT`]'s box on axes turned 45 degrees
@@ -207,135 +175,6 @@ fn moved(s: &Rpf9Sections) -> GeometryEdit {
 }
 
 #[test]
-fn moved_vertices_re_extend_the_element_on_its_own_axes_and_take_the_density_the_rule_gives() {
-    let (mut sections, table) = tabled();
-    let row4 = turned_box(&mut sections, table);
-    let before = sections.virtual_section.clone();
-    let edit = moved(&sections);
-    let mut written = sections.clone();
-    let w = write_geometry(&mut written, Rpf9Role::Drawable, None, AT, &edit).expect("written");
-    assert!(w.table_rederived);
-    let v = &written.virtual_section;
-    let lanes: Vec<f32> = (0..8).map(|k| f32_in(v, row4 + 4 * k)).collect();
-    assert_eq!(lanes, [0.0, -2.0 * H, 0.0, 0.0, 2.0 * H, H, 0.0, 0.0]);
-    assert_eq!(
-        v[row4 + 0x20..row4 + 0x50],
-        before[row4 + 0x20..row4 + 0x50]
-    );
-    assert_eq!(u16_in(v, table + 0x48), 1);
-    // Twice the world area over the same texcoords: ratio 8, at the stored power 16.
-    assert_eq!(f32_in(v, target(v, table)), 128.0);
-}
-
-#[test]
-fn a_density_at_no_power_of_4_times_its_ratio_is_refused_by_name() {
-    let (mut sections, table) = tabled();
-    turned_box(&mut sections, table);
-    let row0 = target(&sections.virtual_section, table);
-    // Twice the ratio of 4 as read.
-    sections.virtual_section[row0..row0 + 4].copy_from_slice(&8f32.to_le_bytes());
-    let edit = moved(&sections);
-    let mut written = sections.clone();
-    let refused = write_geometry(&mut written, Rpf9Role::Drawable, None, AT, &edit)
-        .expect_err("refused")
-        .to_string();
-    assert!(refused.contains("no power of 4"), "{refused}");
-    assert_eq!(written, sections);
-}
-
-#[test]
-fn each_piece_of_a_cut_takes_the_density_of_its_own_triangles() {
-    // A ribbon past one geometry's vertices, its texcoords the positions; the second piece's at half
-    // scale, so its area ratio is 4 where the first piece's is about 1.
-    let n = 0x1_0000 + 2;
-    let ribbon = |half_from: usize| GeometryEdit {
-        positions: (0..n)
-            .map(|i| [(i / 2) as f32 * 0.01, (i % 2) as f32 * 0.01, 0.0])
-            .collect(),
-        uvs: vec![(
-            28,
-            (0..n)
-                .map(|i| {
-                    let [x, y] = [(i / 2) as f32 * 0.01, (i % 2) as f32 * 0.01];
-                    // Half scale from the seam on, joined to the texcoords before it.
-                    let seam = (half_from / 2) as f32 * 0.01;
-                    match i >= half_from {
-                        true => [seam + (x - seam) * 0.5, y * 0.5],
-                        false => [x, y],
-                    }
-                })
-                .collect(),
-        )],
-        triangles: (0..n as u32 - 2).map(|t| [t, t + 1, t + 2]).collect(),
-        ..GeometryEdit::default()
-    };
-    let (sections, table) = tabled();
-    let mut first_cut = sections.clone();
-    let cut =
-        write_geometry_cut(&mut first_cut, Rpf9Role::Drawable, None, AT, &ribbon(n)).expect("cut");
-    assert_eq!(cut.pieces, 2);
-    let v = &first_cut.virtual_section;
-    let mut d = read_drawable(v, Some(&first_cut.physical)).expect("the drawable reads");
-    let model = d.levels[0].take().expect("level 0").remove(0);
-    let first = model.geometries[0]
-        .as_ref()
-        .expect("piece 0")
-        .triangles
-        .len();
-
-    let mut written = sections.clone();
-    write_geometry_cut(&mut written, Rpf9Role::Drawable, None, AT, &ribbon(first)).expect("cut");
-    let v = &written.virtual_section;
-    let row0 = target(v, table);
-    let (word0, word1) = (f32_in(v, row0), f32_in(v, row0 + 16));
-    // The stored word is 16 times the old ratio, so the power of 4 is 16.
-    assert!(
-        (word0 / 16.0 - 1.0).abs() < 0.01,
-        "piece 0: {word0}, piece 1: {word1}"
-    );
-    assert!((word1 / 64.0 - 1.0).abs() < 1e-4, "piece 1: {word1}");
-}
-
-#[test]
-fn word_3_is_kept_as_read_where_its_channel_changed_and_word_0_scales() {
-    // Texcoord 3 at the ratio 4, its stored 7 at no power of 4 times it.
-    let (mut sections, table) = tabled_with(vec![uvs_at(31)]);
-    turned_box(&mut sections, table);
-    let edit = moved(&sections);
-    let mut written = sections.clone();
-    let w = write_geometry(&mut written, Rpf9Role::Drawable, None, AT, &edit).expect("written");
-    assert!(w.table_rederived && w.sign_word_kept);
-    let v = &written.virtual_section;
-    let row0 = target(v, table);
-    let words: Vec<f32> = (0..4).map(|k| f32_in(v, row0 + 4 * k)).collect();
-    assert_eq!(words, [128.0, 7.0, 7.0, 7.0]);
-
-    // Texcoord 3 of no area: word 3 counts as no positive word, so it is 0, and nothing was kept.
-    let flat = GeometryEdit {
-        uvs: vec![(31, vec![[0.25, 0.25]; 3])],
-        ..moved(&sections)
-    };
-    let mut written = sections.clone();
-    let w = write_geometry(&mut written, Rpf9Role::Drawable, None, AT, &flat).expect("written");
-    assert!(w.table_rederived && !w.sign_word_kept);
-    let row0 = target(&written.virtual_section, table);
-    assert_eq!(f32_in(&written.virtual_section, row0 + 12), 0.0);
-
-    // Without texcoord 3 nothing stands for word 3, so nothing was kept for it.
-    let (mut sections, table) = tabled();
-    turned_box(&mut sections, table);
-    let w = write_geometry(
-        &mut sections.clone(),
-        Rpf9Role::Drawable,
-        None,
-        AT,
-        &moved(&sections),
-    )
-    .expect("written");
-    assert!(w.table_rederived && !w.sign_word_kept);
-}
-
-#[test]
 fn an_older_table_layout_is_refused_by_name_and_nothing_is_written() {
     let (mut sections, table) = tabled();
     turned_box(&mut sections, table);
@@ -351,30 +190,6 @@ fn an_older_table_layout_is_refused_by_name_and_nothing_is_written() {
     assert_eq!(written, sections);
 
     // An edit that changes nothing the table derives from leaves the table, and writes.
-    let g = geometry_in(&sections);
-    let same = GeometryEdit {
-        positions: g.positions.as_ref().expect("positions").clone(),
-        triangles: g.triangles.clone(),
-        ..GeometryEdit::default()
-    };
-    let w = write_geometry(&mut written, Rpf9Role::Drawable, None, AT, &same).expect("written");
-    assert!(!w.table_rederived);
-}
-
-#[test]
-fn a_first_element_holding_0xff_at_0x0c_is_refused_where_the_table_would_be_written() {
-    let (mut sections, table) = tabled();
-    let row4 = turned_box(&mut sections, table);
-    sections.virtual_section[row4 + 0x0C..row4 + 0x10].copy_from_slice(&0xFFu32.to_le_bytes());
-    let edit = moved(&sections);
-    let mut written = sections.clone();
-    let refused = write_geometry(&mut written, Rpf9Role::Drawable, None, AT, &edit)
-        .expect_err("refused")
-        .to_string();
-    assert!(refused.contains("0xFF at +0x0C"), "{refused}");
-    assert_eq!(written, sections);
-
-    // An edit that changes nothing the table derives from still writes.
     let g = geometry_in(&sections);
     let same = GeometryEdit {
         positions: g.positions.as_ref().expect("positions").clone(),

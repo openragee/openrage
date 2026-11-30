@@ -120,10 +120,19 @@ codegen-backend = "llvm"
 [profile.dev.package.ropus]
 codegen-backend = "llvm"
 
+# `just dev`: every dependency on LLVM, the workspace's crates on Cranelift as in `dev` (`Cargo.toml`).
+[profile.dev-ui.package."*"]
+codegen-backend = "llvm"
+# ⚠ Not `egui`: compiled by LLVM and called from Cranelift code, it ends the app in an access
+# violation on the first texture dictionary's frames (3 runs of 3), and on Cranelift it does not
+# (3 of 3). `epaint`, `emath`, `ecolor`, the other egui crates and the font crates do not.
+[profile.dev-ui.package.egui]
+codegen-backend = "cranelift"
+
 
 # The editor built to be used runs no Cranelift code at all (`Cargo.toml`).
-# ⚠ The interface's crates are optimised only here: egui or epaint on LLVM beside
-# Cranelift callers crashed at random with an access violation.
+# ⚠ `egui` is optimised only here: on LLVM beside Cranelift callers it ends the app in an
+# access violation (`dev-ui` above).
 [profile.editor]
 codegen-backend = "llvm"
 

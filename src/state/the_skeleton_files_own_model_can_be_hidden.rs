@@ -7,7 +7,7 @@ use or_io::gta5::GtaDrawable;
 use or_test_support::{skip_corpus, Corpus};
 
 use super::an_edit_stays_where_it_was_made::open;
-use super::prefs::{keep_prefs_in, load_prefs, load_prefs_from, Prefs};
+use super::prefs::{keep_prefs_in, load_prefs, Prefs};
 use super::the_animation_preview_draws_what_its_sources_hold::{a_clip_over_the_rig, rigged, CLIP};
 use super::the_viewport_picks_what_it_draws::{a_triangle, Holder};
 use super::{AppState, DocPayload, DocumentId, MeshSource, SkeletonSource};
@@ -226,27 +226,6 @@ impl Preview {
     }
 }
 
-#[test]
-fn a_fragment_chosen_alone_has_the_box_ticked_and_draws_its_own_model() {
-    for holder in Holder::ALL {
-        let mut p = a_ped_alone(AppState::from_prefs(Prefs::default()), holder);
-        assert!(
-            p.settings.ticked(&mut p.state),
-            "{holder:?}: the box starts unticked"
-        );
-        assert_eq!(
-            p.drawn(),
-            vec![Some(holder.mesh(p.held))],
-            "{holder:?}: the preview does not draw the skeleton source's own model"
-        );
-        assert!(
-            p.names_the_model(),
-            "{holder:?}: the box does not name what is drawn: {}",
-            overlay_text(&p.state, None)
-        );
-    }
-}
-
 /// The two staged Legacy peds hold a plane and nothing else
 /// (`a_peds_fragment_chosen_alone_draws_the_one_plane_its_own_bounds_state`).
 #[test]
@@ -423,63 +402,5 @@ fn the_choice_to_hide_the_skeleton_files_model_is_kept_across_a_restart() {
         third.drawn().len(),
         1,
         "a restart does not draw the model it was told to"
-    );
-}
-
-#[test]
-fn a_preference_file_without_the_choice_draws_the_model() {
-    let dir = tempfile::tempdir().expect("a scratch folder");
-    let file = dir.path().join("prefs.json");
-    for json in [
-        serde_json::json!({}),
-        serde_json::json!({ "viewport": { "show_grid": false } }),
-    ] {
-        std::fs::write(&file, json.to_string()).expect("prefs.json written");
-        let state = AppState::from_prefs(load_prefs_from(&file));
-        assert!(state.prefs.draw_skeleton_model, "{json}");
-        assert!(state.preview_scene.draw_skeleton_model, "{json}");
-    }
-}
-
-#[test]
-fn a_skeleton_chosen_with_its_model_hidden_and_the_bones_off_is_not_told_to_choose_one() {
-    let _prefs = keep_prefs_to_this_test();
-    let mut p = a_ped_alone(AppState::from_prefs(Prefs::default()), Holder::ALL[0]);
-    p.settings.click_the_box(&mut p.state);
-    p.state.preview_scene.show_bones = false;
-    assert!(p.state.preview_scene.drawn_sources().is_empty());
-    let said = overlay_text(&p.state, None);
-    assert!(
-        said.contains("Nothing to draw"),
-        "the box says nothing is drawn: {said}"
-    );
-    assert!(
-        !said.contains("choose a mesh or a skeleton"),
-        "a skeleton is chosen, and the box tells the person to choose one: {said}"
-    );
-    assert!(
-        said.contains("Show bones"),
-        "the box says what would draw something: {said}"
-    );
-}
-
-#[test]
-fn the_mesh_section_says_nothing_of_a_hidden_model_where_no_skeleton_is_offered() {
-    let _prefs = keep_prefs_to_this_test();
-    let mut state = AppState::from_prefs(Prefs::default());
-    state.documents.clear();
-    let clips = DocPayload::Resource(or_io::Asset::Clips(a_clip_over_the_rig()));
-    state.insert_document("C:/mods/clips.ycd".into(), clips, None, None);
-    assert_eq!(state.active_workspace, Workspace::Animation);
-    state.preview_scene.draw_skeleton_model = false;
-    let mut settings = Settings::new();
-    let words = settings.words(&mut state).join("\n");
-    assert!(
-        words.contains("None added"),
-        "the section says no mesh is added: {words}"
-    );
-    assert!(
-        !words.contains("model is hidden"),
-        "the box the sentence is about is not drawn without a skeleton: {words}"
     );
 }

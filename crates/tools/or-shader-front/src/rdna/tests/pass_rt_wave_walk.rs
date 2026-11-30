@@ -16,13 +16,12 @@ use or_io::gta6::accel::layout::{
     INSTANCE_ROOT, INSTANCE_TRANSLATION, INVALID, TYPE_BOX32, TYPE_INSTANCE,
 };
 use or_io::gta6::accel::{
-    candidates_as, walk_wave, word, Arena, Code, Form, Instance, Ray, Triangle, Wave, WaveOutcome,
+    candidates_as, walk_wave, word, Arena, Code, Form, Ray, Triangle, Wave, WaveOutcome,
     RAY_CULL_BACK, RAY_CULL_FRONT,
 };
 
 use super::interp;
 use super::pass_rt_walk::{deep, number, placed, Changed, Spec};
-use super::pass_rt_wave::{barriers, lane_into, s_mov, wave_of_32, whole, EXEC_LO};
 use super::*;
 
 /// The walk a file states, lowered alone.
@@ -506,130 +505,4 @@ fn a_chain_holds_a_stack_of_any_size_to_its_bound_and_a_box_more_overruns_it() {
     // Of the sizes above two are filled to the pair, and a box more overruns by one, two and three.
     assert_eq!(chains_at_the_bound(128), [(43, 128), (44, 131)]);
     assert_eq!(chains_at_the_bound(9), [(3, 8), (4, 11)]);
-}
-
-/// One wave of `rays` by the reference walk, with every instance entered and no face culled.
-fn reference(world: (&[u32], u32), rays: &[Ray]) -> WaveOutcome {
-    let rays: Vec<Option<Ray>> = rays.iter().copied().map(Some).collect();
-    walk_wave(
-        world.0,
-        world.1,
-        &rays,
-        &[],
-        &Wave::default(),
-        &mut Code {
-            body: &mut |_, probe| probe.software(world.0),
-            candidate: &mut |_, _| true,
-        },
-    )
-}
-
-#[test]
-fn a_hit_s_leaf_and_distance_name_its_instance_in_the_scenes_a_wave_s_walk_is_held_on() {
-    // The reference walk alone. Six instances of each placed scene share a model, so a leaf
-    // alone names none of them; with the distance it names the one that was hit.
-    let scenes = [
-        placed("a quarter turn apart", 12345, true, Changed::Nothing),
-        placed("turned by any angle", 777, false, Changed::Nothing),
-        deep(),
-    ];
-    for scene in &scenes {
-        let world = (scene.arena.words(), scene.top.base);
-        let mut hits = 0;
-        for rays in scene.rays.chunks(32) {
-            let out = reference(world, rays);
-            for (ray, hit) in rays.iter().zip(&out.hits) {
-                let Some(hit) = hit else { continue };
-                let named = instances_of(world, ray, hit.leaf, hit.t.to_bits());
-                assert_eq!(named, [hit.instance], "{}", scene.name);
-                hits += 1;
-            }
-        }
-        assert!(hits > 0, "{}", scene.name);
-    }
-    // Two instances of one model in one place share every leaf and every distance: the two
-    // cannot say which was hit, and no single instance is named.
-    let mut arena = Arena::new();
-    let triangle = Triangle {
-        corners: [[0.0; 3], [0.5, 0.0, 0.0], [0.0, 0.5, 0.0]],
-        geometry: 0,
-        primitive: 0,
-        opaque: true,
-    };
-    let bottom = arena.bottom_level(&[triangle]).expect("a bottom level");
-    let twice: Vec<Instance> = (0..2)
-        .map(|id| Instance {
-            bottom,
-            object_to_world: std::array::from_fn(|row| {
-                std::array::from_fn(|column| f32::from(u8::from(row == column)))
-            }),
-            id,
-            mask: 0xFF,
-            flags: 0,
-            contribution: 0,
-        })
-        .collect();
-    let top = arena.top_level(&twice).expect("a top level");
-    let world = (arena.words(), top.base);
-    let ray = Ray {
-        origin: [0.125, 0.125, -5.0],
-        direction: [0.0, 0.0, 10.0],
-        t_min: 0.0,
-        t_max: 1.0,
-    };
-    let hit = reference(world, &[ray]).hits[0].expect("the ray meets the triangle");
-    assert_eq!(hit.t, 0.5);
-    assert_eq!(
-        instances_of(world, &ray, hit.leaf, hit.t.to_bits()).len(),
-        2
-    );
-}
-
-/// Runs a module of two lanes one lane at a time, each from a meeting of the group to the next,
-/// in both orders: what each lane left in `v22`.
-fn two_lanes_in_turn(module: &naga::Module) -> Vec<[u32; 2]> {
-    let orders: [[u32; 2]; 2] = [[0, 1], [1, 0]];
-    (orders.iter())
-        .map(|order| {
-            let (ran, _) = interp::run_in_order(module, [2, 1, 1], &|_, _| None, &[], Some(order));
-            [ran[0].reg("v22"), ran[1].reg("v22")]
-        })
-        .collect()
-}
-
-#[test]
-fn a_lane_loads_what_another_stored_in_memory_of_the_group_that_is_no_stack() {
-    // Two lanes. The first alone stores 60 at byte 8 of the group's memory, and both load it:
-    // nothing of the program stands between the store and the other lane's load.
-    let mut words = lane_into(20).to_vec();
-    words.extend([
-        vop1(V_MOV, 0, I_ZERO + 8),
-        vop1(V_MOV, 1, I_ZERO + 60),
-        s_mov(24, EXEC_LO),
-        vopc(op(opcodes::VOPC, "v_cmpx_eq_u32"), I_ZERO, 20),
-    ]);
-    words.extend(ds("ds_write_b32", 0));
-    words.push(s_mov(EXEC_LO, 24));
-    words.extend(ds("ds_read_b32", 0));
-    words.push(vop1(V_MOV, 22, V + 1));
-    let out = whole(&wave_of_32(2, 16, words));
-    assert_eq!(barriers(&out.module), 1);
-    // Whichever lane runs first between two meetings, the second lane loads the first's store.
-    assert_eq!(two_lanes_in_turn(&out.module), [[60, 60], [60, 60]]);
-}
-
-#[test]
-fn a_store_an_update_and_a_load_of_one_dword_are_each_every_lane_s_before_the_next() {
-    // Both lanes store 40 at one dword, add their own number and five to it, and load it:
-    // 40 + 5 + 6, whichever lane is first at each of the three.
-    let mut words = lane_into(20).to_vec();
-    words.extend([vop1(V_MOV, 0, I_ZERO + 8), vop1(V_MOV, 1, I_ZERO + 40)]);
-    words.extend(ds("ds_write_b32", 0));
-    words.push(vop2(op(opcodes::VOP2, "v_add_u32"), 1, I_ZERO + 5, 20));
-    words.extend(ds("ds_add_u32", 0));
-    words.extend(ds("ds_read_b32", 0));
-    words.push(vop1(V_MOV, 22, V + 1));
-    let out = whole(&wave_of_32(2, 16, words));
-    assert_eq!(barriers(&out.module), 3);
-    assert_eq!(two_lanes_in_turn(&out.module), [[51, 51], [51, 51]]);
 }

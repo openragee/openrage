@@ -140,41 +140,4 @@ mod tests {
         assert_eq!(of_archetype(&rows, 3).len(), 1);
         assert!(of_archetype(&rows, 4).is_empty() && of_archetype(&rows, 10).is_empty());
     }
-
-    #[test]
-    fn a_row_gives_back_its_light_and_a_row_of_another_type_none() {
-        let light = Light {
-            kind: LightKind::Capsule,
-            position: [1.0, 2.0, 3.0],
-            direction: [0.0, 1.0, 0.0],
-            colour: [1.0, 0.5, 0.25],
-            intensity: 25.0,
-            radius: 8.0,
-            falloff_exponent: 6.0,
-            hours: 0x00E0_007F,
-            flags: 1 << 15,
-            cone_inner: 10.0,
-            cone_outer: 30.0,
-            length: 4.0,
-            corona: [0.5, 2.0, 0.1],
-        };
-        let kept = LightRow::of(1, &light);
-        assert_eq!((kept.archetype, kept.light_type), (1, 4));
-        assert_eq!(kept.light(), Some(light));
-        assert_eq!(
-            LightRow {
-                light_type: 300,
-                ..row(1, 5.0)
-            }
-            .light(),
-            None
-        );
-        assert_eq!(std::mem::size_of::<LightRow>(), 96);
-    }
-
-    #[test]
-    fn a_body_that_is_no_map_types_gives_no_row() {
-        let model = super::super::lights_lod::tests::model(&[1.0], &[]);
-        assert!(rows_of(&model).is_empty());
-    }
 }

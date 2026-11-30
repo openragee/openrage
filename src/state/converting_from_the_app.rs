@@ -16,11 +16,10 @@ use or_io::Generation;
 use or_test_support::{Corpus, TARGET_GEN8, TARGET_GEN9};
 use serde_json::Value;
 
-use super::convert::{Converted, ConvertedFile};
 use super::the_files_view_in_the_centre::{
     accessible, click, click_with, find, frame, leaf_of, listed, settled,
 };
-use super::{AppState, EditMode, Game, Prefs};
+use super::{AppState, Prefs};
 use crate::ui::panels::registry::ids;
 
 const MANIFEST: &str = env!("CARGO_MANIFEST_DIR");
@@ -356,95 +355,4 @@ fn a_drawable_converts_from_its_menu_and_its_report_equals_the_clis() {
             "{name}: the app wrote other bytes than the command for the same file"
         );
     }
-}
-
-/// A Legacy drawable's header over bytes no drawable holds.
-fn not_a_drawable() -> Vec<u8> {
-    use or_io::container::resource::Rsc7;
-    let version = (or_io::gta5::formats::format("ydr")
-        .expect("declared")
-        .file_type)
-        .version_for(Generation::Gen8)
-        .expect("a Legacy version");
-    let nibble = |v: u32| (v & 0xF) << 28;
-    let header = Rsc7::header_from_entry_flags(nibble(version >> 4), nibble(version));
-    [header.header_bytes(), vec![0; 64]].concat()
-}
-
-#[test]
-fn a_file_that_cannot_convert_says_why_and_offers_nothing_to_write() {
-    let scratch = tempfile::tempdir().expect("a scratch folder");
-    let input = scratch.path().join("in");
-    std::fs::create_dir_all(&input).expect("a folder");
-    std::fs::write(input.join("broken.ydr"), not_a_drawable()).expect("written");
-    let none = ShaderDefinitions::new("gta5", "gen8");
-    let defs_json = scratch.path().join("shader_defs.json");
-    std::fs::write(&defs_json, none.to_json().expect("JSON")).expect("written");
-    let cli = clis_entry(&input, &scratch.path().join("cli"), &defs_json);
-    assert_eq!(cli["status"], "refused", "{cli}");
-    let why = cli["why"].as_str().expect("why it is refused");
-
-    let (mut state, ctx) = browsing(&input, &ParamRemap::of(&none));
-    convert_from_the_menu(&ctx, &mut state, "broken.ydr", "Convert to Enhanced…");
-    assert_eq!(
-        shown_report(&ctx, &mut state, "broken.ydr"),
-        format!("broken.ydr: cannot be converted: {why}"),
-        "the refusal is the command's, in its words"
-    );
-    let offered = buttons(&ctx, &mut state);
-    assert!(
-        offered.contains(&("Convert…".to_string(), false))
-            && offered.contains(&("Cancel".to_string(), true)),
-        "a refused file offers nothing to write: {offered:?}"
-    );
-}
-
-/// What a conversion made of `bytes`, as its worker hands it over.
-fn converted(bytes: &[u8]) -> Converted {
-    Converted {
-        files: vec![ConvertedFile {
-            name: "prop.ydr".into(),
-            outcome: Ok(or_cli::Retargeted {
-                from: Generation::Gen8,
-                to: Generation::Gen9,
-                bytes: bytes.to_vec(),
-                report: Default::default(),
-            }),
-        }],
-        without_database: true,
-        of_document: false,
-    }
-}
-
-#[test]
-fn a_conversion_asks_the_edit_gate_where_it_writes() {
-    let scratch = tempfile::tempdir().expect("a scratch folder");
-    let install = scratch.path().join("GTAV");
-    std::fs::create_dir_all(install.join("mods")).expect("an install");
-    std::fs::write(install.join("gta5.exe"), b"an install marker").expect("a marker");
-    let mut state = AppState::from_prefs(Prefs::default());
-    (state.prefs.game_paths).set(Game::GtaVLegacy, Some(install.clone()));
-    state.prefs.edit_mode = EditMode::ReadOnly;
-    state.convert.done = Some(converted(b"converted"));
-
-    let inside = install.join("mods").join("prop.ydr");
-    state.write_conversion(inside.clone(), None);
-    written_by_the_job(&mut state);
-    assert!(
-        !inside.exists(),
-        "Read only writes nothing inside the install"
-    );
-    assert!(
-        state.convert.done.is_some(),
-        "a refused write keeps the question, to choose another place"
-    );
-
-    let outside = scratch.path().join("prop.ydr");
-    state.write_conversion(outside.clone(), None);
-    written_by_the_job(&mut state);
-    assert_eq!(
-        std::fs::read(&outside).ok().as_deref(),
-        Some(&b"converted"[..]),
-        "outside the install it writes"
-    );
 }

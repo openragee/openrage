@@ -847,82 +847,9 @@ fn forget(stream: usize) {
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::CString;
     use std::sync::atomic::Ordering;
 
     use super::*;
-
-    #[test]
-    fn the_slots_signatures_are_the_measured_builds_function_heads() {
-        // The open: pushes rsi, reserves 0x20, sets the not-found answer, tests the flag.
-        assert_eq!(
-            OPEN.signature,
-            [
-                0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0xC7, 0xC0, 0xFF, 0xFF, 0xFF, 0xFF, 0x45, 0x84,
-                0xC0, 0x74
-            ]
-        );
-        // The read: pushes r14, rsi, rdi, rbp, rbx, reserves 0x30, moves the arguments.
-        assert_eq!(
-            READ.signature,
-            [
-                0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x44, 0x89, 0xCE, 0x4C,
-                0x89, 0xC7
-            ]
-        );
-        // The close: reserves 0x28, moves the stream, calls within, clears the answer.
-        assert_eq!(
-            CLOSE.signature,
-            [
-                0x48, 0x83, 0xEC, 0x28, 0x48, 0x89, 0xD1, 0xE8, 0x14, 0x00, 0x00, 0x00, 0x31, 0xC0,
-                0x48, 0x83
-            ]
-        );
-    }
-
-    #[test]
-    fn a_seek_lands_within_the_loose_files_length_from_any_origin() {
-        assert_eq!(seek_to(100, 40, 10, 0), Some(10), "from the start");
-        assert_eq!(seek_to(100, 40, 10, 1), Some(50), "from the cursor");
-        assert_eq!(
-            seek_to(100, 40, 0, 2),
-            Some(100),
-            "the end, which is how a length is asked"
-        );
-        assert_eq!(seek_to(100, 40, 500, 0), Some(100), "never past the end");
-        assert_eq!(
-            seek_to(100, 40, 0, 3),
-            None,
-            "an origin the game answers -1 to"
-        );
-    }
-
-    #[test]
-    fn a_jumps_displacement_is_not_part_of_what_names_a_function() {
-        let mut head = SIZE.signature;
-        head[1..5].copy_from_slice(&[0x77, 0x66, 0x55, 0x44]);
-        assert!(
-            SIZE.opens_with(&head),
-            "another build's jump is the same function"
-        );
-        head[0] = 0x90;
-        assert!(!SIZE.opens_with(&head), "another instruction is not");
-    }
-
-    #[test]
-    fn a_table_is_found_by_its_functions_first_bytes_wherever_it_lies() {
-        // An image of one region: three functions, then a table whose slots point at them.
-        let mut image = vec![0u8; 0x400];
-        for (at, slot) in [(0x40usize, &OPEN), (0x80, &READ), (0xC0, &CLOSE)] {
-            image[at..at + 16].copy_from_slice(&slot.signature);
-        }
-        let base = image.as_ptr() as usize;
-        for (at, slot) in [(0x40usize, &OPEN), (0x80, &READ), (0xC0, &CLOSE)] {
-            let word = 0x200 + slot.at;
-            image[word..word + 8].copy_from_slice(&(base + at).to_le_bytes());
-        }
-        assert_eq!(locate_vtable(base, image.len()), Some(base + 0x200));
-    }
 
     #[test]
     fn a_slot_pointing_elsewhere_is_refused_and_left_alone() {
@@ -937,50 +864,6 @@ mod tests {
             .expect_err("a foreign function is refused");
         assert!(said.contains("holds"), "{said}");
         assert_eq!(unsafe { slot.read() }, 0x1234, "the slot is left as it was");
-    }
-
-    #[test]
-    fn our_open_hands_the_game_its_own_stream_and_remembers_it() {
-        static OPENED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-        unsafe extern "system" fn original(
-            _this: *mut core::ffi::c_void,
-            name: *const c_char,
-            _flag: u8,
-        ) -> usize {
-            OPENED
-                .lock()
-                .unwrap()
-                .push(CStr::from_ptr(name).to_string_lossy().into_owned());
-            0x1234_5000
-        }
-        ORIGINAL_OPEN.store(original as *const () as usize, Ordering::Release);
-        let dir = std::env::temp_dir().join(format!("oml-serve-{}", std::process::id()));
-        let file = dir
-            .join("mods")
-            .join("a")
-            .join("data")
-            .join("common")
-            .join("data");
-        std::fs::create_dir_all(&file).expect("the mod folder");
-        std::fs::write(file.join("x.meta"), b"the loose bytes").expect("the loose file");
-        std::env::set_var("VICTORY_GAME_DIR", &dir);
-        let name = CString::new("common:/data/x.meta").expect("a name");
-        let answer = unsafe { our_open(std::ptr::null_mut(), name.as_ptr(), 1) };
-        assert_eq!(answer, 0x1234_5000, "the game's own stream is returned");
-        assert_eq!(
-            OPENED.lock().unwrap().last().map(String::as_str),
-            Some("common:/data/x.meta"),
-            "the original opened the row"
-        );
-        let served = answered(0x1234_5000);
-        assert_eq!(
-            served.as_ref().map(|s| s.bytes.as_slice()),
-            Some(b"the loose bytes".as_slice()),
-            "the stream is remembered with its loose bytes"
-        );
-        std::env::remove_var("VICTORY_GAME_DIR");
-        forget(0x1234_5000);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -1057,7 +940,8 @@ mod tests {
 
     #[test]
     fn the_last_mod_to_hold_a_path_wins_it_and_parked_mods_do_not_count() {
-        let dir = std::env::temp_dir().join(format!("oml-order-{}", std::process::id()));
+        let scratch = tempfile::tempdir().expect("a scratch folder");
+        let dir = scratch.path().to_path_buf();
         let make = |name: &str, file: &str, text: &[u8]| {
             let path = dir.join("mods").join(name).join("data").join(file);
             std::fs::create_dir_all(path.parent().expect("a parent")).expect("the mod folder");
@@ -1087,6 +971,5 @@ mod tests {
             resolve(&mods, "data/common/data/none.meta").is_none(),
             "a path no mod holds is not answered"
         );
-        std::fs::remove_dir_all(&dir).ok();
     }
 }

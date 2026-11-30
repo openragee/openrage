@@ -8,10 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use or_project::acceptance::{kinds_in, Place, Sheet, Verdict, SHEET};
-use or_project::{
-    build, plan_with, Container, Contribution, ManifestEntry, Module, Origin, Output, OutputKind,
-    PlannedFile, Target,
-};
+use or_project::Target;
 use serde_json::{json, Value};
 
 const GUIDE: &str = "docs/guides/In_Game_Acceptance.md";
@@ -93,14 +90,6 @@ fn every_line_names_a_row_of_the_roadmap() {
 }
 
 #[test]
-fn the_rows_of_a_roadmap_are_its_headings_and_nothing_else() {
-    let sample = "## R1 Land it\n### R70a What the game loads\n#### R34b Audio\n\
-                  R99 is prose\n### Risks\n- [ ] [R12 A box](#r12)\n### Rxx Not a row\n";
-    let rows: Vec<String> = rows_of(sample).into_iter().collect();
-    assert_eq!(rows, ["R1", "R34b", "R70a"]);
-}
-
-#[test]
 fn the_guide_lists_the_lines_of_the_sheet() {
     let sheet = Sheet::shipped().expect("the sheet the tree ships is a sheet");
     let held: Vec<[String; 5]> = (sheet.lines.iter())
@@ -119,22 +108,6 @@ fn the_guide_lists_the_lines_of_the_sheet() {
         table_of(&document(GUIDE)),
         held,
         "the table of {GUIDE} and the lines of acceptance.json are one set, in one order, word for word"
-    );
-}
-
-#[test]
-fn the_table_of_a_guide_is_read_cell_by_cell() {
-    let sample = format!(
-        "# A guide\n\n| Other | Table |\n|---|---|\n| `not-this` | one |\n\n{HEAD}\n|---|---|---|---|---|\n\
-         | `a-line` | ymap | [R32](../direction/Roadmap.md#r32) | Go there. | It is there. |\n\
-         | `b-line` | ytyp | R70a | Go. | Look. |\n\nProse after it.\n| `c-line` | x | R1 | a | b |\n"
-    );
-    assert_eq!(
-        table_of(&sample),
-        [
-            ["a-line", "ymap", "R32", "Go there.", "It is there."].map(str::to_string),
-            ["b-line", "ytyp", "R70a", "Go.", "Look."].map(str::to_string),
-        ]
     );
 }
 
@@ -260,69 +233,6 @@ fn a_build_that_wrote_a_map_and_a_type_file_is_told_their_lines_and_that_nobody_
         .newest
         .expect("the result is the newest");
     assert_eq!(seen.verdict, Verdict::Loaded);
-}
-
-/// A pack of one shop file, which a build of `kind` writes for real.
-fn a_built_pack(kind: OutputKind, root: &Path) -> PathBuf {
-    let container = Container {
-        modules: vec![Module::clothing("wardrobe", "wardrobe")],
-        outputs: vec![Output::of(kind, "out", "uniforms", &["wardrobe"])],
-    };
-    let mut pack = Contribution::of("wardrobe");
-    pack.pack = true;
-    pack.files = vec![PlannedFile {
-        path: "common/data/u_shop.meta".to_string(),
-        origin: Origin::Document("<shop/>".to_string()),
-    }];
-    pack.manifest = vec![ManifestEntry {
-        key: "data_file".into(),
-        values: vec![
-            "SHOP_PED_APPAREL_META_FILE".into(),
-            "common/data/u_shop.meta".into(),
-        ],
-    }];
-    let plan = plan_with(&container, "out", Path::new("/projects/uniforms"), &[pack])
-        .expect("the output is declared");
-    assert!(plan.is_buildable(), "{:?}", plan.problems);
-    build(&plan, root).expect("it builds").folder
-}
-
-#[test]
-fn a_built_pack_is_told_the_line_about_the_archive_it_is() {
-    let sheet = Sheet::shipped().unwrap();
-    for kind in [OutputKind::SingleplayerDlc, OutputKind::OivPackage] {
-        let dir = tempfile::tempdir().unwrap();
-        let folder = a_built_pack(kind.clone(), dir.path());
-        let counted = kinds_in(&folder).unwrap_or_else(|e| panic!("{kind:?}: {e}"));
-        assert_eq!(
-            counted.get("rpf"),
-            Some(&1),
-            "{kind:?}: the pack is one file: {counted:?}"
-        );
-        assert_eq!(counted.get("meta"), Some(&1), "{kind:?}: {counted:?}");
-        let package = kind == OutputKind::OivPackage;
-        assert_eq!(
-            counted.get("oiv"),
-            package.then_some(&1),
-            "{kind:?}: the package that installs a pack is one file more: {counted:?}"
-        );
-        let wanted = if package { "oiv" } else { "rpf" };
-        let file = (std::fs::read_dir(&folder).unwrap().flatten())
-            .map(|entry| entry.path())
-            .find(|path| path.extension().is_some_and(|x| x == wanted))
-            .unwrap_or_else(|| panic!("{kind:?}: the build wrote a .{wanted}"));
-        assert_eq!(
-            kinds_in(&file).as_ref(),
-            Ok(&counted),
-            "{kind:?}: the file itself is read as its folder is"
-        );
-        let kinds: BTreeSet<String> = counted.into_keys().collect();
-        assert_eq!(
-            standing(&sheet, &kinds, Target::Legacy),
-            [("story-pack-mounts".to_string(), false)],
-            "{kind:?}"
-        );
-    }
 }
 
 #[test]

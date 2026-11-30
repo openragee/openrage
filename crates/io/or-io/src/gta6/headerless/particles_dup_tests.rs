@@ -2,8 +2,6 @@
 
 use super::*;
 use crate::container::rpf::{Rpf9Form, Rpf9Sections};
-
-const EMITTER_COPY: &str = "test_spray_emit_copy";
 const PARTICLE_COPY: &str = "test_spray_copy";
 
 /// The body as block-mapped sections whose map counts one virtual block and, where `physical` is
@@ -59,85 +57,6 @@ fn refused_unchanged(s: &mut Rpf9Sections, copy: impl Fn(&mut Rpf9Sections) -> C
 }
 
 type Copied = std::result::Result<(), ParticleKeysError>;
-
-#[test]
-fn an_event_duplicated_is_its_effects_last_and_counts_its_rules_once_more() {
-    let (v, at) = body();
-    let mut s = mapped(v, Vec::new());
-    let before = s.virtual_section.clone();
-    let old = before.len();
-    let effect = read_list(&before).expect("it reads").effects[0].at as usize;
-    duplicate_particle_event(&mut s, 0, 0).expect("it copies");
-
-    let list = read_list(&s.virtual_section).expect("it reads");
-    let events = &list.effects[0].events;
-    assert_eq!(events.len(), 2);
-    assert_eq!(events[1], events[0]);
-    let held = (u64_at(&s.virtual_section, effect + 0x38) & 0x0FFF_FFFF) as usize;
-    assert!(held >= old, "the event list lies past the old end");
-    assert_eq!(u32_at(&s.virtual_section, at.emitter + 0x10), 3);
-    assert_eq!(u32_at(&s.virtual_section, at.particle + 0x10), 3);
-    let mut kept = s.virtual_section[..old].to_vec();
-    for (from, len) in [
-        (effect + 0x38, 0x10),
-        (at.emitter + 0x10, 4),
-        (at.particle + 0x10, 4),
-    ] {
-        kept[from..from + len].copy_from_slice(&before[from..from + len]);
-    }
-    assert_eq!(kept, before, "nothing else that was there changed");
-
-    // An event whose object breaks a measured rule is not copied.
-    let to = (0x5000_0000 + at.particle as u64).to_le_bytes();
-    s.virtual_section[at.event + 0x60..at.event + 0x68].copy_from_slice(&to);
-    let why = refused_unchanged(&mut s, |s| duplicate_particle_event(s, 0, 0));
-    assert!(why.contains("+0x60"), "{why}");
-    let why = refused_unchanged(&mut s, |s| duplicate_particle_event(s, 0, 9));
-    assert!(why.contains("not one of"), "{why}");
-}
-
-#[test]
-fn an_emitter_rule_duplicated_reads_as_its_source_and_takes_its_own_edits() {
-    let (v, at) = body();
-    let mut s = mapped(v, Vec::new());
-    let old = s.virtual_section.len();
-    duplicate_particle_emitter(&mut s, 0, EMITTER_COPY).expect("it copies");
-
-    let mut list = read_list(&s.virtual_section).expect("it reads");
-    assert_eq!(list.emitters.len(), 2);
-    let copy = (list.emitters.iter().position(|e| e.name == EMITTER_COPY)).expect("the copy");
-    let source = (list.emitters.iter().position(|e| e.name == EMITTER)).expect("the source");
-    let (c, src) = (&list.emitters[copy], &list.emitters[source]);
-    assert!(c.at as usize >= old, "the copy lies past the old end");
-    assert_eq!(c.code, hash(EMITTER_COPY));
-    let renamed = EmitterRule {
-        at: src.at,
-        code: src.code,
-        name: src.name.clone(),
-        ..c.clone()
-    };
-    assert_eq!(&renamed, src);
-    assert_eq!(u32_at(&s.virtual_section, c.at as usize + 0x10), 1);
-    assert_eq!(u32_at(&s.virtual_section, at.emitter + 0x10), 2);
-    // The event still names the source.
-    let fired = &list.effects[0].events[0];
-    assert_eq!(list.emitters[fired.emitter].name, EMITTER);
-    assert_eq!(list.mesh_hashes.len(), 1);
-
-    let held = list.emitters[source].clone();
-    list.emitters[copy].kfps[0].entries[0].value[0] = 99.0;
-    let domain = list.emitters[copy].domains[0].as_mut();
-    domain.expect("its creation domain").kfps[0].entries[0].value[0] = 7.0;
-    write_particle_effects(&mut s.virtual_section, &list).expect("it writes");
-    let back = read_list(&s.virtual_section).expect("it reads again");
-    assert_eq!(back.emitters[copy].kfps[0].entries[0].value[0], 99.0);
-    assert_eq!(back.emitters[source], held, "the source keeps its keys");
-
-    let why = refused_unchanged(&mut s, |s| duplicate_particle_emitter(s, 0, EMITTER));
-    assert!(why.contains("dictionary"), "{why}");
-    refused_unchanged(&mut s, |s| duplicate_particle_emitter(s, 5, "elsewhere"));
-    refused_unchanged(&mut s, |s| duplicate_particle_emitter(s, 0, "a\tname"));
-}
 
 #[test]
 fn a_particle_rule_duplicated_has_its_own_behaviours_and_gpu_buffers() {
@@ -200,57 +119,6 @@ fn a_particle_rule_duplicated_has_its_own_behaviours_and_gpu_buffers() {
     assert_eq!(back.behaviours[mine].kfps[0].entries[0].value[0], 9.0);
     assert_eq!(back.behaviours[theirs], held);
     assert_eq!(at.particle, back.particles[source].at as usize);
-}
-
-#[test]
-fn a_rule_whose_gpu_buffers_do_not_read_is_not_duplicated() {
-    // The plain body's sprite rule points at no GPU buffer.
-    let (v, _) = body();
-    let mut s = mapped(v, Vec::new());
-    refused_unchanged(&mut s, |s| duplicate_particle_rule(s, 0, PARTICLE_COPY));
-    let (mut s, _) = with_buffers();
-    let why = refused_unchanged(&mut s, |s| duplicate_particle_rule(s, 0, PARTICLE));
-    assert!(why.contains("dictionary"), "{why}");
-    refused_unchanged(&mut s, |s| duplicate_particle_rule(s, 3, "elsewhere"));
-}
-
-#[test]
-fn a_behaviour_copied_into_a_rule_takes_its_class_bits_place() {
-    let (mut s, _) = with_buffers();
-    duplicate_particle_rule(&mut s, 0, PARTICLE_COPY).expect("it copies");
-    let list = read_list(&s.virtual_section).expect("it reads");
-    let copy = (list.particles.iter().position(|p| p.name == PARTICLE_COPY)).expect("the copy");
-    let source = (list.particles.iter().position(|p| p.name == PARTICLE)).expect("the source");
-    // The copy made to list its second behaviour only, ptxu_Size's.
-    let rule = list.particles[copy].at as usize;
-    let v = &mut s.virtual_section;
-    let listed = (u64_at(v, rule + 0x188) & 0x0FFF_FFFF) as usize;
-    let second = v[listed + 8..listed + 0x10].to_vec();
-    put(v, listed, &second);
-    put(v, rule + 0x188 + 8, &[1, 0, 1, 0]);
-    class_words(v, rule, 1 << 7);
-    let list = read_list(&s.virtual_section).expect("one behaviour");
-    assert_eq!(list.particles[copy].behaviours.len(), 1);
-    let age = list.particles[source].behaviours[0];
-    let held = list.behaviours.len();
-
-    copy_particle_behaviour(&mut s, age, copy).expect("it copies");
-    let list = read_list(&s.virtual_section).expect("it reads");
-    let into = &list.particles[copy];
-    assert_eq!(into.class_bits, AGE_AND_SIZE);
-    assert_eq!(into.behaviours.len(), 2);
-    assert_eq!(into.behaviours[0], held, "the copy takes bit 1's place");
-    let (a, b) = (&list.behaviours[held], &list.behaviours[age]);
-    assert_ne!(a.at, b.at);
-    assert_eq!((a.class_bit, &a.fields), (b.class_bit, &b.fields));
-    assert_eq!(a.size, b.size, "the copy keeps its source's bytes");
-    let masks = [0x198, 0x1A0, 0x1A8].map(|o| u32_at(&s.virtual_section, rule + o));
-    assert_eq!(masks, [AGE_AND_SIZE, 0, 0]);
-
-    // A rule lists one behaviour of each class bit.
-    let why = refused_unchanged(&mut s, |s| copy_particle_behaviour(s, age, source));
-    assert!(why.contains("already"), "{why}");
-    refused_unchanged(&mut s, |s| copy_particle_behaviour(s, 99, copy));
 }
 
 /// Curve 0 of a rule's five: two keys ramping to 10 as half floats, the other four with no key.

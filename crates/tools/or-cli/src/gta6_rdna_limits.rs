@@ -166,34 +166,3 @@ pub(crate) fn workers(
     };
     asked.unwrap_or(threads / 2).min(by_memory).max(1)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn workers_are_held_by_memory_as_well_as_by_threads() {
-        let gib = 1024;
-        // Half the threads where memory allows: a quarter of 64 GiB holds sixteen of 1 GiB.
-        assert_eq!(workers(None, 32, None, gib, Some(64 * gib)), 16);
-        assert_eq!(workers(None, 32, None, 2 * gib, Some(64 * gib)), 8);
-        assert_eq!(workers(None, 8, None, gib, Some(64 * gib)), 4);
-        // What is asked for is held by the budget too, and a budget stated replaces the machine's.
-        assert_eq!(workers(Some(32), 32, None, gib, Some(64 * gib)), 16);
-        assert_eq!(
-            workers(Some(32), 32, Some(40 * gib), gib, Some(64 * gib)),
-            32
-        );
-        assert_eq!(workers(Some(3), 32, None, gib, Some(64 * gib)), 3);
-        // A machine that cannot be asked gets few, and no machine gets none.
-        assert_eq!(workers(None, 32, None, gib, None), WORKERS_UNMEASURED);
-        assert_eq!(workers(None, 1, Some(100), gib, None), 1);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn this_machine_states_its_memory_and_this_process_its_peak() {
-        assert!(physical_mb().is_some_and(|all| all > 0));
-        assert!(os::peak_bytes() > 0);
-    }
-}

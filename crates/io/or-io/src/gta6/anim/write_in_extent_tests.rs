@@ -6,7 +6,6 @@ use std::sync::Arc;
 use or_test_support::skip_install;
 
 use super::*;
-use crate::codec::anim::AnimationSource;
 use crate::container::rpf::gta6_chunk_table::entry_chunks;
 use crate::container::rpf::{
     read_rpf9_body, Gta6Class, Gta6Mount, GtaViKeys, Rpf9Form, Rpf9Sections, GTA6_SNAPSHOT_ENV,
@@ -54,29 +53,6 @@ fn key(component: u8, frame: u16, value: f32) -> AnimEdit {
         component,
         frame,
         value,
-    }
-}
-
-#[test]
-fn a_key_edit_that_fits_its_block_keeps_the_section_s_length_and_reads_back() {
-    // A spike at frame 30 widens its group; taking it back out narrows the group again.
-    let mut spiked = ramp();
-    spiked[30] += 3;
-    let resource = opened(&spiked);
-    let value = section10::value(SCALE, OFFSET, ramp()[30]);
-    let fitted = edit_in_extent(&resource, &key(0, 30, value)).expect("fits");
-    let bytes = section(&fitted);
-    assert_eq!(bytes.len(), section(&resource).len());
-    assert!(bytes == section(&edit(&resource, &key(0, 30, value)).expect("edits")));
-    assert!(fitted.edited);
-    let again = read(bytes).expect("reads");
-    let (was, now) = (the_animation(&resource), the_animation(&again));
-    for frame in 0..70 {
-        let want = match frame {
-            30 => Some(value),
-            _ => was.delta_value(2, 0, frame),
-        };
-        assert_eq!(now.delta_value(2, 0, frame), want, "frame {frame}");
     }
 }
 

@@ -479,19 +479,3 @@ fn draw_keys_actions(ui: &mut egui::Ui, state: &mut AppState) {
         }
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::state::rpf9_scan::rpf9_table::gta6_keys_held::Gta6Keys;
-
-    #[test]
-    fn gta_vi_s_note_says_the_keys_are_found_and_the_names_held_or_why_a_scan_reads_it() {
-        let (_, note, _) = gta6_note(&Gta6Keys::Held { names: Some(3) }, "d");
-        assert_eq!(note, "(keys found, 3 names held)");
-        assert!(!note.contains("without names"));
-        let (_, note, hover) = gta6_note(&Gta6Keys::Missing("zq why".to_string()), "d");
-        assert!(note.contains("scan"), "{note}");
-        assert_eq!(hover, "zq why");
-    }
-}

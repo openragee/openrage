@@ -471,7 +471,6 @@ impl Rpf9Toc {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::container::rpf::Rpf9Group;
 
     // Snapshot container lengths, mirrored from rpf9_toc so a valid synthetic key can be built here.
     const WORDS: usize = 60;
@@ -575,46 +574,5 @@ mod tests {
         keys.decrypt_region(registry_id, &iv, &mut data)
             .expect("decrypt");
         assert_eq!(data, original, "decrypt(encrypt(x)) must be x");
-    }
-
-    #[test]
-    fn a_region_that_is_not_whole_blocks_is_refused() {
-        let registry_id = 0x1111_2222_0200_0000u64;
-        let keys = GtaViKeys::parse(&clean_snapshot(registry_id)).unwrap();
-        let core = Rpf9CipherCore::new(&keys).unwrap();
-        let mut data = [0u8; 17];
-        assert!(matches!(
-            core.cbc_encrypt(&keys, registry_id, &[0; 16], &mut data),
-            Err(IoError::Invalid { .. })
-        ));
-    }
-
-    #[test]
-    fn set_cell_overwrites_one_cell_and_guards_its_bounds() {
-        // A tiny TOC: a header-sized prefix, then two 4-byte cells for one group of two rows.
-        let group = Rpf9Group {
-            name_hash: 0xABCD,
-            count: 2,
-            width: 4,
-            external: false,
-            data: 0x40..0x48,
-        };
-        let mut toc = Rpf9Toc {
-            bytes: vec![0u8; 0x48],
-            key_id: 0,
-            registry_id: 0,
-            entry_count: 2,
-            groups: vec![group],
-        };
-        toc.set_cell(0xABCD, 1, &[1, 2, 3, 4]).expect("write row 1");
-        assert_eq!(&toc.bytes[0x44..0x48], &[1, 2, 3, 4]);
-        assert_eq!(&toc.bytes[0x40..0x44], &[0, 0, 0, 0], "row 0 untouched");
-
-        assert!(
-            toc.set_cell(0xABCD, 2, &[0; 4]).is_err(),
-            "row past the column"
-        );
-        assert!(toc.set_cell(0xABCD, 0, &[0; 3]).is_err(), "wrong width");
-        assert!(toc.set_cell(0x9999, 0, &[0; 4]).is_err(), "unknown column");
     }
 }

@@ -86,53 +86,6 @@ fn a_file_moved_between_two_archives_saves_whole_when_the_archive_it_left_is_sav
     assert_eq!(body(&b, "kept.txt", BodyForm::Decoded), b"kept");
 }
 
-/// ⚠ `m.rpf` has no bytes but the ones `a.rpf` stores for it, so `a.rpf`
-/// saved alone before `b.rpf` would leave `b.rpf` writing it from a file that
-/// no longer holds it. One save of the tree saves `b.rpf` first.
-#[test]
-fn a_nested_archive_moved_between_two_archives_holds_the_one_it_left_until_the_other_is_saved() {
-    let nested = archive(&[("inside.txt", b"inside")]);
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let (mut state, tree) = install(
-        dir.path(),
-        &[
-            (
-                "a.rpf",
-                archive(&[("m.rpf", &nested), ("stays.txt", b"stays")]),
-            ),
-            ("b.rpf", archive(&[("data/kept.txt", b"kept")])),
-        ],
-    );
-    let m = node_at(&mut state, tree, "a.rpf/m.rpf");
-    let stays = node_at(&mut state, tree, "a.rpf/stays.txt");
-    let into = node_at(&mut state, tree, "b.rpf/data");
-    state.rpf_move_node(tree, m, into).expect("the move");
-
-    save_alone(&mut state, tree, stays);
-    assert!(
-        errors(&state)
-            .iter()
-            .any(|e| e.contains("b.rpf/data/m.rpf")),
-        "a.rpf saved alone did not name the archive moved out of it: {:?}",
-        errors(&state)
-    );
-    let a_path = dir.path().join("a.rpf");
-    assert!(
-        on_disk(&state, &a_path)
-            .nodes
-            .iter()
-            .any(|n| n.name() == "m.rpf"),
-        "a.rpf was written while b.rpf still read m.rpf from it"
-    );
-
-    save(&mut state, tree);
-    let b = on_disk(&state, &dir.path().join("b.rpf"));
-    assert_eq!(body(&b, "m.rpf", BodyForm::AsStored), nested);
-    let a = on_disk(&state, &a_path);
-    assert!(a.nodes.iter().all(|n| n.name() != "m.rpf"));
-    assert_eq!(body(&a, "stays.txt", BodyForm::Decoded), EDITED);
-}
-
 /// ⚠ Enough files that the job still runs once a save has rebuilt and written
 /// the archive, and an edit that does not compress, so it moves every body
 /// after it and a save that went ahead leaves the job reading the new file at

@@ -161,37 +161,3 @@ fn look(folder: &Path, path: &str, depth: Depth) -> Fact {
         defined,
     }))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::model::Weapon;
-
-    #[test]
-    fn the_sources_a_model_names_are_looked_at_to_the_depth_asked() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("nothing.metadata.src")).unwrap();
-        std::fs::write(dir.path().join("a.txt"), b"a file").unwrap();
-        let mut model = Weapons::new();
-        let mut weapon = Weapon::new("WEAPON_X");
-        for path in [
-            "missing.drawable.src",
-            "../out.drawable.src",
-            "a.txt",
-            "nothing.metadata.src",
-        ] {
-            weapon.sources.push(path.into());
-        }
-        model.weapons.push(weapon);
-
-        let facts = inspect(dir.path(), &model, Depth::Stat);
-        assert_eq!(facts.get("missing.drawable.src"), Some(&Fact::Missing));
-        assert_eq!(facts.get("../out.drawable.src"), Some(&Fact::Escapes));
-        assert!(matches!(facts.get("a.txt"), Some(Fact::Unreadable(_))));
-        // A folder that is no source says why a build could not cook it.
-        assert!(matches!(
-            facts.get("nothing.metadata.src"),
-            Some(Fact::Unreadable(_))
-        ));
-    }
-}

@@ -78,7 +78,7 @@ fn main() {
     // ⚠ Before any panel builds the hash index, which reads the user's mined names only once.
     state::read_the_mined_names();
 
-    let open = state::command_line_paths(std::env::args_os().skip(1));
+    let open = state::file_io::command_line_paths(std::env::args_os().skip(1));
     // ⚠ A project keeps its own window, so only a launch naming files alone goes to the window already open.
     if !open.iter().any(|p| state::front_door::is_project_file(p))
         && platform::single_instance::hand_over(&open)

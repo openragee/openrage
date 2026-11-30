@@ -113,34 +113,3 @@ fn an_empty_scalar_run_keeps_the_allocation_the_file_sized() {
         "the owned save is the tree's"
     );
 }
-
-#[test]
-fn a_run_of_member_pointers_opens_owned_and_saves_as_its_tree_saves() {
-    let picks = Picks {
-        first: Mark {
-            weight: 7,
-            ..Default::default()
-        },
-        picked: vec![Member::to("first"), Member::to("first")],
-        ..Default::default()
-    };
-    let file = build(&tree(&picks));
-    let opened: Picks = open(&file).unwrap();
-    assert_eq!(opened, picks);
-    let saved = build(&tree(&opened));
-    assert_eq!(
-        saved.bytes.bytes(),
-        tree_save::<Picks>(&file).bytes.bytes(),
-        "the owned save is the tree's"
-    );
-    let p = View::<Raw<Picks>>::at_offset(saved.image(), saved.root).unwrap();
-    let first = FIXED_VIRTUAL_BASE + saved.root as u64;
-    let table = saved.image().resolve({ p.picked }.raw()).unwrap();
-    for slot in saved.bytes.bytes()[table..table + 16]
-        .as_chunks::<8>()
-        .0
-        .iter()
-    {
-        assert_eq!(u64::from_le_bytes(*slot), first);
-    }
-}

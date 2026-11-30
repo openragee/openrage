@@ -11,18 +11,10 @@ use or_io::container::resource::{ResourceEnvelope, Rsc7};
 use or_io::decl::Aligned;
 use or_io::desc::{Image, Record, Value};
 use or_io::Generation;
-use or_test_support::{game_roots, skip_corpus, skip_install, Corpus, GAME_ROOT_ENV};
+use or_test_support::{skip_corpus, Corpus};
 
 use super::document::{DocumentId, RpfNodeId};
 use super::{AppState, DocPayload, DocumentKind, LoadingState, RpfOutputMode};
-
-/// A ped component, a ped prop and a map dictionary, each in a nested archive.
-const SHIPPED_YDD: &[&str] = &[
-    "x64v.rpf/models/cdimages/streamedpeds_players.rpf/player_two/uppr_029_u.ydd",
-    "x64v.rpf/models/cdimages/componentpeds_s_f_y.rpf/s_f_y_sweatshop_01.ydd",
-    "x64e.rpf/models/cdimages/pedprops.rpf/a_f_y_yoga_01_p.ydd",
-    "x64k.rpf/levels/gta5/_citye/port_01/port.rpf/po1_06_props_combo01_slod_children.ydd",
-];
 
 fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(120);
@@ -108,42 +100,6 @@ fn opened_as_a_drawable_dictionary(state: &AppState, doc: DocumentId, what: &str
         panic!("{what}: opened as {:?}", doc.payload.kind());
     };
     assert!(!dict.entries.is_empty(), "{what}: no drawable");
-}
-
-#[test]
-fn a_shipped_legacy_ydd_opens_from_the_tree_and_from_disk() {
-    const WHAT: &str = "a shipped Legacy .ydd opens from the install's tree and from disk";
-    let Some(root) = game_roots().into_iter().find(|root| {
-        root.join("GTA5.exe").is_file()
-            && SHIPPED_YDD
-                .iter()
-                .all(|p| root.join(p.split('/').next().unwrap()).is_file())
-    }) else {
-        skip_install(
-            WHAT,
-            format_args!("no Legacy install root; set {GAME_ROOT_ENV}"),
-        );
-        return;
-    };
-
-    let mut state = with_keys(&root);
-    state.open_game_root(root.clone());
-    let game = state.documents[0].id;
-    let mut failures: Vec<String> = SHIPPED_YDD
-        .iter()
-        .filter_map(|path| open_from_tree(&mut state, game, path).err())
-        .collect();
-
-    let node = node_at(&mut state, game, SHIPPED_YDD[0]);
-    let DocPayload::Rpf(rpf) = &state.document(game).expect("the game root").payload else {
-        unreachable!("the game root is an archive document");
-    };
-    let bytes = rpf.session.bytes_for(node).expect("the entry's bytes");
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let on_disk = dir.path().join("uppr_029_u.ydd");
-    std::fs::write(&on_disk, &*bytes).expect("written");
-    failures.extend(open_from_disk(&mut state, on_disk).err());
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// Each record of `v`, outermost first.

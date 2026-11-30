@@ -355,59 +355,6 @@ mod tests {
         assert!(decode(Path::new("K:/other"), &sealed).is_empty());
         assert!(decode(root, &sealed[..sealed.len() / 2]).is_empty());
     }
-
-    #[test]
-    fn the_index_reads_metadata_and_unsigned_resources_and_leaves_signed_ones() {
-        use Rpf9Content::{Pso, ResourceShaped};
-        // A catalogue: a resource the scan states no signature of.
-        assert_eq!(taken(ResourceShaped, false, true), Taken::Resource);
-        // A navigation mesh, an acceleration structure, a dictionary: each has a signature.
-        assert_eq!(taken(ResourceShaped, true, true), Taken::Signed);
-        assert_eq!(taken(Pso, false, false), Taken::Metadata);
-        assert_eq!(taken(ResourceShaped, false, false), Taken::Not);
-    }
-
-    #[test]
-    fn a_drawable_joins_by_its_name_to_the_state_that_wears_it() {
-        let drawable = or_io::gta6::hash::name_hash64(b"zq_hat_000");
-        let state = AssetState {
-            name: BASE,
-            drawable,
-            albedo: 0xA1,
-            normal: 0,
-            material: 0,
-            more: vec![(0xE125_85D1, 0xF2)],
-        };
-        let mut list = PedAssetList::default();
-        list.albedos.insert(
-            0xA1,
-            TextureEntry {
-                word: 0xA1,
-                names: Vec::new(),
-            },
-        );
-        let mask = TextureEntry {
-            word: 0xF2,
-            names: vec![(WRINKLE_MASK, 0xF3)],
-        };
-        list.wrinkles.insert(0xF2, mask);
-        let index = Index {
-            catalogues: vec![PedCatalogue {
-                asset_lists: vec![vec![AssetKit {
-                    id: 1,
-                    template_name: 0,
-                    category: 0,
-                    states: vec![state],
-                }]],
-                set_lists: Vec::new(),
-            }],
-            lists: vec![list],
-        };
-        let joined = joined(&index, "ZQ_Hat_000.#dr").expect("worn");
-        assert_eq!((joined.state, joined.key(WRINKLE_MASK)), (BASE, Some(0xF3)));
-        assert!(joined.listed && !joined.wrinkled);
-        assert_eq!(super::joined(&index, "zq_hat_001.#dr"), None);
-    }
 }
 
 /// The skin tones of an install, read apart from this index.

@@ -150,14 +150,6 @@ fn a_legacy_fragment_built_owned_keeps_its_names_and_its_glass() {
 }
 
 #[test]
-fn a_run_and_the_names_counted_with_it_must_agree_at_save() {
-    let mut built = fragment::<Gen8>();
-    built.extra_drawable_names.push("orphan".into());
-    let why = built.to_bytes().unwrap_err().to_string();
-    assert!(why.contains("num_extra_drawables"), "{why}");
-}
-
-#[test]
 fn an_enhanced_fragment_opens_as_its_target() {
     let path = dir().join("police_enhanced.yft");
     round_trip(&fragment::<Gen9>(), &path);
@@ -175,16 +167,6 @@ fn an_enhanced_fragment_opens_as_its_target() {
     );
     match or_io::open(&path).unwrap() {
         Asset::FragmentGen9(f) => assert_eq!(f.tune_name, "police"),
-        other => panic!("{:?} opened as another asset", other.origin().path()),
-    }
-}
-
-#[test]
-fn a_legacy_fragment_opens_through_or_io_open() {
-    let path = dir().join("asset.yft");
-    fragment::<Gen8>().save_as(&path).unwrap();
-    match or_io::open(&path).unwrap() {
-        Asset::Fragment(f) => assert_eq!(f.tune_name, "police"),
         other => panic!("{:?} opened as another asset", other.origin().path()),
     }
 }

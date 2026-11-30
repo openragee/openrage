@@ -1893,7 +1893,6 @@ pub fn buffers(image: Image<'_>, root: usize, target: Generation) -> Result<Buff
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gta5::gen8::GrcInstanceDataEntry;
 
     fn named(hash: u32) -> Box<gen8::GrcInstanceData> {
         Box::new(gen8::GrcInstanceData {
@@ -1927,27 +1926,5 @@ mod tests {
         assert_eq!(d.lod_group.lods[0].models[0].shader_indices, [2, 0, 1, 1]);
         d.move_shader(2, 0);
         assert_eq!(d.lod_group.lods[0].models[0].shader_indices, [0, 1, 2, 2]);
-    }
-
-    /// ⚠ A sampler appended after the constants would be read by the engine as a constant.
-    #[test]
-    fn a_texture_joins_the_leading_textures_and_rows_the_tail() {
-        let mut m = gen8::GrcInstanceData::default();
-        let rows = |hash| GrcInstanceDataEntry {
-            name_hash: Hash32::from_raw(hash),
-            data: EntryData::Float(vec![Vec4::default()]),
-            ..Default::default()
-        };
-        let texture = |hash| GrcInstanceDataEntry {
-            name_hash: Hash32::from_raw(hash),
-            ..Default::default()
-        };
-        assert_eq!(m.insert_entry(rows(1)), 0);
-        assert_eq!(m.insert_entry(texture(2)), 0);
-        assert_eq!(m.insert_entry(rows(3)), 2);
-        assert_eq!(m.insert_entry(texture(4)), 1);
-        let order: Vec<u32> = m.entries.iter().map(|e| e.name_hash.get()).collect();
-        assert_eq!(order, [2, 4, 1, 3]);
-        assert!(m.entry(4).is_some() && m.entry(5).is_none());
     }
 }

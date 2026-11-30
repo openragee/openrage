@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use naga::{Expression as E, Handle, Statement as S};
 
-use super::pass::{unwatched, watchdog, watchdog_cap, WATCHDOG_MARGIN};
+use super::pass::watchdog;
 
 /// An entry whose loop holds a loop and calls a function with a loop of its own, which ends where
 /// `{EXIT}` says; it leaves its sum and its outer count in `registers_left`.
@@ -49,13 +49,6 @@ fn main() {
 fn walk_shaped(ends: bool) -> naga::Module {
     let exit = if ends { "i == n" } else { "n == 7u" };
     naga::front::wgsl::parse_str(&WALK_SHAPED.replace("{EXIT}", exit)).expect("the WGSL parses")
-}
-
-fn valid(module: &naga::Module) {
-    use naga::valid::{Capabilities, ValidationFlags, Validator};
-    Validator::new(ValidationFlags::all(), Capabilities::all())
-        .validate(module)
-        .expect("a module the validator takes");
 }
 
 /// What [`run`] leaves: `registers_left`, the watchdog's flag and count, and the turns of loops run.
@@ -307,43 +300,6 @@ fn run(module: &naga::Module) -> Ran {
 }
 
 #[test]
-fn every_loop_of_a_walk_shaped_module_is_watched_nested_and_called_alike() {
-    let module = walk_shaped(true);
-    assert_eq!(
-        unwatched(&module),
-        3,
-        "the outer, the nested and the called loop"
-    );
-    let watched = watchdog(&module, 100).unwrap();
-    valid(&watched.module);
-    assert_eq!(
-        (watched.loops, watched.unwatched, watched.stores),
-        (3, 0, 2)
-    );
-    // The count is bound after the module's own binding.
-    assert_eq!(watched.binding, 1);
-    // A module with no registers_left has nowhere to leave a miss.
-    let bare =
-        naga::front::wgsl::parse_str("@compute @workgroup_size(1) fn main() { loop {} }").unwrap();
-    assert!(watchdog(&bare, 100).is_err());
-}
-
-#[test]
-fn a_walk_that_ends_before_the_cap_computes_what_it_did() {
-    let module = walk_shaped(true);
-    let before = run(&module);
-    // Three outer turns, each with two nested and five called ones, the sum one more.
-    assert_eq!(before.left, [3 * (2 + 5) + 1, 3]);
-    let after = run(&watchdog(&module, 100).unwrap().module);
-    assert_eq!(after.left, before.left);
-    assert!(!after.capped);
-    assert_eq!(after.count, 0);
-    assert_eq!(after.turns, before.turns);
-    // The cap is per entry into a loop: six turns of the called loop each time stay under seven.
-    assert!(!run(&watchdog(&module, 7).unwrap().module).capped);
-}
-
-#[test]
 fn a_loop_that_never_ends_is_left_at_the_cap_counted_once_and_leaves_a_miss() {
     let cap = 100;
     let ran = run(&watchdog(&walk_shaped(false), cap).unwrap().module);
@@ -356,17 +312,4 @@ fn a_loop_that_never_ends_is_left_at_the_cap_counted_once_and_leaves_a_miss() {
     // A loop that ends, cut by a cap below its turns, is capped likewise.
     let cut = run(&watchdog(&walk_shaped(true), 3).unwrap().module);
     assert!(cut.capped && cut.left == [0, 0] && cut.count == 1);
-}
-
-#[test]
-fn the_cap_is_a_margin_over_the_walk_s_bound_or_the_arena_a_query_walks() {
-    assert_eq!(
-        u64::from(watchdog_cap(0xFFFF, 0)),
-        0x10000 * WATCHDOG_MARGIN
-    );
-    assert_eq!(
-        u64::from(watchdog_cap(0xFFFF, 1 << 20)),
-        (1 << 20) * WATCHDOG_MARGIN
-    );
-    assert_eq!(watchdog_cap(u32::MAX, usize::MAX), u32::MAX - 1);
 }

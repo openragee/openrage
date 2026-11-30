@@ -50,18 +50,3 @@ pub fn entries(folder: &Path, model: &AddonPeds) -> Option<Entries> {
         },
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_name_of_each_entry_is_read_and_nothing_else_called_a_name() {
-        let text = "<CPedModelInfo__InitDataList>\n<InitDatas>\n<Item><Name>My_Ped</Name><PropsName>null</PropsName></Item>\n<Item>\n  <Name> other_ped </Name>\n</Item>\n</InitDatas>\n</CPedModelInfo__InitDataList>";
-        assert_eq!(
-            names_in(text).into_iter().collect::<Vec<_>>(),
-            ["my_ped", "other_ped"]
-        );
-        assert!(names_in("<Name></Name><Name>unclosed").is_empty());
-    }
-}

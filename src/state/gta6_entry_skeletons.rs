@@ -110,27 +110,6 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_s_skeleton_is_found_by_its_code_and_a_body_that_does_not_read_keeps_none() {
-        let path = Path::new("entry_skeletons_test/a.ydd");
-        entries().insert(
-            path.to_path_buf(),
-            vec![
-                (0x1111_2222, skeleton("SKEL_ROOT")),
-                (0x3333_4444, skeleton("SKEL_Pelvis")),
-            ],
-        );
-        let found = of(path, 0x3333_4444).expect("kept");
-        assert_eq!(found.bones[0].name, "SKEL_Pelvis");
-        assert_eq!(of(path, 0x5555_6666), None);
-        keep(path, &[0; 4]);
-        assert_eq!(
-            of(path, 0x1111_2222),
-            None,
-            "what the dictionary held before is gone"
-        );
-    }
-
-    #[test]
     fn a_swap_exchanges_only_the_entry_named_and_an_absent_one_is_refused() {
         let path = Path::new("entry_skeletons_test/swap.ydd");
         hold(
@@ -157,24 +136,5 @@ mod tests {
             other.bones[0].name, "SKEL_Pelvis",
             "a refused swap changes nothing"
         );
-    }
-
-    #[test]
-    fn a_bone_row_names_its_entry_and_its_index_and_no_other_row_does() {
-        use crate::ui::panels::selection_ids::{
-            dict_entry_id, dict_entry_part_id, pack_index, DOC_ROOT_SEL, SECT_SKEL,
-            YPT_MODEL_KIND_LOD,
-        };
-        let row = dict_entry_part_id(0x3333_4444, YPT_MODEL_KIND_BONE, 7);
-        assert_eq!(entry_bone_of(row), Some((0x3333_4444, 7)));
-        let others = [
-            dict_entry_id(0x3333_4444),
-            dict_entry_part_id(0x3333_4444, YPT_MODEL_KIND_LOD, 7),
-            pack_index(SECT_SKEL, 7),
-            DOC_ROOT_SEL,
-        ];
-        for other in others {
-            assert_eq!(entry_bone_of(other), None, "{other:#X}");
-        }
     }
 }

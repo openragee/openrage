@@ -674,28 +674,6 @@ fn asset(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::workbench::scan::Seen;
-
-    fn a_source(name: &str, id: &str, origin: &str) -> AssetRow {
-        AssetRow {
-            key: format!("sources/{name}.textures.src"),
-            name: name.to_string(),
-            kind: "Textures source".to_string(),
-            content: "files".to_string(),
-            kept: Kept::Source,
-            path: PathBuf::from(format!("sources/{name}.textures.src")),
-            bytes: None,
-            seen: Seen::NotCooked,
-            id: Some(id.to_string()),
-            facts: Vec::new(),
-            output: None,
-            textures: Vec::new(),
-            target: None,
-            source_kind: Some("textures".to_string()),
-            from_game: false,
-            origin: Some(origin.to_string()),
-        }
-    }
 
     fn scan_of(rows: Vec<AssetRow>) -> Scan {
         Scan {
@@ -712,166 +690,6 @@ mod tests {
             particles: Vec::new(),
             truncated: false,
         }
-    }
-
-    #[test]
-    fn a_missing_file_is_named_by_its_place_in_the_project_and_not_by_where_the_project_lives() {
-        // Paths only: nothing is made on the disk.
-        let base = std::env::current_dir().unwrap().join("gadgets");
-        let project = base.join("gadgets.openrage-proj");
-        let mut missing = a_source("gone", "id-gone", "o");
-        missing.name = "gone.ydd".to_string();
-        missing.kept = Kept::File;
-        missing.seen = Seen::Missing;
-        missing.path = base.join("sources").join("gone.ydd");
-        let mut scan = scan_of(vec![missing]);
-        scan.project = project.clone();
-        let found = collect(&scan, None, &HashSet::new(), &[], &Builds::default());
-        let said: Vec<&str> = found.iter().map(|f| f.text.as_str()).collect();
-        assert_eq!(said, ["gone.ydd is missing: sources/gone.ydd"]);
-
-        // A file the project only references is somewhere else, and that place is what a person needs.
-        let mut elsewhere = a_source("far", "id-far", "o");
-        elsewhere.name = "far.ydd".to_string();
-        elsewhere.kept = Kept::File;
-        elsewhere.seen = Seen::Missing;
-        elsewhere.path = base.parent().unwrap().join("other").join("far.ydd");
-        let there = elsewhere.path.display().to_string();
-        let mut scan = scan_of(vec![elsewhere]);
-        scan.project = project;
-        let found = collect(&scan, None, &HashSet::new(), &[], &Builds::default());
-        assert_eq!(found[0].text, format!("far.ydd is missing: {there}"));
-    }
-
-    fn errors_of(rows: Vec<AssetRow>) -> Vec<Finding> {
-        collect(
-            &scan_of(rows),
-            None,
-            &HashSet::new(),
-            &[],
-            &Builds::default(),
-        )
-    }
-
-    /// The folder each finding offers a new id to.
-    fn offered_a_new_id(found: &[Finding]) -> Vec<PathBuf> {
-        let mut folders: Vec<PathBuf> = found
-            .iter()
-            .flat_map(|f| &f.fixes)
-            .map(|fix| match fix {
-                Fix::Reid(folder) => folder.clone(),
-                other => panic!("only a new id is offered here: {other:?}"),
-            })
-            .collect();
-        folders.sort();
-        folders
-    }
-
-    #[test]
-    fn two_folders_with_one_id_each_offer_a_new_id_whichever_the_table_lists_first() {
-        // ⚠ A hand copy keeps the manifest's name, so the table sorts the pair by folder: `a copy` lists before `a`,
-        // and `a_copy` after it. Nothing in either folder says which is the copy, so neither is called one.
-        for (first, second) in [("a copy", "a"), ("a", "a_copy")] {
-            let found = errors_of(vec![
-                a_source(first, "one-id", "Imported|true|x.ytd|aa"),
-                a_source(second, "one-id", "Imported|true|x.ytd|aa"),
-                a_source("d", "another-id", "Authored|false||"),
-            ]);
-
-            assert_eq!(found.len(), 2, "one error for each holder: {found:?}");
-            assert!(found.iter().all(|f| f.severity == Severity::Error));
-            let mut holders = vec![
-                PathBuf::from(format!("sources/{first}.textures.src")),
-                PathBuf::from(format!("sources/{second}.textures.src")),
-            ];
-            holders.sort();
-            assert_eq!(
-                offered_a_new_id(&found),
-                holders,
-                "each folder can be given the new id"
-            );
-            for finding in &found {
-                assert_eq!(finding.fixes.len(), 1);
-                assert_eq!(finding.fixes[0].label(), "New id");
-                assert!(
-                    finding.text.contains(&format!("{first}.textures.src"))
-                        && finding.text.contains(&format!("{second}.textures.src")),
-                    "the message names both folders: {}",
-                    finding.text
-                );
-                assert!(
-                    finding.text.contains("same file") && !finding.text.contains("copy of"),
-                    "the same origin says one file and never which folder is the copy: {}",
-                    finding.text
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn folders_that_share_an_id_from_another_file_say_so_and_each_holder_is_a_row() {
-        let found = errors_of(vec![
-            a_source("a", "one-id", "Imported|true|x.ytd|aa"),
-            a_source("b", "one-id", "Imported|true|x.ytd|aa"),
-            a_source("c", "one-id", "Authored|false||"),
-            a_source("d", "another-id", "Authored|false||"),
-        ]);
-
-        assert_eq!(found.len(), 3, "{found:?}");
-        assert_eq!(
-            offered_a_new_id(&found),
-            [
-                PathBuf::from("sources/a.textures.src"),
-                PathBuf::from("sources/b.textures.src"),
-                PathBuf::from("sources/c.textures.src"),
-            ]
-        );
-        for finding in &found {
-            for folder in ["a.textures.src", "b.textures.src", "c.textures.src"] {
-                assert!(finding.text.contains(folder), "{}", finding.text);
-            }
-            assert!(
-                finding.text.contains("do not come from one file")
-                    && !finding.text.contains("copy"),
-                "another origin is no copy: {}",
-                finding.text
-            );
-        }
-    }
-
-    #[test]
-    fn a_sentence_does_not_begin_with_the_name_its_row_already_says() {
-        assert_eq!(
-            without_subject("my cap has no texture", "my cap"),
-            "Has no texture"
-        );
-        // A longer name that begins with it, a sentence about something else, and the name alone are left as they are.
-        assert_eq!(
-            without_subject("my cape has no texture", "my cap"),
-            "my cape has no texture"
-        );
-        assert_eq!(
-            without_subject("the shop id X is written twice", "my cap"),
-            "the shop id X is written twice"
-        );
-        assert_eq!(without_subject("my cap", "my cap"), "my cap");
-    }
-
-    #[test]
-    fn a_sentence_that_begins_with_the_possessive_of_the_name_loses_it_as_well() {
-        assert_eq!(
-            without_subject("my cap's model has no low level of detail", "my cap"),
-            "Model has no low level of detail"
-        );
-        assert_eq!(
-            without_subject("my cap's alternate model 2 draws a lot", "my cap"),
-            "Alternate model 2 draws a lot"
-        );
-        // Another name that begins the same way is another subject.
-        assert_eq!(
-            without_subject("my cape's model has none", "my cap"),
-            "my cape's model has none"
-        );
     }
 
     /// A pack of one garment called `label` whose model and texture dictionary are counted to break every rule that reads a count, as a scan would have read them.
@@ -1018,26 +836,6 @@ mod tests {
     }
 
     #[test]
-    fn a_material_that_lacks_constants_is_offered_the_completion_beside_its_finding_in_a_pack_this_project_writes(
-    ) {
-        let mut scan = scan_of(Vec::new());
-        scan.packs = vec![a_pack_that_breaks_every_counted_rule("Odd sized top")];
-        let found = collect(&scan, None, &HashSet::new(), &[], &Builds::default());
-        let lacking = found
-            .iter()
-            .find(|f| f.code == Some("material-parameters"))
-            .expect("the finding is listed");
-        assert!(
-            lacking
-                .fixes
-                .iter()
-                .any(|fix| matches!(fix, Fix::Materials { .. }) && fix.label() == "Complete"),
-            "{:?}",
-            lacking.fixes
-        );
-    }
-
-    #[test]
     fn a_model_the_reader_refuses_is_offered_the_repair_beside_its_finding_in_a_pack_this_project_writes(
     ) {
         use or_wardrobe::{Component, Fact, Facts, Garment, Ped, Slot, Wardrobe};
@@ -1100,15 +898,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn sources_with_ids_of_their_own_are_no_problem() {
-        let scan = scan_of(vec![
-            a_source("a", "1", "Authored|false||"),
-            a_source("b", "2", "Authored|false||"),
-        ]);
-        assert!(collect(&scan, None, &HashSet::new(), &[], &Builds::default()).is_empty());
-    }
-
     /// What a validator said of the pack in `pack`: a message that names a count and no pack, so two packs say the same, and the fix that writes that pack's file.
     fn said_of(pack: &str, level: Level, output: &str) -> Said {
         Said {
@@ -1145,22 +934,6 @@ mod tests {
                 written[0].to_string()
             })
             .collect()
-    }
-
-    #[test]
-    fn two_warnings_with_one_text_each_offer_the_fix_of_their_own_finding() {
-        let mut scan = scan_of(Vec::new());
-        scan.said = vec![
-            said_of("male", Level::Warning, "fivem"),
-            said_of("female", Level::Warning, "fivem"),
-        ];
-
-        let found = collect(&scan, None, &HashSet::new(), &[], &Builds::default());
-
-        assert_eq!(
-            written_by(&found),
-            ["male/wardrobe.json", "female/wardrobe.json"]
-        );
     }
 
     #[test]

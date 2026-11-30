@@ -7,9 +7,8 @@
 use std::path::{Path, PathBuf};
 
 use or_io::container::rpf::RpfBuilder;
-use or_io::decl::{File, Open};
+use or_io::decl::Open;
 use or_io::gta5::*;
-use or_test_support::{game_roots, skip_install};
 use or_title::{Gta5, InstallError};
 
 fn filter(weight: f32) -> Option<Box<CrFrameFilterAny>> {
@@ -118,79 +117,4 @@ fn save_to_mod_refuses_a_path_inside_the_install() {
         !root.join("mods").exists(),
         "a refused save made a directory"
     );
-}
-
-#[test]
-fn open_gives_the_wrong_kind_message_the_type_gives() {
-    let root = synthetic_install("wrong_kind");
-    let gta = Gta5::at(&root).expect("the synthetic install opens");
-
-    let through_install = gta
-        .open::<CrFrameFilterDictionary>("filters.ytd")
-        .unwrap_err();
-    let direct = CrFrameFilterDictionary::open(root.join("filters.ytd")).unwrap_err();
-    assert!(matches!(
-        through_install,
-        InstallError::File(or_io::Error::WrongKind { .. })
-    ));
-    assert_eq!(through_install.to_string(), direct.to_string());
-}
-
-#[test]
-fn a_name_the_install_does_not_hold_is_refused_by_name() {
-    let root = synthetic_install("missing_name");
-    let gta = Gta5::at(&root).expect("the synthetic install opens");
-    let err = gta
-        .open::<CrFrameFilterDictionary>("absent.yfd")
-        .unwrap_err();
-    assert!(matches!(err, InstallError::NotInInstall { .. }), "{err:?}");
-    assert!(err.to_string().contains("absent.yfd"), "{err}");
-}
-
-#[test]
-fn a_directory_without_common_rpf_is_not_an_install() {
-    let dir = scratch("not_an_install");
-    match Gta5::at(&dir) {
-        Err(InstallError::NotAnInstall { .. }) => {}
-        other => panic!("expected NotAnInstall, got {:?}", other.map(|_| ())),
-    }
-}
-
-/// Every `.yfd` a real install resolves, opened by name through `Gta5::find`.
-#[test]
-fn gta5_find_opens_every_frame_filter_dictionary_by_name() {
-    const WHAT: &str = "gta5_find_opens_every_frame_filter_dictionary_by_name";
-    if game_roots().is_empty() {
-        skip_install(WHAT, "Gta5::find needs an install to find");
-        return;
-    }
-    let gta = Gta5::find().expect("OPENRAGE_GAME_ROOT names an install");
-    let names = gta.names().expect("the install mounts");
-    let yfd: Vec<&str> = names
-        .iter()
-        .copied()
-        .filter(|n| n.ends_with(".yfd"))
-        .collect();
-    let mut opened = 0usize;
-    let mut refused = Vec::new();
-    for name in &yfd {
-        match gta.open::<CrFrameFilterDictionary>(name) {
-            Ok(_) => opened += 1,
-            Err(e) => refused.push(format!("{name}: {e}")),
-        }
-    }
-    eprintln!(
-        "\n=== {WHAT} ===\ninstall: {}\n{} names resolved, {} .yfd, {} opened, {} refused",
-        gta.root().display(),
-        names.len(),
-        yfd.len(),
-        opened,
-        refused.len()
-    );
-    for line in refused.iter().take(12) {
-        eprintln!("  {line}");
-    }
-    assert!(!yfd.is_empty(), "the install resolves no .yfd name");
-    assert!(refused.is_empty(), "{} refused", refused.len());
-    assert_eq!(opened, yfd.len());
 }

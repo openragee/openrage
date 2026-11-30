@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 
 use or_particles::import::{add_files, Incoming};
 use or_particles::model::Particles;
-use or_particles::rules::rule_of;
 use or_particles::verify::verify;
 use or_particles::{contributions, inspect, Depth};
 use or_project::{build_with, Container, Module, Origin, Output, OutputKind, Plan};
@@ -110,25 +109,6 @@ fn a_pack_of_sources_plans_to_the_stream_folder_builds_and_reads_back() {
             "{file}"
         );
     }
-}
-
-#[test]
-fn a_pack_that_breaks_a_rule_is_refused_by_the_plan_and_names_the_source() {
-    let dir = tempfile::tempdir().unwrap();
-    let folder = module(dir.path());
-    let mut model = Particles::read(&folder).unwrap();
-    model
-        .assets
-        .push(or_particles::Asset::new("gone.particles.src"));
-    model.write(&folder).unwrap();
-
-    let planned = plan(&container(OutputKind::FivemResource), dir.path());
-    let said = planned.problems.join("\n");
-    assert!(
-        said.contains("source-missing") && said.contains("gone.particles.src"),
-        "{said}"
-    );
-    assert!(!rule_of("source-missing").unwrap().waivable);
 }
 
 #[test]

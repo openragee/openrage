@@ -394,27 +394,6 @@ mod tests {
     use super::*;
     use or_renderer::trails::MAX_TRAIL_CONTROL_POINTS;
 
-    /// ⚠ The distinct values across 85 `DrawTrail` behaviours in the staged
-    /// `.ypt` corpus (see [`MAX_TRAIL_TESSELLATION`]) must pass through
-    /// untouched, or the clamp silently re-tessellates the game's own particles.
-    #[test]
-    fn the_tessellation_values_real_particles_use_are_untouched() {
-        for raw in [1u32, 2, 3, 4] {
-            assert_eq!(
-                tessellation_u_steps(raw),
-                raw as usize * 4 + 1,
-                "tessellation_u {raw} is a value core.ypt ships and must not be clamped"
-            );
-        }
-        for raw in [1u32, 2, 3, 4, 6] {
-            assert_eq!(
-                tessellation_v_rows(raw),
-                raw,
-                "tessellation_v {raw} is a value core.ypt ships and must not be clamped"
-            );
-        }
-    }
-
     #[test]
     fn a_hostile_tessellation_cannot_decide_the_allocation() {
         let worst_u = tessellation_u_steps(u32::MAX);

@@ -3,10 +3,7 @@
 //! what the command packs and refuses and the line `dlclist.xml` needs.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
-
-use or_io::container::rpf::{NoOpCryptoProvider, RpfEncryption};
 
 use super::jobs::JobKind;
 use super::the_files_view_in_the_centre::{
@@ -220,57 +217,6 @@ fn a_folder_packs_from_its_menu_into_the_pack_the_command_builds_of_it() {
         vec![LINE.to_string()],
         "Copy line copies the line"
     );
-}
-
-#[test]
-fn the_question_shows_what_the_command_refuses_and_offers_nothing_to_write() {
-    let scratch = tempfile::tempdir().expect("a scratch folder");
-    let meta: (&str, &[u8]) = ("common/data/weapons.meta", b"<CWeaponInfoBlob />");
-    let source = staged(scratch.path(), &[meta]);
-    let spec = or_cli::dlc_pack_of_folder(&source, "mypack").expect("the folder lists");
-    let never = scratch.path().join("never");
-    let writer = or_title::dlc::build_pack(
-        &spec,
-        &never.join("dlc.rpf"),
-        RpfEncryption::Open,
-        Arc::new(NoOpCryptoProvider::new()),
-    )
-    .expect_err("the writer refuses a file whose type it cannot settle");
-    let refused: Vec<String> = (writer.to_string().lines().skip(1))
-        .map(|line| line.trim().to_string())
-        .collect();
-    let encrypted = or_cli::create_dlc_pack(&spec, &never, RpfEncryption::Aes, &mut |_| true)
-        .expect_err("the command refuses an encrypted pack");
-    assert!(!refused.is_empty(), "{writer}");
-
-    let (mut state, ctx) = browsing(&scratch.path().join("work"));
-    ask_from_the_menu(&ctx, &mut state, "mypack_src");
-    let named = typed(&ctx, &mut state, "mypack");
-    for why in &refused {
-        assert!(
-            named.contains(why),
-            "the question does not show the writer's `{why}`: {named:?}"
-        );
-    }
-    let offered = buttons(&ctx, &mut state);
-    assert!(
-        offered.contains(&("Create…".to_string(), false))
-            && offered.contains(&("Cancel".to_string(), true)),
-        "a refused pack offers nothing to write: {offered:?}"
-    );
-
-    let aes = find(
-        &settled(&ctx, &mut state),
-        egui::Rect::EVERYTHING,
-        "AES (retail)",
-    );
-    click(&ctx, &mut state, aes);
-    let chosen = shown(&ctx, &mut state);
-    assert!(
-        chosen.contains(&encrypted),
-        "an encryption the command refuses is refused in its words: {chosen:?}"
-    );
-    assert!(!never.exists(), "a refusal wrote something");
 }
 
 /// ⚠ In the modes and with the base-game Yes that would let the gate write

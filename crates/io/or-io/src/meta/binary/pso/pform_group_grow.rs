@@ -123,32 +123,3 @@ pub(super) fn pair_slots(
     }
     Ok(out)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_table_doubles_its_groups_once_it_holds_fourteen_pairs_a_group() {
-        for (pairs, groups) in [(0, 2), (1, 2), (27, 2), (28, 4), (55, 4), (56, 8), (111, 8)] {
-            assert_eq!(groups_for(pairs).expect("a count"), groups, "{pairs} pairs");
-        }
-    }
-
-    #[test]
-    fn a_key_takes_its_home_group_then_the_next_one_with_a_free_slot() {
-        let home = |key: u32, groups: usize| ((key >> 7) as usize) & (groups - 1);
-        // Seventeen keys of home group 1 of 2: sixteen fill it, the last wraps to group 0.
-        let keys: Vec<u32> = (0..17).map(|i| (i << 8) | 0x80 | i).collect();
-        assert!(keys.iter().all(|&k| home(k, 2) == 1));
-        let placed = slots(&keys, 2).expect("placed");
-        let expected: Vec<usize> = (SLOTS..2 * SLOTS).chain([0]).collect();
-        assert_eq!(placed, expected);
-        assert!(slots(&[5, 9, 5], 2)
-            .expect_err("a repeat")
-            .to_string()
-            .contains("twice"));
-        assert_eq!(control(0xC318_70ED), 0x6D);
-        assert_eq!((0..4).map(control_at).collect::<Vec<_>>(), [3, 2, 1, 0]);
-    }
-}

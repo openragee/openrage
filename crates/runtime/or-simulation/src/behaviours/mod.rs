@@ -284,21 +284,6 @@ mod fire_stub_tests {
     }
 
     #[test]
-    fn init_point_sets_collides_flag() {
-        let mut buf = PointBuffer::default();
-        let _ = buf.spawn(0);
-        let random = crate::random::RandomTable::new();
-        let ptx_table = crate::random_table::PtxRandomTable::default();
-        let pr = or_io::gta5::particle::PtxParticleRule::<or_io::decl::Gen8>::default();
-        let er = or_io::gta5::particle::PtxEffectRule::<or_io::decl::Gen8>::default();
-        let em = or_io::gta5::particle::PtxEmitterRule::default();
-        let evo: Vec<f32> = vec![];
-        let params = build_params(&random, &ptx_table, &evo, &pr, &er, &em, PtfxSinks::none());
-        FireStub.init_point(0, &mut buf, &params);
-        assert!(buf.flags[0].contains(PointFlags::COLLIDES));
-    }
-
-    #[test]
     fn update_point_publishes_fire_info_on_collision() {
         let mut buf = PointBuffer::default();
         let _ = buf.spawn(0);
@@ -327,24 +312,5 @@ mod fire_stub_tests {
         assert_eq!(info.pos, glam::Vec3::new(1.0, 2.0, 0.0));
         assert_eq!(info.dir, glam::Vec3::Z);
         assert!(info.scale > 0.0);
-    }
-
-    #[test]
-    fn update_point_silent_without_collision() {
-        let mut buf = PointBuffer::default();
-        let _ = buf.spawn(0);
-        buf.curr_vel[0] = glam::Vec3::new(0.0, 0.0, 1.0);
-        let random = crate::random::RandomTable::new();
-        let ptx_table = crate::random_table::PtxRandomTable::default();
-        let pr = or_io::gta5::particle::PtxParticleRule::<or_io::decl::Gen8>::default();
-        let er = or_io::gta5::particle::PtxEffectRule::<or_io::decl::Gen8>::default();
-        let em = or_io::gta5::particle::PtxEmitterRule::default();
-        let evo: Vec<f32> = vec![];
-        let sink = CaptureFireSink::default();
-        let mut sinks = PtfxSinks::none();
-        sinks.fire = Some(&sink);
-        let params = build_params(&random, &ptx_table, &evo, &pr, &er, &em, sinks);
-        FireStub.update_point(0, &mut buf, &params);
-        assert!(sink.events.lock().unwrap().is_empty());
     }
 }

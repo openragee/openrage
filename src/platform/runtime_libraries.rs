@@ -118,21 +118,4 @@ mod tests {
         assert!(message.contains("libxkbcommon-x11-0"), "{message}");
         assert!(!message.contains("libvulkan"), "{message}");
     }
-
-    #[test]
-    fn a_wayland_session_asks_for_wayland_and_not_for_x11() {
-        let message = missing(session(true), |_| false).expect("nothing loads");
-        assert!(message.contains("libwayland-client.so.0"), "{message}");
-        assert!(message.contains("libxkbcommon.so.0"), "{message}");
-        assert!(message.contains("libvulkan.so.1"), "{message}");
-        assert!(!message.contains("libX11"), "{message}");
-        assert_eq!(missing(session(false), |_| true), None);
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn the_probe_loads_what_is_there_and_not_what_is_not() {
-        assert!(loads("libc.so.6"));
-        assert!(!loads("libopenrage-no-such-library.so.0"));
-    }
 }

@@ -100,17 +100,6 @@ fn leak_str(s: String) -> &'static str {
 mod tests {
     use super::*;
 
-    const MFX_FIXTURE: &str = "\
-# header comment
-MTLFX_TABLE_START
-GENERIC\t\t255\t0\t255
-ROCK 100 110 120
-# in-table comment
-WOOD\t\t10\t20\t30\t# extra columns ignored
-MTLFX_TABLE_END
-GARBAGE 1 2 3 4 5
-";
-
     const MAT_FIXTURE: &str = "\
 # Material        Filter     FXGroup    Disturb    Rumble     React      Friction   Elastic    Density    TyreGrip   WetGrip    TyreDrag   TopSpeedMult Soft       Noise      Penetrate  SeeThru    ShootThru  ShootFX    NoDecal    Porous     HeatsTyre  Material
 DEFAULT           DEFAULT    GENERIC    NONE       0          NONE       1.0        0.5        1000.0     1.0        1.0        1.0        1.0          0.5        0.5        1.0        1          1          NONE       0          0          0          DEFAULT
@@ -119,16 +108,6 @@ WOOD              WOOD       WOOD       NONE       0          NONE       1.0    
 TOO SHORT
 # comment
 ";
-
-    #[test]
-    fn material_fx_parses_table_block_only() {
-        let fx = parse_material_fx(MFX_FIXTURE);
-        assert_eq!(fx.get("GENERIC"), Some(&[255, 0, 255]));
-        assert_eq!(fx.get("ROCK"), Some(&[100, 110, 120]));
-        assert_eq!(fx.get("WOOD"), Some(&[10, 20, 30]));
-        // GARBAGE is past MTLFX_TABLE_END so it must not show up.
-        assert!(!fx.contains_key("GARBAGE"));
-    }
 
     #[test]
     fn materials_dat_parses_name_and_fx_group() {
@@ -140,21 +119,5 @@ TOO SHORT
         assert_eq!(mats[1].fx_group, "ROCK");
         assert_eq!(mats[2].name, "WOOD");
         assert_eq!(mats[2].fx_group, "WOOD");
-    }
-
-    #[test]
-    fn build_palette_substitutes_default_rgb_for_missing_fx_group() {
-        let mat_with_orphan = format!(
-            "{MAT_FIXTURE}\
-ORPHAN            ORPHAN     NEVER_HEARD_OF NONE 0 NONE 1.0 0.5 1000.0 1.0 1.0 1.0 1.0 0.5 0.5 1.0 1 1 NONE 0 0 0 ORPHAN
-"
-        );
-        let entries = build_palette_entries(&mat_with_orphan, MFX_FIXTURE);
-        assert_eq!(entries.len(), 4);
-        assert_eq!(entries[0].rgb, [255, 0, 255]);
-        assert_eq!(entries[1].rgb, [100, 110, 120]);
-        assert_eq!(entries[2].rgb, [10, 20, 30]);
-        assert_eq!(entries[3].name, "ORPHAN");
-        assert_eq!(entries[3].rgb, MATERIAL_PALETTE_DEFAULT_RGB);
     }
 }

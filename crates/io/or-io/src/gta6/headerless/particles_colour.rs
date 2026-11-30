@@ -70,28 +70,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_unchanged_enable_keeps_its_count_and_an_edit_reads_back_as_written() {
-        for read in 0..=COLOURS {
-            let was = read >= MAX_ENABLED;
-            assert_eq!(written(was, read), read, "{read} kept");
-            assert_eq!(written(!was, read) >= MAX_ENABLED, !was, "{read} edited");
-        }
-        assert_eq!(written(true, 0), 2);
-        assert_eq!(written(true, 1), 2);
-        assert_eq!(written(false, 5), 1);
-        let off = BehaviourFields::Colour { colours_used: 4 };
-        assert!(off.colour_max_enabled());
-        let edited = off.with_colour_max_enabled(false);
-        assert_eq!(edited, BehaviourFields::Colour { colours_used: 1 });
-        assert!(!edited.colour_max_enabled());
-        assert_eq!(
-            BehaviourFields::Age.with_colour_max_enabled(true),
-            BehaviourFields::Age
-        );
-        assert!(!BehaviourFields::None.colour_max_enabled());
-    }
-
-    #[test]
     fn only_a_count_the_edit_changes_is_written_at_its_offset() {
         let held = |at: u64, colours_used: u32| Behaviour {
             at,

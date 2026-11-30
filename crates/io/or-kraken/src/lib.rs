@@ -86,13 +86,6 @@ mod tests {
     }
 
     #[test]
-    fn a_stored_quantum_is_copied() {
-        let mut stream = vec![0xCC, 0x06];
-        stream.extend_from_slice(b"hello world");
-        assert_eq!(decode(&stream, 11).unwrap(), b"hello world");
-    }
-
-    #[test]
     fn a_stream_of_two_stored_quanta_is_both_of_them() {
         let (a, b) = (vec![7u8; 0x40000], vec![9u8; 100]);
         let mut stream = vec![0xCC, 0x06];

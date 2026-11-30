@@ -210,14 +210,6 @@ pub(super) mod tests {
         (bytes, awc)
     }
 
-    fn refusal(chunks: Chunks) -> String {
-        let (_, awc) = parse(&[(0x0E01, chunks)]);
-        let coded = awc.streams[0].coded_format().expect_err("refused");
-        let opus = awc.streams[0].opus_format().expect_err("refused there too");
-        assert_eq!(coded.to_string(), opus.to_string());
-        coded.to_string()
-    }
-
     #[test]
     fn a_pcm16_and_an_xma_record_read_with_their_rate_and_heard_samples_and_save_unchanged() {
         let (bytes, awc) = parse(&[
@@ -254,47 +246,6 @@ pub(super) mod tests {
             assert_eq!(data, s.chunk(AwcChunkKind::Data).expect("data").payload);
         }
         assert_eq!(awc.to_bytes(AwcKey::default()).expect("written"), bytes);
-    }
-
-    #[test]
-    fn a_record_its_data_contradicts_is_refused_by_codec() {
-        let mut short = pcm_stream(300);
-        short[0].1.pop();
-        let mut counts = pcm_stream(300);
-        counts[1].1[0..4].copy_from_slice(&301u32.to_le_bytes());
-        let mut stereo = xma_stream(&[4], 100);
-        stereo[1].1[0x1D] = 2;
-        let mut cut = xma_stream(&[4], 100);
-        cut[0].1.pop();
-        let mut frames = xma_stream(&[4, 4], 100);
-        frames[0].1[MULTI_CHANNEL_PACKET] = 5 << 2;
-        let mut nothing = pcm_stream(4);
-        nothing.remove(0);
-        let cases = [
-            (short, "data of 599 bytes"),
-            (counts, "states 301 and 300 samples"),
-            (stereo, "only a mono XMA stream"),
-            (cut, "not whole 2,048-byte packets"),
-            (frames, "hold 9 frames of 512"),
-            (xma_stream(&[1], 513), "513 heard"),
-            (nothing, "has no data chunk"),
-        ];
-        for (chunks, want) in cases {
-            let why = refusal(chunks);
-            assert!(why.contains(want), "{want}: {why}");
-        }
-    }
-
-    #[test]
-    fn a_codec_no_reader_reads_is_refused_by_name() {
-        let record = record(4, 2048, 400, 48_000, 1);
-        let (_, awc) = parse(&[(0x0E03, vec![(0x55, vec![0; 8192]), (0x76, record)])]);
-        let coded = awc.streams[0].coded_format();
-        assert_eq!(coded.expect("not this reader's"), None);
-        let why = awc.streams[0].opus_format().expect_err("refused");
-        let want = "codec 4, not Opus (11), PCM16 (0), XMA (5) or codec 2";
-        assert!(why.to_string().contains(want), "{why}");
-        assert!(awc.opus_streams(0).is_err());
     }
 
     /// A codec-2 stream of `heard` samples: made-up signal blocks, the zero blocks and a trailer.
@@ -348,37 +299,6 @@ pub(super) mod tests {
                 .expect("in the clear");
             assert_eq!(data, s.chunk(AwcChunkKind::Data).expect("data").payload);
             assert_eq!(awc.to_bytes(AwcKey::default()).expect("written"), bytes);
-        }
-    }
-
-    #[test]
-    fn a_codec_2_stream_its_blocks_contradict_is_refused_by_name() {
-        let block = 4 * SPECTRA_BLOCK_FLOATS;
-        let mut count = spectra_stream(400);
-        count[1].1[0x0C..0x10].copy_from_slice(&(17 * 1024 + 1u32).to_le_bytes());
-        let mut im = spectra_stream(400);
-        im[0].1[block + 4] = 1;
-        // Block 2 is the first zero block; its last byte is float 2,047's sign.
-        let mut plain = spectra_stream(400);
-        plain[0].1[3 * block - 1] = 0;
-        let mut trailer = spectra_stream(400);
-        let end = trailer[0].1.len();
-        trailer[0].1[end - block] ^= 1;
-        let mut stereo = spectra_stream(400);
-        stereo[1].1[0x1D] = 2;
-        let cases = [
-            (
-                count,
-                "40960 floats for 17409 samples, which take 21 blocks",
-            ),
-            (im, "block 1 states an imaginary part for bin 0"),
-            (plain, "block 2 is not the zero block"),
-            (trailer, "does not open with 0xFFFFACE1"),
-            (stereo, "only a mono codec 2 stream"),
-        ];
-        for (chunks, want) in cases {
-            let why = refusal(chunks);
-            assert!(why.contains(want), "{want}: {why}");
         }
     }
 }

@@ -35,13 +35,21 @@ fn a_world_with_tools(state: &AppState) -> Result<(), &'static str> {
     }
 }
 
-/// Whether Delete takes out what the World view has selected: a GTA VI world refuses it with its reason.
+/// Whether Delete takes out what the World view has selected: a GTA VI world refuses what has no record of its own, with its reason.
 pub(super) fn deletes(state: &AppState) -> Result<(), &'static str> {
     selected(state)?;
-    none_if(
-        state.world_is_of_documents(),
-        crate::i18n::tr(crate::state::GTA6_WORLD_NO_DELETE),
-    )
+    let refused = (state.world.peek())
+        .filter(|_| state.world_is_of_documents())
+        .and_then(|session| session.picked_takes_edits().err());
+    refused.map_or(Ok(()), |why| Err(crate::i18n::tr(why.key())))
+}
+
+/// A world on show that names what a click meets: one drawn through the seam, or a GTA VI world.
+fn a_world_to_pick_in(state: &AppState) -> Result<(), &'static str> {
+    match state.world_is_of_documents() {
+        true => Ok(()),
+        false => a_world(state),
+    }
 }
 
 /// Something selected in the World view.
@@ -128,7 +136,7 @@ pub(super) const LET_GO: Spec = Spec {
     defaults: &[(ShortcutMods::none(), Key::Escape)],
     hover: tr_key!("Let go of the object selected in the World view"),
     enabled: |state| {
-        a_world(state)?;
+        a_world_to_pick_in(state)?;
         selected(state)
     },
     place: Place::World,

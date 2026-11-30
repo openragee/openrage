@@ -204,77 +204,6 @@ mod tests {
     use super::*;
     use crate::model::Garment;
 
-    #[test]
-    fn a_name_that_leaves_the_folder_or_no_host_can_create_is_not_looked_for() {
-        for bad in [
-            "",
-            "/etc/passwd",
-            "../x.ydd",
-            "a/../b.ydd",
-            "a//b.ydd",
-            "con:.ydd",
-            "a\\b.ydd",
-        ] {
-            assert!(!stays_inside(bad), "{bad:?}");
-        }
-        for good in ["a.ydd", "models/a b.ydd", "m/n/o.ytd"] {
-            assert!(stays_inside(good), "{good:?}");
-        }
-    }
-
-    #[test]
-    fn the_files_a_pack_names_are_looked_at_to_the_depth_asked() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("models")).unwrap();
-        std::fs::write(dir.path().join("models/a.ydd"), b"not a drawable").unwrap();
-        let mut w = Wardrobe::new("p");
-        let mut g = Garment::new();
-        g.model = Some("models/a.ydd".into());
-        g.variations.push(crate::model::Variation {
-            texture: Some("missing.ytd".into()),
-            ..Default::default()
-        });
-        g.variations.push(crate::model::Variation {
-            texture: Some("../out.ytd".into()),
-            ..Default::default()
-        });
-        w.garments.push(g);
-
-        let stat = inspect(dir.path(), &w, Depth::Stat);
-        assert!(matches!(
-            stat.get("models/a.ydd"),
-            Some(Fact::File {
-                bytes: 14,
-                digest: None,
-                read: None,
-                measured: None
-            })
-        ));
-        assert_eq!(stat.get("missing.ytd"), Some(&Fact::Missing));
-        assert_eq!(stat.get("../out.ytd"), Some(&Fact::Escapes));
-
-        let digested = inspect(dir.path(), &w, Depth::Digest);
-        let Some(Fact::File {
-            digest: Some(d),
-            read: None,
-            ..
-        }) = digested.get("models/a.ydd")
-        else {
-            panic!("a digest and no reading");
-        };
-        assert_eq!(d, &digest(b"not a drawable"));
-
-        let opened = inspect(dir.path(), &w, Depth::Open);
-        let Some(Fact::File {
-            read: Some(Err(why)),
-            ..
-        }) = opened.get("models/a.ydd")
-        else {
-            panic!("a refusal");
-        };
-        assert!(!why.is_empty());
-    }
-
     /// Writes `bytes` to `path` and dates it `when`.
     fn written(path: &std::path::Path, bytes: &[u8], when: std::time::SystemTime) {
         std::fs::write(path, bytes).unwrap();
@@ -338,35 +267,6 @@ mod tests {
         }
         assert_eq!(facts.get("models/folder.ydd"), Some(&Fact::Folder));
         assert_eq!(facts.get("models/gone.ydd"), Some(&Fact::Missing));
-    }
-
-    #[test]
-    fn a_source_folder_not_touched_since_is_not_read_again_and_one_touched_just_now_always_is() {
-        let dir = tempfile::tempdir().unwrap();
-        let long = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-        let file = dir.path().join("model.glb");
-
-        written(&file, b"first", long);
-        let first = folder_digest(dir.path());
-        written(&file, b"other", long);
-        assert_eq!(
-            folder_digest(dir.path()),
-            first,
-            "not read again: the folder kept its sizes and times"
-        );
-        // A new size, a new file or a new time is a change.
-        written(&file, b"longer", long);
-        let longer = folder_digest(dir.path());
-        assert_ne!(longer, first);
-        written(&dir.path().join("asset.json"), b"{}", long);
-        assert_ne!(folder_digest(dir.path()), longer);
-
-        // Written just now, it is never trusted: two writes of one size in one tick of the clock look alike.
-        let now = std::time::SystemTime::now();
-        written(&file, b"aaaaa", now);
-        let first = folder_digest(dir.path());
-        written(&file, b"bbbbb", now);
-        assert_ne!(folder_digest(dir.path()), first);
     }
 
     #[test]

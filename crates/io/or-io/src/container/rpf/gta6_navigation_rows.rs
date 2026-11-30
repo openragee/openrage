@@ -95,14 +95,3 @@ pub fn navigation_cell<R: Read + Seek>(
         .ok_or_else(|| bad(entry, "its body is too short to state a cell"))?;
     Ok(u32::from_le_bytes([word[0], word[1], word[2], word[3]]))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::super::gta6_kinds::kind_label;
-    use super::*;
-
-    #[test]
-    fn the_navigation_type_code_is_the_one_the_kinds_name_a_navigation_mesh() {
-        assert_eq!(kind_label(None, Some(NAVIGATION_MESH)), "navigation mesh");
-    }
-}

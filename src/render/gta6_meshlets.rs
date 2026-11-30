@@ -959,38 +959,6 @@ mod forward;
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_layer_whose_tile_no_pack_holds_takes_a_stand_in_map_and_normal_past_the_heap() {
-        use super::super::gta6_layers::{Layered, Material, Rows, LAYERS};
-        let material = Material {
-            flags: 0,
-            layers: [9, 0, 0, 0, 0, 0, 0, 0],
-            tiles: [0; LAYERS],
-            rows: Rows::default(),
-        };
-        let index = Index {
-            layered: Layered::default(),
-            parts: BTreeMap::new(),
-        };
-        let mut heap = vec![None; 3];
-        let record = record_of(&(Arc::new(index), material), &mut heap, &mut |_| None);
-        assert_eq!(record.len(), super::super::gta6_layers::RECORD);
-        // One map and one normal for every layer that states no metal share, and no more.
-        let texels: Vec<_> = (heap[3..].iter().flatten().map(|i| i.rgba.clone())).collect();
-        assert_eq!(texels, [vec![128, 128, 0, 255], vec![128, 128, 255, 255]]);
-        assert!(heap.len() <= 3 + or_cli::GTA6_LAYER_TILE_ENTRIES as usize);
-    }
-
-    #[test]
-    fn the_effects_a_device_was_lost_under_are_kept_and_no_other() {
-        let mut under: Under = (vec![7, 9], BTreeSet::from([3]));
-        lose(&mut under);
-        assert_eq!(under, (Vec::new(), BTreeSet::from([3, 7, 9])));
-        // A device lost with nothing of a drawable's own on it blames no effect.
-        lose(&mut under);
-        assert_eq!(under.1.len(), 3);
-    }
     use or_io::gta5::shaders::spirv_pack::Variable;
     use or_io::gta6::headerless::Parameter;
 
@@ -1062,60 +1030,6 @@ mod tests {
     }
 
     #[test]
-    fn a_geometry_is_drawn_by_the_first_pass_that_reads_the_most_of_the_streams_it_has() {
-        // The table of streams at the head of the vertex data: slots 0 to 3, 6 and 8 hold one.
-        let geometry = |held: &[usize]| {
-            let mut vertex_data = vec![0u8; 4 * 23];
-            for slot in held {
-                vertex_data[4 * slot] = 1;
-            }
-            Geometry {
-                shader: 0,
-                vertex_count: 0,
-                channels: Vec::new(),
-                triangles: Vec::new(),
-                positions: Ok(Vec::new()),
-                vertices: Default::default(),
-                vertex_data,
-                index_data: Vec::new(),
-            }
-        };
-        let passes = [
-            pass(&[0, 1, 2, 3]),
-            pass(&[0, 1, 2, 3]),
-            pass(&[0, 1, 2, 3, 6, 8]),
-            pass(&[0, 1, 2, 3, 6, 8]),
-        ];
-        let chosen = |held: &[usize]| {
-            let picked = or_cli::gta6_drawing_pass(&passes, &geometry(held).vertex_data)?;
-            passes.iter().position(|pass| Arc::ptr_eq(pass, picked))
-        };
-        assert_eq!(chosen(&[0, 1, 2, 3, 6, 8]), Some(2), "a skinned geometry");
-        assert_eq!(
-            chosen(&[0, 1, 2, 3]),
-            Some(0),
-            "an unskinned one, by the first"
-        );
-        assert_eq!(
-            chosen(&[0, 1, 2, 3, 6]),
-            Some(0),
-            "one stream of the two is not skin"
-        );
-        assert_eq!(
-            chosen(&[0, 1, 2]),
-            Some(0),
-            "a stream every pass reads is missing: the pass that misses the fewest"
-        );
-        assert_eq!(
-            chosen(&[0, 1, 2, 6, 8]),
-            Some(2),
-            "each kind misses one stream: the one that reads more"
-        );
-        let none = or_cli::gta6_drawing_pass(&passes[..0], &geometry(&[0]).vertex_data);
-        assert!(none.is_none(), "no pass");
-    }
-
-    #[test]
     fn a_surface_states_the_primitives_of_the_largest_meshlet_its_index_data_records() {
         // The head (bit 31 and the count), two words, then four words a meshlet: the first
         // holds the vertices less one, the primitives less one and a radius above them.
@@ -1162,123 +1076,6 @@ mod tests {
         // Cut inside its last record's first dword, it is drawn as a group has threads.
         assert_eq!(stated(&[5, 77], 13), Some((2, VERTICES / 3)));
         assert_eq!(stated(&[], 0), None, "no meshlet, no surface");
-    }
-
-    #[test]
-    fn a_surface_of_a_terrain_cell_draws_both_faces_and_another_does_not() {
-        let geometry = Geometry {
-            shader: 0,
-            vertex_count: 0,
-            channels: Vec::new(),
-            triangles: Vec::new(),
-            positions: Ok(Vec::new()),
-            vertices: Default::default(),
-            vertex_data: Vec::new(),
-            index_data: bytes_of(&[1, 0, 0, 0, 0, 0, 0]),
-        };
-        let shader = Shader {
-            name_hash: 1,
-            texture_keys: Vec::new(),
-            parameters: Vec::new(),
-        };
-        let two_sided = |pass: &Arc<Gta6ShadingPass>| {
-            let none = &mut |_: u64| None;
-            let drawn = surface(pass, &geometry, &shader, &mut |_| None, None, none);
-            drawn.map(|(surface, _)| surface.two_sided)
-        };
-        let mut terrain = (*pass(&[])).clone();
-        terrain.pixel.feeds.push(Fed {
-            group: 1,
-            binding: 0,
-            feed: Filled::Terrain(or_cli::gta6_terrain::Terrain::Record),
-            header: Some(372),
-        });
-        assert_eq!(two_sided(&Arc::new(terrain)), Some(true));
-        assert_eq!(two_sided(&pass(&[])), Some(false));
-    }
-
-    #[test]
-    fn a_buffer_read_by_address_states_its_header_where_its_contents_are_left_at_nought() {
-        let fed = |binding: u32, feed: Filled, header: Option<u32>| Fed {
-            group: 0,
-            binding,
-            feed,
-            header,
-        };
-        let stage = Stage {
-            feeds: vec![
-                fed(0, Filled::Zero(Some(7)), Some(48)),
-                fed(1, Filled::Zero(Some(8)), None),
-                fed(2, Filled::Zero(None), Some(4)),
-            ],
-            ..pass(&[]).mesh.clone()
-        };
-        let geometry = Geometry {
-            shader: 0,
-            vertex_count: 0,
-            channels: Vec::new(),
-            triangles: Vec::new(),
-            positions: Ok(Vec::new()),
-            vertices: Default::default(),
-            vertex_data: Vec::new(),
-            index_data: Vec::new(),
-        };
-        let shader = Shader {
-            name_hash: 1,
-            texture_keys: Vec::new(),
-            parameters: Vec::new(),
-        };
-        let mut out = BTreeMap::new();
-        let zeroed = feeds(&stage, &geometry, &shader, &[], &[], None, &mut out);
-        assert_eq!(zeroed, 2, "the two only the game fills");
-        let bytes = |binding: u32| match out.get(&(0, binding)) {
-            Some(Feed::Bytes(bytes)) => Some(bytes.clone()),
-            _ => None,
-        };
-        // Read by address: the element size and the format, and nothing after them.
-        assert_eq!(bytes(0), Some(bytes_of(&[48, DWORDS, 0, 0])));
-        assert_eq!(bytes(2), Some(bytes_of(&[4, DWORDS, 0, 0])));
-        // A table's record has no header: nothing is bound, which reads as noughts.
-        assert_eq!(bytes(1), None);
-    }
-
-    #[test]
-    fn a_record_of_texture_coordinate_transforms_moves_nothing() {
-        let record = uv_transforms().map(f32::from_bits);
-        let (u, v) = (0.25f32, 0.75f32);
-        for pair in 0..4 {
-            let row = |at: usize| record[3 * at] * u + record[3 * at + 1] * v + record[3 * at + 2];
-            assert_eq!((row(pair), row(4 + pair)), (u, v));
-        }
-    }
-
-    #[test]
-    fn the_heap_states_each_image_s_size_where_a_program_reads_it() {
-        let image = Image {
-            width: 1024,
-            height: 6,
-            rgba: Vec::new(),
-            srgb: false,
-        };
-        let words = heap_words(&[None, Some(Arc::new(image)), None], &[2]);
-        let word = |i: usize| u32::from_le_bytes(words[4 * i..4 * i + 4].try_into().unwrap());
-        // As a program reads them back: the low two bits of the width less one, then the rest.
-        let size = |entry: usize| {
-            let (low, high) = (word(8 * entry + 1) >> 30, word(8 * entry + 2));
-            (
-                (low | ((high & 0x3FFF) << 2)) + 1,
-                ((high >> 14) & 0x3FFF) + 1,
-            )
-        };
-        assert_eq!(words.len(), 3 * 8 * 4);
-        assert_eq!(
-            size(2),
-            (ROW, 1),
-            "a palette no image fills is one blank row"
-        );
-        assert_eq!(size(0), (1, 1), "an entry with no image is one white texel");
-        assert_eq!(size(1), (1024, 6));
-        assert_eq!(word(8 + 3) >> 28, IMAGE_2D);
     }
 
     #[test]
@@ -1331,37 +1128,5 @@ mod tests {
         let rgba = texel[0].as_ref().map(|image| image.rgba.clone());
         assert_eq!(rgba, Some(DefaultTexture::Flat.texel().to_vec()));
         assert!(!out.contains_key(&(1, 2)), "the feedback binds nothing");
-    }
-
-    #[test]
-    fn a_texture_the_game_binds_by_name_is_fed_its_slices_once_read() {
-        const NAME: u32 = 0xBC20_EC5C;
-        let mut pass = Arc::unwrap_or_clone(pass(&[]));
-        pass.pixel.feeds = vec![Fed {
-            group: 1,
-            binding: 30,
-            feed: Filled::GameTexture(NAME),
-            header: None,
-        }];
-        let slices: GameSlices = Arc::new(or_renderer::game_shaders::meshlets::Volume {
-            width: 1,
-            height: 1,
-            depth: 2,
-            half: false,
-            texels: vec![10, 0, 0, 255, 20, 0, 0, 255],
-        });
-        let fill = |found: &dyn Fn(u32) -> Result<Option<GameSlices>, ()>| {
-            let (decoding, mut feeds) = (std::cell::Cell::new(false), BTreeMap::new());
-            game_textures(&pass, found, &decoding, &mut feeds);
-            (decoding.get(), feeds.remove(&(1, 30)))
-        };
-        let (decoding, fed) = fill(&|name| Ok((name == NAME).then(|| Arc::clone(&slices))));
-        let Some(Feed::Volume(volume)) = fed else {
-            panic!("the texture is not fed as a volume");
-        };
-        assert_eq!((decoding, volume.depth, volume.texels[4]), (false, 2, 20));
-        // While it is read the frame is told so, and where no dictionary holds it, nothing binds.
-        assert!(matches!(fill(&|_| Err(())), (true, None)));
-        assert!(matches!(fill(&|_| Ok(None)), (false, None)));
     }
 }

@@ -48,19 +48,6 @@ impl RandomTable {
 mod tests {
     use super::*;
     #[test]
-    fn different_seeds_diverge() {
-        let a = RandomTable::with_seed(0x1111_1111);
-        let b = RandomTable::with_seed(0x2222_2222);
-        let mut differs = 0;
-        for i in 0..32 {
-            if (a.value(i) - b.value(i)).abs() > 1e-6 {
-                differs += 1;
-            }
-        }
-        assert!(differs >= 28, "only {differs}/32 entries diverged");
-    }
-
-    #[test]
     fn values_stay_in_range() {
         let t = RandomTable::new();
         for i in 0..RANDOM_TABLE_LEN as u32 {

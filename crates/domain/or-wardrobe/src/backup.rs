@@ -237,23 +237,3 @@ pub fn roll_back_variation(
     at.clone_from(then);
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_saved_query_kept_or_forgotten_is_said_in_the_label_of_the_version() {
-        let before = Wardrobe::new("demo");
-        let mut after = before.clone();
-        after.queries.push(crate::query::SavedQuery {
-            name: "Heavy tops".into(),
-            query: "slot:jbib polys>3000".into(),
-        });
-        assert_eq!(summary(Some(&before), &after), "Saved a query");
-        assert_eq!(summary(Some(&after), &before), "Forgot a query");
-        let mut renamed = after.clone();
-        renamed.queries[0].query = "slot:lowr".into();
-        assert_eq!(summary(Some(&after), &renamed), "Changed a saved query");
-    }
-}

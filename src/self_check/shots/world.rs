@@ -73,8 +73,12 @@ pub(super) enum WorldStep {
     Duplicate,
     /// The tool of the manipulator, as its key chooses it.
     Tool(or_world::gizmo::Mode),
-    /// The arrow of this axis at what is selected dragged this many pixels along itself, by the pointer.
-    Pull(or_world::gizmo::Axis, f32),
+    /// The arrow of this axis at what is selected dragged this many pixels along itself, by the pointer; held there, with the button down, where the last says so.
+    Pull(or_world::gizmo::Axis, f32, bool),
+    /// The button of a pull that was held let go where the pointer is.
+    LetGo,
+    /// The layers shown, each by its title's word for it with the radius it is asked at where one is given, and no other; none for an empty list.
+    Layers(Vec<(String, Option<f32>)>),
 }
 
 /// The words `world weather` takes, each with its state.
@@ -117,9 +121,17 @@ pub(super) fn parse(rest: &str) -> Result<WorldStep, String> {
             "scale" => Ok(WorldStep::Tool(or_world::gizmo::Mode::Scale)),
             other => Err(format!("no tool `{other}`; use move, turn or scale")),
         },
+        "letgo" if args.is_empty() => Ok(WorldStep::LetGo),
         "pull" => {
-            let [axis, pixels] = args[..] else {
-                return Err("needs an axis, x, y or z, and a number of pixels".into());
+            let (axis, pixels, held) = match args[..] {
+                [axis, pixels] => (axis, pixels, false),
+                [axis, pixels, "held"] => (axis, pixels, true),
+                _ => {
+                    return Err(
+                        "needs an axis, x, y or z, a number of pixels, and `held` to keep the button down"
+                            .into(),
+                    )
+                }
             };
             let axis = match axis {
                 "x" => or_world::gizmo::Axis::X,
@@ -128,8 +140,19 @@ pub(super) fn parse(rest: &str) -> Result<WorldStep, String> {
                 other => return Err(format!("no axis `{other}`; use x, y or z")),
             };
             let [pixels] = numbers::<1>(&[pixels])?;
-            Ok(WorldStep::Pull(axis, pixels))
+            Ok(WorldStep::Pull(axis, pixels, held))
         }
+        "layers" if rest == "none" => Ok(WorldStep::Layers(Vec::new())),
+        "layers" if !args.is_empty() => (rest.split(','))
+            .map(|word| match word.trim().split_once('@') {
+                Some((word, radius)) => {
+                    let [radius] = numbers::<1>(&[radius])?;
+                    Ok((word.to_owned(), Some(radius)))
+                }
+                None => Ok((word.trim().to_owned(), None)),
+            })
+            .collect::<Result<_, String>>()
+            .map(WorldStep::Layers),
         "settle" => deadline(&args, SETTLE_DEADLINE).map(WorldStep::Settle),
         "converge" => deadline(&args, CONVERGE_DEADLINE).map(WorldStep::Converge),
         // ⚠ A name, not a path: a dump lands beside the shots, never in the tree.
@@ -197,7 +220,7 @@ pub(super) fn parse(rest: &str) -> Result<WorldStep, String> {
                 "no weather `{rest}`; use clear, cloudy, rain, storm or fog"
             )),
         other => Err(format!(
-            "no world step `{other}`; use camera, hour, clean, settle, converge, dump, modes, fly, glide, perf, move, group or weather"
+            "no world step `{other}`; use camera, hour, clean, settle, converge, dump, modes, fly, glide, perf, move, group, weather or layers"
         )),
     }
 }
@@ -571,11 +594,12 @@ impl Shell {
                 state.delete_world_selection();
             }
             WorldStep::Tool(mode) => state.workbench.maps.world_tool.mode = *mode,
-            WorldStep::Add(_) | WorldStep::Duplicate | WorldStep::Pull(..) => {
-                return Err(
-                    "the GTA VI World screen adds and copies nothing, and its shots pull no handle"
-                        .into(),
-                );
+            WorldStep::Pull(..) | WorldStep::LetGo => self.pull(state, step)?,
+            WorldStep::Add(_) | WorldStep::Duplicate => {
+                return Err("the GTA VI World screen adds and copies nothing".into());
+            }
+            WorldStep::Layers(_) => {
+                return Err("the GTA VI World screen shows no layer of a title's stating".into());
             }
         }
         Ok(())

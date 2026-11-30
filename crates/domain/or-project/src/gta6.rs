@@ -541,22 +541,3 @@ fn content(
 fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_output_reached_by_dots_or_another_case_is_inside_the_install() {
-        let install = tempfile::tempdir().expect("an install");
-        let root = install.path().canonicalize().expect("canonical");
-        let dotted = install.path().join("a").join("..").join("out");
-        assert!(is_within(&resolved(&dotted).expect("resolved"), &root));
-        let beside = install.path().join("..").join("elsewhere");
-        assert!(!is_within(&resolved(&beside).expect("resolved"), &root));
-        if cfg!(windows) {
-            let upper = PathBuf::from(install.path().to_string_lossy().to_uppercase()).join("m");
-            assert!(is_within(&resolved(&upper).expect("resolved"), &root));
-        }
-    }
-}

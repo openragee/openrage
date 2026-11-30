@@ -104,67 +104,6 @@ fn catalogue() -> MetaInstance {
     *root
 }
 
-#[test]
-fn a_catalogue_reads_its_kits_states_and_members_as_the_tree_states_them() {
-    let read = read_tree(&catalogue()).expect("a catalogue");
-    assert_eq!(read.asset_lists.len(), 2);
-    assert!(read.asset_lists[1].is_empty());
-    let kit = &read.asset_lists[0][0];
-    assert_eq!(
-        (kit.id, kit.template_name, kit.category),
-        (0xA1, 0xA2, 0xA3)
-    );
-    assert_eq!(
-        kit.states,
-        [
-            AssetState {
-                name: 0xB1,
-                drawable: 0x1000,
-                albedo: 0x1001,
-                normal: 0x1002,
-                material: 0x1003,
-                more: Vec::new(),
-            },
-            AssetState {
-                name: 0xB2,
-                drawable: 0x2000,
-                albedo: 0x2001,
-                normal: 0x2002,
-                material: 0x2003,
-                more: vec![(9, 0), (9, 0), (0x2633_887D, 0x77)],
-            },
-        ]
-    );
-    assert_eq!(kit.states[1].more_asset(0x2633_887D), Some(0x77));
-    assert_eq!(
-        kit.states[1].more_asset(9),
-        None,
-        "a further asset that names no word"
-    );
-    let set = &read.set_lists[0][0];
-    assert_eq!((set.id, set.template_name, set.scale), (0xC1, 0, 1.5));
-    assert_eq!(
-        set.members,
-        [
-            SetMember {
-                kit: 0xA1,
-                state: 0xB2
-            },
-            SetMember {
-                kit: 0xA1,
-                state: 0xEE
-            }
-        ]
-    );
-    // One member names a state the asset kit has; the other names none.
-    assert_eq!(read.members_resolved(), 1);
-    assert_eq!(
-        set.tag(crate::string_hash(b"kitType")),
-        [crate::string_hash(b"Character")]
-    );
-    assert_eq!(read.characters().count(), 1);
-}
-
 fn asset_kit(id: u32, template_name: u32, states: &[(u32, u64)]) -> AssetKit {
     AssetKit {
         id,

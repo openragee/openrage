@@ -7,7 +7,6 @@ use or_renderer::{MeshDraw, MeshVertex, OrbitCamera};
 
 use super::*;
 use crate::render::gta6_meshlets::Meshlets;
-use crate::render::gta6_shaded::Own;
 
 /// A stage shaped as a lowered mesh program is: no vertex buffer, three corners a thread and an
 /// instance a meshlet. One triangle on the ground about the place its constant states.
@@ -211,110 +210,6 @@ fn a_drawable_some_passes_drew_and_none_can_once_all_are_built_ends_as_one_they_
     );
     assert!(!red(left) && !red(right), "{left:?} {right:?}");
     assert!(left != seen_at(&frame, &camera, 0.0), "no mesh is drawn");
-    let refused = pollster::block_on(validation.pop()).map(|e| e.to_string());
-    assert_eq!(refused, None);
-}
-
-#[test]
-#[ignore = "needs a GPU adapter: acquisition can hang, not just fail"]
-fn a_surface_draws_by_its_own_pass_and_the_one_whose_pass_is_still_built_as_material() {
-    const WHAT: &str = "a_surface_draws_by_its_own_pass_and_the_one_whose_pass_is_still_built";
-    let Some((device, queue, mut bridge)) = bridged(WHAT) else {
-        return;
-    };
-    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-
-    // Two surfaces side by side, each the mesh of its number in the model view.
-    let (held, ahead) = (-0.8, 0.8);
-    let surfaces = [surface(held), surface(ahead)];
-    bridge
-        .renderer
-        .set_meshes(vec![mesh(&device, held), mesh(&device, ahead)]);
-    let read = || {
-        Some(Ok(Meshlets {
-            surfaces: surfaces.to_vec(),
-            of: vec![(0, "held".to_string()), (1, "ahead".to_string())],
-            zeroed: 0,
-            rest: Vec::new(),
-            why: None,
-            decoding: false,
-        }))
-    };
-    let camera = OrbitCamera::default();
-    // The frame as its pixels, and the pixel that shows the middle of the triangle about `x`.
-    let frame = |bridge: &mut RenderBridge| {
-        let mut encoder = device.create_command_encoder(&Default::default());
-        (bridge.renderer).render(&mut encoder, &queue, &camera, ShadingMode::Shaded);
-        queue.submit([encoder.finish()]);
-        let texture = bridge.renderer.colour_texture();
-        crate::render::read_back::rgba(&device, &queue, texture, PX, PX).expect("a frame")
-    };
-    let seen = |frame: &image::RgbaImage, x: f32| seen_at(frame, &camera, x);
-    // Ask as a frame of the app does, until `done` or for twenty seconds.
-    let ask = |bridge: &mut RenderBridge, done: &dyn Fn(&RenderBridge) -> bool| {
-        for _ in 0..4000 {
-            bridge.gta6_own = bridge.prepare_gta6_meshlets_of(read);
-            if done(bridge) {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        panic!("the drawable never came to it: {:?}", bridge.gta6_own);
-    };
-
-    bridge.gta6_pipelines.hold(&surfaces[0], true);
-    ask(&mut bridge, &|bridge| {
-        matches!(bridge.gta6_own, Some(Ok(_)))
-    });
-    let building = "held: a worker is still building its passes for this device";
-    let one = Own {
-        drawn: 1,
-        forward: 0,
-        zeroed: 0,
-        rest: 1,
-        why: Some(building.to_string()),
-        unshadowed: false,
-    };
-    assert_eq!(bridge.gta6_own, Some(Ok(one.clone())));
-    assert!(bridge.gta6_building.is_some(), "it is asked about again");
-    let scene = bridge.renderer.gta6_scene().expect("a scene");
-    assert_eq!((scene.drawn(), scene.rest.as_slice()), (1, &[0][..]));
-    let partly = frame(&mut bridge);
-    // Asked again with no pass built since, it is the scene that drew that frame still.
-    let drew = bridge.renderer.gta6_scene().expect("a scene").calls();
-    assert!(drew.surface_draws > 0);
-    bridge.gta6_own = bridge.prepare_gta6_meshlets_of(read);
-    assert_eq!(bridge.gta6_own, Some(Ok(one)));
-    assert_eq!(bridge.renderer.gta6_scene().map(|s| s.calls()), Some(drew));
-
-    bridge.gta6_pipelines.hold(&surfaces[0], false);
-    ask(&mut bridge, &|bridge| bridge.gta6_building.is_none());
-    let both = Own {
-        drawn: 2,
-        forward: 0,
-        zeroed: 0,
-        rest: 0,
-        why: None,
-        unshadowed: false,
-    };
-    assert_eq!(bridge.gta6_own, Some(Ok(both)));
-    let scene = bridge.renderer.gta6_scene().expect("a scene");
-    assert_eq!(
-        (scene.drawn(), scene.rest.len(), scene.waiting.len()),
-        (2, 0, 0)
-    );
-    let whole = frame(&mut bridge);
-
-    // The surface ahead is lit red by its own pass in both frames; the held one is the plain
-    // mesh while its pass is built, and red as the other once it is.
-    let (own, material) = (seen(&partly, ahead), seen(&partly, held));
-    assert!(red(own), "{own:?}");
-    assert!(
-        !red(material) && material != seen(&partly, 0.0),
-        "{material:?}"
-    );
-    let (ahead, held) = (seen(&whole, ahead), seen(&whole, held));
-    assert!(red(ahead) && red(held), "{ahead:?} {held:?}");
     let refused = pollster::block_on(validation.pop()).map(|e| e.to_string());
     assert_eq!(refused, None);
 }

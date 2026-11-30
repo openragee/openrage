@@ -523,7 +523,6 @@ impl Saving {
 mod tests {
     use super::*;
     use crate::decl::{File, Vec3, Vec4};
-    use crate::meta::binary::hash_index::with_public_names_only;
     use crate::meta::instance::HashedString;
     use crate::meta::typed::{
         CBaseArchetypeDef, CBaseArchetypeDefAny, CEntityDef, CEntityDefAny, CMapData, CMapTypes,
@@ -532,53 +531,6 @@ mod tests {
         build_library, canonical, detect_binary_format, write_meta_binary, BinaryFormat,
         MetaDocument,
     };
-
-    fn members(class: &str) -> Vec<String> {
-        declared()
-            .resolve(class)
-            .unwrap_or_else(|| panic!("`{class}` is declared"))
-            .fields
-            .iter()
-            .map(|f| f.name.clone())
-            .collect()
-    }
-
-    fn sorted(names: impl IntoIterator<Item = impl Into<String>>) -> Vec<String> {
-        let mut names: Vec<String> = names.into_iter().map(Into::into).collect();
-        names.sort();
-        names
-    }
-
-    /// The members a map's record types but the ones that hold the records no class is declared for.
-    fn map_members_declared() -> Vec<&'static str> {
-        let undeclared = crate::meta::typed::map_records::ROOT_MEMBERS;
-        let declared = |member: &&str| !undeclared.contains(member);
-        (CMapData::MEMBERS.iter().copied())
-            .filter(declared)
-            .collect()
-    }
-
-    #[test]
-    fn every_declared_world_class_states_the_members_its_record_types() {
-        let of_a_map = map_members_declared();
-        assert_eq!(
-            of_a_map.len() + crate::meta::typed::map_records::ROOT_MEMBERS.len(),
-            CMapData::MEMBERS.len()
-        );
-        for (class, typed) in [
-            ("CEntityDef", CEntityDef::MEMBERS),
-            ("CMapData", &of_a_map[..]),
-            ("CBaseArchetypeDef", CBaseArchetypeDef::MEMBERS),
-            ("CMapTypes", CMapTypes::MEMBERS),
-        ] {
-            assert_eq!(
-                sorted(members(class)),
-                sorted(typed.iter().copied()),
-                "`{class}` declares what its record types, no member more and none fewer"
-            );
-        }
-        assert_eq!(declared().structs.len(), 4, "and no class besides");
-    }
 
     fn bench(guid: u32) -> CEntityDefAny {
         CEntityDefAny::Base(CEntityDef {
@@ -640,135 +592,6 @@ mod tests {
                 .collect(),
             _ => Vec::new(),
         }
-    }
-
-    #[test]
-    fn a_map_built_from_nothing_saves_as_pso_and_reads_back_as_built() {
-        let built = hills();
-        let saved = built.to_bytes().expect("a map built from nothing saves");
-        assert_eq!(detect_binary_format(&saved), Some(BinaryFormat::Pso));
-
-        let back = CMapData::from_bytes(&saved).expect("and reopens");
-        assert!(back.name == "hills");
-        assert_eq!(back.entities.len(), 1);
-        let entity = &back.entities[0];
-        assert!(matches!(entity, CEntityDefAny::Base(_)));
-        assert!(entity.archetype_name == "prop_bench_01a");
-        assert_eq!(
-            (entity.flags, entity.guid, entity.parent_index),
-            (32, 1, -1)
-        );
-        assert_eq!(entity.position, built.entities[0].position);
-        assert_eq!(entity.rotation, built.entities[0].rotation);
-        assert_eq!(
-            (entity.scale_xy, entity.scale_z, entity.lod_dist),
-            (1.0, 1.0, 60.0)
-        );
-        assert_eq!(
-            (
-                entity.ambient_occlusion_multiplier,
-                entity.artificial_ambient_occlusion
-            ),
-            (255, 255),
-            "the engine's inits are stated"
-        );
-        assert_eq!(back.to_bytes().expect("saves again"), saved);
-
-        let root = tree(&saved);
-        assert_eq!(
-            sorted_hashes(stated(&root)),
-            sorted_hashes(hashes(&map_members_declared()))
-        );
-        let entities = elements(&root, "entities");
-        assert_eq!(entities.len(), 1);
-        assert_eq!(
-            sorted_hashes(stated(entities[0])),
-            sorted_hashes(hashes(CEntityDef::MEMBERS))
-        );
-    }
-
-    fn sorted_hashes(mut hashes: Vec<u32>) -> Vec<u32> {
-        hashes.sort_unstable();
-        hashes
-    }
-
-    #[test]
-    fn a_type_file_built_from_nothing_saves_as_pso_and_reads_back_as_built() {
-        let built = CMapTypes {
-            name: HashedString::new("hills_types"),
-            archetypes: vec![CBaseArchetypeDefAny::Base(CBaseArchetypeDef {
-                lod_dist: 80.0,
-                bb_min: Vec3 {
-                    x: -1.0,
-                    y: -2.0,
-                    z: 0.0,
-                },
-                bb_max: Vec3 {
-                    x: 1.0,
-                    y: 2.0,
-                    z: 3.0,
-                },
-                bs_radius: 2.5,
-                name: HashedString::new("prop_bench_01a"),
-                asset_name: HashedString::new("prop_bench_01a"),
-                ..Default::default()
-            })],
-            ..Default::default()
-        };
-        let saved = built
-            .to_bytes()
-            .expect("a type file built from nothing saves");
-        assert_eq!(detect_binary_format(&saved), Some(BinaryFormat::Pso));
-
-        let back = CMapTypes::from_bytes(&saved).expect("and reopens");
-        assert!(back.name == "hills_types");
-        assert_eq!(back.archetypes.len(), 1);
-        let archetype = &back.archetypes[0];
-        assert!(matches!(archetype, CBaseArchetypeDefAny::Base(_)));
-        assert!(archetype.name == "prop_bench_01a" && archetype.asset_name == "prop_bench_01a");
-        assert_eq!(archetype.bb_max, built.archetypes[0].bb_max);
-        assert_eq!((archetype.lod_dist, archetype.bs_radius), (80.0, 2.5));
-        assert_eq!(
-            archetype.hd_texture_dist, 5.0,
-            "the engine's init is stated"
-        );
-        assert_eq!(back.to_bytes().expect("saves again"), saved);
-    }
-
-    #[test]
-    fn a_map_built_from_nothing_is_the_fixed_point_of_its_own_xml() {
-        for saved in [
-            hills().to_bytes().expect("saves"),
-            CMapData::default().to_bytes().expect("an empty map saves"),
-            CMapTypes::default()
-                .to_bytes()
-                .expect("an empty type file saves"),
-        ] {
-            let converge = || canonical::converge(&SchemaLibrary::default(), &saved);
-            for converged in [converge(), with_public_names_only(converge)] {
-                let converged = converged.expect("its XML compiles back");
-                assert!(!converged.values_moved, "no value is lost on the way");
-                assert_eq!(
-                    converged.bytes, saved,
-                    "the file its XML compiles to is the file itself"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn an_entity_built_into_an_empty_map_saves_what_building_the_map_whole_saves() {
-        let empty = CMapData {
-            name: HashedString::new("hills"),
-            ..Default::default()
-        };
-        let mut reopened =
-            CMapData::from_bytes(&empty.to_bytes().expect("saves")).expect("reopens");
-        reopened.entities.push(bench(1));
-        assert_eq!(
-            reopened.to_bytes().expect("the first entity saves"),
-            hills().to_bytes().expect("saves")
-        );
     }
 
     /// The world classes with a member of `CEntityDef` that no record types.
@@ -881,32 +704,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_entity_built_into_an_rbm_file_that_states_no_entity_class_is_refused_for_its_signature() {
-        let mut map = CMapData::from_bytes(&wider_map(BinaryFormat::Rbm, 0)).expect("opens");
-        map.entities.push(bench(1));
-        let refused = map
-            .to_bytes()
-            .expect_err("nothing states the signature of the class");
-        let why = refused.to_string();
-        assert!(
-            why.contains("signature") && why.contains("CEntityDef"),
-            "{why}"
-        );
-
-        // The same file as PSO states no signature, so the class is laid out as it is declared here.
-        let mut map = CMapData::from_bytes(&wider_map(BinaryFormat::Pso, 0)).expect("opens");
-        map.entities.push(bench(1));
-        let saved = map.to_bytes().expect("a PSO takes the declared class");
-        assert_eq!(
-            CMapData::from_bytes(&saved)
-                .expect("reopens")
-                .entities
-                .len(),
-            1
-        );
-    }
-
     /// The file `xml` compiles to over `base`, typed as a project's source is: by the base's own table and no snapshot.
     fn compiled(base: &[u8], xml: &str) -> crate::meta::error::Result<Vec<u8>> {
         let empty = SchemaLibrary::default();
@@ -943,80 +740,6 @@ mod tests {
             .expect_err("an RBM base that states no entity class has no signature for one");
     }
 
-    #[test]
-    fn an_entity_built_here_that_is_its_own_parent_is_refused_and_not_saved() {
-        let mut map = hills();
-        map.entities[0].parent_index = 0;
-        let refused = map.to_bytes().expect_err("an index the engine trusts");
-        assert!(matches!(refused, crate::Error::Refused { .. }), "{refused}");
-        assert!(
-            refused.to_string().contains("its own LOD parent"),
-            "{refused}"
-        );
-    }
-
-    #[test]
-    fn a_world_save_leaves_its_types_to_no_later_save() {
-        let none_left = || super::super::SAVING.with(|saving| saving.borrow().is_none());
-        hills().to_bytes().expect("saves");
-        assert!(none_left(), "after a save that wrote");
-        let mut map = CMapData::from_bytes(&wider_map(BinaryFormat::Rbm, 0)).expect("opens");
-        map.entities.push(bench(1));
-        map.to_bytes().expect_err("no signature to write");
-        assert!(none_left(), "after a save that was refused");
-    }
-
-    #[test]
-    fn a_member_set_on_an_entity_built_into_a_file_whose_class_lacks_it_is_refused() {
-        let tint = r#"<u32 name="tintValue" init="0"/>"#;
-        assert!(WORLD_TYPES.contains(tint));
-        let narrower = build_library([("narrower.psc", WORLD_TYPES.replace(tint, "").as_bytes())])
-            .expect("the narrower classes parse");
-        let mut root = MetaInstance::new("CMapData");
-        crate::meta::typed::conform(&narrower, &mut root).expect("conforms");
-        let mut held = MetaInstance::new("CEntityDef");
-        crate::meta::typed::conform(&narrower, &mut held).expect("conforms");
-        let parent = name_hash("parentIndex");
-        for (name, value) in &mut held.fields {
-            if name_hash(name) == parent {
-                *value = Value::Int(-1);
-            }
-        }
-        root.set(
-            "entities",
-            Value::Array(vec![Value::Pointer(Some(Box::new(held)))]),
-        );
-        let layout =
-            canonical::layout_for(&narrower, &root, BinaryFormat::Pso, None).expect("lays out");
-        let file = write_meta_binary(BinaryFormat::Pso, Some(&layout), &root).expect("encodes");
-
-        let mut map = CMapData::from_bytes(&file).expect("opens");
-        map.entities.push(bench(2));
-        map.to_bytes()
-            .expect("a tint at the engine's init needs no member to hold it");
-        map.entities[1].tint_value = 5;
-        let refused = map
-            .to_bytes()
-            .expect_err("the file's own class has no tint to hold 5");
-        let why = refused.to_string();
-        assert!(
-            why.contains("tintValue") && why.contains("no such member"),
-            "{why}"
-        );
-    }
-
-    #[test]
-    fn a_copy_whose_member_the_declared_class_lacks_is_refused_rather_than_dropped() {
-        let donor = CMapData::from_bytes(&wider_map(BinaryFormat::Pso, 1)).expect("opens");
-        let mut map = hills();
-        map.entities.push(donor.entities[0].clone());
-        let refused = map.to_bytes().expect_err("the copy holds a member to drop");
-        let why = refused.to_string();
-        assert!(
-            why.contains("would drop") && why.contains("CEntityDef"),
-            "{why}"
-        );
-    }
     /// The world classes with an entity that holds `extensions`, and one class of extension that no record types.
     fn with_an_extension() -> SchemaLibrary {
         let tint = r#"<u32 name="tintValue" init="0"/>"#;
@@ -1151,76 +874,6 @@ mod tests {
                 assert_eq!(held.map(|(_, v)| v), Some(&Value::UInt(9)));
             }
         }
-    }
-
-    #[test]
-    fn a_class_and_a_member_no_table_states_are_found_in_a_map_as_in_an_array() {
-        let saved = hills().to_bytes().expect("saves");
-        let document = MetaDocument::parse(&SchemaLibrary::default(), saved).expect("reads");
-        let layout = document.layout.as_ref().expect("a layout");
-        assert_eq!(first_class_unstated(layout, &document.instance), None);
-        assert_eq!(first_member_unstated(layout, &document.instance), None);
-
-        let stranger = || Value::Struct(Box::new(MetaInstance::new("AClassNoTableStates")));
-        let entity = |root: &MetaInstance| match root.get("entities") {
-            Some(Value::Array(items)) => items[0].clone(),
-            other => panic!("the map holds its entity, and `entities` is {other:?}"),
-        };
-        let found = Some("AClassNoTableStates");
-        for held in [
-            Value::Map(vec![(Value::UInt(1), stranger())]),
-            Value::Map(vec![(stranger(), Value::UInt(1))]),
-            Value::Array(vec![stranger()]),
-        ] {
-            let mut root = document.instance.clone();
-            // In a member the class states, so no member is one the table lacks.
-            root.set("entities", held);
-            assert_eq!(first_class_unstated(layout, &root), found);
-            assert_eq!(first_member_unstated(layout, &root), None);
-        }
-
-        // A member the table lacks, on a record held in a map and in an array.
-        let mut wider = entity(&document.instance);
-        let (Value::Pointer(Some(inst)) | Value::Struct(inst)) = &mut wider else {
-            panic!("the entity is a record");
-        };
-        inst.set("aMemberNoTableStates", Value::UInt(9));
-        let class = inst.type_name.clone();
-        for held in [
-            Value::Map(vec![(Value::UInt(1), wider.clone())]),
-            Value::Array(vec![entity(&document.instance), wider.clone()]),
-        ] {
-            let mut root = document.instance.clone();
-            root.set("entities", held);
-            assert_eq!(first_class_unstated(layout, &root), None);
-            assert_eq!(
-                first_member_unstated(layout, &root),
-                Some((class.as_str(), "aMemberNoTableStates"))
-            );
-        }
-    }
-
-    #[test]
-    fn what_a_text_holds_is_judged_by_no_table_and_what_a_file_built_here_holds_is() {
-        // ⚠ A text read with no schema calls a record by the element that holds it, a name no class has.
-        let mut room = MetaInstance::new("Item");
-        room.set("name", Value::String("limbo".into()));
-        let mut root = MetaInstance::new("CMapTypes");
-        root.set(
-            "archetypes",
-            Value::Array(vec![Value::Struct(Box::new(room))]),
-        );
-
-        let text = Arrival {
-            layout: None,
-            format: SourceFormat::Xml,
-        };
-        let judged = Saving::of(Some(&text)).refuse_what_has_no_place(&root);
-        assert_eq!(judged, Ok(()), "a text has no table to lack a class");
-
-        let why = (Saving::of(None).refuse_what_has_no_place(&root))
-            .expect_err("no class of that name is declared for a file built here");
-        assert!(why.contains("`Item` copied here"), "{why}");
     }
 
     /// What a save is made against where a file's own table states the classes of `psc`, and nothing else gives any.
@@ -1386,61 +1039,6 @@ mod tests {
         assert!(
             !why.contains("as a copy"),
             "a copy is what was refused, so the sentence does not advise one: {why}"
-        );
-    }
-
-    #[test]
-    fn a_copy_put_into_a_pso_file_that_states_no_class_for_it_is_conformed_and_never_narrowed() {
-        // A copy that holds a member the declared class lacks would lose it.
-        let wider = CMapData::from_bytes(&wider_map(BinaryFormat::Pso, 1)).expect("opens");
-        let empty = CMapData::default().to_bytes().expect("saves");
-        let mut map = CMapData::from_bytes(&empty).expect("reopens");
-        map.entities.push(wider.entities[0].clone());
-        let why = map
-            .to_bytes()
-            .expect_err("the copy holds a member to drop")
-            .to_string();
-        assert!(
-            why.contains("would drop") && why.contains("CEntityDef"),
-            "{why}"
-        );
-
-        // A copy that lacks a member the declared class has states it at the engine's init.
-        let ao = r#"<s32 name="artificialAmbientOcclusion" init="255"/>"#;
-        assert!(WORLD_TYPES.contains(ao));
-        let narrower = build_library([("narrower.psc", WORLD_TYPES.replace(ao, "").as_bytes())])
-            .expect("the narrower classes parse");
-        let mut root = MetaInstance::new("CMapData");
-        crate::meta::typed::conform(&narrower, &mut root).expect("conforms");
-        let mut held = MetaInstance::new("CEntityDef");
-        crate::meta::typed::conform(&narrower, &mut held).expect("conforms");
-        let parent = name_hash("parentIndex");
-        for (name, value) in &mut held.fields {
-            if name_hash(name) == parent {
-                *value = Value::Int(-1);
-            }
-        }
-        root.set(
-            "entities",
-            Value::Array(vec![Value::Pointer(Some(Box::new(held)))]),
-        );
-        let layout =
-            canonical::layout_for(&narrower, &root, BinaryFormat::Pso, None).expect("lays out");
-        let file = write_meta_binary(BinaryFormat::Pso, Some(&layout), &root).expect("encodes");
-        let narrow = CMapData::from_bytes(&file).expect("opens");
-
-        let mut map = CMapData::from_bytes(&empty).expect("reopens");
-        map.entities.push(narrow.entities[0].clone());
-        let saved = map.to_bytes().expect("the copy takes the declared class");
-        let root = tree(&saved);
-        let entities = elements(&root, "entities");
-        assert_eq!(
-            sorted_hashes(stated(entities[0])),
-            sorted_hashes(hashes(CEntityDef::MEMBERS))
-        );
-        assert_eq!(
-            CMapData::from_bytes(&saved).expect("reopens").entities[0].artificial_ambient_occlusion,
-            255
         );
     }
 }

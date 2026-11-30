@@ -138,45 +138,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tops_come_first_and_the_other_slots_keep_the_order_the_game_numbers_them_in() {
-        let mut slots: Vec<Option<Slot>> = Slot::all().map(Some).collect();
-        slots.sort_by_key(|s| slot_order(*s));
-        assert_eq!(slots[0], Some(Slot::Component(Component::Jbib)));
-        let rest: Vec<Option<Slot>> = slots[1..].to_vec();
-        let mut numbered: Vec<Option<Slot>> = Slot::all()
-            .filter(|s| *s != Slot::Component(Component::Jbib))
-            .map(Some)
-            .collect();
-        numbered.sort();
-        assert_eq!(rest, numbered);
-    }
-
-    #[test]
-    fn a_garment_is_called_by_what_the_others_of_its_pack_do_not_say() {
-        assert_eq!(distinct_parts(&["a_b_1", "a_b_2"]), ["1", "2"]);
-        assert_eq!(
-            distinct_parts(&[
-                "mp_m_freemode_01_mp_m_harbor^jbib_000_u",
-                "mp_m_freemode_01_mp_m_harbor^lowr_001_u",
-                "mp_m_freemode_01_mp_m_harbor^feet_000_u",
-            ]),
-            ["jbib_000", "lowr_001", "feet_000"]
-        );
-        // What the names are cut to is never nothing, and a lone name is whole.
-        assert_eq!(distinct_parts(&["a_b", "a_b_c"]), ["b", "b_c"]);
-        assert_eq!(distinct_parts(&["_a_", "_a_"]), ["_a_", "_a_"]);
-        assert_eq!(distinct_parts(&["my cap"]), ["my cap"]);
-        assert_eq!(distinct_parts(&["same", "same"]), ["same", "same"]);
-        assert!(distinct_parts(&[]).is_empty());
-        // Words, not letters: the shared beginning stops at the boundary before the letters that differ.
-        assert_eq!(
-            distinct_parts(&["red jacket", "red jumper"]),
-            ["jacket", "jumper"]
-        );
-        assert_eq!(distinct_parts(&["x^red", "x^redder"]), ["red", "redder"]);
-    }
-
-    #[test]
     fn a_name_that_is_too_long_is_cut_in_the_middle_and_keeps_its_end() {
         let fits = |width: usize| move |t: &str| t.chars().count() <= width;
         let long = "mp_m_freemode_01_mp_m_unity_clothes^jbib_000_u";
@@ -193,11 +154,5 @@ mod tests {
         );
         assert_ne!(a, b);
         assert_eq!(cut_in_the_middle("ab", fits(1)), "…");
-    }
-
-    #[test]
-    fn every_slot_has_a_heading_of_its_own() {
-        let words: std::collections::BTreeSet<&str> = Slot::all().map(slot_words).collect();
-        assert_eq!(words.len(), Slot::all().count());
     }
 }

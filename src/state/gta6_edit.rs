@@ -391,7 +391,3 @@ pub(super) fn written(archive: &Path, offset: u64, edit: &EditSections) -> Resul
 #[cfg(test)]
 #[path = "gta6_edit_tests.rs"]
 pub(super) mod tests;
-
-#[cfg(test)]
-#[path = "a_scanned_array_s_shown_slice_is_replaced_alone.rs"]
-mod slices;

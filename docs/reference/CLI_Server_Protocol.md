@@ -85,7 +85,7 @@ No parameters. The result is `pong` and the build's package `version`.
 
 ```
 -> {"id":1,"cmd":"ping"}
-<- {"id":1,"ok":true,"pong":true,"version":"0.1.0"}
+<- {"id":1,"ok":true,"pong":true,"version":"0.2.0"}
 ```
 
 ### `mount`

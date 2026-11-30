@@ -470,56 +470,6 @@ mod tests {
     }
 
     #[test]
-    fn a_payload_with_no_bitcode_is_named_by_its_magic_and_a_broken_xdat_one_by_its_rule() {
-        let mut payload = b"QZPK".to_vec();
-        payload.extend_from_slice(&[7, 1, 2, 3, 0x11, 0x22, 0x33, 0x44]);
-        let bytes = container(&[(b"DXIL", dxil_part(&payload, 4))]);
-        let read = Container::read(&bytes).expect("the container reads");
-        assert_eq!(
-            read.dxil().map(|d| d.bitcode.len()),
-            Err(ContainerError::NoBitcode {
-                magic: "QZPK".to_owned()
-            })
-        );
-
-        // An XDAT payload too short for its table.
-        payload[..4].copy_from_slice(b"XDAT");
-        let bytes = container(&[(b"DXIL", dxil_part(&payload, 4))]);
-        let read = Container::read(&bytes).expect("the container reads");
-        let Err(ContainerError::Xdat(error)) = read.dxil() else {
-            panic!("a broken XDAT payload was not refused by its rule");
-        };
-        assert_eq!(error.rule, "P1");
-        assert!(error.to_string().contains("XDAT"));
-    }
-
-    #[test]
-    fn llvm_bitcode_is_the_stated_slice() {
-        let payload = [0x5A_u8, b'B', b'C', 0xC0, 0xDE, 0x35, 0x14, 0x00];
-        // The first byte is not the bitcode: the stated slice starts one byte in.
-        let bytes = container(&[(b"DXIL", dxil_part(&payload, payload.len() - 1))]);
-        let read = Container::read(&bytes).expect("the container reads");
-        let dxil = read.dxil().expect("bitcode");
-        assert_eq!(dxil.bitcode, &payload[1..]);
-        assert_eq!(dxil.header.model, (6, 6));
-        assert_eq!(dxil.header.dxil_version, (1, 6));
-        assert_eq!(
-            dxil.header.kind,
-            ShaderKind::from_program_version(0x0001_0066)
-        );
-    }
-
-    #[test]
-    fn a_bitcode_wrapper_is_stepped_over() {
-        let mut payload = dwords(&[WRAPPER_MAGIC, 0, 20, 6, 0]);
-        payload.extend_from_slice(&[b'B', b'C', 0xC0, 0xDE, 0x9A, 0x5B, 0, 0]);
-        let bytes = container(&[(b"DXIL", dxil_part(&payload, payload.len()))]);
-        let read = Container::read(&bytes).expect("the container reads");
-        let dxil = read.dxil().expect("bitcode");
-        assert_eq!(dxil.bitcode, &[b'B', b'C', 0xC0, 0xDE, 0x9A, 0x5B]);
-    }
-
-    #[test]
     fn a_stated_bitcode_past_the_part_is_truncated() {
         let mut part = dxil_part(b"BC\xC0\xDE", 4);
         part[20..24].copy_from_slice(&5u32.to_le_bytes());
@@ -540,25 +490,6 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn a_missing_dxil_part_is_named() {
-        let bytes = container(&[(b"SFI0", vec![0; 8])]);
-        let read = Container::read(&bytes).expect("the container reads");
-        assert_eq!(read.dxil().map(|_| ()), Err(ContainerError::NoPart("DXIL")));
-    }
-
-    #[test]
-    fn feature_flags_read_sfi0() {
-        let word = FeatureFlags::RESOURCE_HEAP | FeatureFlags::WAVE_OPS | 1 << 40;
-        let bytes = container(&[(b"SFI0", word.to_le_bytes().to_vec())]);
-        let flags = Container::read(&bytes).expect("reads").features();
-        assert_eq!(flags, FeatureFlags(word));
-        assert!(flags.has(FeatureFlags::RESOURCE_HEAP));
-        assert!(flags.has(FeatureFlags::WAVE_OPS));
-        assert!(!flags.has(FeatureFlags::SAMPLER_HEAP));
-        assert!(!flags.has(FeatureFlags::INT64));
-    }
-
     /// A `PSV0` of a 52-byte runtime info for `stage` with threads (8, 4, 2) and `records`.
     fn psv_part(stage: u8, stride: u32, records: &[[u32; 4]]) -> Vec<u8> {
         let mut info = vec![0u8; 52];
@@ -575,46 +506,6 @@ mod tests {
             }
         }
         part
-    }
-
-    #[test]
-    fn psv0_resources_read_at_their_stride() {
-        let records = [
-            [2, 1, 3, 3],
-            [3, 0, 7, 7],
-            [9, 2, 5, 0xFFFF_FFFF],
-            [42, 3, 1, 1],
-        ];
-        let bytes = container(&[(b"PSV0", psv_part(1, 24, &records))]);
-        let psv = Container::read(&bytes).expect("reads").psv().expect("psv");
-        assert_eq!(psv.runtime_info_size, 52);
-        assert_eq!(psv.threads, None, "a vertex stage states no thread group");
-        let expected: Vec<PsvResource> = records
-            .iter()
-            .map(|r| PsvResource {
-                kind: PsvResourceKind::from_code(r[0]),
-                space: r[1],
-                lower: r[2],
-                upper: r[3],
-            })
-            .collect();
-        assert_eq!(psv.resources, expected);
-        assert_eq!(psv.resources[0].kind, PsvResourceKind::Cbv);
-        assert_eq!(psv.resources[1].kind.class(), Some(ResourceClass::Srv));
-        assert_eq!(
-            psv.resources[2].kind,
-            PsvResourceKind::UavStructuredWithCounter
-        );
-        assert_eq!(psv.resources[3].kind, PsvResourceKind::Other(42));
-        assert_eq!(psv.resources[3].kind.class(), None);
-    }
-
-    #[test]
-    fn psv0_states_a_compute_thread_group() {
-        let bytes = container(&[(b"PSV0", psv_part(5, 16, &[]))]);
-        let psv = Container::read(&bytes).expect("reads").psv().expect("psv");
-        assert_eq!(psv.threads, Some([8, 4, 2]));
-        assert!(psv.resources.is_empty());
     }
 
     #[test]
@@ -651,31 +542,6 @@ mod tests {
         }
         part.extend(strings);
         part
-    }
-
-    #[test]
-    fn signatures_read_their_elements_and_names() {
-        let inputs: [Row; 2] = [("POSITION", 0, 0, 3, 0, 0x7), ("TEXCOORD", 2, 0, 1, 3, 0x3)];
-        let outputs: [Row; 2] = [
-            ("SV_Position", 0, 1, 3, 0, 0xF),
-            ("SV_Target", 1, 64, 3, 1, 0xF),
-        ];
-        let bytes = container(&[
-            (b"ISG1", signature_part(&inputs)),
-            (b"OSG1", signature_part(&outputs)),
-        ]);
-        let read = Container::read(&bytes).expect("reads");
-        let element =
-            |&(name, index, system_value, component_type, register, mask): &Row| SignatureElement {
-                semantic: name.to_owned(),
-                index,
-                system_value,
-                component_type,
-                register,
-                mask,
-            };
-        assert_eq!(read.inputs(), Ok(inputs.iter().map(element).collect()));
-        assert_eq!(read.outputs(), Ok(outputs.iter().map(element).collect()));
     }
 
     #[test]

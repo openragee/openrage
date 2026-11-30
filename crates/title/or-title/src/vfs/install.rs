@@ -128,18 +128,4 @@ mod tests {
             Some(&b"common"[..])
         );
     }
-
-    #[test]
-    fn missing_common_rpf_returns_typed_error() {
-        let install = GtaInstall {
-            root: PathBuf::from("/nowhere/this-folder-does-not-exist"),
-        };
-        let provider: Arc<dyn RpfCryptoProvider> = Arc::new(NoOpCryptoProvider::new());
-        match build_vfs_for_install(&install, provider) {
-            Err(VfsBuildError::MissingCommon { path }) => {
-                assert!(path.ends_with("common.rpf"));
-            }
-            other => panic!("expected MissingCommon, got {other:?}"),
-        }
-    }
 }

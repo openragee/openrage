@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use crate::world_forest::streams_in;
 use crate::{WorldCollision, WorldSource};
@@ -18,6 +18,7 @@ use or_world::contract::{
     WorldLook,
 };
 use or_world::kept::{Input, Inputs, Stamp};
+use or_world::layers::{LayerAsk, LayersAnswer};
 use or_world::model::{
     Corner, Feed, FrameFacts, Gate, Index, Moment, SkyFacts, SwitchId, WaterQuad,
 };
@@ -84,6 +85,8 @@ pub struct Gta5World {
     pub(crate) policy: StreamPolicy,
     /// The install's time cycle, read when a sky is first asked for.
     cycles: OnceLock<Timecycle>,
+    /// What the files of its layers gave, within [`crate::layers::KEPT_BYTES`].
+    layers: Mutex<crate::layers::Kept>,
 }
 
 impl Gta5World {
@@ -99,6 +102,7 @@ impl Gta5World {
                 ..StreamPolicy::default()
             },
             cycles: OnceLock::new(),
+            layers: Mutex::default(),
         }
     }
 
@@ -218,7 +222,23 @@ impl WorldInstall for Gta5World {
     }
 
     fn extras(&self) -> Extras {
-        Extras::default()
+        Extras {
+            layers: crate::layers::kinds(),
+            presets: crate::layers::presets(),
+            ..Extras::default()
+        }
+    }
+
+    fn layers(
+        &self,
+        index: &Index,
+        at: Vec3,
+        asks: &[LayerAsk],
+        _worker: &mut Worker,
+    ) -> Result<LayersAnswer, WorldError> {
+        // What a question that panicked left is whole files, each read or not: it is kept.
+        let mut kept = (self.layers.lock()).unwrap_or_else(PoisonError::into_inner);
+        crate::layers::ask(world_of(index)?, &self.source, &mut kept, at, asks)
     }
 
     fn inputs(&self) -> Inputs {

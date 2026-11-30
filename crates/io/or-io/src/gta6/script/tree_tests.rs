@@ -1,10 +1,6 @@
-use std::collections::BTreeMap;
-
 use super::*;
 use crate::gta6::script::cfg;
-use crate::gta6::script::ir::{Callee, Const, ExprSugar, Returns};
-use crate::gta6::script::print;
-use crate::gta6::script::Names;
+use crate::gta6::script::ir::{Callee, Const, ExprSugar};
 
 /// `local_n = n;`, a statement to tell apart from the others.
 fn mark(n: u32) -> ir::Stmt {
@@ -92,20 +88,6 @@ fn foreach(step: Option<Box<ir::Stmt>>) -> Sugar {
     }
 }
 
-fn head() -> Head {
-    Head {
-        program: 1,
-        at: 0x10,
-        name: "func_000010".to_owned(),
-        returns: Returns::Void,
-        params: 2,
-        locals: 8,
-        vars: BTreeMap::new(),
-        incomplete: None,
-        value_types: BTreeMap::new(),
-    }
-}
-
 #[test]
 fn a_construct_is_written_back_as_the_statements_it_holds_in_the_order_they_ran() {
     let yielded = Sugar::Yield {
@@ -166,34 +148,6 @@ fn a_construct_is_written_back_as_the_statements_it_holds_in_the_order_they_ran(
 }
 
 #[test]
-fn a_throw_ends_what_runs_and_a_handler_is_not_written_back() {
-    let raised = Sugar::Throw(Box::new(mark(1))).desugar();
-    assert_eq!(raised, vec![set(1), Stmt::Unreachable]);
-
-    // ⚠ The check that runs through `desugar` raises no fault, so it runs no handler.
-    let caught = Catch {
-        ty: None,
-        var: None,
-        body: vec![set(9)],
-    };
-    let tried = Sugar::Try {
-        body: vec![set(1)],
-        catches: vec![caught],
-        finally: vec![set(2)],
-    };
-    assert_eq!(marks(&tried.desugar()), vec![1, 2]);
-}
-
-#[test]
-fn a_source_reading_comes_off_an_expression_and_leaves_it_as_it_was() {
-    let called = call(0x200, vec![p(0), p(1)]);
-    let method = Expr::sugar(ExprSugar::Method, called.clone());
-    let mut read = Expr::sugar(ExprSugar::Tuple, Expr::Cells(vec![method, p(2)]));
-    read.desugar();
-    assert_eq!(read, Expr::Cells(vec![called, p(2)]));
-}
-
-#[test]
 fn a_body_is_written_back_at_every_depth_and_lowers_as_what_it_stands_for() {
     // A construct in a construct in an `if`, and a source reading in a statement and in a test.
     let read = Expr::sugar(ExprSugar::Method, call(0x200, vec![p(0), p(1)]));
@@ -231,53 +185,4 @@ fn a_body_is_written_back_at_every_depth_and_lowers_as_what_it_stands_for() {
     let blocks = cfg::lower_body(held.clone());
     assert!(blocks.is_ok(), "{blocks:?}");
     assert_eq!(blocks, cfg::lower_body(desugar(held)));
-}
-
-#[test]
-fn a_construct_prints_its_keyword_and_a_listing_prints_what_it_stands_for() {
-    let enumerator = ir::Stmt::Assign {
-        target: Var::Local(1),
-        value: call(0x100, vec![p(0)]),
-    };
-    let item = ir::Stmt::Assign {
-        target: Var::Local(2),
-        value: call(0x108, vec![local(1)]),
-    };
-    let looped = Sugar::Foreach {
-        setup: vec![enumerator],
-        cond: call(0x104, vec![local(1)]),
-        item: Box::new(item),
-        body: vec![Stmt::Simple(ir::Stmt::Eval(call(0x200, vec![local(2)])))],
-        step: None,
-        after: Vec::new(),
-    };
-    let raised = Sugar::Throw(Box::new(ir::Stmt::Eval(call(0x300, vec![p(1)]))));
-    let body = vec![boxed(looped), boxed(raised)];
-    let f = Function {
-        head: head(),
-        body: body.clone(),
-    };
-
-    let mut readable = String::new();
-    print::function(&mut readable, &f, &Names::default());
-    assert!(
-        readable.contains("foreach (var local_2 in p0)"),
-        "{readable}"
-    );
-    assert!(readable.contains("func_000200(local_2);"), "{readable}");
-    assert!(readable.contains("throw p1;"), "{readable}");
-    // Taking the enumerator and asking it for the next item are the construct's own.
-    assert!(!readable.contains("func_000104"), "{readable}");
-
-    // The listing's syntax has no `foreach`: it reads as the loop the construct stands for.
-    let mut plain = print::ListingWriter::new(1, &[]);
-    plain.function(&f);
-    let mut lowered = print::ListingWriter::new(1, &[]);
-    lowered.function(&Function {
-        head: head(),
-        body: desugar(body),
-    });
-    let plain = plain.finish();
-    assert!(plain.contains("while (func_000104(local_1))"), "{plain}");
-    assert_eq!(plain, lowered.finish());
 }

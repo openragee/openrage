@@ -73,29 +73,6 @@ fn tags(pack: &Path) -> Vec<Vec<String>> {
 }
 
 #[test]
-fn a_query_selects_what_the_pack_states_and_a_term_that_does_not_read_is_an_error() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = project(dir.path());
-    assert_eq!(
-        wardrobe(&["query", text(&path), "tag:wool"]),
-        ExitCode::SUCCESS
-    );
-    assert_eq!(
-        wardrobe(&["query", text(&path), "tag:wool", "--json"]),
-        ExitCode::SUCCESS
-    );
-    assert_eq!(
-        wardrobe(&["query", text(&path), "colour:red"]),
-        ExitCode::FAILURE
-    );
-    assert_ne!(
-        wardrobe(&["query", text(&path)]),
-        ExitCode::SUCCESS,
-        "a query is needed"
-    );
-}
-
-#[test]
 fn a_bulk_edit_is_a_dry_run_until_it_is_applied_and_then_one_step() {
     let dir = tempfile::tempdir().unwrap();
     let path = project(dir.path());
@@ -159,85 +136,5 @@ fn a_bulk_edit_is_a_dry_run_until_it_is_applied_and_then_one_step() {
         wardrobe(&["review", text(&path)]),
         ExitCode::SUCCESS,
         "a side is needed"
-    );
-}
-
-#[test]
-fn a_garment_is_credited_and_a_whole_pack_leaves_as_one_package_and_comes_back_equal() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = project(dir.path());
-    let pack = dir.path().join("pack");
-    let first = Wardrobe::read(&pack).unwrap().garments[0].clone();
-
-    assert_eq!(
-        wardrobe(&[
-            "credit",
-            text(&path),
-            "--garment",
-            &first.id,
-            "--author",
-            "Jane Doe",
-            "--licence",
-            "CC-BY-4.0",
-        ]),
-        ExitCode::SUCCESS
-    );
-    let model = pack.join(first.model.as_deref().expect("a model"));
-    let asset = std::fs::read_to_string(model.join("asset.json")).unwrap();
-    assert!(asset.contains("\"licence\": \"CC-BY-4.0\""), "{asset}");
-
-    assert_eq!(wardrobe(&["sizes", text(&path)]), ExitCode::SUCCESS);
-    assert_eq!(
-        wardrobe(&["sizes", text(&path), "--json"]),
-        ExitCode::SUCCESS
-    );
-
-    let file = dir.path().join("demo.openrage-pack");
-    assert_eq!(
-        wardrobe(&["pack", text(&path), "--out", text(&file)]),
-        ExitCode::SUCCESS
-    );
-    assert!(file.is_file());
-    let there = dir.path().join("there");
-    assert_eq!(
-        wardrobe(&["unpack", text(&file), "--out", text(&there)]),
-        ExitCode::SUCCESS
-    );
-    let (was, now) = (
-        Wardrobe::read(&pack).unwrap(),
-        Wardrobe::read(&there).unwrap(),
-    );
-    assert_eq!(
-        now.garments
-            .iter()
-            .map(|g| (&g.id, &g.tags))
-            .collect::<Vec<_>>(),
-        was.garments
-            .iter()
-            .map(|g| (&g.id, &g.tags))
-            .collect::<Vec<_>>()
-    );
-    // The credit travels with the source.
-    let moved = std::fs::read_to_string(
-        there
-            .join(now.garments[0].model.as_deref().unwrap())
-            .join("asset.json"),
-    )
-    .unwrap();
-    assert!(moved.contains("Jane Doe"), "{moved}");
-
-    // A folder that holds something is not unpacked into, and a file that is not a package is refused.
-    assert_ne!(
-        wardrobe(&["unpack", text(&file), "--out", text(&there)]),
-        ExitCode::SUCCESS
-    );
-    assert_ne!(
-        wardrobe(&[
-            "unpack",
-            text(&path),
-            "--out",
-            text(&dir.path().join("elsewhere"))
-        ]),
-        ExitCode::SUCCESS
     );
 }

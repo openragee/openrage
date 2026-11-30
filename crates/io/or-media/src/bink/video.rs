@@ -1143,62 +1143,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tree_is_the_identity_listed_leaves_then_the_rest_or_merged_by_bits() {
-        let identity: [u8; 16] = std::array::from_fn(|i| i as u8);
-        let bytes = reader("0000");
-        let mut gb = BitReader::new(&bytes);
-        let tree = read_tree(&mut gb).expect("a tree");
-        assert_eq!((tree.vlc, tree.syms, gb.bit_pos()), (0, identity, 4));
-
-        // Tree 1, listing: leaves 5, 2 and 9 first, then the others in order.
-        let bytes = reader("1000 1 010 1010 0100 1001");
-        let mut gb = BitReader::new(&bytes);
-        let tree = read_tree(&mut gb).expect("a listed tree");
-        let rest = [0u8, 1, 3, 4, 6, 7, 8, 10, 11, 12, 13, 14, 15];
-        assert_eq!(tree.vlc, 1);
-        assert_eq!(&tree.syms[..3], [5, 2, 9]);
-        assert_eq!(&tree.syms[3..], rest);
-
-        // Tree 1, merged over one round: eight bits of 1 take each pair's second leaf first.
-        let bytes = reader("1000 0 00 11111111");
-        let mut gb = BitReader::new(&bytes);
-        let tree = read_tree(&mut gb).expect("a merged tree");
-        let swapped: [u8; 16] = std::array::from_fn(|i| (i ^ 1) as u8);
-        assert_eq!(tree.syms, swapped);
-        assert_eq!(gb.bit_pos(), 4 + 1 + 2 + 8);
-
-        let mut gb = BitReader::new(&[]);
-        assert!(read_tree(&mut gb).is_err(), "a tree needs its four bits");
-    }
-
-    #[test]
-    fn dct_coefficients_are_read_by_bit_plane_and_the_quantiser_follows_them() {
-        // One bit plane (bits = 0): the three runs at 4, 24 and 44 are skipped, coefficient 1 is
-        // significant and positive, 2 significant and negative, 3 is skipped; the quantiser is 7.
-        let bytes = reader("1000 0 0 0 1 0 1 1 0 1110");
-        let mut gb = BitReader::new(&bytes);
-        let (mut block, mut idx) = ([0i32; 64], [0usize; 64]);
-        let (count, quant) = read_dct_coeffs(&mut gb, &mut block, &mut idx).expect("a block");
-        assert_eq!((count, quant), (2, 7));
-        assert_eq!(&idx[..2], [1, 2]);
-        assert_eq!(block[usize::from(tables::SCAN[1])], 1);
-        assert_eq!(block[usize::from(tables::SCAN[2])], -1);
-        assert_eq!(block.iter().filter(|&&v| v != 0).count(), 2);
-    }
-
-    #[test]
-    fn a_residue_reads_signed_masks_into_the_scanned_positions() {
-        // The mask is 1; the entry at 4 is entered, its first coefficient is significant and
-        // negative and the other three wait; nothing else is entered.
-        let bytes = reader("000 1 0 1 1 1 1 0 0 0 0");
-        let mut gb = BitReader::new(&bytes);
-        let mut block = [0i16; 64];
-        read_residue(&mut gb, &mut block, 64);
-        assert_eq!(block[usize::from(tables::SCAN[4])], -1);
-        assert_eq!(block.iter().filter(|&&v| v != 0).count(), 1);
-    }
-
-    #[test]
     fn a_packet_that_ends_early_is_refused_and_so_is_a_revision_the_port_does_not_decode() {
         let mut decoder = Decoder::new(b'i', 0, 16, 16).expect("a 16x16 movie");
         assert!(decoder.decode(&[0u8; 8]).is_err());

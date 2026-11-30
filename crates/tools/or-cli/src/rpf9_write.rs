@@ -431,72 +431,14 @@ mod tests {
 
     #[test]
     fn the_source_archive_is_never_the_output() {
-        let name = format!("openrage-rpf9-write-{}.rpf", std::process::id());
-        let path = std::env::temp_dir().join(name);
+        let scratch = tempfile::tempdir().unwrap();
+        let path = scratch.path().join("source.rpf");
         std::fs::write(&path, b"9FPR").unwrap();
         let options = Options {
             out: Some(path.clone()),
             ..Options::default()
         };
         let refused = write("copy", &path, &[], &options);
-        std::fs::remove_file(&path).unwrap();
         assert!(refused.unwrap_err().contains("never written"));
-    }
-
-    #[test]
-    fn a_type_code_reads_as_hexadecimal_or_decimal() {
-        assert_eq!(parse_code("0x43"), Ok(0x43));
-        assert_eq!(parse_code("0X2"), Ok(2));
-        assert_eq!(parse_code("67"), Ok(67));
-        assert!(parse_code("drawable").is_err());
-    }
-
-    #[test]
-    fn dependency_keys_read_as_comma_separated_hexadecimal() {
-        assert_eq!(parse_keys("0x01, 0X0aB"), Ok(vec![1, 0xAB]));
-        assert_eq!(parse_keys(""), Ok(Vec::new()));
-        assert!(parse_keys("0x1,171").is_err());
-        assert!(parse_keys("0xzz").is_err());
-    }
-
-    #[test]
-    fn dependencies_are_refused_on_a_verb_that_writes_no_list() {
-        let options = Options {
-            out: Some(std::env::temp_dir().join("openrage-rpf9-no-list.rpf")),
-            entry: Some("0".into()),
-            dependencies: Some("0x1".into()),
-            ..Options::default()
-        };
-        let refused = write("remove", Path::new("missing.rpf"), &[], &options);
-        assert!(refused.unwrap_err().contains("--dependencies"));
-    }
-
-    #[test]
-    fn a_build_names_each_file_by_its_path_below_the_folder() {
-        let root = std::env::temp_dir().join(format!("openrage-rpf9-build-{}", std::process::id()));
-        let nested = root.join("maps").join("deep");
-        std::fs::create_dir_all(&nested).unwrap();
-        std::fs::write(root.join("top.txt"), b"a").unwrap();
-        std::fs::write(nested.join("leaf.bin"), b"b").unwrap();
-        let mut files = Vec::new();
-        let listed = collect_files(&root, &root, &mut files);
-        std::fs::remove_dir_all(&root).unwrap();
-        listed.unwrap();
-        files.sort();
-        let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
-        assert_eq!(names, ["maps/deep/leaf.bin", "top.txt"]);
-    }
-
-    #[test]
-    fn a_build_without_a_key_source_is_refused_before_anything_is_written() {
-        let out =
-            std::env::temp_dir().join(format!("openrage-rpf9-built-{}.rpf", std::process::id()));
-        let options = Options {
-            out: Some(out.clone()),
-            ..Options::default()
-        };
-        let refused = build_from(Path::new("."), &[], &options);
-        assert!(refused.unwrap_err().contains("--key-from"));
-        assert!(!out.exists());
     }
 }

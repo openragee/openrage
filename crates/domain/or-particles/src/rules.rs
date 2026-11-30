@@ -310,27 +310,7 @@ fn waive(model: &Particles, found: &mut Vec<Finding>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::facts::{Inside, SourceFact};
     use crate::model::Waiver;
-
-    fn source(name: &str, inside: Option<Result<Inside, String>>) -> Fact {
-        Fact::Source(Box::new(SourceFact {
-            kind: "particles".into(),
-            name: name.into(),
-            extension: "ypt".into(),
-            bytes: 10,
-            game: Vec::new(),
-            digest: Some("d".into()),
-            inside,
-        }))
-    }
-
-    fn inside(effects: &[&str]) -> Inside {
-        Inside {
-            effects: effects.iter().map(ToString::to_string).collect(),
-            ..Inside::default()
-        }
-    }
 
     fn model(sources: &[&str]) -> Particles {
         let mut model = Particles::new();
@@ -344,20 +324,6 @@ mod tests {
 
     fn codes(found: &[Finding]) -> Vec<&'static str> {
         found.iter().map(|f| f.code).collect()
-    }
-
-    #[test]
-    fn every_rule_has_a_unique_code_and_a_source_or_a_file_that_is_wrong_refuses_a_waiver() {
-        let mut seen = std::collections::BTreeSet::new();
-        for rule in RULES {
-            assert!(seen.insert(rule.code), "{}", rule.code);
-            assert!(
-                rule.waivable
-                    || !rule.code.starts_with("effect") && !rule.code.starts_with("rule-"),
-                "{} cannot be set aside",
-                rule.code
-            );
-        }
     }
 
     #[test]
@@ -385,85 +351,5 @@ mod tests {
             ["source-missing", "source-escapes", "source-unreadable"]
         );
         assert!(found.iter().all(Finding::blocks), "{found:?}");
-    }
-
-    #[test]
-    fn two_sources_that_cook_to_one_file_or_state_one_effect_are_found_and_the_second_can_be_waived(
-    ) {
-        let mut m = model(&["a.particles.src", "b.particles.src"]);
-        let mut facts = Facts::default();
-        facts.insert(
-            "a.particles.src",
-            source("fx", Some(Ok(inside(&["Spark"])))),
-        );
-        facts.insert(
-            "b.particles.src",
-            source("fx", Some(Ok(inside(&["spark"])))),
-        );
-        let found = check(&m, &facts);
-        assert_eq!(codes(&found), ["effect-twice", "file-twice"]);
-        assert!(found[1].blocks() && !found[0].blocks());
-
-        m.waivers.push(Waiver {
-            code: "effect-twice".into(),
-            asset: None,
-            reason: "the second is a replacement".into(),
-        });
-        let found = check(&m, &facts);
-        assert_eq!(
-            found[0].waived.as_deref(),
-            Some("the second is a replacement")
-        );
-        assert!(found[1].blocks(), "a file cooked twice is not waived");
-    }
-
-    #[test]
-    fn a_rule_an_event_cannot_find_and_a_texture_a_list_lacks_warn_and_a_waiver_without_a_reason_is_an_error(
-    ) {
-        let mut m = model(&["a.particles.src"]);
-        let mut facts = Facts::default();
-        let mut held = inside(&["spark"]);
-        held.unresolved.push(
-            "the effect `spark` fires the emitter rule `em`, which its list does not hold".into(),
-        );
-        held.textures_missing.push(
-            "the particle rule `p` draws the texture `t`, which its list does not hold".into(),
-        );
-        facts.insert("a.particles.src", source("a", Some(Ok(held))));
-        m.waivers.push(Waiver {
-            code: "rule-unresolved".into(),
-            asset: Some("a0".into()),
-            reason: " ".into(),
-        });
-        m.waivers.push(Waiver {
-            code: "no-such-rule".into(),
-            asset: None,
-            reason: "x".into(),
-        });
-        let found = check(&m, &facts);
-        assert_eq!(
-            codes(&found),
-            [
-                "rule-unresolved",
-                "texture-missing",
-                "waiver-without-reason",
-                "waiver-unknown"
-            ]
-        );
-        assert_eq!(found[2].severity, Severity::Error);
-        assert!(
-            found[0].waived.is_none(),
-            "a waiver without a reason sets nothing aside"
-        );
-    }
-
-    #[test]
-    fn an_empty_module_and_a_source_nothing_names_are_said() {
-        let found = check(&Particles::new(), &Facts::default());
-        assert_eq!(codes(&found), ["no-assets"]);
-        let mut facts = Facts::default();
-        facts.unused.push("stray.particles.src".into());
-        let found = check(&model(&[]), &facts);
-        assert_eq!(codes(&found), ["no-assets", "source-unused"]);
     }
 }

@@ -2,6 +2,7 @@
 //! layers, rules, panel sections and streamed extras it adds. The shared code lists a slot and
 //! shows its sentence, and does not know who filled it.
 
+use crate::layers::{LayerKind, LayerPreset};
 use crate::model::SwitchId;
 use crate::sentence::Sentence;
 
@@ -61,8 +62,10 @@ pub struct Slot {
 /// What a title adds beyond what every world has.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Extras {
-    /// Layers drawn over the world.
-    pub layers: Vec<Slot>,
+    /// Layers drawn over the world, which [`crate::contract::WorldInstall::layers`] answers.
+    pub layers: Vec<LayerKind>,
+    /// Sets of those layers, each named after a task.
+    pub presets: Vec<LayerPreset>,
     /// Rules a world is checked by.
     pub rules: Vec<Slot>,
     /// Sections of the world's panel.
@@ -73,14 +76,26 @@ pub struct Extras {
 
 impl Extras {
     /// Every slot filled, with the name of the slot it fills.
-    pub fn all(&self) -> impl Iterator<Item = (&'static str, &Slot)> {
-        [
-            ("layers", &self.layers),
+    pub fn all(&self) -> impl Iterator<Item = (&'static str, Slot)> + '_ {
+        let layer = |layer: &LayerKind| Slot {
+            id: layer.id.0,
+            label: layer.label,
+        };
+        let preset = |preset: &LayerPreset| Slot {
+            id: preset.id,
+            label: preset.label,
+        };
+        let layers = self.layers.iter().map(layer).map(|slot| ("layers", slot));
+        let presets = self.presets.iter().map(preset);
+        let rest = [
             ("rules", &self.rules),
             ("sections", &self.sections),
             ("streamed", &self.streamed),
         ]
         .into_iter()
-        .flat_map(|(name, slots)| slots.iter().map(move |slot| (name, slot)))
+        .flat_map(|(name, slots)| slots.iter().map(move |slot| (name, *slot)));
+        layers
+            .chain(presets.map(|slot| ("presets", slot)))
+            .chain(rest)
     }
 }

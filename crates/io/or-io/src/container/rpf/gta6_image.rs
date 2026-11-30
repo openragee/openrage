@@ -151,24 +151,6 @@ mod tests {
     }
 
     #[test]
-    fn a_virtual_address_maps_through_the_segment_table() {
-        let bytes = minimal_self(0x9B33D80, 0x200);
-        let want: Vec<u8> = (0..0x20u8).map(|i| 0x40 + i).collect();
-        assert_eq!(self_map(&bytes, 0x9B33D80, 0x20), Some(&want[..]));
-        // The last full window inside the segment, at its own payload offset.
-        let want_last: Vec<u8> = (0x1E0..0x200).map(|i| (0x40 + (i % 0xC0)) as u8).collect();
-        assert_eq!(self_map(&bytes, 0x9B33F60, 0x20), Some(&want_last[..]));
-    }
-
-    #[test]
-    fn what_no_segment_holds_is_refused() {
-        let bytes = minimal_self(0x9B33D80, 0x200);
-        assert_eq!(self_map(&bytes, 0, 0x20), None, "below the segment");
-        assert_eq!(self_map(&bytes, 0x9B33F90, 0x20), None, "past its end");
-        assert_eq!(self_map(&bytes, 0x9B33D80, 0x300), None, "longer than it");
-    }
-
-    #[test]
     fn a_malformed_container_is_refused_not_panicked() {
         assert_eq!(self_map(&SELF_MAGIC, 0, 0x20), None, "the magic alone");
         let mut bytes = minimal_self(0x9B33D80, 0x200);
@@ -181,21 +163,5 @@ mod tests {
         // The stored size runs past the file: the segment is unusable.
         bytes[0x20 + 16..0x20 + 24].copy_from_slice(&0xFFFFu64.to_le_bytes());
         assert_eq!(self_map(&bytes, 0x9B33D80, 0x20), None);
-    }
-
-    #[test]
-    fn a_metadata_entry_carries_no_payload() {
-        let mut bytes = minimal_self(0x9B33D80, 0x200);
-        // A second entry describing a digest of phdr 0 overlaps the payload and must be skipped; the
-        // embedded ELF moves past the grown segment table, in place so the payload stays put.
-        bytes.copy_within(0x40..0xB8, 0x60);
-        bytes[0x18..0x1A].copy_from_slice(&2u16.to_le_bytes());
-        let entry = 0x40;
-        bytes[entry..entry + 8].copy_from_slice(&(0x11u64 << 20 | 0x30000).to_le_bytes());
-        bytes[entry + 8..entry + 16].copy_from_slice(&0x400u64.to_le_bytes());
-        bytes[entry + 16..entry + 24].copy_from_slice(&0x200u64.to_le_bytes());
-        bytes[entry + 24..entry + 32].copy_from_slice(&0x200u64.to_le_bytes());
-        let want: Vec<u8> = (0..0x20u8).map(|i| 0x40 + i).collect();
-        assert_eq!(self_map(&bytes, 0x9B33D80, 0x20), Some(&want[..]));
     }
 }

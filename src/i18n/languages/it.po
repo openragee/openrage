@@ -15926,6 +15926,120 @@ msgstr "Record di salvataggio di GTA VI {slot}: {title}"
 msgid "A save writes every block's text as it is held, so a save nothing edited is written as the same bytes"
 msgstr "Un salvataggio scrive il testo di ogni blocco così com'è conservato, quindi un salvataggio che nulla ha modificato viene scritto con gli stessi byte"
 
+msgid "A console story save: file 0 was deciphered with the game's executable, and a save writes it back under its header and tag, with file 1 beside it restated"
+msgstr "Un salvataggio della storia da console: il file 0 è stato decifrato con l'eseguibile del gioco, e il salvataggio lo riscrive sotto la sua intestazione e la sua firma, con il file 1 accanto aggiornato"
+
+msgid "The game resets every statistic of a save whose statistics block was edited"
+msgstr "Il gioco azzera tutte le statistiche di un salvataggio il cui blocco delle statistiche è stato modificato"
+
+msgid "An enciphered story save: set the GTA VI install folder in Settings, then open it again to edit it"
+msgstr "Un salvataggio della storia cifrato: imposta la cartella di installazione di GTA VI nelle Impostazioni, poi riaprilo per modificarlo"
+
+msgid "Set every cash slot to its cap"
+msgstr "Porta ogni slot di contanti al suo limite"
+
+msgid "BuckMe account: frozen"
+msgstr "Conto BuckMe: congelato"
+
+msgid "BuckMe account: not frozen"
+msgstr "Conto BuckMe: non congelato"
+
+msgid "Unfreeze the BuckMe account"
+msgstr "Sblocca il conto BuckMe"
+
+msgid "Freeze the BuckMe account"
+msgstr "Congela il conto BuckMe"
+
+msgid "Raise every physique level to its most"
+msgstr "Porta ogni livello del fisico al massimo"
+
+msgid "The save's file 1 is not restated: {e}"
+msgstr "Il file 1 del salvataggio non viene aggiornato: {e}"
+
+msgid "Wallet"
+msgstr "Portafoglio"
+
+msgid "BuckMe account"
+msgstr "Conto BuckMe"
+
+msgid "BuckMe savings"
+msgstr "Risparmi BuckMe"
+
+msgid "Inventory record {record}"
+msgstr "Record d'inventario {record}"
+
+msgid "$, at most {cap}"
+msgstr "$, al massimo {cap}"
+
+msgid "$ in each of {items} items, at most {cap} each: {sum} $ in all"
+msgstr "$ in ciascuno dei {items} oggetti, al massimo {cap} ciascuno: {sum} $ in tutto"
+
+msgid "{on} of {count} unlocks are on"
+msgstr "{on} sblocchi su {count} sono attivi"
+
+msgid "Filter by hash"
+msgstr "Filtra per hash"
+
+msgid "{unlock}, state {state}"
+msgstr "{unlock}, stato {state}"
+
+msgid "Character {character}, flags"
+msgstr "Personaggio {character}, flag"
+
+msgid "Premium card"
+msgstr "Carta Premium"
+
+msgid "reasons held: {reasons}"
+msgstr "motivi trattenuti: {reasons}"
+
+msgid "{character}, three levels of at most {most}"
+msgstr "{character}, tre livelli di al massimo {most}"
+
+msgid "Group {group}: {count} contents"
+msgstr "Gruppo {group}: {count} contenuti"
+
+msgid "Content hashes to count as completed, one a line or with spaces between"
+msgstr "Hash dei contenuti da contare come completati, uno per riga o separati da spazi"
+
+msgid "in group"
+msgstr "nel gruppo"
+
+msgid "Count as completed"
+msgstr "Conta come completato"
+
+msgid "Category {category}: {count} names"
+msgstr "Categoria {category}: {count} nomi"
+
+msgid "List this name or 0x hash"
+msgstr "Elenca questo nome o hash 0x"
+
+msgid "Money"
+msgstr "Denaro"
+
+msgid "Unlocks"
+msgstr "Sblocchi"
+
+msgid "Characters"
+msgstr "Personaggi"
+
+msgid "Physique"
+msgstr "Fisico"
+
+msgid "Completed content"
+msgstr "Contenuti completati"
+
+msgid "Discoveries"
+msgstr "Scoperte"
+
+msgid "Write as the slot of another save…"
+msgstr "Scrivi con lo slot di un altro salvataggio…"
+
+msgid "The save now writes as slot {slot}: save it as file 0 of a version folder of that slot"
+msgstr "Il salvataggio ora viene scritto come slot {slot}: salvalo come file 0 di una cartella di versione di quello slot"
+
+msgid "That file is no console story save this executable opens: {e}"
+msgstr "Quel file non è un salvataggio della storia da console che questo eseguibile apre: {e}"
+
 msgid "a packed story save"
 msgstr "un salvataggio della storia impacchettato"
 
@@ -19188,8 +19302,38 @@ msgstr "Il mondo non indica ciò che gli è stato chiesto"
 msgid "The opening was cancelled"
 msgstr "L'apertura è stata annullata"
 
-msgid "The World screen takes no entity of a GTA VI map out yet: Open in the Map screen removes it there, with the maps that name its map renumbered"
-msgstr "La schermata Mondo non toglie ancora alcuna entità da una mappa di GTA VI: Apri nella schermata Mappa la toglie lì, rinumerando le mappe che nominano la sua"
+msgid "An entity is already being taken out of a map: wait for it, or stop it in the job list"
+msgstr "Un'entità è già in corso di rimozione da una mappa: attendi che finisca o fermala nell'elenco delle attività"
+
+msgid "The world's index holds no row of this map, so the maps that name it are not known and the entity is not taken out"
+msgstr "L'indice del mondo non ha alcuna riga di questa mappa, quindi le mappe che la nominano non sono note e l'entità non viene rimossa"
+
+msgid "{edit}. The maps it renumbers took it in the same step, which one Undo takes back: {maps}"
+msgstr "{edit}. Le mappe che rinumera l'hanno presa nello stesso passo, che un solo Annulla riprende: {maps}"
+
+msgid "{map} was changed since the removal renumbered it, so its step stays: Undo of that map's document takes it back"
+msgstr "{map} è stata modificata da quando la rimozione l'ha rinumerata, quindi il suo passo resta: Annulla nel documento di quella mappa lo riprende"
+
+msgid "This map's document is written back as no body, so no save could hold a change of it and none is made: {why}"
+msgstr "Il documento di questa mappa non viene riscritto come alcun corpo, quindi nessun salvataggio potrebbe contenerne una modifica e non ne viene fatta nessuna: {why}"
+
+msgid "Checking whether the changed map still fits its place in its archive…"
+msgstr "Verifica che la mappa modificata stia ancora al suo posto nel suo archivio…"
+
+msgid "The changed map fits its place: saved into a copy of its archive, it goes in as a patched copy, whose table is unchanged"
+msgstr "La mappa modificata sta al suo posto: salvata in una copia del suo archivio, vi entra come copia corretta, la cui tabella è invariata"
+
+msgid "The changed map does not fit its place: saved into a copy of its archive, it needs a rebuilt archive, which the game refuses ({why})"
+msgstr "La mappa modificata non sta al suo posto: salvata in una copia del suo archivio, richiede un archivio ricostruito, che il gioco rifiuta ({why})"
+
+msgid "Whether the changed map fits its place in its archive is not known: {why}"
+msgstr "Non è noto se la mappa modificata stia al suo posto nel suo archivio: {why}"
+
+msgid "Takes the entity out of its map, with every map that names its map renumbered, as one step of Undo"
+msgstr "Rimuove l'entità dalla sua mappa, rinumerando ogni mappa che nomina la sua, come un solo passo di Annulla"
+
+msgid "An entity is being taken out: the maps that name its map are being read"
+msgstr "Un'entità è in corso di rimozione: le mappe che nominano la sua mappa sono in lettura"
 
 msgid "The world holds no map of this document"
 msgstr "Il mondo non contiene alcuna mappa di questo documento"
@@ -19200,11 +19344,95 @@ msgstr "A questa mappa è stata aggiunta o tolta un'entità, cosa che la scherma
 msgid "The world names what is selected by no body of an archive"
 msgstr "Il mondo non nomina ciò che è selezionato con alcun corpo di un archivio"
 
-msgid "An instance of a list of props or of grass has no record of its own, so the World screen does not move it"
-msgstr "Un'istanza di una lista di oggetti o di erba non ha un record proprio, quindi la schermata Mondo non la sposta"
+msgid "An instance of a list of props or of grass has no record of its own, so the World screen changes nothing of it"
+msgstr "Un'istanza di una lista di oggetti o di erba non ha un record proprio, quindi la schermata Mondo non ne cambia nulla"
 
-msgid "What an interior draws is placed by the entity that places the interior, which the World screen does not move yet: Open in the Map screen moves it there"
-msgstr "Ciò che un interno disegna è posizionato dall'entità che posiziona l'interno, che la schermata Mondo non sposta ancora: Apri nella schermata Mappa la sposta lì"
+msgid "What an interior draws is placed by the entity that places the interior, which the World screen neither moves nor takes out: Open in the Map screen moves it there"
+msgstr "Ciò che un interno disegna è posizionato dall'entità che posiziona l'interno, che la schermata Mondo non sposta né rimuove: Apri nella schermata Mappa la sposta lì"
 
 msgid "A change made here is a step of its map's document, opened behind this screen, which Undo takes back. Saving that document into a copy of its archive writes a patched copy where the changed body fits its place, else a rebuilt archive, which the game refuses because only its maker can sign the table; Save As writes the body as a file of its own. The build's own files are never written"
 msgstr "Una modifica fatta qui è un passo del documento della sua mappa, aperto dietro questa schermata, che Annulla riprende. Salvare quel documento in una copia del suo archivio scrive una copia corretta quando il corpo modificato sta al suo posto, altrimenti un archivio ricostruito, che il gioco rifiuta perché solo il suo autore può firmare la tabella; Salva con nome scrive il corpo come file a sé. I file della build non vengono mai scritti"
+
+msgid "Layers"
+msgstr "Livelli"
+
+msgid "Navmesh"
+msgstr "Navmesh"
+
+msgid "Posts"
+msgstr "Pali"
+
+msgid "Zones"
+msgstr "Zone"
+
+msgid "Posts alone"
+msgstr "Solo pali"
+
+msgid "Road nodes"
+msgstr "Nodi stradali"
+
+msgid "Road links"
+msgstr "Collegamenti stradali"
+
+msgid "Occluder boxes"
+msgstr "Scatole di occlusione"
+
+msgid "Occlude models"
+msgstr "Modelli di occlusione"
+
+msgid "Far lights"
+msgstr "Luci lontane"
+
+msgid "Time cycle zones"
+msgstr "Zone del ciclo orario"
+
+msgid "Map boxes"
+msgstr "Scatole delle mappe"
+
+msgid "Occlusion and lights"
+msgstr "Occlusione e luci"
+
+msgid "Within {radius} m: {count}"
+msgstr "Entro {radius} m: {count}"
+
+msgid "Within {radius} m: {count} nearest drawn, {left} more left out"
+msgstr "Entro {radius} m: i {count} più vicini disegnati, altri {left} esclusi"
+
+msgid "Being read…"
+msgstr "In lettura…"
+
+msgid "{layer}: {category}"
+msgstr "{layer}: {category}"
+
+msgid "At {place}"
+msgstr "In {place}"
+
+msgid "Stated by {file}"
+msgstr "Indicato da {file}"
+
+msgid "Address: {address}"
+msgstr "Indirizzo: {address}"
+
+msgid "Layer item"
+msgstr "Elemento del livello"
+
+msgid "An item of a layer is read here and not edited"
+msgstr "Un elemento di un livello qui si legge e non si modifica"
+
+msgid "The radius {layer} is shown within, in metres"
+msgstr "Il raggio, in metri, entro cui viene mostrato {layer}"
+
+msgid "The layers did not answer: {why}"
+msgstr "I livelli non hanno risposto: {why}"
+
+msgid "Files of the layers that did not read: {count}"
+msgstr "File dei livelli non letti: {count}"
+
+msgid "Layers are drawn over the picture: a wall does not hide them. A click on an item selects it before what stands behind"
+msgstr "I livelli sono disegnati sopra l'immagine: un muro non li nasconde. Un clic su un elemento lo seleziona prima di ciò che sta dietro"
+
+msgid "and {count} more categories"
+msgstr "e altre {count} categorie"
+
+msgid "The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed"
+msgstr "Il documento della mappa contiene in quella posizione un'entità diversa da quella selezionata, come l'ha lasciato una modifica che la schermata Mondo non disegna: non viene modificato nulla"

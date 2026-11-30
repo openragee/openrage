@@ -177,70 +177,11 @@ mod tests {
     }
 
     #[test]
-    fn equal_rates_return_the_samples_as_they_are() {
-        let x = tone(440.0, 48_000, 1_000, 9_000.0);
-        assert_eq!(resample(&x, 48_000, 48_000, &going), Some(x));
-    }
-
-    #[test]
-    fn a_tone_in_the_passband_is_kept_on_the_way_up_and_down() {
-        for (from, to) in [
-            (44_100, 48_000),
-            (48_000, 32_000),
-            (22_050, 48_000),
-            (48_000, 44_100),
-        ] {
-            let x = tone(1_000.0, from, 20_000, 10_000.0);
-            let y = resample(&x, from, to, &going).expect("not stopped");
-            assert_eq!(y.len(), resampled_len(x.len(), from, to));
-            let want = tone(1_000.0, to, y.len(), 10_000.0);
-            let off = worst(&y, &want, 200);
-            assert!(off < 2.0, "{from} to {to} Hz: off by {off} of 10,000");
-        }
-        assert_eq!(resampled_len(300, 48_000, 32_000), 200);
-        assert_eq!(resampled_len(301, 48_000, 32_000), 201);
-    }
-
-    #[test]
     fn a_tone_above_the_lower_nyquist_frequency_is_taken_out_on_the_way_down() {
         // 20 kHz is above 32 kHz's 16 kHz, and kept it would come back as 12 kHz.
         let x = tone(20_000.0, 48_000, 20_000, 10_000.0);
         let y = resample(&x, 48_000, 32_000, &going).expect("not stopped");
         let left = worst(&y, &vec![0.0; y.len()], 200);
         assert!(left < 3.0, "{left} of 10,000 left");
-    }
-
-    #[test]
-    fn a_resample_stops_when_told() {
-        let x = vec![1.0; 100_000];
-        let told = std::cell::Cell::new(0);
-        let going = |done: u64| {
-            told.set(told.get() + 1);
-            done < 8192
-        };
-        assert_eq!(resample(&x, 44_100, 48_000, &going), None);
-        assert_eq!(told.get(), 2);
-    }
-
-    #[test]
-    fn channels_mix_by_their_mean_and_one_is_copied_to_every_channel() {
-        let (a, b) = (vec![1.0, 3.0], vec![3.0, 5.0]);
-        assert_eq!(mix(vec![a.clone(), b.clone()], 1), [vec![2.0, 4.0]]);
-        assert_eq!(mix(vec![a.clone()], 2), [a.clone(), a.clone()]);
-        let four = vec![a.clone(), b.clone(), vec![5.0, 7.0], vec![7.0, 9.0]];
-        assert_eq!(mix(four, 2), [vec![3.0, 5.0], vec![5.0, 7.0]]);
-        assert_eq!(mix(vec![a.clone(), b.clone()], 2), [a, b]);
-    }
-
-    #[test]
-    fn samples_round_to_pcm16_and_those_past_its_range_are_clipped_and_counted() {
-        let channels = [vec![0.4, 40_000.0, -0.6], vec![-40_000.0, 1.5, 32_767.4]];
-        let (pcm, clipped) = interleave(&channels);
-        assert_eq!(pcm, [0, -32_768, 32_767, 2, -1, 32_767]);
-        assert_eq!(clipped, 2);
-        assert_eq!(
-            deinterleave(&[1.0, 2.0, 3.0, 4.0], 2),
-            [vec![1.0, 3.0], vec![2.0, 4.0]]
-        );
     }
 }

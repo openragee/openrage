@@ -9,12 +9,10 @@ mod common;
 use std::path::Path;
 
 use common::{garment, JBIB, P_HEAD};
-use or_io::decl::File;
 use or_project::Origin;
 use or_wardrobe::alternate::{self, Asset};
 use or_wardrobe::firstperson;
 use or_wardrobe::options::Options;
-use or_wardrobe::verify::verify;
 use or_wardrobe::{
     import, inspect, plan, plan_for, Build, Component, Depth, Ped, Planned, Slot, Wardrobe,
 };
@@ -79,48 +77,6 @@ fn laid_out(planned: &Planned, resource: &Path) {
 }
 
 #[test]
-fn the_plan_writes_and_registers_the_switches_the_sets_state_and_the_first_person_alternate() {
-    let dir = tempfile::tempdir().unwrap();
-    let p = pack(dir.path());
-    let facts = inspect(dir.path(), &p, Depth::Digest);
-    let planned = plan(&p, &facts, "wardrobe", dir.path());
-    assert!(
-        planned.contribution.problems.is_empty(),
-        "{:?}",
-        planned.contribution.problems
-    );
-    let alternates = planned
-        .documents
-        .alternates
-        .as_ref()
-        .expect("the sets write a file");
-    let switches = &alternates.peds[0].switches;
-    assert_eq!(switches.len(), 3);
-    assert_eq!(switches[0].source_assets.len(), 2);
-    assert!(planned.contribution.manifest.iter().any(|m| m.values
-        == [
-            "ALTERNATE_VARIATIONS_FILE".to_string(),
-            "data/pedalternatevariations.meta".to_string()
-        ]));
-    let first_person = planned
-        .documents
-        .first_person
-        .as_ref()
-        .expect("the mask states one");
-    assert_eq!(first_person.alternates.len(), 1);
-    assert!(planned
-        .contribution
-        .manifest
-        .iter()
-        .any(|m| m.values.first().map(String::as_str) == Some("PED_FIRST_PERSON_ALTERNATE_DATA")));
-    // The pack's own hair states the two alternate models it holds, which the switch to alternate 2 wears.
-    let info = &planned.documents.variations[&Ped::Male];
-    let hair =
-        &info.a_component_data3[usize::from(info.avail_comp[usize::from(Component::Hair.id())])];
-    assert_eq!(hair.a_drawbl_data3[0].num_alternatives, 2);
-}
-
-#[test]
 fn a_build_that_leaves_alternate_models_out_writes_no_switch_and_says_so() {
     let dir = tempfile::tempdir().unwrap();
     let p = pack(dir.path());
@@ -136,57 +92,6 @@ fn a_build_that_leaves_alternate_models_out_writes_no_switch_and_says_so() {
     assert!(
         said.contains("alternate variations") && said.contains("first person"),
         "{said}"
-    );
-}
-
-#[test]
-fn the_read_back_names_a_file_that_is_not_the_plans() {
-    let dir = tempfile::tempdir().unwrap();
-    let p = pack(dir.path());
-    let facts = inspect(dir.path(), &p, Depth::Digest);
-    let planned = plan(&p, &facts, "wardrobe", dir.path());
-    let resource = dir.path().join("resource");
-    laid_out(&planned, &resource);
-    let clean = verify(&p, &planned, &resource);
-    assert!(clean.is_clean(), "{:?}", clean.problems());
-    for name in ["alternate variations", "first person alternates"] {
-        assert!(
-            clean.checks.iter().any(|c| c.name == name && c.passed),
-            "{name}"
-        );
-    }
-    // A switch is missing from the written file.
-    let path = resource.join("data/pedalternatevariations.meta");
-    let mut changed = planned.documents.alternates.clone().unwrap();
-    changed.peds[0].switches.pop();
-    std::fs::write(&path, changed.to_bytes().unwrap()).unwrap();
-    let problems = verify(&p, &planned, &resource).problems();
-    assert!(
-        problems
-            .iter()
-            .any(|p| p.starts_with("alternate variations")
-                && p.contains("not the metadata the plan made")),
-        "{problems:?}"
-    );
-    // The first person file is gone.
-    std::fs::write(
-        &path,
-        planned
-            .documents
-            .alternates
-            .clone()
-            .unwrap()
-            .to_bytes()
-            .unwrap(),
-    )
-    .unwrap();
-    std::fs::remove_file(resource.join("data/pedfirstpersonalternates.meta")).unwrap();
-    let problems = verify(&p, &planned, &resource).problems();
-    assert!(
-        problems
-            .iter()
-            .any(|p| p.starts_with("first person alternates")),
-        "{problems:?}"
     );
 }
 

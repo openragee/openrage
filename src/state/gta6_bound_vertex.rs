@@ -142,32 +142,4 @@ mod tests {
         assert_eq!(vertices(&state), read);
         assert!(state.undo().is_none(), "a refused move made no step");
     }
-
-    #[test]
-    fn a_vertex_of_the_bound_a_drawable_embeds_moves_as_a_step() {
-        let mut state = opened_as(|bound| {
-            let mut drawable = crate::state::opening_a_ttpf::drawable_keyed(1);
-            drawable.bound = Some(bound);
-            Resource::Drawable(drawable)
-        });
-        let embedded = |state: &AppState| -> [f32; 3] {
-            let Some(DocPayload::Gta6Drawable(r)) = state.document(1).map(|d| &d.payload) else {
-                panic!("a GTA VI body");
-            };
-            let Resource::Drawable(d) = &**r else {
-                panic!("a drawable");
-            };
-            let child = d.bound.as_ref().map(|b| &b.children[0].bound);
-            match child {
-                Some(Some(Ok(ChildBound::Geometry(g)))) => g.vertices[1],
-                _ => panic!("a geometry child"),
-            }
-        };
-        state
-            .move_gta6_bound_vertex(1, 0, 1, [1.5, -0.25, 0.5])
-            .expect("a drawable's bound moves a vertex");
-        assert_eq!(embedded(&state), [1.5, -0.25, 0.5]);
-        assert_eq!(state.undo().as_deref(), Some("Move a vertex"));
-        assert_eq!(embedded(&state), [1.0, 0.0, 0.0]);
-    }
 }

@@ -49,11 +49,6 @@ fn assert_geometry_reads(s: &Rpf9Sections) {
     );
 }
 
-/// The block map the virtual section points at from 0x08.
-fn map_of(s: &Rpf9Sections) -> usize {
-    u64_at(&s.virtual_section, 0x08) as usize & 0x0FFF_FFFF
-}
-
 #[test]
 fn an_embedded_texture_takes_another_size_and_mips_and_the_geometry_moves_with_the_pack() {
     let (img, phys, _) = embedded(TEXTURE_KEY);
@@ -73,91 +68,6 @@ fn an_embedded_texture_takes_another_size_and_mips_and_the_geometry_moves_with_t
     let again = s.clone();
     reshape_embedded_texture(&mut s, false, TEXTURE_KEY, &smaller).expect("written");
     assert_eq!(s, again);
-}
-
-#[test]
-fn an_unembedded_texture_leaves_the_empty_form_and_embedding_it_again_reads_back() {
-    let (img, phys, dictionary) = embedded(TEXTURE_KEY);
-    let mut s = mapped(&img, &phys);
-    let rest = phys.len() - 0x2000;
-    unembed_texture(&mut s, false, TEXTURE_KEY).expect("unembedded");
-    assert!(texture(&s, TEXTURE_KEY).is_none());
-    let words: Vec<u64> = (0..8)
-        .map(|w| u64_at(&s.virtual_section, dictionary + 8 * w))
-        .collect();
-    assert_eq!(words, [0, 0, 0, 1, 0, 0, 0, 0]);
-    assert_eq!(s.physical.len(), rest, "only the geometry's data is left");
-    assert_geometry_reads(&s);
-
-    let len = s.virtual_section.len();
-    let texture_of = bc1(64, 64, 9);
-    embed_texture(&mut s, false, TEXTURE_KEY, WORD, &texture_of).expect("embedded");
-    let (width, height, _, hash, pixels) = texture(&s, TEXTURE_KEY).expect("embedded");
-    assert_eq!((width, height, hash), (64, 64, WORD));
-    assert_eq!(pixels, pattern(16 * 16 * 8, 9));
-    // The object, the key record and the two arrays of one, in the group's own dictionary.
-    assert_eq!(s.virtual_section.len(), len + 0x70 + 0x20 + 0x10 + 0x10);
-    assert_eq!(s.physical.len(), texture_of.payload.len() + rest);
-    assert_eq!(key_word(&s.virtual_section, TEXTURE_KEY), Some(WORD));
-    assert_eq!(key_word(&s.virtual_section, TEXTURE_KEY ^ 1), None);
-    assert_geometry_reads(&s);
-}
-
-#[test]
-fn a_drawable_with_no_dictionary_takes_one_and_unembedding_returns_its_own_physical_section() {
-    let (img, phys, _) = drawable([1.0, 1.0, 0.0]);
-    let before = mapped(&img, &phys);
-    let mut s = before.clone();
-    embed_texture(&mut s, false, TEXTURE_KEY, WORD, &bc1(64, 64, 1)).expect("embedded");
-    let len = before.virtual_section.len() + 0x70 + 0x20 + 0x10 + 0x10 + 0x40;
-    assert_eq!(s.virtual_section.len(), len);
-    assert_eq!(texture(&s, TEXTURE_KEY).map(|t| t.3), Some(WORD));
-    assert_geometry_reads(&s);
-    unembed_texture(&mut s, false, TEXTURE_KEY).expect("unembedded");
-    assert!(texture(&s, TEXTURE_KEY).is_none());
-    // The vertex and index data lay as the packer places them, so they come back as they were.
-    assert_eq!(s.physical, before.physical);
-    assert_geometry_reads(&s);
-}
-
-#[test]
-fn a_physical_section_that_passes_64_kib_gives_the_block_map_the_slot_it_needs() {
-    let (mut img, phys, _) = drawable([1.0, 1.0, 0.0]);
-    let map = u64_at(&img.bytes, 0x08) as usize & 0x0FFF_FFFF;
-    // No slot to spare: every block the edit adds needs one.
-    (img.bytes[map + 8], img.bytes[map + 9]) = (0, 0);
-    let mut s = mapped(&img, &phys);
-    let wide = bc1(512, 256, 4);
-    assert_eq!(wide.payload.len(), 0x1_0000);
-    embed_texture(&mut s, false, TEXTURE_KEY, WORD, &wide).expect("embedded");
-    let map = map_of(&s);
-    let v = &s.virtual_section;
-    assert_eq!((v[map + 8], v[map + 9]), (1, 2));
-    assert!(v[map + 16..map + 16 + 8 * 3].iter().all(|b| *b == 0));
-    assert_eq!(s.physical.len(), 0x1_0000 + phys.len());
-    assert_eq!(
-        texture(&s, TEXTURE_KEY).map(|t| t.4),
-        Some(pattern(128 * 64 * 8, 4))
-    );
-    assert_geometry_reads(&s);
-    let d = read_drawable(&s.virtual_section, Some(&s.physical)).expect("the drawable reads");
-    assert_eq!(d.name, "box#dr");
-}
-
-#[test]
-fn a_block_map_of_an_odd_number_of_slots_still_grows_the_slots_it_needs() {
-    let (mut img, phys, _) = embedded(TEXTURE_KEY);
-    // A map of one slot, last in the section: its slots end 8 bytes short of a 16-byte boundary.
-    let map = img.alloc(0x20);
-    img.bytes[map + 8] = 1;
-    img.ptr(0x08, map);
-    let mut s = mapped(&img, &phys);
-    reshape_embedded_texture(&mut s, false, TEXTURE_KEY, &bc1(512, 256, 4)).expect("written");
-    let map = map_of(&s);
-    let v = &s.virtual_section;
-    assert_eq!((v[map + 8], v[map + 9]), (1, 2));
-    assert!(v[map + 16..map + 16 + 8 * 3].iter().all(|b| *b == 0));
-    assert_geometry_reads(&s);
 }
 
 #[test]

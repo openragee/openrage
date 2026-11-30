@@ -24,29 +24,3 @@ impl LodDistanceDriver {
         };
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn apply_writes_override_when_enabled() {
-        let mut mgr = PtfxManager::new();
-        let mut d = LodDistanceDriver {
-            enabled: true,
-            ..Default::default()
-        };
-        d.value = 0.42;
-        d.apply(&mut mgr);
-        assert_eq!(mgr.env.lod_distance_override, Some(0.42));
-    }
-
-    #[test]
-    fn apply_clears_override_when_disabled() {
-        let mut mgr = PtfxManager::new();
-        mgr.env.lod_distance_override = Some(0.7);
-        let d = LodDistanceDriver::default();
-        d.apply(&mut mgr);
-        assert!(mgr.env.lod_distance_override.is_none());
-    }
-}

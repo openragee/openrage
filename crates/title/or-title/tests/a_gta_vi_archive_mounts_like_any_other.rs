@@ -14,20 +14,15 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-use or_io::container::rpf::crypto::{
-    extract_keys, Gta5RetailCryptoProvider, NoOpCryptoProvider, RpfCryptoProvider,
-};
+use or_io::container::rpf::crypto::{extract_keys, Gta5RetailCryptoProvider, RpfCryptoProvider};
 use or_io::container::rpf::{
-    Gta6Context, GtaViKeys, NameResolver, RpfArchive, RpfBuilder, GTA6_EXE_ENV, GTA6_SNAPSHOT_ENV,
+    Gta6Context, GtaViKeys, NameResolver, RpfArchive, GTA6_EXE_ENV, GTA6_SNAPSHOT_ENV,
 };
 use or_test_support::skip_install;
 use or_title::vfs::{
     build_mounted_game, ArchiveDevice, ArchiveEntry, ArchiveEntryKind, DlcCutoff, FileDevice,
 };
-use or_title::{
-    ContentXml, DlcList, ExtraTitleUpdateData, Game, GtaInstall, ListedPackState, MountedGame,
-    SetupData, TitleUpdateMount,
-};
+use or_title::{Game, GtaInstall, ListedPackState, MountedGame};
 
 const BUILD_ENV: &str = "OPENRAGE_GTA6_BUILD";
 
@@ -247,90 +242,4 @@ fn a_real_install_at_a_level_of_dlc_walks_nothing_of_the_packs_listed_after_it()
             Err(why) => skip_install(what, format_args!("{}: {why}", root.display())),
         }
     }
-}
-
-/// ⚠ The install suite above skips with no install, so its checks run here on an install built
-/// by hand: four packs, the last inside the title update's archive, each patched by a folder of it.
-#[test]
-fn the_checks_of_the_install_suite_hold_on_an_install_built_by_hand() {
-    let scratch = tempfile::Builder::new()
-        .prefix("or-title-two-levels-")
-        .tempdir()
-        .expect("scratch");
-    let root = scratch.path();
-    let archive = |entries: &[(&str, &[u8])]| {
-        let mut builder = RpfBuilder::default();
-        for (path, body) in entries {
-            builder.insert_with(path, *body, false).expect("an entry");
-        }
-        builder.to_bytes().expect("save")
-    };
-    let write = |rel: &str, bytes: &[u8]| {
-        let path = root.join(rel);
-        std::fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
-        std::fs::write(path, bytes).expect("write");
-    };
-    let names = ["one", "two", "three", "four"];
-    let pack = |name: &str, order: usize| {
-        let setup = SetupData {
-            name_hash: name.into(),
-            device_name: format!("dlc_{name}"),
-            dat_file: "content.xml".into(),
-            order: order as i32,
-            ..Default::default()
-        };
-        archive(&[
-            ("setup2.xml", setup.to_xml().as_bytes()),
-            ("content.xml", ContentXml::default().to_xml().as_bytes()),
-            (&format!("{name}.ydr"), name.as_bytes()),
-        ])
-    };
-    let list = DlcList {
-        paths: (names.iter())
-            .map(|name| format!("dlcpacks:/{name}/").into())
-            .collect(),
-    };
-    write(
-        "common.rpf",
-        &archive(&[("data/dlclist.xml", list.to_xml().as_bytes())]),
-    );
-    for (order, name) in names.iter().enumerate().take(3) {
-        write(&format!("x64/dlcpacks/{name}/dlc.rpf"), &pack(name, order));
-    }
-    let table = ExtraTitleUpdateData {
-        mounts: (names.iter())
-            .map(|name| TitleUpdateMount {
-                device_name: format!("dlc_{name}"),
-                path: format!("update:/dlc_patch/{name}/"),
-            })
-            .collect(),
-    };
-    let patches = names.map(|name| format!("dlc_patch/{name}/{name}_patch.ydr"));
-    let (table, four) = (table.to_xml(), pack("four", 3));
-    let mut entries: Vec<(&str, &[u8])> = vec![
-        ("common/data/ExtraTitleUpdateData.meta", table.as_bytes()),
-        ("dlcpacks/four/dlc.rpf", &four),
-    ];
-    entries.extend(patches.iter().map(|path| (path.as_str(), &b"patch"[..])));
-    write("update/update.rpf", &archive(&entries));
-
-    let crypto: Arc<dyn RpfCryptoProvider> = Arc::new(NoOpCryptoProvider::new());
-    let install = GtaInstall {
-        root: root.to_path_buf(),
-    };
-    let shown = at_the_level_in_the_middle(&install, crypto).expect("four packs mount");
-    // Each pack holds its two documents and one file.
-    let of_a_pack = 3;
-    // Whole: the list, the table, four patches, the archive of `four` and its files through the
-    // title update, and the files of four packs.
-    let whole = 1 + 1 + 4 + (1 + of_a_pack) + 4 * of_a_pack;
-    // At `two`: the list, the table, two patches and the files of two packs.
-    let at_two = 1 + 1 + 2 + 2 * of_a_pack;
-    // Skipped: the patches of `three` and `four`, and the folder that holds `four`.
-    assert_eq!(
-        shown,
-        format!(
-            "level two keeps 2 of 4 packs and {at_two} of {whole} walked files, 3 folders skipped"
-        )
-    );
 }

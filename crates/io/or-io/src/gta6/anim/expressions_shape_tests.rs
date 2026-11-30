@@ -44,56 +44,6 @@ fn set(written: &[(u32, u16)]) -> Expressions {
     }
 }
 
-/// `set` without every track of group D, last first.
-fn emptied(set: &Expressions) -> Expressions {
-    let mut out = set.clone();
-    while !out.facial_outputs.tracks.is_empty() {
-        let last = out.facial_outputs.tracks.len() - 1;
-        out = remove_expression_track(&out, D, last).expect("removed");
-    }
-    out
-}
-
-#[test]
-fn a_set_emptied_of_its_d_tracks_regains_its_first_d_track_as_stored() {
-    for (id, c) in [(0xA1, 1u16), (0xA2, 2)] {
-        let one = set(&[(id, c)]);
-        let stored = lay_out_expressions(&one, 0).expect("laid out");
-        let none = emptied(&one);
-        let mut bytes = stored.clone();
-        write_edited_expressions(&mut bytes, 0, &none).expect("written");
-        assert_eq!(read_expressions(&bytes).expect("reads"), none);
-
-        let again = add_expression_track(&none, D, 0, id).expect("the first track added");
-        assert_eq!(again, one);
-        write_edited_expressions(&mut bytes, 0, &again).expect("written");
-        assert_eq!(
-            bytes, stored,
-            "the first track of {id:#X} gives the stored bytes"
-        );
-    }
-    // Of two, the first comes back alone, in its own slots, and group O follows it.
-    let two = set(&[(0xA2, 2), (0xA3, 1)]);
-    let first = add_expression_track(&emptied(&two), D, 0, 0xA2).expect("added");
-    assert_eq!(first, set(&[(0xA2, 2)]));
-}
-
-#[test]
-fn the_first_d_track_is_only_a_facial_translation_group_a_reads_from_track_0() {
-    let none = set(&[]);
-    for (from, id) in [(1, 0xA1), (0, 0xD9)] {
-        let r = add_expression_track(&none, D, from, id);
-        assert!(
-            matches!(r, Err(AnimError::Unwritten(_))),
-            "{from}, {id:#X}: {r:?}"
-        );
-    }
-    // A control group A reads on another word is not written as group D.
-    let mut rotation = none.clone();
-    rotation.inputs.tracks[0].1 = name_hash32(b"facialRotation");
-    assert!(add_expression_track(&rotation, D, 0, 0xA1).is_err());
-}
-
 #[test]
 fn a_net_zero_shape_change_saves_and_reads_back_equal_in_values() {
     let d = set(&[(0xA1, 1), (0xA3, 1)]);

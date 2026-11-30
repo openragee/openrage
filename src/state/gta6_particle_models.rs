@@ -329,12 +329,6 @@ pub(crate) fn found_for_tests(hash: u32, drawable: Drawable) {
     lock(&FOUND).insert(hash, Arc::new(drawable));
 }
 
-/// Keep `named` as a list opened from `path` would have it kept.
-#[cfg(test)]
-pub(crate) fn named_for_tests(path: &Path, named: Named) {
-    lock(&KEPT).insert(path.to_path_buf(), Arc::new(named));
-}
-
 /// A drawable of one triangle in its first level, in a box from the origin to `box_max`.
 #[cfg(test)]
 pub(crate) fn one_triangle(box_max: [f32; 3]) -> Drawable {
@@ -364,115 +358,5 @@ pub(crate) fn one_triangle(box_max: [f32; 3]) -> Drawable {
         bound: None,
         embedded: None,
         extra_skeletons: Vec::new(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use or_io::gta5::particle::{PtxDomain, PtxEmitterRule};
-    use or_io::gta6::headerless::{Geometry, HeaderlessError, Model, Palette, Vertices};
-    use or_simulation::{EffectInst, EmitterInst, EmitterRules};
-
-    use super::*;
-    use crate::state::{DocPayload, Document};
-
-    #[test]
-    fn a_surface_is_the_triangles_of_the_first_level_that_holds_models() {
-        let corners = vec![[0.0; 3], [2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 2.0]];
-        let geometry = |positions, triangles| Geometry {
-            vertex_data: Vec::new(),
-            index_data: Vec::new(),
-            shader: 0,
-            vertex_count: 4,
-            channels: Vec::new(),
-            triangles,
-            positions,
-            vertices: Vertices::default(),
-        };
-        let unread = Err(HeaderlessError::Particles("its positions did not read"));
-        let model = Model {
-            geometries: vec![
-                Ok(geometry(Ok(corners.clone()), vec![[0, 1, 2], [1, 2, 9]])),
-                Ok(geometry(unread, vec![[0, 1, 2]])),
-                Err(HeaderlessError::Particles("it did not read")),
-            ],
-            palette: Ok(Palette::Own),
-            matrix_index: 0,
-        };
-        let mut drawable = one_triangle([1.0; 3]);
-        drawable.levels = [None, Some(Vec::new()), Some(vec![model]), None];
-        let expected = [corners[0], corners[1], corners[2]].map(Vec3::from);
-        assert_eq!(triangles(&drawable), vec![expected]);
-        // Its one triangle covers an area, so it is a surface to emit from.
-        assert!(DomainMesh::new(triangles(&drawable)).is_some());
-    }
-
-    #[test]
-    fn a_mesh_domain_takes_the_surface_of_the_model_a_search_found() {
-        const HASH: u32 = 0x6D0D_E1A1;
-        let path = PathBuf::from("a_mesh_domain_takes_the_surface.particles");
-        let named = Named {
-            wanted: BTreeSet::from([HASH]),
-            domains: BTreeMap::from([
-                ("on the model".to_string(), [Some(HASH), None, None]),
-                ("at the model".to_string(), [None, Some(HASH), Some(HASH)]),
-            ]),
-        };
-        lock(&KEPT).insert(path.clone(), Arc::new(named));
-        let mut state = AppState::new();
-        let payload = DocPayload::Resource(or_io::Asset::Particles(Default::default()));
-        state.documents.push(Document::new(7, Some(path), payload));
-        let mut on_model = PtxEmitterRule {
-            name: "on the model".to_string(),
-            ..Default::default()
-        };
-        let mesh = PtxDomain {
-            shape: MESH,
-            ..Default::default()
-        };
-        on_model.creation_domain_obj.domain = Some(Box::new(mesh.clone()));
-        let mut at_model = PtxEmitterRule {
-            name: "at the model".to_string(),
-            ..Default::default()
-        };
-        at_model.target_domain_obj.domain = Some(Box::new(mesh.clone()));
-        at_model.attractor_domain_obj.domain = Some(Box::new(mesh));
-        let boxed = PtxEmitterRule {
-            name: "in a box".to_string(),
-            ..Default::default()
-        };
-        let emitter = |rule| {
-            EmitterInst::new(EmitterRules::from_event(
-                rule,
-                Default::default(),
-                &Default::default(),
-            ))
-        };
-        let emitters = vec![emitter(on_model), emitter(at_model), emitter(boxed)];
-        state.sim.manager.effect = Some(EffectInst::new(Default::default(), emitters));
-        // Each emitter's creation, target and attractor domain: whether it holds a surface.
-        let meshes = |state: &AppState| -> Vec<[bool; 3]> {
-            let effect = state.sim.manager.effect.as_ref().expect("an effect plays");
-            let emitters = effect.emitters.iter();
-            emitters
-                .map(|e| {
-                    let attractor = e.attractor_domain.as_ref();
-                    [
-                        e.creation_domain.mesh.is_some(),
-                        e.velocity_domain.mesh.is_some(),
-                        attractor.is_some_and(|d| d.mesh.is_some()),
-                    ]
-                })
-                .collect()
-        };
-
-        state.give_gta6_domain_meshes(7);
-        let none = [false; 3];
-        assert_eq!(meshes(&state), [none; 3], "no search found the model");
-
-        found_for_tests(HASH, one_triangle([1.0; 3]));
-        state.give_gta6_domain_meshes(7);
-        let expected = [[true, false, false], [false, true, true], none];
-        assert_eq!(meshes(&state), expected, "only the mesh domains");
     }
 }

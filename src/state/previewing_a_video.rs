@@ -17,6 +17,7 @@ use or_title::game::Game;
 
 use super::{AppState, DocPayload, DocumentId, DocumentKind, LoadingState};
 use crate::audio::{AudioOut, NullSink};
+#[cfg(windows)]
 use crate::bink;
 use crate::video::{PREVIEW_HEIGHT, PREVIEW_WIDTH, ROUTE};
 

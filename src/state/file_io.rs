@@ -3,7 +3,7 @@ use super::*;
 
 #[path = "save_source.rs"]
 mod save_source;
-use save_source::write_the_file;
+use save_source::write_the_save;
 pub(super) use save_source::SaveSource;
 
 /// A save on a worker: the file it writes, the flag that stops it before the write, and where its result arrives.
@@ -972,15 +972,8 @@ impl AppState {
             }
             match serialized {
                 Ok((bytes, repairs)) => {
-                    let written = write_the_file(&path_for_thread, &bytes, into_source.as_deref());
-                    if let (true, Ok(())) = (sealed, &written) {
-                        let restated =
-                            save_destination::restate_story_meta(&path_for_thread, &bytes);
-                        if let Err(message) = restated {
-                            return SaveResult::Error { message };
-                        }
-                    }
-                    match written {
+                    let source = into_source.as_deref();
+                    match write_the_save(&path_for_thread, &bytes, source, sealed) {
                         Ok(()) => {
                             for repair in repairs {
                                 tracing::info!("Repaired {}: {repair}", path_for_thread.display());
@@ -991,9 +984,7 @@ impl AppState {
                                 at,
                             }
                         }
-                        Err(e) => SaveResult::Error {
-                            message: tr!("Write error: {e}", e = e),
-                        },
+                        Err(message) => SaveResult::Error { message },
                     }
                 }
                 Err(e) => SaveResult::Error {

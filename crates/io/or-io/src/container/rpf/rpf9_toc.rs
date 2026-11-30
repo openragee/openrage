@@ -1010,10 +1010,9 @@ mod tests {
         assert!(gta6_keygate::is_masked(&masked));
 
         // The executable is read from a path, so write the keying one and a wrong one to a temp dir.
-        let dir = std::env::temp_dir().join(format!("openrage-gta6-unmask-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("create the temp dir");
-        let right = dir.join("right.exe");
-        let wrong = dir.join("wrong.exe");
+        let dir = tempfile::tempdir().expect("create the temp dir");
+        let right = dir.path().join("right.exe");
+        let wrong = dir.path().join("wrong.exe");
         std::fs::write(&right, b"the-keying-executable").expect("write the keying exe");
         std::fs::write(&wrong, b"a-different-executable").expect("write the wrong exe");
 
@@ -1027,8 +1026,6 @@ mod tests {
             .expect("a masked snapshot yields plaintext");
         assert_eq!(recovered, plain);
         assert!(GtaViKeys::parse(&recovered).is_ok());
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A content key id and the bytes of a trailing content section carrying one content key, with

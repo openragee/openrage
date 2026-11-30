@@ -453,17 +453,20 @@ mod tests {
     fn a_shadow_is_laid_where_the_ground_is_darker_than_in_the_open_and_nowhere_else() {
         use image::Rgba;
         // A model, the ground in the open twice, the ground in shadow, a place with no ground,
-        // and a place at the model's edge that holds some of the model's light.
-        let whole = image::RgbaImage::from_fn(6, 1, |x, _| {
+        // and a place at the model's edge that holds some of the model's light; the rest is open
+        // ground, enough of it that the edge is not what the open ground is measured by.
+        let whole = image::RgbaImage::from_fn(22, 1, |x, _| {
             Rgba(
-                [
+                *[
                     [90, 90, 90, 255],
                     [200, 200, 200, 255],
                     [50, 50, 50, 255],
                     [0, 0, 0, 0],
                     [200, 200, 200, 255],
                     [255, 255, 255, 255],
-                ][x as usize],
+                ]
+                .get(x as usize)
+                .unwrap_or(&[200, 200, 200, 255]),
             )
         });
         let mut picture = whole.clone();

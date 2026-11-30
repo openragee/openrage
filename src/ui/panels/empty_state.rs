@@ -245,6 +245,11 @@ mod tests {
         drawn(ctx, state, vec![press(false)]);
     }
 
+    /// Every workspace but World, whose view says which folder it lacks and opens Settings on it.
+    fn with_an_empty_state() -> impl Iterator<Item = Workspace> {
+        (Workspace::ALL.into_iter()).filter(|ws| *ws != Workspace::World)
+    }
+
     fn nothing_open() -> AppState {
         let mut state = AppState::default();
         state.documents.clear();
@@ -258,7 +263,7 @@ mod tests {
     fn every_workspaces_empty_state_offers_an_action() {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        for ws in Workspace::ALL {
+        for ws in with_an_empty_state() {
             let mut state = nothing_open();
             state.active_workspace = ws;
             let shown = settled(&ctx, &mut state);
@@ -269,7 +274,7 @@ mod tests {
         }
 
         let install = tempfile::tempdir().expect("an install folder");
-        for ws in Workspace::ALL {
+        for ws in with_an_empty_state() {
             if ws == Workspace::Browse {
                 // Browse shows the install itself.
                 continue;
@@ -330,7 +335,7 @@ mod tests {
         use crate::state::DocumentKind;
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        for ws in Workspace::ALL {
+        for ws in with_an_empty_state() {
             let kind = [DocumentKind::Ydr, DocumentKind::Ytd, DocumentKind::Ycd]
                 .into_iter()
                 .find(|&kind| !ws.handles_kind(kind))

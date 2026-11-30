@@ -43,3 +43,17 @@ pub(super) fn write_the_file(
         None => atomic_write_with_backup(path, bytes),
     }
 }
+
+/// Writes a saved file, and with a `sealed` console story save its file `1`, which states its file `0`.
+pub(super) fn write_the_save(
+    path: &PathBuf,
+    bytes: &[u8],
+    into_source: Option<&std::path::Path>,
+    sealed: bool,
+) -> std::result::Result<(), String> {
+    write_the_file(path, bytes, into_source).map_err(|e| tr!("Write error: {e}", e = e))?;
+    if sealed {
+        save_destination::restate_story_meta(path, bytes)?;
+    }
+    Ok(())
+}

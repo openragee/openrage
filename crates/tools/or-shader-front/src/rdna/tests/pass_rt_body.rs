@@ -456,8 +456,12 @@ fn a_built_structure_s_nodes_answer_as_the_reference_along_shared_edges() {
 }
 
 /// A float from `10^low` to `10^high`.
+///
+/// ⚠ Raised as a double and rounded: a platform's own single-precision power is a bit apart from
+/// another's, and the cases it makes, and so how many of them hit, differ with it.
 fn power(sequence: &mut Sequence, low: f32, high: f32) -> f32 {
-    10f32.powf(low + (sequence.within(1.0) + 0.5) * (high - low))
+    let exponent = low + (sequence.within(1.0) + 0.5) * (high - low);
+    10f64.powf(f64::from(exponent)) as f32
 }
 
 /// A node of one triangle: its corners are the node's first three vertices.

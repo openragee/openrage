@@ -19,7 +19,7 @@ pub mod gta6_extract;
 pub mod gta6_form_h;
 #[cfg(feature = "gta6")]
 pub mod gta6_image;
-
+#[cfg(feature = "gta6")]
 pub mod gta6_keygate;
 #[cfg(feature = "gta6")]
 pub mod gta6_kinds;

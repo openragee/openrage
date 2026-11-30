@@ -51,55 +51,46 @@ fn drawable(
     }
 }
 
-/// A shader whose texture records state `records`, each with its key, then `constants`.
-fn shader(records: &[(u32, Option<u64>)], constants: &[(u32, f32)]) -> Shader {
+/// A shader whose texture records state `records`, each with its key.
+fn shader(records: &[(u32, Option<u64>)]) -> Shader {
     let textures = (records.iter().zip(0u8..)).map(|((hash, _), slot)| Parameter {
         hash: *hash,
         value: ParameterValue::Texture { slot },
     });
-    let constants = constants.iter().map(|(hash, value)| Parameter {
-        hash: *hash,
-        value: ParameterValue::Constant {
-            buffer: 0,
-            offset: 0,
-            words: vec![value.to_bits()],
-        },
-    });
     Shader {
         name_hash: 1,
         texture_keys: records.iter().map(|(_, key)| *key).collect(),
-        parameters: textures.chain(constants).collect(),
+        parameters: textures.collect(),
     }
 }
 
 const FAR: f32 = 9998.0;
 
 #[test]
-fn a_four_layer_mesh_takes_its_weights_from_colour_channel_25_and_every_mesh_its_second_coordinate()
-{
+fn a_mesh_takes_its_first_colour_map_and_the_bucket_its_byte_states_and_a_mask_is_dropped() {
     let four = or_io::gta6::hash::name_hash32(b"DiffuseTexture_layer0");
+    let normal = or_io::gta6::hash::name_hash32(b"BumpTex");
     let shaders = vec![
-        shader(&[(DIFFUSE, Some(0xA))], &[]),
-        shader(&[(four, Some(0xB))], &[]),
+        shader(&[(DIFFUSE, Some(0xA))]),
+        shader(&[(four, Some(0xB))]),
+        // No record names a colour: the key no record names is taken for it, never the normal map.
+        shader(&[(normal, Some(0xC)), (1, Some(0xD))]),
+        shader(&[(DIFFUSE, Some(0xE))]),
     ];
-    let painted = |shader: u16| {
-        let mut geometry = geometry(shader, true);
-        geometry.vertices.colours = vec![
-            (24, vec![[1.0, 0.0, 0.0, 1.0]; 3]),
-            (25, vec![[0.0, 0.0, 1.0, 1.0]; 3]),
-        ];
-        geometry.vertices.uvs = vec![(28, vec![[0.0, 0.0]; 3]), (29, vec![[0.5, 0.25]; 3])];
-        geometry
-    };
-    let levels = [level(vec![painted(0), painted(1)]), None, None, None];
-    let model = model_of(&drawable(shaders, levels, [FAR; 4]), &[0, 0], &|_| None);
-    let first = |mesh: usize| {
-        model.lods[0].meshes[mesh].vertices[0].colour[2]
-            .to_bits()
-            .to_le_bytes()
-    };
-    // The one-layer mesh's first colour is channel 24, the four-layer mesh's channel 25
-    assert_eq!(first(0), [255, 0, 0, 255]);
-    assert_eq!(first(1), [0, 0, 255, 255]);
-    assert_eq!(model.lods[0].meshes[1].vertices[0].colour[..2], [0.5, 0.25]);
+    let geometries = (0..4).map(|shader| geometry(shader, true)).collect();
+    let levels = [level(geometries), None, None, None];
+    // Opaque, cutout, blended in batches, and a mask that keeps water out of a hull.
+    let buckets = [0, 3, 0x81, 6];
+    let model = model_of(&drawable(shaders, levels, [FAR; 4]), &buckets, &|_| None);
+    let drawn: Vec<(Option<u64>, Bucket)> = (model.lods[0].meshes.iter())
+        .map(|mesh| (mesh.material.colour, mesh.bucket))
+        .collect();
+    assert_eq!(
+        drawn,
+        [
+            (Some(0xA), Bucket::Opaque),
+            (Some(0xB), Bucket::Cutout),
+            (Some(0xD), Bucket::Blend),
+        ]
+    );
 }

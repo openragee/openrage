@@ -16927,12 +16927,6 @@ msgstr "视野内 {selected} 个实例中的 {seen} 个，共 {draws} 次绘制"
 msgid "{models} models on the device ({megabytes} MB), {waiting} waited for"
 msgstr "显卡上有 {models} 个模型（{megabytes} MB），{waiting} 个在等待"
 
-msgid "Lit by the game's own passes"
-msgstr "由游戏自身的渲染通道照明"
-
-msgid "Lit by the plain pass: no game shader pack is read"
-msgstr "由普通通道照明：未读取游戏着色器包"
-
 msgid "Camera position {axis}, in metres"
 msgstr "相机位置 {axis}，单位为米"
 
@@ -16993,9 +16987,6 @@ msgstr "世界视图"
 msgid "{textures} textures on the device, {unread} not read, {waiting} waited for"
 msgstr "显卡上有 {textures} 个纹理，{unread} 个未能读取，{waiting} 个在等待"
 
-msgid "Lights of {maps} maps: {placed} placed, {lod} level-of-detail, {distant} distant, {probes} reflection probes; {drawn} drawn"
-msgstr "{maps} 个地图的灯光：{placed} 个已放置，{lod} 个细节层次，{distant} 个远景，{probes} 个反射探针；已绘制 {drawn} 个"
-
 msgid "Capture"
 msgstr "捕获"
 
@@ -17022,9 +17013,6 @@ msgstr "这不是相机行：用“复制相机”复制一行"
 
 msgid "Hour"
 msgstr "小时"
-
-msgid "The hour of the day: what is placed for some hours draws inside them, and the world is lit by its day at that hour"
-msgstr "一天中的时刻：为某些时段放置的内容在这些时段内绘制，世界按该时刻的日光照明"
 
 msgid "Story pack"
 msgstr "故事包"
@@ -17061,9 +17049,6 @@ msgstr "通过归档的表匹配；关卡的变更集中有 {ciphered} 个已加
 
 msgid "In the interior {interior}, room {room}"
 msgstr "在室内 {interior}，房间 {room}"
-
-msgid "Time and weather"
-msgstr "时间和天气"
 
 msgid "What streams"
 msgstr "流式加载的内容"
@@ -17121,9 +17106,6 @@ msgstr "在 {folder} 中未找到 GTA VI 的文件。“设置 ▸ 游戏”必�
 msgid "Still loading: {what}"
 msgstr "仍在加载：{what}"
 
-msgid "the ground and fog under the water"
-msgstr "水下的地面和雾"
-
 msgid "The level from above: the water, the land by its height, and the brighter, the more maps; click to look over a place"
 msgstr "从上方看关卡：水面、按高度显示的陆地，越亮表示地图越多；点击以查看某处"
 
@@ -17163,11 +17145,6 @@ msgid "{count} model"
 msgid_plural "{count} models"
 msgstr[0] "{count} 个模型"
 msgstr[1] "{count} 个模型"
-
-msgid "the lights of {count} map"
-msgid_plural "the lights of {count} maps"
-msgstr[0] "{count} 个地图的灯光"
-msgstr[1] "{count} 个地图的灯光"
 
 msgid "The names of this document's strings need the GTA VI key snapshot"
 msgstr "此文档字符串的名称需要 GTA VI 密钥快照"
@@ -17512,9 +17489,6 @@ msgid "{preset} changes the keys of {count} command."
 msgid_plural "{preset} changes the keys of {count} commands."
 msgstr[0] "{preset} 更改了 {count} 个命令的按键。"
 msgstr[1] "{preset} 更改了 {count} 个命令的按键。"
-
-msgid "The world goes over to the weather chosen in a minute of the game's time, as the game's own weather changes"
-msgstr "世界在游戏时间的一分钟内转为所选天气，与游戏自身的天气变化一样"
 
 msgid "Not saved into its row: {reason}"
 msgstr "未保存到其行中：{reason}"

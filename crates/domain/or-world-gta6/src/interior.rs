@@ -14,7 +14,6 @@ use or_io::gta6::map::light_ext::{Light, LightKind};
 use or_io::gta6::map::lights::Pose;
 use or_io::gta6::map::links::{EntitySetLocation, Portal};
 use or_io::gta6::map::stream::StreamMap;
-use or_io::meta::binary::rbm::schema::RbmModel;
 use or_world::interior_portals::point_polygon_distance;
 use or_world::streaming::{Level, View, FADE_SMALL, SMALL};
 
@@ -170,13 +169,6 @@ fn room_at(interior: &Interior, location: EntitySetLocation) -> u32 {
 
 /// The rooms a camera sees of each interior in range it looks into, by the map and place of the interior's instance.
 pub type RoomsSeen = HashMap<(u32, u32), Vec<bool>>;
-
-/// Whether a lamp of room `room` of the interior placed at `at` lights what a camera that sees `rooms` sees: one of a room the camera does not see lights none of it, and one of an interior whose contents do not draw lights nothing.
-// ⚠ GTA V's rule: an interior's lights are those of the rooms its portals show, and a lamp is
-// its entity's, there while the entity is.
-pub fn lit(rooms: &RoomsSeen, at: (u32, u32), room: u32) -> bool {
-    (rooms.get(&at)).is_some_and(|seen| seen.get(room as usize).copied().unwrap_or(true))
-}
 
 /// `interior` as `instance` places it: each entity it draws that the index has a model for; the doors its map places, `map_doors` in the world, close the openings of its shell they stand in.
 pub fn place(
@@ -537,91 +529,4 @@ pub fn lights_of(
                 .filter_map(move |row| Some((row.light()?.placed(&inner).placed(&outer), room)))
         })
         .collect()
-}
-
-/// The boxes the lamps of each room light, by the place of its interior's instance and the room.
-pub type RoomBoxes = HashMap<[u32; 2], Vec<Mat4>>;
-
-/// How much larger than its stated box a room is taken to be on each side, in metres, so that its own walls lie in it.
-// ⚠ Assumed: thinner than an outer wall, so the far face of a wall stays out.
-const ROOM_GROWN: f32 = 0.1;
-/// How far either side of its plane a portal's own box reaches, in metres: what stands in an opening and just before it.
-// ponytail: a fixed depth; the light that goes far out through an opening would need the opening's view, not a box.
-const PORTAL_DEPTH: f32 = 1.0;
-/// A portal's flag: a mirror, which no light passes.
-const MIRROR: u32 = 0x04;
-
-/// The box of room `room` of `interior` placed by `outer`, `ROOM_GROWN` larger, as the world from a cube of minus one to one; none for room 0, the outside.
-fn room_bounds(interior: &Interior, outer: Mat4, room: u32) -> Option<Mat4> {
-    let r = &interior.rooms.get(room as usize).filter(|_| room > 0)?.room;
-    let (min, max) = (Vec3::from(r.bb_min), Vec3::from(r.bb_max));
-    let half = ((max - min) / 2.0 + Vec3::splat(ROOM_GROWN)).max(Vec3::splat(ROOM_GROWN));
-    Some(outer * Mat4::from_scale_rotation_translation(half, Quat::IDENTITY, (min + max) / 2.0))
-}
-
-/// The boxes a lamp of room `room` of `interior` placed by `outer` lights: its room's, and for each portal of the room but a mirror, the room it opens on and the opening's own box, `PORTAL_DEPTH` either side of it; none for room 0.
-// ponytail: every portal counts as open; the door rule if a shut door shows light through it.
-pub fn light_bounds(interior: &Interior, outer: Mat4, room: u32) -> Vec<Mat4> {
-    let Some(own) = room_bounds(interior, outer, room) else {
-        return Vec::new();
-    };
-    let mut boxes = vec![own];
-    for p in (interior.portals.iter()).filter(|p| p.flags & MIRROR == 0) {
-        let other = match (p.room_from == room, p.room_to == room) {
-            (true, _) => p.room_to,
-            (_, true) => p.room_from,
-            _ => continue,
-        };
-        boxes.extend(room_bounds(interior, outer, other).filter(|b| !boxes.contains(b)));
-        let c = p.corners.map(Vec3::from);
-        if let Some((normal, middle)) = interior_rooms::plane_of(&c) {
-            let (across, up) = ((c[1] - c[0]) / 2.0, (c[3] - c[0]) / 2.0);
-            let middle = middle.extend(1.0);
-            let opening = Mat4::from_cols(
-                across.extend(0.0),
-                up.extend(0.0),
-                (normal * PORTAL_DEPTH).extend(0.0),
-                middle,
-            );
-            boxes.push(outer * opening);
-        }
-    }
-    boxes
-}
-
-/// The lights of the contents of the interiors the map body `model` places, read through `files`, each with the place of its interior's instance among the map's entities, its room, and whether it stands inside its room's box; and the boxes [`light_bounds`] gives each room that holds a lamp, by the instance's place and the room.
-pub fn lights_placed(
-    index: &WorldIndex,
-    files: &mut HashMap<u32, File>,
-    model: &RbmModel,
-) -> (Vec<(Light, [u32; 2], bool)>, RoomBoxes) {
-    let mut lights = Vec::new();
-    let mut boxes = HashMap::new();
-    if !interior::places_interiors(model) {
-        return (lights, boxes);
-    }
-    let instances = interior::read_instances(model)
-        .inspect_err(|error| tracing::debug!(%error, "a map's interior instances were not read"))
-        .unwrap_or_default();
-    with_interiors(index, files, &instances, |instance, interior| {
-        let at = instance.entity as u32;
-        let outer = placing(
-            instance.scale_xy,
-            instance.scale_z,
-            instance.rotation,
-            instance.position,
-        );
-        for (l, room) in lights_of(index, instance, interior) {
-            // A lamp that stands outside its room's box is not held to it: what it lights is not known.
-            let inside = room_bounds(interior, outer, room).is_some_and(|m| {
-                let p = m.inverse().transform_point3(Vec3::from(l.position));
-                p.abs().max_element() <= 1.0
-            });
-            if inside {
-                (boxes.entry([at, room])).or_insert_with(|| light_bounds(interior, outer, room));
-            }
-            lights.push((l, [at, room], inside));
-        }
-    });
-    (lights, boxes)
 }

@@ -28,7 +28,7 @@ The app holds two GTA VI worlds, each a process-wide singleton with its own inde
 
 At `9fdf0fee` the World screen's viewer is `src/state/gta6_worldview/` (55 files, 18,010 lines, 189 tests); the bridge that draws it, which is the host today, is the world files of `src/render/viewport/` (13 files, 4,651 lines); the Map screen's world store is `src/state/gta6_world.rs` with `src/state/gta6_world_fill.rs`; and map edits are steps of a document's undo, in `src/state/gta6_map.rs` and its neighbours.
 
-- **The viewer is one static.** `viewer()` in `src/state/gta6_worldview/mod.rs` locks a `LazyLock<Mutex<Viewer>>`, and at `9fdf0fee` 23 call sites reach it, 10 of them in `src/self_check/shots/world.rs`. Five of the folder's statics are wrong for two sessions: in `src/state/gta6_worldview/sky.rs` the exposure, the sky radiance table with its worker's slot and the slot of the moment's worker, and in `src/state/gta6_worldview/sky_night.rs` the night maps of the install taken last.
+- **The viewer is one static.** `viewer()` in `src/state/gta6_worldview/mod.rs` locks a `LazyLock<Mutex<Viewer>>`, and at `9fdf0fee` 23 call sites reach it, 10 of them in `src/self_check/shots/world.rs`.
 - **The map index and the stream path have no test over an archive**; two tests of `src/state/gta6_worldview/texture_tests.rs` do write a resource with `write_rpf9_resource`, scan it in a scratch install and read a texture back.
 - **The selection carries no identity**: an instance names no node, map or entity, and nothing picks, selects or moves in the World screen.
 - **Three readers of a body by member hash live in the app**: `src/state/gta6_worldview/index_types.rs`, `src/state/gta6_worldview/lights_lod.rs` and `src/state/gta6_worldview/lights_index.rs`.
@@ -412,7 +412,7 @@ Read `src/render/viewport/world.rs` and its neighbours, `crates/runtime/or-rende
 It lands in four parts, each on the shots, dumps and digests of R71b:
 
 1. **The session** of [the app](#the-app); `viewer()` gone from every call site and the shots steps addressed to a session; the five single-valued statics made fields of a session or of the opened install; the fallback-only switch, with its shot added to the script; the core's `Pose` in place of the panel's own; the architecture tests of the host and the app, with their ledgers.
-2. **The host.** The bridge's mechanics moved to `or-renderer` a module at a time, beginning with `src/render/viewport/world_budget.rs` and `src/render/viewport/world_pages.rs`; occlusion typed on the core's occluders; the selection's instances carrying their node; `src/render/viewport/world_material.rs` moved to the renderer's GTA VI module; the bridge reduced to handing a session to the host.
+2. **The host.** The bridge's mechanics moved to `or-renderer` a module at a time, beginning with `src/render/viewport/world_budget.rs` and `src/render/viewport/world_pages.rs`; occlusion typed on the core's occluders; the selection's instances carrying their node; the bridge reduced to handing a session to the host.
 3. **The panels and the preferences**, by capability and slot, the old preferences read once.
 4. **The fake title drawn**, by the self-check and by a test of `or-renderer` that fails when the frame paints nothing, the renderer's test packs made reachable outside its tests.
 

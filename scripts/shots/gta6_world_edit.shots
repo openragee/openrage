@@ -6,10 +6,10 @@
 # offered. It judges nothing: look at the shots.
 #
 #   OPENRAGE_GTA6_BUILD=<the build's folder> OPENRAGE_GTA6_EXE=<its executable> \
-#       OPENRAGE_CONFIG_DIR=<a scratch folder> OPENRAGE_GAME_PACK=<a baked shader pack> \
+#       OPENRAGE_CONFIG_DIR=<a scratch folder> \
 #       just shots scripts/shots/gta6_world_edit.shots OUT
 #
-# With no pack the frame is lit by the plain pass. Nothing is written into the build: the edit
+# The frame is drawn in Material, under the viewport's key light. Nothing is written into the build: the edit
 # lives in the document of the thing's map, which the run opens behind the screen and never saves.
 # ⚠ A click is at a place of the window, so what is selected is what stands there at this size and
 # this camera in build 1.0.2.1: at another size, or over other content, it is something else.

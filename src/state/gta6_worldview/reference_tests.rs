@@ -1,6 +1,6 @@
 //! The GTA VI world as the viewer reads it, in digests: the index's rows, models, textures and
-//! maps chosen by a rule, what is selected at the cameras of the reference script, the lights and
-//! occluders read there, and the day's frame values at its hours, written to a file or held to one.
+//! maps chosen by a rule, the water's quads and the ground under them, and what is selected at the
+//! cameras of the reference script with the occluders read there, written to a file or held to one.
 //!
 //! ⚠ No digest is kept in the tree. A reference is written from the revision before a change
 //! ([`WRITE_ENV`]) and the world is held to it after ([`HELD_ENV`]); a reference that is not
@@ -15,20 +15,16 @@ use std::time::{Duration, Instant};
 use glam::Vec3;
 use or_io::gta6::hash::literal_hash64;
 use or_job::{Cancel, Progress};
-use or_renderer::game_shaders::lighting::Day;
-use or_title::gta6_day::{DayTables, Moment};
 use or_title::gta6_mount::Mode;
 use or_world::streaming::View;
 
 use super::index::{self, Enabled, ModelRef, WorldIndex};
-use super::sky::Weathers;
 use super::stream::{self, Selected, Streamer};
 use super::texture::{self, OpenPacks, Places};
-use super::{lights, lights_corona, lights_distant, lights_frame, model, sky, water, Viewer};
-use crate::state::drivers::WeatherState;
+use super::{model, sky, water, Viewer};
 use crate::ui::panels::world_viewer::Pose;
 
-/// The script whose cameras, hours, modes and weathers the selections, the lights and the day are digested at.
+/// The script whose cameras, hours and modes the selections are digested at.
 const SCRIPT: &str = include_str!("../../../scripts/shots/gta6_world_reference.shots");
 
 /// The folder of the GTA VI build.
@@ -55,12 +51,8 @@ const NAMED_TEXTURES: usize = 64;
 /// How many maps a selection is digested over, evenly spaced among those that stream at rest: the camera stands at the middle of the map's entities, [`OVER_A_MAP`] metres over their top.
 const MAPS: usize = 24;
 const OVER_A_MAP: f32 = 10.0;
-/// How far about a camera the water's mesh is digested, in metres.
-const WATER_REACH: f32 = 2048.0;
 /// How many places along each side of its extent the ground under the water is digested at, evenly spaced.
 const GROUND_PLACES: u32 = 1024;
-/// The frames the wind is stepped before it is digested, a sixtieth of a second each.
-const WIND_FRAMES: usize = 64;
 /// How long a read on workers is waited for.
 const DEADLINE: Duration = Duration::from_secs(900);
 /// The most selections a fade in time takes to end: a step is a fifth.
@@ -73,13 +65,11 @@ struct Stop {
     pose: Pose,
     hour: f32,
     modes: u8,
-    weather: WeatherState,
 }
 
-/// The shots of `script`, each with the camera, the hour, the modes and the weather set before it; a step that sets anything else is refused.
+/// The shots of `script`, each with the camera, the hour and the modes set before it; a step that sets anything else is refused.
 fn stops(script: &str) -> Result<Vec<Stop>, String> {
     let (mut pose, mut hour, mut modes) = (None, NOON, Mode::Base.bit());
-    let mut weather = WeatherState::Clear;
     let mut out = Vec::new();
     for (at, line) in script.lines().enumerate() {
         let line = line.trim();
@@ -101,27 +91,16 @@ fn stops(script: &str) -> Result<Vec<Stop>, String> {
                     };
                 }
             }
-            ["world", "weather", name] => {
-                weather = match name {
-                    "clear" => WeatherState::Clear,
-                    "cloudy" => WeatherState::Cloudy,
-                    "rain" => WeatherState::Rain,
-                    "storm" => WeatherState::Storm,
-                    "fog" => WeatherState::Fog,
-                    _ => return Err(wrong("no such weather")),
-                };
-            }
             ["shot", name] => out.push(Stop {
                 name: name.to_string(),
                 pose: pose.ok_or_else(|| wrong("a shot before a camera"))?,
                 hour,
                 modes,
-                weather,
             }),
-            // What sets nothing a digest is taken of: the window, the build's folder, the waits and the dump.
+            // What sets nothing a digest is taken of: the window, the build's folder, the weather, the waits and the dump.
             []
             | ["size" | "game" | "workspace", ..]
-            | ["world", "clean" | "settle" | "converge" | "dump", ..] => {}
+            | ["world", "clean" | "weather" | "settle" | "converge" | "dump", ..] => {}
             [first, ..] if first.starts_with('#') => {}
             // ⚠ Any other step may change what the shot after it shows, a group switched or a flight: the digests would be taken of another world than the shots.
             _ => return Err(wrong("a step the digests do not follow")),
@@ -388,177 +367,7 @@ fn digest_selection(out: &mut Digests, prefix: &str, selected: &Selected, archiv
     );
 }
 
-/// The moment of the day `tables` state, worked out for these and no other: [`sky::moment`] shows the last moment near it while a worker works a new one out.
-fn exact_moment(
-    tables: &Arc<DayTables>,
-    hour: f32,
-    weathers: Weathers,
-    y: f32,
-    room: Option<sky::Room>,
-) -> Option<Moment> {
-    wait_for("a moment of the day", || {
-        let _ = sky::moment(tables, hour, weathers, y, room);
-        (!sky::adapting()).then(|| sky::moment(tables, hour, weathers, y, room))
-    })
-}
-
-/// The day of `moment` with the sky's radiance worked out for it and no other: [`sky::day_of_moment`] shows the last table while a worker works a new one out.
-fn exact_day(tables: &DayTables, moment: &Moment, hour: f32, weathers: Weathers, eye: Vec3) -> Day {
-    let day = || sky::day_of_moment(tables, moment.clone(), (hour, 0.0), weathers, eye);
-    wait_for("the sky's radiance", || {
-        let _ = day();
-        (!sky::radiance_pending()).then(day)
-    })
-}
-
-/// Digest the frame's lights at `stop` under `prefix`, once the lights of the maps about its camera are read: each volume, sprite, corona and lamp, the rooms' boxes and what was read.
-fn digest_lights(
-    out: &mut Digests,
-    prefix: &str,
-    lights: &mut lights::Lights,
-    (stop, enabled): (&Stop, &Enabled),
-    (tables, moment): (&DayTables, Option<&Moment>),
-    selected: &Selected,
-) {
-    let camera = camera_at(&stop.pose);
-    let settings = &tables.visual_settings;
-    lights.set_reach(lights_frame::LodReach::of(settings));
-    lights.set_distant_reach(lights_distant::DistantReach::of(settings));
-    lights.set_corona_reach(lights_corona::CoronaReach::of(settings));
-    lights.set_enabled(enabled);
-    let mut quiet = 0;
-    wait_for("the lights of the maps around a camera", || {
-        let changed = lights.look(camera.position);
-        quiet = match changed || lights.waiting() > 0 {
-            true => 0,
-            false => quiet + 1,
-        };
-        (quiet >= 2).then_some(())
-    });
-    let table = tables.executable.variables.as_ref();
-    let frame = lights::LightFrame {
-        vars: (table.zip(moment)).map_or_else(Default::default, |(table, moment)| {
-            lights::LightVars::of(table, &moment.own)
-        }),
-        day_phase: moment.map(|moment| moment.day_phase),
-    };
-    let view = lights_corona::View {
-        eye: camera.position,
-        forward: camera.forward(),
-        tan_half: (camera.fov_y * 0.5).tan(),
-    };
-    let scale = sky::scale_of(moment);
-    let lit = lights.lights(
-        &view,
-        (stop.hour, scale, lights_frame::MOST),
-        &selected.rooms_seen,
-        &frame,
-    );
-    out.insert(format!("{prefix}.points"), of_debug(lit.points.iter()));
-    out.insert(format!("{prefix}.spots"), of_debug(lit.spots.iter()));
-    out.insert(format!("{prefix}.capsules"), of_debug(lit.capsules.iter()));
-    out.insert(format!("{prefix}.sprites"), of_debug(lit.sprites.iter()));
-    out.insert(format!("{prefix}.lamps"), of_debug(lit.lamps.iter()));
-    out.insert(format!("{prefix}.kept"), of_debug(lit.kept.iter()));
-    let (look, coronas) = (lit.coronas.as_ref()).map_or((None, &[][..]), |(look, coronas)| {
-        (Some(look), coronas.as_slice())
-    });
-    out.insert(
-        format!("{prefix}.coronas"),
-        format!(
-            "{} look={}",
-            of_debug(coronas.iter()),
-            hex(format!("{look:?} {:?}", lit.sprite_look).as_bytes())
-        ),
-    );
-    out.insert(
-        format!("{prefix}.rooms"),
-        format!("n={} lights={}", lit.rooms.len(), lit.lights),
-    );
-    out.insert(
-        format!("{prefix}.read"),
-        format!("{:?}", lights.report()).replace(['{', '}', ','], ""),
-    );
-}
-
-/// Digest the day's frame values at `stop` under `prefix`: the moment, the day the frame is lit by, its sky, the water's medium, waves and mesh about the camera, and the wind after [`WIND_FRAMES`] frames.
-fn digest_look(
-    out: &mut Digests,
-    prefix: &str,
-    root: &Path,
-    stop: &Stop,
-    (tables, moment): (&Arc<DayTables>, &Moment),
-) {
-    let eye = stop.pose.position;
-    let weathers = Weathers::steady(stop.weather);
-    out.insert(
-        format!("{prefix}.moment"),
-        format!(
-            "{} light_scale={:?} stops={:?}",
-            hex(format!("{moment:?}").as_bytes()),
-            moment.light_scale,
-            moment.stops
-        ),
-    );
-    let mut day = exact_day(tables, moment, stop.hour, weathers, eye);
-    let sky_view = day.sky_view.take();
-    out.insert(format!("{prefix}.day"), hex(format!("{day:?}").as_bytes()));
-    out.insert(
-        format!("{prefix}.sky"),
-        hex(format!("{sky_view:?}").as_bytes()),
-    );
-
-    // ⚠ The water's medium and waves ask for the moment out of doors, whatever room the camera stands in.
-    let outdoors = exact_moment(tables, stop.hour, weathers, eye.y, None);
-    let seen = water::seen(root, stop.hour, weathers, eye.y);
-    let medium = seen.as_ref().and_then(water::Seen::medium);
-    let waves = seen.as_ref().map(|seen| seen.waves(eye.x, eye.y));
-    let mesh = seen.as_ref().map(|seen| {
-        let ground = seen.ground.as_deref();
-        water::mesh(&seen.quads.quads, eye, WATER_REACH, ground)
-    });
-    let (vertices, indices) = mesh.unwrap_or_default();
-    let water = (
-        outdoors.is_some(),
-        medium,
-        water::tint(medium.as_ref()),
-        waves,
-    );
-    out.insert(
-        format!("{prefix}.water"),
-        format!(
-            "{} mesh={} vertices={} indices={}",
-            hex(format!("{water:?}").as_bytes()),
-            hex(&[
-                bytemuck::cast_slice::<_, u8>(&vertices),
-                bytemuck::cast_slice::<_, u8>(&indices)
-            ]
-            .concat()),
-            vertices.len(),
-            indices.len()
-        ),
-    );
-
-    // The wind runs on the game's clock, a sixtieth of a second a frame from nought.
-    let mut viewer = Viewer {
-        root: Some(root.to_path_buf()),
-        hour: stop.hour,
-        ..Viewer::default()
-    };
-    viewer.camera.position = eye;
-    or_transport::clock::restart_game();
-    let mut wind = Vec::new();
-    for _ in 0..WIND_FRAMES {
-        or_transport::clock::tick();
-        wind.push(viewer.wind(weathers));
-    }
-    out.insert(
-        format!("{prefix}.wind"),
-        hex(format!("{wind:?}").as_bytes()),
-    );
-}
-
-/// Digest the models of [`MODELS`] archetypes, each its vertex and index bytes and its material records; the texture keys their materials name.
+/// Digest the models of [`MODELS`] archetypes, each its vertex and index bytes and its colour maps and buckets; the texture keys their materials name.
 fn digest_models(out: &mut Digests, index: &WorldIndex, places: &Places) -> BTreeSet<u64> {
     let placed: Vec<_> = (index.archetypes().iter())
         .filter_map(|row| Some((row.word, index.model(row)?)))
@@ -587,13 +396,12 @@ fn digest_models(out: &mut Digests, index: &WorldIndex, places: &Places) -> BTre
                 geometry.extend((mesh.indices.len() as u64).to_le_bytes());
                 geometry.extend(bytemuck::cast_slice::<_, u8>(&mesh.indices));
                 material.push_str(&format!("{:?} {:?}\n", mesh.bucket, mesh.material));
-                named.extend(mesh.material.keys());
+                named.extend(mesh.material.colour);
                 meshes += 1;
                 vertices += mesh.vertices.len();
                 indices += mesh.indices.len();
             }
         }
-        material.push_str(&format!("{:?}", read.palettes));
         out.insert(
             key,
             format!(
@@ -752,8 +560,7 @@ fn digests(root: &Path) -> Digests {
         root: Some(root.to_path_buf()),
         ..Viewer::default()
     };
-    // ⚠ The ground, the fog and the waves are asked for once the quads are read: each part is seen as it stands after the last has arrived.
-    let seen = || water::seen(root, NOON, Weathers::steady(WeatherState::Clear), 0.0);
+    let seen = || (water::water(root), water::ground(root));
     let mut quiet = 0;
     wait_for("the water", || {
         let _ = seen();
@@ -763,21 +570,21 @@ fn digests(root: &Path) -> Digests {
         };
         (quiet >= 2).then_some(())
     });
-    let water = seen();
+    let (quads, ground) = seen();
     out.insert(
         "water.quads".into(),
-        water.as_ref().map_or("unread".into(), |seen| {
+        quads.as_ref().map_or("unread".into(), |quads| {
             format!(
                 "{} quads={}",
-                hex(format!("{:?}", seen.quads).as_bytes()),
-                seen.quads.quads.len()
+                hex(format!("{quads:?}").as_bytes()),
+                quads.quads.len()
             )
         }),
     );
     // ⚠ The ground holds its tiles in a hash map, whose `Debug` text comes in another order each run: it is digested by what it answers.
     out.insert(
         "water.ground".into(),
-        (water.as_ref().and_then(|seen| seen.ground.as_ref())).map_or("unread".into(), |ground| {
+        ground.as_ref().map_or("unread".into(), |ground| {
             let (west, north, size) = ground.extent();
             let mut heights = Vec::new();
             put_floats(&mut heights, &[west, north, size[0], size[1]]);
@@ -795,26 +602,18 @@ fn digests(root: &Path) -> Digests {
             )
         }),
     );
-    out.insert(
-        "water.presets".into(),
-        (water.as_ref().and_then(|seen| seen.presets.as_ref()))
-            .map_or("unread".into(), |presets| {
-                hex(format!("{presets:?}").as_bytes())
-            }),
-    );
     said("the day's tables and the water");
 
-    // The selection, the lights and the day at each shot of the script, in its order.
+    // The selection at each shot of the script, in its order.
     let fade = stream::fade_of(&tables.visual_settings);
     let mut streamer = Streamer::new(Arc::clone(&index));
-    let mut lights = lights::Lights::new(Arc::clone(&index));
     for stop in &script {
         let camera = camera_at(&stop.pose);
         let enabled = Enabled {
             modes: stop.modes,
             groups: index.default_on_in(stop.hour, stop.modes, false),
         };
-        streamer.set_enabled(enabled.clone());
+        streamer.set_enabled(enabled);
         streamer.set_hour(stop.hour);
         let mut view = View::at(
             camera.position,
@@ -829,28 +628,6 @@ fn digests(root: &Path) -> Digests {
             &selected,
             &archives,
         );
-
-        let weathers = Weathers::steady(stop.weather);
-        let room = (selected.inside)
-            .map(|inside| ([inside.timecycle, inside.secondary_timecycle], inside.blend));
-        let moment = exact_moment(&tables, stop.hour, weathers, camera.position.y, room);
-        digest_lights(
-            &mut out,
-            &format!("{prefix}.lights"),
-            &mut lights,
-            (stop, &enabled),
-            (&tables, moment.as_ref()),
-            &selected,
-        );
-        match &moment {
-            Some(moment) => {
-                let look = format!("{prefix}.look");
-                digest_look(&mut out, &look, root, stop, (&tables, moment));
-            }
-            None => {
-                out.insert(format!("{prefix}.look"), "no moment".into());
-            }
-        }
         said(&prefix);
     }
 

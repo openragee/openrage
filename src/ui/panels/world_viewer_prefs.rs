@@ -1,17 +1,14 @@
-//! What the World screen keeps between runs: the hour, the weather, the game's modes, the
-//! level-of-detail scale and the camera's speed.
+//! What the World screen keeps between runs: the hour, the game's modes, the level-of-detail
+//! scale and the camera's speed.
 
 use serde::{Deserialize, Serialize};
 
-use crate::state::drivers::WeatherState;
 use crate::state::gta6_world::worldview::Viewer;
 
 /// The World screen's controls, as the person last left them.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct WorldViewerPrefs {
     pub hour: f32,
-    /// The weather by the name of its cycle in the install's timecycle.
-    pub weather: &'static str,
     /// Bit 0 the base game, bit 1 story, bit 2 the shared minigames.
     pub modes: u8,
     pub lod_scale: f32,
@@ -24,7 +21,6 @@ impl Default for WorldViewerPrefs {
         let viewer = Viewer::default();
         Self {
             hour: viewer.hour,
-            weather: WeatherState::default().cycle_name(),
             modes: viewer.enabled.modes,
             lod_scale: viewer.lod_scale,
             speed: viewer.camera.speed,
@@ -39,24 +35,16 @@ pub const SPEEDS: std::ops::RangeInclusive<f32> = 1.0..=2000.0;
 
 impl WorldViewerPrefs {
     /// What the screen shows now.
-    pub fn of(viewer: &Viewer, weather: WeatherState) -> Self {
+    pub fn of(viewer: &Viewer) -> Self {
         Self {
             hour: viewer.hour,
-            weather: weather.cycle_name(),
             modes: viewer.enabled.modes,
             lod_scale: viewer.lod_scale,
             speed: viewer.camera.speed,
         }
     }
 
-    /// The weather kept.
-    pub fn weather(&self) -> WeatherState {
-        (WeatherState::ALL.into_iter())
-            .find(|w| w.cycle_name() == self.weather)
-            .unwrap_or_default()
-    }
-
-    /// Give the viewer what is kept; the weather and the hour of the frame's day are the caller's.
+    /// Give the viewer what is kept; the hour of the Time bar is the caller's.
     pub fn put(&self, viewer: &mut Viewer) {
         viewer.hour = self.hour;
         viewer.enabled.modes = self.modes;
@@ -83,15 +71,6 @@ impl WorldViewerPrefs {
         out.speed = number("speed")
             .filter(|s| SPEEDS.contains(s))
             .unwrap_or(out.speed);
-        if let Some(weather) =
-            (map.get("weather").and_then(serde_json::Value::as_str)).and_then(|name| {
-                WeatherState::ALL
-                    .into_iter()
-                    .find(|w| w.cycle_name() == name)
-            })
-        {
-            out.weather = weather.cycle_name();
-        }
         // The base game always streams: a kept value only adds the packs.
         if let Some(modes) = map.get("modes").and_then(serde_json::Value::as_u64) {
             out.modes = (modes as u8 & 0b110) | 1;

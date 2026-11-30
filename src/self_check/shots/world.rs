@@ -21,8 +21,6 @@ const QUIET_FRAMES: u32 = 2;
 const SETTLE_DEADLINE: Duration = Duration::from_secs(180);
 /// How long `world converge` waits where its line gives no number of seconds.
 const CONVERGE_DEADLINE: Duration = Duration::from_secs(120);
-/// The frames `world converge` draws of a still world once the exposure has arrived: a whole number of the temporal offsets' cycles.
-const CONVERGE_FRAMES: usize = 64;
 /// How often a wait says what it still waits for.
 const TOLD_EVERY: Duration = Duration::from_secs(10);
 /// The longest deadline a line may give, in seconds.
@@ -45,7 +43,7 @@ pub(super) enum WorldStep {
     Clean(bool),
     /// Frames drawn until nothing arrives any more, for this long at most.
     Settle(Duration),
-    /// The exposure taken again and the temporal history drawn afresh over a still world, for this long at most.
+    /// A settle under the name the scripts of a lit world gave it, for this long at most.
     Converge(Duration),
     /// What the viewer wants and draws at its camera, written as JSON to this file beside the shots.
     Dump(String),
@@ -244,19 +242,17 @@ fn deadline(args: &[&str], default: Duration) -> Result<Duration, String> {
 pub(super) struct Found {
     /// An index of the install is held.
     pub indexed: bool,
-    /// The maps, models, textures and maps' lights asked for and not there yet.
-    pub waiting: [usize; 4],
+    /// The maps, models and textures asked for and not there yet.
+    pub waiting: [usize; 3],
     /// What stands streamed in: a change in it is something that came or went.
     pub standing: [usize; 4],
-    /// The frame's exposure is still on its way to what its meter wants.
-    pub adapting: bool,
     /// A part of the water that was asked for is still being read.
     pub water: bool,
     /// The world's thread was told something, such as models that came, that its last selection does not stand on yet.
     pub selecting: bool,
     /// A node of the last selection is still fading in a step a selection.
     pub fading: bool,
-    /// The renderer's count of models and textures that came to the device or left it and far stand-ins left to bake: a change in it is something that came.
+    /// The renderer's count of models and textures that came to the device or left it: a change in it is something that came.
     pub device: u64,
     /// The last selection was made for where the camera stands.
     pub caught_up: bool,
@@ -269,21 +265,21 @@ impl Found {
     fn at_rest(&self) -> bool {
         self.indexed
             && self.caught_up
-            && self.waiting == [0; 4]
+            && self.waiting == [0; 3]
             && !self.water
             && !self.selecting
             && !self.fading
     }
 }
 
-/// The rule `world settle` waits by: the world [at rest](Found::at_rest), the exposure arrived, and nothing changed for [`QUIET_FRAMES`] frames in a row.
+/// The rule `world settle` waits by: the world [at rest](Found::at_rest), and nothing changed for [`QUIET_FRAMES`] frames in a row.
 #[derive(Debug, Default)]
 pub(super) struct Settle {
     last: Option<Found>,
     /// The frames in a row the world has been still and unchanged.
     quiet: u32,
-    /// When each of the four waits was last above nought, and when the exposure last adapted.
-    waited: [Option<Duration>; 5],
+    /// When each of the three waits was last above nought.
+    waited: [Option<Duration>; 3],
 }
 
 impl Settle {
@@ -294,10 +290,7 @@ impl Settle {
                 *waited = Some(now);
             }
         }
-        if found.adapting {
-            self.waited[4] = Some(now);
-        }
-        if !found.at_rest() || found.adapting || self.last != Some(found) {
+        if !found.at_rest() || self.last != Some(found) {
             (self.last, self.quiet) = (Some(found), 0);
             return false;
         }
@@ -305,9 +298,9 @@ impl Settle {
         self.quiet >= QUIET_FRAMES
     }
 
-    /// When the maps, models, textures, maps' lights and exposure were last waited for, in seconds.
+    /// When the maps, models and textures were last waited for, in seconds.
     pub(super) fn last_waits(&self) -> String {
-        let names = ["maps", "models", "textures", "lights", "exposure"];
+        let names = ["maps", "models", "textures"];
         let at = |waited: &Option<Duration>| waited.map_or(0.0, |t| t.as_secs_f32());
         (names.iter().zip(&self.waited))
             .map(|(name, waited)| format!("{name} {:.1} s", at(waited)))
@@ -320,28 +313,23 @@ impl Settle {
         match self.last {
             None => "no frame was drawn".into(),
             Some(found) if !found.indexed => "no index of the install is held".into(),
-            Some(found) if found.waiting == [0; 4] && found.water => {
-                "the water's ground or fog was still being read".into()
+            Some(found) if found.waiting == [0; 3] && found.water => {
+                "the ground under the water was still being read".into()
             }
-            Some(found) if found.waiting == [0; 4] && found.selecting => {
+            Some(found) if found.waiting == [0; 3] && found.selecting => {
                 "the world's thread had not yet selected on what it was told".into()
             }
-            Some(found) if found.waiting == [0; 4] && found.fading => {
+            Some(found) if found.waiting == [0; 3] && found.fading => {
                 "far nodes were still fading in".into()
             }
             Some(Found {
-                waiting: [0, 0, 0, 0],
-                adapting: true,
-                ..
-            }) => "the exposure was still adapting".into(),
-            Some(Found {
-                waiting: [0, 0, 0, 0], ..
+                waiting: [0, 0, 0], ..
             }) => "what is streamed in was still changing".into(),
             Some(Found {
-                waiting: [maps, models, textures, lights],
+                waiting: [maps, models, textures],
                 ..
             }) => format!(
-                "{maps} maps, {models} models, {textures} textures and {lights} maps' lights were still waited for"
+                "{maps} maps, {models} models and {textures} textures were still waited for"
             ),
         }
     }
@@ -360,7 +348,6 @@ fn found() -> Result<Found, String> {
             streaming.maps_waiting,
             viewer.models_waiting,
             viewer.textures_waiting,
-            viewer.lights.as_ref().map_or(0, |lights| lights.waiting()),
         ],
         standing: [
             streaming.maps_wanted,
@@ -368,7 +355,6 @@ fn found() -> Result<Found, String> {
             streaming.nodes,
             streaming.drawn,
         ],
-        adapting: crate::state::gta6_world::worldview::sky::adapting(),
         water: viewer.water_reading(),
         selecting: viewer.selecting(),
         fading: viewer.fading(),
@@ -399,12 +385,12 @@ fn hex(names: &[u32]) -> Vec<String> {
 
 /// Write what the viewer wants and draws at its camera to `path` as JSON, the swaps the last frame
 /// drew open (`open`, of the selection of its version) in place of what they hold until then, and
-/// what the device holds of it (`textures`, `stand_ins`).
+/// the textures the device holds of it (`textures`).
 /// `whole` is the models told once whole, the seconds they waited on the device for their maps in all, and the most; `frame` is what the last frame drew.
 fn dump(
     path: &Path,
     (version, open): (u64, Vec<bool>),
-    (textures, stand_ins): (Vec<String>, Vec<String>),
+    textures: Vec<String>,
     whole: (usize, f64, f32),
     frame: serde_json::Value,
 ) -> Result<(), String> {
@@ -475,10 +461,9 @@ fn dump(
         "swaps": { "held": selected.swaps.len(), "open": open.iter().filter(|o| **o).count() },
         "jumps": viewer.jumps,
         "cards": { "lists": selected.cards.len(), "records": records },
-        // ⚠ A texture is `KEY:ASKED:WIDTHxHEIGHT` and a stand-in `ID:SLOT:LEVEL`: they follow the order the reads arrived in, so two runs of one scene do not hold the same.
+        // ⚠ A texture is `KEY:ASKED:WIDTHxHEIGHT`: they follow the order the reads arrived in, so two runs of one scene do not hold the same.
         "device_textures": textures,
-        "device_stand_ins": stand_ins,
-        // ⚠ With no shader pack read the frame is lit by the plain pass, which draws no sky, sun or lamp: a shot of it is the same at every hour.
+        // ⚠ The frame is drawn by the plain pass, which draws no sky, sun or lamp: a shot of it is lit alike at every hour.
         "frame": frame,
         "models_whole": { "count": whole.0, "waits_s": whole.1, "most_s": whole.2 },
         "models_taken": { "count": taken[0].0, "waits_s": taken[0].1, "most_s": taken[0].2, "stale": viewer.stale[0] },
@@ -515,26 +500,19 @@ impl Shell {
                 self.indexed(state)?;
                 let mut viewer = viewer();
                 pose.put(&mut viewer.camera);
-                viewer.cuts += 1;
             }
             WorldStep::Hour(hour) => {
-                // What is placed for some hours alone follows the viewer's hour and the light follows the day's: a frame has one.
+                // What is placed for some hours alone follows the viewer's hour, and the Time bar says the same one.
                 viewer().hour = *hour;
                 let day = &mut state.drivers.time_of_day;
                 day.set_hour(*hour);
-                // ⚠ A day that runs, or days gone by, which the moon and the clouds follow, would draw no two runs alike.
+                // ⚠ A day that runs would move the hour under a run.
                 (day.playing, day.days) = (false, 0.0);
             }
             WorldStep::Clean(on) => state.panels.get::<Capture>().clean = *on,
             // A wait that runs out fails the run at its end, as a comparison does, so that every camera after it is still judged.
-            WorldStep::Settle(deadline) => {
+            WorldStep::Settle(deadline) | WorldStep::Converge(deadline) => {
                 if let Err(why) = self.settle(state, *deadline) {
-                    println!("FAILED  {why}");
-                    self.failed.push(why);
-                }
-            }
-            WorldStep::Converge(deadline) => {
-                if let Err(why) = self.converge(state, *deadline) {
                     println!("FAILED  {why}");
                     self.failed.push(why);
                 }
@@ -542,7 +520,7 @@ impl Shell {
             WorldStep::Dump(name) => {
                 let (version, open) = self.bridge.world_open();
                 let open = (version, open.to_vec());
-                let residency = self.bridge.world_residency();
+                let textures = self.bridge.world_residency();
                 let drawn = self.bridge.world_drawn();
                 let frame = serde_json::json!({
                     "lit_by_the_game": drawn.lit_by_the_game,
@@ -558,7 +536,7 @@ impl Shell {
                 dump(
                     &out.join(name),
                     open,
-                    residency,
+                    textures,
                     self.bridge.world_whole(),
                     frame,
                 )?;
@@ -646,84 +624,11 @@ impl Shell {
         Ok(())
     }
 
-    /// What this frame finds, with the exposure counted as adapting only where the game lights the frame, and what came to the device.
-    fn found_lit(&self) -> Result<Found, String> {
+    /// What this frame finds, with what came to the device.
+    fn found_on_device(&self) -> Result<Found, String> {
         let mut found = found()?;
-        // ⚠ The plain pass meters no frame, so its exposure never arrives: only a frame the game lights adapts.
-        found.adapting &= self.bridge.world_drawn().lit_by_the_game;
         found.device = self.bridge.world_changes();
         Ok(found)
-    }
-
-    /// Draw a still world until its frame is one that any run draws alike: twice in a row with nothing
-    /// arriving, the exposure taken whole from this place and arrived, then [`CONVERGE_FRAMES`] frames
-    /// from a forgotten temporal history, its first camera offset and game time nought.
-    // ⚠ The second round's exposure is read from a frame the first round made alike in any run: the
-    // first round's is read from one still holding the history and the readings of before.
-    fn converge(&mut self, state: &mut AppState, deadline: Duration) -> Result<(), String> {
-        let started = Instant::now();
-        let late = |what: &str| {
-            format!(
-                "the frame had not converged after {:.1} s: {what}",
-                deadline.as_secs_f32()
-            )
-        };
-        let (mut tries, mut clean) = (0, 0);
-        'again: loop {
-            tries += 1;
-            // A cut has the exposure taken whole at its next reading, whatever it adapted from before.
-            viewer().cuts += 1;
-            loop {
-                self.idle(state, 1)?;
-                let found = self.found_lit()?;
-                if !found.at_rest() {
-                    self.settle(state, deadline.saturating_sub(started.elapsed()))?;
-                    clean = 0;
-                    continue 'again;
-                }
-                if !found.adapting {
-                    break;
-                }
-                if started.elapsed() > deadline {
-                    return Err(late("the exposure was still adapting"));
-                }
-            }
-            self.bridge.restart_temporal();
-            or_transport::clock::restart_game();
-            viewer().restart_wind();
-            let first = self.found_lit()?;
-            for _ in 0..CONVERGE_FRAMES {
-                self.idle(state, 1)?;
-                let found = self.found_lit()?;
-                // ⚠ The exposure's own wobble about its target is left out: it holds a step too small to see.
-                let (now, was) = (
-                    Found {
-                        adapting: false,
-                        ..found
-                    },
-                    Found {
-                        adapting: false,
-                        ..first
-                    },
-                );
-                if !found.at_rest() || now != was {
-                    if started.elapsed() > deadline {
-                        return Err(late("what is streamed in was still changing"));
-                    }
-                    clean = 0;
-                    continue 'again;
-                }
-            }
-            clean += 1;
-            if clean < 2 {
-                continue;
-            }
-            println!(
-                "  converged after {:.1} s, {tries} rounds",
-                started.elapsed().as_secs_f32()
-            );
-            return Ok(());
-        }
     }
 
     /// Draw frames until the world has settled, or fail at `deadline` by what was still arriving.
@@ -735,7 +640,7 @@ impl Shell {
             self.idle(state, 1)?;
             frames += 1;
             let now = started.elapsed();
-            let found = self.found_lit()?;
+            let found = self.found_on_device()?;
             if rule.settled(now, found) {
                 println!(
                     "  settled after {:.1} s; last waited for: {}",
@@ -747,9 +652,9 @@ impl Shell {
             if now > told + TOLD_EVERY {
                 told = now;
                 let (drawn, (cost, _)) = (self.bridge.world_drawn(), self.bridge.world_cost());
-                let [maps, models, textures, lights] = found.waiting;
+                let [maps, models, textures] = found.waiting;
                 println!(
-                    "  at {:.0} s, {frames} frames since, waiting for {maps} maps, {models} models, {textures} textures, {lights} lights; {} models and {} textures on the device, {} unread; let go {:?}, read again {:?}",
+                    "  at {:.0} s, {frames} frames since, waiting for {maps} maps, {models} models, {textures} textures; {} models and {} textures on the device, {} unread; let go {:?}, read again {:?}",
                     now.as_secs_f32(),
                     drawn.models,
                     drawn.textures,

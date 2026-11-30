@@ -1,11 +1,11 @@
-//! What the world keeps on the device and lets go: a model's meshes in the pages, the materials and palettes they hold, and what goes when the budgets are passed.
+//! What the world keeps on the device and lets go: a model's meshes in the pages, the materials they hold, and what goes when the budgets are passed.
 
 use std::collections::HashSet;
 
 use glam::Vec3;
 
 use super::budget::{evicted, remember, Budgets, Idle};
-use super::{bucket_of, material, textures, Lod, Material, Mesh, Slot, WorldGpu};
+use super::{bucket_of, textures, Lod, Material, Mesh, Slot, WorldGpu};
 use crate::state::gta6_world::worldview::index::ModelRef;
 use crate::state::gta6_world::worldview::{Bucket, CpuMaterial, CpuModel};
 
@@ -24,11 +24,7 @@ impl WorldGpu {
             return id;
         }
         let material = Material {
-            maps: material::slots_of(cpu),
-            colours: std::array::from_fn(|at| material::is_colour(cpu, at)),
-            whole: std::array::from_fn(|at| material::read_whole(cpu, at)),
-            family: material::family_of(cpu.family),
-            constants: material::constants_of(cpu),
+            colour: cpu.colour,
             bucket: bucket_of(bucket),
             made: None,
             making: 0,
@@ -37,7 +33,7 @@ impl WorldGpu {
             priority: 0.0,
             at: Vec3::ZERO,
             meshes: 1,
-            of: Some((cpu.clone(), bucket)),
+            of: Some((*cpu, bucket)),
         };
         let id = match self.free_materials.pop() {
             Some(id) => {
@@ -49,7 +45,7 @@ impl WorldGpu {
                 self.materials.len() as u32 - 1
             }
         };
-        (self.material_of.entry(cpu.clone()).or_default()).push((bucket, id));
+        (self.material_of.entry(*cpu).or_default()).push((bucket, id));
         id
     }
 
@@ -84,14 +80,6 @@ impl WorldGpu {
         model: &CpuModel,
         (frame, eye): (u64, Vec3),
     ) -> Slot {
-        let mut palettes = Vec::with_capacity(model.palettes.len());
-        for (key, colours) in &model.palettes {
-            if palettes.contains(key) {
-                continue;
-            }
-            (self.palettes).hold((device, queue), *key, colours, budgets.most_side);
-            palettes.push(*key);
-        }
         let mut bytes = 0;
         let mut lods = Vec::with_capacity(model.lods.len());
         for lod in &model.lods {
@@ -121,19 +109,12 @@ impl WorldGpu {
             drawn: frame,
             held: frame,
             at: eye,
-            palettes,
         }
     }
 
-    /// Take `model` off the device and give its room in the pages back, and its materials and palettes where no other model holds them.
+    /// Take `model` off the device and give its room in the pages back, and its materials where no other model holds them.
     pub(super) fn forget(&mut self, model: &ModelRef) {
-        let Some(Slot::Ready {
-            lods,
-            bytes,
-            palettes,
-            ..
-        }) = self.models.remove(model)
-        else {
+        let Some(Slot::Ready { lods, bytes, .. }) = self.models.remove(model) else {
             return;
         };
         for mesh in lods.iter().flat_map(|lod| &lod.meshes) {
@@ -141,9 +122,6 @@ impl WorldGpu {
             self.unuse_material(mesh.material);
         }
         self.model_bytes -= bytes;
-        for key in palettes {
-            self.palettes.release(key);
-        }
     }
 
     /// Move meshes out of the emptiest page into the others, a copy on the device of at most [`MOVED_A_FRAME`] bytes, while the pages hold more than the models' budget and a page: a page left with holes holds its whole size for the few meshes in it.
@@ -236,7 +214,7 @@ impl WorldGpu {
         // ⚠ A material and a mesh made with a texture hold it on the device: both let it go here,
         // or the bytes counted as freed would stay.
         for material in &mut self.materials {
-            if material.maps.iter().flatten().any(|key| gone.contains(key)) {
+            if material.colour.is_some_and(|key| gone.contains(&key)) {
                 material.made = None;
             }
         }

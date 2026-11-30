@@ -17074,12 +17074,6 @@ msgstr "Экземпляров в поле зрения: {seen} из {selected},
 msgid "{models} models on the device ({megabytes} MB), {waiting} waited for"
 msgstr "Моделей на видеокарте: {models} ({megabytes} MB), ожидается: {waiting}"
 
-msgid "Lit by the game's own passes"
-msgstr "Освещено собственными проходами игры"
-
-msgid "Lit by the plain pass: no game shader pack is read"
-msgstr "Освещено простым проходом: пак шейдеров игры не читается"
-
 msgid "Camera position {axis}, in metres"
 msgstr "Положение камеры по оси {axis}, в метрах"
 
@@ -17140,9 +17134,6 @@ msgstr "Вид мира"
 msgid "{textures} textures on the device, {unread} not read, {waiting} waited for"
 msgstr "Текстур на видеокарте: {textures}, не прочитано: {unread}, ожидается: {waiting}"
 
-msgid "Lights of {maps} maps: {placed} placed, {lod} level-of-detail, {distant} distant, {probes} reflection probes; {drawn} drawn"
-msgstr "Источники света карт ({maps}): размещённых: {placed}, уровня детализации: {lod}, дальних: {distant}, зондов отражения: {probes}; отрисовано: {drawn}"
-
 msgid "Capture"
 msgstr "Захват"
 
@@ -17169,9 +17160,6 @@ msgstr "Это не строка камеры: скопируйте строку
 
 msgid "Hour"
 msgstr "Час"
-
-msgid "The hour of the day: what is placed for some hours draws inside them, and the world is lit by its day at that hour"
-msgstr "Час дня: то, что размещено для определённых часов, рисуется в эти часы, а мир освещается своим днём в этот час"
 
 msgid "Story pack"
 msgstr "Пак сюжета"
@@ -17208,9 +17196,6 @@ msgstr "Сопоставлено по таблицам архивов; заши�
 
 msgid "In the interior {interior}, room {room}"
 msgstr "В интерьере {interior}, комната {room}"
-
-msgid "Time and weather"
-msgstr "Время и погода"
 
 msgid "What streams"
 msgstr "Что подгружается"
@@ -17269,9 +17254,6 @@ msgstr "в {folder} не найдено файлов GTA VI. В разделе �
 msgid "Still loading: {what}"
 msgstr "Ещё загружается: {what}"
 
-msgid "the ground and fog under the water"
-msgstr "дно и туман под водой"
-
 msgid "The level from above: the water, the land by its height, and the brighter, the more maps; click to look over a place"
 msgstr "Уровень сверху: вода, суша по её высоте, и чем светлее, тем больше карт; щёлкните, чтобы посмотреть на место"
 
@@ -17313,12 +17295,6 @@ msgid_plural "{count} models"
 msgstr[0] "{count} модель"
 msgstr[1] "{count} модели"
 msgstr[2] "{count} моделей"
-
-msgid "the lights of {count} map"
-msgid_plural "the lights of {count} maps"
-msgstr[0] "огни {count} карты"
-msgstr[1] "огни {count} карт"
-msgstr[2] "огни {count} карт"
 
 msgid "The names of this document's strings need the GTA VI key snapshot"
 msgstr "Для имён строк этого документа нужен снимок ключей GTA VI"
@@ -17673,9 +17649,6 @@ msgid_plural "{preset} changes the keys of {count} commands."
 msgstr[0] "{preset} меняет клавиши {count} команды."
 msgstr[1] "{preset} меняет клавиши {count} команд."
 msgstr[2] "{preset} меняет клавиши {count} команд."
-
-msgid "The world goes over to the weather chosen in a minute of the game's time, as the game's own weather changes"
-msgstr "Мир переходит к выбранной погоде за минуту игрового времени, как меняется погода в самой игре"
 
 msgid "Not saved into its row: {reason}"
 msgstr "Не сохранено в свою строку: {reason}"

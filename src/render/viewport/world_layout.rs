@@ -16,25 +16,12 @@ mod occlusion;
 
 use occlusion::Occlusion;
 
-/// How many of its own radii past its sphere a thing is still drawn for the shadow it casts into the view.
-// ponytail: one reach for every height of the sun, right down to a sun 34 degrees up; the sun's own height once the renderer says it.
-const SHADOW_REACH: f32 = 3.0;
-
 /// The level of detail drawn `away` metres from the camera, of levels that each draw while the
 /// distance is under its `until` times `scale`; past the last, the last.
 pub(super) fn level(untils: &[f32], away: f32, scale: f32) -> usize {
     (untils.iter())
         .position(|until| away < until * scale)
         .unwrap_or(untils.len().saturating_sub(1))
-}
-
-/// How much wider than its sphere a thing `away` metres off is tested against the view, where
-/// shadows are cast out to `shadow_far` metres.
-fn reach(shadow_far: Option<f32>, away: f32, radius: f32) -> f32 {
-    match shadow_far {
-        Some(far) if away - radius < far => radius * SHADOW_REACH,
-        _ => 0.0,
-    }
 }
 
 /// What a frame is seen through.
@@ -45,8 +32,6 @@ pub(super) struct View {
     pub eye: Vec3,
     /// The scale every level-of-detail distance is multiplied by.
     pub lod_scale: f32,
-    /// How far the sun's shadows are cast, where they are.
-    pub shadow_far: Option<f32>,
 }
 
 /// An instance the camera sees: its place in the selection, the slot it draws in and how far it is.
@@ -55,8 +40,6 @@ pub(super) struct Seen {
     pub at: u32,
     pub slot: u32,
     pub away: f32,
-    /// Whether the camera sees the instance itself, and not only the shadow it casts into the view.
-    pub shown: bool,
 }
 
 /// A frame's layout, kept so that the next reuses its memory.
@@ -73,11 +56,11 @@ pub(super) struct Layout {
     /// Where each slot's run starts and ends among `laid`.
     pub starts: Vec<u32>,
     pub ends: Vec<u32>,
-    /// The nearest instance the camera itself sees in each slot: how far, and its place in the
-    /// selection; infinitely far for a slot that only casts shadows into the view.
+    /// The nearest instance the camera sees in each slot: how far, and its place in the
+    /// selection; infinitely far for a slot it sees none of.
     pub nearest: Vec<(f32, u32)>,
     pub laid: Vec<WorldInstance>,
-    /// The sphere about each instance of `laid`, `[x, y, z, radius]`, which the shadow's cascades are cast by.
+    /// The sphere about each instance of `laid`, `[x, y, z, radius]`.
     pub spheres: Vec<[f32; 4]>,
     /// The instances of the selection a person picked, by their place, in rising order: each is laid as picked.
     pub picked: Vec<u32>,
@@ -121,7 +104,8 @@ impl Layout {
         self.occlusion.drawn
     }
 
-    /// The instances of `chunks` the view sees, each with the slot of the level its distance picks.
+    /// The instances of `chunks` the view sees, each with the slot of the level its distance picks;
+    /// one that only casts its shadow is left out.
     ///
     /// ⚠ On every core: a selection holds tens of thousands of instances, and a frame that tested
     /// each on the UI thread spent most of its time here.
@@ -140,28 +124,24 @@ impl Layout {
                 (chunk.gate).is_none_or(|(swap, when)| is_open(swap) == when)
             })
             .flat_map_iter(|chunk| {
-                let away = view.eye.distance(chunk.centre);
-                let wider = chunk.radius + reach(view.shadow_far, away, chunk.radius);
                 // A chunk wholly in view is taken whole, and one out of view not at all.
                 let whole = view.frustum.holds_sphere(chunk.centre, chunk.radius);
-                let part = whole || view.frustum.sees_sphere(chunk.centre, wider);
-                // ⚠ As wide as its shadow reaches: what is hidden may cast one into the view.
-                let hides = part && this.occlusion.hides(chunk.centre, wider);
+                let part = whole || view.frustum.sees_sphere(chunk.centre, chunk.radius);
+                let hides = part && this.occlusion.hides(chunk.centre, chunk.radius);
                 if hides {
                     hidden.fetch_add(1, Ordering::Relaxed);
                 }
                 let part = part && !hides;
                 let run = if part { chunk.from..chunk.to } else { 0..0 };
                 run.filter_map(move |at| {
-                    let instance = instances.get(at as usize)?;
+                    let instance = instances.get(at as usize).filter(|i| !i.cast_only)?;
                     let slots = this.slots(instance.model as usize);
                     if slots.is_empty() {
                         return None;
                     }
                     let away = view.eye.distance(instance.centre);
                     let radius = instance.radius.max(0.01);
-                    let wider = radius + reach(view.shadow_far, away, radius);
-                    if !whole && !view.frustum.sees_sphere(instance.centre, wider) {
+                    if !whole && !view.frustum.sees_sphere(instance.centre, radius) {
                         return None;
                     }
                     let untils = &this.untils[slots.start as usize..slots.end as usize];
@@ -169,8 +149,6 @@ impl Layout {
                         at,
                         slot: slots.start + level(untils, away, view.lod_scale) as u32,
                         away,
-                        shown: !instance.cast_only
-                            && (whole || view.frustum.sees_sphere(instance.centre, radius)),
                     })
                 })
             })
@@ -190,7 +168,7 @@ impl Layout {
         for seen in &self.seen {
             self.starts[seen.slot as usize] += 1;
             let nearest = &mut self.nearest[seen.slot as usize];
-            if seen.shown && seen.away < nearest.0 {
+            if seen.away < nearest.0 {
                 *nearest = (seen.away, seen.at);
             }
         }
@@ -214,8 +192,7 @@ impl Layout {
         for seen in &self.seen {
             let instance = &instances[seen.at as usize];
             let end = &mut self.ends[seen.slot as usize];
-            // ⚠ One that only casts its shadow stays unseen though it is of what was picked.
-            let picked = !instance.cast_only && self.picked.binary_search(&seen.at).is_ok();
+            let picked = self.picked.binary_search(&seen.at).is_ok();
             let shift = (self.shift).filter(|_| self.shifted.binary_search(&seen.at).is_ok());
             self.laid[*end as usize] = WorldInstance {
                 rows: match shift {
@@ -231,7 +208,7 @@ impl Layout {
                 ambient: instance.ambient,
                 cast_only: match picked {
                     true => or_renderer::world::PICKED,
-                    false => f32::from(u8::from(instance.cast_only)),
+                    false => 0.0,
                 },
             };
             // As wide as the cull takes it, and where the shift of a drag puts it.
@@ -309,7 +286,7 @@ mod tests {
         }
     }
 
-    fn view(shadow_far: Option<f32>) -> View {
+    fn view() -> View {
         // The default camera stands at the origin and looks along +Y.
         let view_proj = FlyCamera::default().view_proj(1.0);
         View {
@@ -317,7 +294,6 @@ mod tests {
             view_proj,
             eye: Vec3::ZERO,
             lod_scale: 1.0,
-            shadow_far,
         }
     }
 
@@ -342,7 +318,7 @@ mod tests {
             layout.clear();
             layout.model([f32::INFINITY].into_iter());
             (layout.shifted, layout.shift) = (shifted.to_vec(), shift);
-            layout.cull((&chunks, &[]), &instances, &view(None));
+            layout.cull((&chunks, &[]), &instances, &view());
             layout.place(&instances);
             let placed = |laid: &WorldInstance| [laid.rows[0][3], laid.rows[1][3], laid.rows[2][3]];
             let mut laid: Vec<_> = (layout.laid.iter().zip(&layout.spheres))
@@ -389,27 +365,25 @@ mod tests {
             layout.clear();
             layout.model([f32::INFINITY].into_iter());
             layout.picked = picked.to_vec();
-            layout.cull((&chunks, &[]), &instances, &view(None));
+            layout.cull((&chunks, &[]), &instances, &view());
             layout.place(&instances);
             let at = |y: f32| (layout.laid.iter()).find(|laid| laid.rows[1][3] == y);
-            [10.0, 20.0, 30.0].map(|y| {
-                let laid = at(y).expect("it is laid");
-                (laid.tint, laid.cast_only)
-            })
+            [10.0, 20.0, 30.0].map(|y| at(y).map(|laid| (laid.tint, laid.cast_only)))
         };
-        // Nothing picked: each as its own tint, fade and shadow say.
+        // Nothing picked: each as its own tint and fade say, and the one that only casts its shadow not laid.
         let unpicked = [
-            ([1.0; 4], 0.0),
-            ([0.5, 1.0, 0.25, 0.5], 0.0),
-            ([1.0; 4], 1.0),
+            Some(([1.0; 4], 0.0)),
+            Some(([0.5, 1.0, 0.25, 0.5], 0.0)),
+            None,
         ];
         assert_eq!(lay(&[]), unpicked);
         // The second picked: its own tint and fade kept, and the others as they were.
         let second = lay(&[1]);
-        assert_eq!(second[1], ([0.5, 1.0, 0.25, 0.5], PICKED));
+        assert_eq!(second[1], Some(([0.5, 1.0, 0.25, 0.5], PICKED)));
         assert_eq!((second[0], second[2]), (unpicked[0], unpicked[2]));
-        // One that only casts its shadow stays unseen though it is of what was picked.
-        assert_eq!(lay(&[0, 2]), [([1.0; 4], PICKED), unpicked[1], unpicked[2]]);
+        // One that only casts its shadow is not laid though it is of what was picked.
+        let both = lay(&[0, 2]);
+        assert_eq!(both, [Some(([1.0; 4], PICKED)), unpicked[1], None]);
     }
 
     #[test]
@@ -437,7 +411,7 @@ mod tests {
         assert!(layout.slots(1).is_empty());
         assert!(layout.slots(7).is_empty());
 
-        layout.cull((&chunks, &[]), &instances, &view(None));
+        layout.cull((&chunks, &[]), &instances, &view());
         layout.place(&instances);
         // The one behind the camera and the one of the absent model are left out.
         assert_eq!(layout.seen.len(), 3);

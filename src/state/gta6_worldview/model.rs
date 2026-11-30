@@ -1,4 +1,4 @@
-//! A model as a worker read it: every level of detail its body holds, each mesh with the material
+//! A model as a worker read it: every level of detail its body holds, each mesh with the colour map
 //! and the bucket its shader states.
 
 use std::collections::HashMap;
@@ -6,31 +6,24 @@ use std::fs::File;
 use std::sync::Arc;
 
 use or_io::container::rpf::{read_rpf9_body, Rpf9BodyKind, Rpf9ZlibRun};
-use or_io::gta6::headerless::{
-    self, Drawable, Entry, ParameterValue, Resource, Shader, TintPalette,
-};
+use or_io::gta6::headerless::{self, Drawable, Entry, Resource};
 use or_renderer::MeshVertex;
 use or_world::pick::{Shape, ShapeLod};
 
 use super::index::{ModelRef, WorldIndex};
 use super::texture::Places;
 
-#[cfg(test)]
-pub use material::Layer;
-use material::{material_of, GLOW, PALETTE};
-pub use material::{CpuMaterial, Family, RegionTint};
-use or_world_gta6::material;
+use or_world_gta6::material::material_of;
+pub use or_world_gta6::material::CpuMaterial;
 
 /// The bytes a model's body is read to.
 const BODY_LIMIT: u64 = 512 << 20;
-/// What the name of a drawable that is a far stand-in of a plant holds: the card pass draws it, never the model pass.
+/// What the name of a drawable that is a far stand-in of a plant holds: it is never drawn as a model.
 const STAND_IN: &str = "_imposter";
 
 /// A model on the CPU: its levels of detail, from the highest down.
 pub struct CpuModel {
     pub lods: Vec<CpuLod>,
-    /// The tint palettes the model holds itself, by the key its materials name each by: no pack holds them.
-    pub palettes: Vec<(u64, Vec<[u8; 4]>)>,
     /// Its levels as the triangles a click is tested against, kept while the device holds the model.
     pub shape: Arc<Shape>,
 }
@@ -57,16 +50,13 @@ pub enum Bucket {
     Cutout,
     Blend,
     Decal,
-    Emissive,
 }
 
 impl Bucket {
-    /// The bucket of a material whose draw bucket byte is `byte`, which glows where `glows`;
-    /// `None` for one that draws no colour.
-    fn of(byte: u8, glows: bool) -> Option<Self> {
+    /// The bucket of a material whose draw bucket byte is `byte`; `None` for one that draws no colour.
+    fn of(byte: u8) -> Option<Self> {
         // ⚠ The high bit marks a material drawn in batches: it is no part of the bucket.
         match byte & 0x7F {
-            0 if glows => Some(Self::Emissive),
             1 => Some(Self::Blend),
             2 => Some(Self::Decal),
             3 => Some(Self::Cutout),
@@ -87,19 +77,9 @@ impl CpuModel {
     }
 }
 
-/// Whether `shader` states a glow above none.
-fn glows(shader: &Shader) -> bool {
-    shader.parameters.iter().any(|p| match &p.value {
-        ParameterValue::Constant { words, .. } if p.hash == GLOW => {
-            words.first().is_some_and(|w| f32::from_bits(*w) > 0.0)
-        }
-        _ => false,
-    })
-}
-
 /// `drawable` as a model: each level that holds a mesh, with the distance its body states, each
-/// mesh's bucket and family from its shader's byte of `buckets`; a water mask's mesh is dropped,
-/// and so is every mesh of a far stand-in.
+/// mesh's bucket from its shader's byte of `buckets`; a water mask's mesh is dropped, and so is
+/// every mesh of a far stand-in.
 pub(super) fn model_of(
     drawable: &Drawable,
     buckets: &[u8],
@@ -113,15 +93,14 @@ pub(super) fn model_of(
         };
         return CpuModel {
             lods: vec![nothing],
-            palettes: Vec::new(),
             shape: Arc::default(),
         };
     }
     let materials: Vec<Option<(CpuMaterial, Bucket)>> = (drawable.shaders.iter().enumerate())
         .map(|(at, shader)| {
             let byte = buckets.get(at).copied().unwrap_or(0);
-            let bucket = Bucket::of(byte, glows(shader))?;
-            Some((material_of(shader, byte, srgb), bucket))
+            let bucket = Bucket::of(byte)?;
+            Some((material_of(shader, srgb), bucket))
         })
         .collect();
     let mut lods = Vec::new();
@@ -136,33 +115,12 @@ pub(super) fn model_of(
             .filter(|geometry| geometry.positions.is_ok());
         let meshes: Vec<CpuMesh> = (read.into_iter().zip(geometries))
             .filter(|(mesh, _)| !mesh.vertices.is_empty() && !mesh.indices.is_empty())
-            .filter_map(|(mut mesh, geometry)| {
+            .filter_map(|(mesh, geometry)| {
                 let (material, bucket) = materials.get(usize::from(geometry.shader))?.as_ref()?;
-                // The first colour is channel 24 and the second 25: the palette column, the coverage, the tint and the glow; a four-layer mesh keeps its layer weights in 25 and its tint in 24, and grass its tint in 24, which their effects read as the tint they take
-                let colour = |channel: u8| {
-                    let mut colours = geometry.vertices.colours.iter();
-                    colours
-                        .find(|(c, _)| *c == channel)
-                        .map(|(_, values)| values.as_slice())
-                };
-                let uvs = |channel: u8| {
-                    let mut uvs = geometry.vertices.uvs.iter();
-                    uvs.find(|(c, _)| *c == channel)
-                        .map(|(_, values)| values.as_slice())
-                };
-                let colours = match matches!(material.family, Family::FourLayer | Family::Grass) {
-                    true => (colour(25), colour(24)),
-                    false => (colour(24), colour(25)),
-                };
-                or_renderer::world::coloured(&mut mesh.vertices, colours, (uvs(29), uvs(30)));
-                // The interior effect sizes its rooms by the third colour and the fourth coordinate
-                if material.interior.is_some() {
-                    or_renderer::world::interior(&mut mesh.vertices, colour(26), uvs(31));
-                }
                 Some(CpuMesh {
                     vertices: mesh.vertices,
                     indices: mesh.indices,
-                    material: material.clone(),
+                    material: *material,
                     bucket: *bucket,
                 })
             })
@@ -185,7 +143,6 @@ pub(super) fn model_of(
     CpuModel {
         shape: Arc::new(shape_of(&lods)),
         lods,
-        palettes: Vec::new(),
     }
 }
 
@@ -202,32 +159,6 @@ fn shape_of(lods: &[CpuLod]) -> Shape {
     Shape {
         lods: lods.iter().map(level).collect(),
     }
-}
-
-/// Each palette key `drawable`'s shaders name, the first named taking the first of `rows` and the second the second, with that row's colours.
-fn palettes_of(drawable: &Drawable, rows: &[TintPalette]) -> Vec<(u64, Vec<[u8; 4]>)> {
-    let mut keys: Vec<u64> = Vec::new();
-    for shader in &drawable.shaders {
-        let named = shader.parameters.iter().filter_map(|p| match p.value {
-            ParameterValue::Texture { slot } if p.hash == PALETTE => shader
-                .texture_keys
-                .get(usize::from(slot))
-                .copied()
-                .flatten(),
-            _ => None,
-        });
-        for key in named {
-            if !keys.contains(&key) {
-                keys.push(key);
-            }
-        }
-    }
-    (keys.into_iter().enumerate())
-        .filter_map(|(at, key)| {
-            let row = rows.get(at).or(rows.first())?;
-            Some((key, row.colours.clone()))
-        })
-        .collect()
 }
 
 /// The model `model` names, read from its archive; `None` where it does not read.
@@ -272,15 +203,7 @@ pub(super) fn read_model(
         headerless::shader_buckets(signature, virtual_section, model.entry).unwrap_or_default();
     // With the packs indexed a key is a colour map or it is not; with none nothing is known of it.
     let srgb = |key: u64| places.map(|places| places.is_colour(key));
-    let mut cpu = model_of(drawable, &buckets, &srgb);
-    // ponytail: a drawable of a dictionary keeps its palettes unread; read its entry's head where its props show grey.
-    if model.entry.is_none() {
-        if let Ok(head) = headerless::read_drawable_head(virtual_section, Some(physical), false) {
-            let rows: Vec<_> = head.palettes.into_iter().flatten().collect();
-            cpu.palettes = palettes_of(drawable, &rows);
-        }
-    }
-    Some(cpu)
+    Some(model_of(drawable, &buckets, &srgb))
 }
 
 #[cfg(test)]

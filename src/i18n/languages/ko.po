@@ -16927,12 +16927,6 @@ msgstr "인스턴스 {selected}개 중 {seen}개가 시야 안에 있음, 드로
 msgid "{models} models on the device ({megabytes} MB), {waiting} waited for"
 msgstr "그래픽 카드의 모델 {models}개 ({megabytes} MB), {waiting}개 대기 중"
 
-msgid "Lit by the game's own passes"
-msgstr "게임 자체 패스로 조명"
-
-msgid "Lit by the plain pass: no game shader pack is read"
-msgstr "단순 패스로 조명: 게임의 셰이더 팩을 읽지 않음"
-
 msgid "Camera position {axis}, in metres"
 msgstr "카메라 위치 {axis}(미터)"
 
@@ -16993,9 +16987,6 @@ msgstr "월드 보기"
 msgid "{textures} textures on the device, {unread} not read, {waiting} waited for"
 msgstr "그래픽 카드의 텍스처 {textures}개, 읽지 못한 것 {unread}개, {waiting}개 대기 중"
 
-msgid "Lights of {maps} maps: {placed} placed, {lod} level-of-detail, {distant} distant, {probes} reflection probes; {drawn} drawn"
-msgstr "맵 {maps}개의 조명: 배치 {placed}개, 세부 수준(LOD) {lod}개, 원거리 {distant}개, 반사 프로브 {probes}개, 그려진 것 {drawn}개"
-
 msgid "Capture"
 msgstr "캡처"
 
@@ -17022,9 +17013,6 @@ msgstr "카메라 줄이 아닙니다: “카메라 복사”로 복사하십시
 
 msgid "Hour"
 msgstr "시각"
-
-msgid "The hour of the day: what is placed for some hours draws inside them, and the world is lit by its day at that hour"
-msgstr "하루 중 시각: 특정 시간에 배치된 것은 그 시간 안에 그려지고, 월드는 그 시각의 하루 빛으로 조명됩니다"
 
 msgid "Story pack"
 msgstr "스토리 팩"
@@ -17061,9 +17049,6 @@ msgstr "아카이브 테이블로 연결, 레벨의 변경 집합 중 {ciphered}
 
 msgid "In the interior {interior}, room {room}"
 msgstr "인테리어 {interior}, 방 {room} 안"
-
-msgid "Time and weather"
-msgstr "시간과 날씨"
 
 msgid "What streams"
 msgstr "스트리밍되는 항목"
@@ -17121,9 +17106,6 @@ msgstr "{folder}에서 GTA VI 파일을 찾지 못했습니다. 설정 ▸ 게�
 msgid "Still loading: {what}"
 msgstr "아직 불러오는 중: {what}"
 
-msgid "the ground and fog under the water"
-msgstr "물 아래의 지면과 안개"
-
 msgid "The level from above: the water, the land by its height, and the brighter, the more maps; click to look over a place"
 msgstr "위에서 본 레벨: 물, 높이로 나타낸 땅, 밝을수록 맵이 많습니다. 클릭하면 그곳을 봅니다"
 
@@ -17163,11 +17145,6 @@ msgid "{count} model"
 msgid_plural "{count} models"
 msgstr[0] "모델 {count}개"
 msgstr[1] "모델 {count}개"
-
-msgid "the lights of {count} map"
-msgid_plural "the lights of {count} maps"
-msgstr[0] "맵 {count}개의 조명"
-msgstr[1] "맵 {count}개의 조명"
 
 msgid "The names of this document's strings need the GTA VI key snapshot"
 msgstr "이 문서의 문자열 이름에는 GTA VI 키 스냅샷이 필요합니다"
@@ -17512,9 +17489,6 @@ msgid "{preset} changes the keys of {count} command."
 msgid_plural "{preset} changes the keys of {count} commands."
 msgstr[0] "{preset}: 명령 {count}개의 키를 바꿉니다."
 msgstr[1] "{preset}: 명령 {count}개의 키를 바꿉니다."
-
-msgid "The world goes over to the weather chosen in a minute of the game's time, as the game's own weather changes"
-msgstr "게임 시간 1분에 걸쳐 게임 자체의 날씨가 바뀌듯 선택한 날씨로 바뀝니다"
 
 msgid "Not saved into its row: {reason}"
 msgstr "해당 행에 저장되지 않았습니다: {reason}"

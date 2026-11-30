@@ -40,8 +40,8 @@ const COMPARED: [&str; 24] = [
 ];
 
 /// The fields left out, which two runs of one build do not hold alike: how long a selection or a read took and how many reads a run made on its way, and what the device holds, which follows the order the reads arrived in.
-// ⚠ Measured on two runs of one build: the textures on the device differed in one key in a hundred, the stand-ins' slots in most, and the draws of a frame by four in 4,775.
-const LEFT_OUT: [&str; 18] = [
+// ⚠ Measured on two runs of one build: the textures on the device differed in one key in a hundred, and the draws of a frame by four in 4,775.
+const LEFT_OUT: [&str; 17] = [
     "selection_ms",
     "asked_ms",
     "handed_ms",
@@ -53,7 +53,6 @@ const LEFT_OUT: [&str; 18] = [
     "models_taken",
     "textures_taken",
     "device_textures",
-    "device_stand_ins",
     "frame.draws",
     "frame.models",
     "frame.textures",

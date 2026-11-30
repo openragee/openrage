@@ -2,14 +2,15 @@
 # settled and converged, then shot and dumped, so that two runs of one build draw and select alike.
 #
 #   OPENRAGE_GTA6_BUILD=<the build's folder> OPENRAGE_GTA6_EXE=<its executable> \
-#       OPENRAGE_CONFIG_DIR=<a scratch folder> OPENRAGE_GAME_PACK=<a baked shader pack> \
+#       OPENRAGE_CONFIG_DIR=<a scratch folder> \
 #       just shots scripts/shots/gta6_world_reference.shots OUT
 #
-# With no pack the frame is lit by the plain pass, and a shot is the same at every hour.
+# The frame is drawn in Material, under the viewport's key light: an hour changes what streams and
+# never the light, and a weather changes nothing.
 # It judges nothing. A run of it at the revision before a change is the reference, and
 # gta6_world_reference_compare.shots holds a run after the change to it. The digests of
-# src/state/gta6_worldview/reference_tests.rs are taken at the cameras, hours, modes and weathers
-# of these shots.
+# src/state/gta6_worldview/reference_tests.rs are taken at the cameras, hours and modes of these
+# shots.
 size 1600 900
 game gta6 ${OPENRAGE_GTA6_BUILD}
 workspace World

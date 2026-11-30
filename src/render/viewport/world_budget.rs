@@ -82,9 +82,8 @@ pub struct WorldCost {
     /// The whole of the frame's world on the CPU, and whether it laid the world out again.
     pub refresh: Duration,
     pub laid: bool,
-    /// Of the frame: putting what arrived on the device, and working out the day and the lights about the camera.
+    /// Of the frame: putting what arrived on the device.
     pub taking: Duration,
-    pub lights: Duration,
     /// Of the last layout: drawing the occluders, the cull and the placing, and all of it.
     pub occlude: Duration,
     pub cull: Duration,
@@ -94,9 +93,8 @@ pub struct WorldCost {
     pub hidden: usize,
     /// Occluder boxes and models drawn.
     pub occluders: (usize, usize),
-    /// Instances laid out, and those of them laid out for their shadow alone.
+    /// Instances laid out.
     pub laid_instances: usize,
-    pub shadow_only: usize,
     /// Bytes of models and of textures put on the device this frame.
     pub uploaded: (u64, u64),
     /// Models and textures let go so far, and those of them that came back.
@@ -116,7 +114,6 @@ pub struct WorldSets {
     pub materials: usize,
     pub free_materials: usize,
     pub material_keys: usize,
-    pub palettes: usize,
     /// The models and the textures remembered as let go.
     pub gone: (usize, usize),
 }
@@ -134,7 +131,6 @@ impl super::WorldGpu {
             materials: self.materials.len(),
             free_materials: self.free_materials.len(),
             material_keys: self.material_of.len(),
-            palettes: self.palettes.len(),
             gone: (self.gone.0.len(), self.gone.1.len()),
         }
     }

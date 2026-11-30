@@ -173,10 +173,10 @@ impl Plain {
         self.laid_for = None;
     }
 
-    /// Let go of everything held of the session before, and hold `id`'s from here on; whether another session's was held or none.
-    fn begin(&mut self, id: u64) -> bool {
+    /// Let go of everything held of the session before, and hold `id`'s from here on.
+    fn begin(&mut self, id: u64) {
         if self.of == Some(id) {
-            return false;
+            return;
         }
         *self = Self {
             of: Some(id),
@@ -184,7 +184,6 @@ impl Plain {
             changes: self.changes + 1,
             ..Self::default()
         };
-        true
     }
 
     fn material(&mut self, surface: &Surface) -> u32 {
@@ -364,11 +363,7 @@ impl RenderBridge {
                 super::budget::memory_set(set.as_deref()),
             )
         });
-        if self.world.plain.begin(feed.id()) {
-            // ⚠ What GTA VI's world left on the renderer is no part of this one: its far stand-ins and its water draw in the plain pass too.
-            self.world.hide_cards(&mut self.renderer);
-            (self.world.water).refresh(&mut self.renderer, &self.device, None, Vec3::ZERO);
-        }
+        self.world.plain.begin(feed.id());
         let plain = &mut self.world.plain;
         plain.shown = true;
         plain.frame += 1;

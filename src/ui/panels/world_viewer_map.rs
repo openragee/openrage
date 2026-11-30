@@ -441,7 +441,6 @@ pub fn draw(ui: &mut egui::Ui, overview: &mut Overview, viewer: &mut Viewer) {
             middle: point.extend(ground),
         };
         place.pose().put(&mut viewer.camera);
-        viewer.cuts += 1;
         ui.ctx().request_repaint();
     }
     response.on_hover_text(tr!(

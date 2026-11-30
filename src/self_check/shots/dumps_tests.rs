@@ -36,7 +36,6 @@ fn dump() -> Value {
         "jumps": 1,
         "cards": { "lists": 0, "records": 0 },
         "device_textures": ["0000000000000001:256:256x256"],
-        "device_stand_ins": [],
         "frame": {
             "lit_by_the_game": true,
             "selected": 2,

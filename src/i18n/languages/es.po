@@ -16927,12 +16927,6 @@ msgstr "{seen} de {selected} instancias a la vista, en {draws} llamadas de dibuj
 msgid "{models} models on the device ({megabytes} MB), {waiting} waited for"
 msgstr "{models} modelos en la tarjeta gráfica ({megabytes} MB), {waiting} en espera"
 
-msgid "Lit by the game's own passes"
-msgstr "Iluminado por los pases propios del juego"
-
-msgid "Lit by the plain pass: no game shader pack is read"
-msgstr "Iluminado por el pase simple: no se lee ningún pack de shaders del juego"
-
 msgid "Camera position {axis}, in metres"
 msgstr "Posición {axis} de la cámara, en metros"
 
@@ -16993,9 +16987,6 @@ msgstr "Vista del mundo"
 msgid "{textures} textures on the device, {unread} not read, {waiting} waited for"
 msgstr "{textures} texturas en la tarjeta gráfica, {unread} sin leer, {waiting} en espera"
 
-msgid "Lights of {maps} maps: {placed} placed, {lod} level-of-detail, {distant} distant, {probes} reflection probes; {drawn} drawn"
-msgstr "Luces de {maps} mapas: {placed} colocadas, {lod} de nivel de detalle, {distant} lejanas, {probes} sondas de reflexión; {drawn} dibujadas"
-
 msgid "Capture"
 msgstr "Captura"
 
@@ -17022,9 +17013,6 @@ msgstr "Esa no es una línea de cámara: copiar una con «Copiar la cámara»"
 
 msgid "Hour"
 msgstr "Hora"
-
-msgid "The hour of the day: what is placed for some hours draws inside them, and the world is lit by its day at that hour"
-msgstr "La hora del día: lo que se coloca para ciertas horas se dibuja dentro de ellas, y el mundo se ilumina con su día a esa hora"
 
 msgid "Story pack"
 msgstr "Pack de la historia"
@@ -17061,9 +17049,6 @@ msgstr "Asociados mediante las tablas de los archivos comprimidos; {ciphered} de
 
 msgid "In the interior {interior}, room {room}"
 msgstr "En el interior {interior}, sala {room}"
-
-msgid "Time and weather"
-msgstr "Hora y clima"
 
 msgid "What streams"
 msgstr "Qué se carga en streaming"
@@ -17121,9 +17106,6 @@ msgstr "no se encontraron archivos de GTA VI en {folder}. Configuración ▸ Jue
 msgid "Still loading: {what}"
 msgstr "Aún cargando: {what}"
 
-msgid "the ground and fog under the water"
-msgstr "el suelo y la niebla bajo el agua"
-
 msgid "The level from above: the water, the land by its height, and the brighter, the more maps; click to look over a place"
 msgstr "El nivel visto desde arriba: el agua, la tierra según su altura y, cuanto más claro, más mapas; haz clic para mirar un lugar"
 
@@ -17163,11 +17145,6 @@ msgid "{count} model"
 msgid_plural "{count} models"
 msgstr[0] "{count} modelo"
 msgstr[1] "{count} modelos"
-
-msgid "the lights of {count} map"
-msgid_plural "the lights of {count} maps"
-msgstr[0] "las luces de {count} mapa"
-msgstr[1] "las luces de {count} mapas"
 
 msgid "The names of this document's strings need the GTA VI key snapshot"
 msgstr "Los nombres de las cadenas de este documento necesitan la instantánea de claves de GTA VI"
@@ -17512,9 +17489,6 @@ msgid "{preset} changes the keys of {count} command."
 msgid_plural "{preset} changes the keys of {count} commands."
 msgstr[0] "{preset} cambia las teclas de {count} comando."
 msgstr[1] "{preset} cambia las teclas de {count} comandos."
-
-msgid "The world goes over to the weather chosen in a minute of the game's time, as the game's own weather changes"
-msgstr "El mundo pasa al clima elegido en un minuto del tiempo del juego, como cambia el clima del propio juego"
 
 msgid "Not saved into its row: {reason}"
 msgstr "No se guardó en su fila: {reason}"

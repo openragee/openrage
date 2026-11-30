@@ -78,6 +78,14 @@ const ALLOWED: &[(&str, &str)] = &[
         "the scratch of one scan a person runs, which the command removes when it ends and no test makes",
     ),
     (
+        "crates/tools/or-cli/src/rpf9_import.rs",
+        "the scratch of one import a person runs, which its drop removes however the command ends and no test makes",
+    ),
+    (
+        "crates/domain/or-world-gta5/tests/the_models_of_a_real_install.rs",
+        "the index of a real install, kept between the tests of an install suite by design; a build of the suite removes what an earlier one kept",
+    ),
+    (
         "crates/tools/or-shader-tool/src/rdna_devices.rs",
         "the scratch of one device check a person runs, which the command removes when it ends and no test makes",
     ),

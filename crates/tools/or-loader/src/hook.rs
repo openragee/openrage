@@ -954,7 +954,8 @@ mod tests {
             0x1234_5000
         }
         ORIGINAL_OPEN.store(original as *const () as usize, Ordering::Release);
-        let dir = std::env::temp_dir().join(format!("oml-serve-{}", std::process::id()));
+        let scratch = tempfile::tempdir().expect("a scratch folder");
+        let dir = scratch.path().to_path_buf();
         let file = dir
             .join("mods")
             .join("a")
@@ -980,7 +981,6 @@ mod tests {
         );
         std::env::remove_var("VICTORY_GAME_DIR");
         forget(0x1234_5000);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -1057,7 +1057,8 @@ mod tests {
 
     #[test]
     fn the_last_mod_to_hold_a_path_wins_it_and_parked_mods_do_not_count() {
-        let dir = std::env::temp_dir().join(format!("oml-order-{}", std::process::id()));
+        let scratch = tempfile::tempdir().expect("a scratch folder");
+        let dir = scratch.path().to_path_buf();
         let make = |name: &str, file: &str, text: &[u8]| {
             let path = dir.join("mods").join(name).join("data").join(file);
             std::fs::create_dir_all(path.parent().expect("a parent")).expect("the mod folder");
@@ -1087,6 +1088,5 @@ mod tests {
             resolve(&mods, "data/common/data/none.meta").is_none(),
             "a path no mod holds is not answered"
         );
-        std::fs::remove_dir_all(&dir).ok();
     }
 }

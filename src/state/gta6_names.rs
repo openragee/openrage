@@ -404,8 +404,12 @@ mod tests {
         assert_eq!(said32_in(&held, 0xDEAD_BEEF), "hash_DEADBEEF");
     }
 
+    /// A harvest forgets the names every archive of the process holds, so a test that reads back what it added waits for one.
+    static NAMES_HELD: Mutex<()> = Mutex::new(());
+
     #[test]
     fn the_names_a_session_added_outlive_the_first_serving_of_a_vocabulary() {
+        let _held = NAMES_HELD.lock().unwrap_or_else(|p| p.into_inner());
         let folder = tempfile::tempdir().expect("a scratch folder");
         let archive = folder.path().join("zq_session.rpf");
         add_labels(
@@ -570,6 +574,7 @@ mod tests {
 
     #[test]
     fn a_harvest_from_the_app_serves_its_names_without_a_restart() {
+        let _held = NAMES_HELD.lock().unwrap_or_else(|p| p.into_inner());
         let config = tempfile::tempdir().expect("a configuration folder");
         let folder = tempfile::tempdir().expect("a scratch folder");
         crate::state::prefs::keep_prefs_in(config.path());

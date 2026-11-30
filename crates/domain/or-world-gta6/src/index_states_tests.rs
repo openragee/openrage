@@ -198,9 +198,8 @@ fn the_index_says_which_groups_are_on_at_an_hour_and_keeps_their_words() {
 
 #[test]
 fn a_request_taken_of_a_fresh_game_is_kept_apart_from_what_the_data_proves() {
-    let dir = std::env::temp_dir().join(format!("or-fresh-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("a scratch folder");
-    let file = dir.join("fresh_game.json");
+    let dir = tempfile::tempdir().expect("a scratch folder");
+    let file = dir.path().join("fresh_game.json");
     // The script asks for the night configuration from 12 to 19, above the rule set.
     let text = r#"{"flags_clear": true, "requests": [{"selector": "1", "config": "0x14", "priority": 1000, "hours": [12, 19], "evidence": "made up"}]}"#;
     std::fs::write(&file, text).expect("written");
@@ -232,7 +231,7 @@ fn a_request_taken_of_a_fresh_game_is_kept_apart_from_what_the_data_proves() {
     assert_eq!(index.default_on_in(13.0, 1, false), [200]);
     assert!(index.groups()[0].by_inference(13.0, 1));
     assert!(!index.groups()[0].by_inference(9.0, 1));
-    let _ = std::fs::remove_dir_all(&dir);
+    dir.close().expect("the scratch folder goes");
     assert_eq!(
         super::assumed(&file),
         (Assumed::default(), 0),

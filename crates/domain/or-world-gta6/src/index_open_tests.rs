@@ -29,7 +29,7 @@ const OPEN: u64 = 0xA1;
 /// A disk made up: what a scan gives is read from the archive's own text, a line a row.
 #[derive(Default)]
 struct Made {
-    /// The file name of each archive scanned, in order.
+    /// The file name of each archive scanned.
     scans: Mutex<Vec<String>>,
     mounts: AtomicUsize,
     selectors: AtomicUsize,
@@ -42,9 +42,11 @@ struct Made {
 }
 
 impl Made {
-    /// The archives scanned since the last call.
+    /// The archives scanned since the last call, by name: the scans run side by side, in no order.
     fn scanned(&self) -> Vec<String> {
-        std::mem::take(&mut *self.scans.lock().expect("the scans"))
+        let mut scanned = std::mem::take(&mut *self.scans.lock().expect("the scans"));
+        scanned.sort();
+        scanned
     }
 
     /// How many times the mount and the selectors were read.

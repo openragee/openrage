@@ -145,15 +145,16 @@ impl ParserNames {
         }
     }
 
-    /// Files each bundled name under its literal and its folded hash, where no earlier source named that hash.
+    /// Files each bundled name under its literal hash, and its folded spelling under its folded hash, where no earlier source named that hash.
+    ///
+    /// ⚠ Under the folded hash goes the folded spelling, never the name as listed: a GTA V member is read by its name and
+    /// written by the literal hash of it, so `anchor` named `Anchor` is a member no declaration holds and no save writes back.
     fn load_bundled(&mut self) {
         let list = include_str!("../../../data/gta6_parser_names.txt");
         for name in list.lines().map(str::trim).filter(|n| !n.is_empty()) {
-            for hash in [
-                crate::hash::literal_string_hash(name.as_bytes()),
-                crate::hash::string_hash(name.as_bytes()),
-            ] {
-                self.names.entry(hash).or_insert_with(|| name.to_string());
+            for spelled in [name.to_string(), name.to_ascii_lowercase()] {
+                let hash = crate::hash::literal_string_hash(spelled.as_bytes());
+                self.names.entry(hash).or_insert(spelled);
             }
         }
     }

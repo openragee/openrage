@@ -280,7 +280,7 @@ fn every_root_archive_is_stamped_by_the_file_that_holds_it_as_the_mount_found_it
         None
     );
     assert_eq!(
-        FileStamp::of(&std::env::temp_dir()),
+        FileStamp::of(tempfile::tempdir().expect("a folder").path()),
         None,
         "a folder is no archive"
     );

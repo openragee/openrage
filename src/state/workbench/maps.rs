@@ -288,6 +288,12 @@ impl AppState {
         (self.project_carried.container.modules.iter()).any(|m| m.kind == ModuleKind::Maps)
     }
 
+    /// Whether the project holds maps content in a folder of its own, which an edit can write.
+    pub(super) fn has_own_maps(&self) -> bool {
+        (self.project_carried.container.modules.iter())
+            .any(|m| m.kind == ModuleKind::Maps && !m.is_link())
+    }
+
     /// The maps content the workspace shows: the one chosen, else the first.
     pub fn maps_pack(&self) -> Option<&MapsRead> {
         let packs = self.workbench.maps_read();

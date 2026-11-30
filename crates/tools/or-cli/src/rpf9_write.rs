@@ -431,15 +431,14 @@ mod tests {
 
     #[test]
     fn the_source_archive_is_never_the_output() {
-        let name = format!("openrage-rpf9-write-{}.rpf", std::process::id());
-        let path = std::env::temp_dir().join(name);
+        let scratch = tempfile::tempdir().unwrap();
+        let path = scratch.path().join("source.rpf");
         std::fs::write(&path, b"9FPR").unwrap();
         let options = Options {
             out: Some(path.clone()),
             ..Options::default()
         };
         let refused = write("copy", &path, &[], &options);
-        std::fs::remove_file(&path).unwrap();
         assert!(refused.unwrap_err().contains("never written"));
     }
 
@@ -462,7 +461,7 @@ mod tests {
     #[test]
     fn dependencies_are_refused_on_a_verb_that_writes_no_list() {
         let options = Options {
-            out: Some(std::env::temp_dir().join("openrage-rpf9-no-list.rpf")),
+            out: Some(PathBuf::from("no-list.rpf")),
             entry: Some("0".into()),
             dependencies: Some("0x1".into()),
             ..Options::default()
@@ -473,14 +472,14 @@ mod tests {
 
     #[test]
     fn a_build_names_each_file_by_its_path_below_the_folder() {
-        let root = std::env::temp_dir().join(format!("openrage-rpf9-build-{}", std::process::id()));
+        let scratch = tempfile::tempdir().unwrap();
+        let root = scratch.path().to_path_buf();
         let nested = root.join("maps").join("deep");
         std::fs::create_dir_all(&nested).unwrap();
         std::fs::write(root.join("top.txt"), b"a").unwrap();
         std::fs::write(nested.join("leaf.bin"), b"b").unwrap();
         let mut files = Vec::new();
         let listed = collect_files(&root, &root, &mut files);
-        std::fs::remove_dir_all(&root).unwrap();
         listed.unwrap();
         files.sort();
         let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
@@ -489,8 +488,8 @@ mod tests {
 
     #[test]
     fn a_build_without_a_key_source_is_refused_before_anything_is_written() {
-        let out =
-            std::env::temp_dir().join(format!("openrage-rpf9-built-{}.rpf", std::process::id()));
+        let scratch = tempfile::tempdir().unwrap();
+        let out = scratch.path().join("built.rpf");
         let options = Options {
             out: Some(out.clone()),
             ..Options::default()

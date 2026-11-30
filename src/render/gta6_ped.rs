@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use or_cli::gta6_ped_layers::{component_map, ComponentBuffer, Map, ObjectData};
+use or_cli::gta6_ped_layers::{component_map, ComponentBuffer, Map, ObjectData, PALETTE};
 use or_cli::gta6_ped_skin::{Loaded, SkinPreset, SkinTone, SkinToneEntry, FALLBACK_PRESET};
 use or_cli::{Gta6Feed as Filled, Gta6ShadingPass};
 use or_io::gta6::ped_assets::PedTextures;
@@ -42,7 +42,8 @@ pub(crate) fn joined_for<'h>(
 }
 
 /// Fill `feeds`, the bindings of a surface `pass` draws, with what its stages are fed of the
-/// component `joined` gives, or of one no state wears; `map` finds a texture by its key.
+/// component `joined` gives, or of one no state wears; `map` finds a texture by its key and
+/// `palette` a palette by its name.
 // A picked texture the join gives no key of, or no pack holds, is left unfed: it reads as
 // noughts, as the game's own default for it does, an array of layers of nought. A material
 // texture the component writes takes the join's map, else the drawable's own, else the texel
@@ -55,14 +56,33 @@ pub(crate) fn fill(
     pass: &Gta6ShadingPass,
     joined: Option<&PedTextures>,
     map: &mut dyn FnMut(u64) -> Option<Arc<Image>>,
+    palette: &mut dyn FnMut(u32) -> Option<Arc<Image>>,
     feeds: &mut BTreeMap<(u32, u32), Feed>,
 ) {
     let ped = reads_a_component(pass);
+    // A tinted albedo's texels are places in its kit's palette: where to look across a row,
+    // and how much of each of the three rows the kit's tints pick.
+    let tinted = (joined.and_then(|joined| joined.palette))
+        .and_then(|(name, tints)| Some((palette(name)?, tints)));
     for stage in [&pass.mesh, &pass.pixel] {
         for fed in &stage.feeds {
             let at = (fed.group, fed.binding);
             let feed = match &fed.feed {
-                Filled::PedComponent => Feed::Bytes(ComponentBuffer::AT_REST.bytes()),
+                Filled::PedComponent => {
+                    let component = match &tinted {
+                        Some((palette, [first, second, third])) => ComponentBuffer {
+                            palette_step: 1.0 / palette.height as f32,
+                            tints: u32::from_le_bytes([*first, *second, *third, 0]),
+                            ..ComponentBuffer::AT_REST
+                        },
+                        None => ComponentBuffer::AT_REST,
+                    };
+                    Feed::Bytes(component.bytes())
+                }
+                Filled::Zero(Some(PALETTE)) => match &tinted {
+                    Some((palette, _)) => Feed::Textures(vec![Some(Arc::clone(palette))]),
+                    None => continue,
+                },
                 Filled::PedTexture(name) => {
                     let image = joined
                         .and_then(|joined| joined.key(*name))
@@ -213,6 +233,7 @@ mod tests {
             wrinkled,
             named: vec![(WRINKLE_MASK, 0xF3)],
             slod_colour: None,
+            palette: None,
         }
     }
 
@@ -237,7 +258,13 @@ mod tests {
             Some(Arc::clone(&image))
         };
         let mut feeds = BTreeMap::new();
-        fill(&pass, Some(&joined(false)), &mut map, &mut feeds);
+        fill(
+            &pass,
+            Some(&joined(false)),
+            &mut map,
+            &mut |_| None,
+            &mut feeds,
+        );
         assert_eq!(asked, [0xF3], "the one texture the join keys");
         let Some(Feed::Bytes(component)) = feeds.get(&(1, 0)) else {
             panic!("the component's buffer is not fed");
@@ -251,7 +278,13 @@ mod tests {
         // wrinkle map no pack holds.
         for joined in [None, Some(joined(true))] {
             let mut reset = BTreeMap::new();
-            fill(&pass, joined.as_ref(), &mut |_| None, &mut reset);
+            fill(
+                &pass,
+                joined.as_ref(),
+                &mut |_| None,
+                &mut |_| None,
+                &mut reset,
+            );
             assert_eq!(reset.len(), 1);
             assert!(reset.contains_key(&(1, 0)));
         }

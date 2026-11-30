@@ -909,7 +909,22 @@ pub(crate) fn meshlets_of(
             }
             let joined = super::gta6_ped::joined_for(pass, &mut ped, from.ped, &decoding);
             let mut ped_map = map;
-            super::gta6_ped::fill(pass, joined, &mut ped_map, &mut surface.feeds);
+            // A palette is one of the game's own textures, of one slice, whose rows are colours.
+            // ponytail: copied at each prepare; keep the image once peds are shown every frame.
+            let mut palette = |name: u32| match (from.game_texture)(name) {
+                Ok(Some(volume)) if !volume.half && volume.depth == 1 => Some(Arc::new(Image {
+                    width: volume.width,
+                    height: volume.height,
+                    rgba: volume.texels.clone(),
+                    srgb: true,
+                })),
+                Ok(_) => None,
+                Err(()) => {
+                    decoding.set(true);
+                    None
+                }
+            };
+            super::gta6_ped::fill(pass, joined, &mut ped_map, &mut palette, &mut surface.feeds);
             if super::gta6_terrain::reads_a_tile(pass) {
                 let tile = terrain_tile.get_or_insert_with(|| (from.tile)()).clone();
                 let mut tile_map = map;

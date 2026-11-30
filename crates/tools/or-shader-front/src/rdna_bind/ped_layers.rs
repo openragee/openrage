@@ -333,6 +333,9 @@ pub enum Map {
     Named(u32),
 }
 
+/// The texture of a ped component's palette: each row the shades of one tint.
+pub const PALETTE: u32 = 0x822F_6C34;
+
 /// One white texel: the default a component's record is reset with in most of its slots.
 pub const WHITE: [u8; 4] = [0xFF; 4];
 /// The texel the material map `mb` takes where the component has none.

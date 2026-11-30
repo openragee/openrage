@@ -142,7 +142,7 @@ fn read_archive(path: &Path) -> Option<Index> {
 }
 
 /// The version of what is kept of a ped index: a change to it takes another.
-const KEPT_VERSION: u32 = 2;
+const KEPT_VERSION: u32 = 3;
 /// The most a kept ped index inflates to.
 const KEPT_BYTES: usize = 1 << 30;
 
@@ -341,6 +341,8 @@ mod tests {
                 id: 7,
                 template_name: 0,
                 category: 2,
+                palette: 0,
+                tints: [255; 3],
                 states: vec![AssetState {
                     name: BASE,
                     drawable: 0xD1,
@@ -357,6 +359,7 @@ mod tests {
             word: 0xF2,
             names: vec![(WRINKLE_MASK, 0xF3)],
             slod_colour: [0; 4],
+            tinted: false,
         };
         list.wrinkles.insert(0xF2, entry);
         let part = KeptArchive {

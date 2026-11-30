@@ -313,7 +313,7 @@ pub(super) fn photograph(
     Ok(())
 }
 
-//// The ped kits `--kits` named, for the run.
+/// The ped kits `--kits` named, for the run.
 static KITS: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
 
 /// Read and keep the names `file` holds, a ped kit a line, for the run.
@@ -373,7 +373,8 @@ fn kit_parts<'m>(
             }
             continue;
         };
-        let textures = ped_assets::worn_textures(worn.id, &state, lists);
+        let palette = body.worn_palette(worn);
+        let textures = ped_assets::worn_textures(worn.id, &state, palette, lists);
         tracing::info!(
             kit = %kit.name,
             model = %model.name,
@@ -382,6 +383,7 @@ fn kit_parts<'m>(
             listed = textures.listed,
             named = textures.named.len(),
             wrinkled = textures.wrinkled,
+            palette = ?textures.palette,
             "a kit's part and the textures of its state"
         );
         parts.push((*model, textures));

@@ -63,6 +63,10 @@ pub struct AssetKit {
     pub template_name: u32,
     pub category: u32,
     pub states: Vec<AssetState>,
+    /// The name hash of the palette its maps are tinted by, 0 for none, and the row of it each
+    /// of its three tints picks; a tint of 255 picks none.
+    pub palette: u32,
+    pub tints: [u8; 3],
 }
 
 /// One state of an asset kit: the 64-bit name words of its drawable and its three maps.
@@ -209,6 +213,19 @@ impl PedCatalogue {
         worn
     }
 
+    /// The palette and tints `kit` is worn in: its own where it names a palette, else those of
+    /// the nearest kit it takes its template from that names one.
+    pub fn worn_palette(&self, kit: &AssetKit) -> Option<(u32, [u8; 3])> {
+        let mut at = kit;
+        for _ in 0..=self.asset_kits().count() {
+            if at.palette != 0 {
+                return Some((at.palette, at.tints));
+            }
+            at = (self.asset_kits()).find(|k| k.id == at.template_name && k.id != 0)?;
+        }
+        None
+    }
+
     /// The drawable word of state `state` of `kit`, its own or a template's; 0 where none
     /// states one.
     pub fn drawable(&self, kit: &AssetKit, state: u32) -> u64 {
@@ -251,6 +268,7 @@ impl<'a> Members<'a> {
     fn word(&self, hash: u32) -> u64 {
         match self.get(hash) {
             Some(Value::UInt(word)) => *word,
+            Some(Value::Int(word)) => *word as u64,
             _ => 0,
         }
     }
@@ -320,6 +338,8 @@ fn asset_kit(kit: &Members) -> Result<AssetKit> {
         template_name: kit.hash(lit(b"TemplateName")),
         category: kit.hash(lit(b"Category")),
         states,
+        palette: kit.hash(lit(b"Palette")),
+        tints: [b"Tint0", b"Tint1", b"Tint2"].map(|tint| kit.word(lit(tint)) as u8),
     })
 }
 

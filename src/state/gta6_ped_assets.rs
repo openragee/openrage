@@ -357,6 +357,8 @@ mod tests {
                     normal: 0xB1,
                     material: 0xC1,
                     more: vec![(3, 0xF3)],
+                    cull_group: 0,
+                    cull_masks: Vec::new(),
                 }],
             }]],
             set_lists: Vec::new(),

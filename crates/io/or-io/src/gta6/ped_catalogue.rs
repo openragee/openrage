@@ -25,6 +25,10 @@ const STATE_NAME: u32 = 0x3EAD_DCD7;
 const STATE_ASSETS: u32 = 0xE7CB_9E1B;
 /// The map of a state's assets beyond the four.
 const MORE_ASSETS: u32 = 0xB70A_22C1;
+/// The cull group hash a state belongs to.
+const CULL_GROUP: u32 = 0x1D52_BC91;
+/// The map of 256-bit cull masks a state applies to other cull groups.
+const CULL_MASKS: u32 = 0x35FF_19D7;
 /// The name hash of the layered material an asset kit's part is drawn in.
 const LAYERED: u32 = 0xE13E_BAF8;
 /// A set kit's members.
@@ -98,6 +102,12 @@ pub struct AssetState {
     /// The map of further assets (`hash_B70A22C1`), in the body's order: each key with its
     /// `AssetName` word, 0 for an asset that states none (one of four words).
     pub more: Vec<(u32, u64)>,
+    /// The cull group hash this state belongs to (`hash_1D52BC91`), 0 for none.
+    #[serde(default)]
+    pub cull_group: u32,
+    /// The 256-bit cull masks this state applies to other parts' cull groups (`hash_35FF19D7`).
+    #[serde(default)]
+    pub cull_masks: Vec<(u32, [u8; 32])>,
 }
 
 impl AssetState {
@@ -197,6 +207,8 @@ impl PedCatalogue {
             normal: 0,
             material: 0,
             more: Vec::new(),
+            cull_group: 0,
+            cull_masks: Vec::new(),
         };
         let mut at = kit;
         // A chain of templates no longer than the kits there are: one that loops ends.
@@ -218,6 +230,14 @@ impl PedCatalogue {
                         worn.more.push((*key, *word));
                     }
                 }
+                if worn.cull_group == 0 {
+                    worn.cull_group = own.cull_group;
+                }
+                for (target, mask) in &own.cull_masks {
+                    if *target != 0 && worn.cull_masks.iter().all(|(t, _)| t != target) {
+                        worn.cull_masks.push((*target, *mask));
+                    }
+                }
             }
             match self
                 .asset_kits()
@@ -228,6 +248,32 @@ impl PedCatalogue {
             }
         }
         worn
+    }
+
+    /// The combined 256-bit cull mask applied to `target_group` by every worn state in `states`
+    /// other than kit `skip_kit`.
+    pub fn cull_mask_for(
+        states: &[(u32, &AssetState)],
+        target_group: u32,
+        skip_kit: u32,
+    ) -> [u8; 32] {
+        let mut out = [0u8; 32];
+        if target_group == 0 {
+            return out;
+        }
+        for &(kit_id, state) in states {
+            if kit_id == skip_kit {
+                continue;
+            }
+            for &(target, mask) in &state.cull_masks {
+                if target == target_group {
+                    for (dst, src) in out.iter_mut().zip(mask) {
+                        *dst |= src;
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// The palette and tints `kit` is worn in: its own where it names a palette, else those of
@@ -380,6 +426,8 @@ fn asset_kit(kit: &Members) -> Result<AssetKit> {
                 Some(Value::Map(pairs)) => pairs.iter().map(further_asset).collect(),
                 _ => Vec::new(),
             },
+            cull_group: state.hash(CULL_GROUP),
+            cull_masks: cull_masks_of(state),
         })
     })
     .collect::<Result<_>>()?;
@@ -418,6 +466,38 @@ fn further_asset((key, value): &(Value, Value)) -> (u32, u64) {
         _ => 0,
     };
     (key, word)
+}
+
+/// A state's map of 256-bit cull masks (`hash_35FF19D7`): each target cull group hash with its
+/// 32-byte bitmask.
+fn cull_masks_of(state: &Members) -> Vec<(u32, [u8; 32])> {
+    let Some(Value::Map(pairs)) = state.get(CULL_MASKS) else {
+        return Vec::new();
+    };
+    (pairs.iter())
+        .filter_map(|(key, value)| {
+            let target = hash_of(key);
+            if target == 0 {
+                return None;
+            }
+            let mask: [u8; 32] = match value {
+                Value::ByteArray(bytes) => bytes.as_slice().try_into().ok()?,
+                Value::Array(items) if items.len() == 32 => {
+                    let mut out = [0u8; 32];
+                    for (dst, item) in out.iter_mut().zip(items) {
+                        *dst = match item {
+                            Value::UInt(v) => *v as u8,
+                            Value::Int(v) => *v as u8,
+                            _ => return None,
+                        };
+                    }
+                    out
+                }
+                _ => return None,
+            };
+            Some((target, mask))
+        })
+        .collect()
 }
 
 /// A map key's or a tag value's hash; 0 for a value that is no hash.

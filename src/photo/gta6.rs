@@ -79,13 +79,14 @@ fn settle_shaded(
     bridge: &mut RenderBridge,
     px: u32,
     limit: Duration,
+    look: Option<[i32; 3]>,
     aimed: &mut bool,
 ) {
     let until = Instant::now() + limit;
     let mut quiet = 0u32;
-    while (quiet < QUIET_FRAMES || (LOOK.get().is_some() && !*aimed)) && Instant::now() < until {
+    while (quiet < QUIET_FRAMES || (look.is_some() && !*aimed)) && Instant::now() < until {
         // The camera is the view's own, framed on the model by the first settled frame.
-        if let (Some(look), false, true) = (LOOK.get(), *aimed, quiet > 0) {
+        if let (Some(look), false, true) = (look, *aimed, quiet > 0) {
             let [yaw, pitch, lens] = look.map(|degrees| (degrees as f32).to_radians());
             state.look_active_camera(yaw, pitch, lens);
             bridge.recheck_gta6_lighting();
@@ -127,6 +128,7 @@ fn draw_shaded(
     bridge: &mut RenderBridge,
     size: u32,
     limit: Duration,
+    look: Option<[i32; 3]>,
 ) -> Result<image::RgbaImage, String> {
     let px = size * SUPERSAMPLE;
     // The model alone on a clear frame: no sky is drawn behind it.
@@ -137,7 +139,7 @@ fn draw_shaded(
     state.drivers.world_background.ground = shadow;
     crate::render::viewport::light_as_a_studio();
     let mut aimed = false;
-    settle_shaded(state, bridge, px, limit, &mut aimed);
+    settle_shaded(state, bridge, px, limit, look, &mut aimed);
     let (mut large, mut whole) = bridge.read_gta6_frame(px, shadow)?;
     if large.pixels().all(|pixel| pixel.0[3] == 0) {
         return Err("has no geometry to draw".into());
@@ -149,7 +151,7 @@ fn draw_shaded(
             "Shaded picture mean brightness is near zero; retrying once"
         );
         bridge.recheck_gta6_lighting();
-        settle_shaded(state, bridge, px, LATER_SETTLE, &mut aimed);
+        settle_shaded(state, bridge, px, LATER_SETTLE, look, &mut aimed);
         (large, whole) = bridge.read_gta6_frame(px, shadow)?;
         let retry = mean_brightness(&large);
         if retry < NEAR_BLACK {
@@ -370,7 +372,7 @@ pub(super) fn photograph(
                 crate::render::gta6_drawable::wheel_parts(doc, wheels, &read)
             });
             crate::render::gta6_meshlets::show_beside(beside);
-            let drawn = draw_gta6(state, bridge, id, options.size, settle);
+            let drawn = draw_gta6(state, bridge, id, options.size, settle, LOOK.get().copied());
             settle = LATER_SETTLE;
             state.let_go(&[id]);
             drawn.and_then(|image| save(&image, &target))
@@ -443,6 +445,20 @@ fn pick_character<'a>(
     best.map(|(_, character)| character)
 }
 
+/// Front-facing camera for posed human peds: straight on, mild pitch, 28° lens.
+const HUMAN_PED_LOOK: [i32; 3] = [270, 6, 28];
+/// Three-quarter camera for animals and other non-human peds, matching the original catalogue view.
+const ANIMAL_PED_LOOK: [i32; 3] = [215, 12, 30];
+
+/// Camera `[yaw, pitch, lens]` for a ped kit of `kind`: humans face the camera straight on, while
+/// animals and other non-human peds keep the three-quarter catalogue camera.
+fn kit_look(kind: PedKind) -> [i32; 3] {
+    match kind {
+        PedKind::Male | PedKind::Female => HUMAN_PED_LOOK,
+        PedKind::Other => ANIMAL_PED_LOOK,
+    }
+}
+
 /// Whether a chosen ped character is a male human, a female human, or another kind (e.g. creature).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PedKind {
@@ -496,9 +512,17 @@ fn kit_parts<'m>(
     let character =
         pick_character(&body, models).ok_or("no character of its catalogue wears a model found")?;
     let kind = ped_kind_of(character);
+    let worn_states: Vec<(&ped_catalogue::AssetKit, ped_catalogue::AssetState)> = body
+        .worn(character)
+        .into_iter()
+        .map(|(worn, state)| (worn, body.worn_state(worn, state)))
+        .collect();
+    let state_refs: Vec<(u32, &ped_catalogue::AssetState)> = worn_states
+        .iter()
+        .map(|(worn, state)| (worn.id, state))
+        .collect();
     let mut parts = Vec::new();
-    for (worn, state) in body.worn(character) {
-        let state = body.worn_state(worn, state);
+    for (worn, state) in &worn_states {
         let Some(model) = (models.get(&state.drawable)).filter(|m| !m.name.starts_with(HIDDEN))
         else {
             if state.drawable != 0 {
@@ -512,8 +536,11 @@ fn kit_parts<'m>(
             continue;
         };
         let palette = body.worn_palette(worn);
-        let mut textures = ped_assets::worn_textures(worn.id, &state, palette, lists);
+        let mut textures = ped_assets::worn_textures(worn.id, state, palette, lists);
         textures.layered = body.worn_layered(worn);
+        textures.cull_mask =
+            ped_catalogue::PedCatalogue::cull_mask_for(&state_refs, state.cull_group, worn.id);
+        let cull_bits: u32 = textures.cull_mask.iter().map(|b| b.count_ones()).sum();
         tracing::info!(
             kit = %kit.name,
             model = %model.name,
@@ -524,6 +551,8 @@ fn kit_parts<'m>(
             wrinkled = textures.wrinkled,
             palette = ?textures.palette,
             layered = format!("0x{:08X}", textures.layered),
+            cull_group = format!("0x{:08X}", state.cull_group),
+            cull_bits,
             "a kit's part and the textures of its state"
         );
         parts.push((*model, textures));
@@ -640,9 +669,10 @@ fn photograph_kits(
             })
             .collect();
         crate::render::gta6_meshlets::show_beside(Some(beside));
+        let look = Some(kit_look(dressing.kind));
         let made = state.hold_gta6_model(parts[0].0, root).and_then(|id| {
             state.active_document = Some(id);
-            let drawn = draw_gta6(state, bridge, id, options.size, settle);
+            let drawn = draw_gta6(state, bridge, id, options.size, settle, look);
             settle = LATER_SETTLE;
             state.let_go(&[id]);
             drawn.and_then(|image| save(&image, &target))
@@ -723,9 +753,10 @@ fn draw_gta6(
     model: crate::state::DocumentId,
     size: u32,
     limit: Duration,
+    look: Option<[i32; 3]>,
 ) -> Result<image::RgbaImage, String> {
     if SHADED.load(std::sync::atomic::Ordering::Relaxed) {
-        return draw_shaded(state, bridge, size, limit);
+        return draw_shaded(state, bridge, size, limit, look);
     }
     let until = Instant::now() + limit;
     let mut quiet = 0;
@@ -820,6 +851,8 @@ mod tests {
                 normal: 0,
                 material: 0,
                 more: Vec::new(),
+                cull_group: 0,
+                cull_masks: Vec::new(),
             }],
             palette: 0,
             tints: [255; 3],
@@ -864,5 +897,13 @@ mod tests {
         let models = std::collections::HashMap::from([(shirt, &m_shirt), (head, &m_head)]);
         let picked = pick_character(&catalogue, &models).expect("a character is picked");
         assert_eq!(picked.id, 200);
+    }
+
+    #[test]
+    fn kit_look_faces_humans_and_uses_three_quarter_camera_for_animals() {
+        assert_eq!(kit_look(PedKind::Male), HUMAN_PED_LOOK);
+        assert_eq!(kit_look(PedKind::Female), HUMAN_PED_LOOK);
+        assert_eq!(kit_look(PedKind::Other), ANIMAL_PED_LOOK);
+        assert_ne!(HUMAN_PED_LOOK[0], ANIMAL_PED_LOOK[0]);
     }
 }

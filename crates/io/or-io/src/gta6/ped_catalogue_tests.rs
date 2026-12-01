@@ -121,6 +121,8 @@ fn asset_kit(id: u32, template_name: u32, states: &[(u32, u64)]) -> AssetKit {
                 normal: 0,
                 material: 0,
                 more: Vec::new(),
+                cull_group: 0,
+                cull_masks: Vec::new(),
             })
             .collect(),
     }
@@ -245,4 +247,41 @@ fn a_worn_state_takes_each_word_and_its_palette_from_the_nearest_kit_that_states
     assert_eq!(catalogue.worn_layered(tone), 0x60);
     // A state no kit of the chain states is worn as nothing.
     assert_eq!(catalogue.worn_state(tone, 8).drawable, 0);
+}
+
+#[test]
+fn cull_group_and_masks_inherit_up_templates_and_combine_across_other_worn_kits() {
+    let feet_group = 0xE062_2B84;
+    let mut shoes_mask = [0u8; 32];
+    shoes_mask[27] = 0x80;
+    let mut dress_mask = [0u8; 32];
+    dress_mask[27] = 0x01;
+    dress_mask[28] = 0x3F;
+
+    let mut feet_kit = asset_kit(1, 0, &[(7, 0xD1)]);
+    feet_kit.states[0].cull_group = feet_group;
+
+    let mut shoes_tpl = asset_kit(2, 0, &[(7, 0xD2)]);
+    shoes_tpl.states[0].cull_masks = vec![(feet_group, shoes_mask)];
+    let shoes_kit = asset_kit(3, 2, &[(7, 0xD3)]);
+
+    let mut dress_kit = asset_kit(4, 0, &[(7, 0xD4)]);
+    dress_kit.states[0].cull_masks = vec![(feet_group, dress_mask)];
+
+    let catalogue = PedCatalogue {
+        asset_lists: vec![vec![feet_kit, shoes_tpl, shoes_kit, dress_kit]],
+        set_lists: Vec::new(),
+    };
+    let s_feet = catalogue.worn_state(&catalogue.asset_lists[0][0], 7);
+    let s_shoes = catalogue.worn_state(&catalogue.asset_lists[0][2], 7);
+    let s_dress = catalogue.worn_state(&catalogue.asset_lists[0][3], 7);
+    assert_eq!(s_feet.cull_group, feet_group);
+    assert_eq!(s_shoes.cull_masks, vec![(feet_group, shoes_mask)]);
+
+    let worn = [(1, &s_feet), (3, &s_shoes), (4, &s_dress)];
+    let combined = PedCatalogue::cull_mask_for(&worn, feet_group, 1);
+    assert_eq!(combined[27], 0x81);
+    assert_eq!(combined[28], 0x3F);
+    // A kit with no cull group receives an all-zero mask.
+    assert_eq!(PedCatalogue::cull_mask_for(&worn, 0, 1), [0; 32]);
 }

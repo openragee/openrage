@@ -198,6 +198,8 @@ pub struct PedTextures {
     pub palette: Option<(u32, [u8; 3])>,
     /// The name hash of the layered material the kit is worn in, 0 where the join states none.
     pub layered: u32,
+    /// The combined 256-bit cull mask applied to this part by the other parts worn on the ped.
+    pub cull_mask: [u8; 32],
 }
 
 impl PedTextures {
@@ -311,6 +313,7 @@ fn textures(
         slod_colour: albedo.map(|entry| entry.slod_colour),
         palette: palette.filter(|_| albedo.is_some_and(|entry| entry.tinted)),
         layered: 0,
+        cull_mask: [0; 32],
     }
 }
 

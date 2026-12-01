@@ -63,6 +63,8 @@ fn state(name: u32, drawable: u64, albedo: u64, more: Vec<(u32, u64)>) -> AssetS
         normal: 0xB1,
         material: 0xD1,
         more,
+        cull_group: 0,
+        cull_masks: Vec::new(),
     }
 }
 

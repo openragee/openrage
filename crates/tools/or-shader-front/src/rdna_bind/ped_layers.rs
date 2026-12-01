@@ -73,6 +73,16 @@ impl LayersHeader {
 /// dword 7; a ped's pixel programs multiply the albedo by the float at byte 32 of it.
 pub const OBJECT_DATA: u32 = 0x3B31_6B01;
 
+/// The per-ped 1,280-byte extra data buffer holding twenty 256-bit cull masks per channel,
+/// indexed by [`ObjectData::extra`].
+pub const EXTRA_CULL: u32 = 0xC77B_9D70;
+
+/// The stride in bytes of one [`EXTRA_CULL`] record (two channels of 20 slots × 32 bytes).
+pub const EXTRA_CULL_STRIDE: usize = 1280;
+
+/// Byte offset of [`ObjectData::extra`] within an [`ObjectData`] record.
+pub const OBJECT_DATA_EXTRA_OFFSET: usize = std::mem::offset_of!(ObjectData, extra);
+
 /// One record of [`OBJECT_DATA`], a field per run of dwords the game writes alike.
 // The game gives every object whose drawable has a program reading the pool a holder of its own,
 // built with these values; the set-up's element nought, which differs (its albedo scale is

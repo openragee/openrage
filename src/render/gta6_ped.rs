@@ -5,7 +5,10 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
-use or_cli::gta6_ped_layers::{component_map, ComponentBuffer, Map, ObjectData, PALETTE};
+use or_cli::gta6_ped_layers::{
+    component_map, ComponentBuffer, Map, ObjectData, EXTRA_CULL, EXTRA_CULL_STRIDE,
+    OBJECT_DATA_EXTRA_OFFSET, PALETTE,
+};
 use or_cli::gta6_ped_skin::{Loaded, SkinPreset, SkinTone, SkinToneEntry, FALLBACK_PRESET};
 use or_cli::{Gta6Feed as Filled, Gta6ShadingPass};
 use or_io::gta6::ped_assets::PedTextures;
@@ -21,6 +24,15 @@ pub(crate) fn reads_a_component(pass: &Gta6ShadingPass) -> bool {
     feeds.any(|fed| matches!(fed.feed, Filled::PedComponent | Filled::PedTexture(_)))
 }
 
+/// Whether `pass` reads the per-ped 256-bit garment/body cull mask buffer.
+fn reads_extra_cull(pass: &Gta6ShadingPass) -> bool {
+    pass.mesh
+        .feeds
+        .iter()
+        .chain(&pass.pixel.feeds)
+        .any(|fed| fed.feed == Filled::Zero(Some(EXTRA_CULL)))
+}
+
 /// The join a surface `pass` draws is fed from: `asked`, kept in `held` from the first pass fed of
 /// a component on. While a worker reads the index `decoding` is set and no join is given.
 pub(crate) fn joined_for<'h>(
@@ -29,7 +41,7 @@ pub(crate) fn joined_for<'h>(
     asked: &dyn Fn() -> Option<Worn>,
     decoding: &std::cell::Cell<bool>,
 ) -> Option<&'h PedTextures> {
-    if !reads_a_component(pass) {
+    if !reads_a_component(pass) && !reads_extra_cull(pass) {
         return None;
     }
     match held.get_or_insert_with(asked) {
@@ -65,6 +77,7 @@ pub(crate) fn fill(
     // and how much of each of the three rows the kit's tints pick.
     let tinted = (joined.and_then(|joined| joined.palette))
         .and_then(|(name, tints)| Some((palette(name)?, tints)));
+    let cull_mask = joined.map(|j| j.cull_mask).filter(|m| *m != [0; 32]);
     for stage in [&pass.mesh, &pass.pixel] {
         for fed in &stage.feeds {
             let at = (fed.group, fed.binding);
@@ -84,6 +97,26 @@ pub(crate) fn fill(
                     Some((palette, _)) => Feed::Textures(vec![Some(Arc::clone(palette))]),
                     None => continue,
                 },
+                Filled::Zero(Some(EXTRA_CULL)) => {
+                    let Some(mask) = cull_mask else {
+                        continue;
+                    };
+                    let mut buf = vec![0u8; EXTRA_CULL_STRIDE];
+                    buf[..mask.len()].copy_from_slice(&mask);
+                    Feed::Bytes(super::gta6_meshlets::headed(fed.header, &buf))
+                }
+                Filled::ObjectData if cull_mask.is_some() => {
+                    let prefix = if fed.header.is_some() { 16 } else { 0 };
+                    let at_extra = prefix + OBJECT_DATA_EXTRA_OFFSET;
+                    let mut bytes = match feeds.get(&at) {
+                        Some(Feed::Bytes(existing)) if existing.len() >= at_extra + 4 => {
+                            existing.clone()
+                        }
+                        _ => super::gta6_meshlets::headed(fed.header, &ObjectData::AT_REST.bytes()),
+                    };
+                    bytes[at_extra..at_extra + 4].copy_from_slice(&0i32.to_le_bytes());
+                    Feed::Bytes(bytes)
+                }
                 Filled::PedTexture(name) => {
                     let image = joined
                         .and_then(|joined| joined.key(*name))
@@ -244,6 +277,7 @@ mod tests {
             slod_colour: None,
             palette: None,
             layered: 0,
+            cull_mask: [0; 32],
         }
     }
 
@@ -373,5 +407,77 @@ mod tests {
             slot, 2,
             "second preset sits at slot 2 after default 0 and first 1"
         );
+    }
+
+    #[test]
+    fn non_zero_cull_mask_fills_extra_cull_buffer_and_enables_object_data_extra_preserving_skin_tone(
+    ) {
+        let mut mask = [0u8; 32];
+        mask[27] = 0x80;
+        mask[28] = 0x3F;
+        let mut textures = joined(false);
+        textures.cull_mask = mask;
+
+        let mut pass = pass(vec![]);
+        pass.mesh.feeds = vec![
+            Fed {
+                group: 0,
+                binding: 12,
+                feed: Filled::ObjectData,
+                header: None,
+            },
+            Fed {
+                group: 0,
+                binding: 37,
+                feed: Filled::Zero(Some(EXTRA_CULL)),
+                header: Some(EXTRA_CULL_STRIDE as u32),
+            },
+        ];
+        // Pre-populate ObjectData with a non-zero skin tone slot as `fill_skin` does.
+        let mut feeds = BTreeMap::from([(
+            (0, 12),
+            Feed::Bytes(
+                ObjectData {
+                    skin_tone: 5,
+                    ..ObjectData::AT_REST
+                }
+                .bytes(),
+            ),
+        )]);
+        fill(
+            &pass,
+            Some(&textures),
+            &mut |_| None,
+            &mut |_| None,
+            &mut feeds,
+        );
+
+        let Some(Feed::Bytes(obj)) = feeds.get(&(0, 12)) else {
+            panic!("ObjectData was not preserved/updated");
+        };
+        assert_eq!(
+            i32::from_le_bytes(
+                obj[OBJECT_DATA_EXTRA_OFFSET..OBJECT_DATA_EXTRA_OFFSET + 4]
+                    .try_into()
+                    .unwrap()
+            ),
+            0,
+            "ObjectData.extra must be enabled (0) when cull mask is non-zero"
+        );
+        assert_eq!(
+            u32::from_le_bytes(obj[0x164..0x168].try_into().unwrap()),
+            5,
+            "skin_tone slot set by fill_skin must be preserved"
+        );
+
+        let Some(Feed::Bytes(extra)) = feeds.get(&(0, 37)) else {
+            panic!("EXTRA_CULL buffer was not filled");
+        };
+        assert_eq!(extra.len(), 16 + EXTRA_CULL_STRIDE);
+        assert_eq!(
+            u32::from_le_bytes(extra[0..4].try_into().unwrap()),
+            EXTRA_CULL_STRIDE as u32
+        );
+        assert_eq!(&extra[16..48], &mask);
     }
 }

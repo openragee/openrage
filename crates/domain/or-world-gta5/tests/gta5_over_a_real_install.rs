@@ -658,6 +658,9 @@ struct Read {
     unread_textures: BTreeMap<String, usize>,
     /// Meshes, those whose colour is the texture their parameter for it binds, those that took the first binding, those with no normal among their elements, and those a position of which is no place of a model, by whether the target is the Enhanced game's.
     meshes: BTreeMap<bool, [usize; 5]>,
+    /// The meshes no shader of their model's group draws, and, where a pack is baked, the meshes whose shader is an effect its manifest does not name, by that shader's hash.
+    unshaded: usize,
+    not_in_the_pack: BTreeMap<u32, usize>,
     lights: [usize; 2],
     boxes: usize,
     occlude_models: [usize; 2],
@@ -682,6 +685,21 @@ fn stands_in_its_model(mesh: &Mesh) -> bool {
     })
 }
 
+/// The variable that names a baked pack of the game's shaders.
+const PACK: &str = "OPENRAGE_GAME_PACK";
+
+/// The hash of the name of each effect the manifest of the baked pack names; `None` where no pack is named.
+fn effects_of_the_pack() -> Option<BTreeSet<u32>> {
+    use or_io::gta5::shaders::spirv_pack::{SpirvPack, MANIFEST_FILE};
+    let root = PathBuf::from(std::env::var_os(PACK)?);
+    let text = std::fs::read_to_string(root.join(MANIFEST_FILE)).expect("the pack's manifest");
+    let manifest: SpirvPack = serde_json::from_str(&text).expect("a manifest");
+    let hashed = |effect: &or_io::gta5::shaders::spirv_pack::Effect| {
+        or_io::string_hash(effect.name.to_ascii_lowercase().as_bytes())
+    };
+    Some(manifest.effects.iter().map(hashed).collect())
+}
+
 #[test]
 fn the_models_and_textures_a_selection_draws_with_read_at_fixed_cameras() {
     let Some((root, id, exe)) = install(READS) else {
@@ -702,6 +720,7 @@ fn the_models_and_textures_a_selection_draws_with_read_at_fixed_cameras() {
             false => b"DiffuseSampler".as_slice(),
         })
     };
+    let pack = effects_of_the_pack();
     for eye in CAMERAS {
         let as_install: Arc<dyn WorldInstall> = world.clone();
         let mut driver = Driver::new(as_install, Arc::clone(&index));
@@ -748,7 +767,15 @@ fn the_models_and_textures_a_selection_draws_with_read_at_fixed_cameras() {
                     held += mesh.vertices.len() + 4 * mesh.indices.len();
                     wanted.extend(mesh.surface.colour);
                     wanted.extend(mesh.surface.normal);
-                    let material = shader.map(|at| &materials.materials[usize::from(at)]);
+                    let material =
+                        (shader.material).map(|at| &materials.materials[usize::from(at)]);
+                    match (material, &pack) {
+                        (None, _) => all.unshaded += 1,
+                        (Some(material), Some(pack)) if !pack.contains(&material.shader) => {
+                            *all.not_in_the_pack.entry(material.shader).or_default() += 1;
+                        }
+                        _ => {}
+                    }
                     let named = material.is_some_and(|material| {
                         let bound = material.textures.iter();
                         bound
@@ -835,6 +862,29 @@ fn the_models_and_textures_a_selection_draws_with_read_at_fixed_cameras() {
             *misplaced, 0,
             "meshes whose positions are no numbers of a model"
         );
+    }
+    let drawn: usize = all.meshes.values().map(|counts| counts[0]).sum();
+    match &pack {
+        Some(pack) => {
+            let unnamed: usize = all.not_in_the_pack.values().sum();
+            println!(
+                "{}: of {drawn} meshes, {} are drawn by no shader of their group and {unnamed} by an effect the pack's {} do not name: {:08x?}",
+                id.0,
+                all.unshaded,
+                pack.len(),
+                all.not_in_the_pack
+            );
+            // A share: a pack of another build may lack an effect, where a record that named none would lack them all.
+            assert!(
+                (all.unshaded + unnamed) * 100 <= drawn,
+                "{} unshaded and {unnamed} of no effect of the pack, of {drawn}",
+                all.unshaded
+            );
+        }
+        None => println!(
+            "{}: of {drawn} meshes, {} are drawn by no shader of their group; {PACK} names no pack, so no effect was looked for",
+            id.0, all.unshaded
+        ),
     }
     println!(
         "{}: far lights stated {} and not stated {}; box occluders {}; occlude models {} and unread {}; instance lists not laid out {}",

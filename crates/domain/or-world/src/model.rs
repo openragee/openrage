@@ -435,28 +435,54 @@ pub enum Semantic {
 }
 
 /// How a vertex element is stored.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ElementFormat {
+    F32,
     F32x2,
     F32x3,
     F32x4,
     U8x4Norm,
     U8x4,
+    F16,
     F16x2,
+    F16x3,
     F16x4,
+    /// Three signed numbers of ten bits each, from −1 to 1, and two bits more, in four bytes.
+    S10x3Norm,
+    U16Norm,
+    U16x2Norm,
+    U8x2Norm,
+    I16x2,
+    I16x4,
 }
 
 impl ElementFormat {
     /// Its bytes.
     pub fn size(self) -> u32 {
         match self {
-            Self::F32x2 => 8,
+            Self::F16 | Self::U16Norm | Self::U8x2Norm => 2,
+            Self::F32
+            | Self::U8x4Norm
+            | Self::U8x4
+            | Self::F16x2
+            | Self::S10x3Norm
+            | Self::U16x2Norm
+            | Self::I16x2 => 4,
+            Self::F16x3 => 6,
+            Self::F32x2 | Self::F16x4 | Self::I16x4 => 8,
             Self::F32x3 => 12,
             Self::F32x4 => 16,
-            Self::U8x4Norm | Self::U8x4 | Self::F16x2 => 4,
-            Self::F16x4 => 8,
         }
     }
+}
+
+/// The four numbers of an element stored as [`ElementFormat::S10x3Norm`]: three of ten bits, then one of two, each signed and from −1 to 1.
+pub fn tens_of(bytes: [u8; 4]) -> [f32; 4] {
+    let raw = u32::from_le_bytes(bytes);
+    // Shifted to the top of the word and back, so that its own top bit is its sign.
+    let signed = |shift: u32, bits: u32| ((raw >> shift) << (32 - bits)) as i32 >> (32 - bits);
+    let ten = |shift: u32| (signed(shift, 10) as f32 / 511.0).max(-1.0);
+    [ten(0), ten(10), ten(20), (signed(30, 2) as f32).max(-1.0)]
 }
 
 /// One element of a vertex.

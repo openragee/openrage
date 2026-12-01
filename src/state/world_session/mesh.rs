@@ -52,14 +52,33 @@ fn numbers(vertex: &[u8], element: &Element) -> Option<[f32; 4]> {
     let bytes = vertex.get(at..at + element.format.size() as usize)?;
     let float = |n: usize| f32::from_le_bytes([bytes[n], bytes[n + 1], bytes[n + 2], bytes[n + 3]]);
     let half = |n: usize| half_to_f32(u16::from_le_bytes([bytes[n], bytes[n + 1]]));
+    let short = |n: usize| f32::from(i16::from_le_bytes([bytes[n], bytes[n + 1]]));
+    let unit = |n: usize| f32::from(u16::from_le_bytes([bytes[n], bytes[n + 1]])) / 65535.0;
     Some(match element.format {
+        ElementFormat::F32 => [float(0), 0.0, 0.0, 0.0],
         ElementFormat::F32x2 => [float(0), float(4), 0.0, 0.0],
         ElementFormat::F32x3 => [float(0), float(4), float(8), 0.0],
         ElementFormat::F32x4 => [float(0), float(4), float(8), float(12)],
         ElementFormat::U8x4Norm => [0, 1, 2, 3].map(|n| f32::from(bytes[n]) / 255.0),
         ElementFormat::U8x4 => [0, 1, 2, 3].map(|n| f32::from(bytes[n])),
+        ElementFormat::F16 => [half(0), 0.0, 0.0, 0.0],
         ElementFormat::F16x2 => [half(0), half(2), 0.0, 0.0],
+        ElementFormat::F16x3 => [half(0), half(2), half(4), 0.0],
         ElementFormat::F16x4 => [half(0), half(2), half(4), half(6)],
+        ElementFormat::S10x3Norm => {
+            let [x, y, z, w] = or_world::model::tens_of([bytes[0], bytes[1], bytes[2], bytes[3]]);
+            [x, y, z, w]
+        }
+        ElementFormat::U16Norm => [unit(0), 0.0, 0.0, 0.0],
+        ElementFormat::U16x2Norm => [unit(0), unit(2), 0.0, 0.0],
+        ElementFormat::U8x2Norm => [
+            f32::from(bytes[0]) / 255.0,
+            f32::from(bytes[1]) / 255.0,
+            0.0,
+            0.0,
+        ],
+        ElementFormat::I16x2 => [short(0), short(2), 0.0, 0.0],
+        ElementFormat::I16x4 => [short(0), short(2), short(4), short(6)],
     })
 }
 

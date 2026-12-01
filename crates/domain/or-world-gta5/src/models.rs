@@ -46,6 +46,8 @@ const CUTOUT: u8 = 3;
 const CUTOUT_ABOVE: f32 = 0.5;
 /// The bit of a model's mask that is set where the model is drawn for a camera.
 const SEEN: u8 = 0x01;
+/// The bit of a model's skin flag that is set where its geometries are skinned.
+const SKINNED: u8 = 0x01;
 
 /// Whether a model of the mask `mask` is drawn for a camera: one whose mask names passes and not the camera's stands in for the others where shadows are drawn, and is no part of what is seen.
 // ⚠ What the bit means is measured on shipped models and stated by no name: the level of a tree or a bush that holds its shadow
@@ -126,26 +128,64 @@ pub struct Bound {
     pub texture: String,
     /// Whether the model's own dictionary holds it, where the others are found through the archetype's.
     pub embedded: bool,
+    /// What a reader is asked for it by, at the largest size there is.
+    pub ask: TextureAsk,
 }
 
 /// One shader of a model as its file states it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Material {
     /// The hash of the shader's name.
     pub shader: u32,
     /// The hash of the preset the shader was made from; 0 where the file states none.
     pub preset: u32,
+    /// The file's draw bucket byte, as it is.
     pub draw_bucket: u8,
+    /// Every parameter it sets that is no texture, by the hash of its name, in the file's order: four numbers a row.
+    pub parameters: Vec<(u32, Vec<f32>)>,
     /// Every texture it binds, in the file's order.
     pub textures: Vec<Bound>,
 }
 
-/// What a model of GTA V carries as the title's own value: its shaders, and which draws each mesh.
+impl Material {
+    /// The numbers of the parameter whose name hashes to `name`.
+    pub fn parameter(&self, name: u32) -> Option<&[f32]> {
+        let found = self.parameters.iter().find(|(hash, _)| *hash == name);
+        found.map(|(_, numbers)| numbers.as_slice())
+    }
+
+    /// The texture the parameter whose name hashes to `name` binds.
+    pub fn texture(&self, name: u32) -> Option<&Bound> {
+        self.textures.iter().find(|bound| bound.parameter == name)
+    }
+}
+
+/// What draws one mesh of a model.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DrawnBy {
+    /// The place in [`Materials::materials`] of its shader; `None` where the file names a shader its group lacks.
+    pub material: Option<u16>,
+    /// Whether its model states it is skinned, which the game draws by a skinned technique.
+    pub skinned: bool,
+    /// The bones of the skeleton its vertices' bone slots name, in slot order.
+    pub bones: Vec<u16>,
+}
+
+/// What a model of GTA V carries as the title's own value: its shaders, and which draws each mesh.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Materials {
     pub materials: Vec<Material>,
-    /// `of[lod][mesh]` is the place in `materials` of what draws that mesh; `None` where the file names a shader its group lacks.
-    pub of: Vec<Vec<Option<u16>>>,
+    /// `of[lod][mesh]` is what draws that mesh.
+    pub of: Vec<Vec<DrawnBy>>,
+}
+
+impl Materials {
+    /// The shader that draws mesh `mesh` of level `lod`, with what the mesh states of its drawing.
+    pub fn of_mesh(&self, lod: usize, mesh: usize) -> Option<(&Material, &DrawnBy)> {
+        let drawn_by = self.of.get(lod)?.get(mesh)?;
+        let material = self.materials.get(usize::from(drawn_by.material?))?;
+        Some((material, drawn_by))
+    }
 }
 
 /// One model asked for, and how it came out.
@@ -183,8 +223,12 @@ pub(crate) trait Target: DrawableTarget + Sized {
     /// The name its parameter for its bump texture is hashed under.
     const BUMP: &'static str;
 
-    /// `shader` as the title's record of it; `group` names the textures its own dictionary holds.
-    fn material(shader: &Self::InstanceData, group: &GrmShaderGroup<Self>) -> Material;
+    /// `shader` as the title's record of it; `group` names the textures its own dictionary holds, and `scopes` where each is asked for.
+    fn material(
+        shader: &Self::InstanceData,
+        group: &GrmShaderGroup<Self>,
+        scopes: Scopes,
+    ) -> Material;
 
     /// `texture` as the contract's, with no level above `pixels` a side where a smaller one is stored.
     fn texture(texture: &Self::Texture, pixels: u32) -> Result<Texture, NoTexture>;
@@ -199,17 +243,27 @@ fn bound<T, R>(
     slot: &TextureSlot<T, R>,
     name: Option<&str>,
     carried: impl Fn(u32) -> bool,
+    scopes: Scopes,
 ) -> Option<Bound> {
     let texture = name.filter(|name| !name.is_empty())?.to_ascii_lowercase();
+    let hash = or_io::string_hash(texture.as_bytes());
     let embedded = match slot {
         TextureSlot::Unbound => return None,
         TextureSlot::Embedded(_) => true,
-        TextureSlot::Reference(_) => carried(or_io::string_hash(texture.as_bytes())),
+        TextureSlot::Reference(_) => carried(hash),
     };
     Some(Bound {
         parameter,
         texture,
         embedded,
+        ask: TextureAsk {
+            scope: match embedded {
+                true => scopes.own,
+                false => scopes.shared,
+            },
+            name: u64::from(hash),
+            pixels: u32::MAX,
+        },
     })
 }
 
@@ -227,19 +281,31 @@ impl Target for Gen8 {
     const COLOUR: &'static str = "DiffuseSampler";
     const BUMP: &'static str = "BumpSampler";
 
-    fn material(shader: &GrcInstanceData, group: &GrmShaderGroup<Self>) -> Material {
+    fn material(
+        shader: &GrcInstanceData,
+        group: &GrmShaderGroup<Self>,
+        scopes: Scopes,
+    ) -> Material {
         let carried = |name| carries(group, name);
-        let textures = shader.entries.iter().filter_map(|entry| match &entry.data {
-            EntryData::Texture(slot) => {
-                bound(entry.name_hash.get(), slot, group.slot_name(slot), carried)
+        let (mut parameters, mut textures) = (Vec::new(), Vec::new());
+        for entry in &shader.entries {
+            let name = entry.name_hash.get();
+            match &entry.data {
+                EntryData::Texture(slot) => {
+                    textures.extend(bound(name, slot, group.slot_name(slot), carried, scopes))
+                }
+                EntryData::Float(rows) => {
+                    let numbers = rows.iter().flat_map(|row| [row.x, row.y, row.z, row.w]);
+                    parameters.push((name, numbers.collect()));
+                }
             }
-            EntryData::Float(_) => None,
-        });
+        }
         Material {
             shader: shader.basis_hash.get(),
             preset: shader.material_hash.get(),
             draw_bucket: shader.draw_bucket,
-            textures: textures.collect(),
+            parameters,
+            textures,
         }
     }
 
@@ -257,18 +323,36 @@ impl Target for Gen9 {
     const COLOUR: &'static str = "DiffuseTex";
     const BUMP: &'static str = "BumpTex";
 
-    fn material(shader: &GrcInstanceDataG9, group: &GrmShaderGroup<Self>) -> Material {
-        let textures = shader.param_infos.params.iter().filter_map(|info| {
-            let slot = shader.params.textures.get(info.texture()?)?;
-            bound(info.name.get(), slot, group.slot_name(slot), |name| {
-                carries(group, name)
-            })
-        });
+    fn material(
+        shader: &GrcInstanceDataG9,
+        group: &GrmShaderGroup<Self>,
+        scopes: Scopes,
+    ) -> Material {
+        let carried = |name| carries(group, name);
+        let (mut parameters, mut textures) = (Vec::new(), Vec::new());
+        for info in &shader.param_infos.params {
+            let name = info.name.get();
+            if let Some(slot) = info.texture().and_then(|at| shader.params.textures.get(at)) {
+                textures.extend(bound(name, slot, group.slot_name(slot), carried, scopes));
+            }
+            // A constant is a run of bytes of one of the shader's buffers, four to a number.
+            let bytes = info
+                .constant()
+                .and_then(|(buffer, range)| shader.params.buffers.get(buffer)?.get(range));
+            if let Some(bytes) = bytes {
+                let numbers = bytes.as_chunks::<4>().0.iter();
+                parameters.push((
+                    name,
+                    numbers.map(|four| f32::from_le_bytes(*four)).collect(),
+                ));
+            }
+        }
         Material {
             shader: shader.name.get(),
             preset: shader.preset.get(),
             draw_bucket: shader.draw_bucket,
-            textures: textures.collect(),
+            parameters,
+            textures,
         }
     }
 
@@ -336,18 +420,32 @@ fn semantic_of(channel: GrcFvfChannel) -> Option<Semantic> {
     })
 }
 
-/// How the core's model states an encoding; `None` for one it has no format for.
-fn format_of(size: GrcDataSize) -> Option<ElementFormat> {
-    Some(match size {
+/// How the core's model states an encoding.
+fn format_of(size: GrcDataSize) -> ElementFormat {
+    match size {
+        GrcDataSize::Half => ElementFormat::F16,
+        GrcDataSize::Half2 => ElementFormat::F16x2,
+        GrcDataSize::Half3 => ElementFormat::F16x3,
+        GrcDataSize::Half4 => ElementFormat::F16x4,
+        GrcDataSize::Float => ElementFormat::F32,
         GrcDataSize::Float2 => ElementFormat::F32x2,
         GrcDataSize::Float3 => ElementFormat::F32x3,
         GrcDataSize::Float4 => ElementFormat::F32x4,
-        GrcDataSize::Color => ElementFormat::U8x4Norm,
         GrcDataSize::UByte4 => ElementFormat::U8x4,
-        GrcDataSize::Half2 => ElementFormat::F16x2,
-        GrcDataSize::Half4 => ElementFormat::F16x4,
-        _ => return None,
-    })
+        GrcDataSize::Color => ElementFormat::U8x4Norm,
+        GrcDataSize::PackedNormal => ElementFormat::S10x3Norm,
+        GrcDataSize::ShortUnorm => ElementFormat::U16Norm,
+        GrcDataSize::Short2Unorm => ElementFormat::U16x2Norm,
+        GrcDataSize::Byte2Unorm => ElementFormat::U8x2Norm,
+        GrcDataSize::Short2 => ElementFormat::I16x2,
+        GrcDataSize::Short4 => ElementFormat::I16x4,
+    }
+}
+
+/// Whether a position stored as `format` is one a pick and a plain mode read: three numbers or more, as floats.
+fn places(format: ElementFormat) -> bool {
+    use ElementFormat as F;
+    matches!(format, F::F32x3 | F::F32x4 | F::F16x3 | F::F16x4)
 }
 
 /// One element kept of a vertex: where vertex 0's value starts in the buffer, and the step to the next vertex's.
@@ -359,11 +457,11 @@ struct Kept {
 }
 
 /// One geometry as a mesh of the game's own vertex bytes.
-// ⚠ A channel other than the position whose encoding the core has no format for is left out of
-// the elements. Where the file interleaves its vertices the bytes are the file's, whole, so such a
-// channel's bytes stay in the vertex and nothing reads them. Where it keeps a channel in a run of
-// its own the kept elements are gathered a vertex at a time, each value's bytes as the file has
-// them, and the others are left behind.
+// ⚠ A channel the core has no word for, the second tangent, is left out of the elements. Where the
+// file interleaves its vertices the bytes are the file's, whole, so such a channel's bytes stay in
+// the vertex and nothing reads them. Where it keeps a channel in a run of its own the kept elements
+// are gathered a vertex at a time, each value's bytes as the file has them, and the others are left
+// behind.
 fn mesh_of<T: Target>(geometry: &GrmGeometry<T>) -> Result<Mesh, NoModel> {
     if geometry.primitive_type != TRIANGLES {
         return Err(NoModel::NotTriangles);
@@ -391,15 +489,17 @@ fn mesh_of<T: Target>(geometry: &GrmGeometry<T>) -> Result<Mesh, NoModel> {
         if count > 0 && last > data.len() {
             return Err(NoModel::PartVertex);
         }
-        match (semantic_of(channel), format_of(slot.size)) {
-            (Some(semantic), Some(format)) => kept.push(Kept {
+        let format = format_of(slot.size);
+        if channel == GrcFvfChannel::Position && !places(format) {
+            return Err(NoModel::NoPosition);
+        }
+        if let Some(semantic) = semantic_of(channel) {
+            kept.push(Kept {
                 semantic,
                 format,
                 offset: slot.offset,
                 step,
-            }),
-            _ if channel == GrcFvfChannel::Position => return Err(NoModel::NoPosition),
-            _ => {}
+            });
         }
     }
     if !kept.iter().any(|kept| kept.semantic == Semantic::Position) {
@@ -448,19 +548,9 @@ fn mesh_of<T: Target>(geometry: &GrmGeometry<T>) -> Result<Mesh, NoModel> {
 }
 
 /// What the plain pass draws a mesh of `material` with: its colour the texture its parameter for the colour binds, or the first it binds where it has none of that name.
-fn surface_of<T: Target>(material: &Material, scopes: Scopes) -> Surface {
-    let ask = |bound: &Bound| TextureAsk {
-        scope: match bound.embedded {
-            true => scopes.own,
-            false => scopes.shared,
-        },
-        name: u64::from(or_io::string_hash(bound.texture.as_bytes())),
-        pixels: u32::MAX,
-    };
-    let named = |name: &str| {
-        let parameter = hash_name(name);
-        (material.textures.iter()).find(|bound| bound.parameter == parameter)
-    };
+fn surface_of<T: Target>(material: &Material) -> Surface {
+    let ask = |bound: &Bound| bound.ask;
+    let named = |name: &str| material.texture(hash_name(name));
     let colour = named(T::COLOUR).or(material.textures.first());
     Surface {
         colour: colour.map(ask),
@@ -482,7 +572,9 @@ pub(crate) fn model_of<T: Target>(
     let group = drawable.shader_group.as_deref();
     let materials: Vec<Material> = group.map_or_else(Vec::new, |group| {
         let shaders = group.shaders.iter();
-        shaders.map(|shader| T::material(shader, group)).collect()
+        shaders
+            .map(|shader| T::material(shader, group, scopes))
+            .collect()
     });
     let (mut lods, mut of) = (Vec::new(), Vec::new());
     let levels = &drawable.lod_group;
@@ -497,10 +589,14 @@ pub(crate) fn model_of<T: Target>(
                 let material = shader.and_then(|shader| materials.get(usize::from(shader)));
                 let mut mesh = mesh_of(geometry)?;
                 if let Some(material) = material {
-                    mesh.surface = surface_of::<T>(material, scopes);
+                    mesh.surface = surface_of::<T>(material);
                 }
                 meshes.push(mesh);
-                drawn_by.push(shader.filter(|_| material.is_some()));
+                drawn_by.push(DrawnBy {
+                    material: shader.filter(|_| material.is_some()),
+                    skinned: model.skin_flag_and_tess & SKINNED != 0,
+                    bones: geometry.matrix_palette.clone(),
+                });
             }
         }
         lods.push(Lod { distance, meshes });
@@ -803,13 +899,24 @@ mod tests {
         use GrcDataSize::{Float2, Float3, PackedNormal, Short4};
         use GrcFvfChannel::{Normal, Position, Tex0};
         let placed = [(Position, Float3), (Normal, PackedNormal), (Tex0, Float2)];
-        // Three vertices of twelve, four and eight bytes: the normal's encoding has no format, so its bytes stay in the vertex and no element names them.
+        // Three vertices of twelve, four and eight bytes: every channel is an element in the encoding its file states, the packed normal too.
         let whole = mesh_of(&geometry(&placed, 72, &[0, 1, 2])).expect("it reads");
         assert_eq!((whole.layout.stride, whole.vertices.len()), (24, 72));
-        let kept: Vec<(Semantic, u32)> = (whole.layout.elements.iter())
-            .map(|element| (element.semantic, element.offset))
+        let kept: Vec<(Semantic, ElementFormat, u32)> = (whole.layout.elements.iter())
+            .map(|element| (element.semantic, element.format, element.offset))
             .collect();
-        assert_eq!(kept, [(Semantic::Position, 0), (Semantic::TexCoord(0), 16)]);
+        assert_eq!(
+            kept,
+            [
+                (Semantic::Position, ElementFormat::F32x3, 0),
+                (Semantic::Normal, ElementFormat::S10x3Norm, 12),
+                (Semantic::TexCoord(0), ElementFormat::F32x2, 16)
+            ]
+        );
+        // A second tangent has no word in the core: its bytes stay in the vertex and no element names them.
+        let two = [(Position, Float3), (GrcFvfChannel::Tangent1, Float3)];
+        let bare = mesh_of(&geometry(&two, 72, &[0, 1, 2])).expect("it reads");
+        assert_eq!((bare.layout.stride, bare.layout.elements.len()), (24, 1));
         let why = |geometry: GrmGeometry<Gen8>| mesh_of(&geometry).err();
         // An index that names a vertex past the last, and indices that are no whole triangles.
         assert_eq!(

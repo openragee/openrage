@@ -125,6 +125,113 @@ fn a_texture_bound_by_name_that_the_models_own_dictionary_holds_is_asked_for_the
 }
 
 #[test]
+fn a_material_carries_every_parameter_and_every_texture_its_file_states_and_how_its_mesh_is_skinned(
+) {
+    use or_io::decl::{File, Hash32, Vec4};
+    use or_io::gta5::gen8::{EntryData, GrcInstanceDataEntry};
+    use or_io::gta5::shaders::shader_defs::hash_name;
+    let rows = [[0.5f32, 0.25, 2.0, -1.0], [3.0, 4.0, 5.0, 6.0]];
+    let mut built = hand_built::drawable("fed", 1);
+    let group = built.base.shader_group.as_deref_mut().expect("a group");
+    // After the two textures: a material's textures lead in its file.
+    group.shaders[0].entries.push(GrcInstanceDataEntry {
+        register: 0,
+        name_hash: Hash32::from_raw(hash_name(hand_built::CONSTANT)),
+        data: EntryData::Float(
+            (rows.iter())
+                .map(|[x, y, z, w]| Vec4 {
+                    x: *x,
+                    y: *y,
+                    z: *z,
+                    w: *w,
+                })
+                .collect(),
+        ),
+    });
+    let model = &mut built.base.lod_group.lods[0].models[0];
+    model.skin_flag_and_tess = 1;
+    model.geometries[0].matrix_palette = vec![5, 2];
+    let legacy = built.to_bytes().expect("a drawable");
+    let files: Files = vec![
+        types_file(
+            "props",
+            &[held("fed", ""), held("fed9", ""), held("by_name", "")],
+        ),
+        ("models/fed.ydr".to_owned(), legacy.clone()),
+        (
+            "models/fed9.ydr".to_owned(),
+            hand_built::enhanced("fed9.ydr", &legacy),
+        ),
+        (
+            "models/by_name.ydr".to_owned(),
+            hand_built::drawable_bytes("by_name", 1),
+        ),
+    ];
+    let dir = install(&[("x64a.rpf", files)]);
+    let scratch = tempfile::tempdir().expect("a scratch folder");
+    let (world, index) = opened(dir.path(), scratch.path());
+    let mut read = Vec::new();
+    world.read_models(
+        &index,
+        &[key("fed"), key("fed9"), key("by_name")],
+        &mut read,
+    );
+    // The outcomes come a file at a time, in the order of the files' names.
+    let asked = |name: &str| {
+        let found = read.iter().position(|outcome| outcome.ask == key(name));
+        found.expect("an outcome an ask")
+    };
+    let materials = |name: &str| {
+        let model = read[asked(name)].model.as_ref().expect("the model reads");
+        let title = model.title.as_ref().expect("its materials");
+        let materials = title.downcast_ref::<Materials>().expect("GTA V's record");
+        assert_eq!(materials.of.len(), model.lods.len());
+        assert_eq!(materials.of[0].len(), model.lods[0].meshes.len());
+        (materials, model.lods[0].meshes[0].surface)
+    };
+    for (at, colour, bump) in [
+        ("fed", "DiffuseSampler", "BumpSampler"),
+        ("fed9", "DiffuseTex", "BumpTex"),
+    ] {
+        let (materials, surface) = materials(at);
+        let (material, drawn_by) = materials.of_mesh(0, 0).expect("a shader draws the mesh");
+        assert_eq!(material.shader, hash_name("default"));
+        // The file's own byte, where the plain surface has only what it means to the plain modes.
+        assert_eq!(material.draw_bucket, hand_built::CUTOUT_BUCKET);
+        let expected: Vec<f32> = rows.iter().flatten().copied().collect();
+        assert_eq!(
+            material.parameters,
+            [(hash_name(hand_built::CONSTANT), expected.clone())],
+            "target {at}"
+        );
+        assert_eq!(
+            material.parameter(hash_name(hand_built::CONSTANT)),
+            Some(expected.as_slice())
+        );
+        assert_eq!(material.parameter(hash_name("DiffuseSampler")), None);
+        // Each texture by the hash its target states the parameter under, asked for where the plain surface asks for it.
+        let named: Vec<u32> = material.textures.iter().map(|b| b.parameter).collect();
+        assert_eq!(named, [hash_name(bump), hash_name(colour)], "target {at}");
+        let bound = |name: &str| material.texture(hash_name(name)).map(|bound| bound.ask);
+        assert_eq!(bound(colour), surface.colour);
+        assert_eq!(bound(bump), surface.normal);
+        assert_eq!(bound(colour).expect("a colour").scope, key(OWN_TXD));
+        assert_eq!(
+            bound(bump).expect("a bump").scope,
+            AssetKey(EMBEDDED | key(at).0)
+        );
+        assert!(drawn_by.skinned, "target {at}");
+        assert_eq!(drawn_by.bones, [5, 2], "target {at}");
+    }
+    // A mesh whose model states no skinning and no bone is rigid, and its shader sets no constant.
+    let (rigid, _) = materials("by_name");
+    let (material, drawn_by) = rigid.of_mesh(0, 0).expect("a shader draws the mesh");
+    assert!(!drawn_by.skinned && drawn_by.bones.is_empty());
+    assert!(material.parameters.is_empty());
+    assert!(rigid.of_mesh(0, 1).is_none() && rigid.of_mesh(1, 0).is_none());
+}
+
+#[test]
 fn a_channel_an_enhanced_file_keeps_in_a_run_of_its_own_is_gathered_a_vertex_at_a_time() {
     use or_io::codec::mesh::elements_g9;
     use or_io::decl::{File, Gen9};

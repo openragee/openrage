@@ -19429,8 +19429,14 @@ msgstr "{count} Shader werden noch gebaut"
 msgid "Mark what its own shader does not draw"
 msgstr "Markieren, was der eigene Shader nicht zeichnet"
 
-msgid "Not fed yet, and drawn as for one model alone: each entity's ambient light and fade, the tint palette, the interior flag, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
-msgstr "Noch nicht gespeist und wie für ein einzelnes Modell gezeichnet: Umgebungslicht und Ausblendung jeder Entität, die Tönungspalette, das Innenraum-Flag, die Lichter, die Wolken, das Wasser, der Wind und eine am Bild gemessene Belichtung"
+msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"
+msgstr "Gespeist, wie das Spiel es speist: das Umgebungslicht jeder Entität, wo ihre Datei es angibt, ihre Überblendung, ihre Tönung, ihr Innenraum-Flag, die Uhr, der Sonnenschatten und wie nass ihr Wetter die Welt hinterlässt"
+
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
+msgstr "Noch nicht gespeist und wie für ein einzelnes Modell gezeichnet: das Umgebungslicht von {count} Entitäten, die den Zeitzyklus danach fragen, die Lichter, die Wolken, das Wasser, der Wind und eine am Bild gemessene Belichtung"
+
+msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
+msgstr "Ungeprüft, da keine Notiz und keine Datei die Regel des Spiels angibt: die Bahn von Sonne und Mond, die Mischung zweier Wetter mit einer Region, die Reihenfolge der Modifikatoren und die Zuordnung der Nebel- und Himmelsvariablen"
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "Dieses Grafikgerät kann eine Welt nicht als Drahtgitter zeichnen"

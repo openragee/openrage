@@ -19429,8 +19429,14 @@ msgstr "仍有 {count} 个着色器正在构建"
 msgid "Mark what its own shader does not draw"
 msgstr "标记自身着色器未绘制的内容"
 
-msgid "Not fed yet, and drawn as for one model alone: each entity's ambient light and fade, the tint palette, the interior flag, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
-msgstr "尚未提供、按单个模型的方式绘制的内容：每个实体的环境光与淡入淡出、色调调色板、室内标志、灯光、云、水、风，以及从画面测得的曝光"
+msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"
+msgstr "按游戏的方式提供：每个实体在其文件写明处的环境光、淡入淡出、色调、室内标记、时钟、太阳的阴影，以及天气使世界变湿的程度"
+
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
+msgstr "尚未提供，按单个模型的方式绘制：{count} 个向时间周期询问环境光的实体的环境光、灯光、云、水、风，以及从画面测得的曝光"
+
+msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
+msgstr "未经验证，因为没有任何笔记或文件说明游戏的规则：太阳和月亮的轨迹、两种天气与区域的混合、修改器的顺序，以及雾和天空变量的对应"
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "此图形设备无法以线框绘制世界"

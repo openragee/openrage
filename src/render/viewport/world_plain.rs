@@ -694,6 +694,11 @@ impl RenderBridge {
         self.world.cost.refresh = started.elapsed();
     }
 
+    /// How many of the entities the last Shaded frame was handed ask the time cycle for their ambient scales, a rule that is not read: they are drawn at one.
+    pub fn world_asking_the_cycle(&self) -> usize {
+        self.world.plain.asking
+    }
+
     /// Have the next frame lay a fed world out again, as though the camera had moved.
     pub fn relay_world_feed(&mut self) {
         self.world.plain.forget_layout();

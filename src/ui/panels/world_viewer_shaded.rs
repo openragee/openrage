@@ -1,4 +1,4 @@
-//! What the World panel says of a GTA V world a person chose to see in Shaded: what the frame of the game's own shaders drew, what it left out, and what is not fed yet.
+//! What the World panel says of a GTA V world a person chose to see in Shaded: what the frame of the game's own shaders drew, what it left out, what is fed as the game feeds it, what is not fed yet, and what no note or file verifies.
 
 use or_renderer::ShadingMode;
 
@@ -14,6 +14,8 @@ pub(super) struct Shaded {
     report: Option<or_renderer::world::FedReport>,
     /// Whether the overlay marks what its own shader does not draw.
     marked: bool,
+    /// How many of the entities the frame was handed ask the time cycle for their ambient light, and are drawn at one.
+    asking: usize,
 }
 
 /// The most reasons the Shaded section lists.
@@ -30,6 +32,7 @@ impl Shaded {
             offered: super::viewport_mode_pills::gta5_world_shaded(game, pack_read, pack_status),
             report: bridge.world_shaded_report(),
             marked: bridge.world_refusals_marked(),
+            asking: bridge.world_asking_the_cycle(),
         })
     }
 
@@ -92,7 +95,19 @@ fn section(ui: &mut egui::Ui, shaded: &Shaded) -> Option<bool> {
         .changed();
     said(
         ui,
-        tr!("Not fed yet, and drawn as for one model alone: each entity's ambient light and fade, the tint palette, the interior flag, the lights, the clouds, the water, the wind, and an exposure measured from the frame"),
+        tr!("Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"),
+    );
+    said(
+        ui,
+        &tr!(
+            "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the water, the wind, and an exposure measured from the frame",
+            count = shaded.asking
+        ),
+    );
+    // ⚠ A frame can be right by every check here and still differ from the game in these four: only a capture of the running game's constants settles them.
+    warned(
+        ui,
+        tr!("Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"),
     );
     switched.then_some(marked)
 }

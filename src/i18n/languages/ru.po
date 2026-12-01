@@ -19615,8 +19615,14 @@ msgstr "Шейдеров ещё собирается: {count}"
 msgid "Mark what its own shader does not draw"
 msgstr "Отмечать то, что не рисует собственный шейдер"
 
-msgid "Not fed yet, and drawn as for one model alone: each entity's ambient light and fade, the tint palette, the interior flag, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
-msgstr "Пока не подаётся и рисуется как для одной модели: окружающий свет и затухание каждой сущности, палитра оттенков, флаг интерьера, источники света, облака, вода, ветер и экспозиция, измеренная по кадру"
+msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"
+msgstr "Подаётся так, как подаёт игра: окружающий свет каждой сущности там, где его задаёт её файл, её затухание, её оттенок, её признак интерьера, часы, тень солнца и то, насколько мокрым её погода оставляет мир"
+
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
+msgstr "Ещё не подаётся и рисуется как для одной модели: окружающий свет {count} сущностей, которые запрашивают его у временного цикла, источники света, облака, вода, ветер и экспозиция, измеренная по кадру"
+
+msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
+msgstr "Не проверено, так как ни одна заметка и ни один файл не задаёт правило игры: путь солнца и луны, смешение двух погод с регионом, порядок модификаторов и соответствие переменных тумана и неба"
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "Это графическое устройство не может рисовать мир в виде каркаса"

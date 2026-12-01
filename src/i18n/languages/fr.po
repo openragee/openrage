@@ -19429,8 +19429,14 @@ msgstr "{count} shaders sont encore en cours de construction"
 msgid "Mark what its own shader does not draw"
 msgstr "Marquer ce que son propre shader ne dessine pas"
 
-msgid "Not fed yet, and drawn as for one model alone: each entity's ambient light and fade, the tint palette, the interior flag, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
-msgstr "Pas encore alimenté, et dessiné comme pour un modèle seul : la lumière ambiante et le fondu de chaque entité, la palette de teinte, l'indicateur d'intérieur, les lumières, les nuages, l'eau, le vent et une exposition mesurée sur l'image"
+msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"
+msgstr "Alimenté comme le jeu l'alimente : la lumière ambiante de chaque entité là où son fichier l'indique, son fondu, sa teinte, son indicateur d'intérieur, l'horloge, l'ombre du soleil et l'humidité que sa météo laisse au monde"
+
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
+msgstr "Pas encore alimenté, et dessiné comme pour un modèle seul : la lumière ambiante de {count} entités qui la demandent au cycle du temps, les lumières, les nuages, l'eau, le vent et une exposition mesurée sur l'image"
+
+msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
+msgstr "Non vérifié, car aucune note ni aucun fichier n'énonce la règle du jeu : la course du soleil et de la lune, le mélange de deux météos avec une région, l'ordre des modificateurs et la correspondance des variables de brouillard et de ciel"
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "Ce périphérique graphique ne peut pas dessiner un monde en fil de fer"

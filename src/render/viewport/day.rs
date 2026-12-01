@@ -318,6 +318,47 @@ mod tests {
     }
 
     #[test]
+    fn a_world_is_as_wet_as_its_weathers_rain_states_and_a_drawable_under_rain_as_wet_as_before() {
+        use or_io::gta5::data::weather::CContentsOfWeatherXmlFile;
+        // A weather file that states the rain of the five weathers a drawable's viewport offers as the game's does, and one more that rains a little.
+        let item = |name: &str, rain: &str| {
+            format!(r#"<Item><Name>{name}</Name><Rain value="{rain}"/></Item>"#)
+        };
+        let stated = [
+            ("CLEAR", "0"),
+            ("CLOUDS", "0"),
+            ("RAIN", "1.0"),
+            ("THUNDER", "1.0"),
+            ("FOGGY", "0"),
+            ("CLEARING", "0.2"),
+        ];
+        let items: String = stated.iter().map(|(name, rain)| item(name, rain)).collect();
+        let text = format!(
+            "<CContentsOfWeatherXmlFile><WeatherTypes>{items}</WeatherTypes></CContentsOfWeatherXmlFile>"
+        );
+        let mut data = data();
+        data.weather = CContentsOfWeatherXmlFile::parse(&text).expect("it reads");
+        // By the file, each of the five is as wet as its name said before the file was read: a drawable's day does not change.
+        let five = [
+            WeatherState::Clear,
+            WeatherState::Cloudy,
+            WeatherState::Rain,
+            WeatherState::Storm,
+            WeatherState::Fog,
+        ];
+        for state in five {
+            let by_the_file = wetness_under(&data, state.cycle_name());
+            assert_eq!(by_the_file, Some(state.wetness()), "{state:?}");
+        }
+        let rain = day_of(&data, 6.0, 0.0, WeatherState::Rain).expect("the cycle is there");
+        assert_eq!(rain.wetness, 1.0);
+        // A weather that rains a little leaves the world a little wet, which no name said; and one the file does not state is no answer.
+        assert_eq!(wetness_under(&data, "CLEARING"), Some(0.2 * 1.5));
+        assert_eq!(wetness_under(&data, "XMAS"), None);
+        assert_eq!(wetness_under(&TimecycleData::default(), "RAIN"), None);
+    }
+
+    #[test]
     fn a_weather_the_install_has_no_cycle_for_gives_no_day() {
         assert!(day_of(&data(), 6.0, 0.0, WeatherState::Clear).is_none());
         assert!(day_of(&TimecycleData::default(), 6.0, 0.0, WeatherState::Rain).is_none());

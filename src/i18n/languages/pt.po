@@ -19429,8 +19429,14 @@ msgstr "{count} shaders ainda estão sendo construídos"
 msgid "Mark what its own shader does not draw"
 msgstr "Marcar o que o próprio shader não desenha"
 
-msgid "Not fed yet, and drawn as for one model alone: each entity's ambient light and fade, the tint palette, the interior flag, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
-msgstr "Ainda não alimentado, e desenhado como para um modelo sozinho: a luz ambiente e o esmaecimento de cada entidade, a paleta de tonalidade, o indicador de interior, as luzes, as nuvens, a água, o vento e uma exposição medida no quadro"
+msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"
+msgstr "Alimentado como o jogo o alimenta: a luz ambiente de cada entidade onde o seu arquivo a indica, o seu esmaecimento, a sua tinta, o seu indicador de interior, o relógio, a sombra do sol e o quão molhado o seu clima deixa o mundo"
+
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
+msgstr "Ainda não alimentado, e desenhado como para um modelo sozinho: a luz ambiente de {count} entidades que a pedem ao ciclo do tempo, as luzes, as nuvens, a água, o vento e uma exposição medida na imagem"
+
+msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
+msgstr "Não verificado, pois nenhuma nota nem arquivo enuncia a regra do jogo: o percurso do sol e da lua, a mistura de dois climas com uma região, a ordem dos modificadores e a correspondência das variáveis de névoa e de céu"
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "Este dispositivo gráfico não consegue desenhar um mundo em arame"

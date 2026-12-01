@@ -19429,8 +19429,14 @@ msgstr "{count} shaders aún se están construyendo"
 msgid "Mark what its own shader does not draw"
 msgstr "Marcar lo que su propio shader no dibuja"
 
-msgid "Not fed yet, and drawn as for one model alone: each entity's ambient light and fade, the tint palette, the interior flag, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
-msgstr "Aún no alimentado, y dibujado como para un solo modelo: la luz ambiental y el desvanecimiento de cada entidad, la paleta de tinte, el indicador de interior, las luces, las nubes, el agua, el viento y una exposición medida en el fotograma"
+msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"
+msgstr "Alimentado como lo alimenta el juego: la luz ambiental de cada entidad donde su archivo la indica, su fundido, su tinte, su indicador de interior, el reloj, la sombra del sol y lo mojado que su clima deja el mundo"
+
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
+msgstr "Aún no alimentado, y dibujado como para un modelo solo: la luz ambiental de {count} entidades que la piden al ciclo del tiempo, las luces, las nubes, el agua, el viento y una exposición medida en la imagen"
+
+msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
+msgstr "Sin verificar, pues ninguna nota ni archivo enuncia la regla del juego: la trayectoria del sol y de la luna, la mezcla de dos climas con una región, el orden de los modificadores y la correspondencia de las variables de niebla y de cielo"
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "Este dispositivo gráfico no puede dibujar un mundo en malla de alambre"

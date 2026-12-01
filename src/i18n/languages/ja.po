@@ -19429,8 +19429,14 @@ msgstr "{count}個のシェーダーをまだ構築中です"
 msgid "Mark what its own shader does not draw"
 msgstr "自身のシェーダーで描かれないものに印を付ける"
 
-msgid "Not fed yet, and drawn as for one model alone: each entity's ambient light and fade, the tint palette, the interior flag, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
-msgstr "まだ与えられておらず、モデル単体と同じ値で描かれるもの：各エンティティの環境光とフェード、ティントパレット、屋内フラグ、ライト、雲、水、風、フレームから測る露出"
+msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"
+msgstr "ゲームと同じように与えられるもの：ファイルが示す各エンティティの環境光、フェード、ティント、屋内フラグ、時計、太陽の影、天候が世界に残す濡れ具合"
+
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
+msgstr "まだ与えられておらず、モデル単体と同じ値で描かれるもの：タイムサイクルに環境光を問い合わせる{count}個のエンティティの環境光、ライト、雲、水、風、フレームから測る露出"
+
+msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
+msgstr "未検証（ゲームの規則を示すメモもファイルもないため）：太陽と月の軌道、2つの天候と地域のブレンド、モディファイアの順序、霧と空の変数の対応"
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "このグラフィックスデバイスはワールドをワイヤーフレームで描けません"

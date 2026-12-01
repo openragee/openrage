@@ -19429,8 +19429,14 @@ msgstr "셰이더 {count}개를 아직 만드는 중입니다"
 msgid "Mark what its own shader does not draw"
 msgstr "자체 셰이더가 그리지 않는 것을 표시"
 
-msgid "Not fed yet, and drawn as for one model alone: each entity's ambient light and fade, the tint palette, the interior flag, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
-msgstr "아직 공급되지 않아 모델 하나만 볼 때와 같은 값으로 그리는 것: 각 엔티티의 주변광과 페이드, 틴트 팔레트, 실내 플래그, 조명, 구름, 물, 바람, 프레임에서 측정한 노출"
+msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"
+msgstr "게임이 주는 그대로 주어지는 것: 파일이 명시한 각 엔티티의 주변광, 페이드, 틴트, 실내 플래그, 시계, 태양의 그림자, 날씨가 세계를 얼마나 젖게 하는지"
+
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
+msgstr "아직 주어지지 않아 모델 하나일 때처럼 그려지는 것: 타임 사이클에 주변광을 묻는 엔티티 {count}개의 주변광, 조명, 구름, 물, 바람, 프레임에서 측정한 노출"
+
+msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
+msgstr "검증되지 않음(게임의 규칙을 밝힌 노트나 파일이 없음): 해와 달의 경로, 두 날씨와 지역의 혼합, 모디파이어의 순서, 안개와 하늘 변수의 대응"
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "이 그래픽 장치는 월드를 와이어프레임으로 그릴 수 없습니다"

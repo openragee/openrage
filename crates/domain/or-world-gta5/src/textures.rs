@@ -113,7 +113,7 @@ pub(crate) fn texture_of<S: TextureSource>(texture: &S, pixels: u32) -> Result<T
         let mut bytes = bytes.to_vec();
         // ⚠ The one format whose bytes are not handed on as the file has them: its texels are stored blue first, and the contract's are red first. A tint palette is stored so.
         if stated == GrcTextureFormat::A8R8G8B8 {
-            bytes.chunks_exact_mut(4).for_each(|texel| texel.swap(0, 2));
+            (bytes.as_chunks_mut::<4>().0.iter_mut()).for_each(|texel| texel.swap(0, 2));
         }
         levels.push(bytes);
     }
@@ -330,7 +330,11 @@ mod tests {
             let texture = read(format, bytes);
             assert_eq!(texture.format, TextureFormat::Rgba8, "{format:?}");
             assert_eq!((texture.width, texture.height), (2, 1));
-            assert_eq!(texture.levels, [red_first.clone()], "{format:?}");
+            assert_eq!(
+                texture.levels,
+                std::slice::from_ref(&red_first),
+                "{format:?}"
+            );
         }
     }
 }

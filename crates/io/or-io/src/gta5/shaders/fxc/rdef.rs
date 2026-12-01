@@ -284,14 +284,16 @@ fn shape_at(rdef: &[u8], at: usize) -> Option<DxbcShape> {
 }
 
 fn byte_at(bytes: &[u8], at: usize) -> Result<&u8> {
-    bytes.get(at).ok_or_else(|| Error::InvalidData {
-        context: format!("RDEF is {} bytes and offset {at} was wanted", bytes.len()),
+    bytes.get(at).ok_or_else(|| Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!("RDEF is {} bytes and offset {at} was wanted", bytes.len()),
     })
 }
 
 fn u32_at(bytes: &[u8], at: usize) -> Result<u32> {
-    let slice = bytes.get(at..at + 4).ok_or_else(|| Error::InvalidData {
-        context: format!(
+    let slice = bytes.get(at..at + 4).ok_or_else(|| Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!(
             "RDEF is {} bytes and a word at {at} was wanted",
             bytes.len()
         ),
@@ -301,8 +303,9 @@ fn u32_at(bytes: &[u8], at: usize) -> Result<u32> {
 
 /// A NUL-terminated name at a chunk-relative offset.
 fn string_at(bytes: &[u8], at: usize) -> Result<String> {
-    let tail = bytes.get(at..).ok_or_else(|| Error::InvalidData {
-        context: format!(
+    let tail = bytes.get(at..).ok_or_else(|| Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!(
             "RDEF is {} bytes and a name at {at} was wanted",
             bytes.len()
         ),

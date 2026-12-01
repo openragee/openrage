@@ -483,8 +483,9 @@ fn put_region(out: &mut Vec<u8>, region: &WaterMapRegion) {
 }
 
 fn refuse(why: String) -> Error {
-    Error::InvalidData {
-        context: format!("waterheight: {why}"),
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!("waterheight: {why}"),
     }
 }
 

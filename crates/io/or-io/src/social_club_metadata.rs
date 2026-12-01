@@ -72,8 +72,9 @@ fn is_timestamp(text: &str) -> bool {
 }
 
 fn refuse(why: String) -> Error {
-    Error::InvalidData {
-        context: format!("metadata.dat: {why}"),
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!("metadata.dat: {why}"),
     }
 }
 

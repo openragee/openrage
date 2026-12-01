@@ -142,8 +142,9 @@ fn target_of(version: u32) -> Result<Generation, Error> {
 }
 
 fn invalid(e: impl ToString) -> Error {
-    Error::InvalidData {
-        context: e.to_string(),
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: e.to_string(),
     }
 }
 

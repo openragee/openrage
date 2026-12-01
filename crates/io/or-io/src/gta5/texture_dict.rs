@@ -149,8 +149,9 @@ pub mod gen8 {
             options: &crate::authoring::TextureBuildOptions,
         ) -> crate::Result<()> {
             let name = self.name.clone();
-            let refused = |why: String| crate::Error::InvalidData {
-                context: format!("texture {name:?}: {why}"),
+            let refused = |why: String| crate::Error::Invalid {
+                what: "Invalid data".into(),
+                why: format!("texture {name:?}: {why}"),
             };
             let (Ok(width), Ok(height)) = (u16::try_from(image.width), u16::try_from(image.height))
             else {
@@ -424,8 +425,9 @@ pub mod gen9 {
         pub fn to_png(&self, path: impl AsRef<std::path::Path>) -> crate::Result<()> {
             // Only Auto and Linear store the payload row by row; every other mode swizzles it.
             if !matches!(self.tile_mode.get(), TileMode::Auto | TileMode::Linear) {
-                return Err(crate::Error::InvalidData {
-                    context: format!(
+                return Err(crate::Error::Invalid {
+                    what: "Invalid data".into(),
+                    why: format!(
                         "texture {:?} has tile mode {:?}, whose swizzled payload cannot be decoded",
                         self.name, self.tile_mode
                     ),
@@ -439,8 +441,9 @@ pub mod gen9 {
         pub fn from_png(path: impl AsRef<std::path::Path>) -> crate::Result<Self> {
             let authored = super::Authored::from_png(path.as_ref())?;
             let dxgi = authored.format.to_dxgi(authored.srgb) as u32;
-            let format = u8::try_from(dxgi).map_err(|_| crate::Error::InvalidData {
-                context: format!("{:?} has no Enhanced pixel format", authored.format),
+            let format = u8::try_from(dxgi).map_err(|_| crate::Error::Invalid {
+                what: "Invalid data".into(),
+                why: format!("{:?} has no Enhanced pixel format", authored.format),
             })?;
             let mut texture = Self {
                 name: authored.name,
@@ -497,8 +500,9 @@ impl Authored {
         use crate::authoring::{
             automatic_format, encode_texture_with_options, TextureBuildOptions,
         };
-        let refused = |why: String| crate::Error::InvalidData {
-            context: format!("{}: {why}", path.display()),
+        let refused = |why: String| crate::Error::Invalid {
+            what: "Invalid data".into(),
+            why: format!("{}: {why}", path.display()),
         };
         let name = path
             .file_stem()

@@ -18,8 +18,9 @@ pub const MAX_DECODE_DIMENSION: u32 = 16384;
 
 fn validate_decode_dimensions(width: u32, height: u32) -> Result<()> {
     if width > MAX_DECODE_DIMENSION || height > MAX_DECODE_DIMENSION {
-        return Err(Error::InvalidData {
-            context: format!(
+        return Err(Error::Invalid {
+            what: "Invalid data".into(),
+            why: format!(
                 "texture dimensions {width}x{height} exceed the maximum \
                  decodable size of {MAX_DECODE_DIMENSION}; the header is \
                  corrupt or this is not a texture"
@@ -318,13 +319,15 @@ pub fn decode_texture_data(
         F::A8 => decode_packed(data, width, height, &mut image, 1, |p| [0, 0, 0, p[0]])?,
 
         F::D16 | F::D24S8 | F::D32F | F::D32FS8 | F::X24G8 | F::X32S8 => {
-            return Err(Error::InvalidData {
-                context: format!("{format:?} is a depth/stencil surface, not a sampleable image"),
+            return Err(Error::Invalid {
+                what: "Invalid data".into(),
+                why: format!("{format:?} is a depth/stencil surface, not a sampleable image"),
             })
         }
         F::None | F::Null => {
-            return Err(Error::InvalidData {
-                context: "texture has no pixel format".to_string(),
+            return Err(Error::Invalid {
+                what: "Invalid data".into(),
+                why: "texture has no pixel format".to_string(),
             })
         }
 
@@ -413,8 +416,9 @@ pub fn decode_texture_hdr(
         })?,
 
         other => {
-            return Err(Error::InvalidData {
-                context: format!("{other:?} is not an HDR format; use decode_texture_data"),
+            return Err(Error::Invalid {
+                what: "Invalid data".into(),
+                why: format!("{other:?} is not an HDR format; use decode_texture_data"),
             })
         }
     }
@@ -660,8 +664,9 @@ pub fn encode_texture_data(
     rgba: &RgbaImage,
 ) -> Result<Vec<u8>> {
     if rgba.width != width || rgba.height != height {
-        return Err(Error::InvalidData {
-            context: "Image dimensions don't match requested size".to_string(),
+        return Err(Error::Invalid {
+            what: "Invalid data".into(),
+            why: "Image dimensions don't match requested size".to_string(),
         });
     }
 
@@ -704,8 +709,7 @@ pub fn encode_texture_data(
             Ok(data)
         }
         _ => {
-            Err(Error::InvalidData {
-                context: format!("Encoding to {:?} not supported. Use original compressed data for lossless roundtrip.", format),
+            Err(Error::Invalid { what: "Invalid data".into(), why: format!("Encoding to {:?} not supported. Use original compressed data for lossless roundtrip.", format),
             })
         }
     }

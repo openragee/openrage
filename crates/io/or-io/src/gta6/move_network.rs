@@ -836,8 +836,9 @@ impl Body<'_> {
 }
 
 fn refuse(why: String) -> Error {
-    Error::InvalidData {
-        context: format!("{WHAT}: {why}"),
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!("{WHAT}: {why}"),
     }
 }
 

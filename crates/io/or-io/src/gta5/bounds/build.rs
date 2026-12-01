@@ -57,7 +57,10 @@ impl BoundMesh {
 }
 
 fn invalid(context: String) -> Error {
-    Error::InvalidData { context }
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: context,
+    }
 }
 
 /// A `phBoundGeometry` over a mesh.

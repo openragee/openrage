@@ -67,9 +67,6 @@ pub enum Error {
     #[error("Data too large: {size} bytes exceeds maximum {max} bytes")]
     DataTooLarge { size: usize, max: usize },
 
-    #[error("Invalid data: {context}")]
-    InvalidData { context: String },
-
     #[error("Unsupported behaviour type for serialization: {type_name}")]
     UnsupportedBehaviourWrite { type_name: String },
 
@@ -163,7 +160,10 @@ pub enum Error {
     #[error(".{ext} is not declared for {edition}")]
     NoTarget { ext: &'static str, edition: String },
 
-    #[error("a .{ext} at RSC7 version {version} is not a layout OpenRage declares")]
+    #[error(
+        "{}RSC7 version {version} is not a layout OpenRage declares",
+        if ext.is_empty() { String::new() } else { format!("a .{ext} at ") }
+    )]
     Version { ext: &'static str, version: u32 },
 
     #[error("the built-in description of .{ext} is inconsistent: {problems}")]
@@ -208,9 +208,6 @@ pub enum Error {
 
     #[error("RSC7 version {version} is {formats}; open it by a path whose extension says which")]
     Ambiguous { version: u32, formats: String },
-
-    #[error("RSC7 version {version} is not a layout OpenRage declares")]
-    UnknownVersion { version: u32 },
 }
 
 /// A format's own error for a save it refused, kept whole so a caller can downcast it.
@@ -315,9 +312,6 @@ impl Clone for Error {
             DataTooLarge { size, max } => DataTooLarge {
                 size: *size,
                 max: *max,
-            },
-            InvalidData { context } => InvalidData {
-                context: context.clone(),
             },
             UnsupportedBehaviourWrite { type_name } => UnsupportedBehaviourWrite {
                 type_name: type_name.clone(),
@@ -452,7 +446,6 @@ impl Clone for Error {
                 version: *version,
                 formats: formats.clone(),
             },
-            UnknownVersion { version } => UnknownVersion { version: *version },
         }
     }
 }

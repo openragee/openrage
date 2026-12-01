@@ -38,8 +38,9 @@ pub struct PropReport {
 }
 
 fn refuse<T>(context: impl Into<String>) -> Result<T> {
-    Err(Error::InvalidData {
-        context: context.into(),
+    Err(Error::Invalid {
+        what: "Invalid data".into(),
+        why: context.into(),
     })
 }
 
@@ -135,8 +136,9 @@ fn shader_of(stock: &RmcDrawable<Gen8>, opaque: bool) -> Result<&gen8::GrcInstan
         .as_deref()
         .and_then(|g| g.shaders.iter().find(|s| (s.draw_bucket == 0) == opaque))
         .map(|s| &**s)
-        .ok_or_else(|| Error::InvalidData {
-            context: format!(
+        .ok_or_else(|| Error::Invalid {
+            what: "Invalid data".into(),
+            why: format!(
                 "the {} stock prop has no such shader",
                 if opaque { "opaque" } else { "alpha" }
             ),
@@ -156,14 +158,16 @@ pub fn as_prop(
         .lods
         .iter()
         .find_map(|l| l.models.first())
-        .ok_or_else(|| Error::InvalidData {
-            context: "the opaque stock prop has no model".into(),
+        .ok_or_else(|| Error::Invalid {
+            what: "Invalid data".into(),
+            why: "the opaque stock prop has no model".into(),
         })?;
     let stock_geometry = stock_model
         .geometries
         .first()
-        .ok_or_else(|| Error::InvalidData {
-            context: "the opaque stock prop has no geometry".into(),
+        .ok_or_else(|| Error::Invalid {
+            what: "Invalid data".into(),
+            why: "the opaque stock prop has no geometry".into(),
         })?;
 
     // The mesh, in the frame of the bone, with the vertex a prop has.
@@ -231,8 +235,9 @@ pub fn as_prop(
     let group = made
         .shader_group
         .as_deref_mut()
-        .ok_or_else(|| Error::InvalidData {
-            context: "the component has no shader group".into(),
+        .ok_or_else(|| Error::Invalid {
+            what: "Invalid data".into(),
+            why: "the component has no shader group".into(),
         })?;
     let (diffuse, bump, spec) = (
         string_hash_str("DiffuseSampler"),

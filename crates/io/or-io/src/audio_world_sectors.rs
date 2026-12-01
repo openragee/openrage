@@ -89,8 +89,9 @@ impl AudioWorldSectors {
 }
 
 fn refuse(why: String) -> Error {
-    Error::InvalidData {
-        context: format!("audio world sectors: {why}"),
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!("audio world sectors: {why}"),
     }
 }
 

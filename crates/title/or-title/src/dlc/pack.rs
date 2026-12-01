@@ -287,8 +287,9 @@ pub fn build_pack_with(
 ) -> Result<PackDocuments> {
     let problems = spec.problems();
     if !problems.is_empty() {
-        return Err(Error::InvalidData {
-            context: format!("this pack would not load:\n  {}", problems.join("\n  ")),
+        return Err(Error::Invalid {
+            what: "Invalid data".into(),
+            why: format!("this pack would not load:\n  {}", problems.join("\n  ")),
         });
     }
 

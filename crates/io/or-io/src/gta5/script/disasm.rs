@@ -135,8 +135,9 @@ impl std::error::Error for DecodeError {}
 
 impl From<DecodeError> for Error {
     fn from(e: DecodeError) -> Self {
-        Error::InvalidData {
-            context: e.to_string(),
+        Error::Invalid {
+            what: "Invalid data".into(),
+            why: e.to_string(),
         }
     }
 }

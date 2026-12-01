@@ -156,8 +156,9 @@ impl Reader<'_> {
 }
 
 fn refuse(why: String) -> Error {
-    Error::InvalidData {
-        context: format!("navprecalc: {why}"),
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!("navprecalc: {why}"),
     }
 }
 

@@ -901,8 +901,9 @@ fn gaps_between(
 }
 
 fn refuse(why: String) -> Error {
-    Error::InvalidData {
-        context: format!("awc: {why}"),
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!("awc: {why}"),
     }
 }
 

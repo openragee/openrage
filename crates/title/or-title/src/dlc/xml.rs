@@ -8,8 +8,9 @@ use or_io::error::Error;
 pub type Result<T> = std::result::Result<T, Error>;
 
 pub(crate) fn xml_err(msg: impl Into<String>) -> Error {
-    Error::InvalidData {
-        context: msg.into(),
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: msg.into(),
     }
 }
 

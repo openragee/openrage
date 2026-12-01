@@ -83,7 +83,10 @@ impl CrSkeletonData {
         inverse_transform: Mat34V,
         default_transform: Mat34V,
     ) -> Result<usize, crate::Error> {
-        let refuse = |context: String| crate::Error::InvalidData { context };
+        let refuse = |context: String| crate::Error::Invalid {
+            what: "Invalid data".into(),
+            why: context,
+        };
         if let Some(existing) = self.bones.iter().position(|b| b.bone_id == bone.bone_id) {
             return Err(refuse(format!(
                 "bone {existing} (`{}`) already holds id {:#x}, so `{}` would be unreachable \
@@ -133,7 +136,10 @@ impl CrSkeletonData {
     /// one entry to a bone, a parent index that is not a bone or whose chain does not end, and a
     /// bone whose chain scales to nothing along an axis, which has no inverse.
     pub fn rebuild_rest_pose(&mut self, index: usize) -> Result<(), crate::Error> {
-        let refuse = |context: String| crate::Error::InvalidData { context };
+        let refuse = |context: String| crate::Error::Invalid {
+            what: "Invalid data".into(),
+            why: context,
+        };
         let count = self.bones.len();
         if index >= count {
             return Err(refuse(format!("bone {index} in a skeleton of {count}")));
@@ -175,7 +181,10 @@ impl CrSkeletonData {
 
     /// Bone `bone` then each parent above it, up to a root.
     fn chain_of(&self, bone: usize) -> Result<Vec<usize>, crate::Error> {
-        let refuse = |context: String| crate::Error::InvalidData { context };
+        let refuse = |context: String| crate::Error::Invalid {
+            what: "Invalid data".into(),
+            why: context,
+        };
         let mut chain = vec![bone];
         loop {
             let last = chain[chain.len() - 1];

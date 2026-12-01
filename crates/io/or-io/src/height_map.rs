@@ -245,8 +245,9 @@ impl HeightMap {
 }
 
 fn refuse(why: String) -> Error {
-    Error::InvalidData {
-        context: format!("heightmap: {why}"),
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!("heightmap: {why}"),
     }
 }
 

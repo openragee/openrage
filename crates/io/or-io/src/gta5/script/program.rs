@@ -202,8 +202,9 @@ impl ScrProgram {
 }
 
 fn invalid(what: &str, why: Unresolvable) -> Error {
-    Error::InvalidData {
-        context: format!("script {what}: {why}"),
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!("script {what}: {why}"),
     }
 }
 
@@ -229,8 +230,9 @@ fn read_paged(image: Image<'_>, table: u64, length: usize, what: &str) -> Result
         return Ok(Vec::new());
     }
     if table == NULL_PTR {
-        return Err(Error::InvalidData {
-            context: format!("script states {length} bytes of {what} behind a null page table"),
+        return Err(Error::Invalid {
+            what: "Invalid data".into(),
+            why: format!("script states {length} bytes of {what} behind a null page table"),
         });
     }
     let pages = ScrProgram::pages_for(length);

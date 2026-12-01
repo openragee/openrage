@@ -7,8 +7,9 @@ use crate::codec::texture::MAX_DECODE_DIMENSION;
 use crate::error::{Error, Result};
 
 fn refuse(why: impl std::fmt::Display) -> Error {
-    Error::InvalidData {
-        context: format!("failed to read the PSD: {why}"),
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!("failed to read the PSD: {why}"),
     }
 }
 

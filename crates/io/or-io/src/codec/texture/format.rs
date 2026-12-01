@@ -847,8 +847,9 @@ pub fn format_of_dds(dds: &crate::dds::Dds) -> crate::Result<(GrcTextureFormat, 
             let pf = &dds.header.pixel_format;
             if pf.flags & pixel_format_flags::FOURCC != 0 {
                 let Some(format) = GrcTextureFormat::from_fourcc(pf.four_cc) else {
-                    return Err(Error::InvalidData {
-                        context: format!("unsupported DDS FourCC {:#010X}", pf.four_cc),
+                    return Err(Error::Invalid {
+                        what: "Invalid data".into(),
+                        why: format!("unsupported DDS FourCC {:#010X}", pf.four_cc),
                     });
                 };
                 (format, false)
@@ -863,8 +864,9 @@ pub fn format_of_dds(dds: &crate::dds::Dds) -> crate::Result<(GrcTextureFormat, 
             } else if pf.flags & pixel_format_flags::ALPHA != 0 && pf.rgb_bit_count == 8 {
                 (GrcTextureFormat::A8, false)
             } else {
-                return Err(Error::InvalidData {
-                    context: format!(
+                return Err(Error::Invalid {
+                    what: "Invalid data".into(),
+                    why: format!(
                         "unsupported DDS pixel format: flags {:#X}, {} bpp",
                         pf.flags, pf.rgb_bit_count
                     ),
@@ -873,8 +875,9 @@ pub fn format_of_dds(dds: &crate::dds::Dds) -> crate::Result<(GrcTextureFormat, 
         }
     };
     if format == GrcTextureFormat::None {
-        return Err(Error::InvalidData {
-            context: "DDS pixel format is not one OpenRage can represent".to_string(),
+        return Err(Error::Invalid {
+            what: "Invalid data".into(),
+            why: "DDS pixel format is not one OpenRage can represent".to_string(),
         });
     }
     Ok((format, srgb))

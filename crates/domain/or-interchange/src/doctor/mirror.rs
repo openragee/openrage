@@ -134,8 +134,9 @@ impl MirrorReport {
 }
 
 fn refuse<T>(context: impl Into<String>) -> Result<T> {
-    Err(Error::InvalidData {
-        context: context.into(),
+    Err(Error::Invalid {
+        what: "Invalid data".into(),
+        why: context.into(),
     })
 }
 

@@ -159,8 +159,9 @@ pub fn depth_of(path: &Path, bytes: &[u8]) -> Result<Depth> {
     };
     let decoder = image::ImageReader::with_format(std::io::Cursor::new(bytes), kind)
         .into_decoder()
-        .map_err(|e| Error::InvalidData {
-            context: format!("failed to read the header of {}: {e}", format.label()),
+        .map_err(|e| Error::Invalid {
+            what: "Invalid data".into(),
+            why: format!("failed to read the header of {}: {e}", format.label()),
         })?;
     Ok(match decoder.color_type() {
         image::ColorType::L16
@@ -173,8 +174,9 @@ pub fn depth_of(path: &Path, bytes: &[u8]) -> Result<Depth> {
 }
 
 fn of_path_or_refuse(path: &Path) -> Result<SourceFormat> {
-    SourceFormat::of_path(path).ok_or_else(|| Error::InvalidData {
-        context: format!(
+    SourceFormat::of_path(path).ok_or_else(|| Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!(
             "{}: expected one of {}",
             path.display(),
             SourceFormat::EXTENSIONS.map(|e| format!(".{e}")).join(", ")
@@ -197,8 +199,9 @@ pub fn load(path: impl AsRef<Path>) -> Result<RgbaImage> {
 
 fn decode_format(format: SourceFormat, bytes: &[u8], levels: &Levels) -> Result<Decoded> {
     let from = |kind| {
-        image::load_from_memory_with_format(bytes, kind).map_err(|e| Error::InvalidData {
-            context: format!("failed to decode {}: {e}", format.label()),
+        image::load_from_memory_with_format(bytes, kind).map_err(|e| Error::Invalid {
+            what: "Invalid data".into(),
+            why: format!("failed to decode {}: {e}", format.label()),
         })
     };
     let image = match format {
@@ -226,8 +229,9 @@ fn window(x: f32, (lo, hi): (f32, f32)) -> f32 {
 }
 
 fn bring_to_eight(image: DynamicImage, levels: &Levels, label: &str) -> Result<Decoded> {
-    let refuse = |why: &str| Error::InvalidData {
-        context: format!("{label}: {why}"),
+    let refuse = |why: &str| Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!("{label}: {why}"),
     };
     if let Some((lo, hi)) = levels.clamp {
         if !(lo.is_finite() && hi.is_finite() && lo < hi) {
@@ -321,8 +325,9 @@ fn decode_dds(dds: &Dds) -> Result<RgbaImage> {
     let mip_count = dds.header.mip_map_count.max(1);
     let expected = format.total_size(width, height, mip_count) as usize;
     if dds.data.len() < expected {
-        return Err(Error::InvalidData {
-            context: format!(
+        return Err(Error::Invalid {
+            what: "Invalid data".into(),
+            why: format!(
                 "DDS payload is {} bytes but {width}x{height} {format:?} with {mip_count} \
                  mips needs {expected}",
                 dds.data.len(),

@@ -12,8 +12,9 @@ use or_shader_front::rdna_bind::{self, lighting};
 pub use or_shader_front::rdna_bind::lighting::Lights;
 
 /// The kinds of material that have a lighting program of their own here: the standard one,
-/// clear coat, emissive, translucency and skin. Any other kind is lit by the standard program.
-pub const LIT_KINDS: [u32; 5] = [0, 1, 4, 5, 29];
+/// clear coat, anisotropy, emissive, translucency, clear coat anisotropy and skin. Any other kind
+/// is lit by the standard program.
+pub const LIT_KINDS: [u32; 7] = [0, 1, 2, 4, 5, 13, 29];
 
 /// The effect whose technique lights the standard material's pixels, a pass a kind.
 const LIGHTING_EFFECT: &str = "tiled_lighting_standard";

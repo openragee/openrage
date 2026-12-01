@@ -1149,20 +1149,22 @@ fn fed(
                     // Deferred cutout pixel stages multiply alpha by the entity fade at byte 0 of
                     // the draw's fade record; at nought every pixel is discarded.
                     Some(Source::Game(super::forward::FADE))
-                        if kind == ShaderKind::Pixel && forward.is_none() =>
+                        if !lighting && kind == ShaderKind::Pixel && forward.is_none() =>
                     {
                         Feed::Stated(super::forward::fade_at_rest())
                     }
                     // Deferred emissive pixel stages (`standard_emissive_layer`,
                     // `standard_vehicle_emissive_layer`, etc.) multiply emission by the draw's
                     // 24-byte light record and by `FRAME_SCALE` (+4) before encoding target 5.
+                    // Lighting and tone passes (`lighting == true`) take `FRAME_SCALE` from the
+                    // frame itself via `lighting::at_rest`.
                     Some(Source::Game(super::forward::LIGHT_RECORDS))
-                        if kind == ShaderKind::Pixel && forward.is_none() =>
+                        if !lighting && kind == ShaderKind::Pixel && forward.is_none() =>
                     {
                         Feed::Stated(super::forward::LightRecord::AT_REST.bytes())
                     }
                     Some(Source::Game(super::forward::FRAME_SCALE))
-                        if kind == ShaderKind::Pixel && forward.is_none() =>
+                        if !lighting && kind == ShaderKind::Pixel && forward.is_none() =>
                     {
                         Feed::Stated(super::forward::frame_scale_at_rest())
                     }
@@ -1530,6 +1532,86 @@ mod tests {
             let counted = BTreeMap::from([(name, 1)]);
             assert_eq!(fed(counted), Err(Unfed::Approximated(name)), "{name}");
         }
+    }
+
+    #[test]
+    fn frame_scale_is_kept_by_the_frame_for_lighting_passes_and_stated_for_deferred_pixel_stages() {
+        let export = |target: u32, en: u32| [(0x3E << 26) | (target << 4) | en, 0];
+        let words = [
+            export(0, 15),
+            export(1, 15),
+            export(2, 15),
+            export(3, 15),
+            export(4, 3),
+        ]
+        .concat();
+        let native = Native {
+            program: crate::rdna::Program {
+                kind: ShaderKind::Pixel,
+                slot: 0,
+                words,
+                wave32: false,
+                inputs: Vec::new(),
+                vertex_inputs: Vec::new(),
+                position_read: 0,
+                front_face: false,
+                launch: None,
+            },
+            records: vec![Record {
+                class: Class::Srv,
+                register: 0,
+                root: 1,
+                offset: 0,
+                dwords: 4,
+                stride: 16,
+            }],
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+        };
+        let wgsl = "@group(0) @binding(0) var<uniform> scale: array<vec4<u32>, 1>;
+@fragment fn main() -> @location(0) vec4<f32> {
+    return vec4<f32>(bitcast<f32>(scale[0].y));
+}";
+        let lowered = || Lowered {
+            module: naga::front::wgsl::parse_str(wgsl).expect("the WGSL parses"),
+            resources: vec![Resource {
+                kind: ResourceKind::Buffer { stride: None },
+                at: Some(crate::rdna::Loc {
+                    root: 1,
+                    path: Vec::new(),
+                    offset: 0,
+                    index: None,
+                }),
+                words: None,
+                group: 0,
+                binding: 0,
+                count: None,
+                written: false,
+            }],
+            approximations: BTreeMap::new(),
+            half_slots: Default::default(),
+            subgroups: false,
+            intersections: Vec::new(),
+            region: None,
+        };
+        let table = Sgd5Table {
+            resources: vec![resource(0x05, 0, super::super::forward::FRAME_SCALE)],
+            ..Sgd5Table::default()
+        };
+        let deferred =
+            feed(&native, lowered(), &table, &Sgd5Table::default()).expect("deferred pixel feeds");
+        assert_eq!(
+            deferred.feeds[0].feed,
+            Feed::Stated(super::super::forward::frame_scale_at_rest())
+        );
+        let lit = feed_table(&native, lowered(), &table, &Sgd5Table::default())
+            .expect("lighting pixel feeds");
+        assert_eq!(
+            lit.feeds[0].feed,
+            Feed::Frame(super::super::forward_frame::Frame::Kept(
+                super::super::lighting::FRAME_SCALE
+            ))
+        );
     }
 
     fn resource(code: u8, slot: u16, name_hash: u32) -> Sgd5Resource {

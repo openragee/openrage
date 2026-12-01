@@ -17,6 +17,7 @@ fn turned(name: &str, parent: Option<u16>, rotation: Quat, translation: [f32; 3]
         name: name.to_string(),
         hash: hash(name),
         parent,
+        parent_hash: 0,
         rotation: rotation.to_array(),
         translation,
         scale: [1.0; 3],

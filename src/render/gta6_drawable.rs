@@ -1042,6 +1042,7 @@ mod tests {
             name: name.to_string(),
             hash: name_hash32(name.as_bytes()),
             parent: None,
+            parent_hash: 0,
             rotation: [0.0, 0.0, 0.0, 1.0],
             translation: [x, y, z],
             scale: [1.0; 3],

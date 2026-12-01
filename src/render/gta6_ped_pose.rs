@@ -222,6 +222,7 @@ fn load_one(
         .map_err(|e| format!("pose {clip_name}: {e}"))?;
     // Keep the figure centred in place (no root-motion offset).
     pose.root_motion = or_anim::BoneTransform::IDENTITY;
+    apply_upper_arm_roll_bones(&raw_skel, &mut pose);
     let (mut world, mut skin) = or_anim::gta6::posed_matrices(&pose, &anim_skel);
     // Strip the clip's global root yaw and XY offset so every posed ped stands centred and faces
     // the exact bind-pose front direction (-Y), matching unposed parts and keeping male/female
@@ -245,6 +246,7 @@ fn load_one(
             *w = align * *w;
         }
     }
+    apply_deltoid_swing(&raw_skel, &world, &mut skin);
     let foot_rig = build_foot_rig(&raw_skel, &world);
     let mut skin_by_hash = HashMap::with_capacity(raw_skel.bones.len());
     let mut anchors = Vec::new();
@@ -286,6 +288,101 @@ fn load_one(
         foot_rig,
         unpitched_foot_by_hash: HashMap::new(),
     })
+}
+
+/// Distribute upper-arm axial twist across the three proximal-to-distal shoulder roll bones
+/// (`RB_*_Shoulder01/02/03`), matching the engine's roll-bone expression behaviour so the shoulder
+/// cap (`RB_*_Shoulder01`) does not inherit full humerus roll while `SKEL_*_Forearm` keeps it.
+fn apply_upper_arm_roll_bones(skel: &Skeleton, pose: &mut or_anim::Pose) {
+    for (ua_name, roll_bones) in [
+        (
+            "SKEL_L_UpperArm",
+            [
+                ("RB_L_Shoulder01", 1.0f32),
+                ("RB_L_Shoulder02", 2.0 / 3.0),
+                ("RB_L_Shoulder03", 1.0 / 3.0),
+            ],
+        ),
+        (
+            "SKEL_R_UpperArm",
+            [
+                ("RB_R_Shoulder01", 1.0f32),
+                ("RB_R_Shoulder02", 2.0 / 3.0),
+                ("RB_R_Shoulder03", 1.0 / 3.0),
+            ],
+        ),
+    ] {
+        let Some(ua_idx) = skel.bones.iter().position(|b| b.name == ua_name) else {
+            continue;
+        };
+        let bind_q = glam::Quat::from_array(skel.bones[ua_idx].rotation).normalize();
+        let posed_q = pose.locals()[ua_idx].rotation.normalize();
+        let rel_q = bind_q.conjugate() * posed_q;
+        // Local +X runs down the humerus toward the elbow; isolate axial twist around +X.
+        let twist = glam::Quat::from_xyzw(rel_q.x, 0.0, 0.0, rel_q.w).normalize();
+        let inv_twist = twist.conjugate();
+        for (rb_name, cancel_frac) in roll_bones {
+            let Some(rb_idx) = skel.bones.iter().position(|b| b.name == rb_name) else {
+                continue;
+            };
+            let cancel = glam::Quat::IDENTITY.slerp(inv_twist, cancel_frac);
+            let rb_bind = glam::Quat::from_array(skel.bones[rb_idx].rotation).normalize();
+            let mut local = pose.locals()[rb_idx];
+            local.rotation = (cancel * rb_bind).normalize();
+            pose.set_local(rb_idx as u16, local);
+        }
+    }
+}
+
+/// Blend the deltoid helper subtrees (`BM_*_Deltoid*`, parented to `SKEL_*_Clavicle`) halfway
+/// toward the untwisted upper-arm swing around the shoulder joint so bare shoulder skin tracks
+/// garment cap-sleeve skinning (`RB_*_Shoulder01` + `SKEL_*_Clavicle`) without poking through.
+fn apply_deltoid_swing(skel: &Skeleton, world: &[Mat4], skin: &mut [Mat4]) {
+    const DELTOID_FRAC: f32 = 0.5;
+    for (clav_name, rb1_name, delt_roots) in [
+        (
+            "SKEL_L_Clavicle",
+            "RB_L_Shoulder01",
+            [
+                "BM_L_DeltoidMid",
+                "BM_L_DeltoidFront",
+                "BM_L_DeltoidBack",
+                "BM_L_Deltoid",
+            ],
+        ),
+        (
+            "SKEL_R_Clavicle",
+            "RB_R_Shoulder01",
+            [
+                "BM_R_DeltoidMid",
+                "BM_R_DeltoidFront",
+                "BM_R_DeltoidBack",
+                "BM_R_Deltoid",
+            ],
+        ),
+    ] {
+        let (Some(clav_idx), Some(rb1_idx)) = (
+            skel.bones.iter().position(|b| b.name == clav_name),
+            skel.bones.iter().position(|b| b.name == rb1_name),
+        ) else {
+            continue;
+        };
+        let pivot = world[rb1_idx].w_axis.truncate();
+        let delta = skin[rb1_idx] * skin[clav_idx].inverse();
+        let (_, delta_rot, _) = delta.to_scale_rotation_translation();
+        let half_rot = glam::Quat::IDENTITY.slerp(delta_rot.normalize(), DELTOID_FRAC);
+        let swing_around_pivot = Mat4::from_translation(pivot)
+            * Mat4::from_quat(half_rot)
+            * Mat4::from_translation(-pivot);
+        for root_name in delt_roots {
+            let root_hash = name_hash32(root_name.as_bytes());
+            for hash in bone_subtree_hashes(skel, root_hash, None) {
+                if let Some(idx) = skel.bones.iter().position(|b| b.hash == hash) {
+                    skin[idx] = swing_around_pivot * skin[idx];
+                }
+            }
+        }
+    }
 }
 
 /// Collect the bone hashes of `root_hash` and all its descendants in `skel`, stopping before
@@ -426,8 +523,6 @@ fn helper_bone_target(name: &str) -> Option<u32> {
         || name.contains("ArmRoll")
         || name.contains("Bicep")
         || name.contains("Tricep")
-        || name.contains("Deltoid")
-        || name.contains("Delt")
         || name.contains("Shoulder")
     {
         if is_left {
@@ -437,7 +532,11 @@ fn helper_bone_target(name: &str) -> Option<u32> {
             return Some(SKEL_R_UPPERARM);
         }
     }
-    if name.contains("Clavicle") || name.contains("Trap") {
+    if name.contains("Clavicle")
+        || name.contains("Deltoid")
+        || name.contains("Delt")
+        || name.contains("Trap")
+    {
         if is_left {
             return Some(SKEL_L_CLAVICLE);
         }
@@ -626,6 +725,11 @@ impl PedPose {
                     if let Some(m) = self.lookup(bone.hash, keep_flat_foot) {
                         return m;
                     }
+                    if bone.parent_hash != 0 {
+                        if let Some(m) = self.lookup(bone.parent_hash, keep_flat_foot) {
+                            return m;
+                        }
+                    }
                     if let Some(target) = helper_bone_target(&bone.name) {
                         if let Some(m) = self.lookup(target, keep_flat_foot) {
                             return m;
@@ -810,10 +914,11 @@ mod tests {
             foot_rig: None,
             unpitched_foot_by_hash: HashMap::new(),
         };
-        let make_bone = |name: &str, pos: Vec3| headerless::Bone {
+        let make_bone = |name: &str, parent_hash: u32, pos: Vec3| headerless::Bone {
             name: name.into(),
             hash: name_hash32(name.as_bytes()),
             parent: None,
+            parent_hash,
             rotation: [0.0, 0.0, 0.0, 1.0],
             translation: pos.to_array(),
             scale: [1.0; 3],
@@ -826,9 +931,11 @@ mod tests {
         };
         let skel = Skeleton {
             bones: vec![
-                make_bone("GM_U01_L_UpperArm01_O", Vec3::new(-0.25, 0.0, 1.35)),
-                make_bone("GM_L01_R_Calf02_O", Vec3::new(0.12, 0.0, 0.30)),
-                make_bone("GM_U01_C_UnknownTorso", Vec3::new(0.0, 0.02, 1.31)),
+                make_bone("GM_U01_L_UpperArm01_O", 0, Vec3::new(-0.25, 0.0, 1.35)),
+                make_bone("GM_L01_R_Calf02_O", 0, Vec3::new(0.12, 0.0, 0.30)),
+                make_bone("GM_U01_C_UnknownTorso", 0, Vec3::new(0.0, 0.02, 1.31)),
+                // Explicit external parent hash (0x2C) takes precedence over name heuristics.
+                make_bone("GM_U01_L_UpperArm_Pinned", SKEL_SPINE3, Vec3::ZERO),
             ],
         };
         assert_eq!(
@@ -841,6 +948,10 @@ mod tests {
         );
         assert_eq!(
             pose.matrix_for(skel.bones[2].hash, std::slice::from_ref(&skel), false),
+            spine_mat
+        );
+        assert_eq!(
+            pose.matrix_for(skel.bones[3].hash, std::slice::from_ref(&skel), false),
             spine_mat
         );
     }
@@ -903,5 +1014,69 @@ mod tests {
         let m11 = f32::from_le_bytes(bytes[20..24].try_into().unwrap());
         let m22 = f32::from_le_bytes(bytes[40..44].try_into().unwrap());
         assert!((m00 - 1.0).abs() < 1e-6 && (m11 - 1.0).abs() < 1e-6 && (m22 - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn shoulder_roll_bones_distribute_twist_and_deltoid_tracks_half_swing() {
+        let make = |name: &str, parent: Option<u16>, tr: Vec3| headerless::Bone {
+            name: name.into(),
+            hash: name_hash32(name.as_bytes()),
+            parent,
+            parent_hash: 0,
+            rotation: [0.0, 0.0, 0.0, 1.0],
+            translation: tr.to_array(),
+            scale: [1.0; 3],
+            inverse_bind: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.0; 3]],
+        };
+        let mut raw = Skeleton {
+            bones: vec![
+                make("SKEL_L_Clavicle", None, Vec3::new(0.03, 0.0, 0.38)),
+                make("SKEL_L_UpperArm", Some(0), Vec3::new(0.13, 0.0, 0.0)),
+                make("RB_L_Shoulder01", Some(1), Vec3::ZERO),
+                make("RB_L_Shoulder02", Some(1), Vec3::new(0.08, 0.0, 0.0)),
+                make("RB_L_Shoulder03", Some(1), Vec3::new(0.16, 0.0, 0.0)),
+                make("SKEL_L_Forearm", Some(1), Vec3::new(0.24, 0.0, 0.0)),
+                make("BM_L_DeltoidMid", Some(0), Vec3::new(0.10, 0.0, 0.05)),
+                make("MH_L_HumerusHead", Some(6), Vec3::new(0.03, 0.0, -0.04)),
+            ],
+        };
+        // Populate matching inverse_bind matrices from bind world positions.
+        let mut world_bind = Vec::with_capacity(raw.bones.len());
+        for i in 0..raw.bones.len() {
+            let parent_w = raw.bones[i]
+                .parent
+                .map_or(Mat4::IDENTITY, |p| world_bind[usize::from(p)]);
+            let w = parent_w * Mat4::from_translation(Vec3::from(raw.bones[i].translation));
+            let inv = w.inverse();
+            raw.bones[i].inverse_bind = [
+                inv.x_axis.truncate().to_array(),
+                inv.y_axis.truncate().to_array(),
+                inv.z_axis.truncate().to_array(),
+                inv.w_axis.truncate().to_array(),
+            ];
+            world_bind.push(w);
+        }
+        let anim_skel = or_anim::gta6::skeleton(&raw);
+        let mut pose = or_anim::Pose::bind(&anim_skel);
+        // Swing 40 deg around Y (arm drops) plus 30 deg axial twist around X.
+        let swing = glam::Quat::from_rotation_y(40f32.to_radians());
+        let twist = glam::Quat::from_rotation_x(30f32.to_radians());
+        let mut ua = pose.locals()[1];
+        ua.rotation = (swing * twist).normalize();
+        pose.set_local(1, ua);
+
+        apply_upper_arm_roll_bones(&raw, &mut pose);
+        let (world, mut skin) = or_anim::gta6::posed_matrices(&pose, &anim_skel);
+        apply_deltoid_swing(&raw, &world, &mut skin);
+
+        let rot_of = |idx: usize| skin[idx].to_scale_rotation_translation().1.normalize();
+        // RB_L_Shoulder01 keeps full swing and cancels axial twist.
+        assert!(rot_of(2).angle_between(swing) < 1e-4);
+        // SKEL_L_Forearm keeps both swing and full twist.
+        assert!(rot_of(5).angle_between((swing * twist).normalize()) < 1e-4);
+        // BM_L_DeltoidMid and its child MH_L_HumerusHead rotate halfway (~20 deg) toward swing.
+        let half = glam::Quat::from_rotation_y(20f32.to_radians());
+        assert!(rot_of(6).angle_between(half) < 1e-4);
+        assert!(rot_of(7).angle_between(half) < 1e-4);
     }
 }

@@ -349,6 +349,7 @@ mod tests {
                 palette: 0,
                 tints: [255; 3],
                 layered: 0,
+                tags: Vec::new(),
                 states: vec![AssetState {
                     name: BASE,
                     drawable: 0xD1,

@@ -388,6 +388,9 @@ pub struct MeshletScene {
     number: u64,
     /// The ground laid under the model, drawn into the targets after its surfaces.
     ground: ground::Ground,
+    /// Strand hair ribbons (scalp hair, beards, brows, lashes) drawn into the targets after the
+    /// model's surfaces so the game's deferred lighting lights them.
+    hair: hair::Hair,
     /// The map whose first row the sun's shadow is cast into, and the camera's matrix and the light's, which a
     /// frame copies in turn to where the surfaces read the view.
     shadow_map: wgpu::TextureView,
@@ -1554,6 +1557,7 @@ impl MeshletScene {
             &mut made,
         )?;
         let ground = ground::Ground::new(device, &formats);
+        let hair = hair::Hair::new(device, &formats);
         Ok(Some(Self {
             draws,
             made,
@@ -1574,6 +1578,7 @@ impl MeshletScene {
             frame_light: Default::default(),
             number: PREPARED.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             ground,
+            hair,
             shadow_map,
             matrices,
             rest: Vec::new(),
@@ -1757,6 +1762,12 @@ impl MeshletScene {
     }
 
     /// Write what moved of this frame's view and light, and take in what a recording draws again for it.
+    /// Upload strand hair ribbon vertices to draw into the deferred G-buffer alongside the model.
+    pub fn set_hair(&mut self, device: &wgpu::Device, vertices: &[HairVertex]) {
+        self.hair.set_vertices(device, vertices);
+        self.kept.borrow_mut().stale.targets = true;
+    }
+
     pub fn update(&self, queue: &wgpu::Queue, lighting: &Lighting) {
         self.calls.set(MeshletCalls::default());
         let cast = sun_shadow::cast_of(&lighting.sky).filter(|_| !self.casts_no_shadow());
@@ -1776,11 +1787,12 @@ impl MeshletScene {
         self.over.update(lighting.camera);
         if writes.view || writes.light {
             let (written, moved) = self.ground.write(queue, lighting);
+            let hair_written = self.hair.write(queue, lighting);
             // The ground is a surface of the targets: one that moved is drawn into them again.
             self.kept.borrow_mut().stale.targets |= moved;
             self.count(|calls| {
-                calls.writes += 1;
-                calls.written += written as u64;
+                calls.writes += 1 + u32::from(hair_written > 0);
+                calls.written += (written + hair_written) as u64;
             });
         }
         if let (Some(tile), true) = (tile, writes.matrices) {
@@ -1893,6 +1905,12 @@ impl MeshletScene {
             multiview_mask: None,
         });
         self.draw_surfaces(&mut pass, false);
+        if self.hair.record(&mut pass) {
+            self.count(|calls| {
+                calls.draws += 1;
+                calls.binds += 1;
+            });
+        }
         if self.ground.record(&mut pass) {
             self.count(|calls| {
                 calls.draws += 2;
@@ -1917,6 +1935,7 @@ mod frame_shadow;
 mod frame_steps;
 mod frame_tone;
 mod ground;
+mod hair;
 mod resolve;
 mod scene;
 mod shared;
@@ -1932,6 +1951,7 @@ pub use frame_light::{
 pub use frame_shadow::Cascades;
 pub use frame_steps::{FrameCompute, FrameComputeStages, FrameDraw, FrameDrawStages};
 pub use frame_tone::{Curve, Filmic, FrameTone, FrameToneStages, Tone};
+pub use hair::HairVertex;
 use resolve::RESOLVE;
 pub use scene::{falls_on, nine_of, Clouds, Dome, Scene};
 pub use shared::Uploads;

@@ -72,6 +72,18 @@ pub struct AssetKit {
     /// The name hash of the layered material its part is drawn in, 0 for none: a key of the
     /// materials a build's materials files state.
     pub layered: u32,
+    /// Its `PropertyTags`, each key with its values, in the body's order.
+    #[serde(default)]
+    pub tags: Vec<(u32, Vec<u32>)>,
+}
+
+impl AssetKit {
+    /// The values of its tag `key`; empty where it states none.
+    pub fn tag(&self, key: u32) -> &[u32] {
+        (self.tags.iter())
+            .find_map(|(k, values)| (*k == key).then_some(&values[..]))
+            .unwrap_or(&[])
+    }
 }
 
 /// One state of an asset kit: the 64-bit name words of its drawable and its three maps.
@@ -247,6 +259,23 @@ impl PedCatalogue {
         0
     }
 
+    /// The values of tag `key` on `kit`, or on the nearest kit it takes its template from that
+    /// states it; empty where none does.
+    pub fn worn_tag<'a>(&'a self, kit: &'a AssetKit, key: u32) -> &'a [u32] {
+        let mut at = kit;
+        for _ in 0..=self.asset_kits().count() {
+            let values = at.tag(key);
+            if !values.is_empty() {
+                return values;
+            }
+            match (self.asset_kits()).find(|k| k.id == at.template_name && k.id != 0) {
+                Some(template) => at = template,
+                None => break,
+            }
+        }
+        &[]
+    }
+
     /// The drawable word of state `state` of `kit`, its own or a template's; 0 where none
     /// states one.
     pub fn drawable(&self, kit: &AssetKit, state: u32) -> u64 {
@@ -362,7 +391,20 @@ fn asset_kit(kit: &Members) -> Result<AssetKit> {
         palette: kit.hash(lit(b"Palette")),
         tints: [b"Tint0", b"Tint1", b"Tint2"].map(|tint| kit.word(lit(tint)) as u8),
         layered: kit.hash(LAYERED),
+        tags: property_tags(kit),
     })
+}
+
+fn property_tags(kit: &Members) -> Vec<(u32, Vec<u32>)> {
+    match kit.get(lit(b"PropertyTags")) {
+        Some(Value::Map(pairs)) => (pairs.iter())
+            .map(|(key, values)| match values {
+                Value::Array(items) => (hash_of(key), items.iter().map(hash_of).collect()),
+                _ => (hash_of(key), Vec::new()),
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// A pair of a state's map of further assets: its key, and the `AssetName` word its structure
@@ -402,15 +444,7 @@ fn set_kit(kit: &Members) -> Result<SetKit> {
             _ => 0.0,
         },
         members,
-        tags: match kit.get(lit(b"PropertyTags")) {
-            Some(Value::Map(pairs)) => (pairs.iter())
-                .map(|(key, values)| match values {
-                    Value::Array(items) => (hash_of(key), items.iter().map(hash_of).collect()),
-                    _ => (hash_of(key), Vec::new()),
-                })
-                .collect(),
-            _ => Vec::new(),
-        },
+        tags: property_tags(kit),
     })
 }
 

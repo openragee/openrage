@@ -474,6 +474,8 @@ struct KitDressing<'m> {
         or_io::gta6::ped_assets::PedTextures,
     )>,
     kind: PedKind,
+    catalogue: or_io::gta6::ped_catalogue::PedCatalogue,
+    character: or_io::gta6::ped_catalogue::SetKit,
 }
 
 /// What the chosen character of the kit whose catalogue is at `kit` wears: each part's model
@@ -526,7 +528,13 @@ fn kit_parts<'m>(
         );
         parts.push((*model, textures));
     }
-    Ok(KitDressing { parts, kind })
+    let character = character.clone();
+    Ok(KitDressing {
+        parts,
+        kind,
+        catalogue: body,
+        character,
+    })
 }
 
 /// Each kit of `kits`, a catalogue by its name, photographed as the parts its chosen character
@@ -557,6 +565,7 @@ fn photograph_kits(
     };
     println!("the build's ped asset lists are read");
     let poses = crate::render::gta6_ped_pose::load_human_poses(root);
+    let hair_lib = crate::render::gta6_hair::HairLibrary::load(root);
     crate::render::gta6_meshlets::frame_beside(true);
     let mut settle = FIRST_SETTLE;
     for (name, kit) in kits {
@@ -584,6 +593,12 @@ fn photograph_kits(
             PedKind::Female => poses.female.clone(),
             PedKind::Other => None,
         };
+        let hair_verts = hair_lib
+            .as_ref()
+            .map(|lib| lib.build_for_kit(&dressing.catalogue, &dressing.character, pose.as_deref()))
+            .filter(|v| !v.is_empty())
+            .map(std::sync::Arc::new);
+        crate::render::gta6_hair::set_active(hair_verts);
         crate::render::gta6_ped_pose::set_active(pose);
         index::dress(Some(
             (parts.iter())
@@ -608,6 +623,7 @@ fn photograph_kits(
         });
         tally.record(name, made);
     }
+    crate::render::gta6_hair::set_active(None);
     crate::render::gta6_ped_pose::set_active(None);
     crate::render::gta6_meshlets::show_beside(None);
     crate::render::gta6_meshlets::frame_beside(false);
@@ -781,6 +797,7 @@ mod tests {
             palette: 0,
             tints: [255; 3],
             layered: 0,
+            tags: Vec::new(),
         };
         let shirt = drawable_word("tshirt_mr1_000_full");
         let gore_head = drawable_word("goreh_mr1_003");

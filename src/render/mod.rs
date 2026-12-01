@@ -7,6 +7,7 @@ pub mod gta6_cloth;
 pub mod gta6_drawable;
 pub(crate) mod gta6_frame_light;
 pub mod gta6_glass_panes;
+pub(crate) mod gta6_hair;
 pub(crate) mod gta6_instances;
 pub(crate) mod gta6_layers;
 pub(crate) mod gta6_maps;

@@ -29,7 +29,7 @@ fn perspective_is_reverse_z() {
     );
 }
 
-fn bytes_test_device(what: &str) -> Option<(wgpu::Device, wgpu::Queue)> {
+pub(super) fn bytes_test_device(what: &str) -> Option<(wgpu::Device, wgpu::Queue)> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::all(),
         flags: wgpu::InstanceFlags::default(),

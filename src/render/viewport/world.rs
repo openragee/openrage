@@ -54,7 +54,7 @@ struct Mesh {
     /// How often its texture turns over its surface, in turns a metre.
     density: f32,
     /// The mesh as the renderer draws it, and the making of its material it was built with.
-    drawn: Option<(Arc<WorldMesh>, u64)>,
+    drawn: Option<(Arc<WorldMesh>, (u64, u64))>,
 }
 
 /// One level of detail of a model, drawn while the camera is nearer than `until` metres.
@@ -143,8 +143,12 @@ pub(super) struct WorldGpu {
     free_materials: Vec<u32>,
     /// What the device may hold, worked out the first frame.
     budgets: Option<Budgets>,
-    /// The plain mode a person chose for a world; Material until one is chosen.
+    /// The mode a person chose for a world; Material until one is chosen.
     mode: Option<ShadingMode>,
+    /// Whether the world on screen may be drawn in Shaded: its title's programs are translated and read. Said by its panel each frame.
+    pub(super) shaded_offered: bool,
+    /// The pack the frame of a Shaded world was made for, by its epoch; none while no world is drawn in Shaded.
+    shaded_for: Option<u64>,
     frame: u64,
     /// Whether the world panel asked for the world this frame.
     pub(super) shown: bool,
@@ -200,16 +204,71 @@ fn merged(mut wanted: Vec<(f32, u64, u32)>) -> Vec<(f32, u64, u32)> {
 }
 
 impl RenderBridge {
-    /// The plain mode a world is drawn in: Material until a person chooses another.
+    /// The mode a person chose for a world: Material until one is chosen.
     pub fn world_mode(&self) -> ShadingMode {
         self.world.mode.unwrap_or(ShadingMode::Material)
     }
 
-    /// Draw a world in `mode` from the next frame on; a mode a world has no drawing for is not taken.
+    /// The plain mode a world is drawn in where it is not drawn in Shaded: the one chosen, and Material where Shaded was.
+    pub(super) fn world_plain_mode(&self) -> ShadingMode {
+        match self.world_mode() {
+            ShadingMode::Shaded => ShadingMode::Material,
+            plain => plain,
+        }
+    }
+
+    /// Draw a world in `mode` from the next frame on; a mode a world has no drawing for is not taken, and Shaded only where the world on screen is offered it.
     pub fn set_world_mode(&mut self, mode: ShadingMode) {
         let plain = matches!(mode, ShadingMode::Solid | ShadingMode::Material);
-        if plain || (mode == ShadingMode::Wireframe && self.world_wireframes()) {
+        let shaded = mode == ShadingMode::Shaded && self.world_shaded_drawable();
+        if plain || shaded || (mode == ShadingMode::Wireframe && self.world_wireframes()) {
             self.world.mode = Some(mode);
+        }
+    }
+
+    /// Say whether the world on screen may be drawn in Shaded, which its panel knows by its title: asked each frame, and forgotten by the next.
+    pub fn offer_world_shaded(&mut self, offered: bool) {
+        self.world.shaded_offered = offered;
+    }
+
+    /// Whether a frame of the world on screen can be drawn by the game's own programs: its panel offers it and a pack of them is read.
+    pub fn world_shaded_drawable(&self) -> bool {
+        self.world.shaded_offered && self.game_pack.is_some()
+    }
+
+    /// Whether the world is drawn in Shaded this frame: a person chose it and it can be.
+    pub fn world_shaded(&self) -> bool {
+        self.world.mode == Some(ShadingMode::Shaded) && self.world_shaded_drawable()
+    }
+
+    /// Make the frame of the game's own programs ready for a world where `shaded`, with no drawable's surfaces in it, and give it back to a drawable's viewport where not.
+    pub(super) fn frame_world_shaded(&mut self, shaded: bool) {
+        let pack = self.game_pack.clone().filter(|_| shaded);
+        let Some(pack) = pack else {
+            if self.world.shaded_for.take().is_some() {
+                self.renderer.set_world_pack(&self.device, None);
+                self.renderer.clear_deferred();
+            }
+            return;
+        };
+        if self.world.shaded_for == Some(self.game_pack_epoch) && self.renderer.has_deferred() {
+            return;
+        }
+        // What a drawable's viewport prepared is not the world's: its own path makes it again when it is shown.
+        self.drop_game_scene();
+        let made = self
+            .renderer
+            .prepare_deferred(&self.device, &self.queue, &pack, &[]);
+        match made {
+            Ok(_) => {
+                self.renderer.set_world_pack(&self.device, Some(pack));
+                self.world.shaded_for = Some(self.game_pack_epoch);
+            }
+            Err(error) => {
+                tracing::warn!(%error, "the frame of the game's programs did not prepare, so the world is drawn in Material");
+                self.world.shaded_for = None;
+                self.world.mode = Some(ShadingMode::Material);
+            }
         }
     }
 
@@ -266,7 +325,9 @@ impl RenderBridge {
         self.world.shown = true;
         self.world.frame += 1;
         let frame = self.world.frame;
-        self.mode = self.world_mode();
+        // No program of GTA VI draws its world yet.
+        self.frame_world_shaded(false);
+        self.mode = self.world_plain_mode();
         let bc = (self.device.features()).contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
         let budgets = self.world_budgets();
         let world = &mut self.world;
@@ -573,7 +634,7 @@ impl RenderBridge {
                 };
                 let with = (made, material.making);
                 let Some(drawn) =
-                    host::drawn_mesh(&world.store, &mesh.place, &mut mesh.drawn, with)
+                    host::drawn_mesh(&world.store, &mesh.place, &mut mesh.drawn, with, &None)
                 else {
                     continue;
                 };
@@ -619,6 +680,9 @@ impl RenderBridge {
 
     /// Take the world away where no panel asked for it this frame.
     pub(super) fn end_world(&mut self) {
+        if !self.world.shown {
+            self.frame_world_shaded(false);
+        }
         if !self.world.shown && self.renderer.has_world() {
             host::hand_nothing((&mut self.renderer, &*self.device, &*self.queue));
             self.world.laid_for = None;

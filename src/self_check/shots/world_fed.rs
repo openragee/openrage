@@ -109,6 +109,22 @@ impl Shell {
                 state.duplicate_world_selection();
             }
             WorldStep::Tool(mode) => state.workbench.maps.world_tool.mode = *mode,
+            WorldStep::Mode(mode) => {
+                self.fed_open(state)?;
+                // A script's run reads the pack of the game's shaders when it first asks for a frame drawn by them, as the editor reads it when it is baked.
+                if *mode == or_renderer::ShadingMode::Shaded
+                    && !self.bridge.game_shaders_available()
+                    && !self.bridge.set_game_pack_path(state.game_pack.root())
+                {
+                    let root = state.game_pack.root().display();
+                    return Err(format!("no pack of the game's shaders is read at {root}"));
+                }
+                self.bridge.set_world_mode(*mode);
+                if self.bridge.world_mode() != *mode {
+                    return Err(format!("this world is not drawn in {mode:?}"));
+                }
+                self.idle(state, 1)?;
+            }
             WorldStep::Pull(..) | WorldStep::LetGo => self.pull(state, step)?,
             WorldStep::Layers(words) => {
                 self.fed_open(state)?;

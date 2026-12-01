@@ -197,7 +197,7 @@ pub struct Given<'a> {
 }
 
 /// One view of a frame: the camera's, or a cascade's.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct View {
     pub view: Mat4,
     pub projection: Mat4,

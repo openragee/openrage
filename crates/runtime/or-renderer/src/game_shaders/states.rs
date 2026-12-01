@@ -24,6 +24,14 @@ impl Taken {
         write_mask: false,
         stencil: false,
     };
+    pub const ALL: Taken = Taken {
+        cull: true,
+        depth_write: true,
+        depth_compare: true,
+        blend: true,
+        write_mask: true,
+        stencil: true,
+    };
 }
 
 fn compare(value: u32) -> Option<wgpu::CompareFunction> {
@@ -295,6 +303,22 @@ pub fn drawn_as(
     target: &Target,
 ) -> (DrawState, Target) {
     Stated::of(states).over(taken, draw, target)
+}
+
+/// What a pipeline of a pass that states `stated` is built from in a step of the frame whose own states are `defaults`: `draw` and `target` with the step's states over them, then each block the pass states over those; and the stencil's reference a draw by it sets.
+// ⚠ A pass that states one state of a block states the whole block, its other fields at the engine's defaults and not at the step's.
+pub fn stated_over(
+    defaults: &[RenderState],
+    stated: &[RenderState],
+    draw: &DrawState,
+    target: &Target,
+) -> (DrawState, Target, u32) {
+    let (of_step, of_pass) = (Stated::of(defaults), Stated::of(stated));
+    let (draw, target) = of_step.over(Taken::ALL, draw, target);
+    let (draw, target) = of_pass.over(Taken::ALL, &draw, &target);
+    let reference = |stated: &Stated| stated.depth_stencil.as_ref()?.stencil_reference;
+    let set = reference(&of_pass).or_else(|| reference(&of_step));
+    (draw, target, set.unwrap_or(0))
 }
 
 #[cfg(test)]

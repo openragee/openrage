@@ -188,7 +188,7 @@ impl RenderBridge {
         self.renderer.set_skin(state.anim.skin_matrices.clone());
     }
 
-    fn drop_game_scene(&mut self) {
+    pub(super) fn drop_game_scene(&mut self) {
         self.game_scene_key = None;
         self.held.game_key = None;
         self.decoded = Default::default();

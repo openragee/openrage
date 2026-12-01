@@ -77,6 +77,8 @@ pub(super) enum WorldStep {
     LetGo,
     /// The layers shown, each by its title's word for it with the radius it is asked at where one is given, and no other; none for an empty list.
     Layers(Vec<(String, Option<f32>)>),
+    /// The mode the world is drawn in, as its pills choose it.
+    Mode(or_renderer::ShadingMode),
 }
 
 /// The words `world weather` takes, each with its state.
@@ -212,13 +214,22 @@ pub(super) fn parse(rest: &str) -> Result<WorldStep, String> {
                 other => Err(format!("no group state `{other}`; use on or off")),
             }
         }
+        "mode" => match rest {
+            "wireframe" => Ok(WorldStep::Mode(or_renderer::ShadingMode::Wireframe)),
+            "solid" => Ok(WorldStep::Mode(or_renderer::ShadingMode::Solid)),
+            "material" => Ok(WorldStep::Mode(or_renderer::ShadingMode::Material)),
+            "shaded" => Ok(WorldStep::Mode(or_renderer::ShadingMode::Shaded)),
+            other => Err(format!(
+                "no mode `{other}`; use wireframe, solid, material or shaded"
+            )),
+        },
         "weather" => (WEATHERS.iter().find(|(name, _)| *name == rest))
             .map(|(_, state)| WorldStep::Weather(*state))
             .ok_or(format!(
                 "no weather `{rest}`; use clear, cloudy, rain, storm or fog"
             )),
         other => Err(format!(
-            "no world step `{other}`; use camera, hour, clean, settle, converge, dump, modes, fly, glide, perf, move, group, weather or layers"
+            "no world step `{other}`; use camera, hour, clean, settle, converge, dump, modes, fly, glide, perf, move, group, weather, layers or mode"
         )),
     }
 }
@@ -577,6 +588,12 @@ impl Shell {
             }
             WorldStep::Layers(_) => {
                 return Err("the GTA VI World screen shows no layer of a title's stating".into());
+            }
+            WorldStep::Mode(mode) => {
+                self.bridge.set_world_mode(*mode);
+                if self.bridge.world_mode() != *mode {
+                    return Err(format!("the GTA VI world is not drawn in {mode:?}"));
+                }
             }
         }
         Ok(())

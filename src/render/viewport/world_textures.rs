@@ -139,6 +139,7 @@ fn write(
         height: (height >> level).max(1),
         depth_or_array_layers: 1,
     };
+    let stored = [format.remove_srgb_suffix()];
     let on_device = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("world-texture"),
         size: extent(0),
@@ -147,7 +148,11 @@ fn write(
         dimension: wgpu::TextureDimension::D2,
         format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
+        // A game's own program reads the texels as the file stores them, where a plain mode reads a colour.
+        view_formats: match format.is_srgb() {
+            true => &stored,
+            false => &[],
+        },
     });
     let (block_width, block_height) = format.block_dimensions();
     let block = format.block_copy_size(None).unwrap_or(4);
@@ -173,6 +178,15 @@ fn write(
         bytes += rows.len() as u64;
     }
     (on_device.create_view(&Default::default()), bytes)
+}
+
+/// `view` read as its file stores its texels, with no colour space: what a game's own program samples.
+pub(super) fn as_stored(view: &wgpu::TextureView) -> wgpu::TextureView {
+    let texture = view.texture();
+    texture.create_view(&wgpu::TextureViewDescriptor {
+        format: Some(texture.format().remove_srgb_suffix()),
+        ..Default::default()
+    })
 }
 
 /// How often a mesh's texture turns over its surface, in turns a metre: the square root of the

@@ -373,7 +373,7 @@ impl ViewportRenderer {
     }
 
     /// The constants the game's shaders read, from the camera of this frame.
-    pub(super) fn game_constants(
+    pub(crate) fn game_constants(
         &self,
         camera: &OrbitCamera,
         aspect: f32,
@@ -564,6 +564,7 @@ impl ViewportRenderer {
                 multiview_mask: None,
             });
             scene.record_gbuffer(&mut pass);
+            self.world.record_fed(&mut pass, 0);
         }
         self.gpu_mark(encoder, "g-buffer");
         if shadow.is_some() {

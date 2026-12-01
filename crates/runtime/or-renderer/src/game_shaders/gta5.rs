@@ -22,6 +22,29 @@ pub fn maps(model: &Model, lod: usize, mesh: usize) -> Vec<(u32, TextureAsk)> {
     })
 }
 
+/// A mesh's shader as its file states it, but for its maps: what the game's programs are given beside them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shader {
+    /// The hash of the shader's name.
+    pub effect: u32,
+    /// The file's draw bucket byte.
+    pub bucket: u8,
+    pub skinned: bool,
+    /// Each parameter by the hash of its name.
+    pub parameters: Vec<(u32, Vec<f32>)>,
+}
+
+/// The shader of mesh `mesh` of level `lod` of `model`; none for a model of another title and for a mesh no shader draws.
+pub fn shader(model: &Model, lod: usize, mesh: usize) -> Option<Shader> {
+    let (material, drawn_by) = materials(model)?.of_mesh(lod, mesh)?;
+    Some(Shader {
+        effect: material.shader,
+        bucket: material.draw_bucket,
+        skinned: drawn_by.skinned,
+        parameters: material.parameters.clone(),
+    })
+}
+
 /// The effect of `pack` that `material` names by the hash of its shader's name.
 pub fn effect_of<'p>(pack: &'p SpirvPack, material: &Material) -> Option<&'p Effect> {
     let named = |effect: &&Effect| {

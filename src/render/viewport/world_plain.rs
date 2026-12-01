@@ -25,7 +25,10 @@ use super::textures::upload;
 use super::{RenderBridge, WorldDrawn};
 use crate::state::gta6_world::worldview::CpuTexture;
 use crate::state::world_session::{ArrivedModel, WorldFeed};
+use or_renderer::game_shaders::gta5::Shader;
 use or_renderer::game_shaders::store::{Store, Stored};
+use or_renderer::world::FedMaterial;
+use or_renderer::ShadingMode;
 
 /// How many frames a model or a texture goes unused before it may be let go.
 const IDLE_FRAMES: u64 = 180;
@@ -44,8 +47,12 @@ struct Mesh {
     material: u32,
     /// Every map its material binds, each by the hash of its sampler's name.
     bound: Arc<[(u32, MapKey)]>,
-    /// The mesh as the renderer draws it, and the making of its material it was built with.
-    drawn: Option<(Arc<WorldMesh>, u64)>,
+    /// The mesh as the renderer draws it, and the makings of its materials it was built with.
+    drawn: Option<(Arc<WorldMesh>, (u64, u64))>,
+    /// Its shader as its file states it, which a game's own programs draw it with.
+    shader: Option<Arc<Shader>>,
+    /// What a Shaded frame draws it with, and the maps it was made of by their stamps.
+    fed: host::Fed,
 }
 
 struct Lod {
@@ -66,6 +73,8 @@ enum Slot {
 struct Map {
     /// On the device; `None` for one that did not read or did not go there.
     view: Option<wgpu::TextureView>,
+    /// The same texels read as the file stores them, which a game's own program samples.
+    stored: Option<wgpu::TextureView>,
     bytes: u64,
     /// The size it was asked for at, and whether what came is the largest there is.
     got: u32,
@@ -86,8 +95,8 @@ struct Material {
     away: f32,
 }
 
-/// What a layout was made for: the session, the selection, the camera, what is on the device and the height of the screen.
-type LaidFor = (u64, u64, [u32; 16], u64, u32);
+/// What a layout was made for: the session, the selection, the camera, what is on the device, the height of the screen and whether the frame is Shaded.
+type LaidFor = (u64, u64, [u32; 16], u64, u32, bool);
 
 /// A world fed through the seam, on the device.
 #[derive(Default)]
@@ -237,6 +246,8 @@ impl Plain {
                     bound: (bound.map(|(sampler, ask)| (*sampler, (ask.scope, ask.name))))
                         .collect(),
                     drawn: None,
+                    shader: mesh.shader.clone(),
+                    fed: None,
                 });
             }
             lods.push(Lod {
@@ -264,6 +275,7 @@ impl Plain {
         self.stamps += 1;
         let map = match made {
             Some((view, bytes, longest)) => Map {
+                stored: Some(super::textures::as_stored(&view)),
                 view: Some(view),
                 bytes,
                 got: ask.pixels,
@@ -279,6 +291,7 @@ impl Plain {
                 }
                 Map {
                     view: None,
+                    stored: None,
                     bytes: 0,
                     got: ask.pixels,
                     top: true,
@@ -353,6 +366,38 @@ impl Plain {
     }
 }
 
+/// Make what a game's own programs draw `mesh` with again where a map it binds came to the device, left it or came again since: its shader as its file states it, with each of its maps that is on the device read as the file stores it.
+fn fed_again(mesh: &mut Mesh, maps: &HashMap<MapKey, Map>) {
+    let Some(shader) = &mesh.shader else {
+        mesh.fed = None;
+        return;
+    };
+    let on_device = |key: &MapKey| {
+        maps.get(key)
+            .and_then(|map| Some((map.stored.as_ref()?, map)))
+    };
+    // One past the stamps of its maps, so that a material of no map on the device is counted too.
+    let stamps = mesh.bound.iter().filter_map(|(_, key)| on_device(key));
+    let making = stamps.fold(1u64, |sum, (_, map)| {
+        sum.wrapping_mul(1_000_003).wrapping_add(map.stamp)
+    });
+    if mesh.fed.as_ref().is_some_and(|(_, of)| *of == making) {
+        return;
+    }
+    let textures = mesh.bound.iter().filter_map(|(sampler, key)| {
+        let (stored, _) = on_device(key)?;
+        Some((*sampler, stored.clone()))
+    });
+    let fed = FedMaterial {
+        effect: shader.effect,
+        bucket: shader.bucket,
+        skinned: shader.skinned,
+        parameters: shader.parameters.clone(),
+        textures: textures.collect(),
+    };
+    mesh.fed = Some((Arc::new(fed), making));
+}
+
 /// What one frame laid out of a selection: the instances seen, in runs a model and level.
 struct Runs {
     /// Each run's model among the selection's, its level, where its instances start and end in the layout, and how near its nearest stands.
@@ -365,7 +410,14 @@ impl RenderBridge {
     pub fn refresh_world_feed(&mut self, feed: &mut dyn WorldFeed) {
         let started = Instant::now();
         self.world.shown = true;
-        self.mode = self.world_mode();
+        let shaded = self.world_shaded();
+        self.frame_world_shaded(shaded);
+        // ⚠ Asked again: a frame that did not prepare is drawn in Material.
+        let shaded = self.world_shaded();
+        self.mode = match shaded {
+            true => ShadingMode::Shaded,
+            false => self.world_plain_mode(),
+        };
         let bc = (self.device.features()).contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
         let budgets = self.world_budgets();
         self.world.plain.begin(feed.id());
@@ -437,6 +489,7 @@ impl RenderBridge {
             view_proj.to_cols_array().map(f32::to_bits),
             plain.changes,
             height,
+            shaded,
         );
         if plain.laid_for == Some(key) {
             self.world.cost.refresh = started.elapsed();
@@ -577,8 +630,12 @@ impl RenderBridge {
                     continue;
                 };
                 let with = (made, material.making);
+                match shaded {
+                    true => fed_again(mesh, &plain.maps),
+                    false => mesh.fed = None,
+                }
                 let Some(drawn) =
-                    host::drawn_mesh(&plain.store, &mesh.place, &mut mesh.drawn, with)
+                    host::drawn_mesh(&plain.store, &mesh.place, &mut mesh.drawn, with, &mesh.fed)
                 else {
                     continue;
                 };
@@ -849,6 +906,7 @@ mod tests {
                 until: 1000.0,
                 meshes: vec![ArrivedMesh {
                     maps: Vec::new(),
+                    shader: None,
                     layout: MeshVertex::layout(),
                     vertices: bytemuck::cast_slice(&[
                         corner(-1.0, -1.0),
@@ -942,6 +1000,7 @@ mod tests {
                         (sampler("DiffuseSampler"), colour),
                         (sampler("SpecSampler"), specular),
                     ],
+                    shader: None,
                 }],
             }],
             ..ArrivedModel::default()

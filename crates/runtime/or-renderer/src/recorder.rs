@@ -104,6 +104,11 @@ impl Noted for wgpu::CommandEncoder {
     }
 }
 
+/// Whether a frame is being recorded on this thread, for a caller that works a draw's names out only to note them.
+pub fn on() -> bool {
+    RECORD.with(|record| record.borrow().is_some())
+}
+
 /// Note a draw of `instances` instances by the technique `technique` of `effect`, in the pass last begun.
 pub fn draw(effect: &str, technique: &str, instances: u32) {
     RECORD.with(|record| {

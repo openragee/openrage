@@ -497,6 +497,8 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                 (rect.width() * ppp).round() as u32,
                 (rect.height() * ppp).round() as u32,
             );
+            // Only the Legacy game's programs are translated.
+            bridge.offer_world_shaded(game == Game::GtaVLegacy);
             bridge.refresh_world_feed(feed);
             bridge.push_inputs(Default::default());
             match bridge.texture_id() {

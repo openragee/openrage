@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use or_renderer::game_shaders::store::{Store, Stored};
-use or_renderer::world::WorldSurface;
+use or_renderer::world::{FedMaterial, WorldSurface};
 use or_renderer::{WorldBucket, WorldDraw, WorldInstance, WorldMaterial, WorldMesh};
 
 use super::budget::{colour_alone_set, memory_set, Budgets, MAPS_VARIABLE, MEMORY_VARIABLE};
@@ -31,14 +31,20 @@ impl RenderBridge {
     }
 }
 
-/// The mesh at `place` of `store` as the renderer draws it with `made`, kept in `drawn` until its material is made again, which `making` counts; `None` where its page is gone.
+/// What a game's own programs draw a mesh with, and what tells one making of it from the next.
+pub(super) type Fed = Option<(Arc<FedMaterial>, u64)>;
+
+/// The mesh at `place` of `store` as the renderer draws it with `made`, and by a game's programs with `fed`, kept in `drawn` until either is made again, which `making` and the number beside `fed` count; `None` where its page is gone.
 pub(super) fn drawn_mesh(
     store: &Store,
     place: &Stored,
-    drawn: &mut Option<(Arc<WorldMesh>, u64)>,
+    drawn: &mut Option<(Arc<WorldMesh>, (u64, u64))>,
     (made, making): (&WorldMaterial, u64),
+    fed: &Fed,
 ) -> Option<Arc<WorldMesh>> {
-    if drawn.as_ref().is_none_or(|(_, with)| *with != making) {
+    // A making of nought is no material of a game's: none is counted so.
+    let with = (making, fed.as_ref().map_or(0, |(_, making)| *making));
+    if drawn.as_ref().is_none_or(|(_, of)| *of != with) {
         let (vertices, indices) = store.buffers(place)?;
         let shared = WorldMesh::shared(
             vertices.clone(),
@@ -49,7 +55,10 @@ pub(super) fn drawn_mesh(
             place.indices,
             made.clone(),
         );
-        *drawn = Some((Arc::new(shared), making));
+        let fed = fed.as_ref().map(|(fed, _)| Arc::clone(fed));
+        // Meshes of one page of one layout draw from one pair of buffers.
+        let page = (place.layout << 12) | (place.place.page & 0xfff);
+        *drawn = Some((Arc::new(shared.fed_by(fed, page)), with));
     }
     drawn.as_ref().map(|(mesh, _)| Arc::clone(mesh))
 }

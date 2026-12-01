@@ -12,6 +12,7 @@ use wgpu::util::DeviceExt;
 use crate::game_shaders::stand_in::constant_view;
 use crate::viewport::{MeshVertex, ShadingMode, ViewportRenderer};
 
+pub(crate) mod fed;
 mod pipelines;
 mod shader;
 // Nothing casts a world into the cascades of the sun's shadow now: the fit and what each cascade casts stand unused.
@@ -19,6 +20,7 @@ mod shader;
 pub(crate) mod shadow;
 mod table;
 
+pub use fed::{FedMaterial, FedReport};
 use pipelines::{ByBucket, Laid, Pipelines};
 pub use table::device_needs;
 
@@ -95,6 +97,10 @@ pub struct WorldMesh {
     first_index: u32,
     index_count: u32,
     material: WorldMaterial,
+    /// What the game's programs draw it with, where its title's record states its shader.
+    fed: Option<Arc<FedMaterial>>,
+    /// A number meshes of one pair of buffers have in common, which draws are sorted by.
+    page: u32,
 }
 
 impl WorldMesh {
@@ -149,7 +155,15 @@ impl WorldMesh {
             first_index,
             index_count,
             material,
+            fed: None,
+            page: 0,
         }
+    }
+
+    /// The same mesh, which the game's programs draw with `fed` where a frame is drawn by them, its buffers numbered `page` among the world's.
+    pub fn fed_by(mut self, fed: Option<Arc<FedMaterial>>, page: u32) -> Self {
+        (self.fed, self.page) = (fed, page);
+        self
     }
 
     /// The same mesh drawn with `material`, sharing its buffers.
@@ -158,6 +172,7 @@ impl WorldMesh {
             vertices: self.vertices.clone(),
             indices: self.indices.clone(),
             layout: Arc::clone(&self.layout),
+            fed: self.fed.clone(),
             material,
             ..*self
         }
@@ -249,8 +264,13 @@ pub(crate) struct World {
     indirect: Option<wgpu::Buffer>,
     multi: bool,
     calls: WorldCalls,
-    /// The frame's instances, a run for each draw.
+    /// The frame's instances, a run for each draw, and the instance of the caller's each stands for: the entity it is of.
     given: Vec<Placed>,
+    origin: Vec<u32>,
+    /// Counted up with each set of the frame's draws.
+    sets: u64,
+    /// The world as the game's own programs draw it, where a pack was given.
+    fed: Option<fed::FedWorld>,
     /// What a person picked, drawn again over the frame: its draws, and the instances they place.
     picked: Vec<WorldDraw>,
     picked_instances: Option<wgpu::Buffer>,
@@ -386,6 +406,9 @@ impl World {
             picked_of: Vec::new(),
             calls: WorldCalls::default(),
             given: Vec::new(),
+            origin: Vec::new(),
+            sets: 0,
+            fed: None,
             picked: Vec::new(),
             picked_instances: None,
             alike: RefCell::default(),
@@ -484,6 +507,8 @@ impl World {
         draws.retain(|draw| !draw.instances.is_empty() && draw.mesh.index_count > 0);
         // Each draw is given a run of its own, whose instances name its material
         self.given.clear();
+        self.origin.clear();
+        self.sets += 1;
         for draw in &mut draws {
             let start = self.given.len() as u32;
             let material = draw.mesh.material.maps.id.unwrap_or(0);
@@ -493,6 +518,7 @@ impl World {
                     instance: instances[at as usize],
                     material,
                 });
+                self.origin.push(at);
             }
             draw.instances = start..self.given.len() as u32;
         }
@@ -646,7 +672,8 @@ impl World {
             ShadingMode::Wireframe => |laid| &laid.wire,
             ShadingMode::Solid => |laid| &laid.solid,
             ShadingMode::Material | ShadingMode::Channel => |laid| &laid.material,
-            ShadingMode::Shaded => return,
+            // The frame of the game's own programs has drawn it; the mark of a pick is laid over that.
+            ShadingMode::Shaded => return self.record_picked(pass, camera),
         };
         if self.draws_anything() {
             pass.set_bind_group(0, camera, &[]);
@@ -685,6 +712,13 @@ impl World {
         }
         self.picked_of = self.laid_for(device, &draws);
         self.picked = draws;
+    }
+
+    /// Issue the draws of the view `view` of a Shaded frame by the game's programs into `pass`: the camera's is the first.
+    pub(crate) fn record_fed(&self, pass: &mut wgpu::RenderPass<'_>, view: usize) {
+        if let Some(fed) = &self.fed {
+            fed.record(pass, view, &self.draws);
+        }
     }
 
     /// Draw what a person picked again over what the frame drew of it, in the overlay's flat tint: where the frame's depth is its own surface's, so that what hides it hides its mark.
@@ -768,6 +802,46 @@ impl ViewportRenderer {
     /// What the world's draws of the last frame set ask of the device.
     pub fn world_calls(&self) -> WorldCalls {
         self.world.calls
+    }
+
+    /// Draw a world by the programs of `pack` where a frame is Shaded, or by none of a game's for `None`.
+    pub fn set_world_pack(
+        &mut self,
+        device: &wgpu::Device,
+        pack: Option<Arc<crate::game_shaders::pack::GamePack>>,
+    ) {
+        self.world.fed = pack.map(|pack| fed::FedWorld::new(device, pack));
+    }
+
+    /// Whether a pack was given to draw a world by.
+    pub fn has_world_pack(&self) -> bool {
+        self.world.fed.is_some()
+    }
+
+    /// Make the draws a Shaded frame of the world issues from `camera`: call it before the frame is drawn, after the world is set.
+    pub fn prepare_world_fed(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        camera: &crate::viewport::OrbitCamera,
+        mode: ShadingMode,
+    ) {
+        if mode != ShadingMode::Shaded || self.world.fed.is_none() {
+            return;
+        }
+        let (width, height) = self.size();
+        let engine = self.game_constants(camera, width as f32 / height.max(1) as f32);
+        let views = vec![crate::game_shaders::fed::View::of(&engine)];
+        let world = &mut self.world;
+        if let Some(fed) = &mut world.fed {
+            let of = (&*world.draws, &*world.given, &*world.origin, world.sets);
+            fed.prepare(device, queue, of, views, &|_, _| true);
+        }
+    }
+
+    /// What the last Shaded frame of the world drew by the game's programs and left out; `None` where no pack was given.
+    pub fn world_fed_report(&self) -> Option<&FedReport> {
+        self.world.fed.as_ref().map(fed::FedWorld::report)
     }
 
     /// Whether there is a world to draw.

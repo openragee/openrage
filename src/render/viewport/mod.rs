@@ -506,6 +506,7 @@ impl RenderBridge {
         self.visible = false;
         self.world.shown = false;
         self.world.plain.shown = false;
+        self.world.shaded_offered = false;
     }
 
     pub fn refresh_lines(&mut self, state: &AppState) {
@@ -749,6 +750,8 @@ impl RenderBridge {
             .prepare_game_particles(&self.device, &self.queue, &self.camera);
         self.end_world();
         self.renderer.prepare_game_frame(&self.device, &self.queue);
+        self.renderer
+            .prepare_world_fed(&self.device, &self.queue, &self.camera, self.mode);
         self.renderer
             .render(encoder, &self.queue, &self.camera, self.mode);
         self.renderer.take_dirty()

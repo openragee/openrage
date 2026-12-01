@@ -23,7 +23,6 @@ use crate::ui::panels::log::grouped;
 mod edit;
 #[path = "stream_grass.rs"]
 mod grass;
-#[path = "index_shell.rs"]
 pub(crate) mod index;
 #[cfg(test)]
 #[path = "keys_tests.rs"]

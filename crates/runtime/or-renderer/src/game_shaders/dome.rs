@@ -346,7 +346,8 @@ impl SkyPass {
         else {
             return;
         };
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        use crate::recorder::Noted;
+        let mut pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("sky-noise-pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &noise.map,

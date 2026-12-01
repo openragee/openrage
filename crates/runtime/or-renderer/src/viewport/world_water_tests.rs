@@ -91,6 +91,12 @@ fn world(
         ..Day::default()
     }));
     renderer.set_sky_background(true);
+    // With what the clouds are cut from, so that the sky draws their noise into its map before its dome.
+    renderer.set_sky_textures(crate::game_shaders::dome::SkyTextures {
+        noise: map(70),
+        detail: map(200),
+        ..Default::default()
+    });
     renderer.set_game_seconds(Some(3.0));
     renderer.set_world_sea(sea);
     let started = std::time::Instant::now();
@@ -169,6 +175,14 @@ fn the_sea_of_a_world_is_drawn_by_the_water_effect_after_the_light_and_before_th
         .map(|draw| (draw.effect.as_str(), draw.technique.as_str()))
         .collect();
     assert_eq!(fogged, [(depth_fog::EFFECT, depth_fog::TECHNIQUE)]);
+    // The noise of the clouds is drawn in a pass of its own, between the fog and the dome, and each draw is noted in the pass it is issued in.
+    let noise = record
+        .pass("sky-noise-pass")
+        .expect("the noise has its pass");
+    let drawn: Vec<&str> = (noise.draws.iter())
+        .map(|draw| draw.technique.as_str())
+        .collect();
+    assert_eq!(drawn, ["draw_perlin_noise"]);
     // After the light, the water; then the fog; then the sky.
     let at = |label: &str| {
         let found = record.passes.iter().position(|pass| pass.label == label);
@@ -178,6 +192,7 @@ fn the_sea_of_a_world_is_drawn_by_the_water_effect_after_the_light_and_before_th
         at("viewport-lighting-pass"),
         at(SEA_PASS),
         at(FOG_PASS),
+        at("sky-noise-pass"),
         at("viewport-sky-pass"),
     ];
     assert!(order.is_sorted(), "{order:?}");

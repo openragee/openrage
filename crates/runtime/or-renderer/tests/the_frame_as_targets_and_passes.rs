@@ -143,6 +143,14 @@ fn steps() -> Vec<Step> {
             Surfaces,
             From::Game,
         ),
+        // A world's decals over those surfaces, each by its own effect's technique of the G-buffer.
+        step(
+            "world.record_fed_decals",
+            ("viewport-gbuffer-pass", FRAME),
+            "G-buffer, depth and stencil",
+            Surfaces,
+            From::Game,
+        ),
         // What a world casts into the four cascades, each entity by its own material's caster.
         Step {
             times: Times::Fixed(4),
@@ -263,6 +271,14 @@ fn steps() -> Vec<Step> {
         ),
         step(
             "scene.record_blended",
+            ("viewport-blended-pass", FRAME),
+            "lit frame",
+            Surfaces,
+            From::Game,
+        ),
+        // What blends in a world, each by its own effect's forward technique, the farthest first.
+        step(
+            "world.record_fed_forward",
             ("viewport-blended-pass", FRAME),
             "lit frame",
             Surfaces,
@@ -471,7 +487,7 @@ fn the_frame_is_listed_in_the_passes_the_source_labels_and_the_kinds_it_needs_ar
     }
     // The frame is GTA V Legacy's, for one drawable and for a world: every program that draws in it is the game's, a world's entities among them, and four kinds of step state it.
     let of_a_world = steps.iter().filter(|s| s.call.starts_with("world."));
-    assert_eq!(of_a_world.count(), 2);
+    assert_eq!(of_a_world.count(), 4);
     assert!(steps
         .iter()
         .all(|s| (s.kind == Kind::Copy) == (s.from == From::None)));

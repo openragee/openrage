@@ -78,12 +78,37 @@ elsewhere, which is read and never baked over, and `just game-pack` bakes one fo
   - **Its fade.** An entity inside the band past its distance keeps a quarter, a half or three
     quarters of its pixels, in a pattern of two by two the game picks by its alpha, and is drawn
     by the technique that clips. The band of each level is the one the install's visual settings
-    state.
+    state. A parent with all its children found stays whole while they fade in and gives way over
+    the 20 m nearer than where they are whole, so one of the two is whole at every distance: the
+    game's pattern for a half lies inside its pattern for three quarters, and two that faded at
+    once would leave a pixel in four bare
+    (`a_parent_stays_whole_while_its_children_fade_in_and_fades_out_once_they_are_whole`).
   - **Its tint.** A material that binds a tint palette is tinted by the row its entity's tint
     value picks, the column being the blue of each vertex's colour. A palette is stored blue
     first, uncompressed, and is read so.
   - **Its interior flag**, for an entity an interior places, and **its scale**, which a tree's
     programs take out of its matrix.
+- **Decals**, laid over the surfaces of the G-buffer once every one of them is in, each by its
+  own effect's technique of the G-buffer: tested against the depth the surfaces left and writing
+  none, every target blended by the decal's alpha, and of each target the channels its pass's
+  masks name. A dirt decal therefore changes a wall's colour and leaves its normal alone, and a
+  decal of a normal alone the reverse. 34 effects of the Legacy install state the blend and the
+  four masks; a material of another effect that a file puts in the decal bucket takes the masks
+  GTA V's profile states for that step
+  (`a_decal_over_a_wall_changes_the_targets_its_pass_writes_where_its_alpha_covers_and_no_other`).
+- **What blends**, drawn over the lit frame the farthest first: glass, cables, and what glows
+  and blends or is added. Each is drawn by its effect's forward technique that lights itself,
+  the one for a surface no light of a model reaches, and where an effect has none by its plain
+  one. It is blended as its pass states (a surface that is added states so) and, where the pass
+  states nothing, by its alpha; an entity that fades is blended by its alpha there and keeps
+  every pixel. Its programs are fed the cascades of the sun's shadow and their map, the map of
+  what is reflected with the number of its levels, and the size of the screen
+  (`a_window_is_drawn_by_its_glass_effect_after_the_lit_frame_and_the_wall_behind_shows_through_it`,
+  `what_blends_is_blended_as_its_pass_states_and_by_its_entitys_alpha`,
+  `what_blends_reads_the_suns_shadow_of_the_cascades_for_itself`). No glass effect of the
+  Legacy pack reads a copy of the frame behind it. An opaque surface that glows needs no pass of
+  its own: its program of the G-buffer writes how much
+  (`a_surface_that_glows_writes_how_much_into_the_gbuffer_by_its_own_program`).
 - **The day** of the session's hour and weather from the install's timecycle, as one drawable's
   is worked out: the sun, the ambient light, the sky's dome with the sun and the moon, the fog's
   registers, the exposure and the tone, the bloom and the anti-aliasing, each by the game's own
@@ -101,9 +126,19 @@ with each reason, and how many shaders are still being built.
   built it is not drawn, and listed. **Mark what its own shader does not draw** lays a magenta
   tint over those meshes, after the frame
   (`a_material_whose_pass_cannot_be_picked_is_drawn_by_the_default_effect_and_listed_or_not_drawn_and_listed`).
-- **What blends, a decal and water are not drawn**, and are counted: the forward techniques and
-  the masks of the decal passes are [R74k](../direction/Roadmap.md#r74k-forward-surfaces-and-the-post-chain)'s.
-  So the sea and a lake show their beds, a window is a hole, and a wall has no dirt or marking.
+- **Water, and what blends by a copy of the frame, are not drawn**, and are counted: water is
+  [R74i](../direction/Roadmap.md#r74i-water-by-the-water-effect)'s, so the sea and a lake show
+  their beds. A mirror's programs read its own view of the world, which no pass draws: the
+  default effect draws it, and it is listed with that reason.
+- **What blends is not fed** the fog, the fog's rays or the lights of a model: its programs read
+  nought for them, and `FORWARD_NOT_FED` in `crates/runtime/or-renderer/src/world/fed.rs` lists
+  each variable with what is read in its place
+  (`every_variable_a_forward_program_reads_of_the_engine_is_fed_or_listed`).
+- **Far tree cards are drawn whole**, as rectangles. Their materials state an alpha reference of
+  nought, so the technique that clips cuts only a texel of no alpha, and a card's small levels
+  have none. The game cuts them by the coverage of a multisampled frame or, with no
+  multisampling, by its sub-sampled alpha and a pass of the post chain; the frame here has
+  neither. The panel says so.
 - **A pipeline is built on a worker**, and an entity one of whose meshes waits for its own is
   left out whole until it has come; a frame never waits for the device's shader compiler
   (`a_frame_does_not_wait_for_a_pipeline_and_an_entity_is_drawn_once_its_own_is_built`).
@@ -125,7 +160,8 @@ with each reason, and how many shaders are still being built.
   tree's own statement of each stands and the panel lists them in its warning colour: the path
   of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and
   how the fog and sky variables are mapped onto registers. A frame can be right by every check
-  here and still differ from the game in these.
+  here and still differ from the game in these. A fifth is listed with them: which of its
+  forward techniques the game picks by the number of lights that reach a surface.
 
 **How the frame reaches the screen.** The game's last program writes what a screen shows,
 encoded for it already. egui takes a texel of a texture it is handed for the bytes it holds, so
@@ -561,8 +597,8 @@ head says how to make.
   far node is in a region out of reach is counted and not drawn; what is shown is not kept from
   one run to the next; and no item of a layer is edited.
 - **The game's own look, in part.** The Legacy world's opaque and cutout surfaces, the sun's
-  shadow, the day and the sky are the game's own in [Shaded](#shaded); what blends, decals,
-  water, lights and clouds are not drawn or not fed yet, nor is an entity's ambient light where
+  shadow, the day and the sky, its decals and what blends are the game's own in
+  [Shaded](#shaded); water, lights and clouds are not drawn or not fed yet, nor is an entity's ambient light where
   the time cycle is asked for it, and each is listed there. The Enhanced game's world has no Shaded.
 - **Water.** The level's water file, `water.xml`, is read and not drawn, so the sea and a lake
   show their beds; a river that is a mesh of a map is drawn as that mesh. A pack's own water file

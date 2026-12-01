@@ -168,8 +168,8 @@ Each line is an input a game program reads, what fills it today, and the row tha
 | River and pool registers | unset | the flow registers and time | R74i |
 | Tree wind | none | the micro-movement registers and vertex colours | R74j |
 | Grass batches | positions, colour, scale | the game's instanced grass programs, their instance buffers filled with every byte of an instance | R74j |
-| Blended rows | the plain shader's blend | the forward technique groups, in the game's row order | R74k |
-| Decals | three kinds | the write masks each pass states | R74k |
+| Blended rows | the forward technique for no light, the farthest first, for a world (R74k); the plain shader's blend in the other modes | the forward technique groups, in the game's row order | R74k |
+| Decals | the masks each pass states, over the G-buffer's surfaces, for a world (R74k); three kinds for one drawable | the write masks each pass states | R74k |
 | Exposure | assumed luminance | the lit frame measured through the post effect's own chain, then the curve and adaptation | R74k |
 | Bloom, composite, antialiasing | bloom, a simple resolve, antialiasing | the full composite pass | R74k |
 
@@ -295,6 +295,7 @@ R74a and R74b run side by side. R74n stands on no GTA V row and starts as soon a
 - **Builds.** Blended, glass and decal rows by the game's forward technique groups in its order, with each pass's write masks; exposure measured through the post effect's chain with the curve and adaptation; the full composite pass.
 - **Check.** The recorder shows a window drawn by the glass effect after the lit frame, and the wall behind shows through it. Exposure settles on a bright and on a dark view at different values, and holds still once settled.
 - **Not known.** The rule that picks between the forward groups by the number of lights.
+- **As built** (2026-12-01). The forward surfaces are built for the Legacy world and the post chain is not begun: decals over the G-buffer with each pass's masks, what blends over the lit frame by the forward technique for no light, and a parent that gives way to its children once they are whole. [The roadmap](Roadmap.md#r74k-forward-surfaces-and-the-post-chain) says where it stands and what it leaves.
 
 ### The frame as a list a profile states (R74l)
 

@@ -4,7 +4,7 @@
 //!
 //! The layout measured is the Xbox Series build's. The PlayStation 5 build ships the same `SGD5`
 //! magic but a different binding layout, so a container opened by a build it was not measured on
-//! is refused by that build's name through [`Sgd5File::open_for`] (R72i, and the platforms plan's
+//! is refused by that build's name through [`Sgd5File::open`] (R72i, and the platforms plan's
 //! decision 3: a platform with no measured row is an error that names it).
 //!
 //! The file states no end and no table of contents, so consuming it exactly to its trailer, with
@@ -301,19 +301,13 @@ impl Sgd5Program {
 }
 
 impl Sgd5File {
-    /// The container in `bytes` read as the build `platform` named it, refusing a platform whose
-    /// shader program package is not measured by name. The Xbox Series build is the one measured;
-    /// another platform's `SGD5` framing is unmeasured, so it is refused here rather than read on
-    /// the Xbox layout (R72i, and D3: an unmeasured platform is refused by name).
-    pub fn open_for(bytes: &[u8], platform: Platform) -> Result<Self, Sgd5Error> {
-        match platform {
-            Platform::XboxSeries => Self::open(bytes),
-            platform => Err(Sgd5Error::PlatformNotMeasured { platform }),
+    /// The container in `bytes` (which may run past its trailer into zero pad), read as the build
+    /// `platform` named it. A platform whose shader program package is not measured is refused by
+    /// name (R72i, and D3: an unmeasured platform is refused by name).
+    pub fn open(bytes: &[u8], platform: Platform) -> Result<Self, Sgd5Error> {
+        if platform != Platform::XboxSeries {
+            return Err(Sgd5Error::PlatformNotMeasured { platform });
         }
-    }
-
-    /// The container in `bytes`, which may run past its trailer into zero pad.
-    pub fn open(bytes: &[u8]) -> Result<Self, Sgd5Error> {
         let b = bytes;
         if take(b, 0, 4)? != MAGIC {
             return Err(invalid(0, "expected `SGD5`"));

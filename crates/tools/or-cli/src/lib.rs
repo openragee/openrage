@@ -212,10 +212,8 @@ pub use texture::export_pngs;
 fn target_of(path: &std::path::Path, data: &[u8]) -> or_io::Generation {
     path.extension()
         .and_then(|e| e.to_str())
-        .and_then(or_io::container::resource::ResourceType::from_extension)
-        .map_or(or_io::Generation::Gen8, |resource| {
-            target_of_resource(resource, data)
-        })
+        .and_then(|ext| or_io::gta5::formats::target_of_bytes(ext, data).ok())
+        .unwrap_or(or_io::Generation::Gen8)
 }
 
 /// The target a file's RSC7 version names for `resource`, and Legacy when it names none.
@@ -223,10 +221,7 @@ fn target_of_resource(
     resource: or_io::container::resource::ResourceType,
     data: &[u8],
 ) -> or_io::Generation {
-    use or_io::container::resource::{ResourceEnvelope, Rsc7};
-    Rsc7::peek(data)
-        .ok()
-        .and_then(|seal| resource.generation_of_version(seal.version()))
+    or_io::gta5::formats::target_of_bytes(resource.extension(), data)
         .unwrap_or(or_io::Generation::Gen8)
 }
 

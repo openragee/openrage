@@ -14,6 +14,19 @@ pub const RPF9_MAGIC: u32 = 0x5250_4639;
 #[cfg(feature = "gta6")]
 pub const RPF9_HEADER_SIZE: usize = 64;
 
+/// The platform stated by an RPF9 archive's header byte at `0x19`, if `path` starts with `RPF9`.
+#[cfg(feature = "gta6")]
+pub fn rpf9_platform_of(path: &std::path::Path) -> Option<crate::platform::Platform> {
+    let mut head = [0u8; 0x1A];
+    std::fs::File::open(path)
+        .and_then(|mut file| std::io::Read::read_exact(&mut file, &mut head))
+        .ok()?;
+    if u32::from_le_bytes(head[..4].try_into().ok()?) != RPF9_MAGIC {
+        return None;
+    }
+    crate::platform::Platform::from_letter(head[0x19])
+}
+
 /// The plaintext head of an RPF9 archive: the fields whose role was measured, and the 64 bytes as read.
 #[cfg(feature = "gta6")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

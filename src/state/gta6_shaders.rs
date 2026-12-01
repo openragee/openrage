@@ -199,8 +199,8 @@ fn stopped() -> String {
 
 /// Keep the `SGD5` container `bytes`, read at `base` of `archive`, as a place programs are read from.
 // ponytail: opens the container a second time beside the effects read; one open when it shows.
-pub(super) fn add_source(archive: &Path, base: u64, bytes: &[u8]) {
-    let Ok(file) = Sgd5File::open(bytes) else {
+pub(super) fn add_source(archive: &Path, base: u64, bytes: &[u8], platform: or_io::Platform) {
+    let Ok(file) = Sgd5File::open(bytes, platform) else {
         return;
     };
     let source = ShaderSource {
@@ -832,7 +832,9 @@ fn search(
         }
         let (_, bytes) =
             read_rpf9_body(&file, find.offset, CONTAINER_LIMIT).map_err(|e| e.to_string())?;
-        match Sgd5File::open(&bytes) {
+        let platform =
+            or_io::container::rpf::rpf9_platform_of(archive).unwrap_or(or_io::Platform::XboxSeries);
+        match Sgd5File::open(&bytes, platform) {
             Ok(read) => found.push(Arc::new(ShaderSource {
                 archive: archive.to_path_buf(),
                 base: find.offset,

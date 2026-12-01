@@ -130,8 +130,10 @@ fn effects(
     if cancel.is_set() {
         return Err(tr!("Stopped before it finished").to_string());
     }
-    let count = super::gta6_resource::learn_effects(&bytes)?;
-    super::gta6_shaders::add_source(archive, find.offset, &bytes);
+    let platform =
+        or_io::container::rpf::rpf9_platform_of(archive).unwrap_or(or_io::Platform::XboxSeries);
+    let count = super::gta6_resource::learn_effects(&bytes, platform)?;
+    super::gta6_shaders::add_source(archive, find.offset, &bytes, platform);
     Ok(count)
 }
 
@@ -146,6 +148,8 @@ fn every_container(
     let file = File::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
     let mut scan = Rpf9Scan::new(&file, 0..u64::MAX).map_err(|e| e.to_string())?;
     let (len, mut learned) = (scan.file_len(), 0);
+    let platform =
+        or_io::container::rpf::rpf9_platform_of(archive).unwrap_or(or_io::Platform::XboxSeries);
     while let Some(find) = scan.next() {
         if cancel.is_set() {
             return Err(tr!("Stopped before it finished").to_string());
@@ -155,8 +159,8 @@ fn every_container(
         if matches!(find.kind, Rpf9BodyKind::Sgd5 { .. }) {
             let (_, bytes) =
                 read_rpf9_body(&file, find.offset, limit).map_err(|e| e.to_string())?;
-            learned += super::gta6_resource::learn_effects(&bytes)?;
-            super::gta6_shaders::add_source(archive, find.offset, &bytes);
+            learned += super::gta6_resource::learn_effects(&bytes, platform)?;
+            super::gta6_shaders::add_source(archive, find.offset, &bytes, platform);
         }
     }
     Ok(learned)

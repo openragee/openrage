@@ -341,6 +341,17 @@ pub fn format(ext: &str) -> Option<&'static Format> {
     FORMATS.iter().find(|f| f.ext.eq_ignore_ascii_case(ext))
 }
 
+/// The target whose layout `bytes` (an RSC7 file of extension `ext`) holds.
+pub fn target_of_bytes(ext: &str, bytes: &[u8]) -> Result<Generation, Error> {
+    use crate::container::resource::ResourceEnvelope;
+    let format = format(ext).ok_or_else(|| Error::Invalid {
+        what: "a declared format".into(),
+        why: format!("no .{ext} format is declared"),
+    })?;
+    let version = Rsc7::peek(bytes)?.version();
+    format.target_of_version(version)
+}
+
 /// Why a format's validation refused a built image: its own error type, boxed.
 type Refusal = Box<dyn std::error::Error + Send + Sync>;
 

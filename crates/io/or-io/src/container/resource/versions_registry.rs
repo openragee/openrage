@@ -263,11 +263,20 @@ impl ResourceType {
     }
 
     pub fn generation_of_version(self, version: u32) -> Option<Generation> {
-        if version == self.canonical_version() || self.gen8_alt_versions().contains(&version) {
-            return Some(Generation::Gen8);
+        if self == Self::Ysc {
+            return (version == self.canonical_version()
+                || self.gen8_alt_versions().contains(&version))
+            .then_some(Generation::Gen8);
         }
-        if self.gen9_versions().contains(&version) {
-            return Some(Generation::Gen9);
+        if let Some(format) = crate::gta5::formats::format(self.extension()) {
+            if let Ok(target) = format.target_of_version(version) {
+                return Some(target);
+            }
+            #[cfg(not(feature = "gen9"))]
+            if self.gen9_versions().contains(&version) {
+                return Some(Generation::Gen9);
+            }
+            return None;
         }
         None
     }

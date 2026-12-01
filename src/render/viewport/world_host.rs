@@ -11,7 +11,7 @@ use or_renderer::game_shaders::store::{Store, Stored};
 use or_renderer::world::WorldSurface;
 use or_renderer::{WorldBucket, WorldDraw, WorldInstance, WorldMaterial, WorldMesh};
 
-use super::budget::{memory_set, Budgets, MEMORY_VARIABLE};
+use super::budget::{every_map_set, memory_set, Budgets, MAPS_VARIABLE, MEMORY_VARIABLE};
 use super::layout::order;
 use super::RenderBridge;
 
@@ -22,7 +22,11 @@ impl RenderBridge {
         let limits = self.device.limits();
         *(self.world.budgets).get_or_insert_with(|| {
             let set = std::env::var(MEMORY_VARIABLE).ok();
-            Budgets::of(&limits, memory_set(set.as_deref()))
+            let maps = std::env::var(MAPS_VARIABLE).ok();
+            Budgets {
+                every_map: every_map_set(maps.as_deref()),
+                ..Budgets::of(&limits, memory_set(set.as_deref()))
+            }
         })
     }
 }

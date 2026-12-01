@@ -40,6 +40,17 @@ pub(super) struct Budgets {
     pub most_buffer: u64,
     /// The longest side a texture is asked for at, in pixels.
     pub most_side: u32,
+    /// Whether every map a material binds is brought to the device, where only its colour map is else.
+    pub every_map: bool,
+}
+
+/// The variable that says which maps of a material a fed world brings to the device: `every` for each one it binds, anything else for its colour map alone.
+// ⚠ The plain modes draw the colour map alone. Every map is what a game's programs sample, and takes the memory `the_pool_takes_every_map_a_material_binds_where_the_budgets_say_so` and the World viewer's document measure.
+pub(super) const MAPS_VARIABLE: &str = "OPENRAGE_WORLD_MAPS";
+
+/// Whether `value` of [`MAPS_VARIABLE`] asks for every map.
+pub(super) fn every_map_set(value: Option<&str>) -> bool {
+    value.is_some_and(|value| value.trim().eq_ignore_ascii_case("every"))
 }
 
 /// The variable a person sets to the device memory, in MiB, the world's budgets are worked out from, where the device states none.
@@ -73,6 +84,7 @@ impl Budgets {
             ),
             most_buffer: limits.max_buffer_size,
             most_side: limits.max_texture_dimension_2d,
+            every_map: false,
         }
     }
 }

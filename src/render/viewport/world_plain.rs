@@ -42,6 +42,8 @@ type MapKey = (AssetKey, u64);
 struct Mesh {
     place: Stored,
     material: u32,
+    /// Every map its material binds, each by the hash of its sampler's name.
+    bound: Arc<[(u32, MapKey)]>,
     /// The mesh as the renderer draws it, and the making of its material it was built with.
     drawn: Option<(Arc<WorldMesh>, u64)>,
 }
@@ -228,9 +230,12 @@ impl Plain {
                     continue;
                 };
                 bytes += self.store.bytes(&place);
+                let bound = mesh.maps.iter();
                 meshes.push(Mesh {
                     place,
                     material: self.material(&mesh.surface),
+                    bound: (bound.map(|(sampler, ask)| (*sampler, (ask.scope, ask.name))))
+                        .collect(),
                     drawn: None,
                 });
             }
@@ -441,7 +446,8 @@ impl RenderBridge {
         let instances = &selection.instances;
         let runs = plain.lay(instances, view_proj, camera.position);
 
-        // Each material a run draws with, with how near it is seen.
+        // Each material a run draws with, with how near it is seen; and, where the budgets say every map is taken, each map a mesh of a run binds.
+        let mut bound_near: HashMap<MapKey, f32> = HashMap::new();
         for (model, level, _, away) in &runs.runs {
             let Some(Slot::Ready { lods, .. }) =
                 (instances.models.get(*model as usize)).and_then(|key| plain.models.get(key))
@@ -457,6 +463,12 @@ impl RenderBridge {
                     (material.touched, material.away) = (frame, *away);
                 } else {
                     material.away = material.away.min(*away);
+                }
+                if budgets.every_map {
+                    for (_, key) in mesh.bound.iter() {
+                        let near = bound_near.entry(*key).or_insert(*away);
+                        *near = near.min(*away);
+                    }
                 }
             }
         }
@@ -520,6 +532,26 @@ impl RenderBridge {
                 colour,
                 stamp,
             );
+        }
+        // The maps a material binds beside its colour are sized and kept as its colour map is: nothing of a plain mode samples them, and a game's programs will.
+        for (key, away) in bound_near {
+            let pixels = pixels_at(away);
+            let held = plain.maps.get_mut(&key).map(|map| {
+                map.used = frame;
+                map.view.is_none() || map.top || pixels <= map.got
+            });
+            // Asked for where it is not on the device, or is there smaller than it is seen at.
+            if held != Some(true) && asked_now.insert(key) {
+                let pixels = plain.asked.get(&key).copied().unwrap_or(pixels);
+                wanted.push((
+                    away,
+                    TextureAsk {
+                        scope: key.0,
+                        name: key.1,
+                        pixels,
+                    },
+                ));
+            }
         }
         plain.asked = (wanted.iter())
             .map(|(_, ask)| ((ask.scope, ask.name), ask.pixels))
@@ -720,6 +752,9 @@ mod tests {
         selection: Option<Arc<crate::state::world_session::Selection>>,
         models: Vec<(AssetKey, Option<ArrivedModel>)>,
         picked: Option<NodeId>,
+        /// The textures the last frame waited for, and those that arrive.
+        wanted: Vec<TextureAsk>,
+        textures: Vec<(TextureAsk, Option<Texture>)>,
     }
 
     impl WorldFeed for Fed {
@@ -747,10 +782,12 @@ mod tests {
             self.models.pop()
         }
         fn take_texture(&mut self) -> Option<(TextureAsk, Option<Texture>)> {
-            None
+            self.textures.pop()
         }
         fn tell(&mut self, _: AssetKey, _: NodeState) {}
-        fn want_textures(&mut self, _: Vec<(f32, TextureAsk)>) {}
+        fn want_textures(&mut self, asks: Vec<(f32, TextureAsk)>) {
+            self.wanted = asks.into_iter().map(|(_, ask)| ask).collect();
+        }
     }
 
     #[test]
@@ -765,11 +802,7 @@ mod tests {
             Arc::new(queue),
             wgpu::TextureFormat::Rgba8UnormSrgb,
         );
-        let mut fed = Fed {
-            selection: None,
-            models: Vec::new(),
-            picked: None,
-        };
+        let mut fed = Fed::default();
         let mut drawn_in = |bridge: &mut RenderBridge| {
             bridge.begin_frame();
             bridge.refresh_world_feed(&mut fed);
@@ -815,6 +848,7 @@ mod tests {
             lods: vec![ArrivedLod {
                 until: 1000.0,
                 meshes: vec![ArrivedMesh {
+                    maps: Vec::new(),
                     layout: MeshVertex::layout(),
                     vertices: bytemuck::cast_slice(&[
                         corner(-1.0, -1.0),
@@ -843,7 +877,7 @@ mod tests {
                 ..Default::default()
             })),
             models: vec![(AssetKey(7), Some(model))],
-            picked: None,
+            ..Fed::default()
         };
         bridge.begin_frame();
         bridge.refresh_world_feed(&mut fed);
@@ -866,6 +900,123 @@ mod tests {
         bridge.begin_frame();
         bridge.refresh_world_feed(&mut fed);
         assert_eq!(bridge.renderer.world_picked(), 0);
+    }
+
+    #[test]
+    fn the_pool_takes_every_map_a_material_binds_where_the_budgets_say_so() {
+        use crate::state::world_session::mesh::{ArrivedLod, ArrivedMesh};
+        use or_renderer::MeshVertex;
+        use or_world::model::{rows_at, Instance, Instances};
+        const WHAT: &str = "the_pool_takes_every_map_a_material_binds_where_the_budgets_say_so";
+        let Some((device, queue)) = crate::render::test_device(WHAT) else {
+            return;
+        };
+        let mut bridge = RenderBridge::new(
+            Arc::new(device),
+            Arc::new(queue),
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+        );
+        // A triangle 50 m ahead whose material binds a colour map, a bump map and a specular map by their samplers' names.
+        let ask = |name: u64| TextureAsk {
+            scope: AssetKey(3),
+            name,
+            pixels: u32::MAX,
+        };
+        let sampler = |name: &str| or_io::string_hash(name.as_bytes());
+        let (colour, bump, specular) = (ask(5), ask(6), ask(7));
+        let corner = |x: f32, z: f32| MeshVertex::new([x, 0.0, z], [0.0, -1.0, 0.0], [0.0; 2]);
+        let corners = [corner(-1.0, -1.0), corner(1.0, -1.0), corner(0.0, 1.0)];
+        let model = ArrivedModel {
+            lods: vec![ArrivedLod {
+                until: 1000.0,
+                meshes: vec![ArrivedMesh {
+                    layout: MeshVertex::layout(),
+                    vertices: bytemuck::cast_slice(&corners).to_vec(),
+                    indices: vec![0, 1, 2],
+                    surface: Surface {
+                        colour: Some(colour),
+                        ..Surface::default()
+                    },
+                    maps: vec![
+                        (sampler("BumpSampler"), bump),
+                        (sampler("DiffuseSampler"), colour),
+                        (sampler("SpecSampler"), specular),
+                    ],
+                }],
+            }],
+            ..ArrivedModel::default()
+        };
+        let mut instances = Instances::of_width(0);
+        instances.push(Instance {
+            node: (0, 0),
+            model: AssetKey(7),
+            rows: rows_at(Vec3::new(0.0, 50.0, 0.0)),
+            sphere: [0.0, 50.0, 0.0, 2.0],
+            fade: 1.0,
+            words: &[],
+        });
+        let mut fed = Fed {
+            selection: Some(Arc::new(crate::state::world_session::Selection {
+                instances,
+                ..Default::default()
+            })),
+            models: vec![(AssetKey(7), Some(model))],
+            ..Fed::default()
+        };
+        let names = |fed: &Fed| {
+            let mut names: Vec<u64> = fed.wanted.iter().map(|ask| ask.name).collect();
+            names.sort_unstable();
+            names
+        };
+        // As the budgets stand at first, the colour map alone is waited for.
+        assert!(!bridge.world_budgets().every_map);
+        bridge.begin_frame();
+        bridge.refresh_world_feed(&mut fed);
+        assert_eq!(names(&fed), [colour.name], "the colour map alone");
+        // With every map taken, each map the material binds is, once: the colour map is not asked for twice.
+        bridge.world.budgets = Some(Budgets {
+            every_map: true,
+            ..bridge.world_budgets()
+        });
+        bridge.relay_world_feed();
+        bridge.begin_frame();
+        bridge.refresh_world_feed(&mut fed);
+        assert_eq!(names(&fed), [colour.name, bump.name, specular.name]);
+        // Each comes to the device and is counted; one that does not read is held as nothing and not asked for again.
+        let pixel = Texture {
+            width: 1,
+            height: 1,
+            format: TextureFormat::Rgba8,
+            srgb: false,
+            levels: vec![vec![128, 128, 255, 255]],
+        };
+        let sized = |name: u64| {
+            let asked = fed.wanted.iter().find(|ask| ask.name == name);
+            *asked.expect("it is waited for")
+        };
+        fed.textures = vec![
+            (sized(colour.name), Some(pixel.clone())),
+            (sized(bump.name), Some(pixel.clone())),
+            (sized(specular.name), None),
+        ];
+        bridge.begin_frame();
+        bridge.refresh_world_feed(&mut fed);
+        let plain = &bridge.world.plain;
+        let on_device = |ask: &TextureAsk| {
+            let map = plain.maps.get(&(ask.scope, ask.name));
+            map.is_some_and(|map| map.view.is_some())
+        };
+        assert!(on_device(&colour) && on_device(&bump) && !on_device(&specular));
+        let one = plain.maps[&(colour.scope, colour.name)].bytes;
+        assert!(one > 0);
+        assert_eq!(plain.map_bytes, 2 * one, "two maps are counted");
+        assert_eq!(bridge.world_drawn().textures, 2);
+        assert_eq!(names(&fed), [0u64; 0], "nothing is waited for");
+        // A map no mesh in view binds any longer goes with the others once the budget is passed.
+        let plain = &mut bridge.world.plain;
+        plain.frame += IDLE_FRAMES + 2;
+        assert_eq!(plain.evict_maps(0), 2);
+        assert_eq!(plain.map_bytes, 0);
     }
 
     #[test]

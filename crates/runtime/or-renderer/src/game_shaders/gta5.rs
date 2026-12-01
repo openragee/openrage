@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use or_io::gta5::shaders::spirv_pack::{Effect, ShaderStageKind, SpirvPack};
-use or_world::model::{Model, Semantic, VertexLayout};
+use or_world::model::{Model, Semantic, TextureAsk, VertexLayout};
 use or_world_gta5::{DrawnBy, Material, Materials};
 
 use super::store::{matched, signature_inputs, Lack};
@@ -11,6 +11,15 @@ use super::store::{matched, signature_inputs, Lack};
 /// The record `model` carries, where it is a model of GTA V.
 pub fn materials(model: &Model) -> Option<&Materials> {
     model.title.as_ref()?.downcast_ref()
+}
+
+/// Every texture the shader of mesh `mesh` of level `lod` of `model` binds, each by the hash of its sampler's name; none for a model of another title and for a mesh no shader draws.
+pub fn maps(model: &Model, lod: usize, mesh: usize) -> Vec<(u32, TextureAsk)> {
+    let shader = materials(model).and_then(|record| record.of_mesh(lod, mesh));
+    shader.map_or_else(Vec::new, |(material, _)| {
+        let bound = material.textures.iter();
+        bound.map(|bound| (bound.parameter, bound.ask)).collect()
+    })
 }
 
 /// The effect of `pack` that `material` names by the hash of its shader's name.

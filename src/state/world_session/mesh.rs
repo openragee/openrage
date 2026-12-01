@@ -6,7 +6,9 @@ use glam::Vec3;
 use or_io::half::half_to_f32;
 use std::sync::Arc;
 
-use or_world::model::{Element, ElementFormat, Mesh, Model, Semantic, Surface, VertexLayout};
+use or_world::model::{
+    Element, ElementFormat, Mesh, Model, Semantic, Surface, TextureAsk, VertexLayout,
+};
 use or_world::pick::{Shape, ShapeLod};
 
 /// One mesh as the device's store takes it: its file's vertex bytes with their layout.
@@ -17,6 +19,8 @@ pub struct ArrivedMesh {
     /// Three a triangle.
     pub indices: Vec<u32>,
     pub surface: Surface,
+    /// Every texture its material binds, each by the hash of its sampler's name, where its title's record states them.
+    pub maps: Vec<(u32, TextureAsk)>,
 }
 
 /// One level of detail, drawn while the camera is nearer than `until` metres.
@@ -83,12 +87,12 @@ pub fn positions(mesh: &Mesh) -> Option<Vec<Vec3>> {
 }
 
 /// `model` as the store takes it, a level that holds no mesh a pick can stand on left out; `None` where no level is left.
-pub fn arrived(model: Model) -> Option<ArrivedModel> {
+pub fn arrived(mut model: Model) -> Option<ArrivedModel> {
     let (mut lods, mut shapes) = (Vec::new(), Vec::new());
-    for lod in model.lods {
+    for (level, lod) in std::mem::take(&mut model.lods).into_iter().enumerate() {
         let mut shape = ShapeLod::until(lod.distance);
         let mut meshes = Vec::with_capacity(lod.meshes.len());
-        for mesh in lod.meshes {
+        for (place, mesh) in lod.meshes.into_iter().enumerate() {
             let Some(at) = positions(&mesh) else {
                 continue;
             };
@@ -98,6 +102,8 @@ pub fn arrived(model: Model) -> Option<ArrivedModel> {
                 vertices: mesh.vertices,
                 indices: mesh.indices,
                 surface: mesh.surface,
+                // By its place in the model as its title read it, whatever meshes were left out before it.
+                maps: or_renderer::game_shaders::gta5::maps(&model, level, place),
             });
         }
         if !meshes.is_empty() {
@@ -112,4 +118,95 @@ pub fn arrived(model: Model) -> Option<ArrivedModel> {
         lods,
         shape: Arc::new(Shape { lods: shapes }),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use or_world::model::{AssetKey, Lod};
+    use or_world_gta5::{Bound, DrawnBy, Material, Materials};
+
+    /// A triangle of three floats a position, drawn by `indices`.
+    fn triangle(indices: [u32; 3]) -> Mesh {
+        let corners = [[0.0f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+        Mesh {
+            layout: VertexLayout {
+                stride: 12,
+                elements: vec![Element {
+                    semantic: Semantic::Position,
+                    format: ElementFormat::F32x3,
+                    offset: 0,
+                }],
+            },
+            vertices: (corners.iter().flatten())
+                .flat_map(|n| n.to_le_bytes())
+                .collect(),
+            indices: indices.to_vec(),
+            surface: Surface::default(),
+        }
+    }
+
+    #[test]
+    fn a_mesh_arrives_with_its_files_bytes_and_the_maps_its_own_shader_binds() {
+        let ask = |name: u64| TextureAsk {
+            scope: AssetKey(9),
+            name,
+            pixels: u32::MAX,
+        };
+        let shader = |sampler: u32, name: u64| Material {
+            shader: 1,
+            preset: 0,
+            draw_bucket: 0,
+            parameters: Vec::new(),
+            textures: vec![Bound {
+                parameter: sampler,
+                texture: String::new(),
+                embedded: false,
+                ask: ask(name),
+            }],
+        };
+        let drawn_by = |material: u16| DrawnBy {
+            material: Some(material),
+            ..DrawnBy::default()
+        };
+        // Three meshes of one level, each drawn by a shader of its own; the first names a vertex past its last and is left out.
+        let whole = triangle([0, 1, 2]);
+        let model = Model {
+            lods: vec![Lod {
+                distance: 80.0,
+                meshes: vec![triangle([0, 1, 3]), whole.clone(), whole.clone()],
+            }],
+            title: Some(Arc::new(Materials {
+                materials: vec![shader(10, 100), shader(11, 101), shader(12, 102)],
+                of: vec![vec![drawn_by(0), drawn_by(1), drawn_by(2)]],
+            })),
+        };
+        let arrived = arrived(model).expect("two meshes arrive");
+        let meshes = &arrived.lods[0].meshes;
+        assert_eq!(meshes.len(), 2);
+        // The bytes are the file's, and each mesh's maps are its own shader's, whatever was left out before it.
+        assert_eq!(meshes[0].vertices, whole.vertices);
+        assert_eq!(meshes[0].layout, whole.layout);
+        assert_eq!(meshes[0].maps, [(11, ask(101))]);
+        assert_eq!(meshes[1].maps, [(12, ask(102))]);
+        assert_eq!(arrived.bytes(), 2 * (36 + 12));
+        // A model of a title that states no such record binds none, and one no mesh of which stands arrives as nothing.
+        let bare = Model {
+            lods: vec![Lod {
+                distance: 80.0,
+                meshes: vec![whole],
+            }],
+            title: None,
+        };
+        let plain = super::arrived(bare).expect("it arrives");
+        assert!(plain.lods[0].meshes[0].maps.is_empty());
+        let none = Model {
+            lods: vec![Lod {
+                distance: 80.0,
+                meshes: vec![triangle([0, 1, 3])],
+            }],
+            title: None,
+        };
+        assert!(super::arrived(none).is_none());
+    }
 }

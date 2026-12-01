@@ -282,7 +282,10 @@ impl RenderBridge {
             }
             return;
         };
-        if self.world.shaded_for == Some(self.game_pack_epoch) && self.renderer.has_deferred() {
+        // ⚠ A drawable's viewport drawn in the same frame prepares its own surfaces into the one frame of the game's programs: they are no part of a world, and the frame is made empty again.
+        let of_a_drawable = self.game_scene_key.is_some() || self.held.game_key.is_some();
+        let made = self.world.shaded_for == Some(self.game_pack_epoch);
+        if made && self.renderer.has_deferred() && !of_a_drawable {
             return;
         }
         // What a drawable's viewport prepared is not the world's: its own path makes it again when it is shown.

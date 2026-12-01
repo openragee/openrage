@@ -184,9 +184,9 @@ fn drawn(fault: Option<Fault>, arenas: Option<[u64; 3]>) -> Option<([Rendered; 2
         }
     }
     let (_, wrote) = feed.end(&device, &queue);
-    for at in 0..bound.len() {
-        if feed.is_stale(&bound[at]) {
-            bound[at] = feed.bind(&device, &queue, &pass, &given(at));
+    for (at, held) in bound.iter_mut().enumerate() {
+        if feed.is_stale(held) {
+            *held = feed.bind(&device, &queue, &pass, &given(at));
         }
     }
     assert!(bound.iter().all(|bound| !feed.is_stale(bound)));

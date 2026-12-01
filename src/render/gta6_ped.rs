@@ -2,6 +2,7 @@
 //! whether the pixel program samples the textures it picks, and those textures, by the join.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
 use or_cli::gta6_ped_layers::{component_map, ComponentBuffer, Map, ObjectData, PALETTE};
@@ -102,6 +103,7 @@ pub(crate) fn fill(
                         Map::Albedo => Some(joined.albedo),
                         Map::Normal => Some(joined.normal),
                         Map::Named(name) => joined.key(name),
+                        Map::Default => None,
                     });
                     let own = matches!(feeds.get(&at), Some(Feed::Textures(images))
                         if images.first().is_some_and(Option::is_some));
@@ -125,10 +127,16 @@ pub(crate) fn fill(
     }
 }
 
+static ACTIVE_SKIN_PRESET: AtomicU32 = AtomicU32::new(0);
+
+/// Set the skin tone preset hash worn by the active ped kit (0 to use the engine fallback preset).
+pub(crate) fn set_active_skin_preset(preset: u32) {
+    ACTIVE_SKIN_PRESET.store(preset, Ordering::Relaxed);
+}
+
 /// Feed the skin tone table and the object record of a pass that reads the table with `tones`
-/// as the game builds them for a ped that names no preset: the fallback preset's record.
-/// `None` where no skin tones are loaded leaves the records at rest. The preset it is drawn
-/// with is said once a session.
+/// as the game builds them for the active ped's preset, or the fallback preset when none is set.
+/// `None` where no skin tones are loaded leaves the records at rest.
 pub(crate) fn fill_skin(
     pass: &Gta6ShadingPass,
     tones: Option<&SkinTones>,
@@ -163,8 +171,8 @@ pub(crate) fn fill_skin(
         tones: &loaded_tones,
         presets: &presets,
     };
-    // A ped that names no preset is looked up by a name no preset has.
-    let slot = loaded.slot(0);
+    let preset = ACTIVE_SKIN_PRESET.load(Ordering::Relaxed);
+    let slot = loaded.slot(preset);
     let record = ObjectData {
         skin_tone: slot,
         depth_weight: loaded.depth_weight(slot),
@@ -173,8 +181,9 @@ pub(crate) fn fill_skin(
     static SAID: std::sync::Once = std::sync::Once::new();
     SAID.call_once(|| {
         tracing::info!(
+            preset = format!("0x{preset:08X}"),
             slot,
-            "a ped's part is drawn with the engine's fallback skin tone preset 0x{FALLBACK_PRESET:08X}, as a ped that names none"
+            "a ped's part is drawn with skin tone preset (fallback 0x{FALLBACK_PRESET:08X} when 0)"
         );
     });
     for fed in stages() {
@@ -293,5 +302,76 @@ mod tests {
             0,
             Filled::Sampler
         )])));
+    }
+
+    #[test]
+    fn skin_overlay_slots_fall_back_to_flat_normal_and_white_defaults() {
+        use or_cli::gta6_ped_layers::{FLAT_NORMAL, WHITE};
+
+        let mut pass = pass(vec![
+            fed(0, Filled::PedComponent),
+            fed(1, Filled::Texture(4)),
+            fed(2, Filled::Texture(10)),
+            fed(3, Filled::Texture(11)),
+        ]);
+        pass.pixel.textures = vec![(4, 0x5078_6037), (10, 0xF758_9342), (11, 0x7190_CD19)];
+        let mut feeds = BTreeMap::new();
+        fill(
+            &pass,
+            Some(&joined(false)),
+            &mut |_| None,
+            &mut |_| None,
+            &mut feeds,
+        );
+        for (binding, expected) in [(1, FLAT_NORMAL), (2, FLAT_NORMAL), (3, WHITE)] {
+            let Some(Feed::Textures(images)) = feeds.get(&(1, binding)) else {
+                panic!("overlay slot at binding {binding} was not fed its default");
+            };
+            let img = images[0].as_ref().expect("default image");
+            assert_eq!((img.width, img.height, img.srgb), (1, 1, false));
+            assert_eq!(img.rgba.as_slice(), expected);
+        }
+    }
+
+    #[test]
+    fn active_skin_preset_selects_matching_object_data_slot() {
+        use or_io::gta6::skin_tones::{SkinPreset as IoPreset, SkinTone as IoTone};
+
+        let tones = SkinTones {
+            tones: vec![IoTone {
+                name: 0xC28F_3ECD,
+                colour: [0.8, 0.5, 0.4],
+                place: [0.08, 0.0, 0.13],
+                extra: [0.0; 3],
+                depth_weight: 0.5,
+            }],
+            presets: vec![
+                IoPreset {
+                    name: FALLBACK_PRESET,
+                    colour: [0.8, 0.5, 0.4],
+                    tone: 0xC28F_3ECD,
+                    offset: [0.0; 3],
+                },
+                IoPreset {
+                    name: 0x31D7_BC23,
+                    colour: [0.4, 0.25, 0.18],
+                    tone: 0xC28F_3ECD,
+                    offset: [0.0; 3],
+                },
+            ],
+        };
+        let pass = pass(vec![fed(0, Filled::SkinTones), fed(1, Filled::ObjectData)]);
+        set_active_skin_preset(0x31D7_BC23);
+        let mut feeds = BTreeMap::new();
+        fill_skin(&pass, Some(&tones), &mut feeds);
+        set_active_skin_preset(0);
+        let Some(Feed::Bytes(bytes)) = feeds.get(&(1, 1)) else {
+            panic!("object data was not fed");
+        };
+        let slot = u32::from_le_bytes(bytes[0x164..0x168].try_into().unwrap());
+        assert_eq!(
+            slot, 2,
+            "second preset sits at slot 2 after default 0 and first 1"
+        );
     }
 }

@@ -598,6 +598,32 @@ fn photograph_kits(
             .map(|lib| lib.build_for_kit(&dressing.catalogue, &dressing.character, pose.as_deref()))
             .filter(|v| !v.is_empty())
             .map(std::sync::Arc::new);
+        const SKIN_TONE_PRESET_TAG: u32 = 0x0D6D_E047;
+        let skin_preset = dressing
+            .catalogue
+            .worn(&dressing.character)
+            .into_iter()
+            .find_map(|(worn, _)| {
+                dressing
+                    .catalogue
+                    .worn_tag(worn, SKIN_TONE_PRESET_TAG)
+                    .first()
+                    .copied()
+            })
+            .or_else(|| {
+                dressing
+                    .character
+                    .tag(SKIN_TONE_PRESET_TAG)
+                    .first()
+                    .copied()
+            })
+            .unwrap_or(0);
+        tracing::debug!(
+            kit = %name,
+            skin_preset = format!("0x{skin_preset:08X}"),
+            "selected ped skin tone preset"
+        );
+        crate::render::gta6_ped::set_active_skin_preset(skin_preset);
         crate::render::gta6_hair::set_active(hair_verts);
         crate::render::gta6_ped_pose::set_active(pose);
         index::dress(Some(
@@ -623,6 +649,7 @@ fn photograph_kits(
         });
         tally.record(name, made);
     }
+    crate::render::gta6_ped::set_active_skin_preset(0);
     crate::render::gta6_hair::set_active(None);
     crate::render::gta6_ped_pose::set_active(None);
     crate::render::gta6_meshlets::show_beside(None);

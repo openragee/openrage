@@ -148,16 +148,16 @@ Each line is an input a game program reads, what fills it today, and the row tha
 | Stencil material id | the one a pass states, and nought, for a world (R74e); three ids for one drawable | the id of each kind of entity | R74e |
 | Sky dome, stars and moon | run for one drawable | nothing to add: the shared frame draws them once the world is in it | R74e |
 | Emissive | not drawn for a world | nothing to add: the game's programs write it in the G-buffer | R74e |
-| `globalScalars`: alpha, artificial and natural ambient, emissive scale | ones | the entity's two ambient bytes, its fade, with the value that means "ask the cycle" | R74f |
-| `globalFade` | ones | the stipple the game picks by alpha, and the forced alpha-clip group for a fading entity; the inverse mask for a cross-fade of drawable levels | R74f |
-| Interior flag, per draw | nought | the entity's place in an interior | R74f |
-| Tint palette and its selector | unread | the entity's tint value, the drawable's palette, vertex colour | R74f |
-| Time | a constant | `or_transport`'s clock | R74f |
+| `globalScalars`: alpha, artificial and natural ambient, emissive scale | the entity's two bytes over 255 where its archetype asks for it, for a world (R74f); ones for an entity that asks the cycle, for the emissive scale, and for one drawable | the entity's two ambient bytes, its fade, with the value that means "ask the cycle" | R74f |
+| `globalFade` | the stipple of the entity's alpha, by the technique that clips, for a world (R74f); no cross-fade of drawable levels; ones for one drawable | the stipple the game picks by alpha, and the forced alpha-clip group for a fading entity; the inverse mask for a cross-fade of drawable levels | R74f |
+| Interior flag, per draw | one for an entity an interior places, for a world (R74f) | the entity's place in an interior | R74f |
+| Tint palette and its selector | the palette read and the row of the entity's tint value over its height, for a world (R74f) | the entity's tint value, the drawable's palette, vertex colour | R74f |
+| Time | the game's clock, for a world (R74f); a constant for one drawable | `or_transport`'s clock | R74f |
 | The cycle's keyframe | one weather, no region, no modifier | two weathers by the weather file's timer, the region at the camera, the modifiers | R74f |
-| Wetness, wind | fixed by state | the weather file, read typed | R74f |
-| Dynamic bake and its settings, level-of-detail fade distances | defaults | visual settings | R74f |
-| Directional pass registers beyond direction and colour | unset | type, radius, water level, time, fades | R74f |
-| Cascades | one tile for a drawable; four for the world, fitted with OpenRage's splits (R74e) | the game's split blend, bias rows, dither row and softness, the fog-shadow row | R74f |
+| Wetness, wind | the wetness the weather file's rain gives (R74f); the wind read and fed to nothing | the weather file, read typed | R74f |
+| Dynamic bake and its settings, level-of-detail fade distances | the visual settings' (R74f) | visual settings | R74f |
+| Directional pass registers beyond direction and colour | the kind, the row of a light with no cone and the time, for a world (R74f); the falloff, the water's level and the fades unset | type, radius, water level, time, fades | R74f |
+| Cascades | one tile for a drawable; four for the world, with the game's split, first scale, fade, softness and slope, and casters from out of sight (R74f); the bias constant the host's, no fog-shadow row | the game's split blend, bias rows, dither row and softness, the fog-shadow row | R74f |
 | Model lights | unread by the world | each light attribute of a streamed model, with hours, fades and flags | R74g |
 | LOD lights | read, not drawn | deferred volumes with the game's unpack constants, ranges by category, the match against a streamed light | R74g |
 | Distant light sprites, coronas | unfed for a world | GTA V's lists and settings, through the passes that exist | R74g |
@@ -265,6 +265,7 @@ R74a and R74b run side by side. R74n stands on no GTA V row and starts as soon a
 - **Builds.** The rows of [the feed table](#feeding-gta-v-as-the-game-does) marked R74f.
 - **Deletes.** The fixed values each replaces.
 - **Check.** One test a register: a synthetic entity with a stated byte, tint or fade yields the register the notes give, computed and not transcribed; these hold the code to the notes. A model inside its fade band covers the share of pixels its stipple states. The panel prints the list of unverified rules.
+- **As built** (2026-12-01). Built for the Legacy world: the per-draw scalars from the entity's ambient bytes, the stipple with the technique that clips, the tint row with the palette read, the interior flag, the clock, the weather file read typed with the wetness it gives, the visual settings' fade bands and bake ends, the cascades' split, scale, fade, softness and slope, and casters from out of sight. Not built: the keyframe of two weathers with a region and modifiers, since a session holds one weather and no file read states where a region or a modifier applies; the ambient scales of an entity that asks the time cycle for them; and of the sun's rows the falloff, the water's level and the fades. The first Shaded shots' cast was none of the feed: the frame was shown one decoding too dark, and is now handed to egui as the bytes it holds. [The roadmap](Roadmap.md#r74f-the-day-and-each-entity-fed-as-the-game-feeds-them) says where it stands.
 
 ### Lights (R74g)
 

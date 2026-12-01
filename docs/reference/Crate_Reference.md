@@ -2501,7 +2501,8 @@ kind and lists Vulkan's first.
 | `crates/runtime/or-renderer/src/game_shaders/fed.rs` | `class_of` classes a constant buffer; `build` builds a pass for meshes of one file layout, with each buffer written for a draw bound at an offset a draw sets; `Feed` holds the three arenas, makes a material's groups for a pass once (`bind`) and writes what a draw of an entity reads in a view (`offsets`): a copy of the matrices' buffer an entity a view, and of every other one an entity |
 | `crates/runtime/or-renderer/src/game_shaders/fed/arena.rs` | One device buffer of runs at the device's offset alignment, written on the CPU and sent in one write; it is made again, larger, when a frame or a material outgrows it, and counts that up |
 | `crates/runtime/or-renderer/src/world/fed.rs` | `FedMaterial`, a mesh's shader as its file states it with each map on the device read as the file stores it; the world's draws of a frame, entity by entity, sorted by pipeline, material and page; the pipelines, built by workers; and `FedReport`, what a frame drew by its own effect, by the default effect, not at all and not yet |
-| `crates/runtime/or-renderer/src/world/shadow.rs` | The host's fit of four cascades about what the camera sees, and `spanning`, which has their one depth reach what the frame draws |
+| `crates/runtime/or-renderer/src/world/shadow.rs` | The fit of four cascades about what the camera sees by the game's split, with what the cycle gives them (`CycleShadow`); `spanning`, which has their one depth reach what the frame draws; and `CasterTiles`, by which a host keeps what casts into a tile from out of the camera's sight |
+| `crates/io/or-io/src/gta5/data/weather.rs` | `weather.xml` read typed under the engine's names: the weather types with their sun, cloud, wind, rain, snow and fog, and the order they follow in; `wetness_at_rest` is how wet a world held under one comes to be |
 
 **What a pair of programs binds** (`no_pair_of_the_packs_world_techniques_sets_more_buffers_for_a_draw_than_a_layout_takes`, with `OPENRAGE_GAME_PACK` naming the Legacy pack, 2026-12-01): 13 constant buffers at most over the G-buffer and cascade techniques, skinned and not, of the pack's effects, and 5 of them at most written for a draw, where a device's layout takes 8 bindings at an offset a draw sets.
 
@@ -2515,6 +2516,19 @@ kind and lists Vulkan's first.
 | coast | 584 | 135 + 156 + 251 + 540 | 178,624 | 697 | 540 | 0 | 132 | 78.9 ms |
 | sea | 2,227 | 37 + 37 + 66 + 377 | 281,328 | 1,099 | 2,131 | 0 | 38 | 156.1 ms |
 | lake | 1,844 | 41 + 44 + 79 + 380 | 270,576 | 1,057 | 1,844 | 0 | 27 | 25.9 ms |
+
+**What the cascades ask once they are fed as the game's** (the same recipe and machine, at `0e33f06f1` with the panel's lists after it, the machine's load average between 57 and 63 on 30 cores; 2026-12-01). The split reaches 256 m where it reached 176.6 m, and a frame is handed what casts into a tile from out of the camera's sight; an entity inside its fade band is drawn by the technique that clips, which is a pipeline more for its material.
+
+| Stop | Draws, camera | Draws, four cascades | Bytes written for the draws | Copies written | Pipelines asked for and built |
+|---|---|---|---|---|---|
+| street | 2,838 | 130 + 255 + 888 + 3,070 | 1,149,632 | 3,469 | 72 |
+| height | 2,227 | 40 + 54 + 113 + 604 | 296,432 | 1,158 | 76 |
+| country | 1,960 | 68 + 176 + 649 + 2,409 | 1,103,600 | 4,311 | 101 |
+| coast | 584 | 237 + 501 + 1,588 + 4,359 | 2,398,656 | 7,584 | 115 |
+| sea | 2,395 | 37 + 37 + 146 + 486 | 390,384 | 1,525 | 120 |
+| lake | 1,923 | 41 + 69 + 96 + 829 | 343,792 | 1,343 | 121 |
+
+The pipelines are counted since the pack was read, stop after stop: the six stops ask for 121 and 121 build. The frame times of that run are not given: under that load they ran from 48 ms to 252 ms and say nothing of the change.
 
 - **Materials.** In the run at `7997d8631` of 2026-12-01, of the 11,789 meshes of the six stops, 11,280 are drawn by their own effect, 2 by the default effect (`glass_breakable`, in the cutout bucket, has no technique that clips) and none is refused; 507 are of a bucket no step draws yet: 422 of decal effects, 56 of water effects, and 29 of glass, cables and what else blends.
 - **Pipelines.** The six stops ask for 87, and 87 build, none refused. The workers spent 33.0 s building them, 1.95 s the longest, in the first run of the day (at `1103f5f60`), and 1.0 s, 35 ms the longest, in the run at `7997d8631` after it, when the driver had the programs compiled already.

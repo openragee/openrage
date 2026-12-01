@@ -60,8 +60,30 @@ elsewhere, which is read and never baked over, and `just game-pack` bakes one fo
   (`entities_of_one_mesh_land_at_their_own_place_with_their_own_scalar_in_two_views_at_once`).
 - **The sun's shadow** in four cascades about what the camera sees, each entity cast by its own
   material's caster and by the one that reads its map where its coverage is cut
-  (`an_entity_of_a_world_shadows_another_below_it_by_its_own_caster_in_the_cascades`). It reaches
-  176.6 m ahead of the camera at a multiplier of one, which is what the cycle gave at noon.
+  (`an_entity_of_a_world_shadows_another_below_it_by_its_own_caster_in_the_cascades`). The split
+  runs from half a metre to 256 m at a multiplier of one, which is what the cycle gave at noon;
+  the first cascade is scaled as the cycle says; the shadow is whole to half its reach and let go
+  towards the last tile's edge; and its edge is as soft as the cycle says
+  (`the_cascades_are_fed_the_split_the_first_scale_the_fade_and_the_softness_the_notes_give`).
+  What stands out of the camera's sight and casts into a cascade's tile is cast too, so a tower
+  behind the camera shades the street ahead
+  (`an_entity_out_of_the_cameras_sight_is_cast_into_the_cascades_and_drawn_in_no_view_of_the_camera`).
+- **Each entity with what the game sets for it** before its draw, beside its matrices
+  (`an_entity_inside_its_fade_band_covers_the_share_of_pixels_its_stipple_states_and_takes_the_ambient_its_bytes_scale`,
+  `a_draw_writes_an_entitys_scalars_stipple_interior_flag_tint_row_and_scale_over_the_frames`):
+  - **Its ambient light.** The two bytes of its placement scale the natural and the artificial
+    ambient light it takes, each over 255, where its archetype has the bit that asks for it. A
+    natural byte of 255 hands both over to the time cycle at the entity's place; that rule is the
+    game's code and no file's, so such an entity is drawn at one and counted in the panel.
+  - **Its fade.** An entity inside the band past its distance keeps a quarter, a half or three
+    quarters of its pixels, in a pattern of two by two the game picks by its alpha, and is drawn
+    by the technique that clips. The band of each level is the one the install's visual settings
+    state.
+  - **Its tint.** A material that binds a tint palette is tinted by the row its entity's tint
+    value picks, the column being the blue of each vertex's colour. A palette is stored blue
+    first, uncompressed, and is read so.
+  - **Its interior flag**, for an entity an interior places, and **its scale**, which a tree's
+    programs take out of its matrix.
 - **The day** of the session's hour and weather from the install's timecycle, as one drawable's
   is worked out: the sun, the ambient light, the sky's dome with the sun and the moon, the fog's
   registers, the exposure and the tone, the bloom and the anti-aliasing, each by the game's own
@@ -86,17 +108,38 @@ with each reason, and how many shaders are still being built.
   left out whole until it has come; a frame never waits for the device's shader compiler
   (`a_frame_does_not_wait_for_a_pipeline_and_an_entity_is_drawn_once_its_own_is_built`).
 - **With no pack the frame is Material**, and the section says so; so is the Enhanced game's.
-- **Not fed yet**, and drawn with the values one model alone is given: each entity's ambient
-  scales and its alpha, the stipple of a fade (an entity fading between levels is drawn whole),
-  the tint palette and its row, the interior flag, the lights of a model and the far lights, the
-  cloud hats, the depth fog as a pass, the water, the wind of trees and grass, and an exposure
-  measured from the frame. One weather is read with no region and no modifier, and a world is
-  wet where its weather's name is rain or thunder. The panel says so in one sentence.
+- **The clock.** The timer the game's programs read is a turn a second of the game's clock, and
+  the light pass is told the time its water's shimmer moves by
+  (`a_frame_fed_the_clock_states_the_timer_and_the_suns_rows_and_a_drawable_alone_keeps_its_own`).
+  A drawable alone in the viewport is fed no clock.
+- **How wet the world is** is the rain of its weather, as the install's weather file states it,
+  times one and a half and at most one
+  (`a_world_held_under_a_weather_is_as_wet_as_its_rain_times_one_and_a_half_at_most_one`).
+- **Not fed yet**, and drawn with the values one model alone is given: the ambient scales of an
+  entity that asks the time cycle for them, the lights of a model and the far lights, the cloud
+  hats, the depth fog as a pass, the water, the wind of trees and grass, an exposure measured
+  from the frame, and of the sun's rows in the light pass its falloff, the water's level and its
+  four fades. One weather is read with no region and no modifier: a session holds one weather,
+  and the rule that picks a region at a place is not read. The panel says so.
+- **Unverified.** Four of the game's rules are in no note and no file OpenRage reads, so the
+  tree's own statement of each stands and the panel lists them in its warning colour: the path
+  of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and
+  how the fog and sky variables are mapped onto registers. A frame can be right by every check
+  here and still differ from the game in these.
 
-⚠ What casts a shadow is what the camera sees: a thing behind the camera throws none into the
-view. ⚠ The states of a step where a pass states none are OpenRage's reading and not the game's
-(no face is culled, and the nearer surface wins or ties), and the cascades' splits are OpenRage's
-own.
+**How the frame reaches the screen.** The game's last program writes what a screen shows,
+encoded for it already. egui takes a texel of a texture it is handed for the bytes it holds, so
+a frame the game's programs drew is handed to it through the view of the target that does not
+decode; through the target's own view it was decoded once more, and a pixel the program wrote as
+213 was seen as 170, the whole frame dark, hard and yellow
+(`a_shaded_frame_of_the_games_programs_is_seen_as_the_bytes_their_last_program_wrote`,
+`a_drawable_in_shaded_is_seen_as_the_bytes_the_games_last_program_wrote`). ⚠ A frame of
+OpenRage's own shaders, in the other modes, is handed to egui as it always was.
+
+⚠ The states of a step where a pass states none are OpenRage's reading and not the game's
+(no face is culled, and the nearer surface wins or ties). Of what holds a caster back from
+shading itself, the slope is the game's and the constant is OpenRage's, since the game's is a
+share of each cascade's own depth and the tiles here share one depth.
 
 What a city view asks of the device, by stop, is in
 [the crate reference](../reference/Crate_Reference.md#an-entity-drawn-as-the-game-draws-it-and-a-world-in-the-frame).
@@ -335,7 +378,7 @@ title's options, and none of GTA VI's own:
 | Streaming | instances in view and draws, models and textures on the device with their megabytes, what is waited for, and how many things placed with no model named and how many instance lists of the maps loaded are not laid out (prop lists, and a grass list that did not read) | the world is open |
 | Weather | the weather the world is looked at under, by the game's own word for it, or its number where a map names a weather no word is known for: a map placed for some weathers streams under them alone. A world opens on a clear day | the world states a weather gate |
 | Could not be read | each reason a map, a model or a texture gave nothing, with how many | something was not read |
-| Shaded | what the frame of the game's own shaders drew and left out, the switch that marks what its own shader does not draw, and what is not fed yet ([Shaded](#shaded)); or why the frame is Material | the world is open and Shaded is the mode chosen |
+| Shaded | what the frame of the game's own shaders drew and left out, the switch that marks what its own shader does not draw, what is fed as the game feeds it, what is not fed yet, and the rules no note or file verifies ([Shaded](#shaded)); or why the frame is Material | the world is open and Shaded is the mode chosen |
 | Layers | a switch and a radius for each layer the world states, its count at the camera, the presets and the legend ([layers](#layers)) | the world is open and its title states a layer |
 
 A world opened with other options is another world: it has an index of its own, read from the
@@ -519,8 +562,8 @@ head says how to make.
   one run to the next; and no item of a layer is edited.
 - **The game's own look, in part.** The Legacy world's opaque and cutout surfaces, the sun's
   shadow, the day and the sky are the game's own in [Shaded](#shaded); what blends, decals,
-  water, lights, clouds, the tint palette, each entity's ambient scales and fades are not fed
-  yet and are listed there. The Enhanced game's world has no Shaded.
+  water, lights and clouds are not drawn or not fed yet, nor is an entity's ambient light where
+  the time cycle is asked for it, and each is listed there. The Enhanced game's world has no Shaded.
 - **Water.** The level's water file, `water.xml`, is read and not drawn, so the sea and a lake
   show their beds; a river that is a mesh of a map is drawn as that mesh. A pack's own water file
   (an island's) is not read.

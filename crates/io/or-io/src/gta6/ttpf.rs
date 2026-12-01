@@ -241,11 +241,11 @@ pub enum TtpfError {
 /// What is known of a codec kind no reader reads.
 fn codec_state(kind: u8) -> String {
     match kind {
+        2 => "BC2 blocks through the BCPack coder".into(),
         3..=7 => format!(
-            "BC{kind} blocks through the BCPack coder, whose tables for BC{kind} are not known \
-             until `openrage-cli ttpf tables <file>` reads them from a tables file you supply or \
-             `openrage-cli ttpf calibrate <folder>` fits them on this machine from the packs of \
-             a folder, so it does not decode"
+            "BC{kind} blocks through the BCPack coder, which decode through the bundled tables \
+             (`data/bcpack-tables.bin`), `openrage-cli ttpf tables <file>`, or \
+             `openrage-cli ttpf calibrate <folder>`"
         ),
         _ => "which no measured pack uses".into(),
     }
@@ -545,7 +545,7 @@ pub struct TexturePack {
     replaced: write::Replaced,
     /// The file's own table once a texture changed size, format or mips; `None` until then.
     moved: Option<Box<write::Moved>>,
-    /// The coder's tables fitted on this machine, through which a body that does not decode exactly is drawn.
+    /// The coder's tables this pack decodes coded bodies through: the bundled tables by default, or user-supplied / calibrated tables.
     calibration: Option<std::sync::Arc<bcpack::Tables>>,
 }
 
@@ -703,7 +703,9 @@ impl TexturePack {
             first_rows,
             replaced: write::Replaced::default(),
             moved: None,
-            calibration: None,
+            calibration: envelope
+                .has_coder()
+                .then(|| std::sync::Arc::clone(bcpack::bundled_tables())),
         })
     }
 
@@ -734,6 +736,26 @@ impl TexturePack {
             Envelope::Plain => true,
         };
         whole && !self.sparse
+    }
+
+    /// Body `row`, decoded to its virtual size through `file`.
+    pub fn decode_row_with(&self, file: &mut File, row: usize) -> Result<Vec<u8>, TtpfError> {
+        if self.role(row) != Some(RowRole::Body) {
+            return Err(malformed(format!("row {row} is not a body")));
+        }
+        self.body(file, row)
+    }
+
+    /// Body `row`, decoded to its virtual size.
+    pub fn decode_row(&self, row: usize) -> Result<Vec<u8>, TtpfError> {
+        if self.role(row) != Some(RowRole::Body) {
+            return Err(malformed(format!("row {row} is not a body")));
+        }
+        let mut file = File::open(&self.path).map_err(|source| TtpfError::Io {
+            path: self.path.clone(),
+            source,
+        })?;
+        self.body(&mut file, row)
     }
 
     /// `len` bytes of the image at virtual address `at`: decoded from the rows that hold them, or read from the file where the file is the image.
@@ -835,7 +857,12 @@ impl TexturePack {
 
     /// [`Self::plan`], a row the pack's calibration covers being readable too when `fitted`.
     fn plan_as(&self, index: usize, fitted: bool) -> Result<Plan, TtpfError> {
-        let plan = self.layout_of(index)?;
+        self.plan_as_with(index, fitted, true)
+    }
+
+    /// [`Self::plan_as`], counting signed BC6H expansion only when `expand` is set.
+    fn plan_as_with(&self, index: usize, fitted: bool, expand: bool) -> Result<Plan, TtpfError> {
+        let plan = self.layout_of_with(index, expand)?;
         let first = if plan.layout.slices > 1 || plan.layout.depth.is_some() {
             plan.rows.start
         } else {
@@ -849,6 +876,11 @@ impl TexturePack {
 
     /// Where texture `index`'s levels lie in the rows of its range, whatever those rows' codecs.
     fn layout_of(&self, index: usize) -> Result<Plan, TtpfError> {
+        self.layout_of_with(index, true)
+    }
+
+    /// [`Self::layout_of`], counting signed BC6H expansion only when `expand` is set.
+    fn layout_of_with(&self, index: usize, expand: bool) -> Result<Plan, TtpfError> {
         let count = self.entries.len();
         let Some(entry) = self.entries.get(index) else {
             return Err(TtpfError::NoSuchTexture { index, count });
@@ -903,7 +935,7 @@ impl TexturePack {
         let start = self.rows[rows.start].virtual_address;
         let len = self.rows[rows.end].virtual_address - start;
         // A signed BC6H block of 16 bytes reads as 16 pixels of four floats.
-        let grows = if format.dxgi() == DxgiFormat::Bc6hSf16 {
+        let grows = if expand && format.dxgi() == DxgiFormat::Bc6hSf16 {
             16
         } else {
             1
@@ -1048,16 +1080,28 @@ impl TexturePack {
         self.texture_noted(index).map(|(texture, _)| texture)
     }
 
+    /// [`Self::texture`] without expanding signed BC6H blocks to RGBA float pixels.
+    pub fn texture_raw(&self, index: usize) -> Result<Texture, TtpfError> {
+        match self.facts.texel_order {
+            TexelOrder::XboxTiles => self.texture_in_tiles_with(index, false).map(|(t, _)| t),
+            TexelOrder::Prospero => tiling_prospero::texture_raw(self, index),
+        }
+    }
+
     /// [`Self::texture`], and how its coded bodies were rebuilt: exactly, or through the pack's calibration.
     pub fn texture_noted(&self, index: usize) -> Result<(Texture, bcpack::Decode), TtpfError> {
         match self.facts.texel_order {
-            TexelOrder::XboxTiles => self.texture_in_tiles(index),
+            TexelOrder::XboxTiles => self.texture_in_tiles_with(index, true),
             TexelOrder::Prospero => tiling_prospero::texture(self, index),
         }
     }
 
     /// [`Self::texture_noted`] out of the Xbox tiles the texture's rows hold.
-    fn texture_in_tiles(&self, index: usize) -> Result<(Texture, bcpack::Decode), TtpfError> {
+    fn texture_in_tiles_with(
+        &self,
+        index: usize,
+        expand: bool,
+    ) -> Result<(Texture, bcpack::Decode), TtpfError> {
         let Plan {
             rows,
             start,
@@ -1065,7 +1109,7 @@ impl TexturePack {
             pad_from,
             layout,
             ..
-        } = self.plan_as(index, true)?;
+        } = self.plan_as_with(index, true, expand)?;
         let mut decode = bcpack::Decode::default();
         let mut memory = vec![0u8; len as usize];
         let mut file = File::open(&self.path).map_err(|source| TtpfError::Io {
@@ -1107,7 +1151,12 @@ impl TexturePack {
                 "texture {index}'s last row holds bytes other than zero past its six faces"
             )));
         }
-        let (levels, pixels) = layout.read(&memory, read_from).ok_or_else(|| {
+        let read = if expand {
+            layout.read(&memory, read_from)
+        } else {
+            layout.read_raw(&memory, read_from)
+        };
+        let (levels, pixels) = read.ok_or_else(|| {
             malformed(format!(
                 "texture {index}'s top mip does not lie in its range"
             ))
@@ -1201,11 +1250,14 @@ impl TexturePack {
             return Ok(());
         }
         let this = self.rows[row];
+        let supplied =
+            (self.calibration.as_deref()).is_some_and(|tables| tables.supplied(this.kind));
         let covered =
             fitted && (self.calibration.as_deref()).is_some_and(|tables| tables.covers(this.kind));
         if this.kind != KIND_STORED
             && this.kind != KIND_ZLIB
-            && !bcpack::decodes(this.kind)
+            && !matches!(this.kind, 1 | 2)
+            && !supplied
             && !covered
         {
             return Err(TtpfError::UnidentifiedCodec {
@@ -1246,14 +1298,16 @@ impl TexturePack {
             return Ok(bytes.to_vec());
         }
         if kind != KIND_ZLIB {
-            return bcpack::decode(kind, bytes, size).map_err(|source| TtpfError::BcPack {
-                row,
-                kind,
-                source,
-            });
+            let tables = self
+                .calibration
+                .as_deref()
+                .filter(|tables| tables.supplied(kind));
+            return bcpack::decode_checked(kind, bytes, size, tables, false)
+                .map(|(blocks, _)| blocks)
+                .map_err(|source| TtpfError::BcPack { row, kind, source });
         }
         let mut decoder = flate2::read::ZlibDecoder::new(bytes);
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(size as usize);
         let read = Read::by_ref(&mut decoder)
             .take(size + 1)
             .read_to_end(&mut out);

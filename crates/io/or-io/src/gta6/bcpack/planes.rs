@@ -5,7 +5,7 @@
 //! and 16 2-bit indices, four to a symbol of a 256-entry quadrant table. Each endpoint is a
 //! difference from the same endpoint of an earlier block, or of a slot of the mode's preset.
 
-use super::bc1::{difference, distance};
+use super::bc1::difference;
 use super::bc1_tables::{PRESET_ENDPOINTS, QUADRANT_INDICES};
 use super::BcPackError;
 
@@ -194,11 +194,41 @@ pub(super) fn mode(kind: u8) -> Option<&'static Mode> {
     }
 }
 
+/// Maps a linear 2-bit index place (`0..=3`) to its BC1 index code (`[0, 2, 3, 1]`).
+#[inline(always)]
+pub(super) fn place_to_code2(place: u8) -> u8 {
+    const CODES: [u8; 4] = [0, 2, 3, 1];
+    CODES[usize::from(place & 3)]
+}
+
+/// Maps a BC1 index code (`0..=3`) to its linear place between endpoints (`[0, 3, 1, 2]`).
+#[inline(always)]
+pub(super) fn code_to_place2(code: u8) -> u8 {
+    const PLACES: [u8; 4] = [0, 3, 1, 2];
+    PLACES[usize::from(code & 3)]
+}
+
+/// Maps a linear 3-bit index place (`0..=7`) to its BC4 index code (`[0, 2, 3, 4, 5, 6, 7, 1]`).
+#[inline(always)]
+pub(super) fn place_to_code3(place: u8) -> u8 {
+    const CODES: [u8; 8] = [0, 2, 3, 4, 5, 6, 7, 1];
+    CODES[usize::from(place & 7)]
+}
+
+/// Maps a BC4 index code (`0..=7`) to its linear place between endpoints (`[0, 7, 1, 2, 3, 4, 5, 6]`).
+#[inline(always)]
+pub(super) fn code_to_place3(code: u8) -> u8 {
+    const PLACES: [u8; 8] = [0, 7, 1, 2, 3, 4, 5, 6];
+    PLACES[usize::from(code & 7)]
+}
+
 /// The fixed tables of one mode: `UNKNOWN` and `UNKNOWN_PAIR` where no value is known.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ModeTables {
     /// The fields a reference to before a body's first block reads, by slot.
     pub(super) preset: [[u16; FIELDS]; 256],
+    /// The linear places a lane-1 reference to before a body's first block reads, by slot and plane.
+    pub(super) preset_indices: Option<Box<[[[u8; 16]; 2]; 256]>>,
     /// The two 3-bit indices a pair symbol names: the left pixel's, then the right's shifted left by 3.
     pub(super) pairs: [u8; 64],
     /// The four 2-bit indices a quadrant symbol names, the top left lowest, then the top right, the bottom left and the bottom right.
@@ -209,6 +239,7 @@ impl ModeTables {
     pub(super) fn empty() -> Self {
         Self {
             preset: [[UNKNOWN; FIELDS]; 256],
+            preset_indices: None,
             pairs: [UNKNOWN_PAIR; 64],
             quadrants: [UNKNOWN; 256],
         }
@@ -307,12 +338,22 @@ pub(super) fn interleave(first: u16, second: u16) -> u16 {
     })
 }
 
-/// How many blocks back block `block` of `lanes` refers.
-fn back(mode: &Mode, lanes: &[Vec<u16>], block: usize) -> usize {
+/// How many blocks back the indices of block `block` in `lanes` refer.
+pub(super) fn index_back(mode: &Mode, lanes: &[Vec<u16>], block: usize) -> usize {
     match mode.elements {
-        1 => distance(lanes[0][block]),
-        _ => distance(interleave(lanes[0][2 * block], lanes[0][2 * block + 1])),
+        1 => usize::from(lanes[1][block]) & 0xFF,
+        _ => usize::from(interleave(lanes[1][2 * block], lanes[1][2 * block + 1]) & 0xFF),
     }
+}
+
+/// How many blocks back the endpoints of block `block` in `lanes` refer.
+fn back(mode: &Mode, lanes: &[Vec<u16>], block: usize) -> usize {
+    let ix = index_back(mode, lanes, block) as i32;
+    let moved = match mode.elements {
+        1 => difference(lanes[0][block]),
+        _ => difference(interleave(lanes[0][2 * block], lanes[0][2 * block + 1])),
+    };
+    ((ix + moved) & 0xFF) as usize
 }
 
 /// The preset slots the first `blocks` blocks of `lanes` read.
@@ -369,12 +410,6 @@ pub(super) fn chains(mode: &Mode, lanes: &[Vec<u16>]) -> Result<Chains, BcPackEr
     let mut offsets = vec![0u16; blocks * fields];
     let mut roots: Vec<Option<u8>> = Vec::with_capacity(blocks);
     for block in 0..blocks {
-        if let Some(&symbol) = lanes[1][per * block..per * (block + 1)]
-            .iter()
-            .find(|&&symbol| symbol != 0)
-        {
-            return Err(BcPackError::Lane1 { block, symbol });
-        }
         let back = back(mode, lanes, block);
         // A distance is at most 255, so a slot is 1 to 255.
         let root = if back > block {
@@ -462,23 +497,27 @@ fn nearest(preset: &[[u16; FIELDS]; 256], slot: usize, field: usize) -> Option<u
     })
 }
 
-/// The blocks of codec kind `kind` that `lanes` rebuild through `tables`, the mode's built-in values included.
-///
-/// A block whose preset slot or index symbol is not known is drawn from the nearest solved slot,
-/// or with index 0, and counted.
-pub(super) fn blocks(
+/// Decoded blocks and unknown-entry count produced by [`blocks_into`].
+pub(super) fn blocks_into(
     kind: u8,
     lanes: &[Vec<u16>],
     tables: &ModeTables,
-) -> Result<Rebuilt, BcPackError> {
+    out: &mut [u8],
+) -> Result<(usize, usize), BcPackError> {
     let mode = mode(kind).ok_or(BcPackError::NoBlockTables { kind })?;
     let chains = chains(mode, lanes)?;
     let size = mode.block_bytes();
-    let mut bytes = vec![0u8; chains.blocks * size];
+    if out.len() != chains.blocks * size {
+        return Err(BcPackError::Size {
+            size: out.len() as u64,
+        });
+    }
+    let mut history_ix = vec![[[0u8; 16]; 2]; 256];
     let mut unknown = 0;
     for block in 0..chains.blocks {
+        let ix_back = index_back(mode, lanes, block);
         let mut known = true;
-        for plane in mode.planes {
+        for (plane_idx, plane) in mode.planes.iter().enumerate() {
             let mut values = [0u16; 6];
             for (k, value) in values.iter_mut().enumerate().take(plane.fields.len()) {
                 let (field, bits) = (plane.base + k, plane.bits(k));
@@ -494,31 +533,77 @@ pub(super) fn blocks(
                     }
                 };
             }
-            let indices = indices(mode, plane, lanes, block, tables);
-            known &= indices.iter().all(Option::is_some);
-            let out = &mut bytes[block * size + plane.at..][..8];
+            let deltas = indices(mode, plane, lanes, block, tables);
+            known &= deltas.iter().all(Option::is_some);
+            let ix_ref = if ix_back == 0 {
+                Some([0u8; 16])
+            } else if ix_back <= block {
+                Some(history_ix[(block - ix_back) % 256][plane_idx])
+            } else {
+                let slot = 256 + block - ix_back;
+                tables
+                    .preset_indices
+                    .as_deref()
+                    .map(|pi| pi[slot][plane_idx])
+            };
+            if ix_ref.is_none() {
+                known = false;
+            }
+            let ref_places = ix_ref.unwrap_or([0u8; 16]);
+            let mut places = [0u8; 16];
+            let block_out = &mut out[block * size + plane.at..][..8];
             match plane.half {
                 Half::Alpha => {
-                    out[0] = values[0] as u8;
-                    out[1] = values[1] as u8;
-                    let word = (indices.iter().enumerate()).fold(0u64, |word, (pixel, index)| {
-                        word | u64::from(index.unwrap_or(0)) << (3 * pixel)
-                    });
-                    out[2..].copy_from_slice(&word.to_le_bytes()[..6]);
+                    block_out[0] = values[0] as u8;
+                    block_out[1] = values[1] as u8;
+                    let mut word = 0u64;
+                    for pixel in 0..16 {
+                        let delta = deltas[pixel].map_or(0, code_to_place3);
+                        let place = (ref_places[pixel].wrapping_add(delta)) & 7;
+                        places[pixel] = place;
+                        word |= u64::from(place_to_code3(place)) << (3 * pixel);
+                    }
+                    block_out[2..].copy_from_slice(&word.to_le_bytes()[..6]);
                 }
                 Half::Colour => {
                     let colour = |fields: &[u16]| fields[0] << 11 | fields[1] << 5 | fields[2];
-                    out[..2].copy_from_slice(&colour(&values[..3]).to_le_bytes());
-                    out[2..4].copy_from_slice(&colour(&values[3..]).to_le_bytes());
-                    let word = (indices.iter().enumerate()).fold(0u32, |word, (pixel, index)| {
-                        word | u32::from(index.unwrap_or(0)) << (2 * pixel)
-                    });
-                    out[4..].copy_from_slice(&word.to_le_bytes());
+                    block_out[..2].copy_from_slice(&colour(&values[..3]).to_le_bytes());
+                    block_out[2..4].copy_from_slice(&colour(&values[3..]).to_le_bytes());
+                    let mut word = 0u32;
+                    for pixel in 0..16 {
+                        let delta = deltas[pixel].map_or(0, code_to_place2);
+                        let place = (ref_places[pixel].wrapping_add(delta)) & 3;
+                        places[pixel] = place;
+                        word |= u32::from(place_to_code2(place)) << (2 * pixel);
+                    }
+                    block_out[4..].copy_from_slice(&word.to_le_bytes());
                 }
             }
+            history_ix[block % 256][plane_idx] = places;
         }
         unknown += usize::from(!known);
     }
+    Ok((chains.blocks, unknown))
+}
+
+/// The blocks of codec kind `kind` that `lanes` rebuild through `tables`, the mode's built-in values included.
+///
+/// A block whose preset slot or index symbol is not known is drawn from the nearest solved slot,
+/// or with index 0, and counted.
+pub(super) fn blocks(
+    kind: u8,
+    lanes: &[Vec<u16>],
+    tables: &ModeTables,
+) -> Result<Rebuilt, BcPackError> {
+    let mode = mode(kind).ok_or(BcPackError::NoBlockTables { kind })?;
+    let symbols = lanes.first().map_or(0, Vec::len);
+    if !symbols.is_multiple_of(mode.elements) {
+        return Err(BcPackError::Size {
+            size: 8 * symbols as u64,
+        });
+    }
+    let mut bytes = vec![0u8; (symbols / mode.elements) * mode.block_bytes()];
+    let (_, unknown) = blocks_into(kind, lanes, tables, &mut bytes)?;
     Ok(Rebuilt {
         bytes,
         unknown,

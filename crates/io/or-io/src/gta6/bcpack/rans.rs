@@ -51,12 +51,13 @@ impl Model {
 
     /// The symbol whose interval holds the state's low 16 bits: the last segment starting at or
     /// below them, then a multiply by the reciprocal of the segment's frequency.
+    #[inline(always)]
     pub(super) fn inverse(&self, cf: u16) -> u16 {
         let cf = u32::from(cf);
-        let segment = (1..self.segments)
-            .rev()
-            .find(|&k| cf >= u32::from(self.base[k]))
-            .unwrap_or(0);
+        let mut segment = self.segments - 1;
+        while segment > 0 && cf < u32::from(self.base[segment]) {
+            segment -= 1;
+        }
         let first = if segment == 0 {
             0
         } else {
@@ -72,6 +73,7 @@ impl Model {
 
     /// The frequency and cumulative frequency of `symbol`. Cumulative frequency 0 is reserved, so
     /// the symbol that would start there starts at 1 with one less.
+    #[inline(always)]
     pub(super) fn forward(&self, symbol: u16) -> (u32, u32) {
         let symbol = u32::from(symbol);
         let segment = (32 - symbol.leading_zeros()) as usize;
@@ -92,6 +94,7 @@ impl Model {
     }
 
     /// The state after `symbol` is decoded from state `x`.
+    #[inline(always)]
     fn advance(&self, x: u32, symbol: u16) -> u32 {
         let (frequency, start) = self.forward(symbol);
         frequency
@@ -133,6 +136,7 @@ struct Lane {
     phase1: u32,
     long_length: bool,
     flush: bool,
+    omitted_zeros: u8,
     q: u8,
     eab: u8,
     model: Model,
@@ -158,6 +162,7 @@ impl Lane {
             phase1: 0,
             long_length: false,
             flush: false,
+            omitted_zeros: 0,
             q: 0,
             eab: 0,
             model: Model::of(0, 0),
@@ -193,16 +198,18 @@ impl Lane {
                     let byte = self.byte;
                     self.has_byte = false;
                     self.bytes_left = 0;
+                    self.omitted_zeros = 0;
                     self.step = Step::Header1;
                     self.q = byte & 15;
                     self.long_length = byte & 0x20 != 0;
                     self.flush = byte & 0x10 != 0;
                     // The top two bits narrow the lane's alphabet.
-                    let eab = (i32::from(self.alphabet_bits) - i32::from(byte >> 6)) & 15;
-                    if eab > 8 {
-                        return Err(BcPackError::Header { lane });
-                    }
-                    self.eab = eab as u8;
+                    let eab = self
+                        .alphabet_bits
+                        .checked_sub(byte >> 6)
+                        .filter(|&eab| eab <= 8)
+                        .ok_or(BcPackError::Header { lane })?;
+                    self.eab = eab;
                 }
             }
             Step::Header1 => {
@@ -228,22 +235,30 @@ impl Lane {
             Step::Reading | Step::Draining => {
                 let reading = self.step == Step::Reading;
                 let takes = reading && self.phase0 < L && self.bytes_left > 0 && self.has_byte;
-                let x = if takes {
+                let mut x = if takes {
+                    self.bytes_left -= 1;
+                    self.has_byte = false;
                     (self.phase0 & 0xFF_FFFF) << 8 | u32::from(self.byte)
                 } else {
                     self.phase0
                 };
+                // A flushed fragment may omit up to two trailing zero bytes; restore them before checking or decoding.
+                if self.flush && self.bytes_left == 0 {
+                    while x != 0 && x < L && self.omitted_zeros < 2 {
+                        x <<= 8;
+                        self.omitted_zeros += 1;
+                    }
+                }
                 let decodes = x > L && self.symbols_left > 0;
                 if decodes {
+                    if x as u16 == 0 {
+                        return Err(BcPackError::ReservedSlot { lane });
+                    }
                     self.symbols_left -= 1;
                     self.symbol = self.model.inverse(x as u16);
                 }
                 self.phase1 = x;
                 self.has_symbol = decodes;
-                if takes {
-                    self.bytes_left -= 1;
-                    self.has_byte = false;
-                }
                 let fragment_over = if reading {
                     self.bytes_left == 0
                 } else {
@@ -263,12 +278,14 @@ impl Lane {
                 } else if reading && x != L {
                     self.step = Step::Draining;
                 } else {
+                    if !reading && self.flush && x != L {
+                        return Err(BcPackError::EndState { lanes: vec![lane] });
+                    }
                     self.step = Step::Header0;
+                    self.omitted_zeros = 0;
                     if self.flush {
+                        self.phase0 = 0;
                         self.phase1 = 0;
-                        if !reading {
-                            self.phase0 = 0;
-                        }
                     }
                 }
             }
@@ -308,7 +325,8 @@ pub(super) fn decode_lanes_until(
         .iter()
         .map(|&bits| Lane::new(bits, symbols_each))
         .collect();
-    let mut symbols: Vec<Vec<u16>> = vec![Vec::new(); count];
+    let capacity = prefix.min(target);
+    let mut symbols: Vec<Vec<u16>> = (0..count).map(|_| Vec::with_capacity(capacity)).collect();
     // The lanes whose handed-over symbol waits for the others.
     let mut slots = 0u32;
     let (mut consumed, mut exhausted, mut handed) = (0usize, false, 0u64);
@@ -370,6 +388,9 @@ pub(super) fn decode_lanes_until(
             return Ok((symbols, consumed));
         }
         if finished {
+            if !symbols.iter().all(|lane| lane.len() == target) {
+                return Err(BcPackError::Truncated { consumed });
+            }
             // A coder may leave off up to two zero bytes at the end of a lane.
             let lanes: Vec<usize> = (0..count)
                 .filter(|&i| ![L, L >> 8, L >> 16].contains(&lanes[i].end_state))

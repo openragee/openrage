@@ -89,13 +89,18 @@ keep, then its origin.
 | `crates/io/or-io/src/gta6/bcpack/tests.rs` | encode.rs of its sources | The coder the tests build their streams with; the tests are OpenRage's own. |
 
 `crates/io/or-io/src/gta6/bcpack.rs` is OpenRage's own, and so are
+`crates/io/or-io/src/gta6/bcpack/bc2.rs`, which rebuilds BC2 blocks from their fifteen lanes,
 `crates/io/or-io/src/gta6/bcpack/planes.rs`, which rebuilds BC1, BC3, BC4 and BC5 blocks through
 tables, and `crates/io/or-io/src/gta6/bcpack/calibrate.rs`, which fits those tables on the user's
 machine from the user's own packs. The lane
 widths of the modes other than BC1 are facts stated in the documentation of
 [ItsNotRexed/Leonida](https://github.com/ItsNotRexed/Leonida)
-(GPL-3.0), from which no code and no table is taken. Both MIT notices are reproduced at the end of
-this file.
+(GPL-3.0), from which no code and no table is taken. `crates/io/or-io/src/gta6/bcpack/bc2_tables.rs`
+holds the BC2 quadrant ranks and initial preset entries adapted from
+[Xbox2Windows](https://github.com/R0Y00/Xbox2Windows) at commit
+`d049001ab9a906588f47868277b77e9a00e27053`, Copyright (c) 2026 Xbox2Windows contributors, under
+its MIT licence. Both MIT notices and Xbox2Windows's MIT notice are reproduced at the end of this
+file.
 
 `crates/io/or-io/src/gta6/bcpack/supplied.rs` reads a file of the coder's tables: one a user
 supplies, else `crates/io/or-io/data/bcpack-tables.bin`, which the tree holds by the owner's
@@ -657,6 +662,32 @@ SOFTWARE
 ```
 Copyright (c) 2018 Valve Corporation
 Copyright (c) 2026 Advanced Micro Devices, Inc., or its affiliates.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Notice: the MIT text of Xbox2Windows
+
+```
+MIT License
+
+Copyright (c) 2026 Xbox2Windows contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

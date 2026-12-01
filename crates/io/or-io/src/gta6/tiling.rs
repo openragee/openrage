@@ -295,8 +295,17 @@ impl Layout {
     /// levels each slice keeps; levels needing bytes before `read_from` are not read. `None` when
     /// not even the top level lies in `memory`.
     pub(super) fn read(&self, memory: &[u8], read_from: u64) -> Option<(u32, Vec<u8>)> {
+        self.read_with(memory, read_from, true)
+    }
+
+    /// [`Self::read`] without expanding signed BC6H blocks to RGBA float pixels.
+    pub(super) fn read_raw(&self, memory: &[u8], read_from: u64) -> Option<(u32, Vec<u8>)> {
+        self.read_with(memory, read_from, false)
+    }
+
+    fn read_with(&self, memory: &[u8], read_from: u64, expand: bool) -> Option<(u32, Vec<u8>)> {
         if let Some(depth) = self.depth {
-            return self.read_volume(memory, depth);
+            return self.read_volume_with(memory, depth, expand);
         }
         let mut kept = self.levels.len();
         let mut each = Vec::new();
@@ -327,7 +336,12 @@ impl Layout {
                     kept = i;
                     break;
                 };
-                levels.push(pixels(self.format, elements, self.width, self.height, i));
+                let level_bytes = if expand {
+                    pixels(self.format, elements, self.width, self.height, i)
+                } else {
+                    elements
+                };
+                levels.push(level_bytes);
             }
             each.push(levels);
         }
@@ -341,7 +355,7 @@ impl Layout {
     }
 
     /// A volume read whole as `depth` slices, slice s holding slice `s >> m` of each level m.
-    fn read_volume(&self, memory: &[u8], depth: u32) -> Option<(u32, Vec<u8>)> {
+    fn read_volume_with(&self, memory: &[u8], depth: u32, expand: bool) -> Option<(u32, Vec<u8>)> {
         let levels = (self.levels.iter().enumerate())
             .map(|(m, level)| {
                 let d = (depth >> m).max(1) as usize;
@@ -355,8 +369,12 @@ impl Layout {
             for (m, (elements, d)) in levels.iter().enumerate() {
                 let plane = elements.len() / d;
                 let at = (slice >> m).min(d - 1) * plane;
-                let elements = elements[at..at + plane].to_vec();
-                out.extend(pixels(self.format, elements, self.width, self.height, m));
+                if expand {
+                    let elements = elements[at..at + plane].to_vec();
+                    out.extend(pixels(self.format, elements, self.width, self.height, m));
+                } else {
+                    out.extend_from_slice(&elements[at..at + plane]);
+                }
             }
         }
         Some((levels.len() as u32, out))

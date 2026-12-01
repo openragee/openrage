@@ -236,7 +236,7 @@ pub(crate) struct FedWorld {
 }
 
 /// The variables of the engine's buffers a forward program of the Legacy install reads that a frame of a world gives no value, each with what the program reads in its place.
-// ⚠ Every other variable of [`SHARED_BUFFERS`] that such a program reads is one a frame or a draw writes: `every_variable_a_forward_program_reads_of_the_engine_is_fed_or_listed` holds this list to the pack.
+// ⚠ The buffers are those the programs of every material of a map share: the matrices', the clip planes', the two of the engine's scalars, the lights' and the shadow's. Every other variable of one of them that such a program reads is one a frame or a draw writes: `every_variable_a_forward_program_reads_of_the_engine_is_fed_or_listed` holds this list to the pack.
 pub const FORWARD_NOT_FED: &[(&str, &str)] = &[
     ("ClipPlanes", "nought: no plane cuts a draw"),
     ("POMFlags", "nought"),
@@ -260,16 +260,6 @@ pub const FORWARD_NOT_FED: &[(&str, &str)] = &[
         "its effect's default, off: the fog's rays have no map",
     ),
     ("globalHeightScale", "nought"),
-];
-
-/// The buffers of the engine that the programs of every material of a map share: what [`FORWARD_NOT_FED`] is a list of.
-pub const SHARED_BUFFERS: [&str; 6] = [
-    "rage_matrices",
-    "rage_clipplanes",
-    "misc_globals",
-    "lighting_globals",
-    "more_stuff",
-    "csmshader",
 ];
 
 /// Where, among what draws a mesh in each step, the G-buffer's pass for an entity that fades is kept.
@@ -514,7 +504,14 @@ impl FedWorld {
             }
         }
         let own = self.effects.get(&material.effect).copied();
-        let why = match self.ready_by(device, queue, (material, layout), step, own) {
+        // An effect whose programs read what no pass makes yet is not drawn by them.
+        let unfed =
+            own.and_then(|at| profile::unfed_effect(&self.pack.manifest().effects[at].name));
+        let by_its_own = match unfed {
+            Some(why) => Err(why.to_string()),
+            None => self.ready_by(device, queue, (material, layout), step, own),
+        };
+        let why = match by_its_own {
             Err(why) => why,
             drawn => return drawn,
         };

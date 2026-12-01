@@ -1068,3 +1068,118 @@ fn a_surface_that_glows_writes_how_much_into_the_gbuffer_by_its_own_program() {
     }
     assert_eq!(glow("default", 8.0), 0, "a surface that does not glow");
 }
+#[cfg_attr(
+    not(feature = "gpu-tests"),
+    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+)]
+#[test]
+fn a_window_is_drawn_by_its_glass_effect_after_the_lit_frame_and_the_wall_behind_shows_through_it()
+{
+    use or_world_gta5::profile::bucket;
+    const WHAT: &str = "a_window_is_drawn_by_its_glass_effect_after_the_lit_frame";
+    let Some((device, queue)) = bytes_test_device(WHAT) else {
+        return;
+    };
+    let Some(pack) = crate::game_shaders::test_pack::real_pack(WHAT) else {
+        return;
+    };
+    let pack = Arc::new(pack);
+    let camera = OrbitCamera {
+        pitch: std::f32::consts::FRAC_PI_2 - 0.2,
+        distance: 6.0,
+        ..OrbitCamera::default()
+    };
+    let on = (&device, &queue);
+    let wall = |rgb: [u8; 3]| -> Stated {
+        let maps = vec![("DiffuseSampler", flat(rgb, 255))];
+        ("default", Coverage::Opaque, maps, Vec::new())
+    };
+    let glass = |effect: &'static str, alpha: u8| -> Stated {
+        let maps = vec![
+            ("DiffuseSampler", flat([90, 90, 90], alpha)),
+            ("BumpSampler", flat([128, 128, 255], 255)),
+            ("SpecSampler", flat([0, 0, 0], 255)),
+        ];
+        (effect, Coverage::Blended, maps, Vec::new())
+    };
+    // A wall twice the size of the frame's middle, and windows over it as `windows` state them and stand: what the frame shows, says and records.
+    let frame = |wall: &Stated, windows: &[(&Stated, Mat4)]| {
+        let mut entities = vec![(wall, bucket::OPAQUE, Mat4::from_scale(Vec3::splat(2.0)))];
+        entities.extend(
+            windows
+                .iter()
+                .map(|(stated, at)| (*stated, bucket::ALPHA, *at)),
+        );
+        let mut renderer = world_of_each(on, &pack, &entities, &camera);
+        renderer.set_shadows(false);
+        prepared(&device, &queue, &mut renderer, &camera);
+        let report = renderer.world_fed_report().expect("a pack").clone();
+        let (pixels, record) =
+            crate::recorder::recording(|| shown(&device, &queue, &renderer, &camera));
+        (pixels, report, record)
+    };
+    let lifted = |by: f32| Mat4::from_translation(Vec3::Z * by);
+    let (red, green) = (wall([200, 40, 40]), wall([40, 200, 40]));
+    for effect in ["glass_pv", "glass_env", "glass_spec", "glass_emissivenight"] {
+        let half = glass(effect, 110);
+        let (through, report, record) = frame(&red, &[(&half, lifted(0.5))]);
+        // The wall into the G-buffer, and the window by its own forward technique into the pass over the lit frame.
+        assert_eq!((report.draws[0], report.forward_draws), (1, 1), "{effect}");
+        assert_eq!((report.own, report.own_forward), (2, 1), "{effect}");
+        assert!(report.not_drawn_yet.is_empty(), "{effect}: {report:?}");
+        let over = record.pass("viewport-blended-pass").expect("the pass");
+        let drew: Vec<(&str, &str)> = (over.draws.iter())
+            .map(|draw| (draw.effect.as_str(), draw.technique.as_str()))
+            .collect();
+        assert_eq!(drew, [(effect, "lightweight0_draw")]);
+        let lit = record
+            .passes
+            .iter()
+            .position(|p| p.label == "viewport-lighting-pass");
+        let blended = record
+            .passes
+            .iter()
+            .position(|p| p.label == "viewport-blended-pass");
+        assert!(
+            lit.is_some() && lit < blended,
+            "{effect}: after the lit frame"
+        );
+        // The window changes what is seen of the wall, and the wall is still seen through it: another wall behind the same window is another picture there.
+        let (bare, _, _) = frame(&red, &[]);
+        let (other, _, _) = frame(&green, &[(&half, lifted(0.5))]);
+        let middle = |pixels: &[u8]| pixel_at(pixels, &camera, Vec3::new(0.0, 0.0, 0.5));
+        assert_ne!(
+            middle(&through),
+            middle(&bare),
+            "{effect}: the window is seen"
+        );
+        let (seen, behind) = (middle(&through), middle(&other));
+        assert!(
+            seen[0] > behind[0] + 20 && behind[1] > seen[1] + 20,
+            "{effect}: the wall shows through, {seen:?} over red and {behind:?} over green"
+        );
+    }
+    // Two windows one before the other are drawn the farther first, in whichever order the world holds them.
+    let (near, far) = (glass("glass_pv", 110), glass("glass_env", 110));
+    for windows in [
+        [(&near, lifted(1.0)), (&far, lifted(0.4))],
+        [(&far, lifted(0.4)), (&near, lifted(1.0))],
+    ] {
+        let (_, report, record) = frame(&red, &windows);
+        assert_eq!(report.forward_draws, 2);
+        let over = record.pass("viewport-blended-pass").expect("the pass");
+        let drew: Vec<&str> = over.draws.iter().map(|draw| draw.effect.as_str()).collect();
+        assert_eq!(drew, ["glass_env", "glass_pv"]);
+    }
+    // A mirror's programs read its own view of the world, which no pass draws: the default effect draws it in their place, and it is listed with that reason.
+    let mirror = glass("mirror_default", 255);
+    let (_, report, record) = frame(&red, &[(&mirror, lifted(0.5))]);
+    let listed: Vec<(&str, &str)> = (report.by_default.keys())
+        .map(|(effect, why)| (effect.as_str(), why.as_str()))
+        .collect();
+    let why = or_world_gta5::profile::unfed_effect("mirror_default").expect("a reason");
+    assert_eq!(listed, [("mirror_default", why)]);
+    let over = record.pass("viewport-blended-pass").expect("the pass");
+    let drew: Vec<&str> = over.draws.iter().map(|draw| draw.effect.as_str()).collect();
+    assert_eq!(drew, ["default"]);
+}

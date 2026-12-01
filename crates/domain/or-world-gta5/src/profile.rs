@@ -309,6 +309,13 @@ pub fn forward_values(scalars: [f32; 4], alpha: f32) -> ([f32; 4], [f32; 4]) {
     ([alpha, artificial, natural, emissive], [1.0; 4])
 }
 
+/// Why a material of the effect `effect` is not drawn by its own programs though a step draws its bucket: they read a picture no pass of the frame makes yet.
+// A mirror reads, by the name the rest read the map of the sky by, what its own view of the world shows.
+pub fn unfed_effect(effect: &str) -> Option<&'static str> {
+    (effect.to_ascii_lowercase().starts_with("mirror_"))
+        .then_some("its reflection is of a view of the world no pass draws yet")
+}
+
 /// The technique the game draws a material of the draw bucket `bucket` with in `step`; `None` where that step draws no such material.
 // ⚠ Water and what blends by a copy of the frame have no technique here, and a frame lists them as not drawn.
 pub fn technique(
@@ -616,6 +623,23 @@ mod tests {
         };
         assert_eq!(value(rs::ZWRITEENABLE), Some(0));
         assert_eq!(value(rs::ALPHABLENDENABLE), Some(1));
+    }
+
+    #[test]
+    fn a_mirror_is_not_fed_and_glass_is() {
+        for mirror in ["mirror_default", "mirror_crack", "MIRROR_DECAL"] {
+            assert!(unfed_effect(mirror).is_some(), "{mirror}");
+        }
+        for fed in [
+            "glass",
+            "glass_pv",
+            "glass_env",
+            "cable",
+            "default",
+            "decal",
+        ] {
+            assert_eq!(unfed_effect(fed), None, "{fed}");
+        }
     }
 
     #[test]

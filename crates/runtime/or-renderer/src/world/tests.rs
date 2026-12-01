@@ -676,6 +676,16 @@ fn a_material_whose_pass_cannot_be_picked_is_drawn_by_the_default_effect_and_lis
     assert_eq!(listed(&report.refused), reasons);
 }
 
+/// The buffers of the engine that the programs of every material of a map share.
+const SHARED_BUFFERS: [&str; 6] = [
+    "rage_matrices",
+    "rage_clipplanes",
+    "misc_globals",
+    "lighting_globals",
+    "more_stuff",
+    "csmshader",
+];
+
 #[test]
 fn every_variable_a_forward_program_reads_of_the_engine_is_fed_or_listed() {
     use crate::game_shaders::fed::frame_names;
@@ -691,7 +701,7 @@ fn every_variable_a_forward_program_reads_of_the_engine_is_fed_or_listed() {
     let (mut effects, mut read) = (0, std::collections::BTreeSet::new());
     for effect in &manifest.effects {
         let has = |name: &&str| effect.techniques.iter().find(|t| t.name == **name);
-        let Some(technique) = forward_techniques(false).iter().find_map(|name| has(name)) else {
+        let Some(technique) = forward_techniques(false).iter().find_map(has) else {
             continue;
         };
         let Some((vertex, pixel)) = technique.passes.first().and_then(pair_of) else {
@@ -705,7 +715,7 @@ fn every_variable_a_forward_program_reads_of_the_engine_is_fed_or_listed() {
             };
             for buffer in manifest.constant_buffers_of(program) {
                 // The others are an effect's own, or of one kind of thing a map does not place by a material.
-                if !super::fed::SHARED_BUFFERS.contains(&buffer.name.as_str()) {
+                if !SHARED_BUFFERS.contains(&buffer.name.as_str()) {
                     continue;
                 }
                 for variable in buffer.variables.iter().filter(|v| v.used) {

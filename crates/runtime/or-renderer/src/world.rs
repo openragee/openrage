@@ -18,7 +18,7 @@ mod shader;
 pub mod shadow;
 mod table;
 
-pub use fed::{FedEntity, FedMaterial, FedPipelines, FedReport};
+pub use fed::{FedEntity, FedMaterial, FedPipelines, FedReport, FORWARD_NOT_FED};
 use pipelines::{ByBucket, Laid, Pipelines};
 pub use table::device_needs;
 

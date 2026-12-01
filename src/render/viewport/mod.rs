@@ -752,6 +752,9 @@ impl RenderBridge {
                     || (self.world.plain.shown && self.mode == ShadingMode::Shaded),
             );
         self.refresh_day(state);
+        // A world the game's own programs draw is fed the game's clock; a drawable alone keeps the timer it had.
+        let fed = self.world.plain.shown && self.mode == ShadingMode::Shaded;
+        (self.renderer).set_game_seconds(fed.then(|| or_transport::clock::game_seconds() as f32));
         self.refresh_key_light(state);
         // The sprites are laid out for the camera of this frame
         self.renderer

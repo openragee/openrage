@@ -26,6 +26,8 @@ pub struct EngineConstants {
     pub bones: Option<Vec<Mat4>>,
     /// The size of the picture in pixels, which a pass that reads a depth by the position of a pixel needs.
     pub screen: [f32; 2],
+    /// The seconds of the game's clock, for a frame fed the time as the game feeds it; none for a drawable alone, whose timer stands at one.
+    pub seconds: Option<f32>,
 }
 
 impl Default for EngineConstants {
@@ -40,6 +42,7 @@ impl Default for EngineConstants {
             lighting: None,
             bones: None,
             screen: [1.0, 1.0],
+            seconds: None,
         }
     }
 }
@@ -81,6 +84,11 @@ pub(crate) fn posed_bones(pose: &[Mat4]) -> Vec<f32> {
             .flatten()
         })
         .collect()
+}
+
+/// What the game's programs read as their timer at `seconds` of the game's clock: a turn a second, in radians.
+pub fn timer(seconds: f32) -> f32 {
+    (std::f64::consts::TAU * f64::from(seconds)) as f32
 }
 
 fn colour(c: Vec3) -> Vec<f32> {
@@ -163,7 +171,7 @@ impl EngineConstants {
             (
                 "globalScalars2",
                 vec![
-                    1.0,
+                    self.seconds.map_or(1.0, timer),
                     self.lighting
                         .as_ref()
                         .map_or(1.0, |lighting| lighting.night_emissive),

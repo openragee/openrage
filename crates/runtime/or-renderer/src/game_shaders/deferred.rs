@@ -77,6 +77,13 @@ const DIRECTIONAL_BACKLIT: usize = 5;
 /// How many registers the light parameters of a lighting pass are.
 const LIGHT_PARAMS: usize = 14;
 
+/// The number the game gives the kind of light the sun is, in the first word of the fifth register.
+const DIRECTIONAL: f32 = 8.0;
+/// The sixth register of a light with no cone and no capsule.
+const NO_CONE: [f32; 4] = [0.0, 0.0, 1.0, 0.0];
+/// How much the last word of the eighth register grows in a second of the game's clock.
+const SHIMMER_PER_SECOND: f32 = 0.025;
+
 /// The target the passes that fill the G-buffer draw into, with the depth of the frame.
 pub fn gbuffer_target() -> Target {
     Target {
@@ -316,6 +323,13 @@ pub fn lighting_values(
     let mut light = vec![0.0f32; LIGHT_PARAMS * 4];
     light[4..7].copy_from_slice(&sun.travel.to_array());
     light[12..15].copy_from_slice(&sun.colour.to_array());
+    // A frame fed as the game feeds one states the rest of what the game sets for its sun: what kind of light it is, with no radius; the row a light with no cone has; and the time its water's shimmer moves by.
+    // ⚠ The falloff, the water's level and the four fades of the same rows are left at nought: the first two are no file's, and no program of the sun reads the fades.
+    if let Some(seconds) = engine.seconds {
+        light[4 * 4] = DIRECTIONAL;
+        light[5 * 4..6 * 4].copy_from_slice(&NO_CONE);
+        light[7 * 4 + 3] = seconds * SHIMMER_PER_SECOND;
+    }
 
     BTreeMap::from([
         ("globalScreenSize", size.clone()),

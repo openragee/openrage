@@ -263,6 +263,7 @@ impl ViewportRenderer {
                 (day.sun_colour, day.ambient)
             },
             game_sun: None,
+            game_seconds: None,
             key_light: (
                 crate::viewport::KEY_LIGHT_TOWARDS,
                 crate::viewport::KEY_LIGHT_STRENGTH,

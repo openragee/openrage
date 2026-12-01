@@ -294,6 +294,8 @@ pub struct ViewportRenderer {
     game_light: (Vec3, Vec3),
     /// The way towards the sun the game's passes are lit from; over the camera's shoulder where none is set.
     game_sun: Option<Vec3>,
+    /// The seconds of the game's clock a frame of the game's programs is fed.
+    game_seconds: Option<f32>,
     /// The way towards the key light of the plain modes, and its strength.
     key_light: (Vec3, f32),
     /// Whether the game's own sky is drawn where nothing else is, in place of the background colour.

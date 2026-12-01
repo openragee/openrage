@@ -350,6 +350,11 @@ impl ViewportRenderer {
         self.game_sun = towards;
     }
 
+    /// The seconds of the game's clock a frame of the game's programs is fed; none leaves the timer where a drawable alone has it.
+    pub fn set_game_seconds(&mut self, seconds: Option<f32>) {
+        self.game_seconds = seconds;
+    }
+
     /// The moment of the day the game's passes are lit by, with the sun, the ambient light and the fog the game's own day gives it; none lights them by the colours and the sun set above.
     pub fn set_day(&mut self, day: Option<crate::game_shaders::lighting::Day>) {
         self.day = day;
@@ -414,6 +419,7 @@ impl ViewportRenderer {
             lighting,
             bones: self.posed_bones(),
             screen: [self.width as f32, self.height as f32],
+            seconds: self.game_seconds,
         }
     }
 

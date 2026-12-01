@@ -14,7 +14,7 @@ use or_cli::{
     gta6_drawing_pass_at, gta6_held_streams, gta6_view_passes, translate_gta6_program, Gta6Program,
     Gta6ShadingPass,
 };
-use or_io::container::rpf::{read_rpf9_body, Rpf9BodyKind, Rpf9Scan};
+use or_io::container::rpf::{read_rpf9_body, rpf9_platform_of, Rpf9BodyKind, Rpf9Scan};
 use or_io::gta5::shaders::sgd5::{Sgd5Effect, Sgd5File, Sgd5Program, Sgd5Table};
 use or_io::gta5::shaders::sgd5_pack::{pack_effect, vertex_pixel_passes};
 use or_io::gta5::shaders::spirv_pack::{
@@ -819,8 +819,8 @@ fn search(
 ) -> Result<Vec<Arc<ShaderSource>>, String> {
     let file = File::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
     let mut scan = Rpf9Scan::new(&file, 0..u64::MAX).map_err(|e| e.to_string())?;
-    let len = scan.file_len();
-    let mut found = Vec::new();
+    let (len, mut found) = (scan.file_len(), Vec::new());
+    let platform = rpf9_platform_of(archive).unwrap_or(or_io::Platform::XboxSeries);
     while let Some(find) = scan.next() {
         if cancel.is_set() {
             return Err(stopped());
@@ -832,8 +832,6 @@ fn search(
         }
         let (_, bytes) =
             read_rpf9_body(&file, find.offset, CONTAINER_LIMIT).map_err(|e| e.to_string())?;
-        let platform =
-            or_io::container::rpf::rpf9_platform_of(archive).unwrap_or(or_io::Platform::XboxSeries);
         match Sgd5File::open(&bytes, platform) {
             Ok(read) => found.push(Arc::new(ShaderSource {
                 archive: archive.to_path_buf(),

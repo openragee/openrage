@@ -521,9 +521,20 @@ fn kit_parts<'m>(
         .iter()
         .map(|(worn, state)| (worn.id, state))
         .collect();
+    /// Further-asset key for a garment's cull-enabled drawable (`*_cull_00`), used instead of
+    /// `*_full` when another worn part applies a non-zero 256-bit cull mask to it.
+    const CULL_DRAWABLE: u32 = 0x46E1_A048;
     let mut parts = Vec::new();
     for (worn, state) in &worn_states {
-        let Some(model) = (models.get(&state.drawable)).filter(|m| !m.name.starts_with(HIDDEN))
+        let cull_mask =
+            ped_catalogue::PedCatalogue::cull_mask_for(&state_refs, state.cull_group, worn.id);
+        let cull_model = (cull_mask != [0; 32])
+            .then(|| state.more_asset(CULL_DRAWABLE))
+            .flatten()
+            .and_then(|word| models.get(&word))
+            .filter(|m| !m.name.starts_with(HIDDEN));
+        let Some(model) = cull_model
+            .or_else(|| (models.get(&state.drawable)).filter(|m| !m.name.starts_with(HIDDEN)))
         else {
             if state.drawable != 0 {
                 tracing::info!(
@@ -538,8 +549,7 @@ fn kit_parts<'m>(
         let palette = body.worn_palette(worn);
         let mut textures = ped_assets::worn_textures(worn.id, state, palette, lists);
         textures.layered = body.worn_layered(worn);
-        textures.cull_mask =
-            ped_catalogue::PedCatalogue::cull_mask_for(&state_refs, state.cull_group, worn.id);
+        textures.cull_mask = cull_mask;
         let cull_bits: u32 = textures.cull_mask.iter().map(|b| b.count_ones()).sum();
         tracing::info!(
             kit = %kit.name,
@@ -617,11 +627,53 @@ fn photograph_kits(
             }
         };
         let parts = dressing.parts;
-        let pose = match dressing.kind {
+        let mut pose = match dressing.kind {
             PedKind::Male => poses.male.clone(),
             PedKind::Female => poses.female.clone(),
             PedKind::Other => None,
         };
+        let beside: Vec<_> = (parts[1..].iter())
+            .filter_map(|(model, _)| drawable_at(model))
+            .filter(|resource| !is_origin_attached_prop(resource))
+            .map(|resource| crate::state::gta6_weapon_parts::Part {
+                place: glam::Mat4::IDENTITY,
+                resource,
+            })
+            .collect();
+        if let Some(base_pose) = pose.as_ref() {
+            let has_heels = parts
+                .iter()
+                .any(|(m, _)| crate::render::gta6_ped_pose::is_high_heel_shoe(&m.name));
+            if has_heels {
+                let mut foot_sole_z: Option<f32> = None;
+                let mut shoe_sole_z: Option<f32> = None;
+                let first_res = drawable_at(parts[0].0);
+                let all_res = first_res.iter().chain(beside.iter().map(|p| &p.resource));
+                for res in all_res {
+                    let Some(dr) = crate::state::gta6_resource::drawable_of(res, None) else {
+                        continue;
+                    };
+                    let lower = dr.name.to_ascii_lowercase();
+                    if lower.starts_with("feet_") && lower.contains("nude") {
+                        foot_sole_z = Some(dr.box_min[2]);
+                    } else if crate::render::gta6_ped_pose::is_high_heel_shoe(&lower) {
+                        shoe_sole_z = Some(dr.box_min[2]);
+                    }
+                }
+                let heel_drop = match (foot_sole_z, shoe_sole_z) {
+                    (Some(foot_z), Some(shoe_z)) if foot_z - shoe_z > 0.015 => foot_z - shoe_z,
+                    _ => 0.075,
+                };
+                tracing::info!(
+                    kit = %name,
+                    ?foot_sole_z,
+                    ?shoe_sole_z,
+                    heel_drop,
+                    "applying high-heel ankle pitch to bare foot pose"
+                );
+                pose = Some(std::sync::Arc::new(base_pose.with_heel_drop(heel_drop)));
+            }
+        }
         let hair_verts = hair_lib
             .as_ref()
             .map(|lib| lib.build_for_kit(&dressing.catalogue, &dressing.character, pose.as_deref()))
@@ -660,14 +712,6 @@ fn photograph_kits(
                 .map(|(model, textures)| (drawable_word(&model.name), textures.clone()))
                 .collect(),
         ));
-        let beside = (parts[1..].iter())
-            .filter_map(|(model, _)| drawable_at(model))
-            .filter(|resource| !is_origin_attached_prop(resource))
-            .map(|resource| crate::state::gta6_weapon_parts::Part {
-                place: glam::Mat4::IDENTITY,
-                resource,
-            })
-            .collect();
         crate::render::gta6_meshlets::show_beside(Some(beside));
         let look = Some(kit_look(dressing.kind));
         let made = state.hold_gta6_model(parts[0].0, root).and_then(|id| {

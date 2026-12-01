@@ -29,6 +29,9 @@ const MORE_ASSETS: u32 = 0xB70A_22C1;
 const CULL_GROUP: u32 = 0x1D52_BC91;
 /// The map of 256-bit cull masks a state applies to other cull groups.
 const CULL_MASKS: u32 = 0x35FF_19D7;
+/// The map of tiered 256-bit cull masks (`target_group -> { tier -> [u8; 32] }`) a state applies
+/// to other cull groups; tier 1 holds the base extra border bits for overlapping garments.
+const CULL_MASKS_TIERED: u32 = 0x3B76_01DE;
 /// The name hash of the layered material an asset kit's part is drawn in.
 const LAYERED: u32 = 0xE13E_BAF8;
 /// A set kit's members.
@@ -468,36 +471,64 @@ fn further_asset((key, value): &(Value, Value)) -> (u32, u64) {
     (key, word)
 }
 
-/// A state's map of 256-bit cull masks (`hash_35FF19D7`): each target cull group hash with its
-/// 32-byte bitmask.
-fn cull_masks_of(state: &Members) -> Vec<(u32, [u8; 32])> {
-    let Some(Value::Map(pairs)) = state.get(CULL_MASKS) else {
-        return Vec::new();
-    };
-    (pairs.iter())
-        .filter_map(|(key, value)| {
-            let target = hash_of(key);
-            if target == 0 {
-                return None;
+/// Decode a 32-byte cull mask value (`ByteArray` or 32-element integer `Array`).
+fn decode_cull_mask(value: &Value) -> Option<[u8; 32]> {
+    match value {
+        Value::ByteArray(bytes) => bytes.as_slice().try_into().ok(),
+        Value::Array(items) if items.len() == 32 => {
+            let mut out = [0u8; 32];
+            for (dst, item) in out.iter_mut().zip(items) {
+                *dst = match item {
+                    Value::UInt(v) => *v as u8,
+                    Value::Int(v) => *v as u8,
+                    _ => return None,
+                };
             }
-            let mask: [u8; 32] = match value {
-                Value::ByteArray(bytes) => bytes.as_slice().try_into().ok()?,
-                Value::Array(items) if items.len() == 32 => {
-                    let mut out = [0u8; 32];
-                    for (dst, item) in out.iter_mut().zip(items) {
-                        *dst = match item {
-                            Value::UInt(v) => *v as u8,
-                            Value::Int(v) => *v as u8,
-                            _ => return None,
-                        };
+            Some(out)
+        }
+        _ => None,
+    }
+}
+
+/// A state's combined map of 256-bit cull masks (`hash_35FF19D7` plus tier-1 masks from
+/// `hash_3B7601DE`): each target cull group hash with its 32-byte bitmask.
+fn cull_masks_of(state: &Members) -> Vec<(u32, [u8; 32])> {
+    let mut out: Vec<(u32, [u8; 32])> = Vec::new();
+    let mut merge = |target: u32, mask: [u8; 32]| {
+        if target == 0 {
+            return;
+        }
+        if let Some((_, existing)) = out.iter_mut().find(|(t, _)| *t == target) {
+            for (dst, src) in existing.iter_mut().zip(mask) {
+                *dst |= src;
+            }
+        } else {
+            out.push((target, mask));
+        }
+    };
+    if let Some(Value::Map(pairs)) = state.get(CULL_MASKS) {
+        for (key, value) in pairs {
+            if let Some(mask) = decode_cull_mask(value) {
+                merge(hash_of(key), mask);
+            }
+        }
+    }
+    if let Some(Value::Map(pairs)) = state.get(CULL_MASKS_TIERED) {
+        for (key, value) in pairs {
+            let target = hash_of(key);
+            if let Value::Map(tiers) = value {
+                for (tier_key, tier_val) in tiers {
+                    let is_tier1 = matches!(tier_key, Value::Int(1) | Value::UInt(1));
+                    if is_tier1 {
+                        if let Some(mask) = decode_cull_mask(tier_val) {
+                            merge(target, mask);
+                        }
                     }
-                    out
                 }
-                _ => return None,
-            };
-            Some((target, mask))
-        })
-        .collect()
+            }
+        }
+    }
+    out
 }
 
 /// A map key's or a tag value's hash; 0 for a value that is no hash.

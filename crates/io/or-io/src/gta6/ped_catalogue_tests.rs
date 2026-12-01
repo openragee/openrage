@@ -285,3 +285,36 @@ fn cull_group_and_masks_inherit_up_templates_and_combine_across_other_worn_kits(
     // A kit with no cull group receives an all-zero mask.
     assert_eq!(PedCatalogue::cull_mask_for(&worn, 0, 1), [0; 32]);
 }
+
+#[test]
+fn tiered_cull_masks_merge_tier_one_and_ignore_higher_tiers() {
+    let target_group = 0x1579_3985;
+    let mut base_mask = vec![0u8; 32];
+    base_mask[1] = 0xA8;
+    let mut tier1_mask = vec![0u8; 32];
+    tier1_mask[0] = 0xC0;
+    let mut tier2_mask = vec![0u8; 32];
+    tier2_mask[3] = 0xFF;
+
+    let mut inst = MetaInstance::new(n(0x37E5_2277));
+    inst.set(
+        n(CULL_MASKS),
+        Value::Map(vec![(hash(target_group), Value::ByteArray(base_mask))]),
+    );
+    inst.set(
+        n(CULL_MASKS_TIERED),
+        Value::Map(vec![(
+            hash(target_group),
+            Value::Map(vec![
+                (Value::Int(1), Value::ByteArray(tier1_mask)),
+                (Value::Int(2), Value::ByteArray(tier2_mask)),
+            ]),
+        )]),
+    );
+    let parsed = cull_masks_of(&Members(&inst));
+    assert_eq!(parsed.len(), 1);
+    assert_eq!(parsed[0].0, target_group);
+    assert_eq!(parsed[0].1[0], 0xC0, "tier-1 bits merged");
+    assert_eq!(parsed[0].1[1], 0xA8, "base bits kept");
+    assert_eq!(parsed[0].1[3], 0x00, "tier-2 bits excluded");
+}

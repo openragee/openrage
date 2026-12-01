@@ -82,6 +82,21 @@ const FEMALE_IDLE: (&str, &str) = (
     "gameplay@locomotion@female_character@lucia@relaxed@standing@idle@stance_neutral@idle_base",
 );
 
+/// Posed world positions and bone-hash subtrees for the left and right feet, used to apply a
+/// high-heel ankle plantarflexion + flat toe counter-rotation on bare feet while keeping `_hh_`
+/// shoe drawables (already authored in arched heel bind pose) planted on the ground.
+#[derive(Debug, Clone)]
+struct FootRig {
+    l_foot_pos: Vec3,
+    l_toe_pos: Vec3,
+    r_foot_pos: Vec3,
+    r_toe_pos: Vec3,
+    l_foot_bones: Vec<u32>,
+    l_toe_bones: Vec<u32>,
+    r_foot_bones: Vec<u32>,
+    r_toe_bones: Vec<u32>,
+}
+
 /// A canonical body bone's bind-pose world position and skinning matrix, used as a spatial
 /// fallback for garment-local helper bones whose names do not identify a body limb directly.
 #[derive(Debug, Clone, Copy)]
@@ -98,6 +113,9 @@ pub(crate) struct PedPose {
     pub anchors: Vec<BoneAnchor>,
     pub head: Mat4,
     pub root: Mat4,
+    foot_rig: Option<FootRig>,
+    /// Un-arched foot/toe skinning matrices kept for `_hh_` high-heel shoe drawables themselves.
+    unpitched_foot_by_hash: HashMap<u32, Mat4>,
 }
 
 /// The male and female neutral standing poses loaded from a GTA VI build.
@@ -204,7 +222,7 @@ fn load_one(
         .map_err(|e| format!("pose {clip_name}: {e}"))?;
     // Keep the figure centred in place (no root-motion offset).
     pose.root_motion = or_anim::BoneTransform::IDENTITY;
-    let (_world, mut skin) = or_anim::gta6::posed_matrices(&pose, &anim_skel);
+    let (mut world, mut skin) = or_anim::gta6::posed_matrices(&pose, &anim_skel);
     // Strip the clip's global root yaw and XY offset so every posed ped stands centred and faces
     // the exact bind-pose front direction (-Y), matching unposed parts and keeping male/female
     // facing straight at the camera identically.
@@ -223,7 +241,11 @@ fn load_one(
         for s in &mut skin {
             *s = align * *s;
         }
+        for w in &mut world {
+            *w = align * *w;
+        }
     }
+    let foot_rig = build_foot_rig(&raw_skel, &world);
     let mut skin_by_hash = HashMap::with_capacity(raw_skel.bones.len());
     let mut anchors = Vec::new();
     for (bone, matrix) in raw_skel.bones.iter().zip(skin) {
@@ -261,6 +283,58 @@ fn load_one(
         anchors,
         head,
         root,
+        foot_rig,
+        unpitched_foot_by_hash: HashMap::new(),
+    })
+}
+
+/// Collect the bone hashes of `root_hash` and all its descendants in `skel`, stopping before
+/// `exclude_hash` (so a foot subtree excludes its toe subtree).
+fn bone_subtree_hashes(skel: &Skeleton, root_hash: u32, exclude_hash: Option<u32>) -> Vec<u32> {
+    let Some(root_idx) = skel.bones.iter().position(|b| b.hash == root_hash) else {
+        return Vec::new();
+    };
+    let exclude_idx = exclude_hash.and_then(|h| skel.bones.iter().position(|b| b.hash == h));
+    let mut out = Vec::new();
+    for (idx, bone) in skel.bones.iter().enumerate() {
+        let mut at = Some(idx);
+        let mut inside = false;
+        let mut excluded = false;
+        for _ in 0..skel.bones.len() {
+            let Some(cur) = at else {
+                break;
+            };
+            if Some(cur) == exclude_idx {
+                excluded = true;
+                break;
+            }
+            if cur == root_idx {
+                inside = true;
+                break;
+            }
+            at = skel.bones[cur].parent.map(usize::from);
+        }
+        if inside && !excluded {
+            out.push(bone.hash);
+        }
+    }
+    out
+}
+
+fn build_foot_rig(skel: &Skeleton, world: &[Mat4]) -> Option<FootRig> {
+    let pos_of = |hash: u32| -> Option<Vec3> {
+        let idx = skel.bones.iter().position(|b| b.hash == hash)?;
+        Some(world.get(idx)?.w_axis.truncate())
+    };
+    Some(FootRig {
+        l_foot_pos: pos_of(SKEL_L_FOOT)?,
+        l_toe_pos: pos_of(SKEL_L_TOE0)?,
+        r_foot_pos: pos_of(SKEL_R_FOOT)?,
+        r_toe_pos: pos_of(SKEL_R_TOE0)?,
+        l_foot_bones: bone_subtree_hashes(skel, SKEL_L_FOOT, Some(SKEL_L_TOE0)),
+        l_toe_bones: bone_subtree_hashes(skel, SKEL_L_TOE0, None),
+        r_foot_bones: bone_subtree_hashes(skel, SKEL_R_FOOT, Some(SKEL_R_TOE0)),
+        r_toe_bones: bone_subtree_hashes(skel, SKEL_R_TOE0, None),
     })
 }
 
@@ -423,7 +497,76 @@ fn helper_bone_target(name: &str) -> Option<u32> {
     None
 }
 
+/// Whether `name` names a high-heel shoe drawable (`_hh_`), which is already authored in its
+/// arched stiletto bind pose and therefore keeps the un-arched foot matrices.
+pub(crate) fn is_high_heel_shoe(name: &str) -> bool {
+    name.to_ascii_lowercase().contains("_hh_")
+}
+
 impl PedPose {
+    /// Return a copy of this pose with high-heel ankle plantarflexion (`heel_drop` metres between
+    /// flat sole and heel toe-box) applied to the foot/toe subtrees so bare feet arch cleanly into
+    /// `_hh_` heels while `_hh_` shoe drawables themselves retain the un-arched foot matrices.
+    pub(crate) fn with_heel_drop(&self, heel_drop: f32) -> Self {
+        let drop = heel_drop.clamp(0.0, 0.13);
+        let Some(rig) = &self.foot_rig else {
+            return self.clone();
+        };
+        if drop < 0.012 {
+            return self.clone();
+        }
+        let mut out = self.clone();
+        let mut apply_side =
+            |foot_pos: Vec3, toe_pos: Vec3, foot_bones: &[u32], toe_bones: &[u32]| {
+                let delta = toe_pos - foot_pos;
+                let fwd_xy = Vec3::new(delta.x, delta.y, 0.0);
+                let foot_len = fwd_xy.length();
+                if foot_len < 0.04 {
+                    return;
+                }
+                let fwd = fwd_xy / foot_len;
+                // Positive rotation around Z x fwd pitches +fwd downward toward -Z.
+                let axis = Vec3::Z.cross(fwd).normalize_or_zero();
+                if axis.length_squared() < 0.5 {
+                    return;
+                }
+                let theta = (drop / foot_len).clamp(0.0, 0.78).asin();
+                let pitch_down = Mat4::from_translation(foot_pos)
+                    * Mat4::from_axis_angle(axis, theta)
+                    * Mat4::from_translation(-foot_pos);
+                let toe_new = pitch_down.transform_point3(toe_pos);
+                let unpitch_toe = Mat4::from_translation(toe_new)
+                    * Mat4::from_axis_angle(axis, -theta)
+                    * Mat4::from_translation(-toe_new)
+                    * pitch_down;
+                for &h in foot_bones {
+                    if let Some(&orig) = self.skin_by_hash.get(&h) {
+                        out.unpitched_foot_by_hash.insert(h, orig);
+                        out.skin_by_hash.insert(h, pitch_down * orig);
+                    }
+                }
+                for &h in toe_bones {
+                    if let Some(&orig) = self.skin_by_hash.get(&h) {
+                        out.unpitched_foot_by_hash.insert(h, orig);
+                        out.skin_by_hash.insert(h, unpitch_toe * orig);
+                    }
+                }
+            };
+        apply_side(
+            rig.l_foot_pos,
+            rig.l_toe_pos,
+            &rig.l_foot_bones,
+            &rig.l_toe_bones,
+        );
+        apply_side(
+            rig.r_foot_pos,
+            rig.r_toe_pos,
+            &rig.r_foot_bones,
+            &rig.r_toe_bones,
+        );
+        out
+    }
+
     fn nearest_anchor(&self, pos: Vec3, side: i8) -> Option<Mat4> {
         let mut best: Option<(f32, Mat4)> = None;
         for anchor in &self.anchors {
@@ -443,10 +586,29 @@ impl PedPose {
     /// chain, facial root, named garment/helper bone, or nearest canonical body bone by bind
     /// position) or to `SKEL_Head` / `SKEL_Pelvis`.
     pub(crate) fn matrix_for(&self, hash: u32, extra: &[Skeleton], head_attached: bool) -> Mat4 {
+        self.matrix_for_part(hash, extra, head_attached, false)
+    }
+
+    fn lookup(&self, hash: u32, keep_flat_foot: bool) -> Option<Mat4> {
+        if keep_flat_foot {
+            if let Some(&m) = self.unpitched_foot_by_hash.get(&hash) {
+                return Some(m);
+            }
+        }
+        self.skin_by_hash.get(&hash).copied()
+    }
+
+    fn matrix_for_part(
+        &self,
+        hash: u32,
+        extra: &[Skeleton],
+        head_attached: bool,
+        keep_flat_foot: bool,
+    ) -> Mat4 {
         if hash == 0 {
             return self.root;
         }
-        if let Some(&m) = self.skin_by_hash.get(&hash) {
+        if let Some(m) = self.lookup(hash, keep_flat_foot) {
             return m;
         }
         if head_attached {
@@ -457,11 +619,11 @@ impl PedPose {
                 let mut at = start;
                 for _ in 0..skel.bones.len() {
                     let bone = &skel.bones[at];
-                    if let Some(&m) = self.skin_by_hash.get(&bone.hash) {
+                    if let Some(m) = self.lookup(bone.hash, keep_flat_foot) {
                         return m;
                     }
                     if let Some(target) = helper_bone_target(&bone.name) {
-                        if let Some(&m) = self.skin_by_hash.get(&target) {
+                        if let Some(m) = self.lookup(target, keep_flat_foot) {
                             return m;
                         }
                     }
@@ -492,6 +654,8 @@ impl PedPose {
         matrices: usize,
     ) -> Vec<u8> {
         let head_attached = is_head_attached(&drawable.name);
+        let keep_flat_foot =
+            !self.unpitched_foot_by_hash.is_empty() && is_high_heel_shoe(&drawable.name);
         let rest = [1f32, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
         let mut out = Vec::with_capacity(matrices * 48);
         let push_mat = |out: &mut Vec<u8>, m: Mat4| {
@@ -504,7 +668,12 @@ impl PedPose {
             Ok(Palette::Hashes(hashes)) => {
                 for slot in 0..matrices {
                     if let Some(&hash) = hashes.get(slot) {
-                        let m = self.matrix_for(hash, &drawable.extra_skeletons, head_attached);
+                        let m = self.matrix_for_part(
+                            hash,
+                            &drawable.extra_skeletons,
+                            head_attached,
+                            keep_flat_foot,
+                        );
                         push_mat(&mut out, m);
                     } else {
                         for f in &rest {
@@ -572,6 +741,8 @@ mod tests {
             anchors: Vec::new(),
             head: shift_head,
             root: Mat4::IDENTITY,
+            foot_rig: None,
+            unpitched_foot_by_hash: HashMap::new(),
         };
         let drawable = Drawable {
             name: "head_mr1_base_000_m_full".into(),
@@ -632,6 +803,8 @@ mod tests {
             ],
             head: Mat4::IDENTITY,
             root: Mat4::IDENTITY,
+            foot_rig: None,
+            unpitched_foot_by_hash: HashMap::new(),
         };
         let make_bone = |name: &str, pos: Vec3| headerless::Bone {
             name: name.into(),
@@ -666,5 +839,65 @@ mod tests {
             pose.matrix_for(skel.bones[2].hash, std::slice::from_ref(&skel), false),
             spine_mat
         );
+    }
+
+    #[test]
+    fn with_heel_drop_pitches_bare_foot_down_keeps_toes_level_and_preserves_hh_shoe_matrices() {
+        let foot_pos = Vec3::new(0.1, 0.0, 0.08);
+        let toe_pos = Vec3::new(0.1, -0.14, 0.02);
+        let base = PedPose {
+            skin_by_hash: HashMap::from([
+                (SKEL_L_FOOT, Mat4::IDENTITY),
+                (SKEL_L_TOE0, Mat4::IDENTITY),
+                (SKEL_R_FOOT, Mat4::IDENTITY),
+                (SKEL_R_TOE0, Mat4::IDENTITY),
+            ]),
+            anchors: Vec::new(),
+            head: Mat4::IDENTITY,
+            root: Mat4::IDENTITY,
+            foot_rig: Some(FootRig {
+                l_foot_pos: foot_pos,
+                l_toe_pos: toe_pos,
+                r_foot_pos: Vec3::new(-0.1, 0.0, 0.08),
+                r_toe_pos: Vec3::new(-0.1, -0.14, 0.02),
+                l_foot_bones: vec![SKEL_L_FOOT],
+                l_toe_bones: vec![SKEL_L_TOE0],
+                r_foot_bones: vec![SKEL_R_FOOT],
+                r_toe_bones: vec![SKEL_R_TOE0],
+            }),
+            unpitched_foot_by_hash: HashMap::new(),
+        };
+        let heeled = base.with_heel_drop(0.07);
+        // Ankle pivot stays fixed while ball of foot drops by ~0.07 m.
+        let foot_mat = heeled.matrix_for(SKEL_L_FOOT, &[], false);
+        assert!((foot_mat.transform_point3(foot_pos) - foot_pos).length() < 1e-5);
+        let dropped_toe = foot_mat.transform_point3(toe_pos);
+        assert!((toe_pos.z - dropped_toe.z - 0.07).abs() < 0.015);
+        // Toe bone counter-rotates so forward toe vector stays horizontal.
+        let toe_mat = heeled.matrix_for(SKEL_L_TOE0, &[], false);
+        let toe_fwd = toe_mat.transform_vector3(Vec3::NEG_Y);
+        assert!(toe_fwd.z.abs() < 1e-5 && toe_fwd.y < -0.99);
+        // High-heel shoe drawables keep the un-arched foot matrices.
+        let shoe = Drawable {
+            name: "shoescourts_fr1_000_slider_hh_full".into(),
+            box_min: [0.0; 3],
+            box_max: [0.0; 3],
+            shaders: Vec::new(),
+            levels: [None, None, None, None],
+            lod_distances: [0.0; 4],
+            bound: None,
+            embedded: None,
+            extra_skeletons: Vec::new(),
+        };
+        let model = Model {
+            geometries: Vec::new(),
+            palette: Ok(Palette::Hashes(vec![SKEL_L_FOOT])),
+            matrix_index: 0,
+        };
+        let bytes = heeled.palette_bytes(&shoe, &model, 1);
+        let m00 = f32::from_le_bytes(bytes[0..4].try_into().unwrap());
+        let m11 = f32::from_le_bytes(bytes[20..24].try_into().unwrap());
+        let m22 = f32::from_le_bytes(bytes[40..44].try_into().unwrap());
+        assert!((m00 - 1.0).abs() < 1e-6 && (m11 - 1.0).abs() < 1e-6 && (m22 - 1.0).abs() < 1e-6);
     }
 }

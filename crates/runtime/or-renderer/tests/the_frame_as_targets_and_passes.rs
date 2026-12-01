@@ -135,6 +135,25 @@ fn steps() -> Vec<Step> {
             Surfaces,
             From::Game,
         ),
+        // A world's entities, each by its own material's technique, one draw an entity.
+        step(
+            "world.record_fed_gbuffer",
+            ("viewport-gbuffer-pass", FRAME),
+            "G-buffer, depth and stencil",
+            Surfaces,
+            From::Game,
+        ),
+        // What a world casts into the four cascades, each entity by its own material's caster.
+        Step {
+            times: Times::Fixed(4),
+            ..step(
+                "world.record_fed_cascade",
+                ("sun-shadow-cast", "game_shaders/shadow.rs"),
+                "shadow map",
+                Surfaces,
+                From::Game,
+            )
+        },
         step(
             "scene.record_shadow",
             ("sun-shadow-cast", "game_shaders/shadow.rs"),
@@ -431,7 +450,7 @@ fn the_frame_is_listed_in_the_passes_the_source_labels_and_the_kinds_it_needs_ar
     // What a call is made on says whose program draws: a scene's surfaces by the game's, and a copy by none.
     for step in &steps {
         let whose = match step.call.split_once('.') {
-            Some(("scene", _)) => (Kind::Surfaces, From::Game),
+            Some(("scene" | "world", _)) => (Kind::Surfaces, From::Game),
             Some(("encoder", _)) => (Kind::Copy, From::None),
             _ => continue,
         };
@@ -450,14 +469,11 @@ fn the_frame_is_listed_in_the_passes_the_source_labels_and_the_kinds_it_needs_ar
             step.label, step.kind, step.from, step.times, step.writes
         );
     }
-    // The frame is GTA V Legacy's for one drawable: no call of it is made on a world, every program that draws in it is the game's, and four kinds of step state it.
-    assert!(steps.iter().all(|s| !s.call.starts_with("world.")));
+    // The frame is GTA V Legacy's, for one drawable and for a world: every program that draws in it is the game's, a world's entities among them, and four kinds of step state it.
+    let of_a_world = steps.iter().filter(|s| s.call.starts_with("world."));
+    assert_eq!(of_a_world.count(), 2);
     assert!(steps
         .iter()
         .all(|s| (s.kind == Kind::Copy) == (s.from == From::None)));
-    assert!(
-        !text.contains("self.world"),
-        "the frame's file draws no world"
-    );
     assert_eq!(kinds.len(), 4, "{kinds:?}");
 }

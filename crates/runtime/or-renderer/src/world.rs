@@ -15,8 +15,6 @@ use crate::viewport::{MeshVertex, ShadingMode, ViewportRenderer};
 pub(crate) mod fed;
 mod pipelines;
 mod shader;
-// Nothing casts a world into the cascades of the sun's shadow now: the fit and what each cascade casts stand unused.
-#[allow(dead_code)]
 pub(crate) mod shadow;
 mod table;
 
@@ -269,6 +267,10 @@ pub(crate) struct World {
     origin: Vec<u32>,
     /// Counted up with each set of the frame's draws.
     sets: u64,
+    /// The sphere about each instance the caller gave, `[x, y, z, radius]`, which a cascade culls by; one with none is cast into every cascade.
+    spheres: Vec<[f32; 4]>,
+    /// The cascades the last Shaded frame of the world was made for; none where the sun does not shine or nothing of the world is drawn by a game's programs.
+    cascades: Option<shadow::Cascades>,
     /// The world as the game's own programs draw it, where a pack was given.
     fed: Option<fed::FedWorld>,
     /// What a person picked, drawn again over the frame: its draws, and the instances they place.
@@ -408,6 +410,8 @@ impl World {
             given: Vec::new(),
             origin: Vec::new(),
             sets: 0,
+            spheres: Vec::new(),
+            cascades: None,
             fed: None,
             picked: Vec::new(),
             picked_instances: None,
@@ -714,10 +718,23 @@ impl World {
         self.picked = draws;
     }
 
-    /// Issue the draws of the view `view` of a Shaded frame by the game's programs into `pass`: the camera's is the first.
-    pub(crate) fn record_fed(&self, pass: &mut wgpu::RenderPass<'_>, view: usize) {
+    /// The cascades of the sun's shadow the last Shaded frame cast its entities into, where it cast any.
+    pub(crate) fn cascades(&self) -> Option<&shadow::Cascades> {
+        let casts = (self.fed.as_ref()).is_some_and(|fed| fed.report().draws.len() > 1);
+        self.cascades.as_ref().filter(|_| casts)
+    }
+
+    /// Issue the draws of the camera's view of a Shaded frame by the game's programs into `pass`, which fills the G-buffer.
+    pub(crate) fn record_fed_gbuffer(&self, pass: &mut wgpu::RenderPass<'_>) {
         if let Some(fed) = &self.fed {
-            fed.record(pass, view, &self.draws);
+            fed.record(pass, 0, &self.draws);
+        }
+    }
+
+    /// Issue what the cascade `tile` of the sun's shadow casts into `pass`, by the game's programs.
+    pub(crate) fn record_fed_cascade(&self, pass: &mut wgpu::RenderPass<'_>, tile: u32) {
+        if let Some(fed) = &self.fed {
+            fed.record(pass, 1 + tile as usize, &self.draws);
         }
     }
 
@@ -829,14 +846,52 @@ impl ViewportRenderer {
         if mode != ShadingMode::Shaded || self.world.fed.is_none() {
             return;
         }
+        use crate::game_shaders::fed::View;
         let (width, height) = self.size();
-        let engine = self.game_constants(camera, width as f32 / height.max(1) as f32);
-        let views = vec![crate::game_shaders::fed::View::of(&engine)];
-        let world = &mut self.world;
-        if let Some(fed) = &mut world.fed {
-            let of = (&*world.draws, &*world.given, &*world.origin, world.sets);
-            fed.prepare(device, queue, of, views, &|_, _| true);
+        let aspect = width as f32 / height.max(1) as f32;
+        let engine = self.game_constants(camera, aspect);
+        // How far the cycle of the day takes the sun's shadow, and one where no day is set.
+        let reach = self.shadow_reach();
+        let focus = (reach, shadow::ShadowFocus::FREE);
+        let cascades = match self.shadows() && self.world.draws_anything() {
+            true => shadow::Cascades::about(&engine, camera, aspect, focus),
+            false => None,
+        };
+        let mut views = vec![View::of(&engine)];
+        let casters = cascades.iter().flat_map(shadow::Cascades::casters);
+        views.extend(casters.map(|caster| View::of(&caster)));
+        let tiles = cascades.as_ref().map(shadow::Cascades::views);
+        let World {
+            fed,
+            draws,
+            given,
+            origin,
+            spheres,
+            sets,
+            ..
+        } = &mut self.world;
+        // An entity is cast into the cascades whose tile its sphere reaches.
+        let takes = |view: usize, placed: u32| {
+            let Some(tile) = (tiles.as_ref()).and_then(|tiles| tiles.get(view.wrapping_sub(1)))
+            else {
+                return false;
+            };
+            let entity = origin.get(placed as usize).copied().unwrap_or(placed);
+            (spheres.get(entity as usize)).is_none_or(|sphere| {
+                let centre = glam::Vec3::new(sphere[0], sphere[1], sphere[2]);
+                shadow::reaches(tile, centre, sphere[3])
+            })
+        };
+        if let Some(fed) = fed {
+            fed.prepare(device, queue, (draws, given, origin, *sets), views, &takes);
         }
+        self.world.cascades = cascades;
+    }
+
+    /// The sphere about each instance of the world last set, `[x, y, z, radius]`, in their order: what the cascades of the sun's shadow cull by.
+    pub fn set_world_spheres(&mut self, spheres: &[[f32; 4]]) {
+        self.world.spheres.clear();
+        self.world.spheres.extend_from_slice(spheres);
     }
 
     /// What the last Shaded frame of the world drew by the game's programs and left out; `None` where no pack was given.

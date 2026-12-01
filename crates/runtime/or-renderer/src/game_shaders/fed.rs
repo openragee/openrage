@@ -345,18 +345,23 @@ pub struct Feed {
 }
 
 /// The first sizes of the arenas, which grow as a frame asks.
-const STILL: u64 = 1 << 18;
+const STILL: u64 = 1 << 20;
 const FRAME: u64 = 1 << 20;
 const DRAW: u64 = 1 << 22;
 
 impl Feed {
     /// The arenas on `device`, for a title whose game sets the variables `per_draw` for a draw.
     pub fn new(device: &wgpu::Device, per_draw: &[PerDraw]) -> Self {
+        Self::sized(device, per_draw, [STILL, FRAME, DRAW])
+    }
+
+    /// [`Self::new`] with arenas of `sizes` bytes at first: what is written when a material is made, once a frame, and for a draw.
+    pub fn sized(device: &wgpu::Device, per_draw: &[PerDraw], sizes: [u64; 3]) -> Self {
         Self {
             per_draw: per_draw.to_vec(),
-            still: Arena::new(device, "fed-still", STILL),
-            frame: Arena::new(device, "fed-frame", FRAME),
-            draw: Arena::new(device, "fed-draw", DRAW),
+            still: Arena::new(device, "fed-still", sizes[0]),
+            frame: Arena::new(device, "fed-frame", sizes[1]),
+            draw: Arena::new(device, "fed-draw", sizes[2]),
             stills: HashMap::new(),
             templates: Vec::new(),
             template_of: HashMap::new(),
@@ -484,6 +489,9 @@ impl Feed {
                 }
             }
         }
+        // ⚠ A run laid in just now is bound before it is sent: the buffer holds it already, and a group made for the buffer before it is made again.
+        self.still.reserve(device);
+        self.frame.reserve(device);
         let arenas = [
             self.still.buffer().clone(),
             self.frame.buffer().clone(),
@@ -599,7 +607,7 @@ impl Feed {
         }
     }
 
-    /// End the frame: fill each buffer written once a frame that a draw of this frame bound, and send what changed to the device. Whether an arena was made again, so that every [`Bound`] is to be made again before it is drawn with.
+    /// End the frame: fill each buffer written once a frame that a draw of this frame bound, and send what changed to the device. Whether an arena was made again in doing so: every [`Bound`] that [`Self::is_stale`] is to be made again before it is drawn with, whether made stale here or by a group bound since.
     pub fn end(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> (bool, Wrote) {
         if let Some(camera) = self.views.first() {
             for template in &self.templates {

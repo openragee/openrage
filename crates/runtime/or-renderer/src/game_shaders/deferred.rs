@@ -891,14 +891,15 @@ impl FramePasses {
         }
     }
 
-    /// Cast the shadow: `cast` draws the surfaces from the sun into the pass it is given.
+    /// Cast the shadow into the first `tiles` tiles of its map: `cast` draws into the pass it is given what the tile it is told casts, from the sun.
     pub fn record_shadow_cast(
         &self,
         encoder: &mut wgpu::CommandEncoder,
-        cast: impl FnOnce(&mut wgpu::RenderPass<'_>),
+        tiles: u32,
+        cast: impl FnMut(&mut wgpu::RenderPass<'_>, u32),
     ) {
         if let Some(shadow) = &self.shadow {
-            shadow.record_cast(encoder, cast);
+            shadow.record_cast(encoder, tiles, cast);
         }
     }
 

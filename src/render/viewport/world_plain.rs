@@ -650,6 +650,8 @@ impl RenderBridge {
         }
         let on = (&mut self.renderer, &*self.device, &*self.queue);
         let draws = gathered.hand(on, &plain.laid, &plain.picked_laid);
+        // What the cascades of the sun's shadow cull an entity by.
+        self.renderer.set_world_spheres(&plain.spheres);
         // A model the selection names is held though the camera looks away from it.
         for named in &instances.models {
             if let Some(Slot::Ready { held, .. }) = plain.models.get_mut(named) {

@@ -433,10 +433,8 @@ impl FedWorld {
                 });
             }
         }
-        let (again, wrote) = self.feed.end(device, queue);
-        if again {
-            self.bind_again(device, queue);
-        }
+        let (_, wrote) = self.feed.end(device, queue);
+        self.bind_again(device, queue);
         for items in &mut self.items {
             items.sort_by_key(|item| item.key);
         }
@@ -452,10 +450,13 @@ impl FedWorld {
         }
     }
 
-    /// Make every group again, for the arenas made again since.
+    /// Make each group again that binds an arena made again since.
     fn bind_again(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         for held in self.bounds.iter_mut().flatten() {
             let (bound, pass, at) = held;
+            if !self.feed.is_stale(bound) {
+                continue;
+            }
             let Some(known) = self.known.get(at) else {
                 continue;
             };

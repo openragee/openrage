@@ -12,7 +12,7 @@ use crate::game_shaders::stand_in::uploaded_view;
 use crate::game_shaders::store::{Sizes, Store};
 use crate::world::{FedMaterial, WorldBucket, WorldDraw, WorldInstance, WorldMesh};
 
-const SIDE: u32 = 64;
+const SIDE: u32 = 128;
 
 /// A map of four texels, each of another colour.
 fn map(seed: u8) -> Image {
@@ -147,13 +147,13 @@ fn of_a_drawable(
     targets(device, queue, &renderer, camera)
 }
 
-/// The G-buffer the same frame fills with the square placed alone in a world by `placed`, as the game's programs draw a world; and what the frame says it drew.
-fn of_a_world(
+/// A viewport whose Shaded frame draws the square by `stated` once for each of `placed`, as the game's programs draw a world.
+fn world_of(
     (device, queue): (&wgpu::Device, &wgpu::Queue),
     pack: &Arc<GamePack>,
     stated: &Stated,
-    (camera, placed): (&OrbitCamera, Mat4),
-) -> (Vec<Vec<u8>>, crate::world::FedReport) {
+    (camera, placed): (&OrbitCamera, &[Mat4]),
+) -> ViewportRenderer {
     let mut renderer = ViewportRenderer::new(
         device,
         queue,
@@ -164,7 +164,6 @@ fn of_a_world(
     renderer
         .prepare_deferred(device, queue, pack, &[])
         .expect("the deferred passes prepare");
-    renderer.set_shadows(false);
     renderer.set_world_pack(device, Some(Arc::clone(pack)));
     let (layout, vertices, indices) = file_bytes();
     let sizes = Sizes {
@@ -207,18 +206,42 @@ fn of_a_world(
         plain,
     )
     .fed_by(Some(Arc::new(fed)), 0);
-    let instance = WorldInstance::of(placed, [1.0; 4]);
+    let instances: Vec<WorldInstance> = (placed.iter())
+        .map(|placed| WorldInstance::of(*placed, [1.0; 4]))
+        .collect();
     let draw = WorldDraw {
         mesh: Arc::new(mesh),
-        instances: 0..1,
+        instances: 0..instances.len() as u32,
     };
-    renderer.set_world(device, queue, &[instance], vec![draw]);
+    renderer.set_world(device, queue, &instances, vec![draw]);
+    let spheres: Vec<[f32; 4]> = (placed.iter())
+        .map(|placed| {
+            let centre = placed.transform_point3(Vec3::ZERO);
+            // What holds the square as it is scaled.
+            let radius = placed.transform_vector3(Vec3::new(1.0, 1.0, 0.0)).length();
+            [centre.x, centre.y, centre.z, radius]
+        })
+        .collect();
+    renderer.set_world_spheres(&spheres);
     renderer.prepare_world_fed(device, queue, camera, ShadingMode::Shaded);
+    renderer
+}
+
+/// The G-buffer the same frame fills with the square placed alone in a world by `placed`, with no sun's shadow; and what the frame says it drew.
+fn of_a_world(
+    on: (&wgpu::Device, &wgpu::Queue),
+    pack: &Arc<GamePack>,
+    stated: &Stated,
+    (camera, placed): (&OrbitCamera, Mat4),
+) -> (Vec<Vec<u8>>, crate::world::FedReport) {
+    let mut renderer = world_of(on, pack, stated, (camera, &[placed]));
+    renderer.set_shadows(false);
+    renderer.prepare_world_fed(on.0, on.1, camera, ShadingMode::Shaded);
     let report = renderer
         .world_fed_report()
         .expect("a pack was given")
         .clone();
-    (targets(device, queue, &renderer, camera), report)
+    (targets(on.0, on.1, &renderer, camera), report)
 }
 
 #[cfg_attr(
@@ -299,4 +322,139 @@ fn a_drawable_in_the_viewport_and_the_same_placed_alone_in_a_world_fill_the_same
         let (elsewhere, _) = of_a_world(on, &pack, stated, (&camera, moved));
         assert_ne!(elsewhere[0], drawable[0], "{}", stated.0);
     }
+}
+
+#[cfg_attr(
+    not(feature = "gpu-tests"),
+    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+)]
+#[test]
+fn an_entity_of_a_world_shadows_another_below_it_by_its_own_caster_in_the_cascades() {
+    const WHAT: &str = "an_entity_of_a_world_shadows_another_below_it_in_the_cascades";
+    let Some((device, queue)) = bytes_test_device(WHAT) else {
+        return;
+    };
+    let Some(pack) = crate::game_shaders::test_pack::real_pack(WHAT) else {
+        return;
+    };
+    let pack = Arc::new(pack);
+    let white = Image {
+        width: 1,
+        height: 1,
+        rgba: vec![255; 4],
+        srgb: false,
+    };
+    let stated: Stated = (
+        "default",
+        Coverage::Opaque,
+        vec![("DiffuseSampler", white)],
+        Vec::new(),
+    );
+    // Near, where the first cascades hold the shadow; and from far through a long lens, four times the size, where the last does.
+    for (size, distance, fov_y) in [(1.0, 9.0, 60f32), (4.0, 114.0, 10.0)] {
+        shadowed_alike((&device, &queue), &pack, &stated, (size, distance, fov_y));
+    }
+}
+
+/// Hold the shadow a square of `2 * size` metres throws, from `size` metres up, on a floor twice its size in a world to the one the same two surfaces throw as one drawable, seen from `distance` metres above through a lens of `fov_y` degrees.
+fn shadowed_alike(
+    (device, queue): (&wgpu::Device, &wgpu::Queue),
+    pack: &Arc<GamePack>,
+    stated: &Stated,
+    (size, distance, fov_y): (f32, f32, f32),
+) {
+    // The sun, travelling across and down, throws the square's shadow half its height along the floor.
+    let floor = Mat4::from_scale(Vec3::new(2.0 * size, 2.0 * size, 1.0));
+    let top = Mat4::from_translation(Vec3::Z * size) * Mat4::from_scale(Vec3::new(size, size, 1.0));
+    // Seen from above and from the side the shadow falls on, so that the square does not hide it.
+    let camera = OrbitCamera {
+        yaw: std::f32::consts::PI,
+        pitch: std::f32::consts::FRAC_PI_2 - 0.2,
+        distance,
+        fov_y: fov_y.to_radians(),
+        ..OrbitCamera::default()
+    };
+    let on = (device, queue);
+    let mut renderer = world_of(on, pack, stated, (&camera, &[floor, top]));
+    let sun = Vec3::new(1.0, 0.0, 2.0).normalize();
+    renderer.set_game_sun(Some(sun));
+    renderer.prepare_world_fed(device, queue, &camera, ShadingMode::Shaded);
+    let report = renderer
+        .world_fed_report()
+        .expect("a pack was given")
+        .clone();
+    // Two entities in the camera's view, and each cast once into each cascade its sphere reaches, by its own material's caster.
+    assert_eq!(report.draws.len(), 1 + crate::world::shadow::CASCADES);
+    assert_eq!(report.draws[0], 2);
+    assert!(report.draws[1..].iter().sum::<usize>() >= 2, "{report:?}");
+    let ((), record) = crate::recorder::recording(|| {
+        let mut encoder = device.create_command_encoder(&Default::default());
+        renderer.render(&mut encoder, queue, &camera, ShadingMode::Shaded);
+        queue.submit([encoder.finish()]);
+    });
+    let cast = record
+        .pass("sun-shadow-cast")
+        .expect("the cascades are cast");
+    assert!(!cast.draws.is_empty());
+    let own = |draw: &crate::recorder::DrawRecord| {
+        draw.effect == "default" && draw.technique == "wdcascade_draw"
+    };
+    assert!(cast.draws.iter().all(own), "{:?}", cast.draws);
+    // How bright the floor is at a place of the world, as a frame draws it.
+    let lit = |renderer: &ViewportRenderer, at: Vec3| {
+        let mut encoder = device.create_command_encoder(&Default::default());
+        renderer.render(&mut encoder, queue, &camera, ShadingMode::Shaded);
+        queue.submit([encoder.finish()]);
+        let read = crate::game_shaders::frame::read_back;
+        let texture = renderer.colour_texture();
+        let pixels = read(device, queue, texture, renderer.colour_format, SIDE).bytes;
+        let clip = camera.view_proj(1.0).project_point3(at);
+        let x = ((clip.x * 0.5 + 0.5) * SIDE as f32) as usize;
+        let y = ((0.5 - clip.y * 0.5) * SIDE as f32) as usize;
+        let pixel = &pixels[4 * (y * SIDE as usize + x)..][..3];
+        pixel.iter().map(|part| u32::from(*part)).sum::<u32>()
+    };
+    // Under the square's shadow, beside the square; and as far the other side of it, in the sun.
+    let (shaded, sunlit) = (Vec3::X * -1.25 * size, Vec3::X * 1.5 * size);
+    let (dark, bright) = (lit(&renderer, shaded), lit(&renderer, sunlit));
+    assert!(dark < bright, "the shadow is {dark} and the sun {bright}");
+    // The same two surfaces as one drawable, whose shadow is the one tile fitted to it, are as dark and as bright there.
+    let moved = |by: Mat4| {
+        let mut moved = surface();
+        for position in &mut moved.positions {
+            *position = by.transform_point3(Vec3::from(*position)).to_array();
+        }
+        moved
+    };
+    let material = Material {
+        effect: stated.0.into(),
+        textures: (stated.2.iter())
+            .map(|(name, image)| (name.to_string(), image.clone()))
+            .collect(),
+        ..Material::default()
+    };
+    let mut drawable = ViewportRenderer::new(
+        device,
+        queue,
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+        SIDE,
+        SIDE,
+    );
+    let surfaces = [(moved(floor), material.clone()), (moved(top), material)];
+    drawable
+        .prepare_deferred(device, queue, pack, &surfaces)
+        .expect("the deferred passes prepare");
+    drawable.set_game_sun(Some(sun));
+    let (one_dark, one_bright) = (lit(&drawable, shaded), lit(&drawable, sunlit));
+    assert!(one_dark < one_bright, "{one_dark} and {one_bright}");
+    assert!(dark.abs_diff(one_dark) <= 6, "{dark} and {one_dark}");
+    assert!(
+        bright.abs_diff(one_bright) <= 6,
+        "{bright} and {one_bright}"
+    );
+    // With shadows set off the two places are lit alike.
+    renderer.set_shadows(false);
+    renderer.prepare_world_fed(device, queue, &camera, ShadingMode::Shaded);
+    let (open, bright) = (lit(&renderer, shaded), lit(&renderer, sunlit));
+    assert_eq!(open, bright);
 }

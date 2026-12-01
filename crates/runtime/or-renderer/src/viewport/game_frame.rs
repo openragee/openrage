@@ -330,6 +330,14 @@ impl ViewportRenderer {
         self.shadows
     }
 
+    /// What the cycle of the day multiplies the reach of the sun's shadow over a world by; one where no day is set.
+    pub(crate) fn shadow_reach(&self) -> f32 {
+        (self.day.as_ref()).map_or(1.0, |day| {
+            let reach = crate::world::shadow::DISTANCE_MULTIPLIER;
+            day.keyframe.get_or(reach, 1.0)
+        })
+    }
+
     /// Whether the sky is what shows where nothing is drawn.
     pub(super) fn shows_sky(&self, deferred: &DeferredFrame) -> bool {
         self.sky_background && self.day.is_some() && deferred.passes.has_sky()
@@ -509,7 +517,13 @@ impl ViewportRenderer {
             .sphere()
             .filter(|_| self.shadows)
             .and_then(|sphere| deferred.passes.shadow_fit(&engine, sphere));
-        if let Some(fit) = &shadow {
+        // A world is shadowed by the four cascades fitted about what the camera sees, each cast by every entity's own technique.
+        let cascades =
+            (self.world.cascades()).filter(|_| self.shadows && deferred.passes.has_shadow());
+        if let Some(cascades) = cascades {
+            let shadow = cascades.values(camera.eye());
+            (deferred.passes).write_shadow_with(queue, &engine, &screen, shadow);
+        } else if let Some(fit) = &shadow {
             scene.update_shadow(queue, &fit.caster());
             deferred.passes.write_shadow(queue, &engine, &screen, fit);
         }
@@ -564,13 +578,21 @@ impl ViewportRenderer {
                 multiview_mask: None,
             });
             scene.record_gbuffer(&mut pass);
-            self.world.record_fed(&mut pass, 0);
+            self.world.record_fed_gbuffer(&mut pass);
         }
         self.gpu_mark(encoder, "g-buffer");
-        if shadow.is_some() {
-            deferred.passes.record_shadow_cast(encoder, |pass| {
-                scene.record_shadow(pass);
-            });
+        if cascades.is_some() || shadow.is_some() {
+            match cascades {
+                Some(_) => {
+                    let tiles = crate::world::shadow::CASCADES as u32;
+                    (deferred.passes).record_shadow_cast(encoder, tiles, |pass, tile| {
+                        self.world.record_fed_cascade(pass, tile);
+                    });
+                }
+                None => deferred.passes.record_shadow_cast(encoder, 1, |pass, _| {
+                    scene.record_shadow(pass);
+                }),
+            }
             deferred
                 .passes
                 .record_shadow_receive(encoder, &deferred.gbuffer, &self.depth_view);

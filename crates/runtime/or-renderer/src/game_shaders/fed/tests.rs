@@ -83,7 +83,7 @@ fn views() -> [EngineConstants; 2] {
 }
 
 /// The two views drawn in one frame of the feed: a square for each entity, each by its own material, one draw an entity a view.
-fn drawn(fault: Option<Fault>) -> Option<([Rendered; 2], Wrote)> {
+fn drawn(fault: Option<Fault>, arenas: Option<[u64; 3]>) -> Option<([Rendered; 2], Wrote)> {
     let (device, queue) = gpu("an_entity_is_drawn_as_the_game_draws_it")?;
     let dir = pack_on_disk();
     let pack = GamePack::open(dir.path()).expect("the pack opens");
@@ -148,7 +148,10 @@ fn drawn(fault: Option<Fault>) -> Option<([Rendered; 2], Wrote)> {
             ("megashader_locals", Class::Still),
         ]
     );
-    let mut feed = Feed::new(&device, &per_draw);
+    let mut feed = match arenas {
+        Some(arenas) => Feed::sized(&device, &per_draw, arenas),
+        None => Feed::new(&device, &per_draw),
+    };
     let tint = or_io::hash::string_hash_str("matTint");
     let tints: Vec<Vec<(u32, Vec<f32>)>> = (ENTITIES.iter())
         .map(|(_, _, by)| vec![(tint, vec![*by, 1.0, 1.0, 1.0])])
@@ -180,10 +183,10 @@ fn drawn(fault: Option<Fault>) -> Option<([Rendered; 2], Wrote)> {
             offsets[view as usize].push(set);
         }
     }
-    let (again, wrote) = feed.end(&device, &queue);
-    if again {
-        for (at, bound) in bound.iter_mut().enumerate() {
-            *bound = feed.bind(&device, &queue, &pass, &given(at));
+    let (_, wrote) = feed.end(&device, &queue);
+    for at in 0..bound.len() {
+        if feed.is_stale(&bound[at]) {
+            bound[at] = feed.bind(&device, &queue, &pass, &given(at));
         }
     }
     assert!(bound.iter().all(|bound| !feed.is_stale(bound)));
@@ -239,7 +242,7 @@ fn right(rendered: &[Rendered; 2]) -> [usize; 2] {
 
 #[test]
 fn entities_of_one_mesh_land_at_their_own_place_with_their_own_scalar_in_two_views_at_once() {
-    let Some((rendered, wrote)) = drawn(None) else {
+    let Some((rendered, wrote)) = drawn(None, None) else {
         return;
     };
     assert_eq!(right(&rendered), [ENTITIES.len(); 2]);
@@ -249,13 +252,24 @@ fn entities_of_one_mesh_land_at_their_own_place_with_their_own_scalar_in_two_vie
 }
 
 #[test]
+fn arenas_that_outgrow_their_buffers_as_materials_are_bound_and_as_a_frame_is_written_draw_the_same(
+) {
+    // One run of each arena's first size: the second material's tint, and the second copy written for a draw, are past it.
+    let Some((rendered, wrote)) = drawn(None, Some([256, 256, 256])) else {
+        return;
+    };
+    assert_eq!(right(&rendered), [ENTITIES.len(); 2]);
+    assert!(wrote.draw_bytes > 256);
+}
+
+#[test]
 fn a_draw_given_the_first_entitys_offsets_or_the_first_views_matrices_is_seen_to_be_wrong() {
-    let Some((rendered, _)) = drawn(Some(Fault::FirstEntity)) else {
+    let Some((rendered, _)) = drawn(Some(Fault::FirstEntity), None) else {
         return;
     };
     // Every square lands on the first entity's place with the first entity's scalars: the first alone is right.
     assert!(right(&rendered).iter().all(|right| *right < ENTITIES.len()));
-    let Some((rendered, _)) = drawn(Some(Fault::FirstView)) else {
+    let Some((rendered, _)) = drawn(Some(Fault::FirstView), None) else {
         return;
     };
     let right = right(&rendered);

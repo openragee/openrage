@@ -1,11 +1,8 @@
 //! The sun's shadow over a world: four cascades about what the camera sees, each cast into a tile of the game's map and read by the game's own pass.
 
 use std::collections::BTreeMap;
-use std::ops::Range;
 
 use glam::{Mat4, Vec3, Vec4};
-
-use super::{Placed, WorldDraw, ARGS};
 
 use crate::fly::slice_sphere;
 use crate::game_shaders::deferred::Sun;
@@ -139,14 +136,17 @@ impl Cascades {
         })
     }
 
-    /// The constants a scene's own surfaces are cast with, into the nearest tile.
-    pub(crate) fn caster(&self) -> EngineConstants {
-        let fitted = self.fits[0].caster();
-        EngineConstants {
-            // The view is a turn and a move, and the projection whatever takes it to the tile
-            projection: self.views()[0] * fitted.view.inverse(),
-            ..fitted
-        }
+    /// The constants whatever casts into each tile is drawn with: its fit's view, and the projection that takes that view to the tile at the one depth of them all.
+    pub(crate) fn casters(&self) -> [EngineConstants; CASCADES] {
+        let views = self.views();
+        std::array::from_fn(|at| {
+            let fitted = self.fits[at].caster();
+            EngineConstants {
+                // The view is a turn and a move, and the projection whatever takes it to the tile
+                projection: views[at] * fitted.view.inverse(),
+                ..fitted
+            }
+        })
     }
 
     /// How whole the cascades' shadow is at a distance ahead: that distance times the first plus the second, whole at one and more, gone at nought.
@@ -198,177 +198,6 @@ pub(crate) fn reaches(view: &Mat4, centre: Vec3, radius: f32) -> bool {
     }
     let across = |row: usize| view.row(row).truncate().length() * radius;
     !(clip.x.abs() > 1.0 + across(0) || clip.y.abs() > 1.0 + across(1))
-}
-
-/// What the frame gives the cast of its shadow.
-pub(super) struct Frame<'a> {
-    pub draws: &'a [WorldDraw],
-    pub instances: &'a [Placed],
-    /// The sphere about each instance, `[x, y, z, radius]`; one with none reaches every tile.
-    pub spheres: &'a [[f32; 4]],
-    /// The runs of `draws` one call casts.
-    pub batches: &'a [Range<u32>],
-    /// Whether draws are issued from a buffer of arguments.
-    pub multi: bool,
-}
-
-/// What each cascade casts: the instances of the frame that reach its tile, side by side, and the arguments of each draw.
-#[derive(Default)]
-pub(super) struct Casting {
-    /// The views and the set of the frame the lists were made for.
-    of: Option<([[u32; 16]; CASCADES], u64)>,
-    pub instances: Option<wgpu::Buffer>,
-    pub indirect: Option<wgpu::Buffer>,
-    /// For each cascade, each draw's instances in `instances`, and the runs of the cast that draw any.
-    pub ranges: [Vec<Range<u32>>; CASCADES],
-    pub batches: [Vec<Range<u32>>; CASCADES],
-    laid: Vec<Placed>,
-    arguments: Vec<u8>,
-}
-
-/// A buffer in `slot` of `bytes` at least.
-fn room(
-    device: &wgpu::Device,
-    slot: &mut Option<wgpu::Buffer>,
-    label: &'static str,
-    usage: wgpu::BufferUsages,
-    bytes: u64,
-) {
-    let most = device.limits().max_buffer_size;
-    if slot
-        .as_ref()
-        .is_none_or(|buffer| buffer.size() < bytes.min(most))
-    {
-        *slot = Some(device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some(label),
-            size: bytes.next_power_of_two().max(4096).min(most),
-            usage: usage | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        }));
-    }
-}
-
-impl Casting {
-    /// Make room for `instances` and `draws` in every cascade.
-    pub(super) fn room(&mut self, device: &wgpu::Device, instances: usize, draws: usize) {
-        let every = CASCADES as u64;
-        let instance = std::mem::size_of::<Placed>() as u64;
-        let usage = wgpu::BufferUsages::VERTEX;
-        let label = "viewport-world-cast-instances";
-        room(
-            device,
-            &mut self.instances,
-            label,
-            usage,
-            every * instances as u64 * instance,
-        );
-        let usage = wgpu::BufferUsages::INDIRECT;
-        let label = "viewport-world-cast-draws";
-        room(
-            device,
-            &mut self.indirect,
-            label,
-            usage,
-            every * draws as u64 * ARGS,
-        );
-    }
-
-    /// Make each cascade's lists for its view of `views`, unless they are made already for these views and the set `set` of the frame.
-    pub(super) fn cast(
-        &mut self,
-        queue: &wgpu::Queue,
-        views: &[Mat4; CASCADES],
-        set: u64,
-        frame: &Frame<'_>,
-    ) {
-        let of = (
-            views.map(|view| view.to_cols_array().map(f32::to_bits)),
-            set,
-        );
-        if self.of == Some(of) {
-            return;
-        }
-        self.of = Some(of);
-        (self.laid).clear();
-        self.arguments.clear();
-        // ⚠ The buffer is no larger than the device allows: what does not fit in it casts nothing.
-        let instance = std::mem::size_of::<Placed>() as u64;
-        let most = (self.instances.as_ref()).map_or(0, |buffer| buffer.size() / instance) as usize;
-        let mut left = 0usize;
-        for (cascade, view) in views.iter().enumerate() {
-            let ranges = &mut self.ranges[cascade];
-            ranges.clear();
-            for draw in frame.draws {
-                let start = self.laid.len() as u32;
-                if draw.mesh.material.bucket.casts() {
-                    for at in draw.instances.clone() {
-                        let sphere = frame.spheres.get(at as usize);
-                        let near = |s: &[f32; 4]| reaches(view, Vec3::new(s[0], s[1], s[2]), s[3]);
-                        let room = self.laid.len() < most;
-                        if let (true, Some(instance)) =
-                            (sphere.is_none_or(near), frame.instances.get(at as usize))
-                        {
-                            match room {
-                                true => self.laid.push(*instance),
-                                false => left += 1,
-                            }
-                        }
-                    }
-                }
-                let range = start..self.laid.len() as u32;
-                if frame.multi {
-                    let call = wgpu::util::DrawIndexedIndirectArgs {
-                        index_count: draw.mesh.index_count,
-                        instance_count: range.end - range.start,
-                        first_index: draw.mesh.first_index,
-                        base_vertex: draw.mesh.base_vertex,
-                        first_instance: range.start,
-                    };
-                    self.arguments.extend_from_slice(call.as_bytes());
-                }
-                ranges.push(range);
-            }
-            let draws_any = |batch: &&Range<u32>| {
-                let of = ranges.get(batch.start as usize..batch.end as usize);
-                of.is_some_and(|of| of.iter().any(|range| !range.is_empty()))
-            };
-            self.batches[cascade] = frame.batches.iter().filter(draws_any).cloned().collect();
-        }
-        if left > 0 {
-            tracing::warn!(
-                left,
-                "the sun's shadow casts no more instances than the device's largest buffer holds: the rest cast none this frame"
-            );
-        }
-        if let (Some(buffer), false) = (&self.instances, self.laid.is_empty()) {
-            queue.write_buffer(buffer, 0, bytemuck::cast_slice(&self.laid));
-        }
-        if let (Some(buffer), false) = (&self.indirect, self.arguments.is_empty()) {
-            queue.write_buffer(buffer, 0, &self.arguments);
-        }
-    }
-}
-
-impl Casting {
-    /// The calls and the triangles the four cascades cast together, of `draws` as the lists were made for them; none where the lists are of an earlier set of the frame, as where the sun does not shine.
-    pub(super) fn cost(&self, draws: &[WorldDraw], multi: bool, set: u64) -> (usize, u64) {
-        if self.of.is_none_or(|(_, of)| of != set) {
-            return (0, 0);
-        }
-        let mut calls = 0;
-        let mut triangles = 0;
-        for (ranges, batches) in self.ranges.iter().zip(&self.batches) {
-            calls += match multi {
-                true => batches.len(),
-                false => ranges.iter().filter(|range| !range.is_empty()).count(),
-            };
-            for (draw, range) in draws.iter().zip(ranges) {
-                triangles +=
-                    u64::from(draw.mesh.index_count / 3) * u64::from(range.end - range.start);
-            }
-        }
-        (calls, triangles)
-    }
 }
 
 /// The scale and the offset a fit gives the tile of every cascade, which are its own tile's.

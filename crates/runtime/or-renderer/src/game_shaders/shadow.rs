@@ -309,11 +309,12 @@ impl ShadowPass {
         self.render.write(queue, &values);
     }
 
-    /// Draw the surfaces of the scene, from the sun, into the first tile of the map: `cast` draws them into the pass it is given.
+    /// Draw what casts, from the sun, into the first `tiles` tiles of the map, one above the other: `cast` draws into the pass it is given what the tile it is told casts.
     pub fn record_cast(
         &self,
         encoder: &mut wgpu::CommandEncoder,
-        cast: impl FnOnce(&mut wgpu::RenderPass<'_>),
+        tiles: u32,
+        mut cast: impl FnMut(&mut wgpu::RenderPass<'_>, u32),
     ) {
         let mut pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("sun-shadow-cast"),
@@ -330,9 +331,12 @@ impl ShadowPass {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_viewport(0.0, 0.0, TILE as f32, TILE as f32, 0.0, 1.0);
-        pass.set_scissor_rect(0, 0, TILE, TILE);
-        cast(&mut pass);
+        for tile in 0..tiles.min(TILES) {
+            let top = tile * TILE;
+            pass.set_viewport(0.0, top as f32, TILE as f32, TILE as f32, 0.0, 1.0);
+            pass.set_scissor_rect(0, top, TILE, TILE);
+            cast(&mut pass, tile);
+        }
     }
 
     /// Multiply the self-shadow of the G-buffer by what the sun lets through, over what was drawn: `scales` is the target that holds it, and `depth` the depth and stencil of the frame, which are only read.

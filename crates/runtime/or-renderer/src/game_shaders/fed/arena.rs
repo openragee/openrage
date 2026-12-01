@@ -58,6 +58,19 @@ impl Arena {
         &mut self.bytes[at..at + size]
     }
 
+    /// Make the device buffer hold every run laid in, in a larger one where they outgrew it, so that a group may bind a run before it is sent; whether the buffer was made again.
+    pub fn reserve(&mut self, device: &wgpu::Device) -> bool {
+        let len = self.bytes.len().next_multiple_of(4) as u64;
+        if len <= self.buffer.size() {
+            return false;
+        }
+        let most = device.limits().max_buffer_size;
+        self.buffer = made(device, self.label, len.next_power_of_two().min(most));
+        self.generation += 1;
+        self.dirty = true;
+        true
+    }
+
     /// Send the bytes to the device where they changed, in a larger buffer where they outgrew this one; whether the buffer was made again.
     pub fn flush(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
         if !self.dirty {
@@ -67,13 +80,8 @@ impl Arena {
         // A write is a whole number of words.
         let len = self.bytes.len().next_multiple_of(4);
         self.bytes.resize(len, 0);
-        let grown = len as u64 > self.buffer.size();
-        if grown {
-            let most = device.limits().max_buffer_size;
-            let size = (len as u64).next_power_of_two().min(most);
-            self.buffer = made(device, self.label, size);
-            self.generation += 1;
-        }
+        let grown = self.reserve(device);
+        self.dirty = false;
         let fits = len.min(self.buffer.size() as usize);
         if fits > 0 {
             queue.write_buffer(&self.buffer, 0, &self.bytes[..fits]);

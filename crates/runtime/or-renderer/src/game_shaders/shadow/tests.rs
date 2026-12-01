@@ -150,7 +150,7 @@ fn kept(
         scene.record_gbuffer(&mut pass);
     }
     if cast {
-        shadow.record_cast(&mut encoder, |pass| scene.record_shadow(pass));
+        shadow.record_cast(&mut encoder, 1, |pass, _| scene.record_shadow(pass));
         shadow.record_receive(&mut encoder, gbuffer.self_shadows(), &depth_view);
     }
     queue.submit([encoder.finish()]);

@@ -344,8 +344,9 @@ impl MeshletScene {
         }
         if rebound > 0 {
             self.made.uploads.rebound += rebound;
-            // A group bound again holds no view yet, and the targets lack what it binds.
-            self.forget();
+            // A group bound again holds no view yet, and the targets lack what it binds; a late
+            // map can also introduce a material kind the targets did not hold before.
+            self.recheck_lighting();
         }
         Ok(Some(rebound))
     }

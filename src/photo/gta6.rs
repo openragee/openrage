@@ -49,6 +49,77 @@ pub(super) fn shade() {
     SHADED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Consecutive settled frames required before reading back a Shaded picture.
+const QUIET_FRAMES: u32 = 4;
+/// Mean luminance (0..1 over opaque pixels) below which a Shaded picture is retried once.
+const NEAR_BLACK: f32 = 0.015;
+
+/// Mean sRGB luminance (0..1) of the opaque pixels in `image`.
+fn mean_brightness(image: &image::RgbaImage) -> f32 {
+    let (mut sum, mut count) = (0.0f64, 0u64);
+    for pixel in image.pixels() {
+        if pixel.0[3] == 0 {
+            continue;
+        }
+        sum += 0.2126 * f64::from(pixel.0[0])
+            + 0.7152 * f64::from(pixel.0[1])
+            + 0.0722 * f64::from(pixel.0[2]);
+        count += 1;
+    }
+    match count {
+        0 => 0.0,
+        n => (sum / (n as f64 * 255.0)) as f32,
+    }
+}
+
+/// Drive Shaded frames until no pack, map decode, program translation or lighting pass is
+/// pending for [`QUIET_FRAMES`] consecutive frames, or `limit` elapses.
+fn settle_shaded(
+    state: &mut AppState,
+    bridge: &mut RenderBridge,
+    px: u32,
+    limit: Duration,
+    aimed: &mut bool,
+) {
+    let until = Instant::now() + limit;
+    let mut quiet = 0u32;
+    while (quiet < QUIET_FRAMES || (LOOK.get().is_some() && !*aimed)) && Instant::now() < until {
+        // The camera is the view's own, framed on the model by the first settled frame.
+        if let (Some(look), false, true) = (LOOK.get(), *aimed, quiet > 0) {
+            let [yaw, pitch, lens] = look.map(|degrees| (degrees as f32).to_radians());
+            state.look_active_camera(yaw, pitch, lens);
+            bridge.recheck_gta6_lighting();
+            (*aimed, quiet) = (true, 0);
+        }
+        state.poll_jobs();
+        let opened = state.try_open_texture_pack();
+        let drawn = bridge.frame_gta6(state, px);
+        let opened = opened || state.try_open_texture_pack();
+        let packs = !opened
+            && !state.texture_packs_opening()
+            && (state.texture_packs_indexed() > 0 || !state.wants_texture_packs());
+        let maps = crate::render::gta6_maps::pending() == 0;
+        let whole = !crate::render::gta6_meshlets::awaits_programs()
+            && !crate::render::gta6_frame_light::awaits();
+        if drawn && packs && maps && whole {
+            quiet += 1;
+        } else {
+            quiet = 0;
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    if quiet < QUIET_FRAMES {
+        tracing::warn!(
+            quiet,
+            packs_opening = state.texture_packs_opening(),
+            maps_pending = crate::render::gta6_maps::pending(),
+            awaits_programs = crate::render::gta6_meshlets::awaits_programs(),
+            awaits_light = crate::render::gta6_frame_light::awaits(),
+            "Shaded photo did not settle before the time limit"
+        );
+    }
+}
+
 /// The active GTA VI model as the viewport draws it in Shaded, once its texture packs are open and
 /// its passes are translated, built and bound with their maps, or `limit` has passed.
 fn draw_shaded(
@@ -65,32 +136,28 @@ fn draw_shaded(
     let shadow = SHADOW.load(std::sync::atomic::Ordering::Relaxed);
     state.drivers.world_background.ground = shadow;
     crate::render::viewport::light_as_a_studio();
-    let until = Instant::now() + limit;
-    let mut quiet = 0;
-    let mut looked = false;
-    while quiet < 3 && Instant::now() < until {
-        // The camera is the view's own, framed on the model by the first frame.
-        if let (Some(look), false, true) = (LOOK.get(), looked, quiet > 0) {
-            let [yaw, pitch, lens] = look.map(|degrees| (degrees as f32).to_radians());
-            state.look_active_camera(yaw, pitch, lens);
-            (looked, quiet) = (true, 0);
-        }
-        state.poll_jobs();
-        state.try_open_texture_pack();
-        let packs = !state.texture_packs_opening()
-            && (state.texture_packs_indexed() > 0 || !state.wants_texture_packs());
-        let whole = !crate::render::gta6_meshlets::awaits_programs()
-            && !crate::render::gta6_frame_light::awaits();
-        if bridge.frame_gta6(state, px) && packs && whole {
-            quiet += 1;
-        } else {
-            quiet = 0;
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
-    let (mut large, whole) = bridge.read_gta6_frame(px)?;
+    let mut aimed = false;
+    settle_shaded(state, bridge, px, limit, &mut aimed);
+    let (mut large, mut whole) = bridge.read_gta6_frame(px)?;
     if large.pixels().all(|pixel| pixel.0[3] == 0) {
         return Err("has no geometry to draw".into());
+    }
+    let brightness = mean_brightness(&large);
+    if brightness < NEAR_BLACK {
+        tracing::warn!(
+            brightness,
+            "Shaded picture mean brightness is near zero; retrying once"
+        );
+        bridge.recheck_gta6_lighting();
+        settle_shaded(state, bridge, px, LATER_SETTLE, &mut aimed);
+        (large, whole) = bridge.read_gta6_frame(px)?;
+        let retry = mean_brightness(&large);
+        if retry < NEAR_BLACK {
+            tracing::warn!(
+                brightness = retry,
+                "Shaded picture mean brightness is still near zero after retry"
+            );
+        }
     }
     // The picture is framed on the model and the shadow it casts, which is laid only where
     // the ground is darker than it varies in the open.
@@ -217,7 +284,7 @@ fn layers_from(file: &Path) -> Result<LayerTable, String> {
 
 /// How long the first model waits for the build's texture packs to be indexed, and each later one for its packs to open.
 const FIRST_SETTLE: Duration = Duration::from_secs(1800);
-const LATER_SETTLE: Duration = Duration::from_secs(30);
+const LATER_SETTLE: Duration = Duration::from_secs(90);
 
 /// Every model of the GTA VI build in the preferences whose path starts with `under`, photographed.
 pub(super) fn photograph(

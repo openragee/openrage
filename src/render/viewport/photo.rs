@@ -213,6 +213,15 @@ impl RenderBridge {
             && self.gta6_fallback.is_empty()
     }
 
+    /// Drop the active GTA VI scene's lighting passes so its material kinds are read back again
+    /// from the current camera and bound maps.
+    pub fn recheck_gta6_lighting(&mut self) {
+        if let Some(mut scene) = self.renderer.take_gta6_scene() {
+            scene.recheck_lighting();
+            self.renderer.set_gta6_scene(Some(scene));
+        }
+    }
+
     /// The frame [`Self::frame_gta6`] drew last, read back, clear where no mesh of the drawable
     /// is, and the same frame whole: what stands behind the model, and under it.
     pub fn read_gta6_frame(

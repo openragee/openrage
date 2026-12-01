@@ -1647,6 +1647,14 @@ impl MeshletScene {
         self.kept.take();
     }
 
+    /// Drop the lighting passes bound to this scene and bump its number so its caller reads back
+    /// the material kinds the targets hold again after a map rebind or camera cut.
+    pub fn recheck_lighting(&mut self) {
+        *self.frame_light.get_mut() = None;
+        self.number = PREPARED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.forget();
+    }
+
     /// Draw every surface with the most vertices an instance has, or with `most` false as fitted to it.
     // What a bench holds the fitted draw against: the targets hold the same bytes either way
     // unless a mesh program makes a primitive on a thread past those its record states.

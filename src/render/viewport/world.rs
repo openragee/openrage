@@ -241,6 +241,24 @@ impl RenderBridge {
         self.world.mode == Some(ShadingMode::Shaded) && self.world_shaded_drawable()
     }
 
+    /// How many meshes the last Shaded frame of the world left out because their pipeline was still being built.
+    pub fn world_shaded_waiting(&self) -> usize {
+        let report = self
+            .renderer
+            .world_fed_report()
+            .filter(|_| self.world_shaded());
+        report.map_or(0, |report| report.waiting)
+    }
+
+    /// What the last Shaded frame of the world drew by the game's own programs and left out; none where it is not drawn by them.
+    pub fn world_shaded_report(&self) -> Option<or_renderer::world::FedReport> {
+        let report = self
+            .renderer
+            .world_fed_report()
+            .filter(|_| self.world_shaded());
+        report.cloned()
+    }
+
     /// Make the frame of the game's own programs ready for a world where `shaded`, with no drawable's surfaces in it, and give it back to a drawable's viewport where not.
     pub(super) fn frame_world_shaded(&mut self, shaded: bool) {
         let pack = self.game_pack.clone().filter(|_| shaded);

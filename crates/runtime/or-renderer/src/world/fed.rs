@@ -3,7 +3,8 @@
 //! ⚠ Host code: it picks, orders and feeds, and decides no pixel's colour. A material whose pass cannot be picked or built is listed with the reason.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use glam::Mat4;
 use or_io::gta5::shaders::render_state::RenderState;
@@ -52,8 +53,34 @@ struct PassKey {
 }
 
 enum Built {
+    /// A worker is building it: a draw by it is left out of the frames until it comes.
+    Building,
     Ready(u32),
     Refused(Arc<str>),
+}
+
+/// A pipeline a worker built, or why it did not, and how long it took.
+struct Done {
+    key: PassKey,
+    made: Result<FedPass, String>,
+    took: Duration,
+}
+
+/// What a material's meshes of one layout are drawn with in a step.
+enum Drawn {
+    By(Ready),
+    /// The step draws no material of its bucket.
+    NotInThisStep,
+    /// Its pipeline is being built.
+    Waiting,
+}
+
+/// The pass the game's rule gives a material in a step, and where its effect and technique stand in the pack.
+struct Picked<'p> {
+    effect: &'p Effect,
+    technique: &'p Technique,
+    pass: &'p Pass,
+    at: (usize, usize),
 }
 
 /// What draws one material's meshes of one layout in one step.
@@ -93,9 +120,24 @@ pub struct FedReport {
     pub refused: BTreeMap<(String, String), usize>,
     /// Meshes of a draw bucket no step of the frame draws yet, by effect.
     pub not_drawn_yet: BTreeMap<String, usize>,
-    /// Pipelines asked for since the pack was given, and how many of them built.
-    pub pipelines: (usize, usize),
+    /// Meshes left out of this frame because the pipeline that draws them is still being built; every mesh of an entity waits with one of its own.
+    pub waiting: usize,
+    /// Pipelines asked for since the pack was given, and how many of them were built and refused since.
+    pub pipelines: FedPipelines,
     pub wrote: Wrote,
+}
+
+/// The pipelines a world asked for since its pack was given.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FedPipelines {
+    pub asked: usize,
+    pub built: usize,
+    pub refused: usize,
+    /// The time the workers spent building those that came, added up, and the longest of them.
+    pub build_time: Duration,
+    pub longest: Duration,
+    /// From the first ask to the last that came.
+    pub waited: Duration,
 }
 
 /// A world's draws by the game's programs, on the device.
@@ -116,6 +158,10 @@ pub(crate) struct FedWorld {
     made_for: Option<(u64, Vec<View>)>,
     report: FedReport,
     frames: u64,
+    /// Where the workers hand back what they built.
+    done: (mpsc::Sender<Done>, Mutex<mpsc::Receiver<Done>>),
+    /// When the first pipeline was asked for.
+    first_ask: Option<Instant>,
 }
 
 /// The matrix the three rows of an instance stand for.
@@ -175,7 +221,84 @@ impl FedWorld {
             made_for: None,
             report: FedReport::default(),
             frames: 0,
+            done: {
+                let (sender, receiver) = mpsc::channel();
+                (sender, Mutex::new(receiver))
+            },
+            first_ask: None,
         }
+    }
+
+    /// Take what the workers built since the last frame.
+    fn take_built(&mut self) {
+        let receiver = self.done.1.lock().unwrap_or_else(|e| e.into_inner());
+        let came: Vec<Done> = receiver.try_iter().collect();
+        drop(receiver);
+        let pipelines = &mut self.report.pipelines;
+        for done in came {
+            pipelines.build_time += done.took;
+            pipelines.longest = pipelines.longest.max(done.took);
+            pipelines.waited = self
+                .first_ask
+                .map_or(Duration::ZERO, |asked| asked.elapsed());
+            let built = match done.made {
+                Ok(pass) => {
+                    self.passes.push(pass);
+                    pipelines.built += 1;
+                    Built::Ready(self.passes.len() as u32 - 1)
+                }
+                Err(why) => {
+                    pipelines.refused += 1;
+                    Built::Refused(why.into())
+                }
+            };
+            self.built.insert(done.key, built);
+        }
+    }
+
+    /// Have a worker build the pass `key` names, technique `technique` of effect `effect` of the pack, for meshes laid out as its layout: a frame never waits for the device's shader compiler.
+    fn build(
+        &mut self,
+        device: &wgpu::Device,
+        key: &PassKey,
+        (effect, technique): (usize, usize),
+        (target, draw): (Target, DrawState),
+    ) {
+        self.report.pipelines.asked += 1;
+        self.first_ask.get_or_insert_with(Instant::now);
+        self.built.insert(key.clone(), Built::Building);
+        let (device, pack, sender) = (device.clone(), Arc::clone(&self.pack), self.done.0.clone());
+        let (key, per_draw) = (key.clone(), self.feed.per_draw().to_vec());
+        rayon::spawn(move || {
+            let started = Instant::now();
+            let build = || {
+                let effect = pack.manifest().effects.get(effect);
+                let technique = effect.and_then(|effect| effect.techniques.get(technique));
+                let pass = technique.and_then(|technique| technique.passes.first());
+                let (Some(effect), Some(technique), Some(pass)) = (effect, technique, pass) else {
+                    return Err("the pack no longer holds the pass".to_string());
+                };
+                let asked = Asked {
+                    effect,
+                    technique,
+                    pass,
+                };
+                // ⚠ An error scope is its thread's own: what the device refuses of this build is caught here and nowhere else.
+                let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+                let of = (&target, &draw);
+                let made = fed::build(&device, &pack, asked, &key.layout, of, &per_draw);
+                match (made, pollster::block_on(scope.pop())) {
+                    (Ok(pass), None) => Ok(pass),
+                    (Err(error), _) => Err(error.to_string()),
+                    (_, Some(error)) => Err(error.to_string().replace('\n', " ")),
+                }
+            };
+            let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(build))
+                .unwrap_or_else(|_| Err("the build of the pipeline panicked".to_string()));
+            let took = started.elapsed();
+            // A world let go before its pipeline came has no use for it.
+            let _ = sender.send(Done { key, made, took });
+        });
     }
 
     pub(crate) fn report(&self) -> &FedReport {
@@ -188,14 +311,14 @@ impl FedWorld {
         effects: &HashMap<u32, usize>,
         material: &FedMaterial,
         step: Step,
-    ) -> Result<Option<(&'p Effect, &'p Technique, &'p Pass)>, String> {
-        let Some(effect) = effects.get(&material.effect) else {
+    ) -> Result<Option<Picked<'p>>, String> {
+        let Some(effect_at) = effects.get(&material.effect) else {
             return Err(format!(
                 "the pack has no effect of the hash {:#010x}",
                 material.effect
             ));
         };
-        let effect = &pack.manifest().effects[*effect];
+        let effect = &pack.manifest().effects[*effect_at];
         let has = |name: &str| effect.techniques.iter().find(|t| t.name == name);
         let facts = MaterialFacts {
             skinned: material.skinned,
@@ -205,13 +328,20 @@ impl FedWorld {
         else {
             return Ok(None);
         };
-        let technique = has(name).ok_or_else(|| format!("no technique {name}"))?;
+        let technique_at = effect.techniques.iter().position(|t| t.name == name);
+        let technique_at = technique_at.ok_or_else(|| format!("no technique {name}"))?;
+        let technique = &effect.techniques[technique_at];
         let pass = (technique.passes.first()).ok_or_else(|| format!("{name} has no pass"))?;
         pair_of(pass).ok_or_else(|| format!("{name} is no vertex and pixel stage"))?;
-        Ok(Some((effect, technique, pass)))
+        Ok(Some(Picked {
+            effect,
+            technique,
+            pass,
+            at: (*effect_at, technique_at),
+        }))
     }
 
-    /// What draws the meshes laid out as `layout` of `material` in `step`: found, or built and bound now.
+    /// What draws the meshes laid out as `layout` of `material` in `step`: found, bound now where its pipeline is built, or asked of a worker.
     fn ready(
         &mut self,
         device: &wgpu::Device,
@@ -219,20 +349,20 @@ impl FedWorld {
         material: &Arc<FedMaterial>,
         layout: &Arc<VertexLayout>,
         step: Step,
-    ) -> Result<Option<Ready>, String> {
+    ) -> Result<Drawn, String> {
         let at = Arc::as_ptr(material) as usize;
         if let Some(known) = self.known.get(&at) {
             let found = (known.ready.iter())
                 .find(|(of, in_step, _)| Arc::ptr_eq(of, layout) && *in_step == step);
             if let Some((_, _, ready)) = found {
-                return Ok(Some(ready.clone()));
+                return Ok(Drawn::By(ready.clone()));
             }
         }
         let pack = Arc::clone(&self.pack);
-        let Some((effect, technique, pass)) = Self::asked(&pack, &self.effects, material, step)?
-        else {
-            return Ok(None);
+        let Some(picked) = Self::asked(&pack, &self.effects, material, step)? else {
+            return Ok(Drawn::NotInThisStep);
         };
+        let (effect, technique, pass) = (picked.effect, picked.technique, picked.pass);
         let (vertex, pixel) = pair_of(pass).ok_or("no pair of stages")?;
         let key = PassKey {
             vertex: vertex.clone(),
@@ -245,29 +375,11 @@ impl FedWorld {
         let (draw, target, reference) =
             stated_over(profile::default_states(step), &pass.states, &draw, &target);
         if !self.built.contains_key(&key) {
-            let asked = Asked {
-                effect,
-                technique,
-                pass,
-            };
-            let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-            let per_draw = self.feed.per_draw().to_vec();
-            let made = fed::build(device, &pack, asked, layout, (&target, &draw), &per_draw);
-            let refused = pollster::block_on(scope.pop());
-            self.report.pipelines.0 += 1;
-            let built = match (made, refused) {
-                (Ok(pass), None) => {
-                    self.passes.push(pass);
-                    self.report.pipelines.1 += 1;
-                    Built::Ready(self.passes.len() as u32 - 1)
-                }
-                (Err(error), _) => Built::Refused(error.to_string().into()),
-                (_, Some(error)) => Built::Refused(error.to_string().replace('\n', " ").into()),
-            };
-            self.built.insert(key.clone(), built);
+            self.build(device, &key, picked.at, (target, draw));
         }
         let pass = match &self.built[&key] {
             Built::Ready(pass) => *pass,
+            Built::Building => return Ok(Drawn::Waiting),
             Built::Refused(why) => return Err(why.to_string()),
         };
         let given = Given {
@@ -300,7 +412,7 @@ impl FedWorld {
             ready: Vec::new(),
         });
         (known.ready).push((Arc::clone(layout), step, ready.clone()));
-        Ok(Some(ready))
+        Ok(Drawn::By(ready))
     }
 
     /// Let go of what was made for the materials no mesh holds any longer.
@@ -332,6 +444,7 @@ impl FedWorld {
         views: Vec<View>,
         takes: &dyn Fn(usize, u32) -> bool,
     ) {
+        self.take_built();
         if (self.made_for.as_ref()).is_some_and(|(of, seen)| *of == set && *seen == views) {
             return;
         }
@@ -348,9 +461,10 @@ impl FedWorld {
             pipelines,
             ..FedReport::default()
         };
-        // What draws each mesh in each step, worked out once a draw.
+        // What draws each mesh in each step, worked out once a draw; and whether the mesh waits for its pipeline of the G-buffer.
         let mut of_draw: Vec<[Option<Ready>; 2]> = Vec::with_capacity(draws.len());
-        for draw in draws {
+        let mut waits = vec![false; draws.len()];
+        for (index, draw) in draws.iter().enumerate() {
             let mut both = [None, None];
             let Some(material) = &draw.mesh.fed else {
                 of_draw.push(both);
@@ -361,13 +475,19 @@ impl FedWorld {
                     continue;
                 }
                 match self.ready(device, queue, material, &draw.mesh.layout, step) {
-                    Ok(Some(ready)) => {
+                    Ok(Drawn::By(ready)) => {
                         if step == Step::GBuffer {
                             self.report.own += 1;
                         }
                         both[at] = Some(ready);
                     }
-                    Ok(None) => {
+                    Ok(Drawn::Waiting) => {
+                        if step == Step::GBuffer {
+                            waits[index] = true;
+                            self.report.waiting += 1;
+                        }
+                    }
+                    Ok(Drawn::NotInThisStep) => {
                         if step == Step::GBuffer {
                             let effect = self.effect_name(material.effect);
                             *self.report.not_drawn_yet.entry(effect).or_default() += 1;
@@ -397,13 +517,20 @@ impl FedWorld {
         self.items.clear();
         self.items.resize_with(views.len(), Vec::new);
         let mut entity_now = None;
-        for (entity, at, placed) in order {
+        let mut whole = true;
+        for (index, (entity, at, placed)) in order.iter().copied().enumerate() {
             let Some(instance) = given.get(placed as usize) else {
                 continue;
             };
             if entity_now != Some(entity) {
                 self.feed.entity();
                 entity_now = Some(entity);
+                // ⚠ An entity is drawn whole or not at all: while one of its meshes waits for its pipeline, none of them is drawn.
+                let its = order[index..].iter().take_while(|(of, _, _)| *of == entity);
+                whole = !its.into_iter().any(|(_, at, _)| waits[*at as usize]);
+            }
+            if !whole {
+                continue;
             }
             let fed = Entity::at(matrix_of(&instance.instance.rows));
             let page = draws[at as usize].mesh.page;
@@ -440,7 +567,12 @@ impl FedWorld {
         }
         self.report.draws = self.items.iter().map(Vec::len).collect();
         self.report.wrote = wrote;
-        self.made_for = Some((set, views));
+        // A frame that left something out for a pipeline is made again when the next is drawn.
+        let waiting = self
+            .built
+            .values()
+            .any(|built| matches!(built, Built::Building));
+        self.made_for = (!waiting).then_some((set, views));
     }
 
     fn effect_name(&self, hash: u32) -> String {

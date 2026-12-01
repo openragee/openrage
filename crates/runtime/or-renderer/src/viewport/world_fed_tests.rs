@@ -223,8 +223,32 @@ fn world_of(
         })
         .collect();
     renderer.set_world_spheres(&spheres);
-    renderer.prepare_world_fed(device, queue, camera, ShadingMode::Shaded);
+    prepared(device, queue, &mut renderer, camera);
     renderer
+}
+
+/// Make the draws of a Shaded frame of the world, once every pipeline it asks for has come from its worker.
+fn prepared(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    renderer: &mut ViewportRenderer,
+    camera: &OrbitCamera,
+) {
+    let started = std::time::Instant::now();
+    loop {
+        renderer.prepare_world_fed(device, queue, camera, ShadingMode::Shaded);
+        let waiting = renderer
+            .world_fed_report()
+            .map_or(0, |report| report.waiting);
+        if waiting == 0 {
+            break;
+        }
+        assert!(
+            started.elapsed().as_secs() < 120,
+            "the pipelines never came"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
 }
 
 /// The G-buffer the same frame fills with the square placed alone in a world by `placed`, with no sun's shadow; and what the frame says it drew.
@@ -236,7 +260,7 @@ fn of_a_world(
 ) -> (Vec<Vec<u8>>, crate::world::FedReport) {
     let mut renderer = world_of(on, pack, stated, (camera, &[placed]));
     renderer.set_shadows(false);
-    renderer.prepare_world_fed(on.0, on.1, camera, ShadingMode::Shaded);
+    prepared(on.0, on.1, &mut renderer, camera);
     let report = renderer
         .world_fed_report()
         .expect("a pack was given")
@@ -378,7 +402,7 @@ fn shadowed_alike(
     let mut renderer = world_of(on, pack, stated, (&camera, &[floor, top]));
     let sun = Vec3::new(1.0, 0.0, 2.0).normalize();
     renderer.set_game_sun(Some(sun));
-    renderer.prepare_world_fed(device, queue, &camera, ShadingMode::Shaded);
+    prepared(device, queue, &mut renderer, &camera);
     let report = renderer
         .world_fed_report()
         .expect("a pack was given")
@@ -454,7 +478,7 @@ fn shadowed_alike(
     );
     // With shadows set off the two places are lit alike.
     renderer.set_shadows(false);
-    renderer.prepare_world_fed(device, queue, &camera, ShadingMode::Shaded);
+    prepared(device, queue, &mut renderer, &camera);
     let (open, bright) = (lit(&renderer, shaded), lit(&renderer, sunlit));
     assert_eq!(open, bright);
 }

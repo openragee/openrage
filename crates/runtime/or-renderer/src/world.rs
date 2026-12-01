@@ -15,10 +15,10 @@ use crate::viewport::{MeshVertex, ShadingMode, ViewportRenderer};
 pub(crate) mod fed;
 mod pipelines;
 mod shader;
-pub(crate) mod shadow;
+pub mod shadow;
 mod table;
 
-pub use fed::{FedMaterial, FedReport};
+pub use fed::{FedMaterial, FedPipelines, FedReport};
 use pipelines::{ByBucket, Laid, Pipelines};
 pub use table::device_needs;
 
@@ -38,11 +38,6 @@ pub enum WorldBucket {
 
 impl WorldBucket {
     pub(crate) const COUNT: usize = 4;
-
-    /// Whether it casts the sun's shadow: what blends lets the sun through, and a decal lies on what casts already.
-    fn casts(self) -> bool {
-        matches!(self, Self::Opaque | Self::Cutout)
-    }
 }
 
 /// A material as the app hands it over: its bucket and its colour map, white where it has none.

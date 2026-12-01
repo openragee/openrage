@@ -203,7 +203,9 @@ impl Shell {
             let version = selection.as_ref().map_or(0, |selection| selection.version);
             let fading = selection.is_some_and(|selection| selection.fading);
             let now = (self.bridge.world_feed_changes(), version);
-            quiet = match waiting.any() || fading || now != was {
+            // A Shaded frame leaves out what its pipeline is still built for.
+            let building = self.bridge.world_shaded_waiting() > 0;
+            quiet = match waiting.any() || fading || building || now != was {
                 true => 0,
                 false => quiet + 1,
             };
@@ -293,8 +295,41 @@ impl Shell {
             .weathers()
             .into_iter()
             .find(|kind| kind.id == weather);
+        // What the frame of the game's own programs drew and left out, where the world is drawn by them.
+        let shaded = self.bridge.world_shaded_report().map(|report| {
+            let by_effect = |counted: &std::collections::BTreeMap<String, usize>| -> Vec<_> {
+                let listed = counted.iter();
+                listed.map(|(effect, meshes)| serde_json::json!({ "effect": effect, "meshes": meshes })).collect()
+            };
+            let refused: Vec<_> = (report.refused.iter())
+                .map(|((effect, why), meshes)| {
+                    serde_json::json!({ "effect": effect, "why": why, "meshes": meshes })
+                })
+                .collect();
+            let pipelines = report.pipelines;
+            serde_json::json!({
+                "draws_camera": report.draws.first(),
+                "draws_cascades": report.draws.get(1..),
+                "meshes_by_their_own_effect": report.own,
+                "meshes_refused": refused,
+                "meshes_not_drawn_yet": by_effect(&report.not_drawn_yet),
+                "meshes_waiting": report.waiting,
+                "per_draw_bytes": report.wrote.draw_bytes,
+                "per_draw_copies": report.wrote.copies,
+                "pipelines": {
+                    "asked": pipelines.asked,
+                    "built": pipelines.built,
+                    "refused": pipelines.refused,
+                    "build_ms_summed": pipelines.build_time.as_secs_f64() * 1000.0,
+                    "build_ms_longest": pipelines.longest.as_secs_f64() * 1000.0,
+                    "waited_ms": pipelines.waited.as_secs_f64() * 1000.0,
+                },
+            })
+        });
         let json = serde_json::json!({
             "game": session.key().game.label(),
+            "mode": format!("{:?}", self.bridge.mode()),
+            "shaded": shaded,
             "weather": named.map(|kind| kind.name),
             "undrawn": { "stand_ins": undrawn.stand_ins, "lists": undrawn.lists },
             "frame_ms_at_rest": frame_ms,

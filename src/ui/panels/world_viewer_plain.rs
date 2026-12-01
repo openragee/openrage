@@ -500,6 +500,10 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
             // Only the Legacy game's programs are translated.
             bridge.offer_world_shaded(game == Game::GtaVLegacy);
             bridge.refresh_world_feed(feed);
+            // A Shaded frame is drawn again until every pipeline it left a mesh out for has come.
+            if bridge.world_shaded_waiting() > 0 {
+                ui.ctx().request_repaint();
+            }
             bridge.push_inputs(Default::default());
             match bridge.texture_id() {
                 Some(texture) => {

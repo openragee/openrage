@@ -513,3 +513,70 @@ fn a_mesh_drawn_from_its_files_bytes_is_the_mesh_the_world_once_repacked() {
         }
     }
 }
+
+#[test]
+fn a_frame_does_not_wait_for_a_pipeline_and_an_entity_is_drawn_once_its_own_is_built() {
+    use crate::game_shaders::pack::GamePack;
+    use crate::game_shaders::synthetic::pack_on_disk;
+    const WHAT: &str = "a_frame_does_not_wait_for_a_pipeline";
+    let Some((device, queue)) = gpu(WHAT) else {
+        return;
+    };
+    let dir = pack_on_disk();
+    let pack = Arc::new(GamePack::open(dir.path()).expect("the pack opens"));
+    let mut renderer =
+        ViewportRenderer::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, SIZE, SIZE);
+    renderer.set_world_pack(&device, Some(pack));
+    // A square whose shader is the synthetic pack's effect of a G-buffer technique, placed twice.
+    let fed = FedMaterial {
+        effect: or_io::hash::string_hash_str("placed"),
+        bucket: or_world_gta5::profile::bucket::OPAQUE,
+        skinned: false,
+        parameters: Vec::new(),
+        textures: Vec::new(),
+    };
+    let material = plain(&device, &renderer, WorldBucket::Opaque);
+    let square = WorldMesh::new(
+        &device,
+        &corners([0.0, 0.0], 1.0),
+        &[0, 1, 2, 0, 2, 3],
+        material,
+    );
+    let mesh = Arc::new(square.fed_by(Some(Arc::new(fed)), 0));
+    let twice = [WorldInstance::of(glam::Mat4::IDENTITY, [1.0; 4]); 2];
+    let draw = WorldDraw {
+        mesh,
+        instances: 0..2,
+    };
+    renderer.set_world(&device, &queue, &twice, vec![draw]);
+    let camera = overhead();
+    let mut frame = |renderer: &mut ViewportRenderer| {
+        renderer.prepare_world_fed(&device, &queue, &camera, ShadingMode::Shaded);
+        renderer
+            .world_fed_report()
+            .expect("a pack was given")
+            .clone()
+    };
+    // The first frame asks a worker for the pipeline and draws nothing by it: the mesh waits.
+    let first = frame(&mut renderer);
+    assert_eq!((first.pipelines.asked, first.pipelines.built), (1, 0));
+    assert_eq!((first.waiting, first.draws[0]), (1, 0));
+    // The frames after it draw both entities once the pipeline has come, and ask for none again.
+    let started = std::time::Instant::now();
+    let drawn = loop {
+        let report = frame(&mut renderer);
+        if report.waiting == 0 || started.elapsed() > std::time::Duration::from_secs(60) {
+            break report;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    assert_eq!((drawn.waiting, drawn.draws[0], drawn.own), (0, 2, 1));
+    let pipelines = drawn.pipelines;
+    assert_eq!(
+        (pipelines.asked, pipelines.built, pipelines.refused),
+        (1, 1, 0)
+    );
+    assert!(pipelines.build_time > std::time::Duration::ZERO);
+    assert_eq!(pipelines.build_time, pipelines.longest);
+    assert_eq!(frame(&mut renderer).pipelines.asked, 1);
+}

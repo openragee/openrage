@@ -1,11 +1,13 @@
 use or_io::gta5::data::timecycle::Timecycle;
 use or_io::gta5::data::visual_settings::VisualSettings;
+use or_io::gta5::data::weather::CContentsOfWeatherXmlFile;
 
 use super::gta6_weather::Gta6Weather;
 use crate::Vfs;
 
 pub const TIME_VFS_PATH: &str = "common:/data/levels/gta5/time.xml";
 pub const VISUAL_SETTINGS_VFS_PATH: &str = "common:/data/visualsettings.dat";
+pub const WEATHER_VFS_PATH: &str = "common:/data/levels/gta5/weather.xml";
 
 /// The weather cycles an install ships, each in a file of its own beside the others.
 const CYCLES: [&str; 14] = [
@@ -30,6 +32,8 @@ const CYCLES: [&str; 14] = [
 pub struct TimecycleData {
     pub timecycle: Timecycle,
     pub visual_settings: VisualSettings,
+    /// The weather types a GTA V install's level states; empty where it holds no weather file or one that does not read.
+    pub weather: CContentsOfWeatherXmlFile,
     /// The weather types and modifiers a GTA VI install states; empty for any other.
     pub gta6_weather: Gta6Weather,
 }
@@ -54,9 +58,15 @@ pub fn load_timecycle(vfs: &Vfs) -> TimecycleData {
     let visual_settings = text(VISUAL_SETTINGS_VFS_PATH)
         .map(|text| VisualSettings::parse(&text))
         .unwrap_or_default();
+    let weather = text(WEATHER_VFS_PATH).and_then(|text| {
+        let read = CContentsOfWeatherXmlFile::parse(&text);
+        read.map_err(|error| tracing::warn!(%error, "the weather file does not read"))
+            .ok()
+    });
     TimecycleData {
         timecycle,
         visual_settings,
+        weather: weather.unwrap_or_default(),
         gta6_weather: Gta6Weather::default(),
     }
 }

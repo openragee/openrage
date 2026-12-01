@@ -29,6 +29,51 @@ pub fn night_emissive(hours: f32, on: u32, off: u32) -> f32 {
     }
 }
 
+/// The least and the most ambient light a surface that bakes its own shade keeps, at each end of the cycle's tweak: what an install's visual settings state.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DynamicBake {
+    /// The least and the most where the tweak keeps the most of a surface's own shade.
+    pub start: (f32, f32),
+    /// And where it keeps the least.
+    pub end: (f32, f32),
+}
+
+impl Default for DynamicBake {
+    /// What the game holds where the visual settings say nothing.
+    fn default() -> Self {
+        Self {
+            start: (0.7, 1.7),
+            end: (0.3, 1.3),
+        }
+    }
+}
+
+impl DynamicBake {
+    /// The settings `get` reads from the visual settings by name, each with the game's own value where there is none.
+    pub fn from_visual(get: &dyn Fn(&str, f32) -> f32) -> Self {
+        let none = Self::default();
+        Self {
+            start: (
+                get("dynamic.bake.start.min", none.start.0),
+                get("dynamic.bake.start.max", none.start.1),
+            ),
+            end: (
+                get("dynamic.bake.end.min", none.end.0),
+                get("dynamic.bake.end.max", none.end.1),
+            ),
+        }
+    }
+
+    /// The least a surface keeps and how far it rises above it, where the cycle's tweak is `tweak`: from 2, the most of its own shade, to -2, the least.
+    pub fn at(&self, tweak: f32) -> (f32, f32) {
+        let mix = ((tweak - 2.0) * -0.25).clamp(0.0, 1.0);
+        let between = |(from, to): (f32, f32)| (from + (to - from) * mix).clamp(0.0, 2.0);
+        let least = between((self.start.0, self.end.0));
+        let most = between((self.start.1, self.end.1));
+        (least, most - least)
+    }
+}
+
 /// A moment of the day, from which the lights are worked out.
 #[derive(Debug, Clone, Copy)]
 pub struct Moment<'a> {
@@ -44,6 +89,7 @@ pub struct Moment<'a> {
     pub wetness: f32,
     /// How far the night emissives are on, from nought by day to one by night.
     pub night_emissive: f32,
+    pub bake: DynamicBake,
 }
 
 /// What the lights need to know of the view: where the camera is and how it projects.
@@ -68,6 +114,8 @@ pub struct Day {
     pub night_emissive: f32,
     /// What the install's visual settings state of how the frame is mapped to the screen.
     pub tone: ToneSettings,
+    /// What they state of the ambient light a surface that bakes its own shade keeps.
+    pub bake: DynamicBake,
 }
 
 impl Day {
@@ -92,6 +140,7 @@ impl Day {
                 moon_dim: self.moon_dim,
                 wetness: self.wetness,
                 night_emissive: self.night_emissive,
+                bake: self.bake,
             },
             view,
         )
@@ -284,16 +333,8 @@ impl Lighting {
             * directional_ambient_strength)
             .extend(k.get_or("light_ambient_bake_ramp", 1.0));
 
-        // The tweak runs from 2, where a surface keeps the most of its own shade, to -2, the least
-        let mix = ((k.get_or("light_dynamic_bake_tweak", 0.0) - 2.0) * -0.25).clamp(0.0, 1.0);
-        let bake_min = (0.7 + (0.3 - 0.7) * mix).clamp(0.0, 2.0);
-        let bake_max = (1.7 + (1.3 - 1.7) * mix).clamp(0.0, 2.0);
-        let dynamic_bakes = Vec4::new(
-            bake_min,
-            bake_max - bake_min,
-            moment.wetness.clamp(0.0, 1.0),
-            0.0,
-        );
+        let (bake_least, bake_range) = (moment.bake).at(k.get_or("light_dynamic_bake_tweak", 0.0));
+        let dynamic_bakes = Vec4::new(bake_least, bake_range, moment.wetness.clamp(0.0, 1.0), 0.0);
 
         let (fog_params, fog_colours) = fog(k, &sky, view);
         Self {

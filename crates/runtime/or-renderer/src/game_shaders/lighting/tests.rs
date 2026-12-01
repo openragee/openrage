@@ -67,8 +67,52 @@ fn at(hours: f32, k: &Keyframe, table: &TimeTable) -> Lighting {
         moon_dim: 0.3,
         wetness: 0.0,
         night_emissive: 0.0,
+        bake: DynamicBake::default(),
     };
     Lighting::at(&moment, &view())
+}
+
+// ⚠ This holds the code to the feed notes, not to the game.
+#[test]
+fn the_ambient_a_baked_surface_keeps_is_between_the_ends_the_visual_settings_state() {
+    // An install that states its own ends, by the names the game reads them under.
+    let stated = |name: &str, default: f32| match name {
+        "dynamic.bake.start.min" => 0.6,
+        "dynamic.bake.start.max" => 1.8,
+        "dynamic.bake.end.min" => 0.2,
+        "dynamic.bake.end.max" => 1.0,
+        _ => default,
+    };
+    let bake = DynamicBake::from_visual(&stated);
+    assert_eq!((bake.start, bake.end), ((0.6, 1.8), (0.2, 1.0)));
+    // The cycle's tweak runs from 2, the start, to -2, the end: the least a surface keeps, and how far it rises above it.
+    let near = |got: (f32, f32), wanted: (f32, f32)| {
+        (got.0 - wanted.0).abs() < 1e-6 && (got.1 - wanted.1).abs() < 1e-6
+    };
+    assert!(near(bake.at(2.0), (0.6, 1.8 - 0.6)), "{:?}", bake.at(2.0));
+    assert!(near(bake.at(-2.0), (0.2, 1.0 - 0.2)), "{:?}", bake.at(-2.0));
+    let (least, range) = bake.at(0.0);
+    assert!((least - (0.6 + 0.2) / 2.0).abs() < 1e-6);
+    assert!((range - ((1.8 + 1.0) / 2.0 - least)).abs() < 1e-6);
+    // An install that states none has the game's own, and a tweak past either end is held to it.
+    let none = DynamicBake::from_visual(&|_, default| default);
+    assert_eq!(none, DynamicBake::default());
+    assert_eq!(none.at(9.0), none.at(2.0));
+    // The register a moment writes holds them before the wetness.
+    let (k, table) = (Keyframe::default(), TimeTable::default());
+    let moment = Moment {
+        keyframe: &k,
+        table: &table,
+        hours: 12.0,
+        cycle_time: 13.0,
+        moon_dim: 0.3,
+        wetness: 0.25,
+        night_emissive: 0.0,
+        bake,
+    };
+    let lit = Lighting::at(&moment, &view());
+    let (least, range) = bake.at(0.0);
+    assert_eq!(lit.dynamic_bakes.to_array(), [least, range, 0.25, 0.0]);
 }
 
 #[test]

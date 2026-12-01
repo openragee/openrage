@@ -8,3 +8,4 @@ pub mod ptx_clip_regions;
 pub mod timecycle;
 pub mod visual_settings;
 pub mod water;
+pub mod weather;

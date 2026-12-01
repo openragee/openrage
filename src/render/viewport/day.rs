@@ -20,7 +20,16 @@ pub(super) fn day_of(
     days: f32,
     weather: WeatherState,
 ) -> Option<Day> {
-    day_of_cycle(data, hours, days, weather.cycle_name(), weather.wetness())
+    let name = weather.cycle_name();
+    // ⚠ An install with no weather file is as wet as the weather's name says, as it was before the file was read.
+    let wetness = wetness_under(data, name).unwrap_or_else(|| weather.wetness());
+    day_of_cycle(data, hours, days, name, wetness)
+}
+
+/// How wet a world held under the weather named `name` is, as the install's weather file states its rain; none where the file has no weather of that name.
+pub(super) fn wetness_under(data: &TimecycleData, name: &str) -> Option<f32> {
+    let stated = data.weather.weather_type(name)?;
+    Some(stated.wetness_at_rest())
 }
 
 /// The day `data` states at `hours` of the `days`th day after the first under the weather whose cycle is named `name`, the world as wet as `wetness` says; none where the install holds no timecycle or no cycle of that name.
@@ -46,6 +55,9 @@ pub(super) fn day_of_cycle(
             data.visual_settings.get_f32("emissive.night.end.time", 7.0) as u32,
         ),
         tone: ToneSettings::from_visual(&|name, default| {
+            data.visual_settings.get_f32(name, default)
+        }),
+        bake: or_renderer::game_shaders::lighting::DynamicBake::from_visual(&|name, default| {
             data.visual_settings.get_f32(name, default)
         }),
     })
@@ -175,7 +187,7 @@ fn sky_by_cycles(
 
 impl RenderBridge {
     /// The day of a world a session feeds, where the game's own programs draw it: the session's hour and weather through the install's timecycle, as one drawable's day is worked out, and again only when one of them changed.
-    // ⚠ One weather and no region, no modifier, a wetness of one or nought by the weather's name: what the frame of one drawable is given, until the cycle is fed as the game feeds it.
+    // ⚠ One weather and no region, no modifier: the session holds one weather and the rule that picks a region at a place is not read.
     fn refresh_world_day(&mut self, state: &AppState) {
         let Some(session) = state.world.peek() else {
             return;
@@ -195,15 +207,8 @@ impl RenderBridge {
             .into_iter()
             .find(|kind| kind.id == weather);
         let day = named.and_then(|kind| {
-            let states = [
-                WeatherState::Clear,
-                WeatherState::Cloudy,
-                WeatherState::Rain,
-                WeatherState::Storm,
-                WeatherState::Fog,
-            ];
-            let wet = states.iter().find(|state| state.cycle_name() == kind.name);
-            let wetness = wet.map_or(0.0, |state| state.wetness());
+            // As wet as the weather file states its rain, and dry where the install has no file or no weather of that name.
+            let wetness = wetness_under(&data, &kind.name).unwrap_or(0.0);
             day_of_cycle(&data, hour, 0.0, &kind.name, wetness)
         });
         self.renderer.set_day(day);

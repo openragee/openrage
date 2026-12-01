@@ -14,13 +14,13 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use glam::{Mat4, Vec3};
-use or_renderer::world::WorldSurface;
-use or_renderer::{Frustum, WorldBucket, WorldDraw, WorldInstance, WorldMaterial, WorldMesh};
+use or_renderer::{Frustum, WorldBucket, WorldInstance, WorldMesh};
 use or_world::model::{Alpha, AssetKey, Surface, Texture, TextureAsk, TextureFormat};
 use or_world::streaming::{NodeId, NodeState};
 
 use super::budget::{may_take, taking, Budgets};
-use super::layout::{level, order};
+use super::host;
+use super::layout::level;
 use super::textures::upload;
 use super::{RenderBridge, WorldDrawn};
 use crate::state::gta6_world::worldview::CpuTexture;
@@ -77,7 +77,7 @@ struct Material {
     colour: Option<MapKey>,
     bucket: WorldBucket,
     /// What it draws with, and the stamp of its colour map when it was made.
-    made: Option<(WorldMaterial, u64)>,
+    made: host::Made,
     making: u64,
     /// The frame a run last drew with it, and how near the nearest of that frame stood.
     touched: u64,
@@ -362,13 +362,7 @@ impl RenderBridge {
         self.world.shown = true;
         self.mode = self.world_mode();
         let bc = (self.device.features()).contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
-        let budgets = *(self.world.budgets).get_or_insert_with(|| {
-            let set = std::env::var(super::budget::MEMORY_VARIABLE).ok();
-            Budgets::of(
-                &self.device.limits(),
-                super::budget::memory_set(set.as_deref()),
-            )
-        });
+        let budgets = self.world_budgets();
         self.world.plain.begin(feed.id());
         let plain = &mut self.world.plain;
         plain.shown = true;
@@ -426,10 +420,7 @@ impl RenderBridge {
             plain.changes += 1;
         }
         let Some(selection) = feed.selection() else {
-            if self.renderer.has_world() {
-                (self.renderer).set_world(&self.device, &self.queue, &[], Vec::new());
-            }
-            (self.renderer).set_world_picked(&self.device, &self.queue, &[], Vec::new());
+            host::hand_nothing((&mut self.renderer, &*self.device, &*self.queue));
             plain.laid_for = None;
             self.world.drawn = WorldDrawn::default();
             return;
@@ -517,30 +508,26 @@ impl RenderBridge {
                     None => ask(pixels),
                 }
             }
-            if (material.made.as_ref()).is_none_or(|(_, made_with)| *made_with != stamp) {
-                // A colour map that is not on the device is a mid grey, never the white of no map.
-                let colour = match material.colour {
-                    Some(_) => view.as_ref().or(grey.as_ref()),
-                    None => None,
-                };
-                let surface = WorldSurface {
-                    bucket: material.bucket,
-                    colour,
-                };
-                let made = (self.renderer).world_surface(&self.device, &surface);
-                material.made = Some((made, stamp));
-                material.making += 1;
-            }
+            // A colour map that is not on the device is a mid grey, never the white of no map.
+            let colour = match material.colour {
+                Some(_) => view.as_ref().or(grey.as_ref()),
+                None => None,
+            };
+            host::make_again(
+                (&self.renderer, &*self.device),
+                (&mut material.made, &mut material.making),
+                material.bucket,
+                colour,
+                stamp,
+            );
         }
         plain.asked = (wanted.iter())
             .map(|(_, ask)| ((ask.scope, ask.name), ask.pixels))
             .collect();
         feed.want_textures(wanted);
 
-        // A draw for each mesh of each run, in the order the renderer sends most of them together.
-        let mut keyed = Vec::with_capacity(runs.runs.len());
-        // The meshes of the runs that hold what is picked, which the overlay draws again.
-        let mut marked = Vec::new();
+        // A draw for each mesh of each run.
+        let mut gathered = host::Gathered::with_room(runs.runs.len());
         for (model, level, range, away) in &runs.runs {
             let Some(named) = instances.models.get(*model as usize) else {
                 continue;
@@ -557,41 +544,23 @@ impl RenderBridge {
                 let Some((made, _)) = &material.made else {
                     continue;
                 };
-                if (mesh.drawn.as_ref()).is_none_or(|(_, making)| *making != material.making) {
-                    let Some((vertices, indices)) = plain.store.buffers(&mesh.place) else {
-                        continue;
-                    };
-                    let Some(layout) = plain.store.layout(&mesh.place) else {
-                        continue;
-                    };
-                    let shared = WorldMesh::shared(
-                        vertices.clone(),
-                        indices.clone(),
-                        Arc::clone(layout),
-                        mesh.place.base_vertex as i32,
-                        mesh.place.first_index,
-                        mesh.place.indices,
-                        made.clone(),
-                    );
-                    mesh.drawn = Some((Arc::new(shared), material.making));
-                }
-                let Some((drawn, _)) = &mesh.drawn else {
+                let with = (made, material.making);
+                let Some(drawn) =
+                    host::drawn_mesh(&plain.store, &mesh.place, &mut mesh.drawn, with)
+                else {
                     continue;
                 };
-                if plain.picked_laid.iter().any(|at| range.contains(at)) {
-                    marked.push((Arc::clone(drawn), range.clone()));
-                }
-                keyed.push((
-                    order(material.bucket, *away, &mesh.place, made.key()),
-                    WorldDraw {
-                        mesh: Arc::clone(drawn),
-                        instances: range.clone(),
-                    },
-                ));
+                gathered.draw(
+                    drawn,
+                    (material.bucket, made.key()),
+                    &mesh.place,
+                    (range.clone(), *away),
+                    &plain.picked_laid,
+                );
             }
         }
-        keyed.sort_unstable_by_key(|(key, _)| *key);
-        let draws: Vec<WorldDraw> = keyed.into_iter().map(|(_, draw)| draw).collect();
+        let on = (&mut self.renderer, &*self.device, &*self.queue);
+        let draws = gathered.hand(on, &plain.laid, &plain.picked_laid);
         // A model the selection names is held though the camera looks away from it.
         for named in &instances.models {
             if let Some(Slot::Ready { held, .. }) = plain.models.get_mut(named) {
@@ -604,16 +573,13 @@ impl RenderBridge {
         self.world.drawn = WorldDrawn {
             selected: instances.len(),
             seen: runs.seen,
-            draws: draws.len(),
+            draws,
             models: plain.models.len(),
             textures: on_device,
             textures_unread: plain.maps.len() - on_device,
             bytes: page_bytes + plain.map_bytes,
             pages,
         };
-        (self.renderer).set_world(&self.device, &self.queue, &plain.laid, draws);
-        let (instances, marks) = marks(&plain.laid, &plain.picked_laid, &marked);
-        (self.renderer).set_world_picked(&self.device, &self.queue, &instances, marks);
         for model in plain.evict_models(budgets.models_kept) {
             feed.tell(model, NodeState::Loading);
             plain.changes += 1;
@@ -633,29 +599,6 @@ impl RenderBridge {
     pub fn world_feed_changes(&self) -> u64 {
         self.world.plain.changes
     }
-}
-
-/// What the overlay draws to mark a pick: each mesh of `drawn` once for each place of `picked` its run of `laid` holds, with the instances those draws place.
-pub(super) fn marks(
-    laid: &[WorldInstance],
-    picked: &[u32],
-    drawn: &[(Arc<WorldMesh>, std::ops::Range<u32>)],
-) -> (Vec<WorldInstance>, Vec<WorldDraw>) {
-    let (mut instances, mut draws) = (Vec::new(), Vec::new());
-    for at in picked {
-        let Some(instance) = laid.get(*at as usize) else {
-            continue;
-        };
-        let place = instances.len() as u32;
-        instances.push(*instance);
-        for (mesh, _) in drawn.iter().filter(|(_, run)| run.contains(at)) {
-            draws.push(WorldDraw {
-                mesh: Arc::clone(mesh),
-                instances: place..place + 1,
-            });
-        }
-    }
-    (instances, draws)
 }
 
 /// The three rows of an instance drawn through `shift` over where `rows` stand it.
@@ -751,6 +694,7 @@ impl Plain {
 
 #[cfg(test)]
 mod tests {
+    use super::host::marks;
     use super::*;
 
     #[test]

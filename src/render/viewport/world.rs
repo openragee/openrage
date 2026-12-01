@@ -17,8 +17,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use glam::Vec3;
-use or_renderer::world::WorldSurface;
-use or_renderer::{Frustum, ShadingMode, WorldBucket, WorldDraw, WorldMaterial, WorldMesh};
+use or_renderer::{Frustum, ShadingMode, WorldBucket, WorldMesh};
 
 use super::RenderBridge;
 use crate::state::gta6_world::worldview::index::ModelRef;
@@ -28,6 +27,8 @@ use crate::state::gta6_world::worldview::{Bucket, CpuMaterial};
 
 #[path = "world_budget.rs"]
 mod budget;
+#[path = "world_host.rs"]
+mod host;
 #[path = "world_kept.rs"]
 mod kept;
 #[path = "world_layout.rs"]
@@ -41,7 +42,7 @@ mod textures;
 
 pub use budget::WorldCost;
 use budget::{ahead, may_take, Budgets};
-use layout::{order, Layout, View};
+use layout::{Layout, View};
 use or_renderer::game_shaders::store::{Store, Stored};
 use textures::{Texture, Textures, ABSENT, MISSING};
 
@@ -84,7 +85,7 @@ struct Material {
     colour: Option<u64>,
     bucket: WorldBucket,
     /// What it draws with, and what its colour map was when it was made.
-    made: Option<(WorldMaterial, u64)>,
+    made: host::Made,
     /// Counted up each time it is made: a mesh built with an earlier making is built again.
     making: u64,
     /// The frame a mesh that draws last named it in, and for that frame the longest side its
@@ -267,12 +268,8 @@ impl RenderBridge {
         let frame = self.world.frame;
         self.mode = self.world_mode();
         let bc = (self.device.features()).contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
+        let budgets = self.world_budgets();
         let world = &mut self.world;
-        // ponytail: wgpu 29's adapter states no size of memory, so the kept bytes are the fixed ones or those a person set; a size read from the backend goes here.
-        let budgets = *(world.budgets).get_or_insert_with(|| {
-            let set = std::env::var(budget::MEMORY_VARIABLE).ok();
-            Budgets::of(&self.device.limits(), budget::memory_set(set.as_deref()))
-        });
         let mut viewer = crate::state::gta6_world::worldview::viewer();
         let eye = viewer.camera.position;
         let now = Instant::now();
@@ -344,10 +341,7 @@ impl RenderBridge {
         let (lod_scale, fov_y) = (viewer.lod_scale, viewer.camera.fov_y);
         drop(viewer);
         let Some(selected) = selected else {
-            if self.renderer.has_world() {
-                (self.renderer).set_world(&self.device, &self.queue, &[], Vec::new());
-            }
-            (self.renderer).set_world_picked(&self.device, &self.queue, &[], Vec::new());
+            host::hand_nothing((&mut self.renderer, &*self.device, &*self.queue));
             world.laid_for = None;
             world.drawn = WorldDrawn::default();
             return;
@@ -515,17 +509,15 @@ impl RenderBridge {
                     None => wanted.push((material.priority, key, pixels)),
                 }
             }
-            if (material.made.as_ref()).is_none_or(|(_, made_with)| *made_with != with) {
-                // A colour map that is not on the device is a mid grey, never the white of no map.
-                let colour = (material.colour).map(|key| world.textures.of(key).1.unwrap_or(&grey));
-                let surface = WorldSurface {
-                    bucket: material.bucket,
-                    colour,
-                };
-                let made = (self.renderer).world_surface(&self.device, &surface);
-                material.made = Some((made, with));
-                material.making += 1;
-            }
+            // A colour map that is not on the device is a mid grey, never the white of no map.
+            let colour = (material.colour).map(|key| world.textures.of(key).1.unwrap_or(&grey));
+            host::make_again(
+                (&self.renderer, &*self.device),
+                (&mut material.made, &mut material.making),
+                material.bucket,
+                colour,
+                with,
+            );
         }
         // A map seen at another size than it was asked for at is asked for again, larger while there is room and smaller always, so that the device holds what the selection wants and not the largest it wanted on the way.
         for (key, (priority, pixels)) in seen_at {
@@ -564,10 +556,8 @@ impl RenderBridge {
         viewer.want_textures(wanted);
         drop(viewer);
 
-        // A draw for each mesh of each run, in the order the renderer sends most of them together.
-        let mut keyed = Vec::with_capacity(runs.len());
-        // The meshes of the runs that hold what is picked, which the overlay draws again.
-        let mut marked = Vec::new();
+        // A draw for each mesh of each run.
+        let mut gathered = host::Gathered::with_room(runs.len());
         for run in &runs {
             let Some(Slot::Ready { lods, .. }) = world.models.get_mut(&selected.models[run.model])
             else {
@@ -581,59 +571,36 @@ impl RenderBridge {
                 let Some((made, _)) = &material.made else {
                     continue;
                 };
-                if (mesh.drawn.as_ref()).is_none_or(|(_, making)| *making != material.making) {
-                    let Some((vertices, indices)) = world.store.buffers(&mesh.place) else {
-                        continue;
-                    };
-                    let Some(layout) = world.store.layout(&mesh.place) else {
-                        continue;
-                    };
-                    let shared = WorldMesh::shared(
-                        vertices.clone(),
-                        indices.clone(),
-                        Arc::clone(layout),
-                        mesh.place.base_vertex as i32,
-                        mesh.place.first_index,
-                        mesh.place.indices,
-                        made.clone(),
-                    );
-                    mesh.drawn = Some((Arc::new(shared), material.making));
-                }
-                let Some((drawn, _)) = &mesh.drawn else {
+                let with = (made, material.making);
+                let Some(drawn) =
+                    host::drawn_mesh(&world.store, &mesh.place, &mut mesh.drawn, with)
+                else {
                     continue;
                 };
-                let laid = world.layout.run(run.slot);
-                if world.layout.picked_laid.iter().any(|at| laid.contains(at)) {
-                    marked.push((Arc::clone(drawn), laid));
-                }
-                keyed.push((
-                    order(material.bucket, run.away, &mesh.place, made.key()),
-                    WorldDraw {
-                        mesh: Arc::clone(drawn),
-                        instances: world.layout.run(run.slot),
-                    },
-                ));
+                gathered.draw(
+                    drawn,
+                    (material.bucket, made.key()),
+                    &mesh.place,
+                    (world.layout.run(run.slot), run.away),
+                    &world.layout.picked_laid,
+                );
             }
         }
-        keyed.sort_unstable_by_key(|(key, _)| *key);
-        let draws: Vec<WorldDraw> = keyed.into_iter().map(|(_, draw)| draw).collect();
+        let on = (&mut self.renderer, &*self.device, &*self.queue);
+        let draws = gathered.hand(on, &world.layout.laid, &world.layout.picked_laid);
 
         let (pages, page_bytes) = world.store.held();
         let (textures, textures_unread) = world.textures.counts();
         world.drawn = WorldDrawn {
             selected: instances.len(),
             seen: world.layout.seen.len(),
-            draws: draws.len(),
+            draws,
             models: world.models.len(),
             textures,
             textures_unread,
             bytes: page_bytes + world.textures.bytes,
             pages,
         };
-        (self.renderer).set_world(&self.device, &self.queue, &world.layout.laid, draws);
-        let (instances, marks) =
-            plain::marks(&world.layout.laid, &world.layout.picked_laid, &marked);
-        (self.renderer).set_world_picked(&self.device, &self.queue, &instances, marks);
         world.evict(&budgets, frame, eye);
         world.compact((&self.device, &self.queue), &budgets);
         let layout = &world.layout;
@@ -653,8 +620,7 @@ impl RenderBridge {
     /// Take the world away where no panel asked for it this frame.
     pub(super) fn end_world(&mut self) {
         if !self.world.shown && self.renderer.has_world() {
-            (self.renderer).set_world(&self.device, &self.queue, &[], Vec::new());
-            (self.renderer).set_world_picked(&self.device, &self.queue, &[], Vec::new());
+            host::hand_nothing((&mut self.renderer, &*self.device, &*self.queue));
             self.world.laid_for = None;
             self.world.plain.forget_layout();
         }

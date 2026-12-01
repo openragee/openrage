@@ -2491,6 +2491,35 @@ surface draws as Material with that reason. The app opens a card two backends
 hold under Vulkan with no code of its own: an instance ranks adapters by their
 kind and lists Vulkan's first.
 
+### An entity drawn as the game draws it, and a world in the frame
+
+[R74d](../direction/Roadmap.md#r74d-an-entity-drawn-as-the-game-draws-it) and [R74e](../direction/Roadmap.md#r74e-the-gta-v-world-g-buffer-and-shadows-by-the-programs-of-the-game) draw the GTA V Legacy world in Shaded by the game's own programs, fed and not altered: one indexed draw for each mesh of each entity in each view of the frame, by the technique the game's rule gives its material. Their modules:
+
+| Module | What it holds |
+|---|---|
+| `crates/domain/or-world-gta5/src/profile.rs` | What GTA V's frame states of a draw, as data with no device: `PER_DRAW`, the variables the game sets for a draw, each marked where it is a product with the view; `technique`, the technique a material of a draw bucket takes in the G-buffer and in a cascade; and `GBUFFER_STATES` and `CASCADE_STATES`, the render states of each step where a pass states none of a block. ⚠ Neither table of states is read from the game: the depth and the face are what the frame of one drawable sets by hand, and the stencil is every surface writing its material |
+| `crates/runtime/or-renderer/src/game_shaders/fed.rs` | `class_of` classes a constant buffer; `build` builds a pass for meshes of one file layout, with each buffer written for a draw bound at an offset a draw sets; `Feed` holds the three arenas, makes a material's groups for a pass once (`bind`) and writes what a draw of an entity reads in a view (`offsets`): a copy of the matrices' buffer an entity a view, and of every other one an entity |
+| `crates/runtime/or-renderer/src/game_shaders/fed/arena.rs` | One device buffer of runs at the device's offset alignment, written on the CPU and sent in one write; it is made again, larger, when a frame or a material outgrows it, and counts that up |
+| `crates/runtime/or-renderer/src/world/fed.rs` | `FedMaterial`, a mesh's shader as its file states it with each map on the device read as the file stores it; the world's draws of a frame, entity by entity, sorted by pipeline, material and page; the pipelines, built by workers; and `FedReport`, what a frame drew by its own effect, by the default effect, not at all and not yet |
+| `crates/runtime/or-renderer/src/world/shadow.rs` | The host's fit of four cascades about what the camera sees, and `spanning`, which has their one depth reach what the frame draws |
+
+**What a pair of programs binds** (`no_pair_of_the_packs_world_techniques_sets_more_buffers_for_a_draw_than_a_layout_takes`, with `OPENRAGE_GAME_PACK` naming the Legacy pack, 2026-12-01): 13 constant buffers at most over the G-buffer and cascade techniques, skinned and not, of the pack's effects, and 5 of them at most written for a draw, where a device's layout takes 8 bindings at an offset a draw sets.
+
+**What a city view asks** (`just shots scripts/shots/gta5_world_shaded.shots OUT` over the Legacy install with the pack of version 5, 1,600 by 900 at noon, on Metal on the owner's Mac, the `dev` profile as that recipe builds it, the machine's load average between 28 and 64 on 30 cores; 2026-12-01 at `7997d8631`). A mesh is counted once a draw of the world, however many entities place it:
+
+| Stop | Draws, camera | Draws, four cascades | Bytes written for the draws | Copies written | Meshes by their own effect | By the default effect | Not drawn yet | Frame at rest |
+|---|---|---|---|---|---|---|---|---|
+| street | 2,838 | 110 + 191 + 436 + 1,205 | 547,520 | 1,882 | 2,602 | 2 | 188 | 61.7 ms |
+| height | 2,227 | 32 + 44 + 68 + 248 | 229,872 | 898 | 2,227 | 0 | 34 | 102.0 ms |
+| country | 1,960 | 50 + 63 + 109 + 293 | 264,176 | 1,032 | 1,936 | 0 | 88 | 81.4 ms |
+| coast | 584 | 135 + 156 + 251 + 540 | 178,624 | 697 | 540 | 0 | 132 | 78.9 ms |
+| sea | 2,227 | 37 + 37 + 66 + 377 | 281,328 | 1,099 | 2,131 | 0 | 38 | 156.1 ms |
+| lake | 1,844 | 41 + 44 + 79 + 380 | 270,576 | 1,057 | 1,844 | 0 | 27 | 25.9 ms |
+
+- **Materials.** In the run at `7997d8631` of 2026-12-01, of the 11,789 meshes of the six stops, 11,280 are drawn by their own effect, 2 by the default effect (`glass_breakable`, in the cutout bucket, has no technique that clips) and none is refused; 507 are of a bucket no step draws yet: 422 of decal effects, 56 of water effects, and 29 of glass, cables and what else blends.
+- **Pipelines.** The six stops ask for 87, and 87 build, none refused. The workers spent 33.0 s building them, 1.95 s the longest, in the first run of the day (at `1103f5f60`), and 1.0 s, 35 ms the longest, in the run at `7997d8631` after it, when the driver had the programs compiled already.
+- **The frame.** The same street in Material is 6.8 ms a frame at rest, in the same run. Of a Shaded frame laid out again, making the world's draws takes 2.7 ms to 36.0 ms and recording the frame 1.9 ms to 11.5 ms on the CPU, by stop; the rest of a frame is the device's and was not split, since the device's timer gave no stage a time in that run. ⚠ The times are of a machine other work loaded, and two runs of one stop differ by more than two stops do.
+
 ### What the store holds and what it measured
 
 [R74c](../direction/Roadmap.md#r74c-one-store-with-a-model-as-its-file-lays-it) put a world's meshes on the device as their files lay them. Its modules:
@@ -2529,7 +2558,7 @@ Every map costs between 22 and 73 MiB more at a camera, and the most a camera ho
 
 What [R71m](../direction/Roadmap.md#r71m-the-measures-that-decide-the-design) measured of the frame and of RDR2 on 2026-11-27, at `cb55fc42` with this change, each with the command that measures it again; GTA VI's programs are in [GTA_VI_Builds.md](../features/GTA_VI_Builds.md#what-a-builds-programs-come-to).
 
-**The deferred frame is four kinds of step, each by a program of the game or by none.** `render_deferred` in `crates/runtime/or-renderer/src/viewport/game_frame.rs` draws one frame: a GTA V drawable in Shaded. It draws no world. `crates/runtime/or-renderer/tests/the_frame_as_targets_and_passes.rs` lists it in order and counts the kinds (`cargo nextest run -p or-renderer --test the_frame_as_targets_and_passes --no-capture` prints the list); a pass added to the source, or a call that records into the frame added to, taken from or moved within `render_deferred`, fails it until it is entered. What kind a step is, whose program draws it and how often are a reading entered by hand.
+**The deferred frame is four kinds of step, each by a program of the game or by none.** `render_deferred` in `crates/runtime/or-renderer/src/viewport/game_frame.rs` draws one frame: a GTA V drawable in Shaded, or a GTA V Legacy world ([below](#an-entity-drawn-as-the-game-draws-it-and-a-world-in-the-frame)). `crates/runtime/or-renderer/tests/the_frame_as_targets_and_passes.rs` lists it in order and counts the kinds (`cargo nextest run -p or-renderer --test the_frame_as_targets_and_passes --no-capture` prints the list); a pass added to the source, or a call that records into the frame added to, taken from or moved within `render_deferred`, fails it until it is entered. What kind a step is, whose program draws it and how often are a reading entered by hand.
 
 | Target | Format | Written by |
 |---|---|---|
@@ -2544,16 +2573,16 @@ What [R71m](../direction/Roadmap.md#r71m-the-measures-that-decide-the-design) me
 
 | Kind of step | What it is | Where the frame uses it |
 |---|---|---|
-| Surfaces | a scene's surfaces, each by the program its material's effect has for the pass's route | the G-buffer, the cast, what blends, the water's fog, the sky's dome and discs |
+| Surfaces | a scene's surfaces, each by the program its material's effect has for the pass's route; a world's entities, each mesh by the technique the game's rule gives its material | the G-buffer, the cast, what blends, the water's fog, the sky's dome and discs |
 | Screen | one program over the whole target, with its stencil test, blend and write mask | the shadow's receive, the occlusion, the directional light, the sky's noise, the bloom, the resolve with the background or the halo it maps where nothing drew, the anti-aliasing |
 | Instances | one program over a mesh the host keeps, once a record of a list the frame wrote | the light volumes, the distant lights, the fog volumes |
 | Copy | one texture into another | the copy water reads |
 
-`the_frame_is_listed_in_the_passes_the_source_labels_and_the_kinds_it_needs_are_counted` holds the list to the source, every step to a program of the game's or to none, and no step to a call on the world. A row of a list must also state what the reading found in every kind: a condition on the frame's values (the occlusion's strength, whether the sun shines, whether a camera stands in a fog volume), one of several passes of a technique picked by them (the sky's variants, the directional light's), a stencil reference, a blend constant, and whether the pass keeps or clears what its target held.
+`the_frame_is_listed_in_the_passes_the_source_labels_and_the_kinds_it_needs_are_counted` holds the list to the source, every step to a program of the game's or to none, and the two steps a world's entities are drawn in, the G-buffer's and the cast's, to the game's programs. A row of a list must also state what the reading found in every kind: a condition on the frame's values (the occlusion's strength, whether the sun shines, whether a camera stands in a fog volume), one of several passes of a technique picked by them (the sky's variants, the directional light's), a stencil reference, a blend constant, and whether the pass keeps or clears what its target held.
 
 Between passes the CPU picks the sky's variant and writes its constants, builds the map of the sky when the day changes, writes each list of lights as records, and writes every constant, a game program's by the name its reflection gives it (`EngineConstants::values`, `lighting_values` and each pass's own). The bloom is already a list of steps as data (`plan` in `crates/runtime/or-renderer/src/game_shaders/bloom.rs`).
 
-**A world's instances enter no target of that frame.** A world is drawn in the plain modes by the host's own program, in the viewport's forward passes ([the world session](#the-world-session)). GTA VI's own frame is another matter: its pixel programs write their own targets over a float depth with no stencil (`TARGETS` in `crates/runtime/or-renderer/src/game_shaders/meshlets.rs`), and a surface its programs do not draw is drawn after the frame is lit, as Material over the same depth, never into those targets.
+**A world's entities enter that frame's G-buffer and its shadow map, and no other target.** In the plain modes a world is drawn by the host's own program, in the viewport's forward passes ([the world session](#the-world-session)). GTA VI's own frame is another matter: its pixel programs write their own targets over a float depth with no stencil (`TARGETS` in `crates/runtime/or-renderer/src/game_shaders/meshlets.rs`), and a surface its programs do not draw is drawn after the frame is lit, as Material over the same depth, never into those targets.
 
 **RDR2's maps and types are GTA V's, in paged metadata under another head.** `crates/io/or-io-verify/tests/rdr2_world_census.rs` mounts an install with the keys its executable unlocks, counts every file by extension, puts a sample of each world extension to every reader that could take it, and looks in the bodies for what a world asks (`OPENRAGE_GAME_ROOT`, then `cargo nextest run --profile all -p or-io-verify --test rdr2_world_census --no-capture`). On the owner's install:
 
@@ -3034,8 +3063,9 @@ and opens the next.
   each is read once a frame. A stand-in box is asked of no reader, so an entity with no archetype
   draws nothing; the session counts such instances and the lists no body lays out (`Undrawn`), and
   the panel says how many.
-- **Light.** A fed world draws in the plain mode chosen for it, Material at first
-  (`a_fed_frame_is_drawn_in_the_plain_mode_chosen_for_a_world_and_never_in_shaded`), each
+- **Light.** A fed world draws in the plain mode chosen for it, Material at first, and in Shaded by
+  the game's own programs where its panel offers it and a pack of them is read
+  (`a_fed_frame_is_drawn_in_the_plain_mode_chosen_for_a_world_and_in_shaded_only_where_offered_with_a_pack`); in a plain mode each
   material one colour map, under the key light and over the background the viewport has: the bridge sets
   no light, sky, exposure, water or glow of its own
   (`a_fed_frame_leaves_the_key_light_and_the_background_the_viewport_has`). An instance's tint is

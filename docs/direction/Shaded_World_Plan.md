@@ -23,7 +23,7 @@ Four words carry the rule through this document:
 
 Three read-only inventories were taken on 2026-11-30 at `ca212792`, an independent review of this plan the same day, and a census of the Legacy install's effect files (375 effects, 14,876 passes, the main shader folder, 2026-11-30 at `9a7c3f8b`). The private half of the first, how the game fills each input, is in the local [feed notes](../extra/World_Frame_Inputs_As_The_Game_Feeds_Them.md).
 
-- **The GTA V World screen runs no game program.** Its bridge, `src/render/viewport/world_plain.rs`, draws in the plain mode chosen for the world, Material at first, and every pixel comes from OpenRage's own plain shader under the viewport's lights. The invented sun, sky, water colour, glow and exposure the inventories found there are deleted (R74a).
+- **The GTA V World screen ran no game program**, until [R74e](#the-gta-v-worlds-g-buffer-and-shadows-by-the-games-programs-r74e) drew the Legacy world by them in Shaded. Its bridge, `src/render/viewport/world_plain.rs`, draws in the plain mode chosen for the world, Material at first, and every pixel comes from OpenRage's own plain shader under the viewport's lights. The invented sun, sky, water colour, glow and exposure the inventories found there are deleted (R74a).
 - **The GTA VI World screen runs no GTA VI program.** It draws in the plain modes by the stages `PLAIN_SHADER` in `crates/runtime/or-renderer/src/plain.rs` has for a world. What the inventories found there is deleted (R74a): surfaces drawn by hand-written G-buffer, cast, glow and blended stages into targets encoded for GTA V Legacy and lit by GTA V Legacy's lighting programs, with hand-written water, far stand-ins, terrain shadow, sky table, stars and post chain.
 - **A pack that fails falls back in silence.**
 - **A lint that walks files of one extension cannot hold the rule**: every hand-written program but one is a string inside a Rust file. `crates/runtime/or-renderer/tests/shader_ledger.rs` finds a module by the call that makes it.
@@ -142,10 +142,10 @@ Each line is an input a game program reads, what fills it today, and the row tha
 
 | Input | Today | Fed from | Row |
 |---|---|---|---|
-| `gWorld` and its products with the view, per draw | identity, once | the entity's matrix and the view of the pass, in the draw's own buffer | R74d |
-| Bones of a skinned entity | the viewport's one palette | the draw's own buffer | R74d |
+| `gWorld` and its products with the view, per draw | the entity's, for a world (R74d); identity, once, for one drawable | the entity's matrix and the view of the pass, in the draw's own buffer | R74d |
+| Bones of a skinned entity | at rest, in the draw's own buffer, for a world (R74d); the viewport's one palette for one drawable | the draw's own buffer | R74d |
 | Vertex colours and every other stream | white, dropped | the file's bytes, by the store | R74c |
-| Stencil material id | three ids | the id of each kind of entity | R74e |
+| Stencil material id | the one a pass states, and nought, for a world (R74e); three ids for one drawable | the id of each kind of entity | R74e |
 | Sky dome, stars and moon | run for one drawable | nothing to add: the shared frame draws them once the world is in it | R74e |
 | Emissive | not drawn for a world | nothing to add: the game's programs write it in the G-buffer | R74e |
 | `globalScalars`: alpha, artificial and natural ambient, emissive scale | ones | the entity's two ambient bytes, its fade, with the value that means "ask the cycle" | R74f |
@@ -157,7 +157,7 @@ Each line is an input a game program reads, what fills it today, and the row tha
 | Wetness, wind | fixed by state | the weather file, read typed | R74f |
 | Dynamic bake and its settings, level-of-detail fade distances | defaults | visual settings | R74f |
 | Directional pass registers beyond direction and colour | unset | type, radius, water level, time, fades | R74f |
-| Cascades | one tile for a drawable; none for the world, whose fit of four with OpenRage's splits stands uncalled | the game's split blend, bias rows, dither row and softness, the fog-shadow row | R74f |
+| Cascades | one tile for a drawable; four for the world, fitted with OpenRage's splits (R74e) | the game's split blend, bias rows, dither row and softness, the fog-shadow row | R74f |
 | Model lights | unread by the world | each light attribute of a streamed model, with hours, fades and flags | R74g |
 | LOD lights | read, not drawn | deferred volumes with the game's unpack constants, ranges by category, the match against a streamed light | R74g |
 | Distant light sprites, coronas | unfed for a world | GTA V's lists and settings, through the passes that exist | R74g |
@@ -250,6 +250,7 @@ R74a and R74b run side by side. R74n stands on no GTA V row and starts as soon a
 - **Builds.** [The draw](#an-entity-is-drawn-as-the-game-draws-it): the per-draw buffers of a program written for each entity in each view and bound at their offsets, bones among them; draws ordered so that pipeline, then material, then page change least.
 - **Check.** On a synthetic pack whose programs read their constants as the game's do: entities of one mesh land where their matrices put them, each with its own per-draw scalar in the pixel stage, in two views at once; seen failing with the offset left at the first entity's. On the baked pack: a fixed view of the city is drawn and its draws, bytes written and frame time are recorded on the owner's machine.
 - **Not known.** How many draws a city view asks for after culling, and what they cost. This figure decides whether the reach of a Shaded view must be shorter than a Material one's.
+- **As built** (2026-12-01). Built for a world. Only the buffers written for a draw are bound at an offset a draw sets, since a pair binds more constant buffers than a device's layout takes such bindings; the others lie at an offset their group is made with. At the six fixed cameras a frame issues 584 to 2,838 draws in the camera's view and 392 to 1,942 in the four cascades, and writes 179 kB to 548 kB for them; [the roadmap](Roadmap.md#r74d-an-entity-drawn-as-the-game-draws-it) says where it stands and [the crate reference](../reference/Crate_Reference.md#an-entity-drawn-as-the-game-draws-it-and-a-world-in-the-frame) holds the figures. The reach of a Shaded view was left as Material's.
 
 ### The GTA V world's G-buffer and shadows by the game's programs (R74e)
 
@@ -257,6 +258,7 @@ R74a and R74b run side by side. R74n stands on no GTA V row and starts as soon a
 - **Deletes.** The viewport's fallback of Shaded to Material; the scene's own draw.
 - **Check.** A drawable in the viewport and the same drawable placed alone in the world fill the same G-buffer, compared before shadow and light. Over the Legacy install at the fixed cameras, the recorder names each material's effect and technique, and each refusal has its reason, with the counts recorded. A frame with the pack withheld is Material and says so. Before and after shots of the city are in the pull request.
 - **Not known.** How many pipelines a city view asks for and what building them costs. They are built on a worker and a model waits for its own; a frame never blocks on the shader compiler.
+- **As built** (2026-12-01). Built for the Legacy world: the G-buffer and the cascades by each material's own techniques, the states a pass states over a table the profile states, refusals by the default effect, the day by one drawable's path, and the pill. The six fixed cameras ask for 87 pipelines, which the workers built in 33.0 s in all the first time and in 1.0 s once the driver held them. The viewport's drawable was not moved to the same rule and draw, and its fallback to Material stays; an entity, not its model, waits for its pipelines; and the World screen opens in Material and offers Shaded, where this row said it opens in Shaded, so that no mode is switched under a person ([the roadmap](Roadmap.md#r74e-the-gta-v-world-g-buffer-and-shadows-by-the-programs-of-the-game)).
 
 ### The day and each entity fed as the game feeds them (R74f)
 

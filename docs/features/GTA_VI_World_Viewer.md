@@ -198,8 +198,8 @@ they are stored. A texture none of whose rows decode is a mid grey.
 The pills at the top right of the view are those of a drawable's viewport
 ([the World screens](Viewport_Shading_Modes.md#the-world-screens)): **Wireframe**, **Solid** and
 **Material** draw the world, and it opens in Material. **Shaded** is offered and disabled, and
-its tooltip says why: "Shaded is not available for a world yet: no world is drawn by the game's
-own shaders". Wireframe is disabled on a device that draws no triangle as lines. The mode is not
+its tooltip says why: "Shaded is not available for the GTA VI world yet: its own programs are
+not run for a world". Wireframe is disabled on a device that draws no triangle as lines. The mode is not
 kept from one run to the next.
 
 The world is lit by the viewport's own key light, head light and ambient over the viewport's

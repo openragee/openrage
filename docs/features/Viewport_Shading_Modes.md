@@ -137,7 +137,7 @@ is not offered.
 | Wireframe | each mesh's triangles as lines in the instance's tint, unlit; disabled, with its reason, on a device that draws no triangle as lines |
 | Solid | each mesh in the instance's tint, with no map |
 | Material | each mesh with its one colour map times the instance's tint: opaque, cut out by the map's coverage, or blended by it, as its bucket says |
-| Shaded | nothing: the pill is offered and disabled, and its tooltip says "Shaded is not available for a world yet: no world is drawn by the game's own shaders" |
+| Shaded | the GTA V Legacy world by the game's own programs, once a pack of them is read ([what it draws and lists](GTA_V_World_Viewer.md#shaded)); for every other world the pill is offered and disabled, and its tooltip says why |
 
 A world is drawn by the program a drawable's plain modes are, `PLAIN_SHADER` in
 `crates/runtime/or-renderer/src/plain.rs`: its stages for a world's instances light a surface by
@@ -147,9 +147,9 @@ drawable's four modes to the frames its own program drew). They read each mesh's
 file lays them, with one set of pipelines a vertex layout
 (`a_mesh_drawn_from_its_files_bytes_is_the_mesh_the_world_once_repacked`). An instance keeps the tint its body states and its
 level-of-detail fade, a dither. No sky, sun, exposure, water, glow, shadow, lamp or post chain is
-drawn for a world. What is picked is marked after the world by an overlay in a flat tint
+drawn for a world in a plain mode. What is picked is marked after the world by an overlay in a flat tint
 (`PICK_TINT`), tested against the frame's depth. The tests are
-`a_world_is_offered_the_four_modes_and_shaded_is_refused_with_its_reason` and
+`a_world_is_offered_the_four_modes_and_shaded_is_refused_with_its_reason_where_no_game_program_draws_it` and
 `a_world_is_drawn_as_each_plain_mode_draws_a_surface_and_shaded_draws_none_of_it`;
 [GTA_V_World_Viewer.md](GTA_V_World_Viewer.md) and [GTA_VI_World_Viewer.md](GTA_VI_World_Viewer.md)
 say what each screen hands the program.

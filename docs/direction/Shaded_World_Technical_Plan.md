@@ -162,6 +162,8 @@ impl DrawBuffers { pub fn push(&mut self, queue, bytes: &[u8]) -> u32 /* aligned
 
 Still buffers live in one buffer written when a material is made; per-frame ones in one written once a frame for each material in view; per-draw ones in the arena above, one copy for each entity in each view. Every one is bound with a dynamic offset, which `Resource::layout_entry` takes as an argument, so a bind group is made once for a material in a pass and only offsets change between draws.
 
+As built (2026-12-01, `crates/runtime/or-renderer/src/game_shaders/fed.rs`), only the per-draw buffers are bound with a dynamic offset: a pair of the Legacy pack's world techniques binds 13 constant buffers at most, a device's layout takes 8 dynamic ones, and 5 at most of a pair are per draw. A still buffer and a per-frame one lie at an offset their bind group is made with, a per-frame one in a run of its own that is written again each frame a draw binds it. A bind group is made again when the arena it binds is made again, larger.
+
 ### Views
 
 A frame has several views: the camera, each cascade, later each face of the reflection map. The matrices' buffer holds products with the view, so an entity seen in three views has three copies of it. It is the only per-draw buffer that depends on the view (decided 2026-11-30): the bones, the per-draw scalars and the tint selector are written once an entity a frame and bound at the same offset in every view. The host culls for each view as it does today for the cascades, and writes copies only for what each view draws.
@@ -190,6 +192,8 @@ fn technique(step: Step, bucket: u8, entity: EntityFlags, material: &MaterialFac
 ```
 
 It is new, not a lift: `select_pass_at` in `crates/runtime/or-renderer/src/game_shaders/mesh.rs` is a preference list keyed on route, skinning and coverage, with no tint, fade or entity input. The new rule covers what that list covers, and the viewport moves to it, so one rule serves both; the old list is deleted when the viewport's frames are unchanged under the new one.
+
+As built (2026-12-01) the rule is `technique` in `crates/domain/or-world-gta5/src/profile.rs`, and a world alone draws by it. The viewport keeps `select_pass_at`: under the rule a cutout of one drawable would cast by its own technique that reads its map, where it casts whole by the shared caster effect today, so its frames would not stay as they are.
 
 For GTA V Legacy it returns the G-buffer group for an opaque row, the alpha-clip group for a cutout or a fading entity, the tint variants where the drawable has a palette, the material's own cascade caster in the cascade step (the textured one where coverage is cut), and the forward groups for blended rows. The viewport's use of one shared caster effect for every material goes with it.
 
@@ -266,4 +270,4 @@ What is not known there, and is measured before R74o is designed further: the co
 - The share of baked programs Metal's compiler takes.
 - Whether placed fragments select skinned techniques, and the size of their bone buffer.
 - The layout of the grass programs' instance buffers.
-- What a city view costs in draws.
+- What a city view costs in draws: measured on 2026-12-01 ([the figures](../reference/Crate_Reference.md#an-entity-drawn-as-the-game-draws-it-and-a-world-in-the-frame)); what the device's part of a Shaded frame is made of was not split.

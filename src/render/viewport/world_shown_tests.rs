@@ -295,3 +295,52 @@ fn a_drawable_in_shaded_is_seen_as_the_bytes_the_games_last_program_wrote() {
         bridge.renderer.colour_view()
     );
 }
+
+#[test]
+#[ignore = "needs a GPU adapter: acquisition can hang, not just fail"]
+fn a_shaded_world_is_handed_what_casts_into_its_view_from_out_of_sight() {
+    const WHAT: &str = "a_shaded_world_is_handed_what_casts_into_its_view_from_out_of_sight";
+    let Some((device, queue)) = crate::render::test_device(WHAT) else {
+        return;
+    };
+    let Ok(pack) = std::env::var("OPENRAGE_GAME_PACK") else {
+        or_test_support::skip_install(WHAT, format_args!("OPENRAGE_GAME_PACK names no pack"));
+        return;
+    };
+    let (device, queue) = (Arc::new(device), Arc::new(queue));
+    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+    let mut bridge = RenderBridge::new(Arc::clone(&device), Arc::clone(&queue), format);
+    bridge.desired_size = (SIDE, SIDE);
+    bridge.renderer.resize(&device, SIDE, SIDE);
+    assert!(bridge.set_game_pack_path(std::path::Path::new(&pack)));
+    // The wall ahead, and the same model 12 m behind the camera, on the sun's side of the first cascade: out of the camera's sight, and across the light from what it sees.
+    let mut fed = wall();
+    let sun = Vec3::new(0.0, -1.0, 1.0).normalize();
+    bridge.renderer.set_game_sun(Some(sun));
+    let behind = Vec3::new(0.0, -12.0, 13.0);
+    let mut instances = fed.selection.instances.clone();
+    instances.push(Instance {
+        node: (0, 1),
+        model: AssetKey(7),
+        rows: rows_at(behind),
+        sphere: [behind.x, behind.y, behind.z, 3.0],
+        fade: 1.0,
+        words: &[],
+    });
+    fed.selection = Arc::new(Selection {
+        instances,
+        ..Default::default()
+    });
+    let mut laid = |bridge: &mut RenderBridge, mode: ShadingMode| {
+        bridge.begin_frame();
+        bridge.offer_world_shaded(true);
+        bridge.set_world_mode(mode);
+        bridge.relay_world_feed();
+        bridge.refresh_world_feed(&mut fed);
+        assert_eq!(bridge.mode(), mode);
+        (bridge.renderer.world_instances(), bridge.world_drawn().seen)
+    };
+    // A frame of a plain mode is handed what the camera sees; a Shaded one what casts into its view as well, and counts as seen what the camera sees.
+    assert_eq!(laid(&mut bridge, ShadingMode::Material), (1, 1));
+    assert_eq!(laid(&mut bridge, ShadingMode::Shaded), (2, 1));
+}

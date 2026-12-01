@@ -330,11 +330,14 @@ impl ViewportRenderer {
         self.shadows
     }
 
-    /// What the cycle of the day multiplies the reach of the sun's shadow over a world by; one where no day is set.
-    pub(crate) fn shadow_reach(&self) -> f32 {
-        (self.day.as_ref()).map_or(1.0, |day| {
-            let reach = crate::world::shadow::DISTANCE_MULTIPLIER;
-            day.keyframe.get_or(reach, 1.0)
+    /// What the cycle of the day gives the cascades of the sun's shadow over a world; the split as it is where no day is set.
+    pub(crate) fn cycle_shadow(&self) -> crate::world::shadow::CycleShadow {
+        use crate::world::shadow::{CycleShadow, CASCADE0_SCALE, DISTANCE_MULTIPLIER, SOFTNESS};
+        let none = CycleShadow::default();
+        (self.day.as_ref()).map_or(none, |day| CycleShadow {
+            distance: day.keyframe.get_or(DISTANCE_MULTIPLIER, none.distance),
+            cascade0: day.keyframe.get_or(CASCADE0_SCALE, none.cascade0),
+            softness: day.keyframe.get_or(SOFTNESS, none.softness),
         })
     }
 

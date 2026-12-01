@@ -206,10 +206,11 @@ fn base_of(step: Step) -> (Target, DrawState) {
                 colour_attachments: Some(0),
             },
             DrawState {
-                // ⚠ The host's: a caster is held back by how steeply it meets the light, as the frame of one drawable holds it, so that it does not shade itself.
+                // A caster is held back by how steeply it meets the light, by the slope the game holds its casters back by.
+                // ⚠ The constant is the host's: the game's is a share of each cascade's own depth, and the tiles here share one depth.
                 depth_bias: wgpu::DepthBiasState {
                     constant: 4,
-                    slope_scale: 2.5,
+                    slope_scale: profile::CASCADE_SLOPE_BIAS,
                     clamp: 0.0,
                 },
                 ..DrawState::default()
@@ -496,7 +497,7 @@ impl FedWorld {
         }
     }
 
-    /// Make the frame's draws: for each view of `views`, the camera's first and then each cascade's, one draw for each mesh of each entity of `draws` the view takes, with what the game sets for it written. `set` counts the sets of the world, `origin` names the entity of each of `given`, and `takes` says whether a view after the first draws an entity.
+    /// Make the frame's draws: for each view of `views`, the camera's first and then each cascade's, one draw for each mesh of each entity of `draws` the view takes, with what the game sets for it written. `set` counts the sets of the world, `origin` names the entity of each of `given`, and `takes` says whether a view draws an entity.
     pub(crate) fn prepare(
         &mut self,
         device: &wgpu::Device,
@@ -607,7 +608,7 @@ impl FedWorld {
                 let Some(ready) = &of_draw[at as usize][steps(view) as usize] else {
                     continue;
                 };
-                if view > 0 && !takes(view, placed) {
+                if !takes(view, placed) {
                     continue;
                 }
                 let Some((bound, _, _)) = &self.bounds[ready.bound as usize] else {

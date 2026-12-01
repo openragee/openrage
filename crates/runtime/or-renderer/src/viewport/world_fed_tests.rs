@@ -527,3 +527,71 @@ fn a_material_of_an_effect_the_pack_lacks_is_drawn_by_the_games_default_effect_a
     assert!(differing(&picture(&lacking, false), &picture(&lacking, true)) > 200);
     assert_eq!(differing(&picture(&own, false), &picture(&own, true)), 0);
 }
+
+#[cfg_attr(
+    not(feature = "gpu-tests"),
+    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+)]
+#[test]
+fn an_entity_out_of_the_cameras_sight_is_cast_into_the_cascades_and_drawn_in_no_view_of_the_camera()
+{
+    const WHAT: &str = "an_entity_out_of_the_cameras_sight_is_cast_into_the_cascades";
+    let Some((device, queue)) = bytes_test_device(WHAT) else {
+        return;
+    };
+    let Some(pack) = crate::game_shaders::test_pack::real_pack(WHAT) else {
+        return;
+    };
+    let pack = Arc::new(pack);
+    let white = Image {
+        width: 1,
+        height: 1,
+        rgba: vec![255; 4],
+        srgb: false,
+    };
+    let maps = vec![("DiffuseSampler", white)];
+    let stated: Stated = ("default", Coverage::Opaque, maps, Vec::new());
+    // A floor seen from 9 m above through a narrow lens, and a square 20 m up along the way to the sun: behind the camera, and its shadow in the middle of the floor.
+    let sun = Vec3::new(1.0, 0.0, 2.0).normalize();
+    let floor = Mat4::from_scale(Vec3::new(4.0, 4.0, 1.0));
+    let above = Mat4::from_translation(sun * (20.0 / sun.z));
+    let camera = OrbitCamera {
+        yaw: std::f32::consts::PI,
+        pitch: std::f32::consts::FRAC_PI_2 - 0.2,
+        distance: 9.0,
+        fov_y: 30f32.to_radians(),
+        ..OrbitCamera::default()
+    };
+    let on = (&device, &queue);
+    let lit = |renderer: &ViewportRenderer, at: Vec3| {
+        let mut encoder = device.create_command_encoder(&Default::default());
+        renderer.render(&mut encoder, &queue, &camera, ShadingMode::Shaded);
+        queue.submit([encoder.finish()]);
+        let read = crate::game_shaders::frame::read_back;
+        let texture = renderer.colour_texture();
+        let pixels = read(&device, &queue, texture, renderer.colour_format, SIDE).bytes;
+        let clip = camera.view_proj(1.0).project_point3(at);
+        let x = ((clip.x * 0.5 + 0.5) * SIDE as f32) as usize;
+        let y = ((0.5 - clip.y * 0.5) * SIDE as f32) as usize;
+        let pixel = &pixels[4 * (y * SIDE as usize + x)..][..3];
+        pixel.iter().map(|part| u32::from(*part)).sum::<u32>()
+    };
+    let mut renderer = world_of(on, &pack, &stated, (&camera, &[floor, above]));
+    renderer.set_game_sun(Some(sun));
+    prepared(&device, &queue, &mut renderer, &camera);
+    let report = renderer
+        .world_fed_report()
+        .expect("a pack was given")
+        .clone();
+    // The camera's view draws the floor alone, and the cascades both.
+    assert_eq!(report.draws[0], 1, "{report:?}");
+    assert!(report.draws[1..].iter().sum::<usize>() >= 2, "{report:?}");
+    let (under, beside) = (Vec3::ZERO, Vec3::new(0.0, 2.5, 0.0));
+    let (dark, bright) = (lit(&renderer, under), lit(&renderer, beside));
+    assert!(dark < bright, "the shadow is {dark} and the sun {bright}");
+    // With the square left out, the middle of the floor is as bright as its side.
+    let mut alone = world_of(on, &pack, &stated, (&camera, &[floor]));
+    alone.set_game_sun(Some(sun));
+    prepared(&device, &queue, &mut alone, &camera);
+    assert_eq!(lit(&alone, under), lit(&alone, beside));
+}

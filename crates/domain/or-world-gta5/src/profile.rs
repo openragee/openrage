@@ -153,6 +153,9 @@ pub const CASCADE_STATES: &[RenderState] = &[
     state(rs::STENCILENABLE, 0),
 ];
 
+/// How many times the steepest change of its depth across a texel a caster of [`Step::Cascade`] is held back by, so that a slope does not shade itself.
+pub const CASCADE_SLOPE_BIAS: f32 = 3.3;
+
 /// The states of `step` where a pass states none.
 pub fn default_states(step: Step) -> &'static [RenderState] {
     match step {

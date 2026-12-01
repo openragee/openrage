@@ -27,6 +27,7 @@ use crate::state::gta6_world::worldview::CpuTexture;
 use crate::state::world_session::{ArrivedModel, WorldFeed};
 use or_renderer::game_shaders::gta5::Shader;
 use or_renderer::game_shaders::store::{Store, Stored};
+use or_renderer::world::shadow::CasterTiles;
 use or_renderer::world::FedMaterial;
 use or_renderer::ShadingMode;
 
@@ -95,8 +96,8 @@ struct Material {
     away: f32,
 }
 
-/// What a layout was made for: the session, the selection, the camera, what is on the device, the height of the screen and whether the frame is Shaded.
-type LaidFor = (u64, u64, [u32; 16], u64, u32, bool);
+/// What a layout was made for: the session, the selection, the camera, what is on the device, the height of the screen, and for a Shaded frame the tiles its shadow is cast into.
+type LaidFor = (u64, u64, [u32; 16], u64, u32, Option<u64>);
 
 /// A world fed through the seam, on the device.
 #[derive(Default)]
@@ -482,6 +483,11 @@ impl RenderBridge {
             self.world.drawn = WorldDrawn::default();
             return;
         };
+        // A Shaded frame is handed what casts the sun's shadow into its view from out of sight as well.
+        let casters = match shaded {
+            true => self.renderer.world_caster_tiles(&camera.as_orbit()),
+            false => None,
+        };
         // Nothing moved, arrived or left: the device holds this frame's instances already.
         let key = (
             feed.id(),
@@ -489,7 +495,7 @@ impl RenderBridge {
             view_proj.to_cols_array().map(f32::to_bits),
             plain.changes,
             height,
-            shaded,
+            shaded.then(|| casters.as_ref().map_or(0, CasterTiles::stamp)),
         );
         if plain.laid_for == Some(key) {
             self.world.cost.refresh = started.elapsed();
@@ -497,7 +503,7 @@ impl RenderBridge {
         }
         plain.laid_for = Some(key);
         let instances = &selection.instances;
-        let runs = plain.lay(instances, view_proj, camera.position);
+        let runs = plain.lay(instances, view_proj, camera.position, casters.as_ref());
 
         // Each material a run draws with, with how near it is seen; and, where the budgets say every map is taken, each map a mesh of a run binds.
         let mut bound_near: HashMap<MapKey, f32> = HashMap::new();
@@ -701,8 +707,14 @@ pub(super) fn shifted_rows(shift: Mat4, rows: &[[f32; 4]; 3]) -> [[f32; 4]; 3] {
 }
 
 impl Plain {
-    /// Cull `instances` to what `view_proj` sees from `eye`, each at the level its distance draws, laid a run a model and level.
-    fn lay(&mut self, instances: &or_world::model::Instances, view_proj: Mat4, eye: Vec3) -> Runs {
+    /// Cull `instances` to what `view_proj` sees from `eye` and what casts into `casters` from out of its sight, each at the level its distance draws, laid a run a model and level.
+    fn lay(
+        &mut self,
+        instances: &or_world::model::Instances,
+        view_proj: Mat4,
+        eye: Vec3,
+        casters: Option<&CasterTiles>,
+    ) -> Runs {
         let frustum = Frustum::of(view_proj);
         // The distances each model's levels draw under, for those on the device.
         let untils: Vec<Option<Vec<f32>>> = (instances.models.iter())
@@ -717,6 +729,7 @@ impl Plain {
             Some((at, shift))
         });
         let mut seen: Vec<(u64, f32, u32)> = Vec::new();
+        let mut in_view = 0;
         for (at, (model, sphere)) in instances.model.iter().zip(&instances.sphere).enumerate() {
             let Some(Some(untils)) = untils.get(*model as usize) else {
                 continue;
@@ -726,8 +739,10 @@ impl Plain {
                 centre = shift.transform_point3(centre);
             }
             let radius = sphere[3].max(LEAST_RADIUS);
-            if !frustum.sees_sphere(centre, radius) {
-                continue;
+            match frustum.sees_sphere(centre, radius) {
+                true => in_view += 1,
+                false if casters.is_some_and(|tiles| tiles.reach(centre, radius)) => {}
+                false => continue,
             }
             let away = (centre.distance(eye) - radius).max(0.0);
             let level = level(untils, away, 1.0) as u64;
@@ -774,11 +789,13 @@ impl Plain {
                 rows,
                 tint: [r, g, b, instances.fade[at]],
             });
-            self.spheres.push(sphere);
+            // The sphere it was kept by, which a Shaded frame culls each of its views by again.
+            let [x, y, z, radius] = sphere;
+            self.spheres.push([x, y, z, radius.max(LEAST_RADIUS)]);
         }
         Runs {
             runs,
-            seen: seen.len(),
+            seen: in_view,
         }
     }
 }
@@ -1169,7 +1186,7 @@ mod tests {
             near: 0.5,
             far: 5000.0,
         };
-        plain.lay(&instances, camera.view_proj(1.0), Vec3::ZERO);
+        plain.lay(&instances, camera.view_proj(1.0), Vec3::ZERO, None);
         let tints: Vec<[f32; 3]> = (plain.laid.iter())
             .map(|laid| [laid.tint[0], laid.tint[1], laid.tint[2]])
             .collect();
@@ -1217,7 +1234,7 @@ mod tests {
         let to = Mat4::from_scale_rotation_translation(Vec3::splat(2.0), turned, stood + by);
         let shift = to * Mat4::from_translation(stood).inverse();
         (plain.picked, plain.shift) = (Some((0, 0)), Some(shift));
-        plain.lay(&instances, camera.view_proj(1.0), Vec3::ZERO);
+        plain.lay(&instances, camera.view_proj(1.0), Vec3::ZERO, None);
         let at_rows = |rows: &[[f32; 4]; 3], point: Vec3| {
             let p = point.extend(1.0);
             Vec3::new(
@@ -1252,7 +1269,7 @@ mod tests {
         );
         // With no drag it is laid as the selection stands it.
         plain.shift = None;
-        plain.lay(&instances, camera.view_proj(1.0), Vec3::ZERO);
+        plain.lay(&instances, camera.view_proj(1.0), Vec3::ZERO, None);
         assert!(plain.laid.iter().all(|laid| laid.rows == rows_at(stood)));
     }
 

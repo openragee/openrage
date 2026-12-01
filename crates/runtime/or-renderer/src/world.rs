@@ -872,6 +872,21 @@ impl ViewportRenderer {
         self.world.fed.is_some()
     }
 
+    /// The tiles the sun's shadow of a Shaded frame from `camera` is cast into, so that a host hands the frame what casts into them as well as what the camera sees; none where no shadow is cast.
+    pub fn world_caster_tiles(
+        &self,
+        camera: &crate::viewport::OrbitCamera,
+    ) -> Option<shadow::CasterTiles> {
+        if !self.shadows() || self.world.fed.is_none() {
+            return None;
+        }
+        let (width, height) = self.size();
+        let aspect = width as f32 / height.max(1) as f32;
+        let engine = self.game_constants(camera, aspect);
+        let focus = (self.cycle_shadow(), shadow::ShadowFocus::FREE);
+        shadow::Cascades::about(&engine, camera, aspect, focus).map(|cascades| cascades.tiles())
+    }
+
     /// Make the draws a Shaded frame of the world issues from `camera`: call it before the frame is drawn, after the world is set.
     pub fn prepare_world_fed(
         &mut self,
@@ -887,9 +902,8 @@ impl ViewportRenderer {
         let (width, height) = self.size();
         let aspect = width as f32 / height.max(1) as f32;
         let engine = self.game_constants(camera, aspect);
-        // How far the cycle of the day takes the sun's shadow, and one where no day is set.
-        let reach = self.shadow_reach();
-        let focus = (reach, shadow::ShadowFocus::FREE);
+        // What the cycle of the day gives the sun's shadow, and the split as it is where no day is set.
+        let focus = (self.cycle_shadow(), shadow::ShadowFocus::FREE);
         let cascades = match self.shadows() && self.world.draws_anything() {
             true => shadow::Cascades::about(&engine, camera, aspect, focus),
             false => None,
@@ -924,17 +938,19 @@ impl ViewportRenderer {
             sets,
             ..
         } = &mut self.world;
-        // An entity is cast into the cascades whose tile its sphere reaches.
+        // An entity is drawn where the camera sees its sphere, and cast into the cascades whose tile its sphere reaches: a host hands what casts from out of sight as well.
+        let seen = crate::fly::Frustum::of(camera.view_proj(aspect));
         let takes = |view: usize, placed: u32| {
-            let Some(tile) = (tiles.as_ref()).and_then(|tiles| tiles.get(view.wrapping_sub(1)))
-            else {
+            let entity = origin.get(placed as usize).copied().unwrap_or(placed);
+            let sphere = spheres.get(entity as usize);
+            let centre = |sphere: &[f32; 4]| glam::Vec3::new(sphere[0], sphere[1], sphere[2]);
+            if view == 0 {
+                return sphere.is_none_or(|sphere| seen.sees_sphere(centre(sphere), sphere[3]));
+            }
+            let Some(tile) = tiles.as_ref().and_then(|tiles| tiles.get(view - 1)) else {
                 return false;
             };
-            let entity = origin.get(placed as usize).copied().unwrap_or(placed);
-            (spheres.get(entity as usize)).is_none_or(|sphere| {
-                let centre = glam::Vec3::new(sphere[0], sphere[1], sphere[2]);
-                shadow::reaches(tile, centre, sphere[3])
-            })
+            sphere.is_none_or(|sphere| shadow::reaches(tile, centre(sphere), sphere[3]))
         };
         if let Some(fed) = fed {
             fed.prepare(device, queue, (draws, given, origin, *sets), views, &takes);

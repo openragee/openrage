@@ -16,9 +16,15 @@ pub(crate) const CASCADES: usize = 4;
 /// The cycle's variable every cascade's end is multiplied by.
 pub const DISTANCE_MULTIPLIER: &str = "dir_shadow_distance_multiplier";
 
+/// The cycle's variable the first cascade's sphere is scaled by about its centre.
+pub const CASCADE0_SCALE: &str = "dir_shadow_cascade0_scale";
+
+/// The cycle's variable of how soft the shadow's edge is, from −1 to 1.
+pub const SOFTNESS: &str = "dir_shadow_softness";
+
 /// The ends of the game's split ahead of the camera before the cycle's multiplier, in metres.
 const SPLIT_NEAR: f32 = 0.5;
-const SPLIT_FAR: f32 = 176.551_71;
+const SPLIT_FAR: f32 = 256.0;
 
 /// How far ahead of the camera the sun's shadow of a world is cast at a multiplier of one by a camera that rides nothing, in metres.
 pub const SHADOW_FAR: f32 = SPLIT_FAR;
@@ -64,8 +70,41 @@ pub fn shadow_reach(multiplier: f32, focus: ShadowFocus) -> f32 {
     ends(multiplier, focus)[CASCADES - 1]
 }
 
-/// The part of the reach, at its far end, over which the shadow fades to none.
-const FADE: f32 = 0.1;
+/// The part of the reach from which the shadow starts to fade, to none at its end.
+const FADE_START: f32 = 0.5;
+
+/// What the receiving pass reads in the fourth word of the third axis: above one, the shadow past where it starts to fade is kept inside the last tile and let go towards that tile's edge, where at one or less it goes by the distance alone.
+const FADE_BY_THE_LAST_TILE: f32 = 2.7;
+
+/// What the cycle gives the cascades of a frame.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CycleShadow {
+    /// What every cascade's end is multiplied by.
+    pub distance: f32,
+    /// What the first cascade's sphere is scaled by.
+    pub cascade0: f32,
+    /// How soft the shadow's edge is, from −1 to 1.
+    pub softness: f32,
+}
+
+impl Default for CycleShadow {
+    /// What a frame with no day is given: the split as it is, and an edge neither softened nor hardened.
+    fn default() -> Self {
+        Self {
+            distance: 1.0,
+            cascade0: 1.0,
+            softness: 0.0,
+        }
+    }
+}
+
+impl CycleShadow {
+    /// The radius the receiving pass scatters its taps over, as a multiple of each cascade's own: a half at the hardest, two and a half at the softest.
+    pub fn dither_scale(&self) -> f32 {
+        let along = self.softness * 0.5 + 0.5;
+        0.5 + (2.5 - 0.5) * along
+    }
+}
 
 /// How far below the surface that casts it the shadow is held in a cascade, as a part of the width of its tile in the world, so that a surface does not shade itself.
 const DEPTH_BIAS: f32 = 0.0015;
@@ -85,16 +124,19 @@ pub(crate) struct Cascades {
     depth: Vec4,
     /// How far ahead of the camera the last ends.
     far: f32,
+    /// The multiple of each cascade's own radius the receiving pass scatters its taps over.
+    dither_scale: f32,
 }
 
 impl Cascades {
-    /// The cascades about what `camera` sees in a frame of `aspect`, cast by the sun of `engine` as far as the cycle's `multiplier` takes them for a camera of `focus`; none where it does not shine.
+    /// The cascades about what `camera` sees in a frame of `aspect`, cast by the sun of `engine` as the `cycle` says for a camera of `focus`; none where it does not shine.
     pub(crate) fn about(
         engine: &EngineConstants,
         camera: &OrbitCamera,
         aspect: f32,
-        (multiplier, focus): (f32, ShadowFocus),
+        (cycle, focus): (CycleShadow, ShadowFocus),
     ) -> Option<Self> {
+        let multiplier = cycle.distance;
         let sun = Sun::of(engine);
         if !sun.shines() {
             return None;
@@ -107,11 +149,17 @@ impl Cascades {
             return None;
         }
         let mut near = camera.near.min(far);
+        let mut first = true;
         let spheres = ends.map(|end| {
             let end = end.min(far).max(near);
             let (centre, radius) = slice_sphere(eye, forward, camera.fov_y, aspect, near, end);
             near = end;
-            snapped(sun.travel, centre, radius)
+            // The first cascade's sphere is scaled about its centre as the cycle says.
+            let scale = match std::mem::take(&mut first) {
+                true if cycle.cascade0.is_finite() && cycle.cascade0 > 0.0 => cycle.cascade0,
+                _ => 1.0,
+            };
+            snapped(sun.travel, centre, radius * scale)
         });
         let fits = spheres.map(|(centre, radius)| Fit::of(sun.travel, centre, radius));
         // The third row of a caster's view is the way the light travels
@@ -124,6 +172,7 @@ impl Cascades {
             fits,
             depth: (along / span).extend(-first / span),
             far,
+            dither_scale: cycle.dither_scale(),
         })
     }
 
@@ -172,9 +221,9 @@ impl Cascades {
         })
     }
 
-    /// How whole the cascades' shadow is at a distance ahead: that distance times the first plus the second, whole at one and more, gone at nought.
+    /// How whole the cascades' shadow is at a distance ahead: that distance times the first plus the second, whole at one and more, gone at nought. It is whole to [`FADE_START`] of the reach and gone at its end.
     pub(crate) fn fade(&self) -> [f32; 2] {
-        let over = (self.far * FADE).max(1e-3);
+        let over = (self.far * (1.0 - FADE_START)).max(1e-3);
         [-1.0 / over, self.far / over]
     }
 
@@ -202,12 +251,45 @@ impl Cascades {
                 }
             }
         }
-        for (at, word) in [3, 7].into_iter().zip(self.fade()) {
+        let [fade_by, fade_from] = self.fade();
+        for (at, word) in [(3, fade_by), (7, fade_from), (11, FADE_BY_THE_LAST_TILE)] {
             if let Some(place) = shared.get_mut(at) {
                 *place = word;
             }
         }
+        values.insert("shadowParams2", vec![self.dither_scale, 0.0, 0.0, 0.0]);
         values
+    }
+}
+
+/// The tiles the cascades of a frame cast into, for a host to keep what casts into them though the camera does not see it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CasterTiles {
+    tiles: [Mat4; CASCADES],
+}
+
+impl CasterTiles {
+    /// Whether a sphere at `centre` of `radius` casts into one of the tiles.
+    pub fn reach(&self, centre: Vec3, radius: f32) -> bool {
+        self.tiles.iter().any(|tile| reaches(tile, centre, radius))
+    }
+
+    /// What tells these tiles from those of another camera or another sun.
+    pub fn stamp(&self) -> u64 {
+        let words = self.tiles.iter().flat_map(Mat4::to_cols_array);
+        words.fold(0u64, |sum, word| {
+            sum.wrapping_mul(1_000_003)
+                .wrapping_add(u64::from(word.to_bits()))
+        })
+    }
+}
+
+impl Cascades {
+    /// The tiles these cascades cast into.
+    pub(crate) fn tiles(&self) -> CasterTiles {
+        CasterTiles {
+            tiles: self.views(),
+        }
     }
 }
 
@@ -264,7 +346,8 @@ mod tests {
             sun_direction: Vec3::new(0.2, -0.5, 0.8).normalize(),
             ..EngineConstants::default()
         };
-        let cascades = Cascades::about(&engine, &camera, 16.0 / 9.0, (1.0, ShadowFocus::FREE))
+        let cycle = CycleShadow::default();
+        let cascades = Cascades::about(&engine, &camera, 16.0 / 9.0, (cycle, ShadowFocus::FREE))
             .expect("the sun shines");
         let depth_of = |cascades: &Cascades, point: Vec3| cascades.depth.dot(point.extend(1.0));
         // The ground that lies across the last tile, straight along the light from its middle.
@@ -313,6 +396,73 @@ mod tests {
             let drawn = (even - end) / (even - geometric);
             assert!((drawn - free.weight).abs() < 1e-4, "{at}: {drawn}");
             assert!((ends(2.0, free)[at] - 2.0 * end).abs() < 1e-3);
+        }
+    }
+    /// The cascades of a camera on the ground looking level, under a sun high and to one side, as `cycle` says.
+    fn level(cycle: CycleShadow) -> Cascades {
+        let camera = OrbitCamera {
+            target: Vec3::new(0.0, 10.0, 2.0),
+            distance: 10.0,
+            pitch: 0.0,
+            far: 5000.0,
+            ..OrbitCamera::default()
+        };
+        let engine = EngineConstants {
+            sun_direction: Vec3::new(0.2, -0.5, 0.8).normalize(),
+            ..EngineConstants::default()
+        };
+        Cascades::about(&engine, &camera, 16.0 / 9.0, (cycle, ShadowFocus::FREE))
+            .expect("the sun shines")
+    }
+
+    // ⚠ This holds the code to the feed notes, not to the game: the numbers are the notes', worked out here from their rule.
+    #[test]
+    fn the_cascades_are_fed_the_split_the_first_scale_the_fade_and_the_softness_the_notes_give() {
+        let plain = CycleShadow::default();
+        // The split runs from half a metre to 256 m, each end between nine tenths of the way from the even split to the geometric one, times the cycle's multiplier.
+        let (near, far, weight) = (0.5f32, 256.0f32, 0.9f32);
+        let wanted: Vec<f32> = (1..=CASCADES)
+            .map(|at| {
+                let along = at as f32 / CASCADES as f32;
+                let even = near + (far - near) * along;
+                let geometric = near * (far / near).powf(along);
+                1.5 * (even + (geometric - even) * weight)
+            })
+            .collect();
+        let got = ends(1.5, ShadowFocus::FREE);
+        for (got, wanted) in got.iter().zip(&wanted) {
+            assert!((got - wanted).abs() < 1e-3, "{got} is not {wanted}");
+        }
+        assert_eq!(wanted[CASCADES - 1], 1.5 * 256.0);
+        // The shadow is whole to half its reach and gone at its end, and past the half it is let go towards the last tile's edge: the word that says so is above one.
+        let cascades = level(plain);
+        let [by, from] = cascades.fade();
+        let whole_at = |distance: f32| distance * by + from;
+        assert!((whole_at(0.5 * cascades.far) - 1.0).abs() < 1e-4);
+        assert!(whole_at(cascades.far).abs() < 1e-4);
+        assert_eq!(cascades.far, 256.0);
+        let eye = Vec3::new(0.0, 0.0, 2.0);
+        let values = cascades.values(eye);
+        let shared = &values[SHARED];
+        assert_eq!((shared[3], shared[7]), (by, from));
+        assert!(shared[11] > 1.0, "{}", shared[11]);
+        // The taps are scattered over a half of each cascade's own radius at the hardest edge the cycle states, two and a half at the softest, and half way between at nought.
+        for (softness, wanted) in [(-1.0, 0.5), (0.0, 1.5), (1.0, 2.5)] {
+            let cycle = CycleShadow { softness, ..plain };
+            assert_eq!(level(cycle).values(eye)["shadowParams2"][0], wanted);
+        }
+        // The cycle's scale of the first cascade widens its tile alone: a tile's scale is one over its width.
+        let scaled = level(CycleShadow {
+            cascade0: 2.0,
+            ..plain
+        });
+        let width = |cascades: &Cascades, tile: usize| {
+            1.0 / cascades.values(eye)[SHARED][SCALES + 4 * tile]
+        };
+        let ratio = width(&scaled, 0) / width(&cascades, 0);
+        assert!((ratio - 2.0).abs() < 1e-3, "{ratio}");
+        for tile in 1..CASCADES {
+            assert_eq!(width(&scaled, tile), width(&cascades, tile));
         }
     }
 }

@@ -1,4 +1,7 @@
 //! Little- and big-endian slice and reader helpers built on `std` byte conversions.
+// Individual helpers are called from feature-gated modules (`meta`, `gta6`, `awc`, `fxc`), so a
+// subset of features leaves the rest unused.
+#![allow(dead_code)]
 
 use std::io;
 

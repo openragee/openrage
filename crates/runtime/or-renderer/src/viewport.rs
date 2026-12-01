@@ -71,6 +71,44 @@ impl MeshVertex {
     }
 }
 
+impl MeshVertex {
+    /// How its bytes are laid out, as the store reads a mesh's: its position, its normal, its texture coordinate and its colour.
+    pub fn layout() -> or_world::model::VertexLayout {
+        use or_world::model::{Element, ElementFormat, Semantic, VertexLayout};
+        use std::mem::{offset_of, size_of};
+        let element = |semantic, format, offset: usize| Element {
+            semantic,
+            format,
+            offset: offset as u32,
+        };
+        VertexLayout {
+            stride: size_of::<Self>() as u32,
+            elements: vec![
+                element(
+                    Semantic::Position,
+                    ElementFormat::F32x3,
+                    offset_of!(Self, position),
+                ),
+                element(
+                    Semantic::Normal,
+                    ElementFormat::F32x3,
+                    offset_of!(Self, normal),
+                ),
+                element(
+                    Semantic::TexCoord(0),
+                    ElementFormat::F32x2,
+                    offset_of!(Self, uv),
+                ),
+                element(
+                    Semantic::Colour(0),
+                    ElementFormat::F32x4,
+                    offset_of!(Self, colour),
+                ),
+            ],
+        }
+    }
+}
+
 /// The attributes of a [`MeshVertex`], which every pipeline that reads one lays out the same.
 pub(crate) const MESH_VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
     0 => Float32x3,

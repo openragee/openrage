@@ -423,7 +423,7 @@ pub fn rows_at(at: Vec3) -> [[f32; 4]; 3] {
 }
 
 /// What a vertex element means to a shader.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Semantic {
     Position,
     Normal,

@@ -20,11 +20,11 @@ use or_world::streaming::{NodeId, NodeState};
 
 use super::budget::{may_take, taking, Budgets};
 use super::layout::{level, order};
-use super::pages::{Pages, Place};
 use super::textures::upload;
 use super::{RenderBridge, WorldDrawn};
 use crate::state::gta6_world::worldview::CpuTexture;
 use crate::state::world_session::{ArrivedModel, WorldFeed};
+use or_renderer::game_shaders::store::{Store, Stored};
 
 /// How many frames a model or a texture goes unused before it may be let go.
 const IDLE_FRAMES: u64 = 180;
@@ -39,7 +39,7 @@ const FAR_PIXELS: u32 = 64;
 type MapKey = (AssetKey, u64);
 
 struct Mesh {
-    place: Place,
+    place: Stored,
     material: u32,
     /// The mesh as the renderer draws it, and the making of its material it was built with.
     drawn: Option<(Arc<WorldMesh>, u64)>,
@@ -95,7 +95,7 @@ pub(in crate::render::viewport) struct Plain {
     pub(in crate::render::viewport) shown: bool,
     models: HashMap<AssetKey, Slot>,
     model_bytes: u64,
-    pages: Pages,
+    store: Store,
     maps: HashMap<MapKey, Map>,
     map_bytes: u64,
     /// The size each map is waited for at.
@@ -215,11 +215,18 @@ impl Plain {
         for lod in &model.lods {
             let mut meshes = Vec::with_capacity(lod.meshes.len());
             for mesh in &lod.meshes {
-                let put = (self.pages).put(device, queue, budgets, &mesh.vertices, &mesh.indices);
-                let Some(place) = put else {
+                let put = (self.store).put_bytes(
+                    device,
+                    queue,
+                    &budgets.sizes(),
+                    &or_renderer::MeshVertex::layout(),
+                    bytemuck::cast_slice(&mesh.vertices),
+                    &mesh.indices,
+                );
+                let Ok(place) = put else {
                     continue;
                 };
-                bytes += place.bytes();
+                bytes += self.store.bytes(&place);
                 meshes.push(Mesh {
                     place,
                     material: self.material(&mesh.surface),
@@ -285,7 +292,7 @@ impl Plain {
     fn free(&mut self, model: AssetKey) {
         if let Some(Slot::Ready { lods, bytes, .. }) = self.models.remove(&model) {
             for mesh in lods.into_iter().flat_map(|lod| lod.meshes) {
-                self.pages.free(mesh.place);
+                self.store.free(mesh.place);
             }
             self.model_bytes -= bytes;
         }
@@ -550,7 +557,7 @@ impl RenderBridge {
                     continue;
                 };
                 if (mesh.drawn.as_ref()).is_none_or(|(_, making)| *making != material.making) {
-                    let Some((vertices, indices)) = plain.pages.buffers(mesh.place.page) else {
+                    let Some((vertices, indices)) = plain.store.buffers(&mesh.place) else {
                         continue;
                     };
                     let shared = WorldMesh::shared(
@@ -570,7 +577,7 @@ impl RenderBridge {
                     marked.push((Arc::clone(drawn), range.clone()));
                 }
                 keyed.push((
-                    order(material.bucket, *away, mesh.place.page, made.key()),
+                    order(material.bucket, *away, &mesh.place, made.key()),
                     WorldDraw {
                         mesh: Arc::clone(drawn),
                         instances: range.clone(),
@@ -587,7 +594,7 @@ impl RenderBridge {
             }
         }
 
-        let (pages, page_bytes) = plain.pages.held();
+        let (pages, page_bytes) = plain.store.held();
         let on_device = plain.maps.values().filter(|map| map.view.is_some()).count();
         self.world.drawn = WorldDrawn {
             selected: instances.len(),

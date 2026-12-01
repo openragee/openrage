@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use glam::Vec3;
+use or_renderer::game_shaders::store::Sizes;
 
 /// The bytes of models, and of textures, put on the device in one frame; the rest wait for the next.
 const MODELS_A_FRAME: u64 = 48 << 20;
@@ -72,6 +73,16 @@ impl Budgets {
             ),
             most_buffer: limits.max_buffer_size,
             most_side: limits.max_texture_dimension_2d,
+        }
+    }
+}
+
+impl Budgets {
+    /// What the store's pages take of the budgets.
+    pub(super) fn sizes(&self) -> Sizes {
+        Sizes {
+            page: self.page,
+            most_buffer: self.most_buffer,
         }
     }
 }

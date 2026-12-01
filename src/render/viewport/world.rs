@@ -32,8 +32,6 @@ mod budget;
 mod kept;
 #[path = "world_layout.rs"]
 mod layout;
-#[path = "world_pages.rs"]
-mod pages;
 #[path = "world_plain.rs"]
 mod plain;
 #[path = "world_ready.rs"]
@@ -44,12 +42,12 @@ mod textures;
 pub use budget::WorldCost;
 use budget::{ahead, may_take, Budgets};
 use layout::{order, Layout, View};
-use pages::{Pages, Place};
+use or_renderer::game_shaders::store::{Store, Stored};
 use textures::{Texture, Textures, ABSENT, MISSING};
 
 /// One mesh of a level of a model: where it lies in the pages and what draws it.
 struct Mesh {
-    place: Place,
+    place: Stored,
     /// Which of the materials draws it.
     material: u32,
     /// How often its texture turns over its surface, in turns a metre.
@@ -134,7 +132,9 @@ pub(super) struct WorldGpu {
     models: HashMap<ModelRef, Slot>,
     /// The bytes the models take of the pages.
     model_bytes: u64,
-    pages: Pages,
+    /// The meshes on the device, and how a vertex of a GTA VI model's is laid out there.
+    store: Store,
+    packed: Option<or_world::model::VertexLayout>,
     textures: Textures,
     materials: Vec<Material>,
     /// The materials by what they are made of, one a bucket, and the slots of those let go.
@@ -582,7 +582,7 @@ impl RenderBridge {
                     continue;
                 };
                 if (mesh.drawn.as_ref()).is_none_or(|(_, making)| *making != material.making) {
-                    let Some((vertices, indices)) = world.pages.buffers(mesh.place.page) else {
+                    let Some((vertices, indices)) = world.store.buffers(&mesh.place) else {
                         continue;
                     };
                     let shared = WorldMesh::shared(
@@ -603,7 +603,7 @@ impl RenderBridge {
                     marked.push((Arc::clone(drawn), laid));
                 }
                 keyed.push((
-                    order(material.bucket, run.away, mesh.place.page, made.key()),
+                    order(material.bucket, run.away, &mesh.place, made.key()),
                     WorldDraw {
                         mesh: Arc::clone(drawn),
                         instances: world.layout.run(run.slot),
@@ -614,7 +614,7 @@ impl RenderBridge {
         keyed.sort_unstable_by_key(|(key, _)| *key);
         let draws: Vec<WorldDraw> = keyed.into_iter().map(|(_, draw)| draw).collect();
 
-        let (pages, page_bytes) = world.pages.held();
+        let (pages, page_bytes) = world.store.held();
         let (textures, textures_unread) = world.textures.counts();
         world.drawn = WorldDrawn {
             selected: instances.len(),

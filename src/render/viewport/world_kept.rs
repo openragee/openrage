@@ -85,11 +85,19 @@ impl WorldGpu {
         for lod in &model.lods {
             let mut meshes = Vec::with_capacity(lod.meshes.len());
             for mesh in &lod.meshes {
-                let place = (self.pages).put(device, queue, budgets, &mesh.vertices, &mesh.indices);
-                let Some(place) = place else {
+                let layout = (self.packed).get_or_insert_with(or_renderer::MeshVertex::layout);
+                let place = (self.store).put_bytes(
+                    device,
+                    queue,
+                    &budgets.sizes(),
+                    layout,
+                    bytemuck::cast_slice(&mesh.vertices),
+                    &mesh.indices,
+                );
+                let Ok(place) = place else {
                     continue;
                 };
-                bytes += place.bytes();
+                bytes += self.store.bytes(&place);
                 meshes.push(Mesh {
                     place,
                     material: self.material(&mesh.material, mesh.bucket),
@@ -118,7 +126,7 @@ impl WorldGpu {
             return;
         };
         for mesh in lods.iter().flat_map(|lod| &lod.meshes) {
-            self.pages.free(mesh.place);
+            self.store.free(mesh.place);
             self.unuse_material(mesh.material);
         }
         self.model_bytes -= bytes;
@@ -131,7 +139,7 @@ impl WorldGpu {
         budgets: &Budgets,
     ) {
         let page = budgets.page.0 + budgets.page.1;
-        let Some(emptiest) = self.pages.emptiest(budgets.models_kept + page) else {
+        let Some(emptiest) = self.store.emptiest(budgets.models_kept + page) else {
             return;
         };
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -143,7 +151,7 @@ impl WorldGpu {
                 continue;
             };
             for mesh in lods.iter_mut().flat_map(|lod| &mut lod.meshes) {
-                if mesh.place.page != emptiest {
+                if (mesh.place.layout, mesh.place.page) != emptiest {
                     continue;
                 }
                 tries += 1;
@@ -151,10 +159,10 @@ impl WorldGpu {
                     break 'models;
                 }
                 // A mesh no other page has room for stays; a smaller one may still move.
-                let Some(place) = self.pages.moved(&mut encoder, mesh.place) else {
+                let Some(place) = self.store.moved(&mut encoder, mesh.place) else {
                     continue;
                 };
-                moved += place.bytes();
+                moved += self.store.bytes(&place);
                 (mesh.place, mesh.drawn) = (place, None);
             }
         }

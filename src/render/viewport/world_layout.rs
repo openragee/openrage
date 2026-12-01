@@ -255,15 +255,15 @@ impl Layout {
 pub(super) fn order(
     bucket: WorldBucket,
     away: f32,
-    page: u32,
+    stored: &or_renderer::game_shaders::store::Stored,
     material: usize,
-) -> (WorldBucket, u32, u32, usize) {
+) -> (WorldBucket, u32, (u32, u32), usize) {
     // The bits of a distance, which is never negative, rise with it.
     let depth = match bucket {
         WorldBucket::Blend => u32::MAX - away.max(0.0).to_bits(),
         _ => 0,
     };
-    (bucket, depth, page, material)
+    (bucket, depth, (stored.layout, stored.page), material)
 }
 
 #[cfg(test)]

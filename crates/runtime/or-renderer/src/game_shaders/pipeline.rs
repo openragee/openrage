@@ -8,6 +8,7 @@ use naga::{Binding, BuiltIn, ScalarKind, ShaderStage, TypeInner};
 use thiserror::Error;
 
 use super::bindings::{requirements, BindingError, Requirement};
+use super::store::Matched;
 
 /// What a pass's modules cannot be built into a pipeline for.
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -390,6 +391,23 @@ pub fn create_render_pipeline_drawn(
     target: &Target,
     draw: &DrawState,
 ) -> Result<wgpu::RenderPipeline, PipelineError> {
+    create_render_pipeline_reading(
+        device, vertex, fragment, layout, depth_test, target, draw, None,
+    )
+}
+
+/// [`create_render_pipeline_drawn`] reading the vertex buffers of `fed`, a mesh's as its file lays it, in place of the packed one, where it is given.
+#[allow(clippy::too_many_arguments)]
+fn create_render_pipeline_reading(
+    device: &wgpu::Device,
+    vertex: &naga::Module,
+    fragment: Option<&naga::Module>,
+    layout: Option<&wgpu::PipelineLayout>,
+    depth_test: bool,
+    target: &Target,
+    draw: &DrawState,
+    fed: Option<&Matched>,
+) -> Result<wgpu::RenderPipeline, PipelineError> {
     let module = |module: &naga::Module| {
         device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: None,
@@ -409,6 +427,9 @@ pub fn create_render_pipeline_drawn(
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &streams.instance,
         });
+    }
+    if let Some(fed) = fed {
+        buffers = fed.buffers();
     }
     let vertex_shader = module(vertex);
     let fragment_parts = match fragment {
@@ -601,6 +622,39 @@ pub fn build_pass_pipeline_drawn(
     target: &Target,
     draw: &DrawState,
 ) -> Result<PassPipeline, PipelineError> {
+    build_pass_pipeline_reading(device, vertex, fragment, depth_test, target, draw, None)
+}
+
+/// [`build_pass_pipeline_drawn`] for meshes the store holds as their file lays them: slot 0 is a mesh's own buffer read as `fed` matches it to the vertex stage, and slot 1, where `fed` has defaults, the buffer of them.
+pub fn build_pass_pipeline_fed(
+    device: &wgpu::Device,
+    vertex: &naga::Module,
+    fragment: Option<&naga::Module>,
+    depth_test: bool,
+    target: &Target,
+    draw: &DrawState,
+    fed: &Matched,
+) -> Result<PassPipeline, PipelineError> {
+    build_pass_pipeline_reading(
+        device,
+        vertex,
+        fragment,
+        depth_test,
+        target,
+        draw,
+        Some(fed),
+    )
+}
+
+fn build_pass_pipeline_reading(
+    device: &wgpu::Device,
+    vertex: &naga::Module,
+    fragment: Option<&naga::Module>,
+    depth_test: bool,
+    target: &Target,
+    draw: &DrawState,
+    fed: Option<&Matched>,
+) -> Result<PassPipeline, PipelineError> {
     let mut stages = vec![(vertex, wgpu::ShaderStages::VERTEX)];
     if let Some(fragment) = fragment {
         stages.push((fragment, wgpu::ShaderStages::FRAGMENT));
@@ -648,7 +702,7 @@ pub fn build_pass_pipeline_drawn(
         bind_group_layouts: &in_order,
         immediate_size: 0,
     });
-    let pipeline = create_render_pipeline_drawn(
+    let pipeline = create_render_pipeline_reading(
         device,
         vertex,
         fragment,
@@ -656,6 +710,7 @@ pub fn build_pass_pipeline_drawn(
         depth_test,
         target,
         draw,
+        fed,
     )?;
     let vertex_entry = entry_of(vertex, ShaderStage::Vertex)?;
     let streams = vertex_streams(vertex, vertex_entry, &draw.instance_locations)?;
@@ -678,8 +733,11 @@ pub fn build_pass_pipeline_drawn(
         pipeline,
         layouts,
         requirements: required,
-        vertex_stride: streams.vertex_stride,
-        instance_stride: streams.instance_stride,
+        vertex_stride: fed.map_or(streams.vertex_stride, |fed| fed.stride),
+        instance_stride: match fed {
+            Some(_) => 0,
+            None => streams.instance_stride,
+        },
         colour_formats,
         depth,
         depth_test,

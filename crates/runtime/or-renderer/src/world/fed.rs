@@ -180,6 +180,8 @@ pub struct FedReport {
     pub by_default: BTreeMap<(String, String), usize>,
     /// Meshes not drawn because neither their own material's pass nor the default effect's could be picked or built, by effect and reason.
     pub refused: BTreeMap<(String, String), usize>,
+    /// Meshes left out of every step because the frame lacks what cuts them in the game, by effect and reason.
+    pub left_out: BTreeMap<(String, String), usize>,
     /// Meshes of a draw bucket no step of the frame draws yet, by effect; and a map's water where the frame lends it nothing to read behind itself.
     pub not_drawn_yet: BTreeMap<String, usize>,
     /// Meshes left out of this frame because the pipeline that draws them is still being built; every mesh of an entity waits with one of its own.
@@ -460,6 +462,18 @@ impl FedWorld {
         &self.report
     }
 
+    /// Why `material` is left out of every step of a frame, where the profile leaves it out.
+    fn left_out(&self, material: &FedMaterial) -> Option<&'static str> {
+        let effect = &self.pack.manifest().effects[*self.effects.get(&material.effect)?];
+        let named = or_io::hash::string_hash_str(profile::ALPHA_TEST);
+        let stated = material.parameters.iter().find(|(name, _)| *name == named);
+        let stated = stated.and_then(|(_, numbers)| numbers.first().copied());
+        // What its material does not state is its effect's own.
+        let default = effect.defaults.get(profile::ALPHA_TEST);
+        let default = default.and_then(|words| words.first().copied().map(f32::from_bits));
+        profile::left_out(&effect.name, stated.or(default).unwrap_or(0.0))
+    }
+
     /// The technique and the pass the game's rule gives `material` in `step` by the effect at `effect_at` of the pack, or why there is none; `Ok(None)` where the step draws no material of its bucket.
     fn asked<'p>(
         pack: &'p GamePack,
@@ -698,6 +712,12 @@ impl FedWorld {
                 of_draw.push(both);
                 continue;
             };
+            if let Some(why) = self.left_out(material) {
+                let key = (self.effect_name(material.effect), why.to_string());
+                *self.report.left_out.entry(key).or_default() += 1;
+                of_draw.push(both);
+                continue;
+            }
             // A map's water reads a copy of the frame behind itself: where the frame lends none, it is not drawn.
             let in_camera = (profile::camera_step(material.bucket))
                 .filter(|step| *step != Step::Water || self.lends_water);

@@ -19444,8 +19444,8 @@ msgstr "Von den durch ihren eigenen Shader gezeichneten sind {decals} Decals, di
 msgid "Not fed to what blends: the fog's rays and the lights of a model; it takes the day's fog by its own shader, as what is opaque takes it from the pass over depth"
 msgstr "Nicht gespeist für das, was überblendet: die Nebelstrahlen und die Lichter eines Modells; es nimmt den Nebel des Tages durch seinen eigenen Shader auf, wie das Undurchsichtige ihn vom Durchgang über die Tiefe erhält"
 
-msgid "Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
-msgstr "Ferne Baumkarten werden ganz gezeichnet: Das Bild hat weder die Abdeckung durch Alpha noch das unterabgetastete Alpha, die sie im Spiel ausschneiden"
+msgid "{count} meshes of far tree cards are left out: their materials state no alpha to cut under, and the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
+msgstr "{count} Meshes ferner Baumkarten werden ausgelassen: Ihre Materialien geben kein Alpha an, unter dem ausgeschnitten wird, und das Bild hat weder die Abdeckung durch Alpha noch das unterabgetastete Alpha, die sie im Spiel ausschneiden"
 
 msgid "Unverified as well: which forward shader the game picks by the number of lights that reach a surface; the one for no light is drawn"
 msgstr "Ebenfalls ungeprüft: welchen Forward-Shader das Spiel nach der Zahl der Lichter wählt, die eine Oberfläche erreichen; gezeichnet wird der für kein Licht"

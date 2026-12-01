@@ -125,7 +125,10 @@ fn section(ui: &mut egui::Ui, shaded: &Shaded) -> Option<bool> {
     );
     said(
         ui,
-        tr!("Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"),
+        &tr!(
+            "{count} meshes of far tree cards are left out: their materials state no alpha to cut under, and the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game",
+            count = meshes(&report.left_out)
+        ),
     );
     // ⚠ A frame can be right by every check here and still differ from the game in these four: only a capture of the running game's constants settles them.
     warned(

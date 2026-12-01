@@ -323,6 +323,18 @@ pub fn unfed_effect(effect: &str) -> Option<&'static str> {
         .then_some("it reads what the fog pass of the water leaves, which no pass draws yet")
 }
 
+/// The parameter by which a tree's material states the alpha a pixel is cut under.
+pub const ALPHA_TEST: &str = "AlphaTest";
+
+/// Why a material of the effect `effect` that cuts a pixel under the alpha `alpha_test` is left out of a Shaded frame in every step: a far tree card that states no alpha to cut under.
+// The game cuts such a card by the coverage of a multisampled frame, or by its sub-sampled alpha: a technique that drops every other pixel of a half-covered texel, and a pass after it whose states and targets no file states. A frame with neither draws the whole card, a rectangle over the hill.
+pub fn left_out(effect: &str, alpha_test: f32) -> Option<&'static str> {
+    let card = effect.to_ascii_lowercase().starts_with("trees_lod");
+    (card && alpha_test <= 0.0).then_some(
+        "a far tree card that states no alpha to cut under, which the game cuts by coverage or by its sub-sampled alpha",
+    )
+}
+
 /// The techniques the game draws the water of a map with where no fog pass of the water runs before it, the first an effect has being taken: a river's and a fountain's, then a pool's and shallow water's. An effect has one of the two.
 pub const WATER_TECHNIQUES: [&str; 2] = ["alt5_draw", "alt6_draw"];
 
@@ -694,6 +706,19 @@ mod tests {
             value(rs::STENCILREF).map(|s| s.value),
             Some(crate::sea::STENCIL_REFERENCE)
         );
+    }
+
+    #[test]
+    fn a_far_tree_card_that_states_no_alpha_to_cut_under_is_left_out_and_no_other_material() {
+        for card in ["trees_lod", "trees_lod2", "TREES_LOD_TNT", "trees_lod2d"] {
+            assert!(left_out(card, 0.0).is_some(), "{card}");
+            // One that states an alpha is cut by its own program.
+            assert_eq!(left_out(card, 0.25), None, "{card}");
+        }
+        // A tree that is no far card cuts the texels of no alpha its maps hold, and is drawn.
+        for drawn in ["trees", "trees_normal_spec", "default", "grass"] {
+            assert_eq!(left_out(drawn, 0.0), None, "{drawn}");
+        }
     }
 
     #[test]

@@ -19444,8 +19444,8 @@ msgstr "自身のシェーダーで描画したもののうち、{decals}個は�
 msgid "Not fed to what blends: the fog's rays and the lights of a model; it takes the day's fog by its own shader, as what is opaque takes it from the pass over depth"
 msgstr "ブレンドするものに与えていないもの：フォグの光線とモデルのライト。不透明なものが深度のパスからフォグを受けるのと同じように、自身のシェーダーでその日のフォグを受けます"
 
-msgid "Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
-msgstr "遠くの樹木カードは全体が描画されます：ゲームでそれらを切り抜くアルファによるカバレッジもサブサンプルアルファも、このフレームにはありません"
+msgid "{count} meshes of far tree cards are left out: their materials state no alpha to cut under, and the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
+msgstr "遠くの樹木カードのメッシュ{count}個は描画しません：そのマテリアルは切り抜きの基準となるアルファを指定しておらず、ゲームでそれらを切り抜くアルファによるカバレッジもサブサンプルアルファも、このフレームにはありません"
 
 msgid "Unverified as well: which forward shader the game picks by the number of lights that reach a surface; the one for no light is drawn"
 msgstr "同じく未検証：サーフェスに届くライトの数でゲームが選ぶフォワードシェーダー。ライトなしのものを描画しています"

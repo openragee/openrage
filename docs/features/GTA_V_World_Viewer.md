@@ -137,11 +137,15 @@ with each reason, and how many shaders are still being built.
   for them, and `FORWARD_NOT_FED` in `crates/runtime/or-renderer/src/world/fed.rs` lists each
   variable with what is read in its place
   (`every_variable_a_forward_program_reads_of_the_engine_is_fed_or_listed`).
-- **Far tree cards are drawn whole**, as rectangles. Their materials state an alpha reference of
-  nought, so the technique that clips cuts only a texel of no alpha, and a card's small levels
-  have none. The game cuts them by the coverage of a multisampled frame or, with no
-  multisampling, by its sub-sampled alpha and a pass of the post chain; the frame here has
-  neither. The panel says so.
+- **Far tree cards are left out**, in the camera's view and in the cascades. Their materials
+  state an alpha reference of nought, so the technique that clips cuts only a texel of no alpha,
+  and a card's small levels have none: drawn, each is a rectangle over its hill. The game cuts
+  them by the coverage of a multisampled frame or, with no multisampling, by its sub-sampled
+  alpha and a pass after it; the frame here has neither, so a material of a far tree effect that
+  states no alpha to cut under is not drawn (`left_out` in
+  `crates/domain/or-world-gta5/src/profile.rs`,
+  `a_far_tree_card_that_states_no_alpha_to_cut_under_is_left_out_of_the_frame_and_listed`), and
+  the panel counts them. The far hills are bare of trees until one of the two is built.
 - **The sea and the lakes** are drawn by the game's water effect: each quad of the level's water
   file as a sheet at its height with the opacity of its corners, by the pass the game draws a flat
   sheet with in one go, after the lit frame and before the fog and the sky

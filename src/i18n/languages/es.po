@@ -19444,8 +19444,8 @@ msgstr "De las dibujadas por su propio shader, {decals} son calcomanías puestas
 msgid "Not fed to what blends: the fog's rays and the lights of a model; it takes the day's fog by its own shader, as what is opaque takes it from the pass over depth"
 msgstr "No alimentado para lo que se mezcla: los rayos de la niebla y las luces de un modelo; toma la niebla del día por su propio shader, como lo opaco la toma de la pasada sobre la profundidad"
 
-msgid "Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
-msgstr "Las tarjetas de árboles lejanos se dibujan enteras: la imagen no tiene ni la cobertura por alfa ni el alfa submuestreado que las recortan en el juego"
+msgid "{count} meshes of far tree cards are left out: their materials state no alpha to cut under, and the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
+msgstr "Se omiten {count} mallas de tarjetas de árboles lejanos: sus materiales no declaran ningún alfa bajo el cual recortar, y la imagen no tiene ni la cobertura por alfa ni el alfa submuestreado que las recortan en el juego"
 
 msgid "Unverified as well: which forward shader the game picks by the number of lights that reach a surface; the one for no light is drawn"
 msgstr "Tampoco verificado: qué shader directo elige el juego según el número de luces que alcanzan una superficie; se dibuja el de ninguna luz"

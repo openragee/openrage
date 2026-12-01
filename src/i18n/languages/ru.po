@@ -19630,8 +19630,8 @@ msgstr "Из нарисованных собственным шейдером {d
 msgid "Not fed to what blends: the fog's rays and the lights of a model; it takes the day's fog by its own shader, as what is opaque takes it from the pass over depth"
 msgstr "Не подаётся тому, что смешивается: лучи тумана и источники света модели; дневной туман оно получает собственным шейдером, как непрозрачное получает его от прохода по глубине"
 
-msgid "Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
-msgstr "Дальние карточки деревьев рисуются целиком: в кадре нет ни покрытия по альфе, ни субдискретизированной альфы, которые вырезают их в игре"
+msgid "{count} meshes of far tree cards are left out: their materials state no alpha to cut under, and the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
+msgstr "Мешей дальних карточек деревьев пропущено: {count}. Их материалы не задают альфу, ниже которой вырезать, а в кадре нет ни покрытия по альфе, ни субдискретизированной альфы, которые вырезают их в игре"
 
 msgid "Unverified as well: which forward shader the game picks by the number of lights that reach a surface; the one for no light is drawn"
 msgstr "Также не проверено: какой прямой шейдер игра выбирает по числу источников света, достигающих поверхности; рисуется шейдер без источников"

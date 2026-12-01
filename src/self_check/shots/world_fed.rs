@@ -323,6 +323,7 @@ impl Shell {
                 "meshes_by_their_own_effect": report.own,
                 "meshes_by_the_default_effect": by_default,
                 "meshes_not_drawn": refused,
+                "meshes_left_out": with_reasons(&report.left_out),
                 "meshes_not_drawn_yet": by_effect(&report.not_drawn_yet),
                 "meshes_waiting": report.waiting,
                 "prepare_ms_of_the_last_frame": cost.fed.0.as_secs_f64() * 1000.0,

@@ -1421,3 +1421,61 @@ fn a_far_pane_of_glass_is_fogged_as_the_wall_beside_it_is() {
         "the fog takes {of_the_wall} of the wall and {of_the_pane} of the pane"
     );
 }
+
+#[cfg_attr(
+    not(feature = "gpu-tests"),
+    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+)]
+#[test]
+fn a_far_tree_card_that_states_no_alpha_to_cut_under_is_left_out_of_the_frame_and_listed() {
+    use or_world_gta5::profile::{bucket, left_out, ALPHA_TEST};
+    const WHAT: &str = "a_far_tree_card_that_states_no_alpha_to_cut_under_is_left_out";
+    let Some((device, queue)) = bytes_test_device(WHAT) else {
+        return;
+    };
+    let Some(pack) = crate::game_shaders::test_pack::real_pack(WHAT) else {
+        return;
+    };
+    let pack = Arc::new(pack);
+    let camera = OrbitCamera {
+        pitch: std::f32::consts::FRAC_PI_2 - 0.2,
+        distance: 6.0,
+        ..OrbitCamera::default()
+    };
+    let on = (&device, &queue);
+    let card = |effect: &'static str, cut_under: Option<f32>| -> Stated {
+        let maps = vec![("DiffuseSampler", flat([40, 160, 40], 255))];
+        let stated = cut_under.map(|alpha| (ALPHA_TEST, vec![alpha]));
+        (effect, Coverage::Cutout, maps, stated.into_iter().collect())
+    };
+    let frame = |stated: &Stated| {
+        let entities = [(stated, bucket::CUTOUT, Mat4::IDENTITY)];
+        let renderer = world_of_each(on, &pack, &entities, &camera);
+        let report = renderer.world_fed_report().expect("a pack").clone();
+        let record = crate::recorder::recording(|| shown(&device, &queue, &renderer, &camera)).1;
+        let by_a_tree =
+            |(_, draw): &(&str, &crate::recorder::DrawRecord)| draw.effect.starts_with("trees");
+        (report, record.draws().filter(by_a_tree).count())
+    };
+    for effect in ["trees_lod", "trees_lod2"] {
+        let why = left_out(effect, 0.0).expect("a reason");
+        // One that states nought, and one that states nothing and takes its effect's nought: in no view, and listed.
+        for stated in [card(effect, Some(0.0)), card(effect, None)] {
+            let (report, issued) = frame(&stated);
+            let listed: Vec<(&str, &str, usize)> = (report.left_out.iter())
+                .map(|((effect, why), meshes)| (effect.as_str(), why.as_str(), *meshes))
+                .collect();
+            assert_eq!(listed, [(effect, why, 1)]);
+            assert_eq!(report.draws.iter().sum::<usize>(), 0, "{report:?}");
+            assert_eq!((report.own, issued), (0, 0), "{report:?}");
+        }
+        // One that states an alpha to cut under is drawn by its own program, and casts.
+        let (report, _) = frame(&card(effect, Some(0.3)));
+        assert!(report.left_out.is_empty(), "{report:?}");
+        assert_eq!((report.own, report.draws[0]), (1, 1), "{report:?}");
+    }
+    // A tree that is no far card is drawn whatever it states.
+    let (report, _) = frame(&card("trees", Some(0.0)));
+    assert!(report.left_out.is_empty(), "{report:?}");
+    assert_eq!(report.own, 1, "{report:?}");
+}

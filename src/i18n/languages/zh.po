@@ -19444,8 +19444,8 @@ msgstr "在由自身着色器绘制的网格中，{decals} 个是铺在表面上
 msgid "Not fed to what blends: the fog's rays and the lights of a model; it takes the day's fog by its own shader, as what is opaque takes it from the pass over depth"
 msgstr "未提供给混合物体的：雾的光线和模型的灯光；它通过自身着色器接受当天的雾，正如不透明物体从深度通道接受雾"
 
-msgid "Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
-msgstr "远处的树木卡片被整张绘制：帧中既没有游戏里用来裁剪它们的 Alpha 覆盖，也没有子采样 Alpha"
+msgid "{count} meshes of far tree cards are left out: their materials state no alpha to cut under, and the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
+msgstr "{count} 个远处树木卡片的网格被略去：它们的材质未声明裁剪所依据的 Alpha，而帧中既没有游戏里用来裁剪它们的 Alpha 覆盖，也没有子采样 Alpha"
 
 msgid "Unverified as well: which forward shader the game picks by the number of lights that reach a surface; the one for no light is drawn"
 msgstr "同样未经验证：游戏按到达表面的灯光数量选择哪个前向着色器；现绘制的是无灯光的那个"

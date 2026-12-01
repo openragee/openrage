@@ -1,8 +1,16 @@
-//! The overlay's program, which marks what a person picked in a world: its meshes placed as the plain program places them, in a flat tint.
+//! The overlay's programs, which mark what a person picked in a world, and what the game's own shader does not draw of it: its meshes placed as the plain program places them, in a flat tint.
 
 /// The program of the overlay that marks what a person picked: its meshes placed as the world's program places them, in the flat tint [`super::PICK_TINT`] whatever their surface.
 pub(super) fn pick_shader() -> String {
-    let [r, g, b, a] = super::PICK_TINT;
+    tinted(super::PICK_TINT)
+}
+
+/// The program of the overlay that marks what a Shaded frame drew by the game's default effect in place of its own, or did not draw: in the flat tint [`super::REFUSED_TINT`].
+pub(super) fn refused_shader() -> String {
+    tinted(super::REFUSED_TINT)
+}
+
+fn tinted([r, g, b, a]: [f32; 4]) -> String {
     format!(
         "{PICK_STAGES}
 @fragment
@@ -43,13 +51,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_overlays_program_is_valid() {
-        let source = pick_shader();
-        let module = naga::front::wgsl::parse_str(&source)
-            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
-        let flags = naga::valid::ValidationFlags::all();
-        naga::valid::Validator::new(flags, naga::valid::Capabilities::all())
-            .validate(&module)
-            .unwrap_or_else(|e| panic!("{e:?}"));
+    fn the_overlays_programs_are_valid_and_two() {
+        for source in [pick_shader(), refused_shader()] {
+            let module = naga::front::wgsl::parse_str(&source)
+                .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+            let flags = naga::valid::ValidationFlags::all();
+            naga::valid::Validator::new(flags, naga::valid::Capabilities::all())
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("{e:?}"));
+        }
+        assert_ne!(pick_shader(), refused_shader());
     }
 }

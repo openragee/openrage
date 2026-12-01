@@ -237,10 +237,8 @@ fn prepared(
     let started = std::time::Instant::now();
     loop {
         renderer.prepare_world_fed(device, queue, camera, ShadingMode::Shaded);
-        let waiting = renderer
-            .world_fed_report()
-            .map_or(0, |report| report.waiting);
-        if waiting == 0 {
+        let report = renderer.world_fed_report().expect("a pack was given");
+        if report.pipelines.building() == 0 {
             break;
         }
         assert!(
@@ -481,4 +479,51 @@ fn shadowed_alike(
     prepared(device, queue, &mut renderer, &camera);
     let (open, bright) = (lit(&renderer, shaded), lit(&renderer, sunlit));
     assert_eq!(open, bright);
+}
+
+#[cfg_attr(
+    not(feature = "gpu-tests"),
+    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+)]
+#[test]
+fn a_material_of_an_effect_the_pack_lacks_is_drawn_by_the_games_default_effect_and_marked_where_asked(
+) {
+    const WHAT: &str = "a_material_of_an_effect_the_pack_lacks_is_drawn_by_the_default_effect";
+    let Some((device, queue)) = bytes_test_device(WHAT) else {
+        return;
+    };
+    let Some(pack) = crate::game_shaders::test_pack::real_pack(WHAT) else {
+        return;
+    };
+    let pack = Arc::new(pack);
+    let camera = OrbitCamera {
+        yaw: 0.3,
+        pitch: std::f32::consts::FRAC_PI_2 - 0.4,
+        ..OrbitCamera::default()
+    };
+    let maps = vec![("DiffuseSampler", map(37))];
+    let own: Stated = ("default", Coverage::Opaque, maps.clone(), Vec::new());
+    let lacking: Stated = ("an effect of no pack", Coverage::Opaque, maps, Vec::new());
+    let on = (&device, &queue);
+    // By the default effect with its own map, the square fills the G-buffer as one whose effect is the default.
+    let (wanted, _) = of_a_world(on, &pack, &own, (&camera, Mat4::IDENTITY));
+    let (drawn, report) = of_a_world(on, &pack, &lacking, (&camera, Mat4::IDENTITY));
+    assert_eq!(drawn, wanted);
+    assert_eq!((report.own, report.draws[0]), (0, 1));
+    assert_eq!(report.by_default.values().sum::<usize>(), 1);
+    // The overlay marks it where a person asks, and nowhere else: the frame of what its own effect draws is as it was.
+    let picture = |stated: &Stated, marked: bool| {
+        let mut renderer = world_of(on, &pack, stated, (&camera, &[Mat4::IDENTITY]));
+        renderer.set_world_refusals_marked(marked);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        renderer.render(&mut encoder, &queue, &camera, ShadingMode::Shaded);
+        queue.submit([encoder.finish()]);
+        let read = crate::game_shaders::frame::read_back;
+        let texture = renderer.colour_texture();
+        read(&device, &queue, texture, renderer.colour_format, SIDE).bytes
+    };
+    let differing =
+        |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
+    assert!(differing(&picture(&lacking, false), &picture(&lacking, true)) > 200);
+    assert_eq!(differing(&picture(&own, false), &picture(&own, true)), 0);
 }

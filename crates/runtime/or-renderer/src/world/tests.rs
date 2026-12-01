@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use glam::{Mat4, Vec3};
 
@@ -550,7 +550,7 @@ fn a_frame_does_not_wait_for_a_pipeline_and_an_entity_is_drawn_once_its_own_is_b
     };
     renderer.set_world(&device, &queue, &twice, vec![draw]);
     let camera = overhead();
-    let mut frame = |renderer: &mut ViewportRenderer| {
+    let frame = |renderer: &mut ViewportRenderer| {
         renderer.prepare_world_fed(&device, &queue, &camera, ShadingMode::Shaded);
         renderer
             .world_fed_report()
@@ -565,7 +565,8 @@ fn a_frame_does_not_wait_for_a_pipeline_and_an_entity_is_drawn_once_its_own_is_b
     let started = std::time::Instant::now();
     let drawn = loop {
         let report = frame(&mut renderer);
-        if report.waiting == 0 || started.elapsed() > std::time::Duration::from_secs(60) {
+        let building = report.pipelines.building();
+        if building == 0 || started.elapsed() > std::time::Duration::from_secs(60) {
             break report;
         }
         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -579,4 +580,98 @@ fn a_frame_does_not_wait_for_a_pipeline_and_an_entity_is_drawn_once_its_own_is_b
     assert!(pipelines.build_time > std::time::Duration::ZERO);
     assert_eq!(pipelines.build_time, pipelines.longest);
     assert_eq!(frame(&mut renderer).pipelines.asked, 1);
+}
+
+/// What a Shaded frame of four squares says it drew by `pack`: one of the effect `placed`, one of an effect with no technique of the G-buffer, one of an effect the pack does not hold, and one whose bucket blends.
+fn refusals(pack: crate::game_shaders::test_pack::PackBuilder) -> Option<FedReport> {
+    use crate::game_shaders::pack::GamePack;
+    use or_world_gta5::profile::bucket;
+    let (device, queue) = gpu("a_material_whose_pass_cannot_be_picked")?;
+    let dir = pack.write();
+    let pack = Arc::new(GamePack::open(dir.path()).expect("the pack opens"));
+    let mut renderer =
+        ViewportRenderer::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, SIZE, SIZE);
+    renderer.set_world_pack(&device, Some(pack));
+    let named = or_io::hash::string_hash_str;
+    let stated = [
+        (named("placed"), bucket::OPAQUE),
+        (named("synthetic"), bucket::OPAQUE),
+        (named("an effect of no pack"), bucket::OPAQUE),
+        (named("placed"), bucket::ALPHA),
+    ];
+    let draws = stated.iter().enumerate().map(|(at, (effect, bucket))| {
+        let fed = FedMaterial {
+            effect: *effect,
+            bucket: *bucket,
+            skinned: false,
+            parameters: Vec::new(),
+            textures: Vec::new(),
+        };
+        let material = plain(&device, &renderer, WorldBucket::Opaque);
+        let corners = corners([0.0, 0.0], 1.0);
+        let square = WorldMesh::new(&device, &corners, &[0, 1, 2, 0, 2, 3], material);
+        WorldDraw {
+            mesh: Arc::new(square.fed_by(Some(Arc::new(fed)), 0)),
+            instances: at as u32..at as u32 + 1,
+        }
+    });
+    let placed = [WorldInstance::of(glam::Mat4::IDENTITY, [1.0; 4]); 4];
+    renderer.set_world(&device, &queue, &placed, draws.collect());
+    let camera = overhead();
+    let started = std::time::Instant::now();
+    loop {
+        renderer.prepare_world_fed(&device, &queue, &camera, ShadingMode::Shaded);
+        let report = renderer.world_fed_report().expect("a pack was given");
+        let building = report.pipelines.building();
+        if building == 0 || started.elapsed() > std::time::Duration::from_secs(60) {
+            return Some(report.clone());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_material_whose_pass_cannot_be_picked_is_drawn_by_the_default_effect_and_listed_or_not_drawn_and_listed(
+) {
+    use crate::game_shaders::synthetic::{pack_builder, with_default};
+    let Some(report) = refusals(with_default(pack_builder())) else {
+        return;
+    };
+    let listed = |listed: &BTreeMap<(String, String), usize>| -> Vec<(String, String, usize)> {
+        let rows = listed.iter();
+        rows.map(|((effect, why), meshes)| (effect.clone(), why.clone(), *meshes))
+            .collect()
+    };
+    let unnamed = format!(
+        "{:#010x}",
+        or_io::hash::string_hash_str("an effect of no pack")
+    );
+    let reasons = [
+        (
+            unnamed,
+            "the pack has no effect of that name".to_string(),
+            1,
+        ),
+        (
+            "synthetic".to_string(),
+            "no technique deferred_draw".to_string(),
+            1,
+        ),
+    ];
+    // Its own effect draws one; the default effect draws the two whose own cannot, each listed with its reason; and what blends is listed as not drawn yet.
+    assert_eq!(report.own, 1);
+    assert_eq!(listed(&report.by_default), reasons);
+    assert_eq!(listed(&report.refused), []);
+    assert_eq!(report.draws[0], 3);
+    let later: Vec<(&str, usize)> = (report.not_drawn_yet.iter())
+        .map(|(effect, meshes)| (effect.as_str(), *meshes))
+        .collect();
+    assert_eq!(later, [("placed", 1)]);
+    // With no default effect in the pack the two are not drawn, and are listed with the same reasons.
+    let Some(report) = refusals(pack_builder()) else {
+        return;
+    };
+    assert_eq!((report.own, report.draws[0]), (1, 1));
+    assert_eq!(listed(&report.by_default), []);
+    assert_eq!(listed(&report.refused), reasons);
 }

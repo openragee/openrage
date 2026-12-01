@@ -181,6 +181,18 @@ fn placed(builder: PackBuilder) -> PackBuilder {
         )
 }
 
+/// `builder` with an effect named as the game's default effect is, which draws by the programs of `placed`: what a material is drawn by where its own effect cannot.
+pub(crate) fn with_default(builder: PackBuilder) -> PackBuilder {
+    builder.effect(
+        "default",
+        "deferred_draw",
+        &[
+            (ShaderStageKind::Vertex, "vs_placed"),
+            (ShaderStageKind::Pixel, "ps_placed"),
+        ],
+    )
+}
+
 /// A pack with the effect `synthetic`, whose forward technique draws a texture tinted by a material constant, `sunlit`, which shows where the light is, and `placed`, whose programs read their constants as a translated program does.
 pub(crate) fn pack_builder() -> PackBuilder {
     placed(PackBuilder::new())

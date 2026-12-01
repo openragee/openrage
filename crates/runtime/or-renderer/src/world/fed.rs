@@ -91,6 +91,8 @@ struct Ready {
     reference: u32,
     effect: Arc<str>,
     technique: Arc<str>,
+    /// Why its own effect does not draw it, where the game's default effect does in its place.
+    stood_in_for: Option<Arc<str>>,
 }
 
 /// A material met in a frame, kept while a mesh holds it, with what draws it for each layout and step it was drawn in.
@@ -116,7 +118,9 @@ pub struct FedReport {
     pub draws: Vec<usize>,
     /// Meshes drawn by their own effect.
     pub own: usize,
-    /// Meshes left out because their material's pass could not be picked or built, by effect and reason.
+    /// Meshes drawn by the game's default effect, fed their own maps, because their own material's pass could not be picked or built: by their effect and the reason.
+    pub by_default: BTreeMap<(String, String), usize>,
+    /// Meshes not drawn because neither their own material's pass nor the default effect's could be picked or built, by effect and reason.
     pub refused: BTreeMap<(String, String), usize>,
     /// Meshes of a draw bucket no step of the frame draws yet, by effect.
     pub not_drawn_yet: BTreeMap<String, usize>,
@@ -138,6 +142,13 @@ pub struct FedPipelines {
     pub longest: Duration,
     /// From the first ask to the last that came.
     pub waited: Duration,
+}
+
+impl FedPipelines {
+    /// How many of them a worker is still building: a frame leaves out what one of them draws, and what casts by one casts nothing yet.
+    pub fn building(&self) -> usize {
+        self.asked - self.built - self.refused
+    }
 }
 
 /// A world's draws by the game's programs, on the device.
@@ -162,7 +173,14 @@ pub(crate) struct FedWorld {
     done: (mpsc::Sender<Done>, Mutex<mpsc::Receiver<Done>>),
     /// When the first pipeline was asked for.
     first_ask: Option<Instant>,
+    /// The effect that draws a material whose own cannot, where the pack has it.
+    default_effect: Option<usize>,
+    /// The draws of the frame the game's default effect draws or nothing does, which the overlay marks.
+    marked: Vec<u32>,
 }
+
+/// The effect the game draws with where a material has none of its own.
+const DEFAULT_EFFECT: &str = "default";
 
 /// The matrix the three rows of an instance stand for.
 fn matrix_of(rows: &[[f32; 4]; 3]) -> Mat4 {
@@ -209,7 +227,6 @@ impl FedWorld {
             .collect();
         Self {
             feed: Feed::new(device, &per_draw()),
-            pack,
             effects,
             passes: Vec::new(),
             built: HashMap::new(),
@@ -226,7 +243,16 @@ impl FedWorld {
                 (sender, Mutex::new(receiver))
             },
             first_ask: None,
+            default_effect: (pack.manifest().effects.iter())
+                .position(|effect| effect.name.eq_ignore_ascii_case(DEFAULT_EFFECT)),
+            marked: Vec::new(),
+            pack,
         }
+    }
+
+    /// The draws of the last frame that the default effect drew in place of their own, or that nothing drew.
+    pub(crate) fn marked(&self) -> &[u32] {
+        &self.marked
     }
 
     /// Take what the workers built since the last frame.
@@ -305,20 +331,17 @@ impl FedWorld {
         &self.report
     }
 
-    /// The technique and the pass the game's rule gives `material` in `step`, or why there is none; `Ok(None)` where the step draws no material of its bucket.
+    /// The technique and the pass the game's rule gives `material` in `step` by the effect at `effect_at` of the pack, or why there is none; `Ok(None)` where the step draws no material of its bucket.
     fn asked<'p>(
         pack: &'p GamePack,
-        effects: &HashMap<u32, usize>,
+        effect_at: Option<usize>,
         material: &FedMaterial,
         step: Step,
     ) -> Result<Option<Picked<'p>>, String> {
-        let Some(effect_at) = effects.get(&material.effect) else {
-            return Err(format!(
-                "the pack has no effect of the hash {:#010x}",
-                material.effect
-            ));
+        let Some(effect_at) = effect_at else {
+            return Err("the pack has no effect of that name".to_string());
         };
-        let effect = &pack.manifest().effects[*effect_at];
+        let effect = &pack.manifest().effects[effect_at];
         let has = |name: &str| effect.techniques.iter().find(|t| t.name == name);
         let facts = MaterialFacts {
             skinned: material.skinned,
@@ -337,11 +360,11 @@ impl FedWorld {
             effect,
             technique,
             pass,
-            at: (*effect_at, technique_at),
+            at: (effect_at, technique_at),
         }))
     }
 
-    /// What draws the meshes laid out as `layout` of `material` in `step`: found, bound now where its pipeline is built, or asked of a worker.
+    /// What draws the meshes laid out as `layout` of `material` in `step`: its own effect's pass, or, where that cannot be picked or built, the default effect's fed the material's own maps and parameters; `Err` where neither can.
     fn ready(
         &mut self,
         device: &wgpu::Device,
@@ -358,8 +381,45 @@ impl FedWorld {
                 return Ok(Drawn::By(ready.clone()));
             }
         }
+        let own = self.effects.get(&material.effect).copied();
+        let why = match self.ready_by(device, queue, (material, layout), step, own) {
+            Err(why) => why,
+            drawn => return drawn,
+        };
+        let stood_in = self.default_effect.filter(|default| Some(*default) != own);
+        match self.ready_by(device, queue, (material, layout), step, stood_in) {
+            Ok(Drawn::By(mut ready)) => {
+                ready.stood_in_for = Some(why.as_str().into());
+                // Kept as what draws it, so that it is found with its reason.
+                let known = self.known.get_mut(&at);
+                let kept = known.and_then(|known| {
+                    let of = |(of, in_step, _): &&mut (Arc<VertexLayout>, Step, Ready)| {
+                        Arc::ptr_eq(of, layout) && *in_step == step
+                    };
+                    known.ready.iter_mut().find(of)
+                });
+                if let Some((_, _, kept)) = kept {
+                    kept.stood_in_for = ready.stood_in_for.clone();
+                }
+                Ok(Drawn::By(ready))
+            }
+            Ok(Drawn::Waiting) => Ok(Drawn::Waiting),
+            Ok(Drawn::NotInThisStep) | Err(_) => Err(why),
+        }
+    }
+
+    /// What draws the meshes laid out as `layout` of `material` in `step` by the effect at `effect` of the pack: bound now where its pipeline is built, or asked of a worker.
+    fn ready_by(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        (material, layout): (&Arc<FedMaterial>, &Arc<VertexLayout>),
+        step: Step,
+        effect: Option<usize>,
+    ) -> Result<Drawn, String> {
+        let at = Arc::as_ptr(material) as usize;
         let pack = Arc::clone(&self.pack);
-        let Some(picked) = Self::asked(&pack, &self.effects, material, step)? else {
+        let Some(picked) = Self::asked(&pack, effect, material, step)? else {
             return Ok(Drawn::NotInThisStep);
         };
         let (effect, technique, pass) = (picked.effect, picked.technique, picked.pass);
@@ -406,6 +466,7 @@ impl FedWorld {
             reference,
             effect: effect.name.as_str().into(),
             technique: technique.name.as_str().into(),
+            stood_in_for: None,
         };
         let known = self.known.entry(at).or_insert_with(|| Known {
             material: Arc::clone(material),
@@ -464,6 +525,7 @@ impl FedWorld {
         // What draws each mesh in each step, worked out once a draw; and whether the mesh waits for its pipeline of the G-buffer.
         let mut of_draw: Vec<[Option<Ready>; 2]> = Vec::with_capacity(draws.len());
         let mut waits = vec![false; draws.len()];
+        self.marked.clear();
         for (index, draw) in draws.iter().enumerate() {
             let mut both = [None, None];
             let Some(material) = &draw.mesh.fed else {
@@ -476,8 +538,14 @@ impl FedWorld {
                 }
                 match self.ready(device, queue, material, &draw.mesh.layout, step) {
                     Ok(Drawn::By(ready)) => {
-                        if step == Step::GBuffer {
-                            self.report.own += 1;
+                        match (&ready.stood_in_for, step) {
+                            (None, Step::GBuffer) => self.report.own += 1,
+                            (Some(why), Step::GBuffer) => {
+                                let key = (self.effect_name(material.effect), why.to_string());
+                                *self.report.by_default.entry(key).or_default() += 1;
+                                self.marked.push(index as u32);
+                            }
+                            (_, Step::Cascade) => {}
                         }
                         both[at] = Some(ready);
                     }
@@ -497,6 +565,7 @@ impl FedWorld {
                         if step == Step::GBuffer {
                             let effect = self.effect_name(material.effect);
                             *self.report.refused.entry((effect, why)).or_default() += 1;
+                            self.marked.push(index as u32);
                         }
                     }
                 }
@@ -584,19 +653,25 @@ impl FedWorld {
 
     /// Make each group again that binds an arena made again since.
     fn bind_again(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
-        for held in self.bounds.iter_mut().flatten() {
-            let (bound, pass, at) = held;
+        for (slot, held) in self.bounds.iter_mut().enumerate() {
+            let Some((bound, pass, at)) = held else {
+                continue;
+            };
             if !self.feed.is_stale(bound) {
                 continue;
             }
             let Some(known) = self.known.get(at) else {
                 continue;
             };
-            let Some(effect) = self.effects.get(&known.material.effect) else {
+            // By the effect that draws it, which is the default where its own cannot.
+            let drawn_by = known.ready.iter().find(|(_, _, r)| r.bound == slot as u32);
+            let named = drawn_by.map(|(_, _, ready)| &*ready.effect);
+            let effects = self.pack.manifest().effects.iter();
+            let Some(effect) = effects.clone().find(|e| Some(e.name.as_str()) == named) else {
                 continue;
             };
             let given = Given {
-                effect: &self.pack.manifest().effects[*effect],
+                effect,
                 parameters: &known.material.parameters,
                 textures: &known.material.textures,
             };

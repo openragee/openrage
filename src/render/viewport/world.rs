@@ -241,13 +241,13 @@ impl RenderBridge {
         self.world.mode == Some(ShadingMode::Shaded) && self.world_shaded_drawable()
     }
 
-    /// How many meshes the last Shaded frame of the world left out because their pipeline was still being built.
+    /// How many pipelines the Shaded frames of the world still wait for: what one of them draws is left out until it comes.
     pub fn world_shaded_waiting(&self) -> usize {
         let report = self
             .renderer
             .world_fed_report()
             .filter(|_| self.world_shaded());
-        report.map_or(0, |report| report.waiting)
+        report.map_or(0, |report| report.pipelines.building())
     }
 
     /// What the last Shaded frame of the world drew by the game's own programs and left out; none where it is not drawn by them.

@@ -73,6 +73,12 @@ const LEDGER: &[Entry] = &[
         Kind::Overlay,
     ),
     entry(
+        WORLD_PIPELINES,
+        "super::shader::refused_shader()",
+        "the mark of what a Shaded frame of a world drew by the game's default effect or did not draw, in another flat tint",
+        Kind::Overlay,
+    ),
+    entry(
         PLAIN,
         "source",
         "Solid, Material and the channel views of a drawable, and Wireframe, Solid and Material of a world's instances",

@@ -41,6 +41,7 @@ pub(super) type ByBucket = [Option<wgpu::RenderPipeline>; WorldBucket::COUNT];
 pub(super) struct Pipelines {
     shader: wgpu::ShaderModule,
     pick: wgpu::ShaderModule,
+    refused: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
     seen: wgpu::PipelineLayout,
     colour_format: wgpu::TextureFormat,
@@ -58,6 +59,8 @@ pub(super) struct Laid {
     pub(super) wire: ByBucket,
     /// What a person picked, in a flat tint over the surface the frame drew of it.
     pub(super) picked: wgpu::RenderPipeline,
+    /// What the game's own shader does not draw of a Shaded frame, in another flat tint over what the frame drew of it or where it would stand.
+    pub(super) refused: wgpu::RenderPipeline,
     /// What feeds the inputs the layout has no element for, bound after the instances; none where it has them all.
     pub(super) defaults: Option<wgpu::Buffer>,
 }
@@ -106,6 +109,10 @@ impl Pipelines {
             label: Some("viewport-world-pick-shader"),
             source: wgpu::ShaderSource::Wgsl(super::shader::pick_shader().into()),
         });
+        let refused = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("viewport-world-refused-shader"),
+            source: wgpu::ShaderSource::Wgsl(super::shader::refused_shader().into()),
+        });
         let seen = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("viewport-world-pick-pipeline-layout"),
             bind_group_layouts: &[Some(camera)],
@@ -114,6 +121,7 @@ impl Pipelines {
         Self {
             shader,
             pick,
+            refused,
             layout,
             seen,
             colour_format,
@@ -244,37 +252,41 @@ impl Pipelines {
         let wire = [wire.clone(), wire.clone(), None, wire];
 
         // ⚠ Held in front as a decal is: the overlay's stage and the world's place a vertex by the same arithmetic, which two programs are not bound to round alike.
-        let picked = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("viewport-world-pick-pipeline"),
-            layout: Some(&self.seen),
-            vertex: wgpu::VertexState {
-                module: &self.pick,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &buffers,
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_STENCIL_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
-                stencil: wgpu::StencilState::default(),
-                bias: DECAL_BIAS,
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &self.pick,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: self.colour_format,
-                    blend: over,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let mark = |label: &str, module: &wgpu::ShaderModule| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&self.seen),
+                vertex: wgpu::VertexState {
+                    module,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: &buffers,
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_STENCIL_FORMAT,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                    stencil: wgpu::StencilState::default(),
+                    bias: DECAL_BIAS,
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module,
+                    entry_point: Some("fs_main"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: self.colour_format,
+                        blend: over,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let picked = mark("viewport-world-pick-pipeline", &self.pick);
+        let refused = mark("viewport-world-refused-pipeline", &self.refused);
         let defaults = (!read.default_bytes.is_empty()).then(|| {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("viewport-world-defaults"),
@@ -287,6 +299,7 @@ impl Pipelines {
             material,
             wire,
             picked,
+            refused,
             defaults,
         }
     }

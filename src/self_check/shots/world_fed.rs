@@ -301,17 +301,21 @@ impl Shell {
                 let listed = counted.iter();
                 listed.map(|(effect, meshes)| serde_json::json!({ "effect": effect, "meshes": meshes })).collect()
             };
-            let refused: Vec<_> = (report.refused.iter())
-                .map(|((effect, why), meshes)| {
+            let with_reasons = |listed: &std::collections::BTreeMap<(String, String), usize>| -> Vec<_> {
+                let rows = listed.iter();
+                rows.map(|((effect, why), meshes)| {
                     serde_json::json!({ "effect": effect, "why": why, "meshes": meshes })
                 })
-                .collect();
+                .collect()
+            };
+            let (by_default, refused) = (with_reasons(&report.by_default), with_reasons(&report.refused));
             let pipelines = report.pipelines;
             serde_json::json!({
                 "draws_camera": report.draws.first(),
                 "draws_cascades": report.draws.get(1..),
                 "meshes_by_their_own_effect": report.own,
-                "meshes_refused": refused,
+                "meshes_by_the_default_effect": by_default,
+                "meshes_not_drawn": refused,
                 "meshes_not_drawn_yet": by_effect(&report.not_drawn_yet),
                 "meshes_waiting": report.waiting,
                 "per_draw_bytes": report.wrote.draw_bytes,

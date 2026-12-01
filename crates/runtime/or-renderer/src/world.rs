@@ -200,6 +200,9 @@ pub(crate) struct Placed {
 /// The flat tint the overlay marks what a person picked in, and how much of the surface under it it takes the place of: a warm light that no surface of a world has by itself.
 pub const PICK_TINT: [f32; 4] = [1.0, 0.62, 0.1, 0.45];
 
+/// The flat tint the overlay marks what a Shaded frame drew by the game's default effect in place of its own, or did not draw: a colour no surface is lit to.
+pub const REFUSED_TINT: [f32; 4] = [1.0, 0.1, 0.8, 0.45];
+
 impl WorldInstance {
     /// The instance `matrix` places, its surface multiplied by `tint`.
     pub fn of(matrix: glam::Mat4, tint: [f32; 4]) -> Self {
@@ -268,6 +271,8 @@ pub(crate) struct World {
     cascades: Option<shadow::Cascades>,
     /// The world as the game's own programs draw it, where a pack was given.
     fed: Option<fed::FedWorld>,
+    /// Whether the overlay marks what a Shaded frame drew by the game's default effect or did not draw.
+    marks_refused: bool,
     /// What a person picked, drawn again over the frame: its draws, and the instances they place.
     picked: Vec<WorldDraw>,
     picked_instances: Option<wgpu::Buffer>,
@@ -408,6 +413,7 @@ impl World {
             spheres: Vec::new(),
             cascades: None,
             fed: None,
+            marks_refused: false,
             picked: Vec::new(),
             picked_instances: None,
             alike: RefCell::default(),
@@ -671,8 +677,11 @@ impl World {
             ShadingMode::Wireframe => |laid| &laid.wire,
             ShadingMode::Solid => |laid| &laid.solid,
             ShadingMode::Material | ShadingMode::Channel => |laid| &laid.material,
-            // The frame of the game's own programs has drawn it; the mark of a pick is laid over that.
-            ShadingMode::Shaded => return self.record_picked(pass, camera),
+            // The frame of the game's own programs has drawn it; the marks of the overlay are laid over that.
+            ShadingMode::Shaded => {
+                self.record_refused(pass, camera);
+                return self.record_picked(pass, camera);
+            }
         };
         if self.draws_anything() {
             pass.set_bind_group(0, camera, &[]);
@@ -730,6 +739,39 @@ impl World {
     pub(crate) fn record_fed_cascade(&self, pass: &mut wgpu::RenderPass<'_>, tile: u32) {
         if let Some(fed) = &self.fed {
             fed.record(pass, 1 + tile as usize, &self.draws);
+        }
+    }
+
+    /// Draw again, in the overlay's tint for it, each mesh the last Shaded frame drew by the game's default effect in place of its own or did not draw, where a person asked for the marks.
+    fn record_refused(&self, pass: &mut wgpu::RenderPass<'_>, camera: &wgpu::BindGroup) {
+        let Some(fed) = self.fed.as_ref().filter(|_| self.marks_refused) else {
+            return;
+        };
+        pass.set_bind_group(0, camera, &[]);
+        for at in fed.marked() {
+            let at = *at as usize;
+            let (Some(draw), Some(laid), Some(part)) =
+                (self.draws.get(at), self.laid_of.get(at), self.parts.get(at))
+            else {
+                continue;
+            };
+            let Some(Some(instances)) = self.instances.get(*part as usize) else {
+                continue;
+            };
+            let mesh = &draw.mesh;
+            pass.set_pipeline(&laid.refused);
+            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            pass.set_vertex_buffer(1, instances.slice(..));
+            if let Some(defaults) = laid.defaults.as_ref() {
+                pass.set_vertex_buffer(2, defaults.slice(..));
+            }
+            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            let first = part * self.per;
+            pass.draw_indexed(
+                mesh.first_index..mesh.first_index + mesh.index_count,
+                mesh.base_vertex,
+                draw.instances.start - first..draw.instances.end - first,
+            );
         }
     }
 
@@ -887,6 +929,11 @@ impl ViewportRenderer {
     pub fn set_world_spheres(&mut self, spheres: &[[f32; 4]]) {
         self.world.spheres.clear();
         self.world.spheres.extend_from_slice(spheres);
+    }
+
+    /// Mark, over a Shaded frame of the world, each mesh the game's default effect drew in place of its own and each that was not drawn; off until set.
+    pub fn set_world_refusals_marked(&mut self, marked: bool) {
+        self.world.marks_refused = marked;
     }
 
     /// What the last Shaded frame of the world drew by the game's programs and left out; `None` where no pack was given.

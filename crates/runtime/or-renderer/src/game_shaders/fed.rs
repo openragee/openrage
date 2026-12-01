@@ -221,15 +221,28 @@ pub struct Entity<'a> {
     pub world: Mat4,
     /// `globalScalars`: the entity's alpha, its artificial and natural ambient scales, and its emissive scale.
     pub scalars: [f32; 4],
+    /// `globalFade`: how much of each pixel of a square of two by two it keeps.
+    pub fade: [f32; 4],
+    /// The third number of `globalScalars2`: one where it stands in an interior.
+    pub interior: f32,
+    /// `tintPaletteSelector`: the row of its material's palette it is tinted by.
+    pub tint: [f32; 2],
+    /// `_globalEntityScale`: its scale across and up, and one over each.
+    pub scale: [f32; 4],
     /// The skin matrices of its pose in the order its mesh's vertices name them; at rest where there is none.
     pub bones: Option<&'a [Mat4]>,
 }
 
 impl Entity<'_> {
+    /// An entity at `world` that is whole, out of doors, untinted and unscaled: what one drawable alone is drawn as.
     pub fn at(world: Mat4) -> Self {
         Self {
             world,
             scalars: [1.0; 4],
+            fade: [1.0; 4],
+            interior: 0.0,
+            tint: [0.0; 2],
+            scale: [1.0; 4],
             bones: None,
         }
     }
@@ -242,6 +255,11 @@ enum Written {
     WorldView,
     WorldViewProj,
     Scalars,
+    Fade,
+    /// The third number of the variable alone: the others are the frame's.
+    Interior,
+    Tint,
+    Scale,
     Bones,
 }
 
@@ -251,9 +269,56 @@ fn written(name: &str) -> Option<Written> {
         "gWorldView" => Written::WorldView,
         "gWorldViewProj" | "matWheelWorldViewProj" => Written::WorldViewProj,
         "globalScalars" => Written::Scalars,
+        "globalFade" => Written::Fade,
+        "globalScalars2" => Written::Interior,
+        "tintPaletteSelector" => Written::Tint,
+        "_globalEntityScale" => Written::Scale,
         "gBoneMtx" => Written::Bones,
         _ => return None,
     })
+}
+
+/// Each variable of `layout` a draw writes over, where the game sets the variables `per_draw` for a draw: what, its offset and its room in words.
+fn draw_writes(layout: &ConstantBuffer, per_draw: &[PerDraw]) -> Vec<(Written, usize, usize)> {
+    let set = |name: &str| per_draw.iter().any(|(set, _)| *set == name);
+    let variables = layout.variables.iter().filter(|v| set(&v.name));
+    variables
+        .filter_map(|v| Some((written(&v.name)?, v.offset as usize, (v.size / 4) as usize)))
+        .collect()
+}
+
+/// Write what the game sets for a draw of `entity` in the view `seen` over `run`, a buffer filled for the frame, at each of `writes`.
+fn write_entity(
+    run: &mut [u8],
+    writes: &[(Written, usize, usize)],
+    entity: &Entity<'_>,
+    seen: &View,
+) {
+    for (what, at, room) in writes {
+        let matrix = |m: Mat4, run: &mut [u8]| {
+            if *room >= 16 {
+                put(run, *at, &columns(m));
+            }
+        };
+        match what {
+            Written::World => matrix(entity.world, run),
+            Written::WorldView => matrix(seen.view * entity.world, run),
+            Written::WorldViewProj => matrix(seen.projection * seen.view * entity.world, run),
+            Written::Scalars => put(run, *at, &entity.scalars[..(*room).min(4)]),
+            Written::Fade => put(run, *at, &entity.fade[..(*room).min(4)]),
+            // The timer, the balance of day and night and the rim's scale beside it are the frame's.
+            Written::Interior if *room >= 3 => put(run, *at + 8, &[entity.interior]),
+            Written::Interior => {}
+            Written::Tint => put(run, *at, &entity.tint[..(*room).min(2)]),
+            Written::Scale => put(run, *at, &entity.scale[..(*room).min(4)]),
+            Written::Bones => {
+                if let Some(bones) = entity.bones {
+                    let posed = posed_bones(bones);
+                    put(run, *at, &posed[..posed.len().min(*room)]);
+                }
+            }
+        }
+    }
 }
 
 /// A constant buffer as one material's pass holds it before a frame's and a draw's values.
@@ -338,8 +403,8 @@ pub struct Feed {
     views: Vec<View>,
     /// A template filled for a view of this frame.
     filled: HashMap<(u32, u32), Vec<u8>>,
-    /// Where each buffer written for the entity in hand lies, by its template and its view.
-    of_entity: Vec<(u32, u32, u32)>,
+    /// Where each buffer written for the entity in hand lies, by its template, its view and the row of a palette it holds.
+    of_entity: Vec<(u32, u32, [u32; 2], u32)>,
     frames: u64,
     copies: usize,
 }
@@ -422,17 +487,15 @@ impl Feed {
         }
         let size = constant.size as usize;
         let variables = constant.layout.iter().flat_map(|layout| &layout.variables);
-        let (mut of_the_engine, mut of_the_draw) = (Vec::new(), Vec::new());
+        let mut of_the_engine = Vec::new();
         for variable in variables {
             let (offset, room) = (variable.offset as usize, (variable.size / 4) as usize);
             if let Some(name) = names().get(variable.name.as_str()) {
                 of_the_engine.push((*name, offset, room));
             }
-            let set = self.per_draw.iter().any(|(set, _)| *set == variable.name);
-            if let Some(what) = written(&variable.name).filter(|_| set) {
-                of_the_draw.push((what, offset, room));
-            }
         }
+        let of_the_draw = (constant.layout.as_ref())
+            .map_or_else(Vec::new, |layout| draw_writes(layout, &self.per_draw));
         let at = match constant.class {
             Class::PerFrame => self.frame.push(&key.2, size),
             _ => 0,
@@ -568,8 +631,18 @@ impl Feed {
                 Class::PerDraw { of_view: true } => view,
                 _ => 0,
             };
-            let held = (self.of_entity.iter()).find(|(t, v, _)| (*t, *v) == (*template, of));
-            if let Some((_, _, offset)) = held {
+            // ⚠ Two materials of one entity may be tinted by palettes of two heights: a buffer that holds the row is the entity's for that row alone.
+            let tinted = made
+                .of_the_draw
+                .iter()
+                .any(|(what, ..)| *what == Written::Tint);
+            let row = match tinted {
+                true => entity.tint.map(f32::to_bits),
+                false => [0; 2],
+            };
+            let held =
+                (self.of_entity.iter()).find(|(t, v, r, _)| (*t, *v, *r) == (*template, of, row));
+            if let Some((.., offset)) = held {
                 out.push(*offset);
                 continue;
             }
@@ -580,29 +653,9 @@ impl Feed {
             let filled = (self.filled.entry((*template, of))).or_insert_with(|| made.filled(seen));
             let offset = self.draw.push(filled, made.size);
             let run = self.draw.run_mut(offset, made.size);
-            for (what, at, room) in &made.of_the_draw {
-                let matrix = |m: Mat4, run: &mut [u8]| {
-                    if *room >= 16 {
-                        put(run, *at, &columns(m));
-                    }
-                };
-                match what {
-                    Written::World => matrix(entity.world, run),
-                    Written::WorldView => matrix(seen.view * entity.world, run),
-                    Written::WorldViewProj => {
-                        matrix(seen.projection * seen.view * entity.world, run);
-                    }
-                    Written::Scalars => put(run, *at, &entity.scalars[..(*room).min(4)]),
-                    Written::Bones => {
-                        if let Some(bones) = entity.bones {
-                            let posed = posed_bones(bones);
-                            put(run, *at, &posed[..posed.len().min(*room)]);
-                        }
-                    }
-                }
-            }
+            write_entity(run, &made.of_the_draw, entity, seen);
             self.copies += 1;
-            self.of_entity.push((*template, of, offset));
+            self.of_entity.push((*template, of, row, offset));
             out.push(offset);
         }
     }

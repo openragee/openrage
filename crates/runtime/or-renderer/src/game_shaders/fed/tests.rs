@@ -25,6 +25,71 @@ fn layout_of(name: &str, variables: &[&str]) -> ConstantBuffer {
 }
 
 #[test]
+fn a_draw_writes_an_entitys_scalars_stipple_interior_flag_tint_row_and_scale_over_the_frames() {
+    // The buffer of the frame's and the entity's scalars as the game's programs declare it, in the places they read; and one of a tinted tree's.
+    let scalars = ConstantBuffer {
+        name: "misc_globals".into(),
+        size: 224,
+        variables: vec![
+            variable("globalFade", 0, 16),
+            variable("globalScreenSize", 16, 16),
+            variable("globalScalars", 192, 16),
+            variable("globalScalars2", 208, 16),
+        ],
+    };
+    let of_a_tree = ConstantBuffer {
+        name: "locals".into(),
+        size: 32,
+        variables: vec![
+            variable("tintPaletteSelector", 0, 8),
+            variable("_globalEntityScale", 16, 16),
+        ],
+    };
+    let per_draw = per_draw();
+    let entity = Entity {
+        scalars: [1.0, 0.2, 0.5, 1.0],
+        fade: [1.0, 0.0, 0.0, 1.0],
+        interior: 1.0,
+        tint: [0.375, 0.0],
+        scale: [2.0, 3.0, 0.5, 1.0 / 3.0],
+        ..Entity::at(Mat4::IDENTITY)
+    };
+    let seen = View::of(&EngineConstants::default());
+    let floats = |bytes: &[u8]| -> Vec<f32> {
+        let words = bytes.chunks_exact(4);
+        words
+            .map(|word| f32::from_le_bytes(word.try_into().expect("four bytes")))
+            .collect()
+    };
+    // The frame's values lie in the buffer: every word its own number, so that what a draw leaves is told from what it writes.
+    let frame: Vec<f32> = (0..56).map(|word| 100.0 + word as f32).collect();
+    let mut run: Vec<u8> = frame.iter().flat_map(|word| word.to_le_bytes()).collect();
+    write_entity(&mut run, &draw_writes(&scalars, &per_draw), &entity, &seen);
+    let wrote = floats(&run);
+    assert_eq!(wrote[0..4], entity.fade);
+    assert_eq!(wrote[48..52], entity.scalars);
+    // Of the second scalars the third alone is the entity's: the timer, the balance of day and night and the rim's scale stay the frame's.
+    assert_eq!(wrote[52..56], [frame[52], frame[53], 1.0, frame[55]]);
+    assert_eq!(wrote[4..48], frame[4..48], "the rest is the frame's");
+    let mut run = vec![0u8; 32];
+    write_entity(
+        &mut run,
+        &draw_writes(&of_a_tree, &per_draw),
+        &entity,
+        &seen,
+    );
+    let wrote = floats(&run);
+    assert_eq!(wrote[0..2], entity.tint);
+    assert_eq!(wrote[4..8], entity.scale);
+    // A variable the profile does not list is no draw's, whatever this knows how to write.
+    let unlisted: Vec<PerDraw> = (per_draw.iter().copied())
+        .filter(|(name, _)| *name != "globalFade")
+        .collect();
+    let writes = draw_writes(&scalars, &unlisted);
+    assert!(writes.iter().all(|(what, ..)| *what != Written::Fade));
+}
+
+#[test]
 fn a_buffer_is_of_the_class_of_the_most_frequent_thing_written_to_it() {
     let per_draw = per_draw();
     let class = |variables: &[&str]| class_of(&layout_of("b", variables), &per_draw);
@@ -169,9 +234,8 @@ fn drawn(fault: Option<Fault>, arenas: Option<[u64; 3]>) -> Option<([Rendered; 2
     for (at, (place, scalars, _)) in ENTITIES.iter().enumerate() {
         feed.entity();
         let entity = Entity {
-            world: Mat4::from_translation(*place),
             scalars: [scalars[0], scalars[1], 1.0, 1.0],
-            bones: None,
+            ..Entity::at(Mat4::from_translation(*place))
         };
         for view in 0..2u32 {
             let read = match fault {

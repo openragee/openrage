@@ -1,6 +1,7 @@
 //! What GTA V's frame states of a draw, as data a renderer reads: the variables the game sets before each draw of an entity, the technique a draw takes in each step of the frame, and the render states of a step where a pass states none.
 
 use or_io::gta5::shaders::render_state::{self as rs, RenderState};
+use or_world::streaming::Level;
 
 /// A variable of a constant buffer the game sets for a draw.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,20 +25,197 @@ const fn of_view(name: &'static str) -> PerDraw {
     }
 }
 
+/// The variable that holds an entity's alpha, the scales of the artificial and of the natural ambient light it takes, and the scale of what it emits.
+pub const SCALARS: &str = "globalScalars";
+/// The variable whose third number says the entity stands in an interior; the others are the frame's.
+pub const SCALARS2: &str = "globalScalars2";
+/// The variable that holds how much of each pixel of a square of two by two an entity that fades keeps.
+pub const FADE: &str = "globalFade";
+/// The variable that holds the row of its palette a material is tinted by.
+pub const TINT_SELECTOR: &str = "tintPaletteSelector";
+/// The variable that holds an entity's scale across and up, and one over each, which a tree's programs take out of its matrix.
+pub const ENTITY_SCALE: &str = "_globalEntityScale";
+/// The sampler a material's tint palette is bound to.
+pub const TINT_PALETTE: &str = "TintPaletteSampler";
+
 /// The variables the game sets for a draw: a constant buffer that holds one is written again for each entity, and one that holds a product with the view for each view the entity is drawn in.
 // ⚠ A variable the game sets for a draw that is missing here is drawn with the frame's value for every entity, and nothing fails.
 pub const PER_DRAW: &[PerDraw] = &[
     of_entity("gWorld"),
     of_view("gWorldView"),
     of_view("gWorldViewProj"),
-    of_entity("globalScalars"),
-    of_entity("globalScalars2"),
-    of_entity("globalFade"),
-    of_entity("tintPaletteSelector"),
+    of_entity(SCALARS),
+    of_entity(SCALARS2),
+    of_entity(FADE),
+    of_entity(TINT_SELECTOR),
+    of_entity(ENTITY_SCALE),
     of_entity("gBoneMtx"),
     of_entity("matWheelWorld"),
     of_view("matWheelWorldViewProj"),
 ];
+
+/// The bit of an archetype's flags that has the game scale the ambient light on its entities at all: without it an entity takes the whole of both.
+const SCALES_AMBIENT: u32 = 1 << 29;
+
+/// Whether an archetype of the flags `flags` has its entities' ambient light scaled.
+pub const fn scales_ambient(flags: u32) -> bool {
+    flags & SCALES_AMBIENT != 0
+}
+
+/// The byte of an entity's natural ambient scale that hands both scales over to the time cycle at the entity's place.
+pub const ASKS_THE_CYCLE: u8 = 255;
+
+/// What an entity's file states of how it is drawn, as the one word an instance carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EntityWord {
+    /// `ambientOcclusionMultiplier`.
+    pub natural: u8,
+    /// `artificialAmbientOcclusion`.
+    pub artificial: u8,
+    /// `tintValue`, held to a byte.
+    pub tint: u8,
+    /// Whether its archetype has its ambient light scaled.
+    pub scales_ambient: bool,
+    /// Whether an interior places it.
+    pub interior: bool,
+}
+
+impl EntityWord {
+    /// An entity that states nothing: both bytes whole, the first row of its palette, out of doors.
+    pub const UNSTATED: Self = Self {
+        natural: u8::MAX,
+        artificial: u8::MAX,
+        tint: 0,
+        scales_ambient: false,
+        interior: false,
+    };
+
+    pub const fn packed(self) -> u32 {
+        (self.natural as u32)
+            | (self.artificial as u32) << 8
+            | (self.tint as u32) << 16
+            | (self.scales_ambient as u32) << 24
+            | (self.interior as u32) << 25
+    }
+
+    pub const fn of(word: u32) -> Self {
+        Self {
+            natural: word as u8,
+            artificial: (word >> 8) as u8,
+            tint: (word >> 16) as u8,
+            scales_ambient: word & (1 << 24) != 0,
+            interior: word & (1 << 25) != 0,
+        }
+    }
+}
+
+/// What the game sets for a draw of one entity beside its matrices, as the numbers of the variables it sets.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DrawValues {
+    /// [`SCALARS`]: the alpha, the artificial and the natural ambient scale, and the emissive scale.
+    pub scalars: [f32; 4],
+    /// [`FADE`].
+    pub fade: [f32; 4],
+    /// The third number of [`SCALARS2`]: one in an interior.
+    pub interior: f32,
+    /// The row of its material's palette it is tinted by, before the palette's height is known.
+    pub tint_row: u8,
+    /// Whether it fades, and is drawn into the G-buffer by the technique that clips.
+    pub fading: bool,
+    /// Whether its natural byte hands its ambient scales over to the time cycle, whose rule at a place is not read: both are then left at one.
+    pub asks_the_cycle: bool,
+}
+
+/// The scales of the artificial and of the natural ambient light an entity takes, and whether its bytes hand them over to the time cycle.
+// ⚠ The cycle's own scale at a place is the game's code and no file's: an entity that asks for it is drawn at one, as one drawable alone is, and counted.
+pub fn ambient_scales(entity: EntityWord) -> ([f32; 2], bool) {
+    match (entity.scales_ambient, entity.natural) {
+        (false, _) => ([1.0, 1.0], false),
+        (true, ASKS_THE_CYCLE) => ([1.0, 1.0], true),
+        (true, natural) => (
+            [
+                f32::from(entity.artificial) / 255.0,
+                f32::from(natural) / 255.0,
+            ],
+            false,
+        ),
+    }
+}
+
+/// How much of each pixel of a square of two by two an entity of the alpha `alpha` keeps, by the pixel's place: `x % 2 + 2 * (y % 2)`. A program discards a pixel whose number is under one.
+// The alpha is read in steps of eight: under two steps nothing is kept, then one pixel of the four, then the two of one diagonal, then all but one, and from 26 steps the whole.
+pub fn stipple(alpha: u8) -> [f32; 4] {
+    let kept: [bool; 4] = match alpha >> 3 {
+        0..=1 => [false; 4],
+        2..=10 => [true, false, false, false],
+        11..=19 => [true, false, false, true],
+        20..=25 => [true, true, false, true],
+        _ => [true; 4],
+    };
+    kept.map(|kept| f32::from(u8::from(kept)))
+}
+
+/// The share of its pixels an entity of the alpha `alpha` keeps.
+pub fn coverage(alpha: u8) -> f32 {
+    stipple(alpha).iter().sum::<f32>() / 4.0
+}
+
+/// An instance's fade, to 1 either side of nought, as the byte the game counts an alpha in.
+pub fn alpha_of(fade: f32) -> u8 {
+    (fade.abs().clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+/// What the game sets for a draw of the entity `entity` that is as opaque as `fade` says, to 1 either side of nought.
+// ⚠ In the G-buffer the alpha stays whole and the stipple carries the fade; the emissive scale is one, which is what the game sets for a draw of a map's entity.
+pub fn draw_values(entity: EntityWord, fade: f32) -> DrawValues {
+    let alpha = alpha_of(fade);
+    let ([artificial, natural], asks_the_cycle) = ambient_scales(entity);
+    DrawValues {
+        scalars: [1.0, artificial, natural, 1.0],
+        fade: stipple(alpha),
+        interior: f32::from(u8::from(entity.interior)),
+        tint_row: entity.tint,
+        fading: alpha < u8::MAX,
+        asks_the_cycle,
+    }
+}
+
+/// The band past its distance each level fades out over, in metres, by `Level as usize`: what an install's visual settings state under the names `get` reads, and the core's own band where they state none.
+pub fn fade_bands(get: &dyn Fn(&str, f32) -> f32) -> [f32; Level::COUNT] {
+    let named = [
+        (Level::OrphanHd, "lod.fadedist.orphanhd"),
+        (Level::Hd, "lod.fadedist.hd"),
+        (Level::Lod, "lod.fadedist.lod"),
+        (Level::Slod1, "lod.fadedist.slod1"),
+        (Level::Slod2, "lod.fadedist.slod2"),
+        (Level::Slod3, "lod.fadedist.slod3"),
+        (Level::Slod4, "lod.fadedist.slod4"),
+    ];
+    let mut bands = [or_world::streaming::FADE; Level::COUNT];
+    for (level, name) in named {
+        let stated = get(name, bands[level as usize]);
+        // A band a level cannot fade over is no band: the core's own is kept.
+        if stated.is_finite() && stated > 0.0 {
+            bands[level as usize] = stated;
+        }
+    }
+    bands
+}
+
+/// What [`TINT_SELECTOR`] holds for an entity tinted by the row `row` of a palette of `height` rows: the row as a share of the height, held to the last row, and nought.
+pub fn tint_selector(row: u8, height: u32) -> [f32; 2] {
+    let height = height.max(1);
+    let row = u32::from(row).min(height - 1);
+    [row as f32 / height as f32, 0.0]
+}
+
+/// What [`ENTITY_SCALE`] holds for an entity whose matrix is `to_world`: its scale across and up, and one over each.
+pub fn entity_scale(to_world: &glam::Mat4) -> [f32; 4] {
+    let across = to_world.x_axis.truncate().length();
+    let up = to_world.z_axis.truncate().length();
+    let over = |scale: f32| if scale > 0.0 { 1.0 / scale } else { 1.0 };
+    [across, up, over(across), over(up)]
+}
 
 /// A step of the frame that draws a world's entities.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -273,5 +451,130 @@ mod tests {
             of_view,
             ["gWorldView", "gWorldViewProj", "matWheelWorldViewProj"]
         );
+    }
+    // ⚠ The tests below hold the code to the feed notes, not to the game: each expected number is worked out here from the notes' rule.
+    #[test]
+    fn an_entitys_ambient_bytes_scale_its_light_where_its_archetype_says_so() {
+        let stated = EntityWord {
+            natural: 128,
+            artificial: 51,
+            scales_ambient: true,
+            ..EntityWord::UNSTATED
+        };
+        assert_eq!(EntityWord::of(stated.packed()), stated);
+        // Each byte over 255, the artificial scale before the natural as the variable holds them.
+        let values = draw_values(stated, 1.0);
+        assert_eq!(values.scalars, [1.0, 51.0 / 255.0, 128.0 / 255.0, 1.0]);
+        assert!(!values.asks_the_cycle);
+        // An archetype without the bit takes the whole of both, whatever its entity states.
+        let unscaled = EntityWord {
+            scales_ambient: false,
+            ..stated
+        };
+        assert_eq!(draw_values(unscaled, 1.0).scalars, [1.0; 4]);
+        assert!(scales_ambient(1 << 29) && !scales_ambient(!(1 << 29)));
+        // A natural byte of 255 hands both over to the cycle: left at one, and said.
+        let dynamic = EntityWord {
+            natural: ASKS_THE_CYCLE,
+            ..stated
+        };
+        let values = draw_values(dynamic, 1.0);
+        assert_eq!(values.scalars, [1.0; 4]);
+        assert!(values.asks_the_cycle);
+        // An interior's entity says so in the third number of the second scalars.
+        let inside = EntityWord {
+            interior: true,
+            ..EntityWord::UNSTATED
+        };
+        assert_eq!(draw_values(inside, 1.0).interior, 1.0);
+        assert_eq!(draw_values(EntityWord::UNSTATED, 1.0).interior, 0.0);
+    }
+
+    #[test]
+    fn a_fading_entity_keeps_the_pixels_of_its_stipple_and_takes_the_technique_that_clips() {
+        // The share of pixels kept, by the alpha in steps of eight: none under 16, a quarter to 87, a half to 159, three quarters to 207, the whole above.
+        let share = |alpha: u8| match alpha / 8 {
+            0..=1 => 0.0,
+            2..=10 => 0.25,
+            11..=19 => 0.5,
+            20..=25 => 0.75,
+            _ => 1.0,
+        };
+        for alpha in 0..=u8::MAX {
+            assert_eq!(coverage(alpha), share(alpha), "{alpha}");
+            // A pattern kept at one alpha is kept at every greater one: nothing flickers as an entity fades in.
+            let (now, next) = (stipple(alpha), stipple(alpha.saturating_add(1)));
+            assert!(now.iter().zip(&next).all(|(now, next)| now <= next));
+        }
+        // Half is a diagonal of the square: the first and the last of the four.
+        assert_eq!(stipple(128), [1.0, 0.0, 0.0, 1.0]);
+        // An instance's fade either side of nought is its alpha, and anything short of whole fades.
+        assert_eq!(
+            (alpha_of(1.0), alpha_of(-0.5), alpha_of(0.0)),
+            (255, 128, 0)
+        );
+        let half = draw_values(EntityWord::UNSTATED, -0.5);
+        assert!(half.fading && half.fade == stipple(128));
+        assert_eq!(
+            half.scalars[0], 1.0,
+            "the alpha stays whole in the G-buffer"
+        );
+        assert!(!draw_values(EntityWord::UNSTATED, 1.0).fading);
+        let facts = EntityFacts {
+            fading: half.fading,
+        };
+        assert_eq!(
+            technique(
+                Step::GBuffer,
+                bucket::OPAQUE,
+                facts,
+                MaterialFacts::default()
+            ),
+            Some("deferredalphaclip_draw")
+        );
+    }
+
+    #[test]
+    fn an_entitys_tint_value_picks_the_row_of_its_palette_and_its_scale_is_read_off_its_matrix() {
+        // The row over the palette's height, and the last row for a value past it.
+        assert_eq!(tint_selector(3, 8), [3.0 / 8.0, 0.0]);
+        assert_eq!(tint_selector(0, 8), [0.0, 0.0]);
+        assert_eq!(tint_selector(200, 8), [7.0 / 8.0, 0.0]);
+        assert_eq!(tint_selector(5, 0), [0.0, 0.0]);
+        let tinted = EntityWord {
+            tint: 3,
+            ..EntityWord::UNSTATED
+        };
+        assert_eq!(draw_values(tinted, 1.0).tint_row, 3);
+        // A matrix scaled by two across and by three up, turned and moved.
+        let turned = glam::Quat::from_rotation_z(0.7);
+        let scale = glam::Vec3::new(2.0, 2.0, 3.0);
+        let to_world = glam::Mat4::from_scale_rotation_translation(scale, turned, glam::Vec3::ONE);
+        let got = entity_scale(&to_world);
+        for (got, wanted) in got.iter().zip([2.0, 3.0, 1.0 / 2.0, 1.0 / 3.0]) {
+            assert!((got - wanted).abs() < 1e-5, "{got} is not {wanted}");
+        }
+    }
+
+    #[test]
+    fn a_level_fades_over_the_band_the_visual_settings_state_for_it() {
+        use or_io::gta5::data::visual_settings::VisualSettings;
+        // An install that states two of the seven, one of them a band nothing fades over.
+        let settings = VisualSettings::parse(
+            "lod.fadedist.slod2\t25.0\nlod.fadedist.hd 12.5\nlod.fadedist.lod 0\n",
+        );
+        let bands = fade_bands(&|name, default| settings.get_f32(name, default));
+        let core = or_world::streaming::FADE;
+        assert_eq!(bands[Level::Slod2 as usize], 25.0);
+        assert_eq!(bands[Level::Hd as usize], 12.5);
+        for unstated in [
+            Level::Lod,
+            Level::OrphanHd,
+            Level::Slod1,
+            Level::Slod3,
+            Level::Slod4,
+        ] {
+            assert_eq!(bands[unstated as usize], core, "{unstated:?}");
+        }
     }
 }

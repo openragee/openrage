@@ -36,6 +36,46 @@ pub struct FedMaterial {
     pub textures: Vec<(u32, wgpu::TextureView)>,
 }
 
+/// What the game sets for a draw of one entity of a world beside its matrices, as its title's profile works it out.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FedEntity {
+    /// The alpha, the artificial and the natural ambient scale, and the emissive scale.
+    pub scalars: [f32; 4],
+    /// How much of each pixel of a square of two by two it keeps.
+    pub fade: [f32; 4],
+    /// One where it stands in an interior.
+    pub interior: f32,
+    /// The row of its material's palette it is tinted by.
+    pub tint_row: u8,
+    /// Whether it fades, and is drawn into the G-buffer by the technique that clips.
+    pub fading: bool,
+}
+
+impl Default for FedEntity {
+    /// An entity that is whole, out of doors and tinted by the first row: what one drawable alone is drawn as.
+    fn default() -> Self {
+        Self {
+            scalars: [1.0; 4],
+            fade: [1.0; 4],
+            interior: 0.0,
+            tint_row: 0,
+            fading: false,
+        }
+    }
+}
+
+impl From<profile::DrawValues> for FedEntity {
+    fn from(values: profile::DrawValues) -> Self {
+        Self {
+            scalars: values.scalars,
+            fade: values.fade,
+            interior: values.interior,
+            tint_row: values.tint_row,
+            fading: values.fading,
+        }
+    }
+}
+
 /// The variables GTA V's profile says the game sets for a draw.
 pub fn per_draw() -> Vec<PerDraw> {
     let listed = profile::PER_DRAW.iter();
@@ -93,12 +133,14 @@ struct Ready {
     technique: Arc<str>,
     /// Why its own effect does not draw it, where the game's default effect does in its place.
     stood_in_for: Option<Arc<str>>,
+    /// How many rows the palette it is tinted by has, where it binds one.
+    palette_rows: Option<u32>,
 }
 
-/// A material met in a frame, kept while a mesh holds it, with what draws it for each layout and step it was drawn in.
+/// A material met in a frame, kept while a mesh holds it, with what draws it for each layout and step it was drawn in, an entity that fades apart from one that is whole.
 struct Known {
     material: Arc<FedMaterial>,
-    ready: Vec<(Arc<VertexLayout>, Step, Ready)>,
+    ready: Vec<(Arc<VertexLayout>, (Step, bool), Ready)>,
 }
 
 /// One indexed draw of one mesh of one entity in one view.
@@ -178,6 +220,9 @@ pub(crate) struct FedWorld {
     /// The draws of the frame the game's default effect draws or nothing does, which the overlay marks.
     marked: Vec<u32>,
 }
+
+/// Where, among what draws a mesh in each step, the G-buffer's pass for an entity that fades is kept.
+const FADING: usize = 2;
 
 /// The effect the game draws with where a material has none of its own.
 const DEFAULT_EFFECT: &str = "default";
@@ -337,7 +382,7 @@ impl FedWorld {
         pack: &'p GamePack,
         effect_at: Option<usize>,
         material: &FedMaterial,
-        step: Step,
+        (step, fading): (Step, bool),
     ) -> Result<Option<Picked<'p>>, String> {
         let Some(effect_at) = effect_at else {
             return Err("the pack has no effect of that name".to_string());
@@ -348,8 +393,8 @@ impl FedWorld {
             skinned: material.skinned,
             casts_by_a_map: has(profile::cascade_by_a_map(material.skinned)).is_some(),
         };
-        let Some(name) = profile::technique(step, material.bucket, EntityFacts::default(), facts)
-        else {
+        let entity = EntityFacts { fading };
+        let Some(name) = profile::technique(step, material.bucket, entity, facts) else {
             return Ok(None);
         };
         let technique_at = effect.techniques.iter().position(|t| t.name == name);
@@ -372,7 +417,7 @@ impl FedWorld {
         queue: &wgpu::Queue,
         material: &Arc<FedMaterial>,
         layout: &Arc<VertexLayout>,
-        step: Step,
+        step: (Step, bool),
     ) -> Result<Drawn, String> {
         let at = Arc::as_ptr(material) as usize;
         if let Some(known) = self.known.get(&at) {
@@ -394,7 +439,7 @@ impl FedWorld {
                 // Kept as what draws it, so that it is found with its reason.
                 let known = self.known.get_mut(&at);
                 let kept = known.and_then(|known| {
-                    let of = |(of, in_step, _): &&mut (Arc<VertexLayout>, Step, Ready)| {
+                    let of = |(of, in_step, _): &&mut (Arc<VertexLayout>, (Step, bool), Ready)| {
                         Arc::ptr_eq(of, layout) && *in_step == step
                     };
                     known.ready.iter_mut().find(of)
@@ -415,14 +460,15 @@ impl FedWorld {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         (material, layout): (&Arc<FedMaterial>, &Arc<VertexLayout>),
-        step: Step,
+        of: (Step, bool),
         effect: Option<usize>,
     ) -> Result<Drawn, String> {
         let at = Arc::as_ptr(material) as usize;
         let pack = Arc::clone(&self.pack);
-        let Some(picked) = Self::asked(&pack, effect, material, step)? else {
+        let Some(picked) = Self::asked(&pack, effect, material, of)? else {
             return Ok(Drawn::NotInThisStep);
         };
+        let step = of.0;
         let (effect, technique, pass) = (picked.effect, picked.technique, picked.pass);
         let (vertex, pixel) = pair_of(pass).ok_or("no pair of stages")?;
         let key = PassKey {
@@ -468,12 +514,17 @@ impl FedWorld {
             effect: effect.name.as_str().into(),
             technique: technique.name.as_str().into(),
             stood_in_for: None,
+            palette_rows: {
+                let palette = or_io::hash::string_hash_str(profile::TINT_PALETTE);
+                let bound = material.textures.iter().find(|(name, _)| *name == palette);
+                bound.map(|(_, view)| view.texture().height())
+            },
         };
         let known = self.known.entry(at).or_insert_with(|| Known {
             material: Arc::clone(material),
             ready: Vec::new(),
         });
-        (known.ready).push((Arc::clone(layout), step, ready.clone()));
+        (known.ready).push((Arc::clone(layout), of, ready.clone()));
         Ok(Drawn::By(ready))
     }
 
@@ -503,6 +554,7 @@ impl FedWorld {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         (draws, given, origin, set): (&[WorldDraw], &[Placed], &[u32], u64),
+        entities: &[FedEntity],
         views: Vec<View>,
         takes: &dyn Fn(usize, u32) -> bool,
     ) {
@@ -510,6 +562,11 @@ impl FedWorld {
         if (self.made_for.as_ref()).is_some_and(|(of, seen)| *of == set && *seen == views) {
             return;
         }
+        // What the game sets for a draw of the entity an instance is of: whole where the host says nothing of it.
+        let entity_of = |placed: u32| {
+            let entity = origin.get(placed as usize).copied().unwrap_or(placed);
+            entities.get(entity as usize).copied().unwrap_or_default()
+        };
         self.frames += 1;
         if self.frames.is_multiple_of(64) {
             self.prune();
@@ -523,21 +580,35 @@ impl FedWorld {
             pipelines,
             ..FedReport::default()
         };
-        // What draws each mesh in each step, worked out once a draw; and whether the mesh waits for its pipeline of the G-buffer.
-        let mut of_draw: Vec<[Option<Ready>; 2]> = Vec::with_capacity(draws.len());
+        // What draws each mesh in each step, worked out once a draw, and in the G-buffer for an entity that fades where one of its does; and whether the mesh waits for its pipeline of the G-buffer.
+        let mut of_draw: Vec<[Option<Ready>; 3]> = Vec::with_capacity(draws.len());
         let mut waits = vec![false; draws.len()];
         self.marked.clear();
         for (index, draw) in draws.iter().enumerate() {
-            let mut both = [None, None];
+            let mut both = [None, None, None];
             let Some(material) = &draw.mesh.fed else {
                 of_draw.push(both);
                 continue;
             };
+            if draw
+                .instances
+                .clone()
+                .any(|placed| entity_of(placed).fading)
+            {
+                let fading = (Step::GBuffer, true);
+                match self.ready(device, queue, material, &draw.mesh.layout, fading) {
+                    Ok(Drawn::By(ready)) => both[FADING] = Some(ready),
+                    Ok(Drawn::Waiting) => waits[index] = true,
+                    // ⚠ A material with no technique that clips is drawn whole while its entity fades.
+                    Ok(Drawn::NotInThisStep) | Err(_) => {}
+                }
+            }
             for (at, step) in [Step::GBuffer, Step::Cascade].into_iter().enumerate() {
                 if at > 0 && views.len() < 2 {
                     continue;
                 }
-                match self.ready(device, queue, material, &draw.mesh.layout, step) {
+                let whole = (step, false);
+                match self.ready(device, queue, material, &draw.mesh.layout, whole) {
                     Ok(Drawn::By(ready)) => {
                         match (&ready.stood_in_for, step) {
                             (None, Step::GBuffer) => self.report.own += 1,
@@ -602,11 +673,27 @@ impl FedWorld {
             if !whole {
                 continue;
             }
-            let fed = Entity::at(matrix_of(&instance.instance.rows));
+            let world = matrix_of(&instance.instance.rows);
+            let values = entity_of(placed);
             let page = draws[at as usize].mesh.page;
             for view in 0..views.len() {
-                let Some(ready) = &of_draw[at as usize][steps(view) as usize] else {
+                let of_step = &of_draw[at as usize];
+                // An entity that fades fills the G-buffer by the technique that clips, where its material has one.
+                let fading = (view == 0 && values.fading).then_some(&of_step[FADING]);
+                let whole = &of_step[steps(view) as usize];
+                let Some(ready) = fading.and_then(Option::as_ref).or(whole.as_ref()) else {
                     continue;
+                };
+                let fed = Entity {
+                    scalars: values.scalars,
+                    fade: values.fade,
+                    interior: values.interior,
+                    tint: match ready.palette_rows {
+                        Some(rows) => profile::tint_selector(values.tint_row, rows),
+                        None => [0.0; 2],
+                    },
+                    scale: profile::entity_scale(&world),
+                    ..Entity::at(world)
                 };
                 if !takes(view, placed) {
                     continue;

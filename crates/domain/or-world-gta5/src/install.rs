@@ -8,6 +8,7 @@ use std::sync::{Mutex, PoisonError};
 use crate::world_forest::streams_in;
 use crate::{WorldCollision, WorldSource};
 use glam::Vec3;
+use or_io::gta5::data::visual_settings::VisualSettings;
 use or_io::gta5::data::water::CWaterData;
 use or_title::MountedGame;
 use or_world::caps::{Capability, WorldCaps};
@@ -58,6 +59,17 @@ pub(crate) fn water_of(file: &CWaterData) -> Vec<WaterQuad> {
         .collect()
 }
 
+/// The install's visual settings, as the mount names the file.
+const VISUAL_SETTINGS: &str = "common:/data/visualsettings.dat";
+
+/// The band each level fades out over, as the visual settings of `game` state them; the core's own where the mount holds no such file.
+fn fade_bands_of(game: &MountedGame) -> [f32; or_world::streaming::Level::COUNT] {
+    let text = game.vfs.open(VISUAL_SETTINGS);
+    let settings = text.map(|bytes| VisualSettings::parse(&String::from_utf8_lossy(&bytes)));
+    let settings = settings.unwrap_or_default();
+    crate::profile::fade_bands(&|name, default| settings.get_f32(name, default))
+}
+
 /// A GTA V install, mounted.
 pub struct Gta5World {
     pub(crate) source: Source,
@@ -69,6 +81,7 @@ pub struct Gta5World {
 impl Gta5World {
     /// The world of `game`, which was mounted from the install at `root`.
     pub fn over(game: MountedGame, root: PathBuf) -> Self {
+        let fade = fade_bands_of(&game);
         Self {
             source: Source::new(game, root),
             // A parent waits for exactly the children it states, and a map streams in by its
@@ -76,6 +89,7 @@ impl Gta5World {
             policy: StreamPolicy {
                 children: Children::Stated,
                 streams_in,
+                fade,
                 ..StreamPolicy::default()
             },
             layers: Mutex::default(),

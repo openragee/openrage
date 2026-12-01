@@ -18,7 +18,7 @@ mod shader;
 pub mod shadow;
 mod table;
 
-pub use fed::{FedMaterial, FedPipelines, FedReport};
+pub use fed::{FedEntity, FedMaterial, FedPipelines, FedReport};
 use pipelines::{ByBucket, Laid, Pipelines};
 pub use table::device_needs;
 
@@ -267,6 +267,8 @@ pub(crate) struct World {
     sets: u64,
     /// The sphere about each instance the caller gave, `[x, y, z, radius]`, which a cascade culls by; one with none is cast into every cascade.
     spheres: Vec<[f32; 4]>,
+    /// What the game sets for a draw of each instance the caller gave, in their order; one with none is drawn whole, as one drawable alone is.
+    entities: Vec<fed::FedEntity>,
     /// The cascades the last Shaded frame of the world was made for; none where the sun does not shine or nothing of the world is drawn by a game's programs.
     cascades: Option<shadow::Cascades>,
     /// The world as the game's own programs draw it, where a pack was given.
@@ -411,6 +413,7 @@ impl World {
             origin: Vec::new(),
             sets: 0,
             spheres: Vec::new(),
+            entities: Vec::new(),
             cascades: None,
             fed: None,
             marks_refused: false,
@@ -935,6 +938,7 @@ impl ViewportRenderer {
             given,
             origin,
             spheres,
+            entities,
             sets,
             ..
         } = &mut self.world;
@@ -953,7 +957,8 @@ impl ViewportRenderer {
             sphere.is_none_or(|sphere| shadow::reaches(tile, centre(sphere), sphere[3]))
         };
         if let Some(fed) = fed {
-            fed.prepare(device, queue, (draws, given, origin, *sets), views, &takes);
+            let world = (&draws[..], &given[..], &origin[..], *sets);
+            fed.prepare(device, queue, world, entities, views, &takes);
         }
         self.world.cascades = cascades;
     }
@@ -962,6 +967,17 @@ impl ViewportRenderer {
     pub fn set_world_spheres(&mut self, spheres: &[[f32; 4]]) {
         self.world.spheres.clear();
         self.world.spheres.extend_from_slice(spheres);
+    }
+
+    /// What the game sets for a draw of each instance of the world last set, in their order: its alpha and ambient scales, its stipple, its interior flag and its tint row.
+    pub fn set_world_entities(&mut self, entities: &[fed::FedEntity]) {
+        if self.world.entities == entities {
+            return;
+        }
+        self.world.entities.clear();
+        self.world.entities.extend_from_slice(entities);
+        // A frame made for the entities as they were is made again.
+        self.world.sets += 1;
     }
 
     /// Mark, over a Shaded frame of the world, each mesh the game's default effect drew in place of its own and each that was not drawn; off until set.

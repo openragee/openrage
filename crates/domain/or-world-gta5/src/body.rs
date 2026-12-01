@@ -26,8 +26,10 @@ use crate::index::{linked, map_of};
 use crate::install::Gta5World;
 use crate::models::BOX;
 
-/// How many words of its own GTA V gives an instance: the name of its archetype, then its level in the low byte and above it why it stands as a box.
-pub const WORDS: usize = 2;
+/// How many words of its own GTA V gives an instance: the name of its archetype, then its level in the low byte and above it why it stands as a box, then what the game's programs are told of it for a draw ([`crate::profile::EntityWord`]).
+pub const WORDS: usize = 3;
+/// The third word of an instance of a grass list: a list states no ambient byte, no tint row and no interior, so it is drawn as an entity that states none.
+const GRASS_DRAWN: u32 = crate::profile::EntityWord::UNSTATED.packed();
 /// The second word's bits above the level for an instance whose entity names no archetype.
 pub const BOXED_UNNAMED: u32 = 1 << 8;
 /// The second word's bits above the level for an instance whose archetype no type file declares.
@@ -217,7 +219,7 @@ impl MapBody for Body {
                 ],
                 sphere: [t.x, t.y, t.z, radius],
                 fade: signed_fade(draw.fade, draw.yields),
-                words: &[placed.archetype, node.level as u32 | boxed],
+                words: &[placed.archetype, node.level as u32 | boxed, placed.drawn],
             });
         }
         for list in drawn.lists {
@@ -247,7 +249,7 @@ impl MapBody for Body {
                         ],
                         sphere: [t.x, t.y, t.z, radius * scale.abs()],
                         fade,
-                        words: &[grass.archetype, Level::OrphanHd as u32],
+                        words: &[grass.archetype, Level::OrphanHd as u32, GRASS_DRAWN],
                     },
                     crate::grass::tint(packed.colour),
                 );
@@ -464,6 +466,7 @@ mod tests {
             to_world: glam::Affine3A::IDENTITY,
             what: What::Nothing,
             hours: or_world::model::EVERY_HOUR,
+            drawn: GRASS_DRAWN,
         };
         let stands = Node {
             extent: Extent::Point,

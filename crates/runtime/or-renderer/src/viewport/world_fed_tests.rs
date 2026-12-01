@@ -595,3 +595,91 @@ fn an_entity_out_of_the_cameras_sight_is_cast_into_the_cascades_and_drawn_in_no_
     prepared(&device, &queue, &mut alone, &camera);
     assert_eq!(lit(&alone, under), lit(&alone, beside));
 }
+
+#[cfg_attr(
+    not(feature = "gpu-tests"),
+    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+)]
+#[test]
+fn an_entity_inside_its_fade_band_covers_the_share_of_pixels_its_stipple_states_and_takes_the_ambient_its_bytes_scale(
+) {
+    use crate::world::FedEntity;
+    use or_world_gta5::profile::{coverage, draw_values, EntityWord};
+    const WHAT: &str = "an_entity_inside_its_fade_band_covers_the_share_its_stipple_states";
+    let Some((device, queue)) = bytes_test_device(WHAT) else {
+        return;
+    };
+    let Some(pack) = crate::game_shaders::test_pack::real_pack(WHAT) else {
+        return;
+    };
+    let pack = Arc::new(pack);
+    let white = Image {
+        width: 1,
+        height: 1,
+        rgba: vec![255; 4],
+        srgb: false,
+    };
+    let maps = vec![("DiffuseSampler", white)];
+    let stated: Stated = ("default", Coverage::Opaque, maps, Vec::new());
+    let camera = OrbitCamera {
+        pitch: std::f32::consts::FRAC_PI_2 - 0.01,
+        distance: 1.5,
+        ..OrbitCamera::default()
+    };
+    let on = (&device, &queue);
+    // The G-buffer of the square placed alone as `entity` says, and the technique its draw took.
+    let drawn = |entity: FedEntity| {
+        let mut renderer = world_of(on, &pack, &stated, (&camera, &[Mat4::IDENTITY]));
+        renderer.set_shadows(false);
+        renderer.set_world_entities(&[entity]);
+        prepared(&device, &queue, &mut renderer, &camera);
+        let (targets, record) =
+            crate::recorder::recording(|| targets(&device, &queue, &renderer, &camera));
+        let pass = record.pass("viewport-gbuffer-pass").expect("the G-buffer");
+        let technique = pass.draws.first().map(|draw| draw.technique.clone());
+        (targets, technique.unwrap_or_default())
+    };
+    let covered = |target: &[u8]| {
+        let pixels = target.chunks(4);
+        pixels.filter(|p| p.iter().any(|b| *b != 0)).count()
+    };
+    let (whole, technique) = drawn(FedEntity::default());
+    assert_eq!(technique, "deferred_draw");
+    let all = covered(&whole[0]);
+    assert!(
+        all * 2 > (SIDE * SIDE) as usize,
+        "the square is seen: {all}"
+    );
+    // Inside its band it is drawn by the technique that clips, and covers the share of pixels its stipple states: none, a quarter, a half, three quarters, and the whole in the band's last steps.
+    for fade in [0.02f32, 0.2, 0.5, 0.75, 0.9] {
+        let values = draw_values(EntityWord::UNSTATED, fade);
+        let wanted = coverage(or_world_gta5::profile::alpha_of(fade));
+        assert!(values.fading && (wanted < 1.0 || fade == 0.9));
+        let (faded, technique) = drawn(values.into());
+        assert_eq!(technique, "deferredalphaclip_draw", "{fade}");
+        let share = covered(&faded[0]) as f32 / all as f32;
+        // The square's edge does not fall on a whole square of the pattern, so the share is the pattern's but for a row or a column of pixels.
+        assert!(
+            (share - wanted).abs() < 0.02,
+            "{fade}: {share} is not {wanted}"
+        );
+    }
+    // An entity whose archetype has its ambient scaled writes the natural scale its byte states into the target that holds it: of what the byte takes off the whole, a byte of 128 takes the share (255 - 128) / 255 that a byte of nought takes.
+    let scaled = |natural: u8| {
+        let word = EntityWord {
+            natural,
+            artificial: 255,
+            scales_ambient: true,
+            ..EntityWord::UNSTATED
+        };
+        let (targets, _) = drawn(draw_values(word, 1.0).into());
+        let middle = 4 * ((SIDE / 2) * SIDE + SIDE / 2) as usize;
+        // The target holds the root of half the scale.
+        (f32::from(targets[3][middle]) / 255.0).powi(2)
+    };
+    let (whole, half, none) = (scaled(254), scaled(128), scaled(0));
+    assert!(whole > half && half > none, "{whole} {half} {none}");
+    let share = (whole - half) / (whole - none);
+    let wanted = (254.0 - 128.0) / 254.0;
+    assert!((share - wanted).abs() < 0.03, "{share} is not {wanted}");
+}

@@ -53,6 +53,8 @@ keys! {
     NUM_CHILDREN => "numChildren",
     PRIORITY_LEVEL => "priorityLevel",
     EXTENSIONS => "extensions",
+    AMBIENT_OCCLUSION_MULTIPLIER => "ambientOcclusionMultiplier",
+    ARTIFICIAL_AMBIENT_OCCLUSION => "artificialAmbientOcclusion",
     TINT_VALUE => "tintValue",
     GROUP_ID => "groupId",
     FLOOR_ID => "floorId",

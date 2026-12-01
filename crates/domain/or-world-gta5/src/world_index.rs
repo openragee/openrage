@@ -131,6 +131,8 @@ struct ArchetypeRow {
     texture_dictionary: u32,
     /// `timeFlags`, which mean something of a time archetype.
     time_flags: u32,
+    /// `flags`, as the one word the type file states.
+    flags: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -243,6 +245,8 @@ pub struct Archetype {
     pub texture_dictionary: u32,
     /// `timeFlags`, which mean something of a time archetype: one bit an hour it draws in, bit 0 for midnight.
     pub time_flags: u32,
+    /// `flags`, as the one word the type file states.
+    pub flags: u32,
 }
 
 impl Archetype {
@@ -570,6 +574,7 @@ fn archetype_rows(bytes: &[u8]) -> Option<(Vec<ArchetypeRow>, Counted)> {
                 drawable_dictionary: archetype.drawable_dictionary(),
                 texture_dictionary: archetype.texture_dictionary(),
                 time_flags: archetype.time_flags(),
+                flags: archetype.flags(),
             }
         });
     let interiors = types
@@ -887,6 +892,7 @@ impl WorldIndex {
                     drawable_dictionary: archetype.drawable_dictionary,
                     texture_dictionary: archetype.texture_dictionary,
                     time_flags: archetype.time_flags,
+                    flags: archetype.flags,
                 };
                 if let Some(earlier) = index.archetypes.insert(archetype.name, declared) {
                     index.redefined += 1;

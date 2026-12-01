@@ -28,8 +28,9 @@ use crate::state::world_session::{ArrivedModel, WorldFeed};
 use or_renderer::game_shaders::gta5::Shader;
 use or_renderer::game_shaders::store::{Store, Stored};
 use or_renderer::world::shadow::CasterTiles;
-use or_renderer::world::FedMaterial;
+use or_renderer::world::{FedEntity, FedMaterial};
 use or_renderer::ShadingMode;
+use or_world_gta5::profile::{self, EntityWord};
 
 /// How many frames a model or a texture goes unused before it may be let go.
 const IDLE_FRAMES: u64 = 180;
@@ -123,6 +124,10 @@ pub(in crate::render::viewport) struct Plain {
     laid_for: Option<LaidFor>,
     laid: Vec<WorldInstance>,
     spheres: Vec<[f32; 4]>,
+    /// What the game sets for a draw of each instance laid, for a Shaded frame.
+    entities: Vec<FedEntity>,
+    /// How many of the instances laid hand their ambient scales over to the time cycle, and are drawn at one.
+    asking: usize,
     /// The node the session's person picked, marked over the frame.
     picked: Option<NodeId>,
     /// Where what is picked stands among `laid`.
@@ -503,7 +508,8 @@ impl RenderBridge {
         }
         plain.laid_for = Some(key);
         let instances = &selection.instances;
-        let runs = plain.lay(instances, view_proj, camera.position, casters.as_ref());
+        let seen_by = (view_proj, camera.position);
+        let runs = plain.lay(instances, seen_by, casters.as_ref(), shaded);
 
         // Each material a run draws with, with how near it is seen; and, where the budgets say every map is taken, each map a mesh of a run binds.
         let mut bound_near: HashMap<MapKey, f32> = HashMap::new();
@@ -656,8 +662,9 @@ impl RenderBridge {
         }
         let on = (&mut self.renderer, &*self.device, &*self.queue);
         let draws = gathered.hand(on, &plain.laid, &plain.picked_laid);
-        // What the cascades of the sun's shadow cull an entity by.
+        // What the cascades of the sun's shadow cull an entity by, and what the game sets for a draw of each.
         self.renderer.set_world_spheres(&plain.spheres);
+        self.renderer.set_world_entities(&plain.entities);
         // A model the selection names is held though the camera looks away from it.
         for named in &instances.models {
             if let Some(Slot::Ready { held, .. }) = plain.models.get_mut(named) {
@@ -711,9 +718,9 @@ impl Plain {
     fn lay(
         &mut self,
         instances: &or_world::model::Instances,
-        view_proj: Mat4,
-        eye: Vec3,
+        (view_proj, eye): (Mat4, Vec3),
         casters: Option<&CasterTiles>,
+        shaded: bool,
     ) -> Runs {
         let frustum = Frustum::of(view_proj);
         // The distances each model's levels draw under, for those on the device.
@@ -758,6 +765,15 @@ impl Plain {
         self.laid.clear();
         self.picked_laid.clear();
         self.spheres.clear();
+        self.entities.clear();
+        self.asking = 0;
+        // What GTA V's profile makes of the word its body gave an instance, where the frame is drawn by the game's programs.
+        let width = instances.width();
+        let drawn_as = |at: usize| {
+            let word = instances.words.get(at * width + or_world_gta5::WORDS - 1);
+            let stated = word.filter(|_| shaded && width >= or_world_gta5::WORDS);
+            stated.map(|word| profile::draw_values(EntityWord::of(*word), instances.fade[at]))
+        };
         let mut runs: Vec<(u32, u32, std::ops::Range<u32>, f32)> = Vec::new();
         for (key, away, at) in &seen {
             let (model, level) = ((key >> 8) as u32, (key & 255) as u32);
@@ -789,6 +805,9 @@ impl Plain {
                 rows,
                 tint: [r, g, b, instances.fade[at]],
             });
+            let values = drawn_as(at);
+            self.asking += usize::from(values.is_some_and(|values| values.asks_the_cycle));
+            (self.entities).push(values.map_or_else(FedEntity::default, FedEntity::from));
             // The sphere it was kept by, which a Shaded frame culls each of its views by again.
             let [x, y, z, radius] = sphere;
             self.spheres.push([x, y, z, radius.max(LEAST_RADIUS)]);
@@ -1186,7 +1205,7 @@ mod tests {
             near: 0.5,
             far: 5000.0,
         };
-        plain.lay(&instances, camera.view_proj(1.0), Vec3::ZERO, None);
+        plain.lay(&instances, (camera.view_proj(1.0), Vec3::ZERO), None, false);
         let tints: Vec<[f32; 3]> = (plain.laid.iter())
             .map(|laid| [laid.tint[0], laid.tint[1], laid.tint[2]])
             .collect();
@@ -1234,7 +1253,7 @@ mod tests {
         let to = Mat4::from_scale_rotation_translation(Vec3::splat(2.0), turned, stood + by);
         let shift = to * Mat4::from_translation(stood).inverse();
         (plain.picked, plain.shift) = (Some((0, 0)), Some(shift));
-        plain.lay(&instances, camera.view_proj(1.0), Vec3::ZERO, None);
+        plain.lay(&instances, (camera.view_proj(1.0), Vec3::ZERO), None, false);
         let at_rows = |rows: &[[f32; 4]; 3], point: Vec3| {
             let p = point.extend(1.0);
             Vec3::new(
@@ -1269,7 +1288,7 @@ mod tests {
         );
         // With no drag it is laid as the selection stands it.
         plain.shift = None;
-        plain.lay(&instances, camera.view_proj(1.0), Vec3::ZERO, None);
+        plain.lay(&instances, (camera.view_proj(1.0), Vec3::ZERO), None, false);
         assert!(plain.laid.iter().all(|laid| laid.rows == rows_at(stood)));
     }
 

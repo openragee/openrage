@@ -1381,7 +1381,7 @@ fn a_far_pane_of_glass_is_fogged_as_the_wall_beside_it_is() {
         renderer.set_sky_background(true);
         renderer.prepare_game_frame(&device, &queue);
         prepared(&device, &queue, &mut renderer, &camera);
-        assert_eq!(renderer.world_fog_applied(), true);
+        assert!(renderer.world_fog_applied());
         let pixels = shown(&device, &queue, &renderer, &camera);
         (
             pixel_at(&pixels, &camera, left),

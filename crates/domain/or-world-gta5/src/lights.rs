@@ -395,7 +395,7 @@ mod tests {
         assert!((lit_at(hours, half_past(5.0)) - 0.5).abs() < 1e-3);
         assert!((lit_at(hours, half_past(19.0)) - 0.5).abs() < 1e-3);
         // Midnight is the next hour of the last, and a clock past the day's end is the day's own.
-        assert_eq!(lit_at(1, half_past(23.0)) > 0.4, true);
+        assert!(lit_at(1, half_past(23.0)) > 0.4);
         assert_eq!(lit_at(hours, 24.0 + 3.0), lit_at(hours, 3.0));
         // A light of every hour never turns.
         assert_eq!(lit_at(HOURS, half_past(11.0)), 1.0);
@@ -609,17 +609,21 @@ mod tests {
 
     #[test]
     fn a_models_light_stands_where_its_bone_stands_at_rest_and_one_of_no_shape_is_left_out() {
-        let mut lamp = CLightAttr::default();
-        lamp.light_type = SPOT;
+        let mut lamp = CLightAttr {
+            light_type: SPOT,
+            bone_tag: -1,
+            ..CLightAttr::default()
+        };
         (lamp.position.x, lamp.position.y, lamp.position.z) = (0.0, 0.0, 1.0);
         (lamp.direction.x, lamp.direction.y, lamp.direction.z) = (0.0, 0.0, -2.0);
         (lamp.colour.red, lamp.colour.green, lamp.colour.blue) = (255, 51, 0);
         (lamp.cone_inner_angle, lamp.cone_outer_angle) = (30.0, 60.0);
         (lamp.intensity, lamp.falloff, lamp.falloff_exponent) = (4.0, 9.0, 2.0);
         (lamp.time_flags, lamp.light_fade_distance) = (0xFF00_0003, 80);
-        lamp.bone_tag = -1;
-        let mut odd = CLightAttr::default();
-        odd.light_type = 3;
+        let odd = CLightAttr {
+            light_type: 3,
+            ..CLightAttr::default()
+        };
         let read = model_lights(&[lamp, odd], None);
         assert_eq!(read.len(), 1);
         let light = &read[0];

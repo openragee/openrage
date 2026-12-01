@@ -90,10 +90,13 @@ const GLOW_LOOK: CoronaLook = CoronaLook {
     screen_edge: 1.0,
 };
 
+/// The lights a model carries, and the box they are matched against a map's far lights by.
+pub(super) type Carried<'a> = (&'a [ModelLight], Option<(Vec3, Vec3)>);
+
 /// The lights of a frame of `instances` seen through `seen` from `eye`, lit by `lit_by`: `carried` gives the lights the model of an instance carries with their box, and `far` the far lights of the maps.
 pub(super) fn gathered<'a>(
     instances: &Instances,
-    carried: &dyn Fn(u32) -> Option<(&'a [ModelLight], Option<(Vec3, Vec3)>)>,
+    carried: &dyn Fn(u32) -> Option<Carried<'a>>,
     far: &mut dyn Iterator<Item = &[Light]>,
     lit_by: &LitBy,
     (seen, eye): (&Frustum, Vec3),

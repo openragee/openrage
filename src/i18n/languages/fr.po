@@ -19441,8 +19441,11 @@ msgstr "Non vérifié, car aucune note ni aucun fichier n'énonce la règle du j
 msgid "Of those drawn by their own shader, {decals} are decals laid over the surfaces, {blended} blend over the lit frame and {water} are the water of a river, a pool or a fountain"
 msgstr "Parmi ceux dessinés par leur propre shader, {decals} sont des décalcomanies posées sur les surfaces, {blended} se fondent sur l'image éclairée et {water} sont l'eau d'une rivière, d'une piscine ou d'une fontaine"
 
-msgid "Not fed to what blends: the fog, the fog's rays and the lights of a model. Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
-msgstr "Non alimenté pour ce qui se fond : le brouillard, les rayons du brouillard et les lumières d'un modèle. Les cartes d'arbres lointaines sont dessinées entières : l'image n'a ni la couverture par l'alpha ni l'alpha sous-échantillonné qui les découpent dans le jeu"
+msgid "Not fed to what blends: the fog's rays and the lights of a model; it takes the day's fog by its own shader, as what is opaque takes it from the pass over depth"
+msgstr "Non alimenté pour ce qui se fond : les rayons du brouillard et les lumières d'un modèle ; il prend le brouillard du jour par son propre shader, comme ce qui est opaque le prend de la passe sur la profondeur"
+
+msgid "Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
+msgstr "Les cartes d'arbres lointaines sont dessinées entières : l'image n'a ni la couverture par l'alpha ni l'alpha sous-échantillonné qui les découpent dans le jeu"
 
 msgid "Unverified as well: which forward shader the game picks by the number of lights that reach a surface; the one for no light is drawn"
 msgstr "Non vérifié également : quel shader direct le jeu choisit selon le nombre de lumières qui atteignent une surface ; celui sans lumière est dessiné"

@@ -19441,8 +19441,11 @@ msgstr "검증되지 않음(게임의 규칙을 밝힌 노트나 파일이 없�
 msgid "Of those drawn by their own shader, {decals} are decals laid over the surfaces, {blended} blend over the lit frame and {water} are the water of a river, a pool or a fountain"
 msgstr "자체 셰이더로 그린 것 중 {decals}개는 표면 위에 놓이는 데칼이고 {blended}개는 조명된 프레임 위에 블렌드되며 {water}개는 강, 수영장 또는 분수의 물입니다"
 
-msgid "Not fed to what blends: the fog, the fog's rays and the lights of a model. Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
-msgstr "블렌드되는 것에 주어지지 않는 것: 안개, 안개의 광선, 모델의 조명. 먼 나무 카드는 통째로 그려집니다: 게임에서 이를 잘라내는 알파 커버리지도 서브샘플 알파도 이 프레임에는 없습니다"
+msgid "Not fed to what blends: the fog's rays and the lights of a model; it takes the day's fog by its own shader, as what is opaque takes it from the pass over depth"
+msgstr "블렌드되는 것에 주어지지 않는 것: 안개의 광선과 모델의 조명. 불투명한 것이 깊이 패스에서 안개를 받듯이 자체 셰이더로 그날의 안개를 받습니다"
+
+msgid "Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
+msgstr "먼 나무 카드는 통째로 그려집니다: 게임에서 이를 잘라내는 알파 커버리지도 서브샘플 알파도 이 프레임에는 없습니다"
 
 msgid "Unverified as well: which forward shader the game picks by the number of lights that reach a surface; the one for no light is drawn"
 msgstr "역시 검증되지 않은 것: 표면에 닿는 조명 수에 따라 게임이 고르는 포워드 셰이더. 조명이 없는 경우의 것을 그립니다"

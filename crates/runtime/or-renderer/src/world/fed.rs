@@ -248,7 +248,10 @@ pub const FORWARD_NOT_FED: &[(&str, &str)] = &[
     ("POMFlags", "nought"),
     ("colorize", "nought"),
     ("gCSMShadowParams", "nought"),
-    ("gGlobalFogIntensity", "nought: what blends takes no fog"),
+    (
+        "gGlobalFogIntensity",
+        "nought, at which what blends takes the day's fog as what is opaque does",
+    ),
     (
         "gLightColourAndCapsuleExtent",
         "nought: no light of a model",

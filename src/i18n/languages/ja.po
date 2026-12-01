@@ -19441,8 +19441,11 @@ msgstr "未検証（ゲームの規則を示すメモもファイルもないた
 msgid "Of those drawn by their own shader, {decals} are decals laid over the surfaces, {blended} blend over the lit frame and {water} are the water of a river, a pool or a fountain"
 msgstr "自身のシェーダーで描画したもののうち、{decals}個はサーフェスに重ねるデカール、{blended}個はライティング済みフレームにブレンドし、{water}個は川、プール、噴水の水です"
 
-msgid "Not fed to what blends: the fog, the fog's rays and the lights of a model. Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
-msgstr "ブレンドするものに与えていないもの：フォグ、フォグの光線、モデルのライト。遠くの樹木カードは全体が描画されます：ゲームでそれらを切り抜くアルファによるカバレッジもサブサンプルアルファも、このフレームにはありません"
+msgid "Not fed to what blends: the fog's rays and the lights of a model; it takes the day's fog by its own shader, as what is opaque takes it from the pass over depth"
+msgstr "ブレンドするものに与えていないもの：フォグの光線とモデルのライト。不透明なものが深度のパスからフォグを受けるのと同じように、自身のシェーダーでその日のフォグを受けます"
+
+msgid "Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
+msgstr "遠くの樹木カードは全体が描画されます：ゲームでそれらを切り抜くアルファによるカバレッジもサブサンプルアルファも、このフレームにはありません"
 
 msgid "Unverified as well: which forward shader the game picks by the number of lights that reach a surface; the one for no light is drawn"
 msgstr "同じく未検証：サーフェスに届くライトの数でゲームが選ぶフォワードシェーダー。ライトなしのものを描画しています"

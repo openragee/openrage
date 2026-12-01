@@ -1315,3 +1315,109 @@ fn a_river_and_a_pool_are_drawn_by_their_own_technique_with_the_sea_and_a_river_
     assert_eq!(listed, [("water_riverfoam", why)]);
     assert_eq!(report.water_draws, 0);
 }
+
+#[cfg_attr(
+    not(feature = "gpu-tests"),
+    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+)]
+#[test]
+fn a_far_pane_of_glass_is_fogged_as_the_wall_beside_it_is() {
+    use crate::game_shaders::lighting::Day;
+    use or_world_gta5::profile::bucket;
+    const WHAT: &str = "a_far_pane_of_glass_is_fogged_as_the_wall_beside_it_is";
+    let Some((device, queue)) = bytes_test_device(WHAT) else {
+        return;
+    };
+    let Some(pack) = crate::game_shaders::test_pack::real_pack(WHAT) else {
+        return;
+    };
+    let pack = Arc::new(pack);
+    // From far above, so that both lie deep in the fog.
+    let camera = OrbitCamera {
+        pitch: std::f32::consts::FRAC_PI_2 - 0.2,
+        distance: 600.0,
+        far: 3000.0,
+        ..OrbitCamera::default()
+    };
+    let on = (&device, &queue);
+    let wall: Stated = {
+        let maps = vec![("DiffuseSampler", flat([200, 40, 40], 255))];
+        ("default", Coverage::Opaque, maps, Vec::new())
+    };
+    let pane: Stated = {
+        let maps = vec![
+            ("DiffuseSampler", flat([40, 200, 40], 255)),
+            ("BumpSampler", flat([128, 128, 255], 255)),
+            ("SpecSampler", flat([0, 0, 0], 255)),
+        ];
+        ("glass_pv", Coverage::Blended, maps, Vec::new())
+    };
+    let (left, right) = (Vec3::new(-100.0, 0.0, 0.0), Vec3::new(100.0, 0.0, 0.0));
+    let stands = |at: Vec3| Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(80.0));
+    // The two side by side under a day whose fog is as thick as `density` says.
+    let shown_under = |density: f32| {
+        let entities = [
+            (&wall, bucket::OPAQUE, stands(left)),
+            (&pane, bucket::ALPHA, stands(right)),
+        ];
+        let mut renderer = world_of_each(on, &pack, &entities, &camera);
+        renderer.set_shadows(false);
+        let mut day = Day {
+            hours: 12.0,
+            ..Day::default()
+        };
+        for (name, value) in [
+            ("fog_start", 0.0),
+            ("fog_density", density),
+            ("fog_falloff", 0.0),
+            ("fog_alpha", 1.0),
+            ("fog_haze_density", density),
+            ("fog_haze_alpha", 1.0),
+        ] {
+            day.keyframe.set(name, value);
+        }
+        renderer.set_day(Some(day));
+        // ⚠ With no sky a frame shows its background wherever nothing opaque was drawn, whatever blends there.
+        renderer.set_sky_background(true);
+        renderer.prepare_game_frame(&device, &queue);
+        prepared(&device, &queue, &mut renderer, &camera);
+        assert_eq!(renderer.world_fog_applied(), true);
+        let pixels = shown(&device, &queue, &renderer, &camera);
+        (
+            pixel_at(&pixels, &camera, left),
+            pixel_at(&pixels, &camera, right),
+        )
+    };
+    let far = |a: [u8; 3], b: [u8; 3]| -> i32 {
+        (0..3)
+            .map(|c| (i32::from(a[c]) - i32::from(b[c])).abs())
+            .sum()
+    };
+    let (clear_wall, clear_pane) = shown_under(0.0);
+    let (fogged_wall, fogged_pane) = shown_under(60.0);
+    let (lost_wall, lost_pane) = shown_under(6000.0);
+    // In clear air the two are two colours, and lost in the fog they are one: the fog's.
+    assert!(
+        far(clear_wall, clear_pane) > 90,
+        "{clear_wall:?} {clear_pane:?}"
+    );
+    assert!(
+        far(lost_wall, lost_pane) <= 6,
+        "lost in the fog both are its colour: {lost_wall:?} {lost_pane:?}"
+    );
+    // Between the two, the fog takes the same share of each: of the wall by its red, of the pane by its green.
+    let share = |clear: [u8; 3], fogged: [u8; 3], lost: [u8; 3], channel: usize| {
+        let of = |pixel: [u8; 3]| f32::from(pixel[channel]);
+        (of(clear) - of(fogged)) / (of(clear) - of(lost))
+    };
+    let of_the_wall = share(clear_wall, fogged_wall, lost_wall, 0);
+    let of_the_pane = share(clear_pane, fogged_pane, lost_pane, 1);
+    assert!(
+        of_the_wall > 0.5 && of_the_wall < 0.98,
+        "the wall stands in the fog, not lost in it: {of_the_wall}"
+    );
+    assert!(
+        (of_the_wall - of_the_pane).abs() < 0.03,
+        "the fog takes {of_the_wall} of the wall and {of_the_pane} of the pane"
+    );
+}

@@ -129,9 +129,13 @@ with each reason, and how many shaders are still being built.
 - **What blends by a copy of the frame is not drawn**, and is counted. A mirror's programs read
   its own view of the world, which no pass draws: the default effect draws it, and it is listed
   with that reason.
-- **What blends is not fed** the fog, the fog's rays or the lights of a model: its programs read
-  nought for them, and `FORWARD_NOT_FED` in `crates/runtime/or-renderer/src/world/fed.rs` lists
-  each variable with what is read in its place
+- **What blends takes the day's fog by its own programs**, from the registers the pass over
+  depth reads: a far pane of glass loses the share of itself to the fog that the wall beside it
+  loses, and lost in the fog both are its colour
+  (`a_far_pane_of_glass_is_fogged_as_the_wall_beside_it_is`).
+- **What blends is not fed** the fog's rays or the lights of a model: its programs read nought
+  for them, and `FORWARD_NOT_FED` in `crates/runtime/or-renderer/src/world/fed.rs` lists each
+  variable with what is read in its place
   (`every_variable_a_forward_program_reads_of_the_engine_is_fed_or_listed`).
 - **Far tree cards are drawn whole**, as rectangles. Their materials state an alpha reference of
   nought, so the technique that clips cuts only a texel of no alpha, and a card's small levels

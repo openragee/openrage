@@ -121,7 +121,11 @@ fn section(ui: &mut egui::Ui, shaded: &Shaded) -> Option<bool> {
     );
     said(
         ui,
-        tr!("Not fed to what blends: the fog, the fog's rays and the lights of a model. Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"),
+        tr!("Not fed to what blends: the fog's rays and the lights of a model; it takes the day's fog by its own shader, as what is opaque takes it from the pass over depth"),
+    );
+    said(
+        ui,
+        tr!("Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"),
     );
     // ⚠ A frame can be right by every check here and still differ from the game in these four: only a capture of the running game's constants settles them.
     warned(

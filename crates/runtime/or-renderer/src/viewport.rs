@@ -1267,6 +1267,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
 mod build;
 mod game_frame;
+mod world_water;
+pub use world_water::{FOG_PASS, SEA_COPY, SEA_PASS};
 #[cfg(any(test, feature = "test-support"))]
 mod states_taken;
 
@@ -1274,3 +1276,5 @@ mod states_taken;
 mod tests;
 #[cfg(test)]
 mod world_fed_tests;
+#[cfg(test)]
+mod world_water_tests;

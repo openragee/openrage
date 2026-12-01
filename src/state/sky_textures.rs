@@ -23,6 +23,8 @@ const DITHER: &str = "dither";
 const BUMP: &str = "waterbump";
 const BUMP2: &str = "waterbump2";
 const FOAM: &str = "waterfoam";
+const FOG: &str = "waterfog";
+const WATER_NOISE: &str = "waternoise";
 
 /// The first level of each of `names` in `bytes`, a dictionary as the install holds it, in the order asked; a map it lacks or one that will not decode is `None`.
 fn first_levels(
@@ -76,10 +78,17 @@ pub(super) fn decode(bytes: &[u8], crypto: Arc<dyn RpfCryptoProvider>) -> SkyTex
     }
 }
 
-/// The ripples and the foam of `bytes`, the dictionary of the shader library as the install holds it.
+/// The ripples, the foam, the fog and the noise of the water in `bytes`, the dictionary of the shader library as the install holds it.
 pub(super) fn decode_water(bytes: &[u8], crypto: Arc<dyn RpfCryptoProvider>) -> WaterTextures {
-    let [bump, bump2, foam] = first_levels("graphics.ytd", bytes, crypto, &[BUMP, BUMP2, FOAM])
+    let names = [BUMP, BUMP2, FOAM, FOG, WATER_NOISE];
+    let [bump, bump2, foam, fog, noise] = first_levels("graphics.ytd", bytes, crypto, &names)
         .try_into()
         .expect("a map for each name");
-    WaterTextures { bump, bump2, foam }
+    WaterTextures {
+        bump,
+        bump2,
+        foam,
+        fog,
+        noise,
+    }
 }

@@ -8,6 +8,7 @@ pub mod capsule_lights;
 pub mod constants;
 pub mod coronas;
 pub mod deferred;
+pub mod depth_fog;
 pub mod distant_lights;
 pub mod dome;
 pub mod drawable;

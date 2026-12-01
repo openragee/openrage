@@ -17,10 +17,12 @@ mod pipelines;
 mod shader;
 pub mod shadow;
 mod table;
+pub mod water_fed;
 
 pub use fed::{FedEntity, FedMaterial, FedPipelines, FedReport, FORWARD_NOT_FED};
 use pipelines::{ByBucket, Laid, Pipelines};
 pub use table::device_needs;
+pub use water_fed::{SeaReport, WorldSea};
 
 /// How and when a mesh of the world is drawn; declared in the order the buckets draw.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -273,6 +275,9 @@ pub(crate) struct World {
     cascades: Option<shadow::Cascades>,
     /// The world as the game's own programs draw it, where a pack was given.
     fed: Option<fed::FedWorld>,
+    /// The sea a host read for the world, and what draws it by the game's water effect once a pack was given.
+    sea_given: Option<Arc<water_fed::WorldSea>>,
+    sea: Option<water_fed::FedSea>,
     /// Whether the overlay marks what a Shaded frame drew by the game's default effect or did not draw.
     marks_refused: bool,
     /// What a person picked, drawn again over the frame: its draws, and the instances they place.
@@ -416,6 +421,8 @@ impl World {
             entities: Vec::new(),
             cascades: None,
             fed: None,
+            sea_given: None,
+            sea: None,
             marks_refused: false,
             picked: Vec::new(),
             picked_instances: None,
@@ -882,6 +889,8 @@ impl ViewportRenderer {
         pack: Option<Arc<crate::game_shaders::pack::GamePack>>,
     ) {
         self.world.fed = pack.map(|pack| fed::FedWorld::new(device, pack));
+        // Made again by the pack the world is now drawn by, or by none.
+        self.world.sea = None;
     }
 
     /// Whether a pack was given to draw a world by.
@@ -943,11 +952,15 @@ impl ViewportRenderer {
             }
         });
         let mut views = vec![View::of(&engine)];
-        // What blends reads the sun's shadow for itself, by what the pass that receives it reads.
+        // The registers the water programs share.
+        let water = self.world_water_values(camera, engine.lighting.as_ref());
+        views[0].values.extend(water.into_iter().flatten());
+        // What blends and the water read the sun's shadow for themselves, by what the pass that receives it reads.
         if let Some(cascades) = &cascades {
             views[0].values.extend(cascades.values(camera.eye()));
         }
         views[0].values.extend(self.screen_values(camera, &engine));
+        let of_the_camera = views[0].clone();
         let maps = self.forward_maps(cascades.is_some());
         if let Some(fed) = &mut self.world.fed {
             fed.set_frame_maps(maps);
@@ -984,6 +997,7 @@ impl ViewportRenderer {
             fed.prepare(device, queue, world, entities, views, &takes);
         }
         self.world.cascades = cascades;
+        self.prepare_world_sea(device, queue, camera, of_the_camera);
     }
 
     /// The sphere about each instance of the world last set, `[x, y, z, radius]`, in their order: what the cascades of the sun's shadow cull by.

@@ -16,6 +16,8 @@ pub(super) struct Shaded {
     marked: bool,
     /// How many of the entities the frame was handed ask the time cycle for their ambient light, and are drawn at one.
     asking: usize,
+    /// What the frame drew of the water and the fog.
+    water: super::world_viewer_water::Water,
 }
 
 /// The most reasons the Shaded section lists.
@@ -33,6 +35,7 @@ impl Shaded {
             report: bridge.world_shaded_report(),
             marked: bridge.world_refusals_marked(),
             asking: bridge.world_asking_the_cycle(),
+            water: super::world_viewer_water::Water::seen(bridge),
         })
     }
 
@@ -103,6 +106,7 @@ fn section(ui: &mut egui::Ui, shaded: &Shaded) -> Option<bool> {
     let switched = ui
         .checkbox(&mut marked, tr!("Mark what its own shader does not draw"))
         .changed();
+    shaded.water.section(ui);
     said(
         ui,
         tr!("Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"),
@@ -110,7 +114,7 @@ fn section(ui: &mut egui::Ui, shaded: &Shaded) -> Option<bool> {
     said(
         ui,
         &tr!(
-            "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the water, the wind, and an exposure measured from the frame",
+            "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the wind, and an exposure measured from the frame",
             count = shaded.asking
         ),
     );

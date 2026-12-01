@@ -365,6 +365,7 @@ fn water_reads_the_frame_behind_it_and_how_far_that_lies_and_is_prepared_again_w
         bump: Some(map(4)),
         bump2: Some(map(2)),
         foam: Some(map(8)),
+        ..Default::default()
     });
     assert!(renderer.deferred_needs_prepare());
     let rippled = renderer.dress_water(&device, &queue, &behind);

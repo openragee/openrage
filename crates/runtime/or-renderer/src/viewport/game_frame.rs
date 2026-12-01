@@ -648,7 +648,7 @@ impl ViewportRenderer {
         // Water reads how far the opaque surfaces lie, where the pass that works that out has no occlusion to give
         let refracts = self.refracts;
         // The coronas read how far the opaque surfaces lie as well
-        let depth_wanted = refracts || has_coronas;
+        let depth_wanted = refracts || has_coronas || self.draws_world_sea();
         deferred
             .passes
             .record_ambient(encoder, occlusion, depth_wanted);
@@ -665,6 +665,12 @@ impl ViewportRenderer {
             deferred.passes.record_lighting(&mut pass, &engine);
         }
         self.gpu_mark(encoder, "lighting");
+        // A world's sea is drawn over the lit frame before the sky, which leaves be what the sea marked.
+        self.record_world_sea(encoder, &deferred.hdr);
+        self.gpu_mark(encoder, "world sea");
+        // The day's fog is laid over the depth of a world before the sky, which draws its own.
+        self.record_world_fog(encoder, deferred);
+        self.gpu_mark(encoder, "depth fog");
         let sky_shown = self.shows_sky(deferred);
         if sky_shown {
             let sky = self.sky();

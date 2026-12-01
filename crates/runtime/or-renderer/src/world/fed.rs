@@ -440,6 +440,11 @@ impl FedWorld {
         });
     }
 
+    /// The pack its programs are of.
+    pub(crate) fn pack(&self) -> &Arc<GamePack> {
+        &self.pack
+    }
+
     pub(crate) fn report(&self) -> &FedReport {
         &self.report
     }

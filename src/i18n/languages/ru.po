@@ -19618,8 +19618,8 @@ msgstr "Отмечать то, что не рисует собственный �
 msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"
 msgstr "Подаётся так, как подаёт игра: окружающий свет каждой сущности там, где его задаёт её файл, её затухание, её оттенок, её признак интерьера, часы, тень солнца и то, насколько мокрым её погода оставляет мир"
 
-msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
-msgstr "Ещё не подаётся и рисуется как для одной модели: окружающий свет {count} сущностей, которые запрашивают его у временного цикла, источники света, облака, вода, ветер и экспозиция, измеренная по кадру"
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the wind, and an exposure measured from the frame"
+msgstr "Ещё не подаётся и рисуется как для одной модели: окружающий свет {count} сущностей, которые запрашивают его у временного цикла, источники света, облака, ветер и экспозиция, измеренная по кадру"
 
 msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
 msgstr "Не проверено, так как ни одна заметка и ни один файл не задаёт правило игры: путь солнца и луны, смешение двух погод с регионом, порядок модификаторов и соответствие переменных тумана и неба"
@@ -19635,3 +19635,24 @@ msgstr "Также не проверено: какой прямой шейдер
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "Это графическое устройство не может рисовать мир в виде каркаса"
+
+msgid "{drawn} of {sheets} sheets of water are drawn by the game's water shader; {hidden} are out of view or past its reach, and {left} quads of the water file are no sheet"
+msgstr "{drawn} из {sheets} листов воды рисуются шейдером воды игры; {hidden} вне поля зрения или дальше его досягаемости, а {left} квадов файла воды не являются листами"
+
+msgid "The water is not drawn: {why}"
+msgstr "Вода не рисуется: {why}"
+
+msgid "the install's water file or its tuning was not read"
+msgstr "файл воды установки или его настройка не прочитаны"
+
+msgid "The day's fog is laid over depth by the game's own pass"
+msgstr "Туман дня накладывается по глубине собственным проходом игры"
+
+msgid "No fog is laid over depth: the pack has no pass for it, or the world has no day"
+msgstr "Туман по глубине не накладывается: в пакете нет прохода для этого или у мира нет дня"
+
+msgid "Stated limits of the water: it lies calm, as the game moves its height and its ripples outside its shaders; it reflects the map of the sky, as the picture the game draws for its reflection is not drawn; rivers, pools and the sea past the level's quads are not drawn"
+msgstr "Заявленные ограничения воды: она спокойна, так как игра двигает её высоту и рябь вне своих шейдеров; она отражает карту неба, так как картинка, которую игра рисует для отражения, не рисуется; реки, бассейны и море за квадами уровня не рисуются"
+
+msgid "Not fed to the water: the foam and the wet the game's simulation lays, the wind on its ripples, and the rays of the sun through the fog"
+msgstr "Не подаётся воде: пена и мокрота, которые кладёт симуляция игры, ветер на её ряби и лучи солнца сквозь туман"

@@ -206,12 +206,14 @@ impl RenderBridge {
             .weathers()
             .into_iter()
             .find(|kind| kind.id == weather);
-        let day = named.and_then(|kind| {
+        let named = named.as_ref().map(|kind| kind.name.as_str());
+        let day = named.and_then(|name| {
             // As wet as the weather file states its rain, and dry where the install has no file or no weather of that name.
-            let wetness = wetness_under(&data, &kind.name).unwrap_or(0.0);
-            day_of_cycle(&data, hour, 0.0, &kind.name, wetness)
+            let wetness = wetness_under(&data, name).unwrap_or(0.0);
+            day_of_cycle(&data, hour, 0.0, name, wetness)
         });
         self.renderer.set_day(day);
+        (self.renderer).set_world_sea(super::world_sea::world_sea(&data, named));
     }
 
     /// Hand the renderer the day the drivers say, worked out again only when the hour, the weather or the install's timecycle changed; a world drawn by the game's own programs is lit by its session's hour and weather, and a world in a plain mode by no day.

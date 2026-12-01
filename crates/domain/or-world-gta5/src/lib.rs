@@ -48,6 +48,7 @@ pub mod prefab;
 pub mod profile;
 pub mod scenario;
 pub mod script_text;
+pub mod sea;
 pub mod state;
 pub mod tables;
 pub mod transform;

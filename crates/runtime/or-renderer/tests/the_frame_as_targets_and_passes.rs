@@ -31,7 +31,7 @@ enum Draws {
 
 /// Each source file that begins a render pass, a compute pass or a copy between textures, with
 /// how many places of each it holds.
-const SITES: [(&str, Draws, [usize; 3]); 14] = [
+const SITES: [(&str, Draws, [usize; 3]); 15] = [
     ("game_shaders/ambient.rs", Draws::Frame, [1, 0, 0]),
     ("game_shaders/bloom.rs", Draws::Frame, [1, 0, 0]),
     ("game_shaders/dome.rs", Draws::Frame, [1, 0, 0]),
@@ -48,6 +48,8 @@ const SITES: [(&str, Draws, [usize; 3]); 14] = [
     // The pass every step over the lit frame opens, then the three a viewport draws over a frame.
     ("viewport.rs", Draws::Over, [4, 0, 0]),
     ("viewport/game_frame.rs", Draws::Frame, [4, 0, 1]),
+    // A world's sea over the lit frame, and the copy of the frame it reads behind itself.
+    ("viewport/world_water.rs", Draws::Frame, [1, 0, 1]),
     // A helper of tests, compiled for them alone.
     ("game_shaders/test_pack.rs", Draws::Apart, [1, 0, 0]),
 ];
@@ -123,6 +125,7 @@ const fn step(
 }
 
 const FRAME: &str = "viewport/game_frame.rs";
+const WATER: &str = "viewport/world_water.rs";
 
 /// The steps of the deferred frame in the order `render_deferred` records them.
 fn steps() -> Vec<Step> {
@@ -228,6 +231,28 @@ fn steps() -> Vec<Step> {
                 From::Game,
             )
         },
+        // A world's sea by the water effect's own pass, over a copy of the lit frame; then the day's fog over depth by the post effect's own pass.
+        step(
+            "self.record_world_sea",
+            ("sea-refraction", WATER),
+            "copy of the lit frame",
+            Copy,
+            From::None,
+        ),
+        step(
+            "self.record_world_sea",
+            ("viewport-world-sea-pass", WATER),
+            "lit frame, depth and stencil",
+            Surfaces,
+            From::Game,
+        ),
+        step(
+            "self.record_world_fog",
+            ("viewport-depth-fog-pass", WATER),
+            "lit frame",
+            Screen,
+            From::Game,
+        ),
         step(
             "passes.record_sky_noise",
             ("sky-noise-pass", "game_shaders/dome.rs"),

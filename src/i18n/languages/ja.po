@@ -19432,8 +19432,8 @@ msgstr "自身のシェーダーで描かれないものに印を付ける"
 msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"
 msgstr "ゲームと同じように与えられるもの：ファイルが示す各エンティティの環境光、フェード、ティント、屋内フラグ、時計、太陽の影、天候が世界に残す濡れ具合"
 
-msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
-msgstr "まだ与えられておらず、モデル単体と同じ値で描かれるもの：タイムサイクルに環境光を問い合わせる{count}個のエンティティの環境光、ライト、雲、水、風、フレームから測る露出"
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the wind, and an exposure measured from the frame"
+msgstr "まだ与えられておらず、モデル単体と同じ値で描かれるもの：タイムサイクルに環境光を問い合わせる{count}個のエンティティの環境光、ライト、雲、風、フレームから測る露出"
 
 msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
 msgstr "未検証（ゲームの規則を示すメモもファイルもないため）：太陽と月の軌道、2つの天候と地域のブレンド、モディファイアの順序、霧と空の変数の対応"
@@ -19449,3 +19449,24 @@ msgstr "同じく未検証：サーフェスに届くライトの数でゲーム
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "このグラフィックスデバイスはワールドをワイヤーフレームで描けません"
+
+msgid "{drawn} of {sheets} sheets of water are drawn by the game's water shader; {hidden} are out of view or past its reach, and {left} quads of the water file are no sheet"
+msgstr "水面 {sheets} 枚のうち {drawn} 枚がゲームの水シェーダーで描かれます。{hidden} 枚は視界の外か到達距離の外にあり、水ファイルのクアッド {left} 個は水面ではありません"
+
+msgid "The water is not drawn: {why}"
+msgstr "水は描かれません：{why}"
+
+msgid "the install's water file or its tuning was not read"
+msgstr "インストールの水ファイルまたはその調整値が読み込まれていません"
+
+msgid "The day's fog is laid over depth by the game's own pass"
+msgstr "その日の霧はゲーム自身のパスで深度に重ねられます"
+
+msgid "No fog is laid over depth: the pack has no pass for it, or the world has no day"
+msgstr "深度に霧は重ねられません：パックにそのためのパスがないか、ワールドに日がありません"
+
+msgid "Stated limits of the water: it lies calm, as the game moves its height and its ripples outside its shaders; it reflects the map of the sky, as the picture the game draws for its reflection is not drawn; rivers, pools and the sea past the level's quads are not drawn"
+msgstr "水について明示された制限：ゲームは水の高さとさざ波をシェーダーの外で動かすため、水は静かなままです。ゲームが反射用に描く画像は描かれないため、水は空のマップを映します。川、プール、レベルのクアッドより外の海は描かれません"
+
+msgid "Not fed to the water: the foam and the wet the game's simulation lays, the wind on its ripples, and the rays of the sun through the fog"
+msgstr "水に与えられていないもの：ゲームのシミュレーションが置く泡と濡れ、さざ波への風、霧を通る太陽の光線"

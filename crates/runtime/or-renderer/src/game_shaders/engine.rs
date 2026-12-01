@@ -95,7 +95,22 @@ fn colour(c: Vec3) -> Vec<f32> {
     vec![c.x, c.y, c.z, 1.0]
 }
 
-/// Every variable [`EngineConstants::values`] gives a value, with a moment of the day or with none: a constant buffer that holds one is written each frame.
+/// The variables a frame of a world gives a value beside [`EngineConstants::values`]: the registers the water programs share, the size of the picture, and the cascades of the sun's shadow as a water program reads them.
+pub const OF_A_WORLD: &[&str] = &[
+    "gScaledTime",
+    "gOceanParams0",
+    "gOceanParams1",
+    "gOceanParams2",
+    "gFlowParams",
+    "gFlowParams2",
+    "globalScreenSize",
+    "gCSMShaderVars_shared",
+    "gCSMDepthBias",
+    "gCSMDepthSlopeBias",
+    "gCSMResolution",
+];
+
+/// Every variable [`EngineConstants::values`] gives a value, and those of [`OF_A_WORLD`], with a moment of the day or with none: a constant buffer that holds one is written each frame.
 pub fn names() -> &'static std::collections::BTreeSet<&'static str> {
     static NAMES: std::sync::OnceLock<std::collections::BTreeSet<&'static str>> =
         std::sync::OnceLock::new();
@@ -106,9 +121,8 @@ pub fn names() -> &'static std::collections::BTreeSet<&'static str> {
             ..EngineConstants::default()
         };
         let both = [plain.values(), of_a_day.values()];
-        both.iter()
-            .flat_map(|values| values.keys().copied())
-            .collect()
+        let own = both.iter().flat_map(|values| values.keys().copied());
+        own.chain(OF_A_WORLD.iter().copied()).collect()
     })
 }
 

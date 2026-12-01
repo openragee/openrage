@@ -1,6 +1,6 @@
 //! `weather.xml`: the level's weather types, each with how much sun, cloud, wind, rain, snow and fog it brings and the time cycle it is lit by, and the order they follow one another in.
 //!
-//! The reader types the root `CContentsOfWeatherXmlFile`, its `WeatherTypes` and its `WeatherCycles`; the particle systems of its `WeatherGpuFx` and what a type states of ripples and waves are passed over.
+//! The reader types the root `CContentsOfWeatherXmlFile`, its `WeatherTypes` and its `WeatherCycles`; the particle systems of its `WeatherGpuFx` and what a type states of its waves are passed over.
 
 use super::timecycle::{attr, tokens, Token};
 
@@ -26,6 +26,13 @@ pub struct CWeatherTypeFromXmlFile {
     /// The file of the time cycle that lights it.
     pub time_cycle_filename: String,
     pub cloud_settings_name: String,
+    /// How rough the ripples of its water are, the least and the most they are held to, and how far the wind moves them.
+    pub ripple_bumpiness: f32,
+    pub ripple_min_bumpiness: f32,
+    pub ripple_max_bumpiness: f32,
+    pub ripple_bumpiness_wind_scale: f32,
+    /// How rough its sea is.
+    pub ocean_bumpiness: f32,
 }
 
 impl CWeatherTypeFromXmlFile {
@@ -189,6 +196,11 @@ fn stated(of: &mut CWeatherTypeFromXmlFile, element: &str, value: &str) -> Resul
         "Snow" => of.snow = number()?,
         "SnowMist" => of.snow_mist = number()?,
         "Fog" => of.fog = number()?,
+        "RippleBumpiness" => of.ripple_bumpiness = number()?,
+        "RippleMinBumpiness" => of.ripple_min_bumpiness = number()?,
+        "RippleMaxBumpiness" => of.ripple_max_bumpiness = number()?,
+        "RippleBumpinessWindScale" => of.ripple_bumpiness_wind_scale = number()?,
+        "OceanBumpiness" => of.ocean_bumpiness = number()?,
         "Lightning" => of.lightning = truth(),
         "Sandstorm" => of.sandstorm = truth(),
         _ => {}
@@ -255,6 +267,7 @@ mod tests {
         assert_eq!((clear.sun, clear.wind_min, clear.wind_max), (0.8, 0.3, 0.8));
         assert_eq!(clear.time_cycle_filename, "common:/data/timecycle/w_clear");
         assert_eq!(clear.cloud_settings_name, "CLEAR");
+        assert_eq!(clear.ripple_bumpiness, "0.42".parse::<f32>().unwrap());
         let thunder = file.weather_type("THUNDER").expect("found");
         assert_eq!(
             (thunder.rain, thunder.fog, thunder.lightning),
@@ -297,5 +310,25 @@ mod tests {
                 text: "wet".into()
             })
         );
+    }
+
+    #[test]
+    fn a_comment_that_holds_tags_is_passed_over_and_the_types_after_it_are_read() {
+        let text = r#"<CContentsOfWeatherXmlFile><WeatherTypes>
+<Item><Name>EXTRASUNNY</Name>
+<!--  <TimeCycleFilename platform="pc">W_EXTRASUNNY_PC.XML</TimeCycleFilename>
+    <TimeCycleFilename platform="!pc">W_EXTRASUNNY.XML</TimeCycleFilename>-->
+<TimeCycleFilename>W_EXTRASUNNY.XML</TimeCycleFilename></Item>
+<Item><Name>RAIN</Name><Rain value="0.5"/><OceanBumpiness value="0.25"/></Item>
+</WeatherTypes></CContentsOfWeatherXmlFile>"#;
+        let file = CContentsOfWeatherXmlFile::parse(text).expect("it reads");
+        let names: Vec<&str> = file.weather_types.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["EXTRASUNNY", "RAIN"]);
+        assert_eq!(
+            file.weather_types[0].time_cycle_filename,
+            "W_EXTRASUNNY.XML"
+        );
+        let rain = file.weather_type("RAIN").expect("found");
+        assert_eq!((rain.rain, rain.ocean_bumpiness), (0.5, 0.25));
     }
 }

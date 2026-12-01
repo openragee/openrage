@@ -2,12 +2,16 @@
 
 use super::mesh::Image;
 
-/// The maps the game's water reads out of its own texture dictionary: the ripples of its surface, and the foam laid over it.
+/// The maps the game's water reads out of its own texture dictionary: the ripples of its surface, the foam laid over it, its fog and its noise.
 #[derive(Debug, Clone, Default)]
 pub struct WaterTextures {
     pub bump: Option<Image>,
     pub bump2: Option<Image>,
     pub foam: Option<Image>,
+    /// The colour of the water's fog over the level, which the sea is tinted by.
+    pub fog: Option<Image>,
+    /// The noise the water's programs scatter their reads by.
+    pub noise: Option<Image>,
 }
 
 /// Texels across the row, as the game's render target of it is.

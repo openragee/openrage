@@ -337,10 +337,27 @@ impl Shell {
                 },
             })
         });
+        // What it drew of the sea by the game's water effect, and whether the day's fog was laid over depth.
+        let sea = self.bridge.world_sea_report().map(|sea| {
+            serde_json::json!({
+                "sheets": sea.sheets,
+                "drawn": sea.drawn,
+                "out_of_view": sea.out_of_view,
+                "past_the_reach": sea.past_the_reach,
+                "quads_stated_invisible": sea.left_out.invisible,
+                "quads_left_out_by_type": sea.left_out.left_out_by_type,
+                "quads_with_no_extent": sea.left_out.empty,
+                "draws": sea.draws,
+                "not_drawn": sea.not_drawn,
+                "registers": sea.registers.iter().cloned().collect::<std::collections::BTreeMap<_, _>>(),
+            })
+        });
         let json = serde_json::json!({
             "game": session.key().game.label(),
             "mode": format!("{:?}", self.bridge.mode()),
             "shaded": shaded,
+            "sea": sea,
+            "depth_fog": self.bridge.world_fog_applied(),
             "weather": named.map(|kind| kind.name),
             "undrawn": { "stand_ins": undrawn.stand_ins, "lists": undrawn.lists },
             "frame_ms_at_rest": frame_ms,

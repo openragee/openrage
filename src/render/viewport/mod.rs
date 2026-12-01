@@ -27,6 +27,7 @@ mod retarget;
 mod texture_upload;
 mod usage;
 mod world;
+mod world_sea;
 
 use retarget::{anim_scene_signature, retarget_uploads};
 

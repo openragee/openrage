@@ -126,10 +126,9 @@ with each reason, and how many shaders are still being built.
   built it is not drawn, and listed. **Mark what its own shader does not draw** lays a magenta
   tint over those meshes, after the frame
   (`a_material_whose_pass_cannot_be_picked_is_drawn_by_the_default_effect_and_listed_or_not_drawn_and_listed`).
-- **Water, and what blends by a copy of the frame, are not drawn**, and are counted: water is
-  [R74i](../direction/Roadmap.md#r74i-water-by-the-water-effect)'s, so the sea and a lake show
-  their beds. A mirror's programs read its own view of the world, which no pass draws: the
-  default effect draws it, and it is listed with that reason.
+- **The water of a river or a pool, and what blends by a copy of the frame, are not drawn**, and
+  are counted: a river and a pool show their beds. A mirror's programs read its own view of the
+  world, which no pass draws: the default effect draws it, and it is listed with that reason.
 - **What blends is not fed** the fog, the fog's rays or the lights of a model: its programs read
   nought for them, and `FORWARD_NOT_FED` in `crates/runtime/or-renderer/src/world/fed.rs` lists
   each variable with what is read in its place
@@ -139,6 +138,26 @@ with each reason, and how many shaders are still being built.
   have none. The game cuts them by the coverage of a multisampled frame or, with no
   multisampling, by its sub-sampled alpha and a pass of the post chain; the frame here has
   neither. The panel says so.
+- **The sea and the lakes** are drawn by the game's water effect: each quad of the level's water
+  file as a sheet at its height with the opacity of its corners, by the pass the game draws a flat
+  sheet with in one go, after the lit frame and before the fog and the sky
+  (`the_sea_of_a_world_is_drawn_by_the_water_effect_after_the_light_and_before_the_fog_and_the_sky`).
+  The pass reads a copy of the lit frame behind the sheet, how far that lies, the water's fog
+  map, which tints it place by place, and the map of the sky. Its registers are what the
+  install's water tuning file, the ripples of its weather and the time cycle state
+  (`the_registers_of_the_water_are_what_the_tuning_the_weather_and_the_cycle_state`), and its
+  maps are the install's own. Sheets are culled to the view and to 6,000 m. The panel says how
+  many of the sheets are drawn.
+- **Stated limits of the water.** It lies calm: the game moves the water's height and its
+  ripples outside its shaders, and neither is imitated, so the pass is given the ripple maps
+  that stand still. It reflects the map of the sky: the picture of the world the game draws for
+  its reflection is not drawn, and the pass that needs it, which the game takes where water
+  covers much of the picture, is not the one run. The sea past the level's quads is not drawn,
+  nor is an island pack's own water.
+- **Not fed to the water**: the foam and the wet the game's simulation lays, the wind on its
+  ripples beyond the least its weather states, and the rays of the sun through the fog.
+- **The day's fog is laid over depth** by the post effect's own pass for it, between the water
+  and the sky, fed the fog registers of the day; a drawable alone in the viewport has none.
 - **A pipeline is built on a worker**, and an entity one of whose meshes waits for its own is
   left out whole until it has come; a frame never waits for the device's shader compiler
   (`a_frame_does_not_wait_for_a_pipeline_and_an_entity_is_drawn_once_its_own_is_built`).
@@ -152,7 +171,7 @@ with each reason, and how many shaders are still being built.
   (`a_world_held_under_a_weather_is_as_wet_as_its_rain_times_one_and_a_half_at_most_one`).
 - **Not fed yet**, and drawn with the values one model alone is given: the ambient scales of an
   entity that asks the time cycle for them, the lights of a model and the far lights, the cloud
-  hats, the depth fog as a pass, the water, the wind of trees and grass, an exposure measured
+  hats, the wind of trees and grass, an exposure measured
   from the frame, and of the sun's rows in the light pass its falloff, the water's level and its
   four fades. One weather is read with no region and no modifier: a session holds one weather,
   and the rule that picks a region at a place is not read. The panel says so.
@@ -414,7 +433,7 @@ title's options, and none of GTA VI's own:
 | Streaming | instances in view and draws, models and textures on the device with their megabytes, what is waited for, and how many things placed with no model named and how many instance lists of the maps loaded are not laid out (prop lists, and a grass list that did not read) | the world is open |
 | Weather | the weather the world is looked at under, by the game's own word for it, or its number where a map names a weather no word is known for: a map placed for some weathers streams under them alone. A world opens on a clear day | the world states a weather gate |
 | Could not be read | each reason a map, a model or a texture gave nothing, with how many | something was not read |
-| Shaded | what the frame of the game's own shaders drew and left out, the switch that marks what its own shader does not draw, what is fed as the game feeds it, what is not fed yet, and the rules no note or file verifies ([Shaded](#shaded)); or why the frame is Material | the world is open and Shaded is the mode chosen |
+| Shaded | what the frame of the game's own shaders drew and left out, the switch that marks what its own shader does not draw, how many sheets of water the game's water shader drew and whether the day's fog is laid over depth, with the water's stated limits, what is fed as the game feeds it, what is not fed yet, and the rules no note or file verifies ([Shaded](#shaded)); or why the frame is Material | the world is open and Shaded is the mode chosen |
 | Layers | a switch and a radius for each layer the world states, its count at the camera, the presets and the legend ([layers](#layers)) | the world is open and its title states a layer |
 
 A world opened with other options is another world: it has an index of its own, read from the
@@ -563,7 +582,8 @@ noon (a street, the city from height, open country, the coast, low over the sea 
 and shoots and dumps each; its head says how it is run. It judges nothing: the shots are looked
 at. A dump also names the weather and what is not drawn.
 `scripts/shots/gta5_world_shaded.shots` flies the same six cameras in Shaded, with the first shot
-in Material before, and records each frame's passes and draws beside its dump
+in Material before, and records each frame's passes and draws beside its dump, which says what
+the frame drew of the sea, the registers it set for the water and whether the fog was laid
 (`the_shaded_gta_v_script_stops_where_the_material_one_does_and_records_each_frame_it_shoots`).
 `scripts/shots/gta5_world_hours.shots` shoots the city from height and the street at noon, at
 17.5 h and at midnight, then a lake and a field: an hour changes what is placed, and no light.
@@ -597,12 +617,13 @@ head says how to make.
   far node is in a region out of reach is counted and not drawn; what is shown is not kept from
   one run to the next; and no item of a layer is edited.
 - **The game's own look, in part.** The Legacy world's opaque and cutout surfaces, the sun's
-  shadow, the day and the sky, its decals and what blends are the game's own in
-  [Shaded](#shaded); water, lights and clouds are not drawn or not fed yet, nor is an entity's ambient light where
+  shadow, the day and the sky, its decals, what blends, its sea and its lakes are the game's own in
+  [Shaded](#shaded); rivers, lights and clouds are not drawn or not fed yet, nor is an entity's ambient light where
   the time cycle is asked for it, and each is listed there. The Enhanced game's world has no Shaded.
-- **Water.** The level's water file, `water.xml`, is read and not drawn, so the sea and a lake
-  show their beds; a river that is a mesh of a map is drawn as that mesh. A pack's own water file
-  (an island's) is not read.
+- **Water.** The level's water file, `water.xml`, is drawn in [Shaded](#shaded) alone, calm and
+  with the limits stated there; in the plain modes the sea and a lake show their beds. A river
+  that is a mesh of a map is drawn as that mesh in the plain modes and not at all in Shaded. A
+  pack's own water file (an island's) is not read.
 - **Lights and occluders.** No far light is drawn in the frame, though
   [the Far lights layer](#layers) shows where each stands; the lights a model carries (a street
   lamp's own) are not read; nothing culls by a map's occluders.

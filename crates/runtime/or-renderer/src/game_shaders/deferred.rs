@@ -10,6 +10,7 @@ use super::bindings::Requirement;
 use super::bloom::BloomPass;
 use super::capsule_lights::{CapsuleLight, CapsuleLights};
 use super::coronas::{Corona, CoronaLook, Coronas};
+use super::depth_fog::DepthFogPass;
 use super::distant_lights::{DistantLight, DistantLights, SpriteLook};
 use super::dome::SkyPass;
 use super::engine::EngineConstants;
@@ -546,6 +547,8 @@ pub struct FramePasses {
     ambient: Option<AmbientPass>,
     /// None where the pack has no pass for it: the frame is then mapped straight to the screen.
     antialias: Option<AntiAliasPass>,
+    /// None where the pack has no pass for it: no fog is then laid over a world's depth.
+    depth_fog: Option<DepthFogPass>,
     /// None where the pack has no pass for it: the sun then shines on every surface it faces.
     shadow: Option<ShadowPass>,
     /// None where the pack has no pass for it: the bright part of the frame is then not put back over it.
@@ -584,6 +587,9 @@ impl FramePasses {
         let antialias = AntiAliasPass::new(device, queue, pack, display, inputs)
             .map_err(|error| tracing::warn!(%error, "the game's anti-aliasing is not drawn"))
             .ok();
+        let depth_fog = DepthFogPass::new(device, queue, pack, inputs)
+            .map_err(|error| tracing::warn!(%error, "the game's fog over depth is not drawn"))
+            .ok();
         let shadow = ShadowPass::new(device, queue, pack, inputs)
             .map_err(|error| tracing::warn!(%error, "the sun's shadow is not drawn"))
             .ok();
@@ -615,6 +621,7 @@ impl FramePasses {
         Ok(Self {
             ambient,
             antialias,
+            depth_fog,
             shadow,
             bloom,
             sky,
@@ -639,6 +646,9 @@ impl FramePasses {
         }
         if let Some(antialias) = &mut self.antialias {
             antialias.bind(device, queue, inputs);
+        }
+        if let Some(depth_fog) = &mut self.depth_fog {
+            depth_fog.bind(device, queue, inputs);
         }
         if let Some(shadow) = &mut self.shadow {
             shadow.bind(device, queue, inputs);
@@ -685,6 +695,9 @@ impl FramePasses {
         }
         if let Some(antialias) = &self.antialias {
             antialias.write(queue, engine, screen);
+        }
+        if let Some(depth_fog) = &self.depth_fog {
+            depth_fog.write(queue, engine, screen);
         }
         if let Some(bloom) = &self.bloom {
             bloom.write(queue, screen, tone);
@@ -857,6 +870,18 @@ impl FramePasses {
     /// Whether the frame is anti-aliased: it is then mapped to a target of its own first, and drawn to the screen by [`Self::record_antialias`].
     pub fn antialiases(&self) -> bool {
         self.antialias.is_some()
+    }
+
+    /// Whether the pack has the game's fog pass over depth.
+    pub fn has_depth_fog(&self) -> bool {
+        self.depth_fog.is_some()
+    }
+
+    /// Lay the day's fog over the depth of the frame into `pass`, the lit frame with its depth and stencil read.
+    pub fn record_depth_fog(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if let Some(depth_fog) = &self.depth_fog {
+            depth_fog.record(pass);
+        }
     }
 
     /// Anti-alias the mapped frame onto the screen in `pass`, where the frame is.

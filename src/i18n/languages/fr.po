@@ -19432,8 +19432,8 @@ msgstr "Marquer ce que son propre shader ne dessine pas"
 msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"
 msgstr "Alimenté comme le jeu l'alimente : la lumière ambiante de chaque entité là où son fichier l'indique, son fondu, sa teinte, son indicateur d'intérieur, l'horloge, l'ombre du soleil et l'humidité que sa météo laisse au monde"
 
-msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
-msgstr "Pas encore alimenté, et dessiné comme pour un modèle seul : la lumière ambiante de {count} entités qui la demandent au cycle du temps, les lumières, les nuages, l'eau, le vent et une exposition mesurée sur l'image"
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the wind, and an exposure measured from the frame"
+msgstr "Pas encore alimenté, et dessiné comme pour un modèle seul : la lumière ambiante de {count} entités qui la demandent au cycle du temps, les lumières, les nuages, le vent et une exposition mesurée sur l'image"
 
 msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
 msgstr "Non vérifié, car aucune note ni aucun fichier n'énonce la règle du jeu : la course du soleil et de la lune, le mélange de deux météos avec une région, l'ordre des modificateurs et la correspondance des variables de brouillard et de ciel"
@@ -19449,3 +19449,24 @@ msgstr "Non vérifié également : quel shader direct le jeu choisit selon le no
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "Ce périphérique graphique ne peut pas dessiner un monde en fil de fer"
+
+msgid "{drawn} of {sheets} sheets of water are drawn by the game's water shader; {hidden} are out of view or past its reach, and {left} quads of the water file are no sheet"
+msgstr "{drawn} nappes d'eau sur {sheets} sont dessinées par le shader d'eau du jeu ; {hidden} sont hors champ ou au-delà de sa portée, et {left} quads du fichier d'eau ne sont pas des nappes"
+
+msgid "The water is not drawn: {why}"
+msgstr "L'eau n'est pas dessinée : {why}"
+
+msgid "the install's water file or its tuning was not read"
+msgstr "le fichier d'eau de l'installation ou ses réglages n'ont pas été lus"
+
+msgid "The day's fog is laid over depth by the game's own pass"
+msgstr "Le brouillard du jour est posé sur la profondeur par la passe du jeu"
+
+msgid "No fog is laid over depth: the pack has no pass for it, or the world has no day"
+msgstr "Aucun brouillard n'est posé sur la profondeur : le pack n'a pas de passe pour cela, ou le monde n'a pas de jour"
+
+msgid "Stated limits of the water: it lies calm, as the game moves its height and its ripples outside its shaders; it reflects the map of the sky, as the picture the game draws for its reflection is not drawn; rivers, pools and the sea past the level's quads are not drawn"
+msgstr "Limites déclarées de l'eau : elle est calme, car le jeu anime sa hauteur et ses rides hors de ses shaders ; elle reflète la carte du ciel, car l'image que le jeu dessine pour son reflet n'est pas dessinée ; les rivières, les piscines et la mer au-delà des quads du niveau ne sont pas dessinées"
+
+msgid "Not fed to the water: the foam and the wet the game's simulation lays, the wind on its ripples, and the rays of the sun through the fog"
+msgstr "Non alimenté pour l'eau : l'écume et le mouillé que pose la simulation du jeu, le vent sur ses rides et les rayons du soleil dans le brouillard"

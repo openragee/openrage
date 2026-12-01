@@ -2547,6 +2547,33 @@ In that run of 2026-12-01 at `10f5e2d76`, of the 16,286 meshes of the six stops,
 - **Pipelines.** The six stops ask for 87, and 87 build, none refused. The workers spent 33.0 s building them, 1.95 s the longest, in the first run of the day (at `1103f5f60`), and 1.0 s, 35 ms the longest, in the run at `7997d8631` after it, when the driver had the programs compiled already.
 - **The frame.** The same street in Material is 6.8 ms a frame at rest, in the same run. Of a Shaded frame laid out again, making the world's draws takes 2.7 ms to 36.0 ms and recording the frame 1.9 ms to 11.5 ms on the CPU, by stop; the rest of a frame is the device's and was not split, since the device's timer gave no stage a time in that run. ⚠ The times are of a machine other work loaded, and two runs of one stop differ by more than two stops do.
 
+### A world's sea and the fog over its depth
+
+[R74i](../direction/Roadmap.md#r74i-water-by-the-water-effect) draws the sea and the lakes of the GTA V Legacy world in Shaded by the game's water effect, and lays the day's fog over the world's depth by the game's own pass ([R74h](../direction/Roadmap.md#r74h-clouds-fog-and-the-reflection-map)). Its modules:
+
+| Module | What it holds |
+|---|---|
+| `crates/io/or-io/src/gta5/data/watertune.rs` | `watertune.xml` read typed under the engine's names: the sea's colour and the opacity of a quad that states none, the scale of the ripples and of the foam, the glint's tightness, how far the sun pierces the water's fog, and the rectangle of the level the fog map lies over. |
+| `crates/domain/or-world-gta5/src/sea.rs` | What the game's water programs are given, as data with no device: `sea_of`, the sheets of a water file with the opacity of their corners and a count of the quads that are none; `mesh_of` and `vertex_layout`, the sheets as the vertex program reads them; the pass a flat sheet is drawn by and its stencil; and each register as the tuning, a weather's ripples, the cycle and the clock give it. |
+| `crates/runtime/or-renderer/src/world/water_fed.rs` | `FedSea`: the mesh in a store of its own, the pass built on a worker, the install's maps bound by their sampler's name with what the frame lends (the copy of the lit frame, the half depth, the map of the sky, the map of the sun's shadow), the sheets culled to the view and the reach, and `SeaReport`, what a frame drew and set. |
+| `crates/runtime/or-renderer/src/viewport/world_water.rs` | The two steps in the frame: the sea over a copy of the lit frame, writing its depth and its mark in the stencil, and the fog over depth; and the registers the water programs of a frame share. |
+| `crates/runtime/or-renderer/src/game_shaders/depth_fog.rs` | `DepthFogPass`: the pass of the post effect that lays the fog over depth, with the states the game draws it by. |
+
+**What the passes read.** The water effect's technique has 20 passes, and a flat sheet's one-pass form is the seventh; the post effect's technique has 129, of which four read the fog's registers, the first being the one run (`the_pass_the_sea_is_drawn_by_reads_the_map_of_the_sky_and_no_picture_drawn_for_its_reflection`, with `OPENRAGE_GAME_PACK` naming the Legacy pack of version 5, 2026-12-01).
+
+**What the six stops draw of the sea** (`just shots scripts/shots/gta5_world_shaded.shots OUT` over the Legacy install with that pack, 1,600 by 900 at noon under the weather CLEAR, on Metal on the owner's Mac, the `dev` profile as that recipe builds it, at `eb6e3a841`, 2026-12-01). The level's water file states 504 quads, and each is a sheet: none is stated invisible, of the type the game leaves out, or without extent. Each stop's frame records the sea's pass after the lighting pass and before the fog's and the sky's, every draw of it by the effect `water` and its technique `water`, and one draw of the fog by the post effect.
+
+| Stop | Sheets drawn | Out of view | Past 6,000 m | Draws of the sea | Draws of the world, camera |
+|---|---|---|---|---|---|
+| street | 154 | 205 | 145 | 17 | 2,838 |
+| height | 135 | 151 | 218 | 29 | 2,227 |
+| country | 149 | 257 | 98 | 27 | 1,960 |
+| coast | 15 | 305 | 184 | 10 | 584 |
+| sea | 127 | 143 | 234 | 20 | 2,395 |
+| lake | 123 | 318 | 63 | 23 | 1,923 |
+
+A sheet is counted drawn where the camera's frustum holds the sphere about it, so a stop inland draws sheets that the land hides. The registers at every stop: the ripples 0.273 rough (the weather's 0.42 in its least wind of 0.3, moved by half) and 0.04 wide, the glint 5 strong and 1,118 tight, a reflection of 0.25, the sun piercing the fog by 1.1, and a sea 0.25 rough. The frames at rest took 33 ms to 174 ms in the run at `eb6e3a841` of 2026-12-01, with the machine's load average between 43 and 62 on 30 cores: they say nothing of what the sea costs.
+
 ### What the store holds and what it measured
 
 [R74c](../direction/Roadmap.md#r74c-one-store-with-a-model-as-its-file-lays-it) put a world's meshes on the device as their files lay them. Its modules:

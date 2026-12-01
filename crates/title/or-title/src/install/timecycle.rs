@@ -1,5 +1,7 @@
 use or_io::gta5::data::timecycle::Timecycle;
 use or_io::gta5::data::visual_settings::VisualSettings;
+use or_io::gta5::data::water::CWaterData;
+use or_io::gta5::data::watertune::CMainWaterTune;
 use or_io::gta5::data::weather::CContentsOfWeatherXmlFile;
 
 use super::gta6_weather::Gta6Weather;
@@ -8,6 +10,8 @@ use crate::Vfs;
 pub const TIME_VFS_PATH: &str = "common:/data/levels/gta5/time.xml";
 pub const VISUAL_SETTINGS_VFS_PATH: &str = "common:/data/visualsettings.dat";
 pub const WEATHER_VFS_PATH: &str = "common:/data/levels/gta5/weather.xml";
+pub const WATER_VFS_PATH: &str = "common:/data/levels/gta5/water.xml";
+pub const WATER_TUNE_VFS_PATH: &str = "common:/data/watertune.xml";
 
 /// The weather cycles an install ships, each in a file of its own beside the others.
 const CYCLES: [&str; 14] = [
@@ -34,6 +38,10 @@ pub struct TimecycleData {
     pub visual_settings: VisualSettings,
     /// The weather types a GTA V install's level states; empty where it holds no weather file or one that does not read.
     pub weather: CContentsOfWeatherXmlFile,
+    /// The sheets of water a GTA V install's level states; none where it holds no water file or one that does not read.
+    pub water: Option<CWaterData>,
+    /// The numbers a GTA V install's sea is drawn with; none where it holds no tuning file or one that does not read.
+    pub water_tune: Option<CMainWaterTune>,
     /// The weather types and modifiers a GTA VI install states; empty for any other.
     pub gta6_weather: Gta6Weather,
 }
@@ -63,10 +71,22 @@ pub fn load_timecycle(vfs: &Vfs) -> TimecycleData {
         read.map_err(|error| tracing::warn!(%error, "the weather file does not read"))
             .ok()
     });
+    let water = vfs.open(WATER_VFS_PATH).and_then(|bytes| {
+        let read = CWaterData::open(&bytes);
+        read.map_err(|error| tracing::warn!(%error, "the water file does not read"))
+            .ok()
+    });
+    let water_tune = text(WATER_TUNE_VFS_PATH).and_then(|text| {
+        let read = CMainWaterTune::parse(&text);
+        read.map_err(|error| tracing::warn!(%error, "the water tuning file does not read"))
+            .ok()
+    });
     TimecycleData {
         timecycle,
         visual_settings,
         weather: weather.unwrap_or_default(),
+        water,
+        water_tune,
         gta6_weather: Gta6Weather::default(),
     }
 }

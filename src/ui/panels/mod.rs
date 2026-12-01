@@ -81,6 +81,7 @@ pub mod world_viewer_prefs;
 mod world_viewer_selection;
 mod world_viewer_shaded;
 mod world_viewer_side;
+mod world_viewer_water;
 pub mod ycd_clips;
 
 /// A question titled `title` that the shell waits on: over a backdrop that takes every click until it is answered.

@@ -19432,8 +19432,8 @@ msgstr "자체 셰이더가 그리지 않는 것을 표시"
 msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"
 msgstr "게임이 주는 그대로 주어지는 것: 파일이 명시한 각 엔티티의 주변광, 페이드, 틴트, 실내 플래그, 시계, 태양의 그림자, 날씨가 세계를 얼마나 젖게 하는지"
 
-msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
-msgstr "아직 주어지지 않아 모델 하나일 때처럼 그려지는 것: 타임 사이클에 주변광을 묻는 엔티티 {count}개의 주변광, 조명, 구름, 물, 바람, 프레임에서 측정한 노출"
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the wind, and an exposure measured from the frame"
+msgstr "아직 주어지지 않아 모델 하나일 때처럼 그려지는 것: 타임 사이클에 주변광을 묻는 엔티티 {count}개의 주변광, 조명, 구름, 바람, 프레임에서 측정한 노출"
 
 msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
 msgstr "검증되지 않음(게임의 규칙을 밝힌 노트나 파일이 없음): 해와 달의 경로, 두 날씨와 지역의 혼합, 모디파이어의 순서, 안개와 하늘 변수의 대응"
@@ -19449,3 +19449,24 @@ msgstr "역시 검증되지 않은 것: 표면에 닿는 조명 수에 따라 �
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "이 그래픽 장치는 월드를 와이어프레임으로 그릴 수 없습니다"
+
+msgid "{drawn} of {sheets} sheets of water are drawn by the game's water shader; {hidden} are out of view or past its reach, and {left} quads of the water file are no sheet"
+msgstr "물 면 {sheets}개 중 {drawn}개가 게임의 물 셰이더로 그려집니다. {hidden}개는 시야 밖이거나 도달 거리 밖이며, 물 파일의 쿼드 {left}개는 물 면이 아닙니다"
+
+msgid "The water is not drawn: {why}"
+msgstr "물이 그려지지 않습니다: {why}"
+
+msgid "the install's water file or its tuning was not read"
+msgstr "설치본의 물 파일이나 그 조정값을 읽지 못했습니다"
+
+msgid "The day's fog is laid over depth by the game's own pass"
+msgstr "그날의 안개는 게임 자체의 패스로 깊이 위에 깔립니다"
+
+msgid "No fog is laid over depth: the pack has no pass for it, or the world has no day"
+msgstr "깊이 위에 안개가 깔리지 않습니다: 팩에 그 패스가 없거나 월드에 날이 없습니다"
+
+msgid "Stated limits of the water: it lies calm, as the game moves its height and its ripples outside its shaders; it reflects the map of the sky, as the picture the game draws for its reflection is not drawn; rivers, pools and the sea past the level's quads are not drawn"
+msgstr "물의 명시된 한계: 게임이 물의 높이와 잔물결을 셰이더 밖에서 움직이므로 물은 잔잔합니다. 게임이 반사를 위해 그리는 그림은 그려지지 않으므로 물은 하늘 맵을 비춥니다. 강, 수영장, 레벨의 쿼드 밖 바다는 그려지지 않습니다"
+
+msgid "Not fed to the water: the foam and the wet the game's simulation lays, the wind on its ripples, and the rays of the sun through the fog"
+msgstr "물에 주어지지 않는 것: 게임의 시뮬레이션이 까는 거품과 젖음, 잔물결에 부는 바람, 안개를 지나는 햇살"

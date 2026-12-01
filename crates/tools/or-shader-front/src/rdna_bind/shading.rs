@@ -1146,6 +1146,13 @@ fn fed(
                     Some(Source::Game(super::trees::FRAME_RECORD)) if forward.is_none() => {
                         super::trees::frame_at_rest()
                     }
+                    // Deferred cutout pixel stages multiply alpha by the entity fade at byte 0 of
+                    // the draw's fade record; at nought every pixel is discarded.
+                    Some(Source::Game(super::forward::FADE))
+                        if kind == ShaderKind::Pixel && forward.is_none() =>
+                    {
+                        Feed::Stated(super::forward::fade_at_rest())
+                    }
                     // The object's matrix, and a skinned program's bones: each element of a
                     // buffer of this size is a matrix, whichever the program takes it for.
                     Some(Source::Game(_))

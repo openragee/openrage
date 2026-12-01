@@ -1458,13 +1458,19 @@ impl MeshletScene {
         let (laid, passes): (Vec<_>, Vec<_>) =
             (passes.into_iter()).partition(|(_, surface, _)| surface.forward.is_some());
         if passes.is_empty() {
-            return match (waiting.is_empty(), refused.is_empty()) {
-                (false, _) => Ok(None),
-                (true, false) => Err(refused.swap_remove(0).1),
-                (true, true) => Err(forward::ALONE.to_string()),
-            };
+            if !waiting.is_empty() {
+                return Ok(None);
+            }
+            if laid.is_empty() {
+                return Err(refused.swap_remove(0).1);
+            }
         }
-        let formats = passes[0].2.formats.clone();
+        let formats = match passes.first() {
+            Some((_, _, built)) => built.formats.clone(),
+            // Forward-only scene: the four deferred targets stay cleared (or hold only the
+            // ground) and the forward surfaces draw over the lit frame.
+            None => vec![Some(wgpu::TextureFormat::Rgba8Unorm); TARGETS],
+        };
         let mut draws = Vec::with_capacity(surfaces.len());
         let mut made = shared::Made::default();
         for (at, surface, built) in passes {

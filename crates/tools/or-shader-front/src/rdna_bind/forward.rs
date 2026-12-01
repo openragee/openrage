@@ -133,11 +133,20 @@ impl Forward {
 /// byte 16, and a pixel whose weight is under one is discarded; the rest at nought switches the
 /// alpha system's depth test and the water's clip off.
 // A lit program takes the light it adds and the colour it lets through towards nothing and towards
-// one by the fade: at nought a lit surface is not there. The engine sets it to one for a draw
-// that is not fading.
-const FADE: u32 = 0xE688_861E;
+// one by the fade: at nought a lit surface is not there. Deferred cutout pixel stages also
+// multiply alpha by byte 0 before testing it, so at nought every pixel is discarded. The engine
+// sets it to one for a draw that is not fading.
+pub(super) const FADE: u32 = 0xE688_861E;
 /// The fade of an entity drawn whole, and the stipple's four weights.
 const FADE_WHOLE: f32 = 1.0;
+
+/// The draw's fade record as the game leaves it for a draw that is not fading: entity fade 1.0 at
+/// byte 0 and four stipple weights of 1.0 at bytes 16..32.
+pub(super) fn fade_at_rest() -> Vec<u8> {
+    let mut bytes = floats_at(128, 16, &[FADE_WHOLE; 4]);
+    bytes[..4].copy_from_slice(&FADE_WHOLE.to_le_bytes());
+    bytes
+}
 /// The frame's scale, 16 bytes: what multiplies the colour a pass exports (+4), what it samples
 /// of light the frame's size (+0) and the probe's light (+8). One where nothing pre-exposes.
 const FRAME_SCALE: u32 = 0xDAAF_2AC8;
@@ -316,11 +325,7 @@ pub(super) fn floats_at(len: usize, at: usize, floats: &[f32]) -> Vec<u8> {
 fn rest_of(forward: Forward, hash: u32) -> Option<Rest> {
     let lit = forward == Forward::Lit;
     match hash {
-        FADE => {
-            let mut bytes = floats_at(128, 16, &[FADE_WHOLE; 4]);
-            bytes[..4].copy_from_slice(&FADE_WHOLE.to_le_bytes());
-            Some(Rest::Bytes(bytes))
-        }
+        FADE => Some(Rest::Bytes(fade_at_rest())),
         FRAME_SCALE => Some(Rest::Bytes(floats_at(16, 0, &[1.0; 3]))),
         TRANSMITTANCE | LAYER_TRANSMITTANCE => Some(Rest::White),
         LIGHT_RECORDS => Some(Rest::Bytes(LightRecord::AT_REST.bytes())),
@@ -515,5 +520,18 @@ mod tests {
             "the emissive scale whole at +12"
         );
         assert!(entity[16..].iter().all(|b| *b == 0));
+    }
+
+    #[test]
+    fn fade_at_rest_states_whole_entity_fade_and_four_stipple_weights() {
+        let fade = fade_at_rest();
+        assert_eq!(fade.len(), 128);
+        let float = |at: usize| f32::from_le_bytes(fade[at..at + 4].try_into().unwrap());
+        assert_eq!(float(0), 1.0, "entity fade at +0");
+        for i in 0..4 {
+            assert_eq!(float(16 + 4 * i), 1.0, "stipple weight {i}");
+        }
+        assert!(fade[4..16].iter().all(|&b| b == 0));
+        assert!(fade[32..].iter().all(|&b| b == 0));
     }
 }

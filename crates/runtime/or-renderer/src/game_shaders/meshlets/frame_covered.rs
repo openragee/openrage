@@ -8,20 +8,25 @@
 //! then taken of the surfaces alone. Left in, a model that fills a fifth of its frame is
 //! exposed for the emptiness round it.
 
-/// Counts the pixels of the depth no surface was drawn at, then writes the two shares into the
-/// meter's constants: the brightest's at float 16, the darkest's at float 17.
+/// Counts the pixels neither a deferred surface (depth > 0) nor a forward surface (lit RGB > 0)
+/// covered, then writes the two shares into the meter's constants: the brightest's at float 16,
+/// the darkest's at float 17.
 const SHARES: &str = "
 @group(0) @binding(0) var depth: texture_depth_2d;
 @group(0) @binding(1) var<storage, read_write> empty: atomic<u32>;
 @group(0) @binding(2) var<storage, read_write> meter: array<f32, 60>;
 // The shares a cycle states: the brightest's, then the darkest's.
 @group(0) @binding(3) var<uniform> stated: vec4<f32>;
+@group(0) @binding(4) var lit: texture_2d<f32>;
 
 @compute @workgroup_size(16, 16)
 fn counted(@builtin(global_invocation_id) at: vec3<u32>) {
     let size = textureDimensions(depth);
     if all(at.xy < size) && textureLoad(depth, vec2<i32>(at.xy), 0) <= 0.0 {
-        atomicAdd(&empty, 1u);
+        let colour = textureLoad(lit, vec2<i32>(at.xy), 0).rgb;
+        if max(colour.r, max(colour.g, colour.b)) <= 0.0 {
+            atomicAdd(&empty, 1u);
+        }
     }
 }
 
@@ -33,7 +38,7 @@ fn written() {
     meter[17] = none + stated.y * (1.0 - none);
 }";
 
-/// The count and the write bound to a scene's depth and to its meter's constants.
+/// The count and the write bound to a scene's depth, lit frame and meter constants.
 pub(super) struct Covered {
     counts: wgpu::ComputePipeline,
     shares: wgpu::ComputePipeline,
@@ -43,11 +48,12 @@ pub(super) struct Covered {
 }
 
 impl Covered {
-    /// For the `depth` of a frame of `size`, writing into `meter`, the meter's constants, which
-    /// is bound here as a buffer a stage writes.
+    /// For the `depth` and `lit` frame of `size`, writing into `meter`, the meter's constants,
+    /// which is bound here as a buffer a stage writes.
     pub(super) fn new(
         device: &wgpu::Device,
         depth: &wgpu::TextureView,
+        lit: &wgpu::TextureView,
         meter: &wgpu::Buffer,
         size: (u32, u32),
     ) -> Self {
@@ -82,6 +88,16 @@ impl Covered {
                 buffer(1, written),
                 buffer(2, written),
                 buffer(3, wgpu::BufferBindingType::Uniform),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let pipelines = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -126,6 +142,10 @@ impl Covered {
                 entry(1, &empty),
                 entry(2, meter),
                 entry(3, &stated),
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(lit),
+                },
             ],
         });
         Self {
@@ -169,8 +189,9 @@ mod tests {
         assert!(SHARES.contains("meter[16] = stated.x * (1.0 - none)"));
     }
 
-    /// The two shares written for a frame of 40 by 24 whose every pixel holds the depth `far`.
-    fn shares_at(far: f32) -> Option<[f32; 2]> {
+    /// The two shares written for a frame of 40 by 24 whose every pixel holds the depth `far` and
+    /// lit colour `lit_colour`.
+    fn shares_at(far: f32, lit_colour: wgpu::Color) -> Option<[f32; 2]> {
         let (device, queue) = super::super::tests::gpu("the_shares_the_meter_leaves_out")?;
         let size = (40u32, 24u32);
         let depth = device.create_texture(&wgpu::TextureDescriptor {
@@ -188,18 +209,41 @@ mod tests {
             view_formats: &[],
         });
         let depth = depth.create_view(&Default::default());
+        let lit = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: size.0,
+                height: size.1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: super::super::forward::LIT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let lit = lit.create_view(&Default::default());
         let meter = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: 240,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
-        let covered = Covered::new(&device, &depth, &meter, size);
+        let covered = Covered::new(&device, &depth, &lit, &meter, size);
         covered.write(&queue, 0.2, 0.3);
         let mut encoder = device.create_command_encoder(&Default::default());
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: None,
-            color_attachments: &[],
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &lit,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(lit_colour),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &depth,
                 depth_ops: Some(wgpu::Operations {
@@ -235,12 +279,15 @@ mod tests {
     #[test]
     fn a_frame_surfaces_fill_keeps_the_stated_shares_and_an_empty_one_is_left_out_whole() {
         // Every pixel a surface's: the cycle's own shares, the brightest's first.
-        let Some(filled) = shares_at(0.5) else {
+        let Some(filled) = shares_at(0.5, wgpu::Color::TRANSPARENT) else {
             return;
         };
         assert_eq!(filled, [0.2, 0.3]);
+        // Forward-only lit pixel with empty depth is counted as covered too.
+        let forward_only = shares_at(0.0, wgpu::Color::WHITE).expect("the device was there");
+        assert_eq!(forward_only, [0.2, 0.3]);
         // No pixel a surface's: every one is left out as the darkest.
-        let empty = shares_at(0.0).expect("the device was there");
+        let empty = shares_at(0.0, wgpu::Color::TRANSPARENT).expect("the device was there");
         assert_eq!(empty, [0.0, 1.0]);
     }
 }

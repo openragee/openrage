@@ -368,7 +368,7 @@ impl Toned {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::STORAGE | written,
             mapped_at_creation: false,
         });
-        let covered = Covered::new(device, depth, &meter_constants, size);
+        let covered = Covered::new(device, depth, lit, &meter_constants, size);
         let tone_constants = constants("frame-tone", &[0; TONE_BYTES]);
         let placed = constants("frame-tone-placed", &placed_constants());
         let unscaled = constants("frame-tone-unscaled", bytemuck::bytes_of(&[1.0f32; 4]));

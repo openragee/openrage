@@ -738,6 +738,13 @@ impl World {
         }
     }
 
+    /// Issue the decals of the camera's view of a Shaded frame by the game's programs into `pass`, after the surfaces of the G-buffer.
+    pub(crate) fn record_fed_decals(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if let Some(fed) = &self.fed {
+            fed.record_decals(pass, &self.draws);
+        }
+    }
+
     /// Issue what the cascade `tile` of the sun's shadow casts into `pass`, by the game's programs.
     pub(crate) fn record_fed_cascade(&self, pass: &mut wgpu::RenderPass<'_>, tile: u32) {
         if let Some(fed) = &self.fed {

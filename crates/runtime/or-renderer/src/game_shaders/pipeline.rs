@@ -168,6 +168,8 @@ pub struct DrawState {
     pub stencil: wgpu::StencilState,
     /// The channels of the first colour target the pass writes: all of them by default.
     pub write_mask: Option<wgpu::ColorWrites>,
+    /// Where set, every colour target the pass writes blends as the first does, and these are the channels of each it writes, in place of `write_mask`.
+    pub every_target: Option<[wgpu::ColorWrites; 4]>,
     /// How the depth a pass writes is pushed away from the surface, by a constant and by how steep the surface is.
     pub depth_bias: wgpu::DepthBiasState,
     /// Whether the pass's float textures are laid out as ones that are not filtered, and the samplers that read them with them, which is what a depth texture needs to be bound as one.
@@ -440,6 +442,19 @@ fn create_render_pipeline_reading(
             let (mut targets, writes_depth) = fragment_targets_in(fragment, entry, target)?;
             if let Some(Some(first)) = targets.first_mut() {
                 first.write_mask = draw.write_mask.unwrap_or(wgpu::ColorWrites::ALL);
+            }
+            if let Some(masks) = draw.every_target {
+                let written = targets.iter_mut().zip(masks).enumerate();
+                for (at, (slot, mask)) in written {
+                    // A target the stage writes nothing to stays as it is.
+                    let Some(slot) = slot
+                        .as_mut()
+                        .filter(|s| at == 0 || !s.write_mask.is_empty())
+                    else {
+                        continue;
+                    };
+                    (slot.blend, slot.write_mask) = (target.blend, mask);
+                }
             }
             Some((module(fragment), entry, targets, writes_depth))
         }

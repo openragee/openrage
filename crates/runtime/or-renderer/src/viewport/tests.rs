@@ -602,7 +602,7 @@ fn the_sun_shadows_a_surface_below_a_raised_one_in_shaded_until_shadows_are_set_
 }
 
 /// `manifest` with the state numbered `state` of the first pass of `technique` of `effect` set to `value`.
-fn stating(
+pub(super) fn stating(
     manifest: &or_io::gta5::shaders::spirv_pack::SpirvPack,
     (effect, technique): (&str, &str),
     (state, value): (u32, u32),

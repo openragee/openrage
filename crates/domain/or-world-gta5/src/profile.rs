@@ -224,6 +224,8 @@ pub enum Step {
     GBuffer,
     /// What casts the sun's shadow, into one cascade of its map.
     Cascade,
+    /// The decals over the surfaces of the G-buffer, after every one of them.
+    Decal,
 }
 
 /// What a draw's entity says of the technique it takes.
@@ -254,14 +256,45 @@ pub mod bucket {
     pub const DISPLACEMENT_ALPHA: u8 = 7;
 }
 
+/// The step of the camera's view the game draws a material of the draw bucket `bucket` in; `None` for a bucket no step draws yet.
+pub fn camera_step(bucket: u8) -> Option<Step> {
+    match bucket {
+        bucket::OPAQUE | bucket::NO_SPLASH | bucket::NO_WATER | bucket::CUTOUT => {
+            Some(Step::GBuffer)
+        }
+        bucket::DECAL => Some(Step::Decal),
+        _ => None,
+    }
+}
+
+/// The technique the game lays a decal over the G-buffer with: its effect's own technique of the G-buffer, and the one that clips for an entity that fades.
+fn decal_technique(
+    bucket: u8,
+    entity: EntityFacts,
+    material: MaterialFacts,
+) -> Option<&'static str> {
+    if bucket != bucket::DECAL {
+        return None;
+    }
+    Some(match (entity.fading, material.skinned) {
+        (false, false) => "deferred_draw",
+        (false, true) => "deferred_drawskinned",
+        (true, false) => "deferredalphaclip_draw",
+        (true, true) => "deferredalphaclip_drawskinned",
+    })
+}
+
 /// The technique the game draws a material of the draw bucket `bucket` with in `step`; `None` where that step draws no such material.
-// ⚠ What blends, a decal and water are drawn by the forward groups and the masks of R74k: they have no technique here, and a frame lists them as not drawn.
+// ⚠ What blends and water have no technique here, and a frame lists them as not drawn.
 pub fn technique(
     step: Step,
     bucket: u8,
     entity: EntityFacts,
     material: MaterialFacts,
 ) -> Option<&'static str> {
+    if step == Step::Decal {
+        return decal_technique(bucket, entity, material);
+    }
     let cut = match bucket {
         bucket::OPAQUE | bucket::NO_SPLASH | bucket::NO_WATER => false,
         bucket::CUTOUT => true,
@@ -279,6 +312,7 @@ pub fn technique(
             (true, false) => "shadtexture_wdcascade_draw",
             (true, true) => "shadtexture_wdcascade_drawskinned",
         },
+        (Step::Decal, ..) => return None,
     })
 }
 
@@ -331,6 +365,31 @@ pub const CASCADE_STATES: &[RenderState] = &[
     state(rs::STENCILENABLE, 0),
 ];
 
+/// The engine's numbers of a blend's factors, and of the channels of a colour target a pass writes.
+const SRC_ALPHA: u32 = 5;
+const INV_SRC_ALPHA: u32 = 6;
+const RED: u32 = 1;
+const GREEN: u32 = 2;
+const BLUE: u32 = 4;
+
+/// The render states of a draw in [`Step::Decal`] where its pass states none of their block.
+// Which is which. The pack states the blend and the four write masks of every effect made to be a decal (39 of the Legacy install's effects state them for their technique of the G-buffer), so for those the last five rows here are never read. They are read for a material of another effect that a file puts in the decal bucket, and are the feed notes' masks for that bucket: the albedo's colour, nothing of the normal, the two specular numbers, and the colour of the fourth target. The first five are read for every decal but the two whose pass states its depth.
+// ⚠ Not read from the game: a decal is tested against the depth the surfaces left and writes none, and leaves the stencil as the surface under it wrote it.
+pub const DECAL_STATES: &[RenderState] = &[
+    state(rs::ZENABLE, 1),
+    state(rs::ZWRITEENABLE, 0),
+    state(rs::ZFUNC, GREATER_EQUAL),
+    state(rs::CULLMODE, CULL_NONE),
+    state(rs::STENCILENABLE, 0),
+    state(rs::ALPHABLENDENABLE, 1),
+    state(rs::SRCBLEND, SRC_ALPHA),
+    state(rs::DESTBLEND, INV_SRC_ALPHA),
+    state(rs::COLORWRITEENABLE, RED | GREEN | BLUE),
+    state(rs::COLORWRITEENABLE1, 0),
+    state(rs::COLORWRITEENABLE2, RED | GREEN),
+    state(rs::COLORWRITEENABLE3, RED | GREEN | BLUE),
+];
+
 /// How many times the steepest change of its depth across a texel a caster of [`Step::Cascade`] is held back by, so that a slope does not shade itself.
 pub const CASCADE_SLOPE_BIAS: f32 = 3.3;
 
@@ -339,6 +398,7 @@ pub fn default_states(step: Step) -> &'static [RenderState] {
     match step {
         Step::GBuffer => GBUFFER_STATES,
         Step::Cascade => CASCADE_STATES,
+        Step::Decal => DECAL_STATES,
     }
 }
 
@@ -421,8 +481,50 @@ mod tests {
     }
 
     #[test]
+    fn a_decal_is_laid_over_the_gbuffer_by_its_own_technique_with_no_depth_written() {
+        let plain = MaterialFacts::default();
+        let skinned = MaterialFacts {
+            skinned: true,
+            ..plain
+        };
+        let (still, fading) = (EntityFacts::default(), EntityFacts { fading: true });
+        let of = |entity, material| technique(Step::Decal, bucket::DECAL, entity, material);
+        assert_eq!(of(still, plain), Some("deferred_draw"));
+        assert_eq!(of(still, skinned), Some("deferred_drawskinned"));
+        assert_eq!(of(fading, plain), Some("deferredalphaclip_draw"));
+        assert_eq!(of(fading, skinned), Some("deferredalphaclip_drawskinned"));
+        // The step draws decals alone, and a decal is of that step alone.
+        for other in (0..=u8::MAX).filter(|bucket| *bucket != bucket::DECAL) {
+            assert_eq!(technique(Step::Decal, other, still, plain), None);
+            assert_ne!(camera_step(other), Some(Step::Decal));
+        }
+        assert_eq!(camera_step(bucket::DECAL), Some(Step::Decal));
+        for surface in [
+            bucket::OPAQUE,
+            bucket::CUTOUT,
+            bucket::NO_SPLASH,
+            bucket::NO_WATER,
+        ] {
+            assert_eq!(camera_step(surface), Some(Step::GBuffer));
+        }
+        assert_eq!(camera_step(bucket::WATER), None);
+        // Where its pass states none: tested against the depth and writing none, blended by its alpha, the normal's target left alone.
+        let value = |state: u32| {
+            DECAL_STATES
+                .iter()
+                .find(|s| s.state == state)
+                .map(|s| s.value)
+        };
+        assert_eq!(value(rs::ZENABLE), Some(1));
+        assert_eq!(value(rs::ZWRITEENABLE), Some(0));
+        assert_eq!(value(rs::ALPHABLENDENABLE), Some(1));
+        assert_eq!(value(rs::COLORWRITEENABLE1), Some(0));
+        assert_eq!(value(rs::COLORWRITEENABLE2), Some(RED | GREEN));
+    }
+
+    #[test]
     fn a_step_states_each_state_once_and_the_gbuffer_writes_the_default_material() {
-        for step in [Step::GBuffer, Step::Cascade] {
+        for step in [Step::GBuffer, Step::Cascade, Step::Decal] {
             let mut states: Vec<u32> = default_states(step).iter().map(|s| s.state).collect();
             states.sort_unstable();
             let stated = states.len();

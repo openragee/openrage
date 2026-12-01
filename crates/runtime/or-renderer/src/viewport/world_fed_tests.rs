@@ -149,10 +149,26 @@ fn of_a_drawable(
 
 /// A viewport whose Shaded frame draws the square by `stated` once for each of `placed`, as the game's programs draw a world.
 fn world_of(
-    (device, queue): (&wgpu::Device, &wgpu::Queue),
+    on: (&wgpu::Device, &wgpu::Queue),
     pack: &Arc<GamePack>,
     stated: &Stated,
     (camera, placed): (&OrbitCamera, &[Mat4]),
+) -> ViewportRenderer {
+    let bucket = match stated.1 {
+        Coverage::Cutout => or_world_gta5::profile::bucket::CUTOUT,
+        _ => or_world_gta5::profile::bucket::OPAQUE,
+    };
+    let entities: Vec<(&Stated, u8, Mat4)> =
+        placed.iter().map(|at| (stated, bucket, *at)).collect();
+    world_of_each(on, pack, &entities, camera)
+}
+
+/// A viewport whose Shaded frame draws a world of squares, each an entity of its own: what its material states, the draw bucket its file gives it, and where it stands.
+fn world_of_each(
+    (device, queue): (&wgpu::Device, &wgpu::Queue),
+    pack: &Arc<GamePack>,
+    entities: &[(&Stated, u8, Mat4)],
+    camera: &OrbitCamera,
 ) -> ViewportRenderer {
     let mut renderer = ViewportRenderer::new(
         device,
@@ -175,45 +191,45 @@ fn world_of(
         .put_bytes(device, queue, &sizes, &layout, &vertices, &indices)
         .expect("the square is stored");
     let named = |name: &str| or_io::hash::string_hash_str(name);
-    let bucket = match stated.1 {
-        Coverage::Cutout => or_world_gta5::profile::bucket::CUTOUT,
-        _ => or_world_gta5::profile::bucket::OPAQUE,
-    };
-    let fed = FedMaterial {
-        effect: named(stated.0),
-        bucket,
-        skinned: false,
-        parameters: (stated.3.iter())
-            .map(|(name, numbers)| (named(name), numbers.clone()))
-            .collect(),
-        textures: (stated.2.iter())
-            .map(|(name, image)| {
-                let view =
-                    uploaded_view(device, queue, image.width, image.height, &image.rgba, false);
-                (named(name), view)
-            })
-            .collect(),
-    };
     let (vertex_buffer, index_buffer) = store.buffers(&stored).expect("its page");
-    let plain = renderer.world_material(device, None, WorldBucket::Opaque);
-    let mesh = WorldMesh::shared(
-        vertex_buffer.clone(),
-        index_buffer.clone(),
-        Arc::clone(store.layout(&stored).expect("its layout")),
-        stored.place.base_vertex as i32,
-        stored.place.first_index,
-        stored.place.indices,
-        plain,
-    )
-    .fed_by(Some(Arc::new(fed)), 0);
+    let mut draws = Vec::new();
+    for (at, (stated, bucket, _)) in entities.iter().enumerate() {
+        let fed = FedMaterial {
+            effect: named(stated.0),
+            bucket: *bucket,
+            skinned: false,
+            parameters: (stated.3.iter())
+                .map(|(name, numbers)| (named(name), numbers.clone()))
+                .collect(),
+            textures: (stated.2.iter())
+                .map(|(name, image)| {
+                    let (width, height) = (image.width, image.height);
+                    let view = uploaded_view(device, queue, width, height, &image.rgba, false);
+                    (named(name), view)
+                })
+                .collect(),
+        };
+        let plain = renderer.world_material(device, None, WorldBucket::Opaque);
+        let mesh = WorldMesh::shared(
+            vertex_buffer.clone(),
+            index_buffer.clone(),
+            Arc::clone(store.layout(&stored).expect("its layout")),
+            stored.place.base_vertex as i32,
+            stored.place.first_index,
+            stored.place.indices,
+            plain,
+        )
+        .fed_by(Some(Arc::new(fed)), 0);
+        draws.push(WorldDraw {
+            mesh: Arc::new(mesh),
+            instances: at as u32..at as u32 + 1,
+        });
+    }
+    let placed: Vec<Mat4> = entities.iter().map(|(_, _, at)| *at).collect();
     let instances: Vec<WorldInstance> = (placed.iter())
         .map(|placed| WorldInstance::of(*placed, [1.0; 4]))
         .collect();
-    let draw = WorldDraw {
-        mesh: Arc::new(mesh),
-        instances: 0..instances.len() as u32,
-    };
-    renderer.set_world(device, queue, &instances, vec![draw]);
+    renderer.set_world(device, queue, &instances, draws);
     let spheres: Vec<[f32; 4]> = (placed.iter())
         .map(|placed| {
             let centre = placed.transform_point3(Vec3::ZERO);
@@ -682,4 +698,143 @@ fn an_entity_inside_its_fade_band_covers_the_share_of_pixels_its_stipple_states_
     let share = (whole - half) / (whole - none);
     let wanted = (254.0 - 128.0) / 254.0;
     assert!((share - wanted).abs() < 0.03, "{share} is not {wanted}");
+}
+
+/// How many pixels of two targets differ in a channel `channels` names by its place, and in any other.
+fn differing_in(before: &[u8], after: &[u8], channels: [bool; 4]) -> (usize, usize) {
+    let (mut named, mut other) = (0, 0);
+    for (a, b) in before.chunks(4).zip(after.chunks(4)) {
+        let differs = |wanted: bool| (0..4).any(|at| channels[at] == wanted && a[at] != b[at]);
+        named += usize::from(differs(true));
+        other += usize::from(differs(false));
+    }
+    (named, other)
+}
+
+#[cfg_attr(
+    not(feature = "gpu-tests"),
+    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+)]
+#[test]
+fn a_decal_over_a_wall_changes_the_targets_its_pass_writes_where_its_alpha_covers_and_no_other() {
+    use or_io::gta5::shaders::render_state as rs;
+    use or_world_gta5::profile::bucket;
+    const WHAT: &str = "a_decal_over_a_wall_changes_the_targets_its_pass_writes";
+    let Some((device, queue)) = bytes_test_device(WHAT) else {
+        return;
+    };
+    let Some(pack) = crate::game_shaders::test_pack::real_pack(WHAT) else {
+        return;
+    };
+    let pack = Arc::new(pack);
+    let camera = OrbitCamera {
+        yaw: 0.3,
+        pitch: std::f32::consts::FRAC_PI_2 - 0.4,
+        ..OrbitCamera::default()
+    };
+    let on = (&device, &queue);
+    // A map of one colour and one alpha.
+    let flat = |rgb: [u8; 3], alpha: u8| Image {
+        width: 1,
+        height: 1,
+        rgba: vec![rgb[0], rgb[1], rgb[2], alpha],
+        srgb: false,
+    };
+    let wall: Stated = (
+        "default",
+        Coverage::Opaque,
+        vec![("DiffuseSampler", flat([40, 200, 90], 255))],
+        Vec::new(),
+    );
+    // The G-buffer of the wall with, over its middle, a decal of `effect` whose map has the alpha `alpha`, by `pack`; and what the frame says and records of it.
+    let over = |pack: &Arc<GamePack>, effect: &'static str, alpha: u8| {
+        let decal: Stated = (
+            effect,
+            Coverage::Opaque,
+            vec![
+                ("DiffuseSampler", flat([230, 30, 200], alpha)),
+                ("BumpSampler", flat([200, 90, 255], 255)),
+                ("SpecSampler", flat([255, 255, 255], 255)),
+            ],
+            Vec::new(),
+        );
+        let lifted = Mat4::from_translation(Vec3::Z * 0.01) * Mat4::from_scale(Vec3::splat(0.5));
+        let entities = [
+            (&wall, bucket::OPAQUE, Mat4::IDENTITY),
+            (&decal, bucket::DECAL, lifted),
+        ];
+        let mut renderer = world_of_each(on, pack, &entities, &camera);
+        renderer.set_shadows(false);
+        prepared(&device, &queue, &mut renderer, &camera);
+        let report = renderer.world_fed_report().expect("a pack").clone();
+        let (targets, record) =
+            crate::recorder::recording(|| targets(&device, &queue, &renderer, &camera));
+        (targets, report, record)
+    };
+    let (bare, _) = of_a_world(on, &pack, &wall, (&camera, Mat4::IDENTITY));
+    // The masks each effect's pass of the G-buffer states for the four targets, read from the pack and not written here.
+    let stated = |effect: &str| {
+        let pass = (pack.manifest().effects.iter())
+            .find(|e| e.name == effect)
+            .and_then(|e| e.techniques.iter().find(|t| t.name == "deferred_draw"))
+            .and_then(|t| t.passes.first())
+            .expect("the pass");
+        let masks = [
+            rs::COLORWRITEENABLE,
+            rs::COLORWRITEENABLE1,
+            rs::COLORWRITEENABLE2,
+            rs::COLORWRITEENABLE3,
+        ];
+        masks.map(|state| {
+            let found = pass.states.iter().find(|s| s.state == state);
+            let mask = found.expect("the pass states the mask").value;
+            [0, 1, 2, 3].map(|channel| mask & (1 << channel) != 0)
+        })
+    };
+    for effect in ["decal", "normal_spec_decal", "spec_decal"] {
+        let masks = stated(effect);
+        let (with, report, record) = over(&pack, effect, 255);
+        // The wall by the G-buffer's technique, then the decal by its own after it, in the one pass.
+        assert_eq!((report.draws[0], report.decal_draws), (1, 1), "{effect}");
+        assert_eq!((report.own, report.own_decals), (2, 1), "{effect}");
+        assert!(report.not_drawn_yet.is_empty(), "{effect}");
+        let pass = record.pass("viewport-gbuffer-pass").expect("the G-buffer");
+        let drew: Vec<(&str, &str)> = (pass.draws.iter())
+            .map(|draw| (draw.effect.as_str(), draw.technique.as_str()))
+            .collect();
+        assert_eq!(
+            drew,
+            [("default", "deferred_draw"), (effect, "deferred_draw")]
+        );
+        for (at, mask) in masks.iter().enumerate() {
+            let (written, kept) = differing_in(&bare[at], &with[at], *mask);
+            // A channel the pass's mask leaves out is as the wall left it, byte for byte.
+            assert_eq!(kept, 0, "{effect}: target {at} outside its mask");
+            if at == 0 {
+                assert!(
+                    mask[..3] == [true; 3] && written > 200,
+                    "{effect}: {written}"
+                );
+            }
+        }
+        // Where its alpha covers nothing, it changes nothing.
+        let (clear, _, _) = over(&pack, effect, 0);
+        for (at, (clear, bare)) in clear.iter().zip(&bare).enumerate() {
+            let changed = differing_in(bare, clear, [true; 4]).0;
+            assert_eq!(
+                changed, 0,
+                "{effect}: a decal of no alpha changes target {at}"
+            );
+        }
+    }
+    // The check reads the mask: with the normal's stated as written whole, the decal that left it alone writes it.
+    let normal = (rs::COLORWRITEENABLE1, 0b1111);
+    let forced = super::tests::stating(pack.manifest(), ("decal", "deferred_draw"), normal);
+    let forced = Arc::new(pack.with_manifest(forced));
+    let (with, _, _) = over(&forced, "decal", 255);
+    let (written, _) = differing_in(&bare[1], &with[1], [true; 4]);
+    assert!(
+        written > 200,
+        "the normal is written once its mask is: {written}"
+    );
 }

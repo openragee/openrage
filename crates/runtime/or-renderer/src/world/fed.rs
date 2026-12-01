@@ -156,8 +156,12 @@ struct Item {
 /// What a frame of a fed world drew and left out, a mesh of a draw counted once however many entities it draws.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FedReport {
-    /// Draws issued in each view of the frame: the camera's, then each cascade's.
+    /// Draws issued in each view of the frame: the camera's into the G-buffer, then each cascade's.
     pub draws: Vec<usize>,
+    /// Draws of decals issued over the G-buffer, after its surfaces.
+    pub decal_draws: usize,
+    /// Meshes drawn by their own effect that are decals: counted in `own` as well.
+    pub own_decals: usize,
     /// Meshes drawn by their own effect.
     pub own: usize,
     /// Meshes drawn by the game's default effect, fed their own maps, because their own material's pass could not be picked or built: by their effect and the reason.
@@ -204,7 +208,7 @@ pub(crate) struct FedWorld {
     known: HashMap<usize, Known>,
     bounds: Vec<Option<(Bound, u32, usize)>>,
     free: Vec<u32>,
-    /// The frame's draws, view by view, in the order they are issued.
+    /// The frame's draws in the order they are issued: a row for each view, the camera's surfaces of the G-buffer first and then each cascade's, and after them a row for the decals of the camera's view.
     items: Vec<Vec<Item>>,
     offsets: Vec<u32>,
     /// What the items were made for: the world's set and the views.
@@ -235,7 +239,7 @@ fn matrix_of(rows: &[[f32; 4]; 3]) -> Mat4 {
 /// The target and the draw a pass of `step` is built for before what the profile and the pass state.
 fn base_of(step: Step) -> (Target, DrawState) {
     match step {
-        Step::GBuffer => (
+        Step::GBuffer | Step::Decal => (
             Target {
                 colour_attachments: Some(GBUFFER_TARGETS),
                 ..gbuffer_target()
@@ -571,17 +575,16 @@ impl FedWorld {
         if self.frames.is_multiple_of(64) {
             self.prune();
         }
-        let steps = |view: usize| match view {
-            0 => Step::GBuffer,
-            _ => Step::Cascade,
-        };
+        // The decals of the camera's view are a row of their own, after the rows of the views.
+        let decal_row = views.len();
         let pipelines = self.report.pipelines;
         self.report = FedReport {
             pipelines,
             ..FedReport::default()
         };
-        // What draws each mesh in each step, worked out once a draw, and in the G-buffer for an entity that fades where one of its does; and whether the mesh waits for its pipeline of the G-buffer.
+        // What draws each mesh in the step of the camera's view its bucket is drawn in and in a cascade, worked out once a draw, and in the camera's view for an entity that fades where one of its does; the row of that step; and whether the mesh waits for its pipeline of the camera's view.
         let mut of_draw: Vec<[Option<Ready>; 3]> = Vec::with_capacity(draws.len());
+        let mut camera_row = vec![0; draws.len()];
         let mut waits = vec![false; draws.len()];
         self.marked.clear();
         for (index, draw) in draws.iter().enumerate() {
@@ -590,12 +593,12 @@ impl FedWorld {
                 of_draw.push(both);
                 continue;
             };
-            if draw
-                .instances
-                .clone()
-                .any(|placed| entity_of(placed).fading)
-            {
-                let fading = (Step::GBuffer, true);
+            let in_camera = profile::camera_step(material.bucket);
+            if in_camera == Some(Step::Decal) {
+                camera_row[index] = decal_row;
+            }
+            let fades = (draw.instances.clone()).any(|placed| entity_of(placed).fading);
+            if let Some(fading) = in_camera.filter(|_| fades).map(|step| (step, true)) {
                 match self.ready(device, queue, material, &draw.mesh.layout, fading) {
                     Ok(Drawn::By(ready)) => both[FADING] = Some(ready),
                     Ok(Drawn::Waiting) => waits[index] = true,
@@ -603,38 +606,44 @@ impl FedWorld {
                     Ok(Drawn::NotInThisStep) | Err(_) => {}
                 }
             }
-            for (at, step) in [Step::GBuffer, Step::Cascade].into_iter().enumerate() {
+            let Some(in_camera) = in_camera else {
+                let effect = self.effect_name(material.effect);
+                *self.report.not_drawn_yet.entry(effect).or_default() += 1;
+                of_draw.push(both);
+                continue;
+            };
+            for (at, step) in [in_camera, Step::Cascade].into_iter().enumerate() {
                 if at > 0 && views.len() < 2 {
                     continue;
                 }
+                let of_camera = at == 0;
                 let whole = (step, false);
                 match self.ready(device, queue, material, &draw.mesh.layout, whole) {
                     Ok(Drawn::By(ready)) => {
-                        match (&ready.stood_in_for, step) {
-                            (None, Step::GBuffer) => self.report.own += 1,
-                            (Some(why), Step::GBuffer) => {
+                        match (&ready.stood_in_for, of_camera) {
+                            (None, true) => {
+                                self.report.own += 1;
+                                self.report.own_decals += usize::from(step == Step::Decal);
+                            }
+                            (Some(why), true) => {
                                 let key = (self.effect_name(material.effect), why.to_string());
                                 *self.report.by_default.entry(key).or_default() += 1;
                                 self.marked.push(index as u32);
                             }
-                            (_, Step::Cascade) => {}
+                            (_, false) => {}
                         }
                         both[at] = Some(ready);
                     }
                     Ok(Drawn::Waiting) => {
-                        if step == Step::GBuffer {
+                        if of_camera {
                             waits[index] = true;
                             self.report.waiting += 1;
                         }
                     }
-                    Ok(Drawn::NotInThisStep) => {
-                        if step == Step::GBuffer {
-                            let effect = self.effect_name(material.effect);
-                            *self.report.not_drawn_yet.entry(effect).or_default() += 1;
-                        }
-                    }
+                    // A cascade casts nothing of what the camera's view lays over a surface.
+                    Ok(Drawn::NotInThisStep) => {}
                     Err(why) => {
-                        if step == Step::GBuffer {
+                        if of_camera {
                             let effect = self.effect_name(material.effect);
                             *self.report.refused.entry((effect, why)).or_default() += 1;
                             self.marked.push(index as u32);
@@ -656,7 +665,7 @@ impl FedWorld {
         self.feed.begin(views.clone());
         self.offsets.clear();
         self.items.clear();
-        self.items.resize_with(views.len(), Vec::new);
+        self.items.resize_with(views.len() + 1, Vec::new);
         let mut entity_now = None;
         let mut whole = true;
         for (index, (entity, at, placed)) in order.iter().copied().enumerate() {
@@ -680,7 +689,7 @@ impl FedWorld {
                 let of_step = &of_draw[at as usize];
                 // An entity that fades fills the G-buffer by the technique that clips, where its material has one.
                 let fading = (view == 0 && values.fading).then_some(&of_step[FADING]);
-                let whole = &of_step[steps(view) as usize];
+                let whole = &of_step[usize::from(view > 0)];
                 let Some(ready) = fading.and_then(Option::as_ref).or(whole.as_ref()) else {
                     continue;
                 };
@@ -704,7 +713,11 @@ impl FedWorld {
                 let offsets = self.offsets.len() as u32;
                 self.feed
                     .offsets(bound, view as u32, &fed, &mut self.offsets);
-                self.items[view].push(Item {
+                let row = match view {
+                    0 => camera_row[at as usize],
+                    cascade => cascade,
+                };
+                self.items[row].push(Item {
                     // The pipeline, then the material's groups, then the page's buffers change least.
                     key: (u64::from(ready.pass) << 44)
                         | (u64::from(ready.bound & 0xff_ffff) << 20)
@@ -722,7 +735,9 @@ impl FedWorld {
         for items in &mut self.items {
             items.sort_by_key(|item| item.key);
         }
-        self.report.draws = self.items.iter().map(Vec::len).collect();
+        let rows = self.items.iter().map(Vec::len);
+        self.report.draws = rows.take(views.len()).collect();
+        self.report.decal_draws = self.items[decal_row].len();
         self.report.wrote = wrote;
         // A frame that left something out for a pipeline is made again when the next is drawn.
         let waiting = self
@@ -767,9 +782,17 @@ impl FedWorld {
         }
     }
 
-    /// Issue the draws of the view `view` of the frame into `pass`.
-    pub(crate) fn record(&self, pass: &mut wgpu::RenderPass<'_>, view: usize, draws: &[WorldDraw]) {
-        let Some(items) = self.items.get(view) else {
+    /// Issue the decals of the camera's view into `pass`, which holds the G-buffer its surfaces filled.
+    pub(crate) fn record_decals(&self, pass: &mut wgpu::RenderPass<'_>, draws: &[WorldDraw]) {
+        // The decals' row is the one after the views'.
+        if let Some(row) = self.items.len().checked_sub(1) {
+            self.record(pass, row, draws);
+        }
+    }
+
+    /// Issue the draws of the row `row` of the frame into `pass`: the camera's surfaces of the G-buffer, then a row for each cascade.
+    pub(crate) fn record(&self, pass: &mut wgpu::RenderPass<'_>, row: usize, draws: &[WorldDraw]) {
+        let Some(items) = self.items.get(row) else {
             return;
         };
         let (mut pipeline, mut vertices, mut indices) = (u32::MAX, None, None);

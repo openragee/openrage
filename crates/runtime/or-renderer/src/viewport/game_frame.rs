@@ -588,6 +588,8 @@ impl ViewportRenderer {
             });
             scene.record_gbuffer(&mut pass);
             self.world.record_fed_gbuffer(&mut pass);
+            // The decals are laid over the surfaces once every one of them is in.
+            self.world.record_fed_decals(&mut pass);
         }
         self.gpu_mark(encoder, "g-buffer");
         if cascades.is_some() || shadow.is_some() {

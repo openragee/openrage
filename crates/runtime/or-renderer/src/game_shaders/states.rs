@@ -138,6 +138,15 @@ pub struct Blend {
     pub blend: Option<wgpu::BlendState>,
     /// The channels of the first colour target written.
     pub write_mask: wgpu::ColorWrites,
+    /// The channels of the second, the third and the fourth colour target written: all of them where the pass names none.
+    pub rest: [wgpu::ColorWrites; 3],
+}
+
+impl Blend {
+    /// The channels written of each of the four colour targets a pass of the G-buffer has.
+    pub fn write_masks(&self) -> [wgpu::ColorWrites; 4] {
+        [self.write_mask, self.rest[0], self.rest[1], self.rest[2]]
+    }
 }
 
 impl Stated {
@@ -247,10 +256,16 @@ impl Stated {
             } else {
                 color
             };
-            let mask = value(rs::COLORWRITEENABLE).unwrap_or(0xf);
+            let mask =
+                |state: u32| wgpu::ColorWrites::from_bits_truncate(value(state).unwrap_or(0xf));
             Blend {
                 blend: on(rs::ALPHABLENDENABLE, false).then_some(wgpu::BlendState { color, alpha }),
-                write_mask: wgpu::ColorWrites::from_bits_truncate(mask),
+                write_mask: mask(rs::COLORWRITEENABLE),
+                rest: [
+                    mask(rs::COLORWRITEENABLE1),
+                    mask(rs::COLORWRITEENABLE2),
+                    mask(rs::COLORWRITEENABLE3),
+                ],
             }
         });
 
@@ -307,6 +322,7 @@ pub fn drawn_as(
 
 /// What a pipeline of a pass that states `stated` is built from in a step of the frame whose own states are `defaults`: `draw` and `target` with the step's states over them, then each block the pass states over those; and the stencil's reference a draw by it sets.
 // ⚠ A pass that states one state of a block states the whole block, its other fields at the engine's defaults and not at the step's.
+// ⚠ The blend block is of every colour target of the pass: each blends as the first does, and writes the channels its own mask names.
 pub fn stated_over(
     defaults: &[RenderState],
     stated: &[RenderState],
@@ -315,7 +331,10 @@ pub fn stated_over(
 ) -> (DrawState, Target, u32) {
     let (of_step, of_pass) = (Stated::of(defaults), Stated::of(stated));
     let (draw, target) = of_step.over(Taken::ALL, draw, target);
-    let (draw, target) = of_pass.over(Taken::ALL, &draw, &target);
+    let (mut draw, target) = of_pass.over(Taken::ALL, &draw, &target);
+    if let Some(blend) = of_pass.blend.or(of_step.blend) {
+        draw.every_target = Some(blend.write_masks());
+    }
     let reference = |stated: &Stated| stated.depth_stencil.as_ref()?.stencil_reference;
     let set = reference(&of_pass).or_else(|| reference(&of_step));
     (draw, target, set.unwrap_or(0))

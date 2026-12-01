@@ -74,6 +74,38 @@ fn a_block_one_state_sets_is_whole_with_the_rest_at_the_engines_defaults() {
         .expect("the block");
     assert_eq!(masked.blend, None, "blending is off by default");
     assert_eq!(masked.write_mask, wgpu::ColorWrites::COLOR);
+    assert_eq!(masked.rest, [wgpu::ColorWrites::ALL; 3], "unnamed");
+}
+
+#[test]
+fn a_pass_of_several_targets_blends_each_as_the_first_and_writes_the_channels_each_mask_names() {
+    use wgpu::ColorWrites as W;
+    // A decal's pass: blended by its alpha, the albedo's colour, nothing of the normal, two channels of the third and one of the fourth.
+    let decal = states(&[
+        (rs::ALPHABLENDENABLE, 1),
+        (rs::SRCBLEND, 5),
+        (rs::DESTBLEND, 6),
+        (rs::COLORWRITEENABLE, 7),
+        (rs::COLORWRITEENABLE1, 0),
+        (rs::COLORWRITEENABLE2, 3),
+        (rs::COLORWRITEENABLE3, 4),
+    ]);
+    let masks = [W::COLOR, W::empty(), W::RED | W::GREEN, W::BLUE];
+    let blend = Stated::of(&decal).blend.expect("the block");
+    assert_eq!(blend.write_masks(), masks);
+    // A step that states no blend leaves a pass's own; one the pass states nothing over gives its own.
+    let step = states(&[(rs::ZENABLE, 1), (rs::ZWRITEENABLE, 0)]);
+    let (draw, target) = (DrawState::default(), Target::default());
+    let (drawn, into, _) = stated_over(&step, &decal, &draw, &target);
+    assert_eq!(drawn.every_target, Some(masks));
+    assert_eq!(drawn.depth_write, Some(false));
+    assert!(into.blend.is_some());
+    let (drawn, into, _) = stated_over(&decal, &[], &draw, &target);
+    assert_eq!(drawn.every_target, Some(masks));
+    assert!(into.blend.is_some());
+    // Neither states a blend: the targets are as the pipeline has them.
+    let (drawn, _, _) = stated_over(&step, &[], &draw, &target);
+    assert_eq!(drawn.every_target, None);
 }
 
 #[test]

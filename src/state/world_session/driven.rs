@@ -647,7 +647,7 @@ fn run(
                 (install.models()).models_or_why(&index, &[ask], worker, &mut out);
                 let undecoded = sentence!("No mesh of the model has a layout the plain pass draws");
                 Read(out.pop().map(|(_, model)| {
-                    model.and_then(|model| arrived(&model).ok_or(Refused::because(undecoded)))
+                    model.and_then(|model| arrived(model).ok_or(Refused::because(undecoded)))
                 }))
             },
         )

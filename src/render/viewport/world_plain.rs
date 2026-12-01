@@ -1,6 +1,7 @@
 //! A world drawn through the seam in the renderer's plain pass, in Material: whatever session
-//! feeds it, each model's levels go to pages of the kind the GTA VI world's do, and each mesh draws
-//! with one surface of a colour map, under the key light and over the background the viewport has.
+//! feeds it, each model's levels go to the store as their file lays their vertices, and each mesh
+//! draws with one surface of a colour map, under the key light and over the background the
+//! viewport has.
 //!
 //! ⚠ No texture of GTA V states its colour space, so the space is the slot's: a map a surface asks
 //! for as its colour is read as sRGB, as the game's own programs read a diffuse map.
@@ -219,8 +220,8 @@ impl Plain {
                     device,
                     queue,
                     &budgets.sizes(),
-                    &or_renderer::MeshVertex::layout(),
-                    bytemuck::cast_slice(&mesh.vertices),
+                    &mesh.layout,
+                    &mesh.vertices,
                     &mesh.indices,
                 );
                 let Ok(place) = put else {
@@ -560,9 +561,13 @@ impl RenderBridge {
                     let Some((vertices, indices)) = plain.store.buffers(&mesh.place) else {
                         continue;
                     };
+                    let Some(layout) = plain.store.layout(&mesh.place) else {
+                        continue;
+                    };
                     let shared = WorldMesh::shared(
                         vertices.clone(),
                         indices.clone(),
+                        Arc::clone(layout),
                         mesh.place.base_vertex as i32,
                         mesh.place.first_index,
                         mesh.place.indices,
@@ -866,7 +871,13 @@ mod tests {
             lods: vec![ArrivedLod {
                 until: 1000.0,
                 meshes: vec![ArrivedMesh {
-                    vertices: vec![corner(-1.0, -1.0), corner(1.0, -1.0), corner(0.0, 1.0)],
+                    layout: MeshVertex::layout(),
+                    vertices: bytemuck::cast_slice(&[
+                        corner(-1.0, -1.0),
+                        corner(1.0, -1.0),
+                        corner(0.0, 1.0),
+                    ])
+                    .to_vec(),
                     indices: vec![0, 1, 2],
                     surface: Surface::default(),
                 }],

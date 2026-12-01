@@ -6,6 +6,7 @@ use std::ops::Range;
 use std::sync::{Arc, Weak};
 
 use bytemuck::{Pod, Zeroable};
+use or_world::model::VertexLayout;
 use wgpu::util::DeviceExt;
 
 use crate::game_shaders::stand_in::constant_view;
@@ -18,7 +19,7 @@ mod shader;
 pub(crate) mod shadow;
 mod table;
 
-use pipelines::{ByBucket, Pipelines};
+use pipelines::{ByBucket, Laid, Pipelines};
 pub use table::device_needs;
 
 /// How and when a mesh of the world is drawn; declared in the order the buckets draw.
@@ -85,10 +86,11 @@ impl WorldMaterial {
     }
 }
 
-/// One mesh of the world on the device: the vertices and indices it draws, and the material it draws them with.
+/// One mesh of the world on the device: the vertices and indices it draws, how its vertices are laid out, and the material it draws them with.
 pub struct WorldMesh {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
+    layout: Arc<VertexLayout>,
     base_vertex: i32,
     first_index: u32,
     index_count: u32,
@@ -96,7 +98,7 @@ pub struct WorldMesh {
 }
 
 impl WorldMesh {
-    /// Upload a mesh of its own buffers, drawn with `material`.
+    /// Upload a mesh of its own buffers, its vertices laid out as [`MeshVertex::layout`] says, drawn with `material`.
     pub fn new(
         device: &wgpu::Device,
         vertices: &[MeshVertex],
@@ -121,6 +123,7 @@ impl WorldMesh {
                 bytemuck::cast_slice(indices),
                 wgpu::BufferUsages::INDEX,
             ),
+            Arc::new(MeshVertex::layout()),
             0,
             0,
             indices.len() as u32,
@@ -128,10 +131,11 @@ impl WorldMesh {
         )
     }
 
-    /// A mesh that is a range of buffers it does not own: `index_count` indices from `first_index`, each added to `base_vertex`.
+    /// A mesh that is a range of buffers it does not own, whose vertices are laid out as `layout`: `index_count` indices from `first_index`, each added to `base_vertex`.
     pub fn shared(
         vertices: wgpu::Buffer,
         indices: wgpu::Buffer,
+        layout: Arc<VertexLayout>,
         base_vertex: i32,
         first_index: u32,
         index_count: u32,
@@ -140,6 +144,7 @@ impl WorldMesh {
         Self {
             vertices,
             indices,
+            layout,
             base_vertex,
             first_index,
             index_count,
@@ -152,6 +157,7 @@ impl WorldMesh {
         Self {
             vertices: self.vertices.clone(),
             indices: self.indices.clone(),
+            layout: Arc::clone(&self.layout),
             material,
             ..*self
         }
@@ -219,6 +225,10 @@ const ARGS: wgpu::BufferAddress =
 /// What a viewport keeps of the world: the pipelines that draw it, what its materials share, the instances of this frame and the runs of them each mesh draws.
 pub(crate) struct World {
     pipelines: Pipelines,
+    /// The pipelines made for each vertex layout a mesh was drawn with, and those of each draw of this frame and of each draw that marks a pick.
+    laid: HashMap<Arc<VertexLayout>, Arc<Laid>>,
+    laid_of: Vec<Arc<Laid>>,
+    picked_of: Vec<Arc<Laid>>,
     materials: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     /// What a material samples where it names no map.
@@ -371,6 +381,9 @@ impl World {
                 (table.as_ref()).map_or((&materials, false), |table| (&table.layout, true)),
                 colour_format,
             ),
+            laid: HashMap::new(),
+            laid_of: Vec::new(),
+            picked_of: Vec::new(),
             calls: WorldCalls::default(),
             given: Vec::new(),
             picked: Vec::new(),
@@ -425,6 +438,31 @@ impl World {
             maps,
             bucket: surface.bucket,
         }
+    }
+
+    /// The pipelines of each of `draws`, made where a draw's mesh is of a layout none was drawn with yet.
+    fn laid_for(&mut self, device: &wgpu::Device, draws: &[WorldDraw]) -> Vec<Arc<Laid>> {
+        let mut of: Vec<Arc<Laid>> = Vec::with_capacity(draws.len());
+        let mut before: Option<&Arc<VertexLayout>> = None;
+        for draw in draws {
+            let layout = &draw.mesh.layout;
+            // Draws side by side are mostly of one page, and so of one layout.
+            let same = before.is_some_and(|before| Arc::ptr_eq(before, layout));
+            let laid = match (same, of.last()) {
+                (true, Some(last)) => Arc::clone(last),
+                _ => match self.laid.get(layout) {
+                    Some(found) => Arc::clone(found),
+                    None => {
+                        let made = Arc::new(self.pipelines.laid(device, layout));
+                        self.laid.insert(Arc::clone(layout), Arc::clone(&made));
+                        made
+                    }
+                },
+            };
+            of.push(laid);
+            before = Some(layout);
+        }
+        of
     }
 
     fn set(
@@ -513,6 +551,7 @@ impl World {
                 &arguments,
             );
         }
+        self.laid_of = self.laid_for(device, &draws);
         (self.draws, self.parts) = (draws, parts);
     }
 
@@ -520,17 +559,21 @@ impl World {
         !self.draws.is_empty()
     }
 
-    /// Issue the frame's batches into `pass`, each with the pipeline `pipelines` holds for its bucket: a bucket it holds none for is left out, and a buffer or a material that is bound already is not bound again.
-    fn record(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &ByBucket) {
+    /// Issue the frame's batches into `pass`, each with the pipeline its layout's pipelines hold for its bucket in the mode `of` picks: a bucket they hold none for is left out, and a buffer or a material that is bound already is not bound again.
+    fn record(&self, pass: &mut wgpu::RenderPass<'_>, of: fn(&Laid) -> &ByBucket) {
         let mut set: Option<(&wgpu::RenderPipeline, &WorldMesh)> = None;
         let mut bound = None;
+        let mut defaults_bound: Option<&wgpu::Buffer> = None;
         let mut maps_bound: Option<*const wgpu::BindGroup> = None;
         for batch in &self.batches {
             let run = &self.draws[batch.start as usize..batch.end as usize];
             let Some(mesh) = run.first().map(|draw| &*draw.mesh) else {
                 continue;
             };
-            let Some(pipeline) = &pipelines[mesh.material.bucket as usize] else {
+            let Some(laid) = self.laid_of.get(batch.start as usize) else {
+                continue;
+            };
+            let Some(pipeline) = &of(laid)[mesh.material.bucket as usize] else {
                 continue;
             };
             // A batch draws from one buffer of the frame's instances.
@@ -547,6 +590,13 @@ impl World {
             }
             if !set.is_some_and(|(_, last)| last.vertices == mesh.vertices) {
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            }
+            // What feeds the inputs a layout lacks is that layout's own.
+            if let Some(defaults) = laid.defaults.as_ref() {
+                if defaults_bound != Some(defaults) {
+                    pass.set_vertex_buffer(2, defaults.slice(..));
+                    defaults_bound = Some(defaults);
+                }
             }
             if !set.is_some_and(|(_, last)| last.indices == mesh.indices) {
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -592,15 +642,15 @@ impl World {
         camera: &wgpu::BindGroup,
         mode: ShadingMode,
     ) {
-        let pipelines = match mode {
-            ShadingMode::Wireframe => &self.pipelines.wire,
-            ShadingMode::Solid => &self.pipelines.solid,
-            ShadingMode::Material | ShadingMode::Channel => &self.pipelines.material,
+        let of: fn(&Laid) -> &ByBucket = match mode {
+            ShadingMode::Wireframe => |laid| &laid.wire,
+            ShadingMode::Solid => |laid| &laid.solid,
+            ShadingMode::Material | ShadingMode::Channel => |laid| &laid.material,
             ShadingMode::Shaded => return,
         };
         if self.draws_anything() {
             pass.set_bind_group(0, camera, &[]);
-            self.record(pass, pipelines);
+            self.record(pass, of);
         }
         self.record_picked(pass, camera);
     }
@@ -633,6 +683,7 @@ impl World {
                 bytemuck::cast_slice(&placed),
             );
         }
+        self.picked_of = self.laid_for(device, &draws);
         self.picked = draws;
     }
 
@@ -642,11 +693,14 @@ impl World {
         else {
             return;
         };
-        pass.set_pipeline(&self.pipelines.picked);
         pass.set_bind_group(0, camera, &[]);
         pass.set_vertex_buffer(1, instances.slice(..));
-        for draw in &self.picked {
+        for (draw, laid) in self.picked.iter().zip(&self.picked_of) {
             let mesh = &draw.mesh;
+            pass.set_pipeline(&laid.picked);
+            if let Some(defaults) = laid.defaults.as_ref() {
+                pass.set_vertex_buffer(2, defaults.slice(..));
+            }
             pass.set_vertex_buffer(0, mesh.vertices.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(
@@ -723,7 +777,7 @@ impl ViewportRenderer {
 
     /// Whether the device draws a world's triangles as lines, which its wireframe needs.
     pub fn world_wireframes(&self) -> bool {
-        self.world.pipelines.wire[0].is_some()
+        self.world.pipelines.lines
     }
 }
 

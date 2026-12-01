@@ -1,4 +1,4 @@
-//! The program the world is drawn with in the plain modes: one vertex stage that places an instance, and a fragment stage for a surface with no map, for each way a surface with its colour map is drawn, and for a wireframe. And the overlay's program, which marks what a person picked.
+//! The program the world is drawn with in the plain modes: a vertex stage that places an instance of a mesh as its file lays its vertices, and a fragment stage for a surface with no map, for each way a surface with its colour map is drawn, and for a wireframe. And the overlay's program, which marks what a person picked.
 
 pub(super) const WORLD_SHADER: &str = r#"
 // Every field of the viewport's `CameraUniform`, in order: a uniform struct is addressed by byte offset.
@@ -13,7 +13,19 @@ struct Camera {
 @group(1) @binding(0) var colour_map: texture_2d<f32>;
 @group(1) @binding(1) var map_smp: sampler;
 
-struct VsIn {
+// The key light, the head light and the ambient light of the plain modes. Culling is off, so a face seen from behind is lit by the normal turned towards the viewer.
+fn shade(world_normal: vec3<f32>, world_pos: vec3<f32>, front_facing: bool) -> f32 {
+    let n = normalize(world_normal) * select(-1.0, 1.0, front_facing);
+    let key_dir = camera.key_light.xyz;
+    let view_dir = normalize(camera.camera_pos_ws.xyz - world_pos);
+    let key = max(dot(n, key_dir), 0.0) * camera.key_light.w;
+    let head = max(dot(n, view_dir), 0.0) * 0.30;
+    return key + head + 0.15;
+}
+
+// ── A world's instances: vertices as their file lays them, in a model's own space, placed by the rows of an instance ──
+
+struct WorldIn {
     @location(0) position: vec3<f32>,
     @location(1) normal:   vec3<f32>,
     @location(2) uv:       vec2<f32>,
@@ -23,8 +35,9 @@ struct VsIn {
     @location(8) tint:     vec4<f32>,
 };
 
-struct VsOut {
+struct WorldOut {
     @builtin(position) clip_pos: vec4<f32>,
+    // Nought where the mesh states no normal.
     @location(0) world_normal: vec3<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) world_pos: vec3<f32>,
@@ -32,22 +45,33 @@ struct VsOut {
     @location(3) @interpolate(flat) tint: vec4<f32>,
 };
 
-@vertex
-fn vs_main(in: VsIn) -> VsOut {
-    var out: VsOut;
+fn placed(in: WorldIn, normal: vec3<f32>) -> WorldOut {
+    var out: WorldOut;
     let local = vec4<f32>(in.position, 1.0);
     let world = vec3<f32>(dot(in.row0, local), dot(in.row1, local), dot(in.row2, local));
     // The rows turn the normal as they turn the surface, which is right for a uniform scale; a non-uniform one shears it slightly.
-    out.world_normal = normalize(vec3<f32>(
-        dot(in.row0.xyz, in.normal),
-        dot(in.row1.xyz, in.normal),
-        dot(in.row2.xyz, in.normal),
-    ));
+    let turned = vec3<f32>(
+        dot(in.row0.xyz, normal),
+        dot(in.row1.xyz, normal),
+        dot(in.row2.xyz, normal),
+    );
+    out.world_normal = select(vec3<f32>(0.0), normalize(turned), dot(turned, turned) > 0.0);
     out.uv = in.uv;
     out.world_pos = world;
     out.tint = in.tint;
     out.clip_pos = camera.view_proj * vec4<f32>(world, 1.0);
     return out;
+}
+
+@vertex
+fn vs_world(in: WorldIn) -> WorldOut {
+    return placed(in, in.normal);
+}
+
+// A normal its file stores as a fraction of one a number: from nought to one is from −1 to 1.
+@vertex
+fn vs_world_unit(in: WorldIn) -> WorldOut {
+    return placed(in, in.normal * 2.0 - 1.0);
 }
 
 // The threshold of a pixel in a 4 by 4 ordered dither: sixteen steps from 1/17 to 16/17, so a fade of one keeps every pixel and a fade of nought none.
@@ -64,7 +88,7 @@ fn dither(pixel: vec2<f32>) -> f32 {
 
 // Whether the fade of its instance leaves the pixel out.
 // ⚠ A fade below nought gives way to children fading in: it keeps the pixels their dither leaves, or the two leave holes.
-fn faded(in: VsOut) -> bool {
+fn faded(in: WorldOut) -> bool {
     let t = dither(in.clip_pos.xy);
     return select(in.tint.a < t, -in.tint.a < 1.0 - t, in.tint.a < 0.0);
 }
@@ -74,56 +98,62 @@ const CUTOUT_ALPHA: f32 = 0.5;
 // Below this a texel of what blends adds nothing.
 const BLEND_ALPHA: f32 = 1.0 / 255.0;
 
-// The key light, the head light and the ambient light of the viewport's plain modes, as a drawable's surface takes them.
-fn lit(in: VsOut, front_facing: bool) -> f32 {
-    // Culling is off, so a face seen from behind is lit by the normal turned towards the viewer.
-    let n = normalize(in.world_normal) * select(-1.0, 1.0, front_facing);
-    let view_dir = normalize(camera.camera_pos_ws.xyz - in.world_pos);
-    let key = max(dot(n, camera.key_light.xyz), 0.0) * camera.key_light.w;
-    let head = max(dot(n, view_dir), 0.0) * 0.30;
-    return key + head + 0.15;
+// How a surface of a world is lit: by its normal as a drawable's is, and, where its mesh states none, by the way its triangle faces, turned towards the viewer.
+fn lit(in: WorldOut, front_facing: bool) -> f32 {
+    let across = cross(dpdx(in.world_pos), dpdy(in.world_pos));
+    let towards = camera.camera_pos_ws.xyz - in.world_pos;
+    let faced = across * select(-1.0, 1.0, dot(across, towards) >= 0.0);
+    let flat = select(normalize(towards), faced, dot(faced, faced) > 0.0);
+    if (dot(in.world_normal, in.world_normal) > 0.0) {
+        return shade(in.world_normal, in.world_pos, front_facing);
+    }
+    return shade(flat, in.world_pos, true);
 }
 
 @fragment
-fn fs_solid(in: VsOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
+fn fs_world_solid(in: WorldOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
+    let light = lit(in, front_facing);
     if (faded(in)) {
         discard;
     }
-    return vec4<f32>(in.tint.rgb * lit(in, front_facing), 1.0);
+    return vec4<f32>(in.tint.rgb * light, 1.0);
 }
 
 @fragment
-fn fs_material(in: VsOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
+fn fs_world_material(in: WorldOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
     let texel = textureSample(colour_map, map_smp, in.uv);
+    let light = lit(in, front_facing);
     if (faded(in)) {
         discard;
     }
-    return vec4<f32>(texel.rgb * in.tint.rgb * lit(in, front_facing), 1.0);
+    return vec4<f32>(texel.rgb * in.tint.rgb * light, 1.0);
 }
 
 // ⚠ Cut by the map's first level, whatever the screen needs: a smaller level averages a mask of thin leaves under the cut, and a tree a hundred metres off would lose every leaf.
 @fragment
-fn fs_material_cutout(in: VsOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
+fn fs_world_cutout(in: WorldOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
     let texel = textureSample(colour_map, map_smp, in.uv);
     let top = textureSampleLevel(colour_map, map_smp, in.uv, 0.0).a;
+    let light = lit(in, front_facing);
     if (top < CUTOUT_ALPHA || faded(in)) {
         discard;
     }
-    return vec4<f32>(texel.rgb * in.tint.rgb * lit(in, front_facing), 1.0);
+    return vec4<f32>(texel.rgb * in.tint.rgb * light, 1.0);
 }
 
 @fragment
-fn fs_material_blend(in: VsOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
+fn fs_world_blend(in: WorldOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
     let texel = textureSample(colour_map, map_smp, in.uv);
+    let light = lit(in, front_facing);
     if (texel.a < BLEND_ALPHA || faded(in)) {
         discard;
     }
-    return vec4<f32>(texel.rgb * in.tint.rgb * lit(in, front_facing), texel.a);
+    return vec4<f32>(texel.rgb * in.tint.rgb * light, texel.a);
 }
 
 // Unlit, as the lines of a drawable's wireframe are.
 @fragment
-fn fs_wire(in: VsOut) -> @location(0) vec4<f32> {
+fn fs_world_wire(in: WorldOut) -> @location(0) vec4<f32> {
     if (faded(in)) {
         discard;
     }
@@ -189,7 +219,7 @@ pub(super) fn tabled() -> String {
         }
         out.push_str(line);
         out.push('\n');
-        if line.starts_with("fn fs_") {
+        if line.starts_with("fn fs_world_") {
             out.push_str("    material_at = in.material_id;\n");
         }
         if line.contains("@location(8) tint:") {

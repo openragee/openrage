@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use glam::{Mat4, Vec3};
 
 use super::*;
@@ -363,4 +365,151 @@ fn a_frame_of_more_instances_than_the_device_s_largest_buffer_holds_draws_every_
         2 * instances.len() as u64,
         "every instance draws"
     );
+}
+
+/// The square of [`corners`] as a file lays a vertex: a position, a colour nothing of the plain program reads, a normal and a coordinate of two halves, in 32 bytes; `normal` gives the bytes of each normal with their encoding, and none of it where it is `None`.
+fn filed(
+    normal: Option<(or_world::model::ElementFormat, Vec<u8>)>,
+) -> (or_world::model::VertexLayout, Vec<u8>) {
+    use or_world::model::{Element, ElementFormat as F, Semantic, VertexLayout};
+    let element = |semantic, format, offset| Element {
+        semantic,
+        format,
+        offset,
+    };
+    let mut elements = vec![
+        element(Semantic::Position, F::F32x3, 0),
+        element(Semantic::Colour(0), F::U8x4Norm, 12),
+    ];
+    let mut stride = 16;
+    if let Some((format, _)) = &normal {
+        elements.push(element(Semantic::Normal, *format, stride));
+        stride += format.size().next_multiple_of(4);
+    }
+    elements.push(element(Semantic::TexCoord(0), F::F16x2, stride));
+    stride += 4;
+    let mut bytes = Vec::new();
+    for corner in corners([0.0, 0.0], 1.0) {
+        let start = bytes.len();
+        for number in corner.position {
+            bytes.extend(number.to_le_bytes());
+        }
+        // A colour that would show if anything took it for the map's coordinate or the normal.
+        bytes.extend([255, 0, 255, 255]);
+        if let Some((format, stored)) = &normal {
+            bytes.extend(stored);
+            bytes.resize(start + 16 + format.size().next_multiple_of(4) as usize, 0);
+        }
+        for number in corner.uv {
+            bytes.extend(or_io::half::f32_to_half(number).to_le_bytes());
+        }
+    }
+    (VertexLayout { stride, elements }, bytes)
+}
+
+/// The frame of one white instance of a square whose vertices the store holds as `layout` lays `bytes`, drawn with a map of a red and a green texel side by side, in `mode`.
+fn filed_frame(
+    (device, queue): (&wgpu::Device, &wgpu::Queue),
+    (layout, bytes): &(or_world::model::VertexLayout, Vec<u8>),
+    mode: ShadingMode,
+) -> Vec<[u8; 4]> {
+    use crate::game_shaders::store::{Sizes, Store};
+    let mut renderer =
+        ViewportRenderer::new(device, queue, wgpu::TextureFormat::Rgba8Unorm, SIZE, SIZE);
+    let map = uploaded_view(
+        device,
+        queue,
+        2,
+        1,
+        &[255, 0, 0, 255, 0, 255, 0, 255],
+        false,
+    );
+    let material = renderer.world_material(device, Some(&map), WorldBucket::Opaque);
+    let sizes = Sizes {
+        page: (1 << 16, 1 << 14),
+        most_buffer: 1 << 28,
+    };
+    let mut store = Store::default();
+    // Another mesh of the layout first, so that the square starts past the first vertex of its page.
+    for _ in 0..2 {
+        (store.put_bytes(device, queue, &sizes, layout, bytes, &SQUARE)).expect("it is put");
+    }
+    let stored = (store.put_bytes(device, queue, &sizes, layout, bytes, &SQUARE)).expect("put");
+    assert!(stored.base_vertex > 0 && stored.first_index > 0);
+    let (vertices, indices) = store.buffers(&stored).expect("its page");
+    let mesh = WorldMesh::shared(
+        vertices.clone(),
+        indices.clone(),
+        Arc::clone(store.layout(&stored).expect("its layout")),
+        stored.base_vertex as i32,
+        stored.first_index,
+        stored.indices,
+        material,
+    );
+    let draws = vec![WorldDraw {
+        mesh: Arc::new(mesh),
+        instances: 0..1,
+    }];
+    // Tilted, so that a normal read wrongly is lit otherwise.
+    let tilted = Mat4::from_rotation_x(0.5);
+    renderer.set_world(device, queue, &[WorldInstance::of(tilted, WHITE)], draws);
+    frame(device, queue, &renderer, &overhead(), mode)
+}
+
+/// The frame of the same square repacked as the vertices a drawable's viewport draws.
+fn repacked_frame(device: &wgpu::Device, queue: &wgpu::Queue, mode: ShadingMode) -> Vec<[u8; 4]> {
+    let packed: Vec<u8> = bytemuck::cast_slice(&corners([0.0, 0.0], 1.0)).to_vec();
+    filed_frame((device, queue), &(MeshVertex::layout(), packed), mode)
+}
+
+/// How many pixels of two frames differ by more than `by` in a channel.
+fn differing(a: &[[u8; 4]], b: &[[u8; 4]], by: u8) -> usize {
+    let far = |(a, b): (&[u8; 4], &[u8; 4])| a.iter().zip(b).any(|(a, b)| a.abs_diff(*b) > by);
+    a.iter().zip(b).filter(|pair| far(*pair)).count()
+}
+
+#[cfg_attr(
+    not(feature = "gpu-tests"),
+    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+)]
+#[test]
+fn a_mesh_drawn_from_its_files_bytes_is_the_mesh_the_world_once_repacked() {
+    use or_world::model::ElementFormat as F;
+    let test = "a_mesh_drawn_from_its_files_bytes_is_the_mesh_the_world_once_repacked";
+    let Some((device, queue)) = gpu(test) else {
+        return;
+    };
+    let on = (&device, &queue);
+    let up: Vec<u8> = [0.0f32, 0.0, 1.0]
+        .iter()
+        .flat_map(|n| n.to_le_bytes())
+        .collect();
+    for mode in [ShadingMode::Material, ShadingMode::Solid] {
+        let repacked = repacked_frame(&device, &queue, mode);
+        // The map shows both its texels and the square is lit: the frame is of something.
+        assert!(
+            repacked.iter().collect::<BTreeSet<_>>().len() >= 3,
+            "{mode:?}"
+        );
+        // The file's own bytes, with a colour between the position and the normal and a coordinate of halves, are the same picture.
+        let filed_as = filed(Some((F::F32x3, up.clone())));
+        let from_file = filed_frame(on, &filed_as, mode);
+        assert_eq!(differing(&from_file, &repacked, 0), 0, "{mode:?}");
+        // A normal stored as fractions of one stands for the same normal, to the step of a byte.
+        let unit = filed(Some((F::U8x4Norm, vec![128, 128, 255, 0])));
+        let from_unit = filed_frame(on, &unit, mode);
+        assert_eq!(differing(&from_unit, &repacked, 3), 0, "{mode:?}");
+        // A mesh that states no normal is lit by the way its triangles face, which for a flat square is the normal it would state.
+        let bare = filed_frame(on, &filed(None), mode);
+        assert_eq!(differing(&bare, &repacked, 2), 0, "{mode:?}");
+        // The check reads the layout: the coordinate taken from where the colour lies is another picture.
+        let (mut wrong, bytes) = filed_as;
+        let uv = wrong.elements.len() - 1;
+        wrong.elements[uv].offset = 12;
+        let missed = filed_frame(on, &(wrong, bytes), mode);
+        match mode {
+            ShadingMode::Material => assert!(differing(&missed, &repacked, 3) > 0),
+            _ => assert_eq!(differing(&missed, &repacked, 0), 0, "Solid reads no map"),
+        }
+    }
 }

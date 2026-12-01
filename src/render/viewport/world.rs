@@ -585,9 +585,13 @@ impl RenderBridge {
                     let Some((vertices, indices)) = world.store.buffers(&mesh.place) else {
                         continue;
                     };
+                    let Some(layout) = world.store.layout(&mesh.place) else {
+                        continue;
+                    };
                     let shared = WorldMesh::shared(
                         vertices.clone(),
                         indices.clone(),
+                        Arc::clone(layout),
                         mesh.place.base_vertex as i32,
                         mesh.place.first_index,
                         mesh.place.indices,

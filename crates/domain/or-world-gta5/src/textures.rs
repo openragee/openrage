@@ -264,10 +264,12 @@ impl Gta5World {
             let entry = |(_, entry): &(TextureAsk, u32)| *entry;
             if target.is_gen9() {
                 drawables_of::<Gen9, _>(holding, &bytes, &wanted, entry, |(ask, _), drawable| {
+                    let drawable = drawable.map(|(drawable, _)| drawable);
                     out.push((*ask, carried_by::<Gen9>(drawable, ask)));
                 });
             } else {
                 drawables_of::<Gen8, _>(holding, &bytes, &wanted, entry, |(ask, _), drawable| {
+                    let drawable = drawable.map(|(drawable, _)| drawable);
                     out.push((*ask, carried_by::<Gen8>(drawable, ask)));
                 });
             }

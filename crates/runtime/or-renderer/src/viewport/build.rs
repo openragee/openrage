@@ -282,6 +282,7 @@ impl ViewportRenderer {
             capsule_lights: Vec::new(),
             distant_lights: Default::default(),
             coronas: None,
+            world_lights: Default::default(),
             fog_volumes: Vec::new(),
             sky_textures: Default::default(),
             water_textures: Default::default(),

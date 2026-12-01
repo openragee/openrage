@@ -2574,6 +2574,30 @@ In that run of 2026-12-01 at `10f5e2d76`, of the 16,286 meshes of the six stops,
 
 A sheet is counted drawn where the camera's frustum holds the sphere about it, so a stop inland draws sheets that the land hides. The registers at every stop: the ripples 0.273 rough (the weather's 0.42 in its least wind of 0.3, moved by half) and 0.04 wide, the glint 5 strong and 1,118 tight, a reflection of 0.25, the sun piercing the fog by 1.1, and a sea 0.25 rough. The frames at rest took 33 ms to 174 ms in the run at `eb6e3a841` of 2026-12-01, with the machine's load average between 43 and 62 on 30 cores: they say nothing of what the sea costs.
 
+### A world's lights
+
+[R74g](../direction/Roadmap.md#r74g-the-lights-of-the-gta-v-world) lights the GTA V Legacy world in Shaded by the lights of its streamed models and the far lights of its maps. Its modules:
+
+| Module | What it holds |
+|---|---|
+| `crates/domain/or-world-gta5/src/lights.rs` | The rules, as data with no device: `model_lights`, the light attributes of a drawable or a fragment in the model's own space; `lit_at`, `cutoff_fade`, `reach` and `corona`, when a light is on, how it is cut off, how far it reaches and what glow it has; what a byte of a far light counts in, the ranges by category and the hours the far lights are held; `light_id`, the number a far light is matched by; and `entity_lights` and `far_lights`, the lights of a frame as an eye sees them at a moment of the day. |
+| `crates/domain/or-world-gta5/src/models.rs`, `crates/domain/or-world-gta5/src/beside.rs` | A model's record carries its lights and the box they are matched by; a far light is unpacked by the rules above, with the category of its map. |
+| `crates/runtime/or-renderer/src/world.rs` | `WorldLights`: the lights of a world a frame draws beside the particles', each kind for the game's own pass of that kind, and the glows. |
+| `src/render/viewport/world_lights.rs` | The bridge: the lights of the models on the device and of the maps a selection stands on, culled to what the view can show, held to `MOST_LIGHTS`, and counted (`LightsDrawn`). |
+
+At the six stops of `scripts/shots/gta5_world_shaded.shots` at midnight (2026-12-01, one run of the development profile at 1,600 by 900, on a machine other work loaded; the dumps of that run):
+
+| Stop | Lights of models lit | Far lights lit | Far lights given way | Drawn as volumes | Glows | Frame at rest, ms |
+|---|---|---|---|---|---|---|
+| street | 279 | 2,066 | 105 | 576 | 12 | 193 |
+| height | 0 | 302 | 0 | 27 | 0 | 187 |
+| country | 26 | 153 | 0 | 3 | 1 | 168 |
+| coast | 230 | 1,067 | 3 | 238 | 12 | 210 |
+| sea | 0 | 57 | 0 | 57 | 0 | 129 |
+| lake | 4 | 61 | 0 | 24 | 0 | 97 |
+
+No stop reaches the cap of 1,024. ⚠ The times are of a loaded machine and say little of the lights' own cost: in the same run of 2026-12-01 the same stops at noon took 56 ms to 363 ms, where a frame drew 13 lights at the most.
+
 ### What the store holds and what it measured
 
 [R74c](../direction/Roadmap.md#r74c-one-store-with-a-model-as-its-file-lays-it) put a world's meshes on the device as their files lay them. Its modules:

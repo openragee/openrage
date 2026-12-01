@@ -19432,8 +19432,17 @@ msgstr "标记自身着色器未绘制的内容"
 msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"
 msgstr "按游戏的方式提供：每个实体在其文件写明处的环境光、淡入淡出、色调、室内标记、时钟、太阳的阴影，以及天气使世界变湿的程度"
 
-msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the wind, and an exposure measured from the frame"
-msgstr "尚未提供，按单个模型的方式绘制：{count} 个向时间周期询问环境光的实体的环境光、灯光、云、风，以及从画面测得的曝光"
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the clouds, the wind, and an exposure measured from the frame"
+msgstr "尚未提供，按单个模型的方式绘制：{count} 个向时间周期询问环境光的实体的环境光、云、风，以及从画面测得的曝光"
+
+msgid "Lit by {drawn} lights, each by the game's own pass for its shape: {models} lights of models and {far} far lights of maps are lit, {given_way} far lights gave way to a model's light, {capped} are past the most a frame draws, and {glows} glows are drawn about their sources"
+msgstr "由 {drawn} 个灯光照亮，每个都由游戏为其形状准备的通道绘制：{models} 个模型灯光和 {far} 个地图远景灯光点亮，{given_way} 个远景灯光让位于模型的灯光，{capped} 个超出一帧绘制的上限，并在光源周围绘制 {glows} 个光晕"
+
+msgid "Not fed to the lights: what a light's flags state, its flashing, its shadow, the lights an archetype's own file gives it, the glow of a far light, and the far lights seen from afar as sprites; no light lights what blends"
+msgstr "未提供给灯光的：灯光标志所声明的内容、闪烁、阴影、原型自身文件给它的灯光、远景灯光的光晕，以及从远处作为精灵看到的远景灯光；任何灯光都不照亮混合物体"
+
+msgid "Unverified of the lights: what the colour bytes of a far light count in, that a far light's reach is scaled as a model's light's is out of doors, how wide a glow is drawn for its stated size, and how the depth is read about it"
+msgstr "灯光方面未经验证：远景灯光颜色字节的计量单位、远景灯光的照射范围按室外模型灯光的方式缩放、光晕按其声明尺寸绘制的宽度，以及其周围深度的读取方式"
 
 msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
 msgstr "未经验证，因为没有任何笔记或文件说明游戏的规则：太阳和月亮的轨迹、两种天气与区域的混合、修改器的顺序，以及雾和天空变量的对应"

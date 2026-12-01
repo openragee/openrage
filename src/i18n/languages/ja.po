@@ -19432,8 +19432,17 @@ msgstr "自身のシェーダーで描かれないものに印を付ける"
 msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"
 msgstr "ゲームと同じように与えられるもの：ファイルが示す各エンティティの環境光、フェード、ティント、屋内フラグ、時計、太陽の影、天候が世界に残す濡れ具合"
 
-msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the wind, and an exposure measured from the frame"
-msgstr "まだ与えられておらず、モデル単体と同じ値で描かれるもの：タイムサイクルに環境光を問い合わせる{count}個のエンティティの環境光、ライト、雲、風、フレームから測る露出"
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the clouds, the wind, and an exposure measured from the frame"
+msgstr "まだ与えられておらず、モデル単体と同じ値で描かれるもの：タイムサイクルに環境光を問い合わせる{count}個のエンティティの環境光、雲、風、フレームから測る露出"
+
+msgid "Lit by {drawn} lights, each by the game's own pass for its shape: {models} lights of models and {far} far lights of maps are lit, {given_way} far lights gave way to a model's light, {capped} are past the most a frame draws, and {glows} glows are drawn about their sources"
+msgstr "{drawn}個のライトで照らされ、それぞれ形状に応じたゲーム自身のパスで描かれます：モデルのライト{models}個とマップの遠景ライト{far}個が点灯し、遠景ライト{given_way}個はモデルのライトに置き換えられ、{capped}個は1フレームの上限を超え、光源の周りにグロー{glows}個を描きます"
+
+msgid "Not fed to the lights: what a light's flags state, its flashing, its shadow, the lights an archetype's own file gives it, the glow of a far light, and the far lights seen from afar as sprites; no light lights what blends"
+msgstr "ライトに与えていないもの：ライトのフラグが示す内容、点滅、影、アーキタイプ自身のファイルが与えるライト、遠景ライトのグロー、遠くからスプライトとして見える遠景ライト。ブレンドするものはどのライトにも照らされません"
+
+msgid "Unverified of the lights: what the colour bytes of a far light count in, that a far light's reach is scaled as a model's light's is out of doors, how wide a glow is drawn for its stated size, and how the depth is read about it"
+msgstr "ライトについて未検証：遠景ライトの色バイトの単位、遠景ライトの到達距離が屋外のモデルのライトと同じようにスケールされること、指定サイズに対してグローを描く幅、その周りの深度の読み方"
 
 msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
 msgstr "未検証（ゲームの規則を示すメモもファイルもないため）：太陽と月の軌道、2つの天候と地域のブレンド、モディファイアの順序、霧と空の変数の対応"

@@ -19432,8 +19432,17 @@ msgstr "자체 셰이더가 그리지 않는 것을 표시"
 msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"
 msgstr "게임이 주는 그대로 주어지는 것: 파일이 명시한 각 엔티티의 주변광, 페이드, 틴트, 실내 플래그, 시계, 태양의 그림자, 날씨가 세계를 얼마나 젖게 하는지"
 
-msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the wind, and an exposure measured from the frame"
-msgstr "아직 주어지지 않아 모델 하나일 때처럼 그려지는 것: 타임 사이클에 주변광을 묻는 엔티티 {count}개의 주변광, 조명, 구름, 바람, 프레임에서 측정한 노출"
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the clouds, the wind, and an exposure measured from the frame"
+msgstr "아직 주어지지 않아 모델 하나일 때처럼 그려지는 것: 타임 사이클에 주변광을 묻는 엔티티 {count}개의 주변광, 구름, 바람, 프레임에서 측정한 노출"
+
+msgid "Lit by {drawn} lights, each by the game's own pass for its shape: {models} lights of models and {far} far lights of maps are lit, {given_way} far lights gave way to a model's light, {capped} are past the most a frame draws, and {glows} glows are drawn about their sources"
+msgstr "조명 {drawn}개로 비춰지며, 각각 그 형태에 맞는 게임 자체의 패스로 그려집니다: 모델의 조명 {models}개와 맵의 원경 조명 {far}개가 켜져 있고, 원경 조명 {given_way}개는 모델의 조명에 자리를 내주었으며, {capped}개는 한 프레임의 최대치를 넘고, 광원 주위에 글로우 {glows}개가 그려집니다"
+
+msgid "Not fed to the lights: what a light's flags state, its flashing, its shadow, the lights an archetype's own file gives it, the glow of a far light, and the far lights seen from afar as sprites; no light lights what blends"
+msgstr "조명에 주어지지 않는 것: 조명의 플래그가 명시하는 내용, 깜박임, 그림자, 아키타입 자체의 파일이 주는 조명, 원경 조명의 글로우, 멀리서 스프라이트로 보이는 원경 조명. 블렌드되는 것은 어떤 조명에도 비춰지지 않습니다"
+
+msgid "Unverified of the lights: what the colour bytes of a far light count in, that a far light's reach is scaled as a model's light's is out of doors, how wide a glow is drawn for its stated size, and how the depth is read about it"
+msgstr "조명에 대해 검증되지 않음: 원경 조명의 색 바이트가 세는 단위, 원경 조명의 도달 거리가 실외에서 모델의 조명처럼 스케일된다는 것, 명시된 크기에 대해 글로우를 그리는 너비, 그 주위의 깊이를 읽는 방식"
 
 msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
 msgstr "검증되지 않음(게임의 규칙을 밝힌 노트나 파일이 없음): 해와 달의 경로, 두 날씨와 지역의 혼합, 모디파이어의 순서, 안개와 하늘 변수의 대응"

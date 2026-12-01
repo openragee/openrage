@@ -148,6 +148,8 @@ pub struct Selection {
     pub instances: Instances,
     /// Whether a fade in time is under way.
     pub fading: bool,
+    /// The maps the selection stands on, whose far lights a Shaded frame is lit by.
+    pub bodies: Vec<Arc<dyn or_world::contract::MapBody>>,
 }
 
 /// What a session gives a frame, and what the frame tells it back: models and textures as plain data, with no type of a game.

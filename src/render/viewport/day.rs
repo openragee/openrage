@@ -212,6 +212,13 @@ impl RenderBridge {
             let wetness = wetness_under(&data, name).unwrap_or(0.0);
             day_of_cycle(&data, hour, 0.0, name, wetness)
         });
+        // What the lights of the world's models and maps are lit by: the hour, and what the cycle and the settings scale them by.
+        self.world.lit_by = day.as_ref().map(|day| {
+            let of_the_cycle = |name: &str, unstated: f32| day.keyframe.get_or(name, unstated);
+            let of_the_settings =
+                |name: &str, unstated: f32| data.visual_settings.get_f32(name, unstated);
+            super::world_lights::LitBy::of(hour, &of_the_cycle, &of_the_settings)
+        });
         self.renderer.set_day(day);
         (self.renderer).set_world_sea(super::world_sea::world_sea(&data, named));
     }

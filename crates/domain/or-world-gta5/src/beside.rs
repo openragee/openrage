@@ -8,6 +8,7 @@
 use crate::field;
 use crate::grass::GrassList;
 use crate::keys;
+use crate::lights;
 use crate::map_data::{DistantLodLight, LodLight};
 use crate::MapData;
 use glam::Vec3;
@@ -28,10 +29,6 @@ const TRIANGLES: u32 = 0x7FFF;
 const POINT: usize = 12;
 /// The length an occluder's number counts in: a quarter of a metre.
 const QUARTER: f32 = 0.25;
-/// What a far light's cone bytes count in, in radians: the half turn over the most a byte holds.
-const CONE: f32 = std::f32::consts::PI / 255.0;
-/// The hours of `timeAndStateFlags`, a bit an hour.
-const HOURS: u32 = (1 << 24) - 1;
 
 /// What a map states beside its entities.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -123,20 +120,20 @@ fn mesh_of(inst: &MetaInstance) -> Option<OccluderMesh> {
     })
 }
 
-/// One far light, which a map states in two halves: everything but where it stands and its colour in `far`, and those in `at`.
-// ⚠ The scale of the cone's bytes and of a capsule's, and the reading of the colour and the
-// intensity as a byte over the most it holds, are not measured against the game here. A far light
-// has no distance of its own to fade by: it is drawn while its map streams.
-fn light_of(far: &LodLight, at: &DistantLodLight) -> Option<Light> {
-    let byte = |shift: u32| (at.rgbi >> shift & 0xFF) as f32 / 255.0;
+/// One far light, which a map states in two halves: everything but where it stands and its colour in `far`, and those in `at`; `category` is the one its positions' map states for all its lights.
+// ⚠ The colour is read as a byte over the most it holds, which no rule read states.
+fn light_of(far: &LodLight, at: &DistantLodLight, category: u32) -> Option<Light> {
+    let byte = |shift: u32| (at.rgbi >> shift & 0xFF) as f32;
+    let colour = |shift: u32| byte(shift) / 255.0;
     let kind = match far.time_and_state_flags >> 26 & 7 {
         1 => LightKind::Point,
         2 => LightKind::Spot {
-            inner: f32::from(far.cone_inner_angle) * CONE,
-            outer: f32::from(far.cone_outer_angle_or_cap_ext) * CONE,
+            inner: (f32::from(far.cone_inner_angle) * lights::FAR_CONE_DEGREES).to_radians(),
+            outer: (f32::from(far.cone_outer_angle_or_cap_ext) * lights::FAR_CONE_DEGREES)
+                .to_radians(),
         },
         4 => LightKind::Capsule {
-            length: f32::from(far.cone_outer_angle_or_cap_ext) * QUARTER,
+            length: f32::from(far.cone_outer_angle_or_cap_ext) * lights::FAR_CAPSULE,
         },
         _ => return None,
     };
@@ -144,11 +141,14 @@ fn light_of(far: &LodLight, at: &DistantLodLight) -> Option<Light> {
         kind,
         position: at.position,
         direction: far.direction.normalize_or_zero(),
-        colour: [byte(16), byte(8), byte(0)],
-        intensity: byte(24),
+        colour: [colour(16), colour(8), colour(0)],
+        intensity: byte(24) * lights::FAR_INTENSITY,
         range: far.falloff,
-        fade: (f32::MAX, f32::MAX),
-        hours: far.time_and_state_flags & HOURS,
+        fade: lights::far_fade(category),
+        hours: far.time_and_state_flags & lights::HOURS,
+        exponent: far.falloff_exponent,
+        corona: f32::from(far.corona_intensity) * lights::FAR_CORONA,
+        id: far.hash,
     })
 }
 
@@ -185,12 +185,13 @@ pub(crate) fn beside(map: &MapData<'_>, parent: Option<&MapData<'_>>) -> Beside 
     }
     if let Some(far) = map.lod_lights().filter(|far| !far.is_empty()) {
         let stand = parent.and_then(|parent| parent.distant_lod_lights());
+        let category = stand.as_ref().map_or(0, |stand| stand.category());
         for at in 0..far.len() {
             let stands = stand.as_ref().and_then(|stand| stand.get(at));
             match far
                 .get(at)
                 .zip(stands)
-                .and_then(|(far, at)| light_of(&far, &at))
+                .and_then(|(far, at)| light_of(&far, &at, category))
             {
                 Some(light) => out.lights.push(light),
                 None => out.lights_unread += 1,

@@ -144,8 +144,12 @@ fn the_shaded_gta_v_script_stops_where_the_material_one_does_and_records_each_fr
         steps.iter().filter(camera).cloned().collect()
     };
     let steps = steps_of(FED_SHADED);
-    // The same six places as the script of the plain modes, in the Legacy game, whose programs are the ones translated.
-    assert_eq!(cameras(&steps), cameras(&steps_of(FED)));
+    // The same six places as the script of the plain modes, by day and then by night, in the Legacy game, whose programs are the ones translated.
+    let places = cameras(&steps_of(FED));
+    assert_eq!(cameras(&steps), [places.clone(), places].concat());
+    let midnight = Step::World(WorldStep::Hour(0.0));
+    let night_falls = steps.iter().position(|step| *step == midnight);
+    let night_falls = night_falls.expect("the hour is set to midnight for the second pass");
     assert!(steps.contains(&Step::Game(
         crate::state::prefs::Game::GtaVLegacy,
         Some(PathBuf::from("an install"))
@@ -170,10 +174,12 @@ fn the_shaded_gta_v_script_stops_where_the_material_one_does_and_records_each_fr
                 let dumped = Step::World(WorldStep::Dump(format!("{name}.json")));
                 assert_eq!(steps.get(at + 1), Some(&recorded));
                 assert_eq!(steps.get(at + 2), Some(&dumped));
+                // A shot of the night is named for it, and no shot of the day is.
+                assert_eq!(name.ends_with("_night"), at > night_falls, "{name}");
                 shots += 1;
             }
             _ => {}
         }
     }
-    assert_eq!(shots, 6);
+    assert_eq!(shots, 12);
 }

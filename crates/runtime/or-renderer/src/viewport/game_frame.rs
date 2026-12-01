@@ -576,18 +576,34 @@ impl ViewportRenderer {
         deferred
             .passes
             .write(queue, &engine, &screen, &tone, occlusion);
+        // The lights of a world's models and maps are drawn with the particles', each kind by its pass, where the world is drawn by the game's programs.
+        let of_the_world = self.world.is_fed().then_some(&self.world_lights);
+        let points = with(
+            &self.point_lights,
+            of_the_world.map(|lights| &lights.points[..]),
+        );
+        let spots = with(
+            &self.spot_lights,
+            of_the_world.map(|lights| &lights.spots[..]),
+        );
+        let capsules = with(
+            &self.capsule_lights,
+            of_the_world.map(|lights| &lights.capsules[..]),
+        );
         deferred
             .passes
-            .write_point_lights(queue, &engine, &screen, &self.point_lights);
+            .write_point_lights(queue, &engine, &screen, &points);
         deferred
             .passes
-            .write_spot_lights(queue, &engine, &screen, &self.spot_lights);
+            .write_spot_lights(queue, &engine, &screen, &spots);
         deferred
             .passes
-            .write_capsule_lights(queue, &engine, &screen, &self.capsule_lights);
+            .write_capsule_lights(queue, &engine, &screen, &capsules);
         let (look, distant) = &self.distant_lights;
         (deferred.passes).write_distant_lights(queue, &engine, &screen, (*look, distant));
-        let coronas = (self.coronas.as_ref()).map(|(look, c)| (*look, c.as_slice()));
+        let glows = of_the_world.and_then(|lights| lights.coronas.as_ref());
+        let glows = glows.filter(|(_, glows)| !glows.is_empty());
+        let coronas = (glows.or(self.coronas.as_ref())).map(|(look, c)| (*look, c.as_slice()));
         let coronas = coronas.filter(|(_, c)| !c.is_empty());
         let none = (
             crate::CoronaLook {
@@ -857,4 +873,12 @@ impl ViewportRenderer {
 /// Whether a material is water, which the game draws over a copy of the frame.
 fn is_water(material: &crate::game_shaders::mesh::Material) -> bool {
     material.effect.to_ascii_lowercase().starts_with("water")
+}
+
+/// `own` with `more` after it, where there is more.
+fn with<'a, T: Clone>(own: &'a [T], more: Option<&[T]>) -> std::borrow::Cow<'a, [T]> {
+    match more.filter(|more| !more.is_empty()) {
+        Some(more) => [own, more].concat().into(),
+        None => own.into(),
+    }
 }

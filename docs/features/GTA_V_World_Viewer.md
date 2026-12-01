@@ -109,6 +109,22 @@ elsewhere, which is read and never baked over, and `just game-pack` bakes one fo
   Legacy pack reads a copy of the frame behind it. An opaque surface that glows needs no pass of
   its own: its program of the G-buffer writes how much
   (`a_surface_that_glows_writes_how_much_into_the_gbuffer_by_its_own_program`).
+- **The lights.** Each light a model on the device carries is a light on each entity that draws
+  it, where its bone stands at rest: on through the hours its bits state, turning over the last
+  minute of an hour, cut off over the ten metres before the distance it states (a thousand
+  metres where it states none), reaching its falloff times what the time cycle scales a light
+  out of doors by, and as faded as its entity
+  (`a_lamp_on_an_entity_is_lit_at_its_hours_where_its_entity_stands_and_a_far_light_of_its_number_gives_way`).
+  The far lights of the maps the view stands on are lights too, their bytes read as the game
+  counts them, each drawn within the range of its map's category and from seven in the evening
+  to seven in the morning alone; a far light gives way to the light of a streamed model that
+  has its number, so that no lamp is lit twice
+  (`by_night_no_far_light_is_lit_where_a_light_of_a_streamed_model_stands_at_fixed_cameras`).
+  Each is drawn by the game's own pass for a light of its shape, a point, a cone or a segment,
+  in the pass that lights the frame, after the sun
+  (`a_lamp_of_a_world_lights_a_wall_within_its_reach_by_the_games_own_pass_and_nothing_past_it`),
+  and the glow about a model's light by the game's corona pass after what blends. A frame draws
+  the nearest 1,024 lights its view can show, and the panel counts each kind.
 - **The day** of the session's hour and weather from the install's timecycle, as one drawable's
   is worked out: the sun, the ambient light, the sky's dome with the sun and the moon, the fog's
   registers, the exposure and the tone, the bloom and the anti-aliasing, each by the game's own
@@ -177,6 +193,14 @@ with each reason, and how many shaders are still being built.
   ripples beyond the least its weather states, and the rays of the sun through the fog.
 - **The day's fog is laid over depth** by the post effect's own pass for it, between the water
   and the sky, fed the fog registers of the day; a drawable alone in the viewport has none.
+- **Not fed to the lights**, each listed in the panel: what a light's flags state (indoors or
+  out, a glow alone, a plane that cuts it), its flashing, its shadow, and the lights an
+  archetype's own file gives it; the glow of a far light, which states how bright it is and no
+  size; and the far lights seen from afar as sprites, since no rule read states what the game
+  writes into that pass's registers from its settings. No light lights what blends.
+  **Unverified**: what the colour bytes of a far light count in, that a far light's reach is
+  scaled as a model's is out of doors, how wide a glow is drawn for its stated size, and how the
+  depth is read about it.
 - **A pipeline is built on a worker**, and an entity one of whose meshes waits for its own is
   left out whole until it has come; a frame never waits for the device's shader compiler
   (`a_frame_does_not_wait_for_a_pipeline_and_an_entity_is_drawn_once_its_own_is_built`).
@@ -637,15 +661,16 @@ head says how to make.
   one run to the next; and no item of a layer is edited.
 - **The game's own look, in part.** The Legacy world's opaque and cutout surfaces, the sun's
   shadow, the day and the sky, its decals, what blends, its sea and its lakes are the game's own in
-  [Shaded](#shaded), with its rivers and pools; lights and clouds are not drawn or not fed yet, nor is an entity's ambient light where
+  [Shaded](#shaded), with its rivers and pools and its lights by night; clouds are not drawn yet, nor is an entity's ambient light fed where
   the time cycle is asked for it, and each is listed there. The Enhanced game's world has no Shaded.
 - **Water.** The level's water file, `water.xml`, is drawn in [Shaded](#shaded) alone, calm and
   with the limits stated there; in the plain modes the sea and a lake show their beds. A river
   that is a mesh of a map is drawn as that mesh in the plain modes and by its water shader in Shaded. A
   pack's own water file (an island's) is not read.
-- **Lights and occluders.** No far light is drawn in the frame, though
-  [the Far lights layer](#layers) shows where each stands; the lights a model carries (a street
-  lamp's own) are not read; nothing culls by a map's occluders.
+- **Lights and occluders.** Lights are drawn in [Shaded](#shaded) alone, with the limits stated
+  there: no far light seen from afar as a sprite, no shadow of a light, no flashing. In the plain
+  modes [the Far lights layer](#layers) shows where each far light stands. Nothing culls by a
+  map's occluders.
 - **Prop lists and stand-ins.** A map's prop lists are not laid out, and a thing placed whose
   model nothing names draws nothing; the panel counts both. Grass does not bend, is not thinned
   with distance, and is not placed where the game scatters it at run time over a surface.

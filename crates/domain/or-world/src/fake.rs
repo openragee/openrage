@@ -381,6 +381,9 @@ impl World {
                 range: 12.0,
                 fade: (60.0, 80.0),
                 hours: EVERY_HOUR,
+                exponent: 1.0,
+                corona: 0.0,
+                id: 0,
             }],
             occluders: Occluders {
                 boxes: vec![OccluderBox {

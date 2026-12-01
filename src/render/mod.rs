@@ -31,7 +31,7 @@ pub mod thumbnails;
 pub mod trails;
 pub mod viewport;
 
-pub use viewport::RenderBridge;
+pub use viewport::{LightsDrawn, RenderBridge};
 
 /// A device with no surface for a test, or `None` after recording the skip.
 #[cfg(test)]

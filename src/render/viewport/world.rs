@@ -183,6 +183,10 @@ pub(super) struct WorldGpu {
     shift: Option<(Rows, glam::Mat4)>,
     /// A world a session feeds through the seam, drawn in the plain pass.
     pub(super) plain: plain::Plain,
+    /// What the day and the install's settings give the lights of a Shaded world; none while it has no day.
+    pub(super) lit_by: Option<super::world_lights::LitBy>,
+    /// What the last Shaded frame of the world was lit by.
+    pub(super) lights_drawn: super::world_lights::LightsDrawn,
 }
 
 fn bucket_of(bucket: Bucket) -> WorldBucket {

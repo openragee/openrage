@@ -340,6 +340,17 @@ impl Shell {
                 },
             })
         });
+        // What lit it: the lights of its models and the far lights of its maps, by the game's own passes.
+        let lights = self.bridge.world_lights_drawn().map(|lit| {
+            serde_json::json!({
+                "of_models_lit": lit.of_models,
+                "far_lit": lit.far,
+                "far_given_way_to_a_models_light": lit.given_way,
+                "drawn_as_volumes": lit.drawn,
+                "past_the_cap": lit.past_the_cap,
+                "glows": lit.glows,
+            })
+        });
         // What it drew of the sea by the game's water effect, and whether the day's fog was laid over depth.
         let sea = self.bridge.world_sea_report().map(|sea| {
             serde_json::json!({
@@ -360,6 +371,7 @@ impl Shell {
             "mode": format!("{:?}", self.bridge.mode()),
             "shaded": shaded,
             "sea": sea,
+            "lights": lights,
             "depth_fog": self.bridge.world_fog_applied(),
             "weather": named.map(|kind| kind.name),
             "undrawn": { "stand_ins": undrawn.stand_ins, "lists": undrawn.lists },

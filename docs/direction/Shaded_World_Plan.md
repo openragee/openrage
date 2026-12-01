@@ -158,9 +158,9 @@ Each line is an input a game program reads, what fills it today, and the row tha
 | Dynamic bake and its settings, level-of-detail fade distances | the visual settings' (R74f) | visual settings | R74f |
 | Directional pass registers beyond direction and colour | the kind, the row of a light with no cone and the time, for a world (R74f); the falloff, the water's level and the fades unset | type, radius, water level, time, fades | R74f |
 | Cascades | one tile for a drawable; four for the world, with the game's split, first scale, fade, softness and slope, and casters from out of sight (R74f); the bias constant the host's, no fog-shadow row | the game's split blend, bias rows, dither row and softness, the fog-shadow row | R74f |
-| Model lights | unread by the world | each light attribute of a streamed model, with hours, fades and flags | R74g |
-| LOD lights | read, not drawn | deferred volumes with the game's unpack constants, ranges by category, the match against a streamed light | R74g |
-| Distant light sprites, coronas | unfed for a world | GTA V's lists and settings, through the passes that exist | R74g |
+| Model lights | each light a streamed model carries, on its entities, with its hours, the turn over the last minute of an hour, its cutoff and the cycle's falloff multiplier, by the game's point, spot and capsule passes (R74g); its flags, its flashing and its shadow unread, and the lights an archetype's own file gives it | each light attribute of a streamed model, with hours, fades and flags | R74g |
+| LOD lights | deferred volumes by the same passes with the game's unpack constants, the ranges by category, and none where a streamed light of its number stands or by day (R74g) | deferred volumes with the game's unpack constants, ranges by category, the match against a streamed light | R74g |
+| Distant light sprites, coronas | the glow of a model's light through the corona pass, by the cycle's sprite size and brightness and the settings' two scales (R74g); the sprites not fed, since no rule read states what the game writes into that pass's registers from its settings, and no glow of a far light, which states no size | GTA V's lists and settings, through the passes that exist | R74g |
 | Cloud hats | unread | the hat list and keyframes, through their own effect | R74h |
 | Fog | laid over a world's depth by the post effect's own pass, after the water and before the sky (R74h); the rays of the sun through it not drawn | the depth pass between water and sky | R74h |
 | Reflection map | sky only, made on the CPU | the sky first, then the world's far levels | R74h |
@@ -271,6 +271,7 @@ R74a and R74b run side by side. R74n stands on no GTA V row and starts as soon a
 
 - **Builds.** Each light attribute of a streamed model as a deferred volume, with hours, the fade before a change, fade bytes and flags; LOD lights as volumes with the game's constants and ranges, dropped where a streamed light matches; distant sprites and coronas through the passes that exist, with GTA V's settings.
 - **Check.** A synthetic lamp lights a wall inside its radius and not outside, at the hours its bits state. Over the install by night, the recorder shows no light drawn both as a LOD light and as a streamed one. Night shots of one junction, before and after.
+- **As built** (2026-12-01). Built for the Legacy world but for the far sprites: the lights of streamed models and the far lights of the maps are drawn as volumes by the game's own point, spot and capsule passes after the sun, and the glows of the models' lights by its corona pass after what blends. [The roadmap](Roadmap.md#r74g-the-lights-of-the-gta-v-world) says where it stands and what is listed as not fed.
 
 ### Clouds, fog and the reflection map (R74h)
 

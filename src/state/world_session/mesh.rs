@@ -38,6 +38,9 @@ pub struct ArrivedModel {
     pub lods: Vec<ArrivedLod>,
     /// The same levels as the triangles a pick tests, which the session keeps while the device holds the model.
     pub shape: Arc<Shape>,
+    /// The lights a model of GTA V carries, and the box they are matched against a map's far lights by.
+    pub lights: Arc<[or_world_gta5::lights::ModelLight]>,
+    pub light_box: Option<(Vec3, Vec3)>,
 }
 
 impl ArrivedModel {
@@ -117,9 +120,13 @@ pub fn arrived(mut model: Model) -> Option<ArrivedModel> {
             shapes.push(shape);
         }
     }
+    let record = model.title.as_ref();
+    let record = record.and_then(|title| title.downcast_ref::<or_world_gta5::Materials>());
     (!lods.is_empty()).then_some(ArrivedModel {
         lods,
         shape: Arc::new(Shape { lods: shapes }),
+        lights: record.map_or_else(Default::default, |record| record.lights.clone().into()),
+        light_box: record.and_then(|record| record.light_box),
     })
 }
 
@@ -182,6 +189,7 @@ mod tests {
             title: Some(Arc::new(Materials {
                 materials: vec![shader(10, 100), shader(11, 101), shader(12, 102)],
                 of: vec![vec![drawn_by(0), drawn_by(1), drawn_by(2)]],
+                ..Materials::default()
             })),
         };
         let arrived = arrived(model).expect("two meshes arrive");

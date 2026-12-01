@@ -1479,3 +1479,132 @@ fn a_far_tree_card_that_states_no_alpha_to_cut_under_is_left_out_of_the_frame_an
     assert!(report.left_out.is_empty(), "{report:?}");
     assert_eq!(report.own, 1, "{report:?}");
 }
+
+#[cfg_attr(
+    not(feature = "gpu-tests"),
+    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+)]
+#[test]
+fn a_lamp_of_a_world_lights_a_wall_within_its_reach_by_the_games_own_pass_and_nothing_past_it() {
+    use crate::world::WorldLights;
+    use crate::{CapsuleLight, PointLight, SpotLight};
+    use or_world_gta5::profile::bucket;
+    const WHAT: &str = "a_lamp_of_a_world_lights_a_wall_within_its_reach";
+    let Some((device, queue)) = bytes_test_device(WHAT) else {
+        return;
+    };
+    let Some(pack) = crate::game_shaders::test_pack::real_pack(WHAT) else {
+        return;
+    };
+    let pack = Arc::new(pack);
+    let camera = OrbitCamera {
+        pitch: std::f32::consts::FRAC_PI_2 - 0.2,
+        distance: 14.0,
+        ..OrbitCamera::default()
+    };
+    let on = (&device, &queue);
+    let wall: Stated = {
+        let maps = vec![("DiffuseSampler", flat([120, 120, 120], 255))];
+        ("default", Coverage::Opaque, maps, Vec::new())
+    };
+    let entities = [(&wall, bucket::OPAQUE, Mat4::from_scale(Vec3::splat(5.0)))];
+    // Under the lamp, and well past what it reaches.
+    let (under, past) = (Vec3::new(0.4, 0.0, 0.0), Vec3::new(3.5, 0.0, 0.0));
+    let (colour, intensity, radius, falloff) = (Vec3::new(1.0, 0.6, 0.2), 20.0, 2.0, 1.0);
+    let above = Vec3::new(0.0, 0.0, 1.0);
+    let point = PointLight {
+        position: above,
+        colour,
+        intensity,
+        radius,
+        falloff,
+    };
+    let spot = SpotLight {
+        position: above,
+        direction: Vec3::NEG_Z,
+        colour,
+        intensity,
+        radius,
+        falloff,
+        outer_degrees: 60.0,
+        inner_degrees: 30.0,
+    };
+    let capsule = CapsuleLight {
+        position: above,
+        direction: Vec3::Y,
+        length: 1.0,
+        colour,
+        intensity,
+        radius,
+        falloff,
+    };
+    let lamps = [
+        (
+            "point",
+            WorldLights {
+                points: vec![point],
+                ..WorldLights::default()
+            },
+        ),
+        (
+            "spot",
+            WorldLights {
+                spots: vec![spot],
+                ..WorldLights::default()
+            },
+        ),
+        (
+            "capsule",
+            WorldLights {
+                capsules: vec![capsule],
+                ..WorldLights::default()
+            },
+        ),
+    ];
+    let mut renderer = world_of_each(on, &pack, &entities, &camera);
+    renderer.set_shadows(false);
+    prepared(&device, &queue, &mut renderer, &camera);
+    let frame = |renderer: &ViewportRenderer| {
+        crate::recorder::recording(|| shown(&device, &queue, renderer, &camera))
+    };
+    let (dark, _) = frame(&renderer);
+    let brightness = |pixel: [u8; 3]| pixel.iter().map(|c| i32::from(*c)).sum::<i32>();
+    for (kind, lamp) in lamps {
+        renderer.set_world_lights(lamp);
+        let counted = renderer.world_lights();
+        assert_eq!(counted.iter().sum::<usize>(), 1, "{kind}");
+        let (lit, record) = frame(&renderer);
+        // Under it the wall is brighter, and warmer as the lamp is; past its reach not a pixel changes.
+        let (was, now) = (
+            pixel_at(&dark, &camera, under),
+            pixel_at(&lit, &camera, under),
+        );
+        assert!(
+            brightness(now) > brightness(was) + 30,
+            "{kind}: {was:?} {now:?}"
+        );
+        assert!(
+            i32::from(now[0]) - i32::from(was[0]) > i32::from(now[2]) - i32::from(was[2]),
+            "{kind}: the lamp's own colour, {was:?} {now:?}"
+        );
+        assert_eq!(
+            pixel_at(&dark, &camera, past),
+            pixel_at(&lit, &camera, past),
+            "{kind}"
+        );
+        // By the game's own pass for a light of its kind, in the pass that lights the frame, after the sun.
+        let lighting = record.pass("viewport-lighting-pass").expect("the pass");
+        let drew: Vec<&str> = (lighting.draws.iter())
+            .map(|draw| draw.effect.as_str())
+            .collect();
+        let (last, before) = drew.split_last().expect("the light's draw");
+        assert_eq!(*last, kind, "{drew:?}");
+        assert!(
+            !before.is_empty() && before.iter().all(|effect| *effect == "directional"),
+            "{drew:?}"
+        );
+    }
+    // With no light of the world the frame is as it was.
+    renderer.set_world_lights(WorldLights::default());
+    assert!(frame(&renderer).0 == dark);
+}

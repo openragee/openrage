@@ -929,10 +929,12 @@ fn run(
             waiting.any() || selected.fading || changed || again.is_some() || fresh.is_some();
         let mut state = shared.state();
         if changed {
+            let bodies = selected.bodies.iter();
             state.selection = Some(Arc::new(Selection {
                 version,
                 instances: selected.instances,
                 fading: selected.fading,
+                bodies: bodies.map(|(_, body)| Arc::clone(body)).collect(),
             }));
         }
         if let Some(answer) = answer {

@@ -30,6 +30,7 @@ use or_renderer::game_shaders::store::{Store, Stored};
 use or_renderer::world::shadow::CasterTiles;
 use or_renderer::world::{FedEntity, FedMaterial};
 use or_renderer::ShadingMode;
+use or_world_gta5::lights::ModelLight;
 use or_world_gta5::profile::{self, EntityWord};
 
 /// How many frames a model or a texture goes unused before it may be let go.
@@ -68,6 +69,9 @@ enum Slot {
         bytes: u64,
         /// The frame a selection last held it in.
         held: u64,
+        /// The lights the model carries, and the box they are matched against a map's far lights by.
+        lights: Arc<[ModelLight]>,
+        light_box: Option<(Vec3, Vec3)>,
     },
     Missing,
 }
@@ -269,6 +273,8 @@ impl Plain {
             lods,
             bytes,
             held: self.frame,
+            lights: Arc::clone(&model.lights),
+            light_box: model.light_box,
         })
     }
 
@@ -484,6 +490,7 @@ impl RenderBridge {
         }
         let Some(selection) = feed.selection() else {
             host::hand_nothing((&mut self.renderer, &*self.device, &*self.queue));
+            self.renderer.set_world_lights(Default::default());
             plain.laid_for = None;
             self.world.drawn = WorldDrawn::default();
             return;
@@ -500,7 +507,10 @@ impl RenderBridge {
             view_proj.to_cols_array().map(f32::to_bits),
             plain.changes,
             height,
-            shaded.then(|| casters.as_ref().map_or(0, CasterTiles::stamp)),
+            shaded.then(|| {
+                let lit = self.world.lit_by.map_or(0, |lit_by| lit_by.stamp());
+                casters.as_ref().map_or(0, CasterTiles::stamp) ^ lit
+            }),
         );
         if plain.laid_for == Some(key) {
             self.world.cost.refresh = started.elapsed();
@@ -510,6 +520,26 @@ impl RenderBridge {
         let instances = &selection.instances;
         let seen_by = (view_proj, camera.position);
         let runs = plain.lay(instances, seen_by, casters.as_ref(), shaded);
+        // The lights of the models on the device and of the maps the selection stands on, where the game's programs draw the frame under a day.
+        let (lights, lit) = match self.world.lit_by.filter(|_| shaded) {
+            Some(lit_by) => {
+                let carried =
+                    |model: u32| match plain.models.get(instances.models.get(model as usize)?)? {
+                        Slot::Ready {
+                            lights, light_box, ..
+                        } => Some((&lights[..], *light_box)),
+                        Slot::Missing => None,
+                    };
+                let mut far = selection.bodies.iter().map(|body| body.lights());
+                let seen = (&Frustum::of(view_proj), camera.position);
+                crate::render::viewport::world_lights::gathered(
+                    instances, &carried, &mut far, &lit_by, seen,
+                )
+            }
+            None => Default::default(),
+        };
+        self.renderer.set_world_lights(lights);
+        self.world.lights_drawn = lit;
 
         // Each material a run draws with, with how near it is seen; and, where the budgets say every map is taken, each map a mesh of a run binds.
         let mut bound_near: HashMap<MapKey, f32> = HashMap::new();
@@ -1182,6 +1212,8 @@ mod tests {
         use or_world::model::{rows_at, Instance, Instances};
         let mut plain = Plain::default();
         let slot = Slot::Ready {
+            lights: Default::default(),
+            light_box: None,
             lods: vec![Lod {
                 until: 1000.0,
                 meshes: Vec::new(),
@@ -1222,6 +1254,8 @@ mod tests {
         use or_world::model::{rows_at, Instance, Instances};
         let mut plain = Plain::default();
         let whole = Slot::Ready {
+            lights: Default::default(),
+            light_box: None,
             lods: vec![Lod {
                 until: 9000.0,
                 meshes: Vec::new(),

@@ -19618,8 +19618,17 @@ msgstr "Отмечать то, что не рисует собственный �
 msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"
 msgstr "Подаётся так, как подаёт игра: окружающий свет каждой сущности там, где его задаёт её файл, её затухание, её оттенок, её признак интерьера, часы, тень солнца и то, насколько мокрым её погода оставляет мир"
 
-msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the wind, and an exposure measured from the frame"
-msgstr "Ещё не подаётся и рисуется как для одной модели: окружающий свет {count} сущностей, которые запрашивают его у временного цикла, источники света, облака, ветер и экспозиция, измеренная по кадру"
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the clouds, the wind, and an exposure measured from the frame"
+msgstr "Ещё не подаётся и рисуется как для одной модели: окружающий свет {count} сущностей, которые запрашивают его у временного цикла, облака, ветер и экспозиция, измеренная по кадру"
+
+msgid "Lit by {drawn} lights, each by the game's own pass for its shape: {models} lights of models and {far} far lights of maps are lit, {given_way} far lights gave way to a model's light, {capped} are past the most a frame draws, and {glows} glows are drawn about their sources"
+msgstr "Освещено источниками света: {drawn}, каждый — собственным проходом игры для его формы. Горят источники моделей: {models} и дальние источники карт: {far}; дальних источников, уступивших свету модели: {given_way}; сверх предела кадра: {capped}; ореолов вокруг источников нарисовано: {glows}"
+
+msgid "Not fed to the lights: what a light's flags state, its flashing, its shadow, the lights an archetype's own file gives it, the glow of a far light, and the far lights seen from afar as sprites; no light lights what blends"
+msgstr "Не подаётся источникам света: то, что задают флаги источника, его мигание, его тень, источники, которые даёт собственный файл архетипа, ореол дальнего источника и дальние источники, видимые издали как спрайты; ни один источник не освещает то, что смешивается"
+
+msgid "Unverified of the lights: what the colour bytes of a far light count in, that a far light's reach is scaled as a model's light's is out of doors, how wide a glow is drawn for its stated size, and how the depth is read about it"
+msgstr "Не проверено для источников света: в чём считаются байты цвета дальнего источника, что дальность дальнего источника масштабируется так же, как у источника модели под открытым небом, какой ширины рисуется ореол для заданного размера и как читается глубина вокруг него"
 
 msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
 msgstr "Не проверено, так как ни одна заметка и ни один файл не задаёт правило игры: путь солнца и луны, смешение двух погод с регионом, порядок модификаторов и соответствие переменных тумана и неба"

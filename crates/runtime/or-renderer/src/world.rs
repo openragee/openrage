@@ -836,6 +836,16 @@ impl World {
     }
 }
 
+/// The lights a Shaded frame of a world is lit by: the lights its models carry and the far lights of its maps, each kind for the game's own pass of that kind, and the glows about their sources.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct WorldLights {
+    pub points: Vec<crate::PointLight>,
+    pub spots: Vec<crate::SpotLight>,
+    pub capsules: Vec<crate::CapsuleLight>,
+    /// The glows, and how the pass reads the depth about each.
+    pub coronas: Option<(crate::CoronaLook, Vec<crate::Corona>)>,
+}
+
 impl ViewportRenderer {
     /// A material of `bucket` that samples `colour`, white where it is left out.
     pub fn world_material(

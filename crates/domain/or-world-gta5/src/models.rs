@@ -9,7 +9,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use crate::lights::{model_lights, ModelLight};
 use crate::WorldSource;
+use glam::Vec3;
 use or_io::codec::mesh::{GrcDataSize, GrcFvfChannel, VertexSource};
 use or_io::decl::{File, Gen8, Gen9};
 use or_io::gta5::drawable::DrawableTarget;
@@ -17,6 +19,7 @@ use or_io::gta5::gen8::{EntryData, GrcInstanceData, GrcTexture};
 use or_io::gta5::gen9::{GrcInstanceDataG9, GrcTextureG9};
 use or_io::gta5::retarget::layout_of;
 use or_io::gta5::shaders::shader_defs::hash_name;
+use or_io::gta5::CLightAttr;
 use or_io::gta5::{
     GrmGeometry, GrmShaderGroup, GtaDrawable, GtaFragType, PgDictionary, RmcDrawable, TextureSlot,
 };
@@ -177,6 +180,10 @@ pub struct Materials {
     pub materials: Vec<Material>,
     /// `of[lod][mesh]` is what draws that mesh.
     pub of: Vec<Vec<DrawnBy>>,
+    /// The lights the model carries, in its own space, in the file's order.
+    pub lights: Vec<ModelLight>,
+    /// The box its lights are matched against a map's far lights by: its archetype's and its drawable's own, as one.
+    pub light_box: Option<(Vec3, Vec3)>,
 }
 
 impl Materials {
@@ -565,9 +572,21 @@ fn surface_of<T: Target>(material: &Material) -> Surface {
 }
 
 /// A drawable as the contract's model, the most detailed level first.
+#[cfg(test)]
 pub(crate) fn model_of<T: Target>(
     drawable: &RmcDrawable<T>,
     scopes: Scopes,
+) -> Result<Model, NoModel> {
+    lit_model_of(drawable, scopes, &[], None)
+}
+
+/// [`model_of`] with the lights `lights` its file gives the drawable, and the box `span` its archetype states.
+// ⚠ The box of a model's own collision, which the game takes in as well, is not: a light of a model whose collision reaches past its drawable is given another number, and is not matched.
+pub(crate) fn lit_model_of<T: Target>(
+    drawable: &RmcDrawable<T>,
+    scopes: Scopes,
+    lights: &[CLightAttr],
+    span: Option<(Vec3, Vec3)>,
 ) -> Result<Model, NoModel> {
     let group = drawable.shader_group.as_deref();
     let materials: Vec<Material> = group.map_or_else(Vec::new, |group| {
@@ -605,14 +624,31 @@ pub(crate) fn model_of<T: Target>(
     if lods.is_empty() {
         return Err(NoModel::NoLevel);
     }
+    let lights = model_lights(lights, drawable.skeleton.as_deref());
+    let own = &drawable.lod_group.bounds_box;
+    let own = (
+        Vec3::new(own.min.x, own.min.y, own.min.z),
+        Vec3::new(own.max.x, own.max.y, own.max.z),
+    );
+    let light_box = (!lights.is_empty()).then(|| match span {
+        Some((min, max)) => (min.min(own.0), max.max(own.1)),
+        None => own,
+    });
     Ok(Model {
         lods,
-        title: Some(Arc::new(Materials { materials, of })),
+        title: Some(Arc::new(Materials {
+            materials,
+            of,
+            lights,
+            light_box,
+        })),
     })
 }
 
 /// One ask of a file: the entry of it the ask names, and where its textures are asked for.
 struct Wanted {
+    /// The box its archetype states.
+    span: Option<(Vec3, Vec3)>,
     ask: AssetKey,
     entry: u32,
     scopes: Scopes,
@@ -626,6 +662,8 @@ pub(crate) struct HeldAt<'a> {
     /// The name its drawable has in a dictionary.
     pub entry: u32,
     pub scopes: Scopes,
+    /// The box its archetype states.
+    pub span: Option<(Vec3, Vec3)>,
 }
 
 /// The file of the mount that holds the model of the archetype `ask` names.
@@ -654,6 +692,7 @@ pub(crate) fn held_at(linked: &Linked, ask: AssetKey) -> Result<HeldAt<'_>, NoMo
             own: AssetKey(EMBEDDED | u64::from(archetype)),
             shared: AssetKey(u64::from(row.texture_dictionary)),
         },
+        span: row.span,
     })
 }
 
@@ -667,7 +706,7 @@ pub(crate) fn drawables_of<T: Target, W>(
     bytes: &[u8],
     wanted: &[W],
     entry: impl Fn(&W) -> u32,
-    mut each: impl FnMut(&W, Result<&RmcDrawable<T>, NoModel>),
+    mut each: impl FnMut(&W, Result<(&RmcDrawable<T>, &[CLightAttr]), NoModel>),
 ) where
     GtaDrawable<T>: File,
     PgDictionary<GtaDrawable<T>>: File,
@@ -677,14 +716,16 @@ pub(crate) fn drawables_of<T: Target, W>(
         Holding::File => {
             let read = <GtaDrawable<T> as File>::from_bytes(bytes).map_err(refused);
             for wanted in wanted {
-                each(wanted, read.as_ref().map(|d| &d.base).map_err(Clone::clone));
+                let lit = read.as_ref().map(|d| (&d.base, &d.lights[..]));
+                each(wanted, lit.map_err(Clone::clone));
             }
         }
         Holding::Fragment => {
             let read = <GtaFragType<T> as File>::from_bytes(bytes).map_err(refused);
             let drawable = read.as_ref().map_err(Clone::clone).and_then(|fragment| {
                 let common = fragment.common_drawable.as_deref();
-                common.map(|d| &d.base).ok_or(NoModel::NoDrawable)
+                let lit = common.map(|d| (&d.base, &fragment.lights[..]));
+                lit.ok_or(NoModel::NoDrawable)
             });
             for wanted in wanted {
                 each(wanted, drawable.clone());
@@ -696,7 +737,8 @@ pub(crate) fn drawables_of<T: Target, W>(
                 let drawable = read.as_ref().map_err(Clone::clone).and_then(|dictionary| {
                     let at = dictionary.codes.iter().position(|c| *c == entry(wanted));
                     let held = at.and_then(|at| dictionary.entries.get(at)?.as_deref());
-                    held.map(|d| &d.base).ok_or(NoModel::NotInDictionary)
+                    let lit = held.map(|d| (&d.base, &d.lights[..]));
+                    lit.ok_or(NoModel::NotInDictionary)
                 });
                 each(wanted, drawable);
             }
@@ -732,6 +774,7 @@ impl Gta5World {
                     let file = files.entry((at.archive, at.logical));
                     let (_, wanted) = file.or_insert_with(|| (at.holding, Vec::new()));
                     wanted.push(Wanted {
+                        span: at.span,
                         ask: *ask,
                         entry: at.entry,
                         scopes: at.scopes,
@@ -766,12 +809,16 @@ impl Gta5World {
             let entry = |wanted: &Wanted| wanted.entry;
             if target.is_gen9() {
                 drawables_of::<Gen9, _>(holding, &bytes, &wanted, entry, |wanted, drawable| {
-                    let model = drawable.and_then(|d| model_of(d, wanted.scopes));
+                    let model = drawable.and_then(|(d, lights)| {
+                        lit_model_of(d, wanted.scopes, lights, wanted.span)
+                    });
                     out.push(outcome(wanted, Some(target), model));
                 });
             } else {
                 drawables_of::<Gen8, _>(holding, &bytes, &wanted, entry, |wanted, drawable| {
-                    let model = drawable.and_then(|d| model_of(d, wanted.scopes));
+                    let model = drawable.and_then(|(d, lights)| {
+                        lit_model_of(d, wanted.scopes, lights, wanted.span)
+                    });
                     out.push(outcome(wanted, Some(target), model));
                 });
             }

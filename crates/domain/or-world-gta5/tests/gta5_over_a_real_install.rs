@@ -924,3 +924,112 @@ fn the_models_and_textures_a_selection_draws_with_read_at_fixed_cameras() {
         "far lights and occlude models a body left unread"
     );
 }
+
+const NIGHT_LIGHTS: &str =
+    "by_night_no_far_light_is_lit_where_a_light_of_a_streamed_model_stands_at_fixed_cameras";
+
+/// A street of the city, and the city from above it.
+const LIT_CAMERAS: [Vec3; 2] = [
+    Vec3::new(215.0, -900.0, 34.0),
+    Vec3::new(-75.0, -820.0, 326.0),
+];
+
+#[test]
+fn by_night_no_far_light_is_lit_where_a_light_of_a_streamed_model_stands_at_fixed_cameras() {
+    use or_world_gta5::lights::{entity_lights, far_lights, CoronaScales, FrameLight, LitFor};
+    use or_world_gta5::profile::EntityWord;
+    let Some((root, id, exe)) = install(NIGHT_LIGHTS) else {
+        return;
+    };
+    let world = Arc::new(Gta5World::over(mounted(&root, &exe), root.clone()));
+    let spec = WorldSpec::of(id, &root);
+    let file = kept::file_for(&config(), TITLE, &spec);
+    let install: &dyn WorldInstall = &*world;
+    let (index, report) = kept::refresh(TITLE, &spec, install, &file).expect("the index builds");
+    assert!(report.not_kept.is_none(), "{:?}", report.not_kept);
+    let index = Arc::new(index);
+    let at = Moment {
+        hour: 0.0,
+        weather: u64::from(or_io::string_hash(b"EXTRASUNNY")),
+    };
+    for eye in LIT_CAMERAS {
+        let as_install: Arc<dyn WorldInstall> = world.clone();
+        let mut driver = Driver::new(as_install, Arc::clone(&index));
+        let view = (driver.policy()).view(eye, Vec3::ZERO, std::f32::consts::FRAC_PI_4);
+        driver.stream(&view, &at, &Switched::default(), None, usize::MAX);
+        let selected = driver.select(&view, &at, &|_: AssetKey| NodeState::Ready);
+        let asks: Vec<AssetKey> = (selected.instances.models.iter().copied())
+            .filter(|ask| *ask != BOX)
+            .collect();
+        let mut outcomes = Vec::new();
+        world.read_models(&index, &asks, &mut outcomes);
+        let lit: BTreeMap<AssetKey, Arc<dyn Any + Send + Sync>> = (outcomes.into_iter())
+            .filter_map(|outcome| Some((outcome.ask, outcome.model.ok()?.title?)))
+            .collect();
+        let lit_for = LitFor {
+            eye,
+            clock: at.hour,
+            falloff_multiplier: 1.0,
+            coronas: CoronaScales {
+                sprite_size: 1.0,
+                sprite_brightness: 1.0,
+                size: 1.0,
+                intensity: 1.0,
+            },
+        };
+        // The lights of the models a selection draws, each on its entity.
+        let instances = &selected.instances;
+        let width = instances.width();
+        let (mut streamed, mut of_models): (Vec<u32>, Vec<FrameLight>) = (Vec::new(), Vec::new());
+        for (place, model) in instances.model.iter().enumerate() {
+            let Some(materials) = (instances.models.get(*model as usize))
+                .and_then(|key| lit.get(key))
+                .and_then(|title| title.downcast_ref::<Materials>())
+            else {
+                continue;
+            };
+            if materials.lights.is_empty() {
+                continue;
+            }
+            let [x, y, z] = instances.rows[place];
+            let to_world = glam::Mat4::from_cols_array_2d(&[x, y, z, [0.0, 0.0, 0.0, 1.0]]);
+            let word = instances.words[place * width + or_world_gta5::WORDS - 1];
+            let out_of_doors = !EntityWord::of(word).interior;
+            let on = (
+                &to_world.transpose(),
+                instances.fade[place].abs(),
+                out_of_doors,
+            );
+            let of = (&materials.lights[..], materials.light_box);
+            entity_lights(of, on, &lit_for, &mut streamed, &mut of_models);
+        }
+        let streamed: std::collections::HashSet<u32> = streamed.into_iter().collect();
+        let (mut far, mut stated, mut matched) = (Vec::new(), 0, 0);
+        for (_, body) in &selected.bodies {
+            stated += body.lights().len();
+            matched += far_lights(body.lights(), &lit_for, &streamed, &mut far);
+        }
+        // No far light is lit whose number a light of a streamed model has.
+        let both = far.iter().filter(|light| streamed.contains(&light.id));
+        assert_eq!(both.count(), 0, "at {eye}");
+        eprintln!(
+            "{NIGHT_LIGHTS}: at {eye}: {} lights of {} models' lit, {} numbers streamed; {} far lights stated, {} lit, {matched} given way to a streamed light",
+            of_models.len(),
+            lit.len(),
+            streamed.len(),
+            stated,
+            far.len(),
+        );
+        // The number is the game's: by a street some far light is matched by a lamp that stands on it.
+        if eye == LIT_CAMERAS[0] {
+            assert!(
+                !of_models.is_empty(),
+                "no light of a model is lit by a street at midnight"
+            );
+            assert!(
+                matched > 0,
+                "no far light has the number of a streamed light"
+            );
+        }
+    }
+}

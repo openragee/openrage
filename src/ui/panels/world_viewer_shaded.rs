@@ -18,6 +18,8 @@ pub(super) struct Shaded {
     asking: usize,
     /// What the frame drew of the water and the fog.
     water: super::world_viewer_water::Water,
+    /// What the frame was lit by.
+    lights: crate::render::LightsDrawn,
 }
 
 /// The most reasons the Shaded section lists.
@@ -36,6 +38,7 @@ impl Shaded {
             marked: bridge.world_refusals_marked(),
             asking: bridge.world_asking_the_cycle(),
             water: super::world_viewer_water::Water::seen(bridge),
+            lights: bridge.world_lights_drawn().unwrap_or_default(),
         })
     }
 
@@ -115,9 +118,26 @@ fn section(ui: &mut egui::Ui, shaded: &Shaded) -> Option<bool> {
     said(
         ui,
         &tr!(
-            "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the wind, and an exposure measured from the frame",
+            "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the clouds, the wind, and an exposure measured from the frame",
             count = shaded.asking
         ),
+    );
+    let lit = &shaded.lights;
+    said(
+        ui,
+        &tr!(
+            "Lit by {drawn} lights, each by the game's own pass for its shape: {models} lights of models and {far} far lights of maps are lit, {given_way} far lights gave way to a model's light, {capped} are past the most a frame draws, and {glows} glows are drawn about their sources",
+            drawn = lit.drawn,
+            models = lit.of_models,
+            far = lit.far,
+            given_way = lit.given_way,
+            capped = lit.past_the_cap,
+            glows = lit.glows
+        ),
+    );
+    said(
+        ui,
+        tr!("Not fed to the lights: what a light's flags state, its flashing, its shadow, the lights an archetype's own file gives it, the glow of a far light, and the far lights seen from afar as sprites; no light lights what blends"),
     );
     said(
         ui,
@@ -138,6 +158,10 @@ fn section(ui: &mut egui::Ui, shaded: &Shaded) -> Option<bool> {
     warned(
         ui,
         tr!("Unverified as well: which forward shader the game picks by the number of lights that reach a surface; the one for no light is drawn"),
+    );
+    warned(
+        ui,
+        tr!("Unverified of the lights: what the colour bytes of a far light count in, that a far light's reach is scaled as a model's light's is out of doors, how wide a glow is drawn for its stated size, and how the depth is read about it"),
     );
     switched.then_some(marked)
 }

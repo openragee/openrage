@@ -19432,8 +19432,17 @@ msgstr "Marquer ce que son propre shader ne dessine pas"
 msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"
 msgstr "Alimenté comme le jeu l'alimente : la lumière ambiante de chaque entité là où son fichier l'indique, son fondu, sa teinte, son indicateur d'intérieur, l'horloge, l'ombre du soleil et l'humidité que sa météo laisse au monde"
 
-msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the lights, the clouds, the wind, and an exposure measured from the frame"
-msgstr "Pas encore alimenté, et dessiné comme pour un modèle seul : la lumière ambiante de {count} entités qui la demandent au cycle du temps, les lumières, les nuages, le vent et une exposition mesurée sur l'image"
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the clouds, the wind, and an exposure measured from the frame"
+msgstr "Pas encore alimenté, et dessiné comme pour un modèle seul : la lumière ambiante de {count} entités qui la demandent au cycle du temps, les nuages, le vent et une exposition mesurée sur l'image"
+
+msgid "Lit by {drawn} lights, each by the game's own pass for its shape: {models} lights of models and {far} far lights of maps are lit, {given_way} far lights gave way to a model's light, {capped} are past the most a frame draws, and {glows} glows are drawn about their sources"
+msgstr "Éclairé par {drawn} lumières, chacune par la passe propre du jeu pour sa forme : {models} lumières de modèles et {far} lumières lointaines de cartes sont allumées, {given_way} lumières lointaines ont cédé la place à la lumière d'un modèle, {capped} dépassent le maximum qu'une image dessine, et {glows} halos sont dessinés autour de leurs sources"
+
+msgid "Not fed to the lights: what a light's flags state, its flashing, its shadow, the lights an archetype's own file gives it, the glow of a far light, and the far lights seen from afar as sprites; no light lights what blends"
+msgstr "Non alimenté pour les lumières : ce qu'indiquent les drapeaux d'une lumière, son clignotement, son ombre, les lumières que lui donne le fichier propre d'un archétype, le halo d'une lumière lointaine et les lumières lointaines vues de loin comme des sprites ; aucune lumière n'éclaire ce qui se fond"
+
+msgid "Unverified of the lights: what the colour bytes of a far light count in, that a far light's reach is scaled as a model's light's is out of doors, how wide a glow is drawn for its stated size, and how the depth is read about it"
+msgstr "Non vérifié pour les lumières : en quoi comptent les octets de couleur d'une lumière lointaine, que la portée d'une lumière lointaine est mise à l'échelle comme celle de la lumière d'un modèle en extérieur, quelle largeur prend un halo pour sa taille indiquée, et comment la profondeur est lue autour de lui"
 
 msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
 msgstr "Non vérifié, car aucune note ni aucun fichier n'énonce la règle du jeu : la course du soleil et de la lune, le mélange de deux météos avec une région, l'ordre des modificateurs et la correspondance des variables de brouillard et de ciel"

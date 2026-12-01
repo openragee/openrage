@@ -323,6 +323,8 @@ pub struct ViewportRenderer {
     ),
     /// The coronas of the lights, and how the pass reads the depth about each; none draws no corona.
     coronas: Option<(crate::CoronaLook, Vec<crate::Corona>)>,
+    /// The lights of a world's models and maps, which light a Shaded frame of it beside the particles'.
+    world_lights: crate::world::WorldLights,
     fog_volumes: Vec<crate::game_shaders::fog_volumes::FogVolume>,
     /// The stars and the face of the moon the install gives, which a sky background draws at night.
     sky_textures: crate::game_shaders::dome::SkyTextures,
@@ -449,6 +451,23 @@ impl ViewportRenderer {
     /// Show the glow of the lights' sources in Shaded, which the game's corona pass draws where nothing nearer hides them.
     pub fn set_coronas(&mut self, coronas: Option<(crate::CoronaLook, Vec<crate::Corona>)>) {
         self.coronas = coronas;
+    }
+
+    /// Light a Shaded frame of the world with `lights`, each kind by the game's own pass for it, beside what the particles give; an empty set lights it by the sun alone.
+    pub fn set_world_lights(&mut self, lights: crate::world::WorldLights) {
+        self.world_lights = lights;
+    }
+
+    /// How many lights of the world the last set holds: those that shine all round, in a cone and from a segment, and the glows about their sources.
+    pub fn world_lights(&self) -> [usize; 4] {
+        let lights = &self.world_lights;
+        let glows = lights.coronas.as_ref().map_or(0, |(_, glows)| glows.len());
+        [
+            lights.points.len(),
+            lights.spots.len(),
+            lights.capsules.len(),
+            glows,
+        ]
     }
 
     /// Fill the air of Shaded with `volumes`, which the game's fog volume pass draws over the lit frame.

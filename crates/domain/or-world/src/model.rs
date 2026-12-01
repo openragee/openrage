@@ -254,6 +254,12 @@ pub struct Light {
     pub fade: (f32, f32),
     /// The hours it is lit in, a bit an hour.
     pub hours: u32,
+    /// How fast it fades out to its range.
+    pub exponent: f32,
+    /// How bright the glow about its source is, before its intensity; nought where it has none.
+    pub corona: f32,
+    /// The number its title matches it by against a light of a streamed model, which then takes its place; nought where it states none.
+    pub id: u32,
 }
 
 /// A box that hides what stands behind it.

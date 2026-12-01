@@ -687,7 +687,6 @@ mod tests {
             peds: Vec::new(),
             weapons: Vec::new(),
             maps: Vec::new(),
-            shader: None,
             particles: Vec::new(),
             truncated: false,
         }

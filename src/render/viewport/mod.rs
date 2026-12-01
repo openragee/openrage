@@ -253,6 +253,8 @@ pub struct RenderBridge {
     gta6_maps: gta6_late_maps::LateMaps,
     /// What the day the renderer holds was worked out from: the install's timecycle, the hour and the weather.
     day_key: Option<(usize, u32, u32, crate::state::drivers::WeatherState)>,
+    /// What the day of a world drawn by the game's own programs was worked out for: the install's timecycle, the session's hour and its weather.
+    world_day_key: Option<(usize, u32, u64)>,
 
     gpu_textures: crate::render::gpu_budget::GpuTextures<Arc<wgpu::BindGroup>>,
     /// The maps of open packs a worker still read when the meshes were last built without them.
@@ -339,6 +341,7 @@ impl RenderBridge {
             gta6_since: None,
             gta6_maps: Default::default(),
             day_key: None,
+            world_day_key: None,
             maps_waiting: Vec::new(),
             maps_uploaded: 0,
             gpu_textures: crate::render::gpu_budget::GpuTextures::new(
@@ -739,9 +742,11 @@ impl RenderBridge {
         self.renderer
             .set_background(state.drivers.world_background.colour);
         self.renderer
-            // The GTA VI world is seen under its sky, whatever a model's background is set to; a world fed through the seam has the viewport's.
+            // A world drawn by the game's own programs is seen under the game's sky, whatever a model's background is set to; a world in a plain mode has the viewport's.
             .set_sky_background(
-                state.drivers.world_background.sky || (self.world.shown && !self.world.plain.shown),
+                state.drivers.world_background.sky
+                    || (self.world.shown && !self.world.plain.shown)
+                    || (self.world.plain.shown && self.mode == ShadingMode::Shaded),
             );
         self.refresh_day(state);
         self.refresh_key_light(state);

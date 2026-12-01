@@ -290,7 +290,7 @@ fn triangle(colour: [u8; 4]) -> Mesh {
 }
 
 const SIZES: Sizes = Sizes {
-    page: (1 << 16, 1 << 14),
+    page: (1 << 20, 1 << 18),
     most_buffer: 1 << 28,
 };
 

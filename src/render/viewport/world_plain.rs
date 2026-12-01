@@ -968,16 +968,21 @@ mod tests {
             names.sort_unstable();
             names
         };
-        // As the budgets stand at first, the colour map alone is waited for.
-        assert!(!bridge.world_budgets().every_map);
+        // Where the budgets leave the others out, the colour map alone is waited for.
+        let stood = bridge.world_budgets();
+        assert!(
+            stood.every_map,
+            "every map is taken unless a person says otherwise"
+        );
+        bridge.world.budgets = Some(Budgets {
+            every_map: false,
+            ..stood
+        });
         bridge.begin_frame();
         bridge.refresh_world_feed(&mut fed);
         assert_eq!(names(&fed), [colour.name], "the colour map alone");
-        // With every map taken, each map the material binds is, once: the colour map is not asked for twice.
-        bridge.world.budgets = Some(Budgets {
-            every_map: true,
-            ..bridge.world_budgets()
-        });
+        // As the budgets stand, each map the material binds is waited for, once: the colour map is not asked for twice.
+        bridge.world.budgets = Some(stood);
         bridge.relay_world_feed();
         bridge.begin_frame();
         bridge.refresh_world_feed(&mut fed);

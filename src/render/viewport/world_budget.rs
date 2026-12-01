@@ -44,13 +44,13 @@ pub(super) struct Budgets {
     pub every_map: bool,
 }
 
-/// The variable that says which maps of a material a fed world brings to the device: `every` for each one it binds, anything else for its colour map alone.
-// ⚠ The plain modes draw the colour map alone. Every map is what a game's programs sample, and takes the memory `the_pool_takes_every_map_a_material_binds_where_the_budgets_say_so` and the World viewer's document measure.
+/// The variable that says which maps of a material a fed world brings to the device: `colour` for its colour map alone, anything else, or nothing, for every map it binds.
+// ⚠ The plain modes sample the colour map alone; every map is what a game's programs sample. What the others cost the device is measured in the crate reference, and this is the one switch that leaves them out.
 pub(super) const MAPS_VARIABLE: &str = "OPENRAGE_WORLD_MAPS";
 
-/// Whether `value` of [`MAPS_VARIABLE`] asks for every map.
-pub(super) fn every_map_set(value: Option<&str>) -> bool {
-    value.is_some_and(|value| value.trim().eq_ignore_ascii_case("every"))
+/// Whether `value` of [`MAPS_VARIABLE`] leaves every map but the colour map out.
+pub(super) fn colour_alone_set(value: Option<&str>) -> bool {
+    value.is_some_and(|value| value.trim().eq_ignore_ascii_case("colour"))
 }
 
 /// The variable a person sets to the device memory, in MiB, the world's budgets are worked out from, where the device states none.
@@ -84,7 +84,7 @@ impl Budgets {
             ),
             most_buffer: limits.max_buffer_size,
             most_side: limits.max_texture_dimension_2d,
-            every_map: false,
+            every_map: true,
         }
     }
 }

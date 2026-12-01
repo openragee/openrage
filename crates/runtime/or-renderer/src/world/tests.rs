@@ -426,7 +426,7 @@ fn filed_frame(
     );
     let material = renderer.world_material(device, Some(&map), WorldBucket::Opaque);
     let sizes = Sizes {
-        page: (1 << 16, 1 << 14),
+        page: (1 << 20, 1 << 18),
         most_buffer: 1 << 28,
     };
     let mut store = Store::default();

@@ -153,9 +153,9 @@ fn page_size(page: (u64, u64), most: u64, need: (u32, u32), vertex: u64) -> Opti
     Some((side(page.0, vertex, need.0)?, side(page.1, INDEX, need.1)?))
 }
 
-/// How many times smaller than a whole page the first page is: each page after it is twice the one before, up to a whole one.
-// ⚠ A page is device memory whether a mesh fills it or not, and every vertex layout has pages of its own: a layout of a few small meshes takes a sixteenth of a page and not a whole one.
-const FIRST_PAGE: u32 = 4;
+/// How many times a whole page is halved to give the first page: each page after it is twice the one before, up to a whole one.
+// ⚠ A page is device memory whether a mesh fills it or not, and every vertex layout has pages of its own: a layout of a few small meshes takes one part in 256 of a page and not a whole one. Measured over GTA V's city, whose meshes are of 19 layouts: a first page of a sixteenth held half as much again as one page shared by every mesh had.
+const FIRST_PAGE: u32 = 8;
 
 /// The pages meshes of one vertex layout are written to, each let go when the last mesh in it is.
 pub struct Pages {

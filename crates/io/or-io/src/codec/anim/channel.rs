@@ -108,8 +108,9 @@ pub struct ChannelWalk<'a> {
 impl<'a> ChannelWalk<'a> {
     pub fn new<B: BlockSource + ?Sized>(block: &'a B) -> Result<Self> {
         if block.is_compact() {
-            return Err(Error::InvalidData {
-                context: format!(
+            return Err(Error::Invalid {
+                what: "Invalid data".into(),
+                why: format!(
                     "crBlockStream is compact (compact_size = {}), so its payload is compressed. \
                      Expanding it needs the crAnimCache path, which OpenRage does not implement. \
                      The block still reads and writes verbatim; only decoding is unavailable.",
@@ -124,8 +125,9 @@ impl<'a> ChannelWalk<'a> {
         let num_frames = usize::from(block.num_frames());
 
         if constant_size > data.len() {
-            return Err(Error::InvalidData {
-                context: format!(
+            return Err(Error::Invalid {
+                what: "Invalid data".into(),
+                why: format!(
                     "crBlockStream constant section is {constant_size} bytes but the payload is \
                      only {} bytes",
                     data.len()
@@ -135,8 +137,9 @@ impl<'a> ChannelWalk<'a> {
 
         let variable_end = constant_size.saturating_add(frame_size.saturating_mul(num_frames));
         if variable_end > data.len() {
-            return Err(Error::InvalidData {
-                context: format!(
+            return Err(Error::Invalid {
+                what: "Invalid data".into(),
+                why: format!(
                     "crBlockStream needs {variable_end} bytes for {num_frames} frames of \
                      {frame_size} bytes after a {constant_size}-byte constant section, but the \
                      payload is only {} bytes — the block is truncated",
@@ -156,8 +159,9 @@ impl<'a> ChannelWalk<'a> {
             .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
             .collect();
         if directory_u16.len() < FORMAT_COUNT {
-            return Err(Error::InvalidData {
-                context: format!(
+            return Err(Error::Invalid {
+                what: "Invalid data".into(),
+                why: format!(
                     "crBlockStream channel directory needs {FORMAT_COUNT} counts but only {} u16s \
                      are present after offset {directory_start}",
                     directory_u16.len()
@@ -174,8 +178,9 @@ impl<'a> ChannelWalk<'a> {
             let count = usize::from(count);
             let end = cursor + count;
             if end > directory_u16.len() {
-                return Err(Error::InvalidData {
-                    context: format!(
+                return Err(Error::Invalid {
+                    what: "Invalid data".into(),
+                    why: format!(
                         "crBlockStream channel directory declares a section of {count} entries at \
                          u16 {cursor} but only {} are present — the block is truncated",
                         directory_u16.len()
@@ -270,8 +275,9 @@ impl<'a> ChannelWalk<'a> {
                     ChannelFormat::Linear => {
                         let stride = self.constant_word(constant_offset)? as usize;
                         if stride == 0 {
-                            return Err(Error::InvalidData {
-                                context: format!(
+                            return Err(Error::Invalid {
+                                what: "Invalid data".into(),
+                                why: format!(
                                     "kLinear channel at constant word {constant_offset} declares a \
                                      zero stride, which would loop forever"
                                 ),
@@ -290,8 +296,9 @@ impl<'a> ChannelWalk<'a> {
         self.constants
             .get(offset)
             .copied()
-            .ok_or_else(|| Error::InvalidData {
-                context: format!(
+            .ok_or_else(|| Error::Invalid {
+                what: "Invalid data".into(),
+                why: format!(
                     "channel header reads constant word {offset} but the constant section is only \
                      {} words — the block payload is truncated",
                     self.constants.len()
@@ -312,8 +319,9 @@ impl<'a> ChannelWalk<'a> {
         let bytes = self
             .variable
             .get(start..start + self.frame_size)
-            .ok_or_else(|| Error::InvalidData {
-                context: format!(
+            .ok_or_else(|| Error::Invalid {
+                what: "Invalid data".into(),
+                why: format!(
                     "frame {frame} is past the variable section ({} bytes, {} per frame)",
                     self.variable.len(),
                     self.frame_size
@@ -460,9 +468,9 @@ impl<'a> ChannelWalk<'a> {
     fn evaluate_linear(&self, channel: &DecodedChannel, frame: usize, tr: f32) -> Result<f32> {
         let segment_size = self.segment_size;
         if segment_size == 0 {
-            return Err(Error::InvalidData {
-                context: "kLinear channel needs segment_size > 0, but the block declares 0"
-                    .to_string(),
+            return Err(Error::Invalid {
+                what: "Invalid data".into(),
+                why: "kLinear channel needs segment_size > 0, but the block declares 0".to_string(),
             });
         }
 
@@ -471,8 +479,9 @@ impl<'a> ChannelWalk<'a> {
             .words()
             .get(1)
             .copied()
-            .ok_or_else(|| Error::InvalidData {
-                context: "kLinear channel header is truncated".to_string(),
+            .ok_or_else(|| Error::Invalid {
+                what: "Invalid data".into(),
+                why: "kLinear channel header is truncated".to_string(),
             })?;
         let scale = f32::from_bits(sequence.words()[2]);
         let offset = f32::from_bits(sequence.words()[3]);
@@ -558,8 +567,9 @@ fn locate<A: AnimationSource + ?Sized>(
         return Ok(None);
     };
     if block.data().is_empty() {
-        return Err(Error::InvalidData {
-            context: format!(
+        return Err(Error::Invalid {
+            what: "Invalid data".into(),
+            why: format!(
                 "animation {:?} block {block_index} has no payload — it was read in reference \
                  mode, which drops block payloads.",
                 animation.name()

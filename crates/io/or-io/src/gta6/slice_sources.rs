@@ -16,8 +16,9 @@ pub fn slice_images(
         return Ok(tops);
     };
     if shown >= tops.len() {
-        return Err(Error::InvalidData {
-            context: format!("there is no slice {shown} of {}", tops.len()),
+        return Err(Error::Invalid {
+            what: "Invalid data".into(),
+            why: format!("there is no slice {shown} of {}", tops.len()),
         });
     }
     let to = (image.width, image.height);
@@ -48,8 +49,9 @@ impl Texture {
     ) -> Result<Vec<RgbaImage>> {
         let tops = (0..self.faces)
             .map(|slice| {
-                let face = self.face(slice).ok_or_else(|| Error::InvalidData {
-                    context: format!("there is no slice {slice} of {}", self.faces),
+                let face = self.face(slice).ok_or_else(|| Error::Invalid {
+                    what: "Invalid data".into(),
+                    why: format!("there is no slice {slice} of {}", self.faces),
                 })?;
                 decode_level(&face, 0)
             })

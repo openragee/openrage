@@ -766,8 +766,9 @@ impl GraftReport {
 }
 
 fn refuse<T>(context: impl Into<String>) -> Result<T> {
-    Err(Error::InvalidData {
-        context: context.into(),
+    Err(Error::Invalid {
+        what: "Invalid data".into(),
+        why: context.into(),
     })
 }
 
@@ -1230,15 +1231,17 @@ pub fn drop_underwear(
                 }
                 let uvs: Vec<[f32; 2]> = {
                     let reader = VertexReader::new(&*geometry.vertex_buffer).ok_or_else(|| {
-                        Error::InvalidData {
-                            context: "the skin's vertices cannot be read".into(),
+                        Error::Invalid {
+                            what: "Invalid data".into(),
+                            why: "the skin's vertices cannot be read".into(),
                         }
                     })?;
                     (0..reader.count())
                         .map(|v| reader.get(GrcFvfChannel::Tex0, v).map(|x| [x[0], x[1]]))
                         .collect::<Option<Vec<_>>>()
-                        .ok_or_else(|| Error::InvalidData {
-                            context: "a skin vertex has no texture coordinates".into(),
+                        .ok_or_else(|| Error::Invalid {
+                            what: "Invalid data".into(),
+                            why: "a skin vertex has no texture coordinates".into(),
                         })?
                 };
                 if bounds.is_none() {
@@ -1279,7 +1282,10 @@ pub fn drop_underwear(
                         uv
                     }
                 })
-                .map_err(|why| Error::InvalidData { context: why })?;
+                .map_err(|why| Error::Invalid {
+                    what: "Invalid data".into(),
+                    why,
+                })?;
             }
             lines.push(format!(
                 "level {level}: {turned} underwear vertices turned to skin"
@@ -1327,15 +1333,17 @@ pub fn unskin(
                 continue;
             }
             let reader =
-                VertexReader::new(&*geometry.vertex_buffer).ok_or_else(|| Error::InvalidData {
-                    context: "the skin's vertices cannot be read".into(),
+                VertexReader::new(&*geometry.vertex_buffer).ok_or_else(|| Error::Invalid {
+                    what: "Invalid data".into(),
+                    why: "the skin's vertices cannot be read".into(),
                 })?;
             let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
             for v in 0..reader.count() {
                 let x = reader
                     .get(GrcFvfChannel::Tex0, v)
-                    .ok_or_else(|| Error::InvalidData {
-                        context: "a skin vertex has no texture coordinates".into(),
+                    .ok_or_else(|| Error::Invalid {
+                        what: "Invalid data".into(),
+                        why: "a skin vertex has no texture coordinates".into(),
                     })?;
                 for k in 0..2 {
                     lo[k] = lo[k].min(x[k]);

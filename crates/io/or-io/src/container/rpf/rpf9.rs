@@ -2,7 +2,7 @@
 //! the archive was built for, before an enciphered table of contents and names blob.
 
 #[cfg(feature = "gta6")]
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 
 #[cfg(feature = "gta6")]
 use crate::error::{Error, Result};
@@ -13,6 +13,19 @@ use crate::gta6::platform::PlatformFacts;
 pub const RPF9_MAGIC: u32 = 0x5250_4639;
 #[cfg(feature = "gta6")]
 pub const RPF9_HEADER_SIZE: usize = 64;
+
+/// The platform stated by an RPF9 archive's header byte at `0x19`, if `path` starts with `RPF9`.
+#[cfg(feature = "gta6")]
+pub fn rpf9_platform_of(path: &std::path::Path) -> Option<crate::platform::Platform> {
+    let mut head = [0u8; 0x1A];
+    std::fs::File::open(path)
+        .and_then(|mut file| std::io::Read::read_exact(&mut file, &mut head))
+        .ok()?;
+    if u32::from_le_bytes(head[..4].try_into().ok()?) != RPF9_MAGIC {
+        return None;
+    }
+    crate::platform::Platform::from_letter(head[0x19])
+}
 
 /// The plaintext head of an RPF9 archive: the fields whose role was measured, and the 64 bytes as read.
 #[cfg(feature = "gta6")]
@@ -69,22 +82,22 @@ impl Rpf9Header {
                 expected: RPF9_HEADER_SIZE,
                 actual: bytes.len(),
             })?;
-        let magic = LE::read_u32(&raw);
+        let magic = le::read_u32(&raw);
         if magic != RPF9_MAGIC {
             return Err(Error::RpfBadMagic { found: magic });
         }
         let mut per_archive = [0u8; 8];
         per_archive.copy_from_slice(&raw[0x10..0x18]);
         Ok(Self {
-            toc_end: LE::read_u32(&raw[0x04..]),
-            index_offset: LE::read_u32(&raw[0x08..]),
-            names_size: LE::read_u32(&raw[0x0C..]),
+            toc_end: le::read_u32(&raw[0x04..]),
+            index_offset: le::read_u32(&raw[0x08..]),
+            names_size: le::read_u32(&raw[0x0C..]),
             layout: raw[0x1A],
-            part_c_offset: LE::read_u32(&raw[0x1C..]),
-            index_kind: LE::read_u16(&raw[0x22..]),
-            entry_count: LE::read_u32(&raw[0x24..]),
+            part_c_offset: le::read_u32(&raw[0x1C..]),
+            index_kind: le::read_u16(&raw[0x22..]),
+            entry_count: le::read_u32(&raw[0x24..]),
             index_width: raw[0x2C],
-            part_b_offset: LE::read_u32(&raw[0x30..]),
+            part_b_offset: le::read_u32(&raw[0x30..]),
             per_archive,
             platform: raw[0x19],
             raw,
@@ -160,7 +173,7 @@ impl Rpf9Header {
                 self.index_offset, self.toc_end
             ));
         }
-        let word_20 = LE::read_u16(&raw[0x20..]);
+        let word_20 = le::read_u16(&raw[0x20..]);
         if !(3..=13).contains(&word_20) {
             return Some(format!("the u16 at 0x20 is {word_20}, outside 3 to 13"));
         }
@@ -227,21 +240,21 @@ mod tests {
         let mut bytes: Vec<u8> = (0..TOC_END + NAMES).map(|i| (i * 37 + 11) as u8).collect();
         bytes[0x18..0x40].fill(0);
         bytes[0x19] = 0x7A;
-        LE::write_u16(&mut bytes[0x20..], 5);
-        LE::write_u32(&mut bytes[0x28..], 0x1234_5678);
+        le::write_u16(&mut bytes[0x20..], 5);
+        le::write_u32(&mut bytes[0x28..], 0x1234_5678);
         bytes[0x2D] = 0x0F;
         bytes[0x2E] = 0x09;
-        LE::write_u32(&mut bytes[0x00..], RPF9_MAGIC);
-        LE::write_u32(&mut bytes[0x04..], TOC_END);
-        LE::write_u32(&mut bytes[0x08..], INDEX);
-        LE::write_u32(&mut bytes[0x0C..], NAMES);
+        le::write_u32(&mut bytes[0x00..], RPF9_MAGIC);
+        le::write_u32(&mut bytes[0x04..], TOC_END);
+        le::write_u32(&mut bytes[0x08..], INDEX);
+        le::write_u32(&mut bytes[0x0C..], NAMES);
         bytes[0x10..0x18].copy_from_slice(&PER_ARCHIVE);
         bytes[0x1A] = LAYOUT;
-        LE::write_u32(&mut bytes[0x1C..], PART_C);
-        LE::write_u16(&mut bytes[0x22..], INDEX_KIND);
-        LE::write_u32(&mut bytes[0x24..], ENTRIES);
+        le::write_u32(&mut bytes[0x1C..], PART_C);
+        le::write_u16(&mut bytes[0x22..], INDEX_KIND);
+        le::write_u32(&mut bytes[0x24..], ENTRIES);
         bytes[0x2C] = WIDTH;
-        LE::write_u32(&mut bytes[0x30..], PART_B);
+        le::write_u32(&mut bytes[0x30..], PART_B);
         bytes
     }
 
@@ -287,8 +300,8 @@ mod tests {
 
     #[test]
     fn a_header_that_breaks_a_measured_rule_is_refused_naming_the_rule() {
-        let u16_at = |at: usize, v: u16| move |b: &mut Vec<u8>| LE::write_u16(&mut b[at..], v);
-        let u32_at = |at: usize, v: u32| move |b: &mut Vec<u8>| LE::write_u32(&mut b[at..], v);
+        let u16_at = |at: usize, v: u16| move |b: &mut Vec<u8>| le::write_u16(&mut b[at..], v);
+        let u32_at = |at: usize, v: u32| move |b: &mut Vec<u8>| le::write_u32(&mut b[at..], v);
         let byte_at = |at: usize, v: u8| move |b: &mut Vec<u8>| b[at] = v;
         type Break = Box<dyn Fn(&mut Vec<u8>)>;
         let breaks: Vec<(Break, &str)> = vec![
@@ -318,8 +331,8 @@ mod tests {
             // Two rows of 9 bytes fill the 16-byte index past its end: no room for more.
             (
                 Box::new(|b: &mut Vec<u8>| {
-                    LE::write_u16(&mut b[0x22..], 2);
-                    LE::write_u32(&mut b[0x24..], 2);
+                    le::write_u16(&mut b[0x22..], 2);
+                    le::write_u32(&mut b[0x24..], 2);
                 }),
                 "index kind 2",
             ),

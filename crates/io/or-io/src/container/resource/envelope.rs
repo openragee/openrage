@@ -237,8 +237,9 @@ impl Rsc7 {
     /// version 0. Shipped RBM content agrees: 2,338 of 2,338 carry nibble 2
     /// in a physical word that declares no pages at all.
     pub fn invent_single_chunk_seal(version: u32, virtual_len: usize) -> Result<Rsc7Seal> {
-        let len = u32::try_from(virtual_len).map_err(|_| Error::InvalidData {
-            context: format!("{virtual_len} bytes is past what an RSC7 page size can state"),
+        let len = u32::try_from(virtual_len).map_err(|_| Error::Invalid {
+            what: "Invalid data".into(),
+            why: format!("{virtual_len} bytes is past what an RSC7 page size can state"),
         })?;
         let (virtual_nibble, physical_nibble) =
             DatResourceFileType::Custom(version).version_nibbles();
@@ -247,8 +248,9 @@ impl Rsc7 {
             RSC_VIRTUAL_LEAF_SIZE,
             virtual_nibble,
         )
-        .ok_or_else(|| Error::InvalidData {
-            context: format!("no single virtual chunk is large enough for {len} bytes"),
+        .ok_or_else(|| Error::Invalid {
+            what: "Invalid data".into(),
+            why: format!("no single virtual chunk is large enough for {len} bytes"),
         })?;
         // A page count of zero that still carries the nibble; `get_size` of
         // this is zero, which is what makes the physical half absent.
@@ -311,8 +313,9 @@ impl ResourceEnvelope for Rsc7 {
     fn reseal(payload: &[u8], seal: &Rsc7Seal, compression: Compression) -> Result<Vec<u8>> {
         let expected = seal.total_size() as usize;
         if payload.len() != expected {
-            return Err(Error::InvalidData {
-                context: format!(
+            return Err(Error::Invalid {
+                what: "Invalid data".into(),
+                why: format!(
                     "resealing an RSC7 payload of {} byte(s) under a header that \
                      declares {expected}; a header carried from `open` describes \
                      the payload it was opened with",

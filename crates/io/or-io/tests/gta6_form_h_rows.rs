@@ -15,7 +15,6 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-use byteorder::{ByteOrder, LE};
 use or_io::container::rpf::gta6_chunk_table::{cell_offset, entry_chunks};
 use or_io::container::rpf::gta6_form_h::{row, stored_body};
 use or_io::container::rpf::{Gta6Entry, Gta6Mount, Gta6NestedRow, GtaViKeys, GTA6_SNAPSHOT_ENV};
@@ -124,7 +123,7 @@ fn check(
         Ok(authored) => authored,
         Err(e) => return fail(format!("author: {e}")),
     };
-    let word = |i: usize| LE::read_u32(&authored[4 * i..]);
+    let word = |i: usize| u32::from_le_bytes(authored[4 * i..4 * i + 4].try_into().unwrap());
     let stored = [
         nested.virtual_size,
         nested.flags,

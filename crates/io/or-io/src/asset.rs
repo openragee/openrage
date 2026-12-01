@@ -250,7 +250,7 @@ fn only_format_at(version: u32) -> Result<&'static Format, Error> {
         .collect();
     match found.as_slice() {
         [one] => Ok(one),
-        [] => Err(Error::UnknownVersion { version }),
+        [] => Err(Error::Version { ext: "", version }),
         [first @ .., last] => Err(Error::Ambiguous {
             version,
             formats: format!(

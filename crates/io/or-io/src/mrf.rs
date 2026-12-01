@@ -1222,8 +1222,9 @@ fn count8(n: usize) -> Result<u8> {
 }
 
 fn refuse(why: String) -> Error {
-    Error::InvalidData {
-        context: format!("mrf: {why}"),
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!("mrf: {why}"),
     }
 }
 

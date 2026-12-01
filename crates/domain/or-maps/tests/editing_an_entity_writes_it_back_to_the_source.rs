@@ -109,9 +109,9 @@ fn a_pose_that_is_not_a_number_is_refused_and_the_source_is_as_it_was() {
             },
         )
     });
-    assert!(refused.unwrap_err().contains("finite"));
+    assert!(refused.unwrap_err().to_string().contains("finite"));
     let past = edit_map(&dir, |map| place_entity(map, 9, pose));
-    assert!(past.unwrap_err().contains("past the 2"));
+    assert!(past.unwrap_err().to_string().contains("past the 2"));
     assert_eq!(std::fs::read(dir.join("metadata.xml")).unwrap(), before);
 }
 
@@ -175,5 +175,6 @@ fn an_entity_is_added_as_a_copy_with_a_guid_of_its_own_and_taken_out_with_the_li
     );
     assert!(edit_map(&dir, |map| remove_entity(map, 40))
         .unwrap_err()
+        .to_string()
         .contains("past the"));
 }

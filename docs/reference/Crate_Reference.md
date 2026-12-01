@@ -1712,7 +1712,7 @@ documents (`crates/domain/or-world-gta6/src/index_mount.rs`), the scan of an arc
 (`crates/domain/or-world-gta6/src/index_scan.rs`) and the world states
 (`crates/domain/or-world-gta6/src/index_states.rs`). ⚠ `index::open` and `index::build` are handed the key snapshot,
 and `index::open` and `index::keys` the configuration folder: the crate takes neither from the app, and
-`src/state/gta6_worldview/index_shell.rs` is where the app gives its own. `occluders` streams
+`src/state/gta6_worldview/index.rs` is where the app gives its own. `occluders` streams
 the occluders of the maps near a view through the core's `Pool`; `material` is a model's
 material record (`CpuMaterial`, `Family`); `lights_law` is the law of a local light as the nested volumes that
 draw it, and `lights_vars` the variables of the timecycle frame the lights read. The feature `made-up` builds
@@ -1724,7 +1724,7 @@ What [R71b](../direction/Roadmap.md#r71b-the-gta-vi-world-behind-the-contract)'s
 document. The move changed no behaviour: the tests of the moved files run in their new crates,
 changed in imports alone, and `the_world_reads_as_its_reference_says` held after it to the digests
 written before it, and failed with the key snapshot kept from `index::build`. The app keeps
-`src/state/gta6_worldview/index_shell.rs` (the configuration folder and key snapshot it opens with,
+`src/state/gta6_worldview/index.rs` (the configuration folder and key snapshot it opens with,
 and `land_and_water`) and every file of the viewer that names the renderer or the app. ⚠ A line a
 moved file logs below an error no longer reaches the terminal, and one below `info` no longer
 reaches the Log panel: both are filtered by crate (`src/diagnostics/mod.rs`). Left: the rest of part 4 and part 5;

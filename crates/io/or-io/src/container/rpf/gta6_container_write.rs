@@ -27,7 +27,7 @@
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 use flate2::write::ZlibEncoder;
 use flate2::Compression;
 
@@ -326,7 +326,7 @@ fn plan_archive<R: Read + Seek>(
 ) -> Result<Vec<Rpf9Piece>> {
     let archive = open_at(src, base, keys)?;
     let toc_end = archive.toc.bytes.len() as u64;
-    let names = u64::from(LE::read_u32(&archive.toc.bytes[0x0C..]));
+    let names = u64::from(le::read_u32(&archive.toc.bytes[0x0C..]));
     let names_at = len
         .checked_sub(names)
         .filter(|&at| at >= toc_end)
@@ -404,8 +404,8 @@ fn plan_archive<R: Read + Seek>(
             .cell(head, c)
             .ok_or_else(|| bad(format!("entry {head} has no entry row")))?
             .to_vec();
-        LE::write_u64(&mut cell[8..], new_len / 16);
-        LE::write_u64(&mut cell[16..], new_len);
+        le::write_u64(&mut cell[8..], new_len / 16);
+        le::write_u64(&mut cell[16..], new_len);
         table.set_body(head, c, cell, pieces, new_len, (start, stored));
         table.zero_hash(head);
     }
@@ -700,8 +700,8 @@ fn replace<R: Read + Seek>(
         .cell(e, c)
         .ok_or_else(|| bad(format!("entry {e} has no entry row")))?
         .to_vec();
-    LE::write_u64(&mut cell[8..], len / 16);
-    LE::write_u64(&mut cell[16..], body.len() as u64);
+    le::write_u64(&mut cell[8..], len / 16);
+    le::write_u64(&mut cell[16..], body.len() as u64);
     table.set_body(
         e,
         c,
@@ -746,7 +746,7 @@ fn replace_resource<R: Read + Seek>(
         })?;
     let old = table.columns[c].rows[r].cell.clone();
     let (start, extent) = table.extent(c, r);
-    let (mut row, stored, chunks) = headerless(LE::read_u32(&old[16..]), loose)?;
+    let (mut row, stored, chunks) = headerless(le::read_u32(&old[16..]), loose)?;
     if let Some(keys) = dependencies {
         set_dependencies(table, e, keys)?;
     }

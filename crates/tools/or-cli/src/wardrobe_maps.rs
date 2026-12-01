@@ -111,8 +111,13 @@ pub fn budget(args: &[String]) -> Result<ExitCode, Failure> {
     for (id, folder, _lock) in packs(&positional, &flags)? {
         let wardrobe = or_wardrobe::Wardrobe::read(&folder)
             .map_err(|e| Run(format!("content `{id}`: {e}")))?;
+        let budget_target = if wardrobe.rules.holds(Target::Legacy) {
+            Target::Legacy.generation()
+        } else {
+            Target::Enhanced.generation()
+        };
         let mut options = BudgetOptions {
-            legacy: wardrobe.rules.holds(Target::Legacy),
+            target: budget_target,
             ..BudgetOptions::default()
         };
         if let Some(side) = flags.get("--smallest") {

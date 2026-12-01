@@ -904,7 +904,7 @@ fn typed(file_type: &str, held: &FileLine) -> (bool, String) {
             let mut files = Module::files("files");
             match files.set_file_type(&placed(inside), Some(file_type)) {
                 Ok(()) => (true, "the Files content states the type of the file".into()),
-                Err(why) => (false, why),
+                Err(why) => (false, why.to_string()),
             }
         }
         Becomes::Manifest | Becomes::KeptBeside | Becomes::Refused | Becomes::LeftOut => {
@@ -1179,7 +1179,9 @@ fn fill(
                 let bytes = std::fs::read(&at)
                     .map_err(|e| Error::Write(format!("{}: {e}", at.display())))?;
                 let made = if file.becomes == Becomes::MapManifest {
-                    crate::manifest::keep(&maps_folder, &bytes).map(|_| None)
+                    crate::manifest::keep(&maps_folder, &bytes)
+                        .map(|_| None)
+                        .map_err(|e| e.to_string())
                 } else {
                     let incoming = Incoming {
                         name: leaf_of(&file.path),
@@ -1187,7 +1189,9 @@ fn fill(
                         from_game: false,
                         virtual_path: None,
                     };
-                    add_one(&maps_folder, &incoming).map(Some)
+                    add_one(&maps_folder, &incoming)
+                        .map(Some)
+                        .map_err(|e| e.to_string())
                 };
                 match made {
                     Ok(made) => Some(made),
@@ -1212,7 +1216,7 @@ fn fill(
 
     let mut modules = Vec::new();
     if has_maps {
-        learn(&maps_folder, &sources, None).map_err(Error::Write)?;
+        learn(&maps_folder, &sources, None).map_err(|e| Error::Write(e.to_string()))?;
         modules.push(Module::maps("maps", &module_folder));
     }
     if !kept.is_empty() || modules.is_empty() {
@@ -1229,7 +1233,7 @@ fn fill(
                 if matches!(held.becomes, Becomes::Kept | Becomes::Locked) {
                     files
                         .set_file_type(&placed(&held.path), Some(file_type))
-                        .map_err(Error::Write)?;
+                        .map_err(|e| Error::Write(e.to_string()))?;
                 }
             }
         }

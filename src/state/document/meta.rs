@@ -23,9 +23,6 @@ pub fn meta_schema() -> &'static or_io::meta::SchemaLibrary {
     static FOUND: std::sync::Once = std::sync::Once::new();
     FOUND.call_once(|| {
         let config = crate::state::prefs::config_root();
-        if let Some(config) = config.as_deref() {
-            or_io::meta::binary::ragepar_names::use_config_dir(config);
-        }
         if let Some(path) = or_title::schema::find_gta6_snapshot(config.as_deref()) {
             if let Err(error) = or_io::meta::install_names_snapshot(&path) {
                 tracing::warn!(path = %path.display(), %error, "GTA VI's schema snapshot is unusable");

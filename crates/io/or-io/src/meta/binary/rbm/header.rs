@@ -35,34 +35,34 @@ impl RbmHeader {
             .read_bytes_at(virtual_base, 112)
             .map_err(|e| MetaError::Other(format!("rbm header: {e}")))?;
         let mut cursor = std::io::Cursor::new(bytes);
-        use byteorder::{LittleEndian, ReadBytesExt};
+        use crate::bytes::ReadBytesExt;
 
-        let vft = cursor.read_u64::<LittleEndian>()?;
-        let block_map_ptr = cursor.read_u64::<LittleEndian>()?;
-        let unknown_10h = cursor.read_u32::<LittleEndian>()?;
+        let vft = cursor.read_u64_le()?;
+        let block_map_ptr = cursor.read_u64_le()?;
+        let unknown_10h = cursor.read_u32_le()?;
         if unknown_10h != RBM_PRD0_MARKER {
             return Err(MetaError::Other(format!(
                 "rbm header: PRD0 sentinel mismatch (got {:#X}, expected {:#X})",
                 unknown_10h, RBM_PRD0_MARKER
             )));
         }
-        let unknown_14h = cursor.read_u16::<LittleEndian>()?;
+        let unknown_14h = cursor.read_u16_le()?;
         let has_encrypted_strings = cursor.read_u8()?;
         let unknown_17h = cursor.read_u8()?;
-        let unknown_18h = cursor.read_u32::<LittleEndian>()?;
-        let root_block_id = cursor.read_u32::<LittleEndian>()?;
-        let class_refs_ptr = cursor.read_u64::<LittleEndian>()?;
-        let enum_refs_ptr = cursor.read_u64::<LittleEndian>()?;
-        let data_blocks_ptr = cursor.read_u64::<LittleEndian>()?;
-        let name_ptr = cursor.read_u64::<LittleEndian>()?;
-        let encrypted_strings_ptr = cursor.read_u64::<LittleEndian>()?;
-        let class_count = cursor.read_u16::<LittleEndian>()?;
-        let enum_count = cursor.read_u16::<LittleEndian>()?;
-        let data_block_count = cursor.read_u16::<LittleEndian>()?;
-        let unknown_4eh = cursor.read_u16::<LittleEndian>()?;
+        let unknown_18h = cursor.read_u32_le()?;
+        let root_block_id = cursor.read_u32_le()?;
+        let class_refs_ptr = cursor.read_u64_le()?;
+        let enum_refs_ptr = cursor.read_u64_le()?;
+        let data_blocks_ptr = cursor.read_u64_le()?;
+        let name_ptr = cursor.read_u64_le()?;
+        let encrypted_strings_ptr = cursor.read_u64_le()?;
+        let class_count = cursor.read_u16_le()?;
+        let enum_count = cursor.read_u16_le()?;
+        let data_block_count = cursor.read_u16_le()?;
+        let unknown_4eh = cursor.read_u16_le()?;
         let mut unknown_50h = [0u32; 8];
         for slot in &mut unknown_50h {
-            *slot = cursor.read_u32::<LittleEndian>()?;
+            *slot = cursor.read_u32_le()?;
         }
 
         Ok(Self {

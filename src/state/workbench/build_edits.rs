@@ -132,7 +132,10 @@ impl AppState {
         if let Some(why) = self.read_only_reason() {
             return Err(why);
         }
-        self.project_carried.container.edit_build(id, change)?;
+        self.project_carried
+            .container
+            .edit_build(id, change)
+            .map_err(|e| e.to_string())?;
         self.workbench.findings_stale = true;
         self.workbench.want_scan();
         self.record_step(what);
@@ -153,7 +156,10 @@ impl AppState {
         if let Some(why) = self.read_only_reason() {
             return Err(why);
         }
-        self.project_carried.container.edit_build(id, change)?;
+        self.project_carried
+            .container
+            .edit_build(id, change)
+            .map_err(|e| e.to_string())?;
         self.project_carried.changed = true;
         self.workbench
             .unsaid
@@ -204,7 +210,8 @@ impl AppState {
         }
         self.project_carried
             .container
-            .set_taken(build, content, taken)?;
+            .set_taken(build, content, taken)
+            .map_err(|e| e.to_string())?;
         self.workbench.findings_stale = true;
         self.workbench.want_scan();
         let what = if taken {
@@ -246,7 +253,8 @@ impl AppState {
         let id = self.declare_build(name, kind, target)?;
         self.project_carried
             .container
-            .edit_build(&id, |output| output.take = take.to_vec())?;
+            .edit_build(&id, |output| output.take = take.to_vec())
+            .map_err(|e| e.to_string())?;
         self.record_step(tr!("Added the build {name}", name = name));
         Ok(id)
     }
@@ -259,7 +267,9 @@ impl AppState {
         let files = (self.project_carried.container.modules.iter_mut())
             .find(|m| m.kind == ModuleKind::Files && !m.is_link())
             .ok_or(tr!("The project holds no Files content of its own"))?;
-        files.set_file_type(path, file_type)?;
+        files
+            .set_file_type(path, file_type)
+            .map_err(|e| e.to_string())?;
         self.workbench.findings_stale = true;
         self.workbench.want_scan();
         self.record_step(match file_type {

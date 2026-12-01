@@ -62,6 +62,43 @@ impl WalkModule {
     }
 }
 
+/// Why a traced walk pass could not be checked, built, or refit.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PassError {
+    #[error("the walk is given {word}, which the pass does not make")]
+    UnknownRole { word: String },
+    #[error("the walk binds {name}, which the pass does not fill")]
+    UnknownBinding { name: String },
+    #[error("the walk binds {name} outside its first group")]
+    BindingOutsideFirstGroup { name: String },
+    #[error("the walk binds no arena or no registers")]
+    MissingBindings,
+    #[error("the walk asks the device's query, and no device structure is built")]
+    MissingDeviceStructure,
+    #[error("the scene's top level states no boxes for the device's query")]
+    MissingQueryBoxes,
+    #[error("the walk binds no registers_left for the watchdog to leave a miss in")]
+    MissingRegistersLeft,
+    #[error("the walk's registers_left is no array of u32")]
+    InvalidRegistersLeft,
+    #[error("{NO_ENTRY}")]
+    NoComputeEntry,
+    #[error("{LOOP_UNSHOWN}")]
+    LoopUnshown,
+    #[error("{NESTED_ON_AMD}")]
+    NestedOnAmd,
+    #[error("{0}")]
+    Query(#[from] query::QueryError),
+    #[error("{0}")]
+    DeviceLimits(String),
+    #[error("{0}")]
+    Device(String),
+    #[error("{0}")]
+    Worker(String),
+    #[error("{0}")]
+    ArenaRefit(String),
+}
+
 /// What the rays pass writes into a dword of an invocation's row: a value, or a part of its ray.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
@@ -75,7 +112,7 @@ pub enum Role {
 
 impl Role {
     /// The role of a register a walk file states as `word`, over `arena`.
-    pub fn of(word: &str, arena: &SceneArena) -> Result<Self, String> {
+    pub fn of(word: &str, arena: &SceneArena) -> Result<Self, PassError> {
         let axis = |name: &str| {
             ["x", "y", "z"]
                 .iter()
@@ -103,9 +140,9 @@ impl Role {
                         Role::Direction(axis(a).unwrap_or(0))
                     }
                     _ => {
-                        return Err(format!(
-                            "the walk is given {word}, which the pass does not make"
-                        ))
+                        return Err(PassError::UnknownRole {
+                            word: word.to_string(),
+                        });
                     }
                 }
             }
@@ -125,7 +162,7 @@ impl Role {
 }
 
 /// The roles of the dwords of a row of `walk` over `arena`.
-pub fn roles(walk: &WalkModule, arena: &SceneArena) -> Result<Vec<Role>, String> {
+pub fn roles(walk: &WalkModule, arena: &SceneArena) -> Result<Vec<Role>, PassError> {
     walk.given
         .iter()
         .map(|word| Role::of(word, arena))
@@ -143,7 +180,7 @@ pub struct WalkBindings {
 }
 
 /// The bindings of `module`; `Err` where it binds anything else, which the pass would leave empty.
-pub fn bindings_of(module: &naga::Module) -> Result<WalkBindings, String> {
+pub fn bindings_of(module: &naga::Module) -> Result<WalkBindings, PassError> {
     let (mut arena, mut given, mut left, mut structures) = (None, None, None, None);
     for (_, global) in module.global_variables.iter() {
         let Some(binding) = &global.binding else {
@@ -160,13 +197,15 @@ pub fn bindings_of(module: &naga::Module) -> Result<WalkBindings, String> {
             "registers_given" => &mut given,
             "registers_left" => &mut left,
             _ => {
-                return Err(format!(
-                    "the walk binds {name}, which the pass does not fill"
-                ))
+                return Err(PassError::UnknownBinding {
+                    name: name.to_string(),
+                });
             }
         };
         if binding.group != 0 {
-            return Err(format!("the walk binds {name} outside its first group"));
+            return Err(PassError::BindingOutsideFirstGroup {
+                name: name.to_string(),
+            });
         }
         *slot = Some(binding.binding);
     }
@@ -177,16 +216,14 @@ pub fn bindings_of(module: &naga::Module) -> Result<WalkBindings, String> {
             left,
             structures,
         }),
-        _ => Err("the walk binds no arena or no registers".into()),
+        _ => Err(PassError::MissingBindings),
     }
 }
 
 /// Where the device's top level is bound in the walk's group: `Err` where the walk binds one and the pass has none (`given` false) to give.
-pub fn structure_slot(bindings: &WalkBindings, given: bool) -> Result<Option<u32>, String> {
+pub fn structure_slot(bindings: &WalkBindings, given: bool) -> Result<Option<u32>, PassError> {
     match (bindings.structures, given) {
-        (Some(_), false) => {
-            Err("the walk asks the device's query, and no device structure is built".into())
-        }
+        (Some(_), false) => Err(PassError::MissingDeviceStructure),
         (structures, _) => Ok(structures),
     }
 }
@@ -194,13 +231,16 @@ pub fn structure_slot(bindings: &WalkBindings, given: bool) -> Result<Option<u32
 pub type Given = (Option<Arc<Vec<u32>>>, Vec<Role>);
 
 /// The words the walk's arena buffer holds where they are not `arena`'s own, and the roles of its registers: a walk through the device's query (`queried`) is given the arena as [`query::asked_words`] states it, and the root that arena's header states.
-pub fn given_arena(walk: &WalkModule, arena: &SceneArena, queried: bool) -> Result<Given, String> {
+pub fn given_arena(
+    walk: &WalkModule,
+    arena: &SceneArena,
+    queried: bool,
+) -> Result<Given, PassError> {
     let mut roles = roles(walk, arena)?;
     if !queried {
         return Ok((None, roles));
     }
-    let words = query::asked_words(&arena.arena, &arena.top)
-        .ok_or("the scene's top level states no boxes for the device's query")?;
+    let words = query::asked_words(&arena.arena, &arena.top).ok_or(PassError::MissingQueryBoxes)?;
     let root = word(&words, arena.top.base, HEADER_ROOT);
     for (stated, role) in walk.given.iter().zip(&mut roles) {
         if stated == "root" {
@@ -297,7 +337,7 @@ pub struct Watched {
 /// first capping is counted in the atomic of group nought it binds, and each store to
 /// `registers_left` after it leaves nought, a miss. A walk that ends before the cap computes what
 /// it did.
-pub fn watchdog(module: &naga::Module, cap: u32) -> Result<Watched, String> {
+pub fn watchdog(module: &naga::Module, cap: u32) -> Result<Watched, PassError> {
     use naga::{AddressSpace as A, Expression as E, Scalar, Span, TypeInner as T};
     let mut module = module.clone();
     let u32_ty = module.types.insert(
@@ -356,10 +396,10 @@ pub fn watchdog(module: &naga::Module, cap: u32) -> Result<Watched, String> {
     let left = (module.global_variables.iter())
         .find(|(_, global)| global.name.as_deref() == Some("registers_left"))
         .map(|(handle, global)| (handle, global.ty))
-        .ok_or("the walk binds no registers_left for the watchdog to leave a miss in")?;
+        .ok_or(PassError::MissingRegistersLeft)?;
     match module.types[left.1].inner {
         T::Array { base, .. } if module.types[base].inner == T::Scalar(Scalar::U32) => {}
-        _ => return Err("the walk's registers_left is no array of u32".into()),
+        _ => return Err(PassError::InvalidRegistersLeft),
     }
     let mut watch = Watch {
         u32_ty,
@@ -1042,7 +1082,7 @@ struct Sized {
 }
 
 /// The pass as far as a worker has built it: nothing yet, then the pass or why the device has none.
-type Slot = Arc<Mutex<Option<Result<Arc<Built>, String>>>>;
+type Slot = Arc<Mutex<Option<Result<Arc<Built>, PassError>>>>;
 
 /// The rays of one tile: how many, and how many rows the walk is dispatched over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1167,17 +1207,21 @@ fn build(
     walk: &WalkModule,
     (arena, asked): (&SceneArena, Option<&[u32]>),
     roles: &[Role],
-) -> Result<Built, String> {
+) -> Result<Built, PassError> {
     let bindings = bindings_of(&walk.module)?;
-    let entry_point = walk_entry(&walk.module).ok_or(NO_ENTRY)?.to_owned();
+    let entry_point = walk_entry(&walk.module)
+        .ok_or(PassError::NoComputeEntry)?
+        .to_owned();
     let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let started = std::time::Instant::now();
     let structures = match asked {
-        Some(words) => Some(
-            query::Structures::build(device, queue, words, arena.top.base)
-                .map_err(|e| e.to_string())?,
-        ),
+        Some(words) => Some(query::Structures::build(
+            device,
+            queue,
+            words,
+            arena.top.base,
+        )?),
         None => None,
     };
     let structure_binding = structure_slot(&bindings, structures.is_some())?;
@@ -1186,7 +1230,7 @@ fn build(
     let cap = watchdog_cap(walk.bound, asked.map_or(0, <[u32]>::len));
     let watched = watchdog(&seeded, cap)?;
     if watched.unwatched > 0 {
-        return Err(LOOP_UNSHOWN.to_owned());
+        return Err(PassError::LoopUnshown);
     }
     tracing::info!(
         loops = watched.loops,
@@ -1348,7 +1392,7 @@ fn build(
     let refused = pollster::block_on(validation.pop()).or(pollster::block_on(internal.pop()));
     tracing::info!(elapsed = ?started.elapsed(), refused = refused.is_some(), "the traced sun's passes were built for the device");
     if let Some(error) = refused {
-        return Err(error.to_string());
+        return Err(PassError::Device(error.to_string()));
     }
     Ok(Built {
         walk: walk_pipeline,
@@ -1376,7 +1420,7 @@ fn started(
     walk: &Arc<WalkModule>,
     arena: &Arc<SceneArena>,
     (asked, roles): (Option<Arc<Vec<u32>>>, Vec<Role>),
-) -> Result<Slot, String> {
+) -> Result<Slot, PassError> {
     let built = Slot::default();
     let theirs = Arc::clone(&built);
     let (device, queue) = (device.clone(), queue.clone());
@@ -1386,7 +1430,9 @@ fn started(
         let made = build((&device, &queue), &walk, (&*arena, words), &roles);
         *theirs.lock().unwrap_or_else(PoisonError::into_inner) = Some(made.map(Arc::new));
     };
-    super::worker().run(work).map_err(|e| e.to_string())?;
+    super::worker()
+        .run(work)
+        .map_err(|e| PassError::Worker(e.to_string()))?;
     Ok(built)
 }
 
@@ -1405,19 +1451,19 @@ impl TracedMask {
         walk: Arc<WalkModule>,
         arena: Arc<SceneArena>,
         generation: u64,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, PassError> {
         let bytes = arena.words().len() as u64 * 4;
         if let Some(why) = refused_by(&device.limits(), &walk, bytes) {
-            return Err(why);
+            return Err(PassError::DeviceLimits(why));
         }
         if crate::instance::refused_by_driver(&device.adapter_info(), &walk.module).is_some() {
-            return Err(NESTED_ON_AMD.to_owned());
+            return Err(PassError::NestedOnAmd);
         }
         let queried = bindings_of(&walk.module)?.structures.is_some();
         if queried && !query::offered(device.adapter_info().backend, device.features()) {
-            return Err(query::QueryError::NotOffered.to_string());
+            return Err(PassError::Query(query::QueryError::NotOffered));
         }
-        walk_entry(&walk.module).ok_or(NO_ENTRY)?;
+        walk_entry(&walk.module).ok_or(PassError::NoComputeEntry)?;
         let (asked, roles) = given_arena(&walk, &arena, queried)?;
         let built = started((device, queue), &walk, &arena, (asked, roles.clone()))?;
         Ok(Self {
@@ -1463,7 +1509,7 @@ impl TracedMask {
     }
 
     /// How far the pass is: `None` while a worker builds it, then `Ok` or why the device refused it.
-    pub fn state(&self) -> Option<Result<(), String>> {
+    pub fn state(&self) -> Option<Result<(), PassError>> {
         let held = self.built.lock().unwrap_or_else(PoisonError::into_inner);
         held.as_ref()
             .map(|built| built.as_ref().map(|_| ()).map_err(Clone::clone))
@@ -1530,9 +1576,11 @@ impl TracedMask {
     }
 
     /// The arena rewritten for `posed`, its triangles where a pose puts them, and the mask traced anew; `Err` leaves it as it was.
-    pub fn refit(&mut self, posed: &[Triangle]) -> Result<(), String> {
+    pub fn refit(&mut self, posed: &[Triangle]) -> Result<(), PassError> {
         let mut arena = (*self.arena).clone();
-        let ranges = arena.refit(posed).map_err(|e| e.to_string())?;
+        let ranges = arena
+            .refit(posed)
+            .map_err(|e| PassError::ArenaRefit(e.to_string()))?;
         let arena = Arc::new(arena);
         if self.queried {
             // wgpu refits no device structure, and a range written again would take back the

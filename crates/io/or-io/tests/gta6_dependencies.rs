@@ -12,7 +12,6 @@
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
-use byteorder::{ByteOrder, LE};
 use or_io::container::rpf::gta6_dependencies::{author, read, GROUP_DEPENDENCIES};
 use or_io::container::rpf::{Gta6Mount, GtaViKeys, Rpf9Toc, GTA6_SNAPSHOT_ENV};
 use or_test_support::skip_install;
@@ -61,11 +60,14 @@ struct Tally {
 /// The stored type-4 payload's start, found apart from the reader: the kind-4 descriptor's offset
 /// from the metadata start.
 fn stored_table_at(bytes: &[u8]) -> Option<usize> {
-    let n = LE::read_u16(&bytes[0x1A..]) as usize;
+    let n = u16::from_le_bytes(bytes[0x1A..0x1C].try_into().unwrap()) as usize;
     let metadata_start = 0x40 + ((8 * n + 15) & !15);
     (0..n)
-        .find(|i| LE::read_u16(&bytes[0x40 + 8 * i..]) == 4)
-        .map(|i| metadata_start + LE::read_u32(&bytes[0x44 + 8 * i..]) as usize)
+        .find(|i| u16::from_le_bytes(bytes[0x40 + 8 * i..0x42 + 8 * i].try_into().unwrap()) == 4)
+        .map(|i| {
+            metadata_start
+                + u32::from_le_bytes(bytes[0x44 + 8 * i..0x48 + 8 * i].try_into().unwrap()) as usize
+        })
 }
 
 /// Check one table: author what `read` gives and compare with the stored bytes.
@@ -99,7 +101,7 @@ fn check(toc: &Rpf9Toc, at: &str, t: &mut Tally) {
     };
     // The heap starts at row 0's list; every other row follows packed.
     let first = group.data.start;
-    let heap_at = first + LE::read_u32(&bytes[first..]) as usize;
+    let heap_at = first + u32::from_le_bytes(bytes[first..first + 4].try_into().unwrap()) as usize;
     if bytes.get(heap_at..heap_at + authored.heap.len()) != Some(&authored.heap[..]) {
         fail(t, "the authored heap differs".into());
     }

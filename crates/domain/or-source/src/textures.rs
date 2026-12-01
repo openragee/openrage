@@ -16,7 +16,6 @@ use or_io::codec::texture::{
     decode_texture_data, format_of_dds, max_mip_levels, to_dds, AlphaRule, GrcTextureFormat,
     MipFilter, RgbaImage,
 };
-use or_io::container::ResourceEnvelope;
 use or_io::dds::Dds;
 use or_io::decl::{File, Open, OpenEnum};
 use or_io::gta5::gen8::GrcTexture;
@@ -372,18 +371,11 @@ pub(crate) fn parts_of(ytd: &[u8]) -> Result<Vec<TexturePart>, Vec<Problem>> {
 }
 
 fn target_of(ytd: &[u8]) -> Result<Generation, Vec<Problem>> {
-    let refused = |why: String| {
+    or_io::gta5::formats::target_of_bytes("ytd", ytd).map_err(|e| {
         vec![Problem::new(format!(
-            "not a texture dictionary this build reads: {why}"
+            "not a texture dictionary this build reads: {e}"
         ))]
-    };
-    let version = or_io::container::resource::Rsc7::peek(ytd)
-        .map_err(|e| refused(e.to_string()))?
-        .version();
-    or_io::gta5::formats::format("ytd")
-        .ok_or_else(|| refused("no .ytd format is declared".to_string()))?
-        .target_of_version(version)
-        .map_err(|e| refused(e.to_string()))
+    })
 }
 
 fn legacy_parts(ytd: &[u8]) -> Result<Vec<Part>, Vec<Problem>> {

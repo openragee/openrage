@@ -20,8 +20,9 @@ impl WorldBlanket {
         let cells = bytes.len() / 2;
         let side = cells.isqrt();
         if cells == 0 || !bytes.len().is_multiple_of(2) || side * side != cells {
-            return Err(Error::InvalidData {
-                context: format!(
+            return Err(Error::Invalid {
+                what: "Invalid data".into(),
+                why: format!(
                     "worldblanket: {} bytes is not a square grid of two-byte cells",
                     bytes.len()
                 ),

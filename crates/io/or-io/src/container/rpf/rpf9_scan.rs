@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::ops::Range;
 
-use byteorder::{ByteOrder, BE, LE};
+use crate::bytes::{be, le};
 use flate2::{Decompress, FlushDecompress, Status};
 
 use super::rpf9::{Rpf9Header, RPF9_HEADER_SIZE, RPF9_MAGIC};
@@ -319,9 +319,9 @@ impl Rpf9Role {
     /// The family of a virtual section of `len` bytes whose first slots have `classes` and whose
     /// bytes start with `head`.
     fn place(classes: &[u8; 8], head: &[u8], len: u64) -> Option<Self> {
-        let u32_at = |at: usize| head.get(at..at + 4).map(LE::read_u32);
-        let u64_at = |at: usize| head.get(at..at + 8).map(LE::read_u64);
-        let u16_at = |at: usize| head.get(at..at + 2).map(LE::read_u16);
+        let u32_at = |at: usize| head.get(at..at + 4).map(le::read_u32);
+        let u64_at = |at: usize| head.get(at..at + 8).map(le::read_u64);
+        let u16_at = |at: usize| head.get(at..at + 2).map(le::read_u16);
         match classes {
             b"0Ph0hhhh" => return Some(Self::Bound),
             b"0PP0hhhh" | b"0PP00hhh" => return Some(Self::Drawable),
@@ -1228,7 +1228,7 @@ impl PsoWalk {
                     continue;
                 }
                 self.filled = 0;
-                let len = u64::from(BE::read_u32(&self.header[4..]));
+                let len = u64::from(be::read_u32(&self.header[4..]));
                 let start = self.at - 8;
                 if !self.header[..4].iter().all(u8::is_ascii_uppercase)
                     || len < 8
@@ -1342,8 +1342,8 @@ impl Sink<'_> {
         const RECORDS: usize = 8;
         if self.classes_at.is_none() && self.head.len() >= 0x50 {
             let head = &self.head;
-            let pointer = LE::read_u64(&head[0x28..]);
-            let count = usize::from(LE::read_u16(&head[0x48..])).min(RECORDS);
+            let pointer = le::read_u64(&head[0x28..]);
+            let count = usize::from(le::read_u16(&head[0x48..])).min(RECORDS);
             let rbm = head[0x10..0x14] == *b"0DRP" && pointer >> 28 == 5;
             self.classes_at = Some(if rbm { pointer & 0x0FFF_FFFF } else { NO_MAP });
             self.classes = vec![0; if rbm { 32 * count } else { 0 }];
@@ -1525,13 +1525,13 @@ impl<R: Read + Seek> Reader<R> {
             &head[..got.len()]
         };
         #[cfg(feature = "awc")]
-        if head.len() >= 4 && LE::read_u32(head) == AWC_MAGIC_LE {
+        if head.len() >= 4 && le::read_u32(head) == AWC_MAGIC_LE {
             return self.awc(at, out, limit);
         }
         if let Some(head_layouts) = sgd5_head(at, head) {
             return self.sgd5(at, head_layouts, out, limit);
         }
-        let stated = if head.len() >= 4 && LE::read_u32(head) == RPF9_MAGIC {
+        let stated = if head.len() >= 4 && le::read_u32(head) == RPF9_MAGIC {
             match archive_head(head) {
                 Some(header) => {
                     if out.is_some() {
@@ -1647,9 +1647,9 @@ impl<R: Read + Seek> Reader<R> {
         if head.len() < HEAD {
             return Ok(None);
         }
-        let flags = LE::read_u16(&head[6..]);
-        let streams = LE::read_u32(&head[8..]) as usize;
-        let data_offset = LE::read_u32(&head[12..]) as usize;
+        let flags = le::read_u16(&head[6..]);
+        let streams = le::read_u32(&head[8..]) as usize;
+        let data_offset = le::read_u32(&head[12..]) as usize;
         if streams > WINDOW {
             return Ok(None);
         }
@@ -2719,8 +2719,8 @@ fn after(blocks: &[Rpf9Block]) -> u64 {
 
 /// The block map a resource's first 16 inflated bytes point at: zero, then a 0x5000_0000 pointer.
 pub(super) fn block_map_at(head: &[u8]) -> Option<u64> {
-    let pointer = LE::read_u64(head.get(8..16)?);
-    (LE::read_u64(head) == 0 && pointer >> 28 == 5).then_some(pointer & 0x0FFF_FFFF)
+    let pointer = le::read_u64(head.get(8..16)?);
+    (le::read_u64(head) == 0 && pointer >> 28 == 5).then_some(pointer & 0x0FFF_FFFF)
 }
 
 fn may_start_body(head: &[u8]) -> bool {
@@ -2738,10 +2738,10 @@ fn sgd5_head(at: u64, head: &[u8]) -> Option<u32> {
     if !at.is_multiple_of(PAGE) || !head.starts_with(b"SGD5") {
         return None;
     }
-    let word = |o: usize| head.get(o..o + 4).map(LE::read_u32);
+    let word = |o: usize| head.get(o..o + 4).map(le::read_u32);
     let (layouts, size) = (word(0x0C)?, word(0x10)? as usize);
     let records = size.checked_sub(24).filter(|n| n % 8 == 0)? / 8;
-    let stated = usize::from(LE::read_u16(head.get(0x1C..0x1E)?));
+    let stated = usize::from(le::read_u16(head.get(0x1C..0x1E)?));
     let classes: usize = (head.get(0x1E..0x24)?.iter())
         .map(|c| usize::from(*c))
         .sum();
@@ -2777,18 +2777,18 @@ fn archive_head(head: &[u8]) -> Option<Rpf9Header> {
 /// The version byte and extent of an RSC8 header in the one form measured: stored, unkeyed, no
 /// physical section.
 fn stored_rsc8(head: &[u8]) -> Option<(u8, u64)> {
-    if head.len() < 16 || LE::read_u32(head) != RSC8_MAGIC {
+    if head.len() < 16 || le::read_u32(head) != RSC8_MAGIC {
         return None;
     }
-    let version = LE::read_u32(&head[4..]);
+    let version = le::read_u32(&head[4..]);
     let stored = (version >> 8) & 0x1F == 0x1F;
     let unkeyed = (version >> 16) & 0xFF == 0;
-    let physical = LE::read_u32(&head[12..]) & !0xF;
+    let physical = le::read_u32(&head[12..]) & !0xF;
     // The config byte is 0 or 1 in every measured head.
     (stored && unkeyed && physical == 0 && head[7] <= 1).then(|| {
         (
             version as u8,
-            16 + u64::from(LE::read_u32(&head[8..]) & !0xF),
+            16 + u64::from(le::read_u32(&head[8..]) & !0xF),
         )
     })
 }
@@ -2798,7 +2798,7 @@ fn bink2(head: &[u8]) -> Option<(u8, u64)> {
     if head.len() < 0x2C || &head[..3] != b"KB2" {
         return None;
     }
-    let word = |at: usize| LE::read_u32(&head[at..]);
+    let word = |at: usize| le::read_u32(&head[at..]);
     let length = u64::from(word(0x04)) + 8;
     let sides = 16..=16_384;
     (head[3].is_ascii_lowercase()
@@ -2853,7 +2853,7 @@ fn is_clip_root(head: &[u8]) -> bool {
     head.len() >= 0x60
         && head.starts_with(&[0; 4])
         && head[0x10..0x38].iter().all(|b| *b == 0)
-        && LE::read_u32(&head[0x5C..]) == 0x0100_0000
+        && le::read_u32(&head[0x5C..]) == 0x0100_0000
 }
 
 /// Printable ASCII, tab, line feed, carriage return, and UTF-8 lead bytes.
@@ -2951,20 +2951,20 @@ mod tests {
         let index_offset = toc_end - (entries * 9).next_multiple_of(16);
         let mut bytes = noise(toc_end as usize, seed);
         bytes[..RPF9_HEADER_SIZE].fill(0);
-        LE::write_u32(&mut bytes[0x00..], RPF9_MAGIC);
-        LE::write_u32(&mut bytes[0x04..], toc_end);
-        LE::write_u32(&mut bytes[0x08..], index_offset);
-        LE::write_u32(&mut bytes[0x0C..], NAMES);
+        le::write_u32(&mut bytes[0x00..], RPF9_MAGIC);
+        le::write_u32(&mut bytes[0x04..], toc_end);
+        le::write_u32(&mut bytes[0x08..], index_offset);
+        le::write_u32(&mut bytes[0x0C..], NAMES);
         bytes[0x19] = 0x7A;
         bytes[0x1A] = 4;
-        LE::write_u32(&mut bytes[0x1C..], 0x150);
-        LE::write_u16(&mut bytes[0x20..], 5);
-        LE::write_u16(&mut bytes[0x22..], 1);
-        LE::write_u32(&mut bytes[0x24..], entries);
+        le::write_u32(&mut bytes[0x1C..], 0x150);
+        le::write_u16(&mut bytes[0x20..], 5);
+        le::write_u16(&mut bytes[0x22..], 1);
+        le::write_u32(&mut bytes[0x24..], entries);
         bytes[0x2C] = 1;
         bytes[0x2D] = 0x0F;
         bytes[0x2E] = 0x09;
-        LE::write_u32(&mut bytes[0x30..], 0x10);
+        le::write_u32(&mut bytes[0x30..], 0x10);
         bytes
     }
 
@@ -2994,7 +2994,7 @@ mod tests {
         let lsns = len - body.len() - 8 - 20;
         frame(&mut body, b"LSNS", &noise(lsns, 7));
         let mut chks = [0u8; 12];
-        BE::write_u32(&mut chks, len as u32);
+        be::write_u32(&mut chks, len as u32);
         frame(&mut body, b"CHKS", &chks);
         assert_eq!(body.len(), len);
         body
@@ -3153,9 +3153,9 @@ mod tests {
         fn rsc8(&mut self, virtual_size: u32) {
             let mut bytes = noise(16 + virtual_size as usize, 3);
             bytes[..4].copy_from_slice(&RSC8_MAGIC.to_le_bytes());
-            LE::write_u32(&mut bytes[4..], 0x1F41);
-            LE::write_u32(&mut bytes[8..], virtual_size | 4);
-            LE::write_u32(&mut bytes[12..], 1);
+            le::write_u32(&mut bytes[4..], 0x1F41);
+            le::write_u32(&mut bytes[8..], virtual_size | 4);
+            le::write_u32(&mut bytes[12..], 1);
             let extent = 16 + u64::from(virtual_size);
             let find = Rpf9ScanFind {
                 offset: self.at(),
@@ -3185,7 +3185,7 @@ mod tests {
                 (0x24, 0x4_0013),
                 (0x28, 1),
             ] {
-                LE::write_u32(&mut bytes[at..], value);
+                le::write_u32(&mut bytes[at..], value);
             }
             let find = Rpf9ScanFind {
                 offset: self.at(),

@@ -294,8 +294,9 @@ impl Dds {
 }
 
 fn invalid(context: impl Into<String>) -> Error {
-    Error::InvalidData {
-        context: context.into(),
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: context.into(),
     }
 }
 

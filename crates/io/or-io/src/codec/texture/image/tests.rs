@@ -452,12 +452,12 @@ fn absurd_dimensions_are_refused_before_allocating() {
     ] {
         let err = decode_texture_data(GrcTextureFormat::DXT1, w, h, &[]).unwrap_err();
         assert!(
-            matches!(err, Error::InvalidData { .. }),
+            matches!(err, Error::Invalid { .. }),
             "{w}x{h} was not refused: {err:?}"
         );
         let err = decode_texture_hdr(GrcTextureFormat::BC6, w, h, &[]).unwrap_err();
         assert!(
-            matches!(err, Error::InvalidData { .. }),
+            matches!(err, Error::Invalid { .. }),
             "{w}x{h} was not refused on the HDR path: {err:?}"
         );
     }

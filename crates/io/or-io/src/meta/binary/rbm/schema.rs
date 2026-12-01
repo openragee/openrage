@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
+use crate::bytes::ReadBytesExt;
 use crate::container::paging::DatResource;
-use byteorder::{LittleEndian, ReadBytesExt};
 
 use crate::meta::error::{MetaError, Result};
 
@@ -510,15 +510,15 @@ fn read_class(rsc: &DatResource<'_>, addr: u64) -> Result<RbmClass> {
 /// A 32-byte class record with no members yet, its members' address and their count.
 pub(crate) fn class_header(bytes: &[u8]) -> Result<(RbmClass, u64, u16)> {
     let mut cursor = std::io::Cursor::new(bytes);
-    let name_hash = cursor.read_u32::<LittleEndian>()?;
-    let signature = cursor.read_u32::<LittleEndian>()?;
+    let name_hash = cursor.read_u32_le()?;
+    let signature = cursor.read_u32_le()?;
     let flags = cursor.read_u8()?;
     let align_power = cursor.read_u8()?;
-    let _pad = cursor.read_u48::<LittleEndian>()?;
-    let entries_ptr = cursor.read_u64::<LittleEndian>()?;
-    let data_size = cursor.read_u32::<LittleEndian>()?;
-    let major_version = cursor.read_u16::<LittleEndian>()?;
-    let entries_count = cursor.read_u16::<LittleEndian>()?;
+    let _pad = cursor.read_u48_le()?;
+    let entries_ptr = cursor.read_u64_le()?;
+    let data_size = cursor.read_u32_le()?;
+    let major_version = cursor.read_u16_le()?;
+    let entries_count = cursor.read_u16_le()?;
     let class = RbmClass {
         name_hash,
         signature,
@@ -541,12 +541,12 @@ fn read_class_entry(rsc: &DatResource<'_>, addr: u64) -> Result<RbmClassEntry> {
 /// A 16-byte member record.
 pub(crate) fn class_entry(bytes: &[u8]) -> Result<RbmClassEntry> {
     let mut cursor = std::io::Cursor::new(bytes);
-    let name_hash = cursor.read_u32::<LittleEndian>()?;
-    let offset = cursor.read_u32::<LittleEndian>()?;
+    let name_hash = cursor.read_u32_le()?;
+    let offset = cursor.read_u32_le()?;
     let data_type = PsoType::from_byte(cursor.read_u8()?);
     let union_9h = cursor.read_u8()?;
-    let union_ah = cursor.read_u16::<LittleEndian>()?;
-    let union_ch = cursor.read_u32::<LittleEndian>()?;
+    let union_ah = cursor.read_u16_le()?;
+    let union_ch = cursor.read_u32_le()?;
     Ok(RbmClassEntry {
         name_hash,
         offset,
@@ -562,10 +562,10 @@ fn read_enum(rsc: &DatResource<'_>, addr: u64) -> Result<RbmEnum> {
         .read_bytes_at(addr, RBM_ENUM_HEADER_SIZE as usize)
         .map_err(|e| MetaError::Other(format!("rbm enum header: {e}")))?;
     let mut cursor = std::io::Cursor::new(bytes);
-    let name_hash = cursor.read_u32::<LittleEndian>()?;
-    let signature = cursor.read_u32::<LittleEndian>()?;
-    let entries_ptr = cursor.read_u64::<LittleEndian>()?;
-    let entries_count = cursor.read_u16::<LittleEndian>()?;
+    let name_hash = cursor.read_u32_le()?;
+    let signature = cursor.read_u32_le()?;
+    let entries_ptr = cursor.read_u64_le()?;
+    let entries_count = cursor.read_u16_le()?;
     let flags = cursor.read_u8()?;
 
     let mut values = Vec::with_capacity(entries_count as usize);
@@ -575,8 +575,8 @@ fn read_enum(rsc: &DatResource<'_>, addr: u64) -> Result<RbmEnum> {
             .read_bytes_at(item_addr, RBM_ENUM_VALUE_SIZE as usize)
             .map_err(|e| MetaError::Other(format!("rbm enum value: {e}")))?;
         let mut vc = std::io::Cursor::new(value_bytes);
-        let v_name = vc.read_u32::<LittleEndian>()?;
-        let v_value = vc.read_i32::<LittleEndian>()?;
+        let v_name = vc.read_u32_le()?;
+        let v_value = vc.read_i32_le()?;
         values.push(RbmEnumValue {
             name_hash: v_name,
             value: v_value,
@@ -596,9 +596,9 @@ fn read_data_block(rsc: &DatResource<'_>, addr: u64) -> Result<RbmDataBlock> {
         .read_bytes_at(addr, RBM_DATA_BLOCK_HEADER_SIZE as usize)
         .map_err(|e| MetaError::Other(format!("rbm data-block header: {e}")))?;
     let mut cursor = std::io::Cursor::new(bytes);
-    let data_type = cursor.read_u32::<LittleEndian>()?;
-    let data_length = cursor.read_u32::<LittleEndian>()?;
-    let data_ptr = cursor.read_u64::<LittleEndian>()?;
+    let data_type = cursor.read_u32_le()?;
+    let data_length = cursor.read_u32_le()?;
+    let data_ptr = cursor.read_u64_le()?;
     let data = if data_length == 0 {
         Vec::new()
     } else {

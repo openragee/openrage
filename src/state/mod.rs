@@ -655,7 +655,7 @@ pub struct AppState {
 }
 
 /// Reads the languages, with the `.po` files of the configuration's `languages` folder laid over the built-in ones.
-fn read_the_languages() {
+pub(crate) fn read_the_languages() {
     crate::i18n::init(
         prefs::config_root()
             .map(|root| root.join("languages"))
@@ -665,8 +665,6 @@ fn read_the_languages() {
 
 impl AppState {
     pub fn new() -> Self {
-        // ⚠ Before the preferences are read: the first text asked for fixes the list of languages for the process.
-        read_the_languages();
         Self::from_prefs(load_prefs())
     }
 

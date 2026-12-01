@@ -922,7 +922,7 @@ mod tests {
                 bytes: text.len() as u64,
                 game: Vec::new(),
                 digest: None,
-                inside: Some(inside_of(&text, "ymap", None)),
+                inside: Some(inside_of(&text, "ymap", None).map_err(|e| e.to_string())),
             })),
         );
         let found = check(&maps, &facts, None);
@@ -980,7 +980,7 @@ mod tests {
             bytes: text.len() as u64,
             game: Vec::new(),
             digest: None,
-            inside: Some(inside_of(&text, "ymap", None)),
+            inside: Some(inside_of(&text, "ymap", None).map_err(|e| e.to_string())),
         }
     }
 

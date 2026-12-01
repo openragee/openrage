@@ -24,7 +24,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 
 use super::rpf9_toc::{GtaViKeys, Rpf9Group, Rpf9Toc};
 use crate::error::Result;
@@ -294,7 +294,7 @@ impl Column {
         let raw = bytes.get(at..at + self.index_width)?;
         let row = match self.index_width {
             1 => raw[0] as usize,
-            _ => LE::read_u16(raw) as usize,
+            _ => le::read_u16(raw) as usize,
         };
         if row >= self.count {
             return None;
@@ -323,8 +323,8 @@ fn locate_columns(toc: &Rpf9Toc) -> Option<(KnownColumns, usize)> {
     let bytes = &toc.bytes;
     // The header fields the index arrays are placed by; all lie in the first 0x40 bytes the decrypt
     // guaranteed present.
-    let read_u16 = |at: usize| bytes.get(at..at + 2).map(LE::read_u16);
-    let read_u32 = |at: usize| bytes.get(at..at + 4).map(LE::read_u32);
+    let read_u16 = |at: usize| bytes.get(at..at + 2).map(le::read_u16);
+    let read_u32 = |at: usize| bytes.get(at..at + 4).map(le::read_u32);
     let (split, n, m, group_count, external_count, entries) = (
         read_u32(0x08)?,
         read_u16(0x1A)?,
@@ -418,7 +418,7 @@ fn read_extra_at(bytes: &[u8], columns: &KnownColumns, e: usize) -> Gta6EntryExt
             .content_hash
             .as_ref()
             .and_then(|c| c.row(bytes, e))
-            .map(LE::read_u64),
+            .map(le::read_u64),
         nested: columns
             .row20
             .as_ref()
@@ -429,17 +429,17 @@ fn read_extra_at(bytes: &[u8], columns: &KnownColumns, e: usize) -> Gta6EntryExt
             .chunk_record
             .as_ref()
             .and_then(|c| c.row(bytes, e))
-            .map(|row| LE::read_u32(&row[4..]) & 0xFFFF),
+            .map(|row| le::read_u32(&row[4..]) & 0xFFFF),
     }
 }
 
 /// Decode a 20-byte nested entry row's five little-endian u32 words into its descriptor.
 fn read_nested_row(row: &[u8]) -> Gta6NestedRow {
     Gta6NestedRow {
-        virtual_size: LE::read_u32(&row[0..]),
-        flags: LE::read_u32(&row[4..]),
-        stored_pages: LE::read_u32(&row[8..]),
-        resource_type: LE::read_u32(&row[16..]),
+        virtual_size: le::read_u32(&row[0..]),
+        flags: le::read_u32(&row[4..]),
+        stored_pages: le::read_u32(&row[8..]),
+        resource_type: le::read_u32(&row[16..]),
     }
 }
 
@@ -449,13 +449,13 @@ fn join_entry(bytes: &[u8], columns: &KnownColumns, e: usize) -> Gta6Entry {
         .name64
         .as_ref()
         .and_then(|c| c.row(bytes, e))
-        .map(LE::read_u64)
+        .map(le::read_u64)
         .unwrap_or(0);
     let name32 = columns
         .name32
         .as_ref()
         .and_then(|c| c.row(bytes, e))
-        .map(LE::read_u32);
+        .map(le::read_u32);
     let cipher = columns
         .cipher
         .as_ref()
@@ -469,9 +469,9 @@ fn join_entry(bytes: &[u8], columns: &KnownColumns, e: usize) -> Gta6Entry {
     let mut real = None;
     let mut class = None;
     if let Some(row) = columns.row24.as_ref().and_then(|c| c.row(bytes, e)) {
-        let a = LE::read_u64(&row[0..]);
-        let b = LE::read_u64(&row[8..]);
-        let c = LE::read_u64(&row[16..]);
+        let a = le::read_u64(&row[0..]);
+        let b = le::read_u64(&row[8..]);
+        let c = le::read_u64(&row[16..]);
         start = Some((a & ((1u64 << 40) - 1)) * 16);
         class = Some(((a >> 40) & 0xFF) as u8);
         // A corrupt row can state a stored size that overflows 16-byte units; a malformed file must
@@ -479,7 +479,7 @@ fn join_entry(bytes: &[u8], columns: &KnownColumns, e: usize) -> Gta6Entry {
         stored = b.checked_mul(16);
         real = Some(c);
     } else if let Some(row) = columns.row20.as_ref().and_then(|c| c.row(bytes, e)) {
-        let start_units = u64::from(LE::read_u32(&row[12..]));
+        let start_units = u64::from(le::read_u32(&row[12..]));
         start = Some(start_units * 16);
     }
 
@@ -503,11 +503,11 @@ fn read_cipher(row: &[u8]) -> Gta6Cipher {
     iv.copy_from_slice(&row[6..22]);
     let mut framing = [0u64; 5];
     for (i, f) in framing.iter_mut().enumerate() {
-        *f = LE::read_u64(&row[24 + i * 8..]);
+        *f = le::read_u64(&row[24 + i * 8..]);
     }
     Gta6Cipher {
-        key_id: LE::read_u32(&row[0..]),
-        cipher_type: LE::read_u16(&row[4..]),
+        key_id: le::read_u32(&row[0..]),
+        cipher_type: le::read_u16(&row[4..]),
         iv,
         framing,
     }

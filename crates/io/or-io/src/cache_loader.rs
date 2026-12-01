@@ -425,8 +425,9 @@ fn put_floats(out: &mut Vec<u8>, values: &[f32]) {
 }
 
 fn refuse(why: String) -> Error {
-    Error::InvalidData {
-        context: format!("cache file: {why}"),
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!("cache file: {why}"),
     }
 }
 

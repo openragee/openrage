@@ -445,7 +445,8 @@ impl Cursor<'_> {
 }
 
 fn refuse(why: String) -> Error {
-    Error::InvalidData {
-        context: format!("gfx: {why}"),
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!("gfx: {why}"),
     }
 }

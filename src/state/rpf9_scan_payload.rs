@@ -46,7 +46,11 @@ pub(super) fn body_payload(
         View::AudioData => gta6_text::Gta6AudioDocument::open(&bytes)
             .map(|audio| DocPayload::Gta6AudioData(Box::new(audio))),
         View::Identified(body) => gta6_other_bodies::payload(path, body, &bytes),
-        View::Effects => gta6_effect_facts::payload(path, &bytes),
+        View::Effects => {
+            let platform = or_io::container::rpf::rpf9_platform_of(archive)
+                .unwrap_or(or_io::Platform::XboxSeries);
+            gta6_effect_facts::payload(path, platform, &bytes)
+        }
         View::Movie => Ok(DocPayload::Bik(crate::video::BikDocument::new(&bytes))),
         View::Audio => crate::audio::AwcDocument::open(&bytes).map(DocPayload::Awc),
         View::Animation => animation(&find, &bytes),

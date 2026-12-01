@@ -208,8 +208,9 @@ impl GrcTextureRdr2 {
             self.tile_mode.get(),
             TileMode::Auto | TileMode::Linear | TileMode::Standard
         ) {
-            return Err(Error::InvalidData {
-                context: format!(
+            return Err(Error::Invalid {
+                what: "Invalid data".into(),
+                why: format!(
                     "texture {:?} has tile mode {:?}, whose swizzled payload cannot be decoded",
                     self.name, self.tile_mode
                 ),

@@ -21,7 +21,6 @@ use or_interchange::{
     replace_geometry_named, Bone, ExtractOptions, ImportOptions, LodSelection, Object, Scene,
     SceneBuilder,
 };
-use or_io::container::ResourceEnvelope;
 use or_io::decl::{File, Gen8, Gen9};
 use or_io::gta5::{DrawableTarget, GtaDrawable, GtaFragType, PgDictionary, RmcDrawable};
 use or_io::Generation;
@@ -228,13 +227,7 @@ pub(crate) fn target_of(bytes: &[u8], extension: &str) -> Result<Generation, Vec
              and OpenRage does not read protected assets"
         ))]);
     }
-    let version = or_io::container::resource::Rsc7::peek(bytes)
-        .map_err(|e| refused(e.to_string()))?
-        .version();
-    or_io::gta5::formats::format(extension)
-        .ok_or_else(|| refused(format!("no .{extension} format is declared")))?
-        .target_of_version(version)
-        .map_err(|e| refused(e.to_string()))
+    or_io::gta5::formats::target_of_bytes(extension, bytes).map_err(|e| refused(e.to_string()))
 }
 
 /// The bones of the skeleton in a ped's `.yft` or in a `.ydr`, which a ped component's palette indexes.

@@ -1045,7 +1045,7 @@ pub fn object_box(
         ));
     }
     let dir = folder.join(source.replace('/', std::path::MAIN_SEPARATOR_STR));
-    let entity = edit::read_entity(&dir, index).map_err(refused)?;
+    let entity = edit::read_entity(&dir, index).map_err(|e| refused(e.to_string()))?;
     let pose = edit::pose_of(&entity);
     let (min, max) = match stated {
         Some(stated) => stated,

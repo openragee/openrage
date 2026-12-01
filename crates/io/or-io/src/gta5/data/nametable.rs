@@ -42,8 +42,9 @@ pub fn parse(bytes: &[u8]) -> Result<NameTable> {
     }
 
     if !table.skipped.is_empty() && table.skipped.len() >= table.names.len() {
-        return Err(Error::InvalidData {
-            context: format!(
+        return Err(Error::Invalid {
+            what: "Invalid data".into(),
+            why: format!(
                 "{} of {} entries are not names (first: {}); this is not a name table",
                 table.skipped.len(),
                 table.skipped.len() + table.names.len(),

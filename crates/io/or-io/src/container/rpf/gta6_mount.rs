@@ -10,7 +10,7 @@
 
 use std::io::{Read, Seek, SeekFrom};
 
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 
 use super::gta6_archive::{Gta6Archive, Gta6Entry};
 use super::gta6_chunk_table::Chunk;
@@ -91,7 +91,7 @@ impl Gta6Mount {
             return Ok(false);
         };
         let head = read_at(src, start, 4)?;
-        Ok(LE::read_u32(&head) == RPF9_MAGIC)
+        Ok(le::read_u32(&head) == RPF9_MAGIC)
     }
 
     /// Mount the nested archive `entry` points at, decrypting its table at `base + entry.start`. The

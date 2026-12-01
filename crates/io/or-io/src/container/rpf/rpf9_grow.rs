@@ -9,7 +9,7 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 
 use super::rpf9_scan::RPF9_SLOT;
 use super::rpf9_write::{cuts, Rpf9Form, Rpf9Sections, SECTION_LIMIT};
@@ -247,7 +247,7 @@ fn counts(sections: &Rpf9Sections) -> (usize, usize) {
 fn map_at(v: &[u8]) -> Result<usize, Rpf9GrowError> {
     let word = v
         .get(8..16)
-        .map(LE::read_u64)
+        .map(le::read_u64)
         .ok_or(Rpf9GrowError::NoBlockMap)?;
     let map = (word & TARGET) as usize;
     match word >> 28 == 5 && map + 16 <= v.len() {
@@ -260,7 +260,7 @@ fn check_pointers(sections: &Rpf9Sections, pointers: &[usize]) -> Result<(), Rpf
     for &o in pointers {
         let word = (o.checked_add(8))
             .and_then(|end| sections.virtual_section.get(o..end))
-            .map(LE::read_u64)
+            .map(le::read_u64)
             .ok_or(Rpf9GrowError::PointerOutside { at: o as u64 })?;
         if word == 0 {
             continue;
@@ -314,7 +314,7 @@ fn guard(
             if holder == Rpf9Section::Virtual && (listed.contains(&o) || in_data(data, o)) {
                 continue;
             }
-            let word = LE::read_u64(&held[o..o + 8]);
+            let word = le::read_u64(&held[o..o + 8]);
             if word >> 28 == section.nibble() && (at..=len).contains(&((word & TARGET) as usize)) {
                 return Err(Rpf9GrowError::LooksLikePointer {
                     section: holder.name(),
@@ -342,7 +342,7 @@ fn splice(
     let removed = if by < 0 { by.unsigned_abs() } else { 0 };
     let gone = at..at + removed;
     for &o in pointers.iter() {
-        let word = LE::read_u64(&sections.virtual_section[o..o + 8]);
+        let word = le::read_u64(&sections.virtual_section[o..o + 8]);
         if section == Rpf9Section::Virtual && gone.contains(&o) {
             return Err(Rpf9GrowError::RemovesPointer { at: o as u64 });
         }
@@ -398,9 +398,9 @@ fn splice(
         if section == Rpf9Section::Virtual && *o >= at {
             *o = o.wrapping_add_signed(by);
         }
-        let word = LE::read_u64(&v[*o..*o + 8]);
+        let word = le::read_u64(&v[*o..*o + 8]);
         if word >> 28 == nibble && (word & TARGET) as usize >= at {
-            LE::write_u64(&mut v[*o..*o + 8], word.wrapping_add_signed(by as i64));
+            le::write_u64(&mut v[*o..*o + 8], word.wrapping_add_signed(by as i64));
         }
     }
     Ok(())
@@ -430,7 +430,7 @@ mod tests {
     }
 
     fn word(bytes: &mut [u8], at: usize, value: u64) {
-        LE::write_u64(&mut bytes[at..at + 8], value);
+        le::write_u64(&mut bytes[at..at + 8], value);
     }
 
     fn mapped(virtual_section: Vec<u8>, physical: Vec<u8>) -> Rpf9Sections {
@@ -499,7 +499,7 @@ mod tests {
         }
         assert_eq!(sections, mapped(expected, p));
         assert_eq!(
-            LE::read_u64(&sections.virtual_section[0x110 + by..]),
+            le::read_u64(&sections.virtual_section[0x110 + by..]),
             0x5000_0060
         );
 

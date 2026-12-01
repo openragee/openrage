@@ -14,7 +14,6 @@ or-io-macros.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-byteorder.workspace = true
 # The on-disk keys cache and the metadata schema snapshot are `bincode`;
 # `crypto` and `meta` turn it on.
 bincode = { workspace = true, optional = true }

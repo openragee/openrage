@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 
 use super::opcode as set;
 
@@ -114,22 +114,22 @@ impl Header {
         if body.len() < HEADER_LEN {
             return Err(CompiledError::Short { len: body.len() });
         }
-        if LE::read_u64(body) != 0 {
+        if le::read_u64(body) != 0 {
             return Err(CompiledError::NoZeroSlot);
         }
-        let hash = LE::read_u32(&body[0x10..]);
-        let check = LE::read_u32(&body[0x24..]);
+        let hash = le::read_u32(&body[0x10..]);
+        let check = le::read_u32(&body[0x24..]);
         // The anchor the check copy implies must be a measured build's; the builds differ only here.
         let anchor = check.rotate_right(12) ^ hash;
         if !MEASURED_BUILDS.iter().any(|&(_, a)| a == anchor) {
             return Err(CompiledError::CheckCopy { hash, check });
         }
-        let (first, second) = (LE::read_u32(&body[0x28..]), LE::read_u32(&body[0x2C..]));
+        let (first, second) = (le::read_u32(&body[0x28..]), le::read_u32(&body[0x2C..]));
         if first != second {
             return Err(CompiledError::TypeCounts { first, second });
         }
-        let pointer = LE::read_u64(&body[0xE8..]);
-        let len = LE::read_u32(&body[0xF8..]);
+        let pointer = le::read_u64(&body[0xE8..]);
+        let len = le::read_u32(&body[0xF8..]);
         let range = (pointer.checked_sub(POINTER_BASE))
             .and_then(|start| usize::try_from(start).ok())
             .filter(|start| *start >= HEADER_LEN)
@@ -145,7 +145,7 @@ impl Header {
         Ok(Self {
             hash,
             types: first,
-            natives: LE::read_u32(&body[0xB8..]),
+            natives: le::read_u32(&body[0xB8..]),
             code_start,
             code_len: code_end - code_start,
         })
@@ -264,7 +264,7 @@ impl Instructions<'_> {
         let offset = self.at;
         let truncated = |len| CompiledError::Truncated { offset, len };
         let word = (self.code.get(offset..offset + 2)).ok_or_else(|| truncated(2))?;
-        let opcode = opcode(LE::read_u16(word));
+        let opcode = opcode(le::read_u16(word));
         let len = length(opcode).ok_or(CompiledError::OutOfTable { offset, opcode })?;
         let end = offset + usize::from(len);
         let bytes = (self.code.get(offset..end)).ok_or_else(|| truncated(len))?;
@@ -322,13 +322,13 @@ mod tests {
     /// A body with a native call and a return in its code.
     fn body(code: &[u8]) -> Vec<u8> {
         let mut b = vec![0u8; HEADER_LEN];
-        LE::write_u32(&mut b[0x10..], HASH);
-        LE::write_u32(&mut b[0x24..], check_copy(HASH));
-        LE::write_u32(&mut b[0x28..], 3);
-        LE::write_u32(&mut b[0x2C..], 3);
-        LE::write_u32(&mut b[0xB8..], 1);
-        LE::write_u64(&mut b[0xE8..], POINTER_BASE + HEADER_LEN as u64);
-        LE::write_u32(&mut b[0xF8..], code.len() as u32);
+        le::write_u32(&mut b[0x10..], HASH);
+        le::write_u32(&mut b[0x24..], check_copy(HASH));
+        le::write_u32(&mut b[0x28..], 3);
+        le::write_u32(&mut b[0x2C..], 3);
+        le::write_u32(&mut b[0xB8..], 1);
+        le::write_u64(&mut b[0xE8..], POINTER_BASE + HEADER_LEN as u64);
+        le::write_u32(&mut b[0xF8..], code.len() as u32);
         b.extend_from_slice(code);
         b
     }
@@ -363,7 +363,7 @@ mod tests {
         let good = body(&native_then_return());
         let with = |at: usize, v: u32| {
             let mut b = good.clone();
-            LE::write_u32(&mut b[at..], v);
+            le::write_u32(&mut b[at..], v);
             Header::read(&b)
         };
         assert_eq!(with(0, 1), Err(CompiledError::NoZeroSlot));
@@ -459,8 +459,8 @@ mod tests {
         code.extend(encode(0x90, &[]));
         assert_eq!(sweep(&code), vec![(0x1F9, 0, 14)], "the decode ends at it");
         let o = operands(&code[2..14]);
-        assert_eq!(LE::read_u64(&o), 0x0000_0001_2345_6780);
-        assert_eq!(LE::read_u32(&o[8..]), 0x0004_1F00);
+        assert_eq!(le::read_u64(&o), 0x0000_0001_2345_6780);
+        assert_eq!(le::read_u32(&o[8..]), 0x0004_1F00);
     }
 
     #[test]

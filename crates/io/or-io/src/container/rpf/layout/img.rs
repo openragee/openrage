@@ -6,7 +6,7 @@
 
 use std::io::{Seek, SeekFrom, Write};
 
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 
 use super::{bad, root_over, Input, Plan, Toc};
 use crate::container::rpf::crypto::TocDecryptOutcome;
@@ -81,7 +81,7 @@ pub(in crate::container::rpf) fn read_img1(dir: &[u8]) -> Result<Toc> {
     let mut entries = vec![root_over(dir.len() / ROW32)];
     let mut names = vec![String::new()];
     for row in dir.as_chunks::<ROW32>().0.iter() {
-        entries.push(sectors(LE::read_u32(row), LE::read_u32(&row[4..])));
+        entries.push(sectors(le::read_u32(row), le::read_u32(&row[4..])));
         names.push(row_name(&row[8..]));
     }
     Ok(toc(entries, names, 0))
@@ -91,14 +91,14 @@ pub(super) fn read(version: RpfVersion, input: &Input) -> Result<Toc> {
     if version == RpfVersion::Img3 {
         return read_img3(input);
     }
-    let count = u64::from(LE::read_u32(&input.bytes(4, 4)?));
+    let count = u64::from(le::read_u32(&input.bytes(4, 4)?));
     let rows = input.bytes(8, count * ROW32 as u64)?;
     let mut entries = vec![root_over(count as usize)];
     let mut names = vec![String::new()];
     for row in rows.as_chunks::<ROW32>().0.iter() {
         entries.push(sectors(
-            LE::read_u32(row),
-            u32::from(LE::read_u16(&row[4..])),
+            le::read_u32(row),
+            u32::from(le::read_u16(&row[4..])),
         ));
         names.push(row_name(&row[8..]));
     }
@@ -107,9 +107,9 @@ pub(super) fn read(version: RpfVersion, input: &Input) -> Result<Toc> {
 
 fn read_img3(input: &Input) -> Result<Toc> {
     let head = input.bytes(0, IMG3_HEADER)?;
-    let count = u64::from(LE::read_u32(&head[8..]));
-    let table_len = u64::from(LE::read_u32(&head[12..]));
-    if LE::read_u16(&head[16..]) as usize != ROW16 {
+    let count = u64::from(le::read_u32(&head[8..]));
+    let table_len = u64::from(le::read_u32(&head[12..]));
+    if le::read_u16(&head[16..]) as usize != ROW16 {
         return Err(Error::RpfBadHeader {
             message: "an IMG3 row that is not sixteen bytes".into(),
         });
@@ -130,9 +130,9 @@ fn read_img3(input: &Input) -> Result<Toc> {
 
     let mut entries = vec![root_over(count as usize)];
     for row in rows.as_chunks::<ROW16>().0.iter() {
-        let flags = LE::read_u16(&row[14..]);
-        let file_offset = u64::from(LE::read_u32(&row[8..])) * SECTOR;
-        let disk = (u32::from(LE::read_u16(&row[12..])) << 11)
+        let flags = le::read_u16(&row[14..]);
+        let file_offset = u64::from(le::read_u32(&row[8..])) * SECTOR;
+        let disk = (u32::from(le::read_u16(&row[12..])) << 11)
             .checked_sub(u32::from(flags & PADDING))
             .ok_or_else(|| bad("an IMG3 file shorter than its padding"))?;
         let tag = u32::from(flags & !PADDING);
@@ -141,8 +141,8 @@ fn read_img3(input: &Input) -> Result<Toc> {
                 name_offset: 0,
                 consumed_size: disk,
                 file_offset,
-                system_info: LE::read_u32(row),
-                graphics_info: LE::read_u32(&row[4..]),
+                system_info: le::read_u32(row),
+                graphics_info: le::read_u32(&row[4..]),
                 compressor: Compressor::None,
                 tag,
             })
@@ -182,12 +182,12 @@ fn row32(entry: &RpfEntry, name: &str, version: RpfVersion) -> Result<[u8; ROW32
         )));
     }
     let mut row = [0u8; ROW32];
-    LE::write_u32(&mut row, sector_of(b.file_offset)?);
+    le::write_u32(&mut row, sector_of(b.file_offset)?);
     let count = sector_count(b.uncompressed_size)?;
     if version == RpfVersion::Img1 {
-        LE::write_u32(&mut row[4..], u32::from(count));
+        le::write_u32(&mut row[4..], u32::from(count));
     } else {
-        LE::write_u16(&mut row[4..], count);
+        le::write_u16(&mut row[4..], count);
     }
     row[8..8 + name.len()].copy_from_slice(name.as_bytes());
     Ok(row)
@@ -213,11 +213,11 @@ fn row16(entry: &RpfEntry) -> Result<[u8; ROW16]> {
     };
     let used = sector_count(disk)?;
     let mut row = [0u8; ROW16];
-    LE::write_u32(&mut row, first);
-    LE::write_u32(&mut row[4..], second);
-    LE::write_u32(&mut row[8..], sector_of(offset)?);
-    LE::write_u16(&mut row[12..], used);
-    LE::write_u16(
+    le::write_u32(&mut row, first);
+    le::write_u32(&mut row[4..], second);
+    le::write_u32(&mut row[8..], sector_of(offset)?);
+    le::write_u16(&mut row[12..], used);
+    le::write_u16(
         &mut row[14..],
         (u32::from(used) * SECTOR as u32 - disk) as u16 | flags,
     );
@@ -253,11 +253,11 @@ pub(super) fn write<W: Write + Seek>(version: RpfVersion, w: &mut W, plan: &Plan
         .flat_map(|n| n.bytes().chain([0]))
         .collect();
     let mut head = [0u8; IMG3_HEADER as usize];
-    LE::write_u32(&mut head, version.magic().unwrap_or(0));
-    LE::write_u32(&mut head[4..], 3);
-    LE::write_u32(&mut head[8..], files as u32);
-    LE::write_u32(&mut head[12..], (files * ROW16 + names.len()) as u32);
-    LE::write_u16(&mut head[16..], ROW16 as u16);
+    le::write_u32(&mut head, version.magic().unwrap_or(0));
+    le::write_u32(&mut head[4..], 3);
+    le::write_u32(&mut head[8..], files as u32);
+    le::write_u32(&mut head[12..], (files * ROW16 + names.len()) as u32);
+    le::write_u16(&mut head[16..], ROW16 as u16);
     w.write_all(&head)?;
     for row in rows {
         w.write_all(&row)?;

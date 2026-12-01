@@ -181,8 +181,9 @@ fn counted(n: usize, one: &str, many: &str) -> String {
 }
 
 fn refuse<T>(context: impl Into<String>) -> Result<T> {
-    Err(Error::InvalidData {
-        context: context.into(),
+    Err(Error::Invalid {
+        what: "Invalid data".into(),
+        why: context.into(),
     })
 }
 
@@ -408,8 +409,9 @@ fn key(name: &str) -> String {
 }
 
 fn count_refusal(at: &str, held: usize, brought: usize, what: &str) -> Error {
-    Error::InvalidData {
-        context: format!(
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!(
             "{at}: the drawable holds {held} geometries and {what} {brought}. Adding or \
              removing a geometry means choosing its material and resizing the box array, \
              which is authoring rather than import — split or join in the source tool"

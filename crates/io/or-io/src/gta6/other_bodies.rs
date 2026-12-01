@@ -803,8 +803,9 @@ fn short(what: &str, len: usize) -> Error {
 }
 
 fn refuse(what: &str, why: String) -> Error {
-    Error::InvalidData {
-        context: format!("{what}: {why}"),
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!("{what}: {why}"),
     }
 }
 

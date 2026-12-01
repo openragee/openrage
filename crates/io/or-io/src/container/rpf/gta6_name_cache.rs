@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 use flate2::Crc;
 use sha2::{Digest, Sha256};
 
@@ -552,20 +552,20 @@ impl Kept {
         if take(&bytes, at, 8)? != MAGIC {
             return Err("the file is not a names cache");
         }
-        if LE::read_u32(take(&bytes, at, 4)?) != VERSION {
+        if le::read_u32(take(&bytes, at, 4)?) != VERSION {
             return Err("the cache is of another version");
         }
-        let kept = LE::read_u32(take(&bytes, at, 4)?) as usize;
+        let kept = le::read_u32(take(&bytes, at, 4)?) as usize;
         if take(&bytes, at, kept)? != stamp {
             return Err("a source changed since the cache was kept");
         }
         // A count past what the file can hold is refused before it sizes anything.
-        let count = usize::try_from(LE::read_u64(take(&bytes, at, 8)?));
+        let count = usize::try_from(le::read_u64(take(&bytes, at, 8)?));
         let count = count.map_err(|_| "the cache's count is too large")?;
         if count > bytes.len() / ROW {
             return Err("the cache states more rows than it holds");
         }
-        let crc = LE::read_u32(take(&bytes, at, 4)?);
+        let crc = le::read_u32(take(&bytes, at, 4)?);
         if checksum(&bytes[*at..]) != crc {
             return Err("the cache's rows are not the ones it was kept with");
         }
@@ -610,15 +610,15 @@ impl Kept {
     }
 
     fn hash64(&self, i: usize) -> u64 {
-        LE::read_u64(self.row(i))
+        le::read_u64(self.row(i))
     }
 
     fn hash32(&self, i: usize) -> u32 {
-        LE::read_u32(&self.row(i)[8..])
+        le::read_u32(&self.row(i)[8..])
     }
 
     fn end(&self, i: usize) -> usize {
-        usize::try_from(LE::read_u64(&self.row(i)[12..])).unwrap_or(usize::MAX)
+        usize::try_from(le::read_u64(&self.row(i)[12..])).unwrap_or(usize::MAX)
     }
 
     fn held(&self, i: usize) -> bool {

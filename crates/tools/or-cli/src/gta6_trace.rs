@@ -148,7 +148,9 @@ fn twice_at(path: &str, at: u64, limit: u64) -> Result<HashSet<u32>, String> {
     if !matches!(find.kind, Rpf9BodyKind::Sgd5 { .. }) {
         return Err(format!("--effects {at:#X} is not an SGD5 effect container"));
     }
-    let container = Sgd5File::open(&bytes)
+    let platform = or_io::container::rpf::rpf9_platform_of(std::path::Path::new(path))
+        .unwrap_or(or_io::Platform::XboxSeries);
+    let container = Sgd5File::open(&bytes, platform)
         .map_err(|e| format!("the SGD5 container at {at:#X} does not read: {e}"))?;
     Ok(twice_described(&container))
 }

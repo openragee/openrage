@@ -492,7 +492,7 @@ pub fn doors_of(
                 continue;
             };
             let dir = folder.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
-            let document = cooked(&dir).and_then(|bytes| {
+            let document = cooked(&dir).map_err(|e| e.to_string()).and_then(|bytes| {
                 MetaDocument::parse(or_io::meta::default_library(), bytes)
                     .map_err(|e| format!("does not read as a metadata document: {e}"))
             });

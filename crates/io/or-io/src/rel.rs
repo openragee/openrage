@@ -480,7 +480,8 @@ fn len32(len: usize, what: &str) -> Result<u32> {
 }
 
 fn refuse(why: String) -> Error {
-    Error::InvalidData {
-        context: format!("rel: {why}"),
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!("rel: {why}"),
     }
 }

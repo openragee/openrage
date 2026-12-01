@@ -38,8 +38,8 @@ pub struct Options {
     pub quality: EncodeQuality,
     /// The shortest side a texture is offered at.
     pub smallest: u32,
-    /// The pack is built for Legacy, whose DirectX 10 cards read no BC7: a texture stored so is offered only as BC1 or BC3.
-    pub legacy: bool,
+    /// The edition the pack is built for: Legacy (`Gen8`) DirectX 10 cards read no BC7, so BC7 textures are offered only as BC1 or BC3.
+    pub target: or_io::Generation,
 }
 
 impl Default for Options {
@@ -47,7 +47,7 @@ impl Default for Options {
         Self {
             quality: EncodeQuality::Normal,
             smallest: 16,
-            legacy: true,
+            target: or_io::Generation::Gen8,
         }
     }
 }
@@ -285,9 +285,10 @@ fn formats_for(was: GrcTextureFormat, opaque: bool, options: &Options) -> Vec<Gr
     use GrcTextureFormat::{A8B8G8R8, A8R8G8B8, BC7, DXT1, DXT3, DXT5, X8R8G8B8};
     let by_alpha = if opaque { DXT1 } else { DXT5 };
     let mut formats = Vec::new();
+    let legacy = options.target == or_io::Generation::Gen8;
     let keeps = match was {
         A8R8G8B8 | A8B8G8R8 | X8R8G8B8 => false,
-        BC7 => !options.legacy,
+        BC7 => !legacy,
         _ => true,
     };
     if keeps {
@@ -296,7 +297,7 @@ fn formats_for(was: GrcTextureFormat, opaque: bool, options: &Options) -> Vec<Gr
     match was {
         DXT5 | DXT3 if opaque => formats.push(DXT1),
         A8R8G8B8 | A8B8G8R8 | X8R8G8B8 => formats.push(by_alpha),
-        BC7 if options.legacy => formats.push(by_alpha),
+        BC7 if legacy => formats.push(by_alpha),
         _ => {}
     }
     formats.retain(|f| is_encodable(*f) || *f == was);

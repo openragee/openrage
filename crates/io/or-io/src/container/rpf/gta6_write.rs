@@ -16,7 +16,7 @@
 
 use std::collections::HashMap;
 
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 
 use super::rpf9::Rpf9Header;
 use super::rpf9_toc::{GtaViKeys, Rpf9Toc};
@@ -358,8 +358,8 @@ fn toc_regions(bytes: &[u8]) -> Result<TocRegions> {
     let mut descriptor: Option<u64> = None;
     for i in 0..n {
         let at = (0x40 + 8 * i) as usize;
-        let kind = LE::read_u16(&bytes[at..]);
-        let offset = u64::from(LE::read_u32(&bytes[at + 4..]));
+        let kind = le::read_u16(&bytes[at..]);
+        let offset = u64::from(le::read_u32(&bytes[at + 4..]));
         if kind == 1 {
             if descriptor.is_some() {
                 return Err(write_bad("more than one index cipher descriptor"));
@@ -374,8 +374,8 @@ fn toc_regions(bytes: &[u8]) -> Result<TocRegions> {
     if bytes.len() < at + 22 {
         return Err(write_bad("the index descriptor runs past the metadata"));
     }
-    let key_id = LE::read_u32(&bytes[at..]);
-    let cipher_type = LE::read_u16(&bytes[at + 4..]);
+    let key_id = le::read_u32(&bytes[at..]);
+    let cipher_type = le::read_u16(&bytes[at + 4..]);
     if cipher_type != INDEX_CIPHER_TYPE {
         return Err(Error::RpfEncryptionUnsupported { key_id });
     }

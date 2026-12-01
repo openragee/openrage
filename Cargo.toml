@@ -99,7 +99,6 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 anyhow = "1.0"
 
 # Binary parsing and compression
-byteorder = "1.5"
 # ⚠ The backend is named, not left to whatever else is in the build: `zip`
 # (through or-shader-tool) turns `zlib-rs` on, so a workspace build deflated
 # with it and a one-package build (`cargo test -p or-io-verify`) with

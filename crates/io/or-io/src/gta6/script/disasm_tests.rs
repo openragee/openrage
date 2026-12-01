@@ -1,4 +1,4 @@
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 
 use super::*;
 use crate::gta6::script::compiled::{
@@ -31,13 +31,13 @@ fn encode(op: u16, plain: &[u8]) -> Vec<u8> {
 
 fn body(code: &[u8]) -> Vec<u8> {
     let mut b = vec![0u8; HEADER_LEN];
-    LE::write_u32(&mut b[0x10..], HASH);
-    LE::write_u32(&mut b[0x24..], check_copy(HASH));
-    LE::write_u32(&mut b[0x28..], 1);
-    LE::write_u32(&mut b[0x2C..], 1);
-    LE::write_u32(&mut b[0xB8..], 1);
-    LE::write_u64(&mut b[0xE8..], POINTER_BASE + HEADER_LEN as u64);
-    LE::write_u32(&mut b[0xF8..], code.len() as u32);
+    le::write_u32(&mut b[0x10..], HASH);
+    le::write_u32(&mut b[0x24..], check_copy(HASH));
+    le::write_u32(&mut b[0x28..], 1);
+    le::write_u32(&mut b[0x2C..], 1);
+    le::write_u32(&mut b[0xB8..], 1);
+    le::write_u64(&mut b[0xE8..], POINTER_BASE + HEADER_LEN as u64);
+    le::write_u32(&mut b[0xF8..], code.len() as u32);
     b.extend_from_slice(code);
     b
 }

@@ -19420,8 +19420,8 @@ msgstr "머티리얼로 그렸습니다. 게임 셰이더의 팩을 읽지 못�
 msgid "{own} meshes are drawn by their own shader, {stood_in} by the game's default shader, and {left} are not drawn"
 msgstr "메시 {own}개는 자체 셰이더로, {stood_in}개는 게임의 기본 셰이더로 그렸고, {left}개는 그리지 않았습니다"
 
-msgid "{count} meshes that blend, decals and water are not drawn yet"
-msgstr "블렌드되는 메시, 데칼, 물 {count}개는 아직 그리지 않습니다"
+msgid "{count} meshes of water and of what blends by a copy of the frame are not drawn yet"
+msgstr "물과 프레임의 사본으로 블렌드되는 메시 {count}개는 아직 그리지 않습니다"
 
 msgid "{count} shaders are still being built"
 msgstr "셰이더 {count}개를 아직 만드는 중입니다"
@@ -19437,6 +19437,15 @@ msgstr "아직 주어지지 않아 모델 하나일 때처럼 그려지는 것: 
 
 msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
 msgstr "검증되지 않음(게임의 규칙을 밝힌 노트나 파일이 없음): 해와 달의 경로, 두 날씨와 지역의 혼합, 모디파이어의 순서, 안개와 하늘 변수의 대응"
+
+msgid "Of those drawn by their own shader, {decals} are decals laid over the surfaces and {blended} blend over the lit frame"
+msgstr "자체 셰이더로 그린 것 중 {decals}개는 표면 위에 놓이는 데칼이고 {blended}개는 조명된 프레임 위에 블렌드됩니다"
+
+msgid "Not fed to what blends: the fog, the fog's rays and the lights of a model. Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
+msgstr "블렌드되는 것에 주어지지 않는 것: 안개, 안개의 광선, 모델의 조명. 먼 나무 카드는 통째로 그려집니다: 게임에서 이를 잘라내는 알파 커버리지도 서브샘플 알파도 이 프레임에는 없습니다"
+
+msgid "Unverified as well: which forward shader the game picks by the number of lights that reach a surface; the one for no light is drawn"
+msgstr "역시 검증되지 않은 것: 표면에 닿는 조명 수에 따라 게임이 고르는 포워드 셰이더. 조명이 없는 경우의 것을 그립니다"
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "이 그래픽 장치는 월드를 와이어프레임으로 그릴 수 없습니다"

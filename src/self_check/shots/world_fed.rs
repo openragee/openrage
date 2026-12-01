@@ -314,6 +314,10 @@ impl Shell {
             serde_json::json!({
                 "draws_camera": report.draws.first(),
                 "draws_cascades": report.draws.get(1..),
+                "draws_decals": report.decal_draws,
+                "draws_forward": report.forward_draws,
+                "meshes_decals": report.own_decals,
+                "meshes_blended": report.own_forward,
                 "meshes_by_their_own_effect": report.own,
                 "meshes_by_the_default_effect": by_default,
                 "meshes_not_drawn": refused,

@@ -19420,8 +19420,8 @@ msgstr "Desenhado em Material: nenhum pacote dos shaders do jogo foi lido"
 msgid "{own} meshes are drawn by their own shader, {stood_in} by the game's default shader, and {left} are not drawn"
 msgstr "{own} malhas são desenhadas pelo próprio shader, {stood_in} pelo shader padrão do jogo e {left} não são desenhadas"
 
-msgid "{count} meshes that blend, decals and water are not drawn yet"
-msgstr "{count} malhas que se misturam, decalques e água ainda não são desenhadas"
+msgid "{count} meshes of water and of what blends by a copy of the frame are not drawn yet"
+msgstr "{count} malhas de água e do que se mistura por uma cópia da imagem ainda não são desenhadas"
 
 msgid "{count} shaders are still being built"
 msgstr "{count} shaders ainda estão sendo construídos"
@@ -19437,6 +19437,15 @@ msgstr "Ainda não alimentado, e desenhado como para um modelo sozinho: a luz am
 
 msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
 msgstr "Não verificado, pois nenhuma nota nem arquivo enuncia a regra do jogo: o percurso do sol e da lua, a mistura de dois climas com uma região, a ordem dos modificadores e a correspondência das variáveis de névoa e de céu"
+
+msgid "Of those drawn by their own shader, {decals} are decals laid over the surfaces and {blended} blend over the lit frame"
+msgstr "Das desenhadas pelo seu próprio shader, {decals} são decalques postos sobre as superfícies e {blended} misturam-se sobre a imagem iluminada"
+
+msgid "Not fed to what blends: the fog, the fog's rays and the lights of a model. Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
+msgstr "Não alimentado para o que se mistura: a névoa, os raios da névoa e as luzes de um modelo. Os cartões de árvores distantes são desenhados inteiros: a imagem não tem nem a cobertura por alfa nem o alfa subamostrado que os recortam no jogo"
+
+msgid "Unverified as well: which forward shader the game picks by the number of lights that reach a surface; the one for no light is drawn"
+msgstr "Também não verificado: qual shader direto o jogo escolhe pelo número de luzes que alcançam uma superfície; é desenhado o de nenhuma luz"
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "Este dispositivo gráfico não consegue desenhar um mundo em arame"

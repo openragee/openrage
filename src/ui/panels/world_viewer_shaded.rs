@@ -72,12 +72,22 @@ fn section(ui: &mut egui::Ui, shaded: &Shaded) -> Option<bool> {
     for ((effect, why), count) in reasons.take(MOST_REASONS) {
         said(ui, &format!("{effect}: {why} ({count})"));
     }
+    if report.own_decals + report.own_forward > 0 {
+        said(
+            ui,
+            &tr!(
+                "Of those drawn by their own shader, {decals} are decals laid over the surfaces and {blended} blend over the lit frame",
+                decals = report.own_decals,
+                blended = report.own_forward
+            ),
+        );
+    }
     let later: usize = report.not_drawn_yet.values().sum();
     if later > 0 {
         said(
             ui,
             &tr!(
-                "{count} meshes that blend, decals and water are not drawn yet",
+                "{count} meshes of water and of what blends by a copy of the frame are not drawn yet",
                 count = later
             ),
         );
@@ -104,10 +114,18 @@ fn section(ui: &mut egui::Ui, shaded: &Shaded) -> Option<bool> {
             count = shaded.asking
         ),
     );
+    said(
+        ui,
+        tr!("Not fed to what blends: the fog, the fog's rays and the lights of a model. Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"),
+    );
     // ⚠ A frame can be right by every check here and still differ from the game in these four: only a capture of the running game's constants settles them.
     warned(
         ui,
         tr!("Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"),
+    );
+    warned(
+        ui,
+        tr!("Unverified as well: which forward shader the game picks by the number of lights that reach a surface; the one for no light is drawn"),
     );
     switched.then_some(marked)
 }

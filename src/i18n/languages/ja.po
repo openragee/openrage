@@ -19420,8 +19420,8 @@ msgstr "マテリアルで描画しています。ゲームのシェーダーの
 msgid "{own} meshes are drawn by their own shader, {stood_in} by the game's default shader, and {left} are not drawn"
 msgstr "{own}個のメッシュを自身のシェーダーで、{stood_in}個をゲームの既定のシェーダーで描画し、{left}個は描画していません"
 
-msgid "{count} meshes that blend, decals and water are not drawn yet"
-msgstr "ブレンドするメッシュ、デカール、水の{count}個はまだ描画されません"
+msgid "{count} meshes of water and of what blends by a copy of the frame are not drawn yet"
+msgstr "水と、フレームのコピーを使ってブレンドするメッシュの{count}個はまだ描画されません"
 
 msgid "{count} shaders are still being built"
 msgstr "{count}個のシェーダーをまだ構築中です"
@@ -19437,6 +19437,15 @@ msgstr "まだ与えられておらず、モデル単体と同じ値で描かれ
 
 msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
 msgstr "未検証（ゲームの規則を示すメモもファイルもないため）：太陽と月の軌道、2つの天候と地域のブレンド、モディファイアの順序、霧と空の変数の対応"
+
+msgid "Of those drawn by their own shader, {decals} are decals laid over the surfaces and {blended} blend over the lit frame"
+msgstr "自身のシェーダーで描画したもののうち、{decals}個はサーフェスに重ねるデカール、{blended}個はライティング済みフレームにブレンドします"
+
+msgid "Not fed to what blends: the fog, the fog's rays and the lights of a model. Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
+msgstr "ブレンドするものに与えていないもの：フォグ、フォグの光線、モデルのライト。遠くの樹木カードは全体が描画されます：ゲームでそれらを切り抜くアルファによるカバレッジもサブサンプルアルファも、このフレームにはありません"
+
+msgid "Unverified as well: which forward shader the game picks by the number of lights that reach a surface; the one for no light is drawn"
+msgstr "同じく未検証：サーフェスに届くライトの数でゲームが選ぶフォワードシェーダー。ライトなしのものを描画しています"
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "このグラフィックスデバイスはワールドをワイヤーフレームで描けません"

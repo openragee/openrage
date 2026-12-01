@@ -19420,8 +19420,8 @@ msgstr "Disegnato in Materiale: nessun pacchetto degli shader del gioco è stato
 msgid "{own} meshes are drawn by their own shader, {stood_in} by the game's default shader, and {left} are not drawn"
 msgstr "{own} mesh sono disegnate dal proprio shader, {stood_in} dallo shader predefinito del gioco e {left} non sono disegnate"
 
-msgid "{count} meshes that blend, decals and water are not drawn yet"
-msgstr "{count} mesh che si fondono, decal e acqua non sono ancora disegnate"
+msgid "{count} meshes of water and of what blends by a copy of the frame are not drawn yet"
+msgstr "{count} mesh d'acqua e di ciò che si fonde tramite una copia dell'immagine non sono ancora disegnate"
 
 msgid "{count} shaders are still being built"
 msgstr "{count} shader sono ancora in costruzione"
@@ -19437,6 +19437,15 @@ msgstr "Non ancora alimentato, e disegnato come per un modello solo: la luce amb
 
 msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
 msgstr "Non verificato, perché nessuna nota e nessun file enuncia la regola del gioco: il percorso del sole e della luna, la miscela di due meteo con una regione, l'ordine dei modificatori e la corrispondenza delle variabili di nebbia e di cielo"
+
+msgid "Of those drawn by their own shader, {decals} are decals laid over the surfaces and {blended} blend over the lit frame"
+msgstr "Di quelle disegnate dal proprio shader, {decals} sono decal posate sulle superfici e {blended} si fondono sull'immagine illuminata"
+
+msgid "Not fed to what blends: the fog, the fog's rays and the lights of a model. Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
+msgstr "Non alimentato per ciò che si fonde: la nebbia, i raggi della nebbia e le luci di un modello. Le carte degli alberi lontani sono disegnate intere: l'immagine non ha né la copertura tramite alfa né l'alfa sottocampionato che le ritagliano nel gioco"
+
+msgid "Unverified as well: which forward shader the game picks by the number of lights that reach a surface; the one for no light is drawn"
+msgstr "Anch'esso non verificato: quale shader diretto il gioco sceglie in base al numero di luci che raggiungono una superficie; è disegnato quello per nessuna luce"
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "Questo dispositivo grafico non può disegnare un mondo in wireframe"

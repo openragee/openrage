@@ -19606,8 +19606,8 @@ msgstr "Нарисовано в режиме «Материал»: пакет ш
 msgid "{own} meshes are drawn by their own shader, {stood_in} by the game's default shader, and {left} are not drawn"
 msgstr "Мешей, нарисованных собственным шейдером: {own}; шейдером игры по умолчанию: {stood_in}; не нарисовано: {left}"
 
-msgid "{count} meshes that blend, decals and water are not drawn yet"
-msgstr "Мешей со смешиванием, декалей и воды пока не рисуется: {count}"
+msgid "{count} meshes of water and of what blends by a copy of the frame are not drawn yet"
+msgstr "Мешей воды и того, что смешивается через копию кадра, пока не рисуется: {count}"
 
 msgid "{count} shaders are still being built"
 msgstr "Шейдеров ещё собирается: {count}"
@@ -19623,6 +19623,15 @@ msgstr "Ещё не подаётся и рисуется как для одно�
 
 msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
 msgstr "Не проверено, так как ни одна заметка и ни один файл не задаёт правило игры: путь солнца и луны, смешение двух погод с регионом, порядок модификаторов и соответствие переменных тумана и неба"
+
+msgid "Of those drawn by their own shader, {decals} are decals laid over the surfaces and {blended} blend over the lit frame"
+msgstr "Из нарисованных собственным шейдером {decals} — декали, наложенные на поверхности, и {blended} смешиваются поверх освещённого кадра"
+
+msgid "Not fed to what blends: the fog, the fog's rays and the lights of a model. Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
+msgstr "Не подаётся тому, что смешивается: туман, лучи тумана и источники света модели. Дальние карточки деревьев рисуются целиком: в кадре нет ни покрытия по альфе, ни субдискретизированной альфы, которые вырезают их в игре"
+
+msgid "Unverified as well: which forward shader the game picks by the number of lights that reach a surface; the one for no light is drawn"
+msgstr "Также не проверено: какой прямой шейдер игра выбирает по числу источников света, достигающих поверхности; рисуется шейдер без источников"
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "Это графическое устройство не может рисовать мир в виде каркаса"

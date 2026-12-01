@@ -19420,8 +19420,8 @@ msgstr "Dessiné en Matériau : aucun pack des shaders du jeu n'est lu"
 msgid "{own} meshes are drawn by their own shader, {stood_in} by the game's default shader, and {left} are not drawn"
 msgstr "{own} maillages sont dessinés par leur propre shader, {stood_in} par le shader par défaut du jeu, et {left} ne sont pas dessinés"
 
-msgid "{count} meshes that blend, decals and water are not drawn yet"
-msgstr "{count} maillages qui se fondent, décalcomanies et eau ne sont pas encore dessinés"
+msgid "{count} meshes of water and of what blends by a copy of the frame are not drawn yet"
+msgstr "{count} maillages d'eau et de ce qui se fond par une copie de l'image ne sont pas encore dessinés"
 
 msgid "{count} shaders are still being built"
 msgstr "{count} shaders sont encore en cours de construction"
@@ -19437,6 +19437,15 @@ msgstr "Pas encore alimenté, et dessiné comme pour un modèle seul : la lumi�
 
 msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
 msgstr "Non vérifié, car aucune note ni aucun fichier n'énonce la règle du jeu : la course du soleil et de la lune, le mélange de deux météos avec une région, l'ordre des modificateurs et la correspondance des variables de brouillard et de ciel"
+
+msgid "Of those drawn by their own shader, {decals} are decals laid over the surfaces and {blended} blend over the lit frame"
+msgstr "Parmi ceux dessinés par leur propre shader, {decals} sont des décalcomanies posées sur les surfaces et {blended} se fondent sur l'image éclairée"
+
+msgid "Not fed to what blends: the fog, the fog's rays and the lights of a model. Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
+msgstr "Non alimenté pour ce qui se fond : le brouillard, les rayons du brouillard et les lumières d'un modèle. Les cartes d'arbres lointaines sont dessinées entières : l'image n'a ni la couverture par l'alpha ni l'alpha sous-échantillonné qui les découpent dans le jeu"
+
+msgid "Unverified as well: which forward shader the game picks by the number of lights that reach a surface; the one for no light is drawn"
+msgstr "Non vérifié également : quel shader direct le jeu choisit selon le nombre de lumières qui atteignent une surface ; celui sans lumière est dessiné"
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "Ce périphérique graphique ne peut pas dessiner un monde en fil de fer"

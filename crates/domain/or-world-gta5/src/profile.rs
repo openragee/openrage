@@ -409,7 +409,7 @@ const GREEN: u32 = 2;
 const BLUE: u32 = 4;
 
 /// The render states of a draw in [`Step::Decal`] where its pass states none of their block.
-// Which is which. The pack states the blend and the four write masks of every effect made to be a decal (39 of the Legacy install's effects state them for their technique of the G-buffer), so for those the last five rows here are never read. They are read for a material of another effect that a file puts in the decal bucket, and are the feed notes' masks for that bucket: the albedo's colour, nothing of the normal, the two specular numbers, and the colour of the fourth target. The first five are read for every decal but the two whose pass states its depth.
+// Which is which. The pack states the blend and the four write masks of every effect made to be a decal (34 of the Legacy install's effects state them for their technique of the G-buffer), so for those the last five rows here are never read. They are read for a material of another effect that a file puts in the decal bucket, and are the feed notes' masks for that bucket: the albedo's colour, nothing of the normal, the two specular numbers, and the colour of the fourth target. The first five are read for every decal but the two whose pass states its depth.
 // ⚠ Not read from the game: a decal is tested against the depth the surfaces left and writes none, and leaves the stencil as the surface under it wrote it.
 pub const DECAL_STATES: &[RenderState] = &[
     state(rs::ZENABLE, 1),

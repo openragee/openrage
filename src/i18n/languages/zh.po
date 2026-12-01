@@ -19420,8 +19420,8 @@ msgstr "以材质模式绘制：未读取到游戏着色器的包"
 msgid "{own} meshes are drawn by their own shader, {stood_in} by the game's default shader, and {left} are not drawn"
 msgstr "{own} 个网格由其自身的着色器绘制，{stood_in} 个由游戏的默认着色器绘制，{left} 个未绘制"
 
-msgid "{count} meshes that blend, decals and water are not drawn yet"
-msgstr "{count} 个混合网格、贴花和水尚未绘制"
+msgid "{count} meshes of water and of what blends by a copy of the frame are not drawn yet"
+msgstr "{count} 个水体网格和借助帧副本混合的网格尚未绘制"
 
 msgid "{count} shaders are still being built"
 msgstr "仍有 {count} 个着色器正在构建"
@@ -19437,6 +19437,15 @@ msgstr "尚未提供，按单个模型的方式绘制：{count} 个向时间周�
 
 msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
 msgstr "未经验证，因为没有任何笔记或文件说明游戏的规则：太阳和月亮的轨迹、两种天气与区域的混合、修改器的顺序，以及雾和天空变量的对应"
+
+msgid "Of those drawn by their own shader, {decals} are decals laid over the surfaces and {blended} blend over the lit frame"
+msgstr "在由自身着色器绘制的网格中，{decals} 个是铺在表面上的贴花，{blended} 个混合在已照明的帧上"
+
+msgid "Not fed to what blends: the fog, the fog's rays and the lights of a model. Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
+msgstr "未提供给混合物体的：雾、雾的光线和模型的灯光。远处的树木卡片被整张绘制：帧中既没有游戏里用来裁剪它们的 Alpha 覆盖，也没有子采样 Alpha"
+
+msgid "Unverified as well: which forward shader the game picks by the number of lights that reach a surface; the one for no light is drawn"
+msgstr "同样未经验证：游戏按到达表面的灯光数量选择哪个前向着色器；现绘制的是无灯光的那个"
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "此图形设备无法以线框绘制世界"

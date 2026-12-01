@@ -427,6 +427,7 @@ fn helper_bone_target(name: &str) -> Option<u32> {
         || name.contains("Bicep")
         || name.contains("Tricep")
         || name.contains("Deltoid")
+        || name.contains("Delt")
         || name.contains("Shoulder")
     {
         if is_left {
@@ -436,13 +437,14 @@ fn helper_bone_target(name: &str) -> Option<u32> {
             return Some(SKEL_R_UPPERARM);
         }
     }
-    if name.contains("Clavicle") {
+    if name.contains("Clavicle") || name.contains("Trap") {
         if is_left {
             return Some(SKEL_L_CLAVICLE);
         }
         if is_right {
             return Some(SKEL_R_CLAVICLE);
         }
+        return Some(SKEL_SPINE5);
     }
     if name.contains("Calf")
         || name.contains("Knee")

@@ -30,7 +30,7 @@ const CULL_GROUP: u32 = 0x1D52_BC91;
 /// The map of 256-bit cull masks a state applies to other cull groups.
 const CULL_MASKS: u32 = 0x35FF_19D7;
 /// The map of tiered 256-bit cull masks (`target_group -> { tier -> [u8; 32] }`) a state applies
-/// to other cull groups; tier 1 holds the base extra border bits for overlapping garments.
+/// to other cull groups; tiers 1 and 2 hold border bits for posed/overlapping garments.
 const CULL_MASKS_TIERED: u32 = 0x3B76_01DE;
 /// The name hash of the layered material an asset kit's part is drawn in.
 const LAYERED: u32 = 0xE13E_BAF8;
@@ -518,8 +518,8 @@ fn cull_masks_of(state: &Members) -> Vec<(u32, [u8; 32])> {
             let target = hash_of(key);
             if let Value::Map(tiers) = value {
                 for (tier_key, tier_val) in tiers {
-                    let is_tier1 = matches!(tier_key, Value::Int(1) | Value::UInt(1));
-                    if is_tier1 {
+                    let is_base_tier = matches!(tier_key, Value::Int(1 | 2) | Value::UInt(1 | 2));
+                    if is_base_tier {
                         if let Some(mask) = decode_cull_mask(tier_val) {
                             merge(target, mask);
                         }

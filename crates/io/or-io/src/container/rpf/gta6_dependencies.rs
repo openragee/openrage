@@ -10,10 +10,10 @@
 //! payload starts where its keys end; where that is the last one, a type-9 count byte and its bytes,
 //! it is padded to 8 and the metadata to 16.
 
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 
 use super::rpf9_toc::Rpf9Toc;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// The dependency-list column: 8-byte cells, each pointing at a row's indices into the type-4 table.
 pub const GROUP_DEPENDENCIES: u64 = 0x97C2_7D97_4803_FFEC;
@@ -69,8 +69,8 @@ impl ListCell {
                 ))
             })?;
         let mut out = [0u8; 8];
-        LE::write_u32(&mut out[0..], u0);
-        LE::write_u32(&mut out[4..], self.u1);
+        le::write_u32(&mut out[0..], u0);
+        le::write_u32(&mut out[4..], self.u1);
         Ok(out)
     }
 }
@@ -83,8 +83,8 @@ pub struct Authored {
     pub heap: Vec<u8>,
 }
 
-fn bad(why: String) -> IoError {
-    IoError::Invalid {
+fn bad(why: String) -> Error {
+    Error::Invalid {
         what: "an RPF9 dependency list".into(),
         why,
     }
@@ -93,14 +93,14 @@ fn bad(why: String) -> IoError {
 fn u16_at(bytes: &[u8], at: usize) -> Result<u16> {
     bytes
         .get(at..at + 2)
-        .map(LE::read_u16)
+        .map(le::read_u16)
         .ok_or_else(|| bad(format!("the table ends before {at:#x}")))
 }
 
 fn u32_at(bytes: &[u8], at: usize) -> Result<u32> {
     bytes
         .get(at..at + 4)
-        .map(LE::read_u32)
+        .map(le::read_u32)
         .ok_or_else(|| bad(format!("the table ends before {at:#x}")))
 }
 
@@ -165,12 +165,12 @@ pub fn grow_table(prefix: &[u8], keys: &[u64]) -> Result<Vec<u8>> {
     let mut descriptors = prefix[0x40..metadata_start].to_vec();
     let mut last = (0usize, 0u16);
     for d in descriptors[..8 * n].as_chunks_mut::<8>().0 {
-        let offset = LE::read_u32(&d[4..]) as usize;
+        let offset = le::read_u32(&d[4..]) as usize;
         if offset >= last.0 {
-            last = (offset, LE::read_u16(d));
+            last = (offset, le::read_u16(d));
         }
         if offset > table_at {
-            LE::write_u32(&mut d[4..], (offset + grow) as u32);
+            le::write_u32(&mut d[4..], (offset + grow) as u32);
         }
     }
     // Only the last payload's padding is known: past its bytes, the metadata pads to 16 again.
@@ -196,8 +196,8 @@ pub fn grow_table(prefix: &[u8], keys: &[u64]) -> Result<Vec<u8>> {
     metadata.resize(round16(metadata.len()), 0);
 
     let mut out = prefix[..0x40].to_vec();
-    LE::write_u32(&mut out[0x1C..], metadata.len() as u32);
-    LE::write_u32(&mut out[0x30..], (metadata.len() - tail) as u32);
+    le::write_u32(&mut out[0x1C..], metadata.len() as u32);
+    le::write_u32(&mut out[0x30..], (metadata.len() - tail) as u32);
     out.extend_from_slice(&descriptors);
     out.extend_from_slice(&metadata);
     Ok(out)
@@ -261,7 +261,7 @@ fn decode_table(bytes: &[u8], (at, end): (usize, usize)) -> Result<(Vec<u64>, u8
         .get(at..at + TABLE_HEAD)
         .filter(|_| at + TABLE_HEAD <= end)
         .ok_or_else(|| bad("the type-4 table head runs past the metadata".into()))?;
-    let count = LE::read_u32(head) as usize;
+    let count = le::read_u32(head) as usize;
     let width = head[4];
     if head[5..] != [0, 0, 0] {
         return Err(bad("the type-4 table head sets a reserved byte".into()));
@@ -311,8 +311,8 @@ fn decode_list(bytes: &[u8], cell_at: usize, keys: &[u64], width: u8) -> Result<
     for i in raw.chunks_exact(w) {
         let index = match w {
             1 => usize::from(i[0]),
-            2 => usize::from(LE::read_u16(i)),
-            _ => LE::read_u32(i) as usize,
+            2 => usize::from(le::read_u16(i)),
+            _ => le::read_u32(i) as usize,
         };
         if last.is_some_and(|l| index <= l) {
             return Err(bad(format!("the list at {from:#x} is not ascending")));
@@ -361,7 +361,7 @@ fn entry_rows(toc: &Rpf9Toc, column: usize) -> Result<Vec<Option<usize>>> {
             let value = if index_width == 1 {
                 bytes.get(at).map(|b| usize::from(*b))
             } else {
-                bytes.get(at..at + 2).map(|b| usize::from(LE::read_u16(b)))
+                bytes.get(at..at + 2).map(|b| usize::from(le::read_u16(b)))
             }
             .ok_or_else(|| bad("the entry index runs past the table".into()))?;
             Ok((value < group.count as usize).then_some(value))

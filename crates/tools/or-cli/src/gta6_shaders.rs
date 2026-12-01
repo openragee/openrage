@@ -7,8 +7,8 @@ use or_io::gta5::shaders::pipeline_cache::{PipelineCache, PipelineCacheError};
 use or_io::gta5::shaders::sgd5::{Sgd5Effect, Sgd5Error, Sgd5File, Sgd5Table, BANKS};
 
 /// The head, the banks, the pieces not on disk and every effect of the container in `bytes`.
-pub(crate) fn print_sgd5(bytes: &[u8]) -> Result<(), String> {
-    let file = Sgd5File::open(bytes)
+pub(crate) fn print_sgd5(bytes: &[u8], platform: or_io::Platform) -> Result<(), String> {
+    let file = Sgd5File::open(bytes, platform)
         .map_err(|e| format!("GTA VI's SGD5 reader does not read this body: {e}"))?;
     let g = &file.globals;
     println!(

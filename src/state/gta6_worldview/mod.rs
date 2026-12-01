@@ -23,7 +23,6 @@ use crate::ui::panels::log::grouped;
 mod edit;
 #[path = "stream_grass.rs"]
 mod grass;
-#[path = "index_shell.rs"]
 pub(crate) mod index;
 #[cfg(test)]
 #[path = "keys_tests.rs"]
@@ -49,9 +48,9 @@ pub use interior::Inside;
 pub use model::{Bucket, CpuMaterial, CpuModel};
 pub use texture::CpuTexture;
 
-use index::{Enabled, ModelRef, WorldIndex};
 use or_world::pick::{Ray, Shape};
 use or_world::pool;
+use or_world_gta6::index::{Enabled, ModelRef, WorldIndex};
 use or_world_gta6::interior;
 pub(crate) use or_world_gta6::stream;
 use pool::{soonest, Pool};

@@ -6,12 +6,13 @@
 
 use std::path::{Path, PathBuf};
 
-use or_project::adopt::{Recognised, Recogniser};
+use or_project::adopt::{claimed, Recognised, Recogniser};
+use or_project::content::folder::start_folder;
 use or_project::content::Content;
 use or_project::{Contribution, Module, ModuleKind};
 
 use crate::model::{Particles, FILE};
-use crate::plan::{contribution, module_folder};
+use crate::plan::{contribution, WHAT};
 
 /// The id of the particles content an adoption makes.
 const ID: &str = "particles";
@@ -43,19 +44,8 @@ impl Recogniser for ParticlePack {
             return Ok(None);
         }
         let model = Particles::read(folder).map_err(|e| e.to_string())?;
-        let sources: Vec<PathBuf> = model
-            .assets
-            .iter()
-            .map(|a| folder.join(a.source.replace('/', std::path::MAIN_SEPARATOR_STR)))
-            .collect();
-        // The file of the model, and everything inside a source it names.
-        let claimed: Vec<PathBuf> = files
-            .iter()
-            .filter(|file| {
-                **file == folder.join(FILE) || sources.iter().any(|s| file.starts_with(s))
-            })
-            .cloned()
-            .collect();
+        let sources = model.assets.iter().map(|a| a.source.as_str());
+        let claimed = claimed(folder, FILE, sources, files);
         let names: Vec<&str> = model.assets.iter().map(|a| a.source.as_str()).collect();
         let summary = format!(
             "{} particle file(s): {}",
@@ -74,10 +64,6 @@ impl Recogniser for ParticlePack {
 
 /// Make the folder of the particles module `module`: the folder, and an empty `effects.json` in it unless it has one.
 pub fn start_module(project_folder: &Path, module: &Module) -> Result<(), String> {
-    let folder = module_folder(project_folder, module).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    if folder.join(FILE).exists() {
-        return Ok(());
-    }
-    Particles::new().write(&folder).map_err(|e| e.to_string())
+    let empty = |folder: &Path| Particles::new().write(folder);
+    start_folder(project_folder, module, WHAT, FILE, empty)
 }

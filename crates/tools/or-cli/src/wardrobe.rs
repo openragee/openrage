@@ -323,7 +323,7 @@ fn build_of(args: &[String]) -> Result<ExitCode, Failure> {
         &plans,
         &root,
         &remap,
-        Some(&or_source::cook::cook_source),
+        Some(&crate::project::build_cook),
         &|_| {},
         &watch.watch,
     );

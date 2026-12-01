@@ -16,7 +16,7 @@ pub struct Watch {
 
 impl Watch {
     /// `Err` when somebody asked the build to stop, which the step in hand returns at once.
-    pub(crate) fn go_on(&self) -> Result<(), BuildError> {
+    pub(crate) fn stop_if_asked(&self) -> Result<(), BuildError> {
         match self.cancel.is_set() {
             true => Err(BuildError::Stopped),
             false => Ok(()),
@@ -24,13 +24,13 @@ impl Watch {
     }
 
     /// The file the build is working on, and how many of the plan's `total` bytes are done.
-    pub(crate) fn at(&self, path: &str, done: u64, total: u64) {
+    pub(crate) fn report(&self, path: &str, done: u64, total: u64) {
         self.progress.now_on(path);
         self.progress.reached(done, total);
     }
 
     /// Every one of the plan's `total` bytes is done in the step that ends.
-    pub(crate) fn all(&self, total: u64) {
+    pub(crate) fn report_done(&self, total: u64) {
         self.progress.reached(total, total);
     }
 }

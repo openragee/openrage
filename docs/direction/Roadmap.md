@@ -1152,7 +1152,7 @@ says it is not read until it is opened. `reparent` gives a new handle to every n
 reads through the archive renamed, wherever its row now sits, so a nested archive moved out of one
 archive still reads and saves once that one is renamed on disk. `register_archive` refuses with an
 error once the ids are used, where it panicked.
-`src/state/what_archive_rows_still_get_wrong_after_r20g.rs` holds each clause, and each of its tests
+`src/state/a_rename_on_disk_waits_for_the_extraction_reading_it.rs` holds each clause, and each of its tests
 failed before its fix, or with the fix taken out, except two: the guard that an archive which will
 not open ends the wait, which no earlier design failed, and the move half of the refused rename,
 which [R25j](#r25j-a-drag-carries-every-selected-row) already held. What is left: a renamed
@@ -1194,7 +1194,7 @@ move on disk, an undo or redo, a defragment and an overlay refresh still ask `no
 also holds the files its rows sit in or are, as
 [R20h](#r20h-what-archive-rows-still-get-wrong-after-r20g) left them: the last two unload the
 archive's row, so an archive already open under the rows is held as well.
-`src/state/what_archive_rows_still_get_wrong_after_r20h.rs` holds the drag, the save, the defragment
+`src/state/an_extraction_holds_back_only_the_files_it_reads.rs` holds the drag, the save, the defragment
 and refresh, the count that reads nothing and the mended archive, and
 `src/ui/the_counts_of_only_one_type_read_nothing_until_clicked.rs` drives the real menu; each failed
 before its fix, or with the fix taken out. What is left: a drag out of a very large selection, an
@@ -6294,7 +6294,7 @@ fixed before its heading so that a window narrower than that narrows it (`questi
 `src/ui/panels/mod.rs`). The guess that a long texture name widened the question was wrong: the one
 label already wrapped at 760 points. What failed was that the rows after a wrap began under the
 file's line, and that a window narrower than 760 clipped the question at both edges.
-`src/state/what_converting_still_gets_wrong_after_r55c.rs` holds each. Five tests failed before the
+`src/state/converting_is_listed_and_asked_inside_its_panel.rs` holds each. Five tests failed before the
 fix: `a_gltf_exports_write_is_listed_as_an_export_and_cancel_export_reaches_it` and
 `an_export_as_write_is_listed_as_an_export_and_cancel_export_reaches_it` (both listed as
 "Extracting"), `the_palette_and_its_key_convert_the_open_document_with_no_row_selected` (the
@@ -8042,7 +8042,7 @@ through a `..`, or in another case where the disk ignores case, is the folder a 
 `starts_with` compared spellings. The read of the install for Uses takes its turn: a mount cannot
 stop, so a read a save drops runs on unheard, and the next waits for it, while a read dropped before
 its turn does not begin; the placements and bounds reads stop at their next map or bound and are not
-held. `src/state/what_a_write_still_does_not_ask_after_r60h.rs` holds each. Its one test that passed
+held. `src/state/every_write_into_a_folder_a_job_reads_is_refused.rs` holds each. Its one test that passed
 before the fix is the cut file sent to the Recycle Bin, a guard on a call that was already there;
 R60h's glTF sidecar test was seen failing with the sidecars' names left out of the paths asked
 about. Left: the jobs are asked before an extraction's or a conversion's Replace, Skip or Keep both,
@@ -8092,7 +8092,7 @@ in another case; the case-spelling test is the disk's to answer, so hosted Linux
 negative check and the `..` spelling only, and it starts a pack build with `building` and never
 calls `ended` for `JobKind::DlcPack`; the guard in `poll_extract_job` that spares Uses a read after
 an extraction that skipped every item has no test; and the header of
-`src/state/what_a_write_still_does_not_ask_after_r60h.rs` omits the drag and the cut paste it
+`src/state/every_write_into_a_folder_a_job_reads_is_refused.rs` omits the drag and the cut paste it
 covers. The cost of `no_job_touches` on the UI thread is
 [R59f](#r59f-performance-and-cache-tuning)'s.
 

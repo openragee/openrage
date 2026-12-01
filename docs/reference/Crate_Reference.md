@@ -529,7 +529,7 @@ recorded testimony and the behaviour baselines
 ([Oracle_Testimony.md](../guides/Oracle_Testimony.md)).
 
 **or-kraken.** Decodes Oodle Kraken, the compressor most of RDR2's larger bodies use, through the
-pure-Rust `oozextract` port of ooz, vendored in its `oozextract` directory with one fix. It is a crate of its own so that the port's panics end in it
+pure-Rust `oozextract` port of ooz, vendored in its `oozextract` directory with one fix and without its asynchronous readers. It is a crate of its own so that the port's panics end in it
 (`.cargo/config.toml` compiles it with LLVM, which unwinds, where the rest of a development build is
 Cranelift, which does not) and so that the port's unstated licence stays out of `or-io`, which
 reaches it only through its `oodle` feature. It hands the port one 256 KiB quantum at a time, since
@@ -1514,7 +1514,7 @@ what it made, and for a game's file the hash of its own first cook in `asset.jso
 - Shipped Legacy files state a compressed texture's `mip_stride` per row of texels, a
   quarter of a row of blocks
   (`every_shipped_compressed_texture_states_its_stride_per_row_of_texels`), and
-  `GrcTextureFormat::legacy_mip_stride` is that word for `or-source`, `GrcTexture::set_pixels`
+  `GrcTextureFormat::gen8_mip_stride` is that word for `or-source`, `GrcTexture::set_pixels`
   and `GrcTexture::from_png`, and the retargeting between Legacy and Enhanced states and
   reads it (`a_texture_keeps_the_mip_stride_every_shipped_one_states_through_both_targets`).
   ⚠ The app's loose-DDS document still states a row of blocks.
@@ -1686,8 +1686,7 @@ once, a `CollisionSet` holds colliders by key with the transform that places
 each, and the set answers a ray, a swept sphere, a box overlap and the ground
 under a point in world space. What reads one of `or-io`'s declared bounds into
 those shapes is this crate's (`crates/domain/or-world-gta5/src/collision/bound.rs`):
-`BoundCollider::new` is the trait `collision::OfBound`, which a caller brings
-into scope, over the core's `BoundCollider::of_shapes`, which refuses a shape that is not sound whoever hands it (`a_collider_of_shapes_refuses_a_shape_that_is_no_number_and_names_its_piece`); the ground asked at a
+`collision::bound_collider` builds on the core's `BoundCollider::of_shapes`, which refuses a shape that is not sound whoever hands it (`a_collider_of_shapes_refuses_a_shape_that_is_no_number_and_names_its_piece`); the ground asked at a
 height the query itself answered, with no rise, is the same ground, since what
 lies within a rounding of the top of the probe is looked for first
 (`the_ground_asked_at_the_height_it_answered_with_no_rise_is_the_same_ground`:
@@ -1713,7 +1712,7 @@ documents (`crates/domain/or-world-gta6/src/index_mount.rs`), the scan of an arc
 (`crates/domain/or-world-gta6/src/index_scan.rs`) and the world states
 (`crates/domain/or-world-gta6/src/index_states.rs`). ⚠ `index::open` and `index::build` are handed the key snapshot,
 and `index::open` and `index::keys` the configuration folder: the crate takes neither from the app, and
-`src/state/gta6_worldview/index_shell.rs` is where the app gives its own. `occluders` streams
+`src/state/gta6_worldview/index.rs` is where the app gives its own. `occluders` streams
 the occluders of the maps near a view through the core's `Pool`; `material` is a model's
 material record (`CpuMaterial`); and `ambient` holds the ambient scales of an interior, by which the
 streaming tells indoors from outdoors. The feature `made-up` builds
@@ -1725,7 +1724,7 @@ What [R71b](../direction/Roadmap.md#r71b-the-gta-vi-world-behind-the-contract)'s
 document. The move changed no behaviour: the tests of the moved files run in their new crates,
 changed in imports alone, and `the_world_reads_as_its_reference_says` held after it to the digests
 written before it, and failed with the key snapshot kept from `index::build`. The app keeps
-`src/state/gta6_worldview/index_shell.rs` (the configuration folder and key snapshot it opens with,
+`src/state/gta6_worldview/index.rs` (the configuration folder and key snapshot it opens with,
 and `land_and_water`) and every file of the viewer that names the renderer or the app. ⚠ A line a
 moved file logs below an error no longer reaches the terminal, and one below `info` no longer
 reaches the Log panel: both are filtered by crate (`src/diagnostics/mod.rs`). Left: the rest of part 4 and part 5;
@@ -2780,7 +2779,7 @@ values and the canonical writer.
   decompressed payload with pointer resolution, read as bytes; `PgRscBuilder`
   lays one out.
 - System memory is addressed from `0x50000000` and graphics memory from
-  `0x60000000` (`crates/io/or-io/src/constants.rs`). `IoError`
+  `0x60000000` (`crates/io/or-io/src/constants.rs`). `Error`
   (`crates/io/or-io/src/error.rs`) is this machinery's error.
 - ⚠ `ErrorMode::Lenient`, the default, succeeds with less than the file holds:
   a dictionary skips an entry it cannot read. A read path with no compiled
@@ -3378,7 +3377,10 @@ the format-agnostic timeline both previews use.
 A paged format is three registrations and no lines in `src/`: a `FormatHandler`
 in `src/state/format_handlers.rs` (which extensions name it), a
 `PayloadHandler` (how to read, write and create it) and a `FormatCapabilities`
-row (what the editor can do with it). A `kinds` row is optional; without one
+row (what the editor can do with it). A builtin `PayloadHandler` reads through
+`or_io::from_bytes_as`, which picks the owned root from the extension and the
+RSC7 version, and saves through `Asset::to_bytes_repairing`; only `.ypt` (its
+canonical step) and `.ysc` (its decompiled listing) add to that. A `kinds` row is optional; without one
 the row is visibly provisional
 (`a_format_nobody_described_gets_an_obviously_provisional_row`).
 `src/state/adding_a_format.rs` declares a format inside itself and walks
@@ -3423,7 +3425,7 @@ edits returns them from `edited_sections`, and `src/state/gta6_resource_save.rs`
 loose resource.
 
 `src/state/capabilities.rs` is the table, builtins plus a process-global behind
-a lock, keyed by `kind` because a `FormatId` cannot name an archive, a text
+a lock (per thread in a test build, `plugins/README.md`), keyed by `kind` because a `FormatId` cannot name an archive, a text
 document or a metadata document. Every other field is an `Option` cell, and
 `None` is the usual answer:
 

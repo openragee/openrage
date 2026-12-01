@@ -6,7 +6,7 @@
 use super::gta6_chunk_table::Chunk;
 use super::rpf9_scan::{RPF9_SLOT, STREAM_CAPS};
 use super::rpf9_write::{cuts, SECTION_LIMIT};
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// The resource version of each headerless type code, the same on every row of that code.
 pub const VERSIONS: [(u32, u8); 36] = [
@@ -48,8 +48,8 @@ pub const VERSIONS: [(u32, u8); 36] = [
     (0x73, 0x03), // navigation metadata
 ];
 
-fn bad(why: String) -> IoError {
-    IoError::Invalid {
+fn bad(why: String) -> Error {
+    Error::Invalid {
         what: "a headerless resource's table row".into(),
         why,
     }

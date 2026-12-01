@@ -167,7 +167,8 @@ pub fn replaced_with_markers(
     watch: Watch<'_>,
 ) -> Result<Replaced, MediaError> {
     let target = target(file, stream)?;
-    let (samples, rate, channels) = read_wav_samples(wav).map_err(MediaError::Encode)?;
+    let (samples, rate, channels) =
+        read_wav_samples(wav).map_err(|e| MediaError::Encode(e.to_string()))?;
     let (pcm, mut fitted) = fit(&samples, rate, channels, &target, length, watch)?;
     if target.from == Codec::Xma {
         return from_xma::replaced(file, stream, &pcm, target, (length, markers), fitted, watch);

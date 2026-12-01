@@ -6,7 +6,7 @@ use or_io::container::rpf::{GtaViKeys, GTA6_SNAPSHOT_ENV};
 use or_io::meta::binary::layout::ContainerLayout;
 use or_io::meta::binary::pso::table_strings::write_adding_strings;
 use or_io::meta::binary::{parse_meta_binary_full, write_meta_binary};
-use or_io::meta::{BinaryFormat, Diagnostics, ErrorMode, MetaInstance, Value};
+use or_io::meta::{BinaryFormat, DecodeGaps, ErrorMode, MetaInstance, Value};
 
 pub fn run(args: &[String]) -> ExitCode {
     let Some(sub) = args.first() else {
@@ -79,12 +79,12 @@ fn cmd_info(args: &[String]) -> Result<ExitCode, String> {
 pub(crate) type Document = (
     MetaInstance,
     Option<or_io::meta::binary::MetaLayout>,
-    Diagnostics,
+    DecodeGaps,
 );
 
 /// A metadata document through the reader its leading bytes pick.
 pub(crate) fn read_instance(bytes: &[u8], mode: ErrorMode) -> Result<Document, String> {
-    let mut diags = Diagnostics::new(mode);
+    let mut diags = DecodeGaps::new(mode);
     if let Some(instance) = gta6_headerless(bytes) {
         return Ok((instance?, None, diags));
     }
@@ -147,7 +147,7 @@ pub(crate) const CHECKSUM_KEPT: &str =
 
 /// Whether `layout` is a GTA VI PSO, which carries a `CHKS` checksum no save recomputes.
 pub(crate) fn keeps_a_checksum(layout: &or_io::meta::binary::MetaLayout) -> bool {
-    matches!(&layout.container, ContainerLayout::Pso(p) if p.is_table_form() || p.is_gta6())
+    matches!(&layout.container, ContainerLayout::Pso(p) if p.is_table_form() || p.is_gta_vi())
 }
 
 /// For a GTA VI form, whether a save of the unedited tree gives back `stored`, the bytes it was
@@ -287,7 +287,7 @@ fn export_xml(bytes: &[u8], mode: ErrorMode) -> Result<String, String> {
     if let Some(instance) = gta6_headerless(bytes) {
         return or_io::meta::write_meta(&instance?).map_err(|e| e.to_string());
     }
-    let mut diags = Diagnostics::new(mode);
+    let mut diags = DecodeGaps::new(mode);
     if or_io::meta::detect_binary_format(bytes).is_some() {
         let (instance, layout) =
             parse_meta_binary_full(schema(), bytes, &mut diags).map_err(|e| e.to_string())?;
@@ -407,7 +407,7 @@ fn cmd_from_xml(args: &[String]) -> Result<ExitCode, String> {
                 or_io::meta::canonical::import(schema(), &xml, format, None)
                     .map_err(|e| e.to_string())?
             } else {
-                let mut diags = Diagnostics::lenient();
+                let mut diags = DecodeGaps::lenient();
                 let (_, layout) = parse_meta_binary_full(schema(), &donor, &mut diags)
                     .map_err(|e| format!("{}: {e}", like.display()))?;
                 let typed = or_io::meta::canonical::typed_by(schema(), Some(&layout));
@@ -532,7 +532,7 @@ fn install_type_tables(game_root: &Path) {
         ) {
             return ControlFlow::Continue(());
         }
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         if let Ok((_, layout)) = parse_meta_binary_full(schema(), &bytes, &mut diags) {
             type_tables::fill(&mut library, &type_tables::of_layout(&layout));
         }
@@ -552,7 +552,7 @@ fn cmd_rewrite(args: &[String]) -> Result<ExitCode, String> {
     let bytes = read(input)?;
     let format = or_io::meta::detect_binary_format(&bytes)
         .ok_or_else(|| format!("{} is not a binary metadata file", input.display()))?;
-    let mut diags = Diagnostics::new(opts.error_mode());
+    let mut diags = DecodeGaps::new(opts.error_mode());
     let (instance, layout) = parse_meta_binary_full(schema(), &bytes, &mut diags)
         .map_err(|e| format!("{}: {e}", input.display()))?;
     let written = write_meta_binary(format, Some(&layout), &instance).map_err(|e| e.to_string())?;
@@ -699,7 +699,7 @@ fn cmd_types(args: &[String]) -> Result<ExitCode, String> {
             or_io::meta::binary::Container::Meta(format) => format,
             _ => return ControlFlow::Continue(()),
         };
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok(instance) =
             or_io::meta::binary::parse_meta_binary_with(schema(), &bytes, &mut diags)
         else {
@@ -893,7 +893,7 @@ fn roundtrip_one(path: &Path, mode: ErrorMode) -> Outcome {
         return outcome;
     };
 
-    let mut diags = Diagnostics::new(mode);
+    let mut diags = DecodeGaps::new(mode);
     let (instance, layout) = match parse_meta_binary_full(schema(), &bytes, &mut diags) {
         Ok(v) => v,
         Err(e) => {
@@ -1200,7 +1200,7 @@ fn print_gta6_xml(name: &str, bytes: &[u8]) -> Result<(), String> {
         );
         return Ok(());
     }
-    let document = (instance, None, Diagnostics::lenient());
+    let document = (instance, None, DecodeGaps::lenient());
     print_document(name, label, bytes.len(), &document);
     match untyped {
         Some(missing) => println!(

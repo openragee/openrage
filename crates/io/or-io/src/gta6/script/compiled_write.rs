@@ -160,7 +160,7 @@ pub fn set_float(body: &mut [u8], offset: usize, value: f32) -> Result<(), EditE
 
 #[cfg(test)]
 mod tests {
-    use byteorder::{ByteOrder, LE};
+    use crate::bytes::le;
 
     use super::*;
     use crate::gta6::script::compiled::{check_copy, length, HEADER_LEN};
@@ -179,11 +179,11 @@ mod tests {
     /// A body around `code`, with `tail` bytes standing for the tables after the code.
     fn body(code: &[Instruction], tail: &[u8]) -> Vec<u8> {
         let mut b = vec![0u8; HEADER_LEN];
-        LE::write_u32(&mut b[0x10..], 0x1234_5678);
-        LE::write_u32(&mut b[0x24..], check_copy(0x1234_5678));
-        LE::write_u64(&mut b[0xE8..], 0x5000_0000 + HEADER_LEN as u64);
+        le::write_u32(&mut b[0x10..], 0x1234_5678);
+        le::write_u32(&mut b[0x24..], check_copy(0x1234_5678));
+        le::write_u64(&mut b[0xE8..], 0x5000_0000 + HEADER_LEN as u64);
         let bytes: Vec<u8> = code.iter().flat_map(encode).collect();
-        LE::write_u32(&mut b[0xF8..], bytes.len() as u32);
+        le::write_u32(&mut b[0xF8..], bytes.len() as u32);
         b.extend(bytes);
         b.extend_from_slice(tail);
         b

@@ -31,7 +31,8 @@ impl AppState {
             kind,
             folder,
             None,
-        )?;
+        )
+        .map_err(|e| e.to_string())?;
         self.workbench.selected_content = Some(id.clone());
         self.workbench.want_scan();
         self.record_step(tr!(
@@ -54,7 +55,8 @@ impl AppState {
         let Some(project) = self.project_path.clone() else {
             return Err(tr!("No project is open").into());
         };
-        let linked = add_project_links(&mut self.project_carried.container, &project, folder)?;
+        let linked = add_project_links(&mut self.project_carried.container, &project, folder)
+            .map_err(|e| e.to_string())?;
         self.workbench.selected_content = linked.ids.first().cloned();
         self.workbench.want_scan();
         let ids = linked.ids.join(", ");
@@ -78,7 +80,7 @@ impl AppState {
         if let Some(why) = self.read_only_reason() {
             return Err(why);
         }
-        remove_link(&mut self.project_carried.container, id)?;
+        remove_link(&mut self.project_carried.container, id).map_err(|e| e.to_string())?;
         if self.workbench.selected_content.as_deref() == Some(id) {
             self.workbench.selected_content = None;
         }

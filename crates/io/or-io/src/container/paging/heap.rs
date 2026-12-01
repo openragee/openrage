@@ -12,7 +12,7 @@
 //! table would need it.
 
 use crate::constants::STRING_ALIGNMENT;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 use crate::Generation;
 
 use crate::desc::PagingModel;
@@ -315,7 +315,7 @@ impl ResourceHeap {
     pub fn patch_ptr(&mut self, offset: u32, target: u64) -> Result<()> {
         let offset = offset as usize;
         if offset + 8 > self.virtual_data.len() {
-            return Err(IoError::SerializationFailed {
+            return Err(Error::SerializationFailed {
                 offset: offset as u64,
                 message: "Pointer patch offset out of bounds".to_string(),
             });
@@ -336,7 +336,7 @@ impl ResourceHeap {
 
     pub fn write_bytes_at(&mut self, offset: usize, bytes: &[u8]) -> Result<()> {
         if offset + bytes.len() > self.virtual_data.len() {
-            return Err(IoError::SerializationFailed {
+            return Err(Error::SerializationFailed {
                 offset: offset as u64,
                 message: format!(
                     "Write of {} bytes at offset {offset} exceeds virtual data length {}",
@@ -351,7 +351,7 @@ impl ResourceHeap {
 
     pub fn write_u64_at(&mut self, offset: usize, value: u64) -> Result<()> {
         if offset + 8 > self.virtual_data.len() {
-            return Err(IoError::SerializationFailed {
+            return Err(Error::SerializationFailed {
                 offset: offset as u64,
                 message: "Write offset out of bounds".to_string(),
             });
@@ -362,7 +362,7 @@ impl ResourceHeap {
 
     pub fn write_u32_at(&mut self, offset: usize, value: u32) -> Result<()> {
         if offset + 4 > self.virtual_data.len() {
-            return Err(IoError::SerializationFailed {
+            return Err(Error::SerializationFailed {
                 offset: offset as u64,
                 message: "Write offset out of bounds".to_string(),
             });
@@ -373,7 +373,7 @@ impl ResourceHeap {
 
     pub fn write_u16_at(&mut self, offset: usize, value: u16) -> Result<()> {
         if offset + 2 > self.virtual_data.len() {
-            return Err(IoError::SerializationFailed {
+            return Err(Error::SerializationFailed {
                 offset: offset as u64,
                 message: "Write offset out of bounds".to_string(),
             });
@@ -384,7 +384,7 @@ impl ResourceHeap {
 
     pub fn write_f32_at(&mut self, offset: usize, value: f32) -> Result<()> {
         if offset + 4 > self.virtual_data.len() {
-            return Err(IoError::SerializationFailed {
+            return Err(Error::SerializationFailed {
                 offset: offset as u64,
                 message: "Write offset out of bounds".to_string(),
             });
@@ -409,7 +409,7 @@ impl ResourceHeap {
     pub fn patch_bytes(&mut self, offset: u32, data: &[u8]) -> Result<()> {
         let offset = offset as usize;
         if offset + data.len() > self.virtual_data.len() {
-            return Err(IoError::SerializationFailed {
+            return Err(Error::SerializationFailed {
                 offset: offset as u64,
                 message: format!(
                     "Patch offset {} + len {} exceeds virtual data size {}",

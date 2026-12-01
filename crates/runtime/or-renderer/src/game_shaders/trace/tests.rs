@@ -134,7 +134,7 @@ fn a_walk_is_bound_by_what_the_pass_fills_and_refused_where_it_binds_more() {
     let more = wgsl(&format!(
         "{BOUND}\n@group(0) @binding(3) var<storage, read> table: array<u32>;\n{entry}"
     ));
-    let why = bindings_of(&more).unwrap_err();
+    let why = bindings_of(&more).unwrap_err().to_string();
     assert!(why.contains("table"), "{why}");
 }
 

@@ -12,6 +12,7 @@ use std::path::Path;
 
 use or_io::meta::{MetaDocument, MetaInstance, Value};
 pub use or_project::content::facts::{stays_inside, Depth};
+use or_source::{metadata, textures};
 use or_world_gta5::keys;
 use or_world_gta5::map_types::ArchetypeKind;
 use or_world_gta5::{field, MapData, MapTypes};
@@ -135,10 +136,10 @@ pub struct SourceFact {
 /// What a source of `kind` that cooks to a file of `extension` is for in a set; none for a kind a maps module does not hold.
 pub(crate) fn role_of(kind: &str, extension: &str) -> Option<Role> {
     match (kind, extension) {
-        ("metadata", "ymap") => Some(Role::Map),
-        ("metadata", "ytyp") => Some(Role::Types),
-        ("drawable" | "drawables" | "fragment", _) => Some(Role::Model),
-        ("textures", _) => Some(Role::Textures),
+        (metadata::KIND, "ymap") => Some(Role::Map),
+        (metadata::KIND, "ytyp") => Some(Role::Types),
+        (textures::KIND, _) => Some(Role::Textures),
+        _ if or_source::is_model_kind(kind) => Some(Role::Model),
         _ => None,
     }
 }
@@ -366,7 +367,7 @@ fn look(folder: &Path, path: &str, depth: Depth, names: Names<'_>) -> Fact {
     }
     let described = match or_source::cook::describe(&dir) {
         Ok(described) => described,
-        Err(why) => return Fact::Unreadable(why),
+        Err(why) => return Fact::Unreadable(why.to_string()),
     };
     let mut fact = SourceFact {
         kind: described.kind,
@@ -388,51 +389,68 @@ fn look(folder: &Path, path: &str, depth: Depth, names: Names<'_>) -> Fact {
     }
     if depth >= Depth::Open {
         fact.inside = match fact.role() {
-            Some(Role::Map | Role::Types) => Some(read_inside(&dir, &fact.extension, names)),
+            Some(Role::Map | Role::Types) => {
+                Some(read_inside(&dir, &fact.extension, names).map_err(|e| e.to_string()))
+            }
             _ => None,
         };
     }
     Fact::Source(Box::new(fact))
 }
 
+/// Why a map or type source could not be cooked or read.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum Error {
+    #[error("{0}")]
+    Source(String),
+    #[error("does not read as a metadata document: {0}")]
+    Document(String),
+    #[error("is no map file: its root is not a CMapData")]
+    NotAMap,
+    #[error("is no type file: its root is not a CMapTypes")]
+    NotATypeFile,
+    #[error("a .{0} file is neither a map file nor a type file")]
+    UnsupportedExtension(String),
+    #[error("the entity has no record a map file holds")]
+    NoEntityRecord,
+}
+
 /// The cooked bytes of the metadata source in `dir`.
-pub fn cooked(dir: &Path) -> Result<Vec<u8>, String> {
-    let source = or_source::asset::Source::open(dir).map_err(|p| p.message)?;
+pub fn cooked(dir: &Path) -> Result<Vec<u8>, Error> {
+    let source = or_source::asset::Source::open(dir).map_err(|p| Error::Source(p.message))?;
     or_source::metadata::compile(&source)
         .map(|compiled| compiled.bytes)
         .map_err(|problems| {
-            problems
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join("; ")
+            Error::Source(
+                problems
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            )
         })
 }
 
 /// What the file the source in `dir` cooks to states, of the kind `extension` says.
-pub fn read_inside(dir: &Path, extension: &str, names: Names<'_>) -> Result<Inside, String> {
+pub fn read_inside(dir: &Path, extension: &str, names: Names<'_>) -> Result<Inside, Error> {
     let bytes = cooked(dir)?;
     inside_of(&bytes, extension, names)
 }
 
 /// What a `.ymap` or `.ytyp` file states.
-pub fn inside_of(bytes: &[u8], extension: &str, names: Names<'_>) -> Result<Inside, String> {
+pub fn inside_of(bytes: &[u8], extension: &str, names: Names<'_>) -> Result<Inside, Error> {
     let document = MetaDocument::parse(or_io::meta::default_library(), bytes.to_vec())
-        .map_err(|e| format!("does not read as a metadata document: {e}"))?;
+        .map_err(|e| Error::Document(e.to_string()))?;
     match extension {
         "ymap" => {
-            let map = MapData::new(&document.instance)
-                .ok_or_else(|| "is no map file: its root is not a CMapData".to_string())?;
+            let map = MapData::new(&document.instance).ok_or(Error::NotAMap)?;
             Ok(Inside::Map(Box::new(read_map(&map, names))))
         }
         "ytyp" => {
-            let types = MapTypes::new(&document.instance)
-                .ok_or_else(|| "is no type file: its root is not a CMapTypes".to_string())?;
+            let types = MapTypes::new(&document.instance).ok_or(Error::NotATypeFile)?;
             Ok(Inside::Types(Box::new(read_types(&types, names))))
         }
-        other => Err(format!(
-            "a .{other} file is neither a map file nor a type file"
-        )),
+        other => Err(Error::UnsupportedExtension(other.to_string())),
     }
 }
 
@@ -458,12 +476,15 @@ fn entity_fact(entity: &or_world_gta5::Entity<'_>, names: Names<'_>) -> EntityFa
 pub fn entity_fact_of(
     entity: &or_io::meta::typed::CEntityDefAny,
     names: Names<'_>,
-) -> Result<EntityFact, String> {
-    match crate::operation::Record::entity(entity)?.0 {
+) -> Result<EntityFact, Error> {
+    match crate::operation::Record::entity(entity)
+        .map_err(Error::Source)?
+        .0
+    {
         Value::Struct(inst) | Value::Pointer(Some(inst)) => {
             Ok(entity_fact(&or_world_gta5::Entity::new(&inst), names))
         }
-        _ => Err("the entity has no record a map file holds".to_string()),
+        _ => Err(Error::NoEntityRecord),
     }
 }
 

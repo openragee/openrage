@@ -10,14 +10,14 @@
 
 use std::io::{Read, Seek, SeekFrom};
 
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 
 use super::gta6_archive::{Gta6Archive, Gta6Entry};
 use super::gta6_chunk_table::Chunk;
 use super::rpf9::{Rpf9Header, RPF9_HEADER_SIZE, RPF9_MAGIC};
 use super::rpf9_scan::read_rpf9_body;
 use super::rpf9_toc::GtaViKeys;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// The content cipher type (type 17): an entry whose cipher record states it has a CTR-enciphered body
 /// whose plaintext is zlib. Other cipher types are not opened here.
@@ -31,15 +31,15 @@ fn read_at<R: Read + Seek>(src: &mut R, offset: u64, len: usize) -> Result<Vec<u
     Ok(buf)
 }
 
-fn mount_io(source: std::io::Error) -> IoError {
-    IoError::Invalid {
+fn mount_io(source: std::io::Error) -> Error {
+    Error::Invalid {
         what: "reading an RPF9 archive".into(),
         why: source.to_string(),
     }
 }
 
-fn no_entry_row(entry: &Gta6Entry) -> IoError {
-    IoError::Invalid {
+fn no_entry_row(entry: &Gta6Entry) -> Error {
+    Error::Invalid {
         what: "an RPF9 entry".into(),
         why: format!(
             "entry {} has no entry row, so its start is unknown",
@@ -91,7 +91,7 @@ impl Gta6Mount {
             return Ok(false);
         };
         let head = read_at(src, start, 4)?;
-        Ok(LE::read_u32(&head) == RPF9_MAGIC)
+        Ok(le::read_u32(&head) == RPF9_MAGIC)
     }
 
     /// Mount the nested archive `entry` points at, decrypting its table at `base + entry.start`. The
@@ -123,7 +123,7 @@ impl Gta6Mount {
         // A sized row with a chunk table is read by that table. The detector below reads a body by
         // its contents and can end at a chunk boundary, returning a cut-off body with no error.
         if let (Some(stored), Some(real)) = (entry.stored, entry.real) {
-            let body_bad = |why: String| IoError::Invalid {
+            let body_bad = |why: String| Error::Invalid {
                 what: "an RPF9 entry body".into(),
                 why: format!("entry {} {why}", entry.index),
             };
@@ -176,7 +176,7 @@ impl Gta6Mount {
         }
         found
             .map(|(_, bytes)| bytes)
-            .map_err(|source| IoError::Invalid {
+            .map_err(|source| Error::Invalid {
                 what: "an RPF9 entry body".into(),
                 why: source.to_string(),
             })
@@ -194,7 +194,7 @@ impl Gta6Mount {
         let Some((sections, stored)) = self.deflated_row(entry) else {
             return Ok(None);
         };
-        let refused = |why: String| IoError::Invalid {
+        let refused = |why: String| Error::Invalid {
             what: "an RPF9 entry body".into(),
             why: format!("entry {} {why}", entry.index),
         };
@@ -290,11 +290,11 @@ impl Gta6Mount {
             });
         };
         if cipher.cipher_type != CONTENT_CIPHER_TYPE {
-            return Err(IoError::RpfEncryptionUnsupported {
+            return Err(Error::RpfEncryptionUnsupported {
                 key_id: cipher.key_id,
             });
         }
-        let body_bad = |why: String| IoError::Invalid {
+        let body_bad = |why: String| Error::Invalid {
             what: "a content-ciphered RPF9 entry".into(),
             why,
         };
@@ -319,7 +319,7 @@ impl Gta6Mount {
 
         // Decipher only the enciphered ranges, each at its absolute counter. The CTR pass itself holds
         // the key material (`content_decrypt`), so the first failure (a missing key) stops it.
-        let mut cipher_err: Option<IoError> = None;
+        let mut cipher_err: Option<Error> = None;
         super::gta6_content::decrypt_extent(
             &mut body,
             &cipher.framing,
@@ -374,7 +374,7 @@ impl Gta6Mount {
             .archive
             .entry_extra(entry.index as usize)
             .and_then(|extra| extra.nested)
-            .ok_or_else(|| IoError::Invalid {
+            .ok_or_else(|| Error::Invalid {
                 what: "a content-ciphered RPF9 entry".into(),
                 why: format!(
                     "entry {} has no 24-byte size and no 20-byte descriptor, so its body cannot be \
@@ -402,7 +402,7 @@ impl Gta6Mount {
         entry: &Gta6Entry,
         keys: &GtaViKeys,
     ) -> Result<Vec<u8>> {
-        let body_bad = |why: String| IoError::Invalid {
+        let body_bad = |why: String| Error::Invalid {
             what: "a content-ciphered RPF9 entry".into(),
             why,
         };
@@ -413,7 +413,7 @@ impl Gta6Mount {
             )));
         };
         if cipher.cipher_type != CONTENT_CIPHER_TYPE {
-            return Err(IoError::RpfEncryptionUnsupported {
+            return Err(Error::RpfEncryptionUnsupported {
                 key_id: cipher.key_id,
             });
         }
@@ -435,7 +435,7 @@ impl Gta6Mount {
             )));
         }
         let mut body = read_at(&mut src, body_start, stored as usize)?;
-        let mut cipher_err: Option<IoError> = None;
+        let mut cipher_err: Option<Error> = None;
         super::gta6_content::decrypt_extent(
             &mut body,
             &cipher.framing,
@@ -460,7 +460,7 @@ impl Gta6Mount {
     /// and must equal the inflated length. The caller decrypts the stored bytes once, tries the
     /// table-free resource reader, and inflates here only when that reader declines.
     pub fn inflate_deciphered_stored(&self, stored: &[u8], entry: &Gta6Entry) -> Result<Vec<u8>> {
-        let body_bad = |why: String| IoError::Invalid {
+        let body_bad = |why: String| Error::Invalid {
             what: "a content-ciphered RPF9 entry".into(),
             why,
         };

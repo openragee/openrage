@@ -22,8 +22,8 @@ use or_io::meta::binary::parse_meta_binary_full;
 use or_io::meta::canonical;
 use or_io::meta::instance::HashedString;
 use or_io::meta::{
-    build_library, detect_binary_format, write_meta_binary, BinaryFormat, Diagnostics,
-    MetaInstance, SchemaLibrary, Value,
+    build_library, detect_binary_format, write_meta_binary, BinaryFormat, DecodeGaps, MetaInstance,
+    SchemaLibrary, Value,
 };
 
 /// Every name here is one the default hash index carries, so the reader
@@ -144,8 +144,8 @@ fn read(bytes: &[u8]) -> Result<Option<MetaInstance>, String> {
     SWEEPING.with(|s| s.set(true));
     let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
         let library = SchemaLibrary::default();
-        let _ = parse_meta_binary_full(&library, bytes, &mut Diagnostics::strict());
-        parse_meta_binary_full(&library, bytes, &mut Diagnostics::lenient())
+        let _ = parse_meta_binary_full(&library, bytes, &mut DecodeGaps::strict());
+        parse_meta_binary_full(&library, bytes, &mut DecodeGaps::lenient())
             .ok()
             .map(|(instance, _)| instance)
     }));

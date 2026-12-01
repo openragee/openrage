@@ -328,7 +328,7 @@ fn past_4_gib() -> (Vec<Spec>, Vec<u8>) {
     let mut specs: Vec<Spec> = (0..8)
         .map(|_| {
             let body = Body::Coded {
-                kind: 3,
+                kind: 9,
                 decoded: 1 << 29,
             };
             spec(16384, 16384, 0x1B1, 0, 1, vec![body])
@@ -425,7 +425,7 @@ fn a_texture_past_4_gib_of_the_virtual_space_reads() {
     assert!(pack.texture(8).expect("reads").pixels == expected);
     assert!(matches!(
         pack.texture(0),
-        Err(TtpfError::UnidentifiedCodec { kind: 3, .. })
+        Err(TtpfError::UnidentifiedCodec { kind: 9, .. })
     ));
 }
 

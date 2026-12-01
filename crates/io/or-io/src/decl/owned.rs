@@ -3230,6 +3230,9 @@ pub fn records_value<T: Owned>(
 ///
 /// ⚠ A capacity is an allocation the game sized, so a save keeps it rather
 /// than shrinking it to the length; it grows only when a `Vec` outgrows it.
+///
+/// ⚠ Every two carries are equal, so `==` on an owned value compares its
+/// fields only: compare `to_bytes()` to compare what two values save.
 #[derive(Debug, Clone, Default)]
 pub struct Carry {
     origin: Origin,

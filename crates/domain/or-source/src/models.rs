@@ -21,7 +21,6 @@ use or_interchange::{
     replace_geometry_named, Bone, ExtractOptions, ImportOptions, LodSelection, Object, Scene,
     SceneBuilder,
 };
-use or_io::container::ResourceEnvelope;
 use or_io::decl::{File, Gen8, Gen9};
 use or_io::gta5::{DrawableTarget, GtaDrawable, GtaFragType, PgDictionary, RmcDrawable};
 use or_io::Generation;
@@ -228,13 +227,7 @@ pub(crate) fn target_of(bytes: &[u8], extension: &str) -> Result<Generation, Vec
              and OpenRage does not read protected assets"
         ))]);
     }
-    let version = or_io::container::resource::Rsc7::peek(bytes)
-        .map_err(|e| refused(e.to_string()))?
-        .version();
-    or_io::gta5::formats::format(extension)
-        .ok_or_else(|| refused(format!("no .{extension} format is declared")))?
-        .target_of_version(version)
-        .map_err(|e| refused(e.to_string()))
+    or_io::gta5::formats::target_of_bytes(extension, bytes).map_err(|e| refused(e.to_string()))
 }
 
 /// The bones of the skeleton in a ped's `.yft` or in a `.ydr`, which a ped component's palette indexes.
@@ -535,8 +528,7 @@ fn publish(
         cooked_sha256: None,
         extra: Default::default(),
     };
-    let mut manifest =
-        AssetManifest::new(kind, name, target.slug(), origin).map_err(|p| vec![p])?;
+    let mut manifest = AssetManifest::new(kind, name, target, origin).map_err(|p| vec![p])?;
     let compile = Compile {
         mode: EDIT.to_string(),
         base: sha256_hex(base),
@@ -697,15 +689,10 @@ impl Inputs {
         hash.finalize().into()
     }
 
-    /// The layout the source compiles to, or why it compiles to none this build writes.
-    fn target(&self) -> Result<Generation, Vec<Problem>> {
-        compile_target(&self.manifest)
-    }
-
     /// The `.ydr` or `.ydd` the inputs compile to, reloaded through the readers before it is returned.
     pub fn compile(&self) -> Result<Compiled, Vec<Problem>> {
         let manifest = &self.manifest;
-        let target = self.target()?;
+        let target = manifest.target;
         let held = sha256_hex(&self.base);
         if held != self.compile.base {
             return Err(vec![problem(
@@ -951,31 +938,6 @@ pub(crate) fn same_geometries<T: DrawableTarget>(
     ))])
 }
 
-/// The layout a source compiles to, or why it compiles to none this build writes.
-pub(crate) fn compile_target(manifest: &AssetManifest) -> Result<Generation, Vec<Problem>> {
-    if manifest.platform != "win64" {
-        return Err(vec![problem(
-            format!(
-                "platform {:?} is not one this build compiles for; only win64 is",
-                manifest.platform
-            ),
-            MANIFEST,
-        )]);
-    }
-    [Generation::Gen8, Generation::Gen9]
-        .into_iter()
-        .find(|g| g.slug() == manifest.target)
-        .ok_or_else(|| {
-            vec![problem(
-                format!(
-                    "target {:?} is neither Legacy nor Enhanced",
-                    manifest.target
-                ),
-                MANIFEST,
-            )]
-        })
-}
-
 fn read_entries(dir: &Path) -> Result<Vec<(EntryRef, Model)>, Vec<Problem>> {
     let text = std::fs::read_to_string(dir.join(DICTIONARY))
         .map_err(|e| vec![problem(format!("cannot read: {e}"), DICTIONARY)])?;
@@ -1123,7 +1085,7 @@ impl Inputs {
 
     /// Names on each primitive of `scene` the geometry of the base it would pair with.
     fn address(&self, slot: usize, scene: &mut Scene) -> Result<(), Vec<Problem>> {
-        if self.target()? == Generation::Gen9 {
+        if self.manifest.target == Generation::Gen9 {
             self.address_in::<Gen9>(slot, scene)
         } else {
             self.address_in::<Gen8>(slot, scene)

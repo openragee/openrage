@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use or_io::container::rpf::{
     BodyForm, Compressor, RpfArchive, RpfEncryption, RpfEntry, RpfVersion,
 };
-use or_io::error::IoError;
+use or_io::error::Error;
 use or_io::hash::string_hash;
 use or_test_support::{game_roots, skip_install, GAME_ROOT_ENV};
 
@@ -51,7 +51,7 @@ fn installs(what: &str) -> Option<Vec<Vec<(PathBuf, u16)>>> {
     Some(found)
 }
 
-fn open(path: &Path) -> Result<RpfArchive, IoError> {
+fn open(path: &Path) -> Result<RpfArchive, Error> {
     RpfArchive::open(path)
 }
 
@@ -78,7 +78,7 @@ fn an_archive_with_a_plain_table_opens_and_every_other_is_refused_by_name() {
                 );
                 plain += 1;
             }
-            Err(IoError::RpfEncryptionUnsupported { key_id }) => {
+            Err(Error::RpfEncryptionUnsupported { key_id }) => {
                 assert_eq!(key_id, u32::from(tag), "{}", path.display());
                 refused += 1;
             }

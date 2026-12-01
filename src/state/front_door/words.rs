@@ -115,7 +115,7 @@ mod tests {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let call = regex::Regex::new(r#"counted\([^;"]*?, *"([a-z ]+)"\)"#).expect("a pattern");
         let mut lacking = std::collections::BTreeSet::new();
-        for file in crate::i18n::used::rust_files(&src) {
+        for file in or_test_support::rust_files(&src) {
             let text = std::fs::read_to_string(&file).expect("a file reads");
             for found in call.captures_iter(&text) {
                 if in_words(2, &found[1]).is_none() {

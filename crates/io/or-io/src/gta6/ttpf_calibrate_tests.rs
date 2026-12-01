@@ -29,6 +29,9 @@ fn a_coded_level_reads_once_its_pack_is_calibrated_and_says_it_is_an_estimate() 
         Body::Zlib(tile(&top, 64, 32, 8, TILES_4K_8)),
     ];
     let (_dir, mut pack) = pack_of(&[spec(256, 128, 0x281, 1, 0, bodies)]);
+    assert!(pack.is_calibrated());
+    assert!(pack.reads_supplied(4));
+    pack.set_calibration(None);
 
     pack.check(0).expect("its top mip is plain");
     let plain = pack.texture(0).expect("reads");
@@ -96,6 +99,8 @@ fn a_bc4_level_through_supplied_tables_is_never_called_exact_and_a_failed_check_
         Body::Zlib(tile(&top, 64, 32, 8, TILES_4K_8)),
     ];
     let (_dir, mut pack) = pack_of(&[spec(256, 128, 0x281, 1, 0, bodies)]);
+    assert!(pack.reads_supplied(4));
+    pack.set_calibration(None);
     assert!(!pack.reads_supplied(4));
 
     let tables = std::sync::Arc::new(tables);

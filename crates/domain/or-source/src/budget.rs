@@ -38,8 +38,8 @@ pub struct Options {
     pub quality: EncodeQuality,
     /// The shortest side a texture is offered at.
     pub smallest: u32,
-    /// The pack is built for Legacy, whose DirectX 10 cards read no BC7: a texture stored so is offered only as BC1 or BC3.
-    pub legacy: bool,
+    /// The edition the pack is built for: Legacy (`Gen8`) DirectX 10 cards read no BC7, so BC7 textures are offered only as BC1 or BC3.
+    pub target: or_io::Generation,
 }
 
 impl Default for Options {
@@ -47,7 +47,7 @@ impl Default for Options {
         Self {
             quality: EncodeQuality::Normal,
             smallest: 16,
-            legacy: true,
+            target: or_io::Generation::Gen8,
         }
     }
 }
@@ -285,9 +285,10 @@ fn formats_for(was: GrcTextureFormat, opaque: bool, options: &Options) -> Vec<Gr
     use GrcTextureFormat::{A8B8G8R8, A8R8G8B8, BC7, DXT1, DXT3, DXT5, X8R8G8B8};
     let by_alpha = if opaque { DXT1 } else { DXT5 };
     let mut formats = Vec::new();
+    let legacy = options.target == or_io::Generation::Gen8;
     let keeps = match was {
         A8R8G8B8 | A8B8G8R8 | X8R8G8B8 => false,
-        BC7 => !options.legacy,
+        BC7 => !legacy,
         _ => true,
     };
     if keeps {
@@ -296,7 +297,7 @@ fn formats_for(was: GrcTextureFormat, opaque: bool, options: &Options) -> Vec<Gr
     match was {
         DXT5 | DXT3 if opaque => formats.push(DXT1),
         A8R8G8B8 | A8B8G8R8 | X8R8G8B8 => formats.push(by_alpha),
-        BC7 if options.legacy => formats.push(by_alpha),
+        BC7 if legacy => formats.push(by_alpha),
         _ => {}
     }
     formats.retain(|f| is_encodable(*f) || *f == was);
@@ -618,10 +619,17 @@ pub fn apply(
     let (_, mut held) = classify(dir)?;
     let mut done = Vec::new();
     let mut written: Vec<(std::path::PathBuf, Vec<u8>)> = Vec::new();
-    let undo = |written: &[(std::path::PathBuf, Vec<u8>)]| {
+    let undo = |written: &[(std::path::PathBuf, Vec<u8>)], mut problems: Vec<Problem>| {
         for (path, was) in written {
-            let _ = std::fs::write(path, was);
+            if let Err(e) = std::fs::write(path, was) {
+                let file = path.strip_prefix(dir).unwrap_or(path.as_path());
+                problems.push(
+                    Problem::new(format!("it could not be put back as it was: {e}"))
+                        .in_file(file.to_string_lossy().replace('\\', "/")),
+                );
+            }
         }
+        problems
     };
     let mut rules_changed = false;
     for (ladder, pick) in measured.ladders.iter().zip(picks) {
@@ -629,8 +637,10 @@ pub fn apply(
             continue;
         }
         if stop() {
-            undo(&written);
-            return Err(vec![Problem::new("stopped before it was done")]);
+            return Err(undo(
+                &written,
+                vec![Problem::new("stopped before it was done")],
+            ));
         }
         let shown = format!("{DIR}/{}", ladder.file);
         let fail = |why: String| {
@@ -639,33 +649,25 @@ pub fn apply(
                 .of_texture(&ladder.texture)]
         };
         let path = dir.join(DIR).join(&ladder.file);
-        let bytes = std::fs::read(&path).map_err(|e| {
-            undo(&written);
-            fail(format!("cannot read: {e}"))
-        })?;
-        let was = surface_of_dds(&ladder.file, &bytes).map_err(|e| {
-            undo(&written);
-            fail(e)
-        })?;
+        let bytes =
+            std::fs::read(&path).map_err(|e| undo(&written, fail(format!("cannot read: {e}"))))?;
+        let was = surface_of_dds(&ladder.file, &bytes).map_err(|e| undo(&written, fail(e)))?;
         let first = &ladder.rungs[0];
         if (was.width, was.height, was.mips, format!("{:?}", was.format))
             != (first.width, first.height, first.mips, first.format.clone())
         {
-            undo(&written);
-            return Err(fail("it is not as it was when it was measured".to_string()));
+            return Err(undo(
+                &written,
+                fail("it is not as it was when it was measured".to_string()),
+            ));
         }
-        let rung = ladder.rungs.get(*pick).ok_or_else(|| {
-            undo(&written);
-            fail(format!("it has no rung {pick}"))
-        })?;
+        let rung = (ladder.rungs.get(*pick))
+            .ok_or_else(|| undo(&written, fail(format!("it has no rung {pick}"))))?;
         let format = GrcTextureFormat::from_name(&rung.format).ok_or_else(|| {
-            undo(&written);
-            fail(format!("{} is not a format this build knows", rung.format))
+            let why = format!("{} is not a format this build knows", rung.format);
+            undo(&written, fail(why))
         })?;
-        let image = top_of(&was).map_err(|e| {
-            undo(&written);
-            fail(e)
-        })?;
+        let image = top_of(&was).map_err(|e| undo(&written, fail(e)))?;
         let made = candidate(
             &was,
             &image,
@@ -674,21 +676,13 @@ pub fn apply(
             format,
             options.quality,
         )
-        .map_err(|e| {
-            undo(&written);
-            fail(e)
-        })?;
-        let dds = to_dds(&made).and_then(|d| d.to_bytes()).map_err(|e| {
-            undo(&written);
-            fail(format!("cannot be written as a DDS: {e}"))
-        })?;
+        .map_err(|e| undo(&written, fail(e)))?;
+        let dds = (to_dds(&made).and_then(|d| d.to_bytes()))
+            .map_err(|e| undo(&written, fail(format!("cannot be written as a DDS: {e}"))))?;
         let part = path.with_extension("dds.part");
         std::fs::write(&part, &dds)
             .and_then(|()| std::fs::rename(&part, &path))
-            .map_err(|e| {
-                undo(&written);
-                fail(format!("cannot write: {e}"))
-            })?;
+            .map_err(|e| undo(&written, fail(format!("cannot write: {e}"))))?;
         written.push((path, bytes));
         rules_changed |= align_rules(&mut held.rules, &ladder.texture, &made);
         done.push(Change {

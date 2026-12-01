@@ -106,7 +106,7 @@ pub struct ClothShape {
     pub box_max: [f32; 3],
 }
 
-fn refuse<T>(why: &'static str) -> Result<T> {
+fn no<T>(why: &'static str) -> Result<T> {
     Err(HeaderlessError::Cloth(why))
 }
 
@@ -123,21 +123,21 @@ fn cloth(v: Bytes, p: Bytes) -> Result<Cloth> {
         3 => 0x140,
         5 => 0x50,
         4 => 0xC0,
-        _ => return refuse("its type byte is none of the cloth types"),
+        _ => return no("its type byte is none of the cloth types"),
     };
     let map = v.to("block map", 0x08)?;
     let blocks = v.get("block map", map, 0x10)?;
     let zero = |r: &[u8]| r.iter().all(|b| *b == 0);
     if u64_at(head, 0) != 0 || !zero(&blocks[..8]) || !zero(&blocks[10..]) || blocks[8] == 0 {
-        return refuse("its first word or its block map is not the measured one");
+        return no("its first word or its block map is not the measured one");
     }
     if blocks[9] != u8::from(kind == 3) || map < root || v.len() < root + 0x10 {
-        return refuse(
+        return no(
             "its block map counts physical blocks other than its type has, or lies in its root",
         );
     }
     if flag > 2 || !OWNERS.contains(&owner) {
-        return refuse("its flag is past 2, or its owner word is none of the four measured");
+        return no("its flag is past 2, or its owner word is none of the four measured");
     }
     let record = match kind {
         // ⚠ Type 4's word at 0x10 and its flag were not measured together.
@@ -145,12 +145,10 @@ fn cloth(v: Bytes, p: Bytes) -> Result<Cloth> {
         _ => v.ptr("record at 0x10", 0x10)?,
     };
     if !matches!(kind, 3 | 4) && record.is_some() != (flag != 0) {
-        return refuse(
-            "its record at 0x10 is set where its flag is clear, or null where it is set",
-        );
+        return no("its record at 0x10 is set where its flag is clear, or null where it is set");
     }
     if kind != 3 && p.len() > 0 {
-        return refuse("it holds a physical section, which only type 3 has");
+        return no("it holds a physical section, which only type 3 has");
     }
     Ok(Cloth {
         flag,
@@ -172,15 +170,13 @@ fn array16<'a>(v: Bytes<'a>, at: usize, root: usize) -> Result<Vec<&'a [u8; 16]>
     let (count, capacity) = (v.u16("count", at + 8)?, v.u16("capacity", at + 10)?);
     let target = v.ptr("array", at)?;
     if count != capacity || target.is_none() != (count == 0) || v.u32("array pad", at + 12)? != 0 {
-        return refuse(
-            "an array's count and capacity differ, or its pointer is set for no element",
-        );
+        return no("an array's count and capacity differ, or its pointer is set for no element");
     }
     let Some(target) = target else {
         return Ok(Vec::new());
     };
     if target < root {
-        return refuse("an array lies in its root");
+        return no("an array lies in its root");
     }
     Ok(v.array("array", target, count.into(), 16)?
         .as_chunks::<16>()
@@ -212,7 +208,7 @@ fn elements(v: Bytes) -> Result<ClothKind> {
         .collect();
     let records: Vec<ClothEdge> = array16(v, 0x38, 0x240)?.into_iter().map(edge).collect();
     if elements.iter().any(|e| !e[3].is_finite() || e[3] <= 0.0) {
-        return refuse("a type-1 element's w is not a positive finite float");
+        return no("a type-1 element's w is not a positive finite float");
     }
     let n = elements.len();
     let bad = |r: &ClothEdge| {
@@ -220,7 +216,7 @@ fn elements(v: Bytes) -> Result<ClothKind> {
         r.length != 1.0 || (i != j && (i >= n || j >= n))
     };
     if records.iter().any(bad) {
-        return refuse(
+        return no(
             "a type-1 record's float at +4 is not 1.0, or it names an element past the count",
         );
     }
@@ -240,7 +236,7 @@ fn edges(v: Bytes) -> Result<ClothKind> {
         filler || (i != j && i < n && j < n && e.length.is_finite() && e.length >= 0.0)
     };
     if !edges.iter().all(holds) {
-        return refuse("a type-2 edge names a vertex past the count, or is neither an edge nor the filler record");
+        return no("a type-2 edge names a vertex past the count, or is neither an edge nor the filler record");
     }
     Ok(ClothKind::Edges { vertices, edges })
 }
@@ -249,7 +245,7 @@ fn mesh(v: Bytes, p: Bytes) -> Result<ClothMesh> {
     let (box_min, box_max) = (v.vec3("box minimum", 0x30)?, v.vec3("box maximum", 0x40)?);
     let finite = box_min.iter().chain(&box_max).all(|x| x.is_finite());
     if !finite || (0..3).any(|a| box_min[a] > box_max[a]) || v.u64("word at 0x90", 0x90)? != 0 {
-        return refuse(
+        return no(
             "its box is not finite with its minimum below its maximum, or its word at 0x90 is set",
         );
     }
@@ -260,7 +256,7 @@ fn mesh(v: Bytes, p: Bytes) -> Result<ClothMesh> {
         u16::from_le_bytes([o[0xE], o[0xF]]),
     );
     if stated != (4, 8) || u32_at(o, 0x10) != 0x1380 || u64_at(o, 0x18) != 0x6000_0000 {
-        return refuse("the record at 0x70 is not the raw buffer at the physical section's start");
+        return no("the record at 0x70 is not the raw buffer at the physical section's start");
     }
     let bytes = 4 * u32_at(o, 8) as usize;
     let whole = p.get("raw buffer", 0, p.len())?;
@@ -268,14 +264,14 @@ fn mesh(v: Bytes, p: Bytes) -> Result<ClothMesh> {
         && (whole.len() - bytes < 16 || whole.len() % 0x1_0000 == 0)
         && whole[bytes..].iter().all(|b| *b == 0);
     if !fills {
-        return refuse("its raw buffer does not fill the physical section to its pad");
+        return no("its raw buffer does not fill the physical section to its pad");
     }
     let (count, capacity) = (
         v.u32("bone hash count", 0x98)?,
         v.u32("bone hash capacity", 0x9C)?,
     );
     if count != capacity || count == 0 {
-        return refuse("its bone hashes' count and capacity differ, or it has none");
+        return no("its bone hashes' count and capacity differ, or it has none");
     }
     let hashes = v.array("bone hashes", v.to("bone hashes", 0xA0)?, count as usize, 4)?;
     let bone_hashes: Vec<u32> = (0..count as usize).map(|k| u32_at(hashes, 4 * k)).collect();
@@ -287,7 +283,7 @@ fn mesh(v: Bytes, p: Bytes) -> Result<ClothMesh> {
         v.u32("record capacity", 0xAC)?,
     );
     if sorted.len() != bone_hashes.len() || records != again {
-        return refuse("a bone hash repeats, or its records' count and capacity differ");
+        return no("a bone hash repeats, or its records' count and capacity differ");
     }
     v.array(
         "12-byte records",
@@ -308,16 +304,14 @@ fn mesh(v: Bytes, p: Bytes) -> Result<ClothMesh> {
     offsets.sort_unstable();
     offsets.dedup();
     if n == 0 || offsets.iter().any(|o| o % 4 != 0 || *o > bytes) {
-        return refuse("it has no vertex, or an array's offset is not 4-aligned inside its buffer");
+        return no("it has no vertex, or an array's offset is not 4-aligned inside its buffer");
     }
     // An array spans to the next array's start, or to the buffer's end.
     let span = |at: usize| offsets.iter().find(|o| **o > at).map_or(0, |end| end - at);
     for (slot, size) in [(1, 4), (2, 4), (5, 8)] {
         let at = vertex_arrays[slot] as usize;
         if at == 0 || span(at) < size * usize::from(n) {
-            return refuse(
-                "its per-vertex arrays 1, 2 and 5 do not hold 4, 4 and 8 bytes a vertex",
-            );
+            return no("its per-vertex arrays 1, 2 and 5 do not hold 4, 4 and 8 bytes a vertex");
         }
         let words = p.get("per-vertex array", at, size * usize::from(n))?;
         if words
@@ -326,12 +320,12 @@ fn mesh(v: Bytes, p: Bytes) -> Result<ClothMesh> {
             .iter()
             .any(|w| !f32::from_le_bytes(*w).is_finite())
         {
-            return refuse("a per-vertex array 1, 2 or 5 holds a word that is no finite float");
+            return no("a per-vertex array 1, 2 or 5 holds a word that is no finite float");
         }
     }
     let list = index_arrays[4] as usize;
     if list == 0 {
-        return refuse("it has no triangle list");
+        return no("it has no triangle list");
     }
     let raw = p.get("triangle list", list, span(list) & !1)?;
     let mut indices: Vec<u16> = raw
@@ -347,12 +341,12 @@ fn mesh(v: Bytes, p: Bytes) -> Result<ClothMesh> {
     let below =
         |t: &[u16; 3]| t.iter().all(|i| *i < n) && t[0] != t[1] && t[1] != t[2] && t[0] != t[2];
     if !indices.len().is_multiple_of(3) || triangles.is_empty() || !triangles.iter().all(below) {
-        return refuse(
+        return no(
             "its triangle list is not whole triangles of three distinct vertices below its count",
         );
     }
     if usize::from(stated_triangles) != triangles.len() {
-        return refuse("the triangle count it states is not its list's");
+        return no("the triangle count it states is not its list's");
     }
     let (strands, m) = (usize::from(n), triangles.len());
     let spans = |at: u32| match at {
@@ -363,7 +357,7 @@ fn mesh(v: Bytes, p: Bytes) -> Result<ClothMesh> {
     let whole_points = spans(index_arrays[5]);
     let per = whole_points / (8 * strands);
     if !whole_points.is_multiple_of(8 * strands) || per < 2 {
-        return refuse("its index array 5 is not K points of 8 bytes a strand, K past 1");
+        return no("its index array 5 is not K points of 8 bytes a strand, K past 1");
     }
     let raw = p.get("strand points", index_arrays[5] as usize, whole_points)?;
     let points: Vec<[f32; 4]> = (raw.as_chunks::<8>().0.iter())
@@ -374,10 +368,10 @@ fn mesh(v: Bytes, p: Bytes) -> Result<ClothMesh> {
         |q: &[f32; 4]| (0..3).all(|a| (box_min[a] - 2e-3..=box_max[a] + 2e-3).contains(&q[a]));
     let finite = points.iter().flatten().all(|x| x.is_finite());
     if !finite || !points.iter().step_by(per).all(inside) {
-        return refuse("a strand point is not finite, or a strand's root is outside its box");
+        return no("a strand point is not finite, or a strand's root is outside its box");
     }
     if spans(vertex_arrays[4]) < 8 * strands {
-        return refuse("its per-strand array 4 does not hold 8 bone indices a strand");
+        return no("its per-strand array 4 does not hold 8 bone indices a strand");
     }
     let eights = |what: &'static str, at: u32| -> Result<Vec<[u8; 8]>> {
         let eight = p.get(what, at as usize, 8 * strands)?;
@@ -392,23 +386,23 @@ fn mesh(v: Bytes, p: Bytes) -> Result<ClothMesh> {
             && (0..8).all(|k| w[k] == 0 || usize::from(b[k]) < bone_hashes.len())
     };
     if !bones.iter().zip(&weights).all(skinned) {
-        return refuse("a strand's weights do not descend to a sum of 252 to 258 over its bones");
+        return no("a strand's weights do not descend to a sum of 252 to 258 over its bones");
     }
     let words = p.get("root triangles", vertex_arrays[1] as usize, 4 * strands)?;
     let root_triangles: Vec<u32> = (words.as_chunks::<4>().0.iter())
         .map(|w| u32::from_le_bytes(*w))
         .collect();
     if root_triangles.iter().any(|t| *t as usize >= m) {
-        return refuse("a strand's root triangle, per-strand array 1, is past the count");
+        return no("a strand's root triangle, per-strand array 1, is past the count");
     }
     if spans(index_arrays[0]) < 2 * strands {
-        return refuse("its index array 0 does not hold a rest length a strand");
+        return no("its index array 0 does not hold a rest length a strand");
     }
     let lengths = p.get("rest lengths", index_arrays[0] as usize, 2 * strands)?;
     let rest_lengths: Vec<f32> = lengths.as_chunks::<2>().0.iter().map(half).collect();
     let (six, seven) = (spans(index_arrays[6]), spans(index_arrays[7]));
     if six != 4 * m || (seven != m && seven != m.next_multiple_of(4)) {
-        return refuse("its index arrays 6 and 7 do not hold 4 bytes and 1 byte a triangle");
+        return no("its index arrays 6 and 7 do not hold 4 bytes and 1 byte a triangle");
     }
     let uvs = p.get("root UVs", vertex_arrays[2] as usize, 4 * strands)?;
     let root_uvs: Vec<[f32; 2]> = (uvs.as_chunks::<4>().0.iter())
@@ -445,25 +439,25 @@ fn collider(v: Bytes) -> Result<ClothKind> {
         v.u16("extent capacity", 0x42)?,
     );
     if v.u32("word at 0x20", 0x20)? != u32::MAX || stated != (1, 16, 1, 16) {
-        return refuse("its word at 0x20 is not all ones, or an array not 1 element in 16");
+        return no("its word at 0x20 is not all ones, or an array not 1 element in 16");
     }
     let (shape_at, extents_at) = (v.to("shape", 0x28)?, v.to("extents", 0x38)?);
     let map = v.to("block map", 0x08)?;
     if shape_at < 0xC0 || extents_at < shape_at + 16 * 64 {
-        return refuse("its shapes lie in its root, or its extents in the shapes' room");
+        return no("its shapes lie in its root, or its extents in the shapes' room");
     }
     let shape = v.array("shapes", shape_at, 16, 64)?;
     let extents = v.array("extents", extents_at, 16, 16)?;
     let rotation = vec4(&shape[0x10..]);
     let length = rotation.iter().map(|x| x * x).sum::<f32>().sqrt();
     if !length.is_finite() || (length - 1.0).abs() >= 1e-3 {
-        return refuse("its shape's rotation is not a unit quaternion");
+        return no("its shape's rotation is not a unit quaternion");
     }
     let half_extents: [f32; 3] = std::array::from_fn(|k| f32_at(extents, 4 * k));
     let (lo, hi) = (v.vec3("box minimum", 0x90)?, v.vec3("box maximum", 0xA0)?);
     let agree = |k: usize| (half_extents[k] - hi[k]).abs() < 1e-6 && (lo[k] + hi[k]).abs() < 1e-6;
     if !(0..3).all(agree) || u32_at(extents, 12) != 6 {
-        return refuse("its half extents are not its box's, or their kind is not 6");
+        return no("its half extents are not its box's, or their kind is not 6");
     }
     let holds = |at: usize| -> Option<usize> {
         let ones = (
@@ -474,10 +468,10 @@ fn collider(v: Bytes) -> Result<ClothKind> {
     };
     let found: Vec<usize> = [0x70, 0x80].into_iter().filter_map(holds).collect();
     let [record] = found[..] else {
-        return refuse("not exactly one of its slots at 0x70 and 0x80 points at its record");
+        return no("not exactly one of its slots at 0x70 and 0x80 points at its record");
     };
     if record < extents_at + 16 * 16 || record >= map {
-        return refuse("its record does not lie between its extents' room and its block map");
+        return no("its record does not lie between its extents' room and its block map");
     }
     v.get("record", record, 0x70)?;
     Ok(ClothKind::Collider {
@@ -491,7 +485,7 @@ fn shapes(v: Bytes) -> Result<ClothKind> {
     let (count, capacity) = (v.u32("shape count", 0x28)?, v.u32("shape capacity", 0x2C)?);
     let at = v.ptr("shapes", 0x30)?;
     if count != capacity || at.is_none() != (count == 0) {
-        return refuse("its shapes' count and capacity differ, or its pointer is set for none");
+        return no("its shapes' count and capacity differ, or its pointer is set for none");
     }
     let records = match at {
         Some(at) => v.array("shapes", at, count as usize, SHAPE)?,
@@ -512,7 +506,7 @@ fn shapes(v: Bytes) -> Result<ClothKind> {
         .iter()
         .any(|s| !s.rotation.iter().map(|x| x * x).sum::<f32>().is_finite())
     {
-        return refuse("a shape's rotation is not finite");
+        return no("a shape's rotation is not finite");
     }
     let (groups, stated) = (
         v.u32("key groups", 0x38)? as usize,
@@ -520,10 +514,10 @@ fn shapes(v: Bytes) -> Result<ClothKind> {
     );
     let table_at = v.ptr("key table", 0x40)?;
     if table_at.is_none() != (groups == 0) || (groups == 0) != (stated == 0) {
-        return refuse("its key table, group count and key count are not all zero or all set");
+        return no("its key table, group count and key count are not all zero or all set");
     }
     if groups & groups.wrapping_sub(1) != 0 || stated > 16 * groups {
-        return refuse("its key groups are not a power of two that holds its keys");
+        return no("its key groups are not a power of two that holds its keys");
     }
     let table = match table_at {
         Some(t) => v.array("key table", t, groups, GROUP)?,
@@ -539,7 +533,7 @@ fn shapes(v: Bytes) -> Result<ClothKind> {
             let slot = &table[slot_at..slot_at + 0x18];
             if control(g)[s] == EMPTY {
                 if slot.iter().any(|b| *b != 0) {
-                    return refuse("an empty slot of its key table is not zero");
+                    return no("an empty slot of its key table is not zero");
                 }
                 continue;
             }
@@ -547,19 +541,17 @@ fn shapes(v: Bytes) -> Result<ClothKind> {
             let home = (key as usize >> 7) & (groups - 1);
             let probed = crossed >= (g + groups - home) % groups;
             if control(g)[s] != (key & 0x7F) as u8 || !probed {
-                return refuse("a key's control byte is not its low seven bits, or it sits past a group with room");
+                return no("a key's control byte is not its low seven bits, or it sits past a group with room");
             }
             if u32_at(slot, 4) != 0 || count != u32_at(slot, 12) {
-                return refuse(
-                    "a key's slot has a word set after its key, or two counts that differ",
-                );
+                return no("a key's slot has a word set after its key, or two counts that differ");
             }
             let list = v.ptr(
                 "key's shapes",
                 table_at.unwrap_or_default() + slot_at + 0x10,
             )?;
             if list.is_none() != (count == 0) {
-                return refuse("a key's shape list is set for no shape, or null for some");
+                return no("a key's shape list is set for no shape, or null for some");
             }
             let indices: Vec<u16> = match list {
                 Some(at) => (v
@@ -573,16 +565,16 @@ fn shapes(v: Bytes) -> Result<ClothKind> {
             };
             let ascends = indices.windows(2).all(|w| w[0] <= w[1]);
             if !ascends || indices.iter().any(|i| usize::from(*i) >= shapes.len()) {
-                return refuse("a key's shape list does not ascend below the shape count");
+                return no("a key's shape list does not ascend below the shape count");
             }
             if shapes.iter().any(|s| s.bone_hash == key) {
-                return refuse("a key is a shape's bone hash");
+                return no("a key is a shape's bone hash");
             }
             keys.push((key, indices));
         }
     }
     if keys.len() != stated {
-        return refuse("its key table holds another number of keys than it states");
+        return no("its key table holds another number of keys than it states");
     }
     Ok(ClothKind::Shapes { shapes, keys })
 }

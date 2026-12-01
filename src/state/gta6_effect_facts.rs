@@ -10,8 +10,12 @@ use super::document::DocPayload;
 
 /// The container in `bytes` as its lines; the job its row starts learns its effects for the
 /// drawables' shaders.
-pub(super) fn payload(path: &Path, bytes: &[u8]) -> Result<DocPayload, String> {
-    let file = Sgd5File::open(bytes)
+pub(super) fn payload(
+    path: &Path,
+    platform: or_io::Platform,
+    bytes: &[u8],
+) -> Result<DocPayload, String> {
+    let file = Sgd5File::open(bytes, platform)
         .map_err(|e| tr!("GTA VI's SGD5 reader does not read this body: {e}", e = e))?;
     let text = lines(&file).join("\n");
     Ok(super::document_io::text_payload(path, text.into_bytes()))

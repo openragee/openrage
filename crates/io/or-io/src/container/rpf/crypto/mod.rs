@@ -55,6 +55,38 @@ pub use rdr2::{Rdr2CryptoProvider, Rdr2Keys, RDR2_SNAPSHOT_ENV, RDR2_SNAPSHOT_FI
 #[cfg(feature = "crypto")]
 pub use retail::Gta5RetailCryptoProvider;
 
+/// A cache file's bytes, or `None` when it does not exist.
+#[cfg(feature = "crypto")]
+fn read_cache_file(path: &std::path::Path) -> crate::error::Result<Option<Vec<u8>>> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(crate::error::Error::FileReadFailed {
+            path: path.to_path_buf(),
+            source: e,
+        }),
+    }
+}
+
+/// Writes a cache file through a `.bin.tmp` sibling renamed over it: no reader sees half a file.
+#[cfg(feature = "crypto")]
+fn write_cache_file(path: &std::path::Path, bytes: &[u8]) -> crate::error::Result<()> {
+    let failed = |path: &std::path::Path, source| crate::error::Error::FileWriteFailed {
+        path: path.to_path_buf(),
+        source,
+    };
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| failed(parent, e))?;
+    }
+    let tmp = path.with_extension("bin.tmp");
+    std::fs::write(&tmp, bytes).map_err(|e| failed(&tmp, e))?;
+    #[cfg(target_os = "windows")]
+    if path.exists() {
+        std::fs::remove_file(path).map_err(|e| failed(path, e))?;
+    }
+    std::fs::rename(&tmp, path).map_err(|e| failed(path, e))
+}
+
 /// A range walked on every core with `rayon`, and in order without it.
 #[cfg(all(feature = "crypto", feature = "rayon"))]
 pub(crate) fn spread<I: rayon::iter::IntoParallelIterator>(items: I) -> I::Iter {

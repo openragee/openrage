@@ -227,8 +227,13 @@ impl AppState {
             return;
         };
         let (read, folder) = read;
+        let budget_target = if read.wardrobe.rules.holds(Target::Legacy) {
+            Target::Legacy.generation()
+        } else {
+            Target::Enhanced.generation()
+        };
         let options = BudgetOptions {
-            legacy: read.wardrobe.rules.holds(Target::Legacy),
+            target: budget_target,
             ..BudgetOptions::default()
         };
         let target = (f64::from(self.workbench.wardrobe.textures.target_mb.max(0.01))
@@ -267,12 +272,17 @@ impl AppState {
         let Some(folder) = self.folder_to_edit(&shown.module) else {
             return;
         };
-        let legacy = (self.workbench.packs().iter())
+        let budget_target = if (self.workbench.packs().iter())
             .find(|p| p.module == shown.module)
             .and_then(|p| p.read.as_ref().ok())
-            .is_some_and(|read| read.wardrobe.rules.holds(Target::Legacy));
+            .is_some_and(|read| read.wardrobe.rules.holds(Target::Legacy))
+        {
+            Target::Legacy.generation()
+        } else {
+            Target::Enhanced.generation()
+        };
         let options = BudgetOptions {
-            legacy,
+            target: budget_target,
             ..BudgetOptions::default()
         };
         let watch = Watch::default();

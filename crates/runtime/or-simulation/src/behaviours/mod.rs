@@ -50,7 +50,7 @@ pub use liquid::{Liquid, LiquidBatch, LiquidEmit, LiquidPool};
 pub use matrix_weight::MatrixWeight;
 pub use noise::Noise;
 pub use pause::Pause;
-pub use river::{ConstantRiverField, River, RiverField, WaterFlowAsRiverField, WaterFlowSampler};
+pub use river::{ConstantRiverField, River, RiverField};
 pub use rotation::{Rotation, RotationSpeed};
 pub use size::Size;
 pub use velocity::Velocity;
@@ -76,33 +76,6 @@ impl BehaviourImpl for FireStub {
         _params: &crate::behaviour::BehaviourParams<'_>,
     ) {
         buf.flags[idx].insert(crate::point::PointFlags::COLLIDES);
-    }
-    fn update_point(
-        &self,
-        idx: usize,
-        buf: &mut crate::point::PointBuffer,
-        params: &crate::behaviour::BehaviourParams<'_>,
-    ) {
-        if !buf.flags[idx].contains(crate::point::PointFlags::HAS_COLLIDED) {
-            return;
-        }
-        let speed = buf.curr_vel[idx].length();
-        if speed < 0.1 {
-            return;
-        }
-        let Some(sink) = params.sinks.fire else {
-            return;
-        };
-        let pos = buf.coln_pos[idx];
-        let normal = buf.coln_normal[idx];
-        let life = buf.life_ratio[idx].clamp(0.0, 1.0);
-        sink.add_fire(crate::sinks::FireInfo {
-            pos,
-            dir: normal,
-            scale: speed.max(0.1),
-            colour: glam::Vec4::new(buf.color[idx].x, buf.color[idx].y, buf.color[idx].z, 1.0),
-            life_seconds: (1.0 - life) * 5.0,
-        });
     }
 }
 
@@ -222,16 +195,7 @@ mod fire_stub_tests {
     use super::*;
     use crate::behaviour::BehaviourImpl;
     use crate::point::{PointBuffer, PointFlags};
-    use crate::sinks::{FireInfo, FireSink, PtfxSinks};
-    #[derive(Debug, Default)]
-    struct CaptureFireSink {
-        events: std::sync::Mutex<Vec<FireInfo>>,
-    }
-    impl FireSink for CaptureFireSink {
-        fn add_fire(&self, info: FireInfo) {
-            self.events.lock().unwrap().push(info);
-        }
-    }
+    use crate::sinks::PtfxSinks;
 
     fn build_params<'a>(
         random: &'a crate::random::RandomTable,
@@ -284,33 +248,17 @@ mod fire_stub_tests {
     }
 
     #[test]
-    fn update_point_publishes_fire_info_on_collision() {
+    fn init_point_sets_collides_flag() {
         let mut buf = PointBuffer::default();
         let _ = buf.spawn(0);
-        buf.curr_pos[0] = glam::Vec3::new(1.0, 2.0, 3.0);
-        buf.curr_vel[0] = glam::Vec3::new(0.0, 0.0, 1.0);
-        buf.coln_pos[0] = glam::Vec3::new(1.0, 2.0, 0.0);
-        buf.coln_normal[0] = glam::Vec3::Z;
-        buf.color[0] = glam::Vec4::new(1.0, 0.5, 0.25, 1.0);
-        buf.life_ratio[0] = 0.5;
-        buf.flags[0].insert(PointFlags::HAS_COLLIDED);
-
         let random = crate::random::RandomTable::new();
         let ptx_table = crate::random_table::PtxRandomTable::default();
         let pr = or_io::gta5::particle::PtxParticleRule::<or_io::decl::Gen8>::default();
         let er = or_io::gta5::particle::PtxEffectRule::<or_io::decl::Gen8>::default();
         let em = or_io::gta5::particle::PtxEmitterRule::default();
         let evo: Vec<f32> = vec![];
-        let sink = CaptureFireSink::default();
-        let mut sinks = PtfxSinks::none();
-        sinks.fire = Some(&sink);
-        let params = build_params(&random, &ptx_table, &evo, &pr, &er, &em, sinks);
-        FireStub.update_point(0, &mut buf, &params);
-        let events = sink.events.lock().unwrap();
-        assert_eq!(events.len(), 1, "expected one fire event");
-        let info = events[0];
-        assert_eq!(info.pos, glam::Vec3::new(1.0, 2.0, 0.0));
-        assert_eq!(info.dir, glam::Vec3::Z);
-        assert!(info.scale > 0.0);
+        let params = build_params(&random, &ptx_table, &evo, &pr, &er, &em, PtfxSinks::none());
+        FireStub.init_point(0, &mut buf, &params);
+        assert!(buf.flags[0].contains(PointFlags::COLLIDES));
     }
 }

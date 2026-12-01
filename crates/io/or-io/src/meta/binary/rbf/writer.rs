@@ -262,11 +262,11 @@ mod tests {
     use super::*;
     use crate::meta::binary::rbf::reader;
     use crate::meta::default_library;
-    use crate::meta::diagnostics::Diagnostics;
+    use crate::meta::diagnostics::DecodeGaps;
 
     fn roundtrip(inst: &MetaInstance, layout: &RbfLayout) -> MetaInstance {
         let bytes = write(Some(layout), inst).expect("write");
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let (back, _) = reader::parse_full(default_library(), &bytes, &mut diags).expect("re-read");
         back
     }
@@ -325,8 +325,8 @@ mod tests {
     #[test]
     fn a_body_with_gta_vis_marker_reads_8_byte_values_and_writes_back_byte_identical() {
         let bytes = wide_body(super::super::reader::WIDE_MARKER);
-        let mut diags = Diagnostics::lenient();
-        let read = |b: &[u8], d: &mut Diagnostics| reader::parse_full(default_library(), b, d);
+        let mut diags = DecodeGaps::lenient();
+        let read = |b: &[u8], d: &mut DecodeGaps| reader::parse_full(default_library(), b, d);
         let (root, layout) = read(&bytes, &mut diags).expect("reads");
         assert!(layout.wide_values);
         assert_eq!(root.get("below"), Some(&Value::Int(-5)));

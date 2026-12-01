@@ -98,7 +98,7 @@ impl CNavMesh {
         kids: &mut [(u32, Value)],
         at: usize,
         _: &Cx,
-    ) -> Result<(), OwnedError> {
+    ) -> Result<(), Error> {
         fn items<T: Owned>(list: &Option<Box<AiSplitArray<T>>>) -> usize
         where
             Raw<T>: Plain + Element + Param,
@@ -123,7 +123,7 @@ impl CNavMesh {
         }
         let leaves = || tree.iter().copied().filter_map(|n| n.leaf_data.as_deref());
         let word = |what: &str, n: usize| {
-            u32::try_from(n).map_err(|_| OwnedError::Invalid {
+            u32::try_from(n).map_err(|_| Error::Invalid {
                 what: format!("CNavMesh.{what}"),
                 why: format!("{n}, and the field is thirty-two bits"),
             })
@@ -168,8 +168,8 @@ impl CNavMesh {
 }
 
 /// Each polygon's first corner, first special link and sub-array, as the running totals before it.
-fn stamp_polygons(list: &mut Value) -> Result<(), OwnedError> {
-    let refuse = || OwnedError::Invalid {
+fn stamp_polygons(list: &mut Value) -> Result<(), Error> {
+    let refuse = || Error::Invalid {
         what: "CNavMesh.polys_array".into(),
         why: "the saved split array is not a record holding a run of sub-arrays".into(),
     };
@@ -211,14 +211,14 @@ fn stamp_polygons(list: &mut Value) -> Result<(), OwnedError> {
 }
 
 /// Each leaf's first cover point: the running total of the leaves before it, depth first.
-fn stamp_leaves(node: &mut Value, running: &mut usize) -> Result<(), OwnedError> {
+fn stamp_leaves(node: &mut Value, running: &mut usize) -> Result<(), Error> {
     let Some(node) = node.target_mut().and_then(Value::record_mut) else {
         return Ok(());
     };
     if let Some(leaf) = node.child_at_mut(offset_of!(Raw<CNavMeshQuadTree>, leaf_data)) {
         stamp_run::<Raw<TNavMeshQuadTreeLeafData>>(leaf, |l| {
             l.index_of_first_cover_point_in_list =
-                u16::try_from(*running).map_err(|_| OwnedError::Invalid {
+                u16::try_from(*running).map_err(|_| Error::Invalid {
                     what: "TNavMeshQuadTreeLeafData.index_of_first_cover_point_in_list".into(),
                     why: format!("{running}, and it is sixteen bits"),
                 })?;
@@ -252,7 +252,7 @@ impl CAdjacentNavmeshLookups {
         _: &mut [(u32, Value)],
         _: usize,
         _: &Cx,
-    ) -> Result<(), OwnedError> {
+    ) -> Result<(), Error> {
         raw.num_indices = self
             .navmesh_indices
             .iter()
@@ -320,7 +320,7 @@ impl Heap for StartIndices {
 }
 
 impl Codec for StartIndices {
-    fn open(site: &Site<'_>, _: &Rx<'_>) -> Result<Self, OwnedError> {
+    fn open(site: &Site<'_>, _: &Rx<'_>) -> Result<Self, Error> {
         let stated: Vec<u32> = match site.value() {
             Some(Value::Ptr { target: None, .. }) => Vec::new(),
             Some(Value::Ptr {
@@ -345,7 +345,7 @@ impl Codec for StartIndices {
         Ok(Self)
     }
 
-    fn save(&self, site: &mut SiteMut<'_>, _: &Cx) -> Result<(), OwnedError> {
+    fn save(&self, site: &mut SiteMut<'_>, _: &Cx) -> Result<(), Error> {
         let starts = Self::derived(site.child("sub_arrays")).map_err(|e| site.refuse(e))?;
         site.put(if starts.is_empty() {
             Value::null_ptr()
@@ -368,8 +368,8 @@ where
         _: &mut [(u32, Value)],
         _: usize,
         _: &Cx,
-    ) -> Result<(), OwnedError> {
-        raw.num_elements = u32::try_from(self.len()).map_err(|_| OwnedError::Invalid {
+    ) -> Result<(), Error> {
+        raw.num_elements = u32::try_from(self.len()).map_err(|_| Error::Invalid {
             what: "AiSplitArray.sub_arrays".into(),
             why: format!("{} items, and the count is thirty-two bits", self.len()),
         })?;
@@ -457,7 +457,7 @@ pub const NO_NEIGHBOUR: usize = 0x7fff;
 
 impl TAdjPoly {
     /// An edge that leads to `polygon` of the cell in lookup slot `slot`; `NO_NEIGHBOUR` leads nowhere.
-    pub fn leading_to(slot: usize, polygon: usize) -> Result<Self, OwnedError> {
+    pub fn leading_to(slot: usize, polygon: usize) -> Result<Self, Error> {
         ADJ_SLOT.put(0, slot, "TAdjPoly.slot")?;
         ADJ_POLYGON.put(0, polygon, "TAdjPoly.polygon")?;
         let mut edge = Self::default();
@@ -542,7 +542,7 @@ impl TNavMeshPoly {
     }
 
     /// Sets the corner count; refused above 15, which is all its four bits hold.
-    pub fn set_num_vertices(&mut self, n: usize) -> Result<(), OwnedError> {
+    pub fn set_num_vertices(&mut self, n: usize) -> Result<(), Error> {
         NUM_VERTICES.write(
             &mut self.__carry,
             Self::WORD1,
@@ -582,7 +582,7 @@ impl TNavMeshPoly {
     }
 
     /// Sets the special link count; refused above 7, which is all its three bits hold.
-    pub fn set_num_special_links(&mut self, n: usize) -> Result<(), OwnedError> {
+    pub fn set_num_special_links(&mut self, n: usize) -> Result<(), Error> {
         NUM_SPECIAL_LINKS.write(
             &mut self.__carry,
             Self::WORD4,
@@ -1027,7 +1027,7 @@ pub enum Broken {
     #[error("an index names vertex {vertex} of {vertices}; the game reads the pool unchecked")]
     VertexIndex { vertex: usize, vertices: usize },
     #[error("{0}")]
-    View(#[from] ViewError),
+    View(#[from] Error),
 }
 
 /// A split array's items, in order, after holding its partition to the stride.
@@ -1098,7 +1098,7 @@ where
     let bytes = image
         .resolve(ptr.raw())
         .and_then(|at| image.slice_at(at, 4 * n))
-        .map_err(|e| ViewError::BadPointer {
+        .map_err(|e| Error::BadPointer {
             ty: "AiSplitArray".into(),
             field: "start_indices",
             address: ptr.raw(),

@@ -99,7 +99,7 @@ fn plan(container: &Container, folder: &Path) -> Plan {
 }
 
 fn cooker(source: &Path, scratch: &Path) -> Result<PathBuf, Vec<String>> {
-    or_source::cook::cook_source(source, scratch)
+    or_source::cook::cook_source(source, scratch).map_err(or_source::cook::sentences)
 }
 
 #[test]

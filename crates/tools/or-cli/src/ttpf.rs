@@ -1142,8 +1142,10 @@ fn print_usage() {
     eprintln!("        Read the BCPack coder's preset and index tables from <file>, a tables file");
     eprintln!("        you supply in the layout they are published in, and keep them in the");
     eprintln!("        configuration directory. Every pack of every install then reads its coded");
-    eprintln!("        bodies through them, in place of a calibration. OpenRage ships no such");
-    eprintln!("        file and vouches for none, and a file that reads is not thereby the");
+    eprintln!("        bodies through them, in place of the bundled tables in the tree. OpenRage");
+    eprintln!(
+        "        vouches for no value of either file, and a file that reads is not thereby the"
+    );
     eprintln!("        coder's: --check decodes every coded body of the packs under <folder>");
     eprintln!("        through the tables kept for them, supplied or fitted, and counts by mode");
     eprintln!("        the blocks through a value no table gives and the blocks no encoder");
@@ -1186,29 +1188,43 @@ fn print_usage() {
     eprintln!("lone level of one tile, arrays in 64 KiB tiles, and volumes in 4 KiB tiles slice");
     eprintln!("by slice, each z-slab holding the chain; with every mip of the chain whose tail");
     eprintln!("slot is measured (1-, 4-, 8- and 16-byte elements), and a lone level in one tile.");
-    eprintln!("A body of codec kind 1 (BC1 coder in the BODIES column) holds BC1 blocks through");
-    eprintln!("the console's BCPack coder. With a tables file kept by `ttpf tables`, a body of");
-    eprintln!("every coder kind reads through it, exactly as far as its check says. Without one,");
-    eprintln!("kind 1 decodes through its built-in tables, which were fitted and which nothing");
-    eprintln!("confirms value for value: such a texture is said to rest on them and is not called");
-    eprintln!("exact. With a tables file kept, a BC1 texture says how many of its blocks read a");
-    eprintln!("value the two tables give differently. A read stops at the first body that does");
-    eprintln!("not read and gives the levels above it: a texture none of whose coded bodies was");
-    eprintln!("read says that its plain levels were read and its coded levels were not, one a");
-    eprintln!("coded body of which was not read says that, and neither is called exact. A body");
-    eprintln!("that reads a preset endpoint the built-in tables have no value for, and bodies of");
-    eprintln!("codec kinds 3 to 7 (BC3,");
+    eprintln!("A body of codec kind 1 to 7 (BC1 to BC7 in the BODIES column) holds blocks through");
     eprintln!(
-        "BC4, BC5, BC6H and BC7 through the coder), read once `ttpf calibrate` has fitted the"
+        "the console's BCPack coder. BC2 decodes through its built-in tables (15 lanes), and"
     );
-    eprintln!("coder's tables from the packs they are in: such a texture is an estimate, and");
-    eprintln!("info and export say calibrated for it, with the share of its coded blocks drawn");
-    eprintln!("through a slot or symbol the fit did not solve. A save never writes an estimate:");
-    eprintln!("it carries the coded bodies as the file stores them. A signed BC6H texture is");
-    eprintln!("drawn through the tables the unsigned ones fitted: no plain mip lies beside one,");
-    eprintln!("and what checks it is that its blocks' ends stay in range as an encoder's do.");
-    eprintln!("Refused, each by name: bodies of codec kinds 3 to 7 with no tables kept;");
-    eprintln!("cubes of 1-, 2- and 8-byte pixels; arrays in 4 KiB tiles;");
+    eprintln!(
+        "BC1, BC3, BC4, BC5, BC6H and BC7 decode by default through the bundled tables in the"
+    );
+    eprintln!("tree (or a file kept by `ttpf tables`). For BC1, `decode_checked` also compares");
+    eprintln!(
+        "against its built-in tables (which were fitted and which nothing confirms value for"
+    );
+    eprintln!(
+        "value), counting blocks whose read differs; a read through the built-in tables alone"
+    );
+    eprintln!(
+        "is not called exact. A read stops at the first body that does not read and gives the"
+    );
+    eprintln!("levels above it: a texture none of whose coded bodies was read says that its plain");
+    eprintln!(
+        "levels were read and its coded levels were not, and neither is called exact. When a"
+    );
+    eprintln!(
+        "pack is explicitly given fitted tables from `ttpf calibrate` without supplied tables,"
+    );
+    eprintln!("missing BC1 slots and kinds 3 to 7 decode as an estimate, and info and export say");
+    eprintln!(
+        "calibrated for it, with the share of its coded blocks drawn through a slot or symbol"
+    );
+    eprintln!(
+        "the fit did not solve. A save never writes an estimate: it carries the coded bodies"
+    );
+    eprintln!("as the file stores them. A signed BC6H texture under calibrated tables is drawn");
+    eprintln!(
+        "through the tables the unsigned ones fitted: no plain mip lies beside one, and what"
+    );
+    eprintln!("checks it is that its blocks' ends stay in range as an encoder's do.");
+    eprintln!("Refused, each by name: cubes of 1-, 2- and 8-byte pixels; arrays in 4 KiB tiles;");
     eprintln!("volumes in tile modes other than 1; a mip in a tail with no measured slot (2-byte");
     eprintln!("elements, and past the slots measured); other DXGI numbers; entries and bytes");
     eprintln!("not on disk.");

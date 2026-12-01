@@ -34,7 +34,7 @@ pub enum Broken {
     #[error("{0}")]
     Aliased(#[from] Aliasing),
     #[error("{0}")]
-    View(#[from] ViewError),
+    View(#[from] Error),
 }
 
 /// The buffers of the entry at `at`.
@@ -42,7 +42,7 @@ fn visit<T: DrawableTarget>(
     buffers: &mut Buffers,
     image: Image<'_>,
     at: usize,
-) -> Result<(), ViewError> {
+) -> Result<(), Error> {
     buffers.visit(&View::<Raw<GtaDrawable<T>>>::at_offset(image, at)?.base())
 }
 

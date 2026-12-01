@@ -167,7 +167,7 @@ fn containers(archive: &Path, wanted: &BTreeSet<u32>) -> Vec<(Vec<u8>, Sgd5File)
         let Ok((_, bytes)) = read_rpf9_body(&reader, find.offset, BODY_LIMIT) else {
             continue;
         };
-        let Ok(file) = Sgd5File::open(&bytes) else {
+        let Ok(file) = Sgd5File::open(&bytes, or_io::Platform::XboxSeries) else {
             continue;
         };
         let held = |e: &Sgd5Effect| wanted.contains(&name_hash32(e.name.as_bytes()));

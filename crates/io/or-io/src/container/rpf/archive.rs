@@ -10,7 +10,7 @@ use super::entry::{RpfBinaryEntry, RpfEntry, RpfResourceEntry};
 use super::header::RpfHeader;
 use super::reader::read_at;
 use super::version::RpfVersion;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 #[derive(Debug, Clone)]
 pub enum RpfNode {
@@ -173,7 +173,7 @@ impl RpfArchive {
             _ => (path.to_path_buf(), None),
         };
         let size = std::fs::metadata(&file)
-            .map_err(|source| IoError::FileReadFailed {
+            .map_err(|source| Error::FileReadFailed {
                 path: file.clone(),
                 source,
             })?
@@ -192,7 +192,7 @@ impl RpfArchive {
         }
         let directory = directory
             .map(|dir| {
-                std::fs::read(&dir).map_err(|source| IoError::FileReadFailed { path: dir, source })
+                std::fs::read(&dir).map_err(|source| Error::FileReadFailed { path: dir, source })
             })
             .transpose()?;
         Self::parse(source, 0, size, name, keys, directory)
@@ -231,7 +231,7 @@ impl RpfArchive {
     pub fn edit(&self) -> Result<RpfBuilder> {
         #[cfg(feature = "gta6")]
         if matches!(self.backend, RpfBackend::Rpf9(_)) {
-            return Err(IoError::Invalid {
+            return Err(Error::Invalid {
                 what: "editing an RPF9 archive".into(),
                 why: "it is read-only here; the GTA VI archive writer writes a changed copy".into(),
             });

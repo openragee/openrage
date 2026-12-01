@@ -39,7 +39,7 @@ pub fn compile(args: &[String]) -> Result<ExitCode, Failure> {
         let _ = std::fs::remove_dir_all(&scratch);
         Run(format!(
             "{folder} does not compile, and nothing was written:\n  {}",
-            why.join("\n  ")
+            or_source::cook::sentences(why).join("\n  ")
         ))
     });
     let result = made.and_then(|made| {

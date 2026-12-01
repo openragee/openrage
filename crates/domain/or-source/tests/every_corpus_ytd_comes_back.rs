@@ -88,7 +88,7 @@ fn every_corpus_ytd_extracts_to_a_source_and_compiles_back_to_the_same_pixels() 
                 .unwrap();
         assert_eq!(manifest.origin.sha256, Some(sha256_hex(&bytes)), "{file}");
         assert!(manifest.origin.from_game, "{file}");
-        assert_eq!(manifest.target, target.slug(), "{file}");
+        assert_eq!(manifest.target, target, "{file}");
 
         let rebuilt = compile(&folder);
         assert_eq!(

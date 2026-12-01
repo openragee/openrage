@@ -18,7 +18,7 @@ use std::sync::Arc;
 use or_io::container::rpf::crypto::{extract_keys, Gta5RetailCryptoProvider};
 use or_io::container::RpfCryptoProvider;
 use or_io::meta::binary::parse_meta_binary_full;
-use or_io::meta::Diagnostics;
+use or_io::meta::DecodeGaps;
 use or_test_support::{game_roots, skip_install, GAME_ROOT_ENV};
 use or_title::game::Game;
 use or_world_gta5::map_data::MapData;
@@ -122,7 +122,7 @@ fn measure(root: &Path) -> Option<Install> {
         let Some(bytes) = game.vfs.open(path) else {
             continue;
         };
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((tree, _)) = parse_meta_binary_full(library, &bytes, &mut diags) else {
             continue;
         };
@@ -155,7 +155,7 @@ fn measure(root: &Path) -> Option<Install> {
         let Some(bytes) = game.vfs.open(path) else {
             continue;
         };
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((tree, _)) = parse_meta_binary_full(library, &bytes, &mut diags) else {
             continue;
         };

@@ -97,7 +97,8 @@ fn shard(path: &Path, archive: usize, from: u64, to: u64) -> Walked {
             Rpf9BodyKind::Zlib(run) => run,
             Rpf9BodyKind::Sgd5 { .. } => {
                 let (_, bytes) = (bodies.read(find.offset, LIMIT)).expect("the container reads");
-                let container = Sgd5File::open(&bytes).expect("the effect container opens");
+                let container = Sgd5File::open(&bytes, or_io::Platform::XboxSeries)
+                    .expect("the effect container opens");
                 walked.effects += container.effects.len();
                 walked.twice.extend(twice_described(&container));
                 continue;

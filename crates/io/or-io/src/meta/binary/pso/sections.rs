@@ -1,6 +1,6 @@
 use std::io::Cursor;
 
-use byteorder::{BigEndian, ReadBytesExt};
+use crate::bytes::ReadBytesExt;
 
 use crate::meta::error::{MetaError, Result};
 
@@ -66,10 +66,10 @@ pub fn split_sections(bytes: &[u8]) -> Result<Vec<RawPsoSection>> {
     let mut cursor = Cursor::new(bytes);
     while (cursor.position() as usize) < bytes.len() {
         let ident = cursor
-            .read_u32::<BigEndian>()
+            .read_u32_be()
             .map_err(|e| MetaError::Other(format!("pso: section ident: {e}")))?;
         let length = cursor
-            .read_i32::<BigEndian>()
+            .read_i32_be()
             .map_err(|e| MetaError::Other(format!("pso: section length: {e}")))?;
         if length < 8 {
             return Err(MetaError::Other(format!(
@@ -127,19 +127,19 @@ pub struct PmapEntry {
 impl PmapSection {
     pub fn parse(bytes: &[u8]) -> Result<Self> {
         let mut cursor = Cursor::new(bytes);
-        let _ident = cursor.read_u32::<BigEndian>()?;
-        let _length = cursor.read_i32::<BigEndian>()?;
-        let root_id = cursor.read_i32::<BigEndian>()?;
-        let first_count = cursor.read_i16::<BigEndian>()?;
-        let unk_0eh = cursor.read_i16::<BigEndian>()?;
+        let _ident = cursor.read_u32_be()?;
+        let _length = cursor.read_i32_be()?;
+        let root_id = cursor.read_i32_be()?;
+        let first_count = cursor.read_i16_be()?;
+        let unk_0eh = cursor.read_i16_be()?;
 
         let (count, header_kind) = if first_count > 0 {
             (first_count as i32, PmapHeaderKind::Legacy { unk_0eh })
         } else {
-            let count = cursor.read_i16::<BigEndian>()?;
-            let unk_14h = cursor.read_i16::<BigEndian>()?;
-            let unk_16h = cursor.read_i16::<BigEndian>()?;
-            let unk_18h = cursor.read_i16::<BigEndian>()?;
+            let count = cursor.read_i16_be()?;
+            let unk_14h = cursor.read_i16_be()?;
+            let unk_16h = cursor.read_i16_be()?;
+            let unk_18h = cursor.read_i16_be()?;
             (
                 count as i32,
                 PmapHeaderKind::Extended {
@@ -155,10 +155,10 @@ impl PmapSection {
         let count = count.max(0) as usize;
         let mut entries = Vec::with_capacity(count);
         for _ in 0..count {
-            let name_hash = cursor.read_u32::<BigEndian>()?;
-            let offset = cursor.read_i32::<BigEndian>()?;
-            let unknown = cursor.read_i32::<BigEndian>()?;
-            let length = cursor.read_i32::<BigEndian>()?;
+            let name_hash = cursor.read_u32_be()?;
+            let offset = cursor.read_i32_be()?;
+            let unknown = cursor.read_i32_be()?;
+            let length = cursor.read_i32_be()?;
             entries.push(PmapEntry {
                 name_hash,
                 offset,
@@ -230,8 +230,8 @@ pub struct PsoPointer {
 
 impl PsoPointer {
     pub fn read(cursor: &mut Cursor<&[u8]>) -> Result<Self> {
-        let low = cursor.read_u32::<BigEndian>()? as u64;
-        let high = cursor.read_u32::<BigEndian>()? as u64;
+        let low = cursor.read_u32_be()? as u64;
+        let high = cursor.read_u32_be()? as u64;
         Ok(Self {
             raw: low | (high << 32),
         })
@@ -282,9 +282,9 @@ pub struct PsoArrayHeader {
 impl PsoArrayHeader {
     pub fn read(cursor: &mut Cursor<&[u8]>) -> Result<Self> {
         let pointer = PsoPointer::read(cursor)?;
-        let count = cursor.read_u16::<BigEndian>()?.into();
-        let capacity = cursor.read_u16::<BigEndian>()?.into();
-        let unknown = cursor.read_u32::<BigEndian>()?;
+        let count = cursor.read_u16_be()?.into();
+        let capacity = cursor.read_u16_be()?.into();
+        let unknown = cursor.read_u32_be()?;
         Ok(Self {
             pointer,
             count,
@@ -295,8 +295,8 @@ impl PsoArrayHeader {
 
     /// GTA VI's header of array subtype 10: `{u32 count, u32 capacity, pointer}`.
     pub fn read_count_first(cursor: &mut Cursor<&[u8]>) -> Result<Self> {
-        let count = cursor.read_u32::<BigEndian>()?;
-        let capacity = cursor.read_u32::<BigEndian>()?;
+        let count = cursor.read_u32_be()?;
+        let capacity = cursor.read_u32_be()?;
         let pointer = PsoPointer::read(cursor)?;
         Ok(Self {
             pointer,
@@ -312,8 +312,8 @@ pub(crate) fn read_section_header(bytes: &[u8]) -> Result<(usize, usize, u32)> {
         return Err(MetaError::Other("pso: section truncated".into()));
     }
     let mut cursor = Cursor::new(bytes);
-    let ident = cursor.read_u32::<BigEndian>()?;
-    let length = cursor.read_i32::<BigEndian>()? as usize;
+    let ident = cursor.read_u32_be()?;
+    let length = cursor.read_i32_be()? as usize;
     if length < 8 || length > bytes.len() {
         return Err(MetaError::Other(format!(
             "pso: bad section length {} (have {})",

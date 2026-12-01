@@ -18,10 +18,8 @@
 //! In a file they lie in the order of [`LENGTHS`] with nothing before, between or after them,
 //! and a 16-bit value is little-endian.
 //!
-//! ⚠ Three things a file holds are read by no rule here, because no measured body needs them:
-//! the index part of an entry of BC1, BC3, BC4 and BC5 (lane 1, which would name the block a
-//! body's indices are differences from, is zero in every such body, and one where it is not is
-//! refused); the first byte of a BC6H entry; and the second index set of a BC7 entry.
+//! ⚠ Two things a file holds are read by no rule here, because no measured body needs them:
+//! the first byte of a BC6H entry; and the second index set of a BC7 entry.
 
 use super::bc6h;
 use super::bptc::{self, Sig, UNPLACED};
@@ -219,6 +217,28 @@ fn colour(
     Ok(())
 }
 
+/// Reads 16 linear index places bounded by `limit` into `dst`.
+fn read_indices(
+    dst: &mut [u8; 16],
+    src: &[u8],
+    limit: u8,
+    table: &'static str,
+    entry: usize,
+) -> Result<(), SuppliedError> {
+    for (pixel, &value) in src.iter().take(16).enumerate() {
+        if value >= limit {
+            return Err(SuppliedError::Value {
+                table,
+                entry,
+                value: value.into(),
+                why: "a preset index past the half's range",
+            });
+        }
+        dst[pixel] = value;
+    }
+    Ok(())
+}
+
 /// The two ends of each alpha half. A file counts an end from 128, where an end with no
 /// reference starts (`Plane::default`), modulo its 8 bits.
 fn alpha(to: &mut [u16], from: &[u8]) {
@@ -343,49 +363,97 @@ pub fn read(bytes: &[u8]) -> Result<Tables, SuppliedError> {
     tables.modes[at(4)].pairs = pairs(table(bytes, 4), "BC4's table of pairs")?;
     tables.modes[at(5)].pairs = pairs(table(bytes, 5), "BC5's table of pairs")?;
     codes(table(bytes, 6), &mut tables.bptc)?;
-    // An entry of a mode of halves is its ends, then its indices, which no rule here reads.
+    // An entry of a mode of halves is its endpoints followed by its preset linear index places.
+    let mut bc1_ix = Box::new([[[0u8; 16]; 2]; 256]);
     for (entry, held) in table(bytes, 7)
         .as_chunks::<{ ENTRY[0] }>()
         .0
         .iter()
         .enumerate()
     {
-        let fields = &mut tables.modes[at(1)].preset[ENTRIES - entry];
+        let slot = ENTRIES - entry;
+        let fields = &mut tables.modes[at(1)].preset[slot];
         colour(&mut fields[..6], &held[..6], "BC1's presets", entry)?;
+        read_indices(
+            &mut bc1_ix[slot][0],
+            &held[6..22],
+            4,
+            "BC1's presets",
+            entry,
+        )?;
     }
-    // BC3's colour comes before its alpha in an entry, and after it among a block's fields.
+    tables.modes[at(1)].preset_indices = Some(bc1_ix);
+    // BC3's colour comes before its alpha in an entry, and after it among a block's fields and planes.
+    let mut bc3_ix = Box::new([[[0u8; 16]; 2]; 256]);
     for (entry, held) in table(bytes, 8)
         .as_chunks::<{ ENTRY[1] }>()
         .0
         .iter()
         .enumerate()
     {
-        let fields = &mut tables.modes[at(3)].preset[ENTRIES - entry];
+        let slot = ENTRIES - entry;
+        let fields = &mut tables.modes[at(3)].preset[slot];
         colour(&mut fields[2..8], &held[..6], "BC3's presets", entry)?;
         alpha(&mut fields[..2], &held[6..8]);
+        read_indices(
+            &mut bc3_ix[slot][0],
+            &held[8..24],
+            8,
+            "BC3's presets",
+            entry,
+        )?;
+        read_indices(
+            &mut bc3_ix[slot][1],
+            &held[24..40],
+            4,
+            "BC3's presets",
+            entry,
+        )?;
     }
+    tables.modes[at(3)].preset_indices = Some(bc3_ix);
+    let mut bc4_ix = Box::new([[[0u8; 16]; 2]; 256]);
     for (entry, held) in table(bytes, 9)
         .as_chunks::<{ ENTRY[2] }>()
         .0
         .iter()
         .enumerate()
     {
-        alpha(
-            &mut tables.modes[at(4)].preset[ENTRIES - entry][..2],
-            &held[..2],
-        );
+        let slot = ENTRIES - entry;
+        alpha(&mut tables.modes[at(4)].preset[slot][..2], &held[..2]);
+        read_indices(
+            &mut bc4_ix[slot][0],
+            &held[2..18],
+            8,
+            "BC4's presets",
+            entry,
+        )?;
     }
+    tables.modes[at(4)].preset_indices = Some(bc4_ix);
+    let mut bc5_ix = Box::new([[[0u8; 16]; 2]; 256]);
     for (entry, held) in table(bytes, 10)
         .as_chunks::<{ ENTRY[3] }>()
         .0
         .iter()
         .enumerate()
     {
-        alpha(
-            &mut tables.modes[at(5)].preset[ENTRIES - entry][..4],
-            &held[..4],
-        );
+        let slot = ENTRIES - entry;
+        alpha(&mut tables.modes[at(5)].preset[slot][..4], &held[..4]);
+        read_indices(
+            &mut bc5_ix[slot][0],
+            &held[4..20],
+            8,
+            "BC5's presets",
+            entry,
+        )?;
+        read_indices(
+            &mut bc5_ix[slot][1],
+            &held[20..36],
+            8,
+            "BC5's presets",
+            entry,
+        )?;
     }
+    tables.modes[at(5)].preset_indices = Some(bc5_ix);
     presets_hdr(table(bytes, 11), &mut tables.hdr)?;
     presets_bptc(table(bytes, 12), &mut tables.bptc)?;
     tables.supplied = KINDS.iter().fold(0, |all, kind| all | 1 << kind);

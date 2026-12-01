@@ -1,7 +1,7 @@
 use std::io::{Read, Write};
 
 use crate::decl::*;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 pub const RPF7_MAGIC: u32 = 0x5250_4637;
 
@@ -118,11 +118,11 @@ impl RpfHeader {
     pub fn read<R: Read>(reader: &mut R) -> Result<Self> {
         let mut block = [0u8; RPF_HEADER_SIZE];
         reader.read_exact(&mut block)?;
-        let raw = Raw::<FiPackHeader>::read_from(&block).ok_or_else(|| IoError::RpfBadHeader {
+        let raw = Raw::<FiPackHeader>::read_from(&block).ok_or_else(|| Error::RpfBadHeader {
             message: "shorter than its sixteen bytes".into(),
         })?;
         if raw.magic != RPF7_MAGIC {
-            return Err(IoError::RpfBadMagic { found: raw.magic });
+            return Err(Error::RpfBadMagic { found: raw.magic });
         }
         let name_heap_packed = raw.name_heap_size;
 
@@ -131,7 +131,7 @@ impl RpfHeader {
         let name_heap_size = name_heap_packed & NAME_HEAP_SIZE_MASK;
 
         if name_shift > RPF_NAME_OFFSET_MAX_SHIFT {
-            return Err(IoError::RpfBadHeader {
+            return Err(Error::RpfBadHeader {
                 message: format!(
                     "name_shift {} exceeds max {}",
                     name_shift, RPF_NAME_OFFSET_MAX_SHIFT
@@ -139,7 +139,7 @@ impl RpfHeader {
             });
         }
         if name_heap_size & 0xF != 0 {
-            return Err(IoError::RpfBadHeader {
+            return Err(Error::RpfBadHeader {
                 message: format!("name_heap_size {} not 16-byte aligned", name_heap_size),
             });
         }
@@ -157,7 +157,7 @@ impl RpfHeader {
 
     pub fn write<W: Write>(&self, writer: &mut W) -> Result<()> {
         if self.name_shift > RPF_NAME_OFFSET_MAX_SHIFT {
-            return Err(IoError::RpfBadHeader {
+            return Err(Error::RpfBadHeader {
                 message: format!(
                     "name_shift {} exceeds max {}",
                     self.name_shift, RPF_NAME_OFFSET_MAX_SHIFT
@@ -165,7 +165,7 @@ impl RpfHeader {
             });
         }
         if self.name_heap_size & 0xF != 0 {
-            return Err(IoError::RpfBadHeader {
+            return Err(Error::RpfBadHeader {
                 message: format!("name_heap_size {} not 16-byte aligned", self.name_heap_size),
             });
         }
@@ -217,6 +217,6 @@ mod tests {
         buf.extend_from_slice(&0u32.to_le_bytes());
         let mut cursor = Cursor::new(&buf);
         let err = RpfHeader::read(&mut cursor).unwrap_err();
-        assert!(matches!(err, IoError::RpfBadMagic { .. }));
+        assert!(matches!(err, Error::RpfBadMagic { .. }));
     }
 }

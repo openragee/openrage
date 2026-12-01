@@ -1662,8 +1662,7 @@ pub fn extract(
         cooked_sha256: None,
         extra: Default::default(),
     };
-    let mut manifest =
-        AssetManifest::new(KIND, name, target.slug(), origin).map_err(|p| vec![p])?;
+    let mut manifest = AssetManifest::new(KIND, name, target, origin).map_err(|p| vec![p])?;
     let compile = Compile {
         base: sha256_hex(ybn),
     };

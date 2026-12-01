@@ -1,7 +1,7 @@
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use super::{describe::intern, Plain, Record, View, ViewError};
+use super::{describe::intern, Error, Plain, Record, View};
 use crate::desc::{Image, Pack, RecordRun, TypeName, Value};
 
 /// Bytes held at 16-byte alignment, so any declared record can be viewed in place.
@@ -46,13 +46,16 @@ impl Saved {
         Image::new(self.bytes.bytes(), self.virtual_size)
     }
 
-    pub fn view<T: Record>(&self) -> Result<View<'_, T>, ViewError> {
+    pub fn view<T: Record>(&self) -> Result<View<'_, T>, Error> {
         View::at_offset(self.image(), self.root)
     }
 }
 
-fn tree(error: impl std::fmt::Display) -> ViewError {
-    ViewError::Tree(error.to_string())
+fn tree(error: impl std::fmt::Display) -> Error {
+    Error::Invalid {
+        what: "the record tree".into(),
+        why: error.to_string(),
+    }
 }
 
 /// A resource read as the record tree, rooted at a declared `T`: what an edit goes through.
@@ -63,10 +66,10 @@ pub struct Doc<T: Record> {
 }
 
 impl<T: Record> Doc<T> {
-    pub fn read(pack: Arc<Pack>, image: Image<'_>, offset: usize) -> Result<Self, ViewError> {
+    pub fn read(pack: Arc<Pack>, image: Image<'_>, offset: usize) -> Result<Self, Error> {
         if let Some(only) = T::target() {
             if only != pack.target {
-                return Err(ViewError::Tree(format!(
+                return Err(tree(format!(
                     "`{}` is a `{only}` declaration and this is a `{}` description",
                     T::name(),
                     pack.target
@@ -103,7 +106,7 @@ impl<T: Record> Doc<T> {
     }
 
     /// The canonical form: value-equivalent on the first save, and a fixed point after it.
-    pub fn save(&self) -> Result<Saved, ViewError> {
+    pub fn save(&self) -> Result<Saved, Error> {
         let built = crate::write::build(&self.pack, &self.root).map_err(tree)?;
         let virtual_size = built.virtual_data.len();
         let mut bytes = built.virtual_data;
@@ -189,10 +192,10 @@ fn write_back(place: &mut Place<'_>, bytes: &[u8]) {
 }
 
 impl<'r, T: Record> RecordMut<'r, T> {
-    fn over(pack: &'r Pack, value: &'r mut Value) -> Result<Self, ViewError> {
+    fn over(pack: &'r Pack, value: &'r mut Value) -> Result<Self, Error> {
         let record = value.record().ok_or_else(|| tree("not a record"))?;
         if record.type_name() != T::name() {
-            return Err(ViewError::WrongType {
+            return Err(Error::WrongType {
                 expected: T::name(),
                 found: record.type_name().to_string(),
             });
@@ -208,9 +211,9 @@ impl<'r, T: Record> RecordMut<'r, T> {
         })
     }
 
-    fn packed(pack: &'r Pack, run: &'r mut RecordRun, index: usize) -> Result<Self, ViewError> {
+    fn packed(pack: &'r Pack, run: &'r mut RecordRun, index: usize) -> Result<Self, Error> {
         if run.type_name() != T::name() {
-            return Err(ViewError::WrongType {
+            return Err(Error::WrongType {
                 expected: T::name(),
                 found: run.type_name().to_string(),
             });
@@ -236,7 +239,7 @@ impl<'r, T: Record> RawRecord<'r, T> {
     pub fn __one<U: Record>(
         &mut self,
         field: &'static str,
-    ) -> Result<Option<RecordMut<'_, U>>, ViewError> {
+    ) -> Result<Option<RecordMut<'_, U>>, Error> {
         let pack = self.pack;
         let Place::Value(value) = &mut self.place else {
             return Ok(None);
@@ -255,7 +258,7 @@ impl<'r, T: Record> RawRecord<'r, T> {
     }
 
     #[doc(hidden)]
-    pub fn __run<U: Record>(&mut self, field: &'static str) -> Result<RunMut<'_, U>, ViewError> {
+    pub fn __run<U: Record>(&mut self, field: &'static str) -> Result<RunMut<'_, U>, Error> {
         write_back(&mut self.place, self.local.as_bytes());
         let pack = self.pack;
         let Place::Value(owner) = &mut self.place else {
@@ -263,6 +266,10 @@ impl<'r, T: Record> RawRecord<'r, T> {
                 "`{field}` is in a packed run, which has no children"
             )));
         };
+        // ⚠ Checked once here, so `len` (0 when absent) and `get_mut` (`None`) agree on every field.
+        if let Some(other) = run_of(owner, field).filter(|run| run.run_len().is_none()) {
+            return Err(tree(format!("`{field}` holds {other:?}, not a run")));
+        }
         Ok(RunMut {
             pack,
             owner,
@@ -307,7 +314,7 @@ impl<U: Record> RunMut<'_, U> {
         self.len() == 0
     }
 
-    pub fn get_mut(&mut self, index: usize) -> Result<Option<RecordMut<'_, U>>, ViewError> {
+    pub fn get_mut(&mut self, index: usize) -> Result<Option<RecordMut<'_, U>>, Error> {
         let pack = self.pack;
         let Some(run) = run_of(self.owner, self.field) else {
             return Ok(None);
@@ -327,12 +334,12 @@ impl<U: Record> RunMut<'_, U> {
         }
     }
 
-    pub fn push(&mut self, element: U) -> Result<(), ViewError> {
+    pub fn push(&mut self, element: U) -> Result<(), Error> {
         let at = self.len();
         self.insert(at, element)
     }
 
-    pub fn insert(&mut self, index: usize, element: U) -> Result<(), ViewError> {
+    pub fn insert(&mut self, index: usize, element: U) -> Result<(), Error> {
         let record = crate::desc::Record::from_bytes(
             self.pack.plans(),
             &U::name(),
@@ -351,7 +358,7 @@ impl<U: Record> RunMut<'_, U> {
         Ok(())
     }
 
-    pub fn remove(&mut self, index: usize) -> Result<U, ViewError> {
+    pub fn remove(&mut self, index: usize) -> Result<U, Error> {
         let removed =
             crate::write::edit::remove(self.pack, self.owner, self.field, index).map_err(tree)?;
         self.sync();

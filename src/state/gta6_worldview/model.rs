@@ -9,8 +9,8 @@ use or_io::container::rpf::{read_rpf9_body, Rpf9BodyKind, Rpf9ZlibRun};
 use or_io::gta6::headerless::{self, Drawable, Entry, Resource};
 use or_renderer::MeshVertex;
 use or_world::pick::{Shape, ShapeLod};
+use or_world_gta6::index::{ModelRef, WorldIndex};
 
-use super::index::{ModelRef, WorldIndex};
 use super::texture::Places;
 
 use or_world_gta6::material::material_of;

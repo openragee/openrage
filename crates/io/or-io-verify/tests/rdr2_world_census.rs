@@ -18,7 +18,7 @@ use or_io::container::rpf::{Rdr2CryptoProvider, RpfArchive, RpfEntry, RpfVersion
 use or_io::decl::File;
 use or_io::hash::literal_string_hash;
 use or_io::meta::binary::{parse_meta_binary_full, rbm_sentinel_present};
-use or_io::meta::{Diagnostics, SchemaLibrary};
+use or_io::meta::{DecodeGaps, SchemaLibrary};
 use or_io::rdr2::TextureDictionary;
 use or_test_support::{game_roots, skip_install, GAME_ROOT_ENV};
 
@@ -426,7 +426,7 @@ fn read_one(
     }
     let groups = groups_of(ext);
     if !groups.is_empty() {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         read.tried(
             "the metadata reader",
             parse_meta_binary_full(library, &bytes, &mut diags)

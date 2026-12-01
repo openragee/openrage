@@ -15,7 +15,7 @@ use super::keys::resolve_crypto;
 use super::search::resolve_game_root;
 use super::usage_error;
 
-pub fn run_hash(args: &[String]) -> ExitCode {
+pub fn cmd_hash(args: &[String]) -> ExitCode {
     let mut names: Vec<String> = Vec::new();
     let mut radix = Radix::Hex;
     let mut flavours: Vec<HashFlavour> = HashFlavour::ALL.to_vec();
@@ -203,7 +203,7 @@ const DEFAULT_MAX_NAMES: u64 = 2_000_000;
 
 const MAX_NAMES_FLAG: &str = "--max-names";
 
-pub fn run_names(args: &[String]) -> ExitCode {
+pub fn cmd_names(args: &[String]) -> ExitCode {
     let mut game: Option<PathBuf> = None;
     let mut keys: Option<PathBuf> = None;
     let mut resolve: Vec<String> = Vec::new();

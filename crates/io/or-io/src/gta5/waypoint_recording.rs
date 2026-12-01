@@ -38,7 +38,7 @@ pub struct RouteData {
 }
 
 /// Every invariant the engine assumes of a `.ywr` and never checks: none beyond reading.
-pub fn validate(image: Image<'_>, root: usize) -> Result<(), ViewError> {
+pub fn validate(image: Image<'_>, root: usize) -> Result<(), Error> {
     View::<Raw<FwWaypointRecordingRoute>>::at_offset(image, root)?.waypoints()?;
     Ok(())
 }

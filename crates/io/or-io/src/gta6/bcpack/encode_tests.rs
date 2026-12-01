@@ -113,7 +113,7 @@ fn random_bc7_blocks_of_every_mode_come_back_bit_for_bit() {
 
 #[test]
 fn modes_with_no_exact_read_and_blocks_of_no_mode_are_refused_by_name() {
-    for kind in [3, 4, 5] {
+    for kind in [2, 3, 4, 5] {
         assert_eq!(encodable(kind, None), Err(EncodeError::NotExact { kind }));
         let why = EncodeError::NotExact { kind }.to_string();
         assert!(why.contains(&format!("BC{kind}")), "{why}");
@@ -129,7 +129,7 @@ fn modes_with_no_exact_read_and_blocks_of_no_mode_are_refused_by_name() {
     assert!(EncodeError::NoTables { kind: 6 }
         .to_string()
         .contains("BC6H"));
-    for kind in [0, 2, 8] {
+    for kind in [0, 8] {
         assert_eq!(encodable(kind, None), Err(EncodeError::NotAMode { kind }));
     }
     assert_eq!(encodable(1, None), Ok(()));
@@ -264,4 +264,72 @@ fn coded_bodies_of_the_build_code_again_to_their_own_blocks() {
         counts.values().any(|n| n[0] > 0),
         "no coded body of the build was coded again"
     );
+}
+
+#[test]
+fn decodes_covers_all_seven_modes_and_decode_into_matches_encoded_bc1_bc6h_and_bc7() {
+    use super::super::{decode, decode_into, decodes};
+    for kind in 0..=9u8 {
+        assert_eq!(decodes(kind), (1..=7).contains(&kind), "kind {kind}");
+    }
+    let tables = tables();
+    let mut rng = Rng(0xDEAD_BEEF_1234_5678);
+
+    // BC1 (use agreed index words so encoding works with bundled tables as well as built-in)
+    let words = [0u32, 0x5555_5555, 0xAAAA_AAAA, 0xFFFF_FFFF];
+    let bc1_blocks: Vec<u8> = (0..16usize)
+        .flat_map(|i| {
+            let mut b = [0u8; 8];
+            for e in &mut b[..4] {
+                *e = rng.draw() as u8;
+            }
+            b[4..8].copy_from_slice(&words[i % words.len()].to_le_bytes());
+            b
+        })
+        .collect();
+    let bc1_body = round_trip(1, &bc1_blocks, Some(&tables));
+    assert_eq!(
+        decode(1, &bc1_body, bc1_blocks.len() as u64),
+        Ok(bc1_blocks.clone())
+    );
+    let mut out = vec![0u8; bc1_blocks.len()];
+    decode_into(1, &bc1_body, &mut out).expect("BC1 decode_into");
+    assert_eq!(out, bc1_blocks);
+
+    // BC6H (mode 11: 5-bit header 0x03, 60-bit endpoints, zero indices)
+    let bc6_blocks: Vec<u8> = (0..8)
+        .flat_map(|i| {
+            let mut b = [0u8; 16];
+            b[0] = 0x03 | (((i as u8) & 7) << 5);
+            b[1] = (i as u8).wrapping_mul(17);
+            b[8] = 0x10;
+            b
+        })
+        .collect();
+    let bc6_body = round_trip(6, &bc6_blocks, Some(&tables));
+    assert_eq!(
+        decode(6, &bc6_body, bc6_blocks.len() as u64),
+        Ok(bc6_blocks.clone())
+    );
+    let mut out6 = vec![0u8; bc6_blocks.len()];
+    decode_into(6, &bc6_body, &mut out6).expect("BC6H decode_into");
+    assert_eq!(out6, bc6_blocks);
+
+    // BC7 (mode 6: 1-bit header 0x40, endpoints + zero indices)
+    let bc7_blocks: Vec<u8> = (0..8)
+        .flat_map(|i| {
+            let mut b = [0u8; 16];
+            b[0] = 0x40 | (0x80 & ((i as u8) << 7));
+            b[1] = (i as u8).wrapping_mul(19);
+            b
+        })
+        .collect();
+    let bc7_body = round_trip(7, &bc7_blocks, Some(&tables));
+    assert_eq!(
+        decode(7, &bc7_body, bc7_blocks.len() as u64),
+        Ok(bc7_blocks.clone())
+    );
+    let mut out7 = vec![0u8; bc7_blocks.len()];
+    decode_into(7, &bc7_body, &mut out7).expect("BC7 decode_into");
+    assert_eq!(out7, bc7_blocks);
 }

@@ -3,7 +3,7 @@
 //! re-keyed by offset, the canonical fixed point and the alignment census;
 //! then what the game assumes of a cloth, and the refusals that say so.
 
-use or_io::decl::{Described, File, Plain, Raw, Record, View, ViewError};
+use or_io::decl::{Described, Error, File, Plain, Raw, Record, View};
 use or_io::desc::Image;
 use or_io::gta5::bounds::{PhBound, PhBoundComposite};
 use or_io::gta5::cloth_dict::{
@@ -17,7 +17,7 @@ use std::mem::offset_of;
 
 const T: Generation = Generation::Gen8;
 
-type E = ViewError;
+type E = Error;
 
 mod bound_walk;
 

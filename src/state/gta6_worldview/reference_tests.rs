@@ -17,8 +17,9 @@ use or_io::gta6::hash::literal_hash64;
 use or_job::{Cancel, Progress};
 use or_title::gta6_mount::Mode;
 use or_world::streaming::View;
+use or_world_gta6::index::{Enabled, ModelRef, WorldIndex};
 
-use super::index::{self, Enabled, ModelRef, WorldIndex};
+use super::index;
 use super::stream::{self, Selected, Streamer};
 use super::texture::{self, OpenPacks, Places};
 use super::{model, sky, water, Viewer};

@@ -24,7 +24,7 @@ const WINDOW: usize = 16;
 /// Why a mip of blocks is not coded through BCPack.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum EncodeError {
-    #[error("codec kind {kind} is not a BCPack mode: the modes are 1 and 3 to 7")]
+    #[error("codec kind {kind} is not a BCPack mode: the modes are 1 to 7")]
     NotAMode { kind: u8 },
     #[error(
         "{} has no encoder: no rule of its format holds its tables, so no read of it is called \
@@ -80,7 +80,7 @@ fn name(kind: u8) -> String {
 pub fn encodable(kind: u8, tables: Option<&Tables>) -> Result<(), EncodeError> {
     match kind {
         1 => Ok(()),
-        3..=5 => Err(EncodeError::NotExact { kind }),
+        2..=5 => Err(EncodeError::NotExact { kind }),
         6 | 7 if tables.is_some_and(|tables| tables.supplied(kind)) => Ok(()),
         6 | 7 => Err(EncodeError::NoTables { kind }),
         _ => Err(EncodeError::NotAMode { kind }),

@@ -1,7 +1,7 @@
 //! RAGE `.nametable`: the plaintext names for a sibling `.dat` that stores
 //! only their hashes.
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// An entry that is not a name, and why.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,8 +42,9 @@ pub fn parse(bytes: &[u8]) -> Result<NameTable> {
     }
 
     if !table.skipped.is_empty() && table.skipped.len() >= table.names.len() {
-        return Err(IoError::InvalidData {
-            context: format!(
+        return Err(Error::Invalid {
+            what: "Invalid data".into(),
+            why: format!(
                 "{} of {} entries are not names (first: {}); this is not a name table",
                 table.skipped.len(),
                 table.skipped.len() + table.names.len(),

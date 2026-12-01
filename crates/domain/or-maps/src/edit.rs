@@ -21,6 +21,8 @@ use or_io::meta::typed::{CBaseArchetypeDefAny, CEntityDefAny, CMapData, CMapType
 use or_world::transform::Pose;
 use or_world_gta5::Placement;
 
+use crate::facts::cooked;
+
 /// What an edit changed in the XML of a source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Edited {
@@ -36,22 +38,42 @@ impl Edited {
     }
 }
 
-/// Why the edit of the source in `dir` could not be made.
-fn source_error(problems: Vec<or_source::Problem>) -> String {
-    problems
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("; ")
+/// Why an edit to a map or type file could not be applied.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("{0}")]
+    Cook(#[from] crate::facts::Error),
+    #[error("{0}")]
+    Source(String),
+    #[error("{0}")]
+    Io(#[from] or_io::Error),
+    #[error("{0}")]
+    Create(#[from] or_world_gta5::create::CreateError),
+    #[error("entity {index} is past the {held} the map holds")]
+    EntityOutOfRange { index: usize, held: usize },
+    #[error("a position, rotation or scale that is not a finite number cannot be stored")]
+    NonFinitePose,
+    #[error("archetype {index} is past the {held} the type file holds")]
+    ArchetypeOutOfRange { index: usize, held: usize },
+    #[error("the type file already declares `{name}`, and the game resolves a name once")]
+    DuplicateArchetype { name: String },
+    #[error("an archetype is added as a copy of a plain one, and there is none to copy: add the first from another type file")]
+    NoPlainDonor,
 }
 
-/// The file the source in `dir` cooks to.
-fn cooked(dir: &Path) -> Result<Vec<u8>, String> {
-    crate::facts::cooked(dir)
+/// Why the edit of the source in `dir` could not be made.
+fn source_error(problems: Vec<or_source::Problem>) -> Error {
+    Error::Source(
+        problems
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("; "),
+    )
 }
 
 /// Write `bytes` as the file the source in `dir` cooks to.
-fn write_back(dir: &Path, bytes: &[u8]) -> Result<Edited, String> {
+fn write_back(dir: &Path, bytes: &[u8]) -> Result<Edited, Error> {
     let replaced = or_source::metadata::replace(dir, bytes).map_err(source_error)?;
     Ok(Edited {
         file: replaced.file,
@@ -63,21 +85,21 @@ fn write_back(dir: &Path, bytes: &[u8]) -> Result<Edited, String> {
 /// Open the map file the source in `dir` cooks to, let `change` edit it, and write the result back as the XML of the source.
 pub fn edit_map(
     dir: &Path,
-    change: impl FnOnce(&mut CMapData) -> Result<(), String>,
-) -> Result<Edited, String> {
-    let mut root = CMapData::from_bytes(&cooked(dir)?).map_err(|e| e.to_string())?;
+    change: impl FnOnce(&mut CMapData) -> Result<(), Error>,
+) -> Result<Edited, Error> {
+    let mut root = CMapData::from_bytes(&cooked(dir)?)?;
     change(&mut root)?;
-    write_back(dir, &root.to_bytes().map_err(|e| e.to_string())?)
+    write_back(dir, &root.to_bytes()?)
 }
 
 /// Open the type file the source in `dir` cooks to, let `change` edit it, and write the result back as the XML of the source.
 pub fn edit_types(
     dir: &Path,
-    change: impl FnOnce(&mut CMapTypes) -> Result<(), String>,
-) -> Result<Edited, String> {
-    let mut root = CMapTypes::from_bytes(&cooked(dir)?).map_err(|e| e.to_string())?;
+    change: impl FnOnce(&mut CMapTypes) -> Result<(), Error>,
+) -> Result<Edited, Error> {
+    let mut root = CMapTypes::from_bytes(&cooked(dir)?)?;
     change(&mut root)?;
-    write_back(dir, &root.to_bytes().map_err(|e| e.to_string())?)
+    write_back(dir, &root.to_bytes()?)
 }
 
 /// How the file stores the rotation of this entity.
@@ -88,7 +110,6 @@ fn placement_of(entity: &CEntityDefAny) -> Placement {
     }
 }
 
-/// The pose of `entity`.
 pub fn pose_of(entity: &CEntityDefAny) -> Pose {
     let r = entity.rotation;
     Pose {
@@ -114,34 +135,31 @@ pub fn set_pose(entity: &mut CEntityDefAny, pose: Pose) {
 }
 
 /// Stand the entity `index` of `map` at `pose`; an index past the entities is refused.
-pub fn place_entity(map: &mut CMapData, index: usize, pose: Pose) -> Result<(), String> {
+pub fn place_entity(map: &mut CMapData, index: usize, pose: Pose) -> Result<(), Error> {
     let held = map.entities.len();
     let entity = map
         .entities
         .get_mut(index)
-        .ok_or_else(|| format!("entity {index} is past the {held} the map holds"))?;
+        .ok_or(Error::EntityOutOfRange { index, held })?;
     if !(pose.position.is_finite()
         && pose.rotation.is_finite()
         && pose.scale_xy.is_finite()
         && pose.scale_z.is_finite())
     {
-        return Err(
-            "a position, rotation or scale that is not a finite number cannot be stored"
-                .to_string(),
-        );
+        return Err(Error::NonFinitePose);
     }
     set_pose(entity, pose);
     Ok(())
 }
 
 /// The entity `index` of the map file the source in `dir` cooks to: the record a new entity is a copy of.
-pub fn read_entity(dir: &Path, index: usize) -> Result<CEntityDefAny, String> {
-    let map = CMapData::from_bytes(&cooked(dir)?).map_err(|e| e.to_string())?;
+pub fn read_entity(dir: &Path, index: usize) -> Result<CEntityDefAny, Error> {
+    let map = CMapData::from_bytes(&cooked(dir)?)?;
     let held = map.entities.len();
     map.entities
         .into_iter()
         .nth(index)
-        .ok_or_else(|| format!("entity {index} is past the {held} the map holds"))
+        .ok_or(Error::EntityOutOfRange { index, held })
 }
 
 /// Add an entity to `map` that places `archetype` at `pose`, as a copy of `donor` with that name and pose, no parent, no children and a guid of its own; its index.
@@ -150,7 +168,7 @@ pub fn add_entity(
     donor: &CEntityDefAny,
     archetype: crate::facts::Name,
     pose: Pose,
-) -> Result<usize, String> {
+) -> Result<usize, Error> {
     let mut entity = donor.clone();
     entity.archetype_name = match archetype.text {
         Some(text) => HashedString::new(text),
@@ -173,19 +191,19 @@ pub(crate) fn in_parent_map(flags: u32) -> bool {
 pub fn add_new_entity(
     map: &mut CMapData,
     placed: &or_world_gta5::create::Placed,
-) -> Result<usize, String> {
-    or_world_gta5::create::place(map, placed).map_err(|e| e.to_string())
+) -> Result<usize, Error> {
+    Ok(or_world_gta5::create::place(map, placed)?)
 }
 
 /// Take the entity `index` out of `map`, with the LOD links renumbered: what named it as a parent has none now, a parent it named has one child fewer, and what named an entity after it names the one before.
 ///
 /// ⚠ An entity whose `flags` bit 3 is set indexes the parent map's array, which one file cannot see, so its index is left alone.
-pub fn remove_entity(map: &mut CMapData, index: usize) -> Result<(), String> {
+pub fn remove_entity(map: &mut CMapData, index: usize) -> Result<(), Error> {
     if index >= map.entities.len() {
-        return Err(format!(
-            "entity {index} is past the {} the map holds",
-            map.entities.len()
-        ));
+        return Err(Error::EntityOutOfRange {
+            index,
+            held: map.entities.len(),
+        });
     }
     let removed = map.entities.remove(index);
     // Its parent, when that is in this map, has a child fewer.
@@ -220,14 +238,14 @@ pub fn remove_entity(map: &mut CMapData, index: usize) -> Result<(), String> {
 }
 
 /// The archetype `index` of the type file the source in `dir` cooks to: the record a new archetype is a copy of.
-pub fn read_archetype(dir: &Path, index: usize) -> Result<CBaseArchetypeDefAny, String> {
-    let types = CMapTypes::from_bytes(&cooked(dir)?).map_err(|e| e.to_string())?;
+pub fn read_archetype(dir: &Path, index: usize) -> Result<CBaseArchetypeDefAny, Error> {
+    let types = CMapTypes::from_bytes(&cooked(dir)?)?;
     let held = types.archetypes.len();
     types
         .archetypes
         .into_iter()
         .nth(index)
-        .ok_or_else(|| format!("archetype {index} is past the {held} the type file holds"))
+        .ok_or(Error::ArchetypeOutOfRange { index, held })
 }
 
 /// Add an archetype to `types` called `name`, as a copy of `donor` (a plain archetype, else the first plain one of `types`) with that name and asset name; its index.
@@ -236,20 +254,18 @@ pub fn add_archetype(
     donor: Option<&CBaseArchetypeDefAny>,
     name: &str,
     asset: Option<&str>,
-) -> Result<usize, String> {
+) -> Result<usize, Error> {
     if types.archetypes.iter().any(|a| a.name == name) {
-        return Err(format!(
-            "the type file already declares `{name}`, and the game resolves a name once"
-        ));
+        return Err(Error::DuplicateArchetype {
+            name: name.to_string(),
+        });
     }
     // A copy is the plain archetype the derived records add to: an interior or a timed one is not what a person means by a new prop.
     let plain = |a: &CBaseArchetypeDefAny| matches!(a, CBaseArchetypeDefAny::Base(_));
     let from = donor
         .filter(|d| plain(d))
         .or_else(|| types.archetypes.iter().find(|a| plain(a)))
-        .ok_or_else(|| {
-            "an archetype is added as a copy of a plain one, and there is none to copy: add the first from another type file".to_string()
-        })?;
+        .ok_or(Error::NoPlainDonor)?;
     let mut archetype = from.clone();
     archetype.name = HashedString::new(name);
     archetype.asset_name = HashedString::new(asset.unwrap_or(name));
@@ -261,28 +277,27 @@ pub fn add_archetype(
 pub fn add_new_archetype(
     types: &mut CMapTypes,
     archetype: CBaseArchetypeDefAny,
-) -> Result<usize, String> {
+) -> Result<usize, Error> {
     if types
         .archetypes
         .iter()
         .any(|a| a.name.hash == archetype.name.hash)
     {
-        return Err(format!(
-            "the type file already declares `{}`, and the game resolves a name once",
-            archetype.name.to_xml_text()
-        ));
+        return Err(Error::DuplicateArchetype {
+            name: archetype.name.to_xml_text(),
+        });
     }
     types.archetypes.push(archetype);
     Ok(types.archetypes.len() - 1)
 }
 
 /// Take the archetype `index` out of `types`.
-pub fn remove_archetype(types: &mut CMapTypes, index: usize) -> Result<(), String> {
+pub fn remove_archetype(types: &mut CMapTypes, index: usize) -> Result<(), Error> {
     if index >= types.archetypes.len() {
-        return Err(format!(
-            "archetype {index} is past the {} the type file holds",
-            types.archetypes.len()
-        ));
+        return Err(Error::ArchetypeOutOfRange {
+            index,
+            held: types.archetypes.len(),
+        });
     }
     types.archetypes.remove(index);
     Ok(())

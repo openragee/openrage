@@ -12,7 +12,7 @@
 
 use std::io::{Read, Write};
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// The tag that ends a movie's tag list.
 pub const END: u16 = 0;
@@ -155,8 +155,8 @@ impl GfxMovie {
             Some((stream, inflated)) if *inflated == body => out.extend_from_slice(stream),
             _ => {
                 let mut encoder = flate2::write::ZlibEncoder::new(out, flate2::Compression::best());
-                encoder.write_all(&body).map_err(IoError::Io)?;
-                out = encoder.finish().map_err(IoError::Io)?;
+                encoder.write_all(&body).map_err(Error::Io)?;
+                out = encoder.finish().map_err(Error::Io)?;
             }
         }
         Ok(out)
@@ -444,8 +444,9 @@ impl Cursor<'_> {
     }
 }
 
-fn refuse(why: String) -> IoError {
-    IoError::InvalidData {
-        context: format!("gfx: {why}"),
+fn refuse(why: String) -> Error {
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!("gfx: {why}"),
     }
 }

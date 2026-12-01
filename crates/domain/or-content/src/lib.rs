@@ -31,13 +31,7 @@ pub fn kinds() -> [&'static dyn Content; 5] {
 
 /// The same kinds as recognisers, which an adoption and a link ask whether a folder is one.
 pub fn recognisers() -> [&'static dyn Recogniser; 5] {
-    [
-        &or_wardrobe::adopt::Clothing,
-        &or_addonped::AddonPed,
-        &or_weapons::WeaponPack,
-        &or_particles::ParticlePack,
-        &or_maps::MapPack,
-    ]
+    kinds().map(|kind| kind as &dyn Recogniser)
 }
 
 /// What every module of `container` that a kind knows hands over, except the modules `made` covers.

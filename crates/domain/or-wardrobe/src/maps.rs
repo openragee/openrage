@@ -11,9 +11,9 @@ use std::path::Path;
 use or_source::maps::{self, Generated, Options};
 use serde::Serialize;
 
-use crate::edit::{Copying, Error, Revision, Watch};
+use crate::edit::{write_with_revision, Copying, Error, Revision, Watch};
 use crate::model::Wardrobe;
-use crate::textures::{finish, join, over_sources, who, Left};
+use crate::textures::{garments_naming_texture, join, over_sources, Left};
 
 /// A source that was copied and given maps, and the garments that name the copy now.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -127,7 +127,7 @@ fn run(
             if plan.generated.is_empty() {
                 return Ok(None);
             }
-            let garments = who(wardrobe, ids, rel);
+            let garments = garments_naming_texture(wardrobe, ids, rel);
             if dry {
                 made.push(Made {
                     garments,
@@ -167,7 +167,7 @@ fn run(
                 }
                 Err(problems) => {
                     copying.rollback_to(mark);
-                    watch.check()?;
+                    watch.stop_if_asked()?;
                     left.push(one(join(&problems)));
                     Ok(None)
                 }
@@ -212,6 +212,6 @@ pub fn generate(
             return Err(e);
         }
     };
-    let revision = finish(folder, before, &wardrobe, copying)?;
+    let revision = write_with_revision(folder, before, &wardrobe, copying)?;
     Ok((report, revision))
 }

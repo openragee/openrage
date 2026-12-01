@@ -6,14 +6,14 @@ use std::sync::Arc;
 use glam::{Affine3A, Vec3};
 use or_io::gta5::{PhBoundAny, PhBoundGeometry};
 use or_world::collision::{BoundCollider, CollisionError, CollisionSet, GroundProbe};
-use or_world_gta5::collision::OfBound;
+use or_world_gta5::collision::bound_collider;
 
 #[path = "support/bounds.rs"]
 mod bounds;
 use bounds::Dice;
 
 fn collider(bound: &PhBoundAny) -> Arc<BoundCollider> {
-    Arc::new(BoundCollider::new(bound).expect("a bound built by hand is whole"))
+    Arc::new(bound_collider(bound).expect("a bound built by hand is whole"))
 }
 
 fn set_of(bounds: Vec<(&'static str, PhBoundAny, Affine3A)>) -> CollisionSet<&'static str> {
@@ -25,7 +25,7 @@ fn set_of(bounds: Vec<(&'static str, PhBoundAny, Affine3A)>) -> CollisionSet<&'s
 }
 
 fn refusal(bound: &PhBoundAny) -> CollisionError {
-    BoundCollider::new(bound).expect_err("a bound that names what it does not hold")
+    bound_collider(bound).expect_err("a bound that names what it does not hold")
 }
 
 fn floor_triangle() -> PhBoundGeometry {
@@ -73,7 +73,7 @@ fn a_bound_of_sizes_and_places_that_are_no_numbers_is_refused() {
         "a capsule with one end lost"
     );
     // The same vertices with the lost ones left out make a bound that is whole.
-    assert!(BoundCollider::new(&lost(Some(bounds::capsule_primitive([1, 3], 0.5)))).is_ok());
+    assert!(bound_collider(&lost(Some(bounds::capsule_primitive([1, 3], 0.5)))).is_ok());
     let mut g = floor_triangle();
     g.polygons.push(bounds::sphere_primitive(3, -0.5));
     g.poly_mat_index_list.push(0);

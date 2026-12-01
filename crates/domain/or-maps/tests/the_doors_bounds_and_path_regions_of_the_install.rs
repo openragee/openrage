@@ -16,7 +16,7 @@ use std::sync::Mutex;
 
 use install_measures::{cooked_back, doors_of, doors_stated_in, winners_of, Cooked, DoorCount};
 use or_io::meta::binary::parse_meta_binary_full;
-use or_io::meta::{Diagnostics, ErrorMode, MetaInstance};
+use or_io::meta::{DecodeGaps, ErrorMode, MetaInstance};
 use or_test_support::{game_roots, skip_install, GAME_ROOT_ENV};
 use or_title::MountedGame;
 
@@ -29,7 +29,7 @@ const MAPS_A_SEARCH: usize = 64;
 /// A metadata file of the mount as its value tree.
 fn tree(game: &MountedGame, logical: &str) -> Option<MetaInstance> {
     let bytes = game.vfs.open(logical)?;
-    let mut diags = Diagnostics::new(ErrorMode::Lenient);
+    let mut diags = DecodeGaps::new(ErrorMode::Lenient);
     parse_meta_binary_full(or_io::meta::default_library(), &bytes, &mut diags)
         .ok()
         .map(|(root, _)| root)

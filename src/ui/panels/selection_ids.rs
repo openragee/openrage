@@ -1,3 +1,4 @@
+use or_io::gta5::drawable::DrawableTarget;
 use or_io::gta5::PtxFxList;
 
 use crate::state::particle_target::{on_particle_target, ParticleTarget};
@@ -288,8 +289,8 @@ pub fn ypt_texture_name_for_selection(payload: &DocPayload, selection_id: u64) -
         dict.entries
             .iter()
             .flatten()
-            .find(|t| (name_hash(T::name_of(t)) & !YPT_TAG_MASK) == target)
-            .map(|t| T::name_of(t).to_string())
+            .find(|t| (name_hash(T::texture_name(t)) & !YPT_TAG_MASK) == target)
+            .map(|t| T::texture_name(t).to_string())
     }, else None)
 }
 
@@ -312,8 +313,8 @@ pub fn ydr_drawable_texture_name_for_selection(
         let dict = crate::state::textures::drawable_textures(drawable)?;
         let target = selection_id & !SECT_MASK;
         (dict.entries.iter().flatten())
-            .find(|t| (name_hash(T::name_of(t)) & !SECT_MASK) == target)
-            .map(|t| T::name_of(t).to_string())
+            .find(|t| (name_hash(T::texture_name(t)) & !SECT_MASK) == target)
+            .map(|t| T::texture_name(t).to_string())
     }
     match payload {
         DocPayload::Resource(or_io::Asset::Drawable(drawable)) => named(drawable, selection_id),
@@ -351,7 +352,7 @@ pub fn ypt_model_texture_names<T: ParticleTarget>(
     };
     let dictionary = (group.texture_dictionary.iter())
         .flat_map(|td| td.entries.iter().flatten())
-        .map(|tex| T::name_of(tex));
+        .map(|tex| T::texture_name(tex));
     let bound = (group.shaders.iter()).flat_map(|shader| T::bound_names(shader, group));
     for name in dictionary.chain(bound) {
         if !name.is_empty() && seen.insert(name.to_ascii_lowercase()) {
@@ -398,7 +399,7 @@ pub fn ypt_model_texture_lookup<'a, T: Lookup>(
         td?.entries
             .iter()
             .flatten()
-            .find(|t| T::name_of(t).eq_ignore_ascii_case(name))
+            .find(|t| T::texture_name(t).eq_ignore_ascii_case(name))
             .map(|t| &**t)
     };
 

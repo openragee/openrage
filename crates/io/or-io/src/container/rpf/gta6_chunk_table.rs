@@ -9,10 +9,10 @@
 //! packs a 28-bit exact inflated size, a 24-bit stored size in 16-byte units, the stored padding and
 //! a flag. Chunks lie 16-aligned in the body.
 
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 
 use super::gta6_archive::{Gta6Archive, GROUP_CHUNK_RECORD};
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// `u1` bits 16..24, the same in every row of both modes.
 const CELL_MARK: u32 = 0x08;
@@ -42,8 +42,8 @@ pub struct Table {
     pub chunks: Vec<Chunk>,
 }
 
-fn bad(why: String) -> IoError {
-    IoError::Invalid {
+fn bad(why: String) -> Error {
+    Error::Invalid {
         what: "an RPF9 chunk table".into(),
         why,
     }
@@ -55,8 +55,8 @@ fn ceil16(x: u64) -> u64 {
 
 /// Decode a chunk table from its `cell` and `heap`, the table bytes from the cell onward.
 pub fn decode(cell: [u8; 8], heap: &[u8]) -> Result<Table> {
-    let u0 = LE::read_u32(&cell[0..]) as usize;
-    let u1 = LE::read_u32(&cell[4..]);
+    let u0 = le::read_u32(&cell[0..]) as usize;
+    let u1 = le::read_u32(&cell[4..]);
     let count = (u1 & 0xFFFF) as usize;
     let mode = u1 >> 24;
     if (u1 >> 16) & 0xFF != CELL_MARK {
@@ -213,8 +213,8 @@ fn pack(chunks: &[Chunk], mode: u8) -> (u32, Vec<u64>) {
 /// The byte offset in `archive.toc.bytes` of entry `index`'s `0xe0c1` cell, where it has one.
 pub fn cell_offset(archive: &Gta6Archive, index: usize) -> Option<usize> {
     let bytes = &archive.toc.bytes;
-    let read_u16 = |at: usize| bytes.get(at..at + 2).map(LE::read_u16);
-    let read_u32 = |at: usize| bytes.get(at..at + 4).map(LE::read_u32);
+    let read_u16 = |at: usize| bytes.get(at..at + 2).map(le::read_u16);
+    let read_u32 = |at: usize| bytes.get(at..at + 4).map(le::read_u32);
     let split = read_u32(0x08)? as usize;
     let metadata_len = read_u32(0x1C)? as usize;
     let group_count = read_u16(0x20)? as usize;
@@ -251,7 +251,7 @@ pub fn cell_offset(archive: &Gta6Archive, index: usize) -> Option<usize> {
     let row = if index_width == 1 {
         raw[0] as usize
     } else {
-        LE::read_u16(raw) as usize
+        le::read_u16(raw) as usize
     };
     if row >= group.count as usize {
         return None;
@@ -276,9 +276,9 @@ pub fn entry_chunks(archive: &Gta6Archive, index: usize) -> Result<Option<Vec<Ch
 pub(crate) fn one_entry_archive(cell_and_heap: &[u8]) -> Gta6Archive {
     use super::rpf9_toc::{Rpf9Group, Rpf9Toc};
     let mut bytes = vec![0u8; 0x60];
-    LE::write_u32(&mut bytes[0x08..], 0x60); // split; no external column
-    LE::write_u16(&mut bytes[0x20..], 1); // one group
-    LE::write_u32(&mut bytes[0x24..], 2); // two entries
+    le::write_u32(&mut bytes[0x08..], 0x60); // split; no external column
+    le::write_u16(&mut bytes[0x20..], 1); // one group
+    le::write_u32(&mut bytes[0x24..], 2); // two entries
     bytes[0x2C] = 1; // 1-byte index
     bytes[0x58] = 0; // entry 0 -> row 0
     bytes[0x59] = 0xFF; // entry 1 -> no row
@@ -369,7 +369,7 @@ mod tests {
         );
         assert_eq!(
             author(&decoded).unwrap(),
-            (LE::read_u32(&t[4..]), words.to_vec())
+            (le::read_u32(&t[4..]), words.to_vec())
         );
     }
 

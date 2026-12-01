@@ -6,7 +6,7 @@
 //! list does not name it) holds only 0 and 1, so the cells stay stated values.
 //! Little-endian is measured: a set cell's bytes are `01 00`.
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// One world blanket: its cells, row by row as stored.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -20,8 +20,9 @@ impl WorldBlanket {
         let cells = bytes.len() / 2;
         let side = cells.isqrt();
         if cells == 0 || !bytes.len().is_multiple_of(2) || side * side != cells {
-            return Err(IoError::InvalidData {
-                context: format!(
+            return Err(Error::Invalid {
+                what: "Invalid data".into(),
+                why: format!(
                     "worldblanket: {} bytes is not a square grid of two-byte cells",
                     bytes.len()
                 ),

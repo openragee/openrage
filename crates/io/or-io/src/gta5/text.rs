@@ -121,8 +121,9 @@ impl File for Gxt2 {
             actual: data.len(),
         })?;
         if header.magic != GXT2_MAGIC {
-            return Err(Error::InvalidData {
-                context: format!(
+            return Err(Error::Invalid {
+                what: "Invalid data".into(),
+                why: format!(
                     "not a GXT2 file: expected magic {GXT2_MAGIC:#010X} ('GXT2'), found {:#010X}",
                     header.magic
                 ),
@@ -133,8 +134,9 @@ impl File for Gxt2 {
             .checked_add(1)
             .and_then(|n| n.checked_mul(ENTRY))
             .and_then(|n| n.checked_add(HEADER))
-            .ok_or_else(|| Error::InvalidData {
-                context: format!("GXT2 entry count {count} overflows"),
+            .ok_or_else(|| Error::Invalid {
+                what: "Invalid data".into(),
+                why: format!("GXT2 entry count {count} overflows"),
             })?;
         if data.len() < strings_start {
             return Err(Error::UnexpectedEof {
@@ -167,16 +169,18 @@ impl File for Gxt2 {
         let mut entries: Vec<&Gxt2Entry> = self.entries.iter().collect();
         entries.sort_by_key(|e| e.hash);
         if let Some(pair) = entries.windows(2).find(|p| p[0].hash == p[1].hash) {
-            return Err(Error::InvalidData {
-                context: format!(
+            return Err(Error::Invalid {
+                what: "Invalid data".into(),
+                why: format!(
                     "two GXT2 strings share the hash {:#010X}, so the game would find only one",
                     pair[0].hash
                 ),
             });
         }
         if let Some(e) = entries.iter().find(|e| e.value.contains('\0')) {
-            return Err(Error::InvalidData {
-                context: format!(
+            return Err(Error::Invalid {
+                what: "Invalid data".into(),
+                why: format!(
                     "the GXT2 string {:#010X} holds a NUL, so the game would read it cut short",
                     e.hash
                 ),

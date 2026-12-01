@@ -8,7 +8,7 @@ use super::gta6_archive::{Gta6Class, Gta6Entry};
 use super::gta6_mount::Gta6Mount;
 use super::rpf9_scan::{read_rpf9_body, Rpf9BodyKind, Rpf9ZlibRun, RPF9_SLOT};
 use super::rpf9_toc::GtaViKeys;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// The type code of a navigation cell's 20-byte row.
 pub const NAVIGATION_MESH: u32 = 0x4F;
@@ -19,8 +19,8 @@ const BODY_LIMIT: u64 = 1 << 30;
 /// How deep nested archives are mounted before the table is refused as malformed.
 const DEPTH: usize = 16;
 
-fn bad(entry: &Gta6Entry, why: impl std::fmt::Display) -> IoError {
-    IoError::Invalid {
+fn bad(entry: &Gta6Entry, why: impl std::fmt::Display) -> Error {
+    Error::Invalid {
         what: "an RPF9 navigation row".into(),
         why: format!("entry {}: {why}", entry.index),
     }

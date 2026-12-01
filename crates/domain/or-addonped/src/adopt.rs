@@ -10,13 +10,14 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use or_project::adopt::{Recognised, Recogniser, Unplaced, Write};
+use or_project::content::folder::start_folder;
 use or_project::content::Content;
 use or_project::{Contribution, Module, ModuleKind};
 
 use crate::layout::resource_path;
 use crate::metadata;
 use crate::model::{is_identifier, AddonPeds, Ped, PedFile, FILE};
-use crate::plan::{contribution, module_folder};
+use crate::plan::{contribution, WHAT};
 
 /// The id of the addon ped content an adoption makes.
 const ID: &str = "addon-peds";
@@ -205,10 +206,6 @@ fn key(folder: &Path, file: &Path) -> Option<String> {
 
 /// Make the folder of the addon ped module `module`: the folder, and an empty `addonped.json` in it unless it has one.
 pub fn start_module(project_folder: &Path, module: &Module) -> Result<(), String> {
-    let folder = module_folder(project_folder, module).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    if folder.join(FILE).exists() {
-        return Ok(());
-    }
-    AddonPeds::new().write(&folder).map_err(|e| e.to_string())
+    let empty = |folder: &Path| AddonPeds::new().write(folder);
+    start_folder(project_folder, module, WHAT, FILE, empty)
 }

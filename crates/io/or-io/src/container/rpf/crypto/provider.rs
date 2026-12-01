@@ -158,7 +158,7 @@ impl RpfCryptoProvider for NoOpCryptoProvider {
         _buffer: &mut [u8],
     ) -> Result<()> {
         if !self.supports(encryption) {
-            return Err(crate::error::IoError::RpfEncryptionUnsupported {
+            return Err(crate::error::Error::RpfEncryptionUnsupported {
                 key_id: encryption.to_raw(),
             });
         }
@@ -172,7 +172,7 @@ impl RpfCryptoProvider for NoOpCryptoProvider {
         _buffer: &mut [u8],
     ) -> Result<()> {
         if !self.supports(encryption) {
-            return Err(crate::error::IoError::RpfEncryptionUnsupported {
+            return Err(crate::error::Error::RpfEncryptionUnsupported {
                 key_id: encryption.to_raw(),
             });
         }

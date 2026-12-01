@@ -2,7 +2,7 @@
 //! effect containers. The Xbox Series build's open, and a program's stream inflates to a `DXBC`
 //! container. The PlayStation 5 build ships the same `SGD5` magic but a binding layout not measured
 //! on it (its first layout head states a count that is not its record count, 88 for 28 records), so
-//! [`Sgd5File::open_for`] refuses a PlayStation 5 container by that build's name (R72i, the platforms
+//! [`Sgd5File::open`] refuses a PlayStation 5 container by that build's name (R72i, the platforms
 //! plan's decision 3). The read reaching the layout still names where it stops, kept here beside the
 //! by-name refusal as the record of the structural difference.
 //!
@@ -67,12 +67,12 @@ fn packs_of(root: &Path, platform: Platform) -> Packs {
             continue;
         }
         packs.containers += 1;
-        let file = match Sgd5File::open_for(&bytes, platform) {
+        let file = match Sgd5File::open(&bytes, platform) {
             Ok(file) => file,
             Err(e) => {
                 // The platform-named refusal (decision 3), and — for the record — where a read on
                 // the Xbox layout stops, so the structural difference stays visible.
-                let probe = (Sgd5File::open(&bytes).err())
+                let probe = (Sgd5File::open(&bytes, Platform::XboxSeries).err())
                     .map_or_else(String::new, |e| format!(" [Xbox-layout read: {e}]"));
                 packs.refused.push(format!("entry {index}: {e}{probe}"));
                 continue;

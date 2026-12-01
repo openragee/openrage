@@ -1,7 +1,6 @@
-//! What converting still got wrong after R55c: a glTF export's write and
-//! Export as…'s are listed as exports, the palette and its key convert the open
-//! document with no row selected, and the conversion's question wraps a long
-//! name inside its panel and selects line by line.
+//! A glTF export's write and Export as…'s are listed as exports, the palette and its key convert
+//! the open document with no row selected, and the conversion's question wraps a long name inside
+//! its panel and selects line by line.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};

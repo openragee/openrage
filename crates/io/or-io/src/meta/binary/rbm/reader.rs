@@ -1,15 +1,15 @@
 use std::io::Cursor;
 
+use crate::bytes::ReadBytesExt;
 use crate::container::paging::DatResource;
 use crate::container::resource::{ResourceEnvelope, Rsc7, Rsc7Seal};
 use crate::container::FIXED_VIRTUAL_BASE;
-use byteorder::{LittleEndian, ReadBytesExt};
 
 use crate::meta::binary::enum_text;
 use crate::meta::binary::hash_index::default_hash_index;
 use crate::meta::binary::pso::schema::align_up;
 use crate::meta::binary::Nesting;
-use crate::meta::diagnostics::{Diagnostics, GapKind};
+use crate::meta::diagnostics::{DecodeGaps, GapKind};
 use crate::meta::error::{MetaError, Result};
 use crate::meta::instance::value::{HashedString, MetaInstance, Value};
 use crate::meta::schema::SchemaLibrary;
@@ -18,14 +18,14 @@ use super::header::RbmHeader;
 use super::schema::{PsoType, RbmClass, RbmClassEntry, RbmEnum, RbmModel};
 
 pub fn parse(library: &SchemaLibrary, bytes: &[u8]) -> Result<MetaInstance> {
-    let mut diags = Diagnostics::lenient();
+    let mut diags = DecodeGaps::lenient();
     parse_with(library, bytes, &mut diags)
 }
 
 pub fn parse_with(
     library: &SchemaLibrary,
     bytes: &[u8],
-    diags: &mut Diagnostics,
+    diags: &mut DecodeGaps,
 ) -> Result<MetaInstance> {
     parse_full(library, bytes, diags).map(|(inst, _)| inst)
 }
@@ -33,7 +33,7 @@ pub fn parse_with(
 pub(crate) fn parse_full(
     _library: &SchemaLibrary,
     bytes: &[u8],
-    diags: &mut Diagnostics,
+    diags: &mut DecodeGaps,
 ) -> Result<(MetaInstance, RbmParts)> {
     let resource =
         Rsc7::open(bytes).map_err(|e| MetaError::Other(format!("rbm: rsc7 read: {e}")))?;
@@ -89,7 +89,7 @@ impl RbmParts {
 
 struct RbmDecoder<'m, 'd> {
     model: &'m RbmModel,
-    diags: &'d mut Diagnostics,
+    diags: &'d mut DecodeGaps,
     nesting: Nesting,
 }
 
@@ -541,17 +541,17 @@ pub(super) struct RbmArrayHeader {
 fn read_pointer(data: &[u8], off: usize) -> Result<RbmPointer> {
     let mut cursor = Cursor::new(data);
     cursor.set_position(off as u64);
-    let raw = cursor.read_u64::<LittleEndian>()?;
+    let raw = cursor.read_u64_le()?;
     Ok(RbmPointer { raw })
 }
 
 fn read_array_header(data: &[u8], off: usize) -> Result<RbmArrayHeader> {
     let mut cursor = Cursor::new(data);
     cursor.set_position(off as u64);
-    let raw = cursor.read_u64::<LittleEndian>()?;
-    let count = cursor.read_u16::<LittleEndian>()?;
-    let capacity = cursor.read_u16::<LittleEndian>()?;
-    let unknown = cursor.read_u32::<LittleEndian>()?;
+    let raw = cursor.read_u64_le()?;
+    let count = cursor.read_u16_le()?;
+    let capacity = cursor.read_u16_le()?;
+    let unknown = cursor.read_u32_le()?;
     Ok(RbmArrayHeader {
         pointer: RbmPointer { raw },
         count,
@@ -568,30 +568,30 @@ pub(crate) fn read_u8(data: &[u8], off: usize) -> Result<u8> {
 pub(crate) fn read_u16_le(data: &[u8], off: usize) -> Result<u16> {
     let mut c = Cursor::new(data);
     c.set_position(off as u64);
-    Ok(c.read_u16::<LittleEndian>()?)
+    Ok(c.read_u16_le()?)
 }
 pub(crate) fn read_i16_le(data: &[u8], off: usize) -> Result<i16> {
     let mut c = Cursor::new(data);
     c.set_position(off as u64);
-    Ok(c.read_i16::<LittleEndian>()?)
+    Ok(c.read_i16_le()?)
 }
 pub(crate) fn read_u32_le(data: &[u8], off: usize) -> Result<u32> {
     let mut c = Cursor::new(data);
     c.set_position(off as u64);
-    Ok(c.read_u32::<LittleEndian>()?)
+    Ok(c.read_u32_le()?)
 }
 pub(crate) fn read_i32_le(data: &[u8], off: usize) -> Result<i32> {
     let mut c = Cursor::new(data);
     c.set_position(off as u64);
-    Ok(c.read_i32::<LittleEndian>()?)
+    Ok(c.read_i32_le()?)
 }
 pub(crate) fn read_u64_le(data: &[u8], off: usize) -> Result<u64> {
     let mut c = Cursor::new(data);
     c.set_position(off as u64);
-    Ok(c.read_u64::<LittleEndian>()?)
+    Ok(c.read_u64_le()?)
 }
 pub(crate) fn read_f32_le(data: &[u8], off: usize) -> Result<f32> {
     let mut c = Cursor::new(data);
     c.set_position(off as u64);
-    Ok(c.read_f32::<LittleEndian>()?)
+    Ok(c.read_f32_le()?)
 }

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::io::Cursor;
 
-use byteorder::{BigEndian, ReadBytesExt};
+use crate::bytes::ReadBytesExt;
 
 use crate::meta::error::{MetaError, Result};
 
@@ -335,11 +335,11 @@ impl PsoStructEntry {
     }
 
     fn read(cursor: &mut Cursor<&[u8]>) -> Result<Self> {
-        let name_hash = cursor.read_u32::<BigEndian>()?;
+        let name_hash = cursor.read_u32_be()?;
         let data_type = PsoDataType::from_byte(cursor.read_u8()?);
         let offset_high_and_subtype = cursor.read_u8()?;
-        let offset_low = cursor.read_u16::<BigEndian>()?;
-        let reference_key = cursor.read_u32::<BigEndian>()?;
+        let offset_low = cursor.read_u16_be()?;
+        let reference_key = cursor.read_u32_be()?;
         Ok(Self {
             name_hash,
             data_type,
@@ -478,14 +478,14 @@ impl PsoSchemaSection {
         let (payload_off, _end, _ident) = read_section_header(bytes)?;
         let mut cursor = Cursor::new(bytes);
         cursor.set_position(payload_off as u64);
-        let count = cursor.read_u32::<BigEndian>()?;
+        let count = cursor.read_u32_be()?;
 
         // ⚠ No capacity from `count`: a corrupt one asks for gigabytes, and an
         // allocation that fails aborts rather than panics.
         let mut idx: Vec<(u32, i32)> = Vec::new();
         for _ in 0..count {
-            let name = cursor.read_u32::<BigEndian>()?;
-            let offset = cursor.read_i32::<BigEndian>()?;
+            let name = cursor.read_u32_be()?;
+            let offset = cursor.read_i32_be()?;
             idx.push((name, offset));
         }
 
@@ -634,10 +634,10 @@ fn write_enum_info(e: &PsoEnumInfo, out: &mut Vec<u8>, gta6_word: Option<u32>) {
 fn parse_struct_info(name_hash: u32, cursor: &mut Cursor<&[u8]>) -> Result<PsoStructInfo> {
     let _schema_type = cursor.read_u8()?;
     let flags = cursor.read_u8()?;
-    let num_members = cursor.read_u16::<BigEndian>()?;
-    let data_size = cursor.read_u32::<BigEndian>()?;
-    let major_version = cursor.read_u16::<BigEndian>()?;
-    let pad = cursor.read_u16::<BigEndian>()?;
+    let num_members = cursor.read_u16_be()?;
+    let data_size = cursor.read_u32_be()?;
+    let major_version = cursor.read_u16_be()?;
+    let pad = cursor.read_u16_be()?;
 
     let mut entries = Vec::with_capacity(num_members as usize);
     for _ in 0..num_members {
@@ -663,14 +663,14 @@ fn parse_enum_info(
     let enum_hash = name_hash;
     let _schema_type = cursor.read_u8()?;
     let flags = cursor.read_u8()?;
-    let num_values = cursor.read_u16::<BigEndian>()?;
+    let num_values = cursor.read_u16_be()?;
     let mut entries = Vec::with_capacity(num_values as usize);
     let mut enum_word = None;
     for _ in 0..num_values {
-        let name_hash = cursor.read_u32::<BigEndian>()?;
+        let name_hash = cursor.read_u32_be()?;
         let value = if gta6 {
-            let word = cursor.read_u32::<BigEndian>()?;
-            let wide = cursor.read_i64::<BigEndian>()?;
+            let word = cursor.read_u32_be()?;
+            let wide = cursor.read_i64_be()?;
             let value = match i32::try_from(wide) {
                 Ok(value) if GTA6_ENUM_VALUE_WORDS.contains(&word) => value,
                 _ => {
@@ -689,7 +689,7 @@ fn parse_enum_info(
             enum_word = Some(word);
             value
         } else {
-            cursor.read_i32::<BigEndian>()?
+            cursor.read_i32_be()?
         };
         entries.push(PsoEnumEntry { name_hash, value });
     }

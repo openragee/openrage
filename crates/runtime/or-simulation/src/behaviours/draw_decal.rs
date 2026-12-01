@@ -32,34 +32,5 @@ impl BehaviourImpl for DrawDecal {
             .x;
         buf.dimensions[idx] = dims;
         buf.alpha_mult[idx] *= alpha;
-
-        if let Some(sink) = params.sinks.decal {
-            use crate::point::PointFlags;
-            if !buf.flags[idx].contains(PointFlags::IS_BEING_INITIALISED) {
-                let normal = if buf.curr_vel[idx].length_squared() > 1e-6 {
-                    buf.curr_vel[idx].normalize_or_zero()
-                } else {
-                    glam::Vec3::Z
-                };
-                sink.add_decal(crate::sinks::DecalInfo {
-                    pos: buf.curr_pos[idx],
-                    normal,
-                    size: glam::Vec3::new(dims.x, dims.y, dims.z),
-                    uv_mult: Vec4::ONE,
-                    colour: Vec4::new(
-                        buf.color[idx].x,
-                        buf.color[idx].y,
-                        buf.color[idx].z,
-                        buf.color[idx].w * alpha,
-                    ),
-                    life_seconds: 1.0 / buf.one_over_life[idx].max(1e-6),
-                    fade_in_seconds: 0.05,
-                    fade_out_seconds: 0.25,
-                    priority: 128,
-                    disallow_duplicates: false,
-                    material_id: buf.coln_mtl_id[idx],
-                });
-            }
-        }
     }
 }

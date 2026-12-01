@@ -4,8 +4,7 @@
 use std::collections::HashMap;
 
 use glam::Vec3;
-
-use crate::state::gta6_world::worldview::index::{Enabled, WorldIndex};
+use or_world_gta6::index::{Enabled, WorldIndex};
 
 /// The side of a cell the maps are counted in, in metres.
 const CELL: f32 = 512.0;

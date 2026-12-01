@@ -22,10 +22,6 @@ const INDEX: &str = "asset index";
 const NEIGHBOURS: &str = "neighbour table";
 const OFFSETS: &str = "offset table";
 
-fn refuse<T>(shape: &'static str, why: &'static str) -> Result<T> {
-    Err(HeaderlessError::Layout { shape, why })
-}
-
 /// The root that names, by its key at 0x48, the keyed blob after it that states the same key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyedBlobDescriptor {
@@ -44,7 +40,12 @@ pub fn read_keyed_blob_descriptor(
     physical: Option<&[u8]>,
 ) -> Result<KeyedBlobDescriptor> {
     sections(virtual_section, physical, |v, p| {
-        let no = |why| refuse(DESCRIPTOR, why);
+        let no = |why| {
+            Err(HeaderlessError::Layout {
+                shape: DESCRIPTOR,
+                why,
+            })
+        };
         if p.len() > 0 {
             return no("it holds a physical section, which no measured descriptor has");
         }
@@ -112,7 +113,7 @@ pub struct AssetIndex {
 
 pub fn read_asset_index(virtual_section: &[u8], physical: Option<&[u8]>) -> Result<AssetIndex> {
     sections(virtual_section, physical, |v, p| {
-        let no = |why| refuse(INDEX, why);
+        let no = |why| Err(HeaderlessError::Layout { shape: INDEX, why });
         if p.len() > 0 {
             return no("it holds a physical section, which no measured asset index has");
         }
@@ -190,7 +191,7 @@ type Table = (Vec<usize>, (usize, usize));
 /// The full slots, by offset, of the table whose group count, key count and pointer lie at
 /// `header`, and the span the table covers; `None` for an unused table.
 fn table(v: Bytes, header: usize, slot: usize) -> Result<Option<Table>> {
-    let no = |why| refuse(INDEX, why);
+    let no = |why| Err(HeaderlessError::Layout { shape: INDEX, why });
     let (groups, keys) = (
         v.u32("group count", header)?,
         v.u32("key count", header + 4)?,
@@ -259,7 +260,12 @@ pub fn read_neighbour_table(
     physical: Option<&[u8]>,
 ) -> Result<NeighbourTable> {
     sections(virtual_section, physical, |v, p| {
-        let no = |why| refuse(NEIGHBOURS, why);
+        let no = |why| {
+            Err(HeaderlessError::Layout {
+                shape: NEIGHBOURS,
+                why,
+            })
+        };
         let raw = v.to("raw buffer", 0x10)?;
         let declaration = v.u64("vertex declaration", raw + 0x40)?;
         if declaration != 0 {
@@ -308,7 +314,12 @@ pub struct OffsetTable {
 
 pub fn read_offset_table(body: &[u8]) -> Result<OffsetTable> {
     sections(body, None, |v, _| {
-        let no = |why| refuse(OFFSETS, why);
+        let no = |why| {
+            Err(HeaderlessError::Layout {
+                shape: OFFSETS,
+                why,
+            })
+        };
         let head = v.get("offset table head", 0, 0x28)?;
         if head[..0x14].iter().chain(&head[0x18..]).any(|b| *b != 0) {
             return no("its head holds a word other than the count at 0x14");

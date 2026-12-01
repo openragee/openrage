@@ -149,7 +149,7 @@ fn export(
                     Err(why) => {
                         done.left_out.push(LeftOut {
                             path: format!("{who}: {rel}"),
-                            why: why.join("; "),
+                            why: or_source::cook::sentences(why).join("; "),
                         });
                         continue;
                     }

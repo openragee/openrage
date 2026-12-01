@@ -24,6 +24,11 @@ pub(super) struct Planned {
 
 /// Where texture `index`'s levels lie, from its entry alone, or why it cannot be read.
 pub(super) fn plan(pack: &TexturePack, index: usize) -> Result<Planned, TtpfError> {
+    plan_with(pack, index, true)
+}
+
+/// [`plan`], counting signed BC6H expansion only when `expand` is set.
+fn plan_with(pack: &TexturePack, index: usize, expand: bool) -> Result<Planned, TtpfError> {
     let count = pack.entries.len();
     let Some(entry) = pack.entries.get(index) else {
         return Err(TtpfError::NoSuchTexture { index, count });
@@ -56,7 +61,7 @@ pub(super) fn plan(pack: &TexturePack, index: usize) -> Result<Planned, TtpfErro
         )));
     }
     // A signed BC6H block of 16 bytes reads as 16 pixels of four floats.
-    let grows = if format.dxgi() == DxgiFormat::Bc6hSf16 {
+    let grows = if expand && format.dxgi() == DxgiFormat::Bc6hSf16 {
         16
     } else {
         1
@@ -235,19 +240,37 @@ pub(super) fn texture(
     pack: &TexturePack,
     index: usize,
 ) -> Result<(Texture, bcpack::Decode), TtpfError> {
+    texture_with(pack, index, true)
+}
+
+/// [`texture`] without expanding signed BC6H blocks to RGBA float pixels.
+pub(super) fn texture_raw(pack: &TexturePack, index: usize) -> Result<Texture, TtpfError> {
+    texture_with(pack, index, false).map(|(texture, _)| texture)
+}
+
+fn texture_with(
+    pack: &TexturePack,
+    index: usize,
+    expand: bool,
+) -> Result<(Texture, bcpack::Decode), TtpfError> {
     let Planned {
         start,
         len,
         pad_from,
         layout,
-    } = plan(pack, index)?;
+    } = plan_with(pack, index, expand)?;
     let memory = pack.image(start, len)?;
     if memory[pad_from as usize..].iter().any(|&b| b != 0) {
         return Err(malformed(format!(
             "texture {index}'s last row holds bytes other than zero past its six faces"
         )));
     }
-    let (levels, pixels) = layout.read(&memory, 0).ok_or_else(|| {
+    let read = if expand {
+        layout.read(&memory, 0)
+    } else {
+        layout.read_raw(&memory, 0)
+    };
+    let (levels, pixels) = read.ok_or_else(|| {
         malformed(format!(
             "texture {index}'s top mip does not lie in its range"
         ))

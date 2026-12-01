@@ -19,7 +19,7 @@ use corpus::Corpus;
 use or_io::container::resource::{DatResourceSizes, RSC_VIRTUAL_LEAF_SIZE};
 use or_io::meta::binary::layout::ContainerLayout;
 use or_io::meta::binary::parse_meta_binary_full;
-use or_io::meta::{BinaryFormat, Diagnostics};
+use or_io::meta::{BinaryFormat, DecodeGaps};
 
 /// The chunk sizes a flag word describes, in the order the page concatenates
 /// them.
@@ -257,7 +257,7 @@ fn what_a_shipped_rbm_header_puts_in_the_fields_nobody_has_named() {
     let mut examined = 0usize;
 
     for fixture in &fixtures {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((_, layout)) = parse_meta_binary_full(lib, &fixture.bytes, &mut diags) else {
             continue;
         };
@@ -330,7 +330,7 @@ fn the_block_map_is_the_page_counts_the_flag_words_already_state() {
         let Some(vflags) = virtual_flags_of(&fixture.bytes) else {
             continue;
         };
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((_, layout)) = parse_meta_binary_full(lib, &fixture.bytes, &mut diags) else {
             continue;
         };
@@ -489,7 +489,7 @@ fn what_shipped_rbm_pages_are_shaped_like() {
             multi_chunk += 1;
         }
 
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((_, layout)) = parse_meta_binary_full(lib, &fixture.bytes, &mut diags) else {
             continue;
         };

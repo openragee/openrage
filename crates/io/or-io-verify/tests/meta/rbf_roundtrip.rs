@@ -4,7 +4,7 @@ use crate::support;
 use corpus::Corpus;
 use or_io::meta::binary::layout::ContainerLayout;
 use or_io::meta::binary::{parse_meta_binary_full, write_meta_binary};
-use or_io::meta::{BinaryFormat, Diagnostics, MetaDocument, SourceFormat, Value};
+use or_io::meta::{BinaryFormat, DecodeGaps, MetaDocument, SourceFormat, Value};
 
 #[test]
 fn rbf_fixtures_round_trip_byte_identical() {
@@ -20,7 +20,7 @@ fn rbf_fixtures_round_trip_byte_identical() {
     let lib = support::schema();
     let mut failures = Vec::new();
     for fixture in &fixtures {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let (instance, layout) = match parse_meta_binary_full(lib, &fixture.bytes, &mut diags) {
             Ok(v) => v,
             Err(e) => {
@@ -77,7 +77,7 @@ fn rbf_shapes_are_consistent_per_tag() {
     let lib = support::schema();
     let mut offenders = Vec::new();
     for fixture in &fixtures {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((_, layout)) = parse_meta_binary_full(lib, &fixture.bytes, &mut diags) else {
             continue;
         };

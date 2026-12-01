@@ -173,9 +173,7 @@ fn near(a: u16, b: u16) -> bool {
 fn checked(v: &Bytes, p: &Bytes, at: usize) -> Result<(ParticleCurves, usize, GpuTables)> {
     let c = curves(v, at)?;
     let Some(object) = v.ptr(WHAT, at + TABLES)? else {
-        return refuse(
-            "a model rule has no +0x388 tables, and what its curves drive is not measured",
-        );
+        return no("a model rule has no +0x388 tables, and what its curves drive is not measured");
     };
     let words = (
         v.u16(WHAT, object + 0x0C)?,
@@ -244,7 +242,7 @@ fn plan(v: &Bytes, p: &Bytes, at: usize, edited: &ParticleCurves) -> Result<(Pat
         )?;
         let g = at + CURVES + CURVE * k;
         let (Some(a), Some(b)) = (v.ptr(WHAT, g)?, v.ptr(WHAT, g + 8)?) else {
-            return refuse(MOVED);
+            return no(MOVED);
         };
         let mut times = [0u8; TIMES];
         for (slot, t) in times.as_chunks_mut::<2>().0.iter_mut().zip(&e.times) {
@@ -285,7 +283,7 @@ fn written(
     for (to, bytes) in patches {
         match v.get_mut(to..to + bytes.len()) {
             Some(slot) => slot.copy_from_slice(&bytes),
-            None => return refuse("a curve's key lies past the section's end"),
+            None => return no("a curve's key lies past the section's end"),
         }
     }
     let baked = bake_particle_tables(edited);
@@ -295,7 +293,7 @@ fn written(
     });
     match p.get_mut(data..data + TABLES_LEN) {
         Some(slot) => slot.iter_mut().zip(rows).for_each(|(s, b)| *s = b),
-        None => return refuse("a rule's +0x388 tables lie past the physical section's end"),
+        None => return no("a rule's +0x388 tables lie past the physical section's end"),
     }
     let (read, _, tables) = sections(&v, Some(&p), |v, p| checked(&v, &p, at))?;
     need(

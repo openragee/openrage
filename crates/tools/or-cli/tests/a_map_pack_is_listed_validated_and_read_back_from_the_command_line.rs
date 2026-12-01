@@ -249,7 +249,7 @@ fn entries_of(bytes: &[u8]) -> Vec<String> {
         let (root, _) = parse_meta_binary_full(
             &or_io::meta::SchemaLibrary::default(),
             bytes,
-            &mut or_io::meta::Diagnostics::lenient(),
+            &mut or_io::meta::DecodeGaps::lenient(),
         )
         .expect("the manifest reads");
         let mut entries: Vec<String> = [keys::IMAP_DEPENDENCIES_2, keys::IMAP_DEPENDENCIES]
@@ -277,7 +277,7 @@ fn flags_stated_for(bytes: &[u8], name: u32) -> Vec<u32> {
         let (root, _) = parse_meta_binary_full(
             &or_io::meta::SchemaLibrary::default(),
             bytes,
-            &mut or_io::meta::Diagnostics::lenient(),
+            &mut or_io::meta::DecodeGaps::lenient(),
         )
         .expect("the manifest reads");
         field::structs_at(&root, keys::IMAP_DEPENDENCIES_2)

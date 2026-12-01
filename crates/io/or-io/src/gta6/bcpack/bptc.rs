@@ -736,7 +736,7 @@ impl<'a> Walk<'a> {
         for pixel in 0..16 {
             let (row, half, odd) = place(pixel);
             let symbol = self.lanes[FIRST_LANES[row]][2 * block + half];
-            let field = (0..depth).fold(0, |all, bit| {
+            let field = (0..4).fold(0, |all, bit| {
                 all | (((symbol >> (2 * bit + odd)) & 1) << bit)
             });
             let adds = ((difference(field) << shift) & 0xF) as u8;
@@ -759,7 +759,9 @@ impl<'a> Walk<'a> {
             };
             if two {
                 let symbol = self.lanes[SECOND_LANES[row]][2 * block + half];
-                let field = ((symbol >> odd) & 1) | (((symbol >> (2 + odd)) & 1) << 1);
+                let field = (0..4).fold(0, |all, bit| {
+                    all | (((symbol >> (2 * bit + odd)) & 1) << bit)
+                });
                 let adds = (difference(field) & 3) as u8;
                 let (base, carried) = match (named, slot) {
                     (Some(named), _) => (
@@ -1020,21 +1022,39 @@ impl<'a> Walk<'a> {
     }
 }
 
-/// The BC7 blocks that `lanes` rebuild through `presets`, and how many hang on a preset value that is not known.
-///
-/// A value that is not known is taken from the nearest slot that knows it, and its block counted.
-pub(super) fn blocks(lanes: &[Vec<u16>], presets: &Presets) -> Result<Rebuilt, BcPackError> {
+/// Writes the BC7 blocks that `lanes` rebuild through `presets` into `out`, returning how many
+/// hang on a preset value that is not known and how many break a rule of BC7.
+pub(super) fn blocks_into(
+    lanes: &[Vec<u16>],
+    presets: &Presets,
+    out: &mut [u8],
+) -> Result<(usize, usize), BcPackError> {
     let presets = &presets.stood_in();
     let mut walk = Walk::new(lanes, presets, false)?;
-    let mut bytes = Vec::with_capacity(16 * walk.blocks);
+    let need = 16 * walk.blocks;
+    if out.len() != need {
+        return Err(BcPackError::Size {
+            size: out.len() as u64,
+        });
+    }
     let (mut unknown, mut stray) = (0, 0);
-    for block in 0..walk.blocks {
+    for (block, dst) in (0..walk.blocks).zip(out.as_chunks_mut::<16>().0) {
         let sig = walk.step(block)?;
         let known = walk.ends_known(block, sig) && walk.indices_known(block);
         unknown += usize::from(!known);
         stray += usize::from(walk.strays(block, sig));
-        bytes.extend(walk.write(block, sig));
+        dst.copy_from_slice(&walk.write(block, sig));
     }
+    Ok((unknown, stray))
+}
+
+/// The BC7 blocks that `lanes` rebuild through `presets`, and how many hang on a preset value that is not known.
+///
+/// A value that is not known is taken from the nearest slot that knows it, and its block counted.
+pub(super) fn blocks(lanes: &[Vec<u16>], presets: &Presets) -> Result<Rebuilt, BcPackError> {
+    let blocks = lanes.first().map_or(0, Vec::len) / 2;
+    let mut bytes = vec![0u8; 16 * blocks];
+    let (unknown, stray) = blocks_into(lanes, presets, &mut bytes)?;
     Ok(Rebuilt {
         bytes,
         unknown,

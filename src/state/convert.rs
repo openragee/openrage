@@ -399,8 +399,9 @@ impl AppState {
                 let mut files = Vec::new();
                 let report = or_job::run(inputs, &cancel, &progress, |(name, source)| {
                     progress.now_on(name.clone());
-                    let outcome = (source.read())
-                        .and_then(|bytes| or_cli::retarget_file(&name, &bytes, &remap));
+                    let outcome = (source.read()).and_then(|bytes| {
+                        or_cli::retarget_file(&name, &bytes, &remap).map_err(|e| e.to_string())
+                    });
                     let step = match &outcome {
                         Ok(out) => Step::Done(out.bytes.len() as u64),
                         Err(why) => Step::Failed(why.clone()),

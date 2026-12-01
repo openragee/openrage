@@ -442,18 +442,15 @@ fn apply(state: &mut AppState, doc_id: DocumentId, at: MaterialAddress, commands
                 continue;
             }
 
+            // A break, not a return: the moves already made still reach the history.
             let Some(group) = drawable.shader_group.as_deref_mut() else {
-                return;
+                break;
             };
             if group.shaders.get(at.shader as usize).is_none() {
-                return;
+                break;
             }
             let shader_index = at.shader as usize;
-            let label = label(&command);
-            let was = before
-                .take()
-                .unwrap_or_else(|| (label, group.shaders[shader_index].clone()));
-            before = Some(was);
+            before.get_or_insert_with(|| (label(&command), group.shaders[shader_index].clone()));
             let outcome = match command {
                 Command::MoveShader { .. } => unreachable!("handled above"),
                 Command::SetRegister {

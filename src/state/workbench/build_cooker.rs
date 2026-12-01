@@ -7,7 +7,12 @@ use std::path::{Path, PathBuf};
 
 use or_project::links::linked_sources;
 use or_project::{find_sources, Container, Cooks, SourceFolder};
-use or_source::cook::describe;
+use or_source::cook::{cook_source, describe, sentences};
+
+/// The cook a build hands each source folder to, its problems as the lines a build reports.
+pub fn build_cook(dir: &Path, scratch: &Path) -> Result<PathBuf, Vec<String>> {
+    cook_source(dir, scratch).map_err(sentences)
+}
 
 /// What each of `folders` cooks to, or why this build cannot cook it.
 pub fn describe_all(folders: &[PathBuf]) -> Vec<SourceFolder> {
@@ -15,13 +20,15 @@ pub fn describe_all(folders: &[PathBuf]) -> Vec<SourceFolder> {
         .iter()
         .map(|folder| SourceFolder {
             folder: folder.clone(),
-            cooks: describe(folder).map(|said| Cooks {
-                kind: said.kind,
-                name: said.name,
-                extension: said.extension,
-                bytes: said.bytes,
-                game: said.game,
-            }),
+            cooks: describe(folder)
+                .map(|said| Cooks {
+                    kind: said.kind,
+                    name: said.name,
+                    extension: said.extension,
+                    bytes: said.bytes,
+                    game: said.game,
+                })
+                .map_err(|p| p.to_string()),
         })
         .collect()
 }

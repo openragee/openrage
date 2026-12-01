@@ -144,7 +144,7 @@ mod build {
     use crate::container::rpf::{Gta6Mount, GTA6_SNAPSHOT_ENV};
     use crate::meta::binary::parse_meta_binary_full;
     use crate::meta::binary::pso::sections::split_sections;
-    use crate::meta::diagnostics::Diagnostics;
+    use crate::meta::diagnostics::DecodeGaps;
     use crate::meta::schema::SchemaLibrary;
 
     const BUILD_ENV: &str = "OPENRAGE_GTA6_BUILD";
@@ -301,7 +301,7 @@ mod build {
     fn saved_with_a_text(doc: &[u8], keys: &GtaViKeys) -> Option<(Vec<u8>, usize)> {
         let library = SchemaLibrary::default();
         let (instance, layout) =
-            parse_meta_binary_full(&library, doc, &mut Diagnostics::lenient()).ok()?;
+            parse_meta_binary_full(&library, doc, &mut DecodeGaps::lenient()).ok()?;
         if write_adding_strings(&layout, &instance, Some(keys)).ok()? != doc {
             return None;
         }
@@ -340,7 +340,7 @@ mod build {
         };
         assert_ne!(saved, doc);
         let library = SchemaLibrary::default();
-        let (mut again, _) = parse_meta_binary_full(&library, &saved, &mut Diagnostics::lenient())
+        let (mut again, _) = parse_meta_binary_full(&library, &saved, &mut DecodeGaps::lenient())
             .expect("the saved document reopens");
         assert_eq!(
             hash_of(nth_hash_of(&mut again, n).as_deref()),

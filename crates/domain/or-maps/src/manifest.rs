@@ -53,9 +53,21 @@ pub fn kept(folder: &Path) -> Vec<Kept> {
         .collect()
 }
 
+/// Why a manifest of the game could not be kept in the module.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("{0}")]
+    Invalid(#[from] BuildError),
+    #[error("{}: {source}", path.display())]
+    Io {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+}
+
 /// Keep `bytes`, a manifest of the game, in the module at `folder`, and return its file; one that is no manifest is refused with the reason.
-pub fn keep(folder: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
-    manifest_build::stated_in(bytes).map_err(|e| e.to_string())?;
+pub fn keep(folder: &Path, bytes: &[u8]) -> Result<PathBuf, Error> {
+    manifest_build::stated_in(bytes)?;
     // The file is named for its content, so a manifest kept twice is kept once.
     let digest: String = Sha256::digest(bytes)
         .iter()
@@ -63,10 +75,16 @@ pub fn keep(folder: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
         .map(|b| format!("{b:02x}"))
         .collect();
     let dir = folder.join(KEPT);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    std::fs::create_dir_all(&dir).map_err(|source| Error::Io {
+        path: dir.clone(),
+        source,
+    })?;
     let path = dir.join(format!("{digest}.ymf"));
     if !path.is_file() {
-        or_project::replace_file(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        or_project::replace_file(&path, bytes).map_err(|source| Error::Io {
+            path: path.clone(),
+            source,
+        })?;
     }
     Ok(path)
 }

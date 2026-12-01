@@ -20,10 +20,6 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ),
     ("crates/format/or-meta/", "same"),
     (
-        "src/state/gta6_worldview/index.rs",
-        "where the plans of the world say the GTA VI index stood before R71b moved it to `crates/domain/or-world-gta6`",
-    ),
-    (
         "src/state/gta6_worldview/index_keep.rs",
         "same",
     ),

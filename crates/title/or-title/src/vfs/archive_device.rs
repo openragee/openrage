@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use super::device::FileDevice;
+use super::path::is_archive_segment;
 use or_io::container::rpf::{BodyForm, RpfArchive, RpfEntry, RpfNode};
 
 const MAX_NEST_DEPTH: u32 = 8;
@@ -160,11 +161,12 @@ impl ArchiveDevice {
 
     /// The nested archive entry `entry_index` of this device's own archive holds, opened once and cached.
     pub fn open_nested(&self, entry_index: u32) -> or_io::Result<Arc<RpfArchive>> {
-        let node = self.archive.node_for_entry(entry_index).ok_or_else(|| {
-            or_io::IoError::RpfBadEntry {
-                message: format!("entry {entry_index} names no node"),
-            }
-        })?;
+        let node =
+            self.archive
+                .node_for_entry(entry_index)
+                .ok_or_else(|| or_io::Error::RpfBadEntry {
+                    message: format!("entry {entry_index} names no node"),
+                })?;
         open_nested_cached(&self.archive, entry_index, node.path(), &self.nested_cache)
     }
 
@@ -303,16 +305,12 @@ fn walk_in(
         let full = join_display(prefix, below);
         out.push(full.clone());
 
-        if is_archive_name(below) && depth < MAX_NEST_DEPTH {
+        if is_archive_segment(below) && depth < MAX_NEST_DEPTH {
             if let Ok(nested) = open_nested_cached(archive, node.entry_index(), &path, cache) {
                 walk_in(&nested, &full, "", cache, depth + 1, out);
             }
         }
     }
-}
-
-fn is_archive_name(path: &str) -> bool {
-    super::path::is_archive_segment(path)
 }
 
 fn resolve_in(
@@ -438,7 +436,7 @@ fn entries_in(
             dir_node = child;
             continue;
         }
-        if !is_archive_name(child.name()) || depth >= MAX_NEST_DEPTH {
+        if !is_archive_segment(child.name()) || depth >= MAX_NEST_DEPTH {
             return None;
         }
         let display = join_display(base_display, child.path());
@@ -456,7 +454,7 @@ fn entries_in(
                 RpfNode::ResourceFile { .. } => ArchiveEntryKind::Resource,
             };
             let nested = if kind == ArchiveEntryKind::File
-                && is_archive_name(node.name())
+                && is_archive_segment(node.name())
                 && depth < MAX_NEST_DEPTH
             {
                 let display = join_display(base_display, node.path());

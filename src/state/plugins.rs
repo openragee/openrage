@@ -240,7 +240,7 @@ impl SaveCheck for FormatSaveCheck {
             Ok(bytes) => bytes,
             Err(e) => return Some(format!("the patched document would not re-envelope: {e}")),
         };
-        match (self.handler.parse)(&self.path, &sealed) {
+        match self.handler.open(&self.path, &sealed) {
             Ok(payload) => self.handler.save(&payload).err(),
             Err(e) => Some(format!("the patched document does not read back: {e}")),
         }
@@ -263,7 +263,7 @@ impl SaveCheck for FormatSaveCheck {
             }
             Err(e) => return Some(format!("the bytes are not a file of this format: {e}")),
         }
-        match (self.handler.parse)(&self.path, file) {
+        match self.handler.open(&self.path, file) {
             Ok(payload) => self.handler.save(&payload).err(),
             Err(e) => Some(format!("the bytes do not read back: {e}")),
         }

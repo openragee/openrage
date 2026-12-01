@@ -501,7 +501,7 @@ fn dictionaries(archetypes: &[ArchetypeRow], keys: &HashMap<u32, Vec<BodyRow>>) 
     found
 }
 
-/// Indexes made up for the tests of this folder.
+/// Indexes made up by hand, for the tests of this crate and of the app.
 #[cfg(any(test, feature = "made-up"))]
 pub mod tests_support {
     use super::*;

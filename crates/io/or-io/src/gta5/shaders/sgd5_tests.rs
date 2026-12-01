@@ -202,7 +202,7 @@ fn built(extra: usize) -> Built {
 #[test]
 fn a_container_reads_its_head_banks_programs_and_effects() {
     let built = built(0);
-    let f = Sgd5File::open(&built.bytes).expect("read");
+    let f = Sgd5File::open(&built.bytes, Platform::XboxSeries).expect("read");
     assert_eq!(f.head_word, 0x0102_0304_0506_0708);
     assert_eq!(f.layouts.len(), 1);
     assert_eq!((f.layouts[0].id, f.layouts[0].bindings.len()), (HEAD_ID, 3));
@@ -269,13 +269,22 @@ fn every_cut_of_a_container_is_refused_and_none_panics() {
         .rposition(|b| *b == TRAILER)
         .expect("a trailer");
     for len in 0..=trailer {
-        assert!(Sgd5File::open(&built.bytes[..len]).is_err(), "cut at {len}");
+        assert!(
+            Sgd5File::open(&built.bytes[..len], Platform::XboxSeries).is_err(),
+            "cut at {len}"
+        );
     }
     let mut huge = built.bytes.clone();
     let list = built.effect_count + 4 + name("fx").len() + 4;
     huge[list..list + 4].copy_from_slice(&u32::MAX.to_le_bytes());
     assert!(matches!(
-        Sgd5File::open(&huge),
+        Sgd5File::open(&huge, Platform::XboxSeries),
         Err(Sgd5Error::Invalid { .. })
     ));
+    assert_eq!(
+        Sgd5File::open(&built.bytes, Platform::Ps5),
+        Err(Sgd5Error::PlatformNotMeasured {
+            platform: Platform::Ps5,
+        })
+    );
 }

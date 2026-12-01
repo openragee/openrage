@@ -111,7 +111,7 @@ fn plan(container: &Container, folder: &Path) -> Plan {
 }
 
 fn cooker(source: &Path, scratch: &Path) -> Result<PathBuf, Vec<String>> {
-    or_source::cook::cook_source(source, scratch)
+    or_source::cook::cook_source(source, scratch).map_err(or_source::cook::sentences)
 }
 
 fn document<'a>(plan: &'a Plan, path: &str) -> &'a str {
@@ -212,7 +212,7 @@ fn a_map_no_kept_manifest_states_takes_an_entry_with_the_type_file_it_needs_and_
         let (root, _) = or_io::meta::binary::parse_meta_binary_full(
             &or_io::meta::SchemaLibrary::default(),
             bytes,
-            &mut or_io::meta::Diagnostics::lenient(),
+            &mut or_io::meta::DecodeGaps::lenient(),
         )
         .expect("the manifest reads");
         let entries: Vec<Option<u32>> =
@@ -845,7 +845,7 @@ fn flags_of_the_entries(bytes: &[u8]) -> Vec<Option<u32>> {
     let (root, _) = or_io::meta::binary::parse_meta_binary_full(
         &or_io::meta::SchemaLibrary::default(),
         bytes,
-        &mut or_io::meta::Diagnostics::lenient(),
+        &mut or_io::meta::DecodeGaps::lenient(),
     )
     .expect("the manifest reads");
     or_world_gta5::field::structs_at(&root, or_world_gta5::keys::IMAP_DEPENDENCIES_2)

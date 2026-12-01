@@ -24,4 +24,4 @@ pub use rpf::{
     RpfNode, RpfResourceEntry, RpfVersion, TocDecryptOutcome,
 };
 
-pub use crate::{ErrorMode, Generation, IoError, Result};
+pub use crate::{Error, Generation, Result};

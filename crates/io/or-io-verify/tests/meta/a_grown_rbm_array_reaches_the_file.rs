@@ -16,7 +16,7 @@ use or_io::meta::binary::rbm::schema::PsoType;
 use or_io::meta::binary::synth::rbm_layout_for_instance;
 use or_io::meta::binary::type_tables;
 use or_io::meta::binary::{parse_meta_binary_full, write_meta_binary};
-use or_io::meta::{BinaryFormat, Diagnostics, MetaInstance, SchemaLibrary, Value};
+use or_io::meta::{BinaryFormat, DecodeGaps, MetaInstance, SchemaLibrary, Value};
 
 const REPORTED: usize = 10;
 
@@ -93,7 +93,7 @@ fn an_array_that_grew_encodes_and_one_that_did_not_is_untouched() {
     let mut disturbed: Vec<String> = Vec::new();
 
     for fixture in &fixtures {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((original, layout)) =
             parse_meta_binary_full(support::schema(), &fixture.bytes, &mut diags)
         else {
@@ -151,7 +151,7 @@ fn an_array_that_grew_encodes_and_one_that_did_not_is_untouched() {
             }
         };
 
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         match parse_meta_binary_full(support::schema(), &bytes, &mut diags) {
             Ok((back, _)) => match back.get(&field) {
                 Some(Value::Array(items)) if items.len() == before + 1 => {}
@@ -232,7 +232,7 @@ fn synthesising_a_document_that_did_not_grow_would_change_it() {
     let mut identical = 0usize;
 
     for fixture in &fixtures {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((original, layout)) =
             parse_meta_binary_full(support::schema(), &fixture.bytes, &mut diags)
         else {

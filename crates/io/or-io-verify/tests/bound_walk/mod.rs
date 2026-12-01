@@ -1,7 +1,7 @@
 //! What the typed API reads of a bound and everything it reaches, filed as
 //! the tree files it: the `.ybn` suite's typed read, and a cloth's bounds.
 
-use or_io::decl::{Described, Plain, Raw, Record, View, ViewError};
+use or_io::decl::{Described, Error, Plain, Raw, Record, View};
 use or_io::desc::Image;
 use or_io::gta5::bounds::{
     self, PhBound, PhBoundBVH, PhBoundComposite, PhBoundCylinder, PhBoundDisc, PhBoundGeometry,
@@ -9,7 +9,7 @@ use or_io::gta5::bounds::{
 };
 use or_io_verify::gates::{offset_of_run, Filed};
 
-type E = ViewError;
+type E = Error;
 
 pub(crate) fn put<R: Record + Described>(out: &mut Filed, v: &View<'_, R>) {
     out.structs.insert(

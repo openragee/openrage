@@ -5,7 +5,7 @@ mod synthetic;
 
 use std::sync::Arc;
 
-use or_io::decl::{self, Aligned, Doc, Gen8, Gen9, Raw, View, ViewError};
+use or_io::decl::{self, Aligned, Doc, Error, Gen8, Gen9, Raw, View};
 use or_io::desc::{self, FieldRepr, Pack, Pointee};
 use or_io_verify::{census, diff};
 use synthetic::*;
@@ -86,7 +86,7 @@ fn a_census_finds_the_record_at_four_modulo_eight_and_the_view_refuses_it_unless
     assert_eq!(view.link().unwrap().unwrap().weight, 4);
     assert!(matches!(
         View::<Raw<Holder<Point>>>::at_offset(img, 0x04),
-        Err(ViewError::Misaligned {
+        Err(Error::Misaligned {
             align: 8,
             offset: 0x04,
             ..

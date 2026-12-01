@@ -77,7 +77,7 @@ fn buffers(v: &Bytes, p: &Bytes, at: usize, model: bool) -> Result<Vec<GpuBuffer
         )?;
         // The length is stated in 4-byte words, whatever the word at +0x0C.
         let Some(len) = (v.u32(WHAT, b + 0x08)? as usize).checked_mul(4) else {
-            return refuse("a GPU buffer's length does not fit");
+            return no("a GPU buffer's length does not fit");
         };
         let data = v.phys(WHAT, b + 0x18)?;
         p.get(WHAT, data, len)?;
@@ -135,7 +135,7 @@ pub fn read_particle_gpu_tables(physical: &[u8], buffer: &GpuBuffer) -> Result<G
     let at = usize::try_from(buffer.data_at).unwrap_or(usize::MAX);
     let end = at.saturating_add(TABLES.1);
     let Some(data) = physical.get(at..end) else {
-        return refuse("a GPU buffer's tables are past the physical section's end");
+        return no("a GPU buffer's tables are past the physical section's end");
     };
     Ok(std::array::from_fn(|t| {
         std::array::from_fn(|row| {

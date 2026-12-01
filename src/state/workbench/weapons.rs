@@ -210,7 +210,7 @@ impl AppState {
             &folder.join(or_weapons::FILE),
         );
         if let Err(why) = refused {
-            self.show_error_toast(why);
+            self.show_error_toast(why.to_string());
             return;
         }
         if let Err(why) =

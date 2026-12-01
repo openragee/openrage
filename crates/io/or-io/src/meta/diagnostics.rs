@@ -54,14 +54,15 @@ impl fmt::Display for Gap {
     }
 }
 
+/// The gaps a metadata read met, recorded under its [`ErrorMode`], which a strict read turns into an error.
 #[derive(Debug, Clone, Default)]
-pub struct Diagnostics {
+pub struct DecodeGaps {
     mode: ErrorMode,
     gaps: Vec<Gap>,
     path: Vec<String>,
 }
 
-impl Diagnostics {
+impl DecodeGaps {
     pub fn new(mode: ErrorMode) -> Self {
         Self {
             mode,
@@ -116,7 +117,7 @@ impl Diagnostics {
         Ok(())
     }
 
-    pub fn extend(&mut self, other: &Diagnostics) {
+    pub fn extend(&mut self, other: &DecodeGaps) {
         self.gaps.extend(other.gaps.iter().cloned());
     }
 
@@ -137,13 +138,13 @@ mod tests {
 
     #[test]
     fn lenient_collects_and_strict_errors() {
-        let mut lenient = Diagnostics::lenient();
+        let mut lenient = DecodeGaps::lenient();
         lenient
             .record(GapKind::UnknownDataType, "type 0x99")
             .expect("lenient must not error");
         assert_eq!(lenient.gaps().len(), 1);
 
-        let mut strict = Diagnostics::strict();
+        let mut strict = DecodeGaps::strict();
         assert!(strict
             .record(GapKind::UnknownDataType, "type 0x99")
             .is_err());

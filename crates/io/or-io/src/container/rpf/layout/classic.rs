@@ -5,7 +5,7 @@
 
 use std::io::{Seek, SeekFrom, Write};
 
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 
 use super::{bad, hash_name, name_hash, pad_to, Input, Plan, Toc};
 use crate::container::rpf::crypto::{CryptoTarget, RpfCryptoProvider};
@@ -15,7 +15,7 @@ use crate::container::rpf::entry::{
 use crate::container::rpf::header::RpfHeader;
 use crate::container::rpf::reader::build_names;
 use crate::container::rpf::version::RpfVersion;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 const TABLE_AT: u64 = 0x800;
 const ROW: usize = 16;
@@ -49,11 +49,11 @@ pub(super) fn prologue(entries: usize, heap: usize) -> u64 {
 pub(super) fn read(version: RpfVersion, input: &Input) -> Result<Toc> {
     let head = input.bytes(0, header_len(version) as u64)?;
     let mut h = [0u32; 6];
-    LE::read_u32_into(&head, &mut h[..head.len() / 4]);
+    le::read_u32_into(&head, &mut h[..head.len() / 4]);
     let (table_len, count) = (u64::from(h[1]), u64::from(h[2]));
     let tag = if version == RpfVersion::Rpf0 { 0 } else { h[4] };
     if count * ROW as u64 > table_len {
-        return Err(IoError::RpfBadHeader {
+        return Err(Error::RpfBadHeader {
             message: format!("{count} rows do not fit the {table_len} byte table"),
         });
     }
@@ -68,7 +68,7 @@ pub(super) fn read(version: RpfVersion, input: &Input) -> Result<Toc> {
         .iter()
         .map(|row| {
             let mut w = [0u32; 4];
-            LE::read_u32_into(row, &mut w);
+            le::read_u32_into(row, &mut w);
             decode(version, w)
         })
         .collect();
@@ -222,7 +222,7 @@ pub(super) fn write<W: Write + Seek>(
         } else {
             entry.name_offset()
         };
-        LE::write_u32_into(&encode(version, entry, name)?, row);
+        le::write_u32_into(&encode(version, entry, name)?, row);
     }
 
     let tag = version.tag_of(plan.encryption)?;
@@ -242,7 +242,7 @@ pub(super) fn write<W: Write + Seek>(
     head[2] = plan.entries.len() as u32;
     head[4] = tag;
     let mut head_bytes = [0u8; 24];
-    LE::write_u32_into(&head, &mut head_bytes);
+    le::write_u32_into(&head, &mut head_bytes);
 
     w.seek(SeekFrom::Start(0))?;
     w.write_all(&head_bytes[..header_len(version)])?;

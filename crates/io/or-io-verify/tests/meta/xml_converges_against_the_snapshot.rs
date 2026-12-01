@@ -28,7 +28,7 @@ use or_io::meta::binary::parse_meta_binary_full;
 use or_io::meta::binary::pso::schema::{PsoSchemaItem, ARRAY_INFO_NAME_HASH};
 use or_io::meta::binary::synth::{name_hash, SHIPPED_SYMBOLIC_SIZES};
 use or_io::meta::canonical::converge;
-use or_io::meta::{BinaryFormat, Diagnostics};
+use or_io::meta::{BinaryFormat, DecodeGaps};
 use rayon::prelude::*;
 
 const WHAT: &str = "every_document_that_imports_reaches_its_xml_fixed_point";
@@ -249,7 +249,7 @@ fn every_shipped_type_is_what_its_type_table_says() {
             .unwrap_or_else(|e| panic!("{}: {e}", def.name));
         let expected = members(&expected.schema, name_hash(&def.name)).expect("laid out");
         for fixture in corpus.iter() {
-            let mut diags = Diagnostics::lenient();
+            let mut diags = DecodeGaps::lenient();
             let Ok((_, layout)) =
                 parse_meta_binary_full(support::schema(), &fixture.bytes, &mut diags)
             else {
@@ -294,7 +294,7 @@ fn every_shipped_symbolic_size_is_what_the_type_tables_say() {
         .collect();
     let mut stated: BTreeMap<(u32, u32), BTreeSet<u32>> = BTreeMap::new();
     for fixture in corpus.iter() {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((_, layout)) = parse_meta_binary_full(support::schema(), &fixture.bytes, &mut diags)
         else {
             continue;

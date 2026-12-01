@@ -126,7 +126,7 @@ impl GrmMatrixSet {
         _: &mut [(u32, Value)],
         _: usize,
         _: &Cx,
-    ) -> Result<(), OwnedError> {
+    ) -> Result<(), Error> {
         raw.max_matrix_count = raw.max_matrix_count.max(raw.matrix_count);
         Ok(())
     }
@@ -448,7 +448,7 @@ impl<T: DrawableTarget> FragPhysicsLOD<T> {
         _: &mut [(u32, Value)],
         _: usize,
         _: &Cx,
-    ) -> Result<(), OwnedError> {
+    ) -> Result<(), Error> {
         raw.max_num_self_collisions = raw.max_num_self_collisions.max(raw.num_self_collisions);
         Ok(())
     }
@@ -570,8 +570,8 @@ const GLASS: &str = "GtaFragType::vehicle_window_data";
 const GLASS_FIELD: &str = "vehicle_window_data";
 const BYTES: &str = "bytes";
 
-fn glass_invalid(why: String) -> OwnedError {
-    OwnedError::Invalid {
+fn glass_invalid(why: String) -> Error {
+    Error::Invalid {
         what: GLASS.into(),
         why,
     }
@@ -596,25 +596,20 @@ impl Owned for FwVehicleGlassWindowData {
     type Raw = Raw<FwVehicleGlassWindowDataHeader>;
     const LEAF: bool = false;
 
-    fn from_raw(_: &Self::Raw, _: Kids<'_>, at: usize, _: &Rx<'_>) -> Result<Self, OwnedError> {
+    fn from_raw(_: &Self::Raw, _: Kids<'_>, at: usize, _: &Rx<'_>) -> Result<Self, Error> {
         Err(glass_invalid(format!(
             "a glass block is reached through a pointer, not embedded at {at:#x}"
         )))
     }
 
-    fn to_raw(
-        &self,
-        _: &mut Vec<(u32, Value)>,
-        at: usize,
-        _: &Cx,
-    ) -> Result<Self::Raw, OwnedError> {
+    fn to_raw(&self, _: &mut Vec<(u32, Value)>, at: usize, _: &Cx) -> Result<Self::Raw, Error> {
         Err(glass_invalid(format!(
             "a glass block is reached through a pointer, not embedded at {at:#x}"
         )))
     }
 
     /// ⚠ Refuses a block that is not its own re-encoding, so a save never drops what the value could not state.
-    fn from_value(v: &Value, _: &Rx<'_>) -> Result<Self, OwnedError> {
+    fn from_value(v: &Value, _: &Rx<'_>) -> Result<Self, Error> {
         let bytes = glass_bytes(v)
             .ok_or_else(|| glass_invalid("the value was not read by the glass codec".into()))?;
         let block =
@@ -629,7 +624,7 @@ impl Owned for FwVehicleGlassWindowData {
         Ok(block)
     }
 
-    fn to_element(&self, _: &Cx) -> Result<Value, OwnedError> {
+    fn to_element(&self, _: &Cx) -> Result<Value, Error> {
         Ok(Value::Blob {
             codec: GLASS.into(),
             parts: vec![(BYTES.into(), Value::Bytes(self.write()))],
@@ -717,7 +712,7 @@ pub enum Broken {
     #[error("{0}")]
     Aliased(#[from] Aliasing),
     #[error("{0}")]
-    View(#[from] ViewError),
+    View(#[from] Error),
 }
 
 /// One of a fragment's drawables and its bound, and the buffers it points at.
@@ -755,7 +750,7 @@ type Named<'a, T> = (String, View<'a, Raw<FragDrawable<T>>>);
 fn named_drawables<T: DrawableTarget>(
     image: Image<'_>,
     root: usize,
-) -> Result<Vec<Named<'_, T>>, ViewError> {
+) -> Result<Vec<Named<'_, T>>, Error> {
     let fragment = View::<Raw<GtaFragType<T>>>::at_offset(image, root)?;
     let fragment = fragment.base();
     let mut out = Vec::new();
@@ -797,7 +792,7 @@ fn named_drawables<T: DrawableTarget>(
 pub fn drawables<T: DrawableTarget>(
     image: Image<'_>,
     root: usize,
-) -> Result<Vec<View<'_, Raw<RmcDrawable<T>>>>, ViewError> {
+) -> Result<Vec<View<'_, Raw<RmcDrawable<T>>>>, Error> {
     Ok((named_drawables::<T>(image, root)?.iter())
         .map(|(_, d)| d.base())
         .collect())

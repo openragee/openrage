@@ -5,9 +5,8 @@
 
 use std::time::{Duration, Instant};
 
-use super::frames_of_the_shell::Shell;
+use super::frames_of_the_shell::{names, shows, Shell};
 use super::the_build_tab_on_screen::a_files_project;
-use super::the_project_screens_on_screen::{names, shows};
 
 const SMALLEST: (u32, u32) = (1280, 720);
 

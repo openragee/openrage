@@ -1,7 +1,7 @@
 //! An entry's dependency list, set against the archive's type-4 key table and growing it by a key it
 //! lacks; and the mode a written chunk table takes in a table whose rows take mode 4.
 
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 
 use super::super::gta6_archive::GROUP_CHUNK_RECORD;
 use super::super::gta6_chunk_table::{author, decode, Table as ChunkTable};
@@ -40,7 +40,7 @@ pub(super) fn set_dependencies(table: &mut Table, e: usize, keys: &[u64]) -> Res
             let named = listed(&row.slice, width, &known)?;
             row.slice = indices(&named, &grown, grown_width)?;
             let u1 = (u32::from(grown_width) << 29) | named.len() as u32;
-            LE::write_u32(&mut row.cell[4..], u1);
+            le::write_u32(&mut row.cell[4..], u1);
         }
         let prefix = gta6_dependencies::grow_table(&table.bytes[..table.groups_start], &grown)?;
         table.bytes = [&prefix[..], &table.bytes[table.groups_start..]].concat();
@@ -50,7 +50,7 @@ pub(super) fn set_dependencies(table: &mut Table, e: usize, keys: &[u64]) -> Res
     }
     // The offset word is kept, as a table rewritten in place keeps the slice where it was.
     let mut cell = (table.cell(e, c).map(<[u8]>::to_vec)).unwrap_or_else(|| vec![0; 8]);
-    LE::write_u32(&mut cell[4..], (u32::from(width) << 29) | set.len() as u32);
+    le::write_u32(&mut cell[4..], (u32::from(width) << 29) | set.len() as u32);
     let slice = indices(&set, &known, width)?;
     table.set_cell(e, c, Some(cell), slice);
     Ok(())
@@ -62,8 +62,8 @@ fn listed(slice: &[u8], width: u8, keys: &[u64]) -> Result<Vec<u64>> {
         .map(|i| {
             let index = match width {
                 1 => usize::from(i[0]),
-                2 => usize::from(LE::read_u16(i)),
-                _ => LE::read_u32(i) as usize,
+                2 => usize::from(le::read_u16(i)),
+                _ => le::read_u32(i) as usize,
             };
             keys.get(index).copied().ok_or_else(|| {
                 bad(format!(
@@ -109,7 +109,7 @@ pub(super) fn restate_in_mode4(table: &mut Table, e: usize) -> Result<()> {
     let row = &table.columns[k].rows[r];
     // Decoded as a cell whose descriptors follow it.
     let mut heap = row.cell.clone();
-    LE::write_u32(&mut heap[..4], 8);
+    le::write_u32(&mut heap[..4], 8);
     heap.extend_from_slice(&row.slice);
     let mut cell = [0u8; 8];
     cell.copy_from_slice(&heap[..8]);

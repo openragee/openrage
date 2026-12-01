@@ -17,7 +17,7 @@ use or_project::{
     Origin, Output, OutputKind, Plan, Project, Reproducible, SourceFolder, Target, Verification,
     PROJECT_EXTENSION,
 };
-use or_source::cook::{cook_source, describe};
+use or_source::cook::{cook_source, describe, sentences};
 use serde_json::Value;
 
 /// A failed command: a usage error is the caller's, anything else the run's.
@@ -289,6 +289,11 @@ fn print_usage() {
 
 /// The flag that names a build of the project.
 pub(crate) const BUILD: &str = "--build";
+
+/// The cook a build hands each source folder to, its problems as the lines a build reports.
+pub(crate) fn build_cook(dir: &Path, scratch: &Path) -> Result<PathBuf, Vec<String>> {
+    cook_source(dir, scratch).map_err(sentences)
+}
 
 /// The flags a command takes, each with a value, and its positional arguments.
 pub(crate) fn parse(
@@ -605,7 +610,7 @@ fn link(args: &[String]) -> Result<ExitCode, Failure> {
     }
     let linked = or_project::project::edit_container(project, |container| {
         if whole {
-            return add_project_links(container, project, &target);
+            return add_project_links(container, project, &target).map_err(|e| e.to_string());
         }
         let kind = if only_files {
             ModuleKind::Files
@@ -627,7 +632,8 @@ fn link(args: &[String]) -> Result<ExitCode, Failure> {
             kind,
             &target,
             flags.get("--id").map(String::as_str),
-        )?;
+        )
+        .map_err(|e| e.to_string())?;
         Ok(Linked {
             ids: vec![id],
             ..Linked::default()
@@ -669,8 +675,10 @@ fn unlink(args: &[String]) -> Result<ExitCode, Failure> {
             "expected a <project.openrage-proj> and the <id> of the link".into(),
         ));
     };
-    or_project::project::edit_container(Path::new(project), |container| remove_link(container, id))
-        .map_err(Run)?;
+    or_project::project::edit_container(Path::new(project), |container| {
+        remove_link(container, id).map_err(|e| e.to_string())
+    })
+    .map_err(Run)?;
     println!("unlinked {id}; no file was touched");
     Ok(ExitCode::SUCCESS)
 }
@@ -773,7 +781,7 @@ fn add_clothing(path: &Path) -> Result<ExitCode, Failure> {
         .unwrap_or_else(|| wanted.clone());
     let at = folder.join(&id);
     or_project::links::refuse_write(&project.container, path, &at.join(or_wardrobe::FILE))
-        .map_err(Run)?;
+        .map_err(|e| Run(e.to_string()))?;
     or_wardrobe::edit::create(&at, &pack).map_err(|e| Run(e.to_string()))?;
     edit_container(path, |container| {
         container.modules.push(Module::clothing(&id, &id));
@@ -828,8 +836,12 @@ fn add_build(args: &[String]) -> Result<ExitCode, Failure> {
         }
     };
     let label = kind.label();
-    let id =
-        edit_container(path, |container| container.add_build(&name, kind, target)).map_err(Run)?;
+    let id = edit_container(path, |container| {
+        container
+            .add_build(&name, kind, target)
+            .map_err(|e| e.to_string())
+    })
+    .map_err(Run)?;
     println!("added the build {id}: a {label} named {name}");
     Ok(ExitCode::SUCCESS)
 }
@@ -1066,7 +1078,9 @@ fn set_build(args: &[String]) -> Result<ExitCode, Failure> {
         return Err(Usage("name what to change: --name, --kind, --target, --take, --split, --max-files, --max-bytes, --limits, --ship-unchanged, --author, --version, --description or --clothing".into()));
     }
     edit_container(Path::new(project), |container| {
-        container.edit_build(id, |output| changes.apply(output))
+        container
+            .edit_build(id, |output| changes.apply(output))
+            .map_err(|e| e.to_string())
     })
     .map_err(Run)?;
     let loaded = Project::load(Path::new(project)).map_err(|e| Run(format!("{project}: {e}")))?;
@@ -1103,7 +1117,7 @@ fn set_file_type(args: &[String]) -> Result<ExitCode, Failure> {
         let files = (container.modules.iter_mut())
             .find(|m| m.kind == ModuleKind::Files && !m.is_link())
             .ok_or_else(|| format!("{project} holds no Files content of its own"))?;
-        files.set_file_type(path, stated)
+        files.set_file_type(path, stated).map_err(|e| e.to_string())
     })
     .map_err(Run)?;
     match stated {
@@ -1304,13 +1318,15 @@ fn cookable(project: &Project) -> Result<Vec<SourceFolder>, Failure> {
     Ok(found
         .into_iter()
         .map(|folder| SourceFolder {
-            cooks: describe(&folder).map(|said| Cooks {
-                kind: said.kind,
-                name: said.name,
-                extension: said.extension,
-                bytes: said.bytes,
-                game: said.game,
-            }),
+            cooks: describe(&folder)
+                .map(|said| Cooks {
+                    kind: said.kind,
+                    name: said.name,
+                    extension: said.extension,
+                    bytes: said.bytes,
+                    game: said.game,
+                })
+                .map_err(|p| p.to_string()),
             folder,
         })
         .collect())
@@ -1451,7 +1467,7 @@ fn build_of(args: &[String]) -> Result<ExitCode, Failure> {
         &plans,
         &root,
         &remap,
-        Some(&cook_source),
+        Some(&build_cook),
         &|_| {},
         &watch.watch,
     );
@@ -1459,7 +1475,7 @@ fn build_of(args: &[String]) -> Result<ExitCode, Failure> {
     let mut identical = true;
     if reproducible {
         for (plan, built) in plans.iter().zip(&mut built) {
-            check_reproducible(plan, built, &root, &remap, Some(&cook_source));
+            check_reproducible(plan, built, &root, &remap, Some(&build_cook));
             identical &= !matches!(built.verification.reproducible, Reproducible::No { .. });
         }
     }

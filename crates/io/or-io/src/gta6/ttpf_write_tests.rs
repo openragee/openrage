@@ -38,7 +38,7 @@ fn an_unchanged_pack_plans_its_own_table_and_saves_to_a_fixed_point_with_the_sam
         1,
         1,
         vec![Body::Coded {
-            kind: 3,
+            kind: 9,
             decoded: 0x1000,
         }],
     ));
@@ -79,7 +79,7 @@ fn replacing_one_texture_leaves_every_other_row_byte_for_byte_and_coded_rows_sur
             1,
             1,
             vec![Body::Coded {
-                kind: 3,
+                kind: 9,
                 decoded: 0x1000,
             }],
         )
@@ -109,7 +109,7 @@ fn replacing_one_texture_leaves_every_other_row_byte_for_byte_and_coded_rows_sur
     assert!(after[2] != before[2] && saved.rows[2].kind == KIND_ZLIB);
     assert!(matches!(
         saved.texture(3),
-        Err(TtpfError::UnidentifiedCodec { kind: 3, .. })
+        Err(TtpfError::UnidentifiedCodec { kind: 9, .. })
     ));
     assert_eq!(
         saved.texture(0).expect("reads"),

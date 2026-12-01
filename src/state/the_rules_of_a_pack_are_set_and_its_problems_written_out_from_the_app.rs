@@ -6,7 +6,6 @@
 
 use std::path::Path;
 
-use or_wardrobe::settings::Level;
 use or_wardrobe::Wardrobe;
 
 use super::the_wardrobe_workspace::{drop_files, garments, opened, until, C};
@@ -75,7 +74,8 @@ fn the_rules_window_switches_a_rule_off_and_raises_another_as_one_step_that_undo
     assert_eq!(on_disk(&file), before);
 
     let mut draft = draft;
-    draft.set("duplicate-content", |s| s.severity = Some(Level::Error));
+    let error = or_wardrobe::Severity::Error;
+    draft.set("duplicate-content", |s| s.severity = Some(error));
     state.workbench.asking = None;
     state.apply_rules(module.clone(), draft.clone());
     until(&mut state, "the rules", |s| {

@@ -44,34 +44,41 @@ fn looks_like_a_skip_notice(line: &str) -> bool {
         || lower.contains(", skipping")
 }
 
+/// A read of a path only one machine has, so elsewhere the test returns without a word.
+fn reads_a_machine_path(line: &str) -> bool {
+    if line.trim_start().starts_with("//") {
+        return false;
+    }
+    [
+        "fs::read(",
+        "fs::read_to_string(",
+        "fs::read_dir(",
+        "File::open(",
+    ]
+    .iter()
+    .filter_map(|call| line.split_once(call).map(|(_, after)| after))
+    .any(|after| {
+        let Some(path) = after.trim_start_matches(['r', '#']).strip_prefix('"') else {
+            return false;
+        };
+        let drive = path.as_bytes();
+        let lettered = drive.len() > 2
+            && drive[0].is_ascii_alphabetic()
+            && drive[1] == b':'
+            && matches!(drive[2], b'/' | b'\\');
+        lettered || path.starts_with("/Users/") || path.starts_with("/home/")
+    })
+}
+
 fn workspace_root() -> PathBuf {
     or_test_support::workspace_root(env!("CARGO_MANIFEST_DIR"))
         .expect("the test runs from inside the workspace")
 }
 
 fn rust_sources(root: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    collect(&root.join("crates"), &mut out);
-    collect(&root.join("src"), &mut out);
-    out.sort();
+    let mut out = or_test_support::rust_files(&root.join("crates"));
+    out.extend(or_test_support::rust_files(&root.join("src")));
     out
-}
-
-fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            if path.file_name().is_some_and(|n| n == "target") {
-                continue;
-            }
-            collect(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
-        }
-    }
 }
 
 fn relative(root: &Path, path: &Path) -> String {
@@ -81,7 +88,8 @@ fn relative(root: &Path, path: &Path) -> String {
         .replace('\\', "/")
 }
 
-fn skip_notices(rel: &str, text: &str) -> Vec<(usize, String)> {
+/// The lines of test code in `text` that `rule` flags, each with its line number.
+fn flagged(rel: &str, text: &str, rule: fn(&str) -> bool) -> Vec<(usize, String)> {
     let whole_file_is_tests = rel.contains("/tests/");
     let regions = if whole_file_is_tests {
         Vec::new()
@@ -92,7 +100,7 @@ fn skip_notices(rel: &str, text: &str) -> Vec<(usize, String)> {
     text.lines()
         .enumerate()
         .filter(|(index, line)| {
-            looks_like_a_skip_notice(line)
+            rule(line)
                 && (whole_file_is_tests || regions.iter().any(|(a, b)| index >= a && index <= b))
         })
         .map(|(index, line)| (index + 1, line.trim().to_string()))
@@ -116,7 +124,7 @@ fn no_suite_prints_a_skip_notice_the_ledger_never_sees() {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
-        for (number, line) in skip_notices(&rel, &text) {
+        for (number, line) in flagged(&rel, &text, looks_like_a_skip_notice) {
             unrouted.push(format!("{rel}:{number}: {line}"));
         }
     }
@@ -130,6 +138,34 @@ fn no_suite_prints_a_skip_notice_the_ledger_never_sees() {
          not a skip, add it to ELSEWHERE with the reason.",
         unrouted.len(),
         unrouted.join("\n  ")
+    );
+}
+
+#[test]
+fn no_test_reads_a_path_only_one_machine_has() {
+    let root = workspace_root();
+    let mut found: Vec<String> = Vec::new();
+    for path in rust_sources(&root) {
+        let rel = relative(&root, &path);
+        if rel.starts_with("crates/foundation/or-test-support/") {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        for (number, line) in flagged(&rel, &text, reads_a_machine_path) {
+            found.push(format!("{rel}:{number}: {line}"));
+        }
+    }
+
+    assert!(
+        found.is_empty(),
+        "{} test line(s) read a path only one machine has, so everywhere else the test \
+         finds nothing and returns without a word:\n  {}\n\nStage the file in the corpus \
+         and find it with `or_test_support::Corpus`, or name it by an environment variable \
+         and record its absence with `or_test_support::skip_install`.",
+        found.len(),
+        found.join("\n  ")
     );
 }
 
@@ -150,7 +186,7 @@ fn every_elsewhere_entry_still_names_something_that_needs_one() {
             continue;
         }
         let text = std::fs::read_to_string(&path).expect("readable");
-        if skip_notices(file, &text).is_empty() {
+        if flagged(file, &text, looks_like_a_skip_notice).is_empty() {
             stale.push(format!(
                 "{file}: no longer prints a skip notice, so the exemption is spent"
             ));
@@ -186,5 +222,28 @@ fn the_lint_recognises_the_shapes_it_is_looking_for() {
     ));
     assert!(!looks_like_a_skip_notice(
         r#"    or_test_support::skip_corpus("a_test", "no .ydr corpus staged");"#
+    ));
+}
+
+#[test]
+fn the_lint_recognises_a_read_of_a_path_only_one_machine_has() {
+    assert!(reads_a_machine_path(
+        r#"    let exe = std::fs::read("D:/Games/GTA/game.exe").unwrap();"#
+    ));
+    assert!(reads_a_machine_path(
+        r#"    let save = std::fs::read_to_string(r"C:\saves\0").ok();"#
+    ));
+    assert!(reads_a_machine_path(
+        r#"    let file = File::open("/Users/someone/save");"#
+    ));
+
+    assert!(!reads_a_machine_path(
+        r#"    let bytes = std::fs::read(&path);"#
+    ));
+    assert!(!reads_a_machine_path(
+        r#"    let named = Path::new("C:/mods/x.ydr");"#
+    ));
+    assert!(!reads_a_machine_path(
+        r#"    // std::fs::read("C:/old") used to live here"#
     ));
 }

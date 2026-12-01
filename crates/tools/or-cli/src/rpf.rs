@@ -828,7 +828,9 @@ fn effects_at_offset(
     if !matches!(find.kind, Rpf9BodyKind::Sgd5 { .. }) {
         return Err(format!("--effects {at:#X} is not an SGD5 effect container"));
     }
-    let container = Sgd5File::open(&bytes)
+    let platform = or_io::container::rpf::rpf9_platform_of(std::path::Path::new(&path))
+        .unwrap_or(or_io::Platform::XboxSeries);
+    let container = Sgd5File::open(&bytes, platform)
         .map_err(|e| format!("the SGD5 container at {at:#X} does not read: {e}"))?;
     Ok(shader_definitions(
         "gta6",
@@ -1490,7 +1492,11 @@ fn scan_open(
         Rpf9BodyKind::Archive(_) => {
             return Err(format!("the archive at {offset:#X} has no known extent"))
         }
-        Rpf9BodyKind::Sgd5 { .. } => super::gta6_shaders::print_sgd5(&bytes)?,
+        Rpf9BodyKind::Sgd5 { .. } => {
+            let platform = or_io::container::rpf::rpf9_platform_of(std::path::Path::new(path))
+                .unwrap_or(or_io::Platform::XboxSeries);
+            super::gta6_shaders::print_sgd5(&bytes, platform)?
+        }
         // The placeholder's line says all it holds.
         Rpf9BodyKind::FirstEntry { .. } if find.stored_len.is_some() => {}
         Rpf9BodyKind::FirstEntry { .. } => super::gta6_scripts::print_span(&file, offset, limit)?,
@@ -1603,7 +1609,7 @@ fn open_headerless(resource: &Rpf9Resource, bytes: &[u8], name: &str) -> Result<
     let document = (
         instance,
         Some(layout),
-        or_io::meta::Diagnostics::new(or_io::meta::ErrorMode::Strict),
+        or_io::meta::DecodeGaps::new(or_io::meta::ErrorMode::Strict),
     );
     super::meta::print_document(name, "GTA VI RBM, headerless", bytes.len(), &document);
     if let (instance, Some(layout), _) = &document {

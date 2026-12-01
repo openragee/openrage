@@ -19,9 +19,9 @@ use or_io::gta6::hash::name_hash64;
 use or_io::gta6::map::{MapBody, MapData};
 use or_world::gizmo::{Axis, Handle, View};
 use or_world_gta6::edit::entities::made_up::{entity, in_map, lod_entity, map_of, CHILD, MAP};
+use or_world_gta6::index::tests_support::index_with;
 use or_world_gta6::index::MapRow;
 
-use super::index::tests_support::index_with;
 use super::pick::{cube, pixel_of, ASPECT};
 use super::stream::World;
 use super::Viewer;

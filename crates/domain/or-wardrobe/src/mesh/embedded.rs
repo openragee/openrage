@@ -157,7 +157,7 @@ pub(crate) fn garment(
     let (paths, _) = models_of(wardrobe, id)?;
     let mut out = Reached::default();
     for rel in paths {
-        watch.check()?;
+        watch.stop_if_asked()?;
         let into = match done.get(&rel) {
             Some(known) => known.clone(),
             None => {

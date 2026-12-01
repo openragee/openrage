@@ -18,8 +18,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use or_io::meta::binary::hash_index::with_public_names_only;
 use or_io::meta::binary::{parse_meta_binary_full, type_tables, MetaLayout};
 use or_io::meta::{
-    canonical, write_meta_binary, BinaryFormat, Diagnostics, MetaError, MetaInstance,
-    SchemaLibrary, Value,
+    canonical, write_meta_binary, BinaryFormat, DecodeGaps, MetaError, MetaInstance, SchemaLibrary,
+    Value,
 };
 
 use crate::field;
@@ -136,7 +136,7 @@ fn build_named(kept: &[&[u8]], maps: &[Wanted]) -> Result<Built, BuildError> {
     let bytes = write_meta_binary(BinaryFormat::Pso, Some(&layout), &tree.root)?;
 
     // ⚠ A file the readers refuse, or read as stating something else, would ship as a manifest the game misreads.
-    let (back, _) = parse_meta_binary_full(&empty, &bytes, &mut Diagnostics::strict())?;
+    let (back, _) = parse_meta_binary_full(&empty, &bytes, &mut DecodeGaps::strict())?;
     let stated = stated_by(&back);
     if stated != stated_by(&tree.root) {
         return Err(BuildError::ReadsBackDifferent);
@@ -161,7 +161,7 @@ pub fn stated_in(bytes: &[u8]) -> Result<BTreeMap<u32, BTreeSet<u32>>, BuildErro
 
 /// A manifest handed in as the `at`th, read with no schema: its tree, and the layout whose type table types a copy of its entries.
 fn donor(bytes: &[u8], at: usize) -> Result<(MetaInstance, MetaLayout), BuildError> {
-    let mut diagnostics = Diagnostics::lenient();
+    let mut diagnostics = DecodeGaps::lenient();
     let (root, layout) = parse_meta_binary_full(&SchemaLibrary::default(), bytes, &mut diagnostics)
         .map_err(|e| BuildError::Unreadable(at, e.to_string()))?;
     if layout.format != BinaryFormat::Pso {
@@ -523,12 +523,9 @@ mod tests {
     }
 
     fn flags_of(bytes: &[u8], map: &str) -> Vec<u32> {
-        let (root, _) = parse_meta_binary_full(
-            &SchemaLibrary::default(),
-            bytes,
-            &mut Diagnostics::lenient(),
-        )
-        .expect("the manifest reads");
+        let (root, _) =
+            parse_meta_binary_full(&SchemaLibrary::default(), bytes, &mut DecodeGaps::lenient())
+                .expect("the manifest reads");
         field::structs_at(&root, keys::IMAP_DEPENDENCIES_2)
             .filter(|e| field::hash_at(e, keys::IMAP_NAME) == Some(hash(map)))
             .filter_map(|e| field::u32_at(e, MANIFEST_FLAGS))

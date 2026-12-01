@@ -30,24 +30,17 @@ pub enum Parameter<'a> {
 
 /// What an extraction reads of a target's materials and textures.
 pub trait Extracted: DrawableTarget + Sized {
-    /// The hash of the effect a material draws with.
-    fn effect_hash(shader: &Self::InstanceData) -> u32;
     fn draw_bucket(shader: &Self::InstanceData) -> u8;
     /// Each texture and constant parameter, by its name hash, in the material's order.
     fn parameters<'a>(
         shader: &'a Self::InstanceData,
         group: &'a GrmShaderGroup<Self>,
     ) -> Vec<(u32, Parameter<'a>)>;
-    fn texture_name(texture: &Self::Texture) -> &str;
     /// The texture's first level as a PNG; `None` where it does not decode.
     fn png(texture: &Self::Texture) -> Option<Vec<u8>>;
 }
 
 impl Extracted for Gen8 {
-    fn effect_hash(shader: &gen8::GrcInstanceData) -> u32 {
-        shader.basis_hash.get()
-    }
-
     fn draw_bucket(shader: &gen8::GrcInstanceData) -> u8 {
         shader.draw_bucket
     }
@@ -71,10 +64,6 @@ impl Extracted for Gen8 {
             .collect()
     }
 
-    fn texture_name(texture: &gen8::GrcTexture) -> &str {
-        &texture.name
-    }
-
     fn png(texture: &gen8::GrcTexture) -> Option<Vec<u8>> {
         decode_level(texture, 0)
             .and_then(|rgba| encode_png(&rgba))
@@ -83,10 +72,6 @@ impl Extracted for Gen8 {
 }
 
 impl Extracted for Gen9 {
-    fn effect_hash(shader: &gen9::GrcInstanceDataG9) -> u32 {
-        shader.name.get()
-    }
-
     fn draw_bucket(shader: &gen9::GrcInstanceDataG9) -> u8 {
         shader.draw_bucket
     }
@@ -116,10 +101,6 @@ impl Extracted for Gen9 {
                 Some((info.name.get(), parameter))
             })
             .collect()
-    }
-
-    fn texture_name(texture: &gen9::GrcTextureG9) -> &str {
-        &texture.name
     }
 
     /// ⚠ Only a payload stored row by row decodes: every other tile mode swizzles it.

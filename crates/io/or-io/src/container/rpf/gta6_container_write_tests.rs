@@ -142,28 +142,28 @@ fn archive_in(entries: &[(&str, Body)], mode: u8) -> Vec<u8> {
     ];
     for (i, &(hash, count, offset, width, external)) in directory.iter().enumerate() {
         let at = groups_start + 24 * i;
-        LE::write_u64(&mut t[at..], hash);
-        LE::write_u32(&mut t[at + 8..], count as u32);
-        LE::write_u32(&mut t[at + 12..], offset as u32);
-        LE::write_u32(&mut t[at + 16..], width | (external << 16));
+        le::write_u64(&mut t[at..], hash);
+        le::write_u32(&mut t[at + 8..], count as u32);
+        le::write_u32(&mut t[at + 12..], offset as u32);
+        le::write_u32(&mut t[at + 16..], width | (external << 16));
     }
 
     let mut at = round16(toc_end as u64 + GAP);
     let mut starts = Vec::new();
     for (i, ((name, _), (class, s, real))) in entries.iter().zip(&stored).enumerate() {
         let row = main_start + 24 * i;
-        LE::write_u64(&mut t[row..], (class << 40) | (at / 16));
-        LE::write_u64(&mut t[row + 8..], s.len() as u64 / 16);
-        LE::write_u64(&mut t[row + 16..], *real);
-        LE::write_u64(
+        le::write_u64(&mut t[row..], (class << 40) | (at / 16));
+        le::write_u64(&mut t[row + 8..], s.len() as u64 / 16);
+        le::write_u64(&mut t[row + 16..], *real);
+        le::write_u64(
             &mut t[main_start + name64 + 8 * i..],
             name_hash64(name.as_bytes()),
         );
-        LE::write_u32(
+        le::write_u32(
             &mut t[main_start + name32 + 4 * i..],
             name_hash32(name.as_bytes()),
         );
-        LE::write_u64(&mut t[ext_start + 8 * i..], HASH_BASE + i as u64);
+        le::write_u64(&mut t[ext_start + 8 * i..], HASH_BASE + i as u64);
         t[main_index + 4 * i..main_index + 4 * i + 3].fill(i as u8);
         t[main_index + 4 * i + 3] = chunk_slot[i];
         t[split + i] = i as u8;
@@ -173,10 +173,10 @@ fn archive_in(entries: &[(&str, Body)], mode: u8) -> Vec<u8> {
     let mut h = heap;
     for (k, (u1, words)) in slices.iter().enumerate() {
         let cell = main_start + e0c1 + 8 * k;
-        LE::write_u32(&mut t[cell..], (h - cell) as u32);
-        LE::write_u32(&mut t[cell + 4..], *u1);
+        le::write_u32(&mut t[cell..], (h - cell) as u32);
+        le::write_u32(&mut t[cell + 4..], *u1);
         for w in words {
-            LE::write_u64(&mut t[h..], *w);
+            le::write_u64(&mut t[h..], *w);
             h += 8;
         }
     }
@@ -193,33 +193,33 @@ fn archive_in(entries: &[(&str, Body)], mode: u8) -> Vec<u8> {
 /// index key, then `second` and stand-ins for types 6 and 9) in 0x150 bytes of metadata.
 fn head(toc_end: usize, split: usize, n: usize, groups: u16, second: u16) -> Vec<u8> {
     let mut t = vec![0u8; toc_end];
-    LE::write_u32(&mut t[0x00..], RPF9_MAGIC);
-    LE::write_u32(&mut t[0x04..], toc_end as u32);
-    LE::write_u32(&mut t[0x08..], split as u32);
-    LE::write_u32(&mut t[0x0C..], NAMES_HEAP as u32);
+    le::write_u32(&mut t[0x00..], RPF9_MAGIC);
+    le::write_u32(&mut t[0x04..], toc_end as u32);
+    le::write_u32(&mut t[0x08..], split as u32);
+    le::write_u32(&mut t[0x0C..], NAMES_HEAP as u32);
     for (i, b) in t[0x10..0x18].iter_mut().enumerate() {
         *b = i as u8 + 1;
     }
     t[0x19] = 0x7A;
     t[0x1A] = 4;
-    LE::write_u32(&mut t[0x1C..], 0x150);
-    LE::write_u16(&mut t[0x20..], groups);
-    LE::write_u16(&mut t[0x22..], 1);
-    LE::write_u32(&mut t[0x24..], n as u32);
-    LE::write_u32(&mut t[0x28..], HEADER_28);
+    le::write_u32(&mut t[0x1C..], 0x150);
+    le::write_u16(&mut t[0x20..], groups);
+    le::write_u16(&mut t[0x22..], 1);
+    le::write_u32(&mut t[0x24..], n as u32);
+    le::write_u32(&mut t[0x28..], HEADER_28);
     t[0x2C] = 1;
     t[0x2D] = 0x0F;
     t[0x2E] = 0x09;
-    LE::write_u32(&mut t[0x30..], 0x10);
+    le::write_u32(&mut t[0x30..], 0x10);
     for (i, (kind, off)) in [(1u16, 0u32), (second, 0x20), (6, 0x40), (9, 0x140)]
         .iter()
         .enumerate()
     {
-        LE::write_u16(&mut t[0x40 + 8 * i..], *kind);
-        LE::write_u32(&mut t[0x44 + 8 * i..], *off);
+        le::write_u16(&mut t[0x40 + 8 * i..], *kind);
+        le::write_u32(&mut t[0x44 + 8 * i..], *off);
     }
-    LE::write_u32(&mut t[0x60..], KEY_ID);
-    LE::write_u16(&mut t[0x64..], 16);
+    le::write_u32(&mut t[0x60..], KEY_ID);
+    le::write_u16(&mut t[0x64..], 16);
     t[0x66..0x76].fill(0x33);
     for (i, b) in t[0x80..0x1B0].iter_mut().enumerate() {
         *b = (i * 7 + 1) as u8;
@@ -398,7 +398,7 @@ fn what_cannot_be_written_is_refused_by_name() {
         ("top.bin", Body::Raw(b"top".to_vec())),
     ]);
     let refused = |file: &[u8], edit: &dyn Fn(&mut Rpf9ArchiveWriter)| {
-        matches!(write(file, edit), Err(IoError::Invalid { .. }))
+        matches!(write(file, edit), Err(Error::Invalid { .. }))
     };
     assert!(refused(&file, &|w| {
         w.remove(&[9]);
@@ -417,7 +417,7 @@ fn what_cannot_be_written_is_refused_by_name() {
     let mut table = Table::from_toc(&open(&file).archive.toc).unwrap();
     table.faithful = false;
     table.remove(0);
-    assert!(matches!(table.emit(), Err(IoError::Invalid { .. })));
+    assert!(matches!(table.emit(), Err(Error::Invalid { .. })));
 }
 
 /// The keys of the heaped fixture's type-4 dependency table, ascending.
@@ -551,29 +551,29 @@ fn heaped_in(res: &[Res], mode: u8) -> Vec<u8> {
     // index-keyed tail at metadata offset 0x140, and the type-9 payload follows it.
     let mut t = head(toc_end, split, n, 7, 5);
     t[0x1A] = 5;
-    LE::write_u32(&mut t[0x1C..], HEAPED_METADATA_LEN as u32);
-    LE::write_u32(&mut t[0x30..], (HEAPED_METADATA_LEN - 0x140) as u32);
+    le::write_u32(&mut t[0x1C..], HEAPED_METADATA_LEN as u32);
+    le::write_u32(&mut t[0x30..], (HEAPED_METADATA_LEN - 0x140) as u32);
     t[0x40..HEAPED_METADATA_LEN + HEAPED_METADATA].fill(0);
     let type9 = TYPE9_AT - HEAPED_METADATA;
     for (i, (kind, off)) in [(1u16, 0), (5, 0x20), (6, 0x40), (4, 0x140), (9, type9)]
         .iter()
         .enumerate()
     {
-        LE::write_u16(&mut t[0x40 + 8 * i..], *kind);
-        LE::write_u32(&mut t[0x44 + 8 * i..], *off as u32);
+        le::write_u16(&mut t[0x40 + 8 * i..], *kind);
+        le::write_u32(&mut t[0x44 + 8 * i..], *off as u32);
     }
     let m = HEAPED_METADATA;
-    LE::write_u32(&mut t[m..], KEY_ID);
-    LE::write_u16(&mut t[m + 4..], 16);
+    le::write_u32(&mut t[m..], KEY_ID);
+    le::write_u16(&mut t[m + 4..], 16);
     t[m + 6..m + 0x16].fill(0x33);
     for (i, b) in t[m + 0x20..m + 0x140].iter_mut().enumerate() {
         *b = (i * 7 + 1) as u8;
     }
     t[TYPE9_AT..TYPE9_AT + 16].copy_from_slice(&TYPE9);
-    LE::write_u32(&mut t[KEYS_AT..], KEYS.len() as u32);
+    le::write_u32(&mut t[KEYS_AT..], KEYS.len() as u32);
     t[KEYS_AT + 4..KEYS_AT + 8].copy_from_slice(&[1, 0, 0, 0]);
     for (i, key) in KEYS.iter().enumerate() {
-        LE::write_u64(&mut t[KEYS_AT + 8 + 8 * i..], *key);
+        le::write_u64(&mut t[KEYS_AT + 8 + 8 * i..], *key);
     }
     let directory = [
         (GROUP_NAME64, n, 0, 8, 0),
@@ -586,10 +586,10 @@ fn heaped_in(res: &[Res], mode: u8) -> Vec<u8> {
     ];
     for (i, &(hash, count, offset, width, external)) in directory.iter().enumerate() {
         let at = groups_start + 24 * i;
-        LE::write_u64(&mut t[at..], hash);
-        LE::write_u32(&mut t[at + 8..], count as u32);
-        LE::write_u32(&mut t[at + 12..], offset as u32);
-        LE::write_u32(&mut t[at + 16..], width | (external << 16));
+        le::write_u64(&mut t[at..], hash);
+        le::write_u32(&mut t[at + 8..], count as u32);
+        le::write_u32(&mut t[at + 12..], offset as u32);
+        le::write_u32(&mut t[at + 16..], width | (external << 16));
     }
 
     let mut at = round16(toc_end as u64 + GAP);
@@ -599,19 +599,19 @@ fn heaped_in(res: &[Res], mode: u8) -> Vec<u8> {
         let stored = gta6_form_h::stored_body(&[&w.bytes]);
         let mut row = gta6_form_h::row(r.type_code, w.virtual_len, w.physical_len, &w.chunks)
             .expect("a fixture row");
-        LE::write_u32(&mut row[12..], (at / 16) as u32);
+        le::write_u32(&mut row[12..], (at / 16) as u32);
         t[main_start + o20 + 20 * i..][..20].copy_from_slice(&row);
-        LE::write_u64(&mut t[main_start + 8 * i..], name_hash64(r.name.as_bytes()));
-        LE::write_u32(
+        le::write_u64(&mut t[main_start + 8 * i..], name_hash64(r.name.as_bytes()));
+        le::write_u32(
             &mut t[main_start + o32 + 4 * i..],
             name_hash32(r.name.as_bytes()),
         );
-        LE::write_u64(&mut t[ext_start + 8 * i..], HASH_BASE + i as u64);
+        le::write_u64(&mut t[ext_start + 8 * i..], HASH_BASE + i as u64);
         let cell = main_start + oe0 + 8 * i;
-        LE::write_u32(&mut t[cell..], (eh - cell) as u32);
-        LE::write_u32(&mut t[cell + 4..], tables[i].0);
+        le::write_u32(&mut t[cell..], (eh - cell) as u32);
+        le::write_u32(&mut t[cell + 4..], tables[i].0);
         for word in &tables[i].1 {
-            LE::write_u64(&mut t[eh..], *word);
+            le::write_u64(&mut t[eh..], *word);
             eh += 8;
         }
         let slot = main_index + 6 * i;
@@ -633,17 +633,17 @@ fn heaped_in(res: &[Res], mode: u8) -> Vec<u8> {
     let mut lh = h97;
     for (k, (_, list)) in lists.iter().enumerate() {
         let cell = main_start + o97 + 8 * k;
-        LE::write_u32(&mut t[cell..], (lh - cell) as u32);
-        LE::write_u32(&mut t[cell + 4..], (1 << 29) | list.len() as u32);
+        le::write_u32(&mut t[cell..], (lh - cell) as u32);
+        le::write_u32(&mut t[cell + 4..], (1 << 29) | list.len() as u32);
         t[lh..lh + list.len()].copy_from_slice(list);
         lh += list.len();
     }
     for (k, (_, f)) in floats.iter().enumerate() {
         let (cell, h) = (main_start + od0 + 8 * k, hd0 + 16 * k);
-        LE::write_u32(&mut t[cell..], (h - cell) as u32);
-        LE::write_u32(&mut t[cell + 4..], 4);
+        le::write_u32(&mut t[cell..], (h - cell) as u32);
+        le::write_u32(&mut t[cell + 4..], 4);
         for (j, x) in f.iter().enumerate() {
-            LE::write_f32(&mut t[h + 4 * j..], *x);
+            le::write_f32(&mut t[h + 4 * j..], *x);
         }
     }
     let bodies: Vec<(u64, &[u8])> = bodies.iter().map(|(a, s)| (*a, &s[..])).collect();
@@ -695,7 +695,7 @@ fn growing_the_key_table_moves_what_follows_and_refuses_what_it_cannot_lay_out()
     );
     let more = [KEYS[0], KEYS[1], NEW_KEY, KEYS[2]];
     let mut before_tail = prefix.clone();
-    LE::write_u32(&mut before_tail[0x30..], 0x10);
+    le::write_u32(&mut before_tail[0x30..], 0x10);
     assert!(
         grown(&before_tail, &more).is_err(),
         "a table before the index-keyed tail"
@@ -705,7 +705,7 @@ fn growing_the_key_table_moves_what_follows_and_refuses_what_it_cannot_lay_out()
     let mut held = prefix.clone();
     held[TYPE9_AT + 12] = 7;
     let out = grown(&held, &more).unwrap();
-    assert_eq!(LE::read_u32(&out[0x1C..]), 0x180);
+    assert_eq!(le::read_u32(&out[0x1C..]), 0x180);
     assert_eq!(
         out[TYPE9_AT + 8..TYPE9_AT + 24],
         held[TYPE9_AT..TYPE9_AT + 16]

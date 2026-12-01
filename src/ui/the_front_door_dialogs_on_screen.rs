@@ -1,8 +1,8 @@
 //! The front door at the windows people use: the start page's chips and recent cards, and the New project dialog, drawn at 1600×900,
 //! 1100×800 and 700×600 and read through AccessKit.
 
-use super::frames_of_the_shell::Shell;
-use super::the_front_door_on_screen::{a_first_launch, click_on, names, shows};
+use super::frames_of_the_shell::{names, shows, Shell};
+use super::the_front_door_on_screen::{a_first_launch, click_on};
 use crate::state::front_door::{Step, Template};
 
 /// A wide window, a laptop and a narrow one, in points.

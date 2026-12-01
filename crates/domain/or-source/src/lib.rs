@@ -33,6 +33,11 @@ pub mod sample;
 pub mod schemas;
 pub mod textures;
 
+/// Whether a source of `kind` cooks to a model: a drawable, a set of them or a fragment.
+pub fn is_model_kind(kind: &str) -> bool {
+    matches!(kind, models::DRAWABLE | models::DRAWABLES | fragment::KIND)
+}
+
 /// Why something in a source could not be read, cooked or written, as data a panel can list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Problem {

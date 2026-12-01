@@ -245,7 +245,9 @@ pub fn an_object_added_to_the_projects_own_map_ships_in_a_build_for_a_fivem_serv
     };
     assert!(manifest.contains("this_is_a_map 'yes'"), "{manifest}");
 
-    let cooker = |source: &Path, scratch: &Path| or_source::cook::cook_source(source, scratch);
+    let cooker = |source: &Path, scratch: &Path| {
+        or_source::cook::cook_source(source, scratch).map_err(or_source::cook::sentences)
+    };
     let root = folder.join("build");
     let built = build_with(&planned, &root, &Default::default(), Some(&cooker)).expect("it builds");
     assert_eq!(built.verification.problems, Vec::<String>::new());

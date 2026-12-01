@@ -135,7 +135,7 @@ pub use header::{
 pub use reader::BodyForm;
 pub use rpf9::RPF9_MAGIC;
 #[cfg(feature = "gta6")]
-pub use rpf9::{Rpf9Header, RPF9_HEADER_SIZE};
+pub use rpf9::{rpf9_platform_of, Rpf9Header, RPF9_HEADER_SIZE};
 #[cfg(feature = "gta6")]
 pub use rpf9_first_entry::rpf9_first_entry_end;
 #[cfg(feature = "gta6")]

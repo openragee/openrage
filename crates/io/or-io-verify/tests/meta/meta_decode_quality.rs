@@ -3,7 +3,7 @@ use crate::support;
 
 use corpus::Corpus;
 use or_io::meta::binary::parse_meta_binary_with;
-use or_io::meta::{Diagnostics, MetaInstance, Value};
+use or_io::meta::{DecodeGaps, MetaInstance, Value};
 
 #[derive(Default, Debug)]
 struct Stats {
@@ -88,7 +88,7 @@ fn corpus_stats() -> (Stats, usize) {
     let mut stats = Stats::default();
     let mut files = 0;
     for fixture in corpus.iter() {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok(inst) = parse_meta_binary_with(lib, &fixture.bytes, &mut diags) else {
             continue;
         };
@@ -215,7 +215,7 @@ fn dump_xml() {
         return;
     };
     let bytes = std::fs::read(&path).expect("read fixture");
-    let mut diags = Diagnostics::lenient();
+    let mut diags = DecodeGaps::lenient();
     let inst = parse_meta_binary_with(support::schema(), &bytes, &mut diags).expect("parse");
     println!("{}", or_io::meta::write_meta(&inst).expect("to xml"));
     for gap in diags.gaps() {

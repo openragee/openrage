@@ -1,10 +1,11 @@
 //! The reference index over a synthesised install: files whose facts are written here, as the
 //! readers state them, and none read from a game.
 
+use or_io::container::rpf::gta6_kinds::Gta6Kind;
 use or_io::gta6::hash::{name_hash32, name_hash64};
 
 use super::kept::{self, Archive, Kept};
-use super::read::named_provides;
+use super::read::{named_provides, read_headerless};
 use super::*;
 
 const SHIRT: u64 = 0x1111_2222_3333_4444;
@@ -15,6 +16,15 @@ fn place(file: &str, inner: &[&str]) -> Place {
     Place {
         file: file.to_string(),
         inner: inner.iter().map(|s| s.to_string()).collect(),
+    }
+}
+
+fn facts(inner: &[&str], kind: &str) -> Facts {
+    Facts {
+        place: place("a.rpf", inner),
+        kind: kind.into(),
+        provides: Vec::new(),
+        states: Vec::new(),
     }
 }
 
@@ -32,7 +42,7 @@ fn install() -> Vec<Facts> {
         Facts {
             place: place("levels.rpf", &["props.rpf", "shirt.#dr"]),
             kind: "drawable".into(),
-            provides: named_provides("drawable", Some("shirt.#dr")),
+            provides: named_provides(Some(Gta6Kind::Drawable), Some("shirt.#dr")),
             states: vec![texture(SHIRT), texture(SHIRT_NORMAL), texture(NOWHERE)],
         },
         Facts {
@@ -78,7 +88,7 @@ fn a_file_named_by_its_row_holds_the_hash_of_its_name_less_every_ending() {
     let stem64 = Key::H64(name_hash64(b"prop_bench"));
     let stem32 = Key::H32(name_hash32(b"prop_bench"));
     assert_eq!(
-        named_provides("drawable", Some("x/y/Prop_Bench.#dr")),
+        named_provides(Some(Gta6Kind::Drawable), Some("x/y/Prop_Bench.#dr")),
         vec![
             (Expect::Drawable, stem64),
             (Expect::Model, stem64),
@@ -86,18 +96,43 @@ fn a_file_named_by_its_row_holds_the_hash_of_its_name_less_every_ending() {
         ]
     );
     assert_eq!(
-        named_provides("particles", Some("core.#pt")),
+        named_provides(Some(Gta6Kind::Particles), Some("core.#pt")),
         vec![
             (Expect::ParticleAsset, Key::H64(name_hash64(b"core"))),
             (Expect::ParticleAsset, Key::H32(name_hash32(b"core")))
         ]
     );
     assert_eq!(
-        named_provides("clip dictionary", Some("prop_bench.#cd")),
+        named_provides(Some(Gta6Kind::ClipDictionary), Some("prop_bench.#cd")),
         vec![(Expect::ClipDictionary, stem32)]
     );
-    assert!(named_provides("drawable", None).is_empty());
-    assert!(named_provides("cloth", Some("prop_bench.x")).is_empty());
+    assert!(named_provides(Some(Gta6Kind::Drawable), None).is_empty());
+    assert!(named_provides(Some(Gta6Kind::Cloth), Some("prop_bench.x")).is_empty());
+    assert!(named_provides(None, Some("prop_bench.x")).is_empty());
+}
+
+#[test]
+fn a_headerless_body_its_reader_refuses_is_not_counted_as_read() {
+    use or_io::container::rpf::{Rpf9Form, Rpf9Sections};
+    let empty = Rpf9Sections {
+        form: Rpf9Form::BlockMapped,
+        virtual_section: Vec::new(),
+        physical: Vec::new(),
+    };
+    for kind in [
+        Gta6Kind::Drawable,
+        Gta6Kind::Fragment,
+        Gta6Kind::DrawableDictionary,
+        Gta6Kind::TextureDictionary,
+        Gta6Kind::MapData,
+        Gta6Kind::MapTypes,
+    ] {
+        let mut read = facts(&[], kind.label());
+        assert!(
+            !read_headerless(kind, None, &empty, &mut read, &mut Vec::new()),
+            "an empty {kind:?} body is counted as read"
+        );
+    }
 }
 
 #[test]

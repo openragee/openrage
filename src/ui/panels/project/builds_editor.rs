@@ -203,7 +203,11 @@ fn form(ui: &mut egui::Ui, state: &mut AppState, id: &str, chosen: &mut Option<S
         }
         match &checked {
             Err(why) if draft != build.name => {
-                ui.label(egui::RichText::new(why).small().color(theme::ERROR));
+                ui.label(
+                    egui::RichText::new(why.to_string())
+                        .small()
+                        .color(theme::ERROR),
+                );
             }
             // ⚠ A draft that is the name, or was entered, is the name from now on.
             _ if !field.has_focus() => draft = build.name.clone(),
@@ -661,6 +665,7 @@ fn new_build(
         false => container
             .check_build_name(&draft.name, None)
             .err()
+            .map(|e| e.to_string())
             .or_else(|| {
                 (draft.kind == OutputKind::SingleplayerDlc && !draft.name.chars().all(device)).then(
                     || {

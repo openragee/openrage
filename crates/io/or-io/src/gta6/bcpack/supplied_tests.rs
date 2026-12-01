@@ -271,3 +271,100 @@ pub(in crate::gta6) fn with_entries_swapped(
     out[entry(b)].copy_from_slice(&file[entry(a)]);
     out
 }
+
+#[test]
+fn lane1_index_prediction_and_preset_indices_for_bc1_bc3_bc4_and_bc5() {
+    use super::super::planes::{code_to_place2, place_to_code2};
+
+    let mut file = made_up_file();
+    // Fill preset slot 255 (entry 0) in lists 7..10 (BC1, BC3, BC4, BC5) with non-zero linear places.
+    let bc1_entry = start(7);
+    for pixel in 0..16 {
+        file[bc1_entry + 6 + pixel] = ((pixel + 1) % 4) as u8;
+    }
+    let bc3_entry = start(8);
+    for pixel in 0..16 {
+        file[bc3_entry + 8 + pixel] = ((pixel + 2) % 8) as u8;
+        file[bc3_entry + 24 + pixel] = ((pixel + 1) % 4) as u8;
+    }
+    let bc4_entry = start(9);
+    for pixel in 0..16 {
+        file[bc4_entry + 2 + pixel] = ((pixel + 3) % 8) as u8;
+    }
+    let bc5_entry = start(10);
+    for pixel in 0..16 {
+        file[bc5_entry + 4 + pixel] = ((pixel + 1) % 8) as u8;
+        file[bc5_entry + 20 + pixel] = ((pixel + 4) % 8) as u8;
+    }
+    let tables = read(&file).expect("modified file parses");
+
+    // Verify BC1 preset indices (entry 0 -> slot 255) & lane-1 history prediction.
+    // Find quadrant symbol holding codes [2, 2, 2, 2] or use symbol 0 directly.
+    let bc1_t = tables.of(1).expect("BC1");
+    let bc1_sym = 3usize; // non-zero symbol
+    let qcodes = bc1_t.quadrants[bc1_sym];
+    let mut lanes1 = vec![vec![0u16; 2]; 12];
+    // block 0: ix_back=1 (slot 255), ep_back=1 (slot 255), block 1: ix_back=1 (block 0), ep_back=1
+    lanes1[1][0] = 1;
+    lanes1[1][1] = 1;
+    for lane in &mut lanes1[8..12] {
+        lane[0] = 0; // whatever symbol 0 adds
+        lane[1] = bc1_sym as u16;
+    }
+    let s1 = encode(1, &lanes1);
+    let (dec1, _) = super::super::decode_with(1, &s1, 16, Some(&tables)).expect("BC1 decodes");
+    let mut b0_places = [0u8; 16];
+    let mut b0_word = 0u32;
+    let sym0_q = bc1_t.quadrants[0];
+    for (q, (left, top)) in [(0usize, 0usize), (2, 0), (0, 2), (2, 2)]
+        .into_iter()
+        .enumerate()
+    {
+        for j in 0..4 {
+            let pixel = 4 * (top + j / 2) + left + j % 2;
+            let c0 = ((sym0_q >> (2 * j)) & 3) as u8;
+            let p0 =
+                (bc1_t.preset_indices.as_ref().unwrap()[255][0][pixel] + code_to_place2(c0)) & 3;
+            b0_places[pixel] = p0;
+            b0_word |= u32::from(place_to_code2(p0)) << (2 * pixel);
+            let _ = q;
+        }
+    }
+    let mut b1_word = 0u32;
+    for (left, top) in [(0usize, 0usize), (2, 0), (0, 2), (2, 2)] {
+        for j in 0..4 {
+            let pixel = 4 * (top + j / 2) + left + j % 2;
+            let c1 = ((qcodes >> (2 * j)) & 3) as u8;
+            let p1 = (b0_places[pixel] + code_to_place2(c1)) & 3;
+            b1_word |= u32::from(place_to_code2(p1)) << (2 * pixel);
+        }
+    }
+    assert_eq!(&dec1[4..8], &b0_word.to_le_bytes());
+    assert_eq!(&dec1[12..16], &b1_word.to_le_bytes());
+
+    // Verify BC3, BC4, and BC5 decode cleanly with block 0 reading slot 255 (`ix_back = 1`) and
+    // block 1 predicting from block 0 (`ix_back = 1`), producing distinct output when preset != 0.
+    let zero_tables = read(&made_up_file()).expect("zero preset indices file parses");
+    for kind in [3u8, 4, 5] {
+        let m = crate::gta6::bcpack::planes::mode(kind).expect("mode");
+        let syms = 2 * m.elements;
+        let mut lanes = vec![vec![0u16; syms]; 12];
+        // Both block 0 (preset slot 255) and block 1 (history block 0) set index_back = 1.
+        lanes[1][0] = 1;
+        lanes[1][m.elements] = 1;
+        for lane in &mut lanes[4..12] {
+            lane[syms - 1] = 1;
+        }
+        let s = encode(kind, &lanes);
+        let size = (2 * m.block_bytes()) as u64;
+        let (with_preset, how) =
+            super::super::decode_with(kind, &s, size, Some(&tables)).expect("decodes with preset");
+        assert_eq!(how.unknown, 0, "BC{kind}");
+        let (with_zero, _) = super::super::decode_with(kind, &s, size, Some(&zero_tables))
+            .expect("decodes with zero preset");
+        assert_ne!(
+            with_preset, with_zero,
+            "BC{kind} non-zero preset_indices must affect output"
+        );
+    }
+}

@@ -10,8 +10,9 @@ members = [
     #
     #   foundation -> io -> title -> domain -> runtime -> app
     #
-    # `tools` sits outside it: build-time programs that consume the lower
-    # layers, and that only the app depends on — it is what drives them.
+    # `tools` sits outside it: programs over the lower layers (the CLI, the
+    # shader tools, the in-game mod loader) and the repository's tasks. The app
+    # depends on the CLI and the shader tool, and drives them.
 
     # No internal dependencies but each other's. Nothing here knows about a
     # game, a file format or an editor.
@@ -19,7 +20,7 @@ members = [
     "crates/foundation/or-test-support",
     "crates/foundation/or-transport",
 
-    # GTA V's file formats: the RSC7 paged resource and the RPF7 archive, the
+    # The file formats of GTA V and GTA VI: the RSC7 paged resource and the RPF7 archive, the
     # description and the canonical writer, and the declarations the record macro
     # turns into zero-copy structs. `or-io-verify` holds the checks that read
     # evidence the published crate does not carry.
@@ -58,7 +59,7 @@ members = [
     "crates/runtime/or-simulation",
     "crates/runtime/or-renderer",
 
-    # Build-time programs.
+    # Programs over the lower layers.
     "crates/tools/or-cli",
     "crates/tools/or-loader",
     "crates/tools/or-shader-front",
@@ -88,7 +89,7 @@ publish = false
 
 [workspace.dependencies]
 # Shared dependencies
-thiserror = "1.0"
+thiserror = "2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 # The JSON Schemas of the source files, generated from the types that read and write them.
@@ -98,7 +99,6 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 anyhow = "1.0"
 
 # Binary parsing and compression
-byteorder = "1.5"
 # ⚠ The backend is named, not left to whatever else is in the build: `zip`
 # (through or-shader-tool) turns `zlib-rs` on, so a workspace build deflated
 # with it and a one-package build (`cargo test -p or-io-verify`) with
@@ -107,10 +107,19 @@ flate2 = { version = "1.0", features = ["zlib-rs"] }
 
 # XML pull-parsing (GTA mount descriptors: dlclist/setup2/content.xml)
 quick-xml = "0.38"
+# Each crate names the compressors it builds.
+zip = { version = "8", default-features = false }
+fbxcel = "0.9"
+
+# The Windows registry and API; each crate names the `windows-sys` features it calls.
+winreg = "0.52"
+windows-sys = "0.59"
 
 # Crypto + key extraction (RPF retail AES/NG)
 aes = "0.8"
 sha1 = "0.10"
+sha2 = "0.10"
+getrandom = "0.3"
 memmap2 = "0.9"
 tempfile = "3"
 rayon = "1.10"
@@ -134,9 +143,7 @@ egui_dock = { version = "0.19", features = ["serde"] }
 egui_extras = { version = "0.34", features = ["all_loaders"] }
 # Phosphor icon font for the hierarchy panel (file-type icons + state
 # badges). 9000+ tintable vector glyphs, registered as a fallback font
-# so existing labels keep their Proportional rendering. The `fill`
-# variant is enabled alongside `regular` so we can render a filled
-# circle for the "dirty / unsaved" state badge.
+# so existing labels keep their Proportional rendering.
 egui-phosphor = { version = "0.12", features = ["regular"] }
 image = { version = "0.25", default-features = false, features = [
     "png",
@@ -370,15 +377,14 @@ mimalloc.workspace = true
 # decoder is built. ⚠ On Linux `cpal` links ALSA, so building needs libasound2-dev (CI installs it).
 rodio = { version = "0.22", default-features = false, features = ["playback"] }
 
-# Windows registry lookups for Steam / Rockstar / Epic install paths.
 # The platform's own trash: Finder's on a Mac, the freedesktop one on Linux. Windows keeps its shell
 # call, which asks before deleting for good what the bin cannot take.
 [target.'cfg(not(windows))'.dependencies]
 trash = "5"
 
-# Pure-Rust wrapper, only compiled on Windows targets.
 [target.'cfg(windows)'.dependencies]
-winreg = "0.52"
+# File associations under HKCU (`platform::associations`).
+winreg.workspace = true
 # Files on the clipboard for Explorer (`platform::clipboard`). egui-winit builds
 # it already for text, so it adds no crate.
 arboard = { version = "3.6.1", default-features = false }
@@ -398,8 +404,7 @@ arboard = { version = "3.6.1", default-features = false }
 # `Win32_Globalization` is the language Windows shows its own interface in (`platform::locale`).
 # `Win32_System_LibraryLoader` loads the `bink2w64.dll` of the user's install in the test that
 # holds the Bink 2 decoder to it (`src/bink.rs`), never bundled.
-[target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.59", features = [
+windows-sys = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Globalization",
     "Win32_Graphics_Gdi",
@@ -425,7 +430,7 @@ or-world-gta6 = { workspace = true, features = ["made-up"] }
 # A GTA VI model's pass taken as still being built, for the tests of a frame drawn meanwhile.
 or-renderer = { workspace = true, features = ["test-support"] }
 # A project folder zipped and opened elsewhere, as a person sends one.
-zip = { version = "8", default-features = false }
+zip.workspace = true
 
 [profile.dev]
 debug = "line-tables-only"

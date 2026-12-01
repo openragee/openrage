@@ -41,8 +41,6 @@
 //! gap closed was a red test rather than a discovery. Both are gone; the pair
 //! is worth copying for the next gate that lands before the thing it gates.
 
-use std::sync::Once;
-
 use or_io::container::resource::ResourceType;
 use or_io::Generation;
 
@@ -54,7 +52,7 @@ const EXTENSION: &str = "orsynthetic";
 /// ⚠ **The builtin extension the synthetic registration replaces, and it has
 /// to keep it.** A handler registered over a builtin `FormatId` replaces its
 /// whole row, extensions included, so listing only [`EXTENSION`] takes
-/// `.ypm` out of the live registry for the rest of the process — and
+/// `.ypm` out of the live registry for the rest of the test — and
 /// `from_path`, the Open dialog and `openable_extensions` all read it from
 /// there.
 const BUILTIN_EXTENSION: &str = "ypm";
@@ -70,57 +68,54 @@ struct SyntheticDocument {
 }
 
 fn register_synthetic_format() -> FormatId {
-    static REGISTER: Once = Once::new();
     let id = FormatId::new(RESOURCE, Generation::Gen8);
-    REGISTER.call_once(|| {
-        formats::register_at(
-            Tier::Preferred,
-            FormatHandler {
-                id,
-                extensions: &[BUILTIN_EXTENSION, EXTENSION],
-            },
-        );
+    formats::register_at(
+        Tier::Preferred,
+        FormatHandler {
+            id,
+            extensions: &[BUILTIN_EXTENSION, EXTENSION],
+        },
+    );
 
-        payload_handlers::register_at(
-            Tier::Preferred,
-            payload_handlers::PayloadHandler {
-                id,
-                parse: |_path, data| {
-                    Ok(DocPayload::Registered {
-                        format: FormatId::new(RESOURCE, Generation::Gen8),
-                        data: std::sync::Arc::new(SyntheticDocument {
-                            byte_count: data.len(),
-                        }),
-                    })
-                },
-                serialize: |payload, _| {
-                    let DocPayload::Registered { data, .. } = payload else {
-                        return Err("the synthetic writer was handed another payload".to_string());
-                    };
-                    let doc = data
-                        .downcast_ref::<SyntheticDocument>()
-                        .ok_or_else(|| "not a synthetic document".to_string())?;
-                    Ok((vec![0u8; doc.byte_count], Vec::new()))
-                },
-                // ⚠ Non-zero: an empty document that serializes
-                // to no bytes is a format the create menu offers and cannot
-                // author, which `nothing_offered_would_refuse_if_clicked`
-                // refuses.
-                empty: || DocPayload::Registered {
+    payload_handlers::register_at(
+        Tier::Preferred,
+        payload_handlers::PayloadHandler {
+            id,
+            parse: |_id, _path, data| {
+                Ok(DocPayload::Registered {
                     format: FormatId::new(RESOURCE, Generation::Gen8),
-                    data: std::sync::Arc::new(SyntheticDocument { byte_count: 1 }),
-                },
+                    data: std::sync::Arc::new(SyntheticDocument {
+                        byte_count: data.len(),
+                    }),
+                })
             },
-        );
+            serialize: |payload, _| {
+                let DocPayload::Registered { data, .. } = payload else {
+                    return Err("the synthetic writer was handed another payload".to_string());
+                };
+                let doc = data
+                    .downcast_ref::<SyntheticDocument>()
+                    .ok_or_else(|| "not a synthetic document".to_string())?;
+                Ok((vec![0u8; doc.byte_count], Vec::new()))
+            },
+            // ⚠ Non-zero: an empty document that serializes
+            // to no bytes is a format the create menu offers and cannot
+            // author, which `nothing_offered_would_refuse_if_clicked`
+            // refuses.
+            empty: || DocPayload::Registered {
+                format: FormatId::new(RESOURCE, Generation::Gen8),
+                data: std::sync::Arc::new(SyntheticDocument { byte_count: 1 }),
+            },
+        },
+    );
 
-        capabilities::register_at(
-            Tier::Preferred,
-            capabilities::FormatCapabilities {
-                selection_summary: Some(synthetic_summary),
-                ..capabilities::FormatCapabilities::none(DocumentKind::Registered(RESOURCE))
-            },
-        );
-    });
+    capabilities::register_at(
+        Tier::Preferred,
+        capabilities::FormatCapabilities {
+            selection_summary: Some(synthetic_summary),
+            ..capabilities::FormatCapabilities::none(DocumentKind::Registered(RESOURCE))
+        },
+    );
     id
 }
 

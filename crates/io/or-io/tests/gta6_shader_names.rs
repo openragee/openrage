@@ -53,7 +53,8 @@ fn every_sampler_of_a_build_s_shader_containers_names_itself_by_a_name_that_hash
             continue;
         }
         containers += 1;
-        let file = Sgd5File::open(&bytes).expect("an Xbox Series container opens");
+        let file = Sgd5File::open(&bytes, or_io::Platform::XboxSeries)
+            .expect("an Xbox Series container opens");
         let tables = [&file.globals]
             .into_iter()
             .chain(file.programs.iter().map(|p| &p.variables))

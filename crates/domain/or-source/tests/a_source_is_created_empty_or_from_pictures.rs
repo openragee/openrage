@@ -37,7 +37,9 @@ fn a_name_that_is_taken_gets_a_number_and_a_name_no_host_can_create_is_refused()
         "two sources of one name would cook into one file"
     );
     for bad in ["", "a/b", "CON", "x.", "a:b"] {
-        let refused = create::new_source(project.path(), textures::KIND, bad).unwrap_err();
+        let refused = create::new_source(project.path(), textures::KIND, bad)
+            .unwrap_err()
+            .to_string();
         assert!(
             refused.contains("cannot be the name") || refused.contains("device name"),
             "{bad:?}: {refused}"
@@ -54,7 +56,9 @@ fn a_name_that_is_taken_gets_a_number_and_a_name_no_host_can_create_is_refused()
 fn a_kind_with_no_empty_form_is_refused_by_name_and_the_table_lists_what_can_be_started() {
     let project = tempfile::tempdir().unwrap();
 
-    let refused = create::new_source(project.path(), "drawables", "x").unwrap_err();
+    let refused = create::new_source(project.path(), "drawables", "x")
+        .unwrap_err()
+        .message;
 
     assert!(refused.contains("drawables"), "{refused}");
     let listed: Vec<&str> = create::KINDS.iter().map(|k| k.kind).collect();

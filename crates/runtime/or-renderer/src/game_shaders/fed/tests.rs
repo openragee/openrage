@@ -56,10 +56,8 @@ fn a_draw_writes_an_entitys_scalars_stipple_interior_flag_tint_row_and_scale_ove
     };
     let seen = View::of(&EngineConstants::default());
     let floats = |bytes: &[u8]| -> Vec<f32> {
-        let words = bytes.chunks_exact(4);
-        words
-            .map(|word| f32::from_le_bytes(word.try_into().expect("four bytes")))
-            .collect()
+        let words = bytes.as_chunks::<4>().0.iter();
+        words.map(|word| f32::from_le_bytes(*word)).collect()
     };
     // The frame's values lie in the buffer: every word its own number, so that what a draw leaves is told from what it writes.
     let frame: Vec<f32> = (0..56).map(|word| 100.0 + word as f32).collect();

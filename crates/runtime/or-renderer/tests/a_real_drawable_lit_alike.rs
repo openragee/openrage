@@ -2,6 +2,9 @@
 //!
 //! ⚠ Needs an install, a baked pack and a device: without any of them the test records a skip and has checked nothing.
 
+// wgpu's auto-trait chain (`TextureView: Send`) is deeper than the default 128 on this nightly.
+#![recursion_limit = "256"]
+
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

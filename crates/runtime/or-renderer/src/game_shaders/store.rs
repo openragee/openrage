@@ -108,7 +108,7 @@ pub fn admits(layout: &VertexLayout, bytes: usize) -> Result<(), StoreError> {
     if stride == 0 || bytes == 0 {
         return Err(StoreError::Empty);
     }
-    if stride % wgpu::VERTEX_ALIGNMENT as u32 != 0 {
+    if !stride.is_multiple_of(wgpu::VERTEX_ALIGNMENT as u32) {
         return Err(StoreError::Stride(stride));
     }
     if !bytes.is_multiple_of(stride as usize) {

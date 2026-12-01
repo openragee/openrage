@@ -188,7 +188,7 @@ impl Pages {
         vertices: &[u8],
         indices: &[u32],
     ) -> Option<Place> {
-        if vertices.len() as u64 % self.vertex != 0 {
+        if !(vertices.len() as u64).is_multiple_of(self.vertex) {
             return None;
         }
         let need = (

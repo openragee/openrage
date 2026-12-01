@@ -12,7 +12,7 @@ use or_renderer::world::WorldSurface;
 use or_renderer::{WorldBucket, WorldDraw, WorldInstance, WorldMaterial, WorldMesh};
 
 use super::budget::{colour_alone_set, memory_set, Budgets, MAPS_VARIABLE, MEMORY_VARIABLE};
-use super::layout::order;
+use super::layout::{order, Order};
 use super::RenderBridge;
 
 impl RenderBridge {
@@ -87,7 +87,7 @@ pub(super) type On<'a> = (
 /// The draws of a frame as its bridge gathered them, each with what it is sorted by.
 #[derive(Default)]
 pub(super) struct Gathered {
-    keyed: Vec<((WorldBucket, u32, (u32, u32), usize), WorldDraw)>,
+    keyed: Vec<(Order, WorldDraw)>,
     /// The meshes of the runs that hold what is picked, which the overlay draws again.
     marked: Vec<(Arc<WorldMesh>, std::ops::Range<u32>)>,
 }

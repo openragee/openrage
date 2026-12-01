@@ -188,7 +188,7 @@ fn attribute_of(
     let (format, past) = device_format(element.format, input.kind).ok_or(Lack::Kind)?;
     let size = format.size() as u32;
     // The number read past the element is some other element's bytes, which a program that declares it would take for its own.
-    let aligned = element.offset % size.min(4) == 0;
+    let aligned = element.offset.is_multiple_of(size.min(4));
     let fits = u64::from(element.offset) + u64::from(size) <= u64::from(stride);
     if !aligned || !fits || (past && input.components > 3) {
         return Err(Lack::Misplaced);

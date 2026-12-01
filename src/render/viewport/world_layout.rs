@@ -250,6 +250,9 @@ impl Layout {
     }
 }
 
+/// What a draw is sorted by: its bucket, how far it stands where it blends, its layout and page, and its material.
+pub(super) type Order = (WorldBucket, u32, (u32, u32), usize);
+
 /// What draws are sorted by: the bucket, then the far before the near where surfaces blend, then
 /// the page and the material, so that draws the device takes in one call stand together.
 pub(super) fn order(
@@ -257,7 +260,7 @@ pub(super) fn order(
     away: f32,
     stored: &or_renderer::game_shaders::store::Stored,
     material: usize,
-) -> (WorldBucket, u32, (u32, u32), usize) {
+) -> Order {
     // The bits of a distance, which is never negative, rise with it.
     let depth = match bucket {
         WorldBucket::Blend => u32::MAX - away.max(0.0).to_bits(),

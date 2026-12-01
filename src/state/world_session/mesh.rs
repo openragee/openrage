@@ -96,7 +96,7 @@ pub fn arrived(mut model: Model) -> Option<ArrivedModel> {
             let Some(at) = positions(&mesh) else {
                 continue;
             };
-            shape.push(at.into_iter(), &mesh.indices);
+            shape.push(at, &mesh.indices);
             meshes.push(ArrivedMesh {
                 layout: mesh.layout,
                 vertices: mesh.vertices,

@@ -45,6 +45,7 @@ pub mod partition;
 pub mod placement;
 pub mod plan;
 pub mod prefab;
+pub mod profile;
 pub mod scenario;
 pub mod script_text;
 pub mod state;

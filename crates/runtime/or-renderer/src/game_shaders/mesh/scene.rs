@@ -406,7 +406,7 @@ impl MeshScene {
 }
 
 /// The pairs of state and value the effect `effect` declares for its sampler `sampler`, when the install's effects are read and it states any.
-fn declared_states(effect: &str, sampler: &str) -> Option<Vec<u32>> {
+pub(crate) fn declared_states(effect: &str, sampler: &str) -> Option<Vec<u32>> {
     use or_io::gta5::shaders::shader_defs::{describe, ShaderParamValue};
     let def = describe(
         or_io::hash::string_hash_str(effect),

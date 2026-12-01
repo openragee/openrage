@@ -246,7 +246,8 @@ fn groups(modules: &[(&naga::Module, wgpu::ShaderStages)]) -> Option<(Groups, bo
         };
         for (requirement, count) in arrayed(narrowed.as_ref().unwrap_or(module)).ok()? {
             arrays |= count.is_some();
-            let mut entry = (requirement.resource).layout_entry(requirement.binding, *visibility);
+            let mut entry =
+                (requirement.resource).layout_entry(requirement.binding, *visibility, false);
             if let wgpu::BindingType::StorageTexture { access, format, .. } = &mut entry.ty {
                 if updated(requirement.group, requirement.binding) {
                     *access = wgpu::StorageTextureAccess::Atomic;

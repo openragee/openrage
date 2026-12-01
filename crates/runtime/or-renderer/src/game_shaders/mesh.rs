@@ -465,7 +465,7 @@ fn sees_through(effect: &str) -> bool {
 }
 
 /// Whether a sampler reads a palette, whose rows are the colours a surface is tinted by and which the game samples by point, never filtered.
-fn is_palette(sampler: &str) -> bool {
+pub(crate) fn is_palette(sampler: &str) -> bool {
     let name = sampler.to_ascii_lowercase();
     name.ends_with("pal") || name.contains("palette")
 }
@@ -481,7 +481,7 @@ fn grey() -> Provided {
 }
 
 /// What a texture a material does not bind is replaced by: a flat normal for a normal map, whose grey would tilt every surface the same way and light it all one colour, and a neutral grey for the rest.
-fn missing(sampler: &str) -> Provided {
+pub(crate) fn missing(sampler: &str) -> Provided {
     if sampler.to_ascii_lowercase().contains("bump") {
         return Provided::Texture2d {
             width: 1,

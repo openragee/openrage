@@ -184,6 +184,12 @@ pub enum Provided {
     Sampler(wgpu::Sampler),
     /// A uniform or storage buffer made elsewhere and bound as it is, which its owner writes.
     Buffer(wgpu::Buffer),
+    /// A run of a buffer made elsewhere, from `offset` for `size` bytes: where the binding takes an offset from each draw, the offset is added to this one.
+    Range {
+        buffer: wgpu::Buffer,
+        offset: u64,
+        size: u64,
+    },
 }
 
 /// A one-texel depth texture holding the far value, so that a comparison of any depth the game takes against it passes: a pass that reads a shadow map or the scene's depth from a stand-in sees nothing in the way, where a texture holding nought would shadow everything.
@@ -345,9 +351,14 @@ pub fn bind_resources_with(
                     } else {
                         wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST
                     };
-                    let made = match &provided {
-                        Some(Provided::Buffer(shared)) => shared.clone(),
-                        _ => buffer(device, *size, usage),
+                    let (made, run) = match &provided {
+                        Some(Provided::Buffer(shared)) => (shared.clone(), None),
+                        Some(Provided::Range {
+                            buffer,
+                            offset,
+                            size,
+                        }) => (buffer.clone(), Some((*offset, *size))),
+                        _ => (buffer(device, *size, usage), None),
                     };
                     if let Some(Provided::Bytes(bytes)) = &provided {
                         // A write is a whole number of words, and no longer than the buffer
@@ -356,7 +367,7 @@ pub fn bind_resources_with(
                         queue.write_buffer(&made, 0, &bytes[..len]);
                     }
                     kept.insert((*group, requirement.binding), made.clone());
-                    buffers.push(made);
+                    buffers.push((made, run));
                     order.push((requirement.binding, 0, buffers.len() - 1));
                 }
                 Resource::Texture {
@@ -413,7 +424,16 @@ pub fn bind_resources_with(
             .map(|(binding, kind, index)| wgpu::BindGroupEntry {
                 binding: *binding,
                 resource: match kind {
-                    0 => buffers[*index].as_entire_binding(),
+                    0 => match &buffers[*index] {
+                        (buffer, None) => buffer.as_entire_binding(),
+                        (buffer, Some((offset, size))) => {
+                            wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                buffer,
+                                offset: *offset,
+                                size: std::num::NonZeroU64::new(*size),
+                            })
+                        }
+                    },
                     1 => wgpu::BindingResource::TextureView(&views[*index]),
                     _ => wgpu::BindingResource::Sampler(&samplers[*index]),
                 },

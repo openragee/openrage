@@ -174,6 +174,8 @@ pub struct DrawState {
     pub unfiltered: bool,
     /// The bindings, by group and number, that are laid out as unfiltered whatever `unfiltered` says: the one depth map a pass of many textures reads.
     pub unfiltered_at: Vec<(u32, u32)>,
+    /// The uniform buffers, by group and number, bound at an offset each draw sets: the ones written anew for each draw.
+    pub dynamic_uniforms: Vec<(u32, u32)>,
 }
 
 /// The colour targets a fragment entry point writes, by location, and whether it writes depth.
@@ -666,9 +668,12 @@ fn build_pass_pipeline_reading(
         let entries: Vec<_> = bindings
             .values()
             .map(|(requirement, visibility)| {
-                let mut entry = requirement
-                    .resource
-                    .layout_entry(requirement.binding, *visibility);
+                let at = (*group, requirement.binding);
+                let mut entry = (requirement.resource).layout_entry(
+                    requirement.binding,
+                    *visibility,
+                    draw.dynamic_uniforms.contains(&at),
+                );
                 if draw.unfiltered || draw.unfiltered_at.contains(&(*group, requirement.binding)) {
                     entry.ty = unfiltered(entry.ty);
                 }

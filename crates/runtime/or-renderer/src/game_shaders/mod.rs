@@ -13,6 +13,7 @@ pub mod dome;
 pub mod drawable;
 pub mod effect_pass;
 pub mod engine;
+pub mod fed;
 pub mod fog_volumes;
 pub mod frame;
 pub mod gta5;

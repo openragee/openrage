@@ -231,6 +231,8 @@ pub enum Step {
     Decal,
     /// What blends, over the lit frame, the farthest first.
     Forward,
+    /// The water of a map, a river, a pool or a fountain: over the lit frame with the sea, before the fog and the sky.
+    Water,
 }
 
 /// What a draw's entity says of the technique it takes.
@@ -269,6 +271,7 @@ pub fn camera_step(bucket: u8) -> Option<Step> {
         }
         bucket::DECAL => Some(Step::Decal),
         bucket::ALPHA => Some(Step::Forward),
+        bucket::WATER => Some(Step::Water),
         _ => None,
     }
 }
@@ -310,14 +313,30 @@ pub fn forward_values(scalars: [f32; 4], alpha: f32) -> ([f32; 4], [f32; 4]) {
 }
 
 /// Why a material of the effect `effect` is not drawn by its own programs though a step draws its bucket: they read a picture no pass of the frame makes yet.
-// A mirror reads, by the name the rest read the map of the sky by, what its own view of the world shows.
+// A mirror reads, by the name the rest read the map of the sky by, what its own view of the world shows. A river's foam reads how thick the water lies, which the water's own fog pass leaves.
 pub fn unfed_effect(effect: &str) -> Option<&'static str> {
-    (effect.to_ascii_lowercase().starts_with("mirror_"))
-        .then_some("its reflection is of a view of the world no pass draws yet")
+    let effect = effect.to_ascii_lowercase();
+    if effect.starts_with("mirror_") {
+        return Some("its reflection is of a view of the world no pass draws yet");
+    }
+    (effect == "water_riverfoam")
+        .then_some("it reads what the fog pass of the water leaves, which no pass draws yet")
 }
 
+/// The techniques the game draws the water of a map with where no fog pass of the water runs before it, the first an effect has being taken: a river's and a fountain's, then a pool's and shallow water's. An effect has one of the two.
+pub const WATER_TECHNIQUES: [&str; 2] = ["alt5_draw", "alt6_draw"];
+
+/// The variables of the buffers the water programs share that a frame of a world gives no value, each with what a program of a map's water reads in its place.
+pub const WATER_NOT_FED: &[(&str, &str)] = &[
+    (
+        "gWorldBaseVS",
+        "nought: the place of the game's moving grid",
+    ),
+    ("ClipPlanes", "nought: no plane cuts a draw"),
+];
+
 /// The technique the game draws a material of the draw bucket `bucket` with in `step`; `None` where that step draws no such material.
-// ⚠ Water and what blends by a copy of the frame have no technique here, and a frame lists them as not drawn.
+// ⚠ What blends by a copy of the frame has no technique here, and a frame lists it as not drawn.
 pub fn technique(
     step: Step,
     bucket: u8,
@@ -330,6 +349,9 @@ pub fn technique(
     if step == Step::Forward {
         let [first, ..] = forward_techniques(material.skinned);
         return (bucket == bucket::ALPHA).then_some(first);
+    }
+    if step == Step::Water {
+        return (bucket == bucket::WATER).then_some(WATER_TECHNIQUES[0]);
     }
     let cut = match bucket {
         bucket::OPAQUE | bucket::NO_SPLASH | bucket::NO_WATER => false,
@@ -348,7 +370,7 @@ pub fn technique(
             (true, false) => "shadtexture_wdcascade_draw",
             (true, true) => "shadtexture_wdcascade_drawskinned",
         },
-        (Step::Decal | Step::Forward, ..) => return None,
+        (Step::Decal | Step::Forward | Step::Water, ..) => return None,
     })
 }
 
@@ -445,6 +467,27 @@ pub const FORWARD_STATES: &[RenderState] = &[
     state(rs::DESTBLENDALPHA, INV_SRC_ALPHA),
 ];
 
+/// The engine's number of the comparison that passes where two numbers differ.
+const NOT_EQUAL: u32 = 6;
+
+/// The render states of a draw in [`Step::Water`] where its pass states none of their block; every pass of the kind states its blend alone, off.
+// ⚠ Not read from the game: what the sea's sheets are drawn with. A surface is drawn where it is nearer than what it covers and writes its depth, so that the fog is laid over the water and not over its bed; and it writes the water's mark in the stencil and is not drawn where the mark stands, so that two levels of one river are not drawn one over the other.
+pub const WATER_STATES: &[RenderState] = &[
+    state(rs::ZENABLE, 1),
+    state(rs::ZWRITEENABLE, 1),
+    state(rs::ZFUNC, GREATER_EQUAL),
+    state(rs::CULLMODE, CULL_NONE),
+    state(rs::STENCILENABLE, 1),
+    state(rs::STENCILFUNC, NOT_EQUAL),
+    state(rs::STENCILFAIL, KEEP),
+    state(rs::STENCILZFAIL, KEEP),
+    state(rs::STENCILPASS, REPLACE),
+    state(rs::STENCILREF, crate::sea::STENCIL_REFERENCE),
+    state(rs::STENCILMASK, crate::sea::STENCIL_READ),
+    state(rs::STENCILWRITEMASK, crate::sea::STENCIL_WRITE),
+    state(rs::ALPHABLENDENABLE, 0),
+];
+
 /// How many times the steepest change of its depth across a texel a caster of [`Step::Cascade`] is held back by, so that a slope does not shade itself.
 pub const CASCADE_SLOPE_BIAS: f32 = 3.3;
 
@@ -455,6 +498,7 @@ pub fn default_states(step: Step) -> &'static [RenderState] {
         Step::Cascade => CASCADE_STATES,
         Step::Decal => DECAL_STATES,
         Step::Forward => FORWARD_STATES,
+        Step::Water => WATER_STATES,
     }
 }
 
@@ -563,7 +607,7 @@ mod tests {
         ] {
             assert_eq!(camera_step(surface), Some(Step::GBuffer));
         }
-        assert_eq!(camera_step(bucket::WATER), None);
+        assert_eq!(camera_step(bucket::WATER), Some(Step::Water));
         assert_eq!(camera_step(bucket::DISPLACEMENT_ALPHA), None);
         // Where its pass states none: tested against the depth and writing none, blended by its alpha, the normal's target left alone.
         let value = |state: u32| {
@@ -626,6 +670,33 @@ mod tests {
     }
 
     #[test]
+    fn the_water_of_a_map_is_drawn_in_its_own_step_by_the_technique_for_no_fog_pass_before_it() {
+        let (still, plain) = (EntityFacts::default(), MaterialFacts::default());
+        assert_eq!(camera_step(bucket::WATER), Some(Step::Water));
+        let of = |bucket| technique(Step::Water, bucket, still, plain);
+        assert_eq!(of(bucket::WATER), Some(WATER_TECHNIQUES[0]));
+        // The step draws water alone, and water casts no shadow and fills no G-buffer.
+        for other in (0..=u8::MAX).filter(|bucket| *bucket != bucket::WATER) {
+            assert_eq!(of(other), None, "{other}");
+        }
+        for step in [Step::GBuffer, Step::Cascade, Step::Decal, Step::Forward] {
+            assert_eq!(technique(step, bucket::WATER, still, plain), None);
+        }
+        // A river's foam reads what no pass leaves, and the rest of the water effects are fed.
+        assert!(unfed_effect("water_riverfoam").is_some());
+        for fed in ["water_river", "water_poolenv", "water_fountain"] {
+            assert_eq!(unfed_effect(fed), None, "{fed}");
+        }
+        // It is drawn as a sheet of the sea is: nearer than what it covers, writing its depth and the water's mark.
+        let value = |state: u32| WATER_STATES.iter().find(|s| s.state == state);
+        assert_eq!(value(rs::ZWRITEENABLE).map(|s| s.value), Some(1));
+        assert_eq!(
+            value(rs::STENCILREF).map(|s| s.value),
+            Some(crate::sea::STENCIL_REFERENCE)
+        );
+    }
+
+    #[test]
     fn a_mirror_is_not_fed_and_glass_is() {
         for mirror in ["mirror_default", "mirror_crack", "MIRROR_DECAL"] {
             assert!(unfed_effect(mirror).is_some(), "{mirror}");
@@ -644,7 +715,14 @@ mod tests {
 
     #[test]
     fn a_step_states_each_state_once_and_the_gbuffer_writes_the_default_material() {
-        for step in [Step::GBuffer, Step::Cascade, Step::Decal, Step::Forward] {
+        let steps = [
+            Step::GBuffer,
+            Step::Cascade,
+            Step::Decal,
+            Step::Forward,
+            Step::Water,
+        ];
+        for step in steps {
             let mut states: Vec<u32> = default_states(step).iter().map(|s| s.state).collect();
             states.sort_unstable();
             let stated = states.len();

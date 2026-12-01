@@ -1183,3 +1183,135 @@ fn a_window_is_drawn_by_its_glass_effect_after_the_lit_frame_and_the_wall_behind
     let drew: Vec<&str> = over.draws.iter().map(|draw| draw.effect.as_str()).collect();
     assert_eq!(drew, ["default"]);
 }
+
+#[cfg_attr(
+    not(feature = "gpu-tests"),
+    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+)]
+#[test]
+fn a_river_and_a_pool_are_drawn_by_their_own_technique_with_the_sea_and_a_river_flows_with_the_clock(
+) {
+    use crate::game_shaders::lighting::Day;
+    use crate::game_shaders::water::WaterTextures;
+    use or_world_gta5::profile::{bucket, WATER_TECHNIQUES};
+    const WHAT: &str = "a_river_and_a_pool_are_drawn_by_their_own_technique_with_the_sea";
+    let Some((device, queue)) = bytes_test_device(WHAT) else {
+        return;
+    };
+    let Some(pack) = crate::game_shaders::test_pack::real_pack(WHAT) else {
+        return;
+    };
+    let pack = Arc::new(pack);
+    let camera = OrbitCamera {
+        pitch: std::f32::consts::FRAC_PI_2 - 0.2,
+        distance: 6.0,
+        ..OrbitCamera::default()
+    };
+    let on = (&device, &queue);
+    let bed: Stated = {
+        let maps = vec![("DiffuseSampler", flat([200, 40, 40], 255))];
+        ("default", Coverage::Opaque, maps, Vec::new())
+    };
+    // Water that flows along its first coordinate, and whose ripples stand still but for the flow.
+    let water = |effect: &'static str| -> Stated {
+        let maps = vec![("FlowSampler", flat([255, 128, 0], 255))];
+        let still = vec![("RippleSpeed", vec![0.0])];
+        (effect, Coverage::Blended, maps, still)
+    };
+    // A world of a bed and a sheet of `stated` water over it, under a day, with a sea of no sheet to lend the water its maps.
+    let world = |stated: &Stated| {
+        let entities = [
+            (&bed, bucket::OPAQUE, Mat4::from_scale(Vec3::splat(2.0))),
+            (stated, bucket::WATER, Mat4::from_translation(Vec3::Z * 0.5)),
+        ];
+        let mut renderer = world_of_each(on, &pack, &entities, &camera);
+        renderer.set_shadows(false);
+        let some = |seed: u8| Some(map(seed));
+        renderer.set_water_textures(WaterTextures {
+            bump: some(3),
+            bump2: some(7),
+            foam: some(11),
+            fog: some(13),
+            noise: some(17),
+        });
+        renderer.set_day(Some(Day {
+            hours: 12.0,
+            ..Day::default()
+        }));
+        renderer.set_sky_background(true);
+        renderer.set_world_sea(Some(Arc::new(crate::world::WorldSea {
+            sea: Default::default(),
+            tune: Default::default(),
+            weather: Default::default(),
+        })));
+        renderer
+    };
+    let at = |renderer: &mut ViewportRenderer, seconds: f32| {
+        renderer.set_game_seconds(Some(seconds));
+        renderer.prepare_game_frame(&device, &queue);
+        prepared(&device, &queue, renderer, &camera);
+        // Once more, so that the frame makes the depth the water reads.
+        prepared(&device, &queue, renderer, &camera);
+        let report = renderer.world_fed_report().expect("a pack").clone();
+        let (pixels, record) =
+            crate::recorder::recording(|| shown(&device, &queue, renderer, &camera));
+        (pixels, report, record)
+    };
+    let cases = [
+        ("water_river", WATER_TECHNIQUES[0]),
+        ("water_riverlod", WATER_TECHNIQUES[0]),
+        ("water_fountain", WATER_TECHNIQUES[0]),
+        ("water_poolenv", WATER_TECHNIQUES[1]),
+        ("water_shallow", WATER_TECHNIQUES[1]),
+    ];
+    for (effect, technique) in cases {
+        let stated = water(effect);
+        let mut renderer = world(&stated);
+        let (_, report, record) = at(&mut renderer, 3.0);
+        // The bed into the G-buffer, and the water by its own technique into the pass of the sea.
+        assert_eq!((report.draws[0], report.water_draws), (1, 1), "{effect}");
+        assert_eq!((report.own, report.own_water), (2, 1), "{effect}");
+        assert!(report.not_drawn_yet.is_empty(), "{effect}: {report:?}");
+        assert!(report.refused.is_empty(), "{effect}: {report:?}");
+        let sea = record.pass(SEA_PASS).expect("the pass of the water");
+        let drew: Vec<(&str, &str)> = (sea.draws.iter())
+            .map(|draw| (draw.effect.as_str(), draw.technique.as_str()))
+            .collect();
+        assert_eq!(drew, [(effect, technique)]);
+        // After the light, and before the fog, the sky and what blends.
+        let place = |label: &str| record.passes.iter().position(|p| p.label == label);
+        let water_at = place(SEA_PASS);
+        assert!(place("viewport-lighting-pass") < water_at, "{effect}");
+        for later in [FOG_PASS, "viewport-sky-pass", "viewport-blended-pass"] {
+            let later_at = place(later);
+            assert!(
+                later_at.is_some() && water_at < later_at,
+                "{effect}: {later}"
+            );
+        }
+    }
+    // A river's surface is another picture at another moment of the clock, and the same one at the same moment.
+    let river = water("water_river");
+    let mut renderer = world(&river);
+    let middle = Vec3::new(0.0, 0.0, 0.5);
+    let (first, _, _) = at(&mut renderer, 3.0);
+    let (later, _, _) = at(&mut renderer, 3.2);
+    let (again, _, _) = at(&mut renderer, 3.0);
+    let (bare, _, _) = at(&mut world(&bed), 3.0);
+    assert_ne!(
+        pixel_at(&first, &camera, middle),
+        pixel_at(&bare, &camera, middle),
+        "the river is seen"
+    );
+    assert!(first != later, "the river flows with the clock");
+    assert!(first == again, "and stands as it stood at the same moment");
+    // A river's foam reads what no pass leaves: it is not drawn, and listed with the reason.
+    let foam = water("water_riverfoam");
+    let (_, report, _) = at(&mut world(&foam), 3.0);
+    let listed: Vec<(&str, &str)> = (report.refused.keys())
+        .map(|(effect, why)| (effect.as_str(), why.as_str()))
+        .collect();
+    let why = or_world_gta5::profile::unfed_effect("water_riverfoam").expect("a reason");
+    assert_eq!(listed, [("water_riverfoam", why)]);
+    assert_eq!(report.water_draws, 0);
+}

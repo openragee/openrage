@@ -165,7 +165,7 @@ Each line is an input a game program reads, what fills it today, and the row tha
 | Fog | laid over a world's depth by the post effect's own pass, after the water and before the sky (R74h); the rays of the sun through it not drawn | the depth pass between water and sky | R74h |
 | Reflection map | sky only, made on the CPU | the sky first, then the world's far levels | R74h |
 | Water | the quads with their corner bytes drawn by the water effect's one-pass technique, fed the tuning file, the weather's ripples, the cycle and the install's maps (R74i); calm, with no fog pass of its own and no picture drawn for its reflection | the quads with their corner bytes through the water technique, the tuning file, the fog and refraction passes before it | R74i |
-| River and pool registers | the flow registers and the time set for a world's frame (R74i); a river and a pool themselves not drawn | the flow registers and time | R74i |
+| River and pool registers | the flow registers and the time set for a world's frame, and a river, a pool and a fountain drawn by them with the sea (R74i); a river's foam not drawn | the flow registers and time | R74i |
 | Tree wind | none | the micro-movement registers and vertex colours | R74j |
 | Grass batches | positions, colour, scale | the game's instanced grass programs, their instance buffers filled with every byte of an instance | R74j |
 | Blended rows | the forward technique for no light, the farthest first, for a world (R74k); the plain shader's blend in the other modes | the forward technique groups, in the game's row order | R74k |
@@ -284,7 +284,7 @@ R74a and R74b run side by side. R74n stands on no GTA V row and starts as soon a
 - **Builds.** The water quads, with their corner bytes, as meshes drawn by the water effect's technique; a typed reader of the tuning file; the fog pass and the composite that build the refraction target; the river and pool registers.
 - **Check.** The recorder shows the sea drawn by the water effect. A river's flow register follows the clock.
 - **Not known.** How calming and wave quads enter the simulation; the planar reflection phase, listed as not drawn until it is built.
-- **As built** (2026-12-01). The sea and the lakes are drawn by the pass the game takes where its water covers little of the picture, which needs neither the fog pass of the water nor the picture drawn for its reflection: it reads the frame behind a sheet, how far that lies, the fog map and the map of the sky. The tuning file is read typed. Rivers and pools are not drawn, and the game's two-pass water is not built; [the roadmap](Roadmap.md#r74i-water-by-the-water-effect) says where it stands.
+- **As built** (2026-12-01). The sea and the lakes are drawn by the pass the game takes where its water covers little of the picture, which needs neither the fog pass of the water nor the picture drawn for its reflection: it reads the frame behind a sheet, how far that lies, the fog map and the map of the sky. The tuning file is read typed. A river, a pool and a fountain are drawn with the sea by the technique the game takes for them where no fog pass of the water runs first; a river's foam is not, and the game's two-pass water is not built; [the roadmap](Roadmap.md#r74i-water-by-the-water-effect) says where it stands.
 
 ### Trees and grass (R74j)
 

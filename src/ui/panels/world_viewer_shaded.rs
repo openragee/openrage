@@ -75,13 +75,14 @@ fn section(ui: &mut egui::Ui, shaded: &Shaded) -> Option<bool> {
     for ((effect, why), count) in reasons.take(MOST_REASONS) {
         said(ui, &format!("{effect}: {why} ({count})"));
     }
-    if report.own_decals + report.own_forward > 0 {
+    if report.own_decals + report.own_forward + report.own_water > 0 {
         said(
             ui,
             &tr!(
-                "Of those drawn by their own shader, {decals} are decals laid over the surfaces and {blended} blend over the lit frame",
+                "Of those drawn by their own shader, {decals} are decals laid over the surfaces, {blended} blend over the lit frame and {water} are the water of a river, a pool or a fountain",
                 decals = report.own_decals,
-                blended = report.own_forward
+                blended = report.own_forward,
+                water = report.own_water
             ),
         );
     }
@@ -90,7 +91,7 @@ fn section(ui: &mut egui::Ui, shaded: &Shaded) -> Option<bool> {
         said(
             ui,
             &tr!(
-                "{count} meshes of water and of what blends by a copy of the frame are not drawn yet",
+                "{count} meshes of what blends by a copy of the frame are not drawn yet",
                 count = later
             ),
         );

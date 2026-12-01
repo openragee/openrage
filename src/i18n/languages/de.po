@@ -19420,8 +19420,8 @@ msgstr "In Material gezeichnet: Kein Paket der Shader des Spiels ist gelesen"
 msgid "{own} meshes are drawn by their own shader, {stood_in} by the game's default shader, and {left} are not drawn"
 msgstr "{own} Meshes werden von ihrem eigenen Shader gezeichnet, {stood_in} vom Standard-Shader des Spiels, und {left} werden nicht gezeichnet"
 
-msgid "{count} meshes of water and of what blends by a copy of the frame are not drawn yet"
-msgstr "{count} Meshes von Wasser und von dem, was über eine Kopie des Bildes überblendet, werden noch nicht gezeichnet"
+msgid "{count} meshes of what blends by a copy of the frame are not drawn yet"
+msgstr "{count} Meshes von dem, was über eine Kopie des Bildes überblendet, werden noch nicht gezeichnet"
 
 msgid "{count} shaders are still being built"
 msgstr "{count} Shader werden noch gebaut"
@@ -19438,8 +19438,8 @@ msgstr "Noch nicht gespeist und wie für ein einzelnes Modell gezeichnet: das Um
 msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
 msgstr "Ungeprüft, da keine Notiz und keine Datei die Regel des Spiels angibt: die Bahn von Sonne und Mond, die Mischung zweier Wetter mit einer Region, die Reihenfolge der Modifikatoren und die Zuordnung der Nebel- und Himmelsvariablen"
 
-msgid "Of those drawn by their own shader, {decals} are decals laid over the surfaces and {blended} blend over the lit frame"
-msgstr "Von den durch ihren eigenen Shader gezeichneten sind {decals} Decals, die über die Oberflächen gelegt werden, und {blended} überblenden über das beleuchtete Bild"
+msgid "Of those drawn by their own shader, {decals} are decals laid over the surfaces, {blended} blend over the lit frame and {water} are the water of a river, a pool or a fountain"
+msgstr "Von den durch ihren eigenen Shader gezeichneten sind {decals} Decals, die über die Oberflächen gelegt werden, {blended} überblenden über das beleuchtete Bild und {water} sind das Wasser eines Flusses, eines Beckens oder eines Brunnens"
 
 msgid "Not fed to what blends: the fog, the fog's rays and the lights of a model. Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
 msgstr "Nicht gespeist für das, was überblendet: der Nebel, die Nebelstrahlen und die Lichter eines Modells. Ferne Baumkarten werden ganz gezeichnet: Das Bild hat weder die Abdeckung durch Alpha noch das unterabgetastete Alpha, die sie im Spiel ausschneiden"
@@ -19465,8 +19465,8 @@ msgstr "Der Nebel des Tages wird vom eigenen Durchgang des Spiels über die Tief
 msgid "No fog is laid over depth: the pack has no pass for it, or the world has no day"
 msgstr "Es wird kein Nebel über die Tiefe gelegt: Das Paket hat keinen Durchgang dafür, oder die Welt hat keinen Tag"
 
-msgid "Stated limits of the water: it lies calm, as the game moves its height and its ripples outside its shaders; it reflects the map of the sky, as the picture the game draws for its reflection is not drawn; rivers, pools and the sea past the level's quads are not drawn"
-msgstr "Erklärte Grenzen des Wassers: Es liegt ruhig, da das Spiel seine Höhe und seine Wellen außerhalb seiner Shader bewegt; es spiegelt die Karte des Himmels, da das Bild, das das Spiel für seine Spiegelung zeichnet, nicht gezeichnet wird; Flüsse, Becken und das Meer jenseits der Quads des Levels werden nicht gezeichnet"
+msgid "Stated limits of the water: it lies calm, as the game moves its height and its ripples outside its shaders; it reflects the map of the sky, as the picture the game draws for its reflection is not drawn; the sea past the level's quads and the foam of a river are not drawn"
+msgstr "Erklärte Grenzen des Wassers: Es liegt ruhig, da das Spiel seine Höhe und seine Wellen außerhalb seiner Shader bewegt; es spiegelt die Karte des Himmels, da das Bild, das das Spiel für seine Spiegelung zeichnet, nicht gezeichnet wird; das Meer jenseits der Quads des Levels und der Schaum eines Flusses werden nicht gezeichnet"
 
 msgid "Not fed to the water: the foam and the wet the game's simulation lays, the wind on its ripples, and the rays of the sun through the fog"
 msgstr "Dem Wasser nicht gespeist: der Schaum und die Nässe, die die Simulation des Spiels legt, der Wind auf seinen Wellen und die Sonnenstrahlen durch den Nebel"

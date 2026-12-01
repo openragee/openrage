@@ -318,6 +318,8 @@ impl Shell {
                 "draws_forward": report.forward_draws,
                 "meshes_decals": report.own_decals,
                 "meshes_blended": report.own_forward,
+                "draws_water": report.water_draws,
+                "meshes_water": report.own_water,
                 "meshes_by_their_own_effect": report.own,
                 "meshes_by_the_default_effect": by_default,
                 "meshes_not_drawn": refused,

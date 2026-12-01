@@ -55,7 +55,7 @@ impl Water {
         }
         said(
             ui,
-            tr!("Stated limits of the water: it lies calm, as the game moves its height and its ripples outside its shaders; it reflects the map of the sky, as the picture the game draws for its reflection is not drawn; rivers, pools and the sea past the level's quads are not drawn"),
+            tr!("Stated limits of the water: it lies calm, as the game moves its height and its ripples outside its shaders; it reflects the map of the sky, as the picture the game draws for its reflection is not drawn; the sea past the level's quads and the foam of a river are not drawn"),
         );
         said(
             ui,

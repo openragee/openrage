@@ -19420,8 +19420,8 @@ msgstr "以材质模式绘制：未读取到游戏着色器的包"
 msgid "{own} meshes are drawn by their own shader, {stood_in} by the game's default shader, and {left} are not drawn"
 msgstr "{own} 个网格由其自身的着色器绘制，{stood_in} 个由游戏的默认着色器绘制，{left} 个未绘制"
 
-msgid "{count} meshes of water and of what blends by a copy of the frame are not drawn yet"
-msgstr "{count} 个水体网格和借助帧副本混合的网格尚未绘制"
+msgid "{count} meshes of what blends by a copy of the frame are not drawn yet"
+msgstr "{count} 个借助帧副本混合的网格尚未绘制"
 
 msgid "{count} shaders are still being built"
 msgstr "仍有 {count} 个着色器正在构建"
@@ -19438,8 +19438,8 @@ msgstr "尚未提供，按单个模型的方式绘制：{count} 个向时间周�
 msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
 msgstr "未经验证，因为没有任何笔记或文件说明游戏的规则：太阳和月亮的轨迹、两种天气与区域的混合、修改器的顺序，以及雾和天空变量的对应"
 
-msgid "Of those drawn by their own shader, {decals} are decals laid over the surfaces and {blended} blend over the lit frame"
-msgstr "在由自身着色器绘制的网格中，{decals} 个是铺在表面上的贴花，{blended} 个混合在已照明的帧上"
+msgid "Of those drawn by their own shader, {decals} are decals laid over the surfaces, {blended} blend over the lit frame and {water} are the water of a river, a pool or a fountain"
+msgstr "在由自身着色器绘制的网格中，{decals} 个是铺在表面上的贴花，{blended} 个混合在已照明的帧上，{water} 个是河流、水池或喷泉的水"
 
 msgid "Not fed to what blends: the fog, the fog's rays and the lights of a model. Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
 msgstr "未提供给混合物体的：雾、雾的光线和模型的灯光。远处的树木卡片被整张绘制：帧中既没有游戏里用来裁剪它们的 Alpha 覆盖，也没有子采样 Alpha"
@@ -19465,8 +19465,8 @@ msgstr "当天的雾由游戏自身的通道铺在深度之上"
 msgid "No fog is laid over depth: the pack has no pass for it, or the world has no day"
 msgstr "深度之上未铺雾：包中没有相应的通道，或世界没有日间数据"
 
-msgid "Stated limits of the water: it lies calm, as the game moves its height and its ripples outside its shaders; it reflects the map of the sky, as the picture the game draws for its reflection is not drawn; rivers, pools and the sea past the level's quads are not drawn"
-msgstr "水的已声明限制：水面平静，因为游戏在着色器之外移动其高度和波纹；它反射天空贴图，因为未绘制游戏为其反射所画的画面；未绘制河流、水池以及关卡四边形之外的海"
+msgid "Stated limits of the water: it lies calm, as the game moves its height and its ripples outside its shaders; it reflects the map of the sky, as the picture the game draws for its reflection is not drawn; the sea past the level's quads and the foam of a river are not drawn"
+msgstr "水的已声明限制：水面平静，因为游戏在着色器之外移动其高度和波纹；它反射天空贴图，因为未绘制游戏为其反射所画的画面；未绘制关卡四边形之外的海和河流的泡沫"
 
 msgid "Not fed to the water: the foam and the wet the game's simulation lays, the wind on its ripples, and the rays of the sun through the fog"
 msgstr "未提供给水的内容：游戏模拟铺下的泡沫与潮湿、吹在波纹上的风，以及穿过雾的阳光"

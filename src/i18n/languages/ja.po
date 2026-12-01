@@ -19420,8 +19420,8 @@ msgstr "マテリアルで描画しています。ゲームのシェーダーの
 msgid "{own} meshes are drawn by their own shader, {stood_in} by the game's default shader, and {left} are not drawn"
 msgstr "{own}個のメッシュを自身のシェーダーで、{stood_in}個をゲームの既定のシェーダーで描画し、{left}個は描画していません"
 
-msgid "{count} meshes of water and of what blends by a copy of the frame are not drawn yet"
-msgstr "水と、フレームのコピーを使ってブレンドするメッシュの{count}個はまだ描画されません"
+msgid "{count} meshes of what blends by a copy of the frame are not drawn yet"
+msgstr "フレームのコピーを使ってブレンドするメッシュの{count}個はまだ描画されません"
 
 msgid "{count} shaders are still being built"
 msgstr "{count}個のシェーダーをまだ構築中です"
@@ -19438,8 +19438,8 @@ msgstr "まだ与えられておらず、モデル単体と同じ値で描かれ
 msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
 msgstr "未検証（ゲームの規則を示すメモもファイルもないため）：太陽と月の軌道、2つの天候と地域のブレンド、モディファイアの順序、霧と空の変数の対応"
 
-msgid "Of those drawn by their own shader, {decals} are decals laid over the surfaces and {blended} blend over the lit frame"
-msgstr "自身のシェーダーで描画したもののうち、{decals}個はサーフェスに重ねるデカール、{blended}個はライティング済みフレームにブレンドします"
+msgid "Of those drawn by their own shader, {decals} are decals laid over the surfaces, {blended} blend over the lit frame and {water} are the water of a river, a pool or a fountain"
+msgstr "自身のシェーダーで描画したもののうち、{decals}個はサーフェスに重ねるデカール、{blended}個はライティング済みフレームにブレンドし、{water}個は川、プール、噴水の水です"
 
 msgid "Not fed to what blends: the fog, the fog's rays and the lights of a model. Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
 msgstr "ブレンドするものに与えていないもの：フォグ、フォグの光線、モデルのライト。遠くの樹木カードは全体が描画されます：ゲームでそれらを切り抜くアルファによるカバレッジもサブサンプルアルファも、このフレームにはありません"
@@ -19465,8 +19465,8 @@ msgstr "その日の霧はゲーム自身のパスで深度に重ねられます
 msgid "No fog is laid over depth: the pack has no pass for it, or the world has no day"
 msgstr "深度に霧は重ねられません：パックにそのためのパスがないか、ワールドに日がありません"
 
-msgid "Stated limits of the water: it lies calm, as the game moves its height and its ripples outside its shaders; it reflects the map of the sky, as the picture the game draws for its reflection is not drawn; rivers, pools and the sea past the level's quads are not drawn"
-msgstr "水について明示された制限：ゲームは水の高さとさざ波をシェーダーの外で動かすため、水は静かなままです。ゲームが反射用に描く画像は描かれないため、水は空のマップを映します。川、プール、レベルのクアッドより外の海は描かれません"
+msgid "Stated limits of the water: it lies calm, as the game moves its height and its ripples outside its shaders; it reflects the map of the sky, as the picture the game draws for its reflection is not drawn; the sea past the level's quads and the foam of a river are not drawn"
+msgstr "水について明示された制限：ゲームは水の高さとさざ波をシェーダーの外で動かすため、水は静かなままです。ゲームが反射用に描く画像は描かれないため、水は空のマップを映します。レベルのクアッドより外の海と川の泡は描かれません"
 
 msgid "Not fed to the water: the foam and the wet the game's simulation lays, the wind on its ripples, and the rays of the sun through the fog"
 msgstr "水に与えられていないもの：ゲームのシミュレーションが置く泡と濡れ、さざ波への風、霧を通る太陽の光線"

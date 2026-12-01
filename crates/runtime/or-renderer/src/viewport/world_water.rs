@@ -51,6 +51,32 @@ impl ViewportRenderer {
         ))
     }
 
+    /// What the frame lends the water: how far the opaque surfaces lie, the map of the sky, and the map of the sun's shadow.
+    fn lent_to_the_water(&self) -> Option<Lent> {
+        let frame = self.deferred.as_ref()?;
+        Some(Lent {
+            depth: frame.passes.half_depth()?.clone(),
+            reflection: frame.reflection.view().clone(),
+            shadow: frame.passes.shadow_map(),
+        })
+    }
+
+    /// What the water of a map reads beside its material's own maps in a Shaded frame of the world, by the hash of each sampler's name; nothing where the world has no sea to lend it.
+    pub(crate) fn world_water_maps(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Vec<(u32, wgpu::TextureView)> {
+        let lent = self.lent_to_the_water();
+        let size = self.size();
+        let maps = &self.water_textures;
+        let Some(sea) = self.world.sea_made(device, queue, maps) else {
+            return Vec::new();
+        };
+        sea.lend(device, size, lent);
+        sea.lent_to_a_map()
+    }
+
     /// Make the draws of the world's sea for a Shaded frame as `view` sees it from `camera`.
     pub(crate) fn prepare_world_sea(
         &mut self,
@@ -59,13 +85,7 @@ impl ViewportRenderer {
         camera: &OrbitCamera,
         view: View,
     ) {
-        let lent = self.deferred.as_ref().and_then(|frame| {
-            Some(Lent {
-                depth: frame.passes.half_depth()?.clone(),
-                reflection: frame.reflection.view().clone(),
-                shadow: frame.passes.shadow_map(),
-            })
-        });
+        let lent = self.lent_to_the_water();
         let size = self.size();
         let aspect = size.0 as f32 / size.1.max(1) as f32;
         let seen = Frustum::of(camera.view_proj(aspect));
@@ -77,12 +97,12 @@ impl ViewportRenderer {
         }
     }
 
-    /// Whether the frame draws any of the world's sea, which reads how far the opaque surfaces lie.
+    /// Whether the frame draws any of the world's sea or of the water of its maps, which read how far the opaque surfaces lie.
     pub(crate) fn draws_world_sea(&self) -> bool {
-        self.world.sea().is_some_and(|sea| sea.draws())
+        self.world.sea().is_some_and(|sea| sea.draws()) || self.world.draws_fed_water()
     }
 
-    /// Draw the world's sea over the lit frame `hdr`: a copy of the frame is taken for it to read behind itself, and each sheet is drawn where it is nearer than what it covers, writing its depth and its mark in the stencil.
+    /// Draw the world's sea and the water of its maps over the lit frame `hdr`: a copy of the frame is taken for them to read behind themselves, and each is drawn where it is nearer than what it covers, writing its depth and its mark in the stencil.
     pub(super) fn record_world_sea(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -91,6 +111,9 @@ impl ViewportRenderer {
         let Some(sea) = self.world.sea() else {
             return;
         };
+        if !self.draws_world_sea() {
+            return;
+        }
         let Some(refraction) = sea.refraction() else {
             return;
         };
@@ -127,6 +150,7 @@ impl ViewportRenderer {
             multiview_mask: None,
         });
         sea.record(&mut pass);
+        self.world.record_fed_water(&mut pass);
     }
 
     /// Whether a frame lays the game's fog over the depth of a world: one drawn by the game's programs under a day, where the pack has the pass.

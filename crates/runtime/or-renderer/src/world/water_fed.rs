@@ -65,6 +65,17 @@ pub struct SeaReport {
     pub registers: Vec<(&'static str, Vec<f32>)>,
 }
 
+/// The samplers of the sea's maps that stand still which a program of a map's water reads as well.
+const OF_A_MAP: [&str; 7] = [
+    "StaticBumpSampler",
+    "WaterBumpSampler",
+    "WaterBumpSampler2",
+    "StaticFoamSampler",
+    "FogSampler",
+    "BlendSampler",
+    "WetSampler",
+];
+
 enum Pass {
     Building(Mutex<mpsc::Receiver<Result<FedPass, String>>>),
     Ready(Box<FedPass>),
@@ -95,6 +106,8 @@ pub(crate) struct FedSea {
     /// The copy of the lit frame the water reads behind itself, and the size it was made for.
     refraction: Option<(wgpu::TextureView, (u32, u32))>,
     bound: Option<Bound>,
+    /// Whether what the frame lends changed since the pass's groups were made.
+    lent_anew: bool,
     offsets: Vec<u32>,
     /// The runs of indices this frame draws.
     visible: Vec<Range<u32>>,
@@ -189,9 +202,11 @@ impl FedSea {
             )
             .ok();
         // Each map the pass reads that stands still, from the install's own dictionary; one it lacks leaves the sea undrawn.
+        // ⚠ The ripples a river reads are the game's moving ones, which are made outside its shaders: it is given the second map that stands still, as the sea is.
         let named = [
             ("StaticBumpSampler", &maps.bump, "waterbump"),
             ("WaterBumpSampler2", &maps.bump2, "waterbump2"),
+            ("WaterBumpSampler", &maps.bump2, "waterbump2"),
             ("StaticFoamSampler", &maps.foam, "waterfoam"),
             ("FogSampler", &maps.fog, "waterfog"),
             ("NoiseSampler", &maps.noise, "waternoise"),
@@ -247,6 +262,7 @@ impl FedSea {
             lent: None,
             refraction: None,
             bound: None,
+            lent_anew: false,
             offsets: Vec::new(),
             visible: Vec::new(),
             report,
@@ -292,10 +308,45 @@ impl FedSea {
         !self.visible.is_empty()
     }
 
-    /// The copy of the lit frame the water reads, where a frame draws any of the sea.
+    /// The copy of the lit frame the water reads, where one was made.
     pub(crate) fn refraction(&self) -> Option<&wgpu::TextureView> {
-        let copy = self.refraction.as_ref().map(|(view, _)| view);
-        copy.filter(|_| self.draws())
+        self.refraction.as_ref().map(|(view, _)| view)
+    }
+
+    /// Take what the frame lends, and make the copy of the lit frame for a picture of `size` where there is none of that size.
+    pub(crate) fn lend(&mut self, device: &wgpu::Device, size: (u32, u32), lent: Option<Lent>) {
+        let Some(lent) = lent else {
+            return;
+        };
+        if (self.refraction.as_ref()).is_none_or(|(_, made_for)| *made_for != size) {
+            let copy = render_target(
+                device,
+                crate::viewport::SEA_COPY,
+                size,
+                HDR_FORMAT,
+                wgpu::TextureUsages::COPY_DST,
+            );
+            self.refraction = Some((copy, size));
+            self.lent_anew = true;
+        }
+        if self.lent.as_ref() != Some(&lent) {
+            self.lent = Some(lent);
+            self.lent_anew = true;
+        }
+    }
+
+    /// What the water of a map reads beside its material's own maps, by the hash of each sampler's name: the sea's maps that stand still, the copy of the lit frame, and how far what the copy shows lies. Nothing until the frame lent its own.
+    pub(crate) fn lent_to_a_map(&self) -> Vec<(u32, wgpu::TextureView)> {
+        let (Some(lent), Some((copy, _))) = (&self.lent, &self.refraction) else {
+            return Vec::new();
+        };
+        let named = |name: &str| or_io::hash::string_hash_str(name);
+        let wanted = OF_A_MAP.map(named);
+        let still = self.maps.iter().filter(|(name, _)| wanted.contains(name));
+        let mut maps: Vec<(u32, wgpu::TextureView)> = still.cloned().collect();
+        maps.push((named(super::fed::WATER_COPY), copy.clone()));
+        maps.push((named("RefractionDepthSampler"), lent.depth.clone()));
+        maps
     }
 
     /// The groups of the pass, with what the frame lends beside the maps that stand still.
@@ -368,23 +419,13 @@ impl FedSea {
             }
             Pass::Ready(_) => None,
         };
-        let (Pass::Ready(_), Some(lent), Some(stored)) = (&self.pass, lent, self.stored) else {
+        self.lend(device, size, lent.clone());
+        let (Pass::Ready(_), Some(_), Some(stored)) = (&self.pass, lent, self.stored) else {
             return;
         };
-        let again = (self.refraction.as_ref()).is_none_or(|(_, made_for)| *made_for != size);
-        if again {
-            let copy = render_target(
-                device,
-                crate::viewport::SEA_COPY,
-                size,
-                HDR_FORMAT,
-                wgpu::TextureUsages::COPY_DST,
-            );
-            self.refraction = Some((copy, size));
-        }
         let stale = (self.bound.as_ref()).is_none_or(|bound| self.feed.is_stale(bound));
-        if again || stale || self.lent.as_ref() != Some(&lent) {
-            self.lent = Some(lent);
+        if stale || self.lent_anew {
+            self.lent_anew = false;
             self.bind(device, queue);
         }
         // A sheet is drawn where the camera sees it and it lies within the reach.

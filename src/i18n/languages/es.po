@@ -19420,8 +19420,8 @@ msgstr "Dibujado en Material: no se ha leído ningún paquete de los shaders del
 msgid "{own} meshes are drawn by their own shader, {stood_in} by the game's default shader, and {left} are not drawn"
 msgstr "{own} mallas se dibujan con su propio shader, {stood_in} con el shader por defecto del juego y {left} no se dibujan"
 
-msgid "{count} meshes of water and of what blends by a copy of the frame are not drawn yet"
-msgstr "{count} mallas de agua y de lo que se mezcla mediante una copia de la imagen aún no se dibujan"
+msgid "{count} meshes of what blends by a copy of the frame are not drawn yet"
+msgstr "{count} mallas de lo que se mezcla mediante una copia de la imagen aún no se dibujan"
 
 msgid "{count} shaders are still being built"
 msgstr "{count} shaders aún se están construyendo"
@@ -19438,8 +19438,8 @@ msgstr "Aún no alimentado, y dibujado como para un modelo solo: la luz ambienta
 msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
 msgstr "Sin verificar, pues ninguna nota ni archivo enuncia la regla del juego: la trayectoria del sol y de la luna, la mezcla de dos climas con una región, el orden de los modificadores y la correspondencia de las variables de niebla y de cielo"
 
-msgid "Of those drawn by their own shader, {decals} are decals laid over the surfaces and {blended} blend over the lit frame"
-msgstr "De las dibujadas por su propio shader, {decals} son calcomanías puestas sobre las superficies y {blended} se mezclan sobre la imagen iluminada"
+msgid "Of those drawn by their own shader, {decals} are decals laid over the surfaces, {blended} blend over the lit frame and {water} are the water of a river, a pool or a fountain"
+msgstr "De las dibujadas por su propio shader, {decals} son calcomanías puestas sobre las superficies, {blended} se mezclan sobre la imagen iluminada y {water} son el agua de un río, una piscina o una fuente"
 
 msgid "Not fed to what blends: the fog, the fog's rays and the lights of a model. Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
 msgstr "No alimentado para lo que se mezcla: la niebla, los rayos de la niebla y las luces de un modelo. Las tarjetas de árboles lejanos se dibujan enteras: la imagen no tiene ni la cobertura por alfa ni el alfa submuestreado que las recortan en el juego"
@@ -19465,8 +19465,8 @@ msgstr "La niebla del día se aplica sobre la profundidad con la pasada propia d
 msgid "No fog is laid over depth: the pack has no pass for it, or the world has no day"
 msgstr "No se aplica niebla sobre la profundidad: el paquete no tiene pasada para ello, o el mundo no tiene día"
 
-msgid "Stated limits of the water: it lies calm, as the game moves its height and its ripples outside its shaders; it reflects the map of the sky, as the picture the game draws for its reflection is not drawn; rivers, pools and the sea past the level's quads are not drawn"
-msgstr "Límites declarados del agua: está en calma, porque el juego mueve su altura y sus ondas fuera de sus shaders; refleja el mapa del cielo, porque no se dibuja la imagen que el juego dibuja para su reflejo; no se dibujan los ríos, las piscinas ni el mar más allá de los quads del nivel"
+msgid "Stated limits of the water: it lies calm, as the game moves its height and its ripples outside its shaders; it reflects the map of the sky, as the picture the game draws for its reflection is not drawn; the sea past the level's quads and the foam of a river are not drawn"
+msgstr "Límites declarados del agua: está en calma, porque el juego mueve su altura y sus ondas fuera de sus shaders; refleja el mapa del cielo, porque no se dibuja la imagen que el juego dibuja para su reflejo; no se dibujan el mar más allá de los quads del nivel ni la espuma de un río"
 
 msgid "Not fed to the water: the foam and the wet the game's simulation lays, the wind on its ripples, and the rays of the sun through the fog"
 msgstr "No alimentado al agua: la espuma y lo mojado que deja la simulación del juego, el viento sobre sus ondas y los rayos del sol a través de la niebla"

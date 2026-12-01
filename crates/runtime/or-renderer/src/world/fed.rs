@@ -170,13 +170,17 @@ pub struct FedReport {
     pub forward_draws: usize,
     /// Meshes drawn by their own effect that blend over the lit frame: counted in `own` as well.
     pub own_forward: usize,
+    /// Draws of a map's water issued over the lit frame, with the sea.
+    pub water_draws: usize,
+    /// Meshes of a map's water drawn by their own effect: counted in `own` as well.
+    pub own_water: usize,
     /// Meshes drawn by their own effect.
     pub own: usize,
     /// Meshes drawn by the game's default effect, fed their own maps, because their own material's pass could not be picked or built: by their effect and the reason.
     pub by_default: BTreeMap<(String, String), usize>,
     /// Meshes not drawn because neither their own material's pass nor the default effect's could be picked or built, by effect and reason.
     pub refused: BTreeMap<(String, String), usize>,
-    /// Meshes of a draw bucket no step of the frame draws yet, by effect.
+    /// Meshes of a draw bucket no step of the frame draws yet, by effect; and a map's water where the frame lends it nothing to read behind itself.
     pub not_drawn_yet: BTreeMap<String, usize>,
     /// Meshes left out of this frame because the pipeline that draws them is still being built; every mesh of an entity waits with one of its own.
     pub waiting: usize,
@@ -216,10 +220,12 @@ pub(crate) struct FedWorld {
     known: HashMap<usize, Known>,
     bounds: Vec<Option<(Bound, u32, usize)>>,
     free: Vec<u32>,
-    /// The frame's draws in the order they are issued: a row for each view, the camera's surfaces of the G-buffer first and then each cascade's, and after them a row for the decals of the camera's view and one for what blends in it.
+    /// The frame's draws in the order they are issued: a row for each view, the camera's surfaces of the G-buffer first and then each cascade's, and after them a row for the decals of the camera's view, one for what blends in it and one for its water.
     items: Vec<Vec<Item>>,
     /// What the frame gives a program beside its material's maps, by the hash of the sampler's name.
     frame: Vec<(u32, wgpu::TextureView)>,
+    /// Whether the frame lends a copy of itself for a map's water to read behind itself: without one no water of a map is drawn.
+    lends_water: bool,
     offsets: Vec<u32>,
     /// What the items were made for: the world's set and the views.
     made_for: Option<(u64, Vec<View>)>,
@@ -262,6 +268,9 @@ pub const FORWARD_NOT_FED: &[(&str, &str)] = &[
     ("globalHeightScale", "nought"),
 ];
 
+/// The sampler a water program reads the copy of the lit frame behind itself by.
+pub(crate) const WATER_COPY: &str = "RefractionSampler";
+
 /// Where, among what draws a mesh in each step, the G-buffer's pass for an entity that fades is kept.
 const FADING: usize = 2;
 
@@ -283,8 +292,8 @@ fn base_of(step: Step) -> (Target, DrawState) {
             },
             DrawState::default(),
         ),
-        // Over the lit frame, whose depth a pass there reads and never writes.
-        Step::Forward => (
+        // Over the lit frame, whose depth what blends reads and never writes, and a map's water writes.
+        Step::Forward | Step::Water => (
             Target {
                 colour: crate::game_shaders::deferred::HDR_FORMAT,
                 colour_attachments: Some(1),
@@ -331,6 +340,7 @@ impl FedWorld {
             free: Vec::new(),
             items: Vec::new(),
             frame: Vec::new(),
+            lends_water: false,
             offsets: Vec::new(),
             made_for: None,
             report: FedReport::default(),
@@ -347,15 +357,13 @@ impl FedWorld {
         }
     }
 
-    /// Give the programs what the frame holds beside a material's maps, each by its sampler's name: the map of the sun's shadow, the map of what is reflected. What was bound for the maps given before is bound again.
-    pub(crate) fn set_frame_maps(&mut self, maps: Vec<(&str, wgpu::TextureView)>) {
-        let named = maps.into_iter();
-        let frame: Vec<(u32, wgpu::TextureView)> = named
-            .map(|(name, view)| (or_io::hash::string_hash_str(name), view))
-            .collect();
+    /// Give the programs what the frame holds beside a material's maps, each by the hash of its sampler's name: the map of the sun's shadow, the map of what is reflected, and what the water reads. What was bound for the maps given before is bound again.
+    pub(crate) fn set_frame_maps(&mut self, frame: Vec<(u32, wgpu::TextureView)>) {
         if frame == self.frame {
             return;
         }
+        let copy = or_io::hash::string_hash_str(WATER_COPY);
+        self.lends_water = frame.iter().any(|(name, _)| *name == copy);
         self.frame = frame;
         self.known.clear();
         self.bounds.clear();
@@ -469,10 +477,14 @@ impl FedWorld {
         let Some(name) = profile::technique(step, material.bucket, entity, facts) else {
             return Ok(None);
         };
-        // What blends takes the first of the forward techniques its effect has.
+        // What blends takes the first of the forward techniques its effect has, and a map's water the first of the water's.
         let name = match step {
             Step::Forward => {
                 let tried = profile::forward_techniques(material.skinned);
+                tried.into_iter().find(|name| has(name).is_some())
+            }
+            Step::Water => {
+                let tried = profile::WATER_TECHNIQUES.into_iter();
                 tried.into_iter().find(|name| has(name).is_some())
             }
             _ => None,
@@ -664,8 +676,8 @@ impl FedWorld {
         if self.frames.is_multiple_of(64) {
             self.prune();
         }
-        // The decals of the camera's view are a row of their own, after the rows of the views, and what blends in it is the row after.
-        let (decal_row, forward_row) = (views.len(), views.len() + 1);
+        // The decals of the camera's view are a row of their own, after the rows of the views, what blends in it is the row after, and its water the last.
+        let (decal_row, forward_row, water_row) = (views.len(), views.len() + 1, views.len() + 2);
         let camera = views.first().map_or(Mat4::IDENTITY, |view| view.view);
         let pipelines = self.report.pipelines;
         self.report = FedReport {
@@ -683,10 +695,13 @@ impl FedWorld {
                 of_draw.push(both);
                 continue;
             };
-            let in_camera = profile::camera_step(material.bucket);
+            // A map's water reads a copy of the frame behind itself: where the frame lends none, it is not drawn.
+            let in_camera = (profile::camera_step(material.bucket))
+                .filter(|step| *step != Step::Water || self.lends_water);
             camera_row[index] = match in_camera {
                 Some(Step::Decal) => decal_row,
                 Some(Step::Forward) => forward_row,
+                Some(Step::Water) => water_row,
                 _ => 0,
             };
             let fades = (draw.instances.clone()).any(|placed| entity_of(placed).fading);
@@ -717,6 +732,7 @@ impl FedWorld {
                                 self.report.own += 1;
                                 self.report.own_decals += usize::from(step == Step::Decal);
                                 self.report.own_forward += usize::from(step == Step::Forward);
+                                self.report.own_water += usize::from(step == Step::Water);
                             }
                             (Some(why), true) => {
                                 let key = (self.effect_name(material.effect), why.to_string());
@@ -758,7 +774,7 @@ impl FedWorld {
         self.feed.begin(views.clone());
         self.offsets.clear();
         self.items.clear();
-        self.items.resize_with(views.len() + 2, Vec::new);
+        self.items.resize_with(views.len() + 3, Vec::new);
         let mut entity_now = None;
         let mut whole = true;
         for (index, (entity, at, placed)) in order.iter().copied().enumerate() {
@@ -850,6 +866,7 @@ impl FedWorld {
         self.report.draws = rows.take(views.len()).collect();
         self.report.decal_draws = self.items[decal_row].len();
         self.report.forward_draws = self.items[forward_row].len();
+        self.report.water_draws = self.items[water_row].len();
         self.report.wrote = wrote;
         // A frame that left something out for a pipeline is made again when the next is drawn.
         let waiting = self
@@ -898,16 +915,28 @@ impl FedWorld {
     /// Issue the decals of the camera's view into `pass`, which holds the G-buffer its surfaces filled.
     pub(crate) fn record_decals(&self, pass: &mut wgpu::RenderPass<'_>, draws: &[WorldDraw]) {
         // The decals' row is the one after the views'.
-        if let Some(row) = self.items.len().checked_sub(2) {
+        if let Some(row) = self.items.len().checked_sub(3) {
             self.record(pass, row, draws);
         }
     }
 
     /// Issue what blends in the camera's view into `pass`, which holds the lit frame, the farthest first.
     pub(crate) fn record_forward(&self, pass: &mut wgpu::RenderPass<'_>, draws: &[WorldDraw]) {
+        if let Some(row) = self.items.len().checked_sub(2) {
+            self.record(pass, row, draws);
+        }
+    }
+
+    /// Issue the water of the maps in the camera's view into `pass`, which holds the lit frame and its depth.
+    pub(crate) fn record_water(&self, pass: &mut wgpu::RenderPass<'_>, draws: &[WorldDraw]) {
         if let Some(row) = self.items.len().checked_sub(1) {
             self.record(pass, row, draws);
         }
+    }
+
+    /// Whether the frame draws any water of a map.
+    pub(crate) fn draws_water(&self) -> bool {
+        self.items.last().is_some_and(|row| !row.is_empty())
     }
 
     /// Issue the draws of the row `row` of the frame into `pass`: the camera's surfaces of the G-buffer, then a row for each cascade.

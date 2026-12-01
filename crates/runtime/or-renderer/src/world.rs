@@ -759,6 +759,18 @@ impl World {
         }
     }
 
+    /// Issue the water of the maps in the camera's view of a Shaded frame by the game's programs into `pass`, over the lit frame.
+    pub(crate) fn record_fed_water(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if let Some(fed) = &self.fed {
+            fed.record_water(pass, &self.draws);
+        }
+    }
+
+    /// Whether the last Shaded frame made draws any water of a map.
+    pub(crate) fn draws_fed_water(&self) -> bool {
+        self.fed.as_ref().is_some_and(fed::FedWorld::draws_water)
+    }
+
     /// Issue what the cascade `tile` of the sun's shadow casts into `pass`, by the game's programs.
     pub(crate) fn record_fed_cascade(&self, pass: &mut wgpu::RenderPass<'_>, tile: u32) {
         if let Some(fed) = &self.fed {
@@ -961,7 +973,12 @@ impl ViewportRenderer {
         }
         views[0].values.extend(self.screen_values(camera, &engine));
         let of_the_camera = views[0].clone();
-        let maps = self.forward_maps(cascades.is_some());
+        let named = self.forward_maps(cascades.is_some()).into_iter();
+        let mut maps: Vec<(u32, wgpu::TextureView)> = named
+            .map(|(name, view)| (or_io::hash::string_hash_str(name), view))
+            .collect();
+        // What a map's water reads beside them: the sea's own maps, the copy of the lit frame and how far that lies.
+        maps.extend(self.world_water_maps(device, queue));
         if let Some(fed) = &mut self.world.fed {
             fed.set_frame_maps(maps);
         }

@@ -19420,8 +19420,8 @@ msgstr "Desenhado em Material: nenhum pacote dos shaders do jogo foi lido"
 msgid "{own} meshes are drawn by their own shader, {stood_in} by the game's default shader, and {left} are not drawn"
 msgstr "{own} malhas são desenhadas pelo próprio shader, {stood_in} pelo shader padrão do jogo e {left} não são desenhadas"
 
-msgid "{count} meshes of water and of what blends by a copy of the frame are not drawn yet"
-msgstr "{count} malhas de água e do que se mistura por uma cópia da imagem ainda não são desenhadas"
+msgid "{count} meshes of what blends by a copy of the frame are not drawn yet"
+msgstr "{count} malhas do que se mistura por uma cópia da imagem ainda não são desenhadas"
 
 msgid "{count} shaders are still being built"
 msgstr "{count} shaders ainda estão sendo construídos"
@@ -19438,8 +19438,8 @@ msgstr "Ainda não alimentado, e desenhado como para um modelo sozinho: a luz am
 msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
 msgstr "Não verificado, pois nenhuma nota nem arquivo enuncia a regra do jogo: o percurso do sol e da lua, a mistura de dois climas com uma região, a ordem dos modificadores e a correspondência das variáveis de névoa e de céu"
 
-msgid "Of those drawn by their own shader, {decals} are decals laid over the surfaces and {blended} blend over the lit frame"
-msgstr "Das desenhadas pelo seu próprio shader, {decals} são decalques postos sobre as superfícies e {blended} misturam-se sobre a imagem iluminada"
+msgid "Of those drawn by their own shader, {decals} are decals laid over the surfaces, {blended} blend over the lit frame and {water} are the water of a river, a pool or a fountain"
+msgstr "Das desenhadas pelo seu próprio shader, {decals} são decalques postos sobre as superfícies, {blended} misturam-se sobre a imagem iluminada e {water} são a água de um rio, de uma piscina ou de uma fonte"
 
 msgid "Not fed to what blends: the fog, the fog's rays and the lights of a model. Far tree cards are drawn whole: the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
 msgstr "Não alimentado para o que se mistura: a névoa, os raios da névoa e as luzes de um modelo. Os cartões de árvores distantes são desenhados inteiros: a imagem não tem nem a cobertura por alfa nem o alfa subamostrado que os recortam no jogo"
@@ -19465,8 +19465,8 @@ msgstr "A névoa do dia é aplicada sobre a profundidade pela passagem do própr
 msgid "No fog is laid over depth: the pack has no pass for it, or the world has no day"
 msgstr "Nenhuma névoa é aplicada sobre a profundidade: o pacote não tem passagem para isso, ou o mundo não tem dia"
 
-msgid "Stated limits of the water: it lies calm, as the game moves its height and its ripples outside its shaders; it reflects the map of the sky, as the picture the game draws for its reflection is not drawn; rivers, pools and the sea past the level's quads are not drawn"
-msgstr "Limites declarados da água: ela fica calma, pois o jogo move sua altura e suas ondulações fora de seus shaders; ela reflete o mapa do céu, pois a imagem que o jogo desenha para o seu reflexo não é desenhada; rios, piscinas e o mar além dos quads do nível não são desenhados"
+msgid "Stated limits of the water: it lies calm, as the game moves its height and its ripples outside its shaders; it reflects the map of the sky, as the picture the game draws for its reflection is not drawn; the sea past the level's quads and the foam of a river are not drawn"
+msgstr "Limites declarados da água: ela fica calma, pois o jogo move sua altura e suas ondulações fora de seus shaders; ela reflete o mapa do céu, pois a imagem que o jogo desenha para o seu reflexo não é desenhada; o mar além dos quads do nível e a espuma de um rio não são desenhados"
 
 msgid "Not fed to the water: the foam and the wet the game's simulation lays, the wind on its ripples, and the rays of the sun through the fog"
 msgstr "Não alimentado à água: a espuma e o molhado que a simulação do jogo deposita, o vento sobre suas ondulações e os raios do sol através da névoa"

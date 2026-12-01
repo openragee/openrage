@@ -60,7 +60,7 @@ Two sets of game programs run today in two ways, each for one model, and no worl
 |---|---|---|---|
 | A GTA V drawable in Shaded, and particles | GTA V Legacy's own programs | GTA V Legacy's own | a pack the helper `or-shader-tool` bakes into the configuration folder |
 | A GTA VI model in Shaded | GTA VI's own mesh and pixel programs, lowered in the process | OpenRage's own shaders | the install's effect containers, translated on a worker |
-| A world, of either title | OpenRage's own `WORLD_SHADER` of `crates/runtime/or-renderer/src/world/shader.rs`, in the plain modes, with one colour map a material | the viewport's key light, head light and ambient; no post | no program of a game |
+| A world, of either title | OpenRage's own `PLAIN_SHADER` of `crates/runtime/or-renderer/src/plain.rs`, in the plain modes, with one colour map a material | the viewport's key light, head light and ambient; no post | no program of a game |
 
 - **The world shader has one vertex input and writes the viewport's forward target**; it enters no target of a game's frame.
 - **The frame is one function.** `render_deferred` in `crates/runtime/or-renderer/src/viewport/game_frame.rs` draws a GTA V drawable and no world, in recorded calls whose order `crates/runtime/or-renderer/tests/the_frame_as_targets_and_passes.rs` holds; a pass in the pack's manifest carries no render state.
@@ -411,7 +411,7 @@ Read `src/render/viewport/world.rs` and its neighbours, `crates/runtime/or-rende
 It lands in four parts, each on the shots, dumps and digests of R71b:
 
 1. **The session** of [the app](#the-app); `viewer()` gone from every call site and the shots steps addressed to a session; the five single-valued statics made fields of a session or of the opened install; the fallback-only switch, with its shot added to the script; the core's `Pose` in place of the panel's own; the architecture tests of the host and the app, with their ledgers.
-2. **The host.** The bridge's mechanics moved to `or-renderer` a module at a time, beginning with `src/render/viewport/world_budget.rs` and `src/render/viewport/world_pages.rs`; occlusion typed on the core's occluders; the selection's instances carrying their node; the bridge reduced to handing a session to the host.
+2. **The host.** The bridge's mechanics moved to `or-renderer` a module at a time, beginning with `src/render/viewport/world_budget.rs` and the pages, which are `crates/runtime/or-renderer/src/game_shaders/store/pages.rs` since [R74c](Roadmap.md#r74c-one-store-with-a-model-as-its-file-lays-it); occlusion typed on the core's occluders; the selection's instances carrying their node; the bridge reduced to handing a session to the host.
 3. **The panels and the preferences**, by capability and slot, the old preferences read once.
 4. **The fake title drawn**, by the self-check and by a test of `or-renderer` that fails when the frame paints nothing, the renderer's test packs made reachable outside its tests.
 

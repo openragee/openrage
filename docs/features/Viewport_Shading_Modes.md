@@ -31,7 +31,8 @@ replaced it, and draw its lights and fog again; what they have no pass wired for
 Three passes draw into the sRGB `colour_view`: opaque (the editor's lines with
 depth writes, so geometry occludes them, then meshes and particle models, then
 the bones over everything), transparent (particles that do not write depth,
-trails), and one for particles that do. `MESH_SHADER` has four fragment entry points, `fs_solid`, `fs_channel`,
+trails), and one for particles that do. The plain program, `PLAIN_SHADER` in
+`crates/runtime/or-renderer/src/plain.rs`, has four fragment entry points for a drawable's meshes, `fs_solid`, `fs_channel`,
 `fs_material` and `fs_material_blend`; Solid and Material multiply by its `shade`, a
 grey key light, camera headlight and ambient. There is no tonemap, bloom, fog or
 shadow.
@@ -138,9 +139,13 @@ is not offered.
 | Material | each mesh with its one colour map times the instance's tint: opaque, cut out by the map's coverage, or blended by it, as its bucket says |
 | Shaded | nothing: the pill is offered and disabled, and its tooltip says "Shaded is not available for a world yet: no world is drawn by the game's own shaders" |
 
-A world is drawn by one program, `WORLD_SHADER` in `crates/runtime/or-renderer/src/world/shader.rs`,
-whose Solid and Material stages take the key light, the head light and the ambient a drawable's
-surface takes, over the viewport's background. An instance keeps the tint its body states and its
+A world is drawn by the program a drawable's plain modes are, `PLAIN_SHADER` in
+`crates/runtime/or-renderer/src/plain.rs`: its stages for a world's instances light a surface by
+the one function a drawable's take, `shade`, over the viewport's background
+(`every_plain_mode_of_a_drawable_is_drawn_as_the_program_it_once_had_of_its_own_drew_it` holds a
+drawable's four modes to the frames its own program drew). They read each mesh's vertices as its
+file lays them, with one set of pipelines a vertex layout
+(`a_mesh_drawn_from_its_files_bytes_is_the_mesh_the_world_once_repacked`). An instance keeps the tint its body states and its
 level-of-detail fade, a dither. No sky, sun, exposure, water, glow, shadow, lamp or post chain is
 drawn for a world. What is picked is marked after the world by an overlay in a flat tint
 (`PICK_TINT`), tested against the frame's depth. The tests are

@@ -13,7 +13,7 @@ A game program is run as the bake wrote it. Nothing here rewrites a module after
 | Piece | Crate | Where | Stands on |
 |---|---|---|---|
 | The pack's states, the census, the recorder | `or-io`, `or-shader-tool`, `or-renderer` | fields of the manifest in `crates/io/or-io/src/gta5/shaders/spirv_pack.rs`; a verb beside `bake-pack`; a recorder in the renderer | `GrcEffectPass` |
-| The store | `or-renderer` | a module under `crates/runtime/or-renderer/src/game_shaders/` | the core's `Mesh`, the pages of `src/render/viewport/world_pages.rs` |
+| The store | `or-renderer` | a module under `crates/runtime/or-renderer/src/game_shaders/` | the core's `Mesh`, the pages the app's bridge allocated, which are `crates/runtime/or-renderer/src/game_shaders/store/pages.rs` since R74c |
 | The draw | `or-renderer` | the `World` of `crates/runtime/or-renderer/src/world.rs`, its key changed | `PassPipeline`, `Filler` |
 | The frame's steps | `or-renderer` | `crates/runtime/or-renderer/src/viewport/game_frame.rs` | `render_deferred` |
 | The feed and the profile | `or-world`, `or-world-gta5` | a profile module in each | `WorldLook`, `Feed` |
@@ -35,7 +35,7 @@ It fails when a module has no entry, when an entry names nothing that exists, an
 
 ### What the world's shader becomes
 
-`WORLD_SHADER` loses every family, every G-buffer, cast, glow and blended stage, and its lamps, wind, interior and wetness arithmetic. What stays is one vertex stage that places an instance and the fragment stages of the plain modes, each lit by the viewport's key light: a surface with no map, a surface with its one colour map drawn opaque, cut out or blended, and a wireframe. `crates/runtime/or-renderer/src/world/pipelines.rs` keeps the forward pipelines alone, and `WorldBucket` keeps four buckets: opaque, cutout, decal, which is kept for its depth bias, and blend.
+The world's program (the stages `PLAIN_SHADER` has for a world, since R74c) loses every family, every G-buffer, cast, glow and blended stage, and its lamps, wind, interior and wetness arithmetic. What stays is one vertex stage that places an instance and the fragment stages of the plain modes, each lit by the viewport's key light: a surface with no map, a surface with its one colour map drawn opaque, cut out or blended, and a wireframe. `crates/runtime/or-renderer/src/world/pipelines.rs` keeps the forward pipelines alone, and `WorldBucket` keeps four buckets: opaque, cutout, decal, which is kept for its depth bias, and blend.
 
 In the frame, the world's calls in `render_deferred` (its G-buffer, shadow, glow and lit draws, the water and terrain passes, the post steps a GTA VI day asked for) are removed, so that function is again GTA V's frame for one drawable and nothing else. The GTA VI bridge stops setting Shaded and stops preparing a GTA V pack.
 
@@ -81,6 +81,8 @@ pub struct Pass {
 pub struct RenderState { pub state: u32, pub value: u32 }
 ```
 
+**Where a pass states nothing** (decided 2026-11-30). Most passes state no render state ([the count](Shaded_World_Plan.md#passes-by-what-the-pack-states)), so a pipeline's state is the pack's where the pass states it and, for the rest, a row of a table of defaults a pass that the profile states. The stencil, the blend, the depth comparison and the depth a G-buffer pass writes, which the scene sets by hand, are taken from those two in R74e.
+
 The states stay the engine's numbers in the manifest, and `PACK_VERSION` rises. One function in the renderer turns a list of them into the `DrawState` and blend a pipeline is built from. Sampler states are not added: `declared_states` already reads them from the effect. Each hand-set constant of the scene is replaced behind two frames: one unchanged with the manifest's state, and one that changes when that state is flipped, so the test shows the state is read.
 
 ### The recorder
@@ -101,7 +103,7 @@ The cache folder gains two levels: the game, and the fingerprint of the install'
 
 ### What a model carries
 
-The core's `Mesh` already holds `layout`, `vertices` and `indices` as the file has them. It keeps them, and its `Surface` of one colour goes. The material travels in the model's `title` record, as GTA VI's does:
+The core's `Mesh` already holds `layout`, `vertices` and `indices` as the file has them. It keeps them, and its `Surface` of one colour, which the plain modes draw with. The material travels in the model's `title` record, as GTA VI's does. As built, the record is `Materials` of `or_world_gta5`: its `Material` is a shader with its parameters and textures by name hash, and its `DrawnBy` says of each mesh which shader draws it, whether it is skinned, and its bones. The proposal was:
 
 ```rust
 // in or-world-gta5
@@ -127,18 +129,19 @@ impl Store {
 }
 ```
 
-- A page holds meshes of one file layout. The allocator is the one in `src/render/viewport/world_pages.rs`, moved into the renderer with its budget passed in as numbers, since it reads the app's budgets today.
+- A page holds meshes of one file layout. The allocator is the one the app's bridge had, moved into the renderer (`crates/runtime/or-renderer/src/game_shaders/store/pages.rs`) with its budget passed in as numbers. As built, a layout's first page is one part in 256 of a whole one and each after it twice the one before, since every layout has pages of its own and a page is device memory whether a mesh fills it or not.
 - A pipeline's vertex layout is built for a pair of file layout and program: for each input of the vertex program, the file element of that semantic and index, at the file's offset, in the device format that reads the file's encoding as the float or integer the program declares. `vertex_streams` gives the program's inputs; a new function gives the match.
 - An element in an encoding the device has no format for is rewritten in place at upload to the nearest one it has, and the count is kept by format.
-- A program input the file has no element for is fed from a one-vertex buffer of that semantic's default, stepped per instance, so the pipeline still builds; the mesh is listed as lacking the stream.
+- A program input the file has no element for is fed from a one-vertex buffer of that semantic's default, stepped per instance, so the pipeline still builds; the mesh is listed as lacking the stream. As built, that buffer's stride is nought, which has the device read the one vertex for every vertex and every instance of a draw.
+- As built, a width that differs needs nothing: the device is given the file's element as it is and fills what is missing, as the game's own device does. A vertex whose size is no multiple of four bytes is refused by the store, since the device steps a buffer by four; none of the Legacy install's meshes at the fixed cameras is such a vertex ([the measure](../reference/Crate_Reference.md#what-the-store-holds-and-what-it-measured)).
 
 ### The viewport's move
 
-The viewport's scene builds a buffer for each surface with `surface_vertices` from a decoded surface. It moves to the store in the same row, behind a frame compared target by target. The bone slots that function bakes into vertices for the scene's own palette become what the file states, with the palette in the draw's bone buffer.
+The viewport's scene builds a buffer for each surface with `surface_vertices` from a decoded surface. It was to move to the store in the same row, behind a frame compared target by target, and has not: the scene is handed a decoded surface and no file bytes, and its bones are slots of the whole scene, where the store's are a geometry's own, which the per-draw bone buffer of R74d serves. The bone slots that function bakes into vertices for the scene's own palette become what the file states, with the palette in the draw's bone buffer.
 
 ### The plain shader
 
-One module for Wireframe, Solid, Material and the channel views, reading position, normal and the first texture coordinate from the file layout by the same match, so it needs one pipeline a layout. It replaces `MESH_SHADER` and what R74a left of the world's.
+One module for Wireframe, Solid, Material and the channel views, reading position, normal and the first texture coordinate from the file layout by the same match, so it needs one pipeline a layout. It replaces the viewport's own program and what R74a left of the world's. As built it is `PLAIN_SHADER` in `crates/runtime/or-renderer/src/plain.rs`: a world's stages read the file layout, and a drawable's read the vertices the viewport packs for it, as they did.
 
 ## The draw (R74d)
 
@@ -161,7 +164,7 @@ Still buffers live in one buffer written when a material is made; per-frame ones
 
 ### Views
 
-A frame has several views: the camera, each cascade, later each face of the reflection map. The matrices' buffer holds products with the view, so an entity seen in three views has three copies. The host culls for each view as it does today for the cascades, and writes copies only for what each view draws.
+A frame has several views: the camera, each cascade, later each face of the reflection map. The matrices' buffer holds products with the view, so an entity seen in three views has three copies of it. It is the only per-draw buffer that depends on the view (decided 2026-11-30): the bones, the per-draw scalars and the tint selector are written once an entity a frame and bound at the same offset in every view. The host culls for each view as it does today for the cascades, and writes copies only for what each view draws.
 
 ### The key and the order
 

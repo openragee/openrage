@@ -352,9 +352,11 @@ titles (`or_worlds`), streams and selects with the world core's `Driver` on a th
 and reads maps, models and textures in the core's reader pools. A frame takes what arrived, puts
 it on the device, and lays out the instances of the last selection the camera sees.
 
-- **Models** go to the device from the game's own vertex bytes by their layout: position, normal
-  and the first texture coordinate. A mesh that states no normal takes the facing of its
-  triangles.
+- **Models** go to the device as the game's own vertex bytes, in pages shared by the meshes of
+  one vertex layout: nothing of a vertex is decoded but its position, for a pick. The plain program
+  reads the position, the normal and the first texture coordinate at the file's own offsets
+  (`a_mesh_drawn_from_its_files_bytes_is_the_mesh_the_world_once_repacked`). A mesh that states no
+  normal is lit by the way each of its triangles faces.
 - **A model drawn into shadows alone is not drawn.** A level of a tree or a bush holds a second
   model beside the one that is seen: its leaves again under a shadow proxy shader, and a hull of
   its trunk that binds no texture. Its mask lacks the bit the seen model's has, and such a model
@@ -372,7 +374,10 @@ it on the device, and lays out the instances of the last selection the camera se
   to the device as they are; coverage alone (A8) goes as black under that coverage, which is what
   a sampler reads of it.
 - **A surface** is one colour map and a bucket: opaque, cut out where the game's draw bucket says,
-  or blended.
+  or blended. Every other map its material binds is brought to the device with it, sized and let
+  go as the colour map is, for the game's own programs to sample once they draw a world; no plain
+  mode samples one, and `OPENRAGE_WORLD_MAPS=colour` leaves them out
+  ([what they cost](../reference/Crate_Reference.md#what-the-store-holds-and-what-it-measured)).
 - **The light** is the viewport's: the key light, the head light and the ambient a drawable's
   surface takes in Solid and Material, over the viewport's background, at every hour
   (`a_fed_frame_leaves_the_key_light_and_the_background_the_viewport_has`). An instance is drawn

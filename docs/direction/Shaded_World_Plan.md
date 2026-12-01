@@ -24,7 +24,7 @@ Four words carry the rule through this document:
 Three read-only inventories were taken on 2026-11-30 at `ca212792`, an independent review of this plan the same day, and a census of the Legacy install's effect files (375 effects, 14,876 passes, the main shader folder, 2026-11-30 at `9a7c3f8b`). The private half of the first, how the game fills each input, is in the local [feed notes](../extra/World_Frame_Inputs_As_The_Game_Feeds_Them.md).
 
 - **The GTA V World screen runs no game program.** Its bridge, `src/render/viewport/world_plain.rs`, draws in the plain mode chosen for the world, Material at first, and every pixel comes from OpenRage's own plain shader under the viewport's lights. The invented sun, sky, water colour, glow and exposure the inventories found there are deleted (R74a).
-- **The GTA VI World screen runs no GTA VI program.** It draws in the plain modes by the plain stages of `WORLD_SHADER` in `crates/runtime/or-renderer/src/world/shader.rs`. What the inventories found there is deleted (R74a): surfaces drawn by hand-written G-buffer, cast, glow and blended stages into targets encoded for GTA V Legacy and lit by GTA V Legacy's lighting programs, with hand-written water, far stand-ins, terrain shadow, sky table, stars and post chain.
+- **The GTA VI World screen runs no GTA VI program.** It draws in the plain modes by the stages `PLAIN_SHADER` in `crates/runtime/or-renderer/src/plain.rs` has for a world. What the inventories found there is deleted (R74a): surfaces drawn by hand-written G-buffer, cast, glow and blended stages into targets encoded for GTA V Legacy and lit by GTA V Legacy's lighting programs, with hand-written water, far stand-ins, terrain shadow, sky table, stars and post chain.
 - **A pack that fails falls back in silence.**
 - **A lint that walks files of one extension cannot hold the rule**: every hand-written program but one is a string inside a Rust file. `crates/runtime/or-renderer/tests/shader_ledger.rs` finds a module by the call that makes it.
 - **The game draws a world entity with one draw.** Its G-buffer technique has no instanced variant in any effect. The techniques named instanced replicate one object across several views, and their geometry stage only passes a triangle through and names its viewport; each has an ordinary twin that needs no such stage. Only the grass and batch effects draw many objects of a world with one draw, and they are plain vertex and pixel programs, as the particles' own are (the census).
@@ -38,7 +38,7 @@ One Shaded path draws a drawable in the viewport and a world: a store that holds
 
 ### One store, a model as its file lays it
 
-The core's `Mesh` already carries the game's vertex bytes with their layout. The store uploads those bytes and the indices into pages shared by every mesh of one layout, which `src/render/viewport/world_pages.rs` already allocates, and gives a pipeline a vertex layout made by matching the file's elements to the program's inputs by semantic, each in the device's own format for what the file holds. An element the device has no format for is converted at upload, that element alone, and counted. No vertex is expanded to floats and no index is expanded to a vertex.
+The core's `Mesh` already carries the game's vertex bytes with their layout. The store uploads those bytes and the indices into pages shared by every mesh of one layout, which `crates/runtime/or-renderer/src/game_shaders/store/pages.rs` allocates, and gives a pipeline a vertex layout made by matching the file's elements to the program's inputs by semantic, each in the device's own format for what the file holds. An element the device has no format for is converted at upload, that element alone, and counted. No vertex is expanded to floats and no index is expanded to a vertex.
 
 This replaces the world's packed vertex of three attributes, which drops the vertex colours that carry ambient, tint, emissive and wind, and it is what the viewport's scene moves to from `surface_vertices`, which writes a vertex for every index, all in floats.
 
@@ -57,6 +57,7 @@ The game sets a few buffers before each draw of an entity: its matrices, which i
 
 OpenRage does the same. For each entity in each view of the frame (the camera, each cascade, later each face of the reflection map) the host writes a copy of the per-draw buffers into a frame buffer and issues one indexed draw at their offsets. The program is the one the game runs and reads what it reads in the game. There is no rewrite of a module, no record of OpenRage's own, and no second way to draw.
 
+- **What depends on the view** (decided 2026-11-30, on the census of that day). Of the buffers the game sets for a draw, only the matrices' holds products with the view. The bones, the entity's scalars and the tint selector are the same whatever looks at the entity, so they are written once an entity a frame and shared by the camera's view and each cascade's; a view writes a copy of the matrices alone.
 - **Shadows** take the ordinary cascade technique once a cascade. The game's shortcut of one draw into several viewports needs a geometry stage the graphics library lacks, and draws the same picture.
 - **Grass and batches** take the game's own instanced programs, fed their instance buffers in the game's layout: the one place the game draws many objects with a draw.
 - **The cost is draws**, as it is the game's. The host's culling, level of detail and distance budget are the lever, never a cheaper shader. If a measured city view is still too slow, re-pointing a program's reads to a buffer of instances is a decision put to the owner then, with the measure; it is not built here.
@@ -64,6 +65,8 @@ OpenRage does the same. For each entity in each view of the frame (the camera, e
 ### Passes by what the pack states
 
 A pass's blend, depth, cull, stencil and write masks are stated by the effect and parsed already (`GrcEffectPass` carries its render states); the pack's manifest drops them and the renderer sets them by hand. The manifest carries them, and a pipeline is built from them. The technique a draw takes is the game's by rule: the group of its row in the G-buffer, the forced group of a fading entity, the tint and alpha-clip variants, each material's own caster in the cascades, the forward groups for blended rows.
+
+**Where a pass states nothing** (decided 2026-11-30, on the census of that day). 11,705 of the 14,876 passes set no render state (`or-shader-tool census`, 2026-11-30 at `9a7c3f8b`), so a draw's state has two sources: the pack where a pass states it, and for the rest a table of defaults a pass that the game's profile states. What a scene still sets by hand, the stencil, the blend, the depth comparison and the depth a pass of the G-buffer writes, is taken from those two in R74e, where the picture is expected to change and its shots are compared.
 
 The pack is cached under the game and the install it was baked from, where today one folder serves the machine.
 
@@ -240,6 +243,7 @@ R74a and R74b run side by side. R74n stands on no GTA V row and starts as soon a
 - **Deletes.** The world's packed vertex; the scene's expanded buffers; the two plain shaders as two; the second bridge.
 - **Check.** A drawable in Shaded draws the same frame from the store as from the expanded buffers, target by target. Over the Legacy install at the fixed cameras of R71d, every mesh drawn has each stream its effect's programs read, or is listed with the stream it lacks, and each element converted is counted with its format. A vertex colour written into a synthetic model reaches a program that outputs it.
 - **Measured** (the census, 2026-11-30). 2 effects of 375 ask one vertex input as an integer and as a float, neither a material of a model; 110 more ask one at two widths, which one buffer serves.
+- **As built** (2026-12-01). The store, the material, the one plain program and the pool that takes every map are built; the scene's expanded buffers and the second bridge are not gone. [The roadmap](Roadmap.md#r74c-one-store-with-a-model-as-its-file-lays-it) says where it stands and [the crate reference](../reference/Crate_Reference.md#what-the-store-holds-and-what-it-measured) what was measured: over the Legacy install, the meshes that lack a stream lack a tangent their effect's program declares, and the device holds every map of a view.
 
 ### An entity drawn as the game draws it (R74d)
 

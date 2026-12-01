@@ -2459,7 +2459,9 @@ reports what each stage took on the device without waiting for it; the Statistic
 `recording`, each pass begun through it by its label and each draw by a game program under it, with
 the effect, the technique and the instances; outside one it notes nothing. `game_shaders::states`
 turns the render states a pass sets, which the pack's manifest carries, into what a pipeline is built
-from.
+from. `game_shaders::store` holds a world's meshes on the device as their files lay them, and
+`plain` is the one program of the plain modes
+([the store](#what-the-store-holds-and-what-it-measured)).
 
 `instance` holds what every wgpu instance of the app and the tools is given.
 OpenRage draws through Vulkan, Direct3D 12 or Metal. **OpenGL is not supported**:
@@ -2488,6 +2490,40 @@ reached through a call counting as one, and the builder of a GTA VI pass
 surface draws as Material with that reason. The app opens a card two backends
 hold under Vulkan with no code of its own: an instance ranks adapters by their
 kind and lists Vulkan's first.
+
+### What the store holds and what it measured
+
+[R74c](../direction/Roadmap.md#r74c-one-store-with-a-model-as-its-file-lays-it) put a world's meshes on the device as their files lay them. Its modules:
+
+| Module | What it holds |
+|---|---|
+| `crates/runtime/or-renderer/src/game_shaders/store.rs` | `Store`: a mesh's vertex bytes as its file has them and its indices, in pages of their own for each vertex layout; `put` takes a core `Mesh`, `Stored` says where it lies, and an element in an encoding the device has no vertex format for is rewritten in its own bytes as it is uploaded and counted by the encoding the file states (`rewritten`). No vertex is expanded to floats and no index to a vertex |
+| `crates/runtime/or-renderer/src/game_shaders/store/pages.rs` | the allocator of a layout's pages, which the app's bridge held before: first fit of the fullest page, a page let go with its last mesh, a mesh moved out of the emptiest by a copy on the device. A caller's budget reaches it as numbers (`Sizes`), and a layout's first page is one part in 256 of a whole one, each after it twice the one before |
+| `crates/runtime/or-renderer/src/game_shaders/store/matched.rs` | `matched`: for a file layout and the inputs of a vertex program, the vertex buffers of a pipeline. Each input reads the file's element of its meaning at the file's offset, in the device's format for what the file holds as the kind the program declares; a program that declares another width is given the element as it is, and the device fills the rest. An input the file has no element for, or one the device reads nowhere, is fed its meaning's default from a buffer of one vertex whose stride is nought, and is listed (`Lacking`, with why: `Lack`). `inputs_of` reads a program's inputs from its module and `signature_inputs` from the signature the pack's manifest holds; `build_pass_pipeline_fed` in `crates/runtime/or-renderer/src/game_shaders/pipeline.rs` builds a pass that reads a mesh so |
+| `crates/runtime/or-renderer/src/game_shaders/gta5.rs` | what the renderer reads of the record a GTA V model carries (`Materials` of `or_world_gta5`): the maps a mesh's shader binds, the effect of a pack a shader names, and `streams`, what the vertex programs of that effect's G-buffer and cascade techniques read that a mesh's bytes do not feed |
+| `crates/runtime/or-renderer/src/plain.rs` | `PLAIN_SHADER`, the one program of the plain modes: a drawable's meshes and a world's instances are lit by its one `shade`, and `crates/runtime/or-renderer/tests/shader_ledger.rs` holds the ledger to one such module (`the_plain_modes_are_one_program`) |
+| `src/render/viewport/world_host.rs` | what both of the app's bridges of a world call: the budgets of a device, a mesh of the store as the renderer draws it, a material made again when its map changes, and a frame's draws sorted and handed to the renderer with the marks of what is picked |
+
+A world's plain modes read the store: `crates/runtime/or-renderer/src/world/pipelines.rs` builds one set of pipelines a vertex layout by the same `matched`, a normal stored as fractions of one read as the numbers from −1 to 1 it stands for, and a mesh that states no normal lit by the way each triangle faces. GTA V's meshes go there as their files' bytes. A GTA VI model's vertex data lies in blocks of its own that the app still decodes, so its meshes go to the same store as the vertices that decode gives, under the layout `MeshVertex::layout` states.
+
+What it measured over the Legacy install at the eight fixed cameras of `crates/domain/or-world-gta5/tests/gta5_over_a_real_install.rs`, with the pack baked on 2026-11-30 (`every_mesh_drawn_at_fixed_cameras_feeds_its_effects_programs_or_is_listed` in `crates/runtime/or-renderer/tests/the_streams_a_real_install_feeds.rs`, 2026-12-01 at `ffa3e09f8`):
+
+- **Streams.** Of 44,550 meshes, 27,387 feed from their own bytes every input the vertex programs of their effect's G-buffer and cascade techniques declare, 16,948 lack one and 215 are drawn by an effect with none of those techniques. 16,550 of those that lack one lack a tangent alone: the G-buffer programs of the effects with no normal map declare one, and their models' files hold none. 395 lack a second or a third texture coordinate, and 3 a tangent and the first coordinate. Each is fed the default of its meaning. All 310 meshes of a skinned model feed their weights and bone slots.
+- **Encodings.** The meshes are of 19 vertex layouts. Of their 254,150 elements, 2 are in an encoding the device has no format for, both packed normals of ten bits a number, which the store rewrites as eight bits a number: 202 values. The store refuses no mesh: every vertex is a multiple of four bytes.
+- **A material.** Each of the 44,550 meshes is drawn by a shader of its model's group whose effect the pack names (`the_models_and_textures_a_selection_draws_with_read_at_fixed_cameras`, 2026-12-01 at `7b31e8323`).
+
+**Every map.** A fed world's texture pool takes every map a material binds, each by the hash of its sampler's name, though a plain mode samples the colour map alone; `OPENRAGE_WORLD_MAPS=colour` leaves the others out (`the_pool_takes_every_map_a_material_binds_where_the_budgets_say_so`). The maps beside the colour are sized by distance and let go as the colour map is. What the device holds at the six cameras of `scripts/shots/gta5_world.shots` over the Legacy install, in MiB, by the script's dumps (`just shots`, 2026-12-01 at `115b44e66`; the first column is the same script on 2026-11-30 at the head of R74a, when every mesh was repacked to a vertex of 52 bytes in pages of 256 MiB):
+
+| Camera | Before the store | The colour map alone | Every map | Textures, colour alone | Textures, every map |
+|---|---|---|---|---|---|
+| street | 296 | 246 | 269 | 908 | 1,315 |
+| height | 299 | 250 | 272 | 1,168 | 1,616 |
+| country | 569 | 483 | 523 | 1,590 | 2,330 |
+| coast | 606 | 528 | 588 | 1,974 | 3,072 |
+| sea | 608 | 541 | 605 | 2,145 | 3,333 |
+| lake | 612 | 574 | 647 | 2,283 | 3,617 |
+
+Every map costs between 22 and 73 MiB more at a camera, and the most a camera holds with every map is 647 MiB, pages and textures together, against the 1 GiB the textures alone may keep and the 3 GiB the models may (`Budgets::of`). It fits, so every map is taken, and a world drawn by the game's own programs will find them on the device. Until one is, they are read and held for nothing a frame shows, which is what the switch is for.
 
 ### What the measures found
 
@@ -2772,13 +2808,14 @@ and opens the next.
 |---|---|
 | `src/state/world_session.rs` | `WorldSession`, what the screen and the panel ask (where it stands, its capabilities, its title's options, its camera and hour, what is waited for, what could not be read with its reason), and `WorldFeed`, what the bridge takes and tells back: the last selection, models and textures as plain data, the look's frame values, where a model stands on the device |
 | `src/state/world_session/driven.rs` | `DrivenSession`: a title of `or_worlds` opens the install, the core's `Driver` streams and selects on the session's thread, and maps, models and textures are read in three of the core's `Pool`s; an interior is read on that thread. Nothing is read on the thread that draws |
-| `src/state/world_session/mesh.rs` | a core `Model`, the game's vertex bytes with their layout, decoded on a reader to the vertices the world's program draws, and to the `Shape` a pick tests |
+| `src/state/world_session/mesh.rs` | a core `Model`, the game's vertex bytes with their layout, handed on as they are with the maps each mesh's shader binds (`arrived`), its positions alone decoded on a reader to the `Shape` a pick tests |
 | `src/state/world_session/gta6.rs` | `Gta6Session`, a shell over GTA VI's viewer that hands the bridge no feed, answers a click on a thread of its own, draws a map as its document's tree places it (`lay_document`) and states `Capability::Pick` and `Capability::Edits` |
 | `src/state/gta6_world_edit.rs` | the World screen's edits of a GTA VI build: `edit_gta6_world_selection` stands, turns or scales the entity picked in the document of its map, opened behind the screen, as one step of that document; `world_follows_the_documents` lays each such map over the world by its document's revision; `world_edited_document` is the document the screen's Undo steps |
 | `src/state/gta6_world_delete.rs` | an entity taken out from the World screen, a submodule of `gta6_map`: `delete_gta6_world_selection` asks the session which maps the removal renumbers (`WorldSession::renumbered_with`, from the index's parent names), reads those no document holds on a worker (`WorldRemoval`, a job the list shows and stops), and `poll_world_removal` makes `or_world_gta6::edit::entities`' removal a step of each document, kept as one group (`MapsWork::world_groups`) that `world_step_follows` steps together from `AppState::step` |
 | `src/state/gta6_world_fits.rs` | whether the map document the World screen last changed still fits its archive: `world_fit_is_asked` plans its save on a worker with `AppState::archive_copy_plan`, the plan File ▸ Save into a copy of the archive… makes, writing nothing; `world_fit` gives the `Fit` of the document's revision and asks again where it changed |
 | `src/ui/panels/world_viewer_keys.rs` | the keys of a World view, shared by GTA V's and GTA VI's: `holds_keys` (a field that holds the keyboard takes its keys), `fly`, `world_command`, `edit_key` and `run`, which runs Undo, Redo and Delete for a view that holds the keyboard and the view's own command |
-| `src/render/viewport/world_plain.rs` | the bridge's path for a feed: pages of the kind the GTA VI world's are, one material a colour map and bucket, instances culled by their spheres and laid a run a model and level, drawn in the plain mode chosen for the world under the viewport's own lights and background, and the overlay's draws of what is picked (`marks`) |
+| `src/render/viewport/world_plain.rs` | the bridge's path for a feed: each mesh in the renderer's store as its file lays it, one material a colour map and bucket, every other map a material binds brought to the device where the budgets say so, instances culled by their spheres and laid a run a model and level, drawn in the plain mode chosen for the world under the viewport's own lights and background |
+| `src/render/viewport/world_host.rs` | what that path and GTA VI's bridge both call ([the store](#what-the-store-holds-and-what-it-measured)): the budgets, a mesh of the store as the renderer draws it, a material made again, a frame's draws handed over, and the overlay's draws of what is picked (`marks`) |
 | `src/ui/panels/world_viewer_plain.rs` | the view and the panel of a fed world; `sections` lists what it shows from the capabilities, the options and where the world stands, and the Selection section holds the fields that move what is picked and the button that deletes it where the world states an edit store |
 | `src/state/workbench/world_edit.rs` | the World screen's edits: `move_world_selection`, `turn_world_selection` and `delete_world_selection` apply an envelope of GTA V's store over the session the Map workspace holds the project's maps in, keep the step in that workspace's Undo, record an import as a step of History, and hand the changed bodies to the world session |
 | `src/state/workbench/world_tool.rs` | the World screen's manipulator: `WorldTool` (the tool, the handle under the pointer and the drag under way), `world_gizmo`, and a drag as `world_drag_begins`, `world_drag_moves`, `world_drag_ends` and `world_drag_given_up` |

@@ -75,7 +75,17 @@ pub(super) struct ViewLighting {
     /// The tangent and the cosine of the angle the lit body's disc is seen half of.
     pub disc_tangent: f32,
     pub disc_cosine: f32,
-    _before_occlusion: [u32; 66],
+    _before_sheen_desat: [u32; 8],
+    /// How far a sheen material's colour is desaturated towards its luminance (0 at rest).
+    pub sheen_desaturation: f32,
+    _before_sheen_roughness: [u32; 26],
+    /// Roughness added to a sheen material above water, scaled by the ramp at +0x1C0 (0 at rest).
+    pub sheen_roughness_boost: f32,
+    _before_sheen_ramp: [u32; 4],
+    /// Packed half-float bounds `(lo, hi)` for the sheen roughness boost (`(0.0, 1.0)` at rest so
+    /// `hi - lo` is non-zero and never divides by zero).
+    pub sheen_roughness_ramp: u32,
+    _before_occlusion: [u32; 25],
     /// How much of the occlusion a lighting program takes.
     pub occlusion: f32,
     _before_fog: [u32; 1],
@@ -192,7 +202,14 @@ impl ViewLighting {
             haze_blend_scale: clouds.haze_blend,
             disc_tangent: disc,
             disc_cosine: half_angle.cos(),
-            _before_occlusion: [0; 66],
+            _before_sheen_desat: [0; 8],
+            sheen_desaturation: 0.0,
+            _before_sheen_roughness: [0; 26],
+            sheen_roughness_boost: 0.0,
+            _before_sheen_ramp: [0; 4],
+            // Half-float (0.0, 1.0): hi - lo = 1.0 so the ramp's reciprocal is finite and gives 0.
+            sheen_roughness_ramp: 0x3C00_0000,
+            _before_occlusion: [0; 25],
             occlusion: (sky.tone)
                 .map_or(Cones::UNSTATED, |tone| tone.cones)
                 .strength,
@@ -268,6 +285,18 @@ impl ViewLighting {
             self.disc_cosine,
         ];
         put(offset_of!(Self, roughness_mod), &bits(&direct));
+        put(
+            offset_of!(Self, sheen_desaturation),
+            &bits(&[self.sheen_desaturation]),
+        );
+        put(
+            offset_of!(Self, sheen_roughness_boost),
+            &bits(&[self.sheen_roughness_boost]),
+        );
+        put(
+            offset_of!(Self, sheen_roughness_ramp),
+            &[self.sheen_roughness_ramp],
+        );
         put(offset_of!(Self, occlusion), &bits(&[self.occlusion]));
         put(offset_of!(Self, fog_jitter), &bits(&self.fog_jitter));
         let fog = [
@@ -742,6 +771,10 @@ mod tests {
             (offset_of!(ViewLighting, haze_blend_scale), 0x114),
             (offset_of!(ViewLighting, disc_tangent), 0x118),
             (offset_of!(ViewLighting, disc_cosine), 0x11C),
+            (offset_of!(ViewLighting, sheen_desaturation), 0x140),
+            (offset_of!(ViewLighting, sheen_roughness_boost), 0x1AC),
+            (offset_of!(ViewLighting, sheen_roughness_ramp), 0x1C0),
+            (offset_of!(ViewLighting, occlusion), 0x228),
             (offset_of!(ViewLighting, fog_jitter), 0x230),
             (offset_of!(ViewLighting, fog_reach), 0x240),
             (offset_of!(ViewLighting, cloud_shadow_base), 0x244),

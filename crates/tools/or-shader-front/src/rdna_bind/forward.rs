@@ -400,17 +400,17 @@ fn byte_of(place: &str) -> Option<u32> {
 /// stated index that the frame neither states nor keeps it from reaching.
 // ponytail: the constant-buffer form alone; the record's twin read by address starts after a
 // header, and its stated places are not checked. Check them when a stage reads one.
-// `more` is one more range a stage of another kind may read: a lighting pass's.
+// `more` holds additional ranges a stage of another kind may read: a lighting pass's.
 pub(super) fn unestablished(
     module: &naga::Module,
     feeds: &[Fed],
-    more: Option<(u32, u32)>,
+    more: &[(u32, u32)],
 ) -> Option<Unfed> {
     let read = super::shading::reads(module);
     let viewed = (feeds.iter())
         .filter(|fed| fed.feed == Feed::Frame(Frame::ViewLighting) && fed.header.is_none());
     let allowed = |byte: u32| {
-        (VIEW_LIGHTING_READ.iter().chain(&more)).any(|(from, to)| (*from..*to).contains(&byte))
+        (VIEW_LIGHTING_READ.iter().chain(more)).any(|(from, to)| (*from..*to).contains(&byte))
     };
     for fed in viewed {
         let places = read.get(&(fed.group, fed.binding)).into_iter().flatten();

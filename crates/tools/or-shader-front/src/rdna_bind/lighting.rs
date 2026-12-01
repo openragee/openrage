@@ -360,9 +360,15 @@ pub(super) fn at_rest(feed: Feed) -> Result<Feed, Unfed> {
     }
 }
 
-/// The place of the view's lighting record a lighting stage reads beside a lit forward one's:
-/// the occlusion's strength, which the frame leaves at nought.
-pub(super) const VIEW_LIGHTING_READ: (u32, u32) = (0x228, 0x22C);
+/// The places of the view's lighting record a lighting stage reads beside a lit forward one's:
+/// the sheen desaturation (+0x140), the sheen roughness boost (+0x1AC) and its packed half-float
+/// ramp (+0x1C0), and the occlusion's strength (+0x228).
+pub(super) const VIEW_LIGHTING_READ: &[(u32, u32)] = &[
+    (0x140, 0x144),
+    (0x1AC, 0x1B0),
+    (0x1C0, 0x1C4),
+    (0x228, 0x22C),
+];
 
 /// `native`, a lighting pass's pixel program, lowered through the kept translations with the
 /// kind of each texture it loads texels of stated: unsigned integers for [`INTEGERS`], floats

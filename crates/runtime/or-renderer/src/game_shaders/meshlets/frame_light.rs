@@ -21,7 +21,7 @@ use crate::game_shaders::pipeline::{entry_of, position_w_as_direct3d};
 
 /// The kinds of material that have a lighting program of their own here, the standard one
 /// first: a pixel of any other kind is the standard program's.
-pub const LIT_KINDS: [u32; 7] = [0, 1, 2, 4, 5, 13, 29];
+pub const LIT_KINDS: [u32; 9] = [0, 1, 2, 4, 5, 7, 13, 19, 29];
 
 /// The two stages of one kind's lighting pass as the binder linked and guarded them, the vertex
 /// stage's bindings in group 0 and the pixel stage's in group 1, with what fills each binding.

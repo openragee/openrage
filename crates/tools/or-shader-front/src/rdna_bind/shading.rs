@@ -1285,7 +1285,10 @@ fn fed(
     }
     terrain::held(&mut module, &feeds)?;
     if forward == Some(super::forward::Forward::Lit) || lighting {
-        let more = lighting.then_some(super::lighting::VIEW_LIGHTING_READ);
+        let more = match lighting {
+            true => super::lighting::VIEW_LIGHTING_READ,
+            false => &[],
+        };
         if let Some(why) = super::forward::unestablished(&module, &feeds, more) {
             return Err(why);
         }

@@ -15,7 +15,7 @@ use crate::container::rpf::entry::{
 use crate::container::rpf::header::RpfHeader;
 use crate::container::rpf::reader::build_names;
 use crate::container::rpf::version::RpfVersion;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 const TABLE_AT: u64 = 0x800;
 const ROW: usize = 16;
@@ -53,7 +53,7 @@ pub(super) fn read(version: RpfVersion, input: &Input) -> Result<Toc> {
     let (table_len, count) = (u64::from(h[1]), u64::from(h[2]));
     let tag = if version == RpfVersion::Rpf0 { 0 } else { h[4] };
     if count * ROW as u64 > table_len {
-        return Err(IoError::RpfBadHeader {
+        return Err(Error::RpfBadHeader {
             message: format!("{count} rows do not fit the {table_len} byte table"),
         });
     }

@@ -1,10 +1,8 @@
-use std::collections::HashMap;
-
 use glam::Vec3;
 use or_renderer::LineVertex;
 
 use super::document::{DocPayload, Document, DocumentId, DocumentKind};
-use super::format_handlers::Tier;
+use super::format_handlers::{Live, Tier, Tiered};
 use super::models::ModelListing;
 use super::textures::{TextureListing, TextureResolution, TextureSource};
 use super::AppState;
@@ -932,7 +930,7 @@ fn meta_summary(payload: &DocPayload, _sel: u64) -> String {
 
 #[derive(Default)]
 pub struct CapabilityRegistry {
-    tiers: HashMap<Tier, HashMap<DocumentKind, FormatCapabilities>>,
+    tiers: Tiered<DocumentKind, FormatCapabilities>,
 }
 
 impl CapabilityRegistry {
@@ -947,10 +945,7 @@ impl CapabilityRegistry {
     }
 
     pub fn register_at(&mut self, tier: Tier, capabilities: FormatCapabilities) {
-        self.tiers
-            .entry(tier)
-            .or_default()
-            .insert(capabilities.kind, capabilities);
+        self.tiers.insert(tier, capabilities.kind, capabilities);
     }
 
     pub fn register(&mut self, capabilities: FormatCapabilities) {
@@ -958,12 +953,7 @@ impl CapabilityRegistry {
     }
 
     pub fn get(&self, kind: DocumentKind) -> Option<FormatCapabilities> {
-        for tier in [Tier::Preferred, Tier::Standard, Tier::Fallback] {
-            if let Some(found) = self.tiers.get(&tier).and_then(|m| m.get(&kind)) {
-                return Some(*found);
-            }
-        }
-        None
+        self.tiers.get(&kind).copied()
     }
 }
 
@@ -981,11 +971,7 @@ pub fn register_builtin(registry: &mut CapabilityRegistry) {
     });
 }
 
-fn live() -> &'static std::sync::RwLock<CapabilityRegistry> {
-    static LIVE: std::sync::OnceLock<std::sync::RwLock<CapabilityRegistry>> =
-        std::sync::OnceLock::new();
-    LIVE.get_or_init(|| std::sync::RwLock::new(CapabilityRegistry::builtin()))
-}
+static LIVE: Live<CapabilityRegistry> = Live::new(CapabilityRegistry::builtin);
 
 // A registration seam: called by nothing in-tree by definition, which is the
 // property `adding_a_format` exists to prove. Retires when a plugin host
@@ -996,14 +982,11 @@ pub fn register(capabilities: FormatCapabilities) {
 }
 
 pub fn register_at(tier: Tier, capabilities: FormatCapabilities) {
-    live()
-        .write()
-        .expect("capability table poisoned")
-        .register_at(tier, capabilities);
+    LIVE.write(|registry| registry.register_at(tier, capabilities));
 }
 
 pub fn for_kind(kind: DocumentKind) -> Option<FormatCapabilities> {
-    live().read().expect("capability table poisoned").get(kind)
+    LIVE.read(|registry| registry.get(kind))
 }
 
 pub fn for_payload(payload: &DocPayload) -> Option<FormatCapabilities> {

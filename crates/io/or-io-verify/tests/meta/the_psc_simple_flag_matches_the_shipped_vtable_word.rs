@@ -17,7 +17,7 @@ use or_io::meta::binary::layout::ContainerLayout;
 use or_io::meta::binary::parse_meta_binary_full;
 use or_io::meta::binary::rbm::schema::RbmClass;
 use or_io::meta::binary::synth::VTABLE_BYTES;
-use or_io::meta::{BinaryFormat, Diagnostics};
+use or_io::meta::{BinaryFormat, DecodeGaps};
 
 const WHAT: &str = "the_psc_simple_flag_matches_the_shipped_vtable_word";
 
@@ -45,7 +45,7 @@ fn the_psc_simple_flag_matches_the_shipped_vtable_word() {
     let mut compared: BTreeSet<String> = BTreeSet::new();
     let mut disagree: BTreeSet<String> = BTreeSet::new();
     for fixture in &fixtures {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((_, layout)) = parse_meta_binary_full(lib, &fixture.bytes, &mut diags) else {
             continue;
         };

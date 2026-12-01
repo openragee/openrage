@@ -6,7 +6,7 @@ use or_io::gta6::other_bodies::{
 };
 
 pub(crate) fn print(body: OtherBody, bytes: &[u8]) -> Result<(), String> {
-    let refused = |e: or_io::IoError| {
+    let refused = |e: or_io::Error| {
         format!(
             "the reader of a {} does not read this body: {e}",
             body.label()

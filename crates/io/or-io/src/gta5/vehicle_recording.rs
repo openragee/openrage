@@ -44,7 +44,7 @@ pub struct CVehicleStateEachFrame {
 }
 
 /// Every invariant the engine assumes of a `.yvr` and never checks: none beyond reading.
-pub fn validate(image: Image<'_>, root: usize) -> Result<(), ViewError> {
+pub fn validate(image: Image<'_>, root: usize) -> Result<(), Error> {
     View::<Raw<CVehicleRecording>>::at_offset(image, root)?.states()?;
     Ok(())
 }

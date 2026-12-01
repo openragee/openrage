@@ -456,13 +456,16 @@ pub struct Retargeted {
 ///
 /// ⚠ A file's target is its RSC7 version, never the folder it sits in; a version neither target
 /// declares is refused rather than read as Legacy.
-pub fn retarget_file(name: &str, bytes: &[u8], remap: &ParamRemap) -> Result<Retargeted, String> {
+pub fn retarget_file(name: &str, bytes: &[u8], remap: &ParamRemap) -> Result<Retargeted, Error> {
     let ext = extension_of(name);
     if !CONVERTED.contains(&ext.as_str()) {
-        return Err("not a drawable, texture dictionary, drawable dictionary or fragment".into());
+        return Err(Error::Invalid {
+            what: format!("a .{ext}"),
+            why: "not a drawable, texture dictionary, drawable dictionary or fragment".into(),
+        });
     }
     let from = layout_of(&ext, bytes)?;
-    let (bytes, report) = converted(&ext, from, bytes, remap).map_err(|e| e.to_string())?;
+    let (bytes, report) = converted(&ext, from, bytes, remap)?;
     let to = if from.is_gen9() {
         Generation::Gen8
     } else {
@@ -477,12 +480,18 @@ pub fn retarget_file(name: &str, bytes: &[u8], remap: &ParamRemap) -> Result<Ret
 }
 
 /// The target a file of `ext` is laid out for, by its own RSC7 version.
-pub fn layout_of(ext: &str, bytes: &[u8]) -> Result<Generation, String> {
+pub fn layout_of(ext: &str, bytes: &[u8]) -> Result<Generation, Error> {
     use crate::container::resource::{ResourceEnvelope, Rsc7};
-    let version = Rsc7::peek(bytes).map_err(|e| e.to_string())?.version();
-    (crate::gta5::formats::format(ext).ok_or("not a declared format")?)
-        .target_of_version(version)
-        .map_err(|e| e.to_string())
+    let version = Rsc7::peek(bytes)
+        .map_err(|e| Error::NotAResource(e.to_string()))?
+        .version();
+    let Some(format) = crate::gta5::formats::format(ext) else {
+        return Err(Error::Invalid {
+            what: format!("a .{ext}"),
+            why: "not a declared format".into(),
+        });
+    };
+    format.target_of_version(version)
 }
 
 /// The lower-case extension of `name`, empty when it has none.
@@ -1283,7 +1292,7 @@ impl Leaves<Gen8, Gen9> for ToGen9<'_> {
         report.drop_if(
             &at,
             Word::MipStride,
-            u32::from(t.mip_stride) != format.legacy_mip_stride(u32::from(t.width)),
+            u32::from(t.mip_stride) != format.gen8_mip_stride(u32::from(t.width)),
         );
         // A 2D untiled texture's words, as `GrcTextureG9::from_png` states them.
         let mut out = GrcTextureG9 {
@@ -1520,7 +1529,7 @@ impl Leaves<Gen9, Gen8> for ToGen8<'_> {
         let unit = (PAYLOAD_SIZE_MASK & PAYLOAD_SIZE_MASK.wrapping_neg()) as usize;
         backing_store.resize(backing_store.len().next_multiple_of(unit), 0);
         let mip_stride =
-            u16::try_from(format.legacy_mip_stride(u32::from(t.width))).map_err(|_| {
+            u16::try_from(format.gen8_mip_stride(u32::from(t.width))).map_err(|_| {
                 refused(
                     at.to_string(),
                     format!("a {}-texel row does not fit a 16-bit pitch", t.width),
@@ -1788,7 +1797,7 @@ mod tests {
     #[test]
     fn a_texture_keeps_the_mip_stride_every_shipped_one_states_through_both_targets() {
         let format = GrcTextureFormat::DXT1;
-        let stride = format.legacy_mip_stride(16);
+        let stride = format.gen8_mip_stride(16);
         assert_ne!(
             stride,
             format.row_pitch(16),

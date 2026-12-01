@@ -269,15 +269,6 @@
       ],
       "type": "object"
     },
-    "Level": {
-      "description": "How serious a finding is, as `wardrobe.json` spells it.",
-      "enum": [
-        "info",
-        "warning",
-        "error"
-      ],
-      "type": "string"
-    },
     "Meta": {
       "additionalProperties": false,
       "description": "What the engine's metadata states of a garment beyond its textures, under the engine's names; a value left out is the one the engine writes for a new record.",
@@ -501,7 +492,7 @@
         "severity": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Level"
+              "$ref": "#/$defs/Severity"
             },
             {
               "type": "null"
@@ -568,6 +559,15 @@
         }
       },
       "type": "object"
+    },
+    "Severity": {
+      "description": "How serious a finding is.",
+      "enum": [
+        "info",
+        "warning",
+        "error"
+      ],
+      "type": "string"
     },
     "Shop": {
       "additionalProperties": false,
@@ -728,7 +728,7 @@
       "type": "object"
     },
     "Target": {
-      "description": "The game a pack is built for, which decides the limits that depend on it.",
+      "description": "The layout of resource a build ships, which the screen calls the edition.",
       "enum": [
         "legacy",
         "enhanced"

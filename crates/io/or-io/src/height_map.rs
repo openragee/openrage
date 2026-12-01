@@ -5,7 +5,7 @@
 //! two heights are both zero), which every shipped file already is, so a
 //! shipped file saves byte-identical.
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 const TAG: u32 = u32::from_be_bytes(*b"HMAP");
 const HEADER_LEN: usize = 44;
@@ -244,8 +244,8 @@ impl HeightMap {
     }
 }
 
-fn refuse(why: String) -> IoError {
-    IoError::InvalidData {
+fn refuse(why: String) -> Error {
+    Error::InvalidData {
         context: format!("heightmap: {why}"),
     }
 }

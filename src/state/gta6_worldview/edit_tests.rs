@@ -11,9 +11,9 @@ use or_io::gta6::map::{Aabb, Entity, MapBody, MapData};
 use or_io::meta::{MetaInstance, Value};
 use or_world::gizmo::Mode;
 use or_world_gta6::edit::{name, ENTITIES, POSITION, ROTATION, SCALE_XY, SCALE_Z};
+use or_world_gta6::index::tests_support::index_with;
 use or_world_gta6::index::MapRow;
 
-use super::index::tests_support::index_with;
 use super::pick::{camera, cube, made_up_map, pixel_of, ASPECT, LAMP, MAP, OFFSET, TREE, TREE_AT};
 use super::stream::World;
 use super::Viewer;

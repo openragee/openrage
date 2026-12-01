@@ -8,6 +8,8 @@
 use std::collections::BTreeMap;
 
 use or_io::Generation;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::contribution::is_type;
@@ -106,7 +108,8 @@ pub enum OutputKind {
 }
 
 /// The layout of resource a build ships, which the screen calls the edition.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
 pub enum Target {
     Legacy,
     Enhanced,

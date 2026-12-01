@@ -146,7 +146,7 @@ fn child_opens_an_archive_with_a_multibyte_name_across_the_cap() {
     report(outcome.map(|a| a.entries.len()));
 }
 
-fn report(outcome: Result<usize, or_io::error::IoError>) {
+fn report(outcome: Result<usize, or_io::error::Error>) {
     match outcome {
         Ok(n) => eprintln!("child: parsed, {n} entries"),
         Err(e) => eprintln!("child: refused -> {e}"),
@@ -179,7 +179,7 @@ fn assert_survived(test_name: &str, what: &str) {
     assert!(
         out.status.success(),
         "opening {what} took the process down: {:?}\n\
-         A malformed archive must produce an IoError, not a dead editor.\n\
+         A malformed archive must produce an Error, not a dead editor.\n\
          --- child stdout ---\n{stdout}\n--- child stderr ---\n{stderr}",
         out.status,
     );

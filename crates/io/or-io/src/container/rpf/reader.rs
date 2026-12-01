@@ -6,7 +6,7 @@ use tracing::debug;
 
 use crate::container::resource::dat_decompress_bounded;
 use crate::container::resource::{ResourceEnvelope, Rsc7};
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 use super::archive::{RpfArchive, RpfBackend, RpfNode, RpfSource};
 use super::crypto::{CryptoTarget, RpfCryptoProvider};
@@ -93,7 +93,7 @@ impl RpfArchive {
                 let mut head = [0u8; 4];
                 read_at(&source, start_pos, &mut head)?;
                 let found = u32::from_le_bytes(head);
-                let version = RpfVersion::detect(head).ok_or(IoError::RpfBadMagic { found })?;
+                let version = RpfVersion::detect(head).ok_or(Error::RpfBadMagic { found })?;
                 let toc = match version {
                     RpfVersion::Rpf7 => read_rpf7(&input)?,
                     #[cfg(feature = "gta6")]
@@ -105,7 +105,7 @@ impl RpfArchive {
                     // A build without the `gta6` feature has no reader for an RPF9's enciphered
                     // table; with it, the arm above reads the table once a key is given.
                     #[cfg(not(feature = "gta6"))]
-                    RpfVersion::Rpf9 => return Err(IoError::Rpf9TocEncrypted),
+                    RpfVersion::Rpf9 => return Err(Error::Rpf9TocEncrypted),
                     other => layout::read(other, &input)?,
                 };
                 (version, toc)
@@ -165,14 +165,14 @@ fn read_rpf7(input: &Input) -> Result<Toc> {
 
     let entries_size = (header.entry_count as usize)
         .checked_mul(RPF_ENTRY_SIZE)
-        .ok_or_else(|| IoError::RpfBadHeader {
+        .ok_or_else(|| Error::RpfBadHeader {
             message: format!("entry_count {} overflows", header.entry_count),
         })?;
     let toc_total = entries_size + header.name_heap_size as usize;
 
     let toc_end = (RPF_HEADER_SIZE as u64).saturating_add(toc_total as u64);
     if toc_end > size {
-        return Err(IoError::RpfBadHeader {
+        return Err(Error::RpfBadHeader {
             message: format!(
                 "table of contents needs {} bytes ({} entries + {} byte name heap) \
                      but the archive is only {} bytes",
@@ -185,7 +185,7 @@ fn read_rpf7(input: &Input) -> Result<Toc> {
     read_at(source, start_pos + RPF_HEADER_SIZE as u64, &mut toc_buf)?;
 
     if !crypto_ref.supports(header.encryption) {
-        return Err(IoError::RpfEncryptionUnsupported {
+        return Err(Error::RpfEncryptionUnsupported {
             key_id: header.encryption.to_raw(),
         });
     }
@@ -297,7 +297,7 @@ pub(super) fn read_at(source: &RpfSource, abs_offset: u64, buf: &mut [u8]) -> Re
             let start = abs_offset as usize;
             let end = start
                 .checked_add(buf.len())
-                .ok_or_else(|| IoError::RpfBadEntry {
+                .ok_or_else(|| Error::RpfBadEntry {
                     message: format!(
                         "RPF read at {} of {} bytes overflows usize",
                         abs_offset,
@@ -305,7 +305,7 @@ pub(super) fn read_at(source: &RpfSource, abs_offset: u64, buf: &mut [u8]) -> Re
                     ),
                 })?;
             if end > bytes.len() {
-                return Err(IoError::UnexpectedEof {
+                return Err(Error::UnexpectedEof {
                     offset: abs_offset,
                     needed: buf.len(),
                     available: bytes.len().saturating_sub(start),
@@ -315,7 +315,7 @@ pub(super) fn read_at(source: &RpfSource, abs_offset: u64, buf: &mut [u8]) -> Re
             Ok(())
         }
         RpfSource::File(path) => {
-            let mut f = File::open(path).map_err(|e| IoError::FileReadFailed {
+            let mut f = File::open(path).map_err(|e| Error::FileReadFailed {
                 path: path.clone(),
                 source: e,
             })?;
@@ -337,14 +337,14 @@ pub(super) fn build_names(
         let raw_offset = e.name_offset();
         let absolute = (raw_offset as usize)
             .checked_shl(name_shift as u32)
-            .ok_or_else(|| IoError::RpfBadEntry {
+            .ok_or_else(|| Error::RpfBadEntry {
                 message: format!(
                     "name_offset {} << {} overflows for entry {}",
                     raw_offset, name_shift, i
                 ),
             })?;
         if absolute >= name_heap.len() {
-            return Err(IoError::RpfBadEntry {
+            return Err(Error::RpfBadEntry {
                 message: format!(
                     "name_offset {} (>>{}) out of range for entry {}",
                     raw_offset, name_shift, i
@@ -356,10 +356,9 @@ pub(super) fn build_names(
             .position(|&b| b == 0)
             .map(|p| absolute + p)
             .unwrap_or(name_heap.len());
-        let s =
-            std::str::from_utf8(&name_heap[absolute..end]).map_err(|_| IoError::RpfBadEntry {
-                message: format!("entry {} has non-UTF8 name", i),
-            })?;
+        let s = std::str::from_utf8(&name_heap[absolute..end]).map_err(|_| Error::RpfBadEntry {
+            message: format!("entry {} has non-UTF8 name", i),
+        })?;
         // Long names can lock up the UI in CodeWalker; we cap the same way.
         //
         // ⚠ On a **character** boundary, not a byte index: `&s[..256]` panics
@@ -395,7 +394,7 @@ pub(super) fn build_tree(
     let root_dir = match &entries[0] {
         RpfEntry::Directory(d) => d,
         _ => {
-            return Err(IoError::RpfBadEntry {
+            return Err(Error::RpfBadEntry {
                 message: "RPF root entry is not a directory".into(),
             })
         }
@@ -483,7 +482,7 @@ fn fill_children(
         let entry_index = first_plus(frame.first, k, parent_node_idx)?;
         let entry = entries
             .get(entry_index as usize)
-            .ok_or_else(|| IoError::RpfBadEntry {
+            .ok_or_else(|| Error::RpfBadEntry {
                 message: format!(
                     "child entry {} out of range (entry_count={})",
                     entry_index,
@@ -496,7 +495,7 @@ fn fill_children(
             .copied()
             .unwrap_or(u32::MAX);
         if already != u32::MAX {
-            return Err(IoError::RpfBadEntry {
+            return Err(Error::RpfBadEntry {
                 message: format!(
                     "entry {} is claimed by two directories (already node {}); \
                      the directory table has a cycle",
@@ -559,7 +558,7 @@ fn is_zstd(bytes: &[u8]) -> bool {
 
 /// Decode a zstd frame, refusing one that expands past the `limit` bytes the entry declares.
 fn zstd_bounded(bytes: &[u8], limit: usize) -> Result<Vec<u8>> {
-    let refuse = |e: &dyn std::fmt::Display| IoError::DecompressionFailed(e.to_string());
+    let refuse = |e: &dyn std::fmt::Display| Error::DecompressionFailed(e.to_string());
     let decoder = ruzstd::decoding::StreamingDecoder::new(bytes).map_err(|e| refuse(&e))?;
     let mut out = Vec::new();
     decoder
@@ -570,7 +569,7 @@ fn zstd_bounded(bytes: &[u8], limit: usize) -> Result<Vec<u8>> {
 }
 
 fn first_plus(first: u32, k: u32, parent_node_idx: u32) -> Result<u32> {
-    first.checked_add(k).ok_or_else(|| IoError::RpfBadEntry {
+    first.checked_add(k).ok_or_else(|| Error::RpfBadEntry {
         message: format!("child index overflow at parent node {}", parent_node_idx),
     })
 }
@@ -589,7 +588,7 @@ fn read_big_resource_size(
 impl RpfArchive {
     /// The file at `path`, decrypted and inflated: [`BodyForm::Decoded`].
     pub fn read(&self, path: &str) -> Result<Vec<u8>> {
-        let entry = self.find(path).ok_or_else(|| IoError::RpfBadEntry {
+        let entry = self.find(path).ok_or_else(|| Error::RpfBadEntry {
             message: format!("no file `{path}` in the archive"),
         })?;
         self.read_entry(entry)
@@ -629,7 +628,7 @@ impl RpfArchive {
                 BodyForm::AsStored => self.resource_bytes_as_stored(entry_index),
             },
             Some(RpfEntry::Binary(_)) => self.binary_with_form(entry_index, form),
-            _ => Err(IoError::RpfBadEntry {
+            _ => Err(Error::RpfBadEntry {
                 message: format!("entry {entry_index} has no body"),
             }),
         }
@@ -642,7 +641,7 @@ impl RpfArchive {
     fn resource_bytes_as_stored(&self, entry_index: u32) -> Result<Vec<u8>> {
         let entry = self
             .resource_entry(entry_index)
-            .ok_or_else(|| IoError::RpfBadEntry {
+            .ok_or_else(|| Error::RpfBadEntry {
                 message: format!("entry {entry_index} is not a resource"),
             })?;
         self.body(entry.file_offset, entry.consumed_size as usize)
@@ -651,7 +650,7 @@ impl RpfArchive {
     /// `len` bytes of the archive at `file_offset`, refused before they are allocated when they lie past its end.
     fn body(&self, file_offset: u64, len: usize) -> Result<Vec<u8>> {
         if file_offset.saturating_add(len as u64) > self.size {
-            return Err(IoError::UnexpectedEof {
+            return Err(Error::UnexpectedEof {
                 offset: file_offset,
                 needed: len,
                 available: usize::try_from(self.size.saturating_sub(file_offset))
@@ -675,7 +674,7 @@ impl RpfArchive {
         let crypto = self.keys.as_ref();
         let entry = self
             .binary_entry(entry_index)
-            .ok_or_else(|| IoError::RpfBadEntry {
+            .ok_or_else(|| Error::RpfBadEntry {
                 message: format!("entry {entry_index} is not a binary file"),
             })?;
         let mut on_disk = self.body(entry.file_offset, entry.read_size() as usize)?;
@@ -693,7 +692,7 @@ impl RpfArchive {
                 _ => dat_decompress_bounded(body, wanted)?,
             };
             if decompressed.len() != wanted {
-                return Err(IoError::DecompressionFailed(format!(
+                return Err(Error::DecompressionFailed(format!(
                     "expected {} bytes, got {}",
                     entry.uncompressed_size,
                     decompressed.len()
@@ -767,7 +766,7 @@ impl RpfArchive {
         let crypto = self.keys.as_ref();
         let entry = self
             .resource_entry(entry_index)
-            .ok_or_else(|| IoError::RpfBadEntry {
+            .ok_or_else(|| Error::RpfBadEntry {
                 message: format!("entry {} is not a resource", entry_index),
             })?
             .clone();
@@ -779,7 +778,7 @@ impl RpfArchive {
             _ => 0,
         };
         if consumed < slot {
-            return Err(IoError::RpfBadEntry {
+            return Err(Error::RpfBadEntry {
                 message: format!(
                     "resource entry {} too small ({} bytes; need at least 16 for header slot)",
                     entry_index, consumed
@@ -849,14 +848,14 @@ impl RpfArchive {
         }
         let bin = self
             .binary_entry(entry_index)
-            .ok_or_else(|| IoError::RpfBadEntry {
+            .ok_or_else(|| Error::RpfBadEntry {
                 message: format!(
                     "entry {} is not a binary file (cannot open as nested RPF)",
                     entry_index
                 ),
             })?;
         if bin.is_compressed() {
-            return Err(IoError::RpfBadEntry {
+            return Err(Error::RpfBadEntry {
                 message: format!(
                     "entry {} is a compressed nested RPF (unsupported)",
                     entry_index

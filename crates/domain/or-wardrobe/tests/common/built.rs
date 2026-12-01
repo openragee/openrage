@@ -57,7 +57,7 @@ pub fn ytd(textures: &[Tex]) -> Vec<u8> {
             width: t.width,
             height: t.height,
             depth: 1,
-            mip_stride: t.format.legacy_mip_stride(t.width.into()) as u16,
+            mip_stride: t.format.gen8_mip_stride(t.width.into()) as u16,
             format: t.format.to_raw_format(),
             mip_count: t.stored(),
             backing_store: vec![0; size.next_multiple_of(unit)],

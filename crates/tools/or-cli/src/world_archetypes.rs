@@ -8,7 +8,7 @@ use or_io::container::resource::ResourceType;
 use or_io::decl::{Gen8, Gen9};
 use or_io::gta5::{File as _, GtaDrawable, GtaFragType, PgDictionary};
 use or_io::meta::binary::parse_meta_binary_full;
-use or_io::meta::{Diagnostics, ErrorMode};
+use or_io::meta::{DecodeGaps, ErrorMode};
 use or_io::Generation;
 use or_world_gta5::generate::{self, Agreement, AssetKind, Authoring, Closeness, DrawableFacts};
 use or_world_gta5::map_types::MapTypes;
@@ -186,7 +186,7 @@ pub fn run(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut diags = Diagnostics::new(ErrorMode::Lenient);
+    let mut diags = DecodeGaps::new(ErrorMode::Lenient);
     let (donor_tree, layout) =
         match parse_meta_binary_full(crate::meta::schema(), &bytes, &mut diags) {
             Ok(pair) => pair,
@@ -270,7 +270,7 @@ fn written(
 ) -> ExitCode {
     // ⚠ Read back before writing. An encoder whose output its own reader
     // does not return is one the game will not open either.
-    let mut diags = Diagnostics::new(ErrorMode::Lenient);
+    let mut diags = DecodeGaps::new(ErrorMode::Lenient);
     let back = match parse_meta_binary_full(crate::meta::schema(), encoded, &mut diags) {
         Ok((back, _)) => back,
         Err(e) => {

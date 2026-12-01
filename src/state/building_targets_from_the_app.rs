@@ -29,7 +29,7 @@ fn legacy_ytd() -> Vec<u8> {
         height: 16,
         depth: 1,
         mip_count: 1,
-        mip_stride: u16::try_from(format.legacy_mip_stride(16)).unwrap(),
+        mip_stride: u16::try_from(format.gen8_mip_stride(16)).unwrap(),
         format: format.to_raw_format(),
         backing_store: vec![0x5a; format.total_size(16, 16, 1) as usize],
         ..Default::default()

@@ -73,7 +73,7 @@ update, spawning and updating alike.
 | `ptxu_Light` | Kept as the lights of the last update and drawn as spheres of the game's `point` pass, or as cones of its `spot` pass where the rule's light type is not nought ([Viewport_Shading_Modes.md](Viewport_Shading_Modes.md)) |
 | `ptxu_FogVolume` | Kept as the volumes of the last update and drawn over the lit frame by the game's `vfx_fogvolume` effect ([Viewport_Shading_Modes.md](Viewport_Shading_Modes.md)) |
 | `ptxu_Decal` | Not drawn: the decal splats the deferred path drew went with it, and the game's own pass for them is not wired |
-| `ptxu_Fire` | Not a `Behaviour` variant; a stub dispatched by type hash reports collisions to the fire sink |
+| `ptxu_Fire` | Not a `Behaviour` variant; a stub dispatched by type hash marks its particles as colliding, and nothing burns |
 | `ptxu_DecalTrail` | A no-op stub, as the engine's is empty |
 | Any other unknown | Dropped from dispatch, with one warning per type hash per process |
 

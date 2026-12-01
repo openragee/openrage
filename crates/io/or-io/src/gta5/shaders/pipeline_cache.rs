@@ -23,10 +23,6 @@ pub enum PipelineCacheError {
     Invalid { at: usize, why: String },
     #[error("a code blob is native GPU code of the console the cache was built for: no other device runs it and nothing translates it, so it is not read")]
     NativeCode,
-    #[error("a metadata blob's fields past its size rule are not decoded, so it is not read")]
-    MetadataNotDecoded,
-    #[error("saving a pipeline cache is refused: OpenRage reads GTA VI's files and writes none, and how a pipeline's key is formed is not known")]
-    ReadOnly,
 }
 
 type Read<T> = Result<T, PipelineCacheError>;
@@ -260,21 +256,6 @@ impl PipelineCache {
             tail_len: b.len() - tail_at,
             roles: held,
         })
-    }
-
-    /// Always refused: see [`PipelineCacheError::NativeCode`].
-    pub fn code(&self, _index: usize) -> Result<&[u8], PipelineCacheError> {
-        Err(PipelineCacheError::NativeCode)
-    }
-
-    /// Always refused: see [`PipelineCacheError::MetadataNotDecoded`].
-    pub fn metadata(&self, _index: usize) -> Result<&[u8], PipelineCacheError> {
-        Err(PipelineCacheError::MetadataNotDecoded)
-    }
-
-    /// Always refused: see [`PipelineCacheError::ReadOnly`].
-    pub fn save(&self) -> Result<Vec<u8>, PipelineCacheError> {
-        Err(PipelineCacheError::ReadOnly)
     }
 }
 

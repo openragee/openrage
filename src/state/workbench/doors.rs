@@ -96,7 +96,7 @@ impl AppState {
             .clone()
             .ok_or(crate::i18n::tr(NEEDS_A_PROJECT))?;
         let root = or_project::project_folder(&project);
-        let made = create::new_source(&root, kind, name.trim())?;
+        let made = create::new_source(&root, kind, name.trim()).map_err(|p| p.to_string())?;
         let label = KINDS
             .iter()
             .find(|k| k.kind == kind)

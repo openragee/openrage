@@ -11,8 +11,8 @@ use or_io::gta6::headerless::{
 };
 use or_renderer::MeshVertex;
 use or_world::pick::{Shape, ShapeLod};
+use or_world_gta6::index::{ModelRef, WorldIndex};
 
-use super::index::{ModelRef, WorldIndex};
 use super::texture::Places;
 
 #[cfg(test)]

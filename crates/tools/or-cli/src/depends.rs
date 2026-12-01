@@ -15,7 +15,7 @@ use or_io::decl::Gen8;
 use or_io::gta5::gen8::GrcTexture;
 use or_io::gta5::{File as _, GtaDrawable, GtaFragType, PgDictionary};
 use or_io::meta::binary::parse_meta_binary_full;
-use or_io::meta::{Diagnostics, ErrorMode, MetaInstance};
+use or_io::meta::{DecodeGaps, ErrorMode, MetaInstance};
 use or_world_gta5::{
     ArchetypeAssetIndex, Catalogue, InstallTables, Kind, ModelContents, PlacementIndex, Via,
 };
@@ -102,7 +102,7 @@ fn parse(bytes: &[u8]) -> Option<MetaInstance> {
     if body.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'<') {
         return or_io::meta::instance::parser::parse_meta(schema, body).ok();
     }
-    let mut diags = Diagnostics::new(ErrorMode::Lenient);
+    let mut diags = DecodeGaps::new(ErrorMode::Lenient);
     parse_meta_binary_full(schema, bytes, &mut diags)
         .ok()
         .map(|(inst, _)| inst)

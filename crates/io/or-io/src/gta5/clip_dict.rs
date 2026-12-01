@@ -58,9 +58,9 @@ where
         _: &mut [(u32, Value)],
         _: usize,
         _: &Cx,
-    ) -> Result<(), OwnedError> {
+    ) -> Result<(), Error> {
         let used = self.entries().count();
-        raw.used = u16::try_from(used).map_err(|_| OwnedError::Invalid {
+        raw.used = u16::try_from(used).map_err(|_| Error::Invalid {
             what: "AtMap.hash".into(),
             why: format!("{used} entries, and the count is sixteen bits"),
         })?;
@@ -375,7 +375,7 @@ pub type Bucketed<'a, T> = (usize, View<'a, __AtMapEntryRaw<T>>);
 /// Every entry of a map, bucket by bucket, each with its bucket's index.
 pub fn entries<'a, T: Record>(
     map: &View<'a, __AtMapRaw<T>>,
-) -> Result<Vec<Bucketed<'a, T>>, ViewError> {
+) -> Result<Vec<Bucketed<'a, T>>, Error> {
     let buckets = map.hash()?;
     let mut out = Vec::new();
     for b in 0..buckets.len() {
@@ -384,7 +384,7 @@ pub fn entries<'a, T: Record>(
         while let Some(entry) = next {
             guard += 1;
             if guard > usize::from(map.used) + 1 {
-                return Err(ViewError::BadPointer {
+                return Err(Error::BadPointer {
                     ty: <__AtMapEntryRaw<T> as Described>::name().into(),
                     field: "next",
                     address: entry.next.raw(),
@@ -416,7 +416,7 @@ pub enum Broken {
         slots: usize,
     },
     #[error("{0}")]
-    View(#[from] ViewError),
+    View(#[from] Error),
 }
 
 /// A map's entry count and its buckets, checked against its keys.

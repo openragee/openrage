@@ -127,7 +127,7 @@ impl MetaDocument {
         let parse_result = or_io::meta::MetaDocument::parse(meta_schema(), bytes.clone());
         let layout = parse_result.as_ref().ok().and_then(|d| d.layout.as_ref());
         let strings = match layout.map(|l| &l.container) {
-            Some(ContainerLayout::Pso(p)) if p.is_table_form() || p.is_gta6() => {
+            Some(ContainerLayout::Pso(p)) if p.is_table_form() || p.is_gta_vi() => {
                 DocumentStrings::of(&bytes, super::gta6_meta_strings::install_keys)
             }
             _ => DocumentStrings::default(),
@@ -395,7 +395,7 @@ impl MetaDocument {
     pub fn keeps_a_checksum(&self) -> bool {
         use or_io::meta::binary::ContainerLayout;
         let pso = matches!(self.layout.as_ref().map(|l| &l.container),
-            Some(ContainerLayout::Pso(p)) if p.is_table_form() || p.is_gta6());
+            Some(ContainerLayout::Pso(p)) if p.is_table_form() || p.is_gta_vi());
         pso && or_io::meta::binary::pso::keeps_stale_checksum(&self.raw_bytes)
     }
 
@@ -406,7 +406,7 @@ impl MetaDocument {
     pub fn is_gta_vi_body(&self) -> bool {
         use or_io::meta::binary::ContainerLayout;
         match self.layout.as_ref().map(|l| &l.container) {
-            Some(ContainerLayout::Pso(p)) => p.is_table_form() || p.is_gta6(),
+            Some(ContainerLayout::Pso(p)) => p.is_table_form() || p.is_gta_vi(),
             Some(ContainerLayout::Rbm(rbm)) => rbm.seal.is_none(),
             _ => false,
         }

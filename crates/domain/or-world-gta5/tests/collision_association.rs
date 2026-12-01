@@ -7,10 +7,10 @@ use std::sync::Arc;
 use glam::{Affine3A, Vec3};
 use or_io::gta5::{PhBoundAny, PhPolygon};
 use or_world::collision::{
-    associate, Association, AssociationOptions, BoundCollider, CollisionSet, LeafAssociation,
-    OrientedBox, Reason, BOX_SLACK, GROUND_STEP, SHARED_CORNER,
+    associate, Association, AssociationOptions, CollisionSet, LeafAssociation, OrientedBox, Reason,
+    BOX_SLACK, GROUND_STEP, SHARED_CORNER,
 };
-use or_world_gta5::collision::OfBound;
+use or_world_gta5::collision::bound_collider;
 
 #[path = "support/bounds.rs"]
 mod bounds;
@@ -129,7 +129,7 @@ impl Town {
 }
 
 fn set_of(bound: PhBoundAny, place: Affine3A) -> CollisionSet<&'static str> {
-    let collider = BoundCollider::new(&bound).expect("a bound built by hand is whole");
+    let collider = bound_collider(&bound).expect("a bound built by hand is whole");
     let mut set = CollisionSet::new();
     set.add("area", Arc::new(collider), place)
         .expect("a placement");

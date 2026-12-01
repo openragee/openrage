@@ -23,6 +23,8 @@ use or_io::container::rpf::{
 use or_io::meta::{MetaDocument, MetaInstance, SchemaLibrary, Value};
 use serde::Serialize;
 
+use crate::rpf9::load_resolver;
+
 /// A body past this many bytes, stored or inflated, is not read for a summary.
 const SUMMARY_CAP: u64 = 16 << 20;
 /// Real nesting is shallow; a table nested deeper than this is reported rather than followed.
@@ -177,11 +179,6 @@ fn usage(msg: &str) -> ExitCode {
     eprintln!("Error: {msg}");
     eprintln!("{USAGE}");
     ExitCode::from(2)
-}
-
-/// Bundled names supplemented by `dir` or `OPENRAGE_GTA6_NAMES`, and the local vocabulary.
-fn load_resolver(dir: Option<&Path>) -> NameResolver {
-    crate::gta6_name_sources::load(dir)
 }
 
 fn diff_files(

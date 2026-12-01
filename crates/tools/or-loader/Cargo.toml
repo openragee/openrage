@@ -17,7 +17,7 @@ name = "or_loader"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-windows-sys = { version = "0.59", features = [
+windows-sys = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_System_Diagnostics_Debug",

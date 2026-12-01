@@ -278,9 +278,9 @@ impl fmt::Display for BuildError {
 
 impl std::error::Error for BuildError {}
 
-impl From<BuildError> for crate::IoError {
+impl From<BuildError> for crate::Error {
     fn from(error: BuildError) -> Self {
-        crate::IoError::SerializationFailed {
+        crate::Error::SerializationFailed {
             offset: 0,
             message: error.to_string(),
         }

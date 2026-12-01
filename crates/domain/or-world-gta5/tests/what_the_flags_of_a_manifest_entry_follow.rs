@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use or_io::container::rpf::crypto::{extract_keys, Gta5RetailCryptoProvider};
 use or_io::container::RpfCryptoProvider;
 use or_io::meta::binary::parse_meta_binary_full;
-use or_io::meta::{Diagnostics, MetaInstance, Value};
+use or_io::meta::{DecodeGaps, MetaInstance, Value};
 use or_test_support::{game_roots, skip_install, GAME_ROOT_ENV};
 use or_title::game::Game;
 use or_title::{build_mounted_game, DlcCutoff, GtaInstall, MountedGame};
@@ -150,7 +150,7 @@ fn measure(game: &MountedGame) -> Figures {
             scope.spawn(|| {
                 while let Some(logical) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let read = game.vfs.open(logical).and_then(|bytes| {
-                        parse_meta_binary_full(library, &bytes, &mut Diagnostics::lenient()).ok()
+                        parse_meta_binary_full(library, &bytes, &mut DecodeGaps::lenient()).ok()
                     });
                     let Some((root, _)) = read else {
                         unread.fetch_add(1, Ordering::Relaxed);
@@ -198,7 +198,7 @@ fn measure(game: &MountedGame) -> Figures {
     let mut stated_types: BTreeSet<u32> = BTreeSet::new();
     for path in &manifests {
         let read = game.vfs.open(path).and_then(|bytes| {
-            parse_meta_binary_full(library, &bytes, &mut Diagnostics::lenient()).ok()
+            parse_meta_binary_full(library, &bytes, &mut DecodeGaps::lenient()).ok()
         });
         let Some((root, _)) = read.filter(|(root, _)| Manifest::new(root).is_some()) else {
             continue;

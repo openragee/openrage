@@ -56,7 +56,9 @@ pub(crate) fn a_built_pack(root: &Path, kind: OutputKind) -> PathBuf {
     Project::create(&file, &container, &[handling]).unwrap();
     let plans = or_wardrobe::plans(&Project::load(&file).unwrap(), "out").unwrap();
     let out = root.join("built");
-    let cook = |source: &Path, scratch: &Path| or_source::cook::cook_source(source, scratch);
+    let cook = |source: &Path, scratch: &Path| {
+        or_source::cook::cook_source(source, scratch).map_err(or_source::cook::sentences)
+    };
     let (built, stopped) =
         build_all_with(&plans, &out, &ParamRemap::default(), Some(&cook as &Cook));
     assert!(stopped.is_none(), "{stopped:?}");

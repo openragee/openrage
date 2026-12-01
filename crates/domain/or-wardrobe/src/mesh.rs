@@ -24,13 +24,12 @@ use or_source::asset::{How, Source};
 use or_source::models::{self, Dictionary, Extraction, Rules};
 use serde::Serialize;
 
-use crate::edit::{garment_mut, Copying, Error, Revision, Watch};
+use crate::edit::{garment_mut, write_with_revision, Copying, Error, Revision, Watch};
 use crate::facts::{is_source, stays_inside};
 use crate::import::protected;
 use crate::intake::Scratch;
 use crate::model::Wardrobe;
 use crate::names::{Component, Slot};
-use crate::textures;
 
 pub(crate) mod embedded;
 mod materials;
@@ -814,7 +813,7 @@ pub fn run(
         copying.undo();
         return Err(e);
     }
-    let revision = textures::finish(folder, before, &wardrobe, copying)?;
+    let revision = write_with_revision(folder, before, &wardrobe, copying)?;
     Ok((report, revision))
 }
 
@@ -844,7 +843,7 @@ pub fn run_many(
             return Err(e);
         }
     };
-    let revision = textures::finish(folder, before, &wardrobe, copying)?;
+    let revision = write_with_revision(folder, before, &wardrobe, copying)?;
     Ok((report, revision))
 }
 
@@ -918,11 +917,11 @@ fn run_in(
     let (paths, _) = models_of(wardrobe, id)?;
     let total = paths.len() as u64;
     for (n, rel) in paths.iter().enumerate() {
-        watch.check()?;
+        watch.stop_if_asked()?;
         watch.progress.reached(n as u64, total);
         watch.progress.now_on(rel.clone());
         let mut skipped = Vec::new();
-        match one(copying, scratch, folder, rel, op, skeleton, &mut skipped) {
+        match remake_model(copying, scratch, folder, rel, op, skeleton, &mut skipped) {
             Ok(Some(done)) => {
                 let g = garment_mut(wardrobe, id)?;
                 for model in g.model.iter_mut().chain(g.alternates.iter_mut()) {
@@ -950,7 +949,7 @@ fn run_in(
 }
 
 /// One model: its new source, or none where the operation had nothing to do to it, in which case `skipped` holds what the operation said of why.
-fn one(
+fn remake_model(
     copying: &mut Copying,
     scratch: &mut Scratch,
     folder: &Path,

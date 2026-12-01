@@ -3,7 +3,7 @@
 use std::fmt;
 
 use super::header::{RpfEncryption, RPF7_MAGIC};
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 const RSC5_MAGIC: u32 = 0x0543_5352;
 const RSC6_MAGIC: u32 = 0x0643_5352;
@@ -147,7 +147,7 @@ impl RpfVersion {
             (Self::Rpf8, RpfEncryption::None | RpfEncryption::Open) => Ok(0xFF),
             (_, RpfEncryption::None | RpfEncryption::Open) => Ok(0),
             (_, RpfEncryption::Tagged(raw) | RpfEncryption::Other(raw)) => Ok(raw),
-            (_, mode) => Err(IoError::RpfEncryptionUnsupported {
+            (_, mode) => Err(Error::RpfEncryptionUnsupported {
                 key_id: mode.to_raw(),
             }),
         }

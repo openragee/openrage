@@ -112,11 +112,11 @@ impl AtString {
         _: &mut [(u32, Value)],
         _: usize,
         _: &Cx,
-    ) -> Result<(), OwnedError> {
+    ) -> Result<(), Error> {
         let length = u16::try_from(self.data.len())
             .ok()
             .filter(|l| *l < u16::MAX)
-            .ok_or_else(|| OwnedError::Invalid {
+            .ok_or_else(|| Error::Invalid {
                 what: "AtString.data".into(),
                 why: format!("{} bytes, and its length is sixteen bits", self.data.len()),
             })?;
@@ -177,7 +177,7 @@ where
         kids: &mut [(u32, Value)],
         at: usize,
         _: &Cx,
-    ) -> Result<(), OwnedError> {
+    ) -> Result<(), Error> {
         if Self::codes_are_sorted(&self.codes) || self.codes.len() != self.entries.len() {
             return Ok(());
         }
@@ -270,10 +270,10 @@ impl Bits {
     }
 
     /// `word` with the range set to `value`, refused as `what` where the range cannot hold it.
-    pub fn put(self, word: u32, value: usize, what: &str) -> Result<u32, OwnedError> {
+    pub fn put(self, word: u32, value: usize, what: &str) -> Result<u32, Error> {
         match u32::try_from(value) {
             Ok(v) if u64::from(v) >> self.width == 0 => Ok((word & !self.mask()) | (v << self.low)),
-            _ => Err(OwnedError::Invalid {
+            _ => Err(Error::Invalid {
                 what: what.into(),
                 why: format!("{value}, and it is {} bits wide", self.width),
             }),
@@ -292,7 +292,7 @@ impl Bits {
         at: usize,
         value: usize,
         what: &str,
-    ) -> Result<(), OwnedError> {
+    ) -> Result<(), Error> {
         let w = self.put(word(carry, at), value, what)?;
         carry.hide(at, w);
         Ok(())

@@ -15,7 +15,7 @@ use std::ffi::CStr;
 pub use or_io_macros::record;
 
 pub use crate::desc::Image;
-pub use crate::error::OwnedError;
+pub use crate::error::Error;
 pub use describe::{describe, intern, root, Reach};
 pub use file::{kind_name, File, HasOrigin, Origin};
 #[cfg(feature = "gta5")]
@@ -30,13 +30,13 @@ pub use prim::{
     Array, Bool8, Count, Hash32, MemberPtr, Open, PhysPtr, Ptr, Str, Trailing, Vec2, Vec3, Vec4,
 };
 pub use record::{Aligned, Doc, Edit, RawRecord, RecordMut, RunMut, Saved};
-pub use view::{Access, RawView, Run, View, ViewError};
+pub use view::{Access, RawView, Run, View};
 
 use crate::desc::{
     AddressSpace, CountSource, FieldRepr, IntWidth, PackEnum, PackType, Pointee, Scalar,
 };
 
-pub type Result<T, E = ViewError> = std::result::Result<T, E>;
+pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 /// Every bit pattern of `size_of::<Self>()` bytes is a valid `Self`, and
 /// `Self` holds no padding, no reference and nothing with a destructor.

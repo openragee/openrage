@@ -24,7 +24,8 @@ use std::path::{Component, Path, PathBuf};
 use or_io::meta::binary::hash_index::with_public_names_only;
 use or_io::meta::binary::parse_meta_binary_full;
 use or_io::meta::canonical;
-use or_io::meta::{detect_binary_format, Diagnostics, MetaDocument, SchemaLibrary, SourceFormat};
+use or_io::meta::{detect_binary_format, DecodeGaps, MetaDocument, SchemaLibrary, SourceFormat};
+use or_io::Generation;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -133,7 +134,7 @@ fn canonical_xml(bytes: &[u8], extension: &str) -> Result<String, Vec<Problem>> 
                 .to_string(),
         ));
     }
-    let mut diagnostics = Diagnostics::lenient();
+    let mut diagnostics = DecodeGaps::lenient();
     let (instance, layout) = parse_meta_binary_full(&empty, bytes, &mut diagnostics)
         .map_err(|e| refused(e.to_string()))?;
     let xml = canonical::export(&instance, &layout).map_err(|e| refused(e.to_string()))?;
@@ -177,7 +178,7 @@ fn compile_named(base: &[u8], xml: &[u8]) -> Result<Vec<u8>, Vec<Problem>> {
         return Ok(xml.to_vec());
     };
     let empty = SchemaLibrary::default();
-    let mut diagnostics = Diagnostics::lenient();
+    let mut diagnostics = DecodeGaps::lenient();
     let (_, layout) = parse_meta_binary_full(&empty, base, &mut diagnostics)
         .map_err(|e| refused(format!("the base does not read: {e}")))?;
     let typed = canonical::typed_by(&empty, Some(&layout));
@@ -203,7 +204,8 @@ fn publish(
         extra: Default::default(),
     };
     // A metadata file has no RSC7 layout of its own to name, so the default one stands.
-    let mut manifest = AssetManifest::new(KIND, name, "gen8", origin).map_err(|p| vec![p])?;
+    let mut manifest =
+        AssetManifest::new(KIND, name, Generation::Gen8, origin).map_err(|p| vec![p])?;
     let compile = Compile {
         extension: extension.to_string(),
         base: sha256_hex(base),
@@ -300,7 +302,7 @@ impl Inputs {
         })?;
         // ⚠ A file the readers refuse would be shipped as a file the game misreads.
         if detect_binary_format(&bytes).is_some() {
-            let mut diagnostics = Diagnostics::lenient();
+            let mut diagnostics = DecodeGaps::lenient();
             parse_meta_binary_full(&SchemaLibrary::default(), &bytes, &mut diagnostics).map_err(
                 |e| {
                     vec![problem(
@@ -364,7 +366,7 @@ impl Inputs {
             return bytes == self.xml.as_slice();
         }
         let exported = with_public_names_only(|| {
-            let mut diagnostics = Diagnostics::lenient();
+            let mut diagnostics = DecodeGaps::lenient();
             let (instance, layout) =
                 parse_meta_binary_full(&SchemaLibrary::default(), bytes, &mut diagnostics).ok()?;
             canonical::export(&instance, &layout).ok()

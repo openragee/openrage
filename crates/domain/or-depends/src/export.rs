@@ -112,7 +112,7 @@ pub fn export(
                 edge.kind,
                 edge.name,
                 file.logical,
-                why(edge.via)
+                reason_of(edge.via)
             ));
         }
     }
@@ -121,7 +121,7 @@ pub fn export(
 }
 
 /// Why an edge's file is in a set, in the words the manifest gives.
-pub fn why(via: Via) -> &'static str {
+pub fn reason_of(via: Via) -> &'static str {
     match via {
         Via::ArchetypeAsset => "the model, which holds its own skeleton where it has one",
         Via::ArchetypeTextureDictionary => "the textures the archetype names",

@@ -19,7 +19,7 @@ use super::gta6_content::{decrypt_extent, framing_reject_reason};
 use super::gta6_mount::{open_at, Gta6Mount};
 use super::rpf9::{Rpf9Header, RPF9_HEADER_SIZE};
 use super::rpf9_toc::GtaViKeys;
-use crate::error::IoError;
+use crate::error::Error;
 
 /// The content cipher type the reader opens; a body under any other is not re-enciphered.
 const CONTENT_CIPHER_TYPE: u16 = 17;
@@ -93,7 +93,7 @@ pub struct PatchReport {
 #[derive(Debug, thiserror::Error)]
 pub enum PatchRefusal {
     #[error("the archive could not be read: {0}")]
-    Archive(#[from] IoError),
+    Archive(#[from] Error),
     #[error("the archive at {base:#x} has no row {entry} that states where its body is")]
     NoRow { base: u64, entry: u32 },
     #[error(
@@ -217,7 +217,7 @@ pub fn write_patched_copy(
     out: &Path,
     keys: &GtaViKeys,
     patches: &[BodyPatch],
-) -> Result<PatchReport, IoError> {
+) -> Result<PatchReport, Error> {
     if out.exists() {
         return Err(bad(format!(
             "{} exists, and a patched copy is written only to a new file",
@@ -244,7 +244,7 @@ pub fn write_planned_copy(
     out: &Path,
     keys: &GtaViKeys,
     plans: Vec<PatchPlan>,
-) -> Result<PatchReport, IoError> {
+) -> Result<PatchReport, Error> {
     write_planned_copy_with(source, out, keys, plans, &mut |_, _| true).map_err(|refusal| {
         match refusal {
             CopyRefusal::Io(e) => e,
@@ -257,7 +257,7 @@ pub fn write_planned_copy(
 #[derive(Debug, thiserror::Error)]
 pub enum CopyRefusal {
     #[error(transparent)]
-    Io(#[from] IoError),
+    Io(#[from] Error),
     #[error(
         "writing {} was stopped before it ended, and the partly written file is removed",
         .out.display()
@@ -283,7 +283,7 @@ pub fn write_planned_copy_with(
         ))
         .into());
     }
-    let mut src = File::open(source).map_err(IoError::from)?;
+    let mut src = File::open(source).map_err(Error::from)?;
     let mut spans: Vec<(u64, u64)> = Vec::new();
     for (i, plan) in plans.iter().enumerate() {
         if plans[..i]
@@ -335,7 +335,7 @@ pub fn write_planned_copy_with(
         .write(true)
         .create_new(true)
         .open(&partial)
-        .map_err(IoError::from)
+        .map_err(Error::from)
         .and_then(|mut copy| {
             stopped = !copy_ticking(&mut src, &mut copy, tick)?;
             if stopped {
@@ -367,14 +367,14 @@ pub fn write_planned_copy_with(
     })
 }
 
-fn bad(why: String) -> IoError {
-    IoError::Invalid {
+fn bad(why: String) -> Error {
+    Error::Invalid {
         what: "a patched copy of a GTA VI archive".into(),
         why,
     }
 }
 
-fn read_at<R: Read + Seek>(src: &mut R, at: u64, len: u64) -> Result<Vec<u8>, IoError> {
+fn read_at<R: Read + Seek>(src: &mut R, at: u64, len: u64) -> Result<Vec<u8>, Error> {
     src.seek(SeekFrom::Start(at))?;
     let mut buf = vec![0u8; len as usize];
     src.read_exact(&mut buf)?;
@@ -387,7 +387,7 @@ fn patch_and_prove(
     copy: &mut File,
     writes: &[(u64, &[u8])],
     spans: &[(u64, u64)],
-) -> Result<(), IoError> {
+) -> Result<(), Error> {
     for &(at, bytes) in writes {
         copy.seek(SeekFrom::Start(at))?;
         copy.write_all(bytes)?;
@@ -408,7 +408,7 @@ pub fn copy_ticking(
     src: &mut File,
     copy: &mut File,
     tick: &mut dyn FnMut(u64, u64) -> bool,
-) -> Result<bool, IoError> {
+) -> Result<bool, Error> {
     let total = src.seek(SeekFrom::End(0))?;
     src.seek(SeekFrom::Start(0))?;
     if !tick(0, total) {
@@ -437,7 +437,7 @@ fn protected_spans<R: Read + Seek>(
     src: &mut R,
     keys: &GtaViKeys,
     base: u64,
-) -> Result<Vec<(u64, u64)>, IoError> {
+) -> Result<Vec<(u64, u64)>, Error> {
     let file_end = src.seek(SeekFrom::End(0))?;
     let mut mount = Gta6Mount::open_root(src, keys)?;
     let mut spans = Vec::new();
@@ -471,7 +471,7 @@ fn mount_spans<R: Read + Seek>(
     mount: &Gta6Mount,
     end: u64,
     spans: &mut Vec<(u64, u64)>,
-) -> Result<(), IoError> {
+) -> Result<(), Error> {
     let header = table_header(src, mount.base)?;
     // Nothing past the file's end can be written, so a span is cut at it and a header there skipped.
     let file_end = src.seek(SeekFrom::End(0))?;
@@ -506,7 +506,7 @@ fn mount_spans<R: Read + Seek>(
     Ok(())
 }
 
-fn table_header<R: Read + Seek>(src: &mut R, base: u64) -> Result<Rpf9Header, IoError> {
+fn table_header<R: Read + Seek>(src: &mut R, base: u64) -> Result<Rpf9Header, Error> {
     Rpf9Header::parse(&read_at(src, base, RPF9_HEADER_SIZE as u64)?)
 }
 
@@ -627,7 +627,7 @@ fn plan_in<R: Read + Seek>(
 pub fn every_table_span<R: Read + Seek>(
     src: &mut R,
     keys: &GtaViKeys,
-) -> Result<Vec<(u64, u64)>, IoError> {
+) -> Result<Vec<(u64, u64)>, Error> {
     let file_end = src.seek(SeekFrom::End(0))?;
     let mut spans = Vec::new();
     let mut todo = vec![(Gta6Mount::open_root(src, keys)?, file_end)];
@@ -710,7 +710,7 @@ fn row_chunks<R: Read + Seek>(
     let Some((at, len, real)) = extent(mount, entry) else {
         return Err(no_row);
     };
-    let end = source.seek(SeekFrom::End(0)).map_err(IoError::from)?;
+    let end = source.seek(SeekFrom::End(0)).map_err(Error::from)?;
     if at.checked_add(len).is_none_or(|x| x > end) {
         return Err(malformed(
             "has a stored extent that runs past the file".into(),

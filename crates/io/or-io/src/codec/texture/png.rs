@@ -3,11 +3,11 @@ use std::path::Path;
 use image::{ImageEncoder, ImageFormat};
 
 use super::image::RgbaImage;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 pub fn decode_png(bytes: &[u8]) -> Result<RgbaImage> {
     let decoded = image::load_from_memory_with_format(bytes, ImageFormat::Png)
-        .map_err(|e| IoError::InvalidData {
+        .map_err(|e| Error::InvalidData {
             context: format!("failed to decode PNG: {e}"),
         })?
         .into_rgba8();
@@ -23,7 +23,7 @@ pub fn decode_png(bytes: &[u8]) -> Result<RgbaImage> {
 pub fn encode_png(image: &RgbaImage) -> Result<Vec<u8>> {
     let expected = (image.width as usize) * (image.height as usize) * 4;
     if image.data.len() != expected {
-        return Err(IoError::InvalidData {
+        return Err(Error::InvalidData {
             context: format!(
                 "image buffer is {} bytes, expected {} for {}x{} RGBA8",
                 image.data.len(),
@@ -42,7 +42,7 @@ pub fn encode_png(image: &RgbaImage) -> Result<Vec<u8>> {
             image.height,
             image::ExtendedColorType::Rgba8,
         )
-        .map_err(|e| IoError::InvalidData {
+        .map_err(|e| Error::InvalidData {
             context: format!("failed to encode PNG: {e}"),
         })?;
     Ok(out)
@@ -50,7 +50,7 @@ pub fn encode_png(image: &RgbaImage) -> Result<Vec<u8>> {
 
 pub fn load_png(path: impl AsRef<Path>) -> Result<RgbaImage> {
     let path = path.as_ref();
-    let bytes = std::fs::read(path).map_err(|source| IoError::FileReadFailed {
+    let bytes = std::fs::read(path).map_err(|source| Error::FileReadFailed {
         path: path.to_path_buf(),
         source,
     })?;

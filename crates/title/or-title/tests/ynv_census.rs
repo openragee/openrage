@@ -23,7 +23,7 @@ use std::sync::Arc;
 use or_io::container::resource::YNV_FILE_VERSION;
 use or_io::container::rpf::crypto::{extract_keys, Gta5RetailCryptoProvider};
 use or_io::container::{ResourceEnvelope, RpfCryptoProvider, Rsc7};
-use or_io::decl::{Element, File, Owned, Param, Plain, Raw, Resource, View, ViewError};
+use or_io::decl::{Element, Error, File, Owned, Param, Plain, Raw, Resource, View};
 use or_io::gta5::navmesh::{
     items, AiSplitArray, CNavMesh, CNavMeshCompressedVertex, TAdjPoly, TNavMeshPoly, CHUNK_BYTES,
 };
@@ -73,7 +73,7 @@ struct Census {
 
 /// A split array's item count and start indices, as the file states them.
 fn stated<T: Owned>(
-    list: Result<Option<View<'_, Raw<AiSplitArray<T>>>>, ViewError>,
+    list: Result<Option<View<'_, Raw<AiSplitArray<T>>>>, Error>,
 ) -> (Option<u32>, Vec<u32>)
 where
     Raw<T>: Plain + Element + Param,

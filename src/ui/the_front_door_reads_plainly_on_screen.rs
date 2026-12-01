@@ -3,7 +3,8 @@
 //!
 //! Read through AccessKit and the painted text of whole frames of the shell, in the smallest window the editor has and the default one.
 
-use super::the_front_door_on_screen::{a_first_launch, names, shows};
+use super::frames_of_the_shell::{names, shows};
+use super::the_front_door_on_screen::a_first_launch;
 
 const SMALLEST: (u32, u32) = (1280, 720);
 

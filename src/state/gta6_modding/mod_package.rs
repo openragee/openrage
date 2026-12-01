@@ -16,7 +16,7 @@ use crate::state::document::{ArchiveId, RpfNodeId};
 use crate::state::jobs::{JobKind, Outcome, RunningJob, Then};
 use crate::state::rpf_node::{ArchiveSource, RpfNodeBacking};
 use crate::state::rpf_session::RpfEditSession;
-use crate::state::{AppState, DocPayload};
+use crate::state::{AppState, DocPayload, GateOutcome};
 
 /// The manifest a package folder holds.
 pub(crate) const MANIFEST: &str = "mod.json";
@@ -159,13 +159,6 @@ pub(crate) fn inside(root: &Path, path: &Path) -> bool {
         a == b || (a.canonicalize().ok()).is_some_and(|a| b.canonicalize().is_ok_and(|b| a == b))
     };
     same(root, path) || under(root, path).is_some()
-}
-
-/// Whether `path` or a folder above it is a GTA VI install.
-pub(crate) fn in_a_gta6_install(path: &Path) -> bool {
-    path.ancestors().any(|dir| {
-        or_title::Game::detect_from_root(dir).is_some_and(crate::state::gta_vi::read_by_scan)
-    })
 }
 
 /// Why a write into `folder`, which is in a game folder, is refused.
@@ -490,10 +483,13 @@ impl AppState {
         if self.gta6_package_job_runs() {
             return false;
         }
-        let in_game = (self.gta6_mods_install()).is_some_and(|install| inside(&install, &dir));
-        if in_game || in_a_gta6_install(&dir) {
-            self.show_error_toast(in_game_folder(&dir));
-            return false;
+        match self.gate_permits(Some(&dir)) {
+            GateOutcome::Proceed => {}
+            GateOutcome::Refused => return false,
+            GateOutcome::Confirm(_) => {
+                self.show_error_toast(in_game_folder(&dir));
+                return false;
+            }
         }
         let Some(rows) = self.gta6_package_rows(true) else {
             return false;

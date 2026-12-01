@@ -2754,7 +2754,7 @@ fn sgd5_head(at: u64, head: &[u8]) -> Option<u32> {
 /// for index kind 1, the length its count takes. A rule of [`Rpf9Header::parse`] it breaks is
 /// named on its row, since its table still bounds what follows.
 fn archive_head(head: &[u8]) -> Option<Rpf9Header> {
-    let header = Rpf9Header::read(head).ok()?;
+    let header = Rpf9Header::parse_unchecked(head).ok()?;
     let (raw, index_offset) = (&header.raw, header.index_offset);
     let width = match header.entry_count {
         0..=0xFF => 1,

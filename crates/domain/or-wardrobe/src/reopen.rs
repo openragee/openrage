@@ -207,7 +207,7 @@ impl Door {
 
     /// The error for `why` a file of the pack was refused: a stop, once somebody asked for one.
     pub(crate) fn refusal(&self, why: String) -> Error {
-        match self.watch.check() {
+        match self.watch.stop_if_asked() {
             Ok(()) => Error::Refused(why),
             Err(stopped) => stopped.into(),
         }
@@ -224,7 +224,7 @@ impl Door {
 
     /// Take one file of the pack, which is at `path` in it.
     pub(crate) fn take(&mut self, path: &str, in_pack: bool, bytes: Vec<u8>) -> Result<(), String> {
-        if self.watch.check().is_err() {
+        if self.watch.stop_if_asked().is_err() {
             return Err("stopped".into());
         }
         self.counted(path);
@@ -283,7 +283,7 @@ impl Door {
         kind: OutputKind,
         options: &Options,
     ) -> Result<Reopened, Error> {
-        self.watch.check()?;
+        self.watch.stop_if_asked()?;
         let imported = match import::import(
             &self.clothing(),
             &import::Options {
@@ -360,7 +360,7 @@ impl Door {
             claimed: &mut claimed,
         };
         for g in &mut wardrobe.garments {
-            watch.check()?;
+            watch.stop_if_asked()?;
             if let Some(rel) = g.model.take() {
                 g.model = sources.model(&rel)?;
             }
@@ -382,7 +382,7 @@ impl Door {
         }
         let refused = sources.refused;
         wardrobe.write(&clothing)?;
-        watch.check()?;
+        watch.stop_if_asked()?;
         let broken = broken_in(&wardrobe, &clothing);
 
         // The files of the pack that nothing used: the ones the import left out, the ones that were refused, and the rest.
@@ -412,7 +412,7 @@ impl Door {
         let mut members: Vec<PathBuf> = Vec::new();
         let files = into.join(FILES);
         for file in &kept {
-            watch.check()?;
+            watch.stop_if_asked()?;
             let rel = free_name(&files, &file.name);
             let to = files.join(&rel);
             std::fs::create_dir_all(to.parent().unwrap_or(&files))

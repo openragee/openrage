@@ -50,15 +50,15 @@ impl SourceFact {
 
     /// Whether the source is a model: a drawable, a set of them or a fragment.
     pub fn is_model(&self) -> bool {
-        matches!(self.kind.as_str(), "drawable" | "drawables" | "fragment")
+        or_source::is_model_kind(&self.kind)
     }
 
     pub fn is_textures(&self) -> bool {
-        self.kind == "textures"
+        self.kind == or_source::textures::KIND
     }
 
     pub fn is_metadata(&self) -> bool {
-        self.kind == "metadata"
+        self.kind == or_source::metadata::KIND
     }
 }
 
@@ -140,7 +140,7 @@ fn look(folder: &Path, path: &str, depth: Depth) -> Fact {
     }
     let described = match or_source::cook::describe(&dir) {
         Ok(described) => described,
-        Err(why) => return Fact::Unreadable(why),
+        Err(why) => return Fact::Unreadable(why.to_string()),
     };
     let digest = (depth >= Depth::Digest)
         .then(|| or_source::game_import::tree_digest(&dir).ok())

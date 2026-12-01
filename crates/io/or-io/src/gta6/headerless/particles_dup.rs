@@ -75,7 +75,7 @@ fn append(
     for (at, bytes) in std::iter::once((start, tail.bytes)).chain(tail.patches) {
         match v.get_mut(at..at + bytes.len()) {
             Some(slot) => slot.copy_from_slice(&bytes),
-            None => refuse("a copied word lies past the section's end")?,
+            None => no("a copied word lies past the section's end")?,
         }
     }
     let read = read_particle_effects(&grown.virtual_section, None)?;
@@ -91,7 +91,7 @@ fn append(
 /// The word at `at` read, `by` added, and written back.
 fn counted(t: &mut Tail, v: &Bytes, at: usize, by: u32) -> Result<()> {
     let Some(n) = v.u32("reference count", at)?.checked_add(by) else {
-        return refuse("a rule's reference count would pass its word");
+        return no("a rule's reference count would pass its word");
     };
     t.put(at, &n.to_le_bytes())
 }
@@ -115,10 +115,10 @@ pub fn duplicate_particle_event(body: &mut Rpf9Sections, effect: usize, event: u
         |v, base, list| event_copied(v, base, list, (effect, event), data),
         |mut list, _| {
             let Some(rule) = list.effects.get_mut(effect) else {
-                return refuse("the effect rule is not one of the list");
+                return no("the effect rule is not one of the list");
             };
             let Some(copy) = rule.events.get(event).cloned() else {
-                return refuse("the event to copy is not one of its effect rule's");
+                return no("the event to copy is not one of its effect rule's");
             };
             rule.events.push(copy);
             Ok(list)
@@ -139,10 +139,10 @@ fn event_copied(
 ) -> Result<Laid> {
     const WHAT: &str = "event";
     let Some(rule) = list.effects.get(effect) else {
-        return refuse("the effect rule is not one of the list");
+        return no("the effect rule is not one of the list");
     };
     let Some(ev) = rule.events.get(event) else {
-        return refuse("the event to copy is not one of its effect rule's");
+        return no("the event to copy is not one of its effect rule's");
     };
     let head = rule.at as usize + 0x38;
     let (events, count, _) = array(v, WHAT, head, false)?;
@@ -166,7 +166,7 @@ fn event_copied(
     ];
     for at in rules {
         let Some(at) = at else {
-            return refuse("an event names a rule the list does not hold");
+            return no("an event names a rule the list does not hold");
         };
         counted(&mut t, v, at as usize + 0x10, 1)?;
     }
@@ -181,7 +181,7 @@ pub fn duplicate_particle_emitter(body: &mut Rpf9Sections, source: usize, name: 
         body,
         |v, base, list| {
             let Some(from) = list.emitters.get(source) else {
-                return refuse("the emitter rule to copy is not one of the list");
+                return no("the emitter rule to copy is not one of the list");
             };
             let mut t = Tail::new(base);
             let rule = emitter_copied(&mut t, v, from.at as usize, name, code)?;
@@ -191,7 +191,7 @@ pub fn duplicate_particle_emitter(body: &mut Rpf9Sections, source: usize, name: 
         |mut list, places| {
             let copy = list.emitters.get(source).cloned();
             let (Some(mut copy), Some(&at)) = (copy, places.first()) else {
-                return refuse("the emitter rule to copy is not one of the list");
+                return no("the emitter rule to copy is not one of the list");
             };
             (copy.at, copy.code, copy.name) = (at as u64, code, name.to_string());
             let place = list.emitters.partition_point(|e| e.code < code);
@@ -269,7 +269,7 @@ fn keyframe_list(
 fn extent(list: &ParticleEffects, b: usize) -> Result<usize> {
     match list.behaviours.get(b) {
         Some(held) => Ok((held.size as usize).min(BEHAVIOUR_REACH)),
-        None => refuse("a rule lists a behaviour the list does not hold"),
+        None => no("a rule lists a behaviour the list does not hold"),
     }
 }
 
@@ -282,7 +282,7 @@ fn behaviour_copied(
     n: usize,
 ) -> Result<usize> {
     let Some(held) = list.behaviours.get(b) else {
-        return refuse("a rule lists a behaviour the list does not hold");
+        return no("a rule lists a behaviour the list does not hold");
     };
     let from = held.at as usize;
     let at = t.copy(v, "behaviour", from, n)?;
@@ -310,13 +310,13 @@ pub fn copy_particle_behaviour(body: &mut Rpf9Sections, behaviour: usize, into: 
         |mut list, places| {
             let copy = list.behaviours.get(behaviour).cloned();
             let (Some(mut copy), Some(&at)) = (copy, places.first()) else {
-                return refuse("the behaviour to copy is not one of the list");
+                return no("the behaviour to copy is not one of the list");
             };
             copy.at = at as u64;
             let index = list.behaviours.len();
             list.behaviours.push(copy);
             let Some(rule) = list.particles.get_mut(into) else {
-                return refuse("the particle rule to copy into is not one of the list");
+                return no("the particle rule to copy into is not one of the list");
             };
             let place = below(rule.class_bits, bit).min(rule.behaviours.len());
             rule.behaviours.insert(place, index);
@@ -341,7 +341,7 @@ fn behaviour_into(
 ) -> Result<Laid> {
     const WHAT: &str = "particle rule";
     let Some(rule) = list.particles.get(into) else {
-        return refuse("the particle rule to copy into is not one of the list");
+        return no("the particle rule to copy into is not one of the list");
     };
     need(
         (rule.class_bits >> bit) & 1 == 0,
@@ -427,7 +427,7 @@ pub fn duplicate_particle_rule(body: &mut Rpf9Sections, source: usize, name: &st
 fn rule_copied(v: &Bytes, base: usize, list: &ParticleEffects, c: &RuleCopy) -> Result<Laid> {
     const WHAT: &str = "particle rule";
     let Some(rule) = list.particles.get(c.source) else {
-        return refuse("the particle rule to copy is not one of the list");
+        return no("the particle rule to copy is not one of the list");
     };
     need(
         c.extents.len() == rule.behaviours.len(),
@@ -475,7 +475,7 @@ fn rule_expected(
 ) -> Result<ParticleEffects> {
     let copy = list.particles.get(c.source).cloned();
     let (Some(mut copy), Some((&at, copies))) = (copy, places.split_first()) else {
-        return refuse("the particle rule to copy is not one of the list");
+        return no("the particle rule to copy is not one of the list");
     };
     need(
         copies.len() == copy.behaviours.len(),
@@ -483,7 +483,7 @@ fn rule_expected(
     )?;
     for (listed, &b_at) in copy.behaviours.iter_mut().zip(copies) {
         let Some(mut held) = list.behaviours.get(*listed).cloned() else {
-            return refuse("a rule lists a behaviour the list does not hold");
+            return no("a rule lists a behaviour the list does not hold");
         };
         held.at = b_at as u64;
         *listed = list.behaviours.len();
@@ -547,7 +547,7 @@ fn gpu_data(
         if b.slot == FLOATS_SLOT {
             match slot.get_mut(..floats.len()) {
                 Some(copied) => copied.copy_from_slice(floats),
-                None => refuse("a rule's +0x390 GPU buffer is shorter than its floats")?,
+                None => no("a rule's +0x390 GPU buffer is shorter than its floats")?,
             }
         }
     }

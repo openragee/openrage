@@ -29,6 +29,8 @@ use or_io::container::rpf::{
     Gta6Entry, Gta6Mount, GtaViKeys, NameResolver, Rpf9ArchiveWriter, Rpf9Plan,
 };
 
+use crate::rpf9::load_resolver;
+
 /// The bytes `9FPR` an RPF9 archive begins with.
 const RPF9_MAGIC: [u8; 4] = *b"9FPR";
 
@@ -418,11 +420,6 @@ fn find_entry(mount: &Gta6Mount, selector: &str) -> Option<Gta6Entry> {
             || selector.parse::<u32>().ok() == Some(entry.index)
     };
     mount.archive.entries.iter().find(matches).cloned()
-}
-
-/// Bundled names supplemented by `dir` or `OPENRAGE_GTA6_NAMES`, and the local vocabulary.
-fn load_resolver(dir: Option<&Path>) -> NameResolver {
-    crate::gta6_name_sources::load(dir)
 }
 
 #[cfg(test)]

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use corpus::{format_label, Corpus};
 use or_io::meta::binary::parse_meta_binary_with;
-use or_io::meta::{Diagnostics, GapKind};
+use or_io::meta::{DecodeGaps, GapKind};
 
 #[derive(Default)]
 struct Census {
@@ -29,7 +29,7 @@ fn run_census(filter: Option<&str>) -> Census {
         }
         census.files += 1;
 
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         match parse_meta_binary_with(lib, &fixture.bytes, &mut diags) {
             Ok(_) => census.parsed += 1,
             Err(e) => {
@@ -175,12 +175,12 @@ fn strict_mode_agrees_with_lenient() {
     }
     let lib = support::schema();
     for fixture in corpus.iter() {
-        let mut lenient = Diagnostics::lenient();
+        let mut lenient = DecodeGaps::lenient();
         let lenient_ok = parse_meta_binary_with(lib, &fixture.bytes, &mut lenient).is_ok();
         if !lenient_ok || !lenient.is_clean() {
             continue;
         }
-        let mut strict = Diagnostics::strict();
+        let mut strict = DecodeGaps::strict();
         let strict_result = parse_meta_binary_with(lib, &fixture.bytes, &mut strict);
         assert!(
             strict_result.is_ok(),
@@ -200,7 +200,7 @@ fn every_staged_tree_names_only_classes_its_own_type_table_states() {
     let lib = support::schema();
     let (mut judged, mut named) = (0usize, Vec::new());
     for fixture in corpus.iter() {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((root, layout)) =
             or_io::meta::binary::parse_meta_binary_full(lib, &fixture.bytes, &mut diags)
         else {
@@ -238,7 +238,7 @@ fn every_staged_tree_holds_only_members_its_own_type_table_states() {
     let lib = support::schema();
     let (mut judged, mut held) = (0usize, Vec::new());
     for fixture in corpus.iter() {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((root, layout)) =
             or_io::meta::binary::parse_meta_binary_full(lib, &fixture.bytes, &mut diags)
         else {
@@ -277,7 +277,7 @@ fn every_staged_tree_lacks_no_member_its_own_type_table_states() {
     let lib = support::schema();
     let (mut judged, mut lacked) = (0usize, Vec::new());
     for fixture in corpus.iter() {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((root, layout)) =
             or_io::meta::binary::parse_meta_binary_full(lib, &fixture.bytes, &mut diags)
         else {

@@ -26,7 +26,7 @@ fn leads_somewhere(m: &NavMesh, index: usize) -> bool {
 }
 
 /// The view's edge for the cell's edge at `index`.
-pub(super) fn view_edge(m: &NavMesh, index: usize) -> Result<TAdjPoly, or_io::decl::OwnedError> {
+pub(super) fn view_edge(m: &NavMesh, index: usize) -> Result<TAdjPoly, or_io::decl::Error> {
     let polygon = super::gta6_navmesh::view_neighbour(m, index);
     match polygon == NO_NEIGHBOUR && leads_somewhere(m, index) {
         true => TAdjPoly::leading_to(PAST, NO_NEIGHBOUR),

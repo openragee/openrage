@@ -122,6 +122,7 @@ pub fn snapshot(dir: &Path) -> BTreeMap<String, Vec<u8>> {
 /// A drawables source folder at `dir` that `describe` accepts, called `name`: its manifest and the one file a dictionary holds.
 pub fn drawables_source(dir: &Path, name: &str) {
     use or_source::asset::{AssetManifest, How, Origin, Source};
+    use or_source::create::AUTHORED_TARGET;
     std::fs::create_dir_all(dir).unwrap();
     let origin = Origin {
         how: How::Authored,
@@ -132,7 +133,7 @@ pub fn drawables_source(dir: &Path, name: &str) {
         cooked_sha256: None,
         extra: BTreeMap::new(),
     };
-    let manifest = AssetManifest::new("drawables", name, "gen8", origin).unwrap();
+    let manifest = AssetManifest::new("drawables", name, AUTHORED_TARGET, origin).unwrap();
     Source {
         dir: dir.to_path_buf(),
         manifest,

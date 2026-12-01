@@ -12,10 +12,10 @@ use glam::Vec3;
 use or_renderer::world::cards::{CardBatch, CardMesh, CardSpecies};
 use or_renderer::world::{WorldSurface, WORLD_MAPS};
 use or_renderer::{Frustum, ViewportRenderer, WorldBucket};
+use or_world_gta6::index::ModelRef;
 
 use super::textures::ABSENT;
 use super::{Slot, WorldGpu};
-use crate::state::gta6_world::worldview::index::ModelRef;
 use crate::state::gta6_world::worldview::stream::slod::Species;
 use crate::state::gta6_world::worldview::stream::Selected;
 use stated::{stated, view_of};

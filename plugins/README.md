@@ -270,13 +270,14 @@ free `register` (and `register_at` for a tier) that adds to it after startup.
 | Registry | Keyed by | Holds | A second registration of a key |
 |---|---|---|---|
 | `src/state/format_handlers.rs` | `FormatId`: resource type and target | `FormatHandler`, which extensions name a format | replaces within its tier |
-| `src/state/payload_handlers.rs` | `FormatId` | `PayloadHandler`: parse, serialize, empty | replaces within its tier |
+| `src/state/payload_handlers.rs` | `FormatId` | `PayloadHandler`: parse (called through `open`), serialize, empty | replaces within its tier |
 | `src/state/capabilities.rs` | `DocumentKind` | `FormatCapabilities`: what the editor can do with a document | replaces within its tier |
 | `src/state/kinds.rs` | `DocumentKind` | `KindInfo`: noun, glyph, colour, workspace; optional | replaces within its tier |
 | `crates/title/or-title/src/game/registry.rs` | title id | `&'static dyn GameProfile` | refused; builtins are asked first |
 | `src/ui/panel_registry.rs` | panel id | `&'static dyn Panel` | refused |
 
-The format family shares one `format_handlers::Tier`, looked up
+The format family shares one `format_handlers::Tier` and one lookup,
+`format_handlers::Tiered`, which walks
 preferred, then standard, then fallback: a handler is a choice, and a tier says
 which wins without depending on load order. A title claims an install and a
 panel an id, where two claimants would be ambiguous, so the first registration
@@ -291,16 +292,18 @@ it does not set, including cells added to the table later. Start from the
 current entry, change the cell you mean and register that
 (`a_later_registration_replaces_an_earlier_one_in_the_same_tier`).
 
-- **The live tables are process-global**, and tests in one binary share them
-  in parallel. Assert against a table the test builds, `FormatRegistry::builtin()`
-  or `CapabilityRegistry::builtin()`; only a test about runtime registration
-  reads the live one. The first-wins registries cannot lose an entry, which is
-  why `crates/title/or-title/tests/adding_a_title.rs` reads its live registry.
+- **The live tables of the format family are process-global**, through
+  `format_handlers::Live`, but in a test build a registration reaches only the
+  thread that made it, and the harness runs each test on a thread of its own
+  (`a_tests_registration_never_reaches_another_test`). Code under test that
+  reads a registry from a thread it spawned sees the builtins. The first-wins
+  registries cannot lose an entry, which is why
+  `crates/title/or-title/tests/adding_a_title.rs` reads its live registry.
 - **A test that registers a format handler** claims a resource type nothing
   else in the binary reads, which today is only `Ypm` (no named kind, no payload
   handler, no retail file), and keeps the builtin extensions it replaces:
   registering `Ydr` at `Tier::Preferred` with only a probe extension leaves
-  `.ydr` unopenable for the rest of the process. `Yed` has its own kind, handler
+  `.ydr` unopenable for the rest of that test. `Yed` has its own kind, handler
   and panels, so registering over it collides with a builtin.
 - **The `register` seams look dead and are not.** `capabilities::register`,
   `kinds::register` and `payload_handlers::register` are the plugin API and have

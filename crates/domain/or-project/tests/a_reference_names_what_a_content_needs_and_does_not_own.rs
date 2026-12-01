@@ -71,7 +71,7 @@ fn a_file_of_another_format_or_a_newer_schema_or_a_path_that_leaves_the_project_
     ] {
         let file = dir.path().join("bad.ref.json");
         fs::write(&file, text).unwrap();
-        let refused = Reference::read(&file).unwrap_err();
+        let refused = Reference::read(&file).unwrap_err().to_string();
         assert!(refused.contains(why), "{text}: {refused}");
     }
 }

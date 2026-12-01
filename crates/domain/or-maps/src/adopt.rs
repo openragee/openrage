@@ -6,12 +6,13 @@
 
 use std::path::{Path, PathBuf};
 
-use or_project::adopt::{Recognised, Recogniser};
+use or_project::adopt::{claimed, Recognised, Recogniser};
+use or_project::content::folder::start_folder;
 use or_project::content::Content;
 use or_project::{Contribution, Module, ModuleKind, Output};
 
 use crate::model::{Maps, FILE};
-use crate::plan::{contribution, module_folder};
+use crate::plan::{contribution, WHAT};
 
 /// The id of the maps content an adoption makes.
 const ID: &str = "maps";
@@ -52,23 +53,11 @@ impl Recogniser for MapPack {
             return Ok(None);
         }
         let model = Maps::read(folder).map_err(|e| e.to_string())?;
-        let sources: Vec<PathBuf> = model
-            .maps
-            .iter()
-            .flat_map(|m| m.sources.iter())
-            .map(|s| folder.join(s.replace('/', std::path::MAIN_SEPARATOR_STR)))
-            .collect();
-        // The file of the model, everything inside a source it names, and the manifests of the game it keeps.
-        let kept = folder.join(crate::manifest::KEPT);
-        let claimed: Vec<PathBuf> = files
-            .iter()
-            .filter(|file| {
-                **file == folder.join(FILE)
-                    || file.starts_with(&kept)
-                    || sources.iter().any(|s| file.starts_with(s))
-            })
-            .cloned()
-            .collect();
+        // The manifests of the game it keeps are claimed as a source is.
+        let sources = (model.maps.iter())
+            .flat_map(|m| m.sources.iter().map(String::as_str))
+            .chain([crate::manifest::KEPT]);
+        let claimed = claimed(folder, FILE, sources, files);
         let names: Vec<&str> = model.maps.iter().map(|m| m.name.as_str()).collect();
         let summary = format!("{} map set(s): {}", model.maps.len(), names.join(", "));
         Ok(Some(Recognised {
@@ -83,10 +72,6 @@ impl Recogniser for MapPack {
 
 /// Make the folder of the maps module `module`: the folder, and an empty `maps.json` in it unless it has one.
 pub fn start_module(project_folder: &Path, module: &Module) -> Result<(), String> {
-    let folder = module_folder(project_folder, module).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    if folder.join(FILE).exists() {
-        return Ok(());
-    }
-    Maps::new().write(&folder).map_err(|e| e.to_string())
+    let empty = |folder: &Path| Maps::new().write(folder);
+    start_folder(project_folder, module, WHAT, FILE, empty)
 }

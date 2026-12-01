@@ -8,7 +8,7 @@ use super::archive::RpfArchive;
 use super::builder::RpfBuilder;
 use super::entry::RpfEntry;
 use super::version::RpfVersion;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// An archive's files re-added to a builder, and the size its save will write.
 pub struct Defrag {
@@ -64,7 +64,7 @@ impl Defrag {
 
         let temp = path.with_extension("rpf.tmp");
         let written = fs::File::create(&temp)
-            .map_err(IoError::from)
+            .map_err(Error::from)
             .and_then(|file| {
                 let mut out = BufWriter::new(file);
                 self.builder.write_to(&mut out)?;
@@ -80,7 +80,7 @@ impl Defrag {
         };
         if actual != self.planned {
             let _ = fs::remove_file(&temp);
-            return Err(IoError::Invalid {
+            return Err(Error::Invalid {
                 what: format!("defragmenting {}", path.display()),
                 why: format!(
                     "the rebuild wrote {actual} bytes where the preview said {}, so \
@@ -95,8 +95,8 @@ impl Defrag {
     }
 }
 
-fn invalid(what: &str, e: IoError) -> IoError {
-    IoError::Invalid {
+fn invalid(what: &str, e: Error) -> Error {
+    Error::Invalid {
         what: what.to_owned(),
         why: e.to_string(),
     }

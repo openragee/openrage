@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::container::rpf::header::RpfEncryption;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 use super::aes;
 use super::keys::Gta5Keys;
@@ -49,7 +49,7 @@ impl RpfCryptoProvider for Gta5RetailCryptoProvider {
             }
             RpfEncryption::Ng | RpfEncryption::Other(_) => {
                 if !self.keys.has_ng() {
-                    return Err(IoError::RpfCryptoFailed {
+                    return Err(Error::RpfCryptoFailed {
                         mode: "NG",
                         message: format!(
                             "this archive is NG-encrypted and no NG keys are loaded. {}",
@@ -58,7 +58,7 @@ impl RpfCryptoProvider for Gta5RetailCryptoProvider {
                     });
                 }
                 let key =
-                    pick_ng_key(&self.keys, &target).ok_or_else(|| IoError::RpfCryptoFailed {
+                    pick_ng_key(&self.keys, &target).ok_or_else(|| Error::RpfCryptoFailed {
                         mode: "NG",
                         message: "could not derive NG key (no LUT or no name context)".into(),
                     })?;
@@ -66,7 +66,7 @@ impl RpfCryptoProvider for Gta5RetailCryptoProvider {
                 Ok(())
             }
             // Another title's cipher, whose keys are not GTA V's.
-            RpfEncryption::Tagged(key_id) => Err(IoError::RpfEncryptionUnsupported { key_id }),
+            RpfEncryption::Tagged(key_id) => Err(Error::RpfEncryptionUnsupported { key_id }),
         }
     }
 
@@ -90,7 +90,7 @@ impl RpfCryptoProvider for Gta5RetailCryptoProvider {
                     return Ok(TocDecryptOutcome::Nominal);
                 }
                 if !self.keys.has_ng() {
-                    return Err(IoError::RpfCryptoFailed {
+                    return Err(Error::RpfCryptoFailed {
                         mode: "NG",
                         message: format!(
                             "this archive is NG-encrypted and no NG keys are loaded. {}",
@@ -127,7 +127,7 @@ impl RpfCryptoProvider for Gta5RetailCryptoProvider {
                     }
                 }
 
-                Err(IoError::RpfCryptoFailed {
+                Err(Error::RpfCryptoFailed {
                     mode: "NG",
                     message: "no NG key produced a valid root-directory entry; the archive \
                               is either corrupted, uses a non-retail key, or relies on a \
@@ -135,7 +135,7 @@ impl RpfCryptoProvider for Gta5RetailCryptoProvider {
                         .into(),
                 })
             }
-            RpfEncryption::Tagged(key_id) => Err(IoError::RpfEncryptionUnsupported { key_id }),
+            RpfEncryption::Tagged(key_id) => Err(Error::RpfEncryptionUnsupported { key_id }),
         }
     }
 
@@ -152,7 +152,7 @@ impl RpfCryptoProvider for Gta5RetailCryptoProvider {
                 let key =
                     self.keys
                         .ng_key_at(ng_key_index)
-                        .ok_or_else(|| IoError::RpfCryptoFailed {
+                        .ok_or_else(|| Error::RpfCryptoFailed {
                             mode: "NG",
                             message: format!(
                                 "recovered NG key index {ng_key_index} is out of range"
@@ -179,7 +179,7 @@ impl RpfCryptoProvider for Gta5RetailCryptoProvider {
             }
             RpfEncryption::Ng | RpfEncryption::Other(_) => {
                 if !self.keys.has_ng() {
-                    return Err(IoError::RpfCryptoFailed {
+                    return Err(Error::RpfCryptoFailed {
                         mode: "NG",
                         message: format!(
                             "writing an NG-encrypted archive needs NG keys and none are \
@@ -190,13 +190,13 @@ impl RpfCryptoProvider for Gta5RetailCryptoProvider {
                 }
                 let state = self.keys.ensure_encrypt_state(&|_| {})?;
                 let key =
-                    pick_ng_key(&self.keys, &target).ok_or_else(|| IoError::RpfCryptoFailed {
+                    pick_ng_key(&self.keys, &target).ok_or_else(|| Error::RpfCryptoFailed {
                         mode: "NG",
                         message: "could not derive NG key (no LUT or no name context)".into(),
                     })?;
                 ng::encrypt_in_place(buffer, key, &state)
             }
-            RpfEncryption::Tagged(key_id) => Err(IoError::RpfEncryptionUnsupported { key_id }),
+            RpfEncryption::Tagged(key_id) => Err(Error::RpfEncryptionUnsupported { key_id }),
         }
     }
 }
@@ -253,7 +253,7 @@ mod tests {
             assert!(
                 matches!(
                     outcome,
-                    Err(IoError::RpfEncryptionUnsupported { key_id: 0x0A })
+                    Err(Error::RpfEncryptionUnsupported { key_id: 0x0A })
                 ),
                 "{outcome:?}"
             );

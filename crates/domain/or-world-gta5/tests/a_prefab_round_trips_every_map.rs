@@ -19,7 +19,7 @@ use glam::{Quat, Vec3};
 use or_io::container::rpf::crypto::{extract_keys, Gta5RetailCryptoProvider};
 use or_io::container::RpfCryptoProvider;
 use or_io::meta::binary::parse_meta_binary_full;
-use or_io::meta::{Diagnostics, MetaInstance, Value};
+use or_io::meta::{DecodeGaps, MetaInstance, Value};
 use or_test_support::{game_roots, skip_install, GAME_ROOT_ENV};
 use or_title::game::Game;
 use or_world_gta5::map_data::{Entity, MapData};
@@ -170,7 +170,7 @@ fn measure(root: &Path, stride: usize) -> Option<Report> {
         let Some(bytes) = game.vfs.open(path) else {
             continue;
         };
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((source, layout)) = parse_meta_binary_full(support::schema(), &bytes, &mut diags)
         else {
             continue;
@@ -308,7 +308,7 @@ fn measure(root: &Path, stride: usize) -> Option<Report> {
                 continue;
             }
         };
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         match parse_meta_binary_full(support::schema(), &encoded, &mut diags) {
             Ok((read, _)) => {
                 let got: Vec<u32> = entities(&read).iter().map(|e| e.archetype()).collect();

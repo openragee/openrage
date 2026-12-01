@@ -51,7 +51,7 @@ pub(super) fn list<T: ParticleTarget>(
     match asset.texture_dict.as_deref() {
         Some(dict) => TextureListing::Textures {
             textures: (dict.entries.iter().flatten())
-                .map(|t| row::<T>(t, ypt_texture_id(T::name_of(t))))
+                .map(|t| row::<T>(t, ypt_texture_id(T::texture_name(t))))
                 .collect(),
             source: TextureSource::Document,
         },
@@ -72,7 +72,7 @@ pub(super) fn at<'p, T: ParticleTarget>(
             dict.entries
                 .iter()
                 .flatten()
-                .find(|t| T::name_of(t) == name)
+                .find(|t| T::texture_name(t) == name)
                 .map(|t| &**t)
         }
         TextureSource::Entry { hash } => ypt_model_texture_lookup(asset, hash, name),

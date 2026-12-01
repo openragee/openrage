@@ -69,6 +69,25 @@ pub trait Recogniser {
     fn recognise(&self, folder: &Path, files: &[PathBuf]) -> Result<Option<Recognised>, String>;
 }
 
+/// The files of `files` a model kept in `folder` as `file` claims: that file, and everything inside each of `sources`, a path in `folder` with `/` between its parts.
+pub fn claimed<'a>(
+    folder: &Path,
+    file: &str,
+    sources: impl IntoIterator<Item = &'a str>,
+    files: &[PathBuf],
+) -> Vec<PathBuf> {
+    let file = folder.join(file);
+    let sources: Vec<PathBuf> = sources
+        .into_iter()
+        .map(|s| folder.join(s.replace('/', std::path::MAIN_SEPARATOR_STR)))
+        .collect();
+    files
+        .iter()
+        .filter(|f| **f == file || sources.iter().any(|s| f.starts_with(s)))
+        .cloned()
+        .collect()
+}
+
 /// Content an adoption found.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Found {
@@ -282,5 +301,21 @@ impl Written {
         for path in self.0 {
             let _ = std::fs::remove_file(path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_model_claims_its_file_and_what_is_inside_a_source_it_names() {
+        let folder = Path::new("/pack");
+        let inside = folder.join("a").join("x.src").join("data.xml");
+        let beside = folder.join("a").join("x.src.bak");
+        let outside = folder.join("notes.txt");
+        let files = [folder.join("m.json"), inside.clone(), beside, outside];
+        let found = claimed(folder, "m.json", ["a/x.src"], &files);
+        assert_eq!(found, [folder.join("m.json"), inside]);
     }
 }

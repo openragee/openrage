@@ -18,7 +18,7 @@ pub fn write_particle_effects(virtual_section: &mut [u8], edited: &ParticleEffec
     for (at, bytes) in patches {
         match out.get_mut(at..at + bytes.len()) {
             Some(slot) => slot.copy_from_slice(&bytes),
-            None => return refuse("a value to write is past the section's end"),
+            None => return no("a value to write is past the section's end"),
         }
     }
     need(
@@ -230,14 +230,14 @@ impl Plan<'_> {
             let place = self.v.to("event", to + 8 * i)?;
             if was.emitter != ev.emitter {
                 let Some(rule) = stored.emitters.get(ev.emitter) else {
-                    return refuse("an event names an emitter rule the list does not hold");
+                    return no("an event names an emitter rule the list does not hold");
                 };
                 let at = rule.at as usize;
                 self.link(place + 0x50, place + 0x40, at, at + 0x20)?;
             }
             if was.particle != ev.particle {
                 let Some(rule) = stored.particles.get(ev.particle) else {
-                    return refuse("an event names a particle rule the list does not hold");
+                    return no("an event names a particle rule the list does not hold");
                 };
                 let at = rule.at as usize;
                 self.link(place + 0x58, place + 0x48, at, at + 0x178)?;

@@ -1,6 +1,6 @@
 //! The `grcEffect` a `.fxc` file holds: its variables, constant buffers, techniques and programs.
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 use crate::gta5::shaders::sps::DRAW_BUCKET_PRESET;
 
 const RGXE_MAGIC: &[u8; 4] = b"rgxe";
@@ -214,7 +214,7 @@ impl GrcEffect {
         let mut c = Cursor::new(bytes);
         let magic = c.take(4)?;
         if magic != RGXE_MAGIC {
-            return Err(IoError::InvalidStructure {
+            return Err(Error::InvalidStructure {
                 offset: 0,
                 message: format!(
                     "expected `rgxe`, found `{}`",
@@ -342,7 +342,7 @@ fn read_program(c: &mut Cursor<'_>, stage: GrcProgramStage) -> Result<GrcEffectP
         let at = c.pos;
         let magic = c.peek(4)?;
         if magic != b"DXBC" {
-            return Err(IoError::InvalidStructure {
+            return Err(Error::InvalidStructure {
                 offset: at as u64,
                 message: format!(
                     "program `{name}` declares {length} bytes but does not start with `DXBC`"
@@ -473,12 +473,12 @@ impl<'a> Cursor<'a> {
     }
 
     pub(crate) fn take(&mut self, n: usize) -> Result<&'a [u8]> {
-        let end = self.pos.checked_add(n).ok_or(IoError::PointerOutOfBounds {
+        let end = self.pos.checked_add(n).ok_or(Error::PointerOutOfBounds {
             offset: self.pos as u64,
             size: self.bytes.len(),
         })?;
         if end > self.bytes.len() {
-            return Err(IoError::PointerOutOfBounds {
+            return Err(Error::PointerOutOfBounds {
                 offset: end as u64,
                 size: self.bytes.len(),
             });
@@ -491,7 +491,7 @@ impl<'a> Cursor<'a> {
     pub(crate) fn peek(&self, n: usize) -> Result<&'a [u8]> {
         let end = self.pos.saturating_add(n);
         if end > self.bytes.len() {
-            return Err(IoError::PointerOutOfBounds {
+            return Err(Error::PointerOutOfBounds {
                 offset: end as u64,
                 size: self.bytes.len(),
             });

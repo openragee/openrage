@@ -50,7 +50,7 @@ pub fn follow(folder: &Path, named: &str) -> Led {
         Ok(reference) => reference,
         Err(why) => {
             return Led::Nowhere {
-                why,
+                why: why.to_string(),
                 unreadable: true,
             }
         }

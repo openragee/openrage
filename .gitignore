@@ -184,6 +184,7 @@ schema_snapshot.stamp
 # and marks this one `[inside the checkout]`, which is the only report that
 # finds it. A lane belongs under `../openrage-lanes/`, not here.
 /.claude/
+/.desloppify/
 /.cursor/
 /.opencode/
 

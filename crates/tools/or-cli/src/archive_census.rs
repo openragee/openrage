@@ -250,7 +250,7 @@ pub fn print_usage() {
 }
 
 pub fn run(args: &[String]) -> ExitCode {
-    match run_inner(args) {
+    match cmd_archives(args) {
         Ok(code) => code,
         Err(e) => {
             eprintln!("error: {e}");
@@ -259,7 +259,7 @@ pub fn run(args: &[String]) -> ExitCode {
     }
 }
 
-fn run_inner(args: &[String]) -> Result<ExitCode, String> {
+fn cmd_archives(args: &[String]) -> Result<ExitCode, String> {
     let mut roots: Vec<PathBuf> = Vec::new();
     let mut keys: Option<PathBuf> = None;
     let mut verbose = false;

@@ -396,12 +396,6 @@ fn delete(
     Ok((lines, Some(made)))
 }
 
-// Shared with the `rpf9` tests, which use parts of it this file does not.
-#[cfg(test)]
-#[allow(dead_code, clippy::duplicate_mod)]
-#[path = "rpf9_fixture.rs"]
-mod fixture;
-
 #[cfg(test)]
 mod tests {
     use super::*;

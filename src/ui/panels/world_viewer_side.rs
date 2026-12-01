@@ -73,7 +73,7 @@ fn name_of(hash: u32) -> String {
 /// The name the vocabulary gives `group`, by its word or its hash, else its hash.
 fn group_name(
     vocabulary: &or_io::gta6::names::Vocabulary,
-    group: &gta6_worldview::index::Group,
+    group: &or_world_gta6::index::Group,
 ) -> String {
     let named = (group.word != 0)
         .then(|| vocabulary.name64(group.word))
@@ -545,7 +545,7 @@ fn streams(ui: &mut egui::Ui, state: &mut AppState, viewer: &mut Viewer) {
             named(ui.add(field), tr!("Filter groups by name"));
             let needle = filter.to_lowercase();
             let vocabulary = crate::state::gta6_names::vocabulary();
-            let mut rows: Vec<(&gta6_worldview::index::Group, String)> = (groups.iter())
+            let mut rows: Vec<(&or_world_gta6::index::Group, String)> = (groups.iter())
                 .map(|group| (group, group_name(&vocabulary, group)))
                 .filter(|(_, name)| needle.is_empty() || name.to_lowercase().contains(&needle))
                 .collect();

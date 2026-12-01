@@ -10,13 +10,13 @@
 use byteorder::{ByteOrder, LE};
 
 use super::version::RSC8_MAGIC;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 const VIRTUAL_BASE: u64 = 0x5000_0000;
 const PHYSICAL_BASE: u64 = 0x6000_0000;
 
-fn bad(why: impl Into<String>) -> IoError {
-    IoError::Invalid {
+fn bad(why: impl Into<String>) -> Error {
+    Error::Invalid {
         what: "an RSC8 resource".into(),
         why: why.into(),
     }
@@ -144,7 +144,7 @@ impl Rsc8 {
         Ok(String::from_utf8_lossy(&rest[..end]).into_owned())
     }
 
-    fn outside(&self, pointer: u64) -> IoError {
+    fn outside(&self, pointer: u64) -> Error {
         bad(format!("pointer {pointer:#x} lies outside the resource"))
     }
 }

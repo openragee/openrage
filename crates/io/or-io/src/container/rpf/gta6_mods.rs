@@ -18,7 +18,7 @@ use super::gta6_archive::{Gta6Entry, NameResolver};
 use super::gta6_mount::Gta6Mount;
 use super::gta6_patch::{plan_patch, write_planned_copy, BodyPatch, PatchPlan, PatchRefusal};
 use super::rpf9_toc::GtaViKeys;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// The folder under a build root that a build's mods live in, as Lenny's Mod Loader's `lml` does.
 pub const MODS_FOLDER: &str = "mods";
@@ -107,7 +107,7 @@ pub fn list_mods(dir: &Path) -> Result<Vec<ModFolder>> {
     };
     let mut folders = Vec::new();
     for item in listed {
-        let item = item.map_err(|source| IoError::FileReadFailed {
+        let item = item.map_err(|source| Error::FileReadFailed {
             path: dir.to_path_buf(),
             source,
         })?;
@@ -117,11 +117,11 @@ pub fn list_mods(dir: &Path) -> Result<Vec<ModFolder>> {
         }
         let name = item.file_name().to_string_lossy().into_owned();
         let manifest_path = path.join(MANIFEST_FILE);
-        let bytes = std::fs::read(&manifest_path).map_err(|source| IoError::FileReadFailed {
+        let bytes = std::fs::read(&manifest_path).map_err(|source| Error::FileReadFailed {
             path: manifest_path.clone(),
             source,
         })?;
-        let manifest = parse_manifest(&bytes).map_err(|error| IoError::Invalid {
+        let manifest = parse_manifest(&bytes).map_err(|error| Error::Invalid {
             what: format!("the mod folder {name}"),
             why: error.to_string(),
         })?;
@@ -347,13 +347,13 @@ pub fn apply(
         for (module, replacement) in rows {
             let (mount, entry) =
                 locate_row(&mut file, &replacement.row, keys, resolver).map_err(|error| {
-                    IoError::Invalid {
+                    Error::Invalid {
                         what: format!("the mod {}", module.name),
                         why: format!("{}: {error}", replacement.game_path()),
                     }
                 })?;
             let body_path = module.dir.join(&replacement.file);
-            let body = std::fs::read(&body_path).map_err(|source| IoError::FileReadFailed {
+            let body = std::fs::read(&body_path).map_err(|source| Error::FileReadFailed {
                 path: body_path,
                 source,
             })?;
@@ -451,7 +451,7 @@ pub fn apply(
             ApplyTarget::Folder(dir) => {
                 let out = dir.join(archive);
                 if let Some(parent) = out.parent() {
-                    std::fs::create_dir_all(parent).map_err(|source| IoError::FileWriteFailed {
+                    std::fs::create_dir_all(parent).map_err(|source| Error::FileWriteFailed {
                         path: parent.to_path_buf(),
                         source,
                     })?;
@@ -468,18 +468,18 @@ pub fn apply(
                 let backup = with_suffix(&path, BACKUP_SUFFIX);
                 if backup.exists() {
                     if path.exists() {
-                        std::fs::remove_file(&path).map_err(|source| IoError::FileWriteFailed {
+                        std::fs::remove_file(&path).map_err(|source| Error::FileWriteFailed {
                             path: path.clone(),
                             source,
                         })?;
                     }
                 } else if path.exists() {
-                    std::fs::rename(&path, &backup).map_err(|source| IoError::FileWriteFailed {
+                    std::fs::rename(&path, &backup).map_err(|source| Error::FileWriteFailed {
                         path: path.clone(),
                         source,
                     })?;
                 }
-                std::fs::rename(&tmp, &path).map_err(|source| IoError::FileWriteFailed {
+                std::fs::rename(&tmp, &path).map_err(|source| Error::FileWriteFailed {
                     path: path.clone(),
                     source,
                 })?;
@@ -501,12 +501,12 @@ pub fn apply(
                 continue;
             }
             if original.exists() {
-                std::fs::remove_file(&original).map_err(|source| IoError::FileWriteFailed {
+                std::fs::remove_file(&original).map_err(|source| Error::FileWriteFailed {
                     path: original.clone(),
                     source,
                 })?;
             }
-            std::fs::rename(&backup, &original).map_err(|source| IoError::FileWriteFailed {
+            std::fs::rename(&backup, &original).map_err(|source| Error::FileWriteFailed {
                 path: original.clone(),
                 source,
             })?;
@@ -528,18 +528,18 @@ fn kept_originals(root: &Path) -> Result<Vec<PathBuf>> {
     while let Some(folder) = folders.pop() {
         walked += 1;
         if walked > MOST_FOLDERS {
-            return Err(IoError::Invalid {
+            return Err(Error::Invalid {
                 what: format!("the build at {}", root.display()),
                 why: format!("it holds more than {MOST_FOLDERS} folders"),
             });
         }
-        let listed = std::fs::read_dir(&folder).map_err(|source| IoError::FileReadFailed {
+        let listed = std::fs::read_dir(&folder).map_err(|source| Error::FileReadFailed {
             path: folder.clone(),
             source,
         })?;
         for item in listed {
             let path = item
-                .map_err(|source| IoError::FileReadFailed {
+                .map_err(|source| Error::FileReadFailed {
                     path: folder.clone(),
                     source,
                 })?
@@ -582,12 +582,12 @@ pub fn revert(build_root: &Path) -> Result<Vec<String>> {
     for backup in kept_originals(build_root)? {
         let original = strip_backup(&backup);
         if original.exists() {
-            std::fs::remove_file(&original).map_err(|source| IoError::FileWriteFailed {
+            std::fs::remove_file(&original).map_err(|source| Error::FileWriteFailed {
                 path: original.clone(),
                 source,
             })?;
         }
-        std::fs::rename(&backup, &original).map_err(|source| IoError::FileWriteFailed {
+        std::fs::rename(&backup, &original).map_err(|source| Error::FileWriteFailed {
             path: original.clone(),
             source,
         })?;
@@ -619,7 +619,7 @@ fn locate_row<R: Read + Seek>(
     loop {
         if let Some(entry) = entry_named(&mount, rest) {
             if mount.entry_begins_archive(file, &entry)? {
-                return Err(IoError::Invalid {
+                return Err(Error::Invalid {
                     what: format!("the row {rest:?}"),
                     why: "it is a nested archive: give the rows it holds".into(),
                 });
@@ -636,7 +636,7 @@ fn locate_row<R: Read + Seek>(
             }
         }
         let Some((at, nested)) = step else {
-            return Err(IoError::Invalid {
+            return Err(Error::Invalid {
                 what: "a mod's row".into(),
                 why: format!("no entry {rest:?} in the archive"),
             });
@@ -773,16 +773,16 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 }
 
 /// The error of a mod manifest, with its reason.
-fn manifest_bad(why: impl Into<String>) -> IoError {
-    IoError::Invalid {
+fn manifest_bad(why: impl Into<String>) -> Error {
+    Error::Invalid {
         what: "a mod manifest".into(),
         why: why.into(),
     }
 }
 
 /// The error of opening an archive of a build, naming the archive and its file.
-fn archive_error(archive: &str, path: &Path, why: std::io::Error) -> IoError {
-    IoError::Invalid {
+fn archive_error(archive: &str, path: &Path, why: std::io::Error) -> Error {
+    Error::Invalid {
         what: format!("the archive {archive}"),
         why: format!("{}: {why}", path.display()),
     }
@@ -790,7 +790,7 @@ fn archive_error(archive: &str, path: &Path, why: std::io::Error) -> IoError {
 
 /// The PlayStation 5 answer where a table does not open: that build's tables are enciphered and
 /// the keys held do not decipher them, so a key snapshot for that build is what its rows wait on.
-fn playstation_or(archive: &str, path: &Path, error: IoError) -> IoError {
+fn playstation_or(archive: &str, path: &Path, error: Error) -> Error {
     let is_ps5 = File::open(path)
         .and_then(|mut file| {
             let mut header = [0u8; 0x40];
@@ -798,7 +798,7 @@ fn playstation_or(archive: &str, path: &Path, error: IoError) -> IoError {
         })
         .is_ok_and(|letter| letter == PS5_LETTER);
     if is_ps5 {
-        return IoError::Invalid {
+        return Error::Invalid {
             what: format!("the archive {archive} of a PlayStation 5 build"),
             why: format!(
                 "its table is enciphered and the keys held do not decipher it ({error}); a key \
@@ -806,7 +806,7 @@ fn playstation_or(archive: &str, path: &Path, error: IoError) -> IoError {
             ),
         };
     }
-    IoError::Invalid {
+    Error::Invalid {
         what: format!("the archive {archive}"),
         why: error.to_string(),
     }

@@ -61,13 +61,13 @@ pub(crate) fn rpf9_cut_short_at(path: &Path) -> Option<String> {
 }
 
 /// Why the RPF9 archive at `path` did not open with the reader's `error`: cut short, no key, or a table the keys held do not open; `None` when it is not RPF9.
-pub(super) fn rpf9_unopened_at(path: &Path, error: &or_io::IoError) -> Option<String> {
+pub(super) fn rpf9_unopened_at(path: &Path, error: &or_io::Error) -> Option<String> {
     if let Some(short) = rpf9_cut_short_at(path) {
         return Some(short);
     }
     let refusal = rpf9_refusal_at(path)?;
     Some(match error {
-        or_io::IoError::Rpf9TocEncrypted => refusal,
+        or_io::Error::Rpf9TocEncrypted => refusal,
         other => format!("{}\n{other}", rpf9_unreadable()),
     })
 }
@@ -298,7 +298,7 @@ mod tests {
             let mut file = std::fs::File::open(path).expect("the archive");
             or_io::container::rpf::open_at(&mut file, 0, &keys).expect_err("no table opens")
         };
-        let no_key = or_io::IoError::Rpf9TocEncrypted;
+        let no_key = or_io::Error::Rpf9TocEncrypted;
 
         let short = rpf9_cut_short_at(&archive).expect("the archive is cut short");
         assert!(short.starts_with(rpf9_cut_short()) && is_rpf9_refusal(&short));

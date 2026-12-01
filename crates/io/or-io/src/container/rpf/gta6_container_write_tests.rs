@@ -398,7 +398,7 @@ fn what_cannot_be_written_is_refused_by_name() {
         ("top.bin", Body::Raw(b"top".to_vec())),
     ]);
     let refused = |file: &[u8], edit: &dyn Fn(&mut Rpf9ArchiveWriter)| {
-        matches!(write(file, edit), Err(IoError::Invalid { .. }))
+        matches!(write(file, edit), Err(Error::Invalid { .. }))
     };
     assert!(refused(&file, &|w| {
         w.remove(&[9]);
@@ -417,7 +417,7 @@ fn what_cannot_be_written_is_refused_by_name() {
     let mut table = Table::from_toc(&open(&file).archive.toc).unwrap();
     table.faithful = false;
     table.remove(0);
-    assert!(matches!(table.emit(), Err(IoError::Invalid { .. })));
+    assert!(matches!(table.emit(), Err(Error::Invalid { .. })));
 }
 
 /// The keys of the heaped fixture's type-4 dependency table, ascending.

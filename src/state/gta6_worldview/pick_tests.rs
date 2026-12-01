@@ -10,9 +10,9 @@ use or_io::gta6::map::stream::{StreamEntity, StreamMap};
 use or_io::gta6::map::Aabb;
 use or_renderer::FlyCamera;
 use or_world::pick::{Shape, ShapeLod};
+use or_world_gta6::index::tests_support::index_with;
 use or_world_gta6::index::MapRow;
 
-use super::index::tests_support::index_with;
 use super::stream::World;
 use super::Viewer;
 use crate::state::prefs::Game;

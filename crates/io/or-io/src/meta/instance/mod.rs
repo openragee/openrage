@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::meta::binary::{
     detect_binary_format, parse_meta_binary_full, write_meta_binary, BinaryFormat, MetaLayout,
 };
-use crate::meta::diagnostics::Diagnostics;
+use crate::meta::diagnostics::DecodeGaps;
 use crate::meta::error::MetaError;
 use crate::meta::schema::SchemaLibrary;
 
@@ -73,7 +73,7 @@ impl MetaDocument {
     pub fn parse(library: &SchemaLibrary, bytes: Vec<u8>) -> crate::meta::Result<Self> {
         let (instance, layout, source_format) = match detect_binary_format(&bytes) {
             Some(format) => {
-                let mut diags = Diagnostics::lenient();
+                let mut diags = DecodeGaps::lenient();
                 let (instance, layout) = parse_meta_binary_full(library, &bytes, &mut diags)?;
                 (instance, Some(layout), SourceFormat::from_binary(format))
             }

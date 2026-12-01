@@ -5,20 +5,6 @@ fn src_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
 }
 
-fn rust_sources(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            rust_sources(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
-        }
-    }
-}
-
 fn block_body(text: &str, open: usize) -> &str {
     let body = &text[open..];
     let end = body.find("\n}").unwrap_or(body.len());
@@ -46,9 +32,7 @@ struct Decl {
 }
 
 fn camera_declarations() -> Vec<Decl> {
-    let mut files = Vec::new();
-    rust_sources(&src_root(), &mut files);
-    files.sort();
+    let files = or_test_support::rust_files(&src_root());
     assert!(!files.is_empty(), "no sources under {:?}", src_root());
 
     let mut out = Vec::new();

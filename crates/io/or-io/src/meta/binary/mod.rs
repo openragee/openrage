@@ -10,7 +10,7 @@ pub mod root_types;
 pub mod synth;
 pub mod type_tables;
 
-use crate::meta::diagnostics::Diagnostics;
+use crate::meta::diagnostics::DecodeGaps;
 use crate::meta::error::{MetaError, Result};
 use crate::meta::instance::MetaInstance;
 use crate::meta::schema::SchemaLibrary;
@@ -200,14 +200,14 @@ fn rsc7_virtual_heap(bytes: &[u8]) -> Option<(u32, Vec<u8>)> {
 }
 
 pub fn parse_meta_binary(library: &SchemaLibrary, bytes: &[u8]) -> Result<MetaInstance> {
-    let mut diags = Diagnostics::lenient();
+    let mut diags = DecodeGaps::lenient();
     parse_meta_binary_with(library, bytes, &mut diags)
 }
 
 pub fn parse_meta_binary_with(
     library: &SchemaLibrary,
     bytes: &[u8],
-    diags: &mut Diagnostics,
+    diags: &mut DecodeGaps,
 ) -> Result<MetaInstance> {
     parse_meta_binary_full(library, bytes, diags).map(|(inst, _)| inst)
 }
@@ -215,7 +215,7 @@ pub fn parse_meta_binary_with(
 pub fn parse_meta_binary_full(
     library: &SchemaLibrary,
     bytes: &[u8],
-    diags: &mut Diagnostics,
+    diags: &mut DecodeGaps,
 ) -> Result<(MetaInstance, MetaLayout)> {
     let format = detect_binary_format(bytes)
         .ok_or_else(|| MetaError::Other("binary meta: unknown leading magic".into()))?;

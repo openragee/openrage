@@ -48,7 +48,7 @@ impl Liquid {
         }
     }
 
-    fn emit_from_collision(&self, idx: usize, buf: &PointBuffer, params: &BehaviourParams<'_>) {
+    fn emit_from_collision(&self, idx: usize, buf: &PointBuffer) {
         if !buf.flags[idx].contains(PointFlags::HAS_COLLIDED) {
             return;
         }
@@ -75,15 +75,6 @@ impl Liquid {
         if let Ok(mut q) = self.pending.lock() {
             q.push(emit);
         }
-        if let Some(sink) = params.sinks.liquid {
-            sink.add_liquid(crate::sinks::LiquidInfo {
-                pos,
-                normal,
-                size: glam::Vec3::splat(self.data.pool_start_size),
-                colour: Vec4::new(color.x, color.y, color.z, color.w * buf.alpha_mult[idx]),
-                material_id: mtl,
-            });
-        }
     }
 }
 
@@ -95,18 +86,18 @@ impl BehaviourImpl for Liquid {
         "ptxu_Liquid"
     }
 
-    fn init_point(&self, idx: usize, buf: &mut PointBuffer, params: &BehaviourParams<'_>) {
+    fn init_point(&self, idx: usize, buf: &mut PointBuffer, _params: &BehaviourParams<'_>) {
         buf.flags[idx].insert(PointFlags::COLLIDES);
-        self.emit_from_collision(idx, buf, params);
+        self.emit_from_collision(idx, buf);
     }
 
-    fn update_point(&self, idx: usize, buf: &mut PointBuffer, params: &BehaviourParams<'_>) {
-        self.emit_from_collision(idx, buf, params);
+    fn update_point(&self, idx: usize, buf: &mut PointBuffer, _params: &BehaviourParams<'_>) {
+        self.emit_from_collision(idx, buf);
     }
 
-    fn update_finalize(&self, buf: &mut PointBuffer, params: &BehaviourParams<'_>) {
+    fn update_finalize(&self, buf: &mut PointBuffer, _params: &BehaviourParams<'_>) {
         for i in 0..buf.len() {
-            self.emit_from_collision(i, buf, params);
+            self.emit_from_collision(i, buf);
         }
     }
 

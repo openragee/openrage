@@ -12,7 +12,7 @@ use flate2::Compression;
 use tracing::debug;
 
 use crate::container::resource::{dat_compress_best, ResourceEnvelope, Rsc7};
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 use crate::hash::string_hash;
 
 use super::archive::RpfArchive;
@@ -106,7 +106,7 @@ impl Body {
             Source::Memory(b) => Ok(Cow::Borrowed(b)),
             Source::Disk(p) => fs::read(p)
                 .map(Cow::Owned)
-                .map_err(|e| IoError::FileReadFailed {
+                .map_err(|e| Error::FileReadFailed {
                     path: p.clone(),
                     source: e,
                 }),
@@ -238,7 +238,7 @@ impl RpfBuilder {
         body: Vec<u8>,
     ) -> Result<&mut Self> {
         if matches!(entry, RpfEntry::Directory(_)) {
-            return Err(IoError::RpfBadEntry {
+            return Err(Error::RpfBadEntry {
                 message: "a directory has no body to carry".into(),
             });
         }
@@ -316,7 +316,7 @@ impl RpfBuilder {
 
     /// Whether `item` can stand at the normalised `path`: nothing is under a file, and nothing is a file and a directory at once.
     fn claim(&self, path: &str, item: &Item) -> Result<()> {
-        let refuse = |what: String| IoError::RpfBadEntry { message: what };
+        let refuse = |what: String| Error::RpfBadEntry { message: what };
         for (at, _) in path.match_indices('/') {
             if matches!(self.items.get(&path[..at]), Some(Item::File(_))) {
                 return Err(refuse(format!(
@@ -415,14 +415,14 @@ impl RpfBuilder {
         on_file: &mut dyn FnMut(usize, &str),
     ) -> Result<()> {
         if !self.keys.supports(self.encryption) {
-            return Err(IoError::RpfEncryptionUnsupported {
+            return Err(Error::RpfEncryptionUnsupported {
                 key_id: self.encryption.to_raw(),
             });
         }
         let tree = self.tree()?;
         match self.version {
             RpfVersion::Rpf7 => self.write_rpf7(writer, &tree, on_file),
-            RpfVersion::Img1 => Err(IoError::Invalid {
+            RpfVersion::Img1 => Err(Error::Invalid {
                 what: "saving an IMG1".into(),
                 why: "it is two files, the `.dir` and the `.img`; use `save` or `write_img1`"
                     .into(),
@@ -446,7 +446,7 @@ impl RpfBuilder {
     /// An IMG1: the `.img` of bodies to `img`, and the `.dir` that says where they are to `dir`.
     pub fn write_img1<D: Write, I: Write + Seek>(&self, dir: &mut D, img: &mut I) -> Result<()> {
         if self.version != RpfVersion::Img1 {
-            return Err(IoError::Invalid {
+            return Err(Error::Invalid {
                 what: "saving an IMG1".into(),
                 why: format!("this builder is for {}", self.version),
             });
@@ -508,12 +508,12 @@ impl RpfBuilder {
 
             let body_offset = writer.stream_position()?;
             if body_offset > u32::MAX as u64 {
-                return Err(IoError::RpfBadEntry {
+                return Err(Error::RpfBadEntry {
                     message: format!("body offset {:#x} exceeds 4 GiB", body_offset),
                 });
             }
             if body_offset & ((1u64 << RPF_FILE_ALIGNMENT_SHIFT) - 1) != 0 {
-                return Err(IoError::RpfBadEntry {
+                return Err(Error::RpfBadEntry {
                     message: format!("body offset {:#x} not 512-aligned", body_offset),
                 });
             }
@@ -536,7 +536,7 @@ impl RpfBuilder {
             let mut buffer = file.bytes()?.into_owned();
             let original_size = buffer.len();
             if original_size > u32::MAX as usize {
-                return Err(IoError::DataTooLarge {
+                return Err(Error::DataTooLarge {
                     size: original_size,
                     max: u32::MAX as usize,
                 });
@@ -597,7 +597,7 @@ impl RpfBuilder {
                         tag: 0,
                     }),
                     other => {
-                        return Err(IoError::RpfBadEntry {
+                        return Err(Error::RpfBadEntry {
                             message: format!(
                                 "expected placeholder Binary entry at index {}, got {:?}",
                                 entry_idx,
@@ -617,10 +617,10 @@ impl RpfBuilder {
                         DeflateEncoder::new(Vec::with_capacity(original_size), Compression::best());
                     encoder
                         .write_all(&output_buffer)
-                        .map_err(|e| IoError::CompressionFailed(e.to_string()))?;
+                        .map_err(|e| Error::CompressionFailed(e.to_string()))?;
                     let compressed = encoder
                         .finish()
-                        .map_err(|e| IoError::CompressionFailed(e.to_string()))?;
+                        .map_err(|e| Error::CompressionFailed(e.to_string()))?;
                     if compressed.len() < output_buffer.len() {
                         consumed_size = compressed.len() as u32;
                         output_buffer = compressed;
@@ -657,7 +657,7 @@ impl RpfBuilder {
                         tag: 0,
                     }),
                     other => {
-                        return Err(IoError::RpfBadEntry {
+                        return Err(Error::RpfBadEntry {
                             message: format!(
                                 "expected placeholder Binary entry at index {}, got {:?}",
                                 entry_idx,
@@ -723,7 +723,7 @@ fn replace<T>(path: &Path, write: impl FnOnce(&mut BufWriter<fs::File>) -> Resul
     temp.push(".tmp");
     let temp = PathBuf::from(temp);
     let written = fs::File::create(&temp)
-        .map_err(IoError::from)
+        .map_err(Error::from)
         .and_then(|file| {
             let mut out = BufWriter::new(file);
             let done = write(&mut out)?;
@@ -778,7 +778,7 @@ impl RpfBuilder {
             let (path, file) =
                 tree.nodes[node_idx as usize]
                     .file
-                    .ok_or_else(|| IoError::RpfBadEntry {
+                    .ok_or_else(|| Error::RpfBadEntry {
                         message: format!("tree node {node_idx} is not a file"),
                     })?;
             on_file(n, path);
@@ -810,7 +810,7 @@ impl RpfBuilder {
             writer.write_all(&bytes)?;
             return Ok((placed(stored, name_offset, at), bytes.len()));
         }
-        let size = u32::try_from(bytes.len()).map_err(|_| IoError::DataTooLarge {
+        let size = u32::try_from(bytes.len()).map_err(|_| Error::DataTooLarge {
             size: bytes.len(),
             max: u32::MAX as usize,
         })?;
@@ -824,7 +824,7 @@ impl RpfBuilder {
                 _ => None,
             };
             let Some(mut row) = row else {
-                return Err(IoError::Invalid {
+                return Err(Error::Invalid {
                     what: format!("writing a {version} resource"),
                     why: "its header is not one this crate can write from a file; carry it \
                           as stored with `insert_stored`"
@@ -891,7 +891,7 @@ pub(super) fn normalize(path: &str) -> Result<String> {
     let mut out = String::with_capacity(path.len());
     for name in path.split(['/', '\\']).filter(|name| !name.is_empty()) {
         if name.len() > MAX_NAME_BYTES {
-            return Err(IoError::RpfBadEntry {
+            return Err(Error::RpfBadEntry {
                 message: format!("RPF path element too long ({} bytes): {name:?}", name.len()),
             });
         }
@@ -901,7 +901,7 @@ pub(super) fn normalize(path: &str) -> Result<String> {
         out.extend(name.chars().map(|c| c.to_ascii_lowercase()));
     }
     if out.is_empty() {
-        return Err(IoError::RpfBadEntry {
+        return Err(Error::RpfBadEntry {
             message: format!("{path:?} names no file or directory"),
         });
     }
@@ -980,7 +980,7 @@ impl<'a> Tree<'a> {
         let size = (name.len() + 1 + mask) & !mask;
         let at = self.heap.len();
         if at + size > self.heap_max {
-            return Err(IoError::RpfNameHeapOverflow {
+            return Err(Error::RpfNameHeapOverflow {
                 size: at + size,
                 max: self.heap_max,
             });

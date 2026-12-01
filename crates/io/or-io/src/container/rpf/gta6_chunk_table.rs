@@ -12,7 +12,7 @@
 use byteorder::{ByteOrder, LE};
 
 use super::gta6_archive::{Gta6Archive, GROUP_CHUNK_RECORD};
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// `u1` bits 16..24, the same in every row of both modes.
 const CELL_MARK: u32 = 0x08;
@@ -42,8 +42,8 @@ pub struct Table {
     pub chunks: Vec<Chunk>,
 }
 
-fn bad(why: String) -> IoError {
-    IoError::Invalid {
+fn bad(why: String) -> Error {
+    Error::Invalid {
         what: "an RPF9 chunk table".into(),
         why,
     }

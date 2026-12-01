@@ -5,8 +5,8 @@
 
 use std::time::{Duration, Instant};
 
-use super::frames_of_the_shell::{key, Shell};
-use super::the_front_door_on_screen::{a_first_launch, a_project, click_on, names, shows};
+use super::frames_of_the_shell::{key, names, shows, Shell};
+use super::the_front_door_on_screen::{a_first_launch, a_project, click_on};
 use crate::state::front_door::Template;
 use crate::state::ThemeChoice;
 use crate::ui::dock::Workspace;

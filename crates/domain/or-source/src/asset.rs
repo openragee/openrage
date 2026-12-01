@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use or_io::Generation;
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -33,7 +34,9 @@ pub struct AssetManifest {
     /// One plain file name: the folder is `<name>.<kind>.src` and the cook writes `<name>.ytd`.
     pub name: String,
     /// The slug of the RSC7 layout the asset compiles to, such as `gen8`.
-    pub target: String,
+    #[serde(deserialize_with = "edition")]
+    #[schemars(with = "String")]
+    pub target: Generation,
     #[serde(default = "win64")]
     pub platform: String,
     pub origin: Origin,
@@ -102,9 +105,24 @@ fn win64() -> String {
     "win64".to_string()
 }
 
+/// A `target` that names Legacy's or Enhanced's layout by its slug; any other is refused in the words of the editions.
+fn edition<'de, D: Deserializer<'de>>(d: D) -> Result<Generation, D::Error> {
+    let slug = String::deserialize(d)?;
+    let refused = format!("target {slug:?} is neither Legacy nor Enhanced");
+    [Generation::Gen8, Generation::Gen9]
+        .into_iter()
+        .find(|g| g.slug() == slug)
+        .ok_or_else(|| serde::de::Error::custom(refused))
+}
+
 impl AssetManifest {
     /// A manifest for a new asset, with an id of its own.
-    pub fn new(kind: &str, name: &str, target: &str, origin: Origin) -> Result<Self, Problem> {
+    pub fn new(
+        kind: &str,
+        name: &str,
+        target: Generation,
+        origin: Origin,
+    ) -> Result<Self, Problem> {
         if let Some(bad) = unsafe_file_name(name) {
             return Err(Problem::new(format!("name: {bad}")).in_file(MANIFEST));
         }
@@ -114,7 +132,7 @@ impl AssetManifest {
             kind: kind.to_string(),
             id: new_id()?,
             name: name.to_string(),
-            target: target.to_string(),
+            target,
             platform: win64(),
             origin,
             created_with: format!("openrage {}", env!("CARGO_PKG_VERSION")),
@@ -124,8 +142,12 @@ impl AssetManifest {
         })
     }
 
-    /// The manifest `text` holds; refused when its header is not this format's or is newer than this build reads.
-    pub fn parse(text: &str) -> Result<Self, String> {
+    /// The manifest `text` holds; refused when its header is not this format's or is newer than this build reads, or when it compiles for a platform or a target this build does not write.
+    pub fn parse(text: &str) -> Result<Self, Problem> {
+        Self::read(text).map_err(|why| Problem::new(why).in_file(MANIFEST))
+    }
+
+    fn read(text: &str) -> Result<Self, String> {
         // The header is judged before the shape: a newer schema may have reshaped every other field.
         #[derive(Deserialize)]
         struct Header {
@@ -158,6 +180,12 @@ impl AssetManifest {
             return Err(format!(
                 "kind: {:?} is not a lowercase word, which is what the folder `<name>.<kind>.src` spells",
                 manifest.kind
+            ));
+        }
+        if manifest.platform != "win64" {
+            return Err(format!(
+                "platform {:?} is not one this build compiles for; only win64 is",
+                manifest.platform
             ));
         }
         Ok(manifest)
@@ -197,8 +225,9 @@ impl Source {
         })?;
         let manifest = AssetManifest::parse(&text).map_err(|why| {
             Problem::new(format!(
-                "{} is not an OpenRage source: {why}",
-                dir.display()
+                "{} is not an OpenRage source: {}",
+                dir.display(),
+                why.message
             ))
             .in_file(MANIFEST)
         })?;
@@ -378,6 +407,10 @@ fn hex(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
 
+    /// Why `text` is refused.
+    fn refused(text: &str) -> String {
+        AssetManifest::parse(text).unwrap_err().message
+    }
     /// The same file as the writer must spell it: keys sorted at every level, two-space indent, LF, one final newline.
     const CANONICAL: &str = "{
   \"compile\": {
@@ -409,14 +442,26 @@ mod tests {
         let wrong_format = with(&|t| t.replace("openrage-source", "something-else"));
         let newer = with(&|t| t.replace("\"schema\": 1", "\"schema\": 2"));
         let no_id = with(&|t| t.replace("7c1e2b0a-5d1f-4e7a-9b3c-2a6f0d8e4c11", ""));
-        assert!(AssetManifest::parse(&wrong_format)
-            .unwrap_err()
-            .contains("something-else"));
-        assert!(AssetManifest::parse(&newer)
-            .unwrap_err()
-            .contains("schema 2"));
-        assert!(AssetManifest::parse(&no_id).unwrap_err().contains("id"));
+        assert!(refused(&wrong_format).contains("something-else"));
+        assert!(refused(&newer).contains("schema 2"));
+        assert!(refused(&no_id).contains("id"));
         assert!(AssetManifest::parse("{}").is_err());
+    }
+
+    #[test]
+    fn a_platform_or_a_target_this_build_does_not_compile_for_is_refused_by_the_parser() {
+        let with = |key: &str, value: &str| {
+            let mut manifest: Value = serde_json::from_str(CANONICAL).unwrap();
+            manifest[key] = value.into();
+            manifest.to_string()
+        };
+        let why = refused(&with("platform", "xbox360"));
+        assert!(why.contains("xbox360") && why.contains("win64"), "{why}");
+        let why = refused(&with("target", "gen7"));
+        assert!(why.contains("Legacy") && why.contains("Enhanced"), "{why}");
+        let enhanced = AssetManifest::parse(&with("target", "gen9")).unwrap();
+        assert_eq!(enhanced.target, Generation::Gen9);
+        assert!(enhanced.to_text().contains("\"target\": \"gen9\""));
     }
 
     #[test]
@@ -428,7 +473,7 @@ mod tests {
             for value in hostile {
                 let mut manifest: Value = serde_json::from_str(CANONICAL).unwrap();
                 manifest[key] = value.into();
-                let why = AssetManifest::parse(&manifest.to_string()).unwrap_err();
+                let why = refused(&manifest.to_string());
                 assert!(why.contains(&format!("{key}: ")), "{key} {value:?}: {why}");
             }
         }
@@ -442,9 +487,10 @@ mod tests {
             extra: BTreeMap::new(),
         };
         for name in hostile {
-            let problem = AssetManifest::new("textures", name, "gen8", origin.clone()).unwrap_err();
+            let problem =
+                AssetManifest::new("textures", name, Generation::Gen8, origin.clone()).unwrap_err();
             assert!(problem.message.contains("name: "), "{name:?}: {problem}");
         }
-        assert!(AssetManifest::new("textures", "jbib_012_u.v2", "gen8", origin).is_ok());
+        assert!(AssetManifest::new("textures", "jbib_012_u.v2", Generation::Gen8, origin).is_ok());
     }
 }

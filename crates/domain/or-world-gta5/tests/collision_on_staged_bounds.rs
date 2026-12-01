@@ -4,8 +4,8 @@
 use glam::{Quat, Vec3};
 use or_io::gta5::{File, FragDrawable, GtaFragType, PhBound, PhBoundAny};
 use or_test_support::{shared_corpus_root, Corpus, TARGET_GEN8};
-use or_world::collision::{BoundCollider, OrientedBox};
-use or_world_gta5::collision::OfBound;
+use or_world::collision::OrientedBox;
+use or_world_gta5::collision::bound_collider;
 
 fn of_drawable(drawable: &FragDrawable<or_io::decl::Gen8>, out: &mut Vec<PhBoundAny>) {
     for bound in std::iter::once(&drawable.bound)
@@ -86,7 +86,7 @@ fn every_staged_bound_becomes_a_collider_whose_ray_and_swept_sphere_agree() {
     const RADIUS: f32 = 0.05;
     let (mut shapes, mut shapeless, mut dropped, mut landed) = (0usize, 0usize, 0usize, 0usize);
     for (file, bound) in &bounds {
-        let collider = BoundCollider::new(bound).unwrap_or_else(|e| panic!("{file}: {e}"));
+        let collider = bound_collider(bound).unwrap_or_else(|e| panic!("{file}: {e}"));
         shapes += collider.shape_count();
         shapeless += collider.shapeless();
         let all = collider.local_box();
@@ -200,7 +200,7 @@ fn every_staged_primitive_bound_fills_the_box_it_states() {
                 PhBoundAny::PhBoundDisc(b) => ("disc", &b.base),
                 _ => continue,
             };
-            let shape = BoundCollider::new(leaf).unwrap_or_else(|e| panic!("{file}: {e}"));
+            let shape = bound_collider(leaf).unwrap_or_else(|e| panic!("{file}: {e}"));
             assert_eq!(shape.shape_count(), 1, "{file}: a {kind} is one shape");
             let stated_max = &header.bounding_box_max_xyz_margin_w;
             let (low, high) = (
@@ -248,7 +248,7 @@ fn every_staged_geometry_lies_in_the_box_it_states() {
                 PhBoundAny::PhBoundBVH(b) => &b.base.base,
                 _ => continue,
             };
-            let shapes = BoundCollider::new(leaf).unwrap_or_else(|e| panic!("{file}: {e}"));
+            let shapes = bound_collider(leaf).unwrap_or_else(|e| panic!("{file}: {e}"));
             if shapes.shape_count() == 0 {
                 continue;
             }

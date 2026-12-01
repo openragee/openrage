@@ -142,8 +142,7 @@ fn the_app_still_walks_archives_without_this_vfs() {
         .join("src");
 
     let mut naming = Vec::new();
-    let mut files = Vec::new();
-    collect_rs(&root, &mut files);
+    let files = or_test_support::rust_files(&root);
     assert!(
         files.len() > 50,
         "the walk found {} file(s) under src/, which is not the app",
@@ -197,18 +196,4 @@ fn the_app_still_walks_archives_without_this_vfs() {
          the VFS entirely and the risk R19 names has got worse rather than \
          better."
     );
-}
-
-fn collect_rs(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect_rs(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
-        }
-    }
 }

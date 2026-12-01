@@ -4,7 +4,7 @@
 //! then the split arrays' partitions, a broken index run refused, and where a
 //! canonical save lays the packed types.
 
-use or_io::decl::{Described, Plain, Raw, Record, View, ViewError};
+use or_io::decl::{Described, Error, Plain, Raw, Record, View};
 use or_io::desc::Image;
 use or_io::gta5::navmesh::*;
 use or_io::Generation;
@@ -13,7 +13,7 @@ use or_io_verify::gates::{self, files, name, offset_of_run, Filed, Gates, Opened
 const EXT: &str = "ynv";
 const T: Generation = Generation::Gen8;
 
-type E = ViewError;
+type E = Error;
 
 fn put<R: Record + Described>(out: &mut Filed, v: &View<'_, R>) {
     out.structs.insert(

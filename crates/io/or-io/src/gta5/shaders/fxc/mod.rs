@@ -24,7 +24,7 @@ pub use grc_effect::{
     GrcVariableAnnotation, GrcVariableType,
 };
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 const DXBC_MAGIC: &[u8; 4] = b"DXBC";
 
@@ -185,7 +185,7 @@ impl FxcArchive {
                     None => break,
                 };
                 if size < DXBC_MIN_HEADER {
-                    return Err(IoError::InvalidStructure {
+                    return Err(Error::InvalidStructure {
                         offset: i as u64,
                         message: format!(
                             "DXBC header reports size {size} smaller than minimum {DXBC_MIN_HEADER}"
@@ -193,7 +193,7 @@ impl FxcArchive {
                     });
                 }
                 if i + size > bytes.len() {
-                    return Err(IoError::PointerOutOfBounds {
+                    return Err(Error::PointerOutOfBounds {
                         offset: (i + size) as u64,
                         size: bytes.len(),
                     });
@@ -322,7 +322,7 @@ mod tests {
         bytes[24..28].copy_from_slice(&bad_size.to_le_bytes());
         let err = FxcArchive::parse(&bytes).unwrap_err();
         match err {
-            IoError::PointerOutOfBounds { .. } => {}
+            Error::PointerOutOfBounds { .. } => {}
             other => panic!("expected PointerOutOfBounds, got {other:?}"),
         }
     }

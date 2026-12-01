@@ -23,7 +23,7 @@ use crate::meta::binary::layout::{ContainerLayout, MetaLayout};
 use crate::meta::binary::rbf::xml as rbf_xml;
 use crate::meta::binary::synth::{pso_layout_for_instance, rbm_layout_for_instance};
 use crate::meta::binary::{parse_meta_binary_full, type_tables, write_meta_binary, BinaryFormat};
-use crate::meta::diagnostics::Diagnostics;
+use crate::meta::diagnostics::DecodeGaps;
 use crate::meta::error::{MetaError, Result};
 use crate::meta::instance::{parse_meta, write_meta, MetaInstance, Value};
 use crate::meta::schema::SchemaLibrary;
@@ -86,7 +86,7 @@ pub fn typed_by<'a>(
     let mut tables = donor.map(type_tables::of_layout).unwrap_or_default();
     // ⚠ Only behind a PSO, whose table states no signature: a world class the donor names without stating it (an empty `entities`)
     // is typed as `typed::world_types` declares it, which is what a typed save of that donor lays the class out as.
-    if matches!(donor.map(|d| &d.container), Some(ContainerLayout::Pso(pso)) if !pso.is_gta6()) {
+    if matches!(donor.map(|d| &d.container), Some(ContainerLayout::Pso(pso)) if !pso.is_gta_vi()) {
         type_tables::fill(&mut tables, crate::meta::typed::world_types::declared());
     }
     if let Some(install) = type_tables::installed() {
@@ -354,7 +354,7 @@ fn converge_typed(
     import: impl Fn(&SchemaLibrary, &[u8], BinaryFormat) -> Result<Vec<u8>>,
 ) -> std::result::Result<Converged, NotCanonical> {
     let read = |b: &[u8]| {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         parse_meta_binary_full(library, b, &mut diags)
     };
     let cycle = |instance: &MetaInstance, layout: &MetaLayout| -> Result<(String, Vec<u8>)> {
@@ -370,7 +370,7 @@ fn converge_typed(
                     crate::meta::binary::write_meta_binary(layout.format, Some(layout), &tree)?;
                 return Ok((xml, bytes));
             }
-            if p.is_gta6() {
+            if p.is_gta_vi() {
                 // A P-form's XML is typed by its own tables and laid out anew by the measured rules.
                 #[cfg(feature = "gta6")]
                 {

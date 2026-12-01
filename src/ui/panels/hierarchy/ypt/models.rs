@@ -107,9 +107,7 @@ fn ypt_draw_model_row<T: ParticleTarget>(
             }
             ypt_model_section_lods(ui, state, doc_id, hash, &owned_lod_counts(mesh), row_id);
             if let Some(group) = &mesh.shader_group {
-                let effects: Vec<u32> = (group.shaders.iter())
-                    .map(|s| T::shader_name_hash(s))
-                    .collect();
+                let effects: Vec<u32> = (group.shaders.iter()).map(|s| T::effect_hash(s)).collect();
                 ypt_model_section_shaders(ui, state, doc_id, hash, &effects, row_id);
             }
             ypt_model_section_textures(ui, state, doc_id, asset, hash, row_id);

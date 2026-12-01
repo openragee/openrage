@@ -30,7 +30,7 @@ fn bytes_of<R: or_io::decl::Record>(view: &View<'_, R>) -> Vec<u8> {
 
 /// What the typed API reads of a file, in the same shape as [`Filed`].
 fn typed(image: Image<'_>) -> Result<Filed, String> {
-    let e = |e: or_io::decl::ViewError| e.to_string();
+    let e = |e: or_io::decl::Error| e.to_string();
     let mut out = Filed::default();
     let key = |v: usize, t: &str| (v, t.to_string());
     let dict = View::<Raw<CrFrameFilterDictionary>>::at_offset(image, 0).map_err(e)?;

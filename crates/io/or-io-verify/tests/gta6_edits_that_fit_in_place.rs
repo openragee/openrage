@@ -70,7 +70,7 @@ use or_io::meta::binary::pso::table_strings::write_adding_strings;
 use or_io::meta::binary::rbm::gta6 as headerless_meta;
 use or_io::meta::binary::rbm::gta6_grow_tree::write_grown;
 use or_io::meta::binary::{parse_meta_binary_full, ContainerLayout};
-use or_io::meta::{write_meta_binary, Diagnostics, SchemaLibrary};
+use or_io::meta::{write_meta_binary, DecodeGaps, SchemaLibrary};
 use or_test_support::skip_install;
 
 const BUILD_ENV: &str = "OPENRAGE_GTA6_BUILD";
@@ -534,7 +534,7 @@ fn rewrite_headerless(kind: &str, s: &Rpf9Sections, role: Option<Rpf9Role>) -> R
 
 /// A PSO body read and written back as the app saves an edited metadata document.
 fn rewrite_pso(library: &SchemaLibrary, body: &[u8]) -> Rewrite {
-    let mut diags = Diagnostics::lenient();
+    let mut diags = DecodeGaps::lenient();
     let (instance, layout) = match parse_meta_binary_full(library, body, &mut diags) {
         Ok(read) => read,
         Err(e) => return Rewrite::Unread(masked(e)),

@@ -16,7 +16,7 @@ use super::entry::{RpfDirectoryEntry, RpfEntry};
 use super::header::{RpfEncryption, RpfHeader};
 use super::reader::read_at;
 use super::version::RpfVersion;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 use crate::hash::string_hash;
 
 pub(super) use img::{read_img1, write_img1};
@@ -48,7 +48,7 @@ impl Input<'_> {
     /// `len` bytes at `at`, refused before anything is allocated when they run past the archive's end.
     pub fn bytes(&self, at: u64, len: u64) -> Result<Vec<u8>> {
         if at.checked_add(len).is_none_or(|end| end > self.size) {
-            return Err(IoError::UnexpectedEof {
+            return Err(Error::UnexpectedEof {
                 offset: at,
                 needed: usize::try_from(len).unwrap_or(usize::MAX),
                 available: usize::try_from(self.size.saturating_sub(at)).unwrap_or(usize::MAX),
@@ -72,7 +72,7 @@ impl Input<'_> {
             return Ok((mode, TocDecryptOutcome::Nominal));
         }
         if !self.crypto.supports(mode) {
-            return Err(IoError::RpfEncryptionUnsupported { key_id: tag });
+            return Err(Error::RpfEncryptionUnsupported { key_id: tag });
         }
         let target = CryptoTarget::Toc {
             archive_name: self.name,
@@ -106,7 +106,7 @@ pub(super) fn read(version: RpfVersion, input: &Input) -> Result<Toc> {
         RpfVersion::Rpf6 => rpf6::read(input),
         RpfVersion::Rpf8 => rpf8::read(input),
         RpfVersion::Img2 | RpfVersion::Img3 => img::read(version, input),
-        RpfVersion::Rpf7 | RpfVersion::Rpf9 | RpfVersion::Img1 => Err(IoError::RpfBadHeader {
+        RpfVersion::Rpf7 | RpfVersion::Rpf9 | RpfVersion::Img1 => Err(Error::RpfBadHeader {
             message: format!("{version} is not read as a table of this layout"),
         }),
     }
@@ -143,7 +143,7 @@ pub(super) fn write<W: Write + Seek>(
         RpfVersion::Rpf6 => rpf6::write(w, plan, crypto),
         RpfVersion::Rpf8 => rpf8::write(w, plan, crypto),
         RpfVersion::Img2 | RpfVersion::Img3 => img::write(version, w, plan),
-        RpfVersion::Rpf7 | RpfVersion::Rpf9 | RpfVersion::Img1 => Err(IoError::RpfBadHeader {
+        RpfVersion::Rpf7 | RpfVersion::Rpf9 | RpfVersion::Img1 => Err(Error::RpfBadHeader {
             message: format!("{version} is not written as a table of this layout"),
         }),
     }
@@ -187,8 +187,8 @@ pub(super) fn pad_to<W: Write + Seek>(w: &mut W, at: u64) -> Result<()> {
     zeros(w, at.saturating_sub(here))
 }
 
-pub(super) fn bad(what: impl Into<String>) -> IoError {
-    IoError::RpfBadEntry {
+pub(super) fn bad(what: impl Into<String>) -> Error {
+    Error::RpfBadEntry {
         message: what.into(),
     }
 }

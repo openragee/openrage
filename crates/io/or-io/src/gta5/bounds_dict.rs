@@ -20,7 +20,7 @@ pub enum Broken {
     #[error("bound {code:#010x}: {why}")]
     Bound { code: u32, why: bounds::Broken },
     #[error("{0}")]
-    View(#[from] ViewError),
+    View(#[from] Error),
 }
 
 /// The dictionary's order, and every bound in it.

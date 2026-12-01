@@ -10,10 +10,10 @@
 use std::collections::HashMap;
 
 use glam::Vec3;
+use or_world_gta6::index::ModelRef;
 
 use super::textures::{self, Texture};
 use super::{material, Slot, WorldGpu};
-use crate::state::gta6_world::worldview::index::ModelRef;
 use crate::state::gta6_world::worldview::CpuModel;
 
 /// What a model read and not yet on the device will sample: the distance each of its levels ends

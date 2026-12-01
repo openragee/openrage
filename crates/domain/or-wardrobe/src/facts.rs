@@ -45,7 +45,8 @@ pub fn is_source(path: &str) -> bool {
 /// The file a build makes of the source folder `dir`, by its name and its bytes, cooked in a scratch folder that is gone when this returns.
 pub fn cooked(dir: &Path) -> Result<(String, Vec<u8>), String> {
     let scratch = tempfile::tempdir().map_err(|e| format!("cannot be cooked: {e}"))?;
-    let made = or_source::cook::cook_source(dir, scratch.path()).map_err(|why| why.join("; "))?;
+    let made = or_source::cook::cook_source(dir, scratch.path())
+        .map_err(|why| or_source::cook::sentences(why).join("; "))?;
     let bytes = std::fs::read(&made).map_err(|e| format!("cannot be read: {e}"))?;
     let name = made
         .file_name()

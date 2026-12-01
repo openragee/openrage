@@ -559,7 +559,7 @@ fn copy_and_remove(
     };
 
     let mut edited = file.clone();
-    let text = |e: or_io::IoError| e.to_string();
+    let text = |e: or_io::Error| e.to_string();
     edited.copy_interior(from, to, &pairs).map_err(text)?;
     let saved = edited.save().map_err(text)?;
     let read = RelFile::open(&saved).map_err(text)?;

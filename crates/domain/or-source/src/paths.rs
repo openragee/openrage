@@ -485,8 +485,7 @@ pub fn extract(
         cooked_sha256: None,
         extra: Default::default(),
     };
-    let mut manifest =
-        AssetManifest::new(KIND, name, target.slug(), origin).map_err(|p| vec![p])?;
+    let mut manifest = AssetManifest::new(KIND, name, target, origin).map_err(|p| vec![p])?;
     let compile = Compile {
         base: sha256_hex(ynd),
     };
@@ -627,7 +626,7 @@ impl Inputs {
     /// The document that makes the inputs cook to `region`, with the region it cooks to; nothing is written.
     pub fn rules_of(&self, region: &CPathRegion) -> Result<(Vec<u8>, CPathRegion), Vec<Problem>> {
         // ⚠ Refused unless the region it cooks to states that document again: what a document cannot state of `region` would be lost.
-        let text = exported(region).map_err(|why| vec![problem(why, RULES)])?;
+        let text = exported(region).map_err(|p| vec![p])?;
         let candidate = Self {
             rules: text.clone().into_bytes(),
             ..self.clone()
@@ -654,8 +653,9 @@ impl Inputs {
 }
 
 /// The canonical text of the document `region` is written as, refused where its chains do not close.
-pub fn exported(region: &CPathRegion) -> Result<String, String> {
-    canonical(&document_of(region)?).map_err(|e| e.to_string())
+pub fn exported(region: &CPathRegion) -> Result<String, Problem> {
+    let document = document_of(region).map_err(|why| problem(why, RULES))?;
+    canonical(&document).map_err(|e| problem(e.to_string(), RULES))
 }
 
 /// Write `rules` as the document of the paths source in `dir`, to a part file first, so a failure leaves the document that was there.

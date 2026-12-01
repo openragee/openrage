@@ -236,7 +236,10 @@ impl AppState {
 
     /// Whether `path` is a file of the game as shipped: inside an install, outside its mods overlay.
     fn is_the_games(&self, path: &Path) -> bool {
-        retail::classify(path, &self.prefs) == PathClass::ShippedGame
+        matches!(
+            retail::classify(path, &self.prefs),
+            PathClass::ShippedGame | PathClass::PackagesOnly
+        )
     }
 
     /// The build of the install `path` is in, for the source that comes out of it.
@@ -821,7 +824,7 @@ fn author(root: &Path, images: &[PathBuf]) -> Report {
         Err(why) => report.files.push(FileReport {
             input: tr!("{count} image(s)", count = paths.len()),
             verdict: Verdict::Refused,
-            reason: why,
+            reason: why.to_string(),
         }),
     }
     report

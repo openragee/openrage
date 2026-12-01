@@ -235,8 +235,14 @@ pub fn edit_file<T>(
     let shown = path.display();
     let bytes = std::fs::read(path).map_err(|e| format!("{shown}: {e}"))?;
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
-    let Ok(Value::Object(mut top)) = serde_json::from_slice::<Value>(bytes) else {
-        return Err(format!("{shown} is not a project file"));
+    let mut top = match serde_json::from_slice::<Value>(bytes) {
+        Ok(Value::Object(top)) => top,
+        Ok(_) => {
+            return Err(format!(
+                "{shown} is not a project file: it holds no JSON object"
+            ))
+        }
+        Err(e) => return Err(format!("{shown} is not a project file: {e}")),
     };
     let mut container = Container::read(&top, &mut Vec::new());
     let done = change(&mut top, &mut container)?;

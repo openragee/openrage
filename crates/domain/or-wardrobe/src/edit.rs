@@ -36,6 +36,8 @@ pub enum Error {
     Refused(String),
     #[error("stopped before it was done, so nothing was changed")]
     Stopped,
+    #[error("{refused}; and {left} could not be put back as it was")]
+    NotPutBack { refused: Box<Error>, left: String },
 }
 
 /// Read the pack in `folder`, change it and write it back; nothing is written when the change fails.
@@ -78,6 +80,31 @@ pub fn revise<T>(
         made: Vec::new(),
     });
     Ok((done, revision))
+}
+
+/// Write `wardrobe` where it differs from `before`, and keep what a step of Undo needs; none where nothing changed.
+///
+/// ⚠ Nothing is written when nothing changed, so a second run changes no byte. A failure takes the copies back.
+pub(crate) fn write_with_revision(
+    folder: &Path,
+    before: Wardrobe,
+    wardrobe: &Wardrobe,
+    mut copying: Copying,
+) -> Result<Option<Revision>, Error> {
+    if *wardrobe == before {
+        copying.undo();
+        return Ok(None);
+    }
+    if let Err(e) = wardrobe.write(folder) {
+        copying.undo();
+        return Err(e.into());
+    }
+    Ok(Some(Revision {
+        before,
+        after: Wardrobe::read(folder)?,
+        copied: copying.copied,
+        made: copying.made,
+    }))
 }
 
 /// Take back a [`Revision`]: the pack is as it was, and the files the change copied go unless a garment names them; the [`Redo`] makes it again.
@@ -277,10 +304,6 @@ fn same_word(a: &str, b: &str) -> bool {
 }
 
 pub fn apply(wardrobe: &mut Wardrobe, id: &str, edit: Edit) -> Result<(), Error> {
-    if edit == Edit::Remove {
-        let leave = wardrobe.rules.dummies.leave_on_delete;
-        return crate::dummies::take_out(wardrobe, id, leave).map(|_| ());
-    }
     let at = wardrobe
         .garments
         .iter()
@@ -312,7 +335,11 @@ pub fn apply(wardrobe: &mut Wardrobe, id: &str, edit: Edit) -> Result<(), Error>
         }
         Edit::Wind(scale) => crate::wind::set(garment, scale)?,
         Edit::Shop(texture, field) => crate::shop_edit::apply(garment, texture, field)?,
-        Edit::Remove => unreachable!("a removal is made before the garment is borrowed"),
+        // No use of `garment` follows on this arm, so the wardrobe is free to lend again.
+        Edit::Remove => {
+            let leave = wardrobe.rules.dummies.leave_on_delete;
+            crate::dummies::take_out(wardrobe, id, leave)?;
+        }
     }
     Ok(())
 }
@@ -749,7 +776,7 @@ pub struct Watch {
 
 impl Watch {
     /// Why the work stops, once somebody asked it to.
-    pub(crate) fn check(&self) -> Result<(), Error> {
+    pub(crate) fn stop_if_asked(&self) -> Result<(), Error> {
         match self.cancel.is_set() {
             true => Err(Error::Stopped),
             false => Ok(()),
@@ -807,7 +834,7 @@ fn gather(
                         shown: format!("{shown}/{name}"),
                     });
                     if self.out.len().is_multiple_of(LOOK_EVERY) {
-                        self.watch.check()?;
+                        self.watch.stop_if_asked()?;
                         self.watch
                             .progress
                             .now_on(format!("Reading the folders: {} files", self.out.len()));
@@ -921,7 +948,7 @@ pub fn add_clothes_watched(
     let mut alternates: Vec<(Resolved, Source)> = Vec::new();
     for (n, source) in sources.into_iter().enumerate() {
         if n.is_multiple_of(LOOK_EVERY) {
-            watch.check()?;
+            watch.stop_if_asked()?;
             watch.progress.reached(n as u64, total);
             watch.progress.now_on("Reading the names");
         }
@@ -1065,7 +1092,7 @@ pub fn add_clothes_watched(
     let mut fresh = Vec::new();
     for (n, draft) in drafts.into_iter().enumerate() {
         if n.is_multiple_of(LOOK_EVERY) {
-            watch.check()?;
+            watch.stop_if_asked()?;
             watch.progress.now_on("Looking for what the pack holds");
         }
         let same = held.same_model(draft.read.ped, draft.read.slot, &draft.model.path);
@@ -1139,7 +1166,10 @@ pub fn add_clothes_watched(
             return Err(e);
         }
     }
-    if let Err(e) = watch.check().and_then(|()| Ok(wardrobe.write(folder)?)) {
+    if let Err(e) = watch
+        .stop_if_asked()
+        .and_then(|()| Ok(wardrobe.write(folder)?))
+    {
         copying.undo();
         return Err(e);
     }
@@ -1333,7 +1363,7 @@ fn assemble(
 ) -> Result<(), Error> {
     let total = drafts.len() as u64;
     for (n, mut draft) in drafts.into_iter().enumerate() {
-        watch.check()?;
+        watch.stop_if_asked()?;
         watch.progress.reached(n as u64, total);
         watch.progress.now_on(draft.model.shown.clone());
         let mut g = Garment::new();

@@ -21,7 +21,7 @@ use super::layout::{Input, Toc};
 use super::reader::{read_at, BodyForm};
 use super::rpf9_scan::RPF9_SLOT;
 use super::rpf9_toc::GtaViKeys;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// The environment variable naming a folder of GTA VI names: a vocabulary and name tables.
 pub const GTA6_NAMES_ENV: &str = "OPENRAGE_GTA6_NAMES";
@@ -72,7 +72,7 @@ pub struct Gta6Context {
 impl Gta6Context {
     fn refuse_aes(&self, encryption: RpfEncryption) -> Result<()> {
         match encryption.needs_crypto() {
-            true => Err(IoError::RpfEncryptionUnsupported {
+            true => Err(Error::RpfEncryptionUnsupported {
                 key_id: encryption.to_raw(),
             }),
             false => Ok(()),
@@ -249,15 +249,10 @@ const EXTENSIONS: &[(&str, &str)] = &[
 /// The kind of an entry: a 24-byte row's class byte wins over a 20-byte row's type code, and a row
 /// whose class says archive is one only when its body begins one. `None` where no table names it.
 fn row_kind(entry: &Gta6Entry, type_code: Option<u32>, archive: bool) -> Option<Rpf9Kind> {
-    use super::gta6_kinds::{kind_code, CLASSES, TYPES};
     if !archive && entry.kind() == Some(Gta6Class::NestedArchive) {
         return None;
     }
-    let label = match (entry.class, type_code) {
-        (Some(class), _) => CLASSES.iter().find(|(byte, _)| *byte == class)?.1,
-        (None, Some(code)) => TYPES.iter().find(|(c, _)| *c == kind_code(code))?.1,
-        (None, None) => return None,
-    };
+    let label = super::gta6_kinds::Gta6Kind::of(entry.class, type_code)?.label();
     let extension = (EXTENSIONS.iter().find(|(l, _)| *l == label)).map(|(_, ext)| *ext);
     Some(Rpf9Kind { label, extension })
 }
@@ -276,10 +271,7 @@ pub(super) struct Rpf9State {
 /// Read an RPF9's table into a tree of entries, with the state its bodies are read through.
 pub(super) fn read(input: &Input) -> Result<(Toc, Rpf9State)> {
     // The keys and names travel with the open: the provider carries the session, or there is none.
-    let context = input
-        .crypto
-        .gta6_session()
-        .ok_or(IoError::Rpf9TocEncrypted)?;
+    let context = input.crypto.gta6_session().ok_or(Error::Rpf9TocEncrypted)?;
     let mut src = bytes_of(input.source)?;
     let mut archive = open_at(&mut src, input.start, &context.keys)?;
     archive.resolve_names(&context.names);
@@ -475,8 +467,8 @@ fn file_entry(leaf: &Leaf) -> RpfEntry {
     })
 }
 
-fn no_body(entry_index: u32) -> IoError {
-    IoError::RpfBadEntry {
+fn no_body(entry_index: u32) -> Error {
+    Error::RpfBadEntry {
         message: format!("entry {entry_index} has no body"),
     }
 }
@@ -521,7 +513,7 @@ impl RpfArchive {
         let len = usize::try_from(leaf.stored)
             .ok()
             .filter(|_| offset.saturating_add(leaf.stored) <= self.size)
-            .ok_or(IoError::UnexpectedEof {
+            .ok_or(Error::UnexpectedEof {
                 offset,
                 needed: usize::try_from(leaf.stored).unwrap_or(usize::MAX),
                 available: usize::try_from(self.size.saturating_sub(offset)).unwrap_or(usize::MAX),
@@ -534,10 +526,9 @@ impl RpfArchive {
     /// The RPF9 nested as file `entry_index` of this one, which reads through it.
     pub(super) fn rpf9_nested(self: &Arc<Self>, entry_index: u32) -> Result<RpfArchive> {
         let (_, leaf, _) = self.rpf9_leaf(entry_index)?;
-        let offset =
-            (leaf.offset.filter(|_| leaf.archive)).ok_or_else(|| IoError::RpfBadEntry {
-                message: format!("entry {entry_index} is not a nested archive"),
-            })?;
+        let offset = (leaf.offset.filter(|_| leaf.archive)).ok_or_else(|| Error::RpfBadEntry {
+            message: format!("entry {entry_index} is not a nested archive"),
+        })?;
         let name = (self.node_for_entry(entry_index)).map(|node| node.name().to_string());
         Self::parse(
             RpfSource::Nested(Arc::clone(self)),
@@ -605,7 +596,7 @@ fn bytes_of(source: &RpfSource) -> Result<Bytes<'_>> {
     match source {
         RpfSource::Memory(bytes) => Ok(Bytes::Memory(Cursor::new(bytes.as_slice()))),
         RpfSource::File(path) => {
-            (File::open(path).map(Bytes::File)).map_err(|source| IoError::FileReadFailed {
+            (File::open(path).map(Bytes::File)).map_err(|source| Error::FileReadFailed {
                 path: path.clone(),
                 source,
             })

@@ -8,46 +8,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+pub use or_project::Target;
+
 use crate::rules::{rule_of, Rule, Severity};
-
-/// The game a pack is built for, which decides the limits that depend on it.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
-)]
-#[serde(rename_all = "lowercase")]
-pub enum Target {
-    Legacy,
-    Enhanced,
-}
-
-/// How serious a finding is, as `wardrobe.json` spells it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum Level {
-    Info,
-    Warning,
-    Error,
-}
-
-impl From<Level> for Severity {
-    fn from(level: Level) -> Self {
-        match level {
-            Level::Info => Self::Info,
-            Level::Warning => Self::Warning,
-            Level::Error => Self::Error,
-        }
-    }
-}
-
-impl From<Severity> for Level {
-    fn from(severity: Severity) -> Self {
-        match severity {
-            Severity::Info => Self::Info,
-            Severity::Warning => Self::Warning,
-            Severity::Error => Self::Error,
-        }
-    }
-}
 
 /// What a project says of one rule; a word left out is the rule's own.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -57,7 +20,7 @@ pub struct Setting {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub severity: Option<Level>,
+    pub severity: Option<Severity>,
     /// Where the rule's limit stands, in the unit the rule lists it in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub threshold: Option<u64>,
@@ -179,7 +142,7 @@ impl Settings {
                 false => true,
             },
             severity: match rule.waivable {
-                true => set.severity.map_or(own.severity, Severity::from),
+                true => set.severity.unwrap_or(own.severity),
                 false => own.severity,
             },
             threshold: rule.threshold.map(|t| set.threshold.unwrap_or(t.default)),
@@ -224,7 +187,7 @@ impl Settings {
             if set.on == Some(true) {
                 set.on = None;
             }
-            if set.severity.map(Severity::from) == Some(rule.severity) {
+            if set.severity == Some(rule.severity) {
                 set.severity = None;
             }
             if set.threshold == rule.threshold.map(|t| t.default) {

@@ -397,7 +397,7 @@ fn a_metadata_file_taken_from_the_game_is_left_out_of_an_enhanced_build_too() {
 
 fn a_metadata_file_taken_from_the_game_is_left_out_until_its_xml_is_edited(target: Option<Target>) {
     use or_io::meta::binary::parse_meta_binary_full;
-    use or_io::meta::{canonical, BinaryFormat, Diagnostics, SchemaLibrary};
+    use or_io::meta::{canonical, BinaryFormat, DecodeGaps, SchemaLibrary};
 
     let work = tempfile::tempdir().unwrap();
     let file = create_project(work.path(), target);
@@ -444,7 +444,7 @@ fn a_metadata_file_taken_from_the_game_is_left_out_until_its_xml_is_edited(targe
         .get("stream/ped.ymt")
         .unwrap_or_else(|| panic!("an edited source ships: {:?}", shipped.keys()));
     let (root, layout) =
-        parse_meta_binary_full(&SchemaLibrary::default(), ped, &mut Diagnostics::lenient())
+        parse_meta_binary_full(&SchemaLibrary::default(), ped, &mut DecodeGaps::lenient())
             .expect("the shipped file reads");
     let shown = canonical::export(&root, &layout).unwrap();
     assert!(shown.contains("pedCompID value=\"7\""), "{shown}");

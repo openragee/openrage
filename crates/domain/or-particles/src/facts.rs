@@ -147,7 +147,7 @@ fn look(folder: &Path, path: &str, depth: Depth) -> Fact {
     }
     let described = match or_source::cook::describe(&dir) {
         Ok(described) => described,
-        Err(why) => return Fact::Unreadable(why),
+        Err(why) => return Fact::Unreadable(why.to_string()),
     };
     if described.kind != or_source::particles::KIND {
         return Fact::Unreadable(format!(

@@ -14,7 +14,7 @@ use super::keys::PC_AES_KEY_LEN;
 use super::magic::unmask_and_inflate;
 use super::provider::{CryptoTarget, RpfCryptoProvider, TocDecryptOutcome};
 use crate::container::rpf::header::RpfEncryption;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// The RDR2 key snapshot, inert until the user's executable supplies the AES key.
 #[cfg(feature = "bundled-keys")]
@@ -83,7 +83,7 @@ impl Rdr2Keys {
     pub fn decode(snapshot: &[u8], aes_key: &[u8; PC_AES_KEY_LEN]) -> Result<Self> {
         let inflated = unmask_and_inflate(snapshot, aes_key)?;
         if inflated.len() < KEYS_BYTES + TABLES_BYTES {
-            return Err(IoError::KeyExtractionFailed(format!(
+            return Err(Error::KeyExtractionFailed(format!(
                 "RDR2 snapshot inflated to {} bytes; it holds {}",
                 inflated.len(),
                 KEYS_BYTES + TABLES_BYTES
@@ -116,7 +116,7 @@ impl Rdr2Keys {
                 masks.extend(c.u64s(16));
                 *slot = c.u32();
                 if *slot > 0xFFF {
-                    return Err(IoError::KeyExtractionFailed(
+                    return Err(Error::KeyExtractionFailed(
                         "RDR2 snapshot: a round xor is out of range, so the AES key is not the game's".into(),
                     ));
                 }
@@ -169,7 +169,7 @@ impl Rdr2Keys {
     fn key_for(&self, key_id: u32) -> Result<&RoundKeys> {
         Self::slot(key_id)
             .map(|slot| &self.keys[slot])
-            .ok_or(IoError::RpfEncryptionUnsupported { key_id })
+            .ok_or(Error::RpfEncryptionUnsupported { key_id })
     }
 }
 
@@ -435,7 +435,7 @@ impl Rdr2CryptoProvider {
     pub fn from_files(exe: impl AsRef<Path>, snapshot: impl AsRef<Path>) -> Result<Self> {
         let aes = aes_key_from_executable(exe)?;
         let path = snapshot.as_ref();
-        let bytes = std::fs::read(path).map_err(|e| IoError::FileReadFailed {
+        let bytes = std::fs::read(path).map_err(|e| Error::FileReadFailed {
             path: path.to_path_buf(),
             source: e,
         })?;
@@ -465,7 +465,7 @@ impl Rdr2CryptoProvider {
         #[cfg(not(feature = "bundled-keys"))]
         {
             let _ = exe;
-            Err(IoError::KeyExtractionFailed(format!(
+            Err(Error::KeyExtractionFailed(format!(
                 "this build bundles no RDR2 snapshot: set {RDR2_SNAPSHOT_ENV} or place \
                  {RDR2_SNAPSHOT_FILE_NAME} beside the keys cache"
             )))
@@ -503,11 +503,11 @@ impl RpfCryptoProvider for Rdr2CryptoProvider {
             (RpfEncryption::Tagged(tag), CryptoTarget::Body { chunk, .. }) => self
                 .keys
                 .decrypt_body(tag & 0xFF, (tag >> 8) as u8, chunk, buffer),
-            (other, _) => Err(IoError::RpfEncryptionUnsupported {
+            (other, _) => Err(Error::RpfEncryptionUnsupported {
                 key_id: other.to_raw(),
             }),
         };
-        if let Err(IoError::RpfEncryptionUnsupported { key_id }) = &result {
+        if let Err(Error::RpfEncryptionUnsupported { key_id }) = &result {
             self.note_missing(*key_id);
         }
         result
@@ -533,7 +533,7 @@ impl RpfCryptoProvider for Rdr2CryptoProvider {
     ) -> Result<()> {
         match encryption {
             RpfEncryption::None | RpfEncryption::Open => Ok(()),
-            other => Err(IoError::RpfEncryptionUnsupported {
+            other => Err(Error::RpfEncryptionUnsupported {
                 key_id: other.to_raw(),
             }),
         }

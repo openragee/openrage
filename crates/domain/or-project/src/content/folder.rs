@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::container::Module;
+use crate::container::{Container, Module};
 use crate::paths::is_component;
 
 /// Why the folder of a module is not one.
@@ -50,6 +50,39 @@ pub fn module_folder(
     Ok(project_folder.join(path.replace('/', std::path::MAIN_SEPARATOR_STR)))
 }
 
+/// The folder `module` is edited in: [`module_folder`], except that a link is refused.
+///
+/// ⚠ The project that holds a linked folder is the only one that writes it, so anything that edits
+/// the model kept as `file` asks here for the folder to write.
+pub fn module_folder_to_edit(
+    project: &Path,
+    container: &Container,
+    module: &Module,
+    what: &str,
+    file: &str,
+) -> Result<PathBuf, FolderError> {
+    let folder = module_folder(&crate::project_folder(project), module, what)?;
+    crate::links::refuse_write(container, project, &folder.join(file))
+        .map_err(FolderError::Linked)?;
+    Ok(folder)
+}
+
+/// Make the folder of `module`, and an empty model in it with `write_empty` unless its file `file` is there.
+pub fn start_folder<E: std::fmt::Display>(
+    project_folder: &Path,
+    module: &Module,
+    what: &str,
+    file: &str,
+    write_empty: impl FnOnce(&Path) -> Result<(), E>,
+) -> Result<(), String> {
+    let folder = module_folder(project_folder, module, what).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    if folder.join(file).exists() {
+        return Ok(());
+    }
+    write_empty(&folder).map_err(|e| e.to_string())
+}
+
 /// A new stable id: 16 random bytes in hex.
 pub fn new_id() -> String {
     let mut bytes = [0u8; 16];
@@ -81,6 +114,19 @@ pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_started_folder_gets_an_empty_model_once_and_keeps_what_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let module = Module::maps("m", "modules/m");
+        let empty = |folder: &Path| std::fs::write(folder.join("m.json"), "{}");
+        start_folder(dir.path(), &module, "a thing module", "m.json", empty).unwrap();
+        let file = dir.path().join("modules").join("m").join("m.json");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{}");
+        std::fs::write(&file, "edited").unwrap();
+        start_folder(dir.path(), &module, "a thing module", "m.json", empty).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "edited");
+    }
 
     #[test]
     fn a_file_is_replaced_whole_and_no_temporary_is_left() {

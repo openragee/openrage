@@ -27,7 +27,7 @@ use or_io::meta::binary::synth::pso_layout_for_instance;
 use or_io::meta::binary::type_tables;
 use or_io::meta::binary::{parse_meta_binary_full, write_meta_binary};
 use or_io::meta::instance::parse_meta;
-use or_io::meta::{write_meta, BinaryFormat, Diagnostics, MetaInstance, SchemaLibrary};
+use or_io::meta::{write_meta, BinaryFormat, DecodeGaps, MetaInstance, SchemaLibrary};
 
 /// How many documents a failing run names before it stops listing them.
 const REPORTED: usize = 12;
@@ -77,7 +77,7 @@ fn a_synthesised_pso_is_a_fixed_point_of_export_and_import() {
     let mut differed = Vec::new();
 
     for fixture in &fixtures {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((original, layout)) =
             parse_meta_binary_full(support::schema(), &fixture.bytes, &mut diags)
         else {
@@ -97,7 +97,7 @@ fn a_synthesised_pso_is_a_fixed_point_of_export_and_import() {
                 continue;
             }
         };
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok(readback) = parse_meta_binary_full(support::schema(), &first.bytes, &mut diags)
         else {
             differed.push(format!("{}: C1 does not parse", fixture.name));
@@ -201,7 +201,7 @@ fn synthesis_reaches_the_shapes_real_documents_have() {
     let mut reasons: Vec<String> = Vec::new();
 
     for fixture in &fixtures {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((instance, layout)) =
             parse_meta_binary_full(support::schema(), &fixture.bytes, &mut diags)
         else {

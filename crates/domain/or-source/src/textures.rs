@@ -314,7 +314,7 @@ pub fn extract(
         cooked_sha256: None,
         extra: BTreeMap::new(),
     };
-    let manifest = AssetManifest::new(KIND, name, target.slug(), origin).map_err(|p| vec![p])?;
+    let manifest = AssetManifest::new(KIND, name, target, origin).map_err(|p| vec![p])?;
     let mut entries: Vec<Entry> = parts
         .iter()
         .map(|part| Entry {
@@ -559,28 +559,6 @@ impl Inputs {
         hash.finalize().into()
     }
 
-    /// The generation the manifest compiles to.
-    fn generation(&self) -> Result<Generation, Vec<Problem>> {
-        let manifest = &self.manifest;
-        if manifest.platform != "win64" {
-            return Err(vec![Problem::new(format!(
-                "platform {:?} is not one this build compiles for; only win64 is",
-                manifest.platform
-            ))
-            .in_file(crate::asset::MANIFEST)]);
-        }
-        [Generation::Gen8, Generation::Gen9]
-            .into_iter()
-            .find(|g| g.slug() == manifest.target)
-            .ok_or_else(|| {
-                vec![Problem::new(format!(
-                    "target {:?} is neither Legacy nor Enhanced",
-                    manifest.target
-                ))
-                .in_file(crate::asset::MANIFEST)]
-            })
-    }
-
     /// The top mip of the texture `name` as the compile would store it, decoded to the pixels a person sees.
     pub(crate) fn pixels_of(&self, name: &str) -> Result<RgbaImage, String> {
         let join = |problems: Vec<Problem>| {
@@ -590,7 +568,7 @@ impl Inputs {
                 .collect::<Vec<_>>()
                 .join("; ")
         };
-        let items = self.plan(self.generation().map_err(join)?).map_err(join)?;
+        let items = self.plan(self.manifest.target).map_err(join)?;
         let item = items
             .iter()
             .find(|i| i.name.eq_ignore_ascii_case(name))
@@ -618,7 +596,7 @@ impl Inputs {
     /// The `.ytd` the inputs compile to, reloaded through the readers before it is returned.
     pub fn compile(&self) -> Result<Compiled, Vec<Problem>> {
         let manifest = &self.manifest;
-        let target = self.generation()?;
+        let target = manifest.target;
 
         let items = self.plan(target)?;
         let mut problems = Vec::new();
@@ -1375,7 +1353,7 @@ fn legacy(name: &str, surface: Surface, header: &LegacyHeader) -> Result<GrcText
     };
     let mip_count = u8::try_from(surface.mips)
         .map_err(|_| format!("{} mips is more than a texture holds", surface.mips))?;
-    let stride = surface.format.legacy_mip_stride(surface.width);
+    let stride = surface.format.gen8_mip_stride(surface.width);
     let mip_stride =
         u16::try_from(stride).map_err(|_| format!("a {stride}-byte row does not fit 16 bits"))?;
     let mut backing_store = surface.payload;

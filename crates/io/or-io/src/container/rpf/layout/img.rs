@@ -13,7 +13,7 @@ use crate::container::rpf::crypto::TocDecryptOutcome;
 use crate::container::rpf::entry::{Compressor, RpfBinaryEntry, RpfEntry, RpfResourceEntry};
 use crate::container::rpf::header::{RpfEncryption, RpfHeader};
 use crate::container::rpf::version::RpfVersion;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 const SECTOR: u64 = 2048;
 const ROW32: usize = 32;
@@ -74,7 +74,7 @@ fn row_name(row: &[u8]) -> String {
 /// IMG1's table, which is the whole of its `.dir`.
 pub(in crate::container::rpf) fn read_img1(dir: &[u8]) -> Result<Toc> {
     if !dir.len().is_multiple_of(ROW32) {
-        return Err(IoError::RpfBadHeader {
+        return Err(Error::RpfBadHeader {
             message: format!("a {} byte directory is not whole 32-byte rows", dir.len()),
         });
     }
@@ -110,7 +110,7 @@ fn read_img3(input: &Input) -> Result<Toc> {
     let count = u64::from(LE::read_u32(&head[8..]));
     let table_len = u64::from(LE::read_u32(&head[12..]));
     if LE::read_u16(&head[16..]) as usize != ROW16 {
-        return Err(IoError::RpfBadHeader {
+        return Err(Error::RpfBadHeader {
             message: "an IMG3 row that is not sixteen bytes".into(),
         });
     }

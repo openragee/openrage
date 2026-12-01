@@ -132,7 +132,8 @@ mod the_check {
             cooked_sha256: None,
             extra: Default::default(),
         };
-        let manifest = AssetManifest::new("textures", name, "gen8", origin).unwrap();
+        let manifest =
+            AssetManifest::new("textures", name, or_io::Generation::Gen8, origin).unwrap();
         write(
             &folder
                 .join("sources")

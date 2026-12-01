@@ -33,7 +33,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::ScrProgram;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NativeName {
@@ -95,7 +95,7 @@ impl NativeDb {
             label: label.into(),
             ..Self::default()
         };
-        let text = std::str::from_utf8(bytes).map_err(|e| IoError::InvalidData {
+        let text = std::str::from_utf8(bytes).map_err(|e| Error::InvalidData {
             context: format!("natives list `{}` is not UTF-8: {e}", db.label),
         })?;
         let text = text.trim_start_matches('\u{feff}');
@@ -105,7 +105,7 @@ impl NativeDb {
             db.parse_text(text)?;
         }
         if db.names.is_empty() {
-            return Err(IoError::InvalidData {
+            return Err(Error::InvalidData {
                 context: format!(
                     "natives list `{}` names no native ({} entr(ies) carried only a hash)",
                     db.label, db.unnamed
@@ -165,7 +165,7 @@ impl NativeDb {
     /// other line is ignored, which reads the `{0x…, 0x…},` arrays the
     /// community crossmaps publish. A hash the list already names keeps its name.
     pub fn cross_map(&mut self, label: &str, bytes: &[u8]) -> Result<usize> {
-        let text = std::str::from_utf8(bytes).map_err(|e| IoError::InvalidData {
+        let text = std::str::from_utf8(bytes).map_err(|e| Error::InvalidData {
             context: format!("crossmap `{label}` is not UTF-8: {e}"),
         })?;
         let mut pairs = 0;
@@ -188,7 +188,7 @@ impl NativeDb {
             }
         }
         if pairs == 0 {
-            return Err(IoError::InvalidData {
+            return Err(Error::InvalidData {
                 context: format!("crossmap `{label}` holds no `first, current` hash pair"),
             });
         }
@@ -213,7 +213,7 @@ impl NativeDb {
     }
 
     fn parse_json(&mut self, text: &str) -> Result<()> {
-        let root: Value = serde_json::from_str(text).map_err(|e| IoError::InvalidData {
+        let root: Value = serde_json::from_str(text).map_err(|e| Error::InvalidData {
             context: format!("natives list `{}` is not valid JSON: {e}", self.label),
         })?;
         let Value::Object(top) = root else {
@@ -321,8 +321,8 @@ impl NativeDb {
         Ok(())
     }
 
-    fn shape_error(&self, what: &str) -> IoError {
-        IoError::InvalidData {
+    fn shape_error(&self, what: &str) -> Error {
+        Error::InvalidData {
             context: format!("natives list `{}`: {what}", self.label),
         }
     }
@@ -386,7 +386,7 @@ impl NativeDbSet {
             Err(e) => return Err(e.into()),
         };
         let files: Vec<DownloadedFile> =
-            serde_json::from_slice(&manifest).map_err(|e| IoError::InvalidData {
+            serde_json::from_slice(&manifest).map_err(|e| Error::InvalidData {
                 context: format!("{}: {e}", dir.join(DOWNLOAD_MANIFEST).display()),
             })?;
         let read = |f: &DownloadedFile| std::fs::read(dir.join(&f.file));

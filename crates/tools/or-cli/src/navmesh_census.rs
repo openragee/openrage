@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use or_io::decl::{Element, Owned, Param, Plain, Raw, Resource, View, ViewError};
+use or_io::decl::{Element, Error, Owned, Param, Plain, Raw, Resource, View};
 use or_io::gta5::navmesh::{
     items, AiSplitArray, CNavMesh, CNavMeshCompressedVertex, TAdjPoly, TNavMeshPoly,
 };
@@ -139,7 +139,7 @@ struct Census {
 
 /// A split array's items, or none when the mesh holds no array.
 fn list<'a, T: Owned>(
-    view: Result<Option<View<'a, Raw<AiSplitArray<T>>>>, ViewError>,
+    view: Result<Option<View<'a, Raw<AiSplitArray<T>>>>, Error>,
     name: &'static str,
 ) -> Result<Vec<&'a Raw<T>>, String>
 where

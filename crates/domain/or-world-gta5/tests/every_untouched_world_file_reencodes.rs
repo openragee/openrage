@@ -18,7 +18,7 @@ use or_io::container::resource::{ResourceEnvelope, Rsc7};
 use or_io::container::rpf::crypto::{extract_keys, Gta5RetailCryptoProvider};
 use or_io::container::RpfCryptoProvider;
 use or_io::meta::binary::parse_meta_binary_full;
-use or_io::meta::{BinaryFormat, Diagnostics};
+use or_io::meta::{BinaryFormat, DecodeGaps};
 use or_test_support::{game_roots, skip_install, GAME_ROOT_ENV};
 use or_title::game::Game;
 use or_title::install::crawl::{self, ControlFlow};
@@ -64,7 +64,7 @@ impl Census {
     }
 
     fn fold(&mut self, leaf: &str, bytes: &[u8]) {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let (root, layout) = match parse_meta_binary_full(support::schema(), bytes, &mut diags) {
             Ok(pair) => pair,
             Err(e) => {

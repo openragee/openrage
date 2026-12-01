@@ -1,4 +1,4 @@
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 
 use super::*;
 use crate::gta6::script::compiled::check_copy;
@@ -17,16 +17,16 @@ fn code(parts: &[Instruction]) -> Vec<u8> {
 /// A body of `code` after the header and, where `pooled` has bytes, the pooled data 16-aligned after the code.
 fn body(code: &[u8], pooled: &[u8]) -> Vec<u8> {
     let mut b = vec![0u8; HEADER_LEN];
-    LE::write_u32(&mut b[0x10..], HASH);
-    LE::write_u32(&mut b[0x24..], check_copy(HASH));
-    LE::write_u64(&mut b[0xE8..], POINTER_BASE + HEADER_LEN as u64);
-    LE::write_u32(&mut b[0xF8..], code.len() as u32);
+    le::write_u32(&mut b[0x10..], HASH);
+    le::write_u32(&mut b[0x24..], check_copy(HASH));
+    le::write_u64(&mut b[0xE8..], POINTER_BASE + HEADER_LEN as u64);
+    le::write_u32(&mut b[0xF8..], code.len() as u32);
     b.extend_from_slice(code);
     if !pooled.is_empty() {
         b.resize(align(b.len()), 0);
         let pooled_at = POINTER_BASE + b.len() as u64;
-        LE::write_u64(&mut b[0xF0..], pooled_at);
-        LE::write_u32(&mut b[0xFC..], pooled.len() as u32);
+        le::write_u64(&mut b[0xF0..], pooled_at);
+        le::write_u32(&mut b[0xFC..], pooled.len() as u32);
         b.extend_from_slice(pooled);
     }
     b.resize(align(b.len()), 0);
@@ -175,13 +175,13 @@ fn a_longer_function_is_appended_and_reached_through_its_jump() {
 fn a_longer_function_moves_the_code_where_a_section_follows_it() {
     let pooled: Vec<u8> = (1..=32).collect();
     let b = body(&three(), &pooled);
-    let blob_at = (LE::read_u64(&b[0xF0..]) - POINTER_BASE) as usize;
+    let blob_at = (le::read_u64(&b[0xF0..]) - POINTER_BASE) as usize;
     let (out, done) = replace_function(&b, 19, LONGER, None).expect("the code moves");
     let Layout::Moved { code_start } = done.layout else {
         panic!("{done:?}");
     };
     assert_eq!(code_start, b.len());
-    assert_eq!(LE::read_u64(&out[0xE8..]), POINTER_BASE + code_start as u64);
+    assert_eq!(le::read_u64(&out[0xE8..]), POINTER_BASE + code_start as u64);
     assert_eq!(
         out[blob_at..blob_at + 32],
         pooled[..],
@@ -281,8 +281,8 @@ fn with_switch() -> (Vec<u8>, Vec<u8>) {
 }
 
 fn cases(b: &[u8]) -> [i32; 2] {
-    let blob = (LE::read_u64(&b[0xF0..]) - POINTER_BASE) as usize;
-    [LE::read_i32(&b[blob..]), LE::read_i32(&b[blob + 4..])]
+    let blob = (le::read_u64(&b[0xF0..]) - POINTER_BASE) as usize;
+    [le::read_i32(&b[blob..]), le::read_i32(&b[blob + 4..])]
 }
 
 #[test]

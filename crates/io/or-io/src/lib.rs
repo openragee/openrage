@@ -10,6 +10,7 @@ pub mod audio_world_sectors;
 pub mod authoring;
 #[cfg(feature = "awc")]
 pub mod awc;
+pub(crate) mod bytes;
 pub mod cache_loader;
 pub mod codec;
 pub mod constants;

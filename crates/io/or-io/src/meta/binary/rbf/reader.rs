@@ -1,6 +1,6 @@
 use std::io::Cursor;
 
-use byteorder::{LittleEndian, ReadBytesExt};
+use crate::bytes::ReadBytesExt;
 
 use crate::meta::diagnostics::DecodeGaps;
 use crate::meta::error::{MetaError, Result};
@@ -67,7 +67,7 @@ pub(crate) fn parse_full(
 ) -> Result<(MetaInstance, RbfLayout)> {
     let mut layout = RbfLayout::default();
     let mut cursor = Cursor::new(bytes);
-    let ident = cursor.read_u32::<LittleEndian>()?;
+    let ident = cursor.read_u32_le()?;
     if ident != RBF_IDENT {
         return Err(MetaError::Other(format!(
             "rbf: ident mismatch (got {ident:#X}, expected {RBF_IDENT:#X})"
@@ -123,7 +123,7 @@ pub(crate) fn parse_full(
                     "rbf: expected 0xFF after 0xFD but got {b:#X}"
                 )));
             }
-            let data_length = cursor.read_i32::<LittleEndian>()?;
+            let data_length = cursor.read_i32_le()?;
             let payload = take(&mut cursor, data_length.into(), "bytes payload")?.to_vec();
 
             let cur = current
@@ -171,7 +171,7 @@ pub(crate) fn parse_full(
 
         let data_type = RbfDataType::from_byte(cursor.read_u8()?);
         let resolved_index = if descriptor_index as usize == descriptors.len() {
-            let name_length = cursor.read_i16::<LittleEndian>()?;
+            let name_length = cursor.read_i16_le()?;
             let name = take(&mut cursor, name_length.into(), "descriptor name")?;
             let name = String::from_utf8_lossy(name).into_owned();
             layout.note_descriptor(&name);
@@ -197,9 +197,9 @@ pub(crate) fn parse_full(
             RbfDataType::None => {
                 let mut child = MetaInstance::new(&descriptor.name);
                 let shape = RbfStructShape {
-                    x1: cursor.read_i16::<LittleEndian>()?,
-                    x2: cursor.read_i16::<LittleEndian>()?,
-                    attribute_count: cursor.read_i16::<LittleEndian>()?,
+                    x1: cursor.read_i16_le()?,
+                    x2: cursor.read_i16_le()?,
+                    attribute_count: cursor.read_i16_le()?,
                 };
                 layout.record_shape(&descriptor.name, shape);
                 (layout.occurrences.entry(descriptor.name.clone()))
@@ -213,7 +213,7 @@ pub(crate) fn parse_full(
             }
             RbfDataType::UInt32 if wide => {
                 // ⚠ The high word is the low word's sign extension or zero.
-                let v = cursor.read_i64::<LittleEndian>()?;
+                let v = cursor.read_i64_le()?;
                 let value = match v {
                     0.. => Value::UInt(v as u64),
                     _ => Value::Int(v),
@@ -221,11 +221,11 @@ pub(crate) fn parse_full(
                 push_field(&mut current, &descriptor.name, value)?;
             }
             RbfDataType::UInt32 => {
-                let v = cursor.read_u32::<LittleEndian>()?;
+                let v = cursor.read_u32_le()?;
                 push_field(&mut current, &descriptor.name, Value::UInt(v as u64))?;
             }
             RbfDataType::Float if wide => {
-                let v = cursor.read_f64::<LittleEndian>()?;
+                let v = cursor.read_f64_le()?;
                 push_field(&mut current, &descriptor.name, Value::Float(v))?;
             }
             RbfDataType::BoolTrue => {
@@ -235,17 +235,17 @@ pub(crate) fn parse_full(
                 push_field(&mut current, &descriptor.name, Value::Bool(false))?;
             }
             RbfDataType::Float => {
-                let v = cursor.read_f32::<LittleEndian>()?;
+                let v = cursor.read_f32_le()?;
                 push_field(&mut current, &descriptor.name, Value::Float(v as f64))?;
             }
             RbfDataType::Float3 => {
-                let x = cursor.read_f32::<LittleEndian>()?;
-                let y = cursor.read_f32::<LittleEndian>()?;
-                let z = cursor.read_f32::<LittleEndian>()?;
+                let x = cursor.read_f32_le()?;
+                let y = cursor.read_f32_le()?;
+                let z = cursor.read_f32_le()?;
                 push_field(&mut current, &descriptor.name, Value::Vec3([x, y, z]))?;
             }
             RbfDataType::String => {
-                let len = cursor.read_i16::<LittleEndian>()?;
+                let len = cursor.read_i16_le()?;
                 let s =
                     String::from_utf8_lossy(take(&mut cursor, len.into(), "string")?).into_owned();
                 push_field(&mut current, &descriptor.name, Value::String(s))?;

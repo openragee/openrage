@@ -1,6 +1,6 @@
 use std::io::Cursor;
 
-use byteorder::{BigEndian, ReadBytesExt};
+use crate::bytes::ReadBytesExt;
 
 use crate::meta::binary::enum_text;
 use crate::meta::binary::hash_index::default_hash_index;
@@ -703,32 +703,32 @@ impl PsoDecoder<'_, '_> {
     fn read_u16(&self, offset: usize) -> Result<u16> {
         let mut c = Cursor::new(self.data);
         c.set_position(offset as u64);
-        Ok(c.read_u16::<BigEndian>()?)
+        Ok(c.read_u16_be()?)
     }
     fn read_i16(&self, offset: usize) -> Result<i16> {
         let mut c = Cursor::new(self.data);
         c.set_position(offset as u64);
-        Ok(c.read_i16::<BigEndian>()?)
+        Ok(c.read_i16_be()?)
     }
     fn read_u32(&self, offset: usize) -> Result<u32> {
         let mut c = Cursor::new(self.data);
         c.set_position(offset as u64);
-        Ok(c.read_u32::<BigEndian>()?)
+        Ok(c.read_u32_be()?)
     }
     fn read_i32(&self, offset: usize) -> Result<i32> {
         let mut c = Cursor::new(self.data);
         c.set_position(offset as u64);
-        Ok(c.read_i32::<BigEndian>()?)
+        Ok(c.read_i32_be()?)
     }
     fn read_u64(&self, offset: usize) -> Result<u64> {
         let mut c = Cursor::new(self.data);
         c.set_position(offset as u64);
-        Ok(c.read_u64::<BigEndian>()?)
+        Ok(c.read_u64_be()?)
     }
     fn read_f32(&self, offset: usize) -> Result<f32> {
         let mut c = Cursor::new(self.data);
         c.set_position(offset as u64);
-        Ok(c.read_f32::<BigEndian>()?)
+        Ok(c.read_f32_be()?)
     }
 }
 

@@ -6,7 +6,7 @@
 
 use std::io::Write;
 
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 use flate2::write::ZlibEncoder;
 use flate2::Compression;
 
@@ -190,12 +190,12 @@ fn stored_rsc8(v: Vec<u8>, p: &[u8], config: u8) -> Result<Vec<u8>, Rpf9WriteErr
         return Err(Rpf9WriteError::Config(config));
     }
     let mut out = vec![0u8; 16];
-    LE::write_u32(&mut out, RSC8_MAGIC);
+    le::write_u32(&mut out, RSC8_MAGIC);
     out[4..7].copy_from_slice(&RSC8_STORED);
     out[7] = config;
     // The virtual flags are the size with nibble 4, the physical ones a size of 0 with nibble 1.
-    LE::write_u32(&mut out[8..], v.len() as u32 | 4);
-    LE::write_u32(&mut out[12..], 1);
+    le::write_u32(&mut out[8..], v.len() as u32 | 4);
+    le::write_u32(&mut out[12..], 1);
     out.extend(v);
     Ok(out)
 }
@@ -207,7 +207,7 @@ pub(super) fn cuts(len: usize) -> Vec<usize> {
 }
 
 fn block_mapped(mut v: Vec<u8>, p: &[u8], cap: usize) -> Result<Vec<u8>, Rpf9WriteError> {
-    let word = |at: usize| v.get(at..at + 8).map(LE::read_u64);
+    let word = |at: usize| v.get(at..at + 8).map(le::read_u64);
     let (Some(0), Some(pointer)) = (word(0), word(8)) else {
         return Err(Rpf9WriteError::NoBlockMap);
     };

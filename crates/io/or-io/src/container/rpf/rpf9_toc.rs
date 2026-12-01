@@ -15,7 +15,7 @@ use std::ffi::OsStr;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use byteorder::{BigEndian, ByteOrder, LE};
+use crate::bytes::{be, le};
 
 use super::gta6_extract;
 use super::gta6_keygate;
@@ -125,11 +125,11 @@ impl<'a> Cursor<'a> {
     }
 
     fn u32(&mut self) -> Result<u32> {
-        Ok(LE::read_u32(self.take(4)?))
+        Ok(le::read_u32(self.take(4)?))
     }
 
     fn u64(&mut self) -> Result<u64> {
-        Ok(LE::read_u64(self.take(8)?))
+        Ok(le::read_u64(self.take(8)?))
     }
 }
 
@@ -240,7 +240,7 @@ impl GtaViKeys {
             }
             let mut words = [0u32; WORDS];
             for (i, word) in words.iter_mut().enumerate() {
-                *word = LE::read_u32(&blob[4 + i * 4..]);
+                *word = le::read_u32(&blob[4 + i * 4..]);
             }
             blobs.insert(
                 registry_id,
@@ -417,7 +417,7 @@ impl GtaViKeys {
         let w = &blob.words;
         let mut state = [0u32; 4];
         for (i, lane) in state.iter_mut().enumerate() {
-            *lane = BigEndian::read_u32(&encoded[i * 4..]) ^ w[i];
+            *lane = be::read_u32(&encoded[i * 4..]) ^ w[i];
         }
         let t = &self.round_tables;
         for r in 1..=ROUNDS {
@@ -552,7 +552,7 @@ fn parse_content_section(
         }
         let mut words = [0u32; WORDS];
         for (i, word) in words.iter_mut().enumerate() {
-            *word = LE::read_u32(&blob[4 + i * 4..]);
+            *word = le::read_u32(&blob[4 + i * 4..]);
         }
         blobs.insert(
             registry_id,
@@ -610,7 +610,7 @@ fn parse_string_section(c: &mut Cursor<'_>) -> Result<Option<StringCipher>> {
     }
     let mut words = [0u32; WORDS];
     for (i, word) in words.iter_mut().enumerate() {
-        *word = LE::read_u32(&blob[4 + i * 4..]);
+        *word = le::read_u32(&blob[4 + i * 4..]);
     }
     let output = read_byte_tables(&blob[4 + WORDS * 4..]);
     Ok(Some(StringCipher {
@@ -651,7 +651,7 @@ fn read_word_tables(bytes: &[u8]) -> Box<[[u32; MAP_LEN]; MAPS]> {
     let mut tables = Box::new([[0u32; MAP_LEN]; MAPS]);
     for (i, table) in tables.iter_mut().enumerate() {
         for (j, word) in table.iter_mut().enumerate() {
-            *word = LE::read_u32(&bytes[(i * MAP_LEN + j) * 4..]);
+            *word = le::read_u32(&bytes[(i * MAP_LEN + j) * 4..]);
         }
     }
     tables
@@ -776,8 +776,8 @@ fn index_key(
     let mut found: Option<u64> = None;
     for i in 0..n {
         let at = (0x40 + 8 * i) as usize;
-        let kind = LE::read_u16(&bytes[at..]);
-        let off = u64::from(LE::read_u32(&bytes[at + 4..]));
+        let kind = le::read_u16(&bytes[at..]);
+        let off = u64::from(le::read_u32(&bytes[at + 4..]));
         if kind == 1 {
             if found.is_some() {
                 return Err(toc_bad("more than one index cipher descriptor"));
@@ -792,8 +792,8 @@ fn index_key(
     if bytes.len() < at + 22 {
         return Err(toc_bad("the index descriptor runs past the metadata"));
     }
-    let key_id = LE::read_u32(&bytes[at..]);
-    let cipher_type = LE::read_u16(&bytes[at + 4..]);
+    let key_id = le::read_u32(&bytes[at..]);
+    let cipher_type = le::read_u16(&bytes[at + 4..]);
     if cipher_type != INDEX_CIPHER_TYPE {
         return Err(Error::RpfEncryptionUnsupported { key_id });
     }
@@ -809,11 +809,11 @@ fn parse_groups(
     metadata_start: u64,
     metadata_size: u64,
 ) -> Result<(u32, Vec<Rpf9Group>)> {
-    let toc_end = u64::from(LE::read_u32(&bytes[0x04..]));
-    let split = u64::from(LE::read_u32(&bytes[0x08..]));
-    let group_count = u64::from(LE::read_u16(&bytes[0x20..]));
-    let external_count = u64::from(LE::read_u16(&bytes[0x22..]));
-    let entries = u64::from(LE::read_u32(&bytes[0x24..]));
+    let toc_end = u64::from(le::read_u32(&bytes[0x04..]));
+    let split = u64::from(le::read_u32(&bytes[0x08..]));
+    let group_count = u64::from(le::read_u16(&bytes[0x20..]));
+    let external_count = u64::from(le::read_u16(&bytes[0x22..]));
+    let entries = u64::from(le::read_u32(&bytes[0x24..]));
     let index_width = u64::from(bytes[0x2C]);
     if !(1..=2).contains(&index_width) || external_count > group_count || group_count > 64 {
         return Err(toc_bad("the group layout is unsupported"));
@@ -831,11 +831,11 @@ fn parse_groups(
         if bytes.len() < at + 24 {
             return Err(toc_bad("a group record runs past the table"));
         }
-        let name_hash = LE::read_u64(&bytes[at..]);
-        let count = u64::from(LE::read_u32(&bytes[at + 8..]));
-        let offset = u64::from(LE::read_u32(&bytes[at + 12..]));
-        let fmt = LE::read_u32(&bytes[at + 16..]);
-        let padding = LE::read_u32(&bytes[at + 20..]);
+        let name_hash = le::read_u64(&bytes[at..]);
+        let count = u64::from(le::read_u32(&bytes[at + 8..]));
+        let offset = u64::from(le::read_u32(&bytes[at + 12..]));
+        let fmt = le::read_u32(&bytes[at + 16..]);
+        let padding = le::read_u32(&bytes[at + 20..]);
         let width = u64::from(fmt & 0xFFFF);
         let external_flag = fmt >> 16;
         let (region_start, region_end) = if external_flag == 1 {

@@ -9,7 +9,7 @@
 //! The entries an archive is built from go in as an added entry does: where its name keeps the
 //! entries ascending, with the rows its body is stored under.
 
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 
 use super::super::gta6_archive::{
     GROUP_CHUNK_RECORD, GROUP_CONTENT_HASH, GROUP_ENTRY_ROW, GROUP_ENTRY_ROW_20, GROUP_NAME32,
@@ -55,13 +55,13 @@ impl Rpf9IndexKey {
         let b = &toc.bytes;
         let n = b
             .get(0x1A..0x1C)
-            .map(LE::read_u16)
+            .map(le::read_u16)
             .ok_or_else(|| bad("the table is shorter than its header"))?;
         let metadata = 0x40 + round16(8 * u64::from(n)) as usize;
         let at = (0..usize::from(n))
             .filter_map(|i| b.get(0x40 + 8 * i..0x48 + 8 * i))
-            .find(|d| LE::read_u16(d) == 1)
-            .map(|d| metadata + LE::read_u32(&d[4..]) as usize)
+            .find(|d| le::read_u16(d) == 1)
+            .map(|d| metadata + le::read_u32(&d[4..]) as usize)
             .ok_or_else(|| bad("the table has no index key descriptor"))?;
         let payload = b
             .get(at..at + 22)
@@ -69,7 +69,7 @@ impl Rpf9IndexKey {
         let mut iv = [0u8; 16];
         iv.copy_from_slice(&payload[6..]);
         Ok(Self {
-            key_id: LE::read_u32(payload),
+            key_id: le::read_u32(payload),
             iv,
         })
     }
@@ -131,27 +131,27 @@ pub fn build(
         .collect();
 
     let mut prefix = vec![0u8; 0x40 + 8 * DESCRIPTORS.len() + METADATA_LEN as usize];
-    LE::write_u32(&mut prefix, RPF9_MAGIC);
+    le::write_u32(&mut prefix, RPF9_MAGIC);
     prefix[0x1A] = DESCRIPTORS.len() as u8;
-    LE::write_u32(&mut prefix[0x1C..], METADATA_LEN);
-    LE::write_u16(&mut prefix[0x20..], columns.len() as u16);
-    LE::write_u16(
+    le::write_u32(&mut prefix[0x1C..], METADATA_LEN);
+    le::write_u16(&mut prefix[0x20..], columns.len() as u16);
+    le::write_u16(
         &mut prefix[0x22..],
         columns.iter().filter(|c| c.external).count() as u16,
     );
-    LE::write_u32(&mut prefix[0x30..], INDEX_KEYED_TAIL);
+    le::write_u32(&mut prefix[0x30..], INDEX_KEYED_TAIL);
     let facts = PlatformFacts::of(platform)?;
     prefix[0x19] = facts.platform.extension_letter() as u8;
     prefix[0x2D] = HEADER_2D;
     prefix[0x2E] = facts.header_word;
     for (i, (kind, after, offset)) in DESCRIPTORS.iter().enumerate() {
-        LE::write_u16(&mut prefix[0x40 + 8 * i..], *kind);
-        LE::write_u16(&mut prefix[0x42 + 8 * i..], *after);
-        LE::write_u32(&mut prefix[0x44 + 8 * i..], *offset);
+        le::write_u16(&mut prefix[0x40 + 8 * i..], *kind);
+        le::write_u16(&mut prefix[0x42 + 8 * i..], *after);
+        le::write_u32(&mut prefix[0x44 + 8 * i..], *offset);
     }
     let index_key = 0x40 + 8 * DESCRIPTORS.len();
-    LE::write_u32(&mut prefix[index_key..], key.key_id);
-    LE::write_u16(&mut prefix[index_key + 4..], INDEX_CIPHER_TYPE);
+    le::write_u32(&mut prefix[index_key..], key.key_id);
+    le::write_u16(&mut prefix[index_key + 4..], INDEX_CIPHER_TYPE);
     prefix[index_key + 6..index_key + 22].copy_from_slice(&key.iv);
 
     let mut table = Table {
@@ -230,12 +230,12 @@ pub(super) fn insert_entry(table: &mut Table, name: &str) -> Result<usize> {
     let c32 = table.col(GROUP_NAME32, 4);
     let h32 = name_hash32(name.as_bytes()).to_le_bytes();
     let key = |table: &Table, o: usize| match c32 {
-        Some(c) => table.cell(o, c).map(|k| u64::from(LE::read_u32(k))),
-        None => table.cell(o, c64).map(LE::read_u64),
+        Some(c) => table.cell(o, c).map(|k| u64::from(le::read_u32(k))),
+        None => table.cell(o, c64).map(le::read_u64),
     };
     let new = match c32 {
-        Some(_) => u64::from(LE::read_u32(&h32)),
-        None => LE::read_u64(&h64),
+        Some(_) => u64::from(le::read_u32(&h32)),
+        None => le::read_u64(&h64),
     };
     let e = (0..table.index.len())
         .position(|o| key(table, o).is_some_and(|k| k > new))
@@ -256,9 +256,9 @@ pub(super) fn insert_entry(table: &mut Table, name: &str) -> Result<usize> {
 pub(super) fn set_new_body(table: &mut Table, e: usize, body: &Rpf9NewBody) -> Result<()> {
     let row24 = |class: u8, stored: &[u8], real: usize| {
         let mut cell = vec![0u8; 24];
-        LE::write_u64(&mut cell, u64::from(class) << 40);
-        LE::write_u64(&mut cell[8..], stored.len() as u64 / 16);
-        LE::write_u64(&mut cell[16..], real as u64);
+        le::write_u64(&mut cell, u64::from(class) << 40);
+        le::write_u64(&mut cell[8..], stored.len() as u64 / 16);
+        le::write_u64(&mut cell[16..], real as u64);
         cell
     };
     let (c, cell, stored) = match body {
@@ -270,7 +270,7 @@ pub(super) fn set_new_body(table: &mut Table, e: usize, body: &Rpf9NewBody) -> R
             (c, row24(CLASS_MEDIA, &stored, bytes.len()), stored)
         }
         Rpf9NewBody::Archive(bytes) => {
-            if bytes.get(..4).map(LE::read_u32) != Some(RPF9_MAGIC) {
+            if bytes.get(..4).map(le::read_u32) != Some(RPF9_MAGIC) {
                 return Err(bad("an added archive does not begin with an RPF9 header"));
             }
             let c = column(table, GROUP_ENTRY_ROW, 24, "24-byte entry-row")?;

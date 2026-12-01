@@ -1,4 +1,4 @@
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 
 use super::*;
 use crate::container::rpf::rpf9_toc::Rpf9Group;
@@ -13,15 +13,15 @@ const TABLE_AT: usize = 0x60;
 /// `0x97c2` column of `cells` with `heap` right after them, and the 1-byte entry index `index`.
 fn toc(table: &[u8], cells: &[ListCell], heap: &[u8], index: &[u8]) -> Rpf9Toc {
     let mut b = vec![0u8; TABLE_AT];
-    LE::write_u16(&mut b[0x1A..], 2);
-    LE::write_u16(&mut b[0x40..], 1); // kind 1 at metadata offset 0
-    LE::write_u16(&mut b[0x48..], TABLE_KIND);
-    LE::write_u32(&mut b[0x4C..], (TABLE_AT - 0x50) as u32);
+    le::write_u16(&mut b[0x1A..], 2);
+    le::write_u16(&mut b[0x40..], 1); // kind 1 at metadata offset 0
+    le::write_u16(&mut b[0x48..], TABLE_KIND);
+    le::write_u32(&mut b[0x4C..], (TABLE_AT - 0x50) as u32);
     b.extend_from_slice(table);
     let metadata_len = b.len() - 0x50;
-    LE::write_u32(&mut b[0x1C..], metadata_len as u32);
-    LE::write_u16(&mut b[0x20..], 1);
-    LE::write_u32(&mut b[0x24..], index.len() as u32);
+    le::write_u32(&mut b[0x1C..], metadata_len as u32);
+    le::write_u16(&mut b[0x20..], 1);
+    le::write_u32(&mut b[0x24..], index.len() as u32);
     b[0x2C] = 1;
     // The group record, which `read` takes from `groups`, then the index.
     b.resize(round16(b.len()) + 24, 0);
@@ -34,7 +34,7 @@ fn toc(table: &[u8], cells: &[ListCell], heap: &[u8], index: &[u8]) -> Rpf9Toc {
     }
     b.extend_from_slice(heap);
     let split = b.len() as u32;
-    LE::write_u32(&mut b[0x08..], split); // no external column
+    le::write_u32(&mut b[0x08..], split); // no external column
     Rpf9Toc {
         bytes: b,
         key_id: 0,
@@ -113,24 +113,24 @@ fn a_malformed_table_or_list_is_refused() {
     // The table head: an unknown width, a reserved byte, more keys than the metadata holds.
     assert!(refused(|t| t.bytes[TABLE_AT + 4] = 3));
     assert!(refused(|t| t.bytes[TABLE_AT + 5] = 1));
-    assert!(refused(|t| LE::write_u32(&mut t.bytes[TABLE_AT..], 4)));
+    assert!(refused(|t| le::write_u32(&mut t.bytes[TABLE_AT..], 4)));
     // Keys out of order.
-    assert!(refused(|t| LE::write_u64(&mut t.bytes[TABLE_AT + 8..], K1)));
+    assert!(refused(|t| le::write_u64(&mut t.bytes[TABLE_AT + 8..], K1)));
     // Two type-4 descriptors, or one past the metadata.
-    assert!(refused(|t| LE::write_u16(&mut t.bytes[0x40..], TABLE_KIND)));
-    assert!(refused(|t| LE::write_u32(&mut t.bytes[0x4C..], 0x1000)));
+    assert!(refused(|t| le::write_u16(&mut t.bytes[0x40..], TABLE_KIND)));
+    assert!(refused(|t| le::write_u32(&mut t.bytes[0x4C..], 0x1000)));
     // The column without the table, the table without the column, a column of the wrong width.
-    assert!(refused(|t| LE::write_u16(&mut t.bytes[0x48..], 2)));
+    assert!(refused(|t| le::write_u16(&mut t.bytes[0x48..], 2)));
     assert!(refused(|t| t.groups[0].name_hash = 1));
     assert!(refused(|t| t.groups[0].width = 4));
     // A cell of another width, an index past the table, a list out of order, one past the bytes.
-    assert!(refused(|t| LE::write_u32(
+    assert!(refused(|t| le::write_u32(
         &mut t.bytes[u1_at..],
         (2 << 29) | 2
     )));
     assert!(refused(|t| t.bytes[heap_at + 1] = 3));
     assert!(refused(|t| t.bytes[heap_at] = 2));
-    assert!(refused(|t| LE::write_u32(
+    assert!(refused(|t| le::write_u32(
         &mut t.bytes[u1_at..],
         (1 << 29) | 100
     )));

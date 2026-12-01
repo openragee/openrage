@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 use sha2::{Digest, Sha256};
 
 use super::gta6_keygate::{decode_masked, encode_masked};
@@ -250,17 +250,17 @@ fn snapshot_from(exe: &[u8], build: &Build, sha256: &[u8; 32]) -> Result<Vec<u8>
             ImageKind::Pe => {
                 let record = read_va(exe, build, build.registry + at, RECORD_LEN)?;
                 (
-                    LE::read_u64(record),
-                    LE::read_u64(&record[8..]),
-                    LE::read_u64(&record[16..]),
+                    le::read_u64(record),
+                    le::read_u64(&record[8..]),
+                    le::read_u64(&record[16..]),
                 )
             }
             // The registry is split in two: `{u64 id, u64 zero, u64 size}` records here, and the
             // blob addresses in a parallel array there, one record apart.
             ImageKind::Ps5Self => {
-                let id = LE::read_u64(read_va(exe, build, build.registry + at, 8)?);
-                let size = LE::read_u64(read_va(exe, build, build.registry + at + 16, 8)?);
-                let va = LE::read_u64(read_va(exe, build, build.registry_blobs + at, 8)?);
+                let id = le::read_u64(read_va(exe, build, build.registry + at, 8)?);
+                let size = le::read_u64(read_va(exe, build, build.registry + at + 16, 8)?);
+                let va = le::read_u64(read_va(exe, build, build.registry_blobs + at, 8)?);
                 (id, va, size)
             }
         };
@@ -581,7 +581,7 @@ mod tests {
         let mut file = std::fs::File::open(archive).expect("open the archive");
         let mut head = [0u8; 64];
         file.read_exact(&mut head).expect("read the header");
-        let toc_end = LE::read_u32(&head[4..]) as usize;
+        let toc_end = le::read_u32(&head[4..]) as usize;
         let mut toc = head.to_vec();
         toc.resize(toc_end, 0);
         file.read_exact(&mut toc[64..])

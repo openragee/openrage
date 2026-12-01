@@ -5,7 +5,7 @@
 //! 16-byte boundary one heap per such column in column order, each at its element's alignment and
 //! packed in row order; the region then ends at the next 16-byte boundary.
 
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 
 use super::super::gta6_archive::{
     GROUP_CHUNK_RECORD, GROUP_CIPHER, GROUP_CONTENT_HASH, GROUP_ENTRY_ROW, GROUP_ENTRY_ROW_20,
@@ -42,7 +42,7 @@ struct Heap {
 }
 
 fn word(cell: &[u8], at: usize) -> usize {
-    LE::read_u32(&cell[at..]) as usize
+    le::read_u32(&cell[at..]) as usize
 }
 
 fn chunk_descriptors(cell: &[u8]) -> usize {
@@ -177,10 +177,10 @@ impl Table {
         if b.len() < 0x40 {
             return Err(bad("the table is shorter than its header"));
         }
-        let n = LE::read_u16(&b[0x1A..]) as usize;
-        let m = LE::read_u32(&b[0x1C..]) as usize;
-        let split = LE::read_u32(&b[0x08..]) as usize;
-        let entries = LE::read_u32(&b[0x24..]) as usize;
+        let n = le::read_u16(&b[0x1A..]) as usize;
+        let m = le::read_u32(&b[0x1C..]) as usize;
+        let split = le::read_u32(&b[0x08..]) as usize;
+        let entries = le::read_u32(&b[0x24..]) as usize;
         let width = b[0x2C] as usize;
         if !(1..=2).contains(&width) {
             return Err(bad(format!("an index width of {width}")));
@@ -227,7 +227,7 @@ impl Table {
                 row.push(if width == 1 {
                     u16::from(raw[0])
                 } else {
-                    LE::read_u16(raw)
+                    le::read_u16(raw)
                 });
             }
             table.index.push(row);
@@ -348,7 +348,7 @@ impl Table {
             .cell(e, k)
             .map(<[u8]>::to_vec)
             .unwrap_or_else(|| vec![0; 8]);
-        LE::write_u32(&mut cell[4..], u1);
+        le::write_u32(&mut cell[4..], u1);
         let slice = words.iter().flat_map(|w| w.to_le_bytes()).collect();
         self.set_cell(e, k, Some(cell), slice);
     }
@@ -434,13 +434,13 @@ impl Table {
         let cell = &self.columns[c].rows[r].cell;
         if self.columns[c].hash == GROUP_ENTRY_ROW {
             (
-                (LE::read_u64(cell) & START_MASK) * 16,
-                LE::read_u64(&cell[8..]).saturating_mul(16),
+                (le::read_u64(cell) & START_MASK) * 16,
+                le::read_u64(&cell[8..]).saturating_mul(16),
             )
         } else {
             (
-                u64::from(LE::read_u32(&cell[12..])) * 16,
-                u64::from(LE::read_u32(&cell[8..])) * 16,
+                u64::from(le::read_u32(&cell[12..])) * 16,
+                u64::from(le::read_u32(&cell[8..])) * 16,
             )
         }
     }
@@ -453,12 +453,12 @@ impl Table {
             if units > START_MASK {
                 return Err(bad(format!("a body start of {start:#x} overflows its row")));
             }
-            let a = LE::read_u64(cell);
-            LE::write_u64(cell, (a & !START_MASK) | units);
+            let a = le::read_u64(cell);
+            le::write_u64(cell, (a & !START_MASK) | units);
         } else {
             let units = u32::try_from(units)
                 .map_err(|_| bad(format!("a body start of {start:#x} overflows its row")))?;
-            LE::write_u32(&mut cell[12..], units);
+            le::write_u32(&mut cell[12..], units);
         }
         Ok(())
     }
@@ -509,14 +509,14 @@ impl Table {
                 out[row.slice_at..row.slice_at + row.slice.len()].copy_from_slice(&row.slice);
             }
         }
-        let split = LE::read_u32(&self.bytes[0x08..]) as usize;
+        let split = le::read_u32(&self.bytes[0x08..]) as usize;
         for (e, row) in self.index.iter().enumerate() {
             for (c, &v) in row.iter().enumerate() {
                 let at = self.index_at(split, self.width, e, c);
                 if self.width == 1 {
                     out[at] = v as u8;
                 } else {
-                    LE::write_u16(&mut out[at..], v);
+                    le::write_u16(&mut out[at..], v);
                 }
             }
         }
@@ -544,14 +544,14 @@ impl Table {
 
         for (i, col) in self.columns.iter().enumerate() {
             let at = self.groups_start + 24 * i;
-            LE::write_u64(&mut out[at..], col.hash);
-            LE::write_u32(&mut out[at + 8..], col.rows.len() as u32);
-            LE::write_u32(&mut out[at + 12..], offsets[i] as u32);
-            LE::write_u32(
+            le::write_u64(&mut out[at..], col.hash);
+            le::write_u32(&mut out[at + 8..], col.rows.len() as u32);
+            le::write_u32(&mut out[at + 12..], offsets[i] as u32);
+            le::write_u32(
                 &mut out[at + 16..],
                 col.width as u32 | (u32::from(col.external) << 16),
             );
-            LE::write_u32(&mut out[at + 20..], 0);
+            le::write_u32(&mut out[at + 20..], 0);
         }
         for (e, row) in self.index.iter().enumerate() {
             for (c, &v) in row.iter().enumerate() {
@@ -564,14 +564,14 @@ impl Table {
                 if width == 1 {
                     out[at] = v as u8;
                 } else {
-                    LE::write_u16(&mut out[at..], v);
+                    le::write_u16(&mut out[at..], v);
                 }
             }
         }
         let toc_end = out.len() as u32;
-        LE::write_u32(&mut out[0x04..], toc_end);
-        LE::write_u32(&mut out[0x08..], split as u32);
-        LE::write_u32(&mut out[0x24..], entries as u32);
+        le::write_u32(&mut out[0x04..], toc_end);
+        le::write_u32(&mut out[0x08..], split as u32);
+        le::write_u32(&mut out[0x24..], entries as u32);
         out[0x2C] = width as u8;
         out
     }
@@ -600,7 +600,7 @@ impl Table {
             for (r, row) in col.rows.iter().enumerate() {
                 let cell = cells[c] + r * col.width;
                 let u0 = (out.len() - cell) as u32;
-                LE::write_u32(&mut out[cell + h.field..], u0);
+                le::write_u32(&mut out[cell + h.field..], u0);
                 out.extend_from_slice(&row.slice);
             }
         }

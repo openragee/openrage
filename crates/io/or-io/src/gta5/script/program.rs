@@ -1,4 +1,4 @@
-use byteorder::{LittleEndian as LE, ReadBytesExt};
+use crate::bytes::ReadBytesExt;
 
 use crate::constants::NULL_PTR;
 use crate::container::resource::{ResourceEnvelope, ResourceType, Rsc7};
@@ -92,27 +92,27 @@ impl ScrProgram {
             .map_err(|why| invalid("the script header", why))?;
 
         // Read in `scrProgram`'s field order; the first 16 bytes are `pgBase`.
-        h.read_u64::<LE>()?;
-        h.read_u64::<LE>()?;
-        let code_pages = h.read_u64::<LE>()?;
-        let globals_signature = h.read_u32::<LE>()?;
-        let code_length = h.read_u32::<LE>()?;
-        let parameter_count = h.read_u32::<LE>()?;
-        let statics_count = h.read_u32::<LE>()?;
-        let globals_count = h.read_u32::<LE>()?;
-        let natives_count = h.read_u32::<LE>()?;
-        let statics = h.read_u64::<LE>()?;
-        let _globals_pages = h.read_u64::<LE>()?;
-        let natives = h.read_u64::<LE>()?;
-        let reserved_48 = h.read_u64::<LE>()?;
-        let reserved_50 = h.read_u64::<LE>()?;
-        let name_hash = h.read_u32::<LE>()?;
-        let ref_count = h.read_u32::<LE>()?;
-        let name = h.read_u64::<LE>()?;
-        let string_pages = h.read_u64::<LE>()?;
-        let strings_length = h.read_u32::<LE>()?;
-        let reserved_74 = h.read_u32::<LE>()?;
-        let reserved_78 = h.read_u64::<LE>()?;
+        h.read_u64_le()?;
+        h.read_u64_le()?;
+        let code_pages = h.read_u64_le()?;
+        let globals_signature = h.read_u32_le()?;
+        let code_length = h.read_u32_le()?;
+        let parameter_count = h.read_u32_le()?;
+        let statics_count = h.read_u32_le()?;
+        let globals_count = h.read_u32_le()?;
+        let natives_count = h.read_u32_le()?;
+        let statics = h.read_u64_le()?;
+        let _globals_pages = h.read_u64_le()?;
+        let natives = h.read_u64_le()?;
+        let reserved_48 = h.read_u64_le()?;
+        let reserved_50 = h.read_u64_le()?;
+        let name_hash = h.read_u32_le()?;
+        let ref_count = h.read_u32_le()?;
+        let name = h.read_u64_le()?;
+        let string_pages = h.read_u64_le()?;
+        let strings_length = h.read_u32_le()?;
+        let reserved_74 = h.read_u32_le()?;
+        let reserved_78 = h.read_u64_le()?;
 
         let name = match name {
             NULL_PTR => String::new(),
@@ -218,7 +218,7 @@ fn read_slots(image: Image<'_>, addr: u64, count: usize, what: &str) -> Result<V
         .map_err(|why| invalid(&format!("{what} ({count} slots)"), why))?;
     let mut out = Vec::with_capacity(count);
     for _ in 0..count {
-        out.push(bytes.read_u64::<LE>()?);
+        out.push(bytes.read_u64_le()?);
     }
     Ok(out)
 }

@@ -296,6 +296,7 @@ impl Shell {
             .into_iter()
             .find(|kind| kind.id == weather);
         // What the frame of the game's own programs drew and left out, where the world is drawn by them.
+        let (cost, _) = self.bridge.world_cost();
         let shaded = self.bridge.world_shaded_report().map(|report| {
             let by_effect = |counted: &std::collections::BTreeMap<String, usize>| -> Vec<_> {
                 let listed = counted.iter();
@@ -318,6 +319,8 @@ impl Shell {
                 "meshes_not_drawn": refused,
                 "meshes_not_drawn_yet": by_effect(&report.not_drawn_yet),
                 "meshes_waiting": report.waiting,
+                "prepare_ms_of_the_last_frame": cost.fed.0.as_secs_f64() * 1000.0,
+                "record_ms_of_the_last_frame": cost.fed.1.as_secs_f64() * 1000.0,
                 "per_draw_bytes": report.wrote.draw_bytes,
                 "per_draw_copies": report.wrote.copies,
                 "pipelines": {

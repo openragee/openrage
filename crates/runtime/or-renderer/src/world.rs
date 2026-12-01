@@ -894,6 +894,23 @@ impl ViewportRenderer {
             true => shadow::Cascades::about(&engine, camera, aspect, focus),
             false => None,
         };
+        // The one depth of the tiles reaches what the frame draws, wherever along the light it stands.
+        let cascades = cascades.map(|cascades| {
+            let along = cascades.along();
+            let places = self.world.spheres.iter().map(|sphere| {
+                let centre = glam::Vec3::new(sphere[0], sphere[1], sphere[2]);
+                (centre.dot(along), sphere[3])
+            });
+            let finite = places.filter(|(at, radius)| at.is_finite() && radius.is_finite());
+            let span = finite.fold(None, |span: Option<(f32, f32)>, (at, radius)| {
+                let (near, far) = span.unwrap_or((at - radius, at + radius));
+                Some((near.min(at - radius), far.max(at + radius)))
+            });
+            match span {
+                Some(span) => cascades.spanning(span),
+                None => cascades,
+            }
+        });
         let mut views = vec![View::of(&engine)];
         let casters = cascades.iter().flat_map(shadow::Cascades::casters);
         views.extend(casters.map(|caster| View::of(&caster)));

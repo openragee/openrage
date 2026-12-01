@@ -755,10 +755,13 @@ impl RenderBridge {
             .prepare_game_particles(&self.device, &self.queue, &self.camera);
         self.end_world();
         self.renderer.prepare_game_frame(&self.device, &self.queue);
+        let started = std::time::Instant::now();
         self.renderer
             .prepare_world_fed(&self.device, &self.queue, &self.camera, self.mode);
+        let prepared = started.elapsed();
         self.renderer
             .render(encoder, &self.queue, &self.camera, self.mode);
+        self.world.cost.fed = (prepared, started.elapsed() - prepared);
         self.renderer.take_dirty()
     }
 

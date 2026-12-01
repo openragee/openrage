@@ -127,6 +127,29 @@ impl Cascades {
         })
     }
 
+    /// The way the light travels, along which the one depth of the tiles is measured.
+    pub(crate) fn along(&self) -> Vec3 {
+        self.depth.truncate().normalize_or(-Vec3::Z)
+    }
+
+    /// The same cascades with their one depth reaching from `nearest` to `furthest` along the light as well, both as a point's place times [`Self::along`]: what a frame draws lies in it whole.
+    // ⚠ The pass that receives the shadow gives a pixel the first tile it lies across whatever its depth, and one past the depths of the tiles reads as shadowed: under a camera high in the air the ground lies across a tile and far below every sphere.
+    pub(crate) fn spanning(self, (nearest, furthest): (f32, f32)) -> Self {
+        let (along, deep) = (self.along(), self.depth.truncate().length());
+        if deep <= 0.0 || !nearest.is_finite() || !furthest.is_finite() {
+            return self;
+        }
+        // The depth of a point is its place along the light less the first, over the span.
+        let first = -self.depth.w / deep;
+        let last = first + 1.0 / deep;
+        let (first, last) = (first.min(nearest), last.max(furthest));
+        let span = (last - first).max(1e-3);
+        Self {
+            depth: (along / span).extend(-first / span),
+            ..self
+        }
+    }
+
     /// The world to the clip space of each tile, which whatever casts is drawn through into it: across and down the tile as its own fit lays it, and the one depth of all the tiles.
     pub(crate) fn views(&self) -> [Mat4; CASCADES] {
         self.fits.map(|fit| {
@@ -226,6 +249,54 @@ fn snapped(travel: Vec3, centre: Vec3, radius: f32) -> (Vec3, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_depth_of_the_tiles_spans_what_a_frame_draws_far_below_a_camera_in_the_air() {
+        // A camera 420 m up looks down at ground no sphere of its cascades reaches; the sun is high and to one side.
+        let camera = OrbitCamera {
+            target: Vec3::new(0.0, 9.0, 416.0),
+            distance: 10.0,
+            yaw: -std::f32::consts::FRAC_PI_2,
+            pitch: 0.4,
+            ..OrbitCamera::default()
+        };
+        let engine = EngineConstants {
+            sun_direction: Vec3::new(0.2, -0.5, 0.8).normalize(),
+            ..EngineConstants::default()
+        };
+        let cascades = Cascades::about(&engine, &camera, 16.0 / 9.0, (1.0, ShadowFocus::FREE))
+            .expect("the sun shines");
+        let depth_of = |cascades: &Cascades, point: Vec3| cascades.depth.dot(point.extend(1.0));
+        // The ground that lies across the last tile, straight along the light from its middle.
+        let along = cascades.along();
+        let middle = cascades.fits[CASCADES - 1]
+            .caster()
+            .view
+            .inverse()
+            .w_axis
+            .truncate();
+        let ground = middle + along * (middle.z / -along.z);
+        assert!(ground.z.abs() < 1e-2, "{ground}");
+        let (view, radius) = (cascades.views()[CASCADES - 1], 1.0);
+        assert!(reaches(&view, ground, radius));
+        assert!(
+            depth_of(&cascades, ground) > 1.0,
+            "the ground is past the tiles"
+        );
+        // Spanned to the ground and to a roof above it, both lie in the depth, in their order along the light, and what lay in it still does.
+        let roof = ground + Vec3::Z * 300.0;
+        let places = [ground, roof].map(|point| point.dot(along));
+        let spanned = cascades.spanning((places[1] - 5.0, places[0] + 5.0));
+        let (low, high) = (depth_of(&spanned, ground), depth_of(&spanned, roof));
+        assert!(0.0 < high && high < low && low < 1.0, "{high} and {low}");
+        let inside = depth_of(&spanned, middle);
+        assert!(0.0 < inside && inside < 1.0);
+        assert!(spanned.along().distance(along) < 1e-6);
+        // A span inside the tiles' own changes nothing of it.
+        let own = places[1].min(middle.dot(along));
+        let kept = cascades.spanning((own, own));
+        assert!((kept.depth - cascades.depth).abs().max_element() < 1e-6);
+    }
 
     #[test]
     fn the_cascades_end_where_the_games_split_puts_them_scaled_by_the_cycles_multiplier() {

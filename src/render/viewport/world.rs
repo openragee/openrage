@@ -171,7 +171,7 @@ pub(super) struct WorldGpu {
     /// When the last frame was and where the camera stood in it.
     was: Option<(Instant, Vec3)>,
     drawn: WorldDrawn,
-    cost: WorldCost,
+    pub(super) cost: WorldCost,
     /// The models and textures let go, to count those that come back; each set held to a bound by `remember`.
     gone: (HashSet<ModelRef>, HashSet<u64>),
     /// What a person picked, as the last layout was asked to tint it.

@@ -123,6 +123,8 @@ pub struct WorldCost {
     /// Models and textures let go so far, and those of them that came back.
     pub evicted: (u64, u64),
     pub reread: (u64, u64),
+    /// Of the frame, where the game's own programs draw the world: making its draws with what the game sets for each, and recording the whole frame's calls.
+    pub fed: (Duration, Duration),
 }
 
 /// How many entries each of the world's maps and sets holds, for a census of what grows.

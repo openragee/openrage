@@ -448,6 +448,8 @@ fn helper_bone_target(name: &str) -> Option<u32> {
         || name.contains("Knee")
         || name.contains("Shin")
         || name.contains("Ankle")
+        || name.contains("ShoesStrap")
+        || name.contains("TopLine")
     {
         if is_left {
             return Some(SKEL_L_CALF);

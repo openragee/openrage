@@ -660,9 +660,15 @@ fn photograph_kits(
                         shoe_sole_z = Some(dr.box_min[2]);
                     }
                 }
+                // `shoe.box_min[2]` is the underside of the outsole; subtract ~1.4 cm of sole
+                // thickness so the bare foot arches down onto the footbed/insole without the toes
+                // dipping below the sole.
+                const SOLE_THICKNESS: f32 = 0.014;
                 let heel_drop = match (foot_sole_z, shoe_sole_z) {
-                    (Some(foot_z), Some(shoe_z)) if foot_z - shoe_z > 0.015 => foot_z - shoe_z,
-                    _ => 0.075,
+                    (Some(foot_z), Some(shoe_z)) if foot_z - shoe_z > SOLE_THICKNESS + 0.012 => {
+                        foot_z - shoe_z - SOLE_THICKNESS
+                    }
+                    _ => 0.060,
                 };
                 tracing::info!(
                     kit = %name,

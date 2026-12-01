@@ -752,3 +752,313 @@ fn a_state_taken_from_the_pass_leaves_the_shaded_frame_as_it_was_and_flipped_in_
         "by hand it is not read"
     );
 }
+
+/// The scene the plain modes of a drawable are compared over: a tilted square with a vertex colour that varies across it, a map whose texels are whole, half and thin, and a second square in front with a pull towards the camera.
+fn plain_scene(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &mut ViewportRenderer) {
+    let buffer = |contents: &[u8], usage| {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents,
+            usage,
+        })
+    };
+    let texture = device.create_texture_with_data(
+        queue,
+        &wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 2,
+                height: 2,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        },
+        wgpu::util::TextureDataOrder::LayerMajor,
+        &[
+            255, 64, 32, 255, 32, 255, 64, 128, 64, 32, 255, 40, 200, 180, 90, 255,
+        ],
+    );
+    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    });
+    let map = Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &renderer.material_bind_group_layout(),
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(
+                    &texture.create_view(&Default::default()),
+                ),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(&sampler),
+            },
+        ],
+    }));
+    // A square in the plane x = `at`, its normals leaning apart so that the light varies across it.
+    let square = |at: f32, half: f32, bias: f32| {
+        let corners = [[-1.0f32, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
+        corners.map(|[y, z]| {
+            MeshVertex::new_coloured(
+                [at, y * half, z * half],
+                [1.0, y * 0.4, z * 0.3],
+                [y * 0.5 + 0.5, z * 0.5 + 0.5],
+                [0.6 + y * 0.3, 0.7, 0.5 - z * 0.3, 0.9 + y * 0.1],
+            )
+            .with_depth_bias(bias)
+        })
+    };
+    let draw = |vertices: [MeshVertex; 4], bump: bool| MeshDraw {
+        bump,
+        vertex_buffer: buffer(bytemuck::cast_slice(&vertices), wgpu::BufferUsages::VERTEX),
+        index_buffer: buffer(
+            bytemuck::cast_slice(&[0u32, 1, 2, 0, 2, 3]),
+            wgpu::BufferUsages::INDEX,
+        ),
+        index_count: 6,
+        texture_bind_group: Some(Arc::clone(&map)),
+    };
+    renderer.set_meshes(vec![
+        draw(square(0.0, 1.5, 0.0), false),
+        draw(square(0.5, 0.6, 1.0), false),
+        // The same map read as a normal map, on a square of its own beside them.
+        draw(
+            square(0.25, 0.4, 0.0).map(|mut v| {
+                v.position[1] += 2.2;
+                v
+            }),
+            true,
+        ),
+    ]);
+}
+
+/// The program the plain modes of a drawable were drawn by while a world had another: kept to hold the one program of both to the pictures it drew.
+const A_DRAWABLES_OWN_PROGRAM_AS_IT_WAS: &str = r#"
+struct Camera {
+    view_proj: mat4x4<f32>,
+    inv_view_proj: mat4x4<f32>,
+    camera_pos_ws: vec4<f32>,
+    camera_misc: vec4<f32>,
+    key_light: vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> camera: Camera;
+@group(1) @binding(0) var diffuse_tex: texture_2d<f32>;
+@group(1) @binding(1) var diffuse_smp: sampler;
+
+struct VsIn {
+    @location(0) position:   vec3<f32>,
+    @location(1) normal:     vec3<f32>,
+    @location(2) uv:         vec2<f32>,
+    @location(3) colour:     vec4<f32>,
+    @location(4) depth_bias: f32,
+};
+
+struct VsOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) world_normal: vec3<f32>,
+    @location(1) uv: vec2<f32>,
+    @location(2) colour: vec4<f32>,
+    @location(3) world_pos: vec3<f32>,
+};
+
+// regression that a constant-NDC bias kept reproducing.
+// The renderer pairs this scheme with a *reverse-Z* depth buffer
+// (see `perspective_reverse_z_rh` in the host code), which gives
+const BIAS_MAX_PULL: f32 = 0.05;
+const BIAS_DIST_SCALE: f32 = 0.002;
+
+@vertex
+fn vs_main(in: VsIn) -> VsOut {
+    var out: VsOut;
+    let to_camera = camera.camera_pos_ws.xyz - in.position;
+    let dist_to_cam = length(to_camera);
+    let view_dir = to_camera / max(dist_to_cam, 1e-6);
+    let pull_metres = in.depth_bias * min(BIAS_MAX_PULL, dist_to_cam * BIAS_DIST_SCALE);
+    let biased_pos = in.position + view_dir * pull_metres;
+    out.clip_pos = camera.view_proj * vec4<f32>(biased_pos, 1.0);
+    out.world_normal = in.normal;
+    out.uv = in.uv;
+    out.colour = in.colour;
+    out.world_pos = in.position;
+    return out;
+}
+
+fn shaded_normal(world_normal: vec3<f32>, front_facing: bool) -> vec3<f32> {
+    if (front_facing) {
+        return world_normal;
+    }
+    return -world_normal;
+}
+
+fn shade(world_normal: vec3<f32>, world_pos: vec3<f32>, front_facing: bool) -> f32 {
+    let n = normalize(shaded_normal(world_normal, front_facing));
+    let key_dir = camera.key_light.xyz;
+    let view_dir = normalize(camera.camera_pos_ws.xyz - world_pos);
+    let key = max(dot(n, key_dir), 0.0) * camera.key_light.w;
+    let head = max(dot(n, view_dir), 0.0) * 0.30;
+    return key + head + 0.15;
+}
+
+@fragment
+fn fs_solid(
+    in: VsOut,
+    @builtin(front_facing) front_facing: bool,
+) -> @location(0) vec4<f32> {
+    let s = shade(in.world_normal, in.world_pos, front_facing);
+    return vec4<f32>(in.colour.rgb * s, in.colour.a);
+}
+
+// Unlit on purpose. The colour slot carries a channel's value rather than a
+// colour, and `shade` would scale it by a lighting term the user cannot
+// subtract back out by eye.
+@fragment
+fn fs_channel(in: VsOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(in.colour.rgb, 1.0);
+}
+
+// Opaque texels write depth in `fs_material`; the rest wait for `fs_material_blend`, which
+// writes none, so a translucent shell never hides the surface inside it.
+const OPAQUE_ALPHA: f32 = 0.999;
+
+fn material_colour(in: VsOut, front_facing: bool) -> vec4<f32> {
+    let tex = textureSample(diffuse_tex, diffuse_smp, in.uv);
+    let s = shade(in.world_normal, in.world_pos, front_facing);
+    return vec4<f32>(tex.rgb * in.colour.rgb * s, tex.a * in.colour.a);
+}
+
+@fragment
+fn fs_material(
+    in: VsOut,
+    @builtin(front_facing) front_facing: bool,
+) -> @location(0) vec4<f32> {
+    let c = material_colour(in, front_facing);
+    if (c.a < OPAQUE_ALPHA) {
+        discard;
+    }
+    return c;
+}
+
+@fragment
+fn fs_material_blend(
+    in: VsOut,
+    @builtin(front_facing) front_facing: bool,
+) -> @location(0) vec4<f32> {
+    let c = material_colour(in, front_facing);
+    if (c.a >= OPAQUE_ALPHA) {
+        discard;
+    }
+    return c;
+}
+
+// The texture is a tangent-space normal map: it tilts the normal the surface is shaded by and
+// colours nothing. Its z is rebuilt from x and y, so a two-channel map reads as a three-channel one.
+// No vertex carries a tangent here, so the frame is how the position and the texture coordinate
+// change across the pixel; where the coordinate does not change, the normal stays the vertex's.
+@fragment
+fn fs_bump(
+    in: VsOut,
+    @builtin(front_facing) front_facing: bool,
+) -> @location(0) vec4<f32> {
+    let t = textureSample(diffuse_tex, diffuse_smp, in.uv).xy * 2.0 - 1.0;
+    let n = normalize(shaded_normal(in.world_normal, front_facing));
+    let dp1 = dpdx(in.world_pos);
+    let dp2 = dpdy(in.world_pos);
+    let duv1 = dpdx(in.uv);
+    let duv2 = dpdy(in.uv);
+    let dp2perp = cross(dp2, n);
+    let dp1perp = cross(n, dp1);
+    let tangent = dp2perp * duv1.x + dp1perp * duv2.x;
+    let bitangent = dp2perp * duv1.y + dp1perp * duv2.y;
+    let longest = max(dot(tangent, tangent), dot(bitangent, bitangent));
+    let scale = inverseSqrt(max(longest, 1e-30));
+    let z = max(sqrt(max(1.0 - dot(t, t), 0.0)), 0.01);
+    let bumped = tangent * (t.x * scale) + bitangent * (t.y * scale) + n * z;
+    let s = shade(bumped, in.world_pos, true);
+    return vec4<f32>(in.colour.rgb * s, in.colour.a);
+}
+"#;
+
+#[cfg_attr(
+    not(feature = "gpu-tests"),
+    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+)]
+#[test]
+fn every_plain_mode_of_a_drawable_is_drawn_as_the_program_it_once_had_of_its_own_drew_it() {
+    const WHAT: &str = "every_plain_mode_of_a_drawable_is_drawn_as_its_own_program_drew_it";
+    let Some((device, queue)) = bytes_test_device(WHAT) else {
+        return;
+    };
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let camera = OrbitCamera {
+        yaw: 0.35,
+        pitch: 0.2,
+        distance: 6.0,
+        ..OrbitCamera::default()
+    };
+    let frames = |mut renderer: ViewportRenderer| {
+        plain_scene(&device, &queue, &mut renderer);
+        let line = [
+            LineVertex::new([0.0, -2.0, 0.0], [1.0, 1.0, 0.0, 1.0]),
+            LineVertex::new([0.0, 2.0, 0.0], [1.0, 1.0, 0.0, 1.0]),
+        ];
+        renderer.set_lines(&device, &queue, &line, 0);
+        [
+            ShadingMode::Wireframe,
+            ShadingMode::Solid,
+            ShadingMode::Material,
+            ShadingMode::Channel,
+        ]
+        .map(|mode| image_after(&device, &queue, &renderer, &camera, mode))
+    };
+    let as_it_was = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: None,
+        source: wgpu::ShaderSource::Wgsl(A_DRAWABLES_OWN_PROGRAM_AS_IT_WAS.into()),
+    });
+    let before = frames(ViewportRenderer::drawing_meshes_by(
+        &device,
+        &queue,
+        format,
+        (128, 128),
+        as_it_was,
+    ));
+    let after = frames(ViewportRenderer::new(&device, &queue, format, 128, 128));
+    let names = ["Wireframe", "Solid", "Material", "Channel"];
+    for ((before, after), name) in before.iter().zip(&after).zip(names) {
+        let differing = before.iter().zip(after).filter(|(a, b)| a != b).count();
+        assert_eq!(differing, 0, "{name}: pixels that differ");
+    }
+    // The frames are of something, and each mode's is its own: a comparison of blank frames would hold whatever the program drew.
+    let distinct = |frame: &Vec<[u8; 4]>| {
+        frame
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+    };
+    assert!(after[1..].iter().all(|frame| distinct(frame) > 16));
+    assert!(after[1] != after[2] && after[2] != after[3] && after[1] != after[3]);
+    // And the comparison reads the program: one that lights by another ambient term is another picture.
+    let other = A_DRAWABLES_OWN_PROGRAM_AS_IT_WAS.replace("head + 0.15", "head + 0.25");
+    assert_ne!(other, A_DRAWABLES_OWN_PROGRAM_AS_IT_WAS);
+    let other = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: None,
+        source: wgpu::ShaderSource::Wgsl(other.into()),
+    });
+    let lit_otherwise = frames(ViewportRenderer::drawing_meshes_by(
+        &device,
+        &queue,
+        format,
+        (128, 128),
+        other,
+    ));
+    assert!(lit_otherwise[1] != after[1] && lit_otherwise[2] != after[2]);
+    assert!(lit_otherwise[3] == after[3], "a channel view is unlit");
+}

@@ -10,6 +10,18 @@ impl ViewportRenderer {
         width: u32,
         height: u32,
     ) -> Self {
+        let plain = crate::plain::module(device, false);
+        Self::drawing_meshes_by(device, queue, colour_format, (width, height), plain)
+    }
+
+    /// [`Self::new`] with the module the plain modes of a drawable's meshes are drawn by.
+    pub(super) fn drawing_meshes_by(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        colour_format: wgpu::TextureFormat,
+        (width, height): (u32, u32),
+        mesh_shader: wgpu::ShaderModule,
+    ) -> Self {
         let (width, height) = (width.max(1), height.max(1));
 
         let camera_uniform = CameraUniform {
@@ -131,11 +143,6 @@ impl ViewportRenderer {
                 ],
             },
         ));
-
-        let mesh_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("viewport-mesh-shader"),
-            source: wgpu::ShaderSource::Wgsl(MESH_SHADER.into()),
-        });
 
         let mesh_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("viewport-mesh-pipeline-layout"),

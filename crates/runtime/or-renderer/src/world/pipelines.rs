@@ -7,7 +7,6 @@ use wgpu::util::DeviceExt;
 use crate::game_shaders::deferred::DEPTH_STENCIL_FORMAT;
 use crate::game_shaders::store::{matched, Input, Matched};
 
-use super::shader::WORLD_SHADER;
 use super::{Placed, WorldBucket};
 
 /// What the plain program reads of a vertex: its position, its normal and its first texture coordinate.
@@ -97,14 +96,7 @@ impl Pipelines {
         (materials, tabled): (&wgpu::BindGroupLayout, bool),
         colour_format: wgpu::TextureFormat,
     ) -> Self {
-        let source = match tabled {
-            true => super::shader::tabled(),
-            false => WORLD_SHADER.to_string(),
-        };
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("viewport-world-shader"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
-        });
+        let shader = crate::plain::module(device, tabled);
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("viewport-world-pipeline-layout"),
             bind_group_layouts: &[Some(camera), Some(materials)],

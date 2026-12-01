@@ -45,6 +45,7 @@ const fn debt(replaced_by: &'static str, row: &'static str) -> Kind {
 const VIEWPORT: &str = "crates/runtime/or-renderer/src/viewport.rs";
 const BUILD: &str = "crates/runtime/or-renderer/src/viewport/build.rs";
 const WORLD_PIPELINES: &str = "crates/runtime/or-renderer/src/world/pipelines.rs";
+const PLAIN: &str = "crates/runtime/or-renderer/src/plain.rs";
 const MESHLETS: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets.rs";
 const FORWARD: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/forward.rs";
 const TRACE: &str = "crates/runtime/or-renderer/src/game_shaders/trace/pass.rs";
@@ -72,15 +73,9 @@ const LEDGER: &[Entry] = &[
         Kind::Overlay,
     ),
     entry(
-        WORLD_PIPELINES,
+        PLAIN,
         "source",
-        "Wireframe, Solid and Material of a world's instances",
-        Kind::OtherMode,
-    ),
-    entry(
-        BUILD,
-        "MESH_SHADER",
-        "Wireframe, Solid, Material and the channel views of a drawable",
+        "Solid, Material and the channel views of a drawable, and Wireframe, Solid and Material of a world's instances",
         Kind::OtherMode,
     ),
     entry(
@@ -466,6 +461,19 @@ fn every_module_made_from_our_own_text_is_in_the_ledger() {
     );
     let faults = faults(&sites, LEDGER, PINNED_DEBTS, GAME_TEXT);
     assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+#[test]
+fn the_plain_modes_are_one_program() {
+    let plain: Vec<&Entry> = (LEDGER.iter())
+        .filter(|entry| entry.kind == Kind::OtherMode)
+        .collect();
+    assert_eq!(
+        plain.len(),
+        1,
+        "the plain modes of a drawable and of a world are drawn by one module"
+    );
+    assert_eq!(plain[0].file, PLAIN);
 }
 
 #[test]

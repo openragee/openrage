@@ -10,7 +10,8 @@ use or_source::schemas::undescribed;
 use or_wardrobe::alternate::{AlternateSet, Asset, Switch};
 use or_wardrobe::model::schema;
 use or_wardrobe::query::SavedQuery;
-use or_wardrobe::settings::{Dummies, Level, Setting, Settings, Target};
+use or_wardrobe::rules::Severity;
+use or_wardrobe::settings::{Dummies, Setting, Settings, Target};
 use or_wardrobe::{
     Carried, Component, Expression, Garment, Meta, Ped, Replace, Shop, ShopEntry, Skin, Slot,
     Stated, Variation, Waiver, Wardrobe,
@@ -139,7 +140,7 @@ fn sample() -> Wardrobe {
                 "texture-size".to_string(),
                 Setting {
                     on: Some(false),
-                    severity: Some(Level::Error),
+                    severity: Some(Severity::Error),
                     threshold: Some(4096),
                 },
             )]),

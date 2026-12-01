@@ -4,9 +4,9 @@
 use std::sync::Arc;
 
 use glam::{Vec2, Vec3};
+use or_world_gta6::index::{Enabled, WorldIndex};
 
 use super::world_viewer_places::Place;
-use crate::state::gta6_world::worldview::index::{Enabled, WorldIndex};
 use crate::state::gta6_world::worldview::Viewer;
 use crate::ui::accessible_name::named;
 use crate::ui::theme;

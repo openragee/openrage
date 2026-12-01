@@ -25,7 +25,7 @@ use or_io::meta::binary::synth::{name_hash, pso_layout_for_instance};
 use or_io::meta::binary::{parse_meta_binary_full, write_meta_binary};
 use or_io::meta::instance::{parse_meta, write_meta};
 use or_io::meta::{
-    BinaryFormat, Diagnostics, Field, FieldHint, FieldType, MetaInstance, SchemaLibrary, StructDef,
+    BinaryFormat, DecodeGaps, Field, FieldHint, FieldType, MetaInstance, SchemaLibrary, StructDef,
     Value,
 };
 use or_io::{f32_to_half, half_to_f32};
@@ -125,7 +125,7 @@ fn encode(lib: &SchemaLibrary, inst: &MetaInstance) -> Vec<u8> {
 }
 
 fn decode(bytes: &[u8]) -> MetaInstance {
-    let mut diags = Diagnostics::lenient();
+    let mut diags = DecodeGaps::lenient();
     let (inst, _) = parse_meta_binary_full(support::schema(), bytes, &mut diags).expect("re-read");
     assert!(diags.is_clean(), "gaps re-reading: {:?}", diags.gaps());
     inst

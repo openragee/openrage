@@ -284,11 +284,8 @@ fn keep_names(file: &Path, names: &[String]) -> std::io::Result<usize> {
     Ok(new)
 }
 
-// Shared with the `rpf9` tests, which use parts of it this file does not.
 #[cfg(test)]
-#[allow(dead_code, clippy::duplicate_mod)]
-#[path = "rpf9_fixture.rs"]
-mod fixture;
+use crate::rpf9_fixture as fixture;
 
 #[cfg(test)]
 mod tests {

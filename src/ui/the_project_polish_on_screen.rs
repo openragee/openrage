@@ -1,6 +1,7 @@
 //! The words of the project screens, and the options the Build tab and the project settings offer, as they are drawn.
 
-use super::the_project_screens_on_screen::{a_project_shell, names, shows, until};
+use super::frames_of_the_shell::{names, shows};
+use super::the_project_screens_on_screen::{a_project_shell, until};
 use crate::state::ThemeChoice;
 use crate::ui::dock::Workspace;
 

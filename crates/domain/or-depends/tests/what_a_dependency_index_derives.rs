@@ -650,7 +650,7 @@ fn a_real_install_resolves_what_its_type_files_declare() {
         let Some(bytes) = game.vfs.open(path) else {
             continue;
         };
-        let mut diags = or_io::meta::Diagnostics::new(or_io::meta::ErrorMode::Lenient);
+        let mut diags = or_io::meta::DecodeGaps::new(or_io::meta::ErrorMode::Lenient);
         let Ok((tree, _)) =
             or_io::meta::binary::parse_meta_binary_full(schema(), &bytes, &mut diags)
         else {

@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 
 use or_io::decl::Hash32;
 
-use super::frames_of_the_shell::Shell;
-use super::the_front_door_on_screen::{a_first_launch, a_project, shows};
-use super::the_project_screens_on_screen::{centre_of, names, until};
+use super::frames_of_the_shell::{names, shows, Shell};
+use super::the_front_door_on_screen::{a_first_launch, a_project};
+use super::the_project_screens_on_screen::{centre_of, until};
 use crate::state::front_door::cards::read_card;
 use crate::state::front_door::Template;
 use crate::ui::dock::Workspace;

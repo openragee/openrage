@@ -9,7 +9,7 @@ use crate::meta::binary::enum_text;
 use crate::meta::binary::hash_index::default_hash_index;
 use crate::meta::binary::pso::schema::align_up;
 use crate::meta::binary::Nesting;
-use crate::meta::diagnostics::{Diagnostics, GapKind};
+use crate::meta::diagnostics::{DecodeGaps, GapKind};
 use crate::meta::error::{MetaError, Result};
 use crate::meta::instance::value::{HashedString, MetaInstance, Value};
 use crate::meta::schema::SchemaLibrary;
@@ -18,14 +18,14 @@ use super::header::RbmHeader;
 use super::schema::{PsoType, RbmClass, RbmClassEntry, RbmEnum, RbmModel};
 
 pub fn parse(library: &SchemaLibrary, bytes: &[u8]) -> Result<MetaInstance> {
-    let mut diags = Diagnostics::lenient();
+    let mut diags = DecodeGaps::lenient();
     parse_with(library, bytes, &mut diags)
 }
 
 pub fn parse_with(
     library: &SchemaLibrary,
     bytes: &[u8],
-    diags: &mut Diagnostics,
+    diags: &mut DecodeGaps,
 ) -> Result<MetaInstance> {
     parse_full(library, bytes, diags).map(|(inst, _)| inst)
 }
@@ -33,7 +33,7 @@ pub fn parse_with(
 pub(crate) fn parse_full(
     _library: &SchemaLibrary,
     bytes: &[u8],
-    diags: &mut Diagnostics,
+    diags: &mut DecodeGaps,
 ) -> Result<(MetaInstance, RbmParts)> {
     let resource =
         Rsc7::open(bytes).map_err(|e| MetaError::Other(format!("rbm: rsc7 read: {e}")))?;
@@ -89,7 +89,7 @@ impl RbmParts {
 
 struct RbmDecoder<'m, 'd> {
     model: &'m RbmModel,
-    diags: &'d mut Diagnostics,
+    diags: &'d mut DecodeGaps,
     nesting: Nesting,
 }
 

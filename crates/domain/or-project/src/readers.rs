@@ -123,7 +123,7 @@ pub(crate) fn has_layout(name: &str) -> bool {
 }
 
 /// The target a resource called `name` is laid out for, by its own RSC7 version.
-pub fn layout(name: &str, bytes: &[u8]) -> Result<Generation, String> {
+pub fn layout(name: &str, bytes: &[u8]) -> Result<Generation, or_io::Error> {
     let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
     or_io::gta5::retarget::layout_of(&ext.to_ascii_lowercase(), bytes)
 }

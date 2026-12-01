@@ -1,4 +1,4 @@
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MipFilter {
@@ -69,19 +69,19 @@ pub fn generate_mip_chain_with(
 ) -> Result<Vec<Vec<u8>>> {
     if let Some(cutoff) = alpha.coverage {
         if !(cutoff > 0.0 && cutoff <= 1.0) {
-            return Err(IoError::InvalidData {
+            return Err(Error::InvalidData {
                 context: format!("an alpha cutoff of {cutoff} is not above 0 and at most 1"),
             });
         }
     }
     if width == 0 || height == 0 {
-        return Err(IoError::InvalidData {
+        return Err(Error::InvalidData {
             context: format!("cannot build a mip chain for a {width}x{height} image"),
         });
     }
     let expected = (width as usize) * (height as usize) * 4;
     if rgba.len() != expected {
-        return Err(IoError::InvalidData {
+        return Err(Error::InvalidData {
             context: format!(
                 "mip chain input is {} bytes, expected {} for a {}x{} RGBA8 image",
                 rgba.len(),
@@ -212,13 +212,13 @@ pub fn resize_rgba(
 ) -> Result<Vec<u8>> {
     let ((sw, sh), (dw, dh)) = (from, to);
     if [sw, sh, dw, dh].contains(&0) {
-        return Err(IoError::InvalidData {
+        return Err(Error::InvalidData {
             context: format!("cannot resize a {sw}x{sh} image to {dw}x{dh}"),
         });
     }
     let expected = (sw as usize) * (sh as usize) * 4;
     if rgba.len() != expected {
-        return Err(IoError::InvalidData {
+        return Err(Error::InvalidData {
             context: format!(
                 "resize input is {} bytes, expected {expected} for a {sw}x{sh} RGBA8 image",
                 rgba.len()

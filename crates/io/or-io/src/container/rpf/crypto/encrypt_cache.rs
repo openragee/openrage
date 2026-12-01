@@ -9,7 +9,7 @@ use flate2::Compression;
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 use super::keys::{
     boxed_filled, Gta5NgEncryptState, NgDecryptTableRound, NgEncryptLut, NgEncryptLutRound,
@@ -208,43 +208,13 @@ impl EncryptCache {
     }
 
     pub fn write_to<P: AsRef<Path>>(&self, path: P) -> Result<()> {
-        let path = path.as_ref();
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| IoError::FileWriteFailed {
-                path: parent.to_path_buf(),
-                source: e,
-            })?;
-        }
-        let tmp = path.with_extension("bin.tmp");
-        let bytes = self.encode()?;
-        std::fs::write(&tmp, &bytes).map_err(|e| IoError::FileWriteFailed {
-            path: tmp.clone(),
-            source: e,
-        })?;
-        #[cfg(target_os = "windows")]
-        if path.exists() {
-            std::fs::remove_file(path).map_err(|e| IoError::FileWriteFailed {
-                path: path.to_path_buf(),
-                source: e,
-            })?;
-        }
-        std::fs::rename(&tmp, path).map_err(|e| IoError::FileWriteFailed {
-            path: path.to_path_buf(),
-            source: e,
-        })?;
-        Ok(())
+        super::write_cache_file(path.as_ref(), &self.encode()?)
     }
 
     pub fn read_from<P: AsRef<Path>>(path: P) -> Result<Option<Self>> {
-        let path = path.as_ref();
-        match std::fs::read(path) {
-            Ok(bytes) => Self::decode(&bytes).map(Some),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(IoError::FileReadFailed {
-                path: path.to_path_buf(),
-                source: e,
-            }),
-        }
+        super::read_cache_file(path.as_ref())?
+            .map(|bytes| Self::decode(&bytes))
+            .transpose()
     }
 
     pub fn matches(&self, decrypt_tables: &[NgDecryptTableRound]) -> bool {
@@ -260,8 +230,8 @@ fn hex(bytes: &[u8]) -> String {
     s
 }
 
-fn invalid(msg: String) -> IoError {
-    IoError::KeysCacheInvalid(msg)
+fn invalid(msg: String) -> Error {
+    Error::KeysCacheInvalid(msg)
 }
 
 #[cfg(test)]
@@ -309,6 +279,6 @@ mod tests {
         let mut cache = EncryptCache::build(&decrypt, &state);
         cache.schema = ENCRYPT_CACHE_SCHEMA + 100;
         let err = cache.into_state().expect_err("schema mismatch");
-        assert!(matches!(err, IoError::KeysCacheInvalid(_)));
+        assert!(matches!(err, Error::KeysCacheInvalid(_)));
     }
 }

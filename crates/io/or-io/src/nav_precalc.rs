@@ -5,7 +5,7 @@
 //! every field stays as stated. The one measured meaning: the shipped file's
 //! 3600 cells, laid out 60 to a row, draw the world's outline.
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 const TAG: &[u8; 4] = b"NAVP";
 const BITS_TAG: &[u8; 4] = b"BITS";
@@ -155,8 +155,8 @@ impl Reader<'_> {
     }
 }
 
-fn refuse(why: String) -> IoError {
-    IoError::InvalidData {
+fn refuse(why: String) -> Error {
+    Error::InvalidData {
         context: format!("navprecalc: {why}"),
     }
 }

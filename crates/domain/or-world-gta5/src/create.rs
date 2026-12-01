@@ -19,7 +19,7 @@ use or_io::meta::instance::HashedString;
 use or_io::meta::typed::{
     CBaseArchetypeDef, CBaseArchetypeDefAny, CEntityDef, CEntityDefAny, CMapData, CMapTypes,
 };
-use or_io::meta::{BinaryFormat, Diagnostics};
+use or_io::meta::{BinaryFormat, DecodeGaps};
 
 use crate::archetypes::ArchetypeIndex;
 use crate::generate::{Authoring, DrawableFacts};
@@ -237,7 +237,7 @@ pub fn map_file(
 ) -> Result<Vec<u8>, CreateError> {
     writable(format)?;
     let saved = held_to(map.to_bytes()?, format)?;
-    let mut diagnostics = Diagnostics::lenient();
+    let mut diagnostics = DecodeGaps::lenient();
     let (mut root, layout) =
         parse_meta_binary_full(or_io::meta::default_library(), &saved, &mut diagnostics)
             .map_err(CreateError::ReadBack)?;
@@ -264,7 +264,7 @@ mod tests {
     const BENCH: &str = "prop_bench_01a";
 
     fn tree(bytes: &[u8]) -> MetaInstance {
-        let mut diagnostics = Diagnostics::lenient();
+        let mut diagnostics = DecodeGaps::lenient();
         parse_meta_binary_full(or_io::meta::default_library(), bytes, &mut diagnostics)
             .expect("the file reads")
             .0

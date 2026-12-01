@@ -34,6 +34,12 @@ pub trait DrawableTarget: TargetMarker {
     /// The dictionary codes a shader binds its embedded textures by.
     fn embedded(shader: &Self::InstanceData) -> Vec<u32>;
 
+    /// The hash of the effect a shader draws with.
+    fn effect_hash(shader: &Self::InstanceData) -> u32;
+
+    /// A texture's name.
+    fn texture_name(texture: &Self::Texture) -> &str;
+
     /// How many vertices a stored buffer states, and how many bytes each takes.
     fn stated_vertices(buffer: &Raw<Self::VertexBuffer>) -> (usize, usize);
 
@@ -43,7 +49,7 @@ pub trait DrawableTarget: TargetMarker {
     /// The indices a stored buffer holds.
     fn stated_index_run<'a>(
         buffer: &View<'a, Raw<Self::IndexBuffer>>,
-    ) -> Result<Run<'a, u16>, ViewError>;
+    ) -> Result<Run<'a, u16>, Error>;
 
     /// How many vertices an opened buffer's file stated; `None` for one no file stated.
     fn opened_vertices(buffer: &Self::VertexBuffer) -> Option<usize>;
@@ -78,6 +84,14 @@ impl DrawableTarget for Gen8 {
         }))
     }
 
+    fn effect_hash(shader: &gen8::GrcInstanceData) -> u32 {
+        shader.basis_hash.get()
+    }
+
+    fn texture_name(texture: &GrcTexture) -> &str {
+        &texture.name
+    }
+
     fn stated_vertices(buffer: &Raw<gen8::GrcVertexBuffer>) -> (usize, usize) {
         (buffer.vertex_count as usize, usize::from(buffer.stride))
     }
@@ -89,7 +103,7 @@ impl DrawableTarget for Gen8 {
 
     fn stated_index_run<'a>(
         buffer: &View<'a, Raw<gen8::GrcIndexBuffer>>,
-    ) -> Result<Run<'a, u16>, ViewError> {
+    ) -> Result<Run<'a, u16>, Error> {
         buffer.indices()
     }
 
@@ -122,6 +136,14 @@ impl DrawableTarget for Gen9 {
         embedded_keys(shader.params.textures.iter())
     }
 
+    fn effect_hash(shader: &gen9::GrcInstanceDataG9) -> u32 {
+        shader.name.get()
+    }
+
+    fn texture_name(texture: &super::texture_dict::gen9::GrcTextureG9) -> &str {
+        &texture.name
+    }
+
     fn stated_vertices(buffer: &Raw<gen9::GrcVertexBufferG9>) -> (usize, usize) {
         (buffer.vertex_count as usize, usize::from(buffer.stride))
     }
@@ -132,7 +154,7 @@ impl DrawableTarget for Gen9 {
 
     fn stated_index_run<'a>(
         buffer: &View<'a, Raw<gen9::GrcIndexBufferG9>>,
-    ) -> Result<Run<'a, u16>, ViewError> {
+    ) -> Result<Run<'a, u16>, Error> {
         buffer.indices()
     }
 
@@ -642,10 +664,10 @@ pub mod gen9 {
             _: &mut [(u32, crate::desc::Value)],
             _: usize,
             _: &Cx,
-        ) -> Result<(), OwnedError> {
+        ) -> Result<(), Error> {
             let p = &self.params;
             let refuse = |why: String| {
-                Err(OwnedError::Invalid {
+                Err(Error::Invalid {
                     what: format!("GrcInstanceDataG9 {:#010x}", self.name.get()),
                     why,
                 })
@@ -798,9 +820,9 @@ impl<T: DrawableTarget> GrmGeometry<T> {
         _: &mut [(u32, Value)],
         _: usize,
         _: &Cx,
-    ) -> Result<(), OwnedError> {
+    ) -> Result<(), Error> {
         let indices = T::indices(&self.index_buffer).len();
-        let invalid = |why: String| OwnedError::Invalid {
+        let invalid = |why: String| Error::Invalid {
             what: "GrmGeometry.index_buffer".into(),
             why,
         };
@@ -967,11 +989,11 @@ impl<T: DrawableTarget> GrmShaderGroup<T> {
         _: &mut [(u32, Value)],
         _: usize,
         _: &Cx,
-    ) -> Result<(), OwnedError> {
+    ) -> Result<(), Error> {
         let codes: &[u32] = self.texture_dictionary.as_deref().map_or(&[], |d| &d.codes);
         for (i, shader) in self.shaders.iter().enumerate() {
             if let Some(code) = T::embedded(shader).into_iter().find(|c| !codes.contains(c)) {
-                return Err(OwnedError::Invalid {
+                return Err(Error::Invalid {
                     what: "GrmShaderGroup.shaders".into(),
                     why: format!(
                         "shader {i} binds the embedded texture {code:#010x}, and the group's \
@@ -1113,7 +1135,7 @@ impl<T: DrawableTarget> RmcDrawable<T> {
         _: &mut [(u32, Value)],
         _: usize,
         cx: &Cx,
-    ) -> Result<(), OwnedError> {
+    ) -> Result<(), Error> {
         let container = match &self.container {
             Shared::Own(Some(level)) => Some((LodSlot::Container, &**level)),
             _ => None,
@@ -1148,7 +1170,7 @@ impl<T: DrawableTarget> RmcDrawable<T> {
             out
         };
         let refuse = |why: String| {
-            Err(OwnedError::Invalid {
+            Err(Error::Invalid {
                 what: "the drawable's mesh counts".into(),
                 why,
             })
@@ -1440,7 +1462,7 @@ type LevelView<'a, T> = View<'a, Raw<RmcLod<T>>>;
 /// Each level of detail a drawable holds, and its container where that is not a level again.
 fn levels<'a, T: DrawableTarget>(
     drawable: &View<'a, Raw<RmcDrawable<T>>>,
-) -> Result<Vec<(LodSlot, LevelView<'a, T>)>, ViewError> {
+) -> Result<Vec<(LodSlot, LevelView<'a, T>)>, Error> {
     let image = View::image(drawable);
     let mut out = Vec::new();
     let mut at = Vec::new();
@@ -1462,7 +1484,7 @@ fn levels<'a, T: DrawableTarget>(
 pub fn each_defect<T: DrawableTarget>(
     drawable: &View<'_, Raw<RmcDrawable<T>>>,
     visit: &mut dyn FnMut(Found),
-) -> Result<(), ViewError> {
+) -> Result<(), Error> {
     let bones = match drawable.skeleton()? {
         Some(s) => s.bones()?.len(),
         None => 0,
@@ -1535,7 +1557,7 @@ fn geometry_defects<T: DrawableTarget>(
     geometry: &View<'_, Raw<GrmGeometry<T>>>,
     bones: usize,
     found: &mut dyn FnMut(MeshDefect, String, String),
-) -> Result<(), ViewError> {
+) -> Result<(), Error> {
     let vertices = usize::from(geometry.vertices_count);
     if let Some(vb) = geometry.vertex_buffer()? {
         let (holds, stride) = T::stated_vertices(View::get(&vb));
@@ -1697,7 +1719,7 @@ impl Buffers {
     pub fn visit<T: DrawableTarget>(
         &mut self,
         drawable: &View<'_, Raw<RmcDrawable<T>>>,
-    ) -> Result<(), ViewError> {
+    ) -> Result<(), Error> {
         let index = self.drawables.len();
         let at = View::offset(drawable);
         // ⚠ A fragment's cloth points at its common drawable, which is then visited twice and is one drawable.
@@ -1765,7 +1787,7 @@ impl Buffers {
 /// beside it stays: removing it would lose geometry.
 pub fn aliased_lods<T: DrawableTarget>(
     drawable: &View<'_, Raw<RmcDrawable<T>>>,
-) -> Result<Vec<LodSlot>, ViewError> {
+) -> Result<Vec<LodSlot>, Error> {
     let mut buffers = Buffers::default();
     buffers.visit(drawable)?;
     let owner = |sites: &[Site]| sites.iter().map(|s| s.lod).min();
@@ -1810,7 +1832,7 @@ pub enum Broken {
     #[error("the collision bound: {0}")]
     Bounds(#[from] super::bounds::Broken),
     #[error("{0}")]
-    View(#[from] ViewError),
+    View(#[from] Error),
 }
 
 /// Every count a drawable's mesh states about a run stored elsewhere, and every embedded texture.

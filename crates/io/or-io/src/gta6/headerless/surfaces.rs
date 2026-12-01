@@ -21,7 +21,7 @@ pub struct Surface {
     pub word: u32,
 }
 
-fn refuse<T>(why: &'static str) -> Result<T> {
+fn no<T>(why: &'static str) -> Result<T> {
     Err(HeaderlessError::Surfaces(why))
 }
 
@@ -31,16 +31,16 @@ pub(super) fn surfaces_at(v: Bytes, at: usize) -> Result<Vec<Surface>> {
     let count = u16::from_le_bytes([r[0x28], r[0x29]]);
     let twins = [0x2A, 0x38, 0x3A].map(|o| u16::from_le_bytes([r[o], r[o + 1]]));
     if r[..0x18].iter().any(|b| *b != 0) || (u32_at(r, 0x18), u32_at(r, 0x1C)) != (1, 0) {
-        return refuse("its head is not zero and a count of one reference");
+        return no("its head is not zero and a count of one reference");
     }
     if count == 0 || twins != [count; 3] || u32_at(r, 0x2C) != 0 || u32_at(r, 0x3C) != 0 {
-        return refuse("its codes and entries are not one count stated four times");
+        return no("its codes and entries are not one count stated four times");
     }
     let count = usize::from(count);
     let codes = v.array("codes", v.to("codes", at + 0x20)?, count, 4)?;
     let codes: Vec<u32> = (0..count).map(|k| u32_at(codes, 4 * k)).collect();
     if codes.windows(2).any(|w| w[0] >= w[1]) {
-        return refuse("its codes do not ascend");
+        return no("its codes do not ascend");
     }
     let entries = v.to("entries", at + 0x30)?;
     v.array("entries", entries, count, 8)?;
@@ -54,9 +54,7 @@ fn array<'a>(v: Bytes<'a>, at: usize, stride: usize) -> Result<(usize, &'a [u8])
     let (count, again) = (v.u32("count", at + 8)?, v.u32("count", at + 0xC)?);
     let target = v.ptr("array", at)?;
     if count != again || target.is_none() != (count == 0) {
-        return refuse(
-            "an entry's array states two counts that differ, or a pointer for no element",
-        );
+        return no("an entry's array states two counts that differ, or a pointer for no element");
     }
     let bytes = match target {
         Some(t) => v.array("entry's array", t, count as usize, stride)?,
@@ -70,13 +68,13 @@ fn surface(v: Bytes, at: usize, code: u32) -> Result<Surface> {
     let zero = |r: std::ops::Range<usize>| e[r].iter().all(|b| *b == 0);
     let word = u32_at(e, 0xA0);
     if !zero(0..0x10) || (u32_at(e, 0x10), u32_at(e, 0x14)) != (1, 0) || !zero(0x70..0x80) {
-        return refuse("an entry's head is not zero and a one, or its bytes at +0x70 are set");
+        return no("an entry's head is not zero and a one, or its bytes at +0x70 are set");
     }
     if !matches!(word, 0x100 | 0x101)
         || !zero(0xA4..ENTRY)
         || v.ptr("entry's record", at + 0x68)?.is_none()
     {
-        return refuse(
+        return no(
             "an entry's word at +0xA0 or its record at +0x68 is not one every measured entry has",
         );
     }
@@ -86,7 +84,7 @@ fn surface(v: Bytes, at: usize, code: u32) -> Result<Surface> {
     let (d_count, d) = array(v, at + 0x48, 4)?;
     let (e_count, table) = array(v, at + 0x58, 4)?;
     if n == 0 || (b != 0 && b != n) || c_count != n + 1 || d_count != n || e_count != 4 * n + 1 {
-        return refuse("an entry's arrays do not hold n triangles, n or no records, n + 1 and n floats and 4n + 1 words");
+        return no("an entry's arrays do not hold n triangles, n or no records, n + 1 and n floats and 4n + 1 words");
     }
     let lo: [f32; 4] = std::array::from_fn(|k| f32_at(e, 0x80 + 4 * k));
     let hi: [f32; 4] = std::array::from_fn(|k| f32_at(e, 0x90 + 4 * k));
@@ -103,7 +101,7 @@ fn surface(v: Bytes, at: usize, code: u32) -> Result<Surface> {
         });
         let w: [u32; 4] = std::array::from_fn(|l| u32_at(t, 0x60 + 4 * l));
         if !inside || w.iter().any(|x| *x != w[0]) {
-            return refuse("a triangle leaves its entry's box, or its four weight lanes differ");
+            return no("a triangle leaves its entry's box, or its four weight lanes differ");
         }
         triangles.push(std::array::from_fn(|k| {
             let [x, y, z, _] = corner(k);
@@ -138,24 +136,24 @@ fn tables_hold(
         if cumulative.iter().all(|x| x.is_nan()) && buckets.iter().all(|b| *b == u32::MAX) {
             return Ok(());
         }
-        return refuse("an entry of no weight does not hold NaN shares and empty buckets");
+        return no("an entry of no weight does not hold NaN shares and empty buckets");
     }
     if cumulative[0] != 0.0 || (cumulative[n] - 1.0).abs() >= 1e-5 {
-        return refuse("an entry's cumulative shares do not run from 0 to 1");
+        return no("an entry's cumulative shares do not run from 0 to 1");
     }
     for (k, w) in weights.iter().enumerate() {
         let (step, share) = (cumulative[k + 1] - cumulative[k], w / sum);
         if (step - share).abs() >= 1e-5 + 1e-3 * share {
-            return refuse(
+            return no(
                 "an entry's cumulative share steps are not its triangles' shares of the weight",
             );
         }
         if step > 0.0 && (inverse[k] * step - 1.0).abs() >= 1e-3 {
-            return refuse("an entry's inverse steps are not one over its share steps");
+            return no("an entry's inverse steps are not one over its share steps");
         }
     }
     if buckets.windows(2).any(|w| w[0] > w[1]) || buckets.iter().any(|b| *b as usize >= n) {
-        return refuse("an entry's buckets do not ascend below its triangle count");
+        return no("an entry's buckets do not ascend below its triangle count");
     }
     // Bucket j holds the triangle whose share interval holds max(0, j - 1) / (4n + 1), within one
     // at the floats' boundaries.
@@ -170,9 +168,7 @@ fn tables_hold(
         })
         .count();
     if 50 * held < 49 * buckets.len() {
-        return refuse(
-            "an entry's buckets do not name the triangles their place in the shares gives",
-        );
+        return no("an entry's buckets do not name the triangles their place in the shares gives");
     }
     Ok(())
 }

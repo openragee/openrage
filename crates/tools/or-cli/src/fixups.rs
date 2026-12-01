@@ -7,7 +7,7 @@ use or_io::container::resource::{
     DatResourceFileHeader, DatResourceSizes, ResourceEnvelope, ResourceType, Rsc7, GAME_PAGE_LIMIT,
     RSC_PHYSICAL_LEAF_SIZE, RSC_VIRTUAL_LEAF_SIZE,
 };
-use or_io::decl::{Aligned, Ptr, Raw, Record, Repair, Run, View, ViewError};
+use or_io::decl::{Aligned, Error, Ptr, Raw, Record, Repair, Run, View};
 use or_io::desc::Image;
 use or_io::gta5::drawable::{aliased_lods, Aliased, Buffers, DrawableTarget, LodSlot, RmcDrawable};
 use or_io::gta5::{
@@ -199,7 +199,7 @@ pub fn scan_bytes(path: &Path, data: &[u8]) -> Result<FixupReport, String> {
 }
 
 /// What each pointer of a run points at, skipping a null one.
-fn present<R: Record>(run: Run<'_, Ptr<R>>) -> Result<Vec<View<'_, R>>, ViewError> {
+fn present<R: Record>(run: Run<'_, Ptr<R>>) -> Result<Vec<View<'_, R>>, Error> {
     let mut out = Vec::new();
     for i in 0..run.len() {
         out.extend(run.follow(i)?);

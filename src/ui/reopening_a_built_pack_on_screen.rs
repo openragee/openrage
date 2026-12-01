@@ -8,10 +8,10 @@
 
 use std::path::{Path, PathBuf};
 
-use super::frames_of_the_shell::Shell;
+use super::frames_of_the_shell::{shows, Shell};
 use super::the_project_screens_on_screen::a_project_shell;
 use super::the_wardrobe_operations_on_screen::{
-    a_shell_with_two_jackets, click_on, garments, shows, until,
+    a_shell_with_two_jackets, click_on, garments, until,
 };
 use crate::platform::file_dialogs;
 use crate::state::reopening_a_built_pack_from_the_app::a_built_pack;
@@ -96,7 +96,7 @@ fn a_dlc_dropped_on_the_project_workspace_asks_runs_and_reports_where_it_kept_wh
         assert!(
             shows(&shell, text),
             "the report lacks `{text}`: {:?}",
-            super::the_wardrobe_operations_on_screen::names(&shell)
+            super::frames_of_the_shell::names(&shell)
         );
     }
     // The file the clothing cannot read is named with where it was kept.
@@ -104,7 +104,7 @@ fn a_dlc_dropped_on_the_project_workspace_asks_runs_and_reports_where_it_kept_wh
     assert!(
         shows(&shell, "files/data/handling.meta"),
         "{:?}",
-        super::the_wardrobe_operations_on_screen::names(&shell)
+        super::frames_of_the_shell::names(&shell)
     );
     assert_eq!(
         std::fs::read(&pack).unwrap(),
@@ -119,7 +119,7 @@ fn a_dlc_dropped_on_the_project_workspace_asks_runs_and_reports_where_it_kept_wh
     assert!(
         shows(&shell, "Replace ") && shows(&shell, "Open in new window"),
         "one project per window: {:?}",
-        super::the_wardrobe_operations_on_screen::names(&shell)
+        super::frames_of_the_shell::names(&shell)
     );
 }
 
@@ -137,7 +137,7 @@ fn an_oiv_dropped_anywhere_asks_and_cancel_makes_nothing() {
     assert!(
         shows(&shell, "is an OIV package"),
         "{:?}",
-        super::the_wardrobe_operations_on_screen::names(&shell)
+        super::frames_of_the_shell::names(&shell)
     );
     click_on(&mut shell, "Cancel");
     assert!(shell.state.workbench.asking.is_none());
@@ -190,12 +190,12 @@ fn a_garment_is_packaged_from_its_panel_and_the_package_is_added_with_one_undo()
     assert!(
         shows(&shell, "Package garment…"),
         "the Garment panel lacks Package garment…: {:?}",
-        super::the_wardrobe_operations_on_screen::names(&shell)
+        super::frames_of_the_shell::names(&shell)
     );
     assert!(
         !shows(&shell, "Add package…"),
         "Add package… acts on the pack, so the panel of a garment has none: {:?}",
-        super::the_wardrobe_operations_on_screen::names(&shell)
+        super::frames_of_the_shell::names(&shell)
     );
     let before = garments(&shell);
     // The toast of the drop sits over the bottom of the panel until a person puts it away.

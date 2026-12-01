@@ -1603,7 +1603,7 @@ fn open_headerless(resource: &Rpf9Resource, bytes: &[u8], name: &str) -> Result<
     let document = (
         instance,
         Some(layout),
-        or_io::meta::Diagnostics::new(or_io::meta::ErrorMode::Strict),
+        or_io::meta::DecodeGaps::new(or_io::meta::ErrorMode::Strict),
     );
     super::meta::print_document(name, "GTA VI RBM, headerless", bytes.len(), &document);
     if let (instance, Some(layout), _) = &document {

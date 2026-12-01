@@ -54,9 +54,9 @@ impl CPathRegion {
         kids: &mut [(u32, Value)],
         at: usize,
         _: &Cx,
-    ) -> Result<(), OwnedError> {
+    ) -> Result<(), Error> {
         let start = |what: &str, n: usize| {
-            u16::try_from(n).map_err(|_| OwnedError::Invalid {
+            u16::try_from(n).map_err(|_| Error::Invalid {
                 what: format!("CPathRegion.{what}"),
                 why: format!("a run starts at {n}, and its start is sixteen bits"),
             })
@@ -119,7 +119,7 @@ impl Heap for PageSlots {
 }
 
 impl Codec for PageSlots {
-    fn open(site: &Site<'_>, _: &Rx<'_>) -> Result<Self, OwnedError> {
+    fn open(site: &Site<'_>, _: &Rx<'_>) -> Result<Self, Error> {
         match site.value() {
             Some(Value::Bytes(slots)) if slots.iter().all(|b| *b == 0) => Ok(Self),
             Some(Value::Bytes(_)) => Err(site.refuse(
@@ -129,7 +129,7 @@ impl Codec for PageSlots {
         }
     }
 
-    fn save(&self, site: &mut SiteMut<'_>, _: &Cx) -> Result<(), OwnedError> {
+    fn save(&self, site: &mut SiteMut<'_>, _: &Cx) -> Result<(), Error> {
         let pages = site
             .int("virtual_count")
             .zip(site.int("physical_count"))
@@ -216,7 +216,7 @@ impl CPathNode {
     }
 
     /// Sets the link count; refused above 31, which is all its five bits hold.
-    pub fn set_num_links(&mut self, n: usize) -> Result<(), OwnedError> {
+    pub fn set_num_links(&mut self, n: usize) -> Result<(), Error> {
         NUM_LINKS.write(&mut self.__carry, Self::WORD2, n, "CPathNode.num_links")
     }
 
@@ -295,7 +295,7 @@ pub enum Broken {
         junctions: usize,
     },
     #[error("{0}")]
-    View(#[from] ViewError),
+    View(#[from] Error),
 }
 
 /// Every chain a region's runs state about each other.

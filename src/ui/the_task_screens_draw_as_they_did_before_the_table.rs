@@ -7,10 +7,10 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use super::frames_of_the_shell::{key, Described, Shell};
+use super::frames_of_the_shell::{key, names, Described, Shell};
 use super::the_front_door_on_screen::{a_first_launch, a_project, waits_for};
 use super::the_project_screens_on_screen::{
-    a_project_shell, centre_of, click_nearest, names, right_click_on, the_questions, until,
+    a_project_shell, centre_of, click_nearest, right_click_on, the_questions, until,
 };
 use crate::state::front_door::{NewProject, Step, Template};
 use crate::state::ThemeChoice;

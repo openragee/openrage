@@ -1,6 +1,6 @@
 use crate::meta::binary::hash_index::default_hash_index;
 use crate::meta::binary::{parse_meta_binary_full, write_meta_binary, BinaryFormat, MetaLayout};
-use crate::meta::diagnostics::Diagnostics;
+use crate::meta::diagnostics::DecodeGaps;
 use crate::meta::error::Result;
 use crate::meta::instance::value::{MetaInstance, Value};
 use crate::meta::schema::SchemaLibrary;
@@ -126,7 +126,7 @@ fn document(patch: impl FnOnce(&mut [u8])) -> Vec<u8> {
 }
 
 fn open(bytes: &[u8]) -> Result<(MetaInstance, MetaLayout)> {
-    parse_meta_binary_full(&SchemaLibrary::default(), bytes, &mut Diagnostics::strict())
+    parse_meta_binary_full(&SchemaLibrary::default(), bytes, &mut DecodeGaps::strict())
 }
 
 fn write(instance: &MetaInstance, layout: &MetaLayout) -> Result<Vec<u8>> {

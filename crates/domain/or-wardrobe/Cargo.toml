@@ -30,9 +30,9 @@ quick-xml.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 # The digest of a garment's content, which the diff of two builds compares.
-sha2 = "0.10"
+sha2.workspace = true
 # The zip a grzyClothTool project file is once its bytes are XORed back; such a zip is deflated, which the workspace's own use of the crate (a stored `.oiv`) leaves off.
-zip = { version = "8", default-features = false, features = ["deflate-flate2"] }
+zip = { workspace = true, features = ["deflate-flate2"] }
 
 [dev-dependencies]
 # The images a test drops: TGA and Radiance HDR on top of the PNG, JPEG and BMP the workspace turns on.

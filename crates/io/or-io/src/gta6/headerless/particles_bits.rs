@@ -131,7 +131,7 @@ pub(super) fn assign(behaviours: &mut [Behaviour], rules: &[ParticleRule]) -> Re
         let bits = (0..32u8).filter(|&bit| set(rule.class_bits, bit));
         for (bit, &b) in bits.zip(&rule.behaviours) {
             let Some(held) = behaviours.get(b) else {
-                return refuse("a rule lists a behaviour the list does not hold");
+                return no("a rule lists a behaviour the list does not hold");
             };
             need(
                 held.class
@@ -143,7 +143,7 @@ pub(super) fn assign(behaviours: &mut [Behaviour], rules: &[ParticleRule]) -> Re
                     need(*was == bit, "two rules give one behaviour two class bits")?
                 }
                 Some(slot) => *slot = Some(bit),
-                None => return refuse("a rule lists a behaviour the list does not hold"),
+                None => return no("a rule lists a behaviour the list does not hold"),
             }
         }
         need(

@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use crate::meta::binary::hash_index::default_hash_index;
 use crate::meta::binary::layout::PsoLayout;
-use crate::meta::diagnostics::Diagnostics;
+use crate::meta::diagnostics::DecodeGaps;
 use crate::meta::error::{MetaError, Result};
 use crate::meta::instance::value::{MetaInstance, Value};
 use crate::meta::schema::SchemaLibrary;
@@ -47,7 +47,7 @@ pub(crate) fn write(layout: &PsoLayout, instance: &MetaInstance) -> Result<Vec<u
     let _names = crate::meta::binary::hash_index::title_names();
     let stored = stored_bytes(layout);
     let library = SchemaLibrary::default();
-    let (original, _) = super::reader::parse_full(&library, &stored, &mut Diagnostics::lenient())?;
+    let (original, _) = super::reader::parse_full(&library, &stored, &mut DecodeGaps::lenient())?;
     if laid_out(layout, &original)? != stored {
         return Err(TableFormError::RulesMiss(MISSED.to_string()).into());
     }

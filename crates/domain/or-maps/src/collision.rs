@@ -35,11 +35,9 @@ use or_io::decl::File;
 use or_io::gta5::PhBoundAny;
 use or_source::bounds::edit::{leaves, write_files, Leaf, Polygon, Soup};
 use or_source::bounds::{Inputs, KIND};
-use or_world::collision::{
-    associate, Association, AssociationOptions, BoundCollider, CollisionSet, OrientedBox,
-};
+use or_world::collision::{associate, Association, AssociationOptions, CollisionSet, OrientedBox};
 use or_world_gta5::catalogue::area_of;
-use or_world_gta5::collision::OfBound;
+use or_world_gta5::collision::bound_collider;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::edit;
@@ -925,7 +923,7 @@ pub fn propose(
         let dir = folder.join(&source);
         let (name, inputs) = open(&dir).map_err(refused)?;
         let bound = compiled(&inputs).map_err(refused)?;
-        let collider = BoundCollider::new(&bound).map_err(|e| refused(e.to_string()))?;
+        let collider = bound_collider(&bound).map_err(|e| refused(e.to_string()))?;
         set.add(source.clone(), Arc::new(collider), Affine3A::IDENTITY)
             .map_err(|e| refused(e.to_string()))?;
         let held = leaves(&bound).map_err(refused)?;

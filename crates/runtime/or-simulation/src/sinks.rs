@@ -1,56 +1,4 @@
 use glam::{Vec3, Vec4};
-#[derive(Debug, Clone, Copy)]
-pub struct FireInfo {
-    pub pos: Vec3,
-    pub dir: Vec3,
-    pub scale: f32,
-    pub colour: Vec4,
-    pub life_seconds: f32,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct DecalInfo {
-    pub pos: Vec3,
-    pub normal: Vec3,
-    pub size: Vec3,
-    pub uv_mult: Vec4,
-    pub colour: Vec4,
-    pub life_seconds: f32,
-    pub fade_in_seconds: f32,
-    pub fade_out_seconds: f32,
-    pub priority: u8,
-    pub disallow_duplicates: bool,
-    pub material_id: u8,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct DecalPoolInfo {
-    pub pos: Vec3,
-    pub normal: Vec3,
-    pub radius: f32,
-    pub colour: Vec4,
-    pub life_seconds: f32,
-    pub material_id: u8,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct DecalTrailInfo {
-    pub start: Vec3,
-    pub end: Vec3,
-    pub width: f32,
-    pub colour: Vec4,
-    pub life_seconds: f32,
-    pub material_id: u8,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct LiquidInfo {
-    pub pos: Vec3,
-    pub normal: Vec3,
-    pub size: Vec3,
-    pub colour: Vec4,
-    pub material_id: u8,
-}
 
 /// What lights a fog volume's colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -112,19 +60,6 @@ pub enum AudioEvent<'a> {
     Recycle { name: &'a str, pos: Vec3 },
 }
 
-pub trait FireSink: Send + Sync + std::fmt::Debug {
-    fn add_fire(&self, info: FireInfo);
-}
-pub trait DecalSink: Send + Sync + std::fmt::Debug {
-    fn add_decal(&self, info: DecalInfo);
-    fn add_decal_trail(&self, info: DecalTrailInfo);
-}
-pub trait DecalPoolSink: Send + Sync + std::fmt::Debug {
-    fn add_pool_decal(&self, info: DecalPoolInfo);
-}
-pub trait LiquidSink: Send + Sync + std::fmt::Debug {
-    fn add_liquid(&self, info: LiquidInfo);
-}
 pub trait FogVolumeSink: Send + Sync + std::fmt::Debug {
     /// An update of the effects is about to add the volumes of its step, in place of the last one's.
     fn begin(&self) {}
@@ -141,10 +76,6 @@ pub trait AudioSink: Send + Sync + std::fmt::Debug {
 
 #[derive(Clone, Copy)]
 pub struct PtfxSinks<'a> {
-    pub fire: Option<&'a (dyn FireSink + 'a)>,
-    pub decal: Option<&'a (dyn DecalSink + 'a)>,
-    pub decal_pool: Option<&'a (dyn DecalPoolSink + 'a)>,
-    pub liquid: Option<&'a (dyn LiquidSink + 'a)>,
     pub fog_volume: Option<&'a (dyn FogVolumeSink + 'a)>,
     pub light: Option<&'a (dyn LightSink + 'a)>,
     pub audio: Option<&'a (dyn AudioSink + 'a)>,
@@ -163,10 +94,6 @@ impl<'a> PtfxSinks<'a> {
 
     pub const fn none() -> Self {
         Self {
-            fire: None,
-            decal: None,
-            decal_pool: None,
-            liquid: None,
             fog_volume: None,
             light: None,
             audio: None,

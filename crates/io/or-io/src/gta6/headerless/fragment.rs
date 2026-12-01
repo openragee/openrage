@@ -144,7 +144,7 @@ pub(super) fn bind_worlds(bones: &[Bone]) -> Vec<(M3, [f32; 3])> {
     worlds
 }
 
-fn refuse<T>(why: &'static str) -> Result<T> {
+fn no<T>(why: &'static str) -> Result<T> {
     Err(HeaderlessError::Fragment(why))
 }
 
@@ -171,10 +171,10 @@ pub(super) fn fragment_at(
         v.ptr("children", 0x28)?,
     );
     if archetype.is_some() != groups.is_some() || archetype.is_some() != children.is_some() {
-        return refuse("its archetype, groups and children are not all null or all set");
+        return no("its archetype, groups and children are not all null or all set");
     }
     if archetype.is_none() != (counts[1..] == [0, 0, 0]) {
-        return refuse("its group and child counts are not zero exactly where it has no archetype");
+        return no("its group and child counts are not zero exactly where it has no archetype");
     }
     let bones = match v.ptr("skeleton", drawable + 0x18)? {
         Some(at) => skeleton_at(v, at)?.bones,
@@ -195,7 +195,7 @@ pub(super) fn fragment_at(
         let capacity = u16::from_le_bytes([head[0x12], head[0x13]]);
         let zero = head[..0x10].iter().chain(&head[0x14..]).all(|b| *b == 0);
         if count != capacity || usize::from(count) != bones.len() || !zero {
-            return refuse(
+            return no(
                 "its matrix set's header is not zero about two counts of the skeleton's bones",
             );
         }
@@ -204,7 +204,7 @@ pub(super) fn fragment_at(
     }
     let (Some(archetype), Some(groups), Some(children)) = (archetype, groups, children) else {
         if v.ptr("bone-bound list", 0x38)?.is_some() {
-            return refuse("it lists bounds by bone and has no archetype");
+            return no("it lists bounds by bone and has no archetype");
         }
         read_records(v, &mut fragment, &bones)?;
         return Ok(fragment);
@@ -221,12 +221,12 @@ pub(super) fn fragment_at(
         || u64_at(a, 0x18) != v.u64("name", 0xA8)?
         || fixed != [u32::MAX, u32::MAX, 0x1_0000, 0xFFFF]
     {
-        return refuse("its archetype's fixed words are not those every measured one holds");
+        return no("its archetype's fixed words are not those every measured one holds");
     }
     let inertia: [f32; 4] = std::array::from_fn(|k| f32_at(a, 0x40 + 4 * k));
     let inverse: [f32; 4] = std::array::from_fn(|k| f32_at(a, 0x50 + 4 * k));
     if !(0..4).all(|k| inertia[k] == 0.0 || (inertia[k] * inverse[k] - 1.0).abs() < 1e-3) {
-        return refuse("its archetype's inverse inertia and mass do not undo its inertia and mass");
+        return no("its archetype's inverse inertia and mass do not undo its inertia and mass");
     }
     let mass = inertia[3];
     fragment.archetype = Some(Archetype {
@@ -255,10 +255,10 @@ pub(super) fn fragment_at(
             let index = u16_at(0x4A);
             let expected = if listed { rank as u16 } else { NONE };
             if usize::from(u16_at(0x48)) != g || index != expected {
-                return refuse("a child names another group, or another place among the composite's children, than the group's ranges give it");
+                return no("a child names another group, or another place among the composite's children, than the group's ranges give it");
             }
             if !is_unit(q) || u32_at(r, 0x4C) != 0 {
-                return refuse(
+                return no(
                     "a child's rotation is not a unit quaternion, or its word at +0x4C is set",
                 );
             }
@@ -273,17 +273,17 @@ pub(super) fn fragment_at(
             let mut bound = None;
             if listed {
                 let Some(stated) = composite.children.get(rank) else {
-                    return refuse("the composite lists fewer children than the groups give it");
+                    return no("the composite lists fewer children than the groups give it");
                 };
                 let pointer = v.u64("composite's child", pointers + 8 * rank)?;
                 if u64_at(r, 0x30) != pointer || stated.flags.is_some_and(|f| f != flags) {
-                    return refuse("a child's bound or type and include entry is not the composite's child it names");
+                    return no("a child's bound or type and include entry is not the composite's child it names");
                 }
                 let m = stated.matrix;
                 let reach = t2.iter().fold(1f32, |a, x| a.max(x.abs()));
                 let rotated = (0..3).all(|c| (0..3).all(|a| (m[c][a] - r2[a][c]).abs() < 2e-3));
                 if !rotated || (0..3).any(|k| (m[3][k] - t2[k]).abs() >= 1e-3 * reach) {
-                    return refuse("a composite's matrix is not the bind world of its child's bone times the child's own transform");
+                    return no("a composite's matrix is not the bind world of its child's bone times the child's own transform");
                 }
                 set_mass += f32_at(r, 0x2C);
                 rank += 1;
@@ -306,12 +306,10 @@ pub(super) fn fragment_at(
         }
     }
     if rank != composite.children.len() {
-        return refuse("the composite lists more children than the groups give it");
+        return no("the composite lists more children than the groups give it");
     }
     if (set_mass - mass).abs() > 1e-3 * mass.max(1.0) {
-        return refuse(
-            "the masses of the children the composite lists do not sum to the archetype's",
-        );
+        return no("the masses of the children the composite lists do not sum to the archetype's");
     }
     fragment.bone_bounds = bone_bounds(v, &bones)?;
     read_records(v, &mut fragment, &bones)?;
@@ -328,12 +326,12 @@ fn groups_at(v: Bytes, at: usize, counts: [u16; 4], bones: &[Bone]) -> Result<Ve
         let u16_at = |o: usize| u16::from_le_bytes([r[o], r[o + 1]]);
         let (bone, hash) = (u16_at(0x10), u32_at(r, 0x08));
         if bones.get(usize::from(bone)).map(|b| b.hash) != Some(hash) {
-            return refuse("a group's bone hash is not the hash of the bone it names");
+            return no("a group's bone hash is not the hash of the bone it names");
         }
         let parent = match u16_at(0x16) {
             NONE => None,
             p if usize::from(p) < i => Some(p),
-            _ => return refuse("a group's parent does not come before it"),
+            _ => return no("a group's parent does not come before it"),
         };
         if let Some(p) = parent {
             kids[usize::from(p)] += 1;
@@ -342,12 +340,10 @@ fn groups_at(v: Bytes, at: usize, counts: [u16; 4], bones: &[Bone]) -> Result<Ve
         let ends = [0x1A, 0x1C, 0x1E, 0x20].map(u16_at);
         let previous = groups.last().map_or(0, |g| g.second_set.end);
         if ends[0] != previous || ends.windows(2).any(|w| w[0] > w[1]) || ends[2] != ends[3] {
-            return refuse(
-                "a group's child ranges do not ascend from where the group before it ends",
-            );
+            return no("a group's child ranges do not ascend from where the group before it ends");
         }
         if (first == NONE) != (child_groups == 0) || u32_at(r, 0x24) != u32::MAX {
-            return refuse("a group's first child group and its count disagree, or its word at +0x24 is not all ones");
+            return no("a group's first child group and its count disagree, or its word at +0x24 is not all ones");
         }
         let first = if child_groups == 0 { 0 } else { first };
         groups.push(FragmentGroup {
@@ -362,7 +358,7 @@ fn groups_at(v: Bytes, at: usize, counts: [u16; 4], bones: &[Bone]) -> Result<Ve
     let roots = groups.iter().filter(|g| g.parent.is_none()).count();
     let last = groups.last().map_or(0, |g| g.second_set.end);
     if roots != usize::from(counts[1]) || last != counts[3] {
-        return refuse("its root groups or its children are not the counts the root states");
+        return no("its root groups or its children are not the counts the root states");
     }
     for (i, g) in groups.iter().enumerate() {
         let inside = |c: &FragmentGroup| c.parent == Some(i as u16);
@@ -371,7 +367,7 @@ fn groups_at(v: Bytes, at: usize, counts: [u16; 4], bones: &[Bone]) -> Result<Ve
             .clone()
             .all(|c| groups.get(usize::from(c)).is_some_and(inside));
         if !held || g.child_groups.len() != usize::from(kids[i]) {
-            return refuse("a group's child groups are not the groups whose parent it is");
+            return no("a group's child groups are not the groups whose parent it is");
         }
     }
     Ok(groups)
@@ -385,7 +381,7 @@ fn bone_bounds(v: Bytes, bones: &[Bone]) -> Result<Vec<BoneBound>> {
     let head = v.get("bone-bound list", list, 0x18)?;
     let count = u32_at(head, 0x10) as usize;
     if (u32_at(head, 0x08), u32_at(head, 0x0C), u32_at(head, 0x14)) != (0, 0x10, 0) || count == 0 {
-        return refuse("its bone-bound list's head is not the measured one");
+        return no("its bone-bound list's head is not the measured one");
     }
     let entries_at = v.to("bone bounds", list)?;
     let entries = v.array("bone bounds", entries_at, count, BONE_BOUND)?;
@@ -398,7 +394,7 @@ fn bone_bounds(v: Bytes, bones: &[Bone]) -> Result<Vec<BoneBound>> {
             || words != [0, 0, 0x10, 0x03E0_0000, 0, 0]
             || !bones.iter().any(|b| b.hash == hash)
         {
-            return refuse("a bone bound is not a unit rotation, the measured words and a bone of the skeleton");
+            return no("a bone bound is not a unit rotation, the measured words and a bone of the skeleton");
         }
         let at = v.to("bone bound", entries_at + BONE_BOUND * k + 0x20)?;
         out.push(BoneBound {
@@ -436,7 +432,7 @@ fn records(v: Bytes) -> Result<Vec<(u16, u64)>> {
             _ => true,
         };
         if !holds {
-            return refuse(
+            return no(
                 "a record its root points at does not start as every measured one of its slot does",
             );
         }

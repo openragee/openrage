@@ -1124,7 +1124,7 @@ pub enum Broken {
     #[error("{0}")]
     Aliased(#[from] Aliasing),
     #[error("{0}")]
-    View(#[from] ViewError),
+    View(#[from] Error),
 }
 
 fn dictionary<T: Owned>(

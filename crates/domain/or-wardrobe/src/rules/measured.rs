@@ -287,7 +287,7 @@ mod tests {
     use crate::model::{Variation, Wardrobe};
     use crate::names::{Component, Ped, Skin, Slot};
     use crate::rules::{check, Finding, Severity};
-    use crate::settings::{Level, Setting};
+    use crate::settings::Setting;
 
     const MEBIBYTE: u64 = 1024 * 1024;
 
@@ -518,7 +518,7 @@ mod tests {
 
         w.rules.set("texture-size", |s| s.on = Some(true));
         w.rules
-            .set("texture-size", |s| s.severity = Some(Level::Error));
+            .set("texture-size", |s| s.severity = Some(Severity::Error));
         let said = found(&w, &facts);
         assert_eq!(said.len(), 1);
         assert!(

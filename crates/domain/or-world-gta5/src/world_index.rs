@@ -30,7 +30,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use crate::{ArchetypeKind, MapData, MapTypes, StateGroups};
 use glam::Vec3;
 use or_io::meta::binary::parse_meta_binary_full;
-use or_io::meta::{Diagnostics, ErrorMode, MetaInstance};
+use or_io::meta::{DecodeGaps, ErrorMode, MetaInstance};
 use or_title::vfs::{EntryFacts, Vfs};
 use or_world::model::EVERY_HOUR;
 
@@ -513,7 +513,7 @@ pub(crate) fn winning_files(
 
 /// A metadata file as its value tree, read as the dependency tables read one.
 pub fn parse(bytes: &[u8]) -> Option<MetaInstance> {
-    let mut diags = Diagnostics::new(ErrorMode::Lenient);
+    let mut diags = DecodeGaps::new(ErrorMode::Lenient);
     parse_meta_binary_full(or_io::meta::default_library(), bytes, &mut diags)
         .ok()
         .map(|(root, _)| root)

@@ -237,7 +237,7 @@ fn import_body(ui: &mut egui::Ui, asked: &mut Import, answer: &mut Option<Answer
                 .strong(),
             );
             // A GTA VI import's lines are `rpf scan-import`'s, geometry by geometry.
-            let lines = match asked.is_gta6() {
+            let lines = match asked.is_gta_vi() {
                 true => report.splits.clone(),
                 false => report.lines(),
             };
@@ -259,7 +259,7 @@ fn import_body(ui: &mut egui::Ui, asked: &mut Import, answer: &mut Option<Answer
     ui.add_space(crate::ui::theme::SPACING_DEFAULT);
     // A GTA VI geometry keeps the channels the mesh does not replace at its own vertex count, so
     // only the fill, which acts at another count, is asked.
-    if asked.is_gta6() {
+    if asked.is_gta_vi() {
         let filled = ui
             .checkbox(
                 &mut asked.choice.fill_missing,

@@ -5,7 +5,7 @@ use corpus::Corpus;
 use or_io::meta::binary::layout::ContainerLayout;
 use or_io::meta::binary::pso::writer::write_with_coverage;
 use or_io::meta::binary::{parse_meta_binary_full, write_meta_binary};
-use or_io::meta::{BinaryFormat, Diagnostics, MetaDocument, SourceFormat, Value};
+use or_io::meta::{BinaryFormat, DecodeGaps, MetaDocument, SourceFormat, Value};
 
 /// The headline gate: every real PSO file must survive parse → write
 /// unchanged, byte for byte. **3,527 of 3,527.**
@@ -29,7 +29,7 @@ fn pso_fixtures_round_trip_byte_identical() {
     let lib = support::schema();
     let mut failures = Vec::new();
     for fixture in &fixtures {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let (instance, layout) = match parse_meta_binary_full(lib, &fixture.bytes, &mut diags) {
             Ok(v) => v,
             Err(e) => {
@@ -89,7 +89,7 @@ fn pso_writer_actually_writes_the_values() {
 
     let mut offenders = Vec::new();
     for fixture in fixtures.iter().take(40) {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((instance, layout)) = parse_meta_binary_full(lib, &fixture.bytes, &mut diags) else {
             continue;
         };
@@ -196,7 +196,7 @@ fn pso_output_is_reproducible() {
     }
     let lib = support::schema();
     for fixture in fixtures.iter().take(20) {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((instance, layout)) = parse_meta_binary_full(lib, &fixture.bytes, &mut diags) else {
             continue;
         };

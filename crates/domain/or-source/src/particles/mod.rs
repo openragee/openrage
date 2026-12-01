@@ -158,8 +158,7 @@ where
         cooked_sha256: None,
         extra: BTreeMap::new(),
     };
-    let manifest =
-        AssetManifest::new(KIND, name, T::GENERATION.slug(), origin).map_err(|p| vec![p])?;
+    let manifest = AssetManifest::new(KIND, name, T::GENERATION, origin).map_err(|p| vec![p])?;
     let dir = parent.join(folder_name(name, KIND));
     if dir.exists() {
         return Err(vec![Problem::new(format!(
@@ -398,22 +397,9 @@ impl Inputs {
 
     /// The `.ypt` the inputs compile to, reloaded through the reader before it is returned.
     pub fn compile(&self) -> Result<textures::Compiled, Vec<Problem>> {
-        if self.manifest.platform != "win64" {
-            return Err(vec![Problem::new(format!(
-                "platform {:?} is not one this build compiles for; only win64 is",
-                self.manifest.platform
-            ))
-            .in_file(MANIFEST)]);
-        }
-        let bytes = match self.manifest.target.as_str() {
-            t if t == Generation::Gen8.slug() => self.compile_as::<Gen8>()?,
-            t if t == Generation::Gen9.slug() => self.compile_as::<Gen9>()?,
-            other => {
-                return Err(vec![Problem::new(format!(
-                    "target {other:?} is neither Legacy nor Enhanced"
-                ))
-                .in_file(MANIFEST)])
-            }
+        let bytes = match self.manifest.target {
+            Generation::Gen9 => self.compile_as::<Gen9>()?,
+            _ => self.compile_as::<Gen8>()?,
         };
         Ok(textures::Compiled {
             file_name: self.output_name(),
@@ -475,14 +461,11 @@ pub fn write_back(dir: &Path, ypt: &[u8]) -> Result<(), Vec<Problem>> {
         ))]);
     }
     let target = crate::models::target_of(ypt, "ypt")?;
-    if target.slug() != source.manifest.target {
-        let compiles_to = Generation::from_slug(&source.manifest.target).map_or_else(
-            || source.manifest.target.clone(),
-            |g| g.edition_label().to_string(),
-        );
+    if target != source.manifest.target {
         return Err(vec![Problem::new(format!(
-            "the list is laid out for {} and the source compiles to {compiles_to}",
-            target.edition_label()
+            "the list is laid out for {} and the source compiles to {}",
+            target.edition_label(),
+            source.manifest.target.edition_label()
         ))]);
     }
     match target {

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use super::every_control_has_a_name_a_screen_reader_can_speak::mute;
-use super::frames_of_the_shell::Shell;
+use super::frames_of_the_shell::{names, shows, Shell};
 use crate::state::front_door::{NewProject, Template};
 use crate::state::ThemeChoice;
 
@@ -19,16 +19,6 @@ fn a_clothing_shell(dir: &Path) -> (Shell, PathBuf) {
     shell.state.load_project_from(file.clone());
     shell.settled();
     (shell, file)
-}
-
-fn names(shell: &Shell) -> Vec<String> {
-    (shell.described.iter())
-        .filter_map(|widget| widget.name.clone())
-        .collect()
-}
-
-fn shows(shell: &Shell, text: &str) -> bool {
-    names(shell).iter().any(|name| name.contains(text))
 }
 
 fn until(shell: &mut Shell, what: &str, done: impl Fn(&Shell) -> bool) {

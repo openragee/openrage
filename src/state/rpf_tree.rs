@@ -489,14 +489,17 @@ impl AppState {
                     RetailGuard::NeedsConfirmation(path.to_path_buf())
                 }
             }
+            retail::PathClass::PackagesOnly => {
+                RetailGuard::Refused(super::gta6_modding::mod_package::in_game_folder(path))
+            }
         }
     }
 
-    /// The edit mode a write of `target` needs where the current one refuses it, which a question offers as that change; none where the mode permits the write.
+    /// The edit mode a write of `target` needs where the current one refuses it, which a question offers as that change; none where the mode permits the write or no mode does.
     pub fn mode_a_write_needs(&self, target: &Path) -> Option<EditMode> {
         let mode = self.prefs.edit_mode;
         match retail::classify(target, &self.prefs) {
-            retail::PathClass::Outside => None,
+            retail::PathClass::Outside | retail::PathClass::PackagesOnly => None,
             retail::PathClass::Overlay => (!mode.permits_overlay()).then_some(EditMode::Overlay),
             retail::PathClass::ShippedGame => {
                 (!mode.permits_shipped_game()).then_some(EditMode::Everything)
@@ -525,6 +528,8 @@ impl AppState {
             }
             RetailGuard::Refused(because) => {
                 self.show_error_toast(because);
+                // A write no mode permits is offered neither a copy nor a mode.
+                let target = target.filter(|path| self.mode_a_write_needs(path).is_some());
                 // ⚠ One question at a time: the offer of an overlay copy answers the refusal, so the modes are offered only where it is not raised.
                 let offered = target
                     .filter(|_| self.prefs.edit_mode.permits_overlay())

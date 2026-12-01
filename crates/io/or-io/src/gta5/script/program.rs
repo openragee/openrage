@@ -3,7 +3,7 @@ use byteorder::{LittleEndian as LE, ReadBytesExt};
 use crate::constants::NULL_PTR;
 use crate::container::resource::{ResourceEnvelope, ResourceType, Rsc7};
 use crate::desc::{Image, Unresolvable};
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 use crate::gta5::script::opcode::InstructionSet;
 
 /// Bytes in one page of bytecode, of globals, or of the string heap.
@@ -201,8 +201,8 @@ impl ScrProgram {
     }
 }
 
-fn invalid(what: &str, why: Unresolvable) -> IoError {
-    IoError::InvalidData {
+fn invalid(what: &str, why: Unresolvable) -> Error {
+    Error::InvalidData {
         context: format!("script {what}: {why}"),
     }
 }
@@ -229,7 +229,7 @@ fn read_paged(image: Image<'_>, table: u64, length: usize, what: &str) -> Result
         return Ok(Vec::new());
     }
     if table == NULL_PTR {
-        return Err(IoError::InvalidData {
+        return Err(Error::InvalidData {
             context: format!("script states {length} bytes of {what} behind a null page table"),
         });
     }

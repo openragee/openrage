@@ -4,14 +4,14 @@ use flate2::read::DeflateDecoder;
 use flate2::write::DeflateEncoder;
 use flate2::Compression;
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 pub fn dat_decompress(compressed: &[u8]) -> Result<Vec<u8>> {
     let mut decoder = DeflateDecoder::new(compressed);
     let mut decompressed = Vec::new();
     decoder
         .read_to_end(&mut decompressed)
-        .map_err(|e| IoError::DecompressionFailed(e.to_string()))?;
+        .map_err(|e| Error::DecompressionFailed(e.to_string()))?;
     Ok(decompressed)
 }
 
@@ -25,9 +25,9 @@ pub fn dat_decompress_bounded(compressed: &[u8], limit: usize) -> Result<Vec<u8>
     decoder
         .take(ceiling)
         .read_to_end(&mut decompressed)
-        .map_err(|e| IoError::DecompressionFailed(e.to_string()))?;
+        .map_err(|e| Error::DecompressionFailed(e.to_string()))?;
     if decompressed.len() > limit {
-        return Err(IoError::DecompressionFailed(format!(
+        return Err(Error::DecompressionFailed(format!(
             "payload inflates past the {limit} bytes it declares; \
              refusing to keep expanding it"
         )));
@@ -91,7 +91,7 @@ pub fn dat_decompress_expecting(compressed: &[u8], expected_len: usize) -> Resul
         return Ok(data);
     }
 
-    Err(IoError::DecompressionFailed(format!(
+    Err(Error::DecompressionFailed(format!(
         "the {} payload bytes are not raw DEFLATE; also tried skipping an \
          {LEGACY_PAYLOAD_PREFIX}-byte prefix and reading them as stored-uncompressed, and \
          neither produced the {expected_len} bytes the page flags declare",
@@ -103,10 +103,10 @@ pub fn dat_compress(data: &[u8], level: Compression) -> Result<Vec<u8>> {
     let mut encoder = DeflateEncoder::new(Vec::new(), level);
     encoder
         .write_all(data)
-        .map_err(|e| IoError::CompressionFailed(e.to_string()))?;
+        .map_err(|e| Error::CompressionFailed(e.to_string()))?;
     encoder
         .finish()
-        .map_err(|e| IoError::CompressionFailed(e.to_string()))
+        .map_err(|e| Error::CompressionFailed(e.to_string()))
 }
 
 pub fn dat_compress_best(data: &[u8]) -> Result<Vec<u8>> {

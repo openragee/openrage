@@ -16,7 +16,7 @@ use corpus::Corpus;
 use or_io::meta::binary::layout::ContainerLayout;
 use or_io::meta::binary::parse_meta_binary_full;
 use or_io::meta::binary::pso::schema::{PsoDataType, PsoSchemaItem, ARRAY_INFO_NAME_HASH};
-use or_io::meta::{ArrayKind, BinaryFormat, Diagnostics, FieldType};
+use or_io::meta::{ArrayKind, BinaryFormat, DecodeGaps, FieldType};
 
 const WHAT: &str = "no_array_shape_disagrees_between_the_psc_and_a_shipped_type_table";
 
@@ -26,7 +26,7 @@ fn counts_from_the_corpus() -> BTreeMap<(String, String), BTreeSet<u16>> {
     let idx = support::hash_index();
     let mut out: BTreeMap<(String, String), BTreeSet<u16>> = BTreeMap::new();
     for fixture in Corpus::of_format(BinaryFormat::Pso) {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((_, layout)) = parse_meta_binary_full(support::schema(), &fixture.bytes, &mut diags)
         else {
             continue;

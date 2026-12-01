@@ -12,9 +12,9 @@ use std::path::Path;
 use or_source::budget::{self, Change, Ladder, Measured, Options};
 use serde::Serialize;
 
-use crate::edit::{Copying, Error, Revision, Watch};
+use crate::edit::{write_with_revision, Copying, Error, Revision, Watch};
 use crate::model::Wardrobe;
-use crate::textures::{finish, join, over_sources, who, Left};
+use crate::textures::{garments_naming_texture, join, over_sources, Left};
 
 /// One texture a plan changes: its ladder cut to what it is and what it would be.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -178,10 +178,11 @@ pub fn plan(
                         texture: Some(l.texture.clone()),
                         why: l.why.clone(),
                     }));
-                    measured.push((rel.to_string(), who(wardrobe, ids, rel), m));
+                    let garments = garments_naming_texture(wardrobe, ids, rel);
+                    measured.push((rel.to_string(), garments, m));
                 }
                 Err(problems) => {
-                    watch.check()?;
+                    watch.stop_if_asked()?;
                     left.push(Left {
                         file: rel.to_string(),
                         texture: None,
@@ -283,7 +284,7 @@ pub fn accept(
             ) {
                 Ok(done) => {
                     changed.push(Budgeted {
-                        garments: who(wardrobe, ids, rel),
+                        garments: garments_naming_texture(wardrobe, ids, rel),
                         from: rel.to_string(),
                         into: into.clone(),
                         changes: done,
@@ -292,7 +293,7 @@ pub fn accept(
                 }
                 Err(problems) => {
                     copying.rollback_to(mark);
-                    watch.check()?;
+                    watch.stop_if_asked()?;
                     left.push(one(join(&problems)));
                     Ok(None)
                 }
@@ -305,6 +306,6 @@ pub fn accept(
     }
     report.changed = changed;
     report.left = left;
-    let revision = finish(folder, before, &wardrobe, copying)?;
+    let revision = write_with_revision(folder, before, &wardrobe, copying)?;
     Ok((report, revision))
 }

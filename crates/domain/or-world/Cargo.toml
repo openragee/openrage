@@ -6,7 +6,7 @@ authors.workspace = true
 license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "The world editor's model: map data, archetypes, interiors and what they imply"
+description = "The world core, which names no game: the contract every title's world sits behind, the read model, the stream policy, the pick and the manipulator"
 
 [dependencies]
 glam.workspace = true

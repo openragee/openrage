@@ -9,7 +9,7 @@ use or_io::meta::instance::HashedString;
 /// Whether `layout` is GTA VI's table form, P-form or headerless resource.
 pub fn meta_names_from_the_text(layout: Option<&MetaLayout>) -> bool {
     match layout.map(|l| &l.container) {
-        Some(ContainerLayout::Pso(p)) => p.is_table_form() || p.is_gta6(),
+        Some(ContainerLayout::Pso(p)) => p.is_table_form() || p.is_gta_vi(),
         Some(ContainerLayout::Rbm(r)) => r.seal.is_none(),
         _ => false,
     }

@@ -4,30 +4,12 @@
 
 use super::*;
 
-fn real_save() -> Option<(Vec<u8>, Vec<u8>)> {
-    let dir = concat!(
-        r"C:\Users\seed\AppData\Local\victory\data\7952987A\saves\0009000000000001",
-        r"\00000000-0000-0000-0000-00007952987a\SARC0015~f3ad35e1a05a7da0"
-    );
-    let versions = std::fs::read_dir(dir)
-        .ok()?
-        .filter_map(|e| {
-            let name = e.ok()?.file_name().into_string().ok()?;
-            let at = name.strip_prefix('v')?.parse::<u32>().ok()?;
-            Some((at, format!(r"{}\{}\0", dir, name)))
-        })
-        .collect::<std::collections::BTreeMap<u32, String>>();
-    let (_, newest) = versions.into_iter().next_back()?;
-    let file = std::fs::read(newest).ok()?;
-    if !file.starts_with(b"ASAV") {
-        return None;
-    }
-    let exe =
-        std::fs::read(r"K:\Documents\gtavi-xbox-build-1.0.2.1\game_scarlett_master.exe").ok()?;
-    let cipher = crate::gta6::save_crypto::SaveCipher::from_exe(&exe).ok()?;
-    let payload = cipher.crypt(file.get(0x170..)?);
-    let body = payload[..payload.len() - MAC].to_vec();
-    Some((body, payload[payload.len() - MAC..].to_vec()))
+/// File `0` of the story save `OPENRAGE_GTA6_STORY_SAVE` names, deciphered, its tag cut off.
+fn real_body(what: &str) -> Option<Vec<u8>> {
+    let (cipher, file0, _) = story_files(what)?;
+    assert!(file0.starts_with(b"ASAV"), "file 0 is not an ASAV save");
+    let payload = cipher.crypt(&file0[ASAV_HEADER..]);
+    Some(payload[..payload.len() - MAC].to_vec())
 }
 
 /// Names a story save's slot version folder (`SARC00xx~...\vN`, holding `0`, `1` and `manifest`).
@@ -103,7 +85,9 @@ fn the_real_save_matches_the_games_own_decoder() {
     // The reference: the game's own decompressor, driven on the same stream in a native
     // harness, returned these counts for the newest autosave. What this module decodes must
     // open as the same JSAV.
-    let Some((body, _)) = real_save() else { return };
+    let Some(body) = real_body("a real story save against the game's decoder") else {
+        return;
+    };
     let jsav = decode(&body).expect("the real payload decodes");
     assert_eq!(
         jsav.code.len() + jsav.script.len(),

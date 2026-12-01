@@ -16,7 +16,7 @@ use crate::container::rpf::crypto::{CryptoTarget, RpfCryptoProvider};
 use crate::container::rpf::entry::{Compressor, RpfBinaryEntry, RpfEntry, RpfResourceEntry};
 use crate::container::rpf::header::RpfHeader;
 use crate::container::rpf::version::{RpfVersion, RSC8_MAGIC};
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 use crate::hash::string_hash;
 
 const HEADER: usize = 16;
@@ -91,7 +91,7 @@ pub(super) fn read(input: &Input) -> Result<Toc> {
     let mut rows = input.bytes((HEADER + SIGNATURE) as u64, count * ROW as u64)?;
     let after_rows = input.size - (HEADER + SIGNATURE) as u64 - rows.len() as u64;
     if names_len > after_rows {
-        return Err(IoError::RpfBadHeader {
+        return Err(Error::RpfBadHeader {
             message: format!("{names_len} bytes of names in the {after_rows} that follow the rows"),
         });
     }

@@ -2,4 +2,4 @@
 
 mod bound;
 
-pub use bound::OfBound;
+pub use bound::bound_collider;

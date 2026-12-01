@@ -28,7 +28,7 @@ thiserror.workspace = true
 # The refusal of a flush made when a session is dropped, which nothing else can report.
 tracing.workspace = true
 # The digest of a map's content, which the diff of two builds compares.
-sha2 = "0.10"
+sha2.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
@@ -36,4 +36,4 @@ or-test-support.workspace = true
 # The mounted install the map files are measured on.
 or-title.workspace = true
 # The archives the tests of a mapping that comes in write, with the crate that reads them.
-zip = { version = "8", default-features = false, features = ["deflate-flate2"] }
+zip = { workspace = true, features = ["deflate-flate2"] }

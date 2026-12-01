@@ -433,11 +433,11 @@ fn content_value(kind: &str, body: &str) -> Result<Value> {
 mod tests {
     use super::*;
     use crate::meta::binary::rbf::{reader, writer};
-    use crate::meta::diagnostics::Diagnostics;
+    use crate::meta::diagnostics::DecodeGaps;
     use crate::meta::schema::SchemaLibrary;
 
     fn decode(bytes: &[u8]) -> (MetaInstance, RbfLayout) {
-        let mut d = Diagnostics::lenient();
+        let mut d = DecodeGaps::lenient();
         reader::parse_full(&SchemaLibrary::default(), bytes, &mut d).expect("decodes")
     }
 

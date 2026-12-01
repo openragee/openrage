@@ -11,27 +11,20 @@ struct Source {
     material: Option<u64>,
 }
 
-/// The collider of a bound, as `BoundCollider::new` where this trait is in scope.
-pub trait OfBound: Sized {
-    /// The collider of a bound, through its composites; refused where the bound names what it does not hold.
-    fn new(bound: &PhBoundAny) -> Result<Self, CollisionError>;
-}
-
-impl OfBound for BoundCollider {
-    fn new(bound: &PhBoundAny) -> Result<Self, CollisionError> {
-        let mut builder = Builder::default();
-        builder.bound(bound, &Similarity::IDENTITY)?;
-        let Builder {
-            shapes,
-            sources,
-            shapeless,
-            ..
-        } = builder;
-        let pieces = (shapes.into_iter().zip(sources))
-            .map(|(shape, source)| (shape, source.part, source.material))
-            .collect();
-        BoundCollider::of_shapes(pieces, shapeless)
-    }
+/// The collider of a bound, through its composites; refused where the bound names what it does not hold.
+pub fn bound_collider(bound: &PhBoundAny) -> Result<BoundCollider, CollisionError> {
+    let mut builder = Builder::default();
+    builder.bound(bound, &Similarity::IDENTITY)?;
+    let Builder {
+        shapes,
+        sources,
+        shapeless,
+        ..
+    } = builder;
+    let pieces = (shapes.into_iter().zip(sources))
+        .map(|(shape, source)| (shape, source.part, source.material))
+        .collect();
+    BoundCollider::of_shapes(pieces, shapeless)
 }
 
 #[derive(Default)]

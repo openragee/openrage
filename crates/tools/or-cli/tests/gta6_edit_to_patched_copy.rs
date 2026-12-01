@@ -55,7 +55,7 @@ use or_io::meta::binary::hash_index::title_names;
 use or_io::meta::binary::pso::table_strings::write_adding_strings;
 use or_io::meta::binary::rbm::gta6 as headerless_meta;
 use or_io::meta::binary::{parse_meta_binary_full, ContainerLayout};
-use or_io::meta::{write_meta_binary, Diagnostics, MetaInstance, SchemaLibrary, Value};
+use or_io::meta::{write_meta_binary, DecodeGaps, MetaInstance, SchemaLibrary, Value};
 use or_test_support::skip_install;
 
 const BUILD_ENV: &str = "OPENRAGE_GTA6_BUILD";
@@ -474,7 +474,7 @@ fn script_edit(original: &[u8]) -> Result<Edits, String> {
 }
 
 fn pso_edit(library: &SchemaLibrary, keys: &GtaViKeys, original: &[u8]) -> Result<Edits, String> {
-    let mut diags = Diagnostics::lenient();
+    let mut diags = DecodeGaps::lenient();
     let (mut instance, layout) =
         parse_meta_binary_full(library, original, &mut diags).map_err(|e| e.to_string())?;
     let field = nudge(&mut instance).ok_or("it holds no integer, float or boolean field")?;

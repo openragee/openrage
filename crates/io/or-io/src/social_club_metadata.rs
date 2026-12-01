@@ -7,7 +7,7 @@
 //! timestamp. The body's layout (a hash-sorted index ahead of the strings)
 //! is not, so it is kept as its stated bytes.
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 const MAGIC: &[u8; 4] = b"META";
 const BUILT_LEN: usize = 19;
@@ -71,8 +71,8 @@ fn is_timestamp(text: &str) -> bool {
         })
 }
 
-fn refuse(why: String) -> IoError {
-    IoError::InvalidData {
+fn refuse(why: String) -> Error {
+    Error::InvalidData {
         context: format!("metadata.dat: {why}"),
     }
 }

@@ -13,7 +13,7 @@ use std::path::Path;
 use or_source::optimise::{self, Options};
 use serde::Serialize;
 
-use crate::edit::{Copying, Error, Revision, Watch};
+use crate::edit::{write_with_revision, Copying, Error, Revision, Watch};
 use crate::facts::{source_kind, stays_inside};
 use crate::model::{Garment, Wardrobe};
 use crate::rules::{name_of, rule_of, waived_for};
@@ -131,7 +131,7 @@ fn kept_by_rules(
 }
 
 /// The garments of `wardrobe` in scope that name `rel` for a variation.
-fn naming<'a>(
+fn garments_using_texture<'a>(
     wardrobe: &'a Wardrobe,
     in_scope: &dyn Fn(&str) -> bool,
     rel: &str,
@@ -169,7 +169,7 @@ pub(crate) fn over_sources(
     let mut copies: BTreeMap<String, String> = BTreeMap::new();
     let total = named.len() as u64;
     for (n, rel) in named.iter().enumerate() {
-        watch.check()?;
+        watch.stop_if_asked()?;
         watch.progress.reached(n as u64, total);
         watch.progress.now_on(rel.clone());
         let one = |why: String| Left {
@@ -214,9 +214,13 @@ pub(crate) fn over_sources(
 }
 
 /// The names of the garments in scope that name `rel` for a variation.
-pub(crate) fn who(wardrobe: &Wardrobe, ids: Option<&[String]>, rel: &str) -> Vec<String> {
+pub(crate) fn garments_naming_texture(
+    wardrobe: &Wardrobe,
+    ids: Option<&[String]>,
+    rel: &str,
+) -> Vec<String> {
     let in_scope = |id: &str| ids.is_none_or(|ids| ids.iter().any(|i| i == id));
-    naming(wardrobe, &in_scope, rel)
+    garments_using_texture(wardrobe, &in_scope, rel)
         .into_iter()
         .map(name_of)
         .collect()
@@ -227,7 +231,7 @@ pub(crate) fn who(wardrobe: &Wardrobe, ids: Option<&[String]>, rel: &str) -> Vec
 /// With `by_rules`, a source that a rule the pack switched off or waived is about is not changed in what that rule is about, and the report lists it.
 ///
 /// ⚠ Stopped by `watch`, it leaves `wardrobe` half changed and `copying` holding what it copied: the caller takes the copies back.
-pub(crate) fn run(
+pub(crate) fn optimise_in(
     wardrobe: &mut Wardrobe,
     copying: &mut Copying,
     ids: Option<&[String]>,
@@ -257,7 +261,10 @@ pub(crate) fn run(
                 why,
             };
             let (narrow, held) = match by_rules {
-                true => kept_by_rules(wardrobe, &naming(wardrobe, &in_scope, rel), options),
+                true => {
+                    let naming = garments_using_texture(wardrobe, &in_scope, rel);
+                    kept_by_rules(wardrobe, &naming, options)
+                }
                 false => (*options, Vec::new()),
             };
             let plan = match optimise::plan(&path, &narrow) {
@@ -294,7 +301,7 @@ pub(crate) fn run(
             match optimise::apply(&folder.join(&into), &narrow, &stop) {
                 Ok(done) => {
                     changed.push(Optimised {
-                        garments: who(wardrobe, ids, rel),
+                        garments: garments_naming_texture(wardrobe, ids, rel),
                         from: rel.to_string(),
                         into: into.clone(),
                         changes: done.changes,
@@ -303,7 +310,7 @@ pub(crate) fn run(
                 }
                 Err(problems) => {
                     copying.rollback_to(mark);
-                    watch.check()?;
+                    watch.stop_if_asked()?;
                     left.push(one(join(&problems)));
                     Ok(None)
                 }
@@ -362,31 +369,6 @@ pub(crate) fn join(problems: &[or_source::Problem]) -> String {
         .join("; ")
 }
 
-/// Write `wardrobe` where it differs from `before`, and keep what a step of Undo needs; none where nothing changed.
-///
-/// ⚠ Nothing is written when nothing changed, so a second run changes no byte. A failure takes the copies back.
-pub(crate) fn finish(
-    folder: &Path,
-    before: Wardrobe,
-    wardrobe: &Wardrobe,
-    mut copying: Copying,
-) -> Result<Option<Revision>, Error> {
-    if *wardrobe == before {
-        copying.undo();
-        return Ok(None);
-    }
-    if let Err(e) = wardrobe.write(folder) {
-        copying.undo();
-        return Err(e.into());
-    }
-    Ok(Some(Revision {
-        before,
-        after: Wardrobe::read(folder)?,
-        copied: copying.copied,
-        made: copying.made,
-    }))
-}
-
 /// Optimise the textures of the garments `ids` (every garment where none) of the pack in `folder`, with the Undo step that takes it back; none where nothing changed.
 ///
 /// ⚠ Stopped by `watch`, the pack and its folder are as they were.
@@ -399,8 +381,8 @@ pub fn optimise(
     let before = Wardrobe::read(folder)?;
     let mut wardrobe = before.clone();
     let mut copying = Copying::new(folder);
-    let report =
-        run(&mut wardrobe, &mut copying, ids, options, false, watch).and_then(|mut report| {
+    let report = optimise_in(&mut wardrobe, &mut copying, ids, options, false, watch).and_then(
+        |mut report| {
             run_embedded(
                 &mut wardrobe,
                 &mut copying,
@@ -410,7 +392,8 @@ pub fn optimise(
                 &mut report,
             )?;
             Ok(report)
-        });
+        },
+    );
     let report = match report {
         Ok(report) => report,
         Err(e) => {
@@ -418,6 +401,6 @@ pub fn optimise(
             return Err(e);
         }
     };
-    let revision = finish(folder, before, &wardrobe, copying)?;
+    let revision = write_with_revision(folder, before, &wardrobe, copying)?;
     Ok((report, revision))
 }

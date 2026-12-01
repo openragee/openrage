@@ -60,10 +60,10 @@ pub use model::Layer;
 pub use model::{Bucket, CpuMaterial, CpuModel, Family, RegionTint};
 pub use texture::CpuTexture;
 
-use index::{Enabled, ModelRef, WorldIndex};
 use or_io::gta6::map::lights_lod;
 use or_world::pick::{Ray, Shape};
 use or_world::pool;
+use or_world_gta6::index::{Enabled, ModelRef, WorldIndex};
 pub(crate) use or_world_gta6::stream;
 use or_world_gta6::{interior, lights_law, lights_vars};
 use pool::{soonest, Pool};

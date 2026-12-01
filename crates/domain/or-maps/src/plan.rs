@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use or_project::content::folder::{self, FolderError};
 use or_project::{
     ArchiveContents, Claim, Container, Contribution, Figure, Item, ManifestEntry, Module,
     ModuleKind, Origin, Output, OutputKind, PlannedFile,
@@ -314,33 +315,31 @@ fn item(set: &MapSet, facts: &Facts) -> Item {
 pub enum Error {
     #[error("{0}")]
     Model(#[from] model::Error),
-    #[error("the folder of content `{module}` is {why}")]
-    Folder { module: String, why: String },
-    #[error("{0}")]
-    Linked(String),
+    #[error(transparent)]
+    Folder(#[from] FolderError),
 }
+
+/// How the sentence that a maps module states no `path` names it.
+pub(crate) const WHAT: &str = "a maps module";
 
 /// The folder a maps module's content is in: inside `project_folder`, or where its link leads.
 pub fn module_folder(project_folder: &Path, module: &Module) -> Result<PathBuf, Error> {
-    use or_project::content::folder::{module_folder, FolderError};
-    module_folder(project_folder, module, "a maps module").map_err(|e| match e {
-        FolderError::Folder { module, why } => Error::Folder { module, why },
-        FolderError::Linked(why) => Error::Linked(why),
-    })
+    Ok(folder::module_folder(project_folder, module, WHAT)?)
 }
 
 /// The folder a maps module is edited in: [`module_folder`], except that a link is refused.
-///
-/// ⚠ The project that holds a linked folder is the only one that writes it.
 pub fn module_folder_to_edit(
     project: &Path,
     container: &Container,
     module: &Module,
 ) -> Result<PathBuf, Error> {
-    let folder = module_folder(&or_project::project_folder(project), module)?;
-    or_project::links::refuse_write(container, project, &folder.join(model::FILE))
-        .map_err(Error::Linked)?;
-    Ok(folder)
+    Ok(folder::module_folder_to_edit(
+        project,
+        container,
+        module,
+        WHAT,
+        model::FILE,
+    )?)
 }
 
 /// A module read from its folder in the project in `project_folder`, and planned.

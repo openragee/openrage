@@ -162,7 +162,7 @@ fn keys_made_by_hand(root: &std::path::Path) -> Vec<String> {
     let by_hand = by_hand();
     let macro_itself = root.join("crates/domain/or-world/src/sentence.rs");
     let mut found = Vec::new();
-    for file in (used::source_folders(root).iter()).flat_map(|folder| used::rust_files(folder)) {
+    for file in (used::source_folders(root).iter()).flat_map(|f| or_test_support::rust_files(f)) {
         if file == macro_itself {
             continue;
         }

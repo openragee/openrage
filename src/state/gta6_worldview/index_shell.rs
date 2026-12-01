@@ -5,8 +5,7 @@ use std::path::Path;
 
 use or_io::container::rpf::GtaViKeys;
 use or_job::{Cancel, Progress};
-
-pub use or_world_gta6::index::*;
+use or_world_gta6::index::Opened;
 
 /// The key snapshot of this run, where one is found and reads.
 pub(crate) fn keys() -> Option<GtaViKeys> {
@@ -39,7 +38,7 @@ pub fn build(
     fresh: Option<&Path>,
     cancel: &Cancel,
     progress: &Progress,
-) -> Result<Option<WorldIndex>, String> {
+) -> Result<Option<or_world_gta6::index::WorldIndex>, String> {
     or_world_gta6::index::build(root, fresh, keys().as_ref(), cancel, progress)
 }
 

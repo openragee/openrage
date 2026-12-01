@@ -1396,7 +1396,7 @@ fn encode(
     // A GTA VI P-form's own tables and the measured rules lay out any tree of its types.
     #[cfg(feature = "gta6")]
     if let Some(ContainerLayout::Pso(pso)) = layout.map(|l| &l.container) {
-        if pso.is_gta6() && !pso.is_table_form() {
+        if pso.is_gta_vi() && !pso.is_table_form() {
             return crate::meta::binary::pso::pform_layout::write(pso, root)
                 .map_err(|e| save(e.to_string()));
         }
@@ -1440,7 +1440,7 @@ fn encode(
         Some(ContainerLayout::Pso(pso)) if pso.is_table_form() => {
             Ok(ContainerLayout::Pso(pso.clone()))
         }
-        Some(ContainerLayout::Pso(pso)) if pso.is_gta6() => {
+        Some(ContainerLayout::Pso(pso)) if pso.is_gta_vi() => {
             Err(crate::meta::binary::pso::table_form::TableFormError::NoLayoutRules.into())
         }
         Some(ContainerLayout::Pso(_)) => {

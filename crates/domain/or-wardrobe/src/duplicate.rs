@@ -90,7 +90,9 @@ impl Copying<'_> {
         dir: &str,
         reference: &or_project::reference::Reference,
     ) -> Result<String, Error> {
-        reference.check().map_err(Error::Refused)?;
+        reference
+            .check()
+            .map_err(|why| Error::Refused(why.to_string()))?;
         self.make_folder(dir)?;
         let stem = reference_stem(reference);
         let rel = (1..)

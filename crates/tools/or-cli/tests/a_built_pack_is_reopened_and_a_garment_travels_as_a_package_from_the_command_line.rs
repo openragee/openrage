@@ -60,7 +60,9 @@ fn a_built_dlc_is_reopened_and_one_of_its_garments_is_packaged_and_added_to_anot
     let loaded = Project::load(&path).unwrap();
     let plans = or_wardrobe::plans(&loaded, "dlc").unwrap();
     let out = tempfile::tempdir().unwrap();
-    let cook = |source: &Path, scratch: &Path| or_source::cook::cook_source(source, scratch);
+    let cook = |source: &Path, scratch: &Path| {
+        or_source::cook::cook_source(source, scratch).map_err(or_source::cook::sentences)
+    };
     let (built, stopped) = build_all_with(
         &plans,
         out.path(),

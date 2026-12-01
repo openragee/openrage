@@ -5,7 +5,7 @@
 //! bitfield order: set across the shipped grid, the low bit traces the
 //! island's coastline, so it is the water bit.
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// Sectors along X, and along Y.
 pub const SECTORS_ACROSS: usize = 100;
@@ -88,8 +88,8 @@ impl AudioWorldSectors {
     }
 }
 
-fn refuse(why: String) -> IoError {
-    IoError::InvalidData {
+fn refuse(why: String) -> Error {
+    Error::InvalidData {
         context: format!("audio world sectors: {why}"),
     }
 }

@@ -29,7 +29,7 @@ pub fn write(layout: Option<&PsoLayout>, instance: &MetaInstance) -> Result<Vec<
     };
     // A GTA VI P-form tree that no longer fits the allocation it arrived with is laid out anew.
     #[cfg(feature = "gta6")]
-    let mut out = if layout.is_gta6() && !layout.is_table_form() {
+    let mut out = if layout.is_gta_vi() && !layout.is_table_form() {
         encode(layout, instance, None).or_else(|e| {
             if e.outgrew_its_layout() {
                 super::pform_layout::write(layout, instance)
@@ -127,7 +127,7 @@ pub(super) fn encode(
     poison: Option<u8>,
 ) -> Result<Vec<u8>> {
     let _names = layout
-        .is_gta6()
+        .is_gta_vi()
         .then(crate::meta::binary::hash_index::title_names);
     if layout.is_table_form() {
         #[cfg(feature = "gta6")]
@@ -148,7 +148,7 @@ pub(super) fn encode(
         psin: &mut psin,
         layout,
         path: EncodePath::default(),
-        gta6: layout.is_gta6(),
+        gta6: layout.is_gta_vi(),
     };
     encoder.encode_root(instance)?;
 

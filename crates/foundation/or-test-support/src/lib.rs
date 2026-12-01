@@ -255,6 +255,25 @@ pub fn workspace_root(start: &str) -> Option<PathBuf> {
     None
 }
 
+/// Every `.rs` file under `dir`, in path order; a `target` directory is not entered.
+pub fn rust_files(dir: &Path) -> Vec<PathBuf> {
+    let (mut found, mut pending) = (Vec::new(), vec![dir.to_path_buf()]);
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if !path.file_name().is_some_and(|n| n == "target") {
+                    pending.push(path);
+                }
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
 #[derive(Debug, Clone)]
 pub struct Corpus {
     root: PathBuf,

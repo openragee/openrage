@@ -103,21 +103,18 @@ fn authored(scratch: &mut Scratch, path: &Path) -> Result<PathBuf, Error> {
         &called,
         &[(path.to_path_buf(), format!("{inner}.{extension}"))],
     )
+    .map_err(|p| vec![p])
     .and_then(|made| {
         // ⚠ One compile in the scratch folder, kept nowhere: a picture that would compile to no texture is refused here, with the sentence of the compile.
-        let source = or_source::asset::Source::open(&made.path).map_err(|p| p.to_string())?;
-        or_source::textures::compile(&source).map_err(|problems| {
-            (problems.iter())
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join("; ")
-        })?;
+        let source = or_source::asset::Source::open(&made.path).map_err(|p| vec![p])?;
+        or_source::textures::compile(&source)?;
         Ok(made.path)
     })
     .map_err(|why| {
         Error::Refused(format!(
-            "{} could not be turned into a source: {why}",
-            named(path)
+            "{} could not be turned into a source: {}",
+            named(path),
+            or_source::cook::sentences(why).join("; ")
         ))
     })
 }
@@ -129,7 +126,7 @@ pub(crate) fn model(
     source: &Path,
 ) -> Result<String, Error> {
     if source.is_dir() {
-        let said = or_source::cook::describe(source).map_err(Error::Refused)?;
+        let said = or_source::cook::describe(source).map_err(|p| Error::Refused(p.to_string()))?;
         if said.kind != or_source::models::DRAWABLES {
             return Err(Error::Refused(format!(
                 "{} is a {} source, and a model is a drawables source",
@@ -155,7 +152,7 @@ pub(crate) fn texture(
     source: &Path,
 ) -> Result<String, Error> {
     if source.is_dir() {
-        let said = or_source::cook::describe(source).map_err(Error::Refused)?;
+        let said = or_source::cook::describe(source).map_err(|p| Error::Refused(p.to_string()))?;
         if said.kind != or_source::textures::KIND {
             return Err(Error::Refused(format!(
                 "{} is a {} source, and a texture is a textures source",

@@ -100,13 +100,45 @@ impl Resolved {
     }
 }
 
-fn plain_id(id: &str) -> Result<(), String> {
+/// Why a reference cannot be written or read.
+#[derive(Debug, thiserror::Error)]
+pub enum ReferenceError {
+    #[error("`{0}` is not a path inside the project: it needs `/` between names and cannot leave the folder")]
+    NotInside(String),
+    #[error("a reference to another project names its folder")]
+    NoProject,
+    #[error("an id is not empty")]
+    EmptyId,
+    #[error("an id is one line of at most {most} characters", most = MAX_ID)]
+    LongId,
+    #[error("{shown}: {source}")]
+    Unread {
+        shown: String,
+        source: std::io::Error,
+    },
+    #[error("{shown} is not a reference: {source}")]
+    NotJson {
+        shown: String,
+        source: serde_json::Error,
+    },
+    #[error("{shown} is not a reference: its format is `{format}`, not `{expected}`", expected = FORMAT)]
+    Format { shown: String, format: String },
+    #[error("{shown} was written by a newer OpenRage (schema {schema}) than this one reads (schema {read})", read = SCHEMA)]
+    Newer { shown: String, schema: u64 },
+    #[error("{shown}: {source}")]
+    Malformed {
+        shown: String,
+        source: Box<ReferenceError>,
+    },
+}
+
+fn plain_id(id: &str) -> Result<(), ReferenceError> {
     let id = id.trim();
     if id.is_empty() {
-        return Err("an id is not empty".into());
+        return Err(ReferenceError::EmptyId);
     }
     if id.chars().count() > MAX_ID || id.chars().any(char::is_control) {
-        return Err(format!("an id is one line of at most {MAX_ID} characters"));
+        return Err(ReferenceError::LongId);
     }
     Ok(())
 }
@@ -141,19 +173,15 @@ impl Reference {
     }
 
     /// Why this reference cannot be written or read, none when it is well formed.
-    pub fn check(&self) -> Result<(), String> {
-        let inside = |path: &str| {
-            match stays_inside(path) {
+    pub fn check(&self) -> Result<(), ReferenceError> {
+        let inside = |path: &str| match stays_inside(path) {
             true => Ok(()),
-            false => Err(format!(
-                "`{path}` is not a path inside the project: it needs `/` between names and cannot leave the folder"
-            )),
-        }
+            false => Err(ReferenceError::NotInside(path.to_string())),
         };
         match self {
             Self::Here { path, .. } => inside(path),
             Self::Other { project, path, .. } => match project.trim().is_empty() {
-                true => Err("a reference to another project names its folder".into()),
+                true => Err(ReferenceError::NoProject),
                 false => inside(path),
             },
             Self::ById { id } => plain_id(id),
@@ -185,32 +213,41 @@ impl Reference {
     }
 
     /// The reference `text` holds, or why it is none.
-    pub fn parse(text: &str, shown: &str) -> Result<Self, String> {
+    pub fn parse(text: &str, shown: &str) -> Result<Self, ReferenceError> {
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-        let value: serde_json::Value =
-            serde_json::from_str(text).map_err(|e| format!("{shown} is not a reference: {e}"))?;
+        let not_json = |source| ReferenceError::NotJson {
+            shown: shown.to_string(),
+            source,
+        };
+        let value: serde_json::Value = serde_json::from_str(text).map_err(not_json)?;
         if let Some(format) = value["format"].as_str().filter(|f| *f != FORMAT) {
-            return Err(format!(
-                "{shown} is not a reference: its format is `{format}`, not `{FORMAT}`"
-            ));
+            return Err(ReferenceError::Format {
+                shown: shown.to_string(),
+                format: format.to_string(),
+            });
         }
         if let Some(schema) = value["schema"].as_u64().filter(|s| *s > u64::from(SCHEMA)) {
-            return Err(format!(
-                "{shown} was written by a newer OpenRage (schema {schema}) than this one reads (schema {SCHEMA})"
-            ));
+            return Err(ReferenceError::Newer {
+                shown: shown.to_string(),
+                schema,
+            });
         }
-        let document: Document = serde_json::from_value(value)
-            .map_err(|e| format!("{shown} is not a reference: {e}"))?;
-        document
-            .reference
-            .check()
-            .map_err(|why| format!("{shown}: {why}"))?;
+        let document: Document = serde_json::from_value(value).map_err(not_json)?;
+        if let Err(why) = document.reference.check() {
+            return Err(ReferenceError::Malformed {
+                shown: shown.to_string(),
+                source: Box::new(why),
+            });
+        }
         Ok(document.reference)
     }
 
-    pub fn read(file: &Path) -> Result<Self, String> {
+    pub fn read(file: &Path) -> Result<Self, ReferenceError> {
         let shown = file.display().to_string();
-        let text = std::fs::read_to_string(file).map_err(|e| format!("{shown}: {e}"))?;
+        let text = std::fs::read_to_string(file).map_err(|source| ReferenceError::Unread {
+            shown: shown.clone(),
+            source,
+        })?;
         Self::parse(&text, &shown)
     }
 
@@ -287,7 +324,7 @@ pub fn resolve(reference: &Reference, folder: &Path) -> Resolved {
     if let Err(why) = reference.check() {
         return Resolved::Unresolved {
             wanted: reference.describe(),
-            why,
+            why: why.to_string(),
         };
     }
     match reference {

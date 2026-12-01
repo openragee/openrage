@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use rayon::prelude::*;
 use sha1::{Digest, Sha1};
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 use super::hashes::{
     PC_AES_KEY_HASH, PC_AES_KEY_PAYLOAD_LEN, PC_LUT_HASH, PC_LUT_PAYLOAD_LEN,
@@ -171,7 +171,7 @@ pub struct ExeFingerprint {
 
 pub fn fingerprint_executable<P: AsRef<Path>>(path: P) -> Result<ExeFingerprint> {
     let path = path.as_ref();
-    let bytes = std::fs::read(path).map_err(|e| IoError::FileReadFailed {
+    let bytes = std::fs::read(path).map_err(|e| Error::FileReadFailed {
         path: path.to_path_buf(),
         source: e,
     })?;
@@ -205,16 +205,16 @@ pub fn extract_keys<P: AsRef<Path>>(exe_path: P, progress: &ProgressCb<'_>) -> R
 /// The AES key in a Rockstar executable, which RDR2's carries as GTA V's does.
 pub fn aes_key_from_executable<P: AsRef<Path>>(exe_path: P) -> Result<[u8; PC_AES_KEY_LEN]> {
     let path = exe_path.as_ref();
-    let file = std::fs::File::open(path).map_err(|e| IoError::FileReadFailed {
+    let file = std::fs::File::open(path).map_err(|e| Error::FileReadFailed {
         path: path.to_path_buf(),
         source: e,
     })?;
     let exe = executable_bytes(&file)?;
     let found = scan_one(&exe, &PC_AES_KEY_HASH, PC_AES_KEY_PAYLOAD_LEN)
-        .ok_or_else(|| IoError::KeyExtractionFailed(format!("no AES key in {}", path.display())))?;
+        .ok_or_else(|| Error::KeyExtractionFailed(format!("no AES key in {}", path.display())))?;
     found
         .try_into()
-        .map_err(|_| IoError::KeyExtractionFailed("AES payload length mismatch".into()))
+        .map_err(|_| Error::KeyExtractionFailed("AES payload length mismatch".into()))
 }
 
 // Extract the AES key from `exe_path` and use it to decode a CodeWalker
@@ -273,7 +273,7 @@ pub fn extract_keys_with_snapshot<P: AsRef<Path>>(
     progress: &ProgressCb<'_>,
 ) -> Result<Gta5Keys> {
     let path = exe_path.as_ref();
-    let file = std::fs::File::open(path).map_err(|e| IoError::FileReadFailed {
+    let file = std::fs::File::open(path).map_err(|e| Error::FileReadFailed {
         path: path.to_path_buf(),
         source: e,
     })?;
@@ -302,7 +302,7 @@ pub fn extract_keys_with_snapshot<P: AsRef<Path>>(
 
     let Some(aes_payload) = aes_payload else {
         let verdict = ExeVerdict::of(&exe, lut_payload.is_some());
-        return Err(IoError::KeyExtractionFailed(format!(
+        return Err(Error::KeyExtractionFailed(format!(
             "no AES key in {}: {}.\n  {}",
             path.display(),
             verdict.cause(),
@@ -312,7 +312,7 @@ pub fn extract_keys_with_snapshot<P: AsRef<Path>>(
 
     if mode == ExtractionMode::AesOnly {
         let lut_payload = lut_payload.ok_or_else(|| {
-            IoError::KeyExtractionFailed(
+            Error::KeyExtractionFailed(
                 "hash LUT not found in the executable, and AES-only mode does not consult a \
                  key snapshot. Re-run without --aes-only so the LUT comes from one."
                     .into(),
@@ -320,7 +320,7 @@ pub fn extract_keys_with_snapshot<P: AsRef<Path>>(
         })?;
         let mut keys = Gta5Keys::empty();
         if aes_payload.len() != PC_AES_KEY_LEN || lut_payload.len() != GTA5_HASH_LUT_LEN {
-            return Err(IoError::KeyExtractionFailed(
+            return Err(Error::KeyExtractionFailed(
                 "AES/LUT payload length mismatch".into(),
             ));
         }
@@ -437,7 +437,7 @@ pub fn extract_keys_with_snapshot<P: AsRef<Path>>(
                     ng_table_found,
                     ng_table_targets.len(),
                 );
-                Err(IoError::KeyExtractionFailed(format!(
+                Err(Error::KeyExtractionFailed(format!(
                     "found the AES key, but {ng_key_found}/{} NG key blocks and {ng_table_found}/{} NG decrypt tables matched, and {} failed to decode: {e}.\n{hint}",
                     ng_key_targets.len(),
                     ng_table_targets.len(),
@@ -450,7 +450,7 @@ pub fn extract_keys_with_snapshot<P: AsRef<Path>>(
     let mut keys = Gta5Keys::empty();
 
     if aes_payload.len() != PC_AES_KEY_LEN {
-        return Err(IoError::KeyExtractionFailed(format!(
+        return Err(Error::KeyExtractionFailed(format!(
             "AES payload had wrong length: expected {} bytes, got {}",
             PC_AES_KEY_LEN,
             aes_payload.len()
@@ -460,7 +460,7 @@ pub fn extract_keys_with_snapshot<P: AsRef<Path>>(
 
     let lut_payload = lut_payload.expect("LUT miss diverts to the snapshot fallback");
     if lut_payload.len() != GTA5_HASH_LUT_LEN {
-        return Err(IoError::KeyExtractionFailed(format!(
+        return Err(Error::KeyExtractionFailed(format!(
             "LUT payload had wrong length: expected {} bytes, got {}",
             GTA5_HASH_LUT_LEN,
             lut_payload.len()
@@ -472,7 +472,7 @@ pub fn extract_keys_with_snapshot<P: AsRef<Path>>(
     for (i, slot) in ng_key_buffers.into_iter().enumerate() {
         let buf = slot.expect("scan_many returned Ok for missing NG key");
         if buf.len() != NG_KEY_LEN {
-            return Err(IoError::KeyExtractionFailed(format!(
+            return Err(Error::KeyExtractionFailed(format!(
                 "NG key #{} had wrong length: expected {}, got {}",
                 i,
                 NG_KEY_LEN,
@@ -493,7 +493,7 @@ pub fn extract_keys_with_snapshot<P: AsRef<Path>>(
                 .as_ref()
                 .expect("scan_many returned Ok for missing NG table");
             if buf.len() != NG_DECRYPT_TABLE_BYTES {
-                return Err(IoError::KeyExtractionFailed(format!(
+                return Err(Error::KeyExtractionFailed(format!(
                     "NG decrypt table [{round}][{lane}] had wrong length: expected {}, got {}",
                     NG_DECRYPT_TABLE_BYTES,
                     buf.len()
@@ -506,7 +506,7 @@ pub fn extract_keys_with_snapshot<P: AsRef<Path>>(
     }
 
     if !keys.is_complete() {
-        return Err(IoError::KeyExtractionFailed(
+        return Err(Error::KeyExtractionFailed(
             "extracted key set failed completeness check".into(),
         ));
     }
@@ -544,7 +544,7 @@ impl KeyCoverage {
 /// consulting no snapshot.
 pub fn key_coverage<P: AsRef<Path>>(exe_path: P) -> Result<KeyCoverage> {
     let path = exe_path.as_ref();
-    let file = std::fs::File::open(path).map_err(|e| IoError::FileReadFailed {
+    let file = std::fs::File::open(path).map_err(|e| Error::FileReadFailed {
         path: path.to_path_buf(),
         source: e,
     })?;
@@ -596,14 +596,14 @@ fn executable_only(
     ng_tables_total: usize,
 ) -> Result<Gta5Keys> {
     let lut_payload = lut_payload.ok_or_else(|| {
-        IoError::KeyExtractionFailed(format!(
+        Error::KeyExtractionFailed(format!(
             "found the AES key in {} but not the hash LUT, and no key snapshot was supplied \
              to take it from",
             path.display()
         ))
     })?;
     if aes_payload.len() != PC_AES_KEY_LEN || lut_payload.len() != GTA5_HASH_LUT_LEN {
-        return Err(IoError::KeyExtractionFailed(
+        return Err(Error::KeyExtractionFailed(
             "AES/LUT payload length mismatch".into(),
         ));
     }
@@ -635,7 +635,7 @@ fn snapshot_keys(
     exe_lut: Option<&[u8]>,
 ) -> Result<Gta5Keys> {
     let mut keys = source.decode(aes_key).unwrap_or_else(|| {
-        Err(IoError::KeyExtractionFailed(format!(
+        Err(Error::KeyExtractionFailed(format!(
             "{} names no snapshot to decode",
             source.describe()
         )))
@@ -694,14 +694,14 @@ fn reconcile_snapshot_against_executable(
 #[cfg(feature = "mmap")]
 fn executable_bytes(file: &std::fs::File) -> Result<memmap2::Mmap> {
     // SAFETY: the map is only read, and only while the scan that asked for it runs.
-    unsafe { memmap2::Mmap::map(file) }.map_err(|e| IoError::KeyExtractionFailed(e.to_string()))
+    unsafe { memmap2::Mmap::map(file) }.map_err(|e| Error::KeyExtractionFailed(e.to_string()))
 }
 
 #[cfg(not(feature = "mmap"))]
 fn executable_bytes(mut file: &std::fs::File) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     std::io::Read::read_to_end(&mut file, &mut bytes)
-        .map_err(|e| IoError::KeyExtractionFailed(e.to_string()))?;
+        .map_err(|e| Error::KeyExtractionFailed(e.to_string()))?;
     Ok(bytes)
 }
 

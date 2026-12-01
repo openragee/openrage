@@ -101,7 +101,7 @@ pub(super) fn run(args: &[String]) -> ExitCode {
         }
     };
     let resolver = load_resolver(common.names_dir.as_deref());
-    match do_find(Path::new(root), &query, &keys, &resolver) {
+    match cmd_find(Path::new(root), &query, &keys, &resolver) {
         Ok(found) => {
             for hit in &found.hits {
                 let size = hit.size.map_or_else(|| "-".to_string(), |s| s.to_string());
@@ -141,7 +141,8 @@ pub(super) fn parse_hash(text: &str) -> Result<u64, String> {
 /// A kind as `--kind` takes it: `archive`, `resource`, `media`, a class byte in hex (`0x0e`), or a
 /// kind label such as `drawable` or `height map`.
 pub(super) fn parse_kind(text: &str) -> Result<Kind, String> {
-    let labels = (CLASSES.iter().map(|(_, l)| *l)).chain(TYPES.iter().map(|(_, l)| *l));
+    let classes = CLASSES.iter().map(|(_, l)| l.label());
+    let labels = classes.chain(TYPES.iter().map(|(_, l)| l.label()));
     let label = labels.clone().find(|l| l.eq_ignore_ascii_case(text.trim()));
     match text.to_ascii_lowercase().as_str() {
         "archive" => Ok(Kind::Archive),
@@ -185,7 +186,7 @@ pub(super) fn matches(query: &Query, entry: &Gta6Entry, kind: &str, is_archive: 
 
 /// Search `root` (one archive, or every archive of an install folder) for the entries `query`
 /// matches, walking into every nested archive.
-pub(super) fn do_find(
+pub(super) fn cmd_find(
     root: &Path,
     query: &Query,
     keys: &GtaViKeys,

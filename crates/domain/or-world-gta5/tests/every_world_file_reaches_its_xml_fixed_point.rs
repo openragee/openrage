@@ -27,7 +27,7 @@ use or_io::meta::binary::rbm::schema::PsoType;
 use or_io::meta::binary::synth::name_hash;
 use or_io::meta::canonical::NotCanonical;
 use or_io::meta::shipped::gen9_members;
-use or_io::meta::{ArrayKind, Diagnostics, FieldType};
+use or_io::meta::{ArrayKind, DecodeGaps, FieldType};
 use or_test_support::{game_roots, skip_install, GAME_ROOT_ENV};
 use or_title::game::Game;
 use or_title::install::crawl::{self, ControlFlow};
@@ -195,7 +195,7 @@ impl Census {
     /// Hold every type table to [`or_io::meta::shipped::GEN9_MEMBERS`] and to the
     /// pointer arrays synthesis would lay out from the snapshot.
     fn fold_type_table(&mut self, install: &str, leaf: &str, bytes: &[u8]) {
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let Ok((_, layout)) = parse_meta_binary_full(support::schema(), bytes, &mut diags) else {
             return;
         };

@@ -5,7 +5,7 @@
 use byteorder::{ByteOrder, LE};
 
 #[cfg(feature = "gta6")]
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 #[cfg(feature = "gta6")]
 use crate::gta6::platform::PlatformFacts;
 
@@ -50,10 +50,10 @@ impl Rpf9Header {
     /// The header at the start of `bytes`, refused when it is short, not RPF9's, or breaks a rule
     /// every header measured holds.
     pub fn parse(bytes: &[u8]) -> Result<Self> {
-        let header = Self::read(bytes)?;
+        let header = Self::parse_unchecked(bytes)?;
         match header.broken_rule() {
             None => Ok(header),
-            Some(why) => Err(IoError::Invalid {
+            Some(why) => Err(Error::Invalid {
                 what: "an RPF9 header".into(),
                 why,
             }),
@@ -61,17 +61,17 @@ impl Rpf9Header {
     }
 
     /// The header at the start of `bytes`, refused only when it is short or not RPF9's.
-    pub fn read(bytes: &[u8]) -> Result<Self> {
+    pub fn parse_unchecked(bytes: &[u8]) -> Result<Self> {
         let raw: [u8; RPF9_HEADER_SIZE] = bytes
             .get(..RPF9_HEADER_SIZE)
             .and_then(|head| head.try_into().ok())
-            .ok_or(IoError::DataTooSmall {
+            .ok_or(Error::DataTooSmall {
                 expected: RPF9_HEADER_SIZE,
                 actual: bytes.len(),
             })?;
         let magic = LE::read_u32(&raw);
         if magic != RPF9_MAGIC {
-            return Err(IoError::RpfBadMagic { found: magic });
+            return Err(Error::RpfBadMagic { found: magic });
         }
         let mut per_archive = [0u8; 8];
         per_archive.copy_from_slice(&raw[0x10..0x18]);
@@ -258,7 +258,7 @@ mod tests {
             bytes[0x19] = letter;
             bytes[0x2E] = word;
             match Rpf9Header::parse(&bytes) {
-                Err(IoError::Invalid { why, .. }) => why,
+                Err(Error::Invalid { why, .. }) => why,
                 other => panic!("letter {letter:#04X} with {word:#04X} gave {other:?}"),
             }
         };
@@ -279,7 +279,10 @@ mod tests {
         // The lenient read still gives the header, for a scan to say what it found.
         let mut bytes = archive();
         bytes[0x19] = b'y';
-        assert!(Rpf9Header::read(&bytes).unwrap().facts().is_err());
+        assert!(Rpf9Header::parse_unchecked(&bytes)
+            .unwrap()
+            .facts()
+            .is_err());
     }
 
     #[test]
@@ -325,7 +328,7 @@ mod tests {
             let mut bytes = archive();
             break_it(&mut bytes);
             match Rpf9Header::parse(&bytes) {
-                Err(IoError::Invalid { what, why }) => {
+                Err(Error::Invalid { what, why }) => {
                     assert_eq!(what, "an RPF9 header");
                     assert!(why.contains(named), "`{why}` does not name `{named}`");
                 }
@@ -336,13 +339,13 @@ mod tests {
 
     #[test]
     fn an_archive_is_refused_as_rpf9_with_its_table_encrypted() {
-        let text = IoError::Rpf9TocEncrypted.to_string();
+        let text = Error::Rpf9TocEncrypted.to_string();
         for word in ["RPF9", "GTA VI", "encrypted", "no key"] {
             assert!(text.contains(word), "`{text}` lacks `{word}`");
         }
         // `from_bytes` hands the open no key session, so an RPF9 table is refused as encrypted
         // before any attempt to decipher it.
         let err = RpfArchive::from_bytes(archive()).expect_err("a filler table opens as RPF9");
-        assert!(matches!(err, IoError::Rpf9TocEncrypted), "{err:?}");
+        assert!(matches!(err, Error::Rpf9TocEncrypted), "{err:?}");
     }
 }

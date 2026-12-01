@@ -1,9 +1,12 @@
 //! Frames of the whole shell with no window, for the tests that read what it paints.
 
+use std::path::Path;
+
 use egui::epaint::ClippedShape;
 
 use or_transport::TimeRange;
 
+use crate::state::front_door::{NewProject, Template};
 use crate::state::{AppState, AppearancePrefs, DocPayload, Document, Prefs, ThemeChoice};
 use crate::ui::theme;
 use crate::ui::timeline::{
@@ -23,6 +26,28 @@ pub(super) fn key(key: egui::Key) -> egui::Event {
         repeat: false,
         modifiers: egui::Modifiers::NONE,
     }
+}
+
+/// The name of every widget the last frame described that has one.
+pub(super) fn names(shell: &Shell) -> Vec<String> {
+    (shell.described.iter())
+        .filter_map(|widget| widget.name.clone())
+        .collect()
+}
+
+pub(super) fn shows(shell: &Shell, text: &str) -> bool {
+    names(shell).iter().any(|name| name.contains(text))
+}
+
+/// A shell with a new clothing project named `demo` in `dir` open, settled.
+pub(super) fn a_clothing_shell(dir: &Path) -> Shell {
+    let mut draft = NewProject::new(Template::Clothing, dir.to_path_buf());
+    draft.set_name("demo".into());
+    let file = draft.create().expect("a clothing project").file;
+    let mut shell = Shell::new(ThemeChoice::Dark);
+    shell.state.load_project_from(file);
+    shell.settled();
+    shell
 }
 
 /// A widget AccessKit described in a frame.

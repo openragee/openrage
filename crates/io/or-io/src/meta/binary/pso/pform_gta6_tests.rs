@@ -111,7 +111,7 @@ fn document_with(map_subtype: u8, text: &[u8], hashes: bool) -> Vec<u8> {
 }
 
 fn open(bytes: &[u8]) -> Result<(MetaInstance, MetaLayout)> {
-    parse_meta_binary_full(&SchemaLibrary::default(), bytes, &mut Diagnostics::strict())
+    parse_meta_binary_full(&SchemaLibrary::default(), bytes, &mut DecodeGaps::strict())
 }
 
 fn write(instance: &MetaInstance, layout: &MetaLayout) -> Result<Vec<u8>> {

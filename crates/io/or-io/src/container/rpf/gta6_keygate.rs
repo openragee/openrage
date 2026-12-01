@@ -13,7 +13,7 @@
 use sha2::{Digest, Sha256};
 
 use super::gta6_image::{is_self, self_map};
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// The masked snapshot for an Xbox build that `bundled-keys` embeds: inert until the user's own
 /// executable keys it (D18).
@@ -88,8 +88,8 @@ pub fn is_masked(bytes: &[u8]) -> bool {
     bytes.starts_with(MASKED_MAGIC)
 }
 
-fn masked_bad(why: &str) -> IoError {
-    IoError::Invalid {
+fn masked_bad(why: &str) -> Error {
+    Error::Invalid {
         what: "a masked GTA VI key snapshot".into(),
         why: why.into(),
     }
@@ -205,7 +205,7 @@ mod tests {
         let masked = encode_masked(&plain, b"the real executable");
         assert!(matches!(
             decode_masked(&masked, b"a different executable"),
-            Err(IoError::Invalid { .. })
+            Err(Error::Invalid { .. })
         ));
     }
 

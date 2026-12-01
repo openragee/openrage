@@ -266,12 +266,10 @@ pub struct At {
 pub struct Record(pub Value);
 
 impl Record {
-    /// The record of `entity`.
     pub fn entity(entity: &CEntityDefAny) -> Result<Self, String> {
         entity.to_value().map(Self).map_err(|e| e.to_string())
     }
 
-    /// The record of `archetype`.
     pub fn archetype(archetype: &CBaseArchetypeDefAny) -> Result<Self, String> {
         archetype.to_value().map(Self).map_err(|e| e.to_string())
     }

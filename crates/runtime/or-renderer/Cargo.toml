@@ -6,7 +6,7 @@ authors.workspace = true
 license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "GPU rendering for GTA V particle effects preview"
+description = "The wgpu viewport: models, particle effects and the GTA V and GTA VI worlds, drawn with the game's own shaders"
 
 [features]
 # The tests that need a real GPU adapter. Off by default.
@@ -65,12 +65,6 @@ or-world-gta6.workspace = true
 or-transport.workspace = true
 # The workers that build a GTA VI pass: no more at once than the machine spares.
 or-job.workspace = true
-
-# Pre-flighting WGSL before wgpu sees it, since wgpu answers a bad module with
-# a panic rather than an error. Shared with the shader baker so both ends of
-# the pipeline reject the same set — see the crate docs.
-
-serde.workspace = true
 serde_json.workspace = true
 
 # DXC, loaded from the file Direct3D 12 compiles with, through the bindings wgpu's backend uses

@@ -25,7 +25,7 @@ use crate::validate::{self, Problem};
 /// Why a world file would not be written.
 #[derive(Debug, thiserror::Error)]
 pub enum WriteError {
-    #[error("{0} structural problem(s) the game would misread: {}", .1.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))]
+    #[error("{0} structural problem(s) the game would misread: {problems}", problems = .1.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))]
     Structural(usize, Vec<Problem>),
     #[error("not a CMapData")]
     NotAMap,
@@ -204,14 +204,10 @@ fn set_vec3(root: &mut MetaInstance, key: u32, value: glam::Vec3) -> bool {
             *slot = new;
             changed
         }
-        Some(slot @ Value::Vec4(_)) => {
-            let old = match slot {
-                Value::Vec4(a) => *a,
-                _ => unreachable!(),
-            };
-            let new = Value::Vec4([value.x, value.y, value.z, old[3]]);
-            let changed = *slot != new;
-            *slot = new;
+        Some(Value::Vec4(a)) => {
+            let new = [value.x, value.y, value.z, a[3]];
+            let changed = *a != new;
+            *a = new;
             changed
         }
         _ => false,

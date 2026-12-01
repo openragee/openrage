@@ -134,7 +134,7 @@ fn run(work: Work, watch: or_media::opus::Watch<'_>) -> Result<Made, String> {
                     e = e
                 )
             })?;
-            let (pcm, rate, channels) = read_wav(&wav)?;
+            let (pcm, rate, channels) = read_wav(&wav).map_err(|e| e.to_string())?;
             let edited =
                 or_media::opus::replaced_watched(&file, stream, &pcm, rate, channels, watch);
             Ok(Made::Replaced(edited.map_err(|e| e.to_string())?, from))

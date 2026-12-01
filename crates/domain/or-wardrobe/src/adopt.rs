@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use or_project::adopt::{Recognised, Recogniser, Unplaced, Write};
+use or_project::content::folder::start_folder;
 use or_project::content::Content;
 use or_project::{Contribution, Module, ModuleKind, Origin, Output};
 
@@ -16,7 +17,7 @@ use crate::facts::{inspect, Depth};
 use crate::import::{self, Options};
 use crate::model::{Wardrobe, FILE};
 use crate::names;
-use crate::plan::{module_folder, plan};
+use crate::plan::{plan, WHAT};
 
 /// The id of the clothing content an adoption makes.
 const ID: &str = "clothing";
@@ -186,14 +187,8 @@ pub fn start_module(project_folder: &Path, module: &Module, pack: &str) -> Resul
             "{pack:?} is not a name for a pack: it is lower case letters, digits and underscores, from a letter"
         ));
     }
-    let folder = module_folder(project_folder, module).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    if folder.join(FILE).exists() {
-        return Ok(());
-    }
-    Wardrobe::new(pack)
-        .write(&folder)
-        .map_err(|e| e.to_string())
+    let empty = |folder: &Path| Wardrobe::new(pack).write(folder);
+    start_folder(project_folder, module, WHAT, FILE, empty)
 }
 
 impl Content for Clothing {

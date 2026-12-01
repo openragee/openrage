@@ -28,7 +28,7 @@ fn bytes_of<R: Record>(view: &View<'_, R>) -> Vec<u8> {
 
 /// What the typed API reads of a Legacy dictionary, in the shape of [`Filed`].
 fn typed_legacy(image: Image<'_>) -> Result<Filed, String> {
-    let e = |e: or_io::decl::ViewError| e.to_string();
+    let e = |e: or_io::decl::Error| e.to_string();
     let mut out = Filed::default();
     let dict = View::<Raw<PgDictionary<gen8::GrcTexture>>>::at_offset(image, 0).map_err(e)?;
     out.structs
@@ -58,7 +58,7 @@ fn typed_legacy(image: Image<'_>) -> Result<Filed, String> {
 
 /// What the typed API reads of an Enhanced dictionary, in the shape of [`Filed`].
 fn typed_enhanced(image: Image<'_>) -> Result<Filed, String> {
-    let e = |e: or_io::decl::ViewError| e.to_string();
+    let e = |e: or_io::decl::Error| e.to_string();
     let mut out = Filed::default();
     let dict = View::<Raw<PgDictionary<gen9::GrcTextureG9>>>::at_offset(image, 0).map_err(e)?;
     out.structs.insert(

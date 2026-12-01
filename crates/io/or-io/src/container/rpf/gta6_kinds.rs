@@ -5,26 +5,123 @@ use std::borrow::Cow;
 
 use super::gta6_archive::Gta6Archive;
 
-/// The kind of a 24-byte row whose class byte says only that it holds a file.
+/// The label of a 24-byte row whose class byte says only that it holds a file.
 pub const PLAIN_FILE: &str = "file";
 
+/// What an entry is, as a row's class byte or type code names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Gta6Kind {
+    Archive,
+    Resource,
+    MoveNetwork,
+    Gfx,
+    Pso,
+    /// Its body is an offset table of object trees, `OtherBody::ObjectTrees`.
+    ObjectTrees,
+    SpanGrid,
+    HeightMap,
+    /// Its rows hold XML, PSO and movies alike.
+    File,
+    Drawable,
+    Fragment,
+    DrawableDictionary,
+    TextureDictionary,
+    Bound,
+    HeaderlessMetadata,
+    AccelerationStructure,
+    AccelerationDictionary,
+    Resource0x12,
+    ClipDictionary,
+    Resource0x45,
+    Animation,
+    Particles,
+    MapData,
+    MapTypes,
+    Resource0x4d,
+    NavigationMesh,
+    FrameFilterDictionary,
+    Cloth,
+    ScriptProgram,
+    KeyedBlobDescriptor,
+    Dictionary,
+    NavigationOctree,
+    NeighbourTable,
+    MorphTarget,
+    AssetIndex,
+    TextTable,
+    KeyedBlob,
+    NavigationMetadata,
+}
+
+impl Gta6Kind {
+    /// The kind of a row: its class byte where it is a 24-byte row, else its type code; `None` where no table names it.
+    pub fn of(class: Option<u8>, type_code: Option<u32>) -> Option<Self> {
+        match (class, type_code) {
+            (Some(class), _) => Some(CLASSES.iter().find(|(byte, _)| *byte == class)?.1),
+            (None, Some(code)) => Some(TYPES.iter().find(|(c, _)| *c == kind_code(code))?.1),
+            (None, None) => None,
+        }
+    }
+
+    /// The words a person reads for the kind.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Archive => "archive",
+            Self::Resource => "resource",
+            Self::MoveNetwork => "MoVE network",
+            Self::Gfx => "GFX",
+            Self::Pso => "PSO",
+            Self::ObjectTrees => "object trees",
+            Self::SpanGrid => "span grid",
+            Self::HeightMap => "height map",
+            Self::File => PLAIN_FILE,
+            Self::Drawable => "drawable",
+            Self::Fragment => "fragment",
+            Self::DrawableDictionary => "drawable dictionary",
+            Self::TextureDictionary => "texture dictionary",
+            Self::Bound => "bound",
+            Self::HeaderlessMetadata => "headerless metadata",
+            Self::AccelerationStructure => "acceleration structure",
+            Self::AccelerationDictionary => "acceleration dictionary",
+            Self::Resource0x12 => "resource 0x12",
+            Self::ClipDictionary => "clip dictionary",
+            Self::Resource0x45 => "resource 0x45",
+            Self::Animation => "animation",
+            Self::Particles => "particles",
+            Self::MapData => "map data",
+            Self::MapTypes => "map types",
+            Self::Resource0x4d => "resource 0x4d",
+            Self::NavigationMesh => "navigation mesh",
+            Self::FrameFilterDictionary => "frame filter dictionary",
+            Self::Cloth => "cloth",
+            Self::ScriptProgram => "script program",
+            Self::KeyedBlobDescriptor => "keyed-blob descriptor",
+            Self::Dictionary => "dictionary",
+            Self::NavigationOctree => "navigation octree",
+            Self::NeighbourTable => "neighbour table",
+            Self::MorphTarget => "morph target",
+            Self::AssetIndex => "asset index",
+            Self::TextTable => "text table",
+            Self::KeyedBlob => "keyed blob",
+            Self::NavigationMetadata => "navigation metadata",
+        }
+    }
+}
+
 /// The kinds a 24-byte row's class byte names.
-pub const CLASSES: [(u8, &str); 10] = [
-    (0x00, "archive"),
-    (0x0B, "resource"),
-    (0x40, "MoVE network"),
-    (0x42, "GFX"),
-    (0x5D, "PSO"),
-    (0x5E, "PSO"),
-    // Its body is an offset table of object trees, `OtherBody::ObjectTrees`.
-    (0x60, "object trees"),
-    (0x68, "span grid"),
-    (0x69, "height map"),
-    // Its rows hold XML, PSO and movies alike.
-    (0xFF, PLAIN_FILE),
+pub const CLASSES: [(u8, Gta6Kind); 10] = [
+    (0x00, Gta6Kind::Archive),
+    (0x0B, Gta6Kind::Resource),
+    (0x40, Gta6Kind::MoveNetwork),
+    (0x42, Gta6Kind::Gfx),
+    (0x5D, Gta6Kind::Pso),
+    (0x5E, Gta6Kind::Pso),
+    (0x60, Gta6Kind::ObjectTrees),
+    (0x68, Gta6Kind::SpanGrid),
+    (0x69, Gta6Kind::HeightMap),
+    (0xFF, Gta6Kind::File),
 ];
 
-/// The kinds a 20-byte row's type code names, one per code of the headerless version table.
 /// The bit of a 20-byte row's type code that says its two sections are stored as raw DEFLATE, over
 /// the code of the row's kind.
 // Measured on the PlayStation 5 build, whose rows without it hold their sections as they are: its
@@ -37,56 +134,54 @@ pub fn kind_code(code: u32) -> u32 {
     code & !TYPE_DEFLATED_BIT
 }
 
-pub const TYPES: [(u32, &str); 36] = [
-    (0x02, "drawable"),
-    (0x03, "fragment"),
-    (0x04, "drawable dictionary"),
-    (0x05, "texture dictionary"),
-    (0x06, "bound"),
-    (0x0B, "headerless metadata"),
-    (0x0F, "acceleration structure"),
-    (0x10, "acceleration dictionary"),
-    (0x11, "acceleration structure"),
-    (0x12, "resource 0x12"),
-    (0x43, "clip dictionary"),
-    (0x45, "resource 0x45"),
-    (0x46, "animation"),
-    (0x48, "particles"),
-    (0x49, "map data"),
-    (0x4A, "map types"),
-    (0x4D, "resource 0x4d"),
-    (0x4E, "animation"),
-    (0x4F, "navigation mesh"),
-    (0x56, "frame filter dictionary"),
-    (0x57, "headerless metadata"),
-    (0x58, "cloth"),
-    (0x59, "script program"),
-    (0x5F, "keyed-blob descriptor"),
-    (0x63, "dictionary"),
-    (0x64, "navigation octree"),
-    (0x65, "neighbour table"),
-    (0x66, "animation"),
-    (0x67, "morph target"),
-    (0x6C, "headerless metadata"),
-    (0x6D, "animation"),
-    (0x6E, "asset index"),
-    (0x6F, "text table"),
-    (0x71, "headerless metadata"),
-    (0x72, "keyed blob"),
-    (0x73, "navigation metadata"),
+/// The kinds a 20-byte row's type code names, one per code of the headerless version table.
+pub const TYPES: [(u32, Gta6Kind); 36] = [
+    (0x02, Gta6Kind::Drawable),
+    (0x03, Gta6Kind::Fragment),
+    (0x04, Gta6Kind::DrawableDictionary),
+    (0x05, Gta6Kind::TextureDictionary),
+    (0x06, Gta6Kind::Bound),
+    (0x0B, Gta6Kind::HeaderlessMetadata),
+    (0x0F, Gta6Kind::AccelerationStructure),
+    (0x10, Gta6Kind::AccelerationDictionary),
+    (0x11, Gta6Kind::AccelerationStructure),
+    (0x12, Gta6Kind::Resource0x12),
+    (0x43, Gta6Kind::ClipDictionary),
+    (0x45, Gta6Kind::Resource0x45),
+    (0x46, Gta6Kind::Animation),
+    (0x48, Gta6Kind::Particles),
+    (0x49, Gta6Kind::MapData),
+    (0x4A, Gta6Kind::MapTypes),
+    (0x4D, Gta6Kind::Resource0x4d),
+    (0x4E, Gta6Kind::Animation),
+    (0x4F, Gta6Kind::NavigationMesh),
+    (0x56, Gta6Kind::FrameFilterDictionary),
+    (0x57, Gta6Kind::HeaderlessMetadata),
+    (0x58, Gta6Kind::Cloth),
+    (0x59, Gta6Kind::ScriptProgram),
+    (0x5F, Gta6Kind::KeyedBlobDescriptor),
+    (0x63, Gta6Kind::Dictionary),
+    (0x64, Gta6Kind::NavigationOctree),
+    (0x65, Gta6Kind::NeighbourTable),
+    (0x66, Gta6Kind::Animation),
+    (0x67, Gta6Kind::MorphTarget),
+    (0x6C, Gta6Kind::HeaderlessMetadata),
+    (0x6D, Gta6Kind::Animation),
+    (0x6E, Gta6Kind::AssetIndex),
+    (0x6F, Gta6Kind::TextTable),
+    (0x71, Gta6Kind::HeaderlessMetadata),
+    (0x72, Gta6Kind::KeyedBlob),
+    (0x73, Gta6Kind::NavigationMetadata),
 ];
 
-/// The kind label of a row: its class byte where it is a 24-byte row, else its type code.
+/// The kind label of a row, [`Gta6Kind::label`] where a table names it, else its class byte or type code in hex.
 pub fn kind_label(class: Option<u8>, type_code: Option<u32>) -> Cow<'static, str> {
+    if let Some(kind) = Gta6Kind::of(class, type_code) {
+        return kind.label().into();
+    }
     match (class, type_code) {
-        (Some(class), _) => CLASSES.iter().find(|(byte, _)| *byte == class).map_or_else(
-            || format!("class {class:#04x}").into(),
-            |(_, l)| (*l).into(),
-        ),
-        (None, Some(code)) => TYPES
-            .iter()
-            .find(|(c, _)| *c == kind_code(code))
-            .map_or_else(|| format!("type {code:#04x}").into(), |(_, l)| (*l).into()),
+        (Some(class), _) => format!("class {class:#04x}").into(),
+        (None, Some(code)) => format!("type {code:#04x}").into(),
         (None, None) => "no row".into(),
     }
 }

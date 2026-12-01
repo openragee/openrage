@@ -209,7 +209,7 @@ fn one(
         return Err("an archive; extract its files first".to_string());
     }
     let bytes = fs::read(path).map_err(|e| format!("read: {e}"))?;
-    let out = retarget_file(&path.to_string_lossy(), &bytes, remap)?;
+    let out = retarget_file(&path.to_string_lossy(), &bytes, remap).map_err(|e| e.to_string())?;
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
     }

@@ -180,7 +180,7 @@ fn verify(
             .map_err(|e| format!("{}: {e}", p.display()))
     };
     let (src_len, cpy_len) = (length(&src, source)?, length(&cpy, copy)?);
-    let in_source = |e: or_io::IoError| format!("{}: {e}", source.display());
+    let in_source = |e: or_io::Error| format!("{}: {e}", source.display());
     let spans = every_table_span(&mut src, keys).map_err(in_source)?;
     let (mounts, mut rows) = rows_of(&mut src, src_len, keys, resolver).map_err(in_source)?;
 
@@ -298,7 +298,7 @@ fn rows_of(
     file_end: u64,
     keys: &GtaViKeys,
     resolver: &NameResolver,
-) -> Result<(Vec<Gta6Mount>, Vec<Row>), or_io::IoError> {
+) -> Result<(Vec<Gta6Mount>, Vec<Row>), or_io::Error> {
     let (mut mounts, mut rows) = (Vec::new(), Vec::new());
     let mut todo = vec![(Gta6Mount::open_root(file, keys)?, String::new())];
     while let Some((mut mount, prefix)) = todo.pop() {
@@ -391,11 +391,8 @@ fn bytes_differing(a: &[u8], b: &[u8]) -> usize {
     common + a.len().abs_diff(b.len())
 }
 
-// Shared with the `rpf9` tests, which use parts of it this file does not.
 #[cfg(test)]
-#[allow(dead_code, clippy::duplicate_mod)]
-#[path = "rpf9_fixture.rs"]
-mod fixture;
+use crate::rpf9_fixture as fixture;
 
 #[cfg(test)]
 mod tests {

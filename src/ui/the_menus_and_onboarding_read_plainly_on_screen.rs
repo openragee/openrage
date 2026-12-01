@@ -5,8 +5,8 @@
 
 use egui::accesskit::Role;
 
-use super::frames_of_the_shell::Shell;
-use super::the_front_door_on_screen::{a_first_launch, a_project, names, shows};
+use super::frames_of_the_shell::{names, shows, Shell};
+use super::the_front_door_on_screen::{a_first_launch, a_project};
 use crate::state::front_door::{Template, TOUR};
 use crate::state::ThemeChoice;
 use crate::ui::commands::{self, Action};

@@ -19,8 +19,9 @@ use or_renderer::game_shaders::lighting::Day;
 use or_title::gta6_day::{DayTables, Moment};
 use or_title::gta6_mount::Mode;
 use or_world::streaming::View;
+use or_world_gta6::index::{Enabled, ModelRef, WorldIndex};
 
-use super::index::{self, Enabled, ModelRef, WorldIndex};
+use super::index;
 use super::sky::Weathers;
 use super::stream::{self, Selected, Streamer};
 use super::texture::{self, OpenPacks, Places};

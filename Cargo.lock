@@ -1576,28 +1576,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "futures"
-version = "0.3.31"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65bc07b1a8bc7c85c5f2e110c476c7389b4554ba72af57d8445ea63a576b0876"
-dependencies = [
- "futures-channel",
- "futures-core",
- "futures-executor",
- "futures-io",
- "futures-sink",
- "futures-task",
- "futures-util",
-]
-
-[[package]]
 name = "futures-channel"
 version = "0.3.31"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2dff15bf788c671c1934e366d07e30c1814a8ef514e1af724a602e8a2fbe1b10"
 dependencies = [
  "futures-core",
- "futures-sink",
 ]
 
 [[package]]
@@ -1605,17 +1589,6 @@ name = "futures-core"
 version = "0.3.31"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "05f29059c0c2090612e8d742178b0580d2dc940c837851ad723096f87af6663e"
-
-[[package]]
-name = "futures-executor"
-version = "0.3.31"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e28d1d997f585e54aebc3f97d39e72338912123a67330d723fdbb564d646c9f"
-dependencies = [
- "futures-core",
- "futures-task",
- "futures-util",
-]
 
 [[package]]
 name = "futures-io"
@@ -1648,12 +1621,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "futures-sink"
-version = "0.3.34"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1944426bf7d03f1d14f708785e4b33efd750b36d48a157b836b3efc15ede8e1d"
-
-[[package]]
 name = "futures-task"
 version = "0.3.31"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1665,11 +1632,9 @@ version = "0.3.31"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9fa08315bb612088cc391249efdc3bc77536f16c91f6cf495e6fbe85b20a4a81"
 dependencies = [
- "futures-channel",
  "futures-core",
  "futures-io",
  "futures-macro",
- "futures-sink",
  "futures-task",
  "memchr",
  "pin-project-lite",
@@ -3047,8 +3012,7 @@ version = "0.5.5"
 dependencies = [
  "bytemuck",
  "bytes",
- "futures",
- "log",
+ "tracing",
  "wide 0.7.33",
 ]
 
@@ -3110,7 +3074,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 1.0.69",
+ "thiserror 2.0.18",
  "tracing",
  "tracing-subscriber",
  "trash",
@@ -3145,7 +3109,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
- "thiserror 1.0.69",
+ "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -3156,8 +3120,6 @@ dependencies = [
  "or-io",
  "or-test-support",
  "or-transport",
- "thiserror 1.0.69",
- "tracing",
 ]
 
 [[package]]
@@ -3227,7 +3189,7 @@ dependencies = [
  "or-world",
  "or-world-gta5",
  "tempfile",
- "thiserror 1.0.69",
+ "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -3278,7 +3240,7 @@ dependencies = [
  "tempfile",
  "texpresso",
  "texture2ddecoder",
- "thiserror 1.0.69",
+ "thiserror 2.0.18",
  "tracing",
  "zopfli",
 ]
@@ -3340,7 +3302,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
- "thiserror 1.0.69",
+ "thiserror 2.0.18",
  "tracing",
  "zip",
 ]
@@ -3353,7 +3315,7 @@ dependencies = [
  "or-test-support",
  "ropus",
  "tempfile",
- "thiserror 1.0.69",
+ "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -3363,7 +3325,6 @@ dependencies = [
  "or-io",
  "or-test-support",
  "serde",
- "thiserror 1.0.69",
 ]
 
 [[package]]
@@ -3380,7 +3341,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
- "thiserror 1.0.69",
+ "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -3404,11 +3365,12 @@ dependencies = [
  "or-job",
  "or-test-support",
  "or-title",
+ "schemars",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
- "thiserror 1.0.69",
+ "thiserror 2.0.18",
  "zip",
 ]
 
@@ -3432,11 +3394,10 @@ dependencies = [
  "pollster",
  "raw-window-handle",
  "rayon",
- "serde",
  "serde_json",
  "sha1",
  "tempfile",
- "thiserror 1.0.69",
+ "thiserror 2.0.18",
  "tracing",
  "wgpu",
  "windows",
@@ -3455,7 +3416,7 @@ dependencies = [
  "serde",
  "sha1",
  "tempfile",
- "thiserror 1.0.69",
+ "thiserror 2.0.18",
  "tracing",
 ]
 
@@ -3478,7 +3439,7 @@ dependencies = [
  "serde_json",
  "sha1",
  "tempfile",
- "thiserror 1.0.69",
+ "thiserror 2.0.18",
  "tracing",
  "tracing-subscriber",
  "wgpu",
@@ -3495,8 +3456,6 @@ dependencies = [
  "or-test-support",
  "or-transport",
  "rayon",
- "serde",
- "thiserror 1.0.69",
  "tracing",
 ]
 
@@ -3539,7 +3498,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 1.0.69",
+ "thiserror 2.0.18",
  "tracing",
  "winreg",
  "zip",
@@ -3567,7 +3526,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
- "thiserror 1.0.69",
+ "thiserror 2.0.18",
  "tracing",
  "zip",
 ]
@@ -3585,7 +3544,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
- "thiserror 1.0.69",
+ "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -3598,7 +3557,7 @@ dependencies = [
  "or-test-support",
  "serde",
  "tempfile",
- "thiserror 1.0.69",
+ "thiserror 2.0.18",
  "tracing",
 ]
 
@@ -3616,7 +3575,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 1.0.69",
+ "thiserror 2.0.18",
  "tracing",
 ]
 
@@ -3634,7 +3593,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 1.0.69",
+ "thiserror 2.0.18",
  "tracing",
 ]
 

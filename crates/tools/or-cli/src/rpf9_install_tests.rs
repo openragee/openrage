@@ -2,12 +2,8 @@
 //! the install tree over a real build where one is given.
 
 use super::*;
-use fixture::Body;
+use crate::rpf9_fixture::{self as fixture, Body};
 use or_io::gta6::hash::name_hash64;
-
-#[allow(dead_code, clippy::duplicate_mod)]
-#[path = "rpf9_fixture.rs"]
-mod fixture;
 
 fn resolver_of(names: &[&str]) -> NameResolver {
     let mut resolver = NameResolver::new();
@@ -50,7 +46,7 @@ fn the_pack_whose_setup_states_order_1_mounts_before_order_2_whatever_their_path
     let registry = pack_registry(root, &build_archives(root), &fixture::keys());
     assert_eq!(registry.packs.len(), 2, "both setups are read");
 
-    let tree = do_tree_install(root, &fixture::keys(), &names).expect("the tree");
+    let tree = cmd_tree_install(root, &fixture::keys(), &names).expect("the tree");
     assert_eq!(tree.archives, vec![first.clone(), later.clone()]);
     // Neither setup states a device name, so each pack is keyed by its folder and neither shadows.
     for (key, archive) in [("pack/a", &later), ("pack/b", &first)] {
@@ -153,7 +149,7 @@ fn the_install_tree_of_the_build_merges_every_archive_in_mount_order() {
             );
         }
     }
-    let tree = do_tree_install(&build, &keys, &NameResolver::new()).expect("the tree");
+    let tree = cmd_tree_install(&build, &keys, &NameResolver::new()).expect("the tree");
     assert_eq!(tree.archives.len(), build_archives(&build).len());
     let at_root = |p: &PathBuf| p.parent() == Some(build.as_path());
     let packs = tree

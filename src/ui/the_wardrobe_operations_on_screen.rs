@@ -8,33 +8,11 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use super::every_control_has_a_name_a_screen_reader_can_speak::mute;
-use super::frames_of_the_shell::Shell;
+use super::frames_of_the_shell::{a_clothing_shell, names, shows, Shell};
 use crate::platform::file_dialogs;
-use crate::state::front_door::{NewProject, Template};
-use crate::state::ThemeChoice;
 use crate::ui::theme;
 
 const C: &str = "mp_m_freemode_01_mp_m_demo";
-
-pub(super) fn a_clothing_shell(dir: &Path) -> Shell {
-    let mut draft = NewProject::new(Template::Clothing, dir.to_path_buf());
-    draft.set_name("demo".into());
-    let file = draft.create().expect("a clothing project").file;
-    let mut shell = Shell::new(ThemeChoice::Dark);
-    shell.state.load_project_from(file);
-    shell.settled();
-    shell
-}
-
-pub(super) fn names(shell: &Shell) -> Vec<String> {
-    (shell.described.iter())
-        .filter_map(|widget| widget.name.clone())
-        .collect()
-}
-
-pub(super) fn shows(shell: &Shell, text: &str) -> bool {
-    names(shell).iter().any(|name| name.contains(text))
-}
 
 pub(super) fn until(shell: &mut Shell, what: &str, done: impl Fn(&Shell) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(30);

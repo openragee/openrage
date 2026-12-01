@@ -166,7 +166,7 @@ pub mod gen8 {
                 image,
                 options,
             )?;
-            let stride = format.legacy_mip_stride(image.width);
+            let stride = format.gen8_mip_stride(image.width);
             let mip_stride = u16::try_from(stride)
                 .map_err(|_| refused(format!("a {stride}-byte row does not fit 16 bits")))?;
             let mut backing_store = encoded.data;
@@ -517,7 +517,7 @@ impl Authored {
         let options = TextureBuildOptions::default();
         let encoded =
             encode_texture_with_options(format, image.width, image.height, &image, &options)?;
-        let stride = format.legacy_mip_stride(image.width);
+        let stride = format.gen8_mip_stride(image.width);
         let stride = u16::try_from(stride)
             .map_err(|_| refused(format!("a {stride}-byte row does not fit 16 bits")))?;
         Ok(Self {
@@ -543,14 +543,14 @@ pub enum Broken {
     #[error("texture {hash:#010x} states a zero-byte payload beside a live pointer, so its pixels would be lost")]
     UnstatedPayload { hash: u32 },
     #[error("{0}")]
-    View(#[from] ViewError),
+    View(#[from] Error),
 }
 
 /// The dictionary's order, and each texture `lost` says would lose its pixels.
 fn check<T: Owned>(
     image: Image<'_>,
     root: usize,
-    lost: fn(&View<'_, Raw<T>>) -> Result<bool, ViewError>,
+    lost: fn(&View<'_, Raw<T>>) -> Result<bool, Error>,
 ) -> Result<(), Broken>
 where
     Raw<T>: Record,

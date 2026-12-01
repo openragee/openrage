@@ -119,6 +119,8 @@ mod retarget;
 mod rpf;
 mod rpf9;
 mod rpf9_diff;
+#[cfg(test)]
+mod rpf9_fixture;
 mod rpf9_write;
 mod script;
 mod search;
@@ -345,8 +347,8 @@ pub fn run(args: &[String]) -> ExitCode {
             };
             with_cli_tracing_at(level, || search::run(rest))
         }
-        "hash" => names::run_hash(rest),
-        "names" => with_cli_tracing(|| names::run_names(rest)),
+        "hash" => names::cmd_hash(rest),
+        "names" => with_cli_tracing(|| names::cmd_names(rest)),
         "hashes" if rest.first().is_some_and(|w| w == "mine" || w == "cross") => {
             with_cli_tracing(|| gta6_names_mine::run(rest))
         }

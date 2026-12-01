@@ -244,7 +244,9 @@ fn a_reopened_dlc_builds_the_pack_it_was_and_every_file_reloads() {
     );
 
     let root = tempfile::tempdir().unwrap();
-    let cook = |source: &Path, scratch: &Path| or_source::cook::cook_source(source, scratch);
+    let cook = |source: &Path, scratch: &Path| {
+        or_source::cook::cook_source(source, scratch).map_err(or_source::cook::sentences)
+    };
     let (made, stopped) = build_all_with(
         &planned,
         root.path(),

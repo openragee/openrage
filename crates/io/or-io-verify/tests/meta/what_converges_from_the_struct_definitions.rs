@@ -11,7 +11,7 @@
 use or_io::meta::binary::{parse_meta_binary_full, write_meta_binary};
 use or_io::meta::canonical::{self, converge, converge_with, NotCanonical};
 use or_io::meta::instance::{parse_meta, HashedString};
-use or_io::meta::{build_library, BinaryFormat, Diagnostics, MetaInstance, SchemaLibrary, Value};
+use or_io::meta::{build_library, BinaryFormat, DecodeGaps, MetaInstance, SchemaLibrary, Value};
 
 /// `CBlockDesc::exportedBy` is sized symbolically, the way 83 members of the
 /// real schema are, so its length has to come from the document.
@@ -97,7 +97,7 @@ fn encode(library: &SchemaLibrary, format: BinaryFormat) -> Vec<u8> {
 }
 
 fn read(bytes: &[u8]) -> MetaInstance {
-    let mut diags = Diagnostics::lenient();
+    let mut diags = DecodeGaps::lenient();
     parse_meta_binary_full(&SchemaLibrary::default(), bytes, &mut diags)
         .expect("reads")
         .0
@@ -179,7 +179,7 @@ fn an_rbf_document_reaches_its_fixed_point_with_no_schema() {
     assert!(!converged.values_moved);
     assert_eq!(converged.bytes, bytes, "a transcription moves nothing");
 
-    let mut diags = Diagnostics::lenient();
+    let mut diags = DecodeGaps::lenient();
     let (root, layout) = parse_meta_binary_full(&empty, &bytes, &mut diags).expect("reads");
     assert_eq!(canonical::export(&root, &layout).unwrap(), RBF_XML);
 }
@@ -201,7 +201,7 @@ fn with_no_schema_the_structure_comes_from_the_documents_type_table() {
         assert!(!converged.values_moved, "{format:?}");
 
         assert_eq!(read(&converged.bytes).type_name, "CMapData");
-        let mut diags = Diagnostics::lenient();
+        let mut diags = DecodeGaps::lenient();
         let (_, layout) =
             parse_meta_binary_full(&empty, &converged.bytes, &mut diags).expect("reads");
         let err = canonical::import(&empty, b"<CNotAThing/>", format, Some(&layout))
@@ -295,7 +295,7 @@ fn a_pointer_array_is_laid_out_the_way_shipped_occluder_maps_store_it() {
         converged.reshaped
     );
 
-    let mut diags = Diagnostics::lenient();
+    let mut diags = DecodeGaps::lenient();
     let (back, layout) =
         parse_meta_binary_full(&SchemaLibrary::default(), &converged.bytes, &mut diags).unwrap();
     let ContainerLayout::Rbm(rbm) = &layout.container else {

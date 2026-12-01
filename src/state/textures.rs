@@ -381,8 +381,6 @@ pub(crate) trait Lookup: or_io::gta5::DrawableTarget {
     /// `texture` as the preview reads it, whether or not it decodes.
     fn wrap(texture: &Self::Texture) -> Texture<'_>;
 
-    fn name_of(texture: &Self::Texture) -> &str;
-
     /// Whether the preview decodes `texture`.
     fn decodes(texture: &Self::Texture) -> bool;
 }
@@ -394,10 +392,6 @@ impl Lookup for Gen8 {
 
     fn wrap(texture: &gen8::GrcTexture) -> Texture<'_> {
         Texture::Owned(Cow::Borrowed(texture))
-    }
-
-    fn name_of(texture: &gen8::GrcTexture) -> &str {
-        &texture.name
     }
 
     fn decodes(_: &gen8::GrcTexture) -> bool {
@@ -414,10 +408,6 @@ impl Lookup for Gen9 {
 
     fn wrap(texture: &gen9::GrcTextureG9) -> Texture<'_> {
         Texture::Enhanced(Cow::Borrowed(texture))
-    }
-
-    fn name_of(texture: &gen9::GrcTextureG9) -> &str {
-        &texture.name
     }
 
     fn decodes(texture: &gen9::GrcTextureG9) -> bool {
@@ -733,7 +723,7 @@ pub(crate) mod rows {
             fn name_in<T: Lookup>(frag: &or_io::gta5::FragType<T>, index: u32) -> Option<String> {
                 let texture = fragment_textures(frag)?.entries.iter().flatten();
                 texture
-                    .map(|t| T::name_of(t).to_string())
+                    .map(|t| T::texture_name(t).to_string())
                     .nth(index as usize)
             }
             let (hash, kind, index) = dict_entry_unpack_part(selection);
@@ -870,7 +860,7 @@ pub(crate) mod rows {
                     .entries
                     .iter()
                     .flatten()
-                    .find(|t| T::name_of(t) == name);
+                    .find(|t| T::texture_name(t) == name);
                 found.filter(|t| T::decodes(t)).map(|t| T::wrap(t))
             }
             if source

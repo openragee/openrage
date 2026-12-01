@@ -1,24 +1,16 @@
-use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{OnceLock, RwLock};
 
-use super::format_handlers::{FormatId, Tier};
+use super::format_handlers::{FormatId, Live, Tier, Tiered};
 use or_io::container::resource::ResourceType;
-use or_io::decl::{Gen8, Gen9, Repair};
-use or_io::gta5::gen8::GrcTexture;
-use or_io::gta5::gen9::GrcTextureG9;
+use or_io::decl::Repair;
 use or_io::gta5::script::ScrProgram;
-use or_io::gta5::File as _;
-use or_io::gta5::{
-    CNavMesh, CPathRegion, CVehicleRecording, CharacterCloth, CrClipDictionary,
-    CrExpressionsDictionary, CrFrameFilterDictionary, FwWaypointRecordingRoute, GtaDrawable,
-    GtaFragType, PgDictionary, PhBoundAny, PtxFxList,
-};
+use or_io::gta5::PhBoundAny;
 use or_io::{Asset, Generation};
 
 use super::document::{DocPayload, ScriptDocument};
 
-pub type ParseFn = fn(&Path, &[u8]) -> Result<DocPayload, String>;
+/// A file of the handler's format, which [`PayloadHandler::open`] passes as the [`FormatId`].
+pub type ParseFn = fn(FormatId, &Path, &[u8]) -> Result<DocPayload, String>;
 
 /// The bytes, rewriting a count a resource states against its run as the [`Repair`] allows, and each count it rewrote.
 pub type SerializeFn = fn(&DocPayload, Repair) -> Result<(Vec<u8>, Vec<String>), String>;
@@ -33,6 +25,11 @@ pub struct PayloadHandler {
 }
 
 impl PayloadHandler {
+    /// The document `data` holds, read as this handler's format.
+    pub fn open(&self, path: &Path, data: &[u8]) -> Result<DocPayload, String> {
+        (self.parse)(self.id, path, data)
+    }
+
     /// The bytes, refusing a count a resource states against its run.
     pub fn save(&self, payload: &DocPayload) -> Result<Vec<u8>, String> {
         (self.serialize)(payload, Repair::Refuse).map(|(bytes, _)| bytes)
@@ -42,115 +39,61 @@ impl PayloadHandler {
 pub(super) static HANDLERS: &[PayloadHandler] = &[
     PayloadHandler {
         id: FormatId::new(ResourceType::Ypt, Generation::Gen8),
-        parse: |_path, data| {
-            let mut list = PtxFxList::<Gen8>::from_bytes(data).map_err(parse_error)?;
-            or_particle::list::canonical(&mut list);
-            Ok(DocPayload::Resource(Asset::Particles(list)))
-        },
-        serialize: |payload, repair| match payload {
-            DocPayload::Resource(Asset::Particles(v)) => {
-                let mut list = v.clone();
-                or_particle::list::canonical(&mut list);
-                list.to_bytes_repairing(repair).map_err(save_error)
-            }
-            other => Err(wrong_payload("Particles", other)),
-        },
+        parse: parse_ypt,
+        serialize: save_ypt,
         empty: || DocPayload::Resource(Asset::Particles(Default::default())),
     },
     PayloadHandler {
         id: FormatId::new(ResourceType::Ypt, Generation::Gen9),
-        parse: |_path, data| {
-            let mut list = PtxFxList::<Gen9>::from_bytes(data).map_err(parse_error)?;
-            or_particle::list::canonical(&mut list);
-            Ok(DocPayload::Resource(Asset::ParticlesGen9(list)))
-        },
-        serialize: |payload, repair| match payload {
-            DocPayload::Resource(Asset::ParticlesGen9(v)) => {
-                let mut list = v.clone();
-                or_particle::list::canonical(&mut list);
-                list.to_bytes_repairing(repair).map_err(save_error)
-            }
-            other => Err(wrong_payload("ParticlesGen9", other)),
-        },
+        parse: parse_ypt,
+        serialize: save_ypt,
         empty: || DocPayload::Resource(Asset::ParticlesGen9(Default::default())),
     },
     PayloadHandler {
         id: FormatId::new(ResourceType::Ytd, Generation::Gen8),
-        parse: |_path, data| {
-            PgDictionary::<GrcTexture>::from_bytes(data)
-                .map(|v| DocPayload::Resource(Asset::TextureDict(v)))
-                .map_err(parse_error)
-        },
+        parse: parse_owned,
         serialize: save_resource,
         empty: || DocPayload::Resource(Asset::TextureDict(Default::default())),
     },
     PayloadHandler {
         id: FormatId::new(ResourceType::Ytd, Generation::Gen9),
-        parse: |_path, data| {
-            PgDictionary::<GrcTextureG9>::from_bytes(data)
-                .map(|v| DocPayload::Resource(Asset::TextureDictGen9(v)))
-                .map_err(parse_error)
-        },
+        parse: parse_owned,
         serialize: save_resource,
         empty: || DocPayload::Resource(Asset::TextureDictGen9(Default::default())),
     },
     PayloadHandler {
         id: FormatId::new(ResourceType::Ydr, Generation::Gen8),
-        parse: |_path, data| {
-            GtaDrawable::<Gen8>::from_bytes(data)
-                .map(|v| DocPayload::Resource(Asset::Drawable(v)))
-                .map_err(parse_error)
-        },
+        parse: parse_owned,
         serialize: save_resource,
         empty: || DocPayload::Resource(Asset::Drawable(Default::default())),
     },
     PayloadHandler {
         id: FormatId::new(ResourceType::Ydr, Generation::Gen9),
-        parse: |_path, data| {
-            GtaDrawable::<Gen9>::from_bytes(data)
-                .map(|v| DocPayload::Resource(Asset::DrawableGen9(v)))
-                .map_err(parse_error)
-        },
+        parse: parse_owned,
         serialize: save_resource,
         empty: || DocPayload::Resource(Asset::DrawableGen9(Default::default())),
     },
     PayloadHandler {
         id: FormatId::new(ResourceType::Ydd, Generation::Gen8),
-        parse: |_path, data| {
-            PgDictionary::<GtaDrawable<Gen8>>::from_bytes(data)
-                .map(|v| DocPayload::Resource(Asset::DrawableDict(v)))
-                .map_err(parse_error)
-        },
+        parse: parse_owned,
         serialize: save_resource,
         empty: || DocPayload::Resource(Asset::DrawableDict(Default::default())),
     },
     PayloadHandler {
         id: FormatId::new(ResourceType::Ydd, Generation::Gen9),
-        parse: |_path, data| {
-            PgDictionary::<GtaDrawable<Gen9>>::from_bytes(data)
-                .map(|v| DocPayload::Resource(Asset::DrawableDictGen9(v)))
-                .map_err(parse_error)
-        },
+        parse: parse_owned,
         serialize: save_resource,
         empty: || DocPayload::Resource(Asset::DrawableDictGen9(Default::default())),
     },
     PayloadHandler {
         id: FormatId::new(ResourceType::Yft, Generation::Gen8),
-        parse: |_path, data| {
-            GtaFragType::<Gen8>::from_bytes(data)
-                .map(|v| DocPayload::Resource(Asset::Fragment(v)))
-                .map_err(parse_error)
-        },
+        parse: parse_owned,
         serialize: save_resource,
         empty: || DocPayload::Resource(Asset::Fragment(Default::default())),
     },
     PayloadHandler {
         id: FormatId::new(ResourceType::Yft, Generation::Gen9),
-        parse: |_path, data| {
-            GtaFragType::<Gen9>::from_bytes(data)
-                .map(|v| DocPayload::Resource(Asset::FragmentGen9(v)))
-                .map_err(parse_error)
-        },
+        parse: parse_owned,
         serialize: save_resource,
         empty: || DocPayload::Resource(Asset::FragmentGen9(Default::default())),
     },
@@ -158,11 +101,7 @@ pub(super) static HANDLERS: &[PayloadHandler] = &[
     // layout whatever install ships it, so the Legacy handler is the Enhanced one.
     PayloadHandler {
         id: FormatId::new(ResourceType::Ybn, Generation::Gen8),
-        parse: |_path, data| {
-            PhBoundAny::from_bytes(data)
-                .map(|v| DocPayload::Resource(Asset::Bounds(v)))
-                .map_err(parse_error)
-        },
+        parse: parse_owned,
         serialize: save_resource,
         // A blank bound is a sphere: its type is zero.
         empty: || {
@@ -171,21 +110,13 @@ pub(super) static HANDLERS: &[PayloadHandler] = &[
     },
     PayloadHandler {
         id: FormatId::new(ResourceType::Yld, Generation::Gen8),
-        parse: |_path, data| {
-            PgDictionary::<CharacterCloth>::from_bytes(data)
-                .map(|v| DocPayload::Resource(Asset::ClothDict(v)))
-                .map_err(parse_error)
-        },
+        parse: parse_owned,
         serialize: save_resource,
         empty: || DocPayload::Resource(Asset::ClothDict(Default::default())),
     },
     PayloadHandler {
         id: FormatId::new(ResourceType::Ycd, Generation::Gen8),
-        parse: |_path, data| {
-            CrClipDictionary::from_bytes(data)
-                .map(|v| DocPayload::Resource(Asset::Clips(v)))
-                .map_err(parse_error)
-        },
+        parse: parse_owned,
         serialize: save_resource,
         empty: || DocPayload::Resource(Asset::Clips(Default::default())),
     },
@@ -193,21 +124,13 @@ pub(super) static HANDLERS: &[PayloadHandler] = &[
     // `.yfd` at 4 and `.ynd` at 1, so the Legacy handler is the Enhanced one.
     PayloadHandler {
         id: FormatId::new(ResourceType::Yed, Generation::Gen8),
-        parse: |_path, data| {
-            CrExpressionsDictionary::from_bytes(data)
-                .map(|v| DocPayload::Resource(Asset::ExpressionDict(v)))
-                .map_err(parse_error)
-        },
+        parse: parse_owned,
         serialize: save_resource,
         empty: || DocPayload::Resource(Asset::ExpressionDict(Default::default())),
     },
     PayloadHandler {
         id: FormatId::new(ResourceType::Yfd, Generation::Gen8),
-        parse: |_path, data| {
-            CrFrameFilterDictionary::from_bytes(data)
-                .map(|v| DocPayload::Resource(Asset::FrameFilterDict(v)))
-                .map_err(parse_error)
-        },
+        parse: parse_owned,
         serialize: save_resource,
         empty: || DocPayload::Resource(Asset::FrameFilterDict(Default::default())),
     },
@@ -216,53 +139,33 @@ pub(super) static HANDLERS: &[PayloadHandler] = &[
         // shows its described root grid. A retail install ships four `.ybd`
         // and only one of them is at a version this build reads.
         id: FormatId::new(ResourceType::Ybd, Generation::Gen8),
-        parse: |_path, data| {
-            PgDictionary::<PhBoundAny>::from_bytes(data)
-                .map(|v| DocPayload::Resource(Asset::BoundsDict(v)))
-                .map_err(parse_error)
-        },
+        parse: parse_owned,
         serialize: save_resource,
         empty: || DocPayload::Resource(Asset::BoundsDict(Default::default())),
     },
     PayloadHandler {
         id: FormatId::new(ResourceType::Ynd, Generation::Gen8),
-        parse: |_path, data| {
-            CPathRegion::from_bytes(data)
-                .map(|v| DocPayload::Resource(Asset::PathRegion(v)))
-                .map_err(parse_error)
-        },
+        parse: parse_owned,
         serialize: save_resource,
         empty: || DocPayload::Resource(Asset::PathRegion(Default::default())),
     },
     PayloadHandler {
         id: FormatId::new(ResourceType::Ynv, Generation::Gen8),
-        parse: |_path, data| {
-            CNavMesh::from_bytes(data)
-                .map(|v| DocPayload::Resource(Asset::NavMesh(v)))
-                .map_err(parse_error)
-        },
+        parse: parse_owned,
         serialize: save_resource,
         empty: || DocPayload::Resource(Asset::NavMesh(Default::default())),
     },
     PayloadHandler {
         // No `DocumentKind`: a `.yvr` opens as `Registered` and shows its described root grid.
         id: FormatId::new(ResourceType::Yvr, Generation::Gen8),
-        parse: |_path, data| {
-            CVehicleRecording::from_bytes(data)
-                .map(|v| DocPayload::Resource(Asset::VehicleRecording(v)))
-                .map_err(parse_error)
-        },
+        parse: parse_owned,
         serialize: save_resource,
         empty: || DocPayload::Resource(Asset::VehicleRecording(Default::default())),
     },
     PayloadHandler {
         // No `DocumentKind`: a `.ywr` opens as `Registered` and shows its described root grid.
         id: FormatId::new(ResourceType::Ywr, Generation::Gen8),
-        parse: |_path, data| {
-            FwWaypointRecordingRoute::from_bytes(data)
-                .map(|v| DocPayload::Resource(Asset::WaypointRecording(v)))
-                .map_err(parse_error)
-        },
+        parse: parse_owned,
         serialize: save_resource,
         empty: || DocPayload::Resource(Asset::WaypointRecording(Default::default())),
     },
@@ -270,7 +173,7 @@ pub(super) static HANDLERS: &[PayloadHandler] = &[
         // No `DocumentKind`: a `.ysc` opens as `Registered`, and both shipped
         // versions read at one layout, so there is no Gen9 row.
         id: FormatId::new(ResourceType::Ysc, Generation::Gen8),
-        parse: |_path, data| {
+        parse: |_id, _path, data| {
             let program = ScrProgram::from_bytes(data).map_err(parse_error)?;
             ScriptDocument::of(&program)
                 .map(ScriptDocument::into_payload)
@@ -286,7 +189,7 @@ pub(super) static HANDLERS: &[PayloadHandler] = &[
 
 #[derive(Default)]
 pub struct PayloadRegistry {
-    tiers: HashMap<Tier, HashMap<FormatId, PayloadHandler>>,
+    tiers: Tiered<FormatId, PayloadHandler>,
 }
 
 impl PayloadRegistry {
@@ -303,10 +206,7 @@ impl PayloadRegistry {
     }
 
     pub fn register_at(&mut self, tier: Tier, handler: PayloadHandler) {
-        self.tiers
-            .entry(tier)
-            .or_default()
-            .insert(handler.id, handler);
+        self.tiers.insert(tier, handler.id, handler);
     }
 
     pub fn register(&mut self, handler: PayloadHandler) {
@@ -314,24 +214,12 @@ impl PayloadRegistry {
     }
 
     pub fn get(&self, resource: ResourceType, target: Generation) -> Option<PayloadHandler> {
-        self.exact(FormatId::new(resource, target))
-            .or_else(|| self.exact(FormatId::new(resource, Generation::Gen8)))
-    }
-
-    fn exact(&self, id: FormatId) -> Option<PayloadHandler> {
-        for tier in [Tier::Preferred, Tier::Standard, Tier::Fallback] {
-            if let Some(found) = self.tiers.get(&tier).and_then(|m| m.get(&id)) {
-                return Some(*found);
-            }
-        }
-        None
+        let exact = |target: Generation| self.tiers.get(&FormatId::new(resource, target)).copied();
+        exact(target).or_else(|| exact(Generation::Gen8))
     }
 }
 
-fn live() -> &'static RwLock<PayloadRegistry> {
-    static LIVE: OnceLock<RwLock<PayloadRegistry>> = OnceLock::new();
-    LIVE.get_or_init(|| RwLock::new(PayloadRegistry::builtin()))
-}
+static LIVE: Live<PayloadRegistry> = Live::new(PayloadRegistry::builtin);
 
 // A registration seam: called by nothing in-tree by definition, and the
 // third of the three registrations a format costs. Retires when a plugin
@@ -342,17 +230,11 @@ pub fn register(handler: PayloadHandler) {
 }
 
 pub fn register_at(tier: Tier, handler: PayloadHandler) {
-    live()
-        .write()
-        .expect("payload table poisoned")
-        .register_at(tier, handler);
+    LIVE.write(|registry| registry.register_at(tier, handler));
 }
 
 pub fn handler_for(resource: ResourceType, target: Generation) -> Option<PayloadHandler> {
-    live()
-        .read()
-        .expect("payload table poisoned")
-        .get(resource, target)
+    LIVE.read(|registry| registry.get(resource, target))
 }
 
 pub(super) fn handler_for_payload(payload: &DocPayload) -> Option<PayloadHandler> {
@@ -360,10 +242,43 @@ pub(super) fn handler_for_payload(payload: &DocPayload) -> Option<PayloadHandler
     handler_for(resource, payload.generation())
 }
 
+/// The owned root or-io reads: `id` names the format and the file's RSC7 version its target.
+fn parse_owned(id: FormatId, _path: &Path, data: &[u8]) -> Result<DocPayload, String> {
+    or_io::from_bytes_as(data, id.resource.extension())
+        .map(DocPayload::Resource)
+        .map_err(parse_error)
+}
+
+fn parse_ypt(id: FormatId, path: &Path, data: &[u8]) -> Result<DocPayload, String> {
+    let mut payload = parse_owned(id, path, data)?;
+    if let DocPayload::Resource(asset) = &mut payload {
+        canonical_particles(asset);
+    }
+    Ok(payload)
+}
+
+fn save_ypt(payload: &DocPayload, repair: Repair) -> Result<(Vec<u8>, Vec<String>), String> {
+    let DocPayload::Resource(asset) = payload else {
+        return save_resource(payload, repair);
+    };
+    let mut asset = asset.clone();
+    canonical_particles(&mut asset);
+    asset.to_bytes_repairing(repair).map_err(save_error)
+}
+
+/// A `.ypt`'s canonical step, which keys an event rebound by name to its new emitter rule.
+fn canonical_particles(asset: &mut Asset) {
+    match asset {
+        Asset::Particles(list) => or_particle::list::canonical(list),
+        Asset::ParticlesGen9(list) => or_particle::list::canonical(list),
+        _ => {}
+    }
+}
+
 fn save_resource(payload: &DocPayload, repair: Repair) -> Result<(Vec<u8>, Vec<String>), String> {
     match payload {
         DocPayload::Resource(asset) => asset.to_bytes_repairing(repair).map_err(save_error),
-        other => Err(wrong_payload("Resource", other)),
+        other => Err(format!("a {:?} document is not a resource", other.kind())),
     }
 }
 
@@ -373,13 +288,6 @@ fn parse_error(e: impl std::fmt::Display) -> String {
 
 fn save_error(e: impl std::fmt::Display) -> String {
     e.to_string()
-}
-
-fn wrong_payload(expected: &str, got: &DocPayload) -> String {
-    format!(
-        "internal: the {expected} writer was handed a {:?} payload",
-        got.kind()
-    )
 }
 
 /// The corpus files of `extension` at the format's Enhanced RSC7 version: an Enhanced install also ships a `.ytd` at `.ynv`'s.
@@ -474,6 +382,26 @@ mod tests {
                 .is_err(),
             "nothing writes a .ysc"
         );
+    }
+
+    #[test]
+    fn every_blank_reads_back_as_its_own_format() {
+        for handler in HANDLERS
+            .iter()
+            .filter(|h| h.id.resource != ResourceType::Ysc)
+        {
+            let blank = (handler.empty)();
+            let bytes = handler.save(&blank).expect("a blank saves");
+            let read = handler
+                .open(Path::new("blank"), &bytes)
+                .unwrap_or_else(|e| panic!("{:?} does not read its own blank: {e}", handler.id));
+            assert_eq!(
+                (read.kind(), read.generation()),
+                (blank.kind(), blank.generation()),
+                "{:?}",
+                handler.id
+            );
+        }
     }
 
     /// A save applying OpenRage's fixes still runs a `.ypt`'s canonical step, which keys an event rebound by name to its new emitter rule.

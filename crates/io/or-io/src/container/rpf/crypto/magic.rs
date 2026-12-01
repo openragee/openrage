@@ -11,7 +11,8 @@ use std::path::Path;
 use flate2::read::DeflateDecoder;
 use std::io::Read;
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
+use crate::hash::literal_string_hash;
 
 use super::aes;
 use super::dotnet_random::DotNetRandom;
@@ -37,7 +38,7 @@ pub const MAGIC_INFLATED_SIZE: usize =
 pub fn decode_magic_blob(magic: &[u8], unmask_key: &[u8; PC_AES_KEY_LEN]) -> Result<Gta5Keys> {
     let inflated = unmask_and_inflate(magic, unmask_key)?;
     if inflated.len() < MAGIC_INFLATED_SIZE {
-        return Err(IoError::KeyExtractionFailed(format!(
+        return Err(Error::KeyExtractionFailed(format!(
             "magic.dat inflated payload too small: {} < {}",
             inflated.len(),
             MAGIC_INFLATED_SIZE
@@ -51,7 +52,7 @@ pub(super) fn unmask_and_inflate(
     magic: &[u8],
     unmask_key: &[u8; PC_AES_KEY_LEN],
 ) -> Result<Vec<u8>> {
-    let seed = jenk_hash_bytes(unmask_key) as i32;
+    let seed = literal_string_hash(unmask_key) as i32;
     let mut rng = DotNetRandom::new(seed);
 
     let dbl = magic.len();
@@ -79,7 +80,7 @@ pub(super) fn unmask_and_inflate(
     let mut decoder = DeflateDecoder::new(&db[..]);
     decoder
         .read_to_end(&mut inflated)
-        .map_err(|e| IoError::KeyExtractionFailed(format!("magic deflate: {e}")))?;
+        .map_err(|e| Error::KeyExtractionFailed(format!("magic deflate: {e}")))?;
     Ok(inflated)
 }
 
@@ -124,7 +125,7 @@ fn keys_from_inflated(inflated: &[u8], unmask_key: &[u8; PC_AES_KEY_LEN]) -> Res
     }
 
     if !keys.is_complete() {
-        return Err(IoError::KeyExtractionFailed(
+        return Err(Error::KeyExtractionFailed(
             "magic.dat decode produced an incomplete key set".into(),
         ));
     }
@@ -136,24 +137,11 @@ pub fn decode_magic_file<P: AsRef<Path>>(
     unmask_key: &[u8; PC_AES_KEY_LEN],
 ) -> Result<Gta5Keys> {
     let path = magic_path.as_ref();
-    let bytes = std::fs::read(path).map_err(|e| IoError::FileReadFailed {
+    let bytes = std::fs::read(path).map_err(|e| Error::FileReadFailed {
         path: path.to_path_buf(),
         source: e,
     })?;
     decode_magic_blob(&bytes, unmask_key)
-}
-
-pub(super) fn jenk_hash_bytes(data: &[u8]) -> u32 {
-    let mut h: u32 = 0;
-    for b in data {
-        h = h.wrapping_add(*b as u32);
-        h = h.wrapping_add(h << 10);
-        h ^= h >> 6;
-    }
-    h = h.wrapping_add(h << 3);
-    h ^= h >> 11;
-    h = h.wrapping_add(h << 15);
-    h
 }
 
 #[cfg(test)]

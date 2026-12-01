@@ -18,12 +18,11 @@ use or_project::{
     build_all_watched, check_reproducible, BuildError, BuildStep, Container, Cooked, Diff, Loss,
     Memory, MetadataCount, ModuleKind, NameCheck, Plan, Reproducible, Target, Watch,
 };
-use or_source::cook::cook_source;
 use or_wardrobe::sizes::Sizes;
 use or_wardrobe::verify::Check;
 use or_wardrobe::Depth;
 
-use super::build_cooker::source_folders;
+use super::build_cooker::{build_cook, source_folders};
 use super::scan::held;
 use super::{build_name, content_name};
 use crate::state::plugins::extensions::{extend, pack_document, Extension};
@@ -486,7 +485,7 @@ fn one(job: &Job, id: &str, (step, watch): (&AtomicU8, &Watch)) -> LastBuild {
         &planned,
         &job.root,
         &job.remap,
-        Some(&cook_source),
+        Some(&build_cook),
         &entered,
         watch,
     );
@@ -509,7 +508,7 @@ fn one(job: &Job, id: &str, (step, watch): (&AtomicU8, &Watch)) -> LastBuild {
     }
     if job.reproducible || job.container.output(id).is_some_and(verifies) {
         for (plan, one) in planned.iter().zip(&mut built) {
-            check_reproducible(plan, one, &job.root, &job.remap, Some(&cook_source));
+            check_reproducible(plan, one, &job.root, &job.remap, Some(&build_cook));
         }
     }
     let split = planned.len() > 1;

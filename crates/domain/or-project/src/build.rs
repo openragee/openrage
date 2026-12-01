@@ -368,7 +368,7 @@ pub fn build_watched(
             ),
         )
         .map_err(io_error(format!("writing {}", marker.display())))?;
-        watch.go_on()?;
+        watch.stop_if_asked()?;
         observe(BuildStep::Swap);
         let kept = swap(&staging, &live, &previous)?;
         Ok((verification, losses, kept, cooking))
@@ -504,7 +504,7 @@ fn cooking<'a>(
             files.push(file.clone());
             continue;
         };
-        watch.go_on()?;
+        watch.stop_if_asked()?;
         watch.progress.now_on(source.display().to_string());
         let output = match cook(source, scratch) {
             Ok(output) => output,
@@ -687,10 +687,16 @@ fn swap(staging: &Path, live: &Path, previous: &Path) -> Result<bool, BuildError
         )))?;
     }
     if let Err(e) = std::fs::rename(staging, live) {
+        let mut what = format!("swapping in {}", live.display());
         if kept {
-            let _ = std::fs::rename(previous, live);
+            if let Err(back) = std::fs::rename(previous, live) {
+                what = format!(
+                    "{what}, and the previous build could not be put back from {} ({back})",
+                    previous.display()
+                );
+            }
         }
-        return Err(io_error(format!("swapping in {}", live.display()))(e));
+        return Err(io_error(what)(e));
     }
     Ok(kept)
 }
@@ -715,9 +721,9 @@ fn write_and_read_back(
         }
     };
     observe(BuildStep::ReadBack);
-    watch.go_on()?;
+    watch.stop_if_asked()?;
     let verification = verify_watched(plan, staging, watch);
-    watch.go_on()?;
+    watch.stop_if_asked()?;
     if verification.problems.is_empty() {
         Ok((verification, losses))
     } else {
@@ -735,8 +741,8 @@ fn write_folder(
     let mut losses = Vec::new();
     let mut done = 0;
     for file in &plan.files {
-        watch.go_on()?;
-        watch.at(&file.path, done, plan.totals.bytes);
+        watch.stop_if_asked()?;
+        watch.report(&file.path, done, plan.totals.bytes);
         done += file.bytes();
         let dest = staging.join(&file.path);
         if let Some(parent) = dest.parent() {
@@ -768,7 +774,7 @@ fn write_folder(
             Origin::Cook { .. } => return Err(uncooked(&file.path)),
         }
     }
-    watch.all(plan.totals.bytes);
+    watch.report_done(plan.totals.bytes);
     Ok(losses)
 }
 
@@ -797,7 +803,7 @@ pub(crate) fn moved(
     }
     let moved = retarget_file(path, &data, remap).map_err(|why| BuildError::Retargeting {
         file: path.to_string(),
-        why,
+        why: why.to_string(),
     })?;
     let loss = (!moved.report.0.is_empty()).then(|| Loss {
         path: path.to_string(),
@@ -931,7 +937,7 @@ fn verify_folder(plan: &Plan, folder: &Path, watch: &Watch) -> Verification {
         if watch.cancel.is_set() {
             return found;
         }
-        watch.at(&file.path, done, plan.totals.bytes);
+        watch.report(&file.path, done, plan.totals.bytes);
         done += file.bytes();
         let read = std::fs::read(folder.join(&file.path));
         // ⚠ A source of the game's own content that the cook left as the game has it is not in the build, and the plan alone cannot say it was that.
@@ -954,7 +960,7 @@ fn verify_folder(plan: &Plan, folder: &Path, watch: &Watch) -> Verification {
                 .push(format!("`{}` cannot be read: {e}", file.path)),
         }
     }
-    watch.all(plan.totals.bytes);
+    watch.report_done(plan.totals.bytes);
     for path in files_under(folder) {
         if !plan.files.iter().any(|f| f.path == path) {
             found

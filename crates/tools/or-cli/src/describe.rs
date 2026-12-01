@@ -37,7 +37,7 @@ pub fn print_usage() {
 }
 
 pub fn run(args: &[String]) -> ExitCode {
-    match run_inner(args) {
+    match cmd_describe(args) {
         Ok(code) => code,
         Err(e) if e.is_empty() => ExitCode::SUCCESS,
         Err(e) => {
@@ -155,7 +155,7 @@ impl Totals {
     }
 }
 
-fn run_inner(args: &[String]) -> Result<ExitCode, String> {
+fn cmd_describe(args: &[String]) -> Result<ExitCode, String> {
     let mut root: Option<PathBuf> = None;
     let mut keys: Option<PathBuf> = None;
     let mut glob: Option<String> = None;

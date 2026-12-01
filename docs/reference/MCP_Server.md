@@ -156,15 +156,19 @@ does not continue the first.
 
 ## What a tool can change
 
-- The mounted install is only read.
+- The routes only read the mounted install. Neither they nor `cli` asks the
+  editor's edit mode, so a path the caller names inside an install is written
+  as any other.
 - `extract` and `extract-many` write the paths the caller names, and the
   `wardrobe-` tools change the pack of the project the caller names
   ([routes that change a pack](CLI_Server_Protocol.md#routes-that-change-a-pack)).
 - `rpf9-read` and `rpf9-census` write into the folder the caller names,
   `rpf9-fits` writes nothing, and each other GTA VI write tool writes a new
   archive at `out`, never its source.
-- `cli` writes what its command writes: an `rpf`, `project`, `texture` or
-  `navmesh` command given a path writes there, an install's file included.
+- `cli` writes what its command writes: an `rpf`, `gta6`, `project`,
+  `texture` or `navmesh` command given a path writes there, an install's file
+  included. `["gta6", "mod", "install", INSTALL, ...]` and
+  `["rpf", "defrag", ARCHIVE, "--write"]` change an install's archives in place.
 - A click in a `shots` script reaches every command of the editor.
 
 There is no authentication: the server trusts whoever holds its stdio, as

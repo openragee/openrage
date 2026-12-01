@@ -25,7 +25,7 @@ use or_io::meta::binary::pso::sections::{PmapEntry, PmapHeaderKind, PmapSection,
 use or_io::meta::binary::{parse_meta_binary_full, write_meta_binary};
 use or_io::meta::instance::{parse_meta, write_meta};
 use or_io::meta::{
-    BinaryFormat, Diagnostics, EnumDef, EnumValue, Field, FieldHint, FieldType, MetaInstance,
+    BinaryFormat, DecodeGaps, EnumDef, EnumValue, Field, FieldHint, FieldType, MetaInstance,
     SchemaLibrary, StructDef, Value,
 };
 
@@ -167,7 +167,7 @@ fn a_file_holding_a_named_variant_round_trips() {
     )
     .expect("write");
 
-    let mut diags = Diagnostics::lenient();
+    let mut diags = DecodeGaps::lenient();
     let (back, read_layout) =
         parse_meta_binary_full(support::schema(), &original, &mut diags).expect("re-read");
 

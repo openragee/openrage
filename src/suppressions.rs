@@ -68,6 +68,8 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use or_test_support::rust_files;
+
 /// A lint whose whole subject is surface nobody uses, so silencing one is a
 /// claim that the surface should stay.
 const SILENCING_UNUSED: &[(&str, &str)] = &[
@@ -84,27 +86,6 @@ fn repo_root() -> &'static Path {
 
 fn src_dir() -> PathBuf {
     repo_root().join("src")
-}
-
-fn rust_files(dir: &Path) -> Vec<PathBuf> {
-    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                walk(&path, out);
-            } else if path.extension().is_some_and(|e| e == "rs") {
-                out.push(path);
-            }
-        }
-    }
-
-    let mut out = Vec::new();
-    walk(dir, &mut out);
-    out.sort();
-    out
 }
 
 fn relative(path: &Path) -> String {

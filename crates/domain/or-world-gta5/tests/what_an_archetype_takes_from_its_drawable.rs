@@ -17,7 +17,7 @@ use or_io::container::RpfCryptoProvider;
 use or_io::decl::{File, Gen8, Gen9};
 use or_io::gta5::{GtaDrawable, GtaFragType, PgDictionary};
 use or_io::meta::binary::parse_meta_binary_full;
-use or_io::meta::Diagnostics;
+use or_io::meta::DecodeGaps;
 use or_io::Generation;
 use or_test_support::{game_roots, skip_install, GAME_ROOT_ENV};
 use or_title::game::Game;
@@ -319,7 +319,7 @@ fn census() -> Option<Census> {
                 census.refused.push(format!("{logical}: not in the mount"));
                 continue;
             };
-            let mut diags = Diagnostics::lenient();
+            let mut diags = DecodeGaps::lenient();
             let root = match parse_meta_binary_full(library, &bytes, &mut diags) {
                 Ok((root, _)) => root,
                 Err(e) => {

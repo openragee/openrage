@@ -4,105 +4,23 @@
 //! alignment census. The drawables are the `.ydr` declarations.
 
 mod bound_walk;
+mod drawable_walk;
 
 use std::mem::{offset_of, size_of};
 
-use or_io::decl::{Described, Gen8, Gen9, Plain, Raw, Record, View, ViewError};
+use drawable_walk::{lods, put, run, Walked, E};
+use or_io::decl::{Gen8, Gen9, Raw, View};
 use or_io::desc::Image;
 use or_io::gta5::bounds::PhBound;
-use or_io::gta5::drawable::{gen8, gen9, DrawableTarget, GrmGeometry, GtaDrawable, RmcDrawable};
+use or_io::gta5::drawable::{DrawableTarget, GrmGeometry, GtaDrawable};
 use or_io::gta5::texture_dict::gen9::GrcTextureG9;
-use or_io::gta5::{PgDictionary, RmcLod};
+use or_io::gta5::PgDictionary;
 use or_io::Generation;
 use or_io_verify::gates::{
     self, files, name, offset_of_run, FieldMoved, Filed, Gates, Opened, Overread, Relocated,
 };
 
 const EXT: &str = "ydd";
-
-type E = ViewError;
-
-fn put<R: Record + Described>(out: &mut Filed, v: &View<'_, R>) {
-    out.structs.insert(
-        (View::offset(v), R::name()),
-        Plain::as_bytes(View::get(v)).to_vec(),
-    );
-}
-
-fn run<R: Record + Described>(out: &mut Filed, run: or_io::decl::Run<'_, R>) {
-    for v in run.views() {
-        put(out, &v);
-    }
-}
-
-/// What each target's typed walk reads of the four types Enhanced changed.
-trait Walked: DrawableTarget + Sized {
-    fn buffers(g: &View<'_, Raw<GrmGeometry<Self>>>, out: &mut Filed) -> Result<(), E>;
-    fn shader(s: &View<'_, Raw<Self::InstanceData>>, out: &mut Filed) -> Result<(), E>;
-}
-
-impl Walked for Gen8 {
-    fn buffers(g: &View<'_, Raw<GrmGeometry<Gen8>>>, out: &mut Filed) -> Result<(), E> {
-        if let Some(vb) = g.vertex_buffer()? {
-            put(out, &vb);
-            if let Some(fvf) = vb.fvf()? {
-                put(out, &fvf);
-            }
-        }
-        if let Some(ib) = g.index_buffer()? {
-            put(out, &ib);
-        }
-        Ok(())
-    }
-
-    fn shader(s: &View<'_, Raw<gen8::GrcInstanceData>>, out: &mut Filed) -> Result<(), E> {
-        put(out, s);
-        Ok(())
-    }
-}
-
-impl Walked for Gen9 {
-    fn buffers(g: &View<'_, Raw<GrmGeometry<Gen9>>>, out: &mut Filed) -> Result<(), E> {
-        if let Some(vb) = g.vertex_buffer()? {
-            put(out, &vb);
-            if let Some(srv) = vb.srv()? {
-                put(out, &srv);
-            }
-            if let Some(info) = vb.info()? {
-                put(out, &info);
-            }
-        }
-        if let Some(ib) = g.index_buffer()? {
-            put(out, &ib);
-            if let Some(srv) = ib.srv()? {
-                put(out, &srv);
-            }
-        }
-        Ok(())
-    }
-
-    fn shader(s: &View<'_, Raw<gen9::GrcInstanceDataG9>>, out: &mut Filed) -> Result<(), E> {
-        put(out, s);
-        if let Some(infos) = s.param_infos()? {
-            put(out, &infos);
-            run(out, infos.params()?);
-        }
-        Ok(())
-    }
-}
-
-/// Every non-null level of detail a drawable holds, highest first.
-fn lods<'a, G: DrawableTarget>(
-    image: Image<'a>,
-    d: &View<'a, Raw<RmcDrawable<G>>>,
-) -> Result<Vec<View<'a, Raw<RmcLod<G>>>>, E> {
-    d.lod_group
-        .lods
-        .iter()
-        .filter(|slot| !slot.is_null())
-        .map(|slot| View::at_address(image, slot.raw()))
-        .collect()
-}
 
 /// Every drawable the dictionary holds, as views.
 fn drawables<G: DrawableTarget>(image: Image<'_>) -> Result<Vec<View<'_, Raw<GtaDrawable<G>>>>, E> {

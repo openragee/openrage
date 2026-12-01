@@ -1,4 +1,4 @@
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 use super::channel::{ChannelFormat, FORMAT_COUNT};
 use super::packed::MASK_TABLE;
@@ -211,7 +211,7 @@ pub fn encode_block(
 ) -> Result<EncodedBlock> {
     for (index, table) in tables.iter().enumerate() {
         if !table.is_rectangular() {
-            return Err(IoError::SerializationFailed {
+            return Err(Error::SerializationFailed {
                 offset: 0,
                 message: format!(
                     "DOF {index} sample table is ragged: components have different frame counts"
@@ -219,7 +219,7 @@ pub fn encode_block(
             });
         }
         if table.num_frames() != usize::from(num_frames) {
-            return Err(IoError::SerializationFailed {
+            return Err(Error::SerializationFailed {
                 offset: 0,
                 message: format!(
                     "DOF {index} has {} frames but the block declares {num_frames}",
@@ -442,7 +442,7 @@ fn assemble(planned: &[PlannedChannel], num_frames: u16) -> Result<EncodedBlock>
     data.resize(constant_size as usize + expected, 0);
 
     for section in &sections {
-        let count = u16::try_from(section.len()).map_err(|_| IoError::SerializationFailed {
+        let count = u16::try_from(section.len()).map_err(|_| Error::SerializationFailed {
             offset: 0,
             message: format!("{} channels in one section exceeds u16", section.len()),
         })?;
@@ -475,7 +475,7 @@ fn assemble(planned: &[PlannedChannel], num_frames: u16) -> Result<EncodedBlock>
         constant_size,
         channel_offset,
         num_frames,
-        frame_size: u16::try_from(frame_size_bytes).map_err(|_| IoError::SerializationFailed {
+        frame_size: u16::try_from(frame_size_bytes).map_err(|_| Error::SerializationFailed {
             offset: 0,
             message: format!("frame stride {frame_size_bytes} bytes exceeds u16"),
         })?,
@@ -492,13 +492,13 @@ pub fn reencode_animation<A: AnimationSink + ?Sized>(
 ) -> Result<()> {
     let num_frames = animation.num_frames();
     if num_frames == 0 {
-        return Err(IoError::SerializationFailed {
+        return Err(Error::SerializationFailed {
             offset: 0,
             message: "cannot encode an animation with no frames".to_string(),
         });
     }
     if animation.dof_count() == 0 {
-        return Err(IoError::SerializationFailed {
+        return Err(Error::SerializationFailed {
             offset: 0,
             message: "cannot encode an animation with no DOFs".to_string(),
         });
@@ -529,7 +529,7 @@ pub fn reencode_animation<A: AnimationSink + ?Sized>(
             })
             .collect();
 
-        let frames = u16::try_from(frames_in_block).map_err(|_| IoError::SerializationFailed {
+        let frames = u16::try_from(frames_in_block).map_err(|_| Error::SerializationFailed {
             offset: 0,
             message: format!("{frames_in_block} frames in one block exceeds u16"),
         })?;

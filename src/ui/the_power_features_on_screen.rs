@@ -9,11 +9,11 @@ use std::path::Path;
 use or_wardrobe::edit::Edit;
 use or_wardrobe::query::SavedQuery;
 
-use super::frames_of_the_shell::Shell;
+use super::frames_of_the_shell::{names, shows, Shell};
 use super::the_wardrobe_list_ergonomics_on_screen::{
     id_at, idle, read, rows, run, type_into, with_jackets,
 };
-use super::the_wardrobe_operations_on_screen::{click_on, garments, names, shows, until};
+use super::the_wardrobe_operations_on_screen::{click_on, garments, until};
 use crate::platform::file_dialogs;
 use crate::ui::commands::Action;
 use crate::ui::panels::wardrobe::WardrobeUi;

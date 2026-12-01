@@ -14,7 +14,7 @@ use or_io::meta::binary::rbm::schema::{PsoType, RbmClass, RbmClassEntry, RbmMode
 use or_io::meta::binary::synth::{rbm_layout_for, rbm_layout_for_instance};
 use or_io::meta::binary::{parse_meta_binary_full, write_meta_binary};
 use or_io::meta::instance::value::HashedString;
-use or_io::meta::{BinaryFormat, Diagnostics, MetaInstance, Value};
+use or_io::meta::{BinaryFormat, DecodeGaps, MetaInstance, Value};
 
 const ARRAY_INFO_NAME_HASH: u32 = 0x100;
 
@@ -156,7 +156,7 @@ fn adding_an_entity_to_a_map_encodes_and_reads_back() {
     };
     let bytes = write_meta_binary(BinaryFormat::Rbm, Some(&layout), &map).expect("encodes");
 
-    let mut diags = Diagnostics::lenient();
+    let mut diags = DecodeGaps::lenient();
     let (mut document, donor) = parse_meta_binary_full(lib, &bytes, &mut diags).expect("re-reads");
     assert_eq!(document.type_name, "CMapData");
     assert_eq!(
@@ -191,7 +191,7 @@ fn adding_an_entity_to_a_map_encodes_and_reads_back() {
     );
 
     let grown = or_world_gta5::write::encode(&document, &donor).expect("the fallback encodes");
-    let mut diags = Diagnostics::lenient();
+    let mut diags = DecodeGaps::lenient();
     let (back, _) = parse_meta_binary_full(lib, &grown, &mut diags).expect("the grown map reads");
     assert_eq!(
         entities_of(&back),

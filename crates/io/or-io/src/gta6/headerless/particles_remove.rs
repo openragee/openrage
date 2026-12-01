@@ -58,7 +58,7 @@ pub fn remove_from_particle_effects(
     for (at, bytes) in patches {
         match out.get_mut(at..at + bytes.len()) {
             Some(slot) => slot.copy_from_slice(&bytes),
-            None => return refuse("a word to write is past the section's end"),
+            None => return no("a word to write is past the section's end"),
         }
     }
     let read = read_particle_effects(&out, None)?;
@@ -133,7 +133,7 @@ fn after(stored: &ParticleEffects, r: &ParticleRemovals) -> Result<ParticleEffec
             let emitter = emitter_at.get(ev.emitter).copied().flatten();
             let particle = particle_at.get(ev.particle).copied().flatten();
             let (Some(emitter), Some(particle)) = (emitter, particle) else {
-                return refuse("an event names a rule removed: remove the event too");
+                return no("an event names a rule removed: remove the event too");
             };
             events.push(Event {
                 emitter,
@@ -174,9 +174,7 @@ fn after(stored: &ParticleEffects, r: &ParticleRemovals) -> Result<ParticleEffec
                 continue;
             }
             let Some(&bit) = bits.get(place) else {
-                return refuse(
-                    "a rule's class word does not set one bit for each behaviour it lists",
-                );
+                return no("a rule's class word does not set one bit for each behaviour it lists");
             };
             need(
                 (EVERY_RULE >> bit) & 1 == 0,
@@ -274,7 +272,7 @@ fn plan(
         let at = rule.at as usize;
         shorten(v, at + 0x188, 8, &gone, &mut out)?;
         let Some(kept) = after.particles.iter().find(|q| q.at == rule.at) else {
-            return refuse("a rule whose behaviour is removed is not in the list");
+            return no("a rule whose behaviour is removed is not in the list");
         };
         for (o, w) in super::bits::class_words(kept.class_bits) {
             word(&mut out, at + o, w);
@@ -364,7 +362,7 @@ fn set(v: &Bytes, at: usize, keys: &BTreeSet<u32>, out: &mut Patches) -> Result<
         return Ok(());
     }
     let Some(slots) = MAP_SLOTS.into_iter().find(|&n| n > keys.len()) else {
-        return refuse("a set holds more keys than its slot counts reach");
+        return no("a set holds more keys than its slot counts reach");
     };
     let mut heads = vec![0u64; slots];
     for (key, node) in keys.iter().filter_map(|k| Some((*k, *nodes.get(k)?))) {

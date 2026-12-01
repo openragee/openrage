@@ -166,7 +166,7 @@ pub fn build(
     for (name, body) in entries {
         let e = insert_entry(&mut table, name)?;
         set_new_body(&mut table, e, body).map_err(|err| match err {
-            crate::error::IoError::Invalid { why, .. } => bad(format!("{name}: {why}")),
+            crate::error::Error::Invalid { why, .. } => bad(format!("{name}: {why}")),
             other => other,
         })?;
     }

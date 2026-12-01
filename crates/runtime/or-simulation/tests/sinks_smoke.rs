@@ -3,49 +3,20 @@ mod synthetic;
 use glam::{Mat3, Mat4, Vec3, Vec4};
 use or_particle::behaviour::{FogVolumeBehaviour, LightBehaviour, LiquidBehaviour};
 use or_simulation::{
-    behaviour::{AttractorGeometry, BehaviourImpl, BehaviourParams},
+    behaviour::{AttractorGeometry, BehaviourImpl, BehaviourParams, EmitSink},
     behaviours::{DrawFogVolume, DrawLight, Liquid},
     point::{PointBuffer, PointFlags},
     random::RandomTable,
     random_table::PtxRandomTable,
-    sinks::{
-        AudioEvent, AudioSink, DecalInfo, DecalPoolInfo, DecalPoolSink, DecalSink, DecalTrailInfo,
-        FireInfo, FireSink, FogVolumeInfo, FogVolumeSink, LightInfo, LightSink, LiquidInfo,
-        LiquidSink, PtfxSinks,
-    },
+    sinks::{AudioEvent, AudioSink, FogVolumeInfo, FogVolumeSink, LightInfo, LightSink, PtfxSinks},
 };
 use std::sync::Mutex;
 
 #[derive(Debug, Default)]
 struct CountingSink {
-    fire: Mutex<Vec<FireInfo>>,
-    decal: Mutex<Vec<DecalInfo>>,
-    decal_pool: Mutex<Vec<DecalPoolInfo>>,
-    liquid: Mutex<Vec<LiquidInfo>>,
     fog: Mutex<Vec<FogVolumeInfo>>,
     light: Mutex<Vec<LightInfo>>,
     audio: Mutex<Vec<String>>,
-}
-impl FireSink for CountingSink {
-    fn add_fire(&self, info: FireInfo) {
-        self.fire.lock().unwrap().push(info);
-    }
-}
-impl DecalSink for CountingSink {
-    fn add_decal(&self, info: DecalInfo) {
-        self.decal.lock().unwrap().push(info);
-    }
-    fn add_decal_trail(&self, _info: DecalTrailInfo) {}
-}
-impl DecalPoolSink for CountingSink {
-    fn add_pool_decal(&self, info: DecalPoolInfo) {
-        self.decal_pool.lock().unwrap().push(info);
-    }
-}
-impl LiquidSink for CountingSink {
-    fn add_liquid(&self, info: LiquidInfo) {
-        self.liquid.lock().unwrap().push(info);
-    }
 }
 impl FogVolumeSink for CountingSink {
     fn add_fog_volume(&self, info: FogVolumeInfo) {
@@ -133,8 +104,7 @@ fn make_params<'a>(
 }
 
 #[test]
-fn liquid_pushes_liquid_info_to_sink_after_collision() {
-    let sink = CountingSink::default();
+fn a_liquid_that_collides_is_drained_as_an_emit_where_it_struck() {
     let mut buf = one_alive_point();
     buf.flags[0].insert(PointFlags::HAS_COLLIDED);
     buf.coln_pos[0] = Vec3::new(2.0, 3.0, 4.0);
@@ -146,22 +116,16 @@ fn liquid_pushes_liquid_info_to_sink_after_collision() {
     let rand = RandomTable::new();
     let ptx = PtxRandomTable::default();
     let evo: Vec<f32> = vec![];
-    let bundle = PtfxSinks {
-        fire: None,
-        decal: None,
-        decal_pool: None,
-        liquid: Some(&sink),
-        fog_volume: None,
-        light: None,
-        audio: None,
-    };
-    let params = make_params(&pr, &ef, &em, &rand, &ptx, &evo, bundle);
+    let params = make_params(&pr, &ef, &em, &rand, &ptx, &evo, PtfxSinks::none());
     let beh = Liquid::from_data(LiquidBehaviour::default());
     beh.update_point(0, &mut buf, &params);
-    assert!(
-        !sink.liquid.lock().unwrap().is_empty(),
-        "liquid sink should receive a record after collision"
-    );
+    let mut drained = EmitSink::default();
+    beh.drain_emits(&mut drained);
+    let [emit] = drained.liquid[..] else {
+        panic!("one emit expected: {:?}", drained.liquid);
+    };
+    assert_eq!(emit.pos, Vec3::new(2.0, 3.0, 4.0));
+    assert_eq!(emit.normal, Vec3::Z);
 }
 
 /// A curve that holds `value` for the whole of a life.
@@ -193,10 +157,6 @@ fn fog_of_particle(data: FogVolumeBehaviour, colour: Vec4) -> Vec<FogVolumeInfo>
     let ptx = PtxRandomTable::default();
     let evo: Vec<f32> = vec![];
     let bundle = PtfxSinks {
-        fire: None,
-        decal: None,
-        decal_pool: None,
-        liquid: None,
         fog_volume: Some(&sink),
         light: None,
         audio: None,
@@ -228,10 +188,6 @@ fn light_of(data: LightBehaviour, effect: Mat4, emitter: Mat4) -> Vec<LightInfo>
     let ptx = PtxRandomTable::default();
     let evo: Vec<f32> = vec![];
     let bundle = PtfxSinks {
-        fire: None,
-        decal: None,
-        decal_pool: None,
-        liquid: None,
         fog_volume: None,
         light: Some(&sink),
         audio: None,

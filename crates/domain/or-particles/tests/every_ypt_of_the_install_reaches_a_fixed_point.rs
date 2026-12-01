@@ -75,7 +75,7 @@ fn through(logical: &str, bytes: &[u8]) -> Outcome {
         Err(why) => return Outcome::Refused(why),
     };
     let source = Source::open(&first).unwrap();
-    let target = source.manifest.target.clone();
+    let target = source.manifest.target.slug().to_string();
     let not_fixed = |what: String| Outcome::NotAFixedPoint {
         target: target.clone(),
         what,

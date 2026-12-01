@@ -33,28 +33,13 @@ fn workspace_root() -> PathBuf {
         .to_path_buf()
 }
 
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            rust_files(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
-        }
-    }
-}
-
 /// Every `.rs` under `crates/` and `src/` apart from the envelope and this file,
 /// `tests/` directories included: a suite that hand-builds a header is the
 /// likeliest place for a name to return.
 fn walked_files() -> Vec<PathBuf> {
     let root = workspace_root();
-    let mut files = Vec::new();
-    rust_files(&root.join("crates"), &mut files);
-    rust_files(&root.join("src"), &mut files);
+    let mut files = or_test_support::rust_files(&root.join("crates"));
+    files.extend(or_test_support::rust_files(&root.join("src")));
     files.retain(|p| {
         let s = p.to_string_lossy().replace('\\', "/");
         !s.contains(ENVELOPE) && !s.ends_with("what_still_names_the_envelope.rs")

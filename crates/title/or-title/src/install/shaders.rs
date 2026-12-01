@@ -4,7 +4,7 @@ use std::sync::Arc;
 use crate::install::materials::GtaInstall;
 use crate::vfs::{build_vfs_for_install, VfsBuildError};
 use or_io::container::rpf::crypto::RpfCryptoProvider;
-use or_io::error::IoError;
+use or_io::error::Error;
 
 pub const DEFAULT_SHADER_DIR: &str = "shaders/win32_40_final";
 #[derive(Debug, thiserror::Error)]
@@ -15,7 +15,7 @@ pub enum ShaderExtractError {
     Rpf {
         path: PathBuf,
         #[source]
-        source: IoError,
+        source: Error,
     },
     #[error("No shaders found under `{archive}/{folder}` (is this the right install?)")]
     NoShaders { archive: PathBuf, folder: String },
@@ -26,7 +26,7 @@ pub enum ShaderExtractError {
         archive: PathBuf,
         entry: String,
         #[source]
-        source: IoError,
+        source: Error,
     },
 }
 
@@ -68,7 +68,7 @@ pub fn extract_entries_from_install(
                 .ok_or_else(|| ShaderExtractError::Extract {
                     archive: install.common_rpf(),
                     entry: path.clone(),
-                    source: IoError::FileNotFound(PathBuf::from(&path)),
+                    source: Error::FileNotFound(PathBuf::from(&path)),
                 })?;
         out.push((stem_from_path(&path, &suffix), bytes));
     }

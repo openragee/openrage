@@ -138,7 +138,7 @@ fn draw_shaded(
     crate::render::viewport::light_as_a_studio();
     let mut aimed = false;
     settle_shaded(state, bridge, px, limit, &mut aimed);
-    let (mut large, mut whole) = bridge.read_gta6_frame(px)?;
+    let (mut large, mut whole) = bridge.read_gta6_frame(px, shadow)?;
     if large.pixels().all(|pixel| pixel.0[3] == 0) {
         return Err("has no geometry to draw".into());
     }
@@ -150,7 +150,7 @@ fn draw_shaded(
         );
         bridge.recheck_gta6_lighting();
         settle_shaded(state, bridge, px, LATER_SETTLE, &mut aimed);
-        (large, whole) = bridge.read_gta6_frame(px)?;
+        (large, whole) = bridge.read_gta6_frame(px, shadow)?;
         let retry = mean_brightness(&large);
         if retry < NEAR_BLACK {
             tracing::warn!(
@@ -391,23 +391,99 @@ pub(super) fn kits_from(file: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The start of the name of the placeholder model a character wears where a cutscene hides it.
+/// The start of the name of the placeholder model a character wears where a cutscene hides it,
+/// and of the gore stumps a damaged variant wears in place of a head or limb.
 const HIDDEN: &str = "scextrahiddenpoly";
+const GORE: &str = "gore";
 
-/// What the first character of the kit whose catalogue is at `kit` wears: each part's model
+/// Whether `name` names a ped head drawable (normal or cutscene head).
+fn is_head_model(name: &str) -> bool {
+    name.starts_with("head_") || name.contains("_head_")
+}
+
+/// The first character of `body` that wears a real model, preferring an intact, headed character
+/// over a decapitated/gore variant or one whose drawables are missing from `models`.
+fn pick_character<'a>(
+    body: &'a or_io::gta6::ped_catalogue::PedCatalogue,
+    models: &std::collections::HashMap<u64, &crate::state::Gta6Model>,
+) -> Option<&'a or_io::gta6::ped_catalogue::SetKit> {
+    let mut best: Option<((bool, bool, bool), &'a or_io::gta6::ped_catalogue::SetKit)> = None;
+    for character in body.characters() {
+        let (mut real, mut gore, mut head, mut missing) = (false, false, false, false);
+        for (worn, state) in body.worn(character) {
+            let word = body.worn_state(worn, state).drawable;
+            if word == 0 {
+                continue;
+            }
+            match models.get(&word) {
+                Some(model) if model.name.starts_with(HIDDEN) => {}
+                Some(model) => {
+                    real = true;
+                    if model.name.starts_with(GORE) {
+                        gore = true;
+                    }
+                    if is_head_model(&model.name) {
+                        head = true;
+                    }
+                }
+                None => missing = true,
+            }
+        }
+        if !real {
+            continue;
+        }
+        let rank = (!gore, head, !missing);
+        if best.is_none_or(|(best_rank, _)| rank > best_rank) {
+            best = Some((rank, character));
+            if rank == (true, true, true) {
+                break;
+            }
+        }
+    }
+    best.map(|(_, character)| character)
+}
+
+/// Whether a chosen ped character is a male human, a female human, or another kind (e.g. creature).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PedKind {
+    Male,
+    Female,
+    Other,
+}
+
+fn ped_kind_of(character: &or_io::gta6::ped_catalogue::SetKit) -> PedKind {
+    let tags = character.tag(or_io::string_hash(b"PedType"));
+    let female = or_io::string_hash(b"Female");
+    let male = or_io::string_hash(b"Male");
+    let animal = or_io::string_hash(b"Animal");
+    if tags.contains(&animal) {
+        PedKind::Other
+    } else if tags.contains(&female) {
+        PedKind::Female
+    } else if tags.contains(&male) {
+        PedKind::Male
+    } else {
+        PedKind::Other
+    }
+}
+
+/// What the chosen character of a ped kit wears.
+struct KitDressing<'m> {
+    parts: Vec<(
+        &'m crate::state::Gta6Model,
+        or_io::gta6::ped_assets::PedTextures,
+    )>,
+    kind: PedKind,
+}
+
+/// What the chosen character of the kit whose catalogue is at `kit` wears: each part's model
 /// among `models`, which are by their drawable's word, and the textures of the state it is
 /// worn in, from `lists`.
 fn kit_parts<'m>(
     kit: &crate::state::Gta6Model,
     models: &std::collections::HashMap<u64, &'m crate::state::Gta6Model>,
     lists: &[or_io::gta6::ped_assets::PedAssetList],
-) -> Result<
-    Vec<(
-        &'m crate::state::Gta6Model,
-        or_io::gta6::ped_assets::PedTextures,
-    )>,
-    String,
-> {
+) -> Result<KitDressing<'m>, String> {
     use or_io::container::rpf::{read_rpf9_body, Rpf9Sections};
     use or_io::gta6::{ped_assets, ped_catalogue};
     let file = std::fs::File::open(&kit.archive).map_err(|e| e.to_string())?;
@@ -415,16 +491,9 @@ fn kit_parts<'m>(
     let sections = Rpf9Sections::of(&find, &bytes).ok_or("its catalogue is no resource")?;
     let body = ped_catalogue::open(&sections.virtual_section, &sections.physical)
         .map_err(|e| e.to_string())?;
-    // A character may wear only the placeholder a cutscene hides: the first that wears a model
-    // other than one is taken.
-    let character = (body.characters())
-        .find(|character| {
-            let words = (body.worn(character).into_iter())
-                .map(|(worn, state)| body.worn_state(worn, state).drawable);
-            let mut worn = words.filter_map(|word| models.get(&word));
-            worn.any(|model| !model.name.starts_with(HIDDEN))
-        })
-        .ok_or("no character of its catalogue wears a model found")?;
+    let character =
+        pick_character(&body, models).ok_or("no character of its catalogue wears a model found")?;
+    let kind = ped_kind_of(character);
     let mut parts = Vec::new();
     for (worn, state) in body.worn(character) {
         let state = body.worn_state(worn, state);
@@ -457,12 +526,12 @@ fn kit_parts<'m>(
         );
         parts.push((*model, textures));
     }
-    Ok(parts)
+    Ok(KitDressing { parts, kind })
 }
 
-/// Each kit of `kits`, a catalogue by its name, photographed as the parts its first character
+/// Each kit of `kits`, a catalogue by its name, photographed as the parts its chosen character
 /// wears among `models`: the first is the document, the rest are drawn beside it where they
-/// stand, as a ped's parts all share its skeleton at bind.
+/// stand, posed in a relaxed neutral standing idle for human peds.
 fn photograph_kits(
     state: &mut AppState,
     bridge: &mut RenderBridge,
@@ -487,6 +556,7 @@ fn photograph_kits(
         }
     };
     println!("the build's ped asset lists are read");
+    let poses = crate::render::gta6_ped_pose::load_human_poses(root);
     crate::render::gta6_meshlets::frame_beside(true);
     let mut settle = FIRST_SETTLE;
     for (name, kit) in kits {
@@ -497,8 +567,8 @@ fn photograph_kits(
             tally.kept += 1;
             continue;
         }
-        let parts = match kit_parts(kit, &models, &lists.lists) {
-            Ok(parts) if !parts.is_empty() => parts,
+        let dressing = match kit_parts(kit, &models, &lists.lists) {
+            Ok(dressing) if !dressing.parts.is_empty() => dressing,
             Ok(_) => {
                 tally.record(name, Err("none of its parts was found".into()));
                 continue;
@@ -508,6 +578,13 @@ fn photograph_kits(
                 continue;
             }
         };
+        let parts = dressing.parts;
+        let pose = match dressing.kind {
+            PedKind::Male => poses.male.clone(),
+            PedKind::Female => poses.female.clone(),
+            PedKind::Other => None,
+        };
+        crate::render::gta6_ped_pose::set_active(pose);
         index::dress(Some(
             (parts.iter())
                 .map(|(model, textures)| (drawable_word(&model.name), textures.clone()))
@@ -515,6 +592,7 @@ fn photograph_kits(
         ));
         let beside = (parts[1..].iter())
             .filter_map(|(model, _)| drawable_at(model))
+            .filter(|resource| !is_origin_attached_prop(resource))
             .map(|resource| crate::state::gta6_weapon_parts::Part {
                 place: glam::Mat4::IDENTITY,
                 resource,
@@ -530,10 +608,26 @@ fn photograph_kits(
         });
         tally.record(name, made);
     }
+    crate::render::gta6_ped_pose::set_active(None);
     crate::render::gta6_meshlets::show_beside(None);
     crate::render::gta6_meshlets::frame_beside(false);
     index::dress(None);
     Ok(())
+}
+
+/// Whether `resource` is a local-space wrist/hand prop (such as `watchsmart` or `watchsports`)
+/// authored around `(0, 0, 0)` instead of ped space, which would sit on the floor between the feet
+/// without an attachment transform.
+fn is_origin_attached_prop(resource: &or_io::gta6::headerless::Resource) -> bool {
+    let Some(drawable) = crate::state::gta6_resource::drawable_of(resource, None) else {
+        return false;
+    };
+    let lower = drawable.name.to_ascii_lowercase();
+    let is_watch = lower.starts_with("watch");
+    let near_origin = drawable.box_min[2] > -0.15
+        && drawable.box_max[2] < 0.15
+        && (drawable.box_max[0] - drawable.box_min[0]) < 0.20;
+    is_watch && near_origin
 }
 
 /// The drawable `model` is, or the first a dictionary holds.
@@ -553,10 +647,23 @@ fn drawable_at(model: &crate::state::Gta6Model) -> Option<or_io::gta6::headerles
     let (virtual_section, physical) = resource.sections(&bytes);
     match headerless::read(signature, virtual_section, Some(physical)).ok()? {
         Resource::Dictionary(dictionary) => {
-            (dictionary.entries.into_iter()).find_map(|(_, e)| match e {
-                Ok(Entry::Drawable(drawable)) => Some(Resource::Drawable(*drawable)),
+            let entry_skels =
+                headerless::read_dictionary_skeletons(virtual_section).unwrap_or_default();
+            (dictionary.entries.into_iter()).find_map(|(code, e)| match e {
+                Ok(Entry::Drawable(mut drawable)) => {
+                    if let Some((_, skel)) = entry_skels.iter().find(|(c, _)| *c == code) {
+                        drawable.extra_skeletons.insert(0, skel.clone());
+                    }
+                    Some(Resource::Drawable(*drawable))
+                }
                 _ => None,
             })
+        }
+        Resource::Drawable(mut drawable) => {
+            if let Ok(Some(skel)) = headerless::read_skeleton(virtual_section, false) {
+                drawable.extra_skeletons.insert(0, skel);
+            }
+            Some(Resource::Drawable(drawable))
         }
         other => Some(other),
     }
@@ -648,5 +755,70 @@ mod tests {
         let short = serde_json::json!({ "w_xx_part_01": { "colours": [[1, 2, 3]] } });
         std::fs::write(&file, short.to_string()).expect("written");
         assert!(layers_from(&file).is_err());
+    }
+
+    #[test]
+    fn pick_character_prefers_an_intact_headed_character_over_a_headless_or_gore_variant() {
+        use or_io::gta6::ped_assets::drawable_word;
+        use or_io::gta6::ped_catalogue::{AssetKit, AssetState, PedCatalogue, SetKit, SetMember};
+
+        let char_tags = vec![(
+            or_io::string_hash(b"kitType"),
+            vec![or_io::string_hash(b"Character")],
+        )];
+        let kit = |id, drawable| AssetKit {
+            id,
+            template_name: 0,
+            category: 0,
+            states: vec![AssetState {
+                name: 1,
+                drawable,
+                albedo: 0,
+                normal: 0,
+                material: 0,
+                more: Vec::new(),
+            }],
+            palette: 0,
+            tints: [255; 3],
+            layered: 0,
+        };
+        let shirt = drawable_word("tshirt_mr1_000_full");
+        let gore_head = drawable_word("goreh_mr1_003");
+        let head = drawable_word("head_mr1_base_000_m_full");
+        let catalogue = PedCatalogue {
+            asset_lists: vec![vec![kit(10, shirt), kit(11, gore_head), kit(12, head)]],
+            set_lists: vec![vec![
+                SetKit {
+                    id: 100,
+                    template_name: 0,
+                    scale: 0.0,
+                    members: vec![
+                        SetMember { kit: 10, state: 1 },
+                        SetMember { kit: 11, state: 1 },
+                    ],
+                    tags: char_tags.clone(),
+                },
+                SetKit {
+                    id: 200,
+                    template_name: 0,
+                    scale: 0.0,
+                    members: vec![
+                        SetMember { kit: 10, state: 1 },
+                        SetMember { kit: 12, state: 1 },
+                    ],
+                    tags: char_tags,
+                },
+            ]],
+        };
+        let model = |name: &str| crate::state::Gta6Model {
+            name: name.to_string(),
+            archive: PathBuf::new(),
+            offset: 0,
+        };
+        let m_shirt = model("tshirt_mr1_000_full");
+        let m_head = model("head_mr1_base_000_m_full");
+        let models = std::collections::HashMap::from([(shirt, &m_shirt), (head, &m_head)]);
+        let picked = pick_character(&catalogue, &models).expect("a character is picked");
+        assert_eq!(picked.id, 200);
     }
 }

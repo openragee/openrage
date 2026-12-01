@@ -227,11 +227,10 @@ impl RenderBridge {
     pub fn read_gta6_frame(
         &mut self,
         px: u32,
+        ground: bool,
     ) -> Result<(image::RgbaImage, image::RgbaImage), String> {
         let colour = self.renderer.colour_texture();
         let mut whole = crate::render::read_back::rgba(&self.device, &self.queue, colour, px, px)?;
-        let camera = self.camera.clone();
-        let covered = self.render_pass(&camera, ShadingMode::Solid, px)?;
         // The frame's texture encodes what is written to it, and the game's tone curve has encoded
         // it already: the second encoding is taken off, or every picture is pale.
         let decoded: Vec<u8> = (0..=255u8)
@@ -250,8 +249,23 @@ impl RenderBridge {
             }
         }
         let mut picture = whole.clone();
-        for (pixel, cover) in picture.pixels_mut().zip(covered.pixels()) {
-            pixel.0[3] = cover.0[3];
+        if ground {
+            // With a ground plane laid under the model, Solid separates the model from the ground.
+            let camera = self.camera.clone();
+            let covered = self.render_pass(&camera, ShadingMode::Solid, px)?;
+            for (pixel, cover) in picture.pixels_mut().zip(covered.pixels()) {
+                pixel.0[3] = cover.0[3];
+            }
+        } else {
+            // Without a ground plane, Shaded clears the background to transparent black and
+            // discards uncovered pixels, so the frame itself carries the exact silhouette of
+            // posed meshes, cutouts, strand hair, and forward-only surfaces.
+            for pixel in picture.pixels_mut() {
+                let lit = pixel.0[0] > 0 || pixel.0[1] > 0 || pixel.0[2] > 0;
+                if pixel.0[3] > 0 || lit {
+                    pixel.0[3] = 255;
+                }
+            }
         }
         Ok((picture, whole))
     }

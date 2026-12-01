@@ -656,13 +656,28 @@ pub fn held_streams(vertex_data: &[u8]) -> u32 {
         .fold(0, |bits, slot| bits | 1 << slot)
 }
 
+/// Vertex stream table slots holding the first four skinning blend weights and blend indices.
+const SKIN_WEIGHTS: u32 = 6;
+const SKIN_INDICES: u32 = 7;
+
 /// [`drawing_pass`] by the streams each pass's mesh program reads and those a geometry holds ([`held_streams`]): the pass's place.
 pub fn drawing_pass_at(streams: &[&BTreeSet<u32>], held: u32) -> Option<usize> {
-    let held = |slot: &&u32| **slot < u32::BITS && held >> **slot & 1 == 1;
+    let is_held = |slot: u32| slot < u32::BITS && (held >> slot) & 1 == 1;
+    let geom_skinned = is_held(SKIN_WEIGHTS) && is_held(SKIN_INDICES);
     // The first of those that read as many: `max_by_key` keeps the last.
-    let best = (streams.iter().enumerate().rev()).max_by_key(|(_, streams)| {
-        let missing = streams.len() - streams.iter().filter(held).count();
-        (std::cmp::Reverse(missing), streams.len())
+    let best = (streams.iter().enumerate().rev()).max_by_key(|(_, pass_streams)| {
+        let pass_skinned =
+            pass_streams.contains(&SKIN_WEIGHTS) && pass_streams.contains(&SKIN_INDICES);
+        let present = pass_streams.iter().filter(|&&slot| is_held(slot)).count();
+        let missing = pass_streams.len() - present;
+        // A geometry holding blend weights and indices must prefer a skinned pass even when that
+        // pass also checks optional streams (such as 8-bone weights/indices or morph data) that a
+        // 4-bone garment leaves empty.
+        (
+            geom_skinned && pass_skinned,
+            std::cmp::Reverse(missing),
+            pass_streams.len(),
+        )
     });
     best.map(|(at, _)| at)
 }
@@ -1025,4 +1040,23 @@ pub(crate) fn cmd_scan_effect_use(args: &[String]) -> Result<(), String> {
         println!("  {effects} effects, {geometries} geometries: {reason}");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drawing_pass_at_prefers_skinned_pass_for_four_bone_skinned_geometry() {
+        let unskinned: BTreeSet<u32> = [0, 1, 2, 3, 12, 13].into_iter().collect();
+        let skinned: BTreeSet<u32> = [0, 1, 2, 3, 6, 7, 8, 9, 12, 13, 17].into_iter().collect();
+        let passes = [&unskinned, &skinned];
+        let mask = |slots: &[u32]| slots.iter().fold(0u32, |m, &s| m | (1 << s));
+        // A 4-bone skinned garment holds slots 6 & 7 but leaves 8, 9, 17 empty.
+        let four_bone = mask(&[0, 1, 2, 3, 6, 7, 12, 13]);
+        assert_eq!(drawing_pass_at(&passes, four_bone), Some(1));
+        // A rigid geometry without skinning streams still picks the unskinned pass.
+        let rigid = mask(&[0, 1, 2, 3, 12, 13]);
+        assert_eq!(drawing_pass_at(&passes, rigid), Some(0));
+    }
 }

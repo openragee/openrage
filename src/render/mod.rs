@@ -13,6 +13,7 @@ pub(crate) mod gta6_maps;
 pub(crate) mod gta6_meshlets;
 pub(crate) mod gta6_paint;
 pub(crate) mod gta6_ped;
+pub(crate) mod gta6_ped_pose;
 pub(crate) mod gta6_shaded;
 pub(crate) mod gta6_terrain;
 pub(crate) mod gta6_trace;

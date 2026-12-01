@@ -312,6 +312,16 @@ pub enum Children {
     Stated,
 }
 
+/// How a parent with all its children found gives way to them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Crossing {
+    /// As they fade in: it is as opaque as they are not, and the two are drawn by dithers that leave no pixel bare between them.
+    #[default]
+    Together,
+    /// After them: it stays whole while they fade in, and fades out over the [`FADE`] metres nearer than where they are whole, so that one of the two is whole at every distance.
+    InTurn,
+}
+
 const NONE: u32 = u32::MAX;
 
 struct Loaded {
@@ -387,6 +397,7 @@ pub struct Forest {
     /// Where the camera stood at the last selection, and the scales it had.
     last: Option<(Vec3, [f32; Level::COUNT])>,
     children: Children,
+    crossing: Crossing,
 }
 
 impl Forest {
@@ -400,6 +411,12 @@ impl Forest {
             children,
             ..Self::default()
         }
+    }
+
+    /// The same forest, whose parents give way to their children as `crossing` says.
+    pub fn crossing(mut self, crossing: Crossing) -> Self {
+        self.crossing = crossing;
+        self
     }
 
     /// Whether the map `key` is loaded.
@@ -651,6 +668,12 @@ impl Pass<'_> {
         f32::from(distance_alpha(away, self.reach(at), self.band(at))) / 255.0
     }
 
+    /// How far a parent that gives way in turn has given way to its child `at`: nought to where the child is whole, and gone [`FADE`] metres nearer, in steps of 1/255.
+    fn given_way(&self, at: u32) -> f32 {
+        let away = self.judged(at, self.view.eye);
+        f32::from(distance_alpha(away, self.reach(at) - FADE, FADE)) / 255.0
+    }
+
     fn first_child(&self, at: u32) -> u32 {
         self.forest.links.first_child[at as usize]
     }
@@ -692,9 +715,15 @@ impl Pass<'_> {
         // Over its children, those that stand in for an instance among them: the most opaque, how
         // many are loaded, and whether one that draws at all is not on the device yet.
         let (mut most, mut found, mut held) = (0.0f32, 0u32, false);
+        // How far it has given way to the child it has given way to most, where it gives way in turn.
+        let mut gone = 0.0f32;
+        let in_turn = self.forest.crossing == Crossing::InTurn;
         let mut child = self.first_child(at);
         while child != NONE {
             let alpha = self.by_distance(child);
+            if in_turn {
+                gone = gone.max(self.given_way(child));
+            }
             let id = self.forest.id_of(child);
             let loading = (self.state)(id) == NodeState::Loading;
             // ⚠ A child that holds its parent is waited for though its own children leave it nothing to draw.
@@ -727,6 +756,7 @@ impl Pass<'_> {
         let crosses = !node.batch && stated > 0 && found == stated;
         // How it draws once no child holds it.
         let (free, free_yields) = match crosses && own >= 1.0 {
+            true if in_turn => (1.0 - gone, true),
             true => (1.0 - most, true),
             // A child is as opaque as the most opaque of its parent's.
             false => (shared.unwrap_or(own), false),

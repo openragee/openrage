@@ -6,13 +6,15 @@
 
 use glam::Vec3;
 
-use crate::streaming::{camera_scale, Children, Level, MapBox, View, FADE};
+use crate::streaming::{camera_scale, Children, Crossing, Level, MapBox, View, FADE};
 
 /// How one opened world streams.
 #[derive(Debug, Clone, Copy)]
 pub struct StreamPolicy {
     /// How many children a parent waits for before it fades out for them.
     pub children: Children,
+    /// How a parent with all its children found gives way to them.
+    pub crossing: Crossing,
     /// Whether a camera at the position streams in a map of the boxes.
     pub streams_in: fn(&MapBox, Vec3) -> bool,
     /// What the distances of each level are multiplied by, by `Level as usize`, before the camera's own scale.
@@ -32,6 +34,7 @@ impl Default for StreamPolicy {
     fn default() -> Self {
         Self {
             children: Children::RaisedToLoaded,
+            crossing: Crossing::Together,
             streams_in: within_the_sphere,
             scales: [1.0; Level::COUNT],
             fade: [FADE; Level::COUNT],

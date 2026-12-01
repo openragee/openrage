@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use crate::state::Gate;
 use crate::WorldState;
 use glam::{Affine3A, Vec3};
-use or_world::streaming::{Children, Forest, Level, MapBox, NodeId, NodeState, View};
+use or_world::streaming::{Children, Crossing, Forest, Level, MapBox, NodeId, NodeState, View};
 
 use crate::world_index::{tree, Map, WorldIndex, WorldSource};
 use read::{Placed, ReadMap, What};
@@ -301,7 +301,8 @@ impl<'a> WorldForest<'a> {
             index,
             source,
             budget,
-            forest: Forest::waiting_for(Children::Stated),
+            // ⚠ A parent of GTA V gives way after its children are whole: drawn by the game's programs, two that fade at once keep the same pixels of a square of four and leave the rest bare.
+            forest: Forest::waiting_for(Children::Stated).crossing(Crossing::InTurn),
             held: HashMap::new(),
             held_bytes: 0,
             streamed: BTreeSet::new(),

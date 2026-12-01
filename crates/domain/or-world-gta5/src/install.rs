@@ -23,7 +23,7 @@ use or_world::model::{Corner, Feed, Gate, Index, Moment, SwitchId, WaterQuad};
 use or_world::policy::StreamPolicy;
 use or_world::sentence;
 use or_world::slots::{Extras, SwitchKind, WeatherKind};
-use or_world::streaming::{Children, NodeId};
+use or_world::streaming::{Children, Crossing, NodeId};
 
 use crate::body::{world_of, WORDS};
 use crate::source::Source;
@@ -84,10 +84,11 @@ impl Gta5World {
         let fade = fade_bands_of(&game);
         Self {
             source: Source::new(game, root),
-            // A parent waits for exactly the children it states, and a map streams in by its
-            // box grown by the distance it is asked for ahead.
+            // A parent waits for exactly the children it states and gives way to them once they
+            // are whole, and a map streams in by its box grown by the distance it is asked for ahead.
             policy: StreamPolicy {
                 children: Children::Stated,
+                crossing: Crossing::InTurn,
                 streams_in,
                 fade,
                 ..StreamPolicy::default()

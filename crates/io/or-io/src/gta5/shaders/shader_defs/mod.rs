@@ -804,6 +804,7 @@ mod tests {
             cbuffers: Vec::new(),
             variables: vars,
             techniques: Vec::new(),
+            ..GrcEffect::default()
         }
     }
 

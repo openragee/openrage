@@ -331,6 +331,11 @@ cross-check os *args:
 build-helper:
     cargo build --release -p or-shader-tool --features native-front
 
+# ⚠ The pack is translated from a game install, so it is game content: it is baked outside the tree (the machine's temporary folder unless `out` names another), never into it. `OPENRAGE_GAME_ROOT` names the install; the recipe ends by printing the `OPENRAGE_GAME_PACK` line to set.
+# Bake the game's shader pack for the tests that need one, which skip without it.
+game-pack out="":
+    @cargo xtask game-pack {{ if out == "" { "" } else { "--out " + quote(out) } }}
+
 # ⚠ The output is extracted from a game install, so it is game content:
 # gitignored by name, never committed. Point OPENRAGE_SHADER_DEFS at it for
 # the suites that need one.

@@ -6,6 +6,7 @@
 pub mod fxc;
 #[cfg(feature = "gta6")]
 pub mod pipeline_cache;
+pub mod render_state;
 #[cfg(feature = "fxc")]
 pub mod sga;
 #[cfg(all(feature = "fxc", feature = "gta6"))]

@@ -52,9 +52,22 @@ fn owners_pack_manifest() -> Vec<(PathBuf, Option<SystemTime>)> {
     let Some(owner) = real_config_root() else {
         return Vec::new();
     };
-    let manifest = owner.join("shader-pack").join("game").join("manifest.json");
-    let written = std::fs::metadata(&manifest).and_then(|m| m.modified()).ok();
-    vec![(manifest, written)]
+    // A pack is two folders down, by game and by build; the one folder that served the machine is one down
+    let folders = |of: &Path| -> Vec<PathBuf> {
+        let listed = std::fs::read_dir(of).into_iter().flatten().flatten();
+        listed.map(|e| e.path()).filter(|p| p.is_dir()).collect()
+    };
+    let games = folders(&owner.join("shader-pack"));
+    let builds = games.iter().flat_map(|game| folders(game));
+    let mut manifests: Vec<_> = (games.iter().cloned().chain(builds))
+        .map(|folder| folder.join("manifest.json"))
+        .map(|manifest| {
+            let written = std::fs::metadata(&manifest).and_then(|m| m.modified()).ok();
+            (manifest, written)
+        })
+        .collect();
+    manifests.sort();
+    manifests
 }
 
 /// Keys and an install, as a self-check holds them once its `game` step has read them.

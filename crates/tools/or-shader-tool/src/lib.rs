@@ -3,6 +3,7 @@
 pub mod backend_check;
 #[cfg(feature = "native-front")]
 pub mod bindings;
+pub mod census;
 pub mod defs;
 #[cfg(feature = "device-check")]
 pub mod device_check;

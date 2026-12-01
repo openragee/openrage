@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use or_io::gta5::shaders::spirv_pack::ShaderStageKind;
 use or_io::gta5::shaders::spirv_pack::{
     module_path, Binding, BindingClass, ConstantBuffer, Effect, Fidelity, NagaReach, Outcome, Pass,
-    Production, Program, Reach, Reflection, SignatureElement, SpirvPack, Technique, Variable,
-    MANIFEST_FILE,
+    Production, Program, Reach, Reflection, RenderState, SignatureElement, SpirvPack, Technique,
+    Variable, MANIFEST_FILE,
 };
 
 /// A WGSL module written out as the SPIR-V a pack holds.
@@ -127,11 +127,17 @@ impl PackBuilder {
     }
 
     /// An effect with one technique of one pass running the programs given.
-    pub fn effect(
+    pub fn effect(self, name: &str, technique: &str, stages: &[(ShaderStageKind, &str)]) -> Self {
+        self.effect_stating(name, technique, stages, &[])
+    }
+
+    /// [`Self::effect`] whose pass sets `states`, each a state's number and its value.
+    pub fn effect_stating(
         mut self,
         name: &str,
         technique: &str,
         stages: &[(ShaderStageKind, &str)],
+        states: &[(u32, u32)],
     ) -> Self {
         self.manifest.effects.push(Effect {
             name: name.into(),
@@ -144,6 +150,13 @@ impl PackBuilder {
                     stages: stages
                         .iter()
                         .map(|(stage, key)| (*stage, key.to_string()))
+                        .collect(),
+                    states: states
+                        .iter()
+                        .map(|(state, value)| RenderState {
+                            state: *state,
+                            value: *value,
+                        })
                         .collect(),
                 }],
             }],

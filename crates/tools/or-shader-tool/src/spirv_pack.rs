@@ -9,17 +9,17 @@ use or_io::gta5::shaders::fxc::{DxbcBlob, GrcEffect, GrcProgramStage};
 use or_io::gta5::shaders::spirv_pack::ShaderStageKind;
 use or_io::gta5::shaders::spirv_pack::{
     module_path, Binding, BindingClass, ConstantBuffer, Effect, Fidelity, NagaReach, Outcome, Pass,
-    Production, Program, Reach, Reflection, SpirvPack, Technique, Variable, MANIFEST_FILE,
-    PACK_VERSION,
+    Production, Program, Reach, Reflection, RenderState, SpirvPack, Technique, Variable,
+    MANIFEST_FILE, PACK_VERSION,
 };
 use or_shader_front::{BindingLayout, ResourceClass};
 use sha1::{Digest, Sha1};
 use thiserror::Error;
 
 use crate::bindings::class_of;
-use crate::inventory::{facts, InventoryError, Kind};
+use crate::inventory::{facts, read_effect_files, InventoryError, Kind};
 use crate::legalize::legalize;
-use crate::pass_check::{read_effect_files, stage_code};
+use crate::pass_check::stage_code;
 use crate::passes::program_index;
 use crate::signature::signatures;
 use crate::spirv_check::{check_legalized, fold, Reached};
@@ -429,7 +429,15 @@ pub fn bake_effects_with(
                     wanted.entry(key.clone()).or_insert((*stage, blob));
                     stages.insert(stage_kind(*stage), key);
                 }
-                passes.push(Pass { stages });
+                passes.push(Pass {
+                    stages,
+                    states: (pass.render_states.iter())
+                        .map(|(state, value)| RenderState {
+                            state: *state,
+                            value: *value,
+                        })
+                        .collect(),
+                });
             }
             techniques.push(Technique {
                 name: technique.name.clone(),

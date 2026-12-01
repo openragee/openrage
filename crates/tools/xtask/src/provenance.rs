@@ -62,9 +62,11 @@ const PATTERNS: [&str; 4] = [
 ///
 /// ⚠ It grows by measurement, never by transcribing the engine's extension
 /// table: a list wider than the evidence buries the hits that matter.
-const GAME_CONTENT_EXTENSIONS: [&str; 19] = [
+///
+/// `spv` is a module of a baked shader pack, translated from a game's own program: a test that needs one writes it to a scratch folder.
+const GAME_CONTENT_EXTENSIONS: [&str; 20] = [
     "ypt", "ytd", "ydr", "ydd", "yft", "ybn", "yld", "ycd", "yed", "ypdb", "yfd", "ymt", "ymf",
-    "ymap", "ytyp", "pso", "rpf", "gxt2", "fxc",
+    "ymap", "ytyp", "pso", "rpf", "gxt2", "fxc", "spv",
 ];
 
 /// Files that are not game content by extension but must not be committed:
@@ -493,6 +495,7 @@ mod tests {
     fn game_content_is_found_by_extension_and_by_name() {
         assert!(is_game_content("crates/x/tests/fixtures/a.YDR"));
         assert!(is_game_content("somewhere/schema_snapshot.bin"));
+        assert!(is_game_content("pack/spirv/0a/0a1b.spv"));
         assert!(!is_game_content("docs/readme.md"));
         assert!(!is_game_content("a.bin"));
     }

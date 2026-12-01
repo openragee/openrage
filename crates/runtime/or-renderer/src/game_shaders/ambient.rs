@@ -11,6 +11,7 @@ use super::samplers::{linear, point};
 use super::screen::{ScreenError, ScreenPass, Space, Written};
 use super::stand_in::Provided;
 use super::targets::render_target;
+use crate::recorder::Noted;
 
 const EFFECT: &str = "ssao";
 const TECHNIQUE: &str = "SSAO";
@@ -370,7 +371,7 @@ fn begin<'a>(
     view: &'a wgpu::TextureView,
     load: wgpu::LoadOp<wgpu::Color>,
 ) -> wgpu::RenderPass<'a> {
-    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+    encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
         label: Some(label),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view,

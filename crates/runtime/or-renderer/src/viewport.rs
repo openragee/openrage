@@ -1,4 +1,5 @@
 use crate::context::CLEAR_COLOR;
+use crate::recorder::Noted;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use std::sync::Arc;
@@ -329,7 +330,7 @@ fn over_the_frame<'a>(
     depth: &'a wgpu::TextureView,
     stencil: Option<wgpu::Operations<u32>>,
 ) -> wgpu::RenderPass<'a> {
-    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+    encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
         label: Some(label),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view: colour,
@@ -709,7 +710,7 @@ impl ViewportRenderer {
         }
 
         {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewport-opaque-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &self.colour_view,
@@ -765,7 +766,7 @@ impl ViewportRenderer {
         self.gpu_mark(encoder, "lines and models");
 
         {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewport-transparent-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &self.colour_view,
@@ -798,7 +799,7 @@ impl ViewportRenderer {
             .iter()
             .any(|b| b.depth_write && !b.instances.is_empty());
         if has_write_enabled {
-            let mut write_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut write_pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewport-transparent-pass-depth-write"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &self.colour_view,
@@ -1362,6 +1363,8 @@ fn fs_bump(
 
 mod build;
 mod game_frame;
+#[cfg(any(test, feature = "test-support"))]
+mod states_taken;
 
 #[cfg(test)]
 mod tests;

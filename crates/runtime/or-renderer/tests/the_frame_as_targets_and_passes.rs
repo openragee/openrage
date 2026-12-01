@@ -52,11 +52,11 @@ const SITES: [(&str, Draws, [usize; 3]); 14] = [
     ("game_shaders/test_pack.rs", Draws::Apart, [1, 0, 0]),
 ];
 
-/// The calls counted in a file, in the order of a site's three numbers.
-const CALLS: [&str; 3] = [
-    ".begin_render_pass(",
-    ".begin_compute_pass(",
-    ".copy_texture_to_texture(",
+/// The calls counted in a file, in the order of a site's three numbers: a pass is begun on the encoder, or by the recorder's method of it, which notes it and begins it.
+const CALLS: [&[&str]; 3] = [
+    &[".begin_render_pass(", ".noted_render_pass("],
+    &[".begin_compute_pass(", ".noted_compute_pass("],
+    &[".copy_texture_to_texture("],
 ];
 
 /// What a step is, as a list of passes would state it.
@@ -336,7 +336,7 @@ fn calls(text: &str) -> [usize; 3] {
         .split("#[cfg(test)]\nmod tests {")
         .next()
         .unwrap_or(text);
-    CALLS.map(|call| code.matches(call).count())
+    CALLS.map(|spelled| spelled.iter().map(|call| code.matches(call).count()).sum())
 }
 
 /// The call of `render_deferred` that opens the pass the sun's shadow is cast in.

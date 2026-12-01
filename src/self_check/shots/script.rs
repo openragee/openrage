@@ -94,6 +94,8 @@ pub(super) enum Step {
     ModelPasses,
     /// Frame the camera on these geometries of the open GTA VI model, counted across its drawn models.
     ModelFrame(Vec<usize>),
+    /// One more frame drawn, with the passes it begins and the draws in each written as JSON to this file beside the shots.
+    FrameRecord(String),
 }
 
 /// Every step with its line number and text, or the first line that is wrong; a `${NAME}` in a line is the environment variable of that name.
@@ -389,6 +391,10 @@ fn parse_step(line: &str) -> Result<Step, String> {
                 .ok_or_else(|| format!("`{frames}` is not a number of frames from 1 to 10000"))?;
             Ok(Step::ModelPerf(frames, file_stem(name)?, in_full))
         }
+        "framerecord" => match args[..] {
+            [name] => file_stem(name).map(Step::FrameRecord),
+            _ => Err("use `framerecord FILE`".into()),
+        },
         other => Err(format!("no step `{other}`")),
     }
 }
@@ -694,6 +700,17 @@ mod tests {
             Ok(Step::ModelPerf(3, "cube-full.json".into(), true))
         );
         assert_eq!(one("model passes"), Ok(Step::ModelPasses));
+        assert_eq!(
+            one("framerecord calls.json"),
+            Ok(Step::FrameRecord("calls.json".into()))
+        );
+        for bad in [
+            "framerecord",
+            "framerecord ../calls.json",
+            "framerecord a b",
+        ] {
+            assert!(one(bad).is_err(), "`{bad}` should be refused");
+        }
         assert_eq!(one("model frame 64 69"), Ok(Step::ModelFrame(vec![64, 69])));
         for bad in [
             "model frame",

@@ -15,6 +15,7 @@ use super::samplers::{comparing, point};
 use super::screen::{ScreenError, ScreenPass, Space};
 use super::stand_in::Provided;
 use super::targets::render_target;
+use crate::recorder::Noted;
 
 const EFFECT: &str = "cascadeshadows_rendering";
 const TECHNIQUE: &str = "ShadowRenderNoSoft";
@@ -314,7 +315,7 @@ impl ShadowPass {
         encoder: &mut wgpu::CommandEncoder,
         cast: impl FnOnce(&mut wgpu::RenderPass<'_>),
     ) {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("sun-shadow-cast"),
             color_attachments: &[],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -341,7 +342,7 @@ impl ShadowPass {
         shadows: &wgpu::TextureView,
         depth: &wgpu::TextureView,
     ) {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("sun-shadow-receive"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: shadows,

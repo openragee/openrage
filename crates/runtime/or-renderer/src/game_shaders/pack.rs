@@ -93,6 +93,15 @@ impl GamePack {
         &self.manifest
     }
 
+    /// The same modules under `manifest`, for a test that changes what a pass states.
+    #[cfg(test)]
+    pub(crate) fn with_manifest(&self, manifest: SpirvPack) -> Self {
+        Self {
+            store: self.store.clone(),
+            manifest: Arc::new(manifest),
+        }
+    }
+
     /// The folder the modules are in; `None` for a pack held in memory.
     pub fn root(&self) -> Option<&Path> {
         match &self.store {

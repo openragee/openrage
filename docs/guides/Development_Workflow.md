@@ -253,6 +253,7 @@ allows, so a new target never moves the ceiling.
 | `just test-format MODULE` | one format's or-io-verify corpus suite and its owned-cost test, slow tier and ignored tests included |
 | `just slow-tier` | rewrite the slow tier in `.config/nextest.toml` from the timings of the last `just test` |
 | `just test-install CRATE SUITE [PART…]` | one test binary that reads a game install, slow tier included, a test at a time, kept to the tests whose names hold a PART ([install suites](#install-suites)) |
+| `just game-pack [OUT]` | bakes the pack of the game's shaders from the Legacy install `OPENRAGE_GAME_ROOT` names, outside the tree, and prints the `OPENRAGE_GAME_PACK` line the tests that need a pack read ([the pack for tests](#the-pack-of-the-games-shaders-for-tests)) |
 | `just self-check` | the app's startup and every panel through real egui frames with no window; `--viewport` adds a surfaceless GPU device, `--open PATH` with it opens a file through the real load path and draws it in its workspace, and `--frames N` sets the frames per unit |
 | `just shots SCRIPT DIR` | the same frames driven by a script of steps, each `shot` saved as a PNG in `DIR` ([screenshots](#screenshots)) |
 | `just check` | `cargo check --workspace` |
@@ -442,6 +443,28 @@ tier names.
   message, or did not finish with how long it ran, and each figure with its
   numerator, its denominator, the suite, the install and the date.
 
+### The pack of the game's shaders for tests
+
+A test that draws with the game's own programs reads a baked pack from the folder
+`OPENRAGE_GAME_PACK` names and records `skip_install` without it, so on a machine with no pack it
+has not run. `just game-pack` bakes one: it builds `or-shader-tool` with its translator (the
+`native-front` feature, which needs a C++ compiler), runs `bake-pack` over the first Legacy
+install `OPENRAGE_GAME_ROOT` names, and ends by printing the line that sets the variable.
+
+- ⚠ **The pack is game content.** It is baked into `openrage-game-pack` under the machine's
+  temporary folder, or the folder given as `OUT`, and never into the tree: the provenance lint
+  fails a commit that holds a translated module.
+- **The tests that read it** are the device tests of `or-renderer`, which are ignored unless its
+  `gpu-tests` feature is on, and the app's Shaded tests, which are always ignored:
+  `cargo nextest run -p or-renderer --profile all --features gpu-tests`, and
+  `cargo nextest run -p openrage --bin openrage --profile all --run-ignored only -E 'test(shaded)'`, each with
+  the variable set for that command. A test that skipped has not passed.
+- **A pack is of one version of the manifest.** `PACK_VERSION` in
+  `crates/io/or-io/src/gta5/shaders/spirv_pack.rs` rises when the manifest gains a field, and a
+  pack of another version is refused by name: bake again.
+- **What the effects state** is printed by `or-shader-tool census INSTALL [--pack PACK]`, which
+  needs no translator: [the census](../direction/Shader_Pipeline_Design.md#what-the-effects-state).
+
 ### The clean-checkout state
 
 `just test-no-pack` sets the two variables AGENTS.md names for a clean
@@ -537,6 +560,7 @@ so that what reads that clock draws the same frames in two runs.
 | `world group ID on\|off` | switches the script-managed group whose id is `ID` in hexadecimal on or off, as ticking it in the World panel does; from then on the hour and the modes no longer set the groups |
 | `model perf FRAMES FILE [full]` | draws `FRAMES` frames of the open GTA VI model at rest, then as many with the camera turned once round it by even steps of its yaw, and writes as JSON in the output folder what they cost: each frame's time on the CPU, the three stages of its own passes where the device times them (the shadow, the targets, the mask and the meter), and what it asked of the device: passes, draws, bind groups set, the queue's writes and their bytes, buffer copies, and vertices times instances; before them, a digest of the bytes each target of its passes holds, by which two runs of one build are told apart, and the same digests drawn with the vertices fitted to each surface and with the most an instance has, which the step fails on where they differ; the step is refused unless the model is drawn in Shaded by its own passes. A frame draws again only the passes whose inputs moved, so at rest it draws no surface; with `full` every frame draws every pass, which is what a frame cost before that |
 | `model passes` | forgets every pass built of the open GTA VI model's own programs, so that the frames after it build them again with its maps decoded already: the log then says when its first frame and its last surface were drawn by them, and what each prepare cost |
+| `framerecord FILE` | draws one more frame and writes, as JSON in the output folder, the passes it began, by label and in order, and under each the draws that name a game program: the effect, the technique and how many instances (`or_renderer::recorder`) |
 | `compare NAME REFERENCE.png MEAN SHARE` | measures the shot `NAME` against the image at `REFERENCE.png`, which must be of its size: prints the mean absolute difference of red, green and blue in levels of 255 and the share of pixels with a channel more than 16 levels away, and saves `NAME.diff.png` beside the shot; a mean over `MEAN`, or a share over `SHARE` percent, fails the run at its end, so one run judges every comparison, and so does a reference that is not there. A line with one bound is refused: a mean alone lets through a small region that is wholly wrong |
 | `comparedump FILE REFERENCE.json` | holds the `world dump` written as `FILE` to the dump at `REFERENCE.json`, field by field over the list `COMPARED` of `src/self_check/shots/dumps.rs`: the camera, what is switched on, the maps wanted and loaded, the nodes by level, each node that draws with how opaque, the far cards, and how many instances the frame was given and saw; the fields `LEFT_OUT` names there, how long a selection or a read took, how many reads the run made and what the device holds, are not compared. A field that differs, a field neither list names and a reference that is not there each fail the run at its end |
 

@@ -35,6 +35,7 @@ pub mod sky;
 pub mod spot_lights;
 pub mod sprite;
 pub mod stand_in;
+pub mod states;
 pub mod targets;
 pub mod tone;
 pub mod trace;

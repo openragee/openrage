@@ -51,7 +51,7 @@ The picked entity's meshes are drawn again after the frame into the resolved tar
 
 ### A pack that the tests can find
 
-The pipeline's design document records a bake on an Apple silicon Mac, so the helper is expected to build; no pack is on this machine today. A recipe bakes the Legacy install's pack into the corpus folder's scratch and exports its path, and the tests that need a pack read that path as they do now. Record how many programs translate, how many naga reads, and how many Metal's compiler takes.
+The helper builds on the owner's Mac, and `just game-pack` bakes the Legacy install's pack into a folder outside the tree, the machine's temporary folder unless one is given, and prints the line that sets `OPENRAGE_GAME_PACK`, which the tests that need a pack read as they did ([the recipe](../guides/Development_Workflow.md#the-pack-of-the-games-shaders-for-tests)). How many programs translate, how many naga reads and how many Metal's compiler takes are in [the pipeline's design](Shader_Pipeline_Design.md#what-a-bake-writes).
 
 ### The census
 
@@ -61,12 +61,14 @@ A verb of the tool over the effect files and the pack. What is already answered,
 - Grass, grass batch and one batch effect read the instance id in plain vertex and pixel programs, from buffers and a constant array.
 - Hull and domain stages appear only in the tessellated names.
 
-What the verb must still answer:
+The verb is `or-shader-tool census`, and [the pipeline's design](Shader_Pipeline_Design.md#what-the-effects-state) holds what it measured on 2026-11-30. It confirms the three points above, with two additions: the three particle effects read the instance id as the grass and the batch effects do, and 190 more effects declare it and read it in none. Its answers to what was still open:
 
-1. For each program, which constant buffers it binds and which variables of each it marks used, by stage: this gives the class of every buffer (per draw, per frame, still) and the bytes a draw costs.
-2. Which effects placed in maps select a skinned technique, and how large their bone buffer is.
-3. Whether any effect's techniques ask one vertex semantic in two formats.
-4. Which effects have no buildable technique for a step, and why.
+1. Five constant buffers are per draw: the matrices', the globals that hold the entity's scalars, the bones, the effect's own buffer that holds the tint selector, and the wheel's matrices. A draw by the G-buffer technique writes 608 bytes in most effects, and a skinned one 12,848.
+2. 218 effects have a skinned technique, and the bone buffer is 12,240 bytes in every program that binds one. Which of them a map places is the store's question, since the verb reads no map.
+3. Two effects ask one vertex input as an integer and as a float, neither a material of a model.
+4. Of the groups a world frame draws with, one effect has no alpha-clip G-buffer pass that builds, and the one effect whose plain technique is a compute program has none.
+
+⚠ No G-buffer technique of an unskinned model is a tint variant: the two tint names of the G-buffer are skinned, in four effects, and elsewhere the tint is a variable of a per-draw buffer.
 
 ### What the manifest gains
 

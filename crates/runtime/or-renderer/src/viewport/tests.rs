@@ -600,3 +600,155 @@ fn the_sun_shadows_a_surface_below_a_raised_one_in_shaded_until_shadows_are_set_
         "shadows on again is the frame as it was"
     );
 }
+
+/// `manifest` with the state numbered `state` of the first pass of `technique` of `effect` set to `value`.
+fn stating(
+    manifest: &or_io::gta5::shaders::spirv_pack::SpirvPack,
+    (effect, technique): (&str, &str),
+    (state, value): (u32, u32),
+) -> or_io::gta5::shaders::spirv_pack::SpirvPack {
+    use or_io::gta5::shaders::spirv_pack::RenderState;
+    let mut manifest = manifest.clone();
+    let pass = (manifest.effects.iter_mut())
+        .find(|e| e.name == effect)
+        .and_then(|e| e.techniques.iter_mut().find(|t| t.name == technique))
+        .and_then(|t| t.passes.first_mut())
+        .unwrap_or_else(|| panic!("the pack has no pass of {technique} of {effect}"));
+    match pass.states.iter_mut().find(|s| s.state == state) {
+        Some(stated) => stated.value = value,
+        None => pass.states.push(RenderState { state, value }),
+    }
+    manifest
+}
+
+#[cfg_attr(
+    not(feature = "gpu-tests"),
+    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+)]
+#[test]
+fn a_state_taken_from_the_pass_leaves_the_shaded_frame_as_it_was_and_flipped_in_the_manifest_changes_it(
+) {
+    use crate::game_shaders::mesh::scene::TAKEN;
+    use crate::game_shaders::mesh::{Coverage, Image, Material, Surface};
+    use crate::game_shaders::pack::GamePack;
+    use crate::game_shaders::states::Taken;
+    use crate::game_shaders::synthetic::quad;
+    use or_io::gta5::shaders::render_state as rs;
+    const WHAT: &str = "a_state_taken_from_the_pass_leaves_the_shaded_frame_as_it_was";
+    let Some((device, queue)) = bytes_test_device(WHAT) else {
+        return;
+    };
+    let Some(pack) = crate::game_shaders::test_pack::real_pack(WHAT) else {
+        return;
+    };
+    // An effect whose pass of the G-buffer states what the scene takes: it says it culls no face
+    const TWO_SIDED: (&str, &str) = ("trees_lod2", "deferred_draw");
+    let stated = (pack.manifest().effects.iter())
+        .find(|e| e.name == TWO_SIDED.0)
+        .and_then(|e| e.techniques.iter().find(|t| t.name == TWO_SIDED.1))
+        .and_then(|t| t.passes.first())
+        .and_then(|pass| pass.states.iter().find(|s| s.state == rs::CULLMODE))
+        .map(|state| state.value);
+    assert_eq!(stated, Some(1), "the pass says it culls no face");
+    const { assert!(TAKEN.cull) };
+
+    let white = Image {
+        width: 1,
+        height: 1,
+        rgba: vec![255; 4],
+        srgb: false,
+    };
+    let of = |effect: &str, coverage: Coverage| Material {
+        effect: effect.into(),
+        coverage,
+        textures: [("DiffuseSampler".to_string(), white.clone())].into(),
+        ..Material::default()
+    };
+    // A quad of half the size, moved aside
+    let small = |z: f32, x: f32, y: f32| {
+        let mut quad = quad(z);
+        for at in &mut quad.positions {
+            at[0] = at[0] * 0.5 + x;
+            at[1] = at[1] * 0.5 + y;
+        }
+        quad
+    };
+    let mut floor = quad(-1.0);
+    for at in &mut floor.positions {
+        at[0] *= 3.0;
+        at[1] *= 3.0;
+    }
+    let surfaces: Vec<(Surface, Material)> = vec![
+        (floor, of("default", Coverage::Opaque)),
+        (small(0.0, -0.8, 0.0), of(TWO_SIDED.0, Coverage::Opaque)),
+        // Two that blend over the lit frame, by a pass that states its blend and its depth, of which the scene takes neither
+        (
+            small(0.5, 0.8, 0.0),
+            of("emissive_additive_alpha", Coverage::Blended),
+        ),
+        (
+            small(0.2, 0.8, 0.4),
+            of("emissive_additive_alpha", Coverage::Blended),
+        ),
+    ];
+    let camera = OrbitCamera {
+        pitch: 1.5,
+        distance: 5.0,
+        ..OrbitCamera::default()
+    };
+    // The frame of the surfaces by `pack`, its scenes taking `taken` where one is given and what a frame is drawn with where none is
+    let frame = |pack: &GamePack, taken: Option<Taken>| {
+        let mut renderer =
+            ViewportRenderer::new(&device, &queue, wgpu::TextureFormat::Rgba8UnormSrgb, 64, 64);
+        if let Some(taken) = taken {
+            renderer.take_states(taken);
+        }
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let (drawn, left_out) = renderer
+            .prepare_deferred(&device, &queue, pack, &surfaces)
+            .expect("the scene is prepared");
+        assert_eq!((drawn, &left_out[..]), (surfaces.len(), &[][..]));
+        renderer.prepare_game_frame(&device, &queue);
+        let image = image_after(&device, &queue, &renderer, &camera, ShadingMode::Shaded);
+        let error = pollster::block_on(validation.pop());
+        assert!(error.is_none(), "{error:?}");
+        image
+    };
+    let differing = |a: &[[u8; 4]], b: &[[u8; 4]]| a.iter().zip(b).filter(|(a, b)| a != b).count();
+
+    // By hand: nothing taken from what the passes state
+    let by_hand = frame(&pack, Some(Taken::NONE));
+    assert_eq!(
+        differing(&by_hand, &frame(&pack, Some(Taken::NONE))),
+        0,
+        "a frame is the same twice"
+    );
+    let first = by_hand[0];
+    assert!(
+        by_hand.iter().any(|pixel| *pixel != first),
+        "the frame shows something"
+    );
+    // As a frame is drawn: the states taken are the ones the passes state, and they are what was set by hand
+    let as_drawn = frame(&pack, None);
+    assert_eq!(
+        differing(&as_drawn, &by_hand),
+        0,
+        "taking what the passes state changed the frame"
+    );
+
+    // A face culled in the manifest goes from the frame: of the two faces the quad shows one
+    let culling = |face: u32, taken: Option<Taken>| {
+        let flipped = pack.with_manifest(stating(pack.manifest(), TWO_SIDED, (rs::CULLMODE, face)));
+        differing(&frame(&flipped, taken), &by_hand)
+    };
+    let (front, back) = (culling(2, None), culling(3, None));
+    assert!(
+        (front == 0) != (back == 0),
+        "culling a face changed {front} and {back} pixels"
+    );
+    assert_eq!(
+        culling(2, Some(Taken::NONE)) + culling(3, Some(Taken::NONE)),
+        0,
+        "by hand it is not read"
+    );
+}

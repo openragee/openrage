@@ -521,7 +521,7 @@ fn work_with(
             false => vertex_pixel_passes(&source.file, effect),
         };
         for (_, vertex, pixel) in pairs {
-            let mut stages = BTreeMap::new();
+            let mut pass = Pass::default();
             let mut skinned = false;
             for (program, stage) in [
                 (vertex, ShaderStageKind::Vertex),
@@ -558,10 +558,10 @@ fn work_with(
                 if stage == ShaderStageKind::Vertex {
                     skinned = keyed.1;
                 }
-                stages.insert(stage, keyed.0);
+                pass.stages.insert(stage, keyed.0);
             }
-            if stages.len() == 2 {
-                passes.push((Pass { stages }, skinned));
+            if pass.stages.len() == 2 {
+                passes.push((pass, skinned));
             }
         }
         found

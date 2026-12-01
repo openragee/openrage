@@ -40,6 +40,7 @@ fn manifest() -> SpirvPack {
             name: "draw".into(),
             passes: vec![Pass {
                 stages: BTreeMap::from([(ShaderStageKind::Pixel, KEY.to_string())]),
+                states: Vec::new(),
             }],
         }],
     });

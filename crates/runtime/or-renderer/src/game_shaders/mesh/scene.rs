@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use or_io::gta5::shaders::spirv_pack::{ConstantBuffer, Program};
+use or_io::gta5::shaders::spirv_pack::{ConstantBuffer, Program, RenderState};
 use wgpu::util::DeviceExt;
 
 use super::super::bindings::{Requirement, Resource};
@@ -21,9 +21,18 @@ use super::super::samplers::point;
 use super::super::stand_in::{
     bind_resources_with, declared_sampler, uniform_buffer, uploaded_view, Provided,
 };
+use super::super::states::{drawn_as, Taken};
 use super::{
-    bone_palette, is_named, is_palette, missing, sees_through, select_pass_at, surface_vertices,
-    Coverage, Image, Material, MeshError, Route, Surface, SHADOW_EFFECT,
+    bone_palette, is_named, is_palette, missing, sees_through, select_technique_at,
+    surface_vertices, Coverage, Image, Material, MeshError, Route, Surface, SHADOW_EFFECT,
+};
+
+/// The render states a surface's pipeline takes from what its pass states, in place of the value set by hand here: the face it culls.
+///
+/// ⚠ One is turned on only behind a frame that does not change with it and one that changes when the state is flipped in the manifest. The rest differ from what is set here for some effect, so taking them changes a frame: the stencil (the passes of the terrain, the trees and the grass write their own material), the blend (a pass that adds, the water, the sun's alpha), the depth comparison (strictly nearer where this takes as near) and the depth a pass of the G-buffer does not write. What blends over the lit frame is drawn into a pass that only reads the depth, so a pass that says it writes depth there cannot be taken at its word.
+pub const TAKEN: Taken = Taken {
+    cull: true,
+    ..Taken::NONE
 };
 
 /// The stencil value a surface of the default material leaves in the G-buffer, which the lighting passes tell from what nothing drew.
@@ -95,6 +104,9 @@ const MOON_BLEND: wgpu::BlendState = wgpu::BlendState {
 };
 
 struct Prepared {
+    /// The effect and the technique the pass is of, which a record of the frame's draws names.
+    effect: Arc<str>,
+    technique: Arc<str>,
     pass: Arc<PassPipeline>,
     groups: BTreeMap<u32, wgpu::BindGroup>,
     vertices: wgpu::Buffer,
@@ -190,21 +202,38 @@ struct Built {
     stride: u64,
 }
 
-/// The pipeline of a pass is built once for each pair of programs and whether it blends, and a pair that will not build is not tried again.
-type Pipelines = HashMap<(String, Option<String>, bool, bool), Result<Built, MeshError>>;
+/// The pipeline of a pass is built once for each pair of programs, whether it blends and the states it takes from its pass, and a pair that will not build is not tried again.
+type Pipelines =
+    HashMap<(String, Option<String>, bool, bool, Vec<RenderState>), Result<Built, MeshError>>;
 
 /// The pipelines built for one pack and one target, kept from a scene to the next so that a scene made again, after an edit, builds none it has built.
 ///
 /// ⚠ Only for the pack, the target and the device it was filled for: make a new one when any of them changes.
-#[derive(Default)]
 pub struct PipelineCache {
     built: Pipelines,
     textures: TextureCache,
+    /// What its pipelines take of what each pass states.
+    taken: Taken,
+}
+
+impl Default for PipelineCache {
+    fn default() -> Self {
+        Self::taking(TAKEN)
+    }
 }
 
 impl PipelineCache {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A cache whose pipelines take `taken` of what each pass states: a frame is drawn with [`TAKEN`].
+    pub fn taking(taken: Taken) -> Self {
+        Self {
+            built: Pipelines::default(),
+            textures: TextureCache::default(),
+            taken,
+        }
     }
 
     /// How many pairs of programs have been tried, built or refused.
@@ -283,6 +312,7 @@ impl MeshScene {
             ..*target
         };
         let pipelines = &mut cache.built;
+        let taken = cache.taken;
         cache.textures.begin();
         // What blends over what is opaque shows the opaque through it; over nothing it is the whole picture, and marks the pixel as drawn, which leaves a clear glass black where the background should show through
         let all_blend = surfaces
@@ -310,7 +340,7 @@ impl MeshScene {
                 target,
                 (pipelines, &mut common),
                 item,
-                route,
+                (route, taken),
                 marks,
                 &palette,
             ) {
@@ -364,6 +394,7 @@ impl MeshScene {
         let opaque = self.surfaces.iter().filter(|s| !s.blended);
         let blended = self.surfaces.iter().filter(|s| s.blended);
         for surface in opaque.chain(blended) {
+            crate::recorder::draw(&surface.effect, &surface.technique, 1);
             pass.set_pipeline(&surface.pass.pipeline);
             pass.set_vertex_buffer(0, surface.vertices.slice(..));
             for (group, bind_group) in &surface.groups {
@@ -394,7 +425,7 @@ fn prepare_surface(
     target: &Target,
     (pipelines, common): (&mut Pipelines, &mut Common),
     (surface, material): &(Surface, Material),
-    route: Route,
+    (route, taken): (Route, Taken),
     marks: bool,
     palette: &[u16],
 ) -> Result<Prepared, MeshError> {
@@ -412,7 +443,7 @@ fn prepare_surface(
         .iter()
         .find(|e| e.name.eq_ignore_ascii_case(effect_name))
         .ok_or_else(|| MeshError::NoEffect(material.effect.clone()))?;
-    let pass = select_pass_at(
+    let (technique, pass) = select_technique_at(
         effect,
         route,
         surface.skinned,
@@ -423,7 +454,19 @@ fn prepare_surface(
     let (vertex_key, pixel_key) =
         pair_of(pass).ok_or_else(|| MeshError::NoPass(material.effect.clone()))?;
     let blended = material.coverage == Coverage::Blended;
-    let key = (vertex_key.clone(), pixel_key.cloned(), blended, marks);
+    // Two passes of one pair of programs are two pipelines where a state taken from them differs
+    let stated = if taken == Taken::NONE {
+        Vec::new()
+    } else {
+        pass.states.clone()
+    };
+    let key = (
+        vertex_key.clone(),
+        pixel_key.cloned(),
+        blended,
+        marks,
+        stated,
+    );
     if !pipelines.contains_key(&key) {
         let vertex_module = pack.module(vertex_key).map_err(pack_error)?;
         let mut vertex = vertex_module.clone();
@@ -497,6 +540,7 @@ fn prepare_surface(
             },
             ..DrawState::default()
         };
+        let (draw, target) = drawn_as(&pass.states, taken, &draw, &target);
         let built =
             build_pass_pipeline_drawn(device, &vertex, pixel.as_ref(), true, &target, &draw)
                 .map_err(pipeline_error)
@@ -651,6 +695,8 @@ fn prepare_surface(
         usage: wgpu::BufferUsages::VERTEX,
     });
     Ok(Prepared {
+        effect: effect.name.as_str().into(),
+        technique: technique.name.as_str().into(),
         pass: built,
         groups: bound.groups,
         vertices,

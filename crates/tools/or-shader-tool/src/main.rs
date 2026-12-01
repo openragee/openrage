@@ -37,6 +37,7 @@ fn main() -> ExitCode {
         "spv-check" => run_spv_check(&args),
         "translate-check" => run_translate_check(&args),
         "pass-check" => run_pass_check(&args),
+        "census" => run_census(&args),
         "bake-pack" => run_bake_pack(&args),
         "pack-identity" => run_pack_identity(),
         "pack-digest" => run_pack_digest(&args),
@@ -862,6 +863,93 @@ fn run_pass_check(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// What the effects of an install state: techniques, programs, constant buffers by class, and what cannot be built.
+fn run_census(args: &[String]) -> ExitCode {
+    let mut input: Option<PathBuf> = None;
+    let mut json: Option<PathBuf> = None;
+    let mut pack: Option<PathBuf> = None;
+    let mut folder = "shaders/win32_40_final".to_string();
+    let mut per_draw: Vec<String> = or_shader_tool::census::PER_DRAW
+        .iter()
+        .map(|name| name.to_string())
+        .collect();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" | "--pack" | "--folder" | "--per-draw" => {
+                let Some(value) = args.get(i + 1) else {
+                    eprintln!("Error: {} needs a value", args[i]);
+                    return ExitCode::from(1);
+                };
+                match args[i].as_str() {
+                    "--json" => json = Some(PathBuf::from(value)),
+                    "--pack" => pack = Some(PathBuf::from(value)),
+                    "--folder" => folder = value.clone(),
+                    _ => {
+                        per_draw = (value.split(','))
+                            .map(|name| name.trim().to_string())
+                            .filter(|name| !name.is_empty())
+                            .collect();
+                    }
+                }
+                i += 1;
+            }
+            other if !other.starts_with("--") && input.is_none() => {
+                input = Some(PathBuf::from(other));
+            }
+            other => {
+                eprintln!("Error: unknown argument {other}");
+                return ExitCode::from(1);
+            }
+        }
+        i += 1;
+    }
+    let Some(input) = input else {
+        eprintln!("Error: an install or a folder of `.fxc` files is required");
+        return ExitCode::from(1);
+    };
+    let manifest = match &pack {
+        None => None,
+        Some(root) => {
+            let path = root.join(or_io::gta5::shaders::spirv_pack::MANIFEST_FILE);
+            let read = std::fs::read(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|bytes| {
+                    serde_json::from_slice::<or_io::gta5::shaders::spirv_pack::SpirvPack>(&bytes)
+                        .map_err(|e| e.to_string())
+                });
+            match read {
+                Ok(manifest) => Some(manifest),
+                Err(e) => {
+                    error!("{}: {e}", path.display());
+                    return ExitCode::from(1);
+                }
+            }
+        }
+    };
+    let census = match or_shader_tool::census::census(&input, &folder, &per_draw, manifest.as_ref())
+    {
+        Ok(census) => census,
+        Err(e) => {
+            error!("{e}");
+            return ExitCode::from(1);
+        }
+    };
+    print!("{}", census.report());
+    if let Some(path) = json {
+        let text = serde_json::to_string(&census).unwrap_or_default();
+        if let Err(e) = std::fs::write(&path, text) {
+            error!("{}: {e}", path.display());
+            return ExitCode::from(1);
+        }
+    }
+    if census.effects.is_empty() {
+        eprintln!("\nNo effect was read.");
+        return ExitCode::from(1);
+    }
+    ExitCode::SUCCESS
+}
+
 /// How far each of naga's writers gets with the modules of a baked pack.
 fn run_backend_check(args: &[String]) -> ExitCode {
     let mut pack: Option<PathBuf> = None;
@@ -1367,6 +1455,10 @@ fn print_usage(program: &str) {
     eprintln!("                                `native-front` feature)");
     eprintln!("  {program} pass-check <INSTALL|DIR> [--folder shaders/win32_40_final] [--json <FILE>] [--device]");
     eprintln!("                                translate every effect and count the passes whose every stage builds");
+    eprintln!("  {program} census <INSTALL|DIR> [--folder shaders/win32_40_final] [--pack <PACK-DIR>] [--per-draw <NAME,NAME*,...>] [--json <FILE>]");
+    eprintln!("                                what the effects state: the stages each pass binds, each program's constant buffers and the");
+    eprintln!("                                variables it reads, every buffer's class and the bytes a draw writes, the inputs asked in two");
+    eprintln!("                                shapes, the skinned and the instanced techniques, and, with a pack, what cannot be built");
     eprintln!("  {program} bake-pack <INSTALL|DIR> --out <PACK-DIR> [--folder <NAME>] [--build-hash <HASH>] [--progress]");
     eprintln!("  {program} pack-identity");
     eprintln!("  {program} backend-check <PACK-DIR> [--json <FILE>] [--spirv-val <PATH> [--target-env vulkan1.1]]");

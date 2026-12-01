@@ -548,7 +548,7 @@ impl ViewportRenderer {
             &self.fog_volumes,
         );
         {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewport-gbuffer-pass"),
                 color_attachments: &deferred.gbuffer.attachments(),
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -624,7 +624,7 @@ impl ViewportRenderer {
                     },
                 })
             };
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewport-water-fog-pass"),
                 color_attachments: &[
                     attachment(&deferred.hdr, wgpu::LoadOp::Load),
@@ -717,7 +717,7 @@ impl ViewportRenderer {
         // Where the frame is anti-aliased it is mapped to a target of its own first, with the background around it
         let antialiased = deferred.passes.antialiases();
         {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewport-resolve-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: if antialiased {
@@ -754,7 +754,7 @@ impl ViewportRenderer {
         }
         self.gpu_mark(encoder, "resolve");
         if antialiased {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewport-antialias-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &self.colour_display_view,

@@ -9,6 +9,7 @@ use super::screen::{unit_quad, ScreenError, ScreenPass, Space, Written};
 use super::stand_in::Provided;
 use super::targets::render_target;
 use super::tone::Tone;
+use crate::recorder::Noted;
 
 const EFFECT: &str = "postfx";
 const TECHNIQUE: &str = "PostFx";
@@ -412,7 +413,7 @@ impl BloomPass {
         }
         for step in &self.steps {
             let adding = matches!(step.kind, Kind::Add(_));
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("bloom"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: self.buffers.view(step.to, hdr),

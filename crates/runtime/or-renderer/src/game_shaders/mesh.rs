@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use glam::{Mat4, Vec3};
-use or_io::gta5::shaders::spirv_pack::{Effect, Pass, SignatureElement};
+use or_io::gta5::shaders::spirv_pack::{Effect, Pass, SignatureElement, Technique};
 use thiserror::Error;
 
 use super::engine::EngineConstants;
@@ -279,6 +279,17 @@ pub fn select_pass_at(
     coverage: Coverage,
     at: usize,
 ) -> Option<&Pass> {
+    select_technique_at(effect, route, skinned, coverage, at).map(|(_, pass)| pass)
+}
+
+/// [`select_pass_at`] with the technique the pass is of, which is what a draw by it is called.
+pub fn select_technique_at(
+    effect: &Effect,
+    route: Route,
+    skinned: bool,
+    coverage: Coverage,
+    at: usize,
+) -> Option<(&Technique, &Pass)> {
     let mut wanted = match route {
         Route::GBuffer => gbuffer_techniques(skinned, coverage),
         Route::Forward | Route::Blended => techniques(skinned, coverage),
@@ -307,7 +318,7 @@ pub fn select_pass_at(
     wanted.iter().find_map(|wanted| {
         let technique = effect.techniques.iter().find(|t| &t.name == wanted)?;
         let pass = technique.passes.get(at)?;
-        pair_of(pass).map(|_| pass)
+        pair_of(pass).map(|_| (technique, pass))
     })
 }
 

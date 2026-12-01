@@ -678,7 +678,7 @@ impl AppState {
         keys.try_load_cached(&prefs);
         let mut materials_palette = MaterialsPaletteController::default();
         let mut clip_regions = ClipRegionsController::default();
-        let game_pack = GamePackController::default();
+        let game_pack = GamePackController::aimed(gta_install_root_from_prefs(&prefs).as_deref());
         let mut shader_defs = ShaderDefsController::default();
         shader_defs.start_staged();
         if let Some(install_root) = gta_install_root_from_prefs(&prefs) {

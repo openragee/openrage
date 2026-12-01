@@ -201,6 +201,10 @@ pub struct GrcEffect {
     pub cbuffers: Vec<GrcEffectCBuffer>,
     pub variables: Vec<GrcEffectVariable>,
     pub techniques: Vec<GrcEffectTechnique>,
+    /// How many of `cbuffers`, from the first, are the globals every effect shares; the rest are this effect's locals.
+    pub global_cbuffers: usize,
+    /// How many of `variables`, from the first, are globals.
+    pub global_variables: usize,
 }
 
 impl GrcEffect {
@@ -241,11 +245,11 @@ impl GrcEffect {
             read_program_bank(&mut c, stage, &mut programs)?;
         }
 
-        // Two banks of each, and the file gives no reason for the split. Nothing
-        // downstream distinguishes them, so they are concatenated in file order.
+        // Two banks of each, the globals and then the locals, concatenated in file order.
         let mut cbuffers = Vec::new();
         let mut variables = Vec::new();
-        for _ in 0..2 {
+        let (mut global_cbuffers, mut global_variables) = (0, 0);
+        for bank in 0..2 {
             let cbuffer_count = c.u8()?;
             for _ in 0..cbuffer_count {
                 cbuffers.push(read_cbuffer(&mut c)?);
@@ -253,6 +257,9 @@ impl GrcEffect {
             let variable_count = c.u8()?;
             for _ in 0..variable_count {
                 variables.push(read_variable(&mut c)?);
+            }
+            if bank == 0 {
+                (global_cbuffers, global_variables) = (cbuffers.len(), variables.len());
             }
         }
 
@@ -270,6 +277,8 @@ impl GrcEffect {
                 cbuffers,
                 variables,
                 techniques,
+                global_cbuffers,
+                global_variables,
             },
             c.pos,
         ))

@@ -21,6 +21,7 @@ mod particle_slots;
 pub mod particle_sprites;
 pub mod particle_trails;
 pub mod particles;
+pub mod recorder;
 pub mod surface;
 pub mod trails;
 pub mod viewport;

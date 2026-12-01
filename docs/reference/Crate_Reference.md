@@ -2455,7 +2455,11 @@ strip and a model's indexed mesh, which `particle_trails` and `particle_meshes` 
 renderer will. `gpu_timer` writes a timestamp between the stages of a frame on a device that has
 timestamp queries (`gpu_timer::FEATURES`) and reads them back a frame late, so that the viewport
 reports what each stage took on the device without waiting for it; the Statistics panel and
-`or-shader-tool render-drawable --frames` show it.
+`or-shader-tool render-drawable --frames` show it. `recorder` notes, for a frame drawn inside its
+`recording`, each pass begun through it by its label and each draw by a game program under it, with
+the effect, the technique and the instances; outside one it notes nothing. `game_shaders::states`
+turns the render states a pass sets, which the pack's manifest carries, into what a pipeline is built
+from.
 
 `instance` holds what every wgpu instance of the app and the tools is given.
 OpenRage draws through Vulkan, Direct3D 12 or Metal. **OpenGL is not supported**:
@@ -2575,7 +2579,10 @@ and counts a pass as built only when every stage it names is, by stage set and b
 technique, and with `--device` builds each pass of a vertex stage and at most a pixel stage as one pipeline and classifies how the pixel inputs meet the vertex outputs (`signature`). `translate-check` also counts each translated module's bindings against its
 container's reflection (`bindings`). `bake-pack` (`spirv_pack`) writes the SPIR-V
 pack: one legalized module per program a pass runs and a manifest of what each
-binds and which pass runs which (types in `or-io`'s `spirv_pack`). With its
+binds, which pass runs which and the render states each pass sets (types in `or-io`'s `spirv_pack`).
+`census` needs no translator: from the effect files it prints what each pass binds and states, every
+constant buffer's class and the bytes a draw writes, and with a pack what cannot be built
+([the census](../direction/Shader_Pipeline_Design.md#what-the-effects-state)). With its
 `render-drawable` feature, `render-drawable` draws one drawable of a file or an install
 with a pack into a PNG, taking the scene from `or-cli`'s `export_scene` and the textures
 from the `.ytd` beside it, and `render-census` counts how much of an install's

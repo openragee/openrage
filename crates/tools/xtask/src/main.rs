@@ -11,6 +11,7 @@ mod cross;
 mod dist;
 mod encoding;
 mod fmt;
+mod game_pack;
 mod gate;
 mod git;
 mod hooks;
@@ -47,6 +48,8 @@ cargo xtask <task>
   cross-check <windows|linux> [--zig CMD] [--check] [-- cargo args]
                            the workspace linted for that OS's target, compiling its C with Zig
   lane-new NAME            an agent lane at ../openrage-lanes/NAME on agent/NAME
+  game-pack [--out DIR]    bake the game's shader pack from the Legacy install OPENRAGE_GAME_ROOT names, outside the tree,
+                           and print the variable the tests that need a pack read
   janitor [--apply] [--budget-gib N] [--idle-minutes N] [--reference REF] [--lane-root DIR] [--no-github]
                            remove landed lanes and their build output; a report unless --apply
 ";
@@ -115,6 +118,7 @@ fn main() -> ExitCode {
         "janitor" => janitor::run(&rest),
         "dist" => dist::run(&rest),
         "cross-check" => cross::run(&rest),
+        "game-pack" => game_pack::run(&rest),
         "lane-new" => match rest.as_slice() {
             [name] => lane::new(name),
             _ => Err(anyhow::anyhow!("lane-new takes one name")),

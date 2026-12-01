@@ -129,7 +129,7 @@ impl Store {
 }
 ```
 
-- A page holds meshes of one file layout. The allocator is the one the app's bridge had, moved into the renderer (`crates/runtime/or-renderer/src/game_shaders/store/pages.rs`) with its budget passed in as numbers. As built, a layout's first page is one part in 256 of a whole one and each after it twice the one before, since every layout has pages of its own and a page is device memory whether a mesh fills it or not.
+- A page holds meshes of one file layout. The allocator is the one the app's bridge had, moved into the renderer (`crates/runtime/or-renderer/src/game_shaders/store/pages.rs`) with its budget passed in as numbers. As built, a layout's first page is a whole one halved eight times and each after it twice the one before, since every layout has pages of its own and a page is device memory whether a mesh fills it or not.
 - A pipeline's vertex layout is built for a pair of file layout and program: for each input of the vertex program, the file element of that semantic and index, at the file's offset, in the device format that reads the file's encoding as the float or integer the program declares. `vertex_streams` gives the program's inputs; a new function gives the match.
 - An element in an encoding the device has no format for is rewritten in place at upload to the nearest one it has, and the count is kept by format.
 - A program input the file has no element for is fed from a one-vertex buffer of that semantic's default, stepped per instance, so the pipeline still builds; the mesh is listed as lacking the stream. As built, that buffer's stride is nought, which has the device read the one vertex for every vertex and every instance of a draw.

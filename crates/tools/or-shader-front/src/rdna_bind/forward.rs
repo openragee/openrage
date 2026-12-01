@@ -149,14 +149,21 @@ pub(super) fn fade_at_rest() -> Vec<u8> {
 }
 /// The frame's scale, 16 bytes: what multiplies the colour a pass exports (+4), what it samples
 /// of light the frame's size (+0) and the probe's light (+8). One where nothing pre-exposes.
-const FRAME_SCALE: u32 = 0xDAAF_2AC8;
+pub(super) const FRAME_SCALE: u32 = 0xDAAF_2AC8;
+
+/// The frame's scale at rest: 1.0 in the first three floats, matching `frame_light`.
+pub(super) fn frame_scale_at_rest() -> Vec<u8> {
+    floats_at(16, 0, &[1.0; 3])
+}
+
 /// `g_TransmittanceVolume`, the fog's transmittance, which multiplies the colour.
 const TRANSMITTANCE: u32 = 0xBFBD_3BEC;
 /// The screen layer's transmittance, which stands in for the fog's where that layer is entered.
 const LAYER_TRANSMITTANCE: u32 = 0x8395_00C2;
-/// The pools of an entity's records a forward program multiplies its colour by: a light's
-/// intensity, colour and two maps (24 bytes a record), and a scale in the high half of +12 (32).
-const LIGHT_RECORDS: u32 = 0x7543_300E;
+/// The pools of an entity's records a forward or deferred emissive program multiplies its colour
+/// by: a light's intensity, colour and two maps (24 bytes a record), and a scale in the high half
+/// of +12 (32).
+pub(super) const LIGHT_RECORDS: u32 = 0x7543_300E;
 const ENTITY_RECORDS: u32 = 0x598E_AD6B;
 
 /// The first record of the pool `0x7543300E` (24 bytes), which a draw whose record is noughts picks.
@@ -326,7 +333,7 @@ fn rest_of(forward: Forward, hash: u32) -> Option<Rest> {
     let lit = forward == Forward::Lit;
     match hash {
         FADE => Some(Rest::Bytes(fade_at_rest())),
-        FRAME_SCALE => Some(Rest::Bytes(floats_at(16, 0, &[1.0; 3]))),
+        FRAME_SCALE => Some(Rest::Bytes(frame_scale_at_rest())),
         TRANSMITTANCE | LAYER_TRANSMITTANCE => Some(Rest::White),
         LIGHT_RECORDS => Some(Rest::Bytes(LightRecord::AT_REST.bytes())),
         ENTITY_RECORDS => Some(Rest::Bytes(EntityRecord::AT_REST.bytes())),

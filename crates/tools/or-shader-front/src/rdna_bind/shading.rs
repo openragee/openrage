@@ -1153,6 +1153,19 @@ fn fed(
                     {
                         Feed::Stated(super::forward::fade_at_rest())
                     }
+                    // Deferred emissive pixel stages (`standard_emissive_layer`,
+                    // `standard_vehicle_emissive_layer`, etc.) multiply emission by the draw's
+                    // 24-byte light record and by `FRAME_SCALE` (+4) before encoding target 5.
+                    Some(Source::Game(super::forward::LIGHT_RECORDS))
+                        if kind == ShaderKind::Pixel && forward.is_none() =>
+                    {
+                        Feed::Stated(super::forward::LightRecord::AT_REST.bytes())
+                    }
+                    Some(Source::Game(super::forward::FRAME_SCALE))
+                        if kind == ShaderKind::Pixel && forward.is_none() =>
+                    {
+                        Feed::Stated(super::forward::frame_scale_at_rest())
+                    }
                     // The object's matrix, and a skinned program's bones: each element of a
                     // buffer of this size is a matrix, whichever the program takes it for.
                     Some(Source::Game(_))
@@ -1189,7 +1202,7 @@ fn fed(
                         Feed::Instance
                     }
                     Some(Source::Game(INSTANCE_RECORDS))
-                        if mesh && record.stride == super::instances::BYTES =>
+                        if !lighting && record.stride == super::instances::BYTES =>
                     {
                         Feed::InstanceRecords
                     }

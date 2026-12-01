@@ -1,0 +1,98 @@
+//! What the World panel says of a GTA V world a person chose to see in Shaded: what the frame of the game's own shaders drew, what it left out, and what is not fed yet.
+
+use or_renderer::ShadingMode;
+
+use super::world_viewer_plain::{said, warned};
+use crate::render::RenderBridge;
+use crate::state::prefs::Game;
+
+/// What the panel says of a world a person chose to see in Shaded.
+pub(super) struct Shaded {
+    /// Whether this world may be drawn in Shaded, or why not.
+    offered: super::viewport_mode_pills::WorldShaded,
+    /// What the last frame drew by the game's own shaders and left out; none where it is drawn in Material.
+    report: Option<or_renderer::world::FedReport>,
+    /// Whether the overlay marks what its own shader does not draw.
+    marked: bool,
+}
+
+/// The most reasons the Shaded section lists.
+const MOST_REASONS: usize = 6;
+
+impl Shaded {
+    /// What `bridge` drew of the world of `game` where a person chose Shaded, the bake of its pack being as far as `pack_status` says; none in any other mode.
+    pub(super) fn seen(bridge: &RenderBridge, game: Game, pack_status: &str) -> Option<Self> {
+        if bridge.world_mode() != ShadingMode::Shaded {
+            return None;
+        }
+        let pack_read = bridge.game_shaders_available();
+        Some(Self {
+            offered: super::viewport_mode_pills::gta5_world_shaded(game, pack_read, pack_status),
+            report: bridge.world_shaded_report(),
+            marked: bridge.world_refusals_marked(),
+        })
+    }
+
+    /// Say what the frame drew by the game's own shaders, what it left out and what is not fed yet; the new setting of the marks where a person switched them.
+    pub(super) fn section(&self, ui: &mut egui::Ui) -> Option<bool> {
+        section(ui, self)
+    }
+}
+
+fn section(ui: &mut egui::Ui, shaded: &Shaded) -> Option<bool> {
+    ui.strong(tr!("Shaded"));
+    let Some(report) = &shaded.report else {
+        // The frame is Material, and says why.
+        match &shaded.offered {
+            Err(why) => warned(ui, why),
+            Ok(()) => warned(
+                ui,
+                tr!("Drawn in Material: no pack of the game's shaders is read"),
+            ),
+        }
+        return None;
+    };
+    let meshes = |listed: &std::collections::BTreeMap<(String, String), usize>| {
+        listed.values().sum::<usize>()
+    };
+    said(
+        ui,
+        &tr!(
+            "{own} meshes are drawn by their own shader, {stood_in} by the game's default shader, and {left} are not drawn",
+            own = report.own,
+            stood_in = meshes(&report.by_default),
+            left = meshes(&report.refused)
+        ),
+    );
+    // Each effect that is not drawn by its own shader, with the reason as the renderer gives it.
+    let reasons = report.by_default.iter().chain(&report.refused);
+    for ((effect, why), count) in reasons.take(MOST_REASONS) {
+        said(ui, &format!("{effect}: {why} ({count})"));
+    }
+    let later: usize = report.not_drawn_yet.values().sum();
+    if later > 0 {
+        said(
+            ui,
+            &tr!(
+                "{count} meshes that blend, decals and water are not drawn yet",
+                count = later
+            ),
+        );
+    }
+    let building = report.pipelines.building();
+    if building > 0 {
+        said(
+            ui,
+            &tr!("{count} shaders are still being built", count = building),
+        );
+    }
+    let mut marked = shaded.marked;
+    let switched = ui
+        .checkbox(&mut marked, tr!("Mark what its own shader does not draw"))
+        .changed();
+    said(
+        ui,
+        tr!("Not fed yet, and drawn as for one model alone: each entity's ambient light and fade, the tint palette, the interior flag, the lights, the clouds, the water, the wind, and an exposure measured from the frame"),
+    );
+    switched.then_some(marked)
+}

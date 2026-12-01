@@ -79,6 +79,7 @@ mod world_viewer_places;
 pub(crate) mod world_viewer_plain;
 pub mod world_viewer_prefs;
 mod world_viewer_selection;
+mod world_viewer_shaded;
 mod world_viewer_side;
 pub mod ycd_clips;
 

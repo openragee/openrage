@@ -23,7 +23,7 @@ use super::pipeline::{
     build_pass_pipeline_fed, entry_of, DrawState, PassPipeline, PipelineError, Target,
 };
 use super::quad::pair_of;
-use super::samplers::point;
+use super::samplers::{comparing, point, smooth};
 use super::stand_in::{bind_resources_with, declared_sampler, Provided};
 use super::store::{inputs_of, matched, Matched};
 
@@ -45,6 +45,17 @@ pub enum Class {
 /// A variable a title's profile says its game sets for a draw, and whether it holds a product with the view.
 pub type PerDraw = (&'static str, bool);
 
+/// Every variable a frame gives a value: the engine's, what the cascades of the sun's shadow give a program that reads their map, and what the screen and the map of what is reflected give one that reads them.
+pub fn frame_names() -> &'static std::collections::BTreeSet<&'static str> {
+    static NAMES: std::sync::OnceLock<std::collections::BTreeSet<&'static str>> =
+        std::sync::OnceLock::new();
+    NAMES.get_or_init(|| {
+        let engine = names().iter().copied();
+        let of_the_frame = engine.chain(super::shadow::RECEIVED);
+        of_the_frame.chain(super::deferred::OF_THE_SCREEN).collect()
+    })
+}
+
 /// The class of a constant buffer laid out as `layout`, where the game sets the variables `per_draw` for a draw.
 pub fn class_of(layout: &ConstantBuffer, per_draw: &[PerDraw]) -> Class {
     let set = |name: &str| per_draw.iter().find(|(set, _)| *set == name);
@@ -53,7 +64,7 @@ pub fn class_of(layout: &ConstantBuffer, per_draw: &[PerDraw]) -> Class {
         of_view = Some(of_view.unwrap_or(false) || *view);
     }
     let of_the_engine =
-        |v: &or_io::gta5::shaders::spirv_pack::Variable| names().contains(v.name.as_str());
+        |v: &or_io::gta5::shaders::spirv_pack::Variable| frame_names().contains(v.name.as_str());
     match of_view {
         Some(of_view) => Class::PerDraw { of_view },
         None if layout.variables.iter().any(of_the_engine) => Class::PerFrame,
@@ -194,6 +205,8 @@ pub struct Given<'a> {
     pub effect: &'a Effect,
     pub parameters: &'a [(u32, Vec<f32>)],
     pub textures: &'a [(u32, wgpu::TextureView)],
+    /// What the frame gives a program beside its material's maps, by the hash of the sampler's name: the map of the sun's shadow, the map of what is reflected.
+    pub frame: &'a [(u32, wgpu::TextureView)],
 }
 
 /// One view of a frame: the camera's, or a cascade's.
@@ -403,8 +416,8 @@ pub struct Feed {
     views: Vec<View>,
     /// A template filled for a view of this frame.
     filled: HashMap<(u32, u32), Vec<u8>>,
-    /// Where each buffer written for the entity in hand lies, by its template, its view and the row of a palette it holds.
-    of_entity: Vec<(u32, u32, [u32; 2], u32)>,
+    /// Where each buffer written for the entity in hand lies, by its template, its view, and what of the entity's own differs between two of its draws: the row of a palette, and the alpha and the stipple of the step it is drawn in.
+    of_entity: Vec<(u32, u32, [u32; 4], u32)>,
     frames: u64,
     copies: usize,
 }
@@ -490,7 +503,7 @@ impl Feed {
         let mut of_the_engine = Vec::new();
         for variable in variables {
             let (offset, room) = (variable.offset as usize, (variable.size / 4) as usize);
-            if let Some(name) = names().get(variable.name.as_str()) {
+            if let Some(name) = frame_names().get(variable.name.as_str()) {
                 of_the_engine.push((*name, offset, room));
             }
         }
@@ -575,7 +588,9 @@ impl Feed {
                 Resource::Texture { .. } => {
                     let name = pass.names.get(&at)?;
                     let named = or_io::hash::string_hash_str(name);
-                    let found = given.textures.iter().find(|(sampler, _)| *sampler == named);
+                    // Its material's own first, then the frame's.
+                    let mut held = given.textures.iter().chain(given.frame);
+                    let found = held.find(|(sampler, _)| *sampler == named);
                     Some(match found {
                         Some((_, view)) => Provided::View(view.clone()),
                         None => missing(name),
@@ -588,8 +603,17 @@ impl Feed {
                             device.create_sampler(&declared_sampler(&states)),
                         )),
                         None if is_palette(name) => Some(Provided::Sampler(point(device))),
-                        None => None,
+                        // A map of the frame's is read smoothly where its effect states nothing of it.
+                        None => {
+                            let named = or_io::hash::string_hash_str(name);
+                            let of_the_frame = given.frame.iter().any(|(held, _)| *held == named);
+                            of_the_frame.then(|| Provided::Sampler(smooth(device)))
+                        }
                     }
+                }
+                // What compares reads the map of the sun's shadow.
+                Resource::Sampler { comparison: true } => {
+                    Some(Provided::Sampler(comparing(device)))
                 }
                 _ => None,
             }
@@ -636,10 +660,14 @@ impl Feed {
                 .of_the_draw
                 .iter()
                 .any(|(what, ..)| *what == Written::Tint);
-            let row = match tinted {
+            let [row, column] = match tinted {
                 true => entity.tint.map(f32::to_bits),
                 false => [0; 2],
             };
+            // ⚠ A mesh of an entity that blends is drawn with its alpha and every pixel, where one of the G-buffer is drawn whole with its stipple.
+            let kept = entity.fade.iter().enumerate();
+            let stipple = kept.fold(0, |bits, (at, kept)| bits | u32::from(*kept >= 1.0) << at);
+            let row = [row, column, entity.scalars[0].to_bits(), stipple];
             let held =
                 (self.of_entity.iter()).find(|(t, v, r, _)| (*t, *v, *r) == (*template, of, row));
             if let Some((.., offset)) = held {

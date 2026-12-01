@@ -49,6 +49,8 @@ pub struct FedEntity {
     pub tint_row: u8,
     /// Whether it fades, and is drawn into the G-buffer by the technique that clips.
     pub fading: bool,
+    /// Its alpha, which what blends over the lit frame is blended by.
+    pub alpha: f32,
 }
 
 impl Default for FedEntity {
@@ -60,6 +62,7 @@ impl Default for FedEntity {
             interior: 0.0,
             tint_row: 0,
             fading: false,
+            alpha: 1.0,
         }
     }
 }
@@ -72,6 +75,7 @@ impl From<profile::DrawValues> for FedEntity {
             interior: values.interior,
             tint_row: values.tint_row,
             fading: values.fading,
+            alpha: values.alpha,
         }
     }
 }
@@ -162,6 +166,10 @@ pub struct FedReport {
     pub decal_draws: usize,
     /// Meshes drawn by their own effect that are decals: counted in `own` as well.
     pub own_decals: usize,
+    /// Draws of what blends issued over the lit frame, the farthest first.
+    pub forward_draws: usize,
+    /// Meshes drawn by their own effect that blend over the lit frame: counted in `own` as well.
+    pub own_forward: usize,
     /// Meshes drawn by their own effect.
     pub own: usize,
     /// Meshes drawn by the game's default effect, fed their own maps, because their own material's pass could not be picked or built: by their effect and the reason.
@@ -208,8 +216,10 @@ pub(crate) struct FedWorld {
     known: HashMap<usize, Known>,
     bounds: Vec<Option<(Bound, u32, usize)>>,
     free: Vec<u32>,
-    /// The frame's draws in the order they are issued: a row for each view, the camera's surfaces of the G-buffer first and then each cascade's, and after them a row for the decals of the camera's view.
+    /// The frame's draws in the order they are issued: a row for each view, the camera's surfaces of the G-buffer first and then each cascade's, and after them a row for the decals of the camera's view and one for what blends in it.
     items: Vec<Vec<Item>>,
+    /// What the frame gives a program beside its material's maps, by the hash of the sampler's name.
+    frame: Vec<(u32, wgpu::TextureView)>,
     offsets: Vec<u32>,
     /// What the items were made for: the world's set and the views.
     made_for: Option<(u64, Vec<View>)>,
@@ -224,6 +234,43 @@ pub(crate) struct FedWorld {
     /// The draws of the frame the game's default effect draws or nothing does, which the overlay marks.
     marked: Vec<u32>,
 }
+
+/// The variables of the engine's buffers a forward program of the Legacy install reads that a frame of a world gives no value, each with what the program reads in its place.
+// ⚠ Every other variable of [`SHARED_BUFFERS`] that such a program reads is one a frame or a draw writes: `every_variable_a_forward_program_reads_of_the_engine_is_fed_or_listed` holds this list to the pack.
+pub const FORWARD_NOT_FED: &[(&str, &str)] = &[
+    ("ClipPlanes", "nought: no plane cuts a draw"),
+    ("POMFlags", "nought"),
+    ("colorize", "nought"),
+    ("gCSMShadowParams", "nought"),
+    ("gGlobalFogIntensity", "nought: what blends takes no fog"),
+    (
+        "gLightColourAndCapsuleExtent",
+        "nought: no light of a model",
+    ),
+    ("gLightConeOffset", "nought: no light of a model"),
+    ("gLightConeScale", "nought: no light of a model"),
+    (
+        "gLightDirectionAndFalloffExponent",
+        "nought: no light of a model",
+    ),
+    ("gLightPositionAndInvDistSqr", "nought: no light of a model"),
+    ("gNumForwardLights", "its effect's default, no light"),
+    (
+        "gUseFogRay",
+        "its effect's default, off: the fog's rays have no map",
+    ),
+    ("globalHeightScale", "nought"),
+];
+
+/// The buffers of the engine that the programs of every material of a map share: what [`FORWARD_NOT_FED`] is a list of.
+pub const SHARED_BUFFERS: [&str; 6] = [
+    "rage_matrices",
+    "rage_clipplanes",
+    "misc_globals",
+    "lighting_globals",
+    "more_stuff",
+    "csmshader",
+];
 
 /// Where, among what draws a mesh in each step, the G-buffer's pass for an entity that fades is kept.
 const FADING: usize = 2;
@@ -242,6 +289,15 @@ fn base_of(step: Step) -> (Target, DrawState) {
         Step::GBuffer | Step::Decal => (
             Target {
                 colour_attachments: Some(GBUFFER_TARGETS),
+                ..gbuffer_target()
+            },
+            DrawState::default(),
+        ),
+        // Over the lit frame, whose depth a pass there reads and never writes.
+        Step::Forward => (
+            Target {
+                colour: crate::game_shaders::deferred::HDR_FORMAT,
+                colour_attachments: Some(1),
                 ..gbuffer_target()
             },
             DrawState::default(),
@@ -284,6 +340,7 @@ impl FedWorld {
             bounds: Vec::new(),
             free: Vec::new(),
             items: Vec::new(),
+            frame: Vec::new(),
             offsets: Vec::new(),
             made_for: None,
             report: FedReport::default(),
@@ -298,6 +355,22 @@ impl FedWorld {
             marked: Vec::new(),
             pack,
         }
+    }
+
+    /// Give the programs what the frame holds beside a material's maps, each by its sampler's name: the map of the sun's shadow, the map of what is reflected. What was bound for the maps given before is bound again.
+    pub(crate) fn set_frame_maps(&mut self, maps: Vec<(&str, wgpu::TextureView)>) {
+        let named = maps.into_iter();
+        let frame: Vec<(u32, wgpu::TextureView)> = named
+            .map(|(name, view)| (or_io::hash::string_hash_str(name), view))
+            .collect();
+        if frame == self.frame {
+            return;
+        }
+        self.frame = frame;
+        self.known.clear();
+        self.bounds.clear();
+        self.free.clear();
+        self.made_for = None;
     }
 
     /// The draws of the last frame that the default effect drew in place of their own, or that nothing drew.
@@ -401,6 +474,15 @@ impl FedWorld {
         let Some(name) = profile::technique(step, material.bucket, entity, facts) else {
             return Ok(None);
         };
+        // What blends takes the first of the forward techniques its effect has.
+        let name = match step {
+            Step::Forward => {
+                let tried = profile::forward_techniques(material.skinned);
+                tried.into_iter().find(|name| has(name).is_some())
+            }
+            _ => None,
+        }
+        .unwrap_or(name);
         let technique_at = effect.techniques.iter().position(|t| t.name == name);
         let technique_at = technique_at.ok_or_else(|| format!("no technique {name}"))?;
         let technique = &effect.techniques[technique_at];
@@ -483,8 +565,12 @@ impl FedWorld {
             layout: (**layout).clone(),
         };
         let (target, draw) = base_of(step);
-        let (draw, target, reference) =
+        let (mut draw, target, reference) =
             stated_over(profile::default_states(step), &pass.states, &draw, &target);
+        if step == Step::Forward {
+            // ⚠ The pass over the lit frame only reads the depth, whatever a pass of an effect states.
+            draw.depth_write = Some(false);
+        }
         if !self.built.contains_key(&key) {
             self.build(device, &key, picked.at, (target, draw));
         }
@@ -497,6 +583,7 @@ impl FedWorld {
             effect,
             parameters: &material.parameters,
             textures: &material.textures,
+            frame: &self.frame,
         };
         let bound = self
             .feed
@@ -575,8 +662,9 @@ impl FedWorld {
         if self.frames.is_multiple_of(64) {
             self.prune();
         }
-        // The decals of the camera's view are a row of their own, after the rows of the views.
-        let decal_row = views.len();
+        // The decals of the camera's view are a row of their own, after the rows of the views, and what blends in it is the row after.
+        let (decal_row, forward_row) = (views.len(), views.len() + 1);
+        let camera = views.first().map_or(Mat4::IDENTITY, |view| view.view);
         let pipelines = self.report.pipelines;
         self.report = FedReport {
             pipelines,
@@ -594,9 +682,11 @@ impl FedWorld {
                 continue;
             };
             let in_camera = profile::camera_step(material.bucket);
-            if in_camera == Some(Step::Decal) {
-                camera_row[index] = decal_row;
-            }
+            camera_row[index] = match in_camera {
+                Some(Step::Decal) => decal_row,
+                Some(Step::Forward) => forward_row,
+                _ => 0,
+            };
             let fades = (draw.instances.clone()).any(|placed| entity_of(placed).fading);
             if let Some(fading) = in_camera.filter(|_| fades).map(|step| (step, true)) {
                 match self.ready(device, queue, material, &draw.mesh.layout, fading) {
@@ -624,6 +714,7 @@ impl FedWorld {
                             (None, true) => {
                                 self.report.own += 1;
                                 self.report.own_decals += usize::from(step == Step::Decal);
+                                self.report.own_forward += usize::from(step == Step::Forward);
                             }
                             (Some(why), true) => {
                                 let key = (self.effect_name(material.effect), why.to_string());
@@ -665,7 +756,7 @@ impl FedWorld {
         self.feed.begin(views.clone());
         self.offsets.clear();
         self.items.clear();
-        self.items.resize_with(views.len() + 1, Vec::new);
+        self.items.resize_with(views.len() + 2, Vec::new);
         let mut entity_now = None;
         let mut whole = true;
         for (index, (entity, at, placed)) in order.iter().copied().enumerate() {
@@ -693,9 +784,18 @@ impl FedWorld {
                 let Some(ready) = fading.and_then(Option::as_ref).or(whole.as_ref()) else {
                     continue;
                 };
+                let row = match view {
+                    0 => camera_row[at as usize],
+                    cascade => cascade,
+                };
+                // What blends is drawn with its alpha and every pixel; the rest whole, with its stipple.
+                let (scalars, fade) = match row == forward_row {
+                    true => profile::forward_values(values.scalars, values.alpha),
+                    false => (values.scalars, values.fade),
+                };
                 let fed = Entity {
-                    scalars: values.scalars,
-                    fade: values.fade,
+                    scalars,
+                    fade,
                     interior: values.interior,
                     tint: match ready.palette_rows {
                         Some(rows) => profile::tint_selector(values.tint_row, rows),
@@ -713,15 +813,24 @@ impl FedWorld {
                 let offsets = self.offsets.len() as u32;
                 self.feed
                     .offsets(bound, view as u32, &fed, &mut self.offsets);
-                let row = match view {
-                    0 => camera_row[at as usize],
-                    cascade => cascade,
+                let key = match row == forward_row {
+                    // The farthest from the camera first, by where the entity stands.
+                    true => {
+                        let depth = (camera * world).w_axis.z.to_bits();
+                        u64::from(match depth >> 31 {
+                            0 => depth | 1 << 31,
+                            _ => !depth,
+                        })
+                    }
+                    // The pipeline, then the material's groups, then the page's buffers change least.
+                    false => {
+                        (u64::from(ready.pass) << 44)
+                            | (u64::from(ready.bound & 0xff_ffff) << 20)
+                            | u64::from(page & 0xf_ffff)
+                    }
                 };
                 self.items[row].push(Item {
-                    // The pipeline, then the material's groups, then the page's buffers change least.
-                    key: (u64::from(ready.pass) << 44)
-                        | (u64::from(ready.bound & 0xff_ffff) << 20)
-                        | u64::from(page & 0xf_ffff),
+                    key,
                     draw: at,
                     pass: ready.pass,
                     bound: ready.bound,
@@ -738,6 +847,7 @@ impl FedWorld {
         let rows = self.items.iter().map(Vec::len);
         self.report.draws = rows.take(views.len()).collect();
         self.report.decal_draws = self.items[decal_row].len();
+        self.report.forward_draws = self.items[forward_row].len();
         self.report.wrote = wrote;
         // A frame that left something out for a pipeline is made again when the next is drawn.
         let waiting = self
@@ -777,6 +887,7 @@ impl FedWorld {
                 effect,
                 parameters: &known.material.parameters,
                 textures: &known.material.textures,
+                frame: &self.frame,
             };
             *bound = (self.feed).bind(device, queue, &self.passes[*pass as usize], &given);
         }
@@ -785,6 +896,13 @@ impl FedWorld {
     /// Issue the decals of the camera's view into `pass`, which holds the G-buffer its surfaces filled.
     pub(crate) fn record_decals(&self, pass: &mut wgpu::RenderPass<'_>, draws: &[WorldDraw]) {
         // The decals' row is the one after the views'.
+        if let Some(row) = self.items.len().checked_sub(2) {
+            self.record(pass, row, draws);
+        }
+    }
+
+    /// Issue what blends in the camera's view into `pass`, which holds the lit frame, the farthest first.
+    pub(crate) fn record_forward(&self, pass: &mut wgpu::RenderPass<'_>, draws: &[WorldDraw]) {
         if let Some(row) = self.items.len().checked_sub(1) {
             self.record(pass, row, draws);
         }

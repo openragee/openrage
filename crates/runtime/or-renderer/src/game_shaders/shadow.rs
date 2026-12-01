@@ -163,6 +163,18 @@ impl Fit {
     }
 }
 
+/// The variables a program that receives the sun's shadow reads of it, which [`Fit::values`] gives.
+pub const RECEIVED: [&str; 8] = [
+    "gCSMShaderVars_shared",
+    "gCSMDepthBias",
+    "gCSMDepthSlopeBias",
+    "gCSMResolution",
+    "gCSMShaderVars_deferred",
+    "particleShadowsParams",
+    "perspectiveShearParam",
+    "shadowParams2",
+];
+
 /// The sphere that holds the box from `min` to `max`.
 pub fn sphere_of(min: Vec3, max: Vec3) -> (Vec3, f32) {
     ((min + max) * 0.5, (max - min).length() * 0.5)
@@ -262,6 +274,11 @@ impl ShadowPass {
     }
 
     /// The texture of the map, for the bytes it holds.
+    /// The map the shadow is cast into, for a program of a surface that reads it for itself.
+    pub fn map(&self) -> &wgpu::TextureView {
+        &self.map
+    }
+
     pub fn texture(&self) -> &wgpu::Texture {
         self.map.texture()
     }

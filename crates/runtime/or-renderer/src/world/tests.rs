@@ -582,7 +582,7 @@ fn a_frame_does_not_wait_for_a_pipeline_and_an_entity_is_drawn_once_its_own_is_b
     assert_eq!(frame(&mut renderer).pipelines.asked, 1);
 }
 
-/// What a Shaded frame of four squares says it drew by `pack`: one of the effect `placed`, one of an effect with no technique of the G-buffer, one of an effect the pack does not hold, and one whose bucket blends.
+/// What a Shaded frame of four squares says it drew by `pack`: one of the effect `placed`, one of an effect with no technique of the G-buffer, one of an effect the pack does not hold, and one whose bucket no step of the frame draws.
 fn refusals(pack: crate::game_shaders::test_pack::PackBuilder) -> Option<FedReport> {
     use crate::game_shaders::pack::GamePack;
     use or_world_gta5::profile::bucket;
@@ -597,7 +597,7 @@ fn refusals(pack: crate::game_shaders::test_pack::PackBuilder) -> Option<FedRepo
         (named("placed"), bucket::OPAQUE),
         (named("synthetic"), bucket::OPAQUE),
         (named("an effect of no pack"), bucket::OPAQUE),
-        (named("placed"), bucket::ALPHA),
+        (named("placed"), bucket::DISPLACEMENT_ALPHA),
     ];
     let draws = stated.iter().enumerate().map(|(at, (effect, bucket))| {
         let fed = FedMaterial {
@@ -658,7 +658,7 @@ fn a_material_whose_pass_cannot_be_picked_is_drawn_by_the_default_effect_and_lis
             1,
         ),
     ];
-    // Its own effect draws one; the default effect draws the two whose own cannot, each listed with its reason; and what blends is listed as not drawn yet.
+    // Its own effect draws one; the default effect draws the two whose own cannot, each listed with its reason; and what no step draws is listed as not drawn yet.
     assert_eq!(report.own, 1);
     assert_eq!(listed(&report.by_default), reasons);
     assert_eq!(listed(&report.refused), []);
@@ -674,4 +674,61 @@ fn a_material_whose_pass_cannot_be_picked_is_drawn_by_the_default_effect_and_lis
     assert_eq!((report.own, report.draws[0]), (1, 1));
     assert_eq!(listed(&report.by_default), []);
     assert_eq!(listed(&report.refused), reasons);
+}
+
+#[test]
+fn every_variable_a_forward_program_reads_of_the_engine_is_fed_or_listed() {
+    use crate::game_shaders::fed::frame_names;
+    use crate::game_shaders::quad::pair_of;
+    use or_world_gta5::profile::{forward_techniques, PER_DRAW};
+    const WHAT: &str = "every_variable_a_forward_program_reads_of_the_engine_is_fed_or_listed";
+    let Some(pack) = crate::game_shaders::test_pack::real_pack(WHAT) else {
+        return;
+    };
+    let manifest = pack.manifest();
+    // By variable: the buffer it lies in, and how many effects' forward programs read it.
+    let mut unfed: BTreeMap<String, (String, usize)> = BTreeMap::new();
+    let (mut effects, mut read) = (0, std::collections::BTreeSet::new());
+    for effect in &manifest.effects {
+        let has = |name: &&str| effect.techniques.iter().find(|t| t.name == **name);
+        let Some(technique) = forward_techniques(false).iter().find_map(|name| has(name)) else {
+            continue;
+        };
+        let Some((vertex, pixel)) = technique.passes.first().and_then(pair_of) else {
+            continue;
+        };
+        effects += 1;
+        let mut of_this = std::collections::BTreeSet::new();
+        for key in [Some(vertex), pixel].into_iter().flatten() {
+            let Some(program) = manifest.programs.get(key) else {
+                continue;
+            };
+            for buffer in manifest.constant_buffers_of(program) {
+                // The others are an effect's own, or of one kind of thing a map does not place by a material.
+                if !super::fed::SHARED_BUFFERS.contains(&buffer.name.as_str()) {
+                    continue;
+                }
+                for variable in buffer.variables.iter().filter(|v| v.used) {
+                    let name = variable.name.as_str();
+                    read.insert(name.to_string());
+                    let fed =
+                        frame_names().contains(name) || PER_DRAW.iter().any(|set| set.name == name);
+                    if !fed && of_this.insert(name.to_string()) {
+                        let entry = unfed.entry(name.to_string());
+                        entry.or_insert((buffer.name.clone(), 0)).1 += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(effects > 200, "{effects} effects have a forward technique");
+    let listed: Vec<&str> = (super::fed::FORWARD_NOT_FED.iter())
+        .map(|(name, _)| *name)
+        .collect();
+    let found: Vec<&str> = unfed.keys().map(String::as_str).collect();
+    let lines: Vec<String> = unfed
+        .iter()
+        .map(|(n, (b, c))| format!("{b}.{n} {c}"))
+        .collect();
+    assert_eq!(found, listed, "{}\nread in all: {read:?}", lines.join("; "));
 }

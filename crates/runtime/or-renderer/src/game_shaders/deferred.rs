@@ -297,6 +297,9 @@ pub struct Screen {
     pub reflection_levels: u32,
 }
 
+/// The variables of [`lighting_values`] that a program of a surface drawn over the lit frame reads as well: the size of the screen, and how many levels the map of what is reflected has.
+pub const OF_THE_SCREEN: [&str; 2] = ["globalScreenSize", "gReflectionMipCount"];
+
 /// The values of the variables the lighting passes read of the frame and of the light, by the names the game gives them.
 pub fn lighting_values(
     engine: &EngineConstants,
@@ -890,6 +893,11 @@ impl FramePasses {
     /// The map the sun's shadow is cast into, its tiles one above the other, where the pass for it is built.
     pub fn shadow_map(&self) -> Option<wgpu::TextureView> {
         (self.shadow.as_ref()).map(|s| s.texture().create_view(&Default::default()))
+    }
+
+    /// The view of that map the pass that receives the shadow reads, which stays the same from a frame to the next.
+    pub(crate) fn shadow_view(&self) -> Option<&wgpu::TextureView> {
+        self.shadow.as_ref().map(ShadowPass::map)
     }
 
     /// Write the constants of the pass that receives the shadow, the shadow's own being `shadow`.

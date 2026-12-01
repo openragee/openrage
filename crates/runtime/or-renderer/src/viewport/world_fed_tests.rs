@@ -838,3 +838,233 @@ fn a_decal_over_a_wall_changes_the_targets_its_pass_writes_where_its_alpha_cover
         "the normal is written once its mask is: {written}"
     );
 }
+
+/// The frame `renderer` shows of a Shaded world from `camera`, as the bytes of its colour target.
+fn shown(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    renderer: &ViewportRenderer,
+    camera: &OrbitCamera,
+) -> Vec<u8> {
+    let mut encoder = device.create_command_encoder(&Default::default());
+    renderer.render(&mut encoder, queue, camera, ShadingMode::Shaded);
+    queue.submit([encoder.finish()]);
+    let read = crate::game_shaders::frame::read_back;
+    let texture = renderer.colour_texture();
+    read(device, queue, texture, renderer.colour_format, SIDE).bytes
+}
+
+/// The pixel of a frame of [`shown`] the point `at` of the world falls on, from `camera`.
+fn pixel_at(pixels: &[u8], camera: &OrbitCamera, at: Vec3) -> [u8; 3] {
+    let clip = camera.view_proj(1.0).project_point3(at);
+    let x = ((clip.x * 0.5 + 0.5) * SIDE as f32) as usize;
+    let y = ((0.5 - clip.y * 0.5) * SIDE as f32) as usize;
+    let pixel = &pixels[4 * (y * SIDE as usize + x)..][..3];
+    [pixel[0], pixel[1], pixel[2]]
+}
+
+/// A map of one colour and one alpha.
+fn flat(rgb: [u8; 3], alpha: u8) -> Image {
+    Image {
+        width: 1,
+        height: 1,
+        rgba: vec![rgb[0], rgb[1], rgb[2], alpha],
+        srgb: false,
+    }
+}
+
+#[cfg_attr(
+    not(feature = "gpu-tests"),
+    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+)]
+#[test]
+fn what_blends_is_blended_as_its_pass_states_and_by_its_entitys_alpha() {
+    use crate::world::FedEntity;
+    use or_io::gta5::shaders::render_state as rs;
+    use or_world_gta5::profile::{bucket, draw_values, EntityWord};
+    const WHAT: &str = "what_blends_is_blended_as_its_pass_states_and_by_its_entitys_alpha";
+    let Some((device, queue)) = bytes_test_device(WHAT) else {
+        return;
+    };
+    let Some(pack) = crate::game_shaders::test_pack::real_pack(WHAT) else {
+        return;
+    };
+    let pack = Arc::new(pack);
+    let camera = OrbitCamera {
+        pitch: std::f32::consts::FRAC_PI_2 - 0.2,
+        distance: 6.0,
+        ..OrbitCamera::default()
+    };
+    let on = (&device, &queue);
+    let wall: Stated = (
+        "default",
+        Coverage::Opaque,
+        vec![("DiffuseSampler", flat([90, 90, 90], 255))],
+        Vec::new(),
+    );
+    // What is seen in the middle of a wall with a square of `stated` over it, its entity fed as `entity`, by `pack`.
+    let middle = |pack: &Arc<GamePack>, stated: Option<&Stated>, entity: FedEntity| {
+        let mut entities = vec![(&wall, bucket::OPAQUE, Mat4::from_scale(Vec3::splat(2.0)))];
+        let lifted = Mat4::from_translation(Vec3::Z * 0.5);
+        entities.extend(stated.map(|stated| (stated, bucket::ALPHA, lifted)));
+        let mut renderer = world_of_each(on, pack, &entities, &camera);
+        renderer.set_shadows(false);
+        renderer.set_world_entities(&[FedEntity::default(), entity]);
+        prepared(&device, &queue, &mut renderer, &camera);
+        let pixels = shown(&device, &queue, &renderer, &camera);
+        pixel_at(&pixels, &camera, Vec3::new(0.0, 0.0, 0.5))
+    };
+    let sum = |pixel: [u8; 3]| pixel.iter().map(|part| u32::from(*part)).sum::<u32>();
+    let whole = FedEntity::default();
+    let bare = sum(middle(&pack, None, whole));
+    // A surface that glows and is added to what is behind it: its pass states that it adds, and the wall is brighter under it.
+    let glow: Stated = (
+        "emissive_additive_alpha",
+        Coverage::Blended,
+        vec![("DiffuseSampler", flat([60, 60, 60], 255))],
+        vec![("emissiveMultiplier", vec![1.0])],
+    );
+    const ADDED: (&str, &str) = ("emissive_additive_alpha", "lightweight0_draw");
+    let states = |effect: &str| {
+        (pack.manifest().effects.iter())
+            .find(|e| e.name == effect)
+            .and_then(|e| e.techniques.iter().find(|t| t.name == ADDED.1))
+            .and_then(|t| t.passes.first())
+            .map(|pass| pass.states.clone())
+            .unwrap_or_default()
+    };
+    let adds = states(ADDED.0)
+        .iter()
+        .any(|s| s.state == rs::DESTBLEND && s.value == 2);
+    assert!(adds, "the pass states that what is there is kept whole");
+    let added = sum(middle(&pack, Some(&glow), whole));
+    assert!(added > bare, "added {added} to {bare}");
+    // The check reads the pass: stated as covering what is there, the same surface darkens the wall to its own colour.
+    let covering = super::tests::stating(pack.manifest(), ADDED, (rs::DESTBLEND, 1));
+    let covering = Arc::new(pack.with_manifest(covering));
+    let covered = sum(middle(&covering, Some(&glow), whole));
+    assert!(covered < added, "covered {covered}, added {added}");
+    // A surface of a pass that states nothing blends by its alpha, and by its entity's: half gone, it lies between the wall and the surface whole.
+    let dark: Stated = (
+        "default",
+        Coverage::Blended,
+        vec![("DiffuseSampler", flat([0, 0, 0], 255))],
+        Vec::new(),
+    );
+    assert!(states("default").is_empty());
+    let full = sum(middle(&pack, Some(&dark), whole));
+    let fading: FedEntity = draw_values(EntityWord::UNSTATED, 0.5).into();
+    assert!(fading.alpha > 0.49 && fading.alpha < 0.51);
+    let half = sum(middle(&pack, Some(&dark), fading));
+    assert!(
+        full < bare,
+        "the surface covers the wall: {full} and {bare}"
+    );
+    assert!(full < half && half < bare, "{full}, {half}, {bare}");
+    let gone: FedEntity = draw_values(EntityWord::UNSTATED, 0.0).into();
+    assert_eq!(sum(middle(&pack, Some(&dark), gone)), bare);
+}
+
+#[cfg_attr(
+    not(feature = "gpu-tests"),
+    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+)]
+#[test]
+fn what_blends_reads_the_suns_shadow_of_the_cascades_for_itself() {
+    use or_world_gta5::profile::bucket;
+    const WHAT: &str = "what_blends_reads_the_suns_shadow_of_the_cascades_for_itself";
+    let Some((device, queue)) = bytes_test_device(WHAT) else {
+        return;
+    };
+    let Some(pack) = crate::game_shaders::test_pack::real_pack(WHAT) else {
+        return;
+    };
+    let pack = Arc::new(pack);
+    let on = (&device, &queue);
+    let white = |coverage| -> Stated {
+        let maps = vec![("DiffuseSampler", flat([255, 255, 255], 255))];
+        ("default", coverage, maps, Vec::new())
+    };
+    let (blended, opaque) = (white(Coverage::Blended), white(Coverage::Opaque));
+    // A floor that blends, drawn over the lit frame by its forward technique, and a square a metre above half of it that the sun, travelling across and down, throws a shadow of onto the floor beside it.
+    let floor = Mat4::from_scale(Vec3::new(2.0, 2.0, 1.0));
+    let top = Mat4::from_translation(Vec3::Z);
+    let camera = OrbitCamera {
+        yaw: std::f32::consts::PI,
+        pitch: std::f32::consts::FRAC_PI_2 - 0.2,
+        distance: 9.0,
+        ..OrbitCamera::default()
+    };
+    // ⚠ Under it a ground that is opaque: with no sky, a frame shows its background wherever nothing opaque was drawn, whatever blends there.
+    let ground = Mat4::from_translation(Vec3::Z * -0.05) * Mat4::from_scale(Vec3::splat(3.0));
+    let entities = [
+        (&opaque, bucket::OPAQUE, ground),
+        (&blended, bucket::ALPHA, floor),
+        (&opaque, bucket::OPAQUE, top),
+    ];
+    let mut renderer = world_of_each(on, &pack, &entities, &camera);
+    renderer.set_game_sun(Some(Vec3::new(1.0, 0.0, 2.0).normalize()));
+    prepared(&device, &queue, &mut renderer, &camera);
+    let report = renderer.world_fed_report().expect("a pack").clone();
+    assert_eq!(
+        (report.draws[0], report.forward_draws),
+        (2, 1),
+        "{report:?}"
+    );
+    let lit = |renderer: &ViewportRenderer, at: Vec3| {
+        let pixels = shown(&device, &queue, renderer, &camera);
+        let pixel = pixel_at(&pixels, &camera, at);
+        pixel.iter().map(|part| u32::from(*part)).sum::<u32>()
+    };
+    // Under the square's shadow, beside the square; and as far the other side of it, in the sun.
+    let (shaded, sunlit) = (Vec3::X * -1.25, Vec3::X * 1.5);
+    let (dark, bright) = (lit(&renderer, shaded), lit(&renderer, sunlit));
+    assert!(dark < bright, "the shadow is {dark} and the sun {bright}");
+    // With shadows set off the two places are lit alike.
+    renderer.set_shadows(false);
+    prepared(&device, &queue, &mut renderer, &camera);
+    let (open, bright) = (lit(&renderer, shaded), lit(&renderer, sunlit));
+    assert_eq!(open, bright);
+}
+
+#[cfg_attr(
+    not(feature = "gpu-tests"),
+    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+)]
+#[test]
+fn a_surface_that_glows_writes_how_much_into_the_gbuffer_by_its_own_program() {
+    const WHAT: &str = "a_surface_that_glows_writes_how_much_into_the_gbuffer_by_its_own_program";
+    let Some((device, queue)) = bytes_test_device(WHAT) else {
+        return;
+    };
+    let Some(pack) = crate::game_shaders::test_pack::real_pack(WHAT) else {
+        return;
+    };
+    let pack = Arc::new(pack);
+    let camera = OrbitCamera {
+        pitch: std::f32::consts::FRAC_PI_2 - 0.01,
+        distance: 1.5,
+        ..OrbitCamera::default()
+    };
+    // The blue of the fourth target in the middle of a square of `effect` whose material glows by `by`: how much it emits, over sixteen.
+    let glow = |effect: &'static str, by: f32| {
+        let stated: Stated = (
+            effect,
+            Coverage::Opaque,
+            vec![("DiffuseSampler", flat([200, 200, 200], 255))],
+            vec![("emissiveMultiplier", vec![by])],
+        );
+        let (targets, report) =
+            of_a_world((&device, &queue), &pack, &stated, (&camera, Mat4::IDENTITY));
+        assert_eq!((report.own, report.draws[0]), (1, 1), "{effect}");
+        let middle = 4 * ((SIDE / 2) * SIDE + SIDE / 2) as usize;
+        targets[3][middle + 2]
+    };
+    // An opaque surface that glows needs no pass of its own: its program of the G-buffer writes it, the more the more its material states.
+    for effect in ["emissive", "emissivestrong"] {
+        let (none, some, more) = (glow(effect, 0.0), glow(effect, 2.0), glow(effect, 8.0));
+        assert_eq!(none, 0, "{effect}");
+        assert!(some > 0 && more > some, "{effect}: {some} and {more}");
+    }
+    assert_eq!(glow("default", 8.0), 0, "a surface that does not glow");
+}

@@ -745,6 +745,13 @@ impl World {
         }
     }
 
+    /// Issue what blends in the camera's view of a Shaded frame by the game's programs into `pass`, over the lit frame.
+    pub(crate) fn record_fed_forward(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if let Some(fed) = &self.fed {
+            fed.record_forward(pass, &self.draws);
+        }
+    }
+
     /// Issue what the cascade `tile` of the sun's shadow casts into `pass`, by the game's programs.
     pub(crate) fn record_fed_cascade(&self, pass: &mut wgpu::RenderPass<'_>, tile: u32) {
         if let Some(fed) = &self.fed {
@@ -936,6 +943,15 @@ impl ViewportRenderer {
             }
         });
         let mut views = vec![View::of(&engine)];
+        // What blends reads the sun's shadow for itself, by what the pass that receives it reads.
+        if let Some(cascades) = &cascades {
+            views[0].values.extend(cascades.values(camera.eye()));
+        }
+        views[0].values.extend(self.screen_values(camera, &engine));
+        let maps = self.forward_maps(cascades.is_some());
+        if let Some(fed) = &mut self.world.fed {
+            fed.set_frame_maps(maps);
+        }
         let casters = cascades.iter().flat_map(shadow::Cascades::casters);
         views.extend(casters.map(|caster| View::of(&caster)));
         let tiles = cascades.as_ref().map(shadow::Cascades::views);

@@ -341,6 +341,42 @@ impl ViewportRenderer {
         })
     }
 
+    /// What the frame gives a program that draws what blends in a world, each by its sampler's name: the map of what is reflected, and the map of the sun's shadow where one is `cast`.
+    // ⚠ The fog's rays have no map here: a program that reads one reads the stand-in of a map nothing gives.
+    pub(crate) fn forward_maps(&self, cast: bool) -> Vec<(&'static str, wgpu::TextureView)> {
+        let Some(frame) = &self.deferred else {
+            return Vec::new();
+        };
+        let mut maps = vec![("ReflectionSampler", frame.reflection.view().clone())];
+        let shadow = frame.passes.shadow_view().filter(|_| cast);
+        maps.extend(shadow.map(|map| ("gCSMShadowTexture", map.clone())));
+        maps
+    }
+
+    /// What the screen and the map of what is reflected give a program of a world's surface that reads them, as the pass that lights the frame is given them; nothing before the frame's passes are made.
+    pub(crate) fn screen_values(
+        &self,
+        camera: &OrbitCamera,
+        engine: &crate::game_shaders::engine::EngineConstants,
+    ) -> Vec<(&'static str, Vec<f32>)> {
+        use crate::game_shaders::deferred::{lighting_values, Screen, OF_THE_SCREEN};
+        let Some(frame) = &self.deferred else {
+            return Vec::new();
+        };
+        let screen = Screen {
+            width: self.width,
+            height: self.height,
+            near: camera.near,
+            far: camera.far,
+            reflection_levels: frame.reflection.levels(),
+        };
+        let mut values = lighting_values(engine, &screen);
+        let of_the_screen = OF_THE_SCREEN.into_iter();
+        of_the_screen
+            .filter_map(|name| Some((name, values.remove(name)?)))
+            .collect()
+    }
+
     /// Whether the sky is what shows where nothing is drawn.
     pub(super) fn shows_sky(&self, deferred: &DeferredFrame) -> bool {
         self.sky_background && self.day.is_some() && deferred.passes.has_sky()
@@ -727,6 +763,8 @@ impl ViewportRenderer {
                 }),
             );
             scene.record_blended(&mut pass);
+            // What blends in a world, by its own forward technique, the farthest first.
+            self.world.record_fed_forward(&mut pass);
             if !lights_first {
                 deferred.passes.record_distant_lights(&mut pass);
             }

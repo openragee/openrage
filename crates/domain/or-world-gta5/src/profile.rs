@@ -122,6 +122,8 @@ pub struct DrawValues {
     pub tint_row: u8,
     /// Whether it fades, and is drawn into the G-buffer by the technique that clips.
     pub fading: bool,
+    /// Its alpha, from nought to one: what the first of [`SCALARS`] holds where it is drawn over the lit frame, which blends by it and keeps every pixel.
+    pub alpha: f32,
     /// Whether its natural byte hands its ambient scales over to the time cycle, whose rule at a place is not read: both are then left at one.
     pub asks_the_cycle: bool,
 }
@@ -176,6 +178,7 @@ pub fn draw_values(entity: EntityWord, fade: f32) -> DrawValues {
         interior: f32::from(u8::from(entity.interior)),
         tint_row: entity.tint,
         fading: alpha < u8::MAX,
+        alpha: f32::from(alpha) / 255.0,
         asks_the_cycle,
     }
 }
@@ -226,6 +229,8 @@ pub enum Step {
     Cascade,
     /// The decals over the surfaces of the G-buffer, after every one of them.
     Decal,
+    /// What blends, over the lit frame, the farthest first.
+    Forward,
 }
 
 /// What a draw's entity says of the technique it takes.
@@ -263,6 +268,7 @@ pub fn camera_step(bucket: u8) -> Option<Step> {
             Some(Step::GBuffer)
         }
         bucket::DECAL => Some(Step::Decal),
+        bucket::ALPHA => Some(Step::Forward),
         _ => None,
     }
 }
@@ -284,8 +290,27 @@ fn decal_technique(
     })
 }
 
+/// The techniques the game draws what blends over the lit frame with, the first an effect has being taken: the one that lights itself, then the plain one, then the one that is not lit.
+// ⚠ Unverified: the game has three of the first, for a draw that no light, four lights and eight lights reach, and one of higher quality for each. No note or file states the rule that picks among them, and no light of a model is fed yet, so the one for no light is taken.
+pub fn forward_techniques(skinned: bool) -> [&'static str; 3] {
+    match skinned {
+        false => ["lightweight0_draw", "draw", "unlit_draw"],
+        true => [
+            "lightweight0_drawskinned",
+            "drawskinned",
+            "unlit_drawskinned",
+        ],
+    }
+}
+
+/// What [`SCALARS`] and [`FADE`] hold for an entity drawn in [`Step::Forward`], whose scalars in the G-buffer are `scalars` and whose alpha is `alpha`: its alpha in the first, and every pixel kept, since it fades by blending.
+pub fn forward_values(scalars: [f32; 4], alpha: f32) -> ([f32; 4], [f32; 4]) {
+    let [_, artificial, natural, emissive] = scalars;
+    ([alpha, artificial, natural, emissive], [1.0; 4])
+}
+
 /// The technique the game draws a material of the draw bucket `bucket` with in `step`; `None` where that step draws no such material.
-// ⚠ What blends and water have no technique here, and a frame lists them as not drawn.
+// ⚠ Water and what blends by a copy of the frame have no technique here, and a frame lists them as not drawn.
 pub fn technique(
     step: Step,
     bucket: u8,
@@ -294,6 +319,10 @@ pub fn technique(
 ) -> Option<&'static str> {
     if step == Step::Decal {
         return decal_technique(bucket, entity, material);
+    }
+    if step == Step::Forward {
+        let [first, ..] = forward_techniques(material.skinned);
+        return (bucket == bucket::ALPHA).then_some(first);
     }
     let cut = match bucket {
         bucket::OPAQUE | bucket::NO_SPLASH | bucket::NO_WATER => false,
@@ -312,7 +341,7 @@ pub fn technique(
             (true, false) => "shadtexture_wdcascade_draw",
             (true, true) => "shadtexture_wdcascade_drawskinned",
         },
-        (Step::Decal, ..) => return None,
+        (Step::Decal | Step::Forward, ..) => return None,
     })
 }
 
@@ -390,6 +419,25 @@ pub const DECAL_STATES: &[RenderState] = &[
     state(rs::COLORWRITEENABLE3, RED | GREEN | BLUE),
 ];
 
+/// The engine's numbers of the factors that leave a blended alpha as what was drawn over what was there.
+const ONE: u32 = 2;
+
+/// The render states of a draw in [`Step::Forward`] where its pass states none of their block: 234 of the 245 effects with the technique that lights itself state none.
+// ⚠ Not read from the game: what the frame of one drawable sets by hand for what blends. It is tested against the depth the surfaces left and writes none, blends by its alpha, and culls no face.
+pub const FORWARD_STATES: &[RenderState] = &[
+    state(rs::ZENABLE, 1),
+    state(rs::ZWRITEENABLE, 0),
+    state(rs::ZFUNC, GREATER_EQUAL),
+    state(rs::CULLMODE, CULL_NONE),
+    state(rs::STENCILENABLE, 0),
+    state(rs::ALPHABLENDENABLE, 1),
+    state(rs::SRCBLEND, SRC_ALPHA),
+    state(rs::DESTBLEND, INV_SRC_ALPHA),
+    state(rs::SEPARATEALPHABLENDENABLE, 1),
+    state(rs::SRCBLENDALPHA, ONE),
+    state(rs::DESTBLENDALPHA, INV_SRC_ALPHA),
+];
+
 /// How many times the steepest change of its depth across a texel a caster of [`Step::Cascade`] is held back by, so that a slope does not shade itself.
 pub const CASCADE_SLOPE_BIAS: f32 = 3.3;
 
@@ -399,6 +447,7 @@ pub fn default_states(step: Step) -> &'static [RenderState] {
         Step::GBuffer => GBUFFER_STATES,
         Step::Cascade => CASCADE_STATES,
         Step::Decal => DECAL_STATES,
+        Step::Forward => FORWARD_STATES,
     }
 }
 
@@ -464,7 +513,7 @@ mod tests {
             technique(Step::Cascade, bucket::OPAQUE, fading, plain),
             Some("wdcascade_draw")
         );
-        // What blends, a decal and water have no technique in either step.
+        // What blends, a decal and water have no technique in either of the two steps.
         let rest = [
             bucket::ALPHA,
             bucket::DECAL,
@@ -508,6 +557,7 @@ mod tests {
             assert_eq!(camera_step(surface), Some(Step::GBuffer));
         }
         assert_eq!(camera_step(bucket::WATER), None);
+        assert_eq!(camera_step(bucket::DISPLACEMENT_ALPHA), None);
         // Where its pass states none: tested against the depth and writing none, blended by its alpha, the normal's target left alone.
         let value = |state: u32| {
             DECAL_STATES
@@ -523,8 +573,54 @@ mod tests {
     }
 
     #[test]
+    fn what_blends_is_drawn_over_the_lit_frame_by_a_forward_technique_with_its_alpha_in_its_scalars(
+    ) {
+        let plain = MaterialFacts::default();
+        let skinned = MaterialFacts {
+            skinned: true,
+            ..plain
+        };
+        let still = EntityFacts::default();
+        assert_eq!(camera_step(bucket::ALPHA), Some(Step::Forward));
+        let of = |material| technique(Step::Forward, bucket::ALPHA, still, material);
+        assert_eq!(of(plain), Some("lightweight0_draw"));
+        assert_eq!(of(skinned), Some("lightweight0_drawskinned"));
+        // A fade changes no technique there: it is blended.
+        let fading = EntityFacts { fading: true };
+        assert_eq!(
+            technique(Step::Forward, bucket::ALPHA, fading, plain),
+            of(plain)
+        );
+        for other in (0..=u8::MAX).filter(|bucket| *bucket != bucket::ALPHA) {
+            assert_eq!(technique(Step::Forward, other, still, plain), None);
+        }
+        assert_eq!(forward_techniques(false)[0], "lightweight0_draw");
+        // Half gone, an entity is blended by its alpha and keeps every pixel, its ambient scales as they were.
+        let word = EntityWord {
+            natural: 128,
+            artificial: 51,
+            scales_ambient: true,
+            ..EntityWord::UNSTATED
+        };
+        let values = draw_values(word, -0.5);
+        let (scalars, fade) = forward_values(values.scalars, values.alpha);
+        assert_eq!(scalars, [128.0 / 255.0, 51.0 / 255.0, 128.0 / 255.0, 1.0]);
+        assert_eq!(fade, [1.0; 4]);
+        let whole = draw_values(word, 1.0);
+        assert_eq!(forward_values(whole.scalars, whole.alpha).0[0], 1.0);
+        let value = |state: u32| {
+            FORWARD_STATES
+                .iter()
+                .find(|s| s.state == state)
+                .map(|s| s.value)
+        };
+        assert_eq!(value(rs::ZWRITEENABLE), Some(0));
+        assert_eq!(value(rs::ALPHABLENDENABLE), Some(1));
+    }
+
+    #[test]
     fn a_step_states_each_state_once_and_the_gbuffer_writes_the_default_material() {
-        for step in [Step::GBuffer, Step::Cascade, Step::Decal] {
+        for step in [Step::GBuffer, Step::Cascade, Step::Decal, Step::Forward] {
             let mut states: Vec<u32> = default_states(step).iter().map(|s| s.state).collect();
             states.sort_unstable();
             let stated = states.len();

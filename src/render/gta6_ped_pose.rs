@@ -15,14 +15,58 @@ use or_io::gta6::headerless::{self, Drawable, Model, Palette, Skeleton};
 
 const FACIAL_ROOT: u32 = name_hash32(b"FACIAL_C_FacialRoot");
 const SKEL_HEAD: u32 = name_hash32(b"SKEL_Head");
+const SKEL_NECK0: u32 = name_hash32(b"SKEL_Neck0");
+const SKEL_SPINE0: u32 = name_hash32(b"SKEL_Spine0");
+const SKEL_SPINE1: u32 = name_hash32(b"SKEL_Spine1");
+const SKEL_SPINE2: u32 = name_hash32(b"SKEL_Spine2");
+const SKEL_SPINE3: u32 = name_hash32(b"SKEL_Spine3");
+const SKEL_SPINE4: u32 = name_hash32(b"SKEL_Spine4");
+const SKEL_SPINE5: u32 = name_hash32(b"SKEL_Spine5");
 const SKEL_ROOT: u32 = name_hash32(b"SKEL_ROOT");
 const SKEL_PELVIS: u32 = name_hash32(b"SKEL_Pelvis");
+const SKEL_L_CLAVICLE: u32 = name_hash32(b"SKEL_L_Clavicle");
+const SKEL_R_CLAVICLE: u32 = name_hash32(b"SKEL_R_Clavicle");
+const SKEL_L_UPPERARM: u32 = name_hash32(b"SKEL_L_UpperArm");
+const SKEL_R_UPPERARM: u32 = name_hash32(b"SKEL_R_UpperArm");
+const SKEL_L_FOREARM: u32 = name_hash32(b"SKEL_L_Forearm");
+const SKEL_R_FOREARM: u32 = name_hash32(b"SKEL_R_Forearm");
+const SKEL_L_HAND: u32 = name_hash32(b"SKEL_L_Hand");
+const SKEL_R_HAND: u32 = name_hash32(b"SKEL_R_Hand");
+const SKEL_L_THIGH: u32 = name_hash32(b"SKEL_L_Thigh");
+const SKEL_R_THIGH: u32 = name_hash32(b"SKEL_R_Thigh");
+const SKEL_L_CALF: u32 = name_hash32(b"SKEL_L_Calf");
+const SKEL_R_CALF: u32 = name_hash32(b"SKEL_R_Calf");
 const SKEL_L_FOOT: u32 = name_hash32(b"SKEL_L_Foot");
 const SKEL_R_FOOT: u32 = name_hash32(b"SKEL_R_Foot");
 const SKEL_L_TOE0: u32 = name_hash32(b"SKEL_L_Toe0");
 const SKEL_R_TOE0: u32 = name_hash32(b"SKEL_R_Toe0");
-const SKEL_L_HAND: u32 = name_hash32(b"SKEL_L_Hand");
-const SKEL_R_HAND: u32 = name_hash32(b"SKEL_R_Hand");
+
+/// Canonical body anchor bones used for 3D bind-pose fallback on garment-local helper skeletons.
+const BODY_ANCHORS: &[u32] = &[
+    SKEL_PELVIS,
+    SKEL_SPINE0,
+    SKEL_SPINE1,
+    SKEL_SPINE2,
+    SKEL_SPINE3,
+    SKEL_SPINE4,
+    SKEL_SPINE5,
+    SKEL_NECK0,
+    SKEL_HEAD,
+    SKEL_L_CLAVICLE,
+    SKEL_R_CLAVICLE,
+    SKEL_L_UPPERARM,
+    SKEL_R_UPPERARM,
+    SKEL_L_FOREARM,
+    SKEL_R_FOREARM,
+    SKEL_L_HAND,
+    SKEL_R_HAND,
+    SKEL_L_THIGH,
+    SKEL_R_THIGH,
+    SKEL_L_CALF,
+    SKEL_R_CALF,
+    SKEL_L_FOOT,
+    SKEL_R_FOOT,
+];
 
 /// Canonical male and female skeletons in `packs.rpf`.
 const MALE_SKEL: (&str, &str) = ("packs/base/models/metaped_fragments", "ambient_malebody");
@@ -38,10 +82,20 @@ const FEMALE_IDLE: (&str, &str) = (
     "gameplay@locomotion@female_character@lucia@relaxed@standing@idle@stance_neutral@idle_base",
 );
 
+/// A canonical body bone's bind-pose world position and skinning matrix, used as a spatial
+/// fallback for garment-local helper bones whose names do not identify a body limb directly.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct BoneAnchor {
+    pub side: i8, // -1 = left, 0 = centre, 1 = right
+    pub bind_pos: Vec3,
+    pub skin: Mat4,
+}
+
 /// Posed skinning matrices (`world * inverse_bind`) for a human ped skeleton.
 #[derive(Debug, Clone)]
 pub(crate) struct PedPose {
     pub skin_by_hash: HashMap<u32, Mat4>,
+    pub anchors: Vec<BoneAnchor>,
     pub head: Mat4,
     pub root: Mat4,
 }
@@ -171,8 +225,19 @@ fn load_one(
         }
     }
     let mut skin_by_hash = HashMap::with_capacity(raw_skel.bones.len());
+    let mut anchors = Vec::new();
     for (bone, matrix) in raw_skel.bones.iter().zip(skin) {
         skin_by_hash.entry(bone.hash).or_insert(matrix);
+        if BODY_ANCHORS.contains(&bone.hash) {
+            if let Some(bind_pos) = bone_bind_world_pos(bone) {
+                let side = bone_side(&bone.name);
+                anchors.push(BoneAnchor {
+                    side,
+                    bind_pos,
+                    skin: matrix,
+                });
+            }
+        }
     }
     let head = skin_by_hash
         .get(&SKEL_HEAD)
@@ -187,14 +252,36 @@ fn load_one(
         skeleton = skel_name,
         clip = clip_name,
         bones = skin_by_hash.len(),
+        anchors = anchors.len(),
         animations = set.animations.len(),
         "loaded GTA VI human standing pose"
     );
     Ok(PedPose {
         skin_by_hash,
+        anchors,
         head,
         root,
     })
+}
+
+fn bone_side(name: &str) -> i8 {
+    if name.contains("_L_") || name.starts_with("L_") {
+        -1
+    } else if name.contains("_R_") || name.starts_with("R_") {
+        1
+    } else {
+        0
+    }
+}
+
+/// Bind-pose world position of a skeleton bone from its stored inverse bind matrix.
+fn bone_bind_world_pos(bone: &headerless::Bone) -> Option<Vec3> {
+    let [x, y, z, w] = bone.inverse_bind.map(Vec3::from);
+    let inv = Mat4::from_cols(x.extend(0.0), y.extend(0.0), z.extend(0.0), w.extend(1.0));
+    if inv.determinant().abs() < 1e-6 {
+        return None;
+    }
+    Some(inv.inverse().w_axis.truncate())
 }
 
 /// Whether `name` names a head-attached ped part whose unmapped facial/rig bones ride on `SKEL_Head`.
@@ -214,11 +301,12 @@ fn is_head_attached(name: &str) -> bool {
         || lower.starts_with("piercing")
 }
 
-/// Map a garment/shoe helper bone name (in an extra/own skeleton that has no body parent) to the
-/// canonical ped skeleton bone hash it rides on.
+/// Map a garment morph (`GM_*`), cloth/hood (`MH_*`/`BM_*`), or shoe helper bone name (in an
+/// extra/own skeleton with no body parent) to the canonical ped skeleton bone hash it rides on.
 fn helper_bone_target(name: &str) -> Option<u32> {
-    let is_left = name.contains("_L_") || name.starts_with("L_");
-    let is_right = name.contains("_R_") || name.starts_with("R_");
+    let side = bone_side(name);
+    let is_left = side < 0;
+    let is_right = side > 0;
     if name.contains("Toe") || name.contains("HiToe") || name.contains("MidToe") {
         if is_left {
             return Some(SKEL_L_TOE0);
@@ -231,6 +319,7 @@ fn helper_bone_target(name: &str) -> Option<u32> {
         || name.contains("Shoelace")
         || name.contains("FlipFlop")
         || name.contains("Flipper")
+        || name.contains("Heel")
     {
         if is_left {
             return Some(SKEL_L_FOOT);
@@ -239,7 +328,11 @@ fn helper_bone_target(name: &str) -> Option<u32> {
             return Some(SKEL_R_FOOT);
         }
     }
-    if name.contains("Wrist") || name.contains("Hand") {
+    if name.contains("Wrist")
+        || name.contains("Hand")
+        || name.contains("Thumb")
+        || name.contains("Finger")
+    {
         if is_left {
             return Some(SKEL_L_HAND);
         }
@@ -247,12 +340,108 @@ fn helper_bone_target(name: &str) -> Option<u32> {
             return Some(SKEL_R_HAND);
         }
     }
+    if name.contains("Forearm") || name.contains("ForeArm") || name.contains("Elbow") {
+        if is_left {
+            return Some(SKEL_L_FOREARM);
+        }
+        if is_right {
+            return Some(SKEL_R_FOREARM);
+        }
+    }
+    if name.contains("UpperArm")
+        || name.contains("ArmRoll")
+        || name.contains("Bicep")
+        || name.contains("Tricep")
+        || name.contains("Deltoid")
+        || name.contains("Shoulder")
+    {
+        if is_left {
+            return Some(SKEL_L_UPPERARM);
+        }
+        if is_right {
+            return Some(SKEL_R_UPPERARM);
+        }
+    }
+    if name.contains("Clavicle") {
+        if is_left {
+            return Some(SKEL_L_CLAVICLE);
+        }
+        if is_right {
+            return Some(SKEL_R_CLAVICLE);
+        }
+    }
+    if name.contains("Calf")
+        || name.contains("Knee")
+        || name.contains("Shin")
+        || name.contains("Ankle")
+    {
+        if is_left {
+            return Some(SKEL_L_CALF);
+        }
+        if is_right {
+            return Some(SKEL_R_CALF);
+        }
+    }
+    if name.contains("Thigh") {
+        if is_left {
+            return Some(SKEL_L_THIGH);
+        }
+        if is_right {
+            return Some(SKEL_R_THIGH);
+        }
+        return Some(SKEL_PELVIS);
+    }
+    if name.contains("Pelvis") || name.contains("Hip") || name.contains("Butt") {
+        return Some(SKEL_PELVIS);
+    }
+    if name.contains("Spine5") {
+        return Some(SKEL_SPINE5);
+    }
+    if name.contains("Spine4") {
+        return Some(SKEL_SPINE4);
+    }
+    if name.contains("Spine3")
+        || name.contains("Chest")
+        || name.contains("Breast")
+        || name.contains("Pec")
+        || name.contains("Rib")
+    {
+        return Some(SKEL_SPINE3);
+    }
+    if name.contains("Spine2") {
+        return Some(SKEL_SPINE2);
+    }
+    if name.contains("Spine1") {
+        return Some(SKEL_SPINE1);
+    }
+    if name.contains("Spine0") || name.contains("Waist") || name.contains("Belly") {
+        return Some(SKEL_SPINE0);
+    }
+    if name.contains("Neck") || name.contains("Collar") || name.contains("Hood") {
+        return Some(SKEL_NECK0);
+    }
     None
 }
 
 impl PedPose {
+    fn nearest_anchor(&self, pos: Vec3, side: i8) -> Option<Mat4> {
+        let mut best: Option<(f32, Mat4)> = None;
+        for anchor in &self.anchors {
+            // Keep left/right helper bones on their own side (or centre spine/pelvis).
+            if side != 0 && anchor.side != 0 && anchor.side != side {
+                continue;
+            }
+            let dist_sq = anchor.bind_pos.distance_squared(pos);
+            if best.is_none_or(|(d, _)| dist_sq < d) {
+                best = Some((dist_sq, anchor.skin));
+            }
+        }
+        best.map(|(_, m)| m)
+    }
+
     /// Skinning matrix for a single bone `hash`, falling back through `extra` skeletons (parent
-    /// chain, facial root, or named helper bone) or to `SKEL_Head` / `SKEL_Pelvis`.
+    /// chain, facial root, named garment/helper bone, or nearest canonical body bone by bind
+    /// position) or to `SKEL_Head` / `SKEL_Pelvis`.
     pub(crate) fn matrix_for(&self, hash: u32, extra: &[Skeleton], head_attached: bool) -> Mat4 {
         if hash == 0 {
             return self.root;
@@ -283,6 +472,12 @@ impl PedPose {
                 }
                 if skel.bones.first().is_some_and(|b| b.hash == FACIAL_ROOT) {
                     return self.head;
+                }
+                let start_bone = &skel.bones[start];
+                if let Some(bind_pos) = bone_bind_world_pos(start_bone) {
+                    if let Some(m) = self.nearest_anchor(bind_pos, bone_side(&start_bone.name)) {
+                        return m;
+                    }
                 }
             }
         }
@@ -374,6 +569,7 @@ mod tests {
         let face_hash = name_hash32(b"FACIAL_L_Cheek");
         let pose = PedPose {
             skin_by_hash: HashMap::from([(arm_hash, shift_arm), (SKEL_HEAD, shift_head)]),
+            anchors: Vec::new(),
             head: shift_head,
             root: Mat4::IDENTITY,
         };
@@ -409,5 +605,66 @@ mod tests {
         // Past palette is identity.
         assert_eq!(float_at(2, 0), 1.0);
         assert_eq!(float_at(2, 3), 0.0);
+    }
+
+    #[test]
+    fn garment_morph_bones_in_extra_skeletons_follow_named_body_bones_and_spatial_anchors() {
+        let arm_mat = Mat4::from_translation(Vec3::new(0.1, 0.2, 0.3));
+        let calf_mat = Mat4::from_translation(Vec3::new(-0.1, 0.05, 0.0));
+        let spine_mat = Mat4::from_translation(Vec3::new(0.0, 0.0, 0.08));
+        let pose = PedPose {
+            skin_by_hash: HashMap::from([
+                (SKEL_L_UPPERARM, arm_mat),
+                (SKEL_R_CALF, calf_mat),
+                (SKEL_SPINE3, spine_mat),
+            ]),
+            anchors: vec![
+                BoneAnchor {
+                    side: -1,
+                    bind_pos: Vec3::new(-0.25, 0.0, 1.35),
+                    skin: arm_mat,
+                },
+                BoneAnchor {
+                    side: 0,
+                    bind_pos: Vec3::new(0.0, 0.0, 1.30),
+                    skin: spine_mat,
+                },
+            ],
+            head: Mat4::IDENTITY,
+            root: Mat4::IDENTITY,
+        };
+        let make_bone = |name: &str, pos: Vec3| headerless::Bone {
+            name: name.into(),
+            hash: name_hash32(name.as_bytes()),
+            parent: None,
+            rotation: [0.0, 0.0, 0.0, 1.0],
+            translation: pos.to_array(),
+            scale: [1.0; 3],
+            inverse_bind: [
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, 1.0],
+                (-pos).to_array(),
+            ],
+        };
+        let skel = Skeleton {
+            bones: vec![
+                make_bone("GM_U01_L_UpperArm01_O", Vec3::new(-0.25, 0.0, 1.35)),
+                make_bone("GM_L01_R_Calf02_O", Vec3::new(0.12, 0.0, 0.30)),
+                make_bone("GM_U01_C_UnknownTorso", Vec3::new(0.0, 0.02, 1.31)),
+            ],
+        };
+        assert_eq!(
+            pose.matrix_for(skel.bones[0].hash, std::slice::from_ref(&skel), false),
+            arm_mat
+        );
+        assert_eq!(
+            pose.matrix_for(skel.bones[1].hash, std::slice::from_ref(&skel), false),
+            calf_mat
+        );
+        assert_eq!(
+            pose.matrix_for(skel.bones[2].hash, std::slice::from_ref(&skel), false),
+            spine_mat
+        );
     }
 }

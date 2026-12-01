@@ -19402,8 +19402,35 @@ msgstr "und {count} weitere Kategorien"
 msgid "The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed"
 msgstr "Das Dokument der Map enthält an dieser Stelle eine andere Entität als die ausgewählte, weil eine Änderung, die der Welt-Bildschirm nicht zeichnet, es so hinterlassen hat: nichts wird geändert"
 
-msgid "Shaded is not available for a world yet: no world is drawn by the game's own shaders"
-msgstr "Schattiert ist für eine Welt noch nicht verfügbar: Keine Welt wird von den eigenen Shadern des Spiels gezeichnet"
+msgid "Shaded: the world drawn by the game's own shaders"
+msgstr "Schattiert: die Welt, gezeichnet von den eigenen Shadern des Spiels"
+
+msgid "Shaded is offered once the game's shaders are translated from this install ({status})"
+msgstr "Schattiert wird angeboten, sobald die Shader des Spiels aus dieser Installation übersetzt sind ({status})"
+
+msgid "Shaded is not available for GTA V Enhanced yet: no Enhanced program is translated"
+msgstr "Schattiert ist für GTA V Enhanced noch nicht verfügbar: Kein Enhanced-Programm ist übersetzt"
+
+msgid "Shaded is not available for the GTA VI world yet: its own programs are not run for a world"
+msgstr "Schattiert ist für die Welt von GTA VI noch nicht verfügbar: Ihre eigenen Programme werden für eine Welt noch nicht ausgeführt"
+
+msgid "Drawn in Material: no pack of the game's shaders is read"
+msgstr "In Material gezeichnet: Kein Paket der Shader des Spiels ist gelesen"
+
+msgid "{own} meshes are drawn by their own shader, {stood_in} by the game's default shader, and {left} are not drawn"
+msgstr "{own} Meshes werden von ihrem eigenen Shader gezeichnet, {stood_in} vom Standard-Shader des Spiels, und {left} werden nicht gezeichnet"
+
+msgid "{count} meshes that blend, decals and water are not drawn yet"
+msgstr "{count} Meshes, die überblenden, Decals und Wasser werden noch nicht gezeichnet"
+
+msgid "{count} shaders are still being built"
+msgstr "{count} Shader werden noch gebaut"
+
+msgid "Mark what its own shader does not draw"
+msgstr "Markieren, was der eigene Shader nicht zeichnet"
+
+msgid "Not fed yet, and drawn as for one model alone: each entity's ambient light and fade, the tint palette, the interior flag, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
+msgstr "Noch nicht gespeist und wie für ein einzelnes Modell gezeichnet: Umgebungslicht und Ausblendung jeder Entität, die Tönungspalette, das Innenraum-Flag, die Lichter, die Wolken, das Wasser, der Wind und eine am Bild gemessene Belichtung"
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "Dieses Grafikgerät kann eine Welt nicht als Drahtgitter zeichnen"

@@ -850,7 +850,8 @@ mod tests {
     }
 
     #[test]
-    fn a_fed_frame_is_drawn_in_the_plain_mode_chosen_for_a_world_and_never_in_shaded() {
+    fn a_fed_frame_is_drawn_in_the_plain_mode_chosen_for_a_world_and_in_shaded_only_where_offered_with_a_pack(
+    ) {
         use or_renderer::ShadingMode;
         const WHAT: &str = "a_fed_frame_is_drawn_in_the_plain_mode_chosen_for_a_world";
         let Some((device, queue)) = crate::render::test_device(WHAT) else {
@@ -870,9 +871,14 @@ mod tests {
         assert_eq!(drawn_in(&mut bridge), ShadingMode::Material);
         bridge.set_world_mode(ShadingMode::Solid);
         assert_eq!(drawn_in(&mut bridge), ShadingMode::Solid);
-        // Shaded is not a world's to take, whoever asks and whatever a drawable's viewport left set.
+        // Shaded is not taken where no panel offers it, whatever a drawable's viewport left set; nor where one offers it and no pack of the game's shaders is read.
         bridge.set_world_mode(ShadingMode::Shaded);
         bridge.set_mode(ShadingMode::Shaded);
+        assert_eq!(drawn_in(&mut bridge), ShadingMode::Solid);
+        bridge.offer_world_shaded(true);
+        bridge.set_world_mode(ShadingMode::Shaded);
+        assert!(!bridge.world_shaded());
+        assert_eq!(bridge.world_mode(), ShadingMode::Solid);
         assert_eq!(drawn_in(&mut bridge), ShadingMode::Solid);
         bridge.set_world_mode(ShadingMode::Wireframe);
         let wire = match bridge.world_wireframes() {
@@ -880,6 +886,51 @@ mod tests {
             false => ShadingMode::Solid,
         };
         assert_eq!(drawn_in(&mut bridge), wire);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU adapter: acquisition can hang, not just fail"]
+    fn a_fed_world_is_drawn_in_shaded_where_offered_with_a_pack_and_in_material_with_the_pack_withheld(
+    ) {
+        use or_renderer::ShadingMode;
+        const WHAT: &str = "a_fed_world_is_drawn_in_shaded_where_offered_with_a_pack";
+        let Some((device, queue)) = crate::render::test_device(WHAT) else {
+            return;
+        };
+        let Ok(pack) = std::env::var("OPENRAGE_GAME_PACK") else {
+            or_test_support::skip_install(WHAT, format_args!("OPENRAGE_GAME_PACK names no pack"));
+            return;
+        };
+        let (device, queue) = (Arc::new(device), Arc::new(queue));
+        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let mut bridge = RenderBridge::new(Arc::clone(&device), Arc::clone(&queue), format);
+        let mut fed = Fed::default();
+        let mut drawn_in = |bridge: &mut RenderBridge, offered: bool| {
+            bridge.begin_frame();
+            bridge.offer_world_shaded(offered);
+            bridge.refresh_world_feed(&mut fed);
+            bridge.mode()
+        };
+        // A world opens in Material, and stays there once a pack is read: a person's mode is not switched under them.
+        assert_eq!(drawn_in(&mut bridge, true), ShadingMode::Material);
+        assert!(bridge.set_game_pack_path(std::path::Path::new(&pack)));
+        assert_eq!(drawn_in(&mut bridge, true), ShadingMode::Material);
+        // Chosen where it is offered, Shaded is what the frame is drawn in, by a frame of the game's programs made for the world.
+        bridge.set_world_mode(ShadingMode::Shaded);
+        assert_eq!(drawn_in(&mut bridge, true), ShadingMode::Shaded);
+        assert!(bridge.renderer.has_deferred() && bridge.renderer.has_world_pack());
+        assert!(bridge.world_shaded_report().is_some());
+        // A world that is not offered it, as the Enhanced game's is not, is drawn in Material though Shaded stays chosen, and says nothing was drawn by a game's programs.
+        assert_eq!(drawn_in(&mut bridge, false), ShadingMode::Material);
+        assert_eq!(bridge.world_mode(), ShadingMode::Shaded);
+        assert!(bridge.world_shaded_report().is_none());
+        assert!(!bridge.renderer.has_deferred() && !bridge.renderer.has_world_pack());
+        // And with the pack withheld the frame is Material where it is offered too.
+        let mut bare = RenderBridge::new(device, queue, format);
+        bare.offer_world_shaded(true);
+        bare.set_world_mode(ShadingMode::Shaded);
+        assert_eq!(drawn_in(&mut bare, true), ShadingMode::Material);
+        assert!(bare.world_shaded_report().is_none());
     }
 
     #[test]

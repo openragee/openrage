@@ -1,37 +1,63 @@
-//! The pills that pick a shading mode, and those of a World screen, where Shaded is offered and refused with its reason.
+//! The pills that pick a shading mode, and those of a World screen, where Shaded is offered for a world the game's own shaders draw and refused with its reason for any other.
 
 use or_renderer::ShadingMode;
 
 use crate::render::RenderBridge;
+use crate::state::prefs::Game;
 use crate::ui::theme;
 
-/// Why a world is not drawn in Shaded: no title's world is drawn by the game's own shaders.
-pub(crate) fn world_shaded_refused() -> String {
-    tr!("Shaded is not available for a world yet: no world is drawn by the game's own shaders")
+/// Whether a World screen may draw its world in Shaded, or why not.
+pub(crate) type WorldShaded = Result<(), String>;
+
+/// Why the GTA VI world is not drawn in Shaded: its own programs are not run for a world.
+pub(crate) fn gta6_world_shaded_refused() -> String {
+    tr!("Shaded is not available for the GTA VI world yet: its own programs are not run for a world")
         .to_string()
 }
 
-/// The pills of a World screen, as [`world_mode_pills`] draws them: the plain modes, Wireframe only where `wireframes`, and Shaded offered but refused with its reason.
-pub(crate) fn world_pills(wireframes: bool) -> Vec<ModePill> {
+/// Whether the world of GTA V's edition `game` may be drawn in Shaded: the Legacy game's once a pack of its shaders is read, `pack_read`, and the bake's `status` says how far that is where it is not.
+pub(crate) fn gta5_world_shaded(game: Game, pack_read: bool, status: &str) -> WorldShaded {
+    match (game, pack_read) {
+        (Game::GtaVLegacy, true) => Ok(()),
+        (Game::GtaVLegacy, false) => Err(tr!(
+            "Shaded is offered once the game's shaders are translated from this install ({status})",
+            status = status
+        )
+        .to_string()),
+        _ => Err(tr!(
+            "Shaded is not available for GTA V Enhanced yet: no Enhanced program is translated"
+        )
+        .to_string()),
+    }
+}
+
+/// The pills of a World screen, as [`world_mode_pills`] draws them: the plain modes, Wireframe only where `wireframes`, and Shaded offered where `shaded` says so and refused with its reason where not.
+pub(crate) fn world_pills(wireframes: bool, shaded: &WorldShaded) -> Vec<ModePill> {
     let wireframe = match wireframes {
         true => tr!("Wireframe"),
         false => tr!("This graphics device cannot draw a world as a wireframe"),
+    };
+    let shaded_says = match shaded {
+        Ok(()) => tr!("Shaded: the world drawn by the game's own shaders").to_string(),
+        Err(why) => why.clone(),
     };
     vec![
         (ShadingMode::Wireframe, wireframe.to_string(), wireframes),
         (ShadingMode::Solid, tr!("Solid").to_string(), true),
         (ShadingMode::Material, tr!("Material").to_string(), true),
-        (ShadingMode::Shaded, world_shaded_refused(), false),
+        (ShadingMode::Shaded, shaded_says, shaded.is_ok()),
     ]
 }
 
 /// The pills that pick the mode a world is drawn in, where a drawable's viewport has its own; the one clicked.
+// ⚠ The mode a person chose stays lit though the world is drawn in another: a world chosen Shaded whose pack is withheld is drawn in Material, and its panel says so.
 pub(crate) fn world_mode_pills(
     ui: &mut egui::Ui,
     rect: egui::Rect,
     bridge: &mut RenderBridge,
+    shaded: &WorldShaded,
 ) -> Option<ShadingMode> {
-    let pills = world_pills(bridge.world_wireframes());
+    let pills = world_pills(bridge.world_wireframes(), shaded);
     let chosen = mode_pills(ui, rect, bridge.world_mode(), &pills);
     if let Some(mode) = chosen {
         bridge.set_world_mode(mode);
@@ -155,20 +181,47 @@ mod tests {
     }
 
     #[test]
-    fn a_world_is_offered_the_four_modes_and_shaded_is_refused_with_its_reason() {
-        let pills = world_pills(true);
+    fn a_world_is_offered_the_four_modes_and_shaded_is_refused_with_its_reason_where_no_game_program_draws_it(
+    ) {
+        let refused = Err(gta6_world_shaded_refused());
+        let pills = world_pills(true, &refused);
         let modes: Vec<ShadingMode> = pills.iter().map(|pill| pill.0).collect();
         use ShadingMode::{Material, Shaded, Solid, Wireframe};
         assert_eq!(modes, [Wireframe, Solid, Material, Shaded]);
-        assert_eq!(pills[3], (Shaded, world_shaded_refused(), false));
+        assert_eq!(pills[3], (Shaded, gta6_world_shaded_refused(), false));
         assert!(pills[..3].iter().all(|pill| pill.2));
         // A click on a plain mode chooses it, and a click on Shaded chooses nothing.
         assert_eq!(clicked(&pills, 0), Some(Wireframe));
         assert_eq!(clicked(&pills, 1), Some(Solid));
         assert_eq!(clicked(&pills, 3), None);
         // A device that draws no triangle as lines is refused its wireframe, with the reason.
-        let pills = world_pills(false);
+        let pills = world_pills(false, &refused);
         assert!(!pills[0].2 && pills[0].1 != tr!("Wireframe"));
         assert_eq!(clicked(&pills, 0), None);
+    }
+
+    #[test]
+    fn shaded_is_offered_for_the_legacy_world_once_a_pack_is_read_and_refused_with_its_reason_until_then(
+    ) {
+        use ShadingMode::Shaded;
+        // The Legacy game's world with its pack read: the pill is enabled, and a click chooses it.
+        let offered = gta5_world_shaded(Game::GtaVLegacy, true, "ready");
+        assert_eq!(offered, Ok(()));
+        let pills = world_pills(true, &offered);
+        assert!(pills[3].2);
+        assert_eq!(clicked(&pills, 3), Some(Shaded));
+        // With no pack the pill is disabled and says how far the bake is.
+        let baking = gta5_world_shaded(Game::GtaVLegacy, false, "12 of 4970");
+        let why = baking.clone().expect_err("no pack is read");
+        assert!(why.contains("12 of 4970"), "{why}");
+        let pills = world_pills(true, &baking);
+        assert_eq!((pills[3].1.as_str(), pills[3].2), (why.as_str(), false));
+        assert_eq!(clicked(&pills, 3), None);
+        // The Enhanced game's is refused whether a pack is read or not, with another reason, and so is GTA VI's.
+        for pack_read in [false, true] {
+            let enhanced = gta5_world_shaded(Game::GtaVEnhanced, pack_read, "ready");
+            let said = enhanced.expect_err("no Enhanced program is translated");
+            assert!(said != why && said != gta6_world_shaded_refused());
+        }
     }
 }

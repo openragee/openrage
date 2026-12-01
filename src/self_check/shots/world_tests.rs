@@ -31,6 +31,15 @@ fn the_steps_of_the_world_are_read() {
     );
     assert_eq!(parse("hour 17.5"), Ok(WorldStep::Hour(17.5)));
     assert_eq!(parse("hour 0"), Ok(WorldStep::Hour(0.0)));
+    assert_eq!(
+        parse("mode shaded"),
+        Ok(WorldStep::Mode(or_renderer::ShadingMode::Shaded))
+    );
+    assert_eq!(
+        parse("mode wireframe"),
+        Ok(WorldStep::Mode(or_renderer::ShadingMode::Wireframe))
+    );
+    assert!(parse("mode").is_err() && parse("mode lit").is_err());
     assert_eq!(parse("clean on"), Ok(WorldStep::Clean(true)));
     assert_eq!(parse("clean off"), Ok(WorldStep::Clean(false)));
     assert_eq!(parse("settle"), Ok(WorldStep::Settle(SETTLE_DEADLINE)));

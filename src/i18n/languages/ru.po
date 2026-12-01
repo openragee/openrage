@@ -19588,8 +19588,35 @@ msgstr "и ещё категорий: {count}"
 msgid "The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed"
 msgstr "Документ карты содержит на этом месте другую сущность, а не выбранную: таким его оставило изменение, которое экран «Мир» не рисует. Ничего не изменено"
 
-msgid "Shaded is not available for a world yet: no world is drawn by the game's own shaders"
-msgstr "Режим «С затенением» пока недоступен для мира: ни один мир не рисуется собственными шейдерами игры"
+msgid "Shaded: the world drawn by the game's own shaders"
+msgstr "С затенением: мир, нарисованный собственными шейдерами игры"
+
+msgid "Shaded is offered once the game's shaders are translated from this install ({status})"
+msgstr "Режим «С затенением» будет доступен, когда шейдеры игры будут переведены из этой установки ({status})"
+
+msgid "Shaded is not available for GTA V Enhanced yet: no Enhanced program is translated"
+msgstr "Режим «С затенением» пока недоступен для GTA V Enhanced: ни одна программа Enhanced не переведена"
+
+msgid "Shaded is not available for the GTA VI world yet: its own programs are not run for a world"
+msgstr "Режим «С затенением» пока недоступен для мира GTA VI: его собственные программы пока не выполняются для мира"
+
+msgid "Drawn in Material: no pack of the game's shaders is read"
+msgstr "Нарисовано в режиме «Материал»: пакет шейдеров игры не прочитан"
+
+msgid "{own} meshes are drawn by their own shader, {stood_in} by the game's default shader, and {left} are not drawn"
+msgstr "Мешей, нарисованных собственным шейдером: {own}; шейдером игры по умолчанию: {stood_in}; не нарисовано: {left}"
+
+msgid "{count} meshes that blend, decals and water are not drawn yet"
+msgstr "Мешей со смешиванием, декалей и воды пока не рисуется: {count}"
+
+msgid "{count} shaders are still being built"
+msgstr "Шейдеров ещё собирается: {count}"
+
+msgid "Mark what its own shader does not draw"
+msgstr "Отмечать то, что не рисует собственный шейдер"
+
+msgid "Not fed yet, and drawn as for one model alone: each entity's ambient light and fade, the tint palette, the interior flag, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
+msgstr "Пока не подаётся и рисуется как для одной модели: окружающий свет и затухание каждой сущности, палитра оттенков, флаг интерьера, источники света, облака, вода, ветер и экспозиция, измеренная по кадру"
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "Это графическое устройство не может рисовать мир в виде каркаса"

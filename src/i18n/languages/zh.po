@@ -19402,8 +19402,35 @@ msgstr "另有 {count} 个类别"
 msgid "The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed"
 msgstr "地图文档在该位置保存的是另一个实体，而不是所选的实体，这是世界界面不绘制的更改留下的：未做任何更改"
 
-msgid "Shaded is not available for a world yet: no world is drawn by the game's own shaders"
-msgstr "世界暂时无法使用着色模式：没有任何世界由游戏自身的着色器绘制"
+msgid "Shaded: the world drawn by the game's own shaders"
+msgstr "着色：由游戏自身的着色器绘制的世界"
+
+msgid "Shaded is offered once the game's shaders are translated from this install ({status})"
+msgstr "从此安装翻译出游戏的着色器后即可使用着色模式（{status}）"
+
+msgid "Shaded is not available for GTA V Enhanced yet: no Enhanced program is translated"
+msgstr "GTA V Enhanced 暂时无法使用着色模式：尚未翻译任何 Enhanced 程序"
+
+msgid "Shaded is not available for the GTA VI world yet: its own programs are not run for a world"
+msgstr "GTA VI 的世界暂时无法使用着色模式：其自身的程序尚未用于世界"
+
+msgid "Drawn in Material: no pack of the game's shaders is read"
+msgstr "以材质模式绘制：未读取到游戏着色器的包"
+
+msgid "{own} meshes are drawn by their own shader, {stood_in} by the game's default shader, and {left} are not drawn"
+msgstr "{own} 个网格由其自身的着色器绘制，{stood_in} 个由游戏的默认着色器绘制，{left} 个未绘制"
+
+msgid "{count} meshes that blend, decals and water are not drawn yet"
+msgstr "{count} 个混合网格、贴花和水尚未绘制"
+
+msgid "{count} shaders are still being built"
+msgstr "仍有 {count} 个着色器正在构建"
+
+msgid "Mark what its own shader does not draw"
+msgstr "标记自身着色器未绘制的内容"
+
+msgid "Not fed yet, and drawn as for one model alone: each entity's ambient light and fade, the tint palette, the interior flag, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
+msgstr "尚未提供、按单个模型的方式绘制的内容：每个实体的环境光与淡入淡出、色调调色板、室内标志、灯光、云、水、风，以及从画面测得的曝光"
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "此图形设备无法以线框绘制世界"

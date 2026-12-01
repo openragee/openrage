@@ -25,6 +25,7 @@ use crate::ui::accessible_name::named;
 use crate::ui::commands::{self, Action};
 use crate::ui::panels::settings::SettingsCategory;
 use crate::ui::theme;
+use or_renderer::ShadingMode;
 
 /// How many reasons the list of what could not be read shows before it scrolls.
 const UNREAD_ROWS: f32 = 10.0;
@@ -77,6 +78,78 @@ pub fn sections(
         }
     }
     out
+}
+
+/// What the panel says of a world a person chose to see in Shaded.
+struct Shaded {
+    /// Whether this world may be drawn in Shaded, or why not.
+    offered: super::viewport_mode_pills::WorldShaded,
+    /// What the last frame drew by the game's own shaders and left out; none where it is drawn in Material.
+    report: Option<or_renderer::world::FedReport>,
+    /// Whether the overlay marks what its own shader does not draw.
+    marked: bool,
+}
+
+/// The most reasons the Shaded section lists.
+const MOST_REASONS: usize = 6;
+
+/// Say what a Shaded frame of the world drew by the game's own shaders, what it left out and what is not fed yet; the new setting of the marks where a person switched them.
+fn shaded_section(ui: &mut egui::Ui, shaded: &Shaded) -> Option<bool> {
+    ui.strong(tr!("Shaded"));
+    let Some(report) = &shaded.report else {
+        // The frame is Material, and says why.
+        match &shaded.offered {
+            Err(why) => warned(ui, why),
+            Ok(()) => warned(
+                ui,
+                tr!("Drawn in Material: no pack of the game's shaders is read"),
+            ),
+        }
+        return None;
+    };
+    let meshes = |listed: &std::collections::BTreeMap<(String, String), usize>| {
+        listed.values().sum::<usize>()
+    };
+    said(
+        ui,
+        &tr!(
+            "{own} meshes are drawn by their own shader, {stood_in} by the game's default shader, and {left} are not drawn",
+            own = report.own,
+            stood_in = meshes(&report.by_default),
+            left = meshes(&report.refused)
+        ),
+    );
+    // Each effect that is not drawn by its own shader, with the reason as the renderer gives it.
+    let reasons = report.by_default.iter().chain(&report.refused);
+    for ((effect, why), count) in reasons.take(MOST_REASONS) {
+        said(ui, &format!("{effect}: {why} ({count})"));
+    }
+    let later: usize = report.not_drawn_yet.values().sum();
+    if later > 0 {
+        said(
+            ui,
+            &tr!(
+                "{count} meshes that blend, decals and water are not drawn yet",
+                count = later
+            ),
+        );
+    }
+    let building = report.pipelines.building();
+    if building > 0 {
+        said(
+            ui,
+            &tr!("{count} shaders are still being built", count = building),
+        );
+    }
+    let mut marked = shaded.marked;
+    let switched = ui
+        .checkbox(&mut marked, tr!("Mark what its own shader does not draw"))
+        .changed();
+    said(
+        ui,
+        tr!("Not fed yet, and drawn as for one model alone: each entity's ambient light and fade, the tint palette, the interior flag, the lights, the clouds, the water, the wind, and an exposure measured from the frame"),
+    );
+    switched.then_some(marked)
 }
 
 /// What the panel holds between frames: the place typed, and the options being chosen.
@@ -388,6 +461,7 @@ pub(super) fn selection(
 /// The view: the world through the fly camera.
 pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderBridge>) {
     state.world_follows_the_project();
+    let pack_status = state.game_pack.status().short_label();
     let keyed = view_keys::edit_key(ui, &state.prefs);
     let held = state.panels.get::<Capture>();
     let was_clean = held.clean;
@@ -497,7 +571,10 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                 (rect.width() * ppp).round() as u32,
                 (rect.height() * ppp).round() as u32,
             );
-            // Only the Legacy game's programs are translated.
+            // Only the Legacy game's programs are translated, and a world is drawn by them once a pack of them is read.
+            let pack_read = bridge.game_shaders_available();
+            let shaded =
+                super::viewport_mode_pills::gta5_world_shaded(game, pack_read, &pack_status);
             bridge.offer_world_shaded(game == Game::GtaVLegacy);
             bridge.refresh_world_feed(feed);
             // A Shaded frame is drawn again until every pipeline it left a mesh out for has come.
@@ -516,7 +593,7 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                 }
             }
             if !clean {
-                super::viewport_mode_pills::world_mode_pills(ui, rect, bridge);
+                super::viewport_mode_pills::world_mode_pills(ui, rect, bridge, &shaded);
             }
         }
         _ => {
@@ -575,11 +652,23 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
 
 /// The panel beside the view.
 pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderBridge>) {
-    let drawn = bridge.map(|bridge| bridge.world_drawn());
+    let drawn = bridge.as_deref().map(|bridge| bridge.world_drawn());
+    let pack_status = state.game_pack.status().short_label();
     let Some(session) = state.world_session() else {
         return;
     };
     let game = session.key().game;
+    // What the frame of the game's own shaders drew, where a person chose Shaded.
+    let chose_shaded = |bridge: &&RenderBridge| bridge.world_mode() == ShadingMode::Shaded;
+    let shaded = bridge.as_deref().filter(chose_shaded).map(|bridge| {
+        let pack_read = bridge.game_shaders_available();
+        Shaded {
+            offered: super::viewport_mode_pills::gta5_world_shaded(game, pack_read, &pack_status),
+            report: bridge.world_shaded_report(),
+            marked: bridge.world_refusals_marked(),
+        }
+    });
+    let mut mark = None;
     let (standing, caps, kinds) = (session.standing(), session.caps(), session.option_kinds());
     let (waiting, unread) = (session.waiting(), session.unread());
     let (mut hour, camera) = (session.hour(), session.camera());
@@ -779,11 +868,18 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                 }
             }
         }
+        if let (Some(shaded), Standing::Open) = (&shaded, &standing) {
+            ui.separator();
+            mark = shaded_section(ui, shaded);
+        }
         if let (Some(layers), Standing::Open) = (&layers, &standing) {
             ui.separator();
             show = layers.section(ui);
         }
     });
+    if let (Some(bridge), Some(marked)) = (bridge, mark) {
+        bridge.mark_world_refusals(marked);
+    }
     super::world_viewer_layers::show(state, show);
     if settings {
         super::settings_window::open_settings_at(state, SettingsCategory::Games);

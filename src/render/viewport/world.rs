@@ -147,6 +147,8 @@ pub(super) struct WorldGpu {
     mode: Option<ShadingMode>,
     /// Whether the world on screen may be drawn in Shaded: its title's programs are translated and read. Said by its panel each frame.
     pub(super) shaded_offered: bool,
+    /// Whether the overlay marks what its own shader does not draw of a Shaded world.
+    marks_refused: bool,
     /// The pack the frame of a Shaded world was made for, by its epoch; none while no world is drawn in Shaded.
     shaded_for: Option<u64>,
     frame: u64,
@@ -239,6 +241,17 @@ impl RenderBridge {
     /// Whether the world is drawn in Shaded this frame: a person chose it and it can be.
     pub fn world_shaded(&self) -> bool {
         self.world.mode == Some(ShadingMode::Shaded) && self.world_shaded_drawable()
+    }
+
+    /// Mark, over a Shaded frame of the world, what the game's default shader drew in place of its own and what was not drawn, or mark nothing.
+    pub fn mark_world_refusals(&mut self, marked: bool) {
+        self.renderer.set_world_refusals_marked(marked);
+        self.world.marks_refused = marked;
+    }
+
+    /// Whether the overlay marks what its own shader does not draw of a Shaded world.
+    pub fn world_refusals_marked(&self) -> bool {
+        self.world.marks_refused
     }
 
     /// How many pipelines the Shaded frames of the world still wait for: what one of them draws is left out until it comes.

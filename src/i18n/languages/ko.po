@@ -19402,8 +19402,35 @@ msgstr "외 {count}개 범주"
 msgid "The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed"
 msgstr "맵 문서의 해당 위치에는 선택한 것과 다른 엔티티가 있습니다. 월드 화면이 그리지 않는 변경이 남긴 것입니다. 아무것도 변경되지 않습니다"
 
-msgid "Shaded is not available for a world yet: no world is drawn by the game's own shaders"
-msgstr "월드에서는 아직 셰이딩을 쓸 수 없습니다. 게임 자체 셰이더로 그려지는 월드가 없습니다"
+msgid "Shaded: the world drawn by the game's own shaders"
+msgstr "셰이디드: 게임 자체 셰이더로 그린 월드"
+
+msgid "Shaded is offered once the game's shaders are translated from this install ({status})"
+msgstr "셰이디드는 이 설치에서 게임의 셰이더가 변환되면 쓸 수 있습니다 ({status})"
+
+msgid "Shaded is not available for GTA V Enhanced yet: no Enhanced program is translated"
+msgstr "GTA V Enhanced에서는 아직 셰이디드를 쓸 수 없습니다. Enhanced의 프로그램은 아직 변환되지 않았습니다"
+
+msgid "Shaded is not available for the GTA VI world yet: its own programs are not run for a world"
+msgstr "GTA VI의 월드에서는 아직 셰이디드를 쓸 수 없습니다. 그 프로그램은 아직 월드에 대해 실행되지 않습니다"
+
+msgid "Drawn in Material: no pack of the game's shaders is read"
+msgstr "머티리얼로 그렸습니다. 게임 셰이더의 팩을 읽지 못했습니다"
+
+msgid "{own} meshes are drawn by their own shader, {stood_in} by the game's default shader, and {left} are not drawn"
+msgstr "메시 {own}개는 자체 셰이더로, {stood_in}개는 게임의 기본 셰이더로 그렸고, {left}개는 그리지 않았습니다"
+
+msgid "{count} meshes that blend, decals and water are not drawn yet"
+msgstr "블렌드되는 메시, 데칼, 물 {count}개는 아직 그리지 않습니다"
+
+msgid "{count} shaders are still being built"
+msgstr "셰이더 {count}개를 아직 만드는 중입니다"
+
+msgid "Mark what its own shader does not draw"
+msgstr "자체 셰이더가 그리지 않는 것을 표시"
+
+msgid "Not fed yet, and drawn as for one model alone: each entity's ambient light and fade, the tint palette, the interior flag, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
+msgstr "아직 공급되지 않아 모델 하나만 볼 때와 같은 값으로 그리는 것: 각 엔티티의 주변광과 페이드, 틴트 팔레트, 실내 플래그, 조명, 구름, 물, 바람, 프레임에서 측정한 노출"
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "이 그래픽 장치는 월드를 와이어프레임으로 그릴 수 없습니다"

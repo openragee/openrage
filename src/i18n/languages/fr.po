@@ -19402,8 +19402,35 @@ msgstr "et {count} autres catégories"
 msgid "The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed"
 msgstr "Le document de la carte contient à cet emplacement une autre entité que celle sélectionnée, tel qu'un changement que l'écran Monde ne dessine pas l'a laissé : rien n'est modifié"
 
-msgid "Shaded is not available for a world yet: no world is drawn by the game's own shaders"
-msgstr "Le mode Ombré n'est pas encore disponible pour un monde : aucun monde n'est dessiné par les shaders du jeu"
+msgid "Shaded: the world drawn by the game's own shaders"
+msgstr "Ombré : le monde dessiné par les shaders du jeu"
+
+msgid "Shaded is offered once the game's shaders are translated from this install ({status})"
+msgstr "Le mode Ombré est proposé une fois les shaders du jeu traduits depuis cette installation ({status})"
+
+msgid "Shaded is not available for GTA V Enhanced yet: no Enhanced program is translated"
+msgstr "Le mode Ombré n'est pas encore disponible pour GTA V Enhanced : aucun programme d'Enhanced n'est traduit"
+
+msgid "Shaded is not available for the GTA VI world yet: its own programs are not run for a world"
+msgstr "Le mode Ombré n'est pas encore disponible pour le monde de GTA VI : ses propres programmes ne sont pas encore exécutés pour un monde"
+
+msgid "Drawn in Material: no pack of the game's shaders is read"
+msgstr "Dessiné en Matériau : aucun pack des shaders du jeu n'est lu"
+
+msgid "{own} meshes are drawn by their own shader, {stood_in} by the game's default shader, and {left} are not drawn"
+msgstr "{own} maillages sont dessinés par leur propre shader, {stood_in} par le shader par défaut du jeu, et {left} ne sont pas dessinés"
+
+msgid "{count} meshes that blend, decals and water are not drawn yet"
+msgstr "{count} maillages qui se fondent, décalcomanies et eau ne sont pas encore dessinés"
+
+msgid "{count} shaders are still being built"
+msgstr "{count} shaders sont encore en cours de construction"
+
+msgid "Mark what its own shader does not draw"
+msgstr "Marquer ce que son propre shader ne dessine pas"
+
+msgid "Not fed yet, and drawn as for one model alone: each entity's ambient light and fade, the tint palette, the interior flag, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
+msgstr "Pas encore alimenté, et dessiné comme pour un modèle seul : la lumière ambiante et le fondu de chaque entité, la palette de teinte, l'indicateur d'intérieur, les lumières, les nuages, l'eau, le vent et une exposition mesurée sur l'image"
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "Ce périphérique graphique ne peut pas dessiner un monde en fil de fer"

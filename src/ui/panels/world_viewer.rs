@@ -318,7 +318,8 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                 }
             }
             if !clean {
-                super::viewport_mode_pills::world_mode_pills(ui, rect, bridge);
+                let refused = Err(super::viewport_mode_pills::gta6_world_shaded_refused());
+                super::viewport_mode_pills::world_mode_pills(ui, rect, bridge, &refused);
             }
         }
         None => {

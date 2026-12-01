@@ -19402,8 +19402,35 @@ msgstr "ほか {count} カテゴリ"
 msgid "The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed"
 msgstr "マップのドキュメントは、その位置に選択したものとは別のエンティティを保持しています。ワールド画面が描画しない変更によるものです。何も変更されません"
 
-msgid "Shaded is not available for a world yet: no world is drawn by the game's own shaders"
-msgstr "ワールドではシェーディングはまだ使えません。ゲーム自身のシェーダーで描かれるワールドはありません"
+msgid "Shaded: the world drawn by the game's own shaders"
+msgstr "シェーディング：ゲーム自身のシェーダーで描かれるワールド"
+
+msgid "Shaded is offered once the game's shaders are translated from this install ({status})"
+msgstr "シェーディングは、このインストールからゲームのシェーダーが変換されると使えます ({status})"
+
+msgid "Shaded is not available for GTA V Enhanced yet: no Enhanced program is translated"
+msgstr "GTA V Enhancedではシェーディングはまだ使えません。Enhancedのプログラムはまだ変換されていません"
+
+msgid "Shaded is not available for the GTA VI world yet: its own programs are not run for a world"
+msgstr "GTA VIのワールドではシェーディングはまだ使えません。そのプログラムはまだワールドに対して実行されません"
+
+msgid "Drawn in Material: no pack of the game's shaders is read"
+msgstr "マテリアルで描画しています。ゲームのシェーダーのパックが読み込まれていません"
+
+msgid "{own} meshes are drawn by their own shader, {stood_in} by the game's default shader, and {left} are not drawn"
+msgstr "{own}個のメッシュを自身のシェーダーで、{stood_in}個をゲームの既定のシェーダーで描画し、{left}個は描画していません"
+
+msgid "{count} meshes that blend, decals and water are not drawn yet"
+msgstr "ブレンドするメッシュ、デカール、水の{count}個はまだ描画されません"
+
+msgid "{count} shaders are still being built"
+msgstr "{count}個のシェーダーをまだ構築中です"
+
+msgid "Mark what its own shader does not draw"
+msgstr "自身のシェーダーで描かれないものに印を付ける"
+
+msgid "Not fed yet, and drawn as for one model alone: each entity's ambient light and fade, the tint palette, the interior flag, the lights, the clouds, the water, the wind, and an exposure measured from the frame"
+msgstr "まだ与えられておらず、モデル単体と同じ値で描かれるもの：各エンティティの環境光とフェード、ティントパレット、屋内フラグ、ライト、雲、水、風、フレームから測る露出"
 
 msgid "This graphics device cannot draw a world as a wireframe"
 msgstr "このグラフィックスデバイスはワールドをワイヤーフレームで描けません"

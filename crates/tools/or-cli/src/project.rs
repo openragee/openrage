@@ -610,7 +610,7 @@ fn link(args: &[String]) -> Result<ExitCode, Failure> {
     }
     let linked = or_project::project::edit_container(project, |container| {
         if whole {
-            return add_project_links(container, project, &target);
+            return add_project_links(container, project, &target).map_err(|e| e.to_string());
         }
         let kind = if only_files {
             ModuleKind::Files
@@ -632,7 +632,8 @@ fn link(args: &[String]) -> Result<ExitCode, Failure> {
             kind,
             &target,
             flags.get("--id").map(String::as_str),
-        )?;
+        )
+        .map_err(|e| e.to_string())?;
         Ok(Linked {
             ids: vec![id],
             ..Linked::default()
@@ -674,8 +675,10 @@ fn unlink(args: &[String]) -> Result<ExitCode, Failure> {
             "expected a <project.openrage-proj> and the <id> of the link".into(),
         ));
     };
-    or_project::project::edit_container(Path::new(project), |container| remove_link(container, id))
-        .map_err(Run)?;
+    or_project::project::edit_container(Path::new(project), |container| {
+        remove_link(container, id).map_err(|e| e.to_string())
+    })
+    .map_err(Run)?;
     println!("unlinked {id}; no file was touched");
     Ok(ExitCode::SUCCESS)
 }
@@ -778,7 +781,7 @@ fn add_clothing(path: &Path) -> Result<ExitCode, Failure> {
         .unwrap_or_else(|| wanted.clone());
     let at = folder.join(&id);
     or_project::links::refuse_write(&project.container, path, &at.join(or_wardrobe::FILE))
-        .map_err(Run)?;
+        .map_err(|e| Run(e.to_string()))?;
     or_wardrobe::edit::create(&at, &pack).map_err(|e| Run(e.to_string()))?;
     edit_container(path, |container| {
         container.modules.push(Module::clothing(&id, &id));
@@ -833,8 +836,12 @@ fn add_build(args: &[String]) -> Result<ExitCode, Failure> {
         }
     };
     let label = kind.label();
-    let id =
-        edit_container(path, |container| container.add_build(&name, kind, target)).map_err(Run)?;
+    let id = edit_container(path, |container| {
+        container
+            .add_build(&name, kind, target)
+            .map_err(|e| e.to_string())
+    })
+    .map_err(Run)?;
     println!("added the build {id}: a {label} named {name}");
     Ok(ExitCode::SUCCESS)
 }
@@ -1071,7 +1078,9 @@ fn set_build(args: &[String]) -> Result<ExitCode, Failure> {
         return Err(Usage("name what to change: --name, --kind, --target, --take, --split, --max-files, --max-bytes, --limits, --ship-unchanged, --author, --version, --description or --clothing".into()));
     }
     edit_container(Path::new(project), |container| {
-        container.edit_build(id, |output| changes.apply(output))
+        container
+            .edit_build(id, |output| changes.apply(output))
+            .map_err(|e| e.to_string())
     })
     .map_err(Run)?;
     let loaded = Project::load(Path::new(project)).map_err(|e| Run(format!("{project}: {e}")))?;
@@ -1108,7 +1117,7 @@ fn set_file_type(args: &[String]) -> Result<ExitCode, Failure> {
         let files = (container.modules.iter_mut())
             .find(|m| m.kind == ModuleKind::Files && !m.is_link())
             .ok_or_else(|| format!("{project} holds no Files content of its own"))?;
-        files.set_file_type(path, stated)
+        files.set_file_type(path, stated).map_err(|e| e.to_string())
     })
     .map_err(Run)?;
     match stated {

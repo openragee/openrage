@@ -557,7 +557,8 @@ impl AppState {
         let id = self
             .project_carried
             .container
-            .add_build(name, kind, target)?;
+            .add_build(name, kind, target)
+            .map_err(|e| e.to_string())?;
         self.workbench.selected_output = Some(id.clone());
         self.workbench.want_scan();
         Ok(id)

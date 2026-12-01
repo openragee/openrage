@@ -413,7 +413,7 @@ impl AppState {
             &folder.join(or_wardrobe::FILE),
         );
         if let Err(why) = refused {
-            self.show_error_toast(why);
+            self.show_error_toast(why.to_string());
             return;
         }
         let taken = self.pack_names(&project);

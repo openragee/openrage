@@ -72,12 +72,57 @@ fn leaf(path: &Path) -> String {
     )
 }
 
+/// Why a link could not be resolved, added, removed, or written through.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum LinkError {
+    #[error("content `{id}` is a link and states no `path`")]
+    MissingPath { id: String },
+    #[error("{} is in the linked content `{module}`, which is edited in {owner}: this project only reads it", target.display())]
+    WriteInOwnedLink {
+        target: PathBuf,
+        module: String,
+        owner: String,
+    },
+    #[error("{} is in the linked content `{module}`, which this project only reads", target.display())]
+    WriteInLink { target: PathBuf, module: String },
+    #[error("content of type `{kind}` has no folder this build can link")]
+    UnknownKind { kind: String },
+    #[error("{} is not a folder", .0.display())]
+    NotAFolder(PathBuf),
+    #[error("{} holds no project file, so it has no Files content to link: Files content is linked by the folder of the project that holds the files", .0.display())]
+    NoProjectFileForFiles(PathBuf),
+    #[error("{} holds no project file", .0.display())]
+    NoProjectFile(PathBuf),
+    #[error("{}: {why}", path.display())]
+    ProjectLoad { path: PathBuf, why: String },
+    #[error("{} is a project with no Files content to link", .0.display())]
+    NoFilesContent(PathBuf),
+    #[error("{} is inside this project's folder, so it is the project's own content and needs no link", .0.display())]
+    InsideProject(PathBuf),
+    #[error("{} is a folder around this project: a link is content beside the project, not around it", .0.display())]
+    AroundProject(PathBuf),
+    #[error("{} is already linked as `{id}`", target.display())]
+    AlreadyLinked { target: PathBuf, id: String },
+    #[error("`{id}` cannot name a folder on every machine: no slash, colon or other reserved character, no leading dot and no trailing dot or space")]
+    InvalidId { id: String },
+    #[error("the project already holds content `{id}`")]
+    DuplicateContent { id: String },
+    #[error("the project holds no content `{id}`")]
+    UnknownContent { id: String },
+    #[error("`{id}` is not a link: removing content is not unlinking it")]
+    NotALink { id: String },
+    #[error("{} holds no content to link", .0.display())]
+    NothingToLink(PathBuf),
+}
+
 /// The folder a link's content is in: its `path` read against the project's folder.
-pub fn folder_of(module: &Module, project_folder: &Path) -> Result<PathBuf, String> {
+pub fn folder_of(module: &Module, project_folder: &Path) -> Result<PathBuf, LinkError> {
     let stored = module
         .path()
         .filter(|stored| !stored.is_empty())
-        .ok_or_else(|| format!("content `{}` is a link and states no `path`", module.id))?;
+        .ok_or_else(|| LinkError::MissingPath {
+            id: module.id.clone(),
+        })?;
     Ok(folded(&resolve_stored(stored, project_folder)))
 }
 
@@ -128,7 +173,7 @@ fn link_of(module: &Module, folder: &Path) -> Link {
                 stored,
                 folder: PathBuf::new(),
                 owner: None,
-                problem: Some(why),
+                problem: Some(why.to_string()),
                 not_followed: Vec::new(),
                 files: None,
             }
@@ -225,24 +270,22 @@ fn owner_of(folder: &Path) -> Option<PathBuf> {
 }
 
 /// Refuse a write at `target` that would land in linked content, whose writer is the project that holds it.
-pub fn refuse_write(container: &Container, project: &Path, target: &Path) -> Result<(), String> {
+pub fn refuse_write(container: &Container, project: &Path, target: &Path) -> Result<(), LinkError> {
     let wanted = resolved(target);
     for link in links(container, project) {
         if link.folder.as_os_str().is_empty() || !is_within(&wanted, &resolved(&link.folder)) {
             continue;
         }
         return Err(match &link.owner {
-            Some(owner) => format!(
-                "{} is in the linked content `{}`, which is edited in {}: this project only reads it",
-                target.display(),
-                link.module,
-                leaf(owner)
-            ),
-            None => format!(
-                "{} is in the linked content `{}`, which this project only reads",
-                target.display(),
-                link.module
-            ),
+            Some(owner) => LinkError::WriteInOwnedLink {
+                target: target.to_path_buf(),
+                module: link.module,
+                owner: leaf(owner),
+            },
+            None => LinkError::WriteInLink {
+                target: target.to_path_buf(),
+                module: link.module,
+            },
         });
     }
     Ok(())
@@ -290,63 +333,50 @@ pub fn add_link(
     kind: ModuleKind,
     target: &Path,
     id: Option<&str>,
-) -> Result<String, String> {
+) -> Result<String, LinkError> {
     if let ModuleKind::Unknown(word) = &kind {
-        return Err(format!(
-            "content of type `{word}` has no folder this build can link"
-        ));
+        return Err(LinkError::UnknownKind { kind: word.clone() });
     }
     if !target.is_dir() {
-        return Err(format!("{} is not a folder", target.display()));
+        return Err(LinkError::NotAFolder(target.to_path_buf()));
     }
     if kind == ModuleKind::Files {
-        let file = project_file_in(target).ok_or_else(|| {
-            format!(
-                "{} holds no project file, so it has no Files content to link: Files content is linked by the folder of the project that holds the files",
-                target.display()
-            )
+        let file = project_file_in(target)
+            .ok_or_else(|| LinkError::NoProjectFileForFiles(target.to_path_buf()))?;
+        let theirs = Project::load(&file).map_err(|e| LinkError::ProjectLoad {
+            path: file.clone(),
+            why: e.to_string(),
         })?;
-        let theirs = Project::load(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         if own_files(&theirs).is_none() {
-            return Err(format!(
-                "{} is a project with no Files content to link",
-                target.display()
-            ));
+            return Err(LinkError::NoFilesContent(target.to_path_buf()));
         }
     }
     let folder = project_folder(project);
     let (there, here) = (resolved(target), resolved(&folder));
     if is_within(&there, &here) {
-        return Err(format!(
-            "{} is inside this project's folder, so it is the project's own content and needs no link",
-            target.display()
-        ));
+        return Err(LinkError::InsideProject(target.to_path_buf()));
     }
     if is_within(&here, &there) {
-        return Err(format!(
-            "{} is a folder around this project: a link is content beside the project, not around it",
-            target.display()
-        ));
+        return Err(LinkError::AroundProject(target.to_path_buf()));
     }
     // ⚠ A folder may be linked once for each kind: an adopted project is both Files and a pack in one folder.
     let held = (container.modules.iter())
         .filter(|m| m.is_link() && m.kind == kind)
         .find(|m| folder_of(m, &folder).is_ok_and(|leads| resolved(&leads) == there));
     if let Some(held) = held {
-        return Err(format!(
-            "{} is already linked as `{}`",
-            target.display(),
-            held.id
-        ));
+        return Err(LinkError::AlreadyLinked {
+            target: target.to_path_buf(),
+            id: held.id.clone(),
+        });
     }
     let taken = |candidate: &str| container.modules.iter().any(|m| m.id == candidate);
     let id = match id {
         Some(id) if !is_name(id) => {
-            return Err(format!(
-                "`{id}` cannot name a folder on every machine: no slash, colon or other reserved character, no leading dot and no trailing dot or space"
-            ))
+            return Err(LinkError::InvalidId { id: id.to_string() });
         }
-        Some(id) if taken(id) => return Err(format!("the project already holds content `{id}`")),
+        Some(id) if taken(id) => {
+            return Err(LinkError::DuplicateContent { id: id.to_string() });
+        }
         Some(id) => id.to_string(),
         None => unique(&leaf_id(target), taken),
     };
@@ -362,13 +392,11 @@ pub fn add_link(
 }
 
 /// Stop linking `id`: the entry and every build's take of it go, and no file is touched.
-pub fn remove_link(container: &mut Container, id: &str) -> Result<(), String> {
+pub fn remove_link(container: &mut Container, id: &str) -> Result<(), LinkError> {
     match container.modules.iter().position(|m| m.id == id) {
-        None => return Err(format!("the project holds no content `{id}`")),
+        None => return Err(LinkError::UnknownContent { id: id.to_string() }),
         Some(at) if !container.modules[at].is_link() => {
-            return Err(format!(
-                "`{id}` is not a link: removing content is not unlinking it"
-            ))
+            return Err(LinkError::NotALink { id: id.to_string() });
         }
         Some(at) => {
             container.modules.remove(at);
@@ -400,10 +428,13 @@ pub fn add_project_links(
     container: &mut Container,
     project: &Path,
     target: &Path,
-) -> Result<Linked, String> {
-    let file = project_file_in(target)
-        .ok_or_else(|| format!("{} holds no project file", target.display()))?;
-    let theirs = Project::load(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+) -> Result<Linked, LinkError> {
+    let file =
+        project_file_in(target).ok_or_else(|| LinkError::NoProjectFile(target.to_path_buf()))?;
+    let theirs = Project::load(&file).map_err(|e| LinkError::ProjectLoad {
+        path: file.clone(),
+        why: e.to_string(),
+    })?;
     let there = theirs.folder();
     let mut staged = container.clone();
     let mut done = Linked::default();
@@ -436,7 +467,7 @@ pub fn add_project_links(
         )?);
     }
     if done.ids.is_empty() {
-        return Err(format!("{} holds no content to link", file.display()));
+        return Err(LinkError::NothingToLink(file));
     }
     *container = staged;
     Ok(done)
@@ -452,17 +483,19 @@ pub fn linked_files(
     folders: &[SourceFolder],
 ) -> Contribution {
     let mut contribution = Contribution::of(&module.id);
-    let read = folder_of(module, project_folder).and_then(|at| {
-        let file = project_file_in(&at).ok_or_else(|| {
-            format!(
-                "link `{}` leads to {}, which holds no project file",
-                module.id,
-                at.display()
-            )
-        })?;
-        let theirs = Project::load(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-        Ok((at, theirs))
-    });
+    let read = folder_of(module, project_folder)
+        .map_err(|e| e.to_string())
+        .and_then(|at| {
+            let file = project_file_in(&at).ok_or_else(|| {
+                format!(
+                    "link `{}` leads to {}, which holds no project file",
+                    module.id,
+                    at.display()
+                )
+            })?;
+            let theirs = Project::load(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+            Ok((at, theirs))
+        });
     let (at, theirs) = match read {
         Ok(read) => read,
         Err(why) => {
@@ -594,7 +627,9 @@ mod tests {
         let mut container = empty();
         add_link(&mut container, &file, ModuleKind::Clothing, &logos, None).unwrap();
 
-        let refused = refuse_write(&container, &file, &logos.join("wardrobe.json")).unwrap_err();
+        let refused = refuse_write(&container, &file, &logos.join("wardrobe.json"))
+            .unwrap_err()
+            .to_string();
         assert!(
             refused.contains("logos") && refused.contains("brand.openrage-proj"),
             "{refused}"

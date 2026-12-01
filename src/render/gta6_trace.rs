@@ -228,10 +228,11 @@ impl Glue {
                 Ok(traced) => scene.trace_with(Some(traced)),
                 Err(why) if queried => {
                     scene.trace_with(None);
-                    return self.fall_back(why);
+                    return self.fall_back(why.to_string());
                 }
                 Err(why) => {
                     scene.trace_with(None);
+                    let why = why.to_string();
                     let said = shadow_map(&why);
                     self.refused = Some((number, why));
                     return said;

@@ -721,7 +721,8 @@ fn prepare(
                     (session.map(source).cloned()).map_err(|e| unread(e.to_string()))?
                 }
                 None => {
-                    let cooked = crate::facts::cooked(&dir_of(&folder, source)).map_err(unread)?;
+                    let cooked = crate::facts::cooked(&dir_of(&folder, source))
+                        .map_err(|e| unread(e.to_string()))?;
                     CMapData::from_bytes(&cooked).map_err(|e| unread(e.to_string()))?
                 }
             };
@@ -1171,7 +1172,7 @@ fn bring_in(
                 remove(&made);
                 return Err(Refusal::NotASource {
                     file: fetched.logical.clone(),
-                    why,
+                    why: why.to_string(),
                 });
             }
         };
@@ -1200,7 +1201,7 @@ fn bring_in(
     if !brought.made.is_empty() {
         if let Err(why) = import::learn(&brought.folder, &brought.made, None) {
             brought.undo();
-            return Err(Refusal::Io(why));
+            return Err(Refusal::Io(why.to_string()));
         }
     }
     Ok(brought)
@@ -1349,7 +1350,9 @@ pub fn take_back(place: &Place<'_>, record: &Record) -> Result<TakenBack, Refusa
         }
         // Changed since: what the record added is taken out of it, and the rest is whoever's changed it.
         let settled = if path == folder.join(model::FILE) {
-            import::forget(&folder, &taken.removed).map(drop)
+            import::forget(&folder, &taken.removed)
+                .map(drop)
+                .map_err(|e| e.to_string())
         } else {
             (or_source::git::update(&project_folder).map(drop)).map_err(|e| e.to_string())
         };

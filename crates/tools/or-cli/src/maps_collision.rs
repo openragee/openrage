@@ -423,7 +423,7 @@ pub(crate) fn report(args: &[String]) -> Result<String, Failure> {
         let dir = folder.join(source.replace('/', std::path::MAIN_SEPARATOR_STR));
         let pose = or_maps::edit::read_entity(&dir, entity)
             .map(|entity| or_maps::edit::pose_of(&entity))
-            .map_err(Run)?;
+            .map_err(|e| Run(e.to_string()))?;
         let (rotation, translation) = carried(
             (pose.position, pose.rotation),
             (

@@ -83,7 +83,7 @@ fn held_inside(
         session.map(source).map_err(said)?.to_bytes()
     };
     let bytes = saved.map_err(|refused| refused.to_string())?;
-    inside_of(&bytes, extension, Some(names))
+    inside_of(&bytes, extension, Some(names)).map_err(|e| e.to_string())
 }
 
 impl Open {

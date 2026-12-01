@@ -27,8 +27,8 @@ pub fn module_folder(
         why: why.to_string(),
     };
     if module.is_link() {
-        let folder =
-            crate::links::folder_of(module, project_folder).map_err(FolderError::Linked)?;
+        let folder = crate::links::folder_of(module, project_folder)
+            .map_err(|e| FolderError::Linked(e.to_string()))?;
         return if folder.is_dir() {
             Ok(folder)
         } else {
@@ -63,7 +63,7 @@ pub fn module_folder_to_edit(
 ) -> Result<PathBuf, FolderError> {
     let folder = module_folder(&crate::project_folder(project), module, what)?;
     crate::links::refuse_write(container, project, &folder.join(file))
-        .map_err(FolderError::Linked)?;
+        .map_err(|e| FolderError::Linked(e.to_string()))?;
     Ok(folder)
 }
 

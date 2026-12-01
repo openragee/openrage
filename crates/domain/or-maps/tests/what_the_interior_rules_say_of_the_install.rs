@@ -113,7 +113,7 @@ fn edit_and_put_back(leaf: &str, bytes: &[u8]) -> Outcome {
     }];
     let added = match add_files(&folder, &incoming, None) {
         Ok(added) => added,
-        Err(why) => return Outcome::NotASource(why),
+        Err(why) => return Outcome::NotASource(why.to_string()),
     };
     if let Some((_, why)) = added.refused.first() {
         return Outcome::NotASource(why.clone());

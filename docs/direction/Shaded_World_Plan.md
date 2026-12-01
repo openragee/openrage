@@ -161,17 +161,17 @@ Each line is an input a game program reads, what fills it today, and the row tha
 | Model lights | each light a streamed model carries, on its entities, with its hours, the turn over the last minute of an hour, its cutoff and the cycle's falloff multiplier, by the game's point, spot and capsule passes (R74g); its flags, its flashing and its shadow unread, and the lights an archetype's own file gives it | each light attribute of a streamed model, with hours, fades and flags | R74g |
 | LOD lights | deferred volumes by the same passes with the game's unpack constants, the ranges by category, and none where a streamed light of its number stands or by day (R74g) | deferred volumes with the game's unpack constants, ranges by category, the match against a streamed light | R74g |
 | Distant light sprites, coronas | the glow of a model's light through the corona pass, by the cycle's sprite size and brightness and the settings' two scales (R74g); the sprites not fed, since no rule read states what the game writes into that pass's registers from its settings, and no glow of a far light, which states no size | GTA V's lists and settings, through the passes that exist | R74g |
-| Cloud hats | unread | the hat list and keyframes, through their own effect | R74h |
+| Cloud hats | the hat list and the keyframes read typed (R74h); no hat drawn | the hat list and keyframes, through their own effect | R74h |
 | Fog | laid over a world's depth by the post effect's own pass, after the water and before the sky (R74h); the rays of the sun through it not drawn | the depth pass between water and sky | R74h |
 | Reflection map | sky only, made on the CPU | the sky first, then the world's far levels | R74h |
 | Water | the quads with their corner bytes drawn by the water effect's one-pass technique, fed the tuning file, the weather's ripples, the cycle and the install's maps (R74i); calm, with no fog pass of its own and no picture drawn for its reflection | the quads with their corner bytes through the water technique, the tuning file, the fog and refraction passes before it | R74i |
 | River and pool registers | the flow registers and the time set for a world's frame, and a river, a pool and a fountain drawn by them with the sea (R74i); a river's foam not drawn | the flow registers and time | R74i |
-| Tree wind | none | the micro-movement registers and vertex colours | R74j |
-| Grass batches | positions, colour, scale | the game's instanced grass programs, their instance buffers filled with every byte of an instance | R74j |
+| Tree wind | the four winds, the clamp, the shift of phase and the height over the water the game sets for a draw of a tree, from the weather's least wind (R74j); no gust, no walk of its direction | the registers the game sets for a draw of a tree, and vertex colours | R74j |
+| Grass batches | one draw of every instance of a list by the game's grass program, its buffer filled with every byte of an instance (R74j); the game's cull, thinning and shrinking by a compute pass not run | the game's instanced grass programs, their instance buffers filled with every byte of an instance | R74j |
 | Blended rows | the forward technique for no light, the farthest first, for a world (R74k); the plain shader's blend in the other modes | the forward technique groups, in the game's row order | R74k |
 | Decals | the masks each pass states, over the G-buffer's surfaces, for a world (R74k); three kinds for one drawable | the write masks each pass states | R74k |
-| Exposure | assumed luminance | the lit frame measured through the post effect's own chain, then the curve and adaptation | R74k |
-| Bloom, composite, antialiasing | bloom, a simple resolve, antialiasing | the full composite pass | R74k |
+| Exposure | measured from a world's lit frame by the post effect's own passes, the curve and the steps among them (R74k); the luminance assumed for one drawable | the lit frame measured through the post effect's own chain, then the curve and adaptation | R74k |
+| Bloom, composite, antialiasing | a world's frame mapped by the composite pass, with the bloom, the vignette and the gamma (R74k); the far blur, the sun's rays and the lens fed nought; a simple resolve for one drawable | the full composite pass | R74k |
 
 ⚠ Four of the game's rules are in no note and no file OpenRage reads: the sun's and moon's path with the choice between them, the blend of two weathers with a region, the order of modifiers, and the mapping of the fog and sky variables onto registers. The tree's own statement of them is the only one, so a frame can be right by every check here and still differ from the game. The tests of R74f hold the code to the notes, not to the game. Only a capture of the running game's constants settles the four ([ruling 4](#asked-of-the-owner)); until then each is listed in the panel's notes as unverified.
 
@@ -278,7 +278,7 @@ R74a and R74b run side by side. R74n stands on no GTA V row and starts as soon a
 - **Builds.** Readers for the cloud hat list and its keyframes, and the hats through their effect; the depth fog pass in its place in the order; the reflection map drawn from the sky, then from the world's far levels.
 - **Check.** The recorder shows the fog pass between water and sky, and each cloud hat a weather names drawn or listed. A reflective surface shows a far building once the map holds the world.
 - **Not known.** The mapping of sky and fog variables; whether the hats' effect builds.
-- **As built** (2026-12-01). The depth fog alone, with [R74i](Roadmap.md#r74i-water-by-the-water-effect): the pass of the post effect that reads the fog's registers is run over a world's depth in its place. The hats and the reflection map are not begun.
+- **As built** (2026-12-01). The depth fog, with [R74i](Roadmap.md#r74i-water-by-the-water-effect): the pass of the post effect that reads the fog's registers is run over a world's depth in its place. The hat list and its keyframes are read typed and no hat is drawn; the reflection map is not begun, and the programs that would fill it are found in the pack. [The roadmap](Roadmap.md#r74h-clouds-fog-and-the-reflection-map) says where it stands.
 
 ### Water (R74i)
 
@@ -292,13 +292,14 @@ R74a and R74b run side by side. R74n stands on no GTA V row and starts as soon a
 - **Builds.** The tree effects' wind registers from the weather's wind; grass batches through the game's instanced grass programs, their instance buffers filled in the game's layout.
 - **Check.** A synthetic tree's vertex with a wind weight moves with the clock, and one with none stays. The recorder shows a grass batch at a fixed camera drawn by the grass effect with the count of its instances.
 - **Not known.** The wind's tunable values; the layout of the two instance buffers, which the programs' reflection states the sizes of and not the meaning.
+- **As built** (2026-12-01). Built for the Legacy world but for the game's compute cull of a grass list. The register this row named is not the one the game feeds a tree: its programs bend a vertex over the water by four winds the game sets for a draw, and those are fed from the weather's least wind. A grass list is one draw of every instance by the game's grass program, from a buffer of the file's own 16 bytes an instance. [The roadmap](Roadmap.md#r74j-trees-and-grass) says where it stands and what it leaves.
 
 ### Forward surfaces and the post chain (R74k)
 
 - **Builds.** Blended, glass and decal rows by the game's forward technique groups in its order, with each pass's write masks; exposure measured through the post effect's chain with the curve and adaptation; the full composite pass.
 - **Check.** The recorder shows a window drawn by the glass effect after the lit frame, and the wall behind shows through it. Exposure settles on a bright and on a dark view at different values, and holds still once settled.
 - **Not known.** The rule that picks between the forward groups by the number of lights.
-- **As built** (2026-12-01). The forward surfaces are built for the Legacy world and the post chain is not begun: decals over the G-buffer with each pass's masks, what blends over the lit frame by the forward technique for no light, and a parent that gives way to its children once they are whole. [The roadmap](Roadmap.md#r74k-forward-surfaces-and-the-post-chain) says where it stands and what it leaves.
+- **As built** (2026-12-01). Built for the Legacy world: decals over the G-buffer with each pass's masks, what blends over the lit frame by the forward technique for no light, a parent that gives way to its children once they are whole, an exposure measured from the lit frame by the post effect's own passes, and the frame mapped by the game's composite pass. [The roadmap](Roadmap.md#r74k-forward-surfaces-and-the-post-chain) says where it stands and what it leaves.
 
 ### The frame as a list a profile states (R74l)
 

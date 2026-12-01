@@ -139,6 +139,9 @@ pub(in crate::render::viewport) struct Plain {
     /// What the picked node is drawn through, over where the selection stands it: a drag not yet applied.
     shift: Option<Mat4>,
     was: Option<Instant>,
+    /// The instances of each grass list a Shaded frame drew as a batch, on the device.
+    batch_buffers: BatchBuffers,
+    layouts: u64,
 }
 
 fn bucket_of(alpha: Alpha) -> WorldBucket {
@@ -415,7 +418,26 @@ struct Runs {
     /// Each run's model among the selection's, its level, where its instances start and end in the layout, and how near its nearest stands.
     runs: Vec<(u32, u32, std::ops::Range<u32>, f32)>,
     seen: usize,
+    /// The grass lists a Shaded frame draws each as one batch.
+    batches: Vec<BatchRun>,
 }
+
+/// A grass list a Shaded frame draws as one batch by the game's instanced programs.
+struct BatchRun {
+    node: NodeId,
+    /// Its model among the selection's, and the level it is drawn at.
+    model: u32,
+    level: u32,
+    fade: f32,
+    /// How near its box stands.
+    away: f32,
+}
+
+/// The grass lists of a selection's bodies by their nodes, for a frame the game's programs draw.
+type GrassLists<'a> = HashMap<NodeId, &'a or_world_gta5::grass::GrassList>;
+
+/// The buffer of a batch's instances as the game's programs read them, how many it holds, and the layout that last drew it.
+type BatchBuffers = HashMap<u64, (wgpu::Buffer, u32, u64)>;
 
 impl RenderBridge {
     /// Draw the world `feed` hands this frame in the plain pass: put what arrived on the device, and lay out the instances of its last selection the camera sees.
@@ -490,6 +512,7 @@ impl RenderBridge {
         }
         let Some(selection) = feed.selection() else {
             host::hand_nothing((&mut self.renderer, &*self.device, &*self.queue));
+            self.renderer.set_world_batches(Vec::new());
             self.renderer.set_world_lights(Default::default());
             plain.laid_for = None;
             self.world.drawn = WorldDrawn::default();
@@ -519,7 +542,21 @@ impl RenderBridge {
         plain.laid_for = Some(key);
         let instances = &selection.instances;
         let seen_by = (view_proj, camera.position);
-        let runs = plain.lay(instances, seen_by, casters.as_ref(), shaded);
+        // A Shaded frame draws a grass list of a GTA V body as the game does, every instance by one draw.
+        let mut grass = GrassLists::new();
+        let keyed = selection.body_keys.iter().zip(&selection.bodies);
+        for (key, body) in keyed.filter(|_| shaded) {
+            let Some(body) = or_world_gta5::Body::of_gta5(&**body) else {
+                continue;
+            };
+            let (first, lists) = body.grass();
+            grass.extend(
+                (first..)
+                    .zip(lists)
+                    .map(|(node, list)| ((*key, node), list)),
+            );
+        }
+        let runs = plain.lay(instances, seen_by, casters.as_ref(), (shaded, &grass));
         // The lights of the models on the device and of the maps the selection stands on, where the game's programs draw the frame under a day.
         let (lights, lit) = match self.world.lit_by.filter(|_| shaded) {
             Some(lit_by) => {
@@ -543,7 +580,12 @@ impl RenderBridge {
 
         // Each material a run draws with, with how near it is seen; and, where the budgets say every map is taken, each map a mesh of a run binds.
         let mut bound_near: HashMap<MapKey, f32> = HashMap::new();
-        for (model, level, _, away) in &runs.runs {
+        let of_runs = runs
+            .runs
+            .iter()
+            .map(|(model, level, _, away)| (model, level, away));
+        let of_batches = (runs.batches.iter()).map(|run| (&run.model, &run.level, &run.away));
+        for (model, level, away) in of_runs.chain(of_batches) {
             let Some(Slot::Ready { lods, .. }) =
                 (instances.models.get(*model as usize)).and_then(|key| plain.models.get(key))
             else {
@@ -690,6 +732,81 @@ impl RenderBridge {
                 );
             }
         }
+        // A batch for each grass list: the meshes of its model, and its instances as the game's programs read them.
+        plain.layouts += 1;
+        let mut batches = Vec::with_capacity(runs.batches.len());
+        for run in &runs.batches {
+            let (Some(named), Some(list)) = (
+                instances.models.get(run.model as usize),
+                grass.get(&run.node),
+            ) else {
+                continue;
+            };
+            let Some(Slot::Ready { lods, held, .. }) = plain.models.get_mut(named) else {
+                continue;
+            };
+            *held = frame;
+            let Some(lod) = lods.get_mut(run.level as usize) else {
+                continue;
+            };
+            let mut meshes = Vec::with_capacity(lod.meshes.len());
+            for mesh in &mut lod.meshes {
+                let material = &plain.materials[mesh.material as usize];
+                let Some((made, _)) = &material.made else {
+                    continue;
+                };
+                fed_again(mesh, &plain.maps);
+                let with = (made, material.making);
+                let drawn =
+                    host::drawn_mesh(&plain.store, &mesh.place, &mut mesh.drawn, with, &mesh.fed);
+                meshes.extend(drawn);
+            }
+            // ⚠ By where the list's records lie and what it states of itself: a body read again lays them elsewhere, and its buffer is then made again.
+            let id = {
+                use std::hash::{Hash, Hasher};
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                let at = std::ptr::from_ref::<or_world_gta5::grass::GrassList>(list) as usize;
+                (at, run.node, list.archetype, list.instances.len()).hash(&mut hasher);
+                list.min.to_array().map(f32::to_bits).hash(&mut hasher);
+                hasher.finish()
+            };
+            let (buffer, count, used) = plain.batch_buffers.entry(id).or_insert_with(|| {
+                let raw = list.raw_instances();
+                let buffer = wgpu::util::DeviceExt::create_buffer_init(
+                    &*self.device,
+                    &wgpu::util::BufferInitDescriptor {
+                        label: Some("world-grass-batch"),
+                        // A list of no instance still binds a record.
+                        contents: match raw.is_empty() {
+                            true => &[0; or_world_gta5::grass::RAW_INSTANCE],
+                            false => &raw,
+                        },
+                        usage: wgpu::BufferUsages::STORAGE,
+                    },
+                );
+                (buffer, list.instances.len() as u32, 0)
+            });
+            *used = plain.layouts;
+            let centre = (list.min + list.max) / 2.0;
+            let radius = (list.max - list.min).length() / 2.0;
+            let values = profile::draw_values(EntityWord::UNSTATED, run.fade);
+            batches.push(or_renderer::world::WorldBatch {
+                id,
+                meshes,
+                raw: buffer.clone(),
+                count: *count,
+                parameters: (list.draw_parameters().into_iter())
+                    .map(|(name, numbers)| (or_io::hash::string_hash_str(name), numbers))
+                    .collect(),
+                sphere: [centre.x, centre.y, centre.z, radius.max(LEAST_RADIUS)],
+                entity: values.into(),
+            });
+        }
+        let layouts = plain.layouts;
+        plain
+            .batch_buffers
+            .retain(|_, (_, _, used)| *used == layouts);
+        self.renderer.set_world_batches(batches);
         let on = (&mut self.renderer, &*self.device, &*self.queue);
         let draws = gathered.hand(on, &plain.laid, &plain.picked_laid);
         // What the cascades of the sun's shadow cull an entity by, and what the game sets for a draw of each.
@@ -755,7 +872,7 @@ impl Plain {
         instances: &or_world::model::Instances,
         (view_proj, eye): (Mat4, Vec3),
         casters: Option<&CasterTiles>,
-        shaded: bool,
+        (shaded, grass): (bool, &GrassLists<'_>),
     ) -> Runs {
         let frustum = Frustum::of(view_proj);
         // The distances each model's levels draw under, for those on the device.
@@ -772,10 +889,36 @@ impl Plain {
         });
         let mut seen: Vec<(u64, f32, u32)> = Vec::new();
         let mut in_view = 0;
+        let mut batches: Vec<BatchRun> = Vec::new();
         for (at, (model, sphere)) in instances.model.iter().zip(&instances.sphere).enumerate() {
             let Some(Some(untils)) = untils.get(*model as usize) else {
                 continue;
             };
+            // An instance of a grass list is drawn with its list, which is laid once.
+            if let Some(list) = grass.get(&instances.node[at]) {
+                if batches
+                    .last()
+                    .is_some_and(|run| run.node == instances.node[at])
+                {
+                    continue;
+                }
+                let centre = (list.min + list.max) / 2.0;
+                let radius = ((list.max - list.min).length() / 2.0).max(LEAST_RADIUS);
+                let in_sight = frustum.sees_sphere(centre, radius);
+                if !in_sight && !casters.is_some_and(|tiles| tiles.reach(centre, radius)) {
+                    continue;
+                }
+                in_view += usize::from(in_sight);
+                let away = (centre.distance(eye) - radius).max(0.0);
+                batches.push(BatchRun {
+                    node: instances.node[at],
+                    model: *model,
+                    level: level(untils, away, 1.0) as u32,
+                    fade: instances.fade[at],
+                    away,
+                });
+                continue;
+            }
             let mut centre = Vec3::new(sphere[0], sphere[1], sphere[2]);
             if let Some((_, shift)) = shifted.filter(|(moved, _)| *moved == at) {
                 centre = shift.transform_point3(centre);
@@ -850,6 +993,7 @@ impl Plain {
         Runs {
             runs,
             seen: in_view,
+            batches,
         }
     }
 }
@@ -1242,7 +1386,12 @@ mod tests {
             near: 0.5,
             far: 5000.0,
         };
-        plain.lay(&instances, (camera.view_proj(1.0), Vec3::ZERO), None, false);
+        plain.lay(
+            &instances,
+            (camera.view_proj(1.0), Vec3::ZERO),
+            None,
+            (false, &GrassLists::new()),
+        );
         let tints: Vec<[f32; 3]> = (plain.laid.iter())
             .map(|laid| [laid.tint[0], laid.tint[1], laid.tint[2]])
             .collect();
@@ -1292,7 +1441,12 @@ mod tests {
         let to = Mat4::from_scale_rotation_translation(Vec3::splat(2.0), turned, stood + by);
         let shift = to * Mat4::from_translation(stood).inverse();
         (plain.picked, plain.shift) = (Some((0, 0)), Some(shift));
-        plain.lay(&instances, (camera.view_proj(1.0), Vec3::ZERO), None, false);
+        plain.lay(
+            &instances,
+            (camera.view_proj(1.0), Vec3::ZERO),
+            None,
+            (false, &GrassLists::new()),
+        );
         let at_rows = |rows: &[[f32; 4]; 3], point: Vec3| {
             let p = point.extend(1.0);
             Vec3::new(
@@ -1327,7 +1481,12 @@ mod tests {
         );
         // With no drag it is laid as the selection stands it.
         plain.shift = None;
-        plain.lay(&instances, (camera.view_proj(1.0), Vec3::ZERO), None, false);
+        plain.lay(
+            &instances,
+            (camera.view_proj(1.0), Vec3::ZERO),
+            None,
+            (false, &GrassLists::new()),
+        );
         assert!(plain.laid.iter().all(|laid| laid.rows == rows_at(stood)));
     }
 

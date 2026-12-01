@@ -224,6 +224,7 @@ fn drawn(fault: Option<Fault>, arenas: Option<[u64; 3]>) -> Option<([Rendered; 2
         parameters: &tints[at],
         textures: &[],
         frame: &[],
+        buffers: &[],
     };
     let mut bound: Vec<Bound> = (0..ENTITIES.len())
         .map(|at| feed.bind(&device, &queue, &pass, &given(at)))

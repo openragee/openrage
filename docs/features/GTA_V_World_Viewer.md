@@ -212,18 +212,42 @@ with each reason, and how many shaders are still being built.
 - **How wet the world is** is the rain of its weather, as the install's weather file states it,
   times one and a half and at most one
   (`a_world_held_under_a_weather_is_as_wet_as_its_rain_times_one_and_a_half_at_most_one`).
+- **Trees in the wind.** A tree is bent by the wind of the session's weather: the least wind the
+  weather file states for it, of the 12 m/s of the game's strongest, times the time cycle's
+  multiplier, handed to each tree as the four winds, the clamp and the shift of phase the game
+  sets for a draw of a tree, with how far over the water each vertex stands. Not fed: gusts, the
+  walk of the wind's direction and strength, and what a car or a foot stirs, which the game
+  works out outside its shaders; the panel says so.
+- **Grass lists.** A grass list of a map is one draw of each mesh of its model by the game's own
+  instanced grass shader, every tuft read from the list's own 16 bytes an instance (its place,
+  the ground's normal, its colour, scale and shade), turned and sized as the game turns and
+  sizes it, and leant by the wind. The panel counts the draws and the tufts. Not fed: the game
+  culls, thins and shrinks a list's tufts with distance by a compute pass that is not run, so
+  every tuft of a list in range is drawn at its own size. **A stated limit**: the grass the game
+  scatters over the ground at run time is not drawn.
+- **Exposure and the pass that maps the frame.** A world's exposure is measured from its lit
+  frame by the game's own passes (the frame taken down to a texel of its luminance, then the
+  exposure by the curve of the visual settings, a step a frame towards it), and its frame is
+  mapped to the screen by the game's composite pass, which adds the bloom and the vignette the
+  day states. Fed nought, at which each does nothing: the blur of what lies far, the rays of the
+  sun and what the lens leaves on the picture. A drawable alone in the viewport keeps the
+  exposure worked out for its light.
+- **Not drawn in the sky**: the cloud hats, whose list and keyframes are read and whose layers
+  no pass draws yet. What a surface reflects is the sky alone.
 - **Not fed yet**, and drawn with the values one model alone is given: the ambient scales of an
-  entity that asks the time cycle for them, the lights of a model and the far lights, the cloud
-  hats, the wind of trees and grass, an exposure measured
-  from the frame, and of the sun's rows in the light pass its falloff, the water's level and its
-  four fades. One weather is read with no region and no modifier: a session holds one weather,
-  and the rule that picks a region at a place is not read. The panel says so.
+  entity that asks the time cycle for them, and of the sun's rows in the light pass its falloff,
+  the water's level and its four fades. One weather is read with no region and no modifier: a
+  session holds one weather, and the rule that picks a region at a place is not read. The panel
+  says so.
 - **Unverified.** Four of the game's rules are in no note and no file OpenRage reads, so the
   tree's own statement of each stands and the panel lists them in its warning colour: the path
   of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and
   how the fog and sky variables are mapped onto registers. A frame can be right by every check
   here and still differ from the game in these. A fifth is listed with them: which of its
-  forward techniques the game picks by the number of lights that reach a surface.
+  forward techniques the game picks by the number of lights that reach a surface. Of the trees
+  and the grass two more: which way each of the eight turns the tufts share runs about the
+  upright, and the height of the water under a tree, taken from the level's water file where
+  the game asks a map of its own.
 
 **How the frame reaches the screen.** The game's last program writes what a screen shows,
 encoded for it already. egui takes a texel of a texture it is handed for the bytes it holds, so
@@ -672,8 +696,9 @@ head says how to make.
   modes [the Far lights layer](#layers) shows where each far light stands. Nothing culls by a
   map's occluders.
 - **Prop lists and stand-ins.** A map's prop lists are not laid out, and a thing placed whose
-  model nothing names draws nothing; the panel counts both. Grass does not bend, is not thinned
-  with distance, and is not placed where the game scatters it at run time over a surface.
+  model nothing names draws nothing; the panel counts both. In a plain mode grass does not bend;
+  in no mode is it thinned with distance, or placed where the game scatters it at run time over
+  a surface.
 - **Interiors as rooms.** An interior's entities stream in within its distance and draw whole; no
   room or portal hides any.
 - **Textures of other formats.** A texture stored any other way (luminance alone, a wider or a

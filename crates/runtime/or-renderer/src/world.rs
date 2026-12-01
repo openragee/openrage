@@ -19,7 +19,7 @@ pub mod shadow;
 mod table;
 pub mod water_fed;
 
-pub use fed::{FedEntity, FedMaterial, FedPipelines, FedReport, FORWARD_NOT_FED};
+pub use fed::{FedEntity, FedMaterial, FedPipelines, FedReport, WorldBatch, FORWARD_NOT_FED};
 use pipelines::{ByBucket, Laid, Pipelines};
 pub use table::device_needs;
 pub use water_fed::{SeaReport, WorldSea};
@@ -275,6 +275,8 @@ pub(crate) struct World {
     cascades: Option<shadow::Cascades>,
     /// The world as the game's own programs draw it, where a pack was given.
     fed: Option<fed::FedWorld>,
+    /// The wind a host stated for the world, kept for a pack given after it.
+    wind: Option<or_world_gta5::wind::WorldWind>,
     /// The sea a host read for the world, and what draws it by the game's water effect once a pack was given.
     sea_given: Option<Arc<water_fed::WorldSea>>,
     sea: Option<water_fed::FedSea>,
@@ -421,6 +423,7 @@ impl World {
             entities: Vec::new(),
             cascades: None,
             fed: None,
+            wind: None,
             sea_given: None,
             sea: None,
             marks_refused: false,
@@ -597,7 +600,7 @@ impl World {
     }
 
     fn draws_anything(&self) -> bool {
-        !self.draws.is_empty()
+        !self.draws.is_empty() || self.fed.as_ref().is_some_and(fed::FedWorld::has_batches)
     }
 
     /// Issue the frame's batches into `pass`, each with the pipeline its layout's pipelines hold for its bucket in the mode `of` picks: a bucket they hold none for is left out, and a buffer or a material that is bound already is not bound again.
@@ -911,6 +914,9 @@ impl ViewportRenderer {
         pack: Option<Arc<crate::game_shaders::pack::GamePack>>,
     ) {
         self.world.fed = pack.map(|pack| fed::FedWorld::new(device, pack));
+        if let Some(fed) = &mut self.world.fed {
+            fed.set_wind(self.world.wind.clone());
+        }
         // Made again by the pack the world is now drawn by, or by none.
         self.world.sea = None;
     }
@@ -982,6 +988,15 @@ impl ViewportRenderer {
             views[0].values.extend(cascades.values(camera.eye()));
         }
         views[0].values.extend(self.screen_values(camera, &engine));
+        // What every batch of grass moves by: the clock, and how far the frame's wind leans it.
+        let seconds = self.game_clock();
+        let timer = or_world_gta5::grass::fade_and_timer(seconds).to_vec();
+        (views[0].values).insert(or_world_gta5::grass::FADE_AND_TIMER, timer);
+        if let Some(wind) = &self.world.wind {
+            let [across, along] = or_world_gta5::wind::grass_bending(wind.velocity);
+            let lean = vec![across, along, 0.0, 0.0];
+            (views[0].values).insert(or_world_gta5::grass::WIND_BENDING, lean);
+        }
         let of_the_camera = views[0].clone();
         let named = self.forward_maps(cascades.is_some()).into_iter();
         let mut maps: Vec<(u32, wgpu::TextureView)> = named
@@ -1003,25 +1018,47 @@ impl ViewportRenderer {
             spheres,
             entities,
             sets,
+            sea_given,
             ..
         } = &mut self.world;
         // An entity is drawn where the camera sees its sphere, and cast into the cascades whose tile its sphere reaches: a host hands what casts from out of sight as well.
         let seen = crate::fly::Frustum::of(camera.view_proj(aspect));
+        let takes_sphere = |view: usize, sphere: [f32; 4]| {
+            let centre = glam::Vec3::new(sphere[0], sphere[1], sphere[2]);
+            if view == 0 {
+                return seen.sees_sphere(centre, sphere[3]);
+            }
+            let tile = tiles.as_ref().and_then(|tiles| tiles.get(view - 1));
+            tile.is_some_and(|tile| shadow::reaches(tile, centre, sphere[3]))
+        };
         let takes = |view: usize, placed: u32| {
             let entity = origin.get(placed as usize).copied().unwrap_or(placed);
-            let sphere = spheres.get(entity as usize);
-            let centre = |sphere: &[f32; 4]| glam::Vec3::new(sphere[0], sphere[1], sphere[2]);
-            if view == 0 {
-                return sphere.is_none_or(|sphere| seen.sees_sphere(centre(sphere), sphere[3]));
+            match spheres.get(entity as usize) {
+                Some(sphere) => takes_sphere(view, *sphere),
+                // One with no sphere is drawn by the camera whatever it sees, and cast into every cascade there is.
+                None => view == 0 || tiles.as_ref().is_some_and(|tiles| view <= tiles.len()),
             }
-            let Some(tile) = tiles.as_ref().and_then(|tiles| tiles.get(view - 1)) else {
-                return false;
+        };
+        // The water under a tree is the sheet of the level's water file it stands over, and where it stands over none, at nought.
+        // ⚠ The game asks a map of its own, which holds its rivers as well; that map is not read.
+        let water_at = |x: f32, y: f32| {
+            let sheets = sea_given.iter().flat_map(|given| &given.sea.sheets);
+            let over = |sheet: &&or_world_gta5::sea::Sheet| {
+                (sheet.min[0]..=sheet.max[0]).contains(&x)
+                    && (sheet.min[1]..=sheet.max[1]).contains(&y)
             };
-            sphere.is_none_or(|sphere| shadow::reaches(tile, centre(sphere), sphere[3]))
+            sheets
+                .into_iter()
+                .find(over)
+                .map_or(0.0, |sheet| sheet.height)
         };
         if let Some(fed) = fed {
             let world = (&draws[..], &given[..], &origin[..], *sets);
-            fed.prepare(device, queue, world, entities, views, &takes);
+            let of = (
+                &takes as &dyn Fn(usize, u32) -> bool,
+                &water_at as &dyn Fn(f32, f32) -> f32,
+            );
+            fed.prepare(device, queue, world, entities, views, of, &takes_sphere);
         }
         self.world.cascades = cascades;
         self.prepare_world_sea(device, queue, camera, of_the_camera);
@@ -1042,6 +1079,21 @@ impl ViewportRenderer {
         self.world.entities.extend_from_slice(entities);
         // A frame made for the entities as they were is made again.
         self.world.sets += 1;
+    }
+
+    /// The batches a Shaded frame of the world draws by the game's own instanced programs, each with one draw of every instance of each of its meshes.
+    pub fn set_world_batches(&mut self, batches: Vec<fed::WorldBatch>) {
+        if let Some(fed) = &mut self.world.fed {
+            fed.set_batches(batches);
+        }
+    }
+
+    /// The wind the trees of a Shaded frame of the world are bent by, or none: a tree's programs then read their effect's own values, as one drawable's do.
+    pub fn set_world_wind(&mut self, wind: Option<or_world_gta5::wind::WorldWind>) {
+        if let Some(fed) = &mut self.world.fed {
+            fed.set_wind(wind.clone());
+        }
+        self.world.wind = wind;
     }
 
     /// Mark, over a Shaded frame of the world, each mesh the game's default effect drew in place of its own and each that was not drawn; off until set.

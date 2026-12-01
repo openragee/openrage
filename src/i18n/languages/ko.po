@@ -19429,11 +19429,38 @@ msgstr "셰이더 {count}개를 아직 만드는 중입니다"
 msgid "Mark what its own shader does not draw"
 msgstr "자체 셰이더가 그리지 않는 것을 표시"
 
-msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"
-msgstr "게임이 주는 그대로 주어지는 것: 파일이 명시한 각 엔티티의 주변광, 페이드, 틴트, 실내 플래그, 시계, 태양의 그림자, 날씨가 세계를 얼마나 젖게 하는지"
+msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, how wet its weather leaves the world, and the wind its weather blows on its trees and its grass"
+msgstr "게임이 주는 방식대로 주어지는 것: 파일이 정한 각 엔티티의 주변광, 페이드, 틴트, 실내 플래그, 시계, 태양의 그림자, 날씨가 세계에 남기는 젖은 정도, 그리고 날씨가 나무와 풀에 불게 하는 바람"
 
-msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the clouds, the wind, and an exposure measured from the frame"
-msgstr "아직 주어지지 않아 모델 하나일 때처럼 그려지는 것: 타임 사이클에 주변광을 묻는 엔티티 {count}개의 주변광, 구름, 바람, 프레임에서 측정한 노출"
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it"
+msgstr "아직 주어지지 않아 모델 하나일 때처럼 그려지는 것: 타임 사이클에 주변광을 묻는 엔티티 {count}개의 주변광"
+
+msgid "{draws} draws of grass lists by the game's grass shader place {tufts} tufts, one draw for every tuft of a list; {left} meshes of grass lists are not drawn"
+msgstr "게임의 풀 셰이더로 풀 목록을 {draws}번 그려 풀 포기 {tufts}개를 놓음(목록의 모든 포기를 한 번에 그림). 풀 목록의 메시 {left}개는 그려지지 않음"
+
+msgid "Not fed to the trees and the grass: the gusts and the turns of the wind, which blows as its weather's least from where the game's begins; what a passing car or a foot stirs; and the thinning and the shrinking of grass with distance, which the game works out by a compute pass that is not run"
+msgstr "나무와 풀에 주어지지 않는 것: 돌풍과 바람 방향의 변화(바람은 그 날씨의 최솟값으로, 게임의 바람이 시작하는 방향에서 붊), 지나가는 차나 발이 일으키는 흔들림, 그리고 거리에 따른 풀의 솎아냄과 축소(게임은 실행되지 않는 컴퓨트 패스로 계산함)"
+
+msgid "A stated limit: the grass the game scatters over the ground at run time is not drawn"
+msgstr "명시된 한계: 게임이 실행 중에 땅 위에 흩뿌리는 풀은 그려지지 않음"
+
+msgid "Not drawn in the sky: the cloud hats, whose list and keyframes are read and whose layers no pass draws yet. What a surface reflects is the sky alone, with nothing of the world in it"
+msgstr "하늘에서 그려지지 않는 것: 클라우드 햇. 목록과 키프레임은 읽지만 레이어를 그리는 패스가 아직 없음. 표면이 반사하는 것은 하늘뿐이며 세계의 것은 아무것도 없음"
+
+msgid "The exposure is measured from the lit frame by the game's own passes, and the frame is mapped to the screen by the game's composite pass, which adds the bloom and the day's vignette"
+msgstr "노출은 조명된 프레임에서 게임 자체의 패스로 측정되며, 프레임은 게임의 컴포지트 패스로 화면에 옮겨짐. 이 패스가 블룸과 그날의 비네트를 더함"
+
+msgid "The exposure is measured from the lit frame by the game's own passes; the frame is mapped to the screen by the game's simple pass"
+msgstr "노출은 조명된 프레임에서 게임 자체의 패스로 측정됨. 프레임은 게임의 단순 패스로 화면에 옮겨짐"
+
+msgid "The exposure is the one worked out for the day's light, as for one model alone: nothing is measured"
+msgstr "노출은 그날의 빛에 대해 계산한 값으로, 모델 하나일 때와 같음: 아무것도 측정되지 않음"
+
+msgid "Not fed to the pass that maps the frame: the blur of what lies far, the rays of the sun, what the lens leaves on the picture and the film's noise. The exposure follows the last frame's by one frame's time, where the game takes the mean of thirty"
+msgstr "프레임을 화면에 옮기는 패스에 주어지지 않는 것: 먼 곳의 흐림, 태양 광선, 렌즈가 화면에 남기는 것, 필름 노이즈. 노출은 한 프레임의 시간으로 이전 프레임의 노출을 따라감(게임은 서른 프레임의 평균을 씀)"
+
+msgid "Unverified of the trees and the grass: which way each shared turn of a tuft runs about the upright, and the height of the water under a tree, taken from the level's water file where the game asks a map of its own"
+msgstr "나무와 풀에 대해 검증되지 않음: 포기의 공유 회전 각각이 수직축을 어느 방향으로 도는지, 그리고 나무 아래 물의 높이(게임은 자체 맵에 묻지만 여기서는 레벨의 물 파일에서 가져옴)"
 
 msgid "Lit by {drawn} lights, each by the game's own pass for its shape: {models} lights of models and {far} far lights of maps are lit, {given_way} far lights gave way to a model's light, {capped} are past the most a frame draws, and {glows} glows are drawn about their sources"
 msgstr "조명 {drawn}개로 비춰지며, 각각 그 형태에 맞는 게임 자체의 패스로 그려집니다: 모델의 조명 {models}개와 맵의 원경 조명 {far}개가 켜져 있고, 원경 조명 {given_way}개는 모델의 조명에 자리를 내주었으며, {capped}개는 한 프레임의 최대치를 넘고, 광원 주위에 글로우 {glows}개가 그려집니다"

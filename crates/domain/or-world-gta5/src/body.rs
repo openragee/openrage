@@ -154,6 +154,19 @@ fn draws_of(what: &What, archetype: u32) -> Draws {
     }
 }
 
+impl Body {
+    /// The grass lists it lays out, in the order of their nodes, and the number of the node of the first: a list's instances are laid under that node.
+    pub fn grass(&self) -> (u32, &[crate::grass::GrassList]) {
+        (self.placed.len() as u32, &self.beside.grass)
+    }
+
+    /// `body` where it is a body of GTA V's.
+    pub fn of_gta5(body: &dyn MapBody) -> Option<&Self> {
+        let body: &dyn Any = body;
+        body.downcast_ref::<Self>()
+    }
+}
+
 impl MapBody for Body {
     fn nodes(&self) -> &[Node] {
         &self.nodes

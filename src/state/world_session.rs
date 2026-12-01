@@ -150,6 +150,8 @@ pub struct Selection {
     pub fading: bool,
     /// The maps the selection stands on, whose far lights a Shaded frame is lit by.
     pub bodies: Vec<Arc<dyn or_world::contract::MapBody>>,
+    /// The key of each of [`Self::bodies`], which the node of an instance it laid names it by.
+    pub body_keys: Vec<u64>,
 }
 
 /// What a session gives a frame, and what the frame tells it back: models and textures as plain data, with no type of a game.

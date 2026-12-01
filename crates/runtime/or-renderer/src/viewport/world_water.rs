@@ -161,6 +161,16 @@ impl ViewportRenderer {
             && passes.is_some_and(|passes| passes.has_depth_fog())
     }
 
+    /// Whether a frame of a world measures its exposure from its lit frame by the game's passes, and whether the game's composite pass maps it to the screen: both for a world drawn by the game's programs under a day, each where the pack has its passes.
+    pub fn world_post_chain(&self) -> (bool, bool) {
+        let passes = self.deferred.as_ref().map(|frame| &frame.passes);
+        let of_a_world = self.world.is_fed() && self.day.is_some();
+        (
+            of_a_world && passes.is_some_and(|passes| passes.meters()),
+            of_a_world && passes.is_some_and(|passes| passes.meters() && passes.composites()),
+        )
+    }
+
     /// Lay the day's fog over the depth of a world's lit frame, by the game's own pass for it.
     pub(super) fn record_world_fog(
         &self,

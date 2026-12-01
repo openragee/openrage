@@ -10,7 +10,9 @@ use glam::Mat4;
 use or_io::gta5::shaders::render_state::RenderState;
 use or_io::gta5::shaders::spirv_pack::{Effect, Pass, Technique};
 use or_world::model::VertexLayout;
+use or_world_gta5::grass;
 use or_world_gta5::profile::{self, EntityFacts, MaterialFacts, Step};
+use or_world_gta5::wind::{tree_wind, WorldWind};
 
 use super::{Placed, WorldDraw};
 use crate::game_shaders::deferred::{gbuffer_target, GBUFFER_TARGETS};
@@ -34,6 +36,33 @@ pub struct FedMaterial {
     pub parameters: Vec<(u32, Vec<f32>)>,
     /// Each map on the device by the hash of its sampler's name, read as its file stores it.
     pub textures: Vec<(u32, wgpu::TextureView)>,
+}
+
+/// A batch of a world as the game's own instanced programs draw it: every instance of it by one draw of each of its meshes, read from a buffer of the batch's own.
+pub struct WorldBatch {
+    /// A number of its own, the same from one frame to the next.
+    pub id: u64,
+    /// The meshes of the model each of its instances is, at the level the batch is drawn at.
+    pub meshes: Vec<Arc<super::WorldMesh>>,
+    /// Its instances as the game's programs read them, a record each.
+    pub raw: wgpu::Buffer,
+    pub count: u32,
+    /// What the game sets for a draw of it, each by the hash of its variable's name.
+    pub parameters: Vec<(u32, Vec<f32>)>,
+    /// The sphere about it, `[x, y, z, radius]`, which a view takes it by.
+    pub sphere: [f32; 4],
+    /// What the game sets for a draw of it as it does for an entity.
+    pub entity: FedEntity,
+}
+
+/// The groups of one mesh of one batch for one pass, which bind the batch's own buffer of instances.
+struct BatchBound {
+    /// The batch, the pass, which of the batch's meshes, and the material that mesh was handed with: one whose maps came since is another.
+    key: (u64, u32, u32, usize),
+    bound: Bound,
+    /// The effect that draws it, which is the default where its own cannot.
+    effect: Arc<str>,
+    technique: Arc<str>,
 }
 
 /// What the game sets for a draw of one entity of a world beside its matrices, as its title's profile works it out.
@@ -155,6 +184,9 @@ struct Item {
     bound: u32,
     offsets: u32,
     reference: u32,
+    /// The batch and the mesh of it this draws every instance of, where it is no draw of the world's own: `bound` is then one of the batches' groups, and `draw` nothing.
+    batch: Option<(u32, u32)>,
+    instances: u32,
 }
 
 /// What a frame of a fed world drew and left out, a mesh of a draw counted once however many entities it draws.
@@ -174,6 +206,11 @@ pub struct FedReport {
     pub water_draws: usize,
     /// Meshes of a map's water drawn by their own effect: counted in `own` as well.
     pub own_water: usize,
+    /// Draws of a batch issued in the camera's view, each of every instance of one mesh of one batch, and the instances they drew.
+    pub batch_draws: usize,
+    pub batch_instances: usize,
+    /// Batches not drawn, by the effect of the mesh that is not and the reason.
+    pub batches_not_drawn: BTreeMap<(String, String), usize>,
     /// Meshes drawn by their own effect.
     pub own: usize,
     /// Meshes drawn by the game's default effect, fed their own maps, because their own material's pass could not be picked or built: by their effect and the reason.
@@ -241,6 +278,13 @@ pub(crate) struct FedWorld {
     default_effect: Option<usize>,
     /// The draws of the frame the game's default effect draws or nothing does, which the overlay marks.
     marked: Vec<u32>,
+    /// The wind the frame's trees are bent by, where a host stated one.
+    wind: Option<WorldWind>,
+    /// The batches a host handed, and the groups made for those the last frame drew.
+    batches: Vec<WorldBatch>,
+    batch_bounds: Vec<BatchBound>,
+    /// What stands where a grass program binds the instances a cull kept: no cull runs, and the program is told so.
+    kept: wgpu::Buffer,
 }
 
 /// The variables of the engine's buffers a forward program of the Legacy install reads that a frame of a world gives no value, each with what the program reads in its place.
@@ -275,6 +319,11 @@ pub const FORWARD_NOT_FED: &[(&str, &str)] = &[
 
 /// The sampler a water program reads the copy of the lit frame behind itself by.
 pub(crate) const WATER_COPY: &str = "RefractionSampler";
+
+/// Whether a view of the frame, by its number, draws an instance, by its place among those given.
+pub(crate) type Takes<'a> = &'a dyn Fn(usize, u32) -> bool;
+/// How high the water stands at a place of the world, by its two coordinates across.
+pub(crate) type WaterAt<'a> = &'a dyn Fn(f32, f32) -> f32;
 
 /// Where, among what draws a mesh in each step, the G-buffer's pass for an entity that fades is kept.
 const FADING: usize = 2;
@@ -358,7 +407,35 @@ impl FedWorld {
             default_effect: (pack.manifest().effects.iter())
                 .position(|effect| effect.name.eq_ignore_ascii_case(DEFAULT_EFFECT)),
             marked: Vec::new(),
+            wind: None,
+            batches: Vec::new(),
+            batch_bounds: Vec::new(),
+            kept: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("fed-batch-kept"),
+                size: 16,
+                usage: wgpu::BufferUsages::STORAGE,
+                mapped_at_creation: false,
+            }),
             pack,
+        }
+    }
+
+    /// Whether a host handed a batch to draw.
+    pub(crate) fn has_batches(&self) -> bool {
+        !self.batches.is_empty()
+    }
+
+    /// The batches the frames to come draw by the game's instanced programs.
+    pub(crate) fn set_batches(&mut self, batches: Vec<WorldBatch>) {
+        self.batches = batches;
+        self.made_for = None;
+    }
+
+    /// The wind the trees of the frames to come are bent by; with none a tree's programs read their effect's own values.
+    pub(crate) fn set_wind(&mut self, wind: Option<WorldWind>) {
+        if self.wind != wind {
+            self.wind = wind;
+            self.made_for = None;
         }
     }
 
@@ -615,6 +692,7 @@ impl FedWorld {
             parameters: &material.parameters,
             textures: &material.textures,
             frame: &self.frame,
+            buffers: &[],
         };
         let bound = self
             .feed
@@ -670,7 +748,7 @@ impl FedWorld {
         }
     }
 
-    /// Make the frame's draws: for each view of `views`, the camera's first and then each cascade's, one draw for each mesh of each entity of `draws` the view takes, with what the game sets for it written. `set` counts the sets of the world, `origin` names the entity of each of `given`, and `takes` says whether a view draws an entity.
+    /// Make the frame's draws: for each view of `views`, the camera's first and then each cascade's, one draw for each mesh of each entity of `draws` the view takes, with what the game sets for it written. `set` counts the sets of the world, `origin` names the entity of each of `given`, `takes` says whether a view draws an entity, `water_at` how high the water stands at a place, and `takes_sphere` whether a view draws what a sphere holds.
     pub(crate) fn prepare(
         &mut self,
         device: &wgpu::Device,
@@ -678,7 +756,8 @@ impl FedWorld {
         (draws, given, origin, set): (&[WorldDraw], &[Placed], &[u32], u64),
         entities: &[FedEntity],
         views: Vec<View>,
-        takes: &dyn Fn(usize, u32) -> bool,
+        (takes, water_at): (Takes<'_>, WaterAt<'_>),
+        takes_sphere: &dyn Fn(usize, [f32; 4]) -> bool,
     ) {
         self.take_built();
         if (self.made_for.as_ref()).is_some_and(|(of, seen)| *of == set && *seen == views) {
@@ -816,6 +895,10 @@ impl FedWorld {
             }
             let world = matrix_of(&instance.instance.rows);
             let values = entity_of(placed);
+            let wind = self.wind.as_ref().map(|wind| {
+                let water = water_at(world.w_axis.x, world.w_axis.y);
+                tree_wind(wind, &world, water)
+            });
             let page = draws[at as usize].mesh.page;
             for view in 0..views.len() {
                 let of_step = &of_draw[at as usize];
@@ -843,6 +926,7 @@ impl FedWorld {
                         None => [0.0; 2],
                     },
                     scale: profile::entity_scale(&world),
+                    wind,
                     ..Entity::at(world)
                 };
                 if !takes(view, placed) {
@@ -877,9 +961,12 @@ impl FedWorld {
                     bound: ready.bound,
                     offsets,
                     reference: ready.reference,
+                    batch: None,
+                    instances: 1,
                 });
             }
         }
+        self.lay_batches(device, queue, views.len(), takes_sphere);
         let (_, wrote) = self.feed.end(device, queue);
         self.bind_again(device, queue);
         for items in &mut self.items {
@@ -899,6 +986,174 @@ impl FedWorld {
         self.made_for = (!waiting).then_some((set, views));
     }
 
+    /// The groups of the mesh `mesh_at` of the batch `batch_at` for the pass `ready` draws it by: its material's, with the batch's own buffer of instances and what the game sets for a draw of the batch.
+    fn bind_batch(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        (batch_at, mesh_at): (usize, usize),
+        (pass, drawn_by): (u32, &str),
+    ) -> Option<Bound> {
+        let batch = self.batches.get(batch_at)?;
+        let material = batch.meshes.get(mesh_at)?.fed.as_ref()?;
+        let effects = self.pack.manifest().effects.iter();
+        let effect = effects.into_iter().find(|e| e.name == drawn_by)?;
+        // What the game sets for the batch stands before what its material states of the same name.
+        let mut parameters = batch.parameters.clone();
+        parameters.extend(material.parameters.iter().cloned());
+        let named = or_io::hash::string_hash_str;
+        let buffers = [
+            (named(grass::RAW_INSTANCES), batch.raw.clone()),
+            (named(grass::KEPT_INSTANCES), self.kept.clone()),
+        ];
+        let given = Given {
+            effect,
+            parameters: &parameters,
+            textures: &material.textures,
+            frame: &self.frame,
+            buffers: &buffers,
+        };
+        let pass = self.passes.get(pass as usize)?;
+        Some(self.feed.bind(device, queue, pass, &given))
+    }
+
+    /// Lay the frame's batches: for each view that takes a batch, one draw of every instance of each of its meshes by the game's instanced program.
+    fn lay_batches(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        views: usize,
+        takes: &dyn Fn(usize, [f32; 4]) -> bool,
+    ) {
+        let mut held: HashMap<(u64, u32, u32, usize), BatchBound> = (self.batch_bounds.drain(..))
+            .map(|bound| (bound.key, bound))
+            .collect();
+        for batch_at in 0..self.batches.len() {
+            let (id, count, sphere, values) = {
+                let batch = &self.batches[batch_at];
+                (batch.id, batch.count, batch.sphere, batch.entity)
+            };
+            if count == 0 {
+                continue;
+            }
+            self.feed.entity();
+            for mesh_at in 0..self.batches[batch_at].meshes.len() {
+                let mesh = Arc::clone(&self.batches[batch_at].meshes[mesh_at]);
+                let Some(material) = &mesh.fed else {
+                    continue;
+                };
+                let Some(in_camera) = profile::camera_step(material.bucket) else {
+                    continue;
+                };
+                for view in 0..views {
+                    if !takes(view, sphere) {
+                        continue;
+                    }
+                    let step = match view {
+                        0 => (in_camera, values.fading),
+                        _ => (Step::Cascade, false),
+                    };
+                    let of_camera = view == 0;
+                    let refuse = |report: &mut FedReport, effect: String, why: String| {
+                        if of_camera {
+                            *report.batches_not_drawn.entry((effect, why)).or_default() += 1;
+                        }
+                    };
+                    let drawn = match self.ready(device, queue, material, &mesh.layout, step) {
+                        // ⚠ A material with no technique that clips is drawn whole while its batch fades.
+                        Ok(Drawn::NotInThisStep) if step.1 => {
+                            self.ready(device, queue, material, &mesh.layout, (step.0, false))
+                        }
+                        drawn => drawn,
+                    };
+                    let ready = match drawn {
+                        Ok(Drawn::By(ready)) => ready,
+                        Ok(Drawn::Waiting) => {
+                            self.report.waiting += usize::from(of_camera);
+                            continue;
+                        }
+                        Ok(Drawn::NotInThisStep) => continue,
+                        Err(why) => {
+                            let effect = self.effect_name(material.effect);
+                            refuse(&mut self.report, effect, why);
+                            continue;
+                        }
+                    };
+                    // ⚠ A batch is drawn by a program that reads its instances from the batch's buffer, and by no other: the game's default effect draws one thing a draw.
+                    let reads = (self.passes.get(ready.pass as usize))
+                        .is_some_and(|pass| pass.binds(grass::RAW_INSTANCES));
+                    if !reads || ready.stood_in_for.is_some() {
+                        let effect = self.effect_name(material.effect);
+                        let why = match &ready.stood_in_for {
+                            Some(why) => why.to_string(),
+                            None => "its program reads no buffer of instances".to_string(),
+                        };
+                        refuse(&mut self.report, effect, why);
+                        continue;
+                    }
+                    let key = (
+                        id,
+                        ready.pass,
+                        mesh_at as u32,
+                        Arc::as_ptr(material) as usize,
+                    );
+                    let kept = held
+                        .remove(&key)
+                        .filter(|kept| !self.feed.is_stale(&kept.bound));
+                    let slot = match self.batch_bounds.iter().position(|b| b.key == key) {
+                        Some(slot) => slot,
+                        None => {
+                            let made = match kept {
+                                Some(kept) => Some(kept),
+                                None => {
+                                    let of = (batch_at, mesh_at);
+                                    let by = (ready.pass, &*ready.effect);
+                                    (self.bind_batch(device, queue, of, by)).map(|bound| {
+                                        BatchBound {
+                                            key,
+                                            bound,
+                                            effect: ready.effect.clone(),
+                                            technique: ready.technique.clone(),
+                                        }
+                                    })
+                                }
+                            };
+                            let Some(made) = made else {
+                                continue;
+                            };
+                            self.batch_bounds.push(made);
+                            self.batch_bounds.len() - 1
+                        }
+                    };
+                    let fed = Entity {
+                        scalars: values.scalars,
+                        fade: values.fade,
+                        ..Entity::at(Mat4::IDENTITY)
+                    };
+                    let offsets = self.offsets.len() as u32;
+                    let bound = &self.batch_bounds[slot].bound;
+                    self.feed
+                        .offsets(bound, view as u32, &fed, &mut self.offsets);
+                    self.items[view].push(Item {
+                        // After the draws of the world's own by the same pipeline.
+                        key: (u64::from(ready.pass) << 44) | (0xff_ffff << 20) | batch_at as u64,
+                        draw: 0,
+                        pass: ready.pass,
+                        bound: slot as u32,
+                        offsets,
+                        reference: ready.reference,
+                        batch: Some((batch_at as u32, mesh_at as u32)),
+                        instances: count,
+                    });
+                    if of_camera {
+                        self.report.batch_draws += 1;
+                        self.report.batch_instances += count as usize;
+                    }
+                }
+            }
+        }
+    }
+
     fn effect_name(&self, hash: u32) -> String {
         match self.effects.get(&hash) {
             Some(at) => self.pack.manifest().effects[*at].name.clone(),
@@ -908,6 +1163,20 @@ impl FedWorld {
 
     /// Make each group again that binds an arena made again since.
     fn bind_again(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        for slot in 0..self.batch_bounds.len() {
+            if !self.feed.is_stale(&self.batch_bounds[slot].bound) {
+                continue;
+            }
+            let (id, pass, mesh_at, _) = self.batch_bounds[slot].key;
+            let effect = self.batch_bounds[slot].effect.clone();
+            let Some(batch_at) = self.batches.iter().position(|batch| batch.id == id) else {
+                continue;
+            };
+            let of = (batch_at, mesh_at as usize);
+            if let Some(bound) = self.bind_batch(device, queue, of, (pass, &effect)) {
+                self.batch_bounds[slot].bound = bound;
+            }
+        }
         for (slot, held) in self.bounds.iter_mut().enumerate() {
             let Some((bound, pass, at)) = held else {
                 continue;
@@ -930,6 +1199,7 @@ impl FedWorld {
                 parameters: &known.material.parameters,
                 textures: &known.material.textures,
                 frame: &self.frame,
+                buffers: &[],
             };
             *bound = (self.feed).bind(device, queue, &self.passes[*pass as usize], &given);
         }
@@ -969,13 +1239,28 @@ impl FedWorld {
         };
         let (mut pipeline, mut vertices, mut indices) = (u32::MAX, None, None);
         for item in items {
-            let (Some(fed), Some(Some((bound, _, _)))) = (
-                self.passes.get(item.pass as usize),
-                self.bounds.get(item.bound as usize),
-            ) else {
+            let Some(fed) = self.passes.get(item.pass as usize) else {
                 continue;
             };
-            let Some(mesh) = draws.get(item.draw as usize).map(|draw| &*draw.mesh) else {
+            let of_a_batch = item.batch.and_then(|(batch, mesh)| {
+                let bound = self.batch_bounds.get(item.bound as usize)?;
+                let mesh = self
+                    .batches
+                    .get(batch as usize)?
+                    .meshes
+                    .get(mesh as usize)?;
+                Some((&bound.bound, &**mesh, Some(bound)))
+            });
+            let of_the_world = || {
+                let (bound, _, _) = self.bounds.get(item.bound as usize)?.as_ref()?;
+                let mesh = draws.get(item.draw as usize).map(|draw| &*draw.mesh)?;
+                Some((bound, mesh, None))
+            };
+            let found = match item.batch {
+                Some(_) => of_a_batch,
+                None => of_the_world(),
+            };
+            let Some((bound, mesh, batch)) = found else {
                 continue;
             };
             if pipeline != item.pass {
@@ -997,7 +1282,9 @@ impl FedWorld {
             let from = item.offsets as usize;
             let set = self.offsets.get(from..from + bound.offsets());
             bind_groups(pass, bound, set.unwrap_or(&[]));
-            if let Some(material) = mesh.fed.as_ref().filter(|_| crate::recorder::on()) {
+            if let Some(batch) = batch.filter(|_| crate::recorder::on()) {
+                crate::recorder::draw(&batch.effect, &batch.technique, item.instances);
+            } else if let Some(material) = mesh.fed.as_ref().filter(|_| crate::recorder::on()) {
                 if let Some((_, _, ready)) = (self.known.get(&(Arc::as_ptr(material) as usize)))
                     .and_then(|known| known.ready.iter().find(|(_, _, r)| r.bound == item.bound))
                 {
@@ -1007,7 +1294,7 @@ impl FedWorld {
             pass.draw_indexed(
                 mesh.first_index..mesh.first_index + mesh.index_count,
                 mesh.base_vertex,
-                0..1,
+                0..item.instances,
             );
         }
     }

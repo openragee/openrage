@@ -19429,11 +19429,38 @@ msgstr "仍有 {count} 个着色器正在构建"
 msgid "Mark what its own shader does not draw"
 msgstr "标记自身着色器未绘制的内容"
 
-msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"
-msgstr "按游戏的方式提供：每个实体在其文件写明处的环境光、淡入淡出、色调、室内标记、时钟、太阳的阴影，以及天气使世界变湿的程度"
+msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, how wet its weather leaves the world, and the wind its weather blows on its trees and its grass"
+msgstr "按游戏的方式提供：文件所述的每个实体的环境光、它的淡入淡出、色调、室内标志、时钟、太阳的阴影、天气让世界湿润的程度，以及天气吹向树木和草的风"
 
-msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the clouds, the wind, and an exposure measured from the frame"
-msgstr "尚未提供，按单个模型的方式绘制：{count} 个向时间周期询问环境光的实体的环境光、云、风，以及从画面测得的曝光"
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it"
+msgstr "尚未提供，按单个模型的方式绘制：{count} 个向时间周期询问环境光的实体的环境光"
+
+msgid "{draws} draws of grass lists by the game's grass shader place {tufts} tufts, one draw for every tuft of a list; {left} meshes of grass lists are not drawn"
+msgstr "用游戏的草着色器绘制草列表 {draws} 次，放置 {tufts} 丛草，一个列表的所有草丛一次绘制；草列表的 {left} 个网格未绘制"
+
+msgid "Not fed to the trees and the grass: the gusts and the turns of the wind, which blows as its weather's least from where the game's begins; what a passing car or a foot stirs; and the thinning and the shrinking of grass with distance, which the game works out by a compute pass that is not run"
+msgstr "未提供给树木和草：阵风和风向的转变（风以其天气的最小值、从游戏的风开始的方向吹来）、驶过的汽车或脚步带起的扰动，以及草随距离的稀疏和缩小（游戏用一个未运行的计算通道求得）"
+
+msgid "A stated limit: the grass the game scatters over the ground at run time is not drawn"
+msgstr "一项声明的限制：游戏在运行时撒在地面上的草不绘制"
+
+msgid "Not drawn in the sky: the cloud hats, whose list and keyframes are read and whose layers no pass draws yet. What a surface reflects is the sky alone, with nothing of the world in it"
+msgstr "天空中未绘制：云帽，其列表和关键帧已读取，但尚无通道绘制其各层。表面反射的只有天空，没有世界中的任何东西"
+
+msgid "The exposure is measured from the lit frame by the game's own passes, and the frame is mapped to the screen by the game's composite pass, which adds the bloom and the day's vignette"
+msgstr "曝光由游戏自己的通道从受光画面测得，画面由游戏的合成通道映射到屏幕，该通道加入泛光和当天的暗角"
+
+msgid "The exposure is measured from the lit frame by the game's own passes; the frame is mapped to the screen by the game's simple pass"
+msgstr "曝光由游戏自己的通道从受光画面测得；画面由游戏的简单通道映射到屏幕"
+
+msgid "The exposure is the one worked out for the day's light, as for one model alone: nothing is measured"
+msgstr "曝光是按当天的光计算出的，与单个模型相同：不做任何测量"
+
+msgid "Not fed to the pass that maps the frame: the blur of what lies far, the rays of the sun, what the lens leaves on the picture and the film's noise. The exposure follows the last frame's by one frame's time, where the game takes the mean of thirty"
+msgstr "未提供给把画面映射到屏幕的通道：远处的模糊、太阳的光束、镜头留在画面上的东西以及胶片噪点。曝光按一帧的时间跟随上一帧的曝光，而游戏取三十帧的平均值"
+
+msgid "Unverified of the trees and the grass: which way each shared turn of a tuft runs about the upright, and the height of the water under a tree, taken from the level's water file where the game asks a map of its own"
+msgstr "树木和草尚未验证：每个共享的草丛旋转绕竖直方向朝哪边转，以及树下水面的高度（取自关卡的水文件，而游戏查询它自己的一张图）"
 
 msgid "Lit by {drawn} lights, each by the game's own pass for its shape: {models} lights of models and {far} far lights of maps are lit, {given_way} far lights gave way to a model's light, {capped} are past the most a frame draws, and {glows} glows are drawn about their sources"
 msgstr "由 {drawn} 个灯光照亮，每个都由游戏为其形状准备的通道绘制：{models} 个模型灯光和 {far} 个地图远景灯光点亮，{given_way} 个远景灯光让位于模型的灯光，{capped} 个超出一帧绘制的上限，并在光源周围绘制 {glows} 个光晕"

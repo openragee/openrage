@@ -24,6 +24,7 @@ pub mod lighting;
 pub mod link;
 pub mod mesh;
 pub mod meshlets;
+pub mod meter;
 pub mod mips;
 pub mod model;
 pub mod pack;

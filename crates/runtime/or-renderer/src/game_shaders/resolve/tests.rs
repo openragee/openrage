@@ -73,8 +73,8 @@ fn alpha_after(device: &wgpu::Device, queue: &wgpu::Queue, pack: &GamePack, to_s
         reflection: reflection.view(),
         ldr: &ldr,
     };
-    let pass =
-        ResolvePass::new(device, queue, pack, SCREEN, to_screen, &inputs).expect("the pass builds");
+    let pass = ResolvePass::new(device, queue, pack, SCREEN, to_screen, &inputs, None)
+        .expect("the pass builds");
     let engine = EngineConstants {
         projection: Mat4::IDENTITY,
         ..EngineConstants::default()
@@ -87,7 +87,7 @@ fn alpha_after(device: &wgpu::Device, queue: &wgpu::Queue, pack: &GamePack, to_s
         reflection_levels: 1,
     };
     let tone = Tone::new(&ToneSettings::default(), None, &Lighting::default());
-    pass.write(queue, &engine, &screen, &tone);
+    pass.write(queue, &engine, &screen, &tone, false);
     let out = texture(
         device,
         SCREEN,
@@ -135,7 +135,7 @@ fn alpha_after(device: &wgpu::Device, queue: &wgpu::Queue, pack: &GamePack, to_s
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.record(&mut draw);
+        pass.record(&mut draw, false);
     }
     queue.submit([encoder.finish()]);
     let read = super::super::frame::read_back(device, queue, &out, SCREEN, SIZE);

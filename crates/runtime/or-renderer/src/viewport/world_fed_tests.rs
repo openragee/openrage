@@ -52,7 +52,7 @@ fn surface() -> Surface {
 }
 
 /// [`surface`] as a file lays a vertex: a position, a normal, a colour of four bytes, a coordinate and a tangent.
-fn file_bytes() -> (VertexLayout, Vec<u8>, Vec<u32>) {
+pub(super) fn file_bytes() -> (VertexLayout, Vec<u8>, Vec<u32>) {
     let element = |semantic, format, offset| Element {
         semantic,
         format,
@@ -86,7 +86,7 @@ fn file_bytes() -> (VertexLayout, Vec<u8>, Vec<u32>) {
 }
 
 /// What a material of `effect` states: its maps by their samplers' names, and its parameters by their names.
-type Stated = (
+pub(super) type Stated = (
     &'static str,
     Coverage,
     Vec<(&'static str, Image)>,
@@ -94,7 +94,7 @@ type Stated = (
 );
 
 /// The four targets of the G-buffer after `renderer` draws a Shaded frame with no sun's shadow.
-fn targets(
+pub(super) fn targets(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     renderer: &ViewportRenderer,
@@ -164,11 +164,22 @@ fn world_of(
 }
 
 /// A viewport whose Shaded frame draws a world of squares, each an entity of its own: what its material states, the draw bucket its file gives it, and where it stands.
-fn world_of_each(
+pub(super) fn world_of_each(
+    on: (&wgpu::Device, &wgpu::Queue),
+    pack: &Arc<GamePack>,
+    entities: &[(&Stated, u8, Mat4)],
+    camera: &OrbitCamera,
+) -> ViewportRenderer {
+    world_of_meshes(on, pack, entities, camera, file_bytes())
+}
+
+/// [`world_of_each`] with every entity drawing the mesh a file lays as `file`: its layout, its vertices and its indices.
+pub(super) fn world_of_meshes(
     (device, queue): (&wgpu::Device, &wgpu::Queue),
     pack: &Arc<GamePack>,
     entities: &[(&Stated, u8, Mat4)],
     camera: &OrbitCamera,
+    file: (VertexLayout, Vec<u8>, Vec<u32>),
 ) -> ViewportRenderer {
     let mut renderer = ViewportRenderer::new(
         device,
@@ -181,7 +192,7 @@ fn world_of_each(
         .prepare_deferred(device, queue, pack, &[])
         .expect("the deferred passes prepare");
     renderer.set_world_pack(device, Some(Arc::clone(pack)));
-    let (layout, vertices, indices) = file_bytes();
+    let (layout, vertices, indices) = file;
     let sizes = Sizes {
         page: (1 << 16, 1 << 16),
         most_buffer: 1 << 28,
@@ -244,7 +255,7 @@ fn world_of_each(
 }
 
 /// Make the draws of a Shaded frame of the world, once every pipeline it asks for has come from its worker.
-fn prepared(
+pub(super) fn prepared(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     renderer: &mut ViewportRenderer,
@@ -840,7 +851,7 @@ fn a_decal_over_a_wall_changes_the_targets_its_pass_writes_where_its_alpha_cover
 }
 
 /// The frame `renderer` shows of a Shaded world from `camera`, as the bytes of its colour target.
-fn shown(
+pub(super) fn shown(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     renderer: &ViewportRenderer,
@@ -855,7 +866,7 @@ fn shown(
 }
 
 /// The pixel of a frame of [`shown`] the point `at` of the world falls on, from `camera`.
-fn pixel_at(pixels: &[u8], camera: &OrbitCamera, at: Vec3) -> [u8; 3] {
+pub(super) fn pixel_at(pixels: &[u8], camera: &OrbitCamera, at: Vec3) -> [u8; 3] {
     let clip = camera.view_proj(1.0).project_point3(at);
     let x = ((clip.x * 0.5 + 0.5) * SIDE as f32) as usize;
     let y = ((0.5 - clip.y * 0.5) * SIDE as f32) as usize;
@@ -864,7 +875,7 @@ fn pixel_at(pixels: &[u8], camera: &OrbitCamera, at: Vec3) -> [u8; 3] {
 }
 
 /// A map of one colour and one alpha.
-fn flat(rgb: [u8; 3], alpha: u8) -> Image {
+pub(super) fn flat(rgb: [u8; 3], alpha: u8) -> Image {
     Image {
         width: 1,
         height: 1,

@@ -17,6 +17,7 @@ use super::engine::EngineConstants;
 use super::fog_volumes::{FogSky, FogVolume, FogVolumes};
 use super::mesh::scene::{MATERIAL_CLEAR, MATERIAL_TREE, MATERIAL_TYPE_MASK};
 use super::mesh::{bounds, Material, MeshScene, PipelineCache, Route, Surface};
+use super::meter::Meter;
 use super::pack::GamePack;
 use super::pipeline::{DrawState, Target};
 use super::point_lights::{PointLight, PointLights};
@@ -569,6 +570,8 @@ pub struct FramePasses {
     coronas: Option<Coronas>,
     lighting: LightingPass,
     resolve: ResolvePass,
+    /// None where the pack has no pass for it: no frame's exposure is then measured.
+    meter: Option<Meter>,
 }
 
 impl FramePasses {
@@ -617,8 +620,14 @@ impl FramePasses {
         let bloom = BloomPass::new(device, queue, pack, inputs)
             .map_err(|error| tracing::warn!(%error, "the game's bloom is not drawn"))
             .ok();
-        let resolve = ResolvePass::new(device, queue, pack, display, antialias.is_none(), inputs)?;
+        let blurred = bloom.as_ref().map(BloomPass::blurred);
+        let to_screen = antialias.is_none();
+        let resolve = ResolvePass::new(device, queue, pack, display, to_screen, inputs, blurred)?;
+        let meter = Meter::new(device, queue, pack, inputs)
+            .map_err(|error| tracing::warn!(%error, "the exposure of a frame is not measured"))
+            .ok();
         Ok(Self {
+            meter,
             ambient,
             antialias,
             depth_fog,
@@ -669,7 +678,11 @@ impl FramePasses {
         if let Some(fog) = &mut self.fog {
             fog.bind(device, queue, inputs);
         }
-        self.resolve.bind(device, queue, inputs);
+        let blurred = self.bloom.as_ref().map(BloomPass::blurred);
+        self.resolve.bind(device, queue, inputs, blurred);
+        if let Some(meter) = &mut self.meter {
+            meter.bind(device, queue, inputs);
+        }
     }
 
     /// The textures the passes keep of their own, for the bytes they hold.
@@ -679,16 +692,56 @@ impl FramePasses {
             .flat_map(AmbientPass::textures)
             .chain(self.shadow.iter().map(ShadowPass::texture))
             .chain(self.bloom.iter().flat_map(BloomPass::textures))
+            .chain(self.meter.iter().flat_map(Meter::textures))
     }
 
-    /// Write the constants of this frame to the passes, with the `occlusion` the day's setting gives the ambient light.
+    /// Whether the pack has the passes a frame's exposure is measured by.
+    pub fn meters(&self) -> bool {
+        self.meter.is_some()
+    }
+
+    /// Write the constants of the passes that measure this frame's exposure, drawn at `seconds` of the game's clock; whether the exposure follows the last frame's, and `None` where the pack has no such passes.
+    pub fn write_meter(
+        &self,
+        queue: &wgpu::Queue,
+        engine: &EngineConstants,
+        tone: &Tone,
+        seconds: f32,
+    ) -> Option<bool> {
+        let meter = self.meter.as_ref()?;
+        Some(meter.write(queue, engine, &tone.metering, seconds))
+    }
+
+    /// Measure the exposure of the lit frame `hdr` by the game's passes, and hand it to the passes that map the frame to the screen.
+    pub fn record_meter(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        hdr: &wgpu::TextureView,
+        following: bool,
+    ) {
+        let Some(meter) = &self.meter else {
+            return;
+        };
+        let bloom = self.bloom.as_ref().map(BloomPass::exposure_texel);
+        let to: Vec<&wgpu::Texture> = (bloom.into_iter())
+            .chain([self.resolve.exposure_texel()])
+            .collect();
+        meter.record(encoder, hdr, following, &to);
+    }
+
+    /// The texel the exposure of the last frame measured is kept in.
+    pub fn measured_exposure(&self) -> Option<&wgpu::Texture> {
+        self.meter.as_ref().map(Meter::kept)
+    }
+
+    /// Write the constants of this frame to the passes, with the `occlusion` the day's setting gives the ambient light; the exposure `tone` gives is written unless the frame's is `measured`.
     pub fn write(
         &self,
         queue: &wgpu::Queue,
         engine: &EngineConstants,
         screen: &Screen,
         tone: &Tone,
-        occlusion: f32,
+        (occlusion, measured): (f32, bool),
     ) {
         if let Some(ambient) = &self.ambient {
             ambient.write(queue, engine, screen, occlusion);
@@ -700,10 +753,10 @@ impl FramePasses {
             depth_fog.write(queue, engine, screen);
         }
         if let Some(bloom) = &self.bloom {
-            bloom.write(queue, screen, tone);
+            bloom.write(queue, screen, tone, measured);
         }
         self.lighting.write(queue, engine, screen);
-        self.resolve.write(queue, engine, screen, tone);
+        self.resolve.write(queue, engine, screen, tone, measured);
     }
 
     /// Write the lights the particles give this frame, which [`Self::record_lighting`] draws.
@@ -802,16 +855,22 @@ impl FramePasses {
         }
     }
 
-    /// Blur the bright part of the lit frame `hdr` and add it back to the frame, where `tone` has any bloom to add.
+    /// Blur the bright part of the lit frame `hdr` and add it back to the frame, where `tone` has any bloom to add; where the frame is `composited` the pass that maps it adds the blurred light itself.
     pub fn record_bloom(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         hdr: &wgpu::TextureView,
         tone: &Tone,
+        composited: bool,
     ) {
         if let Some(bloom) = &self.bloom {
-            bloom.record(encoder, hdr, tone);
+            bloom.record(encoder, hdr, tone, composited);
         }
+    }
+
+    /// Whether the pack has the game's composite pass, which maps a frame to the screen as the game maps its own.
+    pub fn composites(&self) -> bool {
+        self.resolve.composites()
     }
 
     /// Whether the pack can draw the sky.
@@ -853,8 +912,8 @@ impl FramePasses {
     }
 
     /// Map the frame to the screen where nothing was drawn, in the pass that maps the frame.
-    pub fn record_background(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.resolve.record_background(pass);
+    pub fn record_background(&self, pass: &mut wgpu::RenderPass<'_>, composited: bool) {
+        self.resolve.record_background(pass, composited);
     }
 
     /// Whether the frame has any bloom to show beyond what was drawn, which is drawn by [`Self::record_halo`].
@@ -993,9 +1052,9 @@ impl FramePasses {
         }
     }
 
-    /// Map the lit frame to the screen in `pass`.
-    pub fn record_resolve(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.resolve.record(pass);
+    /// Map the lit frame to the screen in `pass`, by the game's composite pass where the frame is `composited`.
+    pub fn record_resolve(&self, pass: &mut wgpu::RenderPass<'_>, composited: bool) {
+        self.resolve.record(pass, composited);
     }
 }
 

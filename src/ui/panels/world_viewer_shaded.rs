@@ -20,6 +20,8 @@ pub(super) struct Shaded {
     water: super::world_viewer_water::Water,
     /// What the frame was lit by.
     lights: crate::render::LightsDrawn,
+    /// Whether the frame's exposure is measured by the game's passes, and whether the game's composite pass maps it to the screen.
+    post: (bool, bool),
 }
 
 /// The most reasons the Shaded section lists.
@@ -39,6 +41,7 @@ impl Shaded {
             asking: bridge.world_asking_the_cycle(),
             water: super::world_viewer_water::Water::seen(bridge),
             lights: bridge.world_lights_drawn().unwrap_or_default(),
+            post: bridge.world_post_chain(),
         })
     }
 
@@ -111,16 +114,57 @@ fn section(ui: &mut egui::Ui, shaded: &Shaded) -> Option<bool> {
         .checkbox(&mut marked, tr!("Mark what its own shader does not draw"))
         .changed();
     shaded.water.section(ui);
+    if report.batch_draws > 0 || !report.batches_not_drawn.is_empty() {
+        said(
+            ui,
+            &tr!(
+                "{draws} draws of grass lists by the game's grass shader place {tufts} tufts, one draw for every tuft of a list; {left} meshes of grass lists are not drawn",
+                draws = report.batch_draws,
+                tufts = report.batch_instances,
+                left = meshes(&report.batches_not_drawn)
+            ),
+        );
+    }
     said(
         ui,
-        tr!("Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"),
+        tr!("Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, how wet its weather leaves the world, and the wind its weather blows on its trees and its grass"),
     );
     said(
         ui,
         &tr!(
-            "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the clouds, the wind, and an exposure measured from the frame",
+            "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it",
             count = shaded.asking
         ),
+    );
+    said(
+        ui,
+        tr!("Not fed to the trees and the grass: the gusts and the turns of the wind, which blows as its weather's least from where the game's begins; what a passing car or a foot stirs; and the thinning and the shrinking of grass with distance, which the game works out by a compute pass that is not run"),
+    );
+    said(
+        ui,
+        tr!("A stated limit: the grass the game scatters over the ground at run time is not drawn"),
+    );
+    said(
+        ui,
+        tr!("Not drawn in the sky: the cloud hats, whose list and keyframes are read and whose layers no pass draws yet. What a surface reflects is the sky alone, with nothing of the world in it"),
+    );
+    match shaded.post {
+        (true, true) => said(
+            ui,
+            tr!("The exposure is measured from the lit frame by the game's own passes, and the frame is mapped to the screen by the game's composite pass, which adds the bloom and the day's vignette"),
+        ),
+        (true, false) => said(
+            ui,
+            tr!("The exposure is measured from the lit frame by the game's own passes; the frame is mapped to the screen by the game's simple pass"),
+        ),
+        (false, _) => said(
+            ui,
+            tr!("The exposure is the one worked out for the day's light, as for one model alone: nothing is measured"),
+        ),
+    }
+    said(
+        ui,
+        tr!("Not fed to the pass that maps the frame: the blur of what lies far, the rays of the sun, what the lens leaves on the picture and the film's noise. The exposure follows the last frame's by one frame's time, where the game takes the mean of thirty"),
     );
     let lit = &shaded.lights;
     said(
@@ -162,6 +206,10 @@ fn section(ui: &mut egui::Ui, shaded: &Shaded) -> Option<bool> {
     warned(
         ui,
         tr!("Unverified of the lights: what the colour bytes of a far light count in, that a far light's reach is scaled as a model's light's is out of doors, how wide a glow is drawn for its stated size, and how the depth is read about it"),
+    );
+    warned(
+        ui,
+        tr!("Unverified of the trees and the grass: which way each shared turn of a tuft runs about the upright, and the height of the water under a tree, taken from the level's water file where the game asks a map of its own"),
     );
     switched.then_some(marked)
 }

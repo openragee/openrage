@@ -25,6 +25,14 @@ impl super::RenderBridge {
         report.filter(|_| self.world_shaded()).cloned()
     }
 
+    /// Whether a Shaded frame of the world measures its own exposure by the game's passes, and whether the game's composite pass maps it to the screen.
+    pub fn world_post_chain(&self) -> (bool, bool) {
+        match self.world_shaded() {
+            true => self.renderer.world_post_chain(),
+            false => (false, false),
+        }
+    }
+
     /// Whether the last Shaded frame of the world had the day's fog laid over its depth.
     pub fn world_fog_applied(&self) -> bool {
         self.world_shaded() && self.renderer.world_fog_applied()

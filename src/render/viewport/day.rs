@@ -13,6 +13,20 @@ use crate::state::AppState;
 /// How far into the moon's cycle the preview stands at the first of its days: near its full.
 const NEAR_FULL_MOON: f32 = 13.0;
 
+/// The wind of a world held under the weather named `name`, which its time cycle multiplies by `cycle_mult`; none where the install's weather file names no such weather, so that nothing stands in for what it would state.
+pub(super) fn world_wind(
+    data: &TimecycleData,
+    name: &str,
+    cycle_mult: f32,
+) -> Option<or_world_gta5::wind::WorldWind> {
+    let stated = data.weather.weather_type(name)?;
+    // An install with no settings file bends its trees by the game's own numbers.
+    let globals = data.branch_bend.clone().unwrap_or_default();
+    Some(or_world_gta5::wind::WorldWind::held_under(
+        stated, cycle_mult, globals,
+    ))
+}
+
 /// The day `data` states at `hours` of the `days`th day after the first in `weather`, its cycle time as the game counts it: whole days and the fraction of one gone by; none where the install holds no timecycle or not that weather's.
 pub(super) fn day_of(
     data: &TimecycleData,
@@ -219,6 +233,15 @@ impl RenderBridge {
                 |name: &str, unstated: f32| data.visual_settings.get_f32(name, unstated);
             super::world_lights::LitBy::of(hour, &of_the_cycle, &of_the_settings)
         });
+        // The wind the world's trees are bent by: what the weather file states of this weather, times what the cycle multiplies it by.
+        let wind = named.and_then(|name| {
+            let cycle = day
+                .as_ref()?
+                .keyframe
+                .get_or(or_world_gta5::wind::CYCLE_SPEED_MULT, 1.0);
+            world_wind(&data, name, cycle)
+        });
+        self.renderer.set_world_wind(wind);
         self.renderer.set_day(day);
         (self.renderer).set_world_sea(super::world_sea::world_sea(&data, named));
     }

@@ -225,7 +225,7 @@ fn lit_frame_in(
     assert_eq!(scene.report().0, 1, "{:?}", scene.report().1);
     let tone = Tone::new(&ToneSettings::default(), None, &light);
     scene.update(queue, &engine);
-    passes.write(queue, &engine, &screen, &tone, 0.0);
+    passes.write(queue, &engine, &screen, &tone, (0.0, false));
     passes.write_point_lights(queue, &engine, &screen, lights);
     passes.write_spot_lights(queue, &engine, &screen, spots);
     let sky_of_fog = FogSky {
@@ -322,7 +322,7 @@ fn lit_frame_in(
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        passes.record_resolve(&mut pass);
+        passes.record_resolve(&mut pass, false);
     }
     queue.submit([encoder.finish()]);
     let error = pollster::block_on(validation.pop()).or(pollster::block_on(internal.pop()));

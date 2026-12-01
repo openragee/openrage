@@ -19615,11 +19615,38 @@ msgstr "Шейдеров ещё собирается: {count}"
 msgid "Mark what its own shader does not draw"
 msgstr "Отмечать то, что не рисует собственный шейдер"
 
-msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"
-msgstr "Подаётся так, как подаёт игра: окружающий свет каждой сущности там, где его задаёт её файл, её затухание, её оттенок, её признак интерьера, часы, тень солнца и то, насколько мокрым её погода оставляет мир"
+msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, how wet its weather leaves the world, and the wind its weather blows on its trees and its grass"
+msgstr "Подаётся так, как подаёт игра: окружающий свет каждой сущности там, где его задаёт её файл, её затухание, её оттенок, её флаг интерьера, часы, тень солнца, насколько её погода увлажняет мир, и ветер, которым её погода дует на её деревья и траву"
 
-msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the clouds, the wind, and an exposure measured from the frame"
-msgstr "Ещё не подаётся и рисуется как для одной модели: окружающий свет {count} сущностей, которые запрашивают его у временного цикла, облака, ветер и экспозиция, измеренная по кадру"
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it"
+msgstr "Ещё не подаётся и рисуется как для одной модели: окружающий свет {count} сущностей, которые запрашивают его у временного цикла"
+
+msgid "{draws} draws of grass lists by the game's grass shader place {tufts} tufts, one draw for every tuft of a list; {left} meshes of grass lists are not drawn"
+msgstr "{draws} вызовов отрисовки списков травы травяным шейдером игры размещают {tufts} пучков, один вызов на все пучки списка; {left} мешей списков травы не рисуются"
+
+msgid "Not fed to the trees and the grass: the gusts and the turns of the wind, which blows as its weather's least from where the game's begins; what a passing car or a foot stirs; and the thinning and the shrinking of grass with distance, which the game works out by a compute pass that is not run"
+msgstr "Не подаётся деревьям и траве: порывы и повороты ветра, который дует с наименьшей силой своей погоды оттуда, откуда начинает ветер игры; то, что поднимает проезжающая машина или нога; и прореживание и уменьшение травы с расстоянием, которые игра вычисляет вычислительным проходом, который не выполняется"
+
+msgid "A stated limit: the grass the game scatters over the ground at run time is not drawn"
+msgstr "Заявленное ограничение: трава, которую игра рассыпает по земле во время работы, не рисуется"
+
+msgid "Not drawn in the sky: the cloud hats, whose list and keyframes are read and whose layers no pass draws yet. What a surface reflects is the sky alone, with nothing of the world in it"
+msgstr "Не рисуется в небе: облачные шапки, список и ключевые кадры которых читаются, а слои пока не рисует ни один проход. Поверхность отражает одно небо, без чего-либо из мира"
+
+msgid "The exposure is measured from the lit frame by the game's own passes, and the frame is mapped to the screen by the game's composite pass, which adds the bloom and the day's vignette"
+msgstr "Экспозиция измеряется по освещённому кадру собственными проходами игры, и кадр выводится на экран композитным проходом игры, который добавляет свечение и виньетку дня"
+
+msgid "The exposure is measured from the lit frame by the game's own passes; the frame is mapped to the screen by the game's simple pass"
+msgstr "Экспозиция измеряется по освещённому кадру собственными проходами игры; кадр выводится на экран простым проходом игры"
+
+msgid "The exposure is the one worked out for the day's light, as for one model alone: nothing is measured"
+msgstr "Экспозиция — та, что вычислена для света дня, как для одной модели: ничего не измеряется"
+
+msgid "Not fed to the pass that maps the frame: the blur of what lies far, the rays of the sun, what the lens leaves on the picture and the film's noise. The exposure follows the last frame's by one frame's time, where the game takes the mean of thirty"
+msgstr "Не подаётся проходу, который выводит кадр на экран: размытие далёкого, лучи солнца, то, что объектив оставляет на кадре, и шум плёнки. Экспозиция следует за экспозицией прошлого кадра за время одного кадра, тогда как игра берёт среднее по тридцати"
+
+msgid "Unverified of the trees and the grass: which way each shared turn of a tuft runs about the upright, and the height of the water under a tree, taken from the level's water file where the game asks a map of its own"
+msgstr "Не проверено для деревьев и травы: в какую сторону каждый общий поворот пучка идёт вокруг вертикали, и высота воды под деревом, взятая из файла воды уровня там, где игра обращается к собственной карте"
 
 msgid "Lit by {drawn} lights, each by the game's own pass for its shape: {models} lights of models and {far} far lights of maps are lit, {given_way} far lights gave way to a model's light, {capped} are past the most a frame draws, and {glows} glows are drawn about their sources"
 msgstr "Освещено источниками света: {drawn}, каждый — собственным проходом игры для его формы. Горят источники моделей: {models} и дальние источники карт: {far}; дальних источников, уступивших свету модели: {given_way}; сверх предела кадра: {capped}; ореолов вокруг источников нарисовано: {glows}"

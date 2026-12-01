@@ -1296,4 +1296,8 @@ mod tests;
 #[cfg(test)]
 mod world_fed_tests;
 #[cfg(test)]
+mod world_post_tests;
+#[cfg(test)]
 mod world_water_tests;
+#[cfg(test)]
+mod world_wind_tests;

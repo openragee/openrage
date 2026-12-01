@@ -25,7 +25,7 @@ const ADD: usize = 94;
 const LEAST_INTENSITY: f32 = 0.001;
 
 /// The format of the exposure the bright pass reads, as the resolve holds it.
-const ADAPTATION_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
+const ADAPTATION_FORMAT: wgpu::TextureFormat = super::meter::EXPOSURE_FORMAT;
 
 /// A target a step reads or writes: the frame itself, or one of the buffers of the bloom, at half, a quarter, an eighth or a sixteenth of the frame, each with a scratch one beside it for the blurs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -323,8 +323,13 @@ impl BloomPass {
         self.buffers.0.iter().map(wgpu::TextureView::texture)
     }
 
-    /// Write the constants of this frame to every step, and the exposure `tone` gives.
-    pub fn write(&self, queue: &wgpu::Queue, screen: &Screen, tone: &Tone) {
+    /// The texel the bright pass reads the exposure from, which a frame whose exposure is measured copies its own into.
+    pub fn exposure_texel(&self) -> &wgpu::Texture {
+        &self.adaptation
+    }
+
+    /// Write the constants of this frame to every step, and the exposure `tone` gives unless the frame's is `measured`.
+    pub fn write(&self, queue: &wgpu::Queue, screen: &Screen, tone: &Tone, measured: bool) {
         // Nothing is drawn without bloom, and what is drawn with it moves with the day and not with the camera
         let [threshold, intensity, span, _] = tone.bloom.params();
         let key = [
@@ -340,7 +345,8 @@ impl BloomPass {
             tone.bloom_blend[2],
             tone.adaptation()[0],
             tone.adaptation()[1],
-            0.0,
+            // A frame that is measured after one that is not, or the other way, writes anew.
+            f32::from(u8::from(measured)),
             0.0,
         ];
         if !Self::runs_for(tone) || !self.written.changed(key) {
@@ -380,17 +386,16 @@ impl BloomPass {
             }
             step.screen.write(queue, &values);
         }
-        let texels: Vec<u8> = tone
-            .adaptation()
-            .into_iter()
-            .flat_map(|v| or_io::half::f32_to_half(v).to_le_bytes())
-            .collect();
+        if measured {
+            return;
+        }
+        let texels = tone.adaptation_texel();
         queue.write_texture(
             self.adaptation.as_image_copy(),
             &texels,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(4),
+                bytes_per_row: Some(8),
                 rows_per_image: Some(1),
             },
             wgpu::Extent3d {
@@ -406,12 +411,26 @@ impl BloomPass {
         tone.bloom.intensity >= LEAST_INTENSITY
     }
 
-    /// Blur the bright part of the frame `hdr` and add it back to the frame, where `tone` has any bloom.
-    pub fn record(&self, encoder: &mut wgpu::CommandEncoder, hdr: &wgpu::TextureView, tone: &Tone) {
+    /// The blurred light, before it is put back over the frame: what the game's composite pass adds itself.
+    pub fn blurred(&self) -> &wgpu::TextureView {
+        self.buffers.view(Slot::Bloom, &self.adaptation_view)
+    }
+
+    /// Blur the bright part of the frame `hdr` and add it back to the frame, where `tone` has any bloom; with `kept_apart` the blurred light is left in its own buffer for the pass that maps the frame to add.
+    pub fn record(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        hdr: &wgpu::TextureView,
+        tone: &Tone,
+        kept_apart: bool,
+    ) {
         if !Self::runs_for(tone) {
             return;
         }
         for step in &self.steps {
+            if kept_apart && step.to == Slot::Frame {
+                continue;
+            }
             let adding = matches!(step.kind, Kind::Add(_));
             let mut pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("bloom"),

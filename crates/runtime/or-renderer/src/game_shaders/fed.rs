@@ -10,6 +10,7 @@ use std::sync::Arc;
 use glam::Mat4;
 use or_io::gta5::shaders::spirv_pack::{ConstantBuffer, Effect, Pass, Program, Technique};
 use or_world::model::VertexLayout;
+use or_world_gta5::wind::{self, TreeWind};
 use wgpu::util::DeviceExt as _;
 
 use super::bindings::{requirements, Requirement, Resource};
@@ -45,14 +46,21 @@ pub enum Class {
 /// A variable a title's profile says its game sets for a draw, and whether it holds a product with the view.
 pub type PerDraw = (&'static str, bool);
 
-/// Every variable a frame gives a value: the engine's, what the cascades of the sun's shadow give a program that reads their map, and what the screen and the map of what is reflected give one that reads them.
+/// The variables a frame gives every batch of grass a value for: the clock its blades move by, and how far the wind leans them.
+pub const OF_THE_GRASS: [&str; 2] = [
+    or_world_gta5::grass::FADE_AND_TIMER,
+    or_world_gta5::grass::WIND_BENDING,
+];
+
+/// Every variable a frame gives a value: the engine's, what the cascades of the sun's shadow give a program that reads their map, what the screen and the map of what is reflected give one that reads them, and what the grass moves by.
 pub fn frame_names() -> &'static std::collections::BTreeSet<&'static str> {
     static NAMES: std::sync::OnceLock<std::collections::BTreeSet<&'static str>> =
         std::sync::OnceLock::new();
     NAMES.get_or_init(|| {
         let engine = names().iter().copied();
         let of_the_frame = engine.chain(super::shadow::RECEIVED);
-        of_the_frame.chain(super::deferred::OF_THE_SCREEN).collect()
+        let of_the_screen = of_the_frame.chain(super::deferred::OF_THE_SCREEN);
+        of_the_screen.chain(OF_THE_GRASS).collect()
     })
 }
 
@@ -96,6 +104,13 @@ pub struct FedPass {
     /// How the pipeline reads a mesh's own bytes, and what feeds the inputs the file has none for.
     pub matched: Matched,
     pub defaults: Option<wgpu::Buffer>,
+}
+
+impl FedPass {
+    /// Whether one of its programs binds something named `name`.
+    pub fn binds(&self, name: &str) -> bool {
+        self.names.values().any(|bound| bound == name)
+    }
 }
 
 /// The pass asked of a pack: the effect, its technique, and which of the technique's passes.
@@ -207,6 +222,8 @@ pub struct Given<'a> {
     pub textures: &'a [(u32, wgpu::TextureView)],
     /// What the frame gives a program beside its material's maps, by the hash of the sampler's name: the map of the sun's shadow, the map of what is reflected.
     pub frame: &'a [(u32, wgpu::TextureView)],
+    /// The buffers of records a program reads, each by the hash of its name: the instances of a batch.
+    pub buffers: &'a [(u32, wgpu::Buffer)],
 }
 
 /// One view of a frame: the camera's, or a cascade's.
@@ -244,6 +261,8 @@ pub struct Entity<'a> {
     pub scale: [f32; 4],
     /// The skin matrices of its pose in the order its mesh's vertices name them; at rest where there is none.
     pub bones: Option<&'a [Mat4]>,
+    /// The wind a tree's programs bend it by; none where the frame states no wind, and what a draw then reads is its effect's own.
+    pub wind: Option<TreeWind>,
 }
 
 impl Entity<'_> {
@@ -257,6 +276,7 @@ impl Entity<'_> {
             tint: [0.0; 2],
             scale: [1.0; 4],
             bones: None,
+            wind: None,
         }
     }
 }
@@ -274,6 +294,11 @@ enum Written {
     Tint,
     Scale,
     Bones,
+    WindVectors,
+    WindSoftClamp,
+    UnderWater,
+    /// The fourth number of the variable alone: the others are where the player stands.
+    Phase,
 }
 
 fn written(name: &str) -> Option<Written> {
@@ -287,6 +312,10 @@ fn written(name: &str) -> Option<Written> {
         "tintPaletteSelector" => Written::Tint,
         "_globalEntityScale" => Written::Scale,
         "gBoneMtx" => Written::Bones,
+        wind::WIND_VECTOR => Written::WindVectors,
+        wind::WIND_SPEED_SOFT_CLAMP => Written::WindSoftClamp,
+        wind::UNDER_WATER_TRANSITION => Written::UnderWater,
+        wind::PHASE_SHIFT => Written::Phase,
         _ => return None,
     })
 }
@@ -328,6 +357,27 @@ fn write_entity(
                 if let Some(bones) = entity.bones {
                     let posed = posed_bones(bones);
                     put(run, *at, &posed[..posed.len().min(*room)]);
+                }
+            }
+            Written::WindVectors => {
+                if let Some(wind) = &entity.wind {
+                    let vectors = wind.vectors.as_flattened();
+                    put(run, *at, &vectors[..vectors.len().min(*room)]);
+                }
+            }
+            Written::WindSoftClamp => {
+                if let Some(wind) = &entity.wind {
+                    put(run, *at, &wind.soft_clamp[..(*room).min(4)]);
+                }
+            }
+            Written::UnderWater => {
+                if let Some(wind) = &entity.wind {
+                    put(run, *at, &wind.under_water[..(*room).min(4)]);
+                }
+            }
+            Written::Phase => {
+                if let Some(wind) = entity.wind.filter(|_| *room >= 4) {
+                    put(run, *at + 12, &[wind.phase]);
                 }
             }
         }
@@ -614,6 +664,11 @@ impl Feed {
                 // What compares reads the map of the sun's shadow.
                 Resource::Sampler { comparison: true } => {
                     Some(Provided::Sampler(comparing(device)))
+                }
+                Resource::Storage { .. } => {
+                    let named = or_io::hash::string_hash_str(pass.names.get(&at)?);
+                    let held = given.buffers.iter().find(|(name, _)| *name == named);
+                    held.map(|(_, buffer)| Provided::Buffer(buffer.clone()))
                 }
                 _ => None,
             }

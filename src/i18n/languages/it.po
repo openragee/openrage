@@ -19429,11 +19429,38 @@ msgstr "{count} shader sono ancora in costruzione"
 msgid "Mark what its own shader does not draw"
 msgstr "Segna ciò che il proprio shader non disegna"
 
-msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"
-msgstr "Alimentato come lo alimenta il gioco: la luce ambientale di ogni entità dove il suo file la indica, la sua dissolvenza, la sua tinta, il suo indicatore di interno, l'orologio, l'ombra del sole e quanto bagnato il suo meteo lascia il mondo"
+msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, how wet its weather leaves the world, and the wind its weather blows on its trees and its grass"
+msgstr "Alimentato come lo alimenta il gioco: la luce ambientale di ogni entità dove il suo file la indica, la sua dissolvenza, la sua tinta, il suo indicatore di interno, l'orologio, l'ombra del sole, quanto il suo meteo lascia bagnato il mondo e il vento che il suo meteo soffia sui suoi alberi e sulla sua erba"
 
-msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the clouds, the wind, and an exposure measured from the frame"
-msgstr "Non ancora alimentato, e disegnato come per un modello solo: la luce ambientale di {count} entità che la chiedono al ciclo del tempo, le nuvole, il vento e un'esposizione misurata sull'immagine"
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it"
+msgstr "Non ancora alimentato, e disegnato come per un modello solo: la luce ambientale di {count} entità che la chiedono al ciclo del tempo"
+
+msgid "{draws} draws of grass lists by the game's grass shader place {tufts} tufts, one draw for every tuft of a list; {left} meshes of grass lists are not drawn"
+msgstr "{draws} disegni di liste d'erba con lo shader d'erba del gioco posano {tufts} ciuffi, un disegno per tutti i ciuffi di una lista; {left} mesh di liste d'erba non sono disegnate"
+
+msgid "Not fed to the trees and the grass: the gusts and the turns of the wind, which blows as its weather's least from where the game's begins; what a passing car or a foot stirs; and the thinning and the shrinking of grass with distance, which the game works out by a compute pass that is not run"
+msgstr "Non alimentato per gli alberi e l'erba: le raffiche e i cambi di direzione del vento, che soffia al minimo del suo meteo da dove comincia quello del gioco; ciò che agitano un'auto che passa o un piede; e il diradarsi e il rimpicciolirsi dell'erba con la distanza, che il gioco calcola con un passaggio di calcolo che non viene eseguito"
+
+msgid "A stated limit: the grass the game scatters over the ground at run time is not drawn"
+msgstr "Un limite dichiarato: l'erba che il gioco sparge sul terreno durante l'esecuzione non è disegnata"
+
+msgid "Not drawn in the sky: the cloud hats, whose list and keyframes are read and whose layers no pass draws yet. What a surface reflects is the sky alone, with nothing of the world in it"
+msgstr "Non disegnato nel cielo: i cappelli di nuvole, di cui si leggono la lista e i fotogrammi chiave e i cui strati nessun passaggio disegna ancora. Ciò che una superficie riflette è il cielo soltanto, senza nulla del mondo"
+
+msgid "The exposure is measured from the lit frame by the game's own passes, and the frame is mapped to the screen by the game's composite pass, which adds the bloom and the day's vignette"
+msgstr "L'esposizione è misurata sull'immagine illuminata dai passaggi del gioco stesso, e l'immagine è portata sullo schermo dal passaggio composito del gioco, che aggiunge il bagliore e la vignettatura del giorno"
+
+msgid "The exposure is measured from the lit frame by the game's own passes; the frame is mapped to the screen by the game's simple pass"
+msgstr "L'esposizione è misurata sull'immagine illuminata dai passaggi del gioco stesso; l'immagine è portata sullo schermo dal passaggio semplice del gioco"
+
+msgid "The exposure is the one worked out for the day's light, as for one model alone: nothing is measured"
+msgstr "L'esposizione è quella calcolata per la luce del giorno, come per un modello solo: nulla è misurato"
+
+msgid "Not fed to the pass that maps the frame: the blur of what lies far, the rays of the sun, what the lens leaves on the picture and the film's noise. The exposure follows the last frame's by one frame's time, where the game takes the mean of thirty"
+msgstr "Non alimentato per il passaggio che porta l'immagine sullo schermo: la sfocatura di ciò che è lontano, i raggi del sole, ciò che l'obiettivo lascia sull'immagine e la grana della pellicola. L'esposizione segue quella dell'immagine precedente per il tempo di un'immagine, dove il gioco prende la media di trenta"
+
+msgid "Unverified of the trees and the grass: which way each shared turn of a tuft runs about the upright, and the height of the water under a tree, taken from the level's water file where the game asks a map of its own"
+msgstr "Non verificato per gli alberi e l'erba: in che verso gira ogni rotazione condivisa di un ciuffo attorno alla verticale, e l'altezza dell'acqua sotto un albero, presa dal file dell'acqua del livello dove il gioco interroga una mappa propria"
 
 msgid "Lit by {drawn} lights, each by the game's own pass for its shape: {models} lights of models and {far} far lights of maps are lit, {given_way} far lights gave way to a model's light, {capped} are past the most a frame draws, and {glows} glows are drawn about their sources"
 msgstr "Illuminato da {drawn} luci, ciascuna dal passaggio proprio del gioco per la sua forma: {models} luci di modelli e {far} luci lontane di mappe sono accese, {given_way} luci lontane hanno ceduto alla luce di un modello, {capped} superano il massimo che un'immagine disegna e {glows} aloni sono disegnati attorno alle loro sorgenti"

@@ -19429,11 +19429,38 @@ msgstr "{count}個のシェーダーをまだ構築中です"
 msgid "Mark what its own shader does not draw"
 msgstr "自身のシェーダーで描かれないものに印を付ける"
 
-msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, and how wet its weather leaves the world"
-msgstr "ゲームと同じように与えられるもの：ファイルが示す各エンティティの環境光、フェード、ティント、屋内フラグ、時計、太陽の影、天候が世界に残す濡れ具合"
+msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, how wet its weather leaves the world, and the wind its weather blows on its trees and its grass"
+msgstr "ゲームと同じ形で与えられるもの：ファイルが定める各エンティティの環境光、フェード、ティント、屋内フラグ、時計、太陽の影、天候が世界に残す濡れ具合、そして天候が木と草に吹かせる風"
 
-msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it, the clouds, the wind, and an exposure measured from the frame"
-msgstr "まだ与えられておらず、モデル単体と同じ値で描かれるもの：タイムサイクルに環境光を問い合わせる{count}個のエンティティの環境光、雲、風、フレームから測る露出"
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it"
+msgstr "まだ与えられておらず、モデル単体と同じ値で描かれるもの：タイムサイクルに環境光を問い合わせる{count}個のエンティティの環境光"
+
+msgid "{draws} draws of grass lists by the game's grass shader place {tufts} tufts, one draw for every tuft of a list; {left} meshes of grass lists are not drawn"
+msgstr "ゲームの草シェーダーによる草リストの描画{draws}回で{tufts}株を配置（リストの全株を1回の描画で）。草リストのメッシュ{left}個は描かれない"
+
+msgid "Not fed to the trees and the grass: the gusts and the turns of the wind, which blows as its weather's least from where the game's begins; what a passing car or a foot stirs; and the thinning and the shrinking of grass with distance, which the game works out by a compute pass that is not run"
+msgstr "木と草に与えられていないもの：突風と風向きの変化（風はその天候の最小値で、ゲームの風が始まる向きから吹く）、通り過ぎる車や足が起こす揺れ、そして距離による草の間引きと縮小（ゲームは実行されていないコンピュートパスで求める）"
+
+msgid "A stated limit: the grass the game scatters over the ground at run time is not drawn"
+msgstr "明示された制限：ゲームが実行時に地面へ撒く草は描かれない"
+
+msgid "Not drawn in the sky: the cloud hats, whose list and keyframes are read and whose layers no pass draws yet. What a surface reflects is the sky alone, with nothing of the world in it"
+msgstr "空で描かれないもの：クラウドハット。そのリストとキーフレームは読まれるが、レイヤーを描くパスはまだない。表面が映すのは空だけで、世界のものは何も映らない"
+
+msgid "The exposure is measured from the lit frame by the game's own passes, and the frame is mapped to the screen by the game's composite pass, which adds the bloom and the day's vignette"
+msgstr "露出はライティング済みフレームからゲーム自身のパスで測られ、フレームはゲームのコンポジットパスで画面に写される。このパスがブルームとその日のビネットを加える"
+
+msgid "The exposure is measured from the lit frame by the game's own passes; the frame is mapped to the screen by the game's simple pass"
+msgstr "露出はライティング済みフレームからゲーム自身のパスで測られる。フレームはゲームの簡易パスで画面に写される"
+
+msgid "The exposure is the one worked out for the day's light, as for one model alone: nothing is measured"
+msgstr "露出はその日の光に対して求めたもので、モデル単体の場合と同じ：何も測られない"
+
+msgid "Not fed to the pass that maps the frame: the blur of what lies far, the rays of the sun, what the lens leaves on the picture and the film's noise. The exposure follows the last frame's by one frame's time, where the game takes the mean of thirty"
+msgstr "フレームを画面に写すパスに与えられていないもの：遠景のぼかし、太陽の光条、レンズが画に残すもの、フィルムのノイズ。露出は1フレーム分の時間で前フレームの露出を追う（ゲームは30フレームの平均を取る）"
+
+msgid "Unverified of the trees and the grass: which way each shared turn of a tuft runs about the upright, and the height of the water under a tree, taken from the level's water file where the game asks a map of its own"
+msgstr "木と草について未検証：株の共有回転それぞれが鉛直軸のまわりをどちら向きに回るか、および木の下の水の高さ（ゲームは独自のマップに問い合わせるが、ここではレベルの水ファイルから取る）"
 
 msgid "Lit by {drawn} lights, each by the game's own pass for its shape: {models} lights of models and {far} far lights of maps are lit, {given_way} far lights gave way to a model's light, {capped} are past the most a frame draws, and {glows} glows are drawn about their sources"
 msgstr "{drawn}個のライトで照らされ、それぞれ形状に応じたゲーム自身のパスで描かれます：モデルのライト{models}個とマップの遠景ライト{far}個が点灯し、遠景ライト{given_way}個はモデルのライトに置き換えられ、{capped}個は1フレームの上限を超え、光源の周りにグロー{glows}個を描きます"

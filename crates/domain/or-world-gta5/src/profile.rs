@@ -52,6 +52,10 @@ pub const PER_DRAW: &[PerDraw] = &[
     of_entity("gBoneMtx"),
     of_entity("matWheelWorld"),
     of_view("matWheelWorldViewProj"),
+    of_entity(crate::wind::WIND_VECTOR),
+    of_entity(crate::wind::WIND_SPEED_SOFT_CLAMP),
+    of_entity(crate::wind::UNDER_WATER_TRANSITION),
+    of_entity(crate::wind::PHASE_SHIFT),
 ];
 
 /// The bit of an archetype's flags that has the game scale the ambient light on its entities at all: without it an entity takes the whole of both.

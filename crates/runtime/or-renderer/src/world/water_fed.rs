@@ -378,6 +378,7 @@ impl FedSea {
             parameters: &parameters,
             textures: &textures,
             frame: &[],
+            buffers: &[],
         };
         self.bound = Some(self.feed.bind(device, queue, pass, &given));
     }

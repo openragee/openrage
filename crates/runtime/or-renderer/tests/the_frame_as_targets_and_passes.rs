@@ -31,7 +31,7 @@ enum Draws {
 
 /// Each source file that begins a render pass, a compute pass or a copy between textures, with
 /// how many places of each it holds.
-const SITES: [(&str, Draws, [usize; 3]); 15] = [
+const SITES: [(&str, Draws, [usize; 3]); 16] = [
     ("game_shaders/ambient.rs", Draws::Frame, [1, 0, 0]),
     ("game_shaders/bloom.rs", Draws::Frame, [1, 0, 0]),
     ("game_shaders/dome.rs", Draws::Frame, [1, 0, 0]),
@@ -40,6 +40,8 @@ const SITES: [(&str, Draws, [usize; 3]); 15] = [
     // The forward surfaces over the lit frame, and before them what each lets through of it.
     ("game_shaders/meshlets/forward.rs", Draws::Model, [2, 0, 0]),
     ("game_shaders/meshlets/sun_mask.rs", Draws::Model, [1, 0, 0]),
+    // The passes that measure a world's lit frame, and the copy of the exposure into each texel it is read from.
+    ("game_shaders/meter.rs", Draws::Frame, [1, 0, 1]),
     ("game_shaders/shadow.rs", Draws::Frame, [2, 0, 0]),
     ("game_shaders/stand_in.rs", Draws::Apart, [2, 0, 0]),
     // The sun's mask of a model written by rays, a tile at a time.
@@ -91,6 +93,8 @@ enum Times {
     Fixed(usize),
     /// Once for each step of the bloom's own list, `plan` of its module.
     BloomPlan,
+    /// Once for each step of the meter's own list for the frame's size, `plan` of its module, and once for the exposure.
+    MeterPlan,
 }
 
 /// One step of a frame: the call of `render_deferred` that records it, the pass it is drawn in by
@@ -326,6 +330,17 @@ fn steps() -> Vec<Step> {
             Instances,
             From::Game,
         ),
+        // A world's exposure, measured from its lit frame: the frame taken down to a texel of its luminance, then the exposure.
+        Step {
+            times: Times::MeterPlan,
+            ..step(
+                "passes.record_meter",
+                ("viewport-exposure-pass", "game_shaders/meter.rs"),
+                "exposure buffers, the exposure",
+                Screen,
+                From::Game,
+            )
+        },
         Step {
             times: Times::BloomPlan,
             ..step(

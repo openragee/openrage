@@ -934,7 +934,8 @@ fn run(
                 version,
                 instances: selected.instances,
                 fading: selected.fading,
-                bodies: bodies.map(|(_, body)| Arc::clone(body)).collect(),
+                bodies: bodies.clone().map(|(_, body)| Arc::clone(body)).collect(),
+                body_keys: bodies.map(|(key, _)| *key).collect(),
             }));
         }
         if let Some(answer) = answer {

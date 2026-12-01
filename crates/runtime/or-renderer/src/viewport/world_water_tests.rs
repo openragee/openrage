@@ -208,9 +208,15 @@ fn the_sea_of_a_world_is_drawn_by_the_water_effect_after_the_light_and_before_th
         pixels[4 * (y * SIDE as usize + x)..][..3].to_vec()
     };
     assert_ne!(low(&with_sea), low(&without_sea), "the sea shows");
-    // Above the horizon both are the sky.
-    let high = |pixels: &[u8]| pixels[4 * (4 * SIDE as usize + SIDE as usize / 2)..][..3].to_vec();
-    assert_eq!(high(&with_sea), high(&without_sea));
+    // Above the horizon both are the sky: the same light in the lit frame, which each frame then exposes by what it measures of itself.
+    let high = |renderer: &ViewportRenderer| {
+        let lit = renderer.deferred.as_ref().expect("the frame's passes");
+        let format = crate::game_shaders::deferred::HDR_FORMAT;
+        let read = crate::game_shaders::frame::read_back;
+        let texels = read(on.0, on.1, lit.hdr.texture(), format, SIDE).bytes;
+        texels[8 * (4 * SIDE as usize + SIDE as usize / 2)..][..6].to_vec()
+    };
+    assert_eq!(high(&renderer), high(&bare));
 }
 
 #[test]

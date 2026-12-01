@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use or_io::gta5::data::timecycle::Keyframe;
 
 use super::lighting::Lighting;
+use super::meter::Metering;
 
 /// The parameters of one filmic curve, as the game's tone mapping reads them.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -60,6 +61,11 @@ pub struct ToneSettings {
     pub curve_offset: f32,
     /// How much of each size of blur of the bloom is added to the next size up: the large, the medium and the small.
     pub bloom_blend: [f32; 3],
+    /// How a measured exposure follows the last frame's: what the difference is multiplied by, the most and the least a step is, and the difference under which none is taken.
+    pub adaptation_step_mult: f32,
+    pub adaptation_max_step: f32,
+    pub adaptation_min_step: f32,
+    pub adaptation_threshold: f32,
 }
 
 impl Default for ToneSettings {
@@ -83,6 +89,10 @@ impl Default for ToneSettings {
             curve_power: 4.189_701_5e-3,
             curve_offset: 104.603_64,
             bloom_blend: [0.5, 0.5, 1.0],
+            adaptation_step_mult: 9.0,
+            adaptation_max_step: 15.0,
+            adaptation_min_step: 0.15,
+            adaptation_threshold: 0.0,
         }
     }
 }
@@ -116,6 +126,10 @@ impl ToneSettings {
                 get("bloom.blurblendmult.med", default.bloom_blend[1]),
                 get("bloom.blurblendmult.small", default.bloom_blend[2]),
             ],
+            adaptation_step_mult: get("Adaptation.step.size.mult", default.adaptation_step_mult),
+            adaptation_max_step: get("Adaptation.max.step.size", default.adaptation_max_step),
+            adaptation_min_step: get("Adaptation.min.step.size", default.adaptation_min_step),
+            adaptation_threshold: get("Adaptation.threshold", default.adaptation_threshold),
         }
     }
 
@@ -187,7 +201,15 @@ pub struct Tone {
     pub bloom: Bloom,
     /// How much of each size of blur of the bloom is added to the next size up.
     pub bloom_blend: [f32; 3],
+    /// What the game works the exposure of a measured frame out by.
+    pub metering: Metering,
+    /// How the corners of the picture are darkened: how strongly, the radius it begins at and how hard its edge is, and the colour they are taken towards.
+    pub vignetting: [f32; 3],
+    pub vignetting_colour: [f32; 3],
 }
+
+/// The power the game's composite pass raises a mapped colour to for a screen of the gamma the game takes where a person set none.
+pub const GAMMA: f32 = 1.0 / 2.2;
 
 impl Tone {
     /// The tone of a frame lit by `lighting`, mapped at the exposure `settings` give it, with what `keyframe` states for the moment where there is one.
@@ -219,6 +241,28 @@ impl Tone {
                 intensity: moment.get_or("postfx_intensity_bloom", 0.0),
             },
             bloom_blend: settings.bloom_blend,
+            metering: Metering {
+                curve_scale: settings.curve_scale,
+                curve_power: settings.curve_power,
+                curve_offset: settings.curve_offset,
+                tweak: moment.get_or("postfx_exposure", 0.0),
+                least: moment.get_or("postfx_exposure_min", -3.5),
+                most: moment.get_or("postfx_exposure_max", 5.0),
+                step_mult: settings.adaptation_step_mult,
+                max_step: settings.adaptation_max_step,
+                min_step: settings.adaptation_min_step,
+                threshold: settings.adaptation_threshold,
+            },
+            vignetting: [
+                moment.get_or("postfx_vignetting_intensity", 0.0),
+                moment.get_or("postfx_vignetting_radius", 0.0),
+                moment.get_or("postfx_vignetting_contrast", 0.0),
+            ],
+            vignetting_colour: [
+                moment.get_or("postfx_vignetting_col_r", 0.0),
+                moment.get_or("postfx_vignetting_col_g", 0.0),
+                moment.get_or("postfx_vignetting_col_b", 0.0),
+            ],
         };
         // A moment may state its own curves in place of the install's: the dark one alone for both, or each
         let dark_stated = moment.get_or("postfx_tonemap_filmic_override_dark", 0.0) > 0.0;
@@ -267,6 +311,15 @@ impl Tone {
         [self.stops.exp2(), self.stops]
     }
 
+    /// [`Self::adaptation`] as the bytes of a texel of the format a measured exposure is kept in: the stops are those it is heading for as well, and no luminance was measured.
+    pub fn adaptation_texel(&self) -> Vec<u8> {
+        let [scale, stops] = self.adaptation();
+        let halves = [scale, stops, stops, 0.0].into_iter();
+        halves
+            .flat_map(|v| or_io::half::f32_to_half(v).to_le_bytes())
+            .collect()
+    }
+
     /// The tone mapping variables of the post-processing constant buffer, by name.
     pub fn values(&self) -> BTreeMap<&'static str, Vec<f32>> {
         // The two curves are blended by how the exposure sits between theirs
@@ -287,6 +340,29 @@ impl Tone {
             ("ColorCorrectHighLum", self.correct.to_vec()),
             ("ColorShiftLowLum", self.shift.to_vec()),
             ("Desaturate", vec![self.desaturation]),
+        ])
+    }
+}
+
+impl Tone {
+    /// The variables the game's composite pass reads beside those of [`Self::values`], by name: the bloom it adds, the vignette, and the gamma of the screen.
+    // ⚠ What the pass reads beyond these is left at nought, at which each does nothing: the blur of what lies far, the rays of the sun, and what the lens leaves on the picture.
+    pub fn composite_values(&self) -> BTreeMap<&'static str, Vec<f32>> {
+        let [intensity, radius, contrast] = self.vignetting;
+        let [red, green, blue] = self.vignetting_colour;
+        BTreeMap::from([
+            ("BloomParams", self.bloom.params().to_vec()),
+            (
+                "VignettingParams",
+                vec![
+                    1.0 - intensity,
+                    radius,
+                    1.0 + (radius - 1.0) * contrast,
+                    0.0,
+                ],
+            ),
+            ("VignettingColor", vec![red, green, blue, 0.0]),
+            ("Gamma", vec![GAMMA]),
         ])
     }
 }

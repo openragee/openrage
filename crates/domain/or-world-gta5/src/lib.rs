@@ -55,6 +55,7 @@ pub mod tables;
 pub mod transform;
 pub mod validate;
 pub mod vehicles;
+pub mod wind;
 pub mod world_collision;
 pub mod world_forest;
 pub mod world_index;

@@ -2,6 +2,8 @@
 //! clip-region tables, material tables, and the asset-name conventions.
 
 pub mod asset_name;
+pub mod branch_bend;
+pub mod clouds;
 pub mod materials_palette;
 pub mod nametable;
 pub mod ptx_clip_regions;

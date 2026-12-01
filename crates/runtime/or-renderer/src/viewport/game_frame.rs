@@ -391,6 +391,11 @@ impl ViewportRenderer {
         self.game_seconds = seconds;
     }
 
+    /// The game's clock the frames are drawn at, in seconds; nought where a host set none.
+    pub(crate) fn game_clock(&self) -> f32 {
+        self.game_seconds.unwrap_or(0.0)
+    }
+
     /// The moment of the day the game's passes are lit by, with the sun, the ambient light and the fog the game's own day gives it; none lights them by the colours and the sun set above.
     pub fn set_day(&mut self, day: Option<crate::game_shaders::lighting::Day>) {
         self.day = day;
@@ -573,9 +578,18 @@ impl ViewportRenderer {
             deferred.passes.write_shadow(queue, &engine, &screen, fit);
         }
         let tone = self.tone_of(&engine);
-        deferred
-            .passes
-            .write(queue, &engine, &screen, &tone, occlusion);
+        // A world's exposure is measured from its lit frame by the game's own passes; one drawable alone keeps the exposure worked out for its light.
+        let measured = match self.world.is_fed() && self.day.is_some() {
+            true => (deferred.passes).write_meter(queue, &engine, &tone, self.game_clock()),
+            false => None,
+        };
+        deferred.passes.write(
+            queue,
+            &engine,
+            &screen,
+            &tone,
+            (occlusion, measured.is_some()),
+        );
         // The lights of a world's models and maps are drawn with the particles', each kind by its pass, where the world is drawn by the game's programs.
         let of_the_world = self.world.is_fed().then_some(&self.world_lights);
         let points = with(
@@ -805,8 +819,16 @@ impl ViewportRenderer {
             deferred.passes.record_fog(&mut pass);
         }
         self.gpu_mark(encoder, "fog volumes");
+        if let Some(following) = measured {
+            deferred
+                .passes
+                .record_meter(encoder, &deferred.hdr, following);
+            self.gpu_mark(encoder, "exposure");
+        }
         // The bright part of the lit frame is blurred and put back over it, before the frame is mapped
-        deferred.passes.record_bloom(encoder, &deferred.hdr, &tone);
+        // A world's frame is mapped by the game's composite pass, which adds the blurred light itself; it maps what was drawn and the sky, so a frame with no sky keeps the simple pass.
+        let composited = measured.is_some() && sky_shown && deferred.passes.composites();
+        (deferred.passes).record_bloom(encoder, &deferred.hdr, &tone, composited);
         self.gpu_mark(encoder, "bloom");
         // Where the frame is anti-aliased it is mapped to a target of its own first, with the background around it
         let antialiased = deferred.passes.antialiases();
@@ -839,9 +861,9 @@ impl ViewportRenderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            deferred.passes.record_resolve(&mut pass);
+            deferred.passes.record_resolve(&mut pass, composited);
             if sky_shown {
-                deferred.passes.record_background(&mut pass);
+                deferred.passes.record_background(&mut pass, composited);
             } else if deferred.passes.blooms(&tone) {
                 deferred.passes.record_halo(&mut pass);
             }

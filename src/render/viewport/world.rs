@@ -37,6 +37,9 @@ mod layout;
 mod plain;
 #[path = "world_ready.rs"]
 mod ready;
+#[cfg(test)]
+#[path = "world_shown_tests.rs"]
+mod shown_tests;
 #[path = "world_textures.rs"]
 mod textures;
 

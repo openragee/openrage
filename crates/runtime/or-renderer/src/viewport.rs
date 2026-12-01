@@ -511,6 +511,15 @@ impl ViewportRenderer {
         &self.colour_view
     }
 
+    /// The view of the colour target a frame of `mode` is shown through by what lays it on a screen and takes a texel for the bytes it holds, as egui does.
+    // ⚠ The last of a game's programs writes what a screen shows, encoded for it already, so its frame is handed as the bytes it holds: read through the target's own view they would be decoded once more, and the frame shown too dark. A frame of OpenRage's own shaders is handed as it always was.
+    pub fn shown_view(&self, mode: ShadingMode) -> &wgpu::TextureView {
+        match self.deferred_in(mode) {
+            Some(_) => &self.colour_display_view,
+            None => &self.colour_view,
+        }
+    }
+
     pub fn depth_view(&self) -> &wgpu::TextureView {
         &self.depth_view
     }

@@ -194,6 +194,8 @@ pub struct RenderBridge {
     camera: OrbitCamera,
 
     texture_id: Option<egui::TextureId>,
+    /// The view of the frame egui was last handed.
+    shown: Option<wgpu::TextureView>,
 
     desired_size: (u32, u32),
 
@@ -311,6 +313,7 @@ impl RenderBridge {
             thumbnails: crate::render::thumbnails::ThumbnailRenderer::new(colour_format),
             camera: OrbitCamera::default(),
             texture_id: None,
+            shown: None,
             desired_size: (1, 1),
             lines: Vec::new(),
             bone_lines: 0,
@@ -762,7 +765,11 @@ impl RenderBridge {
         self.renderer
             .render(encoder, &self.queue, &self.camera, self.mode);
         self.world.cost.fed = (prepared, started.elapsed() - prepared);
-        self.renderer.take_dirty()
+        // A frame of a game's programs is shown through another view of the target than one of OpenRage's own: egui is handed it anew.
+        let shown = self.renderer.shown_view(self.mode).clone();
+        let another = self.shown.as_ref() != Some(&shown);
+        self.shown = Some(shown);
+        self.renderer.take_dirty() || another
     }
 
     fn upload_meshes(
@@ -919,8 +926,9 @@ impl RenderBridge {
         self.game_scene_key = None;
     }
 
+    /// The view of the frame egui is handed: made again where [`Self::end_frame`] says so, which it does when another view shows the frame.
     pub fn colour_texture_view(&self) -> &wgpu::TextureView {
-        self.renderer.colour_view()
+        self.renderer.shown_view(self.mode)
     }
 
     pub fn set_texture_id(&mut self, id: egui::TextureId) {

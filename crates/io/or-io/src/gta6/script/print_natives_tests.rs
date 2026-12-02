@@ -495,5 +495,5 @@ fn the_address_of_a_field_a_stated_pointer_reaches_within_is_handed_by_ref() {
     };
     assert_eq!(written(&at(0x10)), "ZQ.ZQ_GET_COUNT(ref p0.f_10)");
     // ⚠ An int written into a field of two bytes runs past it: the address stays an address.
-    assert_eq!(written(&at(0x18)), "ZQ.ZQ_GET_COUNT(&p0.f_18)");
+    assert_eq!(written(&at(0x18)), "ZQ.ZQ_GET_COUNT(addr(ref p0.f_18))");
 }

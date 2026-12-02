@@ -48,6 +48,15 @@ pub(super) fn through(block: &Block, reach: Reach, leave: &Terminator) -> Option
     fits.then_some((from, last + usize::from(given.is_empty())))
 }
 
+/// Whether `e` is `awaiter` or its whole address (as a struct awaiter is passed by pointer).
+pub(super) fn is_awaiter(e: &Expr, awaiter: Var) -> bool {
+    match unwide(e) {
+        Expr::Var(var) => *var == awaiter,
+        Expr::AddrOf { var, cell: 0 } => *var == awaiter,
+        _ => false,
+    }
+}
+
 /// Whether a statement asks `awaiter` for its result: a call given the awaiter alone, whose value is the statement's whole value.
 fn asks(stmt: &Stmt, awaiter: Var) -> bool {
     let value = match stmt {
@@ -65,7 +74,7 @@ fn asks(stmt: &Stmt, awaiter: Var) -> bool {
         Expr::Call { args, .. } => args.as_slice(),
         _ => return false,
     };
-    matches!(given, [asked] if *asked == Expr::Var(awaiter))
+    matches!(given, [asked] if is_awaiter(asked, awaiter))
 }
 
 /// Whether the block an await goes on in starts by asking the awaiter for its result.
@@ -81,7 +90,7 @@ pub(super) fn fetched(blocks: &[Block], preds: &[Vec<BlockId>], site: &Site) -> 
     let (Expr::Call { args, .. }, _) = tested(cond) else {
         return false;
     };
-    let tests_it = matches!(args.as_slice(), [asked] if *unwide(asked) == Expr::Var(awaiter));
+    let tests_it = matches!(args.as_slice(), [asked] if is_awaiter(asked, awaiter));
     let ways = &preds[site.on];
     let own = site.on != site.test
         && ways.len() == 2

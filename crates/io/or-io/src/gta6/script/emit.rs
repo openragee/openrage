@@ -172,7 +172,7 @@ fn names_any(line: &str, names: &BTreeSet<String>) -> bool {
         .any(|word| !word.is_empty() && names.contains(word))
 }
 
-/// Whether a line of code writes a pointer: a pointer's type, `*p`, `&x` or `p->f`, outside a comment.
+/// Whether a line of code writes a pointer: a pointer's type, `*p`, `&x`, `p->f`, or a pointer-returning helper call, outside a comment.
 fn holds_pointer(line: &str) -> bool {
     let code = line.trim_start();
     if code.starts_with("//") {
@@ -181,6 +181,20 @@ fn holds_pointer(line: &str) -> bool {
     let code = code.split(" //").next().unwrap_or(code);
     let bytes = code.as_bytes();
     let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let calls_pointer_helper = [
+        "addr(",
+        "byte_offset(",
+        "stack_address(",
+        "stack_alloc_zeroed(",
+    ]
+    .iter()
+    .any(|helper| {
+        code.match_indices(helper)
+            .any(|(idx, _)| idx == 0 || !word(bytes[idx - 1]))
+    });
+    if calls_pointer_helper {
+        return true;
+    }
     (0..bytes.len()).any(|i| {
         let before = i.checked_sub(1).map(|j| bytes[j]);
         let after = bytes.get(i + 1).copied();
@@ -346,6 +360,11 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
         });
         // One blank line before a member that is no field, unless it is the first thing in the class.
         let mut written = !fields.is_empty();
+        // Track emitted C# signatures within this class so duplicate interface methods
+        // (e.g. `CopyTo(Cell, Cell)` or `get_Current()` at two slots) qualify explicitly
+        // with their interface instead of triggering `CS0111`.
+        let mut seen_sigs: BTreeSet<MemberSig> = BTreeSet::new();
+        let mut seen_explicit: BTreeSet<(TypeKey, MemberSig)> = BTreeSet::new();
         for method in methods {
             // A lambda's body written where it is bound is no member to write again.
             let at = method.function.head.at;
@@ -362,7 +381,7 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
             }
             let start = out.len();
             let mut text = String::new();
-            let explicit =
+            let mut explicit =
                 crate::gta6::script::passes::classes::explicit_interface(class, method, cx);
             match part {
                 print::IndexerPart::Getter(setter) => {
@@ -379,9 +398,55 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
                     &hidden,
                 ),
             }
-            let word = access
-                .as_ref()
-                .and_then(|access| member_access(access, class, method, unit, cx, depth > 0));
+            if sharp
+                && cx.options.on(Pass::Accessors)
+                && class.kind != ClassKind::Interface
+                && matches!(part, print::IndexerPart::Not)
+            {
+                if let Some((sig, already_qualified)) = emitted_sig(&text) {
+                    if let Some(iface) = explicit {
+                        seen_explicit.insert((iface, sig));
+                    } else if !already_qualified {
+                        let can_qualify = !method.is_static
+                            && !matches!(
+                                print::written_role(method),
+                                Role::Constructor | Role::StaticConstructor | Role::Finalizer
+                            );
+                        if seen_sigs.contains(&sig) && can_qualify {
+                            if let Some(iface) =
+                                fallback_explicit_interface(class, method, &sig, &seen_explicit, cx)
+                            {
+                                explicit = Some(iface);
+                                text.clear();
+                                print::method_hiding_as(
+                                    &mut text,
+                                    method,
+                                    Some((class.key, name.as_str())),
+                                    explicit,
+                                    depth + 1,
+                                    cx,
+                                    &lambdas,
+                                    &hidden,
+                                );
+                                seen_explicit.insert((iface, sig));
+                            }
+                        } else {
+                            seen_sigs.insert(sig);
+                        }
+                    }
+                }
+            }
+            let word = access.as_ref().and_then(|access| {
+                member_access(
+                    access,
+                    class,
+                    method,
+                    unit,
+                    cx,
+                    depth > 0,
+                    explicit.is_some(),
+                )
+            });
             match word {
                 Some(word) => out.push_str(&modified(&text, depth + 1, word)),
                 None => out.push_str(&text),
@@ -411,12 +476,202 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
     (out, wrapped)
 }
 
+/// The C# signature identity of an emitted class member, for detecting duplicate declarations (`CS0111`/`CS0102`).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum MemberSig {
+    Method { name: String, params: Vec<String> },
+    Property { name: String },
+}
+
+/// Picks an interface from `project.interface_slots` (then `class.interfaces`) to explicitly
+/// qualify a duplicate member `sig` when it has not already been used for `sig`.
+fn fallback_explicit_interface(
+    class: &Class,
+    method: &Method,
+    sig: &MemberSig,
+    seen_explicit: &BTreeSet<(TypeKey, MemberSig)>,
+    cx: &Context<'_>,
+) -> Option<TypeKey> {
+    let usable = |iface: TypeKey| {
+        if seen_explicit.contains(&(iface, sig.clone())) {
+            return false;
+        }
+        let display = types::display(cx.project, cx.names, iface);
+        !display.is_empty() && !display.contains('\n')
+    };
+    if let Some(iface) = method
+        .slot
+        .and_then(|slot| cx.project.interface_of(class.key, slot))
+        .filter(|iface| usable(*iface))
+    {
+        return Some(iface);
+    }
+    class
+        .interfaces
+        .iter()
+        .copied()
+        .find(|iface| usable(*iface))
+}
+
+/// Extracts the emitted C# signature and whether its name is already explicitly interface-qualified.
+fn emitted_sig(text: &str) -> Option<(MemberSig, bool)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let first = lines.iter().position(|line| {
+        let code = line.trim_start();
+        !code.is_empty() && !code.starts_with("//")
+    })?;
+    let mut last = first;
+    while lines[last].trim_end().ends_with(',') && last + 1 < lines.len() {
+        last += 1;
+    }
+    let head = lines[first..=last]
+        .iter()
+        .map(|line| line.trim())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut head = head.split(" //").next().unwrap_or(&head).trim();
+    loop {
+        let stripped = [
+            "public ",
+            "internal ",
+            "private ",
+            "protected ",
+            "static ",
+            "virtual ",
+            "override ",
+            "async ",
+            "unsafe ",
+            "new ",
+            "sealed ",
+        ]
+        .iter()
+        .find_map(|kw| head.strip_prefix(kw));
+        match stripped {
+            Some(rest) => head = rest.trim_start(),
+            None => break,
+        }
+    }
+    if head.is_empty() || head.starts_with("this[") || head.contains(" this[") {
+        return None;
+    }
+    let decl = head.split(" => ").next().unwrap_or(head).trim_end();
+    if let Some(inner) = decl.strip_suffix(')') {
+        let open = matching_open(inner, b'(', b')')?;
+        let before = inner[..open].trim_end();
+        let raw_name = trailing_member_name(before)?;
+        let already_qualified = raw_name.contains('.');
+        let base_name = raw_name.rsplit('.').next().unwrap_or(raw_name).to_owned();
+        let params_text = inner[open + 1..].trim();
+        let params = split_top_level(params_text, b',')
+            .into_iter()
+            .filter_map(|p| param_type_key(p.trim()))
+            .collect();
+        return Some((
+            MemberSig::Method {
+                name: base_name,
+                params,
+            },
+            already_qualified,
+        ));
+    }
+    let raw_name = trailing_member_name(decl)?;
+    let already_qualified = raw_name.contains('.');
+    let base_name = raw_name.rsplit('.').next().unwrap_or(raw_name).to_owned();
+    Some((MemberSig::Property { name: base_name }, already_qualified))
+}
+
+/// Extracts the trailing member name (including any generic interface prefix like `IDictionary<int, Cell>.CopyTo`) from `head`.
+fn trailing_member_name(head: &str) -> Option<&str> {
+    let bytes = head.as_bytes();
+    let mut angle = 0usize;
+    let mut start = 0usize;
+    for i in (0..bytes.len()).rev() {
+        match bytes[i] {
+            b'>' => angle += 1,
+            b'<' => angle = angle.saturating_sub(1),
+            b' ' | b'\t' if angle == 0 => {
+                start = i + 1;
+                break;
+            }
+            _ => {}
+        }
+    }
+    let name = &head[start..];
+    (!name.is_empty()).then_some(name)
+}
+
+/// Finds the byte index of the opening delimiter matching a closing delimiter that was stripped from the end of `text`.
+fn matching_open(text: &str, open: u8, close: u8) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, b) in text.bytes().enumerate().rev() {
+        if b == close {
+            depth += 1;
+        } else if b == open {
+            if depth == 0 {
+                return Some(i);
+            }
+            depth -= 1;
+        }
+    }
+    None
+}
+
+/// Splits `text` on `sep` at angle/paren/bracket depth 0.
+fn split_top_level(text: &str, sep: u8) -> Vec<&str> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    for (i, b) in text.bytes().enumerate() {
+        match b {
+            b'(' | b'[' | b'<' => depth += 1,
+            b')' | b']' | b'>' => depth = depth.saturating_sub(1),
+            b if b == sep && depth == 0 => {
+                out.push(&text[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(&text[start..]);
+    out
+}
+
+/// Strips the parameter's variable name from one C# parameter declaration, returning its normalized type + ref/out modifier.
+fn param_type_key(param: &str) -> Option<String> {
+    if param.is_empty() {
+        return None;
+    }
+    let bytes = param.as_bytes();
+    let mut depth = 0usize;
+    let mut split = None;
+    for i in (0..bytes.len()).rev() {
+        match bytes[i] {
+            b')' | b']' | b'>' => depth += 1,
+            b'(' | b'[' | b'<' => depth = depth.saturating_sub(1),
+            b' ' | b'\t' if depth == 0 => {
+                split = Some(i);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let ty = match split {
+        Some(at) => param[..at].trim(),
+        None => param,
+    };
+    let normalized = ty.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!normalized.is_empty()).then_some(normalized)
+}
+
 /// What the comment over the globals and statics a file declares says of them.
 const GLOBALS: &str = "the globals and statics of this program that its code names, each of \
                        the kind the program states of it or every access of it in the project \
                        agrees on, and Cell where neither says one";
 
-/// Whether code outside `method`'s class reaches it, and how its head says so: `public` for a slot's filler, `internal` for any other member reached, nothing for one no other code reaches or that takes no word (an interface's member, a static constructor, a finalizer).
+/// Whether code outside `method`'s class reaches it, and how its head says so: `public` for a slot's filler, `internal` for any other member reached, nothing for one no other code reaches or that takes no word (an interface's member, a static constructor, a finalizer, an explicit interface implementation).
 fn member_access(
     access: &Access,
     class: &Class,
@@ -424,13 +679,14 @@ fn member_access(
     unit: &Unit,
     cx: &Context<'_>,
     nested: bool,
+    is_explicit: bool,
 ) -> Option<&'static str> {
     if class.kind == ClassKind::Interface
         || matches!(
             print::written_role(method),
             Role::StaticConstructor | Role::Finalizer
         )
-        || crate::gta6::script::passes::classes::explicit_interface(class, method, cx).is_some()
+        || is_explicit
     {
         return None;
     }

@@ -35,7 +35,14 @@ pub use guards::protected;
 pub use lists::listed;
 
 /// The names this file's rewrites are switched by.
-pub const PASSES: &[Pass] = &[Pass::Foreach, Pass::Using, Pass::Lock, Pass::Try, Pass::For];
+pub const PASSES: &[Pass] = &[
+    Pass::Foreach,
+    Pass::Using,
+    Pass::Lock,
+    Pass::Try,
+    Pass::For,
+    Pass::ZeroInit,
+];
 
 /// The loops of one function that are each given an item no variable held.
 // ⚠ An item is told from the next by seven bits of its index where a function is run to check a pass.
@@ -87,37 +94,242 @@ pub fn rewrite(f: &mut tree::Function, cx: &Context<'_>) -> Found {
     }
     let foreach = cx.options.on(Pass::Foreach);
     let guarded = cx.options.any(&[Pass::Using, Pass::Lock]);
-    if !foreach && !guarded {
-        return found;
+    if foreach || guarded {
+        let scope = Scope::of(&f.head, &f.body, cx);
+        let mut items: Vec<(Var, VarInfo)> = Vec::new();
+        // An explicit stack: a body nests as deep as its listing does. Beside each list, the counters
+        // the loops around it set in their heads; `None` past [`DEPTH`] of them.
+        let mut work: Vec<(&mut Vec<Stmt>, Option<Vec<Var>>)> =
+            vec![(&mut f.body, Some(Vec::new()))];
+        while let Some((list, around)) = work.pop() {
+            if foreach {
+                loops(list, &scope, around.as_deref(), &mut items, &mut found);
+            }
+            // After the loops: the disposal a `foreach` hides is no `using` of its enumerator.
+            if guarded {
+                guards::guards(list, &scope, &mut found);
+            }
+            // What was just read is gone into too: the loops and blocks inside it are read in their turn.
+            for stmt in list {
+                let own = heads(stmt);
+                let inside = around.as_ref().and_then(|around| {
+                    let mut inside = around.clone();
+                    inside.extend(own);
+                    (inside.len() <= DEPTH as usize).then_some(inside)
+                });
+                for nested in tree::nested_mut(stmt) {
+                    work.push((nested, inside.clone()));
+                }
+            }
+        }
+        f.head.vars.extend(items);
     }
-    let scope = Scope::of(&f.head, &f.body, cx);
-    let mut items: Vec<(Var, VarInfo)> = Vec::new();
-    // An explicit stack: a body nests as deep as its listing does. Beside each list, the counters
-    // the loops around it set in their heads; `None` past [`DEPTH`] of them.
-    let mut work: Vec<(&mut Vec<Stmt>, Option<Vec<Var>>)> = vec![(&mut f.body, Some(Vec::new()))];
-    while let Some((list, around)) = work.pop() {
-        if foreach {
-            loops(list, &scope, around.as_deref(), &mut items, &mut found);
+    if cx.options.on(Pass::ZeroInit) {
+        dead_zero_overwrites(f, cx);
+    }
+    found
+}
+
+/// The cell count of `var` from `head`, or `None` for an unsized multi-cell variable.
+fn var_cells(head: &Head, var: Var) -> Option<u32> {
+    match head.vars.get(&var) {
+        Some(info) if info.width == Width::Cells => match &info.kind {
+            Kind::Vector | Kind::Handle => Some(2),
+            Kind::Aggregate(cells) | Kind::Value { cells, .. } => Some((*cells).max(1)),
+            _ => None,
+        },
+        _ => Some(1),
+    }
+}
+
+/// Whether `e` has no side effects, no memory loads and cannot throw.
+fn pure_rhs(e: &Expr) -> bool {
+    let mut pure = true;
+    e.walk(&mut |node| {
+        pure &= !matches!(
+            node,
+            Expr::Call { .. }
+                | Expr::Load { .. }
+                | Expr::LoadBytes { .. }
+                | Expr::NewObject(_)
+                | Expr::NewArray { .. }
+                | Expr::Binary {
+                    op: BinOp::Div | BinOp::Rem,
+                    ..
+                }
+        );
+    });
+    pure
+}
+
+/// Whether `var` or any cell overlapping `var` is read or addressed in `e`.
+fn rhs_mentions(head: &Head, e: &Expr, var: Var) -> bool {
+    let cells = |v: Var| var_cells(head, v).unwrap_or(u32::MAX);
+    let overlaps = |a: Var, b: Var| match (a, b) {
+        (Var::Local(m), Var::Local(n)) | (Var::Param(m), Var::Param(n)) => {
+            let (am, bn) = (u64::from(m), u64::from(n));
+            am < bn + u64::from(cells(b)) && bn < am + u64::from(cells(a))
         }
-        // After the loops: the disposal a `foreach` hides is no `using` of its enumerator.
-        if guarded {
-            guards::guards(list, &scope, &mut found);
+        _ => a == b,
+    };
+    let mut found = false;
+    e.walk(&mut |node| {
+        if let Expr::Var(v) | Expr::AddrOf { var: v, .. } = node {
+            found |= overlaps(*v, var);
         }
-        // What was just read is gone into too: the loops and blocks inside it are read in their turn.
-        for stmt in list {
-            let own = heads(stmt);
-            let inside = around.as_ref().and_then(|around| {
-                let mut inside = around.clone();
-                inside.extend(own);
-                (inside.len() <= DEPTH as usize).then_some(inside)
+    });
+    found
+}
+
+/// Removes dead zero-initialisation statements (`x = 0;` or whole-variable `zero_bytes(&x, N);`)
+/// immediately overwritten by `x = rhs;` where `rhs` does not mention `x` and deleting the zero
+/// cannot be observed.
+fn dead_zero_overwrites(f: &mut tree::Function, cx: &Context<'_>) {
+    let mut addr_counts: BTreeMap<Var, usize> = BTreeMap::new();
+    let mut all_vars: BTreeSet<Var> = BTreeSet::new();
+    tree::each_simple(&f.body, &mut |s| {
+        all_vars.extend(s.targets().iter().copied());
+    });
+    tree::each_expr(&f.body, &mut |top| {
+        top.walk(&mut |e| match e {
+            Expr::Var(var) => {
+                all_vars.insert(*var);
+            }
+            Expr::AddrOf { var, .. } => {
+                all_vars.insert(*var);
+                *addr_counts.entry(*var).or_default() += 1;
+            }
+            _ => {}
+        });
+    });
+    let wide: Vec<(Var, Option<u32>)> = all_vars
+        .iter()
+        .copied()
+        .filter_map(|v| {
+            let cells = var_cells(&f.head, v);
+            (cells != Some(1)).then_some((v, cells))
+        })
+        .collect();
+    let covered_by_other = |var: Var| {
+        wide.iter().any(|&(held, cells)| {
+            held != var
+                && match (held, var) {
+                    (Var::Local(m), Var::Local(n)) | (Var::Param(m), Var::Param(n)) => {
+                        m <= n && cells.is_none_or(|c| n - m < c)
+                    }
+                    _ => false,
+                }
+        })
+    };
+    let lower_addressed = |var: Var, counts: &BTreeMap<Var, usize>| match var {
+        Var::Local(n) => counts
+            .iter()
+            .any(|(v, &c)| c > 0 && matches!(v, Var::Local(m) if *m < n)),
+        Var::Param(n) => counts
+            .iter()
+            .any(|(v, &c)| c > 0 && matches!(v, Var::Param(m) if *m < n)),
+        _ => false,
+    };
+
+    let head = &f.head;
+    let project = Some(cx.project);
+    let mut work: Vec<(&mut Vec<Stmt>, bool)> = vec![(&mut f.body, false)];
+    while let Some((list, in_try)) = work.pop() {
+        let mut i = 0;
+        while i + 1 < list.len() {
+            let dead = match (&list[i], &list[i + 1]) {
+                (
+                    Stmt::Simple(ir::Stmt::Assign { target: var, value }),
+                    Stmt::Simple(ir::Stmt::Assign {
+                        target: var2,
+                        value: rhs,
+                    }),
+                ) if var2 == var
+                    && !matches!(var, Var::Global { .. })
+                    && var_cells(head, *var) == Some(1)
+                    && matches!(under(value, true), Expr::Const(c) if c.bits == 0) =>
+                {
+                    Some((*var, 0usize, rhs))
+                }
+                (
+                    Stmt::Simple(ir::Stmt::ZeroBytes {
+                        addr: Expr::AddrOf { var, cell: 0 },
+                        bytes,
+                    }),
+                    Stmt::Simple(ir::Stmt::Assign {
+                        target: var2,
+                        value: rhs,
+                    }),
+                ) if var2 == var
+                    && !matches!(var, Var::Global { .. })
+                    && var_cells(head, *var)
+                        .is_some_and(|cells| u64::from(*bytes) <= u64::from(cells) * 8)
+                    && crate::gta6::script::print::clear_matches_var(
+                        head, project, *var, *bytes,
+                    ) =>
+                {
+                    Some((*var, 1usize, rhs))
+                }
+                _ => None,
+            };
+            let remove = dead.is_some_and(|(var, own_addrs, rhs)| {
+                let addressed_elsewhere = addr_counts.get(&var).copied().unwrap_or(0) > own_addrs;
+                if addressed_elsewhere || covered_by_other(var) || rhs_mentions(head, rhs, var) {
+                    return false;
+                }
+                let pure = pure_rhs(rhs);
+                if in_try && !pure {
+                    return false;
+                }
+                if !pure && lower_addressed(var, &addr_counts) {
+                    return false;
+                }
+                true
             });
-            for nested in tree::nested_mut(stmt) {
-                work.push((nested, inside.clone()));
+            if remove {
+                if let Stmt::Simple(ir::Stmt::ZeroBytes {
+                    addr: Expr::AddrOf { var, .. },
+                    ..
+                }) = &list[i]
+                {
+                    if let Some(count) = addr_counts.get_mut(var) {
+                        *count = count.saturating_sub(1);
+                    }
+                }
+                list.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+        for stmt in list {
+            match stmt {
+                Stmt::Sugar(sugar) => match &mut **sugar {
+                    Sugar::Hidden(_) => {}
+                    Sugar::Try {
+                        body,
+                        catches,
+                        finally,
+                    } => {
+                        work.push((body, true));
+                        for catch in catches {
+                            work.push((&mut catch.body, in_try));
+                        }
+                        work.push((finally, in_try));
+                    }
+                    other => {
+                        for nested in other.parts_mut().bodies {
+                            work.push((nested, in_try));
+                        }
+                    }
+                },
+                other => {
+                    for nested in tree::nested_mut(other) {
+                        work.push((nested, in_try));
+                    }
+                }
             }
         }
     }
-    f.head.vars.extend(items);
-    found
 }
 
 /// The name the item made for a loop is written under: `item`, or `item_2` and on while a variable of the function has it.

@@ -252,10 +252,15 @@ fn calls_made_on_a_value_as_a_type_and_as_its_base_make_it_an_object_of_the_deri
     let f = typed(stmts(), &project);
     assert_eq!(kind_of(&f, Var::Local(0)), object(OTHER));
 
-    // Of two types neither of which derives from the other, the value is of neither: a reference
-    // and no more, as the virtual call made on it says.
+    // Of two types neither of which derives from the other, the value is a managed reference of no
+    // concrete class (`System.Object`), unless it is also raw-dereferenced as a pointer.
     project.types.insert(TypeKey(0xBB), TypeFacts::default());
     let f = typed(stmts(), &project);
+    assert_eq!(kind_of(&f, Var::Local(0)), object("System.Object"));
+
+    let mut raw_stmts = stmts();
+    raw_stmts.push(set(1, load(local(0), 0)));
+    let f = typed(raw_stmts, &project);
     assert_eq!(kind_of(&f, Var::Local(0)), Kind::Pointer);
 }
 

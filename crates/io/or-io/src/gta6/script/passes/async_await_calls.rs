@@ -67,6 +67,8 @@ struct Site {
     run: Vec<Stmt>,
     /// The cells of the frame the function holding it takes no address into.
     unreached: Unreached,
+    /// Whether this site's machine local is used at most once, outside loops and jumps, so every uncopied field starts zero.
+    fresh: bool,
 }
 
 /// The cells of a function's frame no address its body takes reaches: the locals and the parameters below the lowest of each whose cell it takes an address of, but the address of a machine its body makes in line.
@@ -331,6 +333,7 @@ fn site_at(
             pointers,
             run,
             unreached,
+            fresh: false,
         };
         if let Some(next) = list.get(call + 1) {
             let mut next = next.clone();
@@ -538,17 +541,73 @@ fn shown_lists(stmt: &mut tree::Stmt) -> Vec<&mut Vec<tree::Stmt>> {
     }
 }
 
+/// Whether `body` holds any visible `goto` or label outside compiler-hidden constructs.
+fn has_jump(body: &[tree::Stmt]) -> bool {
+    let mut work: Vec<&[tree::Stmt]> = vec![body];
+    while let Some(list) = work.pop() {
+        for stmt in list {
+            match stmt {
+                tree::Stmt::Goto(_) | tree::Stmt::Label(_) => return true,
+                tree::Stmt::If { then, els, .. } => {
+                    work.push(then);
+                    work.push(els);
+                }
+                tree::Stmt::While { body, .. }
+                | tree::Stmt::DoWhile { body, .. }
+                | tree::Stmt::For { body, .. } => work.push(body),
+                tree::Stmt::Switch { cases, .. } => {
+                    work.extend(cases.iter().map(|c| c.body.as_slice()));
+                }
+                tree::Stmt::Sugar(sugar) => match &**sugar {
+                    Sugar::Hidden(_) | Sugar::Await { .. } | Sugar::Yield { .. } => {}
+                    other => work.extend(other.parts().bodies),
+                },
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
 /// Every site of a body, in the order [`rewrite`] meets them.
 fn all_sites(body: &[tree::Stmt], ways: &Ways<'_>) -> Vec<Site> {
     let unreached = Unreached::of(body);
+    let jumped = has_jump(body);
     let mut body = body.to_vec();
     let mut found = Vec::new();
-    let mut work: Vec<&mut Vec<tree::Stmt>> = vec![&mut body];
-    while let Some(list) = work.pop() {
-        found.extend(sites_of(list, ways, unreached));
-        for stmt in list.iter_mut() {
-            work.extend(shown_lists(stmt));
+    let mut work: Vec<(&mut Vec<tree::Stmt>, bool)> = vec![(&mut body, false)];
+    while let Some((list, in_loop)) = work.pop() {
+        for mut site in sites_of(list, ways, unreached) {
+            site.fresh = !jumped && !in_loop;
+            found.push(site);
         }
+        for stmt in list.iter_mut() {
+            let repeats = in_loop
+                || matches!(
+                    stmt,
+                    tree::Stmt::While { .. } | tree::Stmt::DoWhile { .. } | tree::Stmt::For { .. }
+                )
+                || matches!(
+                    stmt,
+                    tree::Stmt::Sugar(sugar)
+                        if matches!(
+                            **sugar,
+                            Sugar::Foreach { .. }
+                                | Sugar::InlinedForeach { .. }
+                                | Sugar::Event { .. }
+                                | Sugar::Inlined { .. }
+                                | Sugar::Tail { .. }
+                        )
+                );
+            work.extend(shown_lists(stmt).into_iter().map(|child| (child, repeats)));
+        }
+    }
+    let mut uses: BTreeMap<Var, usize> = BTreeMap::new();
+    for site in &found {
+        *uses.entry(site.storage).or_default() += 1;
+    }
+    for site in &mut found {
+        site.fresh &= uses.get(&site.storage) == Some(&1);
     }
     found
 }
@@ -616,6 +675,8 @@ struct Own {
     widths: BTreeMap<u32, u32>,
     /// Whether a call is of the kick-off the step function is read into, which is the method: no copy of the step is written.
     kick: bool,
+    /// Whether every call site of this step uses a fresh, non-reused machine local, so uncopied fields start zero.
+    fresh: bool,
 }
 
 /// One call written as the call of its method, and what gives it back.
@@ -1257,6 +1318,8 @@ fn owned(
                     continue;
                 }
             }
+            let fresh =
+                agreed.is_none() && !sites.is_empty() && sites.iter().all(|site| site.fresh);
             own.insert(
                 step,
                 Own {
@@ -1265,6 +1328,7 @@ fn owned(
                     reads,
                     widths,
                     kick: false,
+                    fresh,
                 },
             );
         }
@@ -1322,6 +1386,7 @@ fn owned(
                 reads: method.reads,
                 widths: widths_of(sites).unwrap_or_default(),
                 kick: method.kick.is_some(),
+                fresh: false,
             },
         );
     }
@@ -1385,6 +1450,7 @@ fn in_line_kick(
         reads: sites.iter().any(|site| site.task.is_some()),
         widths,
         kick: true,
+        fresh: false,
     })
 }
 
@@ -1424,8 +1490,9 @@ fn own_methods(
         kick::unfielded(&mut bare.body, &BTreeSet::from([*key]));
         let first = called(&bare, ways, own);
         let base = first.as_ref().map_or(&bare, |c| &c.whole);
-        // ⚠ A field no call copies holds what the machine held before: the step must write it first.
-        let hoisted = hoist::hoisted(
+        // ⚠ A field no call copies holds what the machine held before: the step must write it first,
+        // unless every call makes its machine in a fresh local where uncopied fields start zero.
+        let mut hoisted = match hoist::hoisted(
             base,
             Machine::Param,
             fields,
@@ -1433,20 +1500,22 @@ fn own_methods(
             &how.params,
             &how.widths,
             filled,
-        )
-        .filter(|hoisted| hoisted.unset().is_empty());
-        let Some(hoisted) = hoisted else {
-            match ways.agreed.contains_key(step) {
-                true => {
-                    tracing::warn!(step = ?step, "a step every program agreed on is not written as its method")
+        ) {
+            Some(hoisted) if hoisted.unset().is_empty() || how.fresh => hoisted,
+            _ => {
+                match ways.agreed.contains_key(step) {
+                    true => {
+                        tracing::warn!(step = ?step, "a step every program agreed on is not written as its method")
+                    }
+                    false => {
+                        tracing::debug!(step = ?step, "a step is not written as its method: its fields do not read as variables, or one is read before it is written")
+                    }
                 }
-                false => {
-                    tracing::debug!(step = ?step, "a step is not written as its method: its fields do not read as variables, or one is read before it is written")
-                }
+                refused.push(*step);
+                continue;
             }
-            refused.push(*step);
-            continue;
         };
+        hoisted.zero_unset();
         let mut whole = hoisted.whole.clone();
         // A method whose calls read its task hands that task back: a `return` of it out of sight
         // heads the method as one of a task.

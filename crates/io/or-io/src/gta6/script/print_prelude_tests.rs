@@ -170,12 +170,13 @@ fn mixed_operators_enumerators_pointers_and_tuples_bind_cleanly() {
         "public struct AnyEnumerator",
         "    public AnyEnumerator GetEnumerator() => default;",
         "    public static AnyEnumerator GetEnumerator(this object self) => default;",
-        // Pointer helpers return Cell* so dereferencing and pointer arithmetic bind.
+        // Pointer helpers return Cell* so dereferencing and pointer arithmetic bind; Cell beats object without void* ambiguity.
+        "    public static void* addr<T>(ref T v) => default;",
         "    public static Cell* stack_alloc_zeroed(int count, int align) => default;",
         "    public static Cell* stack_address(int offset) => default;",
-        "    public static Cell* byte_offset(void* at, Cell by) => default;",
+        "    public static Cell* byte_offset(Cell at, Cell by) => default;",
         "    public static Cell* byte_offset(object at, Cell by) => default;",
-        // Helpers: Cell return for Hash, Cell numeric params, void* overloads, and missing helpers.
+        // Helpers: Cell return for Hash, Cell numeric params, Cell/object overloads, and missing helpers.
         "    public static Cell Hash(string text) => default;",
         "    public static float i32_to_f32(Cell v) => default;",
         "    public static float sqrtf(Cell v) => default;",
@@ -190,13 +191,13 @@ fn mixed_operators_enumerators_pointers_and_tuples_bind_cleanly() {
         "    public static Cell BuiltinFunction(int ty, int method) => default;",
         "    public static Cell VirtualFunction(object receiver, object type, int slot) => default;",
         "    public static Cell VirtualFunction(object receiver, int slot) => default;",
-        "    public static void store_bytes(void* at, int offset, int count, void* value) { }",
-        "    public static void store_f32_slots(object at, int offset, void* value) { }",
-        "    public static Cell extract_bytes(void* value, int offset, int count) => default;",
-        "    public static void initialize_from_constant(void* array, int constant) { }",
-        "    public static object weak_reference(void* target) => default;",
-        "    public static Cell box<T>(void* cell) => default;",
-        "    public static T cast_mode_5<T>(void* value) => default;",
+        "    public static void store_bytes(Cell at, int offset, int count, Cell value) { }",
+        "    public static void store_f32_slots(object at, int offset, Cell value) { }",
+        "    public static Cell extract_bytes(Cell value, int offset, int count) => default;",
+        "    public static void initialize_from_constant(Cell array, int constant) { }",
+        "    public static object weak_reference(Cell target) => default;",
+        "    public static Cell box<T>(Cell cell) => default;",
+        "    public static T cast_mode_5<T>(Cell value) => default;",
         "    public static void replication_barrier_99(params object[] args) { }",
         // Vector3 operators and tuple conversions.
         "    public static implicit operator Vector3(Cell v) => default;",
@@ -231,4 +232,142 @@ fn mixed_operators_enumerators_pointers_and_tuples_bind_cleanly() {
     assert!(!text.contains("operator ==(Cell a, object b)"), "{text}");
     assert!(!text.contains("operator Cells1((Cell)"), "{text}");
     assert!(!text.contains("operator Cells9(("), "{text}");
+}
+
+fn struct_body<'a>(prelude_text: &'a str, name: &str) -> &'a str {
+    let header = format!("public struct {name}\n{{\n");
+    let start = prelude_text
+        .find(&header)
+        .unwrap_or_else(|| panic!("no `{header}` in prelude"));
+    let rest = &prelude_text[start + header.len()..];
+    let end = rest.find("\n}\n").unwrap_or(rest.len());
+    &rest[..end]
+}
+
+#[test]
+fn wide_struct_equality_operators_never_make_default_comparison_ambiguous() {
+    let text = prelude(&Names::default(), &Used::default());
+    // Every struct's equality operators must keep itself on the right-hand side (`(Other, T)`),
+    // never `(T, Other)`, so `x == default` always selects `(T, T)` unambiguously in C#.
+    for ty in [
+        "Ped", "Vehicle", "Object", "Entity", "Handle", "Cells2", "Vector3",
+    ] {
+        let body = struct_body(&text, ty);
+        for line in body.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed
+                .strip_prefix("public static bool operator ==(")
+                .or_else(|| trimmed.strip_prefix("public static bool operator !=("))
+            {
+                let params = rest.split(')').next().unwrap_or_default();
+                let parts: Vec<&str> = params.split(',').map(str::trim).collect();
+                assert_eq!(parts.len(), 2, "unexpected operator line in {ty}: {line}");
+                let rhs_ty = parts[1].split_whitespace().next().unwrap_or_default();
+                assert_eq!(
+                    rhs_ty, ty,
+                    "`{ty}` must not declare `{trimmed}` with another type on the RHS (breaks `{ty} == default`)"
+                );
+            }
+        }
+    }
+    // Cross-type comparisons still have exact matches on the RHS type.
+    assert!(struct_body(&text, "Entity").contains("operator ==(Ped a, Entity b)"));
+    assert!(struct_body(&text, "Ped").contains("operator ==(Entity a, Ped b)"));
+    assert!(struct_body(&text, "Handle").contains("operator ==(Ped a, Handle b)"));
+    assert!(struct_body(&text, "Ped").contains("operator ==(Handle a, Ped b)"));
+    assert!(struct_body(&text, "Cells2").contains("operator ==(Ped a, Cells2 b)"));
+    assert!(struct_body(&text, "Ped").contains("operator ==(Cells2 a, Ped b)"));
+    assert!(struct_body(&text, "Cells2").contains("operator ==(Vector3 a, Cells2 b)"));
+    assert!(struct_body(&text, "Vector3").contains("operator ==(Cells2 a, Vector3 b)"));
+}
+
+#[test]
+fn script_helpers_avoid_void_pointer_vs_object_ambiguity_for_cell() {
+    let mut used = Used::default();
+    used.read("cast_mode_3<int>(x);");
+    let text = prelude(&Names::default(), &used);
+    // No helper that accepts `object` should also have a `void*` overload at the same slot.
+    for forbidden in [
+        "zero_bytes(void*",
+        "store_bytes(void*",
+        "store_bytes(object at, int offset, int count, void*",
+        "load_bytes(void*",
+        "extract_bytes(void*",
+        "store_f32_slots(void*",
+        "store_f32_slots(object at, int offset, void*",
+        "initialize_from_constant(void*",
+        "byte_offset(void*",
+        "weak_reference(void*",
+        "box<T>(void*",
+        "box_at<T>(void*",
+        "VirtualFunction(void*",
+        "cast_mode_3<T>(void*",
+    ] {
+        assert!(
+            !text.contains(forbidden),
+            "unexpected `{forbidden}` in:\n{text}"
+        );
+    }
+    assert!(text.contains("public static void* addr<T>(ref T v) => default;"));
+}
+
+#[test]
+fn handle_ref_natives_and_hashed_native_calls_emit_typed_and_call_site_overloads() {
+    let delete_ped = native(
+        Some("PED"),
+        "DELETE_PED",
+        vec![param("Ped*", "ped")],
+        Some("void"),
+    );
+    let hashed_known = native(
+        Some("MISC"),
+        "KNOWN_HASHED",
+        vec![param("int*", "outVal")],
+        Some("BOOL"),
+    );
+    let names = Names {
+        natives: Some(NativeDb::from_names(
+            "a test's",
+            [
+                (0x1111_2222_3333_4444, delete_ped),
+                (0x0F47_A25C_1177_B3F4, hashed_known),
+            ],
+        )),
+        ..Names::default()
+    };
+    let mut used = Used::default();
+    used.read(
+        "_0x0F47A25C1177B3F4(ref local_0); \
+         _0xABCDEF0123456789(local_1, &local_2); \
+         _0xABCDEF0123456789(addr(ref Global_0), local_3); \
+         _0x9999888877776666(ref local_4, (Cells2*)p);",
+    );
+    let text = prelude(&names, &used);
+    for line in [
+        // Specific handle subtype `ref Ped` (not downgraded to `ref Handle`) plus handle-family and generic `ref`.
+        "    public static void DELETE_PED(ref Ped ped) { }",
+        "    public static void DELETE_PED(Ped* ped) { }",
+        "    public static void DELETE_PED(void* ped) { }",
+        "    public static void DELETE_PED(ref Handle ped) { }",
+        "    public static void DELETE_PED(ref Entity ped) { }",
+        "    public static void DELETE_PED(ref Cells2 ped) { }",
+        "    public static void DELETE_PED<TRef0>(ref TRef0 ped) { }",
+        // Hashed native whose hash exists in `natives-typed.json` gets full typed + ref overloads.
+        "    public static bool _0x0F47A25C1177B3F4(ref int outVal) => default;",
+        "    public static bool _0x0F47A25C1177B3F4(int* outVal) => default;",
+        "    public static bool _0x0F47A25C1177B3F4(void* outVal) => default;",
+        "    public static bool _0x0F47A25C1177B3F4<TRef0>(ref TRef0 outVal) => default;",
+        // Hashed native with NO DB signature gets call-site pointer overloads AND their bitwise-OR join `(Cell, Cell)`.
+        "    public static Cell _0xABCDEF0123456789(object a0, Cell a1) => default;",
+        "    public static Cell _0xABCDEF0123456789(Cell a0, object a1) => default;",
+        "    public static Cell _0xABCDEF0123456789(Cell a0, Cell a1) => default;",
+        "    public static Cell _0xABCDEF0123456789(params object[] args) => default;",
+        // Hashed native with `ref` + pointer cast gets generic `ref` + `Cell` overload.
+        "    public static Cell _0x9999888877776666<TRef0>(ref TRef0 a0, Cell a1) => default;",
+    ] {
+        assert!(
+            text.lines().any(|l| l == line),
+            "no line `{line}` in:\n{text}"
+        );
+    }
 }

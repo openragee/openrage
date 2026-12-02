@@ -568,9 +568,9 @@ pub(super) fn holds(
             frame.iter().all(|(var, at)| {
                 let entered = reread.has(*at) && written[*at] == 1;
                 let fine = !live[site.on].has(*at)
-                    || match sets[site.resume].has(*at) {
+                    || match sets[site.resume].has(*at) || site.restored_store == Some(*var) {
                         // ⚠ What the resume point sets is hidden in the one body: only the awaiter is the same there.
-                        true => site.kept == Some(*var),
+                        true => site.restores(*var),
                         false => entered || !held.has(*at),
                     };
                 if !fine {

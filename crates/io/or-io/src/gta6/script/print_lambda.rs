@@ -19,6 +19,8 @@ pub(crate) type Lambdas<'a> = BTreeMap<u32, &'a tree::Function>;
 
 /// The most rounds [`Hidden::of`] takes to settle which classes it hides; past them it hides none.
 const ROUNDS: usize = 8;
+/// The deepest chain of nested closure objects [`read_in_place`] follows.
+const CHAIN_DEPTH: usize = 8;
 /// The most arrays one kind is read through for the type it names.
 const NESTING: usize = 64;
 /// The most statements of a lambda's block that is written at each of the places it is bound.
@@ -196,15 +198,29 @@ impl Hidden {
             .collect();
         let ctors: BTreeMap<TypeKey, BTreeSet<u32>> = (classes.iter())
             .filter(|class| keep.contains(&class.key))
-            .map(|class| {
-                let ats = class
-                    .methods
-                    .iter()
-                    .filter(|m| trivial_ctor(m))
-                    .map(|m| m.function.head.at);
-                (class.key, ats.collect())
-            })
+            .map(|class| (class.key, class_ctors(class)))
             .collect();
+        let mut cctors: BTreeMap<TypeKey, BTreeSet<u32>> = BTreeMap::new();
+        let mut singletons: BTreeMap<TypeKey, BTreeSet<Var>> = BTreeMap::new();
+        for class in classes.iter().filter(|class| keep.contains(&class.key)) {
+            let own_ctors = ctors.get(&class.key);
+            let empty = BTreeSet::new();
+            let own_ctors = own_ctors.unwrap_or(&empty);
+            let mut cctor_ats = BTreeSet::new();
+            let mut globals = BTreeSet::new();
+            for m in &class.methods {
+                if let Some(singleton) = trivial_cctor(m, class.key, own_ctors) {
+                    cctor_ats.insert(m.function.head.at);
+                    if let Some(var) = singleton {
+                        globals.insert(var);
+                    }
+                }
+            }
+            cctors.insert(class.key, cctor_ats);
+            if !globals.is_empty() {
+                singletons.insert(class.key, globals);
+            }
+        }
         let plans: BTreeMap<TypeKey, Plan> = (classes.iter())
             .filter(|class| keep.contains(&class.key))
             .map(|class| (class.key, Plan::of(class, cx.names, cx.project)))
@@ -219,14 +235,14 @@ impl Hidden {
             .filter_map(|(method, member)| Binder::of(method, *member, &keep, &sites, cx))
             .collect();
         // ⚠ A lambda named at several places is written in place only where every place that
-        // names it is a binder that binds it in place, each naming it once.
+        // names it is a binder that binds it in place.
         let apart: BTreeSet<u32> = several.keys().copied().collect();
         // One `lambdas` holds is bound in place wherever it is named already.
         let short: BTreeSet<u32> = (several.iter())
             .filter(|(at, _)| !lambdas.contains_key(*at))
             .filter(|(at, times)| {
-                let bound = binders.iter().filter(|b| b.extra.contains(*at)).count();
-                usize::try_from(**times).ok() != Some(bound)
+                let bound: u32 = binders.iter().filter_map(|b| b.extra.get(*at)).sum();
+                **times != bound
             })
             .map(|(at, _)| *at)
             .collect();
@@ -237,8 +253,12 @@ impl Hidden {
             binders: &binders,
             owned: &owned,
             ctors: &ctors,
+            cctors: &cctors,
+            singletons: &singletons,
             plans: &plans,
             program: unit.program,
+            imported,
+            lambdas,
             apart: &apart,
             in_place: lambdas.keys().copied().collect(),
         };
@@ -284,20 +304,107 @@ fn trivial_ctor(method: &Method) -> bool {
         && empty
 }
 
-/// Whether `class` is a closure class whose every member, of none or more, is a lambda `lambdas` writes in place or a trivial empty constructor.
+/// The offsets of `class`'s trivial empty instance constructors.
+fn class_ctors(class: &Class) -> BTreeSet<u32> {
+    class
+        .methods
+        .iter()
+        .filter(|m| trivial_ctor(m))
+        .map(|m| m.function.head.at)
+        .collect()
+}
+
+/// Whether `method` is a static constructor of `class` whose body does nothing or only initializes
+/// one global singleton to a fresh `new class()` (optionally calling a trivial constructor of
+/// `class` on it). Returns `Some(singleton)` on match (`None` for an empty `.cctor`).
+fn trivial_cctor(method: &Method, class: TypeKey, ctors: &BTreeSet<u32>) -> Option<Option<Var>> {
+    let f = &method.function;
+    if method.role != Role::StaticConstructor
+        || !method.is_static
+        || method.is_async
+        || f.head.incomplete.is_some()
+        || f.head.params != 0
+        || f.head.returns != Returns::Void
+    {
+        return None;
+    }
+    let stmts = match f.body.split_last() {
+        Some((tree::Stmt::Return(None), rest)) => rest,
+        _ => f.body.as_slice(),
+    };
+    if stmts.is_empty() {
+        return Some(None);
+    }
+    let mut flat: Vec<&Stmt> = Vec::new();
+    for stmt in stmts {
+        match stmt {
+            tree::Stmt::Simple(s) => flat.push(s),
+            tree::Stmt::Sugar(sugar) => match &**sugar {
+                tree::Sugar::Group {
+                    kind: tree::Group::Construct,
+                    parts,
+                } => flat.extend(parts.iter()),
+                _ => return None,
+            },
+            _ => return None,
+        }
+    }
+    singleton_init(&flat, class, ctors).map(Some)
+}
+
+/// The global singleton `stmts` initializes to `new class()` (with an optional trivial constructor call), where that is all `stmts` does.
+fn singleton_init(stmts: &[&Stmt], class: TypeKey, ctors: &BTreeSet<u32>) -> Option<Var> {
+    let is_new =
+        |e: &Expr| matches!(underneath(e), Expr::NewObject(ty) if TypeKey::of(ty) == Some(class));
+    match stmts {
+        [Stmt::Assign {
+            target: global @ Var::Global { .. },
+            value,
+        }] if is_new(value) => Some(*global),
+        [Stmt::Assign {
+            target: global @ Var::Global { .. },
+            value,
+        }, ctor]
+            if is_new(value) && trivial_ctor_call_stmt(ctor, *global, ctors) =>
+        {
+            Some(*global)
+        }
+        [Stmt::Assign { target: tmp, value }, Stmt::Assign {
+            target: global @ Var::Global { .. },
+            value: assigned,
+        }] if !matches!(tmp, Var::Global { .. })
+            && is_new(value)
+            && *underneath(assigned) == Expr::Var(*tmp) =>
+        {
+            Some(*global)
+        }
+        [Stmt::Assign { target: tmp, value }, ctor, Stmt::Assign {
+            target: global @ Var::Global { .. },
+            value: assigned,
+        }] if !matches!(tmp, Var::Global { .. })
+            && is_new(value)
+            && trivial_ctor_call_stmt(ctor, *tmp, ctors)
+            && *underneath(assigned) == Expr::Var(*tmp) =>
+        {
+            Some(*global)
+        }
+        _ => None,
+    }
+}
+
+/// Whether `class` is a closure class whose every member, of none or more, is a lambda `lambdas` writes in place, a trivial empty constructor, or a trivial static constructor (`<>c` singleton init).
 // A class of no member is one whose object holds variables alone: hidden only where the object
 // is read away whole, and bound to no delegate. ⚠ A class nested in it is written in it: the
 // class is hidden only with every class nested in it, which `Found::settle` asks.
 fn candidate(class: &Class, lambdas: &Lambdas<'_>, project: &Project) -> bool {
+    let ctors = class_ctors(class);
     let allowed = |m: &Method| {
         (m.role == Role::Lambda && !m.is_async && lambdas.contains_key(&m.function.head.at))
             || trivial_ctor(m)
+            || trivial_cctor(m, class.key, &ctors).is_some()
     };
     let slots = (project.types.get(&class.key)).is_none_or(|facts| facts.slots.is_empty());
-    class.kind == ClassKind::Closure
-        && class.methods.iter().all(allowed)
-        && class.fields.iter().all(|field| !field.is_static)
-        && slots
+    class.kind == ClassKind::Closure && class.methods.iter().all(allowed) && slots
 }
 
 /// The lambdas of the unit's closure classes that `lambdas` leaves out and that are not `async` and of a form a lambda is written in, named once, or at several places with a body that short: those the name of their binder's object may have kept out of place; and every such lambda named at several places, with how often.
@@ -393,7 +500,7 @@ impl Plan {
             .map(|field| (field.offset, (field.kind.clone(), name(field))))
             .collect();
         let shaped = (class.fields.iter())
-            .filter(|field| !field.is_static && field.bytes != 8)
+            .filter(|field| !field.is_static && (field.bytes != 8 || several(&field.kind)))
             .filter_map(|field| {
                 let shape = Shape::of(field.bytes, &field.kind)?;
                 Some((field.offset, (shape, field.kind.clone(), name(field))))
@@ -500,8 +607,8 @@ struct Binder<'u> {
     rounds: BTreeSet<Var>,
     /// The lambdas the function binds in place.
     sited: BTreeSet<u32>,
-    /// The lambdas of [`renamed`] it would bind in place but for the name of its object.
-    extra: BTreeSet<u32>,
+    /// The lambdas of [`renamed`] it would bind in place but for the name of its object, with how many steady sites bind each.
+    extra: BTreeMap<u32, u32>,
     facts: Facts,
     /// Every name it writes a variable under, `this` among them.
     names: BTreeSet<String>,
@@ -565,9 +672,9 @@ impl<'u> Binder<'u> {
             names.insert("value".to_owned());
         }
         let extra = match sites.extra.is_empty() {
-            true => BTreeSet::new(),
-            false => (bound_in_place_by(f, sites.every, cx, false).into_iter())
-                .filter(|at| sites.extra.contains_key(at))
+            true => BTreeMap::new(),
+            false => (bound_in_place_counts_by(f, sites.every, cx, false).into_iter())
+                .filter(|(at, _)| sites.extra.contains_key(at))
                 .collect(),
         };
         Some(Binder {
@@ -604,11 +711,11 @@ impl<'u> Binder<'u> {
         held.unwrap_or_else(|| VarInfo::new(Width::Cell))
     }
 
-    /// Whether `var`, given to an object by a statement that `before` stands before, holds that value for as long as the function runs: one cell, assigned by a statement of `before` itself or never, and reached through no address.
+    /// Whether `var`, given to an object by a statement that `before` (and ancestor prefixes `outer_before`) stands before, holds that value for as long as the function runs: one cell, assigned by a statement of `before` or `outer_before` itself or never, and reached through no address.
     // ⚠ An address of a parameter reaches every cell from it on, the locals included; one of a
     // local, every local from it on. A variable assigned only in a block nested there may be
     // declared in that block, where a lambda bound after it cannot read it.
-    fn steady(&self, var: Var, before: &[tree::Stmt]) -> bool {
+    fn steady(&self, var: Var, before: &[tree::Stmt], outer_before: &BTreeSet<Var>) -> bool {
         let head = &self.method.function.head;
         let several = |kind: &Kind| {
             matches!(
@@ -621,16 +728,17 @@ impl<'u> Binder<'u> {
         let times = self.facts.assigned.get(&var).copied().unwrap_or(0);
         let addressed = &self.facts.addressed;
         let set_before = || {
-            before.iter().any(|stmt| match stmt {
-                tree::Stmt::Simple(s) => s.targets().contains(&var),
-                tree::Stmt::Sugar(sugar) => match &**sugar {
-                    tree::Sugar::Group { parts, .. } => {
-                        parts.iter().any(|s| s.targets().contains(&var))
-                    }
+            outer_before.contains(&var)
+                || before.iter().any(|stmt| match stmt {
+                    tree::Stmt::Simple(s) => s.targets().contains(&var),
+                    tree::Stmt::Sugar(sugar) => match &**sugar {
+                        tree::Sugar::Group { parts, .. } => {
+                            parts.iter().any(|s| s.targets().contains(&var))
+                        }
+                        _ => false,
+                    },
                     _ => false,
-                },
-                _ => false,
-            })
+                })
         };
         let unchanged = match var {
             Var::Global { .. } => false,
@@ -695,7 +803,7 @@ impl Fresh {
 }
 
 /// What [`Hidden::of`] reads of a unit once.
-struct Found<'f, 'u> {
+struct Found<'f, 'u, 'l> {
     methods: &'f [(&'u Method, bool)],
     classes: &'f [&'u Class],
     binders: &'f [Binder<'u>],
@@ -703,15 +811,21 @@ struct Found<'f, 'u> {
     owned: &'f BTreeMap<TypeKey, BTreeSet<u32>>,
     /// The trivial empty constructors of each class that may be hidden.
     ctors: &'f BTreeMap<TypeKey, BTreeSet<u32>>,
+    /// The trivial static constructors (`<>c` singleton init) of each class that may be hidden.
+    cctors: &'f BTreeMap<TypeKey, BTreeSet<u32>>,
+    /// The singleton globals each candidate class's `.cctor` initializes.
+    singletons: &'f BTreeMap<TypeKey, BTreeSet<Var>>,
     plans: &'f BTreeMap<TypeKey, Plan>,
     program: u32,
+    imported: bool,
+    lambdas: &'f Lambdas<'l>,
     /// The lambdas named at several places that each binder may read apart.
     apart: &'f BTreeSet<u32>,
     /// The lambdas already written in place before `Hidden::of`.
     in_place: BTreeSet<u32>,
 }
 
-impl Found<'_, '_> {
+impl Found<'_, '_, '_> {
     /// How the unit is written with the classes of `keep` hidden, and those of them some part of whose writing fails.
     fn settle(&self, keep: &BTreeSet<TypeKey>, cx: &Context<'_>) -> (Hidden, BTreeSet<TypeKey>) {
         let mut hidden = Hidden::default();
@@ -739,9 +853,10 @@ impl Found<'_, '_> {
             };
             for (object, key) in objects {
                 let own = self.owned.get(&key);
-                let allowed: BTreeSet<u32> = (binder.sited.iter().chain(&binder.extra).copied())
-                    .filter(|at| own.is_some_and(|all| all.contains(at)))
-                    .collect();
+                let allowed: BTreeSet<u32> =
+                    (binder.sited.iter().chain(binder.extra.keys()).copied())
+                        .filter(|at| own.is_some_and(|all| all.contains(at)))
+                        .collect();
                 let (Some(plan), Some(ctors)) = (self.plans.get(&key), self.ctors.get(&key)) else {
                     failed.insert(key);
                     continue;
@@ -838,24 +953,68 @@ impl Found<'_, '_> {
             }
             // What the binder writes in place: what it did, and the lambdas only a hidden class
             // lets it, which no other part writes once the round holds.
-            let extra = (binder.extra.iter().copied()).filter(|at| {
+            let extra = (binder.extra.keys().copied()).filter(|at| {
                 (self.owned.iter()).any(|(key, all)| keep.contains(key) && all.contains(at))
             });
             let sited: BTreeSet<u32> = binder.sited.iter().copied().chain(extra).collect();
             let at = binder.method.function.head.at;
             hidden.binders.insert(at, (written, sited));
         }
+        // Strip trivial `<>c` singleton initializations and `.cctor` calls from free static
+        // initializers (such as `initialize`) for classes in `keep`.
+        let mut round_singletons: BTreeMap<TypeKey, BTreeSet<Var>> = self
+            .singletons
+            .iter()
+            .filter(|(key, _)| keep.contains(*key))
+            .map(|(key, vars)| (*key, vars.clone()))
+            .collect();
+        for &(method, member) in self.methods {
+            if member
+                || method.role != Role::StaticConstructor
+                || method.function.head.incomplete.is_some()
+            {
+                continue;
+            }
+            let at = method.function.head.at;
+            if let Some((written, _)) = hidden.binders.get_mut(&at) {
+                strip_singleton_inits(
+                    &mut written.function.body,
+                    keep,
+                    self.ctors,
+                    self.cctors,
+                    &mut round_singletons,
+                );
+            } else {
+                let mut written = method.clone();
+                if strip_singleton_inits(
+                    &mut written.function.body,
+                    keep,
+                    self.ctors,
+                    self.cctors,
+                    &mut round_singletons,
+                ) {
+                    let sited = bound_in_place(&method.function, self.lambdas, cx);
+                    hidden.binders.insert(at, (written, sited));
+                }
+            }
+        }
         // Read alike by every binder, a lambda of `apart` is one body; read otherwise, a copy for
-        // each binder where every reading is plain.
+        // each binder where every reading is plain and each binder reads it one way.
         let class_of = |at: u32| (self.owned.iter()).find(|(_, all)| all.contains(&at));
         let mut copies: BTreeMap<u32, Vec<(u32, Vec<Given>)>> = BTreeMap::new();
         for (at, reads) in apart {
             let Some((_, first, _)) = reads.first() else {
                 continue;
             };
+            let distinct = reads
+                .iter()
+                .map(|(by, ..)| *by)
+                .collect::<BTreeSet<_>>()
+                .len()
+                == reads.len();
             if reads.iter().all(|(_, read, _)| read == first) {
                 given.insert(at, first.clone());
-            } else if reads.iter().all(|(_, _, plain)| *plain) {
+            } else if distinct && reads.iter().all(|(_, _, plain)| *plain) {
                 let reads = reads.into_iter().map(|(by, read, _)| (by, read));
                 copies.insert(at, reads.collect());
             } else if let Some((key, _)) = class_of(at) {
@@ -935,7 +1094,6 @@ impl Found<'_, '_> {
                 continue;
             }
             let relabeled = given.get(&at).map(|read| relabeled(read, &hidden.bodies));
-            let read = relabeled.as_ref();
             // A lambda that binds an object read away is read from its binder's reading.
             let base = (hidden.binders.get(&at)).map_or(&method.function, |(w, _)| &w.function);
             let chains = Chains {
@@ -944,9 +1102,20 @@ impl Found<'_, '_> {
                 bodies: &hidden.bodies,
                 project: cx.project,
             };
-            match read.and_then(|read| read_in_place(base, read, &chains)) {
-                Some(body) => {
-                    hidden.bodies.insert(at, body);
+            // A stateless lambda (`<>c`) already written in place at every site never reads its
+            // receiver (`Param(0)`), so no closure object needs dissolving for it.
+            let stateless = self.in_place.contains(&at) && !mentioned(&base.body, Var::Param(0));
+            match relabeled {
+                Some(ref read) => match read_in_place(base, read, &chains) {
+                    Some(body) => {
+                        hidden.bodies.insert(at, body);
+                    }
+                    None => {
+                        failed.insert(key);
+                    }
+                },
+                None if stateless => {
+                    hidden.bodies.insert(at, base.clone());
                 }
                 None => {
                     failed.insert(key);
@@ -957,14 +1126,15 @@ impl Found<'_, '_> {
         let named = self.named(keep, &hidden, cx);
         failed.extend(keep.intersection(&named).copied());
         failed.extend(self.ctors_referenced(keep, &hidden));
+        failed.extend(self.singletons_referenced(keep, &round_singletons, &hidden));
         hidden.classes = keep.difference(&failed).copied().collect();
         (hidden, failed)
     }
 
-    /// Each class of `keep` whose trivial constructor is still called or referred to in what is written of the unit.
+    /// Each class of `keep` whose trivial constructor or static constructor is still called or referred to in what is written of the unit.
     fn ctors_referenced(&self, keep: &BTreeSet<TypeKey>, hidden: &Hidden) -> BTreeSet<TypeKey> {
         let mut owner_of: BTreeMap<u32, TypeKey> = BTreeMap::new();
-        for (key, ats) in self.ctors {
+        for (key, ats) in self.ctors.iter().chain(self.cctors.iter()) {
             if keep.contains(key) {
                 for at in ats {
                     owner_of.insert(*at, *key);
@@ -1010,6 +1180,75 @@ impl Found<'_, '_> {
         }
         for body in hidden.copies.values() {
             scan(&body.body);
+        }
+        found
+    }
+
+    /// Each class of `keep` whose singleton global is still used outside its own hidden `.cctor`
+    /// and in-place stateless delegate bindings of its own lambdas, or could be read by an importer.
+    fn singletons_referenced(
+        &self,
+        keep: &BTreeSet<TypeKey>,
+        singletons: &BTreeMap<TypeKey, BTreeSet<Var>>,
+        hidden: &Hidden,
+    ) -> BTreeSet<TypeKey> {
+        let mut found = BTreeSet::new();
+        let mut owner_of: BTreeMap<Var, TypeKey> = BTreeMap::new();
+        for (key, vars) in singletons {
+            if !keep.contains(key) {
+                continue;
+            }
+            for &var in vars {
+                if self.imported && matches!(var, Var::Global { statics: false, .. }) {
+                    found.insert(*key);
+                    continue;
+                }
+                if let Some(prev) = owner_of.insert(var, *key) {
+                    if prev != *key {
+                        found.insert(prev);
+                        found.insert(*key);
+                    }
+                }
+            }
+        }
+        if owner_of.is_empty() {
+            return found;
+        }
+        let mut skip_methods: BTreeSet<u32> = BTreeSet::new();
+        for (key, ats) in self.ctors.iter().chain(self.cctors.iter()) {
+            if keep.contains(key) {
+                skip_methods.extend(ats.iter().copied());
+            }
+        }
+        for (method, _) in self.methods {
+            let at = method.function.head.at;
+            if skip_methods.contains(&at) {
+                continue;
+            }
+            let lambda = method.role == Role::Lambda;
+            let (f, sited) = match (lambda, hidden.bodies.get(&at), hidden.binders.get(&at)) {
+                (true, Some(body), _) => (body, &self.in_place),
+                (_, _, Some((written, sited))) => (&written.function, sited),
+                _ => (&method.function, &self.in_place),
+            };
+            check_singleton_uses(
+                &f.body,
+                self.program,
+                sited,
+                &owner_of,
+                self.owned,
+                &mut found,
+            );
+        }
+        for body in hidden.copies.values() {
+            check_singleton_uses(
+                &body.body,
+                self.program,
+                &self.in_place,
+                &owner_of,
+                self.owned,
+                &mut found,
+            );
         }
         found
     }
@@ -1061,9 +1300,18 @@ impl Found<'_, '_> {
         hidden: &Hidden,
         cx: &Context<'_>,
     ) -> BTreeSet<TypeKey> {
+        let mut skip_methods: BTreeSet<u32> = BTreeSet::new();
+        for (key, ats) in self.ctors.iter().chain(self.cctors.iter()) {
+            if keep.contains(key) {
+                skip_methods.extend(ats.iter().copied());
+            }
+        }
         let mut found = BTreeSet::new();
         for (method, member) in self.methods {
             let at = method.function.head.at;
+            if skip_methods.contains(&at) {
+                continue;
+            }
             let lambda = method.role == Role::Lambda;
             let f = match (lambda, hidden.bodies.get(&at), hidden.binders.get(&at)) {
                 (true, Some(body), _) => body,
@@ -1096,6 +1344,253 @@ impl Found<'_, '_> {
             }
         }
         found
+    }
+}
+
+/// Strips trivial `<>c` singleton initializations and `.cctor` calls for classes in `keep` from
+/// a free static initializer's top-level statements; returns whether any statement was removed.
+fn strip_singleton_inits(
+    body: &mut Vec<tree::Stmt>,
+    keep: &BTreeSet<TypeKey>,
+    ctors: &BTreeMap<TypeKey, BTreeSet<u32>>,
+    cctors: &BTreeMap<TypeKey, BTreeSet<u32>>,
+    singletons: &mut BTreeMap<TypeKey, BTreeSet<Var>>,
+) -> bool {
+    let mut cctor_owner: BTreeMap<u32, TypeKey> = BTreeMap::new();
+    for (key, ats) in cctors {
+        if keep.contains(key) {
+            for &at in ats {
+                cctor_owner.insert(at, *key);
+            }
+        }
+    }
+    let mentions = through::mentions(body);
+    let empty = BTreeSet::new();
+    let new_key_of = |e: &Expr| -> Option<TypeKey> {
+        let Expr::NewObject(ty) = underneath(e) else {
+            return None;
+        };
+        TypeKey::of(ty).filter(|key| keep.contains(key))
+    };
+    let mut kept_stmts: Vec<tree::Stmt> = Vec::with_capacity(body.len());
+    let mut changed = false;
+    let mut idx = 0;
+    while idx < body.len() {
+        // 1. Bare call to a candidate class's trivial `.cctor`: `cctor();`.
+        if let tree::Stmt::Simple(Stmt::Eval(call)) = &body[idx] {
+            if let Expr::Call {
+                callee: Callee::Local { at, .. },
+                args,
+                ..
+            } = underneath(call)
+            {
+                if args.is_empty() && cctor_owner.contains_key(at) {
+                    changed = true;
+                    idx += 1;
+                    continue;
+                }
+            }
+        }
+        // 2. Single statement or `Group::Construct` initializing a global directly:
+        //    `Global = new <>c();` (optionally with trivial `.ctor` in `Group::Construct`).
+        let single_flat: Option<Vec<&Stmt>> = match &body[idx] {
+            tree::Stmt::Simple(s) => Some(vec![s]),
+            tree::Stmt::Sugar(sugar) => match &**sugar {
+                tree::Sugar::Group {
+                    kind: tree::Group::Construct,
+                    parts,
+                } => Some(parts.iter().collect()),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(flat) = &single_flat {
+            if let Some(Stmt::Assign { target, value }) = flat.first().copied() {
+                if let Some(key) = new_key_of(value) {
+                    let own_ctors = ctors.get(&key).unwrap_or(&empty);
+                    if let Some(global) = singleton_init(flat, key, own_ctors) {
+                        // Also consume a following standalone trivial `.ctor` call on `global`.
+                        let extra = usize::from(
+                            body.get(idx + 1)
+                                .is_some_and(|next| trivial_ctor_call(next, global, own_ctors)),
+                        );
+                        singletons.entry(key).or_default().insert(global);
+                        changed = true;
+                        idx += 1 + extra;
+                        continue;
+                    }
+                    // 3. Temp local initialized to `new <>c()` (optionally with `.ctor`), then
+                    //    assigned to `global`, with the temp mentioned nowhere else in `body`.
+                    if !matches!(target, Var::Global { .. }) {
+                        let tmp = *target;
+                        let first_ok = match flat.as_slice() {
+                            [_] => Some(1usize),
+                            [_, ctor] if trivial_ctor_call_stmt(ctor, tmp, own_ctors) => {
+                                Some(2usize)
+                            }
+                            _ => None,
+                        };
+                        if let Some(in_first) = first_ok {
+                            let (step, next_idx, expected) = if body
+                                .get(idx + 1)
+                                .is_some_and(|next| trivial_ctor_call(next, tmp, own_ctors))
+                            {
+                                (3usize, idx + 2, in_first + 2)
+                            } else {
+                                (2usize, idx + 1, in_first + 1)
+                            };
+                            if let Some(tree::Stmt::Simple(Stmt::Assign {
+                                target: global @ Var::Global { .. },
+                                value: assigned,
+                            })) = body.get(next_idx)
+                            {
+                                if *underneath(assigned) == Expr::Var(tmp)
+                                    && mentions.get(&tmp) == Some(&expected)
+                                {
+                                    singletons.entry(key).or_default().insert(*global);
+                                    changed = true;
+                                    idx += step;
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        kept_stmts.push(body[idx].clone());
+        idx += 1;
+    }
+    if changed {
+        *body = kept_stmts;
+    }
+    changed
+}
+
+/// The statement lists nested in `stmt`, a source construct's included.
+fn nested_ref(stmt: &tree::Stmt) -> Vec<&[tree::Stmt]> {
+    match stmt {
+        tree::Stmt::If { then, els, .. } => vec![then.as_slice(), els.as_slice()],
+        tree::Stmt::While { body, .. }
+        | tree::Stmt::DoWhile { body, .. }
+        | tree::Stmt::For { body, .. } => vec![body.as_slice()],
+        tree::Stmt::Switch { cases, .. } => cases.iter().map(|case| case.body.as_slice()).collect(),
+        tree::Stmt::Sugar(sugar) => sugar.parts().bodies,
+        _ => Vec::new(),
+    }
+}
+
+/// Calls `f` on each expression `stmt` evaluates itself (excluding nested statement lists).
+fn own_exprs_ref<'a>(stmt: &'a tree::Stmt, f: &mut impl FnMut(&'a Expr)) {
+    match stmt {
+        tree::Stmt::Simple(s) => s.each_expr(f),
+        tree::Stmt::If { cond, .. }
+        | tree::Stmt::While { cond, .. }
+        | tree::Stmt::DoWhile { cond, .. }
+        | tree::Stmt::Switch { value: cond, .. }
+        | tree::Stmt::Return(Some(cond)) => f(cond),
+        tree::Stmt::For {
+            init, cond, step, ..
+        } => {
+            if let Some(s) = init {
+                s.each_expr(f);
+            }
+            if let Some(cond) = cond {
+                f(cond);
+            }
+            if let Some(s) = step {
+                s.each_expr(f);
+            }
+        }
+        tree::Stmt::Sugar(sugar) => {
+            let parts = sugar.parts();
+            for s in parts.simples {
+                s.each_expr(f);
+            }
+            for e in parts.exprs {
+                f(e);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Notes each class in `owner_of` whose singleton global is mentioned in `body` outside the
+/// receiver argument of an in-place delegate binding of one of that class's own lambdas.
+fn check_singleton_uses(
+    body: &[tree::Stmt],
+    program: u32,
+    sited: &BTreeSet<u32>,
+    owner_of: &BTreeMap<Var, TypeKey>,
+    owned: &BTreeMap<TypeKey, BTreeSet<u32>>,
+    found: &mut BTreeSet<TypeKey>,
+) {
+    let note_expr = |top: &Expr, found: &mut BTreeSet<TypeKey>| {
+        top.walk(&mut |e| {
+            if let Expr::Var(v) | Expr::AddrOf { var: v, .. } = e {
+                if let Some(&key) = owner_of.get(v) {
+                    found.insert(key);
+                }
+            }
+        });
+    };
+    let note_simple = |s: &Stmt, found: &mut BTreeSet<TypeKey>| {
+        for target in s.targets() {
+            if let Some(&key) = owner_of.get(target) {
+                found.insert(key);
+            }
+        }
+    };
+    let mut work: Vec<&[tree::Stmt]> = vec![body];
+    while let Some(list) = work.pop() {
+        for stmt in list {
+            if let tree::Stmt::Sugar(sugar) = stmt {
+                // `Sugar::Cached` prints `cache ??= target.Name`, keeping the singleton in sight.
+                if matches!(&**sugar, tree::Sugar::Cached { .. }) {
+                    let one = std::slice::from_ref(stmt);
+                    tree::each_simple(one, &mut |s| note_simple(s, found));
+                    tree::each_expr(one, &mut |top| note_expr(top, found));
+                    continue;
+                }
+                if let tree::Sugar::Group {
+                    kind: tree::Group::Delegate,
+                    parts,
+                } = &**sugar
+                {
+                    if let Some((held, at)) = bound_lambda(parts, program) {
+                        if sited.contains(&at) {
+                            if let Expr::Var(global) = underneath(held) {
+                                if let Some(&key) = owner_of.get(global) {
+                                    if owned.get(&key).is_some_and(|ats| ats.contains(&at)) {
+                                        if let Some(first) = parts.first() {
+                                            note_simple(first, found);
+                                            first.each_expr(&mut |top| note_expr(top, found));
+                                        }
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            match stmt {
+                tree::Stmt::Simple(s) => note_simple(s, found),
+                tree::Stmt::For { init, step, .. } => {
+                    for s in [init, step].into_iter().flatten() {
+                        note_simple(s, found);
+                    }
+                }
+                tree::Stmt::Sugar(sugar) => {
+                    for s in sugar.parts().simples {
+                        note_simple(s, found);
+                    }
+                }
+                _ => {}
+            }
+            own_exprs_ref(stmt, &mut |top| note_expr(top, found));
+            work.extend(nested_ref(stmt));
+        }
     }
 }
 
@@ -1263,6 +1758,29 @@ fn trivial_ctor_call(stmt: &tree::Stmt, object: Var, ctors: &BTreeSet<u32>) -> b
     matches!(stmt, tree::Stmt::Simple(s) if trivial_ctor_call_stmt(s, object, ctors))
 }
 
+/// Context of the enclosing function passed into [`dissolve_in`].
+struct Scope<'a> {
+    now: &'a BTreeMap<Var, usize>,
+    every: &'a BTreeMap<tree::Label, usize>,
+    /// Variables assigned by direct statements before the enclosing statement in ancestor blocks.
+    outer: &'a BTreeSet<Var>,
+}
+
+/// Records variables directly assigned by `stmt` (not inside nested control-flow blocks).
+fn record_assigned(stmt: &tree::Stmt, out: &mut BTreeSet<Var>) {
+    match stmt {
+        tree::Stmt::Simple(s) => out.extend(s.targets().iter().copied()),
+        tree::Stmt::Sugar(sugar) => {
+            if let tree::Sugar::Group { parts, .. } = &**sugar {
+                for s in parts {
+                    out.extend(s.targets().iter().copied());
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Reads the closure object `object` away from `f`: its making and the stores of its fields go, each field read as the variable it was given or as a variable of its own, each delegate of a lambda it allows bound to it bound to nothing; `None` where any of it does not hold, with `f` left part changed.
 fn dissolve(
     f: &mut tree::Function,
@@ -1275,19 +1793,30 @@ fn dissolve(
     let found = {
         let mut found = None;
         // An explicit stack: a body nests as deep as its listing does.
-        let mut work: Vec<&mut Vec<tree::Stmt>> = vec![&mut f.body];
-        while let Some(list) = work.pop() {
+        let mut work: Vec<(&mut Vec<tree::Stmt>, BTreeSet<Var>)> =
+            vec![(&mut f.body, BTreeSet::new())];
+        while let Some((list, outer_set)) = work.pop() {
             let at = list
                 .iter()
                 .position(|stmt| allocation(stmt, object.var, object.key).is_some());
             match at {
                 Some(i) => {
-                    found = dissolve_in(list, i, object, binder, fresh, &now, &every);
+                    let scope = Scope {
+                        now: &now,
+                        every: &every,
+                        outer: &outer_set,
+                    };
+                    found = dissolve_in(list, i, object, binder, fresh, &scope);
                     break;
                 }
                 None => {
-                    for stmt in list {
-                        work.extend(tree::nested_mut(stmt));
+                    let mut prefix = outer_set;
+                    for stmt in list.iter_mut() {
+                        let inner_prefix = prefix.clone();
+                        record_assigned(stmt, &mut prefix);
+                        for nested in tree::nested_mut(stmt) {
+                            work.push((nested, inner_prefix.clone()));
+                        }
                     }
                 }
             }
@@ -1322,26 +1851,32 @@ fn dissolve_in(
     object: &Object<'_>,
     binder: &Binder<'_>,
     fresh: &mut Fresh,
-    now: &BTreeMap<Var, usize>,
-    every: &BTreeMap<tree::Label, usize>,
+    scope: &Scope<'_>,
 ) -> Option<Captured> {
     let (var, plan) = (object.var, object.plan);
     let shapes: BTreeMap<u32, Shape> = (plan.shaped.iter())
         .map(|(offset, (shape, ..))| (*offset, *shape))
         .collect();
     let shape_at = |offset: u32| shapes.get(&offset).copied();
-    // Each store the making holds: of a whole cell, or of a field of another shape whole.
+    // Each store the making holds: of a field of a non-cell shape whole, or of a whole cell.
     // A trivial empty constructor call on the object does nothing and goes; any other statement
     // that names nothing of the object builds what a field is given.
     let stored = |s: &Stmt| {
         if trivial_ctor_call_stmt(s, var, object.ctors) {
             return Some(Part::Skip);
         }
-        match field_store(s, var) {
-            Some((offset, value)) => Some(Part::Field(offset, value.clone(), None)),
-            None => match widths::shaped_store(s, var, &shape_at) {
-                Some((offset, value)) => Some(Part::Field(offset, value.clone(), shape_at(offset))),
-                None => (!names_var(s, var)).then(|| Part::Other(s.clone())),
+        match widths::shaped_store(s, var, &shape_at) {
+            Some((offset, value)) => Some(Part::Field(offset, value.clone(), shape_at(offset))),
+            None => match widths::shaped_zero(s, var, &shape_at) {
+                Some((offset, shape)) => Some(Part::Field(
+                    offset,
+                    Expr::ZeroSlots(shape.slots()),
+                    Some(shape),
+                )),
+                None => match field_store(s, var) {
+                    Some((offset, value)) => Some(Part::Field(offset, value.clone(), None)),
+                    None => (!names_var(s, var)).then(|| Part::Other(s.clone())),
+                },
             },
         }
     };
@@ -1349,7 +1884,7 @@ fn dissolve_in(
         .iter()
         .map(stored)
         .collect::<Option<_>>()?;
-    let labelled = jumps::entered_once(list.get(i.checked_add(1)?..)?, every)?;
+    let labelled = jumps::entered_once(list.get(i.checked_add(1)?..)?, scope.every)?;
     let init: Vec<(u32, &Expr, Option<Shape>)> = (parts.iter())
         .filter_map(|part| match part {
             Part::Field(offset, value, shape) => Some((*offset, value, *shape)),
@@ -1369,7 +1904,9 @@ fn dissolve_in(
     let rest = list.get(after..).unwrap_or_default();
     tree::each_simple(rest, &mut |s| {
         if let Some((offset, _)) = field_store(s, var) {
-            *stores.entry(offset).or_default() += 1;
+            if !shapes.contains_key(&offset) {
+                *stores.entry(offset).or_default() += 1;
+            }
         }
     });
     tree::each_expr(rest, &mut |top| {
@@ -1377,14 +1914,40 @@ fn dissolve_in(
     });
     // A whole cell of a field of several is read as one cell of its variable.
     loaded.retain(|offset| !widths::in_cells(&shapes, *offset));
-    // The statements right after the making that give a field a variable, call a trivial empty
-    // constructor on the object, or do not name the object.
+    // Whether `stmt` only writes/clears a field of `var` without reading `var` on its RHS.
+    let store_only = |stmt: &tree::Stmt| -> bool {
+        let s = match stmt {
+            tree::Stmt::Simple(s) => s,
+            tree::Stmt::Sugar(sugar) => match &**sugar {
+                tree::Sugar::Group {
+                    kind: tree::Group::Field { .. },
+                    parts,
+                } => match parts.as_slice() {
+                    [s] => s,
+                    _ => return false,
+                },
+                _ => return false,
+            },
+            _ => return false,
+        };
+        if let Some((_, value)) = field_store(s, var) {
+            return !reads(value, var);
+        }
+        if let Some((_, value)) = widths::shaped_store(s, var, &shape_at) {
+            return !reads(value, var);
+        }
+        widths::shaped_zero(s, var, &shape_at).is_some()
+    };
+    // The statements right after the making that give a field a variable, write a field without
+    // reading the object, call a trivial empty constructor on the object, or do not name the object.
     // ⚠ With labels there, a jump from the run may skip what of it stands after the jump.
     let mut run = after;
     while let Some(stmt) = list.get(run) {
         let ctor = trivial_ctor_call(stmt, var, object.ctors);
-        let named =
-            !ctor && captured_at(stmt, var).is_none() && mentioned(std::slice::from_ref(stmt), var);
+        let named = !ctor
+            && captured_at(stmt, var).is_none()
+            && !store_only(stmt)
+            && mentioned(std::slice::from_ref(stmt), var);
         if named || (labelled && jumps::jumps(stmt)) {
             break;
         }
@@ -1400,14 +1963,16 @@ fn dissolve_in(
     }
     for j in after..run {
         if let Some((offset, given)) = list.get(j).and_then(|stmt| captured_at(stmt, var)) {
-            givers.push((offset, given, j));
+            if !shapes.contains_key(&offset) {
+                givers.push((offset, given, j));
+            }
         }
     }
     // The fields whose address a call bounded to their cell is handed: variables of their own.
     let head = &binder.method.function.head;
     let handed = through::handed(list.get(after..)?, var, plan, head, object.project);
     // ⚠ A variable given to a field may be read as that field: it must stay as it is.
-    let mut pointing = through::pointers(list, after, var, plan, binder, now);
+    let mut pointing = through::pointers(list, after, var, plan, binder, scope.now);
     pointing.retain(|pointer, _| givers.iter().all(|(_, given, _)| given != pointer));
     let mut held: BTreeMap<u32, Var> = BTreeMap::new();
     // The statements of the run that call a trivial constructor or give a field its variable, which go.
@@ -1429,7 +1994,7 @@ fn dissolve_in(
         let once = stores.get(&offset) == Some(&1);
         let round = binder.rounds.contains(&var) && !matches!(given, Var::Param(_));
         let free = !plan.stored.contains(&offset) && !round;
-        if once && free && binder.steady(given, list.get(..at).unwrap_or_default()) {
+        if once && free && binder.steady(given, list.get(..at).unwrap_or_default(), scope.outer) {
             held.insert(offset, given);
             if at != i {
                 gone.push(at);
@@ -1820,10 +2385,23 @@ struct Chains<'c> {
     project: &'c Project,
 }
 
-/// `body` as it is written where it is bound once its object is read away: each field `given` names read as a variable of that name, a parameter past the body's own, and each field of a field given an enclosing lambda's object as what that lambda's binder reads it as; `None` where the body reads its object otherwise.
+/// A field reached through one or more enclosing closure objects: the chain of pointer field
+/// offsets followed by the leaf field offset.
+type ChainKey = (Vec<u32>, u32);
+/// A chained field's target variable, optional non-cell shape, and whether it is hoisted (mutable).
+type ChainEntry = (Var, Option<Shape>, bool);
+
+/// One flattened chained capture with the variable names of enclosing lambdas that would shadow it.
+struct Chained {
+    key: ChainKey,
+    given: Given,
+    hidden_by: BTreeSet<String>,
+}
+
+/// `body` as it is written where it is bound once its object is read away: each field `given` names read as a variable of that name, a parameter past the body's own, and each field of a field given an enclosing lambda's object (recursively up to [`CHAIN_DEPTH`] levels) as what that lambda's binder reads it as; `None` where the body reads its object otherwise.
 // ⚠ A variable of the body's own that goes by the name of one it now reads would hide it: it is
-// written under its name followed by the body's offset. One of the enclosing lambda's own would
-// hide what is read through that lambda's object, and refuses the body.
+// written under its name followed by the body's offset. One of an enclosing lambda's own between
+// the defining scope and this body would hide what is read through that object, and refuses it.
 fn read_in_place(
     body: &tree::Function,
     given: &[Given],
@@ -1831,20 +2409,22 @@ fn read_in_place(
 ) -> Option<tree::Function> {
     const RECEIVER: Var = Var::Param(0);
     let mut f = body.clone();
-    // The fields read through a field that holds an enclosing lambda's object, by the two
-    // offsets, and the names that lambda's own variables go by.
-    let mut through: Vec<((u32, u32), Given)> = Vec::new();
-    let mut hiding: BTreeSet<String> = BTreeSet::new();
+    // The fields read through one or more enclosing lambda objects, each with the names of
+    // intermediate enclosing lambdas' own variables that would shadow it.
+    let mut through: Vec<Chained> = Vec::new();
+    let mut all_hiding: BTreeSet<String> = BTreeSet::new();
+    type ChainFrame = (Vec<u32>, u32, BTreeSet<String>, BTreeSet<u32>);
+    let mut chain_stack: Vec<ChainFrame> = Vec::new();
     for one in given {
-        let Some(lambda) = one.chain else {
-            continue;
-        };
-        for outer in chains.given.get(&lambda)? {
-            // ⚠ One level: a field of that object given another lambda's object is not read.
-            if outer.chain.is_some() {
-                return None;
-            }
-            through.push(((one.offset, outer.offset), outer.clone()));
+        if let Some(lambda) = one.chain {
+            let mut visited = BTreeSet::new();
+            visited.insert(f.head.at);
+            chain_stack.push((vec![one.offset], lambda, BTreeSet::new(), visited));
+        }
+    }
+    while let Some((path, lambda, hiding_here, mut visited)) = chain_stack.pop() {
+        if path.len() > CHAIN_DEPTH || !visited.insert(lambda) {
+            return None;
         }
         // The enclosing lambda as it is written: its own variables but those it is given.
         let written = match chains.bodies.get(&lambda) {
@@ -1852,33 +2432,84 @@ fn read_in_place(
             None => &(chains.binders.get(&lambda))?.0.function,
         };
         let head = &written.head;
-        let own = own_vars(written).into_iter();
-        let own = own.filter(|var| !matches!(var, Var::Param(n) if *n >= head.params));
-        hiding.extend(own.map(|var| label(head, var)));
+        let own_names: BTreeSet<String> = own_vars(written)
+            .into_iter()
+            .filter(|var| !matches!(var, Var::Param(n) if *n >= head.params))
+            .map(|var| label(head, var))
+            .collect();
+        all_hiding.extend(own_names.iter().cloned());
+        let outer_given = relabeled(chains.given.get(&lambda)?, chains.bodies);
+        for outer in outer_given {
+            if let Some(next_lambda) = outer.chain {
+                let mut next_path = path.clone();
+                next_path.push(outer.offset);
+                let mut next_hiding = hiding_here.clone();
+                next_hiding.extend(own_names.iter().cloned());
+                chain_stack.push((next_path, next_lambda, next_hiding, visited.clone()));
+            } else {
+                let mut hidden_by = hiding_here.clone();
+                // A variable defined by `lambda` itself is not hidden by `lambda`'s own variables;
+                // one from further out is.
+                if !outer.from.is_some_and(|(from_at, _)| from_at == lambda) {
+                    hidden_by.extend(own_names.iter().cloned());
+                }
+                through.push(Chained {
+                    key: (path.clone(), outer.offset),
+                    given: outer,
+                    hidden_by,
+                });
+            }
+        }
     }
     let mut held: BTreeMap<u32, Var> = BTreeMap::new();
     // ⚠ Only a field that is a variable of its own may be written: one read as the variable it
     // was given keeps the value it was given.
     let mut hoisted: BTreeMap<u32, Var> = BTreeMap::new();
-    let mut read_through: BTreeMap<(u32, u32), (Var, Option<Shape>)> = BTreeMap::new();
+    let mut read_through: BTreeMap<ChainKey, ChainEntry> = BTreeMap::new();
     let mut shaped: BTreeMap<u32, (Var, Shape)> = BTreeMap::new();
     let mut names: BTreeSet<String> = BTreeSet::new();
+    let mut by_name: BTreeMap<String, (Var, Given)> = BTreeMap::new();
     let mut next = f.head.params;
     let direct = given.iter().filter(|one| one.chain.is_none());
-    let chained = through.iter().map(|(at, one)| (Some(*at), one));
+    let chained = through
+        .iter()
+        .map(|ch| (Some((&ch.key, &ch.hidden_by)), &ch.given));
     for (at, one) in direct.map(|one| (None, one)).chain(chained) {
-        let var = Var::Param(next);
-        next = next.checked_add(1)?;
-        let taken = f.head.vars.contains_key(&var) || mentioned(&f.body, var);
-        if taken || !names.insert(one.name.clone()) {
-            return None;
+        if let Some((_, hidden_by)) = at {
+            if hidden_by.contains(&one.name) {
+                return None;
+            }
         }
-        match at {
-            Some(at) => {
-                if hiding.contains(&one.name) {
+        let var = match by_name.get(&one.name) {
+            Some((existing, prev))
+                if prev.info == one.info
+                    && prev.shape == one.shape
+                    && prev.hoisted == one.hoisted
+                    && prev.from == one.from =>
+            {
+                *existing
+            }
+            Some(_) => return None,
+            None => {
+                let var = Var::Param(next);
+                next = next.checked_add(1)?;
+                let taken = f.head.vars.contains_key(&var) || mentioned(&f.body, var);
+                if taken {
                     return None;
                 }
-                read_through.insert(at, (var, one.shape));
+                names.insert(one.name.clone());
+                by_name.insert(one.name.clone(), (var, one.clone()));
+                let info = VarInfo {
+                    name: Some(one.name.clone()),
+                    ..one.info.clone()
+                };
+                f.head.vars.insert(var, info);
+                var
+            }
+        };
+        match at {
+            Some((key, _)) => {
+                read_through.insert(key.clone(), (var, one.shape, one.hoisted));
             }
             None => match one.shape {
                 Some(shape) => {
@@ -1892,14 +2523,9 @@ fn read_in_place(
                 }
             },
         }
-        let info = VarInfo {
-            name: Some(one.name.clone()),
-            ..one.info.clone()
-        };
-        f.head.vars.insert(var, info);
     }
     let mut values: BTreeSet<Var> = held.values().copied().collect();
-    values.extend(read_through.values().map(|(var, _)| *var));
+    values.extend(read_through.values().map(|(var, ..)| *var));
     values.extend(shaped.values().map(|(var, _)| *var));
     let head = f.head.clone();
     {
@@ -1907,6 +2533,7 @@ fn read_in_place(
         let mut work: Vec<&mut Vec<tree::Stmt>> = vec![&mut f.body];
         while let Some(list) = work.pop() {
             for stmt in list {
+                assign_chained(stmt, RECEIVER, &read_through);
                 assign_fields(stmt, RECEIVER, &hoisted);
                 widths::assign(stmt, RECEIVER, &shaped);
                 tree::own_exprs_mut(stmt, &mut |top| {
@@ -1934,7 +2561,7 @@ fn read_in_place(
             continue;
         }
         let renamed = format!("{name}_{:06X}", f.head.at);
-        if names.contains(&renamed) || spoken.contains(&renamed) || hiding.contains(&renamed) {
+        if names.contains(&renamed) || spoken.contains(&renamed) || all_hiding.contains(&renamed) {
             return None;
         }
         let info = f
@@ -1948,32 +2575,153 @@ fn read_in_place(
     Some(f)
 }
 
-/// Reads each load of a field of what a field of `object` holds that `through` gives a variable, by the two offsets, as that variable, within the field's shape where it has one.
-fn read_chained(top: &mut Expr, object: Var, through: &BTreeMap<(u32, u32), (Var, Option<Shape>)>) {
+/// The non-empty chain of pointer field offsets walked from `object` to reach `addr`, outermost first.
+fn chain_path(mut addr: &Expr, object: Var) -> Option<Vec<u32>> {
+    let mut rev = Vec::new();
+    for _ in 0..=CHAIN_DEPTH {
+        match underneath(addr) {
+            Expr::Var(var) if *var == object => {
+                if rev.is_empty() {
+                    return None;
+                }
+                rev.reverse();
+                return Some(rev);
+            }
+            Expr::Load {
+                ty: Scalar::U64 | Scalar::I64,
+                addr: inner,
+                offset,
+            } => {
+                rev.push(*offset);
+                addr = inner;
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// Rewrites stores, steps and whole clears through a chain of enclosing closure objects onto
+/// hoisted (mutable) outer variables as direct assignments of those variables.
+fn assign_chained(stmt: &mut tree::Stmt, object: Var, through: &BTreeMap<ChainKey, ChainEntry>) {
+    if !through.values().any(|(_, _, hoisted)| *hoisted) {
+        return;
+    }
+    let target_of = |s: &Stmt| -> Option<(Var, Option<Shape>)> {
+        match s {
+            Stmt::Store {
+                kind, addr, offset, ..
+            } => {
+                let path = chain_path(addr, object)?;
+                let (var, shape, hoisted) = through.get(&(path, *offset))?;
+                if !*hoisted {
+                    return None;
+                }
+                match shape {
+                    None if matches!(kind, StoreKind::U64 | StoreKind::Ref) => Some((*var, None)),
+                    Some(shape) if shape.bytes() == kind.bytes() => Some((*var, Some(*shape))),
+                    _ => None,
+                }
+            }
+            Stmt::StoreBytes {
+                addr,
+                offset,
+                bytes,
+                ..
+            } if *bytes == 12 || bytes.is_multiple_of(8) => {
+                let path = chain_path(addr, object)?;
+                let (var, shape, hoisted) = through.get(&(path, *offset))?;
+                let shape = (*hoisted).then_some(*shape).flatten()?;
+                (shape.bytes() == *bytes).then_some((*var, Some(shape)))
+            }
+            Stmt::StepI32 { addr, offset, down } => {
+                let path = chain_path(addr, object)?;
+                let (var, shape, hoisted) = through.get(&(path, *offset))?;
+                let shape = (*hoisted).then_some(*shape).flatten()?;
+                shape.stepped(*var, *down)?;
+                Some((*var, Some(shape)))
+            }
+            _ => None,
+        }
+    };
+    through::assign_where(stmt, &target_of);
+    let zero_one = |s: &mut Stmt| {
+        let Stmt::ZeroBytes { addr, bytes } = s else {
+            return;
+        };
+        let Expr::ByteOffset { addr: base, offset } = underneath(addr) else {
+            return;
+        };
+        let Expr::Const(c) = &**offset else {
+            return;
+        };
+        let Ok(off) = u32::try_from(c.bits) else {
+            return;
+        };
+        let Some(path) = chain_path(base, object) else {
+            return;
+        };
+        let Some((var, Some(shape @ (Shape::Bytes12 | Shape::Cells(_))), true)) =
+            through.get(&(path, off))
+        else {
+            return;
+        };
+        if shape.bytes() == *bytes {
+            *s = Stmt::Assign {
+                target: *var,
+                value: Expr::ZeroSlots(shape.slots()),
+            };
+        }
+    };
+    match stmt {
+        tree::Stmt::Simple(s) => zero_one(s),
+        tree::Stmt::For { init, step, .. } => {
+            for s in [init, step].into_iter().flatten() {
+                zero_one(s);
+            }
+        }
+        tree::Stmt::Sugar(sugar) => {
+            for s in sugar.parts_mut().simples {
+                zero_one(s);
+            }
+        }
+        _ => {}
+    }
+    let lone = match stmt {
+        tree::Stmt::Sugar(sugar) => match &mut **sugar {
+            tree::Sugar::Group {
+                kind: tree::Group::Field { .. },
+                parts,
+            } if matches!(parts.as_slice(), [Stmt::Assign { .. }]) => parts.pop(),
+            _ => None,
+        },
+        _ => None,
+    };
+    if let Some(s) = lone {
+        *stmt = tree::Stmt::Simple(s);
+    }
+}
+
+/// Reads each load of a field reached through one or more enclosing closure objects in `through` as that variable, within the field's shape where it has one.
+fn read_chained(top: &mut Expr, object: Var, through: &BTreeMap<ChainKey, ChainEntry>) {
     if through.is_empty() {
         return;
     }
-    // The field of `object` a load reads through, under its readings.
-    let via = |addr: &Expr| match underneath(addr) {
-        Expr::Load {
-            ty: Scalar::U64 | Scalar::I64,
-            addr: inner,
-            offset: field,
-        } if *underneath(inner) == Expr::Var(object) => Some(*field),
-        _ => None,
-    };
     top.walk_mut(&mut |e| {
         let read = match &*e {
-            Expr::Load { ty, addr, offset } => via(addr).and_then(|field| {
-                let shaped: BTreeMap<u32, (Var, Shape)> = (through
-                    .range((field, 0)..=(field, u32::MAX)))
-                .filter_map(|((_, at), (var, shape))| shape.map(|shape| (*at, (*var, shape))))
-                .collect();
-                match through.get(&(field, *offset)) {
-                    Some((var, None)) if matches!(ty, Scalar::U64 | Scalar::I64) => {
+            Expr::Load { ty, addr, offset } => chain_path(addr, object).and_then(|path| {
+                let shaped: BTreeMap<u32, (Var, Shape)> = through
+                    .iter()
+                    .filter(|((p, _), _)| *p == path)
+                    .filter_map(|((_, at), (var, shape, _))| {
+                        shape.map(|shape| (*at, (*var, shape)))
+                    })
+                    .collect();
+                match through.get(&(path, *offset)) {
+                    Some((var, None, _)) if matches!(ty, Scalar::U64 | Scalar::I64) => {
                         Some(Expr::Var(*var))
                     }
-                    Some((_, None)) => None,
+                    Some((_, None, _)) => None,
                     _ => widths::part(&shaped, *ty, *offset),
                 }
             }),
@@ -1981,8 +2729,10 @@ fn read_chained(top: &mut Expr, object: Var, through: &BTreeMap<(u32, u32), (Var
                 addr,
                 offset,
                 bytes,
-            } => via(addr).and_then(|field| match through.get(&(field, *offset)) {
-                Some((var, Some(Shape::Cells(cells)))) if *bytes == cells * 8 => {
+            } => chain_path(addr, object).and_then(|path| match through.get(&(path, *offset)) {
+                Some((var, Some(shape @ (Shape::Bytes12 | Shape::Cells(_))), _))
+                    if *bytes == shape.bytes() =>
+                {
                     Some(Expr::Var(*var))
                 }
                 _ => None,
@@ -2236,54 +2986,7 @@ fn bound_in_place_counts(
     bodies: &Lambdas<'_>,
     cx: &Context<'_>,
 ) -> BTreeMap<u32, u32> {
-    let mut counts: BTreeMap<u32, u32> = BTreeMap::new();
-    let on =
-        true_csharp(&cx.options) && cx.options.on(Pass::Delegates) && cx.options.on(Pass::Lambdas);
-    if !on || bodies.is_empty() || binder.head.incomplete.is_some() {
-        return counts;
-    }
-    let closure_bodies = cx.options.on(Pass::ClosureBodies);
-    let steady = closures::inlinable_sites(binder, closure_bodies, closure_bodies);
-    if steady.is_empty() {
-        return counts;
-    }
-    let mut work: Vec<&[tree::Stmt]> = vec![binder.body.as_slice()];
-    while let Some(list) = work.pop() {
-        for stmt in list {
-            match stmt {
-                tree::Stmt::If { then, els, .. } => {
-                    work.extend([then.as_slice(), els.as_slice()]);
-                }
-                tree::Stmt::While { body, .. }
-                | tree::Stmt::DoWhile { body, .. }
-                | tree::Stmt::For { body, .. } => work.push(body.as_slice()),
-                tree::Stmt::Switch { cases, .. } => {
-                    work.extend(cases.iter().map(|case| case.body.as_slice()));
-                }
-                tree::Stmt::Sugar(sugar) => {
-                    let tree::Sugar::Group {
-                        kind: tree::Group::Delegate,
-                        parts,
-                    } = &**sugar
-                    else {
-                        work.extend(written_bodies(sugar));
-                        continue;
-                    };
-                    let Some((held, at)) = bound_lambda(parts, binder.head.program) else {
-                        continue;
-                    };
-                    let Some(body) = bodies.get(&at).copied() else {
-                        continue;
-                    };
-                    if steady.contains_key(&at) && reads_as_bound(binder, held, body) {
-                        *counts.entry(at).or_default() += 1;
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    counts
+    bound_in_place_counts_by(binder, bodies, cx, true)
 }
 
 /// [`bound_in_place`], asking where `named` that the body reads its object by the name of the binder's variable, and no own variable of it goes by that name.
@@ -2294,16 +2997,28 @@ fn bound_in_place_by(
     cx: &Context<'_>,
     named: bool,
 ) -> BTreeSet<u32> {
-    let mut found = BTreeSet::new();
+    bound_in_place_counts_by(binder, bodies, cx, named)
+        .into_keys()
+        .collect()
+}
+
+/// [`bound_in_place_counts`], optionally skipping the receiver-name check when `named` is false.
+fn bound_in_place_counts_by(
+    binder: &tree::Function,
+    bodies: &Lambdas<'_>,
+    cx: &Context<'_>,
+    named: bool,
+) -> BTreeMap<u32, u32> {
+    let mut counts: BTreeMap<u32, u32> = BTreeMap::new();
     let on =
         true_csharp(&cx.options) && cx.options.on(Pass::Delegates) && cx.options.on(Pass::Lambdas);
     if !on || bodies.is_empty() || binder.head.incomplete.is_some() {
-        return found;
+        return counts;
     }
     let closure_bodies = cx.options.on(Pass::ClosureBodies);
     let steady = closures::inlinable_sites(binder, closure_bodies, closure_bodies);
     if steady.is_empty() {
-        return found;
+        return counts;
     }
     // An explicit stack: a body nests as deep as its listing does.
     let mut work: Vec<&[tree::Stmt]> = vec![binder.body.as_slice()];
@@ -2335,14 +3050,14 @@ fn bound_in_place_by(
                         continue;
                     };
                     if steady.contains_key(&at) && (!named || reads_as_bound(binder, held, body)) {
-                        found.insert(at);
+                        *counts.entry(at).or_default() += 1;
                     }
                 }
                 _ => {}
             }
         }
     }
-    found
+    counts
 }
 
 /// The bodies of a construct that every form of it writes as statements: written as itself where its pass is on, as the statements it stands for where it is not.

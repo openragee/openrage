@@ -1368,15 +1368,23 @@ fn a_header_says_how_each_native_is_shown_what_the_lists_named_and_what_its_word
 fn an_int_alone_where_32_bits_are_taken_stands_without_its_cast() {
     let names = Names::default();
     let cx = at(&names, Level::Structured);
-    let head = kinds(&[(Var::Local(0), Kind::I32), (Var::Local(1), Kind::Unknown)]);
+    let head = kinds(&[
+        (Var::Local(0), Kind::I32),
+        (Var::Local(1), Kind::Unknown),
+        (Var::Local(2), Kind::U32),
+    ]);
     let stmt = |s: &Stmt| {
         let mut out = String::new();
         Writer::in_context(&mut out, &cx, &head).simple(s)
     };
-    // An argument of a native, a variable of 32 bits and a store of four bytes.
+    // An argument of a native, an unsigned 32-bit variable and a store of four bytes; an `int` keeps `unchecked((int)...)`.
     let passed = Stmt::Eval(native("USE", vec![high(), param(0)]));
     assert_eq!(stmt(&passed), "DEMO.USE(0x9A3B5C7D, p0)");
-    assert_eq!(stmt(&assign(Var::Local(0), high())), "local_0 = 0x9A3B5C7D");
+    assert_eq!(
+        stmt(&assign(Var::Local(0), high())),
+        "local_0 = unchecked((int)0x9A3B5C7D)"
+    );
+    assert_eq!(stmt(&assign(Var::Local(2), high())), "local_2 = 0x9A3B5C7D");
     let store = |kind, value: Expr| Stmt::Store {
         kind,
         addr: param(0),
@@ -1433,7 +1441,11 @@ fn a_parameter_and_a_result_the_project_proves_32_bits_take_an_int_without_its_c
     let param_of = |kind: Kind| Param { kind, cells: 1 };
     let mut project = Project::default();
     let called = Signature {
-        params: vec![param_of(Kind::Unknown), param_of(Kind::I32)],
+        params: vec![
+            param_of(Kind::Unknown),
+            param_of(Kind::U32),
+            param_of(Kind::I32),
+        ],
         returns: 0,
         result: Kind::Unknown,
     };
@@ -1463,7 +1475,7 @@ fn a_parameter_and_a_result_the_project_proves_32_bits_take_an_int_without_its_c
     let mut head = head();
     head.returns = Returns::Cell;
     let body = vec![
-        call(vec![high(), high()]),
+        call(vec![high(), high(), high()]),
         // ⚠ An argument of two cells where the signature has one: nothing after it answers a parameter.
         call(vec![Expr::ZeroSlots(2), high()]),
         tree::Stmt::Return(Some(high())),
@@ -1473,7 +1485,7 @@ fn a_parameter_and_a_result_the_project_proves_32_bits_take_an_int_without_its_c
     let expected = "\
 uint func_000040(Cell p0)
 {
-    func_000100(unchecked((int)0x9A3B5C7D), 0x9A3B5C7D);
+    func_000100(unchecked((int)0x9A3B5C7D), 0x9A3B5C7D, unchecked((int)0x9A3B5C7D));
     func_000100(default(Cells2), unchecked((int)0x9A3B5C7D));
     return 0x9A3B5C7D;
 }
@@ -1483,8 +1495,9 @@ uint func_000040(Cell p0)
     // With no project nothing is proved of either: every cast stays.
     let alone = written_in(&f, &at(&names, Level::Structured));
     assert!(
-        alone
-            .contains("    func_000100(unchecked((int)0x9A3B5C7D), unchecked((int)0x9A3B5C7D));\n"),
+        alone.contains(
+            "    func_000100(unchecked((int)0x9A3B5C7D), unchecked((int)0x9A3B5C7D), unchecked((int)0x9A3B5C7D));\n"
+        ),
         "{alone}"
     );
     assert!(
@@ -1796,7 +1809,12 @@ fn an_int_constant_handed_to_a_slot_whose_every_function_takes_32_bits_stands_wi
     facts.slots.insert(3, held);
     project.types.insert(owner, facts);
     let one = |kind: Kind| Param { kind, cells: 1 };
-    let params = vec![one(Kind::Unknown), one(Kind::I32), one(Kind::Unknown)];
+    let params = vec![
+        one(Kind::Unknown),
+        one(Kind::U32),
+        one(Kind::I32),
+        one(Kind::Unknown),
+    ];
     project.slot_params.insert(held, params);
     let call = Expr::Call {
         callee: Callee::Virtual {
@@ -1805,19 +1823,23 @@ fn an_int_constant_handed_to_a_slot_whose_every_function_takes_32_bits_stands_wi
             ty: owner.to_string(),
             slot: 3,
         },
-        args: vec![param(0), high(), high()],
+        args: vec![param(0), high(), high(), high()],
         returns: Some(0),
     };
     let names = Names::default();
     let cx = Context::new(&names, &project, Options::at(Level::Structured));
     assert_eq!(
         sharp_in(&head(), &cx, &call),
-        format!("{owner}.Method_3(p0, 0x9A3B5C7D, unchecked((int)0x9A3B5C7D))")
+        format!(
+            "{owner}.Method_3(p0, 0x9A3B5C7D, unchecked((int)0x9A3B5C7D), unchecked((int)0x9A3B5C7D))"
+        )
     );
     // ⚠ Of a slot no line states the parameters of, the cast says how the cell is filled.
     assert_eq!(
         sharp_in(&head(), &at(&names, Level::Structured), &call),
-        format!("{owner}.Method_3(p0, unchecked((int)0x9A3B5C7D), unchecked((int)0x9A3B5C7D))")
+        format!(
+            "{owner}.Method_3(p0, unchecked((int)0x9A3B5C7D), unchecked((int)0x9A3B5C7D), unchecked((int)0x9A3B5C7D))"
+        )
     );
 }
 
@@ -2655,4 +2677,309 @@ fn typed_zero_bytes_and_bitwise_truthy_and_default_idioms_read_back() {
     assert!(!text.contains("!= 0"), "{text}");
     reparse::agrees_source_with(&f, &text, cx.options, false, &project)
         .expect("typed zero_bytes, default idioms, and bitwise truthy read back");
+}
+
+#[test]
+fn reference_typed_field_load_compares_with_null_on_both_sides_and_reads_back() {
+    use crate::gta6::script::reparse;
+    let owner = TypeKey(0x0000_0001_0000_0F01);
+    let dict = TypeKey(0x0000_0001_0000_0F02);
+    let mut project = Project::default();
+    project.fields.insert(
+        owner,
+        vec![FieldFacts {
+            offset: 0x288,
+            bytes: 8,
+            kind: Kind::Object(dict.to_string()),
+        }],
+    );
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::Object(owner.to_string())),
+        (
+            Var::Param(1),
+            Kind::Array(Box::new(Kind::Object(dict.to_string()))),
+        ),
+    ]);
+    h.params = 2;
+    let field_load = || load(Scalar::U64, param(0), 0x288);
+    let arr_elem = || intrinsic("array_get_u64", vec![param(1), Expr::Const(Const::i32(0))]);
+    let eq_right = Expr::Binary {
+        op: BinOp::Eq,
+        at: Kind::U64,
+        l: Box::new(field_load()),
+        r: Box::new(int(0)),
+    };
+    let eq_left = Expr::Binary {
+        op: BinOp::Ne,
+        at: Kind::U64,
+        l: Box::new(int(0)),
+        r: Box::new(field_load()),
+    };
+    let gt_zero = Expr::Binary {
+        op: BinOp::Gt,
+        at: Kind::U64,
+        l: Box::new(field_load()),
+        r: Box::new(int(0)),
+    };
+    let elem_eq = Expr::Binary {
+        op: BinOp::Eq,
+        at: Kind::U64,
+        l: Box::new(arr_elem()),
+        r: Box::new(int(0)),
+    };
+    let body = vec![
+        tree::Stmt::If {
+            cond: eq_right,
+            then: vec![tree::Stmt::Return(None)],
+            els: Vec::new(),
+        },
+        tree::Stmt::If {
+            cond: eq_left,
+            then: vec![tree::Stmt::Return(None)],
+            els: Vec::new(),
+        },
+        tree::Stmt::If {
+            cond: gt_zero,
+            then: vec![tree::Stmt::Return(None)],
+            els: Vec::new(),
+        },
+        tree::Stmt::If {
+            cond: elem_eq,
+            then: vec![tree::Stmt::Return(None)],
+            els: Vec::new(),
+        },
+    ];
+    let f = function_of(h, body);
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(text.contains("if (p0.f_288 == null)"), "{text}");
+    assert!(text.contains("if (null != p0.f_288)"), "{text}");
+    assert!(text.contains("if (p0.f_288 != null)"), "{text}");
+    assert!(text.contains("if (p1[0] == null)"), "{text}");
+    reparse::agrees_source_with(&f, &text, cx.options, false, &project)
+        .expect("reference field and array element null comparisons read back");
+}
+
+#[test]
+fn high_bit_hex_into_i32_targets_wraps_in_unchecked_int_and_reads_back() {
+    use crate::gta6::script::project::{Param, Signature};
+    use crate::gta6::script::reparse;
+    let owner = TypeKey(0x0000_0001_0000_0F10);
+    let mut project = Project::default();
+    project.fields.insert(
+        owner,
+        vec![FieldFacts {
+            offset: 0x2BC,
+            bytes: 4,
+            kind: Kind::I32,
+        }],
+    );
+    project.signatures.insert(
+        FunctionKey::new(0x1122_3344, 0x40),
+        Signature {
+            params: vec![Param {
+                kind: Kind::Object(owner.to_string()),
+                cells: 1,
+            }],
+            returns: 1,
+            result: Kind::I32,
+        },
+    );
+    project.signatures.insert(
+        FunctionKey::new(0x1122_3344, 0x200),
+        Signature {
+            params: vec![Param {
+                kind: Kind::I32,
+                cells: 1,
+            }],
+            returns: 0,
+            result: Kind::Unknown,
+        },
+    );
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::Object(owner.to_string())),
+        (Var::Local(0), Kind::I32),
+    ]);
+    h.returns = Returns::Cell;
+    let u32_high = constant_of(0xABD0_9F09, Kind::U32);
+    let i32_high = constant_of(0xBE88_C2FE, Kind::I32);
+    let call_i32 = Expr::Call {
+        callee: Callee::Local {
+            at: 0x200,
+            name: "func_000200".to_owned(),
+        },
+        args: vec![u32_high.clone()],
+        returns: Some(0),
+    };
+    let body = vec![
+        simple(Stmt::Store {
+            kind: StoreKind::I32,
+            addr: param(0),
+            offset: 0x2BC,
+            value: u32_high.clone(),
+        }),
+        simple(assign(Var::Local(0), i32_high)),
+        simple(Stmt::Eval(call_i32)),
+        tree::Stmt::Return(Some(u32_high)),
+    ];
+    let f = function_of(h, body);
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(
+        text.contains("p0.f_2BC = unchecked((int)0xABD09F09);"),
+        "{text}"
+    );
+    assert!(
+        text.contains("int local_0 = unchecked((int)0xBE88C2FE);"),
+        "{text}"
+    );
+    assert!(
+        text.contains("func_000200(unchecked((int)0xABD09F09));"),
+        "{text}"
+    );
+    assert!(
+        text.contains("return unchecked((int)0xABD09F09);"),
+        "{text}"
+    );
+    reparse::agrees_source_with(&f, &text, cx.options, false, &project)
+        .expect("unchecked((int)0x...) into i32 targets reads back");
+}
+
+#[test]
+fn bool_meeting_integer_in_bitwise_or_ordering_wraps_in_as_i32_and_reads_back() {
+    use crate::gta6::script::reparse;
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::I32),
+        (Var::Param(1), Kind::I32),
+        (Var::Param(2), Kind::U64),
+        (Var::Local(0), Kind::Bool),
+    ]);
+    h.params = 3;
+    let eq_zero = Expr::Binary {
+        op: BinOp::Eq,
+        at: Kind::I32,
+        l: Box::new(param(0)),
+        r: Box::new(int(0)),
+    };
+    let bit_and = Expr::Binary {
+        op: BinOp::Ne,
+        at: Kind::I32,
+        l: Box::new(Expr::Binary {
+            op: BinOp::And,
+            at: Kind::I32,
+            l: Box::new(eq_zero.clone()),
+            r: Box::new(param(1)),
+        }),
+        r: Box::new(int(0)),
+    };
+    let bit_or_right = Expr::Binary {
+        op: BinOp::Or,
+        at: Kind::I32,
+        l: Box::new(param(1)),
+        r: Box::new(local(0)),
+    };
+    let ord = Expr::Binary {
+        op: BinOp::Lt,
+        at: Kind::I32,
+        l: Box::new(eq_zero),
+        r: Box::new(param(1)),
+    };
+    let u64_and = Expr::Binary {
+        op: BinOp::And,
+        at: Kind::U64,
+        l: Box::new(local(0)),
+        r: Box::new(param(2)),
+    };
+    let body = vec![
+        tree::Stmt::If {
+            cond: bit_and,
+            then: vec![tree::Stmt::Return(None)],
+            els: Vec::new(),
+        },
+        simple(assign(Var::Local(1), bit_or_right)),
+        tree::Stmt::If {
+            cond: ord,
+            then: vec![tree::Stmt::Return(None)],
+            els: Vec::new(),
+        },
+        simple(assign(Var::Local(2), u64_and)),
+    ];
+    let f = function_of(h, body);
+    let names = Names::default();
+    let cx = at(&names, Level::Source);
+    let text = written_in(&f, &cx);
+    assert!(text.contains("if ((as_i32(p0 == 0) & p1) != 0)"), "{text}");
+    assert!(text.contains("p1 | as_i32(local_0);"), "{text}");
+    assert!(text.contains("if (as_i32(p0 == 0) < p1)"), "{text}");
+    assert!(text.contains("as_u64(local_0) & p2;"), "{text}");
+    reparse::agrees_source(&f, &text, cx.options, false)
+        .expect("bool-to-int coercion in bitwise/ordering ops reads back");
+}
+
+#[test]
+fn unfixed_address_of_global_array_element_and_object_field_uses_addr_ref_and_reads_back() {
+    use crate::gta6::script::reparse;
+    let owner = TypeKey(0x0000_0001_0000_0F20);
+    let mut project = Project::default();
+    project.fields.insert(
+        owner,
+        vec![FieldFacts {
+            offset: 8,
+            bytes: 12,
+            kind: Kind::Unknown,
+        }],
+    );
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::Object(owner.to_string())),
+        (Var::Param(1), Kind::Array(Box::new(Kind::I32))),
+        (Var::Local(0), Kind::I32),
+    ]);
+    h.params = 2;
+    let global_addr = Expr::AddrOf {
+        var: Var::Global {
+            program: 0x1122_3344,
+            offset: 0,
+            statics: false,
+        },
+        cell: 0,
+    };
+    let elem_addr = intrinsic(
+        "array_element_address",
+        vec![param(1), Expr::Const(Const::i32(0))],
+    );
+    let field_addr = Expr::ByteOffset {
+        addr: Box::new(param(0)),
+        offset: Box::new(int(8)),
+    };
+    let local_addr = address(Var::Local(0), 0);
+    let body = vec![
+        simple(Stmt::StoreBytes {
+            addr: global_addr,
+            offset: 0,
+            bytes: 4,
+            value: int(1),
+        }),
+        simple(Stmt::ZeroBytes {
+            addr: field_addr,
+            bytes: 12,
+        }),
+        simple(Stmt::Eval(native("USE", vec![elem_addr, local_addr]))),
+    ];
+    let f = function_of(h, body);
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(
+        text.contains("store_bytes(addr(ref Global_0), 0x0, 4, 1);"),
+        "{text}"
+    );
+    assert!(text.contains("zero_bytes(addr(ref p0.f_8), 12);"), "{text}");
+    assert!(
+        text.contains("DEMO.USE(addr(ref p1[0]), &local_0);"),
+        "{text}"
+    );
+    reparse::agrees_source_with(&f, &text, cx.options, false, &project)
+        .expect("addr(ref ...) for unfixed globals, fields and array elements reads back");
 }

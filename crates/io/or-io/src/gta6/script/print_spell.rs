@@ -132,6 +132,31 @@ pub(super) fn narrow_literal(c: &Const) -> Option<String> {
     cast.then(|| format!("0x{:08X}", value as u32))
 }
 
+/// Wraps a high-bit 32-bit hex literal (`0x80000000..=0xFFFFFFFF`, which C# types as `uint`) in `unchecked((int)...)` for an `int` target, preserving any trailing `/* ... */` comment.
+pub(super) fn unchecked_int(text: String) -> String {
+    let (head, tail) = match text.split_once(" /*") {
+        Some((head, tail)) => (head, Some(tail)),
+        None => (text.as_str(), None),
+    };
+    let Some(hex) = head.strip_prefix("0x") else {
+        return text;
+    };
+    if hex.is_empty() || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return text;
+    }
+    let Ok(bits) = u64::from_str_radix(hex, 16) else {
+        return text;
+    };
+    if bits > i32::MAX as u64 && bits <= u32::MAX as u64 {
+        match tail {
+            Some(tail) => format!("unchecked((int){head}) /*{tail}"),
+            None => format!("unchecked((int){head})"),
+        }
+    } else {
+        text
+    }
+}
+
 /// The float whose bits a 32-bit integer constant is, where that float is a round one: of few digits and of a size a script states.
 // ⚠ Said beside the constant and never in its place: the bits alone prove no kind.
 pub(super) fn round_float(c: &Const) -> Option<f32> {
@@ -388,11 +413,11 @@ impl Writer<'_> {
             .map(|float| literal(&Const::f32(float)))
     }
 
-    /// `e` where it stands alone in a place that takes 32 bits: an `int` constant without its cast, and a float under a 32-bit reading as the float; `None` for anything else.
+    /// `e` where it stands alone in a place that takes 32 bits: an `int` constant without its cast (unless `signed_i32` says the target is C# `int`, which refuses an implicit `uint` hex literal), and a float under a 32-bit reading as the float; `None` for anything else.
     // ⚠ Never for an operand: `x < 0x9A3B5C7D` compares with a `uint` in C#, and `x + 1.0f` adds floats.
     // `exact` says the place holds 32 bits and no more; an argument of a native is taken as 32
     // bits by the words of the header alone, so a float's reading stays written there.
-    pub(super) fn narrow(&mut self, e: &Expr, exact: bool) -> Option<String> {
+    pub(super) fn narrow_for(&mut self, e: &Expr, exact: bool, signed_i32: bool) -> Option<String> {
         if !self.sharp {
             return None;
         }
@@ -402,13 +427,20 @@ impl Writer<'_> {
         let e = bits(e);
         // Either arm of a choice stands where the choice does.
         if let Expr::Select { cond, then, els } = e {
-            let (a, b) = (self.narrow(then, exact), self.narrow(els, exact));
+            let (a, b) = (
+                self.narrow_for(then, exact, signed_i32),
+                self.narrow_for(els, exact, signed_i32),
+            );
             if a.is_none() && b.is_none() {
                 return None;
             }
             let cond = self.cond(cond, 2);
             let a = a.unwrap_or_else(|| self.expr(bits(then), 2));
             let b = b.unwrap_or_else(|| self.expr(bits(els), 2));
+            let (a, b) = match signed_i32 {
+                true => (unchecked_int(a), unchecked_int(b)),
+                false => (a, b),
+            };
             return Some(format!("{cond} ? {a} : {b}"));
         }
         let (mut inner, mut read) = (e, false);
@@ -430,6 +462,7 @@ impl Writer<'_> {
         let folded = folded(e)?;
         match self.listed(&folded) {
             true => Some(self.constant(&folded).0),
+            false if signed_i32 => None,
             false => narrow_literal(&folded),
         }
     }

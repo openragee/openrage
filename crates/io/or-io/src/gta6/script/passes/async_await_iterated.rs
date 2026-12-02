@@ -12,7 +12,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::gta6::script::class::{Class, Field, Method, Unit};
-use crate::gta6::script::ir::{Callee, Expr, FunctionKey, Stmt, TypeKey, Var};
+use crate::gta6::script::ir::{
+    Callee, Expr, FunctionKey, Returns, Stmt, TypeKey, Var, FUNCTION_OFFSET,
+};
 use crate::gta6::script::tree::{self, Sugar};
 use crate::gta6::script::{print, Context};
 
@@ -166,12 +168,11 @@ fn reads_field(e: &Expr, at: u32, bytes: u32) -> bool {
     fits && loads > 0 && named == loads
 }
 
-/// Whether a method is one an enumerator's class holds beside `MoveNext`: the value got, a reset that does nothing, a dispose that only stores constants into the object, or an enumerable's `GetEnumerator`.
+/// Whether a method is a straight-line method an enumerator's class holds beside `MoveNext`: the value got, a reset that does nothing, or a dispose that only stores constants into the object.
 fn compilers(method: &Method, layout: &Layout) -> bool {
     let body = &method.function.body;
     let Some(flat) = straight(body) else {
-        // Only `GetEnumerator` tests, and it is read apart.
-        return true;
+        return false;
     };
     match flat.as_slice() {
         [] | [tree::Stmt::Return(None)] => true,
@@ -190,6 +191,429 @@ fn compilers(method: &Method, layout: &Layout) -> bool {
             _ => false,
         }),
     }
+}
+
+/// Whether `method` has the signature and branching shape of an enumerable's `GetEnumerator`.
+fn is_getter(method: &Method) -> bool {
+    !method.is_static
+        && method.function.head.params == 1
+        && method.function.head.returns == Returns::Cell
+        && straight(&method.function.body).is_none()
+}
+
+/// The non-intrinsic callee a call invokes, compared by target identity rather than display name.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum CalleeKey {
+    Local(u32),
+    Import(u32, u32),
+    Native(u64),
+    Builtin(u32, u32),
+    Virtual(String, u32),
+}
+
+impl CalleeKey {
+    fn of(callee: &Callee) -> Option<CalleeKey> {
+        Some(match callee {
+            Callee::Local { at, .. } => CalleeKey::Local(*at),
+            Callee::Import { program, at, .. } => {
+                CalleeKey::Import(*program, *at & FUNCTION_OFFSET)
+            }
+            Callee::Native { hash, .. } => CalleeKey::Native(*hash),
+            Callee::Builtin { ty, method, .. } => CalleeKey::Builtin(*ty, *method),
+            Callee::Virtual { ty, slot, .. } => CalleeKey::Virtual(ty.clone(), *slot),
+            Callee::Intrinsic { .. } => return None,
+        })
+    }
+}
+
+/// What `MoveNext` accesses and calls, used to verify that a branching `Dispose` carries only equivalent cleanup.
+struct Cleanup<'a> {
+    class: &'a Class,
+    step_at: u32,
+    current: u32,
+    fields: BTreeSet<u32>,
+    callees: BTreeSet<CalleeKey>,
+    globals: BTreeSet<Var>,
+}
+
+impl<'a> Cleanup<'a> {
+    fn of(class: &'a Class, step: &tree::Function, current: u32) -> Cleanup<'a> {
+        let shown = kick::written(step);
+        let fields = reached(step);
+        let mut callees = BTreeSet::new();
+        let mut globals = BTreeSet::new();
+        tree::each_expr(&shown.body, &mut |top| {
+            top.walk(&mut |e| {
+                if let Expr::Call { callee, .. } = e {
+                    callees.extend(CalleeKey::of(callee));
+                }
+            });
+        });
+        tree::each_simple(&shown.body, &mut |stmt| {
+            for target in stmt.targets() {
+                if matches!(target, Var::Global { .. }) {
+                    globals.insert(*target);
+                }
+            }
+            if let Stmt::Store { addr, .. }
+            | Stmt::StoreBytes { addr, .. }
+            | Stmt::ZeroBytes { addr, .. }
+            | Stmt::StepI32 { addr, .. }
+            | Stmt::StoreF32Slots { addr, .. } = stmt
+            {
+                addr.walk(&mut |e| {
+                    if let Expr::AddrOf {
+                        var: var @ Var::Global { .. },
+                        ..
+                    } = e
+                    {
+                        globals.insert(*var);
+                    }
+                });
+            }
+        });
+        Cleanup {
+            class,
+            step_at: step.head.at,
+            current,
+            fields,
+            callees,
+            globals,
+        }
+    }
+}
+
+/// Maximum nesting depth of `<>m__Finally` helper calls admitted from `Dispose`.
+const DISPOSE_DEPTH: usize = 4;
+
+/// The byte offset into `p0` (`this`) that `addr + offset` addresses, if `addr` is `p0` with constant byte offsets.
+fn param0_offset(addr: &Expr, offset: u32) -> Option<u32> {
+    match unwide(addr) {
+        Expr::Var(Var::Param(0)) => Some(offset),
+        Expr::ByteOffset {
+            addr: inner,
+            offset: by,
+        } => {
+            let by = u32::try_from(constant(by)?.bits).ok()?;
+            param0_offset(inner, by.checked_add(offset)?)
+        }
+        _ => None,
+    }
+}
+
+/// Whether `addr` takes the address of any global variable not in `allowed`.
+fn writes_unknown_global(addr: &Expr, allowed: &BTreeSet<Var>) -> bool {
+    let mut bad = false;
+    addr.walk(&mut |e| {
+        if let Expr::AddrOf {
+            var: var @ Var::Global { .. },
+            ..
+        } = e
+        {
+            bad |= !allowed.contains(var);
+        }
+    });
+    bad
+}
+
+/// Whether `body` holds any `try` with a `catch` handler (which `desugar` drops).
+fn has_catch(body: &[tree::Stmt]) -> bool {
+    let mut found = false;
+    tree::each_sugar(body, &mut |sugar| {
+        if let Sugar::Try { catches, .. } = sugar {
+            found |= !catches.is_empty();
+        }
+    });
+    found
+}
+
+/// Whether a desugared body contains any backward `goto` (which could form a loop).
+fn has_backward_goto(body: &[tree::Stmt]) -> bool {
+    let mut labels: BTreeMap<tree::Label, usize> = BTreeMap::new();
+    let mut gotos: Vec<(usize, tree::Label)> = Vec::new();
+    let mut pos = 0usize;
+    let mut walk: Vec<(&[tree::Stmt], usize)> = vec![(body, 0)];
+    while let Some((list, idx)) = walk.last_mut() {
+        if *idx >= list.len() {
+            walk.pop();
+            continue;
+        }
+        let stmt = &list[*idx];
+        *idx += 1;
+        pos += 1;
+        match stmt {
+            tree::Stmt::Label(label) => {
+                labels.insert(*label, pos);
+            }
+            tree::Stmt::Goto(label) => gotos.push((pos, *label)),
+            tree::Stmt::If { then, els, .. } => {
+                walk.push((els, 0));
+                walk.push((then, 0));
+            }
+            tree::Stmt::Switch { cases, .. } => {
+                for case in cases.iter().rev() {
+                    walk.push((&case.body, 0));
+                }
+            }
+            _ => {}
+        }
+    }
+    gotos
+        .into_iter()
+        .any(|(at, label)| labels.get(&label).is_none_or(|target| *target <= at))
+}
+
+/// Whether `method` is a compiler-emitted `Dispose` state-switch / conditional-finally dispatcher
+/// (when `require_state` is true) or a `<>m__Finally` helper called by one, whose cleanup is already
+/// carried by `MoveNext`.
+fn verify_cleanup(
+    method: &Method,
+    cleanup: &Cleanup<'_>,
+    require_state: bool,
+    depth: usize,
+    helpers: &mut BTreeSet<u32>,
+) -> bool {
+    let head = &method.function.head;
+    if method.is_static
+        || head.params != 1
+        || head.returns != Returns::Void
+        || head.incomplete.is_some()
+        || has_catch(&method.function.body)
+    {
+        return false;
+    }
+    let flat = tree::desugar(method.function.body.clone());
+    if has_backward_goto(&flat) {
+        return false;
+    }
+    let no_zeros = BTreeSet::new();
+    let mut touches_state = false;
+    let mut called_helpers: BTreeSet<u32> = BTreeSet::new();
+
+    let check_expr = |top: &Expr,
+                      touches_state: &mut bool,
+                      called_helpers: &mut BTreeSet<u32>,
+                      fair: &mut usize|
+     -> bool {
+        let mut ok = true;
+        top.walk(&mut |e| match e {
+            Expr::NewObject(_) | Expr::NewArray { .. } => ok = false,
+            Expr::Load { addr, offset, .. } => {
+                if let Some(at) = param0_offset(addr, *offset) {
+                    if at == yields::STATE {
+                        *touches_state = true;
+                        *fair += 1;
+                    } else if at >= cleanup.current && cleanup.fields.contains(&at) {
+                        *fair += 1;
+                    } else {
+                        ok = false;
+                    }
+                }
+            }
+            Expr::LoadBytes { addr, offset, .. } => {
+                if let Some(at) = param0_offset(addr, *offset) {
+                    if at >= cleanup.current && cleanup.fields.contains(&at) {
+                        *fair += 1;
+                    } else {
+                        ok = false;
+                    }
+                }
+            }
+            Expr::Call { callee, args, .. } => {
+                // Direct call to a `<>m__Finally` helper on the same enumerator class.
+                match (callee, args.as_slice()) {
+                    (Callee::Local { at, .. }, [only])
+                        if *at != cleanup.step_at
+                            && *at != head.at
+                            && *unwide(only) == Expr::Var(Var::Param(0))
+                            && cleanup
+                                .class
+                                .methods
+                                .iter()
+                                .any(|m| m.function.head.at == *at) =>
+                    {
+                        called_helpers.insert(*at);
+                        *fair += 1;
+                        return;
+                    }
+                    _ => {}
+                }
+                if CalleeKey::of(callee).is_some_and(|key| !cleanup.callees.contains(&key)) {
+                    ok = false;
+                    return;
+                }
+                for arg in args {
+                    if param0_offset(arg, 0)
+                        .is_some_and(|at| at >= cleanup.current && cleanup.fields.contains(&at))
+                    {
+                        *fair += 1;
+                    }
+                }
+            }
+            _ => {}
+        });
+        ok
+    };
+
+    let count_p0 = |top: &Expr| -> usize {
+        let mut n = 0usize;
+        top.walk(&mut |e| {
+            n += usize::from(matches!(
+                e,
+                Expr::Var(Var::Param(0))
+                    | Expr::AddrOf {
+                        var: Var::Param(0),
+                        ..
+                    }
+            ));
+        });
+        n
+    };
+
+    let check_simple =
+        |stmt: &Stmt, touches_state: &mut bool, called_helpers: &mut BTreeSet<u32>| -> bool {
+            if stmt.targets().contains(&Var::Param(0)) {
+                return false;
+            }
+            for target in stmt.targets() {
+                if matches!(target, Var::Global { .. }) && !cleanup.globals.contains(target) {
+                    return false;
+                }
+            }
+            let mut named = 0usize;
+            let mut fair = 0usize;
+            let mut ok = true;
+            stmt.each_expr(&mut |top| {
+                named += count_p0(top);
+                ok &= check_expr(top, touches_state, called_helpers, &mut fair);
+            });
+            if !ok {
+                return false;
+            }
+            match stmt {
+                Stmt::Store {
+                    addr,
+                    offset,
+                    value,
+                    ..
+                } => {
+                    if let Some(at) = param0_offset(addr, *offset) {
+                        if at == yields::STATE && constant(value).is_some() {
+                            *touches_state = true;
+                            fair += 1;
+                        } else if at >= cleanup.current
+                            && (constant(value).is_some() || kick::blank(value, &no_zeros))
+                        {
+                            fair += 1;
+                        } else {
+                            return false;
+                        }
+                    } else if writes_unknown_global(addr, &cleanup.globals) {
+                        return false;
+                    }
+                }
+                Stmt::StoreBytes {
+                    addr,
+                    offset,
+                    value,
+                    ..
+                } => {
+                    if let Some(at) = param0_offset(addr, *offset) {
+                        if at >= cleanup.current && kick::blank(value, &no_zeros) {
+                            fair += 1;
+                        } else {
+                            return false;
+                        }
+                    } else if writes_unknown_global(addr, &cleanup.globals) {
+                        return false;
+                    }
+                }
+                Stmt::ZeroBytes { addr, .. } => {
+                    if let Some(at) = param0_offset(addr, 0) {
+                        if at >= cleanup.current {
+                            fair += 1;
+                        } else {
+                            return false;
+                        }
+                    } else if writes_unknown_global(addr, &cleanup.globals) {
+                        return false;
+                    }
+                }
+                Stmt::StepI32 { addr, .. } | Stmt::StoreF32Slots { addr, .. }
+                    if writes_unknown_global(addr, &cleanup.globals) =>
+                {
+                    return false;
+                }
+                _ => {}
+            }
+            named == fair
+        };
+
+    let mut work: Vec<&[tree::Stmt]> = vec![&flat];
+    while let Some(list) = work.pop() {
+        for stmt in list {
+            match stmt {
+                tree::Stmt::Simple(simple) => {
+                    if !check_simple(simple, &mut touches_state, &mut called_helpers) {
+                        return false;
+                    }
+                }
+                tree::Stmt::If { cond, then, els } => {
+                    let mut fair = 0usize;
+                    if !check_expr(cond, &mut touches_state, &mut called_helpers, &mut fair)
+                        || count_p0(cond) != fair
+                    {
+                        return false;
+                    }
+                    work.push(then);
+                    work.push(els);
+                }
+                tree::Stmt::Switch { value, cases } => {
+                    let mut fair = 0usize;
+                    if !check_expr(value, &mut touches_state, &mut called_helpers, &mut fair)
+                        || count_p0(value) != fair
+                    {
+                        return false;
+                    }
+                    for case in cases {
+                        work.push(&case.body);
+                    }
+                }
+                tree::Stmt::Return(None)
+                | tree::Stmt::Break
+                | tree::Stmt::Goto(_)
+                | tree::Stmt::Label(_)
+                | tree::Stmt::Unreachable => {}
+                _ => return false,
+            }
+        }
+    }
+
+    if require_state && !touches_state {
+        return false;
+    }
+
+    for target_at in called_helpers {
+        if helpers.contains(&target_at) {
+            continue;
+        }
+        if depth == 0 {
+            return false;
+        }
+        let Some(target) = cleanup
+            .class
+            .methods
+            .iter()
+            .find(|m| m.function.head.at == target_at)
+        else {
+            return false;
+        };
+        if !verify_cleanup(target, cleanup, false, depth - 1, helpers) {
+            return false;
+        }
+        helpers.insert(target_at);
+    }
+    true
 }
 
 /// What the object one function makes holds: its type, and each field it stores, by offset; `None` where the function does more than make it, store into it and return it.
@@ -560,10 +984,6 @@ fn one(unit: &mut Unit, key: TypeKey, cx: &Context<'_>) -> Result<Vec<Written>, 
                 .find(|at| *at > yields::STATE)
         })
         .ok_or(Kept::Field)?;
-    let enumerable = class.methods.iter().any(|method| {
-        straight(&method.function.body).is_none()
-            && method.function.head.at != step.function.head.at
-    });
     let bytes = (class.fields.iter())
         .find(|field| field.offset == current && !field.is_static)
         .map_or(8, |field| field.bytes);
@@ -580,7 +1000,30 @@ fn one(unit: &mut Unit, key: TypeKey, cx: &Context<'_>) -> Result<Vec<Written>, 
     let others: Vec<&Method> = (others.into_iter())
         .filter(|method| !ctors.contains_key(&method.function.head.at))
         .collect();
-    if let Some(other) = others.iter().find(|method| !compilers(method, &layout)) {
+    let getters: Vec<&Method> = others
+        .iter()
+        .copied()
+        .filter(|method| is_getter(method))
+        .collect();
+    let enumerable = !getters.is_empty();
+    let cleanup = Cleanup::of(class, &bare, current);
+    let mut disposes: BTreeSet<u32> = BTreeSet::new();
+    let mut finally_helpers: BTreeSet<u32> = BTreeSet::new();
+    for method in &others {
+        if !is_getter(method)
+            && !compilers(method, &layout)
+            && verify_cleanup(method, &cleanup, true, DISPOSE_DEPTH, &mut finally_helpers)
+        {
+            disposes.insert(method.function.head.at);
+        }
+    }
+    if let Some(other) = others.iter().find(|method| {
+        let at = method.function.head.at;
+        !is_getter(method)
+            && !compilers(method, &layout)
+            && !disposes.contains(&at)
+            && !finally_helpers.contains(&at)
+    }) {
         return Err(Kept::Method(other.function.head.at));
     }
     let fields = class.fields.clone();
@@ -641,11 +1084,8 @@ fn one(unit: &mut Unit, key: TypeKey, cx: &Context<'_>) -> Result<Vec<Written>, 
     let read = reached(&bare);
     let holds: BTreeMap<u32, (Held, u32)> = match enumerable {
         true => {
-            let getters: Vec<&&Method> = (others.iter())
-                .filter(|method| straight(&method.function.body).is_none())
-                .collect();
             let mut agreed: Option<BTreeMap<u32, (Held, u32)>> = None;
-            for getter in getters {
+            for getter in &getters {
                 let handed = handed_on(&getter.function, &stored, (key, &ctors), &read)
                     .ok_or(Kept::Handed)?;
                 match &agreed {
@@ -707,7 +1147,7 @@ fn one(unit: &mut Unit, key: TypeKey, cx: &Context<'_>) -> Result<Vec<Written>, 
         .filter(|field| field.offset >= current && Some(field.offset) != layout.thread)
         .cloned()
         .collect();
-    let hoisted = hoist::hoisted_at(
+    let mut hoisted = hoist::hoisted_at(
         &bare,
         Machine::Param,
         &declared,
@@ -717,9 +1157,7 @@ fn one(unit: &mut Unit, key: TypeKey, cx: &Context<'_>) -> Result<Vec<Written>, 
         hoist::Filled::of(cx),
     )
     .ok_or(Kept::Hoisted)?;
-    if !hoisted.unset().is_empty() {
-        return Err(Kept::Hoisted);
-    }
+    hoisted.zero_unset();
 
     // Nothing else may name the class: its type, or a method of it.
     // ⚠ A method of it reached through a slot from outside is reached by no name: only code that

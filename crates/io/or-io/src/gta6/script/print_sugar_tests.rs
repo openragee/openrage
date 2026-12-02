@@ -954,6 +954,184 @@ fn generalized_field_store_and_value_type_offset_zero_read_back() {
         .expect("generalized field_store and 1-cell value offset 0 read back");
 }
 
+#[test]
+fn made_in_place_inlines_into_throw_yield_and_method_receiver_and_reads_back() {
+    use crate::gta6::script::reparse;
+    let names = Names::default();
+    let cx = at(&names, Level::Source);
+
+    // 1. `throw new T(p0);`
+    let ctor_parts = || {
+        vec![
+            assign(Var::Local(0), Expr::NewObject(object())),
+            Stmt::Eval(local_call(0x100, vec![local(0), param(0)])),
+        ]
+    };
+    let throw_f = function_of(
+        head(),
+        vec![
+            group(Group::Construct, ctor_parts()),
+            sugar(Sugar::Throw(Box::new(Stmt::Eval(builtin(
+                "System.Throw",
+                vec![local(0)],
+            ))))),
+        ],
+    );
+    let throw_text = written_in(&throw_f, &cx);
+    assert!(
+        throw_text.contains("    throw new type_00000000000000AB(p0);\n"),
+        "{throw_text}"
+    );
+    reparse::agrees_source(&throw_f, &throw_text, cx.options, false)
+        .expect("throw new T(p0) reads back");
+    let no_try = cx.options.without(Pass::Try);
+    let no_try_text = written_in(&throw_f, &Context::new(&names, Project::empty(), no_try));
+    reparse::agrees_source(&throw_f, &no_try_text, no_try, false)
+        .expect("throw with Pass::Try off reads back");
+
+    // 2. `yield return new T(p0);` and `yield return new T[4];`
+    let yield_obj = function_of(
+        head(),
+        vec![
+            group(Group::Construct, ctor_parts()),
+            sugar(Sugar::Yield {
+                value: vec![store(StoreKind::Ref, param(0), 0x10, local(0))],
+                suspend: vec![tree::Stmt::Return(Some(int(1)))],
+                resumed: Label::Block(1),
+                resume: Vec::new(),
+            }),
+        ],
+    );
+    let yield_text = written_in(&yield_obj, &cx);
+    assert!(
+        yield_text.contains("    yield return new type_00000000000000AB(p0);\n"),
+        "{yield_text}"
+    );
+    reparse::agrees_source(&yield_obj, &yield_text, cx.options, false)
+        .expect("yield return new T(p0) reads back");
+    let no_iter = cx.options.without(Pass::Iterators);
+    let no_iter_text = written_in(&yield_obj, &Context::new(&names, Project::empty(), no_iter));
+    reparse::agrees_source(&yield_obj, &no_iter_text, no_iter, false)
+        .expect("yield with Pass::Iterators off reads back");
+
+    let yield_arr = function_of(
+        head(),
+        vec![
+            simple(assign(
+                Var::Local(0),
+                Expr::NewArray {
+                    ty: object(),
+                    len: Box::new(int(4)),
+                    wrapper: "new_arr".to_owned(),
+                },
+            )),
+            sugar(Sugar::Yield {
+                value: vec![store(StoreKind::Ref, param(0), 0x10, local(0))],
+                suspend: vec![tree::Stmt::Return(Some(int(1)))],
+                resumed: Label::Block(2),
+                resume: Vec::new(),
+            }),
+        ],
+    );
+    let yield_arr_text = written_in(&yield_arr, &cx);
+    assert!(
+        yield_arr_text.contains("    yield return new type_00000000000000AB[4];\n"),
+        "{yield_arr_text}"
+    );
+    reparse::agrees_source(&yield_arr, &yield_arr_text, cx.options, false)
+        .expect("yield return new T[4] reads back");
+
+    // 3. `new T(p0).func_000200(p1);` and `Cell local_1 = new T(p0).func_000200(p1);`
+    let mut h = head();
+    h.params = 2;
+    let method_call = Expr::sugar(
+        ExprSugar::Method,
+        local_call(0x200, vec![local(0), param(1)]),
+    );
+    let eval_recv = function_of(
+        h.clone(),
+        vec![
+            group(Group::Construct, ctor_parts()),
+            simple(Stmt::Eval(method_call.clone())),
+        ],
+    );
+    let eval_text = written_in(&eval_recv, &cx);
+    assert!(
+        eval_text.contains("    new type_00000000000000AB(p0).func_000200(p1);\n"),
+        "{eval_text}"
+    );
+    reparse::agrees_source(&eval_recv, &eval_text, cx.options, false)
+        .expect("new T(p0).M(p1) statement reads back");
+
+    let assign_recv = function_of(
+        h,
+        vec![
+            group(Group::Construct, ctor_parts()),
+            simple(assign(Var::Local(1), method_call)),
+            used(vec![local(1)]),
+        ],
+    );
+    let assign_text = written_in(&assign_recv, &cx);
+    assert!(
+        assign_text.contains("    Cell local_1 = new type_00000000000000AB(p0).func_000200(p1);\n"),
+        "{assign_text}"
+    );
+    reparse::agrees_source(&assign_recv, &assign_text, cx.options, false)
+        .expect("local = new T(p0).M(p1) reads back");
+    let no_recv = cx.options.without(Pass::Receivers);
+    let no_recv_text = written_in(
+        &assign_recv,
+        &Context::new(&names, Project::empty(), no_recv),
+    );
+    reparse::agrees_source(&assign_recv, &no_recv_text, no_recv, false)
+        .expect("new T(p0) with Pass::Receivers off reads back");
+}
+
+#[test]
+fn field_store_and_initialiser_into_i32_field_wrap_high_bit_hex_in_unchecked_int() {
+    use crate::gta6::script::reparse;
+    let owner = TypeKey(0xAB);
+    let mut project = Project::default();
+    project.fields.insert(
+        owner,
+        vec![FieldFacts {
+            offset: 0x2BC,
+            bytes: 4,
+            kind: Kind::I32,
+        }],
+    );
+    let high_u32 = constant_of(0xABD0_9F09, Kind::U32);
+    let field_set = group(
+        Group::Field { owner },
+        vec![store(StoreKind::I32, param(0), 0x2BC, high_u32.clone())],
+    );
+    let init_parts = vec![
+        assign(Var::Local(0), Expr::NewObject(object())),
+        store(StoreKind::I32, local(0), 0x2BC, high_u32),
+    ];
+    let f = function_of(
+        head(),
+        vec![
+            field_set,
+            group(Group::Construct, init_parts),
+            used(vec![local(0)]),
+        ],
+    );
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(
+        text.contains("    p0.f_2BC = unchecked((int)0xABD09F09);\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("new type_00000000000000AB { f_2BC = unchecked((int)0xABD09F09) }"),
+        "{text}"
+    );
+    reparse::agrees_source_with(&f, &text, cx.options, false, &project)
+        .expect("unchecked((int)0x...) in field_store and object initialiser reads back");
+}
+
 /// An enumerator taken from `p0` and gone through, each item handed to a function.
 fn enumerated() -> Sugar {
     Sugar::Foreach {

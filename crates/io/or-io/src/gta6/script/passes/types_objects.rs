@@ -396,7 +396,7 @@ impl Typing<'_> {
     }
 
     /// Whether nothing says more of a variable than that it is a reference.
-    fn open(&self, var: Var) -> bool {
+    pub(super) fn open(&self, var: Var) -> bool {
         matches!(self.lat(var), Lat::None | Lat::Is(Kind::Pointer))
     }
 

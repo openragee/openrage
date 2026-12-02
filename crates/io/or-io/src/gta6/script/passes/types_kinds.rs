@@ -1,8 +1,16 @@
 //! The lattice a cell's kind is inferred in, and what the runtime's names and a natives list say
 //! of kinds.
 
-use crate::gta6::script::ir::{Const, Expr, Kind, Scalar};
+use crate::gta6::script::ir::{Callee, Const, Expr, Kind, Scalar};
 use crate::gta6::script::names::{NativeSignature, NativeType};
+
+/// The .NET root reference type for a managed heap reference of no concrete class.
+pub(super) const OBJECT: &str = "System.Object";
+
+/// A managed heap reference of no concrete class (`object` in C#).
+pub(super) fn object_kind() -> Kind {
+    Kind::Object(OBJECT.to_owned())
+}
 
 /// What the evidence so far says a one-cell value is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -403,6 +411,54 @@ pub(super) fn intrinsic_yields(name: &str) -> (Lat, Option<Kind>) {
         Some(Scalar::U64) | None => (Lat::None, None),
         Some(ty) => both(ty.kind()),
     }
+}
+
+/// The primitive element scalar an array intrinsic reads or writes, excluding 64-bit integer
+/// accesses (`i64` / `u64`) which also serve reference arrays. Returns `(scalar, is_set)`.
+pub(super) fn array_scalar(name: &str) -> Option<(Scalar, bool)> {
+    let (rest, is_set) = match name.strip_prefix("array_get_") {
+        Some(rest) => (rest, false),
+        None => (name.strip_prefix("array_set_")?, true),
+    };
+    let scalar = Scalar::from_name(rest)?;
+    match scalar {
+        Scalar::I8
+        | Scalar::U8
+        | Scalar::I16
+        | Scalar::U16
+        | Scalar::I32
+        | Scalar::U32
+        | Scalar::F32
+        | Scalar::F64 => Some((scalar, is_set)),
+        Scalar::I64 | Scalar::U64 => None,
+    }
+}
+
+/// Whether an intrinsic yields a managed heap reference (`box<T>`, `box_at`, `weak_reference`, `try_cast<T>`, `cast<T>`).
+pub(super) fn managed_yield(callee: &Callee, returns: Option<u32>) -> bool {
+    if returns != Some(1) {
+        return false;
+    }
+    let Callee::Intrinsic { name, .. } = callee else {
+        return false;
+    };
+    name.starts_with("box<")
+        || name == "box_at"
+        || name.starts_with("box_at<")
+        || name == "weak_reference"
+        || (name.starts_with("try_cast<") && name.ends_with('>'))
+        || (name.starts_with("cast<") && name.ends_with('>'))
+}
+
+/// Whether an intrinsic yields a raw address rather than a managed heap reference.
+pub(super) fn raw_ptr_yield(callee: &Callee) -> bool {
+    let Callee::Intrinsic { name, .. } = callee else {
+        return false;
+    };
+    matches!(
+        name.as_str(),
+        "stack_alloc_zeroed" | "stack_address" | "array_element_address" | "byte_offset"
+    )
 }
 
 /// What a one-cell type a natives list states is; an engine handle a script keeps in one cell is an `int` only where `handles` is on.

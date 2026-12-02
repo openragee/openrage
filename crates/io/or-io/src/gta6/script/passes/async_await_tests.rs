@@ -1175,3 +1175,154 @@ const CALLS: &str = "
         local_7 = Vm.Address(locals, 0);
         func_000100(local_7);
         return load_u64(byte_offset(Vm.Address(locals, 0), 0x8), 0x8);";
+
+#[test]
+fn a_state_machine_with_two_different_awaiter_types_is_untangled() {
+    let body = "
+        local_0 = load_i32(p0, 0x0);
+        local_1 = load_u64(p0, 0x18);
+        if (((as_u32(local_0) == 0))) { goto label_000180; } else { goto label_000108; }
+        label_000108: ;
+        if (((as_u32(local_0) == 1))) { goto label_000280; } else { goto label_000110; }
+        label_000110: ;
+        local_2 = Native.DEMO.GET(local_1);
+        if (((as_u32(Builtins.Demo.Task.Done(local_2)) != 0))) { goto label_0001A0; } else { goto label_000120; }
+        label_000120: ;
+        local_0 = 0;
+        store_i32(p0, 0x0, 0);
+        store_ref(p0, 0x20, local_2);
+        func_000300(byte_offset(p0, 0x8), Vm.Address(locals, 2), p0);
+        return;
+        label_000180: ;
+        local_2 = load_u64(p0, 0x20);
+        zero_bytes(byte_offset(p0, 0x20), 8);
+        local_0 = (-1);
+        store_i32(p0, 0x0, (-1));
+        goto label_0001A0;
+        label_0001A0: ;
+        Native.DEMO.USE(local_2);
+        local_3 = Native.DEMO.GET(local_1);
+        if (((as_u32(Builtins.Demo.Task.Done2(local_3)) != 0))) { goto label_0002A0; } else { goto label_000220; }
+        label_000220: ;
+        local_0 = 1;
+        store_i32(p0, 0x0, 1);
+        store_ref(p0, 0x28, local_3);
+        func_000301(byte_offset(p0, 0x8), Vm.Address(locals, 3), p0);
+        return;
+        label_000280: ;
+        local_3 = load_u64(p0, 0x28);
+        zero_bytes(byte_offset(p0, 0x28), 8);
+        local_0 = (-1);
+        store_i32(p0, 0x0, (-1));
+        goto label_0002A0;
+        label_0002A0: ;
+        Native.DEMO.USE(local_3);
+        store_i32(p0, 0x0, (-2));
+        store_ref(p0, 0x20, 0);
+        store_ref(p0, 0x28, 0);
+        func_000400(byte_offset(p0, 0x8));
+        return;";
+    let text = FRAME
+        .replace(
+            "public static VmValue Done(VmValue p0) => Vm.Builtin(7, 1, 1, p0)[0];",
+            "public static VmValue Done(VmValue p0) => Vm.Builtin(7, 1, 1, p0)[0];\n                public static VmValue Done2(VmValue p0) => Vm.Builtin(8, 1, 1, p0)[0];",
+        )
+        .replace("BODY", body);
+    let listing = Listing::open(&text).expect("the listing opens");
+    let read = cfg::lower(
+        listing
+            .functions()
+            .next()
+            .expect("a function")
+            .expect("reads"),
+    )
+    .expect("lowers");
+    let mut f = read.clone();
+    let names = Names::default();
+    let options = Options::baseline()
+        .with(Pass::Await)
+        .with(Pass::AsyncLocals);
+    let cx = Context::new(&names, Project::empty(), options);
+    let machine = untangle(&mut f, &cx, &mut Stats::default()).expect("multi-awaiter proved");
+    let (flat, back) = put_back(f, machine);
+    assert_eq!(awaits(&flat.body), 2, "{:#?}", flat.body);
+    assert_eq!(written_gotos(&flat.body), 0, "{:#?}", flat.body);
+    assert!(same(&read.cfg, &back.cfg), "{:#?}", back.cfg);
+}
+
+#[test]
+fn a_multi_cell_awaiter_field_is_untangled() {
+    let body = "
+        local_0 = load_i32(p0, 0x0);
+        local_1 = load_u64(p0, 0x18);
+        if (((as_u32(local_0) == 0))) { goto label_000180; } else { goto label_000110; }
+        label_000110: ;
+        local_2 = load_bytes(p0, 0x30, 16);
+        if (((as_u32(Builtins.Demo.Task.Done(Vm.Address(locals, 2))) != 0))) { goto label_0001A0; } else { goto label_000120; }
+        label_000120: ;
+        local_0 = 0;
+        store_i32(p0, 0x0, 0);
+        store_bytes(p0, 0x20, 16, local_2);
+        func_000300(byte_offset(p0, 0x8), Vm.Address(locals, 2), p0);
+        return;
+        label_000180: ;
+        local_2 = load_bytes(p0, 0x20, 16);
+        zero_bytes(byte_offset(p0, 0x20), 16);
+        local_0 = (-1);
+        store_i32(p0, 0x0, (-1));
+        goto label_0001A0;
+        label_0001A0: ;
+        Native.DEMO.USE(Vm.Address(locals, 2));
+        store_i32(p0, 0x0, (-2));
+        store_bytes(p0, 0x20, 16, new VmValues(0, 0));
+        func_000400(byte_offset(p0, 0x8));
+        return;";
+    let (read, f, machine) = untangled(body);
+    let machine = machine.expect("16-byte awaiter proved");
+    let (flat, back) = put_back(f, machine);
+    assert_eq!(awaits(&flat.body), 1, "{:#?}", flat.body);
+    assert_eq!(written_gotos(&flat.body), 0, "{:#?}", flat.body);
+    assert!(same(&read.cfg, &back.cfg), "{:#?}", back.cfg);
+}
+
+#[test]
+fn a_kick_off_with_constant_field_init_and_asked_builder_is_untangled() {
+    let with_const = IN_PLACE.replace(
+        "store_i32(Vm.Address(locals, 0), 0x20, p1);",
+        "store_i32(Vm.Address(locals, 0), 0x20, p1);\n        store_i32(Vm.Address(locals, 0), 0x24, 5);",
+    );
+    let (read, f, machine) = kicked(&with_const);
+    let machine = machine.expect("kick-off with constant field init proved");
+    let (flat, back) = put_back(f, machine);
+    assert_eq!(awaits(&flat.body), 1, "{:#?}", flat.body);
+    // The constant field initializer stays in sight so hoisting turns it into a local init.
+    assert!(
+        stated(&flat.body).contains("offset: 36"),
+        "{:#?}",
+        flat.body
+    );
+    assert!(crate::gta6::script::exec::agree(
+        &back,
+        &read,
+        crate::gta6::script::exec::Limits::CORPUS,
+        Project::empty(),
+    )
+    .is_ok_and(|held| !held.skipped));
+    // An inline kick-off returning its task via a builder getter (`asked_of_builder`) is untangled too.
+    let asked = IN_PLACE.replace(
+        "return load_u64(byte_offset(Vm.Address(locals, 0), 0x8), 0x8);",
+        "return func_000500(byte_offset(Vm.Address(locals, 0), 0x8));",
+    );
+    assert_ne!(asked, IN_PLACE);
+    let (read, f, machine) = kicked(&asked);
+    let machine = machine.expect("inline kick-off with asked_of_builder proved");
+    let (flat, back) = put_back(f, machine);
+    assert_eq!(awaits(&flat.body), 1, "{:#?}", flat.body);
+    assert!(crate::gta6::script::exec::agree(
+        &back,
+        &read,
+        crate::gta6::script::exec::Limits::CORPUS,
+        Project::empty(),
+    )
+    .is_ok_and(|held| !held.skipped));
+}

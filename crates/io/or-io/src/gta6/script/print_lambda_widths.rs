@@ -9,7 +9,9 @@ use super::*;
 pub(super) enum Shape {
     /// The low bytes of a cell, as `Scalar` reads them: each store writes that many, each load no more.
     Narrow(Scalar),
-    /// This many whole cells, stored and read at once, and read one cell at a time.
+    /// Twelve bytes held in two cells, such as a `Vector3`: stored and read whole as 12 bytes, or read in parts within those 12 bytes.
+    Bytes12,
+    /// This many whole cells, stored and read at once, and read one cell or sub-cell part at a time.
     Cells(u32),
 }
 
@@ -33,6 +35,10 @@ impl Shape {
             1 => Some(Shape::Narrow(own.unwrap_or(Scalar::U8))),
             2 => Some(Shape::Narrow(own.unwrap_or(Scalar::U16))),
             4 => Some(Shape::Narrow(own.unwrap_or(Scalar::I32))),
+            8 if matches!(kind, Kind::Value { cells: 1, .. } | Kind::Aggregate(1)) => {
+                Some(Shape::Cells(1))
+            }
+            12 => Some(Shape::Bytes12),
             b if b >= 16 && b.is_multiple_of(8) => Some(Shape::Cells(b / 8)),
             _ => None,
         }
@@ -54,6 +60,13 @@ impl Shape {
                 single: true,
                 ..VarInfo::new(Width::Cell)
             },
+            Shape::Bytes12 => VarInfo {
+                kind: match several {
+                    true => kind.clone(),
+                    false => Kind::Aggregate(2),
+                },
+                ..VarInfo::new(Width::Cells)
+            },
             Shape::Cells(cells) => VarInfo {
                 kind: match several {
                     true => kind.clone(),
@@ -68,6 +81,7 @@ impl Shape {
     pub(super) fn bytes(self) -> u32 {
         match self {
             Shape::Narrow(scalar) => scalar.bytes(),
+            Shape::Bytes12 => 12,
             Shape::Cells(cells) => cells * 8,
         }
     }
@@ -76,6 +90,7 @@ impl Shape {
     pub(super) fn slots(self) -> u32 {
         match self {
             Shape::Narrow(_) => 1,
+            Shape::Bytes12 => 2,
             Shape::Cells(cells) => cells,
         }
     }
@@ -87,6 +102,7 @@ impl Shape {
                 bits: 0,
                 kind: kind.clone(),
             }),
+            Shape::Bytes12 => Expr::ZeroSlots(2),
             Shape::Cells(cells) => Expr::ZeroSlots(cells),
         }
     }
@@ -120,7 +136,7 @@ impl Shape {
                     e: Box::new(value),
                 },
             },
-            Shape::Cells(_) => value,
+            Shape::Bytes12 | Shape::Cells(_) => value,
         }
     }
 }
@@ -137,19 +153,47 @@ pub(super) fn shaped_store<'s>(
             addr,
             offset,
             value,
-        } => (addr, *offset, value, narrow_of(*kind)?),
+        } => (addr, *offset, value, kind.bytes()),
         Stmt::StoreBytes {
             addr,
             offset,
             bytes,
             value,
-        } if bytes.is_multiple_of(8) => (addr, *offset, value, *bytes),
+        } if *bytes == 12 || bytes.is_multiple_of(8) => (addr, *offset, value, *bytes),
         _ => return None,
     };
-    // A narrow field is of four bytes at most and one of cells of sixteen at least.
     let fits = shapes(offset).is_some_and(|shape| shape.bytes() == whole)
         && *underneath(addr) == Expr::Var(object);
     fits.then_some((offset, value))
+}
+
+/// The offset of the field of `object` whose address `addr` is: `object` at 0, or `byte_offset(object, offset)`.
+pub(super) fn field_offset(addr: &Expr, object: Var) -> Option<u32> {
+    match underneath(addr) {
+        Expr::Var(var) if *var == object => Some(0),
+        Expr::ByteOffset { addr, offset } if *underneath(addr) == Expr::Var(object) => {
+            let Expr::Const(c) = &**offset else {
+                return None;
+            };
+            u32::try_from(c.bits).ok()
+        }
+        _ => None,
+    }
+}
+
+/// The offset and shape of a `ZeroBytes` statement that clears a multi-byte field of `object` whole.
+pub(super) fn shaped_zero(
+    s: &Stmt,
+    object: Var,
+    shapes: &dyn Fn(u32) -> Option<Shape>,
+) -> Option<(u32, Shape)> {
+    let Stmt::ZeroBytes { addr, bytes } = s else {
+        return None;
+    };
+    let offset = field_offset(addr, object)?;
+    let shape = shapes(offset)?;
+    (matches!(shape, Shape::Bytes12 | Shape::Cells(_)) && shape.bytes() == *bytes)
+        .then_some((offset, shape))
 }
 
 /// The bits a load of `to` gives of a cell that holds `bits`.
@@ -165,21 +209,16 @@ fn widened(to: Scalar, bits: u64) -> u64 {
     }
 }
 
-/// The bytes a narrow store writes.
-fn narrow_of(kind: StoreKind) -> Option<u32> {
-    match kind {
-        StoreKind::U8 | StoreKind::U16 | StoreKind::I32 => Some(kind.bytes()),
-        StoreKind::U64 | StoreKind::Ref => None,
-    }
-}
-
-/// Whether `offset` falls within a field of several cells of `shapes`, past its first byte or at it: a whole cell read there is one cell of the field.
+/// Whether `offset` falls within a field of several cells or 12 bytes of `shapes` at a cell boundary within it: a whole cell read there is one cell of the field.
 pub(super) fn in_cells(shapes: &BTreeMap<u32, Shape>, offset: u32) -> bool {
-    (shapes.range(..=offset).next_back())
-        .is_some_and(|(at, shape)| matches!(shape, Shape::Cells(cells) if offset - at < cells * 8))
+    (shapes.range(..=offset).next_back()).is_some_and(|(at, shape)| match shape {
+        Shape::Cells(cells) => offset - at < cells * 8,
+        Shape::Bytes12 => offset == *at,
+        Shape::Narrow(_) => false,
+    })
 }
 
-/// The offsets of the fields of `shapes` a statement or an expression of `body` stores or loads through `object`.
+/// The offsets of the fields of `shapes` a statement or an expression of `body` stores, clears or loads through `object`.
 pub(super) fn touched(
     body: &[tree::Stmt],
     object: Var,
@@ -201,6 +240,11 @@ pub(super) fn touched(
         {
             within(*offset, &mut found);
         }
+        Stmt::ZeroBytes { addr, .. } => {
+            if let Some(offset) = field_offset(addr, object) {
+                within(offset, &mut found);
+            }
+        }
         _ => {}
     });
     tree::each_expr(body, &mut |top| {
@@ -216,7 +260,7 @@ pub(super) fn touched(
     found
 }
 
-/// Reads each store among what `stmt` holds itself that writes a field of `shaped` whole as the assignment of that field's variable, and each step of an int field as its variable's.
+/// Reads each store or whole clear among what `stmt` holds itself that writes a field of `shaped` whole as the assignment of that field's variable, and each step of an int field as its variable's.
 pub(super) fn assign(stmt: &mut tree::Stmt, object: Var, shaped: &BTreeMap<u32, (Var, Shape)>) {
     if shaped.is_empty() {
         return;
@@ -234,6 +278,45 @@ pub(super) fn assign(stmt: &mut tree::Stmt, object: Var, shaped: &BTreeMap<u32, 
         shaped.get(&offset).map(|(var, shape)| (*var, Some(*shape)))
     };
     through::assign_where(stmt, &target_of);
+    let zero_one = |s: &mut Stmt| {
+        let Some((offset, shape)) = shaped_zero(s, object, &shapes) else {
+            return;
+        };
+        let Some((var, _)) = shaped.get(&offset) else {
+            return;
+        };
+        *s = Stmt::Assign {
+            target: *var,
+            value: Expr::ZeroSlots(shape.slots()),
+        };
+    };
+    match stmt {
+        tree::Stmt::Simple(s) => zero_one(s),
+        tree::Stmt::For { init, step, .. } => {
+            for s in [init, step].into_iter().flatten() {
+                zero_one(s);
+            }
+        }
+        tree::Stmt::Sugar(sugar) => {
+            for s in sugar.parts_mut().simples {
+                zero_one(s);
+            }
+        }
+        _ => {}
+    }
+    let lone = match stmt {
+        tree::Stmt::Sugar(sugar) => match &mut **sugar {
+            tree::Sugar::Group {
+                kind: tree::Group::Field { .. },
+                parts,
+            } if matches!(parts.as_slice(), [Stmt::Assign { .. }]) => parts.pop(),
+            _ => None,
+        },
+        _ => None,
+    };
+    if let Some(s) = lone {
+        *stmt = tree::Stmt::Simple(s);
+    }
 }
 
 /// Reads each load through `object` within a field of `shaped` as that field's variable: whole where it reads the field as it was stored, else the part it reads.
@@ -251,7 +334,11 @@ pub(super) fn read(top: &mut Expr, object: Var, shaped: &BTreeMap<u32, (Var, Sha
                 offset,
                 bytes,
             } if *underneath(addr) == Expr::Var(object) => match shaped.get(offset) {
-                Some((var, Shape::Cells(cells))) if *bytes == cells * 8 => Some(Expr::Var(*var)),
+                Some((var, shape @ (Shape::Bytes12 | Shape::Cells(_))))
+                    if *bytes == shape.bytes() =>
+                {
+                    Some(Expr::Var(*var))
+                }
                 _ => None,
             },
             _ => None,
@@ -264,7 +351,7 @@ pub(super) fn read(top: &mut Expr, object: Var, shaped: &BTreeMap<u32, (Var, Sha
     unwrapped(top, &values);
 }
 
-/// Takes a field's reading off what is now one of `values`, or a cast or a cell of one.
+/// Takes a field's reading off what is now one of `values`, or a cast, a cell or extracted bytes of one.
 pub(super) fn unwrapped(top: &mut Expr, values: &BTreeSet<Var>) {
     top.walk_mut(&mut |e| {
         let alone = match &*e {
@@ -280,12 +367,22 @@ pub(super) fn unwrapped(top: &mut Expr, values: &BTreeSet<Var>) {
     });
 }
 
-/// The variable `e` is, or reads part of as a cast or one cell of it.
+/// The variable `e` is, or reads part of as a cast, one cell or extracted bytes of it.
 fn var_of(e: &Expr) -> Option<Var> {
     match e {
         Expr::Var(var) => Some(*var),
-        Expr::Cast { e: inner, .. } | Expr::Cell { base: inner, .. } => match &**inner {
+        Expr::Cell { base: inner, .. } | Expr::ExtractBytes { value: inner, .. } => {
+            match &**inner {
+                Expr::Var(var) => Some(*var),
+                _ => None,
+            }
+        }
+        Expr::Cast { e: inner, .. } => match &**inner {
             Expr::Var(var) => Some(*var),
+            Expr::ExtractBytes { value, .. } | Expr::Cell { base: value, .. } => match &**value {
+                Expr::Var(var) => Some(*var),
+                _ => None,
+            },
             _ => None,
         },
         _ => None,
@@ -307,17 +404,51 @@ pub(super) fn part(shaped: &BTreeMap<u32, (Var, Shape)>, ty: Scalar, offset: u32
             },
         });
     }
-    if !matches!(ty, Scalar::U64 | Scalar::I64) {
-        return None;
-    }
+    let width = ty.bytes();
     shaped.iter().find_map(|(at, (var, shape))| {
-        let Shape::Cells(cells) = shape else {
-            return None;
-        };
         let into = offset.checked_sub(*at)?;
-        (into.is_multiple_of(8) && into / 8 < *cells).then(|| Expr::Cell {
-            base: Box::new(Expr::Var(*var)),
-            index: into / 8,
+        let total = match shape {
+            Shape::Narrow(_) => return None,
+            Shape::Bytes12 => 12,
+            Shape::Cells(cells) => cells.checked_mul(8)?,
+        };
+        let end = into.checked_add(width)?;
+        if end > total {
+            return None;
+        }
+        if width == 8 {
+            if !into.is_multiple_of(8) {
+                return None;
+            }
+            let cell = match shape {
+                Shape::Cells(1) => Expr::Var(*var),
+                _ => Expr::Cell {
+                    base: Box::new(Expr::Var(*var)),
+                    index: into / 8,
+                },
+            };
+            return Some(match ty {
+                Scalar::U64 | Scalar::I64 => cell,
+                _ => Expr::Cast {
+                    to: ty,
+                    e: Box::new(cell),
+                },
+            });
+        }
+        if into / 8 != (end - 1) / 8 {
+            return None;
+        }
+        let extracted = Expr::ExtractBytes {
+            value: Box::new(Expr::Var(*var)),
+            offset: into,
+            bytes: width,
+        };
+        Some(match ty {
+            Scalar::U8 | Scalar::U16 | Scalar::U32 => extracted,
+            _ => Expr::Cast {
+                to: ty,
+                e: Box::new(extracted),
+            },
         })
     })
 }

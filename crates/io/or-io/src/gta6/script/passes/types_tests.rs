@@ -1021,3 +1021,110 @@ fn signed(at: u32, params: Vec<Kind>, result: Kind) -> Project {
     project.signatures.insert(key, signature);
     project
 }
+
+fn intrinsic(name: &str, args: Vec<Expr>, returns: u32) -> Expr {
+    Expr::Call {
+        callee: Callee::Intrinsic {
+            name: name.to_owned(),
+            ty: None,
+            wrapper: Some(name.to_owned()),
+        },
+        args,
+        returns: Some(returns),
+    }
+}
+
+#[test]
+fn managed_references_without_raw_pointer_uses_become_system_object_and_raw_pointers_stay_void_ptr()
+{
+    let sys_obj = object("System.Object");
+    let stmts = vec![
+        // Two unrelated NewObjects -> Lat::Refs with no raw deref -> System.Object.
+        set(0, made(THING)),
+        set(0, made(OTHER)),
+        // Assigned from box<T> with no raw deref -> System.Object.
+        set(1, intrinsic("box<System.Int32>", vec![int(42)], 1)),
+        // Stored via StoreKind::Ref -> System.Object.
+        store(StoreKind::Ref, param(0), 0x10, local(2)),
+        // Tested with try_cast<T> -> System.Object.
+        set(
+            3,
+            intrinsic(&format!("try_cast<{THING}>"), vec![param(1)], 1),
+        ),
+        // Raw load at offset 0 -> stays Kind::Pointer (even if also stored via StoreKind::Ref).
+        store(StoreKind::Ref, param(0), 0x18, local(4)),
+        set(5, load(Scalar::U64, local(4), 0)),
+        // Raw address from AddrOf -> stays Kind::Pointer.
+        set(6, address(7)),
+        // Raw stack allocation -> stays Kind::Pointer.
+        set(7, intrinsic("stack_alloc_zeroed", vec![int(16), int(8)], 1)),
+    ];
+    let f = typed_in(stmts.clone(), Project::empty());
+    assert_eq!(kind_of(&f, Var::Local(0)), sys_obj);
+    assert_eq!(kind_of(&f, Var::Local(1)), sys_obj);
+    assert_eq!(kind_of(&f, Var::Local(2)), sys_obj);
+    assert_eq!(kind_of(&f, Var::Param(1)), sys_obj);
+    assert_eq!(kind_of(&f, Var::Local(3)), sys_obj);
+    assert_eq!(kind_of(&f, Var::Param(0)), Kind::Pointer);
+    assert_eq!(kind_of(&f, Var::Local(4)), Kind::Pointer);
+    assert_eq!(kind_of(&f, Var::Local(6)), Kind::Pointer);
+    assert_eq!(kind_of(&f, Var::Local(7)), Kind::Pointer);
+
+    // With `kinds` off (baseline), variables stay untyped.
+    let baseline = typed_function(stmts, &Names::default());
+    assert_eq!(kind_of(&baseline, Var::Local(0)), Kind::Unknown);
+    assert_eq!(kind_of(&baseline, Var::Local(2)), Kind::Unknown);
+}
+
+#[test]
+fn primitive_scalar_arrays_are_inferred_from_array_intrinsics_without_clobbering_ref_or_typed_arrays(
+) {
+    let new_obj_array = Expr::NewArray {
+        ty: VmType {
+            name: THING.to_owned(),
+            byte_size: 8,
+            id: 3,
+            flags: 0,
+        },
+        len: Box::new(int(4)),
+        wrapper: String::new(),
+    };
+    let stmts = vec![
+        // array_get_i32 + array_set_u32 -> int[] (propagated to copy param(0)).
+        set(0, param(0)),
+        set(1, intrinsic("array_get_i32", vec![local(0), int(0)], 1)),
+        Stmt::Eval(intrinsic(
+            "array_set_u32",
+            vec![local(0), int(0), int(7)],
+            0,
+        )),
+        // array_get_i8 + array_set_u8 -> sbyte[].
+        set(2, intrinsic("array_get_i8", vec![param(1), int(0)], 1)),
+        Stmt::Eval(intrinsic("array_set_u8", vec![param(1), int(0), int(1)], 0)),
+        // array_get_f32 -> float[].
+        set(3, intrinsic("array_get_f32", vec![param(2), int(0)], 1)),
+        // array_get_u64 -> NOT typed as ulong[] (may be reference array).
+        set(4, intrinsic("array_get_u64", vec![param(3), int(0)], 1)),
+        // Conflicting element widths -> stays untyped.
+        set(5, intrinsic("array_get_i32", vec![local(6), int(0)], 1)),
+        set(5, intrinsic("array_get_u8", vec![local(6), int(0)], 1)),
+        // Existing concrete object array is never overwritten by array_set_u32.
+        set(7, new_obj_array),
+        Stmt::Eval(intrinsic(
+            "array_set_u32",
+            vec![local(7), int(0), int(0)],
+            0,
+        )),
+    ];
+    let f = typed_in(stmts, Project::empty());
+    assert_eq!(kind_of(&f, Var::Local(0)), Kind::Array(Box::new(Kind::I32)));
+    assert_eq!(kind_of(&f, Var::Param(0)), Kind::Array(Box::new(Kind::I32)));
+    assert_eq!(kind_of(&f, Var::Param(1)), Kind::Array(Box::new(Kind::I8)));
+    assert_eq!(kind_of(&f, Var::Param(2)), Kind::Array(Box::new(Kind::F32)));
+    assert_eq!(kind_of(&f, Var::Param(3)), Kind::Unknown);
+    assert_eq!(kind_of(&f, Var::Local(6)), Kind::Unknown);
+    assert_eq!(
+        kind_of(&f, Var::Local(7)),
+        Kind::Array(Box::new(object(THING)))
+    );
+}

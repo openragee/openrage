@@ -432,3 +432,62 @@ fn a_field_the_program_states_keeps_its_kind_where_a_call_copies_into_it() {
     )
     .is_none());
 }
+
+#[test]
+fn a_field_read_or_stored_by_compatible_whole_forms_stays_one_variable() {
+    // Field 0x28 is stored once as `store_ref` and once as `store_u64`, and read as both `load_u64` and `load_bytes(..., 8)`.
+    let step_body = in_line().replace(
+        "Native.DEMO.USE(local_2);",
+        "store_ref(p0, 0x28, local_2);\n        Native.DEMO.USE(load_u64(p0, 0x28));\n        store_u64(p0, 0x28, local_1);\n        Native.DEMO.USE(load_bytes(p0, 0x28, 8));",
+    );
+    assert_ne!(step_body, in_line());
+    let (_, f, machine) = untangled(&step_body);
+    let (step, _) = put_back(f, machine.expect("the machine is proved"));
+    let made = hoisted(
+        &step,
+        Machine::Param,
+        &fields(),
+        &[],
+        &[0x18],
+        &BTreeMap::from([(0x18, 8)]),
+        Filled::proved(Project::empty()),
+    )
+    .expect("hoisted");
+    let shown = stated(&made.whole.body);
+    // Compatible 8-byte loads and stores stay direct variable reads/assignments with no `AddrOf`.
+    assert!(!shown.contains("AddrOf"), "{shown}");
+    assert!(runs_as(&made.back_of(&made.whole).expect("back"), &step));
+}
+
+#[test]
+fn zero_unset_initializes_unset_fields_and_round_trips_back() {
+    let step_body = in_line().replace(
+        "Native.DEMO.USE(local_2);",
+        "Native.DEMO.USE(load_u64(p0, 0x28));\n        store_u64(p0, 0x28, local_2);",
+    );
+    assert_ne!(step_body, in_line());
+    let (_, f, machine) = untangled(&step_body);
+    let (step, _) = put_back(f, machine.expect("the machine is proved"));
+    let mut made = hoisted(
+        &step,
+        Machine::Param,
+        &fields(),
+        &[],
+        &[0x18],
+        &BTreeMap::from([(0x18, 8)]),
+        Filled::proved(Project::empty()),
+    )
+    .expect("hoisted");
+    assert!(made.unset().contains(&0x28));
+    made.zero_unset();
+    assert!(made.unset().is_empty());
+    assert!(matches!(
+        made.whole.body.first(),
+        Some(tree::Stmt::Simple(Stmt::Assign {
+            value: Expr::Const(c),
+            ..
+        })) if c.bits == 0
+    ));
+    let back = made.back_of(&made.whole).expect("back");
+    assert!(runs_as(&back, &step));
+}

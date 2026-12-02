@@ -115,6 +115,8 @@ fn given(value: &Expr) -> bool {
 // of the machine kept in variables. What the source wrote, in its parameter list: each
 // parameter copied to a field of its own.
 fn prelude<'a>(stmts: impl Iterator<Item = &'a Stmt>, reach: Reach) -> Option<Vec<bool>> {
+    let none = Held::of(reach);
+    let no_zeros = BTreeSet::new();
     let mut held = Held::of(reach);
     let mut zeros: BTreeSet<Var> = BTreeSet::new();
     let mut fields: BTreeSet<u32> = BTreeSet::new();
@@ -141,13 +143,23 @@ fn prelude<'a>(stmts: impl Iterator<Item = &'a Stmt>, reach: Reach) -> Option<Ve
                 addr: Expr::AddrOf { var, cell: 0 },
                 ..
             } if zeros.contains(var) => true,
-            Stmt::ZeroBytes { addr, bytes } => {
-                let builder = place(addr, 0, &held) == Some((Base::Machine, BUILDER));
-                if !builder || *bytes != FIELDS - BUILDER {
-                    return None;
+            Stmt::ZeroBytes { addr, bytes } => match place(addr, 0, &held) {
+                Some((Base::Machine, BUILDER)) if *bytes == FIELDS - BUILDER => true,
+                Some((Base::Machine, 0))
+                    if *bytes >= FIELDS && fields.is_empty() && running == 0 =>
+                {
+                    true
                 }
-                true
-            }
+                Some((Base::Machine, at))
+                    if at >= FIELDS
+                        && *bytes > 0
+                        && place(addr, 0, &none) == Some((Base::Machine, at))
+                        && fields.insert(at) =>
+                {
+                    false
+                }
+                _ => return None,
+            },
             Stmt::StoreBytes {
                 addr,
                 offset,
@@ -157,7 +169,23 @@ fn prelude<'a>(stmts: impl Iterator<Item = &'a Stmt>, reach: Reach) -> Option<Ve
                 (Base::Machine, BUILDER) if *bytes == FIELDS - BUILDER && blank(value, &zeros) => {
                     true
                 }
-                (Base::Machine, at) if at >= FIELDS && given(value) && fields.insert(at) => false,
+                (Base::Machine, 0)
+                    if *bytes >= FIELDS
+                        && blank(value, &zeros)
+                        && fields.is_empty()
+                        && running == 0 =>
+                {
+                    true
+                }
+                (Base::Machine, at)
+                    if at >= FIELDS
+                        && (given(value)
+                            || (blank(value, &no_zeros)
+                                && place(addr, *offset, &none) == Some((Base::Machine, at))))
+                        && fields.insert(at) =>
+                {
+                    false
+                }
                 _ => return None,
             },
             Stmt::Store {
@@ -180,7 +208,15 @@ fn prelude<'a>(stmts: impl Iterator<Item = &'a Stmt>, reach: Reach) -> Option<Ve
                     }
                     true
                 }
-                (Base::Machine, at) if at >= FIELDS && given(value) && fields.insert(at) => false,
+                (Base::Machine, at)
+                    if at >= FIELDS
+                        && (given(value)
+                            || ((constant(value).is_some() || blank(value, &no_zeros))
+                                && place(addr, *offset, &none) == Some((Base::Machine, at))))
+                        && fields.insert(at) =>
+                {
+                    false
+                }
                 _ => return None,
             },
             _ => return None,
@@ -330,6 +366,7 @@ fn kicked(f: &cfg::Function, reach: Reach, storage: Var, at: usize) -> Option<Ki
     match (&leave, f.head.returns) {
         (None, Returns::Void) => {}
         (Some(task), Returns::Cell) if field_read(task, &none) == Some(TASK) => {}
+        (Some(task), Returns::Cell) if asked_of_builder(task, &none) => {}
         _ => return None,
     }
     // The step's own entry is the reads of the machine the entry ends in; what makes the machine is before them.

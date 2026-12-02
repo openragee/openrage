@@ -4,6 +4,7 @@
 
 pub mod ambient;
 pub mod edit;
+pub mod find;
 pub mod index;
 pub mod interior;
 pub mod interior_rooms;

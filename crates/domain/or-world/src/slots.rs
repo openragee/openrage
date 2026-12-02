@@ -2,6 +2,7 @@
 //! layers, rules, panel sections and streamed extras it adds. The shared code lists a slot and
 //! shows its sentence, and does not know who filled it.
 
+use crate::find::FindKind;
 use crate::layers::{LayerKind, LayerPreset};
 use crate::model::SwitchId;
 use crate::sentence::Sentence;
@@ -72,6 +73,8 @@ pub struct Extras {
     pub sections: Vec<Slot>,
     /// What its bodies lay out beside entities.
     pub streamed: Vec<Slot>,
+    /// The groups [`crate::contract::WorldInstall::find`] answers in, in the order a screen lists them.
+    pub finds: Vec<FindKind>,
 }
 
 impl Extras {

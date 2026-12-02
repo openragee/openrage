@@ -57,6 +57,12 @@ pub fn model_search(index: &Index) -> Result<crate::find::SearchNames, WorldErro
     }))
 }
 
+/// The address of the entity at `place` of the map file at `logical`, which states `guid` for it.
+pub(crate) fn address(logical: &str, place: usize, guid: u32) -> String {
+    let [entity, stated, _] = WORDS;
+    format!("{logical}{entity}{place}{stated}{guid}")
+}
+
 /// How node `node` of `body`, which stands under `key`, is named.
 pub(crate) fn name_of(
     index: &Index,
@@ -88,7 +94,7 @@ pub(crate) fn name_of(
     }
     let (linked, of) = map_of(index, map)?;
     let address = match (within, body.placed_by) {
-        (None, _) => format!("{}{entity}{node}{guid}{}", of.logical, placed.guid),
+        (None, _) => address(&of.logical, node as usize, placed.guid),
         (Some(instance), Some(by)) => {
             format!("{}{entity}{instance}{guid}{by}{inside}{node}", of.logical)
         }

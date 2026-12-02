@@ -15,6 +15,7 @@ use or_job::{Cancel, Progress};
 
 use crate::caps::WorldCaps;
 use crate::collision::{BoxOverlap, GroundProbe, Hit, OrientedBox};
+use crate::find::{FindAnswer, FindAsk};
 use crate::kept::{Inputs, Section, SectionError};
 use crate::layers::{LayerAsk, LayersAnswer};
 use crate::model::{
@@ -53,6 +54,8 @@ pub enum WorldError {
     NoSuchMap(MapId),
     #[error("the world states no {0}")]
     Lacks(&'static str),
+    #[error("what was asked is no question: {0}")]
+    Asked(String),
     #[error("it was cancelled")]
     Cancelled,
 }
@@ -71,6 +74,7 @@ impl WorldError {
             Self::Section(_) => crate::sentence!("The kept index of the world does not read"),
             Self::NoSuchMap(_) => crate::sentence!("The map is no row of the world's index"),
             Self::Lacks(_) => crate::sentence!("The world does not state what was asked of it"),
+            Self::Asked(_) => crate::sentence!("What was typed reads as no place and no hash"),
             Self::Cancelled => crate::sentence!("The opening was cancelled"),
         }
     }
@@ -86,6 +90,7 @@ impl WorldError {
             Self::Section(fault) => fault.to_string(),
             Self::NoSuchMap(map) => format!("{map:?}"),
             Self::Lacks(what) => (*what).to_owned(),
+            Self::Asked(why) => why.clone(),
             Self::Cancelled => String::new(),
         }
     }
@@ -250,6 +255,16 @@ pub trait WorldInstall: Send + Sync {
         _worker: &mut Worker,
     ) -> Result<LayersAnswer, WorldError> {
         Err(WorldError::Lacks("layers"))
+    }
+    /// What `ask` finds, in the groups the world's extras state, each cut at the count asked; an error where the world states no find, or where what was typed has the shape of a place or a hash and is neither.
+    // ⚠ May open files: asked off the thread that draws.
+    fn find(
+        &self,
+        _index: &Index,
+        _ask: &FindAsk,
+        _worker: &mut Worker,
+    ) -> Result<FindAnswer, WorldError> {
+        Err(WorldError::Lacks("find"))
     }
     /// The world as its title's own type, for the title's edit store to find; `None` for a world that lends none, as one made over borrowed values.
     fn own(&self) -> Option<&(dyn Any + Send + Sync)> {

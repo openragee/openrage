@@ -19,7 +19,7 @@ use or_io::meta::canonical;
 use or_io::meta::instance::HashedString;
 use or_io::meta::{build_library, write_meta_binary, BinaryFormat, MetaInstance, Value};
 use or_world::contract::WorldSpec;
-use or_world::kit::{Fixture, Grounded, HeldBack, InteriorAt, Ladder, Lit, Scene, Timed};
+use or_world::kit::{FindAt, Fixture, Grounded, HeldBack, InteriorAt, Ladder, Lit, Scene, Timed};
 use or_world::model::SwitchId;
 use or_world_gta5::state::{flags as group_flags, NOT_BY_DEFAULT};
 use or_world_gta5::{Gta5Title, LEGACY};
@@ -815,6 +815,13 @@ pub fn fixture() -> Fixture {
         scene: scene(),
         edit: None,
         layers: layers::places(),
+        find: Some(FindAt {
+            model_text: "HD_".to_owned(),
+            model: u64::from(hash("hd_a")),
+            map_text: "_YAR".to_owned(),
+            map: u64::from(hash("m_yard")),
+            nothing: "no such thing".to_owned(),
+        }),
         keeps: Some(Box::new(dir)),
         executable: None,
     }

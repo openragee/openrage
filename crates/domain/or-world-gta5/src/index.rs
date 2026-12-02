@@ -59,6 +59,8 @@ pub struct Linked {
     textures: HashMap<u32, FileAt>,
     /// Which texture dictionary each falls through to, as the install's relationship files state it.
     relations: InstallTables,
+    /// What a find reads of the mount, made when one is first asked.
+    pub(crate) found: std::sync::OnceLock<crate::find::neutral::Kept>,
 }
 
 impl Linked {
@@ -268,6 +270,7 @@ impl WorldIndexer for Gta5World {
             models,
             textures,
             relations,
+            found: std::sync::OnceLock::new(),
         };
         Ok(Index::new(rows)?.with_title(Arc::new(linked)))
     }

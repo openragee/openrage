@@ -312,6 +312,8 @@ fn the_rules_of_the_kit_that_take_no_built_scene_hold_over_a_real_install() {
         scene,
         edit: None,
         layers: Vec::new(),
+        // The rule of the find is not asked here: the hand-built install holds it.
+        find: None,
         keeps: None,
         executable: Some(exe),
     };

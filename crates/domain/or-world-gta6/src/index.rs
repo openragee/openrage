@@ -272,8 +272,17 @@ impl WorldIndex {
         found
     }
 
+    /// Each place the world-state data names, with the points of its outline; a place whose run a kept file states past the points has none.
+    pub fn places(&self) -> impl Iterator<Item = (&PlaceRow, &[[f32; 2]])> + '_ {
+        self.places.iter().map(|place| {
+            let (from, len) = (place.from as usize, place.len as usize);
+            let outline = self.outlines.get(from..from.saturating_add(len));
+            (place, outline.unwrap_or(&[]))
+        })
+    }
+
     /// Lay `places` as the index keeps them.
-    fn lay_places(&mut self, places: Vec<or_io::gta6::world_state::Place>) {
+    pub(crate) fn lay_places(&mut self, places: Vec<or_io::gta6::world_state::Place>) {
         for place in places {
             self.places.push(PlaceRow {
                 name: place.name,

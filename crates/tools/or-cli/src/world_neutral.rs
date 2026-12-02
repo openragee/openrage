@@ -16,6 +16,7 @@ use or_world::caps::Capability;
 use or_world::collision::GroundProbe;
 use or_world::contract::{Keys, Opening, Worker, WorldInstall, WorldSpec, WorldTitle};
 use or_world::driver::{Driver, Why};
+use or_world::find::{Asked, FindAsk, FindRow, Found, Group};
 use or_world::kept::{self, Report, Verdict};
 use or_world::layers::{LayerAsk, LayerKind, Shape};
 use or_world::model::{Gate, Index, MapId, Moment, Switched};
@@ -35,16 +36,19 @@ const VALUED_FLAGS: &[&str] = &[
     "--at",
     "--radius",
     "--layers",
+    "--near",
+    "--limit",
 ];
 
 /// The most items of a layer `world layers` prints as lines; its JSON holds every one.
 const MOST_LINES: usize = 20;
 
-/// The most maps a search reads the placement rows of.
-const MOST_READ: usize = 20;
+/// The most rows of a group `world find` prints where `--limit` states none.
+const FIND_MOST: usize = 10;
 
 const USAGE: &str = "world <index|at|ground|find|select> <install> [<x,y,z> | <text>] --neutral \
                      [--option <id>=<value>]... [--hour <0-23>] [--weather <number>] [--keys <file>]\n       \
+                     world find <install> <text> --neutral [--near <x,y,z>] [--limit <n>] [--placements]\n       \
                      world layers <install> --at <x,y,z> [--radius <m>] [--layers <word>,<word>...] [--json]";
 
 /// A world opened through its title, with its index from the kept file.
@@ -106,6 +110,7 @@ fn capability_name(capability: Capability) -> &'static str {
         Capability::OwnPrograms => "its own programs",
         Capability::Water => "sheets of water",
         Capability::Pick => "a name for each node a pick meets",
+        Capability::Find => "a find of what is typed",
     }
 }
 
@@ -260,34 +265,103 @@ pub(super) fn ground_lines(
     }])
 }
 
-/// What `world find --neutral` prints: the maps whose name holds `text`, in any case, or is the number `text` states, each with how many things it places.
-pub(super) fn find_lines(opened: &Opened, text: &str) -> Result<Vec<String>, String> {
-    stated(opened, Capability::Placements)?;
-    let wanted = text.to_lowercase();
-    let number = match wanted.strip_prefix("0x") {
-        Some(hex) => u64::from_str_radix(hex, 16).ok(),
-        None => wanted.parse().ok(),
+/// One row of a find as a line: what it is by the word of its group, what it found, and where to look at it from.
+fn find_line(word: &str, row: &FindRow) -> String {
+    let point = |at: Vec3| format!("({}, {}, {})", at.x, at.y, at.z);
+    let named = |name: &Option<String>, hash: u64| match name {
+        Some(name) => format!("{name}  {hash:#010x}"),
+        None => format!("{hash:#010x}"),
     };
-    let rows = (0u32..).map(MapId).zip(opened.index.maps());
-    let found: Vec<_> = rows
-        .filter(|(_, row)| row.label.to_lowercase().contains(&wanted) || Some(row.name) == number)
-        .collect();
-    let mut lines = vec![format!("`{text}`: {} map(s)", found.len())];
-    let indexer = opened.install.indexer();
-    for (at, (id, row)) in found.iter().enumerate() {
-        let placed = (at < MOST_READ).then(|| {
-            let mut rows = Vec::new();
-            match indexer.placements(&opened.index, *id, &mut rows) {
-                Ok(()) => format!("places {}", rows.len()),
-                Err(e) => format!("unread: {e}"),
-            }
-        });
-        lines.push(format!(
-            "  map       {}  {:#x}  {}",
-            row.label,
-            row.name,
-            placed.unwrap_or_else(|| "not read".to_string())
-        ));
+    let found = match &row.found {
+        Found::Place(place) => {
+            let height = place.z.map_or("no height".to_string(), |z| z.to_string());
+            let heading = place.heading.map(|heading| format!("  heading {heading}"));
+            format!(
+                "({}, {}, {height}){}",
+                place.x,
+                place.y,
+                heading.unwrap_or_default()
+            )
+        }
+        Found::Model { hash, name, placed } => {
+            let placed = match placed {
+                Some(count) => format!("placed {count}"),
+                None => "placements not stated".to_string(),
+            };
+            format!("{}  {placed}", named(name, *hash))
+        }
+        Found::Placed {
+            model,
+            model_name,
+            file,
+            address,
+            heading,
+        } => {
+            let heading = heading.map(|heading| format!("  heading {heading:.3}"));
+            let address = address.as_deref().unwrap_or("no address");
+            format!(
+                "{}  {file}{}  address `{address}`",
+                named(model_name, *model),
+                heading.unwrap_or_default()
+            )
+        }
+        Found::Map {
+            hash, name, file, ..
+        } => format!("{name}  {hash:#010x}  {file}"),
+        Found::Own { name, detail } => format!("{name}  {detail}"),
+    };
+    let look = match row.look {
+        Some(look) => format!("look at {} from {} m", point(look.at), look.back),
+        None => "nowhere to look".to_string(),
+    };
+    format!("    {word:<8} {found}  {look}")
+}
+
+/// What `world find --neutral` prints: what `text` finds in the world, a group at a time, each cut at `most` rows, and with `placements` the placements of the first model listed, nearest `near` first.
+pub(super) fn find_lines(
+    opened: &Opened,
+    text: &str,
+    near: Option<Vec3>,
+    most: usize,
+    placements: bool,
+) -> Result<Vec<String>, String> {
+    stated(opened, Capability::Find)?;
+    let kinds = opened.install.extras().finds;
+    let mut worker = Worker::new();
+    let mut ask = FindAsk {
+        what: Asked::Typed(text.to_string()),
+        near,
+        most,
+    };
+    let typed = (opened.install)
+        .find(&opened.index, &ask, &mut worker)
+        .map_err(|e| e.to_string())?;
+    let mut answers = vec![typed];
+    let first = answers[0].group(Group::Models).and_then(|models| {
+        let row = models.rows.first()?;
+        match row.found {
+            Found::Model { hash, .. } => Some(hash),
+            _ => None,
+        }
+    });
+    if let Some(model) = first.filter(|_| placements) {
+        ask.what = Asked::PlacedOf(model);
+        let placed = (opened.install).find(&opened.index, &ask, &mut worker);
+        answers.push(placed.map_err(|e| e.to_string())?);
+    }
+    let mut lines = vec![format!("Find `{text}`")];
+    for held in answers.iter().flat_map(|answer| &answer.groups) {
+        let kind = kinds.iter().find(|kind| kind.group == held.group);
+        let (word, label) = kind.map_or(("row", "Rows"), |kind| (kind.word, kind.label.key()));
+        let left_out = match held.left_out {
+            0 => String::new(),
+            more => format!(", {more} left out"),
+        };
+        lines.push(format!("  {label}: {}{left_out}", held.rows.len()));
+        lines.extend(held.rows.iter().map(|row| find_line(word, row)));
+    }
+    if lines.len() == 1 {
+        lines.push("  nothing answers".to_string());
     }
     Ok(lines)
 }
@@ -613,7 +687,10 @@ fn moment_of(args: &[String]) -> Result<Moment, String> {
 /// What the verb `verb` says of `args` through the registry's title for the install they name.
 fn said(verb: &str, args: &[String]) -> Result<Vec<String>, String> {
     let known = |arg: &str| {
-        VALUED_FLAGS.contains(&arg) || arg == "--neutral" || (verb == "layers" && arg == "--json")
+        VALUED_FLAGS.contains(&arg)
+            || arg == "--neutral"
+            || (verb == "layers" && arg == "--json")
+            || (verb == "find" && arg == "--placements")
     };
     if let Some(flag) = (args.iter()).find(|arg| arg.starts_with("--") && !known(arg)) {
         return Err(format!("`{flag}` is no flag of this verb"));
@@ -677,7 +754,16 @@ fn said(verb: &str, args: &[String]) -> Result<Vec<String>, String> {
                     std::mem::replace(&mut after_flag, VALUED_FLAGS.contains(&arg.as_str()));
                 !value && !arg.starts_with("--")
             });
-            find_lines(&opened, text.ok_or("what to find comes after the install")?)
+            let text = text.ok_or("what to find comes after the install")?;
+            let near = flag_value(args, "--near").map(place_of).transpose();
+            let near = near.map_err(|why| why.replace("--at", "--near"))?;
+            let most = match flag_value(args, "--limit") {
+                None => FIND_MOST,
+                Some(word) => (word.parse::<usize>())
+                    .map_err(|_| format!("--limit is a count of rows, not `{word}`"))?,
+            };
+            let placements = args.iter().any(|arg| arg == "--placements");
+            find_lines(&opened, text, near, most, placements)
         }
         "layers" => {
             let (at, radius) = layers_asked.ok_or("`--at <x,y,z>` says where")?;

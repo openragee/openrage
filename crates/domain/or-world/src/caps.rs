@@ -23,10 +23,12 @@ pub enum Capability {
     Water = 7,
     /// A name for each node, which a pick of the world states what it met by.
     Pick = 8,
+    /// An answer to what a person typed to find, in the groups its extras state.
+    Find = 9,
 }
 
 impl Capability {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Ground,
         Self::Collision,
         Self::Placements,
@@ -36,6 +38,7 @@ impl Capability {
         Self::OwnPrograms,
         Self::Water,
         Self::Pick,
+        Self::Find,
     ];
 }
 

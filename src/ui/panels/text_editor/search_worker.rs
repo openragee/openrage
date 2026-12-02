@@ -1,14 +1,13 @@
 use std::ops::ControlFlow;
 use std::ops::Range;
 use std::sync::atomic::AtomicBool;
-use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender, TrySendError};
+use std::sync::mpsc::{channel, sync_channel, Receiver, Sender, SyncSender};
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
 
 use ropey::Rope;
 
-use super::search::{find_iter, Query, MATCH_BATCH};
+use super::search::{find_iter, Query};
 
 pub struct SearchJob {
     pub gen: u64,
@@ -26,14 +25,14 @@ pub struct SearchUpdate {
 }
 
 pub struct SearchWorker {
-    job_tx: SyncSender<SearchJob>,
+    job_tx: Sender<SearchJob>,
     update_rx: Receiver<SearchUpdate>,
     _thread: thread::JoinHandle<()>,
 }
 
 impl SearchWorker {
     pub fn spawn() -> Self {
-        let (job_tx, job_rx) = sync_channel::<SearchJob>(2);
+        let (job_tx, job_rx) = channel::<SearchJob>();
         let (update_tx, update_rx) = sync_channel::<SearchUpdate>(8);
         let thread = thread::Builder::new()
             .name("text-editor-search".into())
@@ -47,11 +46,7 @@ impl SearchWorker {
     }
 
     pub fn dispatch(&self, job: SearchJob) -> bool {
-        match self.job_tx.try_send(job) {
-            Ok(()) => true,
-            Err(TrySendError::Full(job)) => self.job_tx.send(job).is_ok(),
-            Err(TrySendError::Disconnected(_)) => false,
-        }
+        self.job_tx.send(job).is_ok()
     }
 
     pub fn try_recv(&self) -> Option<SearchUpdate> {
@@ -66,27 +61,18 @@ fn worker_loop(job_rx: Receiver<SearchJob>, update_tx: SyncSender<SearchUpdate>)
 }
 
 fn recv_latest(rx: &Receiver<SearchJob>) -> Option<SearchJob> {
-    let mut latest = match rx.recv() {
-        Ok(j) => j,
-        Err(_) => return None,
-    };
-    loop {
-        match rx.recv_timeout(Duration::from_millis(0)) {
-            Ok(newer) => {
-                latest
-                    .cancel
-                    .store(true, std::sync::atomic::Ordering::Relaxed);
-                latest = newer;
-            }
-            Err(RecvTimeoutError::Timeout) => return Some(latest),
-            Err(RecvTimeoutError::Disconnected) => return Some(latest),
-        }
+    let mut latest = rx.recv().ok()?;
+    while let Ok(newer) = rx.try_recv() {
+        latest
+            .cancel
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        latest = newer;
     }
+    Some(latest)
 }
 
 fn run_one_job(job: &mut SearchJob, update_tx: &SyncSender<SearchUpdate>) {
     let gen = job.gen;
-    let mut total_emitted = 0usize;
     let send_batch = |batch: &[Range<usize>]| -> ControlFlow<()> {
         let upd = SearchUpdate {
             gen,
@@ -105,10 +91,7 @@ fn run_one_job(job: &mut SearchJob, update_tx: &SyncSender<SearchUpdate>) {
         job.scope.clone(),
         &job.query,
         &job.cancel,
-        &mut |b| {
-            total_emitted += b.len();
-            send_batch(b)
-        },
+        &mut |b| send_batch(b),
     );
 
     let _ = update_tx.send(SearchUpdate {
@@ -117,6 +100,4 @@ fn run_one_job(job: &mut SearchJob, update_tx: &SyncSender<SearchUpdate>) {
         done: true,
         truncated: outcome.truncated,
     });
-
-    let _ = (total_emitted, MATCH_BATCH);
 }

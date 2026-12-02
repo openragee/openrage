@@ -3114,7 +3114,7 @@ and opens the next.
   (`the_key_of_delete_pressed_while_the_view_holds_the_keyboard_deletes_what_is_selected`). ⚠ A
   click on Duplicate is drawn through no test. ⚠ An edit that leaves a map the store cannot
   save as a map file is taken back: `store::apply_in` takes its operations back where the
-  body of a changed source does not cook, and `do_in_the_map_session` takes an Undo or a Redo
+  body of a changed source does not cook, and `apply_in_map_session` takes an Undo or a Redo
   back where `lay_the_map_session_over_the_world` reports such a map (`store::unsaved`), since
   the World screen shows no pack and nothing else tries the save. ⚠ No test reaches either since
   a record built in the project is laid out as declared: the session saves every step but one

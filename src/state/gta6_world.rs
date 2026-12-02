@@ -14,7 +14,6 @@ use or_io::gta6::map::lanes::{self, Junction, LaneBody, Link, NodeAddress, PathN
 use or_io::gta6::map::lights::{self, LightEffect, LightOwner, MapLights, Pose};
 use or_io::gta6::map::world::{Grid, PlacementIndex, PlacementRow, WorldKind};
 use or_io::gta6::map::{self, MapBody, MapData, MapTypes};
-use or_io::gta6::names::Vocabulary;
 
 use super::gta6_map::ScannedMap;
 
@@ -195,13 +194,8 @@ impl Area {
 /// The name of the archetype `row` places where the names kept of the bodies harvested hold it,
 /// else its hash.
 pub fn archetype_name(row: &PlacementRow) -> String {
-    // ponytail: read once a session, so names harvested while the app runs show at its next start.
-    static NAMES: LazyLock<Vocabulary> = LazyLock::new(|| {
-        super::prefs::config_root().map_or_else(Vocabulary::default, |root| {
-            Vocabulary::load(&or_io::gta6::names::vocabulary_file(&root))
-        })
-    });
-    (NAMES.confirmed(row.archetype_name, row.archetype_word))
+    let names = super::gta6_names::vocabulary();
+    (names.confirmed(row.archetype_name, row.archetype_word))
         .map_or_else(|| format!("{:#010X}", row.archetype_name), str::to_string)
 }
 

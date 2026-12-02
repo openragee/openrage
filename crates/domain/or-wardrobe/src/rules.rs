@@ -1203,13 +1203,13 @@ mod tests {
 
         // Files that state more than their limits allow, and a setting that changes nothing.
         {
-            use crate::measure::{Drawable, Lod, Measure, Texture};
+            use crate::measure::{Drawable, Lod, Measure, Texture, TextureFormat};
             let tex = |name: &str, side: u32, mips: u32, format: &str| Texture {
                 name: name.into(),
                 width: side,
                 height: side,
                 mips,
-                format: format.into(),
+                format: TextureFormat::from_name(format),
             };
             let counted = |facts: &mut Facts, path: &str, measure: Measure| {
                 facts.insert(

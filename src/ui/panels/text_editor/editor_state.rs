@@ -344,7 +344,11 @@ pub struct FindKeys {
 
 pub enum FoldComputeState {
     Idle,
-    Pending { gen: u64 },
+    Pending {
+        gen: u64,
+        prev: Option<FoldTree>,
+        cancel: Arc<std::sync::atomic::AtomicBool>,
+    },
     Ready(FoldTree),
 }
 
@@ -429,17 +433,11 @@ impl EditorState {
     }
 
     pub fn search_worker(&mut self) -> &SearchWorker {
-        if self.search_worker.is_none() {
-            self.search_worker = Some(SearchWorker::spawn());
-        }
-        self.search_worker.as_ref().unwrap()
+        self.search_worker.get_or_insert_with(SearchWorker::spawn)
     }
 
     pub fn replace_worker(&mut self) -> &ReplaceWorker {
-        if self.replace_worker.is_none() {
-            self.replace_worker = Some(ReplaceWorker::spawn());
-        }
-        self.replace_worker.as_ref().unwrap()
+        self.replace_worker.get_or_insert_with(ReplaceWorker::spawn)
     }
 }
 

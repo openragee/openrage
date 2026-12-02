@@ -1,4 +1,4 @@
-use std::any::Any;
+use std::any::{Any, TypeId};
 use std::collections::HashMap;
 
 pub trait PanelState: Any + Default + Send + Sync {
@@ -7,12 +7,12 @@ pub trait PanelState: Any + Default + Send + Sync {
 
 #[derive(Default)]
 pub struct PanelStore {
-    slots: HashMap<&'static str, Box<dyn Any + Send + Sync>>,
+    slots: HashMap<TypeId, (&'static str, Box<dyn Any + Send + Sync>)>,
 }
 
 impl std::fmt::Debug for PanelStore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut keys: Vec<&str> = self.slots.keys().copied().collect();
+        let mut keys: Vec<&str> = self.slots.values().map(|(key, _)| *key).collect();
         keys.sort();
         f.debug_struct("PanelStore").field("slots", &keys).finish()
     }
@@ -20,37 +20,30 @@ impl std::fmt::Debug for PanelStore {
 
 impl PanelStore {
     pub fn get<T: PanelState>(&mut self) -> &mut T {
-        let slot = self
+        let (_, slot) = self
             .slots
-            .entry(T::KEY)
-            .or_insert_with(|| Box::new(T::default()));
-        if !slot.is::<T>() {
-            tracing::error!(
-                key = T::KEY,
-                "two panel states share a key with different types; resetting the slot"
-            );
-            *slot = Box::new(T::default());
-        }
+            .entry(TypeId::of::<T>())
+            .or_insert_with(|| (T::KEY, Box::new(T::default())));
         slot.downcast_mut::<T>()
-            .expect("just ensured the slot holds T")
+            .expect("slot keyed by TypeId::of::<T>() always holds T")
     }
 
     pub fn peek<T: PanelState>(&self) -> Option<&T> {
-        self.slots.get(T::KEY)?.downcast_ref::<T>()
+        self.slots.get(&TypeId::of::<T>())?.1.downcast_ref::<T>()
     }
 
     pub fn take<T: PanelState>(&mut self) -> T {
-        match self.slots.remove(T::KEY) {
-            Some(slot) => match slot.downcast::<T>() {
-                Ok(value) => *value,
-                Err(_) => T::default(),
-            },
+        match self.slots.remove(&TypeId::of::<T>()) {
+            Some((_, slot)) => *slot
+                .downcast::<T>()
+                .expect("slot keyed by TypeId::of::<T>() always holds T"),
             None => T::default(),
         }
     }
 
     pub fn put<T: PanelState>(&mut self, value: T) {
-        self.slots.insert(T::KEY, Box::new(value));
+        self.slots
+            .insert(TypeId::of::<T>(), (T::KEY, Box::new(value)));
     }
 
     // Half of the store's contract and reached only by its own tests: a
@@ -58,7 +51,7 @@ impl PanelStore {
     // panel left, which is what `take` relies on.
     #[allow(dead_code)]
     pub fn clear(&mut self, key: &'static str) {
-        self.slots.remove(key);
+        self.slots.retain(|_, (k, _)| *k != key);
     }
 
     // The store's only way to say what it holds, and the test that a
@@ -66,7 +59,7 @@ impl PanelStore {
     // against.
     #[allow(dead_code)]
     pub fn occupied(&self) -> Vec<&'static str> {
-        let mut keys: Vec<&'static str> = self.slots.keys().copied().collect();
+        let mut keys: Vec<&'static str> = self.slots.values().map(|(key, _)| *key).collect();
         keys.sort();
         keys
     }

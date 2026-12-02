@@ -95,17 +95,11 @@ pub fn build_batches(
         let authored_norm = authored.normalize_or(glam::Vec3::Z);
         batch.align_axis = match alignment {
             ParticleAlignment::World => [authored_norm.x, authored_norm.y, authored_norm.z],
-            ParticleAlignment::Effect => {
-                let m = emitter.creation_domain.local_to_world;
-                let world = m.transform_vector3(authored_norm).normalize_or_zero();
-                if world.length_squared() > 1e-6 {
-                    [world.x, world.y, world.z]
-                } else {
-                    [0.0, 0.0, 1.0]
-                }
-            }
-            ParticleAlignment::Emitter => {
-                let m = emitter.creation_domain.local_to_world;
+            ParticleAlignment::Effect | ParticleAlignment::Emitter => {
+                let m = match alignment {
+                    ParticleAlignment::Effect => effect.matrix,
+                    _ => emitter.creation_domain.local_to_world,
+                };
                 let world = m.transform_vector3(authored_norm).normalize_or_zero();
                 if world.length_squared() > 1e-6 {
                     [world.x, world.y, world.z]

@@ -154,7 +154,7 @@ impl AppState {
     /// ⚠ **An open tab is a member at every save**, so its tab closes too, and
     /// a tab with unsaved edits refuses rather than losing them.
     pub fn remove_from_project(&mut self, path: &Path) -> bool {
-        if self.project_path.is_none() {
+        if self.project_path.is_none() || self.refused_as_read_only() {
             return false;
         }
         let open: Vec<_> = self

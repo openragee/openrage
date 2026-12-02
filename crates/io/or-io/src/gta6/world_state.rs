@@ -270,17 +270,18 @@ impl Condition {
         let hour_i = hour as i32;
         let inner = |c: &Condition| c.holds_with(hour, in_config, flags);
         Some(match self {
-            Self::TimeOfDay { start, end } => match start < end {
+            Self::TimeOfDay { start, end } => match start <= end {
                 true => *start <= hour_i && hour_i <= *end,
                 false => hour_i <= *end || *start <= hour_i,
             },
-            // The half hour stands for the whole one; which way round goes by the hours alone.
+            // The half hour stands for the whole one; wrap around midnight only when the start
+            // falls after the end in minutes.
             // ⚠ The hours and minutes are a body's own numbers, which no clock bounds.
             Self::TimeWithMinutes { start, end } => {
                 let minutes = |(h, m): (i32, i32)| i64::from(h) * 60 + i64::from(m);
                 let now = i64::from(hour) * 60 + 30;
                 let (from, to) = (minutes(*start), minutes(*end));
-                match start.0 < end.0 {
+                match from <= to {
                     true => from <= now && now <= to,
                     false => now <= to || from <= now,
                 }

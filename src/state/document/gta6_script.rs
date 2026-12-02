@@ -104,9 +104,19 @@ thread_local! {
     static READING: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
 }
 
-/// Say which file the load on this thread reads: the readers below are handed its bytes alone.
-pub(crate) fn reading(path: &Path) {
-    READING.with(|held| *held.borrow_mut() = Some(path.to_path_buf()));
+/// Guard that restores this thread's active script file path when dropped.
+pub(crate) struct ReadingGuard(Option<PathBuf>);
+
+impl Drop for ReadingGuard {
+    fn drop(&mut self) {
+        READING.with(|held| *held.borrow_mut() = self.0.take());
+    }
+}
+
+/// Say which file the load on this thread reads until the returned guard drops: the readers below are handed its bytes alone.
+pub(crate) fn reading(path: &Path) -> ReadingGuard {
+    let previous = READING.with(|held| held.borrow_mut().replace(path.to_path_buf()));
+    ReadingGuard(previous)
 }
 
 /// The folder of the file the load on this thread reads.

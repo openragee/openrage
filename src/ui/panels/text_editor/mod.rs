@@ -1081,7 +1081,11 @@ fn drain_replace_updates(state: &mut EditorState, rope: &mut Rope) {
 fn schedule_fold_compute(state: &mut EditorState, rope: &Rope, language: Language) {
     let foldable = matches!(language, Language::Xml);
     if !foldable {
-        state.folds.compute = FoldComputeState::Idle;
+        if let FoldComputeState::Pending { cancel, .. } =
+            std::mem::replace(&mut state.folds.compute, FoldComputeState::Idle)
+        {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         return;
     }
     let needs_recompute = match &state.folds.compute {
@@ -1103,20 +1107,30 @@ fn schedule_fold_compute(state: &mut EditorState, rope: &Rope, language: Languag
         state.folds.compute = FoldComputeState::Ready(tree);
         state.folds.computed_for_revision = state.revision;
     } else {
-        if state.folds.worker.is_none() {
-            state.folds.worker = Some(FoldWorker::spawn());
-        }
         let cancel = Arc::new(AtomicBool::new(false));
         state.folds.gen_counter = state.folds.gen_counter.wrapping_add(1);
+        let gen = state.folds.gen_counter;
         let job = FoldJob {
-            gen: state.folds.gen_counter,
+            gen,
             rope: Arc::new(rope.clone()),
             cancel: cancel.clone(),
         };
-        let gen = job.gen;
-        if let Some(w) = &state.folds.worker {
-            let _ = w.dispatch(job);
-            state.folds.compute = FoldComputeState::Pending { gen };
+        let worker = state.folds.worker.get_or_insert_with(FoldWorker::spawn);
+        if worker.dispatch(job) {
+            let prev_state = std::mem::replace(&mut state.folds.compute, FoldComputeState::Idle);
+            let prev = match prev_state {
+                FoldComputeState::Ready(tree) => Some(tree),
+                FoldComputeState::Pending {
+                    prev,
+                    cancel: old_cancel,
+                    ..
+                } => {
+                    old_cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                    prev
+                }
+                FoldComputeState::Idle => None,
+            };
+            state.folds.compute = FoldComputeState::Pending { gen, prev, cancel };
         }
     }
 }
@@ -1135,7 +1149,11 @@ fn drain_fold_updates(state: &mut EditorState, _rope: &mut Rope) {
         }
         let prev = std::mem::replace(&mut state.folds.compute, FoldComputeState::Idle);
         let mut tree = FoldTree::new(state.revision, upd.ranges, upd.tag_indices, upd.tag_pool);
-        if let FoldComputeState::Ready(prev_tree) = prev {
+        if let FoldComputeState::Pending {
+            prev: Some(prev_tree),
+            ..
+        } = prev
+        {
             tree.carry_collapsed_state(&prev_tree);
         }
         state.folds.compute = FoldComputeState::Ready(tree);

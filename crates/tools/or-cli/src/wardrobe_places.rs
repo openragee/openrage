@@ -54,6 +54,7 @@ pub(crate) fn freeze_of(args: &[String]) -> Result<ExitCode, Failure> {
     for id in modules {
         let folder = folder_of(&project, &id)?;
         if thaw {
+            let _lock = or_wardrobe::lock::acquire(&folder).map_err(|e| Run(e.to_string()))?;
             let gone = freeze::thaw(&folder).map_err(|e| Run(e.to_string()))?;
             println!(
                 "{id}: {}",
@@ -113,6 +114,7 @@ pub(crate) fn dummies_of(args: &[String]) -> Result<ExitCode, Failure> {
         .map_err(Usage)?;
     for id in modules {
         let folder = folder_of(&project, &id)?;
+        let _lock = or_wardrobe::lock::acquire(&folder).map_err(|e| Run(e.to_string()))?;
         let said = change(&folder, action, ped, slot)?;
         println!("{id}: {said}");
     }

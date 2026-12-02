@@ -33,6 +33,7 @@ fn sample_guest() -> &'static [u8] {
             .current_dir(&plugins)
             .args([
                 "build",
+                "--locked",
                 "--release",
                 "-p",
                 "or-plugin-sample",

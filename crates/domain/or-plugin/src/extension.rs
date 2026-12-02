@@ -167,6 +167,7 @@ struct State {
     /// The bytes of the files the suggested fixes of this call hold.
     suggested: usize,
     failures: Vec<Failure>,
+    limits: wasmi::StoreLimits,
 }
 
 type Answered = (Status, Option<String>);
@@ -240,8 +241,10 @@ pub fn run_with_pack(
             emitted: 0,
             suggested: 0,
             failures: Vec::new(),
+            limits: limits.store_limits(),
         },
     );
+    store.limiter(|state| &mut state.limits);
     let mut linker = wasmi::Linker::<State>::new(&engine);
     link(&mut linker, grants)?;
     let instance = linker

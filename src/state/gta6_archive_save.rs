@@ -12,6 +12,7 @@ use or_io::container::rpf::{BodyForm, GtaViKeys, Rpf9ArchiveWriter, Rpf9Place};
 use crate::platform::file_dialogs;
 use crate::state::document::DocumentId;
 use crate::state::extract_job::ExtractItem;
+use crate::state::gta6_modding::mod_package::in_game_folder;
 use crate::state::gta6_resource_save::EditedSave;
 use crate::state::jobs::{JobKind, Outcome, Then};
 use crate::state::rpf_archive_open::tree_verbs::plan_job::{
@@ -20,7 +21,7 @@ use crate::state::rpf_archive_open::tree_verbs::plan_job::{
 use crate::state::rpf_archive_open::tree_verbs::{
     as_read_said, patched_said, with_kept, Replaced, Saved, Writes,
 };
-use crate::state::{AppState, DocPayload, Document, RpfNodeBacking};
+use crate::state::{AppState, DocPayload, Document, GateOutcome, RpfNodeBacking};
 
 /// How a save into a copy of a document's archive ended: the document, the new file, and how it
 /// was written, or why it was stopped or refused.
@@ -211,6 +212,14 @@ impl AppState {
     }
 
     fn write_copy_on_worker(&mut self, pending: Pending, out: PathBuf, keys: Keys) -> bool {
+        match self.gate_permits(Some(&out)) {
+            GateOutcome::Proceed => {}
+            GateOutcome::Refused => return false,
+            GateOutcome::Confirm(_) => {
+                self.show_error_toast(in_game_folder(&out));
+                return false;
+            }
+        }
         let Pending {
             id,
             archive,

@@ -31,8 +31,12 @@ impl ResolvedCrypto {
 }
 
 pub fn shared_keys_cache_path_for(game: Game) -> Option<PathBuf> {
+    shared_keys_cache_path_in(game, or_title::config::config_dir().as_deref())
+}
+
+fn shared_keys_cache_path_in(game: Game, config_dir: Option<&Path>) -> Option<PathBuf> {
     let name = game.profile().keys_cache_name().unwrap_or("gta5_keys.bin");
-    or_title::config::config_dir().map(|dir| dir.join(name))
+    config_dir.map(|dir| dir.join(name))
 }
 
 /// The user's own key snapshot beside the keys cache, or else the bundled one.
@@ -66,51 +70,11 @@ pub fn resolve_crypto(game_root: &Path, keys_override: Option<&Path>) -> Resolve
     }
     let cache_path = shared_keys_cache_path_for(game);
 
-    if let Some(cache_path) = cache_path.as_ref() {
-        match KeysCache::read_from(cache_path) {
-            Ok(Some(cache)) => {
-                let fingerprint = exe
-                    .as_deref()
-                    .and_then(|exe| fingerprint_executable(exe).ok());
-                let stale = fingerprint
-                    .as_ref()
-                    .is_some_and(|fp| fp.sha1_hex != cache.metadata.gta5_sha1_hex);
-                if !stale {
-                    // A cache an earlier build wrote without NG keys gains them by one
-                    // re-extraction; without an executable to extract from, or if that
-                    // fails, its AES keys still serve.
-                    let upgrade = fingerprint.is_some() && user_snapshot().would_complete(&cache);
-                    match cache.into_keys() {
-                        Ok(keys) => {
-                            let mut notes =
-                                vec![format!("using cached keys ({})", cache_path.display())];
-                            if let Some(exe) = exe.as_deref().filter(|_| upgrade) {
-                                match try_extract_and_cache(exe, Some(cache_path)) {
-                                    Ok(fresh) => return fresh,
-                                    Err(e) => notes.push(format!(
-                                        "re-extracting to add NG keys failed ({e}); using the \
-                                         cached keys"
-                                    )),
-                                }
-                            }
-                            notes.extend(provenance_notes(&keys));
-                            let awc_key = AwcKey(keys.awc_key);
-                            let provider = Arc::new(Gta5RetailCryptoProvider::new(Arc::new(keys)));
-                            return ResolvedCrypto {
-                                provider,
-                                awc_key,
-                                notes,
-                            };
-                        }
-                        Err(e) => {
-                            tracing::warn!(error = %e, "cached keys decode failed");
-                        }
-                    }
-                }
-            }
-            Ok(None) => {}
-            Err(e) => tracing::warn!(error = %e, "reading keys cache failed"),
-        }
+    if let Some(resolved) = cache_path
+        .as_deref()
+        .and_then(|path| try_cached_keys(path, exe.as_deref()))
+    {
+        return resolved;
     }
 
     let Some(exe) = exe else {
@@ -122,6 +86,52 @@ pub fn resolve_crypto(game_root: &Path, keys_override: Option<&Path>) -> Resolve
     };
 
     extract_and_cache(&exe, cache_path.as_deref())
+}
+
+fn try_cached_keys(cache_path: &Path, exe: Option<&Path>) -> Option<ResolvedCrypto> {
+    let cache = match KeysCache::read_from(cache_path) {
+        Ok(Some(cache)) => cache,
+        Ok(None) => return None,
+        Err(e) => {
+            tracing::warn!(error = %e, "reading keys cache failed");
+            return None;
+        }
+    };
+    let fingerprint = exe.and_then(|exe| fingerprint_executable(exe).ok());
+    let stale = fingerprint
+        .as_ref()
+        .is_some_and(|fp| fp.sha1_hex != cache.metadata.gta5_sha1_hex);
+    if stale {
+        return None;
+    }
+    // A cache an earlier build wrote without NG keys gains them by one
+    // re-extraction; without an executable to extract from, or if that
+    // fails, its AES keys still serve.
+    let upgrade = fingerprint.is_some() && user_snapshot().would_complete(&cache);
+    let keys = match cache.into_keys() {
+        Ok(keys) => keys,
+        Err(e) => {
+            tracing::warn!(error = %e, "cached keys decode failed");
+            return None;
+        }
+    };
+    let mut notes = vec![format!("using cached keys ({})", cache_path.display())];
+    if let Some(exe) = exe.filter(|_| upgrade) {
+        match try_extract_and_cache(exe, Some(cache_path)) {
+            Ok(fresh) => return Some(fresh),
+            Err(e) => notes.push(format!(
+                "re-extracting to add NG keys failed ({e}); using the cached keys"
+            )),
+        }
+    }
+    notes.extend(provenance_notes(&keys));
+    let awc_key = AwcKey(keys.awc_key);
+    let provider = Arc::new(Gta5RetailCryptoProvider::new(Arc::new(keys)));
+    Some(ResolvedCrypto {
+        provider,
+        awc_key,
+        notes,
+    })
 }
 
 /// A GTA VI build's keys, which its own executable unlocks, with the names its hashes stand for: the provider its archives open with.
@@ -298,23 +308,13 @@ fn provenance_notes(keys: &or_io::container::Gta5Keys) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
-
     use super::*;
-
-    /// ⚠ The variable is the process's, and a test that sets it is one the others must not overlap.
-    static VARIABLE: Mutex<()> = Mutex::new(());
 
     #[test]
     fn the_keys_cache_and_the_snapshot_follow_openrage_config_dir() {
-        let _held = VARIABLE.lock().unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().expect("a folder");
-        std::env::set_var("OPENRAGE_CONFIG_DIR", dir.path());
-
-        let cache = shared_keys_cache_path_for(Game::GtaVLegacy);
-        std::env::remove_var("OPENRAGE_CONFIG_DIR");
-
-        let cache = cache.expect("a keys cache path");
+        let cache = shared_keys_cache_path_in(Game::GtaVLegacy, Some(dir.path()))
+            .expect("a keys cache path");
         assert_eq!(
             cache.parent(),
             Some(dir.path()),

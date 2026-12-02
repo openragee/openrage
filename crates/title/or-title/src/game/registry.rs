@@ -8,7 +8,7 @@
 //! most specific marker, so those are asked first.
 
 use std::path::Path;
-use std::sync::{OnceLock, RwLock};
+use std::sync::{OnceLock, PoisonError, RwLock};
 
 use super::profile::GameProfile;
 use super::profiles::{Gta6, Gta6Ps5, GtaVEnhanced, GtaVLegacy, Rdr2};
@@ -21,16 +21,16 @@ fn registered() -> &'static RwLock<Vec<&'static dyn GameProfile>> {
 }
 
 pub fn register(profile: &'static dyn GameProfile) -> bool {
-    if by_id(profile.id()).is_some() {
+    let id = profile.id();
+    if by_id(id).is_some() {
         return false;
     }
-    let mut list = registered().write().expect("title registry poisoned");
-    if list.iter().any(|p| p.id() == profile.id()) {
+    publish_targets(profile);
+    let mut list = registered().write().unwrap_or_else(PoisonError::into_inner);
+    if list.iter().any(|p| p.id() == id) {
         return false;
     }
     list.push(profile);
-    drop(list);
-    publish_targets(profile);
     true
 }
 
@@ -52,7 +52,12 @@ fn publish_targets(profile: &'static dyn GameProfile) {
 pub fn all() -> Vec<&'static dyn GameProfile> {
     publish_builtin_targets();
     let mut out: Vec<&'static dyn GameProfile> = BUILTIN.to_vec();
-    out.extend(registered().read().expect("title registry poisoned").iter());
+    out.extend(
+        registered()
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter(),
+    );
     out
 }
 
@@ -65,7 +70,7 @@ pub fn by_id(id: &str) -> Option<&'static dyn GameProfile> {
     BUILTIN.iter().copied().find(|p| p.id() == id).or_else(|| {
         registered()
             .read()
-            .expect("title registry poisoned")
+            .unwrap_or_else(PoisonError::into_inner)
             .iter()
             .copied()
             .find(|p| p.id() == id)

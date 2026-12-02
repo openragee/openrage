@@ -98,11 +98,7 @@ enum Source {
     Gta6 {
         under: String,
         only: Option<PathBuf>,
-        layers: Option<PathBuf>,
-        surfaces: Option<PathBuf>,
-        wheels: Option<PathBuf>,
-        parts: Option<PathBuf>,
-        turn: i32,
+        args: gta6::Gta6PhotoArgs,
     },
 }
 
@@ -119,11 +115,7 @@ fn options_from(args: &[String]) -> Result<Options, String> {
     let mut gta6 = false;
     let mut under = None;
     let mut only = None;
-    let mut layers = None;
-    let mut surfaces = None;
-    let mut wheels = None;
-    let mut parts = None;
-    let mut turn = 0;
+    let mut gta6_args = gta6::Gta6PhotoArgs::default();
     let mut name = None;
     let mut out = None;
     let mut size = 128;
@@ -137,18 +129,19 @@ fn options_from(args: &[String]) -> Result<Options, String> {
         match arg.as_str() {
             "--game" => game = true,
             "--gta6" => gta6 = true,
-            "--shaded" => gta6::shade(),
+            "--shaded" => gta6_args.shaded = true,
             "--under" => under = Some(value("--under")?),
             "--only" => only = Some(PathBuf::from(value("--only")?)),
-            "--layers" => layers = Some(PathBuf::from(value("--layers")?)),
-            "--surfaces" => surfaces = Some(PathBuf::from(value("--surfaces")?)),
-            "--wheels" => wheels = Some(PathBuf::from(value("--wheels")?)),
-            "--parts" => parts = Some(PathBuf::from(value("--parts")?)),
-            "--look" => gta6::look_by(&value("--look")?)?,
-            "--shadow" => gta6::cast_shadow(),
-            "--kits" => gta6::kits_from(Path::new(&value("--kits")?))?,
+            "--layers" => gta6_args.layers = Some(PathBuf::from(value("--layers")?)),
+            "--surfaces" => gta6_args.surfaces = Some(PathBuf::from(value("--surfaces")?)),
+            "--wheels" => gta6_args.wheels = Some(PathBuf::from(value("--wheels")?)),
+            "--parts" => gta6_args.parts = Some(PathBuf::from(value("--parts")?)),
+            "--look" => gta6_args.look = Some(gta6::parse_look(&value("--look")?)?),
+            "--shadow" => gta6_args.shadow = true,
+            "--kits" => gta6_args.kits = Some(PathBuf::from(value("--kits")?)),
             "--turn" => {
-                turn = (value("--turn")?.parse()).map_err(|_| "--turn takes whole degrees")?;
+                gta6_args.turn =
+                    (value("--turn")?.parse()).map_err(|_| "--turn takes whole degrees")?;
             }
             "--name" => name = Some(value("--name")?),
             "--out" => out = Some(PathBuf::from(value("--out")?)),
@@ -173,20 +166,16 @@ fn options_from(args: &[String]) -> Result<Options, String> {
         let source = Source::Gta6 {
             under,
             only,
-            layers,
-            surfaces,
-            wheels,
-            parts,
-            turn,
+            args: gta6_args,
         };
         return Ok(Options { source, out, size });
     }
     if under.is_some()
         || only.is_some()
-        || layers.is_some()
-        || surfaces.is_some()
-        || wheels.is_some()
-        || parts.is_some()
+        || gta6_args.layers.is_some()
+        || gta6_args.surfaces.is_some()
+        || gta6_args.wheels.is_some()
+        || gta6_args.parts.is_some()
     {
         return Err(
             "--under, --only, --layers, --surfaces, --wheels and --parts are for --gta6".into(),
@@ -374,25 +363,12 @@ fn photograph_all(options: &Options) -> Result<Tally, String> {
                 shoot(&mut state, &logical, game.vfs.open(&logical), &companion);
             }
         }
-        Source::Gta6 {
-            under,
-            only,
-            layers,
-            surfaces,
-            wheels,
-            parts,
-            turn,
-        } => {
-            gta6::turn_by(*turn);
-            gta6::take_tables(
-                layers.as_deref(),
-                surfaces.as_deref(),
-                wheels.as_deref(),
-                parts.as_deref(),
-            )?;
+        Source::Gta6 { under, only, args } => {
+            let mut ctx = gta6::Gta6PhotoContext::load(args)?;
             gta6::photograph(
                 &mut state,
                 &mut bridge,
+                &mut ctx,
                 under,
                 only.as_deref(),
                 options,
@@ -429,7 +405,7 @@ fn photograph(
         }
     }
     state.active_document = Some(model);
-    let drawn = draw(state, bridge, model, size);
+    let drawn = draw(state, bridge, model, size, None);
     state.let_go(&held);
     drawn
 }
@@ -439,6 +415,7 @@ fn draw(
     bridge: &mut RenderBridge,
     model: crate::state::DocumentId,
     size: u32,
+    gta6_ctx: Option<&gta6::Gta6PhotoContext>,
 ) -> Result<image::RgbaImage, String> {
     let doc = state.document(model).ok_or("was not held")?;
     let ModelListing::Models(listed) = models_in(&doc.payload) else {
@@ -446,9 +423,14 @@ fn draw(
     };
     let first = listed.first().ok_or("holds no model")?;
     let mut uploads = geometry_for(state, doc, first.selection_id);
-    gta6::dress(state, doc, &mut uploads);
+    let turn = if let Some(ctx) = gta6_ctx {
+        gta6::dress(state, doc, ctx, &mut uploads);
+        ctx.turn_radians()
+    } else {
+        0.0
+    };
     // The model is turned and not the camera: the light is fixed, and the tile's view is the one that sees a prop's front.
-    let rotation = glam::Quat::from_rotation_z(lit_yaw() - TILE_YAW + gta6::turn());
+    let rotation = glam::Quat::from_rotation_z(lit_yaw() - TILE_YAW + turn);
     for vertex in uploads.iter_mut().flat_map(|u| &mut u.vertices) {
         vertex.position = (rotation * glam::Vec3::from(vertex.position)).into();
         vertex.normal = (rotation * glam::Vec3::from(vertex.normal)).into();

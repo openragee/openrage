@@ -261,3 +261,47 @@ fn an_ungranted_capability_has_no_function_to_call() {
         "and the change reached the document"
     );
 }
+
+#[test]
+fn a_guest_cannot_grow_linear_memory_past_its_page_limit() {
+    let pack = pack();
+    let limits = Limits {
+        memory_pages: 2,
+        ..Limits::default()
+    };
+    let runtime = Runtime::new(limits);
+
+    // Declaring more initial pages than `memory_pages` is refused at instantiation.
+    let too_big = wasm(r#"(module (memory 4) (func (export "go")))"#);
+    let err = runtime
+        .run(
+            &too_big,
+            "go",
+            subject(&pack),
+            Grants::default(),
+            AlwaysWritable,
+            &AcceptsAnything,
+        )
+        .expect_err("initial memory past memory_pages must be refused");
+    assert!(matches!(err, HostError::Guest(_)), "{err:?}");
+
+    // Growing past `memory_pages` at runtime returns -1 (so trapping on `-1` fires).
+    let grower = wasm(
+        r#"(module
+             (memory 1)
+             (func (export "go")
+               (if (i32.eq (memory.grow (i32.const 3)) (i32.const -1))
+                 (then unreachable))))"#,
+    );
+    let err = runtime
+        .run(
+            &grower,
+            "go",
+            subject(&pack),
+            Grants::default(),
+            AlwaysWritable,
+            &AcceptsAnything,
+        )
+        .expect_err("memory.grow past memory_pages must return -1");
+    assert!(matches!(err, HostError::Guest(_)), "{err:?}");
+}

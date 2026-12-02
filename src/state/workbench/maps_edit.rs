@@ -22,7 +22,7 @@ use super::maps::{Pick, PickKind, Step, KEPT};
 use crate::state::AppState;
 
 /// The reason alone of a record the session could not give, which is what a toast reads.
-fn unread(refused: Error) -> String {
+fn format_session_error(refused: Error) -> String {
     match refused {
         Error::Source { why, .. } => why,
         other => other.to_string(),
@@ -36,21 +36,21 @@ impl AppState {
     }
 
     /// Do `operation` to the session of the pack in `folder` as one step called `label`, unless it changes nothing; whether it was done, and what it added.
-    fn do_map_step(
+    fn apply_map_step(
         &mut self,
         label: String,
         folder: &Path,
         operation: Operation,
     ) -> Result<(bool, Option<usize>), String> {
         let operations = vec![operation];
-        let done = self.do_in_the_map_session(folder, &operations, false)?;
+        let done = self.apply_in_map_session(folder, &operations, false)?;
         let Some((inverse, added)) = done.first().map(|did| (did.inverse.clone(), did.added))
         else {
             return Ok((false, None));
         };
         if self.puts_back_what_is_held(folder, &inverse) {
             // ⚠ Taken back in the session, which then has nothing of it left to write: a field left as it was is no step and no unsaved change.
-            self.do_in_the_map_session(folder, &[inverse], false)?;
+            self.apply_in_map_session(folder, &[inverse], false)?;
             return Ok((false, None));
         }
         self.push_maps_applied(label, folder, operations, done);
@@ -74,7 +74,7 @@ impl AppState {
                     source: source.clone(),
                     index: *entity,
                 };
-                let now = open.session.entity(&at).map_err(unread);
+                let now = open.session.entity(&at).map_err(format_session_error);
                 now.and_then(|now| Record::entity(&now))
                     .map(|now| now == *record)
             }
@@ -88,7 +88,7 @@ impl AppState {
                     source: source.clone(),
                     index: *archetype,
                 };
-                let now = open.session.archetype(&at).map_err(unread);
+                let now = open.session.archetype(&at).map_err(format_session_error);
                 now.and_then(|now| Record::archetype(&now))
                     .map(|now| now == *record)
             }
@@ -119,7 +119,7 @@ impl AppState {
             pose: pose.into(),
             expects: None,
         };
-        match self.do_map_step(label, &folder, operation) {
+        match self.apply_map_step(label, &folder, operation) {
             Ok((true, _)) => {
                 let set = self.workbench.maps.set.clone().unwrap_or_default();
                 self.workbench.maps.module = Some(module.clone());
@@ -226,7 +226,7 @@ impl AppState {
             donor: Some(donor),
             expects: None,
         };
-        match self.do_map_step(label, &folder, operation) {
+        match self.apply_map_step(label, &folder, operation) {
             Ok((_, added)) => {
                 self.remember_map_names(&module, &[text.as_deref().unwrap_or_default()]);
                 let added = added.map(PickKind::Entity);
@@ -278,7 +278,7 @@ impl AppState {
             }
             return;
         }
-        match self.do_in_the_map_session(&folder, &planned.operations, false) {
+        match self.apply_in_map_session(&folder, &planned.operations, false) {
             Ok(done) => {
                 let label = tr!("Removed entity {index}", index = index);
                 self.push_maps_applied(label, &folder, planned.operations, done);
@@ -402,7 +402,7 @@ impl AppState {
             index,
         };
         let held = (self.workbench.maps.sessions.open(&folder))
-            .and_then(|open| open.session.archetype(&at).map_err(unread));
+            .and_then(|open| open.session.archetype(&at).map_err(format_session_error));
         let changed = held.and_then(|mut archetype| {
             change(&mut archetype);
             Record::archetype(&archetype)
@@ -414,7 +414,7 @@ impl AppState {
                 record,
                 expects: None,
             };
-            self.do_map_step(label, &folder, operation)
+            self.apply_map_step(label, &folder, operation)
         });
         match done {
             Ok((true, _)) => self.remember_map_names(&module, typed),
@@ -447,7 +447,7 @@ impl AppState {
             index,
         };
         let held = (self.workbench.maps.sessions.open(&folder))
-            .and_then(|open| open.session.entity(&at).map_err(unread));
+            .and_then(|open| open.session.entity(&at).map_err(format_session_error));
         let renamed = held.and_then(|mut entity| {
             entity.archetype_name = or_io::meta::instance::HashedString::new(name);
             Record::entity(&entity)
@@ -465,7 +465,7 @@ impl AppState {
                 name = name,
                 index = index
             );
-            self.do_map_step(label, &folder, operation)
+            self.apply_map_step(label, &folder, operation)
         });
         match done {
             Ok((true, _)) => self.remember_map_names(&module, &[name]),
@@ -554,7 +554,7 @@ impl AppState {
             expects: None,
         };
         let label = tr!("Added the archetype {name}", name = name);
-        match self.do_map_step(label, &folder, operation) {
+        match self.apply_map_step(label, &folder, operation) {
             Ok((_, added)) => {
                 self.remember_map_names(&module, &[name, asset.unwrap_or(name)]);
                 let added = added.map(PickKind::Archetype);
@@ -592,7 +592,7 @@ impl AppState {
             expects: None,
         };
         let label = tr!("Removed archetype {index}", index = index);
-        match self.do_map_step(label, &folder, operation) {
+        match self.apply_map_step(label, &folder, operation) {
             Ok(_) => {
                 let set = self.workbench.maps.set.clone().unwrap_or_default();
                 self.select_in_maps(&module, &set, None);
@@ -677,7 +677,7 @@ impl AppState {
     /// Take the change of `step` back (`undo`) or make it again in the session of its pack, by the operations the step keeps, all of them or none; the step then keeps the operations that go the other way.
     fn apply_maps_step(&mut self, step: &mut Step, undo: bool) -> Result<(), String> {
         let operations = if undo { &step.undo } else { &step.redo };
-        let done = self.do_in_the_map_session(&step.folder, operations, true)?;
+        let done = self.apply_in_map_session(&step.folder, operations, true)?;
         for did in &done {
             self.say_maps_notes(&did.notes);
         }

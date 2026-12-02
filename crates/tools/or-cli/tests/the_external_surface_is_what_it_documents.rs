@@ -22,7 +22,7 @@ fn implemented() -> Vec<String> {
     let source =
         std::fs::read_to_string(root().join("crates/tools/or-cli/src/serve.rs")).expect("serve.rs");
     let body = source
-        .split("fn dispatch")
+        .split("fn dispatch(")
         .nth(1)
         .expect("serve.rs must have a dispatch function");
 

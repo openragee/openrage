@@ -79,13 +79,32 @@ fn glob_reaches_a_drawable_at_every_depth() {
 /// Nested archives are opened in memory, never extracted to a temp file.
 #[test]
 fn a_nested_archive_costs_no_temp_file() {
-    // ⚠ The shared temp directory is written by every test process nextest runs
-    // beside this one, so counting it fails at random; count a private one.
-    let private = tempfile::tempdir().expect("a private temp directory");
-    for var in ["TMP", "TEMP", "TMPDIR"] {
-        std::env::set_var(var, private.path());
+    const CHILD_ENV: &str = "OR_TITLE_NESTED_TEMP_CHECK";
+    if std::env::var_os(CHILD_ENV).is_none() {
+        // ⚠ Spawn an isolated child process with a private temp directory so we never mutate
+        // process-wide TMP/TEMP/TMPDIR while sibling tests run in the same binary.
+        let private = tempfile::tempdir().expect("a private temp directory");
+        let exe = std::env::current_exe().expect("test executable");
+        let output = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "a_nested_archive_costs_no_temp_file",
+                "--nocapture",
+            ])
+            .env(CHILD_ENV, "1")
+            .env("TMP", private.path())
+            .env("TEMP", private.path())
+            .env("TMPDIR", private.path())
+            .output()
+            .expect("spawn isolated temp-file check");
+        assert!(
+            output.status.success(),
+            "isolated temp-file check failed:\nstdout: {}\nstderr: {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
     }
-    assert_eq!(std::env::temp_dir(), private.path());
 
     let before = temp_files();
     let vfs = mounted();

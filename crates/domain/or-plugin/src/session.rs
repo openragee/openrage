@@ -157,10 +157,11 @@ struct State {
     overlay: Vec<Primitive>,
     overlay_epoch: u64,
     takes_clicks: bool,
+    limits: wasmi::StoreLimits,
 }
 
 impl State {
-    fn new() -> Self {
+    fn new(limits: wasmi::StoreLimits) -> Self {
         Self {
             permissions: Permissions::new(
                 Grants::none(),
@@ -180,6 +181,7 @@ impl State {
             overlay: Vec::new(),
             overlay_epoch: 0,
             takes_clicks: false,
+            limits,
         }
     }
 
@@ -239,7 +241,8 @@ impl Session {
         let engine = wasmi::Engine::new(&config);
         let module =
             wasmi::Module::new(&engine, wasm).map_err(|e| HostError::NotAModule(e.to_string()))?;
-        let mut store = wasmi::Store::new(&engine, State::new());
+        let mut store = wasmi::Store::new(&engine, State::new(limits.store_limits()));
+        store.limiter(|state| &mut state.limits);
         let mut linker = wasmi::Linker::<State>::new(&engine);
         link(&mut linker, &grants)?;
         let instance = linker

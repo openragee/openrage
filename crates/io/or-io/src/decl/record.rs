@@ -295,6 +295,14 @@ pub struct RunMut<'p, U: Record> {
     _u: PhantomData<fn() -> U>,
 }
 
+fn run_ref<'v>(owner: &'v Value, field: &str) -> Option<&'v Value> {
+    let slot = owner.child(field)?;
+    match slot {
+        Value::Ptr { .. } => slot.target(),
+        other => Some(other),
+    }
+}
+
 fn run_of<'v>(owner: &'v mut Value, field: &str) -> Option<&'v mut Value> {
     let slot = owner.child_mut(field)?;
     match slot {
@@ -304,13 +312,13 @@ fn run_of<'v>(owner: &'v mut Value, field: &str) -> Option<&'v mut Value> {
 }
 
 impl<U: Record> RunMut<'_, U> {
-    pub fn len(&mut self) -> usize {
-        run_of(self.owner, self.field)
+    pub fn len(&self) -> usize {
+        run_ref(self.owner, self.field)
             .and_then(|run| run.run_len())
             .unwrap_or(0)
     }
 
-    pub fn is_empty(&mut self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 

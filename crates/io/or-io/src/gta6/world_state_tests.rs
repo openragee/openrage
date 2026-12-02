@@ -293,6 +293,30 @@ fn a_body_reads_to_its_selectors_configurations_and_rules() {
 }
 
 #[test]
+fn equal_hour_time_windows_do_not_wrap_around_midnight() {
+    let exact = Condition::TimeOfDay { start: 12, end: 12 };
+    assert_eq!(exact.holds(12), Some(true));
+    assert_eq!(exact.holds(11), Some(false));
+    assert_eq!(exact.holds(13), Some(false));
+
+    let same_hour = Condition::TimeWithMinutes {
+        start: (12, 0),
+        end: (12, 45),
+    };
+    assert_eq!(same_hour.holds(12), Some(true));
+    assert_eq!(same_hour.holds(11), Some(false));
+    assert_eq!(same_hour.holds(13), Some(false));
+
+    let wrapped = Condition::TimeWithMinutes {
+        start: (12, 45),
+        end: (12, 15),
+    };
+    assert_eq!(wrapped.holds(12), Some(false));
+    assert_eq!(wrapped.holds(13), Some(true));
+    assert_eq!(wrapped.holds(11), Some(true));
+}
+
+#[test]
 fn every_changed_byte_is_read_or_refused_and_never_a_panic() {
     crate::gta6::mutated_tests::every_block_change(&body(6, 20), |m| {
         let _ = WorldState::read(m);

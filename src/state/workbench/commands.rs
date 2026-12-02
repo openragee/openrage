@@ -664,9 +664,6 @@ impl AppState {
 
     /// Take the file out of the project; it stays on disk.
     pub fn remove_asset(&mut self, key: &str) {
-        if self.refused_as_read_only() {
-            return;
-        }
         let Some(row) = self.workbench.row(key) else {
             return;
         };

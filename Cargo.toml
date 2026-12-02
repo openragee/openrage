@@ -112,7 +112,7 @@ zip = { version = "8", default-features = false }
 fbxcel = "0.9"
 
 # The Windows registry and API; each crate names the `windows-sys` features it calls.
-winreg = "0.52"
+winreg = "0.55"
 windows-sys = "0.59"
 
 # Crypto + key extraction (RPF retail AES/NG)
@@ -137,10 +137,10 @@ egui-winit = { version = "0.34", features = ["accesskit"] }
 # `serde` is what lets a dock arrangement outlive the session; without it
 # `DockState` cannot be written down at all.
 egui_dock = { version = "0.19", features = ["serde"] }
-# Image loading (PNG/JPEG decoders + file:// loader) for the startup
-# game-picker logos. `all_loaders` pulls in the `image` and `file`
-# loaders so `egui::Image::new("file://...")` Just Works.
-egui_extras = { version = "0.34", features = ["all_loaders"] }
+# Image loading (PNG/JPEG decoders, `file://` loader, and SVG rasteriser)
+# for the startup game-picker logos and the `bytes://openrage-symbol.svg` mark.
+# Explicit features avoid pulling in `http`/`ehttp` and `gif` from `all_loaders`.
+egui_extras = { version = "0.34", features = ["file", "image", "svg"] }
 # Phosphor icon font for the hierarchy panel (file-type icons + state
 # badges). 9000+ tintable vector glyphs, registered as a fallback font
 # so existing labels keep their Proportional rendering.
@@ -173,14 +173,14 @@ raw-window-handle = "0.6"
 rfd = "0.15"
 
 # Cross-platform user/config dirs (used for prefs.json)
-dirs = "5"
+dirs = "6"
 
 # Phase F: cross-platform filesystem-event watcher (replaces the
 # poll-based mtime tracker for live YPT reload). Uses the OS-native
 # backend (ReadDirectoryChangesW on Windows, FSEvents on macOS,
 # inotify on Linux) so changes show up the next frame instead of
 # after a polling tick.
-notify = "6"
+notify = "8"
 
 # PE resource walker — used by `state::game_discovery` to pull icon
 # resources straight out of the user's installed `gta5.exe` /

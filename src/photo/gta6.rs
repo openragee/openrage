@@ -4,25 +4,89 @@
 use super::*;
 use crate::render::meshes::MeshUpload;
 
-/// The degrees each model of the run is turned about its up axis before it is drawn.
-static TURN: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
-
-pub(super) fn turn_by(degrees: i32) {
-    let _ = TURN.set(degrees);
+/// CLI options controlling a GTA VI photography run.
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct Gta6PhotoArgs {
+    pub(super) layers: Option<PathBuf>,
+    pub(super) surfaces: Option<PathBuf>,
+    pub(super) wheels: Option<PathBuf>,
+    pub(super) parts: Option<PathBuf>,
+    pub(super) kits: Option<PathBuf>,
+    pub(super) turn: i32,
+    pub(super) shaded: bool,
+    pub(super) look: Option<[i32; 3]>,
+    pub(super) shadow: bool,
 }
 
-/// The turn [`turn_by`] kept, in radians; none where no GTA VI run is under way.
-pub(super) fn turn() -> f32 {
-    (*TURN.get().unwrap_or(&0) as f32).to_radians()
+/// Per-run options and loaded lookup tables for GTA VI model photography.
+#[derive(Default)]
+pub(super) struct Gta6PhotoContext {
+    turn_degrees: i32,
+    shaded: bool,
+    look: Option<[i32; 3]>,
+    shadow: bool,
+    wheels: Option<WheelTable>,
+    wheel_models: Option<std::collections::HashMap<String, crate::state::Gta6Model>>,
+    surfaces: Option<SurfaceTable>,
+    finishes: Option<FinishTable>,
+    layers: Option<LayerTable>,
+    kits: Option<std::collections::HashSet<String>>,
 }
 
-/// Where a Shaded picture's camera looks from and through what lens: its yaw, its pitch and
-/// the angle it takes in, in whole degrees.
-static LOOK: std::sync::OnceLock<[i32; 3]> = std::sync::OnceLock::new();
+impl Gta6PhotoContext {
+    /// Load all per-run tables named by CLI options into a fresh context.
+    pub(super) fn load(args: &Gta6PhotoArgs) -> Result<Self, String> {
+        let mut ctx = Self {
+            turn_degrees: args.turn,
+            shaded: args.shaded,
+            look: args.look,
+            shadow: args.shadow,
+            ..Self::default()
+        };
+        if let Some(file) = args.parts.as_deref() {
+            let wrong = |e: String| format!("{}: {e}", file.display());
+            let text = std::fs::read_to_string(file).map_err(|e| wrong(e.to_string()))?;
+            let table: std::collections::HashMap<String, Vec<String>> =
+                serde_json::from_str(&text).map_err(|e| wrong(e.to_string()))?;
+            println!("{} weapons with the parts their records fit", table.len());
+            crate::state::gta6_weapon_parts::state_parts(table);
+        }
+        if let Some(file) = args.wheels.as_deref() {
+            let wrong = |e: String| format!("{}: {e}", file.display());
+            let text = std::fs::read_to_string(file).map_err(|e| wrong(e.to_string()))?;
+            let table: WheelTable =
+                serde_json::from_str(&text).map_err(|e| wrong(e.to_string()))?;
+            println!("{} models with their wheels", table.len());
+            ctx.wheels = Some(table);
+        }
+        if let Some(file) = args.surfaces.as_deref() {
+            let (table, finishes) = surfaces_from(file)?;
+            println!("{} models with their surfaces' colours", table.len());
+            ctx.surfaces = Some(table);
+            ctx.finishes = Some(finishes);
+        }
+        if let Some(file) = args.layers.as_deref() {
+            let table = layers_from(file)?;
+            println!("{} part models with their layers' colours", table.len());
+            ctx.layers = Some(table);
+        }
+        if let Some(file) = args.kits.as_deref() {
+            let text =
+                std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+            let names = text.lines().map(|line| line.trim().to_string());
+            ctx.kits = Some(names.filter(|line| !line.is_empty()).collect());
+        }
+        Ok(ctx)
+    }
 
-/// Keep `stated`, a yaw, a pitch and a lens angle in whole degrees apart by commas, as the look
+    pub(super) fn turn_radians(&self) -> f32 {
+        (self.turn_degrees as f32).to_radians()
+    }
+}
+
+/// Parse `stated`, a yaw, a pitch and a lens angle in whole degrees apart by commas, as the look
 /// of every Shaded picture of the run.
-pub(super) fn look_by(stated: &str) -> Result<(), String> {
+pub(super) fn parse_look(stated: &str) -> Result<[i32; 3], String> {
     let wrong = || "--look takes a yaw, a pitch and a lens angle in whole degrees, as 35,12,30";
     let degrees: Vec<i32> = (stated.split(',').map(|part| part.trim().parse()))
         .collect::<Result<_, _>>()
@@ -31,22 +95,7 @@ pub(super) fn look_by(stated: &str) -> Result<(), String> {
     if !(1..=120).contains(&look[2]) {
         return Err(wrong().into());
     }
-    let _ = LOOK.set(look);
-    Ok(())
-}
-
-/// Whether a Shaded picture shows the shadow its model casts on a ground under it.
-static SHADOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub(super) fn cast_shadow() {
-    SHADOW.store(true, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// Whether the run draws each model in Shaded, by the game's own programs.
-static SHADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub(super) fn shade() {
-    SHADED.store(true, std::sync::atomic::Ordering::Relaxed);
+    Ok(look)
 }
 
 /// Consecutive settled frames required before reading back a Shaded picture.
@@ -129,13 +178,13 @@ fn draw_shaded(
     size: u32,
     limit: Duration,
     look: Option<[i32; 3]>,
+    shadow: bool,
 ) -> Result<image::RgbaImage, String> {
     let px = size * SUPERSAMPLE;
     // The model alone on a clear frame: no sky is drawn behind it.
     state.drivers.world_background.colour = [0.0; 4];
     state.drivers.world_background.sky = false;
     // A ground is laid only for the shadow the model casts on it, and is no part of the picture.
-    let shadow = SHADOW.load(std::sync::atomic::Ordering::Relaxed);
     state.drivers.world_background.ground = shadow;
     crate::render::viewport::light_as_a_studio();
     let mut aimed = false;
@@ -169,59 +218,10 @@ fn draw_shaded(
     Ok(shrink(&large, &framing(&large), size))
 }
 
-/// Read and keep the tables the run was given, each for the rest of the run.
-pub(super) fn take_tables(
-    layers: Option<&Path>,
-    surfaces: Option<&Path>,
-    wheels: Option<&Path>,
-    parts: Option<&Path>,
-) -> Result<(), String> {
-    if let Some(file) = parts {
-        let wrong = |e: String| format!("{}: {e}", file.display());
-        let text = std::fs::read_to_string(file).map_err(|e| wrong(e.to_string()))?;
-        let table: std::collections::HashMap<String, Vec<String>> =
-            serde_json::from_str(&text).map_err(|e| wrong(e.to_string()))?;
-        println!("{} weapons with the parts their records fit", table.len());
-        crate::state::gta6_weapon_parts::state_parts(table);
-    }
-    if let Some(file) = wheels {
-        let wrong = |e: String| format!("{}: {e}", file.display());
-        let text = std::fs::read_to_string(file).map_err(|e| wrong(e.to_string()))?;
-        let table: WheelTable = serde_json::from_str(&text).map_err(|e| wrong(e.to_string()))?;
-        println!("{} models with their wheels", table.len());
-        let _ = WHEELS.set(table);
-    }
-    if let Some(file) = surfaces {
-        let (table, finishes) = surfaces_from(file)?;
-        println!("{} models with their surfaces' colours", table.len());
-        let _ = SURFACES.set(table);
-        let _ = FINISHES.set(finishes);
-    }
-    if let Some(file) = layers {
-        let table = layers_from(file)?;
-        println!("{} part models with their layers' colours", table.len());
-        let _ = LAYERS.set(table);
-    }
-    Ok(())
-}
-
 type WheelTable = std::collections::HashMap<String, Vec<crate::render::gta6_drawable::Wheel>>;
-
-/// The wheels of each model `--wheels` gave, and where the build keeps each wheel model, for the run.
-static WHEELS: std::sync::OnceLock<WheelTable> = std::sync::OnceLock::new();
-static WHEEL_MODELS: std::sync::OnceLock<
-    std::collections::HashMap<String, crate::state::Gta6Model>,
-> = std::sync::OnceLock::new();
 
 /// Where the build's wheel models are kept.
 const WHEELS_UNDER: &str = "levels/americas/vehicles/vehicles_wheels/";
-
-/// The colour of each surface id of each model `--surfaces` gave, for the run.
-static SURFACES: std::sync::OnceLock<std::collections::HashMap<String, Vec<[u8; 3]>>> =
-    std::sync::OnceLock::new();
-
-/// The finish of each surface id of each model `--surfaces` gave one for, for the run.
-static FINISHES: std::sync::OnceLock<FinishTable> = std::sync::OnceLock::new();
 
 type FinishTable =
     std::collections::HashMap<String, Vec<Option<crate::render::gta6_paint::Finish>>>;
@@ -246,9 +246,6 @@ fn surfaces_from(file: &Path) -> Result<(SurfaceTable, FinishTable), String> {
     }
     Ok((colours, finishes))
 }
-
-/// The layers of each weapon part model `--layers` gave, for the run.
-static LAYERS: std::sync::OnceLock<LayerTable> = std::sync::OnceLock::new();
 
 type LayerTable = std::collections::HashMap<String, crate::render::gta6_drawable::Layers>;
 
@@ -292,6 +289,7 @@ const LATER_SETTLE: Duration = Duration::from_secs(90);
 pub(super) fn photograph(
     state: &mut AppState,
     bridge: &mut RenderBridge,
+    ctx: &mut Gta6PhotoContext,
     under: &str,
     only: Option<&Path>,
     options: &Options,
@@ -312,19 +310,19 @@ pub(super) fn photograph(
         None => None,
     };
     let (models, kits) = crate::photo_timing::time("04 gta6: models", || {
-        crate::state::gta6_models_and_kits(&root, under, only.as_ref(), KITS.get())
+        crate::state::gta6_models_and_kits(&root, under, only.as_ref(), ctx.kits.as_ref())
     })?;
     println!(
         "{} models under {under} in {}",
         models.len(),
         root.display()
     );
-    if WHEELS.get().is_some() {
+    if ctx.wheels.is_some() {
         let found = crate::state::gta6_models(&root, WHEELS_UNDER, None)?;
         println!("{} wheel models", found.len());
-        let _ = WHEEL_MODELS.set(found.into_iter().map(|m| (m.name.clone(), m)).collect());
+        ctx.wheel_models = Some(found.into_iter().map(|m| (m.name.clone(), m)).collect());
     }
-    if SHADED.load(std::sync::atomic::Ordering::Relaxed) {
+    if ctx.shaded {
         // A part's layers come from the build's layered materials, which a worker reads once: a
         // picture drawn before it ends shows every part with no material.
         let until = Instant::now() + FIRST_SETTLE;
@@ -335,8 +333,8 @@ pub(super) fn photograph(
         }
         println!("the build's layered materials are read");
     }
-    if KITS.get().is_some() {
-        return photograph_kits(state, bridge, &root, models, &kits, options, tally);
+    if ctx.kits.is_some() {
+        return photograph_kits(state, bridge, ctx, &root, models, &kits, options, tally);
     }
     let mut settle = FIRST_SETTLE;
     for model in &models {
@@ -345,21 +343,27 @@ pub(super) fn photograph(
             tally.kept += 1;
             continue;
         }
-        let shaded = SHADED.load(std::sync::atomic::Ordering::Relaxed);
-        let fitted = (WHEELS.get().zip(WHEEL_MODELS.get()))
+        let fitted = (ctx.wheels.as_ref().zip(ctx.wheel_models.as_ref()))
             .and_then(|(table, models)| Some((table.get(&model.name)?, models)))
-            .filter(|_| shaded);
+            .filter(|_| ctx.shaded);
         // Each model's surfaces in its own colours: the vehicle's, and each wheel model's one tone.
         let mut painted = std::collections::HashMap::new();
-        if let Some(ids) = SURFACES.get().and_then(|table| table.get(&model.name)) {
+        if let Some(ids) = ctx
+            .surfaces
+            .as_ref()
+            .and_then(|table| table.get(&model.name))
+        {
             painted.insert(model.name.to_ascii_lowercase(), ids.clone());
         }
         for (wheel, .., tone) in fitted.iter().flat_map(|(wheels, _)| wheels.iter()) {
             painted.insert(wheel.to_ascii_lowercase(), vec![*tone; 256]);
         }
         crate::render::gta6_paint::paint_with(painted);
-        let finished = (FINISHES.get().and_then(|table| table.get(&model.name)))
-            .map(|ids| (model.name.to_ascii_lowercase(), ids.clone()));
+        let finished = (ctx
+            .finishes
+            .as_ref()
+            .and_then(|table| table.get(&model.name)))
+        .map(|ids| (model.name.to_ascii_lowercase(), ids.clone()));
         crate::render::gta6_paint::finish_with(finished.into_iter().collect());
         let made = state.hold_gta6_model(model, &root).and_then(|id| {
             state.active_document = Some(id);
@@ -372,24 +376,13 @@ pub(super) fn photograph(
                 crate::render::gta6_drawable::wheel_parts(doc, wheels, &read)
             });
             crate::render::gta6_meshlets::show_beside(beside);
-            let drawn = draw_gta6(state, bridge, id, options.size, settle, LOOK.get().copied());
+            let drawn = draw_gta6(state, bridge, ctx, id, options.size, settle, ctx.look);
             settle = LATER_SETTLE;
             state.let_go(&[id]);
             drawn.and_then(|image| save(&image, &target))
         });
         tally.record(&model.name, made);
     }
-    Ok(())
-}
-
-/// The ped kits `--kits` named, for the run.
-static KITS: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
-
-/// Read and keep the names `file` holds, a ped kit a line, for the run.
-pub(super) fn kits_from(file: &Path) -> Result<(), String> {
-    let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let names = text.lines().map(|line| line.trim().to_string());
-    let _ = KITS.set(names.filter(|line| !line.is_empty()).collect());
     Ok(())
 }
 
@@ -579,9 +572,11 @@ fn kit_parts<'m>(
 /// Each kit of `kits`, a catalogue by its name, photographed as the parts its chosen character
 /// wears among `models`: the first is the document, the rest are drawn beside it where they
 /// stand, posed in a relaxed neutral standing idle for human peds.
+#[allow(clippy::too_many_arguments)]
 fn photograph_kits(
     state: &mut AppState,
     bridge: &mut RenderBridge,
+    ctx: &Gta6PhotoContext,
     root: &Path,
     models: Vec<crate::state::Gta6Model>,
     kits: &BTreeMap<String, crate::state::Gta6Model>,
@@ -722,7 +717,7 @@ fn photograph_kits(
         let look = Some(kit_look(dressing.kind));
         let made = state.hold_gta6_model(parts[0].0, root).and_then(|id| {
             state.active_document = Some(id);
-            let drawn = draw_gta6(state, bridge, id, options.size, settle, look);
+            let drawn = draw_gta6(state, bridge, ctx, id, options.size, settle, look);
             settle = LATER_SETTLE;
             state.let_go(&[id]);
             drawn.and_then(|image| save(&image, &target))
@@ -800,13 +795,14 @@ fn drawable_at(model: &crate::state::Gta6Model) -> Option<or_io::gta6::headerles
 fn draw_gta6(
     state: &mut AppState,
     bridge: &mut RenderBridge,
+    ctx: &Gta6PhotoContext,
     model: crate::state::DocumentId,
     size: u32,
     limit: Duration,
     look: Option<[i32; 3]>,
 ) -> Result<image::RgbaImage, String> {
-    if SHADED.load(std::sync::atomic::Ordering::Relaxed) {
-        return draw_shaded(state, bridge, size, limit, look);
+    if ctx.shaded {
+        return draw_shaded(state, bridge, size, limit, look, ctx.shadow);
     }
     let until = Instant::now() + limit;
     let mut quiet = 0;
@@ -820,19 +816,24 @@ fn draw_gta6(
             std::thread::sleep(Duration::from_millis(2));
         }
     }
-    draw(state, bridge, model, size)
+    draw(state, bridge, model, size, Some(ctx))
 }
 
 /// `doc`'s meshes as a GTA VI model is drawn where the run was given tables: a weapon's parts in
 /// their layers' colours, a vehicle's surfaces in theirs, and its wheels beside them.
-pub(super) fn dress(state: &AppState, doc: &crate::state::Document, uploads: &mut Vec<MeshUpload>) {
+pub(super) fn dress(
+    state: &AppState,
+    doc: &crate::state::Document,
+    ctx: &Gta6PhotoContext,
+    uploads: &mut Vec<MeshUpload>,
+) {
     // A GTA VI weapon's parts hold no colour map: each vertex takes the colour of its material's
     // layer where the run was given them, else every part the one tone of the weapon's stand-in.
-    let layered = LAYERS.get().and_then(|table| {
+    let layered = ctx.layers.as_ref().and_then(|table| {
         crate::render::gta6_drawable::layered_parts(state, doc, &|model| table.get(model).cloned())
     });
     let parts = crate::render::gta6_drawable::parts_drawn(state, doc).is_some();
-    let surfaced = (SURFACES.get().filter(|_| !parts))
+    let surfaced = (ctx.surfaces.as_ref().filter(|_| !parts))
         .zip(crate::render::gta6_drawable::own_model_name(doc))
         .and_then(|(table, model)| table.get(&model))
         .and_then(|surfaces| crate::render::gta6_drawable::surfaced(state, doc, surfaces));
@@ -847,7 +848,7 @@ pub(super) fn dress(state: &AppState, doc: &crate::state::Document, uploads: &mu
             upload.bump = false;
         }
     }
-    let fitted = (WHEELS.get().zip(WHEEL_MODELS.get()))
+    let fitted = (ctx.wheels.as_ref().zip(ctx.wheel_models.as_ref()))
         .zip(crate::render::gta6_drawable::own_model_name(doc))
         .and_then(|((table, models), model)| Some((table.get(&model)?, models)));
     if let Some((wheels, models)) = fitted {

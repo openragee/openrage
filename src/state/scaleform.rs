@@ -37,7 +37,7 @@ impl AppState {
 
     /// Replace the movie with the one an SWF file's bytes hold; a refused SWF changes nothing.
     pub fn gfx_import_swf(&mut self, doc: DocumentId, swf: &[u8]) -> Result<(), String> {
-        let imported = GfxMovie::open(swf).map_err(|e| e.to_string())?;
+        let imported = GfxMovie::from_bytes(swf).map_err(|e| e.to_string())?;
         let Some(document) = self.document_mut(doc) else {
             return Err("not a .gfx document".to_string());
         };

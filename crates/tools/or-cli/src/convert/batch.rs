@@ -272,32 +272,33 @@ pub(super) fn roundtrip_one(
             let db = PoseMatcherDatabase::from_bytes(&input).map_err(|e| format!("parse: {e}"))?;
             db.to_bytes().map_err(|e| format!("write: {e}"))?
         }
-        Subject::HeightMap => HeightMap::open(&input)
+        Subject::HeightMap => HeightMap::from_bytes(&input)
             .map_err(|e| format!("parse: {e}"))?
-            .save()
+            .to_bytes()
             .map_err(|e| format!("write: {e}"))?,
-        Subject::DistantLights => DistantLights::open(&input)
+        Subject::DistantLights => DistantLights::from_bytes(&input)
             .map_err(|e| format!("parse: {e}"))?
-            .save()
+            .to_bytes()
             .map_err(|e| format!("write: {e}"))?,
-        Subject::WaterMap => WaterMap::open(&input)
+        Subject::WaterMap => WaterMap::from_bytes(&input)
             .map_err(|e| format!("parse: {e}"))?
-            .save()
+            .to_bytes()
             .map_err(|e| format!("write: {e}"))?,
         Subject::WaterData => CWaterData::open(&input)
             .map_err(|e| format!("parse: {e}"))?
             .save()
             .map_err(|e| format!("write: {e}"))?,
-        Subject::WorldBlanket => WorldBlanket::open(&input)
+        Subject::WorldBlanket => WorldBlanket::from_bytes(&input)
             .map_err(|e| format!("parse: {e}"))?
-            .save(),
-        Subject::NavPrecalc => NavPrecalc::open(&input)
-            .map_err(|e| format!("parse: {e}"))?
-            .save()
+            .to_bytes()
             .map_err(|e| format!("write: {e}"))?,
-        Subject::Mrf => MvNetworkDef::open(&input)
+        Subject::NavPrecalc => NavPrecalc::from_bytes(&input)
             .map_err(|e| format!("parse: {e}"))?
-            .save()
+            .to_bytes()
+            .map_err(|e| format!("write: {e}"))?,
+        Subject::Mrf => MvNetworkDef::from_bytes(&input)
+            .map_err(|e| format!("parse: {e}"))?
+            .to_bytes()
             .map_err(|e| format!("write: {e}"))?,
         Subject::CacheFile | Subject::SocialClubMetadata | Subject::AudioWorldSectors => {
             resave_dat_table(rt, &input)?

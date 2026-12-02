@@ -389,8 +389,8 @@ pub(crate) fn read(
         },
         // The DLC audio containers carry their `rel_type` as the extension.
         "rel" | "dat4" | "dat10" | "dat15" | "dat16" | "dat22" | "dat54" | "dat149" | "dat150"
-        | "dat151" => ("RelFile", parsed(or_io::rel::RelFile::open(bytes))),
-        "gfx" => ("GfxMovie", parsed(or_io::gfx::GfxMovie::open(bytes))),
+        | "dat151" => ("RelFile", parsed(or_io::rel::RelFile::from_bytes(bytes))),
+        "gfx" => ("GfxMovie", parsed(or_io::gfx::GfxMovie::from_bytes(bytes))),
         // Binary or XML; either reads with no schema.
         "srl" => (
             "StreamingRequestList",
@@ -401,7 +401,7 @@ pub(crate) fn read(
         ),
         "mrf" => (
             "MvNetworkDef",
-            parsed(or_io::mrf::MvNetworkDef::open(bytes)),
+            parsed(or_io::mrf::MvNetworkDef::from_bytes(bytes)),
         ),
         "dds" => ("Dds", parsed(or_io::dds::Dds::from_bytes(bytes))),
         // A binary world `.dat` has no tag to tell it from a text one: the game names each.
@@ -452,39 +452,46 @@ fn world_dat(leaf: &str, bytes: &[u8]) -> Option<(&'static str, Result<(), Strin
     let read = if name.starts_with("heightmap") {
         (
             "HeightMap",
-            parsed(or_io::height_map::HeightMap::open(bytes)),
+            parsed(or_io::height_map::HeightMap::from_bytes(bytes)),
         )
     } else if name.starts_with("distantlights") {
         (
             "DistantLights",
-            parsed(or_io::distant_lights::DistantLights::open(bytes)),
+            parsed(or_io::distant_lights::DistantLights::from_bytes(bytes)),
         )
     } else if name.starts_with("waterheight") {
-        ("WaterMap", parsed(or_io::water_map::WaterMap::open(bytes)))
+        (
+            "WaterMap",
+            parsed(or_io::water_map::WaterMap::from_bytes(bytes)),
+        )
     } else if name.starts_with("worldblanket") {
         (
             "WorldBlanket",
-            parsed(or_io::world_blanket::WorldBlanket::open(bytes)),
+            parsed(or_io::world_blanket::WorldBlanket::from_bytes(bytes)),
         )
     } else if name.starts_with("navprecalc") {
         (
             "NavPrecalc",
-            parsed(or_io::nav_precalc::NavPrecalc::open(bytes)),
+            parsed(or_io::nav_precalc::NavPrecalc::from_bytes(bytes)),
         )
     } else if name.ends_with("_cache_y.dat") {
         (
             "CacheFile",
-            parsed(or_io::cache_loader::CacheFile::open(bytes)),
+            parsed(or_io::cache_loader::CacheFile::from_bytes(bytes)),
         )
     } else if name == "metadata.dat" {
         (
             "SocialClubMetadata",
-            parsed(or_io::social_club_metadata::SocialClubMetadata::open(bytes)),
+            parsed(or_io::social_club_metadata::SocialClubMetadata::from_bytes(
+                bytes,
+            )),
         )
     } else if name == "audioworldsectorsinfo.dat" {
         (
             "AudioWorldSectors",
-            parsed(or_io::audio_world_sectors::AudioWorldSectors::open(bytes)),
+            parsed(or_io::audio_world_sectors::AudioWorldSectors::from_bytes(
+                bytes,
+            )),
         )
     } else {
         return None;

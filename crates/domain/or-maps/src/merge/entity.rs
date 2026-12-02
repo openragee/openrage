@@ -251,7 +251,7 @@ pub(super) fn merge_record(
         Some(Side::Theirs) => b,
     };
     let mut members = Vec::new();
-    let mut said = |member: &str, from: Option<(Side, Option<By>)>| {
+    let mut said = |member: &str, from: Option<(Side, Option<MergeSource>)>| {
         if let Some((_, Some(by))) = from {
             let member = member.to_string();
             members.push(MemberBy { member, by });

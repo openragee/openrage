@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 use or_maps::edit::{read_archetype, read_entity};
 use or_maps::import::{add_files, Incoming};
 use or_maps::operation::{
-    apply, At, Attached, Extents, Operation, PortalMembers, PoseData, Record, RoomMembers,
+    apply, Attached, EntityAddress, Extents, Operation, PortalMembers, PoseData, Record,
+    RoomMembers,
 };
 use or_maps::sample::{
     child_map_file, map_file, types_file, types_file_with_interiors, Archetype, Entity, VILLA,
@@ -278,7 +279,7 @@ const CASES: &[Case] = &[
         source: HARBOUR.into(),
         archetype: format!("hash_{:08X}", or_io::string_hash(b"prop_crate_a")),
         pose: pose([20.0, 20.0, 1.0]),
-        donor: Some(At {
+        donor: Some(EntityAddress {
             source: YARD.into(),
             index: 0,
         }),
@@ -341,7 +342,7 @@ const CASES: &[Case] = &[
         source: TYPES.into(),
         name: "prop_new_crate".into(),
         asset: Some("prop_new_crate_lod".into()),
-        donor: Some(At {
+        donor: Some(EntityAddress {
             source: TYPES.into(),
             index: 1,
         }),

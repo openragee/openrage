@@ -53,7 +53,7 @@ impl CPathRegion {
         _: &mut Raw<Self>,
         kids: &mut [(u32, Value)],
         at: usize,
-        _: &Cx,
+        _: &WriteCtx,
     ) -> Result<(), Error> {
         let start = |what: &str, n: usize| {
             u16::try_from(n).map_err(|_| Error::Invalid {
@@ -119,7 +119,7 @@ impl Heap for PageSlots {
 }
 
 impl Codec for PageSlots {
-    fn open(site: &Site<'_>, _: &Rx<'_>) -> Result<Self, Error> {
+    fn open(site: &Site<'_>, _: &ReadCtx<'_>) -> Result<Self, Error> {
         match site.value() {
             Some(Value::Bytes(slots)) if slots.iter().all(|b| *b == 0) => Ok(Self),
             Some(Value::Bytes(_)) => Err(site.refuse(
@@ -129,7 +129,7 @@ impl Codec for PageSlots {
         }
     }
 
-    fn save(&self, site: &mut SiteMut<'_>, _: &Cx) -> Result<(), Error> {
+    fn save(&self, site: &mut SiteMut<'_>, _: &WriteCtx) -> Result<(), Error> {
         let pages = site
             .int("virtual_count")
             .zip(site.int("physical_count"))

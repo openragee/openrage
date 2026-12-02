@@ -102,7 +102,7 @@ fn game_data(root: &Path) -> (Vec<Shipped>, Vec<String>) {
         // A nested archive that will not open is a `.rel` this run did not
         // see, so it fails rather than shrinking the census.
         match bytes.and_then(|bytes| {
-            let file = RelFile::open(&bytes).map_err(|e| e.to_string())?;
+            let file = RelFile::from_bytes(&bytes).map_err(|e| e.to_string())?;
             Ok((bytes, file))
         }) {
             Ok((bytes, file)) if (149..=151).contains(&file.rel_type) => {
@@ -349,7 +349,7 @@ fn the_interiors_of_an_install_lay_out_as_an_edit_writes_them() {
             rooms += room_keys.len();
             named += usize::from(!file.names.is_empty());
             packed += usize::from(!file.pack_offsets.is_empty());
-            untouched.tally(file.save().ok().as_deref() == Some(&bytes[..]));
+            untouched.tally(file.to_bytes().ok().as_deref() == Some(&bytes[..]));
 
             let held = held(file);
             let mut uses: BTreeMap<u32, usize> = BTreeMap::new();
@@ -561,12 +561,12 @@ fn copy_and_remove(
     let mut edited = file.clone();
     let text = |e: or_io::Error| e.to_string();
     edited.copy_interior(from, to, &pairs).map_err(text)?;
-    let saved = edited.save().map_err(text)?;
-    let read = RelFile::open(&saved).map_err(text)?;
+    let saved = edited.to_bytes().map_err(text)?;
+    let read = RelFile::from_bytes(&saved).map_err(text)?;
     if read != edited {
         return Err("the saved file reads back as another".into());
     }
-    if read.save().map_err(text)? != saved {
+    if read.to_bytes().map_err(text)? != saved {
         return Err("the second save differs from the first".into());
     }
     let mut is = held(&read);
@@ -611,7 +611,7 @@ fn copy_and_remove(
     }
     let mut back = read;
     back.remove_interior(to).map_err(text)?;
-    if back.save().map_err(text)? != bytes {
+    if back.to_bytes().map_err(text)? != bytes {
         return Err("removing the copy does not give the shipped bytes back".into());
     }
     Ok(pairs.len())

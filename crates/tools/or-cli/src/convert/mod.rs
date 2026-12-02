@@ -186,7 +186,7 @@ pub(super) fn print_json_doc(doc: &Value) {
 pub(super) fn dat_table_json(subject: Subject, data: &[u8]) -> Result<Value, String> {
     match subject {
         Subject::CacheFile => {
-            let cache = CacheFile::open(data).map_err(|e| e.to_string())?;
+            let cache = CacheFile::from_bytes(data).map_err(|e| e.to_string())?;
             Ok(json!({
                 "version": cache.version,
                 "fileDates": cache.file_dates.len(),
@@ -196,7 +196,7 @@ pub(super) fn dat_table_json(subject: Subject, data: &[u8]) -> Result<Value, Str
             }))
         }
         Subject::SocialClubMetadata => {
-            let metadata = SocialClubMetadata::open(data).map_err(|e| e.to_string())?;
+            let metadata = SocialClubMetadata::from_bytes(data).map_err(|e| e.to_string())?;
             Ok(json!({
                 "formatWord": metadata.format_word,
                 "built": metadata.built,
@@ -204,7 +204,7 @@ pub(super) fn dat_table_json(subject: Subject, data: &[u8]) -> Result<Value, Str
             }))
         }
         Subject::AudioWorldSectors => {
-            let grid = AudioWorldSectors::open(data).map_err(|e| e.to_string())?;
+            let grid = AudioWorldSectors::from_bytes(data).map_err(|e| e.to_string())?;
             let count = |f: fn(&AudSector) -> bool| grid.sectors.iter().filter(|s| f(s)).count();
             Ok(json!({
                 "sectors": grid.sectors.len(),
@@ -221,9 +221,13 @@ pub(super) fn dat_table_json(subject: Subject, data: &[u8]) -> Result<Value, Str
 /// A cache file, `metadata.dat` or the audio sector grid, opened and saved back.
 pub(super) fn resave_dat_table(subject: Subject, data: &[u8]) -> Result<Vec<u8>, String> {
     match subject {
-        Subject::CacheFile => CacheFile::open(data).and_then(|c| c.save()),
-        Subject::SocialClubMetadata => SocialClubMetadata::open(data).and_then(|m| m.save()),
-        Subject::AudioWorldSectors => AudioWorldSectors::open(data).and_then(|g| g.save()),
+        Subject::CacheFile => CacheFile::from_bytes(data).and_then(|c| c.to_bytes()),
+        Subject::SocialClubMetadata => {
+            SocialClubMetadata::from_bytes(data).and_then(|m| m.to_bytes())
+        }
+        Subject::AudioWorldSectors => {
+            AudioWorldSectors::from_bytes(data).and_then(|g| g.to_bytes())
+        }
         other => return Err(format!("{} is not a .dat table", other.name())),
     }
     .map_err(|e| e.to_string())
@@ -290,26 +294,26 @@ fn cmd_convert(input: &Path, output: &Path) -> Result<(), String> {
         }
         Subject::Gxt2 => convert_gxt2(input, &input_data)?,
         Subject::Ypdb => convert_ypdb(input, &input_data)?,
-        Subject::HeightMap => HeightMap::open(&input_data)
-            .and_then(|map| map.save())
+        Subject::HeightMap => HeightMap::from_bytes(&input_data)
+            .and_then(|map| map.to_bytes())
             .map_err(|e| e.to_string())?,
-        Subject::DistantLights => DistantLights::open(&input_data)
-            .and_then(|lights| lights.save())
+        Subject::DistantLights => DistantLights::from_bytes(&input_data)
+            .and_then(|lights| lights.to_bytes())
             .map_err(|e| e.to_string())?,
-        Subject::WaterMap => WaterMap::open(&input_data)
-            .and_then(|map| map.save())
+        Subject::WaterMap => WaterMap::from_bytes(&input_data)
+            .and_then(|map| map.to_bytes())
             .map_err(|e| e.to_string())?,
         Subject::WaterData => CWaterData::open(&input_data)
             .and_then(|water| water.save())
             .map_err(|e| e.to_string())?,
-        Subject::WorldBlanket => WorldBlanket::open(&input_data)
-            .map_err(|e| e.to_string())?
-            .save(),
-        Subject::NavPrecalc => NavPrecalc::open(&input_data)
-            .and_then(|precalc| precalc.save())
+        Subject::WorldBlanket => WorldBlanket::from_bytes(&input_data)
+            .and_then(|blanket| blanket.to_bytes())
             .map_err(|e| e.to_string())?,
-        Subject::Mrf => MvNetworkDef::open(&input_data)
-            .and_then(|network| network.save())
+        Subject::NavPrecalc => NavPrecalc::from_bytes(&input_data)
+            .and_then(|precalc| precalc.to_bytes())
+            .map_err(|e| e.to_string())?,
+        Subject::Mrf => MvNetworkDef::from_bytes(&input_data)
+            .and_then(|network| network.to_bytes())
             .map_err(|e| e.to_string())?,
         Subject::CacheFile | Subject::SocialClubMetadata | Subject::AudioWorldSectors => {
             resave_dat_table(resource_type, &input_data)?

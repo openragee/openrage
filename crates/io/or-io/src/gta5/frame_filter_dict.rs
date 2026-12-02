@@ -80,7 +80,7 @@ impl CrFrameFilterMultiWeight {
         raw: &mut Raw<Self>,
         _: &mut [(u32, Value)],
         _: usize,
-        cx: &Cx,
+        cx: &WriteCtx,
     ) -> Result<(), Error> {
         let entries = self
             .track_id_indices

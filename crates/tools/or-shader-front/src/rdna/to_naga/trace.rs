@@ -389,6 +389,7 @@ impl Cx<'_> {
     /// leaves.
     fn registers_buffer(&mut self, left: bool) -> Handle<naga::GlobalVariable> {
         let held = self
+            .wave
             .trace
             .walk
             .as_ref()
@@ -412,9 +413,9 @@ impl Cx<'_> {
         };
         let global = self.bound(name.to_owned(), inner, space, ResourceKind::Registers, None);
         if left {
-            self.stored.insert(global);
+            self.res.stored.insert(global);
         }
-        if let Some(walk) = &mut self.trace.walk {
+        if let Some(walk) = &mut self.wave.trace.walk {
             walk.buffers[usize::from(left)] = Some(global);
         }
         global
@@ -426,7 +427,7 @@ impl Cx<'_> {
         global: Handle<naga::GlobalVariable>,
         (slot, count): (usize, usize),
     ) -> Handle<E> {
-        let threads = self.launch.map_or([1; 3], |launch| launch.threads);
+        let threads = self.io.launch.map_or([1; 3], |launch| launch.threads);
         let threads = self.b.u32(threads.iter().map(|&n| n.max(1)).product());
         let (group, thread) = (self.launch_number(1, 0), self.wave_thread());
         let before = self.b.bin(Bo::Multiply, group, threads);
@@ -445,7 +446,7 @@ impl Cx<'_> {
     /// `live` that are a program's own, which are loaded here. The lane mask is not one: an
     /// invocation of a walk is a lane that runs.
     pub(super) fn region_take(&mut self, live: &BTreeMap<Reg, u32>) -> BTreeSet<Reg> {
-        if self.trace.walk.is_none() {
+        if self.wave.trace.walk.is_none() {
             return BTreeSet::new();
         }
         let given: Vec<Reg> = (live.keys().copied())
@@ -463,7 +464,7 @@ impl Cx<'_> {
                 self.put(*reg, value);
             }
         }
-        if let Some(walk) = &mut self.trace.walk {
+        if let Some(walk) = &mut self.wave.trace.walk {
             walk.given.clone_from(&given);
         }
         given.into_iter().collect()
@@ -471,7 +472,7 @@ impl Cx<'_> {
 
     /// Where a walk lowered alone ends, the registers named are left in its second buffer.
     pub(super) fn region_leave(&mut self, block: &cfg::Block) {
-        let left = match &self.trace.walk {
+        let left = match &self.wave.trace.walk {
             Some(walk) if walk.exit == block.start && !walk.left.is_empty() => walk.left.clone(),
             _ => return,
         };
@@ -487,7 +488,7 @@ impl Cx<'_> {
     /// and an address is a byte offset into it, below 4 GiB, so the high dword of an address
     /// the code carries in a register pair is nought and is not read.
     pub(super) fn arena_word(&mut self, bytes: Handle<E>) -> Handle<E> {
-        let global = match self.trace.arena {
+        let global = match self.wave.trace.arena {
             Some(global) => global,
             None => {
                 let base = self.ty(TypeInner::Scalar(Scalar::U32));
@@ -501,7 +502,7 @@ impl Cx<'_> {
                 };
                 let global =
                     self.bound("arena".to_owned(), inner, space, ResourceKind::Arena, None);
-                self.trace.arena = Some(global);
+                self.wave.trace.arena = Some(global);
                 global
             }
         };
@@ -533,7 +534,7 @@ impl Cx<'_> {
             return Err(form(pc, inst, "fewer than its four results"));
         }
         for (k, mode) in (1..).zip(MODES) {
-            if self.state.get(usize::from(*rsrc) + k) != Some(&Sym::Const(mode)) {
+            if self.blk.state.get(usize::from(*rsrc) + k) != Some(&Sym::Const(mode)) {
                 return Err(form(pc, inst, OTHER_MODES));
             }
         }
@@ -557,7 +558,7 @@ impl Cx<'_> {
             arguments.push(self.b.emit(E::Compose { ty, components }));
         }
         let function = self.node_test();
-        let result = match self.trace.query {
+        let result = match self.wave.trace.query {
             true => self.asked(function, arguments),
             false => {
                 let result = self.b.result(E::CallResult(function));
@@ -573,7 +574,7 @@ impl Cx<'_> {
             let value = self.b.index(result, k);
             self.vput(data.wrapping_add(k as u8), value);
         }
-        self.trace.sites.push((self.index, pc, wide));
+        self.wave.trace.sites.push((self.blk.index, pc, wide));
         Ok(())
     }
 
@@ -589,7 +590,7 @@ impl Cx<'_> {
     /// A device that fuses a product into a sum answers other bits; the tests' sides are read by
     /// comparing products, which no fusing changes.
     fn node_test(&mut self) -> Handle<naga::Function> {
-        if let Some(function) = self.trace.function {
+        if let Some(function) = self.wave.trace.function {
             return function;
         }
         let word = self.ty(TypeInner::Scalar(Scalar::U32));
@@ -597,7 +598,7 @@ impl Cx<'_> {
         let three = vector(&mut self.module, VectorSize::Tri, Scalar::F32);
         let four = vector(&mut self.module, VectorSize::Quad, Scalar::U32);
         let outer = std::mem::replace(&mut self.b, Builder::new());
-        match self.trace.query {
+        match self.wave.trace.query {
             true => self.query_body(four),
             false => self.node_body(four),
         }
@@ -623,7 +624,7 @@ impl Cx<'_> {
             binding: None,
         });
         let function = self.module.functions.append(function, Span::UNDEFINED);
-        self.trace.function = Some(function);
+        self.wave.trace.function = Some(function);
         function
     }
 

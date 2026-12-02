@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use or_maps::first_edit::{self, Change, Edit, Place, Record, Which};
+use or_maps::first_edit::{self, Change, Edit, EntitySelector, Place, Record};
 use or_project::Target;
 use or_title::MountedGame;
 use or_world_gta5::WorldIndex;
@@ -45,14 +45,14 @@ impl first_edit::Game for Mounted<'_> {
 }
 
 /// The entity `text` names: an index, or `guid:` and a guid in decimal or after `0x` in hexadecimal.
-fn which(text: &str) -> Result<Which, Failure> {
+fn which(text: &str) -> Result<EntitySelector, Failure> {
     let named = match text.strip_prefix("guid:") {
         Some(guid) => match guid.strip_prefix("0x") {
             Some(hex) => u32::from_str_radix(hex, 16).ok(),
             None => guid.parse().ok(),
         }
-        .map(Which::Guid),
-        None => text.parse().ok().map(Which::Index),
+        .map(EntitySelector::Guid),
+        None => text.parse().ok().map(EntitySelector::Index),
     };
     named.ok_or_else(|| {
         Usage(format!(

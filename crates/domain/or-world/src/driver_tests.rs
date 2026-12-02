@@ -349,24 +349,24 @@ fn a_parent_several_wanted_maps_name_is_wanted_as_the_parent_of_the_first_in_the
     driver.policy.streams_in = |_, _| true;
     let view = view(&driver, Vec3::ZERO);
     driver.want(&view, &noon(), &Switched::default(), None);
-    let whys: Vec<(MapId, Why)> = (driver.wanted.iter())
+    let whys: Vec<(MapId, StreamReason)> = (driver.wanted.iter())
         .map(|(map, (why, _))| (*map, *why))
         .collect();
     assert_eq!(
         whys,
         [
-            (MapId(0), Why::ParentOf(MapId(1))),
-            (MapId(1), Why::Own),
-            (MapId(2), Why::Own),
-            (MapId(3), Why::Own),
-            (MapId(4), Why::Own),
-            (MapId(5), Why::ParentOf(MapId(4))),
-            (MapId(6), Why::ParentOf(MapId(5))),
-            (MapId(7), Why::Own),
-            (MapId(8), Why::ParentOf(MapId(7))),
-            (MapId(9), Why::ParentOf(MapId(7))),
+            (MapId(0), StreamReason::ParentOf(MapId(1))),
+            (MapId(1), StreamReason::Own),
+            (MapId(2), StreamReason::Own),
+            (MapId(3), StreamReason::Own),
+            (MapId(4), StreamReason::Own),
+            (MapId(5), StreamReason::ParentOf(MapId(4))),
+            (MapId(6), StreamReason::ParentOf(MapId(5))),
+            (MapId(7), StreamReason::Own),
+            (MapId(8), StreamReason::ParentOf(MapId(7))),
+            (MapId(9), StreamReason::ParentOf(MapId(7))),
             // Of a map's parents the first is followed first.
-            (MapId(10), Why::ParentOf(MapId(8))),
+            (MapId(10), StreamReason::ParentOf(MapId(8))),
         ]
     );
 }
@@ -392,7 +392,7 @@ fn a_map_of_the_sessions_own_streams_by_its_box_is_asked_of_no_reader_and_goes_w
     let asked = driver.want(&inside, &noon(), &none, Some(&*session));
     assert_eq!(asked, [], "no reader is asked for the session's own map");
     let streamed = driver.settle(&inside);
-    assert_eq!(streamed.wanted, [(own, Why::Own)]);
+    assert_eq!(streamed.wanted, [(own, StreamReason::Own)]);
     assert_eq!(driver.own(own).map(|row| row.name), Some(fake::OWN));
     let selected = driver.select(&inside, &noon(), &ready);
     assert_eq!(selected.instances.node, [(own.key(), 0)]);
@@ -502,7 +502,7 @@ fn a_map_stated_under_a_rows_name_or_id_is_not_streamed_and_one_with_no_body_say
     // A map with no box of its own is wanted as the parent of one that has.
     assert!(streamed
         .wanted
-        .contains(&(MapId(parent), Why::ParentOf(MapId(bodiless)))));
+        .contains(&(MapId(parent), StreamReason::ParentOf(MapId(bodiless)))));
     let unread: Vec<MapId> = streamed.unread.iter().map(|(map, _)| *map).collect();
     assert_eq!(unread, [MapId(bodiless)]);
     assert!(streamed.waiting.is_empty(), "no reader is waited for");

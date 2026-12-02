@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use or_io::container::rpf::BodyForm;
 
-use super::table::{not_busy, Action, On, Spec, BASE};
+use super::table::{not_busy, Action, Spec, TargetHandler, BASE};
 use super::target::{self, Hits, Target};
 use crate::platform::file_dialogs;
 use crate::state::explorer::Place;
@@ -34,7 +34,7 @@ pub(super) const OPEN: Spec = Spec {
     hover: tr_key!(
         "Looks at the file where it is, or goes into the folder or archive. Changes nothing"
     ),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: target::selection,
         enabled: can_open,
         label: None,
@@ -49,7 +49,7 @@ pub(super) const IMPORT_INTO_PROJECT: Spec = Spec {
     label: tr_key!("Import into project"),
     category: tr_key!("Files"),
     hover: tr_key!("Turns the file into a source you can edit in the open project. The original, and the archive it is in, are not changed. A folder on disk is walked file by file, and an archive found in it is listed in the report and left out: import the files in it instead"),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: target::selection,
         enabled: |state, target| match target {
             Target::Rows { doc, rows, .. } => {
@@ -73,7 +73,7 @@ pub(super) const REVEAL_IN_TREE: Spec = Spec {
     label: tr_key!("Reveal in tree"),
     category: tr_key!("Files"),
     hover: tr_key!("Select the result's row in Files, opening every archive on its way"),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: target::selection,
         enabled: |_, target| match target {
             Target::Hits { .. } => Ok(()),
@@ -97,7 +97,7 @@ pub(super) const REVEAL_ON_DISK: Spec = Spec {
     label: tr_key!("Reveal in the file manager"),
     category: tr_key!("Files"),
     hover: tr_key!("Show the file in the file manager, selected"),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: target::selection_or_document,
         enabled: |state, target| on_disk(state, target).map(|_| ()),
         label: None,
@@ -126,7 +126,7 @@ pub(super) const EXTRACT: Spec = Spec {
         );
         format!("openrage-cli bulk --game {game} --glob <pattern> --out <dir>")
     }),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: target::selection,
         enabled: |_, target| match target {
             Target::Rows { rows, .. } if !rows.is_empty() => Ok(()),
@@ -148,7 +148,7 @@ pub(super) const EXPORT_AS: Spec = Spec {
         "Write the file where and as what you name it, as other tools open it: \
             decompressed, and a resource with its header put back"
     ),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: target::selection,
         enabled: |state, target| match row(state, target)? {
             (_, node) if node.is_dir() => Err(tr!("A folder is written out with Extract…")),
@@ -178,7 +178,7 @@ pub(super) const CONVERT: Spec = Spec {
             it out; a whole folder converts with openrage-cli convert retarget"
     ),
     cli: Some(|_| "openrage-cli convert retarget <dir> --out <dir>".to_string()),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: selection_or_convertible_document,
         enabled: |state, target| converts_to(state, target).map(|_| ()),
         label: Some(|state, target| match converts_to(state, target) {
@@ -212,7 +212,7 @@ pub(super) const EXPORT_GLTF: Spec = Spec {
             path_in_front(state, "<input.ydr|.ydd|.yft>")
         )
     }),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: target::selection_or_document,
         enabled: |state, target| state.exports_gltf(model_of(state, target)?).map(|_| ()),
         label: None,
@@ -240,7 +240,7 @@ pub(super) const IMPORT_GLTF: Spec = Spec {
             path_in_front(state, "<input.ydr|.ydd|.yft>")
         )
     }),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: target::document,
         enabled: |state, target| state.gltf_import_into(model_of(state, target)?).map(|_| ()),
         label: None,
@@ -266,7 +266,7 @@ pub(super) const RENAME: Spec = Spec {
     hover: tr_key!(
         "Edit the name where the row is, or the name of the garment selected in the Wardrobe"
     ),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: target::selection,
         enabled: |state, target| match target {
             Target::Garments(garments) => super::wardrobe::can_rename_garment(state, garments),
@@ -284,7 +284,7 @@ pub(super) const NEW_FOLDER: Spec = Spec {
     label: tr_key!("New folder"),
     category: tr_key!("Files"),
     hover: tr_key!("Make a folder here and edit its name in place"),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: target::selection,
         enabled: adds,
         label: None,
@@ -308,7 +308,7 @@ pub(super) const IMPORT_FILE: Spec = Spec {
     hover: tr_key!(
         "Copy a file from disk into this folder or archive; an archive takes it when it is saved"
     ),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: target::selection,
         enabled: adds,
         label: None,
@@ -334,7 +334,7 @@ pub(super) const COPY_PATH: Spec = Spec {
     label: tr_key!("Copy path"),
     category: tr_key!("Files"),
     hover: tr_key!("Put the path on the clipboard, one line for each"),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: target::selection_or_document,
         enabled: |state, target| paths(state, target).map(|_| ()),
         label: None,
@@ -352,7 +352,7 @@ pub(super) const COPY_NAME: Spec = Spec {
     id: "copy_name",
     label: tr_key!("Copy name"),
     category: tr_key!("Files"),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: target::selection,
         enabled: |state, target| names(state, target).map(|_| ()),
         label: None,
@@ -374,7 +374,7 @@ pub(super) const COPY_HASH: Spec = Spec {
         "The hash RAGE knows the name by, its extension left off, as a metadata file \
             or a script names it"
     ),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: target::selection,
         enabled: |state, target| row(state, target).map(|_| ()),
         label: Some(|state, target| match hash_of(state, target) {
@@ -396,7 +396,7 @@ pub(super) const PROPERTIES: Spec = Spec {
     label: tr_key!("Properties"),
     category: tr_key!("Files"),
     hover: tr_key!("Every column of the row, its hash and its path"),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: target::selection,
         enabled: |state, target| row_or_root(state, target).map(|_| ()),
         label: None,
@@ -422,7 +422,7 @@ pub(super) const ADD_FAVOURITE: Spec = Spec {
     label: tr_key!("Add to favourites"),
     category: tr_key!("Files"),
     hover: tr_key!("Keep it in Places, to come back to"),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: target::selection_or_document,
         enabled: |state, target| match place(state, target)? {
             place if state.prefs.explorer.is_favourite(&place) => Err(tr!("Already a favourite")),
@@ -439,7 +439,7 @@ pub(super) const REMOVE_FAVOURITE: Spec = Spec {
     id: "remove_from_favourites",
     label: tr_key!("Remove from favourites"),
     category: tr_key!("Files"),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: target::selection_or_document,
         enabled: |state, target| match place(state, target)? {
             place if state.prefs.explorer.is_favourite(&place) => Ok(()),
@@ -466,7 +466,7 @@ pub(super) const CREATE_DLC_PACK: Spec = Spec {
             path_in_front(state, "<src_dir>")
         )
     }),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: target::selection_or_folder_opened,
         enabled: |state, target| pack_source(state, target).map(|_| ()),
         label: None,
@@ -508,7 +508,7 @@ fn pack_source(state: &AppState, target: &Target) -> Result<PathBuf, &'static st
     }
 }
 
-pub(super) const CLOSE_DOCUMENT: On = On {
+pub(super) const CLOSE_DOCUMENT: TargetHandler = TargetHandler {
     focused: target::document,
     enabled: |state, target| match target {
         &Target::Document(doc) if state.document(doc).is_some() => not_busy(state),
@@ -528,7 +528,7 @@ pub(super) const CLOSE_OTHERS: Spec = Spec {
     label: tr_key!("Close others"),
     category: tr_key!("Tabs"),
     hover: tr_key!("Close every document but this one, the install and the archives it came from"),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: target::document,
         enabled: |state, target| match target {
             &Target::Document(doc) if state.other_tabs(doc).is_empty() => {

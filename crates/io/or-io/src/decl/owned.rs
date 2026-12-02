@@ -118,7 +118,7 @@ impl Drop for Entered<'_> {
 
 /// What reading an owned value from a tree needs besides the value in hand:
 /// the records it sits inside, and where each address the tree owns leads.
-pub struct Rx<'t> {
+pub struct ReadCtx<'t> {
     root: &'t Value,
     targets: OnceCell<HashMap<u64, &'t Value>>,
     enclosing: Enclosing,
@@ -138,7 +138,7 @@ pub struct Rx<'t> {
     claimed: RefCell<HashSet<u64>>,
 }
 
-impl<'t> Rx<'t> {
+impl<'t> ReadCtx<'t> {
     /// A read of the tree whose root is `root`, which stands at `root_address(0)`.
     pub fn new(root: &'t Value) -> Self {
         Self {
@@ -535,7 +535,7 @@ pub enum Repair {
 
 /// What building a tree needs: the description's plans, the records being
 /// built around the value in hand, and the address standing for each keyed target.
-pub struct Cx {
+pub struct WriteCtx {
     plans: Arc<Plans>,
     repair: Repair,
     /// Each count the save rewrote from its run, as a user reads it.
@@ -577,7 +577,7 @@ const MADE_UP: u64 = 0x4F52_0000_0000_0000;
 /// Where the stand-ins a build puts at a [`Ref`] begin: above any address a file holds or a build makes up.
 const REFERRED: u64 = 0x5245_4600_0000_0000;
 
-impl Cx {
+impl WriteCtx {
     pub fn new(plans: Arc<Plans>) -> Self {
         Self {
             plans,
@@ -691,7 +691,7 @@ impl Cx {
         self.copied(path, || p.to_element(self))
     }
 
-    /// [`Cx::by_value`] for the slot `build` writes.
+    /// [`WriteCtx::by_value`] for the slot `build` writes.
     fn copied(
         &self,
         path: &str,
@@ -982,12 +982,22 @@ pub trait Owned: Sized + Heap {
     /// Whether nothing inside points anywhere, so a run of it is plain bytes.
     const LEAF: bool;
 
-    fn from_raw(raw: &Self::Raw, kids: Kids<'_>, at: usize, rx: &Rx<'_>) -> Result<Self, Error>;
+    fn from_raw(
+        raw: &Self::Raw,
+        kids: Kids<'_>,
+        at: usize,
+        rx: &ReadCtx<'_>,
+    ) -> Result<Self, Error>;
 
-    fn to_raw(&self, kids: &mut Vec<(u32, Value)>, at: usize, cx: &Cx) -> Result<Self::Raw, Error>;
+    fn to_raw(
+        &self,
+        kids: &mut Vec<(u32, Value)>,
+        at: usize,
+        cx: &WriteCtx,
+    ) -> Result<Self::Raw, Error>;
 
     /// This value as one element the tree holds, read within `rx`.
-    fn from_value(v: &Value, rx: &Rx<'_>) -> Result<Self, Error> {
+    fn from_value(v: &Value, rx: &ReadCtx<'_>) -> Result<Self, Error> {
         match v {
             Value::Struct(record) => {
                 let raw = Self::Raw::read_from(record.bytes()).ok_or_else(|| Error::Invalid {
@@ -1005,7 +1015,7 @@ pub trait Owned: Sized + Heap {
     ///
     /// ⚠ Read twice where a reference by key comes before the map entry that keys its target.
     fn from_element(v: &Value) -> Result<Self, Error> {
-        let rx = Rx::new(v);
+        let rx = ReadCtx::new(v);
         rx.defer.set(true);
         let first = Self::from_value(v, &rx);
         if !rx.missed.get() {
@@ -1015,10 +1025,10 @@ pub trait Owned: Sized + Heap {
         Self::from_value(v, &rx)
     }
 
-    fn to_element(&self, cx: &Cx) -> Result<Value, Error>;
+    fn to_element(&self, cx: &WriteCtx) -> Result<Value, Error>;
 
     /// A whole run of these, as the tree holds it.
-    fn run_from_value(v: &Value, rx: &Rx<'_>) -> Result<Vec<Self>, Error> {
+    fn run_from_value(v: &Value, rx: &ReadCtx<'_>) -> Result<Vec<Self>, Error> {
         match v {
             Value::Bytes(bytes) => {
                 let size = std::mem::size_of::<Self::Raw>().max(1);
@@ -1067,7 +1077,11 @@ pub trait Owned: Sized + Heap {
         0
     }
 
-    fn run_to_value(items: &[Self], capacity: Option<usize>, cx: &Cx) -> Result<Value, Error> {
+    fn run_to_value(
+        items: &[Self],
+        capacity: Option<usize>,
+        cx: &WriteCtx,
+    ) -> Result<Value, Error> {
         Ok(Value::Array {
             elements: items
                 .iter()
@@ -1092,16 +1106,16 @@ macro_rules! scalars {
         impl Owned for $t {
             type Raw = $t;
             const LEAF: bool = true;
-            fn from_raw(raw: &$t, _: Kids<'_>, _: usize, _: &Rx<'_>) -> Result<Self, Error> {
+            fn from_raw(raw: &$t, _: Kids<'_>, _: usize, _: &ReadCtx<'_>) -> Result<Self, Error> {
                 Ok(*raw)
             }
-            fn to_raw(&self, _: &mut Vec<(u32, Value)>, _: usize, _: &Cx) -> Result<$t, Error> {
+            fn to_raw(&self, _: &mut Vec<(u32, Value)>, _: usize, _: &WriteCtx) -> Result<$t, Error> {
                 Ok(*self)
             }
-            fn to_element(&self, _: &Cx) -> Result<Value, Error> {
+            fn to_element(&self, _: &WriteCtx) -> Result<Value, Error> {
                 Err(Error::Invalid { what: stringify!($t).into(), why: "a scalar is held in bytes, not as an element".into() })
             }
-            fn run_to_value(items: &[Self], _: Option<usize>, _: &Cx) -> Result<Value, Error> {
+            fn run_to_value(items: &[Self], _: Option<usize>, _: &WriteCtx) -> Result<Value, Error> {
                 let mut bytes = Vec::with_capacity(items.len() * std::mem::size_of::<$t>());
                 for i in items {
                     bytes.extend_from_slice(Plain::as_bytes(i));
@@ -1129,13 +1143,13 @@ impl<E: OpenEnum> Heap for Open<E> {
 impl<W: Plain> Owned for Count<W> {
     type Raw = Count<W>;
     const LEAF: bool = true;
-    fn from_raw(raw: &Self, _: Kids<'_>, _: usize, _: &Rx<'_>) -> Result<Self, Error> {
+    fn from_raw(raw: &Self, _: Kids<'_>, _: usize, _: &ReadCtx<'_>) -> Result<Self, Error> {
         Ok(*raw)
     }
-    fn to_raw(&self, _: &mut Vec<(u32, Value)>, _: usize, _: &Cx) -> Result<Self, Error> {
+    fn to_raw(&self, _: &mut Vec<(u32, Value)>, _: usize, _: &WriteCtx) -> Result<Self, Error> {
         Ok(*self)
     }
-    fn to_element(&self, _: &Cx) -> Result<Value, Error> {
+    fn to_element(&self, _: &WriteCtx) -> Result<Value, Error> {
         Err(Error::Invalid {
             what: "Count".into(),
             why: "a scalar is held in bytes".into(),
@@ -1149,13 +1163,13 @@ where
 {
     type Raw = Open<E>;
     const LEAF: bool = true;
-    fn from_raw(raw: &Self, _: Kids<'_>, _: usize, _: &Rx<'_>) -> Result<Self, Error> {
+    fn from_raw(raw: &Self, _: Kids<'_>, _: usize, _: &ReadCtx<'_>) -> Result<Self, Error> {
         Ok(*raw)
     }
-    fn to_raw(&self, _: &mut Vec<(u32, Value)>, _: usize, _: &Cx) -> Result<Self, Error> {
+    fn to_raw(&self, _: &mut Vec<(u32, Value)>, _: usize, _: &WriteCtx) -> Result<Self, Error> {
         Ok(*self)
     }
-    fn to_element(&self, _: &Cx) -> Result<Value, Error> {
+    fn to_element(&self, _: &WriteCtx) -> Result<Value, Error> {
         Err(Error::Invalid {
             what: E::name().into(),
             why: "a scalar is held in bytes".into(),
@@ -1175,7 +1189,12 @@ where
 {
     type Raw = [T::Raw; N];
     const LEAF: bool = T::LEAF;
-    fn from_raw(raw: &Self::Raw, kids: Kids<'_>, at: usize, rx: &Rx<'_>) -> Result<Self, Error> {
+    fn from_raw(
+        raw: &Self::Raw,
+        kids: Kids<'_>,
+        at: usize,
+        rx: &ReadCtx<'_>,
+    ) -> Result<Self, Error> {
         let items: Vec<T> = if pointer_slots::<T::Raw>() {
             let elements = match kid(kids, at) {
                 Some(Value::Array { elements, .. }) if elements.len() == N => elements,
@@ -1194,7 +1213,12 @@ where
         };
         Ok(items.try_into().ok().expect("N elements"))
     }
-    fn to_raw(&self, kids: &mut Vec<(u32, Value)>, at: usize, cx: &Cx) -> Result<Self::Raw, Error> {
+    fn to_raw(
+        &self,
+        kids: &mut Vec<(u32, Value)>,
+        at: usize,
+        cx: &WriteCtx,
+    ) -> Result<Self::Raw, Error> {
         let mut out = <[T::Raw; N] as Plain>::zeroed();
         if pointer_slots::<T::Raw>() {
             let mut elements = Vec::with_capacity(N);
@@ -1221,7 +1245,7 @@ where
         }
         Ok(out)
     }
-    fn to_element(&self, _: &Cx) -> Result<Value, Error> {
+    fn to_element(&self, _: &WriteCtx) -> Result<Value, Error> {
         Err(Error::Invalid {
             what: "an array".into(),
             why: "an inline array is not an element".into(),
@@ -1233,22 +1257,22 @@ where
 impl Owned for String {
     type Raw = Str;
     const LEAF: bool = false;
-    fn from_raw(_: &Str, kids: Kids<'_>, at: usize, rx: &Rx<'_>) -> Result<Self, Error> {
+    fn from_raw(_: &Str, kids: Kids<'_>, at: usize, rx: &ReadCtx<'_>) -> Result<Self, Error> {
         string_from(kid(kids, at), at, rx)
     }
-    fn to_raw(&self, kids: &mut Vec<(u32, Value)>, at: usize, _: &Cx) -> Result<Str, Error> {
+    fn to_raw(&self, kids: &mut Vec<(u32, Value)>, at: usize, _: &WriteCtx) -> Result<Str, Error> {
         kids.push((at as u32, string_value(self)));
         Ok(Plain::zeroed())
     }
-    fn to_element(&self, _: &Cx) -> Result<Value, Error> {
+    fn to_element(&self, _: &WriteCtx) -> Result<Value, Error> {
         Ok(string_value(self))
     }
-    fn from_value(v: &Value, rx: &Rx<'_>) -> Result<Self, Error> {
+    fn from_value(v: &Value, rx: &ReadCtx<'_>) -> Result<Self, Error> {
         string_from(Some(v), 0, rx)
     }
 }
 
-fn string_from(v: Option<&Value>, at: usize, rx: &Rx<'_>) -> Result<String, Error> {
+fn string_from(v: Option<&Value>, at: usize, rx: &ReadCtx<'_>) -> Result<String, Error> {
     let bytes = match v {
         Some(Value::Ptr { target: None, .. }) => return Ok(String::new()),
         Some(Value::Ptr {
@@ -1290,7 +1314,7 @@ fn key_in<T: Owned>(v: &Value) -> Option<u32> {
 }
 
 /// Whether a pointer holding an alias of `t` at `address` still owns it: a keyed target a reference reached first, or one a `#[shares]` pointer left to it.
-fn owns_alias<T: Owned>(t: &Value, address: u64, rx: &Rx<'_>) -> bool {
+fn owns_alias<T: Owned>(t: &Value, address: u64, rx: &ReadCtx<'_>) -> bool {
     let keyed = key_in::<T>(t).is_some() || rx.owner_key(address).is_some();
     (keyed && !rx.claimed.borrow().contains(&address)) || rx.is_lent(address)
 }
@@ -1298,7 +1322,7 @@ fn owns_alias<T: Owned>(t: &Value, address: u64, rx: &Rx<'_>) -> bool {
 fn pointer_from<T: Owned>(
     v: Option<&Value>,
     at: usize,
-    rx: &Rx<'_>,
+    rx: &ReadCtx<'_>,
 ) -> Result<Option<Box<T>>, Error> {
     match v {
         Some(Value::Ptr { target: None, .. }) => Ok(None),
@@ -1336,7 +1360,7 @@ fn pointer_from<T: Owned>(
 }
 
 /// A pointer at `t`, which stands at a made-up address, or at its key's if it or its entry has one.
-fn pointer_to<T: Owned>(t: &T, cx: &Cx) -> Result<Value, Error> {
+fn pointer_to<T: Owned>(t: &T, cx: &WriteCtx) -> Result<Value, Error> {
     let entry = cx.owner_key.take();
     let source = match t.key().or(entry) {
         Some(key) => cx.keyed(type_name::<T>(), key, true)?,
@@ -1357,17 +1381,22 @@ where
 {
     type Raw = Ptr<T::Raw>;
     const LEAF: bool = false;
-    fn from_raw(_: &Self::Raw, kids: Kids<'_>, at: usize, rx: &Rx<'_>) -> Result<Self, Error> {
+    fn from_raw(_: &Self::Raw, kids: Kids<'_>, at: usize, rx: &ReadCtx<'_>) -> Result<Self, Error> {
         pointer_from(kid(kids, at), at, rx)
     }
-    fn to_raw(&self, kids: &mut Vec<(u32, Value)>, at: usize, cx: &Cx) -> Result<Self::Raw, Error> {
+    fn to_raw(
+        &self,
+        kids: &mut Vec<(u32, Value)>,
+        at: usize,
+        cx: &WriteCtx,
+    ) -> Result<Self::Raw, Error> {
         kids.push((at as u32, self.to_element(cx)?));
         Ok(Plain::zeroed())
     }
-    fn from_value(v: &Value, rx: &Rx<'_>) -> Result<Self, Error> {
+    fn from_value(v: &Value, rx: &ReadCtx<'_>) -> Result<Self, Error> {
         pointer_from(Some(v), 0, rx)
     }
-    fn to_element(&self, cx: &Cx) -> Result<Value, Error> {
+    fn to_element(&self, cx: &WriteCtx) -> Result<Value, Error> {
         match self {
             None => Ok(Value::null_ptr()),
             Some(t) => pointer_to(t.as_ref(), cx),
@@ -1382,23 +1411,28 @@ where
 {
     type Raw = Ptr<T::Raw>;
     const LEAF: bool = false;
-    fn from_raw(_: &Self::Raw, kids: Kids<'_>, at: usize, rx: &Rx<'_>) -> Result<Self, Error> {
+    fn from_raw(_: &Self::Raw, kids: Kids<'_>, at: usize, rx: &ReadCtx<'_>) -> Result<Self, Error> {
         pointer_from(kid(kids, at), at, rx)?.ok_or_else(|| Error::Invalid {
             what: type_name::<T>().into(),
             why: format!("the pointer at {at:#x} is null and the game never leaves it null"),
         })
     }
-    fn to_raw(&self, kids: &mut Vec<(u32, Value)>, at: usize, cx: &Cx) -> Result<Self::Raw, Error> {
+    fn to_raw(
+        &self,
+        kids: &mut Vec<(u32, Value)>,
+        at: usize,
+        cx: &WriteCtx,
+    ) -> Result<Self::Raw, Error> {
         kids.push((at as u32, self.to_element(cx)?));
         Ok(Plain::zeroed())
     }
-    fn from_value(v: &Value, rx: &Rx<'_>) -> Result<Self, Error> {
+    fn from_value(v: &Value, rx: &ReadCtx<'_>) -> Result<Self, Error> {
         pointer_from(Some(v), 0, rx)?.ok_or_else(|| Error::Invalid {
             what: type_name::<T>().into(),
             why: "a null pointer the game never leaves null".into(),
         })
     }
-    fn to_element(&self, cx: &Cx) -> Result<Value, Error> {
+    fn to_element(&self, cx: &WriteCtx) -> Result<Value, Error> {
         pointer_to(self.as_ref(), cx)
     }
 }
@@ -1443,7 +1477,7 @@ impl<T: PartialEq> PartialEq for NullIsEmpty<T> {
 }
 
 impl<T: Owned + Default + PartialEq> NullIsEmpty<T> {
-    fn read(v: Option<&Value>, at: usize, rx: &Rx<'_>) -> Result<Self, Error> {
+    fn read(v: Option<&Value>, at: usize, rx: &ReadCtx<'_>) -> Result<Self, Error> {
         Ok(match pointer_from::<T>(v, at, rx)? {
             None => Self::default(),
             Some(value) => Self {
@@ -1466,17 +1500,22 @@ where
 {
     type Raw = Ptr<T::Raw>;
     const LEAF: bool = false;
-    fn from_raw(_: &Self::Raw, kids: Kids<'_>, at: usize, rx: &Rx<'_>) -> Result<Self, Error> {
+    fn from_raw(_: &Self::Raw, kids: Kids<'_>, at: usize, rx: &ReadCtx<'_>) -> Result<Self, Error> {
         Self::read(kid(kids, at), at, rx)
     }
-    fn to_raw(&self, kids: &mut Vec<(u32, Value)>, at: usize, cx: &Cx) -> Result<Self::Raw, Error> {
+    fn to_raw(
+        &self,
+        kids: &mut Vec<(u32, Value)>,
+        at: usize,
+        cx: &WriteCtx,
+    ) -> Result<Self::Raw, Error> {
         kids.push((at as u32, self.to_element(cx)?));
         Ok(Plain::zeroed())
     }
-    fn from_value(v: &Value, rx: &Rx<'_>) -> Result<Self, Error> {
+    fn from_value(v: &Value, rx: &ReadCtx<'_>) -> Result<Self, Error> {
         Self::read(Some(v), 0, rx)
     }
-    fn to_element(&self, cx: &Cx) -> Result<Value, Error> {
+    fn to_element(&self, cx: &WriteCtx) -> Result<Value, Error> {
         if !self.live && self.value == T::default() {
             return Ok(Value::null_ptr());
         }
@@ -1484,7 +1523,7 @@ where
     }
 }
 
-fn run_from<T: Owned>(v: Option<&Value>, at: usize, rx: &Rx<'_>) -> Result<Vec<T>, Error> {
+fn run_from<T: Owned>(v: Option<&Value>, at: usize, rx: &ReadCtx<'_>) -> Result<Vec<T>, Error> {
     match v {
         Some(Value::Ptr { target: None, .. }) => Ok(Vec::new()),
         Some(Value::Ptr {
@@ -1508,7 +1547,7 @@ fn run_from<T: Owned>(v: Option<&Value>, at: usize, rx: &Rx<'_>) -> Result<Vec<T
 }
 
 /// `items`, each record of which is marked with where the file held it in `run`, at `base`.
-fn anchored_run<T: Owned>(mut items: Vec<T>, base: u64, run: &Value, rx: &Rx<'_>) -> Vec<T> {
+fn anchored_run<T: Owned>(mut items: Vec<T>, base: u64, run: &Value, rx: &ReadCtx<'_>) -> Vec<T> {
     let stride = match run {
         Value::Records(run) => run.stride(),
         Value::Array { elements, .. } => match elements.first() {
@@ -1525,7 +1564,7 @@ fn anchored_run<T: Owned>(mut items: Vec<T>, base: u64, run: &Value, rx: &Rx<'_>
     items
 }
 
-fn run_to<T: Owned>(items: &[T], capacity: Option<usize>, cx: &Cx) -> Result<Value, Error> {
+fn run_to<T: Owned>(items: &[T], capacity: Option<usize>, cx: &WriteCtx) -> Result<Value, Error> {
     if items.is_empty() {
         return Ok(Value::null_ptr());
     }
@@ -1561,15 +1600,20 @@ where
 {
     type Raw = Array<T::Raw>;
     const LEAF: bool = false;
-    fn from_raw(_: &Self::Raw, kids: Kids<'_>, at: usize, rx: &Rx<'_>) -> Result<Self, Error> {
+    fn from_raw(_: &Self::Raw, kids: Kids<'_>, at: usize, rx: &ReadCtx<'_>) -> Result<Self, Error> {
         run_from(kid(kids, at), at, rx)
     }
-    fn to_raw(&self, kids: &mut Vec<(u32, Value)>, at: usize, cx: &Cx) -> Result<Self::Raw, Error> {
+    fn to_raw(
+        &self,
+        kids: &mut Vec<(u32, Value)>,
+        at: usize,
+        cx: &WriteCtx,
+    ) -> Result<Self::Raw, Error> {
         let len = counted_len(self.len())?;
         kids.push((at as u32, run_to(self, Some(self.len()), cx)?));
         Ok(Array::counted(len))
     }
-    fn to_element(&self, _: &Cx) -> Result<Value, Error> {
+    fn to_element(&self, _: &WriteCtx) -> Result<Value, Error> {
         Err(Error::Invalid {
             what: "a counted array".into(),
             why: "not an element".into(),
@@ -1589,7 +1633,11 @@ fn live_empty_run(v: Option<&Value>) -> bool {
 /// drop what it points at, which in the graphics half is a payload the length
 /// does not state. A virtual run that shares no allocation keeps the pointer
 /// in its carry instead, and is not read through here.
-pub fn run_from_child<T: Owned>(kids: Kids<'_>, at: usize, rx: &Rx<'_>) -> Result<Vec<T>, Error> {
+pub fn run_from_child<T: Owned>(
+    kids: Kids<'_>,
+    at: usize,
+    rx: &ReadCtx<'_>,
+) -> Result<Vec<T>, Error> {
     if live_empty_run(kid(kids, at)) {
         return Err(Error::Invalid {
             what: type_name::<T>().into(),
@@ -1607,7 +1655,7 @@ pub fn run_to_child<T: Owned>(
     items: &[T],
     kids: &mut Vec<(u32, Value)>,
     at: usize,
-    cx: &Cx,
+    cx: &WriteCtx,
 ) -> Result<(), Error> {
     kids.push((at as u32, run_to(items, None, cx)?));
     Ok(())
@@ -1639,7 +1687,7 @@ pub fn run_to_trailing<T: Owned>(
     items: &[T],
     kids: &mut Vec<(u32, Value)>,
     at: usize,
-    cx: &Cx,
+    cx: &WriteCtx,
 ) -> Result<(), Error> {
     kids.push((at as u32, T::run_to_value(items, None, cx)?));
     Ok(())
@@ -1653,10 +1701,10 @@ pub fn run_to_trailing<T: Owned>(
 /// checks it and the value is dropped, and a save lays out `Self::default()`.
 pub trait Codec: Sized + Default + Heap {
     /// This value from the blob the codec's reader made of the file.
-    fn open(site: &Site<'_>, rx: &Rx<'_>) -> Result<Self, Error>;
+    fn open(site: &Site<'_>, rx: &ReadCtx<'_>) -> Result<Self, Error>;
 
     /// The blob the canonical writer lays out, and the owner fields it implies.
-    fn save(&self, site: &mut SiteMut<'_>, cx: &Cx) -> Result<(), Error>;
+    fn save(&self, site: &mut SiteMut<'_>, cx: &WriteCtx) -> Result<(), Error>;
 }
 
 fn int_in(owner: &PackType, bytes: &[u8], name: &str) -> Option<i128> {
@@ -1814,7 +1862,7 @@ impl<'a> SiteMut<'a> {
 }
 
 /// The owned pointer `P` the tree holds as `v`, as a field of that type would read it.
-pub fn pointer_in<P: Owned>(v: &Value, rx: &Rx<'_>) -> Result<P, Error> {
+pub fn pointer_in<P: Owned>(v: &Value, rx: &ReadCtx<'_>) -> Result<P, Error> {
     P::from_raw(
         &Plain::zeroed(),
         std::slice::from_ref(&(0, v.clone())),
@@ -1826,7 +1874,7 @@ pub fn pointer_in<P: Owned>(v: &Value, rx: &Rx<'_>) -> Result<P, Error> {
 /// The `R` the alias `v` points at, as a copy of the record another pointer owns; `None` where `v` is not an alias of an `R`.
 ///
 /// ⚠ A save writes the copy as a record of its own, so two slots that shared one record in the file own one each.
-pub fn alias_copy<R: Owned>(v: &Value, rx: &Rx<'_>) -> Result<Option<R>, Error>
+pub fn alias_copy<R: Owned>(v: &Value, rx: &ReadCtx<'_>) -> Result<Option<R>, Error>
 where
     R::Raw: Described,
 {
@@ -1969,7 +2017,7 @@ pub fn shares(kids: Kids<'_>, at: usize, along: &Along) -> bool {
 
 /// Where the pointer at `at` owns what the one `along` names only aliases, leave it to that one, which owns it once opened.
 #[doc(hidden)]
-pub fn lend(rx: &Rx<'_>, kids: Kids<'_>, at: usize, along: &Along) {
+pub fn lend(rx: &ReadCtx<'_>, kids: Kids<'_>, at: usize, along: &Along) {
     let Some(Value::Ptr {
         source,
         target: Some(_),
@@ -1994,7 +2042,7 @@ pub fn share(
     at: usize,
     along: &Along,
     first: bool,
-    cx: &Cx,
+    cx: &WriteCtx,
 ) -> Result<(), Error> {
     let aim = kids
         .iter_mut()
@@ -2094,7 +2142,7 @@ where
 {
     type Raw = Ptr<T::Raw>;
     const LEAF: bool = false;
-    fn from_raw(_: &Self::Raw, kids: Kids<'_>, at: usize, rx: &Rx<'_>) -> Result<Self, Error> {
+    fn from_raw(_: &Self::Raw, kids: Kids<'_>, at: usize, rx: &ReadCtx<'_>) -> Result<Self, Error> {
         let address = match kid(kids, at) {
             Some(Value::Alias(a)) if !rx.is_lent(*a) => *a,
             other => {
@@ -2127,11 +2175,16 @@ where
             }),
         }
     }
-    fn to_raw(&self, kids: &mut Vec<(u32, Value)>, at: usize, cx: &Cx) -> Result<Self::Raw, Error> {
+    fn to_raw(
+        &self,
+        kids: &mut Vec<(u32, Value)>,
+        at: usize,
+        cx: &WriteCtx,
+    ) -> Result<Self::Raw, Error> {
         kids.push((at as u32, self.to_element(cx)?));
         Ok(Plain::zeroed())
     }
-    fn to_element(&self, cx: &Cx) -> Result<Value, Error> {
+    fn to_element(&self, cx: &WriteCtx) -> Result<Value, Error> {
         match self {
             OwnedOrKeyed::Own(pointer) => pointer.to_element(cx),
             OwnedOrKeyed::Key(key) => Ok(Value::Alias(cx.keyed(type_name::<T>(), *key, false)?)),
@@ -2146,7 +2199,7 @@ type Copies = Vec<(Option<usize>, String)>;
 #[doc(hidden)]
 pub trait ByValue: Owned {
     /// Each alias `v` holds that this reads by value.
-    fn copies(v: Option<&Value>, at: usize, rx: &Rx<'_>) -> Result<Copies, Error>;
+    fn copies(v: Option<&Value>, at: usize, rx: &ReadCtx<'_>) -> Result<Copies, Error>;
 
     /// This value written with each slot `copies` names as a stand-in for the alias of its owner.
     fn to_raw_by_value(
@@ -2154,12 +2207,12 @@ pub trait ByValue: Owned {
         copies: &Copies,
         kids: &mut Vec<(u32, Value)>,
         at: usize,
-        cx: &Cx,
+        cx: &WriteCtx,
     ) -> Result<Self::Raw, Error>;
 }
 
 /// The one alias a single pointer slot reads by value.
-fn one_copy(v: Option<&Value>, at: usize, rx: &Rx<'_>, owns: bool) -> Result<Copies, Error> {
+fn one_copy(v: Option<&Value>, at: usize, rx: &ReadCtx<'_>, owns: bool) -> Result<Copies, Error> {
     match v {
         Some(alias @ Value::Alias(a)) if !owns => Ok(vec![(None, rx.copy_of(alias, *a, at)?)]),
         _ => Ok(Vec::new()),
@@ -2172,7 +2225,7 @@ fn one_by_value<P: Owned>(
     copies: &Copies,
     kids: &mut Vec<(u32, Value)>,
     at: usize,
-    cx: &Cx,
+    cx: &WriteCtx,
 ) -> Result<(), Error> {
     let value = match copies.iter().find(|(i, _)| i.is_none()) {
         Some((_, path)) => cx.by_value(path, p)?,
@@ -2186,7 +2239,7 @@ impl<T: Owned> ByValue for Option<Box<T>>
 where
     T::Raw: 'static,
 {
-    fn copies(v: Option<&Value>, at: usize, rx: &Rx<'_>) -> Result<Copies, Error> {
+    fn copies(v: Option<&Value>, at: usize, rx: &ReadCtx<'_>) -> Result<Copies, Error> {
         let owns = match v {
             Some(Value::Alias(a)) => rx.target(*a).is_some_and(|t| owns_alias::<T>(t, *a, rx)),
             _ => true,
@@ -2198,7 +2251,7 @@ where
         copies: &Copies,
         kids: &mut Vec<(u32, Value)>,
         at: usize,
-        cx: &Cx,
+        cx: &WriteCtx,
     ) -> Result<Self::Raw, Error> {
         one_by_value(self, copies, kids, at, cx)?;
         Ok(Plain::zeroed())
@@ -2209,7 +2262,7 @@ impl<T: Owned> ByValue for Box<T>
 where
     T::Raw: 'static,
 {
-    fn copies(v: Option<&Value>, at: usize, rx: &Rx<'_>) -> Result<Copies, Error> {
+    fn copies(v: Option<&Value>, at: usize, rx: &ReadCtx<'_>) -> Result<Copies, Error> {
         Option::<Box<T>>::copies(v, at, rx)
     }
     fn to_raw_by_value(
@@ -2217,7 +2270,7 @@ where
         copies: &Copies,
         kids: &mut Vec<(u32, Value)>,
         at: usize,
-        cx: &Cx,
+        cx: &WriteCtx,
     ) -> Result<Self::Raw, Error> {
         one_by_value(self, copies, kids, at, cx)?;
         Ok(Plain::zeroed())
@@ -2225,7 +2278,7 @@ where
 }
 
 impl ByValue for String {
-    fn copies(v: Option<&Value>, at: usize, rx: &Rx<'_>) -> Result<Copies, Error> {
+    fn copies(v: Option<&Value>, at: usize, rx: &ReadCtx<'_>) -> Result<Copies, Error> {
         let owns = matches!(v, Some(Value::Alias(a)) if rx.is_lent(*a));
         one_copy(v, at, rx, owns)
     }
@@ -2234,7 +2287,7 @@ impl ByValue for String {
         copies: &Copies,
         kids: &mut Vec<(u32, Value)>,
         at: usize,
-        cx: &Cx,
+        cx: &WriteCtx,
     ) -> Result<Str, Error> {
         one_by_value(self, copies, kids, at, cx)?;
         Ok(Plain::zeroed())
@@ -2246,7 +2299,7 @@ fn run_by_value<E: ByValue>(
     items: &[E],
     copies: &Copies,
     capacity: Option<usize>,
-    cx: &Cx,
+    cx: &WriteCtx,
 ) -> Result<Value, Error> {
     if items.is_empty() {
         return Ok(Value::null_ptr());
@@ -2266,7 +2319,7 @@ impl<E: ByValue> ByValue for Vec<E>
 where
     E::Raw: 'static,
 {
-    fn copies(v: Option<&Value>, at: usize, rx: &Rx<'_>) -> Result<Copies, Error> {
+    fn copies(v: Option<&Value>, at: usize, rx: &ReadCtx<'_>) -> Result<Copies, Error> {
         let Some(Value::Ptr {
             target: Some(run), ..
         }) = v
@@ -2289,7 +2342,7 @@ where
         copies: &Copies,
         kids: &mut Vec<(u32, Value)>,
         at: usize,
-        cx: &Cx,
+        cx: &WriteCtx,
     ) -> Result<Self::Raw, Error> {
         let len = counted_len(self.len())?;
         kids.push((at as u32, run_by_value(self, copies, Some(self.len()), cx)?));
@@ -2304,7 +2357,7 @@ pub fn keep_copies<P: ByValue>(
     at: usize,
     kids: Kids<'_>,
     abs: usize,
-    rx: &Rx<'_>,
+    rx: &ReadCtx<'_>,
 ) -> Result<(), Error> {
     for (i, path) in P::copies(kid(kids, abs), abs, rx)? {
         carry.copies.push((at as u32, i, path));
@@ -2320,7 +2373,7 @@ pub fn write_by_value<P: ByValue>(
     at: usize,
     kids: &mut Vec<(u32, Value)>,
     abs: usize,
-    cx: &Cx,
+    cx: &WriteCtx,
 ) -> Result<P::Raw, Error> {
     match carry.copies_at(at) {
         copies if copies.is_empty() => p.to_raw(kids, abs, cx),
@@ -2336,7 +2389,7 @@ pub fn run_to_child_by_value<E: ByValue>(
     at: usize,
     kids: &mut Vec<(u32, Value)>,
     abs: usize,
-    cx: &Cx,
+    cx: &WriteCtx,
 ) -> Result<(), Error> {
     match carry.copies_at(at) {
         copies if copies.is_empty() => run_to_child(items, kids, abs, cx),
@@ -2354,7 +2407,7 @@ pub fn keep_run_copy(
     at: usize,
     kids: Kids<'_>,
     abs: usize,
-    rx: &Rx<'_>,
+    rx: &ReadCtx<'_>,
 ) -> Result<(), Error> {
     if let Some(alias @ Value::Alias(a)) = kid(kids, abs) {
         if !rx.is_lent(*a) {
@@ -2371,7 +2424,7 @@ fn run_copied<E: Owned>(
     capacity: Option<usize>,
     carry: &Carry,
     at: usize,
-    cx: &Cx,
+    cx: &WriteCtx,
 ) -> Result<Value, Error> {
     match carry.copies_at(at).into_iter().find(|(i, _)| i.is_none()) {
         Some((_, path)) => cx.copied(&path, || run_to(items, capacity, cx)),
@@ -2387,7 +2440,7 @@ pub fn run_to_child_copied<E: Owned>(
     at: usize,
     kids: &mut Vec<(u32, Value)>,
     abs: usize,
-    cx: &Cx,
+    cx: &WriteCtx,
 ) -> Result<(), Error> {
     kids.push((abs as u32, run_copied(items, None, carry, at, cx)?));
     Ok(())
@@ -2403,7 +2456,7 @@ pub fn counted_run_copied<E: Owned>(
     at: usize,
     kids: &mut Vec<(u32, Value)>,
     abs: usize,
-    cx: &Cx,
+    cx: &WriteCtx,
 ) -> Result<Array<E::Raw>, Error> {
     let len = counted_len(items.len())?;
     let capacity = carry
@@ -2495,13 +2548,23 @@ impl<P: Heap> Heap for Ref<P> {
 impl<P: OnePointer> Owned for Ref<P> {
     type Raw = P::Raw;
     const LEAF: bool = false;
-    fn from_raw(raw: &Self::Raw, kids: Kids<'_>, at: usize, rx: &Rx<'_>) -> Result<Self, Error> {
+    fn from_raw(
+        raw: &Self::Raw,
+        kids: Kids<'_>,
+        at: usize,
+        rx: &ReadCtx<'_>,
+    ) -> Result<Self, Error> {
         match rx.referred(kid(kids, at), at)? {
             Some(path) => Ok(Ref::To(path)),
             None => P::from_raw(raw, kids, at, rx).map(Ref::Own),
         }
     }
-    fn to_raw(&self, kids: &mut Vec<(u32, Value)>, at: usize, cx: &Cx) -> Result<Self::Raw, Error> {
+    fn to_raw(
+        &self,
+        kids: &mut Vec<(u32, Value)>,
+        at: usize,
+        cx: &WriteCtx,
+    ) -> Result<Self::Raw, Error> {
         match self {
             Ref::Own(p) => p.to_raw(kids, at, cx),
             Ref::To(path) => {
@@ -2510,10 +2573,10 @@ impl<P: OnePointer> Owned for Ref<P> {
             }
         }
     }
-    fn from_value(v: &Value, rx: &Rx<'_>) -> Result<Self, Error> {
+    fn from_value(v: &Value, rx: &ReadCtx<'_>) -> Result<Self, Error> {
         pointer_in(v, rx)
     }
-    fn to_element(&self, cx: &Cx) -> Result<Value, Error> {
+    fn to_element(&self, cx: &WriteCtx) -> Result<Value, Error> {
         match self {
             Ref::Own(p) => p.to_element(cx),
             Ref::To(path) => Ok(cx.refer(path)),
@@ -2533,7 +2596,7 @@ enum Aim {
 
 /// The targets a build's [`Ref`]s name, found in the tree it built.
 struct Aims<'a> {
-    cx: &'a Cx,
+    cx: &'a WriteCtx,
     wanted: &'a HashMap<&'a str, Vec<usize>>,
     /// Per run path, the index of each element of it a path names.
     elements: HashMap<&'a str, Vec<usize>>,
@@ -2654,7 +2717,7 @@ impl Aims<'_> {
 
     /// A pointer at a copy of the run element `r`, each pointer in it at what the element's points at.
     fn copy(&self, r: &mut Record) -> Value {
-        fn alias(v: &mut Value, cx: &Cx) -> Value {
+        fn alias(v: &mut Value, cx: &WriteCtx) -> Value {
             match v {
                 Value::Ptr {
                     source,
@@ -2805,7 +2868,7 @@ pub fn keyed_run_to<T: Owned>(
     within: usize,
     kids: &mut Vec<(u32, Value)>,
     at: usize,
-    cx: &Cx,
+    cx: &WriteCtx,
 ) -> Result<Array<T::Raw>, Error> {
     let len = u16::try_from(items.len()).map_err(|_| Error::Invalid {
         what: "a counted array".into(),
@@ -2894,7 +2957,7 @@ where
 {
     type Raw = Ptr<T::Raw>;
     const LEAF: bool = false;
-    fn from_raw(_: &Self::Raw, kids: Kids<'_>, at: usize, rx: &Rx<'_>) -> Result<Self, Error> {
+    fn from_raw(_: &Self::Raw, kids: Kids<'_>, at: usize, rx: &ReadCtx<'_>) -> Result<Self, Error> {
         match kid(kids, at) {
             Some(Value::Ptr { target: None, .. }) => Ok(Self {
                 null: true,
@@ -2913,11 +2976,16 @@ where
             }),
         }
     }
-    fn to_raw(&self, kids: &mut Vec<(u32, Value)>, at: usize, cx: &Cx) -> Result<Self::Raw, Error> {
+    fn to_raw(
+        &self,
+        kids: &mut Vec<(u32, Value)>,
+        at: usize,
+        cx: &WriteCtx,
+    ) -> Result<Self::Raw, Error> {
         kids.push((at as u32, self.to_element(cx)?));
         Ok(Plain::zeroed())
     }
-    fn to_element(&self, cx: &Cx) -> Result<Value, Error> {
+    fn to_element(&self, cx: &WriteCtx) -> Result<Value, Error> {
         if self.null {
             return Ok(Value::null_ptr());
         }
@@ -2978,7 +3046,7 @@ where
 {
     type Raw = Ptr<T::Raw>;
     const LEAF: bool = false;
-    fn from_raw(_: &Self::Raw, kids: Kids<'_>, at: usize, rx: &Rx<'_>) -> Result<Self, Error> {
+    fn from_raw(_: &Self::Raw, kids: Kids<'_>, at: usize, rx: &ReadCtx<'_>) -> Result<Self, Error> {
         let (address, target) = match kid(kids, at) {
             Some(Value::Ptr { target: None, .. }) => return Ok(Self::default()),
             Some(Value::Ptr {
@@ -3006,11 +3074,16 @@ where
             }),
         }
     }
-    fn to_raw(&self, kids: &mut Vec<(u32, Value)>, at: usize, cx: &Cx) -> Result<Self::Raw, Error> {
+    fn to_raw(
+        &self,
+        kids: &mut Vec<(u32, Value)>,
+        at: usize,
+        cx: &WriteCtx,
+    ) -> Result<Self::Raw, Error> {
         kids.push((at as u32, self.to_element(cx)?));
         Ok(Plain::zeroed())
     }
-    fn to_element(&self, cx: &Cx) -> Result<Value, Error> {
+    fn to_element(&self, cx: &WriteCtx) -> Result<Value, Error> {
         match self.key {
             None => Ok(Value::null_ptr()),
             Some(key) => Ok(Value::Alias(cx.keyed(type_name::<T>(), key, false)?)),
@@ -3047,21 +3120,21 @@ impl Heap for Ptr<Opaque> {
 impl Owned for Ptr<Opaque> {
     type Raw = Ptr<Opaque>;
     const LEAF: bool = false;
-    fn from_raw(raw: &Self, kids: Kids<'_>, at: usize, _: &Rx<'_>) -> Result<Self, Error> {
+    fn from_raw(raw: &Self, kids: Kids<'_>, at: usize, _: &ReadCtx<'_>) -> Result<Self, Error> {
         match kid(kids, at) {
             Some(Value::UndescribedPtr(_)) | Some(Value::NotAnAddress(_)) | None => Ok(*raw),
             Some(Value::Ptr { target: None, .. }) => Ok(Plain::zeroed()),
             other => Err(shape("an unfollowed pointer", at, "an address", other)),
         }
     }
-    fn to_raw(&self, kids: &mut Vec<(u32, Value)>, at: usize, _: &Cx) -> Result<Self, Error> {
+    fn to_raw(&self, kids: &mut Vec<(u32, Value)>, at: usize, _: &WriteCtx) -> Result<Self, Error> {
         kids.push((at as u32, Value::UndescribedPtr(self.raw())));
         Ok(*self)
     }
-    fn to_element(&self, _: &Cx) -> Result<Value, Error> {
+    fn to_element(&self, _: &WriteCtx) -> Result<Value, Error> {
         Ok(Value::UndescribedPtr(self.raw()))
     }
-    fn run_to_value(items: &[Self], _: Option<usize>, _: &Cx) -> Result<Value, Error> {
+    fn run_to_value(items: &[Self], _: Option<usize>, _: &WriteCtx) -> Result<Value, Error> {
         Ok(Value::Bytes(
             items.iter().flat_map(|p| p.raw().to_le_bytes()).collect(),
         ))
@@ -3108,7 +3181,7 @@ where
 {
     type Raw = MemberPtr<T::Raw>;
     const LEAF: bool = false;
-    fn from_raw(_: &Self::Raw, kids: Kids<'_>, at: usize, _: &Rx<'_>) -> Result<Self, Error> {
+    fn from_raw(_: &Self::Raw, kids: Kids<'_>, at: usize, _: &ReadCtx<'_>) -> Result<Self, Error> {
         match kid(kids, at) {
             Some(Value::Member { field, index }) => Ok(Self {
                 field: field.clone(),
@@ -3118,11 +3191,16 @@ where
             other => Err(shape("a member pointer", at, "a member", other)),
         }
     }
-    fn to_raw(&self, kids: &mut Vec<(u32, Value)>, at: usize, cx: &Cx) -> Result<Self::Raw, Error> {
+    fn to_raw(
+        &self,
+        kids: &mut Vec<(u32, Value)>,
+        at: usize,
+        cx: &WriteCtx,
+    ) -> Result<Self::Raw, Error> {
         kids.push((at as u32, self.to_element(cx)?));
         Ok(Plain::zeroed())
     }
-    fn from_value(v: &Value, rx: &Rx<'_>) -> Result<Self, Error> {
+    fn from_value(v: &Value, rx: &ReadCtx<'_>) -> Result<Self, Error> {
         Self::from_raw(
             &Plain::zeroed(),
             std::slice::from_ref(&(0, v.clone())),
@@ -3130,7 +3208,7 @@ where
             rx,
         )
     }
-    fn to_element(&self, _: &Cx) -> Result<Value, Error> {
+    fn to_element(&self, _: &WriteCtx) -> Result<Value, Error> {
         Ok(Value::Member {
             field: self.field.clone(),
             index: self.index,
@@ -3148,13 +3226,13 @@ impl Heap for PhysPtr<[u8]> {
 impl Owned for PhysPtr<[u8]> {
     type Raw = PhysPtr<[u8]>;
     const LEAF: bool = false;
-    fn from_raw(raw: &Self, _: Kids<'_>, _: usize, _: &Rx<'_>) -> Result<Self, Error> {
+    fn from_raw(raw: &Self, _: Kids<'_>, _: usize, _: &ReadCtx<'_>) -> Result<Self, Error> {
         Ok(*raw)
     }
-    fn to_raw(&self, _: &mut Vec<(u32, Value)>, _: usize, _: &Cx) -> Result<Self, Error> {
+    fn to_raw(&self, _: &mut Vec<(u32, Value)>, _: usize, _: &WriteCtx) -> Result<Self, Error> {
         Ok(*self)
     }
-    fn to_element(&self, _: &Cx) -> Result<Value, Error> {
+    fn to_element(&self, _: &WriteCtx) -> Result<Value, Error> {
         Err(Error::Invalid {
             what: "a payload".into(),
             why: "not an element".into(),
@@ -3164,7 +3242,7 @@ impl Owned for PhysPtr<[u8]> {
 
 /// A record's own bytes and children as a struct value of `type_name`.
 pub fn record_value(
-    cx: &Cx,
+    cx: &WriteCtx,
     type_name: &str,
     bytes: &[u8],
     kids: Vec<(u32, Value)>,
@@ -3211,7 +3289,7 @@ pub fn records_value<T: Owned>(
     items: &[T],
     type_name: &str,
     capacity: Option<usize>,
-    cx: &Cx,
+    cx: &WriteCtx,
 ) -> Result<Value, Error> {
     let mut bytes = Vec::with_capacity(items.len() * std::mem::size_of::<T::Raw>());
     let mut kids = Vec::new();
@@ -3401,7 +3479,7 @@ impl Carry {
         at: usize,
         abs: usize,
         kids: &mut [(u32, Value)],
-        cx: &Cx,
+        cx: &WriteCtx,
     ) {
         let Some(&(_, word)) = self.words.iter().find(|(o, _)| *o as usize == at) else {
             return;
@@ -3463,7 +3541,7 @@ impl Carry {
         kids: Kids<'_>,
         abs: usize,
         zero: bool,
-        rx: &Rx<'_>,
+        rx: &ReadCtx<'_>,
     ) -> bool {
         let live = live_empty_run(kid(kids, abs))
             || (zero && matches!(kid(kids, abs), Some(Value::Alias(a)) if !rx.is_lent(*a)));
@@ -3479,7 +3557,7 @@ impl Carry {
         at: usize,
         abs: usize,
         kids: &mut [(u32, Value)],
-        cx: &Cx,
+        cx: &WriteCtx,
     ) -> Result<(), Error> {
         if !self.empty_runs.contains(&(at as u32)) {
             return Ok(());
@@ -3517,7 +3595,7 @@ impl Carry {
         abs: usize,
         kids: &mut [(u32, Value)],
         raw: &mut Array<T>,
-        cx: &Cx,
+        cx: &WriteCtx,
     ) -> Result<(), Error> {
         let Some(&(_, cap)) = self.capacities.iter().find(|(o, _)| *o as usize == at) else {
             return Ok(());

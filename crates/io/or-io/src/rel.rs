@@ -187,7 +187,7 @@ impl RelFile {
     }
 
     /// Reads a whole `.rel`, refusing any length or offset the bytes do not bear out.
-    pub fn open(bytes: &[u8]) -> Result<Self> {
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         let mut r = Reader { bytes, at: 0 };
         let rel_type = r.u32("the header")?;
         let data_len = r.u32("the header")? as usize;
@@ -222,7 +222,7 @@ impl RelFile {
     }
 
     /// Writes the file, refusing an index entry or table offset outside the data block.
-    pub fn save(&self) -> Result<Vec<u8>> {
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
         self.items()?;
         self.check_offsets()?;
         let mut out = Vec::with_capacity(self.data.len() + 64);

@@ -318,28 +318,28 @@ pub(super) fn parse_payload(
         ),
         DocumentKind::Bik => Ok(DocPayload::Bik(crate::video::BikDocument::new(data))),
         DocumentKind::Awc => crate::audio::AwcDocument::open(data).map(DocPayload::Awc),
-        DocumentKind::HeightMap => or_io::height_map::HeightMap::open(data)
+        DocumentKind::HeightMap => or_io::height_map::HeightMap::from_bytes(data)
             .map(DocPayload::HeightMap)
             .map_err(|e| format!("Parse error: {e}")),
-        DocumentKind::DistantLights => or_io::distant_lights::DistantLights::open(data)
+        DocumentKind::DistantLights => or_io::distant_lights::DistantLights::from_bytes(data)
             .map(DocPayload::DistantLights)
             .map_err(|e| format!("Parse error: {e}")),
-        DocumentKind::WaterMap => or_io::water_map::WaterMap::open(data)
+        DocumentKind::WaterMap => or_io::water_map::WaterMap::from_bytes(data)
             .map(DocPayload::WaterMap)
             .map_err(|e| format!("Parse error: {e}")),
-        DocumentKind::WorldBlanket => or_io::world_blanket::WorldBlanket::open(data)
+        DocumentKind::WorldBlanket => or_io::world_blanket::WorldBlanket::from_bytes(data)
             .map(DocPayload::WorldBlanket)
             .map_err(|e| format!("Parse error: {e}")),
-        DocumentKind::NavPrecalc => or_io::nav_precalc::NavPrecalc::open(data)
+        DocumentKind::NavPrecalc => or_io::nav_precalc::NavPrecalc::from_bytes(data)
             .map(DocPayload::NavPrecalc)
             .map_err(|e| format!("Parse error: {e}")),
         DocumentKind::DatTable => document::DatTable::open(path, data).map(DocPayload::DatTable),
         DocumentKind::Rel => document::RelDocument::open(path, data).map(DocPayload::Rel),
         DocumentKind::NameTable => document::name_table_text(data).map(DocPayload::NameTable),
-        DocumentKind::Gfx => or_io::gfx::GfxMovie::open(data)
+        DocumentKind::Gfx => or_io::gfx::GfxMovie::from_bytes(data)
             .map(DocPayload::Gfx)
             .map_err(|e| format!("Parse error: {e}")),
-        DocumentKind::MoveNetwork => or_io::mrf::MvNetworkDef::open(data)
+        DocumentKind::MoveNetwork => or_io::mrf::MvNetworkDef::from_bytes(data)
             .map(DocPayload::MoveNetwork)
             .map_err(|e| format!("Parse error: {e}")),
         DocumentKind::Dds => or_io::dds::Dds::from_bytes(data)
@@ -441,16 +441,16 @@ pub(super) fn serialize_payload(
         DocPayload::Fxc(_) => Err(READ_ONLY_FXC.to_string()),
         DocPayload::Bik(_) => Err(READ_ONLY_BIK.to_string()),
         DocPayload::Awc(awc) => awc.to_bytes(),
-        DocPayload::HeightMap(map) => map.save().map_err(|e| e.to_string()),
-        DocPayload::DistantLights(lights) => lights.save().map_err(|e| e.to_string()),
-        DocPayload::WaterMap(map) => map.save().map_err(|e| e.to_string()),
-        DocPayload::WorldBlanket(blanket) => Ok(blanket.save()),
-        DocPayload::NavPrecalc(precalc) => precalc.save().map_err(|e| e.to_string()),
+        DocPayload::HeightMap(map) => map.to_bytes().map_err(|e| e.to_string()),
+        DocPayload::DistantLights(lights) => lights.to_bytes().map_err(|e| e.to_string()),
+        DocPayload::WaterMap(map) => map.to_bytes().map_err(|e| e.to_string()),
+        DocPayload::WorldBlanket(blanket) => blanket.to_bytes().map_err(|e| e.to_string()),
+        DocPayload::NavPrecalc(precalc) => precalc.to_bytes().map_err(|e| e.to_string()),
         DocPayload::DatTable(table) => table.save(),
         DocPayload::Rel(rel) => rel.to_bytes(),
         DocPayload::NameTable(text) => document::name_table_bytes(text),
-        DocPayload::Gfx(movie) => movie.save().map_err(|e| e.to_string()),
-        DocPayload::MoveNetwork(network) => network.save().map_err(|e| e.to_string()),
+        DocPayload::Gfx(movie) => movie.to_bytes().map_err(|e| e.to_string()),
+        DocPayload::MoveNetwork(network) => network.to_bytes().map_err(|e| e.to_string()),
         DocPayload::Dds(texture) => super::dds_document::save(texture),
         DocPayload::Rpf(v) => match super::rpf_archive_open::tree_verbs::refused_tree(&v.session) {
             Some(why) => Err(why),

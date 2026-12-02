@@ -204,7 +204,7 @@ impl BoundsStoreCacheEntry {
 
 impl CacheFile {
     /// Reads a whole cache file, refusing a header, line or module it cannot save back as stated.
-    pub fn open(bytes: &[u8]) -> Result<Self> {
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         let header = bytes
             .get(..HEADER_LEN)
             .ok_or_else(|| refuse(format!("{} bytes is shorter than the header", bytes.len())))?;
@@ -258,7 +258,7 @@ impl CacheFile {
     }
 
     /// Writes the file back: the header, the dates, then the three modules.
-    pub fn save(&self) -> Result<Vec<u8>> {
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
         let mut out = format!("{VERSION_TOKEN}\n{}\n", self.version).into_bytes();
         if out.len() > HEADER_LEN {
             return Err(refuse(format!(
@@ -478,7 +478,7 @@ mod tests {
     #[test]
     fn a_cache_file_saves_its_layout_and_reopens() {
         let file = sample();
-        let bytes = file.save().expect("saves");
+        let bytes = file.to_bytes().expect("saves");
         assert!(bytes.starts_with(b"[VERSION]\n46\n\0"));
         assert_eq!(&bytes[HEADER_LEN..][..12], b"<fileDates>\n");
         let dates = b"<fileDates>\n2740459947 130680580712018938 8944\n7 0\n</fileDates>\n";
@@ -490,6 +490,6 @@ mod tests {
             bytes.len(),
             modules + 3 * 20 + "fwMapDataStoreCInteriorProxyBoundsStore".len() + 3 * 4 + 200
         );
-        assert_eq!(CacheFile::open(&bytes).expect("reopens"), file);
+        assert_eq!(CacheFile::from_bytes(&bytes).expect("reopens"), file);
     }
 }

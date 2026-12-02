@@ -7,7 +7,7 @@
 use std::ops::RangeInclusive;
 
 use or_wardrobe::alternate::{AlternateSet, Asset};
-use or_wardrobe::audio::{self, Which};
+use or_wardrobe::audio::{self, AudioIdSlot};
 use or_wardrobe::behaviour::Behaviour;
 use or_wardrobe::edit::Edit;
 use or_wardrobe::flags::{self, Flag};
@@ -25,7 +25,7 @@ pub(super) struct Ui {
     /// The flags being typed as a number: the garment and the text.
     flags: Option<(String, String)>,
     /// An audio id being typed: the garment, which one and the text.
-    audio: Option<(String, Which, String)>,
+    audio: Option<(String, AudioIdSlot, String)>,
     /// A number being dragged: the garment, the field and the value.
     number: Option<(String, &'static str, f32)>,
     /// The name of the set being made.
@@ -369,9 +369,12 @@ fn audio_rows(ui: &mut egui::Ui, ui_state: &mut Ui, g: &Garment, asked: &mut Ask
     egui::CollapsingHeader::new(tr!("Audio"))
         .id_salt(("audio", &g.id))
         .show(ui, |ui| {
-            let which: &[(Which, &str)] = match slot {
-                Slot::Prop(_) => &[(Which::First, tr!("Audio id"))],
-                Slot::Component(_) => &[(Which::First, tr!("Audio id")), (Which::Second, tr!("Second audio id"))],
+            let which: &[(AudioIdSlot, &str)] = match slot {
+                Slot::Prop(_) => &[(AudioIdSlot::First, tr!("Audio id"))],
+                Slot::Component(_) => &[
+                    (AudioIdSlot::First, tr!("Audio id")),
+                    (AudioIdSlot::Second, tr!("Second audio id")),
+                ],
             };
             for (which, name) in which.iter().copied() {
                 let now = audio::get(g, which);
@@ -396,8 +399,8 @@ fn audio_rows(ui: &mut egui::Ui, ui_state: &mut Ui, g: &Garment, asked: &mut Ask
                         return;
                     };
                     let list = match which {
-                        Which::First => presets.first,
-                        Which::Second => presets.second,
+                        AudioIdSlot::First => presets.first,
+                        AudioIdSlot::Second => presets.second,
                     };
                     if list.is_empty() {
                         return;

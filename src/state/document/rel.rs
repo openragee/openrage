@@ -23,7 +23,7 @@ pub struct RelDocument {
 
 impl RelDocument {
     pub fn open(path: &Path, bytes: &[u8]) -> Result<Self, String> {
-        let file = RelFile::open(bytes).map_err(|e| e.to_string())?;
+        let file = RelFile::from_bytes(bytes).map_err(|e| e.to_string())?;
         let dat54 = path
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("dat54"));
@@ -64,7 +64,7 @@ impl RelDocument {
     }
 
     pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
-        self.file.save().map_err(|e| e.to_string())
+        self.file.to_bytes().map_err(|e| e.to_string())
     }
 
     /// The item at index position `i`, typed.

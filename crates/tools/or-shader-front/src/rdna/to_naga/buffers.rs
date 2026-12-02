@@ -177,7 +177,7 @@ impl Cx<'_> {
         dynamic: Option<Handle<E>>,
         (words, to): (u8, u8),
     ) -> Done {
-        if sym::memory(&self.state, rsrc).is_none() {
+        if sym::memory(&self.blk.state, rsrc).is_none() {
             return Err(NotTranslated::Descriptor {
                 pc,
                 what: "a buffer whose descriptor it did not load from a table",
@@ -201,8 +201,8 @@ impl Cx<'_> {
 
     /// The buffer the four descriptor registers from `rsrc` name.
     fn buffer(&mut self, pc: u32, rsrc: u8) -> Result<Bound, NotTranslated> {
-        let memory = sym::memory(&self.state, rsrc);
-        let key = match (sym::descriptor(&self.state, rsrc, 4), memory) {
+        let memory = sym::memory(&self.blk.state, rsrc);
+        let key = match (sym::descriptor(&self.blk.state, rsrc, 4), memory) {
             (Some(at), _) => (at, None),
             (None, Some(memory)) => (
                 Loc {
@@ -226,7 +226,7 @@ impl Cx<'_> {
             Some(_) => (whole(&key.0), key.1),
             None => key,
         };
-        let global = match self.storage.get(&key) {
+        let global = match self.res.storage.get(&key) {
             Some(&global) => global,
             None => {
                 let base = self.ty(TypeInner::Scalar(Scalar::U32));
@@ -239,14 +239,14 @@ impl Cx<'_> {
                     access: naga::StorageAccess::LOAD,
                 };
                 let kind = ResourceKind::Buffer { stride: key.1 };
-                let name = format!("buf{}", self.storage.len());
+                let name = format!("buf{}", self.res.storage.len());
                 let global = self.bound(name, inner, space, kind, Some(key.0.clone()));
                 if slot.is_some() {
-                    if let Some(resource) = self.resources.last_mut() {
+                    if let Some(resource) = self.res.resources.last_mut() {
                         resource.count = Some(super::TABLE_SLOTS);
                     }
                 }
-                self.storage.insert(key.clone(), global);
+                self.res.storage.insert(key.clone(), global);
                 global
             }
         };
@@ -574,8 +574,8 @@ impl Cx<'_> {
                 "a 64-bit update of a buffer of unsigned dwords",
             ));
         }
-        self.stored.insert(bound.global);
-        self.atomics.insert(bound.global);
+        self.res.stored.insert(bound.global);
+        self.res.atomics.insert(bound.global);
         let (global, slot, data) = (bound.global, bound.slot, *data);
         self.when_active(|cx| {
             let pointer = cx.buffer_cell(global, slot, at);
@@ -751,7 +751,7 @@ impl Cx<'_> {
         for k in 0..count {
             values.push(self.vreg(pc, data.wrapping_add(k as u8))?);
         }
-        self.stored.insert(bound.global);
+        self.res.stored.insert(bound.global);
         let Some(word3) = bound.word3 else {
             return self.when_active(|cx| {
                 cx.store_by_header(&bound, at, &values, d16);
@@ -820,7 +820,7 @@ impl Cx<'_> {
         else {
             return Err(refused(pc, inst));
         };
-        if name.starts_with("buffer_store_") && !self.fragment && self.launch.is_none() {
+        if name.starts_with("buffer_store_") && !self.io.fragment && self.io.launch.is_none() {
             // ponytail: a vertex stage has no writable buffer on every backend, and what it stores
             // is read by another pass, never by this draw.
             self.note("a buffer store before the pixel stage, dropped");
@@ -849,7 +849,7 @@ impl Cx<'_> {
                 let cell = self.buffer_cell(bound.global, bound.slot, index);
                 stores.push((cell, self.vreg(pc, data.wrapping_add(k))?));
             }
-            self.stored.insert(bound.global);
+            self.res.stored.insert(bound.global);
             self.guarded(stores);
             return Ok(());
         }

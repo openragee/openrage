@@ -15,7 +15,7 @@ use or_job::{Cancel, Progress};
 use or_world::caps::Capability;
 use or_world::collision::GroundProbe;
 use or_world::contract::{Keys, Opening, Worker, WorldInstall, WorldSpec, WorldTitle};
-use or_world::driver::{Driver, Why};
+use or_world::driver::{Driver, StreamReason};
 use or_world::find::{Asked, FindAsk, FindRow, Found, Group};
 use or_world::kept::{self, Report, Verdict};
 use or_world::layers::{LayerAsk, LayerKind, Shape};
@@ -390,8 +390,8 @@ pub(super) fn select_lines(opened: &Opened, eye: Vec3, moment: &Moment) -> Vec<S
     )];
     for (map, why) in &streamed.wanted {
         let why = match why {
-            Why::Own => "the view is within its box".to_string(),
-            Why::ParentOf(child) => format!("the parent of {}", label(*child)),
+            StreamReason::Own => "the view is within its box".to_string(),
+            StreamReason::ParentOf(child) => format!("the parent of {}", label(*child)),
         };
         lines.push(format!("  map       {}  {why}", label(*map)));
     }

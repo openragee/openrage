@@ -16,7 +16,7 @@ pub fn merge_files(
     base: &[u8],
     ours: &[u8],
     theirs: &[u8],
-    policy: &mut dyn FnMut(&Conflict) -> Take,
+    policy: &mut dyn FnMut(&Conflict) -> ConflictPolicy,
 ) -> Result<Merge<Vec<u8>>, Error> {
     fn saved<T: File>(merge: Merge<T>) -> Result<Merge<Vec<u8>>, Error> {
         let merged = match &merge.merged {
@@ -66,7 +66,7 @@ pub struct SourceMerge {
 pub fn merge_source(
     dir: &Path,
     theirs: &[u8],
-    policy: &mut dyn FnMut(&Conflict) -> Take,
+    policy: &mut dyn FnMut(&Conflict) -> ConflictPolicy,
 ) -> Result<SourceMerge, Error> {
     let said = |problems: Vec<or_source::Problem>| {
         let said: Vec<String> = problems.iter().map(ToString::to_string).collect();

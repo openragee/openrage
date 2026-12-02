@@ -77,7 +77,7 @@ pub(super) enum Memory {
 
 impl Memory {
     pub(super) fn of(name: &str) -> Self {
-        match super::shared_update(name) {
+        match super::isa::memory::shared_update(name) {
             Some((_, true)) => Self::Exchange,
             Some(("swap" | "cmpswap", false)) => Self::Store,
             Some((fun, false)) => Self::Update(fun),
@@ -243,16 +243,16 @@ impl Cx<'_> {
     /// The group meets where the builder stands.
     pub(super) fn meet(&mut self) {
         (self.b).push(Statement::ControlBarrier(naga::Barrier::WORK_GROUP));
-        self.shared_wave.meets = true;
+        self.wave.shared_wave.meets = true;
     }
 
     /// The wave's memory: the lanes' values, and whether each runs.
     fn wave_memory(&mut self) -> [Handle<naga::GlobalVariable>; 2] {
-        if let Some(memory) = self.shared_wave.memory {
+        if let Some(memory) = self.wave.shared_wave.memory {
             return memory;
         }
         let base = self.ty(TypeInner::Scalar(Scalar::U32));
-        let all = 2 * width(self.program) * self.shared_wave.waves;
+        let all = 2 * width(self.program) * self.wave.shared_wave.waves;
         let size = NonZeroU32::new(all).unwrap_or(NonZeroU32::MIN);
         let ty = self.ty(TypeInner::Array {
             base,
@@ -270,13 +270,13 @@ impl Cx<'_> {
             };
             (self.module.global_variables).append(variable, Span::UNDEFINED)
         });
-        self.shared_wave.memory = Some(memory);
+        self.wave.shared_wave.memory = Some(memory);
         memory
     }
 
     /// This thread's number in its group: the waves fill in that order.
     pub(super) fn wave_thread(&mut self) -> Handle<E> {
-        let threads = self.launch.map_or([1; 3], |launch| launch.threads);
+        let threads = self.io.launch.map_or([1; 3], |launch| launch.threads);
         let [x, y, z] = [0, 1, 2].map(|axis| self.launch_number(0, axis));
         let (across, down) = (self.b.u32(threads[0].max(1)), self.b.u32(threads[1].max(1)));
         let rows = self.b.bin(Bo::Multiply, z, down);
@@ -289,6 +289,7 @@ impl Cx<'_> {
     /// compute thread's number while every lane runs.
     pub(super) fn wave_first_thread(&mut self, axis: u32) -> Handle<E> {
         let threads = self
+            .io
             .launch
             .map_or([1; 3], |launch| launch.threads.map(|n| n.max(1)));
         let thread = self.wave_thread();
@@ -311,7 +312,7 @@ impl Cx<'_> {
     /// This thread's lane of its wave: its number in its group, past the waves before its own.
     pub(super) fn wave_lane(&mut self) -> Handle<E> {
         let thread = self.wave_thread();
-        match self.shared_wave.waves {
+        match self.wave.shared_wave.waves {
             1 => thread,
             _ => {
                 let last = self.b.u32(width(self.program) - 1);
@@ -323,7 +324,7 @@ impl Cx<'_> {
     /// Whether this thread's wave is the one whose block runs, where the statements being
     /// written are a block's own and the group's waves take turns.
     pub(super) fn turn(&mut self) -> Option<Handle<E>> {
-        let [here, _] = (self.shared_wave.turn).filter(|_| self.shared_wave.guarding)?;
+        let [here, _] = (self.wave.shared_wave.turn).filter(|_| self.wave.shared_wave.guarding)?;
         let pointer = self.global(here);
         Some(self.b.load(pointer))
     }
@@ -331,12 +332,12 @@ impl Cx<'_> {
     /// The count of the meetings this thread has made: its low bit picks the half of the
     /// memory a meeting is made in.
     fn wave_round(&mut self) -> Handle<naga::GlobalVariable> {
-        if let Some(round) = self.shared_wave.round {
+        if let Some(round) = self.wave.shared_wave.round {
             return round;
         }
         let ty = self.ty(TypeInner::Scalar(Scalar::U32));
         let round = self.private("wave_round".to_owned(), ty);
-        self.shared_wave.round = Some(round);
+        self.wave.shared_wave.round = Some(round);
         round
     }
 
@@ -356,7 +357,7 @@ impl Cx<'_> {
                 Some(base)
             },
         );
-        self.shared_wave.met = true;
+        self.wave.shared_wave.met = true;
         match call {
             Some(base) => base,
             None => self.exchanged(value, runs),
@@ -369,7 +370,7 @@ impl Cx<'_> {
         let round = self.wave_round();
         let counter = self.global(round);
         let made = self.b.load(counter);
-        let all = width(self.program) * self.shared_wave.waves;
+        let all = width(self.program) * self.wave.shared_wave.waves;
         let (one, all) = (self.b.u32(1), self.b.u32(all));
         let half = self.b.bin(Bo::And, made, one);
         let half = self.b.bin(Bo::Multiply, half, all);
@@ -401,7 +402,7 @@ impl Cx<'_> {
         arguments: Vec<Handle<E>>,
         write: impl FnOnce(&mut Self, &mut Builder, &[Handle<E>]) -> Option<Handle<E>>,
     ) -> Option<Handle<E>> {
-        let function = match self.shared_wave.functions.get(&name) {
+        let function = match self.wave.shared_wave.functions.get(&name) {
             Some(&function) => function,
             None => {
                 let word = self.ty(TypeInner::Scalar(Scalar::U32));
@@ -425,7 +426,7 @@ impl Cx<'_> {
                     binding: None,
                 });
                 let function = self.module.functions.append(function, Span::UNDEFINED);
-                self.shared_wave.functions.insert(name, function);
+                self.wave.shared_wave.functions.insert(name, function);
                 function
             }
         };
@@ -453,7 +454,7 @@ impl Cx<'_> {
     /// floats is rounded in. A lane the group has no thread for joins nothing.
     fn wave_fold(&mut self, name: &str, base: Handle<E>) -> Option<Handle<E>> {
         let (_, _, half) = fold_of(name)?;
-        let threads = self.shared_wave.threads?;
+        let threads = self.wave.shared_wave.threads?;
         let wide = match half {
             true => name.replace("_f16", "_f32"),
             false => name.to_owned(),
@@ -532,7 +533,7 @@ impl Cx<'_> {
 
     /// The low bits of the values of the 32 lanes from `first`, a bit a lane.
     fn wave_mask(&mut self, base: Handle<E>, first: u32) -> Option<Handle<E>> {
-        let threads = self.shared_wave.threads?;
+        let threads = self.wave.shared_wave.threads?;
         let first = self.b.u32(first);
         self.wave_call("wave_mask".to_owned(), vec![base, first], |cx, f, taken| {
             let (lane, mask) = (
@@ -572,7 +573,7 @@ impl Cx<'_> {
 
     /// The value of the first lane that runs, or of the first lane where none does.
     fn wave_first(&mut self, base: Handle<E>) -> Option<Handle<E>> {
-        let threads = self.shared_wave.threads?;
+        let threads = self.wave.shared_wave.threads?;
         self.wave_call("wave_first".to_owned(), vec![base], |cx, f, taken| {
             let lane = local(f, &mut cx.module, "lane");
             let (zero, one, count) = (f.u32(0), f.u32(1), f.u32(threads));
@@ -659,7 +660,7 @@ impl Cx<'_> {
     pub(super) fn voted(&mut self, condition: Handle<E>) -> Handle<E> {
         // A wave kept whole holds the same scalar registers in every lane: the condition is
         // the wave's already.
-        if self.shared_wave.threads.is_none() || self.exact {
+        if self.wave.shared_wave.threads.is_none() || self.wave.exact {
             return condition;
         }
         let bit = self.b.flag(condition);
@@ -686,7 +687,7 @@ impl Cx<'_> {
     /// runs: it would never take itself out of the mask, and a loop that goes round while the
     /// mask holds a lane would not end; and the first lane that runs would be one nothing holds.
     pub(super) fn thread_lanes(&mut self, reg: Reg, value: Handle<E>) -> Handle<E> {
-        let (threads, lanes) = (self.shared_wave.threads, width(self.program));
+        let (threads, lanes) = (self.wave.shared_wave.threads, width(self.program));
         let held = match (reg, threads) {
             (Reg::S(r), Some(threads)) if threads < lanes && (r == EXEC || r == EXEC + 1) => {
                 lanes_of(threads)[usize::from(r - EXEC)]
@@ -706,7 +707,7 @@ impl Cx<'_> {
     /// mask's two dwords twice over and one lane's value twice over, a meeting writing the
     /// half the one before it did not, which a slower lane may still be reading.
     pub(super) fn wave_cells(&mut self) -> Handle<naga::GlobalVariable> {
-        if let Some(cells) = self.shared_wave.cells {
+        if let Some(cells) = self.wave.shared_wave.cells {
             return cells;
         }
         let base = self.ty(TypeInner::Atomic(Scalar::U32));
@@ -724,7 +725,7 @@ impl Cx<'_> {
             memory_decorations: naga::MemoryDecorations::empty(),
         };
         let cells = (self.module.global_variables).append(variable, Span::UNDEFINED);
-        self.shared_wave.cells = Some(cells);
+        self.wave.shared_wave.cells = Some(cells);
         cells
     }
 
@@ -771,7 +772,7 @@ impl Cx<'_> {
     /// back as it now is, all meet, and all read the two dwords.
     pub(super) fn wave_ballot(&mut self, bit: Handle<E>) -> [Handle<E>; 2] {
         let wide = !self.program.wave32;
-        let held = lanes_of(self.shared_wave.threads.unwrap_or(1));
+        let held = lanes_of(self.wave.shared_wave.threads.unwrap_or(1));
         let low = self.wave_call("wave_ballot".to_owned(), vec![bit], |cx, f, taken| {
             std::mem::swap(&mut cx.b, f);
             let cells = cx.wave_cells();
@@ -816,11 +817,11 @@ impl Cx<'_> {
             }
             if wide {
                 let ty = cx.ty(TypeInner::Scalar(Scalar::U32));
-                let high = match cx.shared_wave.high {
+                let high = match cx.wave.shared_wave.high {
                     Some(high) => high,
                     None => cx.private("wave_mask_high".to_owned(), ty),
                 };
-                cx.shared_wave.high = Some(high);
+                cx.wave.shared_wave.high = Some(high);
                 let pointer = cx.global(high);
                 cx.b.push(Statement::Store {
                     pointer,
@@ -830,9 +831,9 @@ impl Cx<'_> {
             std::mem::swap(&mut cx.b, f);
             Some(words[0])
         });
-        self.shared_wave.met = true;
+        self.wave.shared_wave.met = true;
         let low = low.unwrap_or(bit);
-        let high = match self.shared_wave.high.filter(|_| wide) {
+        let high = match self.wave.shared_wave.high.filter(|_| wide) {
             Some(high) => {
                 let pointer = self.global(high);
                 self.b.load(pointer)
@@ -885,7 +886,7 @@ impl Cx<'_> {
             std::mem::swap(&mut cx.b, f);
             Some(read)
         });
-        self.shared_wave.met = true;
+        self.wave.shared_wave.met = true;
         picked.unwrap_or(value)
     }
 
@@ -896,13 +897,13 @@ impl Cx<'_> {
     /// program's own compiler left the meeting out: its group is one wave.
     pub(super) fn memory_order(&mut self, name: &str) {
         let kind = Memory::of(name);
-        let unordered =
-            self.shared_wave.last == Some(kind) && matches!(kind, Memory::Load | Memory::Update(_));
-        if !self.shared_wave.met && !unordered {
+        let unordered = self.wave.shared_wave.last == Some(kind)
+            && matches!(kind, Memory::Load | Memory::Update(_));
+        if !self.wave.shared_wave.met && !unordered {
             self.meet();
         }
-        self.shared_wave.met = false;
-        self.shared_wave.last = Some(kind);
+        self.wave.shared_wave.met = false;
+        self.wave.shared_wave.last = Some(kind);
     }
 }
 
@@ -1020,7 +1021,7 @@ impl Cx<'_> {
     /// The variables of a mesh program's reads of other threads: which pattern's thread a run
     /// is of, and what each read found.
     fn swizzle_globals(&mut self) -> [Handle<naga::GlobalVariable>; 2] {
-        if let Some(globals) = self.shared_wave.swizzle {
+        if let Some(globals) = self.wave.shared_wave.swizzle {
             return globals;
         }
         let ty = self.ty(TypeInner::Scalar(Scalar::U32));
@@ -1028,14 +1029,19 @@ impl Cx<'_> {
             self.private("swizzle_run".to_owned(), ty),
             self.private("swizzle_held".to_owned(), ty),
         ];
-        self.shared_wave.swizzle = Some(globals);
+        self.wave.shared_wave.swizzle = Some(globals);
         globals
     }
 
     /// In the run for the thread a read's pattern names, leaves `own` where that read finds
     /// it: whether this is that run, and the pointer to the place.
     fn swizzle_leave(&mut self, site: usize, own: Handle<E>) -> (Handle<E>, Handle<E>) {
-        let which = self.shared_wave.planned.get(site).map_or(0, |read| read.2);
+        let which = self
+            .wave
+            .shared_wave
+            .planned
+            .get(site)
+            .map_or(0, |read| read.2);
         let [run, held] = self.swizzle_globals();
         let pointer = self.global(run);
         let (run, which) = (self.b.load(pointer), self.b.u32(which));
@@ -1064,7 +1070,7 @@ impl Cx<'_> {
     /// Where a block ends on a jump forward from `last` to `target`: a thread that jumps past
     /// a read holds, where the wave comes to that read, what it holds now.
     pub(super) fn swizzles_passed(&mut self, last: u32, target: u32) {
-        let passed: Vec<(usize, u8)> = (self.shared_wave.planned.iter().enumerate())
+        let passed: Vec<(usize, u8)> = (self.wave.shared_wave.planned.iter().enumerate())
             .filter(|(_, read)| last < read.0 && read.0 < target)
             .map(|(site, read)| (site, read.1))
             .collect();
@@ -1080,13 +1086,17 @@ impl Cx<'_> {
     /// values the runs before it left.
     pub(super) fn mesh_swizzle(&mut self, pc: u32, inst: &Inst, dst: u8, source: u8) -> Done {
         let own = self.vreg(pc, source)?;
-        let rounds = 1 + self.shared_wave.reading.max(self.shared_wave.control);
+        let rounds = 1 + self
+            .wave
+            .shared_wave
+            .reading
+            .max(self.wave.shared_wave.control);
         if rounds > SWIZZLE_ROUNDS {
             let what =
                 "another thread's value that hangs on more rounds of other threads' than are run";
             return Err(form(pc, inst, what));
         }
-        let planned = &self.shared_wave.planned;
+        let planned = &self.wave.shared_wave.planned;
         let Ok(site) = planned.binary_search_by_key(&pc, |read| read.0) else {
             return Err(form(
                 pc,
@@ -1094,13 +1104,13 @@ impl Cx<'_> {
                 "another thread's value by a pattern no plan holds",
             ));
         };
-        let wave = &mut self.shared_wave;
+        let wave = &mut self.wave.shared_wave;
         wave.passes = wave.passes.max(rounds);
-        wave.sites.push(self.index as usize);
+        wave.sites.push(self.blk.index as usize);
         let (mine, slot) = self.swizzle_leave(site, own);
         let left = self.b.load(slot);
         let value = self.b.select(mine, own, left);
-        self.shared_wave.reading = rounds;
+        self.wave.shared_wave.reading = rounds;
         self.vput(dst, value);
         Ok(())
     }
@@ -1108,17 +1118,17 @@ impl Cx<'_> {
     /// Once every block is lowered: the places a mesh thread reads another's value have to be
     /// ones every thread's run comes to, once, and the values kept there get their count.
     pub(super) fn settle_swizzles(&mut self, successors: &[Vec<usize>]) -> Done {
-        let Some([_, held]) = self.shared_wave.swizzle else {
+        let Some([_, held]) = self.wave.shared_wave.swizzle else {
             return Ok(());
         };
-        for &block in &self.shared_wave.sites {
+        for &block in &self.wave.shared_wave.sites {
             let after = successors.get(block).map_or(&[][..], Vec::as_slice);
             if comes_to(successors, after, |at| at == block) {
                 return Err(NotTranslated::Pipeline(SWIZZLE_PLACE));
             }
         }
         let word = self.ty(TypeInner::Scalar(Scalar::U32));
-        let count = self.shared_wave.planned.len() as u32;
+        let count = self.wave.shared_wave.planned.len() as u32;
         let count = NonZeroU32::new(count).unwrap_or(NonZeroU32::MIN);
         let ty = self.ty(TypeInner::Array {
             base: word,
@@ -1141,7 +1151,7 @@ impl Cx<'_> {
         else {
             return;
         };
-        if !self.shared_wave.planned.is_empty() {
+        if !self.wave.shared_wave.planned.is_empty() {
             self.swizzles_passed(last, target);
         }
     }
@@ -1152,7 +1162,7 @@ impl Cx<'_> {
     /// run, a comparison's result, or what the block made of those.
     pub(super) fn holds_mask(&self, operand: Operand) -> bool {
         sym::register(operand)
-            .is_some_and(|r| r == EXEC || r == VCC || self.shared_wave.masks.contains(&r))
+            .is_some_and(|r| r == EXEC || r == VCC || self.wave.shared_wave.masks.contains(&r))
     }
 
     /// Whether a scalar instruction of the wave's own width leaves a lane mask: a move, a
@@ -1182,7 +1192,7 @@ impl Cx<'_> {
     /// Marks what a scalar instruction wrote as a lane mask, where it made one.
     pub(super) fn keep_mask(&mut self, dst: Operand, made: bool, done: Done) -> Done {
         if let (true, Ok(()), Some(r)) = (made, &done, sym::register(dst)) {
-            self.shared_wave.masks.insert(r);
+            self.wave.shared_wave.masks.insert(r);
         }
         done
     }
@@ -1198,18 +1208,18 @@ impl Cx<'_> {
         }
         let flag = self.ty(TypeInner::Scalar(Scalar::BOOL));
         let word = self.ty(TypeInner::Scalar(Scalar::U32));
-        self.shared_wave.turn = Some([
+        self.wave.shared_wave.turn = Some([
             self.private("wave_turn".to_owned(), flag),
             self.private("wave_waits".to_owned(), word),
         ]);
-        self.shared_wave.guarding = true;
+        self.wave.shared_wave.guarding = true;
     }
 
     /// What the group does next, read by every thread alike where each wave left the block
     /// it runs next: the least block a wave that does not wait is at, or that every wave has
     /// ended, or that those left all wait for the group and go on together.
     fn wave_next(&mut self, group: Handle<E>) -> Option<Handle<E>> {
-        let (lanes, waves) = (width(self.program), self.shared_wave.waves);
+        let (lanes, waves) = (width(self.program), self.wave.shared_wave.waves);
         self.wave_call("wave_next".to_owned(), vec![group], |cx, f, taken| {
             let (ended, bit) = (f.u32(ENDED), f.u32(WAITING));
             let mut least = ended;
@@ -1252,7 +1262,7 @@ impl Cx<'_> {
         waits: &[bool],
         blocks: Vec<Block>,
     ) -> Done {
-        let Some([turn, waiting]) = self.shared_wave.turn else {
+        let Some([turn, waiting]) = self.wave.shared_wave.turn else {
             return Ok(());
         };
         let next = self.local(Reg::Next);
@@ -1301,7 +1311,7 @@ impl Cx<'_> {
             pointer,
             value: here,
         });
-        self.shared_wave.guarding = true;
+        self.wave.shared_wave.guarding = true;
         // Balanced binary search tree of `if (chosen < mid) { ... } else { ... }`, and no `switch`:
         // a block holds the barriers of its exchanges, and Direct3D 12's software adapter ends its
         // process on a barrier in an arm of a switch of three ways or more, taken or not.
@@ -1370,7 +1380,7 @@ impl Cx<'_> {
             });
         }
         emit_tree(&mut self.b, chosen, 0, lowered);
-        self.shared_wave.guarding = false;
+        self.wave.shared_wave.guarding = false;
         let body = self.b.close();
         self.b.push(Statement::Loop {
             body,

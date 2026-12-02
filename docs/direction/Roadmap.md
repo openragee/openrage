@@ -7360,7 +7360,7 @@ through commands that take what was clicked (a row, a hit, a tab), with one labe
 each. The menu bar's edit-mode control and the workspace buttons are commands too, and a plugin
 registers as many commands as its guest describes.
 
-**Where it stands.** Done. A command can act on something: its `On`
+**Where it stands.** Done. A command can act on something: its `TargetHandler`
 (`src/ui/commands/table.rs`) gives it an enabled-when and a run over a `Target`, the rows of Files
 or of the Files view, the records ticked in a form, a search's results, a document or a row of a
 particle file's outline, and says what the menu bar, the palette and its key act on: the focused

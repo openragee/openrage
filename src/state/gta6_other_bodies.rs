@@ -79,7 +79,7 @@ pub(super) fn payload(path: &Path, body: OtherBody, bytes: &[u8]) -> Result<DocP
                 .map_err(refused)
         }
         OtherBody::Gfx => {
-            return or_io::gfx::GfxMovie::open(bytes)
+            return or_io::gfx::GfxMovie::from_bytes(bytes)
                 .map(DocPayload::Gfx)
                 .map_err(refused)
         }

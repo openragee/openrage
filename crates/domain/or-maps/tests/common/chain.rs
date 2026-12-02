@@ -23,7 +23,7 @@ use or_io::meta::{MetaDocument, MetaInstance};
 use or_maps::delete::{self, Error};
 use or_maps::edit::{pose_of, read_entity};
 use or_maps::import::{add_files, Incoming};
-use or_maps::operation::{apply, apply_all, inverses, At, Operation, PoseData, Record};
+use or_maps::operation::{apply, apply_all, inverses, EntityAddress, Operation, PoseData, Record};
 use or_maps::put_back;
 use or_world::transform::Pose;
 use or_world_gta5::execute::{identity, links_by_identity, Key};
@@ -416,7 +416,7 @@ impl Pack {
                 .or_default() += 1;
             return true;
         };
-        let at = At { source, index };
+        let at = EntityAddress { source, index };
 
         let fail = |report: &mut Report, why: String| {
             report
@@ -577,7 +577,7 @@ impl Pack {
     /// other than the deletion left it.
     fn put_back(
         &self,
-        at: &At,
+        at: &EntityAddress,
         gone: usize,
         before: &Before,
         deleted: &BTreeMap<String, Vec<u8>>,
@@ -650,7 +650,7 @@ fn earned(refused: &put_back::Error) -> Option<&'static str> {
 impl Pack {
     /// Stand the entity `at` a metre off and state another flag of it, then put it back: the pack is then the bytes it was made
     /// with, and the inverses of what did it leave the edit. False when a failure left the pack other than it was made.
-    fn moved_back(&self, at: &At, before: &Before, report: &mut Report) -> bool {
+    fn moved_back(&self, at: &EntityAddress, before: &Before, report: &mut Report) -> bool {
         let folder = &self.folder;
         let fail = |report: &mut Report, why: String| {
             let said = format!("{} entity {}, moved: {why}", at.source, at.index);

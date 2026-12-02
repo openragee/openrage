@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use declared::{files, format, name, Opened};
 use or_io::decl::{
-    Codec, Cx, Described, Heap, Kids, Opaque, Owned, Plain, Ptr, Raw, Rx, Site, SiteMut,
+    Codec, Described, Heap, Kids, Opaque, Owned, Plain, Ptr, Raw, ReadCtx, Site, SiteMut, WriteCtx,
 };
 use or_io::desc::{Record, Value};
 use or_io::error::Error;
@@ -33,7 +33,12 @@ impl Heap for Slot {
 impl Owned for Slot {
     type Raw = Ptr<Opaque>;
     const LEAF: bool = false;
-    fn from_raw(_: &Ptr<Opaque>, kids: Kids<'_>, at: usize, _: &Rx<'_>) -> Result<Self, Error> {
+    fn from_raw(
+        _: &Ptr<Opaque>,
+        kids: Kids<'_>,
+        at: usize,
+        _: &ReadCtx<'_>,
+    ) -> Result<Self, Error> {
         Ok(Self(
             kids.iter()
                 .find(|(o, _)| *o as usize == at)
@@ -44,12 +49,12 @@ impl Owned for Slot {
         &self,
         kids: &mut Vec<(u32, Value)>,
         at: usize,
-        cx: &Cx,
+        cx: &WriteCtx,
     ) -> Result<Ptr<Opaque>, Error> {
         kids.push((at as u32, self.to_element(cx)?));
         Ok(Plain::zeroed())
     }
-    fn to_element(&self, _: &Cx) -> Result<Value, Error> {
+    fn to_element(&self, _: &WriteCtx) -> Result<Value, Error> {
         Ok(self.0.clone().unwrap_or_else(Value::null_ptr))
     }
 }
@@ -59,7 +64,7 @@ fn reopen<C: Codec, O: Described + Plain>(record: &mut Record, field: usize) -> 
     let root = Value::null_ptr();
     let opened = C::open(
         &Site::new::<O>(record.bytes(), record.children(), 0, field),
-        &Rx::new(&root),
+        &ReadCtx::new(&root),
     )?;
     let mut kids: Vec<(u32, Value)> = record
         .children()
@@ -67,7 +72,7 @@ fn reopen<C: Codec, O: Described + Plain>(record: &mut Record, field: usize) -> 
         .filter(|(o, _)| *o as usize != field)
         .cloned()
         .collect();
-    let cx = Cx::new(record.plans().clone());
+    let cx = WriteCtx::new(record.plans().clone());
     let mut site = SiteMut::new::<O>(record.bytes(), &mut kids, 0, field);
     opened.save(&mut site, &cx)?;
     let raw: O = site.finish()?;

@@ -190,7 +190,7 @@ fn hand_built() -> RelFile {
     hand_built_of(hand_built_items())
 }
 
-/// A game data file of `items` in this order, written by `RelFile::save` and opened again.
+/// A game data file of `items` in this order, written by `RelFile::to_bytes` and opened again.
 fn hand_built_of(items: Vec<(u32, GameObjectItem)>) -> RelFile {
     let mut data = LEAD.to_vec();
     let (mut index, mut hash_offsets, mut pack_offsets) = (Vec::new(), Vec::new(), Vec::new());
@@ -218,7 +218,7 @@ fn hand_built_of(items: Vec<(u32, GameObjectItem)>) -> RelFile {
         hash_offsets,
         pack_offsets,
     };
-    RelFile::open(&file.save().unwrap()).unwrap()
+    RelFile::from_bytes(&file.to_bytes().unwrap()).unwrap()
 }
 
 fn hashed(file: &RelFile) -> &[RelIndexHash] {
@@ -305,10 +305,10 @@ fn assert_sound(file: &RelFile) {
         .sum();
     assert_eq!(listed, file.hash_offsets.len() + file.pack_offsets.len());
 
-    let saved = file.save().unwrap();
-    let again = RelFile::open(&saved).unwrap();
+    let saved = file.to_bytes().unwrap();
+    let again = RelFile::from_bytes(&saved).unwrap();
     assert_eq!(&again, file);
-    assert_eq!(again.save().unwrap(), saved);
+    assert_eq!(again.to_bytes().unwrap(), saved);
 }
 
 /// `after` less the items under `changed`, which must be every other item of `before`, untouched.
@@ -342,7 +342,7 @@ fn a_copy_takes_an_interior_and_its_rooms_under_new_keys_and_removing_it_gives_t
     )
     .unwrap();
     assert_sound(&file);
-    let file = RelFile::open(&file.save().unwrap()).unwrap();
+    let file = RelFile::from_bytes(&file.to_bytes().unwrap()).unwrap();
     let mut copy = interior("lobby", &["lobby_two_hall", "lobby_two_stairs"]);
     assert_eq!(
         file.interior(key("lobby_two")).unwrap().as_ref(),
@@ -375,7 +375,7 @@ fn a_copy_takes_an_interior_and_its_rooms_under_new_keys_and_removing_it_gives_t
 
     edited.remove_interior(key("lobby_two")).unwrap();
     assert_eq!(edited, before);
-    assert_eq!(edited.save().unwrap(), before.save().unwrap());
+    assert_eq!(edited.to_bytes().unwrap(), before.to_bytes().unwrap());
 }
 
 #[test]
@@ -430,7 +430,10 @@ fn a_member_past_what_the_encoding_states_is_refused() {
         file.interior(key("cellar")).unwrap().unwrap().room.len(),
         255
     );
-    assert_eq!(RelFile::open(&file.save().unwrap()).unwrap(), file);
+    assert_eq!(
+        RelFile::from_bytes(&file.to_bytes().unwrap()).unwrap(),
+        file
+    );
     let filled = file.clone();
     let why = refusal(file.add_interior_room(key("cellar"), key("one_more"), &room("one_more")));
     assert!(

@@ -102,7 +102,7 @@ pub(crate) fn print(body: OtherBody, bytes: &[u8]) -> Result<(), String> {
             }
         }
         OtherBody::Gfx => {
-            let movie = or_io::gfx::GfxMovie::open(bytes).map_err(refused)?;
+            let movie = or_io::gfx::GfxMovie::from_bytes(bytes).map_err(refused)?;
             print!("{}", super::gfx::report(&movie));
         }
         OtherBody::Edup => {

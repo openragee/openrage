@@ -298,7 +298,7 @@ impl Laid<'_> {
     fn build(
         &self,
         other: Option<Side>,
-        file_members: &[(&'static str, Side, Option<By>)],
+        file_members: &[(&'static str, Side, Option<MergeSource>)],
     ) -> Result<CMapData, Error> {
         let count = self.slots.len();
         let root_of = |side: Option<Side>| match side {
@@ -436,9 +436,9 @@ struct MapMerge<'a, 'p> {
     views: [View<'a>; 2],
     asked: Asked<'p>,
     notes: Vec<String>,
-    file_members: Vec<(&'static str, Side, Option<By>)>,
+    file_members: Vec<(&'static str, Side, Option<MergeSource>)>,
     rest: String,
-    other: Option<(Side, Option<By>)>,
+    other: Option<(Side, Option<MergeSource>)>,
     slots: Vec<BaseSlot>,
     drafts: Vec<Draft>,
     /// The entities merged member by member, each with the members no conflict decided: its links join them before it is listed.
@@ -458,7 +458,7 @@ impl<'a, 'p> MapMerge<'a, 'p> {
     fn new(
         base: &'a CMapData,
         views: [View<'a>; 2],
-        policy: &'p mut dyn FnMut(&Conflict) -> Take,
+        policy: &'p mut dyn FnMut(&Conflict) -> ConflictPolicy,
     ) -> Self {
         let count = base.entities.len();
         Self {
@@ -660,16 +660,16 @@ impl<'a, 'p> MapMerge<'a, 'p> {
         }
     }
 
-    fn draft_whole(&self, index: usize, kept: &Kept, by: By) -> Draft {
+    fn draft_whole(&self, index: usize, kept: &Kept, by: MergeSource) -> Draft {
         Draft {
             applied: Applied {
-                did: Did::Changed,
+                did: MergeAction::Changed,
                 by,
                 base: Some(self.in_base(index)),
                 ours: (self.views[0].now_of[index]).map(|i| self.views[0].named(i)),
                 theirs: (self.views[1].now_of[index]).map(|i| self.views[1].named(i)),
                 merged: None,
-                members: (self.views[usize::from(by == By::Theirs)]
+                members: (self.views[usize::from(by == MergeSource::Theirs)]
                     .labels(kept)
                     .into_iter())
                 .map(|member| MemberBy { member, by })
@@ -680,10 +680,10 @@ impl<'a, 'p> MapMerge<'a, 'p> {
         }
     }
 
-    fn draft_deleted(&self, index: usize, by: By) -> Draft {
+    fn draft_deleted(&self, index: usize, by: MergeSource) -> Draft {
         Draft {
             applied: Applied {
-                did: Did::Deleted,
+                did: MergeAction::Deleted,
                 by,
                 base: Some(self.in_base(index)),
                 ours: (self.views[0].now_of[index]).map(|i| self.views[0].named(i)),
@@ -743,7 +743,7 @@ impl<'a, 'p> MapMerge<'a, 'p> {
             self.merged_by_member.push((index, members));
         } else if same_record(a, b) {
             self.slots[index].held = Slot::Whole(Side::Ours, of_ours.now.index);
-            let draft = self.draft_whole(index, of_ours, By::Both);
+            let draft = self.draft_whole(index, of_ours, MergeSource::Both);
             self.drafts.push(draft);
         } else {
             let what = Disagreement::Record {
@@ -774,27 +774,27 @@ impl<'a, 'p> MapMerge<'a, 'p> {
                 (Class::Same, Class::Same) => {}
                 (Class::Changed(kept), Class::Same) => {
                     self.slots[index].held = Slot::Whole(Side::Ours, kept.now.index);
-                    let draft = self.draft_whole(index, kept, By::Ours);
+                    let draft = self.draft_whole(index, kept, MergeSource::Ours);
                     self.drafts.push(draft);
                 }
                 (Class::Same, Class::Changed(kept)) => {
                     self.slots[index].held = Slot::Whole(Side::Theirs, kept.now.index);
-                    let draft = self.draft_whole(index, kept, By::Theirs);
+                    let draft = self.draft_whole(index, kept, MergeSource::Theirs);
                     self.drafts.push(draft);
                 }
                 (Class::Deleted, Class::Same) => {
                     self.slots[index].held = Slot::Gone;
-                    let draft = self.draft_deleted(index, By::Ours);
+                    let draft = self.draft_deleted(index, MergeSource::Ours);
                     self.drafts.push(draft);
                 }
                 (Class::Same, Class::Deleted) => {
                     self.slots[index].held = Slot::Gone;
-                    let draft = self.draft_deleted(index, By::Theirs);
+                    let draft = self.draft_deleted(index, MergeSource::Theirs);
                     self.drafts.push(draft);
                 }
                 (Class::Deleted, Class::Deleted) => {
                     self.slots[index].held = Slot::Gone;
-                    let draft = self.draft_deleted(index, By::Both);
+                    let draft = self.draft_deleted(index, MergeSource::Both);
                     self.drafts.push(draft);
                 }
                 (Class::Changed(kept), Class::Deleted) => {
@@ -1251,8 +1251,8 @@ impl<'a, 'p> MapMerge<'a, 'p> {
             };
             let draft = Draft {
                 applied: Applied {
-                    did: Did::Changed,
-                    by: By::Both,
+                    did: MergeAction::Changed,
+                    by: MergeSource::Both,
                     base: Some(self.in_base(index)),
                     ours: named(Side::Ours),
                     theirs: named(Side::Theirs),
@@ -1475,9 +1475,9 @@ impl<'a, 'p> MapMerge<'a, 'p> {
             };
             self.drafts.push(Draft {
                 applied: Applied {
-                    did: Did::Added,
+                    did: MergeAction::Added,
                     by: match added.also {
-                        Some(_) => By::Both,
+                        Some(_) => MergeSource::Both,
                         None => added.side.into(),
                     },
                     base: None,
@@ -1571,7 +1571,7 @@ pub fn merge_maps(
     base: &CMapData,
     ours: &CMapData,
     theirs: &CMapData,
-    policy: &mut dyn FnMut(&Conflict) -> Take,
+    policy: &mut dyn FnMut(&Conflict) -> ConflictPolicy,
 ) -> Result<Merge<CMapData>, Error> {
     let (changes_ours, now_ours) = map_changes_paired(base, ours);
     let (changes_theirs, now_theirs) = map_changes_paired(base, theirs);

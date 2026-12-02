@@ -47,7 +47,7 @@ pub fn open_at<R: Read + Seek>(src: &mut R, offset: u64, keys: &GtaViKeys) -> Re
     let head = read_at(src, offset, RPF9_HEADER_SIZE)?;
     let header = Rpf9Header::parse(&head)?;
     let toc = read_at(src, offset, header.toc_end as usize)?;
-    Gta6Archive::open(&toc, keys)
+    Gta6Archive::from_bytes(&toc, keys)
 }
 
 /// An opened RPF9 archive together with the absolute offset of its header, so its entries' starts —

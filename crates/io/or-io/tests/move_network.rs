@@ -80,7 +80,7 @@ fn every_mrf(root: &Path, visit: &mut dyn FnMut(String, Result<Vec<u8>, String>)
 
 /// Why `bytes` does not open, resolve every edge to a node, and save identical.
 fn round_trip(bytes: &[u8]) -> Result<MvNetworkDef, String> {
-    let network = MvNetworkDef::open(bytes).map_err(|e| format!("open: {e}"))?;
+    let network = MvNetworkDef::from_bytes(bytes).map_err(|e| format!("open: {e}"))?;
     for (i, (node, edges)) in network.nodes.iter().zip(network.edges()).enumerate() {
         let state_kind = !matches!(node.body, NodeBody::Other(_));
         if (state_kind && edges.initial.is_none())
@@ -93,7 +93,7 @@ fn round_trip(bytes: &[u8]) -> Result<MvNetworkDef, String> {
             return Err(format!("node {i} has an edge to no node: {edges:?}"));
         }
     }
-    let saved = network.save().map_err(|e| format!("save: {e}"))?;
+    let saved = network.to_bytes().map_err(|e| format!("save: {e}"))?;
     if saved != bytes {
         let at = saved.iter().zip(bytes).position(|(a, b)| a != b);
         return Err(format!(

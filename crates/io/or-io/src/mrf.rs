@@ -417,7 +417,7 @@ impl MvCondition {
 
 impl MvNetworkDef {
     /// Reads a whole `.mrf`, refusing any count, offset or length the bytes do not bear out.
-    pub fn open(bytes: &[u8]) -> Result<Self> {
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         let mut r = Reader { bytes, pos: 0 };
         if r.take(4)? != MAGIC {
             return Err(refuse("the magic is not `MoVE`".into()));
@@ -479,7 +479,7 @@ impl MvNetworkDef {
     }
 
     /// The canonical bytes, which for an unedited network are the bytes it was read from.
-    pub fn save(&self) -> Result<Vec<u8>> {
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
         let mut definition = Vec::new();
         for list in [&self.requests, &self.flags] {
             put32(&mut definition, count(list.len(), "keys")?);
@@ -1342,13 +1342,13 @@ mod tests {
     #[test]
     fn a_hand_built_network_saves_reopens_and_resolves_its_edges() {
         let network = two_states();
-        let bytes = network.save().expect("saves");
-        let back = MvNetworkDef::open(&bytes).expect("reopens");
+        let bytes = network.to_bytes().expect("saves");
+        let back = MvNetworkDef::from_bytes(&bytes).expect("reopens");
         assert_eq!(
             (&back.requests, &back.string_table),
             (&network.requests, &network.string_table)
         );
-        assert_eq!(back.save().expect("saves again"), bytes);
+        assert_eq!(back.to_bytes().expect("saves again"), bytes);
         let edges = back.edges();
         assert_eq!(edges[0].initial, Some(1));
         assert_eq!(edges[0].states, vec![Some(1), Some(2)]);

@@ -126,7 +126,7 @@ pub struct WaterMapBody {
 
 impl WaterMap {
     /// Reads a whole file, refusing a record size, pad, length or range the bytes do not bear out.
-    pub fn open(bytes: &[u8]) -> Result<Self> {
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         let head = bytes
             .get(..8 + HEADER_LEN)
             .ok_or_else(|| refuse(format!("{} bytes is shorter than the header", bytes.len())))?;
@@ -224,7 +224,7 @@ impl WaterMap {
     }
 
     /// Writes the file, refusing a range outside its arrays or a colour count that is not one per body.
-    pub fn save(&self) -> Result<Vec<u8>> {
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
         self.check()?;
         let count = |n: usize, what: &str| {
             u16::try_from(n).map_err(|_| refuse(format!("{n} {what} passes u16")))
@@ -537,14 +537,14 @@ mod tests {
 
     #[test]
     fn a_map_saves_its_aligned_arrays_and_reopens_equal() {
-        let bytes = map().save().expect("saves");
+        let bytes = map().to_bytes().expect("saves");
         // Rows (8) and tiles (4) and references (4) end at 16, already 16-aligned.
         let data = 8 + HEADER_LEN;
         assert_eq!(&bytes[data..data + 8], &[1, 2, 0, 0, 0, 0, 0, 0]);
         let data_len = 16 + 2 * 16 + 48 + 16 + 48 + 32;
         assert_eq!(&bytes[8..12], &(data_len as u32).to_be_bytes());
         assert_eq!(bytes.len(), data + data_len + 3 * 4);
-        let reopened = WaterMap::open(&bytes).expect("reopens");
+        let reopened = WaterMap::from_bytes(&bytes).expect("reopens");
         assert_eq!(reopened, map());
 
         let refs = reopened.tile_refs(1, 0).expect("column 1 holds water");

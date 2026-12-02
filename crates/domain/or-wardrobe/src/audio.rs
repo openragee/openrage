@@ -14,7 +14,7 @@ use crate::names::{Component, Slot};
 
 /// Which of a component's two audio ids.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Which {
+pub enum AudioIdSlot {
     First,
     Second,
 }
@@ -138,13 +138,13 @@ pub fn text_of(hash: u32) -> String {
 }
 
 /// The audio id the garment states, `NONE` where it states none.
-pub fn get(garment: &Garment, which: Which) -> String {
+pub fn get(garment: &Garment, which: AudioIdSlot) -> String {
     let meta = &garment.meta;
     let stated = match (garment.slot, which) {
-        (Some(Slot::Prop(_)), Which::First) => &meta.audio_id,
-        (Some(Slot::Prop(_)), Which::Second) => &None,
-        (_, Which::First) => &meta.ped_xml_audio_id,
-        (_, Which::Second) => &meta.ped_xml_audio_id2,
+        (Some(Slot::Prop(_)), AudioIdSlot::First) => &meta.audio_id,
+        (Some(Slot::Prop(_)), AudioIdSlot::Second) => &None,
+        (_, AudioIdSlot::First) => &meta.ped_xml_audio_id,
+        (_, AudioIdSlot::Second) => &meta.ped_xml_audio_id2,
     };
     stated.clone().unwrap_or_else(|| "NONE".to_string())
 }
@@ -152,7 +152,7 @@ pub fn get(garment: &Garment, which: Which) -> String {
 /// State `id` as the audio of the garment, or `NONE` with none.
 ///
 /// An id is a name the game hashes (letters, digits and underscores) or `hash_` and eight hexadecimal digits; anything else is refused.
-pub fn set(garment: &mut Garment, which: Which, id: Option<&str>) -> Result<(), Error> {
+pub fn set(garment: &mut Garment, which: AudioIdSlot, id: Option<&str>) -> Result<(), Error> {
     let id = id
         .map(str::trim)
         .filter(|i| !i.is_empty() && !i.eq_ignore_ascii_case("none"));
@@ -167,12 +167,12 @@ pub fn set(garment: &mut Garment, which: Which, id: Option<&str>) -> Result<(), 
     let id = id.map(str::to_string);
     let meta = &mut garment.meta;
     match (garment.slot, which) {
-        (Some(Slot::Prop(_)), Which::First) => meta.audio_id = id,
-        (Some(Slot::Prop(_)), Which::Second) => {
+        (Some(Slot::Prop(_)), AudioIdSlot::First) => meta.audio_id = id,
+        (Some(Slot::Prop(_)), AudioIdSlot::Second) => {
             return Err(Error::Refused("a prop states one audio id".into()))
         }
-        (_, Which::First) => meta.ped_xml_audio_id = id,
-        (_, Which::Second) => meta.ped_xml_audio_id2 = id,
+        (_, AudioIdSlot::First) => meta.ped_xml_audio_id = id,
+        (_, AudioIdSlot::Second) => meta.ped_xml_audio_id2 = id,
     }
     Ok(())
 }

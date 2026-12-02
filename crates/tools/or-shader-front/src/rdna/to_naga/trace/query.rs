@@ -90,7 +90,7 @@ impl Cx<'_> {
             arguments,
             result: Some(result),
         };
-        if !self.masked {
+        if !self.blk.masked {
             self.b.push(call);
             return result;
         }
@@ -161,7 +161,7 @@ impl Cx<'_> {
 
     /// The device's structure, bound on its first use.
     fn query_structures(&mut self) -> Handle<naga::GlobalVariable> {
-        if let Some(global) = self.trace.structures {
+        if let Some(global) = self.wave.trace.structures {
             return global;
         }
         let inner = TypeInner::AccelerationStructure {
@@ -170,7 +170,7 @@ impl Cx<'_> {
         let space = naga::AddressSpace::Handle;
         let kind = ResourceKind::DeviceStructure;
         let global = self.bound("structures".to_owned(), inner, space, kind, None);
-        self.trace.structures = Some(global);
+        self.wave.trace.structures = Some(global);
         global
     }
 

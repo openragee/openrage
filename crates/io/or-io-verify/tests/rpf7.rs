@@ -19,7 +19,7 @@ use or_io::container::rpf::{
     FiPackEntry, FiPackEntryU, FiPackHeader, RpfArchive, RpfBuilder, RpfDirectoryEntry,
     RpfEncryption, RpfEntry, RpfHeader, RPF7_MAGIC,
 };
-use or_io::decl::{describe, root, Cx, Owned, Plain, Raw, Rx};
+use or_io::decl::{describe, root, Owned, Plain, Raw, ReadCtx, WriteCtx};
 use or_io::desc::{BitRange, FieldRepr, Pack, Value};
 use or_test_support::{game_roots, skip_install, GAME_ROOT_ENV};
 
@@ -101,17 +101,17 @@ fn pack() -> Pack {
 fn owned<T: Owned>(bytes: &[u8]) -> (T::Raw, T) {
     let raw = T::Raw::read_from(bytes).expect("a whole record");
     let tree = Value::Bytes(Vec::new());
-    let value = T::from_raw(&raw, &[], 0, &Rx::new(&tree)).unwrap();
+    let value = T::from_raw(&raw, &[], 0, &ReadCtx::new(&tree)).unwrap();
     (raw, value)
 }
 
-fn saved<T: Owned>(value: &T, cx: &Cx) -> Vec<u8> {
+fn saved<T: Owned>(value: &T, cx: &WriteCtx) -> Vec<u8> {
     Plain::as_bytes(&value.to_raw(&mut Vec::new(), 0, cx).unwrap()).to_vec()
 }
 
 #[test]
 fn every_rpf7_header_reads_typed_as_the_archive_reads() {
-    let cx = Cx::new(pack().plans().clone());
+    let cx = WriteCtx::new(pack().plans().clone());
     let mut n = 0;
     for (name, bytes) in archives() {
         let (raw, header) = owned::<FiPackHeader>(&bytes);
@@ -168,7 +168,7 @@ fn kind(e: &RpfEntry) -> &'static str {
 
 #[test]
 fn every_rpf7_entry_reads_typed_as_the_archive_reads() {
-    let cx = Cx::new(pack().plans().clone());
+    let cx = WriteCtx::new(pack().plans().clone());
     let (mut entries, mut kinds) = (0usize, BTreeMap::<&str, usize>::new());
     for (name, bytes) in archives() {
         let archive = RpfArchive::from_bytes(bytes.clone()).unwrap();

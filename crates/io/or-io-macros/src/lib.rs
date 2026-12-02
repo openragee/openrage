@@ -80,7 +80,7 @@ struct Args {
     tag: Option<(String, Span)>,
     tag_bits: Option<(u32, u32)>,
     variants: Vec<(i64, Type)>,
-    /// An owned record's save-time hook: `fn(&Self, &mut Raw<Self>, &mut [(u32, Value)], usize, &Cx)`.
+    /// An owned record's save-time hook: `fn(&Self, &mut Raw<Self>, &mut [(u32, Value)], usize, &WriteCtx)`.
     recompute: Option<syn::Path>,
     /// The owned field a `Keyed` reference finds this record by.
     key: Option<String>,

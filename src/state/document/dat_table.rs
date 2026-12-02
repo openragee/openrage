@@ -33,11 +33,11 @@ impl DatTable {
             .unwrap_or_default()
             .to_ascii_lowercase();
         let table = if name.ends_with(CACHE_SUFFIX) {
-            CacheFile::open(data).map(Self::CacheFile)
+            CacheFile::from_bytes(data).map(Self::CacheFile)
         } else if name == METADATA {
-            SocialClubMetadata::open(data).map(Self::SocialClubMetadata)
+            SocialClubMetadata::from_bytes(data).map(Self::SocialClubMetadata)
         } else if name == SECTORS {
-            AudioWorldSectors::open(data).map(Self::AudioWorldSectors)
+            AudioWorldSectors::from_bytes(data).map(Self::AudioWorldSectors)
         } else {
             return Err(format!(
                 "{name} is not a *{CACHE_SUFFIX}, {METADATA} or {SECTORS}"
@@ -48,9 +48,9 @@ impl DatTable {
 
     pub fn save(&self) -> Result<Vec<u8>, String> {
         match self {
-            Self::CacheFile(cache) => cache.save(),
-            Self::SocialClubMetadata(metadata) => metadata.save(),
-            Self::AudioWorldSectors(grid) => grid.save(),
+            Self::CacheFile(cache) => cache.to_bytes(),
+            Self::SocialClubMetadata(metadata) => metadata.to_bytes(),
+            Self::AudioWorldSectors(grid) => grid.to_bytes(),
         }
         .map_err(|e| e.to_string())
     }

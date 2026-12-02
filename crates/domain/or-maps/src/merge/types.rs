@@ -52,7 +52,7 @@ fn archetype_of(index: usize, archetype: &CBaseArchetypeDefAny) -> Ref {
     })
 }
 
-fn members_of(kept: &ArchetypeKept, by: By) -> Vec<MemberBy> {
+fn members_of(kept: &ArchetypeKept, by: MergeSource) -> Vec<MemberBy> {
     (kept.changes.iter())
         .map(|change| change.member.to_string())
         .chain((kept.entities.is_some() || kept.other).then(|| INSIDE.to_string()))
@@ -132,8 +132,8 @@ struct TypesMerge<'a, 'p> {
     base: &'a CMapTypes,
     views: [View<'a>; 2],
     asked: Asked<'p>,
-    file_members: Vec<(&'static str, Side, Option<By>)>,
-    other: Option<(Side, Option<By>)>,
+    file_members: Vec<(&'static str, Side, Option<MergeSource>)>,
+    other: Option<(Side, Option<MergeSource>)>,
     slots: Vec<BaseSlot>,
     drafts: Vec<Draft>,
     appended: Vec<Appended>,
@@ -143,7 +143,7 @@ impl<'a, 'p> TypesMerge<'a, 'p> {
     fn new(
         base: &'a CMapTypes,
         views: [View<'a>; 2],
-        policy: &'p mut dyn FnMut(&Conflict) -> Take,
+        policy: &'p mut dyn FnMut(&Conflict) -> ConflictPolicy,
     ) -> Self {
         let count = base.archetypes.len();
         Self {
@@ -237,7 +237,13 @@ impl<'a, 'p> TypesMerge<'a, 'p> {
         }
     }
 
-    fn applied_for(&self, index: usize, did: Did, by: By, members: Vec<MemberBy>) -> Applied {
+    fn applied_for(
+        &self,
+        index: usize,
+        did: MergeAction,
+        by: MergeSource,
+        members: Vec<MemberBy>,
+    ) -> Applied {
         Applied {
             did,
             by,
@@ -291,15 +297,16 @@ impl<'a, 'p> TypesMerge<'a, 'p> {
         if of_type(of_ours) || of_type(of_theirs) {
             if a == b {
                 self.slots[index].held = Held::Whole(Side::Ours, of_ours.now.index);
-                let members = members_of(of_ours, By::Both);
-                let applied = self.applied_for(index, Did::Changed, By::Both, members);
+                let members = members_of(of_ours, MergeSource::Both);
+                let applied =
+                    self.applied_for(index, MergeAction::Changed, MergeSource::Both, members);
                 self.drafts.push(Draft {
                     applied,
                     slot: Some(index),
                 });
             } else {
                 let names = |kept: &ArchetypeKept| -> Vec<String> {
-                    (members_of(kept, By::Both).into_iter())
+                    (members_of(kept, MergeSource::Both).into_iter())
                         .map(|said| said.member)
                         .collect()
                 };
@@ -401,7 +408,7 @@ impl<'a, 'p> TypesMerge<'a, 'p> {
         // What a side that changed the inside states of the members neither changed is what the base states: nothing is left to put back.
         self.slots[index].held = Held::Merged(Box::new(record));
         if !members.is_empty() {
-            let applied = self.applied_for(index, Did::Changed, By::Both, members);
+            let applied = self.applied_for(index, MergeAction::Changed, MergeSource::Both, members);
             self.drafts.push(Draft {
                 applied,
                 slot: Some(index),
@@ -424,11 +431,11 @@ impl<'a, 'p> TypesMerge<'a, 'p> {
                     if gone_ours || gone_theirs {
                         self.slots[index].held = Held::Gone;
                         let by = match (gone_ours, gone_theirs) {
-                            (true, true) => By::Both,
-                            (true, false) => By::Ours,
-                            _ => By::Theirs,
+                            (true, true) => MergeSource::Both,
+                            (true, false) => MergeSource::Ours,
+                            _ => MergeSource::Theirs,
                         };
-                        let applied = self.applied_for(index, Did::Deleted, by, Vec::new());
+                        let applied = self.applied_for(index, MergeAction::Deleted, by, Vec::new());
                         self.drafts.push(Draft {
                             applied,
                             slot: None,
@@ -442,9 +449,9 @@ impl<'a, 'p> TypesMerge<'a, 'p> {
                         self.slots[index].held = Held::Whole(Side::Ours, kept.now.index);
                         let applied = self.applied_for(
                             index,
-                            Did::Changed,
-                            By::Ours,
-                            members_of(kept, By::Ours),
+                            MergeAction::Changed,
+                            MergeSource::Ours,
+                            members_of(kept, MergeSource::Ours),
                         );
                         self.drafts.push(Draft {
                             applied,
@@ -459,9 +466,9 @@ impl<'a, 'p> TypesMerge<'a, 'p> {
                         self.slots[index].held = Held::Whole(Side::Theirs, kept.now.index);
                         let applied = self.applied_for(
                             index,
-                            Did::Changed,
-                            By::Theirs,
-                            members_of(kept, By::Theirs),
+                            MergeAction::Changed,
+                            MergeSource::Theirs,
+                            members_of(kept, MergeSource::Theirs),
                         );
                         self.drafts.push(Draft {
                             applied,
@@ -689,9 +696,9 @@ impl<'a, 'p> TypesMerge<'a, 'p> {
             };
             self.drafts.push(Draft {
                 applied: Applied {
-                    did: Did::Added,
+                    did: MergeAction::Added,
                     by: match added.also {
-                        Some(_) => By::Both,
+                        Some(_) => MergeSource::Both,
                         None => added.side.into(),
                     },
                     base: None,
@@ -764,7 +771,7 @@ pub fn merge_types(
     base: &CMapTypes,
     ours: &CMapTypes,
     theirs: &CMapTypes,
-    policy: &mut dyn FnMut(&Conflict) -> Take,
+    policy: &mut dyn FnMut(&Conflict) -> ConflictPolicy,
 ) -> Result<Merge<CMapTypes>, Error> {
     let changes_ours = types_changes(base, ours);
     let changes_theirs = types_changes(base, theirs);

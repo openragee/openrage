@@ -5,7 +5,7 @@
 
 use or_io::meta::{CCreatureMetaData, CPedVariationInfo};
 
-use crate::audio::{self, Which};
+use crate::audio::{self, AudioIdSlot};
 use crate::edit::Error;
 use crate::flags::{self, Flag};
 use crate::hair;
@@ -34,7 +34,7 @@ pub enum Behaviour {
     /// How tall a hair stands.
     HairHeight(Option<f32>),
     /// An audio id, none for `NONE`.
-    Audio(Which, Option<String>),
+    Audio(AudioIdSlot, Option<String>),
     /// The alternate model the first person view streams in beside a component drawable ([`crate::firstperson`]).
     FirstPerson(Option<u8>),
 }
@@ -88,8 +88,8 @@ impl Stated {
             mask: (!prop).then(|| mask::properties(garment)),
             render: prop.then(|| mask::render_flags(garment)),
             stickyness: prop.then(|| garment.meta.stickyness.unwrap_or(0)),
-            audio: hashed(&audio::get(garment, Which::First)).hash,
-            audio2: (!prop).then(|| hashed(&audio::get(garment, Which::Second)).hash),
+            audio: hashed(&audio::get(garment, AudioIdSlot::First)).hash,
+            audio2: (!prop).then(|| hashed(&audio::get(garment, AudioIdSlot::Second)).hash),
             mods: mods.unwrap_or([0.0; 5]),
         }
     }

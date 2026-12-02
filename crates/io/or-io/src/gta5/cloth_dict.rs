@@ -436,7 +436,7 @@ impl PhVerletCloth {
         raw: &mut Raw<Self>,
         _: &mut [(u32, Value)],
         _: usize,
-        _: &Cx,
+        _: &WriteCtx,
     ) -> Result<(), Error> {
         let count = |what: &str, len: usize| {
             i32::try_from(len).map_err(|_| Error::Invalid {

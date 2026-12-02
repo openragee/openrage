@@ -9,11 +9,11 @@ pub struct MachinePath {
     pub at: String,
     /// The path as the file states it.
     pub path: String,
-    pub why: Why,
+    pub why: MachinePathReason,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Why {
+pub enum MachinePathReason {
     /// A drive, a share or a root: a project folder copied elsewhere does not have it.
     Absolute,
     /// Relative, and above the project folder: it breaks when the folder is zipped without its neighbours.
@@ -65,7 +65,7 @@ fn walk(value: &Value, at: String, found: &mut Vec<MachinePath>) {
     }
 }
 
-fn why(text: &str) -> Option<Why> {
+fn why(text: &str) -> Option<MachinePathReason> {
     let bytes = text.as_bytes();
     let drive = bytes.len() >= 3
         && bytes[0].is_ascii_alphabetic()
@@ -74,8 +74,8 @@ fn why(text: &str) -> Option<Why> {
     // A root is a path only when it has no space in it: a sentence that begins with a slash is not one.
     let root = text.len() > 1 && text.starts_with('/') && !text.contains(char::is_whitespace);
     if drive || root || text.starts_with("\\\\") {
-        return Some(Why::Absolute);
+        return Some(MachinePathReason::Absolute);
     }
     let climbs = text == ".." || text.starts_with("../") || text.starts_with("..\\");
-    climbs.then_some(Why::LeavesTheFolder)
+    climbs.then_some(MachinePathReason::LeavesTheFolder)
 }

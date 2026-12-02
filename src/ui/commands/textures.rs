@@ -3,7 +3,7 @@
 
 use or_io::authoring::{FormatChoice, TextureBuildOptions};
 
-use super::table::{Action, On, Spec, BASE};
+use super::table::{Action, Spec, TargetHandler, BASE};
 use super::target::Target;
 use super::wardrobe::a_pack_with_garments;
 use crate::platform::file_dialogs;
@@ -18,7 +18,7 @@ pub(super) const REPLACE_TEXTURE_FROM_IMAGE: Spec = Spec {
     hover: tr_key!(
         "Replace the pixels of the selected texture from an image file. The entry keeps its name, its format and its levels"
     ),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: texture_target,
         enabled: |state, target| match target {
             Target::Texture { doc, name } => state.bound_texture_pack(*doc, name).map(|_| ()),
@@ -56,7 +56,7 @@ pub(super) const EXPORT_TEXTURE: Spec = Spec {
     hover: tr_key!(
         "Write the selected texture where you say: its first level as a PNG, or every level as a DDS"
     ),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: texture_target,
         enabled: |state, target| match target {
             Target::Texture { doc, name } => state.bound_texture_holder(*doc, name).map(|_| ()),

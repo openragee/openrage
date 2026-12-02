@@ -1,7 +1,7 @@
 //! The commands that compare a file or archive of Files or of the Files view
 //! with another, or one in the mods overlay with the game's own copy.
 
-use super::table::{Action, On, Spec, BASE};
+use super::table::{Action, Spec, TargetHandler, BASE};
 use super::target::{self, Target};
 use crate::state::{AppState, DocumentId, RpfNodeId};
 
@@ -11,7 +11,7 @@ pub(super) const SELECT_FOR_COMPARE: Spec = Spec {
     label: tr_key!("Select for compare"),
     category: tr_key!("Files"),
     hover: tr_key!("Remember this file or archive, to compare another with it"),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: target::selection,
         enabled: |state, target| file(state, target).map(|_| ()),
         label: None,
@@ -34,7 +34,7 @@ pub(super) const COMPARE_WITH_SELECTED: Spec = Spec {
             and field, binary metadata by record and field, a texture dictionary by texture, an \
             archive by entry, text and XML line by line"
     ),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: target::selection,
         enabled: |state, target| {
             let (doc, row) = file(state, target)?;
@@ -62,7 +62,7 @@ pub(super) const COMPARE_WITH_ORIGINAL: Spec = Spec {
         "Show what the mod changed: this file or archive in the mods overlay beside the game's \
             own copy"
     ),
-    on: Some(On {
+    on: Some(TargetHandler {
         focused: target::selection,
         enabled: |state, target| {
             let (doc, row) = file(state, target)?;

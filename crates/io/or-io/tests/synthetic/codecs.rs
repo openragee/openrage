@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use or_io::constants::FIXED_VIRTUAL_BASE;
 use or_io::container::paging::ResourceHeap;
-use or_io::decl::{self, Aligned, Cx, Hash32, Owned, Plain, Raw, Record, Vec4};
+use or_io::decl::{self, Aligned, Hash32, Owned, Plain, Raw, Record, Vec4, WriteCtx};
 use or_io::desc::{Pack, TypeName};
 use or_io::gta5::drawable_codecs;
 use or_io::gta5::drawable_codecs::gen8::{EntryData, GrcInstanceDataEntry};
@@ -127,7 +127,7 @@ fn pack(target: &str) -> Arc<Pack> {
 fn save<T: Owned>(target: &str, value: &T) -> Result<(Aligned, usize, usize), String> {
     let pack = pack(target);
     let tree = value
-        .to_element(&Cx::new(pack.plans().clone()))
+        .to_element(&WriteCtx::new(pack.plans().clone()))
         .map_err(|e| e.to_string())?;
     let mut heap = ResourceHeap::new();
     let root = build_into_with(&mut heap, &pack, &tree, &drawable_codecs::writers())

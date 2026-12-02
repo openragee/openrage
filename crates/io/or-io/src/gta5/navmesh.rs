@@ -97,7 +97,7 @@ impl CNavMesh {
         raw: &mut Raw<Self>,
         kids: &mut [(u32, Value)],
         at: usize,
-        _: &Cx,
+        _: &WriteCtx,
     ) -> Result<(), Error> {
         fn items<T: Owned>(list: &Option<Box<AiSplitArray<T>>>) -> usize
         where
@@ -251,7 +251,7 @@ impl CAdjacentNavmeshLookups {
         raw: &mut Raw<Self>,
         _: &mut [(u32, Value)],
         _: usize,
-        _: &Cx,
+        _: &WriteCtx,
     ) -> Result<(), Error> {
         raw.num_indices = self
             .navmesh_indices
@@ -320,7 +320,7 @@ impl Heap for StartIndices {
 }
 
 impl Codec for StartIndices {
-    fn open(site: &Site<'_>, _: &Rx<'_>) -> Result<Self, Error> {
+    fn open(site: &Site<'_>, _: &ReadCtx<'_>) -> Result<Self, Error> {
         let stated: Vec<u32> = match site.value() {
             Some(Value::Ptr { target: None, .. }) => Vec::new(),
             Some(Value::Ptr {
@@ -345,7 +345,7 @@ impl Codec for StartIndices {
         Ok(Self)
     }
 
-    fn save(&self, site: &mut SiteMut<'_>, _: &Cx) -> Result<(), Error> {
+    fn save(&self, site: &mut SiteMut<'_>, _: &WriteCtx) -> Result<(), Error> {
         let starts = Self::derived(site.child("sub_arrays")).map_err(|e| site.refuse(e))?;
         site.put(if starts.is_empty() {
             Value::null_ptr()
@@ -367,7 +367,7 @@ where
         raw: &mut Raw<Self>,
         _: &mut [(u32, Value)],
         _: usize,
-        _: &Cx,
+        _: &WriteCtx,
     ) -> Result<(), Error> {
         raw.num_elements = u32::try_from(self.len()).map_err(|_| Error::Invalid {
             what: "AiSplitArray.sub_arrays".into(),

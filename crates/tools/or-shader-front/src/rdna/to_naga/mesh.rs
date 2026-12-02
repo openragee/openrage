@@ -148,16 +148,16 @@ impl Cx<'_> {
     /// anywhere another invocation reads.
     pub(super) fn plan_leftovers(&mut self, cfg: &Cfg) {
         let insts = || cfg.blocks.values().flat_map(|block| &block.insts);
-        self.leftovers.stores = insts().any(|(_, inst)| stores_out(inst.name()));
-        self.leftovers.ordered = self.fragment && insts().any(|(_, inst)| orders(inst));
+        self.io.leftovers.stores = insts().any(|(_, inst)| stores_out(inst.name()));
+        self.io.leftovers.ordered = self.io.fragment && insts().any(|(_, inst)| orders(inst));
         if self.program.kind != ShaderKind::Mesh {
             return;
         }
         let group = self.program.launch;
-        self.leftovers.threads = (group.map(|g| g.threads[0]))
+        self.io.leftovers.threads = (group.map(|g| g.threads[0]))
             .filter(|&threads| threads > 0)
             .unwrap_or(super::MESH_THREADS);
-        self.leftovers.why = MESH_SHARED;
+        self.io.leftovers.why = MESH_SHARED;
         let Some(group) = group.filter(|group| group.shared_dwords > 0) else {
             return;
         };
@@ -165,7 +165,7 @@ impl Cx<'_> {
             return;
         }
         if let Err(why) = phases(cfg) {
-            self.leftovers.why = why;
+            self.io.leftovers.why = why;
             return;
         }
         let word = self.ty(TypeInner::Scalar(Scalar::U32));
@@ -176,14 +176,14 @@ impl Cx<'_> {
             stride: 4,
         });
         let flag = self.ty(TypeInner::Scalar(Scalar::BOOL));
-        self.leftovers.memory = Some(self.private("group_memory".to_owned(), ty));
-        self.leftovers.filling = Some(self.private("filling".to_owned(), flag));
-        self.leftovers.dwords = group.shared_dwords;
+        self.io.leftovers.memory = Some(self.private("group_memory".to_owned(), ty));
+        self.io.leftovers.filling = Some(self.private("filling".to_owned(), flag));
+        self.io.leftovers.dwords = group.shared_dwords;
     }
 
     /// The threads of this mesh program's group.
     pub(super) fn mesh_threads(&self) -> u32 {
-        match self.leftovers.threads {
+        match self.io.leftovers.threads {
             0 => super::MESH_THREADS,
             threads => threads,
         }
@@ -191,14 +191,14 @@ impl Cx<'_> {
 
     /// `s_barrier` in a mesh program whose group's memory is filled: a run that fills it ends here.
     pub(super) fn mesh_barrier(&mut self) -> Done {
-        let Some(filling) = self.leftovers.filling else {
+        let Some(filling) = self.io.leftovers.filling else {
             return Ok(());
         };
         let pointer = self.global(filling);
         let condition = self.b.load(pointer);
         self.when(condition, |cx| {
             // A function statements were moved to says so, for the one that called it to end too.
-            if cx.spread {
+            if cx.blk.spread {
                 let how = cx.b.u32(ENDED_RETURN);
                 cx.put(ENDED, how);
             }
@@ -210,7 +210,7 @@ impl Cx<'_> {
     /// Before the body's statements: a run starts with no function ended, though the run
     /// before it ended at a barrier.
     pub(super) fn mesh_entry(&mut self) {
-        if self.spread && self.leftovers.filling.is_some() {
+        if self.blk.spread && self.io.leftovers.filling.is_some() {
             let zero = self.b.u32(0);
             self.put(ENDED, zero);
         }
@@ -233,8 +233,9 @@ impl Cx<'_> {
         else {
             return Err(refused(pc, inst));
         };
-        let (Some(memory), Some(filling)) = (self.leftovers.memory, self.leftovers.filling) else {
-            return Err(form(pc, inst, self.leftovers.why));
+        let (Some(memory), Some(filling)) = (self.io.leftovers.memory, self.io.leftovers.filling)
+        else {
+            return Err(form(pc, inst, self.io.leftovers.why));
         };
         if *gds {
             return Err(form(pc, inst, "the memory every group shares"));
@@ -253,7 +254,7 @@ impl Cx<'_> {
             Some(unit) => vec![u32::from(*offset0) * unit, u32::from(*offset1) * unit],
         };
         let base = self.vreg(pc, *addr)?;
-        let dwords = self.leftovers.dwords;
+        let dwords = self.io.leftovers.dwords;
         let mut places = Vec::with_capacity(2);
         for offset in offsets {
             let (by, two) = (self.b.u32(offset), self.b.u32(2));
@@ -276,7 +277,7 @@ impl Cx<'_> {
             }
             let pointer = self.global(filling);
             let mut condition = self.b.load(pointer);
-            if self.masked {
+            if self.blk.masked {
                 let active = self.active();
                 condition = self.b.bin(Bo::LogicalAnd, condition, active);
             }

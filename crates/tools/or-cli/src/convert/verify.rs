@@ -183,19 +183,19 @@ where
         Subject::Fxc => verify_fxc(data),
         Subject::Ypdb => verify_ypdb(data),
         Subject::HeightMap => {
-            let map = HeightMap::open(data).map_err(parse_failed)?;
+            let map = HeightMap::from_bytes(data).map_err(parse_failed)?;
             Ok(tabled(
                 json!({ "columns": map.num_cols, "rows": map.num_rows }),
             ))
         }
         Subject::DistantLights => {
-            let lights = DistantLights::open(data).map_err(parse_failed)?;
+            let lights = DistantLights::from_bytes(data).map_err(parse_failed)?;
             Ok(tabled(
                 json!({ "points": lights.points.len(), "groups": lights.groups.len() }),
             ))
         }
         Subject::WaterMap => {
-            let map = WaterMap::open(data).map_err(parse_failed)?;
+            let map = WaterMap::from_bytes(data).map_err(parse_failed)?;
             Ok(tabled(
                 json!({ "columns": map.num_tile_cols, "rows": map.num_tile_rows() }),
             ))
@@ -209,17 +209,17 @@ where
             })))
         }
         Subject::WorldBlanket => {
-            let blanket = WorldBlanket::open(data).map_err(parse_failed)?;
+            let blanket = WorldBlanket::from_bytes(data).map_err(parse_failed)?;
             Ok(tabled(json!({ "side": blanket.side() })))
         }
         Subject::NavPrecalc => {
-            let precalc = NavPrecalc::open(data).map_err(parse_failed)?;
+            let precalc = NavPrecalc::from_bytes(data).map_err(parse_failed)?;
             Ok(tabled(
                 json!({ "cells": precalc.cells.len(), "bitsBytes": precalc.bits.len() }),
             ))
         }
         Subject::Mrf => {
-            let network = MvNetworkDef::open(data).map_err(parse_failed)?;
+            let network = MvNetworkDef::from_bytes(data).map_err(parse_failed)?;
             Ok(tabled(json!({
                 "nodes": network.nodes.len(),
                 "stateMachines": state_machines(&network).len(),

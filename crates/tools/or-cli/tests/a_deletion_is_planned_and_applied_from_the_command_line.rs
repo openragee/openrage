@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use or_maps::import::{add_files, Incoming};
-use or_maps::operation::At;
+use or_maps::operation::EntityAddress;
 use or_maps::sample::{child_map_file, map_file, Entity};
 
 const FAR: &str = "block_far.metadata.src";
@@ -264,7 +264,7 @@ fn a_deletion_applied_from_the_command_line_and_by_the_function_leaves_the_same_
     assert!(after != before, "the deletion changes the sources");
 
     let folder = by_function.path().join("maps");
-    let chosen = [At {
+    let chosen = [EntityAddress {
         source: NEAR.to_string(),
         index: 0,
     }];

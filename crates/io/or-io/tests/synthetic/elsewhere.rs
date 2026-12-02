@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use or_io::constants::FIXED_VIRTUAL_BASE;
-use or_io::decl::{self, Aligned, Cx, Doc, Owned, Raw, Record, Ref, View};
+use or_io::decl::{self, Aligned, Doc, Owned, Raw, Record, Ref, View, WriteCtx};
 use or_io::desc::{self, Pack, Value};
 
 #[decl::record(size = 0x10)]
@@ -129,13 +129,15 @@ fn build(pack: &Arc<Pack>, tree: &Value) -> Result<Saved, String> {
 }
 
 fn tree<T: Owned>(value: &T) -> Value {
-    value.to_element(&Cx::new(pack().plans().clone())).unwrap()
+    value
+        .to_element(&WriteCtx::new(pack().plans().clone()))
+        .unwrap()
 }
 
 fn save<T: Owned>(value: &T) -> Result<Saved, String> {
     let pack = pack();
     let tree = value
-        .to_element(&Cx::new(pack.plans().clone()))
+        .to_element(&WriteCtx::new(pack.plans().clone()))
         .map_err(|e| e.to_string())?;
     build(&pack, &tree)
 }

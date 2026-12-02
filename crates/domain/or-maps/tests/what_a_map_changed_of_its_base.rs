@@ -529,7 +529,7 @@ fn a_link_into_the_parent_map_of_a_pack_is_the_entity_it_names_there_and_not_its
     // they named, which is no change of theirs.
     let scratch = tempfile::tempdir().unwrap();
     let folder = a_block_under_its_far_models(scratch.path());
-    let chosen = or_maps::operation::At {
+    let chosen = or_maps::operation::EntityAddress {
         source: NEAR.to_string(),
         index: 0,
     };

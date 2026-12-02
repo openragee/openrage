@@ -13,7 +13,7 @@ use crate::gta5::formats::{self, Format};
 use crate::Generation;
 
 #[cfg(feature = "gta5")]
-use super::owned::{Cx, Owned};
+use super::owned::{Owned, WriteCtx};
 #[cfg(feature = "gta5")]
 use super::{Aligned, Described, Record, View};
 
@@ -134,7 +134,7 @@ where
 
     fn to_bytes_repairing(&self, repair: Repair) -> Result<(Vec<u8>, Vec<String>), Error> {
         let pack = Self::format().description(Self::TARGET)?;
-        let cx = Cx::new(pack.plans().clone()).repairing(repair);
+        let cx = WriteCtx::new(pack.plans().clone()).repairing(repair);
         let tree = self.to_element(&cx)?;
         let bytes = Self::format().save(Self::TARGET, &tree)?;
         Ok((bytes, cx.repairs()))

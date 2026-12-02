@@ -22,9 +22,9 @@ pub use file::{kind_name, File, HasOrigin, Origin};
 pub use file::{Peek, Resource};
 pub use owned::{
     alias_copy, pointer_in, record_value, records_value, run_from_child, run_to_child,
-    run_to_trailing, share, shares, stamp_run, Back, Carry, Codec, Cx, Entered, Heap, KeyWord,
-    Keyed, Kids, Member, NullIsEmpty, Owned, OwnedOrKeyed, Raw, Ref, RefPath, Repair, Rx, Shared,
-    Site, SiteMut, Stash,
+    run_to_trailing, share, shares, stamp_run, Back, Carry, Codec, Entered, Heap, KeyWord, Keyed,
+    Kids, Member, NullIsEmpty, Owned, OwnedOrKeyed, Raw, ReadCtx, Ref, RefPath, Repair, Shared,
+    Site, SiteMut, Stash, WriteCtx,
 };
 pub use prim::{
     Array, Bool8, Count, Hash32, MemberPtr, Open, PhysPtr, Ptr, Str, Trailing, Vec2, Vec3, Vec4,
@@ -452,7 +452,7 @@ pub mod __private {
         kids: super::Kids<'_>,
         abs: usize,
         zero: bool,
-        rx: &super::Rx<'_>,
+        rx: &super::ReadCtx<'_>,
     ) -> bool {
         carry.keep_empty_run(at, kids, abs, zero, rx)
     }
@@ -464,7 +464,7 @@ pub mod __private {
         at: usize,
         abs: usize,
         kids: &mut [(u32, crate::desc::Value)],
-        cx: &super::Cx,
+        cx: &super::WriteCtx,
     ) {
         carry.put_stale_word(what, at, abs, kids, cx)
     }
@@ -475,7 +475,7 @@ pub mod __private {
         at: usize,
         abs: usize,
         kids: &mut [(u32, crate::desc::Value)],
-        cx: &super::Cx,
+        cx: &super::WriteCtx,
     ) -> Result<(), crate::error::Error> {
         carry.put_empty_run::<E>(at, abs, kids, cx)
     }

@@ -564,15 +564,15 @@ pub(crate) fn counted(count: usize, one: &str, many: &str) -> String {
 
 /// The lines that say a plan of a deletion: what goes, what stays, what is left, what the sources do not reach, and each file with what changes in it.
 pub(crate) fn deletion_lines(planned: &or_maps::delete::Deletion, applied: bool) -> Vec<String> {
-    use or_maps::delete::Why;
+    use or_maps::delete::DeleteReason;
     let mut lines = Vec::new();
     for going in &planned.goes {
         let why = match &going.why {
-            Why::Chosen => "chosen".to_string(),
-            Why::Under(parent) => {
+            DeleteReason::Chosen => "chosen".to_string(),
+            DeleteReason::Under(parent) => {
                 format!("under entity {} of {}", parent.index, parent.source)
             }
-            Why::LeftWithNoChild => "left standing for nothing".to_string(),
+            DeleteReason::LeftWithNoChild => "left standing for nothing".to_string(),
         };
         lines.push(format!("  goes   {}: {why}", entity_text(&going.entity)));
     }
@@ -594,8 +594,8 @@ pub(crate) fn deletion_lines(planned: &or_maps::delete::Deletion, applied: bool)
             "  stays  {}: {}; its count of children goes from {} to {}",
             entity_text(&staying.entity),
             stands.join(" and "),
-            staying.counted,
-            staying.counts
+            staying.children_before,
+            staying.children_after
         ));
     }
     for left in &planned.ambiguous {
@@ -669,7 +669,7 @@ fn delete(args: &[String]) -> Result<ExitCode, Failure> {
     let chosen = (named.iter())
         .map(|text| {
             let parsed = text.rsplit_once(':').and_then(|(source, index)| {
-                Some(or_maps::operation::At {
+                Some(or_maps::operation::EntityAddress {
                     source: source.to_string(),
                     index: index.parse().ok()?,
                 })

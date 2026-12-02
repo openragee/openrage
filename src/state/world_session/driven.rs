@@ -21,7 +21,7 @@ use or_world::caps::WorldCaps;
 use or_world::contract::{Keys, Refused, Worker, WorldError, WorldSpec, WorldTitle};
 use or_world::driver::Driver;
 use or_world::model::{AssetKey, Instances, MapId, Moment, Switched, Texture, TextureAsk};
-use or_world::pick::{self, Ray, Shape, Shaped};
+use or_world::pick::{self, PickShape, Ray, Shape};
 use or_world::pool::Pool;
 use or_world::sentence;
 use or_world::sentence::Sentence;
@@ -847,8 +847,8 @@ fn run(
             }
         };
         let shaped = |model: AssetKey| match (ready.get(&model), shapes.get(&model)) {
-            (Some(NodeState::Ready), Some(shape)) => Shaped::Mesh(shape),
-            _ => Shaped::Unseen,
+            (Some(NodeState::Ready), Some(shape)) => PickShape::Mesh(shape),
+            _ => PickShape::Unseen,
         };
         let probe = shared.state().probe_ask.take();
         let world = (&*install, &*index);
@@ -869,7 +869,7 @@ fn run(
             *turns += 1;
             let at = (selected.instances.node.iter()).position(|node| *node == was.node);
             let said = at.and_then(|at| {
-                let met = pick::Met {
+                let met = pick::RayHit {
                     at,
                     node: was.node,
                     distance: was.distance,

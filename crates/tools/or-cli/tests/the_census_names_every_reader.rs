@@ -157,7 +157,7 @@ fn rel(rel_type: u32) -> Vec<u8> {
         hash_offsets: Vec::new(),
         pack_offsets: Vec::new(),
     }
-    .save()
+    .to_bytes()
     .expect("an empty .rel saves")
 }
 
@@ -191,7 +191,7 @@ fn height_map() -> Vec<u8> {
         min: vec![1],
         water_mask: Vec::new(),
     }
-    .save()
+    .to_bytes()
     .expect("a height map saves")
 }
 
@@ -206,7 +206,7 @@ fn distant_lights() -> Vec<u8> {
         points: Vec::new(),
         groups: Vec::new(),
     }
-    .save()
+    .to_bytes()
     .expect("distant lights save")
 }
 
@@ -220,7 +220,7 @@ fn mrf() -> Vec<u8> {
         nodes: Vec::new(),
         string_table: Vec::new(),
     }
-    .save()
+    .to_bytes()
     .expect("an empty network saves")
 }
 
@@ -296,19 +296,19 @@ fn staged(dir: &Path, library: &SchemaLibrary) -> BTreeMap<&'static str, BTreeMa
         ("a.srl", srl(), "StreamingRequestList".into()),
         ("heightmap.dat", height_map(), "HeightMap".into()),
         ("distantlights.dat", distant_lights(), "DistantLights".into()),
-        ("waterheight.dat", WaterMap::default().save().expect("saves"), "WaterMap".into()),
+        ("waterheight.dat", WaterMap::default().to_bytes().expect("saves"), "WaterMap".into()),
         (
             "worldblanket.dat",
-            WorldBlanket { cells: vec![0, 1, 0, 0] }.save(),
+            WorldBlanket { cells: vec![0, 1, 0, 0] }.to_bytes().expect("saves"),
             "WorldBlanket".into(),
         ),
-        ("navprecalc.dat", NavPrecalc::default().save().expect("saves"), "NavPrecalc".into()),
+        ("navprecalc.dat", NavPrecalc::default().to_bytes().expect("saves"), "NavPrecalc".into()),
         ("a.mrf", mrf(), "MvNetworkDef".into()),
         // A `.dat` is many formats, so these three are named by file name.
-        ("gta5_cache_y.dat", saved_dat(CacheFile::default().save()), "CacheFile".into()),
+        ("gta5_cache_y.dat", saved_dat(CacheFile::default().to_bytes()), "CacheFile".into()),
         (
             "mp2023_01_3100635916_cache_y.dat",
-            saved_dat(CacheFile::default().save()),
+            saved_dat(CacheFile::default().to_bytes()),
             "CacheFile".into(),
         ),
         (
@@ -319,13 +319,13 @@ fn staged(dir: &Path, library: &SchemaLibrary) -> BTreeMap<&'static str, BTreeMa
                     built: "2024-02-01T15:54:51".into(),
                     body: vec![2, 4, 4, 0],
                 }
-                .save(),
+                .to_bytes(),
             ),
             "SocialClubMetadata".into(),
         ),
         (
             "audioworldsectorsinfo.dat",
-            saved_dat(AudioWorldSectors::default().save()),
+            saved_dat(AudioWorldSectors::default().to_bytes()),
             "AudioWorldSectors".into(),
         ),
         ("a.dds", or_io::dds::Dds::default().to_bytes().expect("a DDS"), "Dds".into()),

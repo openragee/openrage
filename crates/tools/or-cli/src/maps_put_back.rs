@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use or_maps::changes::EntityRef;
-use or_maps::operation::{apply_all, inverses, At, Error as Refused, Operations};
+use or_maps::operation::{apply_all, inverses, EntityAddress, Error as Refused, Operations};
 use or_maps::put_back::{self, Named, PutBack, Why};
 use or_maps::Maps;
 use serde_json::{json, Value};
@@ -30,7 +30,7 @@ fn named(text: &str) -> Option<Named> {
         Some(source) => (source, true),
         None => (rest, false),
     };
-    let at = At {
+    let at = EntityAddress {
         source: source.to_string(),
         index,
     };

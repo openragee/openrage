@@ -57,7 +57,7 @@ where
         raw: &mut Raw<Self>,
         _: &mut [(u32, Value)],
         _: usize,
-        _: &Cx,
+        _: &WriteCtx,
     ) -> Result<(), Error> {
         let used = self.entries().count();
         raw.used = u16::try_from(used).map_err(|_| Error::Invalid {

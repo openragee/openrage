@@ -139,7 +139,7 @@ impl AudioIndex {
         let outcome = if lower.ends_with(".awc") {
             AwcFile::parse(bytes, key).map(|awc| self.add_container(logical, &awc))
         } else if lower.ends_with(".rel") {
-            RelFile::open(bytes).and_then(|rel| self.add_rel(logical, &rel))
+            RelFile::from_bytes(bytes).and_then(|rel| self.add_rel(logical, &rel))
         } else {
             return;
         };

@@ -307,7 +307,7 @@ impl Cx<'_> {
         pc: u32,
         handed: &BTreeSet<Reg>,
     ) -> Result<Option<Handle<E>>, NotTranslated> {
-        let Some(pair) = &self.pair else {
+        let Some(pair) = &self.io.pair else {
             return Ok(None);
         };
         let (run, vertex, instance) = (pair.run, pair.vertex, pair.instance);
@@ -349,7 +349,7 @@ impl Cx<'_> {
 
     /// The word of the pipeline's table that states where the emitted vertices start.
     pub(super) fn pair_word(&mut self, at: &Loc) -> Option<Handle<E>> {
-        let stated = self.pair.is_some()
+        let stated = self.io.pair.is_some()
             && at.root == PIPELINE_TABLE
             && at.path.is_empty()
             && at.offset == EMITTED_WORD
@@ -362,7 +362,7 @@ impl Cx<'_> {
     pub(super) fn pair_fetch(&mut self, pc: u32, inst: &Inst) -> Done {
         let program = self.program;
         let count = program.vertex_inputs.len() as u32;
-        let Some(pair) = &mut self.pair else {
+        let Some(pair) = &mut self.io.pair else {
             return Err(refused(pc, inst));
         };
         let vertex = pair.vertex;
@@ -370,7 +370,7 @@ impl Cx<'_> {
             Some(buffer) => buffer,
             None => {
                 let buffer = self.pulled("pull_vertices", 16 * count);
-                if let Some(pair) = &mut self.pair {
+                if let Some(pair) = &mut self.io.pair {
                     pair.vertices = Some(buffer);
                 }
                 buffer
@@ -452,7 +452,7 @@ impl Cx<'_> {
                 ..
             },
             Some(pair),
-        ) = (inst, &self.pair)
+        ) = (inst, &self.io.pair)
         else {
             return Err(refused(pc, inst));
         };

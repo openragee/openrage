@@ -351,7 +351,7 @@ impl PhBoundGeometry {
         raw: &mut Raw<Self>,
         _: &mut [(u32, Value)],
         _: usize,
-        _: &Cx,
+        _: &WriteCtx,
     ) -> Result<(), Error> {
         if self.vertex_attribs.is_empty() {
             return Ok(());
@@ -422,7 +422,7 @@ impl PhOptimizedBvh {
         raw: &mut Raw<Self>,
         _: &mut [(u32, Value)],
         _: usize,
-        _: &Cx,
+        _: &WriteCtx,
     ) -> Result<(), Error> {
         raw.num_nodes = raw.num_nodes.max(raw.num_nodes_in_use);
         raw.cur_subtree_header_index = raw.num_subtree_headers;
@@ -492,7 +492,7 @@ impl PhBoundComposite {
         raw: &mut Raw<Self>,
         _: &mut [(u32, Value)],
         _: usize,
-        _: &Cx,
+        _: &WriteCtx,
     ) -> Result<(), Error> {
         raw.max_num_bounds = raw.max_num_bounds.max(raw.num_bounds);
         Ok(())
@@ -540,15 +540,20 @@ impl Owned for OctantMap {
     type Raw = Raw<OctantVertsTable>;
     const LEAF: bool = false;
 
-    fn from_raw(_: &Self::Raw, _: Kids<'_>, at: usize, _: &Rx<'_>) -> Result<Self, Error> {
+    fn from_raw(_: &Self::Raw, _: Kids<'_>, at: usize, _: &ReadCtx<'_>) -> Result<Self, Error> {
         Err(behind_a_pointer(at))
     }
 
-    fn to_raw(&self, _: &mut Vec<(u32, Value)>, at: usize, _: &Cx) -> Result<Self::Raw, Error> {
+    fn to_raw(
+        &self,
+        _: &mut Vec<(u32, Value)>,
+        at: usize,
+        _: &WriteCtx,
+    ) -> Result<Self::Raw, Error> {
         Err(behind_a_pointer(at))
     }
 
-    fn from_value(v: &Value, _: &Rx<'_>) -> Result<Self, Error> {
+    fn from_value(v: &Value, _: &ReadCtx<'_>) -> Result<Self, Error> {
         octants_of(v)
             .and_then(|runs| runs.try_into().ok())
             .map(|octants| Self { octants })
@@ -558,7 +563,7 @@ impl Owned for OctantMap {
             })
     }
 
-    fn to_element(&self, _: &Cx) -> Result<Value, Error> {
+    fn to_element(&self, _: &WriteCtx) -> Result<Value, Error> {
         Ok(Value::Blob {
             codec: OCTANT_MAP.into(),
             parts: vec![(

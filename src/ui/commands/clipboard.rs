@@ -3,7 +3,7 @@
 //! in the centre, the records ticked in a metadata file's form, or for Delete
 //! an effect or a rule in a particle file's outline, or the object the World view has selected.
 
-use super::table::On;
+use super::table::TargetHandler;
 use super::target::{self, Target};
 use crate::state::AppState;
 use crate::ui::panels::hierarchy;
@@ -113,28 +113,28 @@ fn delete(state: &mut AppState, target: &Target) {
     }
 }
 
-pub(super) const CUT: On = On {
+pub(super) const CUT: TargetHandler = TargetHandler {
     focused: target::selection,
     enabled: can_cut,
     label: None,
     run: |state, _, target| copy(state, target, true),
 };
 
-pub(super) const COPY: On = On {
+pub(super) const COPY: TargetHandler = TargetHandler {
     focused: target::selection,
     enabled: chosen,
     label: None,
     run: |state, _, target| copy(state, target, false),
 };
 
-pub(super) const PASTE: On = On {
+pub(super) const PASTE: TargetHandler = TargetHandler {
     focused: target::selection,
     enabled: can_paste,
     label: None,
     run: |state, _, target| paste(state, target),
 };
 
-pub(super) const DELETE: On = On {
+pub(super) const DELETE: TargetHandler = TargetHandler {
     focused: target::selection,
     enabled: can_delete,
     label: None,

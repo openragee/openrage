@@ -33,7 +33,7 @@ pub(super) fn kind_units(
         ),
         (
             "inspector: a .gfx's tags",
-            or_io::gfx::GfxMovie::open(&one_frame_gfx())
+            or_io::gfx::GfxMovie::from_bytes(&one_frame_gfx())
                 .map(DocPayload::Gfx)
                 .map_err(|e| e.to_string()),
         ),
@@ -431,7 +431,7 @@ fn one_curve_rel() -> Result<crate::state::RelDocument, String> {
         hash_offsets: Vec::new(),
         pack_offsets: Vec::new(),
     };
-    let bytes = file.save().map_err(|e| e.to_string())?;
+    let bytes = file.to_bytes().map_err(|e| e.to_string())?;
     let mut rel =
         crate::state::RelDocument::open(std::path::Path::new("curves.dat16.rel"), &bytes)?;
     rel.selected = Some(0);

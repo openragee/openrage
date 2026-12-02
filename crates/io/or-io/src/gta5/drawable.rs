@@ -663,7 +663,7 @@ pub mod gen9 {
             _: &mut Raw<Self>,
             _: &mut [(u32, crate::desc::Value)],
             _: usize,
-            _: &Cx,
+            _: &WriteCtx,
         ) -> Result<(), Error> {
             let p = &self.params;
             let refuse = |why: String| {
@@ -819,7 +819,7 @@ impl<T: DrawableTarget> GrmGeometry<T> {
         raw: &mut Raw<Self>,
         _: &mut [(u32, Value)],
         _: usize,
-        _: &Cx,
+        _: &WriteCtx,
     ) -> Result<(), Error> {
         let indices = T::indices(&self.index_buffer).len();
         let invalid = |why: String| Error::Invalid {
@@ -988,7 +988,7 @@ impl<T: DrawableTarget> GrmShaderGroup<T> {
         _: &mut Raw<Self>,
         _: &mut [(u32, Value)],
         _: usize,
-        _: &Cx,
+        _: &WriteCtx,
     ) -> Result<(), Error> {
         let codes: &[u32] = self.texture_dictionary.as_deref().map_or(&[], |d| &d.codes);
         for (i, shader) in self.shaders.iter().enumerate() {
@@ -1134,7 +1134,7 @@ impl<T: DrawableTarget> RmcDrawable<T> {
         _: &mut Raw<Self>,
         _: &mut [(u32, Value)],
         _: usize,
-        cx: &Cx,
+        cx: &WriteCtx,
     ) -> Result<(), Error> {
         let container = match &self.container {
             Shared::Own(Some(level)) => Some((LodSlot::Container, &**level)),

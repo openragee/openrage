@@ -79,8 +79,8 @@ fn every_gfx(root: &Path, visit: &mut dyn FnMut(String, Result<Vec<u8>, String>)
 
 /// Why `bytes` does not survive open, save, and the trip out to SWF and back.
 fn round_trip(bytes: &[u8]) -> Result<GfxMovie, String> {
-    let movie = GfxMovie::open(bytes).map_err(|e| format!("open: {e}"))?;
-    let saved = movie.save().map_err(|e| format!("save: {e}"))?;
+    let movie = GfxMovie::from_bytes(bytes).map_err(|e| format!("open: {e}"))?;
+    let saved = movie.to_bytes().map_err(|e| format!("save: {e}"))?;
     if saved != bytes {
         return Err(format!(
             "saved {} bytes of {}, not identical",
@@ -89,8 +89,8 @@ fn round_trip(bytes: &[u8]) -> Result<GfxMovie, String> {
         ));
     }
     let swf = movie.save_swf().map_err(|e| format!("export: {e}"))?;
-    let back = GfxMovie::open(&swf)
-        .and_then(|m| m.save())
+    let back = GfxMovie::from_bytes(&swf)
+        .and_then(|m| m.to_bytes())
         .map_err(|e| format!("import: {e}"))?;
     if back != bytes {
         return Err("the SWF it exports does not import to the same bytes".to_string());
@@ -205,9 +205,12 @@ fn cfx() -> Vec<u8> {
 #[test]
 fn a_movie_exports_to_a_standard_swf_and_imports_back_unchanged() {
     for (bytes, swf_signature) in [(gfx(), b"FWS"), (cfx(), b"CWS")] {
-        let swf = GfxMovie::open(&bytes).unwrap().save_swf().unwrap();
+        let swf = GfxMovie::from_bytes(&bytes).unwrap().save_swf().unwrap();
         assert_eq!(&swf[..3], swf_signature);
         assert_eq!(swf[3..], bytes[3..], "only the signature differs");
-        assert_eq!(GfxMovie::open(&swf).unwrap().save().unwrap(), bytes);
+        assert_eq!(
+            GfxMovie::from_bytes(&swf).unwrap().to_bytes().unwrap(),
+            bytes
+        );
     }
 }

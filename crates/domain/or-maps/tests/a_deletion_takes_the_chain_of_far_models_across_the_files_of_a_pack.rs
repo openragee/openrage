@@ -9,14 +9,14 @@
 
 use std::path::{Path, PathBuf};
 
-use or_maps::delete::{self, Deletion, Note, Why};
+use or_maps::delete::{self, DeleteReason, Deletion, Note};
 use or_maps::import::{add_files, Incoming};
-use or_maps::operation::At;
+use or_maps::operation::EntityAddress;
 use or_maps::sample::{child_map_file, map_file, Entity};
 use or_maps::Maps;
 
-fn at(source: &str, index: usize) -> At {
-    At {
+fn at(source: &str, index: usize) -> EntityAddress {
+    EntityAddress {
         source: source.to_string(),
         index,
     }
@@ -32,7 +32,7 @@ fn under<'a>(archetype: &'a str, position: [f32; 3], guid: u32, parent: i32) -> 
 }
 
 /// The entities the plan takes out, with why, in the order it says them.
-fn goes(planned: &Deletion) -> Vec<(At, Why)> {
+fn goes(planned: &Deletion) -> Vec<(EntityAddress, DeleteReason)> {
     (planned.goes.iter())
         .map(|going| (going.entity.at.clone(), going.why.clone()))
         .collect()
@@ -83,7 +83,7 @@ fn a_link_into_a_parent_map_leads_into_the_file_called_so_and_never_into_one_tha
     let files = [("depot.ymap", depot()), ("quay_hd.ymap", quay_hd())];
     let folder = pack_of(scratch.path(), &files);
     let planned = delete::plan(&folder, &crane).unwrap();
-    assert_eq!(goes(&planned), [(crane[0].clone(), Why::Chosen)]);
+    assert_eq!(goes(&planned), [(crane[0].clone(), DeleteReason::Chosen)]);
     assert!(
         matches!(
             planned.notes.as_slice(),
@@ -112,8 +112,8 @@ fn a_link_into_a_parent_map_leads_into_the_file_called_so_and_never_into_one_tha
     assert_eq!(
         goes(&planned),
         [
-            (crane[0].clone(), Why::Chosen),
-            (at("quay.metadata.src", 0), Why::LeftWithNoChild)
+            (crane[0].clone(), DeleteReason::Chosen),
+            (at("quay.metadata.src", 0), DeleteReason::LeftWithNoChild)
         ]
     );
     assert_eq!(planned.notes, Vec::new());
